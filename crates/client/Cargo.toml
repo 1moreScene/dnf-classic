@@ -1,0 +1,18 @@
+[package]
+name = "dnf-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dnf-pvf = { path = "../pvf" }
+dnf-npk = { path = "../npk" }
+encoding_rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+swash = "=0.2.10"
+png = "=0.18.1"
+winit = "=0.30.13"
+softbuffer = "=0.4.8"
+arboard = { version = "=3.7.0", default-features = false }

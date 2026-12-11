@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "base_manifest_sha256": "a2028cde6e0071bd552af7f884b0b3c5b8d601eb52e007fe6e1ae3e382dc01c7",
+  "changes": [
+    {
+      "relative_path": "ImagePacks2/sprite_monster_act8_congcong.NPK",
+      "entry": "sprite/monster/act8/congcong/congcong.img",
+      "before": {
+        "bytes": 372110,
+        "sha256": "0d366b8a868a1aea5b581640696010a98ce8589eda19ef3d6d856fbe048ae376",
+        "entries": 12
+      },
+      "after": {
+        "bytes": 304996,
+        "sha256": "f6b2d24d33f1035e34030be85042f8c965854272a6f19a17b6074e4358546f9e",
+        "entries": 11
+      },
+      "opaque_sha256": "212f2ce7eb742915c5a154e1e5357a82488a4a02d1d3792c5f43a9443950e4c6",
+      "removed": [
+        {
+          "index": 0,
+          "path": "sprite/monster/act8/congcong/congcong.img",
+          "offset": 3220,
+          "bytes": 66850,
+          "sha256": "b87d9a94633e6bed3dcb60bfea099855f556e183899634f47c55a2fc2096bf1f"
+        }
+      ],
+      "retained": [
+        {
+          "before": {
+            "index": 1,
+            "path": "sprite/monster/act8/congcong/congcong_goldbag.img",
+            "offset": 70070,
+            "bytes": 45120,
+            "sha256": "a4189fb68310fd791ba6518c91e70a4caf7e4952285979a9427fbad6c4ab5259"
+          },
+          "after": {
+            "index": 0,
+            "path": "sprite/monster/act8/congcong/congcong_goldbag.img",
+            "offset": 2956,
+            "bytes": 45120,
+            "sha256": "a4189fb68310fd791ba6518c91e70a4caf7e4952285979a9427fbad6c4ab5259"
+          }
+        },
+        {
+          "before": {
+            "index": 2,
+            "path": "sprite/monster/act8/congcong/eel.img",
+            "offset": 115190,
+            "bytes": 1180,
+            "sha256": "24cea5b224b17a2d067633ce6ea45e8f8d2dee7fa6f6dba5eb999f82c7e71ee7"
+          },
+          "after": {
+            "index": 1,
+            "path": "sprite/monster/act8/congcong/eel.img",
+            "offset": 48076,
+            "bytes": 1180,
+            "sha256": "24cea5b224b17a2d067633ce6ea45e8f8d2dee7fa6f6dba5eb999f82c7e71ee7"
+          }
+        },
+        {
+          "before": {
+            "index": 3,
+            "path": "sprite/monster/act8/congcong/inkfish.img",
+            "offset": 116370,
+            "bytes": 1544,
+            "sha256": "7e8dcaa68f2d6fa4dd225b32f05917e935e73c7a8f1bd692af8ce22db8861fd2"
+          },
+          "after": {
+            "index": 2,
+            "path": "sprite/monster/act8/congcong/inkfish.img",
+            "offset": 49256,
+            "bytes": 1544,
+            "sha256": "7e8dcaa68f2d6fa4dd225b32f05917e935e73c7a8f1bd692af8ce22db8861fd2"
+          }
+        },
+        {
+          "before": {
+            "index": 4,
+            "path": "sprite/monster/act8/congcong/marlin.img",
+            "offset": 117914,
+            "bytes": 1405,
+            "sha256": "fb68609ff829209427b290a0264e06e84f7473b1eee790207dc1b0e5bcfab00a"
+          },
+          "after": {
+            "index": 3,
+            "path": "sprite/monster/act8/congcong/marlin.img",
+            "offset": 50800,
+            "bytes": 1405,
+            "sha256": "fb68609ff829209427b290a0264e06e84f7473b1eee790207dc1b0e5bcfab00a"
+          }
+        },
+        {
+          "before": {
+            "index": 5,
+            "path": "sprite/monster/act8/congcong/medusa.img",
+            "offset": 119319,
+            "bytes": 1068,
+            "sha256": "1981f3bedc29cd65e51e954eb3cc2eaa2080445855385698bb8f0ef9608090ad"
+          },
+          "after": {
+            "index": 4,
+            "path": "sprite/monster/act8/congcong/medusa.img",
+            "offset": 52205,
+            "bytes": 1068,
+            "sha256": "1981f3bedc29cd65e51e954eb3cc2eaa2080445855385698bb8f0ef9608090ad"
+          }
+        },
+        {
+          "before": {
+            "index": 6,
+            "path": "sprite/monster/act8/congcong/octo.img",
+            "offset": 120387,
+            "bytes": 1173,
+            "sha256": "88c2ecdf8c22a2da139594c03b11af954f140c23fae71f679bea66077842d900"
+          },
+          "after": {
+            "index": 5,
+            "path": "sprite/monster/act8/congcong/octo.img",
+            "offset": 53273,
+            "bytes": 1173,
+            "sha256": "88c2ecdf8c22a2da139594c03b11af954f140c23fae71f679bea66077842d900"
+          }
+        },
+        {
+          "before": {
+            "index": 7,
+            "path": "sprite/monster/act8/congcong/shirimp.img",
+            "offset": 121560,
+            "bytes": 1186,
+            "sha256": "bc202bca9f149f381e013bde7dfbbf30d5c0c59e07fb03866f16af9552f15816"
+          },
+          "after": {
+            "index": 6,
+            "path": "sprite/monster/act8/congcong/shirimp.img",
+            "offset": 54446,
+            "bytes": 1186,
+            "sha256": "bc202bca9f149f381e013bde7dfbbf30d5c0c59e07fb03866f16af9552f15816"
+          }
+        },
+        {
+          "before": {
+            "index": 8,
+            "path": "sprite/monster/act8/congcong/singeffect.img",
+            "offset": 122746,
+            "bytes": 15868,
+            "sha256": "ae5be3439a9331b5ff71891cfded6fc72c88c1b26d8f92cb1fe531a68a8b33a9"
+          },
+          "after": {
+            "index": 7,
+            "path": "sprite/monster/act8/congcong/singeffect.img",
+            "offset": 55632,
+            "bytes": 15868,
+            "sha256": "ae5be3439a9331b5ff71891cfded6fc72c88c1b26d8f92cb1fe531a68a8b33a9"
+          }
+        },
+        {
+          "before": {
+            "index": 9,
+            "path": "sprite/monster/act8/congcong/tsunami_a.img",
+            "offset": 138614,
+            "bytes": 204200,
+            "sha256": "23cb1c22e83c0a93a5aae521e35345f28e87b246bb2c4ed65634a701173d2b08"
+          },
+          "after": {
+            "index": 8,
+            "path": "sprite/monster/act8/congcong/tsunami_a.img",
+            "offset": 71500,
+            "bytes": 204200,
+            "sha256": "23cb1c22e83c0a93a5aae521e35345f28e87b246bb2c4ed65634a701173d2b08"
+          }
+        },
+        {
+          "before": {
+            "index": 10,
+            "path": "sprite/monster/act8/congcong/tsunami_b.img",
+            "offset": 342814,
+            "bytes": 26676,
+            "sha256": "e14f8db212da9f6f7716a10588b672bb3538dfb0e38c44415aa6106086ad2aec"
+          },
+          "after": {
+            "index": 9,
+            "path": "sprite/monster/act8/congcong/tsunami_b.img",
+            "offset": 275700,
+            "bytes": 26676,
+            "sha256": "e14f8db212da9f6f7716a10588b672bb3538dfb0e38c44415aa6106086ad2aec"
+          }
+        },
+        {
+          "before": {
+            "index": 11,
+            "path": "sprite/monster/act8/congcong/wpeffect.img",
+            "offset": 369490,
+            "bytes": 2620,
+            "sha256": "5634df4810921dc337cecb6324fa6fb494fc18154d06dff5aa5834abfe28df06"
+          },
+          "after": {
+            "index": 10,
+            "path": "sprite/monster/act8/congcong/wpeffect.img",
+            "offset": 302376,
+            "bytes": 2620,
+            "sha256": "5634df4810921dc337cecb6324fa6fb494fc18154d06dff5aa5834abfe28df06"
+          }
+        }
+      ],
+      "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+      "created_at": "2026-12-11T14:06:48.037890+08:00",
+      "id": "2026-12-11-remove-congcong-img",
+      "action": "remove_entry",
+      "authorization": "User explicitly confirmed deletion after being informed of 23 ANI references and the need to repack; maintenance implemented as a skill.",
+      "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+      "unchanged_ani_references": [
+        "monster/act8/congcong/animation/slash.ani",
+        "monster/act8/congcong/animation/congcongmove2.ani",
+        "monster/act8/congcong/animation/crazyaraara.ani",
+        "monster/act8/congcong/animation/slaponthecheek.ani",
+        "monster/act8/congcong/animation/superhyperultraluckyattack.ani",
+        "monster/act8/congcong/animation/merong.ani",
+        "monster/act8/congcong/animation/slowaraara.ani",
+        "monster/act8/congcong/animation/overturn.ani",
+        "monster/act8/congcong/animation/stay.ani",
+        "monster/act8/congcong/animation/sit.ani",
+        "monster/act8/congcong/animation/superluckyattack.ani",
+        "monster/act8/congcong/animation/down.ani",
+        "monster/act8/congcong/animation/medusa2.ani",
+        "monster/act8/congcong/animation/ready.ani",
+        "monster/act8/congcong/animation/backdash.ani",
+        "monster/act8/congcong/animation/araara.ani",
+        "monster/act8/congcong/animation/damage1.ani",
+        "monster/act8/congcong/animation/damage2.ani",
+        "monster/act8/congcong/animation/congcongmove.ani",
+        "monster/act8/congcong/animation/medusa.ani",
+        "monster/act8/congcong/animation/superhyperluckyattack.ani",
+        "monster/act8/congcong/animation/singasong.ani",
+        "monster/act8/congcong/animation/stay2.ani"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+[package]
+name = "dnf-tools"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "pvf-tool"
+path = "src/main.rs"
+
+[[bin]]
+name = "npk-tool"
+path = "src/npk_main.rs"
+
+[dependencies]
+dnf-pvf = { path = "../pvf" }
+dnf-npk = { path = "../npk" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+

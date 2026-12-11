@@ -1,0 +1,8 @@
+/target/
+/.venv/
+/config/sources.local.json
+/config/npk-maintenance.local.json
+/artifacts/
+__pycache__/
+*.pyc
+dnf-client/

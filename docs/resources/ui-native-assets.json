@@ -1,0 +1,26 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "package": {
+    "source": "ImagePacks2/sprite_interface.NPK",
+    "output": "ImagePacks2/ui_native_numbers_sprite_interface.npk",
+    "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+    "sha256": "eae74dcb9ab5e5d3b877f9abd1402a2c167462ec006f5d9971c6cceb4c515412",
+    "bytes": 7960,
+    "entries": [
+      {
+        "index": 0,
+        "path": "sprite/interface/pvptimecount.img",
+        "offset": 316,
+        "bytes": 7644,
+        "sha256": "d669c9c8704f58991b27ed90f017f1ac54d8aa9a8ed4395f17eade4115802903"
+      }
+    ],
+    "opaque_sha256": "265bcfc8ffcb074151441dfef5a360638b3a1b672b6ea464264f8c90979381b2"
+  },
+  "images": {
+    "images": [
+      "sprite/interface/pvptimecount.img"
+    ],
+    "purpose": "Real digit/separator example; CNTab uses existing WindowCommon frames, obsolete InventoryTab excluded"
+  }
+}

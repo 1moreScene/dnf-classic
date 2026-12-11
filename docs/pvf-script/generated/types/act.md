@@ -1,0 +1,393 @@
+# .act 文件与文本标签
+
+来源：同目录上级 `inventory.json` 的归档 SHA-256。
+
+文件数：7568；解密后总字节数：4515621；带词法诊断文件：0。
+
+以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+
+内容分类 `empty`：1 个文件。示例：
+
+- monster/newmonsters/screamingcave/hardystorm/action/proc.act
+
+内容分类 `text_lexed`：7567 个文件。示例：
+
+- passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act
+- passiveobject/actionobject/spc/laowu/action/buff.act
+- monster/newmonsters/lizardman/dragon_man/action/change_breath.act
+
+| 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
+| --- | ---: | ---: | --- | --- |
+| [%] | 612 | 359 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:43 | 词法识别；语义待验证 |
+| [+] | 738 | 412 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:57 | 词法识别；语义待验证 |
+| [-] | 4 | 1 | passiveobject/actionobject/monster/tower_of_despair/action/reina04.act:17 | 词法识别；语义待验证 |
+| [/APPENDAGE] | 113 | 105 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:51 | 词法识别；语义待验证 |
+| [/BEHAVIOR] | 14176 | 4500 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:365 | 词法识别；语义待验证 |
+| [/BEHVIOR] | 1 | 1 | monster/newmonsters/golem/ricubaby/action/bomb.act:128 | 词法识别；语义待验证 |
+| [/CASTING EX] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:64 | 词法识别；语义待验证 |
+| [/CHECKUP] | 4694 | 1413 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:25 | 词法识别；语义待验证 |
+| [/COLOR CHANGE EFFECT] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:63 | 词法识别；语义待验证 |
+| [/CREATE PASSIVEOBJECT] | 7414 | 1865 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:361 | 词法识别；语义待验证 |
+| [/DELETE APPENDAGE] | 21 | 19 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:206 | 词法识别；语义待验证 |
+| [/DIM] | 765 | 445 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:24 | 词法识别；语义待验证 |
+| [/FALL] | 12 | 12 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:39 | 词法识别；语义待验证 |
+| [/HP APPENDAGE] | 5 | 5 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/bloodsucking.act:83 | 词法识别；语义待验证 |
+| [/IF] | 878 | 426 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:61 | 词法识别；语义待验证 |
+| [/INDEX] | 34 | 26 | monster/newmonsters/bantu/_rabbitmedusa/action/ordercover.act:19 | 词法识别；语义待验证 |
+| [/IS INDEX] | 3353 | 761 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:20 | 词法识别；语义待验证 |
+| [/IS NOT INDEX] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/block2.act:44 | 词法识别；语义待验证 |
+| [/IS OBJECT TYPE] | 184 | 112 | monster/newmonsters/goblin/guardianmaster/action/attack.act:49 | 词法识别；语义待验证 |
+| [/IS TEAM] | 28 | 14 | passiveobject/actionobject/spc/_cannontrap/action/bodyleft.act:28 | 词法识别；语义待验证 |
+| [/MOTION] | 7515 | 7514 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:9 | 词法识别；语义待验证 |
+| [/PULL APPENDAGE EX] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:61 | 词法识别；语义待验证 |
+| [/RANDOM SELECT] | 543 | 265 | passiveobject/actionobject/spc/despair_tower/sjar/action/sjar_coin_fortune_appear.act:22 | 词法识别；语义待验证 |
+| [/RANDOM] | 2 | 1 | passiveobject/actionobject/monster/blood_an/action/move_back.act:24 | 词法识别；语义待验证 |
+| [/RHYTHM ACTION] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/frontfly_attack2.act:84 | 词法识别；语义待验证 |
+| [/SET POS FORCE] | 185 | 93 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:40 | 词法识别；语义待验证 |
+| [/SET SPEED] | 1329 | 682 | passiveobject/actionobject/monster/riding/action/drak_sword.act:42 | 词法识别；语义待验证 |
+| [/SOUND PROBABILITY] | 20 | 20 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:18 | 词法识别；语义待验证 |
+| [/SOUND] | 1552 | 1551 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:7 | 词法识别；语义待验证 |
+| [/SPEECH] | 500 | 496 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:29 | 词法识别；语义待验证 |
+| [/SUB ANI WITH XYZ] | 14 | 14 | passiveobject/actionobject/spc/laowu/action/buff.act:22 | 词法识别；语义待验证 |
+| [/SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:60 | 词法识别；语义待验证 |
+| [/SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:8 | 词法识别；语义待验证 |
+| [/SUMMON APC] | 15 | 13 | passiveobject/actionobject/monster/giselle/action/joker.act:28 | 词法识别；语义待验证 |
+| [/SUMMON MONSETER] | 1 | 1 | passiveobject/actionobject/monster/gashengrigun/action/summon.act:50 | 词法识别；语义待验证 |
+| [/SUMMON MONSTER] | 382 | 252 | monster/newmonsters/realsky/mirkius/action/summon.act:26 | 词法识别；语义待验证 |
+| [/TEAM] | 9 | 6 | passiveobject/actionobject/common/action/goblin_fire_arrow.act:16 | 词法识别；语义待验证 |
+| [/TELEPORT] | 134 | 92 | monster/newmonsters/draconian/magneus/action/hallucination.act:42 | 词法识别；语义待验证 |
+| [/TIRGGER] | 2 | 1 | passiveobject/actionobject/breakableobject/action/scasaegg_fluid.act:48 | 词法识别；语义待验证 |
+| [/TRIGGER] | 14895 | 4461 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:51 | 词法识别；语义待验证 |
+| [/sound] | 3 | 3 | monster/newmonsters/aradman/grim_neuer/action/damage1.act:7 | 词法识别；语义待验证 |
+| [&lt;=] | 2372 | 1073 | passiveobject/actionobject/spc/laowu/action/buff.act:35 | 词法识别；语义待验证 |
+| [&lt;] | 1114 | 428 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:27 | 词法识别；语义待验证 |
+| [=&lt;] | 44 | 38 | monster/newmonsters/spider/slotor1/action/webattack.act:47 | 词法识别；语义待验证 |
+| [=&gt;] | 245 | 166 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:91 | 词法识别；语义待验证 |
+| [=] | 1025 | 508 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:22 | 词法识别；语义待验证 |
+| [&gt;=] | 2140 | 470 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:46 | 词法识别；语义待验证 |
+| [&gt;] | 243 | 180 | passiveobject/actionobject/spc/_snipescope/action/body.act:21 | 词法识别；语义待验证 |
+| [ACTIVE STATUS] | 71 | 66 | passiveobject/actionobject/monster/shonan/action/poison.act:140 | 词法识别；语义待验证 |
+| [ADD CATEGORY] | 26 | 26 | monster/newmonsters/screamingcave/kingnugol/action/damage1.act:22 | 词法识别；语义待验证 |
+| [ADD LAYER] | 19 | 12 | monster/newmonsters/lizardman/avengers/megaira/action/stay.act:29 | 词法识别；语义待验证 |
+| [AI CHARACTER] | 46 | 35 | passiveobject/actionobject/spc/laowu/action/buff.act:28 | 词法识别；语义待验证 |
+| [ALL CHARACTER TEAM] | 167 | 98 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:63 | 词法识别；语义待验证 |
+| [ALL ENEMY] | 28 | 26 | passiveobject/actionobject/spc/_snipescope/action/body.act:15 | 词法识别；语义待验证 |
+| [ALL MONSTER TEAM] | 112 | 52 | passiveobject/actionobject/monster/direzie/action/circle_of_magic_3.act:10 | 词法识别；语义待验证 |
+| [ALL OUR TEAM] | 5 | 5 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:24 | 词法识别；语义待验证 |
+| [ALLOW FIXTURE] | 3 | 2 | monster/act8/ghost_flu/action/hide_return.act:27 | 词法识别；语义待验证 |
+| [ALL] | 1 | 1 | monster/act8/mermanhook/action/fastmove.act:27 | 词法识别；语义待验证 |
+| [APPEND HIT] | 24 | 22 | passiveobject/actionobject/spc/despair_tower/action/sogno_hit.act:40 | 词法识别；语义待验证 |
+| [APPENDAGE] | 113 | 105 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:40 | 词法识别；语义待验证 |
+| [ATTACKRECT] | 373 | 306 | passiveobject/actionobject/common/action/junktree.act:38 | 词法识别；语义待验证 |
+| [ATTACK] | 619 | 497 | monster/newmonsters/aradman/grim_kungfu_staff/action/jump.act:45 | 词法识别；语义待验证 |
+| [ATTACK_COMMAND] | 28 | 24 | passiveobject/actionobject/monster/action/darkattack2.act:23 | 词法识别；语义待验证 |
+| [AXIS INDEX] | 1 | 1 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/dash.act:68 | 词法识别；语义待验证 |
+| [BACKSIDE] | 1 | 1 | passiveobject/actionobject/monster/shonan/action/wave_mosis.act:32 | 词法识别；语义待验证 |
+| [BASE ANI] | 7511 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:2 | 词法识别；语义待验证 |
+| [BEHAVIOR] | 14215 | 4510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:346 | 词法识别；语义待验证 |
+| [BOUNCE FROM THE WALL] | 2 | 1 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:56 | 词法识别；语义待验证 |
+| [CAMOUFLAGE] | 5 | 5 | monster/newmonsters/lizardman/avengers/alecto/action/backroll.act:57 | 词法识别；语义待验证 |
+| [CASTING EX] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:58 | 词法识别；语义待验证 |
+| [CASTING] | 36 | 36 | monster/act8/botticelli/action/tongbae.act:39 | 词法识别；语义待验证 |
+| [CENTER MSG] | 11 | 1 | passiveobject/actionobject/spc/despair_tower/action/control_drop.act:337 | 词法识别；语义待验证 |
+| [CHANGE ACTION FILE] | 284 | 79 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:52 | 词法识别；语义待验证 |
+| [CHANGE ATTACK INFO] | 1 | 1 | monster/goblin/action_goblin/changeattackinfo.act:15 | 词法识别；语义待验证 |
+| [CHANGE ATTACKINFO] | 31 | 24 | passiveobject/actionobject/monster/shonan/action/kaizen_thunder.act:84 | 词法识别；语义待验证 |
+| [CHANGE DIRECTION BY TARGET] | 26 | 26 | monster/newmonsters/ranjerus/fireman/action/return_damage1.act:22 | 词法识别；语义待验证 |
+| [CHANGE DISGUISER] | 1 | 1 | passiveobject/actionobject/monster/action/quest_masa.act:16 | 词法识别；语义待验证 |
+| [CHANGE FLOATING HEIGHT] | 1 | 1 | monster/act8/chiefmong/action/proc.act:38 | 词法识别；语义待验证 |
+| [CHANGE GRAVITY] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/purple_autotile_gravity00.act:20 | 词法识别；语义待验证 |
+| [CHANGE MY TARGET] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/blackhole_mine_4p.act:35 | 词法识别；语义待验证 |
+| [CHANGE SIZE END] | 35 | 31 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:51 | 词法识别；语义待验证 |
+| [CHANGE SIZE START] | 18 | 14 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:49 | 词法识别；语义待验证 |
+| [CHANGE TIME] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:59 | 词法识别；语义待验证 |
+| [CHARACTER ATTACKSUCCESS] | 31 | 1 | monster/newmonsters/screamingcave/highspectresslene/action/kiss.act:38 | 词法识别；语义待验证 |
+| [CHARACTER COOLTIME RESET] | 1 | 1 | monster/act8/blackscalemoussambani/action/cooltimereset.act:20 | 词法识别；语义待验证 |
+| [CHARACTER TEAM] | 1 | 1 | passiveobject/actionobject/monster/lizardman/action/lizard_stonebody2.act:13 | 词法识别；语义待验证 |
+| [CHARACTER] | 665 | 392 | monster/newmonsters/aradman/grim_kungfu_staff/action/jump.act:30 | 词法识别；语义待验证 |
+| [CHARCTER TEAM] | 10 | 7 | passiveobject/actionobject/spc/_cannontrap/action/bodyleft.act:27 | 词法识别；语义待验证 |
+| [CHCKUP] | 1 | 1 | passiveobject/actionobject/monster/screamingcave/comein/action/comein_attackside.act:16 | 词法识别；语义待验证 |
+| [CHECK AREA] | 4 | 1 | monster/newmonsters/goblin/action_sample/action/_stay.act:8 | 词法识别；语义待验证 |
+| [CHECK DISTANCE] | 22 | 18 | passiveobject/actionobject/monster/treasurenamed/action/detect.act:11 | 词法识别；语义待验证 |
+| [CHECK PARTY SLOT] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/jail_p.act:28 | 词法识别；语义待验证 |
+| [CHECK SPECIFIC BUFF] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/purple_autotile_gravity00.act:19 | 词法识别；语义待验证 |
+| [CHECK TIME] | 1049 | 267 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:13 | 词法识别；语义待验证 |
+| [CHECKED NO] | 3603 | 800 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:26 | 词法识别；语义待验证 |
+| [CHECKUP OBJECT] | 1654 | 1007 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:14 | 词法识别；语义待验证 |
+| [CHECKUP] | 4713 | 1418 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:17 | 词法识别；语义待验证 |
+| [COLOR CHANGE EFFECT] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:54 | 词法识别；语义待验证 |
+| [COOLTIME RESET] | 1 | 1 | monster/newmonsters/goblin/action_sample/action/cooltimereset.act:11 | 词法识别；语义待验证 |
+| [CREATE OBJECT] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/proc.act:4 | 词法识别；语义待验证 |
+| [CREATE PASSIVEOBJECT] | 7414 | 1865 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:347 | 词法识别；语义待验证 |
+| [CURSE APPENDAGE] | 1 | 1 | monster/goblin/action_goblin/curseappendage.act:16 | 词法识别；语义待验证 |
+| [CUSTOM] | 2581 | 932 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:40 | 词法识别；语义待验证 |
+| [DAMAGE HP] | 12 | 12 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:31 | 词法识别；语义待验证 |
+| [DAMAGE] | 58 | 30 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:62 | 词法识别；语义待验证 |
+| [DARKSCALP APPENDAGE] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/bakal/nagor/action/darkscalp.act:41 | 词法识别；语义待验证 |
+| [DEFAULT ATTACK INFO] | 3 | 3 | monster/newmonsters/gbl/webcannon/action/buster.act:13 | 词法识别；语义待验证 |
+| [DEFAULT ATTACKINFO] | 7 | 7 | passiveobject/actionobject/spc/_avengers/overkill2/action/loop.act:16 | 词法识别；语义待验证 |
+| [DEFAULT] | 26 | 26 | passiveobject/actionobject/monster/shonan/action/poison.act:158 | 词法识别；语义待验证 |
+| [DELETE APPENDAGE] | 21 | 19 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:201 | 词法识别；语义待验证 |
+| [DESTROY OBJECT] | 7 | 7 | monster/act8/dark_ghost/action/proc.act:4 | 词法识别；语义待验证 |
+| [DESTROY] | 1613 | 1517 | passiveobject/actionobject/spc/laowu/action/buff.act:42 | 词法识别；语义待验证 |
+| [DIE_COMMAND] | 2 | 2 | monster/newmonsters/goblinkingdom/glig/glig/action/grow.act:52 | 词法识别；语义待验证 |
+| [DIM] | 765 | 445 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:20 | 词法识别；语义待验证 |
+| [DIRECT DO BEHAVIOR] | 49 | 42 | monster/newmonsters/direzie/action/backstep.act:57 | 词法识别；语义待验证 |
+| [DIRECTION] | 13 | 5 | monster/newmonsters/cartel/peltshu/action/jump_summon2.act:73 | 词法识别；语义待验证 |
+| [DISEASE APPENDAGE] | 3 | 3 | passiveobject/actionobject/monster/frenken/action/body.act:20 | 词法识别；语义待验证 |
+| [DISPLAY TARGET] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:62 | 词法识别；语义待验证 |
+| [DISTANCE] | 1168 | 584 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:39 | 词法识别；语义待验证 |
+| [DISTROY] | 1 | 1 | passiveobject/actionobject/common/action/jeff_obliquemissile.act:30 | 词法识别；语义待验证 |
+| [DO BEHAVIOR] | 16159 | 4416 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:48 | 词法识别；语义待验证 |
+| [DO ME] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:63 | 词法识别；语义待验证 |
+| [DO PROC BEHAVIOR] | 102 | 45 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:13 | 词法识别；语义待验证 |
+| [DOWN] | 69 | 62 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:59 | 词法识别；语义待验证 |
+| [EFFECT ALPHA END] | 34 | 33 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:57 | 词法识别；语义待验证 |
+| [EFFECT ALPHA START] | 1 | 1 | passiveobject/actionobject/act8/monster/mermadia/action/eel2.act:17 | 词法识别；语义待验证 |
+| [EFFECT BLUE END] | 2 | 1 | passiveobject/actionobject/monster/wooden_doll/action/buttom_eff.act:26 | 词法识别；语义待验证 |
+| [EFFECT BLUE START] | 3 | 2 | monster/newmonsters/militiaman/militiaman/action/bomb.act:27 | 词法识别；语义待验证 |
+| [EFFECT GREEN END] | 2 | 1 | passiveobject/actionobject/monster/wooden_doll/action/buttom_eff.act:34 | 词法识别；语义待验证 |
+| [EFFECT GREEN START] | 2 | 1 | passiveobject/actionobject/monster/wooden_doll/action/buttom_eff.act:32 | 词法识别；语义待验证 |
+| [EFFECT RED END] | 33 | 32 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:55 | 词法识别；语义待验证 |
+| [EFFECT RED START] | 2 | 1 | passiveobject/actionobject/monster/wooden_doll/action/buttom_eff.act:28 | 词法识别；语义待验证 |
+| [ENABLE] | 1635 | 625 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:11 | 词法识别；语义待验证 |
+| [END] | 170 | 165 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:55 | 词法识别；语义待验证 |
+| [ENEMY TEAM] | 9 | 7 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/bloodsucking.act:78 | 词法识别；语义待验证 |
+| [ETC_COMMAND] | 41 | 41 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:31 | 词法识别；语义待验证 |
+| [FACE TO FACE] | 5 | 3 | monster/act8/dark_ghost/action/attack1_start_hero.act:47 | 词法识别；语义待验证 |
+| [FALL] | 12 | 12 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:26 | 词法识别；语义待验证 |
+| [FIX DIRECTION] | 463 | 91 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:358 | 词法识别；语义待验证 |
+| [FIXTURE] | 18 | 18 | monster/act8/woodendoll_ny/action/woodendoll_yellow.act:27 | 词法识别；语义待验证 |
+| [FLASH SCREEN EX] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/gravity_stay1.act:41 | 词法识别；语义待验证 |
+| [FLASH SCREEN] | 71 | 57 | monster/act8/ghost_flu/action/sout.act:198 | 词法识别；语义待验证 |
+| [FOLLOW SUMMONER] | 2 | 2 | passiveobject/actionobject/monster/bloodbutterfly/action/cocoon_apc2.act:59 | 词法识别；语义待验证 |
+| [FOLLOWING TARGET AND DIRECTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/angel.act:27 | 词法识别；语义待验证 |
+| [FOLLOWING TARGET] | 27 | 21 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:97 | 词法识别；语义待验证 |
+| [FOLLOWING TYPE] | 2 | 2 | passiveobject/actionobject/monster/giselle/action/joker.act:46 | 词法识别；语义待验证 |
+| [FORCE] | 28 | 28 | passiveobject/actionobject/monster/shonan/action/poison.act:160 | 词法识别；语义待验证 |
+| [FRAME] | 11261 | 3665 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:10 | 词法识别；语义待验证 |
+| [FRONTSIDE] | 8 | 4 | passiveobject/actionobject/monster/dimensiongate/bakal/gold/action/attack_shield.act:32 | 词法识别；语义待验证 |
+| [GET TARGET] | 126 | 92 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:46 | 词法识别；语义待验证 |
+| [GET TIME] | 1017 | 340 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:23 | 词法识别；语义待验证 |
+| [GRAVITY] | 8 | 8 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:37 | 词法识别；语义待验证 |
+| [HELLOFHEAL APPENDAGE] | 2 | 2 | monster/newmonsters/screamingcave/hardystorm/action/move.act:24 | 词法识别；语义待验证 |
+| [HIGH] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/summon_ghost.act:19 | 词法识别；语义待验证 |
+| [HOLD] | 63 | 55 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/jail_p.act:24 | 词法识别；语义待验证 |
+| [HP APPENDAGE] | 5 | 5 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/bloodsucking.act:75 | 词法识别；语义待验证 |
+| [HP MAX] | 3 | 3 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/bloodsucking.act:80 | 词法识别；语义待验证 |
+| [HP] | 355 | 292 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:53 | 词法识别；语义待验证 |
+| [ICE APPENDAGE] | 3 | 3 | monster/newmonsters/bantu/sati/action/magic.act:16 | 词法识别；语义待验证 |
+| [IF FAIL] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/frontfly_attack2.act:79 | 词法识别；语义待验证 |
+| [IF SUCCESS] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/frontfly_attack2.act:74 | 词法识别；语义待验证 |
+| [IF] | 878 | 426 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:55 | 词法识别；语义待验证 |
+| [INDEX] | 7812 | 2070 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:348 | 词法识别；语义待验证 |
+| [INFECTION APPENDAGE] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/insent/action/basic2.act:52 | 词法识别；语义待验证 |
+| [IS BACKPOS] | 6 | 3 | passiveobject/actionobject/breakableobject/action/pub_table_overturn.act:30 | 词法识别；语义待验证 |
+| [IS DIRECTION TO MOVE] | 8 | 7 | monster/act8/zombie_marine/action/move.act:16 | 词法识别；语义待验证 |
+| [IS END MAP VERTICALLY] | 1 | 1 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:49 | 词法识别；语义待验证 |
+| [IS END MAP] | 3 | 3 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:64 | 词法识别；语义待验证 |
+| [IS FIRE DAMAGE] | 5 | 5 | passiveobject/actionobject/monster/direzie/action/divol_down.act:41 | 词法识别；语义待验证 |
+| [IS FRONTPOS] | 7 | 4 | monster/act8/zombie_marine/action/proc.act:9 | 词法识别；语义待验证 |
+| [IS GRABABLE] | 21 | 19 | monster/act8/ghost_flu/action/bite.act:36 | 词法识别；语义待验证 |
+| [IS IN POS] | 2160 | 120 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:21 | 词法识别；语义待验证 |
+| [IS INDEX] | 3413 | 791 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:18 | 词法识别；语义待验证 |
+| [IS LEFT] | 2 | 2 | passiveobject/actionobject/monster/gbl_breeding/action/dendroid_gosh.act:16 | 词法识别；语义待验证 |
+| [IS NOT INDEX] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/block2.act:42 | 词法识别；语义待验证 |
+| [IS NOT TARGET STATE] | 6 | 5 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coin1.act:42 | 词法识别；语义待验证 |
+| [IS OBJECT TYPE] | 184 | 112 | monster/newmonsters/goblin/guardianmaster/action/attack.act:47 | 词法识别；语义待验证 |
+| [IS OURTEAMATTACKED] | 1 | 1 | passiveobject/actionobject/event/action/cage.act:16 | 词法识别；语义待验证 |
+| [IS RIGHT] | 2 | 2 | passiveobject/actionobject/monster/gbl_breeding/action/dendroid_gosh.act:33 | 词法识别；语义待验证 |
+| [IS TARGET STATE] | 19 | 19 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:152 | 词法识别；语义待验证 |
+| [IS TARGETACTIVESTATUS] | 1 | 1 | passiveobject/actionobject/event/action/candle_bomb.act:26 | 词法识别；语义待验证 |
+| [IS TEAM] | 37 | 20 | passiveobject/actionobject/spc/_cannontrap/action/bodyleft.act:26 | 词法识别；语义待验证 |
+| [IS VISIBLE] | 2 | 2 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/sidefly1.act:306 | 词法识别；语义待验证 |
+| [IS WATER DAMAGE] | 1 | 1 | passiveobject/actionobject/monster/disguiser/action/tower_disguisersummoner1.act:20 | 词法识别；语义待验证 |
+| [JUMP OUT] | 43 | 23 | monster/newmonsters/heaven/captainshured/action/destroyyou.act:40 | 词法识别；语义待验证 |
+| [JUMP TO TARGET] | 1 | 1 | monster/act8/blackscalemoussambani/action/heromove.act:22 | 词法识别；语义待验证 |
+| [JUMP] | 8 | 8 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/attribute-fire_fall.act:67 | 词法识别；语义待验证 |
+| [LANDTYPE APPENDAGE] | 3 | 3 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:129 | 词法识别；语义待验证 |
+| [LAST ACTIVE ATTACKER] | 1 | 1 | monster/act8/ghost_flu/action/proc.act:163 | 词法识别；语义待验证 |
+| [LAST ACTIVE ATTACKSUCCESS] | 13 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/gold/action/attack_shield.act:12 | 词法识别；语义待验证 |
+| [LAST ATTACKER] | 29 | 17 | passiveobject/actionobject/spc/_cannontrap/action/bodyleft.act:24 | 词法识别；语义待验证 |
+| [LAST ATTACKSUCCESSES] | 7 | 5 | monster/act8/burnbotti/action/onekick.act:42 | 词法识别；语义待验证 |
+| [LAST ATTACKSUCCESS] | 280 | 122 | passiveobject/actionobject/monster/riding/action/drak_sword.act:19 | 词法识别；语义待验证 |
+| [LAST TARGET PRIORITY] | 5 | 5 | monster/act8/burnbotti/action/turn1.act:41 | 词法识别；语义待验证 |
+| [LEFT] | 101 | 51 | passiveobject/actionobject/monster/silverspoon/action/danger_prison_destory.act:59 | 词法识别；语义待验证 |
+| [LEVEL] | 7812 | 2070 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:352 | 词法识别；语义待验证 |
+| [LIFE TIME] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:61 | 词法识别；语义待验证 |
+| [LIMIT] | 966 | 610 | passiveobject/actionobject/spc/_snipescope/action/body.act:12 | 词法识别；语义待验证 |
+| [LOAD TARGET] | 66 | 22 | monster/act8/botticelli/action/turn2.act:49 | 词法识别；语义待验证 |
+| [LOW] | 40 | 35 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:49 | 词法识别；语义待验证 |
+| [MAGIC CIRCLE] | 45 | 25 | monster/newmonsters/realsky/mirkius/action/summon.act:25 | 词法识别；语义待验证 |
+| [ME] | 15017 | 4220 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:49 | 词法识别；语义待验证 |
+| [MIND CONTROL APPENDAGE] | 4 | 4 | monster/newmonsters/ranjerus/maryjane/action/cast.act:40 | 词法识别；语义待验证 |
+| [MONSTER TEAM] | 18 | 10 | monster/newmonsters/heaven/captainshured/action/destroyyou.act:107 | 词法识别；语义待验证 |
+| [MONSTER] | 477 | 311 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:4 | 词法识别；语义待验证 |
+| [MOTION] | 7523 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:1 | 词法识别；语义待验证 |
+| [MOVE ME] | 139 | 90 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:39 | 词法识别；语义待验证 |
+| [MOVE REDUCE] | 9 | 9 | monster/newmonsters/ranjerus/g3/action/stay1.act:996 | 词法识别；语义待验证 |
+| [MOVE TARGET] | 19 | 17 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/tell.act:25 | 词法识别；语义待验证 |
+| [MOVE TO TARGET] | 4 | 4 | monster/act8/botticelli/action/turn2.act:114 | 词法识别；语义待验证 |
+| [MOVE TO] | 5 | 5 | monster/act8/burnbotti/action/turn1.act:44 | 词法识别；语义待验证 |
+| [MOVE UNIFORM] | 9 | 8 | monster/newmonsters/ranjerus/g3/action/stay1.act:995 | 词法识别；语义待验证 |
+| [MOVEBACK] | 5 | 5 | monster/act8/chiefmongghost_2nd/action/damage1.act:22 | 词法识别；语义待验证 |
+| [MOVE] | 58 | 58 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:56 | 词法识别；语义待验证 |
+| [MP] | 2 | 2 | passiveobject/actionobject/monster/tower_of_despair/action/aura_hit.act:22 | 词法识别；语义待验证 |
+| [MUCU LIMIT CONTROL] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/bakal/gold/action/defence_shield_bottom.act:53 | 词法识别；语义待验证 |
+| [MY OPPOSITE DIRECTION] | 18 | 8 | monster/newmonsters/lizardman/kungfulizard/action/counter4_1.act:101 | 词法识别；语义待验证 |
+| [MY TEAM] | 3 | 3 | monster/act8/mermanmage/action/heal.act:68 | 词法识别；语义待验证 |
+| [NEUTRAL] | 61 | 15 | monster/newmonsters/blood_an/goblin_propeller/action/dashshootup.act:129 | 词法识别；语义待验证 |
+| [NO EFFECT] | 423 | 266 | passiveobject/actionobject/monster/giselle/action/joker.act:25 | 词法识别；语义待验证 |
+| [NORMAL] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:61 | 词法识别；语义待验证 |
+| [NOT USE DIRECTION] | 8 | 3 | passiveobject/actionobject/map/ghosttrain/action/ghost_move_1.act:37 | 词法识别；语义待验证 |
+| [NOT USE OBJECT DIRECTION] | 1 | 1 | passiveobject/actionobject/monster/shonan/action/energyball_hit.act:17 | 词法识别；语义待验证 |
+| [NOT USE OBJECT ZPOS] | 1 | 1 | passiveobject/actionobject/spc/despair_tower/action/defence_shield_bottom.act:24 | 词法识别；语义待验证 |
+| [NOW] | 1652 | 1332 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:669 | 词法识别；语义待验证 |
+| [OFF] | 3473 | 801 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:364 | 词法识别；语义待验证 |
+| [OFf] | 3 | 3 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/rad_ballb2.act:257 | 词法识别；语义待验证 |
+| [ON ATTACKSUCCESS] | 311 | 298 | passiveobject/actionobject/monster/riding/action/drak_sword.act:17 | 词法识别；语义待验证 |
+| [ON CREATE OBJECT] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/proc.act:2 | 词法识别；语义待验证 |
+| [ON DAMAGE] | 240 | 168 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:2 | 词法识别；语义待验证 |
+| [ON DESTROY ME] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/sidefly.act:418 | 词法识别；语义待验证 |
+| [ON DESTROY OBJECT] | 14 | 13 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/aura.act:45 | 词法识别；语义待验证 |
+| [ON END ACTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/warningblock.act:71 | 词法识别；语义待验证 |
+| [ON END BEHAVIOR] | 5 | 5 | monster/act8/burnbotti/action/turn1.act:25 | 词法识别；语义待验证 |
+| [ON MOVE COLLISION] | 8 | 8 | passiveobject/actionobject/monster/riding/action/bullet_red.act:6 | 词法识别；语义待验证 |
+| [ON SET ACTION] | 473 | 462 | monster/newmonsters/realsky/mirkius/action/summon.act:6 | 词法识别；语义待验证 |
+| [ON] | 2605 | 671 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:12 | 词法识别；语义待验证 |
+| [OVERTURN] | 18 | 18 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:73 | 词法识别；语义待验证 |
+| [PARTICLE FILENAME] | 7412 | 1863 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:350 | 词法识别；语义待验证 |
+| [PARTICLE] | 690 | 335 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:50 | 词法识别；语义待验证 |
+| [PARTY TARGET] | 253 | 162 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/red_success_07_tile.act:7 | 词法识别；语义待验证 |
+| [PASSIVE OBJECT] | 26 | 17 | passiveobject/actionobject/monster/guardiangoblin/action/throwspear2.act:20 | 词法识别；语义待验证 |
+| [PASSIVE] | 2855 | 500 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:16 | 词法识别；语义待验证 |
+| [PATTERN] | 42 | 7 | monster/newmonsters/goblin/action_sample/action/patternstart.act:11 | 词法识别；语义待验证 |
+| [PLAYER] | 17 | 14 | passiveobject/actionobject/monster/tower_of_despair/action/death_touch_t.act:10 | 词法识别；语义待验证 |
+| [POINT] | 30 | 30 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:103 | 词法识别；语义待验证 |
+| [POS] | 7958 | 2136 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:354 | 词法识别；语义待验证 |
+| [PULL APPENDAGE EX] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:53 | 词法识别；语义待验证 |
+| [PULL APPENDAGE] | 51 | 48 | monster/newmonsters/crimebuffalo/grim_crimebuffalogeneral/action/magic1loop.act:21 | 词法识别；语义待验证 |
+| [RANDOM CHECK] | 11 | 7 | monster/act8/mermadia_warrior/action/stay.act:20 | 词法识别；语义待验证 |
+| [RANDOM SELECT] | 575 | 265 | passiveobject/actionobject/spc/despair_tower/sjar/action/sjar_coin_fortune_appear.act:11 | 词法识别；语义待验证 |
+| [RANDOM] | 989 | 255 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:112 | 词法识别；语义待验证 |
+| [REALDUNGEON CHECKUP] | 38 | 2 | passiveobject/actionobject/monster/soniccannon-thunder/action/__thunder.act:9 | 词法识别；语义待验证 |
+| [REFRESH MOVEINFO] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/block.act:14 | 词法识别；语义待验证 |
+| [REMOVE ACTIVE STATUS] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/bleeding_lift.act:16 | 词法识别；语义待验证 |
+| [REMOVE CATEGORY] | 33 | 33 | monster/newmonsters/silverspoon/silverclown_ballacrobat/action/stone_attack.act:84 | 词法识别；语义待验证 |
+| [REMOVE LAYER] | 12 | 4 | monster/newmonsters/heaven/mechanicgiselle/mechanicgiselle/action/substay.act:51 | 词法识别；语义待验证 |
+| [RESET] | 516 | 394 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:96 | 词法识别；语义待验证 |
+| [RESTORE] | 197 | 180 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:52 | 词法识别；语义待验证 |
+| [REVERSE] | 42 | 41 | monster/newmonsters/heaven/specialforce/action/turning.act:56 | 词法识别；语义待验证 |
+| [RHYTHM ACTION] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/frontfly_attack2.act:38 | 词法识别；语义待验证 |
+| [RIGHT] | 427 | 123 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:359 | 词法识别；语义待验证 |
+| [SAVE TARGET OBJECT] | 30 | 28 | monster/act8/botticelli/action/turn2.act:39 | 词法识别；语义待验证 |
+| [SAY SPEECH WITH POSITION] | 4 | 4 | passiveobject/actionobject/monster/haze/action/stick_talk.act:24 | 词法识别；语义待验证 |
+| [SAY SPEECH] | 172 | 117 | passiveobject/actionobject/monster/treasurenamed/action/runaway.act:14 | 词法识别；语义待验证 |
+| [SEND DO BEHAVIOR] | 61 | 60 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/red_success_07_tile.act:153 | 词法识别；语义待验证 |
+| [SEND MESSAGE] | 71 | 67 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:30 | 词法识别；语义待验证 |
+| [SET ACTION] | 1822 | 1479 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:666 | 词法识别；语义待验证 |
+| [SET COLOR] | 4 | 4 | monster/goblin/action_goblin/die.act:26 | 词法识别；语义待验证 |
+| [SET DAMAGE BOX] | 19 | 15 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/jail_p.act:58 | 词法识别；语义待验证 |
+| [SET DAMAGE CHECK] | 4 | 4 | monster/newmonsters/bwanga/action/move2.act:33 | 词法识别；语义待验证 |
+| [SET DIRECTION] | 225 | 204 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:66 | 词法识别；语义待验证 |
+| [SET FRAME] | 173 | 140 | passiveobject/actionobject/spc/_snipescope/action/body.act:29 | 词法识别；语义待验证 |
+| [SET GRABABLE] | 6 | 4 | monster/newmonsters/silverspoon/silverclown_crutches/action/a_rara.act:117 | 词法识别；语义待验证 |
+| [SET HOLD DOWNANI] | 8 | 5 | passiveobject/actionobject/monster/shonan/action/poison.act:155 | 词法识别；语义待验证 |
+| [SET HP] | 21 | 20 | monster/newmonsters/blood_an/goblin_propeller/action/selfdie.act:30 | 词法识别；语义待验证 |
+| [SET OUTLINE] | 18 | 11 | passiveobject/actionobject/spc/_cypherobject/action/attack.act:14 | 词法识别；语义待验证 |
+| [SET OVERTURN] | 24 | 9 | monster/newmonsters/lizardman/kungfulizard/action/counter4_1.act:127 | 词法识别；语义待验证 |
+| [SET PARTY TARGET] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/flybr1.act:36 | 词法识别；语义待验证 |
+| [SET PASSTYPE] | 3 | 3 | passiveobject/actionobject/monster/jeff/action/healbox_stay.act:15 | 词法识别；语义待验证 |
+| [SET POS FORCE] | 185 | 93 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:32 | 词法识别；语义待验证 |
+| [SET RANDOM TARGET] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/changetarget.act:24 | 词法识别；语义待验证 |
+| [SET SAVED TARGET] | 4 | 4 | monster/act8/botticelli/action/turn2.act:112 | 词法识别；语义待验证 |
+| [SET SPEED] | 1333 | 685 | passiveobject/actionobject/monster/riding/action/drak_sword.act:36 | 词法识别；语义待验证 |
+| [SET TEAM] | 40 | 23 | passiveobject/actionobject/monster/at_5t_walker/action/rocketboom.act:49 | 词法识别；语义待验证 |
+| [SET USE HOMING] | 29 | 22 | passiveobject/actionobject/monster/action/blackhole_mine.act:23 | 词法识别；语义待验证 |
+| [SET VISIBLITY] | 11 | 6 | passiveobject/actionobject/monster/bloodbutterfly/action/cocoon_chr_start.act:42 | 词法识别；语义待验证 |
+| [SET WIDTH] | 4 | 3 | passiveobject/actionobject/monster/jeff/action/healbox_stay.act:12 | 词法识别；语义待验证 |
+| [SET Z ACCEL] | 1 | 1 | passiveobject/actionobject/trap/action/snowball.act:16 | 词法识别；语义待验证 |
+| [SHAKE INPUT] | 1 | 1 | passiveobject/actionobject/monster/action/bubble_explosion.act:5 | 词法识别；语义待验证 |
+| [SHAKING] | 175 | 167 | passiveobject/actionobject/common/action/junktree.act:35 | 词法识别；语义待验证 |
+| [SIT] | 20 | 20 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:70 | 词法识别；语义待验证 |
+| [SOUND PROBABILITY] | 20 | 20 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:14 | 词法识别；语义待验证 |
+| [SOUND] | 1554 | 1552 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:4 | 词法识别；语义待验证 |
+| [SPEECH] | 500 | 496 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:25 | 词法识别；语义待验证 |
+| [SPEED] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:54 | 词法识别；语义待验证 |
+| [STAND] | 172 | 157 | monster/act8/botticelli/action/turn2.act:162 | 词法识别；语义待验证 |
+| [STAY] | 53 | 53 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:53 | 词法识别；语义待验证 |
+| [SUB ANI WITH XYZ] | 14 | 14 | passiveobject/actionobject/spc/laowu/action/buff.act:9 | 词法识别；语义待验证 |
+| [SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:39 | 词法识别；语义待验证 |
+| [SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:4 | 词法识别；语义待验证 |
+| [SUMMON APC] | 15 | 13 | passiveobject/actionobject/monster/giselle/action/joker.act:16 | 词法识别；语义待验证 |
+| [SUMMON MARK] | 4 | 4 | passiveobject/actionobject/spc/airsword/action/ssword00_1.act:38 | 词法识别；语义待验证 |
+| [SUMMON MASTER] | 76 | 57 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/aura.act:47 | 词法识别；语义待验证 |
+| [SUMMON MONSTER] | 383 | 253 | monster/newmonsters/realsky/mirkius/action/summon.act:16 | 词法识别；语义待验证 |
+| [SUMMON TIME] | 34 | 20 | monster/act8/masaccio/action/proc1.act:59 | 词法识别；语义待验证 |
+| [TAKE IT] | 1 | 1 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:93 | 词法识别；语义待验证 |
+| [TARGET] | 544 | 91 | monster/newmonsters/gbl/invader/action/buster.act:28 | 词法识别；语义待验证 |
+| [TEAM] | 158 | 124 | passiveobject/actionobject/monster/giselle/action/joker.act:26 | 词法识别；语义待验证 |
+| [TELEPORT] | 134 | 92 | monster/newmonsters/draconian/magneus/action/hallucination.act:36 | 词法识别；语义待验证 |
+| [TERROR APPENDAGE] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/blackearth/astaroth/action/area_start_bottom.act:55 | 词法识别；语义待验证 |
+| [THROW ITS OWN] | 1 | 1 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:167 | 词法识别；语义待验证 |
+| [TIME] | 12 | 12 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:29 | 词法识别；语义待验证 |
+| [TO TARGET] | 95 | 89 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:67 | 词法识别；语义待验证 |
+| [TRIGGER CHECK] | 1471 | 143 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:39 | 词法识别；语义待验证 |
+| [TRIGGER QUESTEVENT] | 4 | 4 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/action/success.act:51 | 词法识别；语义待验证 |
+| [TRIGGER] | 18024 | 4466 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:10 | 词法识别；语义待验证 |
+| [UP] | 48 | 26 | monster/newmonsters/heaven/captainshured/action/destroyyou.act:45 | 词法识别；语义待验证 |
+| [USE MAP POS] | 1408 | 291 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:360 | 词法识别；语义待验证 |
+| [USE MY BASEPOS] | 132 | 67 | passiveobject/actionobject/spc/airsword/action/ssword02.act:32 | 词法识别；语义待验证 |
+| [USE MY DIRECTION] | 3805 | 664 | passiveobject/actionobject/monster/riding/action/drak_sword.act:41 | 词法识别；语义待验证 |
+| [USE MY TEAM] | 2 | 2 | monster/newmonsters/golem/stormgolem/action/earthquake.act:58 | 词法识别；语义待验证 |
+| [USE NEUTRAL TEAM] | 1 | 1 | passiveobject/actionobject/spc/despair_tower/eltis/action/eltis_machine_explode.act:56 | 词法识别；语义待验证 |
+| [USE OBJECT ZPOS] | 196 | 111 | monster/newmonsters/silverspoon/silverclown_robert/action/arm_right.act:31 | 词法识别；语义待验证 |
+| [USE TARGET POS] | 13 | 13 | monster/newmonsters/lugaru/firelugaru/action/releasebite.act:28 | 词法识别；语义待验证 |
+| [USE TARGET TEAM] | 18 | 16 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:98 | 词法识别；语义待验证 |
+| [USE TARGET] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:59 | 词法识别；语义待验证 |
+| [VALIDTIME] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:57 | 词法识别；语义待验证 |
+| [WARNING MARK] | 584 | 109 | passiveobject/actionobject/monster/action/rocketman_rocket1.act:48 | 词法识别；语义待验证 |
+| [WHICH] | 5729 | 1698 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:15 | 词法识别；语义待验证 |
+| [WIND APPENDAGE] | 3 | 2 | monster/newmonsters/dragon/scasa/action/storm_1_ready.act:82 | 词法识别；语义待验证 |
+| [WITHIN SIGHT] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/cypher_airexp.act:12 | 词法识别；语义待验证 |
+| [X AXIS] | 1126 | 581 | passiveobject/actionobject/monster/riding/action/drak_sword.act:37 | 词法识别；语义待验证 |
+| [X END] | 11 | 11 | monster/newmonsters/ranjerus/g3/action/stay1.act:988 | 词法识别；语义待验证 |
+| [X START] | 185 | 93 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:33 | 词法识别；语义待验证 |
+| [Y AXIS] | 278 | 150 | monster/newmonsters/cartel/cypher/darkcrow/action/tornado2.act:42 | 词法识别；语义待验证 |
+| [Y START] | 180 | 89 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:35 | 词法识别；语义待验证 |
+| [Z ASIX] | 1 | 1 | passiveobject/actionobject/monster/guardiangoblin/action/throwspear.act:45 | 词法识别；语义待验证 |
+| [Z AXIS] | 492 | 281 | passiveobject/actionobject/monster/riding/action/drak_sword.act:39 | 词法识别；语义待验证 |
+| [Z END] | 2 | 2 | monster/newmonsters/lugaru/firelugaru/action/bite2.act:135 | 词法识别；语义待验证 |
+| [Z POS] | 1 | 1 | passiveobject/actionobject/common/action/missile2.act:268 | 词法识别；语义待验证 |
+| [Z START] | 184 | 92 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:37 | 词法识别；语义待验证 |
+| [ZOOM IT] | 1 | 1 | passiveobject/actionobject/monster/leshphon/action/comein.act:123 | 词法识别；语义待验证 |
+| [ZPOS] | 626 | 458 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:68 | 词法识别；语义待验证 |
+| [ZSPEED] | 18 | 15 | monster/newmonsters/cartel/peltshu/action/airshot.act:32 | 词法识别；语义待验证 |
+| [all active status resistance] | 4 | 4 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:56 | 词法识别；语义待验证 |
+| [all element] | 3 | 3 | monster/newmonsters/bwanga/action/guard.act:22 | 词法识别；语义待验证 |
+| [attack speed] | 33 | 32 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:42 | 词法识别；语义待验证 |
+| [cast speed] | 6 | 6 | monster/newmonsters/goblin/event_goblin/lv3goblin/action/stay_int.act:29 | 词法识别；语义待验证 |
+| [dark element] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:41 | 词法识别；语义待验证 |
+| [equipment magical attack] | 14 | 14 | passiveobject/actionobject/monster/tower_of_despair/action/reina04.act:25 | 词法识别；语义待验证 |
+| [equipment magical defense] | 17 | 17 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:72 | 词法识别；语义待验证 |
+| [equipment physical attack] | 20 | 18 | monster/newmonsters/goblin/action_sample/action/buff.act:17 | 词法识别；语义待验证 |
+| [equipment physical defense] | 28 | 22 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:63 | 词法识别；语义待验证 |
+| [fire element] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:35 | 词法识别；语义待验证 |
+| [hit recovery] | 12 | 8 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:50 | 词法识别；语义待验证 |
+| [hp max] | 12 | 11 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:48 | 词法识别；语义待验证 |
+| [hp regen rate] | 14 | 11 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:32 | 词法识别；语义待验证 |
+| [jump power] | 1 | 1 | passiveobject/actionobject/monster/militiaman/action/militiamanblood2.act:23 | 词法识别；语义待验证 |
+| [light element] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:44 | 词法识别；语义待验证 |
+| [magical attack] | 19 | 14 | monster/newmonsters/goblin/action_sample/action/buff.act:14 | 词法识别；语义待验证 |
+| [magical back attack critical rate] | 1 | 1 | monster/goblin/action_goblin/appendage2.act:22 | 词法识别；语义待验证 |
+| [magical critical hit rate] | 2 | 2 | monster/newmonsters/gbl/vangelis/action/summon.act:180 | 词法识别；语义待验证 |
+| [magical defense] | 5 | 5 | monster/newmonsters/goblin/action_sample/action/buff.act:16 | 词法识别；语义待验证 |
+| [move speed] | 67 | 61 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:45 | 词法识别；语义待验证 |
+| [physical attack] | 24 | 19 | monster/newmonsters/goblin/action_sample/action/buff.act:13 | 词法识别；语义待验证 |
+| [physical critical hit rate] | 2 | 2 | monster/newmonsters/gbl/vangelis/action/summon.act:183 | 词法识别；语义待验证 |
+| [physical defense] | 10 | 9 | monster/newmonsters/goblin/action_sample/action/buff.act:15 | 词法识别；语义待验证 |
+| [say speech] | 1 | 1 | monster/goblin/action_goblin/die.act:12 | 词法识别；语义待验证 |
+| [sound] | 3 | 3 | monster/newmonsters/aradman/grim_neuer/action/damage1.act:4 | 词法识别；语义待验证 |
+| [stuck] | 9 | 9 | monster/act8/mermanhook/action/rest.act:28 | 词法识别；语义待验证 |
+| [water element] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/center_shield.act:38 | 词法识别；语义待验证 |
+| [z AXIS] | 1 | 1 | monster/newmonsters/bantu/elitebuffalowoman/action/kick.act:33 | 词法识别；语义待验证 |

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "source": "ImagePacks2/sprite_monster_act8_congcong.NPK",
+      "output": "regression/congcong.npk",
+      "before": {
+        "bytes": 372110,
+        "sha256": "0d366b8a868a1aea5b581640696010a98ce8589eda19ef3d6d856fbe048ae376",
+        "entries": 12
+      },
+      "after": {
+        "bytes": 67166,
+        "sha256": "2d46f0de86df9492f066f11d422202952773d09d6626e228ab942b674b9c868e",
+        "entries": 1
+      },
+      "opaque_sha256": "212f2ce7eb742915c5a154e1e5357a82488a4a02d1d3792c5f43a9443950e4c6",
+      "retained": [
+        {
+          "before": {
+            "index": 0,
+            "path": "sprite/monster/act8/congcong/congcong.img",
+            "offset": 3220,
+            "bytes": 66850,
+            "sha256": "b87d9a94633e6bed3dcb60bfea099855f556e183899634f47c55a2fc2096bf1f"
+          },
+          "after": {
+            "index": 0,
+            "path": "sprite/monster/act8/congcong/congcong.img",
+            "offset": 316,
+            "bytes": 66850,
+            "sha256": "b87d9a94633e6bed3dcb60bfea099855f556e183899634f47c55a2fc2096bf1f"
+          }
+        }
+      ]
+    }
+  ]
+}

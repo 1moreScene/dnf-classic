@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.exe binary
+*.dll binary
+*.npk binary
+*.pvf binary
+*.img binary
+/references/Citris60-Server/** -text

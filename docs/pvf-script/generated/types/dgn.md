@@ -1,0 +1,132 @@
+# .dgn 文件与文本标签
+
+来源：同目录上级 `inventory.json` 的归档 SHA-256。
+
+文件数：78；解密后总字节数：210181；带词法诊断文件：0。
+
+以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+
+内容分类 `text_lexed`：78 个文件。示例：
+
+- dungeon/act1/lorien.dgn
+- dungeon/act6/astraythief.dgn
+- dungeon/act3/2ndbackbone.dgn
+
+| 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
+| --- | ---: | ---: | --- | --- |
+| [/boss item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:146 | 词法识别；语义待验证 |
+| [/boss map specification] | 44 | 13 | dungeon/village/grim_low/grim01.dgn:84 | 词法识别；语义待验证 |
+| [/boss map] | 117 | 75 | dungeon/act1/lorien.dgn:53 | 词法识别；语义待验证 |
+| [/clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:140 | 词法识别；语义待验证 |
+| [/common champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:142 | 词法识别；语义待验证 |
+| [/common monster item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:140 | 词法识别；语义待验证 |
+| [/death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:80 | 词法识别；语义待验证 |
+| [/event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:83 | 词法识别；语义待验证 |
+| [/event monster] | 54 | 54 | dungeon/act1/lorien.dgn:74 | 词法识别；语义待验证 |
+| [/item] | 1 | 1 | sample/dungeonsample.dgn:28 | 词法识别；语义待验证 |
+| [/map specification] | 698 | 62 | dungeon/act6/astraythief.dgn:49 | 词法识别；语义待验证 |
+| [/monster difficulty bonus] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:106 | 词法识别；语义待验证 |
+| [/spawn boss index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:90 | 词法识别；语义待验证 |
+| [/spawn common champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:79 | 词法识别；语义待验证 |
+| [/spawn common monster index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:72 | 词法识别；语义待验证 |
+| [/spawn step resource pool] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:105 | 词法识别；语义待验证 |
+| [/spawn super champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:85 | 词法识别；语义待验证 |
+| [/special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:65 | 词法识别；语义待验证 |
+| [/start map] | 117 | 75 | dungeon/act1/lorien.dgn:47 | 词法识别；语义待验证 |
+| [/super champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:144 | 词法识别；语义待验证 |
+| [/tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2880 | 词法识别；语义待验证 |
+| [/tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1591 | 词法识别；语义待验证 |
+| [/tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:4169 | 词法识别；语义待验证 |
+| [/tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:95 | 词法识别；语义待验证 |
+| [ai character appear rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:20 | 词法识别；语义待验证 |
+| [ancient dungeon] | 8 | 8 | dungeon/chaos/mazeofmillenium20-30.dgn:20 | 词法识别；语义待验证 |
+| [basis level] | 78 | 78 | dungeon/act1/lorien.dgn:16 | 词法识别；语义待验证 |
+| [battle spawn time] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:152 | 词法识别；语义待验证 |
+| [boss exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:150 | 词法识别；语义待验证 |
+| [boss item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:145 | 词法识别；语义待验证 |
+| [boss item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:129 | 词法识别；语义待验证 |
+| [boss map specification] | 44 | 13 | dungeon/village/grim_low/grim01.dgn:80 | 词法识别；语义待验证 |
+| [boss map] | 117 | 75 | dungeon/act1/lorien.dgn:48 | 词法识别；语义待验证 |
+| [boss room entrance condition] | 3 | 3 | dungeon/act4/shadowmaze.dgn:211 | 词法识别；语义待验证 |
+| [champion] | 75 | 75 | dungeon/act1/lorien.dgn:18 | 词法识别；语义待验证 |
+| [clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:136 | 词法识别；语义待验证 |
+| [clear map] | 1 | 1 | dungeon/village/moonlightpub/aganzo.dgn:42 | 词法识别；语义待验证 |
+| [coin limit] | 14 | 14 | dungeon/warroom/grenselos20-30.dgn:12 | 词法识别；语义待验证 |
+| [common champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:146 | 词法识别；语义待验证 |
+| [common champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:141 | 词法识别；语义待验证 |
+| [common champion item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:125 | 词法识别；语义待验证 |
+| [common monster exp const] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:131 | 词法识别；语义待验证 |
+| [common monster item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:139 | 词法识别；语义待验证 |
+| [common monster item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:123 | 词法识别；语义待验证 |
+| [cutscene image] | 78 | 78 | dungeon/act1/lorien.dgn:3 | 词法识别；语义待验证 |
+| [death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:28 | 词法识别；语义待验证 |
+| [destroy object] | 1 | 1 | dungeon/village/gbl/gbl_branchofarad.dgn:137 | 词法识别；语义待验证 |
+| [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 词法识别；语义待验证 |
+| [dummy appear count] | 1 | 1 | dungeon/act6/villageoftemptation.dgn:89 | 词法识别；语义待验证 |
+| [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 词法识别；语义待验证 |
+| [entering title] | 72 | 72 | dungeon/act1/lorien.dgn:1 | 词法识别；语义待验证 |
+| [escape hell] | 37 | 14 | dungeon/act4/magmacave.dgn:220 | 词法识别；语义待验证 |
+| [event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:75 | 词法识别；语义待验证 |
+| [event monster] | 54 | 54 | dungeon/act1/lorien.dgn:66 | 词法识别；语义待验证 |
+| [evil rate] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:48 | 词法识别；语义待验证 |
+| [evil] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:43 | 词法识别；语义待验证 |
+| [experience increasing point] | 72 | 72 | dungeon/act6/astraythief.dgn:18 | 词法识别；语义待验证 |
+| [explain] | 75 | 75 | dungeon/act1/lorien.dgn:86 | 词法识别；语义待验证 |
+| [fatigue result] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:153 | 词法识别；语义待验证 |
+| [fatigue] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:151 | 词法识别；语义待验证 |
+| [gold card use] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:121 | 词法识别；语义待验证 |
+| [gold drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:121 | 词法识别；语义待验证 |
+| [greed] | 117 | 75 | dungeon/act1/lorien.dgn:38 | 词法识别；语义待验证 |
+| [hell dungeon] | 47 | 47 | dungeon/act6/astraythief.dgn:122 | 词法识别；语义待验证 |
+| [hit count] | 47 | 46 | dungeon/act6/astraythief.dgn:111 | 词法识别；语义待验证 |
+| [item] | 1 | 1 | sample/dungeonsample.dgn:25 | 词法识别；语义待验证 |
+| [join cost gold] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:119 | 词法识别；语义待验证 |
+| [kill count const] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:117 | 词法识别；语义待验证 |
+| [map specification] | 698 | 62 | dungeon/act6/astraythief.dgn:45 | 词法识别；语义待验证 |
+| [max monster] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:115 | 词法识别；语义待验证 |
+| [maze info] | 117 | 75 | dungeon/act1/lorien.dgn:34 | 词法识别；语义待验证 |
+| [minimap image] | 75 | 75 | dungeon/act1/lorien.dgn:6 | 词法识别；语义待验证 |
+| [minimum required level] | 78 | 78 | dungeon/act1/lorien.dgn:14 | 词法识别；语义待验证 |
+| [monster difficulty bonus] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:53 | 词法识别；语义待验证 |
+| [monster spawn base interval] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:111 | 词法识别；语义待验证 |
+| [monster spawn random interval] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:113 | 词法识别；语义待验证 |
+| [monster type spawn cost] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:62 | 词法识别；语义待验证 |
+| [monster type spawn interval rate] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:106 | 词法识别；语义待验证 |
+| [monster type spawn prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:57 | 词法识别；语义待验证 |
+| [name] | 75 | 75 | dungeon/act1/lorien.dgn:84 | 词法识别；语义待验证 |
+| [necessary party] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:41 | 词法识别；语义待验证 |
+| [pathgate object] | 75 | 75 | dungeon/act1/lorien.dgn:23 | 词法识别；语义待验证 |
+| [player kc] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:147 | 词法识别；语义待验证 |
+| [powerwar dungeon] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:117 | 词法识别；语义待验证 |
+| [quest connection] | 39 | 16 | dungeon/act4/magmacave.dgn:141 | 词法识别；语义待验证 |
+| [recommended level] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:123 | 词法识别；语义待验证 |
+| [required item] | 11 | 11 | dungeon/chaos/mazeofmillenium20-30.dgn:16 | 词法识别；语义待验证 |
+| [revision table] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:119 | 词法识别；语义待验证 |
+| [seal door appear rate] | 47 | 46 | dungeon/act6/astraythief.dgn:116 | 词法识别；语义待验证 |
+| [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 词法识别；语义待验证 |
+| [seal door pos] | 83 | 46 | dungeon/act6/astraythief.dgn:108 | 词法识别；语义待验证 |
+| [size] | 117 | 75 | dungeon/act1/lorien.dgn:35 | 词法识别；语义待验证 |
+| [spawn boss index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:86 | 词法识别；语义待验证 |
+| [spawn common champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:73 | 词法识别；语义待验证 |
+| [spawn common monster index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:67 | 词法识别；语义待验证 |
+| [spawn step max] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:91 | 词法识别；语义待验证 |
+| [spawn step resource pool] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:93 | 词法识别；语义待验证 |
+| [spawn super champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:80 | 词法识别；语义待验证 |
+| [special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:54 | 词法识别；语义待验证 |
+| [start map] | 117 | 75 | dungeon/act1/lorien.dgn:42 | 词法识别；语义待验证 |
+| [super champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:148 | 词法识别；语义待验证 |
+| [super champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:143 | 词法识别；语义待验证 |
+| [super champion item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:127 | 词法识别；语义待验证 |
+| [tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1592 | 词法识别；语义待验证 |
+| [tower dialog] | 230 | 3 | dungeon/towers/towerofillusion.dgn:103 | 词法识别；语义待验证 |
+| [tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:303 | 词法识别；语义待验证 |
+| [tower fp cubepiece] | 3 | 3 | dungeon/towers/towerofillusion.dgn:87 | 词法识别；语义待验证 |
+| [tower high skill initial cool time rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:84 | 词法识别；语义待验证 |
+| [tower high skill initial cool time] | 3 | 3 | dungeon/towers/towerofillusion.dgn:81 | 词法识别；语义待验证 |
+| [tower item drop] | 1 | 1 | dungeon/towers/towerofillusion.dgn:101 | 词法识别；语义待验证 |
+| [tower limit of stackable item] | 3 | 3 | dungeon/towers/towerofillusion.dgn:89 | 词法识别；语义待验证 |
+| [tower max clear item num] | 3 | 3 | dungeon/towers/towerofillusion.dgn:26 | 词法识别；语义待验证 |
+| [tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2881 | 词法识别；语义待验证 |
+| [tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:91 | 词法识别；语义待验证 |
+| [warroom map index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:55 | 词法识别；语义待验证 |
+| [worldmap info] | 78 | 78 | dungeon/act1/lorien.dgn:8 | 词法识别；语义待验证 |

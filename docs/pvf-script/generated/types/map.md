@@ -1,0 +1,103 @@
+# .map 文件与文本标签
+
+来源：同目录上级 `inventory.json` 的归档 SHA-256。
+
+文件数：1908；解密后总字节数：4597908；带词法诊断文件：1。
+
+以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+
+内容分类 `text_lexed`：1908 个文件。示例：
+
+- map/hendonmyre/hendon_auction.map
+- map/sunderlandpoison/b801.map
+- map/ocean/n2629.map
+
+| 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
+| --- | ---: | ---: | --- | --- |
+| [/NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:249 | 词法识别；语义待验证 |
+| [/ai character] | 109 | 109 | map/test_lorien/apcs101.map:173 | 词法识别；语义待验证 |
+| [/animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:232 | 词法识别；语义待验证 |
+| [/background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:43 | 词法识别；语义待验证 |
+| [/dungeon] | 1712 | 1712 | map/sunderlandpoison/b801.map:19 | 词法识别；语义待验证 |
+| [/event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:500 | 词法识别；语义待验证 |
+| [/extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:48 | 词法识别；语义待验证 |
+| [/guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:142 | 词法识别；语义待验证 |
+| [/item] | 2 | 2 | map/floatingcastle/sample.map:69 | 词法识别；语义待验证 |
+| [/monster AI specific] | 1 | 1 | sample/mapsample.map:101 | 词法识别；语义待验证 |
+| [/monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:251 | 词法识别；语义待验证 |
+| [/monster specific AI] | 1412 | 1412 | map/sunderlandpoison/b801.map:462 | 词法识别；语义待验证 |
+| [/monster team] | 5 | 5 | map/coldboy/b5802.map:233 | 词法识别；语义待验证 |
+| [/monster] | 1767 | 1767 | map/sunderlandpoison/b801.map:451 | 词法识别；语义待验证 |
+| [/passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:359 | 词法识别；语义待验证 |
+| [/sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:46 | 词法识别；语义待验证 |
+| [/special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:486 | 词法识别；语义待验证 |
+| [/tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:29 | 词法识别；语义待验证 |
+| [/town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:72 | 词法识别；语义待验证 |
+| [/virtual movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:90 | 词法识别；语义待验证 |
+| [Enchant-Dark] | 1 | 1 | sample/mapsample.map:250 | 词法识别；语义待验证 |
+| [Enchant-Light] | 1 | 1 | sample/mapsample.map:249 | 词法识别；语义待验证 |
+| [Enchant-Water] | 1 | 1 | sample/mapsample.map:248 | 词法识别；语义待验证 |
+| [Etc-Neverfly] | 1 | 1 | sample/mapsample.map:256 | 词法识别；语义待验证 |
+| [Etc-Reserrection] | 1 | 1 | sample/mapsample.map:257 | 词法识别；语义待验证 |
+| [Immune-ActiveStatus] | 1 | 1 | sample/mapsample.map:246 | 词法识别；语义待验证 |
+| [Immune-Dark] | 1 | 1 | sample/mapsample.map:245 | 词法识别；语义待验证 |
+| [Immune-Fire] | 1 | 1 | sample/mapsample.map:242 | 词法识别；语义待验证 |
+| [Immune-Light] | 1 | 1 | sample/mapsample.map:244 | 词法识别；语义待验证 |
+| [Immune-Water] | 1 | 1 | sample/mapsample.map:243 | 词法识别；语义待验证 |
+| [NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:233 | 词法识别；语义待验证 |
+| [Speedup-Attack] | 1 | 1 | sample/mapsample.map:252 | 词法识别；语义待验证 |
+| [Speedup-Hitrecovery] | 1 | 1 | sample/mapsample.map:253 | 词法识别；语义待验证 |
+| [Speedup-Hpregen] | 1 | 1 | sample/mapsample.map:255 | 词法识别；语义待验证 |
+| [Speedup-Move] | 1 | 1 | sample/mapsample.map:251 | 词法识别；语义待验证 |
+| [Speedup-Wakeup] | 1 | 1 | sample/mapsample.map:254 | 词法识别；语义待验证 |
+| [&#96;[Enchant-Fire] | 1 | 1 | sample/mapsample.map:247 | 词法识别；语义待验证 |
+| [ai character] | 109 | 109 | map/test_lorien/apcs101.map:164 | 词法识别；语义待验证 |
+| [animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:91 | 词法识别；语义待验证 |
+| [apc random point] | 17 | 17 | map/deadtower/035f.map:140 | 词法识别；语义待验证 |
+| [auto revive interval] | 2 | 2 | map/chaostest/46000.map:1251 | 词法识别；语义待验证 |
+| [background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:36 | 词法识别；语义待验证 |
+| [champion] | 10 | 10 | map/sunderlanddark/h2807.map:344 | 词法识别；语义待验证 |
+| [chaos final gate index] | 3 | 3 | map/chaostest/chaos_temp.map:246 | 词法识别；语义待验证 |
+| [chaos gate bonus fp] | 1 | 1 | map/chaostest/46000.map:1257 | 词法识别；语义待验证 |
+| [chaos gate index] | 3 | 3 | map/chaostest/chaos_temp.map:244 | 词法识别；语义待验证 |
+| [chaos phase fp] | 2 | 2 | map/chaostest/46000.map:1249 | 词法识别；语义待验证 |
+| [chaos phase max] | 4 | 4 | map/chaostest/chaos_temp.map:228 | 词法识别；语义待验证 |
+| [chaos phase time] | 4 | 4 | map/chaostest/chaos_temp.map:226 | 词法识别；语义待验证 |
+| [chaos zone] | 1 | 1 | map/chaostest/chaos_20.map:194 | 词法识别；语义待验证 |
+| [dungeon start area] | 166 | 166 | map/groznyoutside/grozny01.map:46 | 词法识别；语义待验证 |
+| [dungeon] | 1712 | 1712 | map/sunderlandpoison/b801.map:17 | 词法识别；语义待验证 |
+| [elemental property] | 1 | 1 | sample/mapsample.map:72 | 词法识别；语义待验证 |
+| [event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:487 | 词法识别；语义待验证 |
+| [extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:26 | 词法识别；语义待验证 |
+| [far sight scroll] | 1624 | 1624 | map/hendonmyre/hendon_auction.map:30 | 词法识别；语义待验证 |
+| [greed] | 1773 | 1773 | map/sunderlandpoison/b801.map:22 | 词法识别；语义待验证 |
+| [guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:135 | 词法识别；语义待验证 |
+| [item] | 2 | 2 | map/floatingcastle/sample.map:68 | 词法识别；语义待验证 |
+| [map loading image path] | 24 | 24 | map/deadtower/028f.map:131 | 词法识别；语义待验证 |
+| [map name] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:250 | 词法识别；语义待验证 |
+| [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | 词法识别；语义待验证 |
+| [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 词法识别；语义待验证 |
+| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 词法识别；语义待验证 |
+| [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 词法识别；语义待验证 |
+| [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
+| [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 词法识别；语义待验证 |
+| [near sight scroll] | 1622 | 1622 | map/hendonmyre/hendon_auction.map:34 | 词法识别；语义待验证 |
+| [onAttack-bleeding] | 1 | 1 | sample/mapsample.map:259 | 词法识别；语义待验证 |
+| [onAttack-blind] | 1 | 1 | sample/mapsample.map:264 | 词法识别；语义待验证 |
+| [onAttack-confuse] | 1 | 1 | sample/mapsample.map:260 | 词法识别；语义待验证 |
+| [onAttack-lightning] | 1 | 1 | sample/mapsample.map:262 | 词法识别；语义待验证 |
+| [onAttack-poison] | 1 | 1 | sample/mapsample.map:263 | 词法识别；语义待验证 |
+| [onAttack-slow] | 1 | 1 | sample/mapsample.map:261 | 词法识别；语义待验证 |
+| [onAttack-stun] | 1 | 1 | sample/mapsample.map:258 | 词法识别；语义待验证 |
+| [passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:110 | 词法识别；语义待验证 |
+| [pathgate pos] | 1856 | 1856 | map/sunderlandpoison/b801.map:50 | 词法识别；语义待验证 |
+| [player number] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:1 | 词法识别；语义待验证 |
+| [pvp practice start area] | 24 | 24 | map/hendonmyre/west_ura.map:17 | 词法识别；语义待验证 |
+| [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 词法识别；语义待验证 |
+| [shadow type] | 6 | 5 | map/hendonmyre/hendon_pub_pvp v2.map:26 | 词法识别；语义待验证 |
+| [sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:44 | 词法识别；语义待验证 |
+| [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 词法识别；语义待验证 |
+| [tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:19 | 词法识别；语义待验证 |
+| [town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:47 | 词法识别；语义待验证 |
+| [type] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:17 | 词法识别；语义待验证 |
+| [virtual movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:73 | 词法识别；语义待验证 |

@@ -1,0 +1,153 @@
+//! UI 预览入口；离屏模式和窗口模式共用完全相同的资源与像素代码。
+use dnf_client::{assets, canvas, font, scene};
+
+use anyhow::{Context, Result, bail, ensure};
+use assets::Assets;
+use canvas::Canvas;
+use font::Font;
+use scene::Scene;
+use std::{
+    env, fs,
+    io::{self, Write},
+    path::PathBuf,
+};
+
+/// 分派窗口、离屏截图、全 UI 检查及字体样式样本命令。
+fn run() -> Result<()> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let mut root = PathBuf::from("dnf-client");
+    let mut path = "ui/simpleid/simpleidmylimitpopup.ui".to_owned();
+    let mut screenshot = None;
+    let mut all = None;
+    let mut font_sample = None;
+    let mut smoke = false;
+    let mut events = None;
+    let mut inspect = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" => {
+                println!(
+                    "dnf-client [--assets dnf-client] [--ui virtual-path] [--events input.json] [--inspect | --screenshot new.png | --render-all new-directory | --font-sample new.png | --window-smoke]"
+                );
+                return Ok(());
+            }
+            "--assets" | "--ui" | "--screenshot" | "--render-all" | "--font-sample"
+            | "--events" => {
+                let value = args.get(i + 1).context("missing option value")?;
+                match args[i].as_str() {
+                    "--assets" => root = value.into(),
+                    "--ui" => path = value.clone(),
+                    "--screenshot" => screenshot = Some(PathBuf::from(value)),
+                    "--render-all" => all = Some(PathBuf::from(value)),
+                    "--events" => events = Some(PathBuf::from(value)),
+                    _ => font_sample = Some(PathBuf::from(value)),
+                };
+                i += 1;
+            }
+            "--window-smoke" => smoke = true,
+            "--inspect" => inspect = true,
+            other => bail!("unknown option {other}"),
+        }
+        i += 1;
+    }
+    ensure!(
+        usize::from(screenshot.is_some())
+            + usize::from(all.is_some())
+            + usize::from(font_sample.is_some())
+            + usize::from(smoke)
+            + usize::from(inspect)
+            <= 1,
+        "choose one output mode"
+    );
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    if let Some(output) = font_sample {
+        canvas.clear(0x51434d);
+        for (i, (bold, outline)) in [(false, false), (true, false), (false, true), (true, true)]
+            .into_iter()
+            .enumerate()
+        {
+            font.draw(
+                &mut canvas,
+                "던전앤파이터 DNF 60 0123456789",
+                30,
+                35 + i as i32 * 50,
+                dnf_pvf::ui::TextStyle {
+                    string_id: 0,
+                    width: 580,
+                    alignment: 0,
+                    bold,
+                    outline,
+                    line_limit: 1,
+                    rgba: [255, 255, 255, 255],
+                },
+            )?;
+        }
+        canvas.save(&output)?;
+        return Ok(());
+    }
+    if let Some(output) = all {
+        ensure!(!output.exists(), "render output directory already exists");
+        fs::create_dir_all(&output)?;
+        let paths: Vec<_> = assets
+            .pvf
+            .entries()
+            .iter()
+            .filter(|e| e.path.ends_with(".ui"))
+            .map(|e| e.path.clone())
+            .collect();
+        let mut reports = Vec::new();
+        for (i, path) in paths.iter().enumerate() {
+            let mut scene = Scene::new(path, &mut assets)?;
+            reports.push(scene.render(&mut assets, &mut font, &mut canvas)?);
+            canvas.save(&output.join(format!("{i:02}.png")))?;
+        }
+        let mut stdout = io::stdout().lock();
+        serde_json::to_writer_pretty(&mut stdout, &reports)?;
+        writeln!(stdout)?;
+        return Ok(());
+    }
+    let mut scene = Scene::new(&path, &mut assets)?;
+    let mut clipboard = None;
+    if let Some(input) = events {
+        ensure!(
+            screenshot.is_some() || inspect,
+            "--events requires --screenshot or --inspect"
+        );
+        let commands: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(input)?)?;
+        clipboard = Some(dnf_client::replay::execute(
+            &mut scene,
+            &mut assets,
+            &mut font,
+            &mut canvas,
+            &commands,
+        )?);
+    }
+    if screenshot.is_some() || inspect {
+        let report = scene.render(&mut assets, &mut font, &mut canvas)?;
+        if let Some(output) = screenshot {
+            canvas.save(&output)?;
+        }
+        let mut output = serde_json::to_value(report)?;
+        if let Some(clipboard) = clipboard {
+            output["clipboard"] = clipboard.into();
+        }
+        serde_json::to_writer_pretty(io::stdout(), &output)?;
+        return Ok(());
+    }
+    let frames = dnf_client::window::open(assets, font, scene, canvas, smoke, None)?;
+    if smoke {
+        println!("window_smoke: presented {frames} frame(s)");
+    }
+    Ok(())
+}
+
+/// 统一报告资源、解析或窗口错误，不发生隐式字体和图片回退。
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error:#}");
+        std::process::exit(1);
+    }
+}

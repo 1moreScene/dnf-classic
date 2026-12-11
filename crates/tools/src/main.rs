@@ -1,0 +1,503 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use dnf_pvf::{
+    Archive, KeyMaterial,
+    script::{self, Content, TokenKind},
+};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+mod ani_report;
+
+const USAGE: &str = "pvf-tool [--key-hex HEX] <command> <archive> [arguments]\n\
+Commands:\n\
+  info <archive>                       Header JSON (directory CRC verified)\n\
+  list <archive> [prefix]              Entry JSON; ASCII case-insensitive prefix\n\
+  read <archive> <virtual-path>        Decoded text, no character replacement\n\
+  extract <archive> <virtual-path> <output-file>  Exact decrypted entry bytes\n\
+  tokens <archive> <virtual-path>      Script token JSON; fails on lexical errors\n\
+  ani <archive> <virtual-path>         Binary ANI structure JSON\n\
+  ui <archive> <virtual-path>          UI controls and all counted arguments JSON\n\
+  ui-verify <archive>                 Parse every .ui and report all controls\n\
+  ui-parameters <archive> <virtual-path>  Typed parameters for every UI control\n\
+  ui-reencode <archive> <virtual-path> <output-file>  Canonical UI in original encoding\n\
+  replace <archive> <virtual-path> <input-file> <output-pvf>  Same-format PVF replacement, never overwrite\n\
+  ani-verify <archive>                 Parse/re-encode all binary ANI; fail on errors\n\
+  verify <archive>                     Verify every entry CRC32\n\
+  inventory <archive> <output-dir>     All file types, textual tags and diagnostics\n\
+Only Classic CRC32 PVF is supported. Citris AES key defaults to 32 zeroes.\n";
+
+/// 处理命令行入口并返回明确的成功或失败状态。
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error:#}");
+        std::process::exit(1);
+    }
+}
+
+/// 将结构以 UTF-8 JSON 输出至标准输出。
+fn json(value: &impl Serialize) -> Result<()> {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    serde_json::to_writer_pretty(&mut out, value)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+/// 解析命令行参数并调用对应的资源读取或验证功能。
+fn run() -> Result<()> {
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
+        print!("{USAGE}");
+        return Ok(());
+    }
+    let key = if args.first().is_some_and(|s| s == "--key-hex") {
+        ensure!(args.len() >= 2, "--key-hex needs a value");
+        let key = KeyMaterial::from_hex(&args[1])?;
+        args.drain(..2);
+        key
+    } else {
+        KeyMaterial::default()
+    };
+    ensure!(args.len() >= 2, "{USAGE}");
+    let expected = match args[0].as_str() {
+        "info" | "verify" | "ani-verify" | "ui-verify" => 2..=2,
+        "list" => 2..=3,
+        "read" | "tokens" | "inventory" | "ani" | "ui" | "ui-parameters" => 3..=3,
+        "extract" | "ui-reencode" => 4..=4,
+        "replace" => 5..=5,
+        command => bail!("unknown command: {command}\n{USAGE}"),
+    };
+    ensure!(
+        expected.contains(&args.len()),
+        "invalid command arguments\n{USAGE}"
+    );
+    let archive = Archive::open(&args[1], &key)?;
+    match args[0].as_str() {
+        "ui-parameters" => {
+            let doc = dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?;
+            json(
+                &doc.controls
+                    .iter()
+                    .map(|c| c.parameters())
+                    .collect::<Result<Vec<_>>>()?,
+            )
+        }
+        "ui-reencode" => {
+            let doc = dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?;
+            let bytes = doc.encode()?;
+            dnf_pvf::ui::Document::parse(&bytes)?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&args[3])?
+                .write_all(&bytes)?;
+            Ok(())
+        }
+        "replace" => {
+            let raw = fs::read(&args[3])?;
+            let output = archive.replace(&[(&args[2], &raw)])?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&args[4])?
+                .write_all(&output)?;
+            Ok(())
+        }
+        "ui" => json(&dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?),
+        "ui-verify" => {
+            let mut documents = BTreeMap::new();
+            for entry in archive
+                .entries()
+                .iter()
+                .filter(|e| extension(&e.path) == ".ui")
+            {
+                documents.insert(
+                    &entry.path,
+                    dnf_pvf::ui::Document::parse(&archive.read_entry(entry)?)
+                        .with_context(|| entry.path.clone())?,
+                );
+            }
+            json(&documents)
+        }
+        "ani" => json(&dnf_pvf::ani::Animation::parse(&archive.read(&args[2])?)?),
+        "ani-verify" => {
+            let mut report = ani_report::AniReport::default();
+            for entry in archive
+                .entries()
+                .iter()
+                .filter(|e| extension(&e.path) == ".ani")
+            {
+                let raw = archive.read_entry(entry)?;
+                if matches!(script::decode_content(&raw), Content::Binary) {
+                    report.record(&entry.path, &raw)?;
+                }
+            }
+            report.finish();
+            json(&report)?;
+            ensure!(
+                report.errors.is_empty(),
+                "{} binary ANI files do not match the supported baseline format",
+                report.errors.len()
+            );
+            Ok(())
+        }
+        "info" => json(&archive.header),
+        "list" => {
+            let prefix = dnf_pvf::normalize_path(args.get(2).map(String::as_str).unwrap_or(""));
+            json(
+                &archive
+                    .entries()
+                    .iter()
+                    .filter(|e| dnf_pvf::normalize_path(&e.path).starts_with(&prefix))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        "extract" => {
+            let data = archive.read(&args[2])?;
+            // A single explicit output path; virtual PVF paths never become disk paths.
+            let mut out = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&args[3])
+                .context("create extraction file (existing files are not overwritten)")?;
+            out.write_all(&data)?;
+            Ok(())
+        }
+        "read" => {
+            let raw = archive.read(&args[2])?;
+            match script::decode_content(&raw) {
+                Content::Empty => Ok(()),
+                Content::Text { text, .. } => {
+                    io::stdout().lock().write_all(text.as_bytes())?;
+                    Ok(())
+                }
+                Content::Binary => bail!("binary entry; use extract for exact bytes"),
+                Content::UndecodableText => bail!("undecodable text; use extract for exact bytes"),
+            }
+        }
+        "tokens" => {
+            ensure!(
+                !matches!(extension(&args[2]).as_str(), ".str" | ".txt" | ".log"),
+                "localization tables, documentation and logs are not bracket-tag scripts"
+            );
+            let (_, encoding, lexed) = script::text_and_tokens(&archive.read(&args[2])?)?;
+            json(
+                &serde_json::json!({"encoding":encoding,"offset_unit":"decoded_utf8_bytes","tokens":lexed.tokens}),
+            )
+        }
+        "verify" => {
+            for entry in archive.entries() {
+                archive.read_entry(entry)?;
+            }
+            json(
+                &serde_json::json!({"verified_entries":archive.entries().len(),"header":archive.header}),
+            )
+        }
+        "inventory" => inventory(&archive, Path::new(&args[2])),
+        _ => unreachable!(),
+    }
+}
+
+#[derive(Default, Serialize)]
+struct Tag {
+    occurrences: usize,
+    files: usize,
+    closing: bool,
+    samples: Vec<Sample>,
+}
+
+#[derive(Serialize)]
+struct Sample {
+    path: String,
+    line: usize,
+    utf8_offset: usize,
+}
+
+#[derive(Default, Serialize)]
+struct FileType {
+    files: usize,
+    decrypted_bytes: u64,
+    content: BTreeMap<String, usize>,
+    encodings: BTreeMap<String, usize>,
+    roots: BTreeMap<String, usize>,
+    samples: BTreeMap<String, Vec<String>>,
+    files_with_lexical_errors: usize,
+    tags: BTreeMap<String, Tag>,
+}
+
+#[derive(Serialize)]
+struct Issue {
+    path: String,
+    kind: String,
+    diagnostics: Vec<script::Diagnostic>,
+}
+
+#[derive(Serialize)]
+struct Inventory<'a> {
+    schema_version: u32,
+    archive_sha256: String,
+    header: &'a dnf_pvf::Header,
+    verified_entries: usize,
+    entry_content_sha256: String,
+    unique_text_tags: usize,
+    lexical_error_files: usize,
+    undecodable_files: usize,
+    types: BTreeMap<String, FileType>,
+    issues: Vec<Issue>,
+    binary_ani: ani_report::AniReport,
+}
+
+/// 按虚拟路径的最后一个扩展名分类文件。
+fn extension(path: &str) -> String {
+    path.rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .rsplit_once('.')
+        .map_or_else(
+            || "(no extension)".to_owned(),
+            |(_, ext)| format!(".{}", ext.to_ascii_lowercase()),
+        )
+}
+
+/// 转义表格中可能影响 Markdown 结构的字符。
+fn markdown(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('|', "&#124;")
+        .replace('`', "&#96;")
+        .replace(['\r', '\n'], " ")
+}
+
+/// 校验全部条目并生成文件类型、文本标签和二进制 ANI 清单。
+fn inventory(archive: &Archive, output: &Path) -> Result<()> {
+    let source_hash = format!("{:x}", Sha256::digest(archive.raw_bytes()));
+    let mut report = Inventory {
+        schema_version: 1,
+        archive_sha256: source_hash,
+        header: &archive.header,
+        verified_entries: 0,
+        entry_content_sha256: String::new(),
+        unique_text_tags: 0,
+        lexical_error_files: 0,
+        undecodable_files: 0,
+        types: BTreeMap::new(),
+        issues: Vec::new(),
+        binary_ani: ani_report::AniReport::default(),
+    };
+    let mut entry_hash = Sha256::new();
+    let mut all_tags = BTreeSet::new();
+    for entry in archive.entries() {
+        let raw = archive.read_entry(entry)?;
+        // Reproducible digest in directory order: path byte length, UTF-8 path,
+        // file number, original data length, SHA256 of exact decrypted bytes.
+        entry_hash.update((entry.path.len() as u32).to_le_bytes());
+        entry_hash.update(entry.path.as_bytes());
+        entry_hash.update(entry.number.to_le_bytes());
+        entry_hash.update(entry.length.to_le_bytes());
+        entry_hash.update(Sha256::digest(&raw));
+        report.verified_entries += 1;
+        let group = report.types.entry(extension(&entry.path)).or_default();
+        group.files += 1;
+        group.decrypted_bytes += raw.len() as u64;
+        *group
+            .roots
+            .entry(entry.path.split('/').next().unwrap_or("").to_owned())
+            .or_default() += 1;
+        let kind = match script::decode_content(&raw) {
+            Content::Empty => "empty",
+            Content::Binary if extension(&entry.path) == ".ani" => {
+                if report.binary_ani.record(&entry.path, &raw)? {
+                    "binary_ani_parsed"
+                } else {
+                    "binary_ani_error"
+                }
+            }
+            Content::Binary => "binary_not_parsed",
+            Content::UndecodableText => {
+                report.undecodable_files += 1;
+                report.issues.push(Issue {
+                    path: entry.path.clone(),
+                    kind: "undecodable_text".into(),
+                    diagnostics: Vec::new(),
+                });
+                "undecodable_text"
+            }
+            Content::Text { encoding, .. }
+                if matches!(extension(&entry.path).as_str(), ".str" | ".txt" | ".log") =>
+            {
+                // Localization key>value tables, supplied documentation and tool
+                // logs contain bracketed prose which is not script syntax.
+                *group.encodings.entry(encoding.into()).or_default() += 1;
+                "text_not_script"
+            }
+            Content::Text { text, encoding } => {
+                *group.encodings.entry(encoding.into()).or_default() += 1;
+                let lexed = script::lex(&text);
+                if !lexed.diagnostics.is_empty() {
+                    group.files_with_lexical_errors += 1;
+                    report.lexical_error_files += 1;
+                    report.issues.push(Issue {
+                        path: entry.path.clone(),
+                        kind: "lexical_error".into(),
+                        diagnostics: lexed.diagnostics,
+                    });
+                }
+                let mut in_file = BTreeSet::new();
+                for token in lexed.tokens.iter().filter(|t| t.kind == TokenKind::Tag) {
+                    all_tags.insert(token.value.clone());
+                    let tag = group.tags.entry(token.value.clone()).or_default();
+                    tag.occurrences += 1;
+                    tag.closing = token.value.starts_with("[/");
+                    if in_file.insert(&token.value) {
+                        tag.files += 1;
+                    }
+                    if tag.samples.len() < 3 {
+                        tag.samples.push(Sample {
+                            path: entry.path.clone(),
+                            line: token.line,
+                            utf8_offset: token.utf8_start,
+                        });
+                    }
+                }
+                "text_lexed"
+            }
+        };
+        *group.content.entry(kind.to_owned()).or_default() += 1;
+        let examples = group.samples.entry(kind.to_owned()).or_default();
+        if examples.len() < 3 {
+            examples.push(entry.path.clone());
+        }
+    }
+    report.unique_text_tags = all_tags.len();
+    report.binary_ani.finish();
+    report.entry_content_sha256 = format!("{:x}", entry_hash.finalize());
+    fs::create_dir_all(output.join("types"))?;
+    let mut encoded = serde_json::to_vec_pretty(&report)?;
+    encoded.push(b'\n');
+    fs::write(output.join("inventory.json"), encoded)?;
+    write_markdown(&report, output)?;
+    json(
+        &serde_json::json!({"verified_entries":report.verified_entries,"file_types":report.types.len(),
+        "unique_text_tags":report.unique_text_tags,"lexical_error_files":report.lexical_error_files,
+        "undecodable_files":report.undecodable_files,"binary_ani_parsed":report.binary_ani.parsed_files,
+        "binary_ani_errors":report.binary_ani.errors.len(),"output":output}),
+    )
+}
+
+/// 为扩展名生成稳定的类型文档路径。
+fn type_file(ext: &str) -> PathBuf {
+    PathBuf::from("types").join(format!(
+        "{}.md",
+        if ext == "(no extension)" {
+            "no-extension"
+        } else {
+            ext.trim_start_matches('.')
+        }
+    ))
+}
+
+/// 按实测统计生成类型索引及标签位置文档。
+fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
+    let mut index = format!(
+        "# PVF 文件类型与文本标签清单\n\n本目录由 `pvf-tool inventory` 生成。\n\n\
+来源 SHA-256：`{}`。目录及全部 {} 个条目均通过 Classic CRC32 校验。\n\n\
+按最后一个文件扩展名统计，共 {} 类；扩展名不等同于已经证实的脚本类型。\n\n\
+文本中发现 {} 种原始标签拼写（包含结束标签，区分大小写）。反引号字符串、注释中的方括号不计作标签。\n\n\
+存在 {} 个词法诊断文件、{} 个无法严格解码的文件；详情见 `inventory.json`。带诊断文件只统计已解析前缀，不计作完整解析。\n\n\
+二进制 ANI 完成结构解析与重编码校验的数量及失败条目见 `inventory.json` 的 `binary_ani`。具体参数见 `types/ani.md`；结构解析不代表已经实现动画播放、渲染或命中行为。其余二进制格式仍未解析。\n\n\
+| 扩展名 | 文件数 | 脚本文本候选 | 非脚本文本 | ANI 已解析 | ANI 格式诊断 | 其他二进制未解析 | 空文件 | 无法解码 | 文本标签种数 |\n\
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        report.archive_sha256,
+        report.verified_entries,
+        report.types.len(),
+        report.unique_text_tags,
+        report.lexical_error_files,
+        report.undecodable_files
+    );
+    for (ext, group) in &report.types {
+        let file = type_file(ext);
+        let value = |key: &str| group.content.get(key).copied().unwrap_or(0);
+        index.push_str(&format!(
+            "| [{}]({}) | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            markdown(ext),
+            file.to_string_lossy().replace('\\', "/"),
+            group.files,
+            value("text_lexed"),
+            value("text_not_script"),
+            value("binary_ani_parsed"),
+            value("binary_ani_error"),
+            value("binary_not_parsed"),
+            value("empty"),
+            value("undecodable_text"),
+            group.tags.len()
+        ));
+        let mut doc = format!(
+            "# {} 文件与文本标签\n\n来源：同目录上级 `inventory.json` 的归档 SHA-256。\n\n文件数：{}；解密后总字节数：{}；带词法诊断文件：{}。\n\n\
+{}\n\n",
+            markdown(ext),
+            group.files,
+            group.decrypted_bytes,
+            group.files_with_lexical_errors,
+            if ext == ".ui" {
+                "本表统计标签拼写与位置。UI 的完整计数记录、15 种控件参数和格式验证已实现，见 [UI 格式与证据](../../ui.md)。控件运行时消费者的覆盖范围另行列明。"
+            } else {
+                "以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。"
+            }
+        );
+        for (kind, samples) in &group.samples {
+            doc.push_str(&format!(
+                "内容分类 `{kind}`：{} 个文件。示例：\n\n",
+                group.content[kind]
+            ));
+            for sample in samples {
+                doc.push_str(&format!("- {}\n", markdown(sample)));
+            }
+            doc.push('\n');
+        }
+        doc.push_str("| 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |\n| --- | ---: | ---: | --- | --- |\n");
+        for (name, tag) in &group.tags {
+            let sample = &tag.samples[0];
+            doc.push_str(&format!(
+                "| {} | {} | {} | {}:{} | {} |\n",
+                markdown(name),
+                tag.occurrences,
+                tag.files,
+                markdown(&sample.path),
+                sample.line,
+                if ext == ".ui" {
+                    "完整控件记录解析"
+                } else {
+                    "词法识别；语义待验证"
+                }
+            ));
+        }
+        if ext == ".ani" {
+            let ani = &report.binary_ani;
+            doc.push_str(&format!("\n## 二进制 ANI\n\n扫描 {} 个二进制 ANI；{} 个完整解析并重编码逐字节一致，{} 个记录格式诊断；已解析帧数 {}。\n\n编号和载荷布局的同版本 EXE 证据见 [ani.md](../../ani.md)。浮点数保留原始 IEEE 754 位，参数顺序和重复记录均保留。\n\n| 区段 | 编号 | 原始标签 | 次数 | 文件数 | 首个位置（原始字节偏移） |\n| --- | --- | --- | ---: | ---: | --- |\n", ani.files, ani.parsed_files, ani.errors.len(), ani.frames));
+            for tag in ani.tags.values() {
+                doc.push_str(&format!(
+                    "| {} | 0x{:02X} | {} | {} | {} | {}:0x{:X} |\n",
+                    tag.scope,
+                    tag.code,
+                    markdown(tag.tag),
+                    tag.occurrences,
+                    tag.files,
+                    markdown(&tag.first_path),
+                    tag.first_offset
+                ));
+            }
+            doc.push_str("\n所有格式诊断保留路径、条目 SHA-256 和错误位置，见上级 `inventory.json` 的 `binary_ani.errors`；这些条目不计作已支持，也不自动修复或套用其他版本布局。\n");
+        }
+        fs::write(output.join(file), doc)?;
+    }
+    fs::write(output.join("README.md"), index)?;
+    Ok(())
+}

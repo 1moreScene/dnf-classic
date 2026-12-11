@@ -1,0 +1,1372 @@
+0x00967F30 push     ebp
+0x00967F31 mov      ebp, esp
+0x00967F33 push     -1
+0x00967F35 push     0xcdda4e
+0x00967F3A mov      eax, dword ptr fs:[0]
+0x00967F40 push     eax
+0x00967F41 mov      dword ptr fs:[0], esp
+0x00967F48 push     ecx
+0x00967F49 push     esi
+0x00967F4A mov      esi, ecx
+0x00967F4C push     edi
+0x00967F4D mov      dword ptr [ebp - 0x10], esi
+0x00967F50 mov      eax, dword ptr [ebp + 0x40]
+0x00967F53 mov      ecx, dword ptr [ebp + 0x3c]
+0x00967F56 mov      edx, dword ptr [ebp + 0x38]
+0x00967F59 xor      edi, edi
+0x00967F5B push     edi
+0x00967F5C push     eax
+0x00967F5D mov      eax, dword ptr [ebp + 0x34]
+0x00967F60 push     ecx
+0x00967F61 push     edx
+0x00967F62 push     eax
+0x00967F63 sub      esp, 0x1c
+0x00967F66 mov      ecx, esp
+0x00967F68 mov      dword ptr [ebp + 0x40], esp
+0x00967F6B push     -1
+0x00967F6D push     edi
+0x00967F6E lea      edx, [ebp + 0x18]
+0x00967F71 mov      dword ptr [ecx + 0x18], 7
+0x00967F78 mov      dword ptr [ecx + 0x14], edi
+0x00967F7B push     edx
+0x00967F7C mov      dword ptr [ebp - 4], edi
+0x00967F7F mov      word ptr [ecx + 4], di
+0x00967F83 call     0x4032f0
+0x00967F88 mov      eax, dword ptr [ebp + 0x14]
+0x00967F8B mov      ecx, dword ptr [ebp + 0x10]
+0x00967F8E mov      edx, dword ptr [ebp + 0xc]
+0x00967F91 push     eax
+0x00967F92 mov      eax, dword ptr [ebp + 8]
+0x00967F95 push     ecx
+0x00967F96 push     edx
+0x00967F97 push     eax
+0x00967F98 mov      ecx, esi
+0x00967F9A call     0x9678e0
+0x00967F9F mov      dword ptr [esi], 0xeae19c
+0x00967FA5 mov      dword ptr [esi + 0xc8], edi
+0x00967FAB mov      dword ptr [esi + 0xcc], edi
+0x00967FB1 mov      dword ptr [esi + 0xd0], edi
+0x00967FB7 mov      ecx, esi
+0x00967FB9 mov      byte ptr [ebp - 4], 2
+0x00967FBD call     0xbc12d0
+0x00967FC2 cmp      dword ptr [ebp + 0x30], 8
+0x00967FC6 jb       0x967fd4
+0x00967FC8 mov      ecx, dword ptr [ebp + 0x1c]
+0x00967FCB push     ecx
+0x00967FCC call     0xc5abe3
+0x00967FD1 add      esp, 4
+0x00967FD4 mov      ecx, dword ptr [ebp - 0xc]
+0x00967FD7 pop      edi
+0x00967FD8 mov      eax, esi
+0x00967FDA mov      dword ptr fs:[0], ecx
+0x00967FE1 pop      esi
+0x00967FE2 mov      esp, ebp
+0x00967FE4 pop      ebp
+0x00967FE5 ret      0x3c
+0x00967FE8 int3     
+0x00967FE9 int3     
+0x00967FEA int3     
+0x00967FEB int3     
+0x00967FEC int3     
+0x00967FED int3     
+0x00967FEE int3     
+0x00967FEF int3     
+0x00967FF0 push     ebp
+0x00967FF1 mov      ebp, esp
+0x00967FF3 push     esi
+0x00967FF4 mov      esi, ecx
+0x00967FF6 call     0x968020
+0x00967FFB test     byte ptr [ebp + 8], 1
+0x00967FFF je       0x96800a
+0x00968001 push     esi
+0x00968002 call     0x402000
+0x00968007 add      esp, 4
+0x0096800A mov      eax, esi
+0x0096800C pop      esi
+0x0096800D pop      ebp
+0x0096800E ret      4
+0x00968011 int3     
+0x00968012 int3     
+0x00968013 int3     
+0x00968014 int3     
+0x00968015 int3     
+0x00968016 int3     
+0x00968017 int3     
+0x00968018 int3     
+0x00968019 int3     
+0x0096801A int3     
+0x0096801B int3     
+0x0096801C int3     
+0x0096801D int3     
+0x0096801E int3     
+0x0096801F int3     
+0x00968020 push     ebp
+0x00968021 mov      ebp, esp
+0x00968023 push     -1
+0x00968025 push     0xcdda76
+0x0096802A mov      eax, dword ptr fs:[0]
+0x00968030 push     eax
+0x00968031 mov      dword ptr fs:[0], esp
+0x00968038 push     ecx
+0x00968039 push     esi
+0x0096803A mov      esi, ecx
+0x0096803C mov      dword ptr [ebp - 0x10], esi
+0x0096803F mov      dword ptr [esi], 0xeae19c
+0x00968045 mov      dword ptr [ebp - 4], 1
+0x0096804C call     0xbc12e0
+0x00968051 mov      eax, dword ptr [esi + 0xc8]
+0x00968057 test     eax, eax
+0x00968059 je       0x968064
+0x0096805B push     eax
+0x0096805C call     0xc5abe3
+0x00968061 add      esp, 4
+0x00968064 mov      ecx, esi
+0x00968066 mov      dword ptr [esi + 0xc8], 0
+0x00968070 mov      dword ptr [esi + 0xcc], 0
+0x0096807A mov      dword ptr [esi + 0xd0], 0
+0x00968084 mov      dword ptr [ebp - 4], 0xffffffff
+0x0096808B call     0x584850
+0x00968090 mov      ecx, dword ptr [ebp - 0xc]
+0x00968093 pop      esi
+0x00968094 mov      dword ptr fs:[0], ecx
+0x0096809B mov      esp, ebp
+0x0096809D pop      ebp
+0x0096809E ret      
+0x0096809F int3     
+0x009680A0 push     ebp
+0x009680A1 mov      ebp, esp
+0x009680A3 push     -1
+0x009680A5 push     0xcdda93
+0x009680AA mov      eax, dword ptr fs:[0]
+0x009680B0 push     eax
+0x009680B1 mov      dword ptr fs:[0], esp
+0x009680B8 push     ecx
+0x009680B9 push     esi
+0x009680BA mov      esi, ecx
+0x009680BC mov      dword ptr [ebp - 0x10], esi
+0x009680BF call     0x551590
+0x009680C4 xor      eax, eax
+0x009680C6 mov      dword ptr [esi], 0xeae1d0
+0x009680CC mov      dword ptr [ebp - 4], eax
+0x009680CF mov      dword ptr [esi + 0x74], eax
+0x009680D2 mov      dword ptr [esi + 0x78], eax
+0x009680D5 mov      dword ptr [esi + 0x7c], eax
+0x009680D8 mov      ecx, esi
+0x009680DA mov      byte ptr [ebp - 4], 1
+0x009680DE call     0xbc1990
+0x009680E3 mov      ecx, dword ptr [ebp - 0xc]
+0x009680E6 mov      eax, esi
+0x009680E8 pop      esi
+0x009680E9 mov      dword ptr fs:[0], ecx
+0x009680F0 mov      esp, ebp
+0x009680F2 pop      ebp
+0x009680F3 ret      
+0x009680F4 int3     
+0x009680F5 int3     
+0x009680F6 int3     
+0x009680F7 int3     
+0x009680F8 int3     
+0x009680F9 int3     
+0x009680FA int3     
+0x009680FB int3     
+0x009680FC int3     
+0x009680FD int3     
+0x009680FE int3     
+0x009680FF int3     
+0x00968100 mov      edx, dword ptr [ecx + 0x74]
+0x00968103 test     edx, edx
+0x00968105 jne      0x96810a
+0x00968107 xor      eax, eax
+0x00968109 ret      
+0x0096810A mov      eax, dword ptr [ecx + 0x78]
+0x0096810D sub      eax, edx
+0x0096810F sar      eax, 2
+0x00968112 ret      
+0x00968113 int3     
+0x00968114 int3     
+0x00968115 int3     
+0x00968116 int3     
+0x00968117 int3     
+0x00968118 int3     
+0x00968119 int3     
+0x0096811A int3     
+0x0096811B int3     
+0x0096811C int3     
+0x0096811D int3     
+0x0096811E int3     
+0x0096811F int3     
+0x00968120 push     ebp
+0x00968121 mov      ebp, esp
+0x00968123 push     esi
+0x00968124 mov      esi, ecx
+0x00968126 call     0x968150
+0x0096812B test     byte ptr [ebp + 8], 1
+0x0096812F je       0x96813a
+0x00968131 push     esi
+0x00968132 call     0x402000
+0x00968137 add      esp, 4
+0x0096813A mov      eax, esi
+0x0096813C pop      esi
+0x0096813D pop      ebp
+0x0096813E ret      4
+0x00968141 int3     
+0x00968142 int3     
+0x00968143 int3     
+0x00968144 int3     
+0x00968145 int3     
+0x00968146 int3     
+0x00968147 int3     
+0x00968148 int3     
+0x00968149 int3     
+0x0096814A int3     
+0x0096814B int3     
+0x0096814C int3     
+0x0096814D int3     
+0x0096814E int3     
+0x0096814F int3     
+0x00968150 push     ebp
+0x00968151 mov      ebp, esp
+0x00968153 push     -1
+0x00968155 push     0xcdda93
+0x0096815A mov      eax, dword ptr fs:[0]
+0x00968160 push     eax
+0x00968161 mov      dword ptr fs:[0], esp
+0x00968168 push     ecx
+0x00968169 push     esi
+0x0096816A mov      esi, ecx
+0x0096816C mov      dword ptr [ebp - 0x10], esi
+0x0096816F mov      dword ptr [esi], 0xeae1d0
+0x00968175 mov      dword ptr [ebp - 4], 1
+0x0096817C call     0xbc19d0
+0x00968181 mov      eax, dword ptr [esi + 0x74]
+0x00968184 test     eax, eax
+0x00968186 je       0x968191
+0x00968188 push     eax
+0x00968189 call     0xc5abe3
+0x0096818E add      esp, 4
+0x00968191 mov      ecx, esi
+0x00968193 mov      dword ptr [esi + 0x74], 0
+0x0096819A mov      dword ptr [esi + 0x78], 0
+0x009681A1 mov      dword ptr [esi + 0x7c], 0
+0x009681A8 mov      dword ptr [ebp - 4], 0xffffffff
+0x009681AF .byte    0xe8
+0x00BC12D0 ret      
+0x00BC12D1 int3     
+0x00BC12D2 int3     
+0x00BC12D3 int3     
+0x00BC12D4 int3     
+0x00BC12D5 int3     
+0x00BC12D6 int3     
+0x00BC12D7 int3     
+0x00BC12D8 int3     
+0x00BC12D9 int3     
+0x00BC12DA int3     
+0x00BC12DB int3     
+0x00BC12DC int3     
+0x00BC12DD int3     
+0x00BC12DE int3     
+0x00BC12DF int3     
+0x00BC12E0 mov      byte ptr [ecx + 4], 0
+0x00BC12E4 mov      eax, 1
+0x00BC12E9 ret      
+0x00BC12EA int3     
+0x00BC12EB int3     
+0x00BC12EC int3     
+0x00BC12ED int3     
+0x00BC12EE int3     
+0x00BC12EF int3     
+0x00BC12F0 push     esi
+0x00BC12F1 mov      esi, ecx
+0x00BC12F3 mov      al, byte ptr [esi + 0x10]
+0x00BC12F6 test     al, al
+0x00BC12F8 je       0xbc162b
+0x00BC12FE mov      ecx, dword ptr [esi + 0x8c]
+0x00BC1304 push     ebx
+0x00BC1305 push     edi
+0x00BC1306 xor      eax, eax
+0x00BC1308 xor      edi, edi
+0x00BC130A xor      ebx, ebx
+0x00BC130C test     ecx, ecx
+0x00BC130E je       0xbc135e
+0x00BC1310 mov      edx, dword ptr [esi + 0xa4]
+0x00BC1316 test     edx, edx
+0x00BC1318 jbe      0xbc1339
+0x00BC131A cmp      dword ptr [esi + 0xa8], 8
+0x00BC1321 jb       0xbc132b
+0x00BC1323 mov      eax, dword ptr [esi + 0x94]
+0x00BC1329 jmp      0xbc1331
+0x00BC132B lea      eax, [esi + 0x94]
+0x00BC1331 mov      edx, dword ptr [ecx]
+0x00BC1333 push     -1
+0x00BC1335 push     eax
+0x00BC1336 call     dword ptr [edx + 0x24]
+0x00BC1339 mov      edi, dword ptr [esi + 0x1c]
+0x00BC133C mov      ecx, dword ptr [esi + 0x8c]
+0x00BC1342 mov      ebx, dword ptr [esi + 0x14]
+0x00BC1345 sub      edi, eax
+0x00BC1347 mov      eax, dword ptr [ecx]
+0x00BC1349 shr      edi, 1
+0x00BC134B add      edi, ebx
+0x00BC134D call     dword ptr [eax + 0x18]
+0x00BC1350 mov      ecx, dword ptr [esi + 0x20]
+0x00BC1353 mov      edx, dword ptr [esi + 0x18]
+0x00BC1356 sub      ecx, eax
+0x00BC1358 shr      ecx, 1
+0x00BC135A lea      ebx, [ecx + edx + 2]
+0x00BC135E mov      al, byte ptr [esi + 0x11]
+0x00BC1361 test     al, al
+0x00BC1363 je       0xbc1590
+0x00BC1369 mov      ecx, esi
+0x00BC136B call     0xbc9480
+0x00BC1370 test     al, al
+0x00BC1372 je       0xbc1383
+0x00BC1374 mov      ecx, dword ptr [esi + 0x80]
+0x00BC137A test     ecx, ecx
+0x00BC137C je       0xbc1383
+0x00BC137E call     0xbd0040
+0x00BC1383 mov      al, byte ptr [esi + 0x89]
+0x00BC1389 test     al, al
+0x00BC138B je       0xbc1424
+0x00BC1391 mov      eax, dword ptr [esi + 0x74]
+0x00BC1394 mov      ecx, dword ptr [esi + 0x18]
+0x00BC1397 mov      edx, dword ptr [esi + 0x14]
+0x00BC139A push     eax
+0x00BC139B push     ecx
+0x00BC139C mov      ecx, dword ptr [0x128d388]
+0x00BC13A2 push     edx
+0x00BC13A3 call     0xbcbaf0
+0x00BC13A8 mov      ecx, dword ptr [esi + 0x8c]
+0x00BC13AE test     ecx, ecx
+0x00BC13B0 je       0xbc1629
+0x00BC13B6 mov      al, byte ptr [esi + 0xbc]
+0x00BC13BC test     al, al
+0x00BC13BE je       0xbc13f1
+0x00BC13C0 cmp      dword ptr [esi + 0xa8], 8
+0x00BC13C7 jb       0xbc13d1
+0x00BC13C9 mov      eax, dword ptr [esi + 0x94]
+0x00BC13CF jmp      0xbc13d7
+0x00BC13D1 lea      eax, [esi + 0x94]
+0x00BC13D7 push     eax
+0x00BC13D8 mov      eax, dword ptr [esi + 0xc0]
+0x00BC13DE push     0
+0x00BC13E0 push     eax
+0x00BC13E1 mov      eax, dword ptr [0x128d388]
+0x00BC13E6 push     ebx
+0x00BC13E7 lea      edx, [edi + 2]
+0x00BC13EA push     edx
+0x00BC13EB push     eax
+0x00BC13EC call     0xbca890
+0x00BC13F1 cmp      dword ptr [esi + 0xa8], 8
+0x00BC13F8 jb       0xbc140f
+0x00BC13FA mov      eax, dword ptr [esi + 0x94]
+0x00BC1400 mov      ecx, dword ptr [esi + 0xb4]
+0x00BC1406 dec      ebx
+0x00BC1407 add      edi, 2
+0x00BC140A jmp      0xbc1611
+0x00BC140F mov      ecx, dword ptr [esi + 0xb4]
+0x00BC1415 dec      ebx
+0x00BC1416 lea      eax, [esi + 0x94]
+0x00BC141C add      edi, 2
+0x00BC141F jmp      0xbc1611
+0x00BC1424 mov      al, byte ptr [esi + 0x11]
+0x00BC1427 test     al, al
+0x00BC1429 je       0xbc14eb
+0x00BC142F mov      eax, dword ptr [0x107f0a8]
+0x00BC1434 cmp      eax, dword ptr [esi + 0xc]
+0x00BC1437 jne      0xbc14eb
+0x00BC143D mov      ecx, dword ptr [esi + 0x78]
+0x00BC1440 mov      edx, dword ptr [esi + 0x18]
+0x00BC1443 mov      eax, dword ptr [esi + 0x14]
+0x00BC1446 push     ecx
+0x00BC1447 mov      ecx, dword ptr [0x128d388]
+0x00BC144D push     edx
+0x00BC144E push     eax
+0x00BC144F call     0xbcbaf0
+0x00BC1454 mov      ecx, dword ptr [esi + 0x84]
+0x00BC145A test     ecx, ecx
+0x00BC145C je       0xbc1474
+0x00BC145E mov      al, byte ptr [esi + 0x88]
+0x00BC1464 test     al, al
+0x00BC1466 jne      0xbc1474
+0x00BC1468 call     0xbd0040
+0x00BC146D mov      byte ptr [esi + 0x88], 1
+0x00BC1474 mov      ecx, dword ptr [esi + 0x8c]
+0x00BC147A test     ecx, ecx
+0x00BC147C je       0xbc1629
+0x00BC1482 mov      al, byte ptr [esi + 0xbc]
+0x00BC1488 test     al, al
+0x00BC148A je       0xbc14c0
+0x00BC148C cmp      dword ptr [esi + 0xa8], 8
+0x00BC1493 jb       0xbc149d
+0x00BC1495 mov      eax, dword ptr [esi + 0x94]
+0x00BC149B jmp      0xbc14a3
+0x00BC149D lea      eax, [esi + 0x94]
+0x00BC14A3 mov      edx, dword ptr [esi + 0xc0]
+0x00BC14A9 push     eax
+0x00BC14AA push     0
+0x00BC14AC push     edx
+0x00BC14AD lea      eax, [ebx + 1]
+0x00BC14B0 push     eax
+0x00BC14B1 mov      eax, dword ptr [0x128d388]
+0x00BC14B6 lea      edx, [edi + 2]
+0x00BC14B9 push     edx
+0x00BC14BA push     eax
+0x00BC14BB call     0xbca890
+0x00BC14C0 cmp      dword ptr [esi + 0xa8], 8
+0x00BC14C7 jb       0xbc14da
+0x00BC14C9 mov      eax, dword ptr [esi + 0x94]
+0x00BC14CF mov      ecx, dword ptr [esi + 0xb0]
+0x00BC14D5 jmp      0xbc1610
+0x00BC14DA mov      ecx, dword ptr [esi + 0xb0]
+0x00BC14E0 lea      eax, [esi + 0x94]
+0x00BC14E6 jmp      0xbc1610
+0x00BC14EB mov      eax, dword ptr [esi + 0x70]
+0x00BC14EE mov      ecx, dword ptr [esi + 0x18]
+0x00BC14F1 mov      edx, dword ptr [esi + 0x14]
+0x00BC14F4 push     eax
+0x00BC14F5 push     ecx
+0x00BC14F6 mov      ecx, dword ptr [0x128d388]
+0x00BC14FC push     edx
+0x00BC14FD call     0xbcbaf0
+0x00BC1502 mov      ecx, dword ptr [esi + 0x8c]
+0x00BC1508 test     ecx, ecx
+0x00BC150A mov      byte ptr [esi + 0x88], 0
+0x00BC1511 je       0xbc1629
+0x00BC1517 mov      al, byte ptr [esi + 0xbc]
+0x00BC151D test     al, al
+0x00BC151F je       0xbc1556
+0x00BC1521 cmp      dword ptr [esi + 0xa8], 8
+0x00BC1528 jb       0xbc1532
+0x00BC152A mov      eax, dword ptr [esi + 0x94]
+0x00BC1530 jmp      0xbc1538
+0x00BC1532 lea      eax, [esi + 0x94]
+0x00BC1538 push     eax
+0x00BC1539 mov      eax, dword ptr [esi + 0xc0]
+0x00BC153F push     0
+0x00BC1541 push     eax
+0x00BC1542 lea      edx, [ebx + 1]
+0x00BC1545 push     edx
+0x00BC1546 mov      edx, dword ptr [0x128d388]
+0x00BC154C lea      eax, [edi + 2]
+0x00BC154F push     eax
+0x00BC1550 push     edx
+0x00BC1551 call     0xbca890
+0x00BC1556 cmp      dword ptr [esi + 0xa8], 8
+0x00BC155D jb       0xbc1567
+0x00BC155F mov      eax, dword ptr [esi + 0x94]
+0x00BC1565 jmp      0xbc156d
+0x00BC1567 lea      eax, [esi + 0x94]
+0x00BC156D mov      ecx, dword ptr [0x128d388]
+0x00BC1573 push     eax
+0x00BC1574 mov      eax, dword ptr [esi + 0xac]
+0x00BC157A push     1
+0x00BC157C push     eax
+0x00BC157D push     ebx
+0x00BC157E inc      edi
+0x00BC157F push     edi
+0x00BC1580 push     ecx
+0x00BC1581 mov      ecx, dword ptr [esi + 0x8c]
+0x00BC1587 call     0xbca890
+0x00BC158C pop      edi
+0x00BC158D pop      ebx
+0x00BC158E pop      esi
+0x00BC158F ret      
+0x00BC1590 mov      eax, dword ptr [esi + 0x7c]
+0x00BC1593 test     eax, eax
+0x00BC1595 je       0xbc15ab
+0x00BC1597 mov      edx, dword ptr [esi + 0x18]
+0x00BC159A mov      ecx, dword ptr [0x128d388]
+0x00BC15A0 push     eax
+0x00BC15A1 mov      eax, dword ptr [esi + 0x14]
+0x00BC15A4 push     edx
+0x00BC15A5 push     eax
+0x00BC15A6 call     0xbcbaf0
+0x00BC15AB mov      ecx, dword ptr [esi + 0x8c]
+0x00BC15B1 test     ecx, ecx
+0x00BC15B3 je       0xbc1629
+0x00BC15B5 mov      al, byte ptr [esi + 0xbc]
+0x00BC15BB test     al, al
+0x00BC15BD je       0xbc15f3
+0x00BC15BF cmp      dword ptr [esi + 0xa8], 8
+0x00BC15C6 jb       0xbc15d0
+0x00BC15C8 mov      eax, dword ptr [esi + 0x94]
+0x00BC15CE jmp      0xbc15d6
+0x00BC15D0 lea      eax, [esi + 0x94]
+0x00BC15D6 mov      edx, dword ptr [esi + 0xc0]
+0x00BC15DC push     eax
+0x00BC15DD push     0
+0x00BC15DF push     edx
+0x00BC15E0 lea      eax, [ebx + 1]
+0x00BC15E3 push     eax
+0x00BC15E4 mov      eax, dword ptr [0x128d388]
+0x00BC15E9 lea      edx, [edi + 2]
+0x00BC15EC push     edx
+0x00BC15ED push     eax
+0x00BC15EE call     0xbca890
+0x00BC15F3 cmp      dword ptr [esi + 0xa8], 8
+0x00BC15FA jb       0xbc1604
+0x00BC15FC mov      eax, dword ptr [esi + 0x94]
+0x00BC1602 jmp      0xbc160a
+0x00BC1604 lea      eax, [esi + 0x94]
+0x00BC160A mov      ecx, dword ptr [esi + 0xb8]
+0x00BC1610 inc      edi
+0x00BC1611 mov      edx, dword ptr [0x128d388]
+0x00BC1617 push     eax
+0x00BC1618 push     1
+0x00BC161A push     ecx
+0x00BC161B mov      ecx, dword ptr [esi + 0x8c]
+0x00BC1621 push     ebx
+0x00BC1622 push     edi
+0x00BC1623 push     edx
+0x00BC1624 call     0xbca890
+0x00BC1629 pop      edi
+0x00BC162A pop      ebx
+0x00BC162B pop      esi
+0x00BC162C ret      
+0x00BC162D int3     
+0x00BC162E int3     
+0x00BC162F int3     
+0x00BC1630 push     ebp
+0x00BC1631 mov      ebp, esp
+0x00BC1633 push     ebx
+0x00BC1634 mov      ebx, dword ptr [ebp + 8]
+0x00BC1637 push     esi
+0x00BC1638 push     edi
+0x00BC1639 mov      edi, ecx
+0x00BC163B mov      esi, dword ptr [edi + 0xc8]
+0x00BC1641 cmp      esi, dword ptr [edi + 0xcc]
+0x00BC1647 mov      byte ptr [edi + 0x89], bl
+0x00BC164D je       0xbc1680
+0x00BC164F nop      
+0x00BC1650 test     bl, bl
+0x00BC1652 je       0xbc1663
+0x00BC1654 mov      ecx, dword ptr [esi]
+0x00BC1656 mov      eax, dword ptr [ecx]
+0x00BC1658 xor      edx, edx
+0x00BC165A mov      dl, byte ptr [esi + 4]
+0x00BC165D push     edx
+0x00BC165E call     dword ptr [eax + 0x10]
+0x00BC1661 jmp      0xbc166b
+0x00BC1663 mov      eax, dword ptr [esi]
+0x00BC1665 mov      cl, byte ptr [eax + 0x10]
+0x00BC1668 mov      byte ptr [esi + 4], cl
+0x00BC166B mov      ecx, dword ptr [esi]
+0x00BC166D mov      edx, dword ptr [ecx]
+0x00BC166F push     ebx
+0x00BC1670 call     dword ptr [edx + 0x10]
+0x00BC1673 mov      eax, dword ptr [edi + 0xcc]
+0x00BC1679 add      esi, 8
+0x00BC167C cmp      esi, eax
+0x00BC167E jne      0xbc1650
+0x00BC1680 pop      edi
+0x00BC1681 pop      esi
+0x00BC1682 pop      ebx
+0x00BC1683 pop      ebp
+0x00BC1684 ret      4
+0x00BC1687 int3     
+0x00BC1688 int3     
+0x00BC1689 int3     
+0x00BC168A int3     
+0x00BC168B int3     
+0x00BC168C int3     
+0x00BC168D int3     
+0x00BC168E int3     
+0x00BC168F int3     
+0x00BC1690 mov      eax, dword ptr [ecx]
+0x00BC1692 jmp      dword ptr [eax + 0x28]
+0x00BC1695 int3     
+0x00BC1696 int3     
+0x00BC1697 int3     
+0x00BC1698 int3     
+0x00BC1699 int3     
+0x00BC169A int3     
+0x00BC169B int3     
+0x00BC169C int3     
+0x00BC169D int3     
+0x00BC169E int3     
+0x00BC169F int3     
+0x00BC16A0 ret      
+0x00BC16A1 int3     
+0x00BC16A2 int3     
+0x00BC16A3 int3     
+0x00BC16A4 int3     
+0x00BC16A5 int3     
+0x00BC16A6 int3     
+0x00BC16A7 int3     
+0x00BC16A8 int3     
+0x00BC16A9 int3     
+0x00BC16AA int3     
+0x00BC16AB int3     
+0x00BC16AC int3     
+0x00BC16AD int3     
+0x00BC16AE int3     
+0x00BC16AF int3     
+0x00BC16B0 push     ebx
+0x00BC16B1 push     esi
+0x00BC16B2 mov      esi, ecx
+0x00BC16B4 mov      al, byte ptr [esi + 0x10]
+0x00BC16B7 xor      ebx, ebx
+0x00BC16B9 test     al, al
+0x00BC16BB push     edi
+0x00BC16BC jne      0xbc1706
+0x00BC16BE mov      edi, edi
+0x00BC16C0 mov      ecx, dword ptr [esi + 0x74]
+0x00BC16C3 test     ecx, ecx
+0x00BC16C5 je       0xbc177e
+0x00BC16CB mov      eax, dword ptr [esi + 0x78]
+0x00BC16CE sub      eax, ecx
+0x00BC16D0 sar      eax, 2
+0x00BC16D3 cmp      ebx, eax
+0x00BC16D5 jae      0xbc177e
+0x00BC16DB mov      eax, ecx
+0x00BC16DD lea      edi, [ebx*4]
+0x00BC16E4 mov      ecx, dword ptr [eax + edi]
+0x00BC16E7 add      eax, edi
+0x00BC16E9 test     ecx, ecx
+0x00BC16EB je       0xbc1703
+0x00BC16ED mov      edx, dword ptr [ecx]
+0x00BC16EF push     0
+0x00BC16F1 call     dword ptr [edx + 0x10]
+0x00BC16F4 mov      eax, dword ptr [esi + 0x74]
+0x00BC16F7 mov      ecx, dword ptr [eax + edi]
+0x00BC16FA add      eax, edi
+0x00BC16FC push     0
+0x00BC16FE call     0xbc1630
+0x00BC1703 inc      ebx
+0x00BC1704 jmp      0xbc16c0
+0x00BC1706 mov      ecx, dword ptr [esi + 0x74]
+0x00BC1709 test     ecx, ecx
+0x00BC170B je       0xbc177e
+0x00BC170D mov      eax, dword ptr [esi + 0x78]
+0x00BC1710 sub      eax, ecx
+0x00BC1712 sar      eax, 2
+0x00BC1715 cmp      ebx, eax
+0x00BC1717 jae      0xbc177e
+0x00BC1719 mov      eax, ecx
+0x00BC171B lea      edi, [ebx*4]
+0x00BC1722 mov      ecx, dword ptr [eax + edi]
+0x00BC1725 add      eax, edi
+0x00BC1727 test     ecx, ecx
+0x00BC1729 je       0xbc177b
+0x00BC172B mov      edx, dword ptr [ecx]
+0x00BC172D push     1
+0x00BC172F call     dword ptr [edx + 0x10]
+0x00BC1732 cmp      dword ptr [esi + 0x80], ebx
+0x00BC1738 je       0xbc177b
+0x00BC173A mov      eax, dword ptr [esi + 0x74]
+0x00BC173D mov      ecx, dword ptr [eax + edi]
+0x00BC1740 add      eax, edi
+0x00BC1742 call     0xbc94b0
+0x00BC1747 test     al, al
+0x00BC1749 je       0xbc177b
+0x00BC174B mov      dword ptr [esi + 0x80], ebx
+0x00BC1751 xor      edi, edi
+0x00BC1753 mov      ecx, dword ptr [esi + 0x74]
+0x00BC1756 test     ecx, ecx
+0x00BC1758 je       0xbc177b
+0x00BC175A mov      eax, dword ptr [esi + 0x78]
+0x00BC175D sub      eax, ecx
+0x00BC175F sar      eax, 2
+0x00BC1762 cmp      edi, eax
+0x00BC1764 jae      0xbc177b
+0x00BC1766 mov      eax, ecx
+0x00BC1768 cmp      edi, ebx
+0x00BC176A sete     cl
+0x00BC176D lea      eax, [eax + edi*4]
+0x00BC1770 push     ecx
+0x00BC1771 mov      ecx, dword ptr [eax]
+0x00BC1773 call     0xbc1630
+0x00BC1778 inc      edi
+0x00BC1779 jmp      0xbc1753
+0x00BC177B inc      ebx
+0x00BC177C jmp      0xbc1706
+0x00BC177E pop      edi
+0x00BC177F pop      esi
+0x00BC1780 pop      ebx
+0x00BC1781 ret      
+0x00BC1782 int3     
+0x00BC1783 int3     
+0x00BC1784 int3     
+0x00BC1785 int3     
+0x00BC1786 int3     
+0x00BC1787 int3     
+0x00BC1788 int3     
+0x00BC1789 int3     
+0x00BC178A int3     
+0x00BC178B int3     
+0x00BC178C int3     
+0x00BC178D int3     
+0x00BC178E int3     
+0x00BC178F int3     
+0x00BC1790 push     ebp
+0x00BC1791 mov      ebp, esp
+0x00BC1793 push     esi
+0x00BC1794 mov      esi, ecx
+0x00BC1796 mov      ecx, dword ptr [esi + 0x74]
+0x00BC1799 test     ecx, ecx
+0x00BC179B je       0xbc17fd
+0x00BC179D mov      eax, dword ptr [esi + 0x78]
+0x00BC17A0 sub      eax, ecx
+0x00BC17A2 sar      eax, 2
+0x00BC17A5 test     eax, eax
+0x00BC17A7 jbe      0xbc17fd
+0x00BC17A9 mov      eax, ecx
+0x00BC17AB mov      ecx, dword ptr [eax]
+0x00BC17AD mov      edx, dword ptr [ecx + 0x14]
+0x00BC17B0 push     ebx
+0x00BC17B1 mov      ebx, dword ptr [ebp + 8]
+0x00BC17B4 sub      ebx, edx
+0x00BC17B6 mov      edx, dword ptr [ebp + 0xc]
+0x00BC17B9 mov      eax, ecx
+0x00BC17BB sub      edx, dword ptr [eax + 0x18]
+0x00BC17BE push     edi
+0x00BC17BF mov      dword ptr [ebp + 8], edx
+0x00BC17C2 xor      edi, edi
+0x00BC17C4 mov      ecx, dword ptr [esi + 0x74]
+0x00BC17C7 test     ecx, ecx
+0x00BC17C9 je       0xbc17fb
+0x00BC17CB mov      eax, dword ptr [esi + 0x78]
+0x00BC17CE sub      eax, ecx
+0x00BC17D0 sar      eax, 2
+0x00BC17D3 cmp      edi, eax
+0x00BC17D5 jae      0xbc17fb
+0x00BC17D7 lea      eax, [ecx + edi*4]
+0x00BC17DA mov      ecx, dword ptr [eax]
+0x00BC17DC test     ecx, ecx
+0x00BC17DE je       0xbc17f8
+0x00BC17E0 mov      ecx, dword ptr [ecx + 0x18]
+0x00BC17E3 add      ecx, edx
+0x00BC17E5 mov      edx, dword ptr [eax]
+0x00BC17E7 push     ecx
+0x00BC17E8 mov      ecx, dword ptr [edx + 0x14]
+0x00BC17EB add      ecx, ebx
+0x00BC17ED push     ecx
+0x00BC17EE mov      ecx, edx
+0x00BC17F0 call     0xbc9630
+0x00BC17F5 mov      edx, dword ptr [ebp + 8]
+0x00BC17F8 inc      edi
+0x00BC17F9 jmp      0xbc17c4
+0x00BC17FB pop      edi
+0x00BC17FC pop      ebx
+0x00BC17FD pop      esi
+0x00BC17FE pop      ebp
+0x00BC17FF ret      8
+0x00BC1802 int3     
+0x00BC1803 int3     
+0x00BC1804 int3     
+0x00BC1805 int3     
+0x00BC1806 int3     
+0x00BC1807 int3     
+0x00BC1808 int3     
+0x00BC1809 int3     
+0x00BC180A int3     
+0x00BC180B int3     
+0x00BC180C int3     
+0x00BC180D int3     
+0x00BC180E int3     
+0x00BC180F int3     
+0x00BC1810 push     ebp
+0x00BC1811 mov      ebp, esp
+0x00BC1813 push     esi
+0x00BC1814 mov      esi, dword ptr [ebp + 8]
+0x00BC1817 test     esi, esi
+0x00BC1819 jl       0xbc183f
+0x00BC181B mov      edx, dword ptr [ecx + 0x74]
+0x00BC181E test     edx, edx
+0x00BC1820 jne      0xbc1826
+0x00BC1822 xor      eax, eax
+0x00BC1824 jmp      0xbc182e
+0x00BC1826 mov      eax, dword ptr [ecx + 0x78]
+0x00BC1829 sub      eax, edx
+0x00BC182B sar      eax, 2
+0x00BC182E cmp      esi, eax
+0x00BC1830 jge      0xbc183f
+0x00BC1832 mov      eax, dword ptr [ecx + 0x74]
+0x00BC1835 lea      eax, [eax + esi*4]
+0x00BC1838 mov      eax, dword ptr [eax]
+0x00BC183A pop      esi
+0x00BC183B pop      ebp
+0x00BC183C ret      4
+0x00BC183F xor      eax, eax
+0x00BC1841 pop      esi
+0x00BC1842 pop      ebp
+0x00BC1843 ret      4
+0x00BC1846 int3     
+0x00BC1847 int3     
+0x00BC1848 int3     
+0x00BC1849 int3     
+0x00BC184A int3     
+0x00BC184B int3     
+0x00BC184C int3     
+0x00BC184D int3     
+0x00BC184E int3     
+0x00BC184F int3     
+0x00BC1850 mov      edx, dword ptr [ecx + 0x74]
+0x00BC1853 push     esi
+0x00BC1854 xor      esi, esi
+0x00BC1856 test     edx, edx
+0x00BC1858 je       0xbc1869
+0x00BC185A mov      eax, dword ptr [ecx + 0x78]
+0x00BC185D sub      eax, edx
+0x00BC185F sar      eax, 2
+0x00BC1862 cmp      esi, eax
+0x00BC1864 jae      0xbc1869
+0x00BC1866 inc      esi
+0x00BC1867 jmp      0xbc1856
+0x00BC1869 mov      eax, dword ptr [ecx + 0x80]
+0x00BC186F pop      esi
+0x00BC1870 ret      
+0x00BC1871 int3     
+0x00BC1872 int3     
+0x00BC1873 int3     
+0x00BC1874 int3     
+0x00BC1875 int3     
+0x00BC1876 int3     
+0x00BC1877 int3     
+0x00BC1878 int3     
+0x00BC1879 int3     
+0x00BC187A int3     
+0x00BC187B int3     
+0x00BC187C int3     
+0x00BC187D int3     
+0x00BC187E int3     
+0x00BC187F int3     
+0x00BC1880 push     ebp
+0x00BC1881 mov      ebp, esp
+0x00BC1883 push     esi
+0x00BC1884 mov      esi, ecx
+0x00BC1886 mov      ecx, dword ptr [esi + 0x74]
+0x00BC1889 test     ecx, ecx
+0x00BC188B je       0xbc18d0
+0x00BC188D mov      eax, dword ptr [esi + 0x78]
+0x00BC1890 sub      eax, ecx
+0x00BC1892 push     ebx
+0x00BC1893 mov      ebx, dword ptr [ebp + 8]
+0x00BC1896 sar      eax, 2
+0x00BC1899 cmp      ebx, eax
+0x00BC189B jae      0xbc18cf
+0x00BC189D push     edi
+0x00BC189E mov      dword ptr [esi + 0x80], ebx
+0x00BC18A4 xor      edi, edi
+0x00BC18A6 mov      ecx, dword ptr [esi + 0x74]
+0x00BC18A9 test     ecx, ecx
+0x00BC18AB je       0xbc18ce
+0x00BC18AD mov      eax, dword ptr [esi + 0x78]
+0x00BC18B0 sub      eax, ecx
+0x00BC18B2 sar      eax, 2
+0x00BC18B5 cmp      edi, eax
+0x00BC18B7 jae      0xbc18ce
+0x00BC18B9 mov      eax, ecx
+0x00BC18BB cmp      edi, ebx
+0x00BC18BD sete     cl
+0x00BC18C0 lea      eax, [eax + edi*4]
+0x00BC18C3 push     ecx
+0x00BC18C4 mov      ecx, dword ptr [eax]
+0x00BC18C6 call     0xbc1630
+0x00BC18CB inc      edi
+0x00BC18CC jmp      0xbc18a6
+0x00BC18CE pop      edi
+0x00BC18CF pop      ebx
+0x00BC18D0 pop      esi
+0x00BC18D1 pop      ebp
+0x00BC18D2 ret      4
+0x00BC18D5 int3     
+0x00BC18D6 int3     
+0x00BC18D7 int3     
+0x00BC18D8 int3     
+0x00BC18D9 int3     
+0x00BC18DA int3     
+0x00BC18DB int3     
+0x00BC18DC int3     
+0x00BC18DD int3     
+0x00BC18DE int3     
+0x00BC18DF int3     
+0x00BC18E0 push     ebp
+0x00BC18E1 mov      ebp, esp
+0x00BC18E3 mov      al, byte ptr [ebp + 8]
+0x00BC18E6 test     al, al
+0x00BC18E8 push     esi
+0x00BC18E9 mov      esi, ecx
+0x00BC18EB push     edi
+0x00BC18EC mov      byte ptr [esi + 0x10], al
+0x00BC18EF je       0xbc1949
+0x00BC18F1 mov      eax, dword ptr [esi + 0x80]
+0x00BC18F7 push     ebx
+0x00BC18F8 xor      ebx, ebx
+0x00BC18FA cmp      eax, ebx
+0x00BC18FC jge      0xbc1904
+0x00BC18FE mov      dword ptr [esi + 0x80], ebx
+0x00BC1904 mov      ecx, dword ptr [esi + 0x74]
+0x00BC1907 test     ecx, ecx
+0x00BC1909 je       0xbc197b
+0x00BC190B mov      eax, dword ptr [esi + 0x78]
+0x00BC190E sub      eax, ecx
+0x00BC1910 sar      eax, 2
+0x00BC1913 cmp      ebx, eax
+0x00BC1915 jae      0xbc197b
+0x00BC1917 mov      eax, ecx
+0x00BC1919 lea      edi, [ebx*4]
+0x00BC1920 mov      ecx, dword ptr [eax + edi]
+0x00BC1923 add      eax, edi
+0x00BC1925 test     ecx, ecx
+0x00BC1927 je       0xbc1946
+0x00BC1929 mov      edx, dword ptr [ecx]
+0x00BC192B push     1
+0x00BC192D call     dword ptr [edx + 0x10]
+0x00BC1930 mov      eax, dword ptr [esi + 0x74]
+0x00BC1933 add      eax, edi
+0x00BC1935 cmp      ebx, dword ptr [esi + 0x80]
+0x00BC193B sete     cl
+0x00BC193E push     ecx
+0x00BC193F mov      ecx, dword ptr [eax]
+0x00BC1941 call     0xbc1630
+0x00BC1946 inc      ebx
+0x00BC1947 jmp      0xbc1904
+0x00BC1949 xor      edi, edi
+0x00BC194B jmp      0xbc1950
+0x00BC194D lea      ecx, [ecx]
+0x00BC1950 mov      ecx, dword ptr [esi + 0x74]
+0x00BC1953 test     ecx, ecx
+0x00BC1955 je       0xbc197c
+0x00BC1957 mov      eax, dword ptr [esi + 0x78]
+0x00BC195A sub      eax, ecx
+0x00BC195C sar      eax, 2
+0x00BC195F cmp      edi, eax
+0x00BC1961 jae      0xbc197c
+0x00BC1963 mov      edx, ecx
+0x00BC1965 mov      ecx, dword ptr [edx + edi*4]
+0x00BC1968 test     ecx, ecx
+0x00BC196A lea      eax, [edx + edi*4]
+0x00BC196D je       0xbc1978
+0x00BC196F mov      eax, ecx
+0x00BC1971 mov      edx, dword ptr [eax]
+0x00BC1973 push     0
+0x00BC1975 call     dword ptr [edx + 0x10]
+0x00BC1978 inc      edi
+0x00BC1979 jmp      0xbc1950
+0x00BC197B pop      ebx
+0x00BC197C pop      edi
+0x00BC197D pop      esi
+0x00BC197E pop      ebp
+0x00BC197F ret      4
+0x00BC1982 int3     
+0x00BC1983 int3     
+0x00BC1984 int3     
+0x00BC1985 int3     
+0x00BC1986 int3     
+0x00BC1987 int3     
+0x00BC1988 int3     
+0x00BC1989 int3     
+0x00BC198A int3     
+0x00BC198B int3     
+0x00BC198C int3     
+0x00BC198D int3     
+0x00BC198E int3     
+0x00BC198F int3     
+0x00BC1990 push     esi
+0x00BC1991 mov      esi, ecx
+0x00BC1993 mov      eax, dword ptr [esi + 0x74]
+0x00BC1996 test     eax, eax
+0x00BC1998 je       0xbc19a3
+0x00BC199A push     eax
+0x00BC199B call     0xc5abe3
+0x00BC19A0 add      esp, 4
+0x00BC19A3 mov      dword ptr [esi + 0x74], 0
+0x00BC19AA mov      dword ptr [esi + 0x78], 0
+0x00BC19B1 mov      dword ptr [esi + 0x7c], 0
+0x00BC19B8 mov      dword ptr [esi + 0x80], 0xffffffff
+0x00BC19C2 pop      esi
+0x00BC19C3 ret      
+0x00BC19C4 int3     
+0x00BC19C5 int3     
+0x00BC19C6 int3     
+0x00BC19C7 int3     
+0x00BC19C8 int3     
+0x00BC19C9 int3     
+0x00BC19CA int3     
+0x00BC19CB int3     
+0x00BC19CC int3     
+0x00BC19CD int3     
+0x00BC19CE int3     
+0x00BC19CF int3     
+0x00BC19D0 push     ebx
+0x00BC19D1 push     esi
+0x00BC19D2 push     edi
+0x00BC19D3 mov      esi, ecx
+0x00BC19D5 xor      ebx, ebx
+0x00BC19D7 mov      ecx, dword ptr [esi + 0x74]
+0x00BC19DA xor      edi, edi
+0x00BC19DC cmp      ecx, edi
+0x00BC19DE je       0xbc1a18
+0x00BC19E0 mov      eax, dword ptr [esi + 0x78]
+0x00BC19E3 sub      eax, ecx
+0x00BC19E5 sar      eax, 2
+0x00BC19E8 cmp      ebx, eax
+0x00BC19EA jae      0xbc1a18
+0x00BC19EC mov      eax, ecx
+0x00BC19EE lea      edi, [ebx*4]
+0x00BC19F5 mov      ecx, dword ptr [eax + edi]
+0x00BC19F8 add      eax, edi
+0x00BC19FA test     ecx, ecx
+0x00BC19FC je       0xbc1a0a
+0x00BC19FE mov      eax, ecx
+0x00BC1A00 test     eax, eax
+0x00BC1A02 je       0xbc1a0a
+0x00BC1A04 mov      edx, dword ptr [eax]
+0x00BC1A06 push     1
+0x00BC1A08 call     dword ptr [edx]
+0x00BC1A0A mov      eax, dword ptr [esi + 0x74]
+0x00BC1A0D add      eax, edi
+0x00BC1A0F mov      dword ptr [eax], 0
+0x00BC1A15 inc      ebx
+0x00BC1A16 jmp      0xbc19d7
+0x00BC1A18 mov      eax, dword ptr [esi + 0x74]
+0x00BC1A1B cmp      eax, edi
+0x00BC1A1D je       0xbc1a28
+0x00BC1A1F push     eax
+0x00BC1A20 call     0xc5abe3
+0x00BC1A25 add      esp, 4
+0x00BC1A28 mov      dword ptr [esi + 0x74], edi
+0x00BC1A2B mov      dword ptr [esi + 0x78], edi
+0x00BC1A2E mov      dword ptr [esi + 0x7c], edi
+0x00BC1A31 pop      edi
+0x00BC1A32 mov      dword ptr [esi + 0x80], 0xffffffff
+0x00BC1A3C pop      esi
+0x00BC1A3D mov      eax, 1
+0x00BC1A42 pop      ebx
+0x00BC1A43 ret      
+0x00BC1A44 int3     
+0x00BC1A45 int3     
+0x00BC1A46 int3     
+0x00BC1A47 int3     
+0x00BC1A48 int3     
+0x00BC1A49 int3     
+0x00BC1A4A int3     
+0x00BC1A4B int3     
+0x00BC1A4C int3     
+0x00BC1A4D int3     
+0x00BC1A4E int3     
+0x00BC1A4F int3     
+0x00BC1A50 push     ebp
+0x00BC1A51 mov      ebp, esp
+0x00BC1A53 push     edi
+0x00BC1A54 mov      edi, dword ptr [ebp + 8]
+0x00BC1A57 test     edi, edi
+0x00BC1A59 je       0xbc1a91
+0x00BC1A5B mov      edx, dword ptr [ecx + 0x74]
+0x00BC1A5E test     edx, edx
+0x00BC1A60 push     esi
+0x00BC1A61 lea      esi, [ecx + 0x70]
+0x00BC1A64 je       0xbc1a72
+0x00BC1A66 mov      eax, dword ptr [esi + 8]
+0x00BC1A69 sub      eax, edx
+0x00BC1A6B sar      eax, 2
+0x00BC1A6E test     eax, eax
+0x00BC1A70 jne      0xbc1a85
+0x00BC1A72 mov      dword ptr [ecx + 0x80], 0
+0x00BC1A7C push     1
+0x00BC1A7E mov      ecx, edi
+0x00BC1A80 call     0xbc1630
+0x00BC1A85 lea      eax, [ebp + 8]
+0x00BC1A88 push     eax
+0x00BC1A89 mov      ecx, esi
+0x00BC1A8B call     0xbc1c80
+0x00BC1A90 pop      esi
+0x00BC1A91 pop      edi
+0x00BC1A92 pop      ebp
+0x00BC1A93 .byte    0xc2
+0x00965040 mov      dword ptr [ebp - 0x44], edi
+0x00965043 call     0x9681d0
+0x00965048 mov      eax, dword ptr [ebp - 0x10]
+0x0096504B mov      cl, byte ptr [eax + 0x89]
+0x00965051 mov      edx, dword ptr [edi]
+0x00965053 mov      byte ptr [ebp - 0x38], cl
+0x00965056 mov      eax, dword ptr [ebp - 0x38]
+0x00965059 push     eax
+0x0096505A mov      ecx, edi
+0x0096505C call     dword ptr [edx + 0x10]
+0x0096505F push     0x84
+0x00965064 call     0x401e80
+0x00965069 add      esp, 4
+0x0096506C mov      dword ptr [ebp - 0x38], eax
+0x0096506F cmp      eax, ebx
+0x00965071 mov      dword ptr [ebp - 4], 0x1b
+0x00965078 je       0x965083
+0x0096507A mov      ecx, eax
+0x0096507C call     0x9680a0
+0x00965081 jmp      0x965085
+0x00965083 xor      eax, eax
+0x00965085 mov      ecx, dword ptr [esi + 4]
+0x00965088 push     eax
+0x00965089 mov      dword ptr [ebp - 4], 0xffffffff
+0x00965090 mov      dword ptr [esi + 0x1a0], eax
+0x00965096 call     0xbc9870
+0x0096509B mov      edi, dword ptr [esi + 0x1a0]
+0x009650A1 cmp      edi, ebx
+0x009650A3 je       0x9650d7
+0x009650A5 mov      cl, byte ptr [edi + 0x10]
+0x009650A8 mov      byte ptr [ebp - 0x40], cl
+0x009650AB mov      ecx, dword ptr [ebp - 0x28]
+0x009650AE lea      edx, [ebp - 0x44]
+0x009650B1 push     edx
+0x009650B2 add      ecx, 0xc4
+0x009650B8 mov      dword ptr [ebp - 0x44], edi
+0x009650BB call     0x9681d0
+0x009650C0 mov      eax, dword ptr [ebp - 0x28]
+0x009650C3 mov      cl, byte ptr [eax + 0x89]
+0x009650C9 mov      edx, dword ptr [edi]
+0x009650CB mov      byte ptr [ebp - 0x38], cl
+0x009650CE .byte    0x8b
+0x009650CF inc      ebp
+0x00965100 add      byte ptr [eax], al
+0x00965102 call     0xb2eb90
+0x00965107 sub      esp, 0x18
+0x0096510A mov      edi, esp
+0x0096510C mov      dword ptr [ebp - 0x28], esp
+0x0096510F mov      dword ptr [edi + 0x18], 7
+0x00965116 mov      dword ptr [edi + 0x14], ebx
+0x00965119 push     eax
+0x0096511A mov      dword ptr [ebp - 0x38], eax
+0x0096511D mov      word ptr [edi + 4], bx
+0x00965121 call     0xc5abcd
+0x00965126 mov      edx, dword ptr [ebp - 0x38]
+0x00965129 add      esp, 4
+0x0096512C push     eax
+0x0096512D push     edx
+0x0096512E mov      ecx, edi
+0x00965130 call     0x403410
+0x00965135 mov      eax, dword ptr [ebp - 0x30]
+0x00965138 mov      ecx, dword ptr [ebp - 0x2c]
+0x0096513B push     0x21
+0x0096513D push     0x20
+0x0096513F push     0x1f
+0x00965141 push     eax
+0x00965142 call     0x967f30
+0x00965147 mov      edi, eax
+0x00965149 jmp      0x96514d
+0x0096514B xor      edi, edi
+0x0096514D mov      eax, dword ptr [ebp - 0x1c]
+0x00965150 mov      ecx, dword ptr [ebp - 0x14]
+0x00965153 add      eax, 0x29
+0x00965156 add      ecx, 0x63
+0x00965159 push     eax
+0x0096515A push     ecx
+0x0096515B mov      ecx, edi
+0x0096515D mov      dword ptr [ebp - 4], 0xffffffff
+0x00965164 mov      dword ptr [ebp - 0x28], eax
+0x00965167 call     0xbc9630
+0x0096516C mov      ecx, dword ptr [esi + 4]
+0x0096516F push     edi
+0x00965170 call     0xbc9870
+0x00965175 mov      ecx, dword ptr [esi + 0x1a0]
+0x0096517B mov      edx, dword ptr [ecx]
+0x0096517D push     edi
+0x0096517E call     dword ptr [edx + 0x30]
+0x00965181 push     0xd4
+0x00965186 call     0x401e80
+0x0096518B add      esp, 4
+0x0096518E mov      dword ptr [ebp - 0x2c], eax
+0x00965191 cmp      eax, ebx
+0x00965193 mov      dword ptr [ebp - 4], 0x1d
+0x0096519A je       0x9651f4
+0x0096519C mov      eax, dword ptr [0x1087284]
+0x009651A1 push     ebx
+0x009651A2 push     ebx
+0x009651A3 push     0x22
+0x009651A5 push     eax
+0x009651A6 push     0xeaa4
+0x009651AB call     0xb2eb90
+0x009651B0 sub      esp, 0x18
+0x009651B3 mov      edi, esp
+0x009651B5 mov      dword ptr [ebp - 0x24], esp
+0x009651B8 mov      dword ptr [edi + 0x18], 7
+0x009651BF mov      dword ptr [edi + 0x14], ebx
+0x009651C2 push     eax
+0x009651C3 mov      dword ptr [ebp - 0x38], eax
+0x009651C6 mov      word ptr [edi + 4], bx
+0x009651CA call     0xc5abcd
+0x009651CF mov      ecx, dword ptr [ebp - 0x38]
+0x009651D2 add      esp, 4
+0x009651D5 push     eax
+0x009651D6 push     ecx
+0x009651D7 mov      ecx, edi
+0x009651D9 call     0x403410
+0x009651DE mov      edx, dword ptr [ebp - 0x30]
+0x009651E1 mov      ecx, dword ptr [ebp - 0x2c]
+0x009651E4 push     0x21
+0x009651E6 push     0x20
+0x009651E8 push     0x1f
+0x009651EA push     edx
+0x009651EB call     0x967f30
+0x009651F0 mov      edi, eax
+0x009651F2 jmp      0x9651f6
+0x009651F4 xor      edi, edi
+0x009651F6 mov      eax, dword ptr [ebp - 0x28]
+0x009651F9 mov      ecx, dword ptr [ebp - 0x34]
+0x009651FC push     eax
+0x009651FD push     ecx
+0x009651FE mov      ecx, edi
+0x00965200 mov      dword ptr [ebp - 4], 0xffffffff
+0x00965207 call     0xbc9630
+0x0096520C mov      ecx, dword ptr [esi + 4]
+0x0096520F push     edi
+0x0098F480 push     eax
+0x0098F481 mov      eax, dword ptr [ebp + 8]
+0x0098F484 mov      dword ptr fs:[0], esp
+0x0098F48B push     ebx
+0x0098F48C push     esi
+0x0098F48D mov      esi, ecx
+0x0098F48F mov      ecx, dword ptr [ebp + 0xc]
+0x0098F492 mov      dword ptr [esi + 8], eax
+0x0098F495 mov      dword ptr [esi + 0xc], ecx
+0x0098F498 mov      ecx, dword ptr [0x1087280]
+0x0098F49E push     0x46
+0x0098F4A0 call     0xbb1b10
+0x0098F4A5 mov      dword ptr [esi + 0x68], eax
+0x0098F4A8 mov      ecx, dword ptr [0x1087280]
+0x0098F4AE push     0x47
+0x0098F4B0 call     0xbb1b10
+0x0098F4B5 push     0x74
+0x0098F4B7 mov      dword ptr [esi + 0x6c], eax
+0x0098F4BA call     0x401e80
+0x0098F4BF add      esp, 4
+0x0098F4C2 mov      dword ptr [ebp + 8], eax
+0x0098F4C5 xor      ebx, ebx
+0x0098F4C7 cmp      eax, ebx
+0x0098F4C9 mov      dword ptr [ebp - 4], ebx
+0x0098F4CC je       0x98f4d7
+0x0098F4CE mov      ecx, eax
+0x0098F4D0 call     0x957ec0
+0x0098F4D5 jmp      0x98f4d9
+0x0098F4D7 xor      eax, eax
+0x0098F4D9 mov      dword ptr [esi + 4], eax
+0x00963E27 push     0x84
+0x00963E2C call     0x401e80
+0x00963E31 mov      edi, eax
+0x00963E33 add      esp, 4
+0x00963E36 mov      dword ptr [ebp - 0x38], edi
+0x00963E39 cmp      edi, ebx
+0x00963E3B mov      dword ptr [ebp - 4], 2
+0x00963E42 je       0x963e67
+0x00963E44 mov      ecx, edi
+0x00963E46 call     0x551590
+0x00963E4B mov      dword ptr [edi], 0xeae1d0
+0x00963E51 mov      dword ptr [edi + 0x74], ebx
+0x00963E54 mov      dword ptr [edi + 0x78], ebx
+0x00963E57 mov      dword ptr [edi + 0x7c], ebx
+0x00963E5A mov      ecx, edi
+0x00963E5C mov      byte ptr [ebp - 4], 4
+0x00963E60 call     0xbc1990
+0x00963E65 jmp      0x963e69
+0x00963E67 xor      edi, edi
+0x00963E69 mov      ecx, dword ptr [esi + 4]
+0x00963E6C push     edi
+0x00963E6D mov      dword ptr [ebp - 4], 0xffffffff
+0x00963E74 mov      dword ptr [esi + 0xd4], edi
+0x00963E7A call     0xbc9870
+0x00963E7F push     0xd4
+0x00963E84 call     0x401e80
+0x00963E89 add      esp, 4
+0x00963E8C mov      dword ptr [ebp - 0x2c], eax
+0x00963E8F cmp      eax, ebx
+0x00963E91 mov      dword ptr [ebp - 4], 5
+0x00963E98 je       0x963ef6
+0x00963E9A mov      ecx, dword ptr [0x1087284]
+0x00963EA0 push     ebx
+0x00963EA1 push     ebx
+0x00963EA2 push     0x20
+0x00963EA4 push     ecx
+0x00963EA5 push     0xea9d
+0x00963EAA call     0xb2eb90
+0x00963EAF sub      esp, 0x18
+0x00963EB2 mov      edi, esp
+0x00963EB4 mov      dword ptr [ebp - 0x38], esp
+0x00963EB7 mov      dword ptr [edi + 0x18], 7
+0x00963EBE mov      dword ptr [edi + 0x14], ebx
+0x00963EC1 push     eax
+0x00963EC2 mov      dword ptr [ebp - 0x30], eax
+0x00963EC5 mov      word ptr [edi + 4], bx
+0x00963EC9 call     0xc5abcd
+0x00963ECE mov      edx, dword ptr [ebp - 0x30]
+0x00963ED1 add      esp, 4
+0x00963ED4 push     eax
+0x00963ED5 push     edx
+0x00963ED6 mov      ecx, edi
+0x00963ED8 call     0x403410
+0x00963EDD mov      eax, dword ptr [esi + 0x68]
+0x00963EE0 mov      ecx, dword ptr [ebp - 0x2c]
+0x00963EE3 push     0x1f
+0x00963EE5 push     0x1e
+0x00963EE7 push     0x1d
+0x00963EE9 push     eax
+0x00963EEA call     0x967f30
+0x00963EEF mov      dword ptr [ebp - 0x10], eax
+0x00963EF2 mov      edi, eax
+0x00963EF4 jmp      0x963efb
+0x00963EF6 xor      edi, edi
+0x00963EF8 mov      dword ptr [ebp - 0x10], edi
+0x00963EFB mov      ecx, dword ptr [esi + 4]
+0x00963EFE push     edi
+0x00963EFF mov      dword ptr [ebp - 4], 0xffffffff
+0x00963F06 call     0xbc9870
+0x00963F0B mov      ecx, esi
+0x00963F0D call     0x98ea40
+0x00963F12 add      eax, 0xf
+0x00963F15 push     eax
+0x00963F16 mov      ecx, esi
+0x00963F18 call     0x98ea30
+0x00963F1D add      eax, 2
+0x00963F20 push     eax
+0x00963F21 mov      ecx, edi
+0x00963F23 call     0xbc9630
+0x00963F28 mov      ecx, dword ptr [esi + 0xd4]
+0x00963F2E mov      edx, dword ptr [ecx]
+0x00963F30 push     edi
+0x00963F31 call     dword ptr [edx + 0x30]
+0x00963F34 push     0xd4
+0x00963F39 call     0x401e80
+0x00963F3E add      esp, 4
+0x00963F41 mov      dword ptr [ebp - 0x2c], eax
+0x00963F44 cmp      eax, ebx
+0x00963F46 mov      dword ptr [ebp - 4], 6
+0x00963F4D je       0x963fa7
+0x00963F4F mov      eax, dword ptr [0x1087284]
+0x00963F54 push     ebx
+0x00963F55 push     ebx
+0x00963F56 push     0x20
+0x00963F58 push     eax
+0x00963F59 push     0xea9e
+0x00963F5E call     0xb2eb90
+0x00963F63 sub      esp, 0x18
+0x00963F66 mov      edi, esp
+0x00963F68 mov      dword ptr [ebp - 0x38], esp
+0x00963F6B mov      dword ptr [edi + 0x18], 7
+0x00963F72 mov      dword ptr [edi + 0x14], ebx
+0x00963F75 push     eax
+0x00963F76 mov      dword ptr [ebp - 0x30], eax
+0x00963F79 mov      word ptr [edi + 4], bx
+0x00963F7D call     0xc5abcd
+0x00963F82 mov      ecx, dword ptr [ebp - 0x30]
+0x00963F85 add      esp, 4
+0x00963F88 push     eax
+0x00963F89 push     ecx
+0x00963F8A mov      ecx, edi
+0x00963F8C call     0x403410
+0x00963F91 mov      edx, dword ptr [esi + 0x68]
+0x00963F94 mov      ecx, dword ptr [ebp - 0x2c]
+0x00963F97 push     0x1f
+0x00963F99 push     0x1e
+0x00963F9B push     0x1d
+0x00963F9D push     edx
+0x00963F9E call     0x967f30
+0x00963FA3 mov      edi, eax
+0x00963FA5 jmp      0x963fa9
+0x00963FA7 xor      edi, edi
+0x00963FA9 mov      ecx, dword ptr [esi + 4]
+0x00963FAC push     edi
+0x00963FAD mov      dword ptr [ebp - 0x28], edi
+0x00963FB0 mov      dword ptr [ebp - 4], 0xffffffff
+0x00963FB7 call     0xbc9870
+0x00963FBC mov      ecx, esi
+0x00963FBE .byte    0xe8
+0x00963FBF .byte    0x7d

@@ -1,0 +1,481 @@
+//! 公共焦点、捕获、键盘、滚轮及编辑输入；平台窗口和 Python 回放共用同一入口。
+use crate::{
+    edit::Key,
+    font::Font,
+    scene::{Action, ControlId, EventKind, Hit, Scene},
+};
+use anyhow::{Result, ensure};
+use dnf_pvf::ui::Parameters;
+
+/// 以半开矩形测试逻辑坐标，负值和边界加法均不会溢出。
+pub fn contains([x, y, w, h]: [i32; 4], p: [i32; 2]) -> bool {
+    p[0] >= x && p[1] >= y && p[0] < x.saturating_add(w) && p[1] < y.saturating_add(h)
+}
+
+impl Scene {
+    /// 从后绘制的命中区域开始查找，隐藏、禁用及销毁控件不接收输入。
+    fn hit_record(&self) -> Option<Hit> {
+        let p = self.pointer?;
+        self.hits
+            .iter()
+            .rev()
+            .find(|h| {
+                contains(h.rect, p)
+                    && self.states[h.control].alive
+                    && self.states[h.control].visible
+                    && !self.states[h.control].disabled
+            })
+            .cloned()
+    }
+    /// 返回当前逻辑坐标下的控件和组成部分序号。
+    pub fn hit(&self) -> Option<(usize, usize)> {
+        self.hit_record().map(|h| (h.control, h.part))
+    }
+    /// 设置公共焦点，原焦点的预编辑立即取消并通知调用方。
+    pub(crate) fn set_focus(&mut self, id: Option<ControlId>) {
+        if self.focus == id {
+            return;
+        }
+        if let Some(old) = self.focus {
+            if let Some(e) = &mut self.states[old.0].editor {
+                e.preedit.clear();
+                e.preedit_cursor = None;
+            }
+            self.emit(old.0, EventKind::Focus(false));
+        }
+        self.focus = id;
+        if let Some(id) = id {
+            self.emit(id.0, EventKind::Focus(true));
+        }
+    }
+    /// 显式聚焦可见且可用的交互控件，非交互控件不能抢占键盘。
+    pub fn focus(&mut self, id: Option<ControlId>) -> Result<()> {
+        if let Some(id) = id {
+            let state = self.state(id)?;
+            ensure!(
+                state.visible && !state.disabled,
+                "cannot focus hidden or disabled control"
+            );
+            ensure!(
+                !matches!(
+                    self.specs[id.0],
+                    Parameters::Image(_)
+                        | Parameters::Text(_)
+                        | Parameters::Animation { .. }
+                        | Parameters::NumberSet(_)
+                        | Parameters::Time(_)
+                ),
+                "control has no focus"
+            );
+        }
+        self.set_focus(id);
+        Ok(())
+    }
+    /// 失去窗口焦点时释放输入捕获、弹出列表及尚未提交的预编辑。
+    pub fn window_focus(&mut self, focused: bool) {
+        if !focused {
+            self.set_focus(None);
+            self.pressed = None;
+            self.drag = None;
+            self.edit_drag = false;
+            self.open_combo = None;
+        }
+    }
+    /// 返回焦点编辑框的位置，供平台输入法设置候选窗口区域。
+    pub fn ime_rect(&self) -> Option<[i32; 4]> {
+        let id = self.focus?;
+        self.states[id.0].editor.as_ref()?;
+        self.hits
+            .iter()
+            .find(|h| h.control == id.0 && matches!(h.action, Action::Edit))
+            .map(|h| h.rect)
+    }
+    /// 将鼠标文字位置转换为公共字体度量下的字符光标，不按固定字号猜测。
+    fn caret_at(&mut self, index: usize, x: i32, font: &mut Font, extend: bool) -> Result<()> {
+        let rect = self
+            .hits
+            .iter()
+            .find(|h| h.control == index && matches!(h.action, Action::Edit))
+            .map(|h| h.rect)
+            .unwrap_or([0; 4]);
+        if let Some(editor) = &mut self.states[index].editor {
+            editor.preedit.clear();
+            editor.preedit_cursor = None;
+            let text = editor.display();
+            let mut at = editor.scroll;
+            let mut pen = rect[0];
+            for ch in text.chars().skip(editor.scroll) {
+                let w = font.width(&ch.to_string())?;
+                if x < pen.saturating_add(w / 2) {
+                    break;
+                }
+                pen = pen.saturating_add(w);
+                at += 1;
+            }
+            editor.cursor = at.min(text.chars().count());
+            if !extend {
+                editor.anchor = editor.cursor;
+            }
+        }
+        Ok(())
+    }
+    /// 更新逻辑鼠标坐标，并持续更新滑块或文字拖动，即使指针离开控件。
+    pub fn pointer_move(&mut self, position: Option<[i32; 2]>, font: &mut Font) -> Result<()> {
+        self.pointer = position;
+        if let (Some(p), Some((index, track, offset))) = (position, self.drag) {
+            let maximum = self.scroll_max(index);
+            let travel = track[3].max(0);
+            let value = if travel == 0 {
+                0
+            } else {
+                ((i64::from(p[1]) - i64::from(track[1]) - i64::from(offset))
+                    .clamp(0, i64::from(travel))
+                    * i64::from(maximum)
+                    / i64::from(travel)) as i32
+            };
+            self.scroll_to(index, value)?;
+        }
+        if self.edit_drag
+            && let (Some(id), Some(p)) = (self.focus, position)
+        {
+            self.caret_at(id.0, p[0], font, true)?;
+        }
+        Ok(())
+    }
+    /// 处理鼠标按下、捕获与释放，只在同一按钮内释放时触发动作。
+    pub fn mouse(&mut self, down: bool, font: &mut Font) -> Result<Option<ControlId>> {
+        if down {
+            let hit = self.hit_record();
+            if self
+                .open_combo
+                .is_some_and(|i| hit.as_ref().is_none_or(|h| h.control != i))
+            {
+                self.open_combo = None;
+            }
+            let Some(hit) = hit else {
+                self.set_focus(None);
+                self.pressed = None;
+                return Ok(None);
+            };
+            let i = hit.control;
+            if matches!(hit.action, Action::Disabled) {
+                return Ok(None);
+            }
+            self.set_focus(Some(ControlId(i)));
+            self.pressed = Some((i, hit.part));
+            match hit.action {
+                Action::Edit => {
+                    if let Some(p) = self.pointer {
+                        self.caret_at(i, p[0], font, false)?;
+                    }
+                    self.edit_drag = true;
+                }
+                Action::Thumb | Action::Track => {
+                    let track = self
+                        .hits
+                        .iter()
+                        .find(|h| h.control == i && matches!(h.action, Action::Track))
+                        .map(|h| h.rect)
+                        .unwrap_or(hit.rect);
+                    let thumb = self
+                        .hits
+                        .iter()
+                        .find(|h| h.control == i && matches!(h.action, Action::Thumb))
+                        .map(|h| h.rect)
+                        .unwrap_or([track[0], track[1], track[2], 0]);
+                    let offset = if matches!(hit.action, Action::Thumb) {
+                        self.pointer.map_or(0, |p| p[1] - thumb[1])
+                    } else {
+                        thumb[3] / 2
+                    };
+                    self.drag = Some((
+                        i,
+                        [
+                            track[0],
+                            track[1],
+                            track[2],
+                            track[3].saturating_sub(thumb[3]),
+                        ],
+                        offset,
+                    ));
+                    self.pointer_move(self.pointer, font)?;
+                }
+                _ => {}
+            }
+            return Ok(None);
+        }
+        self.drag = None;
+        self.edit_drag = false;
+        let Some(pressed) = self.pressed.take() else {
+            return Ok(None);
+        };
+        let Some(hit) = self.hit_record().filter(|h| (h.control, h.part) == pressed) else {
+            return Ok(None);
+        };
+        let i = hit.control;
+        match hit.action {
+            Action::Activate => self.activate(ControlId(i))?,
+            Action::Check => self.set_checked(ControlId(i), !self.states[i].checked)?,
+            Action::Radio(n) => self.set_selection(ControlId(i), n as i32)?,
+            Action::ListRow(n) => {
+                self.set_selection(ControlId(i), n as i32)?;
+                self.open_combo = None;
+            }
+            Action::Combo => {
+                self.open_combo = if self.open_combo == Some(i) {
+                    None
+                } else {
+                    Some(i)
+                };
+                self.ensure_selection_visible(i);
+            }
+            Action::ScrollUp => {
+                let current = self.scroll_value(i);
+                self.scroll_to(i, current.saturating_sub(1))?;
+            }
+            Action::ScrollDown => {
+                let current = self.scroll_value(i);
+                self.scroll_to(i, current.saturating_add(1))?;
+            }
+            _ => {}
+        }
+        Ok(Some(ControlId(i)))
+    }
+    /// 读取滚动最大值，组合框和列表按内容数量减可见行数计算。
+    fn scroll_max(&self, index: usize) -> u32 {
+        if self.list_config(index).is_some() {
+            self.states[index]
+                .items
+                .len()
+                .saturating_sub(self.visible_rows(index)) as u32
+        } else {
+            self.states[index].range_max.min(i32::MAX as u32)
+        }
+    }
+    /// 取得独立滚动值，不混同选中项序号。
+    fn scroll_value(&self, index: usize) -> i32 {
+        if self.list_config(index).is_some() {
+            self.states[index].scroll as i32
+        } else {
+            self.states[index].value
+        }
+    }
+    /// 限制并更新独立滚动值，所有输入方式使用同一入口。
+    pub(crate) fn scroll_to(&mut self, index: usize, value: i32) -> Result<()> {
+        let value = value.max(0).min(self.scroll_max(index) as i32);
+        if self.list_config(index).is_some() {
+            if self.states[index].scroll != value as usize {
+                self.states[index].scroll = value as usize;
+                self.emit(index, EventKind::ValueChanged(value));
+            }
+            Ok(())
+        } else {
+            self.set_value(ControlId(index), value)
+        }
+    }
+    /// 分派鼠标滚轮，正数向上滚动，不改变列表选择。
+    pub fn wheel(&mut self, lines: i32) -> Result<()> {
+        if let Some(i) = self
+            .hit_record()
+            .map(|h| h.control)
+            .or(self.focus.map(|id| id.0))
+            && (self.list_config(i).is_some() || matches!(self.specs[i], Parameters::VScroll(_)))
+        {
+            self.scroll_to(i, self.scroll_value(i).saturating_sub(lines))?;
+        }
+        Ok(())
+    }
+    /// 切换 Tab 焦点顺序，自动跳过隐藏、禁用、销毁及非交互控件。
+    pub fn tab(&mut self, reverse: bool) {
+        let ids: Vec<_> = (0..self.states.len())
+            .filter(|i| {
+                let s = &self.states[*i];
+                s.alive
+                    && s.visible
+                    && !s.disabled
+                    && !matches!(
+                        self.specs[*i],
+                        Parameters::Image(_)
+                            | Parameters::Text(_)
+                            | Parameters::Animation { .. }
+                            | Parameters::NumberSet(_)
+                            | Parameters::Time(_)
+                    )
+            })
+            .collect();
+        if ids.is_empty() {
+            self.set_focus(None);
+            return;
+        }
+        let current = self
+            .focus
+            .and_then(|id| ids.iter().position(|i| *i == id.0));
+        let index = match current {
+            Some(n) if reverse => (n + ids.len() - 1) % ids.len(),
+            Some(n) => (n + 1) % ids.len(),
+            None if reverse => ids.len() - 1,
+            None => 0,
+        };
+        self.set_focus(Some(ControlId(ids[index])));
+    }
+    /// 对编辑候选进行像素宽度检查后提交，所有键盘和粘贴共用此路径。
+    pub(crate) fn edit_insert(&mut self, index: usize, text: &str, font: &mut Font) -> Result<()> {
+        let editor = self.states[index].editor.as_ref().expect("editor exists");
+        let mut candidate = editor.clone();
+        let changed = candidate.insert(text);
+        if candidate.pixel_limit < 65536
+            && font.width(&candidate.text)? as u32 > candidate.pixel_limit
+        {
+            return Ok(());
+        }
+        let text = candidate.text.clone();
+        self.states[index].editor = Some(candidate);
+        if changed {
+            self.emit(index, EventKind::TextChanged(text));
+        }
+        Ok(())
+    }
+    /// 接收平台或输入法提交的文字，预编辑期间不把中间字符串提交到正文。
+    pub fn text_input(&mut self, text: &str, font: &mut Font) -> Result<()> {
+        if text.chars().any(|c| !c.is_control())
+            && let Some(id) = self.focus
+            && self.states[id.0].editor.is_some()
+        {
+            self.edit_insert(id.0, text, font)?;
+        }
+        Ok(())
+    }
+    /// 接收输入法预编辑及其 UTF-8 字节游标区间。
+    pub fn ime_preedit(&mut self, text: String, cursor: Option<(usize, usize)>) {
+        if let Some(id) = self.focus
+            && let Some(editor) = &mut self.states[id.0].editor
+        {
+            editor.preedit(text, cursor);
+        }
+    }
+    /// 从选择区复制或剪切文字，调用方负责实际操作系统剪贴板。
+    pub fn copy_selection(&mut self, cut: bool) -> Option<String> {
+        let id = self.focus?;
+        let editor = self.states[id.0].editor.as_mut()?;
+        if editor.password {
+            return None;
+        }
+        let selected = editor.selected();
+        if cut && editor.insert("") {
+            let text = editor.text.clone();
+            self.emit(id.0, EventKind::TextChanged(text));
+        }
+        Some(selected)
+    }
+    /// 分派编辑键、列表导航和按钮快捷键，保持输入事件与业务通知分离。
+    pub fn key(&mut self, name: &str, shift: bool, control: bool) -> Result<()> {
+        if name == "Tab" {
+            self.tab(shift);
+            return Ok(());
+        }
+        let Some(id) = self.focus else {
+            return Ok(());
+        };
+        let i = id.0;
+        if !self.states[i].visible || self.states[i].disabled || !self.states[i].alive {
+            return Ok(());
+        }
+        if name == "Escape" {
+            self.open_combo = None;
+        }
+        if matches!(name, "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown")
+            && self.list_config(i).is_some()
+        {
+            let direction = if matches!(name, "ArrowUp" | "PageUp") {
+                -1
+            } else {
+                1
+            };
+            let step = if name.starts_with("Page") {
+                self.visible_rows(i) as i32
+            } else {
+                1
+            };
+            let count = self.states[i].items.len() as i32;
+            let mut next = self.states[i]
+                .selection
+                .saturating_add(direction * step)
+                .clamp(0, count.saturating_sub(1));
+            while next >= 0 && next < count {
+                if self.states[i].items[next as usize].enabled {
+                    self.set_selection(id, next)?;
+                    break;
+                }
+                next += direction;
+            }
+            return Ok(());
+        }
+        if let Some(editor) = &mut self.states[i].editor {
+            // 预编辑提交由平台 IME Commit 完成，确认候选字的 Enter 不触发表单提交。
+            if name == "Enter" && !editor.preedit.is_empty() {
+                return Ok(());
+            }
+            let key = match name {
+                "ArrowLeft" => Key::Left,
+                "ArrowRight" => Key::Right,
+                "Home" => Key::Home,
+                "End" => Key::End,
+                "Backspace" => Key::Backspace,
+                "Delete" => Key::Delete,
+                "SelectAll" => Key::SelectAll,
+                "Enter" => Key::Enter,
+                "Escape" => Key::Escape,
+                _ => return Ok(()),
+            };
+            let changed = editor.key(key, shift, control);
+            let text = editor.text.clone();
+            if changed {
+                self.emit(i, EventKind::TextChanged(text.clone()));
+            }
+            if name == "Enter" {
+                self.open_combo = None;
+                self.emit(i, EventKind::Submitted(text));
+            }
+            return Ok(());
+        }
+        match name {
+            "Enter" | "Space" => match &self.specs[i] {
+                Parameters::Button(_)
+                | Parameters::BasicButton { .. }
+                | Parameters::TextButton { .. } => self.activate(id)?,
+                Parameters::CheckBox { .. } | Parameters::BasicCheckBox { .. } => {
+                    self.set_checked(id, !self.states[i].checked)?
+                }
+                Parameters::BasicComboBox(_) => {
+                    self.open_combo = if self.open_combo == Some(i) {
+                        None
+                    } else {
+                        Some(i)
+                    }
+                }
+                _ => {}
+            },
+            "ArrowUp" | "ArrowDown" if matches!(self.specs[i], Parameters::VScroll(_)) => {
+                self.scroll_to(
+                    i,
+                    self.states[i]
+                        .value
+                        .saturating_add(if name == "ArrowUp" { -1 } else { 1 }),
+                )?;
+            }
+            "ArrowLeft" | "ArrowRight"
+                if matches!(self.specs[i], Parameters::RadioButton { .. }) =>
+            {
+                if let Parameters::RadioButton { options, .. } = &self.specs[i]
+                    && !options.is_empty()
+                {
+                    let n = (self.states[i].selection + if name == "ArrowLeft" { -1 } else { 1 })
+                        .rem_euclid(options.len() as i32);
+                    self.set_selection(id, n)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

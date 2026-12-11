@@ -1,0 +1,273 @@
+//! UI 动画公共时间轴；读取原 PVF ANI，帧延迟、循环和插值不依赖实际窗口时钟。
+use anyhow::{Context, Result, ensure};
+use dnf_pvf::ani::{Animation, Value};
+use serde::Serialize;
+use std::sync::Arc;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Frame {
+    pub image: Option<(String, i32)>,
+    pub position: [i32; 2],
+    pub delay: u64,
+    pub rgba: [u8; 4],
+    pub scale: [f32; 2],
+    pub rotation: f32,
+    pub effect: i16,
+    pub effect_rgb: Option<[u8; 3]>,
+    pub flip: i16,
+    pub interpolate: bool,
+    pub clip: Option<[i16; 4]>,
+    pub flag: Option<i16>,
+    pub sound: Option<String>,
+    pub loop_start: bool,
+    pub loop_end: Option<i16>,
+    pub loop_target: Option<usize>,
+}
+#[derive(Clone, Debug)]
+pub struct Clip {
+    pub frames: Vec<Frame>,
+    pub looping: bool,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Playback {
+    pub frame: usize,
+    pub elapsed_ms: u64,
+    pub playing: bool,
+    pub finished: bool,
+    pub loops: u64,
+    pub flag: Option<i16>,
+}
+#[derive(Clone)]
+pub struct Player {
+    pub clip: Arc<Clip>,
+    pub state: Playback,
+    within: u64,
+    loop_count: i32,
+    local_end: Option<usize>,
+    pub(crate) started: bool,
+}
+
+impl Clip {
+    /// 从结构解析结果构造视觉帧，原始 ANI 数据仍保存在 PVF 中供其他消费者读取。
+    pub fn parse(raw: &[u8]) -> Result<Self> {
+        let source = Animation::parse(raw)?;
+        ensure!(!source.frames.is_empty(), "UI ANI has no frames");
+        let mut looping = false;
+        for p in &source.global_parameters {
+            if let (0, Value::Byte(v)) = (p.code, &p.value) {
+                looping = *v != 0;
+            }
+        }
+        let mut frames = Vec::new();
+        let mut local_start = None;
+        for frame in &source.frames {
+            let image = if frame.image_path_index >= 0 {
+                let path = source.image_paths[frame.image_path_index as usize]
+                    .text
+                    .clone()
+                    .context("ANI image path not decodable")?;
+                Some((
+                    path,
+                    i32::from(frame.image_frame.context("ANI frame index missing")?),
+                ))
+            } else {
+                None
+            };
+            let mut visual = Frame {
+                image,
+                position: frame.image_position,
+                delay: 0,
+                rgba: [255; 4],
+                scale: [1.0; 2],
+                rotation: 0.0,
+                effect: 0,
+                effect_rgb: None,
+                flip: 0,
+                interpolate: false,
+                clip: None,
+                flag: None,
+                sound: None,
+                loop_start: false,
+                loop_end: None,
+                loop_target: None,
+            };
+            for p in &frame.parameters {
+                match (p.code, &p.value) {
+                    (7, Value::FloatBits(v)) => {
+                        visual.scale = [f32::from_bits(v[0]), f32::from_bits(v[1])]
+                    }
+                    (8, Value::FloatBits(v)) => visual.rotation = f32::from_bits(v[0]),
+                    (9, Value::Rgba(v)) => visual.rgba = *v,
+                    (10, Value::Byte(v)) => visual.interpolate = *v != 0,
+                    (11, Value::GraphicEffect { mode, rgb }) => {
+                        visual.effect = *mode;
+                        visual.effect_rgb = *rgb;
+                    }
+                    (12, Value::Int(v)) => visual.delay = (*v).max(0) as u64,
+                    (16, Value::String(v)) => {
+                        visual.sound = Some(v.text.clone().context("ANI sound path not decodable")?)
+                    }
+                    (23, Value::Int(v)) => visual.flag = Some(*v as i16),
+                    (24, Value::Short(v)) => visual.flip = *v,
+                    (25, Value::Empty) => {
+                        visual.loop_start = true;
+                        local_start = Some(frames.len());
+                    }
+                    (26, Value::Short(v)) => {
+                        visual.loop_end = Some(*v);
+                        visual.loop_target = local_start.take();
+                    }
+                    (27, Value::Clip(v)) => visual.clip = Some(*v),
+                    _ => {} // 碰撞、影子和预载记录由各自消费者处理，不改变 UI 图像帧。
+                }
+            }
+            ensure!(
+                visual.scale.iter().all(|x| x.is_finite()) && visual.rotation.is_finite(),
+                "ANI transform is not finite"
+            );
+            frames.push(visual);
+        }
+        Ok(Self { frames, looping })
+    }
+}
+
+impl Player {
+    /// 创建独立播放实例，共享不可变帧数据，初始状态取首帧。
+    pub fn new(clip: Arc<Clip>) -> Self {
+        Self {
+            clip,
+            state: Playback {
+                frame: 0,
+                elapsed_ms: 0,
+                playing: true,
+                finished: false,
+                loops: 0,
+                flag: None,
+            },
+            within: 0,
+            loop_count: 0,
+            local_end: None,
+            started: false,
+        }
+    }
+    /// 重置当前实例和局部循环计数，不重新加载 PVF 或 IMG。
+    pub fn restart(&mut self) {
+        *self = Self::new(self.clip.clone());
+    }
+    /// 推进已用毫秒并返回进入过的帧；暂停、结束和零延迟循环有明确终止条件。
+    pub fn advance(&mut self, milliseconds: u64) -> Vec<usize> {
+        if !self.state.playing || self.state.finished {
+            return Vec::new();
+        }
+        self.state.elapsed_ms = self.state.elapsed_ms.saturating_add(milliseconds);
+        self.within = self.within.saturating_add(milliseconds);
+        let mut entered = Vec::new();
+        let total = self.clip.frames.iter().map(|f| f.delay).sum::<u64>();
+        if total == 0 {
+            self.state.finished = true;
+            self.state.playing = false;
+            return entered;
+        }
+        // 普通整段循环可直接跳过完整周期，避免长时间挂起导致逐帧空转。
+        if self.clip.looping
+            && !self.clip.frames.iter().any(|f| f.loop_end.is_some())
+            && self.within > total
+        {
+            self.state.loops = self.state.loops.saturating_add(self.within / total);
+            self.within %= total;
+        }
+        let mut transitions = 0;
+        loop {
+            let frame = &self.clip.frames[self.state.frame];
+            if self.within < frame.delay {
+                break;
+            }
+            self.within -= frame.delay;
+            if let Some(target) = frame.loop_target {
+                if self.local_end != Some(self.state.frame) {
+                    self.local_end = Some(self.state.frame);
+                    self.loop_count = i32::from(frame.loop_end.unwrap_or(0)).max(0);
+                }
+                let duration = self.clip.frames[target..=self.state.frame]
+                    .iter()
+                    .map(|f| f.delay)
+                    .sum::<u64>();
+                if duration > 0 && self.loop_count > 0 {
+                    let skip = (self.within / duration).min(self.loop_count as u64);
+                    self.within -= skip * duration;
+                    self.loop_count -= skip as i32;
+                }
+                if self.loop_count > 0 {
+                    self.state.frame = target;
+                    self.loop_count -= 1;
+                } else if self.state.frame + 1 < self.clip.frames.len() {
+                    self.state.frame += 1;
+                } else {
+                    self.state.finished = true;
+                    self.state.playing = false;
+                    break;
+                }
+            } else if self.state.frame + 1 < self.clip.frames.len() {
+                self.state.frame += 1;
+            } else if self.clip.looping {
+                self.state.frame = 0;
+                self.local_end = None;
+                self.state.loops = self.state.loops.saturating_add(1);
+            } else {
+                self.state.finished = true;
+                self.state.playing = false;
+                break;
+            }
+            if self.state.frame >= self.clip.frames.len() {
+                self.state.finished = true;
+                self.state.playing = false;
+                break;
+            }
+            entered.push(self.state.frame);
+            if let Some(flag) = self.clip.frames[self.state.frame].flag {
+                self.state.flag = Some(flag);
+            }
+            transitions += 1;
+            if transitions > self.clip.frames.len() * 2 + 1 {
+                break;
+            }
+        }
+        entered
+    }
+    /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
+    pub fn visual(&self) -> Frame {
+        let mut current = self.clip.frames[self.state.frame].clone();
+        if !current.interpolate || current.delay == 0 {
+            return current;
+        }
+        let next = if self.state.frame + 1 < self.clip.frames.len() {
+            &self.clip.frames[self.state.frame + 1]
+        } else if self.clip.looping {
+            &self.clip.frames[0]
+        } else {
+            return current;
+        };
+        let t = (self.within as f64 / current.delay as f64).clamp(0.0, 1.0) as f32;
+        for i in 0..2 {
+            current.position[i] = (current.position[i] as f64
+                + (next.position[i] as f64 - current.position[i] as f64) * f64::from(t))
+                as i32;
+            current.scale[i] += (next.scale[i] - current.scale[i]) * t;
+        }
+        current.rotation += (next.rotation - current.rotation) * t;
+        for i in 0..4 {
+            current.rgba[i] = (f32::from(current.rgba[i])
+                + (f32::from(next.rgba[i]) - f32::from(current.rgba[i])) * t)
+                as u8;
+        }
+        current
+    }
+    /// 定位指定帧并重置帧内时间，越界输入返回错误。
+    pub fn seek(&mut self, frame: usize) -> Result<()> {
+        ensure!(frame < self.clip.frames.len(), "ANI seek out of range");
+        self.state.frame = frame;
+        self.within = 0;
+        self.state.finished = false;
+        Ok(())
+    }
+}

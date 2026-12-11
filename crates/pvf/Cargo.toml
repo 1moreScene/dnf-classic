@@ -1,0 +1,13 @@
+[package]
+name = "dnf-pvf"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+aes.workspace = true
+crc32fast.workspace = true
+encoding_rs.workspace = true
+md-5.workspace = true
+serde.workspace = true
+
