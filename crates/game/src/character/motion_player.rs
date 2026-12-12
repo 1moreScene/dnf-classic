@@ -39,6 +39,7 @@ pub struct CharacterMotionPlayer {
     bodies: BTreeMap<BodyMotion, BodyInstance>,
     selected: Option<BodyMotion>,
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
+    additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
     pub attack: AttackInfo,
     pub hit_history: HitHistory,
 }
@@ -56,6 +57,10 @@ impl CharacterMotionPlayer {
             (ActionMotion::Dash, "[dash motion]"),
             (ActionMotion::DashAttack, "[dashattack motion]"),
             (ActionMotion::NormalAttack, "[attack motion]"),
+            (ActionMotion::Damage1, "[damage motion 1]"),
+            (ActionMotion::Damage2, "[damage motion 2]"),
+            (ActionMotion::DamageDown, "[down motion]"),
+            (ActionMotion::Overturn, "[overturn motion]"),
         ] {
             let Some(paths) = declaration.motions.get(tag) else {
                 continue;
@@ -89,6 +94,7 @@ impl CharacterMotionPlayer {
             bodies,
             selected: None,
             attack_resources: BTreeMap::new(),
+            additional_bodies: BTreeMap::new(),
             attack: AttackInfo::default(),
             hit_history: HitHistory::default(),
         })
@@ -180,6 +186,48 @@ impl CharacterMotionPlayer {
     pub fn current_frame(&self) -> Option<&AnimationFrame> {
         self.current()
             .and_then(|(_, animation)| animation.current_frame())
+    }
+    /// 原 4BF5E0/4DBD90 装入装备附加主体；当前消费者要求与绘制已验证的同帧时间轴一致。
+    pub fn install_additional_bodies(
+        &mut self,
+        motion: BodyMotion,
+        clips: Vec<Arc<AnimationClip>>,
+    ) -> Result<()> {
+        let body = self
+            .bodies
+            .get(&motion)
+            .context("additional body owner missing")?;
+        for clip in &clips {
+            anyhow::ensure!(
+                clip.frames.len() == body.animation.clip.frames.len(),
+                "additional body frame count requires independent animation lifecycle"
+            );
+            anyhow::ensure!(
+                clip.frames
+                    .iter()
+                    .zip(&body.animation.clip.frames)
+                    .all(|(a, b)| a.delay_ms == b.delay_ms),
+                "additional body timing differs from owner"
+            );
+        }
+        self.additional_bodies.insert(motion, clips);
+        Ok(())
+    }
+    /// 原 4BDEA0 先检查当前主体，再检查其附加 ANI；所有框使用绘制器正在使用的同一帧号。
+    pub fn current_attack_boxes(&self) -> Vec<[i32; 6]> {
+        let Some((key, clock)) = self.current() else {
+            return Vec::new();
+        };
+        let Some(frame) = clock.frame else {
+            return Vec::new();
+        };
+        let mut boxes = clock.clip.frames[frame].attack_boxes.clone();
+        if let Some(clips) = self.additional_bodies.get(&key) {
+            for clip in clips {
+                boxes.extend_from_slice(&clip.frames[frame].attack_boxes);
+            }
+        }
+        boxes
     }
     /// 从 CHR 的独立 ATK 表延迟装入所需资料，普攻下标不与 etc motion 混用。
     pub fn attack_resource(

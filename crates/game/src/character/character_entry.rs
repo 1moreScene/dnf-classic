@@ -63,6 +63,42 @@ pub trait CharacterEntryEnvironment: ActionEntryEnvironment {
     fn recalculate_skill_levels(&mut self) -> Result<()>;
 }
 impl CharacterActionState {
+    /// 原 4E88D0 在公共入口之前停止旧奔跑声音；受击等公共状态也必须经过此处。
+    pub(crate) fn begin_common_entry(
+        &mut self,
+        old_state: CharacterState,
+        environment: &mut impl CharacterEntryEnvironment,
+    ) {
+        if old_state == CharacterState::Running {
+            environment.stop_sound_group(16);
+            if environment.is_local_actor() {
+                environment.notify_running_ended();
+            }
+        }
+    }
+    /// 原角色入口的共同收尾：刷新允许状态、发送十九槽事件并清理临时技能等级。
+    pub(crate) fn finish_common_entry(
+        &mut self,
+        actor: &mut CommonActionState,
+        requested: CharacterState,
+        environment: &mut impl CharacterEntryEnvironment,
+    ) -> Result<()> {
+        environment.refresh_skill_availability(actor)?;
+        if actor.state == requested {
+            for slot in 0..19 {
+                environment.character_state_event(slot, actor);
+            }
+        }
+        if matches!(
+            requested,
+            CharacterState::Standing | CharacterState::Damage | CharacterState::Jump
+        ) && !self.temporary_skill_levels.is_empty()
+        {
+            self.temporary_skill_levels = Vec::new();
+            environment.recalculate_skill_levels()?;
+        }
+        Ok(())
+    }
     /// 原角色层已接入的动作路径及坐下；步行属于静止状态内切换，不以状态一代替。
     pub fn enter_action(
         &mut self,
@@ -85,6 +121,7 @@ impl CharacterActionState {
             ) && matches!(
                 actor.state,
                 CharacterState::Standing
+                    | CharacterState::Knockback
                     | CharacterState::SittingMotion
                     | CharacterState::Damage
                     | CharacterState::Jump
@@ -97,12 +134,7 @@ impl CharacterActionState {
         );
         let old_state = actor.state;
         let requested = request.state;
-        if old_state == CharacterState::Running {
-            environment.stop_sound_group(16);
-            if environment.is_local_actor() {
-                environment.notify_running_ended();
-            }
-        }
+        self.begin_common_entry(old_state, environment);
         if requested == CharacterState::Running {
             if self.running_loop_enabled {
                 let surface = environment.running_surface()?;
@@ -258,20 +290,7 @@ impl CharacterActionState {
             }
             _ => {}
         }
-        environment.refresh_skill_availability(actor)?;
-        if actor.state == requested {
-            for slot in 0..19 {
-                environment.character_state_event(slot, actor);
-            }
-        }
-        if matches!(
-            requested,
-            CharacterState::Standing | CharacterState::Damage | CharacterState::Jump
-        ) && !self.temporary_skill_levels.is_empty()
-        {
-            self.temporary_skill_levels = Vec::new();
-            environment.recalculate_skill_levels()?;
-        }
+        self.finish_common_entry(actor, requested, environment)?;
         Ok(accepted)
     }
 }

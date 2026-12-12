@@ -19,7 +19,8 @@ class VscodeLaunchTests(unittest.TestCase):
     def test_profiles_use_registered_builtin_terminal_launcher(self):
         """不能再次把已安装但未启用的第三方调试器当作启动前提。"""
         profiles = json.loads((ROOT/'.vscode/launch.json').read_text('utf-8'))['configurations']
-        self.assertEqual(len(profiles), 4)
+        self.assertEqual(len(profiles), 5)
+        self.assertTrue(any('--hit-test' in profile['command'] for profile in profiles))
         for profile in profiles:
             self.assertEqual(profile['type'], 'node-terminal')
             self.assertEqual(profile['request'], 'launch')

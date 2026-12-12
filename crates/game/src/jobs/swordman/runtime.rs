@@ -163,6 +163,14 @@ impl SwordmanCharacter {
         let mut job = CNSwordman::new();
         job.input_state.weapon_kind = i32::try_from(weapon_kind)?;
         let definition = RuntimeDefinition {
+            // 原 7840EF..78422F 分别将五个保护整数写成 2、2、2、3、4。
+            damage_frames: crate::character::damage::DamageFrames {
+                airborne_hold: 2,
+                airborne_end: 2,
+                landing_start: 2,
+                landing_end: 3,
+                recovery_start: 4,
+            },
             character_path: path,
             attributes,
             jump_frames: job.jump_frames(),
@@ -179,6 +187,15 @@ impl SwordmanCharacter {
             object_flags: 0x111,
         };
         let mut runtime = CharacterRuntime::load(archive, definition, position, now_ms)?;
+        runtime.resources.character_hit_info = Some(
+            crate::combat::hit_reaction::CharacterHitInfo::from_declaration(
+                document
+                    .weapon_hit_info
+                    .as_ref()
+                    .and_then(|values| values.get(weapon_kind))
+                    .context("weapon hit information missing")?,
+            )?,
+        );
         let upper_attack = runtime
             .resources
             .load_attack(
@@ -313,7 +330,9 @@ impl SwordmanCharacter {
         held: &BTreeSet<i32>,
         map: Option<&CNRDMap>,
     ) -> Result<()> {
-        let elapsed = now_ms.wrapping_sub(self.runtime.resources.now_ms);
+        let previous_now = self.runtime.resources.now_ms;
+        let pause_end = self.runtime.hit_pause.map(|pause| pause.until_ms);
+        let elapsed = self.runtime.hit_pause_elapsed(now_ms)?;
         self.runtime.advance_physics(elapsed, map)?;
         let combo = self.job.combo_accept_frame(
             SwordmanComboContext {
@@ -352,6 +371,12 @@ impl SwordmanCharacter {
         if let Some(upper) = &mut self.upper_slash {
             for effect in &mut self.effects.animations {
                 if effect.attached {
+                    if let Some(end) = pause_end {
+                        effect.animation.set_paused(true, previous_now)?;
+                        if self.runtime.hit_pause.is_none() {
+                            effect.animation.set_paused(false, end)?;
+                        }
+                    }
                     effect.animation.advance(now_ms)?;
                 }
             }
@@ -411,6 +436,14 @@ impl SwordmanCharacter {
     }
     /// 职业状态二十八转普通攻击八；其它职业的状态不在公共执行器中硬编码。
     pub fn receive_state(&mut self, request: &StateRequest) -> Result<()> {
+        let pause = self.runtime.suspend_hit_pause_for_state()?;
+        let result = self.receive_state_entry(request);
+        self.runtime
+            .restore_hit_pause_after_state(pause, request.state)?;
+        result
+    }
+    /// 职业入口在公共收状态暂停处理之内执行，不能直接从发送请求处跳入。
+    fn receive_state_entry(&mut self, request: &StateRequest) -> Result<()> {
         let state = request.state;
         let mut requested = state;
         let mut arguments = request.arguments.clone();

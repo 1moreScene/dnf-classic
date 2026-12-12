@@ -59,6 +59,11 @@ impl CommonActionLifecycle {
             queue.request(state, arguments, 0, self.controlling, false);
         };
         match self.state {
+            CharacterState::SittingMotion
+                if self.animation.is_some_and(|animation| animation.finished) =>
+            {
+                request(CharacterState::Standing, Vec::new());
+            }
             CharacterState::Jump => match self.jump_phase {
                 JumpPhase::Preparing => {
                     if self

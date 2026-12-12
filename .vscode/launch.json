@@ -2,6 +2,17 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "DNF：打击反馈测试（本地）",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --hit-test",
+      "cwd": "${workspaceFolder}",
+      "presentation": {
+        "group": "DNF",
+        "order": -1
+      }
+    },
+    {
       "name": "DNF：基础动作测试（本地）",
       "type": "node-terminal",
       "request": "launch",

@@ -97,6 +97,10 @@ pub struct CNRDAnimation {
     paused: bool,
 }
 impl CNRDAnimation {
+    /// 查询原实例的暂停状态，命中暂停结束后恢复进入暂停前的状态。
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
     /// 创建尚未选帧的实例；原首次检查在相对时间零处选择首帧。
     pub fn new(clip: Arc<AnimationClip>, now_ms: i32) -> Result<Self> {
         ensure!(!clip.frames.is_empty(), "animation has no frames");

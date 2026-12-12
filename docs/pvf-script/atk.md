@@ -43,6 +43,8 @@
 
 运行时 `AttackInfo::from_document` 对应原重置 `43B330` 和安装 `8A19D0`，由全部 2960 个有效来源 ATK、额外 100 个标量/枚举用例和 259 个状态/属性组合直接比较原入口。保留的 56 个来源诊断见 [atk-script-diagnostics.json](evidence/atk-script-diagnostics.json)，它们没有用补零或跳过标签改为成功。夹具替换文本词元提供、系统堆和保护存储构造，原重置、标签分派、数值写入、红黑树与向量操作仍执行；这不是原文件词法读取或完整战斗验收。
 
+本地双角色消费者已接入 `[damage reaction]`、`[push aside]`、`[lift up]`、`[bounce]`、`[ignore weight]`、`[knuck back]` 和 `[hit info]` 的存活、无防御及异常状态分支。`4DECC0` 对缺省命中资料从当前 CHR 武器行补齐安装副本，不修改来源 ATK；命中暂停和普通硬直倍率的来源及尚未接入的环节见[角色打击反馈](../resources/hit-feedback.md)。
+
 原安装把 `[HP drain]`、`[MP drain]`、`[weapon damage apply]`、攻击对象开关、`[stuck prob increase]` 和 `[ignore defense]` 的整数转为非零布尔值，而 `[ignore super armor]`、`[ignore weight]`、`[bounce]`、`[knuck back]` 保留整数。`[human active status rate]` 乘原 f32 的 0.01，存为倍率。属性文本的无属性编号 4 会清空先前属性集合；有效属性由原红黑树去重并排序。
 
 原重置保留三个异常状态槽，但脚本每次按第一槽是否仍为 `[none]`（18）选择第零或第一槽；第三条声明继续使用第一槽。标量覆盖，参数向量追加，`[weakness]` 不读取持续时间，因此复用槽时保留已有持续时间。FECD90 的状态名表含 `[element]`，不含 `[weakness]`；后者仍走脚本专门的参数读取分支，不能为它补造状态枚举。未识别的状态名保留所选槽的原状态，后续标量及参数照原顺序安装。

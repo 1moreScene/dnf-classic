@@ -27,6 +27,8 @@ use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
 pub struct CharacterRuntime {
+    pub damage: super::damage::DamageRuntime,
+    pub hit_pause: Option<super::damage::HitPause>,
     pub action: CommonActionState,
     pub character: CharacterActionState,
     pub resources: CharacterResources,
@@ -45,6 +47,7 @@ pub struct CharacterRuntime {
 }
 /// 所属职业/对象构造器提供的初始资料，公共执行器不内置某职业的参数。
 pub struct RuntimeDefinition<'a> {
+    pub damage_frames: super::damage::DamageFrames,
     pub character_path: &'a str,
     pub attributes: RuntimeAttributes,
     pub jump_frames: JumpFrames,
@@ -73,6 +76,12 @@ impl CharacterRuntime {
             CNCommandChecker::from_key_index(&archive.read("skill/rdarkeyindex.dat")?)?;
         let bindings = CharacterCommandBindings::register(&mut checker);
         let mut result = Self {
+            damage: super::damage::DamageRuntime::load(
+                archive,
+                definition.character_path,
+                definition.damage_frames,
+            )?,
+            hit_pause: None,
             action: CommonActionState {
                 state: CharacterState::Standing,
                 waiting: true,
@@ -156,6 +165,12 @@ impl CharacterRuntime {
     }
     /// 所属职业/收包入口调用；此处不因发送了请求就提前改变状态。
     pub fn enter_common_action(&mut self, request: ActionEntryRequest) -> Result<bool> {
+        if matches!(
+            request.state,
+            CharacterState::Knockback | CharacterState::Damage
+        ) {
+            return self.enter_damage(request);
+        }
         self.character.enter_action(
             &mut self.action,
             request,
@@ -223,7 +238,7 @@ impl CharacterRuntime {
         if self.vertical_motion == AxisMotionState::Blocked
             && !matches!(
                 self.action.state,
-                CharacterState::Jump | CharacterState::JumpAttack
+                CharacterState::Jump | CharacterState::JumpAttack | CharacterState::Damage
             )
         {
             self.physics.set_velocity(2, 0.)?;
@@ -243,6 +258,7 @@ impl CharacterRuntime {
         );
         self.resources.now_ms = now_ms;
         self.resources.motions.advance(now_ms)?;
+        self.update_damage()?;
         self.checker.update(now_ms, held)?;
         self.resources.input_directions = movement_directions(&self.checker, false);
         self.movement

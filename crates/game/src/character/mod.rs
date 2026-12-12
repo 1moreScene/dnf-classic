@@ -2,6 +2,7 @@
 pub mod action_entry;
 pub mod actions;
 pub mod character_entry;
+pub mod damage;
 pub mod ground_motion;
 pub mod input;
 pub mod lifecycle;

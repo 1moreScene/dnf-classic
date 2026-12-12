@@ -41,6 +41,7 @@ pub enum ActionOutput {
 
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
+    pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
     pub motions: CharacterMotionPlayer,
     body_handles: Vec<BodyMotion>,
     attack_handles: Vec<AttackInfo>,
@@ -71,6 +72,7 @@ impl CharacterResources {
         let motions = CharacterMotionPlayer::load(archive, path, now_ms)?;
         let body_handles = motions.body_motions().map(|(key, _)| key).collect();
         let mut result = Self {
+            character_hit_info: None,
             motions,
             body_handles,
             attack_handles: Vec::new(),
@@ -226,6 +228,9 @@ impl ActionEntryEnvironment for CharacterResources {
             })
             .transpose()?;
         self.motions.install_attack(attack.as_ref());
+        if let Some(info) = self.character_hit_info {
+            info.install(&mut self.motions.attack);
+        }
         Ok(())
     }
     /// 属性所有者提供已经求值的逐轴修正。

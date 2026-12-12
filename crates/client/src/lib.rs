@@ -10,6 +10,7 @@ pub mod dialog;
 pub mod edit;
 pub mod font;
 mod frame_profile;
+mod hit_test;
 mod input;
 pub mod layout;
 pub mod map_objects;

@@ -17,6 +17,10 @@ serde_json.workspace = true
 probe = []
 
 [[example]]
+name = "hit_reaction_probe"
+required-features = ["probe"]
+
+[[example]]
 name = "character_runtime_probe"
 required-features = ["probe"]
 

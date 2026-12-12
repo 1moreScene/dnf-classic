@@ -11,7 +11,6 @@ use dnf_game::{
     },
     input::{BindingInputContext, KEYBOARD_SCAN_CODES, keyboard_index},
     jobs::swordman::runtime::SwordmanCharacter,
-    physics::round_coordinate,
 };
 use dnf_protocol::Character;
 use dnf_pvf::{
@@ -23,6 +22,8 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 
 pub struct ActionTest {
     pub actor: SwordmanCharacter,
+    hit: Option<crate::hit_test::HitTest>,
+    deterministic: bool,
     world: TownScene,
     character: Character,
     appearances: BTreeMap<BodyMotion, AppearanceMotion>,
@@ -72,6 +73,10 @@ impl ActionTest {
                 ActionMotion::Dash => "[dash motion]",
                 ActionMotion::DashAttack => "[dashattack motion]",
                 ActionMotion::NormalAttack => "[attack motion]",
+                ActionMotion::Damage1 => "[damage motion 1]",
+                ActionMotion::Damage2 => "[damage motion 2]",
+                ActionMotion::DamageDown => "[down motion]",
+                ActionMotion::Overturn => "[overturn motion]",
             };
             appearances.insert(
                 key,
@@ -83,8 +88,22 @@ impl ActionTest {
                 )?,
             );
         }
+        for (&motion, appearance) in &appearances {
+            let clips = appearance
+                .layers
+                .iter()
+                .map(|path| assets.game_animation(path))
+                .collect::<Result<Vec<_>>>()?;
+            actor
+                .runtime
+                .resources
+                .motions
+                .install_additional_bodies(motion, clips)?;
+        }
         Ok(Self {
             actor,
+            hit: None,
+            deterministic: false,
             world,
             character,
             appearances,
@@ -94,6 +113,41 @@ impl ActionTest {
             close: false,
         })
     }
+    /// 独立打击验证以角色地面宽度安排初始间距；这是测试布置，不修改任何地图出生数据。
+    fn enable_hit_target(
+        &mut self,
+        assets: &mut Assets,
+        now: i32,
+        deterministic: bool,
+    ) -> Result<()> {
+        let mut position = self.actor.runtime.physics.axes.map(|axis| axis.position);
+        position[0] += (self.actor.runtime.footprint[0] * 2) as f32;
+        let mut target = SwordmanCharacter::load_initial(&assets.pvf, position, 0, now)?;
+        for (&motion, appearance) in &self.appearances {
+            let clips = appearance
+                .layers
+                .iter()
+                .map(|path| assets.game_animation(path))
+                .collect::<Result<Vec<_>>>()?;
+            target
+                .runtime
+                .resources
+                .motions
+                .install_additional_bodies(motion, clips)?;
+        }
+        target.runtime.resources.facing = MovementDirection::Left;
+        target.runtime.resources.motions.advance(now)?;
+        let mut hit = crate::hit_test::HitTest::new(target);
+        if deterministic {
+            // 固定零是自动回放显式时钟输入，不能用于声明原客户端运行时的随机结果。
+            hit.clock = || 0;
+            hit.target.runtime.damage.clock = || 0;
+            self.actor.runtime.damage.clock = || 0;
+        }
+        self.hit = Some(hit);
+        self.deterministic = deterministic;
+        Ok(())
+    }
     /// 从同一个对象采样实际字段；JSON 仅为命令行自动化输出边界。
     pub fn snapshot(&self) -> Value {
         let base = &self.actor.runtime;
@@ -102,74 +156,95 @@ impl ActionTest {
             "motion":base.resources.motions.current_path(),"frame":base.resources.motions.motion_snapshot().map(|s|s.frame),"attack_index":base.action.attack_index,
             "attack_state":self.actor.attack_state.native_code(),"jump_attack_count":base.action.jump_attack_count,"mp":self.actor.usage.mp.value,
             "z_cooling":base.skills.skills[&46].is_in_cool_time(base.resources.now_ms),"z_cool_end":base.skills.skills[&46].cool_time_end_ms,
-            "super_armor":self.actor.effects.super_armor,"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame})).collect::<Vec<_>>()})
+            "super_armor":self.actor.effects.super_armor,"paused":base.hit_pause.is_some(),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame})).collect::<Vec<_>>()})
     }
-    /// 地图排序复用正式绘制器，装备和技能特效全部消费实际角色时间轴。
+    /// 地图排序复用正式绘制器，两个角色与地图物件分别按地面纵坐标插入。
     fn scene(&mut self, assets: &mut Assets) -> Result<Scene> {
-        let position = self
-            .actor
-            .runtime
-            .physics
-            .axes
-            .map(|axis| round_coordinate(axis.position));
+        let position = self.actor.runtime.position();
         self.world
             .follow([position[0].max(0) as u16, position[1].max(0) as u16]);
-        let screen = self.world.screen_position(position, Layer::Normal);
-        let mirrored = self.actor.runtime.resources.facing == MovementDirection::Left;
-        let (motion, clock) = self
-            .actor
+        let mut ys = vec![position[1]];
+        if let Some(hit) = &self.hit {
+            ys.push(hit.target.runtime.position()[1]);
+        }
+        let mut scene = self
+            .world
+            .scene_with_objects(assets, &ys, |scene, assets, index| {
+                let mut character = self.character.clone();
+                character.slot = index as u16;
+                let actor = if index == 0 {
+                    &self.actor
+                } else {
+                    &self.hit.as_ref().context("hit target missing")?.target
+                };
+                Self::draw_actor(
+                    scene,
+                    assets,
+                    &self.world,
+                    &character,
+                    &self.appearances,
+                    actor,
+                )
+            })?;
+        scene.advance(self.actor.runtime.resources.now_ms as u64);
+        Ok(scene)
+    }
+    /// 主体、装备、碰撞和职业特效都读取同一真实对象，不用独立绘制计时器制造受击动画。
+    fn draw_actor(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        world: &TownScene,
+        character: &Character,
+        appearances: &BTreeMap<BodyMotion, AppearanceMotion>,
+        actor: &SwordmanCharacter,
+    ) -> Result<()> {
+        let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
+        let mirrored = actor.runtime.resources.facing == MovementDirection::Left;
+        let (motion, clock) = actor
             .runtime
             .resources
             .motions
             .current()
             .context("actor body missing")?;
-        let appearance = self
-            .appearances
+        let appearance = appearances
             .get(&motion)
             .context("actor appearance missing")?;
-        let mut scene = self
-            .world
-            .scene_with_object(assets, position[1], |scene, assets| {
-                appearance.add(scene, assets, &self.character, screen, false, false)?;
-                for number in 0..appearance.layers.len() {
-                    let id = scene.find(&format!(
-                        "appearance-{}-{}-{number}",
-                        self.character.slot, self.character.name
-                    ))?;
-                    scene.sync_game_animation(id, clock, mirrored, 1.)?;
-                }
-                for (index, effect) in self
-                    .actor
-                    .effects
-                    .animations
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, effect)| effect.attached)
-                {
-                    let id = scene.add_control(
-                        Control::new(
-                            format!("action-test-effect-{index}"),
-                            [
-                                screen[0]
-                                    + if mirrored {
-                                        -effect.offset[0]
-                                    } else {
-                                        effect.offset[0]
-                                    },
-                                screen[1] + effect.offset[1],
-                            ],
-                            Parameters::Animation {
-                                path: effect.path.clone(),
+        appearance.add(scene, assets, character, screen, false, false)?;
+        for number in 0..appearance.layers.len() {
+            let id = scene.find(&format!(
+                "appearance-{}-{}-{number}",
+                character.slot, character.name
+            ))?;
+            scene.sync_game_animation(id, clock, mirrored, 1.)?;
+        }
+        for (index, effect) in actor
+            .effects
+            .animations
+            .iter()
+            .enumerate()
+            .filter(|(_, effect)| effect.attached)
+        {
+            let id = scene.add_control(
+                Control::new(
+                    format!("action-test-effect-{}-{index}", character.slot),
+                    [
+                        screen[0]
+                            + if mirrored {
+                                -effect.offset[0]
+                            } else {
+                                effect.offset[0]
                             },
-                        )?,
-                        assets,
-                    )?;
-                    scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
-                }
-                Ok(())
-            })?;
-        scene.advance(self.actor.runtime.resources.now_ms as u64);
-        Ok(scene)
+                        screen[1] + effect.offset[1],
+                    ],
+                    Parameters::Animation {
+                        path: effect.path.clone(),
+                    },
+                )?,
+                assets,
+            )?;
+            scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
+        }
+        Ok(())
     }
 }
 impl Controller for ActionTest {
@@ -204,6 +279,7 @@ impl Controller for ActionTest {
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, _font: &mut Font) -> Result<bool> {
         let now = i32::try_from(scene.elapsed_ms).context("action test clock overflow")?;
         if self.reset {
+            let target_options = self.hit.as_ref().map(|_| self.deterministic);
             self.actor = SwordmanCharacter::load_initial(
                 &assets.pvf,
                 [
@@ -215,12 +291,31 @@ impl Controller for ActionTest {
                 now,
             )?;
             self.reset = false;
+            for (&motion, appearance) in &self.appearances {
+                let clips = appearance
+                    .layers
+                    .iter()
+                    .map(|path| assets.game_animation(path))
+                    .collect::<Result<Vec<_>>>()?;
+                self.actor
+                    .runtime
+                    .resources
+                    .motions
+                    .install_additional_bodies(motion, clips)?;
+            }
+            if let Some(deterministic) = target_options {
+                self.enable_hit_target(assets, now, deterministic)?;
+            }
             self.devices.primary.current_scan_codes.clear();
         }
         let held = self.bindings.pressed_keys(&self.devices);
         self.actor
             .update(now, &held, Some(self.world.collision_map()))?;
         self.actor.apply_local_notifications()?;
+        if let Some(hit) = &mut self.hit {
+            hit.update(now, self.world.collision_map())?;
+            hit.check_attack(&mut self.actor)?;
+        }
         // 声音设备和落地附加对象尚未接入；本地入口逐帧清空输出，不能无限积压或伪称已播放。
         self.actor.runtime.resources.outputs.clear();
         self.devices.primary.finish_frame();
@@ -236,10 +331,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut screenshot = None;
     let mut inspect = false;
     let mut smoke = false;
+    let mut hit_test = false;
+    let mut deterministic = false;
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
             "--action-test" => {}
+            "--hit-test" => hit_test = true,
+            "--deterministic" => deterministic = true,
             "--inspect" => inspect = true,
             "--window-smoke" => smoke = true,
             "--assets" | "--events" | "--screenshot" => {
@@ -260,6 +359,9 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
     let mut flow = ActionTest::load(&mut assets)?;
+    if hit_test {
+        flow.enable_hit_target(&mut assets, 0, deterministic)?;
+    }
     let mut scene = flow.scene(&mut assets)?;
     let mut canvas = Canvas::new(640, 480)?;
     let mut checkpoints = BTreeMap::new();
@@ -285,6 +387,31 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     flow.window_focus(command["value"].as_bool().context("focus value missing")?)
                 }
                 "checkpoint" => {}
+                "place" => {
+                    let is_target = command["target"].as_bool().unwrap_or(false);
+                    let actor = if is_target {
+                        &mut flow.hit.as_mut().context("hit target not enabled")?.target
+                    } else {
+                        &mut flow.actor
+                    };
+                    let position = command["position"]
+                        .as_array()
+                        .context("placement position missing")?;
+                    anyhow::ensure!(position.len() == 3, "placement requires three coordinates");
+                    for (axis, value) in actor.runtime.physics.axes.iter_mut().zip(position) {
+                        let coordinate =
+                            value.as_f64().context("placement coordinate missing")? as f32;
+                        anyhow::ensure!(coordinate.is_finite(), "non-finite placement");
+                        axis.position = coordinate;
+                    }
+                    if let Some(right) = command["facing_right"].as_bool() {
+                        actor.runtime.resources.facing = if right {
+                            MovementDirection::Right
+                        } else {
+                            MovementDirection::Left
+                        };
+                    }
+                }
                 other => bail!("unknown action test event {other}"),
             }
             flow.update(&mut scene, &mut assets, &mut font)?;

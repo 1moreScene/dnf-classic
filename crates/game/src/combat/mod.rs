@@ -7,6 +7,7 @@ pub mod hit_attempt;
 pub mod hit_direction;
 pub mod hit_dispatch;
 pub mod hit_history;
+pub mod hit_reaction;
 pub mod independent;
 pub mod mp;
 pub mod offense;

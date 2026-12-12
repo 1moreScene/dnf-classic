@@ -29,6 +29,8 @@ class OriginalActionLifecycle(OriginalActionControl):
             self.cpu.hook_add(UC_HOOK_CODE, self.effect, name, begin=address, end=address)
         self.cpu.mem_write(0x4cd340, b'\xa1' + struct.pack('<I', self.actor + 0x4020) + b'\xc3')
         self.write_i(self.actor_table + 0x490, 0x4cd1e0)
+        self.cpu.mem_write(self.code+0x2b00,b'\x31\xc0\xc3')
+        self.write_i(self.actor_table+0x3bc,self.code+0x2b00)
 
     def effect(self, cpu, address, size, name):
         """记录真实有序调用及实参，不在 Python 决定应否转向或跳帧。"""
@@ -71,7 +73,7 @@ class OriginalActionLifecycle(OriginalActionControl):
         self.cpu.reg_write(UC_X86_REG_ESI, self.actor)
         self.cpu.reg_write(UC_X86_REG_ESP, frame - 0x400)
         self.cpu.reg_write(UC_X86_REG_FPCW, 0x27f)
-        start = {6: 0x4ccc8b, 7: 0x4ccf8b, 8: 0x4ccfde}[source['state']]
+        start = {1: 0x4cc5a7, 6: 0x4ccc8b, 7: 0x4ccf8b, 8: 0x4ccfde}[source['state']]
         self.cpu.emu_start(start, 0x4cd007, count=100000)
         state = self.read_i(self.actor + 0x484)
         pending = None

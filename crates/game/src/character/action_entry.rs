@@ -24,6 +24,10 @@ pub enum ActionMotion {
     NormalAttack,
     Dash,
     DashAttack,
+    Damage1,
+    Damage2,
+    DamageDown,
+    Overturn,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
@@ -246,11 +250,7 @@ impl CommonActionState {
         {
             return Ok(false);
         }
-        if old_state == CharacterState::Standing {
-            environment.stop_sound_group(1);
-        } else if old_state == CharacterState::Damage {
-            environment.has_status(3);
-        }
+        self.begin_common_entry(environment);
         match request.state {
             CharacterState::Standing => {
                 self.waiting = true;
@@ -555,6 +555,23 @@ impl CommonActionState {
             CharacterState::Running | CharacterState::DashAttack => {}
             _ => unreachable!("validated common state"),
         }
+        self.finish_common_entry(request, environment)?;
+        Ok(true)
+    }
+    /// 原公共入口的旧状态处理，普通动作和受击动作共用同一声音与异常查询顺序。
+    pub(crate) fn begin_common_entry(&mut self, environment: &mut impl ActionEntryEnvironment) {
+        if self.state == CharacterState::Standing {
+            environment.stop_sound_group(1);
+        } else if self.state == CharacterState::Damage {
+            environment.has_status(3);
+        }
+    }
+    /// 原 4CBC26 后的状态写入、二十三槽事件及倒地计时标记，所有公共入口共用。
+    pub(crate) fn finish_common_entry(
+        &mut self,
+        request: ActionEntryRequest,
+        environment: &mut impl ActionEntryEnvironment,
+    ) -> Result<()> {
         if request.reset_state_timer {
             environment.reset_state_timer();
         }
@@ -582,6 +599,6 @@ impl CommonActionState {
                 self.damage_state_marked = false;
             }
         }
-        Ok(true)
+        Ok(())
     }
 }

@@ -49,6 +49,14 @@ class CharacterActionLifecycleTests(unittest.TestCase):
             cases.append(case)
         self.compare(cases)
 
+    def test_sitting_motion_completes_standing_recovery(self):
+        """原状态一的独立 ANI 结束分支用于受击后起身；空主体和未结束动画不能提前站立。"""
+        cases=[]
+        for controlling,animation in itertools.product((False,True),(None,dict(frame=0,finished=False,is_jump_motion=False),dict(frame=0,finished=True,is_jump_motion=False))):
+            case=fixture();case['lifecycle'].update(state=1,controlling=controlling,animation=animation)
+            cases.append(case)
+        self.compare(cases)
+
     def test_air_turn_compound_seek_and_deadline_edges(self):
         """主体重复定位不能合并；复合定位与主体定位分开，空中转向检查两个原保护字段。"""
         cases=[]

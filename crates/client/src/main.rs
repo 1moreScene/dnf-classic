@@ -15,7 +15,10 @@ use std::{
 /// 分派角色窗口、UI 预览、离屏截图、全 UI 检查及字体样式样本命令。
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.iter().any(|value| value == "--action-test") {
+    if args
+        .iter()
+        .any(|value| value == "--action-test" || value == "--hit-test")
+    {
         return dnf_client::action_test::run_cli(&args);
     }
     if args.iter().any(|value| value == "--town") {

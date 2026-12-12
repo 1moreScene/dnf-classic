@@ -13,7 +13,7 @@ from reference_animation_operations_exe import OriginalAnimationOperations
 from test_character_action_assets import declarations
 from test_pvf import ROOT
 PROBE=Path(os.environ.get('GAME_CHARACTER_MOTION_PLAYER_PROBE',ROOT/'target/town-review/debug/examples/character_motion_player_probe.exe'))
-TAGS=dict(Waiting='[waiting motion]',Moving='[move motion]',Sitting='[sit motion]',Jump='[jump motion]',JumpAttack='[jumpattack motion]',Dash='[dash motion]',DashAttack='[dashattack motion]',NormalAttack='[attack motion]')
+TAGS=dict(Waiting='[waiting motion]',Moving='[move motion]',Sitting='[sit motion]',Jump='[jump motion]',JumpAttack='[jumpattack motion]',Dash='[dash motion]',DashAttack='[dashattack motion]',NormalAttack='[attack motion]',Damage1='[damage motion 1]',Damage2='[damage motion 2]',DamageDown='[down motion]',Overturn='[overturn motion]')
 
 
 def source_clip(raw):

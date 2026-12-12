@@ -253,9 +253,25 @@ impl TownScene {
     fn build(
         &self,
         assets: &mut Assets,
-        mut player_y: Option<i32>,
+        player_y: Option<i32>,
         mut draw: impl FnMut(&mut Scene, &mut Assets) -> Result<()>,
     ) -> Result<Scene> {
+        self.scene_with_objects(
+            assets,
+            &player_y.into_iter().collect::<Vec<_>>(),
+            |scene, assets, _| draw(scene, assets),
+        )
+    }
+    /// 多个活动对象分别按地面 Y 插入普通物件层；离地高度不会改变地面遮挡顺序。
+    pub fn scene_with_objects(
+        &self,
+        assets: &mut Assets,
+        world_y: &[i32],
+        mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
+    ) -> Result<Scene> {
+        let mut objects: Vec<_> = world_y.iter().copied().enumerate().collect();
+        objects.sort_by_key(|&(index, y)| (y, index));
+        let mut next_object = 0;
         let mut scene = Scene::from_document(
             &self.map_path,
             Document {
@@ -307,9 +323,13 @@ impl TownScene {
                 .iter()
                 .filter(|(_, a)| a.layer.draw_order() == order)
             {
-                if a.layer == Layer::Normal && player_y.is_some_and(|y| a.position[1] > y) {
-                    draw(&mut scene, assets)?;
-                    player_y = None;
+                while a.layer == Layer::Normal
+                    && objects
+                        .get(next_object)
+                        .is_some_and(|&(_, y)| a.position[1] > y)
+                {
+                    draw(&mut scene, assets, objects[next_object].0)?;
+                    next_object += 1;
                 }
                 let path = a.path.clone();
                 scene.add_control(
@@ -321,8 +341,11 @@ impl TownScene {
                     assets,
                 )?;
             }
-            if order == Layer::Normal.draw_order() && player_y.take().is_some() {
-                draw(&mut scene, assets)?;
+            if order == Layer::Normal.draw_order() {
+                while let Some(&(index, _)) = objects.get(next_object) {
+                    draw(&mut scene, assets, index)?;
+                    next_object += 1;
+                }
             }
         }
         Ok(scene)
