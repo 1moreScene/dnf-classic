@@ -134684,6 +134684,55 @@
         }
       ]
     },
+    "open list box": {
+      "va": "0xec1ec8",
+      "methods": [
+        {
+          "offset": 0,
+          "target": "0xad1490"
+        },
+        {
+          "offset": 4,
+          "target": "0xbc9430"
+        },
+        {
+          "offset": 8,
+          "target": "0xb93630"
+        },
+        {
+          "offset": 12,
+          "target": "0x7b3ae0"
+        },
+        {
+          "offset": 16,
+          "target": "0x551620"
+        },
+        {
+          "offset": 20,
+          "target": "0x401260"
+        },
+        {
+          "offset": 24,
+          "target": "0xbc9510"
+        },
+        {
+          "offset": 28,
+          "target": "0xbc9420"
+        },
+        {
+          "offset": 32,
+          "target": "0xb93900"
+        },
+        {
+          "offset": 36,
+          "target": "0xb93730"
+        },
+        {
+          "offset": 40,
+          "target": "0xb93c20"
+        }
+      ]
+    },
     "vscroll": {
       "va": "0xeae370",
       "methods": [
@@ -135570,6 +135619,11 @@
     "LOOP END payload is a repeat count at frame+0x7C; frame+0x78 stores the preceding LOOP START index.",
     "B930B4 places the without-edit combo arrow at x+width-frame.canvas_width, y+2; the editable branch has no arrow child.",
     "B92070 draws the without-edit combo border at (x,y+1), middle x+2..width-3, right x+width-2; text at (x+6,y+5).",
-    "BBA830/BC5970 store track, normal thumb and optional hover thumb; these are not three vertically joined skin pieces."
+    "BBA830/BC5970 store track, normal thumb and optional hover thumb; these are not three vertically joined skin pieces.",
+    "Basic list factory AD1410 calls B93C20 (CNComboBoxOpen); its draw slot B93730 is empty. Both it and B92F60 (CNComboBoxEx) create B93480/B93E50 (CNComboDownList), whose draw slot is B94B70.",
+    "B946A0 initializes the first item at relative (1,3) and advances later items by 16 pixels vertically. B94C8B..B94E41 draws WindowCommon 118 for normal rows and 119/120/121 for states 1/2; it does not call the Popup nine-piece helper B93F50.",
+    "B93E50 subtracts 8 from internal width when a scrollbar is configured; B94B70 restores 8 without overflow or uses internal width minus 1 with overflow. B94342/B943F5 derive matching row hit coordinates from stored item offsets.",
+    "B94F9B/B94FF0 draw item text at relative item offsets plus (5,4) for the black shadow and (5,3) for the foreground. AD080F..AD082C supplies default RGBA byte colors DDC593FF/FFFFB8FF/FFFFB8FF/8C8C8CFF.",
+    "B9316C..B9317D places the without-edit dropdown at y+arrow canvas height, independently of the arrow child y+2."
   ]
 }

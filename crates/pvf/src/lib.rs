@@ -2,8 +2,16 @@
 //! 各类型脚本和运行时消费者的支持范围见独立验证文档。
 
 pub mod ani;
+pub mod appearance;
 mod archive;
+pub mod attack;
+pub mod character;
+pub mod names;
+pub mod parameter;
+mod reader;
 pub mod script;
+pub mod skill;
+pub mod town;
 pub mod ui;
 
 pub use archive::{Archive, Entry, Header, KeyMaterial, normalize_path};

@@ -12,7 +12,6 @@ use dnf_pvf::ui::{
     parameters::{Button, ListBox, NumberSet, Scroll},
 };
 const COMMON: &str = "interface/windowcommon.img";
-const POPUP: &str = "interface/popup.img";
 
 impl Scene {
     /// 使用同一矩形规则登记按钮、列表行和拖动区域。
@@ -55,7 +54,16 @@ impl Scene {
     ) -> Result<[i32; 4]> {
         let (index, part) = id;
         let normal = assets.sprite(&button.path, button.frames[0])?;
-        let rect = [position[0], position[1], normal.canvas[0], normal.canvas[1]];
+        // 组合控件的 size 属于整个控件，不能扩大其内部箭头的命中范围。
+        let size = if matches!(
+            self.specs[index],
+            Parameters::Button(_) | Parameters::TextButton { .. }
+        ) {
+            self.states[index].size.unwrap_or(normal.canvas)
+        } else {
+            normal.canvas
+        };
+        let rect = [position[0], position[1], size[0], size[1]];
         let state = if matches!(action, Action::ScrollUp | Action::ScrollDown)
             && matches!(self.specs[index], Parameters::VScroll(_))
             && self.states[index].range_max == 0
@@ -66,10 +74,13 @@ impl Scene {
         };
         let frame = button.frames[state];
         if frame >= 0 {
-            canvas.sprite(
+            canvas.sprite_styled(
                 &assets.sprite(&button.path, frame)?,
-                position[0],
-                position[1],
+                position,
+                SpriteStyle {
+                    rgba: [255, 255, 255, self.states[index].alpha],
+                    ..Default::default()
+                },
             );
         }
         self.add_hit(
@@ -131,43 +142,53 @@ impl Scene {
         }
         Ok(width)
     }
-    /// 绘制原列表使用的九块边框，伸缩部分只平铺相应边和中心图像。
-    fn panel(
+    /// B94C8B..B94E41 按行绘制 WindowCommon 118 或 119/120/121，不添加弹窗九块边框。
+    fn list_row_background(
         assets: &mut Assets,
         canvas: &mut Canvas,
         rect: [i32; 4],
         selected: bool,
     ) -> Result<()> {
-        let first = if selected { 93 } else { 63 };
         let [x, y, w, h] = rect;
-        let a = assets.sprite(POPUP, first)?;
-        let z = assets.sprite(POPUP, first + 8)?;
-        let (left, top, right, bottom) = (a.canvas[0], a.canvas[1], z.canvas[0], z.canvas[1]);
-        let widths = [left, (w - left - right).max(0), right];
-        let heights = [top, (h - top - bottom).max(0), bottom];
-        let mut yy = y;
-        for (row, height) in heights.into_iter().enumerate() {
-            let mut xx = x;
-            for (column, width) in widths.into_iter().enumerate() {
-                canvas.tile(
-                    &assets.sprite(POPUP, first + (row * 3 + column) as i32)?,
-                    [xx, yy, width, height],
-                );
-                xx = xx.saturating_add(width);
-            }
-            yy = yy.saturating_add(height);
+        if selected {
+            canvas.sprite(&assets.sprite(COMMON, 119)?, x, y);
+            canvas.tile(
+                &assets.sprite(COMMON, 120)?,
+                [x.saturating_add(2), y, w.saturating_sub(2), h],
+            );
+            canvas.sprite(
+                &assets.sprite(COMMON, 121)?,
+                x.saturating_add(w).saturating_sub(2),
+                y,
+            );
+        } else {
+            canvas.tile(&assets.sprite(COMMON, 118)?, rect);
         }
         Ok(())
     }
-    /// 复用编辑框左右端及中心条，保持字体渲染和提交缓冲分离。
-    fn edit_border(assets: &mut Assets, canvas: &mut Canvas, rect: [i32; 4]) -> Result<()> {
-        let [x, y, w, h] = rect;
-        let l = assets.sprite(COMMON, 63)?;
-        let m = assets.sprite(COMMON, 64)?;
-        let r = assets.sprite(COMMON, 65)?;
-        canvas.sprite(&l, x - 3, y - 2);
-        canvas.tile(&m, [x, y - 2, w, h + 4]);
-        canvas.sprite(&r, x.saturating_add(w), y - 2);
+    /// 按 BA3220 复用原 CNEdit 三段皮肤，保留左右原帧并逐像素横向重复中段。
+    fn edit_border(
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        path: &str,
+        frames: [i32; 3],
+        rect: [i32; 4],
+        font_height: i32,
+    ) -> Result<()> {
+        let [x, y, w, _] = rect;
+        let l = assets.sprite(path, frames[0])?;
+        let m = assets.sprite(path, frames[1])?;
+        let r = assets.sprite(path, frames[2])?;
+        let shift = ((m.height as u32).wrapping_sub(font_height as u32) >> 1).wrapping_add(1);
+        let top = (y as u32).wrapping_sub(shift) as i32;
+        canvas.sprite(&l, x.saturating_sub(l.width as i32).saturating_sub(3), top);
+        // 只跳过必然落在画布之外的重复图，保留原逐像素步进并限制极大输入宽度的工作量。
+        let first = (-3i64).max(-i64::from(x) - i64::from(m.trim[0]) - m.width as i64 + 1);
+        let end = i64::from(w).min(canvas.width as i64 - i64::from(x) - i64::from(m.trim[0]));
+        for offset in first..end {
+            canvas.sprite(&m, (i64::from(x) + offset) as i32, top);
+        }
+        canvas.sprite(&r, x.saturating_add(w), top);
         Ok(())
     }
     /// B92070 非编辑组合框在 y+1 绘制完整边框，按钮覆盖右端内部，不能复用编辑框外扩边框。
@@ -197,6 +218,7 @@ impl Scene {
         disabled: bool,
     ) -> Result<()> {
         let [x, y, w, h] = rect;
+        let h = h.min(font.height).max(0);
         let mut chars: Vec<_> = editor.display().chars().collect();
         let selection = editor.selection();
         let composing = focused && !editor.preedit.is_empty();
@@ -228,7 +250,7 @@ impl Scene {
         {
             editor.scroll += 1;
         }
-        let old = canvas.clip(Some(rect));
+        let old = canvas.clip(Some([x, y, w, h]));
         let mut pen = x;
         for (at, ch) in chars.iter().enumerate().skip(editor.scroll) {
             let width = font.width(&ch.to_string())?;
@@ -267,7 +289,10 @@ impl Scene {
         let cursor_x =
             x.saturating_add(font.width(&chars[editor.scroll..caret].iter().collect::<String>())?);
         if focused && blink {
-            canvas.rect(cursor_x, y, 1, h, [255; 4]);
+            // BA33BE/BA3418：光标也是同一字体的竖线字形，位置为正文宽度减一。
+            // 起点前一像素仍在原 CNEdit 边框内部；只扩展光标裁剪，不扩大正文和选区。
+            canvas.clip(Some([x.saturating_sub(1), y, w.saturating_add(1), h]));
+            font.draw(canvas, "|", cursor_x.saturating_sub(1), y, style)?;
         }
         canvas.clip(old);
         Ok(())
@@ -287,34 +312,50 @@ impl Scene {
         let rows = self.visible_rows(index);
         let width = state.size.map_or(config.width, |s| s[0]).clamp(0, 4096);
         let height = if matches!(self.specs[index], Parameters::BasicComboBox(_)) {
-            (rows as i32 * 16).min(4096)
+            (rows as i32 * 16 + 3).min(4096)
         } else {
-            state.size.map_or((rows as i32 * 16).min(4096), |s| s[1])
+            state
+                .size
+                .map_or((rows as i32 * 16 + 3).min(4096), |s| s[1])
         };
-        let rect = [position[0], position[1], width, height];
-        Self::panel(assets, canvas, rect, false)?;
+        // B93E50 将带滚动条的内部宽度减 8；B94B70 根据实际溢出恢复 8 或再减 1。
+        let internal_width = (width - if config.scroll_bar { 8 } else { 0 }).max(0);
+        let scrolling = config.scroll_bar && count > rows;
+        let row_width = (internal_width
+            + if scrolling {
+                -1
+            } else if config.scroll_bar {
+                8
+            } else {
+                0
+            })
+        .max(0);
+        let rect = [position[0], position[1], width.saturating_add(1), height];
         let scroll = self.states[index].scroll.min(count.saturating_sub(rows));
         self.states[index].scroll = scroll;
-        let text_width = (width - if config.scroll_bar { 8 } else { 0 }).max(0);
+        let text_width = (internal_width - 10 - if config.scroll_bar { 5 } else { 0 }).max(0);
         let old = canvas.clip(Some(rect));
-        for row in 0..rows.min(height.max(0) as usize / 16) {
+        for row in 0..rows {
             let item_index = scroll + row;
             let Some(item) = self.states[index].items.get(item_index).cloned() else {
                 break;
             };
             let row_rect = [
-                position[0],
-                position[1].saturating_add(row as i32 * 16),
-                text_width,
+                position[0].saturating_add(1),
+                position[1].saturating_add(3 + row as i32 * 16),
+                row_width,
                 16,
             ];
             let hover = self
                 .pointer
                 .is_some_and(|p| crate::input::contains(row_rect, p));
             let selected = self.states[index].selection == item_index as i32;
-            if selected {
-                Self::panel(assets, canvas, row_rect, true)?;
-            }
+            Self::list_row_background(
+                assets,
+                canvas,
+                row_rect,
+                item.enabled && !self.states[index].disabled && (hover || selected),
+            )?;
             let rgba = if !item.enabled || self.states[index].disabled {
                 [140, 140, 140, 255]
             } else if hover || selected {
@@ -322,30 +363,51 @@ impl Scene {
             } else {
                 [221, 197, 147, 255]
             };
-            let alignment = match config.alignment {
-                1 => 2,
-                2 => 1,
+            // B94E96..B94ED4 的对齐按原始文字宽及行背景宽计算，与截断宽度分开。
+            let remaining = row_width
+                .saturating_sub(font.width(&item.text)?)
+                .saturating_sub(9);
+            let offset = match config.alignment {
+                1 => remaining,
+                2 => remaining / 2,
                 _ => 0,
             };
+            let style = TextStyle {
+                string_id: 0,
+                width: text_width as u16,
+                alignment: 0,
+                bold: false,
+                outline: false,
+                line_limit: 1,
+                rgba,
+            };
+            // B93F00 开启公共文字阴影；B94F9B/B94FF0 相邻两次绘制相差一个纵向像素。
             font.draw(
                 canvas,
                 &item.text,
-                row_rect[0] + 3,
-                row_rect[1] + 2,
+                row_rect[0] + 5 + offset,
+                row_rect[1] + 4,
                 TextStyle {
-                    string_id: 0,
-                    width: text_width.saturating_sub(6) as u16,
-                    alignment,
-                    bold: false,
-                    outline: false,
-                    line_limit: 1,
-                    rgba,
+                    rgba: [0, 0, 0, 255],
+                    ..style
                 },
+            )?;
+            font.draw(
+                canvas,
+                &item.text,
+                row_rect[0] + 5 + offset,
+                row_rect[1] + 3,
+                style,
             )?;
             self.add_hit(
                 index,
                 item_index,
-                row_rect,
+                [
+                    row_rect[0],
+                    row_rect[1],
+                    (row_width - if scrolling { 8 } else { 0 }).max(0),
+                    16,
+                ],
                 if item.enabled {
                     Action::ListRow(item_index)
                 } else {
@@ -354,13 +416,18 @@ impl Scene {
             );
         }
         canvas.clip(old);
-        if config.scroll_bar && count > rows {
+        if scrolling {
             let maximum = count.saturating_sub(rows) as u32;
             self.draw_list_scroll(
                 assets,
                 canvas,
                 index,
-                [position[0] + width - 9, position[1], 9, height],
+                [
+                    position[0] + internal_width - 8,
+                    position[1] + 3,
+                    13,
+                    height - 3,
+                ],
                 maximum,
             )?;
         }
@@ -499,6 +566,12 @@ impl Scene {
                 Parameters::Image(image) => {
                     let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);
                     let sprite = assets.sprite(&image_ref.path, image_ref.frame)?;
+                    if self.tiled_images.contains(&index) {
+                        let [w, h] = self.states[index].size.expect("tile size");
+                        canvas.tile(&sprite, [x, y, w, h]);
+                        drawn += 1;
+                        continue;
+                    }
                     canvas.sprite_styled(
                         &sprite,
                         [x, y],
@@ -627,6 +700,21 @@ impl Scene {
                         .as_ref()
                         .expect("animation created")
                         .visual();
+                    let scale = self.players[index]
+                        .as_ref()
+                        .expect("animation created")
+                        .visual_scale;
+                    frame.scale = frame.scale.map(|value| value * scale);
+                    frame.position = frame.position.map(|value| (value as f32 * scale) as i32);
+                    if self.mirrored_animations.contains(&index) {
+                        frame.position[0] = frame.position[0].wrapping_neg();
+                        // 朝向镜像绕 ANI 锚点反射；IMG flip 绕整张画布翻转，会把角色移到屏幕外。
+                        frame.scale[0] = -frame.scale[0];
+                        frame.rotation = -frame.rotation;
+                        if let Some(clip) = &mut frame.clip {
+                            clip[0] = clip[0].wrapping_neg().wrapping_sub(clip[2]);
+                        }
+                    }
                     frame.rgba[3] =
                         ((u32::from(frame.rgba[3]) * u32::from(self.states[index].alpha) + 127)
                             / 255) as u8;
@@ -701,6 +789,22 @@ impl Scene {
                         canvas.sprite(&assets.sprite(&bg.path, bg.frame)?, x, y);
                     }
                     let [w, h] = self.states[index].size.unwrap_or(spec.size);
+                    if let Some(skin) = &self.states[index].edit_skin {
+                        let limit = self.states[index]
+                            .editor
+                            .as_ref()
+                            .expect("editor created")
+                            .pixel_limit;
+                        let skin_width = if limit == 65536 { 30 } else { limit as i32 };
+                        Self::edit_border(
+                            assets,
+                            canvas,
+                            &skin.path,
+                            skin.frames,
+                            [x, y, skin_width, h],
+                            font.height,
+                        )?;
+                    }
                     let focused = self.focus == Some(ControlId(index));
                     let disabled = self.states[index].disabled;
                     Self::draw_editor(
@@ -734,7 +838,14 @@ impl Scene {
                         .clamp(0, 4096);
                     let rect = [x, y, width, 20];
                     if config.editable {
-                        Self::edit_border(assets, canvas, [x, y, width, 14])?;
+                        Self::edit_border(
+                            assets,
+                            canvas,
+                            COMMON,
+                            [63, 64, 65],
+                            [x, y, width, 14],
+                            font.height,
+                        )?;
                         let focused = self.focus == Some(ControlId(index));
                         let disabled = self.states[index].disabled;
                         Self::draw_editor(
@@ -806,7 +917,7 @@ impl Scene {
             let [x, y] = self.states[index].position;
             let offset = match &self.specs[index] {
                 Parameters::BasicComboBox(c) if c.editable => 16,
-                _ => assets.sprite(COMMON, 59)?.canvas[1].saturating_add(2),
+                _ => assets.sprite(COMMON, 59)?.canvas[1],
             };
             self.draw_list(
                 assets,

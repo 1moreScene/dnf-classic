@@ -1,0 +1,175 @@
+//! 原对象状态报文：0x4FD040 写入，0x942550 的 case 5 读取；与频道 CREATE 命令分属不同协议。
+use crate::Reader;
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+
+pub const SET_STATE: u16 = 5;
+pub const USE_SKILL: u16 = 0x19;
+pub const HIT: u16 = 0x13;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HitPacket {
+    pub attacker: [u16; 2],
+    pub target: [u16; 2],
+    /// 原接触框第一个坐标直接写四字节浮点位模式，其余五个值先截断成 i32 再取低十六位。
+    pub contact_x_bits: u32,
+    pub contact_remaining: [i16; 5],
+    pub stuck: bool,
+    /// 原发送调用 +24、接收调用 +54，仅传输随机返回值的低十六位。
+    pub random_seed: u16,
+}
+impl HitPacket {
+    /// 原 4FAF50 的完整 25 字节正文；接触框的不对称字段宽度不能归一成六个 float。
+    pub fn encode_body(&self) -> Vec<u8> {
+        let mut body = Vec::with_capacity(25);
+        for value in self.attacker.into_iter().chain(self.target) {
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        body.extend_from_slice(&self.contact_x_bits.to_le_bytes());
+        for value in self.contact_remaining {
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        body.push(u8::from(self.stuck));
+        body.extend_from_slice(&self.random_seed.to_le_bytes());
+        body
+    }
+    /// 原 942550 case 0x13 的字段读取顺序；解码只产生通知数据，不提前执行伤害或受击回调。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let attacker = [r.u16()?, r.u16()?];
+        let target = [r.u16()?, r.u16()?];
+        let contact_x_bits = r.u32()?;
+        let mut contact_remaining = [0; 5];
+        for value in &mut contact_remaining {
+            *value = r.u16()? as i16;
+        }
+        let stuck = r.u8()?;
+        let random_seed = r.u16()?;
+        r.finish()?;
+        Ok(Self {
+            attacker,
+            target,
+            contact_x_bits,
+            contact_remaining,
+            stuck: stuck != 0,
+            random_seed,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UseSkillPacket {
+    pub network_id: u16,
+    pub object_id: u16,
+    pub skill: u8,
+    pub level: u8,
+    pub remaining_mp: i32,
+    /// 原接收分支为真时再调用技能对象 56BA90 和角色 4F27C0；不是技能按键编号。
+    pub run_skill_hooks: bool,
+}
+impl UseSkillPacket {
+    /// 原 4EE9E0 写入的 P2P 0x19 正文；与频道 USE_SKILL 命令 0x29 分开。
+    pub fn encode_body(&self) -> Vec<u8> {
+        let mut body = Vec::with_capacity(11);
+        body.extend_from_slice(&self.network_id.to_le_bytes());
+        body.extend_from_slice(&self.object_id.to_le_bytes());
+        body.extend([self.skill, self.level]);
+        body.extend_from_slice(&self.remaining_mp.to_le_bytes());
+        body.push(u8::from(self.run_skill_hooks));
+        body
+    }
+    /// 原 942550 case 0x19 的读取顺序；MP 由非控制对象消费者更新，控制端已在入口扣除。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let network_id = r.u16()?;
+        let object_id = r.u16()?;
+        let skill = r.u8()?;
+        let level = r.u8()?;
+        let remaining_mp = r.u32()? as i32;
+        let run_skill_hooks = r.u8()?;
+        r.finish()?;
+        Ok(Self {
+            network_id,
+            object_id,
+            skill,
+            level,
+            remaining_mp,
+            run_skill_hooks: run_skill_hooks != 0,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetStatePacket {
+    pub network_id: u16,
+    pub object_id: u16,
+    pub state: u8,
+    pub arguments: Vec<i32>,
+}
+
+/// 原 0x4FC6C0：整数按原有符号位模式分成最高组在前的七位组，负数使用五字节，不做 ZigZag。
+pub fn encode_state_arguments(arguments: &[i32]) -> Vec<u8> {
+    let mut output = Vec::new();
+    for value in arguments {
+        let value = *value as u32;
+        let groups = ((32 - value.leading_zeros()).max(1)).div_ceil(7);
+        for group in (0..groups).rev() {
+            let byte = ((value >> (group * 7)) & 0x7f) as u8;
+            output.push(byte | if group != 0 { 0x80 } else { 0 });
+        }
+    }
+    output
+}
+
+/// 原 0x4FC870 解码完整七位组序列；网络边界拒绝截断及溢出，不把未终止值静默丢弃。
+pub fn decode_state_arguments(bytes: &[u8]) -> Result<Vec<i32>> {
+    let mut values = Vec::new();
+    let mut current = 0_u32;
+    let mut count = 0;
+    for byte in bytes {
+        count += 1;
+        ensure!(
+            count <= 5 && current <= u32::MAX >> 7,
+            "state argument overflow"
+        );
+        current = (current << 7) | u32::from(byte & 0x7f);
+        if byte & 0x80 == 0 {
+            values.push(current as i32);
+            count = 0;
+            current = 0;
+        }
+    }
+    ensure!(count == 0, "unterminated state argument");
+    Ok(values)
+}
+impl SetStatePacket {
+    /// 只编码原 case 5 的正文；外层 P2P 包头、压缩和传输由各自消费者负责。
+    pub fn encode_body(&self) -> Result<Vec<u8>> {
+        let arguments = encode_state_arguments(&self.arguments);
+        let length =
+            u16::try_from(arguments.len()).context("state arguments exceed original u16 length")?;
+        let mut body = Vec::with_capacity(7 + arguments.len());
+        body.extend_from_slice(&self.network_id.to_le_bytes());
+        body.extend_from_slice(&self.object_id.to_le_bytes());
+        body.push(self.state);
+        body.extend_from_slice(&length.to_le_bytes());
+        body.extend_from_slice(&arguments);
+        Ok(body)
+    }
+    /// 按原字段顺序解析正文，完整长度匹配后才将参数交给角色状态消费者。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let network_id = r.u16()?;
+        let object_id = r.u16()?;
+        let state = r.u8()?;
+        let length = usize::from(r.u16()?);
+        let arguments = decode_state_arguments(r.take(length)?)?;
+        r.finish()?;
+        Ok(Self {
+            network_id,
+            object_id,
+            state,
+            arguments,
+        })
+    }
+}

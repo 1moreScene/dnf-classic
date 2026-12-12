@@ -1,0 +1,5 @@
+[toolchain]
+# 项目统一使用稳定版；运行 rustup update stable 更新到最新发布版本。
+channel = "stable"
+profile = "minimal"
+components = ["clippy", "rustfmt", "rust-src"]

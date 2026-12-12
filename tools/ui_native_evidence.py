@@ -11,7 +11,7 @@ from exe_disasm import ROOT, export, load_pe
 from ui_resources import EXE_HASH
 
 RANGES=[(0x967F30,0x9681B0),(0xBC12D0,0xBC1A94),(0x965040,0x9650D0),(0x965100,0x965210),
-        (0x98F480,0x98F4DC),(0x963E27,0x963FC0)]
+        (0x98F480,0x98F4DC),(0x963E27,0x963FE5),(0x98EA30,0x98EA50),(0xBC9630,0xBC968B)]
 
 
 def discover(raw,base,sections,offset):
@@ -54,6 +54,9 @@ def produce(destination):
     exe=ROOT/'raw-exe/DNF.exe';raw,base,sections,offset=load_pe(exe)
     if hashlib.sha256(raw).hexdigest()!=EXE_HASH:raise ValueError('EXE version mismatch')
     export(exe,RANGES,destination)
+    # 无操作数指令不保留列对齐尾空格，使新增证据也满足仓库差异检查。
+    text=destination.with_suffix('.txt')
+    text.write_text('\n'.join(line.rstrip() for line in text.read_text(encoding='utf-8').splitlines())+'\n',encoding='utf-8')
     document=json.loads(destination.read_text(encoding='utf-8'))
     document.update(scope='Fixed-version static RTTI inventory plus CNTab/CNTabGroup consumers; not a claim that every native class is implemented',
                     native_control_classes=discover(raw,base,sections,offset),
@@ -64,6 +67,7 @@ def produce(destination):
                            'BC1790 translates tabs relative to the first header. BC18E0 controls group visibility.',
                            'BC19D0 deletes owned tabs; 968020 frees the tab binding vector. Rust page-control ownership is explicit in the API documentation.'])
     document['notes'].append('98F49E loads preload image 70 into window+0x68; both 963EDD/963EEA and 963F91/963F9E use CNTab frames 29,30,31 from that same field. The unused legacy InventoryTab image is excluded based on user version knowledge; static references alone do not prove gameplay reachability.')
+    document['notes'].append('At this constructor, 963F12/963F1D and 963FC3/963FCE position both headers at parent y+15 and parent x+2/x+61 through BC9630. Helpers 98EA30/98EA40 read the parent control x/y fields. The 59-pixel stride overlaps the 60-pixel WindowCommon header canvases by one pixel; this is evidence for this caller, not an automatic layout rule inside CNTabGroup.')
     destination.write_text(json.dumps(document,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 
 

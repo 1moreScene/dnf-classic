@@ -93,18 +93,51 @@ cargo run -p dnf-tools --bin pvf-tool -- inventory PATH_TO_SCRIPT_PVF docs/pvf-s
 
 ```text
 python tools/ui_resources.py
+python tools/configure_ui_font.py
 cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 ```
 
 打包工具从本机配置来源复制完整 `Script.pvf`、4 份原 TTF，并通过本地 NPK 维护技能将 15 个所需 IMG 重打包成 8 个新 NPK，放到 `dnf-client`。不导出 PVF 条目镜像。运行时直接读取可编辑的 PVF；写入按同一容器格式重建，输出新文件。
 
+用户已授权额外使用本机 Windows 宋体。`configure_ui_font.py` 核对字体内部家族名，将字体副本保存为 `dnf-client/Fonts/SimSun.ttc`，另写 `ui-font.json` 记录来源和 SHA-256；不修改原客户端资源清单。中文使用宋体 12 物理像素（96 DPI 下对应 9 磅）；ASCII 英文、数字和半角标点按字符范围优先使用原包 Dotum 的 11 像素点阵，其余缺字也可查找原包 Dotum。全部关闭抗锯齿。已有旧字体配置时显式执行 `python tools/configure_ui_font.py --update-profile` 更新范围配置，字体正文不会被覆盖。迁移整个 `dnf-client/` 后无需重新执行字体配置，运行时不访问系统字体。其他平台首次配置可显式传入已授权的 `--source /path/to/simsun.ttc`。
+
 当前十五种 PVF 工厂记录都有具名参数、绘制和输入接口，来源 14 个 UI、120 个控件全部解析并绘制。单选组、下拉框、列表、编辑和 UI 动画经过 Python 回放验证；原生 Tab / TabGroup 另有代码创建封装。**十五种工厂不是全部原生控件**，CNFrame、CNMenu、CNTextBox、CNWindow、CNMultiLineEdit、CNButtonList 等仍待独立完整封装。接口和验收边界见 [UI 控件用法](docs/resources/ui-controls.md)、[原生控件清单](docs/resources/ui-native-controls.md)、[UI 格式](docs/pvf-script/ui.md) 和 [字体证据](docs/resources/ui-fonts.md)。
 
+预览窗口默认客户区与画布的物理像素一致，640×480 画布在系统 125%、150% 等缩放设置下仍以 640×480 显示。调整窗口时，放大只使用 1、2、3 等整数倍并居中留边，避免小字和素材的像素被不均匀拉伸；鼠标命中和输入法位置使用同一视口。跨屏 DPI 通知保留客户区物理尺寸。此处是预览窗口的呈现规则，不代表已经验证原客户端的所有窗口模式和字体像素。
+
+Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p test_ui_presentation.py -v` 核对实际客户区全部像素、整数放大和模拟 DPI 通知。测试短暂创建独立项目窗口，不修改屏幕设置，不操作鼠标和键盘。
+
+代码创建的编辑框可复用 [CNEdit 三段背景](docs/resources/ui-edit-skin.md)，普通 PVF 编辑框仍保留单张背景图和透明背景的原参数语义。编辑输入中当前字体无法绘制的字符按用户指定规则静默忽略，覆盖键入、粘贴和输入法预编辑，不使用系统字体回退。
+
+## VS Code 运行和调试面板（Windows）
+
+使用 VS Code 打开项目根目录，按 `Ctrl+Shift+D` 进入“运行和调试”，在顶部下拉框选择：
+
+- `DNF：基础动作测试（本地）`：直接打开可操作的初始鬼剑士，无需启动服务端。用于本轮六项操作验证，不读取或改写账号角色；地图沿用赛利亚房间，正式城镇仍走城镇对象。
+- `DNF：客户端 + 服务端`：点击绿色启动按钮或按 `F5`，先构建两端并启动服务端；收到实际监听成功的输出后，再打开客户端窗口。
+- `DNF：客户端`：连接已经运行的服务端，单独启动客户端窗口。
+- `DNF：服务端`：单独启动服务端，日志显示在本次启动的集成终端。
+
+四项配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
+
+联合启动由 `tools/start_dnf.ps1` 等待本次 Rust 服务端的真实 `listening` 输出，再把实际监听地址传给客户端；服务端启动失败时不会打开客户端。关闭客户端后会清理本次创建的服务端，不接管或关闭之前已经存在的实例。修改共享代码并重新构建前应先停止仍在运行的启动会话。
+
+基础动作测试按键：方向键移动；快速双击并按住左/右方向键奔跑；`C` 跳跃；`X` 普通攻击，连续按可接段；空中 `X` 跳跃攻击；`Z` 上挑；奔跑中 `X` 冲刺攻击。`F2` 重建测试角色并恢复初始位置、MP 和冷却；`Esc` 退出。失焦会清除按住状态。界面不加入自定义说明文字。
+
+当前原始初始角色已学习后跳，因此 `↓+C`（包括左下/右下奔跑时按 C）按原指令执行后跳，消耗 1 MP；其余方向的 C 走普通跳跃。
+
+命令行可用 `cargo run -p dnf-client -- --action-test`。该入口接通实际输入、物理、动作状态、攻击资料、MP、冷却和上挑特效；当前没有敌人、命中伤害展示、声音播放或在线动作同步，不代表完整战斗验收。资源重建使用 `python tools/character_resources.py --refresh-manifests`，只选择所需 IMG 重打包，不改动来源客户端。
+
 ## 目录
+
+角色选择与创建入口已接入真实 Rust 角色服务，首期仅创建鬼剑士，其他职业置灰，“选择频道”保留并禁用。已准备 UI 素材后，执行 `python tools/character_resources.py` 和 `python tools/town_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`；开发账号默认 `test/test`。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。NPC、玩家移动、HUD、教学关卡及组队同步未实现。
+
+重写项目默认使用独立的 `127.0.0.1:18002`，避开原启动器的 `17002`。角色页及消息弹窗读取 Citris 原始中文编号资源，频道推荐资料缺失时保持空提示；来源、消息窗口公共绘制链和按钮反馈验证见[消息弹窗与启动连接](docs/resources/message-dialog.md)。
 
 - `crates/pvf`：容器原格式读写、编码识别、文本词法识别、二进制 ANI 和 UI 记录解析库。
 - `crates/npk`：NPK 目录与按需正文读取、IMG 帧解析和原始像素解压。
 - `crates/client`：跨平台 UI 窗口、软件画布、字体缓存、控件状态及离屏导出。
+- `crates/protocol`、`crates/server`：角色线协议、认证、SQLite 角色数据及角色会话。
 - `crates/tools`：`pvf-tool`、`npk-tool` 命令行程序。
 - `tools/version_manifest.py`：创建或核对版本快照，`--check` 不更新基准。
 - `tests`：独立 Python 读取器、测试归档生成器和自动化测试。

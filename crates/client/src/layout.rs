@@ -1,0 +1,212 @@
+//! 程序化页面的公共素材组合；普通图片、文字、按钮和编辑框仍由 Scene 统一管理。
+use crate::{
+    assets::Assets,
+    font::Font,
+    scene::{ControlId, Scene},
+};
+use anyhow::{Result, ensure};
+use dnf_pvf::ui::{
+    Control, Parameters as P, TextStyle,
+    parameters::{Button, Image, SpriteRef},
+};
+
+pub const COMMON: &str = "interface/windowcommon.img";
+
+/// 注册一张原始 IMG 图像，保留逻辑画布和裁剪偏移。
+pub fn image(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    path: &str,
+    frame: i32,
+    position: [i32; 2],
+) -> Result<ControlId> {
+    scene.add_control(
+        Control::new(
+            name,
+            position,
+            P::Image(Image {
+                sprite: SpriteRef {
+                    path: path.into(),
+                    frame,
+                },
+                effect: 0,
+            }),
+        )?,
+        assets,
+    )
+}
+
+/// 注册采用来源绘制状态的加法图片，使黑色背景保持原场景像素。
+pub fn additive_image(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    path: &str,
+    frame: i32,
+    position: [i32; 2],
+) -> Result<ControlId> {
+    scene.add_control(
+        Control::new(
+            name,
+            position,
+            P::Image(Image {
+                sprite: SpriteRef {
+                    path: path.into(),
+                    frame,
+                },
+                effect: 2,
+            }),
+        )?,
+        assets,
+    )
+}
+
+/// 按行优先的九个原始部件组合可调整尺寸面板，不向 PVF 添加新的标签。
+pub fn panel(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    rect: [i32; 4],
+    path: &str,
+    first: i32,
+) -> Result<()> {
+    let [x, y, w, h] = rect;
+    let a = assets.sprite(path, first)?;
+    let c = assets.sprite(path, first + 2)?;
+    let left = a.canvas[0];
+    let right = c.canvas[0];
+    let top = a.canvas[1];
+    let bottom = assets.sprite(path, first + 6)?.canvas[1];
+    ensure!(
+        w >= left + right && h >= top + bottom,
+        "panel smaller than corners"
+    );
+    let xs = [x, x + left, x + w - right];
+    let ys = [y, y + top, y + h - bottom];
+    let widths = [left, w - left - right, right];
+    let heights = [top, h - top - bottom, bottom];
+    for row in 0..3 {
+        for column in 0..3 {
+            let id = image(
+                scene,
+                assets,
+                &format!("{name}-{row}-{column}"),
+                path,
+                first + (row * 3 + column) as i32,
+                [xs[column], ys[row]],
+            )?;
+            scene.set_image_tiling(id, [widths[column], heights[row]])?;
+        }
+    }
+    Ok(())
+}
+
+/// 创建公共四态文字按钮，中文不写入或覆盖原 IMG。
+pub fn button(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    name: &str,
+    label: &str,
+    position: [i32; 2],
+    first: i32,
+) -> Result<ControlId> {
+    let id = scene.add_control(
+        Control::new(
+            name,
+            position,
+            P::TextButton {
+                button: Button {
+                    path: COMMON.into(),
+                    frames: [first, first + 1, first + 2, first + 3],
+                },
+                string_id: 0,
+            },
+        )?,
+        assets,
+    )?;
+    scene.set_text(id, label, font)?;
+    Ok(id)
+}
+
+/// 按原编号词条创建文字按钮，避免页面自行改写来源文案。
+pub fn numbered_button(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    name: &str,
+    string_id: i32,
+    position: [i32; 2],
+    first: i32,
+) -> Result<ControlId> {
+    let label = assets
+        .strings
+        .get(&string_id)
+        .ok_or_else(|| anyhow::anyhow!("button string {string_id} missing"))?
+        .clone();
+    button(scene, assets, font, name, &label, position, first)
+}
+
+/// 创建采用公共原生字体样式的标签。
+pub fn text(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    name: &str,
+    value: &str,
+    rect: [i32; 4],
+    rgba: [u8; 4],
+) -> Result<ControlId> {
+    let [x, y, width, _] = rect;
+    let id = scene.add_control(
+        Control::new(
+            name,
+            [x, y],
+            P::Text(TextStyle {
+                string_id: 0,
+                width: u16::try_from(width)?,
+                alignment: 0,
+                bold: false,
+                outline: false,
+                line_limit: 1,
+                rgba,
+            }),
+        )?,
+        assets,
+    )?;
+    scene.set_text(id, value, font)?;
+    Ok(id)
+}
+
+/// 注册带完整公共文字参数的标签，保留调用方已核实的对齐、描边及颜色。
+pub fn styled_text(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    name: &str,
+    value: &str,
+    position: [i32; 2],
+    style: TextStyle,
+) -> Result<ControlId> {
+    let id = scene.add_control(Control::new(name, position, P::Text(style))?, assets)?;
+    scene.set_text(id, value, font)?;
+    Ok(id)
+}
+
+/// 按实际字距换行并保留硬换行，供正文滚动消费者复用。
+pub fn lines(font: &mut Font, text: &str, width: i32) -> Result<Vec<String>> {
+    let mut result = Vec::new();
+    for paragraph in text.replace('\r', "").split('\n') {
+        let mut line = String::new();
+        for ch in paragraph.chars() {
+            let candidate = format!("{line}{ch}");
+            if !line.is_empty() && font.width(&candidate)? > width {
+                result.push(std::mem::take(&mut line));
+            }
+            line.push(ch);
+        }
+        result.push(line);
+    }
+    Ok(result)
+}

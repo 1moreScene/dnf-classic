@@ -64,7 +64,7 @@ def produce(destination):
                     iat,name=thunks[address];referenced.append(dict(va=instruction['va'],iat=hex(iat),name=name,thunk=hex(address)))
     tables={}
     for name,address,count in [('animation',0xEC1E2C,10),('numberset',0xEC1E58,10),('editbox',0xEC1E84,16),
-                               ('list box',0xEE4400,11),('combo box',0xEAE020,11),('vscroll',0xEAE370,12),('scroll thumb',0xEAE3A8,13),('time',0xEC1EF8,10)]:
+                               ('list box',0xEE4400,11),('combo box',0xEAE020,11),('open list box',0xEC1EC8,11),('vscroll',0xEAE370,12),('scroll thumb',0xEAE3A8,13),('time',0xEC1EF8,10)]:
         tables[name]=dict(va=hex(address),methods=[dict(offset=i*4,target=hex(struct.unpack_from('<I',raw,offset(address)+i*4)[0])) for i in range(count)])
     document.update(scope='Fixed-version static control/data-flow evidence; no original-client execution or networking equivalence claim',
                     method_tables=tables,import_references=referenced,
@@ -75,7 +75,12 @@ def produce(destination):
                            'LOOP END payload is a repeat count at frame+0x7C; frame+0x78 stores the preceding LOOP START index.',
                            'B930B4 places the without-edit combo arrow at x+width-frame.canvas_width, y+2; the editable branch has no arrow child.',
                            'B92070 draws the without-edit combo border at (x,y+1), middle x+2..width-3, right x+width-2; text at (x+6,y+5).',
-                           'BBA830/BC5970 store track, normal thumb and optional hover thumb; these are not three vertically joined skin pieces.'])
+                           'BBA830/BC5970 store track, normal thumb and optional hover thumb; these are not three vertically joined skin pieces.',
+                           'Basic list factory AD1410 calls B93C20 (CNComboBoxOpen); its draw slot B93730 is empty. Both it and B92F60 (CNComboBoxEx) create B93480/B93E50 (CNComboDownList), whose draw slot is B94B70.',
+                           'B946A0 initializes the first item at relative (1,3) and advances later items by 16 pixels vertically. B94C8B..B94E41 draws WindowCommon 118 for normal rows and 119/120/121 for states 1/2; it does not call the Popup nine-piece helper B93F50.',
+                           'B93E50 subtracts 8 from internal width when a scrollbar is configured; B94B70 restores 8 without overflow or uses internal width minus 1 with overflow. B94342/B943F5 derive matching row hit coordinates from stored item offsets.',
+                           'B94F9B/B94FF0 draw item text at relative item offsets plus (5,4) for the black shadow and (5,3) for the foreground. AD080F..AD082C supplies default RGBA byte colors DDC593FF/FFFFB8FF/FFFFB8FF/8C8C8CFF.',
+                           'B9316C..B9317D places the without-edit dropdown at y+arrow canvas height, independently of the arrow child y+2.'])
     destination.write_text(json.dumps(document,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 
 

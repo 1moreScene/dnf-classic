@@ -1,0 +1,50 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "DNF：基础动作测试（本地）",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --action-test",
+      "cwd": "${workspaceFolder}",
+      "presentation": {
+        "group": "DNF",
+        "order": 0
+      }
+    },
+    {
+      "name": "DNF：客户端 + 服务端",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/tools/start_dnf.ps1\"",
+      "cwd": "${workspaceFolder}",
+      "presentation": {
+        "group": "DNF",
+        "order": 1
+      },
+      "preLaunchTask": "DNF：构建客户端和服务端"
+    },
+    {
+      "name": "DNF：客户端",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --characters",
+      "cwd": "${workspaceFolder}",
+      "presentation": {
+        "group": "DNF",
+        "order": 2
+      }
+    },
+    {
+      "name": "DNF：服务端",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "cargo run --locked --package dnf-server --bin dnf-server",
+      "cwd": "${workspaceFolder}",
+      "presentation": {
+        "group": "DNF",
+        "order": 3
+      }
+    }
+  ]
+}

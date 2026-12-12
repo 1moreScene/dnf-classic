@@ -25,9 +25,13 @@ def main():
         run('Rust formatting',['cargo','fmt','--all','--','--check'])
         run('Rust clippy',['cargo','clippy','--workspace','--all-targets','--locked','--offline','--','-D','warnings'])
         run('Rust build and public examples',['cargo','build','--workspace','--all-targets','--locked','--offline'])
+        run('Physical-pixel canvas and pointer mapping',['cargo','test','-p','dnf-client','--lib','canvas::tests','--locked','--offline'])
         run('Fixed EXE UI lifecycle evidence',[sys.executable,'-X','utf8','tools/ui_controls_evidence.py','--check'])
         run('Native control inventory and TabGroup evidence',[sys.executable,'-X','utf8','tools/ui_native_evidence.py','--check'])
+        run('Native CNEdit three-part skin evidence',[sys.executable,'-X','utf8','tools/ui_edit_skin_evidence.py','--check'])
         run('PVF UI parser, all 15 factory types and public API',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_ui*.py','-v'])
+        run('Game-clock animation public lifecycle',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_scene_game_animation.py','-v'])
+        run('Scene animation instance inheritance',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_scene_animation_inheritance.py','-v'])
         run('Original-format PVF writes',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_pvf_write.py','-v'])
         installed=subprocess.run(['rustup','target','list','--installed'],capture_output=True,check=True,text=True).stdout.splitlines()
         for target in ('aarch64-apple-darwin','x86_64-apple-darwin'):

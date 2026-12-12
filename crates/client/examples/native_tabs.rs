@@ -10,6 +10,9 @@ fn main() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     // 98F49E 把预载图像 70 保存至窗口 +68；963EDD 由该字段取 29/30/31 等帧创建页签。
     let skin = "interface/windowcommon.img";
+    // 963F1D 与 963FCE 分别用父窗口 x+2、x+61 定位；60 像素页签相邻重叠 1 像素。
+    let first_tab_x = 30;
+    let second_tab_x = first_tab_x + (0x3d - 2);
     let header = |name, x, frames| {
         Control::new(
             name,
@@ -39,8 +42,8 @@ fn main() -> Result<()> {
     let document = Document {
         encoding: "utf-8-bom",
         controls: vec![
-            header("tab-a", 30, [29, 30, 31, -1])?,
-            header("tab-b", 120, [29, 30, 31, -1])?,
+            header("tab-a", first_tab_x, [29, 30, 31, -1])?,
+            header("tab-b", second_tab_x, [29, 30, 31, -1])?,
             editor("page-a")?,
             editor("page-b")?,
         ],
@@ -77,9 +80,9 @@ fn main() -> Result<()> {
 
     let before = scene.render(&mut assets, &mut font, &mut canvas)?;
     scene.focus(Some(page_a))?;
-    scene.ime_preedit("temporary".into(), Some((9, 9)));
+    scene.ime_preedit("temporary".into(), Some((9, 9)), &mut font);
     // 同一公共鼠标路径切换到 B 页，旧页的未提交输入应立即取消。
-    scene.pointer_move(Some([130, 60]), &mut font)?;
+    scene.pointer_move(Some([second_tab_x + 10, 60]), &mut font)?;
     scene.mouse(true, &mut font)?;
     scene.mouse(false, &mut font)?;
     let after = scene.render(&mut assets, &mut font, &mut canvas)?;

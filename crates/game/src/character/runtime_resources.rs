@@ -1,0 +1,393 @@
+//! 活动角色的资源与动作环境；主体时钟、当前攻击资料和物理入口共用实际实例。
+use super::{
+    action_entry::{ActionEntryEnvironment, ActionMotion, ActionSound, CommonActionState},
+    character_entry::{CharacterEntryEnvironment, MovementSurface},
+    ground_motion::GroundMotionEnvironment,
+    motion_player::{AttackSelection, BodyMotion, CharacterMotionPlayer},
+    movement::MovementDirection,
+    movement_control::MovementEnvironment,
+    state::CharacterState,
+};
+use crate::{attack::AttackInfo, jobs::JumpFrames, physics::GravityParameters};
+use anyhow::{Context, Result, ensure};
+use dnf_pvf::Archive;
+use std::collections::BTreeMap;
+
+/// 动作环境消费已经由角色属性所有者求值的属性，不能用 UI 动画速度代替。
+#[derive(Clone, Copy, Debug)]
+pub struct RuntimeAttributes {
+    pub movement_speed: i32,
+    pub attack_speed: i32,
+    pub jump_attack_speed: i32,
+    pub cast_speed: i32,
+    pub jump_speed: i32,
+    pub jump_power: i32,
+    pub weight: i32,
+    pub gravity: GravityParameters,
+    pub axis_modifiers: [f32; 2],
+}
+#[derive(Clone, Debug)]
+pub enum ActionOutput {
+    Sound(ActionSound),
+    SoundResource(String),
+    StopSoundGroup(i32),
+    WalkingLoop(String),
+    RunningLoop(String),
+    DashAttackSound,
+    LandingEffect,
+    RunningEnded,
+    DamageRecovered,
+}
+
+/// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
+pub struct CharacterResources {
+    pub motions: CharacterMotionPlayer,
+    body_handles: Vec<BodyMotion>,
+    attack_handles: Vec<AttackInfo>,
+    attack_selections: BTreeMap<AttackSelection, u32>,
+    pub attributes: RuntimeAttributes,
+    pub jump_frames: JumpFrames,
+    pub facing: MovementDirection,
+    pub input_directions: [MovementDirection; 2],
+    pub now_ms: i32,
+    pub state_started_ms: i32,
+    pub animation_percent: f32,
+    pub surface: MovementSurface,
+    pub scene_present: bool,
+    pub outputs: Vec<ActionOutput>,
+    pub availability_changed: bool,
+    pub dash_attack_deceleration_frame: i32,
+}
+impl CharacterResources {
+    /// 从所属职业 CHR 建立真实主体池，攻击资料仍按本表下标分别缓存。
+    pub fn load(
+        archive: &Archive,
+        path: &str,
+        attributes: RuntimeAttributes,
+        jump_frames: JumpFrames,
+        now_ms: i32,
+        dash_attack_deceleration_frame: i32,
+    ) -> Result<Self> {
+        let motions = CharacterMotionPlayer::load(archive, path, now_ms)?;
+        let body_handles = motions.body_motions().map(|(key, _)| key).collect();
+        let mut result = Self {
+            motions,
+            body_handles,
+            attack_handles: Vec::new(),
+            attack_selections: BTreeMap::new(),
+            attributes,
+            jump_frames,
+            facing: MovementDirection::Right,
+            input_directions: [MovementDirection::Stopped; 2],
+            now_ms,
+            state_started_ms: now_ms,
+            animation_percent: 100.0,
+            surface: MovementSurface {
+                terrain_kind: 0,
+                area_kind: 0,
+                special_floor: false,
+            },
+            scene_present: false,
+            outputs: Vec::new(),
+            availability_changed: false,
+            dash_attack_deceleration_frame,
+        };
+        for index in 0..result.motions.normal_attack_count() {
+            result.load_attack(archive, AttackSelection::Normal(index))?;
+        }
+        for selection in [AttackSelection::Jump, AttackSelection::Dash] {
+            result.load_attack(archive, selection)?;
+        }
+        Ok(result)
+    }
+    /// 职业额外攻击同样使用共同 ATK 装载器；安装时始终复制并清除两份命中历史。
+    pub fn load_attack(
+        &mut self,
+        archive: &Archive,
+        selection: AttackSelection,
+    ) -> Result<Option<u32>> {
+        if let Some(handle) = self.attack_selections.get(&selection) {
+            return Ok(Some(*handle));
+        }
+        let Some(attack) = self.motions.attack_resource(archive, selection)?.cloned() else {
+            return Ok(None);
+        };
+        let handle = u32::try_from(self.attack_handles.len())?;
+        self.attack_handles.push(attack);
+        self.attack_selections.insert(selection, handle);
+        Ok(Some(handle))
+    }
+    /// 通过类型化资源身份查内部句柄，空资源不会回退到列表首项。
+    pub fn motion_handle(&self, action: ActionMotion, index: usize) -> Option<u32> {
+        self.body_handles
+            .iter()
+            .position(|key| *key == BodyMotion { action, index })
+            .and_then(|index| u32::try_from(index).ok())
+    }
+    /// 当前主体只暴露同一时钟，绘制方据此同步装备帧，不另开攻击计时器。
+    pub fn current_motion(&self) -> Option<(BodyMotion, &crate::animation::CNRDAnimation)> {
+        self.motions.current()
+    }
+    /// 外部接入方按顺序消费真实动作输出，资源层不伪造声音已播放或特效已绘制。
+    pub fn drain_outputs(&mut self) -> Vec<ActionOutput> {
+        std::mem::take(&mut self.outputs)
+    }
+}
+impl MovementEnvironment for CharacterResources {
+    /// 原 4C8EB0 按四种来源读取已求值属性。
+    fn rate_for_source(&mut self, source: i32) -> i32 {
+        match source {
+            1 => self.attributes.movement_speed,
+            2 => self.attributes.attack_speed,
+            3 => self.attributes.jump_attack_speed,
+            4 => self.attributes.cast_speed,
+            _ => 1000,
+        }
+    }
+    /// 真正修改当前 CNRDAnimation 的速度，帧、攻击框与绘制读取同一结果。
+    fn set_animation_speed(&mut self, percent: f32) -> Result<()> {
+        self.animation_percent = percent;
+        self.motions.change_speed(percent, self.now_ms)?;
+        Ok(())
+    }
+    /// 输入方向由当前共享检查器采样后提供。
+    fn input_direction(&mut self, axis: usize) -> MovementDirection {
+        self.input_directions[axis]
+    }
+}
+impl ActionEntryEnvironment for CharacterResources {
+    /// 基础活动角色尚无异常状态容器时不虚构异常；后续由所有者接入统一异常状态消费者。
+    fn has_status(&mut self, _status: i32) -> bool {
+        false
+    }
+    /// 声音输出由客户端统一设备消费者处理。
+    fn stop_sound_group(&mut self, group: i32) {
+        self.outputs.push(ActionOutput::StopSoundGroup(group));
+    }
+    /// 主体句柄来自实际 CHR 的动作和下标。
+    fn body_motion(&mut self, motion: ActionMotion, index: i32) -> Option<u32> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| self.motion_handle(motion, index))
+    }
+    /// 当前装入的六职业 CHR 使用独立 ANI，未装入复合实例时明确返回空。
+    fn compound_motion(&mut self, _motion: ActionMotion, _index: i32) -> Option<u32> {
+        None
+    }
+    /// 原主体选择和调速分开；选择本身不重置原实例的播放状态。
+    fn install_body_motion(&mut self, motion: Option<u32>) -> Result<()> {
+        let motion = motion
+            .map(|handle| {
+                self.body_handles
+                    .get(handle as usize)
+                    .copied()
+                    .context("invalid body motion handle")
+            })
+            .transpose()?;
+        self.motions.select_body(motion)?;
+        self.motions
+            .change_speed(self.animation_percent, self.now_ms)?;
+        Ok(())
+    }
+    /// 不能将未实现的非空复合句柄静默当作独立动画。
+    fn install_compound_motion(&mut self, motion: Option<u32>) -> Result<()> {
+        ensure!(
+            motion.is_none(),
+            "compound character animation is not loaded"
+        );
+        Ok(())
+    }
+    /// 判断实际选中的主体实例。
+    fn has_body_motion(&self) -> bool {
+        self.motions.current().is_some()
+    }
+    /// 当前资源所有者没有复合实例。
+    fn has_compound_motion(&self) -> bool {
+        false
+    }
+    /// 三张攻击表分别按所属类型查找，编号不会与主体句柄混用。
+    fn attack_info(&mut self, motion: ActionMotion, index: i32) -> Option<u32> {
+        let selection = match motion {
+            ActionMotion::NormalAttack => AttackSelection::Normal(usize::try_from(index).ok()?),
+            ActionMotion::JumpAttack => AttackSelection::Jump,
+            ActionMotion::DashAttack => AttackSelection::Dash,
+            _ => return None,
+        };
+        self.attack_selections.get(&selection).copied()
+    }
+    /// 安装当前实际攻击资料，无论来源是否重复都清理攻击历史。
+    fn install_attack_info(&mut self, attack: Option<u32>) -> Result<()> {
+        let attack = attack
+            .map(|handle| {
+                self.attack_handles
+                    .get(handle as usize)
+                    .cloned()
+                    .context("invalid attack info handle")
+            })
+            .transpose()?;
+        self.motions.install_attack(attack.as_ref());
+        Ok(())
+    }
+    /// 属性所有者提供已经求值的逐轴修正。
+    fn axis_modifier(&mut self, axis: usize) -> f32 {
+        self.attributes.axis_modifiers[axis]
+    }
+    /// 职业接口提供自身跳跃帧，公共环境不判断职业编号。
+    fn jump_frames(&mut self) -> JumpFrames {
+        self.jump_frames
+    }
+    /// 角色朝向与水平物理方向分别持有。
+    fn facing(&mut self) -> MovementDirection {
+        self.facing
+    }
+    /// CHR 跳跃速度及属性修正的实际结果。
+    fn jump_speed(&mut self) -> i32 {
+        self.attributes.jump_speed
+    }
+    /// 当前属性所有者提供的重量。
+    fn weight(&mut self) -> i32 {
+        self.attributes.weight
+    }
+    /// 复用已逐指令核对的公共重力计算。
+    fn gravity_acceleration(&mut self, fixed: bool) -> Result<i32> {
+        self.attributes.gravity.acceleration(fixed)
+    }
+    /// 主体定位与碰撞几何共用同一时间轴。
+    fn seek_body_frame(&mut self, frame: i32) -> Result<()> {
+        self.motions.seek_frame(frame, self.now_ms)?;
+        Ok(())
+    }
+    /// 非空复合动画尚未装入，不能伪造定位成功。
+    fn seek_compound_frame(&mut self, _frame: i32) -> Result<()> {
+        anyhow::bail!("compound character animation is not loaded")
+    }
+    /// 暂停与恢复真正的主体时钟。
+    fn pause_body_motion(&mut self, paused: bool) -> Result<()> {
+        self.motions.set_paused(paused, self.now_ms)?;
+        Ok(())
+    }
+    /// 当前没有复合实例。
+    fn pause_compound_motion(&mut self, _paused: bool) -> Result<()> {
+        anyhow::bail!("compound character animation is not loaded")
+    }
+    /// 重复进入动作时复位同一主体实例。
+    fn restart_body_motion(&mut self) -> Result<()> {
+        self.motions.restart(self.now_ms)
+    }
+    /// 保存动作声音事件，不能在动作逻辑中操作音频设备。
+    fn play_action_sound(&mut self, sound: ActionSound) {
+        self.outputs.push(ActionOutput::Sound(sound));
+    }
+    /// 声明声音保持原资源名。
+    fn play_attack_sound(&mut self, sound: &str) {
+        self.outputs
+            .push(ActionOutput::SoundResource(sound.to_owned()));
+    }
+    /// 普通站立角色没有外部高度约束。
+    fn standing_height_constraint(&mut self) -> i32 {
+        0
+    }
+    /// 无约束时该返回值不会被公共入口读取。
+    fn standing_height_target(&mut self) -> i32 {
+        0
+    }
+    /// 场景所有者明确设置关联状态。
+    fn has_scene(&self) -> bool {
+        self.scene_present
+    }
+    /// 落地特效请求交给客户端对象消费者。
+    fn emit_landing_effect(&mut self) -> Result<()> {
+        self.outputs.push(ActionOutput::LandingEffect);
+        Ok(())
+    }
+    /// 统一输出恢复通知，保留公共入口时序。
+    fn notify_damage_recovery(&mut self) {
+        self.outputs.push(ActionOutput::DamageRecovered);
+    }
+    /// 状态计时器基于当前对象毫秒时钟。
+    fn reset_state_timer(&mut self) {
+        self.state_started_ms = self.now_ms;
+    }
+    /// 没有注册观察者的槽位不产生额外业务；装备和附加效果后续由其自身容器注册。
+    fn state_entered(
+        &mut self,
+        _slot: usize,
+        _state: CharacterState,
+        _actor: &mut CommonActionState,
+    ) {
+    }
+}
+impl CharacterEntryEnvironment for CharacterResources {
+    /// 当前资源属于本地控制实例，远端实例使用自己的控制环境。
+    fn is_local_actor(&self) -> bool {
+        true
+    }
+    /// 奔跑结束通知保持原后处理顺序。
+    fn notify_running_ended(&mut self) {
+        self.outputs.push(ActionOutput::RunningEnded);
+    }
+    /// 读取场景所有者的地形参数。
+    fn running_surface(&mut self) -> Result<MovementSurface> {
+        Ok(self.surface)
+    }
+    /// 循环声仍交统一输出消费者。
+    fn play_running_loop(&mut self, resource: &str) {
+        self.outputs
+            .push(ActionOutput::RunningLoop(resource.to_owned()));
+    }
+    /// 冲刺攻击使用职业声音声明。
+    fn play_dash_attack_sound(&mut self) {
+        self.outputs.push(ActionOutput::DashAttackSound);
+    }
+    /// 使用当前实际速度下的 ANI 帧时间，避免按任意固定时长减速。
+    fn dash_attack_deceleration_time(&mut self) -> Result<i32> {
+        Ok(self
+            .motions
+            .current()
+            .context("dash attack body missing")?
+            .1
+            .frame_time_ms(self.dash_attack_deceleration_frame))
+    }
+    /// 普通场景等待主体与角色 Waiting 使用同一资源身份。
+    fn scene_waiting_body_motion(&mut self) -> Option<u32> {
+        self.motion_handle(ActionMotion::Waiting, 0)
+    }
+    /// 当前基础验证场景沿用普通等待动作。
+    fn scene_kind(&mut self) -> i32 {
+        1
+    }
+    /// 复位接口与重建接口仍操作同一个实例。
+    fn reset_body_motion(&mut self) -> Result<()> {
+        self.motions.restart(self.now_ms)
+    }
+    /// 所有者在角色入口返回后立即刷新同一套技能/指令对象，不能创建第二份允许状态。
+    fn refresh_skill_availability(&mut self, _actor: &mut CommonActionState) -> Result<()> {
+        self.availability_changed = true;
+        Ok(())
+    }
+    /// 未注册装备/附加效果观察者的槽位为空。
+    fn character_state_event(&mut self, _slot: usize, _actor: &mut CommonActionState) {}
+    /// 无临时等级调整记录时不额外修改原等级。
+    fn recalculate_skill_levels(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+impl GroundMotionEnvironment for CharacterResources {
+    /// 当前没有已装入的复合资源。
+    fn current_compound_motion(&self) -> Option<u32> {
+        None
+    }
+    /// 不允许把复合复位静默映射到主体复位。
+    fn reset_compound_motion(&mut self) -> Result<()> {
+        anyhow::bail!("compound character animation is not loaded")
+    }
+    /// 步行和奔跑读取同一场景地形。
+    fn walking_surface(&mut self) -> Result<MovementSurface> {
+        Ok(self.surface)
+    }
+    /// 保存原步行循环声音请求。
+    fn play_walking_loop(&mut self, resource: &str) {
+        self.outputs
+            .push(ActionOutput::WalkingLoop(resource.to_owned()));
+    }
+}

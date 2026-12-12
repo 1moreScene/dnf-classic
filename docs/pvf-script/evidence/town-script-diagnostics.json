@@ -1,0 +1,12 @@
+{
+  "diagnostics": [
+    {
+      "error": "truncated world script",
+      "path": "passiveobject/mapobject/pathgate/act7/dayfield/tile/downdoor.til",
+      "sha256": "c27b9a21f8e56ce00d7c4e6a119c6344b8641ffa882c1bb216e649d0c8a7e249"
+    }
+  ],
+  "tiles": 1777,
+  "towns": 10,
+  "source_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230"
+}

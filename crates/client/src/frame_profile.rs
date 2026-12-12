@@ -1,0 +1,85 @@
+//! 可选真实窗口帧计时；只在成功执行 surface present 后计数，保留逐帧原始耗时。
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+use std::{
+    fs::{File, OpenOptions},
+    io::BufWriter,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+#[derive(Serialize)]
+pub(crate) struct FrameSample {
+    pub update_ns: u64,
+    pub render_ns: u64,
+    pub present_ns: u64,
+    pub frame_work_ns: u64,
+    pub controls: usize,
+    pub drawn: usize,
+    pub surface: [u32; 2],
+    pub scene_elapsed_ms: u64,
+}
+pub(crate) struct FrameProfile {
+    requested: usize,
+    samples: Vec<FrameSample>,
+    first_start: Option<Instant>,
+    last_end: Option<Instant>,
+    output: File,
+}
+/// 将真实单调时钟时长保存为纳秒，不使用游戏模拟时间或预设刷新率。
+pub(crate) fn nanos(value: Duration) -> u64 {
+    value.as_nanos().min(u128::from(u64::MAX)) as u64
+}
+impl FrameProfile {
+    /// 只有同时给出输出路径及正整数帧数才开启，已有结果不会被覆盖。
+    pub fn from_environment() -> Result<Option<Self>> {
+        let output = std::env::var_os("DNF_FRAME_PROFILE");
+        let frames = std::env::var_os("DNF_FRAME_PROFILE_FRAMES");
+        if output.is_none() && frames.is_none() {
+            return Ok(None);
+        }
+        let output = PathBuf::from(output.context("DNF_FRAME_PROFILE missing")?);
+        let requested: usize = frames
+            .context("DNF_FRAME_PROFILE_FRAMES missing")?
+            .to_str()
+            .context("invalid frame count encoding")?
+            .parse()?;
+        ensure!(requested > 0, "frame profile count must be positive");
+        let output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output)?;
+        Ok(Some(Self {
+            requested,
+            samples: Vec::new(),
+            first_start: None,
+            last_end: None,
+            output,
+        }))
+    }
+    /// 窗口提交返回成功后记录完整更新、绘制及提交，等待事件循环的时间由总墙钟统计包含。
+    pub fn record(&mut self, start: Instant, end: Instant, sample: FrameSample) {
+        self.first_start.get_or_insert(start);
+        self.last_end = Some(end);
+        self.samples.push(sample);
+    }
+    /// 仅在真实成功提交数达到请求数量时结束验证，不以时间推算或补造帧数。
+    pub fn complete(&self) -> bool {
+        self.samples.len() >= self.requested
+    }
+    /// 写出全部样本与含事件循环等待的帧率；该指标不是显示器实际扫描输出的刷新率。
+    pub fn finish(self) -> Result<()> {
+        let elapsed = self
+            .first_start
+            .zip(self.last_end)
+            .map(|(start, end)| end.duration_since(start))
+            .unwrap_or_default();
+        let report = serde_json::json!({"schema_version":1,"metric":"successful_window_present_calls_per_wall_second",
+            "includes":["scene_advance","controller_update","full_scene_render","canvas_present","surface_present","event_loop_wait"],
+            "excludes":["process_startup","asset_loading_before_first_redraw"],"display_scanout_measured":false,
+            "requested_frames":self.requested,"presented_frames":self.samples.len(),"completed":self.complete(),
+            "elapsed_wall_ns":nanos(elapsed),"present_fps":if elapsed.is_zero(){0.0}else{self.samples.len() as f64/elapsed.as_secs_f64()},"frames":self.samples});
+        serde_json::to_writer_pretty(BufWriter::new(self.output), &report)?;
+        Ok(())
+    }
+}

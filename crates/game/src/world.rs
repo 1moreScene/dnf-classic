@@ -1,0 +1,150 @@
+//! 原 CNRDMap 通行消费者；脚本声明、图块网格与对象足迹共用，职业不参与地图规则。
+use anyhow::{Result, ensure};
+use dnf_pvf::{
+    Archive,
+    town::{Map, Tile, resolve},
+};
+use serde::{Deserialize, Serialize};
+
+/// 原碰撞对象虚函数所提供的整数坐标、地面足迹和通行属性。
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct CollisionFootprint {
+    pub position: [i32; 3],
+    pub width: i32,
+    pub depth: i32,
+    pub team: i32,
+    pub bounded_by_map: bool,
+}
+impl CollisionFootprint {
+    /// 原 43E5A0/43E5D0/43E5F0/43E620：半宽、半深使用有符号除法。
+    pub fn bounds(&self) -> [i32; 4] {
+        let left = self.position[0].wrapping_sub(self.width / 2);
+        let top = self.position[1].wrapping_sub(self.depth / 2);
+        [
+            left,
+            top,
+            left.wrapping_add(self.width),
+            top.wrapping_add(self.depth),
+        ]
+    }
+    /// 原 4F8700 的含边界地面矩形相交；这不是 ANI 攻击框判定。
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let [left, top, right, bottom] = self.bounds();
+        let [other_left, other_top, other_right, other_bottom] = other.bounds();
+        other_left <= right && left <= other_right && other_top <= bottom && top <= other_bottom
+    }
+}
+
+/// 名称见原 CNRDMap::getPVPStartPos 日志；坐标及格子读取见 4903C0、4905E0。
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct CNRDMap {
+    pub tiles: Vec<Vec<[i32; 14]>>,
+    pub extended_tiles: Vec<Vec<[i32; 14]>>,
+    pub virtual_movable_area: Vec<[i32; 4]>,
+}
+impl CNRDMap {
+    /// 原 92AD50 的半开矩形集合查询；集合为空返回 false，供城镇对象的 4B3B20 直接消费。
+    pub fn in_virtual_movable_area(&self, x: i32, y: i32) -> bool {
+        self.virtual_movable_area
+            .iter()
+            .any(|&[left, top, width, height]| {
+                x >= left
+                    && x < left.wrapping_add(width)
+                    && y >= top
+                    && y < top.wrapping_add(height)
+            })
+    }
+    /// 直接读取 PVF 中的 TIL；普通图块与扩展图块保持脚本声明顺序。
+    pub fn load(pvf: &Archive, path: &str, declaration: &Map) -> Result<Self> {
+        let read_tiles = |paths: &[String]| -> Result<Vec<Vec<[i32; 14]>>> {
+            paths
+                .iter()
+                .map(|name| Ok(Tile::parse(&pvf.read(&resolve(path, name)?)?)?.pass_type))
+                .collect()
+        };
+        let map = Self {
+            tiles: read_tiles(&declaration.tiles)?,
+            extended_tiles: read_tiles(&declaration.extended_tiles)?,
+            virtual_movable_area: declaration.virtual_movable_area.clone(),
+        };
+        ensure!(!map.tiles.is_empty(), "map has no ordinary tiles");
+        Ok(map)
+    }
+    /// 原 438A80 丢弃不足一整排的扩展图块，普通图块为空时返回零。
+    pub fn extension_rows(&self) -> usize {
+        self.extended_tiles
+            .len()
+            .checked_div(self.tiles.len())
+            .unwrap_or(0)
+    }
+    /// 原 439EF0：以第一块普通图块的通行记录数量作为普通高度。
+    pub fn base_rows(&self) -> usize {
+        self.tiles.first().map_or(0, Vec::len)
+    }
+    /// 原 4919C0：每排扩展图块增加十个纵向格子。
+    pub fn rows(&self) -> usize {
+        self.base_rows() + self.extension_rows() * 10
+    }
+    /// 原 491890：每个普通图块十四列，每列宽十六像素。
+    pub fn columns(&self) -> usize {
+        self.tiles.len() * 14
+    }
+    /// 原 4903C0：缺失图块视为通行类型 2；拒绝读取脚本之外的行列内存。
+    pub fn pass_type(&self, x: usize, y: usize) -> i32 {
+        let column = x / 14;
+        let (tile, row) = if y < self.base_rows() {
+            (self.tiles.get(column), y)
+        } else {
+            let extended_y = y - self.base_rows();
+            if extended_y / 10 >= self.extension_rows() {
+                return 2;
+            }
+            (
+                self.extended_tiles
+                    .get(extended_y / 10 * self.tiles.len() + column),
+                extended_y % 10,
+            )
+        };
+        tile.and_then(|tile| tile.get(row))
+            .map_or(2, |row| row[x % 14])
+    }
+    /// 原 4905E0：先查受限对象中心边界；虚拟区域覆盖格子判定，否则含末端格子扫描足迹。
+    pub fn can_place(&self, object: &CollisionFootprint) -> bool {
+        let [x, y, z] = object.position;
+        if object.bounded_by_map
+            && (x < 0
+                || i64::from(x) >= self.tiles.len() as i64 * 224
+                || y < 0
+                || i64::from(y) >= self.rows() as i64 * 12)
+        {
+            return false;
+        }
+        if object.width == 0 && object.depth == 0 {
+            return true;
+        }
+        if !self.virtual_movable_area.is_empty() {
+            // 原 92AD50 的四个值是 x、y、宽、高，右边和下边不包含在内。
+            return self.in_virtual_movable_area(x, y);
+        }
+        let [left, top, right, bottom] = object.bounds();
+        let first_column = (left / 16).max(0);
+        let last_column = (right / 16).min(self.columns() as i32 - 1);
+        let first_row = (top / 12).max(0);
+        let last_row = (bottom / 12).min(self.rows() as i32 - 1);
+        for column in first_column..=last_column {
+            for row in first_row..=last_row {
+                let passable = match self.pass_type(column as usize, row as usize) {
+                    1 => z >= 1,
+                    2 => false,
+                    3 => object.team == 0,
+                    4 => object.team == 1,
+                    _ => true,
+                };
+                if !passable {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}

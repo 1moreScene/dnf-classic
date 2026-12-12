@@ -3,7 +3,7 @@ use anyhow::Result;
 use dnf_client::{
     assets::Assets,
     canvas::Canvas,
-    edit::EditBuffer,
+    edit::{EditBuffer, EditSkin},
     font::Font,
     scene::{Item, Scene},
 };
@@ -81,7 +81,7 @@ fn main() -> Result<()> {
                 background: None,
                 size: [140, 17],
                 max_units: 32,
-                text_width_limit: 65536,
+                text_width_limit: 140,
                 string_id: 5420,
             }),
         ),
@@ -208,7 +208,16 @@ fn main() -> Result<()> {
     scene.set_items(scene.find("basic list box")?, items.clone())?;
     scene.set_items(scene.find("basic combo box")?, items)?;
     scene.set_selection(scene.find("basic combo box")?, 1)?;
-    scene.set_text(scene.find("editbox")?, "DNF 60", &mut font)?;
+    // B92FE4..B92FF5 与 BA27C0：复用原 CNEdit 的三段皮肤，不把 PVF 单图背景改成三段。
+    scene.set_edit_skin(
+        scene.find("editbox")?,
+        Some(EditSkin {
+            path: common.into(),
+            frames: [63, 64, 65],
+        }),
+        &mut assets,
+    )?;
+    scene.set_text(scene.find("editbox")?, "地下城中文测试 ABC", &mut font)?;
     scene.set_size(scene.find("vscroll")?, [9, 120])?;
     scene.set_value(scene.find("vscroll")?, 5)?;
     scene.set_checked(scene.find("checkbox")?, true)?;
@@ -239,6 +248,7 @@ fn main() -> Result<()> {
     let mut value = serde_json::to_value(report)?;
     value["utf16_capacity"] = serde_json::to_value(editor)?;
     value["encoded_bytes"] = bytes.len().into();
+    value["edit_font_height"] = font.height.into();
     serde_json::to_writer_pretty(std::io::stdout(), &value)?;
     let _events = scene.drain_events();
     Ok(())

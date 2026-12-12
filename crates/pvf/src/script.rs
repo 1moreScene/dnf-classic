@@ -1,5 +1,5 @@
 //! Lexical inventory, not a game-script semantic parser.
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
 #[derive(Debug)]
@@ -11,6 +11,31 @@ pub enum Content {
         encoding: &'static str,
     },
     UndecodableText,
+}
+
+/// 按原 0x899580 读取整数：十六进制保留位模式，浮点先转 f32 再经 0xC5C294 向零截断。
+/// 非有限值与越界输入返回诊断，避免复制原生未定义或异常输入产生的内存副作用。
+pub fn integer_value(value: &str) -> Result<i32> {
+    if let Some(hex) = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+    {
+        return Ok(u32::from_str_radix(hex, 16)? as i32);
+    }
+    if let Ok(integer) = value.parse::<i32>() {
+        return Ok(integer);
+    }
+    // 没有浮点形式的超大十进制整数不能借浮点舍入变成另一个合法整数。
+    ensure!(
+        value.contains(['.', 'e', 'E']),
+        "integer outside i32 or invalid number"
+    );
+    let number: f32 = value.parse()?;
+    ensure!(
+        number.is_finite() && (-2147483648.0..2147483648.0).contains(&f64::from(number)),
+        "integer outside i32 or non-finite"
+    );
+    Ok(number.trunc() as i32)
 }
 
 /// CP949 is the baseline encoding. BOMs explicitly select Unicode encodings.

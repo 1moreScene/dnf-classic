@@ -4,6 +4,20 @@ use dnf_pvf::ani::{Animation, Value};
 use serde::Serialize;
 use std::sync::Arc;
 
+/// 按公共 4A2510 的往返周期计算阶段，供光束与自身脚底光圈共同使用。
+pub fn triangle_phase(elapsed_ms: u64, half_period: u64) -> Result<u64> {
+    ensure!(half_period > 0, "zero animation half period");
+    let period = half_period
+        .checked_mul(2)
+        .context("animation period overflow")?;
+    let phase = elapsed_ms % period;
+    Ok(if phase < half_period {
+        phase
+    } else {
+        period - phase
+    })
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Frame {
     pub image: Option<(String, i32)>,
@@ -45,6 +59,7 @@ pub struct Player {
     loop_count: i32,
     local_end: Option<usize>,
     pub(crate) started: bool,
+    pub(crate) visual_scale: f32,
 }
 
 impl Clip {
@@ -132,9 +147,37 @@ impl Clip {
 }
 
 impl Player {
+    /// 接收游戏 CNRDAnimation 已选择的帧，仅保留此处的视觉插值，不再自行推进角色时间。
+    pub(crate) fn apply_game_frame(
+        &mut self,
+        clock: &dnf_game::animation::CNRDAnimation,
+    ) -> Result<()> {
+        let frame = clock.frame.unwrap_or(0);
+        let visual_frame = self.clip.frames.get(frame).with_context(|| {
+            format!(
+                "game animation frame {frame} exceeds visual frame count {}",
+                self.clip.frames.len()
+            )
+        })?;
+        // 先验证外部帧，失败时保留原播放状态和时间轴所有者。
+        let scaled_span = clock.frame_end_ms.wrapping_sub(clock.frame_start_ms);
+        let within = if scaled_span > 0 {
+            ((f64::from(clock.frame_elapsed_ms()) / f64::from(scaled_span))
+                * visual_frame.delay as f64) as u64
+        } else {
+            0
+        };
+        self.started = true;
+        self.state.frame = frame;
+        self.state.finished = clock.finished;
+        self.state.playing = false;
+        self.within = within;
+        Ok(())
+    }
     /// 创建独立播放实例，共享不可变帧数据，初始状态取首帧。
     pub fn new(clip: Arc<Clip>) -> Self {
         Self {
+            visual_scale: 1.,
             clip,
             state: Playback {
                 frame: 0,

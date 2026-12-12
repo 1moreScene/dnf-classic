@@ -2,6 +2,7 @@
 use crate::{
     assets::Assets,
     canvas::Canvas,
+    edit::EditSkin,
     font::Font,
     scene::{ControlId, Item, Scene},
 };
@@ -86,7 +87,7 @@ pub fn execute(
                         )?,
                     ))
                 };
-                scene.ime_preedit(string(event, "text")?.into(), cursor);
+                scene.ime_preedit(string(event, "text")?.into(), cursor, font);
             }
             "key" => scene.key(
                 string(event, "key")?,
@@ -147,6 +148,11 @@ pub fn execute(
                 target(scene, event)?,
                 event["read_only"].as_bool().unwrap_or(false),
                 event["password"].as_bool().unwrap_or(false),
+            )?,
+            "edit_skin" => scene.set_edit_skin(
+                target(scene, event)?,
+                serde_json::from_value::<Option<EditSkin>>(event["skin"].clone())?,
+                assets,
             )?,
             "items" => {
                 let items = event["items"]

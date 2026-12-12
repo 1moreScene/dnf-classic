@@ -1,0 +1,189 @@
+[package]
+name = "dnf-game"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dnf-pvf = { path = "../pvf" }
+serde.workspace = true
+
+[dev-dependencies]
+dnf-protocol = { path = "../protocol" }
+serde_json.workspace = true
+
+[features]
+# Python 原机器码比较使用的探针数据适配；生产角色状态不启用序列化。
+probe = []
+
+[[example]]
+name = "character_runtime_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "character_resources_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "swordman_input_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "upper_slash_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "character_motion_player_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "action_control_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "action_entry_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "action_lifecycle_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "animation_operations_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "animation_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "attack_info_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "binding_input_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "collision_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "command_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "critical_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "damage_motion_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "damage_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "damage_rules_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "defense_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "hit_attempt_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "hit_direction_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "hit_dispatch_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "hit_history_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "independent_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "job_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "movement_control_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "movement_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "mp_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "numeric_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "offense_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "physics_control_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "physics_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "random_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "relation_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "skill_availability_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "skill_commands_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "skill_input_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "skill_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "skill_use_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "stuck_defense_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "virtual_character_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "world_probe"
+required-features = ["probe"]
+
+[[example]]
+name = "back_step_probe"
+required-features = ["probe"]

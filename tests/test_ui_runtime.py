@@ -21,7 +21,7 @@ from exe_disasm import load_pe
 from version_manifest import load_sources
 
 BUNDLE = ROOT / "dnf-client"
-CLIENT = ROOT / "target/debug" / ("dnf-client.exe" if os.name == "nt" else "dnf-client")
+CLIENT = Path(os.environ.get('DNF_TEST_CLIENT', ROOT / "target/debug" / ("dnf-client.exe" if os.name == "nt" else "dnf-client")))
 NPK = ROOT / "target/debug" / ("npk-tool.exe" if os.name == "nt" else "npk-tool")
 
 
@@ -80,6 +80,7 @@ class UiRuntimeTests(unittest.TestCase):
         if not (BUNDLE / "ui-resources.json").exists():
             raise unittest.SkipTest("run tools/ui_resources.py to build local assets")
         cls.manifest = json.loads((BUNDLE / "ui-resources.json").read_text(encoding="utf-8"))
+        cls.font_profile = json.loads((BUNDLE / 'ui-font.json').read_text(encoding='utf-8'))
         cls.key = filename_key(ROOT / "raw-exe/DNF.exe")
 
     def setUp(self):
@@ -95,6 +96,7 @@ class UiRuntimeTests(unittest.TestCase):
         names = ["ui-resources.json", self.manifest["native_strings"]["path"]]
         names += [p["output"] for p in self.manifest["packages"]]
         names += [p["path"] for p in self.manifest["fonts"]]
+        names += ['ui-font.json'] + [p['path'] for p in self.font_profile['faces']]
         for name in names:
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)

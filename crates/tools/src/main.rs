@@ -24,6 +24,19 @@ Commands:\n\
   tokens <archive> <virtual-path>      Script token JSON; fails on lexical errors\n\
   ani <archive> <virtual-path>         Binary ANI structure JSON\n\
   ui <archive> <virtual-path>          UI controls and all counted arguments JSON\n\
+  lay <archive> <virtual-path>         Complete LAY motion declarations JSON\n\
+  lay-path <archive> <virtual-path> <tag> <folder> [index]  Resolved equipment-layer motion\n\
+  chr <archive> <virtual-path>         Current EXE CHR declarations JSON\n\
+  atk <archive> <virtual-path>         Current EXE ATK declarations JSON\n\
+  atk-verify <archive>                Parse every ATK and report diagnostics\n\
+  skl <archive> <virtual-path>         Current EXE SKL declarations JSON\n\
+  skl-verify <archive>                Parse every SKL and report diagnostics\n\
+  twn <archive> <virtual-path>         Town declarations and gate area JSON\n\
+  map <archive> <virtual-path>         Town MAP scene declarations JSON\n\
+  til <archive> <virtual-path>         Complete TIL declarations JSON\n\
+  town-verify <archive>              Parse all TWN and TIL entries\n\
+  chr-path <archive> <virtual-path> <motion|attack> <tag> [index]  Resolve declared path\n\
+  equipment-appearance <archive> <virtual-path>  Equipment appearance fields JSON\n\
   ui-verify <archive>                 Parse every .ui and report all controls\n\
   ui-parameters <archive> <virtual-path>  Typed parameters for every UI control\n\
   ui-reencode <archive> <virtual-path> <output-file>  Canonical UI in original encoding\n\
@@ -67,11 +80,26 @@ fn run() -> Result<()> {
     };
     ensure!(args.len() >= 2, "{USAGE}");
     let expected = match args[0].as_str() {
-        "info" | "verify" | "ani-verify" | "ui-verify" => 2..=2,
+        "info" | "verify" | "ani-verify" | "ui-verify" | "town-verify" | "atk-verify"
+        | "skl-verify" => 2..=2,
         "list" => 2..=3,
-        "read" | "tokens" | "inventory" | "ani" | "ui" | "ui-parameters" => 3..=3,
+        "read"
+        | "tokens"
+        | "inventory"
+        | "ani"
+        | "ui"
+        | "ui-parameters"
+        | "lay"
+        | "chr"
+        | "atk"
+        | "skl"
+        | "twn"
+        | "map"
+        | "til"
+        | "equipment-appearance" => 3..=3,
         "extract" | "ui-reencode" => 4..=4,
         "replace" => 5..=5,
+        "chr-path" | "lay-path" => 5..=6,
         command => bail!("unknown command: {command}\n{USAGE}"),
     };
     ensure!(
@@ -80,6 +108,76 @@ fn run() -> Result<()> {
     );
     let archive = Archive::open(&args[1], &key)?;
     match args[0].as_str() {
+        "atk-verify" | "skl-verify" => {
+            let attack = args[0] == "atk-verify";
+            let extension = if attack { ".atk" } else { ".skl" };
+            let mut count = 0;
+            let mut declarations = 0;
+            let mut tags = BTreeMap::<String, usize>::new();
+            let mut diagnostics = Vec::new();
+            for entry in archive
+                .entries()
+                .iter()
+                .filter(|v| v.path.ends_with(extension))
+            {
+                count += 1;
+                let raw = archive.read(&entry.path)?;
+                let parsed = if attack {
+                    dnf_pvf::attack::AttackDocument::parse(&raw).map(|v| {
+                        v.declarations
+                            .into_iter()
+                            .map(|v| v.tag)
+                            .collect::<Vec<_>>()
+                    })
+                } else {
+                    dnf_pvf::skill::SkillDocument::parse(&raw).map(|v| {
+                        v.declarations
+                            .into_iter()
+                            .map(|v| v.tag)
+                            .collect::<Vec<_>>()
+                    })
+                };
+                match parsed {
+                    Ok(rows) => {
+                        declarations += rows.len();
+                        for tag in rows {
+                            *tags.entry(tag).or_default() += 1;
+                        }
+                    }
+                    Err(error) => diagnostics.push(
+                        serde_json::json!({"path": entry.path, "error": format!("{error:#}")}),
+                    ),
+                }
+            }
+            json(
+                &serde_json::json!({"count": count, "declarations": declarations, "tags": tags, "diagnostics": diagnostics}),
+            )
+        }
+        "town-verify" => {
+            let mut towns = 0;
+            let mut tiles = 0;
+            let mut diagnostics = Vec::new();
+            for entry in archive.entries() {
+                if entry.path.ends_with(".twn") {
+                    towns += 1;
+                    if let Err(error) = dnf_pvf::town::Town::parse(&archive.read(&entry.path)?) {
+                        diagnostics.push(
+                            serde_json::json!({"path":entry.path,"error":format!("{error:#}")}),
+                        );
+                    }
+                } else if entry.path.ends_with(".til") {
+                    tiles += 1;
+                    if let Err(error) = dnf_pvf::town::Tile::parse(&archive.read(&entry.path)?) {
+                        diagnostics.push(
+                            serde_json::json!({"path":entry.path,"error":format!("{error:#}")}),
+                        );
+                    }
+                }
+            }
+            json(&serde_json::json!({"towns":towns,"tiles":tiles,"diagnostics":diagnostics}))?;
+            ensure!(diagnostics.is_empty(), "town script diagnostics");
+            Ok(())
+        }
         "ui-parameters" => {
             let doc = dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?;
             json(
@@ -111,6 +209,49 @@ fn run() -> Result<()> {
             Ok(())
         }
         "ui" => json(&dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?),
+        "twn" => json(&dnf_pvf::town::Town::parse(&archive.read(&args[2])?)?),
+        "map" => json(&dnf_pvf::town::Map::parse(&archive.read(&args[2])?)?),
+        "til" => json(&dnf_pvf::town::Tile::parse(&archive.read(&args[2])?)?),
+        "lay" => json(&dnf_pvf::appearance::LayerDocument::parse(
+            &archive.read(&args[2])?,
+        )?),
+        "lay-path" => {
+            let document = dnf_pvf::appearance::LayerDocument::parse(&archive.read(&args[2])?)?;
+            json(&document.motion_at(
+                &args[3],
+                &args[4],
+                args.get(5).map(|value| value.parse()).transpose()?,
+            )?)
+        }
+        "chr" => json(&dnf_pvf::character::Document::parse(
+            &archive.read(&args[2])?,
+        )?),
+        "atk" => json(&dnf_pvf::attack::AttackDocument::parse(
+            &archive.read(&args[2])?,
+        )?),
+        "skl" => json(&dnf_pvf::skill::SkillDocument::parse(
+            &archive.read(&args[2])?,
+        )?),
+        "chr-path" => {
+            let document = dnf_pvf::character::Document::parse(&archive.read(&args[2])?)?;
+            let index = args
+                .get(5)
+                .map(|value| value.parse::<usize>())
+                .transpose()?;
+            let path = match args[3].as_str() {
+                "motion" => document.motion(&args[4], index)?,
+                "attack" => document.attack(&args[4], index)?,
+                _ => bail!("expected motion or attack"),
+            };
+            let resolved = path
+                .map(|path| dnf_pvf::character::resolve_path(&args[2], path))
+                .transpose()?
+                .flatten();
+            json(&resolved)
+        }
+        "equipment-appearance" => json(&dnf_pvf::appearance::EquipmentAppearance::parse(
+            &archive.read(&args[2])?,
+        )?),
         "ui-verify" => {
             let mut documents = BTreeMap::new();
             for entry in archive

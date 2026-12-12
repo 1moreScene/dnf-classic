@@ -10,6 +10,62 @@ pub struct Canvas {
     clip: Option<[i32; 4]>,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::Canvas;
+
+    #[test]
+    /// 逐像素验证整数放大、奇数留边和强制缩小时，点击命中始终指向实际显示的源像素。
+    fn presentation_and_pointer_share_physical_pixels() {
+        let mut canvas = Canvas::new(7, 5).unwrap();
+        canvas.pixels = (1..=35).collect();
+        for (width, height, expected) in [
+            (7, 5, [0, 0, 7, 5]),
+            (9, 6, [1, 0, 7, 5]),
+            (17, 11, [1, 0, 14, 10]),
+            (21, 15, [0, 0, 21, 15]),
+            (6, 4, [0, 0, 5, 4]),
+        ] {
+            assert_eq!(canvas.viewport(width, height), Some(expected));
+            let [left, top, w, h] = expected;
+            let mut pixels = vec![0; width * height];
+            canvas.present(&mut pixels, width, height);
+            for y in 0..height {
+                for x in 0..width {
+                    let pointer = canvas.pointer(x as f64 + 0.75, y as f64 + 0.25, width, height);
+                    if x >= left && y >= top && x < left + w && y < top + h {
+                        let sx = (x - left) * 7 / w;
+                        let sy = (y - top) * 5 / h;
+                        assert_eq!(pixels[y * width + x], canvas.pixels[sy * 7 + sx]);
+                        assert_eq!(pointer, Some([sx as i32, sy as i32]));
+                    } else {
+                        assert_eq!(pixels[y * width + x], 0x101010);
+                        assert_eq!(pointer, None);
+                    }
+                }
+            }
+            assert_eq!(canvas.pointer(width as f64, 0.0, width, height), None);
+            assert_eq!(canvas.pointer(0.0, height as f64, width, height), None);
+            assert_eq!(canvas.pointer(-0.01, 0.0, width, height), None);
+        }
+    }
+
+    #[test]
+    /// 最小化、极窄表面和非数鼠标坐标不会产生越界或错误命中。
+    fn empty_surface_and_invalid_pointer_are_ignored() {
+        let canvas = Canvas::new(640, 480).unwrap();
+        for (width, height) in [(0, 0), (0, 480), (640, 0), (1, 480)] {
+            assert_eq!(canvas.viewport(width, height), None);
+            assert_eq!(canvas.pointer(0.0, 0.0, width, height), None);
+            let mut pixels = vec![0; width * height];
+            canvas.present(&mut pixels, width, height);
+            assert!(pixels.iter().all(|p| *p == 0x101010));
+        }
+        assert_eq!(canvas.pointer(f64::NAN, 0.0, 640, 480), None);
+        assert_eq!(canvas.pointer(0.0, f64::INFINITY, 640, 480), None);
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct SpriteStyle {
     pub rgba: [u8; 4],
@@ -50,6 +106,10 @@ impl Canvas {
 
     /// 使用固定背景清空当前帧。
     pub fn clear(&mut self, color: u32) {
+        if self.clip.is_none() {
+            self.pixels.fill(color & 0x00ff_ffff);
+            return;
+        }
         self.rect(
             0,
             0,
@@ -71,6 +131,13 @@ impl Canvas {
         }
         let old = &mut self.pixels[y as usize * self.width + x as usize];
         let a = u32::from(rgba[3]);
+        if a == 0 {
+            return;
+        }
+        if a == 255 {
+            *old = (u32::from(rgba[0]) << 16) | (u32::from(rgba[1]) << 8) | u32::from(rgba[2]);
+            return;
+        }
         let channels = [16, 8, 0].map(|shift| (*old >> shift) & 255);
         *old = (0..3).fold(0, |color, i| {
             color
@@ -120,6 +187,10 @@ impl Canvas {
             || !style.scale.iter().all(|v| v.is_finite())
             || !style.rotation.is_finite()
         {
+            return;
+        }
+        if style.scale == [1.0; 2] && style.rotation == 0.0 && style.flip == 0 {
+            self.sprite_untransformed(sprite, position, style);
             return;
         }
         let [x, y] = position;
@@ -204,6 +275,51 @@ impl Canvas {
         }
     }
 
+    /// 普通原尺寸图像按整数行绘制，避免每像素重复执行无需使用的矩阵逆变换。
+    fn sprite_untransformed(&mut self, sprite: &Sprite, position: [i32; 2], style: SpriteStyle) {
+        let x = i64::from(position[0]) + i64::from(sprite.trim[0]);
+        let y = i64::from(position[1]) + i64::from(sprite.trim[1]);
+        let mut bounds = [
+            x.max(0),
+            y.max(0),
+            (x + sprite.width as i64).min(self.width as i64),
+            (y + sprite.height as i64).min(self.height as i64),
+        ];
+        if let Some([left, top, width, height]) = self.clip {
+            bounds[0] = bounds[0].max(i64::from(left));
+            bounds[1] = bounds[1].max(i64::from(top));
+            bounds[2] = bounds[2].min(i64::from(left) + i64::from(width));
+            bounds[3] = bounds[3].min(i64::from(top) + i64::from(height));
+        }
+        if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
+            return;
+        }
+        let tinted = style.rgba != [255; 4] || style.effect == 5;
+        for yy in bounds[1]..bounds[3] {
+            let row = (yy - y) as usize * sprite.width;
+            for xx in bounds[0]..bounds[2] {
+                let source = sprite.pixels[row + (xx - x) as usize];
+                let rgba = if tinted {
+                    std::array::from_fn(|i| {
+                        if i < 3 && style.effect == 5 {
+                            style.effect_rgb.unwrap_or([0; 3])[i]
+                        } else {
+                            ((u32::from(source[i]) * u32::from(style.rgba[i]) + 127) / 255) as u8
+                        }
+                    })
+                } else {
+                    source
+                };
+                if rgba[3] == 255 && matches!(style.effect, 0 | 5) {
+                    self.pixels[yy as usize * self.width + xx as usize] =
+                        (u32::from(rgba[0]) << 16) | (u32::from(rgba[1]) << 8) | u32::from(rgba[2]);
+                } else if rgba[3] != 0 {
+                    self.effect(xx as i32, yy as i32, rgba, style.effect);
+                }
+            }
+        }
+    }
+
     /// 把一帧图像平铺到指定矩形，支持原控件中一像素宽的边框和背景条。
     pub fn tile(&mut self, sprite: &Sprite, rect: [i32; 4]) {
         let [x, y, w, h] = rect;
@@ -268,16 +384,32 @@ impl Canvas {
         }
     }
 
-    /// 以整数像素取样缩放到实际窗口，使用等比缩放和居中留边。
+    /// 计算物理像素视口：放大只取整数倍，居中留边；小于原图时才缩小。
+    pub fn viewport(&self, width: usize, height: usize) -> Option<[usize; 4]> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let scale = (width / self.width).min(height / self.height);
+        let (w, h) = if scale > 0 {
+            (self.width * scale, self.height * scale)
+        } else if width * self.height <= height * self.width {
+            (width, self.height * width / self.width)
+        } else {
+            (self.width * height / self.height, height)
+        };
+        (w > 0 && h > 0).then_some([(width - w) / 2, (height - h) / 2, w, h])
+    }
+
+    /// 按公共视口复制原始像素或整数倍像素块，不对放大的文字和素材重新采样。
     pub fn present(&self, target: &mut [u32], width: usize, height: usize) {
-        target.fill(0x101010);
-        let scale = (width as f64 / self.width as f64).min(height as f64 / self.height as f64);
-        let w = (self.width as f64 * scale) as usize;
-        let h = (self.height as f64 * scale) as usize;
-        if w == 0 || h == 0 {
+        if width == self.width && height == self.height && target.len() == self.pixels.len() {
+            target.copy_from_slice(&self.pixels);
             return;
         }
-        let (left, top) = ((width - w) / 2, (height - h) / 2);
+        target.fill(0x101010);
+        let Some([left, top, w, h]) = self.viewport(width, height) else {
+            return;
+        };
         for y in 0..h {
             for x in 0..w {
                 target[(top + y) * width + left + x] =
@@ -288,19 +420,17 @@ impl Canvas {
 
     /// 将窗口中的鼠标位置转换回逻辑坐标，排除居中留边区域。
     pub fn pointer(&self, x: f64, y: f64, width: usize, height: usize) -> Option<[i32; 2]> {
-        if width == 0 || height == 0 {
+        if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let scale = (width as f64 / self.width as f64).min(height as f64 / self.height as f64);
-        let w = (self.width as f64 * scale) as usize;
-        let h = (self.height as f64 * scale) as usize;
-        if w == 0 || h == 0 {
-            return None;
-        }
-        let x = (x - (width - w) as f64 / 2.0) / scale;
-        let y = (y - (height - h) as f64 / 2.0) / scale;
-        (x >= 0.0 && y >= 0.0 && x < self.width as f64 && y < self.height as f64)
-            .then_some([x as i32, y as i32])
+        let [left, top, w, h] = self.viewport(width, height)?;
+        let (x, y) = (x - left as f64, y - top as f64);
+        (x >= 0.0 && y >= 0.0 && x < w as f64 && y < h as f64).then(|| {
+            [
+                (x.floor() as usize * self.width / w) as i32,
+                (y.floor() as usize * self.height / h) as i32,
+            ]
+        })
     }
 
     /// 独占写出 PNG，供 Python 检查和人工查看，不操作桌面窗口。

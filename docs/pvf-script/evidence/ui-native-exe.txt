@@ -63,14 +63,14 @@
 0x00967FE2 mov      esp, ebp
 0x00967FE4 pop      ebp
 0x00967FE5 ret      0x3c
-0x00967FE8 int3     
-0x00967FE9 int3     
-0x00967FEA int3     
-0x00967FEB int3     
-0x00967FEC int3     
-0x00967FED int3     
-0x00967FEE int3     
-0x00967FEF int3     
+0x00967FE8 int3
+0x00967FE9 int3
+0x00967FEA int3
+0x00967FEB int3
+0x00967FEC int3
+0x00967FED int3
+0x00967FEE int3
+0x00967FEF int3
 0x00967FF0 push     ebp
 0x00967FF1 mov      ebp, esp
 0x00967FF3 push     esi
@@ -85,21 +85,21 @@
 0x0096800C pop      esi
 0x0096800D pop      ebp
 0x0096800E ret      4
-0x00968011 int3     
-0x00968012 int3     
-0x00968013 int3     
-0x00968014 int3     
-0x00968015 int3     
-0x00968016 int3     
-0x00968017 int3     
-0x00968018 int3     
-0x00968019 int3     
-0x0096801A int3     
-0x0096801B int3     
-0x0096801C int3     
-0x0096801D int3     
-0x0096801E int3     
-0x0096801F int3     
+0x00968011 int3
+0x00968012 int3
+0x00968013 int3
+0x00968014 int3
+0x00968015 int3
+0x00968016 int3
+0x00968017 int3
+0x00968018 int3
+0x00968019 int3
+0x0096801A int3
+0x0096801B int3
+0x0096801C int3
+0x0096801D int3
+0x0096801E int3
+0x0096801F int3
 0x00968020 push     ebp
 0x00968021 mov      ebp, esp
 0x00968023 push     -1
@@ -131,8 +131,8 @@
 0x00968094 mov      dword ptr fs:[0], ecx
 0x0096809B mov      esp, ebp
 0x0096809D pop      ebp
-0x0096809E ret      
-0x0096809F int3     
+0x0096809E ret
+0x0096809F int3
 0x009680A0 push     ebp
 0x009680A1 mov      ebp, esp
 0x009680A3 push     -1
@@ -160,41 +160,41 @@
 0x009680E9 mov      dword ptr fs:[0], ecx
 0x009680F0 mov      esp, ebp
 0x009680F2 pop      ebp
-0x009680F3 ret      
-0x009680F4 int3     
-0x009680F5 int3     
-0x009680F6 int3     
-0x009680F7 int3     
-0x009680F8 int3     
-0x009680F9 int3     
-0x009680FA int3     
-0x009680FB int3     
-0x009680FC int3     
-0x009680FD int3     
-0x009680FE int3     
-0x009680FF int3     
+0x009680F3 ret
+0x009680F4 int3
+0x009680F5 int3
+0x009680F6 int3
+0x009680F7 int3
+0x009680F8 int3
+0x009680F9 int3
+0x009680FA int3
+0x009680FB int3
+0x009680FC int3
+0x009680FD int3
+0x009680FE int3
+0x009680FF int3
 0x00968100 mov      edx, dword ptr [ecx + 0x74]
 0x00968103 test     edx, edx
 0x00968105 jne      0x96810a
 0x00968107 xor      eax, eax
-0x00968109 ret      
+0x00968109 ret
 0x0096810A mov      eax, dword ptr [ecx + 0x78]
 0x0096810D sub      eax, edx
 0x0096810F sar      eax, 2
-0x00968112 ret      
-0x00968113 int3     
-0x00968114 int3     
-0x00968115 int3     
-0x00968116 int3     
-0x00968117 int3     
-0x00968118 int3     
-0x00968119 int3     
-0x0096811A int3     
-0x0096811B int3     
-0x0096811C int3     
-0x0096811D int3     
-0x0096811E int3     
-0x0096811F int3     
+0x00968112 ret
+0x00968113 int3
+0x00968114 int3
+0x00968115 int3
+0x00968116 int3
+0x00968117 int3
+0x00968118 int3
+0x00968119 int3
+0x0096811A int3
+0x0096811B int3
+0x0096811C int3
+0x0096811D int3
+0x0096811E int3
+0x0096811F int3
 0x00968120 push     ebp
 0x00968121 mov      ebp, esp
 0x00968123 push     esi
@@ -209,21 +209,21 @@
 0x0096813C pop      esi
 0x0096813D pop      ebp
 0x0096813E ret      4
-0x00968141 int3     
-0x00968142 int3     
-0x00968143 int3     
-0x00968144 int3     
-0x00968145 int3     
-0x00968146 int3     
-0x00968147 int3     
-0x00968148 int3     
-0x00968149 int3     
-0x0096814A int3     
-0x0096814B int3     
-0x0096814C int3     
-0x0096814D int3     
-0x0096814E int3     
-0x0096814F int3     
+0x00968141 int3
+0x00968142 int3
+0x00968143 int3
+0x00968144 int3
+0x00968145 int3
+0x00968146 int3
+0x00968147 int3
+0x00968148 int3
+0x00968149 int3
+0x0096814A int3
+0x0096814B int3
+0x0096814C int3
+0x0096814D int3
+0x0096814E int3
+0x0096814F int3
 0x00968150 push     ebp
 0x00968151 mov      ebp, esp
 0x00968153 push     -1
@@ -250,31 +250,31 @@
 0x009681A1 mov      dword ptr [esi + 0x7c], 0
 0x009681A8 mov      dword ptr [ebp - 4], 0xffffffff
 0x009681AF .byte    0xe8
-0x00BC12D0 ret      
-0x00BC12D1 int3     
-0x00BC12D2 int3     
-0x00BC12D3 int3     
-0x00BC12D4 int3     
-0x00BC12D5 int3     
-0x00BC12D6 int3     
-0x00BC12D7 int3     
-0x00BC12D8 int3     
-0x00BC12D9 int3     
-0x00BC12DA int3     
-0x00BC12DB int3     
-0x00BC12DC int3     
-0x00BC12DD int3     
-0x00BC12DE int3     
-0x00BC12DF int3     
+0x00BC12D0 ret
+0x00BC12D1 int3
+0x00BC12D2 int3
+0x00BC12D3 int3
+0x00BC12D4 int3
+0x00BC12D5 int3
+0x00BC12D6 int3
+0x00BC12D7 int3
+0x00BC12D8 int3
+0x00BC12D9 int3
+0x00BC12DA int3
+0x00BC12DB int3
+0x00BC12DC int3
+0x00BC12DD int3
+0x00BC12DE int3
+0x00BC12DF int3
 0x00BC12E0 mov      byte ptr [ecx + 4], 0
 0x00BC12E4 mov      eax, 1
-0x00BC12E9 ret      
-0x00BC12EA int3     
-0x00BC12EB int3     
-0x00BC12EC int3     
-0x00BC12ED int3     
-0x00BC12EE int3     
-0x00BC12EF int3     
+0x00BC12E9 ret
+0x00BC12EA int3
+0x00BC12EB int3
+0x00BC12EC int3
+0x00BC12ED int3
+0x00BC12EE int3
+0x00BC12EF int3
 0x00BC12F0 push     esi
 0x00BC12F1 mov      esi, ecx
 0x00BC12F3 mov      al, byte ptr [esi + 0x10]
@@ -470,7 +470,7 @@
 0x00BC158C pop      edi
 0x00BC158D pop      ebx
 0x00BC158E pop      esi
-0x00BC158F ret      
+0x00BC158F ret
 0x00BC1590 mov      eax, dword ptr [esi + 0x7c]
 0x00BC1593 test     eax, eax
 0x00BC1595 je       0xbc15ab
@@ -522,10 +522,10 @@
 0x00BC1629 pop      edi
 0x00BC162A pop      ebx
 0x00BC162B pop      esi
-0x00BC162C ret      
-0x00BC162D int3     
-0x00BC162E int3     
-0x00BC162F int3     
+0x00BC162C ret
+0x00BC162D int3
+0x00BC162E int3
+0x00BC162F int3
 0x00BC1630 push     ebp
 0x00BC1631 mov      ebp, esp
 0x00BC1633 push     ebx
@@ -537,7 +537,7 @@
 0x00BC1641 cmp      esi, dword ptr [edi + 0xcc]
 0x00BC1647 mov      byte ptr [edi + 0x89], bl
 0x00BC164D je       0xbc1680
-0x00BC164F nop      
+0x00BC164F nop
 0x00BC1650 test     bl, bl
 0x00BC1652 je       0xbc1663
 0x00BC1654 mov      ecx, dword ptr [esi]
@@ -563,44 +563,44 @@
 0x00BC1682 pop      ebx
 0x00BC1683 pop      ebp
 0x00BC1684 ret      4
-0x00BC1687 int3     
-0x00BC1688 int3     
-0x00BC1689 int3     
-0x00BC168A int3     
-0x00BC168B int3     
-0x00BC168C int3     
-0x00BC168D int3     
-0x00BC168E int3     
-0x00BC168F int3     
+0x00BC1687 int3
+0x00BC1688 int3
+0x00BC1689 int3
+0x00BC168A int3
+0x00BC168B int3
+0x00BC168C int3
+0x00BC168D int3
+0x00BC168E int3
+0x00BC168F int3
 0x00BC1690 mov      eax, dword ptr [ecx]
 0x00BC1692 jmp      dword ptr [eax + 0x28]
-0x00BC1695 int3     
-0x00BC1696 int3     
-0x00BC1697 int3     
-0x00BC1698 int3     
-0x00BC1699 int3     
-0x00BC169A int3     
-0x00BC169B int3     
-0x00BC169C int3     
-0x00BC169D int3     
-0x00BC169E int3     
-0x00BC169F int3     
-0x00BC16A0 ret      
-0x00BC16A1 int3     
-0x00BC16A2 int3     
-0x00BC16A3 int3     
-0x00BC16A4 int3     
-0x00BC16A5 int3     
-0x00BC16A6 int3     
-0x00BC16A7 int3     
-0x00BC16A8 int3     
-0x00BC16A9 int3     
-0x00BC16AA int3     
-0x00BC16AB int3     
-0x00BC16AC int3     
-0x00BC16AD int3     
-0x00BC16AE int3     
-0x00BC16AF int3     
+0x00BC1695 int3
+0x00BC1696 int3
+0x00BC1697 int3
+0x00BC1698 int3
+0x00BC1699 int3
+0x00BC169A int3
+0x00BC169B int3
+0x00BC169C int3
+0x00BC169D int3
+0x00BC169E int3
+0x00BC169F int3
+0x00BC16A0 ret
+0x00BC16A1 int3
+0x00BC16A2 int3
+0x00BC16A3 int3
+0x00BC16A4 int3
+0x00BC16A5 int3
+0x00BC16A6 int3
+0x00BC16A7 int3
+0x00BC16A8 int3
+0x00BC16A9 int3
+0x00BC16AA int3
+0x00BC16AB int3
+0x00BC16AC int3
+0x00BC16AD int3
+0x00BC16AE int3
+0x00BC16AF int3
 0x00BC16B0 push     ebx
 0x00BC16B1 push     esi
 0x00BC16B2 mov      esi, ecx
@@ -683,21 +683,21 @@
 0x00BC177E pop      edi
 0x00BC177F pop      esi
 0x00BC1780 pop      ebx
-0x00BC1781 ret      
-0x00BC1782 int3     
-0x00BC1783 int3     
-0x00BC1784 int3     
-0x00BC1785 int3     
-0x00BC1786 int3     
-0x00BC1787 int3     
-0x00BC1788 int3     
-0x00BC1789 int3     
-0x00BC178A int3     
-0x00BC178B int3     
-0x00BC178C int3     
-0x00BC178D int3     
-0x00BC178E int3     
-0x00BC178F int3     
+0x00BC1781 ret
+0x00BC1782 int3
+0x00BC1783 int3
+0x00BC1784 int3
+0x00BC1785 int3
+0x00BC1786 int3
+0x00BC1787 int3
+0x00BC1788 int3
+0x00BC1789 int3
+0x00BC178A int3
+0x00BC178B int3
+0x00BC178C int3
+0x00BC178D int3
+0x00BC178E int3
+0x00BC178F int3
 0x00BC1790 push     ebp
 0x00BC1791 mov      ebp, esp
 0x00BC1793 push     esi
@@ -751,20 +751,20 @@
 0x00BC17FD pop      esi
 0x00BC17FE pop      ebp
 0x00BC17FF ret      8
-0x00BC1802 int3     
-0x00BC1803 int3     
-0x00BC1804 int3     
-0x00BC1805 int3     
-0x00BC1806 int3     
-0x00BC1807 int3     
-0x00BC1808 int3     
-0x00BC1809 int3     
-0x00BC180A int3     
-0x00BC180B int3     
-0x00BC180C int3     
-0x00BC180D int3     
-0x00BC180E int3     
-0x00BC180F int3     
+0x00BC1802 int3
+0x00BC1803 int3
+0x00BC1804 int3
+0x00BC1805 int3
+0x00BC1806 int3
+0x00BC1807 int3
+0x00BC1808 int3
+0x00BC1809 int3
+0x00BC180A int3
+0x00BC180B int3
+0x00BC180C int3
+0x00BC180D int3
+0x00BC180E int3
+0x00BC180F int3
 0x00BC1810 push     ebp
 0x00BC1811 mov      ebp, esp
 0x00BC1813 push     esi
@@ -791,16 +791,16 @@
 0x00BC1841 pop      esi
 0x00BC1842 pop      ebp
 0x00BC1843 ret      4
-0x00BC1846 int3     
-0x00BC1847 int3     
-0x00BC1848 int3     
-0x00BC1849 int3     
-0x00BC184A int3     
-0x00BC184B int3     
-0x00BC184C int3     
-0x00BC184D int3     
-0x00BC184E int3     
-0x00BC184F int3     
+0x00BC1846 int3
+0x00BC1847 int3
+0x00BC1848 int3
+0x00BC1849 int3
+0x00BC184A int3
+0x00BC184B int3
+0x00BC184C int3
+0x00BC184D int3
+0x00BC184E int3
+0x00BC184F int3
 0x00BC1850 mov      edx, dword ptr [ecx + 0x74]
 0x00BC1853 push     esi
 0x00BC1854 xor      esi, esi
@@ -815,22 +815,22 @@
 0x00BC1867 jmp      0xbc1856
 0x00BC1869 mov      eax, dword ptr [ecx + 0x80]
 0x00BC186F pop      esi
-0x00BC1870 ret      
-0x00BC1871 int3     
-0x00BC1872 int3     
-0x00BC1873 int3     
-0x00BC1874 int3     
-0x00BC1875 int3     
-0x00BC1876 int3     
-0x00BC1877 int3     
-0x00BC1878 int3     
-0x00BC1879 int3     
-0x00BC187A int3     
-0x00BC187B int3     
-0x00BC187C int3     
-0x00BC187D int3     
-0x00BC187E int3     
-0x00BC187F int3     
+0x00BC1870 ret
+0x00BC1871 int3
+0x00BC1872 int3
+0x00BC1873 int3
+0x00BC1874 int3
+0x00BC1875 int3
+0x00BC1876 int3
+0x00BC1877 int3
+0x00BC1878 int3
+0x00BC1879 int3
+0x00BC187A int3
+0x00BC187B int3
+0x00BC187C int3
+0x00BC187D int3
+0x00BC187E int3
+0x00BC187F int3
 0x00BC1880 push     ebp
 0x00BC1881 mov      ebp, esp
 0x00BC1883 push     esi
@@ -870,17 +870,17 @@
 0x00BC18D0 pop      esi
 0x00BC18D1 pop      ebp
 0x00BC18D2 ret      4
-0x00BC18D5 int3     
-0x00BC18D6 int3     
-0x00BC18D7 int3     
-0x00BC18D8 int3     
-0x00BC18D9 int3     
-0x00BC18DA int3     
-0x00BC18DB int3     
-0x00BC18DC int3     
-0x00BC18DD int3     
-0x00BC18DE int3     
-0x00BC18DF int3     
+0x00BC18D5 int3
+0x00BC18D6 int3
+0x00BC18D7 int3
+0x00BC18D8 int3
+0x00BC18D9 int3
+0x00BC18DA int3
+0x00BC18DB int3
+0x00BC18DC int3
+0x00BC18DD int3
+0x00BC18DE int3
+0x00BC18DF int3
 0x00BC18E0 push     ebp
 0x00BC18E1 mov      ebp, esp
 0x00BC18E3 mov      al, byte ptr [ebp + 8]
@@ -949,20 +949,20 @@
 0x00BC197D pop      esi
 0x00BC197E pop      ebp
 0x00BC197F ret      4
-0x00BC1982 int3     
-0x00BC1983 int3     
-0x00BC1984 int3     
-0x00BC1985 int3     
-0x00BC1986 int3     
-0x00BC1987 int3     
-0x00BC1988 int3     
-0x00BC1989 int3     
-0x00BC198A int3     
-0x00BC198B int3     
-0x00BC198C int3     
-0x00BC198D int3     
-0x00BC198E int3     
-0x00BC198F int3     
+0x00BC1982 int3
+0x00BC1983 int3
+0x00BC1984 int3
+0x00BC1985 int3
+0x00BC1986 int3
+0x00BC1987 int3
+0x00BC1988 int3
+0x00BC1989 int3
+0x00BC198A int3
+0x00BC198B int3
+0x00BC198C int3
+0x00BC198D int3
+0x00BC198E int3
+0x00BC198F int3
 0x00BC1990 push     esi
 0x00BC1991 mov      esi, ecx
 0x00BC1993 mov      eax, dword ptr [esi + 0x74]
@@ -976,19 +976,19 @@
 0x00BC19B1 mov      dword ptr [esi + 0x7c], 0
 0x00BC19B8 mov      dword ptr [esi + 0x80], 0xffffffff
 0x00BC19C2 pop      esi
-0x00BC19C3 ret      
-0x00BC19C4 int3     
-0x00BC19C5 int3     
-0x00BC19C6 int3     
-0x00BC19C7 int3     
-0x00BC19C8 int3     
-0x00BC19C9 int3     
-0x00BC19CA int3     
-0x00BC19CB int3     
-0x00BC19CC int3     
-0x00BC19CD int3     
-0x00BC19CE int3     
-0x00BC19CF int3     
+0x00BC19C3 ret
+0x00BC19C4 int3
+0x00BC19C5 int3
+0x00BC19C6 int3
+0x00BC19C7 int3
+0x00BC19C8 int3
+0x00BC19C9 int3
+0x00BC19CA int3
+0x00BC19CB int3
+0x00BC19CC int3
+0x00BC19CD int3
+0x00BC19CE int3
+0x00BC19CF int3
 0x00BC19D0 push     ebx
 0x00BC19D1 push     esi
 0x00BC19D2 push     edi
@@ -1034,19 +1034,19 @@
 0x00BC1A3C pop      esi
 0x00BC1A3D mov      eax, 1
 0x00BC1A42 pop      ebx
-0x00BC1A43 ret      
-0x00BC1A44 int3     
-0x00BC1A45 int3     
-0x00BC1A46 int3     
-0x00BC1A47 int3     
-0x00BC1A48 int3     
-0x00BC1A49 int3     
-0x00BC1A4A int3     
-0x00BC1A4B int3     
-0x00BC1A4C int3     
-0x00BC1A4D int3     
-0x00BC1A4E int3     
-0x00BC1A4F int3     
+0x00BC1A43 ret
+0x00BC1A44 int3
+0x00BC1A45 int3
+0x00BC1A46 int3
+0x00BC1A47 int3
+0x00BC1A48 int3
+0x00BC1A49 int3
+0x00BC1A4A int3
+0x00BC1A4B int3
+0x00BC1A4C int3
+0x00BC1A4D int3
+0x00BC1A4E int3
+0x00BC1A4F int3
 0x00BC1A50 push     ebp
 0x00BC1A51 mov      ebp, esp
 0x00BC1A53 push     edi
@@ -1368,5 +1368,71 @@
 0x00963FB0 mov      dword ptr [ebp - 4], 0xffffffff
 0x00963FB7 call     0xbc9870
 0x00963FBC mov      ecx, esi
-0x00963FBE .byte    0xe8
-0x00963FBF .byte    0x7d
+0x00963FBE call     0x98ea40
+0x00963FC3 add      eax, 0xf
+0x00963FC6 push     eax
+0x00963FC7 mov      ecx, esi
+0x00963FC9 call     0x98ea30
+0x00963FCE add      eax, 0x3d
+0x00963FD1 push     eax
+0x00963FD2 mov      ecx, edi
+0x00963FD4 call     0xbc9630
+0x00963FD9 mov      ecx, dword ptr [esi + 0xd4]
+0x00963FDF mov      eax, dword ptr [ecx]
+0x00963FE1 push     edi
+0x00963FE2 call     dword ptr [eax + 0x30]
+0x0098EA30 mov      eax, dword ptr [ecx + 4]
+0x0098EA33 test     eax, eax
+0x0098EA35 je       0x98ea3b
+0x0098EA37 mov      eax, dword ptr [eax + 0x14]
+0x0098EA3A ret
+0x0098EA3B or       eax, 0xffffffff
+0x0098EA3E ret
+0x0098EA3F int3
+0x0098EA40 mov      eax, dword ptr [ecx + 4]
+0x0098EA43 test     eax, eax
+0x0098EA45 je       0x98ea4b
+0x0098EA47 mov      eax, dword ptr [eax + 0x18]
+0x0098EA4A ret
+0x0098EA4B or       eax, 0xffffffff
+0x0098EA4E ret
+0x0098EA4F int3
+0x00BC9630 push     ebp
+0x00BC9631 mov      ebp, esp
+0x00BC9633 mov      edx, dword ptr [ebp + 8]
+0x00BC9636 push     esi
+0x00BC9637 mov      esi, ecx
+0x00BC9639 mov      eax, dword ptr [esi + 0x14]
+0x00BC963C mov      ecx, dword ptr [esi + 0x18]
+0x00BC963F mov      dword ptr [esi + 0x24], eax
+0x00BC9642 mov      eax, dword ptr [ebp + 0xc]
+0x00BC9645 mov      dword ptr [esi + 0x18], eax
+0x00BC9648 mov      eax, dword ptr [esi + 0x64]
+0x00BC964B test     eax, eax
+0x00BC964D mov      dword ptr [esi + 0x28], ecx
+0x00BC9650 mov      dword ptr [esi + 0x14], edx
+0x00BC9653 je       0xbc9686
+0x00BC9655 mov      eax, dword ptr [esi + 0x60]
+0x00BC9658 push     edi
+0x00BC9659 mov      edi, dword ptr [eax]
+0x00BC965B cmp      edi, eax
+0x00BC965D je       0xbc9685
+0x00BC965F nop
+0x00BC9660 mov      ecx, dword ptr [edi + 8]
+0x00BC9663 mov      eax, dword ptr [esi + 0x28]
+0x00BC9666 mov      edx, dword ptr [ecx + 0x18]
+0x00BC9669 sub      edx, eax
+0x00BC966B add      edx, dword ptr [esi + 0x18]
+0x00BC966E mov      eax, dword ptr [ecx + 0x14]
+0x00BC9671 push     edx
+0x00BC9672 sub      eax, dword ptr [esi + 0x24]
+0x00BC9675 add      eax, dword ptr [esi + 0x14]
+0x00BC9678 push     eax
+0x00BC9679 call     0xbc9630
+0x00BC967E mov      edi, dword ptr [edi]
+0x00BC9680 cmp      edi, dword ptr [esi + 0x60]
+0x00BC9683 jne      0xbc9660
+0x00BC9685 pop      edi
+0x00BC9686 pop      esi
+0x00BC9687 pop      ebp
+0x00BC9688 ret      8

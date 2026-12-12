@@ -2,6 +2,11 @@
 use crate::canvas::Canvas;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::ui::TextStyle;
+use skrifa::{
+    MetadataProvider,
+    instance::{LocationRef, Size},
+    outline::{DrawSettings, HintingInstance, OutlinePen, Target},
+};
 use std::collections::BTreeMap;
 use swash::{
     FontRef,
@@ -9,51 +14,318 @@ use swash::{
         Render, ScaleContext, Source, StrikeWith,
         image::{Content, Image},
     },
+    zeno::{Command, Format, Mask, Origin, Point},
 };
 
 struct Glyph {
     image: Option<Image>,
+    outline: Option<Vec<u16>>,
     advance: i32,
 }
+
+/// 按 BA6850 覆盖写入十六位缓存：八邻域黑色先写，白色中心最后写，重叠处不累积 Alpha。
+fn cached_outline(image: &Image) -> Vec<u16> {
+    let width = image.placement.width as usize;
+    let stride = width + 2;
+    let mut words = vec![0; stride * (image.placement.height as usize + 2)];
+    // BA6871..BA689C 保留各通道高四位，C8000000 因而存储为 C000。
+    let black = u16::from(200u8 >> 4) << 12;
+    for (i, alpha) in image.data.iter().enumerate() {
+        if alpha >> 4 == 0 {
+            continue;
+        }
+        let (x, y) = (i % width, i / width);
+        for dy in 0..3 {
+            for dx in 0..3 {
+                if (dx, dy) != (1, 1) {
+                    words[(y + dy) * stride + x + dx] = black;
+                }
+            }
+        }
+    }
+    // BA724E..BA725C 以 FFFFFFFF 再复制一次主体，不把黑边保留在半透明正文下方。
+    for (i, alpha) in image.data.iter().enumerate() {
+        if alpha >> 4 != 0 {
+            words[(i / width + 1) * stride + i % width + 1] = 0xFFFF;
+        }
+    }
+    words
+}
+pub struct FontFaceSource {
+    pub raw: Vec<u8>,
+    pub index: usize,
+    pub pixel_size: f32,
+    pub preferred_ranges: Vec<[u32; 2]>,
+}
+pub struct FontSource {
+    pub faces: Vec<FontFaceSource>,
+    pub monochrome: bool,
+}
 pub struct Font {
-    raw: Vec<u8>,
+    faces: Vec<FontFaceSource>,
+    monochrome: bool,
     cache: BTreeMap<char, Glyph>,
     scale: ScaleContext,
     pub height: i32,
+    baseline: i32,
+    mono_hints: Vec<HintingInstance>,
+}
+
+#[derive(Default)]
+struct MonoPath(Vec<Command>);
+impl OutlinePen for MonoPath {
+    /// 保留字体提示后的起点坐标。
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push(Command::MoveTo(Point::new(x, y)));
+    }
+    /// 保留字体提示后的直线。
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push(Command::LineTo(Point::new(x, y)));
+    }
+    /// 保留字体提示后的二次曲线。
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0
+            .push(Command::QuadTo(Point::new(cx, cy), Point::new(x, y)));
+    }
+    /// 保留字体提示后的三次曲线。
+    fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.0.push(Command::CurveTo(
+            Point::new(ax, ay),
+            Point::new(bx, by),
+            Point::new(x, y),
+        ));
+    }
+    /// 闭合当前字形轮廓。
+    fn close(&mut self) {
+        self.0.push(Command::Close);
+    }
+}
+
+/// 无点阵字形使用单色提示目标，避免平滑提示把细竖线压成低覆盖率后消失。
+fn mono_outline(
+    face: &FontFaceSource,
+    glyph: u16,
+    hint: &HintingInstance,
+) -> Result<Option<Image>> {
+    let font = skrifa::FontRef::from_index(&face.raw, face.index as u32)
+        .context("invalid outline font")?;
+    let outlines = font.outline_glyphs();
+    let glyph = outlines
+        .get(skrifa::GlyphId::new(u32::from(glyph)))
+        .context("font outline missing")?;
+    let mut path = MonoPath::default();
+    glyph
+        .draw(DrawSettings::hinted(hint, false), &mut path)
+        .context("monochrome outline hinting failed")?;
+    if path.0.is_empty() {
+        return Ok(None);
+    }
+    let (data, mut placement) = Mask::new(path.0.as_slice())
+        .format(Format::Alpha)
+        .origin(Origin::BottomLeft)
+        .render();
+    // skrifa 的轮廓采用向上的 Y 轴；绘制端需要相对基线的字形顶端。
+    placement.top += placement.height as i32;
+    Ok(Some(Image {
+        source: Source::Outline,
+        content: Content::Mask,
+        placement,
+        data,
+    }))
+}
+
+/// 有界读取字体表中的大端整数，零面积字形检查不解码或修改字体正文。
+fn be_u16(data: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(
+        data.get(at..at.checked_add(2)?)?.try_into().ok()?,
+    ))
+}
+
+/// 有界读取字体表中的大端偏移。
+fn be_u32(data: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(
+        data.get(at..at.checked_add(4)?)?.try_into().ok()?,
+    ))
+}
+
+/// 识别 EBLC/EBDT 合法零面积字形，避免底层解码器以零行跨度处理空格等字符。
+fn empty_bitmap(font: FontRef<'_>, size: u16, glyph: u16) -> Option<bool> {
+    let loc = font.table(u32::from_be_bytes(*b"EBLC"))?;
+    let data = font.table(u32::from_be_bytes(*b"EBDT"))?;
+    let count = (be_u32(loc, 4)? as usize).min(loc.len().saturating_sub(8) / 48);
+    for i in 0..count {
+        let strike = 8 + i * 48;
+        if u16::from(*loc.get(strike + 45)?) != size {
+            continue;
+        }
+        let array = be_u32(loc, strike)? as usize;
+        let entries = (be_u32(loc, strike + 8)? as usize).min(loc.len().saturating_sub(array) / 8);
+        for j in 0..entries {
+            let entry = array + j * 8;
+            let first = be_u16(loc, entry)?;
+            if glyph < first || glyph > be_u16(loc, entry + 2)? {
+                continue;
+            }
+            let sub = array.checked_add(be_u32(loc, entry + 4)? as usize)?;
+            let index_format = be_u16(loc, sub)?;
+            let image_format = be_u16(loc, sub + 2)?;
+            if matches!(index_format, 2 | 5) && image_format == 5 {
+                return Some(*loc.get(sub + 12)? == 0 || *loc.get(sub + 13)? == 0);
+            }
+            if !matches!(image_format, 1 | 2 | 6 | 7 | 8 | 9) {
+                return None;
+            }
+            let index = usize::from(glyph - first);
+            let relative = match index_format {
+                1 => be_u32(loc, sub + 8 + index * 4)? as usize,
+                3 => usize::from(be_u16(loc, sub + 8 + index * 2)?),
+                4 => {
+                    let count = (be_u32(loc, sub + 8)? as usize)
+                        .min(loc.len().saturating_sub(sub + 12) / 4);
+                    let mut found = None;
+                    for n in 0..count {
+                        if be_u16(loc, sub + 12 + n * 4)? == glyph {
+                            found = Some(usize::from(be_u16(loc, sub + 14 + n * 4)?));
+                            break;
+                        }
+                    }
+                    found?
+                }
+                _ => return None,
+            };
+            let at = (be_u32(loc, sub + 4)? as usize).checked_add(relative)?;
+            return Some(*data.get(at)? == 0 || *data.get(at + 1)? == 0);
+        }
+    }
+    None
 }
 
 impl Font {
-    /// 从已打包的默认字体构建 11 像素预览，原 GDI 字体选择差异见调研文档。
-    pub fn new(raw: Vec<u8>) -> Result<Self> {
-        let font = FontRef::from_index(&raw, 0).context("invalid default TTF")?;
-        let height = (font.metrics(&[]).scale(11.0).ascent - font.metrics(&[]).scale(11.0).descent)
-            .ceil() as i32;
+    /// 从已校验的字体配置构建共用行框，主字体决定基线，缺字按已声明字体顺序查找。
+    pub fn new(source: FontSource) -> Result<Self> {
+        ensure!(
+            !source.faces.is_empty(),
+            "UI font configuration has no faces"
+        );
+        let mut height = 0;
+        let mut baseline = 0;
+        let mut mono_hints = Vec::new();
+        for (index, face) in source.faces.iter().enumerate() {
+            ensure!(
+                face.preferred_ranges
+                    .iter()
+                    .all(|[start, end]| start <= end && *end <= 0x10FFFF),
+                "invalid UI font character range"
+            );
+            ensure!(
+                face.pixel_size.is_finite() && (1.0..=128.0).contains(&face.pixel_size),
+                "invalid UI font size"
+            );
+            let font =
+                FontRef::from_index(&face.raw, face.index).context("invalid UI font face")?;
+            let metrics = font.metrics(&[]).scale(face.pixel_size);
+            // Swash 的 descent 是正距离；行框与基线必须使用同一份字体度量。
+            height = height.max((metrics.ascent + metrics.descent).ceil() as i32);
+            if index == 0 {
+                baseline = metrics.ascent.round() as i32;
+            }
+            if source.monochrome {
+                let font = skrifa::FontRef::from_index(&face.raw, face.index as u32)
+                    .context("invalid outline font")?;
+                mono_hints.push(
+                    HintingInstance::new(
+                        &font.outline_glyphs(),
+                        Size::new(face.pixel_size),
+                        LocationRef::default(),
+                        Target::Mono,
+                    )
+                    .context("monochrome font hinting initialization failed")?,
+                );
+            }
+        }
         Ok(Self {
-            raw,
+            faces: source.faces,
+            monochrome: source.monochrome,
             cache: BTreeMap::new(),
             scale: ScaleContext::new(),
             height,
+            baseline,
+            mono_hints,
         })
     }
 
-    /// 优先读取 11 像素内嵌位图，其次缩放轮廓；缺字时明确返回错误。
+    /// 优先读取配置字号的内嵌位图，轮廓缺字回退遵循同一字体序列和单色开关。
     fn glyph(&mut self, ch: char) -> Result<&Glyph> {
         if !self.cache.contains_key(&ch) {
-            let font = FontRef::from_index(&self.raw, 0).context("invalid TTF")?;
-            let id = font.charmap().map(ch);
-            ensure!(
-                id != 0 || ch == '\0',
-                "default font lacks U+{:04X}",
-                ch as u32
-            );
-            let mut scaler = self.scale.builder(font).size(11.0).hint(true).build();
-            let image = Render::new(&[Source::Bitmap(StrikeWith::ExactSize), Source::Outline])
-                .render(&mut scaler, id);
+            // BA7A90/BA6E60 的字符范围优先于通用字体，缺字再按声明顺序查找。
+            let (font, id, pixel_size, face_index) = [true, false]
+                .into_iter()
+                .find_map(|preferred| {
+                    self.faces.iter().enumerate().find_map(|(index, face)| {
+                        if preferred
+                            && !face
+                                .preferred_ranges
+                                .iter()
+                                .any(|[start, end]| (*start..=*end).contains(&(ch as u32)))
+                        {
+                            return None;
+                        }
+                        let font = FontRef::from_index(&face.raw, face.index)?;
+                        let id = font.charmap().map(ch);
+                        (id != 0 || ch == '\0').then_some((font, id, face.pixel_size, index))
+                    })
+                })
+                .with_context(|| format!("UI fonts lack U+{:04X}", ch as u32))?;
+            let mut scaler = self.scale.builder(font).size(pixel_size).hint(true).build();
+            // 合法空字形只有字距；零宽位图不能交给解码器按零行跨度分块。
+            let mut image = if empty_bitmap(font, pixel_size as u16, id) == Some(true) {
+                None
+            } else if self.monochrome
+                && font
+                    .alpha_strikes()
+                    .find_by_exact_ppem(pixel_size as u16, id)
+                    .is_none()
+            {
+                mono_outline(&self.faces[face_index], id, &self.mono_hints[face_index])?
+            } else {
+                Render::new(&[Source::Bitmap(StrikeWith::ExactSize), Source::Outline])
+                    .render(&mut scaler, id)
+            };
             if let Some(image) = &image {
                 ensure!(
                     image.content == Content::Mask,
                     "unsupported glyph bitmap content"
                 );
+            }
+            if self.monochrome
+                && let Some(image) = &mut image
+            {
+                for alpha in &mut image.data {
+                    *alpha = if *alpha >= 128 { 255 } else { 0 };
+                }
+            }
+            if let Some(image) = &mut image {
+                // BA6F84 以实际字形横向边界计算字距，位图缓存格两侧的空列不计入。
+                let width = image.placement.width as usize;
+                let occupied: Vec<_> = image
+                    .data
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, alpha)| **alpha != 0)
+                    .map(|(i, _)| i % width)
+                    .collect();
+                if let (Some(left), Some(right)) = (occupied.iter().min(), occupied.iter().max()) {
+                    let cropped = right - left + 1;
+                    if cropped < width {
+                        image.data = image
+                            .data
+                            .chunks_exact(width)
+                            .flat_map(|row| row[*left..=*right].iter().copied())
+                            .collect();
+                        image.placement.left += *left as i32;
+                        image.placement.width = cropped as u32;
+                    }
+                }
             }
             // 原客户端从实际字形横向边界计算字距，再加 1；数字 1 额外加 2。
             let advance = if let Some(image) = image.as_ref().filter(|i| i.placement.width > 0) {
@@ -61,11 +333,19 @@ impl Font {
             } else {
                 // 原 GDI 的空字形宽度依赖缓存格；跨平台暂用字体自身字距，差异明确记录。
                 font.glyph_metrics(&[])
-                    .scale(11.0)
+                    .scale(pixel_size)
                     .advance_width(id)
                     .round() as i32
             };
-            self.cache.insert(ch, Glyph { image, advance });
+            let outline = image.as_ref().map(cached_outline);
+            self.cache.insert(
+                ch,
+                Glyph {
+                    image,
+                    outline,
+                    advance,
+                },
+            );
         }
         Ok(&self.cache[&ch])
     }
@@ -77,6 +357,11 @@ impl Font {
             width += self.glyph(ch)?.advance;
         }
         Ok(width)
+    }
+
+    /// 编辑输入逐字验证当前字体，控制字符、缺字和不可绘制字形静默视为无效输入。
+    pub fn accepts_input(&mut self, ch: char) -> bool {
+        !ch.is_control() && self.glyph(ch).is_ok()
     }
 
     /// 按字符换行并处理行数为 1 时的省略号，参数来自公共文字样式。
@@ -126,7 +411,7 @@ impl Font {
         Ok(lines)
     }
 
-    /// 绘制一行字形：八邻域黑色 Alpha 200 描边、中心字形、x+1 重复加粗。
+    /// 每个缓存像素只合成一次，RGBA 同时调制正文与描边；加粗仍在 x+1 重复整行。
     fn line(
         &mut self,
         canvas: &mut Canvas,
@@ -136,6 +421,7 @@ impl Font {
         style: TextStyle,
     ) -> Result<()> {
         let draws = if style.bold { 2 } else { 1 };
+        let baseline = self.baseline;
         // 原公共绘制器重复整行，避免后续字形的描边覆盖前一字形的第二次正文。
         for bold in 0..draws {
             let mut pen = x + bold;
@@ -144,35 +430,40 @@ impl Font {
                 if let Some(image) = &glyph.image {
                     let p = image.placement;
                     let left = pen;
-                    let top = y + 11 - p.top;
+                    let top = y + baseline - p.top;
                     if style.outline {
-                        for (dx, dy) in [
-                            (-1, -1),
-                            (0, -1),
-                            (1, -1),
-                            (-1, 0),
-                            (1, 0),
-                            (-1, 1),
-                            (0, 1),
-                            (1, 1),
-                        ] {
-                            for (i, alpha) in image.data.iter().enumerate() {
-                                canvas.blend(
-                                    left + (i % p.width as usize) as i32 + dx,
-                                    top + (i / p.width as usize) as i32 + dy,
-                                    [0, 0, 0, ((*alpha as u32 * 200 + 127) / 255) as u8],
-                                );
+                        let stride = p.width as usize + 2;
+                        for (i, word) in glyph
+                            .outline
+                            .as_ref()
+                            .expect("glyph outline cached")
+                            .iter()
+                            .enumerate()
+                        {
+                            if *word == 0 {
+                                continue;
                             }
+                            let mut rgba = if *word == 0xFFFF { style.rgba } else { [0; 4] };
+                            // BA760C..BA762C 将同一 RGBA 传给整个缓存格；四位 Alpha 展开为八位。
+                            rgba[3] = ((u32::from(word >> 12) * 17 * u32::from(style.rgba[3])
+                                + 127)
+                                / 255) as u8;
+                            canvas.blend(
+                                left + (i % stride) as i32 - 1,
+                                top + (i / stride) as i32 - 1,
+                                rgba,
+                            );
                         }
-                    }
-                    for (i, alpha) in image.data.iter().enumerate() {
-                        let mut rgba = style.rgba;
-                        rgba[3] = ((*alpha as u32 * rgba[3] as u32 + 127) / 255) as u8;
-                        canvas.blend(
-                            left + (i % p.width as usize) as i32,
-                            top + (i / p.width as usize) as i32,
-                            rgba,
-                        );
+                    } else {
+                        for (i, alpha) in image.data.iter().enumerate() {
+                            let mut rgba = style.rgba;
+                            rgba[3] = ((*alpha as u32 * rgba[3] as u32 + 127) / 255) as u8;
+                            canvas.blend(
+                                left + (i % p.width as usize) as i32,
+                                top + (i / p.width as usize) as i32,
+                                rgba,
+                            );
+                        }
                     }
                 }
                 pen += glyph.advance;

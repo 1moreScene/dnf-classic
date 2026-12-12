@@ -3,7 +3,7 @@ use crate::{
     animation::{Playback, Player},
     assets::{Assets, normalize},
     canvas::Canvas,
-    edit::EditBuffer,
+    edit::{EditBuffer, EditSkin},
     font::Font,
 };
 use anyhow::{Context, Result, ensure};
@@ -45,6 +45,7 @@ pub struct State {
     pub text: Option<String>,
     pub image: Option<SpriteRef>,
     pub editor: Option<EditBuffer>,
+    pub edit_skin: Option<EditSkin>,
     pub animation: Option<Playback>,
     pub time: [i32; 3],
 }
@@ -114,6 +115,8 @@ pub struct Scene {
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) players: Vec<Option<Player>>,
+    game_players: std::collections::BTreeMap<usize, dnf_game::animation::CNRDAnimation>,
+    pub(crate) mirrored_animations: std::collections::BTreeSet<usize>,
     pub(crate) focus: Option<ControlId>,
     pub(crate) open_combo: Option<usize>,
     pub(crate) drag: Option<(usize, [i32; 4], i32)>,
@@ -121,9 +124,26 @@ pub struct Scene {
     pub(crate) events: Vec<UiEvent>,
     pub(crate) elapsed_ms: u64,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
+    pub(crate) tiled_images: std::collections::BTreeSet<usize>,
+    pub(crate) modal_start: usize,
 }
 
 impl Scene {
+    /// 将后续注册的控件设为当前模态输入范围，保留底层绘制和业务禁用状态。
+    pub fn begin_modal(&mut self) {
+        self.modal_start = self.document.controls.len();
+        self.set_focus(None);
+        self.pressed = None;
+        self.drag = None;
+        self.edit_drag = false;
+        self.open_combo = None;
+    }
+    /// 判断当前编辑对象是否仍在输入法预编辑中，供页面快捷键共同遵循。
+    pub fn is_composing(&self) -> bool {
+        self.focus
+            .and_then(|id| self.states[id.0].editor.as_ref())
+            .is_some_and(|e| !e.preedit.is_empty())
+    }
     /// 读取未改写的原 UI 记录，运行时状态通过专用接口访问。
     pub fn document(&self) -> &Document {
         &self.document
@@ -139,6 +159,34 @@ impl Scene {
         editor.password = password;
         Ok(())
     }
+    /// 为代码创建的普通编辑框设置原 CNEdit 三段皮肤，不改写 PVF 的单图背景声明。
+    pub fn set_edit_skin(
+        &mut self,
+        id: ControlId,
+        skin: Option<EditSkin>,
+        assets: &mut Assets,
+    ) -> Result<()> {
+        self.id(id.0)?;
+        ensure!(
+            matches!(self.specs[id.0], Parameters::EditBox(_)),
+            "control is not a standalone edit box"
+        );
+        if let Some(skin) = &skin {
+            ensure!(
+                skin.frames.iter().all(|frame| *frame >= 0),
+                "negative edit skin frame"
+            );
+            for frame in skin.frames {
+                let sprite = assets.sprite(&skin.path, frame)?;
+                ensure!(
+                    sprite.width > 0 && sprite.height > 0,
+                    "empty edit skin frame"
+                );
+            }
+        }
+        self.states[id.0].edit_skin = skin;
+        Ok(())
+    }
     /// 设置图像、数字或动画的 Alpha，保持其他原有颜色通道。
     pub fn set_alpha(&mut self, id: ControlId, alpha: u8) -> Result<()> {
         self.id(id.0)?;
@@ -146,6 +194,8 @@ impl Scene {
             matches!(
                 self.specs[id.0],
                 Parameters::Image(_)
+                    | Parameters::Button(_)
+                    | Parameters::TextButton { .. }
                     | Parameters::NumberSet(_)
                     | Parameters::Time(_)
                     | Parameters::Animation { .. }
@@ -184,7 +234,11 @@ impl Scene {
             edit_drag: false,
             events: Vec::new(),
             elapsed_ms: 0,
+            game_players: Default::default(),
+            mirrored_animations: Default::default(),
             tab_groups: Vec::new(),
+            tiled_images: Default::default(),
+            modal_start: 0,
         };
         for control in controls {
             this.add_control(control, assets)?;
@@ -211,6 +265,7 @@ impl Scene {
             text: None,
             image: None,
             editor: None,
+            edit_skin: None,
             animation: None,
             time: [0; 3],
         };
@@ -313,7 +368,11 @@ impl Scene {
         self.states[id.0].alive = false;
         self.states[id.0].editor = None;
         self.states[id.0].items.clear();
+        self.states[id.0].animation = None;
         self.players[id.0] = None;
+        self.game_players.remove(&id.0);
+        self.mirrored_animations.remove(&id.0);
+        self.tiled_images.remove(&id.0);
         Ok(())
     }
     /// 取消焦点、弹出列表、预编辑及捕获，避免释放事件穿透生命周期。
@@ -366,6 +425,17 @@ impl Scene {
             "UI size outside 0..4096"
         );
         self.states[id.0].size = Some(size);
+        Ok(())
+    }
+    /// 将代码创建的图像作为有界平铺区域使用，复用原 IMG 像素和裁剪规则。
+    pub fn set_image_tiling(&mut self, id: ControlId, size: [i32; 2]) -> Result<()> {
+        self.id(id.0)?;
+        ensure!(
+            matches!(self.specs[id.0], Parameters::Image(_)),
+            "tiling requires an image"
+        );
+        self.set_size(id, size)?;
+        self.tiled_images.insert(id.0);
         Ok(())
     }
     /// 设置标签或编辑框正文，编辑框仍经过公共容量与宽度检查。
@@ -522,6 +592,15 @@ impl Scene {
     /// 控制播放、暂停或重新开始，各控件使用独立播放实例。
     pub fn play_animation(&mut self, id: ControlId, playing: bool, restart: bool) -> Result<()> {
         self.id(id.0)?;
+        if let Some(clock) = self.game_players.get_mut(&id.0) {
+            let finished = !restart && clock.finished;
+            if restart {
+                clock.restart(self.elapsed_ms as i32)?;
+            }
+            let entered = clock.set_paused(!playing, self.elapsed_ms as i32)?;
+            let newly_finished = !finished && clock.finished;
+            return self.apply_game_animation(id.0, entered, newly_finished);
+        }
         let p = self.players[id.0]
             .as_mut()
             .context("control is not animation")?;
@@ -535,6 +614,14 @@ impl Scene {
     /// 定位动画帧，供业务逻辑及确定性自动化使用。
     pub fn seek_animation(&mut self, id: ControlId, frame: usize) -> Result<()> {
         self.id(id.0)?;
+        if let Some(clock) = self.game_players.get_mut(&id.0) {
+            ensure!(frame < clock.clip.frames.len(), "ANI seek out of range");
+            let mut entered = clock.seek_to_frame(i32::try_from(frame)?, self.elapsed_ms as i32)?;
+            // 原定位后由当前帧检查选择实际帧；暂停中的定位可能已经完成这次选择。
+            entered.extend(clock.advance(self.elapsed_ms as i32)?);
+            let newly_finished = clock.finished;
+            return self.apply_game_animation(id.0, entered, newly_finished);
+        }
         let p = self.players[id.0]
             .as_mut()
             .context("control is not animation")?;
@@ -542,11 +629,114 @@ impl Scene {
         self.states[id.0].animation = Some(p.state.clone());
         Ok(())
     }
+    /// 将角色 ANI 绑定到已通过原机器码对照的游戏时钟，所有附加层保留独立循环状态。
+    pub fn use_game_animation(
+        &mut self,
+        id: ControlId,
+        assets: &mut Assets,
+        mirrored: bool,
+    ) -> Result<()> {
+        self.id(id.0)?;
+        let Parameters::Animation { path } = &self.specs[id.0] else {
+            anyhow::bail!("control is not animation");
+        };
+        let clock = dnf_game::animation::CNRDAnimation::new(
+            assets.game_animation(path)?,
+            self.elapsed_ms as i32,
+        )?;
+        self.game_players.insert(id.0, clock);
+        if mirrored {
+            self.mirrored_animations.insert(id.0);
+        } else {
+            self.mirrored_animations.remove(&id.0);
+        }
+        self.advance_game_animations()
+    }
+    /// 绘制实际角色持有的时钟；不会另建一个会自行推进的 UI 动作实例。
+    pub fn sync_game_animation(
+        &mut self,
+        id: ControlId,
+        clock: &dnf_game::animation::CNRDAnimation,
+        mirrored: bool,
+        scale: f32,
+    ) -> Result<()> {
+        self.id(id.0)?;
+        let player = self.players[id.0]
+            .as_mut()
+            .context("control is not animation")?;
+        ensure!(scale.is_finite(), "nonfinite animation scale");
+        player.apply_game_frame(clock)?;
+        self.states[id.0].animation = Some(player.state.clone());
+        self.game_players.remove(&id.0);
+        if mirrored {
+            self.mirrored_animations.insert(id.0);
+        } else {
+            self.mirrored_animations.remove(&id.0);
+        }
+        player.visual_scale = scale;
+        Ok(())
+    }
+    /// 推进、暂停和定位共用同一游戏帧消费者，保留实际进入帧的声音、标志及结束通知。
+    fn apply_game_animation(
+        &mut self,
+        index: usize,
+        entered: Vec<usize>,
+        newly_finished: bool,
+    ) -> Result<()> {
+        let clock = self
+            .game_players
+            .get(&index)
+            .context("game animation missing")?;
+        let player = self.players[index]
+            .as_mut()
+            .context("game visual missing")?;
+        player.apply_game_frame(clock)?;
+        self.states[index].animation = Some(player.state.clone());
+        let events: Vec<_> = entered
+            .into_iter()
+            .flat_map(|frame| {
+                let frame = &player.clip.frames[frame];
+                frame
+                    .flag
+                    .map(EventKind::AnimationFlag)
+                    .into_iter()
+                    .chain(frame.sound.clone().map(EventKind::Sound))
+            })
+            .collect();
+        for event in events {
+            self.emit(index, event);
+        }
+        if newly_finished {
+            self.emit(index, EventKind::AnimationFinished);
+        }
+        Ok(())
+    }
+    /// 公共游戏帧消费者同时更新图像与帧通知，不借用控件播放器的循环截断策略。
+    fn advance_game_animations(&mut self) -> Result<()> {
+        let ids: Vec<_> = self.game_players.keys().copied().collect();
+        for index in ids {
+            if !self.states[index].alive {
+                continue;
+            }
+            let clock = self
+                .game_players
+                .get_mut(&index)
+                .expect("game animation registered");
+            let finished = clock.finished;
+            let entered = clock.advance(self.elapsed_ms as i32)?;
+            let newly_finished = !finished && clock.finished;
+            self.apply_game_animation(index, entered, newly_finished)?;
+        }
+        Ok(())
+    }
     /// 推进公共时间，窗口与离屏回放传入同一毫秒增量。
     pub fn advance(&mut self, milliseconds: u64) {
         self.elapsed_ms = self.elapsed_ms.saturating_add(milliseconds);
         for i in 0..self.players.len() {
             if !self.states[i].alive {
+                continue;
+            }
+            if self.game_players.contains_key(&i) {
                 continue;
             }
             let mut emitted = Vec::new();
@@ -585,6 +775,52 @@ impl Scene {
     /// 取走事件；控件不会自行发送联机消息。
     pub fn drain_events(&mut self) -> Vec<UiEvent> {
         std::mem::take(&mut self.events)
+    }
+    /// 程序化页面重排时保留同名同路径动画的时间轴，其他控件仍重新获得独立生命周期。
+    pub fn inherit_animations(&mut self, previous: &Self) {
+        self.elapsed_ms = previous.elapsed_ms;
+        let mut inherited = std::collections::BTreeSet::new();
+        for index in 0..self.states.len() {
+            if !self.states[index].alive {
+                continue;
+            }
+            let Parameters::Animation { path } = &self.specs[index] else {
+                continue;
+            };
+            let name = &self.document.controls[index].name;
+            let old = previous
+                .document
+                .controls
+                .iter()
+                .enumerate()
+                .find_map(|(at, control)| {
+                    let same_path = matches!(
+                        &previous.specs[at],
+                        Parameters::Animation { path: old_path } if old_path == path
+                    );
+                    // 同名同路径也可能有多个独立实例；旧实例只可继承一次，且须保持新场景要求的时钟类型。
+                    (control.name == *name
+                        && previous.states[at].alive
+                        && same_path
+                        && !inherited.contains(&at)
+                        && previous.game_players.contains_key(&at)
+                            == self.game_players.contains_key(&index))
+                    .then_some(at)
+                });
+            if let Some(old) = old {
+                inherited.insert(old);
+                self.players[index] = previous.players[old].clone();
+                self.states[index].animation = previous.states[old].animation.clone();
+                if let Some(clock) = previous.game_players.get(&old) {
+                    self.game_players.insert(index, clock.clone());
+                }
+            } else if let Some(clock) = self.game_players.get_mut(&index) {
+                // 新切换的角色动作以当前时刻开始；不能以城镇累计时间推进刚创建的 Move。
+                clock
+                    .restart(self.elapsed_ms as i32)
+                    .expect("validated animation restart");
+            }
+        }
     }
     /// 取得列表配置，组合框复用相同的选择和滚动机制。
     pub(crate) fn list_config(&self, index: usize) -> Option<&ListBox> {
@@ -631,6 +867,7 @@ impl Scene {
         font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<Report> {
+        self.advance_game_animations()?;
         self.draw_controls(assets, font, canvas)
     }
 }

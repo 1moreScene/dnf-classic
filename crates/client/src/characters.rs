@@ -1,0 +1,1270 @@
+//! 选择角色与创建鬼剑士页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
+use crate::{
+    assets::Assets,
+    canvas::Canvas,
+    edit::EditSkin,
+    font::Font,
+    layout,
+    scene::{EventKind, Scene},
+    window::Controller,
+};
+use anyhow::{Context, Result, ensure};
+use dnf_protocol::{Character, Client};
+use dnf_pvf::ui::{
+    Control, Document, Parameters as P,
+    parameters::{Button, EditBox, Scroll, SpriteRef},
+};
+use serde::Serialize;
+use std::{
+    collections::BTreeMap,
+    sync::mpsc::{self, Receiver, Sender},
+    time::{Duration, Instant},
+};
+
+const SELECT_IMAGE: &str = "interface/newselectcharacter.img";
+const CREATE_IMAGE: &str = "interface/newcreatecharacter.img";
+const YELLOW: [u8; 4] = [255, 227, 171, 255];
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Page {
+    Select,
+    Create,
+    Town,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Modal {
+    Name,
+    Delete,
+    Notice { message: String },
+}
+#[derive(Debug)]
+enum Request {
+    Create(String),
+    Delete(u8, String),
+    Select(u8),
+    EnterTown(dnf_protocol::town::AreaState),
+    MoveTown(dnf_protocol::town::PositionUpdate),
+    Return,
+}
+enum Response {
+    Connected(Vec<Character>),
+    Roster(Vec<Character>),
+    Selected(Vec<u8>),
+    Entered(dnf_protocol::town::AreaState),
+    Failed(i32),
+    Disconnected(i32),
+}
+struct Network {
+    requests: Sender<Request>,
+    responses: Receiver<Response>,
+}
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    pub page: Page,
+    pub modal: Option<Modal>,
+    pub characters: Vec<Character>,
+    pub selected: Option<usize>,
+    pub connected: bool,
+    pub pending: bool,
+    pub character_session: Option<Vec<u8>>,
+    pub scroll: usize,
+    pub description_scroll: usize,
+    pub close_requested: bool,
+}
+
+pub struct CharacterFlow {
+    pub state: Snapshot,
+    network: Option<Network>,
+    description: Vec<String>,
+    dirty: bool,
+    error: Option<i32>,
+    connection: Option<(String, String, String)>,
+    names: dnf_pvf::names::NameRules,
+    swordman_name: String,
+    town: Option<crate::town::TownScene>,
+    town_assets_mounted: bool,
+}
+
+impl Network {
+    /// 在后台线程保持单一认证会话，超时与失败送回主线程，窗口线程不执行网络读写。
+    fn start(address: String, account: String, password: String) -> Self {
+        let (requests, queue) = mpsc::channel();
+        let (sender, responses) = mpsc::channel();
+        std::thread::spawn(move || {
+            let connected = Client::connect(&address, &account, &password);
+            let mut client = match connected {
+                Ok((client, roster)) => {
+                    if sender.send(Response::Connected(roster)).is_err() {
+                        return;
+                    }
+                    client
+                }
+                Err(error) => {
+                    eprintln!("连接服务器失败：{error:#}");
+                    let _ = sender.send(Response::Disconnected(147));
+                    return;
+                }
+            };
+            loop {
+                let request = match queue.recv_timeout(Duration::from_secs(20)) {
+                    Ok(request) => request,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if let Err(error) = client.send(0, &[]) {
+                            let _ = sender.send(Response::Disconnected(147));
+                            eprintln!("角色连接已断开：{error:#}");
+                            break;
+                        }
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                };
+                let result = match request {
+                    Request::Create(name) => client.create(0, &name).map(Response::Roster),
+                    Request::Delete(index, name) => {
+                        client.delete(index, &name).map(Response::Roster)
+                    }
+                    Request::Select(index) => client.select(index).map(Response::Selected),
+                    Request::EnterTown(expected) => {
+                        client.enter_town(&expected).map(Response::Entered)
+                    }
+                    Request::MoveTown(update) => {
+                        if let Err(error) = client.move_town(&update) {
+                            eprintln!("城镇移动同步失败：{error:#}");
+                            let _ = sender.send(Response::Disconnected(147));
+                            break;
+                        }
+                        continue;
+                    }
+                    Request::Return => client.return_to_roster().map(Response::Roster),
+                };
+                let response = match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        eprintln!("角色请求失败：{error:#}");
+                        if let Some(rejected) = error.downcast_ref::<dnf_protocol::Rejected>() {
+                            Response::Failed(match rejected.code {
+                                18 => 683,
+                                19 if rejected.opcode == dnf_protocol::DELETE => 690,
+                                19 => 157,
+                                21 => 835,
+                                _ => 684,
+                            })
+                        } else {
+                            let _ = sender.send(Response::Disconnected(147));
+                            break;
+                        }
+                    }
+                };
+                if sender.send(response).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            requests,
+            responses,
+        }
+    }
+}
+
+impl CharacterFlow {
+    /// 从本机原始中文词条和当前 PVF 创建页面，离线只用于确定性页面验证。
+    pub fn new(
+        assets: &mut Assets,
+        font: &mut Font,
+        connection: Option<(String, String, String)>,
+    ) -> Result<Self> {
+        assets.mount("character-resources.json")?;
+        assets.mount("appearance-resources.json")?;
+        assets.mount("character-dialog-resources.json")?;
+        assets.mount("character-effects-resources.json")?;
+        assets.load_chinese_numbered_strings()?;
+        let swordman_name = assets
+            .chinese_strings("Strings/character.txt")?
+            .get("growtype_name_75")
+            .context("swordman name missing")?
+            .clone();
+        let strings = assets.chinese_strings("Strings/etc.txt")?;
+        let jobs =
+            dnf_pvf::appearance::job_descriptions(&assets.pvf.read("etc/jobexplanation.etc")?)?;
+        let reference = jobs.get(&0).context("swordman job description missing")?;
+        let tables = dnf_pvf::appearance::numbered_paths(&assets.pvf.read("string.lst")?)?;
+        ensure!(
+            tables
+                .get(&reference.table)
+                .is_some_and(|path| path == "etc/etc.kor.str"),
+            "job description string table unsupported"
+        );
+        let raw = strings
+            .get(&reference.key)
+            .context("swordman explanation missing")?;
+        let description = layout::lines(font, raw, 269)?;
+        let names = dnf_pvf::names::NameRules::parse(
+            &assets.pvf.read("etc/invalidname.etc")?,
+            &assets.pvf.read("etc/slangname.etc")?,
+        )?;
+        let network = connection
+            .clone()
+            .map(|(address, account, password)| Network::start(address, account, password));
+        Ok(Self {
+            state: Snapshot {
+                page: Page::Select,
+                modal: None,
+                characters: Vec::new(),
+                selected: None,
+                connected: false,
+                pending: network.is_some(),
+                character_session: None,
+                scroll: 0,
+                description_scroll: 0,
+                close_requested: false,
+            },
+            network,
+            description,
+            dirty: true,
+            error: None,
+            connection,
+            names,
+            swordman_name,
+            town: None,
+            town_assets_mounted: false,
+        })
+    }
+    /// 构造空场景，以同一参数工厂注册页面中的所有公共控件。
+    fn empty(assets: &mut Assets) -> Result<Scene> {
+        Scene::from_document(
+            "character/select",
+            Document {
+                encoding: "utf-8-bom",
+                controls: Vec::new(),
+            },
+            assets,
+        )
+    }
+    /// 添加原生滚动条组合，页面仅消费其数值变化。
+    fn scroll(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        name: &str,
+        rect: [i32; 4],
+        maximum: u32,
+        value: i32,
+    ) -> Result<()> {
+        let button = |first| Button {
+            path: layout::COMMON.into(),
+            frames: [first, first + 1, first + 2, first + 3],
+        };
+        let id = scene.add_control(
+            Control::new(
+                name,
+                [rect[0], rect[1]],
+                P::VScroll(Scroll {
+                    up: button(16),
+                    down: button(22),
+                    track: SpriteRef {
+                        path: layout::COMMON.into(),
+                        frame: 28,
+                    },
+                    thumb_frame: 20,
+                    range_max: maximum,
+                }),
+            )?,
+            assets,
+        )?;
+        scene.set_size(id, [rect[2], rect[3]])?;
+        scene.set_value(id, value)?;
+        Ok(())
+    }
+    /// 按官方两行四列排列空槽和角色，滚动条显示剩余的两行槽位。
+    fn selection(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
+        layout::image(
+            scene,
+            assets,
+            "selection-background",
+            SELECT_IMAGE,
+            0,
+            [0, 0],
+        )?;
+        layout::additive_image(
+            scene,
+            assets,
+            "selection-light-1",
+            "interface/selectcharactereffect.img",
+            0,
+            [270, 0],
+        )?;
+        layout::additive_image(
+            scene,
+            assets,
+            "selection-light-2",
+            "interface/selectcharactereffect.img",
+            0,
+            [290, 0],
+        )?;
+        scene.add_control(
+            Control::new(
+                "selection-effect",
+                [255, 0],
+                P::Animation {
+                    path: "common/etc/animation/selectcharactereffect.ani".into(),
+                },
+            )?,
+            assets,
+        )?;
+        layout::panel(
+            scene,
+            assets,
+            "roster-frame",
+            [45, 42, 550, 386],
+            layout::COMMON,
+            0,
+        )?;
+        layout::image(scene, assets, "selection-title", SELECT_IMAGE, 1, [0, 0])?;
+        layout::additive_image(
+            scene,
+            assets,
+            "selection-header-light",
+            SELECT_IMAGE,
+            2,
+            [0, 0],
+        )?;
+        for index in 0..8 {
+            let logical = self.state.scroll * 4 + index;
+            let position = [
+                59 + (index % 4) as i32 * 129,
+                162 + (index / 4) as i32 * 184,
+            ];
+            layout::additive_image(
+                scene,
+                assets,
+                &format!("slot-circle-{logical}"),
+                SELECT_IMAGE,
+                if self.state.selected == Some(logical) {
+                    11
+                } else {
+                    12
+                },
+                [position[0], position[1]],
+            )?;
+            if let Some(character) = self.state.characters.get(logical) {
+                let id = scene.add_control(
+                    Control::new(
+                        format!("character-{logical}"),
+                        [position[0] - 3, position[1] - 109],
+                        P::Button(Button {
+                            path: SELECT_IMAGE.into(),
+                            frames: [3; 4],
+                        }),
+                    )?,
+                    assets,
+                )?;
+                scene.set_size(id, [125, 180])?;
+                scene.set_alpha(id, 0)?;
+                if self.state.selected == Some(logical) {
+                    layout::additive_image(
+                        scene,
+                        assets,
+                        "selected-character-border",
+                        SELECT_IMAGE,
+                        3,
+                        [position[0] - 3, position[1] - 109],
+                    )?;
+                }
+                // 人物组合由公共外观消费者注册在同一 Scene 中，拥有各自播放实例。
+                crate::appearance::add_preview(
+                    scene,
+                    assets,
+                    character,
+                    [position[0] + 59, position[1] + 23],
+                    logical,
+                )?;
+                // B161A7/B161B0/B161B7：120 像素宽、居中、描边、单行。
+                // B13E88/B13ED2 的 0xFF94B9D1 使用 COLORREF 通道顺序。
+                let name_style = dnf_pvf::ui::TextStyle {
+                    string_id: 0,
+                    width: 120,
+                    alignment: 1,
+                    bold: false,
+                    outline: true,
+                    line_limit: 1,
+                    rgba: [0xD1, 0xB9, 0x94, 0xFF],
+                };
+                layout::styled_text(
+                    scene,
+                    assets,
+                    font,
+                    &format!("character-name-{logical}"),
+                    &format!("Lv.{} {}", character.level, character.name),
+                    [position[0], position[1] + 40],
+                    name_style,
+                )?;
+                layout::styled_text(
+                    scene,
+                    assets,
+                    font,
+                    &format!("character-level-{logical}"),
+                    &self.swordman_name,
+                    [position[0], position[1] + 53],
+                    name_style,
+                )?;
+            }
+        }
+        Self::scroll(
+            scene,
+            assets,
+            "roster-scroll",
+            [575, 54, 8, 363],
+            2,
+            self.state.scroll as i32,
+        )?;
+        let create = layout::numbered_button(
+            scene,
+            assets,
+            font,
+            "create-character",
+            21285,
+            [57, 438],
+            90,
+        )?;
+        let delete = layout::numbered_button(
+            scene,
+            assets,
+            font,
+            "delete-character",
+            21287,
+            [135, 438],
+            90,
+        )?;
+        scene.set_disabled(
+            create,
+            self.state.pending
+                || (self.connection.is_some() && !self.state.connected)
+                || self.state.characters.len() >= 16
+                || self.state.character_session.is_some(),
+        )?;
+        scene.set_disabled(
+            delete,
+            self.state.pending
+                || (self.connection.is_some() && !self.state.connected)
+                || self.state.selected.is_none()
+                || self.state.character_session.is_some(),
+        )?;
+        layout::numbered_button(scene, assets, font, "choose-channel", 21289, [429, 438], 90)?;
+        scene.set_disabled(scene.find("choose-channel")?, true)?;
+        layout::numbered_button(scene, assets, font, "quit", 21288, [507, 438], 90)?;
+        // B13360 始终绘制原提示框，B15160 按实际频道推荐资料决定是否填写文字。
+        layout::image(scene, assets, "channel-tip", SELECT_IMAGE, 6, [391, 2])?;
+        // B15160 仅在存在频道推荐资料且不为 [none] 时填入 1244 号模板。
+        // 首期角色服务没有频道加成资料，保留空提示框，不承诺尚不存在的经验加成。
+        if self.state.selected.is_some() && self.state.character_session.is_none() {
+            let id = scene.add_control(
+                Control::new(
+                    "enter-game",
+                    [263, 428],
+                    P::Button(Button {
+                        path: SELECT_IMAGE.into(),
+                        frames: [7, 8, 9, 10],
+                    }),
+                )?,
+                assets,
+            )?;
+            scene.set_disabled(id, self.state.pending || !self.state.connected)?;
+        }
+        Ok(())
+    }
+    /// 还原鬼剑士立绘和能力介绍；鬼剑士保留正常四态，其余职业使用灰态并禁用。
+    fn creation(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
+        scene.path = "character/create".into();
+        layout::image(
+            scene,
+            assets,
+            "creation-background",
+            CREATE_IMAGE,
+            0,
+            [0, 0],
+        )?;
+        layout::image(scene, assets, "swordman-portrait", CREATE_IMAGE, 1, [0, 0])?;
+        layout::additive_image(scene, assets, "swordman-emblem", CREATE_IMAGE, 7, [0, 0])?;
+        layout::panel(
+            scene,
+            assets,
+            "job-information-frame",
+            [289, 97, 310, 269],
+            layout::COMMON,
+            0,
+        )?;
+        layout::image(
+            scene,
+            assets,
+            "swordman-abilities",
+            CREATE_IMAGE,
+            37,
+            [303, 110],
+        )?;
+        layout::image(
+            scene,
+            assets,
+            "job-description-background",
+            CREATE_IMAGE,
+            43,
+            [299, 184],
+        )?;
+        for (index, line) in self
+            .description
+            .iter()
+            .skip(self.state.description_scroll)
+            .take(11)
+            .enumerate()
+        {
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("description-{index}"),
+                line,
+                [305, 187 + index as i32 * 12, 269, 12],
+                YELLOW,
+            )?;
+        }
+        Self::scroll(
+            scene,
+            assets,
+            "description-scroll",
+            [575, 187, 8, 139],
+            self.description.len().saturating_sub(11) as u32,
+            self.state.description_scroll as i32,
+        )?;
+        let create =
+            layout::numbered_button(scene, assets, font, "confirm-job", 21285, [350, 332], 66)?;
+        scene.set_disabled(
+            create,
+            self.state.pending || self.state.characters.len() >= 16,
+        )?;
+        layout::numbered_button(scene, assets, font, "back", 21286, [447, 332], 66)?;
+        for (column, (job, first)) in [(0, 13), (1, 17), (2, 21), (5, 33), (3, 25), (4, 29)]
+            .into_iter()
+            .enumerate()
+        {
+            let frames = [first, first + 1, first + 2, first + 3];
+            let id = scene.add_control(
+                Control::new(
+                    format!("job-{job}"),
+                    [33 + column as i32 * 96, 390],
+                    P::Button(Button {
+                        path: CREATE_IMAGE.into(),
+                        frames,
+                    }),
+                )?,
+                assets,
+            )?;
+            scene.set_disabled(id, job != 0)?;
+        }
+        Ok(())
+    }
+    /// 使用原公共面板、按钮和 CNEdit 皮肤显示命名、删除确认与服务器错误。
+    fn modal(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
+        let Some(modal) = &self.state.modal else {
+            return Ok(());
+        };
+        // 94E360 以当前模态窗口限定输入接收者，不把底层按钮统一改为灰态。
+        scene.begin_modal();
+        if matches!(modal, Modal::Name) {
+            // 4404E8/440506 的预载 0/1 分别为 SelectCharacter/CreateCharacter；B16783 使用预载 1 的 21 帧。
+            layout::image(
+                scene,
+                assets,
+                "name-dialog",
+                "interface/createcharacter.img",
+                21,
+                [221, 295],
+            )?;
+            let id = scene.add_control(
+                Control::new(
+                    "character-name",
+                    [235, 322],
+                    P::EditBox(EditBox {
+                        background: None,
+                        size: [183, 14],
+                        max_units: 12,
+                        text_width_limit: 183,
+                        string_id: 0,
+                    }),
+                )?,
+                assets,
+            )?;
+            scene.set_text(id, "", font)?;
+            scene.focus(Some(id))?;
+            let ok =
+                layout::numbered_button(scene, assets, font, "dialog-ok", 21400, [263, 341], 12)?;
+            let cancel = layout::numbered_button(
+                scene,
+                assets,
+                font,
+                "dialog-cancel",
+                21401,
+                [324, 341],
+                12,
+            )?;
+            scene.set_disabled(ok, self.state.pending)?;
+            scene.set_disabled(cancel, self.state.pending)?;
+            return Ok(());
+        }
+        if let Modal::Notice { message } = modal {
+            return crate::dialog::message(scene, assets, font, message);
+        }
+        layout::panel(
+            scene,
+            assets,
+            "dialog",
+            [183, 170, 274, 140],
+            layout::COMMON,
+            0,
+        )?;
+        let message = assets
+            .strings
+            .get(&917)
+            .context("delete confirmation missing")?
+            .clone();
+        for (index, line) in layout::lines(font, &message, 246)?
+            .iter()
+            .take(3)
+            .enumerate()
+        {
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("dialog-message-{index}"),
+                line,
+                [198, 186 + index as i32 * 14, 246, 14],
+                YELLOW,
+            )?;
+        }
+        if !matches!(modal, Modal::Notice { .. }) {
+            let id = scene.add_control(
+                Control::new(
+                    "character-name",
+                    [204, 235],
+                    P::EditBox(EditBox {
+                        background: None,
+                        size: [224, 17],
+                        max_units: 12,
+                        text_width_limit: 224,
+                        string_id: 0,
+                    }),
+                )?,
+                assets,
+            )?;
+            scene.set_edit_skin(
+                id,
+                Some(EditSkin {
+                    path: layout::COMMON.into(),
+                    frames: [63, 64, 65],
+                }),
+                assets,
+            )?;
+            scene.set_text(id, "", font)?;
+            scene.focus(Some(id))?;
+        }
+        let ok = layout::numbered_button(scene, assets, font, "dialog-ok", 21400, [225, 278], 90)?;
+        scene.set_disabled(ok, self.state.pending)?;
+        if !matches!(modal, Modal::Notice { .. }) {
+            let cancel = layout::numbered_button(
+                scene,
+                assets,
+                font,
+                "dialog-cancel",
+                21401,
+                [323, 278],
+                90,
+            )?;
+            scene.set_disabled(cancel, self.state.pending)?;
+        }
+        Ok(())
+    }
+    /// 重建页面时统一销毁旧焦点、输入法预编辑、命中和动画实例。
+    pub fn rebuild(&mut self, assets: &mut Assets, font: &mut Font) -> Result<Scene> {
+        let mut scene = if self.state.page == Page::Town {
+            let character = self
+                .state
+                .selected
+                .and_then(|index| self.state.characters.get(index))
+                .context("selected town character missing")?;
+            self.town
+                .as_ref()
+                .context("town scene missing")?
+                .scene_with_character(assets, font, character)?
+        } else {
+            Self::empty(assets)?
+        };
+        match self.state.page {
+            Page::Select => self.selection(&mut scene, assets, font)?,
+            Page::Create => self.creation(&mut scene, assets, font)?,
+            Page::Town => {}
+        }
+        self.modal(&mut scene, assets, font)?;
+        self.lights(&mut scene)?;
+        scene.drain_events();
+        self.dirty = false;
+        Ok(scene)
+    }
+    /// 按 B11B00 的六秒往返周期同步两条原始光束，不为页面写入新的 ANI。
+    fn lights(&self, scene: &mut Scene) -> Result<()> {
+        if self.state.page == Page::Town {
+            self.town
+                .as_ref()
+                .context("town scene missing")?
+                .update_character(scene)?;
+        }
+        if self.state.page == Page::Select {
+            let phase = crate::animation::triangle_phase(scene.elapsed_ms, 3000)? as i32;
+            for (name, x, dx, alpha, da) in [
+                ("selection-light-1", 270, 13, 128, 54),
+                ("selection-light-2", 290, -13, 182, 73),
+            ] {
+                let id = scene.find(name)?;
+                scene.set_position(id, [(x * 3000 + dx * phase) / 3000, 0])?;
+                scene.set_alpha(id, (alpha + da * phase / 3000) as u8)?;
+            }
+        }
+        Ok(())
+    }
+    /// 将命名输入交给同一服务端请求队列，等待期间禁止重复提交。
+    fn submit(&mut self, scene: &Scene) -> Result<()> {
+        if self.state.pending {
+            return Ok(());
+        }
+        let name = scene
+            .state(scene.find("character-name")?)?
+            .editor
+            .as_ref()
+            .context("name editor missing")?
+            .text
+            .clone();
+        if dnf_protocol::name_bytes(&name).is_err() {
+            self.error = Some(683);
+            return Ok(());
+        }
+        if self.names.check(&name).is_err() {
+            self.error = Some(683);
+            return Ok(());
+        }
+        let request = match self.state.modal {
+            Some(Modal::Name) => Request::Create(name),
+            Some(Modal::Delete) => {
+                let index = self.state.selected.context("no selected character")?;
+                if self.state.characters[index].name != name {
+                    self.error = Some(835);
+                    return Ok(());
+                }
+                Request::Delete(index as u8, name)
+            }
+            _ => return Ok(()),
+        };
+        self.send(request)
+    }
+    /// 请求只发送至认证会话，离线验证不会伪造创建成功。
+    fn send(&mut self, request: Request) -> Result<()> {
+        if let Some(network) = &self.network {
+            network
+                .requests
+                .send(request)
+                .context("network worker stopped")?;
+            self.state.pending = true;
+        } else {
+            self.error = Some(147);
+        }
+        self.dirty = true;
+        Ok(())
+    }
+    /// 确认仅关闭当前通知，不在按钮动作中发起连接或重新弹回相同错误。
+    fn acknowledge(&mut self) {
+        self.state.modal = None;
+        self.dirty = true;
+    }
+    /// 在离屏与窗口模式共用的输入事件处理器中推进页面状态。
+    fn events(&mut self, scene: &Scene, events: Vec<crate::scene::UiEvent>) -> Result<()> {
+        for event in events {
+            if let EventKind::ValueChanged(value) = event.kind {
+                if event.name == "roster-scroll" {
+                    self.state.scroll = value.max(0) as usize;
+                    self.dirty = true;
+                }
+                if event.name == "description-scroll" {
+                    self.state.description_scroll = value.max(0) as usize;
+                    self.dirty = true;
+                }
+            }
+            if matches!(event.kind, EventKind::Submitted(_)) && self.state.modal.is_some() {
+                self.submit(scene)?;
+            }
+            if !matches!(event.kind, EventKind::Clicked) {
+                continue;
+            }
+            if self.state.modal.is_some() {
+                match event.name.as_str() {
+                    "dialog-cancel" | "dialog-close" => {
+                        self.state.modal = None;
+                        self.dirty = true;
+                    }
+                    "dialog-ok" => {
+                        if matches!(self.state.modal, Some(Modal::Notice { .. })) {
+                            self.acknowledge();
+                        } else {
+                            self.submit(scene)?;
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            match event.name.as_str() {
+                "create-character" => {
+                    self.state.page = Page::Create;
+                    self.state.description_scroll = 0;
+                    self.dirty = true;
+                }
+                "confirm-job" => {
+                    self.state.modal = Some(Modal::Name);
+                    self.dirty = true;
+                }
+                "back" => {
+                    self.state.page = Page::Select;
+                    self.dirty = true;
+                }
+                "delete-character" => {
+                    self.state.modal = Some(Modal::Delete);
+                    self.dirty = true;
+                }
+                "quit" => self.state.close_requested = true,
+                "enter-game" => {
+                    if let Some(index) = self.state.selected {
+                        self.send(Request::Select(index as u8))?;
+                    }
+                }
+                name if name.starts_with("character-") => {
+                    let index = name[10..].parse::<usize>()?;
+                    if index < self.state.characters.len() {
+                        self.state.selected = Some(index);
+                        self.dirty = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    /// 等待异步响应供 Python 回放使用，不操作任何桌面窗口。
+    pub fn wait_pending(
+        &mut self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+    ) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while self.state.pending {
+            ensure!(Instant::now() < deadline, "character request timed out");
+            self.update(scene, assets, font)?;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+    /// 将页面状态及公共控件报告导出给独立 Python 验证。
+    pub fn inspect(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+    ) -> Result<serde_json::Value> {
+        Ok(
+            serde_json::json!({"flow":self.state,"town":self.town,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?}),
+        )
+    }
+}
+
+impl Controller for CharacterFlow {
+    /// 城镇方向输入使用完整的按下和松开；选角页面继续消费原单次命名键。
+    fn key_state(&mut self, key: &str, down: bool) -> bool {
+        if self.state.page != Page::Town {
+            return false;
+        }
+        self.town
+            .as_mut()
+            .is_some_and(|town| town.key_state(key, down))
+    }
+    /// 城镇接收物理键名，防止 NumLock 或键盘布局把其它位置键误当作原方向扫描码。
+    fn physical_key_state(&mut self, key: &str, down: bool) -> Option<bool> {
+        (self.state.page == Page::Town).then(|| self.key_state(key, down))
+    }
+    /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
+    fn window_focus(&mut self, focused: bool) {
+        if !focused && let Some(town) = &mut self.town {
+            town.clear_input();
+        }
+    }
+    /// 页面方向键、回车和返回键与离屏回放使用同一入口。
+    fn key(&mut self, key: &str, scene: &mut Scene, _font: &mut Font) -> Result<bool> {
+        if self.state.pending {
+            return Ok(false);
+        }
+        if matches!(key, "Enter" | "Escape") && scene.is_composing() {
+            return Ok(false);
+        }
+        if key == "Escape" {
+            if self.state.modal.is_some() {
+                self.state.modal = None;
+            } else if self.state.page == Page::Create {
+                self.state.page = Page::Select;
+            } else if self.state.character_session.is_some() {
+                self.send(Request::Return)?;
+            } else {
+                return Ok(false);
+            }
+            self.dirty = true;
+            return Ok(true);
+        }
+        if key == "Enter" {
+            if self.state.modal.is_some() {
+                if matches!(self.state.modal, Some(Modal::Notice { .. })) {
+                    self.acknowledge();
+                } else {
+                    self.submit(scene)?;
+                }
+            } else if self.state.page == Page::Select && self.state.character_session.is_none() {
+                if let Some(index) = self.state.selected {
+                    self.send(Request::Select(index as u8))?;
+                }
+            } else if self.state.page == Page::Create {
+                self.state.modal = Some(Modal::Name);
+                self.dirty = true;
+            }
+            return Ok(true);
+        }
+        if self.state.page == Page::Select
+            && self.state.modal.is_none()
+            && !self.state.characters.is_empty()
+        {
+            let step = match key {
+                "ArrowLeft" => -1,
+                "ArrowRight" => 1,
+                "ArrowUp" => -4,
+                "ArrowDown" => 4,
+                _ => return Ok(false),
+            };
+            let selected = (self.state.selected.unwrap_or(0) as i32 + step)
+                .clamp(0, self.state.characters.len() as i32 - 1)
+                as usize;
+            self.state.selected = Some(selected);
+            let row = selected / 4;
+            if row < self.state.scroll {
+                self.state.scroll = row;
+            } else if row > self.state.scroll + 1 {
+                self.state.scroll = row - 1;
+            }
+            self.dirty = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+    /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
+    fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
+        let events = scene.drain_events();
+        self.events(scene, events)?;
+        let responses: Vec<_> = self
+            .network
+            .as_ref()
+            .map(|n| n.responses.try_iter().collect())
+            .unwrap_or_default();
+        for response in responses {
+            self.state.pending = false;
+            match response {
+                Response::Connected(roster) | Response::Roster(roster) => {
+                    let selected_name = self
+                        .state
+                        .selected
+                        .and_then(|index| self.state.characters.get(index))
+                        .map(|c| c.name.clone());
+                    self.state.characters = roster;
+                    self.state.connected = true;
+                    self.state.page = Page::Select;
+                    self.state.modal = None;
+                    self.state.selected = selected_name
+                        .and_then(|name| self.state.characters.iter().position(|c| c.name == name))
+                        .or_else(|| (!self.state.characters.is_empty()).then_some(0));
+                    self.state.scroll = self.state.selected.unwrap_or(0) / 4;
+                    self.state.scroll = self.state.scroll.min(2);
+                    self.state.character_session = None;
+                    self.town = None;
+                }
+                Response::Selected(body) => {
+                    let selection = dnf_protocol::town::Selection::parse(&body)?;
+                    if !self.town_assets_mounted {
+                        assets.mount("town-resources.json")?;
+                        assets.mount("town-object-resources.json")?;
+                        assets.mount("town-player-resources.json")?;
+                        self.town_assets_mounted = true;
+                    }
+                    let mut town =
+                        crate::town::TownScene::load(assets, selection.town, selection.actor_id)?;
+                    let character = self
+                        .state
+                        .selected
+                        .and_then(|index| self.state.characters.get(index))
+                        .context("selected character missing")?;
+                    town.prepare_player(assets, character)?;
+                    let entry = town.entry.clone();
+                    self.town = Some(town);
+                    self.state.character_session = Some(body);
+                    self.state.modal = None;
+                    self.send(Request::EnterTown(entry))?;
+                }
+                Response::Entered(entry) => {
+                    ensure!(
+                        self.town.as_ref().is_some_and(|town| town.entry == entry),
+                        "unexpected town entry"
+                    );
+                    self.state.page = Page::Town;
+                }
+                Response::Failed(id) => {
+                    self.state.modal = Some(Modal::Notice {
+                        message: assets
+                            .strings
+                            .get(&id)
+                            .context("failure string missing")?
+                            .clone(),
+                    })
+                }
+                Response::Disconnected(id) => {
+                    self.state.connected = false;
+                    self.network = None;
+                    self.state.character_session = None;
+                    self.state.page = Page::Select;
+                    self.town = None;
+                    self.state.modal = Some(Modal::Notice {
+                        message: assets
+                            .strings
+                            .get(&id)
+                            .context("connection string missing")?
+                            .clone(),
+                    });
+                }
+            }
+            self.dirty = true;
+        }
+        if let Some(id) = self.error.take() {
+            self.state.modal = Some(Modal::Notice {
+                message: assets
+                    .strings
+                    .get(&id)
+                    .context("validation string missing")?
+                    .clone(),
+            });
+            self.dirty = true;
+        }
+        if self.state.page == Page::Town
+            && let Some(town) = &mut self.town
+        {
+            if scene.path == town.map_path {
+                self.dirty |= town.advance_player(
+                    scene.elapsed_ms,
+                    self.state.modal.is_none() && !self.state.pending,
+                )?;
+            }
+            if let Some(update) = town.pending_position()?
+                && let Some(network) = &self.network
+            {
+                network
+                    .requests
+                    .send(Request::MoveTown(update))
+                    .context("town network worker stopped")?;
+                town.position_submitted();
+            }
+        }
+        if self.dirty {
+            let mut next = self.rebuild(assets, font)?;
+            // 地图切换创建新对象，不能沿用选角预览或上一次入场的 Rest 播放进度。
+            if next.path == scene.path {
+                next.inherit_animations(scene);
+            }
+            *scene = next;
+        }
+        self.lights(scene)?;
+        Ok(self.state.close_requested)
+    }
+}
+
+/// 分派角色窗口与确定性自动化入口，服务端凭据只通过环境读取。
+pub fn run_cli(args: &[String]) -> Result<()> {
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+    let mut root = PathBuf::from("dnf-client");
+    let mut server = dnf_protocol::DEFAULT_SERVER.to_owned();
+    let mut account = "test".to_owned();
+    let mut password_env = "DNF_PASSWORD".to_owned();
+    let mut offline = false;
+    let mut create = false;
+    let mut screenshot = None;
+    let mut events = None;
+    let mut inspect = false;
+    let mut smoke = false;
+    let mut at = 0;
+    while at < args.len() {
+        match args[at].as_str() {
+            "--characters" => {}
+            "--offline" => offline = true,
+            "--inspect" => inspect = true,
+            "--window-smoke" => smoke = true,
+            "--assets" | "--server" | "--account" | "--password-env" | "--character-page"
+            | "--screenshot" | "--events" => {
+                let value = args.get(at + 1).context("missing character option value")?;
+                match args[at].as_str() {
+                    "--assets" => root = value.into(),
+                    "--server" => server = value.clone(),
+                    "--account" => account = value.clone(),
+                    "--password-env" => password_env = value.clone(),
+                    "--character-page" => {
+                        ensure!(
+                            matches!(value.as_str(), "select" | "create"),
+                            "unknown character page"
+                        );
+                        create = value == "create";
+                    }
+                    "--screenshot" => screenshot = Some(PathBuf::from(value)),
+                    _ => events = Some(PathBuf::from(value)),
+                }
+                at += 1;
+            }
+            "--help" => {
+                println!(
+                    "dnf-client --characters [--server 127.0.0.1:18002] [--account test] [--password-env DNF_PASSWORD] [--offline] [--character-page select|create] [--events file.json] [--screenshot new.png | --inspect | --window-smoke]"
+                );
+                return Ok(());
+            }
+            value => anyhow::bail!("unknown character option {value}"),
+        }
+        at += 1;
+    }
+    ensure!(
+        usize::from(inspect) + usize::from(smoke) + usize::from(screenshot.is_some()) <= 1,
+        "choose one output mode"
+    );
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let connection = (!offline).then(|| {
+        (
+            server,
+            account,
+            std::env::var(password_env).unwrap_or_else(|_| "test".into()),
+        )
+    });
+    let mut flow = CharacterFlow::new(&mut assets, &mut font, connection)?;
+    if create {
+        flow.state.page = Page::Create;
+    }
+    let mut scene = flow.rebuild(&mut assets, &mut font)?;
+    let mut checkpoints = BTreeMap::new();
+    if let Some(path) = events {
+        let commands: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(path)?)?;
+        for command in commands {
+            scene.render(&mut assets, &mut font, &mut canvas)?;
+            match command["type"]
+                .as_str()
+                .context("character event type missing")?
+            {
+                "wait_server" => flow.wait_pending(&mut scene, &mut assets, &mut font)?,
+                "click" => {
+                    let id = scene.find(
+                        command["control"]
+                            .as_str()
+                            .context("click control missing")?,
+                    )?;
+                    let report = scene.render(&mut assets, &mut font, &mut canvas)?;
+                    if let Some(hit) = report.hits.iter().find(|hit| hit.control == id.index()) {
+                        scene.pointer_move(
+                            Some([hit.rect[0] + hit.rect[2] / 2, hit.rect[1] + hit.rect[3] / 2]),
+                            &mut font,
+                        )?;
+                        scene.mouse(true, &mut font)?;
+                        scene.mouse(false, &mut font)?;
+                    }
+                }
+                "key" => {
+                    let key = command["key"].as_str().context("key missing")?;
+                    if !flow.key(key, &mut scene, &mut font)? {
+                        crate::replay::execute(
+                            &mut scene,
+                            &mut assets,
+                            &mut font,
+                            &mut canvas,
+                            &[command],
+                        )?;
+                    }
+                }
+                "key_state" => {
+                    flow.key_state(
+                        command["key"].as_str().context("key missing")?,
+                        command["down"].as_bool().context("key down missing")?,
+                    );
+                }
+                "physical_key_state" => {
+                    flow.physical_key_state(
+                        command["key"].as_str().context("physical key missing")?,
+                        command["down"]
+                            .as_bool()
+                            .context("physical key down missing")?,
+                    );
+                }
+                "window_focus" => {
+                    let focused = command["value"].as_bool().context("focus value missing")?;
+                    flow.window_focus(focused);
+                    scene.window_focus(focused);
+                }
+                "checkpoint" => {
+                    checkpoints.insert(
+                        command["name"]
+                            .as_str()
+                            .context("checkpoint name missing")?
+                            .to_owned(),
+                        flow.inspect(&mut scene, &mut assets, &mut font, &mut canvas)?,
+                    );
+                }
+                _ => {
+                    crate::replay::execute(
+                        &mut scene,
+                        &mut assets,
+                        &mut font,
+                        &mut canvas,
+                        &[command],
+                    )?;
+                }
+            }
+            flow.update(&mut scene, &mut assets, &mut font)?;
+        }
+    }
+    if inspect || screenshot.is_some() {
+        let mut report = flow.inspect(&mut scene, &mut assets, &mut font, &mut canvas)?;
+        report["checkpoints"] = serde_json::to_value(checkpoints)?;
+        if let Some(path) = screenshot {
+            canvas.save(Path::new(&path))?;
+        }
+        serde_json::to_writer_pretty(std::io::stdout(), &report)?;
+        return Ok(());
+    }
+    crate::window::open_controlled(
+        assets,
+        font,
+        scene,
+        canvas,
+        smoke,
+        None,
+        Some(Box::new(flow)),
+    )?;
+    Ok(())
+}

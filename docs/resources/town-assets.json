@@ -1,0 +1,159 @@
+{
+  "entry": {
+    "town": 1,
+    "area": 1,
+    "town_path": "town/elvengard.twn",
+    "map_path": "map/elvengard/gate.map"
+  },
+  "images": [
+    "sprite/interface/base.img",
+    "sprite/map/gateback.img",
+    "sprite/map/gatelight1.img",
+    "sprite/map/gateoutlight.img",
+    "sprite/map/gatepillar.img",
+    "sprite/map/gatepillarlight.img",
+    "sprite/map/hendonmyre/guildagitentranceclose.img"
+  ],
+  "scripts": [
+    {
+      "path": "town/town.lst",
+      "sha256": "41c8dd6a3cedf6251f14f6af3445bf6389bc2038e7ea0d82e6757fbafc6f6b90",
+      "bytes": 153
+    },
+    {
+      "path": "town/elvengard.twn",
+      "sha256": "85420b0b6d7d2f72ef62af5790bff1daff7c25e879eb6a1b9afa7e6640121991",
+      "bytes": 633
+    },
+    {
+      "path": "map/elvengard/gate.map",
+      "sha256": "9af49ef43cf4869c408749ff6c6a765d3a19f11a7e094662d4070170b0a32817",
+      "bytes": 1076
+    },
+    {
+      "path": "map/elvengard/tile/dummy.til",
+      "sha256": "0cc41658dabd4968b35aba73e7bb0bb979c50c8103b4e9c8fb555544f5020a0e",
+      "bytes": 1289
+    },
+    {
+      "path": "map/elvengard/animation/gatepillar.ani",
+      "sha256": "c53777316ebcc5e1de9e2c2edd1a5da8c25ea0f38fcf5be2ff6d2dbbcb8b94d6",
+      "bytes": 53
+    },
+    {
+      "path": "map/elvengard/animation/gatepillarlight.ani",
+      "sha256": "f1923c7511c2ea46f6162696ef74ed84c4bdae36798d576afc5dc91ddcfa42ba",
+      "bytes": 132
+    },
+    {
+      "path": "map/elvengard/animation/gatelight1.ani",
+      "sha256": "36c4b2fce9acfd3243866d626838d7ff19a0c9da4de34f75f3578d1f4372cad9",
+      "bytes": 130
+    },
+    {
+      "path": "map/elvengard/animation/gateback.ani",
+      "sha256": "1d5308e56a97d68b43fc5174cb94876c4e7e474b4c461c11a552ea09333e1c07",
+      "bytes": 51
+    },
+    {
+      "path": "map/elvengard/animation/gateoutlight.ani",
+      "sha256": "0790b507e457558bc1eeac9c6294a1277601b1b065af36f41bdf0d67dbf4ff14",
+      "bytes": 129
+    },
+    {
+      "path": "passiveobject/passiveobject.lst",
+      "sha256": "d861ac63a39c4f70e856d68c93f2764a0f2b5804cab799cfb515e1946e93d826",
+      "bytes": 109478
+    },
+    {
+      "path": "passiveobject/mapobject/pathgate/guildagit/guildagitentrance.obj",
+      "sha256": "8f0983f0b45bce089a59910bb2a323a5831f40978334f965b4cfa80e9e5052c4",
+      "bytes": 278
+    },
+    {
+      "path": "passiveobject/mapobject/pathgate/guildagit/animation/guildagitrightgate.ani",
+      "sha256": "4e7237af80208ee07e59f9f008ab03536790ca0f9fbc512d3e6e0dd9e4c86716",
+      "bytes": 76
+    },
+    {
+      "path": "passiveobject/mapobject/pathgate/guildagit/animation/guildagitrightclosedoor.ani",
+      "sha256": "212b2f1f3d1758be47cb3ac6bbefe9cd4038d6b7583c1c925a8fea55dcf45f02",
+      "bytes": 76
+    }
+  ],
+  "packages": [
+    {
+      "source": "ImagePacks2/sprite_map.NPK",
+      "output": "ImagePacks2/town_sprite_map.npk",
+      "source_sha256": "9f2db3ba071f2cfe9708572227220e2afb084cb3f4ec2ad0015c207acd79396f",
+      "sha256": "8597c875440d9809f6fda0f6131421bc10320aabbed20b9008113238bec33804",
+      "entries": [
+        {
+          "index": 0,
+          "path": "sprite/map/gateback.img",
+          "offset": 1372,
+          "bytes": 82546,
+          "sha256": "ac16772be5ed91a296b69697852cd8a315f2bd8b25cf87d11ddfc1e05b3f71c5"
+        },
+        {
+          "index": 1,
+          "path": "sprite/map/gatelight1.img",
+          "offset": 83918,
+          "bytes": 245189,
+          "sha256": "9eba8cb470afb87f107e3e48d8926812ea876e69f2f1e25938cc8418b2b43cd6"
+        },
+        {
+          "index": 2,
+          "path": "sprite/map/gateoutlight.img",
+          "offset": 329107,
+          "bytes": 22308,
+          "sha256": "7aea215bb80a4f16ced0a921359fd98bfc7d3f86b08e00195c8d98aa3abef554"
+        },
+        {
+          "index": 3,
+          "path": "sprite/map/gatepillar.img",
+          "offset": 351415,
+          "bytes": 1353,
+          "sha256": "d3cc5eec0e3b0ca02c7c37d185290356f0e21f05d39f665167e2fd51d051c1dd"
+        },
+        {
+          "index": 4,
+          "path": "sprite/map/gatepillarlight.img",
+          "offset": 352768,
+          "bytes": 16121,
+          "sha256": "4624810014305cd4e837225b28776f135afe3cc500b7aa7eb2248c69b5e827a9"
+        }
+      ]
+    },
+    {
+      "source": "ImagePacks2/sprite_map_hendonmyre.NPK",
+      "output": "ImagePacks2/town_object_sprite_map_hendonmyre.npk",
+      "source_sha256": "0f6108f8ed7032e2c8347fb18b7941aae9af74ad799557e11c763b2088a43812",
+      "sha256": "61ddc354094e2aa2f029a3401d9c0a800be1d28fd0d046c533e56f1b80aacb8c",
+      "entries": [
+        {
+          "index": 0,
+          "path": "sprite/map/hendonmyre/guildagitentranceclose.img",
+          "offset": 316,
+          "bytes": 16924,
+          "sha256": "6141ae2d0f5d0ad845359325aa12b35d1f9c6023620e961ab47e43e0c065d8e0"
+        }
+      ]
+    },
+    {
+      "source": "ImagePacks2/sprite_interface1.NPK",
+      "output": "ImagePacks2/town_player_sprite_interface1.npk",
+      "source_sha256": "c2d65045de63e82f65921ff0a162397c5b0b488749024c00acde70cb1e518555",
+      "sha256": "59bb548a035387dd8da327a1a9ce023c931c4ad94eaed33d570cfeb3bea5d33c",
+      "entries": [
+        {
+          "index": 0,
+          "path": "sprite/interface/base.img",
+          "offset": 316,
+          "bytes": 127633,
+          "sha256": "5e6a3534fe754814dc7c8bf56f9f454d475778a3d09a432f3dfa1bff2b72ed9e"
+        }
+      ]
+    }
+  ]
+}

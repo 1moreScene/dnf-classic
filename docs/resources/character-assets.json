@@ -1,0 +1,458 @@
+{
+  "schema_version": 1,
+  "manifests": {
+    "character-resources.json": {
+      "schema_version": 1,
+      "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+      "packages": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "output": "ImagePacks2/characters_sprite_interface.npk",
+          "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+          "sha256": "e0d6719e752b795872e067d1ae7bb3b31aa1663bef90e3549415bf0363929bdd",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/interface/selectcharacter.img",
+              "offset": 316,
+              "bytes": 65518,
+              "sha256": "baa51e7cc9f91b5d6296191f780c0b1af438cfcc241a8cb58217933fa72e15e5"
+            }
+          ]
+        },
+        {
+          "source": "ImagePacks2/sprite_interface1.NPK",
+          "output": "ImagePacks2/characters_sprite_interface1.npk",
+          "source_sha256": "c2d65045de63e82f65921ff0a162397c5b0b488749024c00acde70cb1e518555",
+          "sha256": "6469f4c6c06861741bfbc0846c7170f0be7ae06d7312f30f45474d7fb880409e",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/interface/newcreatecharacter.img",
+              "offset": 580,
+              "bytes": 2844701,
+              "sha256": "4ca503eeb28b31d81a74792301b12b13a12487485d732cfeaca6bbcf4073aee2"
+            },
+            {
+              "index": 1,
+              "path": "sprite/interface/newselectcharacter.img",
+              "offset": 2845281,
+              "bytes": 152338,
+              "sha256": "73a59263c0e10045706515f5b4cdfaa661d9f6b9ddc46eed419a141a56bbdafd"
+            }
+          ]
+        }
+      ],
+      "files": [
+        {
+          "path": "Strings/etc.txt",
+          "sha256": "81277eda6eb4863a0ab59bf7fc5c414b2cffaeac1b932d00e749f44690fc2b99",
+          "encoding": "gbk"
+        },
+        {
+          "path": "Strings/character.txt",
+          "sha256": "15b3f98d1efe4eff3f495ea989f2dbcee866c9a60fd8a16c0c2405757d1d8256",
+          "encoding": "gbk"
+        }
+      ],
+      "image_candidates": {
+        "sprite/interface/newcreatecharacter.img": [
+          {
+            "source": "ImagePacks2/sprite_interface.NPK",
+            "sha256": "4ca503eeb28b31d81a74792301b12b13a12487485d732cfeaca6bbcf4073aee2"
+          },
+          {
+            "source": "ImagePacks2/sprite_interface1.NPK",
+            "sha256": "4ca503eeb28b31d81a74792301b12b13a12487485d732cfeaca6bbcf4073aee2"
+          }
+        ],
+        "sprite/interface/newselectcharacter.img": [
+          {
+            "source": "ImagePacks2/sprite_interface.NPK",
+            "sha256": "a2b952fd88f0daa6915985cce155279b73761a48f6fe02a86a9478cf064aa5a3"
+          },
+          {
+            "source": "ImagePacks2/sprite_interface1.NPK",
+            "sha256": "73a59263c0e10045706515f5b4cdfaa661d9f6b9ddc46eed419a141a56bbdafd"
+          }
+        ],
+        "sprite/interface/selectcharacter.img": [
+          {
+            "source": "ImagePacks2/sprite_interface.NPK",
+            "sha256": "baa51e7cc9f91b5d6296191f780c0b1af438cfcc241a8cb58217933fa72e15e5"
+          }
+        ]
+      }
+    },
+    "appearance-resources.json": {
+      "schema_version": 1,
+      "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+      "packages": [
+        {
+          "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_coat.NPK",
+          "output": "ImagePacks2/appearance_sprite_character_swordman_equipment_avatar_coat.npk",
+          "source_sha256": "974a308cf30d197556f6ffc95687ef4290dab1dcb58f6e450dd06c96713360e2",
+          "sha256": "a8db167c74a0c3703a0458593fba9894fad51f0d56c293450a34f8d6d68f306a",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/character/swordman/equipment/avatar/coat/sm_coat0000a.img",
+              "offset": 316,
+              "bytes": 57435,
+              "sha256": "f92dad5454a1636dffe640607bdce6df56bd011a55220886514b4fb7ea6cc993"
+            }
+          ]
+        },
+        {
+          "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_hair.NPK",
+          "output": "ImagePacks2/appearance_sprite_character_swordman_equipment_avatar_hair.npk",
+          "source_sha256": "22cf1ec3ef77e7580f5e841b677f99bcc9de6609610aa3ae4c8db3af5a148a52",
+          "sha256": "da21b66542e395d09485d57d656d5c0121933413327e8061d59b13d44e2caff0",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/character/swordman/equipment/avatar/hair/sm_hair0000a.img",
+              "offset": 316,
+              "bytes": 31888,
+              "sha256": "abd6dcae4fe4b182aa54ba917a2930f51bd0570df28413ff038705769f9e529f"
+            }
+          ]
+        },
+        {
+          "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_pants.NPK",
+          "output": "ImagePacks2/appearance_sprite_character_swordman_equipment_avatar_pants.npk",
+          "source_sha256": "85b3acb4b7f36363982cd3810c822ef8e845e94dfc8ee9b021fd9b34f3df7129",
+          "sha256": "7a98edece3e84be622682c0ea0ca0046440f55da824dbe601c72a187845920e5",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/character/swordman/equipment/avatar/pants/sm_pants0000a.img",
+              "offset": 580,
+              "bytes": 10243,
+              "sha256": "b6f6ce7c65cd159a80657850eb3e9161fbfb3d26fead78050ff2d85e63086c33"
+            },
+            {
+              "index": 1,
+              "path": "sprite/character/swordman/equipment/avatar/pants/sm_pants0000b.img",
+              "offset": 10823,
+              "bytes": 190967,
+              "sha256": "aaf581414414073be7e4707224789855059195283e57b03827cc0d0eb469cc3b"
+            }
+          ]
+        },
+        {
+          "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_shoes.NPK",
+          "output": "ImagePacks2/appearance_sprite_character_swordman_equipment_avatar_shoes.npk",
+          "source_sha256": "839bd173715d27121c00454393b17fa40e2f74db8aac0826834f79e535fb1751",
+          "sha256": "7348216acfd69017bbce4c172f298584d4635b02caa0b890596e409d16f3bfb9",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/character/swordman/equipment/avatar/shoes/sm_shoes0000a.img",
+              "offset": 580,
+              "bytes": 9120,
+              "sha256": "a940cd398fa7ff198c27bc13d56acf9059bbe182931ccfccc28ded1caa923531"
+            },
+            {
+              "index": 1,
+              "path": "sprite/character/swordman/equipment/avatar/shoes/sm_shoes0000b.img",
+              "offset": 9700,
+              "bytes": 72046,
+              "sha256": "097b2e289948f862b128c0c090000d340c269789f9749d7561a19396b06b5fe6"
+            }
+          ]
+        },
+        {
+          "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_skin.NPK",
+          "output": "ImagePacks2/appearance_sprite_character_swordman_equipment_avatar_skin.npk",
+          "source_sha256": "233669502223e346dc2a9fb6ab2fe79dd4c48008a21f8820b9909891a912e82b",
+          "sha256": "ace6f9fac1c40ae8627a8daa69c58e31bbe8906ff71dd952961be14bd93e18fa",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/character/swordman/equipment/avatar/skin/sm_body0000.img",
+              "offset": 316,
+              "bytes": 306694,
+              "sha256": "4b63e6aa8d66af08fc61e91015c844002b82c9692b785f975797de01caaf59e8"
+            }
+          ]
+        },
+        {
+          "source": "ImagePacks2/sprite_character_swordman_equipment_weapon_sswd.NPK",
+          "output": "ImagePacks2/appearance_sprite_character_swordman_equipment_weapon_sswd.npk",
+          "source_sha256": "1240cae7f93ad4f8d7ce51025d4a8ee19342774604a824f2ce03760b8cd57dea",
+          "sha256": "9c1681cab31644ca7f1ff6804a922fbe5e94d6b2f004b91ec4bdb0c51abc9a9e",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/character/swordman/equipment/weapon/sswd/sswd0000b.img",
+              "offset": 580,
+              "bytes": 34969,
+              "sha256": "f31af6998bb9849d6abbf3bdc3fd2588a09d8f5ace28d8dc4faaefcd35c0515e"
+            },
+            {
+              "index": 1,
+              "path": "sprite/character/swordman/equipment/weapon/sswd/sswd0000c.img",
+              "offset": 35549,
+              "bytes": 60304,
+              "sha256": "d66f18ffa4ffd05daaad2594baf5f9df8429425e146f392d0ee28bcc9a83eb18"
+            }
+          ]
+        }
+      ],
+      "files": [],
+      "image_candidates": {
+        "sprite/character/swordman/equipment/avatar/coat/sm_coat0000a.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_coat.NPK",
+            "sha256": "f92dad5454a1636dffe640607bdce6df56bd011a55220886514b4fb7ea6cc993"
+          }
+        ],
+        "sprite/character/swordman/equipment/avatar/hair/sm_hair0000a.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_hair.NPK",
+            "sha256": "abd6dcae4fe4b182aa54ba917a2930f51bd0570df28413ff038705769f9e529f"
+          }
+        ],
+        "sprite/character/swordman/equipment/avatar/pants/sm_pants0000a.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_pants.NPK",
+            "sha256": "b6f6ce7c65cd159a80657850eb3e9161fbfb3d26fead78050ff2d85e63086c33"
+          }
+        ],
+        "sprite/character/swordman/equipment/avatar/pants/sm_pants0000b.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_pants.NPK",
+            "sha256": "aaf581414414073be7e4707224789855059195283e57b03827cc0d0eb469cc3b"
+          }
+        ],
+        "sprite/character/swordman/equipment/avatar/shoes/sm_shoes0000a.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_shoes.NPK",
+            "sha256": "a940cd398fa7ff198c27bc13d56acf9059bbe182931ccfccc28ded1caa923531"
+          }
+        ],
+        "sprite/character/swordman/equipment/avatar/shoes/sm_shoes0000b.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_shoes.NPK",
+            "sha256": "097b2e289948f862b128c0c090000d340c269789f9749d7561a19396b06b5fe6"
+          }
+        ],
+        "sprite/character/swordman/equipment/avatar/skin/sm_body0000.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_avatar_skin.NPK",
+            "sha256": "4b63e6aa8d66af08fc61e91015c844002b82c9692b785f975797de01caaf59e8"
+          }
+        ],
+        "sprite/character/swordman/equipment/weapon/sswd/sswd0000b.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_weapon_sswd.NPK",
+            "sha256": "f31af6998bb9849d6abbf3bdc3fd2588a09d8f5ace28d8dc4faaefcd35c0515e"
+          }
+        ],
+        "sprite/character/swordman/equipment/weapon/sswd/sswd0000c.img": [
+          {
+            "source": "ImagePacks2/sprite_character_swordman_equipment_weapon_sswd.NPK",
+            "sha256": "d66f18ffa4ffd05daaad2594baf5f9df8429425e146f392d0ee28bcc9a83eb18"
+          }
+        ]
+      },
+      "scripts": [
+        {
+          "path": "character/character.lst",
+          "sha256": "da7d4e8b67347767c3c7055ae37933d47b68014466590b7d76d26d865ead4f0b",
+          "bytes": 148
+        },
+        {
+          "path": "character/swordman/swordman.chr",
+          "sha256": "0816b325d22c991b9a7faa0c795aeaefc13bcfe6c7ea62ec5783d00bffcc3db3",
+          "bytes": 12506
+        },
+        {
+          "path": "equipment/equipment.lst",
+          "sha256": "32303bfa816c9586fd6e037f963fa8d424f7eb60fd45e973550264cbffaa4520",
+          "bytes": 1465253
+        },
+        {
+          "path": "equipment/character/swordman/avatar/hair/ahair_default.equ",
+          "sha256": "a0f9bb066f82e53842ad80a30647cc65923d0441b780e7fe3a481e1c9932f1ef",
+          "bytes": 360
+        },
+        {
+          "path": "equipment/character/swordman.lay",
+          "sha256": "4eaffc4cd691269314b65fca936779f61a77998302251c1f1251f26a4047341f",
+          "bytes": 3321
+        },
+        {
+          "path": "equipment/character/swordman/avatar/coat/acoat_default.equ",
+          "sha256": "989fcd87a172e95798c5ab224feb90782e3988cf57efa4389529f8c80abff786",
+          "bytes": 360
+        },
+        {
+          "path": "equipment/character/swordman/avatar/pants/apants_default.equ",
+          "sha256": "fe62bc181794ec621c5748d3e8352227cf2bb4816e87df350297b14f1f3f9720",
+          "bytes": 445
+        },
+        {
+          "path": "equipment/character/swordman/avatar/shoes/ashoes_default.equ",
+          "sha256": "4609e23b09b69596291095da976fe1161ce5954db6205cfa90117b39c4990835",
+          "bytes": 445
+        },
+        {
+          "path": "equipment/character/swordman/avatar/skin/askin_default.equ",
+          "sha256": "2fbe276a7c75a4803f3ce7d3977c7342ae7b175298b5acb70720f3aaec641ed2",
+          "bytes": 264
+        },
+        {
+          "path": "equipment/character/swordman/weapon/ssword/sswd_damaged.equ",
+          "sha256": "d2c1bf337b9e6f9026b8ebec9d5487867671cb931027239a98fc885aa056d79f",
+          "bytes": 799
+        },
+        {
+          "path": "character/swordman/animation/rest.ani",
+          "sha256": "9757249b5111db3d0b3dbc25b5965e0d6db36bdcb2477bf92b7eda8c08b9af77",
+          "bytes": 261
+        },
+        {
+          "path": "equipment/character/swordman/avatar/hair/hair_a/rest.ani",
+          "sha256": "85a97c7a275b6a934e6de60d351bb69d35a14e85b3694cbc39bd3410a72d0979",
+          "bytes": 162
+        },
+        {
+          "path": "equipment/character/swordman/avatar/coat/coat_a/rest.ani",
+          "sha256": "56c1317631ed171b27000d350fa379e51b3c97c2f9b209d2af06a901317d228a",
+          "bytes": 162
+        },
+        {
+          "path": "equipment/character/swordman/avatar/pants/pants_a/rest.ani",
+          "sha256": "7aff9d0a921fe7a93f7ad3c634294e643bc01e4d24c09c9c69b5b9a2bf21f3b2",
+          "bytes": 164
+        },
+        {
+          "path": "equipment/character/swordman/avatar/pants/pants_b/rest.ani",
+          "sha256": "23dd26a8fdff7af531b92dffa6c41c3822bf001c9a30cbb1b82926acbefcae45",
+          "bytes": 164
+        },
+        {
+          "path": "equipment/character/swordman/avatar/shoes/shoes_a/rest.ani",
+          "sha256": "3b5d8dae962a8b3879272b5ac5059d16e80459863aceccfd244025bcfa119231",
+          "bytes": 164
+        },
+        {
+          "path": "equipment/character/swordman/avatar/shoes/shoes_b/rest.ani",
+          "sha256": "2ec8ec28ebbcbd47c38236c33fc0e880fa92d81e010b008cbd820ccb57b689ba",
+          "bytes": 164
+        },
+        {
+          "path": "equipment/character/swordman/weapon/ssword/sswdc/rest.ani",
+          "sha256": "f5cd59a7b09c8cabf36dcbc0bc03ca18a58a0ef7d98a90173ea6e56a94536f19",
+          "bytes": 159
+        },
+        {
+          "path": "equipment/character/swordman/weapon/ssword/sswdb/rest.ani",
+          "sha256": "c81ccb3a29aa026fd64c2581475ee2c45812f353a5df7f0f370bdeecd6131834",
+          "bytes": 159
+        }
+      ]
+    },
+    "character-dialog-resources.json": {
+      "schema_version": 1,
+      "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+      "packages": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "output": "ImagePacks2/character_dialog_sprite_interface.npk",
+          "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+          "sha256": "7ea13a349eb5a08dfa544db14f768e099117a082a6f0c7090729a8ce7ec8ef8f",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/interface/createcharacter.img",
+              "offset": 316,
+              "bytes": 220590,
+              "sha256": "2bbad270694e17fb1f3c447a8d6f1d5e1d0394d59798d0725a35e4d006f04453"
+            }
+          ]
+        }
+      ],
+      "files": [],
+      "image_candidates": {
+        "sprite/interface/createcharacter.img": [
+          {
+            "source": "ImagePacks2/sprite_interface.NPK",
+            "sha256": "2bbad270694e17fb1f3c447a8d6f1d5e1d0394d59798d0725a35e4d006f04453"
+          }
+        ]
+      },
+      "scripts": []
+    },
+    "character-effects-resources.json": {
+      "schema_version": 1,
+      "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+      "packages": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "output": "ImagePacks2/character_effects_sprite_interface.npk",
+          "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+          "sha256": "a501ca313a57f313da0ff2fdaead7470328cf1bbdb78480d18b7a4181f875a36",
+          "entries": [
+            {
+              "index": 0,
+              "path": "sprite/interface/selectcharactereffect.img",
+              "offset": 580,
+              "bytes": 4802,
+              "sha256": "540cdb3f29d443d2d507806fdea23a8ab3193e1c4131b7f67ef8cb10e62b5ca5"
+            },
+            {
+              "index": 1,
+              "path": "sprite/interface/selectcharactereffectanimation.img",
+              "offset": 5382,
+              "bytes": 31511,
+              "sha256": "88e826b6168d13be6b3d1d096a7ee716b734fcce902a17c9608e4546308565ef"
+            }
+          ]
+        }
+      ],
+      "files": [],
+      "image_candidates": {
+        "sprite/interface/selectcharactereffect.img": [
+          {
+            "source": "ImagePacks2/sprite_interface.NPK",
+            "sha256": "540cdb3f29d443d2d507806fdea23a8ab3193e1c4131b7f67ef8cb10e62b5ca5"
+          }
+        ],
+        "sprite/interface/selectcharactereffectanimation.img": [
+          {
+            "source": "ImagePacks2/sprite_interface.NPK",
+            "sha256": "88e826b6168d13be6b3d1d096a7ee716b734fcce902a17c9608e4546308565ef"
+          }
+        ]
+      },
+      "scripts": []
+    },
+    "character-language.json": {
+      "schema_version": 1,
+      "packages": [],
+      "files": [
+        {
+          "path": "native/ui-numbered-zh.str",
+          "sha256": "dc75986309fdc56842ceb183fb34debe475189cce1c741a868d09161ba6cd52e",
+          "encoding": "gbk"
+        }
+      ],
+      "source": {
+        "path": "Citris.dll",
+        "sha256": "786ed3eabc78401218dc83d20aa408fcba632b549e56cd857df611e2e9e19023",
+        "resource": [
+          10,
+          203,
+          1033
+        ],
+        "packed_sha256": "62782b53a8d9ea8a509c19578b6c04239a2ba37cc4d2bb2906169435a4293b13",
+        "packed_bytes": 78031,
+        "unpacked_bytes": 134857
+      },
+      "strings": 4285
+    }
+  }
+}

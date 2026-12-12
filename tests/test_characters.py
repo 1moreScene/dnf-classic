@@ -1,0 +1,318 @@
+"""用独立 Python 协议、SQLite 及像素读取器验证角色页面与真实 Rust 服务端。"""
+from __future__ import annotations
+import json
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes
+from test_ui_runtime import png
+from reference_characters import Reference, region
+
+ROOT=Path(__file__).resolve().parents[1]
+SERVER=Path(os.environ.get('DNF_TEST_SERVER',ROOT/'target/debug'/('dnf-server.exe' if os.name=='nt' else 'dnf-server')))
+CLIENT=Path(os.environ.get('DNF_TEST_CLIENT',ROOT/'target/debug'/('dnf-client.exe' if os.name=='nt' else 'dnf-client')))
+
+
+def key():
+    """按参考服务端静态表独立派生客户端零号会话密钥。"""
+    strings=[b'0214799992158780',b'1214670882044781',b'2214528773140782',b'3214398662149783',b'4214278552191784',b'5219178442142785',b'6214978332143986',b'7314078222145287',b'8204478112146708',b'9215878002147999',b'0214238552191784',b'8219148442132785',b'7214928332123986',b'6314018222115287',b'1204488112196708',b'2215898002167999']
+    offsets=[9,40,71,102,133,164,195,226,257,288,325,356,387,418,449,480]
+    additions=[5,2,4,2,0,7,2,6,3,2,2,0,7,2,6,3]
+    return bytes(((strings[o//32][o%32] if o%32<16 else 0)+a)&255 for o,a in zip(offsets,additions))
+
+
+def wire_string(text):
+    """独立构造中文客户端四字节长度字符串。"""
+    raw=text.encode('gbk')
+    return struct.pack('<I',len(raw))+raw
+
+
+class Peer:
+    """独立 Python 客户端，不调用 Rust 编解码器。"""
+    def __init__(self,address,login=True):
+        """连接测试实例并读取两个频道握手通知。"""
+        self.sock=socket.create_connection(address,timeout=5)
+        self.sock.settimeout(5)
+        self.sequence=0
+        assert self.receive()[:2]==(0,1)
+        assert self.receive()==(0,0,b'KRDNF60-LOCAL123')
+        if login:
+            self.send(0)
+            self.send(1,b'\0\0'+wire_string('test')+wire_string('test'))
+            assert self.receive()==(1,1,bytes([1,0,4,0,1,0,0,0,0,0,0,0,0,0,0]))
+
+    def exact(self,count):
+        """接收精确长度，EOF 与超时始终视为失败。"""
+        result=bytearray()
+        while len(result)<count:
+            chunk=self.sock.recv(count-len(result))
+            if not chunk:
+                raise EOFError('server disconnected')
+            result.extend(chunk)
+        return bytes(result)
+
+    def send(self,opcode,body=b''):
+        """采用 OpenSSL AES 实现发送原生十三字节头命令。"""
+        padded=body+bytes((-len(body))%16)
+        cipher=Cipher(algorithms.AES(key()),modes.ECB()).encryptor()
+        body=cipher.update(padded)+cipher.finalize()
+        raw=struct.pack('<BHIIH',1,opcode,13+len(body),0,self.sequence&65535)+body
+        self.sock.sendall(raw)
+        self.sequence+=1
+
+    def receive(self):
+        """独立核对服务端帧头、旋转异或和通知零尾部。"""
+        kind,opcode,size=struct.unpack('<BHI',self.exact(7))
+        assert 7<=size<=4*1024*1024
+        body=bytes((((b<<6)|(b>>2))&255)^0xb5 for b in self.exact(size-7))
+        if kind==0:
+            assert body[-4:]==bytes(4)
+            body=body[:-4]
+        return kind,opcode,body
+
+    def roster(self):
+        """主动请求列表，核对每条十四字节外观记录及十二字节尾部。"""
+        self.send(2,b'\0\0\2')
+        return self.read_roster()
+
+    def read_roster(self):
+        """按实际线字段解码角色列表，确保全部正文被消耗。"""
+        kind,opcode,body=self.receive()
+        assert (kind,opcode,body[0])==(0,2,2)
+        count=struct.unpack_from('<H',body,1)[0]
+        at=3
+        result=[]
+        for _ in range(count):
+            slot,length=struct.unpack_from('<HI',body,at)
+            at+=6
+            name=body[at:at+length].decode('gbk')
+            at+=length
+            job,growth,level,pvp,unknown,looks=body[at:at+6]
+            at+=6
+            appearance=[]
+            for _ in range(looks):
+                appearance.append(struct.unpack_from('<BIBII',body,at))
+                at+=14
+            tail=body[at:at+12]
+            at+=12
+            assert tail==bytes([0,0,0,0,0,1,0,0,0,0,0,0])
+            result.append(dict(slot=slot,name=name,job=job,level=level,appearance=appearance))
+        assert at==len(body)
+        return result
+
+    def create(self,name,job=0):
+        """创建成功后消费服务端推送列表，失败保留原列表。"""
+        self.send(5,bytes([job])+wire_string(name))
+        reply=self.receive()
+        assert reply[:2]==(1,5)
+        return reply[2],self.read_roster() if reply[2]==b'\1' else None
+
+    def close(self):
+        """仅释放测试自己创建的连接。"""
+        self.sock.close()
+
+
+class CharacterTests(unittest.TestCase):
+    """覆盖真实 TCP 服务、数据持久化和两页实际公共输入路径。"""
+    @classmethod
+    def setUpClass(cls):
+        """要求先构建程序与本地素材，不在测试中下载或修改素材。"""
+        if not SERVER.exists() or not CLIENT.exists():
+            raise unittest.SkipTest('build Rust client and server first')
+
+    def setUp(self):
+        """在工作区内创建独占临时数据库，检查清理边界后启动测试实例。"""
+        folder=ROOT/'artifacts/characters'
+        folder.mkdir(parents=True,exist_ok=True)
+        self.temp=tempfile.TemporaryDirectory(prefix='session-',dir=folder)
+        self.root=Path(self.temp.name).resolve()
+        assert self.root.is_relative_to(folder.resolve())
+        self.peers=[]
+        self.process=None
+        self.start()
+
+    def start(self):
+        """监听随机空闲端口，避免接触用户已有游戏服务。"""
+        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',env=dict(os.environ,DNF_TEST_PASSWORD='test'))
+        ready=json.loads(self.process.stdout.readline())
+        host,port=ready['listening'].rsplit(':',1)
+        self.address=host,int(port)
+
+    def stop(self):
+        """终止并回收当前测试持有的唯一进程。"""
+        if self.process:
+            self.process.terminate()
+            self.process.wait(timeout=10)
+            self.process.stdout.close()
+            self.process=None
+
+    def tearDown(self):
+        """关闭测试连接后回收实例与已检查边界的独占目录。"""
+        for peer in self.peers:
+            peer.close()
+        self.stop()
+        self.temp.cleanup()
+
+    def peer(self,login=True):
+        """登记连接所有权，保证失败路径也会清理。"""
+        peer=Peer(self.address,login)
+        self.peers.append(peer)
+        return peer
+
+    def test_create_restart_delete_and_lease(self):
+        """验证中文姓名、职业限制、全服重名、重启持久化和角色独占租约。"""
+        peer=self.peer()
+        self.assertEqual(peer.roster(),[])
+        self.assertEqual(peer.create('格斗家',1),(b'\0\2',None))
+        for name in ['Bad Name',"Bad'Name",'GM']:
+            self.assertEqual(peer.create(name),(b'\0\2',None))
+        response,roster=peer.create('阿拉德鬼剑士')
+        self.assertEqual(response,b'\1')
+        self.assertEqual(roster[0]['name'],'阿拉德鬼剑士')
+        self.assertEqual([r[1] for r in roster[0]['appearance']],[39400,40600,41000,41800,42200,27000])
+        self.assertEqual(peer.create('阿拉德鬼剑士')[0],b'\0\x12')
+        peer.send(4,b'\0')
+        selected=peer.receive()
+        self.assertEqual(selected[:2],(1,4))
+        self.assertEqual(selected[2][0],1)
+        self.assertEqual(len(selected[2]),91)
+        self.assertEqual(selected[2][83:87],bytes([1,0,1,30]))
+        other=self.peer()
+        self.assertEqual(len(other.roster()),1)
+        other.send(4,b'\0')
+        self.assertEqual(other.receive(),(1,4,b'\0\x13'))
+        other.send(6,b'\0'+wire_string('阿拉德鬼剑士'))
+        self.assertEqual(other.receive(),(1,6,b'\0\x13'))
+        peer.send(7)
+        self.assertEqual(peer.receive(),(1,7,b'\1\0'))
+        other.send(4,b'\0')
+        self.assertEqual(other.receive()[2][0],1)
+        self.stop()
+        self.start()
+        recovered=self.peer()
+        self.assertEqual(recovered.roster(),roster)
+        recovered.send(6,b'\0'+wire_string('错误角色名'))
+        self.assertEqual(recovered.receive(),(1,6,b'\0\x15'))
+        recovered.send(6,b'\0'+wire_string('阿拉德鬼剑士'))
+        self.assertEqual(recovered.receive(),(1,6,b'\1'))
+        self.assertEqual(recovered.read_roster(),[])
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM characters').fetchone()[0],0)
+            self.assertTrue(db.execute('SELECT password FROM accounts').fetchone()[0].startswith('$pbkdf2-sha256$'))
+
+    def test_sixteen_slots_and_reuse(self):
+        """验证十六槽上限和删除后重新使用空槽，不覆盖已有角色。"""
+        peer=self.peer()
+        for i in range(16):
+            self.assertEqual(peer.create(f'Hero{i:02}')[0],b'\1')
+        self.assertEqual(peer.create('Seventeenth')[0],b'\0\2')
+        peer.send(6,b'\3'+wire_string('Hero03'))
+        self.assertEqual(peer.receive(),(1,6,b'\1'))
+        self.assertEqual(len(peer.read_roster()),15)
+        reply,roster=peer.create('Replacement')
+        self.assertEqual(reply,b'\1')
+        self.assertEqual(next(c['slot'] for c in roster if c['name']=='Replacement'),3)
+
+    def test_reject_unauthenticated_and_malformed(self):
+        """未认证写入、无效块填充和超长线帧均不得触及角色表。"""
+        peer=self.peer(False)
+        peer.send(5,b'\0'+wire_string('Attack'))
+        with self.assertRaises((EOFError,ConnectionError)):
+            peer.receive()
+        other=self.peer()
+        other.send(5,b'\0'+wire_string('BadPadding')+b'\1')
+        with self.assertRaises((EOFError,ConnectionError)):
+            other.receive()
+        oversized=self.peer()
+        oversized.sock.sendall(struct.pack('<BHIIH',1,5,0xffffffff,0,oversized.sequence))
+        with self.assertRaises((EOFError,ConnectionError)):
+            oversized.receive()
+        self.assertEqual(self.peer().roster(),[])
+
+    def ui(self,commands,name='screen'):
+        """执行离屏公共输入回放，并保存可复核像素及业务状态。"""
+        events=self.root/(name+'.events.json')
+        events.write_text(json.dumps(commands,ensure_ascii=False),encoding='utf-8')
+        output=self.root/(name+'.png')
+        result=subprocess.run([str(CLIENT),'--characters','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD='test'))
+        self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+        return json.loads(result.stdout),output
+
+    def test_ui_creation_reconnect_selection_and_delete(self):
+        """实际鼠标和输入法提交创建鬼剑士，重连后显示分层人物，再选择与删除。"""
+        click=lambda name:dict(type='click',control=name)
+        commands=[dict(type='wait_server'),click('create-character'),dict(type='checkpoint',name='creation'),click('job-1'),dict(type='checkpoint',name='disabled-job'),click('confirm-job'),dict(type='preedit',text='鬼剑',cursor=[6,6]),dict(type='commit',text='鬼剑士测试'),dict(type='key',key='Enter'),dict(type='wait_server')]
+        report,output=self.ui(commands,'created')
+        self.assertEqual(report['flow']['page'],'select')
+        self.assertEqual(report['flow']['characters'][0]['name'],'鬼剑士测试')
+        self.assertEqual(report['flow']['characters'][0]['job'],0)
+        before=report['checkpoints']['creation']
+        after=report['checkpoints']['disabled-job']
+        self.assertEqual(before['flow'],after['flow'])
+        layers=[s for name,s in zip(report['control_names'],report['ui']['states']) if name.startswith('appearance-')]
+        self.assertEqual(len(layers),9)
+        self.assertTrue(all(s['animation'] is not None for s in layers))
+        channel=report['ui']['states'][report['control_names'].index('choose-channel')]
+        self.assertTrue(channel['disabled'])
+        self.assertEqual(png(output)[:2],(640,480))
+        reference=Reference()
+        reference.selection(actor=True)
+        self.assertEqual(region(b''.join(png(output)[2]),(56,54,129,147)),region(reference.canvas,(56,54,129,147)))
+        frames={region(reference.canvas,(75,70,100,120))}
+        for index in range(1,4):
+            report,frame=self.ui([dict(type='wait_server'),dict(type='tick',milliseconds=600*index)],f'idle-{index}')
+            reference.selection(elapsed=600*index,actor=True)
+            actual=b''.join(png(frame)[2])
+            self.assertEqual(region(actual,(56,54,129,147)),region(reference.canvas,(56,54,129,147)))
+            frames.add(region(actual,(75,70,100,120)))
+        self.assertGreater(len(frames),1)
+        reconnect,_=self.ui([dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server')],'selected')
+        self.assertEqual(reconnect['flow']['character_session'][0],1)
+        final,_=self.ui([dict(type='wait_server'),click('delete-character'),dict(type='text',text='鬼剑士测试'),dict(type='key',key='Enter'),dict(type='wait_server')],'deleted')
+        self.assertEqual(final['flow']['characters'],[])
+
+
+class CharacterPixels(unittest.TestCase):
+    """独立像素组合验证两页主要区域，不将字体测试等同于全页面官方验收。"""
+    @classmethod
+    def setUpClass(cls):
+        """复用只读原素材解码结果。"""
+        cls.reference=Reference()
+
+    def render(self,folder,page,elapsed=0):
+        """离线渲染确定帧，不需要服务端，也不操作桌面。"""
+        events=folder/'events.json'
+        events.write_text(json.dumps([dict(type='tick',milliseconds=elapsed)]),encoding='utf-8')
+        output=folder/f'{page}-{elapsed}.png'
+        result=subprocess.run([str(CLIENT),'--characters','--offline','--character-page',page,'--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+        return json.loads(result.stdout),b''.join(png(output)[2])
+
+    def test_creation_original_art_and_disabled_classes(self):
+        """逐像素核对立绘、加法徽标、彩色鬼剑士和五张灰态头像，检查禁用范围。"""
+        with tempfile.TemporaryDirectory() as folder:
+            report,actual=self.render(Path(folder),'create')
+        expected=self.reference.creation()
+        for rect in [(0,0,289,390),(320,0,270,97)]+[(33+96*i,390,84,55) for i in range(6)]:
+            self.assertEqual(region(actual,rect),region(expected,rect),rect)
+        for job in [1,2,3,4,5]:
+            self.assertTrue(report['ui']['states'][report['control_names'].index(f'job-{job}')]['disabled'])
+
+    def test_selection_effects_and_empty_slots(self):
+        """逐像素核对空角色面板、八个光圈和六秒周期内四个时刻的原始光效。"""
+        with tempfile.TemporaryDirectory() as folder:
+            for elapsed in [0,1501,3000,4501]:
+                _,actual=self.render(Path(folder),'select',elapsed)
+                expected=self.reference.selection(elapsed)
+                self.assertEqual(region(actual,(50,55,520,345)),region(expected,(50,55,520,345)),elapsed)
+
+
+if __name__=='__main__':
+    unittest.main()

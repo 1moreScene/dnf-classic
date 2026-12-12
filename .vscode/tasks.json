@@ -1,0 +1,32 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "DNF：构建客户端和服务端",
+      "type": "process",
+      "command": "cargo",
+      "args": ["build", "--locked", "--package", "dnf-client", "--package", "dnf-server", "--bins"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "DNF：构建客户端",
+      "type": "process",
+      "command": "cargo",
+      "args": ["build", "--locked", "--package", "dnf-client", "--bin", "dnf-client"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"],
+      "group": "build"
+    },
+    {
+      "label": "DNF：构建服务端",
+      "type": "process",
+      "command": "cargo",
+      "args": ["build", "--locked", "--package", "dnf-server", "--bin", "dnf-server"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"],
+      "group": "build"
+    }
+  ]
+}

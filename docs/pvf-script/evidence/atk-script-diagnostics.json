@@ -1,0 +1,230 @@
+{
+  "count": 3016,
+  "declarations": 29754,
+  "diagnostics": [
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/isadora/attackinfo/telleport2.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/heaven/captainshured/attackinfo/willy.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/heaven/specialforce/attackinfo/attack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/common/attackinfo/lightgrenadeexplosion.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/flydragon/serimalionattackinfo/moveattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/heaven/captainshured/attackinfo/attack.atk"
+    },
+    {
+      "error": "line 22: unsupported ATK tag [catch object]",
+      "path": "passiveobject/actionobject/common/attackinfo/throwwebattack_quest_masa.atk"
+    },
+    {
+      "error": "line 28: extra ATK arguments for [active status]",
+      "path": "passiveobject/monster/goblin/attackinfo/bombsub_stun.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/heaven/specialforce/attackinfo/dashattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/new_flydragon/serimalionattackinfo/moveattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silversmallmana/attackinfo/dashattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/breakableobject/attackinfo/disappearfire.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silversmallmanc/attackinfo/dashattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/crazyman/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "line 26: extra ATK arguments for [active status]",
+      "path": "monster/newmonsters/bantu/wolfpatriarch/attackinfo/shortuppunch.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/flydragon/selionattackinfo/moveattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/isadora/attackinfo/buster.atk"
+    },
+    {
+      "error": "line 23: expected Atom, got [active status]",
+      "path": "passiveobject/actionobject/monster/erif_selion_egg/attackinfo/ball.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/monster/haze/attackinfo/dashattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown/attackinfo/dashattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/stickcle/attackinfo/buster.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/webcannon/attackinfo/buster.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/monster/fastcannon-lightning/attackinfo/fast_lightning.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown/attackinfo/attack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/common/attackinfo/fireexplosion3.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/blacktentacle/attackinfo/buster.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown_ballacrobat/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/heaven/captainshured/attackinfo/attack2.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/isadora/attackinfo/summonice.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown_robert/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "line 22: unsupported ATK tag [catch object]",
+      "path": "passiveobject/actionobject/common/attackinfo/throwwebattack_quest_stick.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/monster/skeleton/attackinfo/summonboneabsolute.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/goblinkingdom/goblincannon/attackinfo/buster.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silversmallmanc/attackinfo/attack.atk"
+    },
+    {
+      "error": "line 27: extra ATK arguments for [push aside]",
+      "path": "passiveobject/monster/cosmofiend/attackinfo/darksteelshootingstarexp.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown_crutches/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "line 26: extra ATK arguments for [active status]",
+      "path": "monster/newmonsters/goblinkingdom/stungoblin/attackinfo/bomb.atk"
+    },
+    {
+      "error": "line 28: extra ATK arguments for [active status]",
+      "path": "passiveobject/monster/goblin/attackinfo/bombsub_hold.atk"
+    },
+    {
+      "error": "line 23: expected Atom, got [active status]",
+      "path": "passiveobject/actionobject/monster/yks_aelaim_egg/attackinfo/ball.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/monster/disguiser/attackinfo/disguiserlighting.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/invader/attackinfo/jumpattackstart.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silversmallmanb/attackinfo/dashattack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown_fluent/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "line 40: expected Atom, got [slow]",
+      "path": "sample/attackinfosample.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silversmallmanb/attackinfo/attack.atk"
+    },
+    {
+      "error": "line 28: extra ATK arguments for [active status]",
+      "path": "passiveobject/monster/goblin/attackinfo/bombsub_sleep.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/invader/attackinfo/jumpattackrolling.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/isadora/attackinfo/ice.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverclown_jugglingacrobat/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/monster/haze/attackinfo/attack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silverman/attackinfo/a_rara.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "passiveobject/actionobject/monster/fastcannon-lightning/attackinfo/fast_lightning2.atk"
+    },
+    {
+      "error": "line 26: expected Atom, got [hit info]",
+      "path": "passiveobject/actionobject/monster/wooden_doll/attackinfo/aex_spark.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/heaven/vulcherspecialforce/attackinfo/attack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/silverspoon/silversmallmana/attackinfo/attack.atk"
+    },
+    {
+      "error": "unexpected end of script",
+      "path": "monster/newmonsters/gbl/isadora/attackinfo/telleport.atk"
+    }
+  ]
+}

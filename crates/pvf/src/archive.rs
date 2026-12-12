@@ -47,8 +47,8 @@ impl KeyMaterial {
         );
         let cipher = Aes128::new(GenericArray::from_slice(&self.key));
         let mut previous = self.iv;
-        for block in data.chunks_exact_mut(16) {
-            let ciphertext: [u8; 16] = block.try_into().expect("16-byte block");
+        for block in data.as_chunks_mut::<16>().0 {
+            let ciphertext = *block;
             cipher.decrypt_block(GenericArray::from_mut_slice(block));
             for (byte, iv) in block.iter_mut().zip(previous) {
                 *byte ^= iv;
@@ -66,7 +66,7 @@ impl KeyMaterial {
         );
         let cipher = Aes128::new(GenericArray::from_slice(&self.key));
         let mut previous = self.iv;
-        for block in data.chunks_exact_mut(16) {
+        for block in data.as_chunks_mut::<16>().0 {
             for (byte, iv) in block.iter_mut().zip(previous) {
                 *byte ^= iv;
             }
@@ -155,8 +155,8 @@ fn crc32(bytes: &[u8], seed: u32) -> u32 {
 
 /// 依次对四字节字执行异或及右旋解密。
 fn decrypt_words(bytes: &mut [u8], key: u32) {
-    for word in bytes.chunks_exact_mut(4) {
-        let value = u32::from_le_bytes(word.try_into().expect("4-byte word"));
+    for word in bytes.as_chunks_mut::<4>().0 {
+        let value = u32::from_le_bytes(*word);
         word.copy_from_slice(&(value ^ key).rotate_right(6).to_le_bytes());
     }
 }
@@ -422,8 +422,8 @@ impl Archive {
                 let mut padded = new.to_vec();
                 padded.resize(aligned(new.len(), 4)?, 0);
                 let checksum = crc32(&padded, entry.number);
-                for word in padded.chunks_exact_mut(4) {
-                    let value = u32::from_le_bytes(word.try_into()?);
+                for word in padded.as_chunks_mut::<4>().0 {
+                    let value = u32::from_le_bytes(*word);
                     word.copy_from_slice(&(value.rotate_left(6) ^ checksum).to_le_bytes());
                 }
                 body.extend_from_slice(&padded);
@@ -451,8 +451,8 @@ impl Archive {
             cursor += 12;
         }
         let checksum = crc32(&tree, self.header.file_count);
-        for word in tree.chunks_exact_mut(4) {
-            let value = u32::from_le_bytes(word.try_into()?);
+        for word in tree.as_chunks_mut::<4>().0 {
+            let value = u32::from_le_bytes(*word);
             word.copy_from_slice(&(value.rotate_left(6) ^ checksum).to_le_bytes());
         }
         let mut output = self.bytes[..self.header.body_offset].to_vec();

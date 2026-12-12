@@ -1,0 +1,44 @@
+//! 职业机制接口；公共角色只消费职业提供的帧与连段，不按职业编号内联分支。
+pub mod swordman;
+
+use crate::character::skill_availability::{SkillAvailabilityAccess, SkillAvailabilityState};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct JumpFrames {
+    pub start: i32,
+    pub fall: i32,
+    pub landing: i32,
+}
+pub trait CharacterJob {
+    /// 每个职业必须声明专属状态枚举，禁止把职业状态编号写入公共分派。
+    type State: crate::character::state::JobState;
+    /// 各职业提供自己的攻击子状态及上下文，公共层不能解释某职业的私有字段。
+    type AttackContext: Copy;
+    /// 原 +798 的公共默认实现；职业可以在公共取消门控后追加自己的被动技能条件。
+    fn set_cancel_availability(
+        &self,
+        state: &mut SkillAvailabilityState,
+        requested: bool,
+        access: &mut impl SkillAvailabilityAccess,
+    ) -> Result<()> {
+        state.set_common_cancel(requested, access)
+    }
+    /// 原 +680 在公共状态刷新后进入职业分支；没有额外规则的职业保持公共结果。
+    fn refresh_skill_availability(
+        &self,
+        _state: &SkillAvailabilityState,
+        _access: &mut impl SkillAvailabilityAccess,
+    ) -> Result<()> {
+        Ok(())
+    }
+    /// 对应原职业虚接口 +4E0/+4E4/+4E8，返回跳跃各阶段的主体帧。
+    fn jump_frames(&self) -> JumpFrames;
+    /// 对应原职业 +698/+69C，当前攻击可以继续时返回接受下一段输入的帧。
+    fn combo_accept_frame(
+        &self,
+        context: Self::AttackContext,
+        attack_index: i32,
+    ) -> Result<Option<i32>>;
+}

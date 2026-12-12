@@ -1,0 +1,328 @@
+"""以独立 PVF/IMG/ANI 读取器验证房间整帧、时间轴和真实 TCP 入场。"""
+from __future__ import annotations
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from test_characters import ROOT, CLIENT
+import test_characters as characters
+from reference_characters import Reference
+from reference_npk import filename_key, read_index, parse_img, resolve
+from reference_font import BitmapFont, outline_cache
+from reference_ani import parse
+from reference_pvf import Archive, fixture
+from test_ui_runtime import png
+
+
+class TownReference(Reference):
+    """完全从来源声明和像素独立组合，包含原版重复动画记录。"""
+    def __init__(self):
+        """读取按需房间 NPK，不使用 Rust 的加载、时间轴或渲染代码。"""
+        super().__init__()
+        key=filename_key(ROOT/'raw-exe/DNF.exe')
+        for name in ['town-resources.json','town-object-resources.json','town-player-resources.json']:
+            manifest=json.loads((ROOT/'dnf-client'/name).read_text(encoding='utf-8'))
+            for package in manifest['packages']:
+                path=ROOT/'dnf-client'/package['output']
+                with path.open('rb') as stream:
+                    for entry in read_index(stream,path.stat().st_size,key):
+                        stream.seek(entry['offset']);raw=stream.read(entry['bytes'])
+                        self.images[entry['path'].lower()]=(raw,parse_img(raw))
+        text=self.pvf.read('map/elvengard/gate.map').decode('cp949')
+        block=re.search(r'\[animation\](.*?)\[/animation\]',text,re.S)[1]
+        self.rows=re.findall(r'`([^`]+)`\s+`(\[[^`]+\])`\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)',block)
+        listing=self.pvf.read('passiveobject/passiveobject.lst').decode('utf-8-sig')
+        paths={int(n):p.lower() for n,p in re.findall(r'(\d+)\s+`([^`]+)`',listing)}
+        objects=re.search(r'\[passive object\](.*?)\[/passive object\]',text,re.S)[1]
+        for number,x,y,z in re.findall(r'(\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)',objects):
+            self.assert_object_type(int(number))
+            path='passiveobject/'+paths[int(number)];obj=self.pvf.read(path).decode('cp949')
+            layer=re.search(r'\[layer\]\s+`([^`]+)`',obj)[1]
+            strings=re.findall(r'`([^`]+)`',re.search(r'\[string data\](.*?)\[/string data\]',obj,re.S)[1])
+            integers=list(map(int,re.findall(r'-?\d+',re.search(r'\[int data\](.*?)\[/int data\]',obj,re.S)[1])))
+            for i,relative in enumerate(strings):
+                if integers[i*2] in [0,1]:self.rows.append((path.rsplit('/',1)[0]+'/'+relative,layer,x,y,z))
+        profile=json.loads((ROOT/'dnf-client/ui-font.json').read_text(encoding='utf-8'))
+        self.fonts=[BitmapFont(ROOT/'dnf-client'/f['path'],f['face_index'],f['pixel_size']) for f in profile['faces']]
+
+    def text_width(self,value):
+        """按来源中英文字体的实际墨迹边界独立计算字距。"""
+        result=0
+        for char in value:
+            glyph=self.fonts[1 if char.isascii() else 0].glyph(char)
+            result+=glyph['ink_width']+1+(2 if char=='1' else 0) if glyph['ink_width'] else glyph['advance']
+        return result
+
+    def text(self,value,position,color,outline=False):
+        """独立绘制来源点阵字形，使用已有中文字体的公共基线。"""
+        pen=position[0]
+        for char in value:
+            glyph=self.fonts[1 if char.isascii() else 0].glyph(char)
+            width=glyph['ink_width']
+            cache=outline_cache(glyph) if outline else [[0xFFFF if v else 0 for v in row[glyph['ink_left']:glyph['ink_left']+width]] for row in glyph['mask']]
+            for y,row in enumerate(cache):
+                for x,word in enumerate(row):
+                    xx,yy=pen+x-int(outline),position[1]+self.fonts[0].baseline-glyph['top']+y-int(outline)
+                    if word and 0<=xx<640 and 0<=yy<480:
+                        at=(yy*640+xx)*3;alpha=(word>>12)*17;rgb=color if word==0xFFFF else (0,0,0)
+                        self.canvas[at:at+3]=bytes((s*alpha+d*(255-alpha)+127)//255 for s,d in zip(rgb,self.canvas[at:at+3]))
+            pen+=width+1+(2 if char=='1' else 0) if width else glyph['advance']
+
+    def outlined_text(self,value,position):
+        """普通城镇使用原版覆盖生成的八邻域字形缓存，不套用游戏模式 7 的分支。"""
+        self.text(value,position,(255,255,255),outline=True)
+
+    def player(self,elapsed,actor):
+        """组合自身脚底原始 Base 101 光圈、九层角色和带真实等级姓名的头顶文字。"""
+        phase=elapsed%800;phase=min(phase,800-phase)
+        self.sprite('interface/base.img',101,(370-63,354-21),2,150+105*phase//400)
+        self.swordman(elapsed,(370,354))
+        clip=parse(self.pvf.read('character/swordman/animation/rest.ani'));frame=clip['frames'][0]
+        path=clip['image_paths'][frame['image_path_index']]['text'];count=path.count('%');path=path%tuple([0]*count) if count else path
+        _,body=resolve(self.images['sprite/'+path.lower()][1],frame['image_frame'])
+        height=-frame['image_position'][1]-body['trim_y']
+        name,level=actor;level=f'Lv.{level}';width=self.text_width(level)
+        start=(370-(width+3+self.text_width(name))//2,354-height-24)
+        self.outlined_text(level,start);self.outlined_text(name,(start[0]+width+3,start[1]))
+
+    def rest_times(self):
+        """从当前可编辑 PVF 读取每帧起点和完整循环时长，禁止假定四帧等时长。"""
+        clip=parse(self.pvf.read('character/swordman/animation/rest.ani'));times=[0]
+        for frame in clip['frames']:
+            times.append(times[-1]+next(p['value']['value'] for p in frame['parameters'] if p['code']==12))
+        return times
+
+    def assert_object_type(self,number):
+        """固定 EXE 的 610710 case 0x2B2 对应 CNGuildAgitEntrance，其他对象不套用该数据语义。"""
+        if number!=690:raise ValueError('uninvestigated object type')
+
+    def room(self,elapsed,actor=False):
+        """核对 54ECF0 层次、48F8D0 首次跟随和 51BE50 的纵坐标偏移。"""
+        self.canvas=bytearray(bytes.fromhex('27232b')*(640*480))
+        layers=['[distantback]','[middleback]','[closeback]','[bottom]','[normal]','[close]','[cover]']
+        rows=sorted(enumerate(self.rows),key=lambda item:(layers.index(item[1][1]),int(item[1][3]) if item[1][1]=='[normal]' else 0,item[0]))
+        for _,(path,layer,x,y,z) in rows:
+            if actor and (layers.index(layer)>layers.index('[normal]') or layer=='[normal]' and int(y)>234):
+                self.player(elapsed,actor);actor=False
+            script_path=path.lower() if path.lower().startswith('passiveobject/') else 'map/elvengard/'+path.lower()
+            clip=parse(self.pvf.read(script_path))
+            frames=clip['frames']
+            delays=[next((p['value']['value'] for p in f['parameters'] if p['code']==12),0) for f in frames]
+            looping=any(p['code']==0 and p['value']['value'] for p in clip['global_parameters'])
+            remaining=elapsed%sum(delays) if looping else min(elapsed,sum(delays)-1)
+            index=0
+            while index<len(frames)-1 and remaining>=delays[index]:
+                remaining-=delays[index];index+=1
+            frame=frames[index]
+            params={p['code']:p['value']['value'] for p in frame['parameters']}
+            alpha=params.get(9,[255]*4)[3]
+            if params.get(10,0) and delays[index]:
+                following=frames[(index+1)%len(frames)]
+                next_alpha=next((p['value']['value'][3] for p in following['parameters'] if p['code']==9),255)
+                alpha=int(alpha+(next_alpha-alpha)*remaining/delays[index])
+            effect=params.get(11,{'mode':0})['mode']
+            image=clip['image_paths'][frame['image_path_index']]['text']
+            offset=frame['image_position']
+            self.sprite(image,frame['image_frame'],(int(x)-104+offset[0],int(y)-int(z)+120+offset[1]),effect,alpha)
+        if actor:self.player(elapsed,actor)
+        return bytes(self.canvas)
+
+
+class TownPixels(unittest.TestCase):
+    """全屏像素、光效时刻、版本与解析失败边界。"""
+    def test_complete_room_and_interpolated_lights(self):
+        """逐像素核对静态房间与循环前后的六个时刻，不能用单帧通过代替时间轴。"""
+        reference=TownReference()
+        hashes=set()
+        with tempfile.TemporaryDirectory() as folder:
+            for elapsed in [0,500,1000,1500,2000,2500]:
+                output=Path(folder)/f'room-{elapsed}.png'
+                result=subprocess.run([str(CLIENT),'--town','--elapsed',str(elapsed),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+                report=json.loads(result.stdout)
+                self.assertEqual(report['town']['map_path'],'map/elvengard/gate.map')
+                self.assertEqual(report['town']['entry']['position'],[474,234])
+                self.assertEqual(report['town']['camera'],[104,0])
+                self.assertEqual(report['ui']['controls'],9)
+                self.assertEqual(report['ui']['pending'],[])
+                actual=b''.join(png(output)[2]);expected=reference.room(elapsed)
+                self.assertEqual(actual,expected,f'room frame {elapsed}')
+                hashes.add(hashlib.sha256(actual).hexdigest())
+        self.assertEqual(len(hashes),3)
+
+    def test_twn_and_til_complete_declarations(self):
+        """遍历全部 TWN/TIL；原始截断条目继续明确失败，禁止用兼容填充消除诊断。"""
+        tool=CLIENT.parent/('pvf-tool.exe' if os.name=='nt' else 'pvf-tool')
+        # 单次进程汇总全部声明，避免逐文件启动数千进程。
+        result=subprocess.run([str(tool),'town-verify',str(ROOT/'dnf-client/Script.pvf')],cwd=ROOT,capture_output=True,timeout=60)
+        self.assertEqual(result.returncode,1)
+        report=json.loads(result.stdout)
+        self.assertEqual(report['towns'],10);self.assertEqual(report['tiles'],1777)
+        baseline=json.loads((ROOT/'docs/pvf-script/evidence/town-script-diagnostics.json').read_text(encoding='utf-8'))
+        pvf=Archive.open(ROOT/'dnf-client/Script.pvf')
+        expected=[]
+        for diagnostic in baseline['diagnostics']:
+            self.assertEqual(hashlib.sha256(pvf.read(diagnostic['path'])).hexdigest(),diagnostic['sha256'])
+            expected.append({key:diagnostic[key] for key in ['path','error']})
+        self.assertEqual(report['diagnostics'],expected)
+
+    def test_malformed_records_fail_without_partial_scene(self):
+        """不完整记录及未知标签不得变成静默缺层。"""
+        tool=CLIENT.parent/('pvf-tool.exe' if os.name=='nt' else 'pvf-tool')
+        with tempfile.TemporaryDirectory() as folder:
+            for kind,text in [('til','[IMAGE]\n``\n0\n[pass type]\n0'),('twn','[area]\n1\n`Gate.map`\n`[gate]`\n474\n234'),('map','[tile]\n`a.til`\n[/tile]\n[animation]\n`a.ani`\n`[close]`\n0\n0\n[/animation]'),('map','[unknown]\n1')]:
+                path=Path(folder)/'bad.pvf';path.write_bytes(fixture([('test.'+kind,text.encode())]))
+                result=subprocess.run([str(tool),kind,str(path),'test.'+kind],cwd=ROOT,capture_output=True,timeout=10)
+                self.assertNotEqual(result.returncode,0)
+
+
+class TownNetwork(unittest.TestCase):
+    """只复用隔离服务端进程夹具，协议仍由独立 Python 生成。"""
+    setUp=characters.CharacterTests.setUp
+    start=characters.CharacterTests.start
+    stop=characters.CharacterTests.stop
+    tearDown=characters.CharacterTests.tearDown
+    peer=characters.CharacterTests.peer
+    ui=characters.CharacterTests.ui
+
+    def test_actual_held_input_moves_and_focus_loss_stops(self):
+        """真实业务控制器连接城镇积分、Move 装备层、相机与松键/失焦清理，无桌面自动操作。"""
+        peer=self.peer();peer.roster();peer.create('移动输入');peer.close()
+        events=[dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server'),
+                dict(type='checkpoint',name='entry'),dict(type='physical_key_state',key='Numpad2',down=True),
+                dict(type='tick',milliseconds=100),dict(type='checkpoint',name='numpad'),
+                dict(type='physical_key_state',key='Numpad2',down=False),dict(type='physical_key_state',key='ArrowRight',down=True),
+                dict(type='tick',milliseconds=100),dict(type='checkpoint',name='right'),
+                dict(type='tick',milliseconds=100),dict(type='checkpoint',name='held'),
+                dict(type='window_focus',value=False),dict(type='tick',milliseconds=100),
+                dict(type='checkpoint',name='unfocused'),dict(type='window_focus',value=True),
+                dict(type='tick',milliseconds=100),dict(type='checkpoint',name='stopped'),
+                dict(type='key_state',key='ArrowLeft',down=True),dict(type='tick',milliseconds=100),
+                dict(type='key_state',key='ArrowLeft',down=False),dict(type='tick',milliseconds=100),
+                dict(type='checkpoint',name='released')]
+        report,_=self.ui(events,'town-held-movement')
+        states=report['checkpoints']
+        self.assertEqual(states['entry']['town']['player']['axes'][0]['position'],474)
+        self.assertEqual(states['numpad']['town']['player']['axes'],states['entry']['town']['player']['axes'])
+        self.assertAlmostEqual(states['right']['town']['player']['axes'][0]['position'],496.3,places=3)
+        self.assertAlmostEqual(states['held']['town']['player']['axes'][0]['position'],518.6,places=3)
+        self.assertEqual(states['unfocused']['town']['player']['axes'],states['stopped']['town']['player']['axes'])
+        self.assertEqual(states['released']['town']['player']['axes'][0]['velocity'],0)
+        self.assertLess(states['released']['town']['player']['axes'][0]['position'],states['stopped']['town']['player']['axes'][0]['position'])
+        parameters=states['right']['ui']['parameters']
+        layers=[p for name,p in zip(states['right']['control_names'],parameters) if name.startswith('appearance-')]
+        self.assertEqual(len(layers),9)
+        self.assertTrue(all('/move.ani/' in p['parameters']['path'] for p in layers))
+        self.assertTrue(states['right']['town']['motion']['moving'])
+
+    def test_select_enter_return_and_reenter(self):
+        """真实页面创建后进入房间，返回角色列表再进入，验证租约和动画生命周期。"""
+        peer=self.peer();peer.roster();self.assertEqual(peer.create('列表首位')[0],b'\1');self.assertEqual(peer.create('房间测试')[0],b'\1');peer.close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            with db:db.execute('UPDATE characters SET level=5 WHERE name=?',('房间测试',))
+        reference=TownReference();times=reference.rest_times()
+        events=[dict(type='wait_server'),dict(type='key',key='ArrowRight'),dict(type='tick',milliseconds=times[1]),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entered'),dict(type='tick',milliseconds=times[2]),dict(type='key',key='Escape'),dict(type='wait_server'),dict(type='checkpoint',name='returned'),dict(type='key',key='Enter'),dict(type='wait_server')]
+        report,output=self.ui(events,'town-entry')
+        self.assertEqual(report['checkpoints']['entered']['flow']['page'],'town')
+        self.assertEqual(report['checkpoints']['returned']['flow']['page'],'select')
+        self.assertIsNone(report['checkpoints']['returned']['town'])
+        self.assertEqual(report['flow']['page'],'town')
+        self.assertIsNone(report['flow']['modal'])
+        self.assertEqual(report['ui']['path'],'map/elvengard/gate.map')
+        actors=[(name,state) for name,state in zip(report['control_names'],report['ui']['states']) if name.startswith('appearance-')]
+        self.assertEqual(len(actors),9)
+        self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
+        self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
+        self.assertEqual(report['ui']['controls'],21)
+        states=dict(zip(report['control_names'],report['ui']['states']))
+        self.assertEqual(states['town-player-name']['text'],'房间测试')
+        self.assertEqual(states['town-player-level']['text'],'Lv.5')
+        styles=dict(zip(report['control_names'],report['ui']['parameters']))
+        self.assertTrue(styles['town-player-name']['parameters']['outline'])
+        self.assertTrue(styles['town-player-level']['parameters']['outline'])
+        self.assertEqual(states['town-player-circle']['position'],[307,333])
+        actual=b''.join(png(output)[2]);reference=TownReference()
+        self.assertEqual(actual,reference.room(0,actor=('房间测试',5)))
+        self.assertNotEqual(actual,reference.room(0))
+
+    def test_selected_actor_rest_frames_and_depth(self):
+        """实际入城角色九层 Rest 四帧循环完整可见，前景仍在角色之后绘制。"""
+        peer=self.peer();peer.roster();self.assertEqual(peer.create('入场角色')[0],b'\1');peer.close()
+        reference=TownReference();hashes=set()
+        capture=os.environ.get('DNF_TEST_TOWN_CAPTURE_DIR')
+        times=reference.rest_times()
+        for index,elapsed in enumerate(times):
+            events=[dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='tick',milliseconds=elapsed)]
+            report,output=self.ui(events,f'actor-{elapsed}')
+            actual=b''.join(png(output)[2]);self.assertEqual(actual,reference.room(elapsed,actor=('入场角色',1)))
+            names=report['control_names'];indices=[i for i,name in enumerate(names) if name.startswith('appearance-')]
+            self.assertEqual(len(indices),9)
+            self.assertEqual([report['ui']['states'][i]['animation']['frame'] for i in indices],[index%(len(times)-1)]*9)
+            self.assertTrue(all(report['ui']['states'][i]['position']==[370,354] for i in indices))
+            front=[i for i,p in enumerate(report['ui']['parameters']) if names[i].startswith('map-') and p.get('parameters',{}).get('path','').lower().endswith('gatepillar.ani')]
+            self.assertTrue(front)
+            self.assertGreater(min(front),max(indices))
+            hashes.add(hashlib.sha256(actual).hexdigest())
+            if capture:
+                destination=Path(capture)/f'player-{elapsed}.png';destination.write_bytes(output.read_bytes())
+                destination.with_suffix('.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+        self.assertGreater(len(hashes),1)
+
+    def test_native_position_and_private_area_notifications(self):
+        """成功通知保留原生包体格式；参考入口允许客户端坐标，不强制等于 TWN 出生点。"""
+        peer=self.peer();peer.roster();peer.create('入场协议')
+        peer.send(4,b'\0');selection=peer.receive()[2]
+        self.assertEqual(selection[83:87],bytes([1,0,1,30]))
+        peer.send(37,struct.pack('<HHBH',474,234,5,0))
+        self.assertEqual(peer.receive(),(0,3,bytes([1,1,0,0])))
+        body=struct.pack('<HBBHHBB',1,1,1,474,234,5,3)
+        self.assertEqual(peer.receive(),(0,23,body))
+        self.assertEqual(peer.receive(),(0,24,bytes([1,1,1,0])+body[:2]+body[4:]))
+        peer.send(7);self.assertEqual(peer.receive(),(1,7,b'\1\0'))
+        peer.send(37,struct.pack('<HHBH',474,234,5,0))
+        with self.assertRaises((EOFError,ConnectionError)):peer.receive()
+        bad=self.peer();bad.roster();bad.send(4,b'\0');self.assertEqual(bad.receive()[2][0],1)
+        bad.send(37,struct.pack('<HHBH',475,234,5,0))
+        actor=2
+        self.assertEqual(bad.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
+        body=struct.pack('<HBBHHBB',actor,1,1,475,234,5,3)
+        self.assertEqual(bad.receive(),(0,23,body))
+        self.assertEqual(bad.receive(),(0,24,bytes([1,1,1,0])+body[:2]+body[4:]))
+
+    def test_movement_persists_without_reentry_or_other_private_room_broadcast(self):
+        """真实 TCP 连续移动与返回形成处理屏障，并独立核对 SQLite 及私人房间隔离。"""
+        import socket
+        import sqlite3
+        first=self.peer();first.roster();first.create('移动甲');first.create('移动乙')
+        second=self.peer();second.roster()
+        ids=[]
+        for peer,index in [(first,0),(second,1)]:
+            peer.send(4,bytes([index]));selection=peer.receive()[2]
+            character_id=struct.unpack_from('<I',selection,1)[0]
+            actor=struct.unpack_from('<H',selection,9)[0];ids.append((character_id,actor))
+            peer.send(37,struct.pack('<HHBH',474,234,5,0))
+            self.assertEqual(peer.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
+            self.assertEqual(peer.receive()[1],23)
+            self.assertEqual(peer.receive()[1],24)
+        self.assertNotEqual(ids[0][1],ids[1][1])
+        for x,direction,speed in [(475,6,100),(476,255,32768),(477,0,65535),(478,5,0)]:
+            first.send(37,struct.pack('<HHBH',x,250,direction,speed))
+        first.send(7)
+        self.assertEqual(first.receive(),(1,7,b'\1\0'))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT town,area,x,y,direction FROM character_area WHERE character_id=?', (ids[0][0],)).fetchone(),(1,1,478,250,5))
+        second.sock.settimeout(0.2)
+        with self.assertRaises(socket.timeout):second.receive()
+        second.sock.settimeout(5)
+        second.send(7);self.assertEqual(second.receive(),(1,7,b'\1\0'))
+
+
+if __name__=='__main__':
+    unittest.main()

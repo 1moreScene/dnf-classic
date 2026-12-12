@@ -7,11 +7,14 @@ edition.workspace = true
 anyhow.workspace = true
 dnf-pvf = { path = "../pvf" }
 dnf-npk = { path = "../npk" }
+dnf-protocol = { path = "../protocol" }
+dnf-game = { path = "../game" }
 encoding_rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 swash = "=0.2.10"
+skrifa = "=0.44.0"
 png = "=0.18.1"
 winit = "=0.30.13"
 softbuffer = "=0.4.8"

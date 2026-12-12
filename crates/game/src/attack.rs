@@ -1,0 +1,276 @@
+//! 原 43B330 重置及 8A19D0 安装后的公共攻击信息；名字按职责命名，未声称恢复原结构符号。
+use anyhow::{Result, bail};
+use dnf_pvf::attack::{AttackDocument, AttackValue};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AttackActiveStatus {
+    pub status: i32,
+    pub probability: f32,
+    pub level: i32,
+    pub duration: i32,
+    pub parameters: Vec<i32>,
+}
+impl Default for AttackActiveStatus {
+    /// 原三个状态槽都以状态 18、零参数及空向量重置。
+    fn default() -> Self {
+        Self {
+            status: 18,
+            probability: 0.0,
+            level: 0,
+            duration: 0,
+            parameters: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AttackInfo {
+    pub damage: f32,
+    pub absolute_damage: i32,
+    pub damage_bonus: i32,
+    pub attack_type: i32,
+    pub weapon_damage_apply: bool,
+    pub attack_myself: bool,
+    pub attack_friend: bool,
+    pub attack_enemy: bool,
+    pub elemental_properties: BTreeSet<i32>,
+    pub active_status: [AttackActiveStatus; 3],
+    pub human_active_status_rate: f32,
+    pub damage_reaction: i32,
+    pub push_aside: i32,
+    pub lift_up: i32,
+    pub critical_hit: f32,
+    /// 原 +1B4 的运行时追加背击暴击概率，原脚本安装保留重置的零值。
+    pub additional_back_critical_hit: f32,
+    /// 原 +1BC 的运行时总伤害百分比，原脚本没有给它补造标签。
+    pub damage_rate_percent: f32,
+    pub stuck: f32,
+    pub stuck_prob_increase: bool,
+    pub knuck_back: i32,
+    pub weakness: [f32; 2],
+    pub bounce: i32,
+    pub ignore_defense: bool,
+    pub human_damage_rate: f32,
+    pub fort_damage_rate: f32,
+    pub monster_damage_rate: f32,
+    pub hit_wav: String,
+    pub attack_direction: i32,
+    pub hit_attack_type: i32,
+    pub blood: bool,
+    pub hit_integer: i32,
+    pub hit_scale: f32,
+    pub hit_direction: i32,
+    pub ignore_super_armor: i32,
+    pub ignore_weight: i32,
+    pub hp_drain: bool,
+    pub mp_drain: bool,
+    pub is_hit_number_increasing: bool,
+}
+impl Default for AttackInfo {
+    /// 原 43B330 的完整脚本可见缺省值，不从出现最多的来源 ATK 推断默认值。
+    fn default() -> Self {
+        Self {
+            damage: 0.0,
+            absolute_damage: 0,
+            damage_bonus: 0,
+            attack_type: 0,
+            weapon_damage_apply: false,
+            attack_myself: false,
+            attack_friend: false,
+            attack_enemy: true,
+            elemental_properties: BTreeSet::new(),
+            active_status: std::array::from_fn(|_| AttackActiveStatus::default()),
+            human_active_status_rate: 1.0,
+            damage_reaction: 1,
+            push_aside: 0,
+            lift_up: 0,
+            critical_hit: 0.0,
+            additional_back_critical_hit: 0.0,
+            damage_rate_percent: 100.0,
+            stuck: 0.0,
+            stuck_prob_increase: false,
+            knuck_back: 0,
+            weakness: [0.0; 2],
+            bounce: 0,
+            ignore_defense: false,
+            human_damage_rate: 100.0,
+            fort_damage_rate: 100.0,
+            monster_damage_rate: 100.0,
+            hit_wav: String::new(),
+            attack_direction: 1,
+            hit_attack_type: 5,
+            blood: false,
+            hit_integer: -1,
+            hit_scale: -1.0,
+            hit_direction: 0,
+            ignore_super_armor: 0,
+            ignore_weight: 0,
+            hp_drain: false,
+            mp_drain: false,
+            is_hit_number_increasing: true,
+        }
+    }
+}
+
+/// 原文本枚举未识别时保留既有值，不能把拼写近似值改为某个已知分支。
+fn install_enum(destination: &mut i32, text: &str, values: &[&str]) {
+    if let Some(index) = values.iter().position(|value| *value == text) {
+        *destination = index as i32;
+    }
+}
+impl AttackInfo {
+    /// 严格声明解析后，按原声明顺序安装全部 ATK 标签；重复标量覆盖，元素去重，状态参数追加。
+    pub fn from_document(document: &AttackDocument) -> Result<Self> {
+        let mut result = Self::default();
+        for declaration in &document.declarations {
+            let tag = declaration.tag.as_str();
+            match (tag, &declaration.value) {
+                ("[damage]", AttackValue::Float(value)) => result.damage = *value,
+                ("[absolute damage]", AttackValue::Integer(value)) => {
+                    result.absolute_damage = *value
+                }
+                ("[damage bonus]", AttackValue::Integer(value)) => result.damage_bonus = *value,
+                ("[attack type]", AttackValue::Text(value)) => install_enum(
+                    &mut result.attack_type,
+                    value,
+                    &["[physic]", "[magic]", "[ignore defense]"],
+                ),
+                ("[weapon damage apply]", AttackValue::Integer(value)) => {
+                    result.weapon_damage_apply = *value != 0
+                }
+                ("[attack myself]", AttackValue::Integer(value)) => {
+                    result.attack_myself = *value != 0
+                }
+                ("[attack friend]", AttackValue::Integer(value)) => {
+                    result.attack_friend = *value != 0
+                }
+                ("[attack enemy]", AttackValue::Integer(value)) => {
+                    result.attack_enemy = *value != 0
+                }
+                ("[elemental property]", AttackValue::Text(value)) => {
+                    if let Some(index) = [
+                        "[fire element]",
+                        "[water element]",
+                        "[dark element]",
+                        "[light element]",
+                    ]
+                    .iter()
+                    .position(|text| *text == value)
+                    {
+                        result.elemental_properties.insert(index as i32);
+                    } else {
+                        result.elemental_properties.clear();
+                    }
+                }
+                ("[active status]", AttackValue::ActiveStatus(value)) => {
+                    // 原 8A19D0 根据第一个槽是否仍为 none 选择 0 或 1，并不会依声明次数依次占满三个槽。
+                    let index = usize::from(result.active_status[0].status != 18);
+                    let status = &mut result.active_status[index];
+                    install_enum(
+                        &mut status.status,
+                        &value.status,
+                        &[
+                            "[slow]",
+                            "[freeze]",
+                            "[poison]",
+                            "[stun]",
+                            "[curse]",
+                            "[blind]",
+                            "[lightning]",
+                            "[stone]",
+                            "[sleep]",
+                            "[burn]",
+                            "[weapon break]",
+                            "[bleeding]",
+                            "[haste]",
+                            "[bless]",
+                            "[element]",
+                            "[confuse]",
+                            "[hold]",
+                            "[armor break]",
+                            "[none]",
+                        ],
+                    );
+                    status.probability = value.probability;
+                    status.level = value.level;
+                    if let Some(duration) = value.duration {
+                        status.duration = duration;
+                    }
+                    status.parameters.extend_from_slice(&value.parameters);
+                }
+                ("[damage reaction]", AttackValue::Text(value)) => install_enum(
+                    &mut result.damage_reaction,
+                    value,
+                    &["[none]", "[damage]", "[down]", "[damage except human]"],
+                ),
+                ("[push aside]", AttackValue::Integer(value)) => result.push_aside = *value,
+                ("[lift up]", AttackValue::Integer(value)) => result.lift_up = *value,
+                ("[critical hit]", AttackValue::Float(value)) => result.critical_hit = *value,
+                ("[stuck]", AttackValue::Float(value)) => result.stuck = *value,
+                ("[stuck prob increase]", AttackValue::Integer(value)) => {
+                    result.stuck_prob_increase = *value != 0
+                }
+                ("[knuck back]", AttackValue::Integer(value)) => result.knuck_back = *value,
+                ("[weakness]", AttackValue::Weakness(value)) => result.weakness = *value,
+                ("[bounce]", AttackValue::Integer(value)) => result.bounce = *value,
+                ("[ignore defense]", AttackValue::Integer(value)) => {
+                    result.ignore_defense = *value != 0
+                }
+                ("[human damage rate]", AttackValue::Float(value)) => {
+                    result.human_damage_rate = *value
+                }
+                ("[fort damage rate]", AttackValue::Float(value)) => {
+                    result.fort_damage_rate = *value
+                }
+                ("[monster damage rate]", AttackValue::Float(value)) => {
+                    result.monster_damage_rate = *value
+                }
+                ("[hit wav]", AttackValue::Text(value)) => result.hit_wav = value.clone(),
+                ("[attack direction]", AttackValue::Text(value)) => install_enum(
+                    &mut result.attack_direction,
+                    value,
+                    &["[hit lift up]", "[hit horizon]", "[hit down]"],
+                ),
+                ("[hit info]", AttackValue::HitInfo(value)) => {
+                    install_enum(
+                        &mut result.hit_attack_type,
+                        &value.attack,
+                        &["[blow]", "[cut]", "[burn]", "[etc]", "[mana burn]"],
+                    );
+                    match value.blood.as_str() {
+                        "[blood]" => result.blood = true,
+                        "[no blood]" => result.blood = false,
+                        _ => {}
+                    }
+                    result.hit_integer = value.integer;
+                    result.hit_scale = value.scale;
+                }
+                ("[hit direction]", AttackValue::Text(value)) => install_enum(
+                    &mut result.hit_direction,
+                    value,
+                    &["[auto]", "[front]", "[back]", "[outer]", "[inner]"],
+                ),
+                ("[ignore super armor]", AttackValue::Integer(value)) => {
+                    result.ignore_super_armor = *value
+                }
+                ("[ignore weight]", AttackValue::Integer(value)) => result.ignore_weight = *value,
+                ("[hp drain]", AttackValue::Integer(value)) => result.hp_drain = *value != 0,
+                ("[mp drain]", AttackValue::Integer(value)) => result.mp_drain = *value != 0,
+                ("[human active status rate]", AttackValue::Float(value)) => {
+                    result.human_active_status_rate =
+                        (f64::from(*value) * f64::from(0.01_f32)) as f32
+                }
+                ("[is hit number increasing]", AttackValue::Integer(value)) => {
+                    result.is_hit_number_increasing = *value != 0
+                }
+                _ => bail!(
+                    "invalid ATK declaration at line {}: {tag}",
+                    declaration.line
+                ),
+            }
+        }
+        Ok(result)
+    }
+}

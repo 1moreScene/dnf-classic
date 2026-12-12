@@ -1,0 +1,277 @@
+//! 原 4E88D0 的角色层动作入口；通用碰撞对象入口之前和之后的处理不可省略。
+use super::state::{CharacterState, GravityMode, JumpPhase};
+use super::{
+    action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState},
+    movement::{MovementAxisParameters, MovementDirection, running_parameters},
+    movement_control::{MovementAxisControl, MovementControlState},
+};
+use crate::numeric::truncate_i32;
+use crate::physics::control::PhysicsControlState;
+use anyhow::{Result, ensure};
+#[cfg(feature = "probe")]
+use serde::{Deserialize, Serialize};
+
+/// 原二十字节技能等级调整记录；此处只承担退出动作时的生命周期清理。
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
+pub struct SkillLevelAdjustment {
+    pub job: i32,
+    pub skill: i32,
+    pub amount: i32,
+}
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
+pub struct CharacterActionState {
+    pub running_loop_enabled: bool,
+    /// 原 +2D80/+2D84：没有水平输入时继续普通攻击的速度和加速度。
+    pub attack_release_motion: [i32; 2],
+    /// 原 +2D88/+2D8C：水平输入与朝向一致时继续普通攻击的速度和加速度。
+    pub attack_forward_motion: [i32; 2],
+    pub temporary_skill_levels: Vec<SkillLevelAdjustment>,
+}
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
+pub struct MovementSurface {
+    pub terrain_kind: i32,
+    pub area_kind: i32,
+    pub special_floor: bool,
+}
+pub trait CharacterEntryEnvironment: ActionEntryEnvironment {
+    /// 原全局本地角色比较，不能用控制端标志替代。
+    fn is_local_actor(&self) -> bool;
+    /// 原 A761A0(0x21,0,1) 后 A76200(500)，由公共界面消费者处理。
+    fn notify_running_ended(&mut self);
+    /// 读取原当前场景地形和区域；仅启用奔跑循环音时查询。
+    fn running_surface(&mut self) -> Result<MovementSurface>;
+    /// 原 +118，奔跑循环声音使用组 16、循环和延时参数零。
+    fn play_running_loop(&mut self, resource: &str);
+    /// 原 +684，播放角色自身声明的冲刺攻击声音。
+    fn play_dash_attack_sound(&mut self);
+    /// 原 +7A4 的帧编号经当前主体 AD6F00 换算；必须使用当前实际动画速度。
+    fn dash_attack_deceleration_time(&mut self) -> Result<i32>;
+    /// 原 +600 的场景内静止主体，区别于普通 Waiting 资源查询。
+    fn scene_waiting_body_motion(&mut self) -> Option<u32>;
+    /// 原场景 +12C 的保护整数；这里只验证一保留普通等待主体，其它值使用场景等待主体。
+    fn scene_kind(&mut self) -> i32;
+    /// 只执行原 AD9BC0(1)，此分支不调用 AD5C10。
+    fn reset_body_motion(&mut self) -> Result<()>;
+    /// 原 +680，在角色后处理之后刷新，可能通过所有者回调改变当前状态。
+    fn refresh_skill_availability(&mut self, actor: &mut CommonActionState) -> Result<()>;
+    /// 原前十九槽 +1D0(8,0,0,0,0,0)，与公共二十三槽状态进入事件不同。
+    fn character_state_event(&mut self, slot: usize, actor: &mut CommonActionState);
+    /// 原 +678，在清除临时等级调整后重算现有等级与职业修正。
+    fn recalculate_skill_levels(&mut self) -> Result<()>;
+}
+impl CharacterActionState {
+    /// 原角色层已接入的动作路径及坐下；步行属于静止状态内切换，不以状态一代替。
+    pub fn enter_action(
+        &mut self,
+        actor: &mut CommonActionState,
+        request: ActionEntryRequest,
+        movement: &mut MovementControlState,
+        physics: &mut PhysicsControlState,
+        environment: &mut impl CharacterEntryEnvironment,
+    ) -> Result<bool> {
+        ensure!(
+            matches!(
+                request.state,
+                CharacterState::Standing
+                    | CharacterState::SittingMotion
+                    | CharacterState::Jump
+                    | CharacterState::JumpAttack
+                    | CharacterState::NormalAttack
+                    | CharacterState::Running
+                    | CharacterState::DashAttack
+            ) && matches!(
+                actor.state,
+                CharacterState::Standing
+                    | CharacterState::SittingMotion
+                    | CharacterState::Damage
+                    | CharacterState::Jump
+                    | CharacterState::JumpAttack
+                    | CharacterState::NormalAttack
+                    | CharacterState::Running
+                    | CharacterState::DashAttack
+            ),
+            "state outside implemented character action entry"
+        );
+        let old_state = actor.state;
+        let requested = request.state;
+        if old_state == CharacterState::Running {
+            environment.stop_sound_group(16);
+            if environment.is_local_actor() {
+                environment.notify_running_ended();
+            }
+        }
+        if requested == CharacterState::Running {
+            if self.running_loop_enabled {
+                let surface = environment.running_surface()?;
+                let resource = if surface.terrain_kind == 40 || surface.area_kind == 50019 {
+                    "R_RUN_SNOW_LOOP"
+                } else {
+                    let weight = environment.weight();
+                    if surface.special_floor {
+                        "G_RUN_FLOOR_LOOP"
+                    } else if weight < 60000 {
+                        "RUN_STONE_LOOP"
+                    } else if weight < 100000 {
+                        "RUN_SOIL_LOOP"
+                    } else {
+                        "RUN_GRASS_LOOP"
+                    }
+                };
+                environment.play_running_loop(resource);
+            }
+            let modifiers = [environment.axis_modifier(0), environment.axis_modifier(1)];
+            let body = environment.body_motion(ActionMotion::Dash, 0);
+            environment.install_body_motion(body)?;
+            for (axis, parameters) in running_parameters(modifiers)?.into_iter().enumerate() {
+                movement.set_axis_parameters(
+                    axis,
+                    MovementAxisControl {
+                        parameters,
+                        accept_direction_input: true,
+                        stop_at_zero_velocity: false,
+                    },
+                    physics,
+                )?;
+            }
+            movement.set_rates([1, 1], [1000, 1000], [1., 1.], physics, environment)?;
+            actor.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+        }
+        if requested == CharacterState::DashAttack {
+            environment.play_dash_attack_sound();
+            let attack = environment.attack_info(ActionMotion::DashAttack, 0);
+            environment.install_attack_info(attack)?;
+            let body = environment.body_motion(ActionMotion::DashAttack, 0);
+            environment.install_body_motion(body)?;
+            movement.set_rates([1, 2], [1000, 1000], [1., 1.], physics, environment)?;
+            ensure!(
+                environment.has_body_motion(),
+                "native dash attack body missing"
+            );
+            let duration = environment.dash_attack_deceleration_time()?;
+            // 原先对物理速度取绝对值再截断，负方向不能产生负的基础速度。
+            let speed = truncate_i32(f64::from(physics.axes[0].velocity).abs());
+            let acceleration = speed
+                .wrapping_mul(-1000)
+                .checked_div(duration)
+                .ok_or_else(|| anyhow::anyhow!("native dash attack division fault"))?;
+            movement.set_axis_parameters(
+                0,
+                MovementAxisControl {
+                    parameters: MovementAxisParameters {
+                        straight_speed: speed,
+                        diagonal_speed: speed,
+                        acceleration,
+                    },
+                    accept_direction_input: false,
+                    stop_at_zero_velocity: true,
+                },
+                physics,
+            )?;
+            movement.set_axis_parameters(
+                1,
+                MovementAxisControl {
+                    parameters: MovementAxisParameters {
+                        straight_speed: 0,
+                        diagonal_speed: 0,
+                        acceleration: 0,
+                    },
+                    accept_direction_input: false,
+                    stop_at_zero_velocity: false,
+                },
+                physics,
+            )?;
+            let facing = environment.facing();
+            movement.set_directions(
+                [facing, MovementDirection::Stopped],
+                false,
+                physics,
+                environment,
+            )?;
+        }
+        let accepted = actor.enter_action(request, movement, physics, environment)?;
+        match requested {
+            CharacterState::Standing
+                if environment.has_scene() && environment.scene_kind() != 1 =>
+            {
+                let body = environment.scene_waiting_body_motion();
+                environment.install_body_motion(body)?;
+                environment.reset_body_motion()?;
+            }
+            CharacterState::Jump
+                if actor.jump_phase == JumpPhase::Preparing
+                    && old_state == CharacterState::Running =>
+            {
+                actor.jump_base_speeds = [[286, 238], [136, 114]]
+            }
+            CharacterState::NormalAttack
+                if actor.attack_index >= 1 || old_state == CharacterState::NormalAttack =>
+            {
+                let [speed, acceleration] = if physics.locally_controlled {
+                    let input = environment.input_direction(0);
+                    if input == MovementDirection::Stopped {
+                        self.attack_release_motion
+                    } else if input == environment.facing() {
+                        self.attack_forward_motion
+                    } else {
+                        [0, 0]
+                    }
+                } else {
+                    [0, 0]
+                };
+                movement.set_axis_parameters(
+                    0,
+                    MovementAxisControl {
+                        parameters: MovementAxisParameters {
+                            straight_speed: speed,
+                            diagonal_speed: speed,
+                            acceleration,
+                        },
+                        accept_direction_input: false,
+                        stop_at_zero_velocity: true,
+                    },
+                    physics,
+                )?;
+                movement.set_axis_parameters(
+                    1,
+                    MovementAxisControl {
+                        parameters: MovementAxisParameters {
+                            straight_speed: 0,
+                            diagonal_speed: 0,
+                            acceleration: 0,
+                        },
+                        accept_direction_input: false,
+                        stop_at_zero_velocity: false,
+                    },
+                    physics,
+                )?;
+                movement.set_rates([2, 2], [1000, 1000], [1., 1.], physics, environment)?;
+                let facing = environment.facing();
+                movement.set_directions(
+                    [facing, MovementDirection::Stopped],
+                    false,
+                    physics,
+                    environment,
+                )?;
+            }
+            _ => {}
+        }
+        environment.refresh_skill_availability(actor)?;
+        if actor.state == requested {
+            for slot in 0..19 {
+                environment.character_state_event(slot, actor);
+            }
+        }
+        if matches!(
+            requested,
+            CharacterState::Standing | CharacterState::Damage | CharacterState::Jump
+        ) && !self.temporary_skill_levels.is_empty()
+        {
+            self.temporary_skill_levels = Vec::new();
+            environment.recalculate_skill_levels()?;
+        }
+        Ok(accepted)
+    }
+}

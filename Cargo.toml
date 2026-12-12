@@ -1,6 +1,10 @@
 [workspace]
-members = ["crates/pvf", "crates/npk", "crates/tools", "crates/client"]
+members = ["crates/pvf", "crates/npk", "crates/tools", "crates/client", "crates/protocol", "crates/server", "crates/game"]
 resolver = "3"
+
+# 开发窗口也执行实时软件绘制；保留调试信息，优化客户端热点，避免默认启动时阻塞输入。
+[profile.dev.package.dnf-client]
+opt-level = 3
 
 [workspace.package]
 version = "0.1.0"

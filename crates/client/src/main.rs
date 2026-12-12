@@ -1,4 +1,4 @@
-//! UI 预览入口；离屏模式和窗口模式共用完全相同的资源与像素代码。
+//! 角色页面与 UI 预览入口；离屏模式和窗口模式共用资源、输入和像素代码。
 use dnf_client::{assets, canvas, font, scene};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -12,9 +12,18 @@ use std::{
     path::PathBuf,
 };
 
-/// 分派窗口、离屏截图、全 UI 检查及字体样式样本命令。
+/// 分派角色窗口、UI 预览、离屏截图、全 UI 检查及字体样式样本命令。
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.iter().any(|value| value == "--action-test") {
+        return dnf_client::action_test::run_cli(&args);
+    }
+    if args.iter().any(|value| value == "--town") {
+        return dnf_client::town::run_cli(&args);
+    }
+    if args.is_empty() || args.iter().any(|value| value == "--characters") {
+        return dnf_client::characters::run_cli(&args);
+    }
     let mut root = PathBuf::from("dnf-client");
     let mut path = "ui/simpleid/simpleidmylimitpopup.ui".to_owned();
     let mut screenshot = None;

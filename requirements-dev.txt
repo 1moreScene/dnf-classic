@@ -4,4 +4,6 @@ cffi==2.1.1
 pycparser==3.12
 # Only used to reproduce static EXE evidence; not linked into the Rust runtime.
 capstone==5.0.6
+# Only used to execute isolated original x86 routines in Python verification.
+unicorn==2.1.4
 

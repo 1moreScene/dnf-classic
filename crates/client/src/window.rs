@@ -8,7 +8,7 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::PhysicalSize,
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, ModifiersState},
@@ -17,6 +17,26 @@ use winit::{
 
 /// 示例在公共控件绘制后追加类型及状态标注，不改变控件输入或资源。
 pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
+
+/// 页面控制器在同一窗口事件循环消费业务通知，不复制平台输入和绘制实现。
+pub trait Controller {
+    /// 处理输入与异步响应；返回 true 请求关闭窗口。
+    fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool>;
+    /// 页面可消费公共命名键；未消费的键继续交给编辑与控件焦点处理。
+    fn key(&mut self, _key: &str, _scene: &mut Scene, _font: &mut Font) -> Result<bool> {
+        Ok(false)
+    }
+    /// 游戏控制器消费完整按下/松开事件；页面控件仍使用既有命名键接口。
+    fn key_state(&mut self, _key: &str, _down: bool) -> bool {
+        false
+    }
+    /// 游戏控制器选择物理键语义；None 表示当前页面继续沿用 UI 的逻辑键入口。
+    fn physical_key_state(&mut self, _key: &str, _down: bool) -> Option<bool> {
+        None
+    }
+    /// 转交窗口焦点，允许游戏解除丢失松键事件后的持续输入。
+    fn window_focus(&mut self, _focused: bool) {}
+}
 
 struct App {
     assets: Assets,
@@ -32,24 +52,37 @@ struct App {
     modifiers: ModifiersState,
     clipboard: Option<arboard::Clipboard>,
     decorate: Option<Decoration>,
+    controller: Option<Box<dyn Controller>>,
+    close_requested: bool,
+    profile: Option<crate::frame_profile::FrameProfile>,
 }
 
 impl App {
     /// 更新一帧像素并提交窗口；最小化时不创建零尺寸表面。
     fn redraw(&mut self) -> Result<()> {
+        if self.close_requested {
+            return Ok(());
+        }
         let now = Instant::now();
-        self.scene.advance(
-            now.duration_since(self.last_tick)
-                .as_millis()
-                .min(u128::from(u64::MAX)) as u64,
-        );
-        self.last_tick = now;
+        let elapsed = now
+            .duration_since(self.last_tick)
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64;
+        self.scene.advance(elapsed);
+        // 高帧率下保留不足一毫秒的真实余量，不能因每帧取整而冻结或放慢游戏时钟。
+        self.last_tick += Duration::from_millis(elapsed);
+        if let Some(controller) = &mut self.controller {
+            self.close_requested =
+                controller.update(&mut self.scene, &mut self.assets, &mut self.font)?;
+        }
+        let update_end = self.profile.as_ref().map(|_| Instant::now());
         let report = self
             .scene
             .render(&mut self.assets, &mut self.font, &mut self.canvas)?;
         if let Some(decorate) = self.decorate {
             decorate(&self.scene, &mut self.font, &mut self.canvas)?;
         }
+        let render_end = self.profile.as_ref().map(|_| Instant::now());
         if self.frames == 0 {
             eprintln!(
                 "UI {}: {} / {} controls drawn; {} pending consumers",
@@ -61,19 +94,24 @@ impl App {
         }
         let window = self.window.as_ref().context("window missing")?;
         let size = window.inner_size();
-        let ime = self.scene.ime_rect();
+        let ime = self
+            .scene
+            .ime_rect()
+            .map(|[x, y, w, h]| [x, y, w, h.min(self.font.height).max(0)]);
         window.set_ime_allowed(ime.is_some());
-        if let Some([x, y, w, h]) = ime {
-            let scale = (f64::from(size.width) / self.canvas.width as f64)
-                .min(f64::from(size.height) / self.canvas.height as f64);
-            let left = (f64::from(size.width) - self.canvas.width as f64 * scale) / 2.0;
-            let top = (f64::from(size.height) - self.canvas.height as f64 * scale) / 2.0;
+        if let Some([x, y, w, h]) = ime
+            && let Some([left, top, width, height]) = self
+                .canvas
+                .viewport(size.width as usize, size.height as usize)
+        {
+            let sx = width as f64 / self.canvas.width as f64;
+            let sy = height as f64 / self.canvas.height as f64;
             window.set_ime_cursor_area(
                 winit::dpi::PhysicalPosition::new(
-                    left + f64::from(x) * scale,
-                    top + f64::from(y.saturating_add(h)) * scale,
+                    left as f64 + f64::from(x) * sx,
+                    top as f64 + f64::from(y.saturating_add(h)) * sy,
                 ),
-                winit::dpi::PhysicalSize::new(f64::from(w) * scale, f64::from(h) * scale),
+                PhysicalSize::new(f64::from(w) * sx, f64::from(h) * sy),
             );
         }
         if let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) {
@@ -90,11 +128,33 @@ impl App {
                 .present()
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
             self.frames += 1;
+            if let Some(profile) = &mut self.profile {
+                let end = Instant::now();
+                let update_end = update_end.expect("profile update clock");
+                let render_end = render_end.expect("profile render clock");
+                profile.record(
+                    now,
+                    end,
+                    crate::frame_profile::FrameSample {
+                        update_ns: crate::frame_profile::nanos(update_end.duration_since(now)),
+                        render_ns: crate::frame_profile::nanos(
+                            render_end.duration_since(update_end),
+                        ),
+                        present_ns: crate::frame_profile::nanos(end.duration_since(render_end)),
+                        frame_work_ns: crate::frame_profile::nanos(end.duration_since(now)),
+                        controls: report.controls,
+                        drawn: report.drawn,
+                        surface: [size.width, size.height],
+                        scene_elapsed_ms: self.scene.elapsed_ms,
+                    },
+                );
+                self.close_requested |= profile.complete();
+            }
         }
         Ok(())
     }
 
-    /// 创建跨平台窗口及软件呈现表面，初始尺寸取当前画布尺寸。
+    /// 按画布物理像素创建窗口，避免系统 DPI 把原始小字和素材非整数放大。
     fn create(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         if self.window.is_some() {
             return Ok(());
@@ -102,10 +162,18 @@ impl App {
         let window = Arc::new(
             event_loop.create_window(
                 Window::default_attributes()
-                    .with_title(format!("DNF60 UI — {}", self.scene.path))
-                    .with_inner_size(LogicalSize::new(
-                        self.canvas.width as f64,
-                        self.canvas.height as f64,
+                    .with_title(if self.controller.is_some() {
+                        "地下城与勇士".to_owned()
+                    } else {
+                        format!("DNF60 UI — {}", self.scene.path)
+                    })
+                    .with_inner_size(PhysicalSize::new(
+                        self.canvas.width as u32,
+                        self.canvas.height as u32,
+                    ))
+                    .with_min_inner_size(PhysicalSize::new(
+                        self.canvas.width as u32,
+                        self.canvas.height as u32,
                     ))
                     .with_visible(!self.smoke),
             )?,
@@ -122,10 +190,12 @@ impl App {
 }
 
 impl ApplicationHandler for App {
-    /// 在定时唤醒时请求更新动画及编辑光标，不以忙循环驱动窗口。
+    /// 无额外帧率上限地请求真实重绘，窗口提交与平台事件仍由正常事件循环执行。
     fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
-        if matches!(cause, StartCause::ResumeTimeReached { .. })
-            && let Some(window) = &self.window
+        if matches!(
+            cause,
+            StartCause::Poll | StartCause::ResumeTimeReached { .. }
+        ) && let Some(window) = &self.window
         {
             window.request_redraw();
         }
@@ -154,21 +224,49 @@ impl ApplicationHandler for App {
                 WindowEvent::CloseRequested => event_loop.exit(),
                 WindowEvent::ModifiersChanged(value) => self.modifiers = value.state(),
                 WindowEvent::Focused(value) => {
+                    if let Some(controller) = &mut self.controller {
+                        controller.window_focus(value);
+                    }
                     self.scene.window_focus(value);
                     window.request_redraw();
                 }
                 WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
-                    self.scene.ime_preedit(text, cursor);
+                    self.scene.ime_preedit(text, cursor, &mut self.font);
                     window.request_redraw();
                 }
                 WindowEvent::Ime(Ime::Commit(text)) => {
                     self.scene.text_input(&text, &mut self.font)?;
                     window.request_redraw();
                 }
-                WindowEvent::Ime(Ime::Disabled) => self.scene.ime_preedit(String::new(), None),
-                WindowEvent::KeyboardInput { event, .. }
-                    if event.state == ElementState::Pressed =>
-                {
+                WindowEvent::Ime(Ime::Disabled) => {
+                    self.scene.ime_preedit(String::new(), None, &mut self.font);
+                }
+                WindowEvent::KeyboardInput { event, .. } => {
+                    let physical =
+                        if let (Some(controller), winit::keyboard::PhysicalKey::Code(key)) =
+                            (&mut self.controller, event.physical_key)
+                        {
+                            controller.physical_key_state(
+                                &format!("{key:?}"),
+                                event.state == ElementState::Pressed,
+                            )
+                        } else {
+                            None
+                        };
+                    let handled = if let Some(handled) = physical {
+                        handled
+                    } else if let (Some(controller), Key::Named(key)) =
+                        (&mut self.controller, &event.logical_key)
+                    {
+                        controller
+                            .key_state(&format!("{key:?}"), event.state == ElementState::Pressed)
+                    } else {
+                        false
+                    };
+                    if handled || event.state != ElementState::Pressed {
+                        window.request_redraw();
+                        return Ok(());
+                    }
                     let control = self.modifiers.control_key() || self.modifiers.super_key();
                     let shift = self.modifiers.shift_key();
                     if let Key::Character(text) = &event.logical_key
@@ -206,7 +304,15 @@ impl ApplicationHandler for App {
                         }
                     } else {
                         if let Key::Named(key) = event.logical_key {
-                            self.scene.key(&format!("{key:?}"), shift, control)?;
+                            let key = format!("{key:?}");
+                            let handled = if let Some(controller) = &mut self.controller {
+                                controller.key(&key, &mut self.scene, &mut self.font)?
+                            } else {
+                                false
+                            };
+                            if !handled {
+                                self.scene.key(&key, shift, control)?;
+                            }
                         }
                         if !control
                             && !self.modifiers.alt_key()
@@ -250,6 +356,16 @@ impl ApplicationHandler for App {
                         .mouse(state == ElementState::Pressed, &mut self.font)?;
                     window.request_redraw();
                 }
+                WindowEvent::ScaleFactorChanged {
+                    mut inner_size_writer,
+                    ..
+                } => {
+                    // 跨屏或系统 DPI 改变时保留物理客户区，不按新的逻辑比例放大画布。
+                    inner_size_writer
+                        .request_inner_size(window.inner_size())
+                        .context("preserve physical client size after DPI change")?;
+                    window.request_redraw();
+                }
                 WindowEvent::Resized(_) => window.request_redraw(),
                 WindowEvent::RedrawRequested => {
                     if let Err(error) = self.redraw() {
@@ -265,7 +381,11 @@ impl ApplicationHandler for App {
             eprintln!("UI input: {error:#}");
         }
         // 预览器没有游戏业务订阅者，及时消费通知，避免长期开窗累积事件。
-        for event in self.scene.drain_events() {
+        for event in if self.controller.is_none() {
+            self.scene.drain_events()
+        } else {
+            Vec::new()
+        } {
             if !self.smoke {
                 eprintln!("UI event: {} {:?}", event.name, event.kind);
             }
@@ -274,12 +394,18 @@ impl ApplicationHandler for App {
 
     /// 为隐藏窗口自动验证设置退出上限，不长期占用用户会话。
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.smoke {
+        if self.smoke || self.close_requested {
             event_loop.exit();
         } else {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(
-                Instant::now() + Duration::from_millis(16),
-            ));
+            let minimized = self
+                .window
+                .as_ref()
+                .is_some_and(|window| window.is_minimized() == Some(true));
+            event_loop.set_control_flow(if minimized {
+                ControlFlow::Wait
+            } else {
+                ControlFlow::Poll
+            });
         }
     }
 
@@ -299,6 +425,19 @@ pub fn open(
     canvas: Canvas,
     smoke: bool,
     decorate: Option<Decoration>,
+) -> Result<usize> {
+    open_controlled(assets, font, scene, canvas, smoke, decorate, None)
+}
+
+/// 在公共窗口后端挂接页面控制器，离屏回放可以直接调用同一控制器。
+pub fn open_controlled(
+    assets: Assets,
+    font: Font,
+    scene: Scene,
+    canvas: Canvas,
+    smoke: bool,
+    decorate: Option<Decoration>,
+    controller: Option<Box<dyn Controller>>,
 ) -> Result<usize> {
     let event_loop = EventLoop::new()?;
     if smoke {
@@ -320,6 +459,9 @@ pub fn open(
         modifiers: ModifiersState::default(),
         clipboard: None,
         decorate,
+        controller,
+        close_requested: false,
+        profile: crate::frame_profile::FrameProfile::from_environment()?,
     };
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.error {
@@ -327,6 +469,9 @@ pub fn open(
     }
     if smoke {
         ensure!(app.frames > 0, "window smoke did not present a frame");
+    }
+    if let Some(profile) = app.profile {
+        profile.finish()?;
     }
     Ok(app.frames)
 }

@@ -21,9 +21,12 @@ pub struct Sprite {
 
 pub struct Assets {
     root: PathBuf,
+    font_profile: Value,
     images: BTreeMap<String, Vec<u8>>,
     sprites: BTreeMap<(String, usize), Sprite>,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
+    game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
+    equipment_index: Option<BTreeMap<u32, String>>,
     pub pvf: dnf_pvf::Archive,
     pub strings: BTreeMap<i32, String>,
 }
@@ -63,6 +66,144 @@ fn checked(root: &Path, record: &Value, field: &str) -> Result<Vec<u8>> {
 }
 
 impl Assets {
+    /// 通过当前 PVF 的编号清单解析装备路径，并缓存这一档案内的索引。
+    pub fn equipment_path(&mut self, id: u32) -> Result<String> {
+        if self.equipment_index.is_none() {
+            self.equipment_index = Some(dnf_pvf::appearance::numbered_paths(
+                &self.pvf.read("equipment/equipment.lst")?,
+            )?);
+        }
+        Ok(format!(
+            "equipment/{}",
+            self.equipment_index
+                .as_ref()
+                .expect("equipment index")
+                .get(&id)
+                .with_context(|| format!("equipment {id} missing"))?
+        ))
+    }
+    /// 为公共播放实例注册已解析的原始 ANI 及其 IMG 变化索引，不生成伪造 PVF 文件。
+    pub fn varied_animation(
+        &mut self,
+        path: &str,
+        variation: [u32; 2],
+        timing_path: &str,
+    ) -> Result<String> {
+        let key = format!(
+            "instance/{}/{}/{}/{}",
+            normalize(path),
+            variation[0],
+            variation[1],
+            normalize(timing_path)
+        );
+        if !self.animations.contains_key(&key) {
+            let mut clip = (*self.animation(path)?).clone();
+            let timing = self.animation(timing_path)?;
+            let mut game_clip = (*self.game_animation(path)?).clone();
+            for (frame, reference) in game_clip.frames.iter_mut().zip(&timing.frames) {
+                frame.delay_ms = i32::try_from(reference.delay)?;
+            }
+            // 4DBD90 逐帧把主体延迟写入附加层，只覆盖双方均存在的帧。
+            for (frame, reference) in clip.frames.iter_mut().zip(&timing.frames) {
+                frame.delay = reference.delay;
+            }
+            for frame in &mut clip.frames {
+                if let Some((image, _)) = &mut frame.image {
+                    *image = crate::appearance::image_path(image, variation)?;
+                }
+            }
+            self.animations.insert(key.clone(), Arc::new(clip));
+            self.game_animations
+                .insert(key.clone(), Arc::new(game_clip));
+        }
+        Ok(key)
+    }
+    /// 为游戏对象读取保留原循环、标志与攻击框的共享 ANI，不让 UI 时间轴决定角色动作。
+    pub fn game_animation(
+        &mut self,
+        path: &str,
+    ) -> Result<Arc<dnf_game::animation::AnimationClip>> {
+        let key = normalize(path);
+        if let Some(clip) = self.game_animations.get(&key) {
+            return Ok(clip.clone());
+        }
+        let source = dnf_pvf::ani::Animation::parse(&self.pvf.read(&key)?)?;
+        let clip = Arc::new(dnf_game::animation::AnimationClip::from_animation(&source)?);
+        self.game_animations.insert(key, clip.clone());
+        Ok(clip)
+    }
+    /// 挂载独立功能素材清单；保持公共 UI 清单不变，并拒绝跨包同名覆盖。
+    pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
+        let raw = fs::read(local_path(&self.root, manifest_name)?)?;
+        let manifest: Value = serde_json::from_slice(&raw)?;
+        ensure!(
+            manifest["schema_version"] == 1,
+            "unsupported resource manifest"
+        );
+        let mut additions = BTreeMap::new();
+        for pack in manifest["packages"]
+            .as_array()
+            .context("packages missing")?
+        {
+            let raw = checked(&self.root, pack, "output")?;
+            let mut archive = Archive::new(
+                std::io::Cursor::new(raw),
+                &dnf_npk::FILENAME_KEY,
+                Default::default(),
+            )?;
+            let entries: Vec<_> = archive
+                .entries()
+                .iter()
+                .map(|e| (e.index, normalize(&e.path)))
+                .collect();
+            for (index, name) in entries {
+                ensure!(
+                    !self.images.contains_key(&name) && !additions.contains_key(&name),
+                    "ambiguous mounted IMG {name}"
+                );
+                additions.insert(name, archive.read_entry(index)?);
+            }
+        }
+        for file in manifest["files"].as_array().context("files missing")? {
+            checked(&self.root, file, "path")?;
+        }
+        self.images.extend(additions);
+        Ok(())
+    }
+
+    /// 读取清单已校验的本地 GBK 词条包，不访问系统或原客户端目录。
+    pub fn chinese_strings(&self, path: &str) -> Result<BTreeMap<String, String>> {
+        let raw = fs::read(local_path(&self.root, path)?)?;
+        let text = encoding_rs::GBK
+            .decode_without_bom_handling_and_without_replacement(&raw)
+            .context("invalid GBK strings")?;
+        Ok(text
+            .lines()
+            .filter(|line| !line.starts_with("//"))
+            .filter_map(|line| line.split_once('>'))
+            .map(|(key, value)| (key.into(), value.replace("\\n", "\n")))
+            .collect())
+    }
+
+    /// 挂载本机 Citris 原始中文编号词条，角色窗口与公共弹窗按相同编号取文案。
+    pub fn load_chinese_numbered_strings(&mut self) -> Result<()> {
+        self.mount("character-language.json")?;
+        let raw = fs::read(local_path(&self.root, "native/ui-numbered-zh.str")?)?;
+        let text = encoding_rs::GBK
+            .decode_without_bom_handling_and_without_replacement(&raw)
+            .context("invalid Chinese numbered strings")?;
+        for line in text.lines() {
+            if let Some((id, value)) = line.split_once('>')
+                && !id.is_empty()
+                && id.bytes().all(|b| b.is_ascii_digit())
+            {
+                self.strings
+                    .insert(id.parse()?, value.replace("\\n", "\n").replace("\\r", "\r"));
+            }
+        }
+        Ok(())
+    }
+
     /// 从当前 PVF 加载动画并缓存不可变帧，各控件持有各自播放实例。
     pub fn animation(&mut self, path: &str) -> Result<Arc<crate::animation::Clip>> {
         let path = normalize(path);
@@ -106,6 +247,14 @@ impl Assets {
         for font in manifest["fonts"].as_array().context("fonts missing")? {
             checked(root, font, "path")?;
         }
+        let font_profile: Value = serde_json::from_slice(
+            &fs::read(root.join("ui-font.json"))
+                .context("configure UI font with tools/configure_ui_font.py")?,
+        )?;
+        ensure!(
+            font_profile["schema_version"] == 1,
+            "unsupported UI font configuration"
+        );
         let raw = checked(root, &manifest["native_strings"], "path")?;
         let text = encoding_rs::EUC_KR
             .decode_without_bom_handling_and_without_replacement(&raw)
@@ -121,17 +270,48 @@ impl Assets {
         }
         Ok(Self {
             root: root.to_owned(),
+            font_profile,
             images,
             sprites: BTreeMap::new(),
             animations: BTreeMap::new(),
+            game_animations: BTreeMap::new(),
+            equipment_index: None,
             pvf,
             strings,
         })
     }
 
-    /// 读取打包后的原始默认字体，不使用操作系统替代字体。
-    pub fn font(&self) -> Result<Vec<u8>> {
-        Ok(fs::read(self.root.join("Fonts/Dotum_Win7.ttf"))?)
+    /// 读取已明确登记和打包的字体，运行时不查询系统字体或按文件名隐式替换。
+    pub fn font(&self) -> Result<crate::font::FontSource> {
+        let faces = self.font_profile["faces"]
+            .as_array()
+            .context("UI font faces missing")?;
+        let mut sources = Vec::new();
+        for face in faces {
+            sources.push(crate::font::FontFaceSource {
+                raw: checked(&self.root, face, "path")?,
+                index: usize::try_from(
+                    face["face_index"]
+                        .as_u64()
+                        .context("UI font face index missing")?,
+                )?,
+                pixel_size: face["pixel_size"]
+                    .as_f64()
+                    .context("UI font pixel size missing")? as f32,
+                preferred_ranges: face
+                    .get("preferred_ranges")
+                    .map(|ranges| serde_json::from_value(ranges.clone()))
+                    .transpose()
+                    .context("invalid UI font character ranges")?
+                    .unwrap_or_default(),
+            });
+        }
+        Ok(crate::font::FontSource {
+            faces: sources,
+            monochrome: self.font_profile["monochrome"]
+                .as_bool()
+                .context("UI font monochrome setting missing")?,
+        })
     }
 
     /// 将 IMG 原始颜色转换为 RGBA 并缓存，保留裁剪位置和逻辑画布尺寸。

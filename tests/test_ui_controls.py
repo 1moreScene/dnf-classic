@@ -17,7 +17,7 @@ from reference_npk import read_index, parse_img, resolve, decode_pixels
 
 ROOT=runtime.ROOT
 CLIENT=runtime.CLIENT
-EXAMPLE=ROOT/'target/debug/examples'/('all_controls.exe' if os.name=='nt' else 'all_controls')
+EXAMPLE=CLIENT.parent/'examples'/('all_controls.exe' if os.name=='nt' else 'all_controls')
 COMMON='interface/windowcommon.img'
 DIGITS='interface/inputroomPassword/numbtn.img'
 
@@ -208,6 +208,46 @@ class UiControlTests(unittest.TestCase):
         report=self.run_ui(text,setup+[dict(type='select',control=0,value=0),dict(type='pointer',x=30,y=25),dict(type='wheel',lines=-3)])
         self.assertEqual((report['states'][0]['scroll'],report['states'][0]['selection']),(3,0))
 
+    def test_list_and_combo_use_original_row_images(self):
+        """独立解压原118..121帧，逐像素核对列表和下拉的常态、高亮与空列表背景。"""
+        for package in self.manifest['packages']:
+            raw=(runtime.BUNDLE/package['output']).read_bytes()
+            for entry in read_index(io.BytesIO(raw),len(raw),self.key):
+                if entry['path'].lower()=='sprite/interface/windowcommon.img':
+                    body=raw[entry['offset']:entry['offset']+entry['bytes']]
+                    image=parse_img(body)
+        skins={}
+        for number in (118,119,120,121):
+            _,metadata=resolve(image,number)
+            _,pixels=decode_pixels(body,image,number)
+            self.assertEqual(metadata['color'],14)
+            rgba=[]
+            for (value,) in struct.iter_unpack('<H',pixels):
+                rgb=tuple(((value>>shift)&31)*8+(((value>>shift)&31)>>2) for shift in (10,5,0))
+                rgba.append((*rgb,255 if value&0x8000 else 0))
+            skins[number]=(metadata['width'],rgba)
+
+        def expected(highlight,x,y):
+            """按EXE每行横向调用的帧和顺序，独立取样像素，不使用Rust拼接代码。"""
+            frame,column=(118,0) if not highlight else ((119,x) if x<2 else ((121,x-148) if x>=148 else (120,0)))
+            width,data=skins[frame];r,g,b,a=data[y*width+column]
+            return tuple((channel*a+background*(255-a)+127)//255 for channel,background in zip((r,g,b),(39,35,43)))
+
+        list_ui=control('basic list box',['without scroll bar'],[150,2,-1])
+        items=[dict(type='items',control=0,items=['',''])]
+        normal=self.run_ui(list_ui,items,png=True)
+        selected=self.run_ui(list_ui,items+[dict(type='select',control=0,value=0)],png=True)
+        hovered=self.run_ui(list_ui,items+[dict(type='pointer',x=30,y=25)],png=True)
+        combo_ui=control('basic combo box',['without edit','without scroll bar'],[150,2,20,-1])
+        combo=self.run_ui(combo_ui,items+click(25,25)+[dict(type='pointer',x=0,y=0)],png=True)
+        for report,origin,highlight in ((normal,23,False),(selected,23,True),(hovered,23,True),(combo,39,False)):
+            for y in range(16):
+                for x in range(150):
+                    self.assertEqual(tuple(report['_pixels'][origin+y][(21+x)*3:(22+x)*3]),expected(highlight,x,y),(origin,highlight,x,y))
+        self.assertEqual(normal['hits'][0]['rect'],[21,23,150,16])
+        empty=self.run_ui(list_ui,png=True)
+        self.assertTrue(all(row==bytes([39,35,43])*640 for row in empty['_pixels']))
+
     def test_combo_popup_capture_and_editable_text(self):
         """弹出列表在其他控件上方命中，选择不误触后面的按钮。"""
         text=control('basic combo box',['without edit'],[150,2,10,-1])+control('button',[COMMON],[12,13,14,15],x=20,y=40,name='behind')
@@ -231,9 +271,9 @@ class UiControlTests(unittest.TestCase):
         pixels=report['_pixels']
         self.assertNotEqual(pixels[51][189*3:190*3],background)
         self.assertNotEqual(pixels[68][189*3:190*3],background)
-        # 非编辑框的内容修改后，列表位于按钮高度加二的位置。
+        # B9316C按箭头画布高定位下拉对象，B946A0再把首行向下偏移3；不是沿用箭头y+2。
         opened=self.run_ui(text,setup+click(180,55))
-        self.assertEqual(min(h['rect'][1] for h in opened['hits'] if h['action']['type']=='list_row'),68)
+        self.assertEqual(min(h['rect'][1] for h in opened['hits'] if h['action']['type']=='list_row'),69)
         moved=setup+[dict(type='position',control=0,x=80,y=90),dict(type='size',control=0,width=200,height=20)]
         hit=self.run_ui(text,moved)['hits'][-1]
         self.assertEqual(hit['rect'],[263,92,17,16])

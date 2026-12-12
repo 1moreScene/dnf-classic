@@ -1,5 +1,11 @@
 //! 公共编辑缓冲：选择、光标、UTF-16 容量、输入法预编辑和剪贴板操作共用一条修改路径。
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EditSkin {
+    pub path: String,
+    pub frames: [i32; 3],
+}
 
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct EditBuffer {

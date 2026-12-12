@@ -1,0 +1,456 @@
+//! 公共城镇场景加载和绘制；房间使用 TWN → MAP → TIL/ANI，不在页面中拼接专用背景。
+use crate::{assets::Assets, font::Font, layout, scene::Scene};
+use anyhow::{Context, Result, bail, ensure};
+use dnf_game::{
+    character::input::CharacterInputBindings,
+    character::movement::MovementDirection,
+    command::CNCommandChecker,
+    input::{BindingInputContext, KEYBOARD_SCAN_CODES, keyboard_index},
+    virtual_character::{CNRDVirtualCharacter, TownMotionState, encode_direction},
+    world::CNRDMap,
+};
+use dnf_protocol::town::AreaState;
+use dnf_pvf::{
+    town::{Layer, Map, Tile, Town, resolve},
+    ui::{Control, Document, Parameters},
+};
+use serde::Serialize;
+use std::collections::BTreeSet;
+
+/// 原 4918C0 的普通图块步距和逻辑窗口宽度；51BE50 的世界纵坐标偏移。
+pub const TILE_WIDTH: i32 = 224;
+pub const VIEW_WIDTH: i32 = 640;
+pub const WORLD_Y_OFFSET: i32 = 120;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TownScene {
+    pub entry: AreaState,
+    pub map_path: String,
+    pub map: Map,
+    pub tiles: Vec<Tile>,
+    pub camera: [i32; 2],
+    pub objects: Vec<crate::map_objects::MapObject>,
+    pub player: CNRDVirtualCharacter,
+    pub motion: TownMotionState,
+    #[serde(skip)]
+    collision_map: CNRDMap,
+    #[serde(skip)]
+    checker: CNCommandChecker,
+    #[serde(skip)]
+    input_devices: BindingInputContext,
+    #[serde(skip)]
+    input_bindings: CharacterInputBindings,
+    #[serde(skip)]
+    appearances: Option<[crate::appearance::AppearanceMotion; 2]>,
+    #[serde(skip)]
+    last_tick_ms: u64,
+    #[serde(skip)]
+    sent_position: Option<([i32; 2], bool)>,
+}
+impl TownScene {
+    /// 从当前 PVF 的 gate 区域装入地图和图块，预先验证本次场景消费者的边界。
+    pub fn load(assets: &mut Assets, town_id: u8, actor_id: u16) -> Result<Self> {
+        let town = Town::load(&assets.pvf, town_id)?;
+        let area = town.login_area()?;
+        ensure!(
+            area.parameters.len() == 2,
+            "town gate has no login position pair"
+        );
+        let map_path = resolve("map/town", &area.map)?;
+        let map = Map::parse(&assets.pvf.read(&map_path)?)?;
+        ensure!(
+            map.extended_tiles.is_empty(),
+            "extended tile renderer is not implemented"
+        );
+        ensure!(
+            map.background_animations.is_empty(),
+            "background animation tiling is not implemented"
+        );
+        let tiles = map
+            .tiles
+            .iter()
+            .map(|path| Tile::parse(&assets.pvf.read(&resolve(&map_path, path)?)?))
+            .collect::<Result<Vec<_>>>()?;
+        ensure!(
+            tiles.iter().all(|tile| tile.kind == "[basic]"),
+            "extended tile geometry is not implemented"
+        );
+        let entry = AreaState {
+            actor_id,
+            town: town_id,
+            area: area.id,
+            position: [
+                area.parameters[0].try_into()?,
+                area.parameters[1].try_into()?,
+            ],
+            direction: 5,
+        };
+        let objects = map
+            .passive_objects
+            .iter()
+            .map(|row| crate::map_objects::MapObject::load(assets, *row))
+            .collect::<Result<Vec<_>>>()?;
+        let collision_map = CNRDMap::load(&assets.pvf, &map_path, &map)?;
+        let mut result = Self {
+            // 原运动记录构造 5237C0 与重置 5225C0 将 +34 初始朝向设为 1（右）。
+            player: CNRDVirtualCharacter::entered(
+                entry.position.map(i32::from),
+                MovementDirection::Right,
+            )?,
+            motion: TownMotionState {
+                facing: MovementDirection::Right,
+                moving: false,
+            },
+            collision_map,
+            checker: CNCommandChecker::from_key_index(&assets.pvf.read("skill/rdarkeyindex.dat")?)?,
+            input_devices: BindingInputContext::default(),
+            input_bindings: CharacterInputBindings::fixed(),
+            appearances: None,
+            last_tick_ms: 0,
+            sent_position: None,
+            entry,
+            map_path,
+            map,
+            tiles,
+            camera: [0, 0],
+            objects,
+        };
+        result.follow(result.entry.position);
+        Ok(result)
+    }
+    /// 两个动作预先解析并缓存装备层，逐帧位置更新不重新读取 CHR/LAY。
+    pub fn prepare_player(
+        &mut self,
+        assets: &mut Assets,
+        character: &dnf_protocol::Character,
+    ) -> Result<()> {
+        self.appearances = Some([
+            crate::appearance::AppearanceMotion::load(assets, character, "[rest motion]")?,
+            crate::appearance::AppearanceMotion::load(assets, character, "[move motion]")?,
+        ]);
+        Ok(())
+    }
+    /// 平台提交物理方向键；原扫描码表、设备绑定、历史和相反方向选择由公共输入层消费。
+    pub fn key_state(&mut self, key: &str, down: bool) -> bool {
+        let Some(index) = keyboard_index(key).filter(|index| (0..=3).contains(index)) else {
+            return false;
+        };
+        let scan_code = KEYBOARD_SCAN_CODES[index as usize];
+        if down {
+            self.input_devices
+                .primary
+                .current_scan_codes
+                .insert(scan_code);
+        } else {
+            self.input_devices
+                .primary
+                .current_scan_codes
+                .remove(&scan_code);
+        }
+        true
+    }
+    /// 窗口失焦清除平台仍按住的快照，避免缺少松键事件使角色永久移动。
+    pub fn clear_input(&mut self) {
+        self.input_devices.primary.current_scan_codes.clear();
+        self.input_devices.primary.previous_scan_codes.clear();
+    }
+    /// 原对象帧序：旧速度物理积分、既有方向选择朝向/动作、新输入更新速度、保存上一帧坐标。
+    pub fn advance_player(&mut self, now_ms: u64, accepts_input: bool) -> Result<bool> {
+        let elapsed = now_ms
+            .checked_sub(self.last_tick_ms)
+            .context("town clock moved backwards")?;
+        let before = (self.player.position(), self.motion);
+        self.player
+            .advance_physics(i32::try_from(elapsed)?, Some(&self.collision_map))?;
+        self.motion = self.player.motion_state();
+        let held = self.input_bindings.pressed_keys(&self.input_devices);
+        let empty = BTreeSet::new();
+        self.checker
+            .update(now_ms as i32, if accepts_input { &held } else { &empty })?;
+        self.input_devices.primary.finish_frame();
+        self.player.update_local_input(&self.checker)?;
+        self.player.finish_tick();
+        self.last_tick_ms = now_ms;
+        self.follow_world(self.player.position());
+        Ok(before != (self.player.position(), self.motion))
+    }
+    /// 原 4B2110 只以坐标及当前 ANI 身份决定是否发送；单独方向或速度变化不会触发。
+    pub fn pending_position(&self) -> Result<Option<dnf_protocol::town::PositionUpdate>> {
+        if self.sent_position == Some((self.player.position(), self.motion.moving)) {
+            return Ok(None);
+        }
+        Ok(Some(dnf_protocol::town::PositionUpdate {
+            position: self.player.position().map(|value| value as u16),
+            direction: encode_direction(self.player.directions)?,
+            speed: self.player.network_speed(),
+        }))
+    }
+    /// 命令成功交给会话队列后更新发送缓存，失败不丢失待同步位置。
+    pub fn position_submitted(&mut self) {
+        self.sent_position = Some((self.player.position(), self.motion.moving));
+    }
+    /// 复用 48F8D0 的相机死区，范围由普通图块数量和 4918C0 决定。
+    pub fn follow(&mut self, position: [u16; 2]) {
+        self.follow_world(position.map(i32::from));
+    }
+    /// 摄像机使用原整数世界坐标，不能先按网络 u16 截断而把负坐标移到地图另一端。
+    fn follow_world(&mut self, position: [i32; 2]) {
+        let x = position[0] - self.camera[0];
+        if x < 270 {
+            self.camera[0] += x - 270;
+        } else if x > 369 {
+            self.camera[0] += x - 370;
+        }
+        self.camera[0] = self.camera[0].clamp(
+            0,
+            (self.tiles.len() as i32 * TILE_WIDTH - VIEW_WIDTH).max(0),
+        );
+        // 当前场景没有 extended tile，原版纵向最大滚动值为零。
+        self.camera[1] = 0;
+    }
+    /// 根据公共层比例将世界锚点变为屏幕坐标，Z 继续从纵坐标中扣除。
+    pub fn screen_position(&self, position: [i32; 3], layer: Layer) -> [i32; 2] {
+        let rate = match layer {
+            Layer::Distantback => self.map.scroll[0],
+            Layer::Middleback => self.map.scroll[1],
+            Layer::Close => self.map.scroll[2],
+            _ => 100,
+        };
+        [
+            position[0] - self.camera[0] * rate / 100,
+            position[1] - position[2] + WORLD_Y_OFFSET - self.camera[1],
+        ]
+    }
+    /// 以原层次和稳定声明顺序创建独立 ANI 实例；被动对象只接入已核对的初始外观。
+    pub fn scene(&self, assets: &mut Assets) -> Result<Scene> {
+        self.build(assets, None, |_, _| Ok(()))
+    }
+    /// 将服务端所选角色加入普通物件层；角色与地图对象共用世界坐标和纵坐标排序。
+    pub fn scene_with_character(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &dnf_protocol::Character,
+    ) -> Result<Scene> {
+        self.build(assets, Some(self.player.position()[1]), |scene, assets| {
+            self.add_character(scene, assets, font, character)
+        })
+    }
+    /// 活动对象沿用地图层次和纵坐标排序；动作状态与绘制资源由对象所有者提供。
+    pub fn scene_with_object(
+        &self,
+        assets: &mut Assets,
+        world_y: i32,
+        draw: impl FnMut(&mut Scene, &mut Assets) -> Result<()>,
+    ) -> Result<Scene> {
+        self.build(assets, Some(world_y), draw)
+    }
+    /// 活动对象与城镇对象使用同一张实际地图的可通行资料。
+    pub fn collision_map(&self) -> &CNRDMap {
+        &self.collision_map
+    }
+    /// 共用纯地图和实际入场绘制，角色各装备层连续绘制并整体参与普通层排序。
+    fn build(
+        &self,
+        assets: &mut Assets,
+        mut player_y: Option<i32>,
+        mut draw: impl FnMut(&mut Scene, &mut Assets) -> Result<()>,
+    ) -> Result<Scene> {
+        let mut scene = Scene::from_document(
+            &self.map_path,
+            Document {
+                encoding: "utf-8-bom",
+                controls: Vec::new(),
+            },
+            assets,
+        )?;
+        let mut visuals = self.map.animations.clone();
+        for animation in &mut visuals {
+            animation.path = resolve(&self.map_path, &animation.path)?;
+        }
+        visuals.extend(
+            self.objects
+                .iter()
+                .flat_map(|object| object.animations.iter().cloned()),
+        );
+        let mut animations: Vec<_> = visuals.iter().enumerate().collect();
+        animations.sort_by_key(|(index, a)| {
+            (
+                a.layer.draw_order(),
+                if a.layer == Layer::Normal {
+                    a.position[1]
+                } else {
+                    0
+                },
+                *index,
+            )
+        });
+        for order in 0..7 {
+            // 491680 在 closeback 的物件之前绘制普通图块；图块没有物件的 +120 偏移。
+            if order == Layer::Closeback.draw_order() {
+                for (column, tile) in self.tiles.iter().enumerate() {
+                    for (image, (path, frame)) in tile.images.iter().enumerate() {
+                        if !path.is_empty() {
+                            layout::image(
+                                &mut scene,
+                                assets,
+                                &format!("map-tile-{column}-{image}"),
+                                path,
+                                *frame,
+                                [column as i32 * TILE_WIDTH - self.camera[0], -self.camera[1]],
+                            )?;
+                        }
+                    }
+                }
+            }
+            for (index, a) in animations
+                .iter()
+                .filter(|(_, a)| a.layer.draw_order() == order)
+            {
+                if a.layer == Layer::Normal && player_y.is_some_and(|y| a.position[1] > y) {
+                    draw(&mut scene, assets)?;
+                    player_y = None;
+                }
+                let path = a.path.clone();
+                scene.add_control(
+                    Control::new(
+                        format!("map-animation-{index}"),
+                        self.screen_position(a.position, a.layer),
+                        Parameters::Animation { path },
+                    )?,
+                    assets,
+                )?;
+            }
+            if order == Layer::Normal.draw_order() && player_y.take().is_some() {
+                draw(&mut scene, assets)?;
+            }
+        }
+        Ok(scene)
+    }
+    /// 入场位置来自已经确认的 TWN/USER_AREA，不使用选角页的预览锚点。
+    fn add_character(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &dnf_protocol::Character,
+    ) -> Result<()> {
+        let position = self.screen_position(
+            [self.player.position()[0], self.player.position()[1], 0],
+            Layer::Normal,
+        );
+        // 4B2880 在自身角色的影子阶段，以加法状态绘制 Base.img 101，原点偏移 -63,-21。
+        let circle = layout::additive_image(
+            scene,
+            assets,
+            "town-player-circle",
+            "interface/base.img",
+            101,
+            [position[0] - 63, position[1] - 21],
+        )?;
+        scene.set_alpha(circle, 150)?;
+        let height = if let Some(appearances) = &self.appearances {
+            appearances[usize::from(self.motion.moving)].add(
+                scene,
+                assets,
+                character,
+                position,
+                true,
+                self.motion.facing == MovementDirection::Left,
+            )?
+        } else {
+            crate::appearance::add_rest(scene, assets, character, position)?
+        };
+        // 4B5653、4B5713、4B5724：整组居中，等级和姓名相隔 3，顶部位于脚底减身高再减 24。
+        let level = format!("Lv.{}", character.level);
+        let level_width = font.width(&level)?;
+        let width = level_width + 3 + font.width(&character.name)?;
+        let start = [position[0] - width / 2, position[1] - height - 24];
+        // 440150 仅在游戏模式 7 返回真；普通城镇走 4B5600，开启共享字形缓存描边。
+        let style = dnf_pvf::ui::TextStyle {
+            string_id: 0,
+            width: u16::MAX,
+            alignment: 0,
+            bold: false,
+            outline: true,
+            line_limit: 1,
+            rgba: [255; 4],
+        };
+        layout::styled_text(
+            scene,
+            assets,
+            font,
+            "town-player-level",
+            &level,
+            start,
+            style,
+        )?;
+        layout::styled_text(
+            scene,
+            assets,
+            font,
+            "town-player-name",
+            &character.name,
+            [start[0] + level_width + 3, start[1]],
+            style,
+        )?;
+        Ok(())
+    }
+    /// 4B2931 → 4A2510：自身光圈 Alpha 在 150 与 255 之间每 400ms 往返。
+    pub fn update_character(&self, scene: &mut Scene) -> Result<()> {
+        let phase = crate::animation::triangle_phase(scene.elapsed_ms, 400)?;
+        let alpha = 150 + 105 * phase / 400;
+        scene.set_alpha(scene.find("town-player-circle")?, alpha as u8)
+    }
+}
+
+/// 场景离屏验证和普通窗口共用加载器，不依赖测试伪造的选角成功消息。
+pub fn run_cli(args: &[String]) -> Result<()> {
+    use std::path::PathBuf;
+    let mut root = PathBuf::from("dnf-client");
+    let mut town = 1;
+    let mut elapsed = 0;
+    let mut screenshot = None;
+    let mut inspect = false;
+    let mut at = 0;
+    while at < args.len() {
+        match args[at].as_str() {
+            "--town" => {}
+            "--inspect" => inspect = true,
+            "--assets" | "--town-id" | "--elapsed" | "--screenshot" => {
+                let value = args.get(at + 1).context("missing town option value")?;
+                match args[at].as_str() {
+                    "--assets" => root = value.into(),
+                    "--town-id" => town = value.parse()?,
+                    "--elapsed" => elapsed = value.parse()?,
+                    _ => screenshot = Some(PathBuf::from(value)),
+                };
+                at += 1;
+            }
+            other => bail!("unknown town option {other}"),
+        }
+        at += 1;
+    }
+    let mut assets = Assets::open(&root)?;
+    assets.mount("town-resources.json")?;
+    assets.mount("town-object-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let world = TownScene::load(&mut assets, town, 1)?;
+    let mut scene = world.scene(&mut assets)?;
+    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    scene.render(&mut assets, &mut font, &mut canvas)?;
+    scene.advance(elapsed);
+    if inspect || screenshot.is_some() {
+        let report = scene.render(&mut assets, &mut font, &mut canvas)?;
+        if let Some(path) = screenshot {
+            canvas.save(&path)?;
+        }
+        serde_json::to_writer_pretty(
+            std::io::stdout(),
+            &serde_json::json!({"town":world,"ui":report}),
+        )?;
+    } else {
+        crate::window::open(assets, font, scene, canvas, false, None)?;
+    }
+    Ok(())
+}

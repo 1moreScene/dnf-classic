@@ -1,0 +1,13 @@
+[package]
+name = "dnf-protocol"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+aes.workspace = true
+encoding_rs.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

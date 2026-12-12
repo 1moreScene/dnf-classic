@@ -20,7 +20,8 @@ impl Scene {
             .iter()
             .rev()
             .find(|h| {
-                contains(h.rect, p)
+                h.control >= self.modal_start
+                    && contains(h.rect, p)
                     && self.states[h.control].alive
                     && self.states[h.control].visible
                     && !self.states[h.control].disabled
@@ -51,6 +52,10 @@ impl Scene {
     /// 显式聚焦可见且可用的交互控件，非交互控件不能抢占键盘。
     pub fn focus(&mut self, id: Option<ControlId>) -> Result<()> {
         if let Some(id) = id {
+            ensure!(
+                id.0 >= self.modal_start,
+                "control is outside modal input scope"
+            );
             let state = self.state(id)?;
             ensure!(
                 state.visible && !state.disabled,
@@ -153,7 +158,9 @@ impl Scene {
                 self.open_combo = None;
             }
             let Some(hit) = hit else {
-                self.set_focus(None);
+                if self.modal_start == 0 {
+                    self.set_focus(None);
+                }
                 self.pressed = None;
                 return Ok(None);
             };
@@ -290,7 +297,8 @@ impl Scene {
         let ids: Vec<_> = (0..self.states.len())
             .filter(|i| {
                 let s = &self.states[*i];
-                s.alive
+                *i >= self.modal_start
+                    && s.alive
                     && s.visible
                     && !s.disabled
                     && !matches!(
@@ -320,9 +328,17 @@ impl Scene {
     }
     /// 对编辑候选进行像素宽度检查后提交，所有键盘和粘贴共用此路径。
     pub(crate) fn edit_insert(&mut self, index: usize, text: &str, font: &mut Font) -> Result<()> {
+        let filtered: String = text.chars().filter(|ch| font.accepts_input(*ch)).collect();
+        if !text.is_empty() && filtered.is_empty() {
+            // 全部无效的提交不能误删选区；结束预编辑后继续接受有效字符。
+            let editor = self.states[index].editor.as_mut().expect("editor exists");
+            editor.preedit.clear();
+            editor.preedit_cursor = None;
+            return Ok(());
+        }
         let editor = self.states[index].editor.as_ref().expect("editor exists");
         let mut candidate = editor.clone();
-        let changed = candidate.insert(text);
+        let changed = candidate.insert(&filtered);
         if candidate.pixel_limit < 65536
             && font.width(&candidate.text)? as u32 > candidate.pixel_limit
         {
@@ -345,12 +361,29 @@ impl Scene {
         }
         Ok(())
     }
-    /// 接收输入法预编辑及其 UTF-8 字节游标区间。
-    pub fn ime_preedit(&mut self, text: String, cursor: Option<(usize, usize)>) {
+    /// 过滤无效预编辑字符并映射 UTF-8 字节游标，缺字不进入绘制路径。
+    pub fn ime_preedit(&mut self, text: String, cursor: Option<(usize, usize)>, font: &mut Font) {
         if let Some(id) = self.focus
             && let Some(editor) = &mut self.states[id.0].editor
         {
-            editor.preedit(text, cursor);
+            let cursor =
+                cursor.filter(|(a, b)| text.is_char_boundary(*a) && text.is_char_boundary(*b));
+            let mut filtered = String::new();
+            let mut mapped = cursor.map(|_| (0, 0));
+            for (at, ch) in text.char_indices() {
+                if font.accepts_input(ch) {
+                    filtered.push(ch);
+                }
+                if let (Some((a, b)), Some((ma, mb))) = (cursor, mapped.as_mut()) {
+                    if at + ch.len_utf8() <= a {
+                        *ma = filtered.len();
+                    }
+                    if at + ch.len_utf8() <= b {
+                        *mb = filtered.len();
+                    }
+                }
+            }
+            editor.preedit(filtered, mapped);
         }
     }
     /// 从选择区复制或剪切文字，调用方负责实际操作系统剪贴板。
