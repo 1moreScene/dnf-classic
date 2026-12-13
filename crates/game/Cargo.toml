@@ -168,6 +168,11 @@ required-features = ["probe"]
 name = "skill_commands_probe"
 required-features = ["probe"]
 
+# 恢复时钟探针读取 PauseKind 的序列化适配，与其他活动角色探针使用相同的特性。
+[[example]]
+name = "regeneration_runtime_probe"
+required-features = ["probe"]
+
 [[example]]
 name = "skill_input_probe"
 required-features = ["probe"]

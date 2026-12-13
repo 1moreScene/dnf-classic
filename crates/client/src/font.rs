@@ -7,7 +7,7 @@ use skrifa::{
     instance::{LocationRef, Size},
     outline::{DrawSettings, HintingInstance, OutlinePen, Target},
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use swash::{
     FontRef,
     scale::{
@@ -61,14 +61,61 @@ pub struct FontSource {
     pub faces: Vec<FontFaceSource>,
     pub monochrome: bool,
 }
+
+/// 由指定字体的 GetTextMetricsW 和 GetCharABCWidthsW 结果随字体正文一起登记。
+#[derive(serde::Deserialize)]
+pub(crate) struct DialogFontMetrics {
+    height: i32,
+    ascent: i32,
+    internal_leading: i32,
+    max_abc_b: i32,
+}
+/// 同一 OTF 分别缓存标题与正文的缩放结果，避免切换字号污染字距和换行。
+pub(crate) struct DialogFonts {
+    pub title: Font,
+    pub body: Font,
+}
+
 pub struct Font {
-    faces: Vec<FontFaceSource>,
+    faces: Arc<[FontFaceSource]>,
     monochrome: bool,
     cache: BTreeMap<char, Glyph>,
     scale: ScaleContext,
     pub height: i32,
     baseline: i32,
+    cell_scale: Option<(i32, f32)>,
     mono_hints: Vec<HintingInstance>,
+}
+
+/// 按缓存格坐标缩小遮罩，先保留 Alpha 高四位；面积采样避免细笔画随取样位置消失。
+fn scale_mask(image: &mut Image, baseline: i32, cell: i32, scale: f32) {
+    let p = image.placement;
+    let top = baseline - p.top;
+    let first = (top as f32 * scale).floor() as i32;
+    let end = ((top + p.height as i32) as f32 * scale).ceil() as i32;
+    let width = (p.width as f32 * scale).ceil() as usize;
+    let mut pixels = vec![0f32; width * (end - first) as usize];
+    for (i, alpha) in image.data.iter().enumerate() {
+        let source_row = top + (i / p.width as usize) as i32;
+        if !(0..cell).contains(&source_row) {
+            continue;
+        }
+        let x = (i % p.width as usize) as f32 * scale;
+        let y = source_row as f32 * scale - first as f32;
+        for row in y.floor() as usize..(y + scale).ceil() as usize {
+            let dy = (y + scale).min((row + 1) as f32) - y.max(row as f32);
+            for col in x.floor() as usize..(x + scale).ceil() as usize {
+                let dx = (x + scale).min((col + 1) as f32) - x.max(col as f32);
+                if col < width && row < (end - first) as usize {
+                    pixels[row * width + col] += f32::from((alpha >> 4) * 17) * dx * dy;
+                }
+            }
+        }
+    }
+    image.placement.width = width as u32;
+    image.placement.height = (end - first) as u32;
+    image.placement.top = -first;
+    image.data = pixels.into_iter().map(|v| v.round() as u8).collect();
 }
 
 #[derive(Default)]
@@ -200,17 +247,52 @@ fn empty_bitmap(font: FontRef<'_>, size: u16, glyph: u16) -> Option<bool> {
     None
 }
 
+impl DialogFonts {
+    /// BA7A77 使用正高度。标题沿用 40D585 的缩放，正文按用户要求在显示字号上增加三像素。
+    pub fn new(raw: Vec<u8>, index: usize, metrics: DialogFontMetrics) -> Result<Self> {
+        const TITLE_SCALE: f32 = 0.6;
+        const BODY_INCREASE: i32 = 3;
+        ensure!(
+            metrics.height == 30
+                && (0..metrics.height).contains(&metrics.internal_leading)
+                && (1..=metrics.height).contains(&metrics.ascent)
+                && (1..=0x26).contains(&metrics.max_abc_b),
+            "invalid dialog font metrics"
+        );
+        let faces: Arc<[FontFaceSource]> = Arc::new([FontFaceSource {
+            raw,
+            index,
+            pixel_size: (metrics.height - metrics.internal_leading) as f32,
+            preferred_ranges: vec![],
+        }]);
+        // BA7C26 以最大 abcB 加二建立方格。BA7D30 行高为缩放后整数宽度减一。
+        let scaled = |scale: f32| -> Result<Font> {
+            ensure!(scale > 0. && scale <= 1., "invalid dialog font scale");
+            let mut font = Font::with_faces(faces.clone(), false)?;
+            font.baseline = metrics.ascent;
+            font.height = (metrics.max_abc_b as f32 * scale) as i32 - 1;
+            font.cell_scale = Some((metrics.max_abc_b + 2, scale));
+            Ok(font)
+        };
+        let title = scaled(TITLE_SCALE)?;
+        let body = scaled((title.height + 1 + BODY_INCREASE) as f32 / metrics.max_abc_b as f32)?;
+        Ok(Self { title, body })
+    }
+}
+
 impl Font {
     /// 从已校验的字体配置构建共用行框，主字体决定基线，缺字按已声明字体顺序查找。
     pub fn new(source: FontSource) -> Result<Self> {
-        ensure!(
-            !source.faces.is_empty(),
-            "UI font configuration has no faces"
-        );
+        Self::with_faces(source.faces.into(), source.monochrome)
+    }
+
+    /// 同一字体正文可复用于多个字号，每个字号独立维护渲染状态。
+    fn with_faces(faces: Arc<[FontFaceSource]>, monochrome: bool) -> Result<Self> {
+        ensure!(!faces.is_empty(), "UI font configuration has no faces");
         let mut height = 0;
         let mut baseline = 0;
         let mut mono_hints = Vec::new();
-        for (index, face) in source.faces.iter().enumerate() {
+        for (index, face) in faces.iter().enumerate() {
             ensure!(
                 face.preferred_ranges
                     .iter()
@@ -229,7 +311,7 @@ impl Font {
             if index == 0 {
                 baseline = metrics.ascent.round() as i32;
             }
-            if source.monochrome {
+            if monochrome {
                 let font = skrifa::FontRef::from_index(&face.raw, face.index as u32)
                     .context("invalid outline font")?;
                 mono_hints.push(
@@ -244,12 +326,13 @@ impl Font {
             }
         }
         Ok(Self {
-            faces: source.faces,
-            monochrome: source.monochrome,
+            faces,
+            monochrome,
             cache: BTreeMap::new(),
             scale: ScaleContext::new(),
             height,
             baseline,
+            cell_scale: None,
             mono_hints,
         })
     }
@@ -328,8 +411,17 @@ impl Font {
                 }
             }
             // 原客户端从实际字形横向边界计算字距，再加 1；数字 1 额外加 2。
-            let advance = if let Some(image) = image.as_ref().filter(|i| i.placement.width > 0) {
-                image.placement.width as i32 + 1 + if ch == '1' { 2 } else { 0 }
+            let advance = if let Some(image) = image.as_mut().filter(|i| i.placement.width > 0) {
+                // BA6F84 先缩放原字形非空列数并截断，再加间隔；不按重采样后的整数宽度排字。
+                let mut width = image.placement.width as i32;
+                if let Some((cell, scale)) = self.cell_scale {
+                    width = (width as f32 * scale) as i32;
+                    scale_mask(image, self.baseline, cell, scale);
+                }
+                width + 1 + if ch == '1' { 2 } else { 0 }
+            } else if let Some((cell, scale)) = self.cell_scale {
+                // BA7468 对没有正文的字符取含两侧留白的缓存格宽度的三分之一。
+                (cell as f32 * scale / 3.) as i32
             } else {
                 // 原 GDI 的空字形宽度依赖缓存格；跨平台暂用字体自身字距，差异明确记录。
                 font.glyph_metrics(&[])
@@ -421,7 +513,11 @@ impl Font {
         style: TextStyle,
     ) -> Result<()> {
         let draws = if style.bold { 2 } else { 1 };
-        let baseline = self.baseline;
+        let baseline = if self.cell_scale.is_some() {
+            0
+        } else {
+            self.baseline
+        };
         // 原公共绘制器重复整行，避免后续字形的描边覆盖前一字形的第二次正文。
         for bold in 0..draws {
             let mut pen = x + bold;
@@ -525,6 +621,77 @@ impl Font {
                 y + line as i32 * (self.height + 2),
                 style,
             )?;
+        }
+        Ok(())
+    }
+
+    /// BA7770 测量一行，BCA8F0 让越界的英文句点跟在行尾，并消耗断行处的一个空格。
+    fn dialog_lines(&mut self, text: &str, limit: i32) -> Result<Vec<String>> {
+        let mut chars = text.chars().peekable();
+        let mut lines = Vec::new();
+        let blank = self.cell_scale.map(|(cell, _)| cell / 3);
+        while chars.peek().is_some() {
+            let mut line = String::new();
+            let mut width = 0;
+            while let Some(&ch) = chars.peek() {
+                if ch == '\n' || ch == '\r' {
+                    chars.next();
+                    if ch == '\r' {
+                        chars.next_if_eq(&'\n');
+                    }
+                    break;
+                }
+                let glyph = self.glyph(ch)?;
+                width += if glyph.image.is_none() {
+                    blank.unwrap_or(glyph.advance)
+                } else {
+                    glyph.advance
+                };
+                if width > limit && !line.is_empty() {
+                    if chars.next_if_eq(&'.').is_some() {
+                        line.push('.');
+                    }
+                    match chars.peek() {
+                        Some('\r') => {
+                            chars.next();
+                            chars.next_if_eq(&'\n');
+                        }
+                        Some(' ' | '\n') => {
+                            chars.next();
+                        }
+                        _ => {}
+                    }
+                    break;
+                }
+                chars.next();
+                line.push(ch);
+                if ch == '%' {
+                    while chars.next_if_eq(&'%').is_some() {
+                        line.push('%');
+                    }
+                }
+            }
+            lines.push(line);
+        }
+        if lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        Ok(lines)
+    }
+
+    /// BC2063 采纳文本控件的行距，A12880 以已显示的最后一行决定滚动起点。
+    pub(crate) fn draw_scrolling(
+        &mut self,
+        canvas: &mut Canvas,
+        text: &str,
+        [x, y]: [i32; 2],
+        style: TextStyle,
+        gap: i32,
+    ) -> Result<()> {
+        let lines = self.dialog_lines(text, i32::from(style.width))?;
+        let start = lines.len().saturating_sub(usize::from(style.line_limit));
+        for (row, line) in lines[start..].iter().enumerate() {
+            self.line(canvas, line, x, y + row as i32 * (self.height + gap), style)?;
         }
         Ok(())
     }

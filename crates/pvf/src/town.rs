@@ -7,6 +7,10 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
+pub mod tutorial;
+mod worldmap;
+pub use worldmap::{Dungeon, WorldMap};
+
 struct Reader {
     values: Vec<Token>,
     at: usize,
@@ -95,6 +99,19 @@ pub struct Town {
     pub areas: Vec<Area>,
 }
 impl Town {
+    /// TWN 保留原始引用，显示时经共享文本解析器读取编号与键。
+    pub fn localized_name(&self) -> Result<crate::character::TextValue> {
+        let values = tokens(self.name.as_ref().context("missing town name")?.as_bytes())?;
+        ensure!(values.len() == 1, "invalid town name");
+        crate::character::TextValue::from_token(&values[0])
+    }
+    /// 按 TWN 的实际编号查询，区域编号不等于记录在脚本中的序号。
+    pub fn area(&self, id: u8) -> Result<&Area> {
+        self.areas
+            .iter()
+            .find(|a| a.id == id)
+            .context("unknown town area")
+    }
     /// 解释来源 TWN 的全部标签和区域类型，未知或重复区域明确失败。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut r = Reader::new(raw)?;
@@ -243,6 +260,9 @@ pub struct Npc {
 pub struct Map {
     pub player_number: Option<[i32; 2]>,
     pub pvp_start_area: Option<[i32; 12]>,
+    pub pvp_practice_start_area: Option<[i32; 8]>,
+    pub shadow_type: Option<String>,
+    pub guild_agit_entrance_info: Vec<[i32; 6]>,
     pub kind: Option<String>,
     pub tiles: Vec<String>,
     pub extended_tiles: Vec<String>,
@@ -257,6 +277,12 @@ pub struct Map {
     pub scroll: [i32; 3],
 }
 impl Map {
+    /// 按城镇清单和 TWN 定位 MAP，切图两端复用相同的编号解析。
+    pub fn load(archive: &Archive, area: &Area) -> Result<(String, Self)> {
+        let path = resolve("map/town", &area.map)?;
+        let map = Self::parse(&archive.read(&path)?).with_context(|| path.clone())?;
+        Ok((path, map))
+    }
     /// 完整解释城镇场景使用的 MAP 记录；副本及战斗标签尚未支持时明确报错。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut r = Reader::new(raw)?;
@@ -264,6 +290,9 @@ impl Map {
         let mut result = Self {
             player_number: None,
             pvp_start_area: None,
+            pvp_practice_start_area: None,
+            shadow_type: None,
+            guild_agit_entrance_info: Vec::new(),
             kind: None,
             tiles: Vec::new(),
             extended_tiles: Vec::new(),
@@ -281,6 +310,13 @@ impl Map {
             match r.tag()?.as_str() {
                 "[player number]" => result.player_number = Some(r.integers()?),
                 "[pvp start area]" => result.pvp_start_area = Some(r.integers()?),
+                "[pvp practice start area]" => result.pvp_practice_start_area = Some(r.integers()?),
+                "[shadow type]" => result.shadow_type = Some(r.string()?),
+                "[guild agit entrance info]" => {
+                    while !r.ended("[/guild agit entrance info]")? {
+                        result.guild_agit_entrance_info.push(r.integers()?);
+                    }
+                }
                 "[type]" => result.kind = Some(r.string()?),
                 "[map name]" => result.name = Some(r.text()?),
                 "[far sight scroll]" => result.scroll[0] = r.integer()?,

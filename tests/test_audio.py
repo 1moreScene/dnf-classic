@@ -1,0 +1,183 @@
+"""用原音量指令、独立 NPK 目录、实际 PCM 及 Rust 角色会话检查音频处理器。"""
+import json
+import re
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from contextlib import closing
+
+import test_characters as characters
+from reference_npk import filename_key, read_index, sha256
+from reference_physics_exe import OriginalPhysics
+from test_characters import ROOT, CLIENT
+from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_ESP, UC_X86_REG_EIP
+from version_manifest import load_sources
+
+
+def original_levels():
+    """私有 x86 内存执行 BE8390/BE87B0；仅将两个 FMOD 导入换成参数记录器。"""
+    vm = OriginalPhysics()
+    engine = vm.cpu
+    manager = vm.obj
+    vm.write_i(0x12c4934, manager)
+    engine.mem_write(manager + 0x1a9c, b'\x01')
+    vm.write_i(manager, 1)
+    vm.write_i(manager + 4, 1)
+    # 一条活动音效、一条活动音乐，零位置差和零标签音量修正。
+    for offset in (0x1c, 0x181c):
+        vm.write_i(manager + offset, vm.owner)
+        vm.write_i(manager + offset + 4, 1)
+    volume, pause = vm.table, vm.table + 4
+    for address, result in [(0xca2ed0, volume), (0xca2ed6, pause)]:
+        routine = vm.code + (0x300 if address == 0xca2ed0 else 0x340)
+        vm.write_i(struct.unpack('<I', engine.mem_read(address + 2, 4))[0], routine)
+        engine.mem_write(routine, bytes.fromhex('8b442408 a3') + struct.pack('<I', result)
+                         + bytes.fromhex('c20800'))
+
+    def call(func, value, end):
+        """从设置入口执行到引擎函数已返回的位置，跳过客户端音量以外的后续调用。"""
+        stack = 0x200f000
+        vm.write_i(volume, -1)
+        engine.mem_write(stack, struct.pack('<II', vm.stop, value))
+        engine.reg_write(UC_X86_REG_ECX, manager)
+        engine.reg_write(UC_X86_REG_ESP, stack)
+        engine.emu_start(func, end, count=5000)
+        assert engine.reg_read(UC_X86_REG_EIP) == end
+        return vm.read_i(volume)
+
+    for setting in range(101):
+        effect = call(0xa1abf0, setting, 0xa1ac25)
+        # A1AC40 把设置条最低值 30 转为 0，低于最低值的输入先钳制。
+        music = call(0xa1ac40, max(setting, vm.read_i(0x10591f0)), 0xa1ac72)
+        assert vm.read_i(pause) == int(setting <= 30)
+        yield [effect, music]
+
+
+class AudioTests(unittest.TestCase):
+    """验证实际音频而非只检查映射表中有名称。"""
+    def test_mixer_and_original_levels(self):
+        """调用生产解码与混音入口，并将两路整数音量与原机器码逐档比较。"""
+        run = subprocess.run(['cargo', 'test', '--locked', '-p', 'dnf-client', '--lib', 'audio::',
+                              '--', '--nocapture', '--test-threads=1'],
+                             cwd=ROOT, capture_output=True, timeout=240)
+        self.assertEqual(run.returncode, 0, (run.stdout + run.stderr).decode('utf8', 'replace')[-2400:])
+        actual = json.loads(re.search(rb'audio_levels=(\[.*\])', run.stdout)[1])
+        self.assertEqual(actual, list(original_levels()))
+
+    def test_source_and_repack(self):
+        """原文件、重打包正文和 Rust NPK 读取器的目录必须逐项一致。"""
+        source = load_sources()['client']
+        output = ROOT / 'dnf-client'
+        subprocess.run([sys.executable, 'tools/audio_evidence.py', '--check'], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, 'tools/audio_resources.py', '--check'], cwd=ROOT, check=True)
+        manifest = json.loads((output / 'audio-resources.json').read_bytes())
+        key = filename_key(ROOT / 'raw-exe/DNF.exe')
+        tool = CLIENT.with_name('npk-tool' + CLIENT.suffix)
+
+        def bodies(path):
+            """独立解码原始目录，并按实际绝对偏移读取正文。"""
+            with path.open('rb') as stream:
+                entries = read_index(stream, path.stat().st_size, key)
+                for entry in entries:
+                    stream.seek(entry['offset'])
+                    yield entry['path'].lower(), stream.read(entry['bytes'])
+
+        for item in [manifest['database'], *manifest['music']]:
+            self.assertEqual(sha256(output / item['path']), sha256(source / item['path']))
+        for item in manifest['packages']:
+            packed = output / item['path']
+            before = dict(bodies(source / item['path']))
+            after = dict(bodies(packed))
+            self.assertLess(len(after), len(before))
+            self.assertEqual(sorted(after), item['entries'])
+            self.assertEqual(after, {key: before[key] for key in after})
+            rust = json.loads(subprocess.check_output([tool, 'list', packed]))
+            self.assertEqual([e['path'].lower() for e in rust], list(after))
+
+    def test_action_audio(self):
+        """真实跳跃通过已有角色动作输出到达客户端，后续帧不得重复提交。"""
+        with tempfile.TemporaryDirectory() as folder:
+            events = Path(folder) / 'events.json'
+            events.write_text(json.dumps([dict(type='key_state', key='KeyC', down=True),
+                                          dict(type='key_state', key='KeyC', down=False)]
+                                         + [dict(type='tick', milliseconds=16)] * 100))
+            report = json.loads(subprocess.check_output([CLIENT, '--action-test', '--events', events,
+                                                        '--inspect'], cwd=ROOT, timeout=40))
+            self.assertEqual(report['audio']['stage'], ['M_GATE_NEW'])
+            tags = [c['Play']['tag'] for c in report['audio']['commands'] if 'Play' in c]
+            self.assertEqual(tags.count('JUMP_START'), 1, tags)
+            self.assertEqual(tags.count('JUMP_END'), 1, tags)
+
+
+class SessionAudioTests(unittest.TestCase):
+    """独占临时账号和随机回环端口，不使用桌面控制。"""
+    setUp = characters.CharacterTests.setUp
+    tearDown = characters.CharacterTests.tearDown
+    start = characters.CharacterTests.start
+    stop = characters.CharacterTests.stop
+    peer = characters.CharacterTests.peer
+    ui = characters.CharacterTests.ui
+
+    def test_town_music_and_map_controls(self):
+        """沿真实城镇入口步行至选图，检查同图保留环境声和返回键不叠加普通点击。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('选图声音')
+        peer.close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            db.execute('UPDATE characters SET level=2')
+            db.commit()
+        wait = dict(type='wait_server')
+        events = [wait, dict(type='key', key='Enter'), wait]
+        for key, ms in [('ArrowDown', 630), ('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
+            events.extend([dict(type='key_state', key=key, down=True), dict(type='tick', milliseconds=ms),
+                           dict(type='key_state', key=key, down=False), wait])
+        events.extend([dict(type='tick', milliseconds=1700), dict(type='click', control='worldmap-dungeon-1'),
+                       dict(type='click', control='worldmap-back')])
+        result, _ = self.ui(events)
+        self.assertEqual(result['audio']['stage'], ['M_FOREST_TOWN', 'G_ELVENGARD'])
+        tags = [c['Play']['tag'] for c in result['audio']['commands'] if 'Play' in c]
+        self.assertEqual(tags, ['CLICK_BUTTON4', 'MAP_APPEAR', 'MOUSE_OVER', 'MAP_MOUSEOVER', 'MAP_DISAPPEAR'])
+
+    def test_controls_and_stage(self):
+        """覆盖真实成功回执、遮罩、重建、切页、入城、页签与窗口关闭。"""
+        def click(name):
+            """走真实命中。"""
+            return dict(type='click', control=name)
+
+        def key(name):
+            """走公共命名键分派。"""
+            return dict(type='key', key=name)
+
+        def mark(name):
+            """检查点不额外改变选择或发出声音。"""
+            return dict(type='checkpoint', name=name)
+
+        wait = dict(type='wait_server')
+        name = dict(type='commit', text='声音测试')
+        result, _ = self.ui([wait, mark('select'), click('choose-channel'), click('create-character'),
+                             mark('create'), click('back'), click('create-character'), click('confirm-job'),
+                             name, key('Enter'), wait, mark('created'), click('character-0'),
+                             click('enter-game'), wait, mark('town'), key('i'), click('inventory:page:1'),
+                             click('inventory:page:1'), click('game-window:inventory:close'),
+                             mark('closed'), key('Escape'), wait, click('delete-character'),
+                             name, key('Enter'), wait])
+        points = result['checkpoints']
+        for page in ['select', 'create', 'created']:
+            self.assertEqual(points[page]['audio']['stage'], ['M_CHARACTER_SELECT'])
+        self.assertEqual(points['town']['audio']['stage'], ['M_GATE_NEW'])
+        self.assertEqual(result['audio']['stage'], ['M_CHARACTER_SELECT'])
+        tags = [c['Play']['tag'] for c in result['audio']['commands'] if 'Play' in c]
+        self.assertEqual(tags, ['CLICK_BUTTON2', 'CLICK_BUTTON3', 'CLICK_BUTTON2', 'CLICK_BUTTON2',
+                                'CLICK_BUTTON2', 'CHARACTER_CREATED', 'CLICK_BUTTON4', 'WINDOW_SHOW',
+                                'TAB_SELECT', 'CLICK_BUTTON2', 'WINDOW_CLOSE', 'CLICK_BUTTON2',
+                                'CLICK_BUTTON2', 'CHARACTER_DELETED'])
+        self.assertEqual(result['flow']['characters'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

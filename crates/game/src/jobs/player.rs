@@ -382,7 +382,8 @@ impl PlayerCharacter {
             jump_frames: table.jump,
             // 所属职业初始化的普通攻击位移与冲刺减速帧。
             character_action: CharacterActionState {
-                running_loop_enabled: false,
+                // 4E563B 公共构造写入 +2D90=1，735DA3 的 CNMage 构造再清零。
+                running_loop_enabled: !matches!(profession, Profession::Basic(BasicJob::Mage)),
                 attack_release_motion: table.release,
                 attack_forward_motion: table.forward,
                 temporary_skill_levels: Vec::new(),

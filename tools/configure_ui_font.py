@@ -1,4 +1,4 @@
-"""按用户授权登记额外宋体来源并保存本地副本，运行时不依赖系统字体目录。"""
+"""登记用户指定的宋体或 NPC 对话字体，运行时不依赖系统字体目录。"""
 from __future__ import annotations
 
 import argparse
@@ -88,14 +88,39 @@ def configure(source: Path, output: Path, update_profile: bool = False) -> dict:
     return profile
 
 
+def configure_dialog(source: Path, output: Path) -> dict:
+    """单独登记对话字体，普通界面配置和原包字体清单都不改变。"""
+    source = source.resolve(strict=True)
+    raw = source.read_bytes()
+    family = 'MSungPRC-Xbold'
+    if family not in families(raw):
+        raise ValueError(f'expected {family} face zero')
+    path = f'Fonts/{family}.otf'
+    # 原版按 GDI 测量缓存格。按字体正文哈希复用实测值，跨平台准备素材无需本机安装 GDI。
+    metrics = json.loads((ROOT / 'docs/resources/evidence/npc-dialog-font.json').read_text(encoding='utf8'))
+    if metrics['sha256'] != hashlib.sha256(raw).hexdigest() or metrics['family'] != family:
+        raise ValueError('dialog font differs from measured face, verify with tools/dialog_font_metrics.py')
+    profile = dict(path=path, face_index=0, source_kind='additional-local-font', **metrics)
+    write_exact(output / path, raw)
+    write_exact(output / 'npc-dialog-font.json',
+                (json.dumps(profile, indent=2) + '\n').encode('utf-8'))
+    return profile
+
+
 def main():
     """显式接收额外字体来源；不修改原客户端、注册表或系统字体。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path)
+    fonts = parser.add_mutually_exclusive_group()
+    fonts.add_argument('--source', type=Path)
+    fonts.add_argument('--npc-dialog', type=Path, help='单独安装 MSungPRC-Xbold.otf')
     parser.add_argument('--output', type=Path, default=ROOT / 'dnf-client')
     parser.add_argument('--update-profile', action='store_true', help='显式更新已有字体配置，不覆盖字体正文')
     args = parser.parse_args()
-    print(json.dumps(configure(args.source or system_simsun(), args.output, args.update_profile), ensure_ascii=False, indent=2))
+    if args.npc_dialog:
+        profile = configure_dialog(args.npc_dialog, args.output)
+    else:
+        profile = configure(args.source or system_simsun(), args.output, args.update_profile)
+    print(json.dumps(profile, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

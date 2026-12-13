@@ -2,6 +2,7 @@
 mod catalog;
 mod hud;
 mod item_inventory;
+mod npc_dialog;
 mod personal;
 mod status;
 mod window;
@@ -27,6 +28,7 @@ pub struct WindowTypeInfo {
 
 pub use hud::CNRDBaseInterface;
 pub use item_inventory::CNRDItemInventoryWindow;
+pub use npc_dialog::CNRDNewNPCDialogWindow;
 pub use personal::CNRDNewMyInfoPopUpWindow;
 pub use status::PlayerStatus;
 
@@ -41,6 +43,7 @@ pub struct PlayerView<'a> {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GameUi {
     pub manager: CNRDInterfaceManager,
+    pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
     pub inventory: CNRDItemInventoryWindow,
     pub personal: CNRDNewMyInfoPopUpWindow,
     pub hud: CNRDBaseInterface,
@@ -95,6 +98,11 @@ impl GameUi {
                         status,
                     },
                 )?,
+                WindowKind::Popup(107) => self
+                    .npc_dialog
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("missing NPC dialog"))?
+                    .build(scene, assets, font, window)?,
                 _ => ensure!(false, "window has no business renderer: {:?}", window.kind),
             }
         }
@@ -102,6 +110,12 @@ impl GameUi {
     }
     /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
     pub fn key(&mut self, key: &str) -> Result<bool> {
+        if self.npc_dialog.is_some() {
+            if matches!(key, "Escape" | "Enter" | "Space") {
+                self.advance_dialog(key == "Escape")?;
+            }
+            return Ok(true);
+        }
         let kind = match key {
             "i" | "I" | "KeyI" => WindowKind::Resident(0),
             "m" | "M" | "KeyM" => WindowKind::Popup(27),
@@ -129,6 +143,15 @@ impl GameUi {
     }
     /// 公共控件事件交给所属窗口；页签状态保存在窗口实例中，地图重建不会重置选择。
     pub fn events(&mut self, events: &[UiEvent]) -> Result<bool> {
+        if self.npc_dialog.is_some() {
+            let clicked = events
+                .iter()
+                .any(|e| e.name == "npc-dialog:advance" && matches!(e.kind, EventKind::Clicked));
+            if clicked {
+                self.advance_dialog(false)?;
+            }
+            return Ok(clicked);
+        }
         let mut changed = false;
         for event in events {
             let kind = if event.name.starts_with("game-window:inventory:")

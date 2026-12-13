@@ -230,6 +230,7 @@ impl ActionTest {
             }
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);
+        scene.audio.listener = position[0];
         Ok(scene)
     }
     /// 主体、装备、碰撞和职业特效都读取同一真实对象，不用独立绘制计时器制造受击动画。
@@ -440,6 +441,7 @@ impl Controller for ActionTest {
             ];
             (self.actor, self.appearance) =
                 TestAppearance::load(assets, self.appearance.character.job, 0, position, now)?;
+            scene.audio.stop_objects();
             self.reset = false;
             if let Some(job) = target_job {
                 self.enable_hit_target(assets, now, self.deterministic, job)?;
@@ -455,12 +457,16 @@ impl Controller for ActionTest {
             hit.check_attack(&mut self.actor)?;
             hit.advance_effects(assets, now)?;
         }
-        // 粒子和命中画面已由场景消费，声音设备尚未接入。
+        // 粒子消费后剩余的声音交给客户端，场景重建不重放上一帧的通知。
         self.actor.advance_particles(&assets.pvf)?;
-        self.actor.objects.outputs.clear();
-        self.actor.runtime.resources.outputs.clear();
         self.devices.primary.finish_frame();
-        *scene = self.scene(assets)?;
+        let mut next = self.scene(assets)?;
+        next.audio.inherit(&mut scene.audio);
+        next.audio.actor(0, &mut self.actor);
+        if let Some(hit) = &mut self.hit {
+            next.audio.actor(1, &mut hit.target);
+        }
+        *scene = next;
         Ok(self.close)
     }
 }
@@ -630,7 +636,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     }
     println!(
         "{}",
-        json!({"actor":flow.snapshot(),"checkpoints":checkpoints,"control_names":scene.document().controls.iter().map(|c|c.name.as_str()).collect::<Vec<_>>()})
+        json!({"actor":flow.snapshot(),"audio":scene.audio,"checkpoints":checkpoints,"control_names":scene.document().controls.iter().map(|c|c.name.as_str()).collect::<Vec<_>>()})
     );
     Ok(())
 }

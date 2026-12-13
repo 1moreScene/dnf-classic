@@ -173,6 +173,9 @@ impl CharacterFlow {
                 [x + 51 + i as i32 * 79, y + height - 44],
                 90,
             )?;
+            if register && i == 1 {
+                scene.set_button_audio(id, "CLICK_BUTTON3", None)?;
+            }
             scene.set_disabled(id, disabled)?;
         }
         if !disabled && self.state.modal.is_none() {
@@ -249,6 +252,7 @@ impl CharacterFlow {
         self.state.page = Page::Login;
         self.state.modal = None;
         self.town = None;
+        self.worldmap = None;
         self.game_ui = Default::default();
         self.active = None;
         self.dirty = true;

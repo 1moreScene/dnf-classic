@@ -3,6 +3,12 @@ use crate::Reader;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+pub const CITRIS_COMMAND_142: u16 = 142;
+pub const START_GAME: u16 = 15;
+pub const SET_USER_AREA: u16 = 38;
+/// 42368A 通知表第 27 项，42991B 进入选图，参考端没有为它命名。
+pub const WORLD_MAP_NOTIFICATION: u16 = 27;
+
 pub const SET_USER_POSITION: u16 = 37;
 pub const USER_MOVE: u16 = 22;
 pub const USER_AREA: u16 = 23;
@@ -117,6 +123,26 @@ pub struct AreaState {
     pub direction: u8,
 }
 impl AreaState {
+    /// SET_USER_AREA 不含角色编号与末尾的显示状态，方向紧随坐标。
+    pub fn request_body(&self) -> Vec<u8> {
+        let mut body = vec![self.town, self.area];
+        for p in self.position {
+            body.extend(p.to_le_bytes());
+        }
+        body.push(self.direction);
+        body
+    }
+    /// 按命令读取城镇与区域，外层负责检查加密帧填充。
+    pub fn read_request(actor_id: u16, r: &mut Reader<'_>) -> Result<Self> {
+        Ok(Self {
+            actor_id,
+            town: r.u8()?,
+            area: r.u8()?,
+            position: [r.u16()?, r.u16()?],
+            direction: r.u8()?,
+        })
+    }
+
     /// 构造参考服务端的 USER_AREA 通知，末尾的原生显示状态为 3。
     pub fn body(&self) -> Vec<u8> {
         let mut body = Vec::new();

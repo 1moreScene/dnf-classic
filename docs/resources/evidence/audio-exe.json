@@ -1,0 +1,615 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "image_base": "0x400000",
+  "imports": {
+    "0xca2ea0": "_FSOUND_GetNumHWChannels@12",
+    "0xca2ea6": "_FSOUND_Init@12",
+    "0xca2eac": "_FSOUND_Stream_SetBufferSize@4",
+    "0xca2eb2": "_FSOUND_SetMixer@4",
+    "0xca2eb8": "_FSOUND_SetHWND@4",
+    "0xca2ebe": "_FSOUND_SetDriver@4",
+    "0xca2ec4": "_FSOUND_SetOutput@4",
+    "0xca2eca": "_FSOUND_StopSound@4",
+    "0xca2ed0": "_FSOUND_SetVolume@8",
+    "0xca2ed6": "_FSOUND_SetPaused@8",
+    "0xca2edc": "_FSOUND_Stream_Stop@4",
+    "0xca2ee2": "_FSOUND_GetVolume@4",
+    "0xca2ee8": "_FSOUND_Stream_GetLengthMs@4",
+    "0xca2eee": "_FSOUND_Stream_Close@4",
+    "0xca2ef4": "_FSOUND_Stream_Open@16",
+    "0xca2efa": "_FSOUND_GetMemoryStats@8",
+    "0xca2f00": "_FSOUND_Stream_SetTime@8",
+    "0xca2f06": "_FSOUND_SetPriority@8",
+    "0xca2f0c": "_FSOUND_Stream_PlayEx@16",
+    "0xca2f12": "_FSOUND_Stream_SetLoopCount@8",
+    "0xca2f18": "_FSOUND_SetPan@8",
+    "0xca2f1e": "_FSOUND_PlaySoundEx@16",
+    "0xca2f24": "_FSOUND_GetChannelsPlaying@0",
+    "0xca2f2a": "_FSOUND_Close@0",
+    "0xca2f30": "_FSOUND_Update@0"
+  },
+  "dialog_rgba": {
+    "0xa0e971": [
+      230,
+      200,
+      155,
+      255
+    ],
+    "0xa0e97f": [
+      230,
+      200,
+      155,
+      255
+    ],
+    "0xa104f1": [
+      230,
+      200,
+      155,
+      255
+    ],
+    "0xa1285d": [
+      230,
+      200,
+      155,
+      255
+    ],
+    "0xa14841": [
+      230,
+      200,
+      155,
+      255
+    ]
+  },
+  "font_vtable": {
+    "0x0": "0xba7d70",
+    "0x4": "0xba74c0",
+    "0x8": "0xb95c50",
+    "0xc": "0xba7980",
+    "0x10": "0xb95c50",
+    "0x14": "0xba63f0",
+    "0x18": "0xba7d30",
+    "0x1c": "0xba7d50",
+    "0x20": "0xba7820",
+    "0x24": "0xba7650",
+    "0x28": "0xba7700",
+    "0x2c": "0xba7770",
+    "0x30": "0xbca8f0"
+  },
+  "font_imports": {
+    "0xd01084": "TextOutW",
+    "0xd01098": "GetCharABCWidthsW",
+    "0xd0109c": "CreateFontW"
+  },
+  "volumes": [
+    0,
+    30,
+    100,
+    100,
+    100,
+    100
+  ],
+  "floats": {
+    "0xd31744": 2.5,
+    "0xdc1930": 10000.0,
+    "0xef18e4": 0.025499999523162842,
+    "0xd48b50": 30.0,
+    "0xd25660": 255.0,
+    "0xd2a1f8": 0.5,
+    "0xd161c0": 0.0010000000474974513,
+    "0xd2bba8": 2000.0
+  },
+  "volume_keys": [
+    "SOUND VOLUME",
+    "MUSIC VOLUME"
+  ],
+  "tables": {
+    "0xef19e0": [
+      "0xbeb600",
+      "0xbed400",
+      "0xbebe50",
+      "0xbec410",
+      "0xbeb440"
+    ],
+    "0xef19f4": [
+      "0xbeb600",
+      "0xbed430",
+      "0xbebf10",
+      "0xbecb70",
+      "0xbeb440"
+    ],
+    "0xef1a1c": [
+      "0xbeb6e0",
+      "0xbed490",
+      "0xbec090",
+      "0xbec690",
+      "0xbeb440"
+    ],
+    "0xef1ab8": [
+      "0xbeb600",
+      "0xbed4c0",
+      "0xbeb950",
+      "0xbecdd0",
+      "0xbeb440"
+    ],
+    "0xef1acc": [
+      "0xbeb600",
+      "0xbed4f0",
+      "0xbeba70",
+      "0xbed010",
+      "0xbeb440"
+    ]
+  },
+  "tags": {
+    "0x5849a1": "M_CHARACTER_SELECT",
+    "0xb0c1d0": "CLICK_BUTTON1",
+    "0xac3294": "CLICK_BUTTON2",
+    "0xac32d4": "CLICK_BUTTON2",
+    "0xac3307": "CLICK_BUTTON2",
+    "0xb13273": "CLICK_BUTTON4",
+    "0xb14387": "CLICK_BUTTON2",
+    "0xb143ec": "CLICK_BUTTON2",
+    "0xb14687": "SELECT_CHARACTER",
+    "0xb14838": "CLICK_BUTTON4",
+    "0xb148a8": "CLICK_BUTTON3",
+    "0xb14927": "CLICK_BUTTON2",
+    "0xb14a6b": "CLICK_BUTTON2",
+    "0xb14e9e": "CLICK_BUTTON2",
+    "0xb14f4a": "CLICK_BUTTON2",
+    "0xb14fe2": "CLICK_BUTTON3",
+    "0x410f20": "CHARACTER_CREATED",
+    "0x411085": "CHARACTER_DELETED",
+    "0x94e0b0": "TAB_SELECT",
+    "0x9534e0": "WINDOW_SHOW",
+    "0x960d8e": "CLICK_BUTTON2",
+    "0x960d9e": "WINDOW_CLOSE",
+    "0x9ea687": "SCROLL_ARROW",
+    "0x444353": "MAP_APPEAR",
+    "0xb2261c": "MAP_DISAPPEAR",
+    "0xb26213": "MOUSE_OVER",
+    "0xb262ee": "MAP_MOUSEOVER",
+    "0xb26370": "MAP_SELECT",
+    "0x4cb388": "JUMP_START",
+    "0x4cb5b9": "JUMP_END",
+    "0x4e9002": "G_RUN_FLOOR_LOOP",
+    "0x4e9014": "RUN_STONE_LOOP",
+    "0x4e9028": "RUN_SOIL_LOOP",
+    "0x4e9031": "RUN_GRASS_LOOP",
+    "0x4e9044": "R_RUN_SNOW_LOOP",
+    "0xa11b2b": "WRITE_CHAR_LOOP",
+    "0xa128eb": "LETTER_FADE_IN_01"
+  },
+  "ranges": {
+    "startup": [
+      [
+        "0x44dbd0",
+        "0x44dcf6",
+        "1fee5aa686ff980cf4be149d4fdcd60ae93a294332c04755c09128eb1343115a"
+      ],
+      [
+        "0xbe82a0",
+        "0xbe8318",
+        "6bb5c12109bc1c3829c116b59360cd51ab49f7a78d75824da92482c792dfe4f0"
+      ],
+      [
+        "0xbe9ab0",
+        "0xbe9f20",
+        "af21ad89b935f8f8b3cd249220cd45068127a6791f64d77dfe4fbcd52d7068e0"
+      ]
+    ],
+    "AudioTagDatabase": [
+      [
+        "0xbeb5d0",
+        "0xbeb948",
+        "2160ece9f3f87b995839637962c97c8ed777ec0da1465ef13561e3dfbbc02c21"
+      ],
+      [
+        "0xbec170",
+        "0xbec410",
+        "0f626f7001331ded9e40bce6e66c2d66bed0fcdfdfa52adad305c0c9050e1d4a"
+      ],
+      [
+        "0xbec410",
+        "0xbec8d0",
+        "e04174b2ac5e04ff97cd6bd8ad931a6224e22ac6a2fb8f89f3246f0ca8056f72"
+      ],
+      [
+        "0xbecb70",
+        "0xbed270",
+        "614a41c57d9d5a91d2e6b9c997a2a2e6efddeb6aca4e9ece30ee53242735a602"
+      ],
+      [
+        "0xbeb950",
+        "0xbebcc6",
+        "92d677f2560b5a1a358f6b11680e9590b9eab5c9837b78ab8f6e6eb509a67266"
+      ]
+    ],
+    "volume": [
+      [
+        "0xcfd4d0",
+        "0xcfd51d",
+        "b7664e7f424d5421929373b1ea8383f49a76239c3b3653b518cb8488f33e3d01"
+      ],
+      [
+        "0xb2c920",
+        "0xb2ca70",
+        "0b393c2c20a1d8a93f5dfcdac18b2286f5f81758d302056364bcf33c065aac90"
+      ],
+      [
+        "0xb2d979",
+        "0xb2d9b1",
+        "101e5a8a28de72aef7beb00e92a023079afe371017c7b09f479466f40ad73bf6"
+      ],
+      [
+        "0xa1abf0",
+        "0xa1ac74",
+        "7aaf4aa156c6076db13a9a7aae67f756a244c4df60dd1660f31adc178aa49e77"
+      ],
+      [
+        "0xbe8390",
+        "0xbe8453",
+        "e54d98f928c19a8d70ab023fc0f3c5121144fb85add7c0b5ded6d4a3145f6791"
+      ],
+      [
+        "0xbe87b0",
+        "0xbe88da",
+        "b4926e2797c901bd44a4b1507ff1e15952eae8cce262b7a274432f82e2fe63bf"
+      ]
+    ],
+    "CNRDBgmPlayer": [
+      [
+        "0x445316",
+        "0x44537a",
+        "292c4cc1ad3c987a741ad14c66f2f46639531d4e5e90d7a14be5849e216bfea6"
+      ],
+      [
+        "0x584930",
+        "0x584b68",
+        "7518b0887e6b137121ea5e5b569672337f0ef70e8344a80fefa6e6804923fa55"
+      ],
+      [
+        "0x584cd0",
+        "0x584f4b",
+        "86357762ceb23fd5c1543bc0e8f8248e4a04774d0fd4e15330ebe95cb98934de"
+      ],
+      [
+        "0xb0c18e",
+        "0xb0c1b2",
+        "a2a7e885d662ae6f558d7b4b970879f1c94817b0105b024a8d3569ce36c2dd98"
+      ],
+      [
+        "0xbebf10",
+        "0xbec090",
+        "30672d1aed3f727a10cc307b9ef6ca34af09670b0608a1f34a7e4f3e66f885e7"
+      ],
+      [
+        "0xbe9080",
+        "0xbe90c1",
+        "f2dd975ecfda3a36b7270eba83f92c684180f7ca3be9c3afddea0a1f5cbb3445"
+      ],
+      [
+        "0xbe8670",
+        "0xbe879c",
+        "ee3ed3a60cb1a2c631bcd8d79a838b0aa0d4666c1c9b7c58518895ed9883b2a9"
+      ]
+    ],
+    "play": [
+      [
+        "0x4498c0",
+        "0x449929",
+        "806ffa48ab741e1ed945436413807d537cb451f96d009a27eb1958df4891a300"
+      ],
+      [
+        "0x4a5f60",
+        "0x4a5fbe",
+        "bfb5a5872b0a40897414afb6aa42581e6edb86aa269dc9e19c55f646e24a9e9e"
+      ],
+      [
+        "0xbea000",
+        "0xbea200",
+        "42e0948c5894c3884b9115ac56feb456c675240e67812d373a2db2c7e146eb2d"
+      ],
+      [
+        "0xbebe50",
+        "0xbebf10",
+        "bf35921fd7e4b9c127dbc23a5b7635da8396b937a88aa1afe3f6ddc1981bff16"
+      ],
+      [
+        "0xbe8a90",
+        "0xbe8e75",
+        "8010fe93ba9acaad9e2127841bc11e501eabbd1080f2c32ec5bca65eeccf8049"
+      ],
+      [
+        "0xbec090",
+        "0xbec170",
+        "0a9308a7bf3b55db809bd05889bfadd0219b62b30a8f9a613246f5d9310badc9"
+      ],
+      [
+        "0xbeb3c0",
+        "0xbeb428",
+        "0e57d68a358eaad0ae364594c77a0f1bfbee3eafda602343ea0f3c24c64275c3"
+      ],
+      [
+        "0xbeb4c0",
+        "0xbeb5cc",
+        "e12a34d4df244f4894650ce8e99c2b26bf1fb5e6991d1521a7878cf85e76e4b2"
+      ]
+    ],
+    "update": [
+      [
+        "0x44b700",
+        "0x44b735",
+        "36b7bd38e16c38828be03949fc332c9085a04f383c2bdd6d76f0802f7fdd3fdc"
+      ],
+      [
+        "0x550212",
+        "0x550254",
+        "748a719f63fc402ffa6cd691c1bae0d93cde017489df4cf4e8d44659d24d3992"
+      ],
+      [
+        "0xbea200",
+        "0xbea3b0",
+        "2a5ff7ce73eeec37a833f743bccf5d7e4102552024ae82014f2a481ebee8670f"
+      ],
+      [
+        "0xbe9020",
+        "0xbe9080",
+        "2d165f1a132cc6f3b6bb9fcc53ba771cfd9daabe8499de64e38d11a3dbfc241c"
+      ],
+      [
+        "0xbe90d0",
+        "0xbe9320",
+        "0bd5d322f194bce8983c2f419db482956da3aa30abd0b4d13b16cfcfa041c227"
+      ],
+      [
+        "0xbe94a0",
+        "0xbe95b0",
+        "aa34e35c9c0f9e6bc028a62fee76be48f9dcfd118d146b736cb0622eb2364d54"
+      ]
+    ],
+    "character": [
+      [
+        "0xac3260",
+        "0xac3410",
+        "d1a663bf6f129cae79472e697ae1a56381b89b70eee64d163265fe43888cac97"
+      ],
+      [
+        "0xb12f20",
+        "0xb12f98",
+        "48982c54f07eda091fd34ca5e5a8a924e820c478879625c4869cb03e930931cd"
+      ],
+      [
+        "0xb1326d",
+        "0xb1327d",
+        "9013bf1d30b91fcc10fc9c6f4a519c23705f3a82711b35576434e616d4e3f3be"
+      ],
+      [
+        "0xb142c0",
+        "0xb148cf",
+        "bfb74084e95cb3b5a9c0387b4b915151f6b0a679fa7d032c3204fc08be4003b7"
+      ],
+      [
+        "0xb148d0",
+        "0xb15000",
+        "a95d2e5209013921ee97aaab912b878e80eb6bc00a5fd41c7905828c228ffe7b"
+      ],
+      [
+        "0x410f10",
+        "0x410f30",
+        "42e927fba07664bf532431c49406537acb28aa230feba87ffdeb3d3c9a0176e6"
+      ],
+      [
+        "0x411075",
+        "0x411094",
+        "d84847a7d8626fe2d8805605a5ebffddf44a7ccd6d8cb3b4192bb475e6c83a66"
+      ],
+      [
+        "0x4cb10e",
+        "0x4cb131",
+        "abf2cafe1103944999efee4da12fa5163d0a95d44261827826c747369763ddf9"
+      ],
+      [
+        "0x4cb382",
+        "0x4cb39d",
+        "08f92f7f3d911fb58a19a71582850cee7c8426dfa5618224a1c7c9ac9257a322"
+      ],
+      [
+        "0x4cb5b9",
+        "0x4cb5d0",
+        "4e762c966f8113acee2a5d5bdeed0a6caaca4b78db68b39701f9ad1cb4d06bb2"
+      ],
+      [
+        "0x4cc430",
+        "0x4cc4c2",
+        "3757156dd6eb8aec24ca2d7b1ce8f1af18dee2093b2c191678f69b89d6a2535e"
+      ],
+      [
+        "0x4e8f80",
+        "0x4e9070",
+        "a30dead11a70e0b7044568ac2d913bfacfdfa5af5a445abb8bca5b53c720a7c7"
+      ]
+    ],
+    "controls": [
+      [
+        "0x94e060",
+        "0x94e0c4",
+        "f775f8612ef295273519cecf17d47c74b29e4bad9fc2136aca7d423720b663d8"
+      ],
+      [
+        "0x953440",
+        "0x953510",
+        "ccad19fec01b180fbac003ed417480f1d5f9fbe884ad7e4698e3dd1d441f392f"
+      ],
+      [
+        "0x960d60",
+        "0x960df0",
+        "5272ddc3494487349b5d9d4c1e0223f10faa42c24bea815c24e588c05a906f8b"
+      ],
+      [
+        "0x9ea650",
+        "0x9ea696",
+        "540e672523d10b0c9ab7a7de2440712298d0b8249f606ee2eadd2227a6a328fc"
+      ],
+      [
+        "0x444340",
+        "0x444370",
+        "d36cf960cbab59f87b73bed5f449d1a04d80207e7a10cfb028ef18211aa2dc6c"
+      ],
+      [
+        "0xb225f0",
+        "0xb22660",
+        "35b04a464f47bb9f5c0d36f80d252c293e487fe86af81640249b855cb7038074"
+      ],
+      [
+        "0xb22660",
+        "0xb22681",
+        "e6d157f932e823c61f5e0cd06b6ba035e9680ba9c9102ab5a3e43ac13c43ed8e"
+      ],
+      [
+        "0xb26150",
+        "0xb26399",
+        "97510eaf08b290c288193243206d0c6f9e2140db8a3c5d33ce11f813eaf19486"
+      ],
+      [
+        "0xb22df0",
+        "0xb22f50",
+        "ddee577ae409834c5fb5387cb73e130bbfecf2c12da0338af997df0e50331e5e"
+      ],
+      [
+        "0xb23520",
+        "0xb23590",
+        "f4aff34ced59175c5c622bfa6218cb5d271059b9d421aa750ab0c120cef35676"
+      ]
+    ],
+    "running": [
+      [
+        "0x4e5380",
+        "0x4e5642",
+        "d3e387cd97eed20e801d3c72690143747c61bca567508f6859db085063f6ec47"
+      ],
+      [
+        "0x735b50",
+        "0x735daa",
+        "f2a2f446062b0ff6f40a691a7d427b8378c7850c32d484c30a29257feaf63aa5"
+      ]
+    ],
+    "random": [
+      [
+        "0xc5d24c",
+        "0xc5d26a",
+        "54d53305fb8d61912ceca2cb371f55c788cd5f43f3c6353cde8b15eb5e873c6f"
+      ],
+      [
+        "0xbeb6e0",
+        "0xbeb710",
+        "f4e1ffc576a5f598271fc794d67452bd1b579e04780527de77bf74ce32965106"
+      ]
+    ],
+    "CNRDNewNPCDialogWindow": [
+      [
+        "0x40d585",
+        "0x40d5b5",
+        "deedb99b8a31a3ecf22c21c5d2199d31464da68103b74d71b8369427a7ec4fa3"
+      ],
+      [
+        "0xa147c4",
+        "0xa14939",
+        "cdc8c74f59bd911fb283e277df77cf6a6bba3a50f4bb86eb2e54aedadcf43f49"
+      ],
+      [
+        "0xa0e922",
+        "0xa0ea4a",
+        "a75b5a02cd92640cd65be8bfdd6779506ce08066c37f2b5ac4a3b79b3ba1b51a"
+      ],
+      [
+        "0xa78750",
+        "0xa78760",
+        "fc33fe7bd8a76803f8a594167f2f784530d8857e141b8d79ed9121b3b84ce973"
+      ],
+      [
+        "0xa188dd",
+        "0xa18967",
+        "8a134559bbf2d349832137db3cbfa717f335a7321e5347454701b1a7207a51d6"
+      ],
+      [
+        "0xa18d50",
+        "0xa18dac",
+        "16becfc885b2ea249bfd1eef83901b5b0fd419f74943538d2dbfa7efc32fa2bf"
+      ],
+      [
+        "0xa104ca",
+        "0xa10527",
+        "e79602680ae2a7eb927c7a9ba6527c0a97d85ddbb2e487b1422d5bbef4a0b19d"
+      ],
+      [
+        "0xba760c",
+        "0xba7631",
+        "282cb381617bb9d00df980c0433438e9dbc599c517b6593dfbef1c3ff6035bef"
+      ],
+      [
+        "0xbca890",
+        "0xbca899",
+        "cb21dd04444348b9208730b756671b3c50c82607d3b84664f4a3fd134e2facaf"
+      ],
+      [
+        "0xa11880",
+        "0xa11b83",
+        "ad865db55e480fb4f1f3bd92b952b34dbbb226ef6098891092536956538dae77"
+      ],
+      [
+        "0xa126f1",
+        "0xa12930",
+        "1f6c5904a4c02d8a2775bff6790c9b5fa2dcaa154a187e60d5c81e49d4554356"
+      ],
+      [
+        "0xa11dab",
+        "0xa11f00",
+        "a786fc3f43f53f64391bb6d8f230d5635fa7fb9717ad13e4071f31d91d19c105"
+      ],
+      [
+        "0xbc2da0",
+        "0xbc2ef0",
+        "1bc3bb6279d66bd6cd5d012922dc951e2e485b5bf0888347c8a63f2af96056b7"
+      ],
+      [
+        "0xbc204b",
+        "0xbc20fd",
+        "a521a3f5caacda5d35a4aa32496b5aeea6891efc93cdc039ba18816948780d58"
+      ],
+      [
+        "0xbc2634",
+        "0xbc2658",
+        "6430db61eb43eb3c35b4fb885c5e31762883ef1f5eb439645455e4e14c34d9fe"
+      ],
+      [
+        "0xba7770",
+        "0xba7820",
+        "82d81fe647af4e250e8a287de85f9c1fa62eae725c2f59f4d1441513d3dd1874"
+      ],
+      [
+        "0xbca8f0",
+        "0xbcaac0",
+        "2546d2726b3b9727f33be7bc3e882638d602a2c6ea00b89f31e911b8066eb38b"
+      ],
+      [
+        "0xba7d30",
+        "0xba7d4e",
+        "34abb43631bccf065e238c4c05cbc143973258c7bae342157d2506489213ec31"
+      ],
+      [
+        "0xba6c90",
+        "0xba70b9",
+        "a6bd252ff2d0c48a5987cf6703938c669baebd83030fc2038ca4638bd523fc62"
+      ],
+      [
+        "0xba7468",
+        "0xba74a0",
+        "aff90425809a0c55a3d5a6e82fe645729e6212a5f1159e7369f2f25920f35e02"
+      ],
+      [
+        "0xba7980",
+        "0xba7c3f",
+        "5f2c6148833081cf8cd79ba30984b9b91df3a733f9cf08f826742cc8a3d56ba0"
+      ]
+    ]
+  }
+}

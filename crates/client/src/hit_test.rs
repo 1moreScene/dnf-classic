@@ -209,8 +209,6 @@ impl HitTest {
         }
         self.impacts.retain(|e| !e.animation.finished);
         self.target.advance_particles(&assets.pvf)?;
-        self.target.runtime.resources.outputs.clear();
-        self.target.objects.outputs.clear();
         Ok(())
     }
     /// 导出真实物理、动作与通知，不能用截图存在代替命中或落地验收。

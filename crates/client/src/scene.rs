@@ -27,6 +27,12 @@ pub struct Item {
     pub value: i64,
     pub enabled: bool,
 }
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(crate) enum TextLayout {
+    DialogTitle,
+    DialogBody { line_gap: i32 },
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct State {
     pub alive: bool,
@@ -43,6 +49,8 @@ pub struct State {
     pub scroll: usize,
     pub items: Vec<Item>,
     pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) text_layout: Option<TextLayout>,
     pub image: Option<SpriteRef>,
     pub editor: Option<EditBuffer>,
     pub edit_skin: Option<EditSkin>,
@@ -117,6 +125,7 @@ pub struct Report {
 }
 
 pub struct Scene {
+    pub audio: crate::audio::SceneAudio,
     pub path: String,
     pub(crate) document: Document,
     pub(crate) specs: Vec<Parameters>,
@@ -283,6 +292,7 @@ impl Scene {
     pub fn from_document(path: &str, document: Document, assets: &mut Assets) -> Result<Self> {
         let controls = document.controls.clone();
         let mut this = Self {
+            audio: Default::default(),
             path: path.into(),
             document: Document {
                 encoding: document.encoding,
@@ -338,6 +348,7 @@ impl Scene {
             scroll: 0,
             items: Vec::new(),
             text: None,
+            text_layout: None,
             image: None,
             editor: None,
             edit_skin: None,
@@ -453,6 +464,7 @@ impl Scene {
     }
     /// 取消焦点、弹出列表、预编辑及捕获，避免释放事件穿透生命周期。
     pub(crate) fn cancel_control_input(&mut self, index: usize) {
+        self.audio.cancel_hover(index);
         if self.focus == Some(ControlId(index)) {
             self.set_focus(None);
             self.edit_drag = false;
@@ -513,6 +525,15 @@ impl Scene {
         );
         self.set_size(id, size)?;
         self.tiled_images.insert(id.0);
+        Ok(())
+    }
+    /// 程序化文字控件保存自己的绘制参数，不改变 PVF 的九整数结构或下一控件的字体。
+    pub(crate) fn set_text_layout(&mut self, id: ControlId, layout: TextLayout) -> Result<()> {
+        ensure!(
+            matches!(self.parameters(id)?, Parameters::Text(_)),
+            "expected label"
+        );
+        self.states[id.0].text_layout = Some(layout);
         Ok(())
     }
     /// 设置标签或编辑框正文，编辑框仍经过公共容量与宽度检查。
@@ -871,6 +892,9 @@ impl Scene {
     }
     /// 追加带原名称和句柄的事件，由调用方绑定业务。
     pub(crate) fn emit(&mut self, index: usize, kind: EventKind) {
+        if let EventKind::Sound(tag) = &kind {
+            self.audio.play(tag);
+        }
         let window_generation = self
             .control_window(index)
             .map(|window| self.control_windows[window].generation);

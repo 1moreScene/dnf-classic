@@ -83,6 +83,7 @@ impl Scene {
             cursor.focus(focused, self.elapsed_ms);
         }
         if !focused {
+            self.audio.hover(None);
             self.set_focus(None);
             self.pressed = None;
             self.drag = None;
@@ -135,6 +136,10 @@ impl Scene {
         if let Some(position) = position {
             self.move_control_window(position)?;
         }
+        let hovered = self
+            .hit_record()
+            .filter(|hit| self.window_focused && matches!(hit.action, Action::Activate));
+        self.audio.hover(hovered.map(|hit| hit.control));
         if let (Some(p), Some((index, track, offset))) = (position, self.drag) {
             let maximum = self.scroll_max(index);
             let travel = track[3].max(0);
@@ -247,13 +252,14 @@ impl Scene {
         let i = hit.control;
         match hit.action {
             Action::Activate => self.activate(ControlId(i))?,
-            Action::Check => self.set_checked(ControlId(i), !self.states[i].checked)?,
-            Action::Radio(n) => self.set_selection(ControlId(i), n as i32)?,
+            Action::Check => self.toggle_check(ControlId(i))?,
+            Action::Radio(n) => self.choose_item(ControlId(i), n as i32)?,
             Action::ListRow(n) => {
-                self.set_selection(ControlId(i), n as i32)?;
+                self.choose_item(ControlId(i), n as i32)?;
                 self.open_combo = None;
             }
             Action::Combo => {
+                self.audio.activate(ControlId(i));
                 self.open_combo = if self.open_combo == Some(i) {
                     None
                 } else {
@@ -262,16 +268,38 @@ impl Scene {
                 self.ensure_selection_visible(i);
             }
             Action::ScrollUp => {
-                let current = self.scroll_value(i);
-                self.scroll_to(i, current.saturating_sub(1))?;
+                self.scroll_arrow(i, -1)?;
             }
             Action::ScrollDown => {
-                let current = self.scroll_value(i);
-                self.scroll_to(i, current.saturating_add(1))?;
+                self.scroll_arrow(i, 1)?;
             }
             _ => {}
         }
         Ok(Some(ControlId(i)))
+    }
+    /// 仅用户交互改变勾选时发声，初始化和脚本赋值不触发。
+    fn toggle_check(&mut self, id: ControlId) -> Result<()> {
+        self.set_checked(id, !self.states[id.0].checked)?;
+        self.audio.activate(id);
+        Ok(())
+    }
+    /// 单选与列表共用实际选择变化，避免重复点击已选项时重复播放。
+    fn choose_item(&mut self, id: ControlId, n: i32) -> Result<()> {
+        let previous = self.states[id.0].selection;
+        self.set_selection(id, n)?;
+        if self.states[id.0].selection != previous {
+            self.audio.activate(id);
+        }
+        Ok(())
+    }
+    /// 箭头实际推进时播放一次；拖动、滚轮及到达边界不生成箭头点击。
+    fn scroll_arrow(&mut self, index: usize, delta: i32) -> Result<()> {
+        let old = self.scroll_value(index);
+        self.scroll_to(index, old.saturating_add(delta))?;
+        if old != self.scroll_value(index) {
+            self.audio.play("SCROLL_ARROW");
+        }
+        Ok(())
     }
     /// 读取滚动最大值，组合框和列表按内容数量减可见行数计算。
     fn scroll_max(&self, index: usize) -> u32 {
@@ -500,7 +528,7 @@ impl Scene {
                 .clamp(0, count.saturating_sub(1));
             while next >= 0 && next < count {
                 if self.states[i].items[next as usize].enabled {
-                    self.set_selection(id, next)?;
+                    self.choose_item(id, next)?;
                     break;
                 }
                 next += direction;
@@ -541,9 +569,10 @@ impl Scene {
                 | Parameters::BasicButton { .. }
                 | Parameters::TextButton { .. } => self.activate(id)?,
                 Parameters::CheckBox { .. } | Parameters::BasicCheckBox { .. } => {
-                    self.set_checked(id, !self.states[i].checked)?
+                    self.toggle_check(id)?
                 }
                 Parameters::BasicComboBox(_) => {
+                    self.audio.activate(id);
                     self.open_combo = if self.open_combo == Some(i) {
                         None
                     } else {
@@ -553,12 +582,7 @@ impl Scene {
                 _ => {}
             },
             "ArrowUp" | "ArrowDown" if matches!(self.specs[i], Parameters::VScroll(_)) => {
-                self.scroll_to(
-                    i,
-                    self.states[i]
-                        .value
-                        .saturating_add(if name == "ArrowUp" { -1 } else { 1 }),
-                )?;
+                self.scroll_arrow(i, if name == "ArrowUp" { -1 } else { 1 })?;
             }
             "ArrowLeft" | "ArrowRight"
                 if matches!(self.specs[i], Parameters::RadioButton { .. }) =>
@@ -568,7 +592,7 @@ impl Scene {
                 {
                     let n = (self.states[i].selection + if name == "ArrowLeft" { -1 } else { 1 })
                         .rem_euclid(options.len() as i32);
-                    self.set_selection(id, n)?;
+                    self.choose_item(id, n)?;
                 }
             }
             _ => {}

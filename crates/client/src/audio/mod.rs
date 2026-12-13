@@ -1,0 +1,516 @@
+//! 客户端音频。按 AudioTagDatabase 分派，设备与离线验证共用播放、循环和混音逻辑。
+mod database;
+mod device;
+mod interaction;
+#[cfg(test)]
+mod tests;
+pub(crate) use device::Output;
+pub use interaction::SceneAudio;
+
+use anyhow::{Context, Result, ensure};
+use database::{Database, Kind, Tag};
+use lewton::inside_ogg::OggStreamReader;
+use std::{io::Cursor, path::Path, sync::Arc};
+
+/// BE82D1 的 FSOUND_Init 混音采样率，设备采样率由平台另行协商。
+pub const RATE: u32 = 44100;
+const CHANNELS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum Group {
+    Interface,
+    Map(usize),
+    Object(u32, i32),
+}
+
+impl Group {
+    /// 4498C0 以 0xffff 表示无对象，有组号的界面循环也使用这个值。
+    fn is_interface(self) -> bool {
+        matches!(self, Self::Interface | Self::Object(0xffff, _))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub enum Command {
+    Play {
+        tag: String,
+        group: Group,
+        x: Option<i32>,
+    },
+    Stop(Group),
+    StopObjects,
+    Volume(Volume),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Volume {
+    pub effects: u8,
+    pub music: u8,
+}
+
+impl Default for Volume {
+    /// CFD4D0 从 10591F4/8 安装两路默认值。
+    fn default() -> Self {
+        Self {
+            effects: 100,
+            music: 100,
+        }
+    }
+}
+
+impl Volume {
+    /// 保留设置边界和原引擎 0..255 的整数音量台阶；音乐最低档直接暂停。
+    pub fn levels(self) -> [u8; 2] {
+        [
+            level(effect_base(self.effects, 0, 0, 2.5)),
+            music_level(self.music, 0),
+        ]
+    }
+}
+
+/// BE8D70 和 BE8390 写入槽内基值，启动和修改设置时的衰减系数不同。
+fn effect_base(volume: u8, adjust: i32, offset: i32, factor: f64) -> i32 {
+    if volume == 0 {
+        return -10000;
+    }
+    let base = (f64::from(volume.min(100)) - 100.) * 100. + f64::from(adjust);
+    ((base - f64::from(offset).abs() * factor) as i32).clamp(-10000, 0)
+}
+
+/// A1AC40 把最低档转为暂停请求，BE87B0 的音乐上限比音效低 1500。
+fn music_level(volume: u8, adjust: i32) -> u8 {
+    if volume <= 30 {
+        return 0;
+    }
+    level((i32::from(volume.min(100)) - 115) * 100 + adjust)
+}
+
+/// 起始音量由百分之一单位转为原 FSOUND_SetVolume 参数。
+fn level(v: i32) -> u8 {
+    ((v.clamp(-10000, 0) + 10000) * 255 / 10000) as u8
+}
+
+/// BE9178、BE91C7 用单精度常量参与 x87 运算，最后一步才截断为设备参数。
+fn spatial_levels(base: i32, offset: i32) -> (u8, i32) {
+    let dx = f64::from(offset);
+    let factor = f64::from(0.0255_f32);
+    let value = (f64::from(base + 10000) - dx.abs() * 2.5) * factor;
+    let pan = ((dx * 30. * factor + 255.) * 0.5) as i32;
+    (value as u8, pan.clamp(-255, 255))
+}
+
+struct AudioRandom(u32);
+
+impl AudioRandom {
+    /// C5D24C 返回 15 位。即使模数大于 32768，原程序也只调用一次。
+    fn next(&mut self) -> i32 {
+        self.0 = self.0.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
+        ((self.0 >> 16) & 0x7fff) as i32
+    }
+
+    /// BEB3C0、BEB600 和 BEBA70 共用的整数偏移。
+    fn vary(&mut self, base: i32, range: i32) -> i32 {
+        if range > 0 {
+            base.saturating_add(self.next() % range.saturating_mul(2) - range)
+        } else {
+            base
+        }
+    }
+
+    /// BEB4C0 以千分之一为步长，保留浮点声源坐标直到减去听者位置。
+    fn position(&mut self, base: f32, range: f32) -> f32 {
+        let span = (f64::from(range) * 2000.) as i32;
+        if span <= 0 {
+            return base;
+        }
+        (f64::from(self.next() % span) * f64::from(0.001_f32) + f64::from(base) - f64::from(range))
+            as f32
+    }
+}
+
+struct Music {
+    tag: Arc<Tag>,
+    reader: OggStreamReader<Cursor<Arc<[u8]>>>,
+    packet: Vec<i16>,
+    index: usize,
+}
+
+impl Music {
+    /// 原音乐使用独立流，保留压缩数据并逐包解码，不把整首音乐扩展为常驻 PCM。
+    fn new(tag: Arc<Tag>, data: Arc<[u8]>) -> Result<Self> {
+        let reader = OggStreamReader::new(Cursor::new(data))?;
+        ensure!(
+            reader.ident_hdr.audio_channels == 2 && reader.ident_hdr.audio_sample_rate == RATE,
+            "unexpected music format"
+        );
+        Ok(Self {
+            tag,
+            reader,
+            packet: vec![],
+            index: 0,
+        })
+    }
+
+    /// 填充立体声，曲尾按当前声明重新打开；拒绝空流无限重试。
+    fn mix(&mut self, out: &mut [[f32; 2]], volume: u8) -> Result<bool> {
+        if volume <= 30 {
+            return Ok(true);
+        }
+        let gain = f32::from(music_level(volume, self.tag.volume_adjust)) / 255. / 32768.;
+        let mut restarted = false;
+        for frame in out {
+            while self.index >= self.packet.len() {
+                if let Some(packet) = self.reader.read_dec_packet_itl()? {
+                    ensure!(
+                        self.reader.ident_hdr.audio_channels == 2
+                            && self.reader.ident_hdr.audio_sample_rate == RATE
+                            && packet.len().is_multiple_of(2),
+                        "unexpected music packet format"
+                    );
+                    self.packet = packet;
+                    self.index = 0;
+                } else {
+                    if self.tag.loop_delay < 0 {
+                        return Ok(false);
+                    }
+                    ensure!(!restarted, "empty looping music");
+                    let Kind::Music(bytes) = &self.tag.kind else {
+                        unreachable!()
+                    };
+                    self.reader = OggStreamReader::new(Cursor::new(bytes.clone()))?;
+                    restarted = true;
+                }
+            }
+            frame[0] += f32::from(self.packet[self.index]) * gain;
+            frame[1] += f32::from(self.packet[self.index + 1]) * gain;
+            self.index += 2;
+            restarted = false;
+        }
+        Ok(true)
+    }
+}
+
+#[derive(Clone)]
+struct Request {
+    tag: Arc<Tag>,
+    group: Group,
+    x: Option<i32>,
+    played: u32,
+    parent: Option<(Arc<Tag>, u32)>,
+}
+
+struct Voice {
+    request: Request,
+    pcm: Arc<[f32]>,
+    cursor: usize,
+    x: Option<f32>,
+    base: i32,
+    slot: usize,
+}
+
+impl Voice {
+    /// BE8D1A、BE917B 保存的是有符号的水平位置差。
+    fn offset(&self, listener: i32) -> i32 {
+        self.x
+            .map_or(0, |x| (f64::from(x) - f64::from(listener)) as i32)
+    }
+
+    /// BE9178 从已钳制的基值再减去当下距离的衰减。无坐标声音沿用启动音量。
+    fn gains(&self, listener: i32) -> [f32; 2] {
+        let offset = self.offset(listener);
+        let (value, pan) = if self.x.is_some() {
+            spatial_levels(self.base, offset)
+        } else {
+            (level(self.base), 127)
+        };
+        let gain = f32::from(value) / 255.;
+        // 软件输出在原始声像中心保持两路等增益，超出左右端点后饱和。
+        let pan = pan.clamp(0, 255) as f32;
+        [
+            gain * ((255. - pan) / 128.).min(1.),
+            gain * (pan / 127.).min(1.),
+        ]
+    }
+}
+
+/// 同一实例跨界面重建存在，保留音乐流位置、各对象的组和延迟队列。
+pub struct AudioProcessor {
+    tags: Database,
+    stage: Vec<String>,
+    music: Option<Music>,
+    voices: Vec<Voice>,
+    pending: Vec<(u64, Request)>,
+    listener: i32,
+    frame: u64,
+    volume: Volume,
+    random: AudioRandom,
+}
+
+impl AudioProcessor {
+    /// 只读取 dnf-client 已核对的资源，不回查本机来源。
+    pub fn open(root: &Path) -> Result<Self> {
+        Ok(Self {
+            tags: database::load(root)?,
+            stage: vec![],
+            music: None,
+            voices: Vec::with_capacity(CHANNELS),
+            pending: vec![],
+            listener: 0,
+            frame: 0,
+            volume: Volume::default(),
+            random: AudioRandom(rand::random()),
+        })
+    }
+
+    /// 停止指定组的全部短样本和待执行任务，背景音乐由场景切换独立管理。
+    pub fn stop(&mut self, group: Group) {
+        self.retain_groups(|g| g != group);
+    }
+
+    /// 对象重建和切换地图须同时回收正在播放以及仍在等待的声音。
+    fn retain_groups(&mut self, keep: impl Fn(Group) -> bool) {
+        self.voices.retain(|v| keep(v.request.group));
+        self.pending.retain(|(_, r)| keep(r.group));
+    }
+
+    /// 对应 584930 的有序 MAP 标签集合。更新听者不会重建音乐或重排环境声。
+    pub fn set_scene(&mut self, tags: &[String], listener: i32) -> Result<()> {
+        if self.stage == tags {
+            self.listener = listener;
+            return Ok(());
+        }
+        for tag in tags {
+            ensure!(self.tags.contains_key(tag), "unmounted scene audio {tag}");
+        }
+        self.listener = listener;
+        self.retain_groups(Group::is_interface);
+        if !tags
+            .iter()
+            .any(|name| matches!(self.tags[name].kind, Kind::Music(_)))
+        {
+            self.music = None;
+        }
+        for (i, tag) in tags.iter().enumerate() {
+            self.play(tag, Group::Map(i), None)?;
+        }
+        self.stage = tags.to_vec();
+        Ok(())
+    }
+
+    /// 同时用于窗口线程转交的命令和离线采样。
+    pub fn apply(&mut self, command: Command) -> Result<()> {
+        match command {
+            Command::Play { tag, group, x } => self.play(&tag, group, x)?,
+            Command::Stop(group) => self.stop(group),
+            Command::StopObjects => {
+                self.retain_groups(|g| g.is_interface() || matches!(g, Group::Map(_)))
+            }
+            Command::Volume(volume) => {
+                if volume.effects != self.volume.effects {
+                    for voice in &mut self.voices {
+                        let tag = &voice.request.tag;
+                        let adjust = self.random.vary(tag.volume_adjust, tag.volume_range);
+                        voice.base =
+                            effect_base(volume.effects, adjust, voice.offset(self.listener), 3.);
+                    }
+                }
+                self.volume = volume;
+            }
+        }
+        Ok(())
+    }
+
+    /// 由真实标签而非名称前缀选择类型；未打包的声音显式报告。
+    pub fn play(&mut self, name: &str, group: Group, x: Option<i32>) -> Result<()> {
+        if name.is_empty() {
+            return Ok(());
+        }
+        let tag = self
+            .tags
+            .get(name)
+            .with_context(|| format!("unmounted audio tag {name}"))?
+            .clone();
+        if self.volume.effects == 0 && !matches!(tag.kind, Kind::Music(_)) {
+            return Ok(());
+        }
+        self.start(
+            Request {
+                tag,
+                group,
+                x,
+                played: 0,
+                parent: None,
+            },
+            0,
+        )
+    }
+
+    /// 按样本时钟安排毫秒延迟，停止组时连同尚未开始的声音一起回收。
+    fn schedule(&mut self, request: Request, ms: i32) {
+        let delay = ms.max(0) as u64 * u64::from(RATE) / 1000;
+        self.pending.push((self.frame + delay, request));
+    }
+
+    /// 展开 GROUP/ RANDOM，权重按原序累加到 1..100；完成后仍可再次随机选择。
+    fn start(&mut self, r: Request, depth: usize) -> Result<()> {
+        ensure!(depth < self.tags.len(), "recursive audio tag");
+        match &r.tag.kind {
+            Kind::Music(data) => {
+                if !self.music.as_ref().is_some_and(
+                    |m| matches!(&m.tag.kind, Kind::Music(bytes) if Arc::ptr_eq(bytes, data)),
+                ) {
+                    self.music = Some(Music::new(r.tag.clone(), data.clone())?);
+                }
+            }
+            Kind::Group(items) | Kind::Random(items) => {
+                let random = matches!(r.tag.kind, Kind::Random(_));
+                let mut roll = if random {
+                    self.random.next() % 100 + 1
+                } else {
+                    0
+                };
+                for item in items {
+                    if random {
+                        roll -= item.prob;
+                        if roll > 0 {
+                            continue;
+                        }
+                    }
+                    let next = Request {
+                        tag: self.tags[&item.tag].clone(),
+                        group: r.group,
+                        x: r.x,
+                        parent: Some((r.tag.clone(), r.played)),
+                        played: 0,
+                    };
+                    let delay = if item.delay > 0 {
+                        self.random.vary(item.delay, item.range)
+                    } else {
+                        0
+                    };
+                    if delay > 0 {
+                        self.schedule(next, delay);
+                    } else {
+                        self.start(next, depth + 1)?;
+                    }
+                    if random {
+                        break;
+                    }
+                }
+            }
+            Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
+                let x = match (r.x, &r.tag.kind) {
+                    (Some(x), _) => Some(x as f32),
+                    (None, Kind::Ambient(_, base, range)) => {
+                        Some(self.random.position(*base, *range))
+                    }
+                    _ => None,
+                };
+                let mut voice = Voice {
+                    pcm: pcm.clone(),
+                    request: r,
+                    cursor: 0,
+                    x,
+                    base: 0,
+                    slot: 0,
+                };
+                let offset = voice.offset(self.listener);
+                // BE8B70 从低槽号开始取第一个空槽。满槽时把新声源的绝对距离
+                // 与旧槽的有符号位置差比较，距离相同取最后一个，不触发自然完成。
+                if self.voices.len() == CHANNELS {
+                    let old = self
+                        .voices
+                        .iter()
+                        .max_by_key(|v| v.offset(self.listener))
+                        .expect("full channel list");
+                    if old.offset(self.listener) < offset.saturating_abs() {
+                        return Ok(());
+                    }
+                    self.voices.remove(old.slot);
+                }
+                voice.slot = self
+                    .voices
+                    .iter()
+                    .enumerate()
+                    .position(|(i, v)| i != v.slot)
+                    .unwrap_or(self.voices.len());
+                let tag = &voice.request.tag;
+                let adjust = self.random.vary(tag.volume_adjust, tag.volume_range);
+                voice.base = effect_base(self.volume.effects, adjust, offset, 2.5);
+                self.voices.insert(voice.slot, voice);
+            }
+        }
+        Ok(())
+    }
+
+    /// 完成后触发该样本及声明它的组合标签的循环；LOOP_TIMES 包含首次播放。
+    fn finished(&mut self, mut r: Request) {
+        if let Some((tag, played)) = r.parent.take() {
+            self.repeat(Request {
+                tag,
+                played,
+                ..r.clone()
+            });
+        }
+        self.repeat(r);
+    }
+
+    /// 父标签重新随机选取子项时延续已播次数，子样本的独立循环不重复通知父标签。
+    fn repeat(&mut self, mut r: Request) {
+        let tag = &r.tag;
+        r.played = r.played.saturating_add(1);
+        if tag.loop_delay >= 0 && (tag.loop_times == 0 || r.played < tag.loop_times) {
+            let delay = self.random.vary(tag.loop_delay, tag.loop_range);
+            self.schedule(r, delay);
+        }
+    }
+
+    /// 混音以最近的任务或样本结尾为分界，跨任意设备缓冲区都不会截断短声音。
+    pub fn mix(&mut self, mut out: &mut [[f32; 2]]) -> Result<()> {
+        out.fill([0.; 2]);
+        while !out.is_empty() {
+            while let Some(i) = self.pending.iter().position(|(at, _)| *at <= self.frame) {
+                let (_, request) = self.pending.remove(i);
+                self.start(request, 0)?;
+            }
+            let mut n = out.len();
+            for (at, _) in &self.pending {
+                n = n.min((*at - self.frame) as usize);
+            }
+            for v in &self.voices {
+                n = n.min(v.pcm.len() - v.cursor);
+            }
+            let (block, rest) = out.split_at_mut(n);
+            if let Some(m) = &mut self.music {
+                match m.mix(block, self.volume.music) {
+                    Ok(true) => {}
+                    Ok(false) => self.music = None,
+                    Err(err) => {
+                        self.music = None;
+                        return Err(err);
+                    }
+                }
+            }
+            for v in &mut self.voices {
+                let [l, r] = v.gains(self.listener);
+                for (frame, sample) in block.iter_mut().zip(&v.pcm[v.cursor..v.cursor + n]) {
+                    frame[0] += l * sample;
+                    frame[1] += r * sample;
+                }
+                v.cursor += n;
+            }
+            for frame in block {
+                for s in frame {
+                    *s = s.clamp(-1., 1.);
+                }
+            }
+            self.frame += n as u64;
+            while let Some(i) = self.voices.iter().position(|v| v.cursor == v.pcm.len()) {
+                let v = self.voices.remove(i);
+                self.finished(v.request);
+            }
+            out = rest;
+        }
+        Ok(())
+    }
+}

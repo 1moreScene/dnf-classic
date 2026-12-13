@@ -240,6 +240,14 @@ impl PassiveObjectDocument {
     pub fn load(archive: &crate::Archive, index: u32) -> Result<(String, Self)> {
         let paths =
             crate::appearance::numbered_paths(&archive.read("passiveobject/passiveobject.lst")?)?;
+        Self::load_indexed(archive, index, &paths)
+    }
+    /// 地图一次创建多个被动对象时，共用当次读取的编号表。
+    pub fn load_indexed(
+        archive: &crate::Archive,
+        index: u32,
+        paths: &std::collections::BTreeMap<u32, String>,
+    ) -> Result<(String, Self)> {
         let path = format!(
             "passiveobject/{}",
             paths.get(&index).context("unknown passive object")?

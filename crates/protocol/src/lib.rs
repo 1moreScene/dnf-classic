@@ -591,6 +591,38 @@ impl Client {
             direction: expected.direction,
             speed: 0,
         })?;
+        self.confirm_area(expected)
+    }
+    /// Handle_SET_USER_AREA 以两个零字节确认，随后仍须收到本人及区域列表。
+    pub fn change_area(&mut self, expected: &town::AreaState) -> Result<town::AreaState> {
+        self.send(town::SET_USER_AREA, &expected.request_body())?;
+        let ack = self.wait(1, town::SET_USER_AREA)?;
+        if ack.body != [0, 0] {
+            return Err(Rejected {
+                opcode: town::SET_USER_AREA,
+                code: ack.body.get(1).copied().unwrap_or_default(),
+            }
+            .into());
+        }
+        self.confirm_area(expected)
+    }
+    /// 无参 START_GAME 成功后由通知 27 确认切换。保留单人通知的字段边界。
+    pub fn start_game(&mut self) -> Result<()> {
+        self.send(town::START_GAME, &[])?;
+        self.ok(town::START_GAME)?;
+        let frame = self.wait(0, town::WORLD_MAP_NOTIFICATION)?;
+        let mut r = Reader::new(&frame.body);
+        r.u32()?;
+        r.u8()?;
+        let count = r.u8()?;
+        ensure!(count <= 4, "invalid party count");
+        for _ in 0..count {
+            r.u16()?;
+        }
+        r.finish()
+    }
+    /// 入场和过门等待同一组区域通知，不能只凭命令应答换图。
+    fn confirm_area(&mut self, expected: &town::AreaState) -> Result<town::AreaState> {
         let state = town::AreaState::parse(&self.wait(0, town::USER_AREA)?.body)?;
         ensure!(&state == expected, "server town entry differs");
         let frame = self.wait(0, town::AREA_USERS)?;

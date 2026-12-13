@@ -20,8 +20,9 @@ pub struct Sprite {
 }
 
 pub struct Assets {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     font_profile: Value,
+    dialog_fonts: Option<crate::font::DialogFonts>,
     images: BTreeMap<String, Vec<u8>>,
     sprites: BTreeMap<(String, usize), Sprite>,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
@@ -53,7 +54,7 @@ fn local_path(root: &Path, path: &str) -> Result<PathBuf> {
 }
 
 /// 读取清单中的完整文件并核对 SHA-256，正文变化时明确失败。
-fn checked(root: &Path, record: &Value, field: &str) -> Result<Vec<u8>> {
+pub(crate) fn checked(root: &Path, record: &Value, field: &str) -> Result<Vec<u8>> {
     let name = record[field].as_str().context("manifest path missing")?;
     let raw = fs::read(local_path(root, name)?).with_context(|| name.to_owned())?;
     let expected = record["sha256"]
@@ -304,6 +305,7 @@ impl Assets {
         Ok(Self {
             root: root.to_owned(),
             font_profile,
+            dialog_fonts: None,
             images,
             sprites: BTreeMap::new(),
             animations: BTreeMap::new(),
@@ -350,6 +352,25 @@ impl Assets {
                 .as_bool()
                 .context("UI font monochrome setting missing")?,
         })
+    }
+
+    /// 对话框首次打开时只读取一份指定 OTF，普通界面仍用原字体配置。
+    pub(crate) fn dialog_fonts(&mut self) -> Result<&mut crate::font::DialogFonts> {
+        if self.dialog_fonts.is_none() {
+            let record: Value = serde_json::from_slice(
+                &fs::read(self.root.join("npc-dialog-font.json"))
+                    .context("configure NPC font with tools/configure_ui_font.py --npc-dialog")?,
+            )?;
+            let raw = checked(&self.root, &record, "path")?;
+            let index = usize::try_from(
+                record["face_index"]
+                    .as_u64()
+                    .context("dialog font face missing")?,
+            )?;
+            let metrics = serde_json::from_value(record)?;
+            self.dialog_fonts = Some(crate::font::DialogFonts::new(raw, index, metrics)?);
+        }
+        self.dialog_fonts.as_mut().context("missing dialog fonts")
     }
 
     /// 将 IMG 原始颜色转换为 RGBA 并缓存，保留裁剪位置和逻辑画布尺寸。

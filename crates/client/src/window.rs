@@ -39,6 +39,7 @@ pub trait Controller {
 }
 
 struct App {
+    audio: Option<crate::audio::Output>,
     assets: Assets,
     font: Font,
     scene: Scene,
@@ -79,6 +80,11 @@ impl App {
         let report = self
             .scene
             .render(&mut self.assets, &mut self.font, &mut self.canvas)?;
+        if let Some(audio) = &mut self.audio {
+            audio.submit(&mut self.scene);
+        } else {
+            self.scene.audio.drain();
+        }
         if let Some(decorate) = self.decorate {
             decorate(&self.scene, &mut self.font, &mut self.canvas)?;
         }
@@ -469,6 +475,15 @@ pub fn open_controlled(
         ));
     }
     let mut app = App {
+        audio: if smoke {
+            None
+        } else {
+            crate::audio::Output::open(&assets.root)
+                .map_err(|err| {
+                    eprintln!("无法初始化音频，继续无声运行 {err:#}");
+                })
+                .ok()
+        },
         assets,
         font,
         scene,

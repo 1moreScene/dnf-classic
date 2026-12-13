@@ -14,7 +14,7 @@ from version_manifest import load_sources
 IMAGES = {f'sprite/interface/{name}.img' for name in ('newselectcharacter','newcreatecharacter','selectcharacter')}
 
 
-def build(client, output, images=None, manifest_name='character-resources.json', scripts=None, prefix='appearance', refresh_manifest=False):
+def build(client, output, images=None, manifest_name='character-resources.json', scripts=None, prefix='appearance', refresh_manifest=False, string_tables=None):
     """逐包闭合所需 IMG，通过维护技能重建新包；完整 PVF 保持现有可编辑副本。"""
     exe = ROOT/'raw-exe/DNF.exe'
     if sha(exe.read_bytes()) != EXE_HASH:
@@ -55,7 +55,7 @@ def build(client, output, images=None, manifest_name='character-resources.json',
                 source.seek(entry['offset'])
                 body=source.read(entry['bytes'])
             report['image_candidates'][name].append(dict(source='ImagePacks2/'+pack.name,sha256=sha(body)))
-    for name in ([] if images is not None else ['etc.txt','character.txt']):
+    for name in (string_tables if string_tables is not None else ([] if images is not None else ['etc.txt','character.txt'])):
         raw=(client/'Strings'/name).read_bytes()
         raw.decode('gbk')
         path='Strings/'+name

@@ -1,0 +1,94 @@
+# Citris-60 音效与背景音乐
+
+客户端以 `audio.xml` 中的 `AudioTagDatabase` 为入口。普通窗口创建一个 [AudioProcessor](../../crates/client/src/audio/mod.rs)，控件、角色、场景共用它。背景音乐独占一条流，界面音、动作音和环境音使用音效音量。窗口重绘、角色选择与创建之间切换、同一场景的控件重建都不会重启同一首音乐。
+
+## 证据来源
+
+使用仓库 `raw-exe/DNF.exe`，映像基址 `0x00400000`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。下文地址均为该映像的虚拟地址。用 [audio_evidence.py](../../tools/audio_evidence.py) 从 PE 节表重读导入、虚表、宽字符串、设置表和代码区间摘要，生成 [audio-exe.json](evidence/audio-exe.json)。同版本的 Ghidra 静态分析记录如下。
+
+| 范围 | REA 记录 |
+| --- | --- |
+| 初始化、阶段音乐、标签解析、页签 | `ev_07ec455cd8dff724c85852a768e4040d8b7a58595ea47c6912119b1f1f230893` |
+| 公共分派、样本与流、选角及选图 | `ev_15dc8ace8920fccea44f258eddd9d80215967f75559e65d9cede0adbd857a9c9` |
+| 对象、窗口、音量与生命周期 | `ev_ac1417778c5857904327032b9db60bbc38aeea07a6823fa6b6c20ab4f94da3f6` |
+| 样本槽、延迟队列、循环与位置更新 | `ev_dca5fc261a7506b33d89ccd38d8cbf4c7cffd1be097633e792ab2f896107b1f8` |
+| 选图分派、逐字音、文件名比较与环境坐标 | `ev_4fc3282e7e9cf8d1dd49963150ca1664c7e3ae8cc725f5de9d2b890fdd2b45b6` |
+| 随机数、标签属性、字体测量和窗口回收 | `ev_acd5a7ae08655372ee622273e100e7342de322f075754660dba15b0f88223077` |
+| 跑步开关、选图条件和无对象组 | `ev_e3fa7defa265177f99b486adeb72335a896d993897c1d13adcbfe9531761ff0e` |
+
+## 静态调用与数据流
+
+| 环节 | 原版地址及观察 |
+| --- | --- |
+| 设备和资源 | `44DBD0 → BE82A0` 调用 `FSOUND_Init(44100, 32, 0)`，随后查询 `FSOUND_GetNumHWChannels`，音乐槽数为 1。`44DC58 → BE9AB0` 解析 `audio.xml`，`44DCC4 → B81F80` 打开 SoundPacks 资源。 |
+| 标签 | `BEB710` 读取优先级、音量修正、循环次数和间隔。音量修正乘 100，时间由秒转毫秒。`BEC410 / BEC690 / BECB70` 对应 EFFECT、AMBIENT、MUSIC。`BECDD0 / BED010` 读取 RANDOM、GROUP 的 ITEM 引用。 |
+| 入口 | `4498C0` 过滤空名称，无对象用 `0xffff`。`4A5F60` 携带对象、组与坐标。`BEA100 → BEA420` 查标签，静音时过滤非音乐，按延迟排队或由 `BEA000` 调用虚表偏移 `+8`。 |
+| 音效 | `BEBE50 / BEC090 → BE8A90`，在 `BE8C77` 调用 `FSOUND_PlaySoundEx`。环境声位置见 `BEB4C0`，听者横坐标见 `55023C`。`BE90D0` 按横向距离调整音量及声像。 |
+| 背景音乐 | `BEBF10 → BE9080` 检查现有流，`BEC01F` 使用 `0x80002` 打开流，`BE8670` 管理旧流和新流，调用 `FSOUND_Stream_PlayEx` 并设置时间与优先级。 |
+| 组合和循环 | `BEB950` 从 1 到 100 按声明顺序累加概率，`BEBA70` 展开组合及 ITEM 延迟。`BEB600` 处理下一次播放。未指定循环间隔时值为 -1，0 表示无等待，有限次数包含首次。 |
+| 更新和停止 | `44B725 → BEA360 → BEA200` 推进延迟请求。`449910 → BE94A0` 按对象和组取消活动声音及等待项。 |
+| 场景 | `44536D → 584E40 → 584930` 的 CNRDBgmPlayer 回收旧组。分支 0 读取 `M_CHARACTER_SELECT`，分支 10 在 `584ADF` 依次读取地图声音列表。频道入口另见 `B0C19E`。 |
+
+### 分别设置两路音量
+
+`CFD4D0` 和 `10591EC..1059200` 给出的两路最低值为 0、30，最高值与默认值均为 100。`B2D979` 使用选项 11 和 12，对应 `SOUND VOLUME` 与 `MUSIC VOLUME`。设置入口为 `A1ABF0` 和 `A1AC40`。音效基值由 `BE8390` 计算为 `(v - 100) × 100`，背景音乐由 `BE87B0` 计算为 `max(-10000, (v - 115) × 100)`，音乐最低档暂停并保留流位置。音量修正和距离衰减合并后，整数音量为 `(clamp(value, -10000, 0) + 10000) × 255 / 10000`，向下取整。默认档的音效为 255，音乐为 216。
+
+在 Rust 里通过 `SceneAudio::set_volume(Volume { effects, music })` 提交两路设置。低于音乐下界的输入按最低档处理。本次未新增设置窗口或持久化文件。
+
+### 距离、声道和循环
+
+- `BE8D70` 在开始播放时扣除 `2.5 × |初始横向距离|`，截断并限制到 −10000 至 0 后写入槽基值。修改音效音量走 `BE8390`，此时按当前距离的 3 倍重算。更新循环 `BEA29A → BE90D0` 传入槽首地址，`BE9178` 读取同一基值，另扣 `2.5 × |当前横向距离|`。加 10000 后乘地址 `EF18E4` 的单精度系数，再截断到设备音量。声像见 `BE91C7`。无坐标音效沿用起播音量。
+- `BE8AB1–BE8C09` 先找第一个空槽。满槽时以新声源的绝对距离为下限，扫描旧槽的**有符号**位置差，取最大值，平局时取最后一个。没有候选就丢弃新声源。替换不触发旧样本的完成回调。XML 的 `PRIORITY` 存在于标签中，这段比较取自槽位置字段。另有 `BE8D30` 设置 FMOD 通道优先级。
+- `C5D24C` 返回 15 位随机数。标签音量浮动、延迟、概率和环境横坐标分别见 `BEB3C0 / BEB600 / BEBA70 / BEB950 / BEB4C0`。取余前只有 0 至 32767，因而 `RIVER_LOOP` 的 `X=700`、`XRANGE=700` 得到约 0 至 32.767 的坐标。`LAUGH` 的下一次等待区间为 0 至 27767 毫秒。项目用独立的音频随机状态，未同步原进程其他系统的随机数消耗。
+- `BE9080` 比较当前音乐文件。指向同一文件的不同标签保留解码位置。`BEB600` 的有限循环包含首次播放，父标签重新分派时保留已播次数。加载时沿 ITEM 检查缺失子项与循环引用，包括带延迟的边。
+
+## 控件和角色
+
+原版多个业务处理函数直接传入标签。通用控件在成功交互后调用 [SceneAudio](../../crates/client/src/audio/interaction.rs)，页面可以用 `Scene::set_button_audio` 设置专用标签，或关闭默认点击声并在业务确认后发声。普通按钮、勾选、单选、列表与组合框复用 `CLICK_BUTTON2` 是本项目的公共绑定。尚未证实每种原版控件的基类都自动发出该声音。程序赋值、禁用、拖出后松开和重复选择同一页不会触发对应的切换音。
+
+| 交互 | 原版标签与地址 |
+| --- | --- |
+| 登录操作、创建、删除、职业与确认 | `CLICK_BUTTON2`，`AC3294 / AC32D4 / AC3307 / B14387 / B143EC / B14927 / B14A6B / B14E9E / B14F4A` |
+| 返回或退出、进入游戏 | `CLICK_BUTTON3`，`B14FE2 / B148A8`。进入使用 `CLICK_BUTTON4`，`B13273 / B14838` |
+| 改变角色槽位 | `SELECT_CHARACTER`，`B12F7C / B14687` |
+| 创建与删除成功 | `CHARACTER_CREATED / CHARACTER_DELETED`，`410F20 / 411085`。本项目只在对应请求成功返回后生成，普通角色列表刷新不触发 |
+| 页签与滚动箭头 | `TAB_SELECT / SCROLL_ARROW`，`94E0B0 / 9EA687` |
+| 窗口开关 | 常驻窗口 `WINDOW_SHOW` 见 `9534E0`。拍卖竞价窗口在 `960D8E / 960D9E` 调用 `CLICK_BUTTON2 / WINDOW_CLOSE`。物品栏和个人信息的通用绑定仍属项目处理，不能据此确认所有弹窗都这样发声。 |
+| 选图 | `444353 / B2261C` 对应 `MAP_APPEAR / MAP_DISAPPEAR`。`B26150` 开场满 1100 毫秒才查询悬停和处理输入。`B26213` 只对新移入的非选中项播放 `MOUSE_OVER`。点击非选中项经 `B23520` 尝试选择后在 `B262EE` 播放 `MAP_MOUSEOVER`，即使等级不足也不跳过声音。未进入副本时不触发 `B26370` 的 `MAP_SELECT`。 |
+| 城镇门对话 | `A11B29` 启动无对象第 5 组 `WRITE_CHAR_LOOP`。`A128DE` 停组，`A128EB` 请求 `LETTER_FADE_IN_01`。控件重建不重启声音。自然完成或提前展开只播一次结束音，中途取消只停组。窗口字体与字号见[字体证据](ui-fonts.md#npc-对话框)。 |
+| 动作测试与双角色测试 | 起跳、落地见 `4CB388 / 4CB5B9`，走路组 1 见 `4CC430`，跑步组 16 见 `4E8FFE`。角色现有的具名声音和对象 Sound 指令交给同一处理器。重建对象清掉原对象的声音 |
+
+角色构造函数 `4E563B` 将偏移 `+2D90` 置为 1，魔法师在 `735DA3` 清零。`4E8F9C` 在运行分支判断此开关。六职业双击右方向键的动作回放中，除魔法师外其余五职业各启动一次第 16 组。
+
+界面 ANI 的声音与原业务事件分别交付。客户端通过已有的服务端响应确认角色变更和地图切换，播放和音量仅在本地处理。当前登录与注册页未指定 BGM。选择和创建页播放 `M_CHARACTER_SELECT`，赛丽亚房间读取 `M_GATE_NEW`，艾尔文防线读取 `M_FOREST_TOWN` 与 `G_ELVENGARD`。
+
+## 素材与复核
+
+配置本机 Citris-60 并准备好 `dnf-client/Script.pvf` 和现有界面、角色素材后执行以下命令。已有同名音频文件须逐字节一致，脚本不会覆盖差异或写入原客户端。
+
+```text
+python tools/audio_resources.py
+python tools/audio_resources.py --check
+python tools/audio_evidence.py --check
+cargo build --locked -p dnf-client -p dnf-tools -p dnf-server --bins
+python -X utf8 tests/test_audio_review.py -v
+python -X utf8 -m unittest discover -s tests -p test_audio.py -v
+cargo test --locked -p dnf-client --lib audio:: -- --include-ignored
+```
+
+[打包脚本](../../tools/audio_resources.py) 从 TWN 引用的 MAP 的 `[sound]`、控件与动作标签递归选取 ITEM。保留原 `audio.xml`，在 `dnf-client/audio-resources.json` 登记 82 个标签、11 首 Ogg、9 个重新打包的 NPK，合计 57 个 WAV。整份 XML 有 7123 条顶层声明，包含重名项。运行时只挂载清单所选的无歧义声明。WAV 解码范围为当前素材的 44100 Hz 单声道 PCM8，音乐为同采样率双声道 Vorbis。
+
+原 XML 将 `LETTER_FADE_IN_01` 指向 `sounds/ui/letter_fade_in_01.wav`。当前 Citris-60 的 SoundPacks 未找到该文件。按用户明确授权，清单的 `sample_overrides` 将这一项指向同包的 `sounds/ui/letter_fade_in.wav`，保留原始文件名与正文。没有证据表明两个样本的听感完全相同。升级先前 80 标签的本地输出时，将 `dnf-client/audio-resources.json` 和 `dnf-client/SoundPacks/sounds_ui.npk` 移到备份目录再生成。原客户端目录不变。
+
+[新增复核](../../tests/test_audio_review.py) 仅调用 `audio::tests::review_` 前缀的 Rust 用例。Python 在私有 x86 内存分段执行 `BE8D75–BE8DBA`、`BE9178–BE91B6`、`BE91C7–BE91E7`，给定起始和移动后位置差、设置档位及音量修正，比较 180 组基值、音量与声像。声像在边界分支前读取后按原上下限截取。结果保存在 `artifacts/review-sound/spatial.json`。另用临时账号回放选图时间边界、锁定项目、对话提前展开与取消，独立核对原包与重打包的两个 WAV。
+
+[Python 测试](../../tests/test_audio.py) 核对原始正文、Rust NPK 目录、登录到角色创建、删除和城镇选图的真实回环会话，并在独立 x86 内存中执行原设置函数。两个 FMOD 导入替换为参数记录器，零位置差、零标签修正下比较 101 个输入值的两路结果。音乐输入先限制到原设置范围。
+
+[Rust 测试](../../crates/client/src/audio/tests.rs) 检查解码、混音、重叠、曲尾重开、静音恢复、分组停止、控件边界和 ANI 事件交付。显式包含忽略项时，设备测试分别提交 `CLICK_BUTTON2` 和 `M_CHARACTER_SELECT`，在本机默认设备的回调内检查重采样后的非零信号，再把送给扬声器的采样清零。选角音乐开头约 1.09 秒为源文件自身的静音。
+
+## 实现边界
+
+- [设备层](../../crates/client/src/audio/device.rs) 使用 CPAL。混音线程生成 10 毫秒立体声块，回调线性重采样。设备缺失或资源验证失败会向标准错误报告，界面仍可运行。设备回调不读取文件。音乐保留压缩正文并逐包解码。
+- 目前用 32 个软件音效槽。原版还查询硬件通道。软件混音、声像曲线、位置更新时间和重采样与 FMOD 的逐样本等价性尚未验证。设备报告移除时回收输出流，未做热插拔重连。
+- 当前使用 GROUP 子项延迟和标签循环间隔。`BEB710 / BEC410 / BEC690` 未见独立 EFFECT 或 AMBIENT 的首次 `DELAY` 读取，未据此额外叠加等待。环境声仅处理横向位置。
+- 本次没有运行原客户端同步录音或听感对比。完整职业语音、所有技能与打击声音、NPC 语音、联机战斗声音同步和其他平台的实际设备仍未验证。

@@ -4,7 +4,7 @@ use crate::{
     canvas::{Canvas, SpriteStyle},
     edit::EditBuffer,
     font::Font,
-    scene::{Action, ControlId, Hit, Report, Scene},
+    scene::{Action, ControlId, Hit, Report, Scene, TextLayout},
 };
 use anyhow::{Context, Result};
 use dnf_pvf::ui::{
@@ -54,15 +54,11 @@ impl Scene {
         action: Action,
     ) -> Result<[i32; 4]> {
         let (index, part) = id;
-        let normal = assets.sprite(&button.path, button.frames[0])?;
         // 组合控件的 size 属于整个控件，不能扩大其内部箭头的命中范围。
-        let size = if matches!(
-            self.specs[index],
-            Parameters::Button(_) | Parameters::TextButton { .. }
-        ) {
-            self.states[index].size.unwrap_or(normal.canvas)
-        } else {
-            normal.canvas
+        let size = match (&self.specs[index], self.states[index].size) {
+            // 显式指定大小的按钮允许四个状态均无图，命中矩形独立于场景绘制。
+            (Parameters::Button(_) | Parameters::TextButton { .. }, Some(size)) => size,
+            _ => assets.sprite(&button.path, button.frames[0])?.canvas,
         };
         let rect = [position[0], position[1], size[0], size[1]];
         let state = if matches!(action, Action::ScrollUp | Action::ScrollDown)
@@ -598,12 +594,33 @@ impl Scene {
             });
             match spec {
                 Parameters::Text(style) => {
-                    let text = self.states[index]
-                        .text
-                        .as_ref()
-                        .or_else(|| assets.strings.get(&style.string_id))
-                        .context("UI text string missing")?;
-                    font.draw(canvas, text, x, y, style)?;
+                    let text = self.states[index].text.as_ref();
+                    match self.states[index].text_layout {
+                        None => font.draw(
+                            canvas,
+                            text.or_else(|| assets.strings.get(&style.string_id))
+                                .context("UI text string missing")?,
+                            x,
+                            y,
+                            style,
+                        )?,
+                        Some(TextLayout::DialogTitle) => assets.dialog_fonts()?.title.draw(
+                            canvas,
+                            text.context("dialog title missing")?,
+                            x,
+                            y,
+                            style,
+                        )?,
+                        Some(TextLayout::DialogBody { line_gap }) => {
+                            assets.dialog_fonts()?.body.draw_scrolling(
+                                canvas,
+                                text.context("dialog body missing")?,
+                                [x, y],
+                                style,
+                                line_gap,
+                            )?
+                        }
+                    }
                 }
                 Parameters::Image(image) => {
                     let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);

@@ -1,0 +1,263 @@
+//! 仅挂载清单选中的原始 AudioTagDatabase 记录和正文，保持 XML 的 ITEM 顺序。
+use crate::assets::{checked, normalize};
+use anyhow::{Context, Result, bail, ensure};
+use quick_xml::{
+    Reader,
+    events::{BytesStart, Event},
+};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::Cursor,
+    path::Path,
+    sync::Arc,
+};
+
+#[derive(Debug)]
+pub(super) struct Item {
+    pub tag: String,
+    pub prob: i32,
+    pub delay: i32,
+    pub range: i32,
+}
+
+#[derive(Debug)]
+pub(super) enum Kind {
+    Effect(Arc<[f32]>),
+    Ambient(Arc<[f32]>, f32, f32),
+    Music(Arc<[u8]>),
+    Group(Vec<Item>),
+    Random(Vec<Item>),
+}
+
+#[derive(Debug)]
+pub(super) struct Tag {
+    pub kind: Kind,
+    pub volume_adjust: i32,
+    pub volume_range: i32,
+    // BEB710 保存此值，BE8B96 选择满槽替换对象时读取的却是声源相对位置。
+    pub _priority: i32,
+    pub loop_delay: i32,
+    pub loop_range: i32,
+    pub loop_times: u32,
+}
+
+pub(super) type Database = HashMap<String, Arc<Tag>>;
+
+/// 按 RIFF 的长度和偶数字节边界遍历，不能假定 data 总在第 44 字节。
+fn wave(raw: &[u8]) -> Result<Arc<[f32]>> {
+    ensure!(
+        raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WAVE"),
+        "invalid WAV"
+    );
+    let size = u32::from_le_bytes(raw[4..8].try_into()?) as usize;
+    let raw = raw
+        .get(..size.checked_add(8).context("RIFF size overflow")?)
+        .context("truncated RIFF")?;
+    let mut pos = 12;
+    let mut pcm = None;
+    let mut format = None;
+    while let Some(header) = raw.get(pos..pos + 8) {
+        let len = u32::from_le_bytes(header[4..].try_into()?) as usize;
+        pos += 8;
+        let end = pos.checked_add(len).context("WAV size overflow")?;
+        let body = raw.get(pos..end).context("truncated WAV chunk")?;
+        match &header[..4] {
+            b"fmt " => format = Some(body),
+            b"data" => pcm = Some(body),
+            _ => {}
+        }
+        pos = end.saturating_add(len % 2);
+    }
+    let fmt = format.context("WAV fmt missing")?;
+    ensure!(
+        fmt.len() >= 16
+            && fmt[..4] == [1, 0, 1, 0]
+            && u32::from_le_bytes(fmt[4..8].try_into()?) == super::RATE
+            && fmt[12..16] == [1, 0, 8, 0],
+        "expected Citris mono PCM8 at 44100 Hz"
+    );
+    let pcm = pcm.filter(|p| !p.is_empty()).context("empty WAV")?;
+    Ok(pcm.iter().map(|b| (f32::from(*b) - 128.) / 128.).collect())
+}
+
+/// 按原属性名读取；当前来源 XML 全部为 ASCII，带转义的值仍由 XML 读取器还原。
+fn value(node: &BytesStart<'_>, key: &str) -> Result<Option<String>> {
+    node.try_get_attribute(key)?
+        .map(|a| {
+            Ok(a.normalized_value(quick_xml::XmlVersion::Explicit1_0)?
+                .into_owned())
+        })
+        .transpose()
+}
+
+/// 读取声明的浮点数，未声明的字段保留构造函数默认值。
+fn number(node: &BytesStart<'_>, key: &str) -> Result<f32> {
+    let n = value(node, key)?
+        .map(|v| v.parse::<f32>())
+        .transpose()?
+        .unwrap_or_default();
+    ensure!(n.is_finite(), "nonfinite audio parameter");
+    Ok(n)
+}
+
+/// 原始时间值以秒表示，消费端以整数毫秒计。
+fn millis(node: &BytesStart<'_>, key: &str) -> Result<i32> {
+    Ok((number(node, key)? * 1000.) as i32)
+}
+
+/// 按需解码短样本。音乐仅保存压缩正文，同一个 FILE 可由多个标签引用。
+pub(super) fn load(root: &Path) -> Result<Database> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
+    let xml = checked(root, &manifest["database"], "path")?;
+    let selected: HashSet<String> = serde_json::from_value(manifest["tags"].clone())?;
+    let mut samples = HashMap::new();
+    for record in manifest["packages"]
+        .as_array()
+        .context("audio packages missing")?
+    {
+        let data = checked(root, record, "path")?;
+        let mut pack = dnf_npk::Archive::new(
+            Cursor::new(data),
+            &dnf_npk::FILENAME_KEY,
+            Default::default(),
+        )?;
+        for i in 0..pack.entries().len() {
+            let path = normalize(&pack.entries()[i].path);
+            ensure!(
+                samples.insert(path, wave(&pack.read_entry(i)?)?).is_none(),
+                "duplicate WAV"
+            );
+        }
+    }
+    let mut music = HashMap::new();
+    // 清单中的来源名和实际归档名均使用规范化虚拟路径，解码后的正文只保存一次。
+    if let Some(overrides) = manifest.get("sample_overrides") {
+        for (name, path) in overrides.as_object().context("invalid audio overrides")? {
+            let path = path.as_str().context("invalid audio sample path")?;
+            let pcm = samples
+                .get(path)
+                .with_context(|| format!("missing audio sample {path}"))?
+                .clone();
+            ensure!(
+                samples.insert(name.clone(), pcm).is_none(),
+                "duplicate audio path {name}"
+            );
+        }
+    }
+    for record in manifest["music"]
+        .as_array()
+        .context("audio music missing")?
+    {
+        let data = checked(root, record, "path")?;
+        music.insert(
+            normalize(record["path"].as_str().context("music path")?),
+            Arc::<[u8]>::from(data),
+        );
+    }
+    let mut reader = Reader::from_reader(xml.as_slice());
+    let mut tags = HashMap::new();
+    let mut current = None;
+    loop {
+        match reader.read_event()? {
+            Event::Start(node) | Event::Empty(node) => {
+                let name = node.name();
+                if name.as_ref() == b"AudioTagDatabase" {
+                    continue;
+                }
+                if name.as_ref() == b"ITEM" {
+                    if let Some(ref id) = current {
+                        let tag: &mut Tag = tags.get_mut(id).context("missing ITEM parent")?;
+                        let (Kind::Random(items) | Kind::Group(items)) = &mut tag.kind else {
+                            bail!("invalid audio ITEM")
+                        };
+                        items.push(Item {
+                            tag: value(&node, "TAG")?.context("missing TAG")?,
+                            prob: number(&node, "PROB")? as i32,
+                            delay: millis(&node, "DELAY")?,
+                            range: millis(&node, "DELAY_RANGE")?,
+                        });
+                    }
+                    continue;
+                }
+                current = None;
+                let id = value(&node, "ID")?.context("audio ID missing")?;
+                if !selected.contains(&id) {
+                    continue;
+                }
+                let path = normalize(&value(&node, "FILE")?.unwrap_or_default());
+                let kind = match name.as_ref() {
+                    b"EFFECT" => {
+                        Kind::Effect(samples.get(&path).with_context(|| path.clone())?.clone())
+                    }
+                    b"AMBIENT" => Kind::Ambient(
+                        samples.get(&path).with_context(|| path.clone())?.clone(),
+                        number(&node, "X")?,
+                        number(&node, "XRANGE")?,
+                    ),
+                    b"MUSIC" => {
+                        Kind::Music(music.get(&path).with_context(|| path.clone())?.clone())
+                    }
+                    b"GROUP" => Kind::Group(vec![]),
+                    b"RANDOM" => Kind::Random(vec![]),
+                    _ => bail!("unhandled audio record {id}"),
+                };
+                let tag = Tag {
+                    kind,
+                    volume_adjust: (number(&node, "VOLUME_ADJUST")? * 100.) as i32,
+                    volume_range: (number(&node, "VOLUME_ADJUST_RANGE")? * 100.) as i32,
+                    _priority: number(&node, "PRIORITY")? as i32,
+                    loop_delay: if value(&node, "LOOP_DELAY")?.is_some() {
+                        millis(&node, "LOOP_DELAY")?
+                    } else {
+                        -1
+                    },
+                    loop_range: millis(&node, "LOOP_DELAY_RANGE")?,
+                    loop_times: number(&node, "LOOP_TIMES")? as u32,
+                };
+                ensure!(
+                    tags.insert(id.clone(), tag).is_none(),
+                    "duplicate audio ID {id}"
+                );
+                current = Some(id);
+            }
+            Event::End(node) if node.name().as_ref() != b"ITEM" => current = None,
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    ensure!(tags.len() == selected.len(), "missing selected audio tags");
+    let mut checked = HashSet::new();
+    for id in tags.keys() {
+        validate_children(id, &tags, &mut HashSet::new(), &mut checked)?;
+    }
+    Ok(tags
+        .into_iter()
+        .map(|(id, tag)| (id, Arc::new(tag)))
+        .collect())
+}
+
+/// 加载时检查整条 ITEM 链，避免带延迟的循环引用跨混音块反复进入队列。
+fn validate_children<'a>(
+    id: &'a str,
+    tags: &'a HashMap<String, Tag>,
+    path: &mut HashSet<&'a str>,
+    checked: &mut HashSet<&'a str>,
+) -> Result<()> {
+    if checked.contains(id) {
+        return Ok(());
+    }
+    ensure!(path.insert(id), "recursive audio tag {id}");
+    let tag = tags
+        .get(id)
+        .with_context(|| format!("missing audio child {id}"))?;
+    if let Kind::Random(items) | Kind::Group(items) = &tag.kind {
+        for item in items {
+            validate_children(&item.tag, tags, path, checked)?;
+        }
+    }
+    path.remove(id);
+    checked.insert(id);
+    Ok(())
+}

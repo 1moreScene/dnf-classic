@@ -41,7 +41,8 @@ struct Session {
     selected: Option<Stored>,
     sequence: u16,
     handshake: bool,
-    in_town: bool,
+    area: Option<wire::town::AreaState>,
+    selecting_dungeon: bool,
     peer_lease: Option<peer_network::Lease>,
     ticket: wire::tls::Ticket,
 }
@@ -52,7 +53,34 @@ struct Shared {
     channel_tls: Arc<rustls::ServerConfig>,
 }
 
+/// 单人会话沿用 USER_AREA、AREA_USERS 的顺序；普通移动不重复推送。
+fn area_notifications(state: &wire::town::AreaState) -> [Frame; 2] {
+    let body = state.body();
+    let mut users = vec![state.town, state.area, 1, 0];
+    users.extend(&body[..2]);
+    users.extend(&body[4..]);
+    [
+        Frame {
+            kind: 0,
+            opcode: wire::town::USER_AREA,
+            body,
+        },
+        Frame {
+            kind: 0,
+            opcode: wire::town::AREA_USERS,
+            body: users,
+        },
+    ]
+}
 impl Store {
+    /// 位置更新延续会话当前区域，避免过门后的第一步把持久化区域改回初始房间。
+    fn save_area(&self, id: i64, state: &wire::town::AreaState) -> Result<()> {
+        self.database.execute(
+            "INSERT INTO character_area(character_id,town,area,x,y,direction) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(character_id) DO UPDATE SET town=excluded.town,area=excluded.area,x=excluded.x,y=excluded.y,direction=excluded.direction",
+            params![id,state.town,state.area,state.position[0],state.position[1],state.direction],
+        )?;
+        Ok(())
+    }
     /// 建立仅属于本项目的数据库，口令使用带随机盐的标准 PBKDF2 格式保存。
     fn open(path: &PathBuf, pvf: &PathBuf) -> Result<Self> {
         let archive = dnf_pvf::Archive::from_bytes(fs::read(pvf)?, &Default::default())?;
@@ -337,62 +365,96 @@ impl Session {
                     reply = Some(vec![0, 21]);
                 }
             }
+            wire::town::CITRIS_COMMAND_142 => {
+                // B22660 单人选图返回；本命令无正文，原命令表没有同步应答消费者。
+                ensure!(self.area.is_some(), "not in town");
+                reader.padding()?;
+                self.selecting_dungeon = false;
+            }
+            wire::town::START_GAME | wire::town::SET_USER_AREA => {
+                use dnf_game::town::{Destination, destination, gate_at, minimum_level};
+                let source = self.area.as_ref().context("not in town")?;
+                let row = self
+                    .selected
+                    .as_ref()
+                    .context("selected character missing")?;
+                ensure!(store.leases.contains(&row.id), "missing character lease");
+                let town = dnf_pvf::town::Town::load(&store.archive, source.town)?;
+                let (_, map) = dnf_pvf::town::Map::load(&store.archive, town.area(source.area)?)?;
+                let target = gate_at(&map, source.position.map(i32::from))
+                    .map(|i| {
+                        destination(&store.archive, source, map.town_movable_area[i], |_| false)
+                    })
+                    .transpose()?;
+                if frame.opcode == wire::town::SET_USER_AREA {
+                    let state = wire::town::AreaState::read_request(self.actor_id, &mut reader)?;
+                    reader.padding()?;
+                    if !self.selecting_dungeon && target == Some(Destination::Area(state.clone())) {
+                        store.save_area(row.id, &state)?;
+                        reply = Some(vec![0, 0]);
+                        selected_frames.extend(area_notifications(&state));
+                        self.area = Some(state);
+                    } else {
+                        reply = Some(vec![0, 1]);
+                    }
+                } else {
+                    reader.padding()?;
+                    if !self.selecting_dungeon
+                        && let Some(Destination::WorldMap(id)) = target
+                        && let Some(min) = minimum_level(
+                            &store.archive,
+                            &dnf_pvf::town::WorldMap::load(&store.archive, id)?,
+                        )?
+                        && min <= i32::from(row.character.level)
+                    {
+                        self.selecting_dungeon = true;
+                        reply = Some(vec![1]);
+                        // 42991B 单人无组队资料、未启用地狱模式、零成员记录。
+                        selected_frames.push(Frame {
+                            kind: 0,
+                            opcode: wire::town::WORLD_MAP_NOTIFICATION,
+                            body: vec![0; 6],
+                        });
+                    } else {
+                        reply = Some(vec![0, 1]);
+                    }
+                }
+            }
             wire::town::SET_USER_POSITION => {
+                let row = self
+                    .selected
+                    .as_ref()
+                    .context("town position needs selected character")?;
                 ensure!(
-                    self.account.is_some() && self.selected.is_some(),
-                    "town position needs selected character"
+                    self.account.is_some() && store.leases.contains(&row.id),
+                    "missing character lease"
                 );
-                let position = [reader.u16()?, reader.u16()?];
-                let direction = reader.u8()?;
+                let mut state = self
+                    .area
+                    .clone()
+                    .unwrap_or_else(|| store.login_area.clone());
+                state.actor_id = self.actor_id;
+                state.position = [reader.u16()?, reader.u16()?];
+                state.direction = reader.u8()?;
                 let _speed = reader.u16()?;
                 reader.padding()?;
-                let mut state = store.login_area.clone();
-                state.actor_id = self.actor_id;
-                state.position = position;
-                state.direction = direction;
-                // Handle_SET_USER_POSITION 先持久化，再区分首次入场与后续移动。
-                store.database.execute(
-                    "INSERT INTO character_area(character_id,town,area,x,y,direction) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(character_id) DO UPDATE SET town=excluded.town,area=excluded.area,x=excluded.x,y=excluded.y,direction=excluded.direction",
-                    params![self.selected.as_ref().context("selected character missing")?.id, state.town, state.area, position[0], position[1], direction],
-                )?;
-                drop(store);
-                if self.in_town {
-                    // 当前只开放 TWN gate 私人房间；参考 enterTownPresence 以 CharacterId 作为 PrivateOwner，
-                    // 移动不回送自身，也不能广播给其它角色的同编号私人房间。
+                // 单人选图期间冻结城镇位置，关闭后仍从触发门恢复。
+                if self.selecting_dungeon {
                     return Ok(());
                 }
-                let mut user_state = vec![1];
-                user_state.extend(self.actor_id.to_le_bytes());
-                user_state.push(0);
-                wire::write_server(
-                    stream,
-                    &Frame {
+                store.save_area(row.id, &state)?;
+                if self.area.is_none() {
+                    let mut body = vec![1];
+                    body.extend(self.actor_id.to_le_bytes());
+                    body.push(0);
+                    selected_frames.push(Frame {
                         kind: 0,
                         opcode: 3,
-                        body: user_state,
-                    },
-                )?;
-                wire::write_server(
-                    stream,
-                    &Frame {
-                        kind: 0,
-                        opcode: wire::town::USER_AREA,
-                        body: state.body(),
-                    },
-                )?;
-                let mut users = vec![state.town, state.area, 1, 0];
-                users.extend_from_slice(&state.body()[..2]);
-                users.extend_from_slice(&state.body()[4..]);
-                wire::write_server(
-                    stream,
-                    &Frame {
-                        kind: 0,
-                        opcode: wire::town::AREA_USERS,
-                        body: users,
-                    },
-                )?;
-                self.in_town = true;
-                return Ok(());
+                        body,
+                    });
+                    selected_frames.extend(area_notifications(&state));
+                }
+                self.area = Some(state);
             }
             wire::RETURN => {
                 ensure!(self.account.is_some(), "unauthenticated return");
@@ -400,7 +462,8 @@ impl Session {
                 if let Some(row) = self.selected.take() {
                     store.leases.remove(&row.id);
                 }
-                self.in_town = false;
+                self.area = None;
+                self.selecting_dungeon = false;
                 reply = Some(vec![1, 0]);
             }
             _ => {
@@ -457,7 +520,8 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         selected: None,
         sequence: 0,
         handshake: false,
-        in_town: false,
+        area: None,
+        selecting_dungeon: false,
         peer_lease: None,
     };
     let result = (|| -> Result<()> {
@@ -491,7 +555,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
             session.sequence = session.sequence.wrapping_add(1);
             session.dispatch(&mut stream, &shared, frame)?;
             // 每次城镇命令（含空闲保活）处理完后核对已提交的成长，网络写出不持有数据库锁。
-            if session.in_town
+            if session.area.is_some()
                 && let Some(row) = &mut session.selected
             {
                 let updates = shared

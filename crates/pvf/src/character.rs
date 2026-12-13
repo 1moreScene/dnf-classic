@@ -84,6 +84,30 @@ pub enum TextValue {
 }
 
 impl TextValue {
+    /// 跨脚本复用原反引号文本与 <表号::键> 词元的校验。
+    pub(crate) fn from_token(value: &crate::script::Token) -> Result<Self> {
+        if value.kind == TokenKind::Quoted {
+            return Ok(TextValue::Literal {
+                text: value.value[1..value.value.len() - 1].to_owned(),
+            });
+        }
+        let reference = value
+            .value
+            .strip_prefix('<')
+            .and_then(|v| v.strip_suffix('>'))
+            .context("expected script string reference")?;
+        let (table, key) = reference
+            .split_once("::")
+            .context("invalid script string reference")?;
+        ensure!(
+            !key.is_empty() && !key.contains(['<', '>', ':']),
+            "invalid script reference key"
+        );
+        Ok(TextValue::Reference {
+            table: table.parse()?,
+            key: key.into(),
+        })
+    }
     /// 返回声明中的字面文本；字符串表引用须由调用方明确解析，禁止把引用键当成路径。
     pub fn literal(&self) -> Result<&str> {
         match self {
@@ -220,37 +244,10 @@ impl Record<'_> {
         Ok(number)
     }
 
-    /// 读取反引号正文，保留大小写、反斜杠和空字符串。
-    fn string(&self, at: usize) -> Result<String> {
-        let value = self.values.get(at).context("missing quoted string")?;
-        ensure!(value.kind == TokenKind::Quoted, "expected quoted string");
-        Ok(value.value[1..value.value.len() - 1].into())
-    }
-
     /// 读取原字符串或字符串表引用，不在解析器中替换为某种语言的显示文本。
     fn text(&self, at: usize) -> Result<TextValue> {
         let value = self.values.get(at).context("missing text")?;
-        if value.kind == TokenKind::Quoted {
-            return Ok(TextValue::Literal {
-                text: self.string(at)?,
-            });
-        }
-        let reference = value
-            .value
-            .strip_prefix('<')
-            .and_then(|v| v.strip_suffix('>'))
-            .context("expected CHR string reference")?;
-        let (table, key) = reference
-            .split_once("::")
-            .context("invalid CHR string reference")?;
-        ensure!(
-            !key.is_empty() && !key.contains(['<', '>', ':']),
-            "invalid CHR reference key"
-        );
-        Ok(TextValue::Reference {
-            table: table.parse()?,
-            key: key.into(),
-        })
+        TextValue::from_token(value)
     }
 
     /// 读取不去重的技能编号与等级配对，保留原顺序和零等级。

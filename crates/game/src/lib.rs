@@ -17,5 +17,6 @@ pub mod physics;
 mod probe;
 pub mod random;
 pub mod skill;
+pub mod town;
 pub mod virtual_character;
 pub mod world;

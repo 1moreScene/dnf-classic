@@ -2,7 +2,7 @@
 
 以本地 Citris 60 客户端为基准，使用 Rust 逐步还原 DNF60，目标为跨平台运行。
 
-目前已建立资源版本清单、Rust workspace、PVF 原格式读写、二进制 ANI 与完整 UI 记录解析、标签清单、NPK / IMG 读取器，以及 UI 窗口、离屏渲染和公共文字样式基础设施。运行时代码使用 Rust；Python 用于素材打包、静态证据和自动化验证。游戏 ANI 碰撞和角色受击已接入独立本地验证，范围见下文；完整游戏运行、其他脚本语义及声音设备消费者尚未实现。
+目前已建立资源版本清单、Rust workspace、PVF 原格式读写、二进制 ANI 与完整 UI 记录解析、标签清单、NPK / IMG 读取器，以及 UI 窗口、离屏渲染、公共文字样式和[音效与背景音乐](docs/resources/audio.md)。运行时代码使用 Rust，Python 用于素材打包、静态证据和自动化验证。游戏 ANI 碰撞和角色受击已接入独立本地验证，范围见下文。完整游戏运行及其他脚本语义仍在开发。
 
 ## 配置与构建
 
@@ -94,6 +94,7 @@ cargo run -p dnf-tools --bin pvf-tool -- inventory PATH_TO_SCRIPT_PVF docs/pvf-s
 ```text
 python tools/ui_resources.py
 python tools/configure_ui_font.py
+python tools/configure_ui_font.py --npc-dialog "C:\Users\11156\Downloads\MSungPRC-Xbold.otf"
 cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 ```
 
@@ -108,6 +109,14 @@ cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p test_ui_presentation.py -v` 核对实际客户区全部像素、整数放大和模拟 DPI 通知。测试短暂创建独立项目窗口，不修改屏幕设置，不操作鼠标和键盘。
 
 代码创建的编辑框可复用 [CNEdit 三段背景](docs/resources/ui-edit-skin.md)，普通 PVF 编辑框仍保留单张背景图和透明背景的原参数语义。编辑输入中当前字体无法绘制的字符按用户指定规则静默忽略，覆盖键入、粘贴和输入法预编辑，不使用系统字体回退。
+
+林纳斯等城镇引导窗口的标题与正文使用单独登记的 MSungPRC-Xbold。首次准备时将上面的路径换成本机已授权的文件位置。运行时只读取 `dnf-client/Fonts/MSungPRC-Xbold.otf` 和 `npc-dialog-font.json`。原版字号、行距和测量方式见[对话框字体](docs/resources/ui-fonts.md#npc-对话框)。
+
+## 音效与背景音乐
+
+已迁移旧版 `dnf-client/` 的环境在配置 Citris-60 后执行一次 `python tools/audio_resources.py`。该工具从当前 `Script.pvf` 的城镇地图和已接入的声音标签选择素材，按需重打包 SoundPacks。用 `python tools/audio_resources.py --check` 核对正文。使用 Linux 的 ALSA 后端编译时需安装 ALSA 开发库和 pkg-config。
+
+普通窗口使用默认音频设备。角色选择与创建共用一首音乐，进入城镇后按 MAP 的 `[sound]` 切换音乐和环境声。控件交互与已有动作声音走音效通道。离屏回放和隐藏窗口测试不播放声音。原版调用、资源范围、音量和测试见[音效与背景音乐](docs/resources/audio.md)。
 
 ## VS Code 运行和调试面板（Windows）
 
@@ -131,13 +140,13 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 当前原始初始角色已学习后跳，因此 `↓+C`（包括左下/右下奔跑时按 C）按原指令执行后跳，消耗 1 MP；其余方向的 C 走普通跳跃。
 
-命令行可用 `cargo run -p dnf-client -- --action-test`。该入口接通实际输入、物理、动作状态、攻击资料、MP、冷却和上挑特效；当前没有敌人、命中伤害展示、声音播放或在线动作同步，不代表完整战斗验收。资源重建使用 `python tools/character_resources.py --refresh-manifests`，只选择所需 IMG 重打包，不改动来源客户端。
+命令行可用 `cargo run -p dnf-client -- --action-test`。该入口接通实际输入、物理、动作状态、攻击资料、MP、冷却、上挑特效及部分动作声音。当前没有敌人、命中伤害展示或在线动作同步。资源重建使用 `python tools/character_resources.py --refresh-manifests`，只选择所需 IMG 重打包，不改动来源客户端。
 
-双角色打击验证使用 `cargo run --locked -p dnf-client --bin dnf-client -- --hit-test`。按键沿用基础动作测试，`F2` 同时重建两个角色。主体和武器附加 ANI 的当前攻击框经过真实碰撞、命中去重和通知正文消费者；当前未接 HP 扣减、命中光效、声音或在线战斗。原版地址、自动化回放与验收边界见[角色打击反馈](docs/resources/hit-feedback.md)。
+双角色打击验证使用 `cargo run --locked -p dnf-client --bin dnf-client -- --hit-test`。按键沿用基础动作测试，`F2` 同时重建两个角色。主体和武器附加 ANI 的当前攻击框经过真实碰撞、命中去重和通知正文消费者。两个角色的动作声音按对象分组，完整命中音效与在线战斗仍未接入。原版地址、自动化回放与验收边界见[角色打击反馈](docs/resources/hit-feedback.md)。
 
 ## 目录
 
-角色选择与创建入口已接入真实 Rust 角色服务，首期仅创建鬼剑士，其他职业置灰，“选择频道”保留并禁用。已准备 UI 素材后，执行 `python tools/character_resources.py`、`python tools/town_resources.py` 和 `python tools/game_ui_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。NPC、教学关卡及组队同步未实现。
+角色选择与创建入口已接入真实 Rust 角色服务，首期仅创建鬼剑士，其他职业置灰，“选择频道”保留并禁用。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。NPC、教学关卡及组队同步未实现。
 
 重写项目默认使用独立的 `127.0.0.1:18002`，避开原启动器的 `17002`。角色页及消息弹窗读取 Citris 原始中文编号资源，频道推荐资料缺失时保持空提示；来源、消息窗口公共绘制链和按钮反馈验证见[消息弹窗与启动连接](docs/resources/message-dialog.md)。
 

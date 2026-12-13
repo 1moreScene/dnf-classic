@@ -1,0 +1,117 @@
+"""按当前城镇 MAP、界面事件及角色已发出的声音标签重建 Citris-60 音频资源。"""
+import argparse
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from version_manifest import ROOT, load_sources
+
+sys.path.insert(0, str(ROOT / '.agents/skills/dnf-npk-maintenance/scripts'))
+sys.path.insert(0, str(ROOT / 'tests'))
+import npk_maintenance as npk
+from reference_pvf import Archive
+
+# EXE 调用点见 audio-exe.json；动作标签取自现有公共动作输出和六职业登记。
+INTERFACE = """CLICK_BUTTON2 CLICK_BUTTON3 CLICK_BUTTON4 TAB_SELECT SCROLL_ARROW WINDOW_CLOSE
+WINDOW_SHOW MAP_APPEAR MAP_DISAPPEAR MOUSE_OVER MAP_MOUSEOVER SELECT_CHARACTER CHARACTER_CREATED
+CHARACTER_DELETED M_CHARACTER_SELECT WRITE_CHAR_LOOP LETTER_FADE_IN_01"""
+ACTION = """SM_DIE PR_DIE WZ_DIE R_FT_DIE R_GN_DIE R_FG_DIE SM_UPPER_SLASH JUMP_START JUMP_END
+PR_4ATK0 G_WALK_FLOOR_LOOP R_WALK_SNOW_LOOP WALK_STONE_LOOP WALK_SOIL_LOOP
+G_RUN_FLOOR_LOOP R_RUN_SNOW_LOOP RUN_STONE_LOOP RUN_SOIL_LOOP RUN_GRASS_LOOP"""
+# 用户指定的同包替代文件。保留原 XML 及归档内名称，另在本地清单记录差异。
+SAMPLE_OVERRIDES = {'sounds/ui/letter_fade_in_01.wav': 'sounds/ui/letter_fade_in.wav'}
+
+
+def town_tags(pvf):
+    """沿原 TWN 引用查找所有 MAP 声音，保留 GROUP 和 MUSIC 混合的记录。"""
+    archive = Archive.open(pvf)
+    for town in re.findall(rb'`([^`]+\.twn)`', archive.read('town/town.lst'), re.I):
+        script = archive.read('town/' + town.decode('ascii').lower())
+        for name in re.findall(rb'\[area\]\s+\d+\s+`([^`]+)`', script):
+            data = archive.read('map/' + name.decode('ascii').lower())
+            for block in re.findall(rb'\[sound\](.*?)\[/sound\]', data, re.S):
+                for value in re.findall(rb'`([^`]+)`', block):
+                    yield value.decode('ascii')
+
+
+def resolve(xml, roots):
+    """递归选择原始声明，缺少条目、重名和循环引用均停止。"""
+    database = ET.fromstring(xml)
+    result = {}
+
+    def visit(name, parents):
+        """按 ID 递归展开 ITEM 引用，不依赖文件夹或标签前缀猜测类型。"""
+        if name in parents:
+            raise ValueError(f'cyclic audio tag {name}')
+        if name in result:
+            return
+        tag, = [node for node in database if node.attrib['ID'] == name]
+        result[name] = tag
+        for child in tag:
+            visit(child.attrib['TAG'], parents | {name})
+
+    for name in sorted(roots):
+        visit(name, set())
+    return result
+
+
+def build(client: Path, output: Path, check: bool):
+    """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
+    def install(path, data):
+        """已有同名文件只允许逐字节一致。"""
+        dest = output / path
+        if dest.exists() or check:
+            if dest.read_bytes() != data:
+                raise ValueError(f'audio resource mismatch: {dest}')
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            npk.write_new(dest, data)
+        return {'path': path, 'sha256': npk.digest(data)}
+
+    key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
+    xml = (client / 'audio.xml').read_bytes()
+    roots = set((INTERFACE + ' ' + ACTION).split()) | set(town_tags(output / 'Script.pvf'))
+    tags = resolve(xml, roots)
+    files = {npk.normalize(t.attrib['FILE']) for t in tags.values() if t.tag in ('EFFECT', 'AMBIENT')}
+    overrides = {k: v for k, v in SAMPLE_OVERRIDES.items() if k in files}
+    files = {overrides.get(path, path) for path in files}
+    packages = []
+    for path in sorted((client / 'SoundPacks').glob('sounds_*.npk')):
+        raw = npk.read_bytes(path)
+        entries, _ = npk.parse(raw, key)
+        selected = files.intersection(npk.normalize(e['path']) for e in entries)
+        if not selected:
+            continue
+        packed, plan = npk.rebuild(raw, key, include=selected)
+        if len(selected) == len(entries):
+            raise ValueError(f'whole source pack selected: {path}')
+        record = install('SoundPacks/' + path.name, packed)
+        record.update(source_sha256=plan['before']['sha256'], entries=sorted(selected))
+        packages.append(record)
+        files.difference_update(selected)
+    if files:
+        raise ValueError(f'missing audio: {sorted(files)}')
+    music = []
+    for name, tag in sorted(tags.items()):
+        if tag.tag == 'MUSIC':
+            path = npk.normalize(tag.attrib['FILE'])
+            source, = [p for p in (client / 'Music').glob('*.ogg') if 'music/' + p.name.lower() == path]
+            music.append(dict(install('Music/' + source.name, source.read_bytes()), id=name))
+    result = dict(database=install('audio.xml', xml), packages=packages, music=music,
+                  roots=sorted(roots), tags=sorted(tags), sample_overrides=overrides)
+    install('audio-resources.json', (json.dumps(result, indent=2) + '\n').encode())
+    return result
+
+
+def main():
+    """使用本机已配置的 Citris-60 并输出本次选择数量。"""
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    result = build(load_sources()['client'], ROOT / 'dnf-client', parser.parse_args().check)
+    print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
+
+
+if __name__ == '__main__':
+    main()

@@ -31,6 +31,7 @@ Commands:\n\
   atk-verify <archive>                Parse every ATK and report diagnostics\n\
   skl <archive> <virtual-path>         Current EXE SKL declarations JSON\n\
   skl-verify <archive>                Parse every SKL and report diagnostics\n\
+  wdm <archive> <virtual-path>         World map and dungeon conditions JSON\n\
   twn <archive> <virtual-path>         Town declarations and gate area JSON\n\
   map <archive> <virtual-path>         Town MAP scene declarations JSON\n\
   til <archive> <virtual-path>         Complete TIL declarations JSON\n\
@@ -93,6 +94,7 @@ fn run() -> Result<()> {
         | "chr"
         | "atk"
         | "skl"
+        | "wdm"
         | "twn"
         | "map"
         | "til"
@@ -209,6 +211,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         "ui" => json(&dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?),
+        "wdm" => json(&dnf_pvf::town::WorldMap::parse(&archive.read(&args[2])?)?),
         "twn" => json(&dnf_pvf::town::Town::parse(&archive.read(&args[2])?)?),
         "map" => json(&dnf_pvf::town::Map::parse(&archive.read(&args[2])?)?),
         "til" => json(&dnf_pvf::town::Tile::parse(&archive.read(&args[2])?)?),

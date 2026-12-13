@@ -16,7 +16,7 @@
 | `[dungeon what must be cleared]` | 一个整数 |
 | `[area]` … `[/area]` | 区域编号、MAP 路径、可选的反引号 `[minimap rect]`/`[/minimap rect]` 及四整数矩形、区域类型、后续整数参数 |
 
-区域类型保留 `[normal]`、`[gate]`、`[fishing place]`、`[pub]`、`[dungeon gate]`、`[safe zone against a]`、`[safe zone against b]`。类型字符串有反引号，与段落标签不同。当前 gate 的后续两个整数用于初始位置；其他类型参数保留，不宣称已实现切换、任务准入等消费者。
+区域类型保留 `[normal]`、`[gate]`、`[fishing place]`、`[pub]`、`[dungeon gate]`、`[safe zone against a]`、`[safe zone against b]`。类型字符串有反引号，与段落标签不同。登录使用 `[gate]` 的两个坐标。`[dungeon gate]` 的首个参数是 [WDM](wdm.md) 编号。过门后的实际位置通过目标地图反向记录求得。
 
 ## MAP
 
@@ -26,6 +26,9 @@
 | --- | --- |
 | `[player number]` | 两个整数 |
 | `[pvp start area]` | 十二个整数 |
+| `[pvp practice start area]` | 八个整数，保留练习区域声明 |
+| `[shadow type]` | 一个带反引号的原始值，此版本城镇中为 `[mirror]` |
+| `[guild agit entrance info]` | 六整数一组，以 `[/guild agit entrance info]` 结束。目标区域查找会访问此表 |
 | `[type]` | 一个原始类型字符串 |
 | `[tile]`、`[extended tile]` | 相对 TIL 路径列表，分别用对应闭合标签结束 |
 | `[far sight scroll]`、`[middle sight scroll]`、`[near sight scroll]` | 一个横向滚动百分比整数；`0x8F5600` 的默认值均为 100 |
@@ -38,7 +41,7 @@
 | `[sound]` | 声音名称列表 |
 | `[map name]` | 文本或字符串表引用 |
 
-`0x899760` 的层类型为 `[close]`、`[normal]`、`[bottom]`、`[closeback]`、`[middleback]`、`[distantback]`、`[cover]`。公共绘制顺序、相机和对象生命周期见[房间场景](../resources/seria-room.md)。当前运行时消费普通图块、MAP 动画及已核对被动对象的初始外观；扩展图块和背景动画平铺尚未接入，遇到它们明确失败。移动区域、NPC、声音等声明被解析保留，未因解析成功而算作玩法实现。
+`0x899760` 的层类型为 `[close]`、`[normal]`、`[bottom]`、`[closeback]`、`[middleback]`、`[distantback]`、`[cover]`。公共绘制顺序、相机和对象生命周期见[房间场景](../resources/seria-room.md)。运行时消费普通和扩展图块、背景动画平铺、MAP 动画、被动对象初始外观、通行区域和门。NPC、声音、练习和镜面阴影声明保留。坐标、绘制和网络消费者见[城镇区域、门和地下城选择](../resources/town-areas.md)。
 
 ## TIL
 
@@ -61,3 +64,8 @@
 整数列表与字符串列表的关系由对象类型决定，不能全局套用。`0x610710` 中编号 690 的分支创建 `CNGuildAgitEntrance`；其 `0x61DCD0` 以每个字符串对应两个整数读取动画附件。第一整数为模式：初始创建模式 0、1，模式 2 等待公会入口状态改变；第二整数进入公共动画变化参数，不当作 ANI 帧号。当前两个启用路径都没有变化占位符。
 
 `0x61DB00` 初始关闭，`0x61DC80` 查询 `0x577300` 后通过 `0x61DBA0` 改变附件。运行时只消费当前无公会世界会话的初始关闭外观；公会网络、访问条件、开门切换及传送结算未实现。未知对象类型返回错误，不套用编号 690 的语义。
+
+## 城镇门的教程对话
+
+- `etc/tutorialinfo.etc` 的 `[tutorial info]` 依次包含编号、位置、对话数、标题和对应数量的对话文本引用（`0xA7BFD7`）。`[stamina recover dialog]` 按顺序保存文本引用。
+- `etc/dialogwindowimageindex.etc` 的 `[npc image index pair]`、`[apc image index pair]` 和 `[monster image index pair]` 各含一个 IMG 路径和一组有符号整数对（`0xA13F09`）。各段以对应的结束标签收尾。教程 19 的 `<npc::1>` 指向 NPC 图集第 0 帧，显示时去掉前缀（`0xA10F58`、`0xA11380`）。

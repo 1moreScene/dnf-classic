@@ -1,0 +1,108 @@
+//! 城镇的门、回程落点和准入。客户端与服务端均以源区域实际登记的门为准。
+use anyhow::{Context, Result, ensure};
+use dnf_protocol::town::AreaState;
+use dnf_pvf::{
+    Archive,
+    town::{Map, Town, WorldMap},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Destination {
+    Area(AreaState),
+    WorldMap(i32),
+    GuildAgit,
+    MissingReturnGate,
+    RequiresClear { town: u8, dungeon: i32 },
+}
+
+/// 48FDA0 按声明顺序取第一个包含角色原点的半开矩形，停留时以记录序号去重。
+pub fn gate_at(map: &Map, [x, y]: [i32; 2]) -> Option<usize> {
+    map.town_movable_area
+        .iter()
+        .position(|&[left, top, width, height, _, _]| {
+            crate::world::contains_point([left, top, width, height], [x, y])
+        })
+}
+
+/// 4902D0 先找反向通路，再查公会入口记录，使用原始整数中心作为发包坐标。
+pub fn arrival(map: &Map, from: [u8; 2]) -> Result<Option<[u16; 2]>> {
+    let Some(&[x, y, w, h, _, _]) = map
+        .town_movable_area
+        .iter()
+        .find(|r| r[4..] == from.map(i32::from))
+        .or_else(|| map.guild_agit_entrance_info.first())
+    else {
+        return Ok(None);
+    };
+    Ok(Some([
+        x.checked_add(w / 2)
+            .context("gate x overflow")?
+            .try_into()?,
+        y.checked_add(h / 2)
+            .context("gate y overflow")?
+            .try_into()?,
+    ]))
+}
+
+/// B20920 分派普通门、公会入口及地下城门；缺少通关记录时不开放受限城镇。
+pub fn destination(
+    archive: &Archive,
+    source: &AreaState,
+    gate: [i32; 6],
+    cleared: impl Fn(i32) -> bool,
+) -> Result<Destination> {
+    let [_, _, _, _, town, area] = gate;
+    if town == -2 {
+        return Ok(Destination::GuildAgit);
+    }
+    if town == -1 {
+        let current = Town::load(archive, source.town)?;
+        let area = current.area(source.area)?;
+        ensure!(
+            area.kind == "[dungeon gate]",
+            "worldmap outside dungeon gate"
+        );
+        return Ok(Destination::WorldMap(
+            *area.parameters.first().context("missing worldmap id")?,
+        ));
+    }
+    let town = town.try_into()?;
+    let area = area.try_into()?;
+    let target = Town::load(archive, town)?;
+    if let Some(dungeon) = target.dungeon_what_must_be_cleared
+        && dungeon != -1
+        && !cleared(dungeon)
+    {
+        return Ok(Destination::RequiresClear { town, dungeon });
+    }
+    let (_, map) = Map::load(archive, target.area(area)?)?;
+    let Some(position) = arrival(&map, [source.town, source.area])? else {
+        // B1EBE0 的公会返回区域来自会话。没有反向记录时不构造虚假传送点。
+        return Ok(Destination::MissingReturnGate);
+    };
+    Ok(Destination::Area(AreaState {
+        actor_id: source.actor_id,
+        town,
+        area,
+        position,
+        direction: 5,
+    }))
+}
+
+/// A79610 先派发城镇引导。阿法利亚使用有符号大于 30 的比较，边界值仍取低级提示。
+pub fn gate_tutorial(town: u8, level: u8) -> Option<i32> {
+    match town {
+        2 => Some(19),
+        4 => Some(21 + i32::from(level > 30)),
+        _ => None,
+    }
+}
+
+/// B1EF60 在无任务资料的单人会话只允许达到最低等级的无任务条件地下城打开选图。
+pub fn minimum_level(archive: &Archive, map: &WorldMap) -> Result<Option<i32>> {
+    Ok(map
+        .visible_dungeons(archive, |_| false)?
+        .iter()
+        .map(|d| d.minimum_required_level)
+        .min())
+}

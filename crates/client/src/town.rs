@@ -22,12 +22,17 @@ pub const TILE_WIDTH: i32 = 224;
 pub const VIEW_WIDTH: i32 = 640;
 pub const WORLD_Y_OFFSET: i32 = 120;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Serialize)]
 pub struct TownScene {
     pub entry: AreaState,
     pub map_path: String,
     pub map: Map,
     pub tiles: Vec<Tile>,
+    pub extended_tiles: Vec<Tile>,
+    #[serde(skip)]
+    last_gate: Option<usize>,
+    #[serde(skip)]
+    particles: dnf_game::particle_scene::ParticleScene,
     pub camera: [i32; 2],
     pub objects: Vec<crate::map_objects::MapObject>,
     pub player: CNRDVirtualCharacter,
@@ -56,25 +61,6 @@ impl TownScene {
             area.parameters.len() == 2,
             "town gate has no login position pair"
         );
-        let map_path = resolve("map/town", &area.map)?;
-        let map = Map::parse(&assets.pvf.read(&map_path)?)?;
-        ensure!(
-            map.extended_tiles.is_empty(),
-            "extended tile renderer is not implemented"
-        );
-        ensure!(
-            map.background_animations.is_empty(),
-            "background animation tiling is not implemented"
-        );
-        let tiles = map
-            .tiles
-            .iter()
-            .map(|path| Tile::parse(&assets.pvf.read(&resolve(&map_path, path)?)?))
-            .collect::<Result<Vec<_>>>()?;
-        ensure!(
-            tiles.iter().all(|tile| tile.kind == "[basic]"),
-            "extended tile geometry is not implemented"
-        );
         let entry = AreaState {
             actor_id,
             town: town_id,
@@ -85,18 +71,44 @@ impl TownScene {
             ],
             direction: 5,
         };
-        let objects = map
-            .passive_objects
-            .iter()
-            .map(|row| crate::map_objects::MapObject::load(assets, *row))
-            .collect::<Result<Vec<_>>>()?;
-        let collision_map = CNRDMap::load(&assets.pvf, &map_path, &map)?;
+        Self::enter(assets, entry)
+    }
+    /// 登录和 AREA_USERS 确认后的过门共用实例安装，网络坐标与通行修正后的角色坐标分开。
+    pub fn enter(assets: &mut Assets, entry: AreaState) -> Result<Self> {
+        let town = Town::load(&assets.pvf, entry.town)?;
+        let (map_path, map) = Map::load(&assets.pvf, town.area(entry.area)?)?;
+        let load_tiles = |paths: &[String]| {
+            paths
+                .iter()
+                .map(|p| Tile::parse(&assets.pvf.read(&resolve(&map_path, p)?)?))
+                .collect::<Result<Vec<_>>>()
+        };
+        let tiles = load_tiles(&map.tiles)?;
+        let extended_tiles = load_tiles(&map.extended_tiles)?;
+        let objects = crate::map_objects::MapObject::load_area(assets, &map.passive_objects)?;
+        let collision_map = CNRDMap {
+            tiles: tiles.iter().map(|t| t.pass_type.clone()).collect(),
+            extended_tiles: extended_tiles.iter().map(|t| t.pass_type.clone()).collect(),
+            virtual_movable_area: map.virtual_movable_area.clone(),
+        };
+        let position = collision_map.town_entry_position(entry.position.map(i32::from));
+        let last_gate = dnf_game::town::gate_at(&map, position);
+        let mut world = dnf_game::passive_object::ObjectWorld::default();
+        let mut particles = dnf_game::particle_scene::ParticleScene::default();
+        for (index, object) in objects.iter().enumerate() {
+            for path in &object.particles {
+                world.outputs.push((
+                    index.try_into()?,
+                    object.position,
+                    true,
+                    dnf_game::action::Command::Particle(path.clone(), [0; 3]),
+                ));
+            }
+        }
+        particles.advance(&assets.pvf, &mut world, 0)?;
         let mut result = Self {
             // 原运动记录构造 5237C0 与重置 5225C0 将 +34 初始朝向设为 1（右）。
-            player: CNRDVirtualCharacter::entered(
-                entry.position.map(i32::from),
-                MovementDirection::Right,
-            )?,
+            player: CNRDVirtualCharacter::entered(position, MovementDirection::Right)?,
             motion: TownMotionState {
                 facing: MovementDirection::Right,
                 moving: false,
@@ -112,11 +124,33 @@ impl TownScene {
             map_path,
             map,
             tiles,
+            extended_tiles,
+            last_gate,
+            particles,
             camera: [0, 0],
             objects,
         };
-        result.follow(result.entry.position);
+        result.follow_world(position);
         Ok(result)
+    }
+    /// B1E4A0 记住入场时脚下的门；B20920 只分派刚进入的矩形。
+    pub fn entered_gate(&mut self) -> Option<[i32; 6]> {
+        let next = dnf_game::town::gate_at(&self.map, self.player.position());
+        if next == self.last_gate {
+            return None;
+        }
+        self.last_gate = next;
+        next.map(|i| self.map.town_movable_area[i])
+    }
+    /// 地图切换时沿用角色装备和物理按键状态，动作实例与门记录由新区域重新建立。
+    pub fn change_area(&mut self, assets: &mut Assets, entry: AreaState) -> Result<()> {
+        let mut new = Self::enter(assets, entry)?;
+        new.appearances = self.appearances.take();
+        new.input_devices = std::mem::take(&mut self.input_devices);
+        new.player.facing = self.player.facing;
+        new.motion.facing = self.player.facing;
+        *self = new;
+        Ok(())
     }
     /// 两个动作预先解析并缓存装备层，逐帧位置更新不重新读取 CHR/LAY。
     pub fn prepare_player(
@@ -148,6 +182,13 @@ impl TownScene {
                 .remove(&scan_code);
         }
         true
+    }
+    /// 等待确认与打开选图时冻结位移，恢复时不补算暂停时间。
+    pub fn pause(&mut self, now: u64) {
+        self.last_tick_ms = now;
+        for axis in &mut self.player.axes {
+            axis.velocity = 0.;
+        }
     }
     /// 窗口失焦清除平台仍按住的快照，避免缺少松键事件使角色永久移动。
     pub fn clear_input(&mut self) {
@@ -205,8 +246,10 @@ impl TownScene {
             0,
             (self.tiles.len() as i32 * TILE_WIDTH - VIEW_WIDTH).max(0),
         );
-        // 当前场景没有 extended tile，原版纵向最大滚动值为零。
-        self.camera[1] = 0;
+        // 48F8D0 纵向跟随区间 160..240，只有完整的扩展图块行增加相机范围。
+        let y = position[1] - self.camera[1];
+        self.camera[1] = (self.camera[1] + y - y.clamp(160, 240))
+            .clamp(0, self.collision_map.extension_rows() as i32 * 120);
     }
     /// 根据公共层比例将世界锚点变为屏幕坐标，Z 继续从纵坐标中扣除。
     pub fn screen_position(&self, position: [i32; 3], layer: Layer) -> [i32; 2] {
@@ -220,6 +263,55 @@ impl TownScene {
             position[0] - self.camera[0] * rate / 100,
             position[1] - position[2] + WORLD_Y_OFFSET - self.camera[1],
         ]
+    }
+    /// 4910B0 用首帧画布宽乘缩放定义周期，48FC50 从当前层的滚动余数向两侧铺满视口。
+    fn backgrounds(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        order: u8,
+        below: bool,
+    ) -> Result<()> {
+        for (index, bg) in self.map.background_animations.iter().enumerate() {
+            if bg.layer.draw_order() != order || bg.below != below {
+                continue;
+            }
+            let path = resolve(&self.map_path, &bg.path)?;
+            let clip = assets.animation(&path)?;
+            let frame = &clip.frames[0];
+            let (image, number) = frame.image.as_ref().context("background without image")?;
+            let width = (assets.sprite(image, *number)?.canvas[0] as f32 * frame.scale[0]) as i32;
+            ensure!(width > 0, "invalid background animation width");
+            let [mut x, y] = self.screen_position([0, 0, WORLD_Y_OFFSET], bg.layer);
+            x %= width;
+            while x + frame.position[0] > 0 {
+                x -= width;
+            }
+            let mut column = 0;
+            while x + frame.position[0] < VIEW_WIDTH {
+                scene.add_control(
+                    Control::new(
+                        format!("map-background-{index}-{column}"),
+                        [x, y],
+                        Parameters::Animation { path: path.clone() },
+                    )?,
+                    assets,
+                )?;
+                column += 1;
+                x += width;
+            }
+        }
+        Ok(())
+    }
+    /// 场景 PTL 由公共粒子时钟推进；每次更新只保留当前区域的生成器和粒子。
+    pub fn advance_particles(&mut self, assets: &Assets, now: u64) -> Result<bool> {
+        if !self.objects.iter().any(|o| !o.particles.is_empty()) {
+            return Ok(false);
+        }
+        let previous = !self.particles.particles.is_empty();
+        self.particles
+            .advance(&assets.pvf, &mut Default::default(), now as i32)?;
+        Ok(previous || !self.particles.particles.is_empty())
     }
     /// 以原层次和稳定声明顺序创建独立 ANI 实例；被动对象只接入已核对的初始外观。
     pub fn scene(&self, assets: &mut Assets) -> Result<Scene> {
@@ -280,6 +372,8 @@ impl TownScene {
             },
             assets,
         )?;
+        scene.audio.stage.clone_from(&self.map.sounds);
+        scene.audio.listener = self.player.position()[0];
         let mut visuals = self.map.animations.clone();
         for animation in &mut visuals {
             animation.path = resolve(&self.map_path, &animation.path)?;
@@ -302,20 +396,40 @@ impl TownScene {
             )
         });
         for order in 0..7 {
+            self.backgrounds(&mut scene, assets, order, true)?;
             // 491680 在 closeback 的物件之前绘制普通图块；图块没有物件的 +120 偏移。
             if order == Layer::Closeback.draw_order() {
                 for (column, tile) in self.tiles.iter().enumerate() {
-                    for (image, (path, frame)) in tile.images.iter().enumerate() {
-                        if !path.is_empty() {
-                            layout::image(
-                                &mut scene,
-                                assets,
-                                &format!("map-tile-{column}-{image}"),
-                                path,
-                                *frame,
-                                [column as i32 * TILE_WIDTH - self.camera[0], -self.camera[1]],
-                            )?;
+                    let x = column as i32 * TILE_WIDTH - self.camera[0];
+                    if x + TILE_WIDTH <= 0 || x >= VIEW_WIDTH {
+                        continue;
+                    }
+                    let mut draw_tile = |tile: &Tile, y: i32, name: String| -> Result<()> {
+                        for (image, (path, frame)) in tile.images.iter().enumerate() {
+                            if !path.is_empty() {
+                                layout::image(
+                                    &mut scene,
+                                    assets,
+                                    &format!("{name}-{image}"),
+                                    path,
+                                    *frame,
+                                    [x, y - self.camera[1]],
+                                )?;
+                            }
                         }
+                        Ok(())
+                    };
+                    draw_tile(tile, 0, format!("map-tile-{column}"))?;
+                    // 491680 → 43A220：首块通行行数乘 12，加纵向原点 120；之后每行相隔 120。
+                    for row in 0..self.collision_map.extension_rows() {
+                        let y = WORLD_Y_OFFSET
+                            + self.collision_map.base_rows() as i32 * 12
+                            + row as i32 * 120;
+                        draw_tile(
+                            &self.extended_tiles[row * self.tiles.len() + column],
+                            y,
+                            format!("map-extended-{row}-{column}"),
+                        )?;
                     }
                 }
             }
@@ -347,6 +461,39 @@ impl TownScene {
                     next_object += 1;
                 }
             }
+            for (i, p) in self.particles.particles.iter().enumerate() {
+                use dnf_game::particle_scene::Visual;
+                let layer = p
+                    .document
+                    .layer
+                    .as_deref()
+                    .map(Layer::parse)
+                    .transpose()?
+                    .unwrap_or(Layer::Normal);
+                if layer.draw_order() != order {
+                    continue;
+                }
+                let pos = self.screen_position(
+                    p.motion.position.map(dnf_game::physics::round_coordinate),
+                    layer,
+                );
+                let name = format!("town-particle-{i}");
+                let id = match &p.visual {
+                    Visual::Image(path, frame) => {
+                        layout::image(&mut scene, assets, &name, path, *frame, pos)?
+                    }
+                    Visual::Animation(path, clock) => {
+                        let id = scene.add_control(
+                            Control::new(name, pos, Parameters::Animation { path: path.clone() })?,
+                            assets,
+                        )?;
+                        scene.sync_game_animation(id, clock, !p.motion.right, 1.)?;
+                        id
+                    }
+                };
+                scene.set_alpha(id, (p.motion.alpha.clamp(0., 1.) * 255.).round() as u8)?;
+            }
+            self.backgrounds(&mut scene, assets, order, false)?;
         }
         Ok(scene)
     }
@@ -431,7 +578,9 @@ impl TownScene {
 pub fn run_cli(args: &[String]) -> Result<()> {
     use std::path::PathBuf;
     let mut root = PathBuf::from("dnf-client");
-    let mut town = 1;
+    let mut town = None;
+    let mut area = None;
+    let mut position = None;
     let mut elapsed = 0;
     let mut screenshot = None;
     let mut inspect = false;
@@ -440,11 +589,16 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         match args[at].as_str() {
             "--town" => {}
             "--inspect" => inspect = true,
-            "--assets" | "--town-id" | "--elapsed" | "--screenshot" => {
+            "--area" | "--position" | "--assets" | "--town-id" | "--elapsed" | "--screenshot" => {
                 let value = args.get(at + 1).context("missing town option value")?;
                 match args[at].as_str() {
                     "--assets" => root = value.into(),
-                    "--town-id" => town = value.parse()?,
+                    "--town-id" => town = Some(value.parse()?),
+                    "--area" => area = Some(value.parse()?),
+                    "--position" => {
+                        let (x, y) = value.split_once(',').context("expected x,y")?;
+                        position = Some([x.parse()?, y.parse()?]);
+                    }
                     "--elapsed" => elapsed = value.parse()?,
                     _ => screenshot = Some(PathBuf::from(value)),
                 };
@@ -458,7 +612,36 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     assets.mount("town-resources.json")?;
     assets.mount("town-object-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let world = TownScene::load(&mut assets, town, 1)?;
+    if town.is_some() || area.is_some() {
+        assets.mount("town-area-resources.json")?;
+    }
+    let town = town.unwrap_or(1);
+    let mut world = if let Some(area) = area {
+        let declaration = Town::load(&assets.pvf, town)?;
+        let (_, map) = Map::load(&assets.pvf, declaration.area(area)?)?;
+        let [x, y, w, h] = *map
+            .virtual_movable_area
+            .first()
+            .context("no virtual area")?;
+        let position = match position {
+            Some(p) => p,
+            None => [(x + w / 2).try_into()?, (y + h / 2).try_into()?],
+        };
+        TownScene::enter(
+            &mut assets,
+            AreaState {
+                actor_id: 1,
+                town,
+                area,
+                position,
+                direction: 5,
+            },
+        )?
+    } else {
+        ensure!(position.is_none(), "--position requires --area");
+        TownScene::load(&mut assets, town, 1)?
+    };
+    world.advance_particles(&assets, elapsed)?;
     let mut scene = world.scene(&mut assets)?;
     let mut canvas = crate::canvas::Canvas::new(640, 480)?;
     scene.render(&mut assets, &mut font, &mut canvas)?;

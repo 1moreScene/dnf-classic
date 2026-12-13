@@ -42,17 +42,44 @@ pub struct CNRDMap {
     pub extended_tiles: Vec<Vec<[i32; 14]>>,
     pub virtual_movable_area: Vec<[i32; 4]>,
 }
+/// 原 92AD50 的半开矩形测试，门和角色移动区以同一种格式表示。
+pub fn contains_point([left, top, width, height]: [i32; 4], [x, y]: [i32; 2]) -> bool {
+    x >= left && x < left.wrapping_add(width) && y >= top && y < top.wrapping_add(height)
+}
+
 impl CNRDMap {
+    /// AREA_USERS 在 4296EF 调用 4A61A0，按步长三向外沿方形轮廓依次查找可通行坐标。
+    pub fn town_entry_position(&self, [x, y]: [i32; 2]) -> [i32; 2] {
+        if !self.in_virtual_movable_area(x, y) {
+            for radius in (3..=100).step_by(3) {
+                for offset in (0..=radius).step_by(3) {
+                    let candidates = [
+                        [x + radius, y + offset],
+                        [x + radius, y - offset],
+                        [x - radius, y + offset],
+                        [x - radius, y - offset],
+                        [x + offset, y + radius],
+                        [x - offset, y + radius],
+                        [x + offset, y - radius],
+                        [x - offset, y - radius],
+                    ];
+                    if let Some(point) = candidates
+                        .into_iter()
+                        .find(|&[a, b]| self.in_virtual_movable_area(a, b))
+                    {
+                        return point;
+                    }
+                }
+            }
+        }
+        [x, y]
+    }
+
     /// 原 92AD50 的半开矩形集合查询；集合为空返回 false，供城镇对象的 4B3B20 直接消费。
     pub fn in_virtual_movable_area(&self, x: i32, y: i32) -> bool {
         self.virtual_movable_area
             .iter()
-            .any(|&[left, top, width, height]| {
-                x >= left
-                    && x < left.wrapping_add(width)
-                    && y >= top
-                    && y < top.wrapping_add(height)
-            })
+            .any(|&rect| contains_point(rect, [x, y]))
     }
     /// 直接读取 PVF 中的 TIL；普通图块与扩展图块保持脚本声明顺序。
     pub fn load(pvf: &Archive, path: &str, declaration: &Map) -> Result<Self> {

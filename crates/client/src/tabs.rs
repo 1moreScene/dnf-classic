@@ -208,7 +208,13 @@ impl Scene {
                 .flatten()
         });
         if let Some((group, page)) = found {
+            let changed = self.tab_group(group)?.selection != page;
             self.select_tab(group, page)?;
+            if changed {
+                self.audio.play("TAB_SELECT");
+            }
+        } else {
+            self.audio.activate(control);
         }
         self.emit(control.index(), EventKind::Clicked);
         Ok(())
