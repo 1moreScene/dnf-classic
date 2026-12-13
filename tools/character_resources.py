@@ -145,13 +145,14 @@ def main():
     appearance=build(load_sources()['client'],args.output,images,'appearance-resources.json',scripts,refresh_manifest=args.refresh_manifests)
     dialog=build(load_sources()['client'],args.output,{'sprite/interface/createcharacter.img'},'character-dialog-resources.json',[],prefix='character_dialog')
     effects=build(load_sources()['client'],args.output,{'sprite/interface/selectcharactereffect.img','sprite/interface/selectcharactereffectanimation.img'},'character-effects-resources.json',[],prefix='character_effects')
+    account=build(load_sources()['client'],args.output,{'sprite/interface/newwindowui/channelbase.img'},'account-resources.json',[],prefix='account')
     action_images, action_scripts = action_dependencies(args.output/'Script.pvf')
     actions = build(load_sources()['client'], args.output, action_images, 'character-action-resources.json', action_scripts, prefix='character_actions', refresh_manifest=args.refresh_manifests)
     from client_language import produce
     language,language_manifest=produce(load_sources()['client'])
     write_exact(args.output/'native/ui-numbered-zh.str',language)
     write_exact(args.output/'character-language.json',(json.dumps(language_manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
-    print(json.dumps(dict(packages=sum(len(r['packages']) for r in [report,appearance,dialog,effects,actions]),images=len(IMAGES)+len(images)+3+len(action_images),scripts=len(scripts)+1+len(action_scripts))))
+    print(json.dumps(dict(packages=sum(len(r['packages']) for r in [report,appearance,dialog,effects,actions,account]),images=len(IMAGES)+len(images)+4+len(action_images),scripts=len(scripts)+1+len(action_scripts))))
 
 
 if __name__=='__main__':

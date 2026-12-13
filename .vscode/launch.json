@@ -27,7 +27,7 @@
       "name": "DNF：客户端 + 服务端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/tools/start_dnf.ps1\"",
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/tools/start_dnf.ps1\" -RestartServer",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -50,7 +50,8 @@
       "name": "DNF：服务端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "cargo run --locked --package dnf-server --bin dnf-server",
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/tools/start_dnf.ps1\" -RestartServer -ServerOnly",
+      "preLaunchTask": "DNF：构建服务端",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",

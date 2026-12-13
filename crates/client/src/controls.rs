@@ -31,9 +31,10 @@ impl Scene {
         if self.states[index].tab_selected == Some(true) {
             return 2;
         }
-        let hover = self
-            .pointer
-            .is_some_and(|p| crate::input::contains(rect, p));
+        let hover = index >= self.modal_start
+            && self.pointer.is_some_and(|p| {
+                crate::input::contains(rect, p) && self.window_allows_hover(index, p)
+            });
         if hover && self.pressed == Some((index, part)) {
             2
         } else if hover {
@@ -508,10 +509,21 @@ impl Scene {
         if track[3] > 0 {
             let thumb_rect = [x, track[1] + at, w, thumb_h];
             if let Some(thumb) = thumb {
-                let hover = self
-                    .pointer
-                    .is_some_and(|p| crate::input::contains(thumb_rect, p));
-                if list && hover && !self.states[index].disabled {
+                let hover = self.pointer.is_some_and(|p| {
+                    index >= self.modal_start
+                        && crate::input::contains(thumb_rect, p)
+                        && self.window_allows_hover(index, p)
+                });
+                if hover
+                    && !self.states[index].disabled
+                    && let Some(sprite) = self.scroll_thumb_hover.get(&index)
+                {
+                    canvas.sprite(
+                        &assets.sprite(&sprite.path, sprite.frame)?,
+                        thumb_rect[0],
+                        thumb_rect[1],
+                    );
+                } else if list && hover && !self.states[index].disabled {
                     canvas.sprite(&assets.sprite(COMMON, 21)?, thumb_rect[0], thumb_rect[1]);
                 } else {
                     canvas.sprite(&thumb, thumb_rect[0], thumb_rect[1]);
@@ -547,13 +559,43 @@ impl Scene {
         canvas.clip(None);
         canvas.clear(0x27232b);
         self.hits.clear();
+        let cursor_visible = self
+            .cursor
+            .as_mut()
+            .map(|cursor| cursor.proc(self.pointer, self.window_focused, self.elapsed_ms))
+            .unwrap_or(true);
+        let mut help = None;
         let mut drawn = 0;
         for index in 0..self.states.len() {
+            if let Some(window) = self
+                .control_windows
+                .iter()
+                .find(|window| window.end == index)
+            {
+                help = self
+                    .render_help(
+                        assets,
+                        font,
+                        canvas,
+                        cursor_visible,
+                        Some((window.first, window.end)),
+                    )?
+                    .or(help);
+            }
+            self.add_window_hits(index);
             if !self.states[index].alive || !self.states[index].visible {
                 continue;
             }
             let [x, y] = self.states[index].position;
             let spec = self.specs[index].clone();
+            let outer_clip = self.visual_clips.get(&index).map(|rect| {
+                canvas.intersect_clip([
+                    x.saturating_add(rect[0]),
+                    y.saturating_add(rect[1]),
+                    rect[2],
+                    rect[3],
+                ])
+            });
             match spec {
                 Parameters::Text(style) => {
                     let text = self.states[index]
@@ -569,18 +611,17 @@ impl Scene {
                     if self.tiled_images.contains(&index) {
                         let [w, h] = self.states[index].size.expect("tile size");
                         canvas.tile(&sprite, [x, y, w, h]);
-                        drawn += 1;
-                        continue;
+                    } else {
+                        canvas.sprite_styled(
+                            &sprite,
+                            [x, y],
+                            SpriteStyle {
+                                effect: image.effect,
+                                rgba: [255, 255, 255, self.states[index].alpha],
+                                ..Default::default()
+                            },
+                        );
                     }
-                    canvas.sprite_styled(
-                        &sprite,
-                        [x, y],
-                        SpriteStyle {
-                            effect: image.effect,
-                            rgba: [255, 255, 255, self.states[index].alpha],
-                            ..Default::default()
-                        },
-                    );
                 }
                 Parameters::Button(button) => {
                     self.draw_button(
@@ -725,12 +766,12 @@ impl Scene {
                             y.saturating_add(frame.position[1]),
                         ];
                         let old = if let Some(c) = frame.clip {
-                            canvas.clip(Some([
+                            canvas.intersect_clip([
                                 x.saturating_add(i32::from(c[0])),
                                 y.saturating_add(i32::from(c[1])),
                                 i32::from(c[2]),
                                 i32::from(c[3]),
-                            ]))
+                            ])
                         } else {
                             None
                         };
@@ -790,11 +831,8 @@ impl Scene {
                     }
                     let [w, h] = self.states[index].size.unwrap_or(spec.size);
                     if let Some(skin) = &self.states[index].edit_skin {
-                        let limit = self.states[index]
-                            .editor
-                            .as_ref()
-                            .expect("editor created")
-                            .pixel_limit;
+                        // 边框采用创建时声明的宽度，允许可滚动编辑框独立放开正文像素限制。
+                        let limit = spec.text_width_limit;
                         let skin_width = if limit == 65536 { 30 } else { limit as i32 };
                         Self::edit_border(
                             assets,
@@ -907,7 +945,25 @@ impl Scene {
                     }
                 }
             }
+            if let Some(previous) = outer_clip {
+                canvas.clip(previous);
+            }
             drawn += 1;
+        }
+        if let Some(window) = self
+            .control_windows
+            .last()
+            .filter(|window| window.end == self.states.len())
+        {
+            help = self
+                .render_help(
+                    assets,
+                    font,
+                    canvas,
+                    cursor_visible,
+                    Some((window.first, window.end)),
+                )?
+                .or(help);
         }
         if let Some(index) = self.open_combo
             && self.states[index].alive
@@ -928,18 +984,58 @@ impl Scene {
                 [x, y.saturating_add(offset)],
             )?;
         }
+        help = self
+            .render_help(assets, font, canvas, cursor_visible, None)?
+            .or(help);
+        let cursor = self
+            .cursor
+            .as_mut()
+            .map(|cursor| {
+                cursor.render(
+                    assets,
+                    canvas,
+                    self.pointer,
+                    self.window_focused,
+                    self.elapsed_ms,
+                )
+            })
+            .transpose()?;
+        // 密码编辑框的正文和输入法预编辑只留在活跃控件，报告和检查点仅保留掩码。
+        let mut states = self.states.clone();
+        let mut events = self.events.clone();
+        for (index, state) in states.iter_mut().enumerate() {
+            if let Some(editor) = &mut state.editor
+                && editor.password
+            {
+                editor.text = editor.display();
+                editor.preedit = "*".repeat(editor.preedit.chars().count());
+                editor.preedit_cursor = None;
+                for event in events
+                    .iter_mut()
+                    .filter(|event| event.control.index() == index)
+                {
+                    if let crate::scene::EventKind::TextChanged(value)
+                    | crate::scene::EventKind::Submitted(value) = &mut event.kind
+                    {
+                        *value = "*".repeat(value.chars().count());
+                    }
+                }
+            }
+        }
         Ok(Report {
             path: self.path.clone(),
             controls: self.states.iter().filter(|s| s.alive).count(),
             drawn,
             pending: Vec::new(),
             hits: self.hits.clone(),
-            states: self.states.clone(),
+            states,
             focus: self.focus,
-            events: self.events.clone(),
+            events,
             elapsed_ms: self.elapsed_ms,
             parameters: self.specs.clone(),
             tab_groups: self.tab_groups.clone(),
+            cursor,
+            help,
         })
     }
     /// 复选框和单选项共用原四帧选择规则。

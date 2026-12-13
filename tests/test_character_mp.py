@@ -55,3 +55,21 @@ class CharacterMpTests(unittest.TestCase):
                 else:case['operations'].append(dict(kind='assign',value=value,reset_synchronization=rng.choice([False,True])))
             cases.append(case)
         self.compare(cases)
+
+    def test_delayed_flush_native_block_boundary_control_death_and_wrap(self):
+        """执行原 4CC05C..4CC0A0，等于一千毫秒不发送，失败请求保留原待同步起点。"""
+        cases=[]
+        for controlled,dead,started in itertools.product((False,True),(False,True),(-1,0,17,2147483000,-2147483648)):
+            case=fixture();case['environment'].update(controlled=controlled,dead=dead)
+            case['state']['synchronization_started_ms']=started
+            times=[started+999,started+1000,started+1001]
+            case['operations']=[dict(kind='flush',now_ms=(time+2147483648)%4294967296-2147483648) for time in times]
+            cases.append(case)
+        # 连续修改不能推迟首次同步起点；发送完成后不会无修改重复发送。
+        case=fixture();case['environment']['actor_elapsed_ms']=17
+        case['operations']=[dict(kind='request',value=101,immediate=False),
+                            dict(kind='flush',now_ms=1017),
+                            dict(kind='request',value=102,immediate=False),
+                            dict(kind='flush',now_ms=1018),dict(kind='flush',now_ms=9999)]
+        cases.append(case)
+        self.compare(cases)

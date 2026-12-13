@@ -1,0 +1,82 @@
+//! 普通直接攻击的公共受击消费者；六个接收通知调用到此处时才计算伤害和请求扣血。
+use super::{movement::MovementDirection, runtime::CharacterRuntime};
+use crate::{
+    attack::AttackInfo,
+    combat::{defense_response::DefenseResponse, hit_direction::HitDirectionContext},
+};
+use anyhow::{Result, ensure};
+
+impl CharacterRuntime {
+    /// 站位、朝向及自动方向读取同一物理实例，公共背击和受击请求共用该结果。
+    pub fn hit_direction_to(&self, target: &Self) -> MovementDirection {
+        HitDirectionContext {
+            hit_direction: self.resources.motions.attack.hit_direction,
+            attacker_flags: self.queue.object_flags,
+            attacker_x: self.position()[0],
+            target_x: target.position()[0],
+            attacker_facing: self.resources.facing,
+            attacker_horizontal_motion: crate::numeric::truncate_i32(f64::from(
+                self.physics.axes[0].velocity,
+            )),
+        }
+        .direction()
+    }
+    /// 原 4A6C80 的本体帧类别；当前普通角色没有复合主体和类别覆盖。
+    pub fn hit_damage_type(&self) -> i16 {
+        self.resources
+            .motions
+            .current_frame()
+            .and_then(|frame| frame.damage_type)
+            .unwrap_or(0)
+    }
+    /// 原控制权、主体与帧类别门先于属性封送和系统随机抽取。
+    pub fn can_calculate_hit_damage(&self) -> bool {
+        self.controlling
+            && self.resources.motions.current().is_some()
+            && matches!(self.hit_damage_type(), 0 | 1)
+    }
+    /// 原 4C1660 的直接扣血分支；数值计算完成后调用原 HP 请求入口。
+    pub fn apply_direct_hit_damage(&mut self, attack: &AttackInfo, damage: i32) -> Result<()> {
+        ensure!(
+            !matches!(attack.hit_attack_type, 2 | 4),
+            "delayed damage object path is outside direct hit receiver"
+        );
+        self.request_hp(self.hp.value.wrapping_sub(damage), false)?;
+        // 原 4C1D7C..4C1DBD 复位的是 +1E78 保护值，其索引位于 +1E7C。
+        self.hp.synchronization_started_ms = -1;
+        Ok(())
+    }
+    /// 原 4BE410 在扣血之后重新查询防御；不能复用扣血之前的响应或死亡标记。
+    pub fn receive_hit_reaction(
+        &mut self,
+        attack: &AttackInfo,
+        response: DefenseResponse,
+        direction: MovementDirection,
+    ) -> Result<()> {
+        let mut reaction_type = self.hit_damage_type();
+        if reaction_type != 2 && matches!(response.kind, 1 | 2) {
+            reaction_type = 1;
+        }
+        if reaction_type == 1 && attack.ignore_super_armor != 0 {
+            reaction_type = 0;
+        }
+        if reaction_type == 0 || self.hp.dead {
+            self.request_hit_reaction(attack, direction)?;
+        }
+        Ok(())
+    }
+    /// 原死亡标记在反应选择之前已经改变；致死普通攻击走倒地，随后进入死亡动作。
+    fn request_hit_reaction(
+        &mut self,
+        attack: &AttackInfo,
+        direction: MovementDirection,
+    ) -> Result<()> {
+        if self.hp.dead && attack.damage_reaction != 0 {
+            let mut fatal = attack.clone();
+            fatal.damage_reaction = 2;
+            self.request_living_hit(&fatal, direction)
+        } else {
+            self.request_living_hit(attack, direction)
+        }
+    }
+}

@@ -63,6 +63,7 @@ impl MoveNotification {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Selection {
     pub character_id: u32,
+    pub cera: u32,
     pub actor_id: u16,
     pub town: u8,
 }
@@ -72,7 +73,7 @@ impl Selection {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "selection rejected");
         let character_id = r.u32()?;
-        r.u32()?;
+        let cera = r.u32()?;
         let actor_id = r.u16()?;
         r.take(6)?;
         let premiums = r.u8()?;
@@ -100,6 +101,7 @@ impl Selection {
         );
         Ok(Self {
             character_id,
+            cera,
             actor_id,
             town,
         })

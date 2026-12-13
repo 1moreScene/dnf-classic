@@ -1,11 +1,12 @@
 //! 纯 Rust 角色服务：账号认证、列表、鬼剑士创建、删除、选择与返回，SQLite 原子持久化。
 use anyhow::{Context, Result, bail, ensure};
 use dnf_protocol::{self as wire, Character, Frame, Reader};
-use pbkdf2::{
-    Pbkdf2,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+mod account;
+mod admission;
+mod peer_network;
+mod player_store;
+mod tls;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -16,7 +17,11 @@ use std::{
     time::Duration,
 };
 
+/// CHANNELINFO 与本机 USERINFO0 共用当前频道的大区索引。
+const SERVER_GROUP: u8 = 0;
+
 struct Store {
+    archive: dnf_pvf::Archive,
     database: Connection,
     leases: BTreeSet<i64>,
     names: dnf_pvf::names::NameRules,
@@ -33,18 +38,23 @@ struct Session {
     actor_id: u16,
     account: Option<i64>,
     roster: Vec<Stored>,
-    selected: Option<i64>,
+    selected: Option<Stored>,
     sequence: u16,
     handshake: bool,
     in_town: bool,
+    peer_lease: Option<peer_network::Lease>,
+    ticket: wire::tls::Ticket,
 }
 struct Shared {
     store: Mutex<Store>,
+    peers: peer_network::PeerServices,
+    limits: admission::Limits,
+    channel_tls: Arc<rustls::ServerConfig>,
 }
 
 impl Store {
     /// 建立仅属于本项目的数据库，口令使用带随机盐的标准 PBKDF2 格式保存。
-    fn open(path: &PathBuf, seed_password: &str, pvf: &PathBuf) -> Result<Self> {
+    fn open(path: &PathBuf, pvf: &PathBuf) -> Result<Self> {
         let archive = dnf_pvf::Archive::from_bytes(fs::read(pvf)?, &Default::default())?;
         let names = dnf_pvf::names::NameRules::parse(
             &archive.read("etc/invalidname.etc")?,
@@ -70,7 +80,7 @@ impl Store {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
-        let mut db = Connection::open(path)?;
+        let db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
@@ -84,30 +94,9 @@ impl Store {
                 == 1,
             "unsupported character database schema"
         );
-        if db
-            .query_row(
-                "SELECT account_id FROM accounts WHERE account_name='test'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()?
-            .is_none()
-        {
-            let salt_bytes: [u8; 16] = rand::random();
-            let salt =
-                SaltString::encode_b64(&salt_bytes).map_err(|e| anyhow::anyhow!("salt: {e}"))?;
-            let password = Pbkdf2
-                .hash_password(seed_password.as_bytes(), &salt)
-                .map_err(|e| anyhow::anyhow!("password hash: {e}"))?
-                .to_string();
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute(
-                "INSERT OR IGNORE INTO accounts(account_name,password) VALUES('test',?1)",
-                [password],
-            )?;
-            tx.commit()?;
-        }
+        player_store::schema(&db)?;
         Ok(Self {
+            archive,
             database: db,
             leases: BTreeSet::new(),
             names,
@@ -126,25 +115,6 @@ impl Store {
             }
         }
         bail!("channel actor identifiers exhausted")
-    }
-    /// 以参数化查询验证口令，失败不创建账号或返回角色数据。
-    fn login(&self, account: &str, password: &str) -> Result<Option<i64>> {
-        let found = self
-            .database
-            .query_row(
-                "SELECT account_id,password FROM accounts WHERE account_name=?1",
-                [account],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        if let Some((id, hash)) = found {
-            let parsed =
-                PasswordHash::new(&hash).map_err(|e| anyhow::anyhow!("stored password: {e}"))?;
-            if Pbkdf2.verify_password(password.as_bytes(), &parsed).is_ok() {
-                return Ok(Some(id));
-            }
-        }
-        Ok(None)
     }
     /// 按账号和槽位读取角色，不向客户端暴露数据库主键。
     fn list(&self, account: i64) -> Result<Vec<Stored>> {
@@ -211,9 +181,8 @@ impl Session {
             .into_iter()
             .find(|row| row.id == expected.id && row.character.slot == expected.character.slot))
     }
-    /// 发送当前账号快照，只有写出成功才替换本会话的列表序号映射。
-    fn roster(&mut self, stream: &mut TcpStream, store: &Store) -> Result<()> {
-        let rows = store.list(self.account.context("unauthenticated")?)?;
+    /// 发送锁内取得的账号快照，只有写出成功才替换本会话的列表序号映射。
+    fn roster(&mut self, stream: &mut tls::Channel, rows: Vec<Stored>) -> Result<()> {
         let values: Vec<_> = rows.iter().map(|row| row.character.clone()).collect();
         wire::write_server(
             stream,
@@ -227,7 +196,10 @@ impl Session {
         Ok(())
     }
     /// 分派角色命令，失败均保留已有角色记录与租约状态。
-    fn dispatch(&mut self, stream: &mut TcpStream, shared: &Shared, frame: Frame) -> Result<()> {
+    fn dispatch(&mut self, stream: &mut tls::Channel, shared: &Shared, frame: Frame) -> Result<()> {
+        if matches!(frame.opcode, wire::LOGIN | wire::account::REGISTER) {
+            return self.account_request(stream, shared, frame);
+        }
         let mut reader = Reader::new(&frame.body);
         let mut store = shared
             .store
@@ -235,27 +207,38 @@ impl Session {
             .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
         let mut reply = None;
         let mut send_roster = false;
+        let mut selected_frames = Vec::new();
         match frame.opcode {
             0 => {
+                // 正式客户端登录后复用空命令保活，认证前仍只允许一次握手。
+                ensure!(
+                    !self.handshake || self.account.is_some(),
+                    "duplicate channel handshake"
+                );
                 reader.padding()?;
                 self.handshake = true;
             }
-            wire::LOGIN => {
-                ensure!(
-                    self.handshake && self.account.is_none(),
-                    "invalid login state"
-                );
-                ensure!(reader.take(2)? == [0, 0], "invalid login prefix");
-                let account = reader.string(64)?;
-                let password = reader.string(128)?;
+            wire::peer_network::SET_IP => {
+                ensure!(self.account.is_some(), "unauthenticated peer address");
+                let nat = reader.u8()?;
+                let inner = <[u8; 4]>::try_from(reader.take(4)?)?;
+                let outer = std::net::Ipv4Addr::from(<[u8; 4]>::try_from(reader.take(4)?)?);
+                let port = reader.u16()?.swap_bytes();
+                let mtu = reader.u32()?;
+                reader.string(64)?;
                 reader.padding()?;
-                let id = store
-                    .login(&account, &password)?
-                    .context("authentication failed")?;
-                self.account = Some(id);
-                reply = Some(vec![1, 0, 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+                ensure!(
+                    (1..=4).contains(&nat)
+                        && inner[0] != 0
+                        && inner[0] < 224
+                        && port != 0
+                        && (576..=65507).contains(&mtu)
+                        && std::net::IpAddr::V4(outer) == stream.sock.tcp.peer_addr()?.ip(),
+                    "invalid peer address"
+                );
+                reply = Some(vec![1]);
             }
-            wire::USERINFO => {
+            wire::GET_USERINFO => {
                 ensure!(
                     self.account.is_some() && self.selected.is_none(),
                     "invalid roster state"
@@ -290,7 +273,7 @@ impl Session {
                 let candidate = self.candidate(&store, index)?;
                 if self.selected.is_some() {
                     reply = Some(vec![0, 19]);
-                } else if let Some(row) = candidate {
+                } else if let Some(mut row) = candidate {
                     if store.leases.contains(&row.id) {
                         reply = Some(vec![0, 19]);
                     } else if frame.opcode == wire::DELETE {
@@ -306,11 +289,12 @@ impl Session {
                             send_roster = true;
                         }
                     } else {
+                        let (notifications, cera) = store.player_frames(&mut row, self.actor_id)?;
+                        selected_frames = notifications;
                         store.leases.insert(row.id);
-                        self.selected = Some(row.id);
                         let mut body = vec![1];
                         body.extend_from_slice(&(row.id as u32).to_le_bytes());
-                        body.extend_from_slice(&[0; 4]);
+                        body.extend_from_slice(&cera.to_le_bytes());
                         body.extend_from_slice(&self.actor_id.to_le_bytes());
                         body.extend_from_slice(&[0, 0, 156, 0, 0, 0, 0]);
                         body.extend_from_slice(&0u32.to_le_bytes());
@@ -319,6 +303,7 @@ impl Session {
                         }
                         // 本阶段按用户要求直接进入城镇；模块 30 作为已跳过的教学入口。
                         body.extend_from_slice(&[0, store.login_area.town, 0, 1, 30, 0, 0, 0, 0]);
+                        self.selected = Some(row);
                         reply = Some(body);
                     }
                 } else {
@@ -341,8 +326,9 @@ impl Session {
                 // Handle_SET_USER_POSITION 先持久化，再区分首次入场与后续移动。
                 store.database.execute(
                     "INSERT INTO character_area(character_id,town,area,x,y,direction) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(character_id) DO UPDATE SET town=excluded.town,area=excluded.area,x=excluded.x,y=excluded.y,direction=excluded.direction",
-                    params![self.selected, state.town, state.area, position[0], position[1], direction],
+                    params![self.selected.as_ref().context("selected character missing")?.id, state.town, state.area, position[0], position[1], direction],
                 )?;
+                drop(store);
                 if self.in_town {
                     // 当前只开放 TWN gate 私人房间；参考 enterTownPresence 以 CharacterId 作为 PrivateOwner，
                     // 移动不回送自身，也不能广播给其它角色的同编号私人房间。
@@ -379,12 +365,13 @@ impl Session {
                     },
                 )?;
                 self.in_town = true;
+                return Ok(());
             }
             wire::RETURN => {
                 ensure!(self.account.is_some(), "unauthenticated return");
                 reader.padding()?;
-                if let Some(id) = self.selected.take() {
-                    store.leases.remove(&id);
+                if let Some(row) = self.selected.take() {
+                    store.leases.remove(&row.id);
                 }
                 self.in_town = false;
                 reply = Some(vec![1, 0]);
@@ -393,6 +380,11 @@ impl Session {
                 reply = Some(vec![0, 2]);
             }
         }
+        // 所有回复在同一份数据快照上生成，慢连接的写等待不能占住其它会话的数据库锁。
+        let roster = send_roster
+            .then(|| store.list(self.account.context("unauthenticated")?))
+            .transpose()?;
+        drop(store);
         if let Some(body) = reply {
             wire::write_server(
                 stream,
@@ -403,15 +395,21 @@ impl Session {
                 },
             )?;
         }
-        if send_roster {
-            self.roster(stream, &store)?;
+        if let Some(rows) = roster {
+            self.roster(stream, rows)?;
+        }
+        for notification in selected_frames {
+            wire::write_server(stream, &notification)?;
         }
         Ok(())
     }
 }
 
 /// 执行独立客户端会话，断开或任何错误都会释放所选角色租约。
-fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
+fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) {
+    let Ok((mut stream, ticket)) = tls::channel(socket, shared.channel_tls.clone()) else {
+        return;
+    };
     let actor_id = match shared
         .store
         .lock()
@@ -425,6 +423,7 @@ fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         }
     };
     let mut session = Session {
+        ticket,
         actor_id,
         account: None,
         roster: Vec::new(),
@@ -432,13 +431,12 @@ fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         sequence: 0,
         handshake: false,
         in_town: false,
+        peer_lease: None,
     };
     let result = (|| -> Result<()> {
-        stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let mut info = vec![0; 16];
-        wire::put_string(&mut info, b"Citris");
-        info.resize(65, 0);
+        let info = shared
+            .peers
+            .channel_info(stream.sock.tcp.local_addr()?.ip());
         wire::write_server(
             &mut stream,
             &Frame {
@@ -456,16 +454,39 @@ fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
             },
         )?;
         loop {
-            let (frame, sequence) = wire::read_command(&mut stream)?;
+            let pending = session.account.is_none();
+            let (frame, sequence) = if pending {
+                wire::read_account_command(&mut stream)?
+            } else {
+                wire::read_command(&mut stream)?
+            };
             ensure!(sequence == session.sequence, "unexpected command sequence");
             session.sequence = session.sequence.wrapping_add(1);
             session.dispatch(&mut stream, &shared, frame)?;
+            // 每次城镇命令（含空闲保活）处理完后核对已提交的成长，网络写出不持有数据库锁。
+            if session.in_town
+                && let Some(row) = &mut session.selected
+            {
+                let updates = shared
+                    .store
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("character store poisoned"))?
+                    .updated_stats(row, actor_id)?;
+                for update in updates {
+                    wire::write_server(&mut stream, &update)?;
+                }
+            }
+            if pending && session.account.is_some() {
+                stream.sock.authenticated()?;
+                permit.authenticated();
+            }
         }
     })();
+    drop(session.peer_lease.take());
     if let Ok(mut store) = shared.store.lock() {
         store.actor_ids.remove(&session.actor_id);
-        if let Some(id) = session.selected {
-            store.leases.remove(&id);
+        if let Some(row) = session.selected {
+            store.leases.remove(&row.id);
         }
     }
     if let Err(error) = result {
@@ -473,7 +494,7 @@ fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
     }
 }
 
-/// 启动本地开发频道，默认账号与参考服务端一致；数据库文件独立于参考客户端。
+/// 启动本地开发频道，不预置账号，数据库文件独立于参考客户端。
 fn run() -> Result<()> {
     let mut address = wire::DEFAULT_SERVER.to_owned();
     let mut database = PathBuf::from("runtime/characters.sqlite");
@@ -482,6 +503,11 @@ fn run() -> Result<()> {
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
+            // 调试脚本从构建产物取得共用端点，查询不会初始化数据库或监听端口。
+            "--print-default-listen" => {
+                println!("{}", wire::DEFAULT_SERVER);
+                return Ok(());
+            }
             "--listen" | "--database" | "--pvf" => {
                 let value = args.get(at + 1).context("missing option value")?;
                 if args[at] == "--listen" {
@@ -495,7 +521,8 @@ fn run() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "dnf-server [--listen 127.0.0.1:18002] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf]; 初始 test 口令由 DNF_TEST_PASSWORD 指定，未指定时为 test"
+                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf] [--print-default-listen]",
+                    wire::DEFAULT_SERVER
                 );
                 return Ok(());
             }
@@ -503,23 +530,32 @@ fn run() -> Result<()> {
         }
         at += 1;
     }
-    let store = Store::open(
-        &database,
-        &env::var("DNF_TEST_PASSWORD").unwrap_or_else(|_| "test".into()),
-        &pvf,
-    )?;
-    let shared = Arc::new(Shared {
-        store: Mutex::new(store),
-    });
+    let store = Store::open(&database, &pvf)?;
     let listener = TcpListener::bind(&address).with_context(|| {
         format!("无法监听 {address}，请检查是否已有服务实例，或使用 --listen 指定独立地址")
     })?;
+    let (channel_tls, relay_tls) = tls::configs(listener.local_addr()?.ip().is_loopback())?;
+    let shared = Arc::new(Shared {
+        channel_tls,
+        limits: Default::default(),
+        store: Mutex::new(store),
+        peers: peer_network::PeerServices::start(listener.local_addr()?.ip(), relay_tls)?,
+    });
     println!("{{\"listening\":\"{}\"}}", listener.local_addr()?);
     std::io::stdout().flush()?;
     for connection in listener.incoming() {
-        let stream = connection?;
+        let Ok(stream) = connection else { continue };
+        let Ok(peer) = stream.peer_addr() else {
+            continue;
+        };
+        let Some(permit) = admission::acquire(&shared.limits, peer.ip()) else {
+            continue;
+        };
         let shared = shared.clone();
-        std::thread::spawn(move || serve(stream, shared));
+        if let Err(error) = std::thread::Builder::new().spawn(move || serve(stream, shared, permit))
+        {
+            eprintln!("创建频道线程失败：{error}");
+        }
     }
     Ok(())
 }

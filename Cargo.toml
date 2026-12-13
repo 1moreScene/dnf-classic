@@ -6,11 +6,19 @@ resolver = "3"
 [profile.dev.package.dnf-client]
 opt-level = 3
 
+# 本地角色登录仍使用相同 PBKDF2 参数；优化密码学校验热点，避免开发构建耗尽握手时限。
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
+rustls = { version = "0.23.46", default-features = false, features = ["std", "ring"] }
 anyhow = "1.0.100"
 aes = "0.8.4"
 crc32fast = "1.5.0"

@@ -366,6 +366,16 @@ fn attributes<'a>(
 }
 
 impl Document {
+    /// 按原 character.lst 职业编号查找 CHR，场景、属性及服务端共用同一个资源入口。
+    pub fn for_job(archive: &crate::Archive, job: u8) -> Result<(String, Self)> {
+        let jobs = crate::appearance::numbered_paths(&archive.read("character/character.lst")?)?;
+        let path = format!(
+            "character/{}",
+            jobs.get(&u32::from(job)).context("character job missing")?
+        );
+        let document = Self::parse(&archive.read(&path)?)?;
+        Ok((path, document))
+    }
     /// 按固定 EXE 的五个转职名、四项修正和完整武器记录解析当前 CHR；旧样例明确失败。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let (_, _, lexed) = script::text_and_tokens(raw)?;

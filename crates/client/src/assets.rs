@@ -27,8 +27,9 @@ pub struct Assets {
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     equipment_index: Option<BTreeMap<u32, String>>,
+    mounted_manifests: BTreeMap<String, [u8; 32]>,
     pub pvf: dnf_pvf::Archive,
-    pub strings: BTreeMap<i32, String>,
+    pub strings: crate::strings::CStringManager,
 }
 
 /// 只折叠素材虚拟路径的 ASCII 大小写和斜杠。
@@ -66,6 +67,28 @@ fn checked(root: &Path, record: &Value, field: &str) -> Result<Vec<u8>> {
 }
 
 impl Assets {
+    /// 按原 string.lst 的表编号与 Citris StringPack 同名词条包解析脚本文本引用，不把键当作显示名。
+    pub fn script_text(&self, value: &dnf_pvf::character::TextValue) -> Result<String> {
+        use dnf_pvf::character::TextValue;
+        match value {
+            TextValue::Literal { text } => Ok(text.clone()),
+            TextValue::Reference { table, key } => {
+                let tables = dnf_pvf::appearance::numbered_paths(&self.pvf.read("string.lst")?)?;
+                let path = tables.get(table).context("script string table missing")?;
+                let file = path
+                    .rsplit('/')
+                    .next()
+                    .context("string table filename missing")?;
+                let name = file
+                    .strip_suffix(".kor.str")
+                    .context("unsupported localized string table")?;
+                self.chinese_strings(&format!("Strings/{name}.txt"))?
+                    .get(key)
+                    .cloned()
+                    .with_context(|| format!("localized string <{table}::{key}> missing"))
+            }
+        }
+    }
     /// 通过当前 PVF 的编号清单解析装备路径，并缓存这一档案内的索引。
     pub fn equipment_path(&mut self, id: u32) -> Result<String> {
         if self.equipment_index.is_none() {
@@ -132,9 +155,17 @@ impl Assets {
         self.game_animations.insert(key, clip.clone());
         Ok(clip)
     }
-    /// 挂载独立功能素材清单；保持公共 UI 清单不变，并拒绝跨包同名覆盖。
+    /// 相同清单复用已校验资源；只在完整挂载成功后登记摘要，仍拒绝跨清单同名覆盖或运行时清单变化。
     pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
         let raw = fs::read(local_path(&self.root, manifest_name)?)?;
+        let digest: [u8; 32] = Sha256::digest(&raw).into();
+        if let Some(previous) = self.mounted_manifests.get(manifest_name) {
+            ensure!(
+                *previous == digest,
+                "mounted resource manifest changed: {manifest_name}"
+            );
+            return Ok(());
+        }
         let manifest: Value = serde_json::from_slice(&raw)?;
         ensure!(
             manifest["schema_version"] == 1,
@@ -168,6 +199,7 @@ impl Assets {
             checked(&self.root, file, "path")?;
         }
         self.images.extend(additions);
+        self.mounted_manifests.insert(manifest_name.into(), digest);
         Ok(())
     }
 
@@ -215,7 +247,8 @@ impl Assets {
     }
     /// 按明确清单挂载选取后的 NPK，拒绝任何跨包重复虚拟名称。
     pub fn open(root: &Path) -> Result<Self> {
-        let manifest: Value = serde_json::from_slice(&fs::read(root.join("ui-resources.json"))?)?;
+        let manifest_raw = fs::read(root.join("ui-resources.json"))?;
+        let manifest: Value = serde_json::from_slice(&manifest_raw)?;
         ensure!(
             manifest["schema_version"] == 1,
             "unsupported UI resource manifest"
@@ -276,8 +309,13 @@ impl Assets {
             animations: BTreeMap::new(),
             game_animations: BTreeMap::new(),
             equipment_index: None,
+            mounted_manifests: [(
+                "ui-resources.json".into(),
+                Sha256::digest(&manifest_raw).into(),
+            )]
+            .into(),
             pvf,
-            strings,
+            strings: strings.into(),
         })
     }
 
@@ -332,7 +370,9 @@ impl Assets {
             .get(&path)
             .with_context(|| format!("IMG not packaged: {path}"))?;
         let image = Image::parse(raw)?;
-        let (_, frame) = image.resolve(index as usize)?;
+        let (_, frame) = image
+            .resolve(index as usize)
+            .with_context(|| format!("IMG {path} frame {index}"))?;
         let mut pixels = Vec::new();
         if let Some(raw) = image.decode_frame(index as usize)? {
             for chunk in raw.chunks_exact(if frame.color == 16 { 4 } else { 2 }) {

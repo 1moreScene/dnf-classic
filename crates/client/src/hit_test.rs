@@ -4,6 +4,8 @@ use dnf_game::{
     character::{movement::MovementDirection, runtime::CharacterRuntime},
     collision::{CollisionBox, intersect_animation_boxes},
     combat::{
+        character_hit::receive_initial_character_hit,
+        damage::{DamageCalculationResult, DamageRules},
         hit_attempt::{AttackPermissions, HitAttempt, HitEnvironment, attempt_hit},
         hit_direction::HitDirectionContext,
         hit_dispatch::{
@@ -11,6 +13,7 @@ use dnf_game::{
             quantize_hit_contact,
         },
         hit_history::CollisionHitHistories,
+        hit_receive::HitCallback,
         relation::EnemyRelationContext,
     },
     jobs::swordman::runtime::SwordmanCharacter,
@@ -25,18 +28,24 @@ pub struct HitTest {
     pub target: SwordmanCharacter,
     pub notifications: Vec<HitPacket>,
     pub last_hit_ms: Option<i32>,
+    pub last_damage: Option<DamageCalculationResult>,
+    pub callbacks: Vec<HitCallback>,
+    rules: DamageRules,
     last_stuck_ms: i32,
     random: Rc<RefCell<SeededRandom>>,
     pub clock: fn() -> u32,
 }
 impl HitTest {
     /// 身份与敌我队伍只属于隔离测试场景，资源和动作使用两个真实角色实例。
-    pub fn new(target: SwordmanCharacter) -> Self {
+    pub fn new(target: SwordmanCharacter, rules: DamageRules) -> Self {
         let random = target.runtime.damage.random.clone();
         Self {
             target,
             notifications: Vec::new(),
             last_hit_ms: None,
+            last_damage: None,
+            callbacks: Vec::new(),
+            rules,
             last_stuck_ms: -1,
             random,
             clock: dnf_game::character::damage::system_milliseconds,
@@ -45,6 +54,11 @@ impl HitTest {
     /// 从两个主体的当前 ANI 帧取框，公共资格通过后再编码和解码真正的 25 字节通知正文。
     pub fn check_attack(&mut self, attacker: &mut SwordmanCharacter) -> Result<()> {
         let source = &mut attacker.runtime;
+        if !source.attack_enabled {
+            return Ok(());
+        }
+        source.network_identity = Some([0, 1]);
+        self.target.runtime.network_identity = Some([0, 2]);
         let now = source.resources.now_ms;
         let mut histories = CollisionHitHistories::from_owners(BTreeMap::from([(1, 1), (2, 2)]))?;
         histories
@@ -57,7 +71,7 @@ impl HitTest {
         let mut random = self.random.borrow_mut();
         let mut environment = Environment {
             source,
-            target: &self.target.runtime,
+            target: &mut self.target,
             contact: None,
             packet: None,
             history_count,
@@ -98,15 +112,14 @@ impl HitTest {
             packet.attacker == [0, 1] && packet.target == [0, 2],
             "local hit identity mismatch"
         );
-        let attack = source.resources.motions.attack.clone();
-        if !packet.stuck {
-            let direction = direction(source, &self.target.runtime);
-            self.target.runtime.request_living_hit(&attack, direction)?;
-            self.target.apply_local_notifications()?;
-            self.target.runtime.pause_for_hit(attack.hit_integer)?;
+        let result =
+            receive_initial_character_hit(&packet, attacker, &mut self.target, &self.rules)?;
+        self.last_damage = result.damage;
+        self.callbacks = result.callbacks;
+        self.target.apply_local_notifications()?;
+        if result.damage.is_some() {
             self.last_hit_ms = Some(now);
         }
-        source.pause_for_hit(attack.hit_integer)?;
         self.notifications.push(packet);
         Ok(())
     }
@@ -124,6 +137,8 @@ impl HitTest {
             "position":base.physics.axes.map(|axis|axis.position),"velocity":base.physics.axes.map(|axis|axis.velocity),"facing":base.resources.facing,
             "frame":base.resources.motions.motion_snapshot().map(|motion|motion.frame),"motion":base.resources.motions.current_path(),
             "paused":base.hit_pause.is_some(),"state_started_ms":base.resources.state_started_ms,"recovery_duration_ms":base.damage.knockback_duration_ms,
+            "hp":base.hp,"maximum_hp":base.attributes.integer("[hp max]").ok(),"callbacks":self.callbacks,
+            "damage":self.last_damage.map(|value|json!({"damage":value.damage,"critical":value.critical})),"death_outputs":base.death_outputs,
             "hits":self.notifications,"last_hit_ms":self.last_hit_ms})
     }
 }
@@ -144,7 +159,7 @@ fn direction(source: &CharacterRuntime, target: &CharacterRuntime) -> MovementDi
 }
 struct Environment<'a> {
     source: &'a CharacterRuntime,
-    target: &'a CharacterRuntime,
+    target: &'a mut SwordmanCharacter,
     contact: Option<CollisionBox>,
     packet: Option<HitPacket>,
     history_count: i32,
@@ -160,7 +175,7 @@ impl HitEnvironment for Environment<'_> {
         Ok(if object == 1 {
             self.source.controlling
         } else {
-            self.target.controlling
+            self.target.runtime.controlling
         })
     }
     /// 两个主体都没有附加攻击对象，碰撞与攻击归属为本体。
@@ -178,7 +193,7 @@ impl HitEnvironment for Environment<'_> {
             attribute_source_present: true,
             attribute_source_is_target: false,
             attribute_source_confused: false,
-            target_flags: self.target.queue.object_flags,
+            target_flags: self.target.runtime.queue.object_flags,
             mode: 0,
             attacker_character_present: true,
             target_character_present: true,
@@ -190,24 +205,27 @@ impl HitEnvironment for Environment<'_> {
     }
     /// 每次资格查询读取当前主体帧，不合并所有帧，也不把距离阈值作为命中框。
     fn intersect_hit(&mut self, _attacker: u32, _target: u32) -> Result<Option<CollisionBox>> {
+        if !self.target.runtime.hit_enabled {
+            return Ok(None);
+        }
         let source = self.source.resources.motions.current_attack_boxes();
-        let target = self.target.resources.motions.current_frame();
+        let target = self.target.runtime.resources.motions.current_frame();
         self.contact = match target {
             Some(target) => intersect_animation_boxes(
                 &source,
                 self.source.position(),
                 self.source.resources.facing == MovementDirection::Right,
                 &target.damage_boxes,
-                self.target.position(),
-                self.target.resources.facing == MovementDirection::Right,
+                self.target.runtime.position(),
+                self.target.runtime.resources.facing == MovementDirection::Right,
             ),
             _ => None,
         };
         Ok(self.contact)
     }
-    /// 本验证角色没有防御或异常状态；不把此接口用作怪物或其它附加效果的实现。
-    fn defense_response(&mut self, _target: u32, _attacker: u32, _percent: i32) -> Result<i32> {
-        Ok(0)
+    /// 几何和历史检查之后才查询目标的真实防御及上挑霸体。
+    fn defense_response(&mut self, _target: u32, attacker: u32, _percent: i32) -> Result<i32> {
+        Ok(self.target.defense_response(attacker)?.kind)
     }
     /// 资格入口已记录本次命中，再进入实际公共 STUCK 和通知消费者。
     fn dispatch_hit(
@@ -237,9 +255,9 @@ impl HitDispatchEnvironment for Environment<'_> {
     fn collision_owner(&mut self, object: u32) -> Result<u32> {
         Ok(object)
     }
-    /// 本验证角色存活并由本地控制。
+    /// 原死亡动作关闭的受击门来自同一个活动对象。
     fn can_receive_hit(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
-        Ok(true)
+        Ok(self.target.runtime.hit_enabled)
     }
     /// 原角色类型位包含 0x11，执行实际 STUCK 计算。
     fn target_checks_stuck(&mut self, _target: u32) -> Result<bool> {
@@ -268,7 +286,7 @@ impl HitDispatchEnvironment for Environment<'_> {
     /// 原共同背击判定，包括伤害存在门。
     fn is_back_attack(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
         Ok(
-            direction(self.source, self.target) != self.target.resources.facing
+            direction(self.source, &self.target.runtime) != self.target.runtime.resources.facing
                 && (self.source.resources.motions.attack.weapon_damage_apply
                     || self.source.resources.motions.attack.damage > 0.
                     || self.source.resources.motions.attack.absolute_damage > 0),
@@ -278,9 +296,16 @@ impl HitDispatchEnvironment for Environment<'_> {
     fn attacker_stuck_modifier(&mut self, _attacker: u32) -> Result<f32> {
         Ok(0.)
     }
-    /// 当前初始角色未声明闪避点数和背击闪避追加，模式也没有受击保护加成。
+    /// 初始角色的 STUCK 点数仍查询当前属性，普通模式无受击保护及背击追加。
     fn target_stuck_modifier(&mut self, _target: u32, _attacker: u32) -> Result<f64> {
-        Ok(0.)
+        Ok(f64::from(
+            (f64::from(
+                self.target
+                    .runtime
+                    .attributes
+                    .integer("[stuck resistance]")?,
+            ) * f64::from(0.1_f32)) as f32,
+        ))
     }
     /// 本地普通场景未开启 PvP STUCK 恢复缩放。
     fn scale_stuck_modifiers(&mut self) -> bool {

@@ -1,0 +1,130 @@
+//! 普通初始角色的 4FD290 属性封送；装备、异常和模式追加由后续所属机制提供。
+use super::damage::{
+    AttackerDamageProperties, DamageEvent, DefenderDamageProperties, IndependentDamageSource,
+};
+use crate::character::{attributes::CharacterAttributes, state::CharacterState};
+use anyhow::Result;
+
+impl AttackerDamageProperties {
+    /// 原空装备、空附加效果角色：四维读同一属性所有者，其余值沿用 7A3330/4C0570 重置。
+    pub fn initial_character(
+        attributes: &CharacterAttributes,
+        flags: u32,
+        level: i8,
+    ) -> Result<Self> {
+        let [strength, intelligence, _, _] = attributes.primary_stats()?;
+        Ok(Self {
+            object_flags: flags,
+            attribute_source_flags: flags,
+            level,
+            weapon_attack: attributes
+                .weapon_attack
+                .map(|value| value.integer().max(-1500) as f32),
+            attack_bonus_percent: [0.; 2],
+            strength: strength as f32,
+            intelligence: intelligence as f32,
+            appendage_damage_addition: 0.,
+            critical_hit: attributes.critical_hit,
+            back_critical_hit: [0.; 2],
+            passive_critical_hit: 0.,
+            armor_ignore_attack: attributes.armor_ignore_attack,
+            damage_multiplier: 1.,
+            critical_damage_multiplier: 1.,
+            attribute_damage_multiplier: 1.,
+            final_damage_multiplier: 1.,
+            final_damage_bonus_percent: 0.,
+            final_damage_addition: 0.,
+        })
+    }
+}
+impl DefenderDamageProperties {
+    /// 初始防御资料按原字段读取，体力和精神不能误用装备物防/魔防字段。
+    pub fn initial_character(
+        attributes: &CharacterAttributes,
+        flags: u32,
+        level: i8,
+    ) -> Result<Self> {
+        let [_, _, vitality, spirit] = attributes.primary_stats()?;
+        Ok(Self {
+            object_flags: flags,
+            attribute_source_flags: flags,
+            level,
+            elemental_resistance: [
+                attributes.integer("[fire resistance]")?,
+                attributes.integer("[water resistance]")?,
+                attributes.integer("[dark resistance]")?,
+                attributes.integer("[light resistance]")?,
+            ],
+            elemental_resistance_multiplier: 1.,
+            defense: attributes
+                .equipment_defense
+                .map(|value| value.integer().max(-1500)),
+            defense_bonus_percent: attributes.defense_bonus_percent,
+            flat_reduction: attributes.flat_reduction,
+            vitality: vitality as f32,
+            spirit: spirit as f32,
+            armor_ignore_defense: attributes.armor_ignore_defense,
+            additional_armor_ignore_defense: [0; 2],
+            critical_resistance: 0.,
+            normal_appendage_multipliers: [1.; 23],
+            critical_appendage_multipliers: [1.; 23],
+        })
+    }
+}
+impl DamageEvent {
+    /// 普通本体在无模式追加的公共场景封送；随机值由原系统时钟入口抽取后传入。
+    pub fn initial_character(
+        seed: u32,
+        damage_percent: i32,
+        back_attack: bool,
+        counter_attack: bool,
+    ) -> Self {
+        Self {
+            mode: 0,
+            mode6_level: 0,
+            mode7_level: 0,
+            elemental_affinity: 4,
+            target_rate_categories: [true, false, false],
+            defense_application_multiplier: 1.,
+            armor_ignore_attack_multiplier: 1.,
+            damage_percent,
+            seed,
+            back_attack,
+            counter_attack,
+            additional_hit_bonus: false,
+            recorded_additional_damage: 0,
+            hp_damage_addition: None,
+            independent: IndependentDamageSource {
+                parent_present: false,
+                independent_source: false,
+                source_level: 0,
+                parent_level: 0,
+                additional_power: 0.,
+                multiplier: 1.,
+            },
+            defender_has_appendage_6: false,
+            attacker_passive_template: 0,
+            stage_damage_multiplier: None,
+            double_defense_level_term: false,
+        }
+    }
+}
+
+/// 原 4F98F0→4DD2D0→4C96E0，先检查攻击资料有伤害或动作反应，再查询目标是否处于反击状态。
+pub fn character_counter_attack(attack: &crate::attack::AttackInfo, state: CharacterState) -> bool {
+    let applies = attack.weapon_damage_apply
+        || attack.damage > 0.
+        || attack.absolute_damage > 0
+        || attack.damage_reaction != 0;
+    applies
+        && !matches!(
+            state,
+            CharacterState::Standing
+                | CharacterState::SittingMotion
+                | CharacterState::Knockback
+                | CharacterState::Damage
+                | CharacterState::Jump
+                | CharacterState::Down
+                | CharacterState::Running
+        )
+}

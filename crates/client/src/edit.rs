@@ -7,6 +7,12 @@ pub struct EditSkin {
     pub frames: [i32; 3],
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EditRejection {
+    TooLong,
+    InvalidCharacter,
+}
+
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct EditBuffer {
     pub text: String,
@@ -18,6 +24,10 @@ pub struct EditBuffer {
     pub password: bool,
     pub read_only: bool,
     pub max_units: usize,
+    #[serde(skip)]
+    pub(crate) exact_utf8: bool,
+    #[serde(skip)]
+    pub(crate) rejection: Option<EditRejection>,
     pub pixel_limit: u32,
 }
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +57,35 @@ impl EditBuffer {
     /// 返回已选择字符的半开区间，包含光标反向选择的情况。
     pub fn selection(&self) -> std::ops::Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
+    }
+    /// 精确输入框在过滤、截断或修改选区前检查整次提交，拒绝时仅保留错误类型。
+    pub(crate) fn check_input(
+        &mut self,
+        input: &str,
+        mut supported: impl FnMut(char) -> bool,
+    ) -> bool {
+        if !self.exact_utf8 {
+            return true;
+        }
+        let issue = if input.len() > self.max_units {
+            Some(EditRejection::TooLong)
+        } else if input
+            .chars()
+            .any(|ch| ch.is_control() || (!self.password && !supported(ch)))
+        {
+            Some(EditRejection::InvalidCharacter)
+        } else if self.candidate(input).len() > self.max_units {
+            Some(EditRejection::TooLong)
+        } else {
+            None
+        };
+        if let Some(issue) = issue {
+            self.rejection = Some(issue);
+            self.preedit.clear();
+            self.preedit_cursor = None;
+            return false;
+        }
+        true
     }
     /// 取得所选文字；密码框不向剪贴板暴露正文。
     pub fn selected(&self) -> String {
@@ -91,6 +130,10 @@ impl EditBuffer {
             inserted.push(ch);
         }
         let next = format!("{prefix}{inserted}{suffix}");
+        // 整框替换或清空后才解除拒绝，后续零散按键不能把旧前缀变成有效凭据。
+        if prefix.is_empty() && suffix.is_empty() {
+            self.rejection = None;
+        }
         let changed = next != self.text;
         self.cursor = range.start + inserted.chars().count();
         self.anchor = self.cursor;

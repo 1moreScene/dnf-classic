@@ -1,0 +1,65 @@
+//! 原 4BCF50→579990→4DAB10 的防御响应；与伤害数值中的防御率分开。
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+/// 原响应码只在原数据边界转换；防御百分比由同一条有序附加效果链修改。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DefenseResponse {
+    pub kind: i32,
+    pub damage_percent: i32,
+}
+pub trait DefenseAppendage {
+    /// 原 579990 先排除空指针再读取附加效果活动位。
+    fn active(&self) -> bool;
+    /// 原附加效果 +2C，后续效果必须见到前一效果修改后的百分比。
+    fn receive_defense(&mut self, attacker: u32, percent: &mut i32) -> Result<i32>;
+}
+
+/// 原 +211C 门优先返回三；角色霸体只覆盖非三的响应，不跳过附加效果。
+pub fn defense_response(
+    protected: bool,
+    super_armor: bool,
+    attacker: u32,
+    appendages: &mut [Option<Box<dyn DefenseAppendage>>],
+) -> Result<DefenseResponse> {
+    if protected {
+        return Ok(DefenseResponse {
+            kind: 3,
+            damage_percent: 0,
+        });
+    }
+    let mut response = DefenseResponse {
+        kind: 0,
+        damage_percent: 100,
+    };
+    for appendage in appendages.iter_mut().flatten() {
+        if appendage.active() {
+            response.kind = response
+                .kind
+                .max(appendage.receive_defense(attacker, &mut response.damage_percent)?);
+        }
+    }
+    if response.kind != 3 && super_armor {
+        response.kind = 1;
+    }
+    Ok(response)
+}
+
+/// 原角色公共防御状态及真正的活动效果对象，空槽不产生伪造的效果修正。
+#[derive(Default)]
+pub struct CharacterDefense {
+    pub protected: bool,
+    pub super_armor: bool,
+    pub appendages: Vec<Option<Box<dyn DefenseAppendage>>>,
+}
+impl CharacterDefense {
+    /// 资格、命中反馈与实际计算共用一个查询入口。
+    pub fn query(&mut self, attacker: u32) -> Result<DefenseResponse> {
+        defense_response(
+            self.protected,
+            self.super_armor,
+            attacker,
+            &mut self.appendages,
+        )
+    }
+}

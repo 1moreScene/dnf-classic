@@ -109,6 +109,7 @@ impl UpperSlashEnvironment for EffectEnvironment<'_> {
 }
 
 pub struct SwordmanCharacter {
+    pub defense: super::defense::SwordmanDefense,
     pub runtime: CharacterRuntime,
     pub job: CNSwordman,
     pub attack_state: SwordmanAttackState,
@@ -119,13 +120,61 @@ pub struct SwordmanCharacter {
     upper_attack: u32,
     weapon_kind: usize,
 }
+impl crate::combat::character_hit::HitCharacter for SwordmanCharacter {
+    /// 公共命中读取本体的同一个执行器。
+    fn runtime(&self) -> &CharacterRuntime {
+        &self.runtime
+    }
+    /// 公共扣血和状态队列直接修改本体。
+    fn runtime_mut(&mut self) -> &mut CharacterRuntime {
+        &mut self.runtime
+    }
+    /// 复用职业自己的防御覆盖，包含上挑实际霸体。
+    fn defense_response(
+        &mut self,
+        attacker: u32,
+    ) -> Result<crate::combat::defense_response::DefenseResponse> {
+        SwordmanCharacter::defense_response(self, attacker)
+    }
+    /// 原 77D030→4DAB50 的受击后复位；其它已开放动作没有额外前置效果。
+    fn hit_notification(
+        &mut self,
+        callback: crate::combat::hit_receive::HitCallback,
+        _stuck: bool,
+    ) -> Result<()> {
+        if callback == crate::combat::hit_receive::HitCallback::TargetAfter {
+            self.defense.finish_hit();
+            self.effects.super_armor = false;
+        }
+        Ok(())
+    }
+}
 impl SwordmanCharacter {
-    /// 用 CHR 初始段建立基础验证角色；等级成长/装备属性所有者可通过公共 RuntimeAttributes 另行提供。
+    const SKILL_LIST: &str = "skill/swordmanskill.lst";
+
+    /// 职业只提供对应技能目录，正式资料与初装复用公共命令绑定和可用性刷新。
+    pub fn install_skills(&mut self, archive: &Archive, skills: &[[u8; 2]]) -> Result<()> {
+        self.runtime
+            .install_skill_levels(archive, Self::SKILL_LIST, skills)?;
+        self.runtime.refresh_availability(&self.job)
+    }
+    /// 用全职业共用属性所有者读取 CHR 初始段；等级成长和装备追加不在此入口套算。
     pub fn load_initial(
         archive: &Archive,
         position: [f32; 3],
         weapon_kind: usize,
         now_ms: i32,
+    ) -> Result<Self> {
+        Self::load_level(archive, position, weapon_kind, now_ms, 1, 0)
+    }
+    /// 以真实等级和转职属性构建活动角色；初次 HP/MP 与后续重算各自遵守原生命周期。
+    pub fn load_level(
+        archive: &Archive,
+        position: [f32; 3],
+        weapon_kind: usize,
+        now_ms: i32,
+        level: i8,
+        grow_type: u8,
     ) -> Result<Self> {
         let path = "character/swordman/swordman.chr";
         let document = Document::parse(&archive.read(path)?)?;
@@ -133,20 +182,17 @@ impl SwordmanCharacter {
             .initial
             .as_ref()
             .context("swordman initial values missing")?;
-        let value = |tag: &str| -> Result<i32> {
-            Ok(crate::numeric::truncate_i32(
-                *initial
-                    .values
-                    .get(tag)
-                    .with_context(|| format!("initial attribute missing: {tag}"))?,
-            ))
-        };
+        let base_attributes = crate::character::attributes::CharacterAttributes::from_level(
+            &document, level, grow_type,
+        )?;
+        let value = |tag: &str| base_attributes.integer(tag);
         let jump_speed = document.jump_speed.context("swordman jump speed missing")?;
         let attributes = RuntimeAttributes {
-            movement_speed: value("[move speed]")?,
-            attack_speed: value("[attack speed]")?,
-            jump_attack_speed: value("[attack speed]")?,
-            cast_speed: value("[cast speed]")?,
+            // 构造和公共属性重算共用原最终速度 getter，不能在进入首个动作前装入零/负速度。
+            movement_speed: base_attributes.action_speed("[move speed]")?,
+            attack_speed: base_attributes.action_speed("[attack speed]")?,
+            jump_attack_speed: base_attributes.action_speed("[attack speed]")?,
+            cast_speed: base_attributes.action_speed("[cast speed]")?,
             jump_speed,
             jump_power: value("[jump power]")?,
             weight: value("[weight]")?,
@@ -163,6 +209,9 @@ impl SwordmanCharacter {
         let mut job = CNSwordman::new();
         job.input_state.weapon_kind = i32::try_from(weapon_kind)?;
         let definition = RuntimeDefinition {
+            // 等级和转职由角色资料提供，公共执行器按同一份资料装载自身属性。
+            level,
+            grow_type,
             // 原 7840EF..78422F 分别将五个保护整数写成 2、2、2、3、4。
             damage_frames: crate::character::damage::DamageFrames {
                 airborne_hold: 2,
@@ -187,6 +236,9 @@ impl SwordmanCharacter {
             object_flags: 0x111,
         };
         let mut runtime = CharacterRuntime::load(archive, definition, position, now_ms)?;
+        // 原 784390/78439E 安装角色死亡声音，不由公共角色层按职业猜测名称。
+        runtime.resources.death_sound = "SM_DIE".to_owned();
+        runtime.refresh_base_attributes()?;
         runtime.resources.character_hit_info = Some(
             crate::combat::hit_reaction::CharacterHitInfo::from_declaration(
                 document
@@ -213,7 +265,7 @@ impl SwordmanCharacter {
             .map(|skill| (skill.skill, skill.level))
             .collect();
         let mut maximums = BTreeMap::new();
-        for (index, path) in numbered_paths(&archive.read("skill/swordmanskill.lst")?)? {
+        for (index, path) in numbered_paths(&archive.read(Self::SKILL_LIST)?)? {
             let index = i32::try_from(index)?;
             let path = format!("skill/{path}");
             let source = SkillDocument::parse(&archive.read(&path)?)
@@ -258,6 +310,8 @@ impl SwordmanCharacter {
         };
         let skill_environment = PlayerSkillEnvironment {
             now_ms,
+            actor_elapsed_ms: 0,
+            network_identity: None,
             maximum_mp,
             job: 0,
             controlling: true,
@@ -292,15 +346,12 @@ impl SwordmanCharacter {
         }
         runtime.refresh_availability(&job)?;
         Ok(Self {
+            defense: super::defense::SwordmanDefense::default(),
             runtime,
             job,
             attack_state: SwordmanAttackState::Normal,
             usage: SkillUseState {
-                mp: MpState {
-                    value: maximum_mp,
-                    synchronization_started_ms: -1,
-                    decrease_block_limit_ms: 0,
-                },
+                mp: MpState::initialized(maximum_mp),
                 pause_kind: PauseKind::None,
                 use_counts: BTreeMap::new(),
                 has_inventory: false,
@@ -323,6 +374,46 @@ impl SwordmanCharacter {
             weapon_kind,
         })
     }
+    /// 命中资格、反馈和扣血共用原公共响应，读取上挑实际安装的霸体状态。
+    pub fn defense_response(
+        &mut self,
+        attacker: u32,
+    ) -> Result<crate::combat::defense_response::DefenseResponse> {
+        self.runtime.defense.super_armor = self.effects.super_armor;
+        let base = self.runtime.defense.query(attacker)?;
+        Ok(self
+            .defense
+            .apply(base, self.runtime.action.state.native_code()))
+    }
+    /// 原属性重算末尾共用 HP/MP 实际写入；MP 写入不钳制，增加最大值不回满。
+    pub fn refresh_attributes(&mut self) -> Result<()> {
+        self.runtime.refresh_base_attributes()?;
+        self.skill_environment.maximum_mp = self.runtime.attributes.integer("[mp max]")?;
+        self.skill_environment.dead = self.runtime.hp.dead;
+        if self.usage.mp.value > self.skill_environment.maximum_mp {
+            self.usage
+                .mp
+                .assign(self.usage.mp.value, true, &mut self.skill_environment);
+        }
+        Ok(())
+    }
+    /// 重装所属 CHR 的真实初始属性；不重建角色或回满当前 HP/MP。
+    pub fn reload_initial_attributes(&mut self, archive: &Archive) -> Result<()> {
+        self.runtime.reload_initial_attributes(archive)?;
+        self.refresh_attributes()
+    }
+    /// 角色自身成长共用公共装载器；职业层只刷新其已有 MP、动作和技能可用性消费者。
+    pub fn recalculate_attributes(
+        &mut self,
+        archive: &Archive,
+        level: i8,
+        grow_type: u8,
+    ) -> Result<()> {
+        self.runtime
+            .recalculate_attributes(archive, level, grow_type)?;
+        self.refresh_attributes()?;
+        self.runtime.refresh_availability(&self.job)
+    }
     /// 一个真实对象按时间、共享输入、公共指令和职业 Z 顺序执行，状态仍通过请求/接收边界应用。
     pub fn update(
         &mut self,
@@ -330,6 +421,8 @@ impl SwordmanCharacter {
         held: &BTreeSet<i32>,
         map: Option<&CNRDMap>,
     ) -> Result<()> {
+        self.skill_environment.maximum_mp = self.runtime.attributes.integer("[mp max]")?;
+        self.skill_environment.dead = self.runtime.hp.dead;
         let previous_now = self.runtime.resources.now_ms;
         let pause_end = self.runtime.hit_pause.map(|pause| pause.until_ms);
         let elapsed = self.runtime.hit_pause_elapsed(now_ms)?;
@@ -342,8 +435,15 @@ impl SwordmanCharacter {
             },
             self.runtime.action.attack_index,
         )?;
-        let control = self.runtime.update_common(now_ms, held, combo)?;
         self.skill_environment.now_ms = now_ms;
+        self.skill_environment.controlling = self.runtime.controlling;
+        let control = self.runtime.update_common(
+            now_ms,
+            held,
+            combo,
+            &mut self.usage.mp,
+            &mut self.skill_environment,
+        )?;
         self.skill_environment.input_direction = self.runtime.resources.input_directions[0];
         self.skill_environment.facing = self.runtime.resources.facing;
         control.process_back_step(
@@ -542,8 +642,12 @@ impl SwordmanCharacter {
     pub fn apply_local_notifications(&mut self) -> Result<()> {
         let outputs = self.skill_environment.drain_outputs();
         for output in &outputs {
-            if let PlayerSkillOutput::Used(notification) = output {
-                self.receive_skill_use(notification)?;
+            match output {
+                PlayerSkillOutput::Used(notification) => self.receive_skill_use(notification)?,
+                PlayerSkillOutput::Mp(packet) => {
+                    self.receive_mp(packet)?;
+                }
+                _ => {}
             }
         }
         if let Some(request) = self.runtime.pending_request().cloned() {
@@ -551,5 +655,14 @@ impl SwordmanCharacter {
             self.receive_state(&request)?;
         }
         Ok(())
+    }
+    /// 同一公共 MP 接收入口供本地通知和实际对等收包使用，写入技能消耗所读的原实例。
+    pub fn receive_mp(&mut self, packet: &dnf_protocol::peer::MpPacket) -> Result<bool> {
+        self.runtime
+            .receive_mp(packet, &mut self.usage.mp, &mut self.skill_environment)
+    }
+    /// 网络正文先完整解码，再验证对象身份并进入原实际 MP 写入门；不产生回送通知。
+    pub fn receive_mp_body(&mut self, body: &[u8]) -> Result<bool> {
+        self.receive_mp(&dnf_protocol::peer::MpPacket::decode_body(body)?)
     }
 }

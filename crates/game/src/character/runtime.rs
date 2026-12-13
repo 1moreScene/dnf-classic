@@ -19,15 +19,32 @@ use crate::{
     command::CNCommandChecker,
     jobs::{CharacterJob, JumpFrames},
     physics::{AxisMotionState, MotionAxis, control::PhysicsControlState, round_coordinate},
-    skill::{SkillCollection, input::SkillInputCollection},
+    skill::{SkillCollection, commands::SkillCommandBindings, input::SkillInputCollection},
     world::{CNRDMap, CollisionFootprint},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct CharacterRuntime {
+    pub level: i8,
+    pub hit_enabled: bool,
+    pub attack_enabled: bool,
+    character_path: String,
+    clock_origin_ms: i32,
+    pub attributes: super::attributes::CharacterAttributes,
+    pub hp: super::hp::HpState,
+    pub hp_outputs: Vec<super::hp::HpOutput>,
+    pub regeneration: super::regeneration::RegenerationState,
+    pub regeneration_clock: super::regeneration::RegenerationClock,
+    pub regeneration_scene: super::runtime_regeneration::RegenerationScene,
+    /// 对象标识由场景注册，尚未入场时不得发送伪造的 HP 通知。
+    pub network_identity: Option<[u16; 2]>,
+    /// 原 +2124 由 4C0570 初始化为一，与 HP 死亡标记分开。
+    pub overkill_protection_eligible: bool,
+    pub death_outputs: Vec<super::death::DeathOutput>,
     pub damage: super::damage::DamageRuntime,
+    pub defense: crate::combat::defense_response::CharacterDefense,
     pub hit_pause: Option<super::damage::HitPause>,
     pub action: CommonActionState,
     pub character: CharacterActionState,
@@ -39,6 +56,8 @@ pub struct CharacterRuntime {
     pub bindings: CharacterCommandBindings,
     pub skills: SkillCollection,
     pub skill_input: SkillInputCollection,
+    // 保留已移出输入集合的指令句柄，避免重学时向公共检查器重复注册。
+    inactive_commands: BTreeMap<i32, SkillCommandBindings>,
     pub footprint: [i32; 2],
     pub attack_buffer: i32,
     pub next_attack_override: i32,
@@ -47,6 +66,8 @@ pub struct CharacterRuntime {
 }
 /// 所属职业/对象构造器提供的初始资料，公共执行器不内置某职业的参数。
 pub struct RuntimeDefinition<'a> {
+    pub level: i8,
+    pub grow_type: u8,
     pub damage_frames: super::damage::DamageFrames,
     pub character_path: &'a str,
     pub attributes: RuntimeAttributes,
@@ -64,6 +85,13 @@ impl CharacterRuntime {
         position: [f32; 3],
         now_ms: i32,
     ) -> Result<Self> {
+        let attributes = super::attributes::CharacterAttributes::load_level(
+            archive,
+            definition.character_path,
+            definition.level,
+            definition.grow_type,
+        )?;
+        let hp = super::hp::initial_hp(&attributes)?;
         let resources = CharacterResources::load(
             archive,
             definition.character_path,
@@ -76,12 +104,27 @@ impl CharacterRuntime {
             CNCommandChecker::from_key_index(&archive.read("skill/rdarkeyindex.dat")?)?;
         let bindings = CharacterCommandBindings::register(&mut checker);
         let mut result = Self {
+            level: definition.level,
+            hit_enabled: true,
+            attack_enabled: true,
+            character_path: definition.character_path.to_owned(),
+            clock_origin_ms: now_ms,
+            attributes,
+            hp,
+            hp_outputs: Vec::new(),
+            regeneration: super::regeneration::RegenerationState::default(),
+            regeneration_clock: super::regeneration::RegenerationClock::new(now_ms),
+            regeneration_scene: super::runtime_regeneration::RegenerationScene::without_scene(),
+            network_identity: None,
+            overkill_protection_eligible: true,
+            death_outputs: Vec::new(),
             damage: super::damage::DamageRuntime::load(
                 archive,
                 definition.character_path,
                 definition.damage_frames,
             )?,
             hit_pause: None,
+            defense: crate::combat::defense_response::CharacterDefense::default(),
             action: CommonActionState {
                 state: CharacterState::Standing,
                 waiting: true,
@@ -143,12 +186,14 @@ impl CharacterRuntime {
             bindings,
             skills: SkillCollection::default(),
             skill_input: SkillInputCollection::default(),
+            inactive_commands: BTreeMap::new(),
             footprint: definition.footprint,
             attack_buffer: 0,
             next_attack_override: -1,
             vertical_motion: AxisMotionState::Stopped,
             controlling: true,
         };
+        result.refresh_base_attributes()?;
         result.enter_common_action(ActionEntryRequest {
             state: CharacterState::Standing,
             arguments: Vec::new(),
@@ -156,6 +201,108 @@ impl CharacterRuntime {
             reset_body_motion: true,
         })?;
         Ok(result)
+    }
+    /// 公共 HP 实际写入；当前值、死亡门和属性重算共用此实例。
+    pub fn assign_hp(&mut self, value: i32, reset_synchronization: bool) {
+        self.hp.assign(
+            value,
+            reset_synchronization,
+            &mut super::hp::CharacterHpEnvironment {
+                attributes: &self.attributes,
+                outputs: &mut self.hp_outputs,
+            },
+        );
+    }
+    /// 控制端请求通过原 HP 门及发包次序；尚无场景身份时明确拒绝发起修改。
+    pub fn request_hp(&mut self, value: i32, immediate: bool) -> Result<bool> {
+        let identity = self
+            .network_identity
+            .context("HP request actor is not registered in scene")?;
+        let elapsed_ms = self.elapsed_ms();
+        let mut environment = super::hp::CharacterHpRequestEnvironment {
+            base: super::hp::CharacterHpEnvironment {
+                attributes: &self.attributes,
+                outputs: &mut self.hp_outputs,
+            },
+            controlling: self.controlling,
+            identity,
+            elapsed_ms,
+            overkill_protection_eligible: self.overkill_protection_eligible,
+        };
+        Ok(self.hp.request(value, immediate, &mut environment))
+    }
+    /// 原 case 0x0C 消费实际赋值入口；接收不再请求扣血，也不产生回送包。
+    pub fn receive_hp(&mut self, packet: &dnf_protocol::peer::HpPacket) -> Result<()> {
+        ensure!(
+            self.network_identity == Some(packet.identity),
+            "HP notification identity mismatch"
+        );
+        // 943C57..943C5D 调用 +410(value, 0, 1)，覆盖本机尚未发出的合并请求。
+        self.assign_hp(packet.requested, true);
+        Ok(())
+    }
+    /// 原 case 0x0D 按身份找到对象后调用 +418(value,1)，不经过控制端请求或最大值钳制。
+    pub fn receive_mp(
+        &mut self,
+        packet: &dnf_protocol::peer::MpPacket,
+        mp: &mut crate::combat::mp::MpState,
+        environment: &mut impl crate::combat::mp::MpEnvironment,
+    ) -> Result<bool> {
+        ensure!(
+            self.network_identity == Some(packet.identity),
+            "MP notification identity mismatch"
+        );
+        Ok(mp.assign(packet.value, true, environment))
+    }
+    /// 原 actor+20 从对象启动时的零开始，部分/完全暂停均不停止此通知计时器。
+    pub fn elapsed_ms(&self) -> i32 {
+        self.resources.now_ms.wrapping_sub(self.clock_origin_ms)
+    }
+    /// 应用同一属性所有者的求值结果；重算只钳制 HP，不自动治疗或清除死亡标记。
+    pub fn refresh_base_attributes(&mut self) -> Result<()> {
+        let value = |tag| self.attributes.integer(tag);
+        let attributes = &mut self.resources.attributes;
+        // 原 4C8EB0 的四种速度来源消费最终 getter；原始属性及面板倍率仍保留未钳制值。
+        attributes.movement_speed = self.attributes.action_speed("[move speed]")?;
+        attributes.attack_speed = self.attributes.action_speed("[attack speed]")?;
+        // 原 4BCFA0 在无装备上下文回到同一个攻击速度 getter。
+        attributes.jump_attack_speed = self.attributes.action_speed("[attack speed]")?;
+        attributes.cast_speed = self.attributes.action_speed("[cast speed]")?;
+        attributes.jump_power = value("[jump power]")?;
+        attributes.weight = value("[weight]")?;
+        attributes.jump_speed = self.attributes.jump_speed;
+        attributes.gravity.jump_speed = self.attributes.jump_speed;
+        self.damage.recovery = value("[hit recovery]")?;
+        self.hp
+            .attributes_changed(&mut super::hp::CharacterHpEnvironment {
+                attributes: &self.attributes,
+                outputs: &mut self.hp_outputs,
+            });
+        Ok(())
+    }
+    /// 从同一 CHR 重装初始属性并刷新公共消费者；不以属性重装冒充复活或回满。
+    pub fn reload_initial_attributes(&mut self, archive: &Archive) -> Result<()> {
+        self.attributes
+            .reload_initial(archive, &self.character_path)?;
+        self.level = self.attributes.level;
+        self.refresh_base_attributes()
+    }
+    /// 等级/转职资料变动后重算公共基础属性；不修改技能等级、装备或当前 HP/MP 比例。
+    pub fn recalculate_attributes(
+        &mut self,
+        archive: &Archive,
+        level: i8,
+        grow_type: u8,
+    ) -> Result<()> {
+        let attributes = super::attributes::CharacterAttributes::load_level(
+            archive,
+            &self.character_path,
+            level,
+            grow_type,
+        )?;
+        self.attributes = attributes;
+        self.level = level;
+        self.refresh_base_attributes()
     }
     /// 返回同一物理实例的整数世界坐标，绘制与地图通行使用相同舍入。
     pub fn position(&self) -> [i32; 3] {
@@ -165,6 +312,9 @@ impl CharacterRuntime {
     }
     /// 所属职业/收包入口调用；此处不因发送了请求就提前改变状态。
     pub fn enter_common_action(&mut self, request: ActionEntryRequest) -> Result<bool> {
+        if request.state == CharacterState::Dead {
+            return self.enter_death(request);
+        }
         if matches!(
             request.state,
             CharacterState::Knockback | CharacterState::Damage
@@ -178,6 +328,91 @@ impl CharacterRuntime {
             &mut self.physics,
             &mut self.resources,
         )
+    }
+    /// 详情是完整技能表。按与初装相同的技能目录顺序更新输入集合，保留已有实例的冷却和指令状态。
+    pub fn install_skill_levels(
+        &mut self,
+        archive: &Archive,
+        list_path: &str,
+        levels: &[[u8; 2]],
+    ) -> Result<()> {
+        let mut learned = BTreeMap::new();
+        for &[index, level] in levels {
+            ensure!(
+                learned.insert(i32::from(index), i32::from(level)).is_none(),
+                "duplicate learned skill"
+            );
+        }
+        let level = |index: &i32| learned.get(index).copied().unwrap_or(0);
+        let mut new_commands = BTreeMap::new();
+        // 首次学习才解析原声明。先在临时检查器上完成所有可失败的操作。
+        let missing = self
+            .skills
+            .skills
+            .iter()
+            .filter_map(|(&index, skill)| {
+                (skill.level == 0
+                    && level(&index) > 0
+                    && !self.inactive_commands.contains_key(&index))
+                .then_some(index)
+            })
+            .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            let paths = dnf_pvf::appearance::numbered_paths(&archive.read(list_path)?)?;
+            let keys =
+                dnf_pvf::skill::command_key_indexes(&archive.read("skill/rdarkeyindex.dat")?)?;
+            let mut checker = self.checker.clone();
+            for index in missing {
+                let path = paths
+                    .get(&u32::try_from(index)?)
+                    .context("skill path missing")?;
+                let source =
+                    dnf_pvf::skill::SkillDocument::parse(&archive.read(&format!("skill/{path}"))?)?;
+                new_commands.insert(
+                    index,
+                    SkillCommandBindings::from_document(&source, 0, &keys, &mut checker)?,
+                );
+            }
+            self.checker = checker;
+        }
+        let mut changed = false;
+        for (&index, skill) in &mut self.skills.skills {
+            let next = level(&index);
+            if skill.level > 0 && next == 0 {
+                skill.set_enabled_for_state(false, &mut self.checker)?;
+                for &handle in &skill.command_bindings.commands {
+                    self.checker.commands[handle].state = 0;
+                }
+                self.inactive_commands
+                    .insert(index, std::mem::take(&mut skill.command_bindings));
+                skill.command_advantage = false;
+                if self.skill_input.pending_skill == Some(index) {
+                    self.skill_input.pending_skill = None;
+                }
+                changed = true;
+            } else if skill.level == 0 && next > 0 {
+                skill.command_bindings = self
+                    .inactive_commands
+                    .remove(&index)
+                    .or_else(|| new_commands.remove(&index))
+                    .context("skill commands missing")?;
+                // 未学状态也可能收到职业允许标记，实际指令必须重新同步。
+                skill.enabled_for_state = false;
+                skill.sync_command_state(&mut self.checker)?;
+                changed = true;
+            }
+            skill.level = next;
+        }
+        if changed {
+            self.skill_input.entries = self
+                .skills
+                .skills
+                .iter()
+                .filter(|(_, skill)| skill.level > 0)
+                .map(|(&index, _)| Some(index))
+                .collect();
+        }
+        Ok(())
     }
     /// 完整刷新同一套技能实例与按键记录，不创建仅用于绘制的状态副本。
     pub fn refresh_availability(&mut self, job: &impl CharacterJob) -> Result<()> {
@@ -245,12 +480,40 @@ impl CharacterRuntime {
         }
         Ok(())
     }
+    /// 原公共状态帧：死亡请求、恢复、HP 延迟同步、MP 延迟同步；城镇运动另由虚拟角色负责。
+    pub fn update_status(
+        &mut self,
+        now_ms: i32,
+        mp: &mut crate::combat::mp::MpState,
+        mp_environment: &mut super::player_skill_environment::PlayerSkillEnvironment,
+    ) -> Result<()> {
+        ensure!(
+            now_ms.wrapping_sub(self.resources.now_ms) >= 0,
+            "character runtime clock moved backwards"
+        );
+        self.resources.now_ms = now_ms;
+        self.update_death_request()?;
+        self.update_regeneration(mp, mp_environment)?;
+        if self.network_identity.is_some()
+            && self.hp.synchronization_started_ms != -1
+            && self.hp.synchronization_started_ms.wrapping_add(1000) < self.elapsed_ms()
+        {
+            self.request_hp(self.hp.value, true)?;
+        }
+        if self.network_identity.is_some() {
+            mp_environment.dead = self.hp.dead;
+            mp.flush(mp_environment)?;
+        }
+        Ok(())
+    }
     /// 公共指令、步行方向及动画完成链使用同一对象时钟；职业技能在本分派之后仲裁。
     pub fn update_common(
         &mut self,
         now_ms: i32,
         held: &BTreeSet<i32>,
         combo_accept_frame: Option<i32>,
+        mp: &mut crate::combat::mp::MpState,
+        mp_environment: &mut super::player_skill_environment::PlayerSkillEnvironment,
     ) -> Result<CommonActionControl> {
         ensure!(
             now_ms.wrapping_sub(self.resources.now_ms) >= 0,
@@ -258,6 +521,7 @@ impl CharacterRuntime {
         );
         self.resources.now_ms = now_ms;
         self.resources.motions.advance(now_ms)?;
+        self.update_status(now_ms, mp, mp_environment)?;
         self.update_damage()?;
         self.checker.update(now_ms, held)?;
         self.resources.input_directions = movement_directions(&self.checker, false);

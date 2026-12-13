@@ -1,0 +1,460 @@
+//! IRDWindow / IRDPopupWindow 的共享实例所有权、活动顺序和延迟关闭池。
+use super::{POPUP_TYPES, catalog::RESIDENT_SIDES};
+use crate::{
+    assets::Assets,
+    font::Font,
+    layout,
+    scene::{ControlId, Scene},
+};
+use anyhow::{Context, Result, ensure};
+use dnf_pvf::ui::{Control, Parameters, TextStyle, parameters::Button};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum WindowKind {
+    Resident(u8),
+    Popup(u16),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct WindowHandle {
+    pub slot: usize,
+    pub generation: u64,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct IRDWindow {
+    pub handle: WindowHandle,
+    pub kind: WindowKind,
+    pub position: [i32; 2],
+    pub visible: bool,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct IRDPopupWindow {
+    pub window: IRDWindow,
+    pub type_id: u16,
+}
+
+pub struct WindowFrame {
+    first: ControlId,
+    position: [i32; 2],
+    size: [i32; 2],
+}
+
+/// 原通用窗口构造所需的样式输入，实例位置与焦点仍由 IRDWindow 管理。
+pub struct FrameStyle<'a> {
+    pub name: &'a str,
+    pub cells: [i32; 2],
+    pub accessory: i32,
+    pub title: &'a str,
+}
+impl WindowFrame {
+    /// 业务子控件构造完毕后归入同一 CNWindow，标题拖动区域沿用原三十六像素画布。
+    pub fn finish(self, scene: &mut Scene, generation: u64, focused: bool) -> Result<()> {
+        let [x, y] = self.position;
+        let [width, height] = self.size;
+        scene.register_window(
+            self.first,
+            generation,
+            [x, y, width, height],
+            [x - 14, y - 21, width, 36],
+            focused,
+        )
+    }
+}
+
+/// 98EC70/98FEC0 类型五共用的主体、标题条和标题附件；尺寸按原十二乘十三单元计算。
+pub fn frame(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    window: &IRDWindow,
+    style: FrameStyle<'_>,
+    focused: bool,
+) -> Result<WindowFrame> {
+    let FrameStyle {
+        name,
+        cells,
+        accessory,
+        title,
+    } = style;
+    let position = window.position;
+    let first = ControlId(scene.document().controls.len());
+    let [x, y] = position;
+    let [columns, rows] = cells;
+    ensure!(columns >= 12 && rows > 0, "invalid native window cells");
+    let width = columns * 12;
+    let height = rows * 13;
+    layout::panel(
+        scene,
+        assets,
+        &format!("{name}:body"),
+        [x - 11, y - 11, width + 22, height + 22],
+        layout::COMMON,
+        0,
+    )?;
+    for (suffix, base, effect) in [("title", 9, false), ("focus", 109, true)] {
+        if effect && !focused {
+            continue;
+        }
+        let add = if effect {
+            layout::additive_image
+        } else {
+            layout::image
+        };
+        add(
+            scene,
+            assets,
+            &format!("{name}:{suffix}:left"),
+            layout::COMMON,
+            base,
+            [x - 14, y - 21],
+        )?;
+        let mut pen = x - 14 + assets.sprite(layout::COMMON, 9)?.canvas[0];
+        for column in 0..columns - 12 {
+            add(
+                scene,
+                assets,
+                &format!("{name}:{suffix}:middle:{column}"),
+                layout::COMMON,
+                if effect { 114 } else { 10 },
+                [pen, y - 21],
+            )?;
+            pen += 12;
+        }
+        add(
+            scene,
+            assets,
+            &format!("{name}:{suffix}:right"),
+            layout::COMMON,
+            if effect { 115 } else { 11 },
+            [pen, y - 21],
+        )?;
+    }
+    layout::image(
+        scene,
+        assets,
+        &format!("{name}:accessory:back"),
+        layout::COMMON,
+        48,
+        [x - 19, y - 23],
+    )?;
+    layout::image(
+        scene,
+        assets,
+        &format!("{name}:accessory:icon"),
+        "interface/newwindowui/titleaccessory.img",
+        accessory,
+        [x - 19, y - 23],
+    )?;
+    layout::styled_text(
+        scene,
+        assets,
+        font,
+        &format!("{name}:title"),
+        title,
+        [x, y - 7],
+        TextStyle {
+            string_id: 0,
+            width: u16::try_from(width)?,
+            alignment: 1,
+            bold: false,
+            outline: false,
+            line_limit: 1,
+            rgba: [255; 4],
+        },
+    )?;
+    let close = match window.kind {
+        WindowKind::Resident(_) => [x + width - 12, y - 5],
+        WindowKind::Popup(_) => [x + width - 10, y - 6],
+    };
+    scene.add_control(
+        Control::new(
+            format!("{name}:close"),
+            close,
+            Parameters::Button(Button {
+                path: layout::COMMON.into(),
+                frames: [42, 43, 44, 45],
+            }),
+        )?,
+        assets,
+    )?;
+    Ok(WindowFrame {
+        first,
+        position,
+        size: [width, height],
+    })
+}
+
+/// 只替换来源标题模板中的一个字符串参数；未知格式明确失败，不改写官方词条。
+pub fn title(assets: &Assets, id: i32, key: &str) -> Result<String> {
+    let source = assets
+        .strings
+        .get(&id)
+        .context("window title string missing")?;
+    ensure!(
+        source.matches("%s").count() == 1,
+        "unsupported window title format"
+    );
+    Ok(source.replacen("%s", key, 1))
+}
+
+/// 原父容器顺序：+F8 位于常驻容器 +6C 之前，+FC、+100 分别在其后。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum WindowLayer {
+    Popup0,
+    Resident,
+    Popup1,
+    Popup2,
+}
+impl WindowKind {
+    /// 95127B 的两个边界属于工厂分组，不把焦点优先级当作全局绘制层级。
+    pub fn layer(self) -> WindowLayer {
+        match self {
+            Self::Resident(_) => WindowLayer::Resident,
+            Self::Popup(0..=16) => WindowLayer::Popup0,
+            Self::Popup(17..=27) => WindowLayer::Popup1,
+            Self::Popup(_) => WindowLayer::Popup2,
+        }
+    }
+    /// 9512A6 排除三种说明弹窗的自动焦点；显示说明不能取消正在编辑的业务窗口焦点。
+    pub fn takes_focus_on_open(self) -> bool {
+        !matches!(self, Self::Popup(33 | 42 | 119))
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct CNRDInterfaceManager {
+    instances: Vec<IRDWindow>,
+    layers: BTreeMap<WindowLayer, Vec<WindowHandle>>,
+    resident_sides: [Option<WindowHandle>; 2],
+    #[serde(serialize_with = "serialize_pool")]
+    pool: BTreeMap<WindowKind, Vec<usize>>,
+    pending_close: Vec<WindowHandle>,
+    focus: Option<WindowHandle>,
+    waiting: bool,
+    gameplay_focus_kept: bool,
+}
+/// JSON 使用原窗口类型与槽数组的成对记录，不把带编号的枚举强制改写成字符串键。
+fn serialize_pool<S: serde::Serializer>(
+    pool: &BTreeMap<WindowKind, Vec<usize>>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    pool.iter().collect::<Vec<_>>().serialize(serializer)
+}
+#[allow(non_snake_case)]
+impl CNRDInterfaceManager {
+    /// 访问稳定代际句柄；回收到池并重新打开之后，旧句柄不能作用于新窗口。
+    pub fn window(&self, handle: WindowHandle) -> Result<&IRDWindow> {
+        self.instances
+            .get(handle.slot)
+            .filter(|window| window.handle == handle && window.visible)
+            .context("window handle is closed or stale")
+    }
+    /// 按 951100 的同类容量复用池；常驻窗口按原构造参数占据两个互斥侧槽。
+    pub fn open(&mut self, kind: WindowKind, position: [i32; 2]) -> Result<WindowHandle> {
+        let capacity = match kind {
+            WindowKind::Resident(id) => {
+                let side = RESIDENT_SIDES
+                    .get(id as usize)
+                    .copied()
+                    .flatten()
+                    .context("resident side not established for this version")?;
+                if let Some(handle) = self.resident_sides[side] {
+                    self.close_now(handle);
+                }
+                1
+            }
+            WindowKind::Popup(id) => {
+                let info = POPUP_TYPES
+                    .get(id as usize)
+                    .context("popup type outside fixed version")?;
+                ensure!(info.class_name.is_some(), "empty popup factory branch");
+                info.capacity
+            }
+        };
+        let active: Vec<_> = self
+            .visible()
+            .filter(|window| window.kind == kind)
+            .map(|window| window.handle)
+            .collect();
+        if active.len() >= capacity {
+            self.close_now(active[0]);
+        }
+        let slot = if let Some(slot) = self.pool.get_mut(&kind).and_then(|slots| slots.pop()) {
+            slot
+        } else {
+            let slot = self.instances.len();
+            self.instances.push(IRDWindow {
+                handle: WindowHandle {
+                    slot,
+                    generation: 0,
+                },
+                kind,
+                position,
+                visible: false,
+            });
+            slot
+        };
+        let window = &mut self.instances[slot];
+        window.handle.generation = window
+            .handle
+            .generation
+            .checked_add(1)
+            .context("window generation overflow")?;
+        window.position = position;
+        window.visible = true;
+        let handle = window.handle;
+        self.layers.entry(kind.layer()).or_default().push(handle);
+        if let WindowKind::Resident(id) = kind {
+            self.resident_sides[RESIDENT_SIDES[id as usize].unwrap()] = Some(handle);
+        }
+        if kind.takes_focus_on_open() {
+            self.focus(handle)?;
+        }
+        Ok(handle)
+    }
+    /// 94DE10/94DE50 只改变业务焦点字段；不能因此把窗口移到另一个父容器。
+    pub fn focus(&mut self, handle: WindowHandle) -> Result<()> {
+        self.window(handle)?;
+        self.focus = Some(handle);
+        Ok(())
+    }
+    /// BC9AA1 在 CNWindow 本体命中时移到当前父容器末尾，层间次序保持不变。
+    pub fn raise(&mut self, handle: WindowHandle) -> Result<()> {
+        let layer = self.window(handle)?.kind.layer();
+        let order = self
+            .layers
+            .get_mut(&layer)
+            .context("active window has no parent container")?;
+        order.retain(|other| *other != handle);
+        order.push(handle);
+        Ok(())
+    }
+    /// 查询公共标题焦点；高层说明框显示时，下层业务窗口仍可保持标题激活状态。
+    pub fn focused(&self, handle: WindowHandle) -> bool {
+        self.focus == Some(handle)
+    }
+    /// 常驻窗口依 94DEE0 立即卸载；弹窗依 951000 延迟至 proc 回收。
+    pub fn close(&mut self, handle: WindowHandle) -> Result<()> {
+        match self.window(handle)?.kind {
+            WindowKind::Resident(_) => self.close_now(handle),
+            WindowKind::Popup(_) => {
+                if !self.pending_close.contains(&handle) {
+                    self.pending_close.push(handle);
+                }
+            }
+        }
+        Ok(())
+    }
+    /// 对应 951000 的 BF 全类型分支；HUD 不属于此弹窗集合。
+    pub fn close_popup_type(&mut self, type_id: u16) -> Result<()> {
+        ensure!(type_id <= 191, "popup type outside fixed version");
+        let handles: Vec<_> = self
+            .visible()
+            .filter(
+                |window| matches!(window.kind,WindowKind::Popup(id) if type_id==191||id==type_id),
+            )
+            .map(|window| window.handle)
+            .collect();
+        for handle in handles {
+            self.close(handle)?;
+        }
+        Ok(())
+    }
+    /// 统一关闭当前业务窗口，保留常驻 HUD，并复用各类别原有的卸载时机。
+    pub fn close_all(&mut self) -> Result<()> {
+        let handles: Vec<_> = self.visible().map(|window| window.handle).collect();
+        for handle in handles {
+            self.close(handle)?;
+        }
+        Ok(())
+    }
+    /// 所有卸载路径共同清理容器、侧槽、排队记录和焦点，完成后才能进入同类池。
+    fn close_now(&mut self, handle: WindowHandle) {
+        let Some(window) = self
+            .instances
+            .get_mut(handle.slot)
+            .filter(|window| window.handle == handle && window.visible)
+        else {
+            return;
+        };
+        let kind = window.kind;
+        window.visible = false;
+        self.layers
+            .entry(kind.layer())
+            .or_default()
+            .retain(|other| *other != handle);
+        self.pending_close.retain(|other| *other != handle);
+        self.pool.entry(kind).or_default().push(handle.slot);
+        if let WindowKind::Resident(id) = kind {
+            self.resident_sides[RESIDENT_SIDES[id as usize].unwrap()] = None;
+        }
+        if self.focus == Some(handle)
+            || (matches!(kind, WindowKind::Resident(_))
+                && self.focus.is_some_and(|focused| {
+                    matches!(self.instances[focused.slot].kind, WindowKind::Resident(_))
+                }))
+        {
+            self.focus = None;
+        }
+    }
+    /// 对应管理器延迟回收阶段；不在控件遍历期间释放弹窗业务所有者。
+    pub fn proc(&mut self) {
+        for handle in std::mem::take(&mut self.pending_close) {
+            self.close_now(handle);
+        }
+    }
+    /// 按类型查找活动实例；同类多实例仍保持其原父容器中的顺序。
+    pub fn find(&self, kind: WindowKind) -> Option<WindowHandle> {
+        self.layers
+            .get(&kind.layer())?
+            .iter()
+            .rev()
+            .copied()
+            .find(|handle| self.instances[handle.slot].kind == kind)
+    }
+    /// 固定父容器顺序内按子链绘制，与反向鼠标命中共用此顺序。
+    pub fn visible(&self) -> impl DoubleEndedIterator<Item = &IRDWindow> {
+        self.layers
+            .values()
+            .flat_map(|order| order.iter())
+            .map(|handle| &self.instances[handle.slot])
+    }
+    /// 按 A6A21F 的 2、1、0 容器顺序反向分发弹窗虚表 +18；处理后停止传播。
+    pub fn dispatch_escape(&self, mut handler: impl FnMut(&IRDWindow) -> bool) -> bool {
+        self.visible()
+            .rev()
+            .filter(|window| matches!(window.kind, WindowKind::Popup(_)))
+            .any(&mut handler)
+    }
+    /// 当前绘制顺序的末端仅用于查询，不作为 Esc 的统一关闭策略。
+    pub fn top(&self) -> Option<WindowHandle> {
+        self.visible().next_back().map(|window| window.handle)
+    }
+    /// 保存公共移动结果，所有后续子控件使用相同窗口原点。
+    pub fn move_window(&mut self, handle: WindowHandle, position: [i32; 2]) -> Result<()> {
+        self.window(handle)?;
+        self.instances[handle.slot].position = position;
+        Ok(())
+    }
+    /// 原日志名 setWaiting；等待与业务窗口焦点、绘制次序独立。
+    pub fn setWaiting(&mut self) {
+        self.waiting = true;
+    }
+    /// 原日志名 releaseWaiting；等待结束不改变窗口所属容器。
+    pub fn releaseWaiting(&mut self) {
+        self.waiting = false;
+    }
+    /// 94E600 禁用角色输入和聊天输入入口，不能据此禁用正在操作的业务窗口。
+    pub fn keepFocus(&mut self) {
+        self.gameplay_focus_kept = true;
+    }
+    /// 94E660 恢复角色及聊天入口；不关闭当前业务窗口。
+    pub fn releaseFocus(&mut self) {
+        self.gameplay_focus_kept = false;
+    }
+    /// 角色控制端使用独立输入门，界面控件仍由各自可见性、可用性和模态策略管理。
+    pub fn accepts_gameplay_input(&self) -> bool {
+        !self.waiting && !self.gameplay_focus_kept
+    }
+}

@@ -75,6 +75,9 @@ enum Operation {
         value: i32,
         reset_synchronization: bool,
     },
+    Flush {
+        now_ms: i32,
+    },
 }
 #[derive(Deserialize)]
 struct Case {
@@ -93,6 +96,7 @@ fn main() -> Result<()> {
             match operation {
                 Operation::Request{value,immediate}=>{case.state.request(value,immediate,&mut case.environment)?;},
                 Operation::Assign{value,reset_synchronization}=>{case.state.assign(value,reset_synchronization,&mut case.environment);},
+                Operation::Flush{now_ms}=>{case.environment.actor_elapsed_ms=now_ms;case.state.flush(&mut case.environment)?;},
             }
             trace.push(serde_json::json!({"state":case.state,"calls":std::mem::take(&mut case.environment.calls)}));
         }

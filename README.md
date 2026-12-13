@@ -6,7 +6,7 @@
 
 ## 配置与构建
 
-需要 Rust/Cargo 与 Python 3.11 或更新版本。本次使用 Rust 1.97.1、Cargo 1.97.1、Python 3.13.17 验证，Rust 最低支持版本未单独验证。用 `python tools/configure_sources.py --client 本机Citris-60目录` 登记原客户端安装位置。当前使用的 9 份参考服务端文件已按原版本清单逐字节保存在 `references/Citris60-Server`，默认无需另装服务端；完整服务端调研仍须取得完整来源。也可通过 `--server` 指定另一份参考目录。运行时与验证工具只读来源，NPK 素材维护通过仓库内独立 skill 执行并单独记录版本，不将整个来源 NPK 复制进项目。
+需要 Rust/Cargo 与 Python 3.11 或更新版本。本次使用 Rust 1.97.1、Cargo 1.97.1、Python 3.13.17 验证，Rust 最低支持版本未单独验证。用 `python tools/configure_sources.py --client 本机Citris-60目录` 登记原客户端安装位置。当前使用的参考服务端文件已按原版本清单逐字节保存在 `references/Citris60-Server`，默认无需另装服务端；完整服务端调研仍须取得完整来源。也可通过 `--server` 指定另一份参考目录。运行时与验证工具只读来源，NPK 素材维护通过仓库内独立 skill 执行并单独记录版本，不将整个来源 NPK 复制进项目。
 
 ```text
 cargo build --workspace --locked
@@ -115,13 +115,17 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 - `DNF：打击反馈测试（本地）`：打开两个真实初始鬼剑士，控制其中一个攻击另一个，验证普攻、上挑、命中停顿、硬直、浮空、落地反弹和倒地起身。无需服务端，不读取或改写账号角色。
 - `DNF：基础动作测试（本地）`：直接打开可操作的初始鬼剑士，无需启动服务端。用于本轮六项操作验证，不读取或改写账号角色；地图沿用赛利亚房间，正式城镇仍走城镇对象。
-- `DNF：客户端 + 服务端`：点击绿色启动按钮或按 `F5`，先构建两端并启动服务端；收到实际监听成功的输出后，再打开客户端窗口。
+- `DNF：客户端 + 服务端`：点击绿色启动按钮或按 `F5`，先构建两端并启动服务端；收到实际监听成功的输出后，再打开客户端登录页。
 - `DNF：客户端`：连接已经运行的服务端，单独启动客户端窗口。
 - `DNF：服务端`：单独启动服务端，日志显示在本次启动的集成终端。
 
 五项配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
 
-联合启动由 `tools/start_dnf.ps1` 等待本次 Rust 服务端的真实 `listening` 输出，再把实际监听地址传给客户端；服务端启动失败时不会打开客户端。关闭客户端后会清理本次创建的服务端，不接管或关闭之前已经存在的实例。修改共享代码并重新构建前应先停止仍在运行的启动会话。
+“DNF：服务端”和“DNF：客户端 + 服务端”在构建成功后通过 `tools/start_dnf.ps1 -RestartServer` 重启本工作区的调试服务。脚本从 `dnf-server --print-default-listen` 读取默认地址，当前为 `127.0.0.1:18002`。只有指定回环地址和端口的监听进程路径与本工作区 `target/debug/dnf-server.exe` 一致时才会结束旧进程，已有连接随之断开。其他程序或其他目录的同名服务占用端口时启动失败，原进程保留。仅启动客户端不会重启服务端。
+
+联合启动等待本次 Rust 服务端的 `listening` 输出，再把实际监听地址传给客户端。服务端启动失败时不会打开客户端。关闭客户端后会清理本次创建的服务端。直接使用 `cargo run -p dnf-server` 仍遵循普通端口绑定行为。
+
+更新角色同步协议后需重新构建并重启服务端；单独启动 `DNF：客户端` 会继续连接当前端口上的已有实例。旧服务端缺少角色详情通知时，客户端会显示既有连接提示，控制台会记录需要更新并重启服务端的诊断。
 
 基础动作测试按键：方向键移动；快速双击并按住左/右方向键奔跑；`C` 跳跃；`X` 普通攻击，连续按可接段；空中 `X` 跳跃攻击；`Z` 上挑；奔跑中 `X` 冲刺攻击。`F2` 重建测试角色并恢复初始位置、MP 和冷却；`Esc` 退出。失焦会清除按住状态。界面不加入自定义说明文字。
 
@@ -133,7 +137,7 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 ## 目录
 
-角色选择与创建入口已接入真实 Rust 角色服务，首期仅创建鬼剑士，其他职业置灰，“选择频道”保留并禁用。已准备 UI 素材后，执行 `python tools/character_resources.py` 和 `python tools/town_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`；开发账号默认 `test/test`。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。NPC、玩家移动、HUD、教学关卡及组队同步未实现。
+角色选择与创建入口已接入真实 Rust 角色服务，首期仅创建鬼剑士，其他职业置灰，“选择频道”保留并禁用。已准备 UI 素材后，执行 `python tools/character_resources.py`、`python tools/town_resources.py` 和 `python tools/game_ui_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。NPC、教学关卡及组队同步未实现。
 
 重写项目默认使用独立的 `127.0.0.1:18002`，避开原启动器的 `17002`。角色页及消息弹窗读取 Citris 原始中文编号资源，频道推荐资料缺失时保持空提示；来源、消息窗口公共绘制链和按钮反馈验证见[消息弹窗与启动连接](docs/resources/message-dialog.md)。
 

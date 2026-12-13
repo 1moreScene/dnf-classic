@@ -4,9 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+rustls.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 anyhow.workspace = true
 dnf-protocol = { path = "../protocol" }
 dnf-pvf = { path = "../pvf" }
+dnf-game = { path = "../game" }
 rusqlite = { version = "=0.32.1", features = ["bundled"] }
 pbkdf2 = { version = "=0.12.2", features = ["simple"] }
 rand = "=0.9.2"

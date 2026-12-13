@@ -27,6 +27,14 @@ pub trait MpEnvironment {
     fn send_mp(&mut self, value: i32) -> Result<()>;
 }
 impl MpState {
+    /// 原角色入场初始化使用当前最大 MP，和技能运行时共用同一组同步及减少保护初值。
+    pub fn initialized(maximum_mp: i32) -> Self {
+        Self {
+            value: maximum_mp,
+            synchronization_started_ms: -1,
+            decrease_block_limit_ms: 0,
+        }
+    }
     /// 原两个入口都重复检查此门，阻止时间限制内的减少而允许相同值与增加。
     fn decrease_blocked(&self, value: i32, environment: &mut impl MpEnvironment) -> bool {
         environment.decrease_timer_active()
@@ -73,5 +81,14 @@ impl MpState {
             self.synchronization_started_ms = environment.actor_elapsed_ms();
         }
         Ok(self.assign(value, false, environment))
+    }
+    /// 原 4CBD70 的 +1E80 检查：严格超过首次修改后一千毫秒，才经同一请求入口立即通知。
+    pub fn flush(&mut self, environment: &mut impl MpEnvironment) -> Result<bool> {
+        if self.synchronization_started_ms != -1
+            && self.synchronization_started_ms.wrapping_add(1000) < environment.actor_elapsed_ms()
+        {
+            return self.request(self.value, true, environment);
+        }
+        Ok(false)
     }
 }

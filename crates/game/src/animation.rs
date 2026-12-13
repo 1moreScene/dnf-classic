@@ -11,6 +11,8 @@ pub struct AnimationFrame {
     pub loop_target: Option<usize>,
     pub loop_repetitions: i32,
     pub flag: Option<i16>,
+    #[serde(default)]
+    pub damage_type: Option<i16>,
     pub attack_boxes: Vec<[i32; 6]>,
     pub damage_boxes: Vec<[i32; 6]>,
 }
@@ -36,6 +38,7 @@ impl AnimationClip {
                 loop_target: None,
                 loop_repetitions: -1,
                 flag: None,
+                damage_type: None,
                 attack_boxes: Vec::new(),
                 damage_boxes: Vec::new(),
             };
@@ -49,6 +52,7 @@ impl AnimationClip {
             for parameter in &frame.parameters {
                 match (parameter.code, &parameter.value) {
                     (12, Value::Int(value)) => result.delay_ms = *value,
+                    (13, Value::Short(value)) => result.damage_type = Some(*value),
                     (23, Value::Int(value)) => result.flag = Some(*value as i16),
                     (25, Value::Empty) => loop_start = Some(frames.len()),
                     (26, Value::Short(value)) => {

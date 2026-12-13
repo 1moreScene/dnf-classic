@@ -1,0 +1,424 @@
+{
+  "records": [
+    {
+      "evidence_id": "ev_e140dc5f3e0e1b041a0616cc4b635c20922dd7ded34898f89d743fa509c400de",
+      "evidence_format": 2,
+      "subject": {
+        "identity": {
+          "kind": "file",
+          "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+          "selection": null,
+          "format": "pe",
+          "architecture": "x86"
+        },
+        "name": "DNF.exe",
+        "local_path": "D:\\vscode\\dnf-classic\\raw-exe\\DNF.exe"
+      },
+      "provider": {
+        "id": "ghidra",
+        "name": "Ghidra",
+        "version": "12.2"
+      },
+      "analysis_profile": {
+        "provider": {
+          "id": "ghidra",
+          "name": "Ghidra",
+          "version": "12.2"
+        },
+        "parameters": {
+          "target_kind": "executable",
+          "target_format": "pe",
+          "executable_role": "application",
+          "managed": false,
+          "native_aot_metadata": {
+            "source_bytes": 134217728,
+            "base_work_units": 67108864,
+            "work_units_per_source_byte": 8,
+            "working_memory_bytes": 67108864,
+            "report_bytes": 4194304
+          },
+          "architecture": "x86",
+          "available_architectures": [
+            "x86"
+          ],
+          "import_mode": "ephemeral-source-immutable",
+          "producer": {
+            "rea_version": "7.1.0",
+            "sources_sha256": "b33812c079d06fe8f5f4901deb259f000692ee1dc663baab08ba620ac85977ab"
+          },
+          "annotation_policy": "atomic-function-entry-metadata",
+          "loader_relocation_semantics": "read-only-relocation-limitations",
+          "no_return_repair": "disabled-windows-p0",
+          "process_launch": "official-headless-script",
+          "decompiler_jump_loads": true,
+          "loader": "auto-from-header",
+          "language_id": "auto-from-header",
+          "compiler_spec_id": "auto-default",
+          "analyzer_preset": "ghidra-default",
+          "function_coordinate_context": {
+            "kind": "native-function-coordinate-context-v1",
+            "selected_image": null,
+            "mapping_sha256": "55a7964dc0bcdf067484a281c658e6ca8457a49405e0ea9dbd080366ee4c3198"
+          }
+        },
+        "digest": "5b9e269e6b1b5342fb16db01edb3075de8b0d688d833ced8583a91441a584b92"
+      },
+      "predicate_type": "rea.analysis",
+      "operation": "procedure_pseudo_code",
+      "parameters": {
+        "procedure": "0xac29d0"
+      },
+      "raw_result": null,
+      "normalized_result": "\r\nvoid FUN_00ac29d0(void)\r\n\r\n{\r\n  int iVar1;\r\n  undefined4 uVar2;\r\n  undefined4 *puVar3;\r\n  int in_ECX;\r\n  void *local_10;\r\n  undefined1 *puStack_c;\r\n  undefined4 local_8;\r\n  \r\n  local_8 = 0xffffffff;\r\n  puStack_c = &LAB_00ce6ee8;\r\n  local_10 = ExceptionList;\r\n  ExceptionList = &local_10;\r\n  iVar1 = FUN_00401e80(0x70);\r\n  local_8 = 0;\r\n  if (iVar1 == 0) {\r\n    iVar1 = 0;\r\n  }\r\n  else {\r\n    iVar1 = FUN_00551590();\r\n  }\r\n  *(int *)(in_ECX + 4) = iVar1;\r\n  *(undefined4 *)(iVar1 + 0x1c) = 0x280;\r\n  *(undefined4 *)(iVar1 + 0x20) = 0x1e0;\r\n  *(int *)(*(int *)(in_ECX + 4) + 0x44) = in_ECX;\r\n  local_8 = 0xffffffff;\r\n  (**(code **)(**(int **)(in_ECX + 4) + 0x10))(0);\r\n  uVar2 = (**(code **)(*DAT_0108c65c + 0x10))(u_login_img_00ec151c);\r\n  *(undefined4 *)(in_ECX + 8) = uVar2;\r\n  iVar1 = FUN_00401e80(0xc4);\r\n  local_8 = 1;\r\n  if (iVar1 == 0) {\r\n    uVar2 = 0;\r\n  }\r\n  else {\r\n    uVar2 = FUN_005847c0(*(undefined4 *)(in_ECX + 8),6,7,8,0xffffffff,0,0);\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 *)(in_ECX + 0x14) = uVar2;\r\n  FUN_00bc9630(0x107,0x12a);\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0x14));\r\n  iVar1 = FUN_00401e80(0xc4);\r\n  local_8 = 2;\r\n  if (iVar1 == 0) {\r\n    uVar2 = 0;\r\n  }\r\n  else {\r\n    uVar2 = FUN_005847c0(*(undefined4 *)(in_ECX + 8),9,10,0xb,0xffffffff,0,0);\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 *)(in_ECX + 0x18) = uVar2;\r\n  FUN_00bc9630(0x144,0x12a);\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0x18));\r\n  iVar1 = FUN_00401e80(200);\r\n  local_8 = 3;\r\n  if (iVar1 == 0) {\r\n    uVar2 = 0;\r\n  }\r\n  else {\r\n    uVar2 = FUN_009671b0(*(undefined4 *)(in_ECX + 8),0xf,0x11,0x11,0x10,0,0);\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 *)(in_ECX + 0x1c) = uVar2;\r\n  FUN_00bc9630(0x140,0xce);\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0x1c));\r\n  iVar1 = FUN_00401e80(200);\r\n  local_8 = 4;\r\n  if (iVar1 == 0) {\r\n    uVar2 = 0;\r\n  }\r\n  else {\r\n    uVar2 = FUN_009671b0(*(undefined4 *)(in_ECX + 8),0xc,0xd,0xd,0xe,0,0);\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 *)(in_ECX + 0x20) = uVar2;\r\n  FUN_00bc9630(0xcd,0xce);\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0x20));\r\n  iVar1 = FUN_00401e80(0x70);\r\n  local_8 = 5;\r\n  if (iVar1 == 0) {\r\n    uVar2 = 0;\r\n  }\r\n  else {\r\n    uVar2 = FUN_00551590();\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 *)(in_ECX + 0x24) = uVar2;\r\n  FUN_00bc9630(0x17e,0xfb);\r\n  iVar1 = *(int *)(in_ECX + 0x24);\r\n  *(undefined4 *)(iVar1 + 0x1c) = 0xc;\r\n  *(undefined4 *)(iVar1 + 0x20) = 0xc;\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0x24));\r\n  *(undefined1 *)(in_ECX + 0x58) = 0;\r\n  iVar1 = FUN_00401e80(0x128);\r\n  local_8 = 6;\r\n  if (iVar1 == 0) {\r\n    uVar2 = 0;\r\n  }\r\n  else {\r\n    uVar2 = FUN_00985320(0xc,0xb7);\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 *)(in_ECX + 0xc) = uVar2;\r\n  puVar3 = (undefined4 *)FUN_00401e80(0x238);\r\n  local_8 = 7;\r\n  if (puVar3 == (undefined4 *)0x0) {\r\n    puVar3 = (undefined4 *)0x0;\r\n  }\r\n  else {\r\n    FUN_00985320(0x24,0xb7);\r\n    *puVar3 = &PTR_FUN_00ec14dc;\r\n    puVar3[0x4b] = 0;\r\n    puVar3[0x4c] = 0;\r\n    puVar3[0x4d] = 0;\r\n  }\r\n  local_8 = 0xffffffff;\r\n  *(undefined4 **)(in_ECX + 0x10) = puVar3;\r\n  FUN_00bc9630(0xec,0xfd);\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0xc));\r\n  FUN_00bc9630(0xec,0x113);\r\n  FUN_00bc9870(*(undefined4 *)(in_ECX + 0x10));\r\n  *(undefined1 *)(in_ECX + 0xbd) = 0;\r\n  FUN_00ac2860();\r\n  ExceptionList = local_10;\r\n  return;\r\n}\r\n\r\n",
+      "confidence": "observed",
+      "authority": "shipped-artifact",
+      "environment": null,
+      "limitations": [
+        "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+        "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+        "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+      ],
+      "relationship_coverage": null,
+      "locations": [],
+      "evidence_links": [
+        "ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e"
+      ],
+      "provider_selection": {
+        "selection_source": "auto-single-candidate",
+        "candidates": [
+          {
+            "provider": {
+              "id": "ghidra",
+              "name": "Ghidra",
+              "version": "12.2"
+            },
+            "selected": true,
+            "availability": "available",
+            "target_support": "supported",
+            "rejection_codes": []
+          },
+          {
+            "provider": {
+              "id": "hopper",
+              "name": "Hopper Disassembler",
+              "version": null
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "supported",
+            "rejection_codes": [
+              "unsupported_host"
+            ]
+          },
+          {
+            "provider": {
+              "id": "ida",
+              "name": "IDA MCP adapter",
+              "version": "1"
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "supported",
+            "rejection_codes": [
+              "not_configured"
+            ]
+          },
+          {
+            "provider": {
+              "id": "kuna",
+              "name": "Kuna",
+              "version": null
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "unsupported",
+            "rejection_codes": [
+              "unsupported_host",
+              "architecture_unsupported"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev_d2c118f841792d115892293b04e54ef85ca0edd7ddcd4a084c59dc077f4afaf3",
+      "evidence_format": 2,
+      "subject": {
+        "identity": {
+          "kind": "file",
+          "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+          "selection": null,
+          "format": "pe",
+          "architecture": "x86"
+        },
+        "name": "DNF.exe",
+        "local_path": "D:\\vscode\\dnf-classic\\raw-exe\\DNF.exe"
+      },
+      "provider": {
+        "id": "ghidra",
+        "name": "Ghidra",
+        "version": "12.2"
+      },
+      "analysis_profile": {
+        "provider": {
+          "id": "ghidra",
+          "name": "Ghidra",
+          "version": "12.2"
+        },
+        "parameters": {
+          "target_kind": "executable",
+          "target_format": "pe",
+          "executable_role": "application",
+          "managed": false,
+          "native_aot_metadata": {
+            "source_bytes": 134217728,
+            "base_work_units": 67108864,
+            "work_units_per_source_byte": 8,
+            "working_memory_bytes": 67108864,
+            "report_bytes": 4194304
+          },
+          "architecture": "x86",
+          "available_architectures": [
+            "x86"
+          ],
+          "import_mode": "ephemeral-source-immutable",
+          "producer": {
+            "rea_version": "7.1.0",
+            "sources_sha256": "b33812c079d06fe8f5f4901deb259f000692ee1dc663baab08ba620ac85977ab"
+          },
+          "annotation_policy": "atomic-function-entry-metadata",
+          "loader_relocation_semantics": "read-only-relocation-limitations",
+          "no_return_repair": "disabled-windows-p0",
+          "process_launch": "official-headless-script",
+          "decompiler_jump_loads": true,
+          "loader": "auto-from-header",
+          "language_id": "auto-from-header",
+          "compiler_spec_id": "auto-default",
+          "analyzer_preset": "ghidra-default",
+          "function_coordinate_context": {
+            "kind": "native-function-coordinate-context-v1",
+            "selected_image": null,
+            "mapping_sha256": "55a7964dc0bcdf067484a281c658e6ca8457a49405e0ea9dbd080366ee4c3198"
+          }
+        },
+        "digest": "5b9e269e6b1b5342fb16db01edb3075de8b0d688d833ced8583a91441a584b92"
+      },
+      "predicate_type": "rea.analysis",
+      "operation": "procedure_pseudo_code",
+      "parameters": {
+        "procedure": "0xac2ce0"
+      },
+      "raw_result": null,
+      "normalized_result": "\r\nvoid FUN_00ac2ce0(void)\r\n\r\n{\r\n  char cVar1;\r\n  undefined4 uVar2;\r\n  undefined4 uVar3;\r\n  int iVar4;\r\n  char *pcVar5;\r\n  char *pcVar6;\r\n  wchar_t *_Str;\r\n  long lVar7;\r\n  undefined1 local_20 [12];\r\n  int local_14;\r\n  void *local_10;\r\n  undefined1 *puStack_c;\r\n  undefined4 local_8;\r\n  \r\n  local_8 = 0xffffffff;\r\n  puStack_c = &LAB_00ce6f02;\r\n  local_10 = ExceptionList;\r\n  ExceptionList = &local_10;\r\n  uVar2 = FUN_00ba2cd0();\r\n  uVar3 = FUN_00ba3840();\r\n  iVar4 = FUN_00c5abcd(uVar2);\r\n  if ((iVar4 != 0) && (iVar4 = FUN_00c5abcd(uVar3), iVar4 != 0)) {\r\n    FUN_00b313c0(uVar2);\r\n    FUN_00ac27f0();\r\n    FUN_0043a310();\r\n    pcVar5 = (char *)FUN_00b71110(uVar3);\r\n    iVar4 = 0;\r\n    pcVar6 = pcVar5;\r\n    do {\r\n      cVar1 = *pcVar6;\r\n      pcVar6 = pcVar6 + 1;\r\n    } while (cVar1 != '\\0');\r\n    if (0 < (int)pcVar6 - (int)(pcVar5 + 1)) {\r\n      do {\r\n        local_14 = (int)pcVar5[iVar4];\r\n        FUN_00402320(&local_14);\r\n        local_8 = 0;\r\n        FUN_00476490(local_20);\r\n        local_8 = 1;\r\n        FUN_00bd4970(local_20);\r\n        local_8 = 0xffffffff;\r\n        FUN_00bd4fc0();\r\n        iVar4 = iVar4 + 1;\r\n        pcVar6 = pcVar5;\r\n        do {\r\n          cVar1 = *pcVar6;\r\n          pcVar6 = pcVar6 + 1;\r\n        } while (cVar1 != '\\0');\r\n      } while (iVar4 < (int)pcVar6 - (int)(pcVar5 + 1));\r\n    }\r\n    FUN_00ba2de0();\r\n    *(undefined4 *)(DAT_0108c6f0 + 0x195c) = 0xff;\r\n    _Str = (wchar_t *)FUN_00b30c10();\r\n    lVar7 = __wtol(_Str);\r\n    if (lVar7 < 10) {\r\n      FUN_00445410(5);\r\n      ExceptionList = local_10;\r\n      return;\r\n    }\r\n    FUN_00445410(0);\r\n    FUN_00442680(DAT_0108bdd8 + 0x188);\r\n  }\r\n  ExceptionList = local_10;\r\n  return;\r\n}\r\n\r\n",
+      "confidence": "observed",
+      "authority": "shipped-artifact",
+      "environment": null,
+      "limitations": [
+        "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+        "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+        "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+      ],
+      "relationship_coverage": null,
+      "locations": [],
+      "evidence_links": [
+        "ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e"
+      ],
+      "provider_selection": {
+        "selection_source": "auto-single-candidate",
+        "candidates": [
+          {
+            "provider": {
+              "id": "ghidra",
+              "name": "Ghidra",
+              "version": "12.2"
+            },
+            "selected": true,
+            "availability": "available",
+            "target_support": "supported",
+            "rejection_codes": []
+          },
+          {
+            "provider": {
+              "id": "hopper",
+              "name": "Hopper Disassembler",
+              "version": null
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "supported",
+            "rejection_codes": [
+              "unsupported_host"
+            ]
+          },
+          {
+            "provider": {
+              "id": "ida",
+              "name": "IDA MCP adapter",
+              "version": "1"
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "supported",
+            "rejection_codes": [
+              "not_configured"
+            ]
+          },
+          {
+            "provider": {
+              "id": "kuna",
+              "name": "Kuna",
+              "version": null
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "unsupported",
+            "rejection_codes": [
+              "unsupported_host",
+              "architecture_unsupported"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev_c6155b26f153461595464c8ca0e35bd273829186b440e71683a4e1d1be9a7386",
+      "evidence_format": 2,
+      "subject": {
+        "identity": {
+          "kind": "file",
+          "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+          "selection": null,
+          "format": "pe",
+          "architecture": "x86"
+        },
+        "name": "DNF.exe",
+        "local_path": "D:\\vscode\\dnf-classic\\raw-exe\\DNF.exe"
+      },
+      "provider": {
+        "id": "ghidra",
+        "name": "Ghidra",
+        "version": "12.2"
+      },
+      "analysis_profile": {
+        "provider": {
+          "id": "ghidra",
+          "name": "Ghidra",
+          "version": "12.2"
+        },
+        "parameters": {
+          "target_kind": "executable",
+          "target_format": "pe",
+          "executable_role": "application",
+          "managed": false,
+          "native_aot_metadata": {
+            "source_bytes": 134217728,
+            "base_work_units": 67108864,
+            "work_units_per_source_byte": 8,
+            "working_memory_bytes": 67108864,
+            "report_bytes": 4194304
+          },
+          "architecture": "x86",
+          "available_architectures": [
+            "x86"
+          ],
+          "import_mode": "ephemeral-source-immutable",
+          "producer": {
+            "rea_version": "7.1.0",
+            "sources_sha256": "b33812c079d06fe8f5f4901deb259f000692ee1dc663baab08ba620ac85977ab"
+          },
+          "annotation_policy": "atomic-function-entry-metadata",
+          "loader_relocation_semantics": "read-only-relocation-limitations",
+          "no_return_repair": "disabled-windows-p0",
+          "process_launch": "official-headless-script",
+          "decompiler_jump_loads": true,
+          "loader": "auto-from-header",
+          "language_id": "auto-from-header",
+          "compiler_spec_id": "auto-default",
+          "analyzer_preset": "ghidra-default",
+          "function_coordinate_context": {
+            "kind": "native-function-coordinate-context-v1",
+            "selected_image": null,
+            "mapping_sha256": "55a7964dc0bcdf067484a281c658e6ca8457a49405e0ea9dbd080366ee4c3198"
+          }
+        },
+        "digest": "5b9e269e6b1b5342fb16db01edb3075de8b0d688d833ced8583a91441a584b92"
+      },
+      "predicate_type": "rea.analysis",
+      "operation": "procedure_pseudo_code",
+      "parameters": {
+        "procedure": "0xac32c0"
+      },
+      "raw_result": null,
+      "normalized_result": "\r\nvoid FUN_00ac3260(void)\r\n\r\n{\r\n  int iVar1;\r\n  char cVar2;\r\n  int iVar3;\r\n  int iVar4;\r\n  int iVar5;\r\n  int in_ECX;\r\n  \r\n  if (*(char *)(*(int *)(in_ECX + 4) + 0x10) == '\\0') {\r\n    return;\r\n  }\r\n  if ((*(char *)(*(int *)(in_ECX + 0x24) + 0x11) != '\\0') &&\r\n     (DAT_0107f0a0 == *(int *)(*(int *)(in_ECX + 0x24) + 0xc))) {\r\n    *(bool *)(in_ECX + 0x58) = *(char *)(in_ECX + 0x58) == '\\0';\r\n    FUN_004498c0(u_CLICK_BUTTON2_00d34d54,0xffffffff,0,0);\r\n  }\r\n  if (((*(char *)(*(int *)(in_ECX + 0x14) + 0x11) != '\\0') &&\r\n      (DAT_0107f0a0 == *(int *)(*(int *)(in_ECX + 0x14) + 0xc))) ||\r\n     (cVar2 = *(char *)(*(int *)(in_ECX + 0x10) + 0x7c),\r\n     *(undefined1 *)(*(int *)(in_ECX + 0x10) + 0x7c) = 0, cVar2 != '\\0')) {\r\n    FUN_00ac2ce0();\r\n    FUN_004498c0(u_CLICK_BUTTON2_00d34d54,0xffffffff,0,0);\r\n  }\r\n  if ((*(char *)(*(int *)(in_ECX + 0x18) + 0x11) != '\\0') &&\r\n     (DAT_0107f0a0 == *(int *)(*(int *)(in_ECX + 0x18) + 0xc))) {\r\n    FUN_004416a0();\r\n    FUN_004498c0(u_CLICK_BUTTON2_00d34d54,0xffffffff,0,0);\r\n  }\r\n  iVar3 = FUN_00bcf120();\r\n  iVar4 = FUN_00bcf130();\r\n  iVar5 = *(int *)(*(int *)(in_ECX + 4) + 0x14);\r\n  iVar1 = *(int *)(*(int *)(in_ECX + 4) + 0x18);\r\n  if (((DAT_012907d8 != '\\0') && (iVar5 + 0xe9 <= iVar3)) && (iVar3 <= iVar5 + 0x179)) {\r\n    if ((iVar4 < iVar1 + 0xfb) || (iVar1 + 0x10d < iVar4)) {\r\n      if ((iVar4 < iVar1 + 0x111) || (iVar1 + 0x123 < iVar4)) goto LAB_00ac338b;\r\n      iVar5 = *(int *)(in_ECX + 0x10);\r\n    }\r\n    else {\r\n      iVar5 = *(int *)(in_ECX + 0xc);\r\n    }\r\n    iVar5 = *(int *)(iVar5 + 0xc);\r\n    if (iVar5 != DAT_0107f0bc) {\r\n      DAT_0107f0bc = iVar5;\r\n      DAT_0107f0c4 = iVar5;\r\n    }\r\n  }\r\nLAB_00ac338b:\r\n  cVar2 = (**(code **)(*DAT_0116a528 + 0x14))(0x1f);\r\n  if (cVar2 != '\\0') {\r\n    DAT_0107f0c4 = *(int *)(*(int *)(in_ECX + 0xc) + 0xc);\r\n    if (DAT_0107f0c4 == DAT_0107f0bc) {\r\n      iVar5 = *(int *)(*(int *)(in_ECX + 0x10) + 0xc);\r\n    }\r\n    else {\r\n      iVar5 = *(int *)(*(int *)(in_ECX + 0x10) + 0xc);\r\n      if (iVar5 == DAT_0107f0bc) {\r\n        DAT_0107f0bc = DAT_0107f0c4;\r\n        goto LAB_00ac33be;\r\n      }\r\n    }\r\n    DAT_0107f0bc = iVar5;\r\n    DAT_0107f0c4 = iVar5;\r\n  }\r\nLAB_00ac33be:\r\n  cVar2 = *(char *)(*(int *)(in_ECX + 0xc) + 0x7c);\r\n  *(undefined1 *)(*(int *)(in_ECX + 0xc) + 0x7c) = 0;\r\n  if (cVar2 != '\\0') {\r\n    DAT_0107f0bc = *(int *)(*(int *)(in_ECX + 0x10) + 0xc);\r\n    DAT_0107f0c4 = DAT_0107f0bc;\r\n  }\r\n  return;\r\n}\r\n\r\n",
+      "confidence": "observed",
+      "authority": "shipped-artifact",
+      "environment": null,
+      "limitations": [
+        "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+        "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+        "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+      ],
+      "relationship_coverage": null,
+      "locations": [],
+      "evidence_links": [
+        "ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e"
+      ],
+      "provider_selection": {
+        "selection_source": "auto-single-candidate",
+        "candidates": [
+          {
+            "provider": {
+              "id": "ghidra",
+              "name": "Ghidra",
+              "version": "12.2"
+            },
+            "selected": true,
+            "availability": "available",
+            "target_support": "supported",
+            "rejection_codes": []
+          },
+          {
+            "provider": {
+              "id": "hopper",
+              "name": "Hopper Disassembler",
+              "version": null
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "supported",
+            "rejection_codes": [
+              "unsupported_host"
+            ]
+          },
+          {
+            "provider": {
+              "id": "ida",
+              "name": "IDA MCP adapter",
+              "version": "1"
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "supported",
+            "rejection_codes": [
+              "not_configured"
+            ]
+          },
+          {
+            "provider": {
+              "id": "kuna",
+              "name": "Kuna",
+              "version": null
+            },
+            "selected": false,
+            "availability": "unavailable",
+            "target_support": "unsupported",
+            "rejection_codes": [
+              "unsupported_host",
+              "architecture_unsupported"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

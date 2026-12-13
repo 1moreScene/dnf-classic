@@ -14,7 +14,7 @@ use crate::{
     random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom, interpolate_range, next_time_random},
 };
 use anyhow::{Context, Result, ensure};
-use dnf_pvf::{Archive, character::Document};
+use dnf_pvf::Archive;
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, rc::Rc};
 
@@ -44,18 +44,11 @@ pub struct DamageRuntime {
 impl DamageRuntime {
     /// 从当前 CHR 初始属性读取硬直；模式参数读取同一完整 PVF。
     pub fn load(archive: &Archive, path: &str, frames: DamageFrames) -> Result<Self> {
-        let document = Document::parse(&archive.read(path)?)?;
-        let initial = document
-            .initial
-            .context("character initial attributes missing")?;
-        let recovery = initial
-            .values
-            .get("[hit recovery]")
-            .context("character hit recovery missing")?;
+        let attributes = super::attributes::CharacterAttributes::load_initial(archive, path)?;
         Ok(Self {
             frames,
             rule: HitRecoveryRule::load(archive, false)?,
-            recovery: truncate_i32(*recovery),
+            recovery: attributes.integer("[hit recovery]")?,
             kind: 0,
             max_height: 0,
             horizontal_speed: 0,
@@ -504,6 +497,9 @@ impl CharacterRuntime {
             }
         }
         if self.controlling && self.movement.pause_kind == PauseKind::None {
+            if self.request_dead_after_landing() {
+                return Ok(());
+            }
             if phase != DamagePhase::Recovery
                 && self.physics.axes[2].velocity <= 0.
                 && self.vertical_motion == AxisMotionState::Blocked

@@ -137,7 +137,10 @@ impl ActionTest {
         }
         target.runtime.resources.facing = MovementDirection::Left;
         target.runtime.resources.motions.advance(now)?;
-        let mut hit = crate::hit_test::HitTest::new(target);
+        let mut hit = crate::hit_test::HitTest::new(
+            target,
+            dnf_game::combat::damage::DamageRules::load(&assets.pvf)?,
+        );
         if deterministic {
             // 固定零是自动回放显式时钟输入，不能用于声明原客户端运行时的随机结果。
             hit.clock = || 0;
@@ -155,6 +158,7 @@ impl ActionTest {
             "position":base.physics.axes.map(|axis|axis.position),"velocity":base.physics.axes.map(|axis|axis.velocity),"facing":base.resources.facing,"jump_mode":base.action.jump_mode.native_code(),
             "motion":base.resources.motions.current_path(),"frame":base.resources.motions.motion_snapshot().map(|s|s.frame),"attack_index":base.action.attack_index,
             "attack_state":self.actor.attack_state.native_code(),"jump_attack_count":base.action.jump_attack_count,"mp":self.actor.usage.mp.value,
+            "hp":base.hp.value,"maximum_hp":base.attributes.integer("[hp max]").expect("initialized HP attribute"),"dead":base.hp.dead,
             "z_cooling":base.skills.skills[&46].is_in_cool_time(base.resources.now_ms),"z_cool_end":base.skills.skills[&46].cool_time_end_ms,
             "super_armor":self.actor.effects.super_armor,"paused":base.hit_pause.is_some(),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame})).collect::<Vec<_>>()})
     }

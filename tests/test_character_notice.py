@@ -103,7 +103,7 @@ class NoticeTests(unittest.TestCase):
             address=f'127.0.0.1:{reserved.getsockname()[1]}'
             commands=self.folder/'failed-connection.json'
             commands.write_text(json.dumps([dict(type='wait_server'),dict(type='checkpoint',name='failed'),dict(type='click',control='dialog-ok'),dict(type='tick',milliseconds=1000)]),encoding='utf-8')
-            result=subprocess.run([str(CLIENT),'--characters','--server',address,'--events',str(commands),'--inspect'],cwd=ROOT,capture_output=True,timeout=20)
+            result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',address,'--events',str(commands),'--inspect'],cwd=ROOT,capture_output=True,timeout=20,env=dict(os.environ,DNF_PASSWORD='test'))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         report=json.loads(result.stdout)
         self.assertEqual(report['checkpoints']['failed']['flow']['modal']['message'],'服务器连接失败')

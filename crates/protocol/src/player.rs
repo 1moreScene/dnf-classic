@@ -1,0 +1,358 @@
+//! 原生 USERINFO 的身份和详细属性快照，窗口只消费会话中的真实数据。
+use crate::{
+    Reader,
+    inventory::{CNRDInventory, Progress},
+};
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+
+/// USERINFO0 中的本机身份。成长字节保留原位模式，交给 Character 分离转职和觉醒。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CurrentCharacterInfo {
+    pub actor_id: u16,
+    pub job: u8,
+    pub growth: u8,
+    pub level: u8,
+}
+impl CurrentCharacterInfo {
+    /// 对照 BuildCurrentCharacterInfo 和 AdaptUserInfo 写出本版本城镇身份。
+    /// 当前角色没有公会、宠物、摆摊及副职业资料，保留原空字段和激活位。
+    pub fn body(
+        actor_id: u16,
+        character: &crate::Character,
+        appearance: &[crate::Appearance],
+        stamina: u8,
+        server_group: u8,
+    ) -> Result<Vec<u8>> {
+        let mut out = vec![0, 1, 0];
+        out.extend(actor_id.to_le_bytes());
+        crate::put_string(&mut out, &crate::name_bytes(&character.name)?);
+        out.extend([
+            character.job,
+            character.growth,
+            character.level,
+            character.pvp_grade,
+            0,
+            0,
+        ]);
+        crate::put_appearance(&mut out, appearance)?;
+        out.extend([0; 10]);
+        crate::put_string(&mut out, &[]);
+        out.extend([0; 6 + 5]);
+        crate::put_string(&mut out, &[]);
+        out.extend([0; 15]);
+        out.extend([1, 0, 0, 0, 0]);
+        out.extend([stamina, 0, 0, server_group, 0, 0, 0]);
+        Ok(out)
+    }
+
+    /// 逐条消费身份正文，全部检查通过后才返回本机身份，远端及截断尾部不能污染本机。
+    fn local(body: &[u8], actor: Option<u16>) -> Result<Option<Self>> {
+        let mut reader = Reader::new(body);
+        ensure!(reader.u8()? == 0, "not current character info");
+        let mut local = None;
+        for _ in 0..reader.u16()? {
+            let actor_id = reader.u16()?;
+            reader.string(30)?;
+            let job = reader.u8()?;
+            let growth = reader.u8()?;
+            let level = reader.u8()?;
+            reader.take(3)?;
+            crate::read_appearance(&mut reader)?;
+            reader.take(10)?;
+            reader.string(256)?;
+            reader.take(6 + 5)?;
+            reader.string(64)?;
+            reader.take(15 + 5 + 7)?;
+            if Some(actor_id) == actor {
+                ensure!(local.is_none(), "duplicate local character info");
+                ensure!(
+                    job <= 5 && growth & 15 < 5,
+                    "invalid character job or growth"
+                );
+                ensure!((1..=127).contains(&level), "invalid character level");
+                local = Some(Self {
+                    actor_id,
+                    job,
+                    growth,
+                    level,
+                });
+            }
+        }
+        reader.finish()?;
+        Ok(local)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterStats {
+    /// 原八十三字节属性段，保留未解释字段，避免未来消费者丢失原文。
+    pub raw: Vec<u8>,
+}
+impl CharacterStats {
+    /// 固定版本的属性段来自 BuildCharacterDetails，不接受不同版本静默填充。
+    pub fn new(raw: Vec<u8>) -> Result<Self> {
+        ensure!(raw.len() == 83, "unsupported character stats size");
+        Ok(Self { raw })
+    }
+    /// 原属性段的无符号四字节字段；调用方必须使用已核实的字段偏移。
+    pub fn u32(&self, offset: usize) -> Result<u32> {
+        Ok(u32::from_le_bytes(
+            self.raw
+                .get(offset..)
+                .and_then(|bytes| bytes.get(..4))
+                .ok_or_else(|| anyhow::anyhow!("stats field outside record"))?
+                .try_into()?,
+        ))
+    }
+    /// 原属性段的有符号两字节字段。
+    pub fn i16(&self, offset: usize) -> Result<i16> {
+        Ok(i16::from_le_bytes(
+            self.raw
+                .get(offset..)
+                .and_then(|bytes| bytes.get(..2))
+                .ok_or_else(|| anyhow::anyhow!("stats field outside record"))?
+                .try_into()?,
+        ))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EquippedItem {
+    pub slot: u8,
+    pub id: u32,
+    pub additional: u32,
+    pub attribute: u8,
+    pub durability: u16,
+    pub look: u32,
+    pub enchant: u32,
+    pub enhance_type: u8,
+    pub enhance_value: u16,
+    pub avatar_sockets: Vec<u8>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterDetails {
+    pub actor_id: u16,
+    pub experience: u32,
+    pub stats: CharacterStats,
+    pub equipment: Vec<EquippedItem>,
+    pub skills: Vec<[u8; 2]>,
+    pub creature_level: u8,
+    pub extensions: [u8; 3],
+}
+impl CharacterDetails {
+    /// 在快照交给活动角色前验证技能索引唯一，避免同一技能的两种等级先写入缓存再被执行器拒绝。
+    fn validate_skills(skills: &[[u8; 2]]) -> Result<()> {
+        let mut known = [false; u8::MAX as usize + 1];
+        for &[index, _] in skills {
+            ensure!(!known[usize::from(index)], "duplicate learned skill");
+            known[usize::from(index)] = true;
+        }
+        Ok(())
+    }
+    /// 读取原子类型一的完整角色数组，处理每个装备槽和单技能树尾部，不只取前缀。
+    pub fn parse(body: &[u8]) -> Result<Vec<Self>> {
+        let mut r = Reader::new(body);
+        ensure!(r.u8()? == 1, "not character details");
+        let count = r.u16()?;
+        let mut result = Vec::new();
+        for _ in 0..count {
+            let actor_id = r.u16()?;
+            let experience = r.u32()?;
+            let bytes = r.u32()? as usize;
+            let stats = CharacterStats::new(r.take(bytes)?.to_vec())?;
+            let equipment_count = r.u8()?;
+            let mut equipment = Vec::new();
+            for _ in 0..equipment_count {
+                let mut item = EquippedItem {
+                    slot: r.u8()?,
+                    id: r.u32()?,
+                    additional: r.u32()?,
+                    attribute: r.u8()?,
+                    durability: r.u16()?,
+                    look: r.u32()?,
+                    enchant: r.u32()?,
+                    enhance_type: r.u8()?,
+                    enhance_value: r.u16()?,
+                    avatar_sockets: Vec::new(),
+                };
+                ensure!(item.slot < 23, "equipped item slot outside fixed version");
+                if item.slot < 9 {
+                    let bytes = r.u32()? as usize;
+                    item.avatar_sockets = r.take(bytes)?.to_vec();
+                }
+                ensure!(
+                    !equipment
+                        .iter()
+                        .any(|old: &EquippedItem| old.slot == item.slot),
+                    "duplicate equipped item slot"
+                );
+                equipment.push(item);
+            }
+            let count = r.u8()?;
+            let mut skills = Vec::new();
+            for _ in 0..count {
+                skills.push([r.u8()?, r.u8()?]);
+            }
+            Self::validate_skills(&skills)?;
+            let creature_level = r.u8()?;
+            let extensions = [r.u8()?, r.u8()?, r.u8()?];
+            result.push(Self {
+                actor_id,
+                experience,
+                stats,
+                equipment,
+                skills,
+                creature_level,
+                extensions,
+            });
+        }
+        r.finish()?;
+        Ok(result)
+    }
+    /// 写出同版本单角色快照；二十三字节穿戴行与背包行是不同布局。
+    pub fn body(&self) -> Result<Vec<u8>> {
+        ensure!(
+            self.stats.raw.len() == 83,
+            "unsupported character stats size"
+        );
+        let mut b = vec![1, 1, 0];
+        b.extend(self.actor_id.to_le_bytes());
+        b.extend(self.experience.to_le_bytes());
+        b.extend(83u32.to_le_bytes());
+        b.extend(&self.stats.raw);
+        b.push(u8::try_from(self.equipment.len())?);
+        let mut occupied = [false; 23];
+        for item in &self.equipment {
+            ensure!(item.slot < 23, "equipped item slot outside fixed version");
+            let slot = usize::from(item.slot);
+            ensure!(!occupied[slot], "duplicate equipped item slot");
+            occupied[slot] = true;
+            b.push(item.slot);
+            b.extend(item.id.to_le_bytes());
+            b.extend(item.additional.to_le_bytes());
+            b.push(item.attribute);
+            b.extend(item.durability.to_le_bytes());
+            b.extend(item.look.to_le_bytes());
+            b.extend(item.enchant.to_le_bytes());
+            b.push(item.enhance_type);
+            b.extend(item.enhance_value.to_le_bytes());
+            if item.slot < 9 {
+                b.extend(u32::try_from(item.avatar_sockets.len())?.to_le_bytes());
+                b.extend(&item.avatar_sockets);
+            } else {
+                ensure!(
+                    item.avatar_sockets.is_empty(),
+                    "sockets outside avatar slot"
+                );
+            }
+        }
+        b.push(u8::try_from(self.skills.len())?);
+        Self::validate_skills(&self.skills)?;
+        for skill in &self.skills {
+            b.extend(skill);
+        }
+        b.push(self.creature_level);
+        b.extend(self.extensions);
+        Ok(b)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PlayerData {
+    #[serde(default)]
+    pub cera: Option<u32>,
+    #[serde(default)]
+    pub actor_id: Option<u16>,
+    pub inventory: CNRDInventory,
+    pub progress: Option<Progress>,
+    #[serde(default)]
+    pub current: Option<CurrentCharacterInfo>,
+    /// 入场合并时区分旧详情和最后一次成长后下发的完整数值。
+    #[serde(default)]
+    pub stats_outdated: bool,
+    pub details: Vec<CharacterDetails>,
+}
+impl PlayerData {
+    /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
+    pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
+        match opcode {
+            crate::inventory::ITEM_LIST => self.inventory.apply(body, true)?,
+            crate::inventory::UPDATE_ITEM_LIST => self.inventory.apply(body, false)?,
+            crate::inventory::PROGRESS => {
+                let progress = Progress::parse(body)?;
+                ensure!(
+                    (1..=127).contains(&progress.level),
+                    "invalid progress level"
+                );
+                self.update_level(progress.level);
+                self.progress = Some(progress);
+            }
+            crate::USERINFO if body.first() == Some(&0) => {
+                let Some(info) = CurrentCharacterInfo::local(body, self.actor_id)? else {
+                    return Ok(false);
+                };
+                if let Some(old) = &self.current {
+                    ensure!(old.job == info.job, "local job changed");
+                    self.stats_outdated |= (old.growth ^ info.growth) & 15 != 0;
+                }
+                self.update_level(info.level);
+                self.current = Some(info);
+            }
+            crate::USERINFO if body.first() == Some(&1) => {
+                let details = CharacterDetails::parse(body)?;
+                let mut local = false;
+                for incoming in details {
+                    local |= Some(incoming.actor_id) == self.actor_id;
+                    if let Some(old) = self
+                        .details
+                        .iter_mut()
+                        .find(|old| old.actor_id == incoming.actor_id)
+                    {
+                        *old = incoming;
+                    } else {
+                        self.details.push(incoming);
+                    }
+                }
+                if local {
+                    self.stats_outdated = false;
+                }
+                return Ok(local);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+    /// PROGRESS 和 USERINFO0 都带等级，以最后到达的本机记录为准，保留经验与 SP。
+    fn update_level(&mut self, level: u8) {
+        if let Some(current) = &mut self.current {
+            self.stats_outdated |= current.level != level;
+            current.level = level;
+        }
+        if let Some(progress) = &mut self.progress {
+            self.stats_outdated |= progress.level != level;
+            progress.level = level;
+        }
+    }
+
+    /// 将入场与后续通知合并到同一个选中角色，基础职业不能通过转职通知替换。
+    pub fn apply_growth(&self, character: &mut crate::Character) -> Result<()> {
+        if let Some(info) = &self.current {
+            ensure!(
+                Some(info.actor_id) == self.actor_id && info.job == character.job,
+                "local character identity mismatch"
+            );
+            character.growth = info.growth;
+            character.level = info.level;
+        } else if let Some(progress) = &self.progress {
+            character.level = progress.level;
+        }
+        Ok(())
+    }
+    /// 当前角色身份来自选择回应，不以数组第一个角色代替本机角色。
+    pub fn local_details(&self) -> Option<&CharacterDetails> {
+        self.details
+            .iter()
+            .find(|details| Some(details.actor_id) == self.actor_id)
+    }
+}

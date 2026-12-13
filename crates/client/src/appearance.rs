@@ -65,6 +65,51 @@ pub struct AppearanceMotion {
     pub layers: Vec<String>,
 }
 impl AppearanceMotion {
+    /// 原 4B13E0→AD89C0 的窗口预览固定绘制 Waiting 第零帧，使用职业原偏移与公共裁剪。
+    pub fn add_preview_rect(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        character: &Character,
+        name: &str,
+        rect: [i32; 4],
+    ) -> Result<()> {
+        // 原 4B4212..4B429D 的职业顺序；位置属于预览消费者，不是城镇或动作的通用身高。
+        const OFFSETS: [[i32; 2]; 6] =
+            [[-10, 92], [2, 91], [-3, 120], [0, 76], [-11, 102], [0, 109]];
+        let offset = OFFSETS
+            .get(usize::from(character.job))
+            .context("preview job outside native offset table")?;
+        let position = [
+            rect[0] + rect[2] / 2 + offset[0],
+            rect[1] + rect[3] / 2 + offset[1],
+        ];
+        let motion = Self::load(assets, character, "[waiting motion]")?;
+        let first = scene.document().controls.len();
+        motion.add_named(
+            scene,
+            assets,
+            &format!("{name}:{}", character.slot),
+            position,
+            false,
+            false,
+        )?;
+        for index in first..scene.document().controls.len() {
+            let id = crate::scene::ControlId(index);
+            // 4B1460..4B1465 的末参数零是显式帧号，不能交给默认 ANI 时间轴自动播放。
+            scene.seek_animation(id, 0)?;
+            scene.play_animation(id, false, false)?;
+            scene.set_clip(
+                id,
+                Some([
+                    rect[0] - position[0],
+                    rect[1] - position[1],
+                    rect[2],
+                    rect[3],
+                ]),
+            )?;
+        }
+        Ok(())
+    }
     /// 从共同 CHR/LAY 声明解析指定动作，姓名高度仍按 Rest 主体首帧计算。
     pub fn load(assets: &mut Assets, character: &Character, motion_tag: &str) -> Result<Self> {
         Self::load_at(assets, character, motion_tag, None)
@@ -163,10 +208,29 @@ impl AppearanceMotion {
         game_clock: bool,
         mirrored: bool,
     ) -> Result<i32> {
+        self.add_named(
+            scene,
+            assets,
+            &format!("appearance-{}-{}", character.slot, character.name),
+            position,
+            game_clock,
+            mirrored,
+        )
+    }
+    /// 同一组装备动作可由城镇和窗口分别拥有名称、时间轴和位置，不共享可变播放实例。
+    fn add_named(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        name: &str,
+        position: [i32; 2],
+        game_clock: bool,
+        mirrored: bool,
+    ) -> Result<i32> {
         for (number, path) in self.layers.iter().enumerate() {
             let id = scene.add_control(
                 Control::new(
-                    format!("appearance-{}-{}-{number}", character.slot, character.name),
+                    format!("{name}-{number}"),
                     position,
                     Parameters::Animation { path: path.clone() },
                 )?,

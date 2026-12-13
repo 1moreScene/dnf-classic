@@ -1,0 +1,56 @@
+"""在隔离 x86 CPU 执行原 CNRDCursor；只替换时钟、模式查询及最终图形设备。"""
+import struct
+from unicorn import UC_HOOK_CODE
+from unicorn.x86_const import UC_X86_REG_EAX,UC_X86_REG_ESP,UC_X86_REG_ESI,UC_X86_REG_EBX
+from reference_game_windows_exe import OriginalGameWindows
+
+
+class OriginalGameCursor(OriginalGameWindows):
+    """保留原移动比较、常驻槽门、空闲阈值及基础帧分支。"""
+    def __init__(self):
+        """创建私有指针对象，图像和绘制边界只记录原调用参数。"""
+        super().__init__()
+        self.object=0x2020000;self.now=0;self.mode=1;self.frames=[];self.draws=[]
+        self.call(0xA6BA60,self.object)
+        self.write(self.object+0x3c,self.manager)
+        self.write(self.manager+0xd0,24,24)
+        for address,opcode in [(0xBC3B90,b'\xc3'),(0x402180,b'\xc3'),(0xB1E520,b'\x31\xc0\xc3'),
+                               (0xBAC6E0,b'\xc2\x04\x00'),(0xBCBBE0,b'\xc2\x24\x00')]:
+            self.cpu.mem_write(address,opcode)
+        self.cpu.hook_add(UC_HOOK_CODE,self.boundary)
+
+    def boundary(self,cpu,address,size,user):
+        """只替换已声明的外部依赖；其余指令完全由来源映像执行。"""
+        if address==0xBC3B90:cpu.reg_write(UC_X86_REG_EAX,self.now)
+        elif address==0x402180:cpu.reg_write(UC_X86_REG_EAX,self.mode)
+        elif address in (0xBAC6E0,0xBCBBE0):
+            stack=cpu.reg_read(UC_X86_REG_ESP)
+            count=1 if address==0xBAC6E0 else 9
+            values=struct.unpack('<'+'I'*count,cpu.mem_read(stack+4,4*count))
+            (self.frames if count==1 else self.draws).append(values)
+            if count==1:cpu.reg_write(UC_X86_REG_EAX,0x2030000)
+
+    def proc(self,now,position=(0,0),resident=False,left_pressed=False,right_pressed=False,mode=1,cursor_type=0):
+        """向原对象提供当前输入与管理器字段，再读取原可见位。"""
+        self.now=now;self.mode=mode
+        self.write(0x12907c4,*position)
+        self.write(self.manager+0xd0,0 if resident else 24,24)
+        self.write(self.manager+0x19a0,cursor_type)
+        self.cpu.mem_write(0x12907d8,bytes([left_pressed,0,right_pressed,0]))
+        self.call(0xA6BAA0,self.object)
+        return bool(self.cpu.mem_read(self.object+0x40,1)[0])
+
+    def draw(self,left_state,position=(123,234),alpha=255):
+        """执行完整基础绘图入口，记录真实帧、原点、缩放和颜色。"""
+        self.frames.clear();self.draws.clear();self.mode=1
+        self.write(0x12907cc,left_state)
+        self.write(self.object+0x50,alpha)
+        self.call(0xA6BB70,self.object,*position,0)
+        return self.frames[0][0],self.draws[0]
+
+    def mouse_transition(self,down):
+        """直接执行原 WM_LBUTTONDOWN/UP 分支，核实状态一确为按下。"""
+        self.cpu.reg_write(UC_X86_REG_ESI,0x201 if down else 0x202)
+        self.cpu.reg_write(UC_X86_REG_EBX,1)
+        self.cpu.emu_start(0xBCF795,0xBCF8CC,count=100)
+        return self.read(0x12907cc),self.cpu.mem_read(0x12907d8,1)[0]

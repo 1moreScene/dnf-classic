@@ -1,0 +1,198 @@
+//! 游戏内窗口公共生命周期、原类型目录和 HUD；业务数据来自原生会话通知。
+mod catalog;
+mod hud;
+mod item_inventory;
+mod personal;
+mod status;
+mod window;
+use crate::{
+    assets::Assets,
+    font::Font,
+    scene::{EventKind, Scene, UiEvent},
+};
+use anyhow::{Result, ensure};
+pub use catalog::POPUP_TYPES;
+use dnf_protocol::{Character, player::PlayerData};
+use serde::Serialize;
+pub use window::{
+    CNRDInterfaceManager, IRDPopupWindow, IRDWindow, WindowHandle, WindowKind, WindowLayer,
+};
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct WindowTypeInfo {
+    pub id: u16,
+    pub class_name: Option<&'static str>,
+    pub capacity: usize,
+}
+
+pub use hud::CNRDBaseInterface;
+pub use item_inventory::CNRDItemInventoryWindow;
+pub use personal::CNRDNewMyInfoPopUpWindow;
+pub use status::PlayerStatus;
+
+/// 只读会话投影供各窗口共享，不复制角色资料或为窗口单独缓存 HP/MP。
+#[derive(Clone, Copy)]
+pub struct PlayerView<'a> {
+    pub character: &'a Character,
+    pub data: &'a PlayerData,
+    pub status: Option<&'a PlayerStatus<'a>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct GameUi {
+    pub manager: CNRDInterfaceManager,
+    pub inventory: CNRDItemInventoryWindow,
+    pub personal: CNRDNewMyInfoPopUpWindow,
+    pub hud: CNRDBaseInterface,
+    pub data: PlayerData,
+}
+impl GameUi {
+    /// 按明确功能清单挂载当前消费者素材；Base 和公共控件继续复用既有挂载。
+    pub fn mount(assets: &mut Assets) -> Result<()> {
+        crate::cursor::CNRDCursor::mount(assets)?;
+        assets.mount("appearance-resources.json")?;
+        assets.mount("game-ui-resources.json")?;
+        assets.mount("game-ui-profile-resources.json")
+    }
+    /// 把已接收的角色数据绑定至同一界面所有者，窗口切换不另造物品或货币副本。
+    pub fn bind(&mut self, data: PlayerData) {
+        self.data = data;
+    }
+    /// 在地图内容后依管理器次序创建窗口控件，所有控件沿用公共 Scene 的输入和绘制。
+    pub fn build(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &Character,
+        status: Option<&PlayerStatus<'_>>,
+    ) -> Result<()> {
+        scene.set_cursor(crate::cursor::CNRDCursor::new(
+            self.manager
+                .visible()
+                .any(|window| matches!(window.kind, WindowKind::Resident(_))),
+        ));
+        self.hud.build(scene, assets, font, &self.data, status)?;
+        for window in self.manager.visible() {
+            match window.kind {
+                WindowKind::Resident(0) => self.inventory.build(
+                    scene,
+                    assets,
+                    font,
+                    window,
+                    self.manager.focused(window.handle),
+                    &self.data,
+                )?,
+                WindowKind::Popup(27) => self.personal.build(
+                    scene,
+                    assets,
+                    font,
+                    window,
+                    self.manager.focused(window.handle),
+                    PlayerView {
+                        character,
+                        data: &self.data,
+                        status,
+                    },
+                )?,
+                _ => ensure!(false, "window has no business renderer: {:?}", window.kind),
+            }
+        }
+        Ok(())
+    }
+    /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
+    pub fn key(&mut self, key: &str) -> Result<bool> {
+        let kind = match key {
+            "i" | "I" | "KeyI" => WindowKind::Resident(0),
+            "m" | "M" | "KeyM" => WindowKind::Popup(27),
+            "Escape" => {
+                if self.manager.visible().next().is_some() {
+                    self.manager.close_all()?;
+                    self.manager.proc();
+                    return Ok(true);
+                }
+                return Ok(false);
+            }
+            _ => return Ok(false),
+        };
+        if let Some(handle) = self.manager.find(kind) {
+            self.manager.close(handle)?;
+        } else {
+            let position = match kind {
+                WindowKind::Resident(_) => [334, 40],
+                WindowKind::Popup(_) => [42, 88],
+            };
+            self.manager.open(kind, position)?;
+        }
+        self.manager.proc();
+        Ok(true)
+    }
+    /// 公共控件事件交给所属窗口；页签状态保存在窗口实例中，地图重建不会重置选择。
+    pub fn events(&mut self, events: &[UiEvent]) -> Result<bool> {
+        let mut changed = false;
+        for event in events {
+            let kind = if event.name.starts_with("game-window:inventory:")
+                || event.name.starts_with("inventory:")
+            {
+                Some(WindowKind::Resident(0))
+            } else if event.name.starts_with("game-window:personal:")
+                || event.name.starts_with("personal:")
+            {
+                Some(WindowKind::Popup(27))
+            } else {
+                None
+            };
+            if let Some(generation) = event.window_generation {
+                let current = kind.and_then(|kind| self.manager.find(kind));
+                if current.is_none_or(|handle| handle.generation != generation) {
+                    continue;
+                }
+            }
+            if let Some(handle) = kind.and_then(|kind| self.manager.find(kind)) {
+                match event.kind {
+                    EventKind::WindowActivated { raise } => {
+                        self.manager.focus(handle)?;
+                        if raise {
+                            self.manager.raise(handle)?;
+                        }
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::WindowMoved(position) => {
+                        self.manager.move_window(handle, position)?;
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::ValueChanged(value) if event.name == "personal:attribute-scroll" => {
+                        self.personal.attribute_scroll = usize::try_from(value)?;
+                        changed = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if !matches!(event.kind, EventKind::Clicked) {
+                continue;
+            }
+            if event.name == "game-window:inventory:close" {
+                if let Some(handle) = self.manager.find(WindowKind::Resident(0)) {
+                    self.manager.close(handle)?;
+                    changed = true;
+                }
+            } else if event.name == "game-window:personal:close" {
+                if let Some(handle) = self.manager.find(WindowKind::Popup(27)) {
+                    self.manager.close(handle)?;
+                    changed = true;
+                }
+            } else if let Some(value) = event.name.strip_prefix("inventory:page:") {
+                self.inventory.select(value.parse()?)?;
+                changed = true;
+            } else if let Some(value) = event.name.strip_prefix("personal:page:") {
+                self.personal.select(value.parse()?)?;
+                changed = true;
+            }
+        }
+        self.manager.proc();
+        Ok(changed)
+    }
+}

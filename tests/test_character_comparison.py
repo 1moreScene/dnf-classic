@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
-from test_characters import CLIENT,SERVER,ROOT,Peer
+from test_characters import FIXTURE_PASSWORD, CLIENT,SERVER,ROOT,Peer,register_fixture
 from test_character_notice import diagnostic_png
 from test_ui_runtime import png
 from reference_characters import Reference,region
@@ -28,7 +28,7 @@ class CharacterComparisonTests(unittest.TestCase):
         path=self.folder/(name+'.events.json')
         path.write_text(json.dumps(events,ensure_ascii=False),encoding='utf-8')
         output=self.folder/(name+'.png')
-        result=subprocess.run([str(CLIENT),'--characters',*(extra or ['--offline']),'--events',str(path),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=30)
+        result=subprocess.run([str(CLIENT),'--characters',*(extra or ['--offline']),'--events',str(path),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=30,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         return json.loads(result.stdout),b''.join(png(output)[2])
 
@@ -84,15 +84,16 @@ class CharacterComparisonTests(unittest.TestCase):
 
     def test_selection_rest_animation_and_character_text(self):
         """从服务端创建默认鬼剑士，核对 Rest 九层及两行居中描边 COLORREF 文案。"""
-        process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.folder/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',env=dict(os.environ,DNF_TEST_PASSWORD='test'))
+        process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.folder/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         peer=None
         try:
             address=json.loads(process.stdout.readline())['listening']
             host,port=address.rsplit(':',1)
+            register_fixture((host,int(port)))
             peer=Peer((host,int(port)))
             peer.roster()
             self.assertEqual(peer.create('逐帧对照')[0],b'\1')
-            report,pixels=self.render('rest',[dict(type='wait_server')],['--server',address])
+            report,pixels=self.render('rest',[dict(type='wait_server')],['--server',address,'--account','test'])
             names=report['control_names']
             layers=[p for n,p in zip(names,report['ui']['parameters']) if n.startswith('appearance-')]
             self.assertEqual(len(layers),9)

@@ -1,4 +1,5 @@
 //! 选择角色与创建鬼剑士页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
+mod account;
 use crate::{
     assets::Assets,
     canvas::Canvas,
@@ -28,6 +29,8 @@ const YELLOW: [u8; 4] = [255, 227, 171, 255];
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Page {
+    Login,
+    Register,
     Select,
     Create,
     Town,
@@ -46,13 +49,21 @@ enum Request {
     Select(u8),
     EnterTown(dnf_protocol::town::AreaState),
     MoveTown(dnf_protocol::town::PositionUpdate),
+    Peer(Vec<dnf_protocol::nudp::PeerMessage>),
     Return,
 }
 enum Response {
+    RegistrationProcessed,
+    AccountError(&'static str),
     Connected(Vec<Character>),
     Roster(Vec<Character>),
     Selected(Vec<u8>),
-    Entered(dnf_protocol::town::AreaState),
+    Entered(
+        dnf_protocol::town::AreaState,
+        dnf_protocol::player::PlayerData,
+    ),
+    Notified(Vec<dnf_protocol::Frame>),
+    Peer(Vec<(u16, dnf_protocol::nudp::PeerMessage)>),
     Failed(i32),
     Disconnected(i32),
 }
@@ -81,20 +92,43 @@ pub struct CharacterFlow {
     description: Vec<String>,
     dirty: bool,
     error: Option<i32>,
-    connection: Option<(String, String, String)>,
+    connection: Option<String>,
+    account: String,
     names: dnf_pvf::names::NameRules,
     swordman_name: String,
     town: Option<crate::town::TownScene>,
     town_assets_mounted: bool,
+    game_ui: crate::game_ui::GameUi,
+    active: Option<crate::active_character::ActiveCharacter>,
 }
 
 impl Network {
+    /// 对等成员资料独立于角色属性快照，入场等待期间收到的拓扑也只投递一次。
+    fn update_peers(
+        peers: &mut dnf_protocol::peer_network::PeerNetwork,
+        frames: &[dnf_protocol::Frame],
+    ) {
+        for frame in frames {
+            if let Err(error) = peers.notification(frame.opcode, &frame.body) {
+                eprintln!("对等成员通知无效：{error:#}");
+            }
+        }
+    }
     /// 在后台线程保持单一认证会话，超时与失败送回主线程，窗口线程不执行网络读写。
-    fn start(address: String, account: String, password: String) -> Self {
+    fn start(address: String, account: String, password: String, register: bool) -> Self {
         let (requests, queue) = mpsc::channel();
         let (sender, responses) = mpsc::channel();
         std::thread::spawn(move || {
+            if register {
+                let response = match Client::register(&address, &account, &password) {
+                    Ok(()) => Response::RegistrationProcessed,
+                    Err(error) => account::failure(error),
+                };
+                let _ = sender.send(response);
+                return;
+            }
             let connected = Client::connect(&address, &account, &password);
+            drop(password);
             let mut client = match connected {
                 Ok((client, roster)) => {
                     if sender.send(Response::Connected(roster)).is_err() {
@@ -103,19 +137,70 @@ impl Network {
                     client
                 }
                 Err(error) => {
-                    eprintln!("连接服务器失败：{error:#}");
+                    let _ = sender.send(account::failure(error));
+                    return;
+                }
+            };
+            let mut peers = match (|| -> Result<_> {
+                dnf_protocol::peer_network::PeerNetwork::connect(
+                    client
+                        .peer_config
+                        .clone()
+                        .context("peer service configuration missing")?,
+                    client.local_ipv4()?,
+                )
+            })() {
+                Ok(peers) => peers,
+                Err(error) => {
+                    eprintln!("对等会话初始化失败：{error:#}");
                     let _ = sender.send(Response::Disconnected(147));
                     return;
                 }
             };
+            let origin = Instant::now();
+            let mut heartbeat = Instant::now();
             loop {
-                let request = match queue.recv_timeout(Duration::from_secs(20)) {
+                match client.poll_notifications() {
+                    Ok(frames) if !frames.is_empty() => {
+                        Self::update_peers(&mut peers, &frames);
+                        if sender.send(Response::Notified(frames)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        eprintln!("频道通知接收失败：{error:#}");
+                        let _ = sender.send(Response::Disconnected(147));
+                        break;
+                    }
+                }
+                let now_ms = origin.elapsed().as_millis() as u32;
+                match peers.poll(now_ms) {
+                    Ok(packets) if !packets.is_empty() => {
+                        if sender.send(Response::Peer(packets)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => eprintln!("对等接收失败：{error:#}"),
+                }
+                if let Some(body) = peers.registration()
+                    && let Err(error) = client.register_peer_address(&body)
+                {
+                    eprintln!("对等地址登记失败：{error:#}");
+                    let _ = sender.send(Response::Disconnected(147));
+                    break;
+                }
+                let request = match queue.recv_timeout(Duration::from_millis(20)) {
                     Ok(request) => request,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        if let Err(error) = client.send(0, &[]) {
-                            let _ = sender.send(Response::Disconnected(147));
-                            eprintln!("角色连接已断开：{error:#}");
-                            break;
+                        if heartbeat.elapsed() >= Duration::from_secs(20) {
+                            heartbeat = Instant::now();
+                            if let Err(error) = client.send(0, &[]) {
+                                let _ = sender.send(Response::Disconnected(147));
+                                eprintln!("角色连接已断开：{error:#}");
+                                break;
+                            }
                         }
                         continue;
                     }
@@ -126,10 +211,15 @@ impl Network {
                     Request::Delete(index, name) => {
                         client.delete(index, &name).map(Response::Roster)
                     }
-                    Request::Select(index) => client.select(index).map(Response::Selected),
-                    Request::EnterTown(expected) => {
-                        client.enter_town(&expected).map(Response::Entered)
-                    }
+                    Request::Select(index) => client.select(index).map(|body| {
+                        peers.select(client.player_data.actor_id);
+                        Response::Selected(body)
+                    }),
+                    Request::EnterTown(expected) => client.enter_town(&expected).map(|entry| {
+                        // AREA_USERS 之前的属性已合并进快照，重新投递旧详情会再次钳制当前 HP。
+                        Self::update_peers(&mut peers, &client.take_notifications());
+                        Response::Entered(entry, client.player_data.clone())
+                    }),
                     Request::MoveTown(update) => {
                         if let Err(error) = client.move_town(&update) {
                             eprintln!("城镇移动同步失败：{error:#}");
@@ -138,7 +228,18 @@ impl Network {
                         }
                         continue;
                     }
-                    Request::Return => client.return_to_roster().map(Response::Roster),
+                    Request::Peer(packets) => {
+                        for packet in packets {
+                            if let Err(error) = peers.broadcast(&packet, now_ms) {
+                                eprintln!("对等发送失败：{error:#}");
+                            }
+                        }
+                        continue;
+                    }
+                    Request::Return => client.return_to_roster().map(|roster| {
+                        peers.select(None);
+                        Response::Roster(roster)
+                    }),
                 };
                 let response = match result {
                     Ok(value) => value,
@@ -172,21 +273,14 @@ impl Network {
 
 impl CharacterFlow {
     /// 从本机原始中文词条和当前 PVF 创建页面，离线只用于确定性页面验证。
-    pub fn new(
-        assets: &mut Assets,
-        font: &mut Font,
-        connection: Option<(String, String, String)>,
-    ) -> Result<Self> {
+    pub fn new(assets: &mut Assets, font: &mut Font, connection: Option<String>) -> Result<Self> {
         assets.mount("character-resources.json")?;
         assets.mount("appearance-resources.json")?;
         assets.mount("character-dialog-resources.json")?;
         assets.mount("character-effects-resources.json")?;
         assets.load_chinese_numbered_strings()?;
-        let swordman_name = assets
-            .chinese_strings("Strings/character.txt")?
-            .get("growtype_name_75")
-            .context("swordman name missing")?
-            .clone();
+        let (_, swordman) = dnf_pvf::character::Document::for_job(&assets.pvf, 0)?;
+        let swordman_name = assets.script_text(&swordman.growtype_names[0])?;
         let strings = assets.chinese_strings("Strings/etc.txt")?;
         let jobs =
             dnf_pvf::appearance::job_descriptions(&assets.pvf.read("etc/jobexplanation.etc")?)?;
@@ -206,23 +300,25 @@ impl CharacterFlow {
             &assets.pvf.read("etc/invalidname.etc")?,
             &assets.pvf.read("etc/slangname.etc")?,
         )?;
-        let network = connection
-            .clone()
-            .map(|(address, account, password)| Network::start(address, account, password));
         Ok(Self {
             state: Snapshot {
-                page: Page::Select,
+                page: if connection.is_some() {
+                    Page::Login
+                } else {
+                    Page::Select
+                },
                 modal: None,
                 characters: Vec::new(),
                 selected: None,
                 connected: false,
-                pending: network.is_some(),
+                pending: false,
                 character_session: None,
                 scroll: 0,
                 description_scroll: 0,
                 close_requested: false,
             },
-            network,
+            network: None,
+            account: String::new(),
             description,
             dirty: true,
             error: None,
@@ -231,6 +327,8 @@ impl CharacterFlow {
             swordman_name,
             town: None,
             town_assets_mounted: false,
+            game_ui: Default::default(),
+            active: None,
         })
     }
     /// 构造空场景，以同一参数工厂注册页面中的所有公共控件。
@@ -701,9 +799,19 @@ impl CharacterFlow {
             Self::empty(assets)?
         };
         match self.state.page {
+            Page::Login | Page::Register => self.account_form(&mut scene, assets, font)?,
             Page::Select => self.selection(&mut scene, assets, font)?,
             Page::Create => self.creation(&mut scene, assets, font)?,
-            Page::Town => {}
+            Page::Town => {
+                let character = self
+                    .state
+                    .selected
+                    .and_then(|index| self.state.characters.get(index))
+                    .context("selected town character missing")?;
+                let status = self.active.as_ref().map(|active| active.status());
+                self.game_ui
+                    .build(&mut scene, assets, font, character, status.as_ref())?;
+            }
         }
         self.modal(&mut scene, assets, font)?;
         self.lights(&mut scene)?;
@@ -787,6 +895,9 @@ impl CharacterFlow {
     }
     /// 在离屏与窗口模式共用的输入事件处理器中推进页面状态。
     fn events(&mut self, scene: &Scene, events: Vec<crate::scene::UiEvent>) -> Result<()> {
+        if self.state.page == Page::Town && self.state.modal.is_none() {
+            self.dirty |= self.game_ui.events(&events)?;
+        }
         for event in events {
             if let EventKind::ValueChanged(value) = event.kind {
                 if event.name == "roster-scroll" {
@@ -821,7 +932,13 @@ impl CharacterFlow {
                 }
                 continue;
             }
+            if self.state.pending {
+                continue;
+            }
             match event.name.as_str() {
+                "login" | "register" => self.submit_account(scene)?,
+                "open-register" => self.switch_form(scene, Page::Register)?,
+                "back-login" => self.switch_form(scene, Page::Login)?,
                 "create-character" => {
                     self.state.page = Page::Create;
                     self.state.description_scroll = 0;
@@ -880,9 +997,59 @@ impl CharacterFlow {
         font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<serde_json::Value> {
+        let mut ui = serde_json::to_value(&self.game_ui)?;
+        ui["status"] = serde_json::to_value(self.active.as_ref().map(|active| active.status()))?;
+        let active = self.active.as_ref().map(|active| serde_json::json!({
+            "status":active.status(), "network_identity":active.swordman.runtime.network_identity,
+            "movement_speed":active.swordman.runtime.resources.attributes.movement_speed,
+            "attack_speed":active.swordman.runtime.resources.attributes.attack_speed,
+            "cast_speed":active.swordman.runtime.resources.attributes.cast_speed,
+        }));
         Ok(
-            serde_json::json!({"flow":self.state,"town":self.town,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?}),
+            serde_json::json!({"flow":self.state,"town":self.town,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?}),
         )
+    }
+    /// 自动化只等待真实网络资料达到指定数值，不通过测试事件修改活动角色。
+    fn wait_status(
+        &mut self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        expected: &serde_json::Value,
+    ) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            self.update(scene, assets, font)?;
+            if let Some(active) = &self.active {
+                let status = active.status();
+                let matched = expected["hp"]
+                    .as_i64()
+                    .is_none_or(|value| i64::from(status.hp.value) == value)
+                    && expected["mp"]
+                        .as_i64()
+                        .is_none_or(|value| i64::from(status.mp.value) == value)
+                    && expected["level"]
+                        .as_i64()
+                        .is_none_or(|value| i64::from(status.attributes.level) == value)
+                    && expected["grow_type"]
+                        .as_u64()
+                        .is_none_or(|value| u64::from(status.attributes.grow_type) == value)
+                    && expected["stats_outdated"]
+                        .as_bool()
+                        .is_none_or(|value| self.game_ui.data.stats_outdated == value)
+                    && match (expected["tag"].as_str(), expected["value"].as_i64()) {
+                        (Some(tag), Some(value)) => {
+                            i64::from(status.attributes.integer(tag)?) == value
+                        }
+                        _ => true,
+                    };
+                if matched {
+                    return Ok(());
+                }
+            }
+            ensure!(Instant::now() < deadline, "network player status timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
@@ -914,9 +1081,22 @@ impl Controller for CharacterFlow {
         if matches!(key, "Enter" | "Escape") && scene.is_composing() {
             return Ok(false);
         }
+        if self.state.page == Page::Town
+            && self.state.modal.is_none()
+            && !scene.is_editing()
+            && self.game_ui.key(key)?
+        {
+            self.dirty = true;
+            return Ok(true);
+        }
         if key == "Escape" {
             if self.state.modal.is_some() {
                 self.state.modal = None;
+            } else if self.state.page == Page::Register {
+                self.switch_form(scene, Page::Login)?;
+            } else if self.state.page == Page::Select && self.state.connected {
+                self.logout();
+                self.account.clear();
             } else if self.state.page == Page::Create {
                 self.state.page = Page::Select;
             } else if self.state.character_session.is_some() {
@@ -933,6 +1113,19 @@ impl Controller for CharacterFlow {
                     self.acknowledge();
                 } else {
                     self.submit(scene)?;
+                }
+            } else if matches!(self.state.page, Page::Login | Page::Register) {
+                if !scene.is_editing() && scene.focus.is_some() {
+                    return Ok(false);
+                }
+                // 原 AC33BE 的账号回车切到密码框，注册再经过确认密码框。
+                if scene.focus == Some(scene.find("account")?)
+                    || (self.state.page == Page::Register
+                        && scene.focus == Some(scene.find("password")?))
+                {
+                    scene.tab(false);
+                } else {
+                    self.submit_account(scene)?;
                 }
             } else if self.state.page == Page::Select && self.state.character_session.is_none() {
                 if let Some(index) = self.state.selected {
@@ -980,8 +1173,18 @@ impl Controller for CharacterFlow {
             .map(|n| n.responses.try_iter().collect())
             .unwrap_or_default();
         for response in responses {
-            self.state.pending = false;
+            if !matches!(response, Response::Notified(..) | Response::Peer(..)) {
+                self.state.pending = false;
+            }
             match response {
+                // 新建与重名都保留账号并清空口令，必须再次登录才能进入选角。
+                Response::RegistrationProcessed => self.logout(),
+                Response::AccountError(message) => {
+                    self.network = None;
+                    self.state.modal = Some(Modal::Notice {
+                        message: message.into(),
+                    });
+                }
                 Response::Connected(roster) | Response::Roster(roster) => {
                     let selected_name = self
                         .state
@@ -999,6 +1202,8 @@ impl Controller for CharacterFlow {
                     self.state.scroll = self.state.scroll.min(2);
                     self.state.character_session = None;
                     self.town = None;
+                    self.game_ui = Default::default();
+                    self.active = None;
                 }
                 Response::Selected(body) => {
                     let selection = dnf_protocol::town::Selection::parse(&body)?;
@@ -1006,6 +1211,7 @@ impl Controller for CharacterFlow {
                         assets.mount("town-resources.json")?;
                         assets.mount("town-object-resources.json")?;
                         assets.mount("town-player-resources.json")?;
+                        crate::game_ui::GameUi::mount(assets)?;
                         self.town_assets_mounted = true;
                     }
                     let mut town =
@@ -1022,12 +1228,66 @@ impl Controller for CharacterFlow {
                     self.state.modal = None;
                     self.send(Request::EnterTown(entry))?;
                 }
-                Response::Entered(entry) => {
+                Response::Entered(entry, data) => {
                     ensure!(
                         self.town.as_ref().is_some_and(|town| town.entry == entry),
                         "unexpected town entry"
                     );
+                    let character = self
+                        .state
+                        .selected
+                        .and_then(|index| self.state.characters.get_mut(index))
+                        .context("selected character missing")?;
+                    self.active = Some(crate::active_character::ActiveCharacter::enter_session(
+                        &assets.pvf,
+                        character,
+                        &data,
+                        0,
+                    )?);
+                    self.game_ui.bind(data);
                     self.state.page = Page::Town;
+                }
+                Response::Notified(frames) => {
+                    if self.state.page == Page::Town {
+                        for frame in frames {
+                            if !self.game_ui.data.receive(frame.opcode, &frame.body)? {
+                                continue;
+                            }
+                            self.dirty = true;
+                            let character = self
+                                .state
+                                .selected
+                                .and_then(|index| self.state.characters.get_mut(index))
+                                .context("selected character missing")?;
+                            let active =
+                                self.active.as_mut().context("active character missing")?;
+                            let data = &self.game_ui.data;
+                            match (frame.opcode, frame.body.first()) {
+                                (dnf_protocol::USERINFO, Some(1)) => active.install_details(
+                                    &assets.pvf,
+                                    character,
+                                    data.local_details().context("local details missing")?,
+                                )?,
+                                (dnf_protocol::USERINFO, Some(0))
+                                | (dnf_protocol::inventory::PROGRESS, _) => {
+                                    active.sync_growth(&assets.pvf, character, data)?;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    continue;
+                }
+                Response::Peer(packets) => {
+                    if let Some(active) = &mut self.active {
+                        for (_sender_actor, packet) in packets {
+                            match active.receive(packet.opcode, &packet.body) {
+                                Ok(changed) => self.dirty |= changed,
+                                Err(error) => eprintln!("对等角色通知无效：{error:#}"),
+                            }
+                        }
+                    }
+                    continue;
                 }
                 Response::Failed(id) => {
                     self.state.modal = Some(Modal::Notice {
@@ -1039,11 +1299,11 @@ impl Controller for CharacterFlow {
                     })
                 }
                 Response::Disconnected(id) => {
-                    self.state.connected = false;
-                    self.network = None;
-                    self.state.character_session = None;
-                    self.state.page = Page::Select;
-                    self.town = None;
+                    let registering = self.state.page == Page::Register;
+                    self.logout();
+                    if registering {
+                        self.state.page = Page::Register;
+                    }
                     self.state.modal = Some(Modal::Notice {
                         message: assets
                             .strings
@@ -1066,12 +1326,34 @@ impl Controller for CharacterFlow {
             self.dirty = true;
         }
         if self.state.page == Page::Town
+            && self
+                .town
+                .as_ref()
+                .is_some_and(|town| town.map_path == scene.path)
+            && let Some(active) = &mut self.active
+        {
+            // 与城镇角色和 ANI 同步截取低 32 位，跨有符号边界后仍由对象时钟求差。
+            self.dirty |= active.update(scene.elapsed_ms as i32)?;
+            let packets = active.drain_notifications();
+            if !packets.is_empty()
+                && let Some(network) = &self.network
+            {
+                network
+                    .requests
+                    .send(Request::Peer(packets))
+                    .context("peer network worker stopped")?;
+            }
+        }
+        if self.state.page == Page::Town
             && let Some(town) = &mut self.town
         {
             if scene.path == town.map_path {
                 self.dirty |= town.advance_player(
                     scene.elapsed_ms,
-                    self.state.modal.is_none() && !self.state.pending,
+                    self.state.modal.is_none()
+                        && !self.state.pending
+                        && !scene.is_editing()
+                        && self.game_ui.manager.accepts_gameplay_input(),
                 )?;
             }
             if let Some(update) = town.pending_position()?
@@ -1090,6 +1372,11 @@ impl Controller for CharacterFlow {
             if next.path == scene.path {
                 next.inherit_animations(scene);
             }
+            if self.state.page == Page::Town {
+                next.inherit_window_input(scene);
+            } else {
+                next.inherit_pointer_input(scene);
+            }
             *scene = next;
         }
         self.lights(scene)?;
@@ -1097,7 +1384,7 @@ impl Controller for CharacterFlow {
     }
 }
 
-/// 分派角色窗口与确定性自动化入口，服务端凭据只通过环境读取。
+/// 分派角色窗口与确定性自动化入口，显式指定账号和口令环境变量时允许自动化直连。
 pub fn run_cli(args: &[String]) -> Result<()> {
     use std::{
         fs,
@@ -1105,7 +1392,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     };
     let mut root = PathBuf::from("dnf-client");
     let mut server = dnf_protocol::DEFAULT_SERVER.to_owned();
-    let mut account = "test".to_owned();
+    let mut account = String::new();
     let mut password_env = "DNF_PASSWORD".to_owned();
     let mut offline = false;
     let mut create = false;
@@ -1142,7 +1429,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "dnf-client --characters [--server 127.0.0.1:18002] [--account test] [--password-env DNF_PASSWORD] [--offline] [--character-page select|create] [--events file.json] [--screenshot new.png | --inspect | --window-smoke]"
+                    "dnf-client --characters [--server 127.0.0.1:18002] [--account NAME] [--password-env DNF_PASSWORD] [--offline] [--character-page select|create] [--events file.json] [--screenshot new.png | --inspect | --window-smoke]"
                 );
                 return Ok(());
             }
@@ -1157,15 +1444,16 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
     let mut canvas = Canvas::new(640, 480)?;
-    let connection = (!offline).then(|| {
-        (
-            server,
-            account,
-            std::env::var(password_env).unwrap_or_else(|_| "test".into()),
-        )
-    });
-    let mut flow = CharacterFlow::new(&mut assets, &mut font, connection)?;
-    if create {
+    let mut flow =
+        CharacterFlow::new(&mut assets, &mut font, (!offline).then_some(server.clone()))?;
+    if !offline && !account.is_empty() {
+        if let Ok(password) = std::env::var(password_env) {
+            flow.network = Some(Network::start(server, account.clone(), password, false));
+            flow.state.pending = true;
+        }
+        flow.account = account;
+    }
+    if create && offline {
         flow.state.page = Page::Create;
     }
     let mut scene = flow.rebuild(&mut assets, &mut font)?;
@@ -1179,6 +1467,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 .context("character event type missing")?
             {
                 "wait_server" => flow.wait_pending(&mut scene, &mut assets, &mut font)?,
+                "wait_status" => flow.wait_status(&mut scene, &mut assets, &mut font, &command)?,
                 "click" => {
                     let id = scene.find(
                         command["control"]
@@ -1234,6 +1523,9 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             .to_owned(),
                         flow.inspect(&mut scene, &mut assets, &mut font, &mut canvas)?,
                     );
+                    if let Some(path) = command["screenshot"].as_str() {
+                        canvas.save(Path::new(path))?;
+                    }
                 }
                 _ => {
                     crate::replay::execute(

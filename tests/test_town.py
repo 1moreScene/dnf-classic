@@ -27,7 +27,7 @@ class TownReference(Reference):
         """读取按需房间 NPK，不使用 Rust 的加载、时间轴或渲染代码。"""
         super().__init__()
         key=filename_key(ROOT/'raw-exe/DNF.exe')
-        for name in ['town-resources.json','town-object-resources.json','town-player-resources.json']:
+        for name in ['town-resources.json','town-object-resources.json','town-player-resources.json','game-ui-resources.json']:
             manifest=json.loads((ROOT/'dnf-client'/name).read_text(encoding='utf-8'))
             for package in manifest['packages']:
                 path=ROOT/'dnf-client'/package['output']
@@ -79,6 +79,15 @@ class TownReference(Reference):
         """普通城镇使用原版覆盖生成的八邻域字形缓存，不套用游戏模式 7 的分支。"""
         self.text(value,position,(255,255,255),outline=True)
 
+    def hud(self,level):
+        """独立组合本轮真实入场的 MainHUD 背景、满 HP/MP 和原按钮帧。"""
+        self.sprite('interface/mainhud.img',0,(0,392))
+        self.sprite('interface/mainhud.img',1,(12,407))
+        self.sprite('interface/mainhud.img',2,(572,407))
+        for index in range(5):self.sprite('interface/mainhud.img',5+index*3,(280+index*17,449))
+        label=f'Lv.{level}'
+        self.outlined_text(label,(20+(37-self.text_width(label))//2,467))
+
     def player(self,elapsed,actor):
         """组合自身脚底原始 Base 101 光圈、九层角色和带真实等级姓名的头顶文字。"""
         phase=elapsed%800;phase=min(phase,800-phase)
@@ -103,9 +112,10 @@ class TownReference(Reference):
         """固定 EXE 的 610710 case 0x2B2 对应 CNGuildAgitEntrance，其他对象不套用该数据语义。"""
         if number!=690:raise ValueError('uninvestigated object type')
 
-    def room(self,elapsed,actor=False):
+    def room(self,elapsed,actor=False,hud=False):
         """核对 54ECF0 层次、48F8D0 首次跟随和 51BE50 的纵坐标偏移。"""
         self.canvas=bytearray(bytes.fromhex('27232b')*(640*480))
+        hud_level=actor[1] if actor else None
         layers=['[distantback]','[middleback]','[closeback]','[bottom]','[normal]','[close]','[cover]']
         rows=sorted(enumerate(self.rows),key=lambda item:(layers.index(item[1][1]),int(item[1][3]) if item[1][1]=='[normal]' else 0,item[0]))
         for _,(path,layer,x,y,z) in rows:
@@ -132,6 +142,7 @@ class TownReference(Reference):
             offset=frame['image_position']
             self.sprite(image,frame['image_frame'],(int(x)-104+offset[0],int(y)-int(z)+120+offset[1]),effect,alpha)
         if actor:self.player(elapsed,actor)
+        if hud:self.hud(hud_level)
         return bytes(self.canvas)
 
 
@@ -240,7 +251,7 @@ class TownNetwork(unittest.TestCase):
         self.assertEqual(len(actors),9)
         self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
         self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
-        self.assertEqual(report['ui']['controls'],21)
+        self.assertEqual(report['ui']['controls'],30)
         states=dict(zip(report['control_names'],report['ui']['states']))
         self.assertEqual(states['town-player-name']['text'],'房间测试')
         self.assertEqual(states['town-player-level']['text'],'Lv.5')
@@ -249,7 +260,7 @@ class TownNetwork(unittest.TestCase):
         self.assertTrue(styles['town-player-level']['parameters']['outline'])
         self.assertEqual(states['town-player-circle']['position'],[307,333])
         actual=b''.join(png(output)[2]);reference=TownReference()
-        self.assertEqual(actual,reference.room(0,actor=('房间测试',5)))
+        self.assertEqual(actual,reference.room(0,actor=('房间测试',5),hud=True))
         self.assertNotEqual(actual,reference.room(0))
 
     def test_selected_actor_rest_frames_and_depth(self):
@@ -261,7 +272,7 @@ class TownNetwork(unittest.TestCase):
         for index,elapsed in enumerate(times):
             events=[dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='tick',milliseconds=elapsed)]
             report,output=self.ui(events,f'actor-{elapsed}')
-            actual=b''.join(png(output)[2]);self.assertEqual(actual,reference.room(elapsed,actor=('入场角色',1)))
+            actual=b''.join(png(output)[2]);self.assertEqual(actual,reference.room(elapsed,actor=('入场角色',1),hud=True))
             names=report['control_names'];indices=[i for i,name in enumerate(names) if name.startswith('appearance-')]
             self.assertEqual(len(indices),9)
             self.assertEqual([report['ui']['states'][i]['animation']['frame'] for i in indices],[index%(len(times)-1)]*9)
@@ -278,19 +289,23 @@ class TownNetwork(unittest.TestCase):
     def test_native_position_and_private_area_notifications(self):
         """成功通知保留原生包体格式；参考入口允许客户端坐标，不强制等于 TWN 出生点。"""
         peer=self.peer();peer.roster();peer.create('入场协议')
-        peer.send(4,b'\0');selection=peer.receive()[2]
+        peer.send(4,b'\0');selection=peer.receive()[2];sync=peer.read_player_sync()
+        actor=struct.unpack_from('<H',selection,9)[0]
+        self.assertEqual([struct.unpack_from('<H',body,3)[0] for opcode,body in sync if opcode==2],[actor,actor])
         self.assertEqual(selection[83:87],bytes([1,0,1,30]))
         peer.send(37,struct.pack('<HHBH',474,234,5,0))
-        self.assertEqual(peer.receive(),(0,3,bytes([1,1,0,0])))
-        body=struct.pack('<HBBHHBB',1,1,1,474,234,5,3)
+        self.assertEqual(peer.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
+        body=struct.pack('<HBBHHBB',actor,1,1,474,234,5,3)
         self.assertEqual(peer.receive(),(0,23,body))
         self.assertEqual(peer.receive(),(0,24,bytes([1,1,1,0])+body[:2]+body[4:]))
         peer.send(7);self.assertEqual(peer.receive(),(1,7,b'\1\0'))
         peer.send(37,struct.pack('<HHBH',474,234,5,0))
         with self.assertRaises((EOFError,ConnectionError)):peer.receive()
-        bad=self.peer();bad.roster();bad.send(4,b'\0');self.assertEqual(bad.receive()[2][0],1)
+        bad=self.peer();bad.roster();bad.send(4,b'\0');selection=bad.receive()[2];self.assertEqual(selection[0],1);bad.read_player_sync()
         bad.send(37,struct.pack('<HHBH',475,234,5,0))
-        actor=2
+        next_actor=struct.unpack_from('<H',selection,9)[0]
+        self.assertNotEqual(actor,next_actor)
+        actor=next_actor
         self.assertEqual(bad.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
         body=struct.pack('<HBBHHBB',actor,1,1,475,234,5,3)
         self.assertEqual(bad.receive(),(0,23,body))
@@ -304,7 +319,7 @@ class TownNetwork(unittest.TestCase):
         second=self.peer();second.roster()
         ids=[]
         for peer,index in [(first,0),(second,1)]:
-            peer.send(4,bytes([index]));selection=peer.receive()[2]
+            peer.send(4,bytes([index]));selection=peer.receive()[2];peer.read_player_sync()
             character_id=struct.unpack_from('<I',selection,1)[0]
             actor=struct.unpack_from('<H',selection,9)[0];ids.append((character_id,actor))
             peer.send(37,struct.pack('<HHBH',474,234,5,0))

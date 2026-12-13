@@ -1,0 +1,28 @@
+{
+  "observed_at": "2026-12-13T11:03:13.263890+08:00",
+  "source_file_sha256": "f76879c6bee75b29ca74807cb51e911b28abca5326a4d9c4f303801b7e532350",
+  "analyzed_exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "runtime_code_ranges_verified": true,
+  "operation": "ReadProcessMemory only; no input or writes",
+  "manager": "0x206a0000",
+  "cursor": "0x25612ee0",
+  "vtable": "0xeaca60",
+  "control": "0x2411eaf0",
+  "parent": "0x24113a30",
+  "parent_children": [
+    "0x24113870",
+    "0x258a4750",
+    "0x258a43d0",
+    "0x24113410",
+    "0x2411eaf0"
+  ],
+  "cursor_child_index": 4,
+  "mode": 1,
+  "resident_slots": [
+    24,
+    24
+  ],
+  "cursor_type": 0,
+  "alpha": 255,
+  "visible": false
+}

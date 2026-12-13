@@ -6,15 +6,19 @@ edition.workspace = true
 [dependencies]
 anyhow.workspace = true
 dnf-pvf = { path = "../pvf" }
+dnf-protocol = { path = "../protocol" }
 serde.workspace = true
 
 [dev-dependencies]
-dnf-protocol = { path = "../protocol" }
 serde_json.workspace = true
 
 [features]
 # Python 原机器码比较使用的探针数据适配；生产角色状态不启用序列化。
 probe = []
+
+[[example]]
+name = "attributes_probe"
+required-features = ["probe"]
 
 [[example]]
 name = "hit_reaction_probe"

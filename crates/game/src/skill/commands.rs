@@ -93,13 +93,7 @@ impl CNRDSkill {
             return Ok(false);
         }
         self.command_blocked = blocked;
-        for index in &self.command_bindings.commands {
-            checker
-                .commands
-                .get_mut(*index)
-                .ok_or_else(|| anyhow::anyhow!("skill command binding outside checker"))?
-                .enabled = self.enabled_for_state && !blocked;
-        }
+        self.sync_command_state(checker)?;
         Ok(true)
     }
     /// 原 5619D0 仅在状态允许标记改变时更新所有实际指令的 enabled 字节，不清理其锁存状态。
@@ -112,12 +106,16 @@ impl CNRDSkill {
             return Ok(());
         }
         self.enabled_for_state = enabled;
+        self.sync_command_state(checker)
+    }
+    /// 更换绑定或允许标记后，按当前状态和指令封印共同计算新记录的启用位。
+    pub(crate) fn sync_command_state(&self, checker: &mut CNCommandChecker) -> Result<()> {
         for index in &self.command_bindings.commands {
             let command = checker
                 .commands
                 .get_mut(*index)
                 .ok_or_else(|| anyhow::anyhow!("skill command binding outside checker"))?;
-            command.enabled = enabled && !self.command_blocked;
+            command.enabled = self.enabled_for_state && !self.command_blocked;
         }
         Ok(())
     }

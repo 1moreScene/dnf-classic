@@ -63,6 +63,8 @@ pub enum Action {
     Thumb,
     Track,
     Disabled,
+    WindowBody,
+    WindowTitle,
 }
 #[derive(Clone, Serialize)]
 pub struct Hit {
@@ -84,12 +86,16 @@ pub enum EventKind {
     AnimationFinished,
     AnimationFlag(i16),
     Sound(String),
+    WindowActivated { raise: bool },
+    WindowMoved([i32; 2]),
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct UiEvent {
     pub control: ControlId,
     pub name: String,
     pub kind: EventKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_generation: Option<u64>,
 }
 #[derive(Serialize)]
 pub struct Report {
@@ -104,6 +110,10 @@ pub struct Report {
     pub elapsed_ms: u64,
     pub parameters: Vec<Parameters>,
     pub tab_groups: Vec<crate::tabs::TabGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<crate::cursor::CursorReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<crate::help::HelpReport>,
 }
 
 pub struct Scene {
@@ -112,6 +122,12 @@ pub struct Scene {
     pub(crate) specs: Vec<Parameters>,
     pub(crate) states: Vec<State>,
     pub pointer: Option<[i32; 2]>,
+    pub(crate) cursor: Option<crate::cursor::CNRDCursor>,
+    pub(crate) window_focused: bool,
+    pub(crate) help_texts: Vec<crate::help::HelpText>,
+    pub(crate) scroll_regions: std::collections::BTreeMap<usize, [i32; 4]>,
+    pub(crate) scroll_thumb_hover:
+        std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) players: Vec<Option<Player>>,
@@ -125,10 +141,38 @@ pub struct Scene {
     pub(crate) elapsed_ms: u64,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
     pub(crate) tiled_images: std::collections::BTreeSet<usize>,
+    pub(crate) visual_clips: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) modal_start: usize,
+    pub(crate) control_windows: Vec<crate::control_windows::ControlWindow>,
+    pub(crate) control_window_focus: Option<usize>,
+    pub(crate) control_window_drag: Option<(usize, [i32; 2])>,
 }
 
 impl Scene {
+    /// 为场景安装同一指针所有者，窗口业务只提供原管理器的常驻槽条件。
+    pub fn set_cursor(&mut self, cursor: crate::cursor::CNRDCursor) {
+        self.cursor = Some(cursor);
+    }
+    /// 指针在有效游戏视口内且窗口有焦点时接管系统指针，空闲隐藏不交还系统箭头。
+    pub fn cursor_owns_pointer(&self) -> bool {
+        self.cursor.is_some() && self.window_focused && self.pointer.is_some()
+    }
+    /// 页面切换仍保留平台指针位置与焦点；仅同一场景的指针对象续接按键和空闲状态。
+    pub fn inherit_pointer_input(&mut self, previous: &Self) {
+        self.pointer = previous.pointer;
+        self.window_focused = previous.window_focused;
+        if self.path == previous.path
+            && let (Some(cursor), Some(previous)) = (&mut self.cursor, &previous.cursor)
+        {
+            cursor.inherit(previous);
+        }
+    }
+    /// 当前编辑控件拥有文字输入，页面热键必须先尊重编辑和输入法所有权。
+    pub fn is_editing(&self) -> bool {
+        self.focus
+            .and_then(|id| self.states[id.0].editor.as_ref())
+            .is_some()
+    }
     /// 将后续注册的控件设为当前模态输入范围，保留底层绘制和业务禁用状态。
     pub fn begin_modal(&mut self) {
         self.modal_start = self.document.controls.len();
@@ -137,6 +181,8 @@ impl Scene {
         self.drag = None;
         self.edit_drag = false;
         self.open_combo = None;
+        self.control_window_drag = None;
+        self.control_window_focus = None;
     }
     /// 判断当前编辑对象是否仍在输入法预编辑中，供页面快捷键共同遵循。
     pub fn is_composing(&self) -> bool {
@@ -157,6 +203,26 @@ impl Scene {
             .context("control has no editor")?;
         editor.read_only = read_only;
         editor.password = password;
+        Ok(())
+    }
+    /// 让编辑框按完整 UTF-8 字节校验，常规 UI 编辑框仍沿用 UTF-16 容量。
+    pub(crate) fn require_exact_utf8(&mut self, id: ControlId) -> Result<()> {
+        self.id(id.0)?;
+        self.states[id.0]
+            .editor
+            .as_mut()
+            .context("control has no editor")?
+            .exact_utf8 = true;
+        Ok(())
+    }
+    /// 保留原皮肤宽度和 UTF-16 容量，允许正文随光标水平滚动。
+    pub fn set_edit_scrollable(&mut self, id: ControlId) -> Result<()> {
+        self.id(id.0)?;
+        self.states[id.0]
+            .editor
+            .as_mut()
+            .context("control has no editor")?
+            .pixel_limit = 65536;
         Ok(())
     }
     /// 为代码创建的普通编辑框设置原 CNEdit 三段皮肤，不改写 PVF 的单图背景声明。
@@ -225,6 +291,11 @@ impl Scene {
             specs: Vec::new(),
             states: Vec::new(),
             pointer: None,
+            cursor: None,
+            window_focused: true,
+            help_texts: Vec::new(),
+            scroll_regions: Default::default(),
+            scroll_thumb_hover: Default::default(),
             pressed: None,
             hits: Vec::new(),
             players: Vec::new(),
@@ -238,7 +309,11 @@ impl Scene {
             mirrored_animations: Default::default(),
             tab_groups: Vec::new(),
             tiled_images: Default::default(),
+            visual_clips: Default::default(),
             modal_start: 0,
+            control_windows: Vec::new(),
+            control_window_focus: None,
+            control_window_drag: None,
         };
         for control in controls {
             this.add_control(control, assets)?;
@@ -373,12 +448,14 @@ impl Scene {
         self.game_players.remove(&id.0);
         self.mirrored_animations.remove(&id.0);
         self.tiled_images.remove(&id.0);
+        self.visual_clips.remove(&id.0);
         Ok(())
     }
     /// 取消焦点、弹出列表、预编辑及捕获，避免释放事件穿透生命周期。
     pub(crate) fn cancel_control_input(&mut self, index: usize) {
         if self.focus == Some(ControlId(index)) {
             self.set_focus(None);
+            self.edit_drag = false;
         }
         if self.pressed.is_some_and(|p| p.0 == index) {
             self.pressed = None;
@@ -475,6 +552,34 @@ impl Scene {
             "control is not image"
         );
         self.states[id.0].image = Some(image);
+        Ok(())
+    }
+
+    /// 原公共渲染器的矩形裁剪投影；区域相对控件原点，HUD、冷却和其他图像共用。
+    pub fn set_image_clip(&mut self, id: ControlId, clip: Option<[i32; 4]>) -> Result<()> {
+        self.id(id.0)?;
+        ensure!(
+            matches!(self.specs[id.0], Parameters::Image(_)),
+            "control is not an image"
+        );
+        self.set_clip(id, clip)
+    }
+    /// 图片与动画共用相对控件原点的窗口裁剪，移动父窗口时边界跟随同一个控件位置。
+    pub fn set_clip(&mut self, id: ControlId, clip: Option<[i32; 4]>) -> Result<()> {
+        self.id(id.0)?;
+        ensure!(
+            matches!(
+                self.specs[id.0],
+                Parameters::Image(_) | Parameters::Animation { .. }
+            ),
+            "control has no visual clip consumer"
+        );
+        if let Some(rect) = clip {
+            ensure!(rect[2] >= 0 && rect[3] >= 0, "negative image clipping size");
+            self.visual_clips.insert(id.0, rect);
+        } else {
+            self.visual_clips.remove(&id.0);
+        }
         Ok(())
     }
     /// 设置复选框状态并产生一次变更事件。
@@ -766,10 +871,14 @@ impl Scene {
     }
     /// 追加带原名称和句柄的事件，由调用方绑定业务。
     pub(crate) fn emit(&mut self, index: usize, kind: EventKind) {
+        let window_generation = self
+            .control_window(index)
+            .map(|window| self.control_windows[window].generation);
         self.events.push(UiEvent {
             control: ControlId(index),
             name: self.document.controls[index].name.clone(),
             kind,
+            window_generation,
         });
     }
     /// 取走事件；控件不会自行发送联机消息。

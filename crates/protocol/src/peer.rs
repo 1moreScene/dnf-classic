@@ -6,6 +6,67 @@ use serde::{Deserialize, Serialize};
 pub const SET_STATE: u16 = 5;
 pub const USE_SKILL: u16 = 0x19;
 pub const HIT: u16 = 0x13;
+pub const SET_HP: u16 = 0x0c;
+pub const SET_MP: u16 = 0x0d;
+
+/// 原 4BEC30 写入、942550 case 0x0D 读取的 MP 通知。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MpPacket {
+    pub identity: [u16; 2],
+    pub value: i32,
+}
+impl MpPacket {
+    /// 原正文为两个 u16 标识和一个 i32，共八字节，保留有符号位模式。
+    pub fn encode_body(&self) -> Vec<u8> {
+        let mut body = Vec::with_capacity(8);
+        for value in self.identity {
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        body.extend_from_slice(&self.value.to_le_bytes());
+        body
+    }
+    /// 严格消费整个 MP 正文；截断或多余数据不得进入实际写入消费者。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut reader = Reader::new(body);
+        let identity = [reader.u16()?, reader.u16()?];
+        let value = reader.u32()? as i32;
+        reader.finish()?;
+        Ok(Self { identity, value })
+    }
+}
+
+/// 原 4BE060 写入、942550 case 0x0C 读取的 HP 通知，减少量保持钳制前的请求差值。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HpPacket {
+    pub identity: [u16; 2],
+    pub requested: i32,
+    pub decrease: i32,
+}
+impl HpPacket {
+    /// 原正文固定十二字节；数值保留有符号位模式。
+    pub fn encode_body(&self) -> Vec<u8> {
+        let mut body = Vec::with_capacity(12);
+        for value in self.identity {
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        body.extend_from_slice(&self.requested.to_le_bytes());
+        body.extend_from_slice(&self.decrease.to_le_bytes());
+        body
+    }
+    /// 完整匹配正文后才允许交给对象 HP 消费者。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut reader = Reader::new(body);
+        let identity = [reader.u16()?, reader.u16()?];
+        let requested = reader.u32()? as i32;
+        let decrease = reader.u32()? as i32;
+        reader.finish()?;
+        Ok(Self {
+            identity,
+            requested,
+            decrease,
+        })
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HitPacket {

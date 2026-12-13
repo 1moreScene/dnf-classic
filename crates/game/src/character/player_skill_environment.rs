@@ -15,10 +15,11 @@ use crate::{
     },
 };
 use anyhow::{Context, Result};
+use dnf_protocol::peer::MpPacket;
 
 #[derive(Clone, Debug)]
 pub enum PlayerSkillOutput {
-    Mp(i32),
+    Mp(MpPacket),
     Used(SkillUseNotification),
     Failed(SkillUseFailure),
     Alert,
@@ -33,6 +34,9 @@ pub enum PlayerSkillOutput {
 }
 pub struct PlayerSkillEnvironment {
     pub now_ms: i32,
+    pub actor_elapsed_ms: i32,
+    /// 场景注册的两段原对象标识，未注册时不能发送 MP 通知。
+    pub network_identity: Option<[u16; 2]>,
     pub maximum_mp: i32,
     pub job: i32,
     pub controlling: bool,
@@ -98,11 +102,15 @@ impl MpEnvironment for PlayerSkillEnvironment {
     }
     /// 保存真实对象毫秒时钟。
     fn actor_elapsed_ms(&mut self) -> i32 {
-        self.now_ms
+        self.actor_elapsed_ms
     }
     /// 网络/本地接收层消费同一实际 MP 通知。
     fn send_mp(&mut self, value: i32) -> Result<()> {
-        self.outputs.push(PlayerSkillOutput::Mp(value));
+        let identity = self
+            .network_identity
+            .context("MP request actor is not registered in scene")?;
+        self.outputs
+            .push(PlayerSkillOutput::Mp(MpPacket { identity, value }));
         Ok(())
     }
 }

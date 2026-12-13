@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
+import ssl
 import sqlite3
 import struct
 import subprocess
@@ -14,6 +16,50 @@ from contextlib import closing
 from cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes
 from test_ui_runtime import png
 from reference_characters import Reference, region
+from cryptography.hazmat.primitives import serialization
+
+# 仅使用本次测试进程临时生成的密钥，不读取开发目录和部署证书。
+FIXTURE_PASSWORD = secrets.token_hex(16)
+_TLS = tempfile.TemporaryDirectory(prefix='dnf-test-tls-')
+TLS_DIR = Path(_TLS.name)
+os.environ['DNF_DEV_TLS_DIR'] = _TLS.name
+for setting in ('DNF_TLS_CA', 'DNF_TLS_CERT', 'DNF_TLS_KEY'):
+    os.environ.pop(setting, None)
+
+
+def tls_connect(address, role='dnf-channel/1', timeout=5):
+    """用独立 OpenSSL 栈验证测试服务的证书、地址和 TLS 应用协议。"""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.set_alpn_protocols([role])
+    ctx.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert((TLS_DIR/'server.der').read_bytes()))
+    sock = ctx.wrap_socket(socket.create_connection(address, timeout), server_hostname=address[0])
+    assert sock.selected_alpn_protocol() == role
+    return sock
+
+
+def tls_proxy(listener, address):
+    """仅给隔离测试的通知夹具建立两段 TLS，透传频道票据后再处理原始游戏帧。"""
+    pem = TLS_DIR/'fixture.pem'
+    key = serialization.load_der_private_key((TLS_DIR/'server.key.der').read_bytes(), password=None)
+    pem.write_bytes(ssl.DER_cert_to_PEM_cert((TLS_DIR/'server.der').read_bytes()).encode()
+                    + key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()))
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.set_alpn_protocols(['dnf-channel/1'])
+    ctx.load_cert_chain(str(pem))
+    ctx.num_tickets = 0
+    client = ctx.wrap_socket(listener.accept()[0], server_side=True)
+    server = tls_connect(address)
+    ticket = bytearray()
+    while len(ticket) < 32:
+        chunk = server.recv(32-len(ticket))
+        if not chunk:
+            raise EOFError('missing ticket')
+        ticket.extend(chunk)
+    client.sendall(ticket)
+    return client, server
 
 ROOT=Path(__file__).resolve().parents[1]
 SERVER=Path(os.environ.get('DNF_TEST_SERVER',ROOT/'target/debug'/('dnf-server.exe' if os.name=='nt' else 'dnf-server')))
@@ -38,15 +84,26 @@ class Peer:
     """独立 Python 客户端，不调用 Rust 编解码器。"""
     def __init__(self,address,login=True):
         """连接测试实例并读取两个频道握手通知。"""
-        self.sock=socket.create_connection(address,timeout=5)
+        self.sock=tls_connect(address)
         self.sock.settimeout(5)
         self.sequence=0
-        assert self.receive()[:2]==(0,1)
+        self.ticket=self.exact(32)
+        initial=self.receive();assert initial[:2]==(0,1);self.channel_info=initial[2]
         assert self.receive()==(0,0,b'KRDNF60-LOCAL123')
         if login:
             self.send(0)
-            self.send(1,b'\0\0'+wire_string('test')+wire_string('test'))
-            assert self.receive()==(1,1,bytes([1,0,4,0,1,0,0,0,0,0,0,0,0,0,0]))
+            self.send(1,b'\0\0'+wire_string('test')+wire_string(FIXTURE_PASSWORD))
+            reply=self.receive();assert reply[:2]==(1,1) and reply[2][:6]==bytes([1,0,4,0,1,0])
+            self.login_info=reply[2]
+            assert struct.unpack_from('<I',self.login_info,6)[0]>0
+            host_length=struct.unpack_from('<I',self.login_info,10)[0]
+            assert len(self.login_info)==14+host_length+16 and self.login_info[-8:]==bytes(8)
+
+    def relay(self, address, ticket=None):
+        """在验证中继身份后提交本频道的独立票据。"""
+        sock=tls_connect(address, 'dnf-relay/1')
+        sock.sendall(self.ticket if ticket is None else ticket)
+        return sock
 
     def exact(self,count):
         """接收精确长度，EOF 与超时始终视为失败。"""
@@ -77,9 +134,21 @@ class Peer:
             body=body[:-4]
         return kind,opcode,body
 
+    def read_player_sync(self):
+        """严格消费选择成功后的背包、本机身份、进度和详情通知，不吞掉其它命令回应。"""
+        packets=[]
+        for space in [0,1,2,7]:
+            kind,opcode,body=self.receive()
+            assert (kind,opcode,body[0])==(0,13,space)
+            packets.append((opcode,body))
+        kind,opcode,body=self.receive();assert (kind,opcode,body[0])==(0,2,0);packets.append((opcode,body))
+        kind,opcode,body=self.receive();assert (kind,opcode,len(body))==(0,37,23);packets.append((opcode,body))
+        kind,opcode,body=self.receive();assert (kind,opcode,body[0])==(0,2,1);packets.append((opcode,body))
+        return packets
+
     def roster(self):
         """主动请求列表，核对每条十四字节外观记录及十二字节尾部。"""
-        self.send(2,b'\0\0\2')
+        self.send(8,b'\0\0\2')
         return self.read_roster()
 
     def read_roster(self):
@@ -119,6 +188,14 @@ class Peer:
         self.sock.close()
 
 
+def register_fixture(address):
+    """为角色测试显式注册临时账号，避免产品代码内置测试凭据。"""
+    with closing(Peer(address, False)) as peer:
+        peer.send(0)
+        peer.send(0xffff, bytes(2) + wire_string('test') + wire_string(FIXTURE_PASSWORD))
+        assert peer.receive() == (1, 0xffff, bytes([1]))
+
+
 class CharacterTests(unittest.TestCase):
     """覆盖真实 TCP 服务、数据持久化和两页实际公共输入路径。"""
     @classmethod
@@ -137,10 +214,11 @@ class CharacterTests(unittest.TestCase):
         self.peers=[]
         self.process=None
         self.start()
+        register_fixture(self.address)
 
     def start(self):
         """监听随机空闲端口，避免接触用户已有游戏服务。"""
-        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',env=dict(os.environ,DNF_TEST_PASSWORD='test'))
+        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         ready=json.loads(self.process.stdout.readline())
         host,port=ready['listening'].rsplit(':',1)
         self.address=host,int(port)
@@ -184,6 +262,7 @@ class CharacterTests(unittest.TestCase):
         self.assertEqual(selected[2][0],1)
         self.assertEqual(len(selected[2]),91)
         self.assertEqual(selected[2][83:87],bytes([1,0,1,30]))
+        peer.read_player_sync()
         other=self.peer()
         self.assertEqual(len(other.roster()),1)
         other.send(4,b'\0')
@@ -194,6 +273,7 @@ class CharacterTests(unittest.TestCase):
         self.assertEqual(peer.receive(),(1,7,b'\1\0'))
         other.send(4,b'\0')
         self.assertEqual(other.receive()[2][0],1)
+        other.read_player_sync()
         self.stop()
         self.start()
         recovered=self.peer()
@@ -241,7 +321,7 @@ class CharacterTests(unittest.TestCase):
         events=self.root/(name+'.events.json')
         events.write_text(json.dumps(commands,ensure_ascii=False),encoding='utf-8')
         output=self.root/(name+'.png')
-        result=subprocess.run([str(CLIENT),'--characters','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD='test'))
+        result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         return json.loads(result.stdout),output
 

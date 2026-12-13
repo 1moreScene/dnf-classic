@@ -93,6 +93,7 @@ impl App {
             );
         }
         let window = self.window.as_ref().context("window missing")?;
+        window.set_cursor_visible(!self.scene.cursor_owns_pointer());
         let size = window.inner_size();
         let ime = self
             .scene
@@ -228,6 +229,7 @@ impl ApplicationHandler for App {
                         controller.window_focus(value);
                     }
                     self.scene.window_focus(value);
+                    window.set_cursor_visible(!self.scene.cursor_owns_pointer());
                     window.request_redraw();
                 }
                 WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
@@ -269,6 +271,17 @@ impl ApplicationHandler for App {
                     }
                     let control = self.modifiers.control_key() || self.modifiers.super_key();
                     let shift = self.modifiers.shift_key();
+                    if !control
+                        && !self.modifiers.alt_key()
+                        && !event.repeat
+                        && !self.scene.is_editing()
+                        && let Key::Character(text) = &event.logical_key
+                        && let Some(controller) = &mut self.controller
+                        && controller.key(text.as_str(), &mut self.scene, &mut self.font)?
+                    {
+                        window.request_redraw();
+                        return Ok(());
+                    }
                     if let Key::Character(text) = &event.logical_key
                         && control
                     {
@@ -341,10 +354,20 @@ impl ApplicationHandler for App {
                         size.height as usize,
                     );
                     self.scene.pointer_move(pointer, &mut self.font)?;
+                    window.set_cursor_visible(!self.scene.cursor_owns_pointer());
                     window.request_redraw();
                 }
                 WindowEvent::CursorLeft { .. } => {
                     self.scene.pointer_move(None, &mut self.font)?;
+                    window.set_cursor_visible(true);
+                    window.request_redraw();
+                }
+                WindowEvent::MouseInput {
+                    state,
+                    button: MouseButton::Right,
+                    ..
+                } => {
+                    self.scene.right_mouse(state == ElementState::Pressed);
                     window.request_redraw();
                 }
                 WindowEvent::MouseInput {

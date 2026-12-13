@@ -78,12 +78,17 @@ impl Scene {
     }
     /// 失去窗口焦点时释放输入捕获、弹出列表及尚未提交的预编辑。
     pub fn window_focus(&mut self, focused: bool) {
+        self.window_focused = focused;
+        if let Some(cursor) = &mut self.cursor {
+            cursor.focus(focused, self.elapsed_ms);
+        }
         if !focused {
             self.set_focus(None);
             self.pressed = None;
             self.drag = None;
             self.edit_drag = false;
             self.open_combo = None;
+            self.control_window_drag = None;
         }
     }
     /// 返回焦点编辑框的位置，供平台输入法设置候选窗口区域。
@@ -127,6 +132,9 @@ impl Scene {
     /// 更新逻辑鼠标坐标，并持续更新滑块或文字拖动，即使指针离开控件。
     pub fn pointer_move(&mut self, position: Option<[i32; 2]>, font: &mut Font) -> Result<()> {
         self.pointer = position;
+        if let Some(position) = position {
+            self.move_control_window(position)?;
+        }
         if let (Some(p), Some((index, track, offset))) = (position, self.drag) {
             let maximum = self.scroll_max(index);
             let travel = track[3].max(0);
@@ -147,8 +155,17 @@ impl Scene {
         }
         Ok(())
     }
+    /// 右键按下边沿只唤醒基础指针，不伪造尚未接通的右键业务动作。
+    pub fn right_mouse(&mut self, down: bool) {
+        if let Some(cursor) = &mut self.cursor {
+            cursor.button(false, down, self.elapsed_ms);
+        }
+    }
     /// 处理鼠标按下、捕获与释放，只在同一按钮内释放时触发动作。
     pub fn mouse(&mut self, down: bool, font: &mut Font) -> Result<Option<ControlId>> {
+        if let Some(cursor) = &mut self.cursor {
+            cursor.button(true, down, self.elapsed_ms);
+        }
         if down {
             let hit = self.hit_record();
             if self
@@ -160,11 +177,18 @@ impl Scene {
             let Some(hit) = hit else {
                 if self.modal_start == 0 {
                     self.set_focus(None);
+                    self.control_window_focus = None;
                 }
                 self.pressed = None;
                 return Ok(None);
             };
             let i = hit.control;
+            self.activate_control_window(i, hit.action);
+            if matches!(hit.action, Action::WindowBody | Action::WindowTitle) {
+                self.set_focus(None);
+                self.pressed = None;
+                return Ok(None);
+            }
             if matches!(hit.action, Action::Disabled) {
                 return Ok(None);
             }
@@ -212,6 +236,7 @@ impl Scene {
             return Ok(None);
         }
         self.drag = None;
+        self.control_window_drag = None;
         self.edit_drag = false;
         let Some(pressed) = self.pressed.take() else {
             return Ok(None);
@@ -282,6 +307,28 @@ impl Scene {
     }
     /// 分派鼠标滚轮，正数向上滚动，不改变列表选择。
     pub fn wheel(&mut self, lines: i32) -> Result<()> {
+        if let Some(pointer) = self.pointer
+            && let Some(index) = self.scroll_regions.iter().rev().find_map(|(&index, rect)| {
+                let state = &self.states[index];
+                (index >= self.modal_start
+                    && state.alive
+                    && state.visible
+                    && !state.disabled
+                    && self.window_allows_hover(index, pointer)
+                    && contains(
+                        [
+                            state.position[0] + rect[0],
+                            state.position[1] + rect[1],
+                            rect[2],
+                            rect[3],
+                        ],
+                        pointer,
+                    ))
+                .then_some(index)
+            })
+        {
+            return self.scroll_to(index, self.scroll_value(index).saturating_sub(lines));
+        }
         if let Some(i) = self
             .hit_record()
             .map(|h| h.control)
@@ -298,6 +345,9 @@ impl Scene {
             .filter(|i| {
                 let s = &self.states[*i];
                 *i >= self.modal_start
+                    && self
+                        .control_window_focus
+                        .is_none_or(|window| self.control_window(*i) == Some(window))
                     && s.alive
                     && s.visible
                     && !s.disabled
@@ -328,7 +378,22 @@ impl Scene {
     }
     /// 对编辑候选进行像素宽度检查后提交，所有键盘和粘贴共用此路径。
     pub(crate) fn edit_insert(&mut self, index: usize, text: &str, font: &mut Font) -> Result<()> {
-        let filtered: String = text.chars().filter(|ch| font.accepts_input(*ch)).collect();
+        // 密码绘制恒为掩码，不能因为字体缺字而默默丢弃口令中的字符。
+        let editor = self.states[index].editor.as_mut().expect("editor exists");
+        if !editor.check_input(text, |ch| font.accepts_input(ch)) {
+            return Ok(());
+        }
+        let password = editor.password;
+        let filtered: String = text
+            .chars()
+            .filter(|ch| {
+                if password {
+                    !ch.is_control()
+                } else {
+                    font.accepts_input(*ch)
+                }
+            })
+            .collect();
         if !text.is_empty() && filtered.is_empty() {
             // 全部无效的提交不能误删选区；结束预编辑后继续接受有效字符。
             let editor = self.states[index].editor.as_mut().expect("editor exists");
@@ -339,12 +404,10 @@ impl Scene {
         let editor = self.states[index].editor.as_ref().expect("editor exists");
         let mut candidate = editor.clone();
         let changed = candidate.insert(&filtered);
-        if candidate.pixel_limit < 65536
-            && font.width(&candidate.text)? as u32 > candidate.pixel_limit
-        {
+        let text = candidate.display();
+        if candidate.pixel_limit < 65536 && font.width(&text)? as u32 > candidate.pixel_limit {
             return Ok(());
         }
-        let text = candidate.text.clone();
         self.states[index].editor = Some(candidate);
         if changed {
             self.emit(index, EventKind::TextChanged(text));
@@ -353,9 +416,10 @@ impl Scene {
     }
     /// 接收平台或输入法提交的文字，预编辑期间不把中间字符串提交到正文。
     pub fn text_input(&mut self, text: &str, font: &mut Font) -> Result<()> {
-        if text.chars().any(|c| !c.is_control())
+        if !text.is_empty()
             && let Some(id) = self.focus
-            && self.states[id.0].editor.is_some()
+            && let Some(editor) = &self.states[id.0].editor
+            && (editor.exact_utf8 || text.chars().any(|c| !c.is_control()))
         {
             self.edit_insert(id.0, text, font)?;
         }
@@ -395,7 +459,7 @@ impl Scene {
         }
         let selected = editor.selected();
         if cut && editor.insert("") {
-            let text = editor.text.clone();
+            let text = editor.display();
             self.emit(id.0, EventKind::TextChanged(text));
         }
         Some(selected)
@@ -461,7 +525,7 @@ impl Scene {
                 _ => return Ok(()),
             };
             let changed = editor.key(key, shift, control);
-            let text = editor.text.clone();
+            let text = editor.display();
             if changed {
                 self.emit(i, EventKind::TextChanged(text.clone()));
             }

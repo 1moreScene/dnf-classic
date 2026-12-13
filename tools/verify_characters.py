@@ -12,7 +12,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tests'))
-from test_characters import SERVER, CLIENT
+from test_characters import FIXTURE_PASSWORD, SERVER, CLIENT, register_fixture
 
 
 def capture(folder):
@@ -23,7 +23,7 @@ def capture(folder):
         commands=folder/(name+'.events.json')
         commands.write_text(json.dumps(events,ensure_ascii=False,indent=2),encoding='utf-8')
         output=folder/(name+'.png')
-        result=subprocess.run([str(CLIENT),'--characters',*extra,'--events',str(commands),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=40,env=dict(os.environ,DNF_PASSWORD='test'))
+        result=subprocess.run([str(CLIENT),'--characters',*extra,'--events',str(commands),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=40,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD))
         (folder/(name+'.stderr.txt')).write_bytes(result.stderr)
         if result.returncode:
             raise RuntimeError(result.stderr.decode('utf-8',errors='replace'))
@@ -38,11 +38,13 @@ def capture(folder):
     with tempfile.TemporaryDirectory(prefix='server-',dir=folder) as temporary:
         path=Path(temporary).resolve()
         assert path.is_relative_to(folder.resolve())
-        server=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(path/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',env=dict(os.environ,DNF_TEST_PASSWORD='test'))
+        server=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(path/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         try:
             ready=json.loads(server.stdout.readline())
+            host,port=ready['listening'].rsplit(':',1)
+            register_fixture((host,int(port)))
             commands=[dict(type='wait_server'),dict(type='click',control='create-character'),dict(type='click',control='confirm-job'),dict(type='commit',text='阿拉德鬼剑士'),dict(type='key',key='Enter'),dict(type='wait_server')]
-            report=render('roster',commands,['--server',ready['listening']])
+            report=render('roster',commands,['--server',ready['listening'],'--account','test'])
             if report['flow']['characters'][0]['name']!='阿拉德鬼剑士':
                 raise RuntimeError('unexpected persisted character')
         finally:

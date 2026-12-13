@@ -1,0 +1,301 @@
+{
+  "main": {
+    "schema_version": 1,
+    "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+    "packages": [
+      {
+        "source": "ImagePacks2/sprite_interface.NPK",
+        "output": "ImagePacks2/game_ui_sprite_interface.npk",
+        "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+        "sha256": "953f81d814070b5469a2ef9ee579181af0d8326152e3764393165a8ae64685a5",
+        "entries": [
+          {
+            "index": 0,
+            "path": "sprite/interface/iteminventorywindow.img",
+            "offset": 1372,
+            "bytes": 71007,
+            "sha256": "e3a91b52da6762da3784619806f706f482a751b10dc66632a29aff643be26a61"
+          },
+          {
+            "index": 1,
+            "path": "sprite/interface/mainhud.img",
+            "offset": 72379,
+            "bytes": 83811,
+            "sha256": "3065b2a6ee851aa159a36fa5a80244da3919787e66e8c8b888fd4cdfc847efc4"
+          },
+          {
+            "index": 2,
+            "path": "sprite/interface/newiteminventory.img",
+            "offset": 156190,
+            "bytes": 84808,
+            "sha256": "5efa3dee0fe263dafe5a20cb536dfb959c1b23bff60473bf15a237fcb4cea9b1"
+          },
+          {
+            "index": 3,
+            "path": "sprite/interface/statusillust.img",
+            "offset": 240998,
+            "bytes": 32882,
+            "sha256": "05d00762148e160d785ca163a4eac921b9c6e4bb2b995f5123dc84edbe1d6021"
+          },
+          {
+            "index": 4,
+            "path": "sprite/interface/statuswindow.img",
+            "offset": 273880,
+            "bytes": 29876,
+            "sha256": "3de675a91a4cfea3a60f4dcde15b9e3f4ee2bfa31149ba02c1e1aec6123fbb84"
+          }
+        ]
+      },
+      {
+        "source": "ImagePacks2/sprite_interface_newwindowui.NPK",
+        "output": "ImagePacks2/game_ui_sprite_interface_newwindowui.npk",
+        "source_sha256": "191ac1c9284614df6e46189ac783135df5d0249eaac52f93a6ff2cafaf4a4cb9",
+        "sha256": "54d8e1318fcb93ae836bd3196d182244a4b237c5eff56fb114c695760aed690f",
+        "entries": [
+          {
+            "index": 0,
+            "path": "sprite/interface/newwindowui/titleaccessory.img",
+            "offset": 316,
+            "bytes": 15538,
+            "sha256": "b869de966b92cc1ff766c8230eddc85868f398087b838f221cff17786ce3097a"
+          }
+        ]
+      },
+      {
+        "source": "ImagePacks2/sprite_item_avatar_swordman.NPK",
+        "output": "ImagePacks2/game_ui_sprite_item_avatar_swordman.npk",
+        "source_sha256": "da3da035294e0d2b9b56235e12b0b9935f828027ed26745f40f938b21af0e70b",
+        "sha256": "bb930304926b00300fba0c69fc666d11631774615d633bf19961db29776de736",
+        "entries": [
+          {
+            "index": 0,
+            "path": "sprite/item/avatar/swordman/sm_abody.img",
+            "offset": 1372,
+            "bytes": 45359,
+            "sha256": "41ca5cbd5c5b076e0c846904605e82cef7572e9526291db24497eab990a15017"
+          },
+          {
+            "index": 1,
+            "path": "sprite/item/avatar/swordman/sm_acoat.img",
+            "offset": 46731,
+            "bytes": 854380,
+            "sha256": "24121ac73c2a190aea5e5c427e61a6c15f09fb9faa45beaac36673d73ab50e77"
+          },
+          {
+            "index": 2,
+            "path": "sprite/item/avatar/swordman/sm_ahair.img",
+            "offset": 901111,
+            "bytes": 768948,
+            "sha256": "9d0322ec5bebc40a5ab9b5fd3caded9ae31354294e81d67ac0bfaced595bc865"
+          },
+          {
+            "index": 3,
+            "path": "sprite/item/avatar/swordman/sm_apants.img",
+            "offset": 1670059,
+            "bytes": 732087,
+            "sha256": "48610886e160346688590bee13bc70559c57f967f01ad9825f2c8063da739fd7"
+          },
+          {
+            "index": 4,
+            "path": "sprite/item/avatar/swordman/sm_ashoes.img",
+            "offset": 2402146,
+            "bytes": 677808,
+            "sha256": "a4a575d72af940ae8a1aa5ae22dca205f64369c308058b5eaa7954e798b17f14"
+          }
+        ]
+      },
+      {
+        "source": "ImagePacks2/sprite_item_weapon_swordman.NPK",
+        "output": "ImagePacks2/game_ui_sprite_item_weapon_swordman.npk",
+        "source_sha256": "2586e376249228cf5799f5632e0ee76c353cabf20fd1e19f951de366518b7987",
+        "sha256": "fbc5f1fb0fec794aa5214a6088be13e1ffa70a8f748141b2897c542c12acaa9d",
+        "entries": [
+          {
+            "index": 0,
+            "path": "sprite/item/weapon/swordman/sswd.img",
+            "offset": 316,
+            "bytes": 92429,
+            "sha256": "6f90aca66ef6c05a7c8207acc1617d0a442ceafef192554698de445888824e00"
+          }
+        ]
+      }
+    ],
+    "files": [],
+    "image_candidates": {
+      "sprite/interface/iteminventorywindow.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "e3a91b52da6762da3784619806f706f482a751b10dc66632a29aff643be26a61"
+        }
+      ],
+      "sprite/interface/mainhud.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "3065b2a6ee851aa159a36fa5a80244da3919787e66e8c8b888fd4cdfc847efc4"
+        }
+      ],
+      "sprite/interface/newiteminventory.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "5efa3dee0fe263dafe5a20cb536dfb959c1b23bff60473bf15a237fcb4cea9b1"
+        }
+      ],
+      "sprite/interface/newwindowui/titleaccessory.img": [
+        {
+          "source": "ImagePacks2/sprite_interface_newwindowui.NPK",
+          "sha256": "b869de966b92cc1ff766c8230eddc85868f398087b838f221cff17786ce3097a"
+        }
+      ],
+      "sprite/interface/statusillust.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "05d00762148e160d785ca163a4eac921b9c6e4bb2b995f5123dc84edbe1d6021"
+        }
+      ],
+      "sprite/interface/statuswindow.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "3de675a91a4cfea3a60f4dcde15b9e3f4ee2bfa31149ba02c1e1aec6123fbb84"
+        }
+      ],
+      "sprite/item/avatar/swordman/sm_abody.img": [
+        {
+          "source": "ImagePacks2/sprite_item_avatar_swordman.NPK",
+          "sha256": "41ca5cbd5c5b076e0c846904605e82cef7572e9526291db24497eab990a15017"
+        }
+      ],
+      "sprite/item/avatar/swordman/sm_acoat.img": [
+        {
+          "source": "ImagePacks2/sprite_item_avatar_swordman.NPK",
+          "sha256": "24121ac73c2a190aea5e5c427e61a6c15f09fb9faa45beaac36673d73ab50e77"
+        }
+      ],
+      "sprite/item/avatar/swordman/sm_ahair.img": [
+        {
+          "source": "ImagePacks2/sprite_item_avatar_swordman.NPK",
+          "sha256": "9d0322ec5bebc40a5ab9b5fd3caded9ae31354294e81d67ac0bfaced595bc865"
+        }
+      ],
+      "sprite/item/avatar/swordman/sm_apants.img": [
+        {
+          "source": "ImagePacks2/sprite_item_avatar_swordman.NPK",
+          "sha256": "48610886e160346688590bee13bc70559c57f967f01ad9825f2c8063da739fd7"
+        }
+      ],
+      "sprite/item/avatar/swordman/sm_ashoes.img": [
+        {
+          "source": "ImagePacks2/sprite_item_avatar_swordman.NPK",
+          "sha256": "a4a575d72af940ae8a1aa5ae22dca205f64369c308058b5eaa7954e798b17f14"
+        }
+      ],
+      "sprite/item/weapon/swordman/sswd.img": [
+        {
+          "source": "ImagePacks2/sprite_item_weapon_swordman.NPK",
+          "sha256": "6f90aca66ef6c05a7c8207acc1617d0a442ceafef192554698de445888824e00"
+        }
+      ]
+    },
+    "scripts": [
+      {
+        "path": "equipment/equipment.lst",
+        "sha256": "32303bfa816c9586fd6e037f963fa8d424f7eb60fd45e973550264cbffaa4520",
+        "bytes": 1465253
+      },
+      {
+        "path": "equipment/character/swordman/avatar/hair/ahair_default.equ",
+        "sha256": "a0f9bb066f82e53842ad80a30647cc65923d0441b780e7fe3a481e1c9932f1ef",
+        "bytes": 360
+      },
+      {
+        "path": "equipment/character/swordman/avatar/coat/acoat_default.equ",
+        "sha256": "989fcd87a172e95798c5ab224feb90782e3988cf57efa4389529f8c80abff786",
+        "bytes": 360
+      },
+      {
+        "path": "equipment/character/swordman/avatar/pants/apants_default.equ",
+        "sha256": "fe62bc181794ec621c5748d3e8352227cf2bb4816e87df350297b14f1f3f9720",
+        "bytes": 445
+      },
+      {
+        "path": "equipment/character/swordman/avatar/shoes/ashoes_default.equ",
+        "sha256": "4609e23b09b69596291095da976fe1161ce5954db6205cfa90117b39c4990835",
+        "bytes": 445
+      },
+      {
+        "path": "equipment/character/swordman/avatar/skin/askin_default.equ",
+        "sha256": "2fbe276a7c75a4803f3ce7d3977c7342ae7b175298b5acb70720f3aaec641ed2",
+        "bytes": 264
+      },
+      {
+        "path": "equipment/character/swordman/weapon/ssword/sswd_damaged.equ",
+        "sha256": "d2c1bf337b9e6f9026b8ebec9d5487867671cb931027239a98fc885aa056d79f",
+        "bytes": 799
+      }
+    ]
+  },
+  "profile": {
+    "schema_version": 1,
+    "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+    "packages": [
+      {
+        "source": "ImagePacks2/sprite_interface.NPK",
+        "output": "ImagePacks2/game_ui_profile_sprite_interface.npk",
+        "source_sha256": "e0952968d54f50fc4d79b69d64ed2a78cb53f32037089231c872fb068be9bda1",
+        "sha256": "dd753ac002171793171f801b608ad36395258c894fe712bae636aed5eccf4ce2",
+        "entries": [
+          {
+            "index": 0,
+            "path": "sprite/interface/exskillquickslot.img",
+            "offset": 316,
+            "bytes": 114,
+            "sha256": "5106decc2ef1f75d91b431549f7b261117797c2f7059535ec1fc4a58218356fa"
+          }
+        ]
+      },
+      {
+        "source": "ImagePacks2/sprite_interface_newwindowui.NPK",
+        "output": "ImagePacks2/game_ui_profile_sprite_interface_newwindowui.npk",
+        "source_sha256": "191ac1c9284614df6e46189ac783135df5d0249eaac52f93a6ff2cafaf4a4cb9",
+        "sha256": "e9f8a4a687be5e464b3c52c62591dfb42f8b5b0b701e477a818d29446b8a9017",
+        "entries": [
+          {
+            "index": 0,
+            "path": "sprite/interface/newwindowui/profile.img",
+            "offset": 580,
+            "bytes": 43609,
+            "sha256": "bdce8df99e4c12c150d7a3990872004a67f779fd66f1048aecc72ff58da894fb"
+          },
+          {
+            "index": 1,
+            "path": "sprite/interface/newwindowui/profile_icon.img",
+            "offset": 44189,
+            "bytes": 6934,
+            "sha256": "2a496839fca40f526bb619e8735fb90486e8c3b4642175c01216fd902e78e1ec"
+          }
+        ]
+      }
+    ],
+    "files": [],
+    "image_candidates": {
+      "sprite/interface/exskillquickslot.img": [
+        {
+          "source": "ImagePacks2/sprite_interface.NPK",
+          "sha256": "5106decc2ef1f75d91b431549f7b261117797c2f7059535ec1fc4a58218356fa"
+        }
+      ],
+      "sprite/interface/newwindowui/profile.img": [
+        {
+          "source": "ImagePacks2/sprite_interface_newwindowui.NPK",
+          "sha256": "bdce8df99e4c12c150d7a3990872004a67f779fd66f1048aecc72ff58da894fb"
+        }
+      ],
+      "sprite/interface/newwindowui/profile_icon.img": [
+        {
+          "source": "ImagePacks2/sprite_interface_newwindowui.NPK",
+          "sha256": "2a496839fca40f526bb619e8735fb90486e8c3b4642175c01216fd902e78e1ec"
+        }
+      ]
+    },
+    "scripts": []
+  }
+}

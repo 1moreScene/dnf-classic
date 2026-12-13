@@ -150,6 +150,29 @@ impl Canvas {
         std::mem::replace(&mut self.clip, clip)
     }
 
+    /// 将新裁剪与当前消费者边界取交集，保留旧值供调用方恢复，防止 ANI 内部裁剪越过窗口。
+    pub fn intersect_clip(&mut self, rect: [i32; 4]) -> Option<[i32; 4]> {
+        let clipped = if let Some([x, y, w, h]) = self.clip {
+            let left = x.max(rect[0]);
+            let top = y.max(rect[1]);
+            [
+                left,
+                top,
+                x.saturating_add(w)
+                    .min(rect[0].saturating_add(rect[2]))
+                    .saturating_sub(left)
+                    .max(0),
+                y.saturating_add(h)
+                    .min(rect[1].saturating_add(rect[3]))
+                    .saturating_sub(top)
+                    .max(0),
+            ]
+        } else {
+            rect
+        };
+        self.clip(Some(clipped))
+    }
+
     /// 根据原 D3D 源与目标颜色因子执行公共图像效果，文字仍使用普通 Alpha 路径。
     fn effect(&mut self, x: i32, y: i32, rgba: [u8; 4], mode: i16) {
         if rgba[3] == 0 {
@@ -326,23 +349,7 @@ impl Canvas {
         if w <= 0 || h <= 0 || sprite.canvas[0] <= 0 || sprite.canvas[1] <= 0 {
             return;
         }
-        let clipped = if let Some([l, t, cw, ch]) = self.clip {
-            let left = x.max(l);
-            let top = y.max(t);
-            [
-                left,
-                top,
-                x.saturating_add(w)
-                    .min(l.saturating_add(cw))
-                    .saturating_sub(left),
-                y.saturating_add(h)
-                    .min(t.saturating_add(ch))
-                    .saturating_sub(top),
-            ]
-        } else {
-            rect
-        };
-        let old = self.clip(Some(clipped));
+        let old = self.intersect_clip(rect);
         let first_x = x.max(0) - x.max(0).saturating_sub(x) % sprite.canvas[0];
         let first_y = y.max(0) - y.max(0).saturating_sub(y) % sprite.canvas[1];
         for yy in (first_y..y.saturating_add(h).min(self.height as i32))

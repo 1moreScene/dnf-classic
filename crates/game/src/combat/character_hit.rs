@@ -1,0 +1,266 @@
+//! 两个普通初始角色的公共命中接收适配器；职业只提供防御覆盖与通知钩子。
+use super::{
+    character_damage::character_counter_attack,
+    damage::{
+        AttackerDamageProperties, DamageCalculationInput, DamageCalculationResult,
+        DamageEnvironment, DamageEvent, DamageRules, DefenderDamageProperties, PvpDamageTarget,
+    },
+    defense_response::DefenseResponse,
+    hit_receive::{HitCallback, HitReceiveEnvironment, receive_hit},
+};
+use crate::{
+    character::runtime::CharacterRuntime, collision::CollisionBox, random::next_time_random,
+};
+use anyhow::{Result, ensure};
+use dnf_protocol::peer::HitPacket;
+
+pub trait HitCharacter {
+    /// 碰撞、属性和 HP 必须是活动对象持有的同一个公共实例。
+    fn runtime(&self) -> &CharacterRuntime;
+    /// 公共扣血和动作请求修改同一个对象，不创建接收端影子状态。
+    fn runtime_mut(&mut self) -> &mut CharacterRuntime;
+    /// 原 +32C 的职业覆盖，公共基础响应仍由同一个防御对象计算。
+    fn defense_response(&mut self, attacker: u32) -> Result<DefenseResponse>;
+    /// 原六个职业虚接口的扩展点；公共回调本体在本模块执行。
+    fn hit_notification(&mut self, callback: HitCallback, stuck: bool) -> Result<()>;
+}
+
+/// 单次接收的实际结果；通知顺序可观察，伤害与当前 HP 分别由各自公共所有者完成。
+pub struct CharacterHitResult {
+    pub received: bool,
+    pub damage: Option<DamageCalculationResult>,
+    pub callbacks: Vec<HitCallback>,
+}
+
+/// 当前无装备/异常/模式追加的普通角色接收；不冒充装备结算或战斗网络传输。
+pub fn receive_initial_character_hit(
+    packet: &HitPacket,
+    attacker: &mut dyn HitCharacter,
+    target: &mut dyn HitCharacter,
+    rules: &DamageRules,
+) -> Result<CharacterHitResult> {
+    // 本适配器按形参绑定防御、暂停和扣血对象，不能把倒置或同一对象送入固定角色的回调。
+    if packet.attacker == packet.target
+        || attacker.runtime().network_identity != Some(packet.attacker)
+        || target.runtime().network_identity != Some(packet.target)
+    {
+        return Ok(CharacterHitResult {
+            received: false,
+            damage: None,
+            callbacks: Vec::new(),
+        });
+    }
+    let mut pair = Pair {
+        attacker,
+        target,
+        rules,
+        seed: 0,
+        damage: None,
+        callbacks: Vec::new(),
+    };
+    let received = receive_hit(packet, &mut pair)?;
+    Ok(CharacterHitResult {
+        received,
+        damage: pair.damage,
+        callbacks: pair.callbacks,
+    })
+}
+struct Pair<'a> {
+    attacker: &'a mut dyn HitCharacter,
+    target: &'a mut dyn HitCharacter,
+    rules: &'a DamageRules,
+    seed: i32,
+    damage: Option<DamageCalculationResult>,
+    callbacks: Vec<HitCallback>,
+}
+impl Pair<'_> {
+    /// 目标主回调在所有前置通知后求值，不缓存入口前的防御、HP 或主体帧。
+    fn target_hit(&mut self, stuck: bool) -> Result<()> {
+        // 原 4FB830 在 STUCK 门之前也查询防御；普通命中在此安装目标的命中暂停。
+        let feedback = self.target.defense_response(1)?;
+        if !stuck && feedback.kind != 2 && self.target.runtime().hit_damage_type() != 2 {
+            let duration = self.attacker.runtime().resources.motions.attack.hit_integer;
+            self.target.runtime_mut().pause_for_hit(duration)?;
+        }
+        if stuck {
+            return Ok(());
+        }
+        let source = self.attacker.runtime();
+        let target = self.target.runtime();
+        let attack = source.resources.motions.attack.clone();
+        let direction = source.hit_direction_to(target);
+        let back_attack = direction != target.resources.facing
+            && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0);
+        let counter_attack = character_counter_attack(&attack, target.action.state);
+        if self.target.runtime().can_calculate_hit_damage() {
+            let response = self.target.defense_response(1)?;
+            let has_damage =
+                attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0;
+            let value = if response.damage_percent > 0 && has_damage {
+                let seed = {
+                    let target = self.target.runtime_mut();
+                    next_time_random(
+                        None,
+                        &mut target.damage.random.borrow_mut(),
+                        &mut target.damage.clock,
+                    )
+                };
+                let source = self.attacker.runtime();
+                let target = self.target.runtime();
+                let input = DamageCalculationInput {
+                    attack: attack.clone(),
+                    attacker: AttackerDamageProperties::initial_character(
+                        &source.attributes,
+                        source.queue.object_flags,
+                        source.level,
+                    )?,
+                    defender: DefenderDamageProperties::initial_character(
+                        &target.attributes,
+                        target.queue.object_flags,
+                        target.level,
+                    )?,
+                    event: DamageEvent::initial_character(
+                        seed,
+                        response.damage_percent,
+                        back_attack,
+                        counter_attack,
+                    ),
+                    rules: self.rules.clone(),
+                };
+                let mut environment = InitialEnvironment;
+                input.calculate(&mut environment)?
+            } else {
+                DamageCalculationResult {
+                    damage: 0,
+                    critical: false,
+                    recorded_additional_damage: 0,
+                }
+            };
+            self.target
+                .runtime_mut()
+                .apply_direct_hit_damage(&attack, value.damage)?;
+            self.damage = Some(value);
+        }
+        if attack.damage_reaction != 0 {
+            let response = self.target.defense_response(1)?;
+            self.target
+                .runtime_mut()
+                .receive_hit_reaction(&attack, response, direction)?;
+        }
+        Ok(())
+    }
+}
+impl HitReceiveEnvironment for Pair<'_> {
+    /// 原接收模块先保存通知种子；数值封送的系统随机入口保持独立。
+    fn set_hit_seed(&mut self, seed: i32) {
+        self.seed = seed;
+    }
+    /// 本适配器只处理两个已入场本体，附属碰撞对象使用外层通用接收环境。
+    fn find_collision_object(&mut self, identity: [u16; 2]) -> Result<Option<u32>> {
+        Ok(
+            if self.attacker.runtime().network_identity == Some(identity) {
+                Some(1)
+            } else if self.target.runtime().network_identity == Some(identity) {
+                Some(2)
+            } else {
+                None
+            },
+        )
+    }
+    /// 普通本体的直接碰撞归属为本体。
+    fn collision_owner(&mut self, object: u32) -> Result<u32> {
+        Ok(object)
+    }
+    /// 原攻击者主回调先于目标主回调；STUCK 也完成六次通知。
+    fn hit_callback(
+        &mut self,
+        callback: HitCallback,
+        receiver: u32,
+        _other: u32,
+        _contact: &mut CollisionBox,
+        stuck: bool,
+    ) -> Result<()> {
+        self.callbacks.push(callback);
+        if receiver == 1 {
+            self.attacker.hit_notification(callback, stuck)?;
+        } else {
+            self.target.hit_notification(callback, stuck)?;
+        }
+        match callback {
+            HitCallback::Attacker => {
+                let duration = self.attacker.runtime().resources.motions.attack.hit_integer;
+                self.attacker.runtime_mut().pause_for_hit(duration)?;
+            }
+            HitCallback::Target => self.target_hit(stuck)?,
+            HitCallback::TargetAfter => self.target.runtime_mut().defense.super_armor = false,
+            _ => {}
+        }
+        Ok(())
+    }
+    /// 接在六回调之后的活动对象类型门。
+    fn target_is_active(&mut self, target: u32) -> Result<bool> {
+        ensure!(target == 2, "initial hit target mismatch");
+        Ok(self.target.runtime().queue.object_flags & 0x11 == 0x11)
+    }
+    /// 当前初始对象没有注册命中附加效果，保留真实效果容器调用边界。
+    fn target_hit_effects(
+        &mut self,
+        _target: u32,
+        _attacker: u32,
+        _contact: &mut CollisionBox,
+        _stuck: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
+    /// 普通攻击本体的角色归属为同一角色。
+    fn attacker_character(&mut self, attacker: u32) -> Result<Option<u32>> {
+        Ok(Some(attacker))
+    }
+    /// 初始角色的攻击效果集合为空，不在这里补造装备效果。
+    fn character_hit_effects(
+        &mut self,
+        _character: u32,
+        _attacker: u32,
+        _target: u32,
+        _contact: &mut CollisionBox,
+        _stuck: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
+    /// 无额外职业命中完成消费者，外层仍按原次序调用。
+    fn character_hit_finished(
+        &mut self,
+        _character: u32,
+        _attacker: u32,
+        _target: u32,
+        _contact: &mut CollisionBox,
+        _stuck: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
+    /// 初始本体未安装临时攻击修正，实际装备/效果机制接入时由其所有者复位。
+    fn clear_attack_modifiers(&mut self, _character: u32) -> Result<()> {
+        Ok(())
+    }
+}
+struct InitialEnvironment;
+impl DamageEnvironment for InitialEnvironment {
+    /// 原 44ABC0 对无模式规则的普通上下文返回一。
+    fn source_scaling(&mut self, _category: usize) -> f64 {
+        1.
+    }
+    /// 同一明确普通上下文的目标倍率。
+    fn target_scaling(&mut self, _category: usize) -> f64 {
+        1.
+    }
+    /// 初始角色没有注册防御应用附加回调。
+    fn on_defense_applied(&mut self) {}
+    /// 当前入口明确使用普通模式，不把 PvP 或副本规则混入测试场景。
+    fn live_mode(&self) -> i32 {
+        0
+    }
+    /// 普通模式不会消费此查询；错误接入会立即暴露。
+    fn pvp_target(&self) -> PvpDamageTarget {
+        unreachable!("initial character context is not PvP")
+    }
+}

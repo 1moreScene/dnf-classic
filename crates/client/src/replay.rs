@@ -52,6 +52,9 @@ pub fn execute(
             "mouse" => {
                 scene.mouse(event["down"].as_bool().context("event down missing")?, font)?;
             }
+            "right_mouse" => {
+                scene.right_mouse(event["down"].as_bool().context("event down missing")?);
+            }
             "wheel" => scene.wheel(integer(event, "lines")?)?,
             "tick" => scene.advance(
                 event["milliseconds"]

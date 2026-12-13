@@ -1,4 +1,5 @@
 //! 原 CNSwordman 的职业机制组件；公共输入、物理、状态请求和命中消费者不放在此处。
+pub mod defense;
 pub mod runtime;
 pub mod state;
 pub mod upper_slash;

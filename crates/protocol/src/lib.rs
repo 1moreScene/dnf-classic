@@ -5,17 +5,25 @@ use aes::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+pub mod account;
+pub mod inventory;
+pub mod nudp;
 pub mod peer;
+mod peer_mtu;
+pub mod peer_network;
+pub mod player;
+pub mod tls;
 pub mod town;
 use std::{
     io::{Read, Write},
-    net::{TcpStream, ToSocketAddrs},
+    net::ToSocketAddrs,
     time::Duration,
 };
 
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 pub const LOGIN: u16 = 1;
 pub const USERINFO: u16 = 2;
+pub const GET_USERINFO: u16 = 8;
 pub const SELECT: u16 = 4;
 pub const CREATE: u16 = 5;
 pub const DELETE: u16 = 6;
@@ -59,6 +67,18 @@ pub struct Character {
     pub level: u8,
     pub pvp_grade: u8,
     pub appearance: Vec<Appearance>,
+}
+
+impl Character {
+    /// USERINFO0 和角色列表共用 424884 的组合字节，只有低四位是 CHR 成长索引。
+    pub fn grow_type(&self) -> u8 {
+        self.growth & 0x0f
+    }
+
+    /// 原 42488D..4248A4 只保留高半字节中的三位，觉醒不参与成长乘加。
+    pub fn awakening_type(&self) -> u8 {
+        (self.growth >> 4) & 7
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -166,13 +186,13 @@ fn cipher() -> Aes128 {
 }
 
 /// 接收固定长度头和有界正文，避免 TCP 分片改变消息边界。
-fn read_raw(reader: &mut impl Read, client: bool) -> Result<(Frame, u16)> {
+fn read_raw(reader: &mut impl Read, client: bool, limit: usize) -> Result<(Frame, u16)> {
     let mut header = vec![0; if client { 13 } else { 7 }];
     reader.read_exact(&mut header)?;
     ensure!(header[0] <= 1, "invalid frame kind");
     let size = u32::from_le_bytes(header[3..7].try_into()?) as usize;
     ensure!(
-        (header.len()..=MAX_FRAME).contains(&size),
+        (header.len()..=limit).contains(&size),
         "frame size outside bounds"
     );
     let mut body = vec![0; size - header.len()];
@@ -214,11 +234,16 @@ fn read_raw(reader: &mut impl Read, client: bool) -> Result<(Frame, u16)> {
 
 /// 接收 AES 加密的十三字节头客户端命令。
 pub fn read_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
-    read_raw(reader, true)
+    read_raw(reader, true, MAX_FRAME)
+}
+/// 未认证频道只允许握手和凭据长度范围，先检查头再分配正文。
+pub fn read_account_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
+    let size = 2 + 4 + account::ACCOUNT_BYTES + 4 + account::PASSWORD_BYTES;
+    read_raw(reader, true, 13 + size.div_ceil(16) * 16)
 }
 /// 接收七字节头和旋转异或正文的服务端帧。
 pub fn read_server(reader: &mut impl Read) -> Result<Frame> {
-    Ok(read_raw(reader, false)?.0)
+    Ok(read_raw(reader, false, MAX_FRAME)?.0)
 }
 
 /// 写出客户端命令，正文使用零填充 AES-128-ECB。
@@ -265,6 +290,37 @@ pub fn write_server(writer: &mut impl Write, frame: &Frame) -> Result<()> {
     Ok(())
 }
 
+/// 两种 USERINFO 身份通知使用相同的十四字节外观行。
+fn put_appearance(out: &mut Vec<u8>, rows: &[Appearance]) -> Result<()> {
+    ensure!(rows.len() <= 23, "too many appearance rows");
+    out.push(rows.len() as u8);
+    for a in rows {
+        out.push(a.slot);
+        out.extend_from_slice(&a.item.to_le_bytes());
+        out.push(a.attribute);
+        out.extend_from_slice(&a.look.to_le_bytes());
+        out.extend_from_slice(&a.enchant.to_le_bytes());
+    }
+    Ok(())
+}
+
+/// 完整读取外观数组，避免将后续公会、宠物字段误读为另一名角色。
+fn read_appearance(r: &mut Reader<'_>) -> Result<Vec<Appearance>> {
+    let count = r.u8()?;
+    ensure!(count <= 23, "invalid appearance count");
+    (0..count)
+        .map(|_| {
+            Ok(Appearance {
+                slot: r.u8()?,
+                item: r.u32()?,
+                attribute: r.u8()?,
+                look: r.u32()?,
+                enchant: r.u32()?,
+            })
+        })
+        .collect()
+}
+
 /// 编码 Citris2009 前端 USERINFO 子类型 2 的角色列表。
 pub fn roster_body(characters: &[Character]) -> Result<Vec<u8>> {
     ensure!(
@@ -277,15 +333,7 @@ pub fn roster_body(characters: &[Character]) -> Result<Vec<u8>> {
         out.extend_from_slice(&c.slot.to_le_bytes());
         put_string(&mut out, &name_bytes(&c.name)?);
         out.extend_from_slice(&[c.job, c.growth, c.level, c.pvp_grade, 0]);
-        ensure!(c.appearance.len() <= 23, "too many appearance rows");
-        out.push(c.appearance.len() as u8);
-        for a in &c.appearance {
-            out.push(a.slot);
-            out.extend_from_slice(&a.item.to_le_bytes());
-            out.push(a.attribute);
-            out.extend_from_slice(&a.look.to_le_bytes());
-            out.extend_from_slice(&a.enchant.to_le_bytes());
-        }
+        put_appearance(&mut out, &c.appearance)?;
         out.extend_from_slice(&[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
     }
     Ok(out)
@@ -311,18 +359,7 @@ pub fn parse_roster(body: &[u8]) -> Result<Vec<Character>> {
         let level = r.u8()?;
         let pvp_grade = r.u8()?;
         r.u8()?;
-        let appearance_count = r.u8()?;
-        ensure!(appearance_count <= 23, "invalid appearance count");
-        let mut appearance = Vec::new();
-        for _ in 0..appearance_count {
-            appearance.push(Appearance {
-                slot: r.u8()?,
-                item: r.u32()?,
-                attribute: r.u8()?,
-                look: r.u32()?,
-                enchant: r.u32()?,
-            });
-        }
+        let appearance = read_appearance(&mut r)?;
         r.take(12)?;
         result.push(Character {
             slot,
@@ -360,35 +397,43 @@ pub fn swordman_appearance() -> Vec<Appearance> {
 }
 
 pub struct Client {
-    stream: TcpStream,
+    stream: tls::ClientStream,
     sequence: u16,
+    pub player_data: player::PlayerData,
+    pub peer_config: Option<peer_network::PeerConfig>,
+    input: Vec<u8>,
+    notifications: std::collections::VecDeque<Frame>,
 }
 impl Client {
-    /// 连接频道并完成已验证的前端握手、凭据认证和角色列表请求。
-    pub fn connect(address: &str, account: &str, password: &str) -> Result<(Self, Vec<Character>)> {
+    /// 注册和登录共享连接、频道通知与初始命令序号。
+    fn handshake(address: &str) -> Result<(Self, Frame, tls::RelayAccess)> {
         let socket = address
             .to_socket_addrs()?
             .next()
             .context("server address missing")?;
-        let stream = TcpStream::connect_timeout(&socket, Duration::from_secs(5))?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let (stream, access) = tls::channel(address, socket)?;
         let mut this = Self {
             stream,
             sequence: 0,
+            player_data: Default::default(),
+            peer_config: None,
+            input: Vec::new(),
+            notifications: Default::default(),
         };
-        this.wait(0, 1)?;
+        let channel = this.wait(0, 1)?;
         this.wait(0, 0)?;
         this.send(0, &[])?;
-        ensure!(
-            !account.is_empty() && account.len() <= 64 && password.len() <= 128,
-            "credential length outside bounds"
-        );
-        let mut body = vec![0, 0];
-        put_string(&mut body, account.as_bytes());
-        put_string(&mut body, password.as_bytes());
+        Ok((this, channel, access))
+    }
+    /// 只有通过 LOGIN 校验才消费频道授权并请求角色列表。
+    pub fn connect(address: &str, name: &str, password: &str) -> Result<(Self, Vec<Character>)> {
+        let body = account::encode(name, password, false)?;
+        let (mut this, channel, access) = Self::handshake(address)?;
         this.send(LOGIN, &body)?;
-        this.ok(LOGIN)?;
+        let login = this.ok(LOGIN)?;
+        let mut peer = peer_network::PeerConfig::parse(&channel.body, &login)?;
+        peer.access = Some(access);
+        this.peer_config = Some(peer);
         let roster = this.roster()?;
         Ok((this, roster))
     }
@@ -398,14 +443,92 @@ impl Client {
         self.sequence = self.sequence.wrapping_add(1);
         Ok(())
     }
+    /// UDP 与频道认证使用同一真实本地 IPv4，不从对端地址反推本机地址。
+    pub fn local_ipv4(&self) -> Result<std::net::Ipv4Addr> {
+        match self.stream.sock.local_addr()?.ip() {
+            std::net::IpAddr::V4(address) => Ok(address),
+            _ => bail!("peer session requires IPv4"),
+        }
+    }
+    /// 原 SET_IP 仍走频道命令序号及成功回应，不能把中继注册等同于地址登记。
+    pub fn register_peer_address(&mut self, body: &[u8]) -> Result<()> {
+        self.send(peer_network::SET_IP, body)?;
+        self.ok(peer_network::SET_IP)?;
+        Ok(())
+    }
+    /// 同步等待和空闲轮询共用持久缓冲，TCP 的半个包头或半个正文不能被超时丢弃。
+    fn buffered_frame(&mut self) -> Result<Option<Frame>> {
+        if self.input.len() < 7 {
+            return Ok(None);
+        }
+        let size = u32::from_le_bytes(self.input[3..7].try_into()?) as usize;
+        ensure!((7..=MAX_FRAME).contains(&size), "frame size outside bounds");
+        if self.input.len() < size {
+            return Ok(None);
+        }
+        let frame = read_server(&mut &self.input[..size])?;
+        self.input.drain(..size);
+        Ok(Some(frame))
+    }
+    /// 所有通知先更新协议资料，再保留原正文供活动对象按同一顺序消费。
+    fn receive_notification(&mut self, frame: &Frame) -> Result<()> {
+        if frame.kind == 0 {
+            self.player_data.receive(frame.opcode, &frame.body)?;
+            self.notifications.push_back(frame.clone());
+        }
+        Ok(())
+    }
+    /// 不阻塞窗口网络线程；保留未完成帧，并将读取模式恢复给后续同步命令。
+    pub fn poll_notifications(&mut self) -> Result<Vec<Frame>> {
+        self.stream.sock.set_nonblocking(true)?;
+        let result = (|| -> Result<()> {
+            let mut bytes = [0; 16384];
+            for _ in 0..256 {
+                while let Some(frame) = self.buffered_frame()? {
+                    self.receive_notification(&frame)?;
+                }
+                match self.stream.read(&mut bytes) {
+                    Ok(0) if !self.notifications.is_empty() => break,
+                    Ok(0) => bail!("channel connection closed"),
+                    Ok(count) => self.input.extend_from_slice(&bytes[..count]),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            while let Some(frame) = self.buffered_frame()? {
+                self.receive_notification(&frame)?;
+            }
+            Ok(())
+        })();
+        self.stream.sock.set_nonblocking(false)?;
+        result?;
+        Ok(self.take_notifications())
+    }
+    /// 只取已经解码并写入 player_data 的通知，不读取缓冲里属于下一阶段的新帧。
+    pub fn take_notifications(&mut self) -> Vec<Frame> {
+        self.notifications.drain(..).collect()
+    }
     /// 等待指定响应，绝对截止时间限制通知流造成的无限等待。
     fn wait(&mut self, kind: u8, opcode: u16) -> Result<Frame> {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         for _ in 0..1024 {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             ensure!(!remaining.is_zero(), "server response timed out");
-            self.stream.set_read_timeout(Some(remaining))?;
-            let frame = read_server(&mut self.stream)?;
+            self.stream.sock.set_read_timeout(Some(remaining))?;
+            let frame = loop {
+                if let Some(frame) = self.buffered_frame()? {
+                    break frame;
+                }
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                ensure!(!remaining.is_zero(), "server response timed out");
+                self.stream.sock.set_read_timeout(Some(remaining))?;
+                let mut bytes = [0; 16384];
+                let count = self.stream.read(&mut bytes)?;
+                ensure!(count != 0, "channel connection closed");
+                self.input.extend_from_slice(&bytes[..count]);
+            };
+            self.receive_notification(&frame)?;
             if frame.kind == kind && frame.opcode == opcode {
                 return Ok(frame);
             }
@@ -426,7 +549,7 @@ impl Client {
     }
     /// 主动取得账号的当前角色列表。
     pub fn roster(&mut self) -> Result<Vec<Character>> {
-        self.send(USERINFO, &[0, 0, 2])?;
+        self.send(GET_USERINFO, &[0, 0, 2])?;
         parse_roster(&self.wait(0, USERINFO)?.body)
     }
     /// 创建成功后等待服务端新列表，失败时不创建本地占位角色。
@@ -447,8 +570,14 @@ impl Client {
     }
     /// 取得服务端确认的角色会话，不将选择请求等同为进入城镇成功。
     pub fn select(&mut self, index: u8) -> Result<Vec<u8>> {
+        self.player_data = Default::default();
+        self.notifications.clear();
         self.send(SELECT, &[index])?;
-        self.ok(SELECT)
+        let body = self.ok(SELECT)?;
+        let selection = town::Selection::parse(&body)?;
+        self.player_data.actor_id = Some(selection.actor_id);
+        self.player_data.cera = Some(selection.cera);
+        Ok(body)
     }
     /// 发送原生七字节入场位置，等待服务端确认自身区域和首次区域列表。
     pub fn enter_town(&mut self, expected: &town::AreaState) -> Result<town::AreaState> {
@@ -478,6 +607,12 @@ impl Client {
             "area users identity differs"
         );
         r.finish()?;
+        // 区域确认不能替代本机 USERINFO1；旧服务缺失角色数据时交由网络层断开并显示原连接消息。
+        ensure!(
+            self.player_data.local_details().is_some(),
+            "town entry is missing local character details (USERINFO subtype 1) for actor {}; update and restart the connected server",
+            state.actor_id
+        );
         Ok(state)
     }
     /// 与首次入场共用 SET_USER_POSITION；参考服务端后续移动不回送自身，不能在这里等待入场通知。
@@ -488,6 +623,8 @@ impl Client {
     pub fn return_to_roster(&mut self) -> Result<Vec<Character>> {
         self.send(RETURN, &[])?;
         self.ok(RETURN)?;
+        self.player_data = Default::default();
+        self.notifications.clear();
         self.roster()
     }
 }

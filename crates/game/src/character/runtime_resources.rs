@@ -42,6 +42,7 @@ pub enum ActionOutput {
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
+    pub death_sound: String,
     pub motions: CharacterMotionPlayer,
     body_handles: Vec<BodyMotion>,
     attack_handles: Vec<AttackInfo>,
@@ -73,6 +74,7 @@ impl CharacterResources {
         let body_handles = motions.body_motions().map(|(key, _)| key).collect();
         let mut result = Self {
             character_hit_info: None,
+            death_sound: String::new(),
             motions,
             body_handles,
             attack_handles: Vec::new(),

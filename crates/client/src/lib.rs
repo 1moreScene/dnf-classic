@@ -1,21 +1,27 @@
 //! Citris 60 UI 公共控件、资源、输入和软件渲染接口；窗口入口复用同一实现。
 pub mod action_test;
+pub mod active_character;
 pub mod animation;
 pub mod appearance;
 pub mod assets;
 pub mod canvas;
 pub mod characters;
+mod control_windows;
 mod controls;
+pub mod cursor;
 pub mod dialog;
 pub mod edit;
 pub mod font;
 mod frame_profile;
+pub mod game_ui;
+pub mod help;
 mod hit_test;
 mod input;
 pub mod layout;
 pub mod map_objects;
 pub mod replay;
 pub mod scene;
+pub mod strings;
 pub mod tabs;
 pub mod town;
 pub mod window;

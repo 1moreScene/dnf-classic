@@ -2,7 +2,7 @@
 from __future__ import annotations
 import struct
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_EAX,UC_X86_REG_ECX,UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_EAX,UC_X86_REG_ECX,UC_X86_REG_ESP,UC_X86_REG_ESI
 from reference_skill_exe import OriginalSkills
 
 
@@ -12,7 +12,7 @@ class OriginalMp(OriginalSkills):
         """原 +418 与 +41C 指向实际方法，其它 getter 提供明确对象上下文。"""
         super().__init__();self.writer=0x20b0000;self.writer_table=0x20b1000;self.dispatcher=0x20b2000;self.dispatcher_table=0x20b3000
         self.cpu.mem_write(self.code+0x6000,bytes.fromhex('8bc1 c3'));self.write_i(self.actor_table+0x16c,self.code+0x6000)
-        self.write_i(self.actor_table+0x418,0x4bf320);self.write_i(self.actor_table+0x41c,0x7a6da0)
+        self.write_i(self.actor_table+0x414,0x4bec30);self.write_i(self.actor_table+0x418,0x4bf320);self.write_i(self.actor_table+0x41c,0x7a6da0)
         self.callbacks={}
         for index,(slot,kind,pop) in enumerate([(0x400,'dead',0),(0x420,'maximum',0),(0x40,'network_id',0),(0x44,'object_id',0)]):
             address=self.code+0x6040+index*0x40;self.cpu.mem_write(address,b'\xc3');self.write_i(self.actor_table+slot,address)
@@ -36,8 +36,8 @@ class OriginalMp(OriginalSkills):
         if kind=='dead':self.calls.append(['dead']);value=environment['dead']
         elif kind=='maximum':
             self.calls.append(['maximum']);values=environment['maximum_mp'];value=values[min(self.max_index,len(values)-1)];self.max_index+=1
-        elif kind=='network_id':value=123
-        elif kind=='object_id':value=456
+        elif kind=='network_id':value=environment.get('identity',[123,456])[0]
+        elif kind=='object_id':value=environment.get('identity',[123,456])[1]
         elif kind=='timer_active':
             if receiver!=self.actor+0x21a0:raise ValueError('unexpected native MP timer')
             self.calls.append(['timer_active']);value=environment['timer_active']
@@ -49,12 +49,18 @@ class OriginalMp(OriginalSkills):
         elif kind=='begin':
             if [self.read_i(stack+at) for at in (4,8)]!=[13,1]:raise ValueError('native MP notification prefix differs')
             self.packet_identifiers=[]
-        elif kind=='identifier':self.packet_identifiers.append(self.read_i(stack+4))
-        elif kind=='mp_value':self.packet_mp=self.read_i(stack+4)
+            self.packet_body=bytearray()
+        elif kind=='identifier':
+            self.packet_identifiers.append(self.read_i(stack+4))
+            self.packet_body.extend(struct.pack('<H',self.read_i(stack+4)&0xffff))
+        elif kind=='mp_value':
+            self.packet_mp=self.read_i(stack+4)
+            self.packet_body.extend(struct.pack('<I',self.packet_mp&0xffffffff))
         elif kind=='send':
-            if self.packet_identifiers!=[123,456]:raise ValueError('native MP sender identifiers differ')
+            if self.packet_identifiers!=environment.get('identity',[123,456]):raise ValueError('native MP sender identifiers differ')
             if [self.read_i(stack+at) for at in (4,8,12,16)]!=[0,-1,self.actor,3]:raise ValueError('native MP dispatch arguments differ')
             self.calls.append(['send',self.packet_mp])
+            self.sent_bodies.append(list(self.packet_body))
             if environment['timer_active_after_send'] is not None:environment['timer_active']=environment['timer_active_after_send']
         else:raise ValueError('unknown native MP consumer')
         cpu.reg_write(UC_X86_REG_EAX,int(value)&0xffffffff)
@@ -62,14 +68,19 @@ class OriginalMp(OriginalSkills):
     def run(self,case):
         """按序执行两原入口，不依据 Rust 返回值决定存储或通知。"""
         import copy
-        self.reset();self.environment=copy.deepcopy(case['environment']);self.max_index=0;self.clock_index=0
+        self.reset();self.environment=copy.deepcopy(case['environment']);self.max_index=0;self.clock_index=0;self.sent_bodies=[]
         self.write_i(0x10dc134,self.actor if self.environment['controlled'] else 0)
         for field,key in [(0x1aec,'value'),(0x1e80,'synchronization_started_ms'),(0x21c8,'decrease_block_limit_ms')]:self.protect(self.actor+field,case['state'][key])
         trace=[]
         for operation in case['operations']:
             self.calls=[]
             if operation['kind']=='request':self.call(0x4bec30,[operation['value'],int(operation['immediate'])],receiver=self.actor)
-            else:self.call(0x4bf320,[operation['value'],int(operation['reset_synchronization'])],receiver=self.actor)
+            elif operation['kind']=='assign':self.call(0x4bf320,[operation['value'],int(operation['reset_synchronization'])],receiver=self.actor)
+            else:
+                self.environment['actor_elapsed_ms']=operation['now_ms']
+                self.cpu.reg_write(UC_X86_REG_ESP,0x200f000)
+                self.cpu.reg_write(UC_X86_REG_ESI,self.actor)
+                self.cpu.emu_start(0x4cc05c,0x4cc0a0,count=100000)
             state={key:self.call(0x402180,[],receiver=self.actor+field) for field,key in [(0x1aec,'value'),(0x1e80,'synchronization_started_ms'),(0x21c8,'decrease_block_limit_ms')]}
             trace.append(dict(state=state,calls=self.calls))
         return trace
