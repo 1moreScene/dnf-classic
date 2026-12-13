@@ -1,6 +1,12 @@
 //! 城镇交互、频道队伍名册和本机队伍状态。跨地图保存名册，虚拟角色仍归当前区域所有。
 use super::*;
-use dnf_protocol::{party::*, player::CurrentCharacterInfo, town};
+use crate::game_ui::{GaugeValue, PlayerStatus};
+use dnf_protocol::{
+    party::*,
+    peer_network::{PARTY_IPINFO, PeerAddress},
+    player::CurrentCharacterInfo,
+    town,
+};
 use std::collections::{BTreeSet, VecDeque};
 
 const COMMUNITY: &str = "interface/community.img";
@@ -22,6 +28,8 @@ pub(super) struct PartyUi {
     pub own: Option<Party>,
     #[serde(skip)]
     pub characters: BTreeMap<u16, Character>,
+    #[serde(skip)]
+    stamina: BTreeMap<u16, u16>,
     menu: Option<(u16, [i32; 2])>,
     visible: bool,
     dropdown: Option<Dropdown>,
@@ -166,18 +174,37 @@ impl PartyUi {
         self.notice = Some((message, Instant::now()));
     }
     /// 每次消费前核对帧种类。其他角色资料仅供发起邀请、队伍信息和入场使用。
-    pub fn receive(&mut self, assets: &Assets, actor: u16, f: &Frame) -> Result<bool> {
+    pub fn receive(
+        &mut self,
+        assets: &Assets,
+        actor: u16,
+        f: &Frame,
+        audio: &mut crate::audio::SceneAudio,
+    ) -> Result<bool> {
         if f.kind != 0 {
             return Ok(false);
         }
         match f.opcode {
             dnf_protocol::USERINFO if f.body.first() == Some(&0) => {
-                self.characters
-                    .extend(CurrentCharacterInfo::characters(&f.body)?);
-                return Ok(self.visible);
+                let mut refresh = self.visible;
+                for (id, (user, stamina)) in CurrentCharacterInfo::characters_with_stamina(&f.body)?
+                {
+                    refresh |= self.own.is_some_and(|p| p.seat(id).is_some());
+                    self.characters.insert(id, user);
+                    self.stamina.insert(id, stamina.into());
+                }
+                return Ok(refresh);
+            }
+            PARTY_IPINFO => {
+                // 427092 先于 PARTY_INFO 到达时，仍按 ActorId 更新，不能按报文行序写入座位。
+                for peer in PeerAddress::parse(&f.body)? {
+                    self.stamina.insert(peer.actor_id, peer.stamina.into());
+                }
+                return Ok(self.own.is_some());
             }
             REQUEST => {
                 let invite = Invitation::parse(&f.body)?;
+                self.stamina.insert(invite.source, invite.stamina);
                 self.menu = None;
                 self.invitations.retain(|(i, _)| i.source != invite.source);
                 self.invitations.push_back((invite, Instant::now()));
@@ -204,6 +231,13 @@ impl PartyUi {
                     }
                     self.apply(actor, update)?;
                 }
+                // 426535、426732、4268DC 按本队席位变化发声，每个方向只播一次，移交或改名不播。
+                if old.is_some_and(|p| {
+                    p.actors()
+                        .any(|id| self.own.is_none_or(|q| q.seat(id).is_none()))
+                }) {
+                    audio.play("PARTY_LEAVE");
+                }
                 if let Some(p) = self.own {
                     let prior = old.filter(|v| v.id == p.id);
                     if let Some(id) = p
@@ -211,6 +245,7 @@ impl PartyUi {
                         .find(|&a| a != actor && prior.is_none_or(|v| v.seat(a).is_none()))
                         && let Some(who) = self.characters.get(&id)
                     {
+                        audio.play("PARTY_JOIN");
                         self.tell(assets.strings.getStr(0x276)?.replace("%s", &who.name));
                     }
                     if let Some(previous) = prior
@@ -308,6 +343,7 @@ impl PartyUi {
                 }
                 if !self.list.values().any(|p| p.seat(gone).is_some()) {
                     self.characters.remove(&gone);
+                    self.stamina.remove(&gone);
                 }
             }
             _ => return Ok(false),
@@ -331,51 +367,43 @@ impl PartyUi {
         }
         changed
     }
-    /// 角色图层按实际绘制顺序逆向拾取，使用当前主体 ANI 帧的边界。
-    pub fn pointer(&mut self, scene: &mut Scene, assets: &mut Assets, actor: u16) -> Result<bool> {
-        let mut changed = false;
-        if std::mem::take(&mut scene.background_press) {
-            changed |= self.menu.take().is_some();
-        }
-        if let Some(pos) = scene.right_press.take()
-            && !self.visible
-            && !self.asking()
-        {
-            changed |= self.menu.take().is_some();
-            for &(target, id) in scene.town_bodies.iter().rev() {
-                let i = id.index();
-                let Some(player) = scene.players[i].as_ref() else {
-                    continue;
-                };
-                let b = player.visual().bounds(assets, player.visual_scale)?;
-                let [x, y] = scene.states[i].position;
-                let left = if scene.mirrored_animations.contains(&i) {
-                    b.right
-                } else {
-                    b.left
-                };
-                if crate::input::contains(
-                    [x - left, y - b.top, b.left + b.right, b.top + b.bottom],
-                    pos,
-                ) && (target != actor || self.own.is_some())
-                {
-                    // 没有可执行的组队项目时不建立只有标题的模态菜单。
-                    let other = self.list.values().find(|p| p.seat(target).is_some());
-                    if target != actor
-                        && (self.own.is_some()
-                            && other.is_some()
-                            && !(self.can_select(actor) && other.copied() == self.own)
-                            || self.busy.contains(&target))
-                    {
-                        break;
-                    }
-                    self.menu = Some((target, pos));
-                    changed = true;
-                    break;
+    /// A72FAD..A73515 的城镇菜单按本机、对象和队伍关系排列。A58A00 只检查四个实席。
+    fn menu_rows(&self, actor: u16, target: u16) -> Vec<(&'static str, &'static str, [i32; 4])> {
+        let popup = "interface/popup.img";
+        let mut rows = Vec::new();
+        if self.own.is_some_and(|p| p.seat(target).is_some()) {
+            // A7331D 先加入动作 2（本人退出），再由队长追加动作 3 和 13。
+            rows.push(("party-menu-leave", popup, [38, 39, 40, 38]));
+            if actor != target && self.can_select(actor) {
+                rows.push(("party-kick", popup, [106, 107, 106, 106]));
+                rows.push(("party-host", "interface/popup02.img", [3, 4, 5, 3]));
+            }
+        } else if target != actor && !self.busy.contains(&target) {
+            if self.list.values().any(|p| p.seat(target).is_some()) {
+                if self.own.is_none() {
+                    rows.push(("party-request", popup, [30, 31, 32, 30]));
                 }
+            } else if self.own.is_none_or(|p| p.members.contains(&None)) {
+                rows.push(("party-request", popup, [33, 34, 35, 33]));
             }
         }
-        Ok(changed)
+        rows
+    }
+
+    /// 95392F、953A9E 使用与悬停相同的拾取。A743B9 在成功打开时播放一次，重绘时不重放。
+    pub fn pointer(&mut self, scene: &mut Scene, actor: u16) -> bool {
+        let closed = std::mem::take(&mut scene.dismiss_popup) && self.menu.take().is_some();
+        if let Some((target, pos)) = scene.town_click.take()
+            && !self.blocked()
+            && !closed
+            && self.characters.contains_key(&target)
+            && !self.menu_rows(actor, target).is_empty()
+        {
+            self.menu = Some((target, pos));
+            scene.audio.play("COMMAND_SHOW");
+            return true;
+        }
+        closed
     }
     /// A6FC00 加载 Popup 与 Popup02，A6FB66 以 21 像素为行高，命令号走 A6E4A8 表。
     fn menu(
@@ -391,37 +419,33 @@ impl PartyUi {
             return Ok(());
         };
         let popup = "interface/popup.img";
-        let mut rows = Vec::new();
-        if actor == target {
-            rows.push(("party-leave", popup, [38, 39, 40, 38]));
-        } else if self.own.is_some_and(|p| p.seat(target).is_some()) {
-            if self.can_select(actor) {
-                rows.push(("party-kick", popup, [106, 107, 106, 106]));
-                rows.push(("party-host", "interface/popup02.img", [3, 4, 5, 3]));
-            }
-        } else if self.own.is_none() || !self.list.values().any(|p| p.seat(target).is_some()) {
-            // Popup.img 30..32 是加入队伍，33..35 是邀请组队。两者都走命令 10。
-            let first = if self.list.values().any(|p| p.seat(target).is_some()) {
-                30
-            } else {
-                33
-            };
-            rows.push(("party-request", popup, [first, first + 1, first + 2, first]));
-        }
-        let x = pos[0].clamp(0, 640 - 100);
-        let y = pos[1].clamp(0, 480 - 21 * (rows.len() as i32 + 1));
+        let rows = self.menu_rows(actor, target);
+        // A730FB 和 A7433C 按 92 像素限制横坐标，标题图与行控件的逻辑宽度仍为 100。
+        let x = pos[0].clamp(0, 640 - 92);
+        let height = 21 * (rows.len() as i32 + 1);
+        let y = pos[1].clamp(0, 480 - height);
         scene.begin_modal();
         layout::image(scene, assets, "party-menu", popup, 103, [x, y])?;
-        crate::dialog::centered(
+        // A6D973、A6D9F0 在同一个 18×18 矩形内取头像，标题使用 A70DE6 的普通白字。
+        Self::face(
+            scene,
+            assets,
+            user,
+            "party-target-face",
+            [x + 2, y + 2, 18, 18],
+            scene.town_bodies.iter().any(|(id, _)| *id == target),
+        )?;
+        layout::text(
             scene,
             assets,
             font,
             "party-target",
             &user.name,
-            [x, y + 4, 100, 13],
+            [x + 20, y + 6, i32::from(u16::MAX), 13],
+            [255; 4],
         )?;
         for (i, (name, path, frames)) in rows.into_iter().enumerate() {
-            scene.add_control(
+            let id = scene.add_control(
                 Control::new(
                     name,
                     [x, y + 21 * (i as i32 + 1)],
@@ -432,8 +456,16 @@ impl PartyUi {
                 )?,
                 assets,
             )?;
+            scene.set_button_audio(id, "COMMAND_SELECT", None)?;
         }
-        Ok(())
+        // 菜单按下和释放之间城镇仍会重绘，按目标身份保留同一个弹窗的捕获。
+        scene.register_window(
+            scene.id(scene.modal_start)?,
+            u64::from(target),
+            [x, y, 100, height],
+            [0; 4],
+            true,
+        )
     }
     /// 根据请求来源的职业、成长名称、复活币、疲劳和虚弱值填入原版带参数词条。
     fn prompt(&self, assets: &Assets, inv: Invitation) -> Result<String> {
@@ -581,6 +613,152 @@ impl PartyUi {
         // 以原创建窗口 8 为控件所有者，在地图重绘期间保留光标、输入法预编辑和按下状态。
         scene.register_window(scene.id(scene.modal_start)?, 8, [x, y, w, h], [0; 4], true)
     }
+    /// CNUser 虚表 +4 在角色可用时裁剪 Waiting 第零帧，否则居中绘制职业默认头像。
+    fn face(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        who: &Character,
+        key: &str,
+        rect: [i32; 4],
+        visible: bool,
+    ) -> Result<()> {
+        if visible {
+            let mut character = who.clone();
+            crate::town::presence::town_appearance(&mut character)?;
+            crate::appearance::AppearanceMotion::add_preview_rect(
+                scene, assets, &character, key, rect,
+            )
+        } else {
+            assets.mount("party-resources.json")?;
+            let [x, y, w, h] = rect;
+            let (dx, dy) = ((24 - w) / 2, (24 - h) / 2);
+            let image = layout::image(
+                scene,
+                assets,
+                key,
+                "character/defaultfaces.img",
+                i32::from(who.job),
+                [x - dx, y - dy],
+            )?;
+            scene.set_clip(image, Some([dx, dy, w, h]))
+        }
+    }
+
+    /// A54633 按模式分派到城镇 A43BF0 和副本 A46EE0。空位跳过绘制但保留其控件坐标。
+    pub fn build_hud(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        local: &PlayerStatus<'_>,
+        dungeon: Option<&DungeonScene>,
+    ) -> Result<()> {
+        const BASE: &str = "interface/base.img";
+        let Some(party) = self.own else { return Ok(()) };
+        if dungeon.is_some() && party.actors().count() == 1 {
+            return Ok(());
+        }
+        for (seat, member) in party.members.iter().enumerate() {
+            let Some(&id) = member.as_ref() else { continue };
+            let Some(who) = self.characters.get(&id) else {
+                continue;
+            };
+            let [hp, mp] = if let Some(room) = dungeon {
+                if id == local.actor_id {
+                    local.gauges()?
+                } else if let Some(status) = room.member_status(id) {
+                    status.gauges()?
+                } else {
+                    continue;
+                }
+            } else {
+                // A43F23 普通城镇的两槽共用 CNUser+1F0，不能拿本机战斗数值代替队友。
+                let Some(&current) = self.stamina.get(&id) else {
+                    continue;
+                };
+                [GaugeValue {
+                    current: current.into(),
+                    maximum: 100,
+                }; 2]
+            };
+
+            let [x, y] = [4 + 95 * seat as i32, 4];
+            let key = format!("party-bar-{seat}");
+            let bg = layout::image(
+                scene,
+                assets,
+                &format!("{key}-background"),
+                BASE,
+                173,
+                [x, y],
+            )?;
+            scene.set_image_clip(bg, Some([0, 0, 88, 29]))?;
+            layout::image(
+                scene,
+                assets,
+                &format!("{key}-end"),
+                BASE,
+                174,
+                [x + 88, y + 13],
+            )?;
+            Self::face(
+                scene,
+                assets,
+                who,
+                &format!("{key}-face"),
+                [x + 2, y + 2, 24, 24],
+                dungeon.is_some() || scene.town_bodies.iter().any(|(actor, _)| *actor == id),
+            )?;
+            if party.host() == id {
+                layout::image(
+                    scene,
+                    assets,
+                    &format!("{key}-leader"),
+                    BASE,
+                    192,
+                    [x + 1, y + 1],
+                )?;
+            }
+            for (name, frame, offset, height, value) in
+                [("hp", 176, 15, 5, hp), ("mp", 177, 23, 3, mp)]
+            {
+                let gauge = layout::image(
+                    scene,
+                    assets,
+                    &format!("{key}-{name}"),
+                    BASE,
+                    frame,
+                    [x + 29, y + offset],
+                )?;
+                scene.set_image_clip(gauge, Some([0, 0, value.extent(59), height]))?;
+            }
+            // A4C25E 初始化 +9C 的文字样式，A4C2A1 开启公共字形描边。
+            let label = layout::styled_text(
+                scene,
+                assets,
+                font,
+                &format!("{key}-name-{id}"),
+                &who.name,
+                [x + 31, y],
+                dnf_pvf::ui::TextStyle {
+                    string_id: 0,
+                    width: u16::MAX,
+                    alignment: 0,
+                    bold: false,
+                    outline: true,
+                    line_limit: 1,
+                    rgba: [255; 4],
+                },
+            )?;
+            if dungeon.is_none() {
+                // A52167 的命中覆盖头像、文字和两槽。控件名称保留身份以防按住期间换人。
+                scene.activation_rects.insert(label.index(), [x, y, 92, 29]);
+                scene.set_button_audio(label, "COMMAND_SHOW", None)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 9B77BF、9B838B 共用 CNUser 的虚表 +4。可见角色以 Waiting 原点裁剪，异区角色按职业取默认头像。
     fn portrait(
         &self,
@@ -601,30 +779,14 @@ impl PartyUi {
         )?;
         if let Some(id) = member {
             if let Some(who) = self.characters.get(&id) {
-                let key = format!("party-face-{row}");
-                if scene.town_bodies.iter().any(|(actor, _)| *actor == id) {
-                    let mut character = who.clone();
-                    crate::town::presence::town_appearance(&mut character)?;
-                    crate::appearance::AppearanceMotion::add_preview_rect(
-                        scene,
-                        assets,
-                        &character,
-                        &key,
-                        [x, y, 16, 16],
-                    )?;
-                } else {
-                    // 56E0EC..56E10F 将 24×24 图像在 16×16 的目标矩形居中裁剪。
-                    let offset = (24 - 16) / 2;
-                    let image = layout::image(
-                        scene,
-                        assets,
-                        &key,
-                        "character/defaultfaces.img",
-                        i32::from(who.job),
-                        [x - offset, y - offset],
-                    )?;
-                    scene.set_clip(image, Some([offset, offset, 16, 16]))?;
-                }
+                Self::face(
+                    scene,
+                    assets,
+                    who,
+                    &format!("party-face-{row}"),
+                    [x, y, 16, 16],
+                    scene.town_bodies.iter().any(|(actor, _)| *actor == id),
+                )?;
             }
             let leader = party.host() == id;
             let offset = i32::from(leader);
@@ -800,11 +962,9 @@ impl PartyUi {
                         [x + 165, row, w - 165, 13],
                         color,
                     )?;
-                    if self.can_select(actor) || *id == Some(actor) {
-                        scene
-                            .activation_rects
-                            .insert(label.index(), [x + 5, row - 3, 230, 16]);
-                    }
+                    scene
+                        .activation_rects
+                        .insert(label.index(), [x + 5, row - 3, 230, 16]);
                 }
             }
             if self.can_select(actor) {
@@ -965,17 +1125,23 @@ impl PartyUi {
                 .replace("%s", &who.name)
                 .replace("\\n", "\n");
             scene.begin_modal();
-            crate::dialog::question(scene, assets, font, &prompt)?;
+            crate::dialog::question(scene, assets, font, &prompt, u64::from(actor))?;
         } else if let Some(inv) = self.invitation() {
             scene.begin_modal();
-            crate::dialog::question(scene, assets, font, &self.prompt(assets, inv)?)?;
+            crate::dialog::question(
+                scene,
+                assets,
+                font,
+                &self.prompt(assets, inv)?,
+                u64::from(inv.source),
+            )?;
         }
         Ok(())
     }
 }
 
 impl CharacterFlow {
-    /// 队伍信息快捷键和右键菜单共享退出顺序。拒绝和超时按 A23542 关闭类型零的请求。
+    /// 队伍信息快捷键和角色菜单共享退出顺序。拒绝和超时按 A23542 关闭类型零的请求。
     pub(super) fn party_key(&mut self, key: &str, editing: bool) -> Result<bool> {
         let ui = &mut self.party;
         if ui.asking() {
@@ -1060,17 +1226,17 @@ impl CharacterFlow {
         Ok(())
     }
 
-    /// 9B90E3 从本队窗口行取原座位，交给与街道角色相同的右键动作菜单。
-    pub(super) fn member_menu(&mut self, index: usize, point: [i32; 2]) {
+    /// 9B90E3 与 A52167 取原座位交给 A74470。顶部控件已经绑定打开音，名单行另有点击音。
+    pub(super) fn member_menu(&mut self, scene: &mut Scene, index: usize, point: [i32; 2]) {
         if let Some(target) = self
             .party
             .own
             .and_then(|p| p.members.get(index).copied().flatten())
-            && self
-                .active
-                .as_ref()
-                .is_some_and(|a| a.actor_id == target || self.party.can_select(a.actor_id))
+            && self.party.characters.contains_key(&target)
         {
+            if self.party.visible {
+                scene.audio.play("COMMAND_SHOW");
+            }
             self.party.menu = Some((target, point));
             self.dirty = true;
         }
@@ -1105,7 +1271,7 @@ impl CharacterFlow {
                 ui.invitations.pop_front();
                 None
             }
-            "party-leave" => Some(Command::Leave),
+            "party-leave" | "party-menu-leave" => Some(Command::Leave),
             "party-kick" => seat.map(Command::Kick),
             "party-host" => seat.map(Command::ChangeHost),
             "party-edit" => {
@@ -1272,12 +1438,10 @@ impl CharacterFlow {
                         && let Some(a) = &self.active
                         && town::user_states(&frame.body)?.contains(&(a.actor_id, 0))
                     {
-                        self.worldmap = None;
-                        self.party.info = None;
-                        self.dirty = true;
+                        self.end_selection();
                         scene.audio.play("MAP_DISAPPEAR");
                     }
-                    self.receive_frame(assets, &frame)?;
+                    self.receive_frame(assets, scene, &frame)?;
                     if frame.opcode == PARTY_INFO
                         && let Some(room) = &mut self.dungeon
                     {

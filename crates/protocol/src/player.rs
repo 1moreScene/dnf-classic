@@ -48,6 +48,16 @@ impl CurrentCharacterInfo {
 
     /// 子类型 0 的行键是连接 ActorId，子类型 2 同位置才是选角槽号。完整解码后才交给场景。
     pub fn characters(body: &[u8]) -> Result<std::collections::BTreeMap<u16, crate::Character>> {
+        Ok(Self::characters_with_stamina(body)?
+            .into_iter()
+            .map(|(id, (character, _))| (id, character))
+            .collect())
+    }
+
+    /// 424F56..424FD8 在激活字节和四字节字段之后读取 CNUser+1F0 的城镇体力百分比。
+    pub fn characters_with_stamina(
+        body: &[u8],
+    ) -> Result<std::collections::BTreeMap<u16, (crate::Character, u8)>> {
         let mut reader = Reader::new(body);
         ensure!(reader.u8()? == 0, "not current character info");
         let mut users = std::collections::BTreeMap::new();
@@ -64,7 +74,9 @@ impl CurrentCharacterInfo {
             reader.string(256)?;
             reader.take(6 + 5)?;
             reader.string(64)?;
-            reader.take(15 + 5 + 7)?;
+            reader.take(15 + 5)?;
+            let stamina = reader.u8()?;
+            reader.take(6)?;
             ensure!(
                 actor_id != 0 && job <= 5 && growth & 15 < 5,
                 "invalid character identity"
@@ -80,7 +92,7 @@ impl CurrentCharacterInfo {
                 appearance,
             };
             ensure!(
-                users.insert(actor_id, user).is_none(),
+                users.insert(actor_id, (user, stamina)).is_none(),
                 "duplicate character info"
             );
         }

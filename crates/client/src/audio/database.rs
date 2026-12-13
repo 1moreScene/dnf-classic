@@ -119,6 +119,7 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         "combat-audio.json",
         "dungeon-audio.json",
         "quickslot-audio.json",
+        "party-audio.json",
     ] {
         let extra = root.join(name);
         if !extra.try_exists()? {

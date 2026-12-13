@@ -90,10 +90,11 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(sha256(output / item['path']), sha256(source / item['path']))
         combat = json.loads((output / 'combat-audio.json').read_bytes())
         quickslot = json.loads((output / 'quickslot-audio.json').read_bytes())
-        for item in manifest['packages'] + combat['packages'] + quickslot['packages']:
+        party = json.loads((output / 'party-audio.json').read_bytes())
+        for item in manifest['packages'] + combat['packages'] + quickslot['packages'] + party['packages']:
             packed = output / item['path']
             original = Path(item['path'])
-            name = original.name.removeprefix('combat_').removeprefix('quickslot_')
+            name = original.name.removeprefix('combat_').removeprefix('quickslot_').removeprefix('party_')
             before = dict(bodies(source / original.with_name(name)))
             after = dict(bodies(packed))
             self.assertLess(len(after), len(before))

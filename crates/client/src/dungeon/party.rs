@@ -32,6 +32,14 @@ pub(super) fn spawn(room: &Room, active: &mut ActiveCharacter, now: i32) -> Resu
 }
 
 impl DungeonScene {
+    /// A46F6A 的副本队员必须有活动角色。与收包和场景移除按同一个 ActorId 查找。
+    pub(crate) fn member_status(&self, actor: u16) -> Option<crate::game_ui::PlayerStatus<'_>> {
+        self.others
+            .iter()
+            .find(|m| m.active.actor_id == actor)
+            .map(|m| m.active.status())
+    }
+
     /// 通知 28/29 后依次装入非控制角色。基础资料与详细资料必须属于同一个 ActorId。
     pub fn install_party(
         &mut self,

@@ -1030,6 +1030,7 @@ impl Scene {
                 },
             );
         }
+        let hover_player = self.town_target().is_some();
         let cursor = self
             .cursor
             .as_mut()
@@ -1040,6 +1041,7 @@ impl Scene {
                     self.pointer,
                     self.window_focused,
                     self.elapsed_ms,
+                    hover_player,
                 )
             })
             .transpose()?;

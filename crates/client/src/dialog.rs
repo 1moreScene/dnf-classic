@@ -39,7 +39,7 @@ pub fn message(
     font: &mut Font,
     message: &str,
 ) -> Result<()> {
-    build(scene, assets, font, message, false)
+    build(scene, assets, font, message, None)
 }
 
 /// A23580 使用 539B、539C 两个按钮，正文和裁剪与公共消息框共用。
@@ -48,8 +48,9 @@ pub fn question(
     assets: &mut Assets,
     font: &mut Font,
     message: &str,
+    generation: u64,
 ) -> Result<()> {
-    build(scene, assets, font, message, true)
+    build(scene, assets, font, message, Some(generation))
 }
 
 /// 同一套标题、九宫格和换行算法按问题类型安装按钮。
@@ -58,7 +59,7 @@ fn build(
     assets: &mut Assets,
     font: &mut Font,
     message: &str,
-    question: bool,
+    question: Option<u64>,
 ) -> Result<()> {
     let title = assets
         .strings
@@ -90,7 +91,7 @@ fn build(
             [255; 4],
         )?;
     }
-    if question {
+    if question.is_some() {
         layout::numbered_button(
             scene,
             assets,
@@ -109,18 +110,25 @@ fn build(
             [x + 86, y + height - 23],
             12,
         )?;
-        return Ok(());
+    } else {
+        layout::button(
+            scene,
+            assets,
+            font,
+            "dialog-ok",
+            &confirm,
+            [x + (width - 57 + 1) / 2, y + height - 23],
+            12,
+        )?;
     }
-    layout::button(
-        scene,
-        assets,
-        font,
-        "dialog-ok",
-        &confirm,
-        [x + (width - 57 + 1) / 2, y + height - 23],
-        12,
-    )?;
-    Ok(())
+    // 同一窗口重绘后保留按压。普通消息用零，问答用非零来源 ActorId，换人时作废旧捕获。
+    scene.register_window(
+        scene.id(scene.modal_start)?,
+        question.unwrap_or_default(),
+        [x, y, width, height],
+        [0; 4],
+        true,
+    )
 }
 
 /// 98FEC0 的零号窗口按列和行构造，标题及关闭事件由具体弹窗提供。

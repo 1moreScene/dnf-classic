@@ -72,10 +72,6 @@ impl PartyRegistry {
         let details = data.local_details().context("missing player details")?;
         let out = session.outbox.clone().context("missing channel queue")?;
         let stamina = details.stats.raw[82];
-        let mut address = session.address.clone();
-        if let Some(a) = &mut address {
-            a.stamina = stamina;
-        }
         self.online.insert(
             id,
             Member {
@@ -85,7 +81,7 @@ impl PartyRegistry {
                 private,
                 level: row.character.level,
                 stamina,
-                address,
+                address: session.address.clone(),
                 identity: session.town_identity.clone().context("missing identity")?,
                 detail: notification(wire::USERINFO, details.body()?),
                 expected: LoadingValues::from_player(data).ok(),
@@ -144,9 +140,8 @@ impl PartyRegistry {
     }
 
     /// 以连接最近一次已经验证的 SET_IP 刷新本队地址表。
-    pub fn address(&mut self, actor: u16, mut address: PeerAddress) -> Result<()> {
+    pub fn address(&mut self, actor: u16, address: PeerAddress) -> Result<()> {
         if let Some(m) = self.online.get_mut(&actor) {
-            address.stamina = m.stamina;
             m.address = Some(address);
             if let Some(id) = m.party {
                 self.network(self.parties[&id])?;
@@ -218,7 +213,13 @@ impl PartyRegistry {
     fn network(&self, party: Party) -> Result<()> {
         let addresses: Vec<_> = party
             .actors()
-            .filter_map(|a| self.online[&a].address.clone())
+            .filter_map(|a| {
+                // SET_IP 只记录地址。每次发包都使用与 USERINFO 和 REQUEST 相同的最新虚弱值。
+                let member = &self.online[&a];
+                let mut address = member.address.clone()?;
+                address.stamina = member.stamina;
+                Some(address)
+            })
             .collect();
         if !addresses.is_empty() {
             self.broadcast(

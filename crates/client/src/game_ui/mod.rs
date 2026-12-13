@@ -28,6 +28,7 @@ pub struct WindowTypeInfo {
 }
 
 pub use hud::CNRDBaseInterface;
+pub(crate) use hud::GaugeValue;
 pub use item_inventory::CNRDItemInventoryWindow;
 pub use npc_dialog::CNRDNewNPCDialogWindow;
 pub use personal::CNRDNewMyInfoPopUpWindow;

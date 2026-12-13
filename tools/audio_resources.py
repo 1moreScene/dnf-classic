@@ -66,7 +66,7 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, quickslot=False):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, quickslot=False, party=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data):
         """素材需逐字节一致，只有明确刷新时才替换派生的副本清单。"""
@@ -85,7 +85,11 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
 
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
     xml = (client / 'audio.xml').read_bytes()
-    if quickslot:
+    if party:
+        # A73170、A743B9、A6E48B、426535、426732、4268DC。两个名册标签引用同一 WAV。
+        roots = {'COMMAND_SHOW', 'COMMAND_SELECT', 'PARTY_JOIN', 'PARTY_LEAVE'}
+        prefix, manifest = 'party_', 'party-audio.json'
+    elif quickslot:
         roots, prefix, manifest = {'ICON_PICK', 'ICON_DROP'}, 'quickslot_', 'quickslot-audio.json'
     elif combat:
         roots, prefix, manifest = set(COMBAT.split()), 'combat_', 'combat-audio.json'
@@ -138,7 +142,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    for options in ({}, {'combat': True}, {'quickslot': True}):
+    for options in ({}, {'combat': True}, {'quickslot': True}, {'party': True}):
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 

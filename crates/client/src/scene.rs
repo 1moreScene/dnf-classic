@@ -137,8 +137,9 @@ pub struct Scene {
     pub(crate) states: Vec<State>,
     pub pointer: Option<[i32; 2]>,
     pub(crate) town_bodies: Vec<(u16, ControlId)>,
-    pub(crate) right_press: Option<[i32; 2]>,
-    pub(crate) background_press: bool,
+    pub(crate) town_pressed: bool,
+    pub(crate) town_click: Option<(u16, [i32; 2])>,
+    pub(crate) dismiss_popup: bool,
     pub(crate) cursor: Option<crate::cursor::CNRDCursor>,
     pub(crate) window_focused: bool,
     pub(crate) help_texts: Vec<crate::help::HelpText>,
@@ -191,6 +192,10 @@ impl Scene {
     pub fn inherit_pointer_input(&mut self, previous: &Self) {
         self.pointer = previous.pointer;
         self.window_focused = previous.window_focused;
+        self.town_pressed = previous.town_pressed
+            && self.path == previous.path
+            && self.modal_start == 0
+            && previous.modal_start == 0;
         if self.path == previous.path
             && let (Some(cursor), Some(previous)) = (&mut self.cursor, &previous.cursor)
         {
@@ -206,6 +211,8 @@ impl Scene {
     /// 将后续注册的控件设为当前模态输入范围，保留底层绘制和业务禁用状态。
     pub fn begin_modal(&mut self) {
         self.modal_start = self.document.controls.len();
+        self.town_pressed = false;
+        self.town_click = None;
         self.set_focus(None);
         self.pressed = None;
         self.drag = None;
@@ -323,8 +330,9 @@ impl Scene {
             states: Vec::new(),
             pointer: None,
             town_bodies: Vec::new(),
-            right_press: None,
-            background_press: false,
+            town_pressed: false,
+            town_click: None,
+            dismiss_popup: false,
             cursor: None,
             window_focused: true,
             help_texts: Vec::new(),

@@ -15,6 +15,23 @@ class GameCursor(unittest.TestCase):
             self.assertEqual(frame,expected)
             self.assertEqual(draw,(0xfffffffd,479,0x2030000,0x3f800000,0x3f800000,0,0xadffffff,0x4f800000,0x4f800000))
 
+    def test_native_town_character_and_cursor(self):
+        """同一脚点按原顺序选中其他玩家，按下不覆盖悬停帧，离开后回到基础帧。"""
+        original = OriginalGameCursor()
+        near, far, local = 0x2050000, 0x2060000, 0x2070000
+        actors = [far, near, local]
+        for point in ((169, 300), (230, 300), (200, 199), (200, 310)):
+            self.assertEqual(original.town_pick(point, actors, local), 0)
+        self.assertEqual(original.town_pick((200, 300), [local], local), 0)
+        for point in ((170, 200), (229, 309), (200, 300)):
+            self.assertEqual(original.town_pick(point, actors, local), near)
+        for now, expected in [(0,124), (179,124), (180,125), (360,126), (540,127), (719,127), (720,124)]:
+            original.proc(now)
+            for down in (0, 1):
+                self.assertEqual(original.draw(down)[0], expected)
+        original.town_pick((230, 300), actors, local)
+        self.assertEqual(original.draw(0)[0], 62)
+
     def test_native_idle_movement_buttons_and_resident_slots(self):
         """逐一覆盖两秒边界、移动、左右按下边沿与常驻窗口条件。"""
         original=OriginalGameCursor()

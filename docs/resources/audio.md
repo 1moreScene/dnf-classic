@@ -65,6 +65,8 @@
 
 界面 ANI 的声音与原业务事件分别交付。客户端通过已有的服务端响应确认角色变更和地图切换，播放和音量仅在本地处理。当前登录与注册页未指定 BGM。选择和创建页播放 `M_CHARACTER_SELECT`，赛丽亚房间读取 `M_GATE_NEW`，艾尔文防线读取 `M_FOREST_TOWN` 与 `G_ELVENGARD`。
 
+[城镇组队](party.md)的角色菜单使用 `COMMAND_SHOW`、`COMMAND_SELECT`，名册增减使用 `PARTY_JOIN`、`PARTY_LEAVE`。这四个标签共用三个 WAV，随音频脚本生成的 `party-audio.json` 和 `SoundPacks/party_sounds_ui.npk` 装入。菜单重绘和移交队长不重放成员进出声。
+
 ## 素材与复核
 
 配置本机 Citris-60 并准备好 `dnf-client/Script.pvf` 和现有界面、角色素材后执行以下命令。已有同名音频文件须逐字节一致，脚本不会覆盖差异或写入原客户端。

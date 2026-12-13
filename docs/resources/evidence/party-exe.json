@@ -44,6 +44,19 @@
     "0x4a6a10"
   ],
   "motion_comparison_scale": 10.0,
+  "town_player_virtuals": {
+    "0x2c": "0x4a5ca0",
+    "0x1c4": "0x4b1250",
+    "0x1c8": "0x4b13e0"
+  },
+  "party_audio": {
+    "0xa73165": "COMMAND_SHOW",
+    "0xa743ae": "COMMAND_SHOW",
+    "0xa6e486": "COMMAND_SELECT",
+    "0x426530": "PARTY_LEAVE",
+    "0x42672d": "PARTY_LEAVE",
+    "0x4268d7": "PARTY_JOIN"
+  },
   "party_default_face": "character/defaultfaces.img",
   "party_title_disallowed": "%",
   "thresholds": [
@@ -180,14 +193,158 @@
     ],
     "Popup": [
       [
+        "0xa58a00",
+        "0xa58a19",
+        "f73e773308b904a31bd357e195b595dd16345f417c78d545c86058ae9e343de2"
+      ],
+      [
         "0xa6d927",
         "0xa6db70",
         "ae9936c2aaa6b9a7906aff1d694a16a24d86f178000c5129a729f33f11793062"
       ],
       [
+        "0xa6f00e",
+        "0xa6f280",
+        "86ff3ed17349b420c7ac55c5fc4aa26e36bb0157752105bde7a897576864b581"
+      ],
+      [
         "0xa6fb10",
         "0xa70c70",
         "3117d7a7919baa74e02c8297ab963c37d52c82208cc2c8efce85f5ea7ef99ed3"
+      ],
+      [
+        "0xa70de6",
+        "0xa70e36",
+        "a0a8925f7ad5512598e73cb215285faa52885eca6b24550f6ab7cae4749775e3"
+      ],
+      [
+        "0xa70eb0",
+        "0xa70f72",
+        "2c5302337cf18539fb0b20489226b8f651fc79020a3fc997aaf58c21d18e818f"
+      ],
+      [
+        "0xa72e35",
+        "0xa73515",
+        "0a589a8cb94edd0af417b0fc48824827554266dd7ac251f36fcfa4ffaa277899"
+      ],
+      [
+        "0xa7429a",
+        "0xa743d7",
+        "b5435da369e5018da759bba50fb764f1f7d22c1655914eed5d3333fcfc947c7a"
+      ],
+      [
+        "0xa74470",
+        "0xa74510",
+        "f23b4d5bcf335e1bed1e48f4c6d6297ad70d90ce416b708a0767563c56401d45"
+      ]
+    ],
+    "CNRDCursor": [
+      [
+        "0x4b65c7",
+        "0x4b65e3",
+        "72cd595e40b31648676feeb851442610b57b77dc14af04a366ae615a741da25a"
+      ],
+      [
+        "0x4a5ca0",
+        "0x4a5cb7",
+        "bb43ad219916a24b9acd846e2cf93c2a69be1ecb0d482ea7ea07888cffe4eafc"
+      ],
+      [
+        "0x4b1250",
+        "0x4b12e6",
+        "5c8f2baea7f2f482daccdd607b0cfc595e77380e1a3b1ba52f3ace78f06c2b9d"
+      ],
+      [
+        "0x51c6e0",
+        "0x51c8d0",
+        "1886a2385673b4f05f4c3ab1406b39bd62588336b120a4278b9dc4113693c934"
+      ],
+      [
+        "0xb2096e",
+        "0xb20a93",
+        "6b285f82dde74d2cd1b0745833497117d8d2e9f874677af8cd09ef602010d689"
+      ],
+      [
+        "0xb1e520",
+        "0xb1e556",
+        "7592d163b3bc65de9c78077ef11b892cfe3d3ec1dcdd8ccbff584d5c3f355ad3"
+      ],
+      [
+        "0xa6baa0",
+        "0xa6bfef",
+        "7b1c077ef6f8418a3e2fbd3857d3e9ab09029201439048bf5679e9fc3e9ae7da"
+      ],
+      [
+        "0xbc9b1c",
+        "0xbc9b62",
+        "f878bcfe6c3d8a75da65bed26318ae0bbf349a4d746442e222f68eac7d241429"
+      ],
+      [
+        "0x953540",
+        "0x953aa7",
+        "0511e5ab9a1aa10db258c7d05493edb6fa176cdbf9f20a465bc1c4da8bf57c59"
+      ]
+    ],
+    "CNRDBaseInterface": [
+      [
+        "0xa4bd90",
+        "0xa4bdcb",
+        "53f957b71fd8389af9d0580dc5da0bc054a44dae58b3726aad7c54d502d5ed90"
+      ],
+      [
+        "0xa4c25e",
+        "0xa4c322",
+        "d967cb92ed791bdde123ee9695a3cb4d25e62603b52f36c22b5b2a84942c8c77"
+      ],
+      [
+        "0xa545bb",
+        "0xa54658",
+        "e1f0441d9374d9c4731e9d63e0fbddb2eb8876b5f83cbe699f71369d302cf012"
+      ],
+      [
+        "0xa43bf0",
+        "0xa44121",
+        "870054672c12d610361cd0eea176d25d025a399eeb7144bba25f92c71a2252ed"
+      ],
+      [
+        "0xa46ee0",
+        "0xa4763e",
+        "eef385959050bc0cf797b516ed4aa69382813173bd8dae4e81aaec7f05564e92"
+      ],
+      [
+        "0xa41f20",
+        "0xa420e0",
+        "0f117f1092b2fa9fd75e926ad48c5e25bcc804c99670ce12ea24a967c231a128"
+      ],
+      [
+        "0x4b13e0",
+        "0x4b1470",
+        "f353e52fe1566217e41294c4de8ff33aff791f7c989cd382d0b1602f8670174c"
+      ],
+      [
+        "0xa52167",
+        "0xa521b1",
+        "a30cf4f7c0d214319790a137237bfe744ae90cdd3afb4fb6c3d92e11cbfbb321"
+      ],
+      [
+        "0x57f3c0",
+        "0x57f410",
+        "8b8e22c0e52ccd90c389a5cc1006688e90fec047b955b9e6dcf1769e9526e7e5"
+      ],
+      [
+        "0x424f56",
+        "0x424fde",
+        "b1569c56e336bb27a472f45c325ceaa63ba5e6ed76570666ce53cd03a4942e8e"
+      ],
+      [
+        "0x425ac6",
+        "0x425b10",
+        "2bac5081962c403b1c48dbc55ca56f1a9d42cb53bba48325e01593e721659c55"
+      ],
+      [
+        "0x427088",
+        "0x427098",
+        "429192e2bc864bb7d9b83037d9fbc4c64d3ef9e7c3ee1e3f18a58e1ed01a160a"
       ]
     ],
     "CNRDVirtualCharacter": [

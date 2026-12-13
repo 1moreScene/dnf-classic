@@ -31,6 +31,9 @@ impl CNRDCursor {
         assets.mount("town-player-resources.json")?;
         assets.sprite(BASE, 62)?;
         assets.sprite(BASE, 63)?;
+        for frame in 124..=127 {
+            assets.sprite(BASE, frame)?;
+        }
         Ok(())
     }
     /// 创建城镇基础指针；A6BAA0 通过管理器常驻槽判断是否持续重置空闲时钟。
@@ -69,9 +72,15 @@ impl CNRDCursor {
         }
         self.last_activity_ms = now;
     }
-    /// 原 A6BB70 基础分支以左键状态一选择第六十三帧，其余状态使用第六十二帧。
-    fn frame(&self) -> i32 {
-        if self.left_down { 63 } else { 62 }
+    /// A6BBD3、A6BD2B 对 0x12 使用同一指针时钟，悬停期间优先于基础按键帧。
+    fn frame(&self, player: bool, now: u64) -> i32 {
+        if player {
+            124 + ((now / 180) % 4) as i32
+        } else if self.left_down {
+            63
+        } else {
+            62
+        }
     }
     /// A6BAA0 的可见门供鼠标与 A52420 的提示框共同消费，绘制顺序不各自维护计时。
     pub(crate) fn proc(&mut self, position: Option<[i32; 2]>, focused: bool, now: u64) -> bool {
@@ -89,10 +98,11 @@ impl CNRDCursor {
         position: Option<[i32; 2]>,
         focused: bool,
         now: u64,
+        player: bool,
     ) -> Result<CursorReport> {
         let owns_pointer = focused && position.is_some();
         let visible = self.proc(position, focused, now);
-        let frame = self.frame();
+        let frame = self.frame(player, now);
         if visible && let Some(position) = position {
             let previous_clip = canvas.clip(None);
             canvas.sprite_styled(

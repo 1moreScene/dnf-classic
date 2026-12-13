@@ -53,9 +53,12 @@ class EntryReview(unittest.TestCase):
         guest += [dict(type='wait_status', party_size=1)] + back
         a, b = self.clients(accounts, [host, guest])
         self.assertIsNotNone(a['gate']['worldmap'])
+        self.assertEqual(len(a['gate']['game_ui']['data']['details']), 2)
         self.assertNotEqual(a['gate']['town']['entry']['position'], a['back']['town']['entry']['position'])
         for checkpoint in (a['back'], b['back']):
             self.assertIsNone(checkpoint['worldmap'])
+            data = checkpoint['game_ui']['data']
+            self.assertEqual([row['actor_id'] for row in data['details']], [data['actor_id']])
             self.assertEqual(len(checkpoint['town']['players']), 1)
 
     def test_member_leaves_room(self):
@@ -70,6 +73,9 @@ class EntryReview(unittest.TestCase):
         guest += loading + [dict(type='checkpoint', name='guest'), dict(type='key', key='Escape'), sync]
         a, b = self.clients(accounts, [host, guest])
         self.assertEqual(a['alone']['dungeon']['others'], [])
+        for checkpoint in (a['alone'], b['guest']):
+            data = checkpoint['game_ui']['data']
+            self.assertEqual([row['actor_id'] for row in data['details']], [data['actor_id']])
         self.assertEqual(bar(a['alone']), {0: 5, 216: 46, 2: 169})
         remote = b['guest']['active_character']['network_identity'][1]
         for group in (1, 16):

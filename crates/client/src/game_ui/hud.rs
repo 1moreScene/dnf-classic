@@ -25,6 +25,22 @@ impl GaugeValue {
             .clamp(0.0, f64::from(pixels)) as i32
     }
 }
+impl PlayerStatus<'_> {
+    /// 本机球形槽和副本队伍条共用最终上限及各自角色的实时数值。
+    pub(crate) fn gauges(&self) -> Result<[GaugeValue; 2]> {
+        Ok([
+            GaugeValue {
+                current: self.hp.value,
+                maximum: self.attributes.integer("[hp max]")?,
+            },
+            GaugeValue {
+                current: self.mp.value,
+                maximum: self.attributes.integer("[mp max]")?,
+            },
+        ])
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDBaseInterface {
     pub experience: Option<GaugeValue>,
@@ -44,30 +60,9 @@ impl CNRDBaseInterface {
     ) -> Result<()> {
         const IMAGE: &str = "interface/mainhud.img";
         layout::image(scene, assets, "hud:background", IMAGE, 0, [0, 392])?;
-        let hp = status
-            .map(|status| {
-                status
-                    .attributes
-                    .integer("[hp max]")
-                    .map(|maximum| GaugeValue {
-                        current: status.hp.value,
-                        maximum,
-                    })
-            })
-            .transpose()?;
-        let mp = status
-            .map(|status| {
-                status
-                    .attributes
-                    .integer("[mp max]")
-                    .map(|maximum| GaugeValue {
-                        current: status.mp.value,
-                        maximum,
-                    })
-            })
-            .transpose()?;
-        for (name, frame, x, value) in [("hp", 1, 12, hp), ("mp", 2, 572, mp)] {
-            if let Some(value) = value {
+        if let Some(status) = status {
+            let [hp, mp] = status.gauges()?;
+            for (name, frame, x, value) in [("hp", 1, 12, hp), ("mp", 2, 572, mp)] {
                 let extent = value.extent(56);
                 let id = layout::image(
                     scene,

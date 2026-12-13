@@ -166,6 +166,30 @@ impl Scene {
                         == previous.document.controls[old.first].name
             });
         // 只查找实际被按住、拖动或编辑的控件，避免每次属性刷新都双重遍历所有窗口控件。
+        let hud_pressed = previous.pressed.and_then(|(id, part)| {
+            // 地图 HUD 上的可点击文字没有父窗口。仅同场景同身份且未被模态窗口覆盖时续接。
+            if previous.activation_rects.contains_key(&id)
+                && previous.control_window(id).is_none()
+                && previous.path == self.path
+                && id >= previous.modal_start
+            {
+                return self
+                    .activation_rects
+                    .keys()
+                    .copied()
+                    .find(|&index| {
+                        index >= self.modal_start
+                            && self.control_window(index).is_none()
+                            && self.document.controls[index].name
+                                == previous.document.controls[id].name
+                            && self.states[index].alive
+                            && self.states[index].visible
+                            && !self.states[index].disabled
+                    })
+                    .map(|index| (index, part));
+            }
+            None
+        });
         let remap = |id: usize| {
             let (from, to) = owner?;
             let old = &previous.control_windows[from];
@@ -182,7 +206,8 @@ impl Scene {
         };
         self.pressed = previous
             .pressed
-            .and_then(|(id, part)| Some((remap(id)?, part)));
+            .and_then(|(id, part)| Some((remap(id)?, part)))
+            .or(hud_pressed);
         self.open_combo = previous.open_combo.and_then(remap);
         self.drag = previous
             .drag

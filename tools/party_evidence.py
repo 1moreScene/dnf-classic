@@ -20,7 +20,18 @@ RANGES = {
     'CNRDPartyLeaveSuggestWindow': [(0x9AF790, 0x9AF90F)],
     'CNUser': [(0xD26ABC, 0xD26AC4), (0x56DFD0, 0x56E132), (0xD0AA8C, 0xD0AA94),
                (0x4B4860, 0x4B4B12), (0x4B420C, 0x4B42A3)],
-    'Popup': [(0xA6D927, 0xA6DB70), (0xA6FB10, 0xA70C70)],
+    'Popup': [(0xA58A00, 0xA58A19), (0xA6D927, 0xA6DB70), (0xA6F00E, 0xA6F280),
+              (0xA6FB10, 0xA70C70), (0xA70DE6, 0xA70E36), (0xA70EB0, 0xA70F72),
+              (0xA72E35, 0xA73515), (0xA7429A, 0xA743D7), (0xA74470, 0xA74510)],
+    'CNRDCursor': [(0x4B65C7, 0x4B65E3), (0x4A5CA0, 0x4A5CB7),
+                   (0x4B1250, 0x4B12E6), (0x51C6E0, 0x51C8D0), (0xB2096E, 0xB20A93),
+                   (0xB1E520, 0xB1E556), (0xA6BAA0, 0xA6BFEF),
+                   (0xBC9B1C, 0xBC9B62), (0x953540, 0x953AA7)],
+    'CNRDBaseInterface': [(0xA4BD90, 0xA4BDCB), (0xA4C25E, 0xA4C322),
+                          (0xA545BB, 0xA54658), (0xA43BF0, 0xA44121), (0xA46EE0, 0xA4763E),
+                          (0xA41F20, 0xA420E0), (0x4B13E0, 0x4B1470),
+                          (0xA52167, 0xA521B1), (0x57F3C0, 0x57F410),
+                          (0x424F56, 0x424FDE), (0x425AC6, 0x425B10), (0x427088, 0x427098)],
     'CNRDVirtualCharacter': [(0x4B2880, 0x4B2A10), (0x4B52D6, 0x4B5510),
                              (0x4B6E80, 0x4B7030), (0x54A6C0, 0x54A770)],
     'START_GAME': [(0xB20B80, 0xB20D1A), (0x412103, 0x412320), (0x429871, 0x429CC4),
@@ -51,7 +62,7 @@ def evidence():
         return [hex(a), hex(b), hashlib.sha256(data).hexdigest()]
 
     def resource(at):
-        """从压栈实参读取 UTF-16LE 的相对资源路径。"""
+        """从压栈实参读取 UTF-16LE 的资源路径、音效标识或字符串。"""
         assert raw[offset(at)] == 0x68
         start = offset(word(at+1))
         end = start
@@ -73,6 +84,9 @@ def evidence():
                 peer={op: hex(word(0x946AF4+4*op)) for op in (4, 5, 12, 13, 25)},
                 velocity_getters=[hex(word(0xDF1844+i)) for i in (0xE8, 0xEC)],
                 motion_comparison_scale=struct.unpack_from('<f', raw, offset(0xDD38A0))[0],
+                town_player_virtuals={hex(i): hex(word(0xD0A8C4+i)) for i in (0x2C, 0x1C4, 0x1C8)},
+                party_audio={hex(at): resource(at) for at in
+                             (0xA73165, 0xA743AE, 0xA6E486, 0x426530, 0x42672D, 0x4268D7)},
                 party_default_face=resource(0x56E06B),
                 party_title_disallowed=resource(0x9B6A81),
                 thresholds=struct.unpack_from('<ff', raw, offset(0xD23814)),

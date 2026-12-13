@@ -289,12 +289,16 @@ fn samples(audio: &mut AudioProcessor, n: usize) -> Result<Vec<[f32; 2]>> {
     Ok(data)
 }
 
-/// 选图各阶段的声音使用实际音频清单、界面命令和混音器，各自必须产生非静音的立体声。
+/// 组队与选图各阶段的声音通过实际清单和混音器，各自必须产生非静音的立体声。
 #[test]
 fn dungeon_selection_audio() -> Result<()> {
     let mut audio = AudioProcessor::open(root())?;
     let mut scene = SceneAudio::default();
     for tag in [
+        "COMMAND_SHOW",
+        "COMMAND_SELECT",
+        "PARTY_JOIN",
+        "PARTY_LEAVE",
         "MAP_COUNTDOWN",
         "MAP_SELECT",
         "CLICK_BUTTON2",

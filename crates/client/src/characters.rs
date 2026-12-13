@@ -960,6 +960,12 @@ impl CharacterFlow {
                     .and_then(|index| self.state.characters.get(index))
                     .context("selected town character missing")?;
                 let status = self.active.as_ref().map(|active| active.status());
+                if self.worldmap.is_none()
+                    && let Some(local) = &status
+                {
+                    self.party
+                        .build_hud(&mut scene, assets, font, local, self.dungeon.as_ref())?;
+                }
                 self.game_ui
                     .build(&mut scene, assets, font, character, status.as_ref())?;
                 if let Some(active) = &mut self.active {
@@ -1069,6 +1075,16 @@ impl CharacterFlow {
         self.state.modal = None;
         self.dirty = true;
     }
+    /// 取消选图或完成切图时清空本次 28 号通知及队友的装载快照。首房对象持有各自的实时属性。
+    fn end_selection(&mut self) {
+        self.worldmap = None;
+        self.party.info = None;
+        let data = &mut self.game_ui.data;
+        data.details
+            .retain(|row| Some(row.actor_id) == data.actor_id);
+        self.dirty = true;
+    }
+
     /// B22660 停止选图并恢复当前地图；仍在同一扇门里时不再次发送 START_GAME。
     fn close_worldmap(&mut self) -> Result<()> {
         if let Some(network) = &self.network {
@@ -1077,8 +1093,7 @@ impl CharacterFlow {
                 .send(Request::CloseWorldMap)
                 .context("town network worker stopped")?;
         }
-        self.worldmap = None;
-        self.dirty = true;
+        self.end_selection();
         Ok(())
     }
     /// 单人城镇尚无任务、通关和公会资料。受限入口沿用原编号提示，不能把缺失资料当作已解锁。
@@ -1271,9 +1286,8 @@ impl CharacterFlow {
         } else if dungeon.cutscene_finished(scene.elapsed_ms) {
             self.session_elapsed = self.session_elapsed.wrapping_add(scene.elapsed_ms);
             self.state.page = Page::Dungeon;
-            self.worldmap = None;
             self.town = None;
-            self.dirty = true;
+            self.end_selection();
         }
         Ok(())
     }
@@ -1377,7 +1391,22 @@ impl CharacterFlow {
                 if let Some(seat) = event.name.strip_prefix("party-seat-")
                     && let Some(point) = scene.pointer
                 {
-                    self.member_menu(seat.parse()?, point);
+                    self.member_menu(scene, seat.parse()?, point);
+                } else if let Some((seat, actor)) = event
+                    .name
+                    .strip_prefix("party-bar-")
+                    .and_then(|v| v.split_once("-name-"))
+                    && let Some(point) = scene.pointer
+                {
+                    let seat = seat.parse::<usize>()?;
+                    let actor = actor.parse::<u16>()?;
+                    if self
+                        .party
+                        .own
+                        .is_some_and(|p| p.members.get(seat) == Some(&Some(actor)))
+                    {
+                        self.member_menu(scene, seat, point);
+                    }
                 } else if event.name == "party-save" {
                     self.save_party(assets)?;
                 } else {
@@ -1602,9 +1631,16 @@ impl CharacterFlow {
     }
 
     /// 场景先按 ActorId 分派视野通知。本人属性变更仍只由 PlayerData 的本机判断触发。
-    fn receive_frame(&mut self, assets: &mut Assets, frame: &dnf_protocol::Frame) -> Result<()> {
+    fn receive_frame(
+        &mut self,
+        assets: &mut Assets,
+        scene: &mut Scene,
+        frame: &dnf_protocol::Frame,
+    ) -> Result<()> {
         if let Some(active) = &self.active {
-            self.dirty |= self.party.receive(assets, active.actor_id, frame)?;
+            self.dirty |= self
+                .party
+                .receive(assets, active.actor_id, frame, &mut scene.audio)?;
         }
         if let Some(town) = &mut self.town {
             town.party = self.party.own;
@@ -1715,7 +1751,7 @@ impl Controller for CharacterFlow {
             // 编辑框自己处理回车、选择、删改和输入法候选。
             return Ok(false);
         }
-        if self.party_follower() && self.worldmap.is_some() {
+        if self.party_follower() && self.worldmap.is_some() && self.state.modal.is_none() {
             return Ok(true);
         }
         if let Some(selection) = &self.worldmap
@@ -1841,7 +1877,7 @@ impl Controller for CharacterFlow {
             && (self.game_ui.npc_dialog.is_none() || self.party.asking())
             && let Some(active) = &self.active
         {
-            self.dirty |= self.party.pointer(scene, assets, active.actor_id)?;
+            self.dirty |= self.party.pointer(scene, active.actor_id);
             if self.party.blocked()
                 && let Some(town) = &mut self.town
             {
@@ -2015,7 +2051,8 @@ impl Controller for CharacterFlow {
                     self.state.page = Page::Town;
                     // 首次区域确认前的名册与请求不属于 PlayerData，单独交给队伍窗口。
                     for frame in frames {
-                        self.party.receive(assets, entry.actor_id, &frame)?;
+                        self.party
+                            .receive(assets, entry.actor_id, &frame, &mut scene.audio)?;
                     }
                     self.town.as_mut().unwrap().party = self.party.own;
                 }
