@@ -121,6 +121,7 @@ impl CharacterActionState {
             ) && matches!(
                 actor.state,
                 CharacterState::Standing
+                    | CharacterState::JobSpecific(_)
                     | CharacterState::Knockback
                     | CharacterState::SittingMotion
                     | CharacterState::Damage

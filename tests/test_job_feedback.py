@@ -1,0 +1,118 @@
+"""按键驱动六职业命中回放，核对伤害通知、特效、倒地帧与最终像素。"""
+import itertools
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from test_job_actions import Replay, play, tap
+from test_ui_runtime import png
+
+
+def silhouette(path):
+    """从实际绘制的目标独立图层求非背景像素范围，不读取碰撞框。"""
+    width, _, rows = png(path)
+    bg = rows[0][:3]
+    points = [(x, y) for y, row in enumerate(rows) if row != bg * width
+              for x in range(width) if row[x*3:x*3+3] != bg]
+    xs, ys = zip(*points)
+    return max(xs)-min(xs)+1, max(ys)-min(ys)+1
+
+
+class JobFeedback(unittest.TestCase):
+    """覆盖初装技能、动作和接收端共用的角色执行器。"""
+
+    def test_launch(self):
+        """检查六职业各自的受击姿势、暂停和两次落地，跟踪到恢复站立。"""
+        for job in range(6):
+            with self.subTest(job=job), tempfile.TemporaryDirectory() as folder:
+                r = Replay()
+                r.events.append(dict(type='place', target=True, position=[534,234,0]))
+                tap(r, 'KeyZ')
+                for ms in range(0, 2416, 16):
+                    r.checkpoint(f'{ms:04d}')
+                    if ms == 800:
+                        path = Path(folder)/'air.png'
+                        r.events[-1].update(screenshot=str(path), target_only=True)
+                    r.tick(16)
+                data = play(job, r, True)
+                frames = [data[k] for k in sorted(data)]
+                targets = [s['target'] for s in frames]
+                h = next(i for i,v in enumerate(targets) if v['hits'])
+                first = targets[h]
+                self.assertTrue(first['paused'] and frames[h]['paused'])
+                self.assertEqual(first['position'], targets[h+1]['position'])
+                self.assertEqual(first['frame'], 0)
+                self.assertEqual(len(targets[-1]['hits']), 1)
+                self.assertLess(first['hp']['value'], first['maximum_hp'])
+                packet = first['hits'][0]
+                x, = struct.unpack('<f', struct.pack('<I', packet['contact_x_bits']))
+                _, z, w, _, height = packet['contact_remaining']
+                contact = [int(x+w/2),234,int(z+height/2)]
+                names = [v['path'].split('/')[-1] for v in first['impacts']]
+                self.assertEqual(names, ['slashsmall3.ani','splashbloodsmall1.ani']
+                                 if job in (0,3) else ['knocksmall.ani'])
+                for t in targets:
+                    for impact in t['impacts']:
+                        self.assertEqual(impact['position'],contact)
+                self.assertFalse(targets[-1]['impacts'])
+                self.assertEqual([k for k,_ in itertools.groupby(t['state'] for t in targets)],
+                                 [0,4,1,0])
+                down = [t for t in targets if t['state']==4]
+                self.assertTrue(all(t['motion'].lower().endswith('/down.ani') for t in down))
+                poses = [(phase, [key for key,_ in itertools.groupby(t['frame'] for t in rows)])
+                         for phase,rows in itertools.groupby(down,lambda t:t['damage_phase'])]
+                recovery = {0:[4,5],1:[4,5,6]}.get(job,[4])
+                self.assertEqual(poses, [(0,[0,1,2]),(1,[2,3]),(2,recovery)])
+                self.assertEqual(sorted({t['frame'] for t in targets if t['state']==1}),
+                                 [0,1] if job==3 else [0])
+                self.assertGreater(targets[50]['position'][2],0)
+                self.assertEqual(targets[50]['frame'],2)
+                width,height = silhouette(path)
+                self.assertGreater(width,height)
+                for phase,count in [(1,8),(2,12)]:
+                    landing = next(t for t in down if t['damage_phase']==phase)
+                    self.assertEqual(landing['particles'],count)
+                self.assertEqual(targets[-1]['particles'],0)
+
+    def test_skill_timing(self):
+        """隔开目标消除打击暂停，检查移动触发、反向移动、附加动画时间和大小。"""
+        for job in range(1,6):
+            with self.subTest(job=job):
+                r = Replay()
+                r.key('ArrowUp' if job == 3 else 'ArrowRight')
+                tap(r,'KeyZ')
+                for i in range(28):
+                    r.checkpoint(str(i*16))
+                    r.tick(16)
+                s = play(job,r)
+                self.assertEqual(s['0']['speed'],100 if job==3 else 95)
+                if job == 1:
+                    self.assertEqual(s['192']['velocity'][0],0)
+                    self.assertAlmostEqual(s['208']['velocity'][0],760,places=3)
+                elif job == 3:
+                    self.assertEqual(s['0']['velocity'][:2],[360,-300])
+                    self.assertEqual(s['304']['velocity'][:2],[500,300])
+                elif job == 4:
+                    self.assertFalse(any(e['attached'] for e in s['304']['effects']))
+                    layers = s['336']['effects']
+                    self.assertEqual(len(layers),2)
+                    for e in layers:
+                        self.assertTrue(e['attached'])
+                        self.assertEqual(e['frame'],0)
+                        self.assertAlmostEqual(e['scale'],0.84)
+                else:
+                    first = next(s[str(i*16)] for i in range(28) if s[str(i*16)]['frame']==1)
+                    self.assertAlmostEqual(first['velocity'][0],570,places=3)
+                for e in s['336']['effects']:
+                    self.assertEqual(e['speed'],s['336']['speed'])
+
+    def test_mage_close(self):
+        """天击前移后与身后目标没有交集时，不能扩大判定框来补命中。"""
+        r = Replay()
+        r.events.append(dict(type='place',target=True,position=[520,234,0]))
+        tap(r,'KeyZ')
+        r.tick(960)
+        r.checkpoint('end')
+        target = play(3,r,True)['end']['target']
+        self.assertFalse(target['hits'])
+        self.assertEqual(target['hp']['value'],target['maximum_hp'])

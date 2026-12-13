@@ -155,7 +155,7 @@ class CharacterRuntimeTests(unittest.TestCase):
                 replay.tick(16); replay.checkpoint(f'upper-{index}', folder/'upper-effect.png' if index == 14 else None)
             replay.tick(192); replay.checkpoint('ended')
             replay.key('KeyZ'); replay.checkpoint('cooldown_attempt'); replay.key('KeyZ', False)
-            replay.tick(2000); replay.key('KeyZ'); replay.checkpoint('repeat')
+            replay.tick(2000); replay.checkpoint('recovered'); replay.key('KeyZ'); replay.checkpoint('repeat')
             states = replay.run(Path(temporary))['checkpoints']
             entry = states['entry']; self.assertEqual((entry['state'], entry['attack_state'], entry['mp']), (8, 46, 134))
             self.assertTrue(entry['z_cooling']); self.assertTrue(entry['super_armor'])
@@ -163,22 +163,31 @@ class CharacterRuntimeTests(unittest.TestCase):
             self.assertEqual((states['ended']['state'], states['ended']['attack_state']), (0, -1))
             self.assertFalse(states['ended']['super_armor']); self.assertFalse(any(effect['attached'] for effect in states['ended']['effects']))
             self.assertEqual((states['cooldown_attempt']['state'], states['cooldown_attempt']['mp']), (0, 134))
-            self.assertEqual((states['repeat']['state'], states['repeat']['attack_state'], states['repeat']['mp']), (8, 46, 128))
+            self.assertEqual((states['repeat']['state'], states['repeat']['attack_state'], states['repeat']['mp']), (8, 46, states['recovered']['mp']-6))
             self.assertTrue(states['repeat']['z_cooling'])
 
     def test_z_exhaustion_and_test_character_reset(self):
         """不足 MP 时不能进入上挑或产生新冷却；测试角色重建确实恢复独立实例。"""
         with tempfile.TemporaryDirectory() as temporary:
             replay = Replay()
-            for index in range(24):
+            for index in range(36):
+                replay.checkpoint(f'before-{index}')
                 replay.key('KeyZ'); replay.checkpoint(f'use-{index}'); replay.key('KeyZ', False); replay.tick(2200)
             replay.key('F2'); replay.key('F2', False); replay.checkpoint('reset')
             replay.key('KeyZ'); replay.checkpoint('after-reset')
             states = replay.run(Path(temporary))['checkpoints']
-            for index in range(23):
-                self.assertEqual((states[f'use-{index}']['state'], states[f'use-{index}']['mp']), (8, 140-6*(index+1)))
-            self.assertEqual((states['use-23']['state'], states['use-23']['mp']), (0, 2))
-            self.assertFalse(states['use-23']['z_cooling'])
+            # 自动回复在每次输入前已经结算，直接核对本次使用扣除的 MP。
+            for index in range(36):
+                before = states[f'before-{index}']['mp']
+                after = states[f'use-{index}']
+                if before < 6:
+                    self.assertEqual((after['state'], after['mp']), (0, before))
+                    self.assertFalse(after['z_cooling'])
+                    break
+                self.assertEqual((after['state'], after['mp']), (8, before-6))
+                self.assertTrue(after['z_cooling'])
+            else:
+                self.fail('未覆盖 MP 不足的分支')
             self.assertEqual((states['reset']['state'], states['reset']['attack_state'], states['reset']['mp']), (0, -1, 140))
             self.assertFalse(states['reset']['z_cooling'])
             self.assertEqual(states['after-reset']['mp'], 134)

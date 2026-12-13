@@ -105,7 +105,8 @@ class HitFeedbackTests(unittest.TestCase):
         replay.sample(2400,[(400,'air.png'),(1280,'down.png'),(2240,'standing.png')])
         result=replay.run_hit('upper');states=sorted(result['checkpoints'].values(),key=lambda s:s['now_ms']);targets=[v['target']for v in states]
         self.assertEqual(len(result['actor']['target']['hits']),1)
-        self.assertEqual(result['actor']['mp'],134)
+        self.assertEqual(states[0]['mp'],134)
+        self.assertEqual(result['actor']['mp'],135)
         self.assertGreater(max(v['position'][2]for v in targets),50)
         phases=[]
         for v in targets:

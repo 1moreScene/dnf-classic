@@ -4,10 +4,9 @@ use dnf_game::{
     character::{movement::MovementDirection, runtime::CharacterRuntime},
     collision::{CollisionBox, intersect_animation_boxes},
     combat::{
-        character_hit::receive_initial_character_hit,
+        character_hit::receive_attack_hit,
         damage::{DamageCalculationResult, DamageRules},
         hit_attempt::{AttackPermissions, HitAttempt, HitEnvironment, attempt_hit},
-        hit_direction::HitDirectionContext,
         hit_dispatch::{
             HitDispatchEnvironment, HitDispatchRequest, StuckAttackValues, dispatch_hit,
             quantize_hit_contact,
@@ -16,7 +15,8 @@ use dnf_game::{
         hit_receive::HitCallback,
         relation::EnemyRelationContext,
     },
-    jobs::swordman::runtime::SwordmanCharacter,
+    jobs::player::PlayerCharacter,
+    passive_object::PassiveObject,
     random::{SeededRandom, next_time_random},
 };
 use dnf_protocol::peer::HitPacket;
@@ -24,10 +24,21 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{cell::RefCell, rc::Rc};
 
+/// 已解码的命中特效沿用碰撞时坐标，生命周期不依赖受击者切帧或子弹回收。
+pub struct Impact {
+    pub position: [i32; 3],
+    pub mirrored: bool,
+    pub path: String,
+    pub animation: dnf_game::animation::CNRDAnimation,
+}
 pub struct HitTest {
-    pub target: SwordmanCharacter,
+    pub impacts: Vec<Impact>,
+    pending: Vec<dnf_game::combat::hit_effect::HitEffect>,
+    pub target: PlayerCharacter,
+    pub(crate) appearance: crate::action_test::TestAppearance,
     pub notifications: Vec<HitPacket>,
     pub last_hit_ms: Option<i32>,
+    last_object_hit: Option<Value>,
     pub last_damage: Option<DamageCalculationResult>,
     pub callbacks: Vec<HitCallback>,
     rules: DamageRules,
@@ -37,12 +48,20 @@ pub struct HitTest {
 }
 impl HitTest {
     /// 身份与敌我队伍只属于隔离测试场景，资源和动作使用两个真实角色实例。
-    pub fn new(target: SwordmanCharacter, rules: DamageRules) -> Self {
+    pub(crate) fn new(
+        target: PlayerCharacter,
+        appearance: crate::action_test::TestAppearance,
+        rules: DamageRules,
+    ) -> Self {
         let random = target.runtime.damage.random.clone();
         Self {
             target,
+            appearance,
             notifications: Vec::new(),
+            impacts: vec![],
+            pending: vec![],
             last_hit_ms: None,
+            last_object_hit: None,
             last_damage: None,
             callbacks: Vec::new(),
             rules,
@@ -52,9 +71,27 @@ impl HitTest {
         }
     }
     /// 从两个主体的当前 ANI 帧取框，公共资格通过后再编码和解码真正的 25 字节通知正文。
-    pub fn check_attack(&mut self, attacker: &mut SwordmanCharacter) -> Result<()> {
+    pub fn check_attack(&mut self, attacker: &mut PlayerCharacter) -> Result<()> {
+        self.check_source(attacker, None)?;
+        let mut instances = std::mem::take(&mut attacker.objects.instances);
+        let result = instances
+            .iter_mut()
+            .filter(|o| !o.dead && o.attack_enabled && o.attack.is_some())
+            .try_for_each(|o| self.check_source(attacker, Some(o)));
+        attacker.objects.instances = instances;
+        result
+    }
+    /// 身份、命中历史、当前帧和攻击资料统一取自本次碰撞源。
+    fn check_source(
+        &mut self,
+        attacker: &mut PlayerCharacter,
+        mut object: Option<&mut PassiveObject>,
+    ) -> Result<()> {
+        let identity = object
+            .as_deref()
+            .map_or([0, 1], PassiveObject::local_identity);
         let source = &mut attacker.runtime;
-        if !source.attack_enabled {
+        if object.is_none() && !source.attack_enabled {
             return Ok(());
         }
         source.network_identity = Some([0, 1]);
@@ -65,11 +102,15 @@ impl HitTest {
             .objects
             .get_mut(&1)
             .expect("registered attacker")
-            .history = source.resources.motions.hit_history.clone();
+            .history = object
+            .as_deref()
+            .map_or(&source.resources.motions.hit_history, |o| &o.history)
+            .clone();
         let history_count = histories.objects[&1].history.objects.len() as i32;
         source.damage.random = self.random.clone();
         let mut random = self.random.borrow_mut();
         let mut environment = Environment {
+            object: object.as_deref(),
             source,
             target: &mut self.target,
             contact: None,
@@ -82,7 +123,7 @@ impl HitTest {
             clock: &mut self.clock,
         };
         let result = attempt_hit(
-            AttackPermissions::from(&environment.source.resources.motions.attack),
+            AttackPermissions::from(environment.attack()),
             HitAttempt {
                 attacker: 1,
                 target: 2,
@@ -96,7 +137,11 @@ impl HitTest {
         )?;
         let packet = environment.packet;
         drop(random);
-        source.resources.motions.hit_history = histories
+        *object
+            .as_deref_mut()
+            .map_or(&mut source.resources.motions.hit_history, |o| {
+                &mut o.history
+            }) = histories
             .objects
             .remove(&1)
             .expect("registered attacker")
@@ -109,11 +154,27 @@ impl HitTest {
         };
         let packet = HitPacket::decode_body(&packet.encode_body())?;
         ensure!(
-            packet.attacker == [0, 1] && packet.target == [0, 2],
+            packet.attacker == identity && packet.target == [0, 2],
             "local hit identity mismatch"
         );
-        let result =
-            receive_initial_character_hit(&packet, attacker, &mut self.target, &self.rules)?;
+        let result = receive_attack_hit(
+            &packet,
+            attacker,
+            &mut self.target,
+            &self.rules,
+            object.as_deref_mut(),
+        )?;
+        self.last_object_hit = None;
+        if result.received
+            && let Some(o) = object
+        {
+            // 未贯穿时对象在下一帧即回收，记录实际通知时的碰撞源以供回放核对。
+            self.last_object_hit = Some(
+                json!({"id":o.id,"index":o.definition.index,"hits":o.history.objects,
+                "velocity":o.motion.velocity,"power":o.piercing_power,"destroyed":o.dead}),
+            );
+        }
+        self.pending.extend(result.effect);
         self.last_damage = result.damage;
         self.callbacks = result.callbacks;
         self.target.apply_local_notifications()?;
@@ -127,39 +188,50 @@ impl HitTest {
     pub fn update(&mut self, now: i32, map: &dnf_game::world::CNRDMap) -> Result<()> {
         self.target.update(now, &BTreeSet::new(), Some(map))?;
         self.target.apply_local_notifications()?;
+        Ok(())
+    }
+    /// 碰撞回调完成后统一建立附加 ANI，独立时钟推进并回收已结束实例。
+    pub fn advance_effects(&mut self, assets: &mut crate::assets::Assets, now: i32) -> Result<()> {
+        for effect in self.pending.drain(..) {
+            for path in effect.paths {
+                let animation =
+                    dnf_game::animation::CNRDAnimation::new(assets.game_animation(&path)?, now)?;
+                self.impacts.push(Impact {
+                    path,
+                    position: effect.position,
+                    mirrored: effect.mirrored,
+                    animation,
+                });
+            }
+        }
+        for effect in &mut self.impacts {
+            effect.animation.advance(now)?;
+        }
+        self.impacts.retain(|e| !e.animation.finished);
+        self.target.advance_particles(&assets.pvf)?;
         self.target.runtime.resources.outputs.clear();
+        self.target.objects.outputs.clear();
         Ok(())
     }
     /// 导出真实物理、动作与通知，不能用截图存在代替命中或落地验收。
     pub fn snapshot(&self) -> Value {
         let base = &self.target.runtime;
-        json!({"state":base.action.state.native_code(),"state_name":format!("{:?}",base.action.state),"damage_phase":base.action.damage_phase.native_code(),
+        json!({"job":self.appearance.character.job,"pause_until":base.hit_pause.map(|p|p.until_ms),"state":base.action.state.native_code(),"state_name":format!("{:?}",base.action.state),"damage_phase":base.action.damage_phase.native_code(),
             "position":base.physics.axes.map(|axis|axis.position),"velocity":base.physics.axes.map(|axis|axis.velocity),"facing":base.resources.facing,
             "frame":base.resources.motions.motion_snapshot().map(|motion|motion.frame),"motion":base.resources.motions.current_path(),
             "paused":base.hit_pause.is_some(),"state_started_ms":base.resources.state_started_ms,"recovery_duration_ms":base.damage.knockback_duration_ms,
             "hp":base.hp,"maximum_hp":base.attributes.integer("[hp max]").ok(),"callbacks":self.callbacks,
             "damage":self.last_damage.map(|value|json!({"damage":value.damage,"critical":value.critical})),"death_outputs":base.death_outputs,
-            "hits":self.notifications,"last_hit_ms":self.last_hit_ms})
+            "impacts":self.impacts.iter().map(|e|json!({"path":e.path,"position":e.position,"frame":e.animation.frame,"mirrored":e.mirrored})).collect::<Vec<_>>(),
+            "particles":self.target.particles.particles.len(),"speed":base.resources.animation_percent,
+            "hits":self.notifications,"last_hit_ms":self.last_hit_ms,"object_hit":self.last_object_hit})
     }
 }
 
-/// 命中方向和背击复用原公共规则，不能用攻击方向标签代替。
-fn direction(source: &CharacterRuntime, target: &CharacterRuntime) -> MovementDirection {
-    HitDirectionContext {
-        hit_direction: source.resources.motions.attack.hit_direction,
-        attacker_flags: source.queue.object_flags,
-        attacker_x: source.position()[0],
-        target_x: target.position()[0],
-        attacker_facing: source.resources.facing,
-        attacker_horizontal_motion: dnf_game::numeric::truncate_i32(f64::from(
-            source.physics.axes[0].velocity,
-        )),
-    }
-    .direction()
-}
 struct Environment<'a> {
+    object: Option<&'a PassiveObject>,
     source: &'a CharacterRuntime,
-    target: &'a mut SwordmanCharacter,
+    target: &'a mut PlayerCharacter,
     contact: Option<CollisionBox>,
     packet: Option<HitPacket>,
     history_count: i32,
@@ -168,6 +240,14 @@ struct Environment<'a> {
     last_stuck: &'a mut i32,
     random: &'a mut SeededRandom,
     clock: &'a mut fn() -> u32,
+}
+impl Environment<'_> {
+    /// 公共资格和 STUCK 都读取当前碰撞源的 ATK。
+    fn attack(&self) -> &dnf_game::attack::AttackInfo {
+        self.object
+            .and_then(|o| o.attack.as_ref())
+            .unwrap_or(&self.source.resources.motions.attack)
+    }
 }
 impl HitEnvironment for Environment<'_> {
     /// 两个测试对象均由本地控制，目标没有按键并不等于无物理控制权。
@@ -208,13 +288,25 @@ impl HitEnvironment for Environment<'_> {
         if !self.target.runtime.hit_enabled {
             return Ok(None);
         }
-        let source = self.source.resources.motions.current_attack_boxes();
+        let source = if let Some(o) = self.object {
+            o.animation
+                .as_ref()
+                .and_then(|v| v.current_frame())
+                .map(|f| f.attack_boxes.clone())
+                .unwrap_or_default()
+        } else {
+            self.source.resources.motions.current_attack_boxes()
+        };
         let target = self.target.runtime.resources.motions.current_frame();
         self.contact = match target {
             Some(target) => intersect_animation_boxes(
                 &source,
-                self.source.position(),
-                self.source.resources.facing == MovementDirection::Right,
+                self.object
+                    .map_or_else(|| self.source.position(), PassiveObject::position),
+                self.object.map_or(
+                    self.source.resources.facing == MovementDirection::Right,
+                    |o| o.motion.right,
+                ),
                 &target.damage_boxes,
                 self.target.runtime.position(),
                 self.target.runtime.resources.facing == MovementDirection::Right,
@@ -265,7 +357,7 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
     /// 安装后的 ATK 为唯一攻击侧 STUCK 数据来源。
     fn stuck_attack_values(&mut self, _attacker: u32) -> Result<StuckAttackValues> {
-        let a = &self.source.resources.motions.attack;
+        let a = self.attack();
         Ok(StuckAttackValues {
             rate: a.stuck,
             increase_by_hits: a.stuck_prob_increase,
@@ -285,12 +377,13 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
     /// 原共同背击判定，包括伤害存在门。
     fn is_back_attack(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
-        Ok(
-            direction(self.source, &self.target.runtime) != self.target.runtime.resources.facing
-                && (self.source.resources.motions.attack.weapon_damage_apply
-                    || self.source.resources.motions.attack.damage > 0.
-                    || self.source.resources.motions.attack.absolute_damage > 0),
-        )
+        Ok(self.object.map_or_else(
+            || self.source.hit_direction_to(&self.target.runtime),
+            |o| o.direction(self.target.runtime.position()[0]),
+        ) != self.target.runtime.resources.facing
+            && (self.attack().weapon_damage_apply
+                || self.attack().damage > 0.
+                || self.attack().absolute_damage > 0))
     }
     /// 当前 CHR 初始角色没有装备命中率追加；完整装备属性不在此验证入口中补造。
     fn attacker_stuck_modifier(&mut self, _attacker: u32) -> Result<f32> {
@@ -359,7 +452,7 @@ impl HitDispatchEnvironment for Environment<'_> {
     ) -> Result<()> {
         let (contact_x_bits, contact_remaining) = quantize_hit_contact(contact);
         self.packet = Some(HitPacket {
-            attacker: [0, 1],
+            attacker: self.object.map_or([0, 1], PassiveObject::local_identity),
             target: [0, 2],
             contact_x_bits,
             contact_remaining,

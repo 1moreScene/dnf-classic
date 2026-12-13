@@ -196,7 +196,7 @@ pub enum Layer {
 }
 impl Layer {
     /// 按 899760 的公共层类型表解释原始字符串，未知层不当作正常层。
-    pub(crate) fn parse(value: &str) -> Result<Self> {
+    pub fn parse(value: &str) -> Result<Self> {
         Ok(match value {
             "[close]" => Self::Close,
             "[normal]" => Self::Normal,

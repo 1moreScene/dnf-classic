@@ -1,11 +1,44 @@
-//! Citris 60 二进制 ANI 的结构读取；证据见 docs/pvf-script/ani.md。
+//! Citris 60 二进制与文本 ANI 的结构读取，证据见 docs/pvf-script/ani.md。
+mod text;
+
+use crate::script::{Content, decode_content};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+
+// ADB970 和 ADC017 共用 0x104 字节的缓冲区，末字节留给字符串终止符。
+const STRING_LIMIT: usize = 0x103;
+
+// 同一帧字段在两条读取路径中共用二进制编号，不能直接使用文本跳转表的下标。
+const PARAMETERS: &[(i16, &str)] = &[
+    (0, "[LOOP]"),
+    (1, "[SHADOW]"),
+    (3, "[COORD]"),
+    (7, "[IMAGE RATE]"),
+    (8, "[IMAGE ROTATE]"),
+    (9, "[RGBA]"),
+    (10, "[INTERPOLATION]"),
+    (11, "[GRAPHIC EFFECT]"),
+    (12, "[DELAY]"),
+    (13, "[DAMAGE TYPE]"),
+    (14, "[DAMAGE BOX]"),
+    (15, "[ATTACK BOX]"),
+    (16, "[PLAY SOUND]"),
+    (17, "[PRELOAD]"),
+    (18, "[SPECTRUM]"),
+    (23, "[SET FLAG]"),
+    (24, "[FLIP TYPE]"),
+    (25, "[LOOP START]"),
+    (26, "[LOOP END]"),
+    (27, "[CLIP]"),
+];
 
 #[derive(Debug, Serialize)]
 pub struct AniString {
     pub bytes: Vec<u8>,
     pub text: Option<String>,
+    /// 仅声音长度被 ADC01F 限制时，另存原始前缀以便无损重编码。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub declared_length: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -21,6 +54,8 @@ pub enum Value {
         mode: i16,
         rgb: Option<[u8; 3]>,
     },
+    /// 文本 SPACEDISTORT 的两个整数，二进制模式 6 没有这个读取分支。
+    SpaceDistort([i32; 2]),
     Bounds([i32; 6]),
     String(AniString),
     Spectrum {
@@ -41,19 +76,33 @@ pub struct Parameter {
     pub value: Value,
 }
 
+impl Parameter {
+    /// ADC0E4 将二进制 i16 符号扩展，ADD98F 则直接把文本整数写入同一 i32 字段。
+    pub fn loop_repetitions(&self) -> Result<i32> {
+        match (self.code, &self.value) {
+            (26, Value::Short(n)) => Ok(i32::from(*n)),
+            (26, Value::Int(n)) => Ok(*n),
+            _ => bail!("invalid ANI LOOP END at {:#x}", self.offset),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Frame {
     pub offset: usize,
     pub boxes: Vec<Parameter>,
     pub image_path_index: i16,
-    /// 索引为 -1 时，旧版读取器不读取图像帧编号。
-    pub image_frame: Option<i16>,
+    /// 二进制 -1 索引无编号，其他索引跟 i16。文本 IMAGE 直接读取 i32。
+    pub image_frame: Option<i32>,
     pub image_position: [i32; 2],
     pub parameters: Vec<Parameter>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Animation {
+    /// 仅文本 ANI 有此字段，偏移均以解码后的 UTF-8 正文计。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_encoding: Option<&'static str>,
     pub image_paths: Vec<AniString>,
     pub global_parameters: Vec<Parameter>,
     pub frames: Vec<Frame>,
@@ -99,14 +148,18 @@ impl<'a> Reader<'a> {
         Ok(count)
     }
 
-    /// 读取长度前缀字符串，原始字节保留，CP949 仅严格解码用于显示。
-    fn string(&mut self) -> Result<AniString> {
+    /// 路径表按完整长度定位下一条，声音按 ADC060 的实际复制长度推进游标。
+    fn string(&mut self, kind: StringKind) -> Result<AniString> {
         let offset = self.at;
         let length = self.int()?;
         ensure!(length >= 0, "ANI negative string length at {offset:#x}");
+        let consumed = match kind {
+            StringKind::Sound => (length as usize).min(STRING_LIMIT),
+            StringKind::ImagePath => length as usize,
+        };
         let end = self
             .at
-            .checked_add(length as usize)
+            .checked_add(consumed)
             .context("ANI string offset overflow")?;
         let bytes = self
             .bytes
@@ -114,10 +167,16 @@ impl<'a> Reader<'a> {
             .with_context(|| format!("ANI string is truncated at {offset:#x}"))?
             .to_vec();
         self.at = end;
+        let buffer = &bytes[..bytes.len().min(STRING_LIMIT)];
+        let visible = buffer.split(|b| *b == 0).next().unwrap_or_default();
         let text = encoding_rs::EUC_KR
-            .decode_without_bom_handling_and_without_replacement(&bytes)
+            .decode_without_bom_handling_and_without_replacement(visible)
             .map(|s| s.into_owned());
-        Ok(AniString { bytes, text })
+        Ok(AniString {
+            bytes,
+            text,
+            declared_length: (consumed != length as usize).then_some(length),
+        })
     }
 
     /// 按全局、碰撞框、帧内区段分别验证编号及载荷，未知格式不猜测长度。
@@ -133,24 +192,20 @@ impl<'a> Reader<'a> {
             allowed,
             "ANI unsupported {scope:?} tag {code:#x} at {offset:#x}"
         );
-        let (tag, value) = match code {
-            0 => ("[LOOP]", Value::Byte(self.take::<1>()?[0])),
-            1 => ("[SHADOW]", Value::Byte(self.take::<1>()?[0])),
+        let &(_, tag) = PARAMETERS
+            .iter()
+            .find(|&&(id, _)| id == code)
+            .context("missing ANI tag")?;
+        let value = match code {
+            0 | 1 | 10 => Value::Byte(self.take::<1>()?[0]),
             // 0x00ADB69A 只使用低字节，但经 0x00ADB709 将游标推进两字节。
-            3 => ("[COORD]", Value::Short(self.short()?)),
-            7 => (
-                "[IMAGE RATE]",
-                Value::FloatBits(vec![
-                    u32::from_le_bytes(self.take()?),
-                    u32::from_le_bytes(self.take()?),
-                ]),
-            ),
-            8 => (
-                "[IMAGE ROTATE]",
-                Value::FloatBits(vec![u32::from_le_bytes(self.take()?)]),
-            ),
-            9 => ("[RGBA]", Value::Rgba(self.take()?)),
-            10 => ("[INTERPOLATION]", Value::Byte(self.take::<1>()?[0])),
+            3 | 13 | 24 | 26 => Value::Short(self.short()?),
+            7 => Value::FloatBits(vec![
+                u32::from_le_bytes(self.take()?),
+                u32::from_le_bytes(self.take()?),
+            ]),
+            8 => Value::FloatBits(vec![u32::from_le_bytes(self.take()?)]),
+            9 => Value::Rgba(self.take()?),
             11 => {
                 let mode = self.short()?;
                 // 0x00ADBF73：仅编号 5 消费额外三个字节；编号 6 在原函数中失败。
@@ -159,47 +214,26 @@ impl<'a> Reader<'a> {
                     "ANI GRAPHIC EFFECT 6 rejected by baseline EXE at {offset:#x}"
                 );
                 let rgb = if mode == 5 { Some(self.take()?) } else { None };
-                ("[GRAPHIC EFFECT]", Value::GraphicEffect { mode, rgb })
+                Value::GraphicEffect { mode, rgb }
             }
-            12 => ("[DELAY]", Value::Int(self.int()?)),
-            13 => ("[DAMAGE TYPE]", Value::Short(self.short()?)),
-            14 | 15 => {
-                let values = [
-                    self.int()?,
-                    self.int()?,
-                    self.int()?,
-                    self.int()?,
-                    self.int()?,
-                    self.int()?,
-                ];
-                (
-                    if code == 14 {
-                        "[DAMAGE BOX]"
-                    } else {
-                        "[ATTACK BOX]"
-                    },
-                    Value::Bounds(values),
-                )
-            }
-            16 => ("[PLAY SOUND]", Value::String(self.string()?)),
-            17 => ("[PRELOAD]", Value::Empty),
-            18 => (
-                "[SPECTRUM]",
-                Value::Spectrum {
-                    enabled: self.take::<1>()?[0],
-                    parameters: [self.int()?, self.int()?],
-                    rgba: self.take()?,
-                    effect: self.short()?,
-                },
-            ),
-            23 => ("[SET FLAG]", Value::Int(self.int()?)),
-            24 => ("[FLIP TYPE]", Value::Short(self.short()?)),
-            25 => ("[LOOP START]", Value::Empty),
-            26 => ("[LOOP END]", Value::Short(self.short()?)),
-            27 => (
-                "[CLIP]",
-                Value::Clip([self.short()?, self.short()?, self.short()?, self.short()?]),
-            ),
+            12 | 23 => Value::Int(self.int()?),
+            14 | 15 => Value::Bounds([
+                self.int()?,
+                self.int()?,
+                self.int()?,
+                self.int()?,
+                self.int()?,
+                self.int()?,
+            ]),
+            16 => Value::String(self.string(StringKind::Sound)?),
+            17 | 25 => Value::Empty,
+            18 => Value::Spectrum {
+                enabled: self.take::<1>()?[0],
+                parameters: [self.int()?, self.int()?],
+                rgba: self.take()?,
+                effect: self.short()?,
+            },
+            27 => Value::Clip([self.short()?, self.short()?, self.short()?, self.short()?]),
             _ => bail!("ANI unsupported tag {code:#x} at {offset:#x}"),
         };
         Ok(Parameter {
@@ -217,6 +251,11 @@ impl<'a> Reader<'a> {
     }
 }
 
+enum StringKind {
+    ImagePath,
+    Sound,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Scope {
     Global,
@@ -225,8 +264,18 @@ enum Scope {
 }
 
 impl Animation {
-    /// 读取 Citris 60 的二进制 ANI；截断、未知编号及尾部数据均返回错误。
+    /// 按归档正文区分两种 ANI，任一路径报错都不回退到另一种布局。
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        match decode_content(bytes) {
+            Content::Binary => Self::parse_binary(bytes),
+            Content::Text { text, encoding } => text::parse(&text, encoding),
+            Content::Empty => bail!("empty ANI"),
+            Content::UndecodableText => bail!("ANI text cannot be decoded without replacement"),
+        }
+    }
+
+    /// 读取二进制 ANI，截断、未知编号及尾部数据均返回错误。
+    fn parse_binary(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader { bytes, at: 0 };
         let frame_count = reader.count(14)?;
         let path_count = reader.count(4)?;
@@ -235,7 +284,7 @@ impl Animation {
             "ANI image path count exceeds baseline table size"
         );
         let image_paths = (0..path_count)
-            .map(|_| reader.string())
+            .map(|_| reader.string(StringKind::ImagePath))
             .collect::<Result<Vec<_>>>()?;
         let global_parameters = reader.parameters(Scope::Global)?;
         let mut frames = Vec::with_capacity(frame_count);
@@ -251,7 +300,7 @@ impl Animation {
                     "ANI image path index out of range at {:#x}",
                     reader.at - 2
                 );
-                Some(reader.short()?)
+                Some(i32::from(reader.short()?))
             };
             let image_position = [reader.int()?, reader.int()?];
             let parameters = reader.parameters(Scope::Frame)?;
@@ -271,14 +320,19 @@ impl Animation {
             reader.at
         );
         Ok(Self {
+            text_encoding: None,
             image_paths,
             global_parameters,
             frames,
         })
     }
 
-    /// 将已解析结构按原字段重编码，用于逐字节验证；不写入来源归档。
+    /// 按二进制字段重编码，不将文本专有参数误写为二进制记录。
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        ensure!(
+            self.text_encoding.is_none(),
+            "expected binary ANI for re-encoding"
+        );
         let mut bytes = Vec::new();
         put_count(&mut bytes, self.frames.len())?;
         put_count(&mut bytes, self.image_paths.len())?;
@@ -289,8 +343,16 @@ impl Animation {
         for frame in &self.frames {
             put_parameters(&mut bytes, &frame.boxes)?;
             bytes.extend(frame.image_path_index.to_le_bytes());
+            ensure!(
+                (frame.image_path_index == -1) == frame.image_frame.is_none(),
+                "ANI image path and frame disagree"
+            );
             if let Some(index) = frame.image_frame {
-                bytes.extend(index.to_le_bytes());
+                bytes.extend(
+                    i16::try_from(index)
+                        .context("ANI image frame exceeds i16")?
+                        .to_le_bytes(),
+                );
             }
             for value in frame.image_position {
                 bytes.extend(value.to_le_bytes());
@@ -298,7 +360,7 @@ impl Animation {
             put_parameters(&mut bytes, &frame.parameters)?;
         }
         // 同一套严格结构校验也约束程序调用者手工构造的模型。
-        Self::parse(&bytes).context("re-encoded ANI does not match supported structure")?;
+        Self::parse_binary(&bytes).context("re-encoded ANI does not match supported structure")?;
         Ok(bytes)
     }
 }
@@ -313,13 +375,10 @@ fn put_count(bytes: &mut Vec<u8>, count: usize) -> Result<()> {
     Ok(())
 }
 
-/// 写入字符串的实际字节，不依据显示文本重新编码。
+/// 写回原长度前缀与实际字节，不依据显示文本重新编码。
 fn put_string(bytes: &mut Vec<u8>, text: &AniString) -> Result<()> {
-    bytes.extend(
-        i32::try_from(text.bytes.len())
-            .context("ANI string exceeds i32")?
-            .to_le_bytes(),
-    );
+    let length = i32::try_from(text.bytes.len()).context("ANI string exceeds i32")?;
+    bytes.extend(text.declared_length.unwrap_or(length).to_le_bytes());
     bytes.extend(&text.bytes);
     Ok(())
 }
@@ -340,11 +399,16 @@ fn put_parameters(bytes: &mut Vec<u8>, parameters: &[Parameter]) -> Result<()> {
             }
             Value::Rgba(value) => bytes.extend(value),
             Value::GraphicEffect { mode, rgb } => {
+                ensure!(
+                    (*mode == 5) == rgb.is_some(),
+                    "invalid ANI GRAPHIC EFFECT color"
+                );
                 bytes.extend(mode.to_le_bytes());
                 if let Some(rgb) = rgb {
                     bytes.extend(rgb);
                 }
             }
+            Value::SpaceDistort(_) => bail!("SPACEDISTORT is a text ANI effect"),
             Value::Bounds(values) => {
                 for value in values {
                     bytes.extend(value.to_le_bytes());

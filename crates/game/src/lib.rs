@@ -1,4 +1,5 @@
 //! 不依赖窗口与网络传输的游戏执行机制；原名可确认时保留原类名。
+pub mod action;
 pub mod animation;
 pub mod attack;
 pub mod character;
@@ -8,6 +9,9 @@ pub mod command;
 pub mod input;
 pub mod jobs;
 pub mod numeric;
+pub mod particle;
+pub mod particle_scene;
+pub mod passive_object;
 pub mod physics;
 #[cfg(feature = "probe")]
 mod probe;

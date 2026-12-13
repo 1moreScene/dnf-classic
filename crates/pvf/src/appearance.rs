@@ -230,13 +230,43 @@ pub struct EquipmentAppearance {
 impl EquipmentAppearance {
     /// 读取装备的外观变化和每个 layer variation；其他装备经济及战斗标签仍由原词法层保留。
     pub fn parse(raw: &[u8]) -> Result<Self> {
+        Self::parse_section(raw, None)
+    }
+    /// 按装备的 animation job 分组选择变化和层，同一件装备允许声明多个职业。
+    pub fn for_job(raw: &[u8], job: u8) -> Result<Self> {
+        let names = [
+            "[swordman]",
+            "[fighter]",
+            "[gunner]",
+            "[mage]",
+            "[priest]",
+            "[at gunner]",
+        ];
+        Self::parse_section(
+            raw,
+            Some(
+                names
+                    .get(usize::from(job))
+                    .context("invalid appearance job")?,
+            ),
+        )
+    }
+    /// 未分组的外观声明直接读取，分组后仅保留所属职业。
+    fn parse_section(raw: &[u8], job: Option<&str>) -> Result<Self> {
         let values = tokens(raw)?;
+        let mut active = true;
         let mut variation = None;
         let mut layers = Vec::new();
         let mut at = 0;
         while at < values.len() {
             let token = &values[at];
-            if token.kind == TokenKind::Tag && token.value == "[variation]" {
+            if token.kind == TokenKind::Tag && token.value == "[animation job]" {
+                let name = quoted(values.get(at + 1).context("animation job missing")?)?;
+                active = job.is_none_or(|j| j.eq_ignore_ascii_case(name));
+                at += 2;
+            } else if !active {
+                at += 1;
+            } else if token.kind == TokenKind::Tag && token.value == "[variation]" {
                 ensure!(variation.is_none(), "duplicate variation");
                 variation = Some([
                     values

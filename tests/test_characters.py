@@ -248,7 +248,7 @@ class CharacterTests(unittest.TestCase):
         """验证中文姓名、职业限制、全服重名、重启持久化和角色独占租约。"""
         peer=self.peer()
         self.assertEqual(peer.roster(),[])
-        self.assertEqual(peer.create('格斗家',1),(b'\0\2',None))
+        self.assertEqual(peer.create('越界职业',6),(b'\0\2',None))
         for name in ['Bad Name',"Bad'Name",'GM']:
             self.assertEqual(peer.create(name),(b'\0\2',None))
         response,roster=peer.create('阿拉德鬼剑士')
@@ -325,17 +325,61 @@ class CharacterTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         return json.loads(result.stdout),output
 
+    def test_job_database_upgrade(self):
+        """模拟只开放鬼剑士的旧库，确认主键、位置外键及删除过的编号均保留。"""
+        self.stop()
+        path=self.root/'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db:
+            sql=db.execute("SELECT sql FROM sqlite_master WHERE name='characters'").fetchone()[0]
+            db.execute('DROP TABLE characters')
+            db.execute(sql.replace('job BETWEEN 0 AND 5','job=0'))
+            db.execute('UPDATE schema_version SET version=1')
+            db.execute("INSERT INTO characters SELECT 10,account_id,0,'old',0,1,0,0,0,1 FROM accounts LIMIT 1")
+            db.execute('INSERT INTO character_area VALUES(10,1,2,3,4,0)')
+            db.execute("UPDATE sqlite_sequence SET seq=20 WHERE name='characters'")
+            db.commit()
+        self.start()
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT version FROM schema_version').fetchone(),(2,))
+            self.assertEqual(db.execute('SELECT name,x,y FROM characters JOIN character_area USING(character_id)').fetchall(),[('old',3,4)])
+            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+            db.execute("INSERT INTO characters(account_id,slot_index,name,job) SELECT account_id,1,'new',5 FROM accounts LIMIT 1")
+            self.assertEqual(db.execute("SELECT character_id FROM characters WHERE name='new'").fetchone(),(21,))
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO characters(account_id,slot_index,name,job) SELECT account_id,2,'invalid',6 FROM accounts LIMIT 1")
+
+    def test_all_jobs_create_and_enter(self):
+        """点击各职业建立角色，重连后按对应槽位进入私人房间。"""
+        def click(name):
+            """按控件名经过真实点击和模态输入。"""
+            return dict(type='click',control=name)
+        wait=dict(type='wait_server')
+        for job in range(6):
+            # 中途重启测试实例核对持久化，避免同一账号短时间连续登录超过开发频道配额。
+            if job==3:
+                self.stop()
+                self.start()
+            with self.subTest(job=job):
+                report,_=self.ui([wait,click('create-character'),click(f'job-{job}'),click('confirm-job'),
+                    dict(type='commit',text=f'JobTest{job}'),dict(type='key',key='Enter'),wait],f'job{job}')
+                self.assertEqual(report['flow']['characters'][job]['job'],job)
+                report,_=self.ui([wait,click(f'character-{job}'),click('enter-game'),wait],f'room{job}')
+                self.assertEqual(report['flow']['page'],'town')
+                self.assertEqual(report['flow']['selected'],job)
+                self.assertTrue(any(n.startswith('appearance-') for n in report['control_names']))
+
     def test_ui_creation_reconnect_selection_and_delete(self):
         """实际鼠标和输入法提交创建鬼剑士，重连后显示分层人物，再选择与删除。"""
         click=lambda name:dict(type='click',control=name)
-        commands=[dict(type='wait_server'),click('create-character'),dict(type='checkpoint',name='creation'),click('job-1'),dict(type='checkpoint',name='disabled-job'),click('confirm-job'),dict(type='preedit',text='鬼剑',cursor=[6,6]),dict(type='commit',text='鬼剑士测试'),dict(type='key',key='Enter'),dict(type='wait_server')]
+        commands=[dict(type='wait_server'),click('create-character'),dict(type='checkpoint',name='creation'),click('job-1'),dict(type='checkpoint',name='fighter'),click('job-0'),click('confirm-job'),dict(type='preedit',text='鬼剑',cursor=[6,6]),dict(type='commit',text='鬼剑士测试'),dict(type='key',key='Enter'),dict(type='wait_server')]
         report,output=self.ui(commands,'created')
         self.assertEqual(report['flow']['page'],'select')
         self.assertEqual(report['flow']['characters'][0]['name'],'鬼剑士测试')
         self.assertEqual(report['flow']['characters'][0]['job'],0)
         before=report['checkpoints']['creation']
-        after=report['checkpoints']['disabled-job']
-        self.assertEqual(before['flow'],after['flow'])
+        after=report['checkpoints']['fighter']
+        self.assertEqual(before['flow']['creation_job'],0)
+        self.assertEqual(after['flow']['creation_job'],1)
         layers=[s for name,s in zip(report['control_names'],report['ui']['states']) if name.startswith('appearance-')]
         self.assertEqual(len(layers),9)
         self.assertTrue(all(s['animation'] is not None for s in layers))
@@ -375,15 +419,15 @@ class CharacterPixels(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         return json.loads(result.stdout),b''.join(png(output)[2])
 
-    def test_creation_original_art_and_disabled_classes(self):
-        """逐像素核对立绘、加法徽标、彩色鬼剑士和五张灰态头像，检查禁用范围。"""
+    def test_creation_original_art_and_enabled_classes(self):
+        """逐像素核对立绘、加法徽标、六张彩色职业头像，检查可用范围。"""
         with tempfile.TemporaryDirectory() as folder:
             report,actual=self.render(Path(folder),'create')
         expected=self.reference.creation()
         for rect in [(0,0,289,390),(320,0,270,97)]+[(33+96*i,390,84,55) for i in range(6)]:
             self.assertEqual(region(actual,rect),region(expected,rect),rect)
         for job in [1,2,3,4,5]:
-            self.assertTrue(report['ui']['states'][report['control_names'].index(f'job-{job}')]['disabled'])
+            self.assertFalse(report['ui']['states'][report['control_names'].index(f'job-{job}')]['disabled'])
 
     def test_selection_effects_and_empty_slots(self):
         """逐像素核对空角色面板、八个光圈和六秒周期内四个时刻的原始光效。"""

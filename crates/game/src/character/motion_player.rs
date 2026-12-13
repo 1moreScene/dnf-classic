@@ -99,6 +99,31 @@ impl CharacterMotionPlayer {
             hit_history: HitHistory::default(),
         })
     }
+    /// 按职业入口引用的 etc motion 下标延迟建立主体，保留原空槽与编号。
+    pub fn load_extra(
+        &mut self,
+        archive: &Archive,
+        index: usize,
+        now_ms: i32,
+    ) -> Result<BodyMotion> {
+        let key = BodyMotion {
+            action: ActionMotion::Extra,
+            index,
+        };
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.bodies.entry(key) {
+            let motion = self
+                .declaration
+                .motion("[etc motion]", Some(index))?
+                .context("etc motion missing")?;
+            let path = resolve_path(&self.character_path, motion)?.context("empty etc motion")?;
+            let clip = AnimationClip::from_animation(&Animation::parse(&archive.read(&path)?)?)?;
+            entry.insert(BodyInstance {
+                path,
+                animation: CNRDAnimation::new(Arc::new(clip), now_ms)?,
+            });
+        }
+        Ok(key)
+    }
     /// 资源查询不创建临时动画；未声明的路径按原可空资源接口返回 None。
     pub fn body_motion(&self, action: ActionMotion, index: usize) -> Option<BodyMotion> {
         let key = BodyMotion { action, index };

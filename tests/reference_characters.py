@@ -133,13 +133,13 @@ class Reference:
             self.animation(path,position,elapsed,variation)
 
     def creation(self):
-        """组合原始立绘、徽标、彩色鬼剑士及五张灰态职业头像，保留来源像素。"""
+        """组合原始立绘、徽标、六张职业头像，保留来源像素。"""
         self.canvas=bytearray(640*480*3)
         path='interface/newcreatecharacter.img'
         self.sprite(path,0)
         self.sprite(path,1)
         self.sprite(path,7,effect=2)
-        for column,frame in enumerate([13,20,24,36,28,32]):
+        for column,frame in enumerate([13,17,21,33,25,29]):
             self.sprite(path,frame,(33+96*column,390))
         return self.canvas
 

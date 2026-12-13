@@ -1,0 +1,116 @@
+//! 魔法师的构造参数、职业状态与初始技能。
+use super::{
+    JumpFrames,
+    basic::{ActionTable, Launch, initial_job},
+};
+use crate::character::state::{CharacterState, JobState};
+use anyhow::Result;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MageState {
+    UpperSwing,
+    Tumble,
+}
+impl JobState for MageState {
+    /// 原 743170 的两个独立动作。
+    fn from_native(value: i32) -> Option<Self> {
+        match value {
+            20 => Some(Self::Tumble),
+            23 => Some(Self::UpperSwing),
+            _ => None,
+        }
+    }
+    /// 失衡和天击各自保留原状态号。
+    fn native_code(self) -> i32 {
+        match self {
+            Self::Tumble => 20,
+            Self::UpperSwing => 23,
+        }
+    }
+}
+pub(super) const TABLE: ActionTable = ActionTable {
+    jump: JumpFrames {
+        start: 1,
+        fall: 8,
+        landing: 14,
+    },
+    combo: &[3, 4],
+    dash: 3,
+    death: "WZ_DIE",
+    // 7495FD..749622 初始职业的普通攻击续段，首段和反向输入仍由公共入口判定。
+    release: [100, -300],
+    forward: [200, -300],
+};
+initial_job!(CNMage, MageState);
+/// 原职业入口的技能下标、参数与 CHR 资源索引。
+pub(super) fn launch() -> Launch {
+    Launch {
+        state: CharacterState::for_job(MageState::UpperSwing),
+        skill: 12,
+        passive: 34,
+        arguments: &[12],
+        motion: 2,
+        attack: 1,
+        effects: &["character/mage/effect/animation/upperswing.ani"],
+    }
+}
+mod tumble;
+pub(super) use tumble::{tumble, update_mage};
+
+use super::basic::{LaunchPhase, directions};
+use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
+
+/// 74740C..747556 独立写回击退力，速度列使用千分比。
+pub(super) fn parameters(
+    v: &mut impl FnMut(i32) -> i32,
+    info: &mut crate::attack::AttackInfo,
+) -> (i32, i32, i32, f32) {
+    let percent = v(0);
+    let fixed = v(4);
+    let lift = v(2);
+    info.push_aside = v(3);
+    (percent, fixed, lift, 1. + v(1) as f32 * 0.001)
+}
+/// 74755E..7475D1 保存纵轴输入，横轴始终沿角色面向。
+pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
+    if !r.controlling {
+        return Ok(LaunchPhase::Complete);
+    }
+    let vertical = r.resources.input_directions[1];
+    super::basic::decelerate(r, 0, 360, -1800)?;
+    super::basic::decelerate(r, 1, 300, -1500)?;
+    directions(r, [r.resources.facing, vertical])?;
+    Ok(LaunchPhase::UpperSwing(vertical))
+}
+/// 73C534..73C5F1 天击第 1 帧重新设置横向速度并反转初始纵向。
+pub(super) fn swing(
+    r: &mut CharacterRuntime,
+    vertical: MovementDirection,
+    frame: i32,
+) -> Result<bool> {
+    if frame < 1 {
+        return Ok(false);
+    }
+    if r.controlling {
+        super::basic::decelerate(r, 0, 500, -1500)?;
+        directions(r, [r.resources.facing, vertical.opposite()])?;
+    }
+    Ok(true)
+}
+
+/// 原 +670 查询技能 1 的已学等级，普攻和冲刺攻击共用。初始 CHR 未学习。
+pub(super) fn finish_attack_enabled(r: &CharacterRuntime) -> bool {
+    r.skills.skills.get(&1).is_some_and(|skill| skill.level > 0)
+}
+
+/// 7495A8..749622、731547..731585，普通形态按本次状态参数重选位移，避免沿用第二击的参数。
+pub(super) fn normal_attack(r: &CharacterRuntime, index: i32) -> ActionTable {
+    let mut table = TABLE;
+    if finish_attack_enabled(r) {
+        table.combo = &[3, 8];
+        if index == 1 {
+            table.release = [400, -1000];
+            table.forward = [500, -1000];
+        }
+    }
+    table
+}

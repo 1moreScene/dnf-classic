@@ -61,6 +61,7 @@ pub struct CharacterRuntime {
     pub footprint: [i32; 2],
     pub attack_buffer: i32,
     pub next_attack_override: i32,
+    pub horizontal_motion: AxisMotionState,
     pub vertical_motion: AxisMotionState,
     pub controlling: bool,
 }
@@ -190,6 +191,7 @@ impl CharacterRuntime {
             footprint: definition.footprint,
             attack_buffer: 0,
             next_attack_override: -1,
+            horizontal_motion: AxisMotionState::Stopped,
             vertical_motion: AxisMotionState::Stopped,
             controlling: true,
         };
@@ -466,7 +468,9 @@ impl CharacterRuntime {
                 map.is_none_or(|map| map.can_place(&footprint))
             };
             let state = self.physics.axes[axis].advance(elapsed_ms, Some(&mut passable))?;
-            if axis == 2 {
+            if axis == 0 {
+                self.horizontal_motion = state;
+            } else if axis == 2 {
                 self.vertical_motion = state;
             }
         }
@@ -512,6 +516,7 @@ impl CharacterRuntime {
         now_ms: i32,
         held: &BTreeSet<i32>,
         combo_accept_frame: Option<i32>,
+        job_handles_jump_end: bool,
         mp: &mut crate::combat::mp::MpState,
         mp_environment: &mut super::player_skill_environment::PlayerSkillEnvironment,
     ) -> Result<CommonActionControl> {
@@ -572,7 +577,13 @@ impl CharacterRuntime {
         let lifecycle = CommonActionLifecycle {
             state: self.action.state,
             controlling: self.controlling,
-            animation: self.resources.motions.motion_snapshot(),
+            // 职业 +490 可以接管空中动作结束，地面阻挡仍必须通过公共落地请求。
+            animation: self.resources.motions.motion_snapshot().map(|mut m| {
+                if self.action.state == CharacterState::JumpAttack && job_handles_jump_end {
+                    m.finished = false;
+                }
+                m
+            }),
             compound_animation: false,
             jump_phase: self.action.jump_phase,
             jump_mode: self.action.jump_mode,

@@ -1,6 +1,7 @@
 //! Citris 60 PVF 原格式读写、文本词法识别、二进制 ANI 与 UI 控件记录解析。
 //! 各类型脚本和运行时消费者的支持范围见独立验证文档。
 
+pub mod action;
 pub mod ani;
 pub mod appearance;
 mod archive;
@@ -8,6 +9,8 @@ pub mod attack;
 pub mod character;
 pub mod names;
 pub mod parameter;
+pub mod particle;
+pub mod passive_object;
 mod reader;
 pub mod script;
 pub mod skill;

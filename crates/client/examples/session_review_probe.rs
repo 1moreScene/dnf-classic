@@ -4,7 +4,7 @@ use dnf_client::active_character::ActiveCharacter;
 use dnf_game::{
     character::attribute_record::AttributeRecord,
     combat::{character_hit::receive_initial_character_hit, damage::DamageRules},
-    jobs::swordman::runtime::SwordmanCharacter,
+    jobs::player::PlayerCharacter,
 };
 use dnf_protocol::{
     Character,
@@ -142,7 +142,7 @@ fn transport() -> Result<Value> {
 
 /// 观察活动技能是否实际拥有输入记录、指令句柄及已启用的键，不改变按键状态。
 fn skill_state(actor: &ActiveCharacter, index: i32) -> Value {
-    let runtime = &actor.swordman.runtime;
+    let runtime = &actor.player.runtime;
     let skill = &runtime.skills.skills[&index];
     json!({"level":skill.level, "listed":runtime.skill_input.entries.contains(&Some(index)),
         "bindings":skill.command_bindings.commands,"total":runtime.checker.commands.len(),
@@ -176,27 +176,27 @@ fn main() -> Result<()> {
     let mut hp = Vec::new();
     let max = actor.status().attributes.integer("[hp max]")?;
     for (id, requested) in [(9, 80), (9, 100), (9, max + 1), (10, 90), (9, 0)] {
-        actor.swordman.runtime.hp = dnf_game::character::hp::initial_hp(actor.status().attributes)?;
+        actor.player.runtime.hp = dnf_game::character::hp::initial_hp(actor.status().attributes)?;
         actor
-            .swordman
+            .player
             .runtime
             .attributes
             .set_base("[hp regen speed]", 0)?;
         actor
-            .swordman
+            .player
             .runtime
             .attributes
             .set_base("[mp regen speed]", 0)?;
-        actor.swordman.runtime.request_hp(100, false)?;
-        let before = actor.swordman.runtime.hp;
+        actor.player.runtime.request_hp(100, false)?;
+        let before = actor.player.runtime.hp;
         let packet = HpPacket {
             identity: [0x111, id],
             requested,
             decrease: 100 - requested,
         };
         let accepted = actor.receive(SET_HP, &packet.encode_body())?;
-        let after = actor.swordman.runtime.hp;
-        actor.update(actor.swordman.runtime.resources.now_ms.wrapping_add(1001))?;
+        let after = actor.player.runtime.hp;
+        actor.update(actor.player.runtime.resources.now_ms.wrapping_add(1001))?;
         hp.push(
             json!({"max":max,"before":before,"after":after,"accepted":accepted,
             "packet":packet,"sent":actor.drain_notifications()}),
@@ -229,12 +229,8 @@ fn main() -> Result<()> {
             .install_details(&archive, &character, &details)
             .is_err(),
     ];
-    let mut target = SwordmanCharacter::load_initial(&archive, [0.; 3], 0, 0)?;
-    let source = actor
-        .swordman
-        .runtime
-        .network_identity
-        .context("identity")?;
+    let mut target = PlayerCharacter::load_initial(&archive, [0.; 3], 0, 0)?;
+    let source = actor.player.runtime.network_identity.context("identity")?;
     let dest = [source[0], source[1] + 1];
     target.runtime.network_identity = Some(dest);
     let rules = DamageRules::load(&archive)?;
@@ -248,11 +244,10 @@ fn main() -> Result<()> {
             random_seed: 0,
             stuck: false,
         };
-        let result =
-            receive_initial_character_hit(&packet, &mut actor.swordman, &mut target, &rules);
+        let result = receive_initial_character_hit(&packet, &mut actor.player, &mut target, &rules);
         hits.push(json!({"accepted":result.as_ref().is_ok_and(|r|r.received),
             "error":result.err().map(|e|e.to_string()),"outputs":target.runtime.hp_outputs.len(),
-            "paused":actor.swordman.runtime.hit_pause.is_some()}));
+            "paused":actor.player.runtime.hit_pause.is_some()}));
     }
     println!(
         "{}",

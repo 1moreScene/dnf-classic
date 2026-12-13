@@ -1,11 +1,27 @@
 {
   "version": "0.2.0",
+  "inputs": [
+    {
+      "id": "job",
+      "type": "pickString",
+      "description": "测试职业",
+      "options": [
+        {"value": "0", "label": "鬼剑士"},
+        {"value": "1", "label": "格斗家"},
+        {"value": "2", "label": "神枪手（男）"},
+        {"value": "3", "label": "魔法师"},
+        {"value": "4", "label": "圣职者"},
+        {"value": "5", "label": "神枪手（女）"}
+      ],
+      "default": "0"
+    }
+  ],
   "configurations": [
     {
       "name": "DNF：打击反馈测试（本地）",
       "type": "node-terminal",
       "request": "launch",
-      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --hit-test",
+      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --hit-test --job ${input:job}",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -16,7 +32,7 @@
       "name": "DNF：基础动作测试（本地）",
       "type": "node-terminal",
       "request": "launch",
-      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --action-test",
+      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --action-test --job ${input:job}",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",

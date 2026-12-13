@@ -126,6 +126,51 @@ class SceneGameAnimationTests(unittest.TestCase):
             case = dict(path='animation/events.ani', game_clock=True, pvf_path=str(path), operations=operations)
             self.compare_original(operations, case, raw, check_events=True)
 
+    def test_text_loop_end_reaches_both_clocks_without_narrowing(self):
+        """65536 截到短整数会变成零，两个时钟都应在 61 毫秒时回到第一帧。"""
+        text = (b'[FRAME MAX] 3 [FRAME012] [LOOP START] [DELAY] 20 '
+                b'[FRAME003] [DELAY] 40 [SET FLAG] 65539 [PLAY SOUND] `two` [LOOP END] 65536 '
+                b'[FRAME004] [DELAY] 50')
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'text.pvf'
+            path.write_bytes(fixture([('a.ani', text)], citris=True))
+            operations = [dict(kind='advance', milliseconds=ms) for ms in (21, 40)]
+            cases = [dict(path='a.ani', game_clock=game, visible=True, pvf_path=str(path), operations=operations)
+                     for game in (False, True)]
+            for game, result in zip((False, True), self.run_cases(cases)):
+                with self.subTest(game_clock=game):
+                    first, second = result['trace']
+                    self.assertEqual([first['animation']['frame'], second['animation']['frame']], [1, 0])
+                    self.assertEqual([e['kind'] for e in first['events']], [
+                        dict(type='animation_flag', value=3), dict(type='sound', value='two')])
+
+    def test_binary_zero_length_sound_does_not_erase_previous_sound(self):
+        """ADC027 跳过零长度声明，保留已有声音，并按 C 字符串终止位置产生事件。"""
+        frame = parameters() + pack('h2i', -1, 0, 0)
+        delay = parameter(12, pack('i', 100))
+        raw = (pack('hhh', 2, 0, 0) + frame + parameters(delay) + frame +
+               parameters(parameter(16, string(b'first\0tail')), parameter(16, string(b'')), delay))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'sounds.pvf'
+            path.write_bytes(fixture([('a.ani', raw)], citris=True))
+            case = dict(path='a.ani', game_clock=True, pvf_path=str(path),
+                        operations=[dict(kind='advance', milliseconds=101)])
+            events = self.run_cases([case])[0]['trace'][0]['events']
+            self.assertEqual([e['kind'] for e in events], [dict(type='sound', value='first')])
+
+    def test_binary_empty_image_path_has_no_sprite(self):
+        """有编号但路径为空时，实际可见绘制仍应跳过 IMG 查找。"""
+        frame = parameters() + pack('hh2i', 0, 12, 1, 2)
+        raw = pack('hh', 1, 1) + string(b'') + parameters() + frame + parameters(parameter(12, pack('i', 20)))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'empty-image.pvf'
+            path.write_bytes(fixture([('a.ani', raw)], citris=True))
+            case = dict(path='a.ani', game_clock=False, visible=True, pvf_path=str(path),
+                        operations=[dict(kind='advance', milliseconds=10)])
+            state = self.run_cases([case])[0]['trace'][0]
+            self.assertEqual(state['animation']['frame'], 0)
+            self.assertIsNone(state['error'])
+
     def test_external_frame_mismatch_is_diagnostic_and_preserves_owner(self):
         """用帧数更多的真实 Jump 同步 Move，失败必须保留原播放状态、资源引用及后续推进能力。"""
         self.assertGreater(self.jump_frame_count, len(self.clip['frames']))

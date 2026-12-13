@@ -1,4 +1,4 @@
-//! 纯 Rust 角色服务：账号认证、列表、鬼剑士创建、删除、选择与返回，SQLite 原子持久化。
+//! 纯 Rust 角色服务：账号认证、列表、角色创建、删除、选择与返回，SQLite 原子持久化。
 use anyhow::{Context, Result, bail, ensure};
 use dnf_protocol::{self as wire, Character, Frame, Reader};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -80,20 +80,46 @@ impl Store {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
-            INSERT INTO schema_version SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
+            INSERT INTO schema_version SELECT 2 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
             CREATE TABLE IF NOT EXISTS accounts(account_id INTEGER PRIMARY KEY,account_name TEXT NOT NULL UNIQUE,password TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS characters(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 15),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job=0),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
+            CREATE TABLE IF NOT EXISTS characters(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 15),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
             CREATE TABLE IF NOT EXISTS character_area(character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,town INTEGER NOT NULL,area INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,direction INTEGER NOT NULL);")?;
-        ensure!(
-            db.query_row("SELECT version FROM schema_version", [], |r| r
-                .get::<_, i64>(0))?
-                == 1,
-            "unsupported character database schema"
-        );
+        // 旧库的 CHECK(job=0) 需要重建主表；保留子表引用和已删除角色占用过的自增序号。
+        db.pragma_update(None, "foreign_keys", false)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        match tx.query_row("SELECT version FROM schema_version", [], |r| {
+            r.get::<_, i64>(0)
+        })? {
+            1 => {
+                let sequence = tx.query_row(
+                    "SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='characters'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )?;
+                tx.execute_batch("CREATE TABLE characters_v2(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 15),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
+                    INSERT INTO characters_v2(character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at)
+                    SELECT character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at FROM characters;
+                    DROP TABLE characters;
+                    ALTER TABLE characters_v2 RENAME TO characters;
+                    UPDATE schema_version SET version=2;")?;
+                tx.execute(
+                    "UPDATE sqlite_sequence SET seq=max(seq,?1) WHERE name='characters'",
+                    [sequence],
+                )?;
+                ensure!(
+                    !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+                    "invalid character references"
+                );
+            }
+            2 => {}
+            _ => bail!("unsupported character database schema"),
+        }
+        tx.commit()?;
+        db.pragma_update(None, "foreign_keys", true)?;
         player_store::schema(&db)?;
         Ok(Self {
             archive,
@@ -130,15 +156,16 @@ impl Store {
                         growth: r.get(4)?,
                         level: r.get(5)?,
                         pvp_grade: r.get(6)?,
-                        appearance: wire::swordman_appearance(),
+                        appearance: wire::default_appearance(r.get(3)?)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
                     },
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }
-    /// 在同一写事务中检查全服重名和十六槽容量，然后提交新鬼剑士。
+    /// 在同一写事务中检查全服重名和十六槽容量，然后提交新角色。
     fn create(&mut self, account: i64, job: u8, name: &str) -> Result<Vec<u8>> {
-        if job != 0 || wire::name_bytes(name).is_err() || self.names.check(name).is_err() {
+        if job > 5 || wire::name_bytes(name).is_err() || self.names.check(name).is_err() {
             return Ok(vec![0, 2]);
         }
         let tx = self
@@ -162,8 +189,8 @@ impl Store {
             return Ok(vec![0, 2]);
         };
         tx.execute(
-            "INSERT INTO characters(account_id,slot_index,name,job) VALUES(?1,?2,?3,0)",
-            params![account, slot, name],
+            "INSERT INTO characters(account_id,slot_index,name,job) VALUES(?1,?2,?3,?4)",
+            params![account, slot, name, job],
         )?;
         tx.commit()?;
         Ok(vec![1])

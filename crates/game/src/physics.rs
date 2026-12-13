@@ -4,6 +4,9 @@ use crate::numeric::truncate_i32;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// 原 4BDB60 在无地图覆盖时安装的初始重力。
+pub const BASE_GRAVITY: i32 = -1500;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[repr(u8)]
 pub enum AxisMotionState {

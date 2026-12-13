@@ -746,9 +746,7 @@ impl Scene {
                         .expect("animation created")
                         .visual_scale;
                     frame.scale = frame.scale.map(|value| value * scale);
-                    frame.position = frame.position.map(|value| (value as f32 * scale) as i32);
                     if self.mirrored_animations.contains(&index) {
-                        frame.position[0] = frame.position[0].wrapping_neg();
                         // 朝向镜像绕 ANI 锚点反射；IMG flip 绕整张画布翻转，会把角色移到屏幕外。
                         frame.scale[0] = -frame.scale[0];
                         frame.rotation = -frame.rotation;
@@ -761,10 +759,6 @@ impl Scene {
                             / 255) as u8;
                     if let Some((path, number)) = &frame.image {
                         let sprite = assets.sprite(path, *number)?;
-                        let pos = [
-                            x.saturating_add(frame.position[0]),
-                            y.saturating_add(frame.position[1]),
-                        ];
                         let old = if let Some(c) = frame.clip {
                             canvas.intersect_clip([
                                 x.saturating_add(i32::from(c[0])),
@@ -775,9 +769,10 @@ impl Scene {
                         } else {
                             None
                         };
-                        canvas.sprite_styled(
+                        canvas.sprite_anchored(
                             &sprite,
-                            pos,
+                            [x, y],
+                            frame.position,
                             SpriteStyle {
                                 rgba: frame.rgba,
                                 scale: frame.scale,

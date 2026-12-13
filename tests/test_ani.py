@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 
 from reference_ani import parse
-from reference_pvf import fixture
+from reference_pvf import Archive, fixture
 from test_pvf import ROOT, call
 
 
@@ -89,6 +90,39 @@ class AniTests(unittest.TestCase):
         self.write(raw + b"\0\0")
         self.assertIn(b"trailing", call("ani", self.archive, "animation/test.ani", ok=False).stderr)
 
+    def test_sound_and_image_path_advance_differently(self):
+        """路径按完整长度推进，声音按原指令实际复制的长度推进，后续 DELAY 不错位。"""
+        from reference_ani_exe import OriginalAni
+        original = OriginalAni()
+        path = b"p" * 260
+        for declared in [0, 1, 258, 259, 260, 65536]:
+            with self.subTest(declared=declared):
+                used = original.sound_bytes(declared)
+                sound = pack("i", declared) + b"s" * used
+                raw = (pack("hh", 1, 1) + string(path) + parameters() + parameters() +
+                       pack("hh2i", 0, -1, 3, 4) + parameters(parameter(16, sound),
+                       parameter(16, string(b"one\0two")), parameter(12, pack("i", 61))))
+                self.write(raw)
+                model = json.loads(call("ani", self.archive, "animation/test.ani").stdout)
+                self.assertEqual(model, parse(raw))
+                self.assertEqual(model["image_paths"][0]["text"], "p" * 259)
+                self.assertEqual(model["frames"][0]["parameters"][-1]["offset"], len(raw) - 6)
+                call("ani-verify", self.archive)
+
+    def test_binary_loop_end_does_not_consume_a_following_word(self):
+        """二进制循环次数带符号扩展，后面的两个字节仍是下一个编号。"""
+        from reference_ani_exe import OriginalAni
+        original = OriginalAni()
+        for n in [-32768, -1, 0, 32767]:
+            raw = (pack("hhh", 1, 0, 0) + parameters() + pack("h2i", -1, 0, 0)
+                   + parameters(parameter(25), parameter(26, pack("h", n)), parameter(17)))
+            self.write(raw)
+            frame = json.loads(call("ani", self.archive, "animation/test.ani").stdout)["frames"][0]
+            start, end, preload = frame["parameters"]
+            self.assertEqual((preload["offset"] - end["offset"] - 2, end["value"]["value"]),
+                             original.binary_loop_end(raw[end["offset"] + 2:]))
+            self.assertEqual((start["code"], preload["code"]), (25, 17))
+
     def test_unsupported_context_negative_counts_and_bad_indices_fail(self):
         """未知区段编号、负数量、无效路径索引及 EXE 拒绝的效果均报错。"""
         header = pack("hh", 1, 1) + string(b"test.img")
@@ -134,7 +168,42 @@ class AniTests(unittest.TestCase):
                 target = struct.unpack_from("<I", raw, offset(branches + index * 4))[0]
                 self.assertEqual(target, int(case["handler"], 16))
         from reference_ani import TAGS
-        self.assertTrue(set(TAGS.values()).issubset(s["value"] for s in evidence["unicode_strings"]))
+        text_table = evidence["text_switch_table"]
+        cases = text_table["cases"]
+        self.assertEqual(len(cases), 23)
+        self.assertEqual(set(TAGS.values()) | {"[FRAME MAX]", "[IMAGE]", "[IMAGE POS]"},
+                         {case["tag"] for case in cases})
+        for case in cases:
+            target = struct.unpack_from("<I", raw, offset(int(text_table["branch_table_va"], 16) + 4 * case["code"]))[0]
+            self.assertEqual(target, int(case["handler"], 16))
+        for item in evidence["unicode_strings"]:
+            start = offset(int(item["va"], 16))
+            expected = (item["value"] + "\0").encode("utf-16le")
+            self.assertEqual(raw[start:start + len(expected)], expected)
+
+    @unittest.skipUnless(os.environ.get("CITRIS_TEST_PVF"), "requires CITRIS_TEST_PVF")
+    def test_diagnose_all_binary_exceptions(self):
+        """仅在独立 Python 里对失败数据做单变量试读，不能据此改变正式读取宽度。"""
+        archive = Archive.open(Path(os.environ["CITRIS_TEST_PVF"]))
+        inventory = json.loads((ROOT / "docs/pvf-script/generated/inventory.json").read_bytes())
+        errors = inventory["binary_ani"]["errors"]
+        wide, rejected, no_paths = 0, 0, []
+        for entry in errors:
+            raw = archive.read(entry["path"])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), entry["sha256"])
+            with self.assertRaises(ValueError):
+                parse(raw)
+            if "GRAPHIC EFFECT 6" in entry["error"]:
+                self.assertEqual(raw[int(entry["error"].split()[-1], 16):][:4], pack("hh", 11, 6))
+                rejected += 1
+            elif "unsupported Global" in entry["error"]:
+                self.assertEqual(struct.unpack_from("<h", raw, 2)[0], 0)
+                no_paths.append(entry["sha256"])
+            else:
+                model = parse(raw, probe_wide_loop_end=True)
+                self.assertTrue(any(p["code"] == 26 for f in model["frames"] for p in f["parameters"]))
+                wide += 1
+        self.assertEqual((wide, rejected, len(no_paths), len(set(no_paths))), (94, 7, 2, 1))
 
 
 if __name__ == "__main__":

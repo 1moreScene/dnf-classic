@@ -35,6 +35,7 @@ pub enum ActionOutput {
     RunningLoop(String),
     DashAttackSound,
     LandingEffect,
+    DamageLanding(super::state::DamagePhase),
     RunningEnded,
     DamageRecovered,
 }

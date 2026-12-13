@@ -4,7 +4,7 @@
 
 文件数：78727；解密后总字节数：16265808；带词法诊断文件：0。
 
-以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+本表统计文本标签拼写与位置。两种 ANI 的字段、参数与验证范围见 [ANI 格式与证据](../../ani.md)。
 
 内容分类 `binary_ani_error`：103 个文件。示例：
 
@@ -32,28 +32,32 @@
 
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
 | --- | ---: | ---: | --- | --- |
-| [ATTACK BOX] | 3 | 2 | monster/newmonsters/goblin/action_sample/animation/attack1.ani:27 | 词法识别；语义待验证 |
-| [DAMAGE BOX] | 46 | 10 | monster/newmonsters/goblin/action_sample/animation/attack1.ani:7 | 词法识别；语义待验证 |
-| [DELAY] | 82 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:7 | 词法识别；语义待验证 |
-| [FRAME MAX] | 22 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:2 | 词法识别；语义待验证 |
-| [FRAME000] | 22 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:4 | 词法识别；语义待验证 |
-| [FRAME001] | 17 | 17 | monster/newmonsters/goblin/action_sample/animation/title.ani:9 | 词法识别；语义待验证 |
-| [FRAME002] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/title.ani:14 | 词法识别；语义待验证 |
-| [FRAME003] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/title.ani:19 | 词法识别；语义待验证 |
-| [FRAME004] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/title.ani:24 | 词法识别；语义待验证 |
-| [FRAME005] | 6 | 6 | monster/newmonsters/goblin/action_sample/animation/title.ani:29 | 词法识别；语义待验证 |
-| [FRAME006] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:34 | 词法识别；语义待验证 |
-| [FRAME007] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:39 | 词法识别；语义待验证 |
-| [FRAME008] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:44 | 词法识别；语义待验证 |
-| [FRAME009] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:49 | 词法识别；语义待验证 |
-| [FRAME010] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/title.ani:54 | 词法识别；语义待验证 |
-| [FRAME011] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/title.ani:59 | 词法识别；语义待验证 |
-| [IMAGE POS] | 90 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:6 | 词法识别；语义待验证 |
-| [IMAGE ROTATE] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/overturn.ani:6 | 词法识别；语义待验证 |
-| [IMAGE] | 90 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:5 | 词法识别；语义待验证 |
-| [INTERPOLATION] | 28 | 10 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:7 | 词法识别；语义待验证 |
-| [LOOP] | 3 | 3 | monster/newmonsters/goblin/action_sample/animation/title.ani:1 | 词法识别；语义待验证 |
-| [SHADOW] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:1 | 词法识别；语义待验证 |
+| [ATTACK BOX] | 3 | 2 | monster/newmonsters/goblin/action_sample/animation/attack1.ani:27 | 见文本 ANI 结构统计 |
+| [DAMAGE BOX] | 46 | 10 | monster/newmonsters/goblin/action_sample/animation/attack1.ani:7 | 见文本 ANI 结构统计 |
+| [DELAY] | 82 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:7 | 见文本 ANI 结构统计 |
+| [FRAME MAX] | 22 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:2 | 见文本 ANI 结构统计 |
+| [FRAME000] | 22 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:4 | 见文本 ANI 结构统计 |
+| [FRAME001] | 17 | 17 | monster/newmonsters/goblin/action_sample/animation/title.ani:9 | 见文本 ANI 结构统计 |
+| [FRAME002] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/title.ani:14 | 见文本 ANI 结构统计 |
+| [FRAME003] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/title.ani:19 | 见文本 ANI 结构统计 |
+| [FRAME004] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/title.ani:24 | 见文本 ANI 结构统计 |
+| [FRAME005] | 6 | 6 | monster/newmonsters/goblin/action_sample/animation/title.ani:29 | 见文本 ANI 结构统计 |
+| [FRAME006] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:34 | 见文本 ANI 结构统计 |
+| [FRAME007] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:39 | 见文本 ANI 结构统计 |
+| [FRAME008] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:44 | 见文本 ANI 结构统计 |
+| [FRAME009] | 4 | 4 | monster/newmonsters/goblin/action_sample/animation/title.ani:49 | 见文本 ANI 结构统计 |
+| [FRAME010] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/title.ani:54 | 见文本 ANI 结构统计 |
+| [FRAME011] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/title.ani:59 | 见文本 ANI 结构统计 |
+| [IMAGE POS] | 90 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:6 | 见文本 ANI 结构统计 |
+| [IMAGE ROTATE] | 9 | 9 | monster/newmonsters/goblin/action_sample/animation/overturn.ani:6 | 见文本 ANI 结构统计 |
+| [IMAGE] | 90 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:5 | 见文本 ANI 结构统计 |
+| [INTERPOLATION] | 28 | 10 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:7 | 见文本 ANI 结构统计 |
+| [LOOP] | 3 | 3 | monster/newmonsters/goblin/action_sample/animation/title.ani:1 | 见文本 ANI 结构统计 |
+| [SHADOW] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:1 | 见文本 ANI 结构统计 |
+
+## 文本 ANI
+
+扫描 22 个文本 ANI，22 个完整解析，共 90 帧，0 个记录格式诊断。词法分类 `text_lexed` 与结构统计分开保存，详见上级 `inventory.json` 的 `text_ani`。
 
 ## 二进制 ANI
 

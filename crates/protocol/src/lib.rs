@@ -375,25 +375,30 @@ pub fn parse_roster(body: &[u8]) -> Result<Vec<Character>> {
     Ok(result)
 }
 
-/// 按参考前端的默认外观表构造鬼剑士初始六条外观记录。
-pub fn swordman_appearance() -> Vec<Appearance> {
-    [
-        (1, 39400),
-        (4, 40600),
-        (5, 41000),
-        (7, 41800),
-        (8, 42200),
-        (9, 27000),
-    ]
-    .into_iter()
-    .map(|(slot, item)| Appearance {
-        slot,
-        item,
-        attribute: 0,
-        look: 0,
-        enchant: 0,
-    })
-    .collect()
+/// 参考 CitrisCompat.AppendDefaultRosterAppearance，外观记录不表示背包物品。
+pub fn default_appearance(job: u8) -> Result<Vec<Appearance>> {
+    let items = [
+        [39400, 40600, 41000, 41800, 42200, 27000],
+        [43400, 44600, 45000, 45800, 46200, 29000],
+        [47400, 48600, 49000, 49800, 50200, 31000],
+        [51400, 52600, 53000, 53800, 54200, 33000],
+        [55400, 56600, 57000, 57800, 58200, 35000],
+        [1610000, 1640000, 1650000, 1670000, 1680000, 31000],
+    ];
+    let row = items
+        .get(usize::from(job))
+        .context("unknown character job")?;
+    Ok([1, 4, 5, 7, 8, 9]
+        .into_iter()
+        .zip(row)
+        .map(|(slot, &item)| Appearance {
+            slot,
+            item,
+            attribute: 0,
+            look: 0,
+            enchant: 0,
+        })
+        .collect())
 }
 
 pub struct Client {

@@ -10,6 +10,7 @@ pub mod defense_response;
 pub mod hit_attempt;
 pub mod hit_direction;
 pub mod hit_dispatch;
+pub mod hit_effect;
 pub mod hit_history;
 pub mod hit_reaction;
 pub mod hit_receive;

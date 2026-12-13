@@ -28,7 +28,7 @@ fn main() -> Result<()> {
         output.push(serde_json::json!({"now_ms":operation.now_ms,"state":base.action.state.native_code(),"phase":base.action.jump_phase.native_code(),
             "position":base.physics.axes.map(|axis|axis.position),"velocity":base.physics.axes.map(|axis|axis.velocity),"directions":base.movement.directions,
             "facing":base.resources.facing,"motion":base.resources.motions.current_path(),"frame":base.resources.motions.motion_snapshot().map(|motion|motion.frame),
-            "attack_index":base.action.attack_index,"jump_attack_count":base.action.jump_attack_count,"attack_state":actor.attack_state.native_code(),
+            "attack_index":base.action.attack_index,"jump_attack_count":base.action.jump_attack_count,"attack_state":actor.attack_state_code(),
             "mp":actor.usage.mp.value,"z_cooling":base.skills.skills[&46].is_in_cool_time(operation.now_ms),"z_cool_end":base.skills.skills[&46].cool_time_end_ms,
             "damage":base.resources.motions.attack.damage,"damage_bonus":base.resources.motions.attack.damage_bonus,"lift_up":base.resources.motions.attack.lift_up,
             "upper_effects":actor.effects.animations.iter().map(|effect|serde_json::json!({"attached":effect.attached,"frame":effect.animation.frame,"scale":effect.scale})).collect::<Vec<_>>(),

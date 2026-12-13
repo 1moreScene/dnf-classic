@@ -10,8 +10,8 @@ TAGS = {0: "[LOOP]", 1: "[SHADOW]", 3: "[COORD]", 7: "[IMAGE RATE]", 8: "[IMAGE 
         25: "[LOOP START]", 26: "[LOOP END]", 27: "[CLIP]"}
 
 
-def parse(raw: bytes) -> dict:
-    """逐字段读取并检查记录范围，不调用 Rust 解析器。"""
+def parse(raw: bytes, *, probe_wide_loop_end=False) -> dict:
+    """逐字段检查原布局。仅诊断失败样本时可独立试读四字节循环次数，默认永不回退。"""
     at = 0
 
     def read(fmt: str):
@@ -31,19 +31,23 @@ def parse(raw: bytes) -> dict:
             raise ValueError(f"negative count at {at - 2:#x}")
         return value
 
-    def string():
+    def string(sound=False):
         """保留长度前缀字符串的全部字节，严格解码仅供显示。"""
         nonlocal at
-        size = read("i")
+        declared = read("i")
+        size = min(declared, 259) if sound else declared
         if size < 0 or at + size > len(raw):
             raise ValueError(f"invalid string length at {at - 4:#x}")
         value = raw[at:at + size]
         at += size
         try:
-            text = value.decode("cp949")
+            text = value[:259].partition(b"\0")[0].decode("cp949")
         except UnicodeError:
             text = None
-        return dict(bytes=list(value), text=text)
+        result = dict(bytes=list(value), text=text)
+        if size != declared:
+            result["declared_length"] = declared
+        return result
 
     def parameter(scope: str):
         """按参数所在区段分派载荷，未知记录立即报错。"""
@@ -55,6 +59,8 @@ def parse(raw: bytes) -> dict:
             raise ValueError(f"unsupported {scope} tag {code:#x} at {offset:#x}")
         if code in (0, 1, 10):
             kind, value = "byte", read("B")
+        elif code == 26 and probe_wide_loop_end:
+            kind, value = "int", read("i")
         elif code in (3, 13, 24, 26):
             kind, value = "short", read("h")
         elif code in (12, 23):
@@ -72,7 +78,7 @@ def parse(raw: bytes) -> dict:
         elif code in (14, 15):
             kind, value = "bounds", read("6i")
         elif code == 16:
-            kind, value = "string", string()
+            kind, value = "string", string(sound=True)
         elif code == 18:
             kind, value = "spectrum", dict(enabled=read("B"), parameters=read("2i"), rgba=read("4B"), effect=read("h"))
         elif code == 27:

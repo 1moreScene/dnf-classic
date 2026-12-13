@@ -58729,5 +58729,77 @@
       }
     ],
     "model_sha256": "8e966945a5cf052a2ffe7cbbfefea0cb38752c68064676dfd29d14c8a1f83675"
+  },
+  "text_ani": {
+    "files": 22,
+    "parsed_files": 22,
+    "frames": 90,
+    "tags": {
+      "box:14": {
+        "code": 14,
+        "tag": "[DAMAGE BOX]",
+        "scope": "box",
+        "occurrences": 46,
+        "files": 10,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/attack1.ani",
+        "first_offset": 112
+      },
+      "box:15": {
+        "code": 15,
+        "tag": "[ATTACK BOX]",
+        "scope": "box",
+        "occurrences": 3,
+        "files": 2,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/attack1.ani",
+        "first_offset": 562
+      },
+      "frame:10": {
+        "code": 10,
+        "tag": "[INTERPOLATION]",
+        "scope": "frame",
+        "occurrences": 28,
+        "files": 10,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/coinptl.ani",
+        "first_offset": 126
+      },
+      "frame:12": {
+        "code": 12,
+        "tag": "[DELAY]",
+        "scope": "frame",
+        "occurrences": 82,
+        "files": 22,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/title.ani",
+        "first_offset": 107
+      },
+      "frame:8": {
+        "code": 8,
+        "tag": "[IMAGE ROTATE]",
+        "scope": "frame",
+        "occurrences": 9,
+        "files": 9,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/overturn.ani",
+        "first_offset": 99
+      },
+      "global:0": {
+        "code": 0,
+        "tag": "[LOOP]",
+        "scope": "global",
+        "occurrences": 3,
+        "files": 3,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/title.ani",
+        "first_offset": 0
+      },
+      "global:1": {
+        "code": 1,
+        "tag": "[SHADOW]",
+        "scope": "global",
+        "occurrences": 1,
+        "files": 1,
+        "first_path": "monster/newmonsters/goblin/action_sample/animation/coinptl.ani",
+        "first_offset": 0
+      }
+    },
+    "errors": [],
+    "model_sha256": "23529eec347f4a65dd4ca656b519dc905e1023869987778eb2ff039ebdbc89e7"
   }
 }

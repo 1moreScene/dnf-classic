@@ -1,0 +1,258 @@
+//! 场景粒子管理。一次创建请求独立持有生成时钟，已生成粒子的寿命与生成器分开。
+use crate::{
+    action::Command,
+    animation::{AnimationClip, CNRDAnimation},
+    particle::{Emitter, ParticleMotion, Spawn},
+    passive_object::{ObjectDefinition, ObjectEmitter, ObjectWorld},
+    random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom},
+};
+use anyhow::{Result, ensure};
+use dnf_pvf::{Archive, ani::Animation, particle::ParticleDocument, passive_object::relative};
+use std::sync::Arc;
+
+enum Source {
+    Passive(ObjectEmitter),
+    Graphics(Arc<ParticleDocument>, Vec<Graphic>),
+}
+#[derive(Clone)]
+enum Graphic {
+    Image(String, i32),
+    Animation(String, Arc<AnimationClip>),
+}
+pub enum Visual {
+    Image(String, i32),
+    Animation(String, CNRDAnimation),
+}
+pub struct Particle {
+    pub motion: ParticleMotion,
+    pub visual: Visual,
+    pub document: Arc<ParticleDocument>,
+}
+struct Generator {
+    owner: u32,
+    source: Source,
+    clock: Emitter,
+    position: [f32; 3],
+    right: bool,
+}
+impl Generator {
+    /// 按 PTL 自身目录解出 ANI 路径，IMG 则保留图集名和帧号。
+    fn new(
+        a: &Archive,
+        path: &str,
+        owner: u32,
+        position: [f32; 3],
+        right: bool,
+        now: i32,
+    ) -> Result<Self> {
+        let d = ParticleDocument::parse(&a.read(path)?)?;
+        ensure!(d.diagnostics.is_empty(), "{path}: {:?}", d.diagnostics);
+        let source = match d.kind.as_str() {
+            "[passive object]" => Source::Passive(ObjectEmitter::load(a, path)?),
+            "[animation]" => {
+                let mut graphics = Vec::new();
+                for (name, index) in &d.objects {
+                    if *index == -1 {
+                        let path = relative(path, name)?;
+                        let clip =
+                            AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
+                        graphics.push(Graphic::Animation(path, Arc::new(clip)));
+                    } else {
+                        ensure!(*index >= 0, "invalid PTL image frame");
+                        graphics.push(Graphic::Image(name.clone(), *index));
+                    }
+                }
+                Source::Graphics(d.into(), graphics)
+            }
+            other => anyhow::bail!("{path}: unsupported particle type {other}"),
+        };
+        Ok(Self {
+            owner,
+            position,
+            right,
+            source,
+            clock: Emitter::new(now),
+        })
+    }
+    /// 达到数量或时间上限停止生成，未设上限的连续生成器随来源消亡。
+    fn advance(
+        &mut self,
+        world: &mut ObjectWorld,
+        particles: &mut Vec<Particle>,
+        now: i32,
+        quality: usize,
+        rng: &mut SeededRandom,
+    ) -> Result<bool> {
+        let doc = match &self.source {
+            Source::Passive(creator) => &creator.particle,
+            Source::Graphics(d, _) => d,
+        };
+        // 无上限的连续生成器只在来源存活期间发射，有限的销毁特效可独立播放。
+        let parent = world
+            .instances
+            .iter()
+            .find(|o| o.id == self.owner && !o.dead)
+            .map(|o| o.position());
+        if doc.max_count <= 0 && doc.max_time <= 0 && parent.is_none() {
+            return Ok(false);
+        }
+        let spawns = self
+            .clock
+            .advance(doc, now, self.position, self.right, quality, || {
+                ((rng.next_value() >> 7) as f32) / 16777216.
+            })?;
+        match &self.source {
+            Source::Passive(creator) => {
+                let start = world.instances.len();
+                creator.spawn_objects(world, spawns, self.right)?;
+                // 长帧补发的对象可能已经播完甚至已销毁。只推进本批过期的发射时刻，
+                // 产生的子命令仍在下一轮由场景收取，避免递归发射。
+                for object in &mut world.instances[start..] {
+                    if object.motion.spawn.at != now {
+                        object.update(
+                            now,
+                            parent.unwrap_or_else(|| object.position()),
+                            parent.is_some(),
+                        )?;
+                    }
+                }
+            }
+            Source::Graphics(d, graphics) => {
+                for spawn in spawns {
+                    let visual = match &graphics[spawn.object] {
+                        Graphic::Animation(path, clip) => Visual::Animation(
+                            path.clone(),
+                            CNRDAnimation::new(clip.clone(), spawn.at)?,
+                        ),
+                        Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
+                    };
+                    particles.push(Particle {
+                        motion: ParticleMotion::new(spawn, self.right),
+                        visual,
+                        document: d.clone(),
+                    });
+                }
+            }
+        }
+        Ok(!self.clock.complete(doc, now))
+    }
+}
+pub struct ParticleScene {
+    generators: Vec<Generator>,
+    pub particles: Vec<Particle>,
+    pub quality: usize,
+    random: SeededRandom,
+}
+impl Default for ParticleScene {
+    /// 与游戏公共随机机制共享初始种子定义，互不改写战斗通知的随机状态。
+    fn default() -> Self {
+        Self {
+            generators: Vec::new(),
+            particles: Vec::new(),
+            quality: 0,
+            random: SeededRandom {
+                seed: INITIAL_GLOBAL_RANDOM_SEED,
+            },
+        }
+    }
+}
+impl ParticleScene {
+    /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
+    pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
+        world.collect_outputs();
+        let commands = std::mem::take(&mut world.outputs);
+        for (owner, pos, right, cmd) in commands {
+            match cmd {
+                Command::Particle(path, offset) => {
+                    let position = std::array::from_fn(|k| {
+                        pos[k] as f32 + offset[k] as f32 * if k == 0 && !right { -1. } else { 1. }
+                    });
+                    let g = Generator::new(a, &path, owner, position, right, now)?;
+                    let doc = match &g.source {
+                        Source::Passive(e) => &e.particle,
+                        Source::Graphics(d, _) => d,
+                    };
+                    if let Some(s) = &doc.sound {
+                        world
+                            .outputs
+                            .push((owner, pos, right, Command::Sound(s.clone())));
+                    }
+                    self.generators.push(g);
+                }
+                Command::Create(c) => {
+                    let mut position = c.position.map(|v| v as f32);
+                    if !c.map_position {
+                        if c.my_direction && !right {
+                            position[0] = -position[0];
+                        }
+                        for k in 0..3 {
+                            position[k] += pos[k] as f32;
+                        }
+                    } else if c.object_z {
+                        position[2] += pos[2] as f32;
+                    }
+                    let definition = ObjectDefinition::load(a, c.index)?;
+                    let facing = c.direction.unwrap_or(right);
+                    if c.particle.is_empty() {
+                        world.create(definition.into(), position, facing, now)?;
+                    } else {
+                        // 此字段是给已选 OBJ 安装的运动参数，允许 PTL 没有 object 表。
+                        let d = ParticleDocument::parse(&a.read(&c.particle)?)?;
+                        ensure!(
+                            d.diagnostics.is_empty(),
+                            "invalid ACT movement particle {}",
+                            c.particle
+                        );
+                        let spawn = Spawn {
+                            object: 0,
+                            at: now,
+                            position,
+                            rotation: d.rotation.map(|v| v as f32),
+                            rate: 1.,
+                        };
+                        world.spawn(
+                            definition.into(),
+                            Some(d.into()),
+                            ParticleMotion::new(spawn, facing),
+                        )?;
+                    }
+                    if let Some(object) = world.instances.last_mut() {
+                        object.level = c.level;
+                    }
+                }
+                _ => world.outputs.push((owner, pos, right, cmd)),
+            }
+        }
+        let mut current = 0;
+        while current < self.generators.len() {
+            if self.generators[current].advance(
+                world,
+                &mut self.particles,
+                now,
+                self.quality,
+                &mut self.random,
+            )? {
+                current += 1;
+            } else {
+                self.generators.remove(current);
+            }
+        }
+        let mut current = 0;
+        while current < self.particles.len() {
+            let p = &mut self.particles[current];
+            let alive = p.motion.advance(&p.document, now)?;
+            let done = if let Visual::Animation(_, clock) = &mut p.visual {
+                clock.advance(now)?;
+                clock.finished && p.document.life.is_none()
+            } else {
+                false
+            };
+            if alive && !done {
+                current += 1;
+            } else {
+                self.particles.remove(current);
+            }
+        }
+        Ok(())
+    }
+}

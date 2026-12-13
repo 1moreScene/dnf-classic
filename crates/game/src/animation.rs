@@ -55,9 +55,9 @@ impl AnimationClip {
                     (13, Value::Short(value)) => result.damage_type = Some(*value),
                     (23, Value::Int(value)) => result.flag = Some(*value as i16),
                     (25, Value::Empty) => loop_start = Some(frames.len()),
-                    (26, Value::Short(value)) => {
+                    (26, _) => {
                         result.loop_target = loop_start.take();
-                        result.loop_repetitions = i32::from(*value);
+                        result.loop_repetitions = parameter.loop_repetitions()?;
                     }
                     _ => {}
                 }
@@ -292,6 +292,11 @@ impl CNRDAnimation {
             let next = if let Some(index) = self.frame {
                 let frame = &self.clip.frames[index];
                 if let Some(target) = frame.loop_target.filter(|_| self.loop_remaining > 0) {
+                    // ADA280 对相同帧不复制也不累加延迟，直接耗尽这些没有副作用的重复。
+                    if target == index {
+                        self.loop_remaining = 0;
+                        continue;
+                    }
                     self.loop_remaining -= 1;
                     target
                 } else if index + 1 < self.clip.frames.len() {

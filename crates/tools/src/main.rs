@@ -22,7 +22,7 @@ Commands:\n\
   read <archive> <virtual-path>        Decoded text, no character replacement\n\
   extract <archive> <virtual-path> <output-file>  Exact decrypted entry bytes\n\
   tokens <archive> <virtual-path>      Script token JSON; fails on lexical errors\n\
-  ani <archive> <virtual-path>         Binary ANI structure JSON\n\
+  ani <archive> <virtual-path>         Binary or text ANI structure JSON\n\
   ui <archive> <virtual-path>          UI controls and all counted arguments JSON\n\
   lay <archive> <virtual-path>         Complete LAY motion declarations JSON\n\
   lay-path <archive> <virtual-path> <tag> <folder> [index]  Resolved equipment-layer motion\n\
@@ -41,7 +41,7 @@ Commands:\n\
   ui-parameters <archive> <virtual-path>  Typed parameters for every UI control\n\
   ui-reencode <archive> <virtual-path> <output-file>  Canonical UI in original encoding\n\
   replace <archive> <virtual-path> <input-file> <output-pvf>  Same-format PVF replacement, never overwrite\n\
-  ani-verify <archive>                 Parse/re-encode all binary ANI; fail on errors\n\
+  ani-verify <archive>                 Parse nonempty ANI, re-encode binary ANI; fail on errors\n\
   verify <archive>                     Verify every entry CRC32\n\
   inventory <archive> <output-dir>     All file types, textual tags and diagnostics\n\
 Only Classic CRC32 PVF is supported. Citris AES key defaults to 32 zeroes.\n";
@@ -276,7 +276,7 @@ fn run() -> Result<()> {
                 .filter(|e| extension(&e.path) == ".ani")
             {
                 let raw = archive.read_entry(entry)?;
-                if matches!(script::decode_content(&raw), Content::Binary) {
+                if !raw.is_empty() {
                     report.record(&entry.path, &raw)?;
                 }
             }
@@ -284,7 +284,7 @@ fn run() -> Result<()> {
             json(&report)?;
             ensure!(
                 report.errors.is_empty(),
-                "{} binary ANI files do not match the supported baseline format",
+                "{} ANI files do not match the supported baseline format",
                 report.errors.len()
             );
             Ok(())
@@ -393,6 +393,7 @@ struct Inventory<'a> {
     types: BTreeMap<String, FileType>,
     issues: Vec<Issue>,
     binary_ani: ani_report::AniReport,
+    text_ani: ani_report::AniReport,
 }
 
 /// 按虚拟路径的最后一个扩展名分类文件。
@@ -417,7 +418,7 @@ fn markdown(text: &str) -> String {
         .replace(['\r', '\n'], " ")
 }
 
-/// 校验全部条目并生成文件类型、文本标签和二进制 ANI 清单。
+/// 校验全部条目并生成文件类型、文本标签和两种 ANI 的清单。
 fn inventory(archive: &Archive, output: &Path) -> Result<()> {
     let source_hash = format!("{:x}", Sha256::digest(archive.raw_bytes()));
     let mut report = Inventory {
@@ -432,6 +433,7 @@ fn inventory(archive: &Archive, output: &Path) -> Result<()> {
         types: BTreeMap::new(),
         issues: Vec::new(),
         binary_ani: ani_report::AniReport::default(),
+        text_ani: ani_report::AniReport::default(),
     };
     let mut entry_hash = Sha256::new();
     let mut all_tags = BTreeSet::new();
@@ -463,6 +465,9 @@ fn inventory(archive: &Archive, output: &Path) -> Result<()> {
             }
             Content::Binary => "binary_not_parsed",
             Content::UndecodableText => {
+                if extension(&entry.path) == ".ani" {
+                    report.text_ani.record(&entry.path, &raw)?;
+                }
                 report.undecodable_files += 1;
                 report.issues.push(Issue {
                     path: entry.path.clone(),
@@ -480,6 +485,9 @@ fn inventory(archive: &Archive, output: &Path) -> Result<()> {
                 "text_not_script"
             }
             Content::Text { text, encoding } => {
+                if extension(&entry.path) == ".ani" {
+                    report.text_ani.record(&entry.path, &raw)?;
+                }
                 *group.encodings.entry(encoding.into()).or_default() += 1;
                 let lexed = script::lex(&text);
                 if !lexed.diagnostics.is_empty() {
@@ -519,6 +527,7 @@ fn inventory(archive: &Archive, output: &Path) -> Result<()> {
     }
     report.unique_text_tags = all_tags.len();
     report.binary_ani.finish();
+    report.text_ani.finish();
     report.entry_content_sha256 = format!("{:x}", entry_hash.finalize());
     fs::create_dir_all(output.join("types"))?;
     let mut encoded = serde_json::to_vec_pretty(&report)?;
@@ -529,7 +538,8 @@ fn inventory(archive: &Archive, output: &Path) -> Result<()> {
         &serde_json::json!({"verified_entries":report.verified_entries,"file_types":report.types.len(),
         "unique_text_tags":report.unique_text_tags,"lexical_error_files":report.lexical_error_files,
         "undecodable_files":report.undecodable_files,"binary_ani_parsed":report.binary_ani.parsed_files,
-        "binary_ani_errors":report.binary_ani.errors.len(),"output":output}),
+        "binary_ani_errors":report.binary_ani.errors.len(),"text_ani_parsed":report.text_ani.parsed_files,
+        "text_ani_errors":report.text_ani.errors.len(),"output":output}),
     )
 }
 
@@ -553,8 +563,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
 按最后一个文件扩展名统计，共 {} 类；扩展名不等同于已经证实的脚本类型。\n\n\
 文本中发现 {} 种原始标签拼写（包含结束标签，区分大小写）。反引号字符串、注释中的方括号不计作标签。\n\n\
 存在 {} 个词法诊断文件、{} 个无法严格解码的文件；详情见 `inventory.json`。带诊断文件只统计已解析前缀，不计作完整解析。\n\n\
-二进制 ANI 完成结构解析与重编码校验的数量及失败条目见 `inventory.json` 的 `binary_ani`。具体参数见 `types/ani.md`；结构解析不代表已经实现动画播放、渲染或命中行为。其余二进制格式仍未解析。\n\n\
-| 扩展名 | 文件数 | 脚本文本候选 | 非脚本文本 | ANI 已解析 | ANI 格式诊断 | 其他二进制未解析 | 空文件 | 无法解码 | 文本标签种数 |\n\
+文本 ANI 计入脚本文本候选。两种 ANI 的结构统计和失败条目分别见 `inventory.json` 的 `text_ani` 和 `binary_ani`。二进制 ANI 另行校验重编码。具体参数见 `types/ani.md`。\n\n\
+| 扩展名 | 文件数 | 脚本文本候选 | 非脚本文本 | 二进制 ANI 已解析 | 二进制 ANI 格式诊断 | 其他二进制未解析 | 空文件 | 无法解码 | 文本标签种数 |\n\
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
         report.archive_sha256,
         report.verified_entries,
@@ -589,6 +599,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             group.files_with_lexical_errors,
             if ext == ".ui" {
                 "本表统计标签拼写与位置。UI 的完整计数记录、15 种控件参数和格式验证已实现，见 [UI 格式与证据](../../ui.md)。控件运行时消费者的覆盖范围另行列明。"
+            } else if ext == ".ani" {
+                "本表统计文本标签拼写与位置。两种 ANI 的字段、参数与验证范围见 [ANI 格式与证据](../../ani.md)。"
             } else {
                 "以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。"
             }
@@ -615,12 +627,16 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                 sample.line,
                 if ext == ".ui" {
                     "完整控件记录解析"
+                } else if ext == ".ani" {
+                    "见文本 ANI 结构统计"
                 } else {
                     "词法识别；语义待验证"
                 }
             ));
         }
         if ext == ".ani" {
+            let text = &report.text_ani;
+            doc.push_str(&format!("\n## 文本 ANI\n\n扫描 {} 个文本 ANI，{} 个完整解析，共 {} 帧，{} 个记录格式诊断。词法分类 `text_lexed` 与结构统计分开保存，详见上级 `inventory.json` 的 `text_ani`。\n", text.files, text.parsed_files, text.frames, text.errors.len()));
             let ani = &report.binary_ani;
             doc.push_str(&format!("\n## 二进制 ANI\n\n扫描 {} 个二进制 ANI；{} 个完整解析并重编码逐字节一致，{} 个记录格式诊断；已解析帧数 {}。\n\n编号和载荷布局的同版本 EXE 证据见 [ani.md](../../ani.md)。浮点数保留原始 IEEE 754 位，参数顺序和重复记录均保留。\n\n| 区段 | 编号 | 原始标签 | 次数 | 文件数 | 首个位置（原始字节偏移） |\n| --- | --- | --- | ---: | ---: | --- |\n", ani.files, ani.parsed_files, ani.errors.len(), ani.frames));
             for tag in ani.tags.values() {

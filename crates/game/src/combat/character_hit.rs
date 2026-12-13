@@ -28,6 +28,7 @@ pub trait HitCharacter {
 /// 单次接收的实际结果；通知顺序可观察，伤害与当前 HP 分别由各自公共所有者完成。
 pub struct CharacterHitResult {
     pub received: bool,
+    pub effect: Option<super::hit_effect::HitEffect>,
     pub damage: Option<DamageCalculationResult>,
     pub callbacks: Vec<HitCallback>,
 }
@@ -39,47 +40,103 @@ pub fn receive_initial_character_hit(
     target: &mut dyn HitCharacter,
     rules: &DamageRules,
 ) -> Result<CharacterHitResult> {
+    receive_attack_hit(packet, attacker, target, rules, None)
+}
+/// 命中通知携带碰撞源身份，攻击属性仍从发射者取得。已消亡对象不能重新命中。
+pub fn receive_attack_hit(
+    packet: &HitPacket,
+    attacker: &mut dyn HitCharacter,
+    target: &mut dyn HitCharacter,
+    rules: &DamageRules,
+    object: Option<&mut crate::passive_object::PassiveObject>,
+) -> Result<CharacterHitResult> {
+    let identity = object
+        .as_deref()
+        .map(|o| o.local_identity())
+        .or(attacker.runtime().network_identity);
     // 本适配器按形参绑定防御、暂停和扣血对象，不能把倒置或同一对象送入固定角色的回调。
     if packet.attacker == packet.target
-        || attacker.runtime().network_identity != Some(packet.attacker)
+        || identity != Some(packet.attacker)
+        || object
+            .as_ref()
+            .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none())
         || target.runtime().network_identity != Some(packet.target)
     {
         return Ok(CharacterHitResult {
             received: false,
+            effect: None,
             damage: None,
             callbacks: Vec::new(),
         });
     }
     let mut pair = Pair {
+        object,
+        stop_object: false,
         attacker,
         target,
         rules,
         seed: 0,
+        effect: None,
         damage: None,
         callbacks: Vec::new(),
     };
     let received = receive_hit(packet, &mut pair)?;
+    if received && let Some(object) = pair.object {
+        object.complete_hit(packet.stuck, pair.stop_object)?;
+    }
     Ok(CharacterHitResult {
         received,
+        effect: pair.effect,
         damage: pair.damage,
         callbacks: pair.callbacks,
     })
 }
 struct Pair<'a> {
+    object: Option<&'a mut crate::passive_object::PassiveObject>,
+    stop_object: bool,
     attacker: &'a mut dyn HitCharacter,
     target: &'a mut dyn HitCharacter,
     rules: &'a DamageRules,
     seed: i32,
+    effect: Option<super::hit_effect::HitEffect>,
     damage: Option<DamageCalculationResult>,
     callbacks: Vec<HitCallback>,
 }
 impl Pair<'_> {
+    /// 对象的 ATK 和角色收招后的当前 ATK 分别保存。
+    fn attack(&self) -> &crate::attack::AttackInfo {
+        self.object
+            .as_deref()
+            .and_then(|o| o.attack.as_ref())
+            .unwrap_or(&self.attacker.runtime().resources.motions.attack)
+    }
+    /// 679D6A → 67A011 → 4AA706。STUCK 同样进入控制端贯穿判断，抽样早于目标特效和伤害。
+    fn attacker_hit(&mut self) -> Result<()> {
+        let Some(object) = self.object.as_deref_mut() else {
+            let duration = self.attack().hit_integer;
+            return self.attacker.runtime_mut().pause_for_hit(duration);
+        };
+        let source = self.attacker.runtime_mut();
+        if !source.controlling || object.piercing_power.is_none() {
+            return Ok(());
+        }
+        let resistance = self
+            .target
+            .runtime()
+            .attributes
+            .integer("[piercing resistance]")?;
+        let random = &source.damage.random;
+        self.stop_object = object.stops_on_hit(resistance, || {
+            next_time_random(None, &mut random.borrow_mut(), &mut source.damage.clock)
+        });
+        Ok(())
+    }
     /// 目标主回调在所有前置通知后求值，不缓存入口前的防御、HP 或主体帧。
-    fn target_hit(&mut self, stuck: bool) -> Result<()> {
+    fn target_hit(&mut self, stuck: bool, contact: CollisionBox) -> Result<()> {
         // 原 4FB830 在 STUCK 门之前也查询防御；普通命中在此安装目标的命中暂停。
         let feedback = self.target.defense_response(1)?;
         if !stuck && feedback.kind != 2 && self.target.runtime().hit_damage_type() != 2 {
-            let duration = self.attacker.runtime().resources.motions.attack.hit_integer;
+            let duration = self.attack().hit_integer;
             self.target.runtime_mut().pause_for_hit(duration)?;
         }
         if stuck {
@@ -87,8 +144,48 @@ impl Pair<'_> {
         }
         let source = self.attacker.runtime();
         let target = self.target.runtime();
-        let attack = source.resources.motions.attack.clone();
-        let direction = source.hit_direction_to(target);
+        let attack = self.attack().clone();
+        let direction = self.object.as_deref().map_or_else(
+            || source.hit_direction_to(target),
+            |o| o.direction(target.position()[0]),
+        );
+        if feedback.kind != 2
+            && matches!(target.hit_damage_type(), 0 | 1)
+            && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0)
+        {
+            let visual_direction = if attack.hit_attack_type == 1 {
+                self.object
+                    .as_deref()
+                    .map_or(source.resources.facing, |o| {
+                        if o.motion.right {
+                            crate::character::movement::MovementDirection::Right
+                        } else {
+                            crate::character::movement::MovementDirection::Left
+                        }
+                    })
+                    .opposite()
+            } else {
+                direction
+            };
+            let y = target.position()[1];
+            let custom = self.object.as_deref().and_then(|o| o.hit_effect);
+            let target = self.target.runtime_mut();
+            let large = next_time_random(
+                None,
+                &mut target.damage.random.borrow_mut(),
+                &mut target.damage.clock,
+            ) & 1
+                == 0;
+            self.effect = Some(super::hit_effect::HitEffect::normal(
+                &attack,
+                contact,
+                y,
+                visual_direction,
+                custom,
+                large,
+            ));
+        }
+        let target = self.target.runtime();
         let back_attack = direction != target.resources.facing
             && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0);
         let counter_attack = character_counter_attack(&attack, target.action.state);
@@ -155,10 +252,16 @@ impl HitReceiveEnvironment for Pair<'_> {
     fn set_hit_seed(&mut self, seed: i32) {
         self.seed = seed;
     }
-    /// 本适配器只处理两个已入场本体，附属碰撞对象使用外层通用接收环境。
+    /// 本地通知分别核对碰撞源与目标身份，已绑定的发射者作为属性所有者。
     fn find_collision_object(&mut self, identity: [u16; 2]) -> Result<Option<u32>> {
         Ok(
-            if self.attacker.runtime().network_identity == Some(identity) {
+            if self
+                .object
+                .as_deref()
+                .map(|o| o.local_identity())
+                .or(self.attacker.runtime().network_identity)
+                == Some(identity)
+            {
                 Some(1)
             } else if self.target.runtime().network_identity == Some(identity) {
                 Some(2)
@@ -177,21 +280,20 @@ impl HitReceiveEnvironment for Pair<'_> {
         callback: HitCallback,
         receiver: u32,
         _other: u32,
-        _contact: &mut CollisionBox,
+        contact: &mut CollisionBox,
         stuck: bool,
     ) -> Result<()> {
         self.callbacks.push(callback);
         if receiver == 1 {
-            self.attacker.hit_notification(callback, stuck)?;
+            if self.object.is_none() {
+                self.attacker.hit_notification(callback, stuck)?;
+            }
         } else {
             self.target.hit_notification(callback, stuck)?;
         }
         match callback {
-            HitCallback::Attacker => {
-                let duration = self.attacker.runtime().resources.motions.attack.hit_integer;
-                self.attacker.runtime_mut().pause_for_hit(duration)?;
-            }
-            HitCallback::Target => self.target_hit(stuck)?,
+            HitCallback::Attacker => self.attacker_hit()?,
+            HitCallback::Target => self.target_hit(stuck, *contact)?,
             HitCallback::TargetAfter => self.target.runtime_mut().defense.super_armor = false,
             _ => {}
         }

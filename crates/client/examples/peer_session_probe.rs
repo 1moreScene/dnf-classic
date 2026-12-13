@@ -70,8 +70,8 @@ fn main() -> Result<()> {
             .context("details missing")?,
         0,
     )?;
-    replica.swordman.runtime.controlling = false;
-    replica.swordman.skill_environment.controlling = false;
+    replica.player.runtime.controlling = false;
+    replica.player.skill_environment.controlling = false;
     let origin = Instant::now();
     let mut registration = [None, None];
     while registration.iter().any(Option::is_none) {
@@ -151,14 +151,14 @@ fn main() -> Result<()> {
                     continue;
                 }
             }
-            let hp = owner.swordman.runtime.hp.value - 100;
-            let mp = owner.swordman.usage.mp.value - 40;
-            owner.swordman.runtime.request_hp(hp, true)?;
+            let hp = owner.player.runtime.hp.value - 100;
+            let mp = owner.player.usage.mp.value - 40;
+            owner.player.runtime.request_hp(hp, true)?;
             owner
-                .swordman
+                .player
                 .usage
                 .mp
-                .request(mp, true, &mut owner.swordman.skill_environment)?;
+                .request(mp, true, &mut owner.player.skill_environment)?;
             for packet in owner.drain_notifications() {
                 networks[0].broadcast(&packet, now)?;
             }
@@ -170,8 +170,8 @@ fn main() -> Result<()> {
         std::thread::sleep(Duration::from_millis(5));
     }
     ensure!(
-        replica.swordman.runtime.hp == owner.swordman.runtime.hp
-            && replica.swordman.usage.mp.value == owner.swordman.usage.mp.value,
+        replica.player.runtime.hp == owner.player.runtime.hp
+            && replica.player.usage.mp.value == owner.player.usage.mp.value,
         "remote state differs"
     );
     let before = replica.status().personal_value(0)?;

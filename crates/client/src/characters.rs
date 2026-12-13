@@ -1,4 +1,4 @@
-//! 选择角色与创建鬼剑士页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
+//! 选择角色与创建角色页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
 mod account;
 use crate::{
     assets::Assets,
@@ -44,7 +44,7 @@ pub enum Modal {
 }
 #[derive(Debug)]
 enum Request {
-    Create(String),
+    Create(u8, String),
     Delete(u8, String),
     Select(u8),
     EnterTown(dnf_protocol::town::AreaState),
@@ -83,19 +83,19 @@ pub struct Snapshot {
     pub character_session: Option<Vec<u8>>,
     pub scroll: usize,
     pub description_scroll: usize,
+    pub creation_job: u8,
     pub close_requested: bool,
 }
 
 pub struct CharacterFlow {
     pub state: Snapshot,
     network: Option<Network>,
-    description: Vec<String>,
+    descriptions: Vec<Vec<String>>,
     dirty: bool,
     error: Option<i32>,
     connection: Option<String>,
     account: String,
     names: dnf_pvf::names::NameRules,
-    swordman_name: String,
     town: Option<crate::town::TownScene>,
     town_assets_mounted: bool,
     game_ui: crate::game_ui::GameUi,
@@ -207,7 +207,7 @@ impl Network {
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
                 let result = match request {
-                    Request::Create(name) => client.create(0, &name).map(Response::Roster),
+                    Request::Create(job, name) => client.create(job, &name).map(Response::Roster),
                     Request::Delete(index, name) => {
                         client.delete(index, &name).map(Response::Roster)
                     }
@@ -276,26 +276,29 @@ impl CharacterFlow {
     pub fn new(assets: &mut Assets, font: &mut Font, connection: Option<String>) -> Result<Self> {
         assets.mount("character-resources.json")?;
         assets.mount("appearance-resources.json")?;
+        assets.mount("job-resources.json")?;
         assets.mount("character-dialog-resources.json")?;
         assets.mount("character-effects-resources.json")?;
         assets.load_chinese_numbered_strings()?;
-        let (_, swordman) = dnf_pvf::character::Document::for_job(&assets.pvf, 0)?;
-        let swordman_name = assets.script_text(&swordman.growtype_names[0])?;
         let strings = assets.chinese_strings("Strings/etc.txt")?;
         let jobs =
             dnf_pvf::appearance::job_descriptions(&assets.pvf.read("etc/jobexplanation.etc")?)?;
-        let reference = jobs.get(&0).context("swordman job description missing")?;
+
         let tables = dnf_pvf::appearance::numbered_paths(&assets.pvf.read("string.lst")?)?;
-        ensure!(
-            tables
-                .get(&reference.table)
-                .is_some_and(|path| path == "etc/etc.kor.str"),
-            "job description string table unsupported"
-        );
-        let raw = strings
-            .get(&reference.key)
-            .context("swordman explanation missing")?;
-        let description = layout::lines(font, raw, 269)?;
+        let mut descriptions = Vec::new();
+        for job in 0..=5 {
+            let reference = jobs.get(&job).context("job description missing")?;
+            ensure!(
+                tables
+                    .get(&reference.table)
+                    .is_some_and(|path| path == "etc/etc.kor.str"),
+                "job description string table unsupported"
+            );
+            let raw = strings
+                .get(&reference.key)
+                .context("job explanation missing")?;
+            descriptions.push(layout::lines(font, raw, 269)?);
+        }
         let names = dnf_pvf::names::NameRules::parse(
             &assets.pvf.read("etc/invalidname.etc")?,
             &assets.pvf.read("etc/slangname.etc")?,
@@ -315,16 +318,16 @@ impl CharacterFlow {
                 character_session: None,
                 scroll: 0,
                 description_scroll: 0,
+                creation_job: 0,
                 close_requested: false,
             },
             network: None,
             account: String::new(),
-            description,
+            descriptions,
             dirty: true,
             error: None,
             connection,
             names,
-            swordman_name,
             town: None,
             town_assets_mounted: false,
             game_ui: Default::default(),
@@ -499,12 +502,20 @@ impl CharacterFlow {
                     [position[0], position[1] + 40],
                     name_style,
                 )?;
+                let (_, document) =
+                    dnf_pvf::character::Document::for_job(&assets.pvf, character.job)?;
+                let name = assets.script_text(
+                    document
+                        .growtype_names
+                        .get(usize::from(character.grow_type()))
+                        .context("job name missing")?,
+                )?;
                 layout::styled_text(
                     scene,
                     assets,
                     font,
                     &format!("character-level-{logical}"),
-                    &self.swordman_name,
+                    &name,
                     [position[0], position[1] + 53],
                     name_style,
                 )?;
@@ -573,9 +584,11 @@ impl CharacterFlow {
         }
         Ok(())
     }
-    /// 还原鬼剑士立绘和能力介绍；鬼剑士保留正常四态，其余职业使用灰态并禁用。
+    /// 职业按钮按原页面顺序排列，图像和说明按实际职业号索引。
     fn creation(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
         scene.path = "character/create".into();
+        let job = i32::from(self.state.creation_job);
+        let description = &self.descriptions[usize::from(self.state.creation_job)];
         layout::image(
             scene,
             assets,
@@ -584,8 +597,8 @@ impl CharacterFlow {
             0,
             [0, 0],
         )?;
-        layout::image(scene, assets, "swordman-portrait", CREATE_IMAGE, 1, [0, 0])?;
-        layout::additive_image(scene, assets, "swordman-emblem", CREATE_IMAGE, 7, [0, 0])?;
+        layout::image(scene, assets, "job-portrait", CREATE_IMAGE, 1 + job, [0, 0])?;
+        layout::additive_image(scene, assets, "job-emblem", CREATE_IMAGE, 7 + job, [0, 0])?;
         layout::panel(
             scene,
             assets,
@@ -597,9 +610,9 @@ impl CharacterFlow {
         layout::image(
             scene,
             assets,
-            "swordman-abilities",
+            "job-abilities",
             CREATE_IMAGE,
-            37,
+            37 + job,
             [303, 110],
         )?;
         layout::image(
@@ -610,8 +623,7 @@ impl CharacterFlow {
             43,
             [299, 184],
         )?;
-        for (index, line) in self
-            .description
+        for (index, line) in description
             .iter()
             .skip(self.state.description_scroll)
             .take(11)
@@ -632,7 +644,7 @@ impl CharacterFlow {
             assets,
             "description-scroll",
             [575, 187, 8, 139],
-            self.description.len().saturating_sub(11) as u32,
+            description.len().saturating_sub(11) as u32,
             self.state.description_scroll as i32,
         )?;
         let create =
@@ -658,7 +670,7 @@ impl CharacterFlow {
                 )?,
                 assets,
             )?;
-            scene.set_disabled(id, job != 0)?;
+            scene.set_disabled(id, self.state.pending)?;
         }
         Ok(())
     }
@@ -861,7 +873,7 @@ impl CharacterFlow {
             return Ok(());
         }
         let request = match self.state.modal {
-            Some(Modal::Name) => Request::Create(name),
+            Some(Modal::Name) => Request::Create(self.state.creation_job, name),
             Some(Modal::Delete) => {
                 let index = self.state.selected.context("no selected character")?;
                 if self.state.characters[index].name != name {
@@ -941,6 +953,14 @@ impl CharacterFlow {
                 "back-login" => self.switch_form(scene, Page::Login)?,
                 "create-character" => {
                     self.state.page = Page::Create;
+                    self.state.creation_job = 0;
+                    self.state.description_scroll = 0;
+                    self.dirty = true;
+                }
+                name if name.starts_with("job-") && self.state.page == Page::Create => {
+                    let job = name[4..].parse::<u8>()?;
+                    ensure!(job <= 5, "invalid job button");
+                    self.state.creation_job = job;
                     self.state.description_scroll = 0;
                     self.dirty = true;
                 }
@@ -999,12 +1019,14 @@ impl CharacterFlow {
     ) -> Result<serde_json::Value> {
         let mut ui = serde_json::to_value(&self.game_ui)?;
         ui["status"] = serde_json::to_value(self.active.as_ref().map(|active| active.status()))?;
-        let active = self.active.as_ref().map(|active| serde_json::json!({
-            "status":active.status(), "network_identity":active.swordman.runtime.network_identity,
-            "movement_speed":active.swordman.runtime.resources.attributes.movement_speed,
-            "attack_speed":active.swordman.runtime.resources.attributes.attack_speed,
-            "cast_speed":active.swordman.runtime.resources.attributes.cast_speed,
-        }));
+        let active = self.active.as_ref().map(|active| {
+            serde_json::json!({
+                "status":active.status(), "network_identity":active.player.runtime.network_identity,
+                "movement_speed":active.player.runtime.resources.attributes.movement_speed,
+                "attack_speed":active.player.runtime.resources.attributes.attack_speed,
+                "cast_speed":active.player.runtime.resources.attributes.cast_speed,
+            })
+        });
         Ok(
             serde_json::json!({"flow":self.state,"town":self.town,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?}),
         )

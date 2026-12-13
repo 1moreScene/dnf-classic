@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_game::{
     character::{attributes::CharacterAttributes, hp::initial_hp},
     combat::{damage::DamageRules, mp::MpState},
-    jobs::swordman::runtime::SwordmanCharacter,
+    jobs::player::PlayerCharacter,
 };
 use dnf_protocol::{
     Character, peer,
@@ -14,7 +14,7 @@ use dnf_protocol::{
 /// 职业装载边界独立于 HUD；后续职业复用同一状态投影和正式会话生命周期。
 pub struct ActiveCharacter {
     pub actor_id: u16,
-    pub swordman: SwordmanCharacter,
+    pub player: PlayerCharacter,
     rules: DamageRules,
 }
 impl ActiveCharacter {
@@ -50,11 +50,11 @@ impl ActiveCharacter {
         stats_outdated: bool,
         now_ms: i32,
     ) -> Result<Self> {
-        ensure!(character.job == 0, "active job runtime is not implemented");
         let mut result = Self {
             actor_id: details.actor_id,
-            swordman: SwordmanCharacter::load_level(
+            player: PlayerCharacter::load_job(
                 archive,
+                character.job,
                 [0.; 3],
                 0,
                 now_ms,
@@ -68,17 +68,16 @@ impl ActiveCharacter {
                 details.stats.raw.get(82) == Some(&100),
                 "unsupported stamina modifier"
             );
-            result.swordman.install_skills(archive, &details.skills)?;
+            result.player.install_skills(archive, &details.skills)?;
         } else {
             result.install_details(archive, character, details)?;
         }
         // 原 51F090 安装对象类型与 UID；4DF48B..4DF4A2 使用 0x111，频道角色 UID 沿用详细通知身份。
-        result.swordman.runtime.network_identity = Some([0x111, details.actor_id]);
-        result.swordman.skill_environment.network_identity =
-            result.swordman.runtime.network_identity;
-        result.swordman.runtime.hp = initial_hp(&result.swordman.runtime.attributes)?;
-        result.swordman.usage.mp =
-            MpState::initialized(result.swordman.runtime.attributes.integer("[mp max]")?);
+        result.player.runtime.network_identity = Some([0x111, details.actor_id]);
+        result.player.skill_environment.network_identity = result.player.runtime.network_identity;
+        result.player.runtime.hp = initial_hp(&result.player.runtime.attributes)?;
+        result.player.usage.mp =
+            MpState::initialized(result.player.runtime.attributes.integer("[mp max]")?);
         Ok(result)
     }
     /// USERINFO1 重算公共消费者；不重建执行器、恢复计时器、死亡标记或当前 HP/MP。
@@ -99,10 +98,10 @@ impl ActiveCharacter {
             character.grow_type(),
             &details.stats.raw,
         )?;
-        self.swordman.install_skills(archive, &details.skills)?;
-        self.swordman.runtime.level = attributes.level;
-        self.swordman.runtime.attributes = attributes;
-        self.swordman.refresh_attributes()
+        self.player.install_skills(archive, &details.skills)?;
+        self.player.runtime.level = attributes.level;
+        self.player.runtime.attributes = attributes;
+        self.player.refresh_attributes()
     }
     /// 两类成长通知都比较等级和转职，重复身份通知不能覆盖已安装的服务器数值。
     pub fn sync_growth(
@@ -114,10 +113,9 @@ impl ActiveCharacter {
         data.apply_growth(character)?;
         let level = character.level.try_into()?;
         let growth = character.grow_type();
-        let current = &self.swordman.runtime.attributes;
+        let current = &self.player.runtime.attributes;
         if (current.level, current.grow_type) != (level, growth) {
-            self.swordman
-                .recalculate_attributes(archive, level, growth)?;
+            self.player.recalculate_attributes(archive, level, growth)?;
         }
         Ok(())
     }
@@ -125,38 +123,38 @@ impl ActiveCharacter {
     pub fn status(&self) -> PlayerStatus<'_> {
         PlayerStatus {
             actor_id: self.actor_id,
-            attributes: &self.swordman.runtime.attributes,
-            hp: &self.swordman.runtime.hp,
-            mp: &self.swordman.usage.mp,
+            attributes: &self.player.runtime.attributes,
+            hp: &self.player.runtime.hp,
+            mp: &self.player.usage.mp,
             rules: &self.rules,
         }
     }
     /// 原公共状态帧独立于城镇虚拟角色的运动与绘制；仅数值变化要求重建界面。
     pub fn update(&mut self, now_ms: i32) -> Result<bool> {
-        let before = (self.swordman.runtime.hp, self.swordman.usage.mp.value);
-        self.swordman.runtime.update_status(
+        let before = (self.player.runtime.hp, self.player.usage.mp.value);
+        self.player.runtime.update_status(
             now_ms,
-            &mut self.swordman.usage.mp,
-            &mut self.swordman.skill_environment,
+            &mut self.player.usage.mp,
+            &mut self.player.skill_environment,
         )?;
-        Ok(before != (self.swordman.runtime.hp, self.swordman.usage.mp.value))
+        Ok(before != (self.player.runtime.hp, self.player.usage.mp.value))
     }
     /// 对等通知按完整对象身份进入已有公共消费者；未知对象不污染本机数值。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
             peer::SET_HP => {
                 let packet = peer::HpPacket::decode_body(body)?;
-                if self.swordman.runtime.network_identity != Some(packet.identity) {
+                if self.player.runtime.network_identity != Some(packet.identity) {
                     return Ok(false);
                 }
-                self.swordman.runtime.receive_hp(&packet)?;
+                self.player.runtime.receive_hp(&packet)?;
             }
             peer::SET_MP => {
                 let packet = peer::MpPacket::decode_body(body)?;
-                if self.swordman.runtime.network_identity != Some(packet.identity) {
+                if self.player.runtime.network_identity != Some(packet.identity) {
                     return Ok(false);
                 }
-                self.swordman.receive_mp(&packet)?;
+                self.player.receive_mp(&packet)?;
             }
             _ => return Ok(false),
         }
@@ -166,7 +164,7 @@ impl ActiveCharacter {
     pub fn drain_notifications(&mut self) -> Vec<dnf_protocol::nudp::PeerMessage> {
         use dnf_game::character::{hp::HpOutput, player_skill_environment::PlayerSkillOutput};
         let mut packets = Vec::new();
-        for output in self.swordman.runtime.hp_outputs.drain(..) {
+        for output in self.player.runtime.hp_outputs.drain(..) {
             if let HpOutput::Synchronize(packet) = output {
                 packets.push(dnf_protocol::nudp::PeerMessage {
                     kind: 1,
@@ -175,7 +173,7 @@ impl ActiveCharacter {
                 });
             }
         }
-        for output in self.swordman.skill_environment.outputs.drain(..) {
+        for output in self.player.skill_environment.outputs.drain(..) {
             if let PlayerSkillOutput::Mp(packet) = output {
                 packets.push(dnf_protocol::nudp::PeerMessage {
                     kind: 1,

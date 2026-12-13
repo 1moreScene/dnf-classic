@@ -28,6 +28,7 @@ pub enum ActionMotion {
     Damage2,
     DamageDown,
     Overturn,
+    Extra,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
@@ -139,7 +140,7 @@ pub trait ActionEntryEnvironment: MovementEnvironment {
 }
 impl CommonActionState {
     /// 原零轴参数，各开关也清零，不复用上一动作的输入或减速设置。
-    fn zero_axes(
+    pub(crate) fn zero_axes(
         movement: &mut MovementControlState,
         physics: &mut PhysicsControlState,
     ) -> Result<()> {

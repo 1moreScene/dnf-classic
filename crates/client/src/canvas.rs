@@ -205,6 +205,17 @@ impl Canvas {
 
     /// 按逻辑画布原点缩放、翻转及旋转裁剪图像，迭代范围限制在目标画布内。
     pub fn sprite_styled(&mut self, sprite: &Sprite, position: [i32; 2], style: SpriteStyle) {
+        self.sprite_anchored(sprite, position, [0; 2], style);
+    }
+
+    /// AD5DED..AD5EA7 以负帧位置作为旋转和缩放中心。先合并裁剪偏移，再绕 ANI 锚点变换。
+    pub fn sprite_anchored(
+        &mut self,
+        sprite: &Sprite,
+        position: [i32; 2],
+        offset: [i32; 2],
+        style: SpriteStyle,
+    ) {
         if sprite.pixels.is_empty()
             || style.scale.contains(&0.0)
             || !style.scale.iter().all(|v| v.is_finite())
@@ -213,12 +224,18 @@ impl Canvas {
             return;
         }
         if style.scale == [1.0; 2] && style.rotation == 0.0 && style.flip == 0 {
-            self.sprite_untransformed(sprite, position, style);
+            self.sprite_untransformed(
+                sprite,
+                std::array::from_fn(|i| position[i].saturating_add(offset[i])),
+                style,
+            );
             return;
         }
         let [x, y] = position;
         let [sx, sy] = style.scale.map(f64::from);
-        let angle = f64::from(style.rotation).to_radians();
+        // 54A6E2、54A6F9 使用 π 和 π/2，B96144 在构造屏幕旋转矩阵前取负。
+        let angle = -f64::from(style.rotation);
+        let [ox, oy] = offset.map(f64::from);
         let (sin, cos) = angle.sin_cos();
         let (flip_x, flip_y) = (matches!(style.flip, 1 | 3), matches!(style.flip, 2 | 3));
         let (l, t) = (f64::from(sprite.trim[0]), f64::from(sprite.trim[1]));
@@ -239,6 +256,7 @@ impl Canvas {
             } else {
                 py
             };
+            let (px, py) = (px + ox, py + oy);
             (
                 f64::from(x) + px * sx * cos - py * sy * sin,
                 f64::from(y) + px * sx * sin + py * sy * cos,
@@ -274,7 +292,10 @@ impl Canvas {
                     xx as f64 + 0.5 - f64::from(x),
                     yy as f64 + 0.5 - f64::from(y),
                 );
-                let (mut px, mut py) = ((dx * cos + dy * sin) / sx, (-dx * sin + dy * cos) / sy);
+                let (mut px, mut py) = (
+                    (dx * cos + dy * sin) / sx - ox,
+                    (-dx * sin + dy * cos) / sy - oy,
+                );
                 if flip_x {
                     px = f64::from(sprite.canvas[0]) - px;
                 }

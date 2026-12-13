@@ -1,4 +1,4 @@
-//! 全量二进制 ANI 的统计与结构摘要，不隐藏读取失败的条目。
+//! 文本及二进制 ANI 的统计与结构摘要，不隐藏读取失败的条目。
 use anyhow::{Result, ensure};
 use dnf_pvf::ani::{Animation, Parameter};
 use serde::Serialize;
@@ -36,7 +36,7 @@ pub struct Issue {
 }
 
 impl AniReport {
-    /// 解析一个条目并验证重编码，失败只记录格式诊断，不计入已解析数量。
+    /// 两种格式共用结构统计，仅对二进制校验逐字节重编码。
     pub fn record(&mut self, path: &str, raw: &[u8]) -> Result<bool> {
         self.files += 1;
         let animation = match Animation::parse(raw) {
@@ -50,10 +50,12 @@ impl AniReport {
                 return Ok(false);
             }
         };
-        ensure!(
-            animation.to_bytes()? == raw,
-            "ANI re-encoding differs from source: {path}"
-        );
+        if animation.text_encoding.is_none() {
+            ensure!(
+                animation.to_bytes()? == raw,
+                "ANI re-encoding differs from source: {path}"
+            );
+        }
         self.parsed_files += 1;
         self.frames += animation.frames.len();
         let canonical = serde_json::to_vec(&serde_json::to_value(&animation)?)?;

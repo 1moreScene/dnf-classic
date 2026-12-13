@@ -34,7 +34,7 @@ pub struct Frame {
     pub flag: Option<i16>,
     pub sound: Option<String>,
     pub loop_start: bool,
-    pub loop_end: Option<i16>,
+    pub loop_end: Option<i32>,
     pub loop_target: Option<usize>,
 }
 #[derive(Clone, Debug)]
@@ -81,10 +81,9 @@ impl Clip {
                     .text
                     .clone()
                     .context("ANI image path not decodable")?;
-                Some((
-                    path,
-                    i32::from(frame.image_frame.context("ANI frame index missing")?),
-                ))
+                // ADBCE9 跳过空路径，即使文件中有路径索引与图像帧号。
+                let number = frame.image_frame.context("ANI frame index missing")?;
+                (!path.is_empty()).then_some((path, number))
             } else {
                 None
             };
@@ -119,7 +118,10 @@ impl Clip {
                         visual.effect_rgb = *rgb;
                     }
                     (12, Value::Int(v)) => visual.delay = (*v).max(0) as u64,
-                    (16, Value::String(v)) => {
+                    // ADC027 对零长声音直接跳过，保留前一条声明。
+                    (16, Value::String(v))
+                        if !v.bytes.is_empty() || source.text_encoding.is_some() =>
+                    {
                         visual.sound = Some(v.text.clone().context("ANI sound path not decodable")?)
                     }
                     (23, Value::Int(v)) => visual.flag = Some(*v as i16),
@@ -128,8 +130,8 @@ impl Clip {
                         visual.loop_start = true;
                         local_start = Some(frames.len());
                     }
-                    (26, Value::Short(v)) => {
-                        visual.loop_end = Some(*v);
+                    (26, _) => {
+                        visual.loop_end = Some(p.loop_repetitions()?);
                         visual.loop_target = local_start.take();
                     }
                     (27, Value::Clip(v)) => visual.clip = Some(*v),
@@ -226,10 +228,11 @@ impl Player {
                 break;
             }
             self.within -= frame.delay;
-            if let Some(target) = frame.loop_target {
+            // 与游戏时钟相同，重复选择当前帧不会重新进入该帧或再次消耗延迟。
+            if let Some(target) = frame.loop_target.filter(|&i| i != self.state.frame) {
                 if self.local_end != Some(self.state.frame) {
                     self.local_end = Some(self.state.frame);
-                    self.loop_count = i32::from(frame.loop_end.unwrap_or(0)).max(0);
+                    self.loop_count = frame.loop_end.unwrap_or(0).max(0);
                 }
                 let duration = self.clip.frames[target..=self.state.frame]
                     .iter()

@@ -63,8 +63,16 @@ pub fn add_rest(
 pub struct AppearanceMotion {
     pub caption_height: i32,
     pub layers: Vec<String>,
+    body_layer: usize,
 }
 impl AppearanceMotion {
+    /// 主体碰撞由 CHR 动画持有，只给装备层安装附加碰撞。
+    pub fn additional_layers(&self) -> impl Iterator<Item = &String> {
+        self.layers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, path)| (i != self.body_layer).then_some(path))
+    }
     /// 原 4B13E0→AD89C0 的窗口预览固定绘制 Waiting 第零帧，使用职业原偏移与公共裁剪。
     pub fn add_preview_rect(
         scene: &mut Scene,
@@ -139,7 +147,8 @@ impl AppearanceMotion {
             .context("character skin missing")?;
         let skin_path =
             assets.equipment_path(if skin.look != 0 { skin.look } else { skin.item })?;
-        let skin_config = EquipmentAppearance::parse(&assets.pvf.read(&skin_path)?)?;
+        let skin_config =
+            EquipmentAppearance::for_job(&assets.pvf.read(&skin_path)?, character.job)?;
         // AD9230 在负层之后绘制主体，再遍历非负附加层；主体不添加层偏移。
         let timing_path =
             dnf_pvf::character::resolve_path(&chr, motion)?.context("CHR rest motion empty")?;
@@ -168,7 +177,7 @@ impl AppearanceMotion {
                 continue;
             }
             let path = assets.equipment_path(if item.look != 0 { item.look } else { item.item })?;
-            let config = EquipmentAppearance::parse(&assets.pvf.read(&path)?)?;
+            let config = EquipmentAppearance::for_job(&assets.pvf.read(&path)?, character.job)?;
             let folder = path
                 .rsplit_once('/')
                 .context("equipment directory missing")?
@@ -188,6 +197,8 @@ impl AppearanceMotion {
             }
         }
         layers.sort_by_key(|layer| layer.0);
+        // 主体最先插入，稳定排序后位于所有负层之后、所有同优先级的装备之前。
+        let body_layer = layers.partition_point(|layer| layer.0 < 0);
         let mut paths = Vec::new();
         for (_, path, variation) in layers {
             let path = assets.varied_animation(&normalize(&path), variation, &timing_path)?;
@@ -195,6 +206,7 @@ impl AppearanceMotion {
         }
         Ok(Self {
             caption_height: height,
+            body_layer,
             layers: paths,
         })
     }

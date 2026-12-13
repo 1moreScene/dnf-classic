@@ -46,7 +46,7 @@ class CharacterComparisonTests(unittest.TestCase):
         name=create+[dict(type='click',control='confirm-job')]
         modal,_=self.render('modal',name)
         self.assertFalse(modal['ui']['states'][modal['control_names'].index('job-0')]['disabled'])
-        self.assertTrue(all(modal['ui']['states'][modal['control_names'].index(f'job-{job}')]['disabled'] for job in [1,2,3,4,5]))
+        self.assertTrue(all(not modal['ui']['states'][modal['control_names'].index(f'job-{job}')]['disabled'] for job in [1,2,3,4,5]))
         blocked,_=self.render('blocked',name+[dict(type='click',control='back')])
         self.assertEqual(blocked['flow']['page'],'create')
         self.assertEqual(blocked['flow']['modal']['type'],'name')

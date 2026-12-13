@@ -35,6 +35,8 @@ enum Operation {
 struct Case {
     path: String,
     game_clock: bool,
+    #[serde(default)]
+    visible: bool,
     pvf_path: Option<String>,
     operations: Vec<Operation>,
 }
@@ -64,8 +66,8 @@ fn main() -> Result<()> {
         };
         let mut scene = Scene::from_document("animation-lifecycle", document, &mut assets)?;
         let id = scene.find("actor-body")?;
-        // 隐藏只省略像素读取，时间轴、公共接口与资源所有权仍使用生产路径。
-        scene.set_visible(id, false)?;
+        // 普通 UI 动画在首次可见绘制时启动，游戏时钟可在隐藏时推进。
+        scene.set_visible(id, case.visible)?;
         if case.game_clock {
             scene.use_game_animation(id, &mut assets, true)?;
         }

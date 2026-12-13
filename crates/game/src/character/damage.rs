@@ -34,6 +34,8 @@ pub struct DamageRuntime {
     pub kind: i32,
     pub max_height: i32,
     pub horizontal_speed: i32,
+    /// 4CA6BB 记录本次倒地入口横坐标，首次有效撞墙后清除。
+    pub impact_start_x: Option<i32>,
     pub saved_lift: i32,
     pub saved_push: i32,
     pub knockback_motion: i32,
@@ -52,6 +54,7 @@ impl DamageRuntime {
             kind: 0,
             max_height: 0,
             horizontal_speed: 0,
+            impact_start_x: None,
             saved_lift: 0,
             saved_push: 0,
             knockback_motion: 0,
@@ -358,6 +361,7 @@ impl CharacterRuntime {
             );
             self.damage.kind = args[2];
             self.damage.max_height = 0;
+            self.damage.impact_start_x = Some(self.position()[0]);
             let landed = old == CharacterState::Damage
                 && self.position()[2] == 0
                 && (matches!(old_kind, 2 | 3) || args[1] > old_phase.native_code());
@@ -441,7 +445,11 @@ impl CharacterRuntime {
                 _ => None,
             };
             if landed {
-                self.resources.emit_landing_effect()?;
+                self.resources
+                    .outputs
+                    .push(super::runtime_resources::ActionOutput::DamageLanding(
+                        self.action.damage_phase,
+                    ));
             }
         }
         if let Some(frame) = seek {
@@ -495,6 +503,19 @@ impl CharacterRuntime {
             if hold != end && frame.is_some_and(|motion| motion.frame == hold) {
                 self.resources.motions.seek_frame(hold + 1, now)?;
             }
+        }
+        // 4CC756..4CC7D5 仅浮空第一段检查横轴阻挡。保留有符号速度给 4CC8C5 的着地请求。
+        if phase == DamagePhase::Impact
+            && self.horizontal_motion == AxisMotionState::Blocked
+            && self
+                .damage
+                .impact_start_x
+                .is_some_and(|x| x != self.position()[0])
+        {
+            self.damage.horizontal_speed /= -5;
+            self.physics
+                .set_velocity(0, self.damage.horizontal_speed as f32)?;
+            self.damage.impact_start_x = None;
         }
         if self.controlling && self.movement.pause_kind == PauseKind::None {
             if self.request_dead_after_landing() {
