@@ -67,6 +67,11 @@ fn wave(raw: &[u8]) -> Result<Arc<[f32]>> {
             b"data" => pcm = Some(body),
             _ => {}
         }
+        // 原包 ft_upper1.wav 的奇数长度 data 后紧接未对齐的 LIST。
+        // 两个必要块都已完整校验时结束，不把尾部元数据当作音频再解析。
+        if format.is_some() && pcm.is_some() {
+            break;
+        }
         pos = end.saturating_add(len % 2);
     }
     let fmt = format.context("WAV fmt missing")?;
@@ -108,8 +113,35 @@ fn millis(node: &BytesStart<'_>, key: &str) -> Result<i32> {
 
 /// 按需解码短样本。音乐仅保存压缩正文，同一个 FILE 可由多个标签引用。
 pub(super) fn load(root: &Path) -> Result<Database> {
-    let manifest: serde_json::Value =
+    let mut manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
+    for name in [
+        "combat-audio.json",
+        "dungeon-audio.json",
+        "quickslot-audio.json",
+    ] {
+        let extra = root.join(name);
+        if !extra.try_exists()? {
+            continue;
+        }
+        let additional: serde_json::Value = serde_json::from_slice(&fs::read(extra)?)?;
+        ensure!(
+            additional["database"] == manifest["database"],
+            "audio database differs"
+        );
+        for key in ["tags", "packages", "music"] {
+            manifest[key]
+                .as_array_mut()
+                .context("invalid audio manifest")?
+                .extend(
+                    additional[key]
+                        .as_array()
+                        .context("invalid additional audio manifest")?
+                        .iter()
+                        .cloned(),
+                );
+        }
+    }
     let xml = checked(root, &manifest["database"], "path")?;
     let selected: HashSet<String> = serde_json::from_value(manifest["tags"].clone())?;
     let mut samples = HashMap::new();
@@ -126,7 +158,13 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         for i in 0..pack.entries().len() {
             let path = normalize(&pack.entries()[i].path);
             ensure!(
-                samples.insert(path, wave(&pack.read_entry(i)?)?).is_none(),
+                samples
+                    .insert(
+                        path.clone(),
+                        wave(&pack.read_entry(i)?)
+                            .with_context(|| format!("invalid WAV {path}"))?
+                    )
+                    .is_none(),
                 "duplicate WAV"
             );
         }

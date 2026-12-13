@@ -6,12 +6,16 @@ use aes::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 pub mod account;
+mod channel_rtt;
+pub mod dungeon;
 pub mod inventory;
 pub mod nudp;
+pub mod party;
 pub mod peer;
 mod peer_mtu;
 pub mod peer_network;
 pub mod player;
+pub mod skill;
 pub mod tls;
 pub mod town;
 use std::{
@@ -516,6 +520,19 @@ impl Client {
     }
     /// 等待指定响应，绝对截止时间限制通知流造成的无限等待。
     fn wait(&mut self, kind: u8, opcode: u16) -> Result<Frame> {
+        self.wait_matching(kind, opcode, |_| Ok(true))
+    }
+    /// 在同一个响应截止时间内跳过他人的同号通知，仍按收包顺序保留异步帧。
+    fn wait_matching(
+        &mut self,
+        kind: u8,
+        opcode: u16,
+        matches: impl Fn(&Frame) -> Result<bool>,
+    ) -> Result<Frame> {
+        self.wait_until(|frame| Ok(frame.kind == kind && frame.opcode == opcode && matches(frame)?))
+    }
+    /// 同步请求共享拆帧、异步通知队列和绝对截止时间，允许成功通知与失败应答使用不同编号。
+    fn wait_until(&mut self, mut matches: impl FnMut(&Frame) -> Result<bool>) -> Result<Frame> {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         for _ in 0..1024 {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
@@ -534,7 +551,7 @@ impl Client {
                 self.input.extend_from_slice(&bytes[..count]);
             };
             self.receive_notification(&frame)?;
-            if frame.kind == kind && frame.opcode == opcode {
+            if matches(&frame)? {
                 return Ok(frame);
             }
         }
@@ -591,7 +608,7 @@ impl Client {
             direction: expected.direction,
             speed: 0,
         })?;
-        self.confirm_area(expected)
+        self.confirm_area(expected, true)
     }
     /// Handle_SET_USER_AREA 以两个零字节确认，随后仍须收到本人及区域列表。
     pub fn change_area(&mut self, expected: &town::AreaState) -> Result<town::AreaState> {
@@ -604,7 +621,7 @@ impl Client {
             }
             .into());
         }
-        self.confirm_area(expected)
+        self.confirm_area(expected, false)
     }
     /// 无参 START_GAME 成功后由通知 27 确认切换。保留单人通知的字段边界。
     pub fn start_game(&mut self) -> Result<()> {
@@ -622,33 +639,31 @@ impl Client {
         r.finish()
     }
     /// 入场和过门等待同一组区域通知，不能只凭命令应答换图。
-    fn confirm_area(&mut self, expected: &town::AreaState) -> Result<town::AreaState> {
-        let state = town::AreaState::parse(&self.wait(0, town::USER_AREA)?.body)?;
+    fn confirm_area(
+        &mut self,
+        expected: &town::AreaState,
+        login_gate: bool,
+    ) -> Result<town::AreaState> {
+        let own = self.wait_matching(0, town::USER_AREA, |frame| {
+            Ok(town::AreaState::parse(&frame.body)?.actor_id == expected.actor_id)
+        })?;
+        let state = town::AreaState::parse(&own.body)?;
         ensure!(&state == expected, "server town entry differs");
         let frame = self.wait(0, town::AREA_USERS)?;
-        let mut r = Reader::new(&frame.body);
+        let others = town::area_users(&frame.body, &state)?;
         ensure!(
-            r.u8()? == state.town && r.u8()? == state.area,
-            "area users town differs"
+            !login_gate || others.is_empty(),
+            "login gate contains other players"
         );
-        let count = r.u16()?;
-        ensure!(
-            count == 1,
-            "scene-only private area contains unexpected peers"
-        );
-        ensure!(
-            r.u16()? == state.actor_id
-                && [r.u16()?, r.u16()?] == state.position
-                && r.u8()? == state.direction
-                && r.u8()? == 3,
-            "area users identity differs"
-        );
-        r.finish()?;
         // 区域确认不能替代本机 USERINFO1；旧服务缺失角色数据时交由网络层断开并显示原连接消息。
         ensure!(
             self.player_data.local_details().is_some(),
             "town entry is missing local character details (USERINFO subtype 1) for actor {}; update and restart the connected server",
             state.actor_id
+        );
+        ensure!(
+            self.player_data.skill_info.is_some(),
+            "town entry is missing SKILL_INFO (notification 19); update and restart the connected server"
         );
         Ok(state)
     }

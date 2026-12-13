@@ -1,0 +1,249 @@
+//! 活动角色的取消残影和霸体绘制。时间取所属对象，绘制参数不回写主体 ANI。
+use super::{
+    action_entry::ActionMotion, motion_player::BodyMotion, runtime::CharacterRuntime,
+    state::CharacterState,
+};
+use crate::{
+    animation::{AnimationClip, CNRDAnimation},
+    numeric::truncate_i32,
+    particle_scene::{GraphicSource, ParticleScene},
+    random::interpolate_range,
+    skill::SkillType,
+};
+use anyhow::Result;
+use dnf_pvf::Archive;
+use std::sync::Arc;
+
+pub const ARMOR_DAMAGE: &str = "common/commoneffect/animation/superarmordamage.ani";
+const ARMOR_PARTICLE: &str = "common/commoneffect/particle/superarmor_damage_particle.ptl";
+const CANCEL_MS: i32 = 600;
+const ARMOR_DAMAGE_MS: i32 = 600;
+const ARMOR_ENTRY_MS: i32 = 200;
+
+/// 同一 PVF 的受击资源只解析一次，实例各自持有播放时钟。
+pub struct ArmorResources {
+    light: Arc<AnimationClip>,
+    particle: Arc<GraphicSource>,
+}
+impl ArmorResources {
+    /// 4C23DC、4C243D 分别给出闪光和粒子声明。
+    pub fn load(archive: &Archive, light: Arc<AnimationClip>) -> Result<Self> {
+        Ok(Self {
+            light,
+            particle: GraphicSource::load(archive, ARMOR_PARTICLE)?,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CancelEffect {
+    started: i32,
+    frame: Option<(BodyMotion, usize)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CancelFrame {
+    pub motion: BodyMotion,
+    pub frame: usize,
+    pub scale: f32,
+    pub brightness: u8,
+    pub alpha: u8,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct ArmorFrame {
+    pub scale_delta: f32,
+    pub color: [u8; 3],
+    /// 命中期间改用一个偏移，其他时间画中心以外八个位置。
+    pub hit_offset: Option<[i32; 2]>,
+}
+
+#[derive(Default)]
+pub struct ActionEffects {
+    cancel: Option<CancelEffect>,
+    cancel_draw_started: Option<i32>,
+    previous_armor: bool,
+    armor_entry: Option<i32>,
+    damage_started: Option<i32>,
+    pending_damage: Option<(i32, [i32; 3])>,
+    resources: Option<Arc<ArmorResources>>,
+    height: i32,
+    pub light: Option<CNRDAnimation>,
+    pub armor: Option<ArmorFrame>,
+}
+
+impl CharacterRuntime {
+    /// 4BAF30 的普通主体门。防御查询返回一并不触发描边，受击、倒地及翻身动画也不画持续描边。
+    pub fn shows_super_armor(&self) -> bool {
+        let motions = &self.resources.motions;
+        !self.hp.dead
+            && (motions.frame_damage_type() == 1 || motions.damage_type() == 1)
+            && motions.current().is_some_and(|(motion, _)| {
+                !matches!(
+                    motion.action,
+                    ActionMotion::Damage1
+                        | ActionMotion::Damage2
+                        | ActionMotion::DamageDown
+                        | ActionMotion::Overturn
+                )
+            })
+    }
+}
+
+impl ActionEffects {
+    /// 4CBE14..4CBE42 用 Waiting 主体首帧上沿作高度，粒子不依赖装备外框。
+    pub fn prepare(&mut self, resources: Arc<ArmorResources>, height: i32) {
+        self.resources = Some(resources);
+        self.height = height;
+    }
+
+    /// 4E9E79 → 4DD2F0。仅接收成功的主动技能，状态切换之前保存原主体帧号。
+    pub fn receive_skill(&mut self, actor: &CharacterRuntime, kind: SkillType) {
+        if actor.action.state != CharacterState::NormalAttack || kind != SkillType::Active {
+            return;
+        }
+        let now = actor.elapsed_ms();
+        if self
+            .cancel
+            .is_some_and(|e| now.wrapping_sub(e.started) < CANCEL_MS)
+        {
+            return;
+        }
+        self.cancel = Some(CancelEffect {
+            started: now,
+            frame: actor
+                .resources
+                .motions
+                .current()
+                .and_then(|(key, clock)| Some((key, clock.frame?))),
+        });
+    }
+
+    /// 4DCF60 模式一。原帧缩放被临时替换，透明度比重入门更早归零。
+    pub fn cancel_frame(&self, now: i32) -> Option<CancelFrame> {
+        let effect = self.cancel?;
+        let (motion, frame) = effect.frame?;
+        let elapsed = now.wrapping_sub(self.cancel_draw_started?);
+        if now.wrapping_sub(effect.started) >= CANCEL_MS || elapsed as u32 > CANCEL_MS as u32 {
+            return None;
+        }
+        Some(CancelFrame {
+            motion,
+            frame,
+            scale: interpolate_range(1.2, 1., elapsed, CANCEL_MS) as f32,
+            brightness: truncate_i32(interpolate_range(255., 128., elapsed, CANCEL_MS)) as u8,
+            alpha: truncate_i32(interpolate_range(255., 0., elapsed, CANCEL_MS * 3 / 4)) as u8,
+        })
+    }
+
+    /// 4C238D 位于 STUCK 和普通结算汇合之后。计时期间不重启、不重复生成。
+    pub fn receive_hit(&mut self, actor: &CharacterRuntime) {
+        let now = actor.elapsed_ms();
+        if self
+            .damage_started
+            .is_some_and(|t| now.wrapping_sub(t) < ARMOR_DAMAGE_MS)
+            || !actor.shows_super_armor()
+        {
+            return;
+        }
+        self.damage_started = Some(now);
+        let mut position = actor.position();
+        position[2] = position[2].wrapping_add(self.height / 2);
+        self.pending_damage = Some((actor.resources.now_ms, position));
+    }
+
+    /// 按场景帧推进，而非在每次重绘或采样时重复耗用时钟、随机数和发射请求。
+    pub fn advance(
+        &mut self,
+        actor: &mut CharacterRuntime,
+        particles: &mut ParticleScene,
+    ) -> Result<()> {
+        let now = actor.elapsed_ms();
+        let time = actor.resources.now_ms;
+        if let Some(effect) = self.cancel {
+            if now.wrapping_sub(effect.started) >= CANCEL_MS {
+                self.cancel = None;
+            } else if effect.frame.is_some() {
+                // 4E6B88 只清除重入标记。下一次 4DCF60 才检查旧的 +2F90，超时先归零。
+                if let Some(start) = self.cancel_draw_started {
+                    if now.wrapping_sub(start) as u32 > CANCEL_MS as u32 {
+                        self.cancel_draw_started = None;
+                    }
+                } else if now != 0 {
+                    self.cancel_draw_started = Some(now);
+                }
+            }
+        }
+        // 延迟一帧消费时仍以实际命中时刻为原点，避免长帧后重播已经消失的闪光。
+        if let Some((at, position)) = self.pending_damage.take()
+            && let Some(resources) = &self.resources
+        {
+            self.light = Some(CNRDAnimation::new(resources.light.clone(), at)?);
+            particles.emit_burst(&resources.particle, position, at)?;
+        }
+        if let Some(light) = &mut self.light {
+            light.advance(time)?;
+            if light.finished {
+                self.light = None;
+            }
+        }
+        if self
+            .damage_started
+            .is_some_and(|start| now.wrapping_sub(start) >= ARMOR_DAMAGE_MS)
+        {
+            self.damage_started = None;
+            self.light = None;
+        }
+        self.armor = self.armor_frame(actor, now);
+        Ok(())
+    }
+
+    /// 4BC3A0。只有 ANI 类别从非一变成一才放大，运行时覆盖只参与持续显示门。
+    fn armor_frame(&mut self, actor: &mut CharacterRuntime, now: i32) -> Option<ArmorFrame> {
+        let declared = actor.resources.motions.frame_damage_type() == 1;
+        if declared && !self.previous_armor && self.armor_entry.is_none() && now != 0 {
+            self.armor_entry = Some(now);
+        }
+        self.previous_armor = declared;
+        if self.armor_entry.is_none() && !actor.shows_super_armor() {
+            return None;
+        }
+        let mut scale_delta = 0.;
+        if let Some(start) = self.armor_entry {
+            let age = now.wrapping_sub(start);
+            scale_delta = interpolate_range(1.5, 1., age, ARMOR_ENTRY_MS) as f32 - 1.;
+            if age > ARMOR_ENTRY_MS {
+                self.armor_entry = None;
+            }
+        }
+        let (color, hit_offset) = if self.damage_started.is_some() {
+            // 4BC66B 两次取样，水平居中时竖直方向只能取两端。
+            let x = (actor.damage.random_value() % 3) as i32 - 1;
+            let next = actor.damage.random_value();
+            let y = if x == 0 {
+                (next % 2 * 2) as i32
+            } else {
+                (next % 3) as i32
+            } - 1;
+            let color = if (actor.damage.clock)() & 1 == 0 {
+                [255; 3]
+            } else {
+                [255, 0, 0]
+            };
+            (color, Some([5 * x, 5 * y]))
+        } else {
+            // 4A2510 在两个半周期上分别插值，4BC78C 将负绿色分量钳至零。
+            let phase = now % 500;
+            let green = if phase < 250 {
+                interpolate_range(-100., 200., phase, 250)
+            } else {
+                interpolate_range(200., -100., phase - 250, 250)
+            };
+            ([255, truncate_i32(green).max(0) as u8, 0], None)
+        };
+        Some(ArmorFrame {
+            scale_delta,
+            color,
+            hit_offset,
+        })
+    }
+}

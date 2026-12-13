@@ -94,6 +94,31 @@ pub struct CNRDVirtualCharacter {
     pub previous_position: [i32; 2],
 }
 impl CNRDVirtualCharacter {
+    /// 42973B..429793 的列表行只初始化坐标与朝向。521C80 忽略纵向值，保留构造时的朝右。
+    pub fn from_area_user(position: [i32; 2], direction: u8) -> Result<Self> {
+        let facing = match direction {
+            6 | 9 | 3 | 8 | 2 => MovementDirection::Right,
+            _ => MovementDirection::Left,
+        };
+        Self::entered(position, facing)
+    }
+
+    /// 429324..429344 单人入场先定位，再以速度字零走原位置接收入口。
+    pub fn from_user_area(position: [i32; 2], direction: u8) -> Result<Self> {
+        let mut player = Self::entered(position, MovementDirection::Right)?;
+        player.receive_position(position, direction, 0)?;
+        Ok(player)
+    }
+
+    /// 4B6FF0 的远端分支按旧速度积分、更新朝向和动作，再经虚表 +1F0 追赶目标。
+    pub fn advance_remote(&mut self, elapsed_ms: i32, map: &CNRDMap) -> Result<TownMotionState> {
+        self.advance_physics(elapsed_ms, Some(map))?;
+        let motion = self.motion_state();
+        self.update_target()?;
+        self.finish_tick();
+        Ok(motion)
+    }
+
     /// 建立已入图且目标等于当前位置的移动记录，朝向由真实入场对象提供，不在此猜测职业朝向。
     pub fn entered(position: [i32; 2], facing: MovementDirection) -> Result<Self> {
         ensure!(

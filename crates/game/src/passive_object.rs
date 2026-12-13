@@ -20,6 +20,8 @@ use dnf_pvf::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
+pub mod visibility;
+
 struct AttachedClip {
     path: String,
     clip: Arc<AnimationClip>,
@@ -255,7 +257,51 @@ impl ObjectEmitter {
         Ok(())
     }
 }
+/// 4BA680 创建的独立 ANI，原对象销毁后仍由场景推进。
+pub struct WorldAnimation {
+    pub path: &'static str,
+    pub position: [i32; 3],
+    pub right: bool,
+    pub animation: CNRDAnimation,
+}
+pub(crate) struct EffectClip {
+    pub path: &'static str,
+    clip: Arc<AnimationClip>,
+}
+impl EffectClip {
+    /// 预载 PVF 片段，同一资源的每次播放各用一个时钟。
+    pub fn load(archive: &Archive, path: &'static str) -> Result<Self> {
+        let ani = Animation::parse(&archive.read(path)?)?;
+        Ok(Self {
+            path,
+            clip: Arc::new(AnimationClip::from_animation(&ani)?),
+        })
+    }
+    /// 从创建时刻进入首帧。
+    pub fn start(&self, now: i32) -> Result<CNRDAnimation> {
+        let mut clock = CNRDAnimation::new(self.clip.clone(), now)?;
+        clock.advance(now)?;
+        Ok(clock)
+    }
+    /// 51F090 按创建瞬间的方向、坐标加入场景，不随发射者移动。
+    pub fn place(&self, now: i32, position: [i32; 3], right: bool) -> Result<WorldAnimation> {
+        Ok(WorldAnimation {
+            path: self.path,
+            position,
+            right,
+            animation: self.start(now)?,
+        })
+    }
+}
+/// 由对象工厂指定的地形接触表现，和 OBJ 销毁粒子、命中角色表现相互独立。
+pub(crate) struct CollisionAnimations {
+    pub floor: EffectClip,
+    pub wall: EffectClip,
+}
 pub struct PassiveObject {
+    pub(crate) collision: Option<Arc<CollisionAnimations>>,
+    /// 679B74 取对象自己保存的声音，经 4498C0 播放，不替换接收方的 ATK 声音。
+    pub(crate) success_sound: Option<String>,
     /// 创建时由发射者的 +330 资源选择逻辑提供，飞行期间不再读取发射者当前动作。
     pub hit_effect: Option<&'static str>,
     pub piercing_power: Option<i32>,
@@ -692,6 +738,18 @@ impl PassiveObject {
     }
     /// 对象时钟不随角色换动作而重置。
     pub(crate) fn update(&mut self, now: i32, parent: [i32; 3], alive: bool) -> Result<()> {
+        self.update_on_map(now, parent, alive, None, &mut Vec::new())
+    }
+    /// 52324E → 675F10 → 6791A0。只在本次运动受阻时按接触点创建一次场景动画。
+    fn update_on_map(
+        &mut self,
+        now: i32,
+        parent: [i32; 3],
+        alive: bool,
+        map: Option<&crate::world::CNRDMap>,
+        effects: &mut Vec<WorldAnimation>,
+    ) -> Result<()> {
+        use crate::{particle::ParticleStep, world::CollisionFootprint};
         let delta = now.wrapping_sub(self.last);
         ensure!(delta >= 0, "object clock moved backwards");
         self.last = now;
@@ -704,7 +762,36 @@ impl PassiveObject {
             return self.destroy();
         }
         if let Some(p) = &self.particle {
-            if !self.motion.advance(p, now)? {
+            let step = self.motion.step(p, now)?;
+            if step == ParticleStep::Expired {
+                return self.destroy();
+            }
+            if let Some(clips) = &self.collision {
+                let position = self.position();
+                let [width, depth] = self.width.unwrap_or_default();
+                let blocked = map.is_some_and(|m| {
+                    !m.can_place(&CollisionFootprint {
+                        position,
+                        width,
+                        depth,
+                        team: self.team.unwrap_or_default(),
+                        bounded_by_map: true,
+                    })
+                });
+                // 43E410 对整数 Z 检查非负，恰好等于零时仍可通行。
+                // 675F38 在已经受阻后才以 Z > 0 区分墙和地面。
+                if position[2] < 0 || blocked {
+                    let clip = if position[2] <= 0 {
+                        &clips.floor
+                    } else {
+                        &clips.wall
+                    };
+                    let effect = clip.place(now, position, self.motion.right)?;
+                    self.destroy()?;
+                    effects.push(effect);
+                    return Ok(());
+                }
+            } else if step == ParticleStep::Landed {
                 return self.destroy();
             }
         } else {
@@ -836,6 +923,7 @@ impl PassiveObject {
 pub type ObjectOutput = (u32, [i32; 3], bool, Command);
 #[derive(Default)]
 pub struct ObjectWorld {
+    pub effects: Vec<WorldAnimation>,
     pub instances: Vec<PassiveObject>,
     pub outputs: Vec<ObjectOutput>,
     next: u32,
@@ -896,6 +984,8 @@ impl ObjectWorld {
         }
         let mut object = PassiveObject {
             hit_effect: None,
+            collision: None,
+            success_sound: None,
             piercing_power: definition.document.piercing_power,
             width: definition.document.width,
             pass_type: definition.document.pass_type.clone(),
@@ -952,8 +1042,22 @@ impl ObjectWorld {
     }
     /// 在本帧所有实例完成更新后回收，先保存已消亡对象发出的命令。
     pub fn advance(&mut self, now: i32, parent: [i32; 3], alive: bool) -> Result<()> {
+        self.advance_on_map(now, parent, alive, None)
+    }
+    /// 场景和角色共用地图通行检查。已脱离父对象的动画按自己的结束标志回收。
+    pub fn advance_on_map(
+        &mut self,
+        now: i32,
+        parent: [i32; 3],
+        alive: bool,
+        map: Option<&crate::world::CNRDMap>,
+    ) -> Result<()> {
+        for effect in &mut self.effects {
+            effect.animation.advance(now)?;
+        }
+        self.effects.retain(|e| !e.animation.finished);
         for object in &mut self.instances {
-            object.update(now, parent, alive)?;
+            object.update_on_map(now, parent, alive, map, &mut self.effects)?;
         }
         self.collect_outputs();
         self.instances.retain(|o| !o.dead);

@@ -1,0 +1,327 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "image_base": "0x400000",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "reference": {
+    "Session/PartyPvp/PartyRegistry.cs": "b20d12b5100bc53f59269f60f9b01f1de0d9fd01079236226a914fab30f34a91",
+    "Session/Town/TownPresence.cs": "eb377a775b4b04eb0b0a7b3fe798e035971b4cd771cdd36365e8ae0b46258b6b",
+    "Proto/Core/CitrisCompat.cs": "72fb2c65dfcb1940fc649f17df28e7d6289a3b16e3d42a6539e77812e0472ee3",
+    "Proto/PacketIds.cs": "abd1b69980df904446ffc1cc2e01e1343048a2ad819b6b370f9dada1e86f2448"
+  },
+  "commands": {
+    "10": "0x4119f6",
+    "11": "0x411ca5",
+    "12": "0x411fad",
+    "13": "0x411ffe",
+    "14": "0x412078",
+    "15": "0x412103",
+    "16": "0x41229a",
+    "40": "0x41ffd5",
+    "131": "0x41ffd5",
+    "142": "0x41ffd5"
+  },
+  "notifications": {
+    "7": "0x425a24",
+    "8": "0x425bcc",
+    "9": "0x42601f",
+    "10": "0x426c02",
+    "11": "0x426f07",
+    "26": "0x429871",
+    "27": "0x42991b",
+    "28": "0x429cc4",
+    "29": "0x42a34b",
+    "30": "0x42b2a3"
+  },
+  "peer": {
+    "4": "0x942b3d",
+    "5": "0x942c54",
+    "12": "0x943bce",
+    "13": "0x943d2a",
+    "25": "0x945ba6"
+  },
+  "velocity_getters": [
+    "0x4a69c0",
+    "0x4a6a10"
+  ],
+  "motion_comparison_scale": 10.0,
+  "party_default_face": "character/defaultfaces.img",
+  "party_title_disallowed": "%",
+  "thresholds": [
+    -5.0,
+    5.0
+  ],
+  "images": {
+    "0x4405f6": "Sprite/Interface/Popup.img",
+    "0x4406f6": "Sprite/Interface/Community.img",
+    "0x4408f6": "Sprite/interface/popup02.img"
+  },
+  "ranges": {
+    "REQ_PEER/RES_PEER": [
+      [
+        "0xa6dcf0",
+        "0xa6e528",
+        "3c68a9ec1b679750d62abbe9def3eb8657fd393ec9e8e850fca031b3aea6c1fd"
+      ],
+      [
+        "0x571150",
+        "0x571510",
+        "442a416a3cfdf58bbcbd0aa199aa506a288aff33902d5199f7d82a63b8933b17"
+      ],
+      [
+        "0x425a24",
+        "0x42601f",
+        "4798f86c0b682d847531fa3d847a9ca9096e5bd720ff72f30ae437221ab21ad3"
+      ],
+      [
+        "0xa233c0",
+        "0xa23ac0",
+        "9c1f4f946c3c5e838d843e805aceb55118ccb72e8b5b5b7a2e4e5aaae3b2ed37"
+      ]
+    ],
+    "PARTY_INFO": [
+      [
+        "0x42601f",
+        "0x426f07",
+        "6ba554a70014cdd702ff4ba37cf1d183aa1edd60385aca167b687de17f1aa34c"
+      ],
+      [
+        "0x5708a0",
+        "0x571150",
+        "9c342faf4bc7049240e47e36d308de0f9e9a7b2ea9f91b57872adf9b48ea78ee"
+      ],
+      [
+        "0xcf8e60",
+        "0xcf8ec0",
+        "5ac25a6fb47c68c13379ac6feb354bee791f57879b7bf446e489ddab816a1b68"
+      ],
+      [
+        "0x426f07",
+        "0x427148",
+        "e26ad835a3929b0c30b5d125b6536afc92cd2fffc39e6894f8ac38cc9ef6a25e"
+      ]
+    ],
+    "CNRDPartyListWindow": [
+      [
+        "0x991f1d",
+        "0x991fc0",
+        "72de08961e8148f994966f0c5b84ae1ce7df3790deb76717516b32a2078adb17"
+      ],
+      [
+        "0x9b7dc0",
+        "0x9b91b0",
+        "422a7cf03afcaca10f193bad91980c7ee31770454b26de704315020b212a8369"
+      ],
+      [
+        "0xeb04dc",
+        "0xeb05ac",
+        "1ad79aae37db1562ba4ce16cee806fd602e49e1c8f1af3cc131d341fcf0a7c93"
+      ],
+      [
+        "0x9b7500",
+        "0x9b7dc0",
+        "257b44274a88c9c9502c1f5730e334eee81eacb0bb6dcc854ef5c8909dbbb8bb"
+      ]
+    ],
+    "CNRDPartyCreateWindow": [
+      [
+        "0x9b68f0",
+        "0x9b7500",
+        "611181fa2264cba777f24db10c59dc5f663e62e09e3a04537f96e67704d9498e"
+      ],
+      [
+        "0xeb05ac",
+        "0xeb0614",
+        "96b7d6fb0aa790684b3bac2c1b7ac49c22d88ed5e3a93c9db056684a736add4c"
+      ],
+      [
+        "0xd13b08",
+        "0xd13b0c",
+        "dcd1430b981b4550707e196a4954598d6bd8a4f078fd0ab883eb9e857242811d"
+      ],
+      [
+        "0xc5b58a",
+        "0xc5b5e6",
+        "4596dfbe9efa8356d2aecf76a3352d99c28bd9bd54b8415656e8357ec0214f1e"
+      ]
+    ],
+    "CNRDPartyLeaveSuggestWindow": [
+      [
+        "0x9af790",
+        "0x9af90f",
+        "740d28358993f9a660b243e178cf29ea3f096d5892f2182273d24c7eb8cc16e1"
+      ]
+    ],
+    "CNUser": [
+      [
+        "0xd26abc",
+        "0xd26ac4",
+        "f3126daab6acc54d1133a4ccc6f56dc57391d2ab5a80c16cd4d5db7fda0c87a4"
+      ],
+      [
+        "0x56dfd0",
+        "0x56e132",
+        "c987caad216106ecb17f222461af571cf755171cc80aa81614563145e4a17f6e"
+      ],
+      [
+        "0xd0aa8c",
+        "0xd0aa94",
+        "94b6223fdced58b4ac740f0cb209a619e5e63e322035de3cbf40e6e4f255de52"
+      ],
+      [
+        "0x4b4860",
+        "0x4b4b12",
+        "4efbfae8307a02ce44dd88f47b6a7a96f79e99cd936d907f293bd6083a8a95cb"
+      ],
+      [
+        "0x4b420c",
+        "0x4b42a3",
+        "292d2d0929895b9aac9ed90852fcd5fa07327fff296ef6dec9e0edc427e3496b"
+      ]
+    ],
+    "Popup": [
+      [
+        "0xa6d927",
+        "0xa6db70",
+        "ae9936c2aaa6b9a7906aff1d694a16a24d86f178000c5129a729f33f11793062"
+      ],
+      [
+        "0xa6fb10",
+        "0xa70c70",
+        "3117d7a7919baa74e02c8297ab963c37d52c82208cc2c8efce85f5ea7ef99ed3"
+      ]
+    ],
+    "CNRDVirtualCharacter": [
+      [
+        "0x4b2880",
+        "0x4b2a10",
+        "06c44f50ac008cbd467090a4496b29509acc59044a5f3d5b616700c289216598"
+      ],
+      [
+        "0x4b52d6",
+        "0x4b5510",
+        "519a991815208c1b88272222257c5ca2e75fe600a2aa3133b973a1d98b64ce30"
+      ],
+      [
+        "0x4b6e80",
+        "0x4b7030",
+        "69fa7b628a29c5048f772ed402b79f2b5936bd2c33adc612d31b37db6579d0fc"
+      ],
+      [
+        "0x54a6c0",
+        "0x54a770",
+        "a8ee0f33f75def3952358fa5232bf4bb8fa80c23b4bcbcd44d193d5796a8267a"
+      ]
+    ],
+    "START_GAME": [
+      [
+        "0xb20b80",
+        "0xb20d1a",
+        "4c5f0c1d1055d9ecadd372e24354108bf6d3d4e966831eac5244261df49424b0"
+      ],
+      [
+        "0x412103",
+        "0x412320",
+        "dcba85451e95ed5ce78dbdf7cce7d0fdeda5b32a85b544a1424cd88b00a4f5e5"
+      ],
+      [
+        "0x429871",
+        "0x429cc4",
+        "ea6308ae9b702333dbca4f9a0d714cb51d28d5c95050cd3a76fddedae7e5f9e3"
+      ],
+      [
+        "0xb22660",
+        "0xb22700",
+        "72af6d861751b65f3f480a64e65a5ea0b9087c637c631662d596516436345058"
+      ],
+      [
+        "0xb264fe",
+        "0xb2667d",
+        "ab0d9bc23fd17c26a821ecbcdddeaed7a520d9482eba858f5b3997c6d004e482"
+      ]
+    ],
+    "P2P": [
+      [
+        "0x521ca0",
+        "0x521f15",
+        "be673a28d312639fae5b5d12edd26a2aae6abd6bb41c3066130d493d2ae00f6f"
+      ],
+      [
+        "0x5228a0",
+        "0x522b52",
+        "d427a86a37c4bc1f227dab15ba4490fb57fd97db54929cfaf76bd2d2361db224"
+      ],
+      [
+        "0xdd38a0",
+        "0xdd38a4",
+        "80c8a717ccd70c8809eb78e6a9591c003e11c721fe0ccaf62fd592abda1a5593"
+      ],
+      [
+        "0xc5c294",
+        "0xc5c30a",
+        "20547bed26050b9552226f7e2b6cfbd85d59a0388d5ca44a9bb52e8843347775"
+      ],
+      [
+        "0x52345e",
+        "0x5234a0",
+        "5b0bdfc01e03035b003f27098c48ef2f563034400cebc6325234579c4dabafb4"
+      ],
+      [
+        "0x445331",
+        "0x445380",
+        "175909cba20b11c6ac40b7e3a7e487215f774cce0d73217e8bbcb7c13dd8adff"
+      ],
+      [
+        "0x520f60",
+        "0x521ca0",
+        "90d84dbce712ee02045d1df22355f50a81b36fd599169d4f11f49ee1565c0580"
+      ],
+      [
+        "0x942550",
+        "0x942603",
+        "08dac23dfc21134a5a97f53d5ffe30bff0c898eda9be50f746da278200c52fca"
+      ],
+      [
+        "0x942b3d",
+        "0x942d00",
+        "4423f2f2a41960b83bded76d0d6edca56a3f4fa46fd107828c8f969e42356a91"
+      ],
+      [
+        "0x943bce",
+        "0x943e00",
+        "3c3f1ecc278aae25c2a26ad26b3c575e0308d58e2ee5f31f7fe102c988917385"
+      ],
+      [
+        "0x945ba6",
+        "0x945d10",
+        "d9e48d9e3d073421a3e6f42f6ffaa2dae857d1fed1e5622075e955022796d6cb"
+      ],
+      [
+        "0x4fd040",
+        "0x4fd220",
+        "d95b00be7b20c15eaab8ed998a8f594d98f7693b2faebb5d90dfdfcc01563802"
+      ],
+      [
+        "0x4eeee0",
+        "0x4ef070",
+        "16c7f689495ea56ad1a9670938ff5820c452c7cd372eb900b3825fa82ee605dc"
+      ]
+    ],
+    "Move": [
+      [
+        "0x4cc19b",
+        "0x4cc4c2",
+        "44a0bc3970fa5c77d0533eb3ccbd699592637dc3a9cb83c3c61fc9e0181c01bf"
+      ],
+      [
+        "0x4a69c0",
+        "0x4a6a53",
+        "c829e69706561f0c6538ff24a7f5e1c17cd220a5032ff8279cd7eb6e866dce37"
+      ],
+      [
+        "0x4dafb0",
+        "0x4db0be",
+        "8bbf9822e701b40b7a43c6caf2c5eb6f05865814ade823a67bcc1f2d3752fbce"
+      ]
+    ]
+  }
+}

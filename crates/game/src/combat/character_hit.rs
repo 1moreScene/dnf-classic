@@ -111,12 +111,19 @@ impl Pair<'_> {
             .unwrap_or(&self.attacker.runtime().resources.motions.attack)
     }
     /// 679D6A → 67A011 → 4AA706。STUCK 同样进入控制端贯穿判断，抽样早于目标特效和伤害。
-    fn attacker_hit(&mut self) -> Result<()> {
+    fn attacker_hit(&mut self, stuck: bool) -> Result<()> {
         let Some(object) = self.object.as_deref_mut() else {
             let duration = self.attack().hit_integer;
             return self.attacker.runtime_mut().pause_for_hit(duration);
         };
         let source = self.attacker.runtime_mut();
+        // 679B69..679B92，成功回调先于控制端贯穿门，使用无坐标的 4498C0。
+        if !stuck && let Some(tag) = &object.success_sound {
+            source
+                .resources
+                .outputs
+                .push(crate::character::runtime_resources::ActionOutput::GlobalSound(tag.clone()));
+        }
         if !source.controlling || object.piercing_power.is_none() {
             return Ok(());
         }
@@ -135,6 +142,20 @@ impl Pair<'_> {
     fn target_hit(&mut self, stuck: bool, contact: CollisionBox) -> Result<()> {
         // 原 4FB830 在 STUCK 门之前也查询防御；普通命中在此安装目标的命中暂停。
         let feedback = self.target.defense_response(1)?;
+        // 4FB855..4FBA32：接收方按实际碰撞源取 ATK，STUCK 与成功命中互斥。
+        if feedback.kind != 2 {
+            let sound = if stuck {
+                if self.attack().blood {
+                    "STUCK_BLADE"
+                } else {
+                    "STUCK_BLUNT"
+                }
+                .to_owned()
+            } else {
+                self.attack().hit_wav.clone()
+            };
+            self.target.runtime_mut().resources.play(&sound);
+        }
         if !stuck && feedback.kind != 2 && self.target.runtime().hit_damage_type() != 2 {
             let duration = self.attack().hit_integer;
             self.target.runtime_mut().pause_for_hit(duration)?;
@@ -292,7 +313,7 @@ impl HitReceiveEnvironment for Pair<'_> {
             self.target.hit_notification(callback, stuck)?;
         }
         match callback {
-            HitCallback::Attacker => self.attacker_hit()?,
+            HitCallback::Attacker => self.attacker_hit(stuck)?,
             HitCallback::Target => self.target_hit(stuck, *contact)?,
             HitCallback::TargetAfter => self.target.runtime_mut().defense.super_armor = false,
             _ => {}

@@ -65,6 +65,7 @@ fn main() -> Result<()> {
                             tiles: vec![],
                             extended_tiles: vec![],
                             virtual_movable_area: reverse.virtual_movable_area,
+                            passive_objects: vec![],
                         };
                         let adjusted =
                             collision.town_entry_position(target.position.map(i32::from));

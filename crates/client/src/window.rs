@@ -1,4 +1,5 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
+mod metrics;
 use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -22,6 +23,10 @@ pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
 pub trait Controller {
     /// 处理输入与异步响应；返回 true 请求关闭窗口。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool>;
+    /// 读取网络线程最近一次取得的频道往返时间，离线窗口没有样本。
+    fn ping(&self) -> Option<Duration> {
+        None
+    }
     /// 页面可消费公共命名键；未消费的键继续交给编辑与控件焦点处理。
     fn key(&mut self, _key: &str, _scene: &mut Scene, _font: &mut Font) -> Result<bool> {
         Ok(false)
@@ -55,6 +60,7 @@ struct App {
     decorate: Option<Decoration>,
     controller: Option<Box<dyn Controller>>,
     close_requested: bool,
+    metrics: Option<metrics::GameMetrics>,
     profile: Option<crate::frame_profile::FrameProfile>,
 }
 
@@ -87,6 +93,14 @@ impl App {
         }
         if let Some(decorate) = self.decorate {
             decorate(&self.scene, &mut self.font, &mut self.canvas)?;
+        }
+        // 场景、弹窗、转场遮罩和光标均已绘完。顶层文字不参与控件命中。
+        if let Some(metrics) = &mut self.metrics {
+            let ping = self
+                .controller
+                .as_ref()
+                .and_then(|controller| controller.ping());
+            metrics.draw(&mut self.font, &mut self.canvas, ping)?;
         }
         let render_end = self.profile.as_ref().map(|_| Instant::now());
         if self.frames == 0 {
@@ -135,8 +149,8 @@ impl App {
                 .present()
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
             self.frames += 1;
+            let end = Instant::now();
             if let Some(profile) = &mut self.profile {
-                let end = Instant::now();
                 let update_end = update_end.expect("profile update clock");
                 let render_end = render_end.expect("profile render clock");
                 profile.record(
@@ -149,13 +163,18 @@ impl App {
                         ),
                         present_ns: crate::frame_profile::nanos(end.duration_since(render_end)),
                         frame_work_ns: crate::frame_profile::nanos(end.duration_since(now)),
+                        elapsed_wall_ns: profile.elapsed_ns(now, end),
                         controls: report.controls,
                         drawn: report.drawn,
                         surface: [size.width, size.height],
                         scene_elapsed_ms: self.scene.elapsed_ms,
+                        overlay: self.metrics.as_ref().map(|m| m.text.clone()),
                     },
                 );
                 self.close_requested |= profile.complete();
+            }
+            if let Some(metrics) = &mut self.metrics {
+                metrics.presented(end);
             }
         }
         Ok(())
@@ -198,13 +217,21 @@ impl App {
 
 impl ApplicationHandler for App {
     /// 无额外帧率上限地请求真实重绘，窗口提交与平台事件仍由正常事件循环执行。
-    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if matches!(
             cause,
             StartCause::Poll | StartCause::ResumeTimeReached { .. }
         ) && let Some(window) = &self.window
         {
-            window.request_redraw();
+            if self.smoke {
+                // 隐藏窗口可能没有平台重绘事件，按帧计时请求继续提交同一表面。
+                if let Err(error) = self.redraw() {
+                    self.error = Some(error);
+                    event_loop.exit();
+                }
+            } else {
+                window.request_redraw();
+            }
         }
     }
     /// 在应用恢复时建立窗口，把平台错误交回主入口报告。
@@ -213,7 +240,7 @@ impl ApplicationHandler for App {
             self.error = Some(error);
             event_loop.exit();
         }
-        if self.smoke && self.frames > 0 {
+        if self.smoke && self.frames > 0 && self.profile.is_none() {
             event_loop.exit();
         }
     }
@@ -423,13 +450,16 @@ impl ApplicationHandler for App {
 
     /// 为隐藏窗口自动验证设置退出上限，不长期占用用户会话。
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.smoke || self.close_requested {
+        if (self.smoke && self.profile.is_none()) || self.close_requested {
             event_loop.exit();
         } else {
             let minimized = self
                 .window
                 .as_ref()
                 .is_some_and(|window| window.is_minimized() == Some(true));
+            if minimized && let Some(metrics) = &mut self.metrics {
+                *metrics = Default::default();
+            }
             event_loop.set_control_flow(if minimized {
                 ControlFlow::Wait
             } else {
@@ -441,12 +471,15 @@ impl ApplicationHandler for App {
     /// 释放暂停期间的平台表面和窗口，让恢复事件重新创建。
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.scene.window_focus(false);
+        if let Some(metrics) = &mut self.metrics {
+            *metrics = Default::default();
+        }
         self.surface = None;
         self.window = None;
     }
 }
 
-/// 使用公共平台后端打开交互场景；自动化模式仅创建隐藏窗口并提交一帧。
+/// 使用公共平台后端打开预览，隐藏窗口默认提交一帧，显式帧计时按请求帧数退出。
 pub fn open(
     assets: Assets,
     font: Font,
@@ -455,7 +488,15 @@ pub fn open(
     smoke: bool,
     decorate: Option<Decoration>,
 ) -> Result<usize> {
-    open_controlled(assets, font, scene, canvas, smoke, decorate, None)
+    run_window(
+        assets,
+        font,
+        scene,
+        canvas,
+        smoke,
+        decorate,
+        WindowMode::Preview,
+    )
 }
 
 /// 在公共窗口后端挂接页面控制器，离屏回放可以直接调用同一控制器。
@@ -468,6 +509,36 @@ pub fn open_controlled(
     decorate: Option<Decoration>,
     controller: Option<Box<dyn Controller>>,
 ) -> Result<usize> {
+    run_window(
+        assets,
+        font,
+        scene,
+        canvas,
+        smoke,
+        decorate,
+        WindowMode::Game(controller),
+    )
+}
+
+enum WindowMode {
+    Preview,
+    Game(Option<Box<dyn Controller>>),
+}
+
+/// 游戏窗口即使离线也统计帧率，纯控件预览不绘制游戏信息。
+fn run_window(
+    assets: Assets,
+    font: Font,
+    scene: Scene,
+    canvas: Canvas,
+    smoke: bool,
+    decorate: Option<Decoration>,
+    mode: WindowMode,
+) -> Result<usize> {
+    let (controller, metrics) = match mode {
+        WindowMode::Preview => (None, None),
+        WindowMode::Game(controller) => (controller, Some(metrics::GameMetrics::default())),
+    };
     let event_loop = EventLoop::new()?;
     if smoke {
         event_loop.set_control_flow(ControlFlow::WaitUntil(
@@ -497,6 +568,7 @@ pub fn open_controlled(
         modifiers: ModifiersState::default(),
         clipboard: None,
         decorate,
+        metrics,
         controller,
         close_requested: false,
         profile: crate::frame_profile::FrameProfile::from_environment()?,
@@ -510,6 +582,10 @@ pub fn open_controlled(
     }
     if let Some(profile) = app.profile {
         profile.finish()?;
+        // 仅显式请求帧计时截图时保存最后提交的逻辑画布，文件写入不占用采样时间。
+        if let Some(path) = std::env::var_os("DNF_FRAME_PROFILE_PNG") {
+            app.canvas.save(std::path::Path::new(&path))?;
+        }
     }
     Ok(app.frames)
 }

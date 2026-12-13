@@ -13,7 +13,7 @@ from reference_ani import parse
 from reference_pvf import Archive
 
 
-def dependencies(pvf):
+def dependencies(pvf, dungeon=None):
     """以来源 PVF 的相对路径解析资源，不生成地图脚本副本。"""
     archive = Archive.open(pvf)
     images = set()
@@ -47,21 +47,25 @@ def dependencies(pvf):
             key = name.lower().replace("\\", "/")
             images.add(key if key.startswith("sprite/") else "sprite/" + key)
 
-    def visit(path):
+    def visit(path, variation=None):
         """按 MAP、TIL、ACT、PTL 和 ANI 真实引用追踪初始可见资源。"""
         path = posixpath.normpath(path.replace("\\", "/")).lower()
-        if path in visited:
+        if (path, variation) in visited:
             return
-        visited.add(path)
+        visited.add((path, variation))
         if path.endswith(".ani"):
             for entry in parse(read(path))["image_paths"]:
-                image(entry["text"])
+                name = entry["text"]
+                image(name % variation if variation and '%' in name else name)
             return
         source = text(path)
         if path.endswith(".obj"):
-            # 690 的模式附件由原 town_resources.py 独立负责。
-            paths = re.findall(r"\[basic (?:motion|action)\]\s+`([^`]+)`", source)
-            paths.extend(re.findall(r"`([^`]+\.ptl)`", source, re.I))
+            if dungeon is not None:
+                paths = re.findall(r"`([^`]+\.(?:ani|til|act|ptl))`", source, re.I)
+            else:
+                # 690 的模式附件由原 town_resources.py 独立负责。
+                paths = re.findall(r"\[basic (?:motion|action)\]\s+`([^`]+)`", source)
+                paths.extend(re.findall(r"`([^`]+\.ptl)`", source, re.I))
         else:
             paths = re.findall(r"`([^`]+\.(?:ani|til))`", source, re.I)
         for name in paths:
@@ -73,6 +77,48 @@ def dependencies(pvf):
                 visit(objects[int(number)])
 
     objects = listing("passiveobject")
+    if dungeon is not None:
+        # B26370 选图请求，B25CF5 倒计时。CLICK_BUTTON2 和 MAP_DISAPPEAR 已在基础包。
+        sounds = {'MAP_SELECT', 'MAP_COUNTDOWN'}
+        maps = listing("map")
+        dungeons = listing("dungeon")
+        # 496093…4960EC 按 DGN 路径和帧读取，不能从城镇编号推导区域插图。
+        for path in dungeons.values():
+            for name in re.findall(r"(?m)^\[cutscene image\]\s+`([^`]+)`\s+-?\d+", text(path)):
+                image(name)
+        image("Common/Etc/MonoLayer.img")
+        # 只追踪登记表内显式开启相遇透明度的对象，分别经 basic motion 或 basic action 到达 ANI。
+        for path in objects.values():
+            if path.lower() not in archive.by_path:
+                continue
+            tags = re.findall(rb'(?im)^[ \t]*\[transparent on meet player\]\s+([-+]?\d+)\b', archive.read(path))
+            if tags and int(tags[-1]) != 0:
+                visit(path)
+        declaration = text(dungeons[dungeon])
+        for path in maps.values():
+            if not path.lower().endswith(".map"):
+                continue
+            raw = archive.read(path)
+            if b"[dungeon start area]" not in raw:
+                continue
+            group = re.search(rb"\[dungeon\](.*?)\[/dungeon\]", raw, re.S)
+            if group and str(dungeon).encode() in group[1].split():
+                visit(path)
+                for block in re.findall(rb"\[sound\](.*?)\[/sound\]", raw, re.S):
+                    sounds.update(v.decode('ascii') for v in re.findall(rb"`([^`]+)`", block))
+        gates = re.search(r"\[pathgate object\]((?:\s+-?\d+){10})", declaration)[1]
+        for index in map(int, gates.split()):
+            if index == -1:
+                continue
+            path = objects[index]
+            source = text(path)
+            files = re.findall(r"`([^`]+)`", re.search(r"\[string data\](.*?)\[/string data\]", source, re.S)[1])
+            values = list(map(int, re.search(r"\[int data\](.*?)\[/int data\]", source, re.S)[1].split()))
+            # 494CA9 传入关闭状态，622838 用 (0, variation) 载入，622841 仅附加模式 0/1。
+            for name, mode, variant in zip(files, values[::2], values[1::2], strict=True):
+                if name.lower().endswith('.til') or mode in (0, 1):
+                    visit(posixpath.join(posixpath.dirname(path), name), (0, variant))
+        return images, scripts, sounds
     for path in listing("town").values():
         for name in re.findall(r"\[area\]\s+\d+\s+`([^`]+)`", text(path)):
             visit("map/" + name)
@@ -106,6 +152,11 @@ def tutorial_dialog(pvf, client, output):
                  {path: sha(raw) for path, raw in scripts.items()}, prefix="town_guide")
 
 
+def party_faces(client, output):
+    """CNUser 没有城镇角色对象时，56E06B 按职业读取 defaultfaces.img。"""
+    return build(client, output, {"sprite/character/defaultfaces.img"}, "party-resources.json", prefix="party")
+
+
 def main():
     """已有清单内的 IMG 复用原包，其余调用维护技能按条目重建。"""
     client = load_sources()["client"]
@@ -118,8 +169,9 @@ def main():
     result = build(client, output, images, manifest, scripts, prefix="town_area", refresh_manifest=True,
                    string_tables=["worldmap.txt", "dungeon.txt", "town.txt", "stackable.txt"])
     guide = tutorial_dialog(output / "Script.pvf", client, output)
-    print(json.dumps(dict(packages=len(result["packages"]) + len(guide["packages"]),
-                          images=len(images) + len(guide["image_candidates"]),
+    party = party_faces(client, output)
+    print(json.dumps(dict(packages=len(result["packages"]) + len(guide["packages"]) + len(party["packages"]),
+                          images=len(images) + len(guide["image_candidates"]) + len(party["image_candidates"]),
                           scripts=len(scripts) + len(guide["scripts"]))))
 
 

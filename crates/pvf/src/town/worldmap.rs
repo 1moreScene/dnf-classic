@@ -138,42 +138,23 @@ impl Dungeon {
         }
         bail!("missing stackable name")
     }
-    /// 8AB7B2 连续两次读取坐标对和图集；副本内部布局不参与选图。
+    /// 从完整 DGN 声明投影选图字段，避免两个读取器对同一标签作不同解释。
     pub fn parse(id: i32, raw: &[u8]) -> Result<Self> {
-        let mut r = Reader::new(raw)?;
-        let (mut explain, mut required_item, mut recommended_level) = (None, None, None);
-        let mut tower_maps = Vec::new();
-        let (mut name, mut info, mut minimum, mut basis) = (None, None, None, None);
-        while r.more() {
-            match r.tag()?.as_str() {
-                "[explain]" => explain = Some(TextValue::from_token(r.next()?)?),
-                "[required item]" => required_item = Some(r.integers()?),
-                "[recommended level]" => recommended_level = Some(r.integers()?),
-                "[death tower map indexes]" => {
-                    let count = usize::try_from(r.integer()?)?;
-                    for _ in 0..count {
-                        tower_maps.push(r.integers()?);
-                    }
-                }
-                "[worldmap info]" => info = Some(([r.integers()?, r.integers()?], r.string()?)),
-                "[minimum required level]" => minimum = Some(r.integer()?),
-                "[basis level]" => basis = Some(r.integer()?),
-                "[name]" => name = Some(TextValue::from_token(r.next()?)?),
-                _ => r.skip_fields(),
-            }
-        }
-        let (worldmap_info, image) = info.context("missing DGN worldmap info")?;
+        let script = super::dungeon::DungeonScript::parse(raw)?;
+        let (worldmap_info, image) = script.worldmap_info.context("missing DGN worldmap info")?;
         Ok(Self {
             id,
-            name: name.context("missing DGN name")?,
-            explain: explain.context("missing DGN explain")?,
-            required_item,
-            recommended_level,
-            tower_maps,
+            name: script.name.context("missing DGN name")?,
+            explain: script.explain.context("missing DGN explain")?,
+            required_item: script.required_item,
+            recommended_level: script.recommended_level,
+            tower_maps: script.tower_maps,
             worldmap_info,
             image,
-            minimum_required_level: minimum.context("missing minimum required level")?,
-            basis_level: basis.context("missing basis level")?,
+            minimum_required_level: script
+                .minimum_required_level
+                .context("missing minimum required level")?,
+            basis_level: script.basis_level.context("missing basis level")?,
         })
     }
 }

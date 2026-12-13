@@ -1,0 +1,146 @@
+{
+  "version": "Citris-60 1.1.0",
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "scope": "EXE 静态分析与隔离执行 56A810 和 483A20。未运行原客户端或参考服。项目按要求改用 QWERTY 作为默认上排。",
+  "original_keys": [
+    55,
+    73,
+    58,
+    60,
+    61,
+    62,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86
+  ],
+  "ranges": {
+    "按键设置 20..31": {
+      "start": "0x44f4eb",
+      "exclusive_end": "0x44f593",
+      "sha256": "38a45a5e598e8fb2e5ac234157c2735f77b8953d5f597c2533ba5b35f4a8b221"
+    },
+    "设置读入两排绑定": {
+      "start": "0x449d50",
+      "exclusive_end": "0x449e6a",
+      "sha256": "f38e266df7e7fed977a912059af0b1ec493a90e97ebe87d20286dec23702be1d"
+    },
+    "按下沿与两排优先级": {
+      "start": "0x56a810",
+      "exclusive_end": "0x56a940",
+      "sha256": "351544398322be47be3fd2ba0a51ecac751c49197b42abdc4c685b219fd7973a"
+    },
+    "SKILL_INFO 原单树、分配和扩展槽开关": {
+      "start": "0x428a3c",
+      "exclusive_end": "0x428d79",
+      "sha256": "e30476aad28695bbc2265f6d54c6b45667b34b0f47992cabaeebf0bb667f0c4e"
+    },
+    "CHANGE_SKILLSLOT 成功与失败": {
+      "start": "0x4159d9",
+      "exclusive_end": "0x415adf",
+      "sha256": "caa2c2ea1d6f9c480e1115b05b5efcc119d22ab0da9a959f44369e8dadbd08ae"
+    },
+    "按下标查找并交换引用": {
+      "start": "0x56ab50",
+      "exclusive_end": "0x56ac90",
+      "sha256": "cb190af99c577a5531821de1fbe878a0c4aa20a4ee53c941a2c6a636bdc2b1d1"
+    },
+    "换位检查与提交": {
+      "start": "0x56af40",
+      "exclusive_end": "0x56b073",
+      "sha256": "cef9494f5992344f8ddca62ddbdd9756edf604743288fa504dcba7c37a64aff2"
+    },
+    "两排槽位几何": {
+      "start": "0xa4bd90",
+      "exclusive_end": "0xa4c060",
+      "sha256": "ddb8264f76a80c24397dc7e6b000dccf4b4a60ce3c6e30f39a96d539cee76797"
+    },
+    "鼠标按下与捕获": {
+      "start": "0xa4dac0",
+      "exclusive_end": "0xa4db60",
+      "sha256": "d79f46c8beb1e65d7690fbff849f9f759b031b0262aff8db4f8dc93002181e2c"
+    },
+    "技能拖动对象": {
+      "start": "0x94f3a0",
+      "exclusive_end": "0x94f5c0",
+      "sha256": "6c73edb4d993f4d2c58814a899225360bec21702214f1943ade7c605e0417d71"
+    },
+    "指针图标": {
+      "start": "0xa6c1a3",
+      "exclusive_end": "0xa6c1df",
+      "sha256": "4de40c649c98f8593f5680b8b74158a7498abce81e05ec796c4aa535b2caf707"
+    },
+    "释放命中、技能比对、提交与音效": {
+      "start": "0xa45ffc",
+      "exclusive_end": "0xa46080",
+      "sha256": "e435dc7105cdceb1c2c3647a1a012ad94f61c0a68e32197890c2181689d293fa"
+    },
+    "快捷栏绘制调用": {
+      "start": "0xa53e8f",
+      "exclusive_end": "0xa5406c",
+      "sha256": "057af4fd8d85e8b619b3c8fd69036f3551143932dda6f633d2d676a04716dd80"
+    },
+    "键帽绘制": {
+      "start": "0xa42f90",
+      "exclusive_end": "0xa43020",
+      "sha256": "2dd1d5a3e7f6079a8cd84d7fa11eb070bbfb4096a864bf1669533d45c35cca5f"
+    },
+    "技能图标、等级、冷却调用": {
+      "start": "0x561ab0",
+      "exclusive_end": "0x561dd6",
+      "sha256": "0a589b4b7d5294e859239f0a8dd4a45ce0f388e1cb36aa49a7b65b74732a2b6d"
+    },
+    "等级数字": {
+      "start": "0x560dc2",
+      "exclusive_end": "0x561045",
+      "sha256": "ba6e6fad0d8b9a8a2e7b9ab6a4f298209e82f185644f5a832ede159823af5a91"
+    },
+    "取剩余时间": {
+      "start": "0x560c40",
+      "exclusive_end": "0x560ce0",
+      "sha256": "d0154151f4b6da7a6195148b9fbaf71df2063c5dc602380cf3e41972c92dd0e1"
+    },
+    "裁剪高度和冷却结束动画": {
+      "start": "0x483a20",
+      "exclusive_end": "0x483aed",
+      "sha256": "3f0fdd0a218a626e94a9c1ebe0bcd69ca562d899e65c3cf9fd9581cd873516a8"
+    },
+    "读取冷却资源": {
+      "start": "0x484c63",
+      "exclusive_end": "0x484c97",
+      "sha256": "656e8bd89db67ac2d508f58785fe85b82f57c2874a72b68609a3686fd828452c"
+    }
+  },
+  "rea_decompile": {
+    "0xA53A90": "ev_5e153d7703eb7862ea1deb2241ed39a3e7d52fbb61b6248d4cf3afd93daf32d7",
+    "0xA4BD90": "ev_c9ed33552f0d84eb788c07c53728cf8f7f58a7c3af87856cd930a9dcce0c3edf",
+    "0x44DBD0": "ev_8a41db465001e5f9585c7ad3e91dc6ab215c0831f6952ca2270b18eb1a97c555",
+    "0x449AC0": "ev_0f0ab4a0ef5e962a53e68caad0a2a92f90973eef1e1eda17f68433da29694ea0",
+    "0x56A810": "ev_52765b3099c7e29337002990c1bafaf99a9d9888778e50351143fcc43dda79c4",
+    "0x561AB0": "ev_e4a34fd50e403b8716e693795cf888d2d21b1fb20ca4de28c9f07e055c48bce4",
+    "0x560C40": "ev_6eb1a18c73775c2720576d7a2969c05118f46e0b54c9ed821e83b98f12098807",
+    "0x483A20": "ev_f40a242d91cbbaf3bd12c7116163bed281430488e45fd5e34c743b99bcfa2989",
+    "0xA42F90": "ev_37c7dee5722994b298bf6bc47aaad1731398bba58ef0f0b2054792fb012eca4c",
+    "0xA4D8E0": "ev_9f72020171a8420e8648c58b4209d2c6fd6ee1567181e335406bd57983a1ca18",
+    "0xA45AE0": "ev_cf7bc9a746589eca04ef37a99cb34d2e8296a617780e7f0bfdf54d902a9cee5b",
+    "0x56AF40": "ev_512d6d8543163584de940d5f101b991ea417ef541f28064b9c8dea7826986aa0",
+    "0x56AB70": "ev_4f92afb6dc885ac7ff37ced559a503b30034cac52360709d29502a30694225e2",
+    "0x94F3A0": "ev_c70d9ec50ed35a48d64d2194749c46a6658ba60b29bac837f37a28f4cfe2ea9b",
+    "0xA6C080": "ev_669e3d188d49990e2f11c0d5443a160cc38d95b880616e2c97f594707060d598",
+    "0x560CE0": "ev_ba5ece632ec22d3212c7e4a3b8c58ce579d11f5944d6bf9dc5b723eae9fa7e28",
+    "0x484AB0": "ev_b24a24b00f3b3439e3159af237c985dd2049aa17d4133dc68f151d1d957bb58c",
+    "0x563840": "ev_572b82c1380fcd235a8f7d920bd64a5d9e05ca97086e8e7687e16d7da556fe49",
+    "0x954840": "ev_e0044412e0f22b60f97ee6df3c17e1a4d875d90d73c21a6771f50f8d372d511b",
+    "0xA42F50": "ev_405830287ac3c371e41979fdfe5f7b4d3bea7d919615111b5e394f265908026e"
+  },
+  "server_source": "Citris60-Server-src-20261206/src/Citris60.Server",
+  "server_sha256": {
+    "Rules/World/WorldAndPvpPackets.cs": "5bc16b1be506533df6fd1cdde6076b81bb5c2b205ca15a73d4e4b5a5b806a944",
+    "Rules/World/CharacterGrowthAndSkills.cs": "5658bec232d2cfaa38e8a09d59cd97408ada0313b06f66e69615e556df248412",
+    "Proto/Core/CitrisCompat.cs": "72fb2c65dfcb1940fc649f17df28e7d6289a3b16e3d42a6539e77812e0472ee3",
+    "Handlers/Items/SkillHandlers.cs": "1c95e8935230cdfc3835c1961709dbf9d63eabe50060ced6c78fbd921d506d39",
+    "Data/Character/CharacterStore.Skills.cs": "02cb44a358fc9b5bf636b2b50d5f02f2858c6f85640f0b32e1f8662459d5ef9c"
+  }
+}

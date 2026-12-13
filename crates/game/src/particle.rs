@@ -143,6 +143,13 @@ pub struct ParticleMotion {
     last_ms: i32,
     landed: bool,
 }
+/// 区分粒子寿命到期与落地消失，后者才会进入对象的地面碰撞回调。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParticleStep {
+    Moving,
+    Expired,
+    Landed,
+}
 impl ParticleMotion {
     /// 新粒子从自身发射时刻开始积分。
     pub fn new(spawn: Spawn, right: bool) -> Self {
@@ -165,11 +172,15 @@ impl ParticleMotion {
     }
     /// 插值只作用于声明的轴参数，返回 false 表示已到达寿命或着地销毁条件。
     pub fn advance(&mut self, d: &ParticleDocument, now: i32) -> Result<bool> {
+        Ok(self.step(d, now)? == ParticleStep::Moving)
+    }
+    /// 同一次积分返回终止原因，供被动对象和纯显示粒子共用。
+    pub(crate) fn step(&mut self, d: &ParticleDocument, now: i32) -> Result<ParticleStep> {
         let age = now.wrapping_sub(self.spawn.at);
         let step = now.wrapping_sub(self.last_ms);
         ensure!(step >= 0 && age >= 0, "particle clock moved backwards");
         if d.life.is_some_and(|ms| ms > 0 && age >= ms) {
-            return Ok(false);
+            return Ok(ParticleStep::Expired);
         }
         let t = if d.changing_term > 0 {
             age as f32 / d.changing_term as f32
@@ -227,7 +238,7 @@ impl ParticleMotion {
         self.last_ms = now;
         if self.position[2] <= 0. && self.velocity[2] < 0. {
             match d.landing.as_str() {
-                "[vanish]" => return Ok(false),
+                "[vanish]" => return Ok(ParticleStep::Landed),
                 "[slide]" | "[stop]" => {
                     self.position[2] = 0.;
                     self.landed = true;
@@ -236,6 +247,6 @@ impl ParticleMotion {
                 _ => {}
             }
         }
-        Ok(true)
+        Ok(ParticleStep::Moving)
     }
 }

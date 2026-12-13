@@ -1,0 +1,430 @@
+"""正式角色会话进入洛兰，独立检查房间、输入和加载顺序。"""
+from contextlib import closing
+import hashlib
+import subprocess
+import json
+import re
+import sqlite3
+import struct
+import unittest
+
+import test_characters as characters
+import test_town_presence as town
+from reference_npk import decode_pixels, filename_key, parse_img, read_index, sha256
+from test_ui_runtime import png
+from version_manifest import load_sources
+from reference_dungeon_exe import DungeonMachine, loading_data
+from test_dungeon import Archive, PVF, block, numbers
+
+
+def native_start(entry, actor_id):
+    """从原 MAP 和 TIL 构造起点附近的地面查询，通道位于地图边缘，不涉及本次搜索。"""
+    pvf = Archive.open(PVF)
+    path = entry['map_path']
+    source = pvf.read(path).decode('cp949')
+    rect = numbers(source, 'dungeon start area', 4)
+    tiles = []
+    for tile in re.findall(r"\x60([^\x60]+)\x60", block(source, "tile")):
+        raw = pvf.read(path.rsplit("/", 1)[0] + "/" + tile).decode("cp949")
+        tiles.append(list(map(int, re.findall(r"-?\d+", raw.split("[pass type]")[1].split("[")[0]))))
+    w, h = entry['footprint']
+
+    def passable(x, y):
+        """按出生时的地面足迹检查所有覆盖列和行。"""
+        left, top = x - w // 2, y - h // 2
+        return all(tiles[i // 14][j * 14 + i % 14] not in (1, 2, 4)
+                   for i in range(left // 16, (left + w) // 16 + 1)
+                   for j in range(top // 12, (top + h) // 12 + 1))
+
+    return DungeonMachine().spawn(rect, [w, h], actor_id * entry['map_index'], passable)
+
+
+def gate_events():
+    """由实际方向键经过赛利亚房间和两段街道，不设置任何客户端坐标。"""
+    events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')]
+    for key, ms in [('ArrowDown', 630), ('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
+        events.extend([dict(type='key_state', key=key, down=True), dict(type='tick', milliseconds=ms),
+                       dict(type='key_state', key=key, down=False), dict(type='wait_server')])
+    return events + [dict(type='tick', milliseconds=1700), dict(type='checkpoint', name='gate')]
+
+
+class DungeonSession(unittest.TestCase):
+    """使用临时端口、SQLite 和正式频道，保持用户已有服务器不变。"""
+    setUp = characters.CharacterTests.setUp
+    start = characters.CharacterTests.start
+    stop = characters.CharacterTests.stop
+    tearDown = characters.CharacterTests.tearDown
+    peer = characters.CharacterTests.peer
+    ui = characters.CharacterTests.ui
+
+    def create(self):
+        """经原创建角色协议建立角色，关闭连接后由正式客户端重新选角。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('洛兰验证')
+        peer.close()
+
+    def check_entry_audio(self, state, count):
+        """核对从提交到收到确认的事件顺序和次数，过滤角色及背景声音。"""
+        tags = ['MAP_SELECT', 'CLICK_BUTTON2', 'MAP_DISAPPEAR']
+        actual = [c['Play']['tag'] for c in state['audio']['commands'] if 'Play' in c]
+        self.assertEqual([tag for tag in actual if tag in tags], tags[:count])
+
+    def alternate_entry(self, trigger, reselect=False):
+        """已选气泡和物理空格都只提交一次，等待期间不重复发包或退出。"""
+        self.create()
+        space = dict(type='physical_key_state', key='Space', down=True)
+        release = dict(space, down=False)
+        events = gate_events()
+        events.insert(-2, space)
+        events += [space, release, dict(type='checkpoint', name='held'),
+                   dict(type='window_focus', value=False), space, release,
+                   dict(type='window_focus', value=True)]
+        if reselect:
+            # 仅调整临时库中测试角色的等级，使两张图都能被点选。
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+                db.execute('UPDATE characters SET level=2')
+                db.commit()
+            events += [dict(type='click', control='worldmap-dungeon-1'),
+                       dict(type='checkpoint', name='other'), trigger,
+                       dict(type='checkpoint', name='selected'), dict(type='tick', milliseconds=1000)]
+        events += [dict(type='checkpoint', name='ready'), trigger,
+                   dict(type='wait_server'), dict(type='checkpoint', name='submitted'),
+                   trigger, space, space, release, dict(type='key', key='Escape'),
+                   dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=2400), dict(type='checkpoint', name='entry'),
+                   dict(type='key', key='Escape'), dict(type='wait_server')]
+        data, _ = self.ui(events)
+        states = data['checkpoints']
+        self.assertFalse(states['held']['worldmap']['submitted'])
+        self.check_entry_audio(states['held'], 0)
+        if reselect:
+            self.assertEqual(states['other']['worldmap']['selected'], 1)
+            self.assertEqual(states['selected']['worldmap']['selected'], 0)
+            self.check_entry_audio(states['selected'], 0)
+        self.assertFalse(states['ready']['worldmap']['submitted'])
+        self.check_entry_audio(states['ready'], 0)
+        self.assertTrue(states['submitted']['worldmap']['submitted'])
+        self.check_entry_audio(states['submitted'], 2)
+        self.check_entry_audio(states['entry'], 3)
+        self.assertEqual(states['entry']['flow']['page'], 'dungeon')
+        self.assertEqual(data['flow']['page'], 'select')
+
+    def test_bubble(self):
+        """直接再次点击已选中的洛兰气泡。"""
+        self.alternate_entry(dict(type='click', control='worldmap-dungeon-0'))
+
+    def test_reselect(self):
+        """切至洛兰深处，再选回洛兰，隔一秒再次点击才提交。"""
+        self.alternate_entry(dict(type='click', control='worldmap-dungeon-0'), reselect=True)
+
+    def test_space(self):
+        """由窗口共用的物理空格按下沿确认，开场长按不会触发。"""
+        self.alternate_entry(dict(type='physical_key_state', key='Space', down=True))
+
+    def test_countdown(self):
+        """最后十秒按秒播放一次，超时退回城镇，未进入建房流程。"""
+        self.create()
+        events = gate_events()
+        for ms, name in [(18600, 'before'), (1, 'first'), (999, 'same'), (1, 'second'), (8998, 'zero'), (1, 'limit'), (1, 'done')]:
+            events += [dict(type='tick', milliseconds=ms), dict(type='wait_server'),
+                       dict(type='checkpoint', name=name)]
+        data, _ = self.ui(events)
+        for name, count in [('before', 0), ('first', 1), ('same', 1), ('second', 2), ('zero', 3), ('limit', 3)]:
+            state = data['checkpoints'][name]
+            self.assertIsNotNone(state['worldmap'])
+            played = [c['Play']['tag'] for c in state['audio']['commands'] if 'Play' in c]
+            self.assertEqual(played.count('MAP_COUNTDOWN'), count, name)
+        self.assertIsNone(data['worldmap'])
+        self.assertIsNone(data['dungeon'])
+        self.assertEqual(data['flow']['page'], 'town')
+
+    def check_cutscene(self):
+        """由源 NPK 解码洛兰插图，鼠标移出后逐像素核对黑场和完整画面。"""
+        root = characters.ROOT
+        manifest = json.loads((root / 'dnf-client/dungeon-resources.json').read_bytes())
+        name = 'sprite/map/cutscene/granfloris.img'
+        package = next(p for p in manifest['packages'] if any(e['path'] == name for e in p['entries']))
+        source = load_sources()['client'] / package['source']
+        with source.open('rb') as f:
+            entries = read_index(f, source.stat().st_size, filename_key(root / 'raw-exe/DNF.exe'))
+            entry = next(e for e in entries if e['path'] == name)
+            f.seek(entry['offset'])
+            body = f.read(entry['bytes'])
+        image = parse_img(body)
+        self.assertEqual(image['frames'][0]['color'], 14)
+        _, pixels = decode_pixels(body, image, 0)
+        lut = [(v << 3) | (v >> 2) for v in range(32)]
+        rgb = bytes(lut[(v >> k) & 31] for (v,) in struct.iter_unpack('<H', pixels) for k in (10, 5, 0))
+        for label, expected in [('black', bytes(len(rgb))), ('cutscene', rgb)]:
+            w, h, rows = png(self.root / (label + '.png'))
+            self.assertEqual((w, h), (640, 480))
+            self.assertEqual(hashlib.sha256(b''.join(rows)).digest(), hashlib.sha256(expected).digest(), label)
+
+    def test_play(self):
+        """登录、进入洛兰、实际移动和动作，返回选角释放房间。"""
+        self.create()
+        events = gate_events()
+        folder = characters.ROOT / 'artifacts/dungeon'
+        folder.mkdir(exist_ok=True)
+        events.extend([dict(type='click', control='worldmap-start'), dict(type='wait_server'),
+                       dict(type='pointer_leave'), dict(type='checkpoint', name='loaded')])
+        for ms, name in [(999, 'waiting'), (1, 'ack'), (150, 'leaving'), (150, 'black'),
+                         (150, 'appear'), (150, 'cutscene'), (1499, 'hold'), (151, 'fade'),
+                         (149, 'last'), (1, 'entry')]:
+            events.append(dict(type='tick', milliseconds=ms))
+            if name in ('waiting', 'ack'):
+                events.append(dict(type='wait_server'))
+            checkpoint = dict(type='checkpoint', name=name)
+            if name in ('black', 'cutscene', 'entry'):
+                checkpoint['screenshot'] = str(self.root / (name + '.png'))
+            events.append(checkpoint)
+
+        def hold(key, ms, label):
+            """通过公共键盘快照保持、释放并留取客户端内部实际状态。"""
+            events.append(dict(type='physical_key_state', key=key, down=True))
+            advance(ms)
+            events.extend([dict(type='checkpoint', name=label),
+                           dict(type='physical_key_state', key=key, down=False)])
+
+        def advance(ms):
+            """分帧推进起跳和下落，确保前一帧的速度能在下一次物理积分中生效。"""
+            events.extend(dict(type='tick', milliseconds=min(32, ms-at)) for at in range(0, ms, 32))
+
+        hold('ArrowUp', 820, 'up')
+        advance(96)
+        hold('ArrowLeft', 420, 'move')
+        events.append(dict(type='checkpoint', name='view', screenshot=str(self.root / 'view.png')))
+        events.append(dict(type='tick', milliseconds=120))
+        hold('KeyX', 70, 'attack')
+        events.append(dict(type='tick', milliseconds=1100))
+        hold('ArrowLeft', 32, 'tap')
+        advance(48)
+        hold('ArrowLeft', 128, 'run')
+        advance(144)
+        hold('KeyC', 224, 'jump')
+        hold('KeyX', 48, 'jump_attack')
+        advance(1152)
+        hold('KeyZ', 70, 'skill')
+        events.extend([dict(type='key', key='Escape'), dict(type='wait_server')])
+        data, _ = self.ui(events)
+        states = data['checkpoints']
+        report = {k: v['dungeon'] for k, v in states.items()}
+        (folder / ('room-%s.png' % report['entry']['map_index'])).write_bytes((self.root / 'entry.png').read_bytes())
+        (folder / 'lorien.png').write_bytes((self.root / 'view.png').read_bytes())
+        snapshot = json.dumps(report, ensure_ascii=False, indent=2)
+        (folder / 'session.json').write_text(snapshot, 'utf8')
+        (folder / ('session-%s.json' % report['entry']['map_index'])).write_text(snapshot, 'utf8')
+        (folder / 'cutscene.png').write_bytes((self.root / 'cutscene.png').read_bytes())
+        self.check_cutscene()
+        for name in ['loaded', 'waiting']:
+            self.assertTrue(states[name]['worldmap']['submitted'])
+            self.assertEqual(states[name]['dungeon']['phase'], 'Loading')
+            self.check_entry_audio(states[name], 2)
+        for name, alpha in [('ack', 0), ('leaving', 127), ('black', 255), ('appear', 127),
+                            ('cutscene', 0), ('hold', 0), ('fade', 127), ('last', 254)]:
+            self.assertEqual(states[name]['flow']['page'], 'town', name)
+            self.assertEqual(states[name]['screen_fade'], alpha, name)
+            self.check_entry_audio(states[name], 3)
+        entry = states['entry']
+        self.assertEqual(entry['screen_fade'], 0)
+        self.check_entry_audio(entry, 3)
+        self.assertEqual(entry['flow']['page'], 'dungeon')
+        self.assertIn('G_LORIEN', entry['audio']['stage'])
+        self.assertIn('M_FOREST_01_NEW', entry['audio']['stage'])
+        self.assertIsNone(entry['worldmap'])
+        self.assertIsNone(entry['town'])
+        self.assertEqual(entry['active_character'], states['gate']['active_character'])
+        self.assertEqual(report['entry']['phase'], 'Ready')
+        self.assertIn(report['entry']['map_index'], (3, 4))
+        actor_id = struct.unpack_from('<H', bytes(entry['flow']['character_session']), 9)[0]
+        self.assertEqual(report['entry']['position'], native_start(report['entry'], actor_id))
+        self.assertLess(report['up']['position'][1], report['entry']['position'][1])
+        self.assertEqual(report['attack']['state'], 'NormalAttack')
+        self.assertEqual(report['run']['state'], 'Running')
+        self.assertLess(report['run']['velocity'][0], report['move']['velocity'][0])
+        self.assertEqual(report['jump']['state'], 'Jump')
+        self.assertEqual(report['jump_attack']['state'], 'JumpAttack')
+        self.assertGreater(report['jump_attack']['position'][2], 0)
+        self.assertEqual(report['skill']['z_skill'], 46)
+        self.assertFalse(report['jump']['z_cooling'])
+        self.assertTrue(report['skill']['z_cooling'])
+        self.assertLess(report['skill']['mp'], report['jump']['mp'])
+        self.assertLess(report['move']['position'][0], report['entry']['position'][0])
+        self.assertGreater(report['jump']['position'][2], 0)
+        self.assertEqual(data['flow']['page'], 'select')
+        self.assertIsNone(data['dungeon'])
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
+
+    def loading_peer(self):
+        """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
+        p = self.peer()
+        p.roster()
+        p.create('加载校验')
+        p.send(4, b'\0')
+        self.assertEqual(p.receive()[:2], (1, 4))
+        p.read_player_sync()
+        request = struct.pack('<HBB', 1, 0, 0)
+        p.send(16, request)
+        self.assertEqual(p.receive(), (1, 16, b'\0\x13'))
+        p.send(37, struct.pack('<HHBH', 474, 234, 5, 0))
+        self.assertEqual([p.receive()[1] for _ in range(3)], [3, 23, 24])
+        for x, y, direct, area, dest_x, dest_y in [(474, 326, 2, 0, 785, 158), (1554, 261, 6, 2, 8, 247)]:
+            p.send(37, struct.pack('<HHBH', x, y, direct, 100))
+            p.send(38, struct.pack('<BBHHB', 1, area, dest_x, dest_y, 5))
+            self.assertEqual([p.receive()[1] for _ in range(3)], [38, 23, 24])
+        p.send(37, struct.pack('<HHBH', 650, 241, 6, 100))
+        p.send(15)
+        self.assertEqual([p.receive()[1] for _ in range(2)], [15, 27])
+        for index, difficulty, mode, code in [(2, 0, 0, 0x15), (1, 1, 0, 8), (1, 0, 1, 0x13)]:
+            p.send(16, struct.pack('<HBB', index, difficulty, mode))
+            self.assertEqual(p.receive(), (1, 16, bytes([0, code])))
+        p.send(16, request)
+        self.assertEqual(p.receive(), (1, 16, b'\1'))
+        kind, opcode, body = p.receive()
+        self.assertEqual((kind, opcode), (0, 28))
+        index, difficulty, maze, bx, by, _, _ = struct.unpack('<H6B', body)
+        self.assertEqual((index, difficulty, maze, by), (1, 0, 0, 2))
+        self.assertIn(bx, (0, 1))
+        kind, opcode, body = p.receive()
+        self.assertEqual((kind, opcode), (0, 29))
+        x, y, _, flags, state, room, mobs, items, hell = struct.unpack('<BBIBBHBBB', body)
+        self.assertIn(x, (0, 1))
+        self.assertIn(room, (3, 4))
+        self.assertEqual((y, flags, state, mobs, items, hell), (0, 0, 1, 0, 0, 0))
+        p.send(16, request)
+        self.assertEqual(p.receive(), (1, 16, b'\0\x13'))
+        currency, skills = loading_data(self.root, '加载校验')
+        self.assertIn((1, 46, 1), skills)
+        return p, DungeonMachine().loading(currency, skills, 0x5566)
+
+    def test_leave_town(self):
+        """同区旁观者在拒绝后仍可见角色，建房后收到离开且后续移动不再广播。"""
+        a = self.peer()
+        a.roster()
+        for name in ('首房甲', '街道乙'):
+            self.assertEqual(a.create(name)[0], b'\1')
+        b = self.peer()
+        b.roster()
+        for index, peer in enumerate((a, b)):
+            town.TownPresence.select(self, peer, index)
+            town.TownPresence.cross(self, peer, town.position(474, 326, 2), 0, 785, 158)
+            others = [(a, town.area(a.actor, 2, 8, 247))] if index else []
+            town.TownPresence.cross(self, peer, town.position(1554, 261, 6), 2, 8, 247, others)
+        gate = town.position(650, 241, 6)
+        a.send(37, gate)
+        self.assertEqual(b.receive(), (0, 22, struct.pack('<H', a.actor) + gate))
+        a.send(15)
+        self.assertEqual([a.receive()[1] for _ in range(2)], [15, 27])
+        a.send(16, struct.pack('<HBB', 2, 0, 0))
+        self.assertEqual(a.receive(), (1, 16, b'\0\x15'))
+        move = town.position(308, 233, 6)
+        b.send(37, move)
+        self.assertEqual(a.receive(), (0, 22, struct.pack('<H', b.actor) + move))
+        a.send(16, struct.pack('<HBB', 1, 0, 0))
+        self.assertEqual([a.receive()[1] for _ in range(3)], [16, 28, 29])
+        self.assertEqual(b.receive(), (0, 6, struct.pack('<H', a.actor)))
+        a.send(37, move)
+        a.send(7)
+        self.assertEqual(a.receive(), (1, 7, b'\1\0'))
+        b.send(7)
+        self.assertEqual(b.receive(), (1, 7, b'\1\0'))
+        a.roster()
+        town.TownPresence.select(self, a, 0)
+
+    def test_confirmation(self):
+        """仅合法加载值第一次成功，重发不再放行。"""
+        p, body = self.loading_peer()
+        p.send(40, body)
+        self.assertEqual(p.receive(), (0, 30, b''))
+        p.send(40, body)
+        with self.assertRaises((EOFError, ConnectionError)):
+            p.receive()
+
+    def test_bad_values(self):
+        """仅篡改第二个值不可通过角色加载确认。"""
+        p, body = self.loading_peer()
+        p.send(40, body[:4] + bytes([body[4] ^ 1]) + body[5:])
+        with self.assertRaises((EOFError, ConnectionError)):
+            p.receive()
+
+    def test_early(self):
+        """选图之前直接发加载完成没有确认通知。"""
+        p = self.peer()
+        p.roster()
+        p.send(40, bytes(8))
+        with self.assertRaises((EOFError, ConnectionError)):
+            p.receive()
+
+
+class DungeonResources(unittest.TestCase):
+    """对照本机来源归档和游戏实际读取的选择性素材。"""
+
+    def test_packages(self):
+        """按源包目录和原偏移核对每一个 IMG，脚本继续由 PVF 提供。"""
+        client = load_sources()['client']
+        root = characters.ROOT / 'dnf-client'
+        key = filename_key(characters.ROOT / 'raw-exe/DNF.exe')
+        manifest = json.loads((root / 'dungeon-resources.json').read_bytes())
+        archive = Archive.open(PVF)
+        for path, digest in manifest['scripts'].items():
+            self.assertEqual(hashlib.sha256(archive.read(path)).hexdigest(), digest)
+        declarations = {}
+        for index, rel in re.findall(rb'(\d+)\s+\x60([^\x60]+)\x60', archive.read('dungeon/dungeon.lst')):
+            data = archive.read('dungeon/' + rel.decode('cp949'))
+            name, frame = re.search(rb'\[cutscene image\]\s+\x60([^\x60]+)\x60\s+(\d+)', data).groups()
+            declarations[int(index)] = ('sprite/' + name.decode('ascii').lower(), int(frame))
+        self.assertEqual((len(declarations), len(set(declarations.values()))), (64, 11))
+        self.assertNotEqual(declarations[1], declarations[11])
+        self.assertNotEqual(declarations[11], declarations[21])
+        frames = dict(declarations.values())
+        frames['sprite/common/etc/monolayer.img'] = 0
+        for package in manifest['packages']:
+            source, output = client / package['source'], root / package['output']
+            self.assertEqual(sha256(source), package['source_sha256'])
+            self.assertEqual(sha256(output), package['sha256'])
+            tool = characters.CLIENT.with_name('npk-tool' + characters.CLIENT.suffix)
+            rust = json.loads(subprocess.check_output([tool, 'list', output]))
+            with source.open('rb') as before, output.open('rb') as after:
+                entries = read_index(before, source.stat().st_size, key)
+                packed = read_index(after, output.stat().st_size, key)
+                self.assertLess(len(packed), len(entries))
+                self.assertEqual([row['path'] for row in rust], [row['path'] for row in packed])
+                original = {row['path']: row for row in entries}
+                for row, wanted in zip(packed, package['entries'], strict=True):
+                    entry = original[row['path']]
+                    before.seek(entry['offset'])
+                    after.seek(row['offset'])
+                    body = after.read(row['bytes'])
+                    self.assertEqual(body, before.read(entry['bytes']))
+                    self.assertEqual(hashlib.sha256(body).hexdigest(), wanted['sha256'])
+                    if row['path'] in frames:
+                        index = frames.pop(row['path'])
+                        _, pixels = decode_pixels(body, parse_img(body), index)
+                        self.assertTrue(pixels)
+        self.assertFalse(frames)
+        audio = json.loads((root / 'dungeon-audio.json').read_bytes())
+        for file in [audio['database'], *audio['music']]:
+            self.assertEqual(sha256(client / file['path']), file['sha256'])
+            self.assertEqual(sha256(root / file['path']), file['sha256'])
+
+        self.assertIn('MAP_SELECT', audio['tags'])
+        self.assertIn('MAP_COUNTDOWN', audio['tags'])
+        self.assertTrue(audio['packages'])
+        for package in audio['packages']:
+            output = root / package['path']
+            source = client / 'SoundPacks' / output.name.removeprefix('dungeon_')
+            self.assertEqual(sha256(source), package['source_sha256'])
+            self.assertEqual(sha256(output), package['sha256'])
+            rust = json.loads(subprocess.check_output([tool, 'list', output]))
+            with source.open('rb') as before, output.open('rb') as after:
+                entries = {e['path']: e for e in read_index(before, source.stat().st_size, key)}
+                packed = read_index(after, output.stat().st_size, key)
+                self.assertEqual([row['path'] for row in rust], [row['path'] for row in packed])
+                self.assertCountEqual([row['path'] for row in packed], package['entries'])
+                for row in packed:
+                    original = entries[row['path']]
+                    before.seek(original['offset'])
+                    after.seek(row['offset'])
+                    self.assertEqual(before.read(original['bytes']), after.read(row['bytes']))

@@ -7,6 +7,8 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
+pub mod dungeon;
+pub mod dungeon_map;
 pub mod tutorial;
 mod worldmap;
 pub use worldmap::{Dungeon, WorldMap};
@@ -35,11 +37,11 @@ impl Reader {
         ensure!(value.kind == TokenKind::Tag, "expected world tag");
         Ok(value.value.clone())
     }
-    /// 读取十进制整数，不接受带反引号的数字。
+    /// 使用公共脚本整数转换，不接受带反引号的数字。
     fn integer(&mut self) -> Result<i32> {
         let value = self.next()?;
         ensure!(value.kind == TokenKind::Atom, "expected world integer");
-        Ok(value.value.parse()?)
+        crate::script::integer_value(&value.value)
     }
     /// 读取固定数量整数，避免不完整记录进入运行时。
     fn integers<const N: usize>(&mut self) -> Result<[i32; N]> {
@@ -89,6 +91,12 @@ pub struct Area {
     pub minimap_rects: Vec<[i32; 4]>,
     pub kind: String,
     pub parameters: Vec<i32>,
+}
+impl Area {
+    /// 登录房间由 TWN 的 gate 类型指定，普通街道与地下城入口不会按编号误判。
+    pub fn is_gate(&self) -> bool {
+        self.kind == "[gate]"
+    }
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct Town {
@@ -187,7 +195,7 @@ impl Town {
     pub fn login_area(&self) -> Result<&Area> {
         self.areas
             .iter()
-            .filter(|a| a.kind == "[gate]")
+            .filter(|a| a.is_gate())
             .min_by_key(|a| a.id)
             .context("town has no gate area")
     }
@@ -258,6 +266,7 @@ pub struct Npc {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct Map {
+    pub dungeon: dungeon_map::DungeonMap,
     pub player_number: Option<[i32; 2]>,
     pub pvp_start_area: Option<[i32; 12]>,
     pub pvp_practice_start_area: Option<[i32; 8]>,
@@ -283,11 +292,12 @@ impl Map {
         let map = Self::parse(&archive.read(&path)?).with_context(|| path.clone())?;
         Ok((path, map))
     }
-    /// 完整解释城镇场景使用的 MAP 记录；副本及战斗标签尚未支持时明确报错。
+    /// 城镇和地下城共用 MAP 声明，战斗记录按原顺序交给地下城读取器。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut r = Reader::new(raw)?;
         // 8F5600 将远、中、近三种横向滚动比例全部初始化为 100。
         let mut result = Self {
+            dungeon: dungeon_map::DungeonMap::default(),
             player_number: None,
             pvp_start_area: None,
             pvp_practice_start_area: None,
@@ -375,10 +385,7 @@ impl Map {
                         let path = r.string()?;
                         let layer = Layer::parse(&r.string()?)?;
                         let placement = r.string()?;
-                        ensure!(
-                            ["[below]", "[upper]"].contains(&placement.as_str()),
-                            "unknown background placement"
-                        );
+                        // 8EE833 仅比较 [below]，其余为上层；例如 q6220.map 原文为 upper。
                         result.background_animations.push(BackgroundAnimation {
                             path,
                             layer,
@@ -386,7 +393,10 @@ impl Map {
                         });
                     }
                 }
-                tag => bail!("unsupported MAP tag {tag}"),
+                tag => result
+                    .dungeon
+                    .read(tag, &mut r)
+                    .with_context(|| format!("MAP {tag}"))?,
             }
         }
         ensure!(!result.tiles.is_empty(), "MAP has no tiles");

@@ -49,6 +49,9 @@ class JobActions(unittest.TestCase):
                 r.checkpoint('dash')
                 r.tick(1600)
                 r.checkpoint('idle')
+                if job in (2,5):
+                    # 完整滑铲已靠近右墙，回到起点为后续跳射和平射留出飞行空间。
+                    r.events.append(dict(type='place',position=[474,234,0]))
                 tap(r, 'KeyC')
                 r.tick(160)
                 r.checkpoint('air')
@@ -205,7 +208,9 @@ class JobActions(unittest.TestCase):
         for job in (2,5):
             with self.subTest(job=job):
                 r=Replay()
-                r.events.append(dict(type='place',target=True,position=[935,234,0]))
+                # 平移双方以保持原来的 461 距离，目标不再隔着右墙。
+                r.events.append(dict(type='place',position=[334,234,0]))
+                r.events.append(dict(type='place',target=True,position=[795,234,0]))
                 tap(r,'KeyX')
                 r.tick(720 if job == 2 else 688)
                 r.checkpoint('flying')

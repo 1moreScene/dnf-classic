@@ -19,6 +19,15 @@ pub(super) const TABLE: ActionTable = ActionTable {
     combo: &[1, 3, 6],
     dash: 6,
     death: "PR_DIE",
+    // 75D8B6 起的职业构造字段。
+    sounds: crate::character::runtime_resources::CharacterSounds {
+        attack: "",
+        jump: "PR_JUMP",
+        back_step: "PR_BSTEP",
+        jump_attack: "",
+        dash_attack: "PR_DATK",
+        damage: "R_PR_DMG",
+    },
     // 76C7C7..76C7EC 初始职业的普通攻击续段，首段和反向输入仍由公共入口判定。
     release: [100, -300],
     forward: [200, -300],
@@ -50,6 +59,9 @@ pub(super) fn parameters(v: &mut impl FnMut(i32) -> i32) -> (i32, i32, i32, f32)
 /// 76C858..76CA50 入口停止移动，只预备两条缓存动画。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
     directions(r, [MovementDirection::Stopped; 2])?;
+    r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
+    r.resources.play("PR_ANTIAIR");
+    r.resources.sound_at_frame(5, "AUPPER_CRASH");
     Ok(LaunchPhase::AntiairUpper)
 }
 /// 7621A1..76225D 以主体第 3 帧的累计时间定位两条特效，补偿跨帧时间。
@@ -77,4 +89,38 @@ pub(super) fn swing(
         .wrapping_sub(body.frame_time_ms(3));
     effects.attach(r, scale, elapsed.max(0))?;
     Ok(true)
+}
+
+/// 774D48..774EED 的初始 +3350=0 分支。末击首帧的 PR_4ATK0 由主体 ANI 提交。
+pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
+    let res = &mut r.resources;
+    match r.action.state {
+        CharacterState::NormalAttack => match r.action.attack_index {
+            0 => {
+                res.play("R_PR_ATK_01");
+                res.play("R_PUNCH12");
+            }
+            1 => {
+                res.play("R_PR_ATK_02");
+                res.play("PUNCH3");
+            }
+            2 => {
+                res.play("PR_3ATK");
+                res.play("DUPPER");
+            }
+            3 => {
+                res.motions.attack.hit_wav = res.weapon_sound(1);
+                res.sound_at_frame(3, res.weapon_sound(0));
+                res.sound_at_frame(4, "AUPPER_CRASH");
+            }
+            _ => {}
+        },
+        CharacterState::JumpAttack => {
+            res.play("PR_JATK_01");
+            res.motions.attack.hit_wav = res.weapon_sound(1);
+            res.sound_at_frame(3, res.weapon_sound(0));
+        }
+        CharacterState::DashAttack => res.sound_at_frame(5, "SUPPER_01"),
+        _ => {}
+    }
 }

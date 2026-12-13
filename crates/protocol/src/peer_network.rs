@@ -355,58 +355,21 @@ impl PeerNetwork {
     pub fn notification(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
         match opcode {
             PARTY_IPINFO => self.addresses = PeerAddress::parse(body)?,
-            9 => {
-                let mut members_next = self.members;
-                let mut party_next = self.party_id;
-                let mut reader = Reader::new(body);
-                for _ in 0..reader.u16()? {
-                    let party_id = reader.u16()?;
-                    let mode = reader.u8()?;
-                    if mode <= 1 {
-                        if reader.u8()? == 0 {
-                            reader.string(256)?;
-                        }
-                        reader.u8()?;
-                    }
-                    match mode {
-                        0 | 2 => {
-                            let mut members = [None; 8];
-                            for member in &mut members[..4] {
-                                let actor = reader.u16()?;
-                                reader.u8()?;
-                                *member = (actor != u16::MAX).then_some(actor);
-                            }
-                            Self::validate_members(&members)?;
-                            reader.u8()?;
-                            if party_next == Some(party_id)
-                                || (self.actor_id.is_some() && members.contains(&self.actor_id))
-                            {
-                                members_next = members;
-                                party_next = if self.actor_id.is_some()
-                                    && members.contains(&self.actor_id)
-                                {
-                                    Some(party_id)
-                                } else {
-                                    None
-                                };
-                            }
-                        }
-                        3 => {
-                            if party_next == Some(party_id) {
-                                members_next = [None; 8];
-                                party_next = None;
-                            }
-                        }
-                        5 => {
-                            reader.u8()?;
-                        }
-                        1 => {}
-                        _ => anyhow::bail!("unsupported native party update mode"),
+            crate::party::PARTY_INFO => {
+                for row in crate::party::Update::parse(body)? {
+                    if let Some((seats, _)) = row.seats
+                        && self.actor_id.is_some()
+                        && seats.contains(&self.actor_id)
+                    {
+                        self.members = [None; 8];
+                        self.members[..4].copy_from_slice(&seats);
+                        self.party_id = Some(row.id);
+                    } else if self.party_id == Some(row.id) && matches!(row.mode, 0 | 2 | 3) {
+                        self.members = [None; 8];
+                        self.party_id = None;
+                        self.addresses.clear();
                     }
                 }
-                reader.finish()?;
-                self.members = members_next;
-                self.party_id = party_next;
             }
             _ => return Ok(()),
         }
@@ -486,6 +449,18 @@ impl PeerNetwork {
             }
         }
         Ok(())
+    }
+    /// 连通状态按整份名册比较，增员时不能沿用上一组座位的检查结果。
+    pub fn party_members(&self) -> [Option<u16>; 8] {
+        self.members
+    }
+    /// 每个已占用的异地座位都必须已经通过原路由检查。
+    pub fn party_ready(&self) -> bool {
+        self.members.iter().enumerate().all(|(slot, id)| {
+            id.is_none()
+                || *id == self.actor_id
+                || self.connections.get(&(slot as u8)).is_some_and(|c| c.ready)
+        })
     }
     /// 原类型一广播跳过自己；控制对象已写入当前值，接收方不能再回送。
     pub fn broadcast(&mut self, message: &PeerMessage, now_ms: u32) -> Result<()> {

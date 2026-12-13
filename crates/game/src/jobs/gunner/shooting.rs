@@ -10,7 +10,7 @@ use crate::{
         state::{CharacterState, PauseKind},
     },
     particle::Emitter,
-    passive_object::{ObjectEmitter, ObjectWorld},
+    passive_object::{CollisionAnimations, EffectClip, ObjectEmitter, ObjectWorld},
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, particle::GunInfo, passive_object::declarations};
@@ -29,7 +29,7 @@ enum Stage {
     #[default]
     Idle,
     Drawing,
-    FinalDrawing,
+    Sliding(super::slide::Slide),
     JumpDrawing,
     Firing(Shot),
     Reload,
@@ -37,6 +37,8 @@ enum Stage {
 }
 pub struct Gunner {
     info: GunInfo,
+    collision: Arc<CollisionAnimations>,
+    slide: super::slide::SlideResources,
     flashes: Vec<(String, Arc<AnimationClip>)>,
     emitters: Vec<ObjectEmitter>,
     female: bool,
@@ -89,6 +91,18 @@ impl Gunner {
             .collect::<Result<_>>()?;
         Ok(Self {
             flashes,
+            slide: super::slide::SlideResources::load(a, female)?,
+            // 679313..6793DC 的普通弹对象回调，本地初装共用同一对资源。
+            collision: Arc::new(CollisionAnimations {
+                floor: EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/hiteffect/collisionfloor.ani",
+                )?,
+                wall: EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/hiteffect/collisionwall.ani",
+                )?,
+            }),
             info,
             emitters,
             female,
@@ -165,12 +179,24 @@ impl Gunner {
             Stage::JumpDrawing | Stage::Firing(Shot { mode: 2, .. })
         )
     }
+    /// 70D1F9 在公共入口重写速度和主体前保存滑铲参数。
+    pub fn prepare_slide(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+        self.current = Stage::Sliding(super::slide::Slide::prepare(r)?);
+        Ok(())
+    }
     /// 71611D..7164E3 和 717352..71773C 根据旧阶段决定继续普通主体还是切换到 etc 动作。
     pub fn enter(&mut self, r: &mut CharacterRuntime, args: &[i32]) -> Result<()> {
         let old = std::mem::take(&mut self.current);
         let jump = r.action.state == CharacterState::JumpAttack;
         if !jump && r.action.state != CharacterState::NormalAttack {
             self.count = 0;
+            if r.action.state == CharacterState::DashAttack {
+                let Stage::Sliding(slide) = old else {
+                    anyhow::bail!("missing gunner dash attack entry")
+                };
+                slide.hold(r)?;
+                self.current = Stage::Sliding(slide);
+            }
             return Ok(());
         }
         let last = !jump && r.action.attack_index == 1;
@@ -191,10 +217,12 @@ impl Gunner {
                 &mut r.resources,
             )?;
             self.current = if jump {
+                r.resources.play("GUN_DRAW3");
                 Stage::JumpDrawing
-            } else if last {
-                Stage::FinalDrawing
             } else {
+                // 71BE0E..71BE86 首发在准备期第一次更新，末发等到第 2 帧。
+                r.resources
+                    .sound_at_frame(if last { 2 } else { 0 }, "GUN_DRAW1");
                 Stage::Drawing
             };
             return Ok(());
@@ -207,6 +235,10 @@ impl Gunner {
         } else {
             usize::from(args.get(1) == Some(&1))
         };
+        // 71690F..71699D，首发与末发各有一次握枪声，空中另走 717352。
+        if !jump && (last || self.count == 0) {
+            r.resources.play("GUN_GRAB");
+        }
         self.count += 1;
         if jump {
             r.action.jump_attack_count = self.count;
@@ -258,6 +290,13 @@ impl Gunner {
             &mut r.physics,
             &mut r.resources,
         )?;
+        if !jump {
+            r.resources.play(if self.female {
+                "R_FG_FINALSHOT"
+            } else {
+                "R_GN_FINAL_SHOT"
+            });
+        }
         self.current = if jump { Stage::JumpEnd } else { Stage::Reload };
         Self::select(r, if jump { 8 } else { 4 })
     }
@@ -317,10 +356,16 @@ impl Gunner {
         let Some((_, body)) = r.resources.motions.current() else {
             return Ok(());
         };
+        let frame = body.frame;
+        let last_frame = Some(body.clip.frames.len() - 1);
+        let finished = body.finished;
         let landed = r.vertical_motion == crate::physics::AxisMotionState::Blocked;
-        let s = match &self.current {
-            Stage::Drawing | Stage::FinalDrawing => {
-                if body.frame == Some(body.clip.frames.len() - 1) {
+        let s = match &mut self.current {
+            Stage::Sliding(slide) => {
+                return slide.update(&self.slide, r, world, following, elapsed);
+            }
+            Stage::Drawing => {
+                if frame == last_frame {
                     r.queue.request(
                         CharacterState::NormalAttack,
                         vec![r.action.attack_index, down],
@@ -332,7 +377,7 @@ impl Gunner {
                 return Ok(());
             }
             Stage::JumpDrawing => {
-                if body.finished && !landed {
+                if finished && !landed {
                     r.queue
                         .request(CharacterState::JumpAttack, vec![], 0, r.controlling, false);
                 }
@@ -375,6 +420,9 @@ impl Gunner {
             if let Stage::Firing(s) = &mut self.current {
                 s.fired = true;
             }
+            // 71BCBC 的普通/末发选择与 71C383 跳射都不依赖本机是否创建子弹。
+            r.resources
+                .play(&self.info.strings[3 + usize::from(!jump && last)]);
             if !r.controlling {
                 return Ok(());
             }
@@ -396,13 +444,16 @@ impl Gunner {
                         attack.damage_reaction = 2;
                     }
                 }
+                // 677CDC..677CF9 从 +33B4 复制到子弹的 +8A4。
+                object.success_sound = Some(self.info.strings[5].clone());
+                object.collision = Some(self.collision.clone());
                 object.hit_effect = Some(if mode == 0 {
                     "character/gunner/effect/animation/hiteffect/updefault.ani"
                 } else {
                     "character/gunner/effect/animation/hiteffect/downdefault.ani"
                 });
             }
-        } else if jump && body.finished {
+        } else if jump && finished {
             Self::select(r, 5)?;
         }
         let Stage::Firing(s) = &self.current else {

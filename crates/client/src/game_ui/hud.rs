@@ -29,6 +29,8 @@ impl GaugeValue {
 pub struct CNRDBaseInterface {
     pub experience: Option<GaugeValue>,
     pub extended_skill_slots: bool,
+    /// 原 56AF40 在前一条换位未确认时不再提交。该等待不暂停副本时钟。
+    pub pending_skill_change: Option<[u8; 2]>,
 }
 impl CNRDBaseInterface {
     /// 原 A53AE6 先绘制 MainHUD 零帧，再由公共裁剪消费者绘制两个球形数值。
@@ -82,15 +84,8 @@ impl CNRDBaseInterface {
             let id = layout::image(scene, assets, "hud:experience", IMAGE, 4, [72, 474])?;
             scene.set_image_clip(id, Some([0, 0, value.extent(497), 3]))?;
         }
-        if self.extended_skill_slots {
-            layout::image(
-                scene,
-                assets,
-                "hud:extended-skills",
-                "interface/exskillquickslot.img",
-                0,
-                [378, 405],
-            )?;
+        if data.skill_info.is_some() {
+            scene.build_skill_slots(assets, self.extended_skill_slots)?;
         }
         // A4BD90 的五个按钮原四态；其余窗口消费者尚未接入时保持原禁用帧。
         for index in 0..5 {

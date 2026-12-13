@@ -17,7 +17,7 @@
 
 ## DGN 的选图字段
 
-`dungeon/dungeon.lst` 按编号定位脚本。`Dungeon::parse` 读取下列字段，跳过副本内部的战斗和迷宫配置。完整的副本脚本执行仍在本次范围之外。
+`dungeon/dungeon.lst` 按编号定位脚本。`Dungeon::parse` 从 [DungeonScript](dgn.md) 解析结果中取出下列字段。选图阶段只使用展示和准入信息，迷宫和房间由[进图流程](../resources/dungeon-entry.md)读取。
 
 | 标签 | 正文及消费者 |
 | --- | --- |

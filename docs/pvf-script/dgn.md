@@ -1,0 +1,73 @@
+# DGN 地下城脚本
+
+`dungeon/dungeon.lst` 把地下城编号映射到相对路径。`DungeonScript::load` 解析整份脚本，选图用的 `Dungeon::parse` 复用同一份声明。[WDM](wdm.md) 说明选图等级与文字消费者，[进图协议](../resources/dungeon-entry.md) 说明地图编号、通道对象与通知的关系。
+
+基准为本地 Citris-60，原读取器位于 `0x8AB68C…0x8ADAC9`。文件摘要、地址和机器码区间见[取证记录](../resources/evidence/dungeon-exe.json)。下表中的字符串带反引号，文本也可以是字符串表引用。整数采用公共脚本整数转换，浮点保留单精度。标为列表、行或表的段以同名 `[/…]` 结束，明确标为计数的结构按个数读取。未知标签和不完整记录会报错。
+
+## 基本声明
+
+| 标签 | 读取顺序 |
+| --- | --- |
+| `[name]`、`[explain]` | 各一条文本 |
+| `[entering title]`、`[minimap image]` | 各一个路径字符串 |
+| `[cutscene image]` | 路径字符串、整数索引 |
+| `[worldmap info]` | 两对坐标、IMG 路径，见 `0x8AB7B2` |
+| `[minimum required level]`、`[basis level]` | 各一个整数，两项均需存在 |
+| `[recommended level]` | 两个整数 |
+| `[required item]` | 物品编号、数量、消耗标记 |
+| `[experience increasing point]` | 一个浮点数 |
+| `[champion]` | 四个整数，见 `0x8AB91E` |
+| `[item]` | 每行两个整数，见 `0x8AB95A` |
+| `[special passive object item]` | 每行两个整数、计数、对应数量的整数对，见 `0x8ABACF` |
+| `[pathgate object]` | 十个对象编号。左右各按普通、首领、墙壁排列，上下各按普通、首领排列，见 `0x8ABBEF` |
+| `[boss room entrance condition]` | 类型字符串和计数。`[hunt monster]` 每项三个整数，`[seeking]` 每项两个整数，见 `0x8ACC83` |
+| `[event monster]`、`[event monster2]` | 每段先读两个整数，再循环读五整数行，见 `0x8AD0A8`、`0x8ACF69` |
+| `[death tower map indexes]` | 计数、相应数量的楼层与地图编号对，随后校验闭合标签，见 `0x8ACEDD` |
+
+## 迷宫
+
+`0x8ABC8A` 每次遇到 `[maze info]` 新建一个迷宫，后续迷宫字段属于最近的一份。编号从零开始，迷宫本身没有闭合标签。当前登记脚本均声明迷宫或塔楼层。
+
+| 标签 | 读取顺序 |
+| --- | --- |
+| `[maze info]` | 无参数，开始新迷宫 |
+| `[size]` | 宽、高，见 `0x8ABF3D` |
+| `[greed]` | 一个字符串，按行排列，忽略空格、回车、换行，见 `0x8ABF85` |
+| `[map specification]`、`[boss map specification]` | 每段先读 X、Y，再读地图编号列表。两类分别保存，同类同坐标以后一次声明为准，见 `0x8AC0C1`、`0x8AC149` |
+| `[start map]`、`[boss map]` | 起始房间与首领房间的坐标对列表，见 `0x8AC1CE`、`0x8AC245` |
+| `[quest connection]` | 状态 `-1/0/1`、任务编号，仅状态 0 追加难度，见 `0x8ABD25` |
+| `[clear condition]` | 子标签 `[destroy object]`、`[clear map]`、`[hunt monster]`、`[hunt apc]`、`[hunt boss]` 各跟两个整数，直到 `[/clear condition]` |
+| `[escape hell]` | 一个整数 |
+| `[seal door map index]`、`[seal door pos]` | 分别为地图编号和一对坐标，见 `0x8AC2F1`、`0x8AC31A` |
+
+`etc/etcparameter.etc` 的 `[nation code]` 为 1。`0x44BD48`、`0x919694` 选择 `0x113EE20` 的表项，`0xCFA640` 以语言表 10000 至 10015 装载字形。此次 `dnf-client/native/ui-numbered-zh.str` 对应 A 至 P，按序转成 0 至 15。[MAP](dungeon-map.md) 共用此转换。
+
+按 `y × width + x` 查询格子。脚本不允许坐标越界，保留 `Tutorial.dgn` 中 `3 × 2` 只声明 A 和首领 `(-1,-1)` 的情况。请求未声明的格子会报错，不补全空格。洛兰的字形为 `JE / LM / DG`。
+
+## 特殊地下城参数
+
+`0x8AC2C3…0x8ADAC9` 中的参数在 `DungeonScript.parameters` 保留原标签、出现顺序与数值类型。下表记录声明宽度，未执行相应玩法。
+
+| 读取格式 | 标签 |
+| --- | --- |
+| 一个整数 | `[coin limit]`、`[hell dungeon]`、`[hell coin limit]`、`[ai character appear rate]`、`[warroom map index]`、`[monster spawn base interval]`、`[monster spawn random interval]` |
+| 一个整数 | `[fatigue]`、`[fatigue result]`、`[max monster]`、`[player kc]`、`[spawn step max]`、`[join cost gold]`、`[gold drop prob]` |
+| 一个整数 | `[common monster item drop prob]`、`[common champion item drop prob]`、`[super champion item drop prob]`、`[boss item drop prob]` |
+| 一个整数 | `[common monster exp const]`、`[common champion exp const]`、`[super champion exp const]`、`[boss exp const]`、`[battle spawn time]` |
+| 一个整数 | `[ancient dungeon]`、`[powerwar dungeon]`、`[necessary party]`、`[seal door appear rate]`、`[dummy appear count]`、`[tower item drop]`、`[tower max clear item num]`、`[gold card use]` |
+| 一个浮点数 | `[kill count const]`、`[tower fp cubepiece]`、`[tower limit of stackable item]` |
+| 一个字符串 | `[dungeon type]`、`[revision table]` |
+| 两个整数 | `[dimension dungeon]` |
+| 四个整数 | `[monster type spawn prob]`、`[monster type spawn cost]`、`[hit count]`、`[evil]`、`[evil rate]` |
+| 四个浮点数 | `[monster type spawn interval rate]` |
+| 两个浮点数 | `[tower high skill initial cool time]`、`[tower high skill initial cool time rate]` |
+| 整数列表 | `[spawn common monster index]`、`[spawn common champion index]`、`[spawn super champion index]`、`[spawn boss index]`、`[spawn step resource pool]` |
+| 整数列表 | `[common monster item drop list]`、`[common champion item drop list]`、`[super champion item drop list]`、`[boss item drop list]` |
+| 两个整数和一个浮点数，随后每行三个浮点数 | `[tower recovery]` |
+| 一个整数、一条文本、一个字符串 | `[tower dialog]` |
+| 每行十三个浮点数 | `[tower equalization]`、`[tower apc equalization]`、`[tower monster equalization]` |
+| 十三行，每行四个浮点数 | `[monster difficulty bonus]` |
+
+## 核对
+
+运行 `target/debug/pvf-tool dgn dnf-client/Script.pvf dungeon/act1/lorien.dgn` 查看完整声明。`dungeon-verify` 在 78 份 DGN 中解析 76 份，登记的 64 份全部通过。未登记的 `dungeon/dungeonsample.dgn` 含无法转换为整数的世界地图参数，`sample/dungeonsample.dgn` 使用本版本语言表以外的图形。两项均保留路径和诊断。

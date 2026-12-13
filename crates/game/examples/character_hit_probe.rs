@@ -96,7 +96,7 @@ fn main() -> Result<()> {
         target.runtime.hp_outputs.clear();
         target.runtime.controlling = case.controlling;
         target.runtime.defense.protected = case.protected;
-        target.effects.super_armor = case.armor;
+        target.runtime.defense.super_armor = case.armor;
         target.swordman_mut()?.defense.guard_damage_percent = case.guard;
         let queries = Rc::new(RefCell::new(Vec::new()));
         target

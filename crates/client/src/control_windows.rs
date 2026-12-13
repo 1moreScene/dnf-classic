@@ -192,6 +192,7 @@ impl Scene {
             (group == from).then_some((to, offset))
         });
         let inherited_focus = previous.focus.and_then(|id| remap(id.0)).map(ControlId);
+        self.inherit_skill_drag(previous);
         if self.focus.is_none() {
             self.focus = inherited_focus;
         }

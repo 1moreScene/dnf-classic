@@ -1,0 +1,106 @@
+//! Citris 2009 单技能树通知 19 和换位命令 30。命令响应与同号首房通知按帧类型区分。
+use crate::{Client, Reader};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+
+pub const SKILL_INFO: u16 = 19;
+pub const CHANGE_SKILLSLOT: u16 = 30;
+pub const SKILL_SLOT_COUNT: usize = 222;
+pub const QUICK_SLOTS: [u8; 12] = [0, 1, 2, 3, 4, 5, 216, 217, 218, 219, 220, 221];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillInfo {
+    pub sp: u16,
+    /// 428B5F..428BC1 依次读取槽号、技能号、等级。
+    pub skills: Vec<[u8; 3]>,
+    pub bonus_sp: Vec<(u8, u16)>,
+}
+
+impl SkillInfo {
+    /// 限定管理器表长，同一槽不能安装两份技能。
+    pub fn validate(&self) -> Result<()> {
+        let mut occupied = [false; SKILL_SLOT_COUNT];
+        let mut learned = [false; 256];
+        for &[slot, id, level] in &self.skills {
+            let entry = occupied
+                .get_mut(slot as usize)
+                .context("invalid skill slot")?;
+            ensure!(
+                !*entry && !learned[id as usize] && level > 0,
+                "invalid learned skill slot"
+            );
+            *entry = true;
+            learned[id as usize] = true;
+        }
+        Ok(())
+    }
+
+    /// 参考服 AdaptCitrisSkillInfo 只保留第一棵树，附加 SP 项有独立计数。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut reader = Reader::new(body);
+        let mut info = Self {
+            sp: reader.u16()?,
+            ..Default::default()
+        };
+        for _ in 0..reader.u8()? {
+            info.skills.push(reader.take(3)?.try_into()?);
+        }
+        for _ in 0..reader.u8()? {
+            info.bonus_sp.push((reader.u8()?, reader.u16()?));
+        }
+        reader.finish()?;
+        info.validate()?;
+        Ok(info)
+    }
+
+    /// 原 428A3C 单树正文，未携带副树或技能树序号。
+    pub fn body(&self) -> Result<Vec<u8>> {
+        self.validate()?;
+        let mut body = self.sp.to_le_bytes().to_vec();
+        body.push(self.skills.len().try_into()?);
+        body.extend_from_slice(self.skills.as_flattened());
+        body.push(self.bonus_sp.len().try_into()?);
+        for &(id, points) in &self.bonus_sp {
+            body.push(id);
+            body.extend_from_slice(&points.to_le_bytes());
+        }
+        Ok(body)
+    }
+
+    /// 56AB70 只交换引用，允许其中一端为空。
+    pub fn swap(&mut self, [from, to]: [u8; 2]) {
+        for [slot, _, _] in &mut self.skills {
+            if *slot == from {
+                *slot = to;
+            } else if *slot == to {
+                *slot = from;
+            }
+        }
+        // 和持久化快照保持同一槽序，后续成长可以直接比较整份通知。
+        self.skills.sort_by_key(|row| row[0]);
+    }
+}
+
+impl Client {
+    /// 56AF40 发源和目标，4159D9 成功分支读回目标和源。失败释放捕获，保留旧槽位。
+    pub fn change_skill_slot(&mut self, slots: [u8; 2]) -> Result<bool> {
+        ensure!(
+            slots.iter().all(|slot| QUICK_SLOTS.contains(slot)),
+            "invalid shortcut"
+        );
+        self.send(CHANGE_SKILLSLOT, &slots)?;
+        let response = self.wait(1, CHANGE_SKILLSLOT)?;
+        match response.body.as_slice() {
+            [0, _] => Ok(false),
+            [1, to, from] if [*from, *to] == slots => {
+                self.player_data
+                    .skill_info
+                    .as_mut()
+                    .context("missing SKILL_INFO")?
+                    .swap(slots);
+                Ok(true)
+            }
+            _ => anyhow::bail!("invalid CHANGE_SKILLSLOT response"),
+        }
+    }
+}

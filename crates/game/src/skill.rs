@@ -1,6 +1,7 @@
 //! CNRDSkill 的公共数据、消耗及冷却消费者；职业模块只读取技能参数和请求状态。
 pub mod commands;
 pub mod input;
+pub mod slots;
 use crate::numeric::truncate_i32;
 use anyhow::{Result, ensure};
 use commands::SkillCommandBindings;
@@ -132,6 +133,12 @@ pub struct ConsumeItem {
 /// 563D60 生成的按等级数据；输入已经完成模式筛选，原始 SKL 声明仍由 PVF 文档保留。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillDataTables {
+    /// 原 +220/+224 对应的普通及禁用图标，同一次 SKL 装载中保留相应路径和帧。
+    #[serde(skip)]
+    pub icons: Option<[(String, i32); 2]>,
+    /// 未声明分类的脚本按参考服的技能编号分段。
+    #[serde(skip)]
+    pub skill_class: Option<u8>,
     #[serde(default)]
     pub skill_type: SkillType,
     pub static_data: Vec<i32>,
@@ -169,6 +176,8 @@ impl SkillDataTables {
         let mut mp_range = [0.0_f32; 2];
         let mut cool_range = [0.0_f32; 2];
         let mut result = Self {
+            icons: None,
+            skill_class: None,
             skill_type: SkillType::Active,
             static_data: Vec::new(),
             level_info: Vec::new(),
@@ -186,6 +195,15 @@ impl SkillDataTables {
         };
         for declaration in document.declarations_for_mode(mode)? {
             match (declaration.tag.as_str(), &declaration.value) {
+                ("[icon]", SkillValue::Icon(icon)) => {
+                    result.icons = Some([
+                        (icon.normal.literal()?.into(), icon.normal_frame),
+                        (icon.disabled.literal()?.into(), icon.disabled_frame),
+                    ]);
+                }
+                ("[skill class]", SkillValue::Integers(values)) => {
+                    result.skill_class = u8::try_from(values[0]).ok().filter(|&n| n <= 4);
+                }
                 ("[type]", SkillValue::Text(value)) => match value.literal()? {
                     "[active]" => result.skill_type = SkillType::Active,
                     "[passive]" => result.skill_type = SkillType::Passive,
@@ -526,6 +544,14 @@ impl CNRDSkill {
     }
     /// 原 561440：持续时间 -1 始终冷却；其它值按绝对结束时间减当前时钟判断。
     pub fn is_in_cool_time(&self, now_ms: i32) -> bool {
-        self.cool_time_duration_ms == -1 || self.cool_time_end_ms.wrapping_sub(now_ms) > 0
+        self.cool_time_duration_ms == -1 || self.remaining_cool_time(now_ms) > 0
+    }
+    /// 560C40 保留到期后的负毫秒，供 483A20 选择冷却结束动画的帧。
+    pub fn remaining_cool_time(&self, now_ms: i32) -> i32 {
+        if self.cool_time_duration_ms == -1 {
+            -1
+        } else {
+            self.cool_time_end_ms.wrapping_sub(now_ms)
+        }
     }
 }

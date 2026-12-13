@@ -1,4 +1,5 @@
 //! 公共角色输入、移动与状态请求机制；不把当前创建界面开放的职业视为公共实现边界。
+pub mod action_effects;
 pub mod action_entry;
 pub mod actions;
 pub mod attribute_record;

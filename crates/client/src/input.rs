@@ -160,8 +160,11 @@ impl Scene {
         }
         Ok(())
     }
-    /// 右键按下边沿只唤醒基础指针，不伪造尚未接通的右键业务动作。
+    /// 记录未被界面控件覆盖的右键按下位置，交由城镇场景按物件顺序拾取。
     pub fn right_mouse(&mut self, down: bool) {
+        if down && self.hit().is_none() {
+            self.right_press = self.pointer;
+        }
         if let Some(cursor) = &mut self.cursor {
             cursor.button(false, down, self.elapsed_ms);
         }
@@ -173,6 +176,7 @@ impl Scene {
         }
         if down {
             let hit = self.hit_record();
+            self.background_press = hit.is_none();
             if self
                 .open_combo
                 .is_some_and(|i| hit.as_ref().is_none_or(|h| h.control != i))
@@ -189,6 +193,17 @@ impl Scene {
             };
             let i = hit.control;
             self.activate_control_window(i, hit.action);
+            if matches!(hit.action, Action::SkillSlot) {
+                self.set_focus(None);
+                self.pressed = self
+                    .skill_source(i)
+                    .filter(|_| self.window_focused)
+                    .map(|_| (i, 0));
+                if self.pressed.is_some() {
+                    self.audio.play("ICON_PICK");
+                }
+                return Ok(None);
+            }
             if matches!(hit.action, Action::WindowBody | Action::WindowTitle) {
                 self.set_focus(None);
                 self.pressed = None;
@@ -246,6 +261,16 @@ impl Scene {
         let Some(pressed) = self.pressed.take() else {
             return Ok(None);
         };
+        if let Some((from, _)) = self.skill_source(pressed.0) {
+            if let Some(hit) = self.hit_record()
+                && let Some(target) = self.skill_slots.get(&hit.control)
+                && target.slot != from
+            {
+                self.emit(pressed.0, EventKind::SkillSlotMoved([from, target.slot]));
+                self.audio.play("ICON_DROP");
+            }
+            return Ok(None);
+        }
         let Some(hit) = self.hit_record().filter(|h| (h.control, h.part) == pressed) else {
             return Ok(None);
         };

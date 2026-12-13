@@ -46,41 +46,59 @@ impl CurrentCharacterInfo {
         Ok(out)
     }
 
-    /// 逐条消费身份正文，全部检查通过后才返回本机身份，远端及截断尾部不能污染本机。
-    fn local(body: &[u8], actor: Option<u16>) -> Result<Option<Self>> {
+    /// 子类型 0 的行键是连接 ActorId，子类型 2 同位置才是选角槽号。完整解码后才交给场景。
+    pub fn characters(body: &[u8]) -> Result<std::collections::BTreeMap<u16, crate::Character>> {
         let mut reader = Reader::new(body);
         ensure!(reader.u8()? == 0, "not current character info");
-        let mut local = None;
+        let mut users = std::collections::BTreeMap::new();
         for _ in 0..reader.u16()? {
             let actor_id = reader.u16()?;
-            reader.string(30)?;
+            let name = reader.string(30)?;
             let job = reader.u8()?;
             let growth = reader.u8()?;
             let level = reader.u8()?;
-            reader.take(3)?;
-            crate::read_appearance(&mut reader)?;
+            let pvp_grade = reader.u8()?;
+            reader.take(2)?;
+            let appearance = crate::read_appearance(&mut reader)?;
             reader.take(10)?;
             reader.string(256)?;
             reader.take(6 + 5)?;
             reader.string(64)?;
             reader.take(15 + 5 + 7)?;
-            if Some(actor_id) == actor {
-                ensure!(local.is_none(), "duplicate local character info");
-                ensure!(
-                    job <= 5 && growth & 15 < 5,
-                    "invalid character job or growth"
-                );
-                ensure!((1..=127).contains(&level), "invalid character level");
-                local = Some(Self {
-                    actor_id,
-                    job,
-                    growth,
-                    level,
-                });
-            }
+            ensure!(
+                actor_id != 0 && job <= 5 && growth & 15 < 5,
+                "invalid character identity"
+            );
+            ensure!((1..=127).contains(&level), "invalid character level");
+            let user = crate::Character {
+                slot: actor_id,
+                name,
+                job,
+                growth,
+                level,
+                pvp_grade,
+                appearance,
+            };
+            ensure!(
+                users.insert(actor_id, user).is_none(),
+                "duplicate character info"
+            );
         }
         reader.finish()?;
-        Ok(local)
+        Ok(users)
+    }
+
+    /// 本机成长只接受完整 ActorId 匹配的行，其他用户不能覆盖本人的详情。
+    fn local(body: &[u8], actor: Option<u16>) -> Result<Option<Self>> {
+        let users = Self::characters(body)?;
+        Ok(actor.and_then(|id| {
+            users.get(&id).map(|user| Self {
+                actor_id: id,
+                job: user.job,
+                growth: user.growth,
+                level: user.level,
+            })
+        }))
     }
 }
 
@@ -261,6 +279,8 @@ impl CharacterDetails {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
     #[serde(default)]
+    pub skill_info: Option<crate::skill::SkillInfo>,
+    #[serde(default)]
     pub cera: Option<u32>,
     #[serde(default)]
     pub actor_id: Option<u16>,
@@ -277,6 +297,9 @@ impl PlayerData {
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
+            crate::skill::SKILL_INFO => {
+                self.skill_info = Some(crate::skill::SkillInfo::parse(body)?)
+            }
             crate::inventory::ITEM_LIST => self.inventory.apply(body, true)?,
             crate::inventory::UPDATE_ITEM_LIST => self.inventory.apply(body, false)?,
             crate::inventory::PROGRESS => {

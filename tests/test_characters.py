@@ -135,7 +135,7 @@ class Peer:
         return kind,opcode,body
 
     def read_player_sync(self):
-        """严格消费选择成功后的背包、本机身份、进度和详情通知，不吞掉其它命令回应。"""
+        """严格消费选择成功后的背包、本机身份、进度、详情和第一棵技能树。"""
         packets=[]
         for space in [0,1,2,7]:
             kind,opcode,body=self.receive()
@@ -144,6 +144,9 @@ class Peer:
         kind,opcode,body=self.receive();assert (kind,opcode,body[0])==(0,2,0);packets.append((opcode,body))
         kind,opcode,body=self.receive();assert (kind,opcode,len(body))==(0,37,23);packets.append((opcode,body))
         kind,opcode,body=self.receive();assert (kind,opcode,body[0])==(0,2,1);packets.append((opcode,body))
+        kind,opcode,body=self.receive();assert (kind,opcode)==(0,19)
+        assert len(body)==4+3*body[2]+3*body[3+3*body[2]]
+        packets.append((opcode,body))
         return packets
 
     def roster(self):

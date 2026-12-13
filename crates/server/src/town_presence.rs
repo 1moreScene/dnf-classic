@@ -1,0 +1,342 @@
+//! 频道内的城镇视野。成员变更与角色租约共用 Store 锁，网络写入只在接收方线程进行。
+use crate::tls;
+use anyhow::{Result, ensure};
+use dnf_protocol::{
+    self as wire, Frame,
+    town::{self, AreaState, MoveNotification, PositionUpdate},
+};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io::{self, Read},
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+
+/// 与参考 TownPresence.Queue 相同的上限，慢连接优先丢弃积压的移动。
+const MAX_PENDING_COUNT: usize = 8192;
+const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
+
+struct Queued {
+    frame: Frame,
+    area_scoped: bool,
+}
+
+#[derive(Default)]
+struct Pending {
+    frames: VecDeque<Queued>,
+    bytes: usize,
+    overflow: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct Outbox(Arc<Mutex<Pending>>);
+
+impl Outbox {
+    /// 频道通知不绑定当前视野，换区时保留组队、身份及选图消息。
+    pub(super) fn queue(&self, frame: &Frame) {
+        self.enqueue(frame, false);
+    }
+    /// 同一个 USERINFO0 可能来自队伍或街道，由发送点决定其有效范围。
+    pub(super) fn queue_area(&self, frame: &Frame) {
+        self.enqueue(frame, true);
+    }
+    /// 对应 TownPresence.LeaveLocked，只撤销还未发出的旧街道增量。
+    fn discard_area(&self) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.frames.retain(|item| !item.area_scoped);
+            pending.bytes = pending
+                .frames
+                .iter()
+                .map(|item| item.frame.body.len())
+                .sum();
+        }
+    }
+    /// 只在内存里排队。可靠通知无法保留时交由接收线程终止会话，不能静默丢掉离场。
+    fn enqueue(&self, frame: &Frame, area_scoped: bool) {
+        let Ok(mut pending) = self.0.lock() else {
+            return;
+        };
+        if pending.overflow {
+            return;
+        }
+        while pending.frames.len() >= MAX_PENDING_COUNT
+            || pending.bytes + frame.body.len() > MAX_PENDING_BYTES
+        {
+            let Some(index) = pending
+                .frames
+                .iter()
+                .position(|f| f.frame.opcode == town::USER_MOVE)
+            else {
+                pending.overflow = frame.opcode != town::USER_MOVE;
+                return;
+            };
+            if let Some(old) = pending.frames.remove(index) {
+                pending.bytes -= old.frame.body.len();
+            }
+        }
+        pending.bytes += frame.body.len();
+        pending.frames.push_back(Queued {
+            frame: frame.clone(),
+            area_scoped,
+        });
+    }
+
+    /// 一次取走同一片区域已提交的全部通知，写 TLS 前释放队列锁。
+    fn flush(&self, stream: &mut tls::Channel) -> io::Result<()> {
+        let batch = {
+            let mut pending = self
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("town queue poisoned"))?;
+            if pending.overflow {
+                return Err(io::Error::other("town notification queue overflow"));
+            }
+            pending.bytes = 0;
+            std::mem::take(&mut pending.frames)
+        };
+        for item in batch {
+            wire::write_server(stream, &item.frame).map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
+    /// 公共区域空闲时也要送达通知。重试发生在单次 read 内，read_exact 已收到的半帧不会丢失。
+    pub fn read_command(&self, stream: &mut tls::Channel) -> Result<(Frame, u16)> {
+        let mut reader = TownReader {
+            stream,
+            outbox: self,
+        };
+        wire::read_command(&mut reader)
+    }
+}
+
+struct TownReader<'a> {
+    stream: &'a mut tls::Channel,
+    outbox: &'a Outbox,
+}
+
+impl Read for TownReader<'_> {
+    /// 轮询间隔沿用客户端网络线程，接收他人广播不会续期自己的空闲计时。
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let start = Instant::now();
+        loop {
+            self.outbox.flush(self.stream)?;
+            match self.stream.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) && start.elapsed() < tls::CHANNEL_IDLE =>
+                {
+                    continue;
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+struct Member {
+    state: AreaState,
+    identity: Frame,
+    outbox: Outbox,
+}
+
+#[derive(Default)]
+pub struct TownPresence {
+    members: BTreeMap<u16, Member>,
+}
+
+/// 频道推送均使用通知帧，ActorId 永远由租约所属连接提供。
+pub fn notification(opcode: u16, body: Vec<u8>) -> Frame {
+    Frame {
+        kind: 0,
+        opcode,
+        body,
+    }
+}
+
+/// 从选择或成长同步中只取 USERINFO0，禁止把背包和详细属性发给街上其他角色。
+pub fn identity(frames: &[Frame]) -> Option<&Frame> {
+    frames
+        .iter()
+        .find(|f| f.opcode == wire::USERINFO && f.body.first() == Some(&0))
+}
+
+/// 参考 TownPresence.Enter 在身份之后公布普通城镇活动状态。
+pub fn user_state(actor_id: u16) -> Frame {
+    notification(town::USER_STATE, town::user_state_body(actor_id, 0))
+}
+
+impl TownPresence {
+    /// 只有仍在公开区域的角色会参加同区离开广播。
+    pub fn contains(&self, actor_id: u16) -> bool {
+        self.members.contains_key(&actor_id)
+    }
+
+    /// 每个服务实例只管理一个频道。私人 gate 不加入共享表，等价于按独占角色区分 PrivateOwner。
+    fn peers(&self, state: &AreaState) -> impl Iterator<Item = &Member> {
+        self.members.values().filter(|m| {
+            m.state.actor_id != state.actor_id
+                && m.state.town == state.town
+                && m.state.area == state.area
+        })
+    }
+
+    /// 离开旧区域时只向原视野发目的地 23，返回选角或断线时发送 6。频道消息继续保留。
+    pub fn leave(&mut self, actor_id: u16, destination: Option<&AreaState>) {
+        if let Some(old) = self.members.remove(&actor_id) {
+            old.outbox.discard_area();
+            let frame = match destination {
+                Some(next) => notification(town::USER_AREA, next.body()),
+                None => notification(town::CITRIS_NOTIFICATION_6, actor_id.to_le_bytes().to_vec()),
+            };
+            for peer in self.peers(&old.state) {
+                if destination.is_some() {
+                    peer.outbox.queue_area(&frame);
+                } else {
+                    peer.outbox.queue(&frame);
+                }
+            }
+        }
+    }
+
+    /// TownPresence.EnterDungeon 在选图时撤销视野，原门点保留给取消选图，255 只写入给本人的通知。
+    pub fn enter_dungeon(&mut self, actor: u16) {
+        if let Some(member) = self.members.remove(&actor) {
+            // 活动状态由频道按整队发送，区域队列只负责本人离场。
+            member.outbox.discard_area();
+            let mut state = member.state;
+            state.area = u8::MAX;
+            member
+                .outbox
+                .queue(&notification(town::USER_AREA, state.body()));
+        }
+    }
+
+    /// 新人先得同区资料与状态，再得本人 23 和全表 24。原有成员先收身份，再收通知 23。
+    pub fn enter(
+        &mut self,
+        state: &AreaState,
+        identity: &Frame,
+        private: bool,
+        replies: &mut Vec<Frame>,
+        outbox: &Outbox,
+    ) -> Result<()> {
+        self.leave(state.actor_id, Some(state));
+        let area = notification(town::USER_AREA, state.body());
+        let mut rows = Vec::new();
+        if !private {
+            let activity = user_state(state.actor_id);
+            for peer in self.peers(state) {
+                rows.push(&peer.state);
+                replies.push(peer.identity.clone());
+                replies.push(user_state(peer.state.actor_id));
+                peer.outbox.queue_area(identity);
+                peer.outbox.queue_area(&activity);
+                peer.outbox.queue_area(&area);
+            }
+        }
+        replies.push(area);
+        replies.push(notification(
+            town::AREA_USERS,
+            town::area_users_body(state, &rows)?,
+        ));
+        if private {
+            return Ok(());
+        }
+        self.members.insert(
+            state.actor_id,
+            Member {
+                state: state.clone(),
+                identity: identity.clone(),
+                outbox: outbox.clone(),
+            },
+        );
+        Ok(())
+    }
+
+    /// 原 TownPresence.Move 在锁内同步区域列表所用的当前位置，再转发原速度字。
+    pub fn move_user(&mut self, state: &AreaState, speed: u16) -> Result<()> {
+        let Some(member) = self.members.get_mut(&state.actor_id) else {
+            return Ok(());
+        };
+        ensure!(
+            (member.state.town, member.state.area) == (state.town, state.area),
+            "town movement outside membership"
+        );
+        member.state.clone_from(state);
+        let movement = MoveNotification {
+            actor_id: state.actor_id,
+            update: PositionUpdate {
+                position: state.position,
+                direction: state.direction,
+                speed,
+            },
+        };
+        let frame = notification(town::USER_MOVE, movement.body());
+        for peer in self.peers(state) {
+            peer.outbox.queue_area(&frame);
+        }
+        Ok(())
+    }
+
+    /// 复用本人的成长快照，同时更新当前观察者和随后入场者看到的等级。
+    pub fn update_identity(&mut self, actor_id: u16, identity: &Frame) {
+        if let Some(member) = self.members.get_mut(&actor_id) {
+            member.identity.clone_from(identity);
+            let state = member.state.clone();
+            for peer in self.peers(&state) {
+                peer.outbox.queue_area(identity);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 两条同号身份分别来自街道与组队，换区后只保留频道消息及其原始顺序。
+    #[test]
+    fn area_change_keeps_channel_order() {
+        let out = Outbox::default();
+        out.queue_area(&notification(wire::USERINFO, vec![1]));
+        out.queue(&notification(wire::USERINFO, vec![2]));
+        out.queue_area(&notification(town::USER_MOVE, vec![3]));
+        out.queue(&notification(wire::party::REQUEST, vec![4, 5]));
+        out.discard_area();
+        let pending = out.0.lock().unwrap();
+        assert_eq!(pending.bytes, 3);
+        assert_eq!(pending.frames.len(), 2);
+        assert_eq!(pending.frames[0].frame.body, [2]);
+        assert_eq!(pending.frames[1].frame.body, [4, 5]);
+    }
+
+    /// 不消耗队列模拟慢连接。达到上限后先淘汰移动，可靠通知仍然保序，无法保留则断开。
+    #[test]
+    fn slow_receiver_preserves_departure() {
+        let outbox = Outbox::default();
+        let status = user_state(1);
+        let movement = notification(town::USER_MOVE, vec![0; 9]);
+        let leave = notification(town::CITRIS_NOTIFICATION_6, 1u16.to_le_bytes().to_vec());
+        for _ in 1..MAX_PENDING_COUNT {
+            outbox.queue(&status);
+        }
+        outbox.queue(&movement);
+        outbox.queue(&leave);
+        outbox.queue(&movement);
+        {
+            let pending = outbox.0.lock().unwrap();
+            assert!(!pending.overflow);
+            assert_eq!(pending.frames.len(), MAX_PENDING_COUNT);
+            assert_eq!(pending.frames.back().unwrap().frame.opcode, leave.opcode);
+            assert_eq!(
+                pending.bytes,
+                status.body.len() * (MAX_PENDING_COUNT - 1) + leave.body.len()
+            );
+        }
+        outbox.queue(&status);
+        assert!(outbox.0.lock().unwrap().overflow);
+    }
+}

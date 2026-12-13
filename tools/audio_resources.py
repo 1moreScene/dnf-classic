@@ -1,8 +1,10 @@
 """按当前城镇 MAP、界面事件及角色已发出的声音标签重建 Citris-60 音频资源。"""
 import argparse
 import json
+import os
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -20,6 +22,13 @@ CHARACTER_DELETED M_CHARACTER_SELECT WRITE_CHAR_LOOP LETTER_FADE_IN_01"""
 ACTION = """SM_DIE PR_DIE WZ_DIE R_FT_DIE R_GN_DIE R_FG_DIE SM_UPPER_SLASH JUMP_START JUMP_END
 PR_4ATK0 G_WALK_FLOOR_LOOP R_WALK_SNOW_LOOP WALK_STONE_LOOP WALK_SOIL_LOOP
 G_RUN_FLOOR_LOOP R_RUN_SNOW_LOOP RUN_STONE_LOOP RUN_SOIL_LOOP RUN_GRASS_LOOP"""
+# 六职业初装的动作、武器和受击入口见 docs/resources/combat-audio.md。
+COMBAT = """R_SM_ATK UPPER_SLASH_01 R_SM_JUMP_ATK SM_THRUST SM_JUMP SM_BACKSTEP R_MINERALSWDA MINERALSWDB R_MINERALSWDA_HIT MINERAL_SWDB_HIT
+FT_UPPER_READY FT_UPPER_SWING SWING_UPPER FT_JUMP FT_BACKSTEP R_FT_PAM_BREAST R_FT_KICK_JUMP JUMP_KICK R_FT_ATK R_FT_KICK_AX KICK_AX R_KNUCKLEA R_KNUCKLEB R_KNUCKLEA_HIT R_KNUCKLEB_HIT JUMP_KICK_HIT SHOULDER_HIT KICK_AX_HIT
+R_FG_MROSE R_GN_JACKSPIKE JACKSPIKE_SWING JACKSPIKE_HIT FG_JUMP GN_JUMP FG_BSTEP GN_BACK_STEP R_FG_SLIDING R_GN_SLIDING R_SLIDING_HIT SLIDING GUN_DRAW1 GUN_DRAW3 GUN_GRAB G_WREVOLVERA G_WREVOLVERB R_GUN_HIT R_FG_FINALSHOT R_GN_FINAL_SHOT
+WZ_JUMP_ATK WZ_JUMP WZ_BACKSTEP WZ_DASH_ATK R_WZ_ATK R_WZ_LAST_ATK R_SPEAR R_SPEAR_HIT WZ_PRE_HEAVENHIT HEAVEN_HIT_MOVE HEAVEN_HIT WZ_HEAVEN_HIT WZ_DASH_HIT WZ_DASH_FALL
+PR_JUMP PR_BSTEP PR_DATK PR_JATK_01 PR_ANTIAIR AUPPER_CRASH SUPPER_01 R_PR_ATK_01 R_PUNCH12 R_PR_ATK_02 PUNCH3 PR_3ATK DUPPER R_CROSS R_CROSS_HIT R_PUNCH12_HIT PUNCH3_HIT UPPER_HIT SUPPER_HIT_01
+STUCK_BLADE STUCK_BLUNT R_PR_DMG R_WZ_DMG R_SM_DMG R_FT_DMG R_GN_DMG R_FG_DMG DOWN_LIGHT DOWN_MIDDLE DOWN_HEAVY"""
 # 用户指定的同包替代文件。保留原 XML 及归档内名称，另在本地清单记录差异。
 SAMPLE_OVERRIDES = {'sounds/ui/letter_fade_in_01.wav': 'sounds/ui/letter_fade_in.wav'}
 
@@ -57,14 +66,18 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, quickslot=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data):
-        """已有同名文件只允许逐字节一致。"""
+        """素材需逐字节一致，只有明确刷新时才替换派生的副本清单。"""
         dest = output / path
         if dest.exists() or check:
             if dest.read_bytes() != data:
-                raise ValueError(f'audio resource mismatch: {dest}')
+                if check or not refresh_manifest or path != 'dungeon-audio.json':
+                    raise ValueError(f'audio resource mismatch: {dest}')
+                with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name+'.', delete=False) as temporary:
+                    temporary.write(data)
+                os.replace(temporary.name, dest)
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
             npk.write_new(dest, data)
@@ -72,11 +85,25 @@ def build(client: Path, output: Path, check: bool):
 
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
     xml = (client / 'audio.xml').read_bytes()
-    roots = set((INTERFACE + ' ' + ACTION).split()) | set(town_tags(output / 'Script.pvf'))
+    if quickslot:
+        roots, prefix, manifest = {'ICON_PICK', 'ICON_DROP'}, 'quickslot_', 'quickslot-audio.json'
+    elif combat:
+        roots, prefix, manifest = set(COMBAT.split()), 'combat_', 'combat-audio.json'
+    elif dungeon_sounds is not None:
+        roots, prefix, manifest = dungeon_sounds, 'dungeon_', 'dungeon-audio.json'
+    else:
+        roots = set((INTERFACE + ' ' + ACTION).split()) | set(town_tags(output / 'Script.pvf'))
+        prefix, manifest = '', 'audio-resources.json'
     tags = resolve(xml, roots)
+    if prefix:
+        base = json.loads((output / 'audio-resources.json').read_text('utf8'))
+        for name in base['tags']:
+            tags.pop(name, None)
     files = {npk.normalize(t.attrib['FILE']) for t in tags.values() if t.tag in ('EFFECT', 'AMBIENT')}
     overrides = {k: v for k, v in SAMPLE_OVERRIDES.items() if k in files}
     files = {overrides.get(path, path) for path in files}
+    if combat:
+        files.difference_update(name for p in base['packages'] for name in p['entries'])
     packages = []
     for path in sorted((client / 'SoundPacks').glob('sounds_*.npk')):
         raw = npk.read_bytes(path)
@@ -87,7 +114,7 @@ def build(client: Path, output: Path, check: bool):
         packed, plan = npk.rebuild(raw, key, include=selected)
         if len(selected) == len(entries):
             raise ValueError(f'whole source pack selected: {path}')
-        record = install('SoundPacks/' + path.name, packed)
+        record = install('SoundPacks/' + prefix + path.name, packed)
         record.update(source_sha256=plan['before']['sha256'], entries=sorted(selected))
         packages.append(record)
         files.difference_update(selected)
@@ -101,7 +128,7 @@ def build(client: Path, output: Path, check: bool):
             music.append(dict(install('Music/' + source.name, source.read_bytes()), id=name))
     result = dict(database=install('audio.xml', xml), packages=packages, music=music,
                   roots=sorted(roots), tags=sorted(tags), sample_overrides=overrides)
-    install('audio-resources.json', (json.dumps(result, indent=2) + '\n').encode())
+    install(manifest, (json.dumps(result, indent=2) + '\n').encode())
     return result
 
 
@@ -109,8 +136,11 @@ def main():
     """使用本机已配置的 Citris-60 并输出本次选择数量。"""
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
-    result = build(load_sources()['client'], ROOT / 'dnf-client', parser.parse_args().check)
-    print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
+    source = load_sources()['client']
+    check = parser.parse_args().check
+    for options in ({}, {'combat': True}, {'quickslot': True}):
+        result = build(source, ROOT / 'dnf-client', check, **options)
+        print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 
 
 if __name__ == '__main__':

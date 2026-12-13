@@ -264,8 +264,16 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
             .cloned()
             .context("skill logical binding missing")
     }
-    /// 当前验证入口只消费原指令；未装入的快捷设置不能补造绑定。
-    fn shortcut_binding(&mut self, _bank: SkillShortcutBank, _index: usize) -> Result<KeyBinding> {
-        anyhow::bail!("skill shortcut settings are not loaded")
+    /// 与 HUD 共用原两排设置。玩家环境不读取 AI 的 FB5B50。
+    fn shortcut_binding(&mut self, bank: SkillShortcutBank, index: usize) -> Result<KeyBinding> {
+        let keys = &crate::skill::slots::SHORTCUT_KEYS;
+        let row = match bank {
+            SkillShortcutBank::Player => &keys[..6],
+            SkillShortcutBank::Extended => &keys[6..],
+            SkillShortcutBank::Ai => anyhow::bail!("AI binding on player"),
+        };
+        Ok(KeyBinding::keyboard(
+            *row.get(index).context("invalid shortcut column")?,
+        ))
     }
 }

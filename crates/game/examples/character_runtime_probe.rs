@@ -32,7 +32,7 @@ fn main() -> Result<()> {
             "mp":actor.usage.mp.value,"z_cooling":base.skills.skills[&46].is_in_cool_time(operation.now_ms),"z_cool_end":base.skills.skills[&46].cool_time_end_ms,
             "damage":base.resources.motions.attack.damage,"damage_bonus":base.resources.motions.attack.damage_bonus,"lift_up":base.resources.motions.attack.lift_up,
             "upper_effects":actor.effects.animations.iter().map(|effect|serde_json::json!({"attached":effect.attached,"frame":effect.animation.frame,"scale":effect.scale})).collect::<Vec<_>>(),
-            "super_armor":actor.effects.super_armor}));
+            "super_armor":actor.runtime.hit_damage_type()==1}));
     }
     println!("{}", serde_json::to_string(&output)?);
     Ok(())

@@ -12,12 +12,46 @@ use std::sync::Arc;
 
 enum Source {
     Passive(ObjectEmitter),
-    Graphics(Arc<ParticleDocument>, Vec<Graphic>),
+    Graphics(Arc<GraphicSource>),
 }
 #[derive(Clone)]
 enum Graphic {
     Image(String, i32),
     Animation(String, Arc<AnimationClip>),
+}
+/// 解析后的图像粒子资源只保存不可变数据。同一组 ANI 可由任意数量的发射器共享。
+pub struct GraphicSource {
+    document: Arc<ParticleDocument>,
+    graphics: Vec<Graphic>,
+}
+impl GraphicSource {
+    /// 预载重复使用的图像粒子，物理和动画时钟仍按每个实例独立创建。
+    pub fn load(a: &Archive, path: &str) -> Result<Arc<Self>> {
+        let d = ParticleDocument::parse(&a.read(path)?)?;
+        ensure!(
+            d.diagnostics.is_empty() && d.kind == "[animation]",
+            "invalid graphic particle {path}"
+        );
+        Self::from_document(a, path, d)
+    }
+    /// ANI 路径按 PTL 目录解析，IMG 使用图集名和帧号。
+    fn from_document(a: &Archive, path: &str, d: ParticleDocument) -> Result<Arc<Self>> {
+        let mut graphics = Vec::with_capacity(d.objects.len());
+        for (name, index) in &d.objects {
+            if *index == -1 {
+                let path = relative(path, name)?;
+                let clip = AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
+                graphics.push(Graphic::Animation(path, Arc::new(clip)));
+            } else {
+                ensure!(*index >= 0, "invalid PTL image frame");
+                graphics.push(Graphic::Image(name.clone(), *index));
+            }
+        }
+        Ok(Arc::new(Self {
+            document: Arc::new(d),
+            graphics,
+        }))
+    }
 }
 pub enum Visual {
     Image(String, i32),
@@ -49,21 +83,7 @@ impl Generator {
         ensure!(d.diagnostics.is_empty(), "{path}: {:?}", d.diagnostics);
         let source = match d.kind.as_str() {
             "[passive object]" => Source::Passive(ObjectEmitter::load(a, path)?),
-            "[animation]" => {
-                let mut graphics = Vec::new();
-                for (name, index) in &d.objects {
-                    if *index == -1 {
-                        let path = relative(path, name)?;
-                        let clip =
-                            AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
-                        graphics.push(Graphic::Animation(path, Arc::new(clip)));
-                    } else {
-                        ensure!(*index >= 0, "invalid PTL image frame");
-                        graphics.push(Graphic::Image(name.clone(), *index));
-                    }
-                }
-                Source::Graphics(d.into(), graphics)
-            }
+            "[animation]" => Source::Graphics(GraphicSource::from_document(a, path, d)?),
             other => anyhow::bail!("{path}: unsupported particle type {other}"),
         };
         Ok(Self {
@@ -85,14 +105,20 @@ impl Generator {
     ) -> Result<bool> {
         let doc = match &self.source {
             Source::Passive(creator) => &creator.particle,
-            Source::Graphics(d, _) => d,
+            Source::Graphics(g) => &g.document,
         };
         // 无上限的连续生成器只在来源存活期间发射，有限的销毁特效可独立播放。
-        let parent = world
-            .instances
-            .iter()
-            .find(|o| o.id == self.owner && !o.dead)
-            .map(|o| o.position());
+        let parent = if matches!(self.source, Source::Passive(_))
+            || (doc.max_count <= 0 && doc.max_time <= 0)
+        {
+            world
+                .instances
+                .iter()
+                .find(|o| o.id == self.owner && !o.dead)
+                .map(|o| o.position())
+        } else {
+            None
+        };
         if doc.max_count <= 0 && doc.max_time <= 0 && parent.is_none() {
             return Ok(false);
         }
@@ -117,9 +143,9 @@ impl Generator {
                     }
                 }
             }
-            Source::Graphics(d, graphics) => {
+            Source::Graphics(g) => {
                 for spawn in spawns {
-                    let visual = match &graphics[spawn.object] {
+                    let visual = match &g.graphics[spawn.object] {
                         Graphic::Animation(path, clip) => Visual::Animation(
                             path.clone(),
                             CNRDAnimation::new(clip.clone(), spawn.at)?,
@@ -129,7 +155,7 @@ impl Generator {
                     particles.push(Particle {
                         motion: ParticleMotion::new(spawn, self.right),
                         visual,
-                        document: d.clone(),
+                        document: g.document.clone(),
                     });
                 }
             }
@@ -157,6 +183,27 @@ impl Default for ParticleScene {
     }
 }
 impl ParticleScene {
+    /// 角色受击的独立单批发射直接复用预载资源，不重新读档或遍历场景查找父对象。
+    pub fn emit_burst(
+        &mut self,
+        source: &Arc<GraphicSource>,
+        position: [i32; 3],
+        now: i32,
+    ) -> Result<()> {
+        let doc = &source.document;
+        ensure!(
+            doc.frequency == Some(-1.) && doc.max_count > 0 && doc.sound.is_none(),
+            "expected silent finite particle burst"
+        );
+        self.generators.push(Generator {
+            owner: 0,
+            source: Source::Graphics(source.clone()),
+            clock: Emitter::new(now),
+            position: position.map(|v| v as f32),
+            right: true,
+        });
+        Ok(())
+    }
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
         world.collect_outputs();
@@ -170,7 +217,7 @@ impl ParticleScene {
                     let g = Generator::new(a, &path, owner, position, right, now)?;
                     let doc = match &g.source {
                         Source::Passive(e) => &e.particle,
-                        Source::Graphics(d, _) => d,
+                        Source::Graphics(g) => &g.document,
                     };
                     if let Some(s) = &doc.sound {
                         world

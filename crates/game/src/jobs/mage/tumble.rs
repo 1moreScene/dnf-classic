@@ -39,6 +39,7 @@ pub fn update_mage(r: &mut CharacterRuntime, hit: bool) -> Result<()> {
 /// 744846：翻滚使用独立的移动参数及主体，保留原方向。
 pub fn tumble(r: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<()> {
     let res = &mut r.resources;
+    res.play("WZ_DASH_FALL");
     r.character.begin_common_entry(r.action.state, res);
     r.action.begin_common_entry(res);
     let body = res

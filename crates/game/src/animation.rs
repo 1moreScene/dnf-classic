@@ -11,6 +11,8 @@ pub struct AnimationFrame {
     pub loop_target: Option<usize>,
     pub loop_repetitions: i32,
     pub flag: Option<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
     #[serde(default)]
     pub damage_type: Option<i16>,
     pub attack_boxes: Vec<[i32; 6]>,
@@ -38,6 +40,7 @@ impl AnimationClip {
                 loop_target: None,
                 loop_repetitions: -1,
                 flag: None,
+                sound: None,
                 damage_type: None,
                 attack_boxes: Vec::new(),
                 damage_boxes: Vec::new(),
@@ -53,6 +56,17 @@ impl AnimationClip {
                 match (parameter.code, &parameter.value) {
                     (12, Value::Int(value)) => result.delay_ms = *value,
                     (13, Value::Short(value)) => result.damage_type = Some(*value),
+                    // ADC027：二进制 ANI 零长度不覆盖前面的声音参数。
+                    (16, Value::String(value))
+                        if !value.bytes.is_empty() || source.text_encoding.is_some() =>
+                    {
+                        result.sound = Some(
+                            value
+                                .text
+                                .clone()
+                                .ok_or_else(|| anyhow::anyhow!("invalid ANI sound"))?,
+                        );
+                    }
                     (23, Value::Int(value)) => result.flag = Some(*value as i16),
                     (25, Value::Empty) => loop_start = Some(frames.len()),
                     (26, _) => {

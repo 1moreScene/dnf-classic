@@ -15,6 +15,15 @@ pub(super) const TABLE: ActionTable = ActionTable {
     combo: &[],
     dash: 8,
     death: "R_FG_DIE",
+    // 707E9D 起的职业构造字段。
+    sounds: crate::character::runtime_resources::CharacterSounds {
+        attack: "",
+        jump: "FG_JUMP",
+        back_step: "FG_BSTEP",
+        jump_attack: "",
+        dash_attack: "R_FG_SLIDING",
+        damage: "R_FG_DMG",
+    },
     release: [0, 0],
     forward: [0, 0],
 };

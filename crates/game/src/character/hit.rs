@@ -21,13 +21,9 @@ impl CharacterRuntime {
         }
         .direction()
     }
-    /// 原 4A6C80 的本体帧类别；当前普通角色没有复合主体和类别覆盖。
+    /// 原本体的运行时类别与当前 ANI 帧共用查询，控制端扣血和反应分别在使用时读取。
     pub fn hit_damage_type(&self) -> i16 {
-        self.resources
-            .motions
-            .current_frame()
-            .and_then(|frame| frame.damage_type)
-            .unwrap_or(0)
+        self.resources.motions.damage_type()
     }
     /// 原控制权、主体与帧类别门先于属性封送和系统随机抽取。
     pub fn can_calculate_hit_damage(&self) -> bool {

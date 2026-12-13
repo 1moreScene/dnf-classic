@@ -147,7 +147,8 @@ pub struct PassiveObjectDocument {
     pub quest: Option<String>,
     pub tournament: bool,
     pub school: bool,
-    pub transparent: bool,
+    /// 90DD53 未声明为 FF，90183C 仅在出现标签时写入 0 或 1。
+    pub transparent: Option<bool>,
     pub observer_alpha: Option<i32>,
     pub can_beat_index: Option<i32>,
     pub follow_parent: Option<[i32; 3]>,
@@ -421,7 +422,7 @@ impl PassiveObjectDocument {
             }
             "[for tournament]" => self.tournament = one()? != 0,
             "[for school]" => self.school = one()? != 0,
-            "[transparent on meet player]" => self.transparent = one()? != 0,
+            "[transparent on meet player]" => self.transparent = Some(one()? != 0),
             "[pvp room transparent value for observer]" => self.observer_alpha = Some(one()?),
             "[/category]"
             | "[/etc motion]"

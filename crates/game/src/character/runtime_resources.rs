@@ -28,22 +28,36 @@ pub struct RuntimeAttributes {
 }
 #[derive(Clone, Debug)]
 pub enum ActionOutput {
-    Sound(ActionSound),
     SoundResource(String),
+    GlobalSound(String),
     StopSoundGroup(i32),
     WalkingLoop(String),
     RunningLoop(String),
-    DashAttackSound,
     LandingEffect,
     DamageLanding(super::state::DamagePhase),
     RunningEnded,
     DamageRecovered,
 }
 
+/// 角色构造函数保存的动作与受击语音，空串保留原版不播放的语义。
+#[derive(Default)]
+pub struct CharacterSounds {
+    pub attack: &'static str,
+    pub jump: &'static str,
+    pub back_step: &'static str,
+    pub jump_attack: &'static str,
+    pub dash_attack: &'static str,
+    pub damage: &'static str,
+}
+
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
     pub death_sound: String,
+    pub sounds: CharacterSounds,
+    // 4E3E70 的初始武器从 CHR [weapon wav] 按顺序取值。
+    pub weapon_wav: Vec<String>,
+    frame_sounds: Vec<(i32, String)>,
     pub motions: CharacterMotionPlayer,
     body_handles: Vec<BodyMotion>,
     attack_handles: Vec<AttackInfo>,
@@ -76,6 +90,9 @@ impl CharacterResources {
         let mut result = Self {
             character_hit_info: None,
             death_sound: String::new(),
+            sounds: CharacterSounds::default(),
+            weapon_wav: Vec::new(),
+            frame_sounds: Vec::new(),
             motions,
             body_handles,
             attack_handles: Vec::new(),
@@ -104,6 +121,45 @@ impl CharacterResources {
             result.load_attack(archive, selection)?;
         }
         Ok(result)
+    }
+    /// 对象播放入口 4A5F60 过滤空标签。保留各次调用顺序和相同名称的独立请求。
+    pub(crate) fn play(&mut self, tag: &str) {
+        if !tag.is_empty() {
+            self.outputs
+                .push(ActionOutput::SoundResource(tag.to_owned()));
+        }
+    }
+    /// 4E40CA..4E412F 的 CHR 表越界和空槽均不替换成其他武器的声音。
+    pub(crate) fn weapon_sound(&self, slot: usize) -> String {
+        self.weapon_wav.get(slot).cloned().unwrap_or_default()
+    }
+    /// 给当前攻击资料副本安装命中声音，空挥时只播挥动声。
+    pub(crate) fn weapon_attack(&mut self, swing: usize, hit: usize) {
+        self.play(&self.weapon_sound(swing));
+        self.motions.attack.hit_wav = self.weapon_sound(hit);
+    }
+    /// 职业更新中的主体帧下限与一次性标志。提前离开时不再交付。
+    pub(crate) fn sound_at_frame(&mut self, frame: i32, tag: impl Into<String>) {
+        self.frame_sounds.push((frame, tag.into()));
+    }
+    /// 切换或重入动作只清未触发的帧请求，已产生的声音仍要交付。
+    pub(crate) fn reset_frame_sounds(&mut self) {
+        self.frame_sounds.clear();
+    }
+    /// 读取真实主体帧，跨帧时也只发一次。暂停和同帧刷新不会重复发声。
+    pub(crate) fn advance_frame_sounds(&mut self) {
+        let Some(body) = self.motions.motion_snapshot() else {
+            return;
+        };
+        self.frame_sounds.retain(|(frame, tag)| {
+            if body.frame < *frame {
+                return true;
+            }
+            if !tag.is_empty() {
+                self.outputs.push(ActionOutput::SoundResource(tag.clone()));
+            }
+            false
+        });
     }
     /// 职业额外攻击同样使用共同 ATK 装载器；安装时始终复制并清除两份命中历史。
     pub fn load_attack(
@@ -284,12 +340,19 @@ impl ActionEntryEnvironment for CharacterResources {
     }
     /// 保存动作声音事件，不能在动作逻辑中操作音频设备。
     fn play_action_sound(&mut self, sound: ActionSound) {
-        self.outputs.push(ActionOutput::Sound(sound));
+        self.play(match sound {
+            ActionSound::JumpStart => "JUMP_START",
+            ActionSound::JumpEnd => "JUMP_END",
+            ActionSound::CharacterJumpStart => self.sounds.jump,
+            ActionSound::SpecialJumpStart => self.sounds.back_step,
+            // 六份初始构造表的 +2070 均写入空串。
+            ActionSound::CharacterJumpEnd => "",
+            ActionSound::JumpAttack => self.sounds.jump_attack,
+        });
     }
     /// 声明声音保持原资源名。
     fn play_attack_sound(&mut self, sound: &str) {
-        self.outputs
-            .push(ActionOutput::SoundResource(sound.to_owned()));
+        self.play(sound);
     }
     /// 普通站立角色没有外部高度约束。
     fn standing_height_constraint(&mut self) -> i32 {
@@ -345,7 +408,7 @@ impl CharacterEntryEnvironment for CharacterResources {
     }
     /// 冲刺攻击使用职业声音声明。
     fn play_dash_attack_sound(&mut self) {
-        self.outputs.push(ActionOutput::DashAttackSound);
+        self.play(self.sounds.dash_attack);
     }
     /// 使用当前实际速度下的 ANI 帧时间，避免按任意固定时长减速。
     fn dash_attack_deceleration_time(&mut self) -> Result<i32> {

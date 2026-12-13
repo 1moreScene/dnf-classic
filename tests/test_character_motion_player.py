@@ -22,10 +22,12 @@ def source_clip(raw):
     for parameter in source['global_parameters']:
         if parameter['code']==0:looping=parameter['value']['value']!=0
     for index,frame in enumerate(source['frames']):
-        result=dict(delay_ms=0,loop_target=None,loop_repetitions=-1,flag=None,attack_boxes=[],damage_boxes=[])
+        result=dict(delay_ms=0,loop_target=None,loop_repetitions=-1,flag=None,damage_type=None,attack_boxes=[],damage_boxes=[])
         for parameter in frame['parameters']:
             code=parameter['code'];value=parameter['value'].get('value')
             if code==12:result['delay_ms']=value
+            elif code==13:result['damage_type']=(value+32768)%65536-32768
+            elif code==16 and value['bytes']:result['sound']=value['text']
             elif code==23:result['flag']=(value+32768)%65536-32768
             elif code==25:start=index
             elif code==26:result.update(loop_target=start,loop_repetitions=value);start=None

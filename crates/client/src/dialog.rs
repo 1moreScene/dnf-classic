@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use dnf_pvf::ui::{Control, Parameters, TextStyle, parameters::Button};
 
 /// 在给定宽度内居中绘制原编号词条，复用公共字体和标签消费者。
-fn centered(
+pub(crate) fn centered(
     scene: &mut Scene,
     assets: &mut Assets,
     font: &mut Font,
@@ -39,6 +39,27 @@ pub fn message(
     font: &mut Font,
     message: &str,
 ) -> Result<()> {
+    build(scene, assets, font, message, false)
+}
+
+/// A23580 使用 539B、539C 两个按钮，正文和裁剪与公共消息框共用。
+pub fn question(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+) -> Result<()> {
+    build(scene, assets, font, message, true)
+}
+
+/// 同一套标题、九宫格和换行算法按问题类型安装按钮。
+fn build(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+    question: bool,
+) -> Result<()> {
     let title = assets
         .strings
         .get(&21080)
@@ -50,9 +71,69 @@ pub fn message(
         .context("dialog confirm missing")?
         .clone();
     let lines = layout::lines(font, message, 144)?;
-    let columns = 14;
+    let [x, y, width, height] = frame(
+        scene,
+        assets,
+        font,
+        &title,
+        [14, i32::try_from(lines.len())? + 4],
+        "dialog-close",
+    )?;
+    for (index, line) in lines.iter().enumerate() {
+        layout::text(
+            scene,
+            assets,
+            font,
+            &format!("dialog-message-{index}"),
+            line,
+            [x + 10, y + 18 + index as i32 * 13, 144, 13],
+            [255; 4],
+        )?;
+    }
+    if question {
+        layout::numbered_button(
+            scene,
+            assets,
+            font,
+            "party-yes",
+            0x539b,
+            [x + 25, y + height - 23],
+            12,
+        )?;
+        layout::numbered_button(
+            scene,
+            assets,
+            font,
+            "party-no",
+            0x539c,
+            [x + 86, y + height - 23],
+            12,
+        )?;
+        return Ok(());
+    }
+    layout::button(
+        scene,
+        assets,
+        font,
+        "dialog-ok",
+        &confirm,
+        [x + (width - 57 + 1) / 2, y + height - 23],
+        12,
+    )?;
+    Ok(())
+}
+
+/// 98FEC0 的零号窗口按列和行构造，标题及关闭事件由具体弹窗提供。
+pub fn frame(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    title: &str,
+    [columns, rows]: [i32; 2],
+    close_name: &str,
+) -> Result<[i32; 4]> {
     let width = columns * 12;
-    let height = (i32::try_from(lines.len())? + 4) * 13;
+    let height = rows * 13;
     let x = (640 - width) / 2;
     let y = (480 - height) / 2;
     // 98FEC0 的窗口类型 0：主体 97..105，标题 94..96，分别有独立的原点。
@@ -122,12 +203,12 @@ pub fn message(
         assets,
         font,
         "message-title",
-        &title,
+        title,
         [x, y - 17, width, 13],
     )?;
     let close = scene.add_control(
         Control::new(
-            "dialog-close",
+            close_name,
             [x + width - 7, y - 15],
             Parameters::Button(Button {
                 path: layout::COMMON.into(),
@@ -137,25 +218,5 @@ pub fn message(
         assets,
     )?;
     scene.set_disabled(close, false)?;
-    for (index, line) in lines.iter().enumerate() {
-        layout::text(
-            scene,
-            assets,
-            font,
-            &format!("dialog-message-{index}"),
-            line,
-            [x + 10, y + 18 + index as i32 * 13, 144, 13],
-            [255; 4],
-        )?;
-    }
-    layout::button(
-        scene,
-        assets,
-        font,
-        "dialog-ok",
-        &confirm,
-        [x + (width - 57 + 1) / 2, y + height - 23],
-        12,
-    )?;
-    Ok(())
+    Ok([x, y, width, height])
 }

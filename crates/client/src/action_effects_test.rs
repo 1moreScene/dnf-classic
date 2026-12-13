@@ -1,0 +1,428 @@
+//! 使用安装的 PVF 和精简 NPK 离屏测量同屏主体、装备、霸体和粒子。
+use super::*;
+use dnf_game::character::action_entry::ActionMotion;
+use std::time::Instant;
+
+/// 让本地角色使用真实键位，选中 ANI 后再走普通命中接收和 HP 请求。
+#[test]
+fn armor_receiver() -> Result<()> {
+    use dnf_game::combat::{character_hit::receive_initial_character_hit, damage::DamageRules};
+    use dnf_protocol::peer::HitPacket;
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut source = ActionTest::load(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut scene = empty_scene(&mut assets)?;
+    scene.advance(16);
+    source.physical_key_state("KeyX", true);
+    source.update(&mut scene, &mut assets, &mut font)?;
+    source.actor.runtime.network_identity = Some([1, 1]);
+    let rules = DamageRules::load(&assets.pvf)?;
+    for (job, stuck, ignore, controlling, fatal) in [
+        (0, false, false, true, false),
+        (4, false, false, true, false),
+        (4, true, false, true, false),
+        (4, false, true, true, false),
+        (4, false, false, false, false),
+        (4, false, false, true, true),
+        (3, false, false, true, false),
+    ] {
+        let mut test = ActionTest::load(&mut assets, job)?;
+        test.physical_key_state("KeyZ", true);
+        test.update(&mut scene, &mut assets, &mut font)?;
+        let target = &mut test.actor;
+        assert_eq!(
+            target.runtime.resources.motions.frame_damage_type() == 1,
+            job == 4
+        );
+        assert_eq!(target.runtime.hit_damage_type() == 1, job != 3);
+        target.runtime.network_identity = Some([2, 1]);
+        target.runtime.controlling = controlling;
+        if fatal {
+            target.runtime.assign_hp(1, false);
+        }
+        let hp = target.runtime.hp.value;
+        let attack = &mut source.actor.runtime.resources.motions.attack;
+        attack.ignore_super_armor = i32::from(ignore);
+        attack.absolute_damage = if fatal { 100 } else { 1 };
+        let packet = HitPacket {
+            attacker: [1, 1],
+            target: [2, 1],
+            contact_x_bits: 10f32.to_bits(),
+            contact_remaining: [0, 0, 1, 1, 1],
+            stuck,
+            random_seed: 123,
+        };
+        receive_initial_character_hit(
+            &HitPacket::decode_body(&packet.encode_body())?,
+            &mut source.actor,
+            target,
+            &rules,
+        )?;
+        assert_eq!(target.runtime.hp.value < hp, controlling && !stuck);
+        assert_eq!(target.runtime.hp.dead, fatal);
+        assert_eq!(
+            target.runtime.queue.pending.is_some(),
+            ignore || fatal || job == 3
+        );
+        assert_eq!(target.runtime.hit_damage_type() == 1, job != 3);
+        target.advance_particles(&assets.pvf)?;
+        let flash = job != 3 && !fatal;
+        assert_eq!(target.effects.body.light.is_some(), flash);
+        assert_eq!(!target.particles.particles.is_empty(), flash);
+        if flash {
+            let delta = target.effects.body.armor.unwrap().hit_offset.unwrap();
+            assert_ne!(delta, [0, 0]);
+            assert!(delta.iter().all(|v| [-5, 0, 5].contains(v)));
+            for particle in &target.particles.particles {
+                assert_eq!(particle.motion.spawn.at, 16);
+            }
+            if job == 4 && controlling && !stuck && !ignore {
+                let mut canvas = Canvas::new(640, 480)?;
+                target.runtime.resources.now_ms = 16 + 48;
+                target.advance_particles(&assets.pvf)?;
+                let mut sample = empty_scene(&mut assets)?;
+                test.appearance
+                    .draw(&mut sample, &mut assets, &test.world, target, true)?;
+                sample.render(&mut assets, &mut font, &mut canvas)?;
+                if let Some(path) = std::env::var_os("DNF_ARMOR_SCREENSHOT") {
+                    canvas.save(&PathBuf::from(path))?;
+                }
+                let pixels = canvas.pixels.clone();
+                let light = sample
+                    .document()
+                    .controls
+                    .iter()
+                    .position(|c| c.name.ends_with("-armor-damage"))
+                    .unwrap();
+                sample.set_visible(sample.id(light)?, false)?;
+                sample.render(&mut assets, &mut font, &mut canvas)?;
+                assert_ne!(pixels, canvas.pixels);
+            }
+            target.runtime.resources.now_ms = 16 + 160;
+            target.advance_particles(&assets.pvf)?;
+            assert!(target.effects.body.light.is_none());
+            target.runtime.resources.now_ms = 16 + 599;
+            target.effects.body.receive_hit(&target.runtime);
+            target.advance_particles(&assets.pvf)?;
+            assert!(target.particles.particles.is_empty());
+            target.runtime.resources.now_ms += 1;
+            target.effects.body.receive_hit(&target.runtime);
+            // 长帧也须以命中时刻计寿命，下一次处理不补画已经消亡的粒子。
+            target.runtime.resources.now_ms += 330;
+            target.advance_particles(&assets.pvf)?;
+            assert!(target.effects.body.light.is_none());
+            assert!(target.particles.particles.is_empty());
+        }
+    }
+    Ok(())
+}
+
+/// 不同来源的霸体互不污染，关闭覆盖后回到实际帧，单次防御不能开启持续轮廓。
+#[test]
+fn armor_override() -> Result<()> {
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut test = ActionTest::load(&mut assets, 1)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut scene = empty_scene(&mut assets)?;
+    test.actor.runtime.defense.super_armor = true;
+    assert!(!test.actor.runtime.shows_super_armor());
+    test.actor.runtime.defense.super_armor = false;
+    scene.advance(16);
+    test.physical_key_state("KeyZ", true);
+    test.update(&mut scene, &mut assets, &mut font)?;
+    let actor = &mut test.actor.runtime;
+    assert_eq!(actor.hit_damage_type(), 1);
+    actor
+        .resources
+        .motions
+        .set_damage_type_override(Some(2), 16)?;
+    assert_eq!(actor.hit_damage_type(), 2);
+    assert!(!actor.can_calculate_hit_damage());
+    assert!(actor.shows_super_armor());
+    actor.resources.motions.set_damage_type_override(None, 16)?;
+    assert_eq!(actor.hit_damage_type(), 1);
+    actor
+        .resources
+        .motions
+        .set_damage_type_override(Some(1), 16)?;
+    actor.resources.motions.advance(336)?;
+    assert_eq!(actor.resources.motions.frame_damage_type(), 0);
+    assert_eq!(actor.hit_damage_type(), 1);
+    let frame = actor.resources.motions.current().unwrap().1.frame;
+    actor
+        .resources
+        .motions
+        .set_damage_type_override(None, 336)?;
+    assert_eq!(actor.resources.motions.current().unwrap().1.frame, frame);
+    assert_eq!(actor.hit_damage_type(), 0);
+    assert!(!actor.shows_super_armor());
+    Ok(())
+}
+
+/// 主动技能通知先于状态更新，重复通知不得重置同一段残影，下一次按原 +2F90 清理时序重入。
+#[test]
+fn cancel_reentry() -> Result<()> {
+    use dnf_game::skill::SkillType;
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut test = ActionTest::load(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut scene = empty_scene(&mut assets)?;
+    scene.advance(16);
+    test.physical_key_state("KeyX", true);
+    test.update(&mut scene, &mut assets, &mut font)?;
+    let a = &mut test.actor;
+    a.runtime.controlling = false;
+    a.effects.body.receive_skill(&a.runtime, SkillType::Passive);
+    a.advance_particles(&assets.pvf)?;
+    assert!(a.effects.body.cancel_frame(16).is_none());
+    for now in [16, 166, 615, 616, 800, 816, 832] {
+        a.runtime.resources.now_ms = now;
+        if matches!(now, 16 | 166 | 615 | 816) {
+            a.effects.body.receive_skill(&a.runtime, SkillType::Active);
+        }
+        a.advance_particles(&assets.pvf)?;
+        let frame = a.effects.body.cancel_frame(now);
+        match now {
+            16 | 832 => assert_eq!(frame.unwrap().alpha, 255),
+            166 => assert_eq!(frame.unwrap().alpha, 170),
+            615 => assert_eq!(frame.unwrap().alpha, 0),
+            _ => assert!(frame.is_none()),
+        }
+    }
+    Ok(())
+}
+
+/// 对照同一现场有无取消帧的最终像素，验证左右朝向、原帧保留和到期回收。
+#[test]
+fn cancel_pixels() -> Result<()> {
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    for facing in [MovementDirection::Left, MovementDirection::Right] {
+        let mut test = ActionTest::load(&mut assets, 3)?;
+        test.actor.runtime.resources.facing = facing;
+        let mut scene = empty_scene(&mut assets)?;
+        test.physical_key_state("KeyX", true);
+        test.update(&mut scene, &mut assets, &mut font)?;
+        test.physical_key_state("KeyX", false);
+        for _ in 0..7 {
+            scene.advance(16);
+            test.update(&mut scene, &mut assets, &mut font)?;
+        }
+        let (motion, clock) = test.actor.runtime.resources.motions.current().unwrap();
+        let original = clock.frame.unwrap();
+        assert_eq!(motion.action, ActionMotion::NormalAttack);
+        test.physical_key_state("KeyZ", true);
+        test.update(&mut scene, &mut assets, &mut font)?;
+        let cancel = test.actor.effects.body.cancel_frame(112).unwrap();
+        assert_eq!((cancel.motion, cancel.frame), (motion, original));
+        assert!(test.actor.effects.body.armor.is_none());
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        let first = canvas.pixels.clone();
+        assert_eq!(scene.actor_effects.len(), 1);
+        scene.actor_effects.clear();
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        assert!(
+            first
+                .iter()
+                .zip(&canvas.pixels)
+                .any(|(&a, &b)| a == 0xffffff && b != a)
+        );
+        assert!(
+            first
+                .iter()
+                .zip(&canvas.pixels)
+                .all(|(&a, &b)| [0, 8, 16].iter().all(|i| (a >> i) & 255 >= (b >> i) & 255))
+        );
+        test.physical_key_state("KeyZ", false);
+        scene.advance(450);
+        test.update(&mut scene, &mut assets, &mut font)?;
+        assert!(scene.actor_effects.is_empty());
+        assert_eq!(test.actor.effects.body.cancel_frame(562).unwrap().alpha, 0);
+        scene.advance(150);
+        test.update(&mut scene, &mut assets, &mut font)?;
+        assert!(test.actor.effects.body.cancel_frame(712).is_none());
+    }
+    Ok(())
+}
+
+/// 只创建角色控件，剥离地图、字体、窗口和文件读写的干扰。
+fn empty_scene(assets: &mut Assets) -> Result<Scene> {
+    Scene::from_document(
+        "actors",
+        dnf_pvf::ui::Document {
+            encoding: "utf-8-bom",
+            controls: vec![],
+        },
+        assets,
+    )
+}
+
+/// 输出各阶段耗时分位数，单位为微秒，测试不将本机的帧预算写入运行时。
+fn distribution(mut values: Vec<u128>) -> Value {
+    values.sort_unstable();
+    json!({"median":values[values.len()/2], "p95":values[(values.len()*95).div_ceil(100)-1], "max":values.last()})
+}
+
+/// 固定使用空斩打的真实霸体帧，以最高粒子质量同时反复命中，重复经过发射与回收边界。
+#[test]
+#[ignore = "需要本机角色资源，使用 Python 单独执行压力测试"]
+fn armor_crowd() -> Result<()> {
+    use dnf_game::combat::{character_hit::receive_initial_character_hit, damage::DamageRules};
+    use dnf_protocol::peer::HitPacket;
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut test = ActionTest::load(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut initial = empty_scene(&mut assets)?;
+    test.physical_key_state("KeyX", true);
+    test.update(&mut initial, &mut assets, &mut font)?;
+    test.actor.runtime.network_identity = Some([1, 1]);
+    let rules = DamageRules::load(&assets.pvf)?;
+    let origin = test.world.screen_position([0; 3], Layer::Normal);
+    let mut actors = vec![];
+    for i in 0..64 {
+        let pos = [
+            (45 + (i % 8) * 78 - origin[0]) as f32,
+            (120 + (i / 8) * 46 - origin[1]) as f32,
+            0.,
+        ];
+        let (mut actor, view) = TestAppearance::load(&mut assets, 4, i as u16, pos, 0)?;
+        let motions = &mut actor.runtime.resources.motions;
+        motions.select_body(Some(
+            motions
+                .body_motion(ActionMotion::Extra, 1)
+                .context("missing antiairupper")?,
+        ))?;
+        motions.restart(0)?;
+        motions.advance(0)?;
+        motions.set_paused(true, 0)?;
+        assert_eq!(motions.frame_damage_type(), 1);
+        actor.runtime.network_identity = Some([2, i as u16]);
+        if i % 2 == 0 {
+            actor.runtime.resources.facing = MovementDirection::Left;
+        }
+        actor.particles.quality = 2;
+        actors.push((actor, view));
+    }
+    let mut report = json!({"actors":actors.len(),"quality":2,"unit":"us"});
+    let mut peak = 0;
+    let mut bursts = vec![];
+    let mut packets = 0;
+    for mode in ["body", "armor", "hit"] {
+        let mut samples = vec![];
+        let mut loaded = 0;
+        for frame in 0..if mode == "hit" { 120 } else { 40 } {
+            let age = frame * 15;
+            let now = 1 + age + if mode == "hit" { 600 } else { 0 };
+            let start = Instant::now();
+            if mode == "hit" {
+                test.actor.runtime.resources.now_ms = now;
+                for (actor, _) in &mut actors {
+                    actor.runtime.resources.now_ms = now;
+                    let packet = HitPacket {
+                        attacker: [1, 1],
+                        target: actor.runtime.network_identity.unwrap(),
+                        contact_x_bits: (actor.runtime.position()[0] as f32).to_bits(),
+                        contact_remaining: [0, 0, 1, 1, 1],
+                        stuck: false,
+                        random_seed: 123,
+                    };
+                    let hp = actor.runtime.hp.value;
+                    let hit =
+                        receive_initial_character_hit(&packet, &mut test.actor, actor, &rules)?;
+                    assert!(
+                        hit.received
+                            && hit.damage.is_some()
+                            && actor.runtime.queue.pending.is_none()
+                    );
+                    // 每次完整扣血后恢复测试起点，使所有角色能持续承受三轮通知。
+                    actor.runtime.assign_hp(hp, false);
+                    actor.runtime.hp_outputs.clear();
+                    actor.runtime.resources.outputs.clear();
+                    packets += 1;
+                }
+            }
+            let received = Instant::now();
+            let mut total = 0;
+            for (actor, _) in &mut actors {
+                actor.runtime.resources.now_ms = now;
+                if mode == "hit" {
+                    // 同一帧额外重入一次绘制通知，确认不会重复发射。
+                    actor.effects.body.receive_hit(&actor.runtime);
+                }
+                if mode != "body" {
+                    actor.advance_particles(&assets.pvf)?;
+                    let armor = actor.effects.body.armor.context("missing armor")?;
+                    assert_eq!(armor.hit_offset.is_some(), mode == "hit");
+                }
+                let count = actor.particles.particles.len();
+                assert_eq!(
+                    count,
+                    if mode == "hit" && age % 600 < 330 {
+                        6
+                    } else {
+                        0
+                    },
+                    "age {age}"
+                );
+                total += count;
+            }
+            peak = peak.max(total);
+            let updated = Instant::now();
+            let mut scene = empty_scene(&mut assets)?;
+            for (actor, view) in &actors {
+                view.draw(&mut scene, &mut assets, &test.world, actor, false)?;
+            }
+            scene.advance(now as u64);
+            loaded = loaded.max(scene.document().controls.len());
+            let built = Instant::now();
+            scene.render(&mut assets, &mut font, &mut canvas)?;
+            drop(scene);
+            let end = Instant::now();
+            let times = [
+                received - start,
+                updated - received,
+                built - updated,
+                end - built,
+                end - received,
+                end - start,
+            ]
+            .map(|d| d.as_micros());
+            if mode == "hit" && age % 600 == 0 {
+                bursts.push(times);
+            }
+            if mode != "body" || frame > 0 {
+                samples.push(times);
+            }
+        }
+        let mut results = json!({"max_controls":loaded,"samples":samples.len()});
+        for (i, key) in [
+            "receive",
+            "update",
+            "scene",
+            "draw_and_drop",
+            "visual",
+            "total",
+        ]
+        .iter()
+        .enumerate()
+        {
+            results[key] = distribution(samples.iter().map(|s| s[i]).collect());
+        }
+        report[mode] = results;
+    }
+    report["peak_particles"] = json!(peak);
+    report["hit_packets"] = json!(packets);
+    report["bursts"] = json!(bursts);
+    println!("{report}");
+    if let Some(path) = std::env::var_os("DNF_ARMOR_REPORT") {
+        fs::write(path, serde_json::to_vec_pretty(&report)?)?;
+    }
+    Ok(())
+}

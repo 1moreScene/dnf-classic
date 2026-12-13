@@ -145,7 +145,7 @@ python tools/exe_disasm.py --range 0xADB420:0xADC181 --range 0xADE0FE:0xADE165 -
 
 Capstone 只用于 Python 静态证据工具，不进入 Rust 运行时。以上所有操作只读取原始 EXE 和资源。
 
-活动角色的公共受击消费者现读取当前 ANI 帧编号 `0x0D` 的 `[DAMAGE TYPE]`，不再忽略已解析的类别。其普通本体、控制端扣血与霸体响应的使用边界见[公共命中接收](../resources/character-hit-receive.md)；本轮未接复合主体或运行时类别覆盖。
+活动角色从当前主体帧的 `0x0D` 读取 `[DAMAGE TYPE]`。原 `AE0AA0` 把帧记录的 `+30` 初始化为零，`ADA280 → 6B3110` 将选中帧复制到动画 `+6C`，类别位于 `+9C`。未声明帧回到 NORMAL。普通主体的控制端扣血和反应见[公共命中接收](../resources/character-hit-receive.md)，运行时覆盖、描边、受击粒子和技能取消帧见[霸体与技能取消](../resources/character-action-effects.md)。取消帧独立于全局 `[SPECTRUM]`。
 
 
 ## UI 视觉消费者

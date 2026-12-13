@@ -89,7 +89,7 @@ impl Scene {
         Ok(rect)
     }
     /// 数字组使用负号帧和后续十个数字帧，间距与左右方向来自公共数字对象。
-    fn draw_numbers(
+    pub(crate) fn draw_numbers(
         assets: &mut Assets,
         canvas: &mut Canvas,
         spec: &NumberSet,
@@ -594,6 +594,9 @@ impl Scene {
             });
             match spec {
                 Parameters::Text(style) => {
+                    if let Some(&rect) = self.activation_rects.get(&index) {
+                        self.add_hit(index, 0, rect, Action::Activate);
+                    }
                     let text = self.states[index].text.as_ref();
                     match self.states[index].text_layout {
                         None => font.draw(
@@ -623,6 +626,9 @@ impl Scene {
                     }
                 }
                 Parameters::Image(image) => {
+                    if self.skill_slots.contains_key(&index) {
+                        self.draw_skill_slot(index, assets, canvas)?;
+                    }
                     let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);
                     let sprite = assets.sprite(&image_ref.path, image_ref.frame)?;
                     if self.tiled_images.contains(&index) {
@@ -727,6 +733,9 @@ impl Scene {
                     }
                 }
                 Parameters::Animation { .. } => {
+                    if let Some(effects) = self.actor_effects.get(&index) {
+                        effects.draw(self, index, assets, canvas)?;
+                    }
                     let player = self.players[index].as_mut().expect("animation created");
                     let initial = if !player.started {
                         player.started = true;
@@ -770,6 +779,9 @@ impl Scene {
                         if let Some(clip) = &mut frame.clip {
                             clip[0] = clip[0].wrapping_neg().wrapping_sub(clip[2]);
                         }
+                    }
+                    if let Some(alpha) = self.states[index].animation_alpha {
+                        frame.rgba[3] = alpha;
                     }
                     frame.rgba[3] =
                         ((u32::from(frame.rgba[3]) * u32::from(self.states[index].alpha) + 127)
@@ -999,6 +1011,25 @@ impl Scene {
         help = self
             .render_help(assets, font, canvas, cursor_visible, None)?
             .or(help);
+        self.draw_dragged_skill(assets, canvas)?;
+        // 956705、94FCC7…94FD35 将 MonoLayer 第零帧按整倍数铺过视口。
+        if self.screen_fade != 0 {
+            let mono = assets.sprite("Common/Etc/MonoLayer.img", 0)?;
+            anyhow::ensure!(mono.width > 0 && mono.height > 0, "invalid MonoLayer size");
+            let scale = [
+                canvas.width / mono.width + 1,
+                canvas.height / mono.height + 1,
+            ];
+            canvas.sprite_styled(
+                &mono,
+                [0, 0],
+                SpriteStyle {
+                    scale: scale.map(|s| s as f32),
+                    rgba: [255, 255, 255, self.screen_fade],
+                    ..Default::default()
+                },
+            );
+        }
         let cursor = self
             .cursor
             .as_mut()

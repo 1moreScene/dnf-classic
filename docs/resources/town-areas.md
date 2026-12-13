@@ -2,7 +2,9 @@
 
 ## 实际入口
 
-按 [README](../../README.md) 准备原有的角色、房间和 HUD 资源后，在仓库根目录执行 `python tools/town_area_resources.py`。本机读取 `dnf-client/Script.pvf` 中 514 份关联脚本和登记表，从已有的 Citris-60 目录按需重打包 253 个 IMG 到 33 个 NPK。新清单为 `dnf-client/town-area-resources.json` 和 `dnf-client/town-guide-resources.json`，另校验 `worldmap.txt`、`dungeon.txt`、`town.txt`、`stackable.txt`。派生资源保存在本机，原始 NPK 不改写。其他机器需用同一版本的来源客户端重新生成。
+正式客户端和服务端已通过[首次进图的脚本、地图和协议](dungeon-entry.md)接入[单人洛兰首房](dungeon-session.md)。
+
+按 [README](../../README.md) 准备原有的角色、房间和 HUD 资源后，在仓库根目录执行 `python tools/town_area_resources.py`。本机读取 `dnf-client/Script.pvf` 中 514 份关联脚本和登记表，从已有的 Citris-60 目录按需重打包 254 个 IMG 到 34 个 NPK。清单为 `dnf-client/town-area-resources.json`、`dnf-client/town-guide-resources.json` 和 [组队头像](party.md)所用的 `dnf-client/party-resources.json`，另校验 `worldmap.txt`、`dungeon.txt`、`town.txt`、`stackable.txt`。派生资源保存在本机，原始 NPK 不改写。其他机器需用同一版本的来源客户端重新生成。
 
 通过原有角色服务进入赛利亚房间，向下出门，走到艾尔文防线街道中间后持续向右，经过地下城门到达洛兰选图。悬停查看说明，点击切换地下城，点击“返回城镇”或按 Esc 退出。站在原门内不会重复触发。新角色可选择洛兰，洛兰深处需要 2 级。
 
@@ -41,7 +43,7 @@
 
 选图打开满 1100 毫秒后才分派悬停、点击与返回。地图声音、选图操作和林纳斯逐字显示的音效见[音效与背景音乐](audio.md)，窗口 107 的标题与正文见[NPC 对话框字体](ui-fonts.md#npc-对话框)。
 
-本次范围止于单人选图。`0xB23060` 对应难度边界，`0xB07940` 涉及塔类判断。无通关、任务及物品结算资料时仅显示初始难度，不开放难度切换和地狱模式。“前往地下城”保留禁用，未发送 `0xB23760` 对应的 `SELECT_DUNGEON` 命令 16。没有增加公会、势力战、活动、任务、伙伴同步或副本战斗。场景未包含常驻 NPC 交互和绘制、入城过场或镜面阴影效果。当前普通新角色能走的路线受真实进度条件限制。
+`0xB23060` 对应难度边界，`0xB07940` 涉及塔类判断。无通关、任务及物品结算资料时仅显示初始难度，不开放难度切换和地狱模式。选中可进入的洛兰后，再次点击该气泡、点击“前往地下城”或按空格都发送 `0xB23760` 对应的 `SELECT_DUNGEON` 命令 16。按键依据和过渡流程见[选图输入与加载画面](dungeon-transition.md)。[洛兰首房](dungeon-session.md)已接入单人和组队角色动作，未接入怪物和通关结算。没有增加公会、势力战、活动或任务。场景未包含常驻 NPC 交互和绘制、入城过场或镜面阴影效果。当前普通新角色能走的路线受真实进度条件限制。
 
 ## 自动化核对
 

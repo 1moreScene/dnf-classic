@@ -52,6 +52,26 @@ pub struct CNSwordman {
     pub input_state: SwordmanInputState,
 }
 impl CNSwordman {
+    /// 7842ED..784426 的职业动作与声音字段交给公共装载入口。
+    pub(super) fn action_table(&self) -> super::basic::ActionTable {
+        super::basic::ActionTable {
+            jump: self.jump_frames(),
+            combo: &[],
+            dash: 4,
+            release: [100, -300],
+            forward: [200, -300],
+            death: "SM_DIE",
+            sounds: crate::character::runtime_resources::CharacterSounds {
+                attack: "R_SM_ATK",
+                jump: "SM_JUMP",
+                back_step: "SM_BACKSTEP",
+                jump_attack: "R_SM_JUMP_ATK",
+                dash_attack: "SM_THRUST",
+                damage: "R_SM_DMG",
+            },
+        }
+    }
+
     /// 原 78FF63..790063，处于上挑期间不再次查询；成功使用后才请求职业状态入口。
     pub fn process_upper_slash(
         &self,
@@ -293,5 +313,19 @@ impl CharacterJob for CNSwordman {
             .ok()
             .and_then(|index| frames.get(index))
             .copied())
+    }
+}
+
+/// 79CFAE、79D09A、79D2AE、79D9D1 和 79D9FA。上挑也会继续走武器声音安装。
+pub(super) fn attack_sounds(r: &mut crate::character::runtime::CharacterRuntime, upper: bool) {
+    if upper {
+        r.resources.play("UPPER_SLASH_01");
+    }
+    match r.action.state {
+        CharacterState::NormalAttack | CharacterState::JumpAttack => {
+            r.resources.weapon_attack(0, 2)
+        }
+        CharacterState::DashAttack => r.resources.weapon_attack(1, 3),
+        _ => {}
     }
 }

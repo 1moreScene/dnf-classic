@@ -4,6 +4,10 @@ use crate::scene::{ControlId, Scene};
 use anyhow::Result;
 use std::collections::BTreeMap;
 
+// 公共站立和奔跑入口分别用组 1 和 16 管理循环，离场时不会再经过动作切换。
+const WALK_GROUP: i32 = 1;
+const RUN_GROUP: i32 = 16;
+
 #[derive(Default, serde::Serialize)]
 pub struct SceneAudio {
     pub stage: Vec<String>,
@@ -64,6 +68,14 @@ impl SceneAudio {
         self.commands.push(Command::StopObjects);
     }
 
+    /// 同一地图只移除一名队员时，停止该角色正在播放或等待中的两组脚步声。
+    pub(crate) fn stop_actor_loops(&mut self, owner: u32) {
+        for group in [WALK_GROUP, RUN_GROUP] {
+            self.commands
+                .push(Command::Stop(Group::Object(owner, group)));
+        }
+    }
+
     /// 只在管理器实际打开或关闭窗口之后播放一次。
     pub(crate) fn windows_changed(&mut self, before: usize, after: usize) {
         match after.cmp(&before) {
@@ -79,15 +91,17 @@ impl SceneAudio {
         owner: u32,
         actor: &mut dnf_game::jobs::player::PlayerCharacter,
     ) {
-        use dnf_game::character::{action_entry::ActionSound, runtime_resources::ActionOutput};
+        use dnf_game::character::runtime_resources::ActionOutput;
         let x = actor.runtime.position()[0];
         for output in actor.runtime.resources.outputs.drain(..) {
             let (tag, group) = match output {
-                ActionOutput::WalkingLoop(tag) => (tag, 1),
-                ActionOutput::RunningLoop(tag) => (tag, 16),
+                ActionOutput::WalkingLoop(tag) => (tag, WALK_GROUP),
+                ActionOutput::RunningLoop(tag) => (tag, RUN_GROUP),
                 ActionOutput::SoundResource(tag) => (tag, -1),
-                ActionOutput::Sound(ActionSound::JumpStart) => ("JUMP_START".into(), -1),
-                ActionOutput::Sound(ActionSound::JumpEnd) => ("JUMP_END".into(), -1),
+                ActionOutput::GlobalSound(tag) => {
+                    self.play(&tag);
+                    continue;
+                }
                 ActionOutput::StopSoundGroup(group) => {
                     self.commands
                         .push(Command::Stop(Group::Object(owner, group)));

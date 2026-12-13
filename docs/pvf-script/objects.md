@@ -28,7 +28,9 @@
 | `[basic motion]`、`[etc motion]` | 单路径和有序路径表，允许空槽。额外动画切换时重新建立该实例的时钟 |
 | `[basic action]`、`[etc action]`、`[last action]` | 相对 OBJ 解析 ACT。基础动作在内部独占首槽，CUSTOM 从额外表的零开始；末动作单独读取。专用类何时自动切换到末动作仍需验证 |
 | `[attack info]`、`[etc attack info]` | 基础 ATK 和有序表。安装时清空当前实例命中历史，其他实例不受影响 |
-| `[width]`、`[floating height]`、`[pass type]`、`[is blocking obj]`、`[trap]`、`[apply physics]` | 二维宽度、高度、通行类型和整数开关。没有本轮以外的地图阻挡、机关通行以及陷阱控制器 |
+| `[width]`、`[pass type]` | 两个整数为地面足迹的宽、深。角色落点及水平移动使用[被动对象通行判定](../resources/object-pass.md)，同时读取 MAP 位置、实例宽深及当前通行类型。原始声明文本独立保留 |
+| `[floating height]` | 对象的浮空高度。遇到 `[pass only float type]` 物件时，角色检查自身浮空高度 |
+| `[is blocking obj]`、`[trap]`、`[apply physics]` | 分别保存独立开关。普通角色遇到 `[do not pass]` 物件不要求额外声明 `[is blocking obj]`。未接入专用机关和陷阱控制器 |
 | `[layer]`、`[layer level]`、`[add object effect]` | 图层、次序、数量及成对的 ANI 与绘制顺序。局部场景绘制独立动画，完整地图层间穿插未验收 |
 | `[under gravity]`、`[vanish on move collision]` | 普通对象按公共轴积分，地面阻挡可销毁；未连接地图墙体 |
 | `[piercing power]`、`[piercing tolerance]` | 贯穿力与抵抗。初始子弹使用父角色的发射参数，目标角色读取贯穿抗性。独立对象作受击目标的完整链尚未接通 |
@@ -37,7 +39,8 @@
 | `[add particles]`、`[particle]`、`[file]`、`[create delay]`、`[create sound]` | 多组相对路径、毫秒延迟、声音名，按实例记录各项是否发出 |
 | `[sound category]` | 数量之后为事件、名称和索引。on frame 另读帧号。保留额外尾值。发出声音事件，未接声音设备 |
 | `[homing]`、`[homing use]`、`[homing follow]`、`[homing velocity]`、`[homing check gap]`、`[homing time]`、`[homing z axis]`、`[homing keep distance]`、`[init rotation]`、`[max rotation]`、`[diff rotation]`、`[sync animation rotation]` | 开关、目标类型和可选编号、速度对、检查间隔、时限、Z 轴、距离和角度。保存参数和运行开关，目标搜索、转向与旋转同步未接入 |
-| `[team]`、`[allow friend hit]`、`[sync target move]`、`[can beat index]`、`[quest type]`、`[for tournament]`、`[for school]`、`[hp gage]`、`[is hp by difficulty]`、`[transparent on meet player]`、`[pvp room transparent value for observer]` | 保存声明。队伍归属、友军过滤、目标同步、任务、难度、赛事、血条和观察者透明度需要对应场景消费者 |
+| `[transparent on meet player]` | 缺省保留未声明状态，整数 0 关闭，非零开启。部分对象编号在脚本赋值后由工厂强制开启。地图和动作生成的物件按各自主体当前帧与本地角色判定，再渐变主体及附加动画的 alpha。见[原指令、优先级与像素验证](../resources/meet-player.md) |
+| `[team]`、`[allow friend hit]`、`[sync target move]`、`[can beat index]`、`[quest type]`、`[for tournament]`、`[for school]`、`[hp gage]`、`[is hp by difficulty]`、`[pvp room transparent value for observer]` | 保存声明。队伍归属、友军过滤、目标同步、任务、难度、赛事、血条和观察者透明度需要对应场景消费者 |
 
 大小写变体和所有结束标签保留在原声明中。两份 `[/etc actioin]` 仍保留来源拼写。空的 destroy particle 和 attack info 作为无路径处理。未给不完整的声音记录虚构名称或索引。当前还有一份 OBJ 缺声音参数、四份 PTL 在指定轴之前写运动参数、一份 PTL 缺透明度终值。
 

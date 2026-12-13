@@ -6,6 +6,9 @@ use dnf_pvf::{
 };
 use serde::{Deserialize, Serialize};
 
+mod passive;
+pub use passive::{PassType, PassiveObjectCollision};
+
 /// 原碰撞对象虚函数所提供的整数坐标、地面足迹和通行属性。
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct CollisionFootprint {
@@ -41,6 +44,9 @@ pub struct CNRDMap {
     pub tiles: Vec<Vec<[i32; 14]>>,
     pub extended_tiles: Vec<Vec<[i32; 14]>>,
     pub virtual_movable_area: Vec<[i32; 4]>,
+    /// 从 MAP 的被动对象列表构造，独立于 TIL 和渲染用的 ANI。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passive_objects: Vec<PassiveObjectCollision>,
 }
 /// 原 92AD50 的半开矩形测试，门和角色移动区以同一种格式表示。
 pub fn contains_point([left, top, width, height]: [i32; 4], [x, y]: [i32; 2]) -> bool {
@@ -50,8 +56,18 @@ pub fn contains_point([left, top, width, height]: [i32; 4], [x, y]: [i32; 2]) ->
 impl CNRDMap {
     /// AREA_USERS 在 4296EF 调用 4A61A0，按步长三向外沿方形轮廓依次查找可通行坐标。
     pub fn town_entry_position(&self, [x, y]: [i32; 2]) -> [i32; 2] {
-        if !self.in_virtual_movable_area(x, y) {
-            for radius in (3..=100).step_by(3) {
+        Self::find_position([x, y], 100, |a, b| self.in_virtual_movable_area(a, b))
+            .unwrap_or([x, y])
+    }
+
+    /// 4A61A0 在方向为 -1 且步长为三时共用轮廓顺序，通行条件取决于实际对象。
+    pub fn find_position(
+        [x, y]: [i32; 2],
+        limit: i32,
+        valid: impl Fn(i32, i32) -> bool,
+    ) -> Option<[i32; 2]> {
+        if !valid(x, y) {
+            for radius in (3..=limit).step_by(3) {
                 for offset in (0..=radius).step_by(3) {
                     let candidates = [
                         [x + radius, y + offset],
@@ -63,16 +79,14 @@ impl CNRDMap {
                         [x + offset, y - radius],
                         [x - offset, y - radius],
                     ];
-                    if let Some(point) = candidates
-                        .into_iter()
-                        .find(|&[a, b]| self.in_virtual_movable_area(a, b))
-                    {
-                        return point;
+                    if let Some(point) = candidates.into_iter().find(|&[a, b]| valid(a, b)) {
+                        return Some(point);
                     }
                 }
             }
+            return None;
         }
-        [x, y]
+        Some([x, y])
     }
 
     /// 原 92AD50 的半开矩形集合查询；集合为空返回 false，供城镇对象的 4B3B20 直接消费。
@@ -93,6 +107,7 @@ impl CNRDMap {
             tiles: read_tiles(&declaration.tiles)?,
             extended_tiles: read_tiles(&declaration.extended_tiles)?,
             virtual_movable_area: declaration.virtual_movable_area.clone(),
+            passive_objects: PassiveObjectCollision::load_area(pvf, &declaration.passive_objects)?,
         };
         ensure!(!map.tiles.is_empty(), "map has no ordinary tiles");
         Ok(map)
@@ -135,9 +150,14 @@ impl CNRDMap {
         tile.and_then(|tile| tile.get(row))
             .map_or(2, |row| row[x % 14])
     }
-    /// 原 4905E0：先查受限对象中心边界；虚拟区域覆盖格子判定，否则含末端格子扫描足迹。
+    /// 独立图块查询沿用传入的第三分量作为 +214 结果，角色从自身的浮空高度取得该值。
     pub fn can_place(&self, object: &CollisionFootprint) -> bool {
-        let [x, y, z] = object.position;
+        self.can_place_on_tiles(object, object.position[2])
+    }
+
+    /// 原 4905E0：先查受限对象中心边界；虚拟区域覆盖格子判定，否则含末端格子扫描足迹。
+    fn can_place_on_tiles(&self, object: &CollisionFootprint, floating_height: i32) -> bool {
+        let [x, y, _] = object.position;
         if object.bounded_by_map
             && (x < 0
                 || i64::from(x) >= self.tiles.len() as i64 * 224
@@ -161,7 +181,7 @@ impl CNRDMap {
         for column in first_column..=last_column {
             for row in first_row..=last_row {
                 let passable = match self.pass_type(column as usize, row as usize) {
-                    1 => z >= 1,
+                    1 => floating_height >= 1,
                     2 => false,
                     3 => object.team == 0,
                     4 => object.team == 1,

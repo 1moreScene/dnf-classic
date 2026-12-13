@@ -37,6 +37,30 @@ pub struct Frame {
     pub loop_end: Option<i32>,
     pub loop_target: Option<usize>,
 }
+impl Frame {
+    /// AD61F0 使用当前主体帧的 ANI 位移、IMG 裁剪边与帧缩放，不合并装备或附加层。
+    pub(crate) fn bounds(
+        &self,
+        assets: &mut crate::assets::Assets,
+        scale: f32,
+    ) -> Result<dnf_game::passive_object::visibility::FrameBounds> {
+        let Some((path, number)) = &self.image else {
+            return Ok(Default::default());
+        };
+        let sprite = assets.sprite(path, *number)?;
+        if sprite.pixels.is_empty() {
+            return Ok(Default::default());
+        }
+        Ok(dnf_game::passive_object::visibility::FrameBounds::new(
+            self.position,
+            sprite.trim,
+            [sprite.width.try_into()?, sprite.height.try_into()?],
+            self.scale.map(|axis| axis * scale),
+            self.flip,
+        ))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Clip {
     pub frames: Vec<Frame>,

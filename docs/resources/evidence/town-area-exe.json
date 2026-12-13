@@ -20,15 +20,28 @@
     }
   },
   "notifications": {
+    "2": "0x00423C7C",
+    "3": "0x0042566A",
+    "6": "0x00425954",
+    "22": "0x00428FBD",
     "23": "0x0042914B",
     "24": "0x00429427",
     "27": "0x0042991B"
   },
   "virtual_character": {
+    "0x8c": "0x004B17A0",
+    "0x90": "0x004B1900",
     "0x98": "0x00408480",
     "0x9c": "0x00408490",
     "0xb8": "0x004B3B20",
-    "0xbc": "0x004A61A0"
+    "0xbc": "0x004A61A0",
+    "0xc8": "0x004A5D90",
+    "0x1a4": "0x004B9F20",
+    "0x1a8": "0x004B1490",
+    "0x1b4": "0x004B1170",
+    "0x1d4": "0x004B2A10",
+    "0x1d8": "0x004B3CA0",
+    "0x1f0": "0x004B1CC0"
   },
   "tags": {
     "0x00E99714": "[pvp practice start area]",
@@ -183,6 +196,120 @@
         "start": "0x004B3B20",
         "end": "0x004B3BA0",
         "sha256": "ce0cd12d367906598f961167420e2adb9d785b92eb4bc70e69e75cff92d5036b"
+      }
+    ],
+    "TownPresence": [
+      {
+        "start": "0x00423C7C",
+        "end": "0x00423DB6",
+        "sha256": "e32649c891e2c2cc10425727ea05af4f243ce2fa0786c40433ec0e503887b60d"
+      },
+      {
+        "start": "0x00424771",
+        "end": "0x00424F56",
+        "sha256": "7e4669119876559a112e9e88cbcefbd4c54b59646d3692243743cebd541e62c1"
+      },
+      {
+        "start": "0x0042566A",
+        "end": "0x004257B1",
+        "sha256": "dac60de18adf19fbcedfecfefaf654a2910aed37c8423cff4bae8404b3f5e0cb"
+      },
+      {
+        "start": "0x00425954",
+        "end": "0x00425A24",
+        "sha256": "b818fdb149eac035bd708254bbab08a666acd1a2212a77ffb69c8145dcb3f89b"
+      },
+      {
+        "start": "0x00428FBD",
+        "end": "0x0042914B",
+        "sha256": "68f635945aa44f8b4d3d0be60f9eb55810b15da3163a33ad89603cf5c55f9ca8"
+      },
+      {
+        "start": "0x0056DED0",
+        "end": "0x0056E010",
+        "sha256": "c2183f15a8918fd74c8464ff3c24c463627f8e12808c2df5fe7743b5b0efbecd"
+      },
+      {
+        "start": "0x0056E250",
+        "end": "0x0056E365",
+        "sha256": "575d8a2e971bdb6f7d8175bb74d2560adbafa8885c5985c925f86e5c3c44226c"
+      },
+      {
+        "start": "0x004B9F20",
+        "end": "0x004BA010",
+        "sha256": "0039a60c8f43ffb45388ae74129aae194eaff082181969bc2f09d2c72066a811"
+      },
+      {
+        "start": "0x00460E90",
+        "end": "0x00460FF0",
+        "sha256": "eb584824ed59d8c5d0a30806e9ef7ac94748191b295a4b2fa1b5933d435364f6"
+      },
+      {
+        "start": "0x004B1490",
+        "end": "0x004B15D0",
+        "sha256": "3ae6c83c438d12dc4218c22c4910f1da61162f42a8074ac2be8767c48e9eba0c"
+      },
+      {
+        "start": "0x004DABF0",
+        "end": "0x004DAE40",
+        "sha256": "9d7b4a1b6690268da5fd99c1f9f3248c7180aca52c81928730b78b5ed7bf575b"
+      }
+    ],
+    "CNRDVirtualCharacter": [
+      {
+        "start": "0x004B1170",
+        "end": "0x004B1200",
+        "sha256": "e1e6fa0e4f118e622b3b53fb9cba4db869a0e50d5f0bfba3a2018b158d9c12fb"
+      },
+      {
+        "start": "0x004B17A0",
+        "end": "0x004B1808",
+        "sha256": "e5632991e01d8477ae2bed0afa16dbb3b2ddfdaaf202208c83f0e69fe03c2d74"
+      },
+      {
+        "start": "0x004B1900",
+        "end": "0x004B193F",
+        "sha256": "86825257109db85f9484c21423c5ea8f0f0c23deb8e1e057eabcaa33866bb828"
+      },
+      {
+        "start": "0x004A5D90",
+        "end": "0x004A5DAD",
+        "sha256": "caa9f293fd39d46a90f22587f0121fe5d86909ef45f25df26ef3d6c7476ba131"
+      },
+      {
+        "start": "0x00521C80",
+        "end": "0x00521C9F",
+        "sha256": "061671481b1c50ca5336df53af9b474eb825fa20077ac1550122aaf079a887a0"
+      },
+      {
+        "start": "0x004B1CC0",
+        "end": "0x004B2110",
+        "sha256": "41bed5bb0ee8e134bbdd8d313cf84b82457a5bf2267bca8807f00ff058257595"
+      },
+      {
+        "start": "0x004B2880",
+        "end": "0x004B2A10",
+        "sha256": "06c44f50ac008cbd467090a4496b29509acc59044a5f3d5b616700c289216598"
+      },
+      {
+        "start": "0x004B2A10",
+        "end": "0x004B3080",
+        "sha256": "69cffd77a073a86c677e98ebcd91928f11b06b89bdab809989f12049b3d15c1b"
+      },
+      {
+        "start": "0x004B3CA0",
+        "end": "0x004B4200",
+        "sha256": "3588380ae33587bb89dfb2a80a6edd3ddadddd29017be63bdbb1f90d9ac63642"
+      },
+      {
+        "start": "0x004B52D6",
+        "end": "0x004B5880",
+        "sha256": "d0ce6cc85b02f2f398e2fdd6bd0a86aaeca7ef2c114212af1b89487e6dee1f3b"
+      },
+      {
+        "start": "0x004B6FF0",
+        "end": "0x004B7308",
+        "sha256": "bf2b01e77c91a52ac45e37644fb33bbc404032866c539c8a0410927abe753bc1"
       }
     ],
     "START_GAME": [

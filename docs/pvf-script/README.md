@@ -17,7 +17,8 @@
 - 当前归档全部六份 LAY 的动作声明、角色页面命名限制及职业介绍 ETC、编号清单；EQU 当前只解释外观字段。逐标签范围及未完成语义见[角色外观与页面脚本](character-appearance.md)。
 - 当前 EXE 主解析器的全部 [ATK 标签](atk.md)、[SKL 标签与逻辑键索引](skl.md)；声明解析与命中、伤害、技能对象执行分别验收，保留来源畸形文件诊断。
 - 原 [EtcParameter 与 CreatureCommon](etcparameter-creaturecommon.md) 的有序声明和公共伤害参数装载；54 个 ETC 标签的数据保留与其余机制的实际执行范围分别记录。
-- 本版本全部 TWN/TIL 标签、城镇场景所需 MAP 记录及被动对象初始外观声明；完整副本 MAP 和部分战斗 OBJ 消费者仍待接入。十份 TWN 和 1776 份 TIL 完整解析，另有一份原始截断 TIL 保留诊断，见 [TWN、MAP、TIL 与场景 OBJ](town-map-tile.md)。
+- 本版本十份 TWN 和 1776 份 TIL 完整解析，另有一份原始截断 TIL 保留诊断，见 [TWN、MAP、TIL 与场景 OBJ](town-map-tile.md)。
+- [WDM 选图](wdm.md)、[DGN 地下城脚本](dgn.md)和[地下城 MAP](dungeon-map.md) 共用场景与等级声明。64 份登记 DGN 和 1354 份登记 MAP 均可解析。洛兰的迷宫、通道和首次加载见[进图协议与验证](../resources/dungeon-entry.md)。
 
 - [OBJ、ACT 与 PTL](objects.md) 包含当前独立实例、动作解释、粒子运动、[全部标签](object-tags.md)和[逐文件缺口](generated/object-gaps.json)。
 

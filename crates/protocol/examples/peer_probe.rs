@@ -26,6 +26,10 @@ enum Query {
     TownMoveBody {
         town_move_body: Vec<u8>,
     },
+    AreaUsers {
+        owner: dnf_protocol::town::AreaState,
+        area_users: Vec<u8>,
+    },
     Skill {
         use_skill: UseSkillPacket,
     },
@@ -62,6 +66,11 @@ fn main() -> Result<()> {
                 json!({"town_move": dnf_protocol::town::MoveNotification::parse(&body)?, "body": body})
             }
             Query::TownMoveBody { town_move_body } => json!({"town_move": dnf_protocol::town::MoveNotification::parse(&town_move_body)?}),
+            Query::AreaUsers { owner, area_users } => {
+                let peers = dnf_protocol::town::area_users(&area_users, &owner)?;
+                let body = dnf_protocol::town::area_users_body(&owner, &peers.iter().collect::<Vec<_>>())?;
+                json!({"peers": peers, "body": body})
+            }
             Query::Skill { use_skill } => {
                 let body = use_skill.encode_body();
                 json!({"use_skill": UseSkillPacket::decode_body(&body)?, "body": body})

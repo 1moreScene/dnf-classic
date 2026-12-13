@@ -4,6 +4,7 @@ mod hud;
 mod item_inventory;
 mod npc_dialog;
 mod personal;
+pub(crate) mod quickslot;
 mod status;
 mod window;
 use crate::{
@@ -55,10 +56,13 @@ impl GameUi {
         crate::cursor::CNRDCursor::mount(assets)?;
         assets.mount("appearance-resources.json")?;
         assets.mount("game-ui-resources.json")?;
-        assets.mount("game-ui-profile-resources.json")
+        assets.mount("game-ui-profile-resources.json")?;
+        assets.mount("skill-quickslot-resources.json")
     }
     /// 把已接收的角色数据绑定至同一界面所有者，窗口切换不另造物品或货币副本。
     pub fn bind(&mut self, data: PlayerData) {
+        // DefaultGameSettings +0x38 及 428D22 的扩展槽开关。
+        self.hud.extended_skill_slots = data.skill_info.is_some();
         self.data = data;
     }
     /// 在地图内容后依管理器次序创建窗口控件，所有控件沿用公共 Scene 的输入和绘制。

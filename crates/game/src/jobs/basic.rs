@@ -88,6 +88,7 @@ pub struct ActionTable {
     pub release: [i32; 2],
     pub forward: [i32; 2],
     pub death: &'static str,
+    pub sounds: crate::character::runtime_resources::CharacterSounds,
 }
 pub struct Launch {
     pub state: CharacterState,
@@ -226,7 +227,7 @@ impl BasicJob {
             .set_rates([source; 2], [1000; 2], [rate; 2], &mut r.physics, res)?;
         let phase = match self {
             Self::Fighter => fighter::start(r)?,
-            Self::Gunner | Self::AtGunner => gunner::start(r)?,
+            Self::Gunner | Self::AtGunner => gunner::start(r, self == Self::AtGunner)?,
             Self::Mage => mage::start(r)?,
             Self::Priest => priest::start(r)?,
         };

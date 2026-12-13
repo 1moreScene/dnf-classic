@@ -361,6 +361,7 @@ fn main() -> Result<()> {
             environment.calls.clear();
             case.movement.directions = directions;
             case.actor.update_ground_motion(
+                directions,
                 &mut case.movement,
                 &mut case.physics,
                 &mut environment,

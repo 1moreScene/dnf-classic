@@ -252,7 +252,9 @@ impl CharacterFlow {
         self.state.page = Page::Login;
         self.state.modal = None;
         self.town = None;
+        self.party = Default::default();
         self.worldmap = None;
+        self.dungeon = None;
         self.game_ui = Default::default();
         self.active = None;
         self.dirty = true;

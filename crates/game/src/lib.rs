@@ -6,6 +6,7 @@ pub mod character;
 pub mod collision;
 pub mod combat;
 pub mod command;
+pub mod dungeon;
 pub mod input;
 pub mod jobs;
 pub mod numeric;

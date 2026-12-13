@@ -14,10 +14,13 @@ pub(crate) struct FrameSample {
     pub render_ns: u64,
     pub present_ns: u64,
     pub frame_work_ns: u64,
+    pub elapsed_wall_ns: u64,
     pub controls: usize,
     pub drawn: usize,
     pub surface: [u32; 2],
     pub scene_elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<String>,
 }
 pub(crate) struct FrameProfile {
     requested: usize,
@@ -56,6 +59,10 @@ impl FrameProfile {
             last_end: None,
             output,
         }))
+    }
+    /// 保留每次提交相对首帧起点的时间，供离线复算含事件循环等待的帧率。
+    pub fn elapsed_ns(&self, start: Instant, end: Instant) -> u64 {
+        nanos(end.duration_since(self.first_start.unwrap_or(start)))
     }
     /// 窗口提交返回成功后记录完整更新、绘制及提交，等待事件循环的时间由总墙钟统计包含。
     pub fn record(&mut self, start: Instant, end: Instant, sample: FrameSample) {

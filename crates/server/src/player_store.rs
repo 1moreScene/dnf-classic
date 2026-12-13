@@ -26,7 +26,11 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         PRIMARY KEY(character_id,space,slot));
         CREATE TABLE IF NOT EXISTS character_skills(
         character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
-        skill_id INTEGER NOT NULL,level INTEGER NOT NULL,PRIMARY KEY(character_id,skill_id));")?;
+        skill_id INTEGER NOT NULL,level INTEGER NOT NULL,PRIMARY KEY(character_id,skill_id));
+        CREATE TABLE IF NOT EXISTS character_skill_slots(
+        character_id INTEGER NOT NULL,skill_id INTEGER NOT NULL,slot_index INTEGER NOT NULL,
+        PRIMARY KEY(character_id,skill_id),UNIQUE(character_id,slot_index),
+        FOREIGN KEY(character_id,skill_id) REFERENCES character_skills(character_id,skill_id) ON DELETE CASCADE);")?;
     Ok(())
 }
 
@@ -60,9 +64,130 @@ impl Store {
             }
         }
         Self::read_growth(&transaction, stored)?;
-        let frames = Self::character_frames(&transaction, stored, actor_id, &document, true)?;
+        let mut frames = Self::character_frames(&transaction, stored, actor_id, &document, true)?;
+        let info = self.skill_info(&transaction, stored, &document)?;
+        frames.push(Frame {
+            kind: 0,
+            opcode: wire::skill::SKILL_INFO,
+            body: info.body()?,
+        });
         transaction.commit()?;
         Ok((frames, cera))
+    }
+
+    /// 新旧角色都只为缺少槽号的已学技能分配位置。重进时不能用 CHR 覆盖已经移动的技能。
+    fn skill_info(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        stored: &Stored,
+        document: &dnf_pvf::character::Document,
+    ) -> Result<wire::skill::SkillInfo> {
+        use anyhow::Context;
+        use dnf_pvf::appearance::numbered_paths;
+        let mut info = wire::skill::SkillInfo {
+            sp: tx.query_row(
+                "SELECT skill_points FROM character_progress WHERE character_id=?1",
+                [stored.id],
+                |r| r.get(0),
+            )?,
+            ..Default::default()
+        };
+        let mut occupied = [false; wire::skill::SKILL_SLOT_COUNT];
+        let mut missing = Vec::new();
+        let mut query = tx.prepare(
+            "SELECT skill_id,level,slot_index FROM character_skills
+            LEFT JOIN character_skill_slots USING(character_id,skill_id)
+            WHERE character_id=?1 ORDER BY skill_id",
+        )?;
+        let mut rows = query.query([stored.id])?;
+        while let Some(row) = rows.next()? {
+            let (id, level) = (row.get::<_, u8>(0)?, row.get::<_, u8>(1)?);
+            if let Some(slot) = row.get::<_, Option<u8>>(2)? {
+                *occupied
+                    .get_mut(usize::from(slot))
+                    .context("invalid stored skill slot")? = true;
+                if level > 0 {
+                    info.skills.push([slot, id, level]);
+                }
+            } else if level > 0 {
+                missing.push((id, level));
+            }
+        }
+        if !missing.is_empty() {
+            let initial = document
+                .initial
+                .as_ref()
+                .and_then(|v| v.skills.as_deref())
+                .unwrap_or_default();
+            missing.sort_by_key(|&(id, _)| {
+                initial
+                    .iter()
+                    .position(|s| s.skill == i32::from(id))
+                    .unwrap_or(usize::MAX)
+            });
+            let lists = numbered_paths(&self.archive.read("skill/skilllist.lst")?)?;
+            let list = lists
+                .get(&u32::from(stored.character.job))
+                .context("job skill list missing")?;
+            let paths = numbered_paths(&self.archive.read(&format!("skill/{list}"))?)?;
+            for (id, level) in missing {
+                let path = paths.get(&u32::from(id)).context("unknown learned skill")?;
+                let source = dnf_pvf::skill::SkillDocument::parse(
+                    &self.archive.read(&format!("skill/{path}"))?,
+                )?;
+                let data = dnf_game::skill::SkillDataTables::from_document(&source, 0, 0)?;
+                let slot = dnf_game::skill::slots::allocate_slot(id, &data, &occupied)?;
+                occupied[usize::from(slot)] = true;
+                tx.execute("INSERT INTO character_skill_slots(character_id,skill_id,slot_index) VALUES(?1,?2,?3)",
+                    params![stored.id,id,slot])?;
+                info.skills.push([slot, id, level]);
+            }
+        }
+        info.skills.sort_by_key(|row| row[0]);
+        Ok(info)
+    }
+
+    /// 对应 MoveSkillSlot 的事务交换。只接受当前选中角色的两排技能栏，禁止操作面板及公会槽。
+    pub fn move_skill_slot(&mut self, id: i64, [from, to]: [u8; 2]) -> Result<bool> {
+        if !self.leases.contains(&id)
+            || ![from, to]
+                .iter()
+                .all(|v| wire::skill::QUICK_SLOTS.contains(v))
+        {
+            return Ok(false);
+        }
+        let tx = self
+            .database
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // 零级记录不显示，但仍受唯一键约束。移动到该空位时也要换走旧记录。
+        use rusqlite::OptionalExtension;
+        let occupied = |slot| {
+            tx.query_row(
+            "SELECT level FROM character_skill_slots JOIN character_skills USING(character_id,skill_id)
+            WHERE character_id=?1 AND slot_index=?2", params![id,slot], |r| r.get::<_,u8>(0)).optional()
+        };
+        let (source, destination) = (occupied(from)?, occupied(to)?);
+        if source.unwrap_or_default() == 0 && destination.unwrap_or_default() == 0 {
+            return Ok(false);
+        }
+        if from != to {
+            let move_one = |old: i32, new: i32| -> Result<()> {
+                ensure!(tx.execute("UPDATE character_skill_slots SET slot_index=?1 WHERE character_id=?2 AND slot_index=?3",
+                    params![new,id,old])? == 1, "stale skill slot");
+                Ok(())
+            };
+            if source.is_some() {
+                move_one(from.into(), -1)?;
+            }
+            if destination.is_some() {
+                move_one(to.into(), from.into())?;
+            }
+            if source.is_some() {
+                move_one(-1, to.into())?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// 成长只接受当前租约角色的持久化值，客户端不能指定等级或转职。
@@ -83,15 +208,28 @@ impl Store {
         Ok(changed)
     }
 
-    /// 参考 sendUpdatedStats，变化时才组装同一事务内的身份、进度、详情，不重新发背包。
-    pub fn updated_stats(&self, stored: &mut Stored, actor_id: u16) -> Result<Vec<Frame>> {
+    /// 成长时从同一事务组装身份、进度和详情，只有技能槽、等级或 SP 变化才补发通知 19。
+    pub fn updated_stats(
+        &self,
+        stored: &mut Stored,
+        actor_id: u16,
+        previous: Option<&wire::skill::SkillInfo>,
+    ) -> Result<Vec<Frame>> {
         let transaction = self.database.unchecked_transaction()?;
         if !Self::read_growth(&transaction, stored)? {
             return Ok(Vec::new());
         }
         let (_, document) =
             dnf_pvf::character::Document::for_job(&self.archive, stored.character.job)?;
-        let frames = Self::character_frames(&transaction, stored, actor_id, &document, false)?;
+        let mut frames = Self::character_frames(&transaction, stored, actor_id, &document, false)?;
+        let info = self.skill_info(&transaction, stored, &document)?;
+        if Some(&info) != previous {
+            frames.push(Frame {
+                kind: 0,
+                opcode: wire::skill::SKILL_INFO,
+                body: info.body()?,
+            });
+        }
         transaction.commit()?;
         Ok(frames)
     }

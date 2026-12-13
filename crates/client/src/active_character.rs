@@ -29,7 +29,34 @@ impl ActiveCharacter {
         let details = data
             .local_details()
             .context("local character details missing on town entry")?;
-        Self::load(archive, character, details, data.stats_outdated, now_ms)
+        let mut active = Self::load(archive, character, details, data.stats_outdated, now_ms)?;
+        let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
+        if details.skills.len() == info.skills.len()
+            && info
+                .skills
+                .iter()
+                .all(|&[_, id, level]| details.skills.contains(&[id, level]))
+        {
+            active.player.runtime.skill_input.install_slots(info)?;
+        } else {
+            active.install_skill_info(archive, info)?;
+        }
+        Ok(active)
+    }
+
+    /// 428A3C 以完整通知为准，技能等级变化才重装指令，移动只交换管理器引用。
+    pub fn install_skill_info(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        info: &dnf_protocol::skill::SkillInfo,
+    ) -> Result<()> {
+        let levels: Vec<_> = info
+            .skills
+            .iter()
+            .map(|&[_, id, level]| [id, level])
+            .collect();
+        self.player.install_skills(archive, &levels)?;
+        self.player.runtime.skill_input.install_slots(info)
     }
 
     /// 首次安装网络属性后初始化当前 HP/MP；后续通知必须走 install_details。

@@ -5,7 +5,7 @@ use super::catalog::{
 };
 use super::{IRDWindow, PlayerView, window};
 use crate::{assets::Assets, font::Font, layout, scene::Scene, tabs::Tab};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -115,21 +115,7 @@ impl CNRDNewMyInfoPopUpWindow {
                 [x + 6, y + 109, 244, 13],
                 [255; 4],
             )?;
-            let (_, declaration) =
-                dnf_pvf::character::Document::for_job(&assets.pvf, character.job)?;
-            // 4E4EA0 → 4E4BE0：职业名称分开读取转职和觉醒，数值成长仍只用转职。
-            let growth = character.grow_type();
-            let title = match character.awakening_type() {
-                0 => declaration.growtype_names.get(usize::from(growth)),
-                1 => declaration
-                    .growtypes
-                    .get(&(growth + 1))
-                    .and_then(|group| group.awakening_names.as_ref())
-                    .map(|names| &names[0]),
-                _ => None,
-            }
-            .context("job name outside native table")?;
-            let name = assets.script_text(title)?;
+            let name = assets.job_title(character)?;
             layout::styled_text(
                 scene,
                 assets,

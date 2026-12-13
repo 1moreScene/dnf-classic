@@ -1,5 +1,5 @@
 //! 六职业共用的角色构造、控制和通知接收。
-use super::basic::{ActionTable, BasicJob, LaunchPhase};
+use super::basic::{BasicJob, LaunchPhase};
 use super::swordman::{
     CNSwordman, SwordmanComboContext,
     state::{SwordmanAttackState, SwordmanState},
@@ -60,8 +60,7 @@ pub struct FollowingEffect {
 pub struct PlayerEffects {
     pub following: Vec<FollowingEffect>,
     pub animations: Vec<EffectAnimation>,
-    pub super_armor: bool,
-    pub super_armor_parameter: bool,
+    pub body: crate::character::action_effects::ActionEffects,
 }
 impl PlayerEffects {
     /// 原 4BBD80 继承角色播放速度，按主体已过去的时间选择首个可见帧。
@@ -80,6 +79,7 @@ impl PlayerEffects {
 }
 struct EffectEnvironment<'a> {
     effects: &'a mut PlayerEffects,
+    motions: &'a mut crate::character::motion_player::CharacterMotionPlayer,
     modifier: &'a mut SkillModifierChain,
     now_ms: i32,
     animation_percent: f32,
@@ -100,11 +100,10 @@ impl UpperSlashEnvironment for EffectEnvironment<'_> {
         .scale = scale;
         Ok(())
     }
-    /// 保存实际霸体状态，后续命中消费者读取此字段。
+    /// +2FC 的第二个参数是覆盖类别，独立于 +2DE0 的一次性防御。
     fn set_super_armor(&mut self, enabled: bool, parameter: bool) -> Result<()> {
-        self.effects.super_armor = enabled;
-        self.effects.super_armor_parameter = parameter;
-        Ok(())
+        self.motions
+            .set_damage_type_override(enabled.then_some(i16::from(parameter)), self.now_ms)
     }
     /// 原 attach 重置并启动同一缓存实例，末项一继承角色动画速度。
     fn attach_first_effect(&mut self, offset: [i32; 2]) -> Result<()> {
@@ -176,7 +175,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     fn runtime_mut(&mut self) -> &mut CharacterRuntime {
         &mut self.runtime
     }
-    /// 复用职业自己的防御覆盖，包含上挑实际霸体。
+    /// 复用职业自己的防御响应，和上挑的主体类别覆盖分开。
     fn defense_response(
         &mut self,
         attacker: u32,
@@ -194,13 +193,14 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             && matches!(self.profession, Profession::Basic(BasicJob::Mage))
             && self.runtime.action.state == CharacterState::DashAttack
         {
+            self.runtime.resources.play("WZ_DASH_HIT");
             self.mage_dash_hit = true;
         }
         if callback == crate::combat::hit_receive::HitCallback::TargetAfter {
+            self.effects.body.receive_hit(&self.runtime);
             if let Profession::Swordman(s) = &mut self.profession {
                 s.defense.finish_hit();
             }
-            self.effects.super_armor = false;
         }
         Ok(())
     }
@@ -325,14 +325,7 @@ impl PlayerCharacter {
             _ => anyhow::bail!("unsupported job"),
         };
         let table = match &profession {
-            Profession::Swordman(s) => ActionTable {
-                jump: s.job.jump_frames(),
-                combo: &[],
-                dash: 4,
-                release: [100, -300],
-                forward: [200, -300],
-                death: "SM_DIE",
-            },
+            Profession::Swordman(s) => s.job.action_table(),
             Profession::Basic(j) => j.table(),
         };
         let initial = document
@@ -396,6 +389,18 @@ impl PlayerCharacter {
         let mut runtime = CharacterRuntime::load(archive, definition, position, now_ms)?;
         // 所属职业构造器安装角色死亡声音，不由公共角色层按职业猜测名称。
         runtime.resources.death_sound = table.death.to_owned();
+        runtime.action.attack_sound = table.sounds.attack.into();
+        runtime.resources.sounds = table.sounds;
+        runtime.resources.weapon_wav = document
+            .weapon_wav
+            .get(weapon_kind)
+            .context("weapon sound table missing")?
+            .iter()
+            .map(|value| match value {
+                dnf_pvf::character::TextValue::Literal { text } => Ok(text.clone()),
+                _ => anyhow::bail!("unresolved character weapon sound"),
+            })
+            .collect::<Result<_>>()?;
         runtime.refresh_base_attributes()?;
         runtime.resources.character_hit_info = Some(
             crate::combat::hit_reaction::CharacterHitInfo::from_declaration(
@@ -450,9 +455,31 @@ impl PlayerCharacter {
                     &key_indexes,
                     &mut runtime.checker,
                 )?;
-                runtime.skill_input.entries.push(Some(index));
             }
             runtime.skills.skills.insert(index, skill);
+        }
+        // 未进入网络会话的角色按原声明分配。正式入场由通知 19 覆盖，包括玩家保存的空槽。
+        let mut occupied = [false; dnf_protocol::skill::SKILL_SLOT_COUNT];
+        runtime.skill_input.entries.resize(occupied.len(), None);
+        for entry in initial
+            .skills
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| s.level > 0)
+        {
+            let skill = runtime
+                .skills
+                .skills
+                .get(&entry.skill)
+                .context("missing initial skill")?;
+            let slot = crate::skill::slots::allocate_slot(
+                entry.skill.try_into()?,
+                &skill.data,
+                &occupied,
+            )?;
+            occupied[slot as usize] = true;
+            runtime.skill_input.entries[slot as usize] = Some(entry.skill);
         }
         let maximum_mp = value("[mp max]")?;
         let weapon_multipliers = document
@@ -539,19 +566,17 @@ impl PlayerCharacter {
             effects: PlayerEffects {
                 following: vec![],
                 animations: effects,
-                super_armor: false,
-                super_armor_parameter: false,
+                body: Default::default(),
             },
             upper_attack,
             weapon_kind,
         })
     }
-    /// 命中资格、反馈和扣血共用原公共响应，读取上挑实际安装的霸体状态。
+    /// 命中资格、反馈和扣血共用公共防御响应。ANI 类别及其覆盖由受击入口另行读取。
     pub fn defense_response(
         &mut self,
         attacker: u32,
     ) -> Result<crate::combat::defense_response::DefenseResponse> {
-        self.runtime.defense.super_armor = self.effects.super_armor;
         let base = self.runtime.defense.query(attacker)?;
         Ok(match &mut self.profession {
             Profession::Swordman(s) => s
@@ -594,6 +619,9 @@ impl PlayerCharacter {
         use crate::character::{
             movement::MovementDirection, runtime_resources::ActionOutput, state::DamagePhase,
         };
+        self.effects
+            .body
+            .advance(&mut self.runtime, &mut self.particles)?;
         let res = &self.runtime.resources;
         for event in &res.outputs {
             if let ActionOutput::DamageLanding(phase) = event
@@ -612,9 +640,14 @@ impl PlayerCharacter {
                 ));
             }
         }
-        self.runtime
-            .resources
-            .outputs
+        let res = &mut self.runtime.resources;
+        res.outputs.extend(
+            res.motions
+                .sounds
+                .drain(..)
+                .map(ActionOutput::SoundResource),
+        );
+        res.outputs
             .retain(|event| !matches!(event, ActionOutput::DamageLanding(_)));
         self.particles
             .advance(archive, &mut self.objects, self.runtime.resources.now_ms)
@@ -631,7 +664,14 @@ impl PlayerCharacter {
         let previous_now = self.runtime.resources.now_ms;
         let pause_end = self.runtime.hit_pause.map(|pause| pause.until_ms);
         let elapsed = self.runtime.hit_pause_elapsed(now_ms)?;
-        self.runtime.advance_physics(elapsed, map)?;
+        // 同一次逐轴积分使用相同的活动物件列表，下一帧重新读取创建、销毁和脚本修改。
+        let objects = self
+            .objects
+            .instances
+            .iter()
+            .filter_map(crate::world::PassiveObjectCollision::from_instance)
+            .collect::<Vec<_>>();
+        self.runtime.advance_with_objects(elapsed, map, &objects)?;
         let combo = match &self.profession {
             Profession::Swordman(s) => s.job.combo_accept_frame(
                 SwordmanComboContext {
@@ -661,6 +701,7 @@ impl PlayerCharacter {
         )?;
         self.skill_environment.input_direction = self.runtime.resources.input_directions[0];
         self.skill_environment.facing = self.runtime.resources.facing;
+        self.runtime.resources.advance_frame_sounds();
         if matches!(self.profession, Profession::Basic(BasicJob::Mage)) {
             super::mage::update_mage(&mut self.runtime, self.mage_dash_hit)?;
         }
@@ -676,7 +717,7 @@ impl PlayerCharacter {
             )?;
         }
         self.objects
-            .advance(now_ms, self.runtime.position(), !self.runtime.hp.dead)?;
+            .advance_on_map(now_ms, self.runtime.position(), !self.runtime.hp.dead, map)?;
         control.process_back_step(
             &mut PlayerSkillControl {
                 input: &mut self.runtime.skill_input,
@@ -756,6 +797,7 @@ impl PlayerCharacter {
                 self.weapon_kind as i32,
                 &mut EffectEnvironment {
                     effects: &mut self.effects,
+                    motions: &mut self.runtime.resources.motions,
                     modifier: &mut self.skill_environment.modifier,
                     now_ms,
                     animation_percent: self.runtime.resources.animation_percent,
@@ -778,6 +820,7 @@ impl PlayerCharacter {
             .skills
             .get(&index)
             .context("received skill instance missing")?;
+        let kind = skill.data.skill_type;
         if skill.data.auto_cooltime_apply == 1 {
             self.runtime.skills.start_cool_time(
                 index,
@@ -793,6 +836,7 @@ impl PlayerCharacter {
             let now = self.runtime.resources.now_ms;
             self.runtime.skills.reset_cool_time(index, &mut || now)?;
         }
+        self.effects.body.receive_skill(&self.runtime, kind);
         Ok(())
     }
     /// 公共收状态先保存命中停顿，再进入所属职业的状态分派。
@@ -806,6 +850,7 @@ impl PlayerCharacter {
     /// 职业入口在公共收状态暂停处理之内执行，不能直接从发送请求处跳入。
     fn receive_state_entry(&mut self, request: &StateRequest) -> Result<()> {
         let state = request.state;
+        self.runtime.resources.reset_frame_sounds();
         match &mut self.profession {
             Profession::Basic(job) => {
                 let entry = ActionEntryRequest {
@@ -853,7 +898,18 @@ impl PlayerCharacter {
                         self.runtime.character.attack_release_motion = table.release;
                         self.runtime.character.attack_forward_motion = table.forward;
                     }
+                    if state == CharacterState::DashAttack
+                        && let Some(gunner) = &mut self.gunner
+                    {
+                        gunner.prepare_slide(&mut self.runtime)?;
+                    }
                     self.runtime.enter_common_action(entry)?;
+                    match job {
+                        BasicJob::Fighter => super::fighter::attack_sounds(&mut self.runtime),
+                        BasicJob::Mage => super::mage::attack_sounds(&mut self.runtime),
+                        BasicJob::Priest => super::priest::attack_sounds(&mut self.runtime),
+                        BasicJob::Gunner | BasicJob::AtGunner => {}
+                    }
                 }
                 if let Some(gunner) = &mut self.gunner {
                     gunner.enter(&mut self.runtime, &request.arguments)?;
@@ -876,6 +932,7 @@ impl PlayerCharacter {
                 {
                     upper.leave(&mut EffectEnvironment {
                         effects: &mut self.effects,
+                        motions: &mut self.runtime.resources.motions,
                         modifier: &mut self.skill_environment.modifier,
                         now_ms: self.runtime.resources.now_ms,
                         animation_percent: self.runtime.resources.animation_percent,
@@ -891,16 +948,26 @@ impl PlayerCharacter {
                     ensure!(!arguments.is_empty(), "normal attack index missing");
                     s.attack_state =
                         SwordmanAttackState::from_native(arguments.get(1).copied().unwrap_or(-1));
-                    if s.attack_state == SwordmanAttackState::UpperSlash {
-                        self.runtime.action.attack_sound = "SM_UPPER_SLASH".to_owned();
-                    }
                 }
-                self.runtime.enter_common_action(ActionEntryRequest {
+                // 793E4C 保存 +20E4，793E9E 暂换，79CFF9 在公共入口之后立即恢复。
+                let upper = requested == CharacterState::NormalAttack
+                    && s.attack_state == SwordmanAttackState::UpperSlash;
+                let saved = upper.then(|| {
+                    std::mem::replace(
+                        &mut self.runtime.action.attack_sound,
+                        "SM_UPPER_SLASH".into(),
+                    )
+                });
+                let entered = self.runtime.enter_common_action(ActionEntryRequest {
                     state: requested,
                     arguments: std::mem::take(&mut arguments),
                     reset_state_timer: true,
                     reset_body_motion: true,
-                })?;
+                });
+                if let Some(sound) = saved {
+                    self.runtime.action.attack_sound = sound;
+                }
+                entered?;
                 self.runtime.refresh_availability(&s.job)?;
                 if requested == CharacterState::NormalAttack
                     && !matches!(
@@ -935,18 +1002,23 @@ impl PlayerCharacter {
                         .get(&46)
                         .context("UpperSlash skill missing")?;
                     let attributes = &mut self.runtime.resources;
-                    s.upper_slash = Some(UpperSlashState::begin_pve(
+                    let mut attack = std::mem::take(&mut attributes.motions.attack);
+                    let started = UpperSlashState::begin_pve(
                         skill,
-                        &mut attributes.motions.attack,
+                        &mut attack,
                         self.weapon_kind as i32,
                         &mut EffectEnvironment {
                             effects: &mut self.effects,
+                            motions: &mut attributes.motions,
                             modifier: &mut self.skill_environment.modifier,
                             now_ms: attributes.now_ms,
                             animation_percent: attributes.animation_percent,
                         },
-                    )?);
+                    );
+                    attributes.motions.attack = attack;
+                    s.upper_slash = Some(started?);
                 }
+                super::swordman::attack_sounds(&mut self.runtime, upper);
             }
         }
         self.runtime.queue.acknowledge(state);

@@ -1,0 +1,595 @@
+{
+  "scope": "活动角色的主体类别、霸体、取消帧和绘制路径。保留两次反编译及其会话限制，局部变量名称与类型以原指令为准。",
+  "records": [
+    {
+      "analysis_profile": {
+        "digest": "cac2296fbd19fe0b7c5850517a14238b9341dea96c8ac9473eec430920797df1",
+        "parameters": {
+          "source_limitations": "provider-operation-caveats-v1",
+          "upstream_analysis_profile": {
+            "digest": "5b9e269e6b1b5342fb16db01edb3075de8b0d688d833ced8583a91441a584b92",
+            "parameters": {
+              "analyzer_preset": "ghidra-default",
+              "annotation_policy": "atomic-function-entry-metadata",
+              "architecture": "x86",
+              "available_architectures": [
+                "x86"
+              ],
+              "compiler_spec_id": "auto-default",
+              "decompiler_jump_loads": true,
+              "executable_role": "application",
+              "function_coordinate_context": {
+                "kind": "native-function-coordinate-context-v1",
+                "mapping_sha256": "55a7964dc0bcdf067484a281c658e6ca8457a49405e0ea9dbd080366ee4c3198",
+                "selected_image": null
+              },
+              "import_mode": "ephemeral-source-immutable",
+              "language_id": "auto-from-header",
+              "loader": "auto-from-header",
+              "loader_relocation_semantics": "read-only-relocation-limitations",
+              "managed": false,
+              "native_aot_metadata": {
+                "base_work_units": 67108864,
+                "report_bytes": 4194304,
+                "source_bytes": 134217728,
+                "work_units_per_source_byte": 8,
+                "working_memory_bytes": 67108864
+              },
+              "no_return_repair": "disabled-windows-p0",
+              "process_launch": "official-headless-script",
+              "producer": {
+                "rea_version": "7.1.0",
+                "sources_sha256": "b33812c079d06fe8f5f4901deb259f000692ee1dc663baab08ba620ac85977ab"
+              },
+              "target_format": "pe",
+              "target_kind": "executable"
+            },
+            "provider": {
+              "id": "ghidra",
+              "name": "Ghidra",
+              "version": "12.2"
+            }
+          },
+          "workflow_revision": 4
+        },
+        "provider": {
+          "id": "rea-workflow",
+          "name": "REA composed investigation workflow",
+          "version": "1"
+        }
+      },
+      "authority": "shipped-artifact",
+      "confidence": "derived",
+      "environment": null,
+      "evidence_format": 2,
+      "evidence_id": "ev_83d8256c59ab683ff3d204c12f84e2b53782399ab24ac094729c6afc72645cf9",
+      "evidence_links": [
+        "ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e"
+      ],
+      "limitations": [
+        "Derived by an REA composed workflow.",
+        "Ghidra (ghidra 12.2) address_name, procedure_address, procedure_pseudo_code: 7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records.",
+        "Ghidra (ghidra 12.2) procedure_address: External functions and local thunks are distinct; procedure metadata identifies both and preserves a thunk target when Ghidra resolves one.",
+        "Ghidra (ghidra 12.2) procedure_address: The inventory lists Ghidra functions. Code Ghidra disassembled without creating a function, such as main in a stripped ELF, is absent: list_names reports it as a label, and procedure_pseudo_code decompiles it by address.",
+        "Ghidra (ghidra 12.2) procedure_pseudo_code: External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+        "Ghidra (ghidra 12.2) procedure_pseudo_code: Ghidra Listing reports a terminal call at 0x4a2540 to 0xc5c294 FUN_00c5c294 (external=false, thunk=false, hasNoReturn=false); fallthrough is excluded by Ghidra's flow model. The reason for the terminal flow is not established by this observation.",
+        "Ghidra (ghidra 12.2) procedure_pseudo_code: Ghidra Listing reports a terminal call at 0x4a2561 to 0xc5c294 FUN_00c5c294 (external=false, thunk=false, hasNoReturn=false); fallthrough is excluded by Ghidra's flow model. The reason for the terminal flow is not established by this observation.",
+        "Ghidra (ghidra 12.2) procedure_pseudo_code: Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output."
+      ],
+      "locations": [
+        {
+          "address": "0x4bc3a0",
+          "kind": "address"
+        },
+        {
+          "address": "0x4baf30",
+          "kind": "address"
+        },
+        {
+          "address": "0xad8760",
+          "kind": "address"
+        },
+        {
+          "address": "0x4f8d60",
+          "kind": "address"
+        },
+        {
+          "address": "0x4a2510",
+          "kind": "address"
+        },
+        {
+          "address": "0x4c4250",
+          "kind": "address"
+        }
+      ],
+      "normalized_result": {
+        "failed": 0,
+        "items": [
+          {
+            "address": "0x4bc3a0",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4bc3a0",
+              "name": "FUN_004bc3a0",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\n/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */\r\n\r\nvoid FUN_004bc3a0(void)\r\n\r\n{\r\n  float fVar1;\r\n  char cVar2;\r\n  byte bVar3;\r\n  int iVar4;\r\n  undefined4 uVar5;\r\n  int iVar6;\r\n  undefined4 uVar7;\r\n  int iVar8;\r\n  uint uVar9;\r\n  int iVar10;\r\n  DWORD DVar11;\r\n  uint uVar12;\r\n  undefined4 uVar13;\r\n  int *in_ECX;\r\n  uint uVar14;\r\n  int *piVar15;\r\n  float10 fVar16;\r\n  undefined4 uVar17;\r\n  undefined4 uVar18;\r\n  undefined4 uVar19;\r\n  int local_18;\r\n  uint local_c;\r\n  \r\n  iVar4 = in_ECX[0x36];\r\n  if ((iVar4 != 0) || (in_ECX[0x47] != 0)) {\r\n    if ((in_ECX[0x884] == 0) && ((in_ECX[0x885] != 1 && (iVar4 != 0)))) {\r\n      if (*(int *)(iVar4 + 0xf8) == -1) {\r\n        FUN_00adabe0();\r\n      }\r\n      if ((*(int *)(iVar4 + 0x9c) - (iVar4 + 0x9c) ^ DAT_01164310) == 1) {\r\n        iVar4 = FUN_00bc3b90();\r\n        in_ECX[0x884] = iVar4;\r\n      }\r\n    }\r\n    iVar4 = (**(code **)(*in_ECX + 0x100))();\r\n    if (iVar4 != 0) {\r\n      iVar4 = (**(code **)(*in_ECX + 0x100))();\r\n      if (*(int *)(iVar4 + 0xf8) == -1) {\r\n        FUN_00adabe0();\r\n      }\r\n      in_ECX[0x885] = *(int *)(iVar4 + 0x9c) - (iVar4 + 0x9c) ^ DAT_01164310;\r\n    }\r\n    cVar2 = FUN_004baf30();\r\n    if ((cVar2 != '\\0') || (in_ECX[0x884] != 0)) {\r\n      iVar4 = (**(code **)(*in_ECX + 0x28))();\r\n      uVar13 = *(undefined4 *)(iVar4 + 0xc);\r\n      uVar5 = (**(code **)(*in_ECX + 0x98))(uVar13);\r\n      iVar4 = FUN_0051be10(uVar5,uVar13);\r\n      uVar18 = 0x3f800000;\r\n      iVar6 = (**(code **)(*in_ECX + 0x28))(0x3f800000);\r\n      uVar13 = *(undefined4 *)(iVar6 + 0xc);\r\n      uVar5 = (**(code **)(*in_ECX + 0xa0))(uVar13);\r\n      uVar7 = (**(code **)(*in_ECX + 0x9c))(uVar5);\r\n      iVar6 = FUN_0051be50(uVar7,uVar5,uVar13,uVar18);\r\n      iVar8 = (**(code **)(*in_ECX + 0xcc))();\r\n      local_c = (uint)(iVar8 != 1);\r\n      if (in_ECX[0x884] != 0) {\r\n        iVar8 = FUN_00bc3b90(200);\r\n        fVar16 = (float10)FUN_00bc7400(0x3fc00000,0x3f800000,iVar8 - in_ECX[0x884]);\r\n        FUN_004c4250((float)fVar16);\r\n        iVar8 = FUN_00bc3b90();\r\n        if (200 < (uint)(iVar8 - in_ECX[0x884])) {\r\n          in_ECX[0x884] = 0;\r\n          FUN_004c4250(0xbf800000);\r\n        }\r\n      }\r\n      if (_DAT_00d16e78 < (float)in_ECX[0x875]) {\r\n        iVar8 = (**(code **)(*in_ECX + 0x100))();\r\n        if (iVar8 != 0) {\r\n          fVar1 = (float)in_ECX[0x875] - _DAT_00d16e78;\r\n          iVar8 = (**(code **)(*in_ECX + 0x100))();\r\n          if (*(int *)(iVar8 + 0xf8) == -1) {\r\n            FUN_00adabe0();\r\n          }\r\n          piVar15 = (int *)(iVar8 + 0x7c);\r\n          *piVar15 = (DAT_01164314 ^\r\n                     (uint)((float)(*(int *)(iVar8 + 0x7c) - (int)piVar15 ^ DAT_01164314) + fVar1))\r\n                     + (int)piVar15;\r\n          fVar1 = (float)in_ECX[0x875] - _DAT_00d16e78;\r\n          iVar8 = (**(code **)(*in_ECX + 0x100))();\r\n          if (*(int *)(iVar8 + 0xf8) == -1) {\r\n            FUN_00adabe0();\r\n          }\r\n          piVar15 = (int *)(iVar8 + 0x80);\r\n          *piVar15 = ((uint)((float)(*(int *)(iVar8 + 0x80) - (int)piVar15 ^ DAT_01164314) + fVar1)\r\n                     ^ DAT_01164314) + (int)piVar15;\r\n        }\r\n      }\r\n      cVar2 = (**(code **)(*in_ECX + 0x51c))();\r\n      if (cVar2 == '\\x01') {\r\n        iVar8 = (**(code **)(*in_ECX + 0x100))();\r\n        if (iVar8 != 0) {\r\n          (**(code **)(*in_ECX + 0x100))();\r\n        }\r\n      }\r\n      cVar2 = FUN_00bc3b60();\r\n      if (cVar2 == '\\0') {\r\n        local_18 = 0;\r\n        do {\r\n          if (local_18 != 4) {\r\n            iVar8 = (**(code **)(*in_ECX + 0x100))();\r\n            if (iVar8 != 0) {\r\n              uVar13 = FUN_00bc3b90(0xfa);\r\n              iVar8 = FUN_004a2510(0xffffff9c,200,uVar13);\r\n              if (iVar8 < 0) {\r\n                bVar3 = 0;\r\n              }\r\n              else {\r\n                uVar13 = FUN_00bc3b90(0xfa);\r\n                bVar3 = FUN_004a2510(0xffffff9c,200,uVar13);\r\n              }\r\n              uVar17 = 1;\r\n              uVar18 = 0;\r\n              iVar8 = FUN_00c5c294(0,1);\r\n              uVar12 = iVar8 << 0x18 | 0xffffff;\r\n              uVar14 = (uint)bVar3 << 8 | 0xff0000ff;\r\n              uVar7 = 1;\r\n              uVar5 = 2;\r\n              iVar8 = local_18 % 3 + -1 + iVar6;\r\n              iVar10 = local_18 / 3 + -1 + iVar4;\r\n              uVar13 = DAT_0116a524;\r\n              uVar9 = local_c;\r\n              (**(code **)(*in_ECX + 0x100))(DAT_0116a524,iVar10,iVar8,local_c,2,1,uVar14,uVar12);\r\n              FUN_00ad8760(uVar13,iVar10,iVar8,uVar9,uVar5,uVar7,uVar14,uVar12,uVar18,uVar17);\r\n            }\r\n          }\r\n          local_18 = local_18 + 1;\r\n        } while (local_18 < 9);\r\n      }\r\n      else {\r\n        iVar8 = FUN_0092b830(0);\r\n        uVar9 = FUN_0092b830(0);\r\n        iVar8 = iVar8 % 3 + -1;\r\n        if (iVar8 == 0) {\r\n          uVar9 = uVar9 & 0x80000001;\r\n          if ((int)uVar9 < 0) {\r\n            uVar9 = (uVar9 - 1 | 0xfffffffe) + 1;\r\n          }\r\n          uVar9 = -(uint)(uVar9 != 0) & 2;\r\n        }\r\n        else {\r\n          uVar9 = (int)uVar9 % 3;\r\n        }\r\n        cVar2 = *(char *)((int)in_ECX + 0x21d1);\r\n        iVar10 = (**(code **)(*in_ECX + 0x100))();\r\n        if (iVar10 != 0) {\r\n          DVar11 = GetTickCount();\r\n          if ((DVar11 & 1) == 0) {\r\n            iVar10 = FUN_00c5c294();\r\n            uVar12 = iVar10 << 0x18 | 0xffffff;\r\n          }\r\n          else {\r\n            iVar10 = FUN_00c5c294();\r\n            uVar12 = iVar10 << 0x18 | 0xff;\r\n          }\r\n          uVar19 = 1;\r\n          uVar17 = 0;\r\n          uVar18 = 0x96ffffff;\r\n          uVar7 = 1;\r\n          uVar5 = 0;\r\n          iVar6 = (int)cVar2 * (uVar9 - 1) + iVar6;\r\n          iVar4 = cVar2 * iVar8 + iVar4;\r\n          uVar13 = DAT_0116a524;\r\n          (**(code **)(*in_ECX + 0x100))(DAT_0116a524,iVar4,iVar6,local_c,0,1,uVar12,0x96ffffff,0,1)\r\n          ;\r\n          FUN_00ad8760(uVar13,iVar4,iVar6,local_c,uVar5,uVar7,uVar12,uVar18,uVar17,uVar19);\r\n        }\r\n      }\r\n      if (_DAT_00d16e78 < (float)in_ECX[0x875]) {\r\n        iVar4 = (**(code **)(*in_ECX + 0x100))();\r\n        if (iVar4 != 0) {\r\n          fVar1 = (float)in_ECX[0x875] - _DAT_00d16e78;\r\n          iVar4 = (**(code **)(*in_ECX + 0x100))();\r\n          if (*(int *)(iVar4 + 0xf8) == -1) {\r\n            FUN_00adabe0();\r\n          }\r\n          piVar15 = (int *)(iVar4 + 0x7c);\r\n          *piVar15 = ((uint)((float)(*(int *)(iVar4 + 0x7c) - (int)piVar15 ^ DAT_01164314) - fVar1)\r\n                     ^ DAT_01164314) + (int)piVar15;\r\n          fVar1 = (float)in_ECX[0x875] - _DAT_00d16e78;\r\n          iVar4 = (**(code **)(*in_ECX + 0x100))();\r\n          if (*(int *)(iVar4 + 0xf8) == -1) {\r\n            FUN_00adabe0();\r\n          }\r\n          piVar15 = (int *)(iVar4 + 0x80);\r\n          *piVar15 = ((uint)((float)(*(int *)(iVar4 + 0x80) - (int)piVar15 ^ DAT_01164314) - fVar1)\r\n                     ^ DAT_01164314) + (int)piVar15;\r\n        }\r\n      }\r\n    }\r\n    FUN_004a6e70();\r\n  }\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4baf30",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4baf30",
+              "name": "FUN_004baf30",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nundefined4 FUN_004baf30(void)\r\n\r\n{\r\n  char cVar1;\r\n  int iVar2;\r\n  int iVar3;\r\n  int *in_ECX;\r\n  \r\n  iVar2 = (**(code **)(*in_ECX + 0x100))();\r\n  if (iVar2 != 0) {\r\n    if ((char)in_ECX[0x874] == '\\0') {\r\n      return 0;\r\n    }\r\n    if ((char)in_ECX[0x6b] != '\\0') {\r\n      return 0;\r\n    }\r\n    cVar1 = (**(code **)(*in_ECX + 0x400))();\r\n    if (cVar1 != '\\0') {\r\n      return 0;\r\n    }\r\n    iVar2 = (**(code **)(*in_ECX + 0x100))();\r\n    if (*(int *)(iVar2 + 0xf8) == -1) {\r\n      FUN_00adabe0();\r\n    }\r\n    if ((*(int *)(iVar2 + 0x9c) - (iVar2 + 0x9c) ^ DAT_01164310) != 1) {\r\n      if (*(char *)((int)in_ECX + 0x49e) != '\\x01') {\r\n        return 0;\r\n      }\r\n      if (in_ECX[0x128] != 1) {\r\n        return 0;\r\n      }\r\n    }\r\n    iVar2 = (**(code **)(*in_ECX + 0x100))();\r\n    if (iVar2 != 0) {\r\n      iVar2 = (**(code **)(*in_ECX + 0x398))(0);\r\n      iVar3 = (**(code **)(*in_ECX + 0x100))();\r\n      if (iVar3 != iVar2) {\r\n        iVar2 = (**(code **)(*in_ECX + 0x398))(1);\r\n        iVar3 = (**(code **)(*in_ECX + 0x100))();\r\n        if (iVar3 != iVar2) {\r\n          iVar2 = (**(code **)(*in_ECX + 0x39c))();\r\n          iVar3 = (**(code **)(*in_ECX + 0x100))();\r\n          if (iVar3 != iVar2) {\r\n            iVar2 = (**(code **)(*in_ECX + 0x3a0))();\r\n            iVar3 = (**(code **)(*in_ECX + 0x100))();\r\n            if (iVar3 != iVar2) {\r\n              return 1;\r\n            }\r\n          }\r\n        }\r\n      }\r\n    }\r\n    iVar2 = (**(code **)(*in_ECX + 0x110))();\r\n    if (iVar2 != 0) {\r\n      iVar2 = (**(code **)(*in_ECX + 0x3c0))(0);\r\n      iVar3 = (**(code **)(*in_ECX + 0x110))();\r\n      if (iVar3 != iVar2) {\r\n        iVar2 = (**(code **)(*in_ECX + 0x3c0))(1);\r\n        iVar3 = (**(code **)(*in_ECX + 0x110))();\r\n        if (iVar3 != iVar2) {\r\n          iVar2 = (**(code **)(*in_ECX + 0x3c4))();\r\n          iVar3 = (**(code **)(*in_ECX + 0x110))();\r\n          if (iVar3 != iVar2) {\r\n            iVar2 = (**(code **)(*in_ECX + 0x3c8))();\r\n            iVar3 = (**(code **)(*in_ECX + 0x110))();\r\n            if (iVar3 != iVar2) {\r\n              return 1;\r\n            }\r\n          }\r\n        }\r\n      }\r\n    }\r\n  }\r\n  return 0;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0xad8760",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0xad8760",
+              "name": "FUN_00ad8760",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_00ad8760(undefined4 param_1,undefined4 param_2,undefined4 param_3,undefined4 param_4,\r\n                 undefined4 param_5,undefined4 param_6,undefined4 param_7,undefined4 param_8,\r\n                 undefined4 param_9,undefined4 param_10)\r\n\r\n{\r\n  bool bVar1;\r\n  int iVar2;\r\n  int in_ECX;\r\n  int *piVar3;\r\n  undefined4 uVar4;\r\n  undefined4 uVar5;\r\n  undefined4 uVar6;\r\n  \r\n  if ((((*(short *)(in_ECX + 0xee) == 0) && (*(short *)(in_ECX + 0xf0) == 0)) &&\r\n      (*(short *)(in_ECX + 0xf2) == 0)) && (*(short *)(in_ECX + 0xf4) == 0)) {\r\n    uVar6 = 0;\r\n    uVar5 = 0;\r\n    uVar4 = 0;\r\n  }\r\n  else {\r\n    uVar4 = param_2;\r\n    uVar5 = param_3;\r\n    uVar6 = param_4;\r\n  }\r\n  FUN_00ad59f0(uVar4,uVar5,uVar6);\r\n  piVar3 = (int *)**(int **)(in_ECX + 0x134);\r\n  bVar1 = true;\r\n  if (piVar3 != *(int **)(in_ECX + 0x134)) {\r\n    do {\r\n      if (-1 < piVar3[2]) break;\r\n      iVar2 = piVar3[4];\r\n      if (iVar2 != 0) {\r\n        if ((((char)param_10 != '\\0') && (*(int *)(iVar2 + 0x60) != 0)) &&\r\n           ((*(int *)(iVar2 + 100) - *(int *)(iVar2 + 0x60)) / 0x8c != 0)) {\r\n          if ((*(int *)(iVar2 + 0x60) == 0) ||\r\n             ((*(int *)(iVar2 + 100) - *(int *)(iVar2 + 0x60)) / 0x8c < 1)) {\r\n            iVar2 = 0;\r\n          }\r\n          else {\r\n            iVar2 = *(int *)(iVar2 + 0x60);\r\n          }\r\n          if (*(int *)(iVar2 + 0x24) == 2) {\r\n            bVar1 = false;\r\n            goto LAB_00ad886d;\r\n          }\r\n        }\r\n        if (bVar1) {\r\n          FUN_00ad8760(param_1,param_2,param_3,param_4,param_5,param_6,param_7,param_8,param_9,\r\n                       param_10);\r\n        }\r\n      }\r\nLAB_00ad886d:\r\n      piVar3 = (int *)*piVar3;\r\n    } while (piVar3 != (int *)*(int *)(in_ECX + 0x134));\r\n  }\r\n  FUN_00ad5da0(param_1,param_2,param_3,param_4,in_ECX + 0x6c,param_5,param_6,param_7,param_8,param_9\r\n               ,2,0x20);\r\n  if (piVar3 != *(int **)(in_ECX + 0x134)) {\r\n    do {\r\n      iVar2 = piVar3[4];\r\n      if (iVar2 != 0) {\r\n        if ((((char)param_10 != '\\0') && (*(int *)(iVar2 + 0x60) != 0)) &&\r\n           ((*(int *)(iVar2 + 100) - *(int *)(iVar2 + 0x60)) / 0x8c != 0)) {\r\n          if ((*(int *)(iVar2 + 0x60) == 0) ||\r\n             ((*(int *)(iVar2 + 100) - *(int *)(iVar2 + 0x60)) / 0x8c < 1)) {\r\n            iVar2 = 0;\r\n          }\r\n          else {\r\n            iVar2 = *(int *)(iVar2 + 0x60);\r\n          }\r\n          if (*(int *)(iVar2 + 0x24) == 2) goto LAB_00ad8953;\r\n        }\r\n        FUN_00ad8760(param_1,param_2,param_3,param_4,param_5,param_6,param_7,param_8,param_9,\r\n                     param_10);\r\n      }\r\nLAB_00ad8953:\r\n      piVar3 = (int *)*piVar3;\r\n    } while (piVar3 != *(int **)(in_ECX + 0x134));\r\n  }\r\n  if (((*(int *)(in_ECX + 0x13c) == 0) && (*(int *)(in_ECX + 0x10c) != -1)) &&\r\n     ((*(int *)(in_ECX + 0x110) != -1 &&\r\n      ((*(int *)(in_ECX + 0x114) != -1 && (*(int *)(in_ECX + 0x118) != -1)))))) {\r\n    FUN_00549050(*(undefined4 *)(in_ECX + 0x11c),*(undefined4 *)(in_ECX + 0x120),\r\n                 *(undefined4 *)(in_ECX + 0x124),*(undefined4 *)(in_ECX + 0x128));\r\n  }\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4f8d60",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4f8d60",
+              "name": "FUN_004f8d60",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_004f8d60(char param_1,undefined4 param_2)\r\n\r\n{\r\n  int iVar1;\r\n  int in_ECX;\r\n  \r\n  if (*(char *)(in_ECX + 0x49e) == '\\0') {\r\n    *(char *)(in_ECX + 0x49e) = param_1;\r\n    *(undefined4 *)(in_ECX + 0x4a0) = param_2;\r\n    return;\r\n  }\r\n  if (param_1 != '\\0') {\r\n    *(char *)(in_ECX + 0x49e) = param_1;\r\n    *(undefined4 *)(in_ECX + 0x4a0) = param_2;\r\n    return;\r\n  }\r\n  iVar1 = *(int *)(in_ECX + 0xd8);\r\n  if (iVar1 == 0) {\r\n    *(undefined1 *)(in_ECX + 0x49e) = 0;\r\n    *(undefined4 *)(in_ECX + 0x4a0) = param_2;\r\n    return;\r\n  }\r\n  FUN_00ad5c10();\r\n  FUN_00adb2a0(*(undefined4 *)(iVar1 + 0x54));\r\n  *(undefined1 *)(in_ECX + 0x49e) = 0;\r\n  *(undefined4 *)(in_ECX + 0x4a0) = param_2;\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4a2510",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "Ghidra Listing reports a terminal call at 0x4a2540 to 0xc5c294 FUN_00c5c294 (external=false, thunk=false, hasNoReturn=false); fallthrough is excluded by Ghidra's flow model. The reason for the terminal flow is not established by this observation.",
+              "Ghidra Listing reports a terminal call at 0x4a2561 to 0xc5c294 FUN_00c5c294 (external=false, thunk=false, hasNoReturn=false); fallthrough is excluded by Ghidra's flow model. The reason for the terminal flow is not established by this observation.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4a2510",
+              "name": "FUN_004a2510",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_004a2510(int param_1,int param_2,int param_3,int param_4)\r\n\r\n{\r\n  param_3 = param_3 % (param_4 * 2);\r\n  if (param_3 < param_4) {\r\n    FUN_00bc7400((float)param_1,(float)param_2,param_3,param_4);\r\n    FUN_00c5c294();\r\n    return;\r\n  }\r\n  FUN_00bc7400((float)param_2,(float)param_1,param_3 - param_4,param_4);\r\n  FUN_00c5c294();\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4c4250",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4c4250",
+              "name": "FUN_004c4250",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\n/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */\r\n\r\nvoid FUN_004c4250(float param_1)\r\n\r\n{\r\n  int in_ECX;\r\n  \r\n  if (ABS(param_1 - (float)_DAT_00d0a440) <= ABS(param_1) * (float)_DAT_00d0a438) {\r\n    *(undefined4 *)(in_ECX + 0x21d4) = 0x3f800000;\r\n    return;\r\n  }\r\n  *(float *)(in_ECX + 0x21d4) = param_1;\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          }
+        ],
+        "succeeded": 6,
+        "total": 6
+      },
+      "operation": "batch_decompile",
+      "parameters": {
+        "addresses": [
+          "0x4bc3a0",
+          "0x4baf30",
+          "0xad8760",
+          "0x4f8d60",
+          "0x4a2510",
+          "0x4c4250"
+        ]
+      },
+      "predicate_type": "rea.analysis",
+      "provider": {
+        "id": "rea-workflow",
+        "name": "REA composed investigation workflow",
+        "version": "1"
+      },
+      "raw_result": null,
+      "relationship_coverage": null,
+      "subject": {
+        "identity": {
+          "architecture": "x86",
+          "format": "pe",
+          "kind": "file",
+          "selection": null,
+          "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a"
+        },
+        "local_path": "D:\\vscode\\dnf-classic\\raw-exe\\DNF.exe",
+        "name": "DNF.exe"
+      }
+    },
+    {
+      "analysis_profile": {
+        "digest": "5b9e269e6b1b5342fb16db01edb3075de8b0d688d833ced8583a91441a584b92",
+        "parameters": {
+          "analyzer_preset": "ghidra-default",
+          "annotation_policy": "atomic-function-entry-metadata",
+          "architecture": "x86",
+          "available_architectures": [
+            "x86"
+          ],
+          "compiler_spec_id": "auto-default",
+          "decompiler_jump_loads": true,
+          "executable_role": "application",
+          "function_coordinate_context": {
+            "kind": "native-function-coordinate-context-v1",
+            "mapping_sha256": "55a7964dc0bcdf067484a281c658e6ca8457a49405e0ea9dbd080366ee4c3198",
+            "selected_image": null
+          },
+          "import_mode": "ephemeral-source-immutable",
+          "language_id": "auto-from-header",
+          "loader": "auto-from-header",
+          "loader_relocation_semantics": "read-only-relocation-limitations",
+          "managed": false,
+          "native_aot_metadata": {
+            "base_work_units": 67108864,
+            "report_bytes": 4194304,
+            "source_bytes": 134217728,
+            "work_units_per_source_byte": 8,
+            "working_memory_bytes": 67108864
+          },
+          "no_return_repair": "disabled-windows-p0",
+          "process_launch": "official-headless-script",
+          "producer": {
+            "rea_version": "7.1.0",
+            "sources_sha256": "b33812c079d06fe8f5f4901deb259f000692ee1dc663baab08ba620ac85977ab"
+          },
+          "target_format": "pe",
+          "target_kind": "executable"
+        },
+        "provider": {
+          "id": "ghidra",
+          "name": "Ghidra",
+          "version": "12.2"
+        }
+      },
+      "authority": "shipped-artifact",
+      "confidence": "observed",
+      "environment": null,
+      "evidence_format": 2,
+      "evidence_id": "ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e",
+      "evidence_links": [],
+      "limitations": [
+        "The session serves operations only after Ghidra reports default auto-analysis complete; incomplete analysis does not expose partial results.",
+        "Ghidra Program checkpoint mode is disabled: closing discards metadata edits; original executable bytes are unchanged. For stock ELF/PE/Mach-O on Linux/macOS, set REA_GHIDRA_CHECKPOINT_DIR to a private absolute directory before starting REA (restart MCP after changing its startup environment).",
+        "Cancelling an active Ghidra read request stops only that request when Ghidra answers it within 2000 ms, as a decompilation does (REA_GHIDRA_CANCEL_GRACE_MS, default). Cancelling an active edit (annotate_native_function, define_native_data_types, set_address_name, set_addresses_names), or a read Ghidra does not answer in time, terminates the ephemeral database and discards session annotations; the selected target remains open and the next provider query imports the original artifact again.",
+        "Default-space addresses use lowercase 0x-prefixed hexadecimal; other address spaces use <percent-encoded-space>:0x<hex>.",
+        "Windows Ghidra P0 accepts native x86, x86-64, ARMNT (Thumb-2) and ARM64 PE applications and DLLs, DOS MZ images, and explicitly selected raw 6502 images; managed, hostile, sensitive, and mutable-path targets are unsupported.",
+        "The Windows bridge uses authenticated IPv4 loopback because Node path-based IPC does not expose Java AF_UNIX sockets; the endpoint file contains no bearer token.",
+        "Windows sessions require the matching packaged Windows x64 native addon, local NTFS/ReFS targets and runtimes, and Windows 10 or later. Native handles enforce path admission, private DACLs, and Job Object ownership automatically."
+      ],
+      "locations": [],
+      "normalized_result": {
+        "limitations": [
+          "The session serves operations only after Ghidra reports default auto-analysis complete; incomplete analysis does not expose partial results.",
+          "Ghidra Program checkpoint mode is disabled: closing discards metadata edits; original executable bytes are unchanged. For stock ELF/PE/Mach-O on Linux/macOS, set REA_GHIDRA_CHECKPOINT_DIR to a private absolute directory before starting REA (restart MCP after changing its startup environment).",
+          "Cancelling an active Ghidra read request stops only that request when Ghidra answers it within 2000 ms, as a decompilation does (REA_GHIDRA_CANCEL_GRACE_MS, default). Cancelling an active edit (annotate_native_function, define_native_data_types, set_address_name, set_addresses_names), or a read Ghidra does not answer in time, terminates the ephemeral database and discards session annotations; the selected target remains open and the next provider query imports the original artifact again.",
+          "Default-space addresses use lowercase 0x-prefixed hexadecimal; other address spaces use <percent-encoded-space>:0x<hex>.",
+          "Windows Ghidra P0 accepts native x86, x86-64, ARMNT (Thumb-2) and ARM64 PE applications and DLLs, DOS MZ images, and explicitly selected raw 6502 images; managed, hostile, sensitive, and mutable-path targets are unsupported.",
+          "The Windows bridge uses authenticated IPv4 loopback because Node path-based IPC does not expose Java AF_UNIX sockets; the endpoint file contains no bearer token.",
+          "Windows sessions require the matching packaged Windows x64 native addon, local NTFS/ReFS targets and runtimes, and Windows 10 or later. Native handles enforce path admission, private DACLs, and Job Object ownership automatically."
+        ]
+      },
+      "operation": "health",
+      "parameters": {
+        "facet": "session-limitations"
+      },
+      "predicate_type": "rea.analysis",
+      "provider": {
+        "id": "ghidra",
+        "name": "Ghidra",
+        "version": "12.2"
+      },
+      "provider_selection": {
+        "candidates": [
+          {
+            "availability": "available",
+            "provider": {
+              "id": "ghidra",
+              "name": "Ghidra",
+              "version": "12.2"
+            },
+            "rejection_codes": [],
+            "selected": true,
+            "target_support": "supported"
+          },
+          {
+            "availability": "unavailable",
+            "provider": {
+              "id": "hopper",
+              "name": "Hopper Disassembler",
+              "version": null
+            },
+            "rejection_codes": [
+              "unsupported_host"
+            ],
+            "selected": false,
+            "target_support": "supported"
+          },
+          {
+            "availability": "unavailable",
+            "provider": {
+              "id": "ida",
+              "name": "IDA MCP adapter",
+              "version": "1"
+            },
+            "rejection_codes": [
+              "not_configured"
+            ],
+            "selected": false,
+            "target_support": "supported"
+          },
+          {
+            "availability": "unavailable",
+            "provider": {
+              "id": "kuna",
+              "name": "Kuna",
+              "version": null
+            },
+            "rejection_codes": [
+              "unsupported_host",
+              "architecture_unsupported"
+            ],
+            "selected": false,
+            "target_support": "unsupported"
+          }
+        ],
+        "selection_source": "request"
+      },
+      "raw_result": null,
+      "relationship_coverage": null,
+      "subject": {
+        "identity": {
+          "architecture": "x86",
+          "format": "pe",
+          "kind": "file",
+          "selection": null,
+          "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a"
+        },
+        "local_path": "D:\\vscode\\dnf-classic\\raw-exe\\DNF.exe",
+        "name": "DNF.exe"
+      }
+    },
+    {
+      "analysis_profile": {
+        "digest": "cac2296fbd19fe0b7c5850517a14238b9341dea96c8ac9473eec430920797df1",
+        "parameters": {
+          "source_limitations": "provider-operation-caveats-v1",
+          "upstream_analysis_profile": {
+            "digest": "5b9e269e6b1b5342fb16db01edb3075de8b0d688d833ced8583a91441a584b92",
+            "parameters": {
+              "analyzer_preset": "ghidra-default",
+              "annotation_policy": "atomic-function-entry-metadata",
+              "architecture": "x86",
+              "available_architectures": [
+                "x86"
+              ],
+              "compiler_spec_id": "auto-default",
+              "decompiler_jump_loads": true,
+              "executable_role": "application",
+              "function_coordinate_context": {
+                "kind": "native-function-coordinate-context-v1",
+                "mapping_sha256": "55a7964dc0bcdf067484a281c658e6ca8457a49405e0ea9dbd080366ee4c3198",
+                "selected_image": null
+              },
+              "import_mode": "ephemeral-source-immutable",
+              "language_id": "auto-from-header",
+              "loader": "auto-from-header",
+              "loader_relocation_semantics": "read-only-relocation-limitations",
+              "managed": false,
+              "native_aot_metadata": {
+                "base_work_units": 67108864,
+                "report_bytes": 4194304,
+                "source_bytes": 134217728,
+                "work_units_per_source_byte": 8,
+                "working_memory_bytes": 67108864
+              },
+              "no_return_repair": "disabled-windows-p0",
+              "process_launch": "official-headless-script",
+              "producer": {
+                "rea_version": "7.1.0",
+                "sources_sha256": "b33812c079d06fe8f5f4901deb259f000692ee1dc663baab08ba620ac85977ab"
+              },
+              "target_format": "pe",
+              "target_kind": "executable"
+            },
+            "provider": {
+              "id": "ghidra",
+              "name": "Ghidra",
+              "version": "12.2"
+            }
+          },
+          "workflow_revision": 4
+        },
+        "provider": {
+          "id": "rea-workflow",
+          "name": "REA composed investigation workflow",
+          "version": "1"
+        }
+      },
+      "authority": "shipped-artifact",
+      "confidence": "derived",
+      "environment": null,
+      "evidence_format": 2,
+      "evidence_id": "ev_f92a45b0a6e1992f2caaadf2a40177c6115b97c5db1b339f5b03f0c43dc30c58",
+      "evidence_links": [
+        "ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e"
+      ],
+      "limitations": [
+        "Derived by an REA composed workflow.",
+        "Ghidra (ghidra 12.2) address_name, procedure_address, procedure_pseudo_code: 7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records.",
+        "Ghidra (ghidra 12.2) procedure_address: External functions and local thunks are distinct; procedure metadata identifies both and preserves a thunk target when Ghidra resolves one.",
+        "Ghidra (ghidra 12.2) procedure_address: The inventory lists Ghidra functions. Code Ghidra disassembled without creating a function, such as main in a stripped ELF, is absent: list_names reports it as a label, and procedure_pseudo_code decompiles it by address.",
+        "Ghidra (ghidra 12.2) procedure_pseudo_code: External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+        "Ghidra (ghidra 12.2) procedure_pseudo_code: Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output."
+      ],
+      "locations": [
+        {
+          "address": "0x4dcf60",
+          "kind": "address"
+        },
+        {
+          "address": "0xad5da0",
+          "kind": "address"
+        },
+        {
+          "address": "0x4f8fa0",
+          "kind": "address"
+        },
+        {
+          "address": "0x4dd2f0",
+          "kind": "address"
+        },
+        {
+          "address": "0x4e6a90",
+          "kind": "address"
+        }
+      ],
+      "normalized_result": {
+        "failed": 0,
+        "items": [
+          {
+            "address": "0x4dcf60",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4dcf60",
+              "name": "FUN_004dcf60",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_004dcf60(undefined4 param_1,undefined4 param_2,undefined4 param_3,undefined4 param_4,\r\n                 uint param_5,int param_6)\r\n\r\n{\r\n  undefined4 uVar1;\r\n  int iVar2;\r\n  int *piVar3;\r\n  uint uVar4;\r\n  int in_ECX;\r\n  float10 fVar5;\r\n  \r\n  if (*(int *)(in_ECX + 0x2f98) != 0) {\r\n    if (*(int *)(in_ECX + 0x2f90) == 0) {\r\n      uVar1 = FUN_00bc3b90();\r\n      *(undefined4 *)(in_ECX + 0x2f90) = uVar1;\r\n    }\r\n    if (*(int *)(in_ECX + 0x2f90) != 0) {\r\n      iVar2 = FUN_00bc3b90();\r\n      if (param_5 < (uint)(iVar2 - *(int *)(in_ECX + 0x2f90))) {\r\n        *(undefined4 *)(in_ECX + 0x2f90) = 0;\r\n      }\r\n      if (*(int *)(in_ECX + 0x2f90) != 0) {\r\n        iVar2 = FUN_00bc3b90(param_5);\r\n        fVar5 = (float10)FUN_00bc7400(0x3f99999a,0x3f800000,iVar2 - *(int *)(in_ECX + 0x2f90));\r\n        piVar3 = (int *)(*(int *)(in_ECX + 0x2f98) + 0x14);\r\n        *piVar3 = (DAT_01164314 ^ (uint)(float)fVar5) + (int)piVar3;\r\n        iVar2 = FUN_00bc3b90(param_5);\r\n        fVar5 = (float10)FUN_00bc7400(0x3f99999a,0x3f800000,iVar2 - *(int *)(in_ECX + 0x2f90));\r\n        piVar3 = (int *)(*(int *)(in_ECX + 0x2f98) + 0x10);\r\n        *piVar3 = (DAT_01164314 ^ (uint)(float)fVar5) + (int)piVar3;\r\n        if (param_6 == 0) {\r\n          iVar2 = FUN_00bc3b90();\r\n          FUN_00bc7430(0x437f0000,0x43000000,iVar2 - *(int *)(in_ECX + 0x2f90),param_5,1);\r\n          iVar2 = FUN_00bc3b90();\r\n          FUN_00bc7430(0x437f0000,0,iVar2 - *(int *)(in_ECX + 0x2f90),(int)param_5 / 3,1);\r\n        }\r\n        else if (param_6 == 1) {\r\n          iVar2 = FUN_00bc3b90(param_5);\r\n          uVar4 = FUN_0043f720(0xff,0x80,iVar2 - *(int *)(in_ECX + 0x2f90));\r\n          iVar2 = FUN_00bc3b90((int)(param_5 * 3 + ((int)(param_5 * 3) >> 0x1f & 3U)) >> 2);\r\n          iVar2 = FUN_0043f720(0xff,0,iVar2 - *(int *)(in_ECX + 0x2f90));\r\n          FUN_00b8e410(*(int *)(in_ECX + 0xd8) != 0,u_currentAnimation_____NULL_00d27c00,\r\n                       u_c__DNF_Client_Release_0625_clien_00d27c38,0x26d4);\r\n          if (*(int *)(in_ECX + 0xd8) != 0) {\r\n            uVar4 = uVar4 & 0xff;\r\n            FUN_00ad5da0(DAT_0116a524,param_2,param_3,param_4,*(undefined4 *)(in_ECX + 0x2f98),2,1,\r\n                         ((uVar4 | 0xffffff00) << 8 | uVar4) << 8 | uVar4,iVar2 << 0x18 | 0xffffff,0\r\n                         ,2,0x20);\r\n          }\r\n        }\r\n        piVar3 = (int *)(*(int *)(in_ECX + 0x2f98) + 0x14);\r\n        *piVar3 = (DAT_01164314 ^ 0x3f800000) + (int)piVar3;\r\n        piVar3 = (int *)(*(int *)(in_ECX + 0x2f98) + 0x10);\r\n        *piVar3 = (DAT_01164314 ^ 0x3f800000) + (int)piVar3;\r\n      }\r\n    }\r\n  }\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0xad5da0",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0xad5da0",
+              "name": "FUN_00ad5da0",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\n/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */\r\n\r\nvoid FUN_00ad5da0(undefined4 param_1,int param_2,int param_3,char param_4,int *param_5,int param_6,\r\n                 char param_7,undefined4 param_8,undefined4 param_9,float param_10)\r\n\r\n{\r\n  int *piVar1;\r\n  int iVar2;\r\n  int in_ECX;\r\n  float fVar3;\r\n  \r\n  if ((param_5 != (int *)0x0) && (*param_5 != 0)) {\r\n    if (param_6 == 7) {\r\n      param_6 = param_5[9];\r\n    }\r\n    if (param_6 != 0) {\r\n      FUN_00ba9e40(param_6,0);\r\n    }\r\n    if (param_7 != '\\0') {\r\n      FUN_00ba9e40(5,param_8);\r\n    }\r\n    _DAT_011634bc = -param_5[3];\r\n    _DAT_011634b8 = -param_5[2];\r\n    if (*(char *)(in_ECX + 8) == '\\x01') {\r\n      iVar2 = *param_5;\r\n      _DAT_011634b8 = (uint)(*(ushort *)(iVar2 + 0x1c) >> 1) + (int)*(short *)(iVar2 + 0x20);\r\n      _DAT_011634bc = (uint)(*(ushort *)(iVar2 + 0x1e) >> 1) + (int)*(short *)(iVar2 + 0x22);\r\n    }\r\n    piVar1 = param_5 + 4;\r\n    if (param_4 == '\\0') {\r\n      fVar3 = (float)(*piVar1 - (int)piVar1 ^ DAT_01164314);\r\n    }\r\n    else {\r\n      fVar3 = -(float)(*piVar1 - (int)piVar1 ^ DAT_01164314);\r\n    }\r\n    FUN_0054a6c0(param_5[2] + param_2,param_5[3] + param_3,*param_5,fVar3,\r\n                 param_5[5] - (int)(param_5 + 5) ^ DAT_01164314,param_10 + (float)param_5[6],param_9\r\n                 ,(float)_DAT_011634b8,(float)_DAT_011634bc,param_5[0x15]);\r\n    if (param_6 != 0) {\r\n      FUN_00ba9eb0(param_6);\r\n    }\r\n    if (param_7 != '\\0') {\r\n      FUN_00ba9eb0(5);\r\n    }\r\n  }\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4f8fa0",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4f8fa0",
+              "name": "FUN_004f8fa0",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_004f8fa0(void)\r\n\r\n{\r\n  char cVar1;\r\n  int iVar2;\r\n  int *in_ECX;\r\n  \r\n  if ((char)in_ECX[0x136] != '\\0') {\r\n    if (((char)in_ECX[0x138] != '\\0') && (iVar2 = FUN_004a6c80(), iVar2 == 1)) {\r\n      *(undefined1 *)(in_ECX + 0x138) = 0;\r\n                    /* WARNING: Could not recover jumptable at 0x004f8fd1. Too many branches */\r\n                    /* WARNING: Treating indirect jump as call */\r\n      (**(code **)(*in_ECX + 0x348))();\r\n      return;\r\n    }\r\n    if ((char)in_ECX[0x136] != '\\0') {\r\n      cVar1 = (**(code **)(*in_ECX + 0x300))();\r\n      if ((cVar1 != '\\0') && (iVar2 = (**(code **)(*in_ECX + 0x304))(), iVar2 == 1)) {\r\n        if (*(char *)((int)in_ECX + 0x49e) == '\\0') {\r\n          iVar2 = FUN_004a6c80();\r\n        }\r\n        else {\r\n          iVar2 = in_ECX[0x128];\r\n        }\r\n        if (iVar2 == 1) {\r\n          return;\r\n        }\r\n      }\r\n      (**(code **)(*in_ECX + 0x2fc))(1,1);\r\n      if ((char)in_ECX[0x138] == '\\0') {\r\n        (**(code **)(*in_ECX + 0x34c))();\r\n      }\r\n      *(undefined1 *)(in_ECX + 0x138) = 1;\r\n      return;\r\n    }\r\n  }\r\n  cVar1 = (**(code **)(*in_ECX + 0x300))();\r\n  if ((cVar1 != '\\x01') && (iVar2 = (**(code **)(*in_ECX + 0x304))(), iVar2 != 1)) {\r\n    if (*(char *)((int)in_ECX + 0x49e) == '\\0') {\r\n      iVar2 = FUN_004a6c80();\r\n    }\r\n    else {\r\n      iVar2 = in_ECX[0x128];\r\n    }\r\n    if (iVar2 != 1) {\r\n      return;\r\n    }\r\n  }\r\n  if ((char)in_ECX[0x138] == '\\0') {\r\n    return;\r\n  }\r\n  (**(code **)(*in_ECX + 0x2fc))(0,0);\r\n  *(undefined1 *)(in_ECX + 0x138) = 0;\r\n                    /* WARNING: Could not recover jumptable at 0x004f90a6. Too many branches */\r\n                    /* WARNING: Treating indirect jump as call */\r\n  (**(code **)(*in_ECX + 0x348))();\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4dd2f0",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4dd2f0",
+              "name": "FUN_004dd2f0",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_004dd2f0(undefined4 param_1)\r\n\r\n{\r\n  int iVar1;\r\n  int *in_ECX;\r\n  \r\n  (**(code **)(*in_ECX + 0x6a0))(param_1);\r\n  iVar1 = FUN_00402180();\r\n  if ((iVar1 == 0) && ((char)in_ECX[0xbe7] == '\\0')) {\r\n    FUN_00bc3c70();\r\n    FUN_00bc3bf0(600,0);\r\n    in_ECX[0xbe5] = in_ECX[0x36];\r\n    iVar1 = *(int *)(in_ECX[0x36] + 0xf8);\r\n    if (iVar1 == -1) {\r\n      in_ECX[0xbe6] = 0;\r\n    }\r\n    else {\r\n      iVar1 = FUN_00ad8030(iVar1);\r\n      in_ECX[0xbe6] = iVar1;\r\n    }\r\n    *(undefined1 *)(in_ECX + 0xbe7) = 1;\r\n    FUN_004498c0(u_CANCEL_EFFECT_00d27cb4,0xffffffff,0,0);\r\n  }\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          },
+          {
+            "address": "0x4e6a90",
+            "limitations": [
+              "Pseudocode is Ghidra decompiler output, not original source and not text-equivalent to Hopper output.",
+              "External functions and functions without an analyzable body return null; other decompiler failures remain explicit.",
+              "7 session limitations also apply; they are stated once in linked Evidence ev_c4029884763cae582ca60ec9c97647130e55226df42e1bcb4c6d14575a50bc6e. Read them with get_evidence_bundle detail records."
+            ],
+            "procedure": {
+              "address": "0x4e6a90",
+              "name": "FUN_004e6a90",
+              "status": "resolved"
+            },
+            "pseudocode": "\r\nvoid FUN_004e6a90(undefined4 param_1,int param_2,int param_3,undefined4 param_4)\r\n\r\n{\r\n  char cVar1;\r\n  int iVar2;\r\n  int iVar3;\r\n  int *piVar4;\r\n  uint uVar5;\r\n  int *in_ECX;\r\n  undefined4 uVar6;\r\n  undefined4 uVar7;\r\n  undefined4 uVar8;\r\n  undefined4 uVar9;\r\n  undefined4 uVar10;\r\n  undefined4 uVar11;\r\n  undefined4 uVar12;\r\n  undefined4 uVar13;\r\n  \r\n  if ((char)param_1 == '\\0') {\r\n    iVar2 = in_ECX[0x36];\r\n    if (iVar2 != 0) {\r\n      if (*(int *)(iVar2 + 0xf8) == -1) {\r\n        FUN_00adabe0();\r\n      }\r\n      iVar2 = (**(code **)(*in_ECX + 0x44c))(0x13,*(undefined1 *)(iVar2 + 0x8b));\r\n      (**(code **)(*in_ECX + 0x44c))(10,0,iVar2 != 0);\r\n      FUN_004b6560(0,param_2,param_3);\r\n    }\r\n    FUN_00bc3b90();\r\n    iVar2 = FUN_00402180();\r\n    iVar3 = FUN_00bc3b90();\r\n    if ((iVar3 < iVar2) && ((char)in_ECX[0xbe7] != '\\0')) {\r\n      FUN_004dcf60(0,param_2,param_3,param_4,600,1);\r\n    }\r\n    else {\r\n      if (in_ECX[0xbe6] != 0) {\r\n        piVar4 = (int *)(in_ECX[0xbe6] + 0x14);\r\n        *piVar4 = (DAT_01164314 ^ 0x3f800000) + (int)piVar4;\r\n        *(uint *)(in_ECX[0xbe6] + 0x10) = (DAT_01164314 ^ 0x3f800000) + in_ECX[0xbe6] + 0x10;\r\n      }\r\n      *(undefined1 *)(in_ECX + 0xbe7) = 0;\r\n    }\r\n    FUN_004c9f20(0,param_2,param_3,param_4);\r\n    return;\r\n  }\r\n  FUN_004c9f20(param_1,param_2,param_3,param_4);\r\n  cVar1 = (**(code **)(*in_ECX + 0x34))();\r\n  if ((cVar1 == '\\0') && (in_ECX[0xc34] != 0)) {\r\n    FUN_00adabe0();\r\n    FUN_00ad9230(DAT_0116a524,param_2,param_3,0);\r\n  }\r\n  if (((DAT_010dc134 == (int *)0x0) || ((char)DAT_010dc134[0xb92] == '\\0')) ||\r\n     (DAT_010dc134 == in_ECX)) {\r\n    iVar2 = (**(code **)(*in_ECX + 0x764))();\r\n    if (iVar2 != 0) {\r\n      cVar1 = (**(code **)(*in_ECX + 0x594))();\r\n      if (cVar1 == '\\0') {\r\n        uVar7 = (**(code **)(*in_ECX + 0x474))();\r\n        (**(code **)(*in_ECX + 0x764))(uVar7);\r\n        iVar2 = param_3;\r\n      }\r\n      else {\r\n        uVar7 = (**(code **)(*in_ECX + 0x474))();\r\n        (**(code **)(*in_ECX + 0x764))(uVar7);\r\n        iVar2 = param_3 + -9;\r\n      }\r\n      FUN_004b4b70(param_2,iVar2);\r\n    }\r\n    if ((in_ECX[0xb2e] != 4) && (in_ECX[0xb2e] != *(int *)(*(int *)(in_ECX[0x35] + 0x114) + 0x8c)))\r\n    {\r\n      uVar5 = FUN_00bc3b90();\r\n      iVar2 = (uVar5 / 0xfa & 1) + 0x4b + in_ECX[0xb2e] * 2;\r\n      FUN_00bb1b10(0x10);\r\n      uVar7 = FUN_00bac6e0(iVar2);\r\n      FUN_00bcbaf0(param_2 + 10,(param_3 - in_ECX[0x57]) + -10,uVar7);\r\n    }\r\n  }\r\n  else {\r\n    cVar1 = (**(code **)(*in_ECX + 0x400))();\r\n    if (cVar1 == '\\0') {\r\n      cVar1 = FUN_00440150();\r\n      if (((cVar1 == '\\0') || (DAT_010dc134 == (int *)0x0)) || ((char)DAT_010dc134[0xb92] == '\\0'))\r\n      {\r\n        iVar2 = FUN_00402180();\r\n        if (iVar2 == 4) {\r\n          cVar1 = FUN_0056bf90();\r\n          if (cVar1 != '\\0') {\r\n            iVar2 = (**(code **)(*in_ECX + 0x1d0))();\r\n            uVar13 = 0;\r\n            uVar12 = 0;\r\n            uVar11 = 0;\r\n            uVar10 = 0xffffffff;\r\n            uVar9 = 0;\r\n            uVar8 = 0x3f800000;\r\n            uVar7 = 0x3f800000;\r\n            if (iVar2 == 1) {\r\n              uVar6 = 0x10;\r\n              FUN_00bb1b10(0x2e);\r\n              uVar6 = FUN_00bac6e0(uVar6);\r\n              iVar2 = (**(code **)(*in_ECX + 0xf0))\r\n                                (uVar6,uVar7,uVar8,uVar9,uVar10,uVar11,uVar12,uVar13);\r\n            }\r\n            else {\r\n              uVar7 = 0x11;\r\n              FUN_00bb1b10(0x2e);\r\n              uVar7 = FUN_00bac6e0(uVar7);\r\n              iVar2 = (**(code **)(*in_ECX + 0xf0))(uVar7);\r\n            }\r\n            FUN_0054a6c0(param_2 + -0x21,(param_3 - iVar2) + -0x28);\r\n          }\r\n        }\r\n      }\r\n      cVar1 = (**(code **)(*in_ECX + 0x594))();\r\n      if (cVar1 == '\\0') {\r\n        uVar7 = (**(code **)(*in_ECX + 0x474))();\r\n        (**(code **)(*in_ECX + 0x764))(uVar7);\r\n        FUN_004b4b70(param_2 + -0x10,param_3);\r\n      }\r\n      else {\r\n        uVar7 = (**(code **)(*in_ECX + 0x474))();\r\n        (**(code **)(*in_ECX + 0x764))(uVar7);\r\n        FUN_004b4b70(param_2 + -0x10,param_3 + -9);\r\n      }\r\n    }\r\n  }\r\n  iVar2 = in_ECX[0x36];\r\n  if (iVar2 != 0) {\r\n    if (*(int *)(iVar2 + 0xf8) == -1) {\r\n      FUN_00adabe0();\r\n    }\r\n    iVar2 = (**(code **)(*in_ECX + 0x44c))(0x13,*(undefined1 *)(iVar2 + 0x8b));\r\n    (**(code **)(*in_ECX + 0x44c))(10,0,iVar2 != 0);\r\n    FUN_004b6560(1,param_2,param_3);\r\n  }\r\n  if (((char)in_ECX[0xc25] != '\\0') || (*(char *)((int)in_ECX + 0x3095) != '\\0')) {\r\n    cVar1 = (**(code **)(*in_ECX + 0x34))();\r\n    if (cVar1 == '\\0') {\r\n      FUN_004e6680();\r\n    }\r\n  }\r\n  return;\r\n}\r\n\r\n",
+            "status": "ok"
+          }
+        ],
+        "succeeded": 5,
+        "total": 5
+      },
+      "operation": "batch_decompile",
+      "parameters": {
+        "addresses": [
+          "0x4dcf60",
+          "0xad5da0",
+          "0x4f8fa0",
+          "0x4dd2f0",
+          "0x4e6a90"
+        ]
+      },
+      "predicate_type": "rea.analysis",
+      "provider": {
+        "id": "rea-workflow",
+        "name": "REA composed investigation workflow",
+        "version": "1"
+      },
+      "raw_result": null,
+      "relationship_coverage": null,
+      "subject": {
+        "identity": {
+          "architecture": "x86",
+          "format": "pe",
+          "kind": "file",
+          "selection": null,
+          "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a"
+        },
+        "local_path": "D:\\vscode\\dnf-classic\\raw-exe\\DNF.exe",
+        "name": "DNF.exe"
+      }
+    }
+  ]
+}

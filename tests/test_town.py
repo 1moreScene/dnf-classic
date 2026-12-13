@@ -27,7 +27,8 @@ class TownReference(Reference):
         """读取按需房间 NPK，不使用 Rust 的加载、时间轴或渲染代码。"""
         super().__init__()
         key=filename_key(ROOT/'raw-exe/DNF.exe')
-        for name in ['town-resources.json','town-object-resources.json','town-player-resources.json','game-ui-resources.json']:
+        for name in ['town-resources.json','town-object-resources.json','town-player-resources.json','game-ui-resources.json',
+                     'game-ui-profile-resources.json','skill-quickslot-resources.json']:
             manifest=json.loads((ROOT/'dnf-client'/name).read_text(encoding='utf-8'))
             for package in manifest['packages']:
                 path=ROOT/'dnf-client'/package['output']
@@ -80,10 +81,20 @@ class TownReference(Reference):
         self.text(value,position,(255,255,255),outline=True)
 
     def hud(self,level):
-        """独立组合本轮真实入场的 MainHUD 背景、满 HP/MP 和原按钮帧。"""
+        """独立组合 MainHUD、六个扩展槽、鬼剑士初始技能与原键帽。"""
         self.sprite('interface/mainhud.img',0,(0,392))
         self.sprite('interface/mainhud.img',1,(12,407))
         self.sprite('interface/mainhud.img',2,(572,407))
+        for i, key in enumerate([55,73,58,60,61,62]):
+            x=378+i*30
+            self.sprite('interface/exskillquickslot.img',0,(x,405))
+            self.sprite('interface/option/shortcut.img',[71,77,59,72,74,79][i],(x,405))
+            if i < 3:
+                path='common' if i==2 else 'swordman/effect'
+                self.sprite(f'character/{path}/skillicon.img',[10,94,0][i],(x,441))
+                self.sprite('interface/skillbuywindow.img',60,(x+9,441))
+                self.sprite('interface/skillbuywindow.img',62,(x+23,441))
+            self.sprite('interface/option/shortcut.img',key,(x,441))
         for index in range(5):self.sprite('interface/mainhud.img',5+index*3,(280+index*17,449))
         label=f'Lv.{level}'
         self.outlined_text(label,(20+(37-self.text_width(label))//2,467))
@@ -251,7 +262,7 @@ class TownNetwork(unittest.TestCase):
         self.assertEqual(len(actors),9)
         self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
         self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
-        self.assertEqual(report['ui']['controls'],30)
+        self.assertEqual(report['ui']['controls'],42)
         states=dict(zip(report['control_names'],report['ui']['states']))
         self.assertEqual(states['town-player-name']['text'],'房间测试')
         self.assertEqual(states['town-player-level']['text'],'Lv.5')

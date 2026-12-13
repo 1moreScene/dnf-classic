@@ -1,0 +1,267 @@
+{
+  "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "image_base": "0x400000",
+  "ranges": {
+    "use_skill": [
+      {
+        "start": "004EEFDA",
+        "end_exclusive": "004EF0F0",
+        "sha256": "c6081a4759472f0914e33dfc7e031cacf1d4f67d2e93b343b8773dcc0966d9f0"
+      },
+      {
+        "start": "00945BA6",
+        "end_exclusive": "00945C5A",
+        "sha256": "412a94dceaae5b8c7e64a0ec864072b6428fc7af3306b1c28af9682fb97bbfcb"
+      },
+      {
+        "start": "0077DA70",
+        "end_exclusive": "0077DB18",
+        "sha256": "2106ee376b01f0c553fe7487d288692e434a7685fa9e54d7a19c9024d2bcb6e0"
+      },
+      {
+        "start": "004D1490",
+        "end_exclusive": "004D14F3",
+        "sha256": "3ba2bd5d337b6708fc816dd86cb3bd857a29ab3fe3c5ea7459c7345a809ae3d5"
+      },
+      {
+        "start": "004E9CE0",
+        "end_exclusive": "004E9E93",
+        "sha256": "3787ec403ddaf4c00fe77f46583e9a6ab8453cdb49afb0c17a41d0ddcd7eee98"
+      },
+      {
+        "start": "004DD2F0",
+        "end_exclusive": "004DD385",
+        "sha256": "ef5f5e3d02e2407fdf3066582457530a6c550f430d826f642aa266c063963c33"
+      },
+      {
+        "start": "004E58C1",
+        "end_exclusive": "004E58D3",
+        "sha256": "b94b47d7671e94f678ce830b4ee6669998d11bfec5044bd3ff3e6f935078f5b7"
+      },
+      {
+        "start": "004F1EB4",
+        "end_exclusive": "004F1EE3",
+        "sha256": "0d1f1763792df1d2d7d5bd0065ce5ecf6a24b7716fb1601d3b77bfed78cc3698"
+      },
+      {
+        "start": "00AD8030",
+        "end_exclusive": "00AD8078",
+        "sha256": "d898f97a933d7262d9b1fc0ce27b2cab022ea4ab3d8f6e8b49a699a13cccaa3e"
+      }
+    ],
+    "cancel_draw": [
+      {
+        "start": "004A6FB1",
+        "end_exclusive": "004A6FD0",
+        "sha256": "e8fa2aca9b28bdd8b2118d016439124910730bc043de2a012224c654df5da342"
+      },
+      {
+        "start": "0077DB20",
+        "end_exclusive": "0077DB57",
+        "sha256": "e987b572c863ac83bd3b8396d67d0b1d28b780d82d0e3fdb855c86f9513f9a10"
+      },
+      {
+        "start": "004E6A90",
+        "end_exclusive": "004E6BA8",
+        "sha256": "7f0f19d3a8e41345843f13262d9f9c253f73a0d9151a0835d072d67420c2974c"
+      },
+      {
+        "start": "004DCF60",
+        "end_exclusive": "004DD1C5",
+        "sha256": "4682b572d12ad25bbfa98ba81a98cdea0a7c26e655736a8767c57776a3531819"
+      },
+      {
+        "start": "00AD5DA0",
+        "end_exclusive": "00AD5ED7",
+        "sha256": "14bbb6da071686fe9f78ac974d41e2a4ca0b334fc0d8ca151e459d3e18cef169"
+      },
+      {
+        "start": "00BA9E40",
+        "end_exclusive": "00BA9E98",
+        "sha256": "4292166fa521bac25e67eb04d152cd06d5ee6591efa78a655dfc44adb052c9e5"
+      },
+      {
+        "start": "0043F720",
+        "end_exclusive": "0043F749",
+        "sha256": "4fb8a9b3673798e0073489442f0b38cf64f0c9209ccfbe0dfd2b652364cef12c"
+      },
+      {
+        "start": "00BC7400",
+        "end_exclusive": "00BC742A",
+        "sha256": "51ee24d4d921514fa069d9033dc67943d38be9131d97a5ae2da2ac4bccffdd8d"
+      }
+    ],
+    "damage_type": [
+      {
+        "start": "004A6C80",
+        "end_exclusive": "004A6CD7",
+        "sha256": "014b2807be58bd985f5ea1458a98f13c08a1c2e0b016ca2a8ecb9aa7488ef045"
+      },
+      {
+        "start": "004F8D60",
+        "end_exclusive": "004F8DED",
+        "sha256": "9449290ac533016f72f7589cdc7e2e594dda08d8dd4fb13cb6f7cb243fdc3ee7"
+      },
+      {
+        "start": "004FB852",
+        "end_exclusive": "004FB8D7",
+        "sha256": "f36ee9567ddfd96a6a693c0692b65c1f03e7defc679addf00904ee8c477a52be"
+      },
+      {
+        "start": "004C1B5A",
+        "end_exclusive": "004C1BA1",
+        "sha256": "0bf59a6f4ffd4e2ec3d440d7d4ce03d12477da27e878397d82c40ee563914761"
+      },
+      {
+        "start": "004BE4A3",
+        "end_exclusive": "004BE50B",
+        "sha256": "4b8afd3ae6a29327ccd090e4943fe3c3b5fefc404a469c7770afb3fa9e2dc8b8"
+      },
+      {
+        "start": "004DAB10",
+        "end_exclusive": "004DAB60",
+        "sha256": "a694e701e61534484317c2d2f411441bd60bbbbc10c0659ed33aa43cbce6dc87"
+      },
+      {
+        "start": "0078793C",
+        "end_exclusive": "00787962",
+        "sha256": "e5939339c9b884bc5bc00c0e14af11344936ecdb207053a6ed1c20d889e83fd2"
+      },
+      {
+        "start": "0079D270",
+        "end_exclusive": "0079D2B0",
+        "sha256": "fbe75f6094895c0a739563eaf150f50e894724f048799f7bf2c7aeffa7801926"
+      }
+    ],
+    "armor_draw": [
+      {
+        "start": "004C134D",
+        "end_exclusive": "004C1389",
+        "sha256": "a557ba1da9c40673c817bb50225d7bb078d7f5175b5a642ec9d8d6e3236ca2ec"
+      },
+      {
+        "start": "004BAF30",
+        "end_exclusive": "004BB0C1",
+        "sha256": "19d4ad1ed0f4a71d7febf017b4f8f6d4f732fc9db31b3560eee72d2b24076f56"
+      },
+      {
+        "start": "004BC3A0",
+        "end_exclusive": "004BC8FB",
+        "sha256": "5ffa1227d6a9c1024aa1bf503eb64f72340043ff0e2f59720661f947ae9294ea"
+      },
+      {
+        "start": "004A2510",
+        "end_exclusive": "004A2566",
+        "sha256": "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce"
+      },
+      {
+        "start": "004C4250",
+        "end_exclusive": "004C428D",
+        "sha256": "1bf0a472c3209b224e9195c269b0c3c06ea6aea323da1f47333098494f466c31"
+      },
+      {
+        "start": "00AD8760",
+        "end_exclusive": "00AD89BD",
+        "sha256": "104de35eec89d946f0610948e557f3ab1ce5b65a25a94f5ebc697546ff6a037f"
+      },
+      {
+        "start": "004A6F4C",
+        "end_exclusive": "004A6FD0",
+        "sha256": "8e5af3888e77b75062c7c4b976a7df75861d76e771edb0da558523c0a9b3a3fd"
+      }
+    ],
+    "armor_hit": [
+      {
+        "start": "004C1A24",
+        "end_exclusive": "004C1A56",
+        "sha256": "4c103e47433fc3a749a7f1982eb74d51abd0bd4b2068b752b36281e2ea0cd0d5"
+      },
+      {
+        "start": "004C2307",
+        "end_exclusive": "004C2528",
+        "sha256": "549a10dd5e80837ee99d9311c60df80a47e729671ae9bcbfa325884cdb691cfa"
+      },
+      {
+        "start": "004CBD95",
+        "end_exclusive": "004CBE6E",
+        "sha256": "e2d8cbf293360432f555b0fd87edb223b197ceb33d20a0e27f9dabdab907cc54"
+      },
+      {
+        "start": "004CA075",
+        "end_exclusive": "004CA0BA",
+        "sha256": "138100a2d38d26b6f5d34053a3b50e0bf7bd313d687578b5c689f1c543b17226"
+      },
+      {
+        "start": "004BB450",
+        "end_exclusive": "004BB46C",
+        "sha256": "bfca37e53fa7cb35d7c972c14b0269c0cd34d286233e407f68a67112dd4ab9f9"
+      },
+      {
+        "start": "004EA990",
+        "end_exclusive": "004EAA31",
+        "sha256": "027be001c910d162e6929a20de6822250c1a5e97773fc0fa6b99a2fc7dcb2b19"
+      },
+      {
+        "start": "004F1CB6",
+        "end_exclusive": "004F1CCC",
+        "sha256": "682f7754a91df17f1bdc6610f02f2f8cf142c2e3364541e5ffa66dc9b7f6590a"
+      }
+    ],
+    "frame_selection": [
+      {
+        "start": "00AE0AA0",
+        "end_exclusive": "00AE0B76",
+        "sha256": "44ed269b069a6b07b1a6755324699a5326799567078b10e04bcfd77f74b70309"
+      },
+      {
+        "start": "00ADA280",
+        "end_exclusive": "00ADA3E6",
+        "sha256": "54a373c7cfc5654705b9af722efa322ffa84a3e0efe871654ab1d5de077a48f8"
+      },
+      {
+        "start": "006B3110",
+        "end_exclusive": "006B322A",
+        "sha256": "a67410d5782878c9e566f8edb849a371ae355f9c10ed4839fe122b3cf0b1abb4"
+      },
+      {
+        "start": "004BB3E0",
+        "end_exclusive": "004BB450",
+        "sha256": "f74cd35b7b02889b7103131633485fc8894b2f7e5d8d9fdabe5851fc272c4263"
+      },
+      {
+        "start": "007A6D30",
+        "end_exclusive": "007A6D42",
+        "sha256": "e80ba8a6138a2d32f2a9d637473d7b3539fb692e51d5b5e855a4e19544a0012f"
+      }
+    ]
+  },
+  "vtable_df1844": {
+    "0x18": "0x4bc3a0",
+    "0xf0": "0x4086e0",
+    "0x100": "0x4a6b90",
+    "0x18c": "0x77db20",
+    "0x23c": "0x7a6df0",
+    "0x2fc": "0x4f8d60",
+    "0x300": "0x43e4c0",
+    "0x304": "0x43e4d0",
+    "0x32c": "0x77d060",
+    "0x394": "0x4bb450",
+    "0x398": "0x4bb3e0",
+    "0x39c": "0x4bb410",
+    "0x3a0": "0x4bb430",
+    "0x400": "0x7a6d30",
+    "0x4d4": "0x77da70",
+    "0x51c": "0x7a6f80"
+  },
+  "strings": {
+    "0xd27cb4": "CANCEL_EFFECT",
+    "0xd25a88": "Common/CommonEffect/Animation/SuperArmorDamage.ani",
+    "0xd25a10": "Common/CommonEffect/Particle/superarmor_damage_particle.ptl"
+  },
+  "floats": {
+    "0xd16e78": 1.0,
+    "0xd23944": 0.003921568859368563,
+    "0xd2565c": 150.0,
+    "0xd25660": 255.0
+  }
+}

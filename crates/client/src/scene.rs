@@ -44,6 +44,9 @@ pub struct State {
     pub position: [i32; 2],
     pub size: Option<[i32; 2]>,
     pub alpha: u8,
+    // AD79D0 覆写 ANI 颜色的高字节，独立于控件整体透明度。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) animation_alpha: Option<u8>,
     pub value: i32,
     pub range_max: u32,
     pub scroll: usize,
@@ -60,6 +63,7 @@ pub struct State {
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Action {
+    SkillSlot,
     Activate,
     Check,
     Radio(usize),
@@ -84,6 +88,7 @@ pub struct Hit {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum EventKind {
+    SkillSlotMoved([u8; 2]),
     Clicked,
     Checked(bool),
     Selection(i32),
@@ -131,6 +136,9 @@ pub struct Scene {
     pub(crate) specs: Vec<Parameters>,
     pub(crate) states: Vec<State>,
     pub pointer: Option<[i32; 2]>,
+    pub(crate) town_bodies: Vec<(u16, ControlId)>,
+    pub(crate) right_press: Option<[i32; 2]>,
+    pub(crate) background_press: bool,
     pub(crate) cursor: Option<crate::cursor::CNRDCursor>,
     pub(crate) window_focused: bool,
     pub(crate) help_texts: Vec<crate::help::HelpText>,
@@ -138,9 +146,12 @@ pub struct Scene {
     pub(crate) scroll_thumb_hover:
         std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
+    pub(crate) skill_slots: std::collections::BTreeMap<usize, crate::game_ui::quickslot::SkillSlot>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) players: Vec<Option<Player>>,
     game_players: std::collections::BTreeMap<usize, dnf_game::animation::CNRDAnimation>,
+    // 由外部游戏对象持有时钟的画面，重建时不能覆盖为上次渲染帧。
+    synced_animations: std::collections::BTreeSet<usize>,
     pub(crate) mirrored_animations: std::collections::BTreeSet<usize>,
     pub(crate) focus: Option<ControlId>,
     pub(crate) open_combo: Option<usize>,
@@ -148,8 +159,18 @@ pub struct Scene {
     pub(crate) edit_drag: bool,
     pub(crate) events: Vec<UiEvent>,
     pub(crate) elapsed_ms: u64,
+    pub(crate) screen_fade: u8,
+    // 当前画面本地玩家的主体控件及世界坐标，不能使用最后绘制的角色代替。
+    pub(crate) local_body: Option<(ControlId, [i32; 3])>,
+    // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
+    pub(crate) map_animations: Vec<Option<ControlId>>,
+    pub(crate) actor_objects:
+        std::collections::BTreeMap<(u16, u32), crate::map_objects::ActorObjectView>,
+    pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
     pub(crate) tiled_images: std::collections::BTreeSet<usize>,
+    /// 文本行的业务点击区域独立于字形宽度，由窗口在原命中矩形注册。
+    pub(crate) activation_rects: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) visual_clips: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) modal_start: usize,
     pub(crate) control_windows: Vec<crate::control_windows::ControlWindow>,
@@ -301,12 +322,16 @@ impl Scene {
             specs: Vec::new(),
             states: Vec::new(),
             pointer: None,
+            town_bodies: Vec::new(),
+            right_press: None,
+            background_press: false,
             cursor: None,
             window_focused: true,
             help_texts: Vec::new(),
             scroll_regions: Default::default(),
             scroll_thumb_hover: Default::default(),
             pressed: None,
+            skill_slots: Default::default(),
             hits: Vec::new(),
             players: Vec::new(),
             focus: None,
@@ -315,10 +340,17 @@ impl Scene {
             edit_drag: false,
             events: Vec::new(),
             elapsed_ms: 0,
+            screen_fade: 0,
+            local_body: None,
+            map_animations: vec![],
+            actor_objects: Default::default(),
+            actor_effects: Default::default(),
             game_players: Default::default(),
+            synced_animations: Default::default(),
             mirrored_animations: Default::default(),
             tab_groups: Vec::new(),
             tiled_images: Default::default(),
+            activation_rects: Default::default(),
             visual_clips: Default::default(),
             modal_start: 0,
             control_windows: Vec::new(),
@@ -343,6 +375,7 @@ impl Scene {
             position: control.position,
             size: None,
             alpha: 255,
+            animation_alpha: None,
             value: 0,
             range_max: 0,
             scroll: 0,
@@ -457,6 +490,7 @@ impl Scene {
         self.states[id.0].animation = None;
         self.players[id.0] = None;
         self.game_players.remove(&id.0);
+        self.synced_animations.remove(&id.0);
         self.mirrored_animations.remove(&id.0);
         self.tiled_images.remove(&id.0);
         self.visual_clips.remove(&id.0);
@@ -770,6 +804,7 @@ impl Scene {
             assets.game_animation(path)?,
             self.elapsed_ms as i32,
         )?;
+        self.synced_animations.remove(&id.0);
         self.game_players.insert(id.0, clock);
         if mirrored {
             self.mirrored_animations.insert(id.0);
@@ -794,6 +829,7 @@ impl Scene {
         player.apply_game_frame(clock)?;
         self.states[id.0].animation = Some(player.state.clone());
         self.game_players.remove(&id.0);
+        self.synced_animations.insert(id.0);
         if mirrored {
             self.mirrored_animations.insert(id.0);
         } else {
@@ -914,7 +950,7 @@ impl Scene {
         self.elapsed_ms = previous.elapsed_ms;
         let mut inherited = std::collections::BTreeSet::new();
         for index in 0..self.states.len() {
-            if !self.states[index].alive {
+            if !self.states[index].alive || self.synced_animations.contains(&index) {
                 continue;
             }
             let Parameters::Animation { path } = &self.specs[index] else {
@@ -935,6 +971,7 @@ impl Scene {
                     (control.name == *name
                         && previous.states[at].alive
                         && same_path
+                        && !previous.synced_animations.contains(&at)
                         && !inherited.contains(&at)
                         && previous.game_players.contains_key(&at)
                             == self.game_players.contains_key(&index))

@@ -38,10 +38,13 @@ pub struct CharacterMotionPlayer {
     declaration: Document,
     bodies: BTreeMap<BodyMotion, BodyInstance>,
     selected: Option<BodyMotion>,
+    /// 原 +49E/+4A0，运行时覆盖不修改帧声明，也不属于一次性防御响应。
+    damage_type_override: Option<i16>,
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
     additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
     pub attack: AttackInfo,
     pub hit_history: HitHistory,
+    pub(crate) sounds: Vec<String>,
 }
 impl CharacterMotionPlayer {
     /// 从所属职业 CHR 装入所需主体 ANI；不把鬼剑士三段普攻或跳跃帧写进公共装载器。
@@ -93,10 +96,12 @@ impl CharacterMotionPlayer {
             declaration,
             bodies,
             selected: None,
+            damage_type_override: None,
             attack_resources: BTreeMap::new(),
             additional_bodies: BTreeMap::new(),
             attack: AttackInfo::default(),
             hit_history: HitHistory::default(),
+            sounds: Vec::new(),
         })
     }
     /// 按职业入口引用的 etc motion 下标延迟建立主体，保留原空槽与编号。
@@ -128,6 +133,19 @@ impl CharacterMotionPlayer {
     pub fn body_motion(&self, action: ActionMotion, index: usize) -> Option<BodyMotion> {
         let key = BodyMotion { action, index };
         self.bodies.contains_key(&key).then_some(key)
+    }
+    /// 70D210 读取切换前的目标实例，不能套用稍后公共入口才设置的攻速。
+    pub(crate) fn body_frame_time(
+        &self,
+        action: ActionMotion,
+        index: usize,
+        frame: i32,
+    ) -> Result<i32> {
+        let body = self
+            .bodies
+            .get(&BodyMotion { action, index })
+            .context("body motion missing")?;
+        Ok(body.animation.frame_time_ms(frame))
     }
     /// 绘制/资源装入方遍历实际声明的实例，空路径占位不会变成另一个动作资源。
     pub fn body_motions(&self) -> impl Iterator<Item = (BodyMotion, &str)> {
@@ -170,8 +188,28 @@ impl CharacterMotionPlayer {
     }
     /// 推进当前主体，返回实际进入帧，供声音与帧参数消费者接入。
     pub fn advance(&mut self, now_ms: i32) -> Result<Vec<usize>> {
-        self.current_mut()
-            .map_or_else(|| Ok(Vec::new()), |animation| animation.advance(now_ms))
+        self.enter_frames(|animation| animation.advance(now_ms))
+    }
+    /// 同一时钟返回的实际进入帧是唯一的主体声音来源，场景同步和重复取帧不产生新请求。
+    fn enter_frames(
+        &mut self,
+        step: impl FnOnce(&mut CNRDAnimation) -> Result<Vec<usize>>,
+    ) -> Result<Vec<usize>> {
+        let Some(key) = self.selected else {
+            return Ok(Vec::new());
+        };
+        let animation = &mut self
+            .bodies
+            .get_mut(&key)
+            .context("missing selected body")?
+            .animation;
+        let frames = step(animation)?;
+        self.sounds.extend(
+            frames
+                .iter()
+                .filter_map(|&index| animation.clip.frames[index].sound.clone()),
+        );
+        Ok(frames)
     }
     /// 原主体复位独立于选择，相同动作再次进入时也能明确复位同一个实例。
     pub fn restart(&mut self, now_ms: i32) -> Result<()> {
@@ -180,13 +218,20 @@ impl CharacterMotionPlayer {
     }
     /// 原暂停/恢复消费者，跳跃各阶段与其它公共动作共用。
     pub fn set_paused(&mut self, paused: bool, now_ms: i32) -> Result<Vec<usize>> {
-        self.current_mut().map_or_else(
-            || Ok(Vec::new()),
-            |animation| animation.set_paused(paused, now_ms),
-        )
+        if paused {
+            self.enter_frames(|animation| animation.set_paused(true, now_ms))
+        } else {
+            // 恢复的时间定位与调速相同，不能重播命中暂停前已经经过的帧。
+            self.current_mut().map_or_else(
+                || Ok(Vec::new()),
+                |animation| animation.set_paused(false, now_ms),
+            )
+        }
     }
     /// 原速度变更保留已用时间与局部重复，不重建资源或丢失阶段。
     pub fn change_speed(&mut self, percent: f32, now_ms: i32) -> Result<Vec<usize>> {
+        // ADE170 换算已用时间时会从头定位。重建缓存经过的帧并未实际播放，
+        // 例如圣职者第四击在安装攻速后还要 restart，首帧声音只应由后者提交。
         self.current_mut().map_or_else(
             || Ok(Vec::new()),
             |animation| animation.change_speed(percent, now_ms),
@@ -194,10 +239,7 @@ impl CharacterMotionPlayer {
     }
     /// 阶段定位调用同一个公共时间轴，不直接修改绘制帧或攻击框的另一份缓存。
     pub fn seek_frame(&mut self, frame: i32, now_ms: i32) -> Result<Vec<usize>> {
-        self.current_mut().map_or_else(
-            || Ok(Vec::new()),
-            |animation| animation.seek_to_frame(frame, now_ms),
-        )
+        self.enter_frames(|animation| animation.seek_to_frame(frame, now_ms))
     }
     /// 完成链快照来自当前实际主体，Jump 身份由资源字段确定，不比较路径文本。
     pub fn motion_snapshot(&self) -> Option<MotionSnapshot> {
@@ -211,6 +253,31 @@ impl CharacterMotionPlayer {
     pub fn current_frame(&self) -> Option<&AnimationFrame> {
         self.current()
             .and_then(|(_, animation)| animation.current_frame())
+    }
+    /// 原 4A6C80。未声明类别的帧回到 NORMAL，不继承前帧的霸体。
+    pub fn frame_damage_type(&self) -> i16 {
+        self.current_frame()
+            .and_then(|v| v.damage_type)
+            .unwrap_or(0)
+    }
+    /// 4C1B7B、4BE4A3、4FB866 都先检查对象覆盖，再查询当前主体。
+    pub fn damage_type(&self) -> i16 {
+        self.damage_type_override
+            .unwrap_or_else(|| self.frame_damage_type())
+    }
+    /// 4F8D60 关闭已启用的覆盖时按当前已用时间重新定位，不重复投递帧声音。
+    pub fn set_damage_type_override(&mut self, kind: Option<i16>, now_ms: i32) -> Result<()> {
+        if self.damage_type_override.is_some()
+            && kind.is_none()
+            && let Some(clock) = self.current_mut()
+        {
+            clock.advance(now_ms)?;
+            let elapsed = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms());
+            clock.seek_elapsed(elapsed, now_ms)?;
+            clock.advance(now_ms)?;
+        }
+        self.damage_type_override = kind;
+        Ok(())
     }
     /// 原 4BF5E0/4DBD90 装入装备附加主体；当前消费者要求与绘制已验证的同帧时间轴一致。
     pub fn install_additional_bodies(

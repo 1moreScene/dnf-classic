@@ -34,12 +34,14 @@ def main():
             'docs/resources/evidence/character-session-nudp-exe.json','docs/resources/evidence/character-session-nudp-rea.json']
     before={name:digest(ROOT/name) for name in paths}
     stages=[('evidence',[sys.executable,'-X','utf8','tools/character_session_evidence.py','--check']),
+        ('town-evidence',[sys.executable,'-X','utf8','tools/town_area_evidence.py','--check']),
+        ('town-queue',['cargo','test','--locked','-p','dnf-server','--target-dir','target/session-nudp','town_presence::tests']),
         ('format',['cargo','fmt','--all','--check']),
         ('clippy',['cargo','clippy','--workspace','--all-targets','--features','dnf-game/probe','--locked','--target-dir','target/session-nudp','--','-D','warnings']),
         ('build',['cargo','build','--workspace','--all-targets','--features','dnf-game/probe','--locked','--target-dir','target/session-nudp'])]
     groups={
         'transport':['test_nudp','test_peer_services','test_character_session'],
-        'formal-session':['test_growth_session','test_session_status','test_session_peer','test_session_review','test_game_ui_session','test_characters','test_town'],
+        'formal-session':['test_growth_session','test_session_status','test_session_peer','test_session_review','test_game_ui_session','test_characters','test_town','test_town_presence'],
         'common-consumers':['test_character_regeneration','test_character_hp','test_character_mp','test_mp_packet','test_mp_receive','test_character_speed_getters']}
     for name,modules in groups.items():stages.append((name,[sys.executable,'-X','utf8','-m','unittest','-v',*modules]))
     report=dict(success=False,scope='Unified live intrinsic character state; dynamic channel attributes; HP/MP over actual NUDP UDP and authenticated TCP relay/NAT. Equipment additions excluded. No original desktop-client, PVP gameplay, dungeon or full damage settlement parity claim.',

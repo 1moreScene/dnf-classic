@@ -1,0 +1,232 @@
+{
+  "date": "2026-12-13",
+  "scope": "Citris-60 初始段与 Rust 工作区的离线核查。参考槽位按 Citris60-Server 源码推导，未运行原客户端或参考服。",
+  "workspace_base": "53c33494442a1d3973a20eb4f41bd5e408063e7a",
+  "workspace_dirty": true,
+  "pvf_version": 50325,
+  "sha256": {
+    "Script.pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+    "Strings/skill.txt": "2664c824523b73f3993525619eb68f99934b09a5ea2a21413a0a36aeef7aefa6",
+    "raw-exe/DNF.exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+    "Citris60-Server/src/Citris60.Server/Services/GameServices.cs": "f22056cc097a4f234f909f0ebeeea737d83c3d5c13ddb40e900c9dfd90733220",
+    "Citris60-Server/src/Citris60.Server/Rules/World/CharacterGrowthAndSkills.cs": "5658bec232d2cfaa38e8a09d59cd97408ada0313b06f66e69615e556df248412",
+    "Citris60-Server/src/Citris60.Server/Handlers/Core/CharacterHandlers.cs": "9043c7cac26e3cce2dcbfe2516ccd949729f98e5e2037964d0af0e5e3047f3a7",
+    "Citris60-Server/src/Citris60.Server/Data/Character/CharacterStore.Records.cs": "391fc5d460802bcb1471fccb2929b498e35939f88cbd81d02cddbac18536def6",
+    "Citris60-Server/src/Citris60.Server/Rules/World/WorldAndPvpPackets.cs": "5bc16b1be506533df6fd1cdde6076b81bb5c2b205ca15a73d4e4b5a5b806a944"
+  },
+  "rea_character_runtime": {
+    "0x4DAB60": "ev_2127c6fdb30ba7ce72eb72fead695547cee272e49848a4c93cce2ad0ce399895",
+    "0x56B360": "ev_523b0475e83e6b6a9a41f68d7aaa1f40397d5de68a9c350652f0805e5049883a",
+    "0x4DC850": "ev_682aeff0ea33f8464338dc0ac8453e056799a7fcd4eef37916df8135406efbe9",
+    "0x77D0D0": "ev_c9cd977c69a89f571c6d98f8004319bf5654b4f608ab9afef63175e8d793491f",
+    "0x782170": "ev_e0135a0631fae43944510f7a4f2c188953e49fc3fb3f14c219d8cd8baddc45fb",
+    "0x91d720": "ev_f74d46782141a7fdfdae2d8d8e00df6073096f9b16b08802c56f6dd1ba6f0062"
+  },
+  "initial_columns": ["skill_id", "level", "name", "type", "reference_slot_tree_0", "command", "name_key", "skl"],
+  "rust_entry_columns": ["skill_id", "level"],
+  "rust_replay_samples": ["start", "before_key", "after_tap", "after_176_ms"],
+  "rust_replay_columns": ["state", "mp", "jump_mode", "z_cooling", "motion_file"],
+  "jobs": [
+    {
+      "job": 0,
+      "name": "鬼剑士",
+      "chr": "character/swordman/swordman.chr",
+      "skill_lines": [47, 68],
+      "skill_list": "skill/swordmanskill.lst",
+      "initial": [
+        [181, 2, "精工", "passive", 174, null, "name_15125", "skill/swordman/compoundcraft.skl"],
+        [182, 2, "纺织", "passive", 175, null, "name_15145", "skill/swordman/compoundweaving.skl"],
+        [184, 1, "炼金", "passive", 176, null, "name_15115", "skill/swordman/compoundchemistry.skl"],
+        [173, 1, "重甲精通", "passive", 177, null, "name_14840", "skill/swordman/armormasteryheavy.skl"],
+        [179, 7, "物品分解", "passive", 178, null, "name_15245", "skill/swordman/disjointitem.skl"],
+        [5, 1, "鬼斩", "active", 0, "(UP) & (SKILL)", "name_17745", "skill/swordman/hardattack.skl"],
+        [46, 1, "上挑", "active", 1, "(SKILL)", "name_18105", "skill/swordman/upperslash.skl"],
+        [48, 1, "强制 - 上挑", "passive", 48, null, "name_17465", "skill/swordman/cancelupperslash.skl"],
+        [169, 1, "后跳", "active", 2, "(DOWN) & (JUMP)", "name_14910", "skill/swordman/backstep.skl"],
+        [170, 1, "强制 - 后跳", "passive", 179, null, "name_14950", "skill/swordman/cancelbackstep.skl"]
+      ],
+      "rust_first_entry": {
+        "db": [[5, 1], [46, 1], [48, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 2], [182, 2], [184, 1]],
+        "userinfo": [[5, 1], [46, 1], [48, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 2], [182, 2], [184, 1]]
+      },
+      "rust_reentry": {
+        "db": [[5, 1], [46, 1], [48, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 2], [182, 2], [184, 1]],
+        "userinfo": [[5, 1], [46, 1], [48, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 2], [182, 2], [184, 1]]
+      },
+      "rust_replay": {
+        "Z": [[0, 140, 0, false, "stay.ani"], [0, 140, 0, false, "stay.ani"], [8, 134, 0, true, "attack3.ani"], [8, 134, 0, true, "attack3.ani"]],
+        "Back": [[0, 140, 0, false, "stay.ani"], [0, 140, 0, false, "move.ani"], [6, 139, 1, false, "jump.ani"], [6, 139, 1, false, "jump.ani"]],
+        "X-Z": [[0, 140, 0, false, "stay.ani"], [8, 140, 0, false, "attack1.ani"], [8, 134, 0, true, "attack3.ani"], [8, 134, 0, true, "attack3.ani"]],
+        "X-Back": [[0, 140, 0, false, "stay.ani"], [8, 140, 0, false, "attack1.ani"], [6, 139, 1, false, "jump.ani"], [6, 139, 1, false, "jump.ani"]],
+        "Other": [[0, 140, 0, false, "stay.ani"], [0, 140, 0, false, "move.ani"], [0, 140, 0, false, "move.ani"], [0, 140, 0, false, "stay.ani"]]
+      }
+    },
+    {
+      "job": 1,
+      "name": "格斗家",
+      "chr": "character/fighter/fighter.chr",
+      "skill_lines": [47, 68],
+      "skill_list": "skill/fighterskill.lst",
+      "initial": [
+        [181, 3, "精工", "passive", 174, null, "name_15125", "skill/fighter/compoundcraft.skl"],
+        [182, 3, "纺织", "passive", 175, null, "name_15145", "skill/fighter/compoundweaving.skl"],
+        [184, 1, "炼金", "passive", 176, null, "name_15115", "skill/fighter/compoundchemistry.skl"],
+        [172, 1, "轻甲精通", "passive", 177, null, "name_14860", "skill/fighter/armormasterylight.skl"],
+        [179, 7, "物品分解", "passive", 178, null, "name_15245", "skill/fighter/disjointitem.skl"],
+        [5, 1, "上勾拳", "active", 0, "(SKILL)", "name_15420", "skill/fighter/liftupper.skl"],
+        [23, 1, "强制 - 上勾拳", "passive", 132, null, "name_15010", "skill/fighter/cancelliftupper.skl"],
+        [46, 1, "前踢", "active", 1, "(UP) & (SKILL)", "name_15630", "skill/fighter/singlekick.skl"],
+        [169, 1, "后跳", "active", 2, "(DOWN) & (JUMP)", "name_14910", "skill/fighter/backstep.skl"],
+        [170, 1, "强制 - 后跳", "passive", 179, null, "name_14950", "skill/fighter/cancelbackstep.skl"]
+      ],
+      "rust_first_entry": {
+        "db": [[5, 1], [23, 1], [46, 1], [169, 1], [170, 1], [172, 1], [179, 7], [181, 3], [182, 3], [184, 1]],
+        "userinfo": [[5, 1], [23, 1], [46, 1], [169, 1], [170, 1], [172, 1], [179, 7], [181, 3], [182, 3], [184, 1]]
+      },
+      "rust_reentry": {
+        "db": [[5, 1], [23, 1], [46, 1], [169, 1], [170, 1], [172, 1], [179, 7], [181, 3], [182, 3], [184, 1]],
+        "userinfo": [[5, 1], [23, 1], [46, 1], [169, 1], [170, 1], [172, 1], [179, 7], [181, 3], [182, 3], [184, 1]]
+      },
+      "rust_replay": {
+        "Z": [[0, 120, 0, false, "stay.ani"], [0, 120, 0, false, "stay.ani"], [30, 116, 0, true, "liftupper.ani"], [30, 116, 0, true, "liftupper.ani"]],
+        "Back": [[0, 120, 0, false, "stay.ani"], [0, 120, 0, false, "move.ani"], [6, 119, 1, false, "jump.ani"], [6, 119, 1, false, "jump.ani"]],
+        "X-Z": [[0, 120, 0, false, "stay.ani"], [8, 120, 0, false, "attack1.ani"], [30, 116, 0, true, "liftupper.ani"], [30, 116, 0, true, "liftupper.ani"]],
+        "X-Back": [[0, 120, 0, false, "stay.ani"], [8, 120, 0, false, "attack1.ani"], [6, 119, 1, false, "jump.ani"], [6, 119, 1, false, "jump.ani"]],
+        "Other": [[0, 120, 0, false, "stay.ani"], [0, 120, 0, false, "move.ani"], [30, 116, 0, true, "liftupper.ani"], [30, 116, 0, true, "liftupper.ani"]]
+      }
+    },
+    {
+      "job": 2,
+      "name": "神枪手（男）",
+      "chr": "character/gunner/gunner.chr",
+      "skill_lines": [43, 62],
+      "skill_list": "skill/gunnerskill.lst",
+      "initial": [
+        [181, 2, "精工", "passive", 174, null, "name_15125", "skill/gunner/compoundcraft.skl"],
+        [184, 1, "炼金", "passive", 175, null, "name_15115", "skill/gunner/compoundchemistry.skl"],
+        [185, 1, "皮甲精通", "passive", 176, null, "name_14850", "skill/gunner/armormasteryleather.skl"],
+        [179, 7, "物品分解", "passive", 177, null, "name_15245", "skill/gunner/disjointitem.skl"],
+        [4, 1, "膝撞", "active", 0, "(SKILL)", "name_15905", "skill/gunner/aerialknee.skl"],
+        [84, 1, "强制 - 膝撞", "passive", 6, null, "cancel_aerial_knee_name", "skill/gunner/cancelaerialknee.skl"],
+        [47, 1, "浮空弹", "active", 1, "(RIGHT) & (SKILL)", "name_16320", "skill/gunner/liftshot.skl"],
+        [169, 1, "后跳", "active", 2, "(DOWN) & (JUMP)", "name_14910", "skill/gunner/backstep.skl"],
+        [170, 1, "强制 - 后跳", "passive", 178, null, "name_14950", "skill/gunner/cancelbackstep.skl"]
+      ],
+      "rust_first_entry": {
+        "db": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]],
+        "userinfo": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]]
+      },
+      "rust_reentry": {
+        "db": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]],
+        "userinfo": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]]
+      },
+      "rust_replay": {
+        "Z": [[0, 160, 0, false, "stay.ani"], [0, 160, 0, false, "stay.ani"], [20, 155, 0, true, "aerialknee.ani"], [20, 155, 0, true, "aerialknee.ani"]],
+        "Back": [[0, 160, 0, false, "stay.ani"], [0, 160, 0, false, "move.ani"], [6, 159, 1, false, "jump.ani"], [6, 159, 1, false, "jump.ani"]],
+        "X-Z": [[0, 160, 0, false, "stay.ani"], [8, 160, 0, false, "attack1.ani"], [20, 155, 0, true, "aerialknee.ani"], [20, 155, 0, true, "aerialknee.ani"]],
+        "X-Back": [[0, 160, 0, false, "stay.ani"], [8, 160, 0, false, "attack1.ani"], [6, 159, 1, false, "jump.ani"], [6, 159, 1, false, "jump.ani"]],
+        "Other": [[0, 160, 0, false, "stay.ani"], [0, 160, 0, false, "move.ani"], [20, 155, 0, true, "aerialknee.ani"], [20, 155, 0, true, "aerialknee.ani"]]
+      }
+    },
+    {
+      "job": 3,
+      "name": "魔法师",
+      "chr": "character/mage/mage.chr",
+      "skill_lines": [43, 64],
+      "skill_list": "skill/mageskill.lst",
+      "initial": [
+        [181, 3, "精工", "passive", 174, null, "name_15125", "skill/mage/compoundcraft.skl"],
+        [182, 3, "纺织", "passive", 175, null, "name_15145", "skill/mage/compoundweaving.skl"],
+        [184, 2, "炼金", "passive", 176, null, "name_15115", "skill/mage/compoundchemistry.skl"],
+        [187, 1, "布甲精通", "passive", 177, null, "name_14830", "skill/mage/armormasterycloth.skl"],
+        [179, 7, "物品分解", "passive", 178, null, "name_15245", "skill/mage/disjointitem.skl"],
+        [11, 1, "魔法星弹", "active", 0, "", "name_4360", "skill/mage/magicmissile.skl"],
+        [12, 1, "天击", "active", 1, "(SKILL)", "name_17255", "skill/mage/upperswing.skl"],
+        [34, 1, "强制 - 天击", "passive", 90, null, "name_16725", "skill/mage/cancelupperswing.skl"],
+        [169, 1, "后跳", "active", 2, "(DOWN) & (JUMP)", "name_14910", "skill/mage/backstep.skl"],
+        [170, 1, "强制 - 后跳", "passive", 179, null, "name_14950", "skill/mage/cancelbackstep.skl"]
+      ],
+      "rust_first_entry": {
+        "db": [[11, 1], [12, 1], [34, 1], [169, 1], [170, 1], [179, 7], [181, 3], [182, 3], [184, 2], [187, 1]],
+        "userinfo": [[11, 1], [12, 1], [34, 1], [169, 1], [170, 1], [179, 7], [181, 3], [182, 3], [184, 2], [187, 1]]
+      },
+      "rust_reentry": {
+        "db": [[11, 1], [12, 1], [34, 1], [169, 1], [170, 1], [179, 7], [181, 3], [182, 3], [184, 2], [187, 1]],
+        "userinfo": [[11, 1], [12, 1], [34, 1], [169, 1], [170, 1], [179, 7], [181, 3], [182, 3], [184, 2], [187, 1]]
+      },
+      "rust_replay": {
+        "Z": [[0, 200, 0, false, "stay.ani"], [0, 200, 0, false, "stay.ani"], [23, 194, 0, true, "upperswing.ani"], [23, 194, 0, true, "upperswing.ani"]],
+        "Back": [[0, 200, 0, false, "stay.ani"], [0, 200, 0, false, "move.ani"], [6, 199, 1, false, "jump.ani"], [6, 199, 1, false, "jump.ani"]],
+        "X-Z": [[0, 200, 0, false, "stay.ani"], [8, 200, 0, false, "attack1.ani"], [23, 194, 0, true, "upperswing.ani"], [23, 194, 0, true, "upperswing.ani"]],
+        "X-Back": [[0, 200, 0, false, "stay.ani"], [8, 200, 0, false, "attack1.ani"], [6, 199, 1, false, "jump.ani"], [6, 199, 1, false, "jump.ani"]]
+      }
+    },
+    {
+      "job": 4,
+      "name": "圣职者",
+      "chr": "character/priest/priest.chr",
+      "skill_lines": [43, 64],
+      "skill_list": "skill/priestskill.lst",
+      "initial": [
+        [181, 1, "精工", "passive", 174, null, "name_15125", "skill/priest/compoundcraft.skl"],
+        [182, 1, "纺织", "passive", 175, null, "name_15145", "skill/priest/compoundweaving.skl"],
+        [184, 1, "炼金", "passive", 176, null, "name_15115", "skill/priest/compoundchemistry.skl"],
+        [179, 7, "物品分解", "passive", 177, null, "name_15245", "skill/priest/disjointitem.skl"],
+        [1, 1, "空斩打", "active", 0, "(SKILL)", "antiair_upper_name", "skill/priest/antiairupper.skl"],
+        [8, 1, "虎袭", "active", 1, "(RIGHT) , (DOWN) , (SKILL)", "smasher_name", "skill/priest/smasher.skl"],
+        [173, 1, "重甲精通", "passive", 178, null, "name_14840", "skill/priest/armormasteryheavy.skl"],
+        [6, 1, "强制 - 空斩打", "passive", 90, null, "cancel_antiair_upper_name", "skill/priest/cancelantiairupper.skl"],
+        [169, 1, "后跳", "active", 2, "(DOWN) & (JUMP)", "name_14910", "skill/priest/backstep.skl"],
+        [170, 1, "强制 - 后跳", "passive", 179, null, "name_14950", "skill/priest/cancelbackstep.skl"]
+      ],
+      "rust_first_entry": {
+        "db": [[1, 1], [6, 1], [8, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 1], [182, 1], [184, 1]],
+        "userinfo": [[1, 1], [6, 1], [8, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 1], [182, 1], [184, 1]]
+      },
+      "rust_reentry": {
+        "db": [[1, 1], [6, 1], [8, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 1], [182, 1], [184, 1]],
+        "userinfo": [[1, 1], [6, 1], [8, 1], [169, 1], [170, 1], [173, 1], [179, 7], [181, 1], [182, 1], [184, 1]]
+      },
+      "rust_replay": {
+        "Z": [[0, 100, 0, false, "stay.ani"], [0, 100, 0, false, "stay.ani"], [20, 95, 0, true, "antiairupper.ani"], [20, 95, 0, true, "antiairupper.ani"]],
+        "Back": [[0, 100, 0, false, "stay.ani"], [0, 100, 0, false, "move.ani"], [6, 99, 1, false, "jump.ani"], [6, 99, 1, false, "jump.ani"]],
+        "X-Z": [[0, 100, 0, false, "stay.ani"], [8, 100, 0, false, "attack1.ani"], [20, 95, 0, true, "antiairupper.ani"], [20, 95, 0, true, "antiairupper.ani"]],
+        "X-Back": [[0, 100, 0, false, "stay.ani"], [8, 100, 0, false, "attack1.ani"], [6, 99, 1, false, "jump.ani"], [6, 99, 1, false, "jump.ani"]],
+        "Other": [[0, 100, 0, false, "stay.ani"], [0, 100, 0, false, "stay.ani"], [20, 95, 0, true, "antiairupper.ani"], [20, 95, 0, true, "antiairupper.ani"]]
+      }
+    },
+    {
+      "job": 5,
+      "name": "神枪手（女）",
+      "chr": "character/gunner/atgunner.chr",
+      "skill_lines": [43, 62],
+      "skill_list": "skill/atgunnerskill.lst",
+      "initial": [
+        [181, 2, "精工", "passive", 174, null, "name_15125", "skill/atgunner/compoundcraft.skl"],
+        [184, 1, "炼金", "passive", 175, null, "name_15115", "skill/atgunner/compoundchemistry.skl"],
+        [185, 1, "皮甲精通", "passive", 176, null, "name_14850", "skill/atgunner/armormasteryleather.skl"],
+        [179, 7, "物品分解", "passive", 177, null, "name_15245", "skill/atgunner/disjointitem.skl"],
+        [4, 1, "后撩踢", "active", 0, "(SKILL)", "marilyn_rose_name", "skill/atgunner/aerialknee.skl"],
+        [84, 1, "强制 - 后撩踢", "passive", 6, null, "cancel_aerial_knee2_name", "skill/atgunner/cancelaerialknee.skl"],
+        [47, 1, "浮空弹", "active", 1, "(RIGHT) & (SKILL)", "name_16320", "skill/atgunner/liftshot.skl"],
+        [169, 1, "后跳", "active", 2, "(DOWN) & (JUMP)", "name_14910", "skill/atgunner/backstep.skl"],
+        [170, 1, "强制 - 后跳", "passive", 178, null, "name_14950", "skill/atgunner/cancelbackstep.skl"]
+      ],
+      "rust_first_entry": {
+        "db": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]],
+        "userinfo": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]]
+      },
+      "rust_reentry": {
+        "db": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]],
+        "userinfo": [[4, 1], [47, 1], [84, 1], [169, 1], [170, 1], [179, 7], [181, 2], [184, 1], [185, 1]]
+      },
+      "rust_replay": {
+        "Z": [[0, 170, 0, false, "stay.ani"], [0, 170, 0, false, "stay.ani"], [20, 165, 0, true, "aerialknee.ani"], [20, 165, 0, true, "aerialknee.ani"]],
+        "Back": [[0, 170, 0, false, "stay.ani"], [0, 170, 0, false, "move.ani"], [6, 169, 1, false, "jump.ani"], [6, 169, 1, false, "jump.ani"]],
+        "X-Z": [[0, 170, 0, false, "stay.ani"], [8, 170, 0, false, "attack1.ani"], [20, 165, 0, true, "aerialknee.ani"], [20, 165, 0, true, "aerialknee.ani"]],
+        "X-Back": [[0, 170, 0, false, "stay.ani"], [8, 170, 0, false, "attack1.ani"], [6, 169, 1, false, "jump.ani"], [6, 169, 1, false, "jump.ani"]],
+        "Other": [[0, 170, 0, false, "stay.ani"], [0, 170, 0, false, "move.ani"], [20, 165, 0, true, "aerialknee.ani"], [20, 165, 0, true, "aerialknee.ani"]]
+      }
+    }
+  ]
+}

@@ -52,6 +52,20 @@ cargo run -p dnf-client --example native_tabs -- --interactive
 
 统一检查入口为 `python -X utf8 tools/verify_ui.py`，含固定 EXE 证据再生成比较和 Windows / 已安装 macOS 目标的编译。专项测试：`python -X utf8 -m unittest discover -s tests -p test_ui*.py -v`；原格式写回另运行 `-p test_pvf_write.py`。素材测试验证来源与新包的每个 IMG 正文、编码名称和不解释区域，全部 1,176 帧像素与独立 Python 解码一致。字体测试从 PVF 读取参数，核对宽度、对齐、行数和 RGB 的低位截断，以及非零描边、加粗开关。
 
+## 游戏窗口的 FPS 和 ping
+
+游戏窗口在场景、弹窗、转场遮罩与光标绘制完成后，使用公共字体将两项读数分别右对齐在逻辑画布右上角。两项都四舍五入到整数，缺少样本时显示 `--`。纯控件预览和离屏回放不统计窗口提交次数。
+
+固定版本 `raw-exe/DNF.exe` 的 SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。以下是本地静态指令证据。
+
+- `44B878 → 44B480` 每次调用累加帧数。`44B4B0…44B4BD` 要求间隔至少 100 毫秒，`44B586…44B59C` 对检查次数取模 10，`44B5E4…44B624` 将帧数乘 1000 再除以经过的毫秒写入 `108C768`。`44B6B5…44B6F4` 分别递增检查次数和帧数。REA 记录 `ev_b6858928e67995a006892951d75fd6e07007143b85f8b39a7554c5809c278770`。
+- `A54CAC…A54CB7` 判断界面标志后调用 `A483E0`。`A484A1…A484DD` 经 `4497E0` 读取当前帧率，以 `EBAB98` 的 `fps : %.3f` 绘制，随后另取平均帧率。REA 记录 `ev_e5f1a901cfe53ce08ffe9c27d8dc79a197151d1c0a9e1a1efc02d5123b597636`。
+- `A4BDE6…A4BDEE` 加载 `pingsign.img`，`A42510 → BDED20 → BE2640 → BE5330` 使用对等连接槽位。`Citris60-Server` 的 `PeerNetworkHandlers.cs` 接收 UDP 统计。两处都未证明存在频道数值 ping 的请求应答。REA 记录 `ev_919b51ffcc3f1e7da06115f87e44c46902b2275dc343d2d42d0d53b7bc6c95b1`。
+
+本项目按需求常驻显示整数。FPS 以成功提交窗口表面的单调时钟为准，首次满 100 毫秒取样，此后每十次检查更新。ping 由网络线程在登录成功时和之后每秒读取频道 TCP 往返时间，Windows 使用 `SIO_TCP_INFO`，Linux 使用 `TCP_INFO`，macOS 使用 `TCP_CONNECTION_INFO`。连接空闲时内核可能沿用最近的估计值。注销和断线时随会话清除样本。
+
+`python -m unittest discover -s tests -p test_window_metrics.py -v` 在 Windows 使用临时频道测试。隐藏窗口配合 `DNF_FRAME_PROFILE` 和 `DNF_FRAME_PROFILE_FRAMES` 提交指定帧数，设置 `DNF_FRAME_PROFILE_PNG` 可保存最后提交的逻辑画布。测试逐帧复算 FPS，核对右上角像素、在线和离线读数及注销状态。
+
 ## PVF 原格式写回
 
 ```powershell

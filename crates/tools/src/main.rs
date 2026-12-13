@@ -32,8 +32,10 @@ Commands:\n\
   skl <archive> <virtual-path>         Current EXE SKL declarations JSON\n\
   skl-verify <archive>                Parse every SKL and report diagnostics\n\
   wdm <archive> <virtual-path>         World map and dungeon conditions JSON\n\
+  dgn <archive> <virtual-path>         Dungeon and maze declarations JSON\n\
+  dungeon-verify <archive>             Check DGN and MAP scripts and registered paths\n\
   twn <archive> <virtual-path>         Town declarations and gate area JSON\n\
-  map <archive> <virtual-path>         Town MAP scene declarations JSON\n\
+  map <archive> <virtual-path>         Town and dungeon MAP declarations JSON\n\
   til <archive> <virtual-path>         Complete TIL declarations JSON\n\
   town-verify <archive>              Parse all TWN and TIL entries\n\
   chr-path <archive> <virtual-path> <motion|attack> <tag> [index]  Resolve declared path\n\
@@ -82,7 +84,7 @@ fn run() -> Result<()> {
     ensure!(args.len() >= 2, "{USAGE}");
     let expected = match args[0].as_str() {
         "info" | "verify" | "ani-verify" | "ui-verify" | "town-verify" | "atk-verify"
-        | "skl-verify" => 2..=2,
+        | "skl-verify" | "dungeon-verify" => 2..=2,
         "list" => 2..=3,
         "read"
         | "tokens"
@@ -95,6 +97,7 @@ fn run() -> Result<()> {
         | "atk"
         | "skl"
         | "wdm"
+        | "dgn"
         | "twn"
         | "map"
         | "til"
@@ -155,6 +158,7 @@ fn run() -> Result<()> {
                 &serde_json::json!({"count": count, "declarations": declarations, "tags": tags, "diagnostics": diagnostics}),
             )
         }
+        "dungeon-verify" => verify_dungeons(&archive),
         "town-verify" => {
             let mut towns = 0;
             let mut tiles = 0;
@@ -212,6 +216,9 @@ fn run() -> Result<()> {
         }
         "ui" => json(&dnf_pvf::ui::Document::parse(&archive.read(&args[2])?)?),
         "wdm" => json(&dnf_pvf::town::WorldMap::parse(&archive.read(&args[2])?)?),
+        "dgn" => json(&dnf_pvf::town::dungeon::DungeonScript::parse(
+            &archive.read(&args[2])?,
+        )?),
         "twn" => json(&dnf_pvf::town::Town::parse(&archive.read(&args[2])?)?),
         "map" => json(&dnf_pvf::town::Map::parse(&archive.read(&args[2])?)?),
         "til" => json(&dnf_pvf::town::Tile::parse(&archive.read(&args[2])?)?),
@@ -659,5 +666,57 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
         fs::write(output.join(file), doc)?;
     }
     fs::write(output.join("README.md"), index)?;
+    Ok(())
+}
+
+/// 分开报告登记脚本、未登记样例和登记表中的非文件值，任何登记脚本失败均返回错误。
+fn verify_dungeons(archive: &Archive) -> Result<()> {
+    use dnf_pvf::{
+        appearance::numbered_paths,
+        town::{Map, dungeon::DungeonScript, resolve},
+    };
+    let mut output = BTreeMap::new();
+    let mut failed = false;
+    for (ext, list) in [(".dgn", "dungeon/dungeon.lst"), (".map", "map/map.lst")] {
+        let mut registered = BTreeMap::new();
+        let mut non_files = Vec::new();
+        for (id, path) in numbered_paths(&archive.read(list)?)? {
+            if !path.ends_with(ext) {
+                non_files.push((id, path));
+                continue;
+            }
+            let path = resolve(list, &path)?;
+            registered.insert(archive.find(&path)?.path.as_str(), id);
+        }
+        let mut diagnostics = Vec::new();
+        let mut count = 0;
+        let mut mazes = 0;
+        for entry in archive.entries() {
+            let suffix = entry.path.as_bytes().last_chunk::<4>();
+            if !suffix.is_some_and(|v| v.eq_ignore_ascii_case(ext.as_bytes())) {
+                continue;
+            }
+            count += 1;
+            let raw = archive.read_entry(entry)?;
+            let result = if ext == ".dgn" {
+                DungeonScript::parse(&raw).map(|d| mazes += d.mazes.len())
+            } else {
+                Map::parse(&raw).map(|_| ())
+            };
+            if let Err(e) = result {
+                let id = registered.get(entry.path.as_str());
+                failed |= id.is_some();
+                diagnostics
+                    .push(serde_json::json!({"path":entry.path,"id":id,"error":format!("{e:#}")}));
+            }
+        }
+        output.insert(
+            ext,
+            serde_json::json!({"total":count,"registered":registered.len(),
+            "non_files":non_files,"mazes":mazes,"diagnostics":diagnostics}),
+        );
+    }
+    json(&output)?;
+    ensure!(!failed, "registered dungeon script diagnostics");
     Ok(())
 }

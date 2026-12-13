@@ -132,11 +132,15 @@ const SELECT: &str = "Interface/SelectDungeon.img";
 const WARNING: &str = "Interface/SelectDungeonWarning.img";
 // B26150 在经过 1099 毫秒后才轮询选图输入，淡入和交互共用此时钟。
 const OPENING_MS: u64 = 1100;
+// B22690 和 B25CB0 共用选图计时，结束前十秒才显示剩余秒数。
+const TIMEOUT_MS: u64 = 0x765c;
+const COUNTDOWN_MS: u64 = 10000;
 
 /// 只在当次 Scene 里有效。重建地图或切换选中项时重新登记各层控件。
 struct Layers {
     background: ControlId,
     opening: ControlId,
+    countdown: [ControlId; 2],
     content: std::ops::Range<usize>,
     locked: Vec<ControlId>,
     hover: Vec<(usize, ControlId)>,
@@ -151,6 +155,13 @@ pub struct Selection {
     pub selected: Option<usize>,
     pub level: u8,
     pub opened_ms: u64,
+    pub submitted: bool,
+    #[serde(skip)]
+    space_down: bool,
+    #[serde(skip)]
+    space_pressed: bool,
+    #[serde(skip)]
+    last_second: Option<i32>,
     #[serde(skip)]
     last_hover: Option<usize>,
     #[serde(skip)]
@@ -196,10 +207,36 @@ impl Selection {
             selected,
             level,
             opened_ms,
+            submitted: false,
+            space_down: false,
+            space_pressed: false,
+            last_second: None,
             last_hover: None,
             layers: None,
         })
     }
+    /// 物理空格只登记按下的边沿，按住和系统重复事件不能跨越开场动画自动确认。
+    pub fn space(&mut self, down: bool) {
+        self.space_pressed |= down && !self.space_down;
+        self.space_down = down;
+    }
+
+    /// 失焦后不复用按住状态或尚未消费的按下。
+    pub fn clear_keys(&mut self) {
+        self.space_down = false;
+        self.space_pressed = false;
+    }
+
+    /// 开场、弹窗及等待期间的空格当帧丢弃，逻辑键和物理键走同一确认入口。
+    pub fn take_space(&mut self) -> bool {
+        std::mem::take(&mut self.space_pressed)
+    }
+
+    /// B22690 在经过 30300 毫秒后才走与返回按钮相同的命令 142。
+    pub fn expired(&self, scene: &Scene) -> bool {
+        !self.submitted && scene.elapsed_ms.saturating_sub(self.opened_ms) > TIMEOUT_MS
+    }
+
     /// B22DF0 的两组坐标对应两种点击矩形，与 640×480 图像裁剪区无关。
     fn rect(&self, index: usize) -> [i32; 4] {
         let active = self.selected == Some(index);
@@ -223,6 +260,20 @@ impl Selection {
         }
         false
     }
+    /// 开放登记表内已准备好首房资源的普通地下城，保留等级和材料限制。
+    pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
+        let dungeon = self.dungeons.get(self.selected?)?;
+        let id = u16::try_from(dungeon.id).ok()?;
+        (id == dnf_game::dungeon::LORIEN
+            && dungeon.minimum_required_level <= i32::from(self.level)
+            && dungeon.required_item.is_none())
+        .then_some(dnf_protocol::dungeon::SelectDungeon {
+            dungeon_index: id,
+            dungeon_difficulty: 0,
+            mode: 0,
+        })
+    }
+
     /// B24750 按普通、悬停、不可选和选中分别取地下城图集的帧。
     pub fn build(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
         scene.begin_modal();
@@ -232,14 +283,13 @@ impl Selection {
         let start = scene.document().controls.len();
         let mut hover = Vec::new();
         let mut dim = Vec::new();
-        // 当前没有副本运行会话，禁止开始按钮发出无法结算的 SELECT_DUNGEON。
         button(
             scene,
             assets,
             "worldmap-start",
             [417, 371],
             [17, 18, 18, 17],
-            true,
+            self.submitted || self.request().is_none(),
         )?;
         button(
             scene,
@@ -247,7 +297,7 @@ impl Selection {
             "worldmap-back",
             [417, 404],
             [20, 21, 21, 20],
-            false,
+            self.submitted,
         )?;
         if self.map.hell_dungeon == Some(1) {
             button(
@@ -338,7 +388,13 @@ impl Selection {
             dungeon_info(scene, assets, font, i, d, self.rect(i))?;
             info.push(first..scene.document().controls.len());
         }
+        // B25D30 与 B25DA1 均从 +60 取同一帧。裁剪偏移已包含右上角坐标。
+        let countdown = [
+            layout::image(scene, assets, "worldmap-countdown", SELECT, 0, [0, 0])?,
+            layout::additive_image(scene, assets, "worldmap-countdown-light", SELECT, 0, [0, 0])?,
+        ];
         self.layers = Some(Layers {
+            countdown,
             background,
             opening,
             content,
@@ -363,6 +419,8 @@ impl Selection {
                 assets,
             )?;
             scene.set_size(id, [w, h])?;
+            // B2392F…B2394F 提交后冻结选图操作并清除说明窗口。
+            scene.set_disabled(id, self.submitted)?;
             // B262EE 在 B23520 返回后播放，等级限制由 select 判定，不能提前吞掉命中。
             scene.set_button_audio(id, "", None)?;
         }
@@ -378,7 +436,9 @@ impl Selection {
     }
     /// 选图业务的按钮、键盘和移入声音统一在开场结束后生效。
     pub(crate) fn accepts_input(&self, scene: &Scene) -> bool {
-        scene.window_focused && scene.elapsed_ms.saturating_sub(self.opened_ms) >= OPENING_MS
+        !self.submitted
+            && scene.window_focused
+            && scene.elapsed_ms.saturating_sub(self.opened_ms) >= OPENING_MS
     }
     /// 按地下城序号记录移入，页面重建时控件序号改变不会重新播放。
     pub(crate) fn update_hover(&mut self, scene: &mut Scene) {
@@ -389,12 +449,33 @@ impl Selection {
         self.last_hover = hovered;
     }
     /// B24750 的底图与选项分阶段淡入。控件重建不重置选图开始时钟。
-    pub fn update(&self, scene: &mut Scene) -> Result<()> {
+    pub fn update(&mut self, scene: &mut Scene) -> Result<()> {
         let time = scene.elapsed_ms.saturating_sub(self.opened_ms);
         let fade = |ms: u64| (ms.min(300) * 255 / 300) as u8;
         let alpha = fade(time.saturating_sub(OPENING_MS));
         let hovered = self.hovered(scene);
         let layers = self.layers.as_ref().context("worldmap not built")?;
+        let remaining = TIMEOUT_MS.saturating_sub(time);
+        let counting = !self.submitted && (1..COUNTDOWN_MS).contains(&remaining);
+        let second = (remaining / 1000) as i32;
+        if counting && self.last_second != Some(second) {
+            scene.audio.play("MAP_COUNTDOWN");
+            self.last_second = Some(second);
+        }
+        let flash = u64::from(alpha) * (250_u64.saturating_sub(999 - remaining % 1000)) / 250;
+        for (id, opacity) in layers.countdown.into_iter().zip([alpha, flash as u8]) {
+            scene.set_visible(id, counting)?;
+            if counting {
+                scene.set_image(
+                    id,
+                    dnf_pvf::ui::parameters::SpriteRef {
+                        path: SELECT.into(),
+                        frame: second,
+                    },
+                )?;
+                scene.set_alpha(id, opacity)?;
+            }
+        }
         scene.set_alpha(layers.background, fade(time))?;
         scene.set_alpha(
             layers.opening,

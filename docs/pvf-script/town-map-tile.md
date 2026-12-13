@@ -20,7 +20,7 @@
 
 ## MAP
 
-`Map::parse` 完整解释本次城镇场景用到的记录，未知标签返回错误。**不是完整副本或战斗 MAP 语义解释器。** 其他 MAP 标签继续保留在[全量标签清单](generated/types/map.md)的待实现状态。
+`Map::parse` 共用下列城镇和场景记录，未知标签返回错误。地下城归属、通道、起始区域、怪物和特殊模式记录见[地下城 MAP](dungeon-map.md)。[全量标签清单](generated/types/map.md)保留词法统计。
 
 | 标签 | 参数 |
 | --- | --- |
@@ -32,7 +32,7 @@
 | `[type]` | 一个原始类型字符串 |
 | `[tile]`、`[extended tile]` | 相对 TIL 路径列表，分别用对应闭合标签结束 |
 | `[far sight scroll]`、`[middle sight scroll]`、`[near sight scroll]` | 一个横向滚动百分比整数；`0x8F5600` 的默认值均为 100 |
-| `[background animation]` | 每行：ANI 路径、层类型、`[below]` 或 `[upper]`，对应闭合标签结束 |
+| `[background animation]` | 每行含 ANI 路径、层类型、层内位置，以对应闭合标签结束。`0x8EE833` 仅将 `[below]` 判为下层 |
 | `[animation]` | 每行：ANI 路径、层类型、X、Y、Z，`[/animation]` 结束 |
 | `[town movable area]` | 每行六个整数，保留区域矩形和目标城镇/区域编号 |
 | `[virtual movable area]` | 每行四个整数 |

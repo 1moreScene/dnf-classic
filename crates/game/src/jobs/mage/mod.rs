@@ -36,6 +36,15 @@ pub(super) const TABLE: ActionTable = ActionTable {
     combo: &[3, 4],
     dash: 3,
     death: "WZ_DIE",
+    // 735DA3 起的职业构造字段。
+    sounds: crate::character::runtime_resources::CharacterSounds {
+        attack: "",
+        jump: "WZ_JUMP",
+        back_step: "WZ_BACKSTEP",
+        jump_attack: "WZ_JUMP_ATK",
+        dash_attack: "WZ_DASH_ATK",
+        damage: "R_WZ_DMG",
+    },
     // 7495FD..749622 初始职业的普通攻击续段，首段和反向输入仍由公共入口判定。
     release: [100, -300],
     forward: [200, -300],
@@ -72,6 +81,9 @@ pub(super) fn parameters(
 }
 /// 74755E..7475D1 保存纵轴输入，横轴始终沿角色面向。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
+    r.resources.play("WZ_PRE_HEAVENHIT");
+    r.resources.play("HEAVEN_HIT_MOVE");
+    r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
     if !r.controlling {
         return Ok(LaunchPhase::Complete);
     }
@@ -94,6 +106,9 @@ pub(super) fn swing(
         super::basic::decelerate(r, 0, 500, -1500)?;
         directions(r, [r.resources.facing, vertical.opposite()])?;
     }
+    // 72C2B0 初始武器没有粉末附加状态。
+    r.resources.play("HEAVEN_HIT");
+    r.resources.play("WZ_HEAVEN_HIT");
     Ok(true)
 }
 
@@ -113,4 +128,32 @@ pub(super) fn normal_attack(r: &CharacterRuntime, index: i32) -> ActionTable {
         }
     }
     table
+}
+
+/// 74D3A1 的语音在入口播放。73AFC2、73B00D 的两张表分别用于已学和未学技能 1。
+pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
+    let learned = finish_attack_enabled(r);
+    let res = &mut r.resources;
+    let frame = match r.action.state {
+        CharacterState::NormalAttack => {
+            let index = r.action.attack_index;
+            res.play(if index < 2 {
+                "R_WZ_ATK"
+            } else {
+                "R_WZ_LAST_ATK"
+            });
+            if learned && index == 1 {
+                return;
+            }
+            let frames = if learned { [4, -1, 3] } else { [2, 2, 3] };
+            let Some(&frame) = frames.get(index as usize) else {
+                return;
+            };
+            frame
+        }
+        CharacterState::JumpAttack | CharacterState::DashAttack => 2,
+        _ => return,
+    };
+    res.motions.attack.hit_wav = res.weapon_sound(1);
+    res.sound_at_frame(frame, res.weapon_sound(0));
 }

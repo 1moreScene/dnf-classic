@@ -234,3 +234,217 @@ impl SetStatePacket {
         })
     }
 }
+
+pub const MOTION: u16 = 4;
+
+/// 5228A0→942B3D→520F60 的完整运动记录。对象与控制角色分别校验。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionPacket {
+    pub object: [u16; 2],
+    pub owner: [u16; 2],
+    pub room: [u8; 2],
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub acceleration: [i32; 3],
+    pub remaining: [i32; 3],
+    pub direction: u8,
+}
+impl MotionPacket {
+    /// 5228F4..5229A0 的公共前缀。增量不能跨房间、网络对象或控制者复用。
+    fn header(&self) -> Vec<u8> {
+        let mut body = Vec::new();
+        for value in self.object.into_iter().chain(self.owner) {
+            body.extend(value.to_le_bytes());
+        }
+        body.extend(self.room);
+        body
+    }
+    /// 验证前一份运动记录属于同一个受控对象和房间。
+    fn matches(&self, last: &Self) -> bool {
+        self.object == last.object && self.owner == last.owner && self.room == last.room
+    }
+    /// 5229B6 的位 4 表示完整三轴数据，后跟两组三个浮点数和两组三个整数。
+    pub fn encode_body(&self) -> Vec<u8> {
+        let mut body = self.header();
+        body.extend(0x10u32.to_le_bytes());
+        for value in self.position.into_iter().chain(self.velocity) {
+            body.extend(value.to_le_bytes());
+        }
+        for value in self.acceleration.into_iter().chain(self.remaining) {
+            body.extend(value.to_le_bytes());
+        }
+        body.push(self.direction);
+        body
+    }
+    /// 521CA0 对四组三轴从第 26、20、14、8 位起各写两位。0 附原值，1 置零，2 继承，3 仅用于无限时长。
+    pub fn encode_after(&self, last: &Self) -> Vec<u8> {
+        if !self.matches(last) {
+            return self.encode_body();
+        }
+        let mut mask = u32::from(self.direction) << 5;
+        let mut body = self.header();
+        let at = body.len();
+        body.extend(0u32.to_le_bytes());
+        for (shift, current, previous) in [
+            (
+                26,
+                self.position.map(f32::to_bits),
+                last.position.map(f32::to_bits),
+            ),
+            (
+                20,
+                self.velocity.map(f32::to_bits),
+                last.velocity.map(f32::to_bits),
+            ),
+            (
+                14,
+                self.acceleration.map(|v| v as u32),
+                last.acceleration.map(|v| v as u32),
+            ),
+            (
+                8,
+                self.remaining.map(|v| v as u32),
+                last.remaining.map(|v| v as u32),
+            ),
+        ] {
+            // DD38A0 为 10.0f，C5C294 向零截断。仅比较时缩放，实际传送原始 float。
+            let compare = |bits| {
+                if shift >= 20 {
+                    (f64::from(f32::from_bits(bits)) * 10.) as i32
+                } else {
+                    bits as i32
+                }
+            };
+            for axis in 0..3 {
+                let value = compare(current[axis]);
+                let code = if value == 0 {
+                    1u32
+                } else if value == compare(previous[axis]) {
+                    2
+                } else if shift == 8 && value == -1 {
+                    3
+                } else {
+                    body.extend(current[axis].to_le_bytes());
+                    0
+                };
+                mask |= code << (shift + 2 * axis);
+            }
+        }
+        body[at..at + 4].copy_from_slice(&mask.to_le_bytes());
+        body
+    }
+    /// 首条记录没有可继承的基准，完整包和不引用基准的增量均可独立解析。
+    pub fn decode_body(bytes: &[u8]) -> Result<Self> {
+        Self::decode_after(bytes, None)
+    }
+    /// 520F60 从高位分组读入。严格消费整条消息后由场景安装，坏包不污染下一条的基准。
+    pub fn decode_after(bytes: &[u8], last: Option<&Self>) -> Result<Self> {
+        let mut r = Reader::new(bytes);
+        let object = [r.u16()?, r.u16()?];
+        let owner = [r.u16()?, r.u16()?];
+        let room = [r.u8()?, r.u8()?];
+        let mask = r.u32()?;
+        let full = mask == 0x10;
+        ensure!(full || mask & 0x1f == 0, "invalid motion mask");
+        let last = last.filter(|p| p.object == object && p.owner == owner && p.room == room);
+        let mut triple = |shift: usize, previous: Option<[u32; 3]>| -> Result<[u32; 3]> {
+            let mut values = [0; 3];
+            for (axis, dst) in values.iter_mut().enumerate() {
+                *dst = match (mask >> (shift + 2 * axis)) & 3 {
+                    0 => r.u32()?,
+                    1 => 0,
+                    2 => previous.context("motion baseline missing")?[axis],
+                    3 if shift == 8 => u32::MAX,
+                    _ => anyhow::bail!("invalid axis mask"),
+                };
+            }
+            Ok(values)
+        };
+        let position = triple(26, last.map(|p| p.position.map(f32::to_bits)))?.map(f32::from_bits);
+        let velocity = triple(20, last.map(|p| p.velocity.map(f32::to_bits)))?.map(f32::from_bits);
+        let acceleration =
+            triple(14, last.map(|p| p.acceleration.map(|v| v as u32)))?.map(|v| v as i32);
+        let remaining = triple(8, last.map(|p| p.remaining.map(|v| v as u32)))?.map(|v| v as i32);
+        let direction = if full {
+            r.u8()?
+        } else {
+            ((mask >> 5) & 7) as u8
+        };
+        r.finish()?;
+        ensure!(
+            position
+                .into_iter()
+                .chain(velocity)
+                .all(|v| v.is_finite() && v.abs() < i32::MAX as f32)
+                && direction <= 1
+                && remaining.iter().all(|&t| t >= -1),
+            "invalid motion"
+        );
+        Ok(Self {
+            object,
+            owner,
+            room,
+            position,
+            velocity,
+            acceleration,
+            remaining,
+            direction,
+        })
+    }
+}
+
+#[cfg(test)]
+mod party_motion_tests {
+    use super::*;
+
+    /// 固定掩码独立核对零值、向零截断后的相等、原值、负一、方向与截断校验。
+    #[test]
+    fn motion_axis_flags_and_baseline() {
+        let last = MotionPacket {
+            object: [0x111, 8],
+            owner: [0x111, 8],
+            room: [1, 2],
+            position: [20., 15., 0.],
+            velocity: [1.22, 0., 0.],
+            acceleration: [10, 30, -11],
+            remaining: [0, -1, 10],
+            direction: 0,
+        };
+        let current = MotionPacket {
+            position: [20.01, 17., -0.09],
+            velocity: [1.23, -2.3, 0.05],
+            acceleration: [0, 30, -9],
+            remaining: [-1, 0, 10],
+            direction: 1,
+            ..last
+        };
+        let bytes = current.encode_after(&last);
+        let mut expected = vec![0x11, 1, 8, 0, 0x11, 1, 8, 0, 1, 2, 0x20, 0x67, 0x22, 0x49];
+        expected.extend(17f32.to_le_bytes());
+        expected.extend((-2.3f32).to_le_bytes());
+        expected.extend((-9i32).to_le_bytes());
+        assert_eq!(bytes, expected);
+        let decoded = MotionPacket::decode_after(&bytes, Some(&last)).unwrap();
+        assert_eq!(
+            decoded,
+            MotionPacket {
+                position: [20., 17., 0.],
+                velocity: [1.22, -2.3, 0.],
+                ..current
+            }
+        );
+        assert!(MotionPacket::decode_body(&bytes).is_err());
+        let changed = MotionPacket {
+            room: [3, 2],
+            ..last
+        };
+        assert!(MotionPacket::decode_after(&bytes, Some(&changed)).is_err());
+        assert_eq!(
+            MotionPacket::decode_body(&current.encode_after(&changed)).unwrap(),
+            current
+        );
+        for len in 0..bytes.len() {
+            assert!(MotionPacket::decode_after(&bytes[..len], Some(&last)).is_err());
+        }
+    }
+}

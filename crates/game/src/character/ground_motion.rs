@@ -19,10 +19,30 @@ pub trait GroundMotionEnvironment: CharacterEntryEnvironment {
     /// 原 +118 的步行声音使用组一，停止和进入不能每帧重复触发。
     fn play_walking_loop(&mut self, resource: &str);
 }
+/// 4CC1A9/4CC1B6 经 +E8/+EC 调用 4A69C0 和 4A6A10。阈值出自 D23814、D23818。
+/// 步行取实际物理速度，未在本机按键的对等对象也走相同的等待与移动分支。
+pub fn ground_directions(physics: &PhysicsControlState) -> [MovementDirection; 2] {
+    use MovementDirection::*;
+    let direction = |v: f32, negative, positive| {
+        if v > 5.0 {
+            positive
+        } else if v < -5.0 {
+            negative
+        } else {
+            Stopped
+        }
+    };
+    [
+        direction(physics.axes[0].velocity, Left, Right),
+        direction(physics.axes[1].velocity, Up, Down),
+    ]
+}
+
 impl CommonActionState {
     /// 原完整等待/步行资源分派，与先前采样的两轴方向保持同一帧语义。
     pub fn update_ground_motion(
         &mut self,
+        directions: [MovementDirection; 2],
         movement: &mut MovementControlState,
         physics: &mut PhysicsControlState,
         environment: &mut impl GroundMotionEnvironment,
@@ -30,7 +50,7 @@ impl CommonActionState {
         if self.state != CharacterState::Standing || movement.pause_kind != PauseKind::None {
             return Ok(());
         }
-        let stopped = movement.directions == [MovementDirection::Stopped; 2];
+        let stopped = directions == [MovementDirection::Stopped; 2];
         if stopped {
             if !self.waiting {
                 self.waiting = true;

@@ -20,7 +20,7 @@ use crate::{
     jobs::{CharacterJob, JumpFrames},
     physics::{AxisMotionState, MotionAxis, control::PhysicsControlState, round_coordinate},
     skill::{SkillCollection, commands::SkillCommandBindings, input::SkillInputCollection},
-    world::{CNRDMap, CollisionFootprint},
+    world::{CNRDMap, CollisionFootprint, PassiveObjectCollision},
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
@@ -59,6 +59,8 @@ pub struct CharacterRuntime {
     // 保留已移出输入集合的指令句柄，避免重学时向公共检查器重复注册。
     inactive_commands: BTreeMap<i32, SkillCommandBindings>,
     pub footprint: [i32; 2],
+    /// 43E430 取得的 +1F0，不随跳跃时的世界 Z 改变。
+    pub floating_height: i32,
     pub attack_buffer: i32,
     pub next_attack_override: i32,
     pub horizontal_motion: AxisMotionState,
@@ -189,6 +191,7 @@ impl CharacterRuntime {
             skill_input: SkillInputCollection::default(),
             inactive_commands: BTreeMap::new(),
             footprint: definition.footprint,
+            floating_height: 0,
             attack_buffer: 0,
             next_attack_override: -1,
             horizontal_motion: AxisMotionState::Stopped,
@@ -331,7 +334,7 @@ impl CharacterRuntime {
             &mut self.resources,
         )
     }
-    /// 详情是完整技能表。按与初装相同的技能目录顺序更新输入集合，保留已有实例的冷却和指令状态。
+    /// 详情给出完整等级表，不带槽号。保留原槽、冷却和指令状态，等 SKILL_INFO 确认新绑定。
     pub fn install_skill_levels(
         &mut self,
         archive: &Archive,
@@ -346,6 +349,27 @@ impl CharacterRuntime {
             );
         }
         let level = |index: &i32| learned.get(index).copied().unwrap_or(0);
+        let mut entries = self.skill_input.entries.clone();
+        let mut occupied = [false; dnf_protocol::skill::SKILL_SLOT_COUNT];
+        entries.resize(occupied.len(), None);
+        for (entry, used) in entries.iter_mut().zip(&mut occupied) {
+            *entry = entry.filter(|id| level(id) > 0);
+            *used = entry.is_some();
+        }
+        for &[id, rank] in levels {
+            let index = i32::from(id);
+            if rank > 0 && !entries.contains(&Some(index)) {
+                let data = &self
+                    .skills
+                    .skills
+                    .get(&index)
+                    .context("missing learned skill")?
+                    .data;
+                let slot = crate::skill::slots::allocate_panel_slot(id, data, &occupied)? as usize;
+                occupied[slot] = true;
+                entries[slot] = Some(index);
+            }
+        }
         let mut new_commands = BTreeMap::new();
         // 首次学习才解析原声明。先在临时检查器上完成所有可失败的操作。
         let missing = self
@@ -377,7 +401,6 @@ impl CharacterRuntime {
             }
             self.checker = checker;
         }
-        let mut changed = false;
         for (&index, skill) in &mut self.skills.skills {
             let next = level(&index);
             if skill.level > 0 && next == 0 {
@@ -391,7 +414,6 @@ impl CharacterRuntime {
                 if self.skill_input.pending_skill == Some(index) {
                     self.skill_input.pending_skill = None;
                 }
-                changed = true;
             } else if skill.level == 0 && next > 0 {
                 skill.command_bindings = self
                     .inactive_commands
@@ -401,19 +423,10 @@ impl CharacterRuntime {
                 // 未学状态也可能收到职业允许标记，实际指令必须重新同步。
                 skill.enabled_for_state = false;
                 skill.sync_command_state(&mut self.checker)?;
-                changed = true;
             }
             skill.level = next;
         }
-        if changed {
-            self.skill_input.entries = self
-                .skills
-                .skills
-                .iter()
-                .filter(|(_, skill)| skill.level > 0)
-                .map(|(&index, _)| Some(index))
-                .collect();
-        }
+        self.skill_input.entries = entries;
         Ok(())
     }
     /// 完整刷新同一套技能实例与按键记录，不创建仅用于绘制的状态副本。
@@ -451,6 +464,16 @@ impl CharacterRuntime {
     }
     /// 原物理先积分，再进入角色更新；逐轴通行仍调用同一个 CNRDMap。
     pub fn advance_physics(&mut self, elapsed_ms: i32, map: Option<&CNRDMap>) -> Result<()> {
+        self.advance_with_objects(elapsed_ms, map, &[])
+    }
+
+    /// 520E18 对 Z 单独查地面，520E2C 对 X/Y 的每一个整数候选点查物件与图块。
+    pub(crate) fn advance_with_objects(
+        &mut self,
+        elapsed_ms: i32,
+        map: Option<&CNRDMap>,
+        objects: &[PassiveObjectCollision],
+    ) -> Result<()> {
         ensure!(elapsed_ms >= 0, "negative character runtime elapsed");
         for axis in 0..3 {
             let mut footprint = CollisionFootprint {
@@ -461,11 +484,13 @@ impl CharacterRuntime {
                 bounded_by_map: true,
             };
             let mut passable = |coordinate: i32| {
-                footprint.position[axis] = coordinate;
-                if axis == 2 && coordinate < 0 {
-                    return false;
+                if axis == 2 {
+                    return coordinate >= 0;
                 }
-                map.is_none_or(|map| map.can_place(&footprint))
+                footprint.position[axis] = coordinate;
+                map.is_none_or(|map| {
+                    map.can_place_character(&footprint, self.floating_height, objects)
+                })
             };
             let state = self.physics.axes[axis].advance(elapsed_ms, Some(&mut passable))?;
             if axis == 0 {
@@ -535,6 +560,7 @@ impl CharacterRuntime {
         self.movement
             .refresh_rates(&mut self.physics, &mut self.resources)?;
         self.action.update_ground_motion(
+            super::ground_motion::ground_directions(&self.physics),
             &mut self.movement,
             &mut self.physics,
             &mut self.resources,

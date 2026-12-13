@@ -7,7 +7,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 #[derive(Clone)]
@@ -17,6 +17,18 @@ pub struct Sprite {
     pub canvas: [i32; 2],
     pub trim: [i32; 2],
     pub pixels: Arc<Vec<[u8; 4]>>,
+    pub(crate) additive: Arc<OnceLock<Vec<[u8; 3]>>>,
+}
+impl Sprite {
+    /// 未调色的 LINEARDODGE 重复使用同一张 IMG 时，仅首次合成计算源颜色乘 Alpha。
+    pub(crate) fn additive_pixels(&self) -> &[[u8; 3]] {
+        self.additive.get_or_init(|| {
+            self.pixels
+                .iter()
+                .map(|p| [0, 1, 2].map(|i| ((u32::from(p[i]) * u32::from(p[3]) + 127) / 255) as u8))
+                .collect()
+        })
+    }
 }
 
 pub struct Assets {
@@ -27,6 +39,7 @@ pub struct Assets {
     sprites: BTreeMap<(String, usize), Sprite>,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
+    armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
     equipment_index: Option<BTreeMap<u32, String>>,
     mounted_manifests: BTreeMap<String, [u8; 32]>,
     pub pvf: dnf_pvf::Archive,
@@ -68,6 +81,24 @@ pub(crate) fn checked(root: &Path, record: &Value, field: &str) -> Result<Vec<u8
 }
 
 impl Assets {
+    /// 个人信息与组队请求按同一个成长和觉醒索引读取职业名称。
+    pub fn job_title(&self, character: &dnf_protocol::Character) -> Result<String> {
+        let (_, declaration) = dnf_pvf::character::Document::for_job(&self.pvf, character.job)?;
+        // 4E4EA0 → 4E4BE0：职业名称分开读取转职和觉醒，数值成长仍只用转职。
+        let growth = character.grow_type();
+        let title = match character.awakening_type() {
+            0 => declaration.growtype_names.get(usize::from(growth)),
+            1 => declaration
+                .growtypes
+                .get(&(growth + 1))
+                .and_then(|group| group.awakening_names.as_ref())
+                .map(|names| &names[0]),
+            _ => None,
+        }
+        .context("job name outside native table")?;
+        self.script_text(title)
+    }
+
     /// 按原 string.lst 的表编号与 Citris StringPack 同名词条包解析脚本文本引用，不把键当作显示名。
     pub fn script_text(&self, value: &dnf_pvf::character::TextValue) -> Result<String> {
         use dnf_pvf::character::TextValue;
@@ -155,6 +186,19 @@ impl Assets {
         let clip = Arc::new(dnf_game::animation::AnimationClip::from_animation(&source)?);
         self.game_animations.insert(key, clip.clone());
         Ok(clip)
+    }
+    /// 同一资源根的全部活动角色共享霸体受击声明，独立播放时钟留在各角色上。
+    pub(crate) fn armor_resources(
+        &mut self,
+    ) -> Result<Arc<dnf_game::character::action_effects::ArmorResources>> {
+        use dnf_game::character::action_effects::{ARMOR_DAMAGE, ArmorResources};
+        if let Some(resources) = &self.armor_resources {
+            return Ok(resources.clone());
+        }
+        let light = self.game_animation(ARMOR_DAMAGE)?;
+        let resources = Arc::new(ArmorResources::load(&self.pvf, light)?);
+        self.armor_resources = Some(resources.clone());
+        Ok(resources)
     }
     /// 相同清单复用已校验资源；只在完整挂载成功后登记摘要，仍拒绝跨清单同名覆盖或运行时清单变化。
     pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
@@ -310,6 +354,7 @@ impl Assets {
             sprites: BTreeMap::new(),
             animations: BTreeMap::new(),
             game_animations: BTreeMap::new(),
+            armor_resources: None,
             equipment_index: None,
             mounted_manifests: [(
                 "ui-resources.json".into(),
@@ -429,6 +474,7 @@ impl Assets {
             canvas: [frame.canvas_width as i32, frame.canvas_height as i32],
             trim: [frame.trim_x as i32, frame.trim_y as i32],
             pixels: Arc::new(pixels),
+            additive: Default::default(),
         };
         self.sprites.insert(key, sprite.clone());
         Ok(sprite)

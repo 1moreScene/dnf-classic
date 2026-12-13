@@ -19,6 +19,15 @@ pub(super) const TABLE: ActionTable = ActionTable {
     combo: &[1, 1, 4],
     dash: 2,
     death: "R_FT_DIE",
+    // 6DCFE5 起的职业构造字段。
+    sounds: crate::character::runtime_resources::CharacterSounds {
+        attack: "",
+        jump: "FT_JUMP",
+        back_step: "FT_BACKSTEP",
+        jump_attack: "R_FT_KICK_JUMP",
+        dash_attack: "R_FT_PAM_BREAST",
+        damage: "R_FT_DMG",
+    },
     release: [600, -10000],
     forward: [1200, -10000],
 };
@@ -46,6 +55,8 @@ pub(super) fn parameters(v: &mut impl FnMut(i32) -> i32) -> (i32, i32, i32, f32)
 /// 6F0406 保留面向，蓄势阶段轴参数为零。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
     directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+    r.resources.play("FT_UPPER_READY");
+    r.resources.weapon_attack(1, 3);
     Ok(LaunchPhase::LiftUpper)
 }
 /// 6E833C..6E83B6 的状态时钟到达 200 毫秒才启动前冲，不能每帧重置速度。
@@ -54,5 +65,31 @@ pub(super) fn swing(r: &mut CharacterRuntime, elapsed: i32) -> Result<bool> {
         return Ok(false);
     }
     super::basic::decelerate(r, 0, 800, -4000)?;
+    r.resources.play("FT_UPPER_SWING");
+    r.resources.play("SWING_UPPER");
     Ok(true)
+}
+
+/// 6F5E3D..6F5F91、6F640D。跳攻在公共 +508 之后另有两次 +118 调用。
+pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
+    let res = &mut r.resources;
+    match r.action.state {
+        CharacterState::NormalAttack => match r.action.attack_index {
+            index @ 0..=2 => {
+                res.play("R_FT_ATK");
+                let slot = usize::from(index != 0);
+                res.weapon_attack(slot, slot + 2);
+            }
+            3 => {
+                res.play("R_FT_KICK_AX");
+                res.play("KICK_AX");
+            }
+            _ => {}
+        },
+        CharacterState::JumpAttack => {
+            res.play("JUMP_KICK");
+            res.play("R_FT_KICK_JUMP");
+        }
+        _ => {}
+    }
 }

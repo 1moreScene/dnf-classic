@@ -19,6 +19,15 @@ pub(super) const TABLE: ActionTable = ActionTable {
     combo: &[],
     dash: 8,
     death: "R_GN_DIE",
+    // 707E9D 起的职业构造字段。
+    sounds: crate::character::runtime_resources::CharacterSounds {
+        attack: "",
+        jump: "GN_JUMP",
+        back_step: "GN_BACK_STEP",
+        jump_attack: "",
+        dash_attack: "R_GN_SLIDING",
+        damage: "R_GN_DMG",
+    },
     release: [0, 0],
     forward: [0, 0],
 };
@@ -36,6 +45,7 @@ pub(super) fn launch() -> Launch {
     }
 }
 mod shooting;
+mod slide;
 pub(super) use shooting::Gunner;
 
 use super::basic::{LaunchPhase, directions};
@@ -46,7 +56,14 @@ pub(super) fn parameters(v: &mut impl FnMut(i32) -> i32) -> (i32, i32, i32, f32)
     (v(0), v(3), v(2), 1. + v(1) as f32 * 0.01)
 }
 /// 70DB95..70DBD1 只在入口采样一次前方向。
-pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
+pub(super) fn start(r: &mut CharacterRuntime, female: bool) -> Result<LaunchPhase> {
+    // 70DA8A 和 71EB01..71EB3C，播放门先于前移标志检查。
+    r.resources.play(if female {
+        "R_FG_MROSE"
+    } else {
+        "R_GN_JACKSPIKE"
+    });
+    r.resources.sound_at_frame(1, "JACKSPIKE_SWING");
     let forward = r.controlling && r.resources.input_directions[0] == r.resources.facing;
     directions(r, [r.resources.facing, MovementDirection::Stopped])?;
     Ok(if forward {

@@ -66,7 +66,7 @@ impl DamageRuntime {
         })
     }
     /// 原 92B830(0) 每次抽取分别查询系统毫秒时钟；自动化可注入固定时钟。
-    fn random_value(&mut self) -> u32 {
+    pub(super) fn random_value(&mut self) -> u32 {
         next_time_random(None, &mut self.random.borrow_mut(), &mut self.clock)
     }
     /// 原 43F720 → BC7400，两个整数端点先写 f32，再按 999 插值并截断。
@@ -159,6 +159,8 @@ impl CharacterRuntime {
         let Some(down) = living_character_reaction(attack, airborne)? else {
             return Ok(());
         };
+        // 4C1E2B..4C1E82，初始活动角色有有效受击反应时播放 +504。
+        self.resources.play(self.resources.sounds.damage);
         let direction = direction as i32;
         let (state, arguments) = if down {
             let mut kind = 1;
@@ -445,6 +447,14 @@ impl CharacterRuntime {
                 _ => None,
             };
             if landed {
+                // 4CAA12..4CAA67 只在非恢复阶段按重量播放着地声。
+                if self.action.damage_phase != DamagePhase::Recovery {
+                    self.resources.play(match self.resources.attributes.weight {
+                        ..=60000 => "DOWN_LIGHT",
+                        60001..=100000 => "DOWN_MIDDLE",
+                        _ => "DOWN_HEAVY",
+                    });
+                }
                 self.resources
                     .outputs
                     .push(super::runtime_resources::ActionOutput::DamageLanding(

@@ -63,7 +63,7 @@ pub fn add_rest(
 pub struct AppearanceMotion {
     pub caption_height: i32,
     pub layers: Vec<String>,
-    body_layer: usize,
+    pub(crate) body_layer: usize,
 }
 impl AppearanceMotion {
     /// 主体碰撞由 CHR 动画持有，只给装备层安装附加碰撞。
@@ -165,12 +165,8 @@ impl AppearanceMotion {
             frame.scale == [1.0; 2] && frame.rotation == 0.0 && frame.flip == 0,
             "transformed rest caption bounds require investigation"
         );
-        let (image, number) = frame
-            .image
-            .as_ref()
-            .context("rest body first image missing")?;
-        let sprite = assets.sprite(image, *number)?;
-        let height = -(frame.position[1] + sprite.trim[1]);
+        ensure!(frame.image.is_some(), "rest body first image missing");
+        let height = frame.bounds(assets, 1.)?.top;
         let mut layers = vec![(0, timing_path.clone(), skin_config.variation)];
         for item in &character.appearance {
             if item.slot == 8 {

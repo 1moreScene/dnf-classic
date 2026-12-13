@@ -289,6 +289,47 @@ fn samples(audio: &mut AudioProcessor, n: usize) -> Result<Vec<[f32; 2]>> {
     Ok(data)
 }
 
+/// 选图各阶段的声音使用实际音频清单、界面命令和混音器，各自必须产生非静音的立体声。
+#[test]
+fn dungeon_selection_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    for tag in [
+        "MAP_COUNTDOWN",
+        "MAP_SELECT",
+        "CLICK_BUTTON2",
+        "MAP_DISAPPEAR",
+    ] {
+        scene.play(tag);
+        audio.apply(scene.drain().pop().unwrap())?;
+        assert_eq!(audio.voices.len(), 1, "{tag}");
+        let len = audio.voices[0].pcm.len();
+        let data = samples(&mut audio, len + 1)?;
+        assert!(data.iter().any(|[l, r]| l == r && l.abs() > 0.01), "{tag}");
+        assert!(audio.voices.is_empty(), "{tag}");
+    }
+    Ok(())
+}
+
+/// 对战斗清单的每个入口执行实际对象组播放和混音，组内可包含多条样本或延迟请求。
+#[test]
+fn combat_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    audio.random = AudioRandom(1);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root().join("combat-audio.json"))?)?;
+    let owner = Group::Object(1, -1);
+    let tags: Vec<String> = serde_json::from_value(manifest["roots"].clone())?;
+    assert!(!tags.is_empty());
+    for tag in tags {
+        audio.play(&tag, owner, None)?;
+        let data = samples(&mut audio, RATE as usize)?;
+        assert!(data.iter().flatten().any(|v| v.abs() > 0.001), "{tag}");
+        audio.stop(owner);
+    }
+    Ok(())
+}
+
 /// 标准控件触发音和背景流可以同时存在，静音音乐期间保留原流位置。
 #[test]
 fn independent_volume_and_continuity() -> Result<()> {
@@ -571,13 +612,19 @@ fn silent_device() -> Result<()> {
         },
         &mut assets,
     )?;
-    for music in [false, true] {
+    for tag in [
+        "CLICK_BUTTON2",
+        "MAP_SELECT",
+        "MAP_DISAPPEAR",
+        "MAP_COUNTDOWN",
+        "M_CHARACTER_SELECT",
+    ] {
         let mut output = Output::open(root())?;
         device::SIGNAL.store(false, Ordering::Relaxed);
-        if music {
-            scene.audio.stage = vec!["M_CHARACTER_SELECT".into()];
+        if tag == "M_CHARACTER_SELECT" {
+            scene.audio.stage = vec![tag.into()];
         } else {
-            scene.audio.play("CLICK_BUTTON2");
+            scene.audio.play(tag);
         }
         output.submit(&mut scene);
         assert!(scene.audio.drain().is_empty());
@@ -588,7 +635,7 @@ fn silent_device() -> Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         drop(output);
-        assert!(device::SIGNAL.load(Ordering::Relaxed), "music={music}");
+        assert!(device::SIGNAL.load(Ordering::Relaxed), "{tag}");
     }
     Ok(())
 }

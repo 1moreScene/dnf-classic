@@ -13,6 +13,7 @@ use std::{
 
 pub type Channel = StreamOwned<ServerConnection, Socket>;
 pub type Relay = StreamOwned<ServerConnection, TcpStream>;
+pub const CHANNEL_IDLE: Duration = Duration::from_secs(120);
 
 /// 开发文件只能新建，拒绝覆盖、自动修复或替换已有信任材料。
 fn create(path: &std::path::Path, data: &[u8]) -> Result<()> {
@@ -94,7 +95,7 @@ impl Socket {
     /// 登录成功后恢复原频道空闲超时。
     pub fn authenticated(&mut self) -> Result<()> {
         self.deadline = None;
-        self.tcp.set_read_timeout(Some(Duration::from_secs(120)))?;
+        self.tcp.set_read_timeout(Some(CHANNEL_IDLE))?;
         Ok(())
     }
 }

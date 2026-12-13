@@ -1,0 +1,639 @@
+//! 频道组队注册表。调用者持有 Store 锁，身份、座位、选图和加载进度在锁内一起提交。
+use crate::{
+    Session,
+    town_presence::{Outbox, TownPresence, notification},
+};
+use anyhow::{Context, Result, ensure};
+use dnf_game::dungeon::LoadingValues;
+use dnf_protocol::{
+    self as wire, Frame,
+    party::*,
+    peer_network::{PARTY_IPINFO, PeerAddress},
+    town::{self, AreaState},
+};
+use std::{collections::BTreeMap, time::Instant};
+
+struct Member {
+    account: i64,
+    character: i64,
+    level: u8,
+    stamina: u8,
+    area: AreaState,
+    private: bool,
+    identity: Frame,
+    detail: Frame,
+    expected: Option<LoadingValues>,
+    address: Option<PeerAddress>,
+    out: Outbox,
+    party: Option<u16>,
+    solo_observers: Option<std::collections::BTreeSet<u16>>,
+}
+
+struct Pending {
+    expires: Instant,
+    source: Option<u16>,
+    recipient: Option<u16>,
+}
+
+pub(super) enum Run {
+    Selecting(i32),
+    Loading(BTreeMap<u16, LoadingValues>),
+    Ready,
+}
+
+#[derive(Default)]
+pub(super) struct PartyRegistry {
+    online: BTreeMap<u16, Member>,
+    parties: BTreeMap<u16, Party>,
+    // 保留原命令字节。CitrisCompat 在通知 9 中移除了自定名，不把私有文本串到容量字段。
+    names: BTreeMap<u16, Vec<u8>>,
+    invitations: BTreeMap<(u16, u16), Pending>,
+    runs: BTreeMap<u16, Run>,
+    next_id: u16,
+}
+
+impl PartyRegistry {
+    /// 登记选角后的会话。换区不更换队伍、邀请或推送队列。
+    pub fn enter(&mut self, session: &Session, area: &AreaState, private: bool) -> Result<()> {
+        let id = session.actor_id;
+        if let Some(m) = self.online.get_mut(&id) {
+            m.area = area.clone();
+            m.private = private;
+            return Ok(());
+        }
+        let row = session
+            .selected
+            .as_ref()
+            .context("missing selected actor")?;
+        let data = session
+            .loading_data
+            .as_ref()
+            .context("missing player snapshot")?;
+        let details = data.local_details().context("missing player details")?;
+        let out = session.outbox.clone().context("missing channel queue")?;
+        let stamina = details.stats.raw[82];
+        let mut address = session.address.clone();
+        if let Some(a) = &mut address {
+            a.stamina = stamina;
+        }
+        self.online.insert(
+            id,
+            Member {
+                account: session.account.context("missing account")?,
+                character: row.id,
+                area: area.clone(),
+                private,
+                level: row.character.level,
+                stamina,
+                address,
+                identity: session.town_identity.clone().context("missing identity")?,
+                detail: notification(wire::USERINFO, details.body()?),
+                expected: LoadingValues::from_player(data).ok(),
+                out,
+                party: None,
+                solo_observers: None,
+            },
+        );
+        for party in self.parties.values() {
+            self.publish(*party, 0, Some(id))?;
+            if self.runs.contains_key(&party.id) {
+                self.online[&id].out.queue(&Self::activity(*party, 1));
+            }
+        }
+        Ok(())
+    }
+
+    /// 移动和选图取消使用同一份最后确认的坐标。
+    pub fn moved(&mut self, area: &AreaState) {
+        if let Some(m) = self.online.get_mut(&area.actor_id) {
+            m.area.clone_from(area);
+        }
+    }
+
+    /// 已下发成长资料才可成为本次进图的校验依据。
+    pub fn refresh(&mut self, session: &Session) -> Result<()> {
+        let Some(member) = self.online.get_mut(&session.actor_id) else {
+            return Ok(());
+        };
+        let data = session
+            .loading_data
+            .as_ref()
+            .context("missing player data")?;
+        let details = data.local_details().context("missing character details")?;
+        member.identity = session.town_identity.clone().context("missing identity")?;
+        member.detail = notification(wire::USERINFO, details.body()?);
+        member.level = session
+            .selected
+            .as_ref()
+            .context("missing selected row")?
+            .character
+            .level;
+        member.stamina = details.stats.raw[82];
+        member.expected = LoadingValues::from_player(data).ok();
+        if let Some(id) = member.party {
+            self.publish(self.parties[&id], 2, None)?;
+        }
+        Ok(())
+    }
+
+    /// 快捷栏交换不改变队伍名册，仅刷新本人的下一次进图校验值。
+    pub fn slots_changed(&mut self, actor: u16, data: &wire::player::PlayerData) {
+        if let Some(member) = self.online.get_mut(&actor) {
+            member.expected = LoadingValues::from_player(data).ok();
+        }
+    }
+
+    /// 以连接最近一次已经验证的 SET_IP 刷新本队地址表。
+    pub fn address(&mut self, actor: u16, mut address: PeerAddress) -> Result<()> {
+        if let Some(m) = self.online.get_mut(&actor) {
+            address.stamina = m.stamina;
+            m.address = Some(address);
+            if let Some(id) = m.party {
+                self.network(self.parties[&id])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 单人选图保留现有街道生命周期。记住仍在等邀请的观察者，返回时恢复其视野或跨区状态。
+    pub fn solo(&mut self, actor: u16, busy: bool) {
+        self.expire_invitations();
+        let Some(member) = self.online.get_mut(&actor) else {
+            return;
+        };
+        if busy {
+            member.solo_observers = Some(
+                self.invitations
+                    .keys()
+                    .filter_map(|&(from, to)| (from == actor).then_some(to))
+                    .collect(),
+            );
+            let activity = notification(town::USER_STATE, town::user_state_body(actor, 1));
+            for &id in self.online[&actor].solo_observers.iter().flatten() {
+                self.online[&id].out.queue(&activity);
+            }
+            self.forget(actor);
+        } else if let Some(observers) = member.solo_observers.take() {
+            let from = &self.online[&actor];
+            for id in observers {
+                let to = &self.online[&id];
+                to.out.queue(&crate::town_presence::user_state(actor));
+                if !from.private
+                    && !to.private
+                    && self.run(id).is_none()
+                    && (from.area.town, from.area.area) == (to.area.town, to.area.area)
+                {
+                    to.out.queue_area(&from.identity);
+                    to.out
+                        .queue_area(&notification(town::USER_AREA, from.area.body()));
+                }
+            }
+        }
+    }
+
+    /// 根据连接而非请求正文取得成员所在队伍。
+    pub fn find(&self, actor: u16) -> Option<Party> {
+        self.parties.get(&self.online.get(&actor)?.party?).copied()
+    }
+    /// 已选图、加载或进入房间时，所有队员共用同一状态。
+    pub fn run(&self, actor: u16) -> Option<&Run> {
+        self.runs.get(&self.online.get(&actor)?.party?)
+    }
+    /// 参考 Snapshot 的城镇可见条件。
+    fn available(&self, actor: u16) -> bool {
+        self.online
+            .get(&actor)
+            .is_some_and(|m| m.solo_observers.is_none() && self.run(actor).is_none())
+    }
+    /// 活动状态使用 USER_STATE 的批量格式，通知不在同一区域的申请者以及后登录的观察者。
+    fn activity(p: Party, state: u8) -> Frame {
+        let mut body = vec![p.actors().count() as u8];
+        for actor in p.actors() {
+            body.extend(actor.to_le_bytes());
+            body.push(state);
+        }
+        notification(town::USER_STATE, body)
+    }
+    /// 身份只含公开的 USERINFO0。地址只发给四个席位内的成员。
+    fn network(&self, party: Party) -> Result<()> {
+        let addresses: Vec<_> = party
+            .actors()
+            .filter_map(|a| self.online[&a].address.clone())
+            .collect();
+        if !addresses.is_empty() {
+            self.broadcast(
+                party,
+                &notification(PARTY_IPINFO, PeerAddress::body(&addresses)?),
+            );
+        }
+        Ok(())
+    }
+    /// 通过已有 Outbox 通知本队，TLS 写入在各自的连接线程中执行。
+    fn broadcast(&self, party: Party, frame: &Frame) {
+        for id in party.actors() {
+            self.online[&id].out.queue(frame);
+        }
+    }
+    /// 新队与席位更新先登记身份和对等地址，再发布 Citris 版通知 9。
+    fn publish(&self, party: Party, mode: u8, target: Option<u16>) -> Result<()> {
+        let send = |frame: &Frame| {
+            if let Some(target) = target {
+                self.online[&target].out.queue(frame);
+            } else {
+                // 选择地图后仍可能回城。名册的增量必须接在原快照之后，不能中途漏掉建队或解散。
+                for m in self.online.values() {
+                    m.out.queue(frame);
+                }
+            }
+        };
+        if mode != 3 {
+            for id in party.actors() {
+                send(&self.online[&id].identity);
+            }
+        }
+        if matches!(mode, 0 | 2) && target.is_none() {
+            self.network(party)?;
+        }
+        send(&notification(PARTY_INFO, party.body(mode)));
+        Ok(())
+    }
+    /// 保留 0 和 FFFF，分配未使用的频道队伍编号。
+    fn create(&mut self, leader: u16) -> Option<Party> {
+        for _ in 1..u16::MAX {
+            self.next_id = if self.next_id >= u16::MAX - 1 {
+                1
+            } else {
+                self.next_id + 1
+            };
+            if !self.parties.contains_key(&self.next_id) {
+                return Some(Party {
+                    id: self.next_id,
+                    title: 0,
+                    capacity: 4,
+                    leader: 0,
+                    members: [Some(leader), None, None, None],
+                });
+            }
+        }
+        None
+    }
+    /// 建队或修改成员时，从一份完整的席位快照派生索引。
+    fn commit(&mut self, p: Party, mode: u8) -> Result<u8> {
+        for a in p.actors() {
+            self.online.get_mut(&a).unwrap().party = Some(p.id);
+        }
+        if let Some(previous) = self.parties.get(&p.id)
+            && (previous.leader != p.leader || previous.actors().any(|a| p.seat(a).is_none()))
+        {
+            // LeaveLocked 和 ControlMember 重建 PartyIdentity，旧对象上的双向邀请都失效。
+            self.invitations
+                .retain(|_, inv| inv.source != Some(p.id) && inv.recipient != Some(p.id));
+        }
+        // 同意其中一份邀请后，不再保留其他指向未组队角色的请求。无队发起者连续邀请多人仍可陆续入队。
+        self.invitations.retain(|&(a, b), pending| {
+            let source = self.online[&a].party;
+            let target = self.online[&b].party;
+            pending.recipient == target && !(source.is_some() && target.is_some())
+        });
+        self.parties.insert(p.id, p);
+        self.publish(p, mode, None)?;
+        Ok(0)
+    }
+    /// 申请加入任一成员时转给队长。已有队员均可邀请没有队伍的角色。
+    fn invite(&mut self, actor: u16, target: u16, coins: u32) -> u8 {
+        if actor == target || !self.available(target) {
+            return 3;
+        }
+        let source = self.find(actor);
+        let dest = self.find(target);
+        if source.is_some() && dest.is_some() {
+            return 18;
+        }
+        if let Some(p) = source.or(dest)
+            && p.actors().count() >= p.capacity.into()
+        {
+            return 4;
+        }
+        let recipient = dest.map_or(target, |p| p.host());
+        let key = (actor, recipient);
+        if self.invitations.contains_key(&key) {
+            return 18;
+        }
+        let from = &self.online[&actor];
+        let out = &self.online[&recipient].out;
+        out.queue(&from.identity);
+        out.queue(&notification(
+            REQUEST,
+            Invitation {
+                source: actor,
+                coins,
+                fatigue: crate::FATIGUE,
+                stamina: from.stamina.into(),
+            }
+            .body(),
+        ));
+        self.invitations.insert(
+            key,
+            Pending {
+                expires: Instant::now() + INVITATION_DURATION,
+                source: from.party,
+                recipient: self.online[&recipient].party,
+            },
+        );
+        0
+    }
+
+    /// 一次性消费邀请。无队角色同时邀请多人时，后续同意者可以进入刚建立的队伍。
+    fn accept(&mut self, actor: u16, source: u16) -> Result<u8> {
+        let Some(pending) = self.invitations.remove(&(source, actor)) else {
+            return Ok(19);
+        };
+        if !self.available(source) {
+            return Ok(3);
+        }
+        let from = self.find(source);
+        let to = self.find(actor);
+        if from.is_some() && to.is_some() || to.is_some() && pending.recipient.is_none() {
+            return Ok(18);
+        }
+        if pending.source.is_some() && pending.source != self.online[&source].party
+            || pending.recipient != self.online[&actor].party
+            || to.is_some_and(|p| p.host() != actor)
+        {
+            return Ok(19);
+        }
+        let existing = from.or(to);
+        let Some(mut p) = existing.or_else(|| self.create(source)) else {
+            return Ok(4);
+        };
+        if p.actors().count() >= usize::from(p.capacity) {
+            return Ok(4);
+        }
+        let Some(seat) = p.members.iter_mut().find(|a| a.is_none()) else {
+            return Ok(4);
+        };
+        *seat = Some(if to.is_some() { source } else { actor });
+        let mut body = actor.to_le_bytes().to_vec();
+        body.push(0);
+        body.extend(u32::from(source).to_le_bytes());
+        self.online[&source]
+            .out
+            .queue(&notification(ACCEPTED, body));
+        self.commit(p, if existing.is_some() { 2 } else { 0 })
+    }
+
+    /// 退队、断开、返回选角和替换队长时清除依赖旧角色或旧队长的请求。
+    fn forget(&mut self, actor: u16) {
+        self.invitations
+            .retain(|&(a, b), _| a != actor && b != actor);
+    }
+    /// 不重排余下席位。队长离开时选择第一个有人座位，最后一人离开才销毁。
+    fn leave(&mut self, actor: u16) -> Result<u8> {
+        self.forget(actor);
+        let Some(mut p) = self.find(actor) else {
+            return Ok(19);
+        };
+        let seat = p.seat(actor).context("missing party seat")?;
+        p.members[usize::from(seat)] = None;
+        self.online.get_mut(&actor).unwrap().party = None;
+        if let Some(first) = p.members.iter().position(Option::is_some) {
+            if seat == p.leader {
+                p.leader = first as u8;
+            }
+            self.commit(p, 2)
+        } else {
+            self.parties.remove(&p.id);
+            self.names.remove(&p.id);
+            self.runs.remove(&p.id);
+            self.publish(p, 3, None)?;
+            Ok(0)
+        }
+    }
+    /// 同一次组队操作用同一个截止时刻，已经超时的请求不再产生选图状态通知。
+    fn expire_invitations(&mut self) {
+        let now = Instant::now();
+        self.invitations.retain(|_, p| p.expires > now);
+    }
+
+    /// 只有认证角色可发起组队操作，选图和加载期间冻结四席名单。
+    pub fn command(&mut self, actor: u16, cmd: Command) -> Result<u8> {
+        self.expire_invitations();
+        if !self.available(actor) {
+            return Ok(19);
+        }
+        match cmd {
+            Command::Invite(target, coins) => Ok(self.invite(actor, target, coins)),
+            Command::Accept(source) => self.accept(actor, source),
+            Command::Leave => self.leave(actor),
+            Command::SetInfo(title, name, capacity) => {
+                if title > 6 || !(1..=4).contains(&capacity) {
+                    return Ok(19);
+                }
+                let old = self.find(actor);
+                let Some(mut p) = old.or_else(|| self.create(actor)) else {
+                    return Ok(4);
+                };
+                if p.host() != actor {
+                    return Ok(19);
+                }
+                if p.actors().count() > usize::from(capacity) {
+                    return Ok(4);
+                }
+                p.capacity = capacity;
+                p.title = title;
+                if name.is_empty() {
+                    self.names.remove(&p.id);
+                } else {
+                    self.names.insert(p.id, name);
+                }
+                self.commit(p, u8::from(old.is_some()))
+            }
+            Command::Kick(seat) | Command::ChangeHost(seat) => {
+                let Some(mut p) = self.find(actor) else {
+                    return Ok(19);
+                };
+                if p.host() != actor {
+                    return Ok(8);
+                }
+                let Some(&Some(target)) = p.members.get(usize::from(seat)) else {
+                    return Ok(4);
+                };
+                if target == actor {
+                    return Ok(18);
+                }
+                if matches!(cmd, Command::Kick(_)) {
+                    self.broadcast(p, &notification(WALKOUT, vec![seat, 0]));
+                    self.leave(target)
+                } else {
+                    self.broadcast(p, &notification(HOST_INFO, vec![seat]));
+                    p.leader = seat;
+                    self.commit(p, 2)
+                }
+            }
+        }
+    }
+}
+
+impl PartyRegistry {
+    /// 对同一份四席快照核对账号、租约、公开区域和最低等级，再给所有成员提交选图。
+    pub fn begin(
+        &mut self,
+        actor: u16,
+        party: Party,
+        world: i32,
+        minimum: i32,
+        leases: &std::collections::BTreeSet<i64>,
+        town: &mut TownPresence,
+    ) -> Result<u8> {
+        if party.host() != actor {
+            return Ok(8);
+        }
+        let area = &self.online[&actor].area;
+        let mut accounts = std::collections::BTreeSet::new();
+        for a in party.actors() {
+            let m = &self.online[&a];
+            if !self.available(a)
+                || m.private
+                || !leases.contains(&m.character)
+                || (m.area.town, m.area.area) != (area.town, area.area)
+                || !accounts.insert(m.account)
+                || m.expected.is_none()
+            {
+                return Ok(14);
+            }
+            if i32::from(m.level) < minimum {
+                return Ok(0x15);
+            }
+        }
+        for a in party.actors() {
+            self.forget(a);
+            town.enter_dungeon(a);
+        }
+        self.runs.insert(party.id, Run::Selecting(world));
+        let activity = Self::activity(party, 1);
+        for member in self.online.values() {
+            member.out.queue(&activity);
+        }
+        for a in party.actors() {
+            self.broadcast(party, &self.online[&a].detail);
+        }
+        self.broadcast(party, &notification(HOST_INFO, vec![party.leader]));
+        // 42991B 的普通模式未启用地狱资格检查，没有不符合条件的成员。
+        self.broadcast(
+            party,
+            &notification(town::WORLD_MAP_NOTIFICATION, vec![0; 6]),
+        );
+        Ok(0)
+    }
+    /// 选图返回恢复原位置和活动状态。重发 23 时先恢复身份，避免移动使已移除对象复活。
+    pub fn cancel(&mut self, party: Party, town: &mut TownPresence) -> Result<()> {
+        if !matches!(self.runs.get(&party.id), Some(Run::Selecting(_))) {
+            return Ok(());
+        }
+        self.runs.remove(&party.id);
+        let restored = Self::activity(party, 0);
+        for member in self.online.values() {
+            member.out.queue(&restored);
+        }
+        for a in party.actors() {
+            let m = &self.online[&a];
+            let mut frames = Vec::new();
+            town.enter(&m.area, &m.identity, m.private, &mut frames, &m.out)?;
+            for f in frames {
+                m.out.queue(&f);
+            }
+        }
+        Ok(())
+    }
+    /// 全员共用同一份 DGN 最低等级检查。
+    pub fn lowest(&self, party: Party) -> u8 {
+        party
+            .actors()
+            .map(|a| self.online[&a].level)
+            .min()
+            .expect("party leader")
+    }
+    /// 只抽取一次房间，地图和种子随通知 28、29 原样分发。
+    pub fn load(&mut self, party: Party, frames: &[Frame]) -> Result<()> {
+        let mut pending = BTreeMap::new();
+        for a in party.actors() {
+            pending.insert(
+                a,
+                self.online[&a]
+                    .expected
+                    .context("missing party loading values")?,
+            );
+        }
+        self.runs.insert(party.id, Run::Loading(pending));
+        for frame in frames {
+            self.broadcast(party, frame);
+        }
+        Ok(())
+    }
+    /// 只接受本连接的一次有效加载值。最后一人确认或离线后解除加载等待。
+    pub fn finish(&mut self, actor: u16, body: &[u8]) -> Result<()> {
+        let party = self.find(actor).context("missing party")?;
+        let Some(Run::Loading(pending)) = self.runs.get_mut(&party.id) else {
+            anyhow::bail!("unexpected FINISH_LOADING")
+        };
+        let command = wire::dungeon::FinishLoading::parse(body)?;
+        ensure!(
+            pending
+                .get(&actor)
+                .is_some_and(|expected| expected.matches(&command)),
+            "invalid party loading values"
+        );
+        pending.remove(&actor);
+        self.release(party)
+    }
+    /// 只有从 Loading 到 Ready 的一次转换会产生 30。
+    fn release(&mut self, party: Party) -> Result<()> {
+        if matches!(self.runs.get(&party.id),Some(Run::Loading(p)) if p.is_empty()) {
+            self.runs.insert(party.id, Run::Ready);
+            self.broadcast(party, &wire::dungeon::Notification::FinishLoading.frame()?);
+        }
+        Ok(())
+    }
+    /// 断线与返回选角先移除待确认席位，再发布新队长及加载结果。
+    pub fn disconnect(&mut self, actor: u16, town: &mut TownPresence) -> Result<()> {
+        let was_member = self.find(actor).is_some();
+        if let Some(party) = self.find(actor) {
+            if let Some(Run::Loading(pending)) = self.runs.get_mut(&party.id) {
+                pending.remove(&actor);
+            }
+            self.leave(actor)?;
+            if let Some(&remaining) = self.parties.get(&party.id) {
+                // 先摘除离线席位，取消选图时只恢复留在频道里的角色。
+                self.cancel(remaining, town)?;
+                self.release(remaining)?;
+            }
+        }
+        if let Some(m) = self.online.get(&actor) {
+            // 同街道由 TownPresence.leave 发送。其他区域也可能持有本角色的频道名册或待答复请求。
+            let gone = notification(town::CITRIS_NOTIFICATION_6, actor.to_le_bytes().to_vec());
+            for (&id, peer) in &self.online {
+                let same_area = !m.private
+                    && !peer.private
+                    && (m.area.town, m.area.area) == (peer.area.town, peer.area.area);
+                if id != actor
+                    && (!same_area || !town.contains(actor) || !town.contains(id))
+                    && (was_member
+                        || self.invitations.contains_key(&(actor, id))
+                        || m.solo_observers
+                            .as_ref()
+                            .is_some_and(|ids| ids.contains(&id)))
+                {
+                    peer.out.queue(&gone);
+                }
+            }
+        }
+        self.forget(actor);
+        self.online.remove(&actor);
+        for peer in self.online.values_mut() {
+            if let Some(ids) = &mut peer.solo_observers {
+                ids.remove(&actor);
+            }
+        }
+        Ok(())
+    }
+}

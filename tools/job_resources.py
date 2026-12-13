@@ -1,4 +1,5 @@
 """读取六职业的默认装备分组与实际动作引用，仅打包新增 IMG。"""
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -67,6 +68,11 @@ def dependencies(pvf):
                    'priest/effect/animation/antiairupper/front','priest/effect/animation/antiairupper/back']:
         animation('character/'+effect+'.ani')
     animation('passiveobject/character/gunner/animation/bulletpistol.ani')
+    # 4C23DC、4C243D 指定的霸体受击主体与粒子，继续按 PTL 自身目录解析。
+    animation('common/commoneffect/animation/superarmordamage.ani')
+    particle='common/commoneffect/particle/superarmor_damage_particle.ptl'
+    for path in re.findall(rb'`([^`]+\.ani)`\s+-1',read(particle),re.I):
+        animation(posixpath.normpath(posixpath.join(posixpath.dirname(particle),path.decode('ascii'))))
     for size in ('small','large'):
         animation(f'common/hiteffect/animation/knock{size}.ani')
         read(f'common/commoneffect/particle/dustdown{size}.ptl')
@@ -78,7 +84,9 @@ def dependencies(pvf):
     animation('common/hiteffect/animation/splashbloodlarge.ani')
     for direction in ('up','down','jump'):
         animation(f'character/gunner/effect/animation/shooteffect/{direction}pistol.ani',(0,4))
-    for name in ('updefault','downdefault'):
+    for index in (1,2):
+        animation(f'character/gunner/effect/animation/dashattackdust{index}.ani')
+    for name in ('updefault','downdefault','collisionfloor','collisionwall'):
         animation(f'character/gunner/effect/animation/hiteffect/{name}.ani')
     return images,list(scripts.values())
 

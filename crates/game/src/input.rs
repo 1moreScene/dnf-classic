@@ -33,6 +33,25 @@ impl Default for KeyboardState {
     }
 }
 impl KeyboardState {
+    /// 平台按键经原编号表换成扫描码，失焦期间忽略按下，松开始终有效。
+    pub fn set_key(&mut self, index: i32, down: bool) {
+        let Some(&scan) = KEYBOARD_SCAN_CODES.get(index as usize) else {
+            return;
+        };
+        if down && self.window_active {
+            self.current_scan_codes.insert(scan);
+        } else {
+            self.current_scan_codes.remove(&scan);
+        }
+    }
+    /// 窗口失焦同时清理按住与上帧状态，重新聚焦不补发丢失的按键。
+    pub fn focus(&mut self, focused: bool) {
+        self.window_active = focused;
+        if !focused {
+            self.current_scan_codes.clear();
+            self.previous_scan_codes.clear();
+        }
+    }
     /// 原 BCE810 按当前扫描码状态求按住结果；Rust 边界对负内部编号返回无输入。
     pub fn down(&self, index: i32) -> bool {
         self.enabled

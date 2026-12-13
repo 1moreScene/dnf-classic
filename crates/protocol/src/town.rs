@@ -1,4 +1,4 @@
-//! Citris 选角后的城镇字段和位置通知；只承载当前场景入场，不伪造组队和战斗状态。
+//! Citris 选角后的城镇入场、区域成员和位置通知。
 use crate::Reader;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,9 @@ pub const SET_USER_AREA: u16 = 38;
 pub const WORLD_MAP_NOTIFICATION: u16 = 27;
 
 pub const SET_USER_POSITION: u16 = 37;
+pub const USER_STATE: u16 = 3;
+/// TownPresence.LeaveLocked 无目的地、无活动编号时发送两字节 ActorId。
+pub const CITRIS_NOTIFICATION_6: u16 = 6;
 pub const USER_MOVE: u16 = 22;
 pub const USER_AREA: u16 = 23;
 pub const AREA_USERS: u16 = 24;
@@ -123,6 +126,26 @@ pub struct AreaState {
     pub direction: u8,
 }
 impl AreaState {
+    /// 23 和 24 共享同一组坐标、方向和显示状态，24 将城镇和区域提至表头。
+    fn write_location(&self, out: &mut Vec<u8>) {
+        for value in self.position {
+            out.extend(value.to_le_bytes());
+        }
+        out.extend([self.direction, 3]);
+    }
+    /// 完整消费一行，拒绝当前服务未实现的显示状态。
+    fn read_location(actor_id: u16, town: u8, area: u8, r: &mut Reader<'_>) -> Result<Self> {
+        ensure!(actor_id != 0, "empty town actor");
+        let state = Self {
+            actor_id,
+            town,
+            area,
+            position: [r.u16()?, r.u16()?],
+            direction: r.u8()?,
+        };
+        ensure!(r.u8()? == 3, "unsupported area presence state");
+        Ok(state)
+    }
     /// SET_USER_AREA 不含角色编号与末尾的显示状态，方向紧随坐标。
     pub fn request_body(&self) -> Vec<u8> {
         let mut body = vec![self.town, self.area];
@@ -148,24 +171,79 @@ impl AreaState {
         let mut body = Vec::new();
         body.extend(self.actor_id.to_le_bytes());
         body.extend([self.town, self.area]);
-        for p in self.position {
-            body.extend(p.to_le_bytes());
-        }
-        body.extend([self.direction, 3]);
+        self.write_location(&mut body);
         body
     }
     /// 校验完整 USER_AREA，包括末尾显示状态和精确长度。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
-        let result = Self {
-            actor_id: r.u16()?,
-            town: r.u8()?,
-            area: r.u8()?,
-            position: [r.u16()?, r.u16()?],
-            direction: r.u8()?,
-        };
-        ensure!(r.u8()? == 3, "unsupported area presence state");
+        let result = Self::read_location(r.u16()?, r.u8()?, r.u8()?, &mut r)?;
         r.finish()?;
         Ok(result)
     }
+}
+
+/// TownPresence.Enter 先写本人，再按 ActorId 写同区域角色。
+pub fn area_users_body(owner: &AreaState, peers: &[&AreaState]) -> Result<Vec<u8>> {
+    let mut body = vec![owner.town, owner.area];
+    body.extend(u16::try_from(peers.len() + 1)?.to_le_bytes());
+    for user in std::iter::once(owner).chain(peers.iter().copied()) {
+        ensure!(
+            (user.town, user.area) == (owner.town, owner.area),
+            "mixed area users"
+        );
+        body.extend(user.actor_id.to_le_bytes());
+        user.write_location(&mut body);
+    }
+    Ok(body)
+}
+
+/// 通知 24 必须包含唯一且与本人通知 23 完全一致的记录。完整核对后只交付远端行。
+pub fn area_users(body: &[u8], owner: &AreaState) -> Result<Vec<AreaState>> {
+    let mut r = Reader::new(body);
+    let (town, area, count) = (r.u8()?, r.u8()?, usize::from(r.u16()?));
+    ensure!(
+        (town, area) == (owner.town, owner.area),
+        "area users town differs"
+    );
+    ensure!(
+        count > 0 && body.len() == 4 + count * 8,
+        "invalid area users length"
+    );
+    let mut ids = std::collections::BTreeSet::new();
+    let mut peers = Vec::with_capacity(count - 1);
+    for _ in 0..count {
+        let row = AreaState::read_location(r.u16()?, town, area, &mut r)?;
+        ensure!(ids.insert(row.actor_id), "duplicate area actor");
+        if row.actor_id == owner.actor_id {
+            ensure!(&row == owner, "area users identity differs");
+        } else {
+            peers.push(row);
+        }
+    }
+    r.finish()?;
+    ensure!(
+        ids.contains(&owner.actor_id),
+        "area users missing local actor"
+    );
+    Ok(peers)
+}
+
+/// WorldAndPvpPackets.BuildUserState 的单人状态。
+pub fn user_state_body(actor_id: u16, activity: u8) -> Vec<u8> {
+    let mut body = vec![1];
+    body.extend(actor_id.to_le_bytes());
+    body.push(activity);
+    body
+}
+
+/// 42566A 以单字节数量读取角色编号和活动状态。
+pub fn user_states(body: &[u8]) -> Result<Vec<(u16, u8)>> {
+    let mut r = Reader::new(body);
+    let mut states = Vec::new();
+    for _ in 0..r.u8()? {
+        states.push((r.u16()?, r.u8()?));
+    }
+    r.finish()?;
+    Ok(states)
 }

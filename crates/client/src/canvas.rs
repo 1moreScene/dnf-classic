@@ -8,11 +8,93 @@ pub struct Canvas {
     pub height: usize,
     pub pixels: Vec<u32>,
     clip: Option<[i32; 4]>,
+    columns: Vec<usize>,
+}
+
+/// 按字节独立饱和加法，避免红绿蓝之间进位，保持画布最高字节为零。
+#[inline]
+fn add_rgb(pixel: &mut u32, [r, g, b]: [u8; 3]) {
+    let [blue, green, red, _] = pixel.to_le_bytes();
+    *pixel = u32::from_le_bytes([
+        blue.saturating_add(b),
+        green.saturating_add(g),
+        red.saturating_add(r),
+        0,
+    ]);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Canvas;
+    use super::{Canvas, Sprite, SpriteStyle};
+
+    /// 逐次平移绘制与一次采样的八邻域合成必须完全一致，包含镜像、画布边缘、旋转和帧裁剪。
+    #[test]
+    fn armor_outline_pixels() {
+        let sprite = Sprite {
+            width: 4,
+            height: 3,
+            trim: [2, 3],
+            canvas: [9, 8],
+            pixels: std::sync::Arc::new(
+                (0..12)
+                    .map(|n| [33, 170, 202, [0, 16, 128, 254, 255][n % 5]])
+                    .collect(),
+            ),
+            additive: Default::default(),
+        };
+        for (scale, rotation, flip) in [
+            ([1., 1.], 0., 0),
+            ([-1., 1.], 0., 0),
+            ([-1.5, 1.5], 0., 0),
+            ([0.7, 0.7], 0., 0),
+            ([1.2, 1.2], 0.35, 1),
+        ] {
+            for pos in [[0, 0], [6, 4], [10, 8]] {
+                for clip in [None, Some([3, 1, 5, 4])] {
+                    let mut expected = Canvas::new(11, 9).unwrap();
+                    let mut actual = Canvas::new(11, 9).unwrap();
+                    let style = SpriteStyle {
+                        scale,
+                        rotation,
+                        flip,
+                        effect: 2,
+                        effect_rgb: Some([255, 173, 0]),
+                        rgba: [255, 255, 255, 150],
+                    };
+                    expected.clear(0x123456);
+                    actual.clear(0x123456);
+                    actual.clip(clip);
+                    actual.sprite_outline(&sprite, pos, [-4, -4], style);
+                    for dx in -1..=1 {
+                        for dy in -1..=1 {
+                            if (dx, dy) == (0, 0) {
+                                continue;
+                            }
+                            expected.clip(clip.map(|[x, y, w, h]| [x + dx, y + dy, w, h]));
+                            expected.sprite_anchored(
+                                &sprite,
+                                [pos[0] + dx, pos[1] + dy],
+                                [-4, -4],
+                                style,
+                            );
+                        }
+                    }
+                    assert_eq!(expected.pixels, actual.pixels, "{pos:?} {style:?} {clip:?}");
+                    // 整幅裁剪使缩放路径回到逐点调色，用它核对缓存和饱和加法。
+                    let light = SpriteStyle {
+                        effect_rgb: None,
+                        rgba: [255; 4],
+                        ..style
+                    };
+                    actual.clip(None);
+                    expected.clip(Some([0, 0, 11, 9]));
+                    actual.sprite_anchored(&sprite, pos, [-4, -4], light);
+                    expected.sprite_anchored(&sprite, pos, [-4, -4], light);
+                    assert_eq!(expected.pixels, actual.pixels);
+                }
+            }
+        }
+    }
 
     #[test]
     /// 逐像素验证整数放大、奇数留边和强制缩小时，点击命中始终指向实际显示的源像素。
@@ -89,6 +171,13 @@ impl Default for SpriteStyle {
     }
 }
 
+impl SpriteStyle {
+    /// 纯加法无需每个对象分别调色或计算源 Alpha。
+    fn plain_additive(self) -> bool {
+        self.effect == 2 && self.effect_rgb.is_none() && self.rgba == [255; 4]
+    }
+}
+
 impl Canvas {
     /// 创建有界的 RGB 画布，窗口和自动化验证使用相同像素路径。
     pub fn new(width: usize, height: usize) -> Result<Self> {
@@ -101,6 +190,7 @@ impl Canvas {
             height,
             pixels: vec![0; width * height],
             clip: None,
+            columns: Vec::new(),
         })
     }
 
@@ -129,7 +219,12 @@ impl Canvas {
         if x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {
             return;
         }
-        let old = &mut self.pixels[y as usize * self.width + x as usize];
+        Self::blend_pixel(&mut self.pixels[y as usize * self.width + x as usize], rgba);
+    }
+
+    /// 行范围已经裁剪的原尺寸图像直接复用同一 Alpha 算法。
+    #[inline]
+    fn blend_pixel(old: &mut u32, rgba: [u8; 4]) {
         let a = u32::from(rgba[3]);
         if a == 0 {
             return;
@@ -193,7 +288,6 @@ impl Canvas {
             let (s, d) = (u32::from(rgba[i]), u32::from(dst[i]));
             result[i] = (match mode {
                 1 => (s * d + d * a + 127) / 255,
-                2 => (s * a + 127) / 255 + d,
                 3 => (s * (255 - s) + d * (255 - a) + 127) / 255,
                 4 => (s * (255 - d) + 127) / 255,
                 _ => s,
@@ -216,6 +310,29 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) {
+        self.draw_sprite::<false>(sprite, position, offset, style);
+    }
+
+    /// 4BC743..4BC818 八个整数平移采用相同的单色加法。一次采样后分发到相邻像素，
+    /// 省去另外七次贴图遍历、缩放和旋转计算，仍保留每个贡献的独立舍入及饱和。
+    pub(crate) fn sprite_outline(
+        &mut self,
+        sprite: &Sprite,
+        position: [i32; 2],
+        offset: [i32; 2],
+        style: SpriteStyle,
+    ) {
+        self.draw_sprite::<true>(sprite, position, offset, style);
+    }
+
+    /// 普通 ANI 与单色描边共用几何、翻转和取样规则。
+    fn draw_sprite<const OUTLINE: bool>(
+        &mut self,
+        sprite: &Sprite,
+        position: [i32; 2],
+        offset: [i32; 2],
+        style: SpriteStyle,
+    ) {
         if sprite.pixels.is_empty()
             || style.scale.contains(&0.0)
             || !style.scale.iter().all(|v| v.is_finite())
@@ -223,10 +340,21 @@ impl Canvas {
         {
             return;
         }
-        if style.scale == [1.0; 2] && style.rotation == 0.0 && style.flip == 0 {
-            self.sprite_untransformed(
+        if style.scale[0].abs() == 1.
+            && style.scale[1] == 1.
+            && style.rotation == 0.0
+            && style.flip == 0
+        {
+            self.sprite_untransformed::<OUTLINE>(
                 sprite,
-                std::array::from_fn(|i| position[i].saturating_add(offset[i])),
+                [
+                    if style.scale[0] < 0. {
+                        position[0].saturating_sub(offset[0])
+                    } else {
+                        position[0].saturating_add(offset[0])
+                    },
+                    position[1].saturating_add(offset[1]),
+                ],
                 style,
             );
             return;
@@ -262,30 +390,67 @@ impl Canvas {
                 f64::from(y) + px * sx * sin + py * sy * cos,
             )
         });
+        let margin = if OUTLINE { 1. } else { 0. };
         let left = corners
             .iter()
             .map(|p| p.0)
             .fold(f64::INFINITY, f64::min)
             .floor()
-            .max(0.0) as usize;
+            .max(-margin) as i32;
         let top = corners
             .iter()
             .map(|p| p.1)
             .fold(f64::INFINITY, f64::min)
             .floor()
-            .max(0.0) as usize;
+            .max(-margin) as i32;
         let right = corners
             .iter()
             .map(|p| p.0)
             .fold(f64::NEG_INFINITY, f64::max)
             .ceil()
-            .clamp(0.0, self.width as f64) as usize;
+            .min(self.width as f64 + margin) as i32;
         let bottom = corners
             .iter()
             .map(|p| p.1)
             .fold(f64::NEG_INFINITY, f64::max)
             .ceil()
-            .clamp(0.0, self.height as f64) as usize;
+            .min(self.height as f64 + margin) as i32;
+        // 无旋转缩放可分轴取样。一次生成横向列号，所有行共用，避免逐点求逆矩阵。
+        if angle == 0. && !flip_x && !flip_y && left < right && top < bottom {
+            self.columns.clear();
+            let mut start = left;
+            for xx in left..right {
+                let px = ((xx as f64 + 0.5 - f64::from(x)) / sx - ox - l).floor();
+                if px >= 0. && px < sprite.width as f64 {
+                    self.columns.push(px as usize);
+                } else if self.columns.is_empty() {
+                    start += 1;
+                }
+            }
+            for yy in top..bottom {
+                let py = ((yy as f64 + 0.5 - f64::from(y)) / sy - oy - t).floor();
+                if py < 0. || py >= sprite.height as f64 {
+                    continue;
+                }
+                let row = py as usize * sprite.width;
+                if !OUTLINE && style.plain_additive() && self.clip.is_none() {
+                    let source = sprite.additive_pixels();
+                    let dst = yy as usize * self.width + start as usize;
+                    for (pixel, &column) in self.pixels[dst..dst + self.columns.len()]
+                        .iter_mut()
+                        .zip(&self.columns)
+                    {
+                        add_rgb(pixel, source[row + column]);
+                    }
+                    continue;
+                }
+                for i in 0..self.columns.len() {
+                    let source = sprite.pixels[row + self.columns[i]];
+                    self.sprite_pixel::<OUTLINE>(start + i as i32, yy, source, style);
+                }
+            }
+            return;
+        }
         for yy in top..bottom {
             for xx in left..right {
                 let (dx, dy) = (
@@ -307,27 +472,32 @@ impl Canvas {
                     continue;
                 }
                 let source = sprite.pixels[py as usize * sprite.width + px as usize];
-                let rgba = std::array::from_fn(|i| {
-                    if i < 3 && style.effect == 5 {
-                        style.effect_rgb.unwrap_or([0; 3])[i]
-                    } else {
-                        ((u32::from(source[i]) * u32::from(style.rgba[i]) + 127) / 255) as u8
-                    }
-                });
-                self.effect(xx as i32, yy as i32, rgba, style.effect);
+                self.sprite_pixel::<OUTLINE>(xx, yy, source, style);
             }
         }
     }
 
     /// 普通原尺寸图像按整数行绘制，避免每像素重复执行无需使用的矩阵逆变换。
-    fn sprite_untransformed(&mut self, sprite: &Sprite, position: [i32; 2], style: SpriteStyle) {
-        let x = i64::from(position[0]) + i64::from(sprite.trim[0]);
+    fn sprite_untransformed<const OUTLINE: bool>(
+        &mut self,
+        sprite: &Sprite,
+        position: [i32; 2],
+        style: SpriteStyle,
+    ) {
+        let mirror = style.scale[0] < 0.;
+        let x = i64::from(position[0])
+            + if mirror {
+                -i64::from(sprite.trim[0]) - sprite.width as i64
+            } else {
+                i64::from(sprite.trim[0])
+            };
         let y = i64::from(position[1]) + i64::from(sprite.trim[1]);
+        let margin = i64::from(OUTLINE);
         let mut bounds = [
-            x.max(0),
-            y.max(0),
-            (x + sprite.width as i64).min(self.width as i64),
-            (y + sprite.height as i64).min(self.height as i64),
+            x.max(-margin),
+            y.max(-margin),
+            (x + sprite.width as i64).min(self.width as i64 + margin),
+            (y + sprite.height as i64).min(self.height as i64 + margin),
         ];
         if let Some([left, top, width, height]) = self.clip {
             bounds[0] = bounds[0].max(i64::from(left));
@@ -338,28 +508,118 @@ impl Canvas {
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return;
         }
-        let tinted = style.rgba != [255; 4] || style.effect == 5;
+        if !OUTLINE && style.plain_additive() {
+            let colors = sprite.additive_pixels();
+            let len = (bounds[2] - bounds[0]) as usize;
+            let start = if mirror {
+                sprite.width - (bounds[2] - x) as usize
+            } else {
+                (bounds[0] - x) as usize
+            };
+            for yy in bounds[1]..bounds[3] {
+                let src = (yy - y) as usize * sprite.width + start;
+                let dst = yy as usize * self.width + bounds[0] as usize;
+                let input = &colors[src..src + len];
+                let output = &mut self.pixels[dst..dst + len];
+                if mirror {
+                    for (pixel, &rgb) in output.iter_mut().zip(input.iter().rev()) {
+                        add_rgb(pixel, rgb);
+                    }
+                } else {
+                    for (pixel, &rgb) in output.iter_mut().zip(input) {
+                        add_rgb(pixel, rgb);
+                    }
+                }
+            }
+            return;
+        }
         for yy in bounds[1]..bounds[3] {
             let row = (yy - y) as usize * sprite.width;
             for xx in bounds[0]..bounds[2] {
-                let source = sprite.pixels[row + (xx - x) as usize];
-                let rgba = if tinted {
-                    std::array::from_fn(|i| {
-                        if i < 3 && style.effect == 5 {
-                            style.effect_rgb.unwrap_or([0; 3])[i]
-                        } else {
-                            ((u32::from(source[i]) * u32::from(style.rgba[i]) + 127) / 255) as u8
-                        }
-                    })
-                } else {
-                    source
-                };
-                if rgba[3] == 255 && matches!(style.effect, 0 | 5) {
-                    self.pixels[yy as usize * self.width + xx as usize] =
-                        (u32::from(rgba[0]) << 16) | (u32::from(rgba[1]) << 8) | u32::from(rgba[2]);
-                } else if rgba[3] != 0 {
-                    self.effect(xx as i32, yy as i32, rgba, style.effect);
+                let sx = (xx - x) as usize;
+                let source = sprite.pixels[row + if mirror { sprite.width - 1 - sx } else { sx }];
+                if source[3] == 0 {
+                    continue;
                 }
+                if !OUTLINE && style.rgba == [255; 4] && style.effect == 0 {
+                    Self::blend_pixel(
+                        &mut self.pixels[yy as usize * self.width + xx as usize],
+                        source,
+                    );
+                } else if !OUTLINE && style.effect == 5 {
+                    let [r, g, b] = style.effect_rgb.unwrap_or_default();
+                    let alpha =
+                        ((u32::from(source[3]) * u32::from(style.rgba[3]) + 127) / 255) as u8;
+                    Self::blend_pixel(
+                        &mut self.pixels[yy as usize * self.width + xx as usize],
+                        [r, g, b, alpha],
+                    );
+                } else {
+                    self.sprite_pixel::<OUTLINE>(xx as i32, yy as i32, source, style);
+                }
+            }
+        }
+    }
+
+    /// AD5DA0 的 MONOCHROME 可以和 LINEARDODGE 同时开启，图像 Alpha 仍参与调制。
+    #[inline]
+    fn sprite_pixel<const OUTLINE: bool>(
+        &mut self,
+        x: i32,
+        y: i32,
+        source: [u8; 4],
+        style: SpriteStyle,
+    ) {
+        if source[3] == 0 {
+            return;
+        }
+        let tint = match style.effect {
+            5 => Some(style.effect_rgb.unwrap_or_default()),
+            2 => style.effect_rgb,
+            _ => None,
+        };
+        let rgba: [u8; 4] = std::array::from_fn(|i| {
+            if i < 3
+                && let Some(rgb) = tint
+            {
+                return rgb[i];
+            }
+            ((u32::from(source[i]) * u32::from(style.rgba[i]) + 127) / 255) as u8
+        });
+        if !OUTLINE && style.effect != 2 {
+            self.effect(x, y, rgba, style.effect);
+            return;
+        }
+        if let Some([l, t, w, h]) = self.clip
+            && (x < l || y < t || x >= l.saturating_add(w) || y >= t.saturating_add(h))
+        {
+            return;
+        }
+        let rgb = [0, 1, 2].map(|i| ((u32::from(rgba[i]) * u32::from(rgba[3]) + 127) / 255) as u8);
+        if !OUTLINE {
+            add_rgb(&mut self.pixels[y as usize * self.width + x as usize], rgb);
+            return;
+        }
+        // 画布内部的八邻域无需逐点裁剪。帧裁剪随描边一起平移，故在源中心检查一次。
+        if x > 0 && y > 0 && x + 1 < self.width as i32 && y + 1 < self.height as i32 {
+            let mid = y as usize * self.width + x as usize;
+            for row in [mid - self.width, mid + self.width] {
+                let dst = &mut self.pixels[row - 1..=row + 1];
+                add_rgb(&mut dst[0], rgb);
+                add_rgb(&mut dst[1], rgb);
+                add_rgb(&mut dst[2], rgb);
+            }
+            add_rgb(&mut self.pixels[mid - 1], rgb);
+            add_rgb(&mut self.pixels[mid + 1], rgb);
+            return;
+        }
+        for yy in (y - 1).max(0)..=(y + 1).min(self.height as i32 - 1) {
+            let row = yy as usize * self.width;
+            for xx in (x - 1).max(0)..=(x + 1).min(self.width as i32 - 1) {
+                if xx == x && yy == y {
+                    continue;
+                }
+                add_rgb(&mut self.pixels[row + xx as usize], rgb);
             }
         }
     }

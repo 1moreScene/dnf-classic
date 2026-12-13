@@ -1,0 +1,481 @@
+//! 正式角色与动作验证共享的主体、装备层、附加碰撞和效果渲染。
+use crate::{
+    animation::Frame,
+    appearance::AppearanceMotion,
+    assets::Assets,
+    canvas::{Canvas, SpriteStyle},
+    scene::{ControlId, Scene},
+    town::MapScene,
+};
+use anyhow::{Context, Result};
+use dnf_game::{
+    character::{
+        action_effects::{ARMOR_DAMAGE, ArmorFrame, CancelFrame},
+        action_entry::ActionMotion,
+        motion_player::BodyMotion,
+        movement::MovementDirection,
+    },
+    jobs::player::PlayerCharacter,
+};
+use dnf_protocol::Character;
+use dnf_pvf::{
+    town::Layer,
+    ui::{Control, Parameters},
+};
+use std::collections::BTreeMap;
+
+/// 绘制顺序为霸体、取消帧、当前外观。每个对象只记录一次层范围，不复制角色控件。
+pub(crate) struct BodyEffects {
+    armor: Option<ArmorFrame>,
+    cancel: Option<(Frame, CancelFrame)>,
+    layers: usize,
+    body: usize,
+}
+impl BodyEffects {
+    /// 原 AD8760 从负层遍历到主体、非负层。开启过滤时负层首帧为 LINEARDODGE
+    /// 会停止余下负层，非负层则只跳过相应的附加动画。
+    pub(crate) fn draw(
+        &self,
+        scene: &Scene,
+        first: usize,
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+    ) -> Result<()> {
+        let mirrored = scene.mirrored_animations.contains(&first);
+        let position = scene.states[first].position;
+        if let Some(armor) = self.armor {
+            let mut skip_negative = false;
+            let offset = armor.hit_offset.unwrap_or_default();
+            let at = std::array::from_fn(|k| position[k].saturating_add(offset[k]));
+            for layer in 0..self.layers {
+                let player = scene.players[first + layer]
+                    .as_ref()
+                    .context("missing armor layer")?;
+                if layer != self.body && player.clip.frames[0].effect == 2 {
+                    skip_negative |= layer < self.body;
+                    continue;
+                }
+                if layer < self.body && skip_negative {
+                    continue;
+                }
+                let raw = &player.clip.frames[player.state.frame];
+                let scaled = layer == self.body && armor.scale_delta != 0.;
+                // 绝大多数装备层无需插值，直接借用帧，避免每次描边克隆 IMG 路径。
+                let mut visual;
+                let frame = if raw.interpolate || scaled {
+                    visual = player.visual();
+                    if scaled {
+                        visual.scale = visual.scale.map(|v| v + armor.scale_delta);
+                    }
+                    &visual
+                } else {
+                    raw
+                };
+                draw_silhouette(
+                    frame,
+                    assets,
+                    canvas,
+                    at,
+                    mirrored,
+                    Silhouette::Armor(armor),
+                )?;
+            }
+        }
+        if let Some((frame, cancel)) = &self.cancel {
+            draw_silhouette(
+                frame,
+                assets,
+                canvas,
+                position,
+                mirrored,
+                Silhouette::Cancel(*cancel),
+            )?;
+        }
+        Ok(())
+    }
+}
+
+enum Silhouette {
+    Armor(ArmorFrame),
+    Cancel(CancelFrame),
+}
+
+/// AD5DA0 叠加颜色和混合模式。取消使用原帧记录，只有 AD8760 的当前主体路径设置帧裁剪。
+fn draw_silhouette(
+    frame: &Frame,
+    assets: &mut Assets,
+    canvas: &mut Canvas,
+    at: [i32; 2],
+    mirrored: bool,
+    mode: Silhouette,
+) -> Result<()> {
+    let Some((path, index)) = &frame.image else {
+        return Ok(());
+    };
+    let sprite = assets.sprite(path, *index)?;
+    let mut scale = frame.scale;
+    if mirrored {
+        scale[0] = -scale[0];
+    }
+    let (color, alpha, effect, outline) = match mode {
+        Silhouette::Armor(a) => (
+            a.color,
+            150,
+            if a.hit_offset.is_some() { 5 } else { 2 },
+            a.hit_offset.is_none(),
+        ),
+        Silhouette::Cancel(c) => ([c.brightness; 3], c.alpha, 2, false),
+    };
+    let style = SpriteStyle {
+        rgba: [255, 255, 255, alpha],
+        scale,
+        rotation: frame.rotation,
+        flip: frame.flip,
+        effect,
+        effect_rgb: Some(color),
+    };
+    let clip = frame
+        .clip
+        .filter(|_| !matches!(mode, Silhouette::Cancel(_)))
+        .map(|[x, y, w, h]| {
+            let x = if mirrored {
+                -i32::from(x) - i32::from(w)
+            } else {
+                i32::from(x)
+            };
+            canvas.intersect_clip([
+                at[0].saturating_add(x),
+                at[1].saturating_add(y.into()),
+                w.into(),
+                h.into(),
+            ])
+        });
+    if outline {
+        canvas.sprite_outline(&sprite, at, frame.position, style);
+    } else {
+        canvas.sprite_anchored(&sprite, at, frame.position, style);
+    }
+    if let Some(previous) = clip {
+        canvas.clip(previous);
+    }
+    Ok(())
+}
+
+pub(crate) struct ActorView {
+    pub character: Character,
+    appearances: BTreeMap<BodyMotion, AppearanceMotion>,
+}
+impl ActorView {
+    /// 给当前会话已拥有的角色安装动作层，不替换等级、技能和资源。
+    pub fn prepare(
+        assets: &mut Assets,
+        actor: &mut PlayerCharacter,
+        character: Character,
+    ) -> Result<Self> {
+        let mut appearances = BTreeMap::new();
+        for (key, _) in actor.runtime.resources.motions.body_motions() {
+            let tag = match key.action {
+                ActionMotion::Waiting => "[waiting motion]",
+                ActionMotion::Moving => "[move motion]",
+                ActionMotion::Sitting => "[sit motion]",
+                ActionMotion::Jump => "[jump motion]",
+                ActionMotion::JumpAttack => "[jumpattack motion]",
+                ActionMotion::Dash => "[dash motion]",
+                ActionMotion::DashAttack => "[dashattack motion]",
+                ActionMotion::NormalAttack => "[attack motion]",
+                ActionMotion::Damage1 => "[damage motion 1]",
+                ActionMotion::Damage2 => "[damage motion 2]",
+                ActionMotion::DamageDown => "[down motion]",
+                ActionMotion::Extra => "[etc motion]",
+                ActionMotion::Overturn => "[overturn motion]",
+            };
+            appearances.insert(
+                key,
+                AppearanceMotion::load_at(
+                    assets,
+                    &character,
+                    tag,
+                    matches!(key.action, ActionMotion::NormalAttack | ActionMotion::Extra)
+                        .then_some(key.index),
+                )?,
+            );
+        }
+        for (&motion, appearance) in &appearances {
+            let clips = appearance
+                .additional_layers()
+                .map(|path| assets.game_animation(path))
+                .collect::<Result<Vec<_>>>()?;
+            actor
+                .runtime
+                .resources
+                .motions
+                .install_additional_bodies(motion, clips)?;
+        }
+        let waiting = &appearances[&BodyMotion {
+            action: ActionMotion::Waiting,
+            index: 0,
+        }];
+        let height = assets
+            .animation(&waiting.layers[waiting.body_layer])?
+            .frames[0]
+            .bounds(assets, 1.)?
+            .top;
+        actor
+            .effects
+            .body
+            .prepare(assets.armor_resources()?, height);
+        Ok(Self {
+            character,
+            appearances,
+        })
+    }
+    /// 主体、装备、碰撞和职业特效都读取同一真实对象，不用独立绘制计时器制造受击动画。
+    pub fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        world: &MapScene,
+        actor: &PlayerCharacter,
+        local: bool,
+    ) -> Result<()> {
+        let character = &self.character;
+        let appearances = &self.appearances;
+        let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
+        let mirrored = actor.runtime.resources.facing == MovementDirection::Left;
+        let (motion, clock) = actor
+            .runtime
+            .resources
+            .motions
+            .current()
+            .context("actor body missing")?;
+        let appearance = appearances
+            .get(&motion)
+            .context("actor appearance missing")?;
+        let first = scene.document().controls.len();
+        appearance.add(scene, assets, character, screen, false, false)?;
+        for number in 0..appearance.layers.len() {
+            let id = ControlId(first + number);
+            scene.sync_game_animation(id, clock, mirrored, 1.)?;
+            if local && number == appearance.body_layer {
+                scene.local_body = Some((id, actor.runtime.position()));
+            }
+        }
+        let effects = &actor.effects.body;
+        let cancel = effects
+            .cancel_frame(actor.runtime.elapsed_ms())
+            .filter(|c| c.alpha != 0);
+        if effects.armor.is_some() || cancel.is_some() {
+            let cancel = if let Some(c) = cancel {
+                let previous = appearances.get(&c.motion).context("cancel body missing")?;
+                let clip = assets.animation(&previous.layers[previous.body_layer])?;
+                let mut frame = clip
+                    .frames
+                    .get(c.frame)
+                    .context("cancel frame missing")?
+                    .clone();
+                frame.scale = [c.scale; 2];
+                Some((frame, c))
+            } else {
+                None
+            };
+            scene.actor_effects.insert(
+                first,
+                BodyEffects {
+                    armor: effects.armor,
+                    cancel,
+                    layers: appearance.layers.len(),
+                    body: appearance.body_layer,
+                },
+            );
+        }
+        if let Some(light) = &effects.light {
+            let id = scene.add_control(
+                Control::new(
+                    format!(
+                        "appearance-{}-{}-armor-damage",
+                        character.slot, character.name
+                    ),
+                    screen,
+                    Parameters::Animation {
+                        path: ARMOR_DAMAGE.into(),
+                    },
+                )?,
+                assets,
+            )?;
+            scene.sync_game_animation(id, light, mirrored, 1.)?;
+        }
+        for (index, effect) in actor.objects.effects.iter().enumerate() {
+            let id = scene.add_control(
+                Control::new(
+                    format!("actor-effect-{}-{index}", character.slot),
+                    world.screen_position(effect.position, Layer::Normal),
+                    Parameters::Animation {
+                        path: effect.path.into(),
+                    },
+                )?,
+                assets,
+            )?;
+            scene.sync_game_animation(id, &effect.animation, !effect.right, 1.)?;
+        }
+        for (index, particle) in actor.particles.particles.iter().enumerate() {
+            use dnf_game::particle_scene::Visual;
+            use dnf_pvf::ui::parameters::{Image, SpriteRef};
+            let screen = world.screen_position(
+                particle
+                    .motion
+                    .position
+                    .map(dnf_game::physics::round_coordinate),
+                particle
+                    .document
+                    .layer
+                    .as_deref()
+                    .map(Layer::parse)
+                    .transpose()?
+                    .unwrap_or(Layer::Normal),
+            );
+            let params = match &particle.visual {
+                Visual::Image(path, frame) => Parameters::Image(Image {
+                    sprite: SpriteRef {
+                        path: path.clone(),
+                        frame: *frame,
+                    },
+                    effect: 0,
+                }),
+                Visual::Animation(path, _) => Parameters::Animation { path: path.clone() },
+            };
+            let id = scene.add_control(
+                Control::new(
+                    format!("action-test-particle-{}-{index}", character.slot),
+                    screen,
+                    params,
+                )?,
+                assets,
+            )?;
+            if let Visual::Animation(_, clock) = &particle.visual {
+                scene.sync_game_animation(id, clock, !particle.motion.right, 1.)?;
+            }
+            scene.set_alpha(
+                id,
+                (particle.motion.alpha.clamp(0., 1.) * 255.).round() as u8,
+            )?;
+        }
+        let mut objects = actor
+            .objects
+            .instances
+            .iter()
+            .filter(|v| !v.dead)
+            .map(|v| {
+                Ok((
+                    v,
+                    v.definition
+                        .document
+                        .layer
+                        .as_deref()
+                        .map(Layer::parse)
+                        .transpose()?
+                        .unwrap_or(Layer::Normal),
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        objects.sort_by_key(|(o, layer)| {
+            (
+                layer.draw_order(),
+                o.definition.document.layer_level.unwrap_or_default(),
+                o.position()[1],
+            )
+        });
+        for (object, layer) in objects {
+            let mut layers = object
+                .attached
+                .iter()
+                .map(|s| (s.layer, s.path.as_str(), &s.clock, false))
+                .collect::<Vec<_>>();
+            if let Some(clock) = &object.animation {
+                layers.push((0, object.animation_path(), clock, true));
+            }
+            layers.sort_by_key(|(order, _, _, _)| *order);
+            let start = scene.document().controls.len();
+            let mut primary = None;
+            for (n, (_, path, clock, main)) in layers.into_iter().enumerate() {
+                let id = scene.add_control(
+                    Control::new(
+                        format!("action-test-object-{}-{}-{n}", character.slot, object.id),
+                        world.screen_position(object.position(), layer),
+                        Parameters::Animation {
+                            path: path.to_owned(),
+                        },
+                    )?,
+                    assets,
+                )?;
+                scene.sync_game_animation(id, clock, !object.motion.right, 1.)?;
+                if main {
+                    primary = Some(id);
+                }
+            }
+            let definition = &object.definition;
+            if let Some(primary) = primary
+                && dnf_game::passive_object::visibility::transparent_on_meet_player(
+                    definition.index,
+                    definition.document.transparent,
+                )
+            {
+                let layers = start..scene.document().controls.len();
+                scene.actor_objects.insert(
+                    (character.slot, object.id),
+                    crate::map_objects::ActorObjectView {
+                        primary,
+                        layers,
+                        position: object.position(),
+                    },
+                );
+            }
+        }
+        for (index, effect) in actor.effects.following.iter().enumerate() {
+            let base = actor.runtime.position();
+            let position = std::array::from_fn(|i| base[i] + effect.offset[i]);
+            let id = scene.add_control(
+                Control::new(
+                    format!("action-test-following-{}-{index}", character.slot),
+                    world.screen_position(position, Layer::Normal),
+                    Parameters::Animation {
+                        path: assets.varied_animation(
+                            &effect.path,
+                            effect.variation,
+                            &effect.path,
+                        )?,
+                    },
+                )?,
+                assets,
+            )?;
+            scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
+        }
+        for (index, effect) in actor
+            .effects
+            .animations
+            .iter()
+            .enumerate()
+            .filter(|(_, effect)| effect.attached)
+        {
+            let id = scene.add_control(
+                Control::new(
+                    format!("action-test-effect-{}-{index}", character.slot),
+                    [
+                        screen[0]
+                            + if mirrored {
+                                -effect.offset[0]
+                            } else {
+                                effect.offset[0]
+                            },
+                        screen[1] + effect.offset[1],
+                    ],
+                    Parameters::Animation {
+                        path: effect.path.clone(),
+                    },
+                )?,
+                assets,
+            )?;
+            scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
+        }
+        Ok(())
+    }
+}

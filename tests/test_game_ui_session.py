@@ -308,7 +308,7 @@ class GameUiSession(unittest.TestCase):
         identities=self.prepare();peer=self.peer();peer.roster();peer.send(4,b"\0")
         response=peer.receive();self.assertEqual(response[:2],(1,4))
         self.assertEqual(struct.unpack_from("<I",response[2],5)[0],987654)
-        packets=peer.read_player_sync();self.assertEqual([opcode for opcode,_ in packets],[13,13,13,13,2,37,2])
+        packets=peer.read_player_sync();self.assertEqual([opcode for opcode,_ in packets],[13,13,13,13,2,37,2,19])
         inventory=packets[0][1];self.assertEqual(struct.unpack_from("<H",inventory,1)[0],4)
         self.assertEqual(struct.unpack_from("<HIIBHBIBH",inventory,3)[0:3],(0,0,1234567))
         progress=struct.unpack("<BIIIHII",packets[5][1]);self.assertEqual(progress,(1,500,0,0,9,17,0))

@@ -1,15 +1,11 @@
 //! 基础动作的独立本地验证入口；直接驱动实际角色，不改变正式城镇的可用动作。
 use crate::{
-    appearance::AppearanceMotion, assets::Assets, canvas::Canvas, font::Font, scene::Scene,
-    town::TownScene, window::Controller,
+    assets::Assets, canvas::Canvas, font::Font, scene::Scene, town::TownScene, window::Controller,
 };
 use anyhow::{Context, Result, bail};
 use dnf_game::{
-    character::{
-        action_entry::ActionMotion, input::CharacterInputBindings, motion_player::BodyMotion,
-        movement::MovementDirection,
-    },
-    input::{BindingInputContext, KEYBOARD_SCAN_CODES, keyboard_index},
+    character::{input::CharacterInputBindings, movement::MovementDirection},
+    input::{BindingInputContext, keyboard_index},
     jobs::player::PlayerCharacter,
 };
 use dnf_protocol::Character;
@@ -20,11 +16,7 @@ use dnf_pvf::{
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
-/// 每个测试角色持有自己职业的 CHR、装备和附加帧，不能按另一个角色的动作编号借用外观。
-pub(crate) struct TestAppearance {
-    pub character: Character,
-    appearances: BTreeMap<BodyMotion, AppearanceMotion>,
-}
+pub(crate) use crate::actor_view::ActorView as TestAppearance;
 impl TestAppearance {
     /// 创建、重置、双方受击全部复用相同的主体与装备碰撞安装过程。
     fn load(
@@ -45,52 +37,8 @@ impl TestAppearance {
             pvp_grade: 0,
             appearance: dnf_protocol::default_appearance(job)?,
         };
-        let mut appearances = BTreeMap::new();
-        for (key, _) in actor.runtime.resources.motions.body_motions() {
-            let tag = match key.action {
-                ActionMotion::Waiting => "[waiting motion]",
-                ActionMotion::Moving => "[move motion]",
-                ActionMotion::Sitting => "[sit motion]",
-                ActionMotion::Jump => "[jump motion]",
-                ActionMotion::JumpAttack => "[jumpattack motion]",
-                ActionMotion::Dash => "[dash motion]",
-                ActionMotion::DashAttack => "[dashattack motion]",
-                ActionMotion::NormalAttack => "[attack motion]",
-                ActionMotion::Damage1 => "[damage motion 1]",
-                ActionMotion::Damage2 => "[damage motion 2]",
-                ActionMotion::DamageDown => "[down motion]",
-                ActionMotion::Extra => "[etc motion]",
-                ActionMotion::Overturn => "[overturn motion]",
-            };
-            appearances.insert(
-                key,
-                AppearanceMotion::load_at(
-                    assets,
-                    &character,
-                    tag,
-                    matches!(key.action, ActionMotion::NormalAttack | ActionMotion::Extra)
-                        .then_some(key.index),
-                )?,
-            );
-        }
-        for (&motion, appearance) in &appearances {
-            let clips = appearance
-                .additional_layers()
-                .map(|path| assets.game_animation(path))
-                .collect::<Result<Vec<_>>>()?;
-            actor
-                .runtime
-                .resources
-                .motions
-                .install_additional_bodies(motion, clips)?;
-        }
-        Ok((
-            actor,
-            Self {
-                character,
-                appearances,
-            },
-        ))
+        let view = Self::prepare(assets, &mut actor, character)?;
+        Ok((actor, view))
     }
 }
 pub struct ActionTest {
@@ -176,6 +124,7 @@ impl ActionTest {
             "attack_state":self.actor.attack_state_code(),"jump_attack_count":base.action.jump_attack_count,"mp":self.actor.usage.mp.value,
             "hp":base.hp.value,"maximum_hp":base.attributes.integer("[hp max]").expect("initialized HP attribute"),"dead":base.hp.dead,
             "z_cooling":base.skills.skills[&self.actor.z_skill()].is_in_cool_time(base.resources.now_ms),"z_cool_end":base.skills.skills[&self.actor.z_skill()].cool_time_end_ms,
+            "world_effects":self.actor.objects.effects.iter().map(|e|json!({"path":e.path,"position":e.position,"frame":e.animation.frame,"mirrored":!e.right})).collect::<Vec<_>>(),
             "following":self.actor.effects.following.iter().map(|e|json!({"path":e.path,"offset":e.offset,"frame":e.animation.frame,"mirrored":e.mirrored})).collect::<Vec<_>>(),
             "objects":self.actor.objects.instances.iter().map(|o|json!({
                 "id":o.id,"index":o.definition.index,"position":o.position(),
@@ -184,7 +133,10 @@ impl ActionTest {
                 "damage_bonus":o.attack.as_ref().map(|a|a.damage_bonus),
                 "damage_reaction":o.attack.as_ref().map(|a|a.damage_reaction)
             })).collect::<Vec<_>>(),
-            "super_armor":self.actor.effects.super_armor,"paused":base.hit_pause.is_some(),"pause_until":base.hit_pause.map(|p|p.until_ms),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame,"path":effect.path,"scale":effect.scale,"speed":effect.animation.speed_percent})).collect::<Vec<_>>()})
+            "super_armor":base.hit_damage_type()==1,"frame_damage_type":base.resources.motions.frame_damage_type(),
+            "armor_frame":self.actor.effects.body.armor.map(|a|json!({"color":a.color,"scale_delta":a.scale_delta,"hit_offset":a.hit_offset})),
+            "cancel_frame":self.actor.effects.body.cancel_frame(base.elapsed_ms()).map(|c|json!({"frame":c.frame,"scale":c.scale,"brightness":c.brightness,"alpha":c.alpha})),
+            "paused":base.hit_pause.is_some(),"pause_until":base.hit_pause.map(|p|p.until_ms),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame,"path":effect.path,"scale":effect.scale,"speed":effect.animation.speed_percent})).collect::<Vec<_>>()})
     }
     /// 地图排序复用正式绘制器，两个角色与地图物件分别按地面纵坐标插入。
     fn scene(&mut self, assets: &mut Assets) -> Result<Scene> {
@@ -204,14 +156,7 @@ impl ActionTest {
                     let hit = self.hit.as_ref().context("hit target missing")?;
                     (&hit.target, &hit.appearance)
                 };
-                Self::draw_actor(
-                    scene,
-                    assets,
-                    &self.world,
-                    &appearance.character,
-                    &appearance.appearances,
-                    actor,
-                )
+                appearance.draw(scene, assets, &self.world, actor, index == 0)
             })?;
         if let Some(hit) = &self.hit {
             for (i, impact) in hit.impacts.iter().enumerate() {
@@ -230,175 +175,9 @@ impl ActionTest {
             }
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);
+        self.world.update_object_alpha(&mut scene, assets)?;
         scene.audio.listener = position[0];
         Ok(scene)
-    }
-    /// 主体、装备、碰撞和职业特效都读取同一真实对象，不用独立绘制计时器制造受击动画。
-    fn draw_actor(
-        scene: &mut Scene,
-        assets: &mut Assets,
-        world: &TownScene,
-        character: &Character,
-        appearances: &BTreeMap<BodyMotion, AppearanceMotion>,
-        actor: &PlayerCharacter,
-    ) -> Result<()> {
-        let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
-        let mirrored = actor.runtime.resources.facing == MovementDirection::Left;
-        let (motion, clock) = actor
-            .runtime
-            .resources
-            .motions
-            .current()
-            .context("actor body missing")?;
-        let appearance = appearances
-            .get(&motion)
-            .context("actor appearance missing")?;
-        appearance.add(scene, assets, character, screen, false, false)?;
-        for number in 0..appearance.layers.len() {
-            let id = scene.find(&format!(
-                "appearance-{}-{}-{number}",
-                character.slot, character.name
-            ))?;
-            scene.sync_game_animation(id, clock, mirrored, 1.)?;
-        }
-        for (index, particle) in actor.particles.particles.iter().enumerate() {
-            use dnf_game::particle_scene::Visual;
-            use dnf_pvf::ui::parameters::{Image, SpriteRef};
-            let screen = world.screen_position(
-                particle
-                    .motion
-                    .position
-                    .map(dnf_game::physics::round_coordinate),
-                particle
-                    .document
-                    .layer
-                    .as_deref()
-                    .map(Layer::parse)
-                    .transpose()?
-                    .unwrap_or(Layer::Normal),
-            );
-            let params = match &particle.visual {
-                Visual::Image(path, frame) => Parameters::Image(Image {
-                    sprite: SpriteRef {
-                        path: path.clone(),
-                        frame: *frame,
-                    },
-                    effect: 0,
-                }),
-                Visual::Animation(path, _) => Parameters::Animation { path: path.clone() },
-            };
-            let id = scene.add_control(
-                Control::new(
-                    format!("action-test-particle-{}-{index}", character.slot),
-                    screen,
-                    params,
-                )?,
-                assets,
-            )?;
-            if let Visual::Animation(_, clock) = &particle.visual {
-                scene.sync_game_animation(id, clock, !particle.motion.right, 1.)?;
-            }
-            scene.set_alpha(
-                id,
-                (particle.motion.alpha.clamp(0., 1.) * 255.).round() as u8,
-            )?;
-        }
-        let mut objects = actor
-            .objects
-            .instances
-            .iter()
-            .filter(|v| !v.dead)
-            .map(|v| {
-                Ok((
-                    v,
-                    v.definition
-                        .document
-                        .layer
-                        .as_deref()
-                        .map(Layer::parse)
-                        .transpose()?
-                        .unwrap_or(Layer::Normal),
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        objects.sort_by_key(|(o, layer)| {
-            (
-                layer.draw_order(),
-                o.definition.document.layer_level.unwrap_or_default(),
-                o.position()[1],
-            )
-        });
-        for (object, layer) in objects {
-            let mut layers = object
-                .attached
-                .iter()
-                .map(|s| (s.layer, s.path.as_str(), &s.clock))
-                .collect::<Vec<_>>();
-            if let Some(clock) = &object.animation {
-                layers.push((0, object.animation_path(), clock));
-            }
-            layers.sort_by_key(|(order, _, _)| *order);
-            for (n, (_, path, clock)) in layers.into_iter().enumerate() {
-                let id = scene.add_control(
-                    Control::new(
-                        format!("action-test-object-{}-{}-{n}", character.slot, object.id),
-                        world.screen_position(object.position(), layer),
-                        Parameters::Animation {
-                            path: path.to_owned(),
-                        },
-                    )?,
-                    assets,
-                )?;
-                scene.sync_game_animation(id, clock, !object.motion.right, 1.)?;
-            }
-        }
-        for (index, effect) in actor.effects.following.iter().enumerate() {
-            let base = actor.runtime.position();
-            let position = std::array::from_fn(|i| base[i] + effect.offset[i]);
-            let id = scene.add_control(
-                Control::new(
-                    format!("action-test-following-{}-{index}", character.slot),
-                    world.screen_position(position, Layer::Normal),
-                    Parameters::Animation {
-                        path: assets.varied_animation(
-                            &effect.path,
-                            effect.variation,
-                            &effect.path,
-                        )?,
-                    },
-                )?,
-                assets,
-            )?;
-            scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
-        }
-        for (index, effect) in actor
-            .effects
-            .animations
-            .iter()
-            .enumerate()
-            .filter(|(_, effect)| effect.attached)
-        {
-            let id = scene.add_control(
-                Control::new(
-                    format!("action-test-effect-{}-{index}", character.slot),
-                    [
-                        screen[0]
-                            + if mirrored {
-                                -effect.offset[0]
-                            } else {
-                                effect.offset[0]
-                            },
-                        screen[1] + effect.offset[1],
-                    ],
-                    Parameters::Animation {
-                        path: effect.path.clone(),
-                    },
-                )?,
-                assets,
-            )?;
-            scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
-        }
-        Ok(())
     }
 }
 impl Controller for ActionTest {
@@ -413,21 +192,12 @@ impl Controller for ActionTest {
             return Some(true);
         }
         let index = keyboard_index(key)?;
-        let scan = KEYBOARD_SCAN_CODES[index as usize];
-        if down {
-            self.devices.primary.current_scan_codes.insert(scan);
-        } else {
-            self.devices.primary.current_scan_codes.remove(&scan);
-        }
+        self.devices.primary.set_key(index, down);
         Some(true)
     }
     /// 失焦清空完整按键快照，避免回到窗口后继续奔跑或攻击。
     fn window_focus(&mut self, focused: bool) {
-        self.devices.primary.window_active = focused;
-        if !focused {
-            self.devices.primary.current_scan_codes.clear();
-            self.devices.primary.previous_scan_codes.clear();
-        }
+        self.devices.primary.focus(focused);
     }
     /// 窗口与离屏回放共同执行物理、输入、技能使用及接收后的状态入口。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, _font: &mut Font) -> Result<bool> {
@@ -449,6 +219,10 @@ impl Controller for ActionTest {
             self.devices.primary.current_scan_codes.clear();
         }
         let held = self.bindings.pressed_keys(&self.devices);
+        self.actor
+            .runtime
+            .skill_input
+            .update_shortcuts(&self.devices.primary, true);
         self.actor
             .update(now, &held, Some(self.world.collision_map()))?;
         self.actor.apply_local_notifications()?;
@@ -640,3 +414,11 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "action_test_visibility.rs"]
+mod visibility;
+
+#[cfg(test)]
+#[path = "action_effects_test.rs"]
+mod action_effects_test;
