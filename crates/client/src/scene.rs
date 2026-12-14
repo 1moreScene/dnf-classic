@@ -89,6 +89,7 @@ pub struct Hit {
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum EventKind {
     SkillSlotMoved([u8; 2]),
+    SkillCommandToggled { slot: u8, skill: i32 },
     Clicked,
     Checked(bool),
     Selection(i32),
@@ -127,6 +128,8 @@ pub struct Report {
     pub cursor: Option<crate::cursor::CursorReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<crate::help::HelpReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_info: Option<crate::game_ui::skill_info::SkillInfoReport>,
 }
 
 pub struct Scene {
@@ -136,8 +139,9 @@ pub struct Scene {
     pub(crate) specs: Vec<Parameters>,
     pub(crate) states: Vec<State>,
     pub pointer: Option<[i32; 2]>,
-    pub(crate) town_bodies: Vec<(u16, ControlId)>,
+    pub(crate) town_bodies: Vec<crate::town::TownBody>,
     pub(crate) town_pressed: bool,
+    pub(crate) right_pressed: bool,
     pub(crate) town_click: Option<(u16, [i32; 2])>,
     pub(crate) dismiss_popup: bool,
     pub(crate) cursor: Option<crate::cursor::CNRDCursor>,
@@ -148,6 +152,7 @@ pub struct Scene {
         std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) skill_slots: std::collections::BTreeMap<usize, crate::game_ui::quickslot::SkillSlot>,
+    pub(crate) skill_info: Option<crate::game_ui::skill_info::SkillInfoWindow>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) players: Vec<Option<Player>>,
     game_players: std::collections::BTreeMap<usize, dnf_game::animation::CNRDAnimation>,
@@ -192,6 +197,10 @@ impl Scene {
     pub fn inherit_pointer_input(&mut self, previous: &Self) {
         self.pointer = previous.pointer;
         self.window_focused = previous.window_focused;
+        self.right_pressed = previous.right_pressed
+            && self.path == previous.path
+            && self.modal_start == 0
+            && previous.modal_start == 0;
         self.town_pressed = previous.town_pressed
             && self.path == previous.path
             && self.modal_start == 0
@@ -211,6 +220,7 @@ impl Scene {
     /// 将后续注册的控件设为当前模态输入范围，保留底层绘制和业务禁用状态。
     pub fn begin_modal(&mut self) {
         self.modal_start = self.document.controls.len();
+        self.right_pressed = false;
         self.town_pressed = false;
         self.town_click = None;
         self.set_focus(None);
@@ -331,6 +341,7 @@ impl Scene {
             pointer: None,
             town_bodies: Vec::new(),
             town_pressed: false,
+            right_pressed: false,
             town_click: None,
             dismiss_popup: false,
             cursor: None,
@@ -340,6 +351,7 @@ impl Scene {
             scroll_thumb_hover: Default::default(),
             pressed: None,
             skill_slots: Default::default(),
+            skill_info: None,
             hits: Vec::new(),
             players: Vec::new(),
             focus: None,

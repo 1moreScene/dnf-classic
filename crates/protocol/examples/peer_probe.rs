@@ -1,6 +1,8 @@
 //! Python 对照原状态参数编解码的独立入口，不打开网络连接。
 use anyhow::Result;
-use dnf_protocol::peer::{HitPacket, SetStatePacket, UseSkillPacket, encode_state_arguments};
+use dnf_protocol::peer::{
+    HitPacket, PassiveObjectPacket, SetStatePacket, UseSkillPacket, encode_state_arguments,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::io::{self, Read};
@@ -35,6 +37,12 @@ enum Query {
     },
     SkillBody {
         use_skill_body: Vec<u8>,
+    },
+    Passive {
+        passive: PassiveObjectPacket,
+    },
+    PassiveBody {
+        passive_body: Vec<u8>,
     },
     Packet {
         packet: SetStatePacket,
@@ -77,6 +85,13 @@ fn main() -> Result<()> {
             }
             Query::SkillBody { use_skill_body } => {
                 json!({"use_skill": UseSkillPacket::decode_body(&use_skill_body)?})
+            }
+            Query::Passive { passive } => {
+                let body = passive.encode_body()?;
+                json!({"passive": PassiveObjectPacket::decode_body(&body)?, "body": body})
+            }
+            Query::PassiveBody { passive_body } => {
+                json!({"passive": PassiveObjectPacket::decode_body(&passive_body)?})
             }
             Query::Packet { packet } => {
                 let body = packet.encode_body()?;

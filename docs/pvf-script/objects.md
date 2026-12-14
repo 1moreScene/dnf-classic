@@ -18,6 +18,8 @@
 
 归档扫描按路径做单文件检查，验证时没有给未登记文件分配官方编号。实战使用 passiveobject/passiveobject.lst；遍历结果不能当作已开放对象数量。词法扫描保留所有有序声明。结构错误、未实现的指令、缺少的资源各自有诊断。运行统计不证明每个分支都已执行、调用者已提供全部上下文、引用的每个 IMG 都已打包或原客户端表现相同。
 
+在 PVF 50325 中，`passiveobject/actionobject/monster/waterdrop.obj` 没有 `[etc action]`。落地或攻击成功时，脚本请求的额外动作不存在，原客户端记录状态 2，保留当前动作。对象移出场景后才播放末动作。下文记录了从对象工厂到回收的复核路径。
+
 运行 `python tools/job_verification.py --docs` 可重新生成上述两份清单。artifacts/jobs/inventory.json 记录每种声明的次数、空文件和结构诊断，runtime.json 保存各 ACT 与 OBJ 的首个失败原因，verification.json 汇总核对结果。原始 EXE 哈希与反汇编入口见职业文档。
 
 ## OBJ 字段
@@ -26,7 +28,7 @@
 |---|---|
 | `[name]`、`[category]`、`[int data]`、`[string data]` | 名称保留本地化引用，类别、整数和字符串按声明顺序保留。含义由具体对象类决定 |
 | `[basic motion]`、`[etc motion]` | 单路径和有序路径表，允许空槽。额外动画切换时重新建立该实例的时钟 |
-| `[basic action]`、`[etc action]`、`[last action]` | 相对 OBJ 解析 ACT。基础动作在内部独占首槽，CUSTOM 从额外表的零开始；末动作单独读取。专用类何时自动切换到末动作仍需验证 |
+| `[basic action]`、`[etc action]`、`[last action]` | 相对 OBJ 解析 ACT。STAND 取基础动作，CUSTOM 从额外表下标零开始，保留空槽。通用被动对象在移出场景时为末动作另建实例 |
 | `[attack info]`、`[etc attack info]` | 基础 ATK 和有序表。安装时清空当前实例命中历史，其他实例不受影响 |
 | `[width]`、`[pass type]` | 两个整数为地面足迹的宽、深。角色落点及水平移动使用[被动对象通行判定](../resources/object-pass.md)，同时读取 MAP 位置、实例宽深及当前通行类型。原始声明文本独立保留 |
 | `[floating height]` | 对象的浮空高度。遇到 `[pass only float type]` 物件时，角色检查自身浮空高度 |
@@ -50,6 +52,26 @@
 - TRIGGER 按顺序编号，支持 FRAME、ENABLE、LIMIT、CHECK TIME、ON SET ACTION、ON ATTACKSUCCESS、ON DAMAGE、ON DESTROY OBJECT 等。自身 CHECKUP 可使用 ZPOS、HP、IS INDEX 和 RANDOM CHECK。DO BEHAVIOR 可取固定或随机编号。BEHAVIOR 内的 TRIGGER 为已有触发器的开关或复位。
 - DIM、IF、GET TIME 支持本轮的整数、变量、加法和关系运算。SET SPEED、SET FRAME、SET ACTION、ATTACKRECT、CHANGE ATTACKINFO、RESTORE、DESTROY、CREATE PASSIVEOBJECT 和 PARTICLE 作用于实例或进入场景生成队列。部分屏幕、警告、语音和附加效果只有事件或参数，未呈现。不能执行的选择器和指令返回带行号的错误。
 - 含 CHARACTER、PARTY TARGET、PASSIVE、MONSTER、LAST ATTACKSUCCESS、SUMMON MASTER 等目标集合，或需要召唤怪物、APC、跨对象检查和仇恨数据的 ACT 仍未完整实现。独立指令也有缺口，如部分颜色效果、移动资料刷新、特殊位置条件及异常拼写。不同脚本格式的 ATK、ANI 和缺少引用另见逐文件清单。
+
+### 通用被动对象的 SET ACTION 与末动作
+
+依据为 Citris-60 1.1.0 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。地址为该 PE 的虚拟地址，结构偏移和指令地址均用十六进制。运行 `python tools/job_verification.py --docs` 后，可在 `artifacts/jobs/native.json` 和 `tables.json` 核对指令、字节摘要和虚表。
+
+| 环节 | 原 EXE 入口与数据流 |
+|---|---|
+| 工厂与声明 | `passiveobject.lst` 的 8513 经 `610710 → 6125F0 → 610BCD → 5EDFF0 → 49C040` 走 CNRDPooledPassiveObject，虚表 `D4CB04`。另一个编号 814 的 `act4waterdrop.obj` 经 `610DC5 → 6111A0 → 60C660` 走 CNWaterDrop。两条路径可在分配器的返回地址 `610BEA` 和 `6111AA` 区分 |
+| 动作表 | `900966` 读取三个字段。`4AC9B8…4ACBBA` 把基础、末动作分别放在对象 `+120`、`+124`，额外表从 `+130` 到 `+134`，`4ACADE` 保留空项。基础 ACT 的种类与序号均为零，额外 ACT 的种类为十进制 10，末动作种类为十进制 11 |
+| 高度与命中 | `WaterDrop.act` 的第一条触发器经 `AE7840 → AE4FA0`，`AFDFE0` 选择自身。`AFA5E1` 读取 ZPOS，`AFED70 → AFEE8E` 取候选对象的整数 Z，`58C7A0 → 58C7E2` 执行有符号的 `<= 0`，不符合的对象从候选表移除。行为 0 取 CHECKUP OBJECT。第二条触发器经 `4AA6D0 → 4F9350 → 4F954F → AE5820`，`AE5902` 接受事件 9，行为 1 取 ME。`AE5320` 是受击入口，`AE5437` 在此排除事件 9 |
+| 行为通知 | `4A8E70` 比较对象控制者和非零的本地控制者。`AFDB50 → AFD5A0` 对存活对象发出类型 1、操作码 `0x33`，写入来源身份、动作种类与序号、触发器与行为序号、目标数及目标身份。控制端 `AFD720` 和接收端 `946928…946A6B` 均经 `+184 → 4A9F10 → AEB670` 分派。接收端另外调用 `+188` 更新触发器 |
+| 状态请求 | `AF6A04` 读取 SET ACTION，`AF6D0A` 读取 CUSTOM 的参数和 NOW 或 END。两条水滴行为均经 `AED4F0 → AEDA81` 取对象 `+36C` 的基数，加上额外表下标。`4AC22D` 初始化通用基数为 2。STAND 请求 0，状态 1 有独立的受击参数。NOW 经 `+2A0 → 4FC5B0` 检查控制权与优先级，`+2A4 → 4FD040` 发出类型 2、操作码 5 的 SET_STATE，正文含两段 u16 身份、状态低字节及长度为零的参数。对自身发出请求后置 ACT 的 `+290` |
+| 动画结束 | END 在 `AEDACA` 保存基数和下标至 ACT 的 `+288/+28C`。进入动作时 `AE6C30 → AE3400` 清零，默认返回 STAND。`AE78F7…AE7A6F` 仅在动画不循环、已结束、`+AD` 已启用且 `+290` 尚未置位时请求。基础和末动作构造时关闭，额外动作开启。`AF4D3B` 读取显式 `[AUTOEND]`，`AE8AA6` 以声明值覆盖构造参数，值为 1 时启用 |
+| 状态接收 | `942C54` 查找对象后调 `+238 → 4AA9E0`。STAND 只在有基础 ACT 且当前动作不同的情况下重装。CUSTOM 经 `+370 → 43EED0` 检查额外表。有效槽经 `4AAB22 → 4F9970 → 4A6BB0` 退出旧动作并安装目标，重复 CUSTOM 也会重装。空槽或越界经 `4AAB37` 记录诊断，`4AAB52` 仍更新对象 `+7F4`，不改当前动作指针 `+11C` |
+| 绘制与命中 | `4A6B90 → AE3200` 从当前动作取主体 ANI，`4A7D6F…4A7F31`、`4A8550` 消费主体和附加动画，`4F953F` 仍从当前动作取攻击成功回调。水滴继续播放带攻击框的 `Waterdrop1.ani`，三帧各 100 毫秒。它没有声明落地销毁条件，`4AAB70` 对未设条件直接返回 |
+| 移除与回收 | 控制端 `4A5DD0` 发出类型 2、操作码 `0x17`，接收端 `9459A1` 调 `+64(0)`。场景移除经 `51DAA0`、`51EB60` 调 `+168 → 4ADA00`。若自身被移除且 `+800` 有末动作路径，`4B0D20` 新建 ACT，`4B0C20 → 4ABC70` 创建 CNRDPooledObjectAddAction，`51F090` 挂接场景，`4ADB23…4ADB63` 复制整数坐标和朝向。`4AA250` 在 ANI 的结束标志置位时停用该实例。水滴的 `waterdrop2.ani` 六帧共 1,500 毫秒，无攻击框 |
+
+[原指令回放](../../tests/reference_passive_action.py)在隔离映像中按解析出的布局构造触发器与行为，执行帧、攻击成功、通知写入、状态接收和移除分支。位置输入、资源装载、网络接口、场景挂接及部分动作回调由测试替代。[Python 对照](../../tests/test_passive_objects.py)独立读取 PVF 和 ANI，并核对 Rust 实例的帧、攻击框、历史、朝向和寿命。另用 8260 检查有效槽和重复请求，8241 检查末帧的 STAND END。空槽测试只改内存里的声明副本。
+
+Rust 独立对象在本地提交并处理状态，连续请求相同缺失状态只打印一次诊断。上述网络地址描述原客户端，Citris60-Server 的 `Net/PeerRelayServer.cs` 负责中继。此处没有新增怪物对象联网生成与行为同步，未验证真实双端对局或逐像素渲染。
 
 ## PTL
 

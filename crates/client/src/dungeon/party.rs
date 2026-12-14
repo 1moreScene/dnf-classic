@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 pub(super) struct Member {
     pub active: ActiveCharacter,
     pub view: ActorView,
+    seat: u8,
     name: String,
     motion: Option<MotionPacket>,
 }
@@ -52,6 +53,7 @@ impl DungeonScene {
     ) -> Result<()> {
         let Some(party) = party else { return Ok(()) };
         let room = self.entry.room().context("missing room")?;
+        self.local_seat = party.seat(local);
         for id in party.actors().filter(|id| *id != local) {
             let mut character = characters
                 .get(&id)
@@ -72,6 +74,7 @@ impl DungeonScene {
             let name = character.name.clone();
             let view = ActorView::prepare(assets, &mut active.player, character)?;
             self.others.push(Member {
+                seat: party.seat(id).context("missing party seat")?,
                 active,
                 view,
                 name,
@@ -133,6 +136,24 @@ impl DungeonScene {
                 }
                 .encode_body()?,
             });
+        }
+        Ok(())
+    }
+    /// 7A7E60 按控制者原席位确定对象网络号，状态通知先于其生成的对象。
+    pub(super) fn collect_objects(&mut self, active: &mut ActiveCharacter) -> Result<()> {
+        let Some(seat) = self.local_seat else {
+            return Ok(());
+        };
+        for obj in &mut active.player.objects.instances {
+            if let Some(packet) = obj.take_creation(0xf000 + u16::from(seat))
+                && !self.others.is_empty()
+            {
+                self.outgoing.push(PeerMessage {
+                    kind: 2,
+                    opcode: CREATE_PASSIVE_OBJECT,
+                    body: packet.encode_body()?,
+                });
+            }
         }
         Ok(())
     }
@@ -266,6 +287,24 @@ impl DungeonScene {
                     sent: true,
                 })?;
             }
+            (2, CREATE_PASSIVE_OBJECT) => {
+                let p = PassiveObjectPacket::decode_body(&message.body)?;
+                ensure!(
+                    p.owner == identity && p.identity[0] == 0xf000 + u16::from(member.seat),
+                    "passive ownership mismatch"
+                );
+                let point = dnf_game::world::CollisionFootprint {
+                    position: p.motion.position,
+                    width: 0,
+                    depth: 0,
+                    team: 0,
+                    bounded_by_map: true,
+                };
+                if point.position[2] < 0 || !self.world.collision_map().can_place(&point) {
+                    return Ok(false);
+                }
+                player.receive_passive(p)?;
+            }
             (2, USE_SKILL) => {
                 let p = UseSkillPacket::decode_body(&message.body)?;
                 ensure!(
@@ -301,7 +340,12 @@ impl DungeonScene {
             .filter(|m| {
                 let p = &m.active.player;
                 let r = &p.runtime;
-                expected["member_state"]
+                expected["member_object"].as_u64().is_none_or(|index| {
+                    p.objects
+                        .instances
+                        .iter()
+                        .any(|o| !o.dead && u64::from(o.definition.index) == index)
+                }) && expected["member_state"]
                     .as_str()
                     .is_none_or(|v| v == format!("{:?}", r.action.state))
                     && expected["member_skill"].as_bool().is_none_or(|v| {
@@ -328,6 +372,7 @@ impl DungeonScene {
             let r=&p.runtime;
             serde_json::json!({"name":m.name,"actor":m.active.actor_id,"state":format!("{:?}",r.action.state),
             "z_cooling":r.skills.skills.get(&p.z_skill()).is_some_and(|v|v.is_in_cool_time(r.resources.now_ms)),
+            "passive_objects":p.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
             "motion":r.resources.motions.current_path(),"position":r.position(),"facing":r.resources.facing,
             "velocity":r.physics.axes.map(|a|a.velocity),"mp":p.usage.mp.value,"hp":r.hp.value})
         }).collect()

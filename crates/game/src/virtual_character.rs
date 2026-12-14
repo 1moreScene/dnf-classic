@@ -173,7 +173,7 @@ impl CNRDVirtualCharacter {
         map: Option<&CNRDMap>,
     ) -> Result<[AxisMotionState; 2]> {
         let mut states = [AxisMotionState::Stopped; 2];
-        for axis in 0..2 {
+        for (axis, state) in states.iter_mut().enumerate() {
             let other = round_coordinate(self.axes[1 - axis].position);
             let mut allowed = |candidate| {
                 let [x, y] = if axis == 0 {
@@ -183,7 +183,7 @@ impl CNRDVirtualCharacter {
                 };
                 map.is_none_or(|map| map.in_virtual_movable_area(x, y))
             };
-            states[axis] = self.axes[axis].advance(elapsed_ms, Some(&mut allowed))?;
+            *state = self.axes[axis].advance(elapsed_ms, Some(&mut allowed))?;
         }
         Ok(states)
     }

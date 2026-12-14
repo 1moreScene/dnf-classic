@@ -26,6 +26,7 @@ pub(crate) struct DungeonScene {
     loaded_at: u64,
     confirmed_at: Option<u64>,
     view: ActorView,
+    local_seat: Option<u8>,
     others: Vec<party::Member>,
     previous: Option<(dnf_protocol::peer::MotionPacket, i32)>,
     pub outgoing: Vec<dnf_protocol::nudp::PeerMessage>,
@@ -142,6 +143,7 @@ impl DungeonScene {
             confirmed_at: None,
             world,
             view,
+            local_seat: None,
             others: Vec::new(),
             previous: None,
             outgoing: Vec::new(),
@@ -251,18 +253,13 @@ impl DungeonScene {
     ) -> Result<()> {
         self.collect_status(active)?;
         let actor = &mut active.player;
-        actor
-            .runtime
-            .skill_input
-            .update_shortcuts(&self.devices.primary, input);
-        let held = if input {
-            self.bindings.pressed_keys(&self.devices)
-        } else {
-            Default::default()
-        };
+        let held = self
+            .bindings
+            .sample(&mut self.devices, &mut actor.runtime, input);
         actor.update(now, &held, Some(self.world.collision_map()))?;
         self.collect_actions(active)?;
         active.player.apply_local_notifications()?;
+        self.collect_objects(active)?;
         self.collect_motion(active, now)?;
         for member in &mut self.others {
             let player = &mut member.active.player;
@@ -271,7 +268,6 @@ impl DungeonScene {
         }
         let actor = &mut active.player;
         actor.advance_particles(&assets.pvf)?;
-        self.devices.primary.finish_frame();
         self.world.advance_particles(assets, elapsed)?;
         let [x, y, _] = actor.runtime.position();
         self.world.follow_world([x, y]);
@@ -309,9 +305,11 @@ impl DungeonScene {
         serde_json::json!({"others":self.member_states(),"phase":self.entry.phase(),"map_path":self.world.map_path,"camera":self.world.camera,
           "map_index":room.map(|v|v.map_index),"start":room.map(|v|&v.start),"gates":room.map(|v|&v.gates),
           "objects":self.world.objects,"position":r.position(),"footprint":r.footprint,
+          "passive_objects":active.player.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
           "mp":active.player.usage.mp.value,"z_skill":active.player.z_skill(),
           "z_cooling":r.skills.skills.get(&active.player.z_skill()).is_some_and(|v|v.is_in_cool_time(r.resources.now_ms)),
           "state":format!("{:?}",r.action.state),"motion":r.resources.motions.current_path(),
+          "jump_mode":r.action.jump_mode.native_code(),
           "frame":r.resources.motions.motion_snapshot().map(|s|s.frame),"facing":r.resources.facing,
           "velocity":r.physics.axes.map(|a|a.velocity),"attack_boxes":r.resources.motions.current_attack_boxes()})
     }

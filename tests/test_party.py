@@ -31,7 +31,7 @@ class PartyTests(unittest.TestCase):
     peer = characters.CharacterTests.peer
     select = town.TownPresence.select
 
-    def player(self, name, enter=True):
+    def player(self, name, enter=True, job=0):
         """注册、登录、建角，记录服务端实际分配的 ActorId。"""
         account = 'test' + str(len(self.peers))
         body = bytes(2) + characters.wire_string(account) + characters.wire_string(characters.FIXTURE_PASSWORD)
@@ -45,7 +45,7 @@ class PartyTests(unittest.TestCase):
         p.send(1, body)
         self.assertEqual(p.receive()[2][0], 1)
         p.roster()
-        self.assertEqual(p.create(name)[0], b'\1')
+        self.assertEqual(p.create(name, job)[0], b'\1')
         if not enter:
             p.close()
             return account
@@ -270,7 +270,15 @@ class PartyTests(unittest.TestCase):
 
     def test_clients(self):
         """角色悬停、左键释放、同意、队伍标志、队长选图、共用首房、双向动作和断线移除。"""
-        accounts = [self.player(name, False) for name in ('城镇队长', '城镇队员')]
+        self.run_clients(0)
+
+    def test_missile(self):
+        """队长施法时，队员通过创建通知收到同一颗魔法星弹，且没有重复施法扣蓝。"""
+        self.run_clients(3)
+
+    def run_clients(self, host_job):
+        """复用两名真实角色的邀请、组队、首房装载和网络路由。"""
+        accounts = [self.player('城镇队长', False, host_job), self.player('城镇队员', False)]
         folder = characters.ROOT/'artifacts/party'
         folder.mkdir(exist_ok=True)
 
@@ -312,7 +320,8 @@ class PartyTests(unittest.TestCase):
                  shot('local-walk'), wait(member_moving=True), dict(type='physical_key_state', key='ArrowRight', down=False)]
         host += press('KeyX', 70) + [shot('local-attack'), wait(member_state='Jump', member_airborne=True),
                                                               shot('remote-jump'), dict(type='tick', milliseconds=1100)]
-        host += press('KeyZ', 0) + [shot('local-skill'), wait(party_size=1), shot('alone')]
+        host += (press('KeyA', 512) if host_job == 3 else press('KeyZ', 0))
+        host += [shot('local-skill'), wait(party_size=1), shot('alone')]
         guest = gate[:-6] + [wait(invitation=True), shot('invite'), dict(type='pointer', x=290, y=280),
                              dict(type='mouse', down=True), dict(type='tick', milliseconds=100),
                              dict(type='mouse', down=False), sync, wait(party_size=2, connected=True), shot('member'),
@@ -323,9 +332,20 @@ class PartyTests(unittest.TestCase):
         guest += loading + [shot('guest'), wait(member_moving=True), shot('remote-walk'),
                             dict(type='physical_key_state', key='ArrowLeft', down=True), wait(member_state='NormalAttack'),
                             dict(type='physical_key_state', key='ArrowLeft', down=False), shot('remote-attack')]
-        guest += press('KeyC', 224) + [shot('local-jump'), wait(member_skill=True), shot('remote-skill'),
+        skill_wait = wait(member_object=23007) if host_job == 3 else wait(member_skill=True)
+        guest += press('KeyC', 224) + [shot('local-jump'), skill_wait, shot('remote-skill'),
                                        dict(type='key', key='Escape'), sync]
         a, b = self.clients(accounts, [host, guest])
+        if host_job == 3:
+            local = a['local-skill']['dungeon']
+            remote = b['remote-skill']['dungeon']['others'][0]
+            for actor in (local,remote):
+                self.assertEqual(actor['passive_objects'], [23007])
+                self.assertTrue(actor['motion'].endswith('/onehandthrow2.ani'))
+                self.assertEqual(actor['state'], 'Casting')
+            self.assertEqual(local['mp'], remote['mp'])
+            self.assertLess(local['mp'], a['host']['dungeon']['mp'])
+            return
         self.assertEqual(a['self']['ui']['cursor']['frame'], 62)
         self.assert_bars(a['street'], [])
         self.assert_bars(a['alone'], [])

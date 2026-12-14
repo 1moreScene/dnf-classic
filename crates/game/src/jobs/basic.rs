@@ -5,7 +5,7 @@ use crate::character::{
     movement::{MovementAxisParameters, MovementDirection},
     movement_control::MovementAxisControl,
     runtime::CharacterRuntime,
-    skill_control::PlayerSkillInput,
+    skill_control::{CastingSkillValues, PlayerSkillInput},
     skill_use::SkillUseOptions,
     state::{CharacterState, PauseKind},
 };
@@ -22,22 +22,92 @@ pub enum BasicJob {
 }
 
 macro_rules! job_state {
-    ($job:ident,$variant:ident,$code:literal) => {
+    ($job:ident,$($variant:ident,$code:literal),+) => {
         impl JobState for $job {
             /// 只在所属职业内解释已确认的状态。
             fn from_native(value: i32) -> Option<Self> {
-                (value == $code).then_some(Self::$variant)
+                match value { $($code => Some(Self::$variant),)+ _ => None }
             }
             /// 状态报文以原职业编号写回。
             fn native_code(self) -> i32 {
-                $code
+                match self { $(Self::$variant => $code,)+ }
             }
         }
     };
 }
+/// 仅在控制端处理站立、奔跑和可取消的普通攻击。具体技能仍须通过允许表。
+pub(super) fn ground_skill_allowed(
+    control: &crate::character::actions::CommonActionControl,
+) -> bool {
+    control.controlling
+        && control.pause_kind != PauseKind::Full
+        && matches!(
+            control.state,
+            CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack
+        )
+}
+
+/// 56B360 → +78C → +2A0。快捷键和指令共享消耗、状态优先级和通知。
+pub(super) fn request_skill(
+    input: &mut impl PlayerSkillInput,
+    queue: &mut crate::character::StateRequestQueue,
+    skill: i32,
+    state: CharacterState,
+    arguments: &[i32],
+) -> Result<bool> {
+    if input.match_skill(skill)?.is_none()
+        || !input.use_skill(
+            skill,
+            SkillUseOptions {
+                show_alerts: true,
+                consume_mp: true,
+                consume_items: true,
+            },
+        )?
+    {
+        return Ok(false);
+    }
+    Ok(queue.request(state, arguments.to_vec(), 1, true, false))
+}
+
+/// 7945B3、6F2708、677811 等入口将两列参数换算后写入独立的攻击副本。
+pub(super) fn set_skill_damage(
+    info: &mut crate::attack::AttackInfo,
+    percent: i32,
+    fixed: i32,
+) -> Result<()> {
+    info.damage_bonus = percent.wrapping_sub(100);
+    info.damage = fixed
+        .wrapping_mul(100)
+        .checked_div(percent)
+        .context("invalid skill damage percentage")? as f32;
+    Ok(())
+}
+
+/// 职业入口统一在公共入口之间安装 CHR 的额外动作及攻击副本。
+pub(super) fn begin_motion(r: &mut CharacterRuntime, motion: usize, attack: u32) -> Result<()> {
+    let res = &mut r.resources;
+    r.character.begin_common_entry(r.action.state, res);
+    r.action.begin_common_entry(res);
+    let body = res
+        .motions
+        .body_motion(crate::character::action_entry::ActionMotion::Extra, motion)
+        .context("job motion missing")?;
+    res.motions.select_body(Some(body))?;
+    res.install_attack_info(Some(attack))
+}
+
+/// 职业动作写完运动与攻击参数后，再启动主体时钟与角色回调。
+pub(super) fn finish_motion(r: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<()> {
+    let state = request.state;
+    r.action.finish_common_entry(request, &mut r.resources)?;
+    r.character
+        .finish_common_entry(&mut r.action, state, &mut r.resources)
+}
+
 /// 各职业虚接口共用的初始连段和技能允许表。
 macro_rules! initial_job {
-    ($name:ident,$state:ident $(,$extra:path)?) => {
+    ($name:ident,$state:ident $(, [$skill:expr,$passive:expr])? $(,$extra:path)?) => {
         pub struct $name;
         impl super::CharacterJob for $name {
             type State = $state;
@@ -60,7 +130,12 @@ macro_rules! initial_job {
                 state.set_common_cancel(requested, access)?;
                 let z = launch();
                 let enabled = state.cancel_requested && access.skill_level(z.passive)? > 0;
-                access.set_skill_enabled(z.skill, enabled)
+                access.set_skill_enabled(z.skill, enabled)?;
+                $(
+                    let enabled = state.cancel_requested && access.skill_level($passive)? > 0;
+                    access.set_skill_enabled($skill, enabled)?;
+                )?
+                Ok(())
             }
             /// 站立和奔跑允许职业初始技能。
             fn refresh_skill_availability(
@@ -73,6 +148,7 @@ macro_rules! initial_job {
                     CharacterState::Standing | CharacterState::Running
                 ) {
                     access.set_skill_enabled(launch().skill, true)?;
+                    $(access.set_skill_enabled($skill, true)?;)?
                 }
                 $($extra(state,access)?;)?
                 Ok(())
@@ -135,28 +211,63 @@ impl BasicJob {
     pub fn process(
         self,
         control: &crate::character::actions::CommonActionControl,
-        input: &mut impl PlayerSkillInput,
+        input: &mut (impl PlayerSkillInput + CastingSkillValues),
         queue: &mut crate::character::StateRequestQueue,
     ) -> Result<()> {
-        if control.controlling
-            && control.pause_kind != PauseKind::Full
-            && matches!(
-                control.state,
-                CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack
-            )
-        {
+        if ground_skill_allowed(control) {
             let z = self.launch();
-            if input.match_skill(z.skill)?.is_some()
-                && input.use_skill(
-                    z.skill,
-                    SkillUseOptions {
-                        show_alerts: true,
-                        consume_mp: true,
-                        consume_items: true,
-                    },
-                )?
-            {
-                queue.request(z.state, z.arguments.to_vec(), 1, true, false);
+            if request_skill(input, queue, z.skill, z.state, z.arguments)? {
+                return Ok(());
+            }
+            match self {
+                Self::Priest => {
+                    request_skill(
+                        input,
+                        queue,
+                        priest::SMASHER,
+                        priest::smasher::state(),
+                        &[0],
+                    )?;
+                }
+                Self::Mage => {
+                    let id = mage::MAGIC_MISSILE;
+                    if input.match_skill(id)?.is_some()
+                        && input.use_skill(
+                            id,
+                            SkillUseOptions {
+                                show_alerts: true,
+                                consume_mp: true,
+                                consume_items: true,
+                            },
+                        )?
+                    {
+                        let args = crate::character::casting::Casting::arguments(
+                            id,
+                            input.casting_time(id)?,
+                            input.static_skill_data(id, 0)?,
+                            0,
+                        );
+                        queue.request(CharacterState::Casting, args.to_vec(), 1, true, false);
+                    }
+                }
+                Self::Fighter => {
+                    request_skill(
+                        input,
+                        queue,
+                        fighter::SINGLE_KICK,
+                        CharacterState::for_job(fighter::FighterState::SingleKick),
+                        &[],
+                    )?;
+                }
+                Self::Gunner | Self::AtGunner => {
+                    request_skill(
+                        input,
+                        queue,
+                        gunner::LIFT_SHOT,
+                        CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),
+                        &[1, gunner::LIFT_SHOT],
+                    )?;
+                }
             }
         }
         Ok(())
@@ -193,21 +304,10 @@ impl BasicJob {
             request.state == z.state && request.arguments == z.arguments,
             "invalid job state or arguments"
         );
+        begin_motion(r, z.motion, attack)?;
         let skill = r.skills.skills.get(&z.skill).context("job skill missing")?;
         let mut value = |column| skill.level_data(column, skill.level, Some(modifier));
-        let old = r.action.state;
         let res = &mut r.resources;
-        r.character.begin_common_entry(old, res);
-        r.action.begin_common_entry(res);
-        let body = res
-            .motions
-            .body_motion(
-                crate::character::action_entry::ActionMotion::Extra,
-                z.motion,
-            )
-            .context("job motion missing")?;
-        res.motions.select_body(Some(body))?;
-        res.install_attack_info(Some(attack))?;
         let info = &mut res.motions.attack;
         let (percent, fixed, lift, rate) = match self {
             Self::Fighter => fighter::parameters(&mut value),
@@ -215,11 +315,7 @@ impl BasicJob {
             Self::Mage => mage::parameters(&mut value, info),
             Self::Priest => priest::parameters(&mut value),
         };
-        info.damage_bonus = percent.wrapping_sub(100);
-        info.damage = fixed
-            .wrapping_mul(100)
-            .checked_div(percent)
-            .context("invalid skill damage percentage")? as f32;
+        set_skill_damage(info, percent, fixed)?;
         info.lift_up = lift;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         let source = if self.gunner() { 3 } else { 2 };
@@ -231,10 +327,7 @@ impl BasicJob {
             Self::Mage => mage::start(r)?,
             Self::Priest => priest::start(r)?,
         };
-        let res = &mut r.resources;
-        r.action.finish_common_entry(request, res)?;
-        r.character
-            .finish_common_entry(&mut r.action, z.state, res)?;
+        finish_motion(r, request)?;
         Ok(phase)
     }
 }

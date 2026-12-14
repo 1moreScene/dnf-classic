@@ -2,6 +2,10 @@
 use crate::{
     assets::Assets, canvas::Canvas, font::Font, scene::Scene, town::TownScene, window::Controller,
 };
+use crate::{
+    game_ui::{GameUi, PlayerStatus},
+    scene::EventKind,
+};
 use anyhow::{Context, Result, bail};
 use dnf_game::{
     character::{input::CharacterInputBindings, movement::MovementDirection},
@@ -52,6 +56,10 @@ pub struct ActionTest {
     reset: bool,
     close: bool,
 }
+/// 回放直接读取当前攻击副本，便于区分技能弹、普通末发与角色本体。
+fn attack_data(info: &dnf_game::attack::AttackInfo) -> Value {
+    json!({"bonus":info.damage_bonus,"fixed":info.damage,"push":info.push_aside,"lift":info.lift_up})
+}
 impl ActionTest {
     /// 以当前 CHR 初始职业和原默认装备创建隔离验证，不读取或改写账号存档。
     pub fn load(assets: &mut Assets, job: u8) -> Result<Self> {
@@ -59,6 +67,8 @@ impl ActionTest {
             "character-resources.json",
             "appearance-resources.json",
             "job-resources.json",
+            "initial-skill-resources.json",
+            "throw-resources.json",
             "town-resources.json",
             "town-object-resources.json",
             "town-player-resources.json",
@@ -85,6 +95,28 @@ impl ActionTest {
             close: false,
         })
     }
+    /// 本地没有 SKILL_INFO 通知。按职业执行器已分配的真实槽号绑定 HUD，不重排技能。
+    fn local_ui(&self) -> Result<GameUi> {
+        let runtime = &self.actor.runtime;
+        let mut info = dnf_protocol::skill::SkillInfo::default();
+        for (slot, entry) in runtime.skill_input.entries.iter().enumerate() {
+            let Some(id) = entry else { continue };
+            let skill = runtime
+                .skills
+                .skills
+                .get(id)
+                .context("missing local skill")?;
+            info.skills
+                .push([slot.try_into()?, (*id).try_into()?, skill.level.try_into()?]);
+        }
+        info.validate()?;
+        let mut ui = GameUi::default();
+        ui.bind(dnf_protocol::player::PlayerData {
+            skill_info: Some(info),
+            ..Default::default()
+        });
+        Ok(ui)
+    }
     /// 独立打击验证以角色地面宽度安排初始间距；这是测试布置，不修改任何地图出生数据。
     fn enable_hit_target(
         &mut self,
@@ -102,6 +134,7 @@ impl ActionTest {
             target,
             appearance,
             dnf_game::combat::damage::DamageRules::load(&assets.pvf)?,
+            self.local_ui()?,
         );
         if deterministic {
             // 固定零是自动回放显式时钟输入，不能用于声明原客户端运行时的随机结果。
@@ -116,7 +149,7 @@ impl ActionTest {
     /// 从同一个对象采样实际字段；JSON 仅为命令行自动化输出边界。
     pub fn snapshot(&self) -> Value {
         let base = &self.actor.runtime;
-        json!({"job":self.appearance.character.job,"z_skill":self.actor.z_skill(),"now_ms":base.resources.now_ms,"state":base.action.state.native_code(),"state_name":format!("{:?}",base.action.state),"jump_phase":base.action.jump_phase.native_code(),
+        let mut result = json!({"job":self.appearance.character.job,"z_skill":self.actor.z_skill(),"now_ms":base.resources.now_ms,"state":base.action.state.native_code(),"state_name":format!("{:?}",base.action.state),"jump_phase":base.action.jump_phase.native_code(),
             "position":base.physics.axes.map(|axis|axis.position),"velocity":base.physics.axes.map(|axis|axis.velocity),"facing":base.resources.facing,"jump_mode":base.action.jump_mode.native_code(),
             "speed":base.resources.animation_percent,"state_started_ms":base.resources.state_started_ms,
             "motion":base.resources.motions.current_path(),"frame":base.resources.motions.motion_snapshot().map(|s|s.frame),"attack_index":base.action.attack_index,
@@ -127,19 +160,39 @@ impl ActionTest {
             "world_effects":self.actor.objects.effects.iter().map(|e|json!({"path":e.path,"position":e.position,"frame":e.animation.frame,"mirrored":!e.right})).collect::<Vec<_>>(),
             "following":self.actor.effects.following.iter().map(|e|json!({"path":e.path,"offset":e.offset,"frame":e.animation.frame,"mirrored":e.mirrored})).collect::<Vec<_>>(),
             "objects":self.actor.objects.instances.iter().map(|o|json!({
-                "id":o.id,"index":o.definition.index,"position":o.position(),
+                "id":o.id,"index":o.definition.index,"tail":o.tail().len(),"position":o.position(),
                 "frame":o.animation.as_ref().and_then(|v|v.frame),"velocity":o.motion.velocity,
                 "hits":o.history.objects,"attack_direction":o.attack.as_ref().map(|a|a.attack_direction),
+                "attack_data":o.attack.as_ref().map(attack_data),
+                "attached":o.attached.iter().map(|a|a.path.as_str()).collect::<Vec<_>>(),
                 "damage_bonus":o.attack.as_ref().map(|a|a.damage_bonus),
                 "damage_reaction":o.attack.as_ref().map(|a|a.damage_reaction)
             })).collect::<Vec<_>>(),
             "super_armor":base.hit_damage_type()==1,"frame_damage_type":base.resources.motions.frame_damage_type(),
             "armor_frame":self.actor.effects.body.armor.map(|a|json!({"color":a.color,"scale_delta":a.scale_delta,"hit_offset":a.hit_offset})),
             "cancel_frame":self.actor.effects.body.cancel_frame(base.elapsed_ms()).map(|c|json!({"frame":c.frame,"scale":c.scale,"brightness":c.brightness,"alpha":c.alpha})),
-            "paused":base.hit_pause.is_some(),"pause_until":base.hit_pause.map(|p|p.until_ms),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame,"path":effect.path,"scale":effect.scale,"speed":effect.animation.speed_percent})).collect::<Vec<_>>()})
+            "paused":base.hit_pause.is_some(),"pause_until":base.hit_pause.map(|p|p.until_ms),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame,"path":effect.path,"scale":effect.scale,"speed":effect.animation.speed_percent})).collect::<Vec<_>>()});
+        result["attack_data"] = attack_data(&base.resources.motions.attack);
+        result["cooldowns"] = Value::Object(
+            base.skills
+                .skills
+                .values()
+                .filter(|skill| skill.is_in_cool_time(base.resources.now_ms))
+                .map(|skill| (skill.index.to_string(), Value::from(skill.cool_time_end_ms)))
+                .collect(),
+        );
+        result
+    }
+    /// 同一采样时刻读取已绘制的槽位，避免重新跑输入或更新冷却。
+    fn checkpoint(&self, scene: &Scene) -> Value {
+        let mut result = self.snapshot();
+        if self.hit.is_some() {
+            result["skill_slots"] = json!(scene.skill_slots.values().collect::<Vec<_>>());
+        }
+        result
     }
     /// 地图排序复用正式绘制器，两个角色与地图物件分别按地面纵坐标插入。
-    fn scene(&mut self, assets: &mut Assets) -> Result<Scene> {
+    fn scene(&mut self, assets: &mut Assets, font: &mut Font) -> Result<Scene> {
         let position = self.actor.runtime.position();
         self.world
             .follow([position[0].max(0) as u16, position[1].max(0) as u16]);
@@ -176,6 +229,13 @@ impl ActionTest {
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);
         self.world.update_object_alpha(&mut scene, assets)?;
+        if let Some(hit) = &self.hit {
+            let character = &self.appearance.character;
+            let status = PlayerStatus::from_player(character.slot, &self.actor, &hit.rules);
+            hit.ui
+                .build(&mut scene, assets, font, character, Some(&status))?;
+            scene.update_skill_slots(&mut self.actor, hit.ui.data.skill_info.as_ref())?;
+        }
         scene.audio.listener = position[0];
         Ok(scene)
     }
@@ -191,6 +251,11 @@ impl Controller for ActionTest {
             self.close |= down;
             return Some(true);
         }
+        if let Some(hit) = &self.hit
+            && hit.ui.skill_info.borrow_mut().key_state(key, down)
+        {
+            return Some(true);
+        }
         let index = keyboard_index(key)?;
         self.devices.primary.set_key(index, down);
         Some(true)
@@ -198,10 +263,14 @@ impl Controller for ActionTest {
     /// 失焦清空完整按键快照，避免回到窗口后继续奔跑或攻击。
     fn window_focus(&mut self, focused: bool) {
         self.devices.primary.focus(focused);
+        if !focused && let Some(hit) = &self.hit {
+            hit.ui.skill_info.borrow_mut().clear_input();
+        }
     }
     /// 窗口与离屏回放共同执行物理、输入、技能使用及接收后的状态入口。
-    fn update(&mut self, scene: &mut Scene, assets: &mut Assets, _font: &mut Font) -> Result<bool> {
+    fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
         let now = i32::try_from(scene.elapsed_ms).context("action test clock overflow")?;
+        let resetting = self.reset;
         if self.reset {
             let target_job = self.hit.as_ref().map(|hit| hit.appearance.character.job);
             let position = [
@@ -217,24 +286,44 @@ impl Controller for ActionTest {
                 self.enable_hit_target(assets, now, self.deterministic, job)?;
             }
             self.devices.primary.current_scan_codes.clear();
+        } else if let Some(hit) = &mut self.hit {
+            for event in scene.drain_events() {
+                match event.kind {
+                    EventKind::SkillCommandToggled { slot, skill } => {
+                        scene.toggle_skill_command(&mut self.actor, slot, skill)?;
+                    }
+                    EventKind::SkillSlotMoved(slots) => {
+                        hit.ui.move_skill_slot(&mut self.actor, slots)?
+                    }
+                    _ => {}
+                }
+            }
         }
-        let held = self.bindings.pressed_keys(&self.devices);
+        let held = self
+            .bindings
+            .sample(&mut self.devices, &mut self.actor.runtime, true);
         self.actor
-            .runtime
-            .skill_input
-            .update_shortcuts(&self.devices.primary, true);
+            .set_aim_targets(self.hit.iter().map(|h| &h.target.runtime));
         self.actor
             .update(now, &held, Some(self.world.collision_map()))?;
         self.actor.apply_local_notifications()?;
         if let Some(hit) = &mut self.hit {
             hit.update(now, self.world.collision_map())?;
-            hit.check_attack(&mut self.actor)?;
+            hit.check_attack(&mut self.actor, self.world.collision_map())?;
             hit.advance_effects(assets, now)?;
         }
         // 粒子消费后剩余的声音交给客户端，场景重建不重放上一帧的通知。
         self.actor.advance_particles(&assets.pvf)?;
-        self.devices.primary.finish_frame();
-        let mut next = self.scene(assets)?;
+        let mut next = self.scene(assets, font)?;
+        if self.hit.is_some() {
+            if resetting {
+                next.inherit_pointer_input(scene);
+                // F2 已更换角色和槽位，重置前按下的右键不能封印新角色的技能。
+                next.right_pressed = false;
+            } else {
+                next.inherit_window_input(scene);
+            }
+        }
         next.audio.inherit(&mut scene.audio);
         next.audio.actor(0, &mut self.actor);
         if let Some(hit) = &mut self.hit {
@@ -299,9 +388,11 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         "--target-job requires --hit-test"
     );
     if hit_test {
+        assets.load_chinese_numbered_strings()?;
+        GameUi::mount(&mut assets)?;
         flow.enable_hit_target(&mut assets, 0, deterministic, target_job.unwrap_or(job))?;
     }
-    let mut scene = flow.scene(&mut assets)?;
+    let mut scene = flow.scene(&mut assets, &mut font)?;
     let mut canvas = Canvas::new(640, 480)?;
     let mut checkpoints = BTreeMap::new();
     if let Some(path) = events {
@@ -323,7 +414,18 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     );
                 }
                 "window_focus" => {
-                    flow.window_focus(command["value"].as_bool().context("focus value missing")?)
+                    let focused = command["value"].as_bool().context("focus value missing")?;
+                    scene.window_focus(focused);
+                    flow.window_focus(focused)
+                }
+                "pointer" | "pointer_leave" | "mouse" | "right_mouse" if hit_test => {
+                    crate::replay::execute(
+                        &mut scene,
+                        &mut assets,
+                        &mut font,
+                        &mut canvas,
+                        std::slice::from_ref(&command),
+                    )?;
                 }
                 "checkpoint" => {}
                 "place" => {
@@ -360,7 +462,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 let name = command["name"]
                     .as_str()
                     .context("checkpoint name missing")?;
-                checkpoints.insert(name.to_owned(), flow.snapshot());
+                checkpoints.insert(name.to_owned(), flow.checkpoint(&scene));
                 if let Some(path) = command["screenshot"].as_str() {
                     let target_only = command["target_only"] == true;
                     let hidden: Vec<_> = if command["actor_only"] == true || target_only {
@@ -373,7 +475,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                 if target_only {
                                     !c.name.starts_with("appearance-1-")
                                 } else {
-                                    c.name.starts_with("map-")
+                                    c.name.starts_with("map-") || c.name.starts_with("hud:")
                                 }
                             })
                             .map(|(index, _)| index)
@@ -410,7 +512,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     }
     println!(
         "{}",
-        json!({"actor":flow.snapshot(),"audio":scene.audio,"checkpoints":checkpoints,"control_names":scene.document().controls.iter().map(|c|c.name.as_str()).collect::<Vec<_>>()})
+        json!({"actor":flow.checkpoint(&scene),"audio":scene.audio,"checkpoints":checkpoints,"control_names":scene.document().controls.iter().map(|c|c.name.as_str()).collect::<Vec<_>>()})
     );
     Ok(())
 }

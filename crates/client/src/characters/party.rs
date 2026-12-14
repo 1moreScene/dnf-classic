@@ -433,7 +433,7 @@ impl PartyUi {
             user,
             "party-target-face",
             [x + 2, y + 2, 18, 18],
-            scene.town_bodies.iter().any(|(id, _)| *id == target),
+            scene.town_bodies.iter().any(|user| user.actor == target),
         )?;
         layout::text(
             scene,
@@ -707,7 +707,7 @@ impl PartyUi {
                 who,
                 &format!("{key}-face"),
                 [x + 2, y + 2, 24, 24],
-                dungeon.is_some() || scene.town_bodies.iter().any(|(actor, _)| *actor == id),
+                dungeon.is_some() || scene.town_bodies.iter().any(|user| user.actor == id),
             )?;
             if party.host() == id {
                 layout::image(
@@ -785,7 +785,7 @@ impl PartyUi {
                     who,
                     &format!("party-face-{row}"),
                     [x, y, 16, 16],
-                    scene.town_bodies.iter().any(|(actor, _)| *actor == id),
+                    scene.town_bodies.iter().any(|user| user.actor == id),
                 )?;
             }
             let leader = party.host() == id;

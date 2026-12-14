@@ -2,7 +2,7 @@
 use anyhow::{Context, Result};
 use dnf_game::{
     action::Program,
-    passive_object::{ObjectDefinition, ObjectWorld},
+    passive_object::{ObjectDefinition, ObjectWorld, PassiveObject},
 };
 use dnf_pvf::{
     Archive, KeyMaterial, action::ActionDocument, passive_object::PassiveObjectDocument,
@@ -106,9 +106,115 @@ fn main() -> Result<()> {
     }
     println!(
         "{}",
-        json!({"timer":[before,clock.instances.len()],"animated":animated,"spawned":spawned,"no_basic_motion":without_motion,"programs":actions,"definitions":objects,"advanced":live,"errors":errors,"survivors":survivors})
+        json!({"action_states":action_states(&archive)?,"timer":[before,clock.instances.len()],"animated":animated,"spawned":spawned,"no_basic_motion":without_motion,"programs":actions,"definitions":objects,"advanced":live,"errors":errors,"survivors":survivors})
     );
     Ok(())
+}
+
+/// 同时取状态号、绘制使用的 ANI、攻击框和命中历史，区分记录状态与重装动作。
+fn snapshot(object: &PassiveObject) -> serde_json::Value {
+    json!({
+        "state":object.received_state, "id":object.id, "position":object.position(),
+        "right":object.motion.right, "path":object.animation_path(),
+        "frame":object.animation.as_ref().and_then(|a| a.frame),
+        "attack":object.attack.is_some(), "boxes":object.attack_boxes(),
+        "history":object.history.objects.contains(&9), "attached":object.attached.len(),
+    })
+}
+
+/// 按真实 ACT 分开触发水滴的落地和命中，随后重复销毁并推进末动作至结束边界。
+fn action_states(archive: &Archive) -> Result<serde_json::Value> {
+    let mut world = ObjectWorld::default();
+    let water = Arc::new(ObjectDefinition::load(archive, 8513)?);
+    world.create(water.clone(), [19., 88., 17.], false, 0)?;
+    world.create(water.clone(), [0.; 3], true, 0)?;
+    let mut samples = Vec::new();
+    for now in [0, 100, 200, 300] {
+        world.advance(now, [0; 3], true)?;
+        samples.push(world.instances.iter().map(snapshot).collect::<Vec<_>>());
+        if now == 0 {
+            for obj in &mut world.instances {
+                obj.history.objects.insert(9);
+            }
+            world.instances[0].hit(now)?;
+        }
+    }
+    world.instances[0].destroy()?;
+    world.instances[0].destroy()?;
+    let mut removed = Vec::new();
+    for now in [300, 1799, 1800] {
+        world.advance(now, [0; 3], false)?;
+        removed.push(world.instances.iter().map(snapshot).collect::<Vec<_>>());
+    }
+    // 从空中推进到 Z 恰为零，验证在已播放的帧上请求缺失槽也不重启时钟。
+    let mut falling = ObjectWorld::default();
+    falling.create(water, [0., 0., 1.], true, 0)?;
+    falling.advance(100, [0; 3], true)?;
+    let above = snapshot(&falling.instances[0]);
+    falling.instances[0].motion.position[2] = 0.;
+    falling.advance(200, [0; 3], true)?;
+    let landed = snapshot(&falling.instances[0]);
+
+    // 8260 的第 4 帧请求实际存在的 CUSTOM 0。随后分别检查越界、重复安装和返回。
+    let mut valid = ObjectWorld::default();
+    valid.create(
+        ObjectDefinition::load(archive, 8260)?.into(),
+        [0.; 3],
+        true,
+        0,
+    )?;
+    let mut switches = Vec::new();
+    for now in [319, 320, 400] {
+        valid.advance(now, [0; 3], true)?;
+        switches.push(snapshot(&valid.instances[0]));
+    }
+    let obj = &mut valid.instances[0];
+    for state in [3, 2, 0, 0] {
+        obj.history.objects.insert(9);
+        obj.receive_action_state(state, 400)?;
+        switches.push(snapshot(obj));
+    }
+
+    // 仅在内存副本插入空槽，验证下标保留，后面的有效槽不会左移。
+    let (path, mut doc) = PassiveObjectDocument::load(archive, 8260)?;
+    doc.actions.insert(0, String::new());
+    let def = ObjectDefinition::from_document(archive, 8260, path, doc)?;
+    let mut sparse = ObjectWorld::default();
+    sparse.create(def.into(), [0.; 3], true, 0)?;
+    let obj = &mut sparse.instances[0];
+    obj.history.objects.insert(9);
+    obj.receive_action_state(2, 0)?;
+    let empty = snapshot(obj);
+    obj.receive_action_state(3, 0)?;
+    let occupied = snapshot(obj);
+
+    // 8241 的额外动作下标 2 对应 Barricade02_down，末帧请求 STAND END。
+    let mut wall = ObjectWorld::default();
+    wall.create(
+        ObjectDefinition::load(archive, 8241)?.into(),
+        [0.; 3],
+        true,
+        0,
+    )?;
+    wall.instances[0].receive_action_state(4, 0)?;
+    let mut deferred = Vec::new();
+    for now in [0, 500, 599, 600] {
+        wall.advance(now, [0; 3], true)?;
+        deferred.push(snapshot(&wall.instances[0]));
+    }
+    // 仅在声明副本中把同一 ACT 用作基础动作。AUTOEND 缺省值随构造参数变化。
+    let (path, mut doc) = PassiveObjectDocument::load(archive, 8241)?;
+    doc.basic_action = Some(doc.actions[2].clone());
+    let def = ObjectDefinition::from_document(archive, 8241, path, doc)?;
+    let mut basic = ObjectWorld::default();
+    basic.create(def.into(), [0.; 3], true, 0)?;
+    basic.advance(500, [0; 3], true)?;
+    basic.advance(600, [0; 3], true)?;
+    Ok(
+        json!({ "water":samples, "removed":removed, "falling":[above,landed],
+            "switches":switches, "sparse":[empty,occupied], "deferred":deferred,
+            "basic_end":snapshot(&basic.instances[0]) }),
+    )
 }
 
 /// 缺少主体的专用对象单独计数，不能把空时钟推进当成专用机制通过。

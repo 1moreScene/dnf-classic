@@ -80,12 +80,17 @@ class JobFeedback(unittest.TestCase):
             with self.subTest(job=job):
                 r = Replay()
                 r.key('ArrowUp' if job == 3 else 'ArrowRight')
-                tap(r,'KeyZ')
+                # 两名神枪手向前加 Z 是浮空弹，保留向前输入并通过初始槽发动膝撞或后撩踢。
+                tap(r, 'KeyA' if job in (2, 5) else 'KeyZ')
                 for i in range(28):
                     r.checkpoint(str(i*16))
                     r.tick(16)
                 s = play(job,r)
+                self.assertEqual(set(s['0']['cooldowns']), {str(s['0']['z_skill'])})
                 self.assertEqual(s['0']['speed'],100 if job==3 else 95)
+                # 职业会预载其他技能的 ANI。只检查实际挂接的层，逐职业断言层数。
+                layers = [e for e in s['336']['effects'] if e['attached']]
+                self.assertEqual(len(layers), 2 if job == 4 else 1)
                 if job == 1:
                     self.assertEqual(s['192']['velocity'][0],0)
                     self.assertAlmostEqual(s['208']['velocity'][0],760,places=3)
@@ -94,16 +99,13 @@ class JobFeedback(unittest.TestCase):
                     self.assertEqual(s['304']['velocity'][:2],[500,300])
                 elif job == 4:
                     self.assertFalse(any(e['attached'] for e in s['304']['effects']))
-                    layers = s['336']['effects']
-                    self.assertEqual(len(layers),2)
                     for e in layers:
-                        self.assertTrue(e['attached'])
                         self.assertEqual(e['frame'],0)
                         self.assertAlmostEqual(e['scale'],0.84)
                 else:
                     first = next(s[str(i*16)] for i in range(28) if s[str(i*16)]['frame']==1)
                     self.assertAlmostEqual(first['velocity'][0],570,places=3)
-                for e in s['336']['effects']:
+                for e in layers:
                     self.assertEqual(e['speed'],s['336']['speed'])
 
     def test_mage_close(self):

@@ -3,7 +3,7 @@ use crate::{
     attack::AttackInfo,
     skill::{CNRDSkill, SkillValueModifier},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpperSlashEffectState {
@@ -53,14 +53,9 @@ impl UpperSlashState {
         );
         // 562760 在普通环境直接返回 562690；PvP/equalization 的额外分支不由此接口推断。
         let percent = skill.level_data(0, skill.level, Some(environment));
-        attack.damage_bonus = percent.wrapping_sub(100);
-        let damage = skill
-            .level_data(3, skill.level, Some(environment))
-            .wrapping_mul(100);
-        let damage = damage
-            .checked_div(attack.damage_bonus.wrapping_add(100))
-            .ok_or_else(|| anyhow::anyhow!("native UpperSlash damage division fault"))?;
-        attack.damage = damage as f32;
+        let fixed = skill.level_data(3, skill.level, Some(environment));
+        super::super::basic::set_skill_damage(attack, percent, fixed)
+            .context("native UpperSlash damage division fault")?;
         let scale = f32::from_bits(match weapon_kind {
             3 => 0x3f800000,
             0 => 0x3f4ccccd,

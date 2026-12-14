@@ -82,6 +82,24 @@ impl SkillCommandBindings {
         Ok(command.map_or_else(Self::default, |command| Self::register(&command, checker)))
     }
 }
+impl crate::character::runtime::CharacterRuntime {
+    /// A46A20 按槽取当前技能，界面过期、空指令或已移位时不提交反馈。
+    pub fn toggle_skill_command(&mut self, slot: u8, index: i32) -> Result<Option<bool>> {
+        if self.skill_input.entries.get(usize::from(slot)) != Some(&Some(index)) {
+            return Ok(None);
+        }
+        let skill = self
+            .skills
+            .skills
+            .get_mut(&index)
+            .ok_or_else(|| anyhow::anyhow!("skill slot without skill {index}"))?;
+        let blocked = !skill.command_blocked;
+        Ok(skill
+            .set_command_blocked(blocked, &mut self.checker)?
+            .then_some(blocked))
+    }
+}
+
 impl CNRDSkill {
     /// 原 561DE0 关闭界面反馈时的完整分支；空指令表和相同值均不写入，返回实际是否改变。
     pub fn set_command_blocked(

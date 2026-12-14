@@ -148,13 +148,7 @@ impl ActiveCharacter {
     }
     /// HUD、个人信息、检查点都借用职业执行器中的同一数值实例。
     pub fn status(&self) -> PlayerStatus<'_> {
-        PlayerStatus {
-            actor_id: self.actor_id,
-            attributes: &self.player.runtime.attributes,
-            hp: &self.player.runtime.hp,
-            mp: &self.player.usage.mp,
-            rules: &self.rules,
-        }
+        PlayerStatus::from_player(self.actor_id, &self.player, &self.rules)
     }
     /// 原公共状态帧独立于城镇虚拟角色的运动与绘制；仅数值变化要求重建界面。
     pub fn update(&mut self, now_ms: i32) -> Result<bool> {

@@ -66,14 +66,15 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, quickslot=False, party=False):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
-    def install(path, data):
-        """素材需逐字节一致，只有明确刷新时才替换派生的副本清单。"""
+    def install(path, data, *, previous=None):
+        """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
         dest = output / path
         if dest.exists() or check:
-            if dest.read_bytes() != data:
-                if check or not refresh_manifest or path != 'dungeon-audio.json':
+            current = dest.read_bytes()
+            if current != data:
+                if check or not (current == previous or (refresh_manifest and path == 'dungeon-audio.json')):
                     raise ValueError(f'audio resource mismatch: {dest}')
                 with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name+'.', delete=False) as temporary:
                     temporary.write(data)
@@ -85,12 +86,22 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
 
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
     xml = (client / 'audio.xml').read_bytes()
+    drag_tags = {'ICON_PICK', 'ICON_DROP'}
+    seal_tags = {'SEAL_ON', 'SEAL_OFF'}
     if party:
         # A73170、A743B9、A6E48B、426535、426732、4268DC。两个名册标签引用同一 WAV。
         roots = {'COMMAND_SHOW', 'COMMAND_SELECT', 'PARTY_JOIN', 'PARTY_LEAVE'}
         prefix, manifest = 'party_', 'party-audio.json'
     elif quickslot:
-        roots, prefix, manifest = {'ICON_PICK', 'ICON_DROP'}, 'quickslot_', 'quickslot-audio.json'
+        # 561EC6..561EDF 仅在技能指令封印实际改变时播放对应音效。
+        roots = drag_tags | seal_tags
+        prefix, manifest = 'quickslot_', 'quickslot-audio.json'
+    elif throws:
+        roots=set('R_WZ_MAGIC_MISSILE_READY R_WZ_MAGIC_MISSILE MAGIC_MISSILE FIRE_EXPLOSION_CREATE PR_SCATCH SMASHER SMASHER_CATCH SMASHER_HIT PR_STHROW DUPPER_HIT'.split())
+        prefix, manifest = 'throw_', 'throw-audio.json'
+    elif initial_skills:
+        roots = {'R_SM_GUE', 'FT_HAMMER_KICK', 'FG_RISINGSHOT', 'R_GN_RISING_SHOT'}
+        prefix, manifest = 'initial_skill_', 'initial-skill-audio.json'
     elif combat:
         roots, prefix, manifest = set(COMBAT.split()), 'combat_', 'combat-audio.json'
     elif dungeon_sounds is not None:
@@ -109,18 +120,30 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     if combat:
         files.difference_update(name for p in base['packages'] for name in p['entries'])
     packages = []
+    seal_files = {npk.normalize(tags[name].attrib['FILE']) for name in seal_tags} if quickslot else set()
+    split = False
     for path in sorted((client / 'SoundPacks').glob('sounds_*.npk')):
         raw = npk.read_bytes(path)
         entries, _ = npk.parse(raw, key)
         selected = files.intersection(npk.normalize(e['path']) for e in entries)
         if not selected:
             continue
-        packed, plan = npk.rebuild(raw, key, include=selected)
         if len(selected) == len(entries):
             raise ValueError(f'whole source pack selected: {path}')
-        record = install('SoundPacks/' + prefix + path.name, packed)
-        record.update(source_sha256=plan['before']['sha256'], entries=sorted(selected))
-        packages.append(record)
+        target = 'SoundPacks/' + prefix + path.name
+        parts = [(target, selected)]
+        # 旧开发目录的拖动包不可覆盖。只有逐字节匹配原素材重建结果时才另建增量包。
+        if seal_files and seal_files < selected and (output / target).is_file():
+            drag = selected - seal_files
+            original, _ = npk.rebuild(raw, key, include=drag)
+            if (output / target).read_bytes() == original:
+                parts = [(target, drag), ('SoundPacks/seal_' + path.name, seal_files)]
+                split = True
+        for name, group in parts:
+            packed, plan = npk.rebuild(raw, key, include=group)
+            record = install(name, packed)
+            record.update(source_sha256=plan['before']['sha256'], entries=sorted(group))
+            packages.append(record)
         files.difference_update(selected)
     if files:
         raise ValueError(f'missing audio: {sorted(files)}')
@@ -132,7 +155,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
             music.append(dict(install('Music/' + source.name, source.read_bytes()), id=name))
     result = dict(database=install('audio.xml', xml), packages=packages, music=music,
                   roots=sorted(roots), tags=sorted(tags), sample_overrides=overrides)
-    install(manifest, (json.dumps(result, indent=2) + '\n').encode())
+    previous = None
+    if split:
+        old = dict(result, roots=sorted(drag_tags), tags=sorted(drag_tags),
+                   packages=[p for p in packages if p['path'].startswith('SoundPacks/quickslot_')])
+        previous = (json.dumps(old, indent=2) + '\n').encode()
+    install(manifest, (json.dumps(result, indent=2) + '\n').encode(), previous=previous)
     return result
 
 
@@ -142,7 +170,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    for options in ({}, {'combat': True}, {'quickslot': True}, {'party': True}):
+    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}):
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 

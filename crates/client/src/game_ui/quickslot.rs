@@ -16,7 +16,7 @@ use serde::Serialize;
 
 const LEVEL: &str = "interface/skillbuywindow.img";
 const EXTENDED: &str = "interface/exskillquickslot.img";
-const SIZE: i32 = 28;
+pub(super) const SIZE: i32 = 28;
 
 #[derive(Serialize)]
 pub(crate) struct SkillSlot {
@@ -26,12 +26,16 @@ pub(crate) struct SkillSlot {
 }
 
 #[derive(Serialize)]
-struct SkillIcon {
-    id: i32,
-    level: i32,
+pub(super) struct SkillIcon {
+    pub(super) id: i32,
+    pub(super) level: i32,
+    #[serde(skip)]
+    pub(super) learned_level: i32,
+    #[serde(skip)]
+    pub(super) has_command: bool,
     normal: SpriteRef,
     disabled: Option<SpriteRef>,
-    command_blocked: bool,
+    pub(super) command_blocked: bool,
     duration_ms: i32,
     remaining_ms: i32,
 }
@@ -105,7 +109,44 @@ impl SkillIcon {
     }
 }
 
+impl super::GameUi {
+    /// 正式服确认换位后和本地测试直接换位时，同步已学技能目录与输入引用。
+    pub(crate) fn move_skill_slot(
+        &mut self,
+        player: &mut PlayerCharacter,
+        slots: [u8; 2],
+    ) -> Result<()> {
+        let info = self
+            .data
+            .skill_info
+            .as_mut()
+            .context("missing SKILL_INFO")?;
+        info.swap(slots);
+        player
+            .runtime
+            .skill_input
+            .entries
+            .swap(usize::from(slots[0]), usize::from(slots[1]));
+        Ok(())
+    }
+}
+
 impl Scene {
+    /// 封印只影响技能指令。配置写入由有账号的会话处理。
+    pub(crate) fn toggle_skill_command(
+        &mut self,
+        player: &mut PlayerCharacter,
+        slot: u8,
+        skill: i32,
+    ) -> Result<bool> {
+        let Some(blocked) = player.runtime.toggle_skill_command(slot, skill)? else {
+            return Ok(false);
+        };
+        self.audio
+            .play(if blocked { "SEAL_ON" } else { "SEAL_OFF" });
+        Ok(true)
+    }
+
     /// A4BD90 构造六个普通槽和六个扩展槽。键位取与输入同源的设置表，空位也保留键帽。
     pub(crate) fn build_skill_slots(&mut self, assets: &mut Assets, extended: bool) -> Result<()> {
         for (column, (slot, key)) in QUICK_SLOTS.into_iter().zip(SHORTCUT_KEYS).enumerate() {
@@ -138,7 +179,14 @@ impl Scene {
     }
 
     /// 每次场景重建从同一技能实例取得当前帧数据。拖动、换位和重绘均不重启冷却。
-    pub(crate) fn update_skill_slots(&mut self, player: &mut PlayerCharacter) -> Result<()> {
+    pub(crate) fn update_skill_slots(
+        &mut self,
+        player: &mut PlayerCharacter,
+        info: Option<&dnf_protocol::skill::SkillInfo>,
+    ) -> Result<()> {
+        if let Some(window) = &self.skill_info {
+            window.borrow_mut().bind(&player.skill_environment);
+        }
         let runtime = &player.runtime;
         for slot in self.skill_slots.values_mut() {
             let Some(id) = runtime
@@ -168,6 +216,10 @@ impl Scene {
             slot.icon = Some(SkillIcon {
                 id,
                 level: skill.level,
+                learned_level: info
+                    .and_then(|info| info.skills.iter().find(|row| i32::from(row[1]) == id))
+                    .map_or(skill.level, |row| i32::from(row[2])),
+                has_command: !skill.command_bindings.commands.is_empty(),
                 normal: sprite(normal),
                 disabled: (player.usage.mp.value < cost).then(|| sprite(disabled)),
                 command_blocked: skill.command_blocked,
@@ -239,6 +291,15 @@ impl Scene {
     pub(crate) fn skill_source(&self, index: usize) -> Option<(u8, i32)> {
         let slot = self.skill_slots.get(&index)?;
         Some((slot.slot, slot.icon.as_ref()?.id))
+    }
+
+    /// 与图标共用当前槽的等级及封印快照，换位期间不按旧索引查找技能。
+    pub(super) fn hovered_skill(&self) -> Option<(&SkillIcon, [i32; 2])> {
+        let (index, _) = self.hit()?;
+        let icon = self.skill_slots.get(&index)?.icon.as_ref()?;
+        let point = self.pointer?;
+        self.window_allows_hover(index, point)
+            .then_some((icon, self.states[index].position))
     }
 
     /// 副本逐帧重建控件，只有地图和槽内技能都没变时才能继续原拖拽。

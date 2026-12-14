@@ -28,6 +28,8 @@ pub enum ActionMotion {
     Damage2,
     DamageDown,
     Overturn,
+    ThrowPrepare,
+    ThrowRelease,
     Extra,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -21,6 +21,8 @@ pub trait HitCharacter {
     fn runtime_mut(&mut self) -> &mut CharacterRuntime;
     /// 原 +32C 的职业覆盖，公共基础响应仍由同一个防御对象计算。
     fn defense_response(&mut self, attacker: u32) -> Result<DefenseResponse>;
+    /// 仅本体攻击成功后提供真实目标，物件和 STUCK 不触发抓取。
+    fn contact(&mut self, _target: &CharacterRuntime) {}
     /// 原六个职业虚接口的扩展点；公共回调本体在本模块执行。
     fn hit_notification(&mut self, callback: HitCallback, stuck: bool) -> Result<()>;
 }
@@ -308,6 +310,9 @@ impl HitReceiveEnvironment for Pair<'_> {
         if receiver == 1 {
             if self.object.is_none() {
                 self.attacker.hit_notification(callback, stuck)?;
+                if callback == HitCallback::Attacker && !stuck {
+                    self.attacker.contact(self.target.runtime());
+                }
             }
         } else {
             self.target.hit_notification(callback, stuck)?;

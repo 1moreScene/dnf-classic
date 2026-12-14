@@ -117,6 +117,8 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
     for name in [
         "combat-audio.json",
+        "initial-skill-audio.json",
+        "throw-audio.json",
         "dungeon-audio.json",
         "quickslot-audio.json",
         "party-audio.json",

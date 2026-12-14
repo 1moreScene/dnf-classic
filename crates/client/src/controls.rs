@@ -546,20 +546,17 @@ impl Scene {
         Ok(())
     }
     /// 穷尽处理全部十五种工厂控件，不以 pending 或占位文本代替消费者。
-    pub(crate) fn draw_controls(
+    fn draw_content(
         &mut self,
         assets: &mut Assets,
         font: &mut Font,
         canvas: &mut Canvas,
-    ) -> Result<Report> {
+        cursor_visible: bool,
+        hover: Option<crate::town::TownBody>,
+    ) -> Result<(usize, Option<crate::help::HelpReport>)> {
         canvas.clip(None);
         canvas.clear(0x27232b);
         self.hits.clear();
-        let cursor_visible = self
-            .cursor
-            .as_mut()
-            .map(|cursor| cursor.proc(self.pointer, self.window_focused, self.elapsed_ms))
-            .unwrap_or(true);
         let mut help = None;
         let mut drawn = 0;
         for index in 0..self.states.len() {
@@ -579,6 +576,9 @@ impl Scene {
                     .or(help);
             }
             self.add_window_hits(index);
+            if let Some(user) = hover.filter(|user| user.first == index) {
+                user.draw_hover(self, assets, canvas)?;
+            }
             if !self.states[index].alive || !self.states[index].visible {
                 continue;
             }
@@ -1008,9 +1008,39 @@ impl Scene {
                 [x, y.saturating_add(offset)],
             )?;
         }
-        help = self
+        Ok((drawn, help))
+    }
+    /// B20983 仅在指针可见时拾取。窗口命中随绘制登记，布局改变导致遮挡变化时，
+    /// 用本帧命中结果重画一次，确保描边与最上层指针一致。动画时钟只在 render 推进。
+    pub(crate) fn draw_controls(
+        &mut self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+    ) -> Result<Report> {
+        let cursor_visible = self
+            .cursor
+            .as_mut()
+            .map(|cursor| cursor.proc(self.pointer, self.window_focused, self.elapsed_ms))
+            .unwrap_or(true);
+        let pick = |scene: &Scene| {
+            if cursor_visible && scene.cursor.is_some() {
+                scene.town_target()
+            } else {
+                None
+            }
+        };
+        let hover = pick(self);
+        let mut content = self.draw_content(assets, font, canvas, cursor_visible, hover)?;
+        let target = pick(self);
+        if target != hover {
+            content = self.draw_content(assets, font, canvas, cursor_visible, target)?;
+        }
+        let (drawn, window_help) = content;
+        let help = self
             .render_help(assets, font, canvas, cursor_visible, None)?
-            .or(help);
+            .or(window_help);
+        let skill_info = self.draw_skill_info(assets, font, canvas, cursor_visible)?;
         self.draw_dragged_skill(assets, canvas)?;
         // 956705、94FCC7…94FD35 将 MonoLayer 第零帧按整倍数铺过视口。
         if self.screen_fade != 0 {
@@ -1030,7 +1060,6 @@ impl Scene {
                 },
             );
         }
-        let hover_player = self.town_target().is_some();
         let cursor = self
             .cursor
             .as_mut()
@@ -1041,7 +1070,7 @@ impl Scene {
                     self.pointer,
                     self.window_focused,
                     self.elapsed_ms,
-                    hover_player,
+                    target.is_some(),
                 )
             })
             .transpose()?;
@@ -1081,6 +1110,7 @@ impl Scene {
             tab_groups: self.tab_groups.clone(),
             cursor,
             help,
+            skill_info,
         })
     }
     /// 复选框和单选项共用原四帧选择规则。

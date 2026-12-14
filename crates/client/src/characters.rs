@@ -1,5 +1,6 @@
 //! 选择角色与创建角色页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
 mod account;
+mod config;
 mod party;
 use crate::dungeon::DungeonScene;
 use crate::{
@@ -12,6 +13,7 @@ use crate::{
     window::Controller,
 };
 use anyhow::{Context, Result, ensure};
+use config::CNRDConfigFile;
 use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
     Character, Client, Frame,
@@ -401,6 +403,8 @@ impl CharacterFlow {
         assets.mount("character-resources.json")?;
         assets.mount("appearance-resources.json")?;
         assets.mount("job-resources.json")?;
+        assets.mount("initial-skill-resources.json")?;
+        assets.mount("throw-resources.json")?;
         assets.mount("character-dialog-resources.json")?;
         assets.mount("character-effects-resources.json")?;
         assets.load_chinese_numbered_strings()?;
@@ -969,7 +973,15 @@ impl CharacterFlow {
                 self.game_ui
                     .build(&mut scene, assets, font, character, status.as_ref())?;
                 if let Some(active) = &mut self.active {
-                    scene.update_skill_slots(&mut active.player)?;
+                    if self.worldmap.is_some() || self.party.blocked() || scene.skill_info.is_none()
+                    {
+                        self.game_ui.skill_info.borrow_mut().clear_input();
+                        scene.skill_info = None;
+                    }
+                    scene.update_skill_slots(
+                        &mut active.player,
+                        self.game_ui.data.skill_info.as_ref(),
+                    )?;
                 }
                 if self.worldmap.is_none()
                     && self.state.page == Page::Town
@@ -1301,6 +1313,54 @@ impl CharacterFlow {
             .context("selected character missing")?
             .level)
     }
+    /// 右键封印直接更新本地技能。左键换位等服务端确认后才改变管理器引用。
+    fn skill_slot_events(
+        &mut self,
+        scene: &mut Scene,
+        assets: &Assets,
+        events: &[crate::scene::UiEvent],
+    ) -> Result<()> {
+        for event in events {
+            if self.game_ui.hud.pending_skill_change.is_some() {
+                break;
+            }
+            match event.kind {
+                EventKind::SkillCommandToggled { slot, skill } => {
+                    let Some(active) = &mut self.active else {
+                        continue;
+                    };
+                    if !scene.toggle_skill_command(&mut active.player, slot, skill)? {
+                        continue;
+                    }
+                    let runtime = &active.player.runtime;
+                    self.dirty = true;
+                    let character = self
+                        .state
+                        .selected
+                        .and_then(|i| self.state.characters.get(i))
+                        .context("selected character missing")?;
+                    let config =
+                        CNRDConfigFile::for_character(&assets.root, &self.account, character);
+                    if let Err(error) = config.save(runtime) {
+                        eprintln!("DNF.cfg: {error}");
+                    }
+                }
+                EventKind::SkillSlotMoved(slots) => {
+                    let Some(network) = &self.network else {
+                        continue;
+                    };
+                    network
+                        .requests
+                        .send(Request::ChangeSkillSlot(slots))
+                        .context("skill slot worker stopped")?;
+                    self.game_ui.hud.pending_skill_change = Some(slots);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// 在离屏与窗口模式共用的输入事件处理器中推进页面状态。
     fn events(
         &mut self,
@@ -1317,21 +1377,8 @@ impl CharacterFlow {
             let before = self.game_ui.manager.visible().count();
             let dialog = self.game_ui.npc_dialog.is_some();
             self.dirty |= self.game_ui.events(&events)?;
-            if !dialog
-                && self.game_ui.hud.pending_skill_change.is_none()
-                && let Some(slots) = events.iter().find_map(|event| match event.kind {
-                    EventKind::SkillSlotMoved(slots) => Some(slots),
-                    _ => None,
-                })
-                && let Some(network) = &self.network
-            {
-                network
-                    .requests
-                    .send(Request::ChangeSkillSlot(slots))
-                    .context("skill slot worker stopped")?;
-                self.game_ui.hud.pending_skill_change = Some(slots);
-            }
             if !dialog {
+                self.skill_slot_events(scene, assets, &events)?;
                 scene
                     .audio
                     .windows_changed(before, self.game_ui.manager.visible().count());
@@ -1584,6 +1631,7 @@ impl CharacterFlow {
                         .is_none_or(|v| v == self.party.connected)
                     && (![
                         "member_state",
+                        "member_object",
                         "member_skill",
                         "member_airborne",
                         "member_moving",
@@ -1658,10 +1706,14 @@ impl CharacterFlow {
         let active = self.active.as_mut().context("active character missing")?;
         let data = &self.game_ui.data;
         match (frame.opcode, frame.body.first()) {
-            (dnf_protocol::skill::SKILL_INFO, _) => active.install_skill_info(
-                &assets.pvf,
-                data.skill_info.as_ref().context("missing SKILL_INFO")?,
-            )?,
+            (dnf_protocol::skill::SKILL_INFO, _) => {
+                active.install_skill_info(
+                    &assets.pvf,
+                    data.skill_info.as_ref().context("missing SKILL_INFO")?,
+                )?;
+                CNRDConfigFile::for_character(&assets.root, &self.account, character)
+                    .restore(&mut active.player.runtime)?;
+            }
             (dnf_protocol::USERINFO, Some(1)) => active.install_details(
                 &assets.pvf,
                 character,
@@ -1684,6 +1736,11 @@ impl Controller for CharacterFlow {
 
     /// 城镇和副本使用完整的按下和松开，选角页面继续消费单次命名键。
     fn key_state(&mut self, key: &str, down: bool) -> bool {
+        if matches!(self.state.page, Page::Town | Page::Dungeon)
+            && self.game_ui.skill_info.borrow_mut().key_state(key, down)
+        {
+            return true;
+        }
         if let Some(selection) = &mut self.worldmap {
             if key == "Space" && self.state.modal.is_none() {
                 selection.space(down);
@@ -1721,6 +1778,9 @@ impl Controller for CharacterFlow {
     }
     /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
     fn window_focus(&mut self, focused: bool) {
+        if !focused {
+            self.game_ui.skill_info.borrow_mut().clear_input();
+        }
         if let Some(dungeon) = &mut self.dungeon {
             dungeon.focus(focused);
         }
@@ -1929,23 +1989,11 @@ impl Controller for CharacterFlow {
                         "unexpected skill slot reply"
                     );
                     if moved {
-                        let info = self
-                            .game_ui
-                            .data
-                            .skill_info
-                            .as_mut()
-                            .context("missing SKILL_INFO")?;
-                        info.swap(slots);
                         let active = self
                             .active
                             .as_mut()
                             .context("skill slot change without player")?;
-                        active
-                            .player
-                            .runtime
-                            .skill_input
-                            .entries
-                            .swap(slots[0] as usize, slots[1] as usize);
+                        self.game_ui.move_skill_slot(&mut active.player, slots)?;
                     }
                     self.dirty = true;
                     continue;
@@ -2038,12 +2086,15 @@ impl Controller for CharacterFlow {
                         .selected
                         .and_then(|index| self.state.characters.get_mut(index))
                         .context("selected character missing")?;
-                    self.active = Some(crate::active_character::ActiveCharacter::enter_session(
+                    let mut active = crate::active_character::ActiveCharacter::enter_session(
                         &assets.pvf,
                         character,
                         &data,
                         0,
-                    )?);
+                    )?;
+                    CNRDConfigFile::for_character(&assets.root, &self.account, character)
+                        .restore(&mut active.player.runtime)?;
+                    self.active = Some(active);
                     self.party
                         .characters
                         .insert(entry.actor_id, character.clone());

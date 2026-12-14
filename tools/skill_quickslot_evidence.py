@@ -29,10 +29,24 @@ RANGES = [
     (0x560C40, 0x560CE0, '取剩余时间'),
     (0x483A20, 0x483AED, '裁剪高度和冷却结束动画'),
     (0x484C63, 0x484C97, '读取冷却资源'),
+    (0xBCF843, 0xBCF86E, '右键状态与释放标志'),
+    (0xBC9C04, 0xBC9C26, '右键释放控件编号'),
+    (0x954CF5, 0x954DAB, '右键边沿分派'),
+    (0x953D70, 0x953DCE, '窗口优先于快捷栏'),
+    (0xA46A20, 0xA46C4F, '捕获检查、两排右键封印'),
+    (0x561DE0, 0x561F07, '指令开关、音效与配置提交'),
+    (0x40DD43, 0x40DD62, 'DNF.cfg 初始化'),
+    (0x424856, 0x4248AA, '角色名与职业读取'),
+    (0x425471, 0x42548F, '角色段参数'),
+    (0xB2DB10, 0xB2DBD3, '角色段格式和校验'),
+    (0xB2C610, 0xB2C672, '按技能编号恢复指令封印'),
+    (0xB2DDC0, 0xB2DE2E, '按技能编号写指令封印'),
+    (0xB2A320, 0xB2A341, '写配置结构'),
+    (0xB2A3E0, 0xB2A401, '读配置结构'),
 ]
 FILES = ['Rules/World/WorldAndPvpPackets.cs', 'Rules/World/CharacterGrowthAndSkills.cs',
          'Proto/Core/CitrisCompat.cs', 'Handlers/Items/SkillHandlers.cs',
-         'Data/Character/CharacterStore.Skills.cs']
+         'Data/Character/CharacterStore.Skills.cs', 'Handlers/Core/AccountHandlers.cs']
 
 
 def check(server):
@@ -47,6 +61,12 @@ def check(server):
 
     assert u32(0x41FFF0 + 4*data[offset(0x4202B8 + 29)]) == 0x4159D9
     assert u32(0x438438 + 4*19) == 0x428A3C
+    for va, value in [(0xD0B548, './DNF.cfg'), (0xECC878, 'CH %s %s %d %d'),
+                      (u32(0x1076C78), 'SKILL COMMAND SEAL'),
+                      (0xD320A8, 'SEAL_ON'), (0xD32094, 'SEAL_OFF')]:
+        assert data.startswith((value+'\0').encode('utf-16-le'), offset(va))
+    for va, name in [(0xD01304, b'WritePrivateProfileStructW'), (0xD01318, b'GetPrivateProfileStructW')]:
+        assert data.startswith(name+b'\0', offset(0x400000 + u32(va)) + 2)
     for i, key in enumerate(report['original_keys']):
         va = 0x44F4EB + 14*i
         assert data[offset(va):offset(va+10)] == bytes([0x6A, key, 0x6A, 20+i]) + bytes.fromhex('b978ca0801e8')

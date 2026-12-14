@@ -1,6 +1,6 @@
 # CNRDCursor 基础鼠标
 
-当前城镇 `CharacterFlow` 与独立 `GameUi` 共用 `CNRDCursor`，覆盖地图、HUD、物品栏和个人信息。悬停其他玩家时使用 `Base.img` 124 至 127 帧的对话气泡。普通指针使用 `Sprite/Interface/Base.img` 第 62 帧，左键实际按下使用第 63 帧。指针不依赖按钮是否命中；按住空白、窗口本体和标题时也使用同一规则。
+当前城镇 `CharacterFlow` 与独立 `GameUi` 共用 `CNRDCursor`，覆盖地图、HUD、物品栏和个人信息。悬停其他玩家时使用 `Base.img` 124 至 127 帧的对话气泡，并为同一目标绘制[黄绿色轮廓](town-presence.md#鼠标悬停时的角色轮廓)。普通指针使用 `Sprite/Interface/Base.img` 第 62 帧，左键实际按下使用第 63 帧。指针不依赖按钮是否命中；按住空白、窗口本体和标题时也使用同一规则。
 
 素材复用已经选择性重打包的 `town-player-resources.json`，其中只有所需 Base IMG，没有新增整包复制。IMG 的裁剪坐标直接作为绘制原点偏移，没有人为增加热点。
 

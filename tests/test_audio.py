@@ -1,6 +1,7 @@
 """用原音量指令、独立 NPK 目录、实际 PCM 及 Rust 角色会话检查音频处理器。"""
 import json
 import re
+import shutil
 import sqlite3
 import struct
 import subprocess
@@ -88,13 +89,13 @@ class AudioTests(unittest.TestCase):
 
         for item in [manifest['database'], *manifest['music']]:
             self.assertEqual(sha256(output / item['path']), sha256(source / item['path']))
-        combat = json.loads((output / 'combat-audio.json').read_bytes())
-        quickslot = json.loads((output / 'quickslot-audio.json').read_bytes())
-        party = json.loads((output / 'party-audio.json').read_bytes())
-        for item in manifest['packages'] + combat['packages'] + quickslot['packages'] + party['packages']:
+        packages = list(manifest['packages'])
+        for name in ('combat', 'initial-skill', 'throw', 'quickslot', 'party'):
+            packages.extend(json.loads((output / f'{name}-audio.json').read_bytes())['packages'])
+        for item in packages:
             packed = output / item['path']
             original = Path(item['path'])
-            name = original.name.removeprefix('combat_').removeprefix('quickslot_').removeprefix('party_')
+            name = original.name[original.name.index('sounds_'):]
             before = dict(bodies(source / original.with_name(name)))
             after = dict(bodies(packed))
             self.assertLess(len(after), len(before))
@@ -102,6 +103,58 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(after, {key: before[key] for key in after})
             rust = json.loads(subprocess.check_output([tool, 'list', packed]))
             self.assertEqual([e['path'].lower() for e in rust], list(after))
+
+    def test_quickslot_audio_upgrade(self):
+        """从原包重建只有拖动音效的旧目录，检查增量、只读复核及不同内容保护。"""
+        import audio_resources as audio
+        source = load_sources()['client']
+        key = filename_key(ROOT/'raw-exe/DNF.exe')
+        src = source/'SoundPacks/sounds_ui.npk'
+        drag = ['sounds/ui/icondrop.wav', 'sounds/ui/iconpick.wav']
+        packed, _ = audio.npk.rebuild(src.read_bytes(), key, include=drag)
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            shutil.copyfile(ROOT/'dnf-client/audio-resources.json', output/'audio-resources.json')
+            path = 'SoundPacks/quickslot_sounds_ui.npk'
+            old = output/path
+            old.parent.mkdir()
+            old.write_bytes(packed)
+            database = dict(path='audio.xml', sha256=sha256(source/'audio.xml'))
+            tags = ['ICON_DROP', 'ICON_PICK']
+            package = dict(path=path, sha256=sha256(old), source_sha256=sha256(src), entries=drag)
+            previous = dict(database=database, packages=[package], music=[], roots=tags, tags=tags,
+                            sample_overrides={})
+            manifest = output/'quickslot-audio.json'
+            manifest.write_bytes((json.dumps(previous, indent=2)+'\n').encode())
+            before = manifest.read_bytes()
+            shutil.copyfile(source/'audio.xml', output/'audio.xml')
+            with self.assertRaises((FileNotFoundError, ValueError)):
+                audio.build(source, output, True, quickslot=True)
+            self.assertEqual(manifest.read_bytes(), before)
+            self.assertEqual(list(old.parent.iterdir()), [old])
+            result = audio.build(source, output, False, quickslot=True)
+            self.assertEqual(old.read_bytes(), packed)
+            self.assertEqual(result['packages'][0], package)
+            self.assertEqual(result['tags'], tags + ['SEAL_OFF', 'SEAL_ON'])
+            self.assertEqual(audio.build(source, output, True, quickslot=True), result)
+            addition = output/result['packages'][1]['path']
+            rust = json.loads(subprocess.check_output([CLIENT.with_name('npk-tool'+CLIENT.suffix),
+                                                       'list', addition]))
+            with addition.open('rb') as stream, src.open('rb') as original:
+                entries = read_index(stream, addition.stat().st_size, key)
+                originals = {e['path']: e for e in read_index(original, src.stat().st_size, key)}
+                self.assertEqual([e['path'] for e in rust], [e['path'] for e in entries])
+                self.assertCountEqual([e['path'].lower() for e in entries],
+                                      ['sounds/ui/seal_on.wav', 'sounds/ui/seal_off.wav'])
+                for e in entries:
+                    ref = originals[e['path']]
+                    original.seek(ref['offset'])
+                    stream.seek(e['offset'])
+                    self.assertEqual(stream.read(e['bytes']), original.read(ref['bytes']))
+            old.write_bytes(packed+b'!')
+            with self.assertRaises(ValueError):
+                audio.build(source, output, False, quickslot=True)
+            self.assertEqual(old.read_bytes(), packed+b'!')
 
     def test_action_audio(self):
         """真实跳跃通过已有角色动作输出到达客户端，后续帧不得重复提交。"""

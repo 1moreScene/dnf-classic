@@ -8,8 +8,9 @@ use anyhow::Result;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FighterState {
     LiftUpper,
+    SingleKick,
 }
-super::basic::job_state!(FighterState, LiftUpper, 30);
+super::basic::job_state!(FighterState, LiftUpper, 30, SingleKick, 48);
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -31,7 +32,10 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [600, -10000],
     forward: [1200, -10000],
 };
-initial_job!(CNFighter, FighterState);
+pub(super) const SINGLE_KICK: i32 = 46;
+// 6D8B80 的 DCEC58 表中，前踢对应强制技能 47。
+initial_job!(CNFighter, FighterState, [SINGLE_KICK, 47]);
+
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

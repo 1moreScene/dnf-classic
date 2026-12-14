@@ -27,7 +27,12 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [0, 0],
     forward: [0, 0],
 };
-initial_job!(CNAtGunner, GunnerState, super::gunner::enable_shooting);
+initial_job!(
+    CNAtGunner,
+    GunnerState,
+    [super::gunner::LIFT_SHOT, 85],
+    super::gunner::enable_shooting
+);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

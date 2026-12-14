@@ -111,15 +111,31 @@ impl CharacterMotionPlayer {
         index: usize,
         now_ms: i32,
     ) -> Result<BodyMotion> {
-        let key = BodyMotion {
-            action: ActionMotion::Extra,
+        self.load_declared(
+            archive,
+            ActionMotion::Extra,
             index,
-        };
+            "[etc motion]",
+            Some(index),
+            now_ms,
+        )
+    }
+    /// 投掷动作在 CHR 中按独立标签声明，与额外动作共用资源缓存。
+    pub(crate) fn load_declared(
+        &mut self,
+        archive: &Archive,
+        action: ActionMotion,
+        index: usize,
+        tag: &str,
+        slot: Option<usize>,
+        now_ms: i32,
+    ) -> Result<BodyMotion> {
+        let key = BodyMotion { action, index };
         if let std::collections::btree_map::Entry::Vacant(entry) = self.bodies.entry(key) {
             let motion = self
                 .declaration
-                .motion("[etc motion]", Some(index))?
-                .context("etc motion missing")?;
+                .motion(tag, slot)?
+                .with_context(|| format!("missing motion {tag}"))?;
             let path = resolve_path(&self.character_path, motion)?.context("empty etc motion")?;
             let clip = AnimationClip::from_animation(&Animation::parse(&archive.read(&path)?)?)?;
             entry.insert(BodyInstance {

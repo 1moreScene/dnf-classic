@@ -44,5 +44,6 @@ if __name__ == '__main__':
     root = ROOT / 'dnf-client'
     images, scripts = dependencies(Archive.open(root / 'Script.pvf'))
     report = build(load_sources()['client'], root, images, 'skill-quickslot-resources.json',
-                   scripts, prefix='skill_quickslot')
+                   scripts, prefix='skill_quickslot', refresh_manifest=True,
+                   string_tables=['skill.txt'])
     print(len(report['packages']), sorted(images))

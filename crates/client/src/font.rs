@@ -626,7 +626,7 @@ impl Font {
     }
 
     /// BA7770 测量一行，BCA8F0 让越界的英文句点跟在行尾，并消耗断行处的一个空格。
-    fn dialog_lines(&mut self, text: &str, limit: i32) -> Result<Vec<String>> {
+    pub(crate) fn dialog_lines(&mut self, text: &str, limit: i32) -> Result<Vec<String>> {
         let mut chars = text.chars().peekable();
         let mut lines = Vec::new();
         let blank = self.cell_scale.map(|(cell, _)| cell / 3);

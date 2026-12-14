@@ -122,6 +122,8 @@ impl CharacterActionState {
                 actor.state,
                 CharacterState::Standing
                     | CharacterState::JobSpecific(_)
+                    | CharacterState::Casting
+                    | CharacterState::Down
                     | CharacterState::Knockback
                     | CharacterState::SittingMotion
                     | CharacterState::Damage

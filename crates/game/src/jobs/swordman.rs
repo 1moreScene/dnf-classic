@@ -3,14 +3,16 @@ pub mod defense;
 pub mod runtime;
 pub mod state;
 pub mod upper_slash;
+pub(super) const HARD_ATTACK: i32 = 5;
 use super::{CharacterJob, JumpFrames};
 use crate::character::skill_availability::{
     BasicCommand, SkillAvailabilityAccess, SkillAvailabilityState,
 };
 use crate::character::state::{CastingPhase, CastingStyle, CharacterState, JumpMode, JumpPhase};
 use crate::character::{
-    StateRequestQueue, actions::CommonActionControl, skill_control::PlayerSkillInput,
-    skill_use::SkillUseOptions, state::PauseKind,
+    StateRequestQueue, actions::CommonActionControl,
+    player_skill_environment::PlayerSkillEnvironment, skill_control::PlayerSkillControl,
+    skill_control::PlayerSkillInput,
 };
 use anyhow::{Result, ensure};
 #[cfg(feature = "probe")]
@@ -72,6 +74,33 @@ impl CNSwordman {
         }
     }
 
+    /// 78C38D..78C44E 先查鬼斩。初始未学技能 6，只请求无蓄力阶段。
+    pub(super) fn process(
+        &self,
+        control: &CommonActionControl,
+        attack_state: SwordmanAttackState,
+        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
+        queue: &mut StateRequestQueue,
+    ) -> Result<()> {
+        if super::basic::ground_skill_allowed(control)
+            && input
+                .skills
+                .skills
+                .get(&6)
+                .is_none_or(|skill| skill.level == 0)
+            && super::basic::request_skill(
+                input,
+                queue,
+                HARD_ATTACK,
+                CharacterState::for_job(SwordmanState::HardAttack),
+                &[0, 0],
+            )?
+        {
+            return Ok(());
+        }
+        self.process_upper_slash(control, attack_state, input, queue)?;
+        Ok(())
+    }
     /// 原 78FF63..790063，处于上挑期间不再次查询；成功使用后才请求职业状态入口。
     pub fn process_upper_slash(
         &self,
@@ -80,37 +109,20 @@ impl CNSwordman {
         input: &mut impl PlayerSkillInput,
         queue: &mut StateRequestQueue,
     ) -> Result<bool> {
-        if !control.controlling
-            || control.pause_kind == PauseKind::Full
-            || !matches!(
-                control.state,
-                CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack
-            )
+        if !super::basic::ground_skill_allowed(control)
             || attack_state == SwordmanAttackState::UpperSlash
         {
             return Ok(false);
         }
         // 编号由同版本 swordmanskill.lst 的 Swordman/UpperSlash.skl 声明确认。
         const UPPER_SLASH_SKILL: i32 = 46;
-        if input.match_skill(UPPER_SLASH_SKILL)?.is_none()
-            || !input.use_skill(
-                UPPER_SLASH_SKILL,
-                SkillUseOptions {
-                    show_alerts: true,
-                    consume_mp: true,
-                    consume_items: true,
-                },
-            )?
-        {
-            return Ok(false);
-        }
-        Ok(queue.request(
+        super::basic::request_skill(
+            input,
+            queue,
+            UPPER_SLASH_SKILL,
             CharacterState::for_job(SwordmanState::NormalAttackSkill),
-            SwordmanAttackState::UpperSlash.arguments(2),
-            1,
-            control.controlling,
-            false,
-        ))
+            &SwordmanAttackState::UpperSlash.arguments(2),
+        )
     }
     /// 原 784232..7842ED 初始化跳跃 1/8/15 及普通连段接受帧 5/4。
     pub fn new() -> Self {

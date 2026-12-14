@@ -122,7 +122,7 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 使用 VS Code 打开项目根目录，按 `Ctrl+Shift+D` 进入“运行和调试”，在顶部下拉框选择：
 
-- `DNF：打击反馈测试（本地）`：打开两个真实初始鬼剑士，控制其中一个攻击另一个，验证普攻、上挑、命中停顿、硬直、浮空、落地反弹和倒地起身。无需服务端，不读取或改写账号角色。
+- `DNF：打击反馈测试（本地）`：选择六职业之一，控制角色攻击同职业目标。底部 HUD 显示等级、HP、MP 和两排技能栏，支持查看技能说明、拖动换位和右键封印指令。无需服务端，不读取或改写账号角色。
 - `DNF：基础动作测试（本地）`：直接打开可操作的初始鬼剑士，无需启动服务端。用于本轮六项操作验证，不读取或改写账号角色；地图沿用赛利亚房间，正式城镇仍走城镇对象。
 - `DNF：客户端 + 服务端`：点击绿色启动按钮或按 `F5`，先构建两端并启动服务端；收到实际监听成功的输出后，再打开客户端登录页。
 - `DNF：客户端`：连接已经运行的服务端，单独启动客户端窗口。
@@ -130,7 +130,11 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 五项配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
 
-“DNF：服务端”和“DNF：客户端 + 服务端”在构建成功后通过 `tools/start_dnf.ps1 -RestartServer` 重启本工作区的调试服务。脚本从 `dnf-server --print-default-listen` 读取默认地址，当前为 `127.0.0.1:18002`。只有指定回环地址和端口的监听进程路径与本工作区 `target/debug/dnf-server.exe` 一致时才会结束旧进程，已有连接随之断开。其他程序或其他目录的同名服务占用端口时启动失败，原进程保留。仅启动客户端不会重启服务端。
+所有 F5 客户端入口在构建后，经 `tools/start_dnf.py` 将 EXE 和已有 PDB 复制到本次独占的 `artifacts/client-launch/` 子目录运行，退出后清理该副本。这样可同时打开多个客户端，已有窗口不会锁住 `target/debug/dnf-client.exe` 而阻止下次构建。独立客户端命令为 `python -X utf8 tools/start_dnf.py --client-only`；附加参数放在 `--` 后，例如 `--client-only -- --action-test --job 0`。直接执行 `cargo run` 仍会运行构建目录中的 EXE；已有此类窗口时，首次改用 F5 前需先关闭它们。
+
+“DNF：服务端”和“DNF：客户端 + 服务端”在构建成功后通过 `python -X utf8 tools/start_dnf.py --restart-server` 重启本工作区的调试服务。入口仅使用 Python 标准库，兼容 PowerShell 组策略要求脚本签名的 Windows 环境，无需更改执行策略。单独启动服务端时增加 `--server-only`。两种入口都从 `artifacts/server-launch/` 下的独占目录运行服务端副本，登记进程号并在退出时清理，避免下次 F5 构建时锁住服务端程序。
+
+脚本从 `dnf-server --print-default-listen` 读取默认地址，当前为 `127.0.0.1:18002`。Windows 下重启前会核对回环地址、端口和监听进程。仅当程序路径为本工作区的 `target/debug/dnf-server.exe`，或属于本工作区的服务端运行副本且进程号与登记一致时，脚本才会结束旧进程，已有连接随之断开。其他程序或其他目录的同名服务占用端口时启动失败，原进程保留。仅启动客户端不会重启服务端。若旧版本还在直接运行构建目录里的服务端，首次重新构建前需先退出该实例。
 
 联合启动等待本次 Rust 服务端的 `listening` 输出，再把实际监听地址传给客户端。服务端启动失败时不会打开客户端。关闭客户端后会清理本次创建的服务端。直接使用 `cargo run -p dnf-server` 仍遵循普通端口绑定行为。
 
@@ -142,13 +146,13 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 命令行可用 `cargo run -p dnf-client -- --action-test`。该入口接通实际输入、物理、动作状态、攻击资料、MP、冷却、上挑特效及部分动作声音。当前没有敌人、命中伤害展示或在线动作同步。资源重建使用 `python tools/character_resources.py --refresh-manifests`，只选择所需 IMG 重打包，不改动来源客户端。
 
-双角色打击验证使用 `cargo run --locked -p dnf-client --bin dnf-client -- --hit-test`。按键沿用基础动作测试，`F2` 同时重建两个角色。主体和武器附加 ANI 的当前攻击框经过真实碰撞、命中去重和通知正文消费者。两个角色的动作声音按对象分组，完整命中音效与在线战斗仍未接入。原版地址、自动化回放与验收边界见[角色打击反馈](docs/resources/hit-feedback.md)。
+双角色打击验证使用 `cargo run --locked -p dnf-client --bin dnf-client -- --hit-test`。按键沿用基础动作测试，`F2` 同时重建两个角色并恢复默认槽位和指令。主体和武器附加 ANI 的当前攻击框经过真实碰撞、命中去重和通知正文消费者。两个角色的动作声音按对象分组，完整命中音效与在线战斗仍未接入。原版地址、自动化回放与验收边界见[角色打击反馈](docs/resources/hit-feedback.md)。
 
 ## 目录
 
-角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)，“选择频道”保留并禁用。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位并保存布局。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。
+角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)，“选择频道”保留并禁用。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位，布局由服务端保存。右键点击有操作指令的技能可封印或解除指令，封印后仍能使用快捷键。封印按角色保存在本机 `dnf-client/DNF.cfg`。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。
 
-单人洛兰首房已接入。准备好以上地图与音频资源后，首次执行 `python tools/dungeon_resources.py`，已有旧版洛兰清单时增加 `--refresh-manifests`。通过 VS Code 的“DNF：客户端 + 服务端”启动。在艾尔文防线选中洛兰，再次点击已选气泡、点击“前往地下城”或按空格，经过[格兰之森加载画面](docs/resources/dungeon-transition.md)进入首房。方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业的初始技能。Esc 关闭已打开的窗口后可返回选角。本阶段不生成怪物和掉落，通道保持关闭。详见[单人洛兰首房](docs/resources/dungeon-session.md)。
+单人洛兰首房已接入。准备好以上地图与音频资源后，首次执行 `python tools/dungeon_resources.py`，已有旧版洛兰清单时增加 `--refresh-manifests`。通过 VS Code 的“DNF：客户端 + 服务端”启动。在艾尔文防线选中洛兰，再次点击已选气泡、点击“前往地下城”或按空格，经过[格兰之森加载画面](docs/resources/dungeon-transition.md)进入首房。方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业的初始指令技能，A、S、D 对应[初始快捷栏](docs/resources/initial-skills.md)的前三个技能槽。Esc 关闭已打开的窗口后可返回选角。本阶段不生成怪物和掉落，通道保持关闭。详见[单人洛兰首房](docs/resources/dungeon-session.md)。
 
 城镇联机时，同一频道、同一城镇区域的角色可以互相看到姓名、等级、外观和移动。赛利亚房间只显示自己。用两个客户端分别选择不同角色，向下出门即可在艾尔文防线相遇。详见[城镇内其他玩家的显示与移动](docs/resources/town-presence.md)。
 

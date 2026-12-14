@@ -31,6 +31,26 @@ pub struct PlayerSkillControl<'a, E> {
     pub usage: &'a mut SkillUseState,
     pub environment: &'a mut E,
 }
+/// 施法类动作在使用成功后另行读取等级对应的施法时间。
+pub trait CastingSkillValues: PlayerSkillValues {
+    /// 562520 读取当前技能等级的施法时间。
+    fn casting_time(&mut self, index: i32) -> Result<i32>;
+}
+
+impl<E: SkillInputEnvironment + SkillUseEnvironment + crate::skill::SkillValueModifier>
+    CastingSkillValues for PlayerSkillControl<'_, E>
+{
+    /// 使用同一活动技能和角色装备修正。
+    fn casting_time(&mut self, index: i32) -> Result<i32> {
+        Ok(self
+            .skills
+            .skills
+            .get(&index)
+            .ok_or_else(|| anyhow::anyhow!("missing skill {index}"))?
+            .casting_time(self.environment))
+    }
+}
+
 impl<E: SkillInputEnvironment + SkillUseEnvironment + crate::skill::SkillValueModifier>
     PlayerSkillValues for PlayerSkillControl<'_, E>
 {

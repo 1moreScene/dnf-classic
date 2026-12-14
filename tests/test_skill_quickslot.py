@@ -1,8 +1,10 @@
 """Citris 技能快捷栏。仅使用隔离 x86、离屏事件和临时回环会话。"""
 from contextlib import closing
 import json
+import os
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 import test_characters as characters
 from reference_npk import filename_key, read_index, sha256
@@ -39,6 +41,24 @@ def bar(state):
     return {row['slot']: row['icon']['id'] for row in state['game_ui']['hud']['skill_slots'] if row['icon']}
 
 
+def sealed(state):
+    """从界面实际使用的技能实例读出封印，不按初始位置查找。"""
+    return {row['icon']['id'] for row in state['game_ui']['hud']['skill_slots']
+            if row['icon'] and row['icon']['command_blocked']}
+
+
+def right(x, y, extra=()):
+    """提交右键按下和释放，允许两者之间经过重绘或失焦。"""
+    return [pointer(x, y), dict(type='right_mouse', down=True), *extra,
+            dict(type='right_mouse', down=False), dict(type='pointer_leave')]
+
+
+def seals_played(state):
+    """只统计由封印改变产生的音效。"""
+    return [tag for cmd in state['audio']['commands']
+            if (tag := cmd.get('Play', {}).get('tag')) in ('SEAL_ON', 'SEAL_OFF')]
+
+
 class SkillSlots(unittest.TestCase):
     """每项测试都在独立数据库和独立端口运行。"""
     setUp = characters.CharacterTests.setUp
@@ -47,6 +67,147 @@ class SkillSlots(unittest.TestCase):
     tearDown = characters.CharacterTests.tearDown
     peer = characters.CharacterTests.peer
     ui = characters.CharacterTests.ui
+
+    def test_invalid_seal_encoding(self):
+        """两字符字段必须都是十六进制数字，带正号的值即使累加校验相符也应忽略。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('封印格式')
+        peer.close()
+        section = QuickSlotMachine().character_section('test', '封印格式', 0)
+        value = '00'*46 + '+1' + '00'*(222-47) + '01'
+        cfg = self.root/'DNF.cfg'
+        cfg.write_text(f'[{section}]\nSKILL COMMAND SEAL={value}\n', encoding='utf-16')
+        before = cfg.read_bytes()
+        with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)):
+            result, _ = self.ui(ENTER)
+        self.assertFalse(sealed(result))
+        self.assertEqual(cfg.read_bytes(), before)
+
+    def test_concurrent_seal_saves(self):
+        """两个独立账号同时改同一个配置文件，重进后各自读取本角色的封印。"""
+        from test_party import PartyTests
+        accounts = [PartyTests.player(self, name, False) for name in ('封印甲', '封印乙')]
+        sample = dict(type='checkpoint', name='read')
+        actions = [ENTER + right(x, 451)*3 + [sample] for x in (390,420)]
+        with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)):
+            saved = PartyTests.clients(self, accounts, actions)
+            restored = PartyTests.clients(self, accounts, [ENTER + [sample]]*2)
+        for pair in (saved, restored):
+            self.assertEqual([sealed(result['read']) for result in pair], [{5}, {46}])
+
+    def test_command_seal_persistence(self):
+        """封印按技能号保存，跨客户端进程和换位仍有效，不污染同职业的其他角色。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('封印验证')
+        peer.create('封印隔离')
+        peer.close()
+        cfg = self.root/'DNF.cfg'
+        cfg.write_text('[DNF COMMON]\nCONFIG VERSION=1\n', encoding='ascii')
+        events = ENTER + right(550, 451)
+        events += right(420, 451, [dict(type='window_focus', value=False),
+                                   dict(type='window_focus', value=True)])
+        events += drag((420, 451), (420, 451), right(420, 451))
+        events += [dict(type='checkpoint', name='ignored')]
+        events += right(420, 451, [dict(type='tick', milliseconds=90),
+                                   dict(type='checkpoint', name='pressed')])
+        events += [dict(type='checkpoint', name='sealed')]
+        events += drag((420, 451), (390, 415))
+        with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)):
+            saved, _ = self.ui(events, 'save')
+            for name in ['ignored', 'pressed']:
+                self.assertEqual(sealed(saved['checkpoints'][name]), set())
+            self.assertEqual(sealed(saved['checkpoints']['sealed']), {46})
+            self.assertEqual(seals_played(saved), ['SEAL_ON'])
+            self.assertEqual(sealed(saved), {46})
+            self.assertEqual(bar(saved)[216], 46)
+            text = cfg.read_text(encoding='utf-16')
+            self.assertIn('[DNF COMMON]\nCONFIG VERSION=1\n', text)
+            section = QuickSlotMachine().character_section('test', '封印验证', 0)
+            self.assertIn(f'[{section}]', text)
+            data = bytes.fromhex(text.split('SKILL COMMAND SEAL=')[1].splitlines()[0])
+            self.assertEqual(data, bytes(46) + b'\x01' + bytes(222-47) + b'\x01')
+            if os.name == 'nt':
+                import ctypes
+                buf = ctypes.create_string_buffer(222)
+                self.assertTrue(ctypes.windll.kernel32.GetPrivateProfileStructW(
+                    section, 'SKILL COMMAND SEAL', buf, len(buf), str(cfg)))
+                self.assertEqual(buf.raw, data[:-1])
+            self.stop()
+            self.start()
+            events = ENTER + [dict(type='checkpoint', name='restore')]
+            events += [dict(type='key', key='Escape'), dict(type='wait_server'),
+                       dict(type='key', key='ArrowRight'), dict(type='key', key='Enter'),
+                       dict(type='wait_server')]
+            other, _ = self.ui(events, 'other')
+            restored = other['checkpoints']['restore']
+            self.assertEqual(bar(restored), {0: 5, 2: 169, 216: 46})
+            self.assertEqual(sealed(restored), {46})
+            self.assertEqual(seals_played(restored), [])
+            self.assertEqual(bar(other)[1], 46)
+            self.assertEqual(sealed(other), set())
+            unlocked, _ = self.ui(ENTER + right(390, 415), 'unlock')
+            self.assertEqual(sealed(unlocked), set())
+            self.assertEqual(seals_played(unlocked), ['SEAL_OFF'])
+            self.assertEqual(sealed(self.ui(ENTER, 'again')[0]), set())
+
+    def test_empty_command_and_covered_slot(self):
+        """魔法星弹的原始指令为空，窗口遮挡的技能不接收右键。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('空指令', 3)
+        peer.close()
+        events = ENTER + right(390, 451)
+        events += [dict(type='key', key='I'), pointer(440, 30), dict(type='mouse', down=True),
+                   pointer(440, 165), dict(type='mouse', down=False)]
+        events += right(420, 451)
+        with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)):
+            result, _ = self.ui(events)
+        self.assertEqual(bar(result), {0: 11, 1: 12, 2: 169})
+        self.assertEqual(sealed(result), set())
+        self.assertEqual(seals_played(result), [])
+        self.assertFalse((self.root/'DNF.cfg').exists())
+
+    def test_sealed_commands_and_shortcut(self):
+        """真实副本中封印只禁止指令，快捷键仍扣蓝、冷却。解封后再次用 Z 和 ↓+C。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('指令施放')
+        peer.close()
+
+        def check(name):
+            """记录同帧 HUD 和实际地下城角色。"""
+            return dict(type='checkpoint', name=name)
+
+        events = gate_events()
+        events[3:3] = right(420, 451) + drag((420, 451), (390, 415))
+        events += [dict(type='click', control='worldmap-start'), dict(type='wait_server'),
+                   dict(type='pointer_leave'), dict(type='tick', milliseconds=1000),
+                   dict(type='wait_server'), dict(type='tick', milliseconds=2400),
+                   dict(type='tick', milliseconds=32), check('start'),
+                   key('KeyZ', True), check('blocked'), key('KeyZ', False),
+                   key('KeyQ', True), check('shortcut'), key('KeyQ', False)]
+        events += right(390, 415, [dict(type='tick', milliseconds=32)])
+        events += [check('unlock'), dict(type='tick', milliseconds=3000), check('ready'),
+                   key('KeyZ', True), check('command'), key('KeyZ', False),
+                   dict(type='tick', milliseconds=3000), key('ArrowDown', True),
+                   key('KeyC', True), check('back')]
+        with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)):
+            result, _ = self.ui(events)
+        states = result['checkpoints']
+        d = {k: v['dungeon'] for k,v in states.items()}
+        self.assertEqual(sealed(states['blocked']), {46})
+        self.assertEqual(d['start']['mp'], d['blocked']['mp'])
+        self.assertFalse(d['blocked']['z_cooling'])
+        self.assertTrue(d['shortcut']['z_cooling'])
+        self.assertLess(d['shortcut']['mp'], d['blocked']['mp'])
+        self.assertEqual(sealed(states['unlock']), set())
+        self.assertTrue(d['unlock']['z_cooling'])
+        self.assertFalse(d['ready']['z_cooling'])
+        self.assertTrue(d['command']['z_cooling'])
+        self.assertLess(d['command']['mp'], d['ready']['mp'])
+        self.assertEqual((d['back']['state'], d['back']['jump_mode']), ('Jump', 1))
 
     def test_wire_and_initial_order(self):
         """覆盖六职业的初始表、非法请求、空端交换、隔离、旧存档补槽和重启。"""
@@ -146,7 +307,7 @@ class SkillSlots(unittest.TestCase):
             return dict(type='checkpoint', name=name, screenshot=str(self.root/(name+'.png')))
 
         events = gate_events()
-        events[3:3] = drag((420, 452), (389, 416))
+        events[3:3] = drag((420, 452), (389, 416)) + right(389, 416)
         events += [dict(type='click', control='worldmap-start'), dict(type='wait_server'),
                    dict(type='pointer_leave'), dict(type='tick', milliseconds=1000),
                    dict(type='wait_server'), dict(type='tick', milliseconds=2400),
@@ -169,8 +330,11 @@ class SkillSlots(unittest.TestCase):
                        key('Key'+letter, True), dict(type='checkpoint', name=letter),
                        key('Key'+letter, False)]
             source = target
-        data, _ = self.ui(events)
+        with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)):
+            data, _ = self.ui(events)
         states = data['checkpoints']
+        self.assertEqual(sealed(states['used']), {46})
+        self.assertEqual(sealed(states['swapped']), {46})
         self.assertFalse(states['empty']['dungeon']['z_cooling'])
         self.assertLess(states['used']['dungeon']['mp'], states['empty']['dungeon']['mp'])
         self.assertEqual(bar(states['used']), {0: 5, 2: 169, 216: 46})
@@ -205,6 +369,7 @@ class SkillSlots(unittest.TestCase):
                 ref.sprite('character/swordman/effect/skillicon.img', 94, (x, y))
                 ref.sprite('interface/skillbuywindow.img', 60, (x+9, y))
                 ref.sprite('interface/skillbuywindow.img', 62, (x+23, y))
+                ref.sprite('interface/base.img', 0x9c, (x, y))
                 if mask is not None:
                     ref.sprite('interface/base.img', 84, (x, y), alpha=alpha, clip=(x, y, x+28, y+mask))
                 if flash is not None:

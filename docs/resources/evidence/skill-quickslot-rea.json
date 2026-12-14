@@ -1,7 +1,7 @@
 {
   "version": "Citris-60 1.1.0",
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
-  "scope": "EXE 静态分析与隔离执行 56A810 和 483A20。未运行原客户端或参考服。项目按要求改用 QWERTY 作为默认上排。",
+  "scope": "EXE 静态分析与隔离执行 56A810、483A20、B2DB10 至 B2DBCE。未运行原客户端或参考服。项目按要求改用 QWERTY 作为默认上排。",
   "original_keys": [
     55,
     73,
@@ -111,6 +111,76 @@
       "start": "0x484c63",
       "exclusive_end": "0x484c97",
       "sha256": "656e8bd89db67ac2d508f58785fe85b82f57c2874a72b68609a3686fd828452c"
+    },
+    "右键状态与释放标志": {
+      "start": "0xbcf843",
+      "exclusive_end": "0xbcf86e",
+      "sha256": "1d444aa71f83df781ec2df48b25e5ff1866eed90f3b572e960ed8d83885b97bf"
+    },
+    "右键释放控件编号": {
+      "start": "0xbc9c04",
+      "exclusive_end": "0xbc9c26",
+      "sha256": "71e47c8f0c976a7a70a1594e7ce8a7babbdfc8f959550fbe49173466cade12cd"
+    },
+    "右键边沿分派": {
+      "start": "0x954cf5",
+      "exclusive_end": "0x954dab",
+      "sha256": "4e1ee76ed9e58653dd5a9f8867112d64734f42682f8216b0f46d801beaecb98a"
+    },
+    "窗口优先于快捷栏": {
+      "start": "0x953d70",
+      "exclusive_end": "0x953dce",
+      "sha256": "6f7acf2aefcf9ea3900e5bc020676aa226895606f178cdd4d9f9768ea0a7c2ee"
+    },
+    "捕获检查、两排右键封印": {
+      "start": "0xa46a20",
+      "exclusive_end": "0xa46c4f",
+      "sha256": "39bf5abb5e88b7d420c87960f2ba43768d8fa3484466ada52f147b50347eb0a0"
+    },
+    "指令开关、音效与配置提交": {
+      "start": "0x561de0",
+      "exclusive_end": "0x561f07",
+      "sha256": "e45ac08995a89e65442661c8cd7b240ee8c7d36d58d54bb9e6eb5d31d7296dcb"
+    },
+    "DNF.cfg 初始化": {
+      "start": "0x40dd43",
+      "exclusive_end": "0x40dd62",
+      "sha256": "ddd3b64331b7479ff393d4ba12f26656154dedda3080edd0153e9e574d34e0fa"
+    },
+    "角色名与职业读取": {
+      "start": "0x424856",
+      "exclusive_end": "0x4248aa",
+      "sha256": "b6e59616cbd9c900be7f58344db3825fd138ad5f25cbd8ec6d3c90f6881397d7"
+    },
+    "角色段参数": {
+      "start": "0x425471",
+      "exclusive_end": "0x42548f",
+      "sha256": "0084f91fa6f56578d3d6a33cb4a363df807c5c421641f2859288ffd09db91d57"
+    },
+    "角色段格式和校验": {
+      "start": "0xb2db10",
+      "exclusive_end": "0xb2dbd3",
+      "sha256": "29d14db9baf945193fa013292d0921ba61474eb5a042830597d4a2d7f412f311"
+    },
+    "按技能编号恢复指令封印": {
+      "start": "0xb2c610",
+      "exclusive_end": "0xb2c672",
+      "sha256": "bfcbe6a7d025751141618719ca4c0a3dd3430f9c72b5915f0dfff5bab9987799"
+    },
+    "按技能编号写指令封印": {
+      "start": "0xb2ddc0",
+      "exclusive_end": "0xb2de2e",
+      "sha256": "707a3957157446644b3e327f0429f2ca42ecd65d7905efa870e57644911d53b8"
+    },
+    "写配置结构": {
+      "start": "0xb2a320",
+      "exclusive_end": "0xb2a341",
+      "sha256": "e5069d88fbeb15bb3edd0d64000e0d7279e0e7dce4a63256d6797bab23c0aeb9"
+    },
+    "读配置结构": {
+      "start": "0xb2a3e0",
+      "exclusive_end": "0xb2a401",
+      "sha256": "f600e4ed06200c72989ca5f6543cf5d4ce652675e1377b392afd25ea64e92641"
     }
   },
   "rea_decompile": {
@@ -141,6 +211,7 @@
     "Rules/World/CharacterGrowthAndSkills.cs": "5658bec232d2cfaa38e8a09d59cd97408ada0313b06f66e69615e556df248412",
     "Proto/Core/CitrisCompat.cs": "72fb2c65dfcb1940fc649f17df28e7d6289a3b16e3d42a6539e77812e0472ee3",
     "Handlers/Items/SkillHandlers.cs": "1c95e8935230cdfc3835c1961709dbf9d63eabe50060ced6c78fbd921d506d39",
-    "Data/Character/CharacterStore.Skills.cs": "02cb44a358fc9b5bf636b2b50d5f02f2858c6f85640f0b32e1f8662459d5ef9c"
+    "Data/Character/CharacterStore.Skills.cs": "02cb44a358fc9b5bf636b2b50d5f02f2858c6f85640f0b32e1f8662459d5ef9c",
+    "Handlers/Core/AccountHandlers.cs": "1e031a98e4305d1bdc4cfdb47e1715e7a599d0f67e078e553936b71ffa70358a"
   }
 }

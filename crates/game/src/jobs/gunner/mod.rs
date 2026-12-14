@@ -8,8 +8,10 @@ use anyhow::Result;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GunnerState {
     AerialKnee,
+    NormalAttackSkill,
 }
-super::basic::job_state!(GunnerState, AerialKnee, 20);
+super::basic::job_state!(GunnerState, AerialKnee, 20, NormalAttackSkill, 28);
+pub(super) const LIFT_SHOT: i32 = 47;
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -31,7 +33,12 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [0, 0],
     forward: [0, 0],
 };
-initial_job!(CNGunner, GunnerState, super::gunner::enable_shooting);
+initial_job!(
+    CNGunner,
+    GunnerState,
+    [super::gunner::LIFT_SHOT, 85],
+    super::gunner::enable_shooting
+);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

@@ -18,6 +18,7 @@ pub enum SkillDataSource {
     CoolTime = 2,
     ConsumeMp = 3,
     ConsumeItem = 4,
+    CastingTime = 5,
 }
 
 /// 所有者按原装备、附加效果、AI 数据的顺序修正数值；具体容器由对象层提供。
@@ -44,7 +45,7 @@ pub struct SkillModifierSlot {
     pub equipment: Vec<SkillModification>,
     pub appendage: Vec<SkillModification>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillModifierChain {
     pub job: i32,
     pub mode: i32,
@@ -145,6 +146,8 @@ pub struct SkillDataTables {
     /// 外层是数据列，内层是等级；对应原 +240，不把列索引误当技能等级。
     pub level_info: Vec<Vec<i32>>,
     pub consume_mp: Vec<i32>,
+    #[serde(default)]
+    pub casting_time: Vec<i32>,
     pub cool_time: Vec<i32>,
     pub consume_items: Vec<ConsumeItem>,
     pub linked_cooltime_skills: Vec<i32>,
@@ -174,6 +177,7 @@ impl SkillDataTables {
         ensure!(job <= 6, "skill job outside native table");
         let mut maximum = 0;
         let mut mp_range = [0.0_f32; 2];
+        let mut casting_range = [0.0_f32; 2];
         let mut cool_range = [0.0_f32; 2];
         let mut result = Self {
             icons: None,
@@ -182,6 +186,7 @@ impl SkillDataTables {
             static_data: Vec::new(),
             level_info: Vec::new(),
             consume_mp: Vec::new(),
+            casting_time: Vec::new(),
             cool_time: Vec::new(),
             consume_items: Vec::new(),
             linked_cooltime_skills: Vec::new(),
@@ -217,6 +222,9 @@ impl SkillDataTables {
                         mp_range =
                             mp_range.map(|value| (f64::from(value) * f64::from(0.9_f32)) as f32);
                     }
+                }
+                ("[casting time]", SkillValue::Integers(values)) => {
+                    casting_range = [values[0] as f32, values[1] as f32]
                 }
                 ("[cool time]", SkillValue::Integers(values)) => {
                     cool_range = [values[0] as f32, values[1] as f32]
@@ -269,6 +277,7 @@ impl SkillDataTables {
             }
         }
         result.consume_mp = integer_level_table(mp_range, maximum)?;
+        result.casting_time = integer_level_table(casting_range, maximum)?;
         result.cool_time = integer_level_table(cool_range, maximum)?;
         Ok(result)
     }
@@ -380,6 +389,33 @@ impl SkillCollection {
     }
 }
 impl CNRDSkill {
+    /// 562990、562DC0 共用属性参数。直接取原等级列或在两项静态数据间插值，最后才写回单精度。
+    pub fn property_value(
+        &self,
+        arg: &dnf_pvf::skill::PropertyArgument,
+        maximum: i32,
+    ) -> Result<f32> {
+        let value = if arg.source == -1 {
+            f64::from(self.level_data(arg.index, self.level, None))
+        } else {
+            interpolate_level(
+                self.static_data(arg.source, None) as f32,
+                self.static_data(arg.index, None) as f32,
+                self.level,
+                maximum,
+            )?
+        };
+        Ok((value * f64::from(arg.scale)) as f32)
+    }
+    /// 562520 读取逐级施法时间，按来源五经过角色修正链。
+    pub fn casting_time(&self, owner: &mut impl SkillValueModifier) -> i32 {
+        owner.modify(
+            self.table_value(&self.data.casting_time, self.level),
+            0,
+            SkillDataSource::CastingTime,
+            self.index,
+        )
+    }
     /// 原 5639D0 将等级、优惠及冷却字段清零，声明数据由加载器提供。
     pub fn new(index: i32, data: SkillDataTables) -> Self {
         Self {

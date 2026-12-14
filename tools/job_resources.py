@@ -9,7 +9,7 @@ from reference_pvf import Archive
 from reference_ani import parse
 
 
-def dependencies(pvf):
+def dependencies(pvf, *, throws=False):
     """按职业号选择匹配的 animation job，主体与所有装备层走相同的动作目录。"""
     archive=Archive(pvf.read_bytes())
     scripts={}
@@ -36,7 +36,14 @@ def dependencies(pvf):
     def motions(path,base,folder,variation,extras):
         """沿 CHR 或 LAY 获取普通动作列表以及本次接入的 etc 索引。"""
         text=read(path).decode('cp949','replace')
-        for tag,values in re.findall(r'\[([^\]]+ motion(?: [12])?)\]([^\[]*)',text):
+        for tag,values in re.findall(r'\[([^\]]+ motion(?: [12](?:-[12])?)?)\]([^\[]*)',text):
+            if throws:
+                if tag in ('throw motion 1-1','throw motion 1-2') and job==3:
+                    for value in re.findall(r'\x60([^\x60]+)\x60',values):
+                        animation(base+'/'+value.replace('%s',folder),variation)
+                if tag!='etc motion' or job!=4:
+                    continue
+                extras=(7,8,9)
             if tag.split()[0] not in 'waiting move sit jump jumpattack dash dashattack rest damage down overturn attack etc'.split():
                 continue
             for i,value in enumerate(re.findall(r'`([^`]*)`',values)):
@@ -50,6 +57,8 @@ def dependencies(pvf):
     rows.append([1610000,1640000,1650000,1670000,1680000,31000])
     for job,(name,row,extras) in enumerate(zip(['fighter','gunner','mage','priest','at gunner'],rows,
             [[2],[0,1,2,3,4,5,6,7,8,11],[0,2],[1],[0,1,2,3,4,5,6,7,8,11]]),1):
+        if throws and job not in (3,4):
+            continue
         chr_path='character/'+jobs[job]
         for item in row:
             path='equipment/'+equipment[item]
@@ -63,6 +72,16 @@ def dependencies(pvf):
             else:
                 for folder,include in re.findall(r'\[layer variation\]\s+-?\d+\s+`([^`]+)`\s+<include>\s+`([^`]+)`',text):
                     motions(include,path.rsplit('/',1)[0],folder,variation,extras)
+    if throws:
+        for i in (1,2):
+            animation(f'character/mage/effect/animation/onehandthrow{i}.ani')
+        for i in (1,2,3,4,5,'loop'):
+            animation(f'character/priest/effect/animation/smasher/smasher{i}.ani')
+        animation('passiveobject/character/mage/animation/magicmissile.ani')
+        for i in range(7):
+            animation(f'passiveobject/character/mage/animation/magicmissiletail{i}.ani')
+        animation('passiveobject/common/animation/bodyhit.ani')
+        return images,list(scripts.values())
     for effect in ['fighter/effect/animation/upper','gunner/effect/animation/aerialkneekick',
                    'gunner/effect/animation/ataerialkneekick','mage/effect/animation/upperswing',
                    'priest/effect/animation/antiairupper/front','priest/effect/animation/antiairupper/back']:
@@ -91,9 +110,31 @@ def dependencies(pvf):
     return images,list(scripts.values())
 
 
+def skill_resources(client, output, *, refresh_manifest=False):
+    """按角色和普通弹实际挂接的 ANI 选择新增 IMG，单独封包以便已有资源直接升级。"""
+    from character_resources import build
+    added, sources = dependencies(output/'Script.pvf', throws=True)
+    previous, _ = dependencies(output/'Script.pvf')
+    build(client, output, added-previous, 'throw-resources.json', sources, prefix='throw',
+          refresh_manifest=refresh_manifest)
+    archive = Archive((output/'Script.pvf').read_bytes())
+    scripts, images = [], set()
+    for name in ('swordman/effect/animation/hardattack1', 'swordman/effect/animation/hardattack2',
+                 'fighter/effect/animation/singlekick', 'gunner/effect/animation/liftshotup',
+                 'gunner/effect/animation/liftshotdown', 'gunner/effect/animation/bullet/liftshot'):
+        path = 'character/'+name+'.ani'
+        body = archive.read(path)
+        scripts.append(dict(path=path, sha256=sha(body), bytes=len(body)))
+        for image in parse(body)['image_paths']:
+            images.add('sprite/'+image['text'].lower().replace(chr(92), '/'))
+    return build(client, output, images, 'initial-skill-resources.json', scripts, prefix='initial_skill',
+                 refresh_manifest=refresh_manifest)
+
+
 if __name__=='__main__':
     from character_resources import build, load_sources
     output=ROOT/'dnf-client'
     images,scripts=dependencies(output/'Script.pvf')
     report=build(load_sources()['client'],output,images,'job-resources.json',scripts,prefix='jobs',refresh_manifest=True)
+    skill_resources(load_sources()['client'],output,refresh_manifest=True)
     print(len(images),len(scripts),len(report['packages']))

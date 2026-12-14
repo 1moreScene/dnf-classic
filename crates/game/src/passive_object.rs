@@ -1,7 +1,7 @@
 //! 被动对象的共享定义和独立实例。发射器、角色与每个对象各自拥有时间轴。
 use crate::random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom};
 use crate::{
-    action::{Command, Event, Program, State},
+    action::{ActionTarget, Command, Event, Program, State},
     animation::{AnimationClip, CNRDAnimation},
     attack::AttackInfo,
     character::movement::MovementDirection,
@@ -58,6 +58,14 @@ pub struct ObjectAction {
     attached: Vec<AttachedClip>,
 }
 impl ObjectAction {
+    /// AE8AA6 先取构造参数，再由 ACT 显式的 AUTOEND 覆盖。额外动作构造时传一。
+    fn at_end(&self, target: ActionTarget) -> Option<ActionTarget> {
+        self.program
+            .as_ref()
+            .and_then(|p| p.auto_end)
+            .unwrap_or(matches!(target, ActionTarget::Custom(_)))
+            .then_some(ActionTarget::Stand)
+    }
     /// ACT 的相对路径以 ACT 所在目录为准；普通 ANI 则以 OBJ 为准。
     fn load(archive: &Archive, owner: &str, name: &str, act: bool) -> Result<Self> {
         let (owner, path, program) = if act {
@@ -116,10 +124,14 @@ impl ObjectAction {
     }
 }
 pub struct ObjectDefinition {
+    /// 登记此声明的来源 OBJ 编号。独立末动作保留来源，不另造 LST 编号。
     pub index: u32,
     pub owner: String,
     pub document: PassiveObjectDocument,
+    basic: ObjectAction,
     actions: Vec<Option<ObjectAction>>,
+    last_action: Option<Arc<ObjectDefinition>>,
+    pooled_add_action: bool,
     pub attack: Option<AttackInfo>,
 }
 impl ObjectDefinition {
@@ -135,17 +147,19 @@ impl ObjectDefinition {
         owner: String,
         document: PassiveObjectDocument,
     ) -> Result<Self> {
-        let basic = if let Some(name) = document.basic_action.as_deref().filter(|v| !v.is_empty()) {
-            ObjectAction::load(archive, &owner, name, true)?
-        } else {
-            ObjectAction::load(
-                archive,
-                &owner,
-                document.basic_motion.as_deref().unwrap_or_default(),
-                false,
-            )?
-        };
-        let mut actions = vec![Some(basic)];
+        let mut basic =
+            if let Some(name) = document.basic_action.as_deref().filter(|v| !v.is_empty()) {
+                ObjectAction::load(archive, &owner, name, true)?
+            } else {
+                ObjectAction::load(
+                    archive,
+                    &owner,
+                    document.basic_motion.as_deref().unwrap_or_default(),
+                    false,
+                )?
+            };
+        // 4ACA26、4ACAE9、4ACB76 分别装入基础动作、额外表和末动作。
+        let mut actions = Vec::with_capacity(document.actions.len());
         for name in &document.actions {
             actions.push(if name.is_empty() {
                 None
@@ -153,10 +167,26 @@ impl ObjectDefinition {
                 Some(ObjectAction::load(archive, &owner, name, true)?)
             });
         }
-        if let Some(last) = document.last_action.as_deref().filter(|s| !s.is_empty()) {
-            actions.push(Some(ObjectAction::load(archive, &owner, last, true)?));
-        }
-        for action in actions.iter_mut().flatten() {
+        let last_action = document
+            .last_action
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|last| -> Result<_> {
+                // 4ADA59..4ADB1E 用末动作另建 CNRDPooledObjectAddAction。
+                // 只共享已解析的 ACT 资源，不复制源 OBJ 的命中、销毁和粒子声明。
+                Ok(Arc::new(Self {
+                    index,
+                    owner: owner.clone(),
+                    document: PassiveObjectDocument::default(),
+                    basic: ObjectAction::load(archive, &owner, last, true)?,
+                    actions: Vec::new(),
+                    last_action: None,
+                    pooled_add_action: true,
+                    attack: None,
+                }))
+            })
+            .transpose()?;
+        for action in std::iter::once(&mut basic).chain(actions.iter_mut().flatten()) {
             for (effect, layer) in &document.effects {
                 action
                     .attached
@@ -175,21 +205,19 @@ impl ObjectDefinition {
             index,
             document,
             owner,
+            basic,
             actions,
+            last_action,
+            pooled_add_action: false,
             attack,
         })
     }
-    /// 拒绝不存在或明确为空的动作槽位。
-    fn action(&self, index: usize) -> Result<&ObjectAction> {
-        // [last action] 独立于 [action] 的编号表，不能成为越界的 CUSTOM 槽。
-        ensure!(
-            index <= self.document.actions.len(),
-            "invalid OBJ action index"
-        );
-        self.actions
-            .get(index)
-            .and_then(Option::as_ref)
-            .context("empty OBJ action")
+    /// 43EED0 先比较额外表的实际长度，越界与显式空槽均返回空指针。
+    fn action(&self, target: ActionTarget) -> Option<&ObjectAction> {
+        match target {
+            ActionTarget::Stand => Some(&self.basic),
+            ActionTarget::Custom(index) => self.actions.get(index)?.as_ref(),
+        }
     }
 }
 pub struct ObjectEmitter {
@@ -298,7 +326,194 @@ pub(crate) struct CollisionAnimations {
     pub floor: EffectClip,
     pub wall: EffectClip,
 }
+/// 102A11C 的 X、Y、Z 比例分别为 100、29、100。
+const DEPTH_SCALE: f32 = 29. / 100.;
+
+/// 4E43F0 的候选对象，从场景的敌方对象集合按帧读取。
+#[derive(Clone, Copy)]
+pub struct AimTarget {
+    position: [i32; 3],
+    footprint: [i32; 2],
+    height: i32,
+}
+impl AimTarget {
+    /// 死亡和已禁用受击的对象不参与方向修正。
+    pub fn character(t: &crate::character::runtime::CharacterRuntime) -> Option<Self> {
+        (t.hit_enabled && !t.hp.dead).then(|| Self {
+            position: t.position(),
+            footprint: t.footprint,
+            height: t.height,
+        })
+    }
+}
+/// 4DCC00 在水平扇区和高度范围内选择横向距离最近的目标，俯仰容差为零的路径。
+pub(crate) fn aim_horizontal(
+    targets: &[AimTarget],
+    origin: [i32; 3],
+    right: bool,
+    angle: i32,
+    limit: i32,
+    range: i32,
+    size: [i32; 3],
+) -> i32 {
+    let mut nearest = None;
+    for t in targets {
+        let [x, y, z] = std::array::from_fn(|i| t.position[i] - origin[i]);
+        let distance = (if right { x } else { -x }) + t.footprint[0] + size[0] / 2;
+        if distance < 0
+            || distance > range + t.footprint[0] * 2 + size[0]
+            || z > size[2] / 2
+            || z < -size[2] / 2 - t.height * 3 / 4
+        {
+            continue;
+        }
+        let margin = t.footprint[1] + size[1] / 2;
+        let tangent =
+            |a: i32| (distance as f32 * (a as f32).to_radians().tan() * DEPTH_SCALE).trunc() as i32;
+        if y < tangent(angle - limit) - margin || y > tangent(angle + limit) + margin {
+            continue;
+        }
+        if nearest.is_none_or(|(d, _)| x.abs() < d) {
+            nearest = Some((x.abs(), y));
+        }
+    }
+    if let Some((distance, y)) = nearest
+        && distance > 0
+    {
+        let wanted = (y as f32 / DEPTH_SCALE / distance as f32)
+            .atan()
+            .to_degrees() as i32;
+        return angle + (wanted - angle).clamp(-limit, limit);
+    }
+    angle
+}
+
+/// 69D040 的 CNDrawTail 保留路径采样点，绘制使用各段独立的原 ANI。
+pub(crate) struct DrawTail {
+    layers: Arc<Vec<(EffectClip, i32)>>,
+    pub frames: Vec<WorldAnimation>,
+    points: std::collections::VecDeque<[f32; 3]>,
+}
+impl DrawTail {
+    /// 为每个实例建立自己的轨迹和播放时钟。
+    pub fn new(layers: Arc<Vec<(EffectClip, i32)>>, pos: [f32; 3]) -> Self {
+        Self {
+            layers,
+            frames: vec![],
+            points: std::collections::VecDeque::from([pos]),
+        }
+    }
+    /// 87E660、87EDC0 在折线上按照各层距离取点，最末层以外的历史不再保留。
+    fn advance(&mut self, pos: [f32; 3], now: i32, right: bool) -> Result<()> {
+        if self.points.front() != Some(&pos) {
+            self.points.push_front(pos);
+        }
+        let mut i = 0;
+        let mut distance = 0.;
+        for (k, (clip, spacing)) in self.layers.iter().enumerate() {
+            distance += *spacing as f32;
+            while i + 1 < self.points.len() {
+                let a = self.points[i];
+                let b = self.points[i + 1];
+                let len = (0..3)
+                    .map(|axis| (b[axis] - a[axis]).powi(2))
+                    .sum::<f32>()
+                    .sqrt();
+                if len >= distance {
+                    let p = std::array::from_fn(|axis| {
+                        round_coordinate(a[axis] + (b[axis] - a[axis]) * distance / len)
+                    });
+                    if self.frames.len() == k {
+                        self.frames.push(clip.place(now, p, right)?);
+                    }
+                    let frame = &mut self.frames[k];
+                    frame.position = p;
+                    frame.animation.advance(now)?;
+                    if frame.animation.finished {
+                        frame.animation.restart(now)?;
+                        frame.animation.advance(now)?;
+                    }
+                    break;
+                }
+                distance -= len;
+                i += 1;
+            }
+        }
+        self.points.truncate(i + 2);
+        Ok(())
+    }
+}
+/// 4FA610 通过运动数据创建的独立被动对象。资源与每次发射的方向、速度分开。
+pub(crate) struct Projectile {
+    pub definition: Arc<ObjectDefinition>,
+    particle: ParticleDocument,
+}
+impl Projectile {
+    /// OBJ 从编号表装载，PTL 在施放者目录解析。
+    pub fn load(a: &Archive, index: u32, path: &str) -> Result<Self> {
+        let particle = ParticleDocument::parse(&a.read(path)?)?;
+        ensure!(
+            particle.diagnostics.is_empty(),
+            "invalid projectile particle {path}"
+        );
+        Ok(Self {
+            definition: Arc::new(ObjectDefinition::load(a, index)?),
+            particle,
+        })
+    }
+    /// 93C910 读取直线轴的两个变量端点。
+    pub fn speed(&self) -> [i32; 2] {
+        self.particle.axes[0].first
+    }
+    /// 未声明透明变化的直线对象保持原始不透明度。
+    pub fn alpha(&self) -> [u8; 2] {
+        self.particle
+            .transparency
+            .unwrap_or([100; 2])
+            .map(|x| x as u8)
+    }
+    /// 74E94A 取运动变量一的初值乘以存活毫秒数。
+    pub fn range(&self, life: i32) -> i32 {
+        self.particle.axes[0].first[0] * life / 1000
+    }
+    /// 仅修改本次发射的运动副本，保持脚本的终值、变化方式和贯穿参数。
+    pub fn fire<'a>(
+        &self,
+        world: &'a mut ObjectWorld,
+        now: i32,
+        position: [i32; 3],
+        right: bool,
+        life: i32,
+        angles: [i32; 2],
+    ) -> Result<&'a mut PassiveObject> {
+        let mut doc = self.particle.clone();
+        doc.life = Some(life);
+        let spawn = crate::particle::Spawn {
+            object: 0,
+            at: now,
+            position: position.map(|v| v as f32),
+            rotation: [angles[0] as f32, angles[1] as f32, 0.],
+            rate: 1.,
+        };
+        world.spawn_with_bounds(
+            self.definition.clone(),
+            Some(Arc::new(doc)),
+            ParticleMotion::new(spawn, right),
+            true,
+        )?;
+        world.instances.last_mut().context("missing projectile")
+    }
+}
+/// 4AC22D..4AC26E 初始化通用被动对象的 +36C 返回值。状态一另有受击参数。
+const FIRST_CUSTOM_STATE: u8 = 2;
+
 pub struct PassiveObject {
+    bounded: bool,
+    pub(crate) tail: Option<DrawTail>,
+    pub body_target: Option<u32>,
+    pub(crate) peer_id: Option<[u16; 2]>,
+    pub(crate) creation: Option<dnf_protocol::peer::PassiveObjectPacket>,
+    pub body_boxes: Vec<[i32; 6]>,
     pub(crate) collision: Option<Arc<CollisionAnimations>>,
     /// 679B74 取对象自己保存的声音，经 4498C0 播放，不替换接收方的 ATK 声音。
     pub(crate) success_sound: Option<String>,
@@ -323,11 +538,13 @@ pub struct PassiveObject {
     vars: BTreeMap<String, i32>,
     random: SeededRandom,
     pub attack: Option<AttackInfo>,
-    next_action: Option<usize>,
+    next_action: Option<ActionTarget>,
     face_movement: bool,
     motion_path: Option<String>,
     pub attack_enabled: bool,
-    action: usize,
+    action: ActionTarget,
+    /// 4AAB28、4AAB52 的 +7F4。最后收到的状态与正在播放的动作可以不同。
+    pub received_state: Option<u8>,
     state: State,
     started: bool,
     last: i32,
@@ -339,6 +556,23 @@ impl PassiveObject {
     /// 游戏场景内整数坐标复用角色物理取整。
     pub fn position(&self) -> [i32; 3] {
         self.motion.position.map(round_coordinate)
+    }
+    /// 拖尾的寿命归属飞行物，物件回收时同时移除。
+    pub fn tail(&self) -> &[WorldAnimation] {
+        self.tail
+            .as_ref()
+            .map_or(&[], |tail| tail.frames.as_slice())
+    }
+    /// 身体碰撞对象使用被抛者的当前受击框，其余对象使用自身 ANI。
+    pub fn attack_boxes(&self) -> Vec<[i32; 6]> {
+        if self.body_target.is_some() {
+            return self.body_boxes.clone();
+        }
+        self.animation
+            .as_ref()
+            .and_then(|a| a.current_frame())
+            .map(|f| f.attack_boxes.clone())
+            .unwrap_or_default()
     }
     /// 使用碰撞对象的实际速度及朝向计算方向，包括发射后角色转身。
     pub fn direction(&self, target_x: i32) -> MovementDirection {
@@ -360,13 +594,24 @@ impl PassiveObject {
     }
     /// 本地双角色验证使用独立身份域；组队网络分配不在此处进行。
     pub fn local_identity(&self) -> [u16; 2] {
-        [1, self.id as u16]
+        self.peer_id.unwrap_or([1, self.id as u16])
+    }
+    /// 控制端对象只交付一次创建通知，实际网络槽由队伍席位确定。
+    pub fn take_creation(
+        &mut self,
+        network: u16,
+    ) -> Option<dnf_protocol::peer::PassiveObjectPacket> {
+        let mut packet = self.creation.take()?;
+        packet.identity[0] = network;
+        self.peer_id = Some(packet.identity);
+        Some(packet)
     }
     /// 取当前主体绘制路径，切换 ACT 后不再沿用首个 ANI。
     pub fn animation_path(&self) -> &str {
         self.motion_path.as_deref().unwrap_or_else(|| {
-            &self.definition.actions[self.action]
-                .as_ref()
+            &self
+                .definition
+                .action(self.action)
                 .expect("installed action")
                 .path
         })
@@ -550,9 +795,37 @@ impl PassiveObject {
         }
         Ok(())
     }
-    /// 在安装新动作前解析资源，设置时间轴与触发器初值。
-    fn change_action(&mut self, index: usize, now: i32) -> Result<()> {
-        let a = self.definition.action(index)?;
+    /// AEDA81..AEDB07 和 AE7A27..AE7A6F 都提交状态号，本地也走相同的接收入口。
+    fn request_action(&mut self, target: ActionTarget, now: i32) -> Result<()> {
+        let state = match target {
+            ActionTarget::Stand => 0,
+            // 4FD0C5 只写入 +484 的低字节。下标仍是 ACT 表下标，不是状态号。
+            ActionTarget::Custom(index) => (index as u8).wrapping_add(FIRST_CUSTOM_STATE),
+        };
+        // 对自身发出请求后，原 ACT 的 +290 阻止结束时再次提交。
+        self.next_action = None;
+        self.receive_action_state(state, now)
+    }
+    /// 4AAABA..4AAB61 仅在找到目标 ACT 后才经 +10C 重设动作、动画和触发器。
+    pub fn receive_action_state(&mut self, state: u8, now: i32) -> Result<()> {
+        let target = match state {
+            0 => ActionTarget::Stand,
+            1 => anyhow::bail!("damage state requires damage arguments"),
+            _ => ActionTarget::Custom(usize::from(state - FIRST_CUSTOM_STATE)),
+        };
+        let previous = self.received_state.replace(state);
+        if target == ActionTarget::Stand
+            && (self.action == target || self.definition.basic.program.is_none())
+        {
+            return Ok(());
+        }
+        let Some(a) = self.definition.action(target) else {
+            // +7F4 仍写入收到的状态。连续逐帧请求同一缺失槽时只输出一次诊断。
+            if previous != Some(state) {
+                eprintln!("{}: missing ACT for state {state}", self.definition.owner);
+            }
+            return Ok(());
+        };
         self.animation = a
             .clip
             .clone()
@@ -567,9 +840,9 @@ impl PassiveObject {
         if let Some(name) = a.program.as_ref().and_then(|p| p.default_attack.as_ref()) {
             self.attack = a.attacks.get(name).cloned();
         }
-        self.action = index;
+        self.action = target;
         self.motion_path = None;
-        self.next_action = None;
+        self.next_action = a.at_end(target);
         self.started = false;
         self.attached.clear();
         self.state = a
@@ -597,7 +870,10 @@ impl PassiveObject {
         if matches!(event, Event::Frame(_)) {
             self.sound("[on frame]", Some(frame));
         }
-        let a = self.definition.action(self.action)?;
+        let a = self
+            .definition
+            .action(self.action)
+            .context("missing installed ACT")?;
         if matches!(event, Event::Frame(_)) {
             for sub in a.attached.iter().filter(|s| s.frame == frame) {
                 let mut clock = CNRDAnimation::new(sub.clip.clone(), now)?;
@@ -633,11 +909,7 @@ impl PassiveObject {
             };
             match cmd {
                 Command::Destroy => return self.destroy(),
-                Command::Custom(n) => {
-                    return self
-                        .change_action(n.checked_add(1).context("invalid custom index")?, now);
-                }
-                Command::Stand => return self.change_action(0, now),
+                Command::SetAction(target) => return self.request_action(target, now),
                 Command::Frame(n) => {
                     let clock = self
                         .animation
@@ -714,7 +986,11 @@ impl PassiveObject {
                 }
                 Command::FaceMovement(v) => self.face_movement = v,
                 Command::RandomDirection => self.motion.right = self.random.next_value() & 1 != 0,
-                Command::AtEnd(index) => self.next_action = Some(index),
+                Command::AtEnd(target) => {
+                    if let Some(next) = &mut self.next_action {
+                        *next = target;
+                    }
+                }
                 Command::ChangeAttack(path) => {
                     self.attack = Some(a.attacks.get(&path).context("missing ACT attack")?.clone());
                     self.history.reset_for_attack();
@@ -766,7 +1042,20 @@ impl PassiveObject {
             if step == ParticleStep::Expired {
                 return self.destroy();
             }
-            if let Some(clips) = &self.collision {
+            if self.bounded {
+                // 93D3BC..93D40F 使用出生点和累计时间换算，避免整数舍入误差逐帧累积。
+                let mut velocity = self.motion.velocity;
+                velocity[1] *= DEPTH_SCALE;
+                self.motion.velocity = velocity;
+                for (axis, speed) in velocity.into_iter().enumerate() {
+                    self.motion.position[axis] =
+                        self.motion.spawn.position[axis] + (speed * age as f32 / 1000.).trunc();
+                }
+            }
+            if let Some(tail) = &mut self.tail {
+                tail.advance(self.motion.position, now, self.motion.right)?;
+            }
+            if self.bounded || self.collision.is_some() {
                 let position = self.position();
                 let [width, depth] = self.width.unwrap_or_default();
                 let blocked = map.is_some_and(|m| {
@@ -781,6 +1070,9 @@ impl PassiveObject {
                 // 43E410 对整数 Z 检查非负，恰好等于零时仍可通行。
                 // 675F38 在已经受阻后才以 Z > 0 区分墙和地面。
                 if position[2] < 0 || blocked {
+                    let Some(clips) = &self.collision else {
+                        return self.destroy();
+                    };
                     let clip = if position[2] <= 0 {
                         &clips.floor
                     } else {
@@ -900,10 +1192,17 @@ impl PassiveObject {
         if !self.started || self.dead {
             return Ok(());
         }
-        if self.animation.as_ref().is_some_and(|v| v.finished)
-            && let Some(action) = self.next_action.take()
+        if let Some(animation) = &self.animation
+            && animation.finished
         {
-            return self.change_action(action, now);
+            if self.definition.pooled_add_action {
+                return self.destroy();
+            }
+            if !animation.clip.looping
+                && let Some(action) = self.next_action.take()
+            {
+                return self.request_action(action, now);
+            }
         }
         match self.definition.document.destroy.condition.as_str() {
             "[on end of animation]" if self.animation.as_ref().is_some_and(|v| v.finished) => {
@@ -953,7 +1252,22 @@ impl ObjectWorld {
         particle: Option<Arc<ParticleDocument>>,
         motion: ParticleMotion,
     ) -> Result<u32> {
-        let a = definition.action(0)?;
+        self.spawn_with_bounds(definition, particle, motion, false)
+    }
+    /// 创建即执行首帧运动，直线投射物必须在此之前启用世界坐标换算和边界检查。
+    fn spawn_with_bounds(
+        &mut self,
+        definition: Arc<ObjectDefinition>,
+        particle: Option<Arc<ParticleDocument>>,
+        motion: ParticleMotion,
+        bounded: bool,
+    ) -> Result<u32> {
+        // 对象号 0xffff 保留，剩余编号全部在用时不能再循环寻找空号。
+        ensure!(
+            self.instances.len() < usize::from(u16::MAX),
+            "local object identities exhausted"
+        );
+        let a = &definition.basic;
         let now = motion.spawn.at;
         let mut animation = a
             .clip
@@ -971,18 +1285,21 @@ impl ObjectWorld {
             .map(|p| State::new(p, now))
             .unwrap_or_default();
         self.next = self.next.wrapping_add(1);
-        while self
-            .instances
-            .iter()
-            .any(|o| o.id as u16 == self.next as u16)
+        while self.next as u16 == u16::MAX
+            || self
+                .instances
+                .iter()
+                .any(|o| o.id as u16 == self.next as u16)
         {
-            ensure!(
-                self.instances.len() < 65536,
-                "local object identities exhausted"
-            );
             self.next = self.next.wrapping_add(1);
         }
         let mut object = PassiveObject {
+            peer_id: None,
+            creation: None,
+            bounded,
+            tail: None,
+            body_target: None,
+            body_boxes: vec![],
             hit_effect: None,
             collision: None,
             success_sound: None,
@@ -1009,7 +1326,7 @@ impl ObjectWorld {
                 .or(definition.attack.as_ref())
                 .cloned(),
             motion_path: None,
-            next_action: None,
+            next_action: a.at_end(ActionTarget::Stand),
             face_movement: false,
             level: 0,
             id: self.next,
@@ -1021,7 +1338,8 @@ impl ObjectWorld {
             animation,
             definition,
             dead: false,
-            action: 0,
+            action: ActionTarget::Stand,
+            received_state: None,
             state,
             attack_enabled: true,
             last: now,
@@ -1056,11 +1374,25 @@ impl ObjectWorld {
             effect.animation.advance(now)?;
         }
         self.effects.retain(|e| !e.animation.finished);
+        let mut last_actions = Vec::new();
         for object in &mut self.instances {
             object.update_on_map(now, parent, alive, map, &mut self.effects)?;
+            if object.dead
+                && let Some(last) = &object.definition.last_action
+            {
+                last_actions.push((last.clone(), object.position(), object.motion.right));
+            }
         }
         self.collect_outputs();
         self.instances.retain(|o| !o.dead);
+        let existing = self.instances.len();
+        // 4ADA00..4ADB66 在移出场景时另建对象，沿用移除时的整数坐标和朝向。
+        for (last, position, right) in last_actions {
+            self.create(last, position.map(|n| n as f32), right, now)?;
+        }
+        for actor in &mut self.instances[existing..] {
+            self.outputs.append(&mut actor.outputs);
+        }
         Ok(())
     }
 }

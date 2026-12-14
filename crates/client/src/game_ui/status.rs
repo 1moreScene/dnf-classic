@@ -15,7 +15,22 @@ pub struct PlayerStatus<'a> {
     #[serde(skip)]
     pub rules: &'a dnf_game::combat::damage::DamageRules,
 }
-impl PlayerStatus<'_> {
+impl<'a> PlayerStatus<'a> {
+    /// 正式会话和本地打击测试都借用施放者当前的属性、生命值与技能消耗。
+    pub(crate) fn from_player(
+        actor_id: u16,
+        player: &'a dnf_game::jobs::player::PlayerCharacter,
+        rules: &'a dnf_game::combat::damage::DamageRules,
+    ) -> Self {
+        Self {
+            actor_id,
+            attributes: &player.runtime.attributes,
+            hp: &player.runtime.hp,
+            mp: &player.usage.mp,
+            rules,
+        }
+    }
+
     /// A07430 的三十项数字共用角色最终 getter，速度面板读取倍率，恢复量按每分钟换算。
     pub fn personal_value(&self, index: usize) -> Result<Option<String>> {
         Ok(match index {

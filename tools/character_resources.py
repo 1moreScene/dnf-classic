@@ -148,7 +148,8 @@ def main():
     account=build(load_sources()['client'],args.output,{'sprite/interface/newwindowui/channelbase.img'},'account-resources.json',[],prefix='account')
     action_images, action_scripts = action_dependencies(args.output/'Script.pvf')
     actions = build(load_sources()['client'], args.output, action_images, 'character-action-resources.json', action_scripts, prefix='character_actions', refresh_manifest=args.refresh_manifests)
-    from job_resources import dependencies
+    from job_resources import dependencies, skill_resources
+    skill_resources(load_sources()['client'], args.output, refresh_manifest=args.refresh_manifests)
     job_images,job_scripts=dependencies(args.output/'Script.pvf')
     jobs=build(load_sources()['client'],args.output,job_images,'job-resources.json',job_scripts,prefix='jobs',refresh_manifest=args.refresh_manifests)
     from client_language import produce

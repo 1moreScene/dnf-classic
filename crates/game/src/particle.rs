@@ -83,8 +83,8 @@ impl Emitter {
                 }
             });
             offset = rotate(offset, doc.area_rotation.map(|v| v as f32));
-            for k in 0..3 {
-                offset[k] += doc.creation_pos[k] as f32;
+            for (value, position) in offset.iter_mut().zip(doc.creation_pos) {
+                *value += position as f32;
             }
             if !right {
                 offset[0] = -offset[0];
@@ -98,8 +98,8 @@ impl Emitter {
                     rotation[1] += rad.sin() * distance;
                 }
                 "[rectangle]" => {
-                    for k in 0..2 {
-                        rotation[k] += (random() - 0.5) * doc.angle[k] as f32;
+                    for (value, angle) in rotation.iter_mut().zip(doc.angle) {
+                        *value += (random() - 0.5) * angle as f32;
                     }
                 }
                 _ => {}

@@ -7,12 +7,53 @@ import struct
 import subprocess
 import unittest
 from test_pvf import ROOT
+from reference_game_windows_exe import OriginalGameWindows
 
-PROBE = Path(os.environ.get('PEER_PROBE', ROOT / 'target/town-review/debug/examples/peer_probe.exe'))
+PROBE = Path(os.environ.get('PEER_PROBE', ROOT / 'target/debug/examples' /
+                            ('peer_probe.exe' if os.name == 'nt' else 'peer_probe')))
 
 
 class CharacterSkillProtocolTests(unittest.TestCase):
     """按原 4EE9E0 与 942550 case 0x19 的字段顺序独立构造正文。"""
+    def test_passive_creation(self):
+        """实际执行 93CFE0 压缩直线运动，按 4FA610 的其余字段构造单对象通知。"""
+        machine = OriginalGameWindows()
+        # 只略过入口的非空缓冲区断言，不改写字段、掩码及长度的计算。
+        machine.cpu.mem_write(0xb8e410, b'\xc2\x10\0')
+        source = machine.manager
+        output, size = source+256, source+512
+        cases, expected = [], []
+        for right, yaw, speed in [(True, 0, [400,400]), (False, -50, [400,400]),
+                                  (True, 30, [400,0]), (False, 0, [0,400])]:
+            position = [518,234,60]
+            machine.write(source, *position, 1)
+            machine.write(source+0x12, *speed)
+            machine.write(source+0x4c, yaw)
+            machine.write(source+0x58, int(not right))
+            machine.write(source+0x59, 700)
+            machine.write(source+0x5f, 100, 100)
+            mask = machine.call(0x93cfe0, source, output, size)
+            movement = machine.cpu.mem_read(output, machine.read(size))
+            data = struct.pack('<iB',65,70)
+            body = (struct.pack('<B6Hi2HBI',0,0x111,2,0xffff,0,1,23007,-28,0xf001,1,1,mask)
+                    + movement + struct.pack('<iI',0,len(data)) + data + bytes(3))
+            packet = dict(owner=[0x111,2], identity=[0xf001,1], index=23007, parameter=-28,
+                          motion=dict(position=position, right=right, yaw=yaw, speed=speed,
+                                      life=700, alpha=[100,100]), data=list(data))
+            cases.extend([dict(passive=packet), dict(passive_body=list(body))])
+            expected.extend([dict(passive=packet, body=list(body)), dict(passive=packet)])
+        actual = subprocess.check_output([PROBE], input=json.dumps(cases).encode(), timeout=10)
+        self.assertEqual(json.loads(actual), expected)
+        malformed = [body[:i] for i in (0,21,24,36,len(body)-1)]
+        malformed.extend([body+b'!', body[:19]+b'\xff\xff'+body[21:],
+                          body[:-12]+struct.pack('<I',0xffffffff)+body[-8:]])
+        invalid = [dict(passive_body=list(data)) for data in malformed]
+        invalid.append(dict(passive=dict(packet, identity=[0xf001,0xffff])))
+        for case in invalid:
+            result = subprocess.run([PROBE], input=json.dumps([case]).encode(), capture_output=True,
+                                    timeout=10)
+            self.assertNotEqual(result.returncode, 0, case)
+
     def test_identity_skill_level_mp_and_hook_fields(self):
         """覆盖原字节宽度、MP 有符号位模式及生命周期开关；不等于传输或技能消耗验收。"""
         packets = [dict(network_id=network, object_id=object_id, skill=skill, level=level, remaining_mp=mp, run_skill_hooks=hooks)

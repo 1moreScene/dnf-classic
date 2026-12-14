@@ -1,6 +1,6 @@
 """隔离执行 Citris 原快捷键采样和冷却绘制，仅提供输入与图形边界。"""
 from reference_game_windows_exe import OriginalGameWindows
-from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESP, UC_X86_REG_ECX, UC_X86_REG_EIP
 from unicorn import UC_HOOK_CODE
 import struct
 
@@ -38,6 +38,30 @@ class QuickSlotMachine(OriginalGameWindows):
         self.call(0x56A810, self.manager)
         flags = self.cpu.mem_read(self.manager+0x27, 6) + self.cpu.mem_read(self.manager+0x33, 6)
         return [i for i, flag in enumerate(flags) if flag]
+
+    def character_section(self, account, name, job):
+        """执行 B2DB10 到格式化调用，保留原宽字符长度、校验、替换与参数顺序。"""
+        self.write(0x1164310, 0)
+        self.write(0x1164ac0, 0x1164ac0)
+        # 固定私有 CPU 的掩码为零，按 CFD550、CFD570 的原立即数建立校验表初值。
+        for addr, pointer in [(0x1164ec8, 0xcfd580), (0x1164ecc, 0xcfd560)]:
+            self.write(addr, addr + self.read(pointer))
+        source = self.manager + 0x1000
+        self.cpu.mem_write(source, (name + '\0').encode('utf-16-le'))
+        self.cpu.mem_write(self.manager + 8, (account + '\0').encode('utf-16-le'))
+        self.write(self.stack, self.stop, source, job)
+        self.cpu.reg_write(UC_X86_REG_ESP, self.stack)
+        self.cpu.reg_write(UC_X86_REG_ECX, self.manager)
+        self.cpu.emu_start(0xb2db10, 0xb2dbce, count=100000)
+        assert self.cpu.reg_read(UC_X86_REG_EIP) == 0xb2dbce
+        stack = self.cpu.reg_read(UC_X86_REG_ESP)
+        fmt, user, character, crc, kind = struct.unpack('<IIIii', self.cpu.mem_read(stack + 8, 20))
+
+        def wide(address):
+            """从原缓冲区读取以零结尾的字符串。"""
+            return self.cpu.mem_read(address, 128).decode('utf-16-le', 'surrogatepass').split('\0')[0]
+
+        return wide(fmt) % (wide(user), wide(character), crc, kind)
 
     def cooldown(self, duration, remaining):
         """执行原计算并返回裁剪高度、透明度和结束动画帧号。"""

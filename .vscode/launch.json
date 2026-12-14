@@ -21,7 +21,8 @@
       "name": "DNF：打击反馈测试（本地）",
       "type": "node-terminal",
       "request": "launch",
-      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --hit-test --job ${input:job}",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only -- --hit-test --job ${input:job}",
+      "preLaunchTask": "DNF：构建客户端",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -32,7 +33,8 @@
       "name": "DNF：基础动作测试（本地）",
       "type": "node-terminal",
       "request": "launch",
-      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --action-test --job ${input:job}",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only -- --action-test --job ${input:job}",
+      "preLaunchTask": "DNF：构建客户端",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -43,7 +45,7 @@
       "name": "DNF：客户端 + 服务端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/tools/start_dnf.ps1\" -RestartServer",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -55,7 +57,8 @@
       "name": "DNF：客户端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "cargo run --locked --package dnf-client --bin dnf-client -- --characters",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only",
+      "preLaunchTask": "DNF：构建客户端",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -66,7 +69,7 @@
       "name": "DNF：服务端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/tools/start_dnf.ps1\" -RestartServer -ServerOnly",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server --server-only",
       "preLaunchTask": "DNF：构建服务端",
       "cwd": "${workspaceFolder}",
       "presentation": {

@@ -41,6 +41,7 @@ pub struct Assets {
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
     equipment_index: Option<BTreeMap<u32, String>>,
+    localized_tables: std::cell::RefCell<BTreeMap<u32, BTreeMap<String, String>>>,
     mounted_manifests: BTreeMap<String, [u8; 32]>,
     pub pvf: dnf_pvf::Archive,
     pub strings: crate::strings::CStringManager,
@@ -105,16 +106,20 @@ impl Assets {
         match value {
             TextValue::Literal { text } => Ok(text.clone()),
             TextValue::Reference { table, key } => {
-                let tables = dnf_pvf::appearance::numbered_paths(&self.pvf.read("string.lst")?)?;
-                let path = tables.get(table).context("script string table missing")?;
-                let file = path
-                    .rsplit('/')
-                    .next()
-                    .context("string table filename missing")?;
-                let name = file
-                    .strip_suffix(".kor.str")
-                    .context("unsupported localized string table")?;
-                self.chinese_strings(&format!("Strings/{name}.txt"))?
+                // 同一档案内的技能名、说明、属性等引用共享原编号表，悬停不反复解码整个词条包。
+                let mut cache = self.localized_tables.borrow_mut();
+                if let std::collections::btree_map::Entry::Vacant(entry) = cache.entry(*table) {
+                    let tables =
+                        dnf_pvf::appearance::numbered_paths(&self.pvf.read("string.lst")?)?;
+                    let path = tables.get(table).context("script string table missing")?;
+                    let name = path
+                        .rsplit('/')
+                        .next()
+                        .and_then(|file| file.strip_suffix(".kor.str"))
+                        .context("unsupported localized string table")?;
+                    entry.insert(self.chinese_strings(&format!("Strings/{name}.txt"))?);
+                }
+                cache[table]
                     .get(key)
                     .cloned()
                     .with_context(|| format!("localized string <{table}::{key}> missing"))
@@ -356,6 +361,7 @@ impl Assets {
             game_animations: BTreeMap::new(),
             armor_resources: None,
             equipment_index: None,
+            localized_tables: Default::default(),
             mounted_manifests: [(
                 "ui-resources.json".into(),
                 Sha256::digest(&manifest_raw).into(),

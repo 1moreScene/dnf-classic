@@ -5,6 +5,7 @@ mod item_inventory;
 mod npc_dialog;
 mod personal;
 pub(crate) mod quickslot;
+pub(crate) mod skill_info;
 mod status;
 mod window;
 use crate::{
@@ -44,6 +45,9 @@ pub struct PlayerView<'a> {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GameUi {
+    /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
+    #[serde(skip)]
+    pub(crate) skill_info: skill_info::SkillInfoWindow,
     pub manager: CNRDInterfaceManager,
     pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
     pub inventory: CNRDItemInventoryWindow,
@@ -81,6 +85,9 @@ impl GameUi {
                 .any(|window| matches!(window.kind, WindowKind::Resident(_))),
         ));
         self.hud.build(scene, assets, font, &self.data, status)?;
+        if self.npc_dialog.is_none() {
+            scene.skill_info = Some(self.skill_info.clone());
+        }
         for window in self.manager.visible() {
             match window.kind {
                 WindowKind::Resident(0) => self.inventory.build(

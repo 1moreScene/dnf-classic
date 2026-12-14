@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub const SET_STATE: u16 = 5;
 pub const USE_SKILL: u16 = 0x19;
 pub const HIT: u16 = 0x13;
+pub const CREATE_PASSIVE_OBJECT: u16 = 0x15;
+mod passive;
+pub use passive::{PassiveObjectPacket, StraightParticle};
 pub const SET_HP: u16 = 0x0c;
 pub const SET_MP: u16 = 0x0d;
 

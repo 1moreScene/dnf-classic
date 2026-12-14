@@ -24,6 +24,36 @@ pub const TILE_WIDTH: i32 = 224;
 pub const VIEW_WIDTH: i32 = 640;
 pub const WORLD_Y_OFFSET: i32 = 120;
 
+/// 普通层按脚底排序后的角色。拾取使用主体位置，描边覆盖该角色整组 LAY。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TownBody {
+    pub actor: u16,
+    pub body: crate::scene::ControlId,
+    pub first: usize,
+    end: usize,
+}
+
+impl TownBody {
+    /// B20A56 使用城镇时钟，BC6012 将低字节 9B 送到红通道。切换目标不重启周期。
+    pub(crate) fn draw_hover(
+        self,
+        scene: &Scene,
+        assets: &mut Assets,
+        canvas: &mut crate::canvas::Canvas,
+    ) -> Result<()> {
+        let phase = crate::animation::triangle_phase(scene.elapsed_ms, 500)?;
+        let alpha = 100 + (255 - 100) * phase / 500;
+        let opacity = scene.states[self.body.index()].alpha;
+        crate::actor_view::draw_body_outline(
+            scene,
+            self.first..self.end,
+            assets,
+            canvas,
+            [155, 255, 0, (alpha * u64::from(opacity) / 255) as u8],
+        )
+    }
+}
+
 #[derive(Serialize)]
 pub struct TownScene {
     pub entry: AreaState,
@@ -627,11 +657,15 @@ impl TownScene {
                 true,
                 motion.facing == MovementDirection::Left,
             )?;
-            scene
-                .town_bodies
-                .push((actor, scene.id(start + appearance.body_layer)?));
+            let body = scene.id(start + appearance.body_layer)?;
+            scene.town_bodies.push(TownBody {
+                actor,
+                body,
+                first: start,
+                end: start + appearance.layers.len(),
+            });
             if other.is_none() {
-                scene.local_body = Some((scene.id(start + appearance.body_layer)?, [x, y, 0]));
+                scene.local_body = Some((body, [x, y, 0]));
             }
             height
         } else {

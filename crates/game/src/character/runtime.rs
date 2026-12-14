@@ -43,6 +43,8 @@ pub struct CharacterRuntime {
     /// 原 +2124 由 4C0570 初始化为一，与 HP 死亡标记分开。
     pub overkill_protection_eligible: bool,
     pub death_outputs: Vec<super::death::DeathOutput>,
+    pub casting: Option<super::casting::Casting>,
+    pub height: i32,
     pub damage: super::damage::DamageRuntime,
     pub defense: crate::combat::defense_response::CharacterDefense,
     pub hit_pause: Option<super::damage::HitPause>,
@@ -81,6 +83,17 @@ pub struct RuntimeDefinition<'a> {
     pub object_flags: u32,
 }
 impl CharacterRuntime {
+    /// 角色移动和抓取解除共用当前角色的地面足迹。
+    pub(crate) fn collision_footprint(&self) -> CollisionFootprint {
+        CollisionFootprint {
+            position: self.position(),
+            width: self.footprint[0],
+            depth: self.footprint[1],
+            team: 0,
+            bounded_by_map: true,
+        }
+    }
+
     /// 原 4C0570 的公共零值、等待标记一及负一覆盖编号，随后真正执行状态零入口。
     pub fn load(
         archive: &Archive,
@@ -121,6 +134,8 @@ impl CharacterRuntime {
             network_identity: None,
             overkill_protection_eligible: true,
             death_outputs: Vec::new(),
+            casting: None,
+            height: 0,
             damage: super::damage::DamageRuntime::load(
                 archive,
                 definition.character_path,
@@ -317,6 +332,10 @@ impl CharacterRuntime {
     }
     /// 所属职业/收包入口调用；此处不因发送了请求就提前改变状态。
     pub fn enter_common_action(&mut self, request: ActionEntryRequest) -> Result<bool> {
+        if request.state == CharacterState::Down {
+            super::grab::Grab::enter(self, request)?;
+            return Ok(true);
+        }
         if request.state == CharacterState::Dead {
             return self.enter_death(request);
         }
@@ -456,9 +475,11 @@ impl CharacterRuntime {
             jump_attack_count: self.action.jump_attack_count,
             jump_attack_limit: self.action.jump_attack_limit,
             jump_mode: self.action.jump_mode,
-            casting_phase: CastingPhase::Preparing,
+            casting_phase: self
+                .casting
+                .map_or(CastingPhase::Preparing, |cast| cast.phase),
             casting_style: CastingStyle::Normal,
-            casting_skill: -1,
+            casting_skill: self.casting.map_or(-1, |cast| cast.skill),
             cancel_requested: false,
         }
     }
@@ -476,13 +497,7 @@ impl CharacterRuntime {
     ) -> Result<()> {
         ensure!(elapsed_ms >= 0, "negative character runtime elapsed");
         for axis in 0..3 {
-            let mut footprint = CollisionFootprint {
-                position: self.position(),
-                width: self.footprint[0],
-                depth: self.footprint[1],
-                team: 0,
-                bounded_by_map: true,
-            };
+            let mut footprint = self.collision_footprint();
             let mut passable = |coordinate: i32| {
                 if axis == 2 {
                     return coordinate >= 0;

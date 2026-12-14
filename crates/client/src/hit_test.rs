@@ -41,7 +41,8 @@ pub struct HitTest {
     last_object_hit: Option<Value>,
     pub last_damage: Option<DamageCalculationResult>,
     pub callbacks: Vec<HitCallback>,
-    rules: DamageRules,
+    pub(crate) rules: DamageRules,
+    pub(crate) ui: crate::game_ui::GameUi,
     last_stuck_ms: i32,
     random: Rc<RefCell<SeededRandom>>,
     pub clock: fn() -> u32,
@@ -52,6 +53,7 @@ impl HitTest {
         target: PlayerCharacter,
         appearance: crate::action_test::TestAppearance,
         rules: DamageRules,
+        ui: crate::game_ui::GameUi,
     ) -> Self {
         let random = target.runtime.damage.random.clone();
         Self {
@@ -65,19 +67,29 @@ impl HitTest {
             last_damage: None,
             callbacks: Vec::new(),
             rules,
+            ui,
             last_stuck_ms: -1,
             random,
             clock: dnf_game::character::damage::system_milliseconds,
         }
     }
     /// 从两个主体的当前 ANI 帧取框，公共资格通过后再编码和解码真正的 25 字节通知正文。
-    pub fn check_attack(&mut self, attacker: &mut PlayerCharacter) -> Result<()> {
-        self.check_source(attacker, None)?;
+    pub fn check_attack(
+        &mut self,
+        attacker: &mut PlayerCharacter,
+        map: &dnf_game::world::CNRDMap,
+    ) -> Result<()> {
+        let direct = attacker.sync_target(&mut self.target, 2, map)?;
+        self.check_source(attacker, None, direct)?;
+        if attacker.runtime.pending_request().is_some() {
+            attacker.apply_local_notifications()?;
+            attacker.sync_target(&mut self.target, 2, map)?;
+        }
         let mut instances = std::mem::take(&mut attacker.objects.instances);
         let result = instances
             .iter_mut()
             .filter(|o| !o.dead && o.attack_enabled && o.attack.is_some())
-            .try_for_each(|o| self.check_source(attacker, Some(o)));
+            .try_for_each(|o| self.check_source(attacker, Some(o), None));
         attacker.objects.instances = instances;
         result
     }
@@ -86,6 +98,7 @@ impl HitTest {
         &mut self,
         attacker: &mut PlayerCharacter,
         mut object: Option<&mut PassiveObject>,
+        direct: Option<CollisionBox>,
     ) -> Result<()> {
         let identity = object
             .as_deref()
@@ -122,19 +135,25 @@ impl HitTest {
             random: &mut random,
             clock: &mut self.clock,
         };
-        let result = attempt_hit(
-            AttackPermissions::from(environment.attack()),
-            HitAttempt {
-                attacker: 1,
-                target: 2,
-                execute: true,
-                copy_contact: true,
-                collision_mode: 0,
-                now_ms: now,
-            },
-            &mut histories,
-            &mut environment,
-        )?;
+        let hit = if let Some(contact) = direct {
+            environment.dispatch_hit(1, 2, contact, false, false)?;
+            true
+        } else {
+            attempt_hit(
+                AttackPermissions::from(environment.attack()),
+                HitAttempt {
+                    attacker: 1,
+                    target: 2,
+                    execute: true,
+                    copy_contact: true,
+                    collision_mode: 0,
+                    now_ms: now,
+                },
+                &mut histories,
+                &mut environment,
+            )?
+            .hit
+        };
         let packet = environment.packet;
         drop(random);
         *object
@@ -146,7 +165,7 @@ impl HitTest {
             .remove(&1)
             .expect("registered attacker")
             .history;
-        if !result.hit {
+        if !hit {
             return Ok(());
         }
         let Some(packet) = packet else {
@@ -287,11 +306,7 @@ impl HitEnvironment for Environment<'_> {
             return Ok(None);
         }
         let source = if let Some(o) = self.object {
-            o.animation
-                .as_ref()
-                .and_then(|v| v.current_frame())
-                .map(|f| f.attack_boxes.clone())
-                .unwrap_or_default()
+            o.attack_boxes()
         } else {
             self.source.resources.motions.current_attack_boxes()
         };

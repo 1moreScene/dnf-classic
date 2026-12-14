@@ -30,12 +30,17 @@ pub struct Create {
     pub my_direction: bool,
     pub direction: Option<bool>,
 }
+/// AF6A4E、AF6D0D 读取的是动作种类和额外动作下标，状态基数由接收对象提供。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionTarget {
+    Stand,
+    Custom(usize),
+}
 #[derive(Clone, Debug)]
 pub enum Command {
     Destroy,
     Frame(i32),
-    Custom(usize),
-    Stand,
+    SetAction(ActionTarget),
     AttackRect(Option<bool>),
     Speed([Option<Number>; 3], bool),
     Restore(i32, bool),
@@ -48,7 +53,7 @@ pub enum Command {
     Speech(String),
     Width([i32; 2]),
     PassType(String),
-    AtEnd(usize),
+    AtEnd(ActionTarget),
     ResetTrigger(usize),
     RandomDirection,
     Flash([i32; 7]),
@@ -517,16 +522,15 @@ fn behavior(fields: &[Declaration]) -> Result<Vec<Command>> {
                             Command::RandomCustom(bounds)
                         }
                     }
-                    "[CUSTOM]" => Command::Custom(value.integer(0)?.try_into()?),
-                    "[STAND]" => Command::Stand,
+                    "[CUSTOM]" => {
+                        Command::SetAction(ActionTarget::Custom(value.integer(0)?.try_into()?))
+                    }
+                    "[STAND]" => Command::SetAction(ActionTarget::Stand),
                     _ => bail!("{}: unsupported ACT action {}", value.line, value.tag),
                 };
                 match (next(fields, &mut i)?.tag.as_str(), action) {
                     ("[NOW]", a) => a,
-                    ("[END]", Command::Custom(n)) => {
-                        Command::AtEnd(n.checked_add(1).context("custom index overflow")?)
-                    }
-                    ("[END]", Command::Stand) => Command::AtEnd(0),
+                    ("[END]", Command::SetAction(target)) => Command::AtEnd(target),
                     _ => bail!("unsupported delayed action"),
                 }
             }
@@ -564,6 +568,7 @@ pub struct SubAnimation {
 }
 pub struct Program {
     pub default_attack: Option<String>,
+    pub auto_end: Option<bool>,
     speech: Vec<(String, i32, i32)>,
     pub sub: Vec<SubAnimation>,
     triggers: Vec<Trigger>,
@@ -641,7 +646,13 @@ impl Program {
             }
         }
         let mut default_attack = None;
+        let mut auto_end = None;
         for d in &doc.other {
+            if d.tag == "[AUTOEND]" {
+                // AF4D3B..AF4D82 同时写值和声明存在标记，显式零也要覆盖构造参数。
+                auto_end = Some(d.integer(0)? == 1);
+                continue;
+            }
             ensure!(
                 d.tag == "[DEFAULT ATTACKINFO]",
                 "{}: unsupported ACT outer {}",
@@ -652,6 +663,7 @@ impl Program {
         }
         Ok(Self {
             default_attack,
+            auto_end,
             speech,
             sub,
             triggers,
@@ -730,15 +742,15 @@ impl State {
                             vars.insert(key.clone(), n);
                         }
                     } else if let Command::SelectCustom(options) = command {
-                        out.push(Command::Custom(
+                        out.push(Command::SetAction(ActionTarget::Custom(
                             options[random.next_value() as usize % options.len()],
-                        ));
+                        )));
                         return out;
                     } else if let Command::RandomCustom([lo, hi]) = command {
-                        out.push(Command::Custom(
+                        out.push(Command::SetAction(ActionTarget::Custom(
                             *lo as usize
                                 + random.next_value() as usize % (*hi as usize - *lo as usize + 1),
-                        ));
+                        )));
                         return out;
                     } else if let Command::ResetTrigger(n) = command {
                         self.timers[*n] = (!p.triggers[*n].disabled, 0, now);
@@ -748,10 +760,7 @@ impl State {
                     } else {
                         out.push(command.clone());
                         // 立即换动作或销毁后，不再改写旧触发器、共享变量和随机序列。
-                        if matches!(
-                            command,
-                            Command::Destroy | Command::Stand | Command::Custom(_)
-                        ) {
+                        if matches!(command, Command::Destroy | Command::SetAction(_)) {
                             return out;
                         }
                     }

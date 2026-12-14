@@ -89,6 +89,33 @@ impl CNRDMap {
         Some([x, y])
     }
 
+    /// 4A6770 调用 4A646A 的方向零分支。优先在同一行寻找落点，再逐行向两侧扩展。
+    pub fn release_position(
+        &self,
+        mut actor: CollisionFootprint,
+        height: i32,
+        origin: [i32; 3],
+        limit: i32,
+    ) -> [i32; 3] {
+        let [x, y, z] = actor.position;
+        if z < 0 {
+            return origin;
+        }
+        for dy in (0..=limit).step_by(3) {
+            for dx in (0..=limit).step_by(3) {
+                for u in [dx, -dx].into_iter().take(if dx == 0 { 1 } else { 2 }) {
+                    for v in [dy, -dy].into_iter().take(if dy == 0 { 1 } else { 2 }) {
+                        actor.position = [x + u, y + v, z];
+                        if self.can_place_character(&actor, height, &[]) {
+                            return actor.position;
+                        }
+                    }
+                }
+            }
+        }
+        [origin[0], origin[1], z]
+    }
+
     /// 原 92AD50 的半开矩形集合查询；集合为空返回 false，供城镇对象的 4B3B20 直接消费。
     pub fn in_virtual_movable_area(&self, x: i32, y: i32) -> bool {
         self.virtual_movable_area

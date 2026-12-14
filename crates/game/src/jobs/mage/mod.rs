@@ -49,7 +49,9 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [100, -300],
     forward: [200, -300],
 };
-initial_job!(CNMage, MageState);
+pub(super) mod missile;
+pub(super) const MAGIC_MISSILE: i32 = 11;
+initial_job!(CNMage, MageState, [MAGIC_MISSILE, 32]);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

@@ -8,8 +8,9 @@ use anyhow::Result;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriestState {
     AntiairUpper,
+    Smasher,
 }
-super::basic::job_state!(PriestState, AntiairUpper, 20);
+super::basic::job_state!(PriestState, AntiairUpper, 20, Smasher, 25);
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -32,7 +33,9 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [100, -300],
     forward: [200, -300],
 };
-initial_job!(CNPriest, PriestState);
+pub(super) mod smasher;
+pub(super) const SMASHER: i32 = 8;
+initial_job!(CNPriest, PriestState, [SMASHER, 9]);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

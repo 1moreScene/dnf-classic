@@ -4,6 +4,7 @@ mod basic;
 pub mod fighter;
 pub mod gunner;
 pub mod mage;
+mod melee;
 pub mod priest;
 
 pub mod player;

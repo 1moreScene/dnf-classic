@@ -98,6 +98,53 @@ impl BodyEffects {
 enum Silhouette {
     Armor(ArmorFrame),
     Cancel(CancelFrame),
+    Monochrome([u8; 4]),
+}
+
+/// 4A7170 → AD8760 按八个偏移分别画完整的当前外观，末参数零保留所有附加层。
+/// 普通 Alpha 混合须保留偏移与图层的先后次序，不能使用霸体的加法累积。
+pub(crate) fn draw_body_outline(
+    scene: &Scene,
+    layers: std::ops::Range<usize>,
+    assets: &mut Assets,
+    canvas: &mut Canvas,
+    rgba: [u8; 4],
+) -> Result<()> {
+    if rgba[3] == 0 {
+        return Ok(());
+    }
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            for i in layers.clone() {
+                let state = &scene.states[i];
+                if !state.alive || !state.visible {
+                    continue;
+                }
+                let player = scene.players[i].as_ref().context("missing outline layer")?;
+                let raw = &player.clip.frames[player.state.frame];
+                let visual;
+                let frame = if raw.interpolate {
+                    visual = player.visual();
+                    &visual
+                } else {
+                    raw
+                };
+                let [x, y] = state.position;
+                draw_silhouette(
+                    frame,
+                    assets,
+                    canvas,
+                    [x.saturating_add(dx), y.saturating_add(dy)],
+                    scene.mirrored_animations.contains(&i),
+                    Silhouette::Monochrome(rgba),
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// AD5DA0 叠加颜色和混合模式。取消使用原帧记录，只有 AD8760 的当前主体路径设置帧裁剪。
@@ -125,6 +172,7 @@ fn draw_silhouette(
             a.hit_offset.is_none(),
         ),
         Silhouette::Cancel(c) => ([c.brightness; 3], c.alpha, 2, false),
+        Silhouette::Monochrome([r, g, b, a]) => ([r, g, b], a, 5, false),
     };
     let style = SpriteStyle {
         rgba: [255, 255, 255, alpha],
@@ -186,6 +234,8 @@ impl ActorView {
                 ActionMotion::Damage1 => "[damage motion 1]",
                 ActionMotion::Damage2 => "[damage motion 2]",
                 ActionMotion::DamageDown => "[down motion]",
+                ActionMotion::ThrowPrepare => "[throw motion 1-1]",
+                ActionMotion::ThrowRelease => "[throw motion 1-2]",
                 ActionMotion::Extra => "[etc motion]",
                 ActionMotion::Overturn => "[overturn motion]",
             };
@@ -220,6 +270,7 @@ impl ActorView {
             .frames[0]
             .bounds(assets, 1.)?
             .top;
+        actor.runtime.height = height;
         actor
             .effects
             .body
@@ -304,7 +355,20 @@ impl ActorView {
             )?;
             scene.sync_game_animation(id, light, mirrored, 1.)?;
         }
-        for (index, effect) in actor.objects.effects.iter().enumerate() {
+        for (index, effect) in actor
+            .objects
+            .effects
+            .iter()
+            .chain(
+                actor
+                    .objects
+                    .instances
+                    .iter()
+                    .filter(|o| !o.dead)
+                    .flat_map(|o| o.tail()),
+            )
+            .enumerate()
+        {
             let id = scene.add_control(
                 Control::new(
                     format!("actor-effect-{}-{index}", character.slot),

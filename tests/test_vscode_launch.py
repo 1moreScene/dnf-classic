@@ -9,14 +9,18 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'tools'))
+from start_dnf import client_copy, is_workspace_server
+
 SERVER = ROOT / 'target/debug/dnf-server.exe'
-LAUNCH = ['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-          '-File', str(ROOT/'tools/start_dnf.ps1'), '-RestartServer']
+CLIENT = SERVER.with_name('dnf-client.exe')
+LAUNCH = [sys.executable, '-X', 'utf8', str(ROOT/'tools/start_dnf.py'), '--restart-server']
 
 
 class VscodeLaunchTests(unittest.TestCase):
@@ -28,11 +32,19 @@ class VscodeLaunchTests(unittest.TestCase):
         commands = {item['name']: item for item in profiles}
         for name, task in [('服务端', '构建服务端'), ('客户端 + 服务端', '构建客户端和服务端')]:
             item = commands['DNF：' + name]
-            self.assertIn('tools/start_dnf.ps1', item['command'])
-            self.assertIn('-RestartServer', item['command'])
-            self.assertEqual('-ServerOnly' in item['command'], name == '服务端')
+            self.assertIn('tools/start_dnf.py', item['command'])
+            self.assertTrue(item['command'].startswith('python -X utf8 '))
+            self.assertNotIn('powershell', item['command'].lower())
+            self.assertIn('--restart-server', item['command'])
+            self.assertEqual('--server-only' in item['command'], name == '服务端')
             self.assertEqual(item['preLaunchTask'], 'DNF：' + task)
-        self.assertNotIn('-RestartServer', commands['DNF：客户端']['command'])
+        for name in ('客户端', '基础动作测试（本地）', '打击反馈测试（本地）'):
+            item = commands['DNF：' + name]
+            self.assertIn('tools/start_dnf.py', item['command'])
+            self.assertIn('--client-only', item['command'])
+            self.assertNotIn('cargo run', item['command'])
+            self.assertNotIn('--restart-server', item['command'])
+            self.assertEqual(item['preLaunchTask'], 'DNF：构建客户端')
         self.assertTrue(any('--hit-test' in profile['command'] for profile in profiles))
         for profile in profiles:
             self.assertEqual(profile['type'], 'node-terminal')
@@ -56,7 +68,60 @@ class VscodeLaunchTests(unittest.TestCase):
 
     def run_pair(self, folder, listen):
         """直接执行调试面板调用的同一脚本，使用隔离监听地址与带空格的数据库路径。"""
-        return subprocess.run([*LAUNCH, '-Listen', listen, '-Database', str(folder/'角色 data.sqlite'), '-WindowSmoke'], cwd=ROOT, capture_output=True, timeout=45)
+        return subprocess.run([*LAUNCH, '--listen', listen, '--database', str(folder/'角色 data.sqlite'), '--window-smoke'], cwd=ROOT, capture_output=True, timeout=45)
+
+    @unittest.skipUnless(os.name=='nt', 'Windows 可执行文件占用')
+    def test_running_clients_do_not_lock_build_output(self):
+        """两个真实客户端同时加载独立副本时，Cargo 原构建文件仍可取得写入权限。"""
+        with client_copy(CLIENT) as first, client_copy(CLIENT) as second:
+            self.assertNotEqual(first.parent, second.parent)
+            processes = []
+            try:
+                for executable in (first, second):
+                    processes.append(subprocess.Popen([str(executable), '--characters', '--offline'],
+                                                       cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                for process in processes:
+                    self.assertIsNone(process.poll())
+                # 只取得读写句柄而不修改字节；直接运行中的原 EXE 在 Windows 下会拒绝此访问。
+                with CLIENT.open('r+b') as output:
+                    self.assertEqual(output.read(2), b'MZ')
+            finally:
+                for process in processes:
+                    if process.poll() is None:
+                        process.terminate()
+                    process.wait(timeout=10)
+        self.assertFalse(first.parent.exists())
+        self.assertFalse(second.parent.exists())
+
+    @unittest.skipUnless(os.name=='nt', 'Windows 客户端入口')
+    def test_client_only_uses_copy_forwards_arguments_and_cleans_up(self):
+        """独立客户端透传离线首帧参数，退出后清理独占副本且不启动服务端。"""
+        result = subprocess.run([*LAUNCH[:-1], '--client-only', '--', '--characters', '--offline', '--window-smoke'],
+                                cwd=ROOT, capture_output=True, timeout=45)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
+        records = [json.loads(line) for line in result.stdout.decode('utf-8').splitlines() if line.startswith('{')]
+        record = next(row for row in records if 'client_pid' in row)
+        self.assertNotIn('server_pid', record)
+        copied = Path(record['client_executable'])
+        self.assertTrue(copied.is_relative_to(ROOT/'artifacts/client-launch'))
+        self.assertNotEqual(copied, CLIENT)
+        self.assertFalse(copied.parent.exists())
+        self.assertIn(b'controls drawn', result.stderr)
+
+    @unittest.skipUnless(os.name=='nt', 'Windows 终端入口')
+    def test_configured_command_runs_in_windows_powershell(self):
+        """通过 Windows PowerShell 执行 F5 的同一命令，不更改任何执行策略。"""
+        profiles = json.loads((ROOT/'.vscode/launch.json').read_text('utf-8'))['configurations']
+        profile = next(item for item in profiles if item['name'] == 'DNF：客户端 + 服务端')
+        with tempfile.TemporaryDirectory(prefix='dnf terminal ') as temporary:
+            database = str(Path(temporary) / '角色 data.sqlite').replace("'", "''")
+            command = profile['command'].replace('${workspaceFolder}', ROOT.as_posix())
+            command += f" --listen 127.0.0.1:0 --database '{database}' --window-smoke"
+            result = subprocess.run(['powershell.exe', '-NoLogo', '-NoProfile', '-Command', command],
+                                    cwd=ROOT, capture_output=True, timeout=45)
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
+            self.assertIn(b'client_pid', result.stdout)
+            self.assertIn(b'controls drawn', result.stderr)
 
     @unittest.skipUnless(os.name=='nt', 'Windows 启动脚本')
     def test_restart_server_then_pair(self):
@@ -69,7 +134,7 @@ class VscodeLaunchTests(unittest.TestCase):
                 try:
                     address = json.loads(original.stdout.readline())['listening']
                     with (folder/'standalone.log').open('wb') as log, subprocess.Popen(
-                        [*LAUNCH, '-Listen', address, '-Database', str(db), '-ServerOnly'],
+                        [*LAUNCH, '--listen', address, '--database', str(db), '--server-only'],
                         cwd=ROOT, stdout=log, stderr=subprocess.STDOUT) as standalone:
                         try:
                             deadline = time.monotonic() + 20
@@ -81,6 +146,9 @@ class VscodeLaunchTests(unittest.TestCase):
                             self.assertIn(f'old PID {original.pid}'.encode(), output)
                             self.assertIn(f'"listening":"{address}"'.encode(), output)
                             self.assertIsNotNone(original.poll())
+                            # F5 先执行构建，旧服务还在监听时原构建产物就必须可以替换。
+                            with SERVER.open('r+b') as binary:
+                                self.assertEqual(binary.read(2), b'MZ')
                             result = self.run_pair(folder, address)
                             self.assertEqual(result.returncode, 0, result.stderr)
                             self.assertIn(b'Restarting dnf-server', result.stderr)
@@ -92,6 +160,19 @@ class VscodeLaunchTests(unittest.TestCase):
                 finally:
                     if original.poll() is None:
                         original.terminate()
+
+    def test_server_copy_registration(self):
+        """运行目录中的同名文件必须匹配登记的进程号才能作为旧服务。"""
+        parent = ROOT/'artifacts/server-launch'
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='dnf-server-', dir=parent) as temporary:
+            image = Path(temporary)/SERVER.name
+            image.touch()
+            pid = os.getpid()
+            self.assertFalse(is_workspace_server(image, SERVER, pid))
+            image.with_name('server.pid').write_text(str(pid), encoding='ascii')
+            self.assertFalse(is_workspace_server(image, SERVER, pid+1))
+            self.assertTrue(is_workspace_server(image, SERVER, pid))
 
     @unittest.skipUnless(os.name=='nt', 'Windows 启动脚本')
     def test_same_name_outside_workspace_is_not_stopped(self):
@@ -120,6 +201,12 @@ class VscodeLaunchTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
             records = [json.loads(line) for line in result.stdout.decode('utf-8').splitlines() if line.startswith('{')]
             self.assertIn('listening', records[0]); self.assertIn('client_pid', records[1])
+            copied = Path(records[1]['client_executable'])
+            self.assertTrue(copied.is_relative_to(ROOT/'artifacts/client-launch'))
+            self.assertFalse(copied.parent.exists())
+            server_copy = Path(records[1]['server_executable'])
+            self.assertTrue(server_copy.is_relative_to(ROOT/'artifacts/server-launch'))
+            self.assertFalse(server_copy.parent.exists())
             for name in ['client_pid', 'server_pid']:
                 process = ctypes.windll.kernel32.OpenProcess(0x1000, False, records[1][name])
                 if process:

@@ -1,6 +1,8 @@
 //! CNGunner 的普通、向下及跳跃射击使用相同的对象发射器。
 use super::super::{basic::BasicJob, player::FollowingEffect};
+use super::LIFT_SHOT;
 use crate::animation::{AnimationClip, CNRDAnimation};
+use crate::skill::SkillModifierChain;
 use crate::{
     character::{
         action_entry::ActionMotion,
@@ -22,13 +24,16 @@ struct Shot {
     next: i32,
     end: i32,
     fired: bool,
+    lift_shot: bool,
 }
 /// 71611D 和 717352 的两个私有阶段表，准备动作与发射动作使用不同的主体。
 #[derive(Default)]
 enum Stage {
     #[default]
     Idle,
-    Drawing,
+    Drawing {
+        lift_shot: bool,
+    },
     Sliding(super::slide::Slide),
     JumpDrawing,
     Firing(Shot),
@@ -39,6 +44,8 @@ pub struct Gunner {
     info: GunInfo,
     collision: Arc<CollisionAnimations>,
     slide: super::slide::SlideResources,
+    lift_flashes: [EffectClip; 2],
+    lift_bullet: EffectClip,
     flashes: Vec<(String, Arc<AnimationClip>)>,
     emitters: Vec<ObjectEmitter>,
     female: bool,
@@ -91,6 +98,14 @@ impl Gunner {
             .collect::<Result<_>>()?;
         Ok(Self {
             flashes,
+            lift_flashes: [
+                EffectClip::load(a, "character/gunner/effect/animation/liftshotup.ani")?,
+                EffectClip::load(a, "character/gunner/effect/animation/liftshotdown.ani")?,
+            ],
+            lift_bullet: EffectClip::load(
+                a,
+                "character/gunner/effect/animation/bullet/liftshot.ani",
+            )?,
             slide: super::slide::SlideResources::load(a, female)?,
             // 679313..6793DC 的普通弹对象回调，本地初装共用同一对资源。
             collision: Arc::new(CollisionAnimations {
@@ -179,13 +194,30 @@ impl Gunner {
             Stage::JumpDrawing | Stage::Firing(Shot { mode: 2, .. })
         )
     }
+    /// +3414 对应的技能在拔枪和实际发射两个阶段都禁止普攻强制取消。
+    pub fn shooting_skill(&self) -> bool {
+        matches!(
+            self.current,
+            Stage::Drawing { lift_shot: true }
+                | Stage::Firing(Shot {
+                    lift_shot: true,
+                    ..
+                })
+        )
+    }
     /// 70D1F9 在公共入口重写速度和主体前保存滑铲参数。
     pub fn prepare_slide(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         self.current = Stage::Sliding(super::slide::Slide::prepare(r)?);
         Ok(())
     }
     /// 71611D..7164E3 和 717352..71773C 根据旧阶段决定继续普通主体还是切换到 etc 动作。
-    pub fn enter(&mut self, r: &mut CharacterRuntime, args: &[i32]) -> Result<()> {
+    pub fn enter(
+        &mut self,
+        r: &mut CharacterRuntime,
+        args: &[i32],
+        start_lift: bool,
+        modifier: &mut SkillModifierChain,
+    ) -> Result<()> {
         let old = std::mem::take(&mut self.current);
         let jump = r.action.state == CharacterState::JumpAttack;
         if !jump && r.action.state != CharacterState::NormalAttack {
@@ -205,7 +237,8 @@ impl Gunner {
             // 原跳射次数只统计实际射击，准备和收招再次收到同一状态号都不算一发。
             r.action.jump_attack_count = self.count;
         }
-        let draw = matches!(old, Stage::Idle)
+        let draw = start_lift
+            || matches!(old, Stage::Idle)
             || (last && matches!(old, Stage::Firing(Shot { mode: 0 | 1, .. })));
         if draw {
             let rate = self.rate(r, true);
@@ -223,10 +256,23 @@ impl Gunner {
                 // 71BE0E..71BE86 首发在准备期第一次更新，末发等到第 2 帧。
                 r.resources
                     .sound_at_frame(if last { 2 } else { 0 }, "GUN_DRAW1");
-                Stage::Drawing
+                Stage::Drawing {
+                    lift_shot: start_lift,
+                }
             };
+            if start_lift {
+                // 7161DD、716FF1、7171DB，末发拔枪从第 2 帧开始；技能语音与握枪声分别触发。
+                self.count = 0;
+                r.resources.motions.seek_frame(2, r.resources.now_ms)?;
+                r.resources.play(if self.female {
+                    "FG_RISINGSHOT"
+                } else {
+                    "R_GN_RISING_SHOT"
+                });
+            }
             return Ok(());
         }
+        let lift_shot = last && matches!(old, Stage::Drawing { lift_shot: true });
         if jump && self.count >= self.info.integers[1] {
             return self.finish(r, jump);
         }
@@ -266,7 +312,13 @@ impl Gunner {
         let next = draw + delay(self.info.integers[4]);
         let rate = self.rate(r, false);
         let end = next
-            + if last {
+            + if lift_shot {
+                // 7165D5..716632，收招用本职业 SKL 静态列零和 702FB0 的速率。
+                r.skills.skills[&LIFT_SHOT]
+                    .static_data(0, Some(modifier))
+                    .wrapping_mul(1000)
+                    / rate
+            } else if last {
                 100000 / rate
             } else {
                 (250000 / rate).max(125)
@@ -277,6 +329,7 @@ impl Gunner {
             next,
             end,
             fired: false,
+            lift_shot,
         });
         Ok(())
     }
@@ -346,6 +399,7 @@ impl Gunner {
         r: &mut CharacterRuntime,
         world: &mut ObjectWorld,
         following: &mut Vec<FollowingEffect>,
+        modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         if r.movement.pause_kind != PauseKind::None {
             return Ok(());
@@ -364,7 +418,7 @@ impl Gunner {
             Stage::Sliding(slide) => {
                 return slide.update(&self.slide, r, world, following, elapsed);
             }
-            Stage::Drawing => {
+            Stage::Drawing { .. } => {
                 if frame == last_frame {
                     r.queue.request(
                         CharacterState::NormalAttack,
@@ -387,6 +441,7 @@ impl Gunner {
             _ => return Ok(()),
         };
         let mode = s.mode;
+        let lift_shot = s.lift_shot;
         let jump = mode == 2;
         if jump && landed {
             return Ok(());
@@ -405,6 +460,17 @@ impl Gunner {
             }
             let right = r.resources.facing == MovementDirection::Right;
             // 71BB17..71BBD3、71C147..71C22E 先建立火光，随后由控制端发射独立对象。
+            if lift_shot {
+                // 71BA2E..71BB12 额外枪口光和普通枪口光共用 6FD9E0 的坐标。
+                let flash = &self.lift_flashes[mode];
+                following.push(FollowingEffect {
+                    variation: [0; 2],
+                    path: flash.path.into(),
+                    animation: flash.start(now)?,
+                    mirrored: !right,
+                    offset: self.offset(mode, last, true, right),
+                });
+            }
             let (path, clip) = &self.flashes[mode];
             let mut animation = CNRDAnimation::new(clip.clone(), now)?;
             animation.set_speed(r.resources.animation_percent)?;
@@ -439,10 +505,31 @@ impl Gunner {
                 // 677546..677552、677A6A..677AC7。普通弹只在地面普攻索引 1 时追加末发效果。
                 if let Some(attack) = &mut object.attack {
                     attack.attack_direction = if mode == 0 { 1 } else { 2 };
-                    if !jump && last {
+                    if lift_shot {
+                        // 677794..677898、677A8E。技能弹覆盖四项，跳过普通末发加成。
+                        let skill = &r.skills.skills[&LIFT_SHOT];
+                        attack.damage_reaction = 2;
+                        attack.lift_up = skill.level_data(0, skill.level, None);
+                        attack.push_aside = skill.level_data(1, skill.level, None);
+                        super::super::basic::set_skill_damage(
+                            attack,
+                            skill.level_data(2, skill.level, Some(modifier)),
+                            skill.level_data(3, skill.level, Some(modifier)),
+                        )?;
+                    } else if !jump && last {
                         attack.damage_bonus = attack.damage_bonus.wrapping_add(200);
                         attack.damage_reaction = 2;
                     }
+                }
+                if lift_shot {
+                    // 678CF9..678D90，初始武器的附加层跟随子弹，而非角色。
+                    object
+                        .attached
+                        .push(crate::passive_object::AttachedAnimation {
+                            path: self.lift_bullet.path.into(),
+                            clock: self.lift_bullet.start(now)?,
+                            layer: 1,
+                        });
                 }
                 // 677CDC..677CF9 从 +33B4 复制到子弹的 +8A4。
                 object.success_sound = Some(self.info.strings[5].clone());
@@ -475,7 +562,7 @@ impl Gunner {
                 false,
             );
         } else if elapsed >= s.end {
-            if last {
+            if last && !lift_shot {
                 self.finish(r, false)?;
             } else {
                 r.queue

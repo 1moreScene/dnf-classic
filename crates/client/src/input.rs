@@ -85,6 +85,7 @@ impl Scene {
         if !focused {
             self.audio.hover(None);
             self.town_pressed = false;
+            self.right_pressed = false;
             self.town_click = None;
             self.dismiss_popup = false;
             self.set_focus(None);
@@ -164,7 +165,7 @@ impl Scene {
         Ok(())
     }
     /// 51C6E0 逆序拾取并跳过本人。4B1250 以投影脚点做半开矩形测试，与当前动作贴图尺寸无关。
-    pub(crate) fn town_target(&self) -> Option<(u16, [i32; 2])> {
+    pub(crate) fn town_target(&self) -> Option<crate::town::TownBody> {
         let point = self.pointer?;
         if self.town_bodies.is_empty()
             || !self.window_focused
@@ -175,14 +176,16 @@ impl Scene {
         {
             return None;
         }
-        self.town_bodies.iter().rev().find_map(|&(actor, id)| {
-            let body = &self.states[id.index()];
-            if self.local_body.is_some_and(|(local, _)| local == id) || !body.alive || !body.visible
+        self.town_bodies.iter().rev().copied().find(|user| {
+            let body = &self.states[user.body.index()];
+            if self.local_body.is_some_and(|(local, _)| local == user.body)
+                || !body.alive
+                || !body.visible
             {
-                return None;
+                return false;
             }
             let [x, y] = body.position;
-            contains([x - 30, y - 100, 60, 110], point).then_some((actor, point))
+            contains([x - 30, y - 100, 60, 110], point)
         })
     }
     /// A6F00E 只检查操作行，左右键在菜单标题或菜单外按下都关闭弹窗。
@@ -191,10 +194,20 @@ impl Scene {
             && self.pointer.is_some()
             && hit.is_none_or(|h| !matches!(h.action, Action::Activate))
     }
-    /// A6BAC3 右键按下唤醒指针，不产生城镇点击。
+    /// 954D06、BC9C04 在右键释放沿取顶层控件，A46A20 在拖拽捕获期间不切换封印。
     pub fn right_mouse(&mut self, down: bool) {
         if down {
             self.dismiss_popup = self.popup_press(self.hit_record().as_ref());
+            self.right_pressed =
+                self.window_focused && self.pointer.is_some() && self.modal_start == 0;
+        } else if std::mem::take(&mut self.right_pressed)
+            && self.pressed.is_none()
+            && self.control_window_drag.is_none()
+            && let Some(hit) = self.hit_record()
+            && matches!(hit.action, Action::SkillSlot)
+            && let Some((slot, skill)) = self.skill_source(hit.control)
+        {
+            self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
         }
         if let Some(cursor) = &mut self.cursor {
             cursor.button(false, down, self.elapsed_ms);
@@ -296,7 +309,7 @@ impl Scene {
         self.edit_drag = false;
         // BC9B1C 在左键释放时提交点击编号。弹窗外的按下只关闭弹窗，不得穿透到角色。
         if std::mem::take(&mut self.town_pressed) {
-            self.town_click = self.town_target();
+            self.town_click = self.town_target().map(|user| user.actor).zip(self.pointer);
         }
         let Some(pressed) = self.pressed.take() else {
             return Ok(None);

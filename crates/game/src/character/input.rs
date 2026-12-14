@@ -9,6 +9,27 @@ pub struct CharacterInputBindings {
     pub keys: BTreeMap<i32, KeyBinding>,
 }
 impl CharacterInputBindings {
+    /// 同一帧先取快捷键按下沿和指令逻辑键，再提交设备快照。中断输入时丢弃未完成的指令。
+    pub fn sample(
+        &mut self,
+        devices: &mut BindingInputContext,
+        actor: &mut super::runtime::CharacterRuntime,
+        enabled: bool,
+    ) -> BTreeSet<i32> {
+        let enabled = enabled && devices.primary.window_active;
+        actor
+            .skill_input
+            .update_shortcuts(&devices.primary, enabled);
+        let held = if enabled {
+            self.pressed_keys(devices)
+        } else {
+            actor.checker.clear();
+            BTreeSet::new()
+        };
+        devices.primary.finish_frame();
+        held
+    }
+
     /// 原 4E8140 的固定分支；所有职业用同一组逻辑键，不把内部 80/78/57 当作扫描码。
     pub fn fixed() -> Self {
         Self {
