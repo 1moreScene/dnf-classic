@@ -307,6 +307,7 @@ class TownNetwork(unittest.TestCase):
         peer.send(37,struct.pack('<HHBH',474,234,5,0))
         self.assertEqual(peer.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
         body=struct.pack('<HBBHHBB',actor,1,1,474,234,5,3)
+        self.assertEqual(peer.receive(), characters.WELCOME_FRAME)
         self.assertEqual(peer.receive(),(0,23,body))
         self.assertEqual(peer.receive(),(0,24,bytes([1,1,1,0])+body[:2]+body[4:]))
         peer.send(7);self.assertEqual(peer.receive(),(1,7,b'\1\0'))
@@ -319,6 +320,7 @@ class TownNetwork(unittest.TestCase):
         actor=next_actor
         self.assertEqual(bad.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
         body=struct.pack('<HBBHHBB',actor,1,1,475,234,5,3)
+        self.assertEqual(bad.receive(), characters.WELCOME_FRAME)
         self.assertEqual(bad.receive(),(0,23,body))
         self.assertEqual(bad.receive(),(0,24,bytes([1,1,1,0])+body[:2]+body[4:]))
 
@@ -335,6 +337,7 @@ class TownNetwork(unittest.TestCase):
             actor=struct.unpack_from('<H',selection,9)[0];ids.append((character_id,actor))
             peer.send(37,struct.pack('<HHBH',474,234,5,0))
             self.assertEqual(peer.receive(),(0,3,struct.pack('<BHB',1,actor,0)))
+            self.assertEqual(peer.receive(), characters.WELCOME_FRAME)
             self.assertEqual(peer.receive()[1],23)
             self.assertEqual(peer.receive()[1],24)
         self.assertNotEqual(ids[0][1],ids[1][1])

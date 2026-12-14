@@ -269,7 +269,7 @@ class DungeonSession(unittest.TestCase):
         p.send(16, request)
         self.assertEqual(p.receive(), (1, 16, b'\0\x13'))
         p.send(37, struct.pack('<HHBH', 474, 234, 5, 0))
-        self.assertEqual([p.receive()[1] for _ in range(3)], [3, 23, 24])
+        self.assertEqual([p.receive()[1] for _ in range(4)], [3, 12, 23, 24])
         for x, y, direct, area, dest_x, dest_y in [(474, 326, 2, 0, 785, 158), (1554, 261, 6, 2, 8, 247)]:
             p.send(37, struct.pack('<HHBH', x, y, direct, 100))
             p.send(38, struct.pack('<BBHHB', 1, area, dest_x, dest_y, 5))

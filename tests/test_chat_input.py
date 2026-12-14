@@ -1,4 +1,4 @@
-"""通过真实离屏客户端和独立连接验证输入、回显、收件范围和会话隔离。"""
+"""通过真实离屏客户端和独立连接验证输入、回显、收件范围和入房提示。"""
 import os
 import struct
 import time
@@ -257,7 +257,9 @@ class ChatInput(unittest.TestCase):
             self.assertIn('chat:input:edit', state['control_names'])
             index = state['control_names'].index('chat:input:edit')
             self.assertEqual(state['ui']['states'][index]['editor']['text'], draft)
-        self.assertEqual(lines(report), ['发言甲 : 公开'])
+        history = lines(report)
+        self.assertEqual(''.join(history[:-1]), characters.WELCOME)
+        self.assertEqual(history[-1], '发言甲 : 公开')
         self.assertEqual(balloons(report), ['公开'])
 
     def test_scope(self):
@@ -292,9 +294,9 @@ class ChatInput(unittest.TestCase):
         self.say(b, 3, '副本附近', a, b)
 
     def test_editor(self):
-        """候选回车、中文提交、移动键和取消互不干扰，重新选角后不保留历史。"""
+        """入场只提示一次，候选回车、中文提交、移动键、取消与重新选角互不干扰。"""
         self.create()
-        events = ENTER + [checkpoint('entry'), key(), text('附近'),
+        events = ENTER + [checkpoint('welcome'), key(), text('附近'),
                           dict(type='preedit', text='liao'), key(), checkpoint('ime'),
                           text('聊天'), dict(type='physical_key_state', key='KeyI', down=True),
                           dict(type='physical_key_state', key='KeyI', down=False),
@@ -303,13 +305,14 @@ class ChatInput(unittest.TestCase):
                           key('Escape'), dict(type='wait_server'), key(), dict(type='wait_server')]
         report, _ = self.ui(events, 'edit')
         states = report['checkpoints']
-        self.assertEqual(lines(states['entry']), [])
+        welcome = lines(states['welcome'])
+        self.assertEqual(''.join(welcome), characters.WELCOME)
         for name in ('ime', 'edit'):
             self.assertIn('chat:input:edit', states[name]['control_names'])
         for name in ('sent', 'cancel'):
             self.assertNotIn('chat:input:edit', states[name]['control_names'])
-            self.assertEqual(lines(states[name]), ['发言甲 : 附近聊天'])
-        self.assertEqual(lines(report), [])
+            self.assertEqual(lines(states[name]), welcome + ['发言甲 : 附近聊天'])
+        self.assertEqual(lines(report), welcome)
 
     def test_solo_dungeon(self):
         """正式客户端单人进图后接受队伍频道回显，普通移动和战斗更新不应使草稿丢失。"""

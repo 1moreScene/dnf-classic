@@ -80,6 +80,10 @@ def wire_string(text):
     return struct.pack('<I',len(raw))+raw
 
 
+WELCOME = '当前处于开发中，如有疑问 & BUG 反馈请加QQ群聊: 970187614，或访问仓库地址: https://github.com/1moreScene/dnf-classic'
+WELCOME_FRAME = (0, 12, bytes(3) + wire_string(WELCOME))
+
+
 class Peer:
     """独立 Python 客户端，不调用 Rust 编解码器。"""
     def __init__(self,address,login=True):

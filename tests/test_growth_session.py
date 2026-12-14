@@ -200,7 +200,7 @@ class GrowthSession(unittest.TestCase):
         actor = struct.unpack_from('<H', peer.receive()[2], 9)[0]
         peer.read_player_sync()
         peer.send(37, struct.pack('<HHBH', 474, 234, 5, 0))
-        self.assertEqual([peer.receive()[1] for _ in range(3)], [3, 23, 24])
+        self.assertEqual([peer.receive()[1] for _ in range(4)], [3, 12, 23, 24])
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             for level, growth in [(18, 0), (19, 2), (60, 4), (60, 3), (1, 0)]:
                 with db:

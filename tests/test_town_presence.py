@@ -54,6 +54,7 @@ class TownPresence(unittest.TestCase):
         peer.send(37, position(474, 234, speed=0))
         room = area(peer.actor, 1, 474, 234)
         self.assertEqual(peer.receive(), (0, 3, peer.activity))
+        self.assertEqual(peer.receive(), characters.WELCOME_FRAME)
         self.assertEqual(peer.receive(), (0, 23, room))
         self.assertEqual(peer.receive(), (0, 24, users(room)))
 

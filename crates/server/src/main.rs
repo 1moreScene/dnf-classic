@@ -247,6 +247,15 @@ impl Session {
             &state,
         )?;
         let out = self.outbox.get_or_insert_default();
+        // 首次确认赛利亚房间时随入场快照发送一次。换区、回房和副本返回已有 area，此消息不受项目规范约束。
+        if self.area.is_none() && private {
+            frames.push(town_presence::notification(
+                wire::chat::CHAT,
+                wire::chat::Chat::system_body(
+                    "当前处于开发中，如有疑问 & BUG 反馈请加QQ群聊: 970187614，或访问仓库地址: https://github.com/1moreScene/dnf-classic",
+                )?,
+            ));
+        }
         store.town.enter(&state, identity, private, frames, out)?;
         store.parties.enter(self, &state, private)?;
         self.area = Some(state);

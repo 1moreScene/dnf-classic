@@ -299,7 +299,7 @@ class Travel(unittest.TestCase):
         actor = struct.unpack_from('<H', p.receive()[2], 9)[0]
         p.read_player_sync()
         p.send(37, struct.pack('<HHBH',474,234,5,0))
-        self.assertEqual([p.receive()[1] for _ in range(3)], [3,23,24])
+        self.assertEqual([p.receive()[1] for _ in range(4)], [3,12,23,24])
         p.send(15)
         self.assertEqual(p.receive(), (1,15,b'\0\1'))
         p.send(38, struct.pack('<BBHHB',1,0,785,158,5))

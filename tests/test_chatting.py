@@ -108,8 +108,8 @@ class Chatting(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_tabs_resize_and_filters(self):
-        """初次入场无预置消息，普通标签与系统标签切换，筛选只更新自己的账号键。"""
+    def test_welcome_tabs_resize_and_filters(self):
+        """确认首次入场提示，普通标签与系统标签切换，筛选只更新自己的账号键。"""
         cfg = self.root / "DNF.cfg"
         cfg.write_text("[ID other]\nX=unchanged\n", encoding="utf-16")
         events = ENTER + [point(88, 70), checkpoint("open")]
@@ -121,7 +121,8 @@ class Chatting(unittest.TestCase):
         events += click(90, 142) + [checkpoint("off"), point(380, 200)]
         report, _ = self.ui(events)
         states = report["checkpoints"]
-        self.assertEqual(lines(states["open"]), [])
+        welcome = lines(states["open"])
+        self.assertEqual("".join(welcome), characters.WELCOME)
         self.assertIn("chat:background", states["open"]["control_names"])
         self.assertTrue(states["large"]["game_ui"]["chatting"]["expanded"])
         self.assertFalse(states["system"]["game_ui"]["chatting"]["expanded"])
@@ -142,7 +143,7 @@ class Chatting(unittest.TestCase):
         with channel(self.address, notice("通知")) as proxy, patch.object(self, "address", proxy):
             again, _ = self.ui(ENTER + [checkpoint("first")] + click(240, 45), "again")
         self.assertEqual(lines(again["checkpoints"]["first"]), [])
-        self.assertEqual(lines(again), ["通知"])
+        self.assertEqual(lines(again), welcome + ["通知"])
 
     def test_live_delivery(self):
         """首次响应后沿技能槽命令 30 接收通知，验证换行、频道分流和未悬停时的正文。"""
@@ -160,9 +161,11 @@ class Chatting(unittest.TestCase):
         with channel(self.address, notice("通知"), later) as proxy, patch.object(self, "address", proxy):
             report, _ = self.ui(events, "live")
         states = report["checkpoints"]
-        self.assertEqual(lines(states["entry"]), ["通知"])
+        welcome = lines(states["entry"])[:-1]
+        self.assertEqual("".join(welcome), characters.WELCOME)
+        self.assertEqual(lines(states["entry"]), welcome + ["通知"])
         self.assertNotIn("chat:background", states["idle"]["control_names"])
-        common = ["通知", long_text[:24], long_text[24:]]
+        common = welcome + ["通知", long_text[:24], long_text[24:]]
         self.assertEqual(lines(states["idle"]), common + ["组队", "公会"])
         self.assertEqual(states["disabled"]["game_ui"]["chatting"]["selected"], 0)
         self.assertEqual(lines(states["party"]), common + ["组队"])
@@ -197,7 +200,9 @@ class Chatting(unittest.TestCase):
         with channel(self.address, messages) as proxy, patch.object(self, "address", proxy):
             report, _ = self.ui(ENTER, "malformed")
         self.assertEqual(report["flow"]["page"], "town")
-        self.assertEqual(lines(report), ["之前", "之后"])
+        history = lines(report)
+        self.assertEqual("".join(history[:-2]), characters.WELCOME)
+        self.assertEqual(history[-2:], ["之前", "之后"])
 
     def test_history(self):
         """按原通知顺序分行，滚轮、箭头、拖动与展开共享同一段历史。"""
@@ -213,7 +218,10 @@ class Chatting(unittest.TestCase):
         states = report["checkpoints"]
         for name, start in [("open", 14), ("wheel", 12), ("up", 11), ("down", 12)]:
             self.assertEqual(lines(states[name]), [f"通知{i}" for i in range(start, start+8)], name)
-        self.assertEqual(lines(states["start"]), [f"通知{i}" for i in range(8)])
+        first = lines(states["start"])
+        start = first.index("通知0")
+        self.assertEqual("".join(first[:start]), characters.WELCOME)
+        self.assertEqual(first[start:], [f"通知{i}" for i in range(8 - start)])
         self.assertEqual(lines(states["large"]), [f"通知{i}" for i in range(3, 22)])
         self.assertEqual(lines(report), lines(states["large"]))
 

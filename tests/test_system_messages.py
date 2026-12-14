@@ -177,8 +177,9 @@ class SystemMessages(unittest.TestCase):
             self.messages(host, '频道通知')
             self.command(host, 12, bytes([1, 4]))
             report, _ = future.result()
-        self.assertEqual(lines(report['checkpoints']['ready']), [])
-        self.assertEqual(lines(report), ['个人通知', '频道通知'])
+        welcome = lines(report['checkpoints']['ready'])
+        self.assertEqual(''.join(welcome), characters.WELCOME)
+        self.assertEqual(lines(report), welcome + ['个人通知', '频道通知'])
 
 
 if __name__ == '__main__':
