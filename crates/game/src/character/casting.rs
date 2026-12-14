@@ -5,8 +5,37 @@ use super::{
     runtime::CharacterRuntime,
     state::{CastingPhase, CharacterState, PauseKind},
 };
+use crate::{
+    jobs::player::FollowingEffect, numeric::truncate_i32, passive_object::EffectClip,
+    random::interpolate_range,
+};
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
+
+/// 4BAD3A 的插值上限与 4C2948 的完成阈值。
+pub const GAUGE_WIDTH: i32 = 50;
+pub const GAUGE_HEIGHT_OFFSET: i32 = 10;
+
+impl CharacterRuntime {
+    /// 4BC220、7A6B30、4BAD20。普通施法的进度和准备动作一起开始、一起暂停。
+    pub fn casting_gauge_width(&self) -> Option<i32> {
+        let cast = self.casting.as_ref()?;
+        if self.action.state != CharacterState::Casting {
+            return None;
+        }
+        let duration = cast.gauge_ms?;
+        let elapsed = self
+            .resources
+            .now_ms
+            .wrapping_sub(self.resources.state_started_ms);
+        Some(truncate_i32(interpolate_range(
+            0.,
+            GAUGE_WIDTH as f32,
+            elapsed,
+            duration,
+        )))
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Casting {
@@ -14,10 +43,15 @@ pub struct Casting {
     pub phase: CastingPhase,
     times: [i32; 2],
     rates: [i32; 2],
+    gauge_ms: Option<i32>,
 }
 impl Casting {
     /// 根据 CHR 的投掷动作编号装载准备和出手，两个动作各自保留装备图层。
     pub fn load(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
+        r.resources.end_of_casting = Some(EffectClip::load(
+            archive,
+            "common/etc/animation/endofcasting.ani",
+        )?);
         for (action, tag) in [
             (ActionMotion::ThrowPrepare, "[throw motion 1-1]"),
             (ActionMotion::ThrowRelease, "[throw motion 1-2]"),
@@ -40,6 +74,7 @@ impl Casting {
                 phase: CastingPhase::Preparing,
                 times: [prepare, release],
                 rates: [4, 4],
+                gauge_ms: None,
             },
             [1] if r.action.state == CharacterState::Casting => {
                 let mut cast = r.casting.context("casting without preparation")?;
@@ -84,6 +119,8 @@ impl Casting {
             .checked_div(r.movement.animation_rate)
             .context("zero casting rate")?;
         r.action.finish_common_entry(request, res)?;
+        // 4E8C7C..4E8CC9 在瞬发动作补时之前登记进度，倍率已在上面应用一次。
+        cast.gauge_ms = (index == 0 && cast.rates[0] == 4).then_some(cast.times[0]);
         if index == 0 && cast.times[0] == 0 {
             let (_, ani) = res.motions.current().context("empty casting motion")?;
             res.motions
@@ -94,6 +131,30 @@ impl Casting {
             .finish_common_entry(&mut r.action, CharacterState::Casting, res)?;
         r.casting = Some(cast);
         Ok(cast)
+    }
+    /// 4C2948..4C2A33。两端各自消费一次完成效果，等待对端出手通知时也不能重复创建。
+    pub(crate) fn update_gauge(
+        r: &mut CharacterRuntime,
+        following: &mut Vec<FollowingEffect>,
+    ) -> Result<()> {
+        if r.casting_gauge_width() == Some(GAUGE_WIDTH)
+            && let Some(cast) = &mut r.casting
+        {
+            let clip = r
+                .resources
+                .end_of_casting
+                .as_ref()
+                .context("missing casting effect")?;
+            following.push(FollowingEffect {
+                variation: [0; 2],
+                path: clip.path.into(),
+                animation: clip.start(r.resources.now_ms)?,
+                mirrored: false,
+                offset: [0, 1, r.height + GAUGE_HEIGHT_OFFSET],
+            });
+            cast.gauge_ms = None;
+        }
+        Ok(())
     }
     /// 4EA690 只向公共状态队列请求下一段，不在输入端生成攻击对象。
     pub fn update(r: &mut CharacterRuntime) {

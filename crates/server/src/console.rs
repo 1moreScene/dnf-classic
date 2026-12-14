@@ -1,0 +1,76 @@
+//! 本地频道控制台只读服务进程的标准输入，不在玩家协议中注册管理命令。
+use crate::{
+    Shared,
+    party::{Delivery, SystemTarget},
+};
+use anyhow::{Context, Result, bail};
+use std::{
+    io::{self, BufRead, Write},
+    sync::Arc,
+};
+
+pub const HELP: &str = "--console 启用本地系统消息命令，每行一条
+  player <角色名> <正文>
+  party <队伍编号> <正文>
+  party-of <队员名> <正文>
+  channel <正文>";
+
+/// 只分隔命令与目标，消息内部的空格原样保留。
+fn split(input: &str) -> Result<(&str, &str)> {
+    let (head, tail) = input
+        .split_once(char::is_whitespace)
+        .context("缺少参数，请输入 help")?;
+    Ok((head, tail.trim_start()))
+}
+
+/// 解析本地管理参数，在线状态、队伍关系和消息编码均交由正式频道处理。
+fn send(shared: &Shared, line: &str) -> Result<Delivery> {
+    let (command, rest) = split(line)?;
+    let (target, text) = match command {
+        "channel" => (SystemTarget::Channel, rest),
+        "player" | "party" | "party-of" => {
+            let (recipient, text) = split(rest)?;
+            let target = match command {
+                "player" => SystemTarget::Player(recipient),
+                "party" => SystemTarget::Party(recipient.parse().context("队伍编号无效")?),
+                _ => SystemTarget::PartyOf(recipient),
+            };
+            (target, text)
+        }
+        _ => bail!("未知命令，请输入 help"),
+    };
+    let store = shared
+        .store
+        .lock()
+        .map_err(|_| anyhow::anyhow!("频道状态不可用"))?;
+    store.parties.send_system_message(target, text)
+}
+
+/// 独立读取本地控制台，输入关闭只结束该线程。输出时已释放 Store 和队列锁。
+pub(super) fn start(shared: Arc<Shared>) -> Result<()> {
+    std::thread::Builder::new()
+        .name("channel-console".into())
+        .spawn(move || {
+            for line in io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                let line = line.trim_start();
+                if line.is_empty() {
+                    continue;
+                }
+                let response = if line.trim_end() == "help" {
+                    HELP.to_owned()
+                } else {
+                    match send(&shared, line) {
+                        Ok(Delivery { recipients, queued }) => {
+                            format!("queued={queued} recipients={recipients}")
+                        }
+                        Err(error) => format!("error={error}"),
+                    }
+                };
+                if writeln!(io::stdout(), "{response}").is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok(())
+}

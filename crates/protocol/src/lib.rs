@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 pub mod account;
 mod channel_rtt;
+pub mod chat;
 pub mod dungeon;
 pub mod inventory;
 pub mod nudp;

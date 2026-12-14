@@ -64,6 +64,8 @@ pub struct TownScene {
     pub player: CNRDVirtualCharacter,
     pub motion: TownMotionState,
     pub players: BTreeMap<u16, TownPlayer>,
+    #[serde(skip)]
+    pub(crate) balloon: crate::game_ui::MessageBalloon,
     pub party: Option<dnf_protocol::party::Party>,
     #[serde(skip)]
     identities: BTreeMap<u16, dnf_protocol::Character>,
@@ -209,6 +211,7 @@ impl TownScene {
             },
             world,
             players: BTreeMap::new(),
+            balloon: Default::default(),
             party: None,
             identities: BTreeMap::new(),
             private: area.is_gate(),
@@ -708,7 +711,16 @@ impl TownScene {
             [start[0] + level_width + 3, start[1]],
             style,
         )?;
-        Ok(())
+        // 4B65D9 虚拟角色带 0x12，539C0E 为姓名预留 14 像素。高度取休息动作首帧。
+        let caption = appearances.map_or(height, |v| v[0].caption_height);
+        let balloon = other.map_or(&self.balloon, |user| &user.balloon);
+        balloon.draw(
+            scene,
+            assets,
+            font,
+            actor,
+            [position[0], position[1] - caption - 14],
+        )
     }
     /// 4B2931 → 4A2510：自身光圈 Alpha 在 150 与 255 之间每 400ms 往返。
     pub fn update_character(&self, scene: &mut Scene) -> Result<()> {

@@ -4,14 +4,16 @@ from pathlib import Path
 import shutil
 import struct
 import tempfile
-from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP
+from unicorn.x86_const import (UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ECX,
+                               UC_X86_REG_EDI, UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
+from reference_regeneration_exe import OriginalRegenerationClock
 from reference_movement_control_exe import OriginalMovementControl, DIRECTIONS
 from test_character_movement_control import source
 import unittest
 
 import test_characters as characters
 from test_skill_quickslot import bar, drag, gate_events, key
-from reference_npk import filename_key, read_index, sha256
+from reference_npk import decode_pixels, filename_key, parse_img, read_index, sha256
 from reference_pvf import Archive
 from test_combat_audio import tags
 from test_job_actions import Replay, ROOT, play, tap
@@ -198,6 +200,106 @@ class InitialSkills(unittest.TestCase):
                 self.assertEqual(normal['index'], 22001)
                 self.assertFalse(normal['attached'])
                 self.assertNotEqual(normal['damage_bonus'], s['fire']['objects'][0]['damage_bonus'])
+
+    def test_casting_gauge_original(self):
+        """执行原准备时长换算、登记与绘制分支，在创建动画或绘制底图前停止。"""
+        m = OriginalRegenerationClock()
+        m.write_i(m.actor, 0xdf304c)
+        timer = m.actor + 0x50
+        for offset in (8, 0x10, 0x18, 0x20, 0x28):
+            m.protect(timer + offset, int(offset == 0x10))
+        m.write_i(m.clock_data, 0)
+        m.call(0xbc3bf0, [0, 0], receiver=timer)
+        bp = 0x200e000
+        for time, speed, expected in [(0, 1000, 0), (1, 1250, 0), (420, 1000, 420), (500, 1250, 400)]:
+            with self.subTest(time=time, speed=speed):
+                m.write_i(m.clock_data, 100)
+                m.protect(m.actor + 0x1ed4, speed)
+                m.protect(m.actor + 0x2d04, time)
+                m.write_i(bp - 0x1c, 4)
+                m.cpu.reg_write(UC_X86_REG_ESI, m.actor)
+                m.cpu.reg_write(UC_X86_REG_EDI, m.actor + 0x2d04)
+                m.cpu.reg_write(UC_X86_REG_EBP, bp)
+                m.cpu.reg_write(UC_X86_REG_ESP, bp - 0x400)
+                m.cpu.emu_start(0x4e8c51, 0x4e8c96, count=100000)
+                self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), 0x4e8c96)
+                self.assertEqual(m.read_i(m.actor + 0x212c), expected)
+                self.assertEqual(m.call(0x7a6b20, [], receiver=m.actor), 1)
+                samples = [(0, 0), (expected - 1, 49)] if expected else []
+                for elapsed, width in samples + [(expected, 50)]:
+                    m.write_i(m.clock_data, 100 + elapsed)
+                    m.cpu.reg_write(UC_X86_REG_ECX, m.actor)
+                    m.cpu.reg_write(UC_X86_REG_EBP, bp)
+                    m.cpu.reg_write(UC_X86_REG_ESP, bp - 0x400)
+                    stop = 0x4c2954 if width == 50 else 0x4c2a4a
+                    m.cpu.emu_start(0x4c292a, stop, count=100000)
+                    self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), stop)
+                    self.assertEqual(m.read_i(bp - 0x10), width)
+                m.call(0x7a6b10, [], receiver=m.actor)
+                self.assertEqual(m.call(0x7a6b20, [], receiver=m.actor), 0)
+
+    def test_casting_gauge(self):
+        """从原包取得蓝条与游标颜色，按 SKL 和 CHR 时间逐行核对左右朝向的实际截图。"""
+        archive = Archive.open(ROOT/'dnf-client/Script.pvf')
+        skill = archive.read('skill/mage/magicmissile.skl')
+        character = archive.read('character/mage/mage.chr')
+        duration = int(skill.split(b'[casting time]')[1].split()[0]) * 1000 // int(
+            character.split(b'[cast speed]')[1].split()[0])
+        pack = load_sources()['client']/'ImagePacks2/sprite_common_etc.NPK'
+        with pack.open('rb') as stream:
+            entries = read_index(stream, pack.stat().st_size, filename_key(ROOT/'raw-exe/DNF.exe'))
+            entry, = [e for e in entries if e['path'].lower() == 'sprite/common/etc/castinggage.img']
+            stream.seek(entry['offset'])
+            body = stream.read(entry['bytes'])
+        image = parse_img(body)
+
+        def rgb(index):
+            """独立展开原 A1R5G5B5 的不透明像素。"""
+            self.assertEqual(image['frames'][index]['color'], 14)
+            pixels = decode_pixels(body, image, index)[1]
+            return bytes(v * 8 + (v >> 2) for p, in struct.iter_unpack('<H', pixels)
+                         for v in ((p >> 10) & 31, (p >> 5) & 31, p & 31))
+
+        base, fill, tip = rgb(0), rgb(1), rgb(3)
+        stride = image['frames'][0]['width'] * 3
+        width = image['frames'][1]['width']
+        for right in (True, False):
+            with self.subTest(right=right), tempfile.TemporaryDirectory() as folder:
+                r = Replay()
+                r.events.append(dict(type='place', position=[474, 234, 0], facing_right=right))
+                r.tick(32)
+                tap(r, 'KeyA')
+                previous = 0
+                times = (0, duration//2, duration-1, duration)
+                for ms in times:
+                    r.tick(ms - previous)
+                    r.checkpoint(str(ms), Path(folder)/f'{ms}.png')
+                    previous = ms
+                states = play(3, r)
+                origin = None
+                for ms in times:
+                    _, _, rows = png(Path(folder)/f'{ms}.png')
+                    markers = [(x, y) for y, row in enumerate(rows[:-3])
+                               if (x := row.find(tip[:3])) >= 0 and x % 3 == 0
+                               and b''.join(line[x:x+3] for line in rows[y:y+4]) == tip]
+                    if ms == duration:
+                        self.assertEqual(markers, [])
+                        effect, = states[str(ms)]['following']
+                        self.assertEqual(effect['path'], 'common/etc/animation/endofcasting.ani')
+                        continue
+                    self.assertEqual(len(markers), 1)
+                    extent = width * ms // duration
+                    x, y = markers[0]
+                    if origin is None:
+                        origin = x, y
+                    self.assertEqual((x, y), (origin[0] + 3*extent, origin[1]))
+                    for line in range(2):
+                        start = line * width * 3
+                        # 裁剪右侧须保留第 0 帧的底色，不能让整条填充藏在移动游标后面。
+                        interior = (line+1)*stride + 3
+                        expected = (fill[start:start+3*extent] + tip[line*3:line*3+3]
+                                    + base[interior+3*(extent+1):interior+3*width])
+                        self.assertEqual(rows[y+line][origin[0]:origin[0]+3*width], expected)
 
     def test_magic_missile(self):
         """施法时重按、出手时刻、独立飞行、一次命中与回收。"""

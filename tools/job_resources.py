@@ -73,6 +73,8 @@ def dependencies(pvf, *, throws=False):
                 for folder,include in re.findall(r'\[layer variation\]\s+-?\d+\s+`([^`]+)`\s+<include>\s+`([^`]+)`',text):
                     motions(include,path.rsplit('/',1)[0],folder,variation,extras)
     if throws:
+        # 4C2910 的进度条与完成动画共用 CastingGage.img，按 ANI 引用只打包一次。
+        animation('common/etc/animation/endofcasting.ani')
         for i in (1,2):
             animation(f'character/mage/effect/animation/onehandthrow{i}.ani')
         for i in (1,2,3,4,5,'loop'):

@@ -1,0 +1,252 @@
+//! CNRDChatting 的发言编辑框和频道选择。草稿由公共 CNEdit 编辑，通知统一由频道回传。
+use super::{CNRDChatting, IMAGE};
+use crate::{
+    assets::Assets,
+    font::Font,
+    input::contains,
+    layout,
+    scene::{EventKind, Scene, UiEvent},
+};
+use anyhow::Result;
+use dnf_protocol::chat::{Channel, ChatRate};
+use dnf_pvf::ui::{Control, Parameters, parameters::EditBox};
+use std::time::Instant;
+
+const FIELD: &str = "chat:input:edit";
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ChatInput {
+    pub open: bool,
+    party: bool,
+    menu: bool,
+    hover: Option<i32>,
+    draft: String,
+    rate: ChatRate,
+}
+
+impl ChatInput {
+    /// A5CB0F..A5D034 的六组频道前缀。未处理的指令不能随普通正文发到当前频道。
+    fn has_channel_prefix(text: &str) -> bool {
+        text.trim_start_matches('\u{feff}')
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| {
+                ["/w", "/r", "/p", "/g", "/m", "/a"]
+                    .iter()
+                    .any(|prefix| word.eq_ignore_ascii_case(prefix))
+            })
+    }
+
+    /// 退队时取消队内草稿，防止下一次确认意外改发附近。
+    pub(super) fn leave_party(&mut self) {
+        if self.party {
+            self.close();
+            self.party = false;
+        }
+    }
+
+    /// 关闭时释放临时编辑内容，保留下次打开的频道。
+    fn close(&mut self) {
+        self.open = false;
+        self.draft.clear();
+        self.hover = None;
+        self.menu = false;
+    }
+
+    /// A66E00 的四行命中间隔为 17，最下两行对应队伍和附近。
+    fn row(index: i32) -> [i32; 4] {
+        [61, 322 + 17 * index, 33, 16]
+    }
+
+    /// A671A0、A681BA 切换菜单和已接入的发言范围。
+    pub(super) fn event(&mut self, event: &UiEvent, in_party: bool) -> bool {
+        if !self.open || !matches!(event.kind, EventKind::Clicked) {
+            return false;
+        }
+        match event.name.as_str() {
+            "chat:input:channel" => {
+                self.menu = !self.menu;
+                return true;
+            }
+            "chat:input:party" if in_party => self.party = true,
+            "chat:input:nearby" => self.party = false,
+            _ => return false,
+        }
+        self.menu = false;
+        true
+    }
+
+    /// A5AAAC、A5A80F 建立编辑区，A67A46 按输入频道和悬停状态选取原图帧。
+    pub(super) fn build(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        in_party: bool,
+    ) -> Result<()> {
+        if !self.open {
+            return Ok(());
+        }
+        CNRDChatting::button(scene, assets, "input:bar", [59, 396], [54; 4])?;
+        let first = if self.party { 57 } else { 55 };
+        let button = CNRDChatting::button(
+            scene,
+            assets,
+            "input:channel",
+            [62, 399],
+            [first, first + 1, first + 1, first],
+        )?;
+        scene.set_size(button, [28, 16])?;
+        let id = scene.add_control(
+            Control::new(
+                FIELD,
+                [101, 402],
+                Parameters::EditBox(EditBox {
+                    background: None,
+                    size: [475, 14],
+                    max_units: 95,
+                    text_width_limit: 475,
+                    string_id: 0,
+                }),
+            )?,
+            assets,
+        )?;
+        scene.set_text(id, &self.draft, font)?;
+        scene.focus(Some(id))?;
+        if self.menu {
+            CNRDChatting::button(scene, assets, "input:menu", [59, 322], [16; 4])?;
+            for (index, name) in [(2, "input:party"), (3, "input:nearby")] {
+                let [x, y, w, h] = Self::row(index);
+                let hit = CNRDChatting::button(scene, assets, name, [x, y], [-1; 4])?;
+                scene.set_size(hit, [w, h])?;
+                scene.set_disabled(hit, index == 2 && !in_party)?;
+                if self.hover == Some(index) {
+                    let mark = layout::image(
+                        scene,
+                        assets,
+                        "chat:input:highlight",
+                        IMAGE,
+                        17,
+                        [61, y + 2],
+                    )?;
+                    scene.set_alpha(mark, 0x80)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl CNRDChatting {
+    /// 让场景按键分派在收到按下时就能屏蔽移动、攻击和窗口快捷键。
+    pub(crate) fn editing(&self) -> bool {
+        self.input.open
+    }
+
+    /// A5CAE0 处理 /p 和 /a 的大小写形式。无队伍时保留原输入，不能把队内正文误发到附近。
+    pub(crate) fn sync_input(
+        &mut self,
+        scene: &mut Scene,
+        font: &mut Font,
+        enabled: bool,
+    ) -> Result<bool> {
+        let input = &mut self.input;
+        if !input.open {
+            return Ok(false);
+        }
+        if !enabled {
+            input.close();
+            return Ok(true);
+        }
+        let Ok(id) = scene.find(FIELD) else {
+            return Ok(false);
+        };
+        if !scene.focus.is_some_and(|focus| {
+            scene.document().controls[focus.index()]
+                .name
+                .starts_with("chat:input:")
+        }) {
+            input.close();
+            return Ok(true);
+        }
+        let next = scene.pointer.filter(|_| input.menu).and_then(|point| {
+            (2..=3).find(|&i| (i == 3 || self.party_enabled) && contains(ChatInput::row(i), point))
+        });
+        let mut changed = input.hover != next;
+        input.hover = next;
+        if let Some(editor) = &scene.state(id)?.editor {
+            input.draft.clone_from(&editor.text);
+        }
+        if !scene.is_composing()
+            && let Some((command, text)) = input.draft.split_once(' ')
+            // 粘贴多重前缀时保留原草稿，避免在后续刷新或提交时再次改换收件范围。
+            && !ChatInput::has_channel_prefix(text)
+        {
+            let party = command.eq_ignore_ascii_case("/p");
+            if (party && self.party_enabled) || command.eq_ignore_ascii_case("/a") {
+                input.party = party;
+                input.menu = false;
+                scene.set_text(id, text, font)?;
+                input.draft = text.to_owned();
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+
+    /// A6A1C0 打开输入，A63830 取提交正文，A64416 关闭。未收到服务端回显不写历史。
+    pub(crate) fn input_key(
+        &mut self,
+        key: &str,
+        scene: &mut Scene,
+        font: &mut Font,
+        actor: u16,
+    ) -> Result<Option<Vec<u8>>> {
+        if !self.input.open {
+            self.input.open = true;
+            return Ok(None);
+        }
+        self.sync_input(scene, font, true)?;
+        let input = &mut self.input;
+        match key {
+            "Tab" => {
+                if self.party_enabled {
+                    input.party = !input.party;
+                }
+                input.menu = false;
+            }
+            "Escape" => input.close(),
+            "Enter" => {
+                let text = input.draft.replace('%', " ");
+                if text.trim().is_empty() {
+                    input.close();
+                    return Ok(None);
+                }
+                if (input.party && !self.party_enabled) || ChatInput::has_channel_prefix(&text) {
+                    return Ok(None);
+                }
+                let channel = if input.party || self.dungeon {
+                    Channel::Party
+                } else {
+                    Channel::Nearby
+                };
+                if let Ok(body) = channel.command(actor, &text) {
+                    input.close();
+                    return Ok(input.rate.permit(&text, Instant::now()).then_some(body));
+                }
+            }
+            _ => {}
+        }
+        Ok(None)
+    }
+
+    /// 回放使用和普通发送相同的单调时钟等待短间隔结束。
+    pub(crate) fn input_ready(&self) -> bool {
+        self.input.rate.ready(Instant::now())
+    }
+
+    /// 回放按最后一行实际正文等待回显，不依赖历史行数与网络轮询时刻。
+    pub(crate) fn last_line(&self) -> Option<&str> {
+        self.lines.back().map(|line| line.text.as_str())
+    }
+}

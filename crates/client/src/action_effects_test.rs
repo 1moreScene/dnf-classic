@@ -3,6 +3,156 @@ use super::*;
 use dnf_game::character::action_entry::ActionMotion;
 use std::time::Instant;
 
+/// 用不同等级端点、装备施法修正和 CHR 速度验证准备时间只换算一次，受击暂停不推进蓝条。
+#[test]
+fn casting_gauge_timing() -> Result<()> {
+    use dnf_game::skill::{SkillDataSource, SkillDataTables, SkillModification};
+    use dnf_pvf::skill::SkillDocument;
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut test = ActionTest::load(&mut assets, 3)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut scene = empty_scene(&mut assets)?;
+    let script = SkillDocument::parse(
+        b"[maximum level] 3 [casting time] 100 200
+          [dungeon] [casting time] 600 300 [/dungeon]
+          [pvp] [casting time] 90 60 [/pvp]",
+    )?;
+    let data = SkillDataTables::from_document(&script, 3, 0)?;
+    assert_eq!(data.casting_time, [600, 450, 300]);
+    assert_eq!(
+        SkillDataTables::from_document(&script, 3, 4)?.casting_time,
+        [90, 75, 60]
+    );
+    let skill = test.actor.runtime.skills.skills.get_mut(&11).unwrap();
+    skill.level = 2;
+    skill.data.casting_time = data.casting_time;
+    test.actor.skill_environment.modifier.slots[0]
+        .equipment
+        .push(SkillModification {
+            job: 3,
+            skill: 11,
+            index: 0,
+            operation: 0,
+            amount: 50,
+            source: SkillDataSource::CastingTime,
+            mode: 14,
+        });
+    test.actor
+        .runtime
+        .attributes
+        .set_base("[cast speed]", 1250)?;
+    test.actor.refresh_attributes()?;
+    test.physical_key_state("KeyA", true);
+    test.update(&mut scene, &mut assets, &mut font)?;
+    test.physical_key_state("KeyA", false);
+    // (450 + 50) × 1000 / 1250 = 400 毫秒。停顿后余下的两百毫秒仍按原速推进。
+    for (step, expected) in [(200, Some(25)), (60, Some(25)), (199, Some(49)), (1, None)] {
+        if step == 60 {
+            test.actor.runtime.pause_for_hit(60)?;
+        }
+        scene.advance(step);
+        test.update(&mut scene, &mut assets, &mut font)?;
+        assert_eq!(test.actor.runtime.casting_gauge_width(), expected);
+    }
+    assert_eq!(test.actor.objects.instances.len(), 1);
+    Ok(())
+}
+
+/// 原 4E8C90 登记的零时长立即读满。准备动作的 70 毫秒补时不能延迟或重复完成效果。
+#[test]
+fn casting_gauge_instant() -> Result<()> {
+    use dnf_game::character::{StateRequest, casting::Casting, state::CharacterState};
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    for (prepare, controlling) in [(0, true), (1, false)] {
+        let mut test = ActionTest::load(&mut assets, 3)?;
+        let actor = &mut test.actor;
+        actor.runtime.controlling = controlling;
+        actor.runtime.attributes.set_base("[cast speed]", 1250)?;
+        actor.refresh_attributes()?;
+        actor.receive_state(&StateRequest {
+            state: CharacterState::Casting,
+            arguments: Casting::arguments(11, prepare, 300, 0).to_vec(),
+            priority: 1,
+            sent: true,
+        })?;
+        assert_eq!(actor.runtime.casting_gauge_width(), None);
+        assert_eq!(actor.effects.following.len(), 1);
+        assert_eq!(
+            actor.effects.following[0].path,
+            "common/etc/animation/endofcasting.ani"
+        );
+        for now in [0, 69, 70] {
+            actor.update(now, &Default::default(), None)?;
+            assert_eq!(actor.runtime.casting_gauge_width(), None);
+            assert_eq!(actor.effects.following.len(), 1);
+            assert_eq!(
+                actor
+                    .runtime
+                    .pending_request()
+                    .map(|r| r.arguments.as_slice()),
+                (controlling && now == 70).then_some(&[1][..])
+            );
+            assert!(actor.objects.instances.is_empty());
+        }
+    }
+    Ok(())
+}
+
+/// 非控制端只使用收到的状态参数。打断和迟到的出手通知都不能留下蓝条。
+#[test]
+fn casting_gauge_remote() -> Result<()> {
+    use dnf_game::character::{StateRequest, casting::Casting, state::CharacterState};
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut test = ActionTest::load(&mut assets, 3)?;
+    let actor = &mut test.actor;
+    actor.runtime.controlling = false;
+    let request = |state, arguments| StateRequest {
+        state,
+        arguments,
+        priority: 1,
+        sent: true,
+    };
+    let prepare = |ms| {
+        request(
+            CharacterState::Casting,
+            Casting::arguments(11, ms, 300, 0).to_vec(),
+        )
+    };
+    actor.receive_state(&prepare(800))?;
+    actor.update(200, &Default::default(), None)?;
+    assert_eq!(actor.runtime.casting_gauge_width(), Some(12));
+    let mut scene = empty_scene(&mut assets)?;
+    test.appearance
+        .draw(&mut scene, &mut assets, &test.world, actor, false)?;
+    let [x, y] = test
+        .world
+        .screen_position(actor.runtime.position(), Layer::Normal);
+    let (&fill, rect) = scene.visual_clips.first_key_value().unwrap();
+    assert_eq!(
+        scene.states[fill].position,
+        [x - 25, y - actor.runtime.height - 10]
+    );
+    assert_eq!(*rect, [0, 0, 12, 2]);
+    actor.receive_state(&request(CharacterState::Standing, vec![]))?;
+    assert_eq!(actor.runtime.casting_gauge_width(), None);
+    actor.advance_particles(&assets.pvf)?;
+    assert!(actor.effects.following.is_empty());
+    actor.receive_state(&prepare(200))?;
+    for now in [400, 401] {
+        actor.update(now, &Default::default(), None)?;
+        actor.advance_particles(&assets.pvf)?;
+        assert_eq!(actor.runtime.casting_gauge_width(), None);
+        assert_eq!(actor.effects.following.len(), 1);
+        assert!(actor.runtime.pending_request().is_none());
+    }
+    actor.receive_state(&request(CharacterState::Casting, vec![1]))?;
+    assert!(actor.objects.instances.is_empty());
+    Ok(())
+}
+
 /// 让本地角色使用真实键位，选中 ANI 后再走普通命中接收和 HP 请求。
 #[test]
 fn armor_receiver() -> Result<()> {

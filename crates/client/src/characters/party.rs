@@ -44,8 +44,6 @@ pub(super) struct PartyUi {
     pub info: Option<Frame>,
     #[serde(skip)]
     pub host: Option<u8>,
-    #[serde(skip)]
-    notice: Option<(String, Instant)>,
 }
 
 /// CF8E60 安装连续六个编号。426191 的零号标题固定使用 272。
@@ -169,10 +167,6 @@ impl PartyUi {
         }
         Ok(())
     }
-    /// 频道反馈沿用中文编号表，单独显示，不抢占移动按键。
-    pub fn tell(&mut self, message: String) {
-        self.notice = Some((message, Instant::now()));
-    }
     /// 每次消费前核对帧种类。其他角色资料仅供发起邀请、队伍信息和入场使用。
     pub fn receive(
         &mut self,
@@ -180,6 +174,8 @@ impl PartyUi {
         actor: u16,
         f: &Frame,
         audio: &mut crate::audio::SceneAudio,
+        ui: &mut crate::game_ui::GameUi,
+        modal: &mut Option<Modal>,
     ) -> Result<bool> {
         if f.kind != 0 {
             return Ok(false);
@@ -218,7 +214,8 @@ impl PartyUi {
                 );
                 r.finish()?;
                 if let Some(who) = self.characters.get(&peer) {
-                    self.tell(assets.strings.getStr(0x270)?.replace("%s", &who.name));
+                    ui.chatting
+                        .party_notice(assets.strings.getStr(0x270)?.replace("%s", &who.name));
                 }
             }
             PARTY_INFO => {
@@ -240,20 +237,33 @@ impl PartyUi {
                 }
                 if let Some(p) = self.own {
                     let prior = old.filter(|v| v.id == p.id);
-                    if let Some(id) = p
-                        .actors()
-                        .find(|&a| a != actor && prior.is_none_or(|v| v.seat(a).is_none()))
-                        && let Some(who) = self.characters.get(&id)
-                    {
-                        audio.play("PARTY_JOIN");
-                        self.tell(assets.strings.getStr(0x276)?.replace("%s", &who.name));
+                    // 4266A0、426850 逐席保留全部成员变化，音效每个方向只播放一次。
+                    if let Some(previous) = prior {
+                        for id in previous
+                            .actors()
+                            .filter(|&a| p.seat(a).is_none() && kicked != Some(a))
+                        {
+                            if let Some(who) = self.characters.get(&id) {
+                                ui.chatting.party_notice(
+                                    assets.strings.getStr(0x275)?.replace("%s", &who.name),
+                                );
+                            }
+                        }
                     }
-                    if let Some(previous) = prior
-                        && let Some(id) = previous.actors().find(|&a| p.seat(a).is_none())
-                        && kicked != Some(id)
-                        && let Some(who) = self.characters.get(&id)
+                    let mut joined = false;
+                    for id in p
+                        .actors()
+                        .filter(|&a| a != actor && prior.is_none_or(|v| v.seat(a).is_none()))
                     {
-                        self.tell(assets.strings.getStr(0x275)?.replace("%s", &who.name));
+                        if let Some(who) = self.characters.get(&id) {
+                            joined = true;
+                            ui.chatting.party_notice(
+                                assets.strings.getStr(0x276)?.replace("%s", &who.name),
+                            );
+                        }
+                    }
+                    if joined {
+                        audio.play("PARTY_JOIN");
                     }
                     if p.actors().count() > 1 {
                         self.keep = false;
@@ -267,7 +277,7 @@ impl PartyUi {
                     && kicked != Some(actor)
                     && self.own.is_none()
                 {
-                    self.tell(
+                    ui.chatting.party_notice(
                         assets
                             .strings
                             .getStr(if self.list.contains_key(&old.id) {
@@ -297,18 +307,31 @@ impl PartyUi {
                 self.host = Some(seat);
             }
             WALKOUT => {
-                let &[seat, _] = f.body.as_slice() else {
+                let &[seat, reason] = f.body.as_slice() else {
                     anyhow::bail!("invalid walkout")
                 };
                 if let Some(member) = self
                     .own
                     .and_then(|p| p.members.get(usize::from(seat)).copied().flatten())
                 {
-                    self.kicked = Some(member);
-                    if member == actor {
-                        self.tell(assets.strings.getStr(0x277)?.to_owned());
-                    } else if let Some(who) = self.characters.get(&member) {
-                        self.tell(assets.strings.getStr(0x279)?.replace("%s", &who.name));
+                    // 426C4C：原因 0/1 对本人弹出确认窗口，其他成员仅收到类别 22。
+                    if reason <= 1 {
+                        self.kicked = Some(member);
+                        if member == actor {
+                            *modal = Some(Modal::Notice {
+                                message: assets
+                                    .strings
+                                    .getStr(0x277 + i32::from(reason))?
+                                    .to_owned(),
+                            });
+                        } else if let Some(who) = self.characters.get(&member) {
+                            ui.chatting.party_notice(
+                                assets
+                                    .strings
+                                    .getStr(0x279 + i32::from(reason))?
+                                    .replace("%s", &who.name),
+                            );
+                        }
                     }
                 }
             }
@@ -352,20 +375,10 @@ impl PartyUi {
     }
     /// 先分派已绘制问题的点击，再让下一份邀请接替。避免超时帧里一键误接下一人。
     pub fn expire(&mut self) -> bool {
-        let mut changed = false;
         let count = self.invitations.len();
         self.invitations
             .retain(|i| i.1.elapsed() < INVITATION_DURATION);
-        changed |= count != self.invitations.len();
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|n| n.1.elapsed() >= INVITATION_DURATION)
-        {
-            self.notice = None;
-            changed = true;
-        }
-        changed
+        count != self.invitations.len()
     }
     /// A72FAD..A73515 的城镇菜单按本机、对象和队伍关系排列。A58A00 只检查四个实席。
     fn menu_rows(&self, actor: u16, target: u16) -> Vec<(&'static str, &'static str, [i32; 4])> {
@@ -1089,25 +1102,6 @@ impl PartyUi {
         font: &mut Font,
         actor: u16,
     ) -> Result<()> {
-        if let Some((text, _)) = &self.notice {
-            layout::styled_text(
-                scene,
-                assets,
-                font,
-                "party-notice",
-                text,
-                [12, 480 - 13 * 8],
-                dnf_pvf::ui::TextStyle {
-                    string_id: 0,
-                    width: 640,
-                    alignment: 0,
-                    bold: false,
-                    outline: true,
-                    line_limit: 1,
-                    rgba: [155, 200, 230, 255],
-                },
-            )?;
-        }
         if self.visible && !self.asking() {
             self.list(scene, assets, font, actor)?;
         }

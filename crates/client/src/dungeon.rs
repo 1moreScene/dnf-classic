@@ -274,8 +274,37 @@ impl DungeonScene {
         Ok(())
     }
 
+    /// A628E2 只访问本房间实际生成的角色，未加载的异区队友不挂起气泡。
+    pub fn balloon(
+        &mut self,
+        local: u16,
+        actor: u16,
+    ) -> Option<&mut crate::game_ui::MessageBalloon> {
+        if actor == local {
+            return Some(&mut self.view.balloon);
+        }
+        self.others
+            .iter_mut()
+            .find(|m| m.active.actor_id == actor)
+            .map(|m| &mut m.view.balloon)
+    }
+
+    /// 4A8B85 随对象更新所有计时器，不能在首个到期对象处提前退出。
+    pub fn update_balloons(&mut self, now: u64) -> bool {
+        let mut changed = self.view.balloon.update(now);
+        for member in &mut self.others {
+            changed |= member.view.balloon.update(now);
+        }
+        changed
+    }
+
     /// 物件与角色按脚底纵坐标排序，装备和技能动画直接读取角色动作时钟。
-    pub fn scene(&self, assets: &mut Assets, active: &ActiveCharacter) -> Result<Scene> {
+    pub fn scene(
+        &self,
+        assets: &mut Assets,
+        font: &mut crate::font::Font,
+        active: &ActiveCharacter,
+    ) -> Result<Scene> {
         let actor = &active.player;
         let [x, y, _] = actor.runtime.position();
         let mut ys: Vec<_> = self
@@ -287,12 +316,19 @@ impl DungeonScene {
         let mut scene = self
             .world
             .scene_with_objects(assets, &ys, |scene, assets, index| {
-                if let Some(m) = self.others.get(index) {
-                    m.view
-                        .draw(scene, assets, &self.world, &m.active.player, false)
+                let (view, owner, local) = if let Some(m) = self.others.get(index) {
+                    (&m.view, &m.active, false)
                 } else {
-                    self.view.draw(scene, assets, &self.world, actor, true)
-                }
+                    (&self.view, active, true)
+                };
+                view.draw(scene, assets, &self.world, &owner.player, local)?;
+                // 4C057C 战斗角色类型为 0x11，按三轴投影跟随跳跃，没有虚拟角色姓名偏移。
+                let runtime = &owner.player.runtime;
+                let [x, y] = self
+                    .world
+                    .screen_position(runtime.position(), Layer::Normal);
+                view.balloon
+                    .draw(scene, assets, font, owner.actor_id, [x, y - runtime.height])
             })?;
         scene.audio.listener = x;
         Ok(scene)

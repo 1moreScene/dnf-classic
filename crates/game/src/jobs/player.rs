@@ -11,6 +11,7 @@ use crate::{
     character::{
         StateRequest,
         action_entry::{ActionEntryEnvironment, ActionEntryRequest},
+        casting::Casting,
         character_entry::CharacterActionState,
         input::CharacterInputBindings,
         player_skill_environment::{PlayerSkillEnvironment, PlayerSkillOutput},
@@ -869,7 +870,8 @@ impl PlayerCharacter {
                 &mut self.skill_environment.modifier,
             )?;
         }
-        crate::character::casting::Casting::update(&mut self.runtime);
+        Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
+        Casting::update(&mut self.runtime);
         if let Some(s) = &mut self.smasher {
             s.update(&mut self.runtime)?;
         }
@@ -1289,6 +1291,10 @@ impl PlayerCharacter {
             .resources
             .motions
             .advance(self.runtime.resources.now_ms)?;
+        // 首段状态可能在本帧更新后才收到。零时长登记在首次绘制前就已读满，动作仍按补时推进。
+        if state == CharacterState::Casting {
+            Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
+        }
         Ok(())
     }
     /// 基础验证的本地收发边界先应用真实技能通知，再应用该帧状态请求；不伪称已接入在线战斗传输。

@@ -16,6 +16,8 @@ use std::{collections::BTreeMap, time::Instant};
 struct Member {
     account: i64,
     character: i64,
+    name: String,
+    chat_rate: wire::chat::ChatRate,
     level: u8,
     stamina: u8,
     area: AreaState,
@@ -27,6 +29,33 @@ struct Member {
     out: Outbox,
     party: Option<u16>,
     solo_observers: Option<std::collections::BTreeSet<u16>>,
+}
+
+/// 控制台和频道内业务使用相同的收件范围，目标不会写入 CHAT 正文。
+pub(super) enum SystemTarget<'a> {
+    Player(&'a str),
+    Party(u16),
+    PartyOf(&'a str),
+    Channel,
+}
+
+/// 统计选中和实际入队的连接数；客户端是否已显示不在队列的确认范围内。
+#[derive(Default)]
+pub(super) struct Delivery {
+    pub recipients: usize,
+    pub queued: usize,
+}
+
+impl Delivery {
+    /// 同一可靠帧按在线名册入队，一个慢连接失败不阻止其它接收者。
+    fn send<'a>(members: impl IntoIterator<Item = &'a Member>, frame: &Frame) -> Self {
+        let mut delivery = Self::default();
+        for member in members {
+            delivery.recipients += 1;
+            delivery.queued += usize::from(member.out.queue(frame));
+        }
+        delivery
+    }
 }
 
 struct Pending {
@@ -77,6 +106,8 @@ impl PartyRegistry {
             Member {
                 account: session.account.context("missing account")?,
                 character: row.id,
+                name: row.character.name.clone(),
+                chat_rate: Default::default(),
                 area: area.clone(),
                 private,
                 level: row.character.level,
@@ -230,11 +261,70 @@ impl PartyRegistry {
         Ok(())
     }
     /// 通过已有 Outbox 通知本队，TLS 写入在各自的连接线程中执行。
-    fn broadcast(&self, party: Party, frame: &Frame) {
-        for id in party.actors() {
-            self.online[&id].out.queue(frame);
+    fn broadcast(&self, party: Party, frame: &Frame) -> Delivery {
+        Delivery::send(party.actors().map(|id| &self.online[&id]), frame)
+    }
+
+    /// 频道覆盖所有已入场的在线角色，换区、选图和副本不改变连接归属。
+    fn broadcast_channel(&self, frame: &Frame) -> Delivery {
+        Delivery::send(self.online.values(), frame)
+    }
+
+    /// 只从当前频道已选角色查找精确姓名，账号名和其它角色的 UID 不参与匹配。
+    fn named(&self, name: &str) -> Result<&Member> {
+        self.online
+            .values()
+            .find(|member| member.name == name)
+            .context("角色不在线")
+    }
+
+    /// 在 Store 锁内按当前名册确定目标并完成入队，不保留跨会话的角色或队伍引用。
+    pub fn send_system_message(&self, target: SystemTarget<'_>, text: &str) -> Result<Delivery> {
+        let frame = notification(wire::chat::CHAT, wire::chat::Chat::system_body(text)?);
+        let id = match target {
+            SystemTarget::Player(name) => return Ok(Delivery::send([self.named(name)?], &frame)),
+            SystemTarget::Channel => return Ok(self.broadcast_channel(&frame)),
+            SystemTarget::Party(id) => id,
+            SystemTarget::PartyOf(name) => self.named(name)?.party.context("角色未组队")?,
+        };
+        let party = self.parties.get(&id).context("队伍不存在")?;
+        Ok(self.broadcast(*party, &frame))
+    }
+
+    /// 按 Handle_CHAT 分派。地下城附近发言限本队，单人地下城或独占房间只回显本人。
+    pub(super) fn chat(
+        &mut self,
+        actor: u16,
+        town: &TownPresence,
+        solo_dungeon: bool,
+        body: &[u8],
+    ) {
+        let Ok(command) = wire::chat::ChatCommand::parse(body) else {
+            return;
+        };
+        let dungeon = solo_dungeon || matches!(self.run(actor), Some(Run::Loading(_) | Run::Ready));
+        let to_party = command.channel == wire::chat::Channel::Party || dungeon;
+        let party = self.find(actor);
+        let Some(sender) = self.online.get_mut(&actor) else {
+            return;
+        };
+        // 没有队伍或已离开街道时，不可投递的消息不能替换上次实际发送的正文。
+        if (to_party && party.is_none() && !dungeon)
+            || (!to_party && !sender.private && !town.contains(actor))
+            || !sender.chat_rate.permit(&command.text, Instant::now())
+        {
+            return;
+        }
+        let frame = notification(wire::chat::CHAT, command.notification(actor));
+        if to_party && let Some(party) = party {
+            self.broadcast(party, &frame);
+        } else if dungeon || sender.private {
+            sender.out.queue(&frame);
+        } else {
+            town.send_to_area(actor, &frame);
         }
     }
+
     /// 新队与席位更新先登记身份和对等地址，再发布 Citris 版通知 9。
     fn publish(&self, party: Party, mode: u8, target: Option<u16>) -> Result<()> {
         let send = |frame: &Frame| {
@@ -242,9 +332,7 @@ impl PartyRegistry {
                 self.online[&target].out.queue(frame);
             } else {
                 // 选择地图后仍可能回城。名册的增量必须接在原快照之后，不能中途漏掉建队或解散。
-                for m in self.online.values() {
-                    m.out.queue(frame);
-                }
+                self.broadcast_channel(frame);
             }
         };
         if mode != 3 {
@@ -512,9 +600,7 @@ impl PartyRegistry {
         }
         self.runs.insert(party.id, Run::Selecting(world));
         let activity = Self::activity(party, 1);
-        for member in self.online.values() {
-            member.out.queue(&activity);
-        }
+        self.broadcast_channel(&activity);
         for a in party.actors() {
             self.broadcast(party, &self.online[&a].detail);
         }
@@ -533,9 +619,7 @@ impl PartyRegistry {
         }
         self.runs.remove(&party.id);
         let restored = Self::activity(party, 0);
-        for member in self.online.values() {
-            member.out.queue(&restored);
-        }
+        self.broadcast_channel(&restored);
         for a in party.actors() {
             let m = &self.online[&a];
             let mut frames = Vec::new();
@@ -609,6 +693,13 @@ impl PartyRegistry {
                 self.release(remaining)?;
             }
         }
+        self.leave_town(actor, town, was_member);
+        self.online.remove(&actor);
+        Ok(())
+    }
+
+    /// 离开街道时清理观察者与邀请。单人进图仍是频道成员，只有断开或返回选角才注销。
+    pub(super) fn leave_town(&mut self, actor: u16, town: &TownPresence, was_member: bool) {
         if let Some(m) = self.online.get(&actor) {
             // 同街道由 TownPresence.leave 发送。其他区域也可能持有本角色的频道名册或待答复请求。
             let gone = notification(town::CITRIS_NOTIFICATION_6, actor.to_le_bytes().to_vec());
@@ -629,12 +720,18 @@ impl PartyRegistry {
             }
         }
         self.forget(actor);
-        self.online.remove(&actor);
+        if let Some(observers) = self
+            .online
+            .get_mut(&actor)
+            .and_then(|m| m.solo_observers.as_mut())
+        {
+            // 保持 Some 表示仍在单人选图或副本中，不能参与城镇邀请。
+            observers.clear();
+        }
         for peer in self.online.values_mut() {
             if let Some(ids) = &mut peer.solo_observers {
                 ids.remove(&actor);
             }
         }
-        Ok(())
     }
 }

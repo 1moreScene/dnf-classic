@@ -159,10 +159,9 @@ impl Session {
             store.parties.load(party, &notifications)?;
             return Ok(SelectDungeonReply::Accepted);
         }
-        // 同返回选角，先按仍有效的街道成员关系通知异区申请者，再由街道向同区投递一次离场。
-        store.parties.disconnect(self.actor_id, &mut store.town)?;
+        // 先通知异区申请者，再撤销街道视野。频道名册和跨区域队列必须保留到返回选角。
+        store.parties.leave_town(self.actor_id, &store.town, false);
         store.town.leave(self.actor_id, None);
-        self.outbox = None;
         self.area = None;
         self.selecting_dungeon = None;
         self.dungeon = Some(Instance { entry, expected });

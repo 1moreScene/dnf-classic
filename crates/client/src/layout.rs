@@ -196,17 +196,35 @@ pub fn styled_text(
 
 /// 按实际字距换行并保留硬换行，供正文滚动消费者复用。
 pub fn lines(font: &mut Font, text: &str, width: i32) -> Result<Vec<String>> {
+    lines_with_prefix(font, text, width, "", "")
+}
+
+/// 用同一套字距和硬换行处理首行前缀及续行缩进，前缀本身不参与断行。
+pub(crate) fn lines_with_prefix(
+    font: &mut Font,
+    text: &str,
+    width: i32,
+    first: &str,
+    indent: &str,
+) -> Result<Vec<String>> {
     let mut result = Vec::new();
-    for paragraph in text.replace('\r', "").split('\n') {
-        let mut line = String::new();
-        for ch in paragraph.chars() {
-            let candidate = format!("{line}{ch}");
-            if !line.is_empty() && font.width(&candidate)? > width {
-                result.push(std::mem::take(&mut line));
-            }
-            line.push(ch);
+    let mut line = first.to_owned();
+    let mut used = font.width(first)?;
+    let mut has_text = false;
+    for ch in text.chars().filter(|&ch| ch != '\r') {
+        let advance = font.width(ch.encode_utf8(&mut [0; 4]))?;
+        if ch == '\n' || (has_text && used + advance > width) {
+            result.push(line);
+            line = indent.to_owned();
+            used = font.width(indent)?;
+            has_text = false;
         }
-        result.push(line);
+        if ch != '\n' {
+            line.push(ch);
+            used += advance;
+            has_text = true;
+        }
     }
+    result.push(line);
     Ok(result)
 }

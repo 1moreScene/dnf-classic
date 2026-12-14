@@ -1,4 +1,4 @@
-//! CNRDConfigFile 的角色段。只读写 SKILL COMMAND SEAL，保留同文件内其它配置。
+//! CNRDConfigFile 的账号段与角色段。按原键读写定长配置，保留同文件内其它配置。
 use anyhow::{Context, Result, ensure};
 use dnf_game::character::runtime::CharacterRuntime;
 use dnf_protocol::{Character, nudp::crc32};
@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const FILTER: &str = "CHATTING FILTER";
 const KEY: &str = "SKILL COMMAND SEAL";
 // B2DDC0 遍历技能编号，数量与快捷栏槽数无关。
 const COUNT: usize = 0xde;
@@ -18,16 +19,24 @@ pub(super) struct CNRDConfigFile {
 }
 
 impl CNRDConfigFile {
+    /// B2DAB0、B2C5A0 将编号 1..29 的配置从 ID 段读写，同账号角色共用。
+    pub(super) fn for_account(root: &Path, account: &str) -> Self {
+        let dir = std::env::var_os("DNF_CONFIG_DIR").map(PathBuf::from);
+        Self {
+            path: dir.as_deref().unwrap_or(root).join("DNF.cfg"),
+            section: format!("[ID {account}]"),
+        }
+    }
+
     /// 425471、B2DB10 以角色名的宽字符数作为 B3C7F0 的字节数，替换方括号只影响段名。
     pub(super) fn for_character(root: &Path, account: &str, character: &Character) -> Self {
         let name = &character.name;
         let bytes: Vec<_> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let hash = crc32(&bytes[..bytes.len() / 2]) as i32;
         let escaped = name.replace('[', "<").replace(']', ">");
-        let dir = std::env::var_os("DNF_CONFIG_DIR").map(PathBuf::from);
         Self {
-            path: dir.as_deref().unwrap_or(root).join("DNF.cfg"),
             section: format!("[CH {account} {escaped} {hash} {}]", character.job),
+            ..Self::for_account(root, account)
         }
     }
 
@@ -54,8 +63,8 @@ impl CNRDConfigFile {
         Ok(text.into_owned())
     }
 
-    /// 只在匹配的 CH 段内查找目标键，缺项时返回该段末尾作为插入点。
-    fn find(&self, lines: &[&str]) -> Option<usize> {
+    /// 只在匹配的段内查找目标键，缺项时返回该段末尾作为插入点。
+    fn find(&self, lines: &[&str], name: &str) -> Option<usize> {
         let start = lines
             .iter()
             .position(|line| line.trim().eq_ignore_ascii_case(&self.section))?;
@@ -69,7 +78,7 @@ impl CNRDConfigFile {
                     (line.starts_with('[')
                         || line
                             .split_once('=')
-                            .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case(KEY)))
+                            .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case(name)))
                     .then_some(i)
                 })
                 .unwrap_or(lines.len()),
@@ -77,11 +86,11 @@ impl CNRDConfigFile {
     }
 
     /// B2C610 经 GetPrivateProfileStructW 读取定长字节和末尾累加校验，校验失败不套用。
-    fn load_seals(&self) -> Result<Option<[u8; COUNT]>> {
+    fn load_flags<const N: usize>(&self, name: &str) -> Result<Option<[u8; N]>> {
         let text = self.read()?;
         let lines: Vec<_> = text.lines().collect();
         let Some((_, value)) = self
-            .find(&lines)
+            .find(&lines, name)
             .and_then(|i| lines.get(i))
             .filter(|line| !line.trim().starts_with('['))
             .and_then(|line| line.split_once('='))
@@ -90,24 +99,34 @@ impl CNRDConfigFile {
         };
         let value = value.trim();
         ensure!(
-            value.len() == (COUNT + 1) * 2 && value.bytes().all(|b| b.is_ascii_hexdigit()),
-            "invalid SKILL COMMAND SEAL encoding"
+            value.len() == (N + 1) * 2 && value.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid {name} encoding"
         );
-        let mut seals = [0; COUNT];
-        for (index, flag) in seals.iter_mut().enumerate() {
+        let mut flags = [0; N];
+        for (index, flag) in flags.iter_mut().enumerate() {
             *flag = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)?;
-            ensure!(*flag <= 1, "invalid skill command flag");
+            ensure!(*flag <= 1, "invalid {name} flag");
         }
         ensure!(
-            checksum(&seals) == u8::from_str_radix(&value[COUNT * 2..], 16)?,
-            "invalid SKILL COMMAND SEAL checksum"
+            checksum(&flags) == u8::from_str_radix(&value[N * 2..], 16)?,
+            "invalid {name} checksum"
         );
-        Ok(Some(seals))
+        Ok(Some(flags))
+    }
+
+    /// A66E90 从账号段读取按消息类别排列的六列筛选值。
+    pub(super) fn load_filter(&self) -> Result<Option<[u8; 126]>> {
+        self.load_flags(FILTER)
+    }
+
+    /// A67010 将六列筛选值作为同一份定长结构保存。
+    pub(super) fn save_filter(&self, flags: &[u8; 126]) -> Result<()> {
+        self.save_flags(FILTER, flags)
     }
 
     /// 428CF8 在技能安装后静默恢复，沿用 561DE0 的空指令与重复值检查。
     pub(super) fn restore(&self, runtime: &mut CharacterRuntime) -> Result<()> {
-        let seals = match self.load_seals() {
+        let seals = match self.load_flags::<COUNT>(KEY) {
             Ok(Some(seals)) => seals,
             Ok(None) => return Ok(()),
             Err(error) => {
@@ -125,7 +144,7 @@ impl CNRDConfigFile {
 
     /// B2DDC0、B2A320 按技能编号输出 WritePrivateProfileStructW 格式，写完后原子替换。
     pub(super) fn save(&self, runtime: &CharacterRuntime) -> Result<()> {
-        let seals = std::array::from_fn(|id| {
+        let seals: [u8; COUNT] = std::array::from_fn(|id| {
             u8::from(
                 runtime
                     .skills
@@ -134,8 +153,13 @@ impl CNRDConfigFile {
                     .is_some_and(|skill| skill.command_blocked),
             )
         });
-        let mut entry = format!("{KEY}=");
-        for byte in seals.into_iter().chain([checksum(&seals)]) {
+        self.save_flags(KEY, &seals)
+    }
+
+    /// 两个配置段共用原有校验、文件锁和原子写回流程。
+    fn save_flags(&self, name: &str, flags: &[u8]) -> Result<()> {
+        let mut entry = format!("{name}=");
+        for byte in flags.iter().copied().chain([checksum(flags)]) {
             std::fmt::Write::write_fmt(&mut entry, format_args!("{byte:02X}"))?;
         }
         // 多开客户端共享同一配置。锁住稳定的旁文件，覆盖读取、合并和替换整个过程。
@@ -148,7 +172,7 @@ impl CNRDConfigFile {
         lock.lock().context("locking DNF.cfg")?;
         let text = self.read()?;
         let mut lines: Vec<_> = text.lines().collect();
-        match self.find(&lines) {
+        match self.find(&lines, name) {
             None => lines.extend([self.section.as_str(), &entry]),
             Some(i) if i == lines.len() || lines[i].trim().starts_with('[') => {
                 lines.insert(i, &entry)
@@ -174,6 +198,6 @@ impl CNRDConfigFile {
 }
 
 /// WritePrivateProfileStructW 在十六进制正文之后追加所有字节之和的低八位。
-fn checksum(bytes: &[u8; COUNT]) -> u8 {
+fn checksum(bytes: &[u8]) -> u8 {
     bytes.iter().copied().fold(0, u8::wrapping_add)
 }

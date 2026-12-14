@@ -58,6 +58,7 @@ enum Request {
     Select(u8),
     EnterTown(dnf_protocol::town::AreaState),
     MoveTown(dnf_protocol::town::PositionUpdate),
+    Chat(Vec<u8>),
     ChangeSkillSlot([u8; 2]),
     ChangeArea(dnf_protocol::town::AreaState),
     Party(dnf_protocol::party::Command),
@@ -319,6 +320,14 @@ impl Network {
                         if let Err(error) = client.send(dnf_protocol::town::CITRIS_COMMAND_142, &[])
                         {
                             eprintln!("选图返回失败：{error:#}");
+                            let _ = sender.send(Response::Disconnected(147));
+                            break;
+                        }
+                        continue;
+                    }
+                    Request::Chat(body) => {
+                        if let Err(error) = client.send(dnf_protocol::chat::CHAT_COMMAND, &body) {
+                            eprintln!("聊天发送失败：{error:#}");
                             let _ = sender.send(Response::Disconnected(147));
                             break;
                         }
@@ -939,7 +948,11 @@ impl CharacterFlow {
             self.dungeon
                 .as_ref()
                 .context("missing dungeon scene")?
-                .scene(assets, self.active.as_ref().context("missing player")?)?
+                .scene(
+                    assets,
+                    font,
+                    self.active.as_ref().context("missing player")?,
+                )?
         } else if self.state.page == Page::Town {
             let character = self
                 .state
@@ -1121,7 +1134,9 @@ impl CharacterFlow {
                 }
                 // B20CAF 在尚未确认对等连接时留在城镇。
                 if self.party.own.is_some_and(|p| p.actors().count() > 1) && !self.party.connected {
-                    self.party.tell(assets.strings.getStr(0x214)?.to_owned());
+                    self.game_ui
+                        .chatting
+                        .party_notice(assets.strings.getStr(0x214)?.to_owned());
                     self.dirty = true;
                     return Ok(());
                 }
@@ -1376,7 +1391,14 @@ impl CharacterFlow {
         {
             let before = self.game_ui.manager.visible().count();
             let dialog = self.game_ui.npc_dialog.is_some();
+            let filter = self.game_ui.chatting.filter;
             self.dirty |= self.game_ui.events(&events)?;
+            if filter != self.game_ui.chatting.filter
+                && let Err(error) = CNRDConfigFile::for_account(&assets.root, &self.account)
+                    .save_filter(&self.game_ui.chatting.filter)
+            {
+                eprintln!("DNF.cfg: {error}");
+            }
             if !dialog {
                 self.skill_slot_events(scene, assets, &events)?;
                 scene
@@ -1612,6 +1634,12 @@ impl CharacterFlow {
                     && expected["invitation"]
                         .as_bool()
                         .is_none_or(|v| v == self.party.invitation().is_some())
+                    && expected["chat_ready"]
+                        .as_bool()
+                        .is_none_or(|v| self.game_ui.chatting.input_ready() == v)
+                    && expected["chat_last"]
+                        .as_str()
+                        .is_none_or(|line| self.game_ui.chatting.last_line() == Some(line))
                     && expected["party_count"]
                         .as_u64()
                         .is_none_or(|v| self.party.list.len() as u64 == v)
@@ -1678,6 +1706,32 @@ impl CharacterFlow {
         }
     }
 
+    /// 4272C9、A62850 在收到通知时查找当前角色。历史按过滤表入队，气泡独立于当前页签。
+    fn receive_chat(&mut self, frame: &dnf_protocol::Frame, local: u16) {
+        if let Some(chat) = self
+            .game_ui
+            .chatting
+            .receive(frame, &self.party.characters, local)
+            && matches!(chat.kind, 2 | 3)
+        {
+            let id = chat.actor_id;
+            let balloon = if let Some(room) = &mut self.dungeon {
+                room.balloon(local, id)
+            } else if let Some(town) = &mut self.town {
+                if id == local {
+                    Some(&mut town.balloon)
+                } else {
+                    town.players.get_mut(&id).map(|user| &mut user.balloon)
+                }
+            } else {
+                None
+            };
+            if let Some(balloon) = balloon {
+                balloon.show(&chat.text);
+            }
+        }
+    }
+
     /// 场景先按 ActorId 分派视野通知。本人属性变更仍只由 PlayerData 的本机判断触发。
     fn receive_frame(
         &mut self,
@@ -1686,9 +1740,15 @@ impl CharacterFlow {
         frame: &dnf_protocol::Frame,
     ) -> Result<()> {
         if let Some(active) = &self.active {
-            self.dirty |= self
-                .party
-                .receive(assets, active.actor_id, frame, &mut scene.audio)?;
+            self.dirty |= self.party.receive(
+                assets,
+                active.actor_id,
+                frame,
+                &mut scene.audio,
+                &mut self.game_ui,
+                &mut self.state.modal,
+            )?;
+            self.receive_chat(frame, active.actor_id);
         }
         if let Some(town) = &mut self.town {
             town.party = self.party.own;
@@ -1736,6 +1796,9 @@ impl Controller for CharacterFlow {
 
     /// 城镇和副本使用完整的按下和松开，选角页面继续消费单次命名键。
     fn key_state(&mut self, key: &str, down: bool) -> bool {
+        if self.game_ui.chatting.editing() && down {
+            return false;
+        }
         if matches!(self.state.page, Page::Town | Page::Dungeon)
             && self.game_ui.skill_info.borrow_mut().key_state(key, down)
         {
@@ -1792,12 +1855,56 @@ impl Controller for CharacterFlow {
         }
     }
     /// 页面方向键、回车和返回键与离屏回放使用同一入口。
-    fn key(&mut self, key: &str, scene: &mut Scene, _font: &mut Font) -> Result<bool> {
+    fn key(&mut self, key: &str, scene: &mut Scene, font: &mut Font) -> Result<bool> {
         if self.state.pending {
             return Ok(false);
         }
         if matches!(key, "Enter" | "Escape") && scene.is_composing() {
             return Ok(false);
+        }
+        if matches!(self.state.page, Page::Town | Page::Dungeon)
+            && self.state.modal.is_none()
+            && self.worldmap.is_none()
+            && self.game_ui.npc_dialog.is_none()
+            && !self.party.blocked()
+            && let Some(active) = &self.active
+        {
+            let editing = self.game_ui.chatting.editing();
+            // 输入法选词时 Tab 不切换发送范围，也不能让通用焦点导航移出聊天框。
+            if editing && key == "Tab" && scene.is_composing() {
+                return Ok(true);
+            }
+            if (editing && matches!(key, "Enter" | "Escape" | "Tab"))
+                || (!editing && !scene.is_editing() && key == "Enter")
+            {
+                if !editing {
+                    self.game_ui.skill_info.borrow_mut().clear_input();
+                    if let Some(town) = &mut self.town {
+                        town.clear_input();
+                    }
+                    if let Some(dungeon) = &mut self.dungeon {
+                        dungeon.focus(false);
+                        dungeon.focus(scene.window_focused);
+                    }
+                }
+                if let Some(body) =
+                    self.game_ui
+                        .chatting
+                        .input_key(key, scene, font, active.actor_id)?
+                    && let Some(network) = &self.network
+                {
+                    // 命令 17 没有应答包，不能把选择角色等同步请求的 pending 置位。
+                    network
+                        .requests
+                        .send(Request::Chat(body))
+                        .context("network worker stopped")?;
+                }
+                self.dirty = true;
+                return Ok(true);
+            }
+            if editing {
+                return Ok(false);
+            }
         }
         if self.state.page == Page::Town
             && self.state.modal.is_none()
@@ -2037,6 +2144,11 @@ impl Controller for CharacterFlow {
                 }
                 Response::Selected(body) => {
                     let selection = dnf_protocol::town::Selection::parse(&body)?;
+                    match CNRDConfigFile::for_account(&assets.root, &self.account).load_filter() {
+                        Ok(Some(filter)) => self.game_ui.chatting.filter = filter,
+                        Ok(None) => {}
+                        Err(error) => eprintln!("DNF.cfg: {error}"),
+                    }
                     if !self.town_assets_mounted {
                         assets.mount("town-resources.json")?;
                         assets.mount("town-object-resources.json")?;
@@ -2070,7 +2182,9 @@ impl Controller for CharacterFlow {
                 }
                 Response::Party(invite, frames) => {
                     if invite {
-                        self.party.tell(assets.strings.getStr(438)?.to_owned());
+                        self.game_ui
+                            .chatting
+                            .party_notice(assets.strings.getStr(438)?.to_owned());
                     }
                     self.channel_frames(assets, scene, frames)?;
                 }
@@ -2102,14 +2216,27 @@ impl Controller for CharacterFlow {
                     self.state.page = Page::Town;
                     // 首次区域确认前的名册与请求不属于 PlayerData，单独交给队伍窗口。
                     for frame in frames {
-                        self.party
-                            .receive(assets, entry.actor_id, &frame, &mut scene.audio)?;
+                        self.party.receive(
+                            assets,
+                            entry.actor_id,
+                            &frame,
+                            &mut scene.audio,
+                            &mut self.game_ui,
+                            &mut self.state.modal,
+                        )?;
+                        self.receive_chat(&frame, entry.actor_id);
                     }
                     self.town.as_mut().unwrap().party = self.party.own;
                 }
                 Response::Notified(frames) => {
                     if matches!(self.state.page, Page::Town | Page::Dungeon) {
                         self.channel_frames(assets, scene, frames)?;
+                    } else if let Some(town) = &self.town {
+                        // 选角成功到 AREA_USERS 之间，空闲轮询也可能先取出 CHAT。
+                        let local = town.entry.actor_id;
+                        for frame in frames {
+                            self.receive_chat(&frame, local);
+                        }
                     }
                     continue;
                 }
@@ -2262,6 +2389,42 @@ impl Controller for CharacterFlow {
         if let Some(gate) = gate {
             assets.mount("town-area-resources.json")?;
             self.use_gate(assets, gate, scene.elapsed_ms)?;
+        }
+        if matches!(self.state.page, Page::Town | Page::Dungeon) {
+            // 换图时旧场景的时间已计入 session_elapsed，首次入场也不带入选角时钟。
+            let same_map = self
+                .town
+                .as_ref()
+                .is_some_and(|town| town.map_path == scene.path)
+                || self
+                    .dungeon
+                    .as_ref()
+                    .is_some_and(|room| room.world.map_path == scene.path);
+            let now = if same_map {
+                self.session_elapsed.wrapping_add(scene.elapsed_ms)
+            } else {
+                self.session_elapsed
+            };
+            if let Some(room) = &mut self.dungeon {
+                self.dirty |= room.update_balloons(now);
+            } else if let Some(town) = &mut self.town {
+                self.dirty |= town.balloon.update(now);
+                for user in town.players.values_mut() {
+                    self.dirty |= user.balloon.update(now);
+                }
+            }
+            self.dirty |= self.game_ui.chatting.update(
+                font,
+                now,
+                self.state.page == Page::Dungeon,
+                self.party.own.is_some(),
+            )?;
+            let enabled = self.state.modal.is_none()
+                && self.game_ui.npc_dialog.is_none()
+                && self.worldmap.is_none()
+                && !self.party.blocked();
+            self.dirty |= self.game_ui.chatting.sync_input(scene, font, enabled)?;
+            self.dirty |= self.game_ui.chatting.pointer(scene, enabled);
         }
         if self.dirty {
             let mut next = self.rebuild(assets, font)?;

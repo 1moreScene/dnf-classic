@@ -158,6 +158,12 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 双角色打击验证使用 `cargo run --locked -p dnf-client --bin dnf-client -- --hit-test`。按键沿用基础动作测试，`F2` 同时重建两个角色并恢复默认槽位和指令。主体和武器附加 ANI 的当前攻击框经过真实碰撞、命中去重和通知正文消费者。两个角色的动作声音按对象分组，完整命中音效与在线战斗仍未接入。原版地址、自动化回放与验收边界见[角色打击反馈](docs/resources/hit-feedback.md)。
 
+## 聊天与服务端系统消息
+
+在城镇或副本按 Enter 打开聊天输入框，再按 Enter 发送，Esc 取消。组队后可点击输入框左侧按钮或按 Tab 切换附近和队伍。也可在正文前输入 `/a ` 或 `/p `。未接入的聊天频道指令会保留在输入框中。两次尝试至少间隔 100 毫秒，重复上一条正文需等 1 秒。场景内发言者头顶显示 3 秒气泡。入队、退队等通知可按页签在“系统”下的“组队相关”中筛选。详见[聊天输入框](docs/resources/chatting.md#聊天输入框)。
+
+在单独的终端运行 `cargo run -p dnf-server -- --console`，看到 `listening` 后输入 `help` 查看命令。用 `player 角色名 正文` 单发，`party 队伍编号 正文` 或 `party-of 队员名 正文` 发给整队，`channel 正文` 发给当前频道所有已入场角色。服务端从本地标准输入读取命令，客户端在左上角通知栏显示正文。收件范围、长度限制和验证方法见[系统消息](docs/resources/chatting.md#服务端系统消息)。
+
 ## 目录
 
 角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)，“选择频道”保留并禁用。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位，布局由服务端保存。右键点击有操作指令的技能可封印或解除指令，封印后仍能使用快捷键。封印按角色保存在本机 `dnf-client/DNF.cfg`。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。

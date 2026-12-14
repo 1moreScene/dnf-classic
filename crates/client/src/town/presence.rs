@@ -15,6 +15,8 @@ pub struct TownPlayer {
     pub player: CNRDVirtualCharacter,
     pub motion: TownMotionState,
     #[serde(skip)]
+    pub(crate) balloon: crate::game_ui::MessageBalloon,
+    #[serde(skip)]
     pub(super) appearances: [AppearanceMotion; 2],
 }
 
@@ -108,6 +110,7 @@ impl TownScene {
                     player,
                     motion,
                     appearances,
+                    balloon: Default::default(),
                 },
             );
         } else {

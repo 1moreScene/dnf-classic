@@ -204,10 +204,14 @@ impl Scene {
             && self.pressed.is_none()
             && self.control_window_drag.is_none()
             && let Some(hit) = self.hit_record()
-            && matches!(hit.action, Action::SkillSlot)
-            && let Some((slot, skill)) = self.skill_source(hit.control)
         {
-            self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
+            if matches!(hit.action, Action::SkillSlot)
+                && let Some((slot, skill)) = self.skill_source(hit.control)
+            {
+                self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
+            } else if matches!(hit.action, Action::Activate) {
+                self.emit(hit.control, EventKind::RightClicked);
+            }
         }
         if let Some(cursor) = &mut self.cursor {
             cursor.button(false, down, self.elapsed_ms);

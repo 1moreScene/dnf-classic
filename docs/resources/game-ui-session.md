@@ -4,6 +4,8 @@
 
 本页是[窗口分层及关闭](game-window-management.md)之后的入场接入阶段，不代表全部 HUD 或背包操作完成。
 
+左上角的 [CNRDChatting 通知栏](chatting.md)由会话持有，城镇和副本共用分页历史、账号过滤配置和[聊天输入框](chatting.md#聊天输入框)。
+
 城镇基础鼠标现复用原 `CNRDCursor`，包括普通/左键按下样式、最上层绘制、空闲隐藏与常驻窗口条件，来源及验证见 [CNRDCursor 基础鼠标](game-cursor.md)。
 
 ## HUD 等级与窗口呈现

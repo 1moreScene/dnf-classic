@@ -33,8 +33,8 @@ pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
     /// 频道通知不绑定当前视野，换区时保留组队、身份及选图消息。
-    pub(super) fn queue(&self, frame: &Frame) {
-        self.enqueue(frame, false);
+    pub(super) fn queue(&self, frame: &Frame) -> bool {
+        self.enqueue(frame, false)
     }
     /// 同一个 USERINFO0 可能来自队伍或街道，由发送点决定其有效范围。
     pub(super) fn queue_area(&self, frame: &Frame) {
@@ -52,12 +52,12 @@ impl Outbox {
         }
     }
     /// 只在内存里排队。可靠通知无法保留时交由接收线程终止会话，不能静默丢掉离场。
-    fn enqueue(&self, frame: &Frame, area_scoped: bool) {
+    fn enqueue(&self, frame: &Frame, area_scoped: bool) -> bool {
         let Ok(mut pending) = self.0.lock() else {
-            return;
+            return false;
         };
         if pending.overflow {
-            return;
+            return false;
         }
         while pending.frames.len() >= MAX_PENDING_COUNT
             || pending.bytes + frame.body.len() > MAX_PENDING_BYTES
@@ -68,7 +68,7 @@ impl Outbox {
                 .position(|f| f.frame.opcode == town::USER_MOVE)
             else {
                 pending.overflow = frame.opcode != town::USER_MOVE;
-                return;
+                return false;
             };
             if let Some(old) = pending.frames.remove(index) {
                 pending.bytes -= old.frame.body.len();
@@ -79,6 +79,7 @@ impl Outbox {
             frame: frame.clone(),
             area_scoped,
         });
+        true
     }
 
     /// 一次取走同一片区域已提交的全部通知，写 TLS 前释放队列锁。
@@ -181,6 +182,16 @@ impl TownPresence {
                 && m.state.town == state.town
                 && m.state.area == state.area
         })
+    }
+
+    /// SendToArea 包含本人。私人房间没有共享成员，调用者另行处理本人回显。
+    pub(super) fn send_to_area(&self, actor: u16, frame: &Frame) {
+        if let Some(sender) = self.members.get(&actor) {
+            sender.outbox.queue_area(frame);
+            for peer in self.peers(&sender.state) {
+                peer.outbox.queue_area(frame);
+            }
+        }
     }
 
     /// 离开旧区域时只向原视野发目的地 23，返回选角或断线时发送 6。频道消息继续保留。
@@ -324,8 +335,8 @@ mod tests {
             outbox.queue(&status);
         }
         outbox.queue(&movement);
-        outbox.queue(&leave);
-        outbox.queue(&movement);
+        assert!(outbox.queue(&leave));
+        assert!(!outbox.queue(&movement));
         {
             let pending = outbox.0.lock().unwrap();
             assert!(!pending.overflow);
@@ -336,7 +347,7 @@ mod tests {
                 status.body.len() * (MAX_PENDING_COUNT - 1) + leave.body.len()
             );
         }
-        outbox.queue(&status);
+        assert!(!outbox.queue(&status));
         assert!(outbox.0.lock().unwrap().overflow);
     }
 }

@@ -1,5 +1,8 @@
 //! 游戏内窗口公共生命周期、原类型目录和 HUD；业务数据来自原生会话通知。
+mod balloon;
+pub(crate) use balloon::MessageBalloon;
 mod catalog;
+mod chatting;
 mod hud;
 mod item_inventory;
 mod npc_dialog;
@@ -48,6 +51,7 @@ pub struct GameUi {
     /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
     #[serde(skip)]
     pub(crate) skill_info: skill_info::SkillInfoWindow,
+    pub chatting: chatting::CNRDChatting,
     pub manager: CNRDInterfaceManager,
     pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
     pub inventory: CNRDItemInventoryWindow,
@@ -85,6 +89,7 @@ impl GameUi {
                 .any(|window| matches!(window.kind, WindowKind::Resident(_))),
         ));
         self.hud.build(scene, assets, font, &self.data, status)?;
+        self.chatting.build(scene, assets, font)?;
         if self.npc_dialog.is_none() {
             scene.skill_info = Some(self.skill_info.clone());
         }
@@ -166,6 +171,7 @@ impl GameUi {
         }
         let mut changed = false;
         for event in events {
+            changed |= self.chatting.event(event)?;
             let kind = if event.name.starts_with("game-window:inventory:")
                 || event.name.starts_with("inventory:")
             {

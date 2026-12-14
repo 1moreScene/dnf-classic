@@ -4,6 +4,7 @@ use dnf_protocol::{self as wire, Character, Frame, Reader};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 mod account;
 mod admission;
+mod console;
 mod dungeon;
 mod party;
 mod peer_network;
@@ -329,6 +330,13 @@ impl Session {
                 store.parties.address(self.actor_id, address.clone())?;
                 self.address = Some(address);
                 reply = Some(vec![1]);
+            }
+            wire::chat::CHAT_COMMAND => {
+                // 聊天没有命令应答，收件人（含本人）统一从通知 12 得到实际发言。
+                if self.selected.is_some() && self.outbox.is_some() {
+                    let Store { parties, town, .. } = &mut *store;
+                    parties.chat(self.actor_id, town, self.dungeon.is_some(), &frame.body);
+                }
             }
             group::REQ_PEER
             | group::RES_PEER
@@ -748,6 +756,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
 /// 启动本地开发频道，不预置账号，数据库文件独立于参考客户端。
 fn run() -> Result<()> {
     let mut address = wire::DEFAULT_SERVER.to_owned();
+    let mut console = false;
     let mut database = PathBuf::from("runtime/characters.sqlite");
     let mut pvf = PathBuf::from("dnf-client/Script.pvf");
     let args: Vec<_> = env::args().skip(1).collect();
@@ -759,6 +768,7 @@ fn run() -> Result<()> {
                 println!("{}", wire::DEFAULT_SERVER);
                 return Ok(());
             }
+            "--console" => console = true,
             "--listen" | "--database" | "--pvf" => {
                 let value = args.get(at + 1).context("missing option value")?;
                 if args[at] == "--listen" {
@@ -772,8 +782,9 @@ fn run() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf] [--print-default-listen]",
-                    wire::DEFAULT_SERVER
+                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf] [--print-default-listen] [--console]\n{}",
+                    wire::DEFAULT_SERVER,
+                    console::HELP
                 );
                 return Ok(());
             }
@@ -794,6 +805,9 @@ fn run() -> Result<()> {
     });
     println!("{{\"listening\":\"{}\"}}", listener.local_addr()?);
     std::io::stdout().flush()?;
+    if console {
+        console::start(shared.clone())?;
+    }
     for connection in listener.incoming() {
         let Ok(stream) = connection else { continue };
         let Ok(peer) = stream.peer_addr() else {

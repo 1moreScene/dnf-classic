@@ -52,6 +52,7 @@ pub struct CharacterSounds {
 
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
+    pub(super) end_of_casting: Option<crate::passive_object::EffectClip>,
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
     pub death_sound: String,
     pub sounds: CharacterSounds,
@@ -88,6 +89,7 @@ impl CharacterResources {
         let motions = CharacterMotionPlayer::load(archive, path, now_ms)?;
         let body_handles = motions.body_motions().map(|(key, _)| key).collect();
         let mut result = Self {
+            end_of_casting: None,
             character_hit_info: None,
             death_sound: String::new(),
             sounds: CharacterSounds::default(),

@@ -1,0 +1,118 @@
+//! 4A7760 由角色持有的普通发言气泡。历史、聊天页签和输入框均不持有显示计时器。
+use crate::{assets::Assets, font::Font, layout, scene::Scene};
+use anyhow::Result;
+use dnf_pvf::ui::TextStyle;
+
+#[derive(Default)]
+pub(crate) struct MessageBalloon {
+    text: String,
+    started: Option<u64>,
+}
+
+impl MessageBalloon {
+    /// 539ADB 清空原文本框，同一帧多次回送只保留最后一次。首帧使用所属场景的时钟。
+    pub fn show(&mut self, text: &str) {
+        self.text.clear();
+        self.text.push_str(text);
+        self.started = None;
+    }
+
+    /// 539D41、539980 默认显示三秒，过期帧即使角色静止也要重建画面。
+    pub fn update(&mut self, now: u64) -> bool {
+        if self.text.is_empty() {
+            return false;
+        }
+        let fresh = self.started.is_none();
+        let start = *self.started.get_or_insert(now);
+        if now.saturating_sub(start) >= 3000 {
+            self.text.clear();
+            self.started = None;
+            return true;
+        }
+        fresh
+    }
+
+    /// 539A70、539860、539430：以角色投影和头顶为基准，逐块拼接普通底图，再绘制正文。
+    pub fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        actor: u16,
+        [cx, top]: [i32; 2],
+    ) -> Result<()> {
+        const WIDTH: i32 = 120;
+        if self.text.is_empty()
+            || !self
+                .text
+                .chars()
+                .all(|c| matches!(c, '\r' | '\n') || font.accepts_input(c))
+        {
+            return Ok(());
+        }
+        let lines = layout::lines(font, &self.text, WIDTH)?;
+        let rows = lines.len() as i32;
+        let width = if rows == 1 {
+            font.width(&lines[0])?
+        } else {
+            WIDTH
+        };
+        // 539B5C 先读取单精度倒数，在原 CRT 的 53 位有效精度下相乘再向上取整。
+        let columns = (f64::from(width) * f64::from(1.0f32 / 12.0)).ceil() as i32;
+        let tail = ((columns - 1) / 2).min(2);
+        let x = cx - 14 - 10 - 12 * tail;
+        let y = top - 3 - 15 - 13 * rows;
+        let prefix = format!("balloon:{actor}");
+        // 539720 普通皮肤取预载第 16 项 Popup.img 的 63..72，尾尖占下边框的一格。
+        for row in 0..=rows + 1 {
+            let dy = if row == 0 { 0 } else { 5 + (row - 1) * 13 };
+            for col in 0..=columns + 1 {
+                let dx = if col == 0 { 0 } else { 5 + (col - 1) * 12 };
+                // 5396AC 取 7 + 2 * (当前列 == 尾尖列)，第 71 帧是右下角。
+                let frame = match (row, col) {
+                    (0, 0) => 63,
+                    (0, c) if c > columns => 65,
+                    (0, _) => 64,
+                    (r, 0) if r <= rows => 66,
+                    (r, c) if r <= rows && c <= columns => 67,
+                    (r, _) if r <= rows => 68,
+                    (_, 0) => 69,
+                    (_, c) if c > columns => 71,
+                    (_, c) if c - 1 == tail => 72,
+                    _ => 70,
+                };
+                layout::image(
+                    scene,
+                    assets,
+                    &format!("{prefix}:{row}:{col}"),
+                    "interface/popup.img",
+                    frame,
+                    [x + dx, y + dy],
+                )?;
+            }
+        }
+        let left = x + (12 * columns + 10 - width) / 2;
+        let step = font.height + 1;
+        let first = y + (13 * rows + 10 - (step * rows - 1)) / 2;
+        for (i, line) in lines.iter().enumerate() {
+            layout::styled_text(
+                scene,
+                assets,
+                font,
+                &format!("{prefix}:text:{i}"),
+                line,
+                [left, first + i as i32 * step],
+                TextStyle {
+                    string_id: 0,
+                    width: WIDTH as u16,
+                    alignment: 0,
+                    bold: false,
+                    outline: false,
+                    line_limit: 1,
+                    rgba: [255; 4],
+                },
+            )?;
+        }
+        Ok(())
+    }
+}

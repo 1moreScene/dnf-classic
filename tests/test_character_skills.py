@@ -22,7 +22,11 @@ def run(cases):
     result = subprocess.run([str(PROBE)], input=json.dumps(cases).encode(), capture_output=True, timeout=30)
     if result.returncode:
         raise RuntimeError(result.stderr.decode())
-    return json.loads(result.stdout)
+    actual = json.loads(result.stdout)
+    # 批量比较前先验证探针的返回条数，防止 zip 静默忽略末尾缺失的技能或模式。
+    if not isinstance(actual, list) or len(actual) != len(cases):
+        raise AssertionError(f'技能探针应为 {len(cases)} 个输入各返回一项结果')
+    return actual
 
 
 def chain():
@@ -226,6 +230,7 @@ class CharacterSkillTests(unittest.TestCase):
         section = None
         maximum = 0
         mp = [0, 0]
+        casting = [0, 0]
         cool = [0, 0]
         result = dict(static_data=[], level_info=[], consume_items=[], linked_cooltime_skills=[],
                       weapon_effect_type='None', command_cool_time_reduction=0, command_mp_reduction=0,
@@ -253,7 +258,7 @@ class CharacterSkillTests(unittest.TestCase):
             if tag == '[type]':
                 result['skill_type'] = {'`[active]`': 'Active', '`[passive]`': 'Passive'}.get(values[0], result['skill_type'])
                 continue
-            if tag not in ('[maximum level]', '[consume mp]', '[cool time]', '[static data]', '[level info]', '[consume item]', '[skill under cooltime effect]', '[skill command advantage]', '[limit count]', '[auto limit count reduce]', '[auto cooltime apply]', '[league ban]'):
+            if tag not in ('[maximum level]', '[consume mp]', '[casting time]', '[cool time]', '[static data]', '[level info]', '[consume item]', '[skill under cooltime effect]', '[skill command advantage]', '[limit count]', '[auto limit count reduce]', '[auto cooltime apply]', '[league ban]'):
                 continue
             if tag == '[consume mp]':
                 mp = [struct.unpack('<f', struct.pack('<f', float(value)))[0] for value in values]
@@ -268,6 +273,8 @@ class CharacterSkillTests(unittest.TestCase):
                 result['limit_count'] = numbers
             elif tag in ('[auto limit count reduce]', '[auto cooltime apply]', '[league ban]'):
                 result[tag[1:-1].replace(' ', '_')] = numbers[0]
+            elif tag == '[casting time]':
+                casting = numbers
             elif tag == '[cool time]':
                 cool = numbers
             elif tag == '[static data]':
@@ -282,5 +289,6 @@ class CharacterSkillTests(unittest.TestCase):
             elif tag == '[skill command advantage]':
                 result['command_cool_time_reduction'], result['command_mp_reduction'] = numbers
         result['consume_mp'] = self.original.level_table(dict(range=mp, maximum=maximum))
+        result['casting_time'] = self.original.level_table(dict(range=casting, maximum=maximum))
         result['cool_time'] = self.original.level_table(dict(range=cool, maximum=maximum))
         return result

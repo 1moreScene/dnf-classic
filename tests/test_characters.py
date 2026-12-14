@@ -216,8 +216,13 @@ class CharacterTests(unittest.TestCase):
         assert self.root.is_relative_to(folder.resolve())
         self.peers=[]
         self.process=None
-        self.start()
-        register_fixture(self.address)
+        # setUp 抛错时 unittest 不会调用 tearDown，必须先释放服务端持有的数据库。
+        try:
+            self.start()
+            register_fixture(self.address)
+        except BaseException:
+            CharacterTests.tearDown(self)
+            raise
 
     def start(self):
         """监听随机空闲端口，避免接触用户已有游戏服务。"""

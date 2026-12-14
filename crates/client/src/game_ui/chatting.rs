@@ -1,0 +1,584 @@
+//! CNRDChatting 的输入、收发、分页、筛选与左上角显示。
+mod input;
+use crate::{
+    assets::Assets,
+    font::Font,
+    input::contains,
+    layout,
+    scene::{EventKind, Scene, UiEvent},
+};
+use anyhow::Result;
+use dnf_protocol::{
+    Character, Frame,
+    chat::{CHAT, Chat},
+};
+use dnf_pvf::ui::{
+    Control, Parameters, TextStyle,
+    parameters::{Button, Scroll, SpriteRef},
+};
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    rc::Rc,
+};
+
+const IMAGE: &str = "interface/chatting/chatting2.img";
+const TABS: usize = 6;
+const SYSTEM: usize = 5;
+const CATEGORIES: usize = SYSTEM + 16;
+const WIDTH: i32 = 290;
+const CAPACITY: usize = 500;
+
+/// A66E90 读不到账号配置时，附近接收五类，队伍、公会和师徒同时接收悄悄话。
+fn default_filter() -> [u8; TABS * CATEGORIES] {
+    let mut flags = [1; TABS * CATEGORIES];
+    for category in 0..SYSTEM {
+        for tab in 0..TABS {
+            flags[category * TABS + tab] =
+                u8::from(tab == 0 || tab == category || (category == 4 && tab < SYSTEM));
+        }
+    }
+    flags
+}
+
+#[derive(Debug, Clone)]
+struct Line {
+    received_ms: u64,
+    text: String,
+    rgba: [u8; 4],
+    tabs: [u8; TABS],
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CNRDChatting {
+    #[serde(skip)]
+    input: input::ChatInput,
+    pub selected: usize,
+    pub expanded: bool,
+    pub visible: bool,
+    pub filter_tab: Option<usize>,
+    pub system_menu: bool,
+    #[serde(skip)]
+    hover_row: Option<usize>,
+    #[serde(skip)]
+    pub(crate) filter: [u8; TABS * CATEGORIES],
+    #[serde(skip)]
+    pending: VecDeque<(Chat, Option<String>)>,
+    #[serde(skip)]
+    lines: VecDeque<Rc<Line>>,
+    #[serde(skip)]
+    pages: [VecDeque<Rc<Line>>; TABS],
+    scroll: [usize; 2],
+    top: i32,
+    party_enabled: bool,
+    #[serde(skip)]
+    now_ms: u64,
+    #[serde(skip)]
+    dungeon: bool,
+}
+
+impl Default for CNRDChatting {
+    /// A5C7B0 清空各页历史，A5AC02 选中第一页。
+    fn default() -> Self {
+        Self {
+            input: Default::default(),
+            selected: 0,
+            expanded: false,
+            visible: false,
+            filter_tab: None,
+            system_menu: false,
+            hover_row: None,
+            filter: default_filter(),
+            pending: Default::default(),
+            lines: Default::default(),
+            pages: Default::default(),
+            scroll: [0; 2],
+            top: 53,
+            party_enabled: false,
+            now_ms: 0,
+            dungeon: false,
+        }
+    }
+}
+
+impl CNRDChatting {
+    /// 42718E..4271AB 的零类型直接使用系统类别 31；普通发言在接收时取角色名，离场不改历史。
+    pub(crate) fn receive(
+        &mut self,
+        frame: &Frame,
+        actors: &BTreeMap<u16, Character>,
+        local: u16,
+    ) -> Option<&Chat> {
+        if frame.kind != 0 || frame.opcode != CHAT {
+            return None;
+        }
+        // 频道已经拆出完整帧，单条无效正文不应中断同批的区域确认或角色同步。
+        let mut chat = Chat::parse(&frame.body).ok()?;
+        if chat.text.is_empty() {
+            return None;
+        }
+        let name = match chat.kind {
+            0 => {
+                chat.kind = 31;
+                None
+            }
+            1 | 7 if chat.actor_id == local => return None,
+            1..=3 | 5..=12 => actors.get(&chat.actor_id).map(|c| c.name.clone()),
+            // 公告弹窗、特殊喊话、宠物等有独立消费者。
+            _ => return None,
+        };
+        self.enqueue(chat, name);
+        self.pending.back().map(|(chat, _)| chat)
+    }
+
+    /// 425CA0、4268B8 的本地组队提示直接入系统类别 22，不经类型 2 发言或零类型公告。
+    pub(crate) fn party_notice(&mut self, text: String) {
+        self.enqueue(
+            Chat {
+                kind: 22,
+                actor_id: 0,
+                text,
+            },
+            None,
+        );
+    }
+
+    /// A5BD20 共用排版队列，保留本地系统信息与频道通知的到达次序。
+    fn enqueue(&mut self, chat: Chat, name: Option<String>) {
+        // 每条非空正文至少占一行；同帧大量到达时也限制待排版队列。
+        if self.pending.len() == CAPACITY {
+            self.pending.pop_front();
+        }
+        self.pending.push_back((chat, name));
+    }
+
+    /// A5BB1E 的跳表决定普通消息分组，16..31 各占一行系统筛选值。
+    fn category(kind: u8) -> usize {
+        match kind {
+            1 | 7 => 4,
+            2 | 11 => 1,
+            6 => 2,
+            8 => 3,
+            16..=31 => SYSTEM + usize::from(kind - 16),
+            _ => 0,
+        }
+    }
+
+    /// A59100 按原消息类型选择 ABGR 颜色，再将颜色传给公共文字控件。
+    fn color(kind: u8) -> [u8; 4] {
+        let abgr: u32 = match kind {
+            1 | 7 => 0xffabffa9,
+            2 | 11 => 0xffedd568,
+            3 | 5 | 9 | 10 => 0xffffffff,
+            6 => 0xfff54cff,
+            8 => 0xff0092ff,
+            12 => 0xff00fafa,
+            _ => 0xff9bc8e6,
+        };
+        abgr.to_le_bytes()
+    }
+
+    /// A5B8F0 只在新行入队时读取过滤表；A5B770 淘汰最老记录及所有引用。
+    fn append(&mut self, kind: u8, text: String) {
+        let start = Self::category(kind) * TABS;
+        let tabs = std::array::from_fn(|i| self.filter[start + i]);
+        let line = Rc::new(Line {
+            received_ms: self.now_ms,
+            text,
+            rgba: Self::color(kind),
+            tabs,
+        });
+        for (page, flag) in self.pages.iter_mut().zip(tabs) {
+            if flag != 0 {
+                page.push_back(line.clone());
+            }
+        }
+        self.lines.push_back(line);
+        if self.lines.len() > CAPACITY
+            && let Some(old) = self.lines.pop_front()
+        {
+            for (page, flag) in self.pages.iter_mut().zip(old.tabs) {
+                if flag != 0 {
+                    page.pop_front();
+                }
+            }
+            if old.tabs[self.selected] != 0 {
+                for pos in &mut self.scroll {
+                    *pos = pos.saturating_sub(1);
+                }
+            }
+        }
+    }
+
+    /// A5BD20 先扣除发送者宽度，续行按 EBC104 的十个空格重新排版。只在原来位于末尾时跟随。
+    fn flush(&mut self, font: &mut Font) -> Result<bool> {
+        if self.pending.is_empty() {
+            return Ok(false);
+        }
+        let limits = self.limits();
+        let at_end = std::array::from_fn::<_, 2, _>(|i| self.scroll[i] == limits[i]);
+        while let Some((chat, name)) = self.pending.pop_front() {
+            // 不让单条不可绘制的外部消息中断整个地图的刷新。
+            if !chat
+                .text
+                .chars()
+                .all(|c| matches!(c, '\r' | '\n') || font.accepts_input(c))
+            {
+                continue;
+            }
+            let rows = if let Some(name) = name {
+                let prefix = format!("{name} : ");
+                layout::lines_with_prefix(font, &chat.text, WIDTH, &prefix, "          ")?
+            } else {
+                layout::lines(font, &chat.text, WIDTH)?
+            };
+            for line in rows {
+                self.append(chat.kind, line);
+            }
+        }
+        for (i, limit) in self.limits().into_iter().enumerate() {
+            if at_end[i] {
+                self.scroll[i] = limit;
+            }
+        }
+        Ok(true)
+    }
+
+    /// A592B0、A670A0 分别使用普通八行与展开十九行的范围。
+    fn limits(&self) -> [usize; 2] {
+        [8, 19].map(|rows| self.pages[self.selected].len().saturating_sub(rows))
+    }
+
+    /// 95194D、42641A 按实际队伍状态启用队伍页，退队后回到附近。副本沿用会话时钟。
+    pub(crate) fn update(
+        &mut self,
+        font: &mut Font,
+        now_ms: u64,
+        dungeon: bool,
+        in_party: bool,
+    ) -> Result<bool> {
+        self.now_ms = now_ms;
+        self.dungeon = dungeon;
+        let enabled = in_party || dungeon;
+        let mut changed = self.party_enabled != enabled;
+        if changed && !enabled {
+            self.input.leave_party();
+            self.selected = 0;
+            self.scroll = self.limits();
+        }
+        self.party_enabled = enabled;
+        changed |= self.flush(font)?;
+        Ok(changed)
+    }
+
+    /// A67DF0 的悬停区只覆盖左侧和标签带，A682C0 另保留两级菜单的命中范围。
+    pub(crate) fn pointer(&mut self, scene: &Scene, enabled: bool) -> bool {
+        let top = if self.dungeon { 85 } else { 53 };
+        let offset = top - 53;
+        let held = scene
+            .drag
+            .is_some_and(|(id, _, _)| scene.document().controls[id].name == "chat:scroll");
+        let visible = enabled
+            && scene.window_focused
+            && (held
+                || scene.pointer.is_some_and(|p| {
+                    if scene.pointer_over_window() {
+                        return false;
+                    }
+                    contains(
+                        [0, 39 + offset, 91, if self.expanded { 343 } else { 152 }],
+                        p,
+                    ) || contains([0, 33 + offset, 347, 26], p)
+                        || self.filter_tab.is_some_and(|tab| {
+                            let x = 18 + 43 * tab as i32;
+                            contains([x, top - 3, 62, 108], p)
+                                || self.system_menu && contains([x + 56, top + 79, 106, 256], p)
+                        })
+                }));
+        let hover_row = self.filter_tab.zip(scene.pointer).and_then(|(tab, p)| {
+            (0..=SYSTEM).find(|&row| contains(Self::row_rect(tab, top, row), p))
+        });
+        let changed = visible != self.visible || self.top != top || hover_row != self.hover_row;
+        self.hover_row = hover_row;
+        self.top = top;
+        self.visible = visible;
+        if !visible {
+            self.close_filter();
+        }
+        changed
+    }
+
+    /// A68E40 切页和移出时同时关闭两级筛选。
+    fn close_filter(&mut self) {
+        self.filter_tab = None;
+        self.system_menu = false;
+    }
+
+    /// 公共控件已完成层级命中和释放检查。返回值只标记需要重建的变化。
+    pub(crate) fn event(&mut self, event: &UiEvent) -> Result<bool> {
+        let Some(action) = event.name.strip_prefix("chat:") else {
+            return Ok(false);
+        };
+        if self.input.event(event, self.party_enabled) {
+            return Ok(true);
+        }
+        if let EventKind::ValueChanged(value) = event.kind
+            && action == "scroll"
+        {
+            let i = usize::from(self.expanded);
+            let next = usize::try_from(value)?.min(self.limits()[i]);
+            return Ok(std::mem::replace(&mut self.scroll[i], next) != next);
+        }
+        let right = matches!(event.kind, EventKind::RightClicked);
+        if !right && !matches!(event.kind, EventKind::Clicked) {
+            return Ok(false);
+        }
+        if let Some(tab) = action.strip_prefix("tab:").filter(|_| !right) {
+            self.selected = tab.parse()?;
+            self.scroll = self.limits();
+            self.close_filter();
+        } else if let Some(tab) = action.strip_prefix(if right { "tab:" } else { "plus:" }) {
+            self.filter_tab = Some(tab.parse()?);
+            self.system_menu = false;
+        } else if right {
+            return Ok(false);
+        } else if action == "resize" {
+            self.expanded = !self.expanded;
+        } else if let Some(tab) = self.filter_tab {
+            if action == "system" {
+                self.system_menu = !self.system_menu;
+            } else if action == "all" {
+                let value = u8::from(!self.all(tab));
+                for category in SYSTEM..CATEGORIES {
+                    self.filter[category * TABS + tab] = value;
+                }
+            } else if let Some(row) = action.strip_prefix("filter:") {
+                self.filter[row.parse::<usize>()? * TABS + tab] ^= 1;
+            } else {
+                return Ok(false);
+            }
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// 系统子菜单的全体勾选由十六个分项实时计算。
+    fn all(&self, tab: usize) -> bool {
+        (SYSTEM..CATEGORIES).all(|row| self.filter[row * TABS + tab] != 0)
+    }
+
+    /// A695B0 按原图帧组合按钮，使用公共 Scene 的四态命中、焦点和捕获。
+    fn button(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        name: &str,
+        position: [i32; 2],
+        frames: [i32; 4],
+    ) -> Result<crate::scene::ControlId> {
+        scene.add_control(
+            Control::new(
+                format!("chat:{name}"),
+                position,
+                Parameters::Button(Button {
+                    path: IMAGE.into(),
+                    frames,
+                }),
+            )?,
+            assets,
+        )
+    }
+
+    /// A67EB0 按按钮画布宽度排布，选中标签上移两像素，系统页使用独立帧组。
+    fn panel(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+        let y = self.top;
+        let size = i32::from(self.expanded);
+        let [w, h] = assets.sprite(IMAGE, size)?.canvas;
+        Self::button(scene, assets, "background", [0, y], [size; 4])?;
+        for tab in 0..TABS {
+            let index = tab as i32;
+            let first = if tab == SYSTEM { 95 } else { 18 + 6 * index };
+            let active = tab == self.selected;
+            let frames = if active {
+                [first, first + 1, first + 1, first + 5]
+            } else {
+                [first + 2, first + 3, first + 4, first + 5]
+            };
+            let x = 18 + assets.sprite(IMAGE, first)?.canvas[0] * index;
+            let top = y - if active { 18 } else { 16 };
+            let id = Self::button(scene, assets, &format!("tab:{tab}"), [x, top], frames)?;
+            if tab == 1 && !self.party_enabled {
+                scene.set_disabled(id, true)?;
+            }
+            // A58F20 仅禁用页签本体，独立加号仍可设置该页的过滤。
+            Self::button(
+                scene,
+                assets,
+                &format!("plus:{tab}"),
+                [x + 29, top + 5],
+                [104, 105, 106, -1],
+            )?;
+        }
+        let max = self.limits()[size as usize];
+        let scroll = scene.add_control(
+            Control::new(
+                "chat:scroll",
+                [3, y + 3],
+                Parameters::VScroll(Scroll {
+                    up: Button {
+                        path: IMAGE.into(),
+                        frames: [2, 3, 3, 2],
+                    },
+                    down: Button {
+                        path: IMAGE.into(),
+                        frames: [4, 5, 5, 4],
+                    },
+                    track: SpriteRef {
+                        path: IMAGE.into(),
+                        frame: 6 + size,
+                    },
+                    thumb_frame: if max == 0 { -1 } else { 9 },
+                    range_max: max as u32,
+                }),
+            )?,
+            assets,
+        )?;
+        scene.register_scroll_region(scroll, [-3, -3, w, h])?;
+        scene.set_value(scroll, self.scroll[size as usize] as i32)?;
+        Self::button(
+            scene,
+            assets,
+            "resize",
+            [3, y + if self.expanded { 295 } else { 126 }],
+            [107, 108, 109, 107],
+        )?;
+        Ok(())
+    }
+
+    /// A68390 一级菜单每行只有中间三十三像素可选，命中和高亮共用。
+    fn row_rect(tab: usize, top: i32, row: usize) -> [i32; 4] {
+        [26 + 43 * tab as i32, top + 4 + 16 * row as i32, 33, 16]
+    }
+
+    /// A691A0 绘制筛选层；A68390、A674F0 的复选范围小于背景图。
+    fn menu(&self, scene: &mut Scene, assets: &mut Assets, tab: usize) -> Result<()> {
+        let x = 18 + 43 * tab as i32;
+        let y = self.top - 3;
+        Self::button(scene, assets, "menu", [x, y], [102; 4])?;
+        for row in 0..=SYSTEM {
+            let name = if row == SYSTEM {
+                "system".to_owned()
+            } else {
+                format!("filter:{row}")
+            };
+            let dy = 16 * row as i32;
+            let [left, top, w, h] = Self::row_rect(tab, self.top, row);
+            let id = Self::button(scene, assets, &name, [left, top], [-1; 4])?;
+            scene.set_size(id, [w, h])?;
+            if row < SYSTEM && self.filter[row * TABS + tab] != 0 {
+                layout::image(
+                    scene,
+                    assets,
+                    &format!("chat:check:{row}"),
+                    IMAGE,
+                    15,
+                    [x + 9, y + 10 + dy],
+                )?;
+            }
+        }
+        if let Some(row) = self.hover_row {
+            let mark = layout::image(
+                scene,
+                assets,
+                "chat:highlight",
+                IMAGE,
+                85,
+                [x + 2, y + 4 + 16 * row as i32],
+            )?;
+            scene.set_alpha(mark, 0x80)?;
+        }
+        if self.system_menu {
+            Self::button(scene, assets, "system-menu", [x + 56, y + 82], [103; 4])?;
+            let all = Self::button(scene, assets, "all", [x + 57, y + 83], [-1; 4])?;
+            scene.set_size(all, [81, 20])?;
+            if self.all(tab) {
+                layout::image(scene, assets, "chat:check:all", IMAGE, 15, [x + 64, y + 91])?;
+            }
+            for row in SYSTEM..CATEGORIES {
+                let top = y + 108 + 14 * (row - SYSTEM) as i32;
+                let id = Self::button(
+                    scene,
+                    assets,
+                    &format!("filter:{row}"),
+                    [x + 56, top],
+                    [-1; 4],
+                )?;
+                scene.set_size(id, [82, 14])?;
+                if self.filter[row * TABS + tab] != 0 {
+                    layout::image(
+                        scene,
+                        assets,
+                        &format!("chat:check:{row}"),
+                        IMAGE,
+                        15,
+                        [x + 64, top + 3],
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A675C0 的正文独立于悬停背景，A67F90 定位到左边二十一、顶边加八。
+    pub(crate) fn build(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+    ) -> Result<()> {
+        if self.visible {
+            self.panel(scene, assets)?;
+        }
+        let offset = self.scroll[usize::from(self.expanded)];
+        for (i, line) in self.pages[self.selected]
+            .iter()
+            .skip(offset)
+            // 951B95、A67663 仅副本收起背景时跳过超过十秒的记录，展开仍可回看。
+            .filter(|line| {
+                !self.dungeon
+                    || self.visible
+                    || self.now_ms.saturating_sub(line.received_ms) <= 10_000
+            })
+            .take(if self.expanded { 19 } else { 8 })
+            .enumerate()
+        {
+            let id = layout::styled_text(
+                scene,
+                assets,
+                font,
+                &format!("chat:line:{i}"),
+                &line.text,
+                [21, self.top + 8 + 16 * i as i32],
+                TextStyle {
+                    string_id: 0,
+                    width: WIDTH as u16,
+                    alignment: 0,
+                    bold: false,
+                    outline: false,
+                    line_limit: 1,
+                    rgba: line.rgba,
+                },
+            )?;
+            scene.set_text_layout(
+                id,
+                crate::scene::TextLayout::TextBoxBorder {
+                    rgba: [0, 0, 0, 255],
+                },
+            )?;
+        }
+        if let Some(tab) = self.filter_tab {
+            self.menu(scene, assets, tab)?;
+        }
+        self.input.build(scene, assets, font, self.party_enabled)
+    }
+}

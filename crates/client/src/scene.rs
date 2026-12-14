@@ -29,6 +29,7 @@ pub struct Item {
 }
 #[derive(Clone, Copy, Debug, Serialize)]
 pub(crate) enum TextLayout {
+    TextBoxBorder { rgba: [u8; 4] },
     DialogTitle,
     DialogBody { line_gap: i32 },
 }
@@ -91,6 +92,7 @@ pub enum EventKind {
     SkillSlotMoved([u8; 2]),
     SkillCommandToggled { slot: u8, skill: i32 },
     Clicked,
+    RightClicked,
     Checked(bool),
     Selection(i32),
     TextChanged(String),

@@ -607,6 +607,29 @@ impl Scene {
                             y,
                             style,
                         )?,
+                        Some(TextLayout::TextBoxBorder { rgba }) => {
+                            let text = text.context("text box line missing")?;
+                            // BC2247..BC2317 在正文之前向八个方向各偏移一像素整行绘制。
+                            for (dx, dy) in [
+                                (-1, 0),
+                                (1, 0),
+                                (0, -1),
+                                (0, 1),
+                                (-1, -1),
+                                (-1, 1),
+                                (1, -1),
+                                (1, 1),
+                            ] {
+                                font.draw(
+                                    canvas,
+                                    text,
+                                    x + dx,
+                                    y + dy,
+                                    TextStyle { rgba, ..style },
+                                )?;
+                            }
+                            font.draw(canvas, text, x, y, style)?;
+                        }
                         Some(TextLayout::DialogTitle) => assets.dialog_fonts()?.title.draw(
                             canvas,
                             text.context("dialog title missing")?,

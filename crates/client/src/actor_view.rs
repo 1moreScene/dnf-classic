@@ -4,6 +4,7 @@ use crate::{
     appearance::AppearanceMotion,
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
+    layout,
     scene::{ControlId, Scene},
     town::MapScene,
 };
@@ -12,6 +13,7 @@ use dnf_game::{
     character::{
         action_effects::{ARMOR_DAMAGE, ArmorFrame, CancelFrame},
         action_entry::ActionMotion,
+        casting::{GAUGE_HEIGHT_OFFSET, GAUGE_WIDTH},
         motion_player::BodyMotion,
         movement::MovementDirection,
     },
@@ -211,9 +213,47 @@ fn draw_silhouette(
 
 pub(crate) struct ActorView {
     pub character: Character,
+    pub(crate) balloon: crate::game_ui::MessageBalloon,
     appearances: BTreeMap<BodyMotion, AppearanceMotion>,
 }
 impl ActorView {
+    /// 4C2A4A..4C2BB6 在投影后的角色中央绘制原图，只有第 1 帧受水平裁剪。
+    fn draw_casting_gauge(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        [cx, cy]: [i32; 2],
+        height: i32,
+        width: i32,
+    ) -> Result<()> {
+        const IMAGE: &str = "common/etc/castinggage.img";
+        let x = cx - GAUGE_WIDTH / 2;
+        let y = cy - height - GAUGE_HEIGHT_OFFSET;
+        for (frame, position) in [
+            (0, [x - 1, y - 1]),
+            (2, [x - 4, y - 3]),
+            (1, [x, y]),
+            (3, [x + width, y]),
+        ] {
+            let id = layout::image(
+                scene,
+                assets,
+                &format!(
+                    "appearance-{}-{}-casting-{frame}",
+                    self.character.slot, self.character.name
+                ),
+                IMAGE,
+                frame,
+                position,
+            )?;
+            if frame == 1 {
+                let h = assets.sprite(IMAGE, frame)?.height.try_into()?;
+                scene.set_image_clip(id, Some([0, 0, width, h]))?;
+            }
+        }
+        Ok(())
+    }
+
     /// 给当前会话已拥有的角色安装动作层，不替换等级、技能和资源。
     pub fn prepare(
         assets: &mut Assets,
@@ -278,6 +318,7 @@ impl ActorView {
         Ok(Self {
             character,
             appearances,
+            balloon: Default::default(),
         })
     }
     /// 主体、装备、碰撞和职业特效都读取同一真实对象，不用独立绘制计时器制造受击动画。
@@ -539,6 +580,9 @@ impl ActorView {
                 assets,
             )?;
             scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
+        }
+        if let Some(width) = actor.runtime.casting_gauge_width() {
+            self.draw_casting_gauge(scene, assets, screen, actor.runtime.height, width)?;
         }
         Ok(())
     }

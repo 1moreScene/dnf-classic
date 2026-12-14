@@ -23,7 +23,8 @@
 | `[type]` | 一个文本；原分支为 active/passive |
 | `[growtype fitness]`、`[growtype maximum level]` | 五个整数 |
 | `[second growtype fitness]`、`[second growtype maximum level]` | 十个整数 |
-| `[casting time]`、`[cool time]`、`[start cool time]`、`[shake screen]`、`[skill command advantage]` | 各两个整数 |
+| `[casting time]` | 两个整数，分别为首级、最高等级的准备时间，单位毫秒。模式和等级表见下文 |
+| `[cool time]`、`[start cool time]`、`[shake screen]`、`[skill command advantage]` | 各两个整数 |
 | `[consume MP]`、`[maintain MP]` | 各两个浮点数 |
 | `[auto limit count reduce]`、`[league ban]`、`[auto cooltime apply]`、`[seal enable]`、`[is linked blast]`、`[linked blast add point]`、`[linked blast dec point]` | 各一个整数 |
 | `[weapon effect type]` | 一个文本；原分支为 none/physical/magical |
@@ -36,7 +37,9 @@
 
 原十二项模式表的 0、1、2、3、5、8 共用 dungeon；4、9 共用 pvp；6、7 共用 warroom；10 为 death tower；11 段名为空。筛选按原声明顺序消费公共声明、dungeon 回退及选中模式。空模式段不会清掉 dungeon 参数。属性说明重叠范围替换属于技能对象安装阶段，AST 不丢弃重复声明。
 
-公共运行时 `SkillDataTables::from_document` 按选中模式构造静态值、等级列、MP、冷却及物品表。职业/公共技能来源编号另行传入：原 `0x91E014..0x91E080` 仅在公共技能编号 6 的分支将 MP 端点乘单精度 0.9，不按模式 6 处理。等级插值使用原 `0xBC7400` 的分支顺序，最大等级一直接选择第二端点；整数表在插值之后截断。`[skill command advantage]` 的两项依次为冷却、MP 优惠，实际消费者乘双精度 0.001 后从既有倍率中减去。
+公共运行时 `SkillDataTables::from_document` 按选中模式构造静态值、等级列、MP、施法时间、冷却及物品表。职业/公共技能来源编号另行传入：原 `0x91E014..0x91E080` 仅在公共技能编号 6 的分支将 MP 端点乘单精度 0.9，不按模式 6 处理。等级插值使用原 `0xBC7400` 的分支顺序，最大等级一直接选择第二端点；整数表在插值之后截断。`[skill command advantage]` 的两项依次为冷却、MP 优惠，实际消费者乘双精度 0.001 后从既有倍率中减去。
+
+`91DEBB..91DEFE` 比较 `[casting time]` 后读取两个整数，分别写入声明 `+1A0` 和 `+1A8`。按模式筛选后，后一次声明覆盖前一对端点。`564E22..564E8A` 用 `[maximum level]` 减一和当前等级减一调用 `BC7400`，经 `C5C294` 截断，逐项追加到实例 `+1A0` 的容器。`562520` 从 `+1A4` 指向的表取值，传给 `562450` 的参数来源为 5，索引为 0。普通施法使用修正后的值作为准备时间，接收状态时再应用 CHR `[cast speed]`。详见[施法进度条的计时与绘制](../resources/casting-gauge.md)。
 
 `[limit count]` 的安装分支 `91E1B2` 每次清空原表，按声明整数逐项写入；`563D60` 把声明 `+1C8` 复制到实例 `+1B8` 容器，实际元素首址在 `+1BC`。`4F3340` 为空表返回零，否则按传入等级减一直接读取，-1 使用当前等级；不做插值或 MP 表的上限钳制。Rust 对原本会非法访问的等级明确返回错误。`[auto limit count reduce]`、`[auto cooltime apply]` 默认均为一并保留原整数。前者零关闭、其它值启用；后者在 `4E9CE0` 接收链中仅值一调用 `+750`、值 -1 调用 `+754`，其它值不发起这两种冷却操作；`[league ban]` 默认零，`4F31F0` 仅将值一判作禁止。`[type]` 默认 active 零，passive 一，未知文本保持已有类型。84 组声明顺序、重复清空和边界整数由原完整安装分支生成期待值；211 组次数读取包含空表与直接索引，未把原未定义访问当作有效游戏行为。
 
