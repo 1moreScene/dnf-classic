@@ -2348,11 +2348,14 @@ impl Controller for CharacterFlow {
             }
         }
         let mut gate = None;
+        // 本帧未获地图输入权的释放事件直接丢弃，不能在关闭窗口或切换区域后补走。
+        let destination = scene.town_destination.take();
         if self.state.page == Page::Town
             && let Some(town) = &mut self.town
         {
             if scene.path == town.map_path {
                 self.dirty |= town.advance_players(scene.elapsed_ms)?;
+                self.dirty |= town.advance_destination_mark(scene.elapsed_ms)?;
             }
             if scene.path == town.map_path
                 && !self.state.pending
@@ -2361,13 +2364,17 @@ impl Controller for CharacterFlow {
                 && !self.party.blocked()
             {
                 self.dirty |= town.advance_particles(assets, scene.elapsed_ms)?;
-                self.dirty |= town.advance_player(
-                    scene.elapsed_ms,
-                    self.state.modal.is_none()
-                        && !self.state.pending
-                        && !scene.is_editing()
-                        && self.game_ui.manager.accepts_gameplay_input(),
-                )?;
+                let accepts_input = self.state.modal.is_none()
+                    && !scene.is_editing()
+                    && self.game_ui.manager.accepts_gameplay_input();
+                if accepts_input
+                    && let Some(point) = destination
+                    && town.move_to_screen_point(point, assets, scene.elapsed_ms)?
+                {
+                    scene.audio.play("CLICK_MOVE");
+                    self.dirty = true;
+                }
+                self.dirty |= town.advance_player(scene.elapsed_ms, accepts_input)?;
                 if self.state.modal.is_none() {
                     gate = town.entered_gate();
                 }

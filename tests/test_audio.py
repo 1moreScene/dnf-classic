@@ -90,7 +90,7 @@ class AudioTests(unittest.TestCase):
         for item in [manifest['database'], *manifest['music']]:
             self.assertEqual(sha256(output / item['path']), sha256(source / item['path']))
         packages = list(manifest['packages'])
-        for name in ('combat', 'initial-skill', 'throw', 'quickslot', 'party'):
+        for name in ('combat', 'initial-skill', 'throw', 'quickslot', 'party', 'town-move'):
             packages.extend(json.loads((output / f'{name}-audio.json').read_bytes())['packages'])
         for item in packages:
             packed = output / item['path']

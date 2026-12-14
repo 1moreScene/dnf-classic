@@ -66,7 +66,7 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -88,7 +88,11 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     xml = (client / 'audio.xml').read_bytes()
     drag_tags = {'ICON_PICK', 'ICON_DROP'}
     seal_tags = {'SEAL_ON', 'SEAL_OFF'}
-    if party:
+    if town_move:
+        # 953F05 在地图落点通过检查后播放一次。
+        roots = {'CLICK_MOVE'}
+        prefix, manifest = 'town_move_', 'town-move-audio.json'
+    elif party:
         # A73170、A743B9、A6E48B、426535、426732、4268DC。两个名册标签引用同一 WAV。
         roots = {'COMMAND_SHOW', 'COMMAND_SELECT', 'PARTY_JOIN', 'PARTY_LEAVE'}
         prefix, manifest = 'party_', 'party-audio.json'
@@ -170,7 +174,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}):
+    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}):
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 

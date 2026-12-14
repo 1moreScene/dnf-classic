@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const TILE_WIDTH: i32 = 224;
 pub const VIEW_WIDTH: i32 = 640;
 pub const WORLD_Y_OFFSET: i32 = 120;
+/// 953F3F 通过 ADE260 构造的普通层落点动画。
+const MOVE_DESTINATION_MARK: &str = "Common/Etc/Animation/MoveDestinationMark.ani";
 
 /// 普通层按脚底排序后的角色。拾取使用主体位置，描边覆盖该角色整组 LAY。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,8 @@ pub struct TownScene {
     last_gate: Option<usize>,
     pub player: CNRDVirtualCharacter,
     pub motion: TownMotionState,
+    #[serde(skip)]
+    destination_mark: Option<dnf_game::animation::CNRDAnimation>,
     pub players: BTreeMap<u16, TownPlayer>,
     #[serde(skip)]
     pub(crate) balloon: crate::game_ui::MessageBalloon,
@@ -205,6 +209,7 @@ impl TownScene {
         let mut result = Self {
             // 原运动记录构造 5237C0 与重置 5225C0 将 +34 初始朝向设为 1（右）。
             player: CNRDVirtualCharacter::entered(position, MovementDirection::Right)?,
+            destination_mark: None,
             motion: TownMotionState {
                 facing: MovementDirection::Right,
                 moving: false,
@@ -267,15 +272,54 @@ impl TownScene {
     /// 等待确认与打开选图时冻结位移，恢复时不补算暂停时间。
     pub fn pause(&mut self, now: u64) {
         self.last_tick_ms = now;
+        self.player.cancel_move_to();
         for axis in &mut self.player.axes {
             axis.velocity = 0.;
         }
     }
     /// 窗口失焦清除平台仍按住的快照，避免缺少松键事件使角色永久移动。
     pub fn clear_input(&mut self) {
+        self.player.cancel_move_to();
         self.input_devices.primary.current_scan_codes.clear();
         self.input_devices.primary.previous_scan_codes.clear();
     }
+    /// 953E67..953FFB 使用释放时的镜头确定落点。搜索失败不改动先前的目标和动画。
+    pub(crate) fn move_to_screen_point(
+        &mut self,
+        point: [i32; 2],
+        assets: &mut Assets,
+        now_ms: u64,
+    ) -> Result<bool> {
+        let world = self.ground_position(point);
+        let Some(target) = self.collision_map.town_movable_position(world) else {
+            return Ok(false);
+        };
+        // 953F16..953FF6 复用同一落点对象，每次有效释放都从首帧重新播放。
+        let mark = if let Some(mark) = &mut self.destination_mark {
+            mark.restart(now_ms as i32)?;
+            mark
+        } else {
+            assets.mount("town-move-resources.json")?;
+            self.destination_mark
+                .insert(dnf_game::animation::CNRDAnimation::new(
+                    assets.game_animation(MOVE_DESTINATION_MARK)?,
+                    now_ms as i32,
+                )?)
+        };
+        mark.advance(now_ms as i32)?;
+        self.player.move_to(target)?;
+        Ok(true)
+    }
+
+    /// 落点 ANI 独立于行走时钟，走到目标或方向键接管都不会截断它。
+    pub(crate) fn advance_destination_mark(&mut self, now_ms: u64) -> Result<bool> {
+        let Some(mark) = self.destination_mark.as_mut().filter(|mark| !mark.finished) else {
+            return Ok(false);
+        };
+        let changed = !mark.advance(now_ms as i32)?.is_empty();
+        Ok(changed || mark.finished)
+    }
+
     /// 原对象帧序：旧速度物理积分、既有方向选择朝向/动作、新输入更新速度、保存上一帧坐标。
     pub fn advance_player(&mut self, now_ms: u64, accepts_input: bool) -> Result<bool> {
         let elapsed = now_ms
@@ -290,6 +334,9 @@ impl TownScene {
         self.checker
             .update(now_ms as i32, if accepts_input { &held } else { &empty })?;
         self.input_devices.primary.finish_frame();
+        if !accepts_input {
+            self.player.cancel_move_to();
+        }
         self.player.update_local_input(&self.checker)?;
         self.player.finish_tick();
         self.last_tick_ms = now_ms;
@@ -333,6 +380,11 @@ impl MapScene {
         let y = position[1] - self.camera[1];
         self.camera[1] = (self.camera[1] + y - y.clamp(160, 240))
             .clamp(0, self.collision_map.extension_rows() as i32 * 120);
+    }
+    /// 51BEA0、51BEE0：反向使用普通层零高度原点，镜头移动后仍保留点击时的世界坐标。
+    pub fn ground_position(&self, [x, y]: [i32; 2]) -> [i32; 2] {
+        let origin = self.screen_position([0; 3], Layer::Normal);
+        [x - origin[0], y - origin[1]]
     }
     /// 根据公共层比例将世界锚点变为屏幕坐标，Z 继续从纵坐标中扣除。
     pub fn screen_position(&self, position: [i32; 3], layer: Layer) -> [i32; 2] {
@@ -416,7 +468,28 @@ impl TownScene {
             .collect();
         // 同一落点时本人最后画，保留自身光圈和姓名；镜头始终由本人控制。
         world_y.push(self.player.position()[1]);
+        let mark_index = world_y.len();
+        let [x, y] = self.player.target;
+        let marker = self.destination_mark.as_ref().filter(|mark| !mark.finished);
+        if marker.is_some() {
+            world_y.push(y);
+        }
         let mut scene = self.scene_with_objects(assets, &world_y, |scene, assets, index| {
+            if index == mark_index
+                && let Some(mark) = marker
+            {
+                let id = scene.add_control(
+                    Control::new(
+                        "town-move-destination",
+                        self.screen_position([x, y, 0], Layer::Normal),
+                        Parameters::Animation {
+                            path: MOVE_DESTINATION_MARK.into(),
+                        },
+                    )?,
+                    assets,
+                )?;
+                return scene.sync_game_animation(id, mark, false, 1.);
+            }
             self.add_character(scene, assets, font, character, others.get(index).copied())
         })?;
         scene.audio.listener = self.player.position()[0];

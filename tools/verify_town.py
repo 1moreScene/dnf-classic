@@ -39,8 +39,10 @@ def main():
         run('Rust Clippy',['cargo','clippy','--workspace','--all-targets','--locked','--offline','--target-dir',str(target),'--','-D','warnings'])
         run('Workspace build',['cargo','build','--workspace','--all-targets','--locked','--offline','--target-dir',str(target)])
         run('Fixed scene EXE evidence',[sys.executable,'-X','utf8','tools/town_evidence.py','--check'])
+        run('Town input and area EXE evidence',[sys.executable,'-X','utf8','tools/town_area_evidence.py','--check'])
         run('Town source resources rebuild',[sys.executable,'-X','utf8','tools/town_resources.py'])
         run('Room pixels, scripts and TCP',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_town.py','-v'])
+        run('Town right-click movement',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_town_move.py','-v'])
         run('Character flow regressions',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_characters.py','-v'])
         report['screenshots']['player']=str((folder/'player-0.png').relative_to(ROOT))
         for elapsed in [0,500,1000]:
@@ -51,7 +53,7 @@ def main():
         report['passed']=True
     except (OSError,RuntimeError,subprocess.SubprocessError) as error:
         report['error']=str(error)
-    report['scope']='Citris local PVF gate entry with selected player: nine room ANI instances, nine equipped player layers, real level/name with original caption geometry and own-player additive pulse ring. Full-frame independent room pixels at six times and player at each PVF Rest frame plus loop, private-area TCP, second roster slot, return/reentry and animation reset. No NPC, avatar movement, HUD, audio output, tutorial, guild interaction, party synchronization or running original-client comparison.'
+    report['scope']='城镇房间、角色外观、右键落点、移动与过门的离屏回放和本地 TCP 验证。原指令对照覆盖坐标换算、落点搜索和首次追赶。音效核对到播放请求，未在原客户端运行。'
     output=ROOT/'artifacts/town-verification.json'
     output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(dict(passed=report['passed'],report=str(output.relative_to(ROOT))),ensure_ascii=False))

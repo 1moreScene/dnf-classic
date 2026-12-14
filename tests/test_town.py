@@ -80,6 +80,19 @@ class TownReference(Reference):
         """普通城镇使用原版覆盖生成的八邻域字形缓存，不套用游戏模式 7 的分支。"""
         self.text(value,position,(255,255,255),outline=True)
 
+    def welcome_lines(self):
+        """按当前入场公告及 BA7770 的 290 像素宽度独立分行，保留数字中的断行。"""
+        rows = ['']
+        width = 0
+        for char in characters.WELCOME:
+            advance = self.text_width(char)
+            if width + advance > 290:
+                rows.append('')
+                width = 0
+            rows[-1] += char
+            width += advance
+        return rows
+
     def hud(self,level):
         """独立组合 MainHUD、六个扩展槽、鬼剑士初始技能与原键帽。"""
         self.sprite('interface/mainhud.img',0,(0,392))
@@ -98,6 +111,14 @@ class TownReference(Reference):
         for index in range(5):self.sprite('interface/mainhud.img',5+index*3,(280+index*17,449))
         label=f'Lv.{level}'
         self.outlined_text(label,(20+(37-self.text_width(label))//2,467))
+        # BC2247..BC2317 对整行绘制黑色八邻域，然后绘制通知正文。
+        for index, line in enumerate(self.welcome_lines()):
+            y = 53 + 8 + index * 16
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if dx or dy:
+                        self.text(line, (21 + dx, y + dy), (0, 0, 0))
+            self.text(line, (21, y), (230, 200, 155))
 
     def player(self,elapsed,actor):
         """组合自身脚底原始 Base 101 光圈、九层角色和带真实等级姓名的头顶文字。"""
@@ -262,8 +283,10 @@ class TownNetwork(unittest.TestCase):
         self.assertEqual(len(actors),9)
         self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
         self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
-        self.assertEqual(report['ui']['controls'],42)
+        welcome = reference.welcome_lines()
+        self.assertEqual(report['ui']['controls'], 42 + len(welcome))
         states=dict(zip(report['control_names'],report['ui']['states']))
+        self.assertEqual([states[f'chat:line:{i}']['text'] for i in range(len(welcome))], welcome)
         self.assertEqual(states['town-player-name']['text'],'房间测试')
         self.assertEqual(states['town-player-level']['text'],'Lv.5')
         styles=dict(zip(report['control_names'],report['ui']['parameters']))

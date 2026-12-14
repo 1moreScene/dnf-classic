@@ -6,6 +6,7 @@
     "map_path": "map/elvengard/gate.map"
   },
   "images": [
+    "sprite/common/etc/movedestinationmark.img",
     "sprite/interface/base.img",
     "sprite/map/gateback.img",
     "sprite/map/gatelight1.img",
@@ -79,6 +80,11 @@
       "path": "passiveobject/mapobject/pathgate/guildagit/animation/guildagitrightclosedoor.ani",
       "sha256": "212b2f1f3d1758be47cb3ac6bbefe9cd4038d6b7583c1c925a8fea55dcf45f02",
       "bytes": 76
+    },
+    {
+      "path": "common/etc/animation/movedestinationmark.ani",
+      "sha256": "5ea4d8337ae67a89ac74cc7d7751890740a7e0ffe89db28a0be2cb632a81941c",
+      "bytes": 221
     }
   ],
   "packages": [
@@ -152,6 +158,21 @@
           "offset": 316,
           "bytes": 127633,
           "sha256": "5e6a3534fe754814dc7c8bf56f9f454d475778a3d09a432f3dfa1bff2b72ed9e"
+        }
+      ]
+    },
+    {
+      "source": "ImagePacks2/sprite_common_etc.NPK",
+      "output": "ImagePacks2/town_move_sprite_common_etc.npk",
+      "source_sha256": "3e32706ef7b3a7c0d019cddcc512f60334b315a5d9758e2cf415bba4655d2e63",
+      "sha256": "346ced41ef5fe95d388be35b22c1a079cf5774ac0f5aa6cfb76dd2839b32e6dc",
+      "entries": [
+        {
+          "index": 0,
+          "path": "sprite/common/etc/movedestinationmark.img",
+          "offset": 316,
+          "bytes": 4051,
+          "sha256": "de7a2854f83cf684b6572a7f66ca3b9203efddd47c5433dd5c80dadffb7d054a"
         }
       ]
     }

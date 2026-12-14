@@ -54,6 +54,15 @@ def dependencies(pvf, town_id=1):
     return images,list(scripts.values()),dict(town=town_id,area=area,town_path=town_path,map_path=map_path)
 
 
+def move_destination(client, output):
+    """953F3F 使用的落点 ANI 由原 PVF 读取，仅重打包它引用的 IMG。"""
+    path = 'common/etc/animation/movedestinationmark.ani'
+    raw = Archive.open(output / 'Script.pvf').read(path)
+    images = {'sprite/' + image['text'].replace('\\', '/').lower() for image in parse(raw)['image_paths']}
+    return build(client, output, images, 'town-move-resources.json',
+                 [dict(path=path, sha256=sha(raw), bytes=len(raw))], prefix='town_move')
+
+
 def main():
     """只创建按需新包；已有不同正文明确失败，不修改原客户端与项目 PVF。"""
     parser=argparse.ArgumentParser(description=__doc__)
@@ -66,9 +75,14 @@ def main():
     # 440526 预载表的索引 3 是 Base.img；4B298F 取第 101 帧绘制自身脚底光圈。
     player_images={'sprite/interface/base.img'}
     player=build(load_sources()['client'],args.output,player_images,'town-player-resources.json',[],prefix='town_player')
-    target=ROOT/'docs/resources/town-assets.json'
-    target.write_text(json.dumps(dict(entry=entry,images=sorted(images|object_images|player_images),scripts=scripts+object_scripts,packages=report['packages']+objects['packages']+player['packages']),ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print(json.dumps(dict(images=len(images|object_images|player_images),packages=len(report['packages'])+len(objects['packages'])+len(player['packages']),scripts=len(scripts)+len(object_scripts),entry=entry)))
+    marker = move_destination(load_sources()['client'], args.output)
+    all_images = sorted(images | object_images | player_images | set(marker['image_candidates']))
+    all_scripts = scripts + object_scripts + marker['scripts']
+    packages = [p for group in (report, objects, player, marker) for p in group['packages']]
+    summary = dict(entry=entry, images=all_images, scripts=all_scripts, packages=packages)
+    target = ROOT / 'docs/resources/town-assets.json'
+    target.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
+    print(json.dumps(dict(images=len(all_images), packages=len(packages), scripts=len(all_scripts), entry=entry)))
 
 
 def object_dependencies(pvf,map_path):

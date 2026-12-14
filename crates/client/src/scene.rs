@@ -145,6 +145,7 @@ pub struct Scene {
     pub(crate) town_pressed: bool,
     pub(crate) right_pressed: bool,
     pub(crate) town_click: Option<(u16, [i32; 2])>,
+    pub(crate) town_destination: Option<[i32; 2]>,
     pub(crate) dismiss_popup: bool,
     pub(crate) cursor: Option<crate::cursor::CNRDCursor>,
     pub(crate) window_focused: bool,
@@ -225,6 +226,7 @@ impl Scene {
         self.right_pressed = false;
         self.town_pressed = false;
         self.town_click = None;
+        self.town_destination = None;
         self.set_focus(None);
         self.pressed = None;
         self.drag = None;
@@ -345,6 +347,7 @@ impl Scene {
             town_pressed: false,
             right_pressed: false,
             town_click: None,
+            town_destination: None,
             dismiss_popup: false,
             cursor: None,
             window_focused: true,

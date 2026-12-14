@@ -92,6 +92,9 @@ pub struct CNRDVirtualCharacter {
     /// 原 +264/+268 的目标与 +274/+278 的上一帧位置分别保存。
     pub target: [i32; 2],
     pub previous_position: [i32; 2],
+    /// 1091F94 仅控制本机的输入分支，远端角色始终按收包目标移动。
+    #[serde(skip)]
+    following_local_target: bool,
 }
 impl CNRDVirtualCharacter {
     /// 42973B..429793 的列表行只初始化坐标与朝向。521C80 忽略纵向值，保留构造时的朝右。
@@ -137,6 +140,7 @@ impl CNRDVirtualCharacter {
             speed_multiplier: 1.0,
             target: position,
             previous_position: position,
+            following_local_target: false,
         })
     }
     /// 原 CNRDObject +94 → 521AE0 → 449F70，对外读取经过原坐标舍入的整数位置。
@@ -153,9 +157,24 @@ impl CNRDVirtualCharacter {
             moving: self.directions != [MovementDirection::Stopped; 2],
         }
     }
-    /// 本地指令已由 CNCommandChecker 统一更新历史，城镇本入口不应用副本混乱反转。
+    /// 953EF9..953F0A 先写入本人目标，再启用后续帧的追赶分支。
+    pub fn move_to(&mut self, target: [i32; 2]) -> Result<()> {
+        self.set_target(target)?;
+        self.following_local_target = true;
+        Ok(())
+    }
+    /// 4B761E 只清除本地追赶标志，下一次方向输入仍按原帧序决定速度。
+    pub fn cancel_move_to(&mut self) {
+        self.following_local_target = false;
+    }
+    /// 4B7567、4B760F：无方向键时继续追赶，任一有效方向立即取消鼠标目标。
     pub fn update_local_input(&mut self, checker: &CNCommandChecker) -> Result<()> {
-        self.directions = movement_directions(checker, false);
+        let directions = movement_directions(checker, false);
+        if self.following_local_target && directions == [MovementDirection::Stopped; 2] {
+            return self.update_target();
+        }
+        self.cancel_move_to();
+        self.directions = directions;
         self.update_velocity()
     }
     /// 原 4B6FF0/4B1CC0 的整数截断完成后写入浮点速度；不改变正在进行的轴积分。
@@ -199,18 +218,23 @@ impl CNRDVirtualCharacter {
         }
         let directions = decode_direction(direction);
         let velocity = town_speed_values(directions, self.speed_multiplier)?;
-        self.target = std::array::from_fn(|axis| {
+        let mut target = std::array::from_fn(|axis| {
             let displacement = velocity[axis].wrapping_mul(500) / 1000;
             position[axis].wrapping_add(displacement)
         });
         if directions == [MovementDirection::Stopped; 2] {
             let current = self.position();
-            for (target, current) in self.target.iter_mut().zip(current) {
+            for (target, current) in target.iter_mut().zip(current) {
                 if target.wrapping_sub(current).wrapping_abs() < 50 {
                     *target = current;
                 }
             }
         }
+        self.set_target(target)
+    }
+    /// 4B1200：本机点击和远端预测共用目标写入及首次追赶，点击坐标无需网络外推。
+    fn set_target(&mut self, target: [i32; 2]) -> Result<()> {
+        self.target = target;
         self.update_target()
     }
     /// 原 4B1CC0：越过目标时立即校正坐标并停止该轴；其它情况逐轴朝向目标。

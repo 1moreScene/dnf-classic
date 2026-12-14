@@ -87,6 +87,7 @@ impl Scene {
             self.town_pressed = false;
             self.right_pressed = false;
             self.town_click = None;
+            self.town_destination = None;
             self.dismiss_popup = false;
             self.set_focus(None);
             self.pressed = None;
@@ -203,14 +204,22 @@ impl Scene {
         } else if std::mem::take(&mut self.right_pressed)
             && self.pressed.is_none()
             && self.control_window_drag.is_none()
-            && let Some(hit) = self.hit_record()
         {
-            if matches!(hit.action, Action::SkillSlot)
-                && let Some((slot, skill)) = self.skill_source(hit.control)
+            if let Some(hit) = self.hit_record() {
+                if matches!(hit.action, Action::SkillSlot)
+                    && let Some((slot, skill)) = self.skill_source(hit.control)
+                {
+                    self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
+                } else if matches!(hit.action, Action::Activate) {
+                    self.emit(hit.control, EventKind::RightClicked);
+                }
+            } else if !self.town_bodies.is_empty()
+                && !self.pointer_over_window()
+                && let Some(point) = self.pointer
+                && !contains(crate::game_ui::CNRDBaseInterface::CONTROL_RECT, point)
             {
-                self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
-            } else if matches!(hit.action, Action::Activate) {
-                self.emit(hit.control, EventKind::RightClicked);
+                // 953E1B 只接受右键释放时命中地图控件的坐标，角色拾取由左键单独处理。
+                self.town_destination = Some(point);
             }
         }
         if let Some(cursor) = &mut self.cursor {

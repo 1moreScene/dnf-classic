@@ -10,6 +10,10 @@
       "selector": 14,
       "target": "0x0041229A"
     },
+    "37": {
+      "selector": 177,
+      "target": "0x0041FFD5"
+    },
     "38": {
       "selector": 35,
       "target": "0x004173B2"
@@ -29,6 +33,7 @@
     "27": "0x0042991B"
   },
   "virtual_character": {
+    "0x60": "0x004083F0",
     "0x8c": "0x004B17A0",
     "0x90": "0x004B1900",
     "0x98": "0x00408480",
@@ -39,9 +44,25 @@
     "0x1a4": "0x004B9F20",
     "0x1a8": "0x004B1490",
     "0x1b4": "0x004B1170",
+    "0x1bc": "0x004B1200",
     "0x1d4": "0x004B2A10",
     "0x1d8": "0x004B3CA0",
     "0x1f0": "0x004B1CC0"
+  },
+  "move_destination": {
+    "0x00EADABC": "CLICK_MOVE",
+    "0x00EADA60": "Common/Etc/Animation/MoveDestinationMark.ani"
+  },
+  "move_destination_vtable": {
+    "0x18": "0x004A6E70",
+    "0x28": "0x004083A0",
+    "0x60": "0x004083F0",
+    "0x70": "0x00408410",
+    "0x8c": "0x004A5D00",
+    "0xa4": "0x004084B0",
+    "0xfc": "0x004A85A0",
+    "0x100": "0x004A6B90",
+    "0x194": "0x004A5C90"
   },
   "tags": {
     "0x00E99714": "[pvp practice start area]",
@@ -62,6 +83,123 @@
     "0x00440826": "Sprite/Interface/DungeonInfo/dungeoninfo.img"
   },
   "ranges": {
+    "CLICK_MOVE": [
+      {
+        "start": "0x00BCF70B",
+        "end": "0x00BCF746",
+        "sha256": "3243d6c0a002d56b95c8bcb19c8fc3483a9b8db7c21e74b1f65d1cb4030c720b"
+      },
+      {
+        "start": "0x00BCF843",
+        "end": "0x00BCF86E",
+        "sha256": "1d444aa71f83df781ec2df48b25e5ff1866eed90f3b572e960ed8d83885b97bf"
+      },
+      {
+        "start": "0x00BC9C04",
+        "end": "0x00BC9C26",
+        "sha256": "71e47c8f0c976a7a70a1594e7ce8a7babbdfc8f959550fbe49173466cade12cd"
+      },
+      {
+        "start": "0x00954CB6",
+        "end": "0x00954DAB",
+        "sha256": "237c9e8d1d691d28f02c85f63544e914ea28548b23f1e95e172b9f9732c9c18d"
+      },
+      {
+        "start": "0x00953D70",
+        "end": "0x0095400C",
+        "sha256": "94e930dba7d270a6e4cd20acf5e0f933e35394c9dfc9a057cd19eed19f020e5b"
+      },
+      {
+        "start": "0x00A4BEBE",
+        "end": "0x00A4BEEA",
+        "sha256": "be544d440d411185f658bb2c5175269a73bec4c969fed81fedf1a1edf29a5cca"
+      },
+      {
+        "start": "0x00BCF120",
+        "end": "0x00BCF136",
+        "sha256": "6babf6f6ffa44e5493fcfa018c8fa2972bc78b16007564f74a1c1dfd4c381998"
+      },
+      {
+        "start": "0x0051BEA0",
+        "end": "0x0051BF17",
+        "sha256": "2c1538531fe4a86b06a0a4afa0f88ce8ab07767e95edbc9c639fabe83beb87d6"
+      },
+      {
+        "start": "0x0048F660",
+        "end": "0x0048F715",
+        "sha256": "96c37c7a4d16dbc6a832b0446501cddf8c7d847c3f7a036b18c4f3de94e63548"
+      },
+      {
+        "start": "0x00404470",
+        "end": "0x00404494",
+        "sha256": "56a9de43e6c64f7192d1bf396b9aaba6a53f59c61e6f6cff6b2573b20494e6f0"
+      },
+      {
+        "start": "0x004B1200",
+        "end": "0x004B1249",
+        "sha256": "79bf5961dc0afdd76aa07037354056e78f076f57d54aa0d623454ab89e01e167"
+      },
+      {
+        "start": "0x004B743E",
+        "end": "0x004B7625",
+        "sha256": "1cce81bdff2ba0689706f6300283cb57b41efcc560455252b927d6c4ef6900ae"
+      },
+      {
+        "start": "0x004B2110",
+        "end": "0x004B2250",
+        "sha256": "d1c66a6d51f68023c1e5cc10fc216ac47955b77216bd39c43f00fe63c4b8b893"
+      },
+      {
+        "start": "0x00A6DC80",
+        "end": "0x00A6DCE3",
+        "sha256": "d386184f53f13ffcf7084435bfa03c5049356e24c285ddb35f4db179858c83ae"
+      },
+      {
+        "start": "0x00429810",
+        "end": "0x00429835",
+        "sha256": "c1f549d10760272ee6154444d79dd9d5c12643fa947fab6c2f3eb93fe1782adb"
+      },
+      {
+        "start": "0x004BA680",
+        "end": "0x004BA6A4",
+        "sha256": "990c22d1c5ffde492fe4a3852020fc1fab19b7dd8e57894b23b5c2bf941b1fa6"
+      },
+      {
+        "start": "0x004A1690",
+        "end": "0x004A17E8",
+        "sha256": "30b49f550f607d4ac942ddc6592b16afc43bae25b0195935894c453406febe22"
+      },
+      {
+        "start": "0x00405010",
+        "end": "0x00405065",
+        "sha256": "844c9a8d25d2e8eaa6d08ef00633fe007d1117d11e7d0ef5727053b7ca27817b"
+      },
+      {
+        "start": "0x004A7890",
+        "end": "0x004A7950",
+        "sha256": "17fc530710c21cb21baf51b5f1f40415ffd12a7c1885a1472675c6d90b93a160"
+      },
+      {
+        "start": "0x00408410",
+        "end": "0x00408432",
+        "sha256": "f6b922f0294a50fc411ea0cd2cfaf7c0c2edf1a1a5e8b9ab8fd8c1786b11d004"
+      },
+      {
+        "start": "0x004A6B90",
+        "end": "0x004A6BA8",
+        "sha256": "1134abf05d4f86c21100c603dc9d29e0f218e19d9ad2f05fca9719b13fb66c43"
+      },
+      {
+        "start": "0x0051F090",
+        "end": "0x0051F1FB",
+        "sha256": "a812fa3c02d5b104e8b9db643a0a4e860baff6fa7b44916b09de4a88d35c6b16"
+      },
+      {
+        "start": "0x004A6E70",
+        "end": "0x004A72F0",
+        "sha256": "311a92def9ad0033eac0bf5098a8709467d1b2a253c744606e0e491ded45b4c4"
+      }
+    ],
     "MAP": [
       {
         "start": "0x008EE0E0",

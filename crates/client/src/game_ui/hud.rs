@@ -49,6 +49,9 @@ pub struct CNRDBaseInterface {
     pub pending_skill_change: Option<[u8; 2]>,
 }
 impl CNRDBaseInterface {
+    /// A4BEC1..A4BEDF 的 HUD 父控件覆盖底部 64 像素，背景图的绘制原点在它上方。
+    pub(crate) const CONTROL_RECT: [i32; 4] = [0, 416, 640, 64];
+
     /// 原 A53AE6 先绘制 MainHUD 零帧，再由公共裁剪消费者绘制两个球形数值。
     pub fn build(
         &self,

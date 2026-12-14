@@ -9,6 +9,14 @@ from ui_resources import EXE_HASH
 
 # 半开字节区间用于复核版本和调用点，不将任意区间末端视为函数边界。
 RANGES = {
+    'CLICK_MOVE': [(0xBCF70B, 0xBCF746), (0xBCF843, 0xBCF86E), (0xBC9C04, 0xBC9C26),
+                   (0x954CB6, 0x954DAB), (0x953D70, 0x95400C), (0xA4BEBE, 0xA4BEEA),
+                   (0xBCF120, 0xBCF136), (0x51BEA0, 0x51BF17), (0x48F660, 0x48F715),
+                   (0x404470, 0x404494), (0x4B1200, 0x4B1249), (0x4B743E, 0x4B7625),
+                   (0x4B2110, 0x4B2250), (0xA6DC80, 0xA6DCE3), (0x429810, 0x429835),
+                   (0x4BA680, 0x4BA6A4), (0x4A1690, 0x4A17E8), (0x405010, 0x405065),
+                   (0x4A7890, 0x4A7950), (0x408410, 0x408432), (0x4A6B90, 0x4A6BA8),
+                   (0x51F090, 0x51F1FB), (0x4A6E70, 0x4A72F0)],
     'MAP': [(0x8EE0E0, 0x8EED10), (0x4910B0, 0x49162E), (0x491680, 0x491800),
             (0x43A220, 0x43A260), (0x48F660, 0x48F710), (0x48F8D0, 0x48FA60),
             (0x48FC50, 0x48FDA0), (0x610710, 0x6107D0), (0x5EF130, 0x5EF250),
@@ -69,15 +77,18 @@ def evidence():
         return dict(start=address(start), end=address(end), sha256=hashlib.sha256(body).hexdigest())
 
     commands = {}
-    for code in (15, 16, 38, 142):
+    for code in (15, 16, 37, 38, 142):
         selector = raw[offset(0x4202B8 + code - 1)]
         commands[code] = dict(selector=selector, target=address(dword(0x41FFF0 + selector * 4)))
     return dict(exe_sha256=EXE_HASH, image_base=address(base),
                 commands=commands,
                 notifications={i: address(dword(0x438438 + i * 4)) for i in (2, 3, 6, 22, 23, 24, 27)},
                 virtual_character={hex(i): address(dword(0xD0A8C4 + i)) for i in
-                                   (0x8C, 0x90, 0x98, 0x9C, 0xB8, 0xBC, 0xC8, 0x1A4, 0x1A8,
-                                    0x1B4, 0x1D4, 0x1D8, 0x1F0)},
+                                   (0x60, 0x8C, 0x90, 0x98, 0x9C, 0xB8, 0xBC, 0xC8, 0x1A4, 0x1A8,
+                                    0x1B4, 0x1BC, 0x1D4, 0x1D8, 0x1F0)},
+                move_destination={address(p): wide(p) for p in (0xEADABC, 0xEADA60)},
+                move_destination_vtable={hex(i): address(dword(0xD248F4 + i)) for i in
+                                         (0x18, 0x28, 0x60, 0x70, 0x8C, 0xA4, 0xFC, 0x100, 0x194)},
                 tags={address(p): wide(p) for p in (0xE99714, 0xE996F8, 0xE9953C, 0xE8DFF8,
                                                     0xE8DF70, 0xE8DF3C, 0xE8DF1C, 0xE8DEF4, 0xE8DEBC, 0xE8D280)},
                 images={address(p): wide(dword(p + 1)) for p in (0x440626, 0x440636, 0x4406F6, 0x440826)},

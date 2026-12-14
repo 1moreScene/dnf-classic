@@ -54,10 +54,14 @@ pub fn contains_point([left, top, width, height]: [i32; 4], [x, y]: [i32; 2]) ->
 }
 
 impl CNRDMap {
-    /// AREA_USERS 在 4296EF 调用 4A61A0，按步长三向外沿方形轮廓依次查找可通行坐标。
-    pub fn town_entry_position(&self, [x, y]: [i32; 2]) -> [i32; 2] {
-        Self::find_position([x, y], 100, |a, b| self.in_virtual_movable_area(a, b))
-            .unwrap_or([x, y])
+    /// 4296EF 入场和 953EBF 右键移动以相同参数调用 4A61A0，按虚拟移动区域修正落点。
+    pub fn town_movable_position(&self, point: [i32; 2]) -> Option<[i32; 2]> {
+        Self::find_position(point, 100, |x, y| self.in_virtual_movable_area(x, y))
+    }
+
+    /// 入场保留服务器原坐标作为搜索失败时的落点，右键移动则放弃本次请求。
+    pub fn town_entry_position(&self, point: [i32; 2]) -> [i32; 2] {
+        self.town_movable_position(point).unwrap_or(point)
     }
 
     /// 4A61A0 在方向为 -1 且步长为三时共用轮廓顺序，通行条件取决于实际对象。
