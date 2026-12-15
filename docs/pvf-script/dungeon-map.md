@@ -21,7 +21,7 @@
 | 标签 | 读取顺序 |
 | --- | --- |
 | `[monster]`、`[monster condition]` | 两份独立列表，记录共用 `0x8EF853`。先读八个整数，依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落。再读复制类型字符串 `[fixed]`、`[half]` 或 `[ratio]`，最后读怪物类型 |
-| `[monster team]` | 整数列表 |
+| `[monster team]` | 每个普通摆放行的阵营，参考服将阵营 100 纳入清房检查。附加条件行按原摆放序号加载，见[副本战斗](../resources/dungeon-battle.md) |
 | `[monster specific AI]` | 字符串开头的列表，`[normal]` 不带值，`[zone defence]` 跟一对坐标，`[roaming]` 跟计数和相应数量的坐标对，见 `0x8EED27` |
 | `[champion]` | 一个整数，与 DGN 同名标签的四个整数分别处理 |
 | `[special passive object]` | 对象列表。每个对象含编号、X、Y、Z、内容计数和相应数量的内容，见 `0x8EEE72` |
@@ -53,4 +53,4 @@
 - `map/amon/hell_amonhigh.map` 和 `map/amon/hell_amonlow.map` 在内容数量为零的特殊对象后仍写入地狱派对内容。
 - `map/mapsample.map` 含样例选择词 `or`，`sample/mapsample.map` 有反引号词法错误。
 
-登记检验只覆盖声明解析。洛兰另有逐图核对 TIL、场景 ANI、怪物声明和通道的自动化测试。
+登记检验只覆盖声明解析。[普通地下城场景检查](../resources/dungeon-maps.md)另外验证迷宫、首图和相邻通道。洛兰另有逐图核对 TIL、场景 ANI、怪物声明和通道的自动化测试。

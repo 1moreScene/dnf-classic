@@ -11,8 +11,8 @@
 | 标签 | 参数 |
 | --- | --- |
 | `[name]` | 一个文本或字符串表引用 |
-| `[entering title]` | 一个 ANI 相对路径 |
-| `[cutscene image]` | 一个 IMG 路径、一个整数帧号 |
+| `[entering title]` | 相对于当前 TWN 目录的 ANI 路径。标题原点放在 (320, 240) |
+| `[cutscene image]` | 相对于 `sprite/` 的 IMG 路径和一个整数帧号。城镇下的 MAP 共用这份[入城过场](../resources/town-areas.md#入城过场)声明 |
 | `[dungeon what must be cleared]` | 一个整数 |
 | `[area]` … `[/area]` | 区域编号、MAP 路径、可选的反引号 `[minimap rect]`/`[/minimap rect]` 及四整数矩形、区域类型、后续整数参数 |
 

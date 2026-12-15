@@ -9,6 +9,7 @@ import unittest
 from contextlib import closing
 
 import test_characters as characters
+from test_town_presence import enter_street
 from reference_npk import filename_key, read_index, sha256
 from reference_physics_exe import OriginalPhysics
 from test_characters import ROOT, CLIENT
@@ -55,7 +56,8 @@ class Review(unittest.TestCase):
         wait = dict(type='wait_server')
         events = [wait, dict(type='key', key='Enter'), wait]
         path = [('Right', 3420), ('Right', 2860)] if to_map else [('Left', 3460)]
-        for direction, ms in [('Down', 630), ('Down', 600)] + path:
+        events += enter_street()
+        for direction, ms in [('Down', 600)] + path:
             key = 'Arrow' + direction
             events.extend([dict(type='key_state', key=key, down=True), tick(ms),
                            dict(type='key_state', key=key, down=False), wait])
@@ -66,7 +68,8 @@ class Review(unittest.TestCase):
         click = dict(type='click', control='worldmap-dungeon-1')
         result, _ = self.ui(self.route(True) + [
             click, tick(1099), checkpoint('early'), tick(1), checkpoint('ready'),
-            tick(80), click, click, checkpoint('selected'), dict(type='key', key='Escape')])
+            # 再次点击已选项会提交进图请求，取消音效需要在提交之前检查。
+            tick(80), click, checkpoint('selected'), dict(type='key', key='Escape')])
         points = result['checkpoints']
         self.assertEqual(points['early']['worldmap']['selected'], 0)
         self.assertNotIn('MOUSE_OVER', sounds(points['early']))

@@ -94,7 +94,7 @@ class SessionStatus(unittest.TestCase):
         events=[dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entry'),
                 dict(type='key_state',key='ArrowRight',down=True),dict(type='tick',milliseconds=100),dict(type='key_state',key='ArrowRight',down=False),
                 dict(type='wait_status',tag='[physical attack]',value=345,level=5),dict(type='key',key='M'),dict(type='checkpoint',name='updated'),
-                dict(type='key',key='M'),dict(type='key',key='M'),dict(type='checkpoint',name='reopened'),dict(type='key',key='Escape'),dict(type='key',key='Escape'),
+                dict(type='key',key='M'),dict(type='key',key='M'),dict(type='checkpoint',name='reopened'),dict(type='key',key='Escape'),dict(type='key',key='Escape'), dict(type='click', control='system:character'),
                 dict(type='wait_server'),dict(type='checkpoint',name='returned'),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='reentered')]
         original=self.address
         with updates_after_movement(original) as (proxy,sent):

@@ -146,6 +146,19 @@ pub struct DungeonMap {
 }
 
 impl DungeonMap {
+    /// DungeonAndTowerPackets 只把敌方阵营纳入房间和领主存活表。
+    pub fn hostile(&self, index: u8) -> bool {
+        self.monster_team
+            .get(usize::from(index))
+            .is_none_or(|&team| team == 100)
+    }
+    /// 当前普通候选在常规行后声明条件行。通知 29 的序号包含未被本次抽中的条件行。
+    pub fn placement(&self, index: u8) -> Option<&Monster> {
+        self.monsters
+            .iter()
+            .chain(&self.monster_condition)
+            .nth(usize::from(index))
+    }
     /// 8EE3D9 起读取房间归属、出入口、生成记录和特殊模式参数。
     pub(super) fn read(&mut self, tag: &str, r: &mut Reader) -> Result<()> {
         match tag {

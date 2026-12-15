@@ -39,6 +39,7 @@ impl GameMetrics {
         font: &mut Font,
         canvas: &mut Canvas,
         ping: Option<Duration>,
+        title_height: i32,
     ) -> Result<()> {
         // 只在显示时四舍五入到整数毫秒，保留实测零毫秒和未连接的区别。
         let ping_ms = ping.map(|value| (value.as_micros() + 500) / 1000);
@@ -60,7 +61,7 @@ impl GameMetrics {
             line_limit: 1,
             rgba: [255; 4],
         };
-        let mut y = i32::from(MARGIN);
+        let mut y = title_height + i32::from(MARGIN);
         for line in self.text.lines() {
             font.draw(canvas, line, 0, y, style)?;
             y += font.height + 2;

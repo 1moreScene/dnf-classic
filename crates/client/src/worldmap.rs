@@ -264,9 +264,9 @@ impl Selection {
     pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         let dungeon = self.dungeons.get(self.selected?)?;
         let id = u16::try_from(dungeon.id).ok()?;
-        (id == dnf_game::dungeon::LORIEN
-            && dungeon.minimum_required_level <= i32::from(self.level)
-            && dungeon.required_item.is_none())
+        (dungeon.normal_entry
+            && self.map.dungeons.contains(&[dungeon.id, -1])
+            && dungeon.minimum_required_level <= i32::from(self.level))
         .then_some(dnf_protocol::dungeon::SelectDungeon {
             dungeon_index: id,
             dungeon_difficulty: 0,

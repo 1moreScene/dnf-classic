@@ -254,6 +254,30 @@ pub struct DungeonScript {
 }
 
 impl DungeonScript {
+    /// 普通难度入口只接受具备独立迷宫、无需材料和特殊玩法的 DGN。任务迷宫由各自的任务条件控制。
+    pub fn normal_entry(&self) -> bool {
+        self.required_item.is_none()
+            && self.tower_maps.is_empty()
+            && self.pathgate_object.is_some()
+            && self.cutscene_image.is_some()
+            && self
+                .mazes
+                .iter()
+                .any(|maze| maze.quest_connection.is_none())
+            && !self.parameters.iter().any(|(tag, _)| {
+                matches!(
+                    tag.as_str(),
+                    "[dungeon type]"
+                        | "[ancient dungeon]"
+                        | "[dimension dungeon]"
+                        | "[powerwar dungeon]"
+                        | "[necessary party]"
+                        | "[join cost gold]"
+                        | "[warroom map index]"
+                )
+            })
+    }
+
     /// 地下城编号只通过 dungeon.lst 解析，不根据名称或路径推断。
     pub fn load(archive: &Archive, id: u32) -> Result<Self> {
         let list = "dungeon/dungeon.lst";

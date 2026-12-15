@@ -5,6 +5,8 @@
 *.pvf binary
 *.img binary
 /references/Citris60-Server/** -text
+# 评级表来自同版参考服，保留原始换行，确保嵌入构建的文件与证据摘要一致。
+/config/rank_system.etc -text whitespace=cr-at-eol
 
 # 正式证据保留原 PVF 文本与反汇编列对齐，行尾空格属于可复核输出。
 /docs/pvf-script/evidence/*-exe.txt whitespace=-blank-at-eol

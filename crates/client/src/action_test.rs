@@ -13,10 +13,6 @@ use dnf_game::{
     jobs::player::PlayerCharacter,
 };
 use dnf_protocol::Character;
-use dnf_pvf::{
-    town::Layer,
-    ui::{Control, Parameters},
-};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -223,18 +219,12 @@ impl ActionTest {
             })?;
         if let Some(hit) = &self.hit {
             for (i, impact) in hit.impacts.iter().enumerate() {
-                let screen = self.world.screen_position(impact.position, Layer::Normal);
-                let id = scene.add_control(
-                    Control::new(
-                        format!("action-test-hit-{i}"),
-                        screen,
-                        Parameters::Animation {
-                            path: impact.path.clone(),
-                        },
-                    )?,
+                impact.draw(
+                    &mut scene,
                     assets,
+                    &self.world,
+                    format!("action-test-hit-{i}"),
                 )?;
-                scene.sync_game_animation(id, &impact.animation, impact.mirrored, 1.)?;
             }
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);

@@ -1,4 +1,5 @@
 //! 公共城镇场景加载和绘制；房间使用 TWN → MAP → TIL/ANI，不在页面中拼接专用背景。
+mod cutscene;
 mod effects;
 pub(crate) mod presence;
 use crate::{assets::Assets, font::Font, layout, scene::Scene};
@@ -7,7 +8,7 @@ use dnf_game::{
     character::input::CharacterInputBindings,
     character::movement::MovementDirection,
     command::CNCommandChecker,
-    input::{BindingInputContext, keyboard_index},
+    input::BindingInputContext,
     virtual_character::{CNRDVirtualCharacter, TownMotionState, encode_direction},
     world::CNRDMap,
 };
@@ -60,6 +61,10 @@ impl TownBody {
 #[derive(Serialize)]
 pub struct TownScene {
     pub entry: AreaState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cutscene: Option<cutscene::TownCutscene>,
+    #[serde(skip)]
+    entered_town: bool,
     #[serde(flatten)]
     pub world: MapScene,
     #[serde(skip)]
@@ -203,7 +208,15 @@ impl TownScene {
     }
     /// 登录和 AREA_USERS 确认后的过门共用实例安装，网络坐标与通行修正后的角色坐标分开。
     pub fn enter(assets: &mut Assets, entry: AreaState) -> Result<Self> {
-        let town = Town::load(&assets.pvf, entry.town)?;
+        Self::install_area(assets, entry, None)
+    }
+    /// B213C0 保存原区域，首次安装和已经确认的区域变更共用目标 TWN。
+    fn install_area(
+        assets: &mut Assets,
+        entry: AreaState,
+        previous: Option<&Self>,
+    ) -> Result<Self> {
+        let (path, town) = Town::load_with_path(&assets.pvf, entry.town)?;
         let area = town.area(entry.area)?;
         let (map_path, map) = Map::load(&assets.pvf, area)?;
         let world = MapScene::load(assets, map_path, map, Vec::new(), None)?;
@@ -212,6 +225,14 @@ impl TownScene {
         let position = collision_map.town_entry_position(entry.position.map(i32::from));
         let last_gate = dnf_game::town::gate_at(map, position);
         let mut result = Self {
+            entered_town: previous.is_some_and(|old| old.entered_town),
+            cutscene: cutscene::TownCutscene::on_entry(
+                previous,
+                entry.town,
+                area.is_gate(),
+                &path,
+                &town,
+            )?,
             // 原运动记录构造 5237C0 与重置 5225C0 将 +34 初始朝向设为 1（右）。
             player: CNRDVirtualCharacter::entered(position, MovementDirection::Right)?,
             destination_mark: None,
@@ -227,9 +248,19 @@ impl TownScene {
             party: None,
             identities: BTreeMap::new(),
             private: area.is_gate(),
-            checker: CNCommandChecker::from_key_index(&assets.pvf.read("skill/rdarkeyindex.dat")?)?,
-            input_devices: BindingInputContext::default(),
-            input_bindings: CharacterInputBindings::fixed(),
+            // 按键历史属于角色会话。保留相反方向的按下顺序，不能在新地图按键号重新排序。
+            checker: match previous {
+                Some(old) => old.checker.clone(),
+                None => {
+                    CNCommandChecker::from_key_index(&assets.pvf.read("skill/rdarkeyindex.dat")?)?
+                }
+            },
+            input_devices: previous
+                .map(|old| old.input_devices.clone())
+                .unwrap_or_default(),
+            input_bindings: previous.map_or_else(CharacterInputBindings::fixed, |old| {
+                old.input_bindings.clone()
+            }),
             appearances: None,
             last_tick_ms: 0,
             sent_position: None,
@@ -250,11 +281,10 @@ impl TownScene {
     }
     /// 地图切换时沿用角色装备和物理按键状态，动作实例与门记录由新区域重新建立。
     pub fn change_area(&mut self, assets: &mut Assets, entry: AreaState) -> Result<()> {
-        let mut new = Self::enter(assets, entry)?;
+        let mut new = Self::install_area(assets, entry, Some(self))?;
         new.party = self.party;
         new.local_level = self.local_level;
         new.appearances = self.appearances.take();
-        new.input_devices = std::mem::take(&mut self.input_devices);
         new.player.speed_multiplier = self.player.speed_multiplier;
         new.player.facing = self.player.facing;
         new.motion.facing = self.player.facing;
@@ -270,9 +300,23 @@ impl TownScene {
         self.appearances = Some(presence::load_motions(assets, character)?);
         Ok(())
     }
+    /// 角色移动读取同一账号设置中的四个方向，换键时清掉旧扫描码。
+    pub(crate) fn apply_keys(&mut self, map: &dnf_protocol::options::KeyMap) {
+        self.clear_input();
+        self.input_bindings = CharacterInputBindings::configured(map, false);
+    }
     /// 平台提交物理方向键；原扫描码表、设备绑定、历史和相反方向选择由公共输入层消费。
     pub fn key_state(&mut self, key: &str, down: bool) -> bool {
-        let Some(index) = keyboard_index(key).filter(|index| (0..=3).contains(index)) else {
+        let Some(index) = dnf_game::input::keyboard_setting(key)
+            .map(i32::from)
+            .filter(|index| {
+                self.input_bindings
+                    .keys
+                    .values()
+                    .take(4)
+                    .any(|binding| binding.key == *index)
+            })
+        else {
             return false;
         };
         self.input_devices.primary.set_key(index, down);
@@ -329,8 +373,41 @@ impl TownScene {
         Ok(changed || mark.finished)
     }
 
+    /// 使用连续的会话时钟读取方向，地图和动画时钟可以在过门时归零。
+    fn sample_movement(&mut self, session_ms: u64, accepts_input: bool) -> Result<()> {
+        let held = self.input_bindings.pressed_keys(&self.input_devices);
+        let empty = BTreeSet::new();
+        self.checker.update(
+            session_ms as i32,
+            if accepts_input { &held } else { &empty },
+        )?;
+        self.input_devices.primary.finish_frame();
+        if !accepts_input {
+            self.player.cancel_move_to();
+        }
+        self.player.update_local_input(&self.checker)
+    }
+
+    /// 只根据仍然按住的方向初始化新区域的速度和动作，位置使用新门的落点。
+    pub(crate) fn resume_movement(
+        &mut self,
+        now_ms: u64,
+        session_ms: u64,
+        accepts_input: bool,
+    ) -> Result<()> {
+        self.last_tick_ms = now_ms;
+        self.sample_movement(session_ms, accepts_input)?;
+        self.motion = self.player.motion_state();
+        Ok(())
+    }
+
     /// 原对象帧序：旧速度物理积分、既有方向选择朝向/动作、新输入更新速度、保存上一帧坐标。
-    pub fn advance_player(&mut self, now_ms: u64, accepts_input: bool) -> Result<bool> {
+    pub fn advance_player(
+        &mut self,
+        now_ms: u64,
+        session_ms: u64,
+        accepts_input: bool,
+    ) -> Result<bool> {
         let elapsed = now_ms
             .checked_sub(self.last_tick_ms)
             .context("town clock moved backwards")?;
@@ -338,15 +415,7 @@ impl TownScene {
         self.player
             .advance_physics(i32::try_from(elapsed)?, Some(&self.world.collision_map))?;
         self.motion = self.player.motion_state();
-        let held = self.input_bindings.pressed_keys(&self.input_devices);
-        let empty = BTreeSet::new();
-        self.checker
-            .update(now_ms as i32, if accepts_input { &held } else { &empty })?;
-        self.input_devices.primary.finish_frame();
-        if !accepts_input {
-            self.player.cancel_move_to();
-        }
-        self.player.update_local_input(&self.checker)?;
+        self.sample_movement(session_ms, accepts_input)?;
         self.player.finish_tick();
         self.last_tick_ms = now_ms;
         self.world.follow_world(self.player.position());
@@ -761,7 +830,20 @@ impl TownScene {
         effects.draw(scene, assets, &prefix, position, false)?;
         // 4B5653、4B5713、4B5724：整组居中，等级和姓名相隔 3，顶部位于脚底减身高再减 24。
         let level = format!("Lv.{}", character.level);
-        let level_width = font.width(&level)?;
+        // 4B58CC、56D680：第二种昵称类型显示决斗等级图，普通角色的帧号取当前段位。
+        let rank = if assets.show_rank {
+            Some(assets.sprite(
+                "interface/pvp_ranksmall.img",
+                i32::from(character.pvp_grade),
+            )?)
+        } else {
+            None
+        };
+        let level_width = if let Some(rank) = &rank {
+            rank.width as i32 + rank.trim[0]
+        } else {
+            font.width(&level)?
+        };
         let width = level_width + 3 + font.width(&character.name)?;
         let start = [position[0] - width / 2, position[1] - height - 24];
         // 440150 仅在游戏模式 7 返回真；普通城镇走 4B5600，开启共享字形缓存描边。
@@ -778,15 +860,36 @@ impl TownScene {
                 [255; 4]
             },
         };
-        layout::styled_text(
-            scene,
-            assets,
-            font,
-            &format!("{prefix}-level"),
-            &level,
-            start,
-            style,
-        )?;
+        if rank.is_some() {
+            // 4B5BF4 与 4B5D84 共用基准，段位比姓名上移三像素。
+            let pos = [start[0], start[1] - 3];
+            layout::additive_image(
+                scene,
+                assets,
+                &format!("{prefix}-rank-glow"),
+                "interface/pvp_ranksmallglow.img",
+                i32::from(character.pvp_grade),
+                pos,
+            )?;
+            layout::image(
+                scene,
+                assets,
+                &format!("{prefix}-rank"),
+                "interface/pvp_ranksmall.img",
+                i32::from(character.pvp_grade),
+                pos,
+            )?;
+        } else {
+            layout::styled_text(
+                scene,
+                assets,
+                font,
+                &format!("{prefix}-level"),
+                &level,
+                start,
+                style,
+            )?;
+        }
         layout::styled_text(
             scene,
             assets,

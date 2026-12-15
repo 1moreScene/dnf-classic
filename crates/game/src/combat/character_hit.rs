@@ -104,6 +104,29 @@ struct Pair<'a> {
     damage: Option<DamageCalculationResult>,
     callbacks: Vec<HitCallback>,
 }
+/// 679B69、4AA706 只由发射者判断贯穿。角色和怪物目标共用此时点及抽样顺序。
+pub(crate) fn passive_attacker_hit(
+    source: &mut CharacterRuntime,
+    object: &crate::passive_object::PassiveObject,
+    stuck: bool,
+    resistance: impl FnOnce() -> Result<i32>,
+) -> Result<bool> {
+    // 679B69..679B92，成功回调先于控制端贯穿门，使用无坐标的 4498C0。
+    if !stuck && let Some(tag) = &object.success_sound {
+        source
+            .resources
+            .outputs
+            .push(crate::character::runtime_resources::ActionOutput::GlobalSound(tag.clone()));
+    }
+    if !source.controlling || object.piercing_power.is_none() {
+        return Ok(false);
+    }
+    let resistance = resistance()?;
+    let random = &source.damage.random;
+    Ok(object.stops_on_hit(resistance, || {
+        next_time_random(None, &mut random.borrow_mut(), &mut source.damage.clock)
+    }))
+}
 impl Pair<'_> {
     /// 对象的 ATK 和角色收招后的当前 ATK 分别保存。
     fn attack(&self) -> &crate::attack::AttackInfo {
@@ -118,26 +141,13 @@ impl Pair<'_> {
             let duration = self.attack().hit_integer;
             return self.attacker.runtime_mut().pause_for_hit(duration);
         };
-        let source = self.attacker.runtime_mut();
-        // 679B69..679B92，成功回调先于控制端贯穿门，使用无坐标的 4498C0。
-        if !stuck && let Some(tag) = &object.success_sound {
-            source
-                .resources
-                .outputs
-                .push(crate::character::runtime_resources::ActionOutput::GlobalSound(tag.clone()));
-        }
-        if !source.controlling || object.piercing_power.is_none() {
-            return Ok(());
-        }
-        let resistance = self
-            .target
-            .runtime()
-            .attributes
-            .integer("[piercing resistance]")?;
-        let random = &source.damage.random;
-        self.stop_object = object.stops_on_hit(resistance, || {
-            next_time_random(None, &mut random.borrow_mut(), &mut source.damage.clock)
-        });
+        self.stop_object =
+            passive_attacker_hit(self.attacker.runtime_mut(), object, stuck, || {
+                self.target
+                    .runtime()
+                    .attributes
+                    .integer("[piercing resistance]")
+            })?;
         Ok(())
     }
     /// 目标主回调在所有前置通知后求值，不缓存入口前的防御、HP 或主体帧。
@@ -332,48 +342,12 @@ impl HitReceiveEnvironment for Pair<'_> {
         ensure!(target == 2, "initial hit target mismatch");
         Ok(self.target.runtime().queue.object_flags & 0x11 == 0x11)
     }
-    /// 当前初始对象没有注册命中附加效果，保留真实效果容器调用边界。
-    fn target_hit_effects(
-        &mut self,
-        _target: u32,
-        _attacker: u32,
-        _contact: &mut CollisionBox,
-        _stuck: bool,
-    ) -> Result<()> {
-        Ok(())
-    }
     /// 普通攻击本体的角色归属为同一角色。
     fn attacker_character(&mut self, attacker: u32) -> Result<Option<u32>> {
         Ok(Some(attacker))
     }
-    /// 初始角色的攻击效果集合为空，不在这里补造装备效果。
-    fn character_hit_effects(
-        &mut self,
-        _character: u32,
-        _attacker: u32,
-        _target: u32,
-        _contact: &mut CollisionBox,
-        _stuck: bool,
-    ) -> Result<()> {
-        Ok(())
-    }
-    /// 无额外职业命中完成消费者，外层仍按原次序调用。
-    fn character_hit_finished(
-        &mut self,
-        _character: u32,
-        _attacker: u32,
-        _target: u32,
-        _contact: &mut CollisionBox,
-        _stuck: bool,
-    ) -> Result<()> {
-        Ok(())
-    }
-    /// 初始本体未安装临时攻击修正，实际装备/效果机制接入时由其所有者复位。
-    fn clear_attack_modifiers(&mut self, _character: u32) -> Result<()> {
-        Ok(())
-    }
 }
-struct InitialEnvironment;
+pub(crate) struct InitialEnvironment;
 impl DamageEnvironment for InitialEnvironment {
     /// 原 44ABC0 对无模式规则的普通上下文返回一。
     fn source_scaling(&mut self, _category: usize) -> f64 {

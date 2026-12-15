@@ -51,7 +51,15 @@ impl HitDirectionContext {
     }
     /// 原背击仅在武器伤害应用、正基础伤害或正绝对伤害至少一个成立时比较方向；加成列不替代。
     pub fn is_back_attack(self, attack: &AttackInfo, target_facing: MovementDirection) -> bool {
+        Self::back_attack(attack, self.direction(), target_facing)
+    }
+    /// 4F9880 在命中方向已由角色或被动对象解析时复用同一判据。
+    pub fn back_attack(
+        attack: &AttackInfo,
+        direction: MovementDirection,
+        target_facing: MovementDirection,
+    ) -> bool {
         (attack.weapon_damage_apply || attack.damage > 0.0 || attack.absolute_damage > 0)
-            && self.direction() != target_facing
+            && direction != target_facing
     }
 }

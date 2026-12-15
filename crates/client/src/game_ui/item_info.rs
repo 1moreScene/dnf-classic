@@ -2,11 +2,7 @@
 mod content;
 mod drag;
 mod icon;
-use super::{
-    GameUi, PlayerStatus,
-    info::{DETAIL_KEY, InfoPage},
-    quickslot::SIZE,
-};
+use super::{GameUi, PlayerStatus, info::InfoPage, quickslot::SIZE};
 use crate::{
     assets::Assets,
     canvas::Canvas,
@@ -85,8 +81,13 @@ pub(crate) struct CNRDItemInfoWindow {
 impl GameUi {
     /// 33 和 42 共用说明键，两个窗口都要看到释放沿。
     pub(crate) fn info_key(&self, key: &str, down: bool) -> bool {
+        let Some(key) =
+            super::options::index(key).and_then(|k| self.options.current.keys.action(k))
+        else {
+            return false;
+        };
         let skill = self.skill_info.borrow_mut().key_state(key, down);
-        if key != DETAIL_KEY {
+        if key != 18 {
             return skill;
         }
         let mut window = self.item_info.borrow_mut();

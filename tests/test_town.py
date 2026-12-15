@@ -287,7 +287,7 @@ class TownNetwork(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             with db:db.execute('UPDATE characters SET level=5 WHERE name=?',('房间测试',))
         reference=TownReference();times=reference.rest_times()
-        events=[dict(type='wait_server'),dict(type='key',key='ArrowRight'),dict(type='tick',milliseconds=times[1]),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entered'),dict(type='tick',milliseconds=times[2]),dict(type='key',key='Escape'),dict(type='wait_server'),dict(type='checkpoint',name='returned'),dict(type='key',key='Enter'),dict(type='wait_server')]
+        events=[dict(type='wait_server'),dict(type='key',key='ArrowRight'),dict(type='tick',milliseconds=times[1]),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entered'),dict(type='tick',milliseconds=times[2]),dict(type='key',key='Escape'), dict(type='click', control='system:character'),dict(type='wait_server'),dict(type='checkpoint',name='returned'),dict(type='key',key='Enter'),dict(type='wait_server')]
         report,output=self.ui(events,'town-entry')
         self.assertEqual(report['checkpoints']['entered']['flow']['page'],'town')
         self.assertEqual(report['checkpoints']['returned']['flow']['page'],'select')

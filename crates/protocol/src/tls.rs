@@ -32,7 +32,7 @@ pub fn development_dir() -> PathBuf {
 pub struct RelayAccess {
     name: ServerName<'static>,
     roots: RootCertStore,
-    ticket: Ticket,
+    pub(crate) ticket: Ticket,
 }
 
 /// 只信任显式配置的证书或回环开发证书，TLS 1.3 校验原始主机名或 IP。

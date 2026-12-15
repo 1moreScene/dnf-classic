@@ -13,28 +13,45 @@ impl AttackerDamageProperties {
         level: i8,
     ) -> Result<Self> {
         let [strength, intelligence, _, _] = attributes.primary_stats()?;
-        Ok(Self {
+        let mut result = Self::base(
+            flags,
+            level,
+            [strength, intelligence],
+            attributes
+                .weapon_attack
+                .map(|value| value.integer().max(-1500) as f32),
+        );
+        result.critical_hit = attributes.critical_hit;
+        result.armor_ignore_attack = attributes.armor_ignore_attack;
+        Ok(result)
+    }
+    /// 角色与怪物都先安装来源、等级、四维和装备攻击，再由各自资料补齐附加项。
+    pub(crate) fn base(
+        flags: u32,
+        level: i8,
+        [strength, intelligence]: [i32; 2],
+        weapon_attack: [f32; 2],
+    ) -> Self {
+        Self {
             object_flags: flags,
             attribute_source_flags: flags,
             level,
-            weapon_attack: attributes
-                .weapon_attack
-                .map(|value| value.integer().max(-1500) as f32),
+            weapon_attack,
             attack_bonus_percent: [0.; 2],
             strength: strength as f32,
             intelligence: intelligence as f32,
             appendage_damage_addition: 0.,
-            critical_hit: attributes.critical_hit,
+            critical_hit: [0.; 2],
             back_critical_hit: [0.; 2],
             passive_critical_hit: 0.,
-            armor_ignore_attack: attributes.armor_ignore_attack,
+            armor_ignore_attack: [0; 2],
             damage_multiplier: 1.,
             critical_damage_multiplier: 1.,
             attribute_damage_multiplier: 1.,
             final_damage_multiplier: 1.,
             final_damage_bonus_percent: 0.,
             final_damage_addition: 0.,
-        })
+        }
     }
 }
 impl DefenderDamageProperties {
@@ -63,30 +80,47 @@ impl DefenderDamageProperties {
         level: i8,
     ) -> Result<Self> {
         let [_, _, vitality, spirit] = attributes.primary_stats()?;
-        Ok(Self {
+        let mut result = Self::base(
+            flags,
+            level,
+            [vitality, spirit],
+            attributes.equipment_defense.map(|v| v.integer().max(-1500)),
+        );
+        result.elemental_resistance = [
+            attributes.integer("[fire resistance]")?,
+            attributes.integer("[water resistance]")?,
+            attributes.integer("[dark resistance]")?,
+            attributes.integer("[light resistance]")?,
+        ];
+        result.defense_bonus_percent = attributes.defense_bonus_percent;
+        result.flat_reduction = attributes.flat_reduction;
+        result.armor_ignore_defense = attributes.armor_ignore_defense;
+        Ok(result)
+    }
+    /// 基础防御只消费防御方自身数值，不能从攻击角色借用装备或抗性。
+    pub(crate) fn base(
+        flags: u32,
+        level: i8,
+        [vitality, spirit]: [i32; 2],
+        defense: [i32; 2],
+    ) -> Self {
+        Self {
             object_flags: flags,
             attribute_source_flags: flags,
             level,
-            elemental_resistance: [
-                attributes.integer("[fire resistance]")?,
-                attributes.integer("[water resistance]")?,
-                attributes.integer("[dark resistance]")?,
-                attributes.integer("[light resistance]")?,
-            ],
+            elemental_resistance: [0; 4],
             elemental_resistance_multiplier: 1.,
-            defense: attributes
-                .equipment_defense
-                .map(|value| value.integer().max(-1500)),
-            defense_bonus_percent: attributes.defense_bonus_percent,
-            flat_reduction: attributes.flat_reduction,
+            defense,
+            defense_bonus_percent: [0; 2],
+            flat_reduction: [0.; 2],
             vitality: vitality as f32,
             spirit: spirit as f32,
-            armor_ignore_defense: attributes.armor_ignore_defense,
+            armor_ignore_defense: [0; 2],
             additional_armor_ignore_defense: [0; 2],
             critical_resistance: 0.,
             normal_appendage_multipliers: [1.; 23],
             critical_appendage_multipliers: [1.; 23],
-        })
+        }
     }
 }
 impl DamageEvent {

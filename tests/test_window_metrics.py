@@ -45,7 +45,7 @@ class WindowMetrics(unittest.TestCase):
         self.assertEqual(peer.create('帧率测试')[0], b'\x01')
         peer.close()
         wait = dict(type='wait_server')
-        frames, image = self.capture('town', frames=800, events=[
+        frames, image = self.capture('town', frames=2400, events=[
             wait, dict(type='key', key='Enter'), wait, dict(type='pointer', x=590, y=10)])
         times = [frame['elapsed_wall_ns'] for frame in frames]
         checks = []
@@ -69,7 +69,7 @@ class WindowMetrics(unittest.TestCase):
         self.assertNotIn('--', frames[-1]['overlay'])
         width, height, rows = png(image)
         self.assertEqual((width, height), (640, 480))
-        for y in (10, 24):
+        for y in (49, 63):
             white = [x for row in rows[y:y+14] for x in range(width - 90, width)
                      if row[3*x:3*x+3] == b'\xff' * 3]
             self.assertGreater(len(white), 50)
@@ -85,6 +85,14 @@ class WindowMetrics(unittest.TestCase):
         preview, _ = self.capture('preview')
         self.assertNotIn('overlay', preview[0])
 
+    def test_native_focus_pixels(self):
+        """独立桌面上核对激活、失焦和恢复时的真实 HWND 像素，不能用游戏内部截图替代。"""
+        import sys
+        result = subprocess.run([sys.executable, '-X', 'utf8', 'tests/window_activation.py', str(characters.CLIENT)],
+                                cwd=characters.ROOT, env=dict(os.environ, DNF_CONFIG_DIR=str(self.root)),
+                                capture_output=True, timeout=55)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
+
     def test_present_damage_resize_and_restore(self):
         """仅改变本次测试窗口，逐帧验证区域提交在缩放、系统失效及最小化恢复后覆盖完整物理图像。"""
         import ctypes
@@ -95,6 +103,8 @@ class WindowMetrics(unittest.TestCase):
         callback=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
         user.EnumWindows.argtypes=[callback,wintypes.LPARAM]
         user.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+        user.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
+        user.GetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int]
         user.GetWindowRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
         user.GetClientRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
         user.SetWindowPos.argtypes=[wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
@@ -132,6 +142,31 @@ class WindowMetrics(unittest.TestCase):
             self.assertTrue(user.GetClientRect(handle,ctypes.byref(client)))
             self.assertTrue(user.GetWindowRect(handle,ctypes.byref(outer)))
             border=[outer.right-outer.left-client.right,outer.bottom-outer.top-client.bottom]
+            # GWL_STYLE 的 WS_CAPTION 位和客户区外边框都应消失。
+            self.assertEqual(border,[0,0])
+            self.assertEqual(user.GetWindowLongW(handle,-16)&0x80cf0000,0x80000000)
+            # 定向投递给本次隐藏的 HWND，不操作桌面指针。原点、按下、位移和松开分帧进行。
+            def mouse(message, button, x, y):
+                """按 Windows 消息格式传递物理客户区坐标。"""
+                self.assertTrue(user.PostMessageW(handle, message, button, x | (y << 16)))
+                if message != 0x200 or button:
+                    time.sleep(.06)
+
+            def origin():
+                """只读测试窗口的位置。"""
+                rect = wintypes.RECT()
+                self.assertTrue(user.GetWindowRect(handle,ctypes.byref(rect)))
+                return rect.left, rect.top
+
+            time.sleep(.15)
+            initial = origin()
+            for y in (23, 22):
+                mouse(0x200, 0, 320, y)
+                mouse(0x201, 1, 320, y)
+                mouse(0x200, 1, 352, y+16)
+                mouse(0x202, 0, 320, y)
+                mouse(0x200, 0, 400, y+16)
+                self.assertEqual(origin(), initial if y==23 else (initial[0]+32,initial[1]+16))
             for width,height in [(800,600),(1280,960),(640,480)]:
                 self.assertIsNone(process.poll())
                 self.assertTrue(user.SetWindowPos(handle,None,0,0,width+border[0],height+border[1],0x16))

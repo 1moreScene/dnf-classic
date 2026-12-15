@@ -25,25 +25,28 @@ class EntryReview(unittest.TestCase):
     gate = party.PartyTests.gate
     clients = party.PartyTests.clients
 
-    def clients_at_gate(self):
-        """两个正式客户端在洛兰入口组队，等待双方对等连接建立。"""
-        accounts = [self.player(name, False) for name in ('折返甲', '折返乙')]
+    def clients_at_gate(self, guest_job=0, size=2, wait_guest=True):
+        """正式客户端在洛兰入口组队，等待全部对等连接建立。"""
+        accounts = [self.player('折返'+n, False, guest_job if i else 0) for i,n in enumerate('甲乙丙丁'[:size])]
         gate = party.gate_events()
-        start = gate[:-6] + [dict(type='wait_status', town_players=1)]
+        start = gate[:-6] + [dict(type='wait_status', town_players=size-1)]
         roster = dict(type='key', key=']')
         sync = dict(type='wait_server')
-        ready = dict(type='wait_status', party_size=2, connected=True)
+        ready = dict(type='wait_status', party_size=size, connected=True)
+        accept = [dict(type='wait_status', invitation=True), dict(type='click', control='party-yes'), sync]
         host = start + [roster, dict(type='click', control='party-edit'), dict(type='click', control='party-save'),
-                        sync, dict(type='wait_status', invitation=True), dict(type='click', control='party-yes'),
-                        sync, ready] + gate[-6:]
+                        sync] + accept*(size-1) + [ready] + gate[-6:]
         guest = start + [dict(type='wait_status', party_count=1), roster,
                          dict(type='click', control='party-details-1'), dict(type='click', control='party-join-1'),
-                         sync, ready]
+                         sync]
+        if wait_guest:
+            guest.append(ready)
         return accounts, host, guest
 
     def test_cancel_at_gate(self):
         """队长走到门边再取消选图，双方必须重新看见对方。"""
-        accounts, host, guest = self.clients_at_gate()
+        # 队长先确认双人连通再进门。若队员在同一次轮询中收到连通和退队，只能观察到最后的一人名册。
+        accounts, host, guest = self.clients_at_gate(wait_guest=False)
         back = [dict(type='wait_status', worldmap=False, town_players=1),
                 dict(type='checkpoint', name='back')]
         host += [dict(type='key', key='Escape')] + back
@@ -61,6 +64,45 @@ class EntryReview(unittest.TestCase):
             self.assertEqual([row['actor_id'] for row in data['details']], [data['actor_id']])
             self.assertEqual(len(checkpoint['town']['players']), 1)
 
+    def test_party_level_gate(self):
+        """二级队长不能携带一级队员进入洛兰深处，拒绝后全队仍可改选同区域的洛兰。"""
+        host = self.player('等级甲')
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=2')
+        host.send(0)
+        self.assertEqual([host.receive()[:2] for _ in range(3)], [(0, 2), (0, 37), (0, 2)])
+        guest = self.player('等级乙')
+        self.invite(host, guest)
+        self.update([host, guest], 0, bytes([0, 4]) + party.seats(0, host, guest))
+        self.gate(host)
+        self.gate(guest)
+        self.command(host, 15)
+        for p in (host, guest):
+            self.read(p, 26)
+            self.read(p, 27)
+        self.command(host, 16, struct.pack('<HBB', 2, 0, 0), bytes([0, 0x15]))
+        self.command(host, 16, struct.pack('<HBB', 1, 0, 0))
+        rooms = [(self.read(p, 28), self.read(p, 29)) for p in (host, guest)]
+        self.assertEqual(rooms[0], rooms[1])
+        self.assertEqual(rooms[0][0][:2], bytes([1, 0]))
+
+    def test_second_dungeon_party(self):
+        """两个二级角色从街道结队进入洛兰深处，检查两端实际加载的首图和开场。"""
+        accounts, host, guest = self.clients_at_gate()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=2')
+        sync = dict(type='wait_server')
+        loading = [dict(type='wait_status', room=True), dict(type='tick', milliseconds=1000),
+                   sync, dict(type='tick', milliseconds=2400), dict(type='checkpoint', name='entry')]
+        host += [dict(type='click', control='worldmap-dungeon-1'),
+                 dict(type='click', control='worldmap-start'), sync] + loading
+        guest += loading
+        for result in self.clients(accounts, [host, guest]):
+            state = result['entry']
+            self.assertEqual(state['flow']['page'], 'dungeon')
+            self.assertEqual(state['dungeon']['phase'], 'Ready')
+            self.assertEqual(state['dungeon']['map_index'], 101)
+
     def test_member_leaves_room(self):
         """队友返回选角后，城镇的保留队伍提问不能在副本中拦截 HUD。"""
         accounts, host, guest = self.clients_at_gate()
@@ -70,7 +112,7 @@ class EntryReview(unittest.TestCase):
         host += [dict(type='click', control='worldmap-start'), sync] + loading
         host += [dict(type='wait_status', party_size=1)] + drag((420, 452), (389, 416))
         host += [dict(type='checkpoint', name='alone')]
-        guest += loading + [dict(type='checkpoint', name='guest'), dict(type='key', key='Escape'), sync]
+        guest += loading + [dict(type='checkpoint', name='guest'), dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
         a, b = self.clients(accounts, [host, guest])
         self.assertEqual(a['alone']['dungeon']['others'], [])
         for checkpoint in (a['alone'], b['guest']):

@@ -1,0 +1,261 @@
+//! 离屏检验选图、普通房间和首领房间。没有生成任务记录，也不改写角色进度。
+use anyhow::{Context, Result, ensure};
+use dnf_client::{
+    assets::Assets, audio::AudioProcessor, canvas::Canvas, font::Font, town::MapScene,
+    worldmap::Selection,
+};
+use dnf_game::dungeon::{DungeonEntry, DungeonLayout, MapCatalog, Room};
+use dnf_protocol::dungeon::{
+    DungeonInfo, FinishLoading, MapCreateInfo, MapInfo, Notification, StartMap,
+};
+use dnf_pvf::{appearance::numbered_paths, character::Document};
+use serde_json::json;
+use std::{collections::BTreeSet, path::Path};
+
+/// 仅用已通过候选检查的地图编号重放，不推断怪物、物品及随机分布。
+fn create(position: [u8; 2], map_index: u16) -> StartMap {
+    StartMap {
+        position,
+        map_random_seed: Default::default(),
+        dungeon_flags: 0,
+        info: MapInfo::Create(MapCreateInfo {
+            map_index,
+            monsters: vec![],
+            items: vec![],
+            hell_enabled: 0,
+        }),
+    }
+}
+
+struct Probe {
+    audio: AudioProcessor,
+    font: Font,
+    canvas: Canvas,
+    sizes: BTreeSet<[i32; 2]>,
+    maps: MapCatalog,
+    assets: Assets,
+}
+
+impl Probe {
+    /// 验证场景的首帧、足迹和声音，复用正式客户端安装通道的路径。
+    fn draw(&mut self, room: &mut Room, first: bool) -> Result<()> {
+        let mut scene = MapScene::load_dungeon(&mut self.assets, &self.maps, room)?;
+        if first {
+            for &size in &self.sizes {
+                for uid in [1, 2, 3, 4, u16::MAX] {
+                    let [x, y] = room.spawn(uid, size)?;
+                    scene.follow([x.try_into()?, y.try_into()?]);
+                }
+            }
+        }
+        let mut view = scene.scene_with_objects(&mut self.assets, &[], |_, _, _| unreachable!())?;
+        view.render(&mut self.assets, &mut self.font, &mut self.canvas)?;
+        ensure!(
+            self.canvas
+                .pixels
+                .iter()
+                .any(|p| *p != self.canvas.pixels[0]),
+            "empty room"
+        );
+        self.audio.set_scene(&scene.map.sounds, 0)
+    }
+
+    /// 此处只测试房间通知顺序。命令 40 的角色快照和服务端校验由正式频道测试覆盖。
+    fn step(&self, entry: &mut DungeonEntry, start: StartMap) -> Result<()> {
+        let notice = Notification::StartMap(start).frame()?;
+        entry.notify(&self.assets.pvf, &self.maps, &notice)?;
+        entry.finish_loading(
+            &FinishLoading {
+                values: Default::default(),
+            }
+            .body(),
+        )?;
+        entry.notify(
+            &self.assets.pvf,
+            &self.maps,
+            &Notification::FinishLoading.frame()?,
+        )
+    }
+
+    /// 沿本格出入口逐房创建，回溯时只发送八字节复用头。每个格子最多创建一次。
+    fn visit(
+        &self,
+        entry: &mut DungeonEntry,
+        layout: &DungeonLayout,
+        seen: &mut BTreeSet<[u8; 2]>,
+    ) -> Result<()> {
+        let room = entry.room().context("missing current room")?;
+        let origin = room.start.position;
+        let original = room.map_index;
+        seen.insert(origin);
+        let cell = layout
+            .rooms
+            .iter()
+            .find(|c| c.position == origin)
+            .context("missing cell")?;
+        for &pos in &cell.exits {
+            if seen.contains(&pos) {
+                continue;
+            }
+            let next = layout
+                .rooms
+                .iter()
+                .find(|c| c.position == pos)
+                .context("missing destination")?;
+            self.step(
+                entry,
+                create(pos, *next.maps.first().context("missing MAP")?),
+            )?;
+            self.visit(entry, layout, seen)?;
+            self.step(
+                entry,
+                StartMap {
+                    position: origin,
+                    map_random_seed: Default::default(),
+                    dungeon_flags: 0,
+                    info: MapInfo::Reuse,
+                },
+            )?;
+            ensure!(
+                entry.room().is_some_and(|r| r.map_index == original),
+                "incorrect reused map"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// 按每种迷宫、首领、坐标和 MAP 组合检查通道及画面，同一 MAP 的通道可能随坐标变化。
+fn main() -> Result<()> {
+    let root = Path::new("dnf-client");
+    let mut assets = Assets::open(root)?;
+    for name in [
+        "town",
+        "town-object",
+        "town-area",
+        "town-player",
+        "game-ui",
+        "dungeon",
+    ] {
+        assets.mount(&format!("{name}-resources.json"))?;
+    }
+    let audio = AudioProcessor::open(root)?;
+    let canvas = Canvas::new(640, 480)?;
+    let font = Font::new(assets.font()?)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut sizes = BTreeSet::new();
+    for job in numbered_paths(&assets.pvf.read("character/character.lst")?)?.into_keys() {
+        sizes.insert(Document::for_job(&assets.pvf, job.try_into()?)?.1.width);
+    }
+    let mut probe = Probe {
+        assets,
+        maps,
+        sizes,
+        font,
+        canvas,
+        audio,
+    };
+    let mut records = Vec::new();
+    for world in numbered_paths(&probe.assets.pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
+        let mut selection = Selection::load(&probe.assets, world.try_into()?, u8::MAX, 0)?;
+        for index in 0..selection.dungeons.len() {
+            selection.select(index);
+            let Some(request) = selection.request() else {
+                continue;
+            };
+            let dungeon_index = request.dungeon_index;
+            let entry = DungeonEntry::select(
+                &probe.assets.pvf,
+                &selection.map,
+                selection.level,
+                request.clone(),
+            )?;
+            let script = entry.script();
+            let (image, frame) = script.cutscene_image.as_ref().context("missing cutscene")?;
+            probe.assets.sprite(image, *frame)?;
+            for (n, maze) in script.mazes.iter().enumerate() {
+                if maze.quest_connection.is_some() {
+                    continue;
+                }
+                for &[x, y] in &maze.boss_map {
+                    let info = DungeonInfo {
+                        dungeon_index,
+                        dungeon_difficulty: 0,
+                        maze_index: n.try_into()?,
+                        boss_position: [x.try_into()?, y.try_into()?],
+                        seal_door_position: Default::default(),
+                    };
+                    let layout = probe.maps.layout(script, info.clone())?;
+                    let mut replay = DungeonEntry::select(
+                        &probe.assets.pvf,
+                        &selection.map,
+                        selection.level,
+                        request.clone(),
+                    )?;
+                    replay.notify(
+                        &probe.assets.pvf,
+                        &probe.maps,
+                        &Notification::DungeonInfo(info.clone()).frame()?,
+                    )?;
+                    let (pos, ids) = layout.starts.first().context("missing start")?;
+                    probe.step(
+                        &mut replay,
+                        create(*pos, *ids.first().context("missing first MAP")?),
+                    )?;
+                    let mut seen = BTreeSet::new();
+                    probe
+                        .visit(&mut replay, &layout, &mut seen)
+                        .with_context(|| {
+                            format!("dungeon {dungeon_index} maze {n} boss {x},{y}")
+                        })?;
+                    ensure!(
+                        seen.len() == layout.rooms.len() && seen.contains(&info.boss_position),
+                        "unvisited room"
+                    );
+                    for row in &layout.rooms {
+                        for &map_index in &row.maps {
+                            let first = layout
+                                .starts
+                                .iter()
+                                .any(|(p, ids)| *p == row.position && ids.contains(&map_index));
+                            let result = (|| -> Result<()> {
+                                let start = create(row.position, map_index);
+                                if first {
+                                    let mut session = DungeonEntry::select(
+                                        &probe.assets.pvf,
+                                        &selection.map,
+                                        selection.level,
+                                        request.clone(),
+                                    )?;
+                                    for notice in [
+                                        Notification::DungeonInfo(info.clone()),
+                                        Notification::StartMap(start),
+                                    ] {
+                                        session.notify(
+                                            &probe.assets.pvf,
+                                            &probe.maps,
+                                            &notice.frame()?,
+                                        )?;
+                                    }
+                                    probe.draw(session.loading_room()?, true)
+                                } else {
+                                    let mut room = layout.room(
+                                        &probe.assets.pvf,
+                                        &probe.maps,
+                                        script,
+                                        start,
+                                    )?;
+                                    probe.draw(&mut room, false)
+                                }
+                            })();
+                            records.push(json!({"dungeon":dungeon_index,"map":map_index,"maze":n,"boss":info.boss_position,
+                                "position":row.position,"first":first,"error":result.err().map(|e|format!("{e:#}"))}));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    serde_json::to_writer(std::io::stdout(), &records)?;
+    Ok(())
+}

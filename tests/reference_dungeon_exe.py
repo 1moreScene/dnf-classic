@@ -39,10 +39,11 @@ class DungeonMachine(OriginalPhysics):
         sp = cpu.reg_read(UC_X86_REG_ESP)
         self.parts.append(bytes(cpu.mem_read(self.read_i(sp + 4), self.read_i(sp + 8))))
 
-    def run(self, start, end, edi=None):
+    def run(self, start, end, edi=None, esi=None):
         """只执行指定区间及其调用，禁止超出指令预算或提前退出。"""
         for reg, value in ((UC_X86_REG_EBP, self.bp), (UC_X86_REG_ESP, self.bp - 0x2000),
-                           (UC_X86_REG_EBX, 0), (UC_X86_REG_ESI, self.owner), (UC_X86_REG_EDI, self.table if edi is None else edi)):
+                           (UC_X86_REG_EBX, 0), (UC_X86_REG_ESI, self.owner if esi is None else esi),
+                           (UC_X86_REG_EDI, self.table if edi is None else edi)):
             self.cpu.reg_write(reg, value)
         self.cpu.emu_start(start, end, count=3000)
         assert self.cpu.reg_read(UC_X86_REG_EIP) == end
@@ -120,6 +121,35 @@ class DungeonMachine(OriginalPhysics):
             self.write_i(self.table + 0x1BC, mode)
             self.run(0xB2387E, 0xB238D3)
         assert len(self.parts[0]) == 13 and self.parts[0][0] == 1
+        return struct.unpack_from('<H', self.parts[0], 1)[0], b''.join(self.parts[1:])
+
+    def move_map(self, position, direction, actor=None):
+        """在私有映像执行换房正文构造，保留原方向表、席位遍历、浮点转换及每次写入。"""
+        self.parts = []
+        self.write_i(self.obj + 0x21C, 0)
+        self.write_i(self.table + 0x234, self.vector)
+        self.write_i(self.vector + 0x98, position[0])
+        self.write_i(self.vector + 0x9C, position[1])
+        self.write_i(0x10DC134, self.owner if actor else 0)
+        if actor:
+            self.write_i(self.owner, self.owner_table)
+            for i, n in enumerate(actor):
+                stub = self.code + 0x300 + i * 16
+                self.write_i(self.owner_table + 0x98 + i * 4, stub)
+                self.cpu.mem_write(stub, b'\xb8' + struct.pack('<I', n) + b'\xc3')
+        # 仅给定外部取值，原 490004 至 490011 自行处理低字。
+        self.write_i(0xD0128C, self.code + 0x340)
+        for addr, value in ((0xBD3C60, 0x1234), (self.code + 0x340, 11), (0x402180, 0)):
+            self.cpu.mem_write(addr, b'\xb8' + struct.pack('<I', value) + b'\xc3')
+        self.cpu.mem_write(0x404540, bytes.fromhex('c20400'))
+        self.write_i(0x108BDD8, 0)
+        base = self.vector + 0x1000
+        self.write_i(0x1087390, base)
+        for i in range(4):
+            self.cpu.mem_write(base + 0x70*i + 0x54, struct.pack('<f', 700 + i + 0.75))
+            self.cpu.mem_write(base + 0x70*i + 0x6C, struct.pack('<f', 80000 + i + 0.5))
+        self.run(0x48FF0D, 0x49022D, esi=direction)
+        assert [len(p) for p in self.parts] == [13, 1, 1, 4, 4, 2, 2, 2, 2, 2, 4, 4, 4, 4, 2]
         return struct.unpack_from('<H', self.parts[0], 1)[0], b''.join(self.parts[1:])
 
     def integer(self, address, *args):

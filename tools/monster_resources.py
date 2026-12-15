@@ -1,0 +1,164 @@
+"""收集普通地图怪物的基础动作、装备图层和投掷对象所引用的 IMG。"""
+import argparse
+import json
+import posixpath
+import re
+import subprocess
+
+from character_resources import build
+from dungeon_resources import collect_maps
+from town_area_resources import Archive, ROOT, load_sources, parse, sha
+
+
+def build_monster_hud(refresh_manifest=False):
+    """440526 的 Base.img 已随角色挂载，补入 511B47、A4C4B2、440706 的头像、分类和数字。"""
+    root = ROOT / "dnf-client"
+    images = {"sprite/monster/monsterface.img", "sprite/common/etc/category.img", "sprite/common/etc/combo.img"}
+    return build(load_sources()["client"], root, images, "dungeon-monster-hud.json",
+                 prefix="monster_hud", string_tables=["monster.txt"], refresh_manifest=refresh_manifest)
+
+
+def build_finale(refresh_manifest=False):
+    """按 4C397A 的最后一击 ANI 及 440727 的翻牌图集追踪实际依赖。"""
+    from audio_resources import build as build_audio
+    client, root = load_sources()["client"], ROOT / "dnf-client"
+    path = "common/commoneffect/animation/laststrikeforkillboss.ani"
+    data = Archive.open(root / "Script.pvf").read(path)
+    images = {"sprite/interface/newresult/reward.img"}
+    images.update("sprite/" + item["text"].lower() for item in parse(data)["image_paths"] if item["text"])
+    collect_maps(client, root, images, {path: sha(data)}, "finale", refresh_manifest)
+    build_audio(client, root, False, finale=True, refresh_manifest=refresh_manifest)
+
+
+def build_monsters(catalog, refresh_manifest=False):
+    """按 monster.lst 和 passiveobject.lst 追踪相对引用，单独组合跨原包的动画图集。"""
+    build_monster_hud(refresh_manifest)
+    build_finale(refresh_manifest)
+    root = ROOT / "dnf-client"
+    archive = Archive.open(root / "Script.pvf")
+    images, scripts, visited = set(), {}, set()
+
+    def read(path):
+        """记录脚本摘要。"""
+        data = archive.read(path)
+        scripts[path] = sha(data)
+        return data
+
+    drops = {0}
+    objects = {int(i): "passiveobject/" + p for i, p in re.findall(
+        r"(\d+)\s+`([^`]+)`", read("passiveobject/passiveobject.lst").decode("cp949", "replace"))}
+
+    def collect(owner):
+        """装备相对 equipment 根目录，动画相对各自 MOB、EQU 或 OBJ。"""
+        owner = owner.replace("\\", "/").lower()
+        if owner in visited:
+            return
+        visited.add(owner)
+        source = read(owner).decode("cp949", "replace")
+        for tag, data in re.findall(r"(?ms)^\[([^]]+)\](.*?)(?=^\[|\Z)", source):
+            if tag == "item" and owner.endswith(".mob"):
+                drops.update(map(int, data.split()[::2]))
+            if tag == "equipment":
+                for name in re.findall(r"`([^`]+\.equ)`", data, re.I):
+                    collect("equipment/" + name)
+            if tag == "throw attack":
+                for index in re.findall(r"`\[passive object index\]`\s+(\d+)", data):
+                    if int(index) in objects:
+                        collect(objects[int(index)])
+            if tag.replace("action", "motion") not in {
+                "waiting motion", "move motion", "damage motion 1", "damage motion 2",
+                "attack motion", "basic motion", "down motion", "sit motion", "motion list",
+            }:
+                continue
+            for name in re.findall(r"`([^`]+\.(?:ani|act))`", data, re.I):
+                path = posixpath.normpath(posixpath.join(posixpath.dirname(owner), name.replace("\\", "/"))).lower()
+                if path.endswith(".act"):
+                    ani = re.search(r"\[BASE ANI\]\s+`([^`]+\.ani)`", read(path).decode("cp949", "replace"), re.I)
+                    if not ani:
+                        continue
+                    path = posixpath.normpath(posixpath.join(posixpath.dirname(path), ani[1].replace("\\", "/"))).lower()
+                # 4C9660 起身前检查坐下主体是否存在，部分 ACT 只声明了 PVF 中不存在的 ANI。
+                if tag in ("sit motion", "sit action") and path not in archive.by_path:
+                    print("missing optional sitting ANI", path)
+                    continue
+                if path in scripts:
+                    continue
+                for item in parse(read(path))["image_paths"]:
+                    key = item["text"].lower().replace("\\", "/")
+                    if key:
+                        images.add(key if key.startswith("sprite/") else "sprite/" + key)
+
+    for path in sorted(set(catalog["monsters"]["sources"].values())):
+        collect(path)
+    stackables = {int(i): "stackable/" + p for i, p in re.findall(
+        r"(\d+)\s+`([^`]+)`", read("stackable/stackable.lst").decode("utf8", "replace"))}
+    # 普通金币使用 gold.stk 的图标，有场地图的堆叠物品使用 field image。
+    for item in sorted(drops & stackables.keys()):
+        source = read(stackables[item].lower()).decode("cp949", "replace")
+        tag = "field image" if "[field image]" in source else "icon"
+        name = re.search(r"\[" + tag + r"\]\s+`([^`]+)`", source)[1]
+        images.add("sprite/" + name.lower())
+    # 仅核对未声明阶段时用于比较时序的 PVF 范例，不把范例的图片打入客户端。
+    example = "monster/goblin/sample.mob"
+    if example in archive.by_path:
+        down = re.search(rb"\[down motion\]\s+\x60([^\x60]+)\x60", read(example))[1]
+        read(posixpath.join(posixpath.dirname(example), down.decode("cp949").lower()))
+    read("data/ui/newresult.sd")
+    images.add("sprite/interface/newresult/result.img")
+    for group in ("town", "town-area", "town-object", "town-player", "game-ui", "ui", "dungeon", "dungeon-maps", "job"):
+        images.difference_update(json.loads((root / (group + "-resources.json")).read_bytes())["image_candidates"])
+    collect_maps(load_sources()["client"], root, images, scripts, "monsters", refresh_manifest)
+    print(dict(monster_scripts=len(scripts), monster_images=len(images)))
+
+    # 9041F3 登记召唤技能的属性行。复用 MOB 动作扫描，仅补齐普通地图清单里没有的图。
+    scripts.clear()
+    images.clear()
+    visited.clear()
+    read("passiveobject/passiveobject.lst")
+    registry = read("monster/monster.lst").decode("cp949", "replace")
+    for name in re.findall(r"\d+\s+`([^`]+\.mob)`", registry, re.I):
+        path = posixpath.normpath("monster/" + name.replace("\\", "/")).lower()
+        if b"[summon skill status up rate]" in archive.read(path):
+            collect(path)
+    for group in ("town", "town-area", "town-object", "town-player", "game-ui", "ui", "dungeon", "dungeon-maps",
+                  "job", "dungeon-monsters"):
+        images.difference_update(json.loads((root / (group + "-resources.json")).read_bytes())["image_candidates"])
+    collect_maps(load_sources()["client"], root, images, scripts.copy(), "summons", refresh_manifest)
+    print(dict(summon_scripts=len(scripts), summon_images=len(images)))
+    from audio_resources import build as build_audio
+    build_audio(load_sources()["client"], root, False, monster_hits=True, refresh_manifest=refresh_manifest)
+
+    # 511B0B、8817B7 用 MOB 第二个整数构造图集路径，MonsterDiePiece.ani 自身没有 IMG。
+    images.clear()
+    scripts.clear()
+    registry = read("monster/monster.lst").decode("cp949", "replace")
+    for name in re.findall(r"\d+\s+`([^`]+\.mob)`", registry, re.I):
+        path = posixpath.normpath("monster/" + name.replace("\\", "/")).lower()
+        row = re.search(rb"\[die effect\]\s+(-?\d+)\s+(\d+)\s+(-?\d+)", archive.read(path))
+        if row and int(row[2]) and not int(row[3]) & 1:
+            read(path)
+            images.add(f"sprite/monster/common/m{int(row[2]):04d}.img")
+    animations = {"monster/common/animation/monsterdieflash.ani"}
+    for name in ("piece", "blood", "smoke"):
+        path = f"monster/common/particle/monsterdie{name}.ptl"
+        source = read(path).decode("cp949")
+        for ani in re.findall(r"`([^`]+\.ani)`", source, re.I):
+            animations.add(posixpath.normpath(posixpath.join(posixpath.dirname(path), ani)).lower())
+    for path in sorted(animations):
+        for item in parse(read(path))["image_paths"]:
+            if item["text"]:
+                images.add("sprite/" + item["text"].lower())
+    for group in ("town", "town-area", "town-object", "town-player", "game-ui", "ui", "dungeon", "dungeon-maps",
+                  "job", "dungeon-monsters", "dungeon-summons"):
+        images.difference_update(json.loads((root / (group + "-resources.json")).read_bytes())["image_candidates"])
+    collect_maps(load_sources()["client"], root, images, scripts, "deaths", refresh_manifest)
+    print(dict(death_scripts=len(scripts), death_images=len(images)))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--refresh-manifests', action='store_true', help='仅刷新派生清单，不覆盖不同的素材正文')
+    args = parser.parse_args()
+    build_monsters(json.loads(subprocess.check_output(
+        ["cargo", "run", "--locked", "--offline", "-q", "-p", "dnf-game", "--example", "dungeon_catalog",
+         "--", ROOT / "dnf-client/Script.pvf"], cwd=ROOT)), args.refresh_manifests)

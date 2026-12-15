@@ -209,7 +209,7 @@ struct Request {
 
 struct Voice {
     request: Request,
-    pcm: Arc<[u8]>,
+    pcm: database::Pcm,
     cursor: usize,
     x: Option<f32>,
     base: i32,
@@ -384,8 +384,15 @@ impl AudioProcessor {
                             continue;
                         }
                     }
+                    // BEB950 先按完整权重抽取，BEA139 查不到子项即结束该次请求，不重新抽签。
+                    let Some(child) = self.tags.get(&item.tag) else {
+                        if random {
+                            break;
+                        }
+                        continue;
+                    };
                     let next = Request {
-                        tag: self.tags[&item.tag].clone(),
+                        tag: child.clone(),
                         group: r.group,
                         x: r.x,
                         parent: Some((r.tag.clone(), r.played)),
@@ -501,8 +508,8 @@ impl AudioProcessor {
             }
             for v in &mut self.voices {
                 let [l, r] = v.gains(self.listener);
-                for (frame, sample) in block.iter_mut().zip(&v.pcm[v.cursor..v.cursor + n]) {
-                    let sample = (f32::from(*sample) - 128.) / 128.;
+                for (i, frame) in block.iter_mut().enumerate() {
+                    let sample = v.pcm.sample(v.cursor + i);
                     frame[0] += l * sample;
                     frame[1] += r * sample;
                 }

@@ -1,6 +1,20 @@
 {
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
   "image_base": "0x00400000",
+  "town_cutscene": {
+    "update": "0x00B20920",
+    "draw": "0x00B1F160",
+    "tags": [
+      "[entering title]",
+      "[cutscene image]"
+    ],
+    "images": [
+      "sprite/nowloading.img",
+      "Common/Etc/MonoLayer.img"
+    ],
+    "loading_frame": 18,
+    "alpha_ref": 3
+  },
   "commands": {
     "15": {
       "selector": 13,
@@ -83,6 +97,78 @@
     "0x00440826": "Sprite/Interface/DungeonInfo/dungeoninfo.img"
   },
   "ranges": {
+    "TownCutscene": [
+      {
+        "start": "0x0044912C",
+        "end": "0x0044915C",
+        "sha256": "73f7f04886aed2ff25a19e5f01780eca1c34af4e6406b8515946a344259bacd2"
+      },
+      {
+        "start": "0x00B1E2F0",
+        "end": "0x00B1E3A7",
+        "sha256": "32f7f9eefffb888dda7bcbeb1fad21041cb2520a06acfb6e52dabbde5f782307"
+      },
+      {
+        "start": "0x00B1F35E",
+        "end": "0x00B1F36A",
+        "sha256": "86c82f8131228583265aba90e949010b69572b5a80e589378c8c1d009db826b9"
+      },
+      {
+        "start": "0x0043FDE0",
+        "end": "0x0043FE0F",
+        "sha256": "05e41560c2565c0d007ac0c9e244c2401d34839947b22c4ba74ea1f7cd17de71"
+      },
+      {
+        "start": "0x00B213C0",
+        "end": "0x00B216A3",
+        "sha256": "ec7222cbaa7ed5dbb9ecc2ce6ee6b4338b47af15c9bfc54ee034be4715df4f7a"
+      },
+      {
+        "start": "0x00B1F160",
+        "end": "0x00B1F1B1",
+        "sha256": "b5440a7491ce956913a36d10e1b8476b31b688be23c18d86ac4ceb47a47bcf26"
+      },
+      {
+        "start": "0x00B1EC90",
+        "end": "0x00B1EF53",
+        "sha256": "f531d265cd9d1f8984c8ce02a56bc7515d8af278e4e67a6034415f8ea71e063d"
+      },
+      {
+        "start": "0x00BCC0B0",
+        "end": "0x00BCC0F8",
+        "sha256": "4127b324c0746c24d4f9bc2ab00fb9c7e9d06db4a81e6cef3717803317edff41"
+      },
+      {
+        "start": "0x00493230",
+        "end": "0x0049347C",
+        "sha256": "2744c25e62041747f54527a7d97c2ed5e13847a7039d399374d2ffd683159cc8"
+      },
+      {
+        "start": "0x004939E0",
+        "end": "0x00493A06",
+        "sha256": "e245488fecabb2afda31a4449d19e985c410e76bffcec7cf6a3a8d8cea185e25"
+      },
+      {
+        "start": "0x0054F070",
+        "end": "0x0054F09C",
+        "sha256": "6650d9bac2387fc9890f7713b20202ecda4fe03c60844512c37ec3df246e7648"
+      },
+      {
+        "start": "0x0043F720",
+        "end": "0x0043F749",
+        "sha256": "4fb8a9b3673798e0073489442f0b38cf64f0c9209ccfbe0dfd2b652364cef12c"
+      },
+      {
+        "start": "0x00BC5D10",
+        "end": "0x00BC5D70",
+        "sha256": "5289a7a567c915f8dd584507c1281d2bef82fbd3df0330eed2b2c15e003e0a2e"
+      },
+      {
+        "start": "0x00BAAD61",
+        "end": "0x00BAAD98",
+        "sha256": "d42a41e35432f7e9c85c45e51fe193aa8885222ad28a437570925ea651a7f659"
+      }
+    ],
     "CLICK_MOVE": [
       {
         "start": "0x00BCF70B",

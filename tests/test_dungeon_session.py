@@ -39,10 +39,16 @@ def native_start(entry, actor_id):
     return DungeonMachine().spawn(rect, [w, h], actor_id * entry['map_index'], passable)
 
 
+def return_to_selection():
+    """从副本的系统菜单点击选择角色，等待频道释放会话。"""
+    return [dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server')]
+
+
 def gate_events():
     """由实际方向键经过赛利亚房间和两段街道，不设置任何客户端坐标。"""
     events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')]
-    for key, ms in [('ArrowDown', 630), ('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
+    events += town.enter_street()
+    for key, ms in [('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
         events.extend([dict(type='key_state', key=key, down=True), dict(type='tick', milliseconds=ms),
                        dict(type='key_state', key=key, down=False), dict(type='wait_server')])
     return events + [dict(type='tick', milliseconds=1700), dict(type='checkpoint', name='gate')]
@@ -93,7 +99,7 @@ class DungeonSession(unittest.TestCase):
                    trigger, space, space, release, dict(type='key', key='Escape'),
                    dict(type='tick', milliseconds=1000), dict(type='wait_server'),
                    dict(type='tick', milliseconds=2400), dict(type='checkpoint', name='entry'),
-                   dict(type='key', key='Escape'), dict(type='wait_server')]
+                   *return_to_selection()]
         data, _ = self.ui(events)
         states = data['checkpoints']
         self.assertFalse(states['held']['worldmap']['submitted'])
@@ -135,6 +141,32 @@ class DungeonSession(unittest.TestCase):
         """直接再次点击已选中的洛兰气泡。"""
         self.alternate_entry(dict(type='click', control='worldmap-dungeon-0'))
 
+    def check_dungeon_title(self, png_path):
+        """A4B5CB 的 480 是宽 200 居中框的起点，两种长度应在 580 附近对称。"""
+        _, _, pixels = characters.png(png_path)
+        columns = [x for row in pixels[6:20] for x in range(438, 640)
+                   if row[x*3:x*3+3] == bytes([204,193,167])]
+        self.assertTrue(columns)
+        self.assertAlmostEqual((min(columns)+max(columns)+1)/2, 580, delta=2)
+
+    def test_second_dungeon(self):
+        """临时角色达到洛兰深处最低等级，正式选图和频道共同确认该副本的首图。"""
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=2')
+        events = gate_events() + [dict(type='click', control='worldmap-dungeon-1'),
+                                  dict(type='click', control='worldmap-start'), dict(type='wait_server'),
+                                  dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                                  dict(type='tick', milliseconds=2400)]
+        data, _ = self.ui(events)
+        self.assertEqual(data['flow']['page'], 'dungeon')
+        self.assertEqual(data['dungeon']['phase'], 'Ready')
+        self.assertEqual(data['dungeon']['map_index'], 101)
+        self.assertNotIn('current-channel', data['control_names'])
+        title = data['ui']['states'][data['control_names'].index('current-dungeon')]
+        self.assertEqual(title['text'], '洛兰深处 - 普通')
+        self.check_dungeon_title(self.root / 'screen.png')
+
     def test_reselect(self):
         """切至洛兰深处，再选回洛兰，隔一秒再次点击才提交。"""
         self.alternate_entry(dict(type='click', control='worldmap-dungeon-0'), reselect=True)
@@ -163,7 +195,7 @@ class DungeonSession(unittest.TestCase):
     def check_cutscene(self):
         """由源 NPK 解码洛兰插图，鼠标移出后逐像素核对黑场和完整画面。"""
         root = characters.ROOT
-        manifest = json.loads((root / 'dnf-client/dungeon-resources.json').read_bytes())
+        manifest = json.loads((root / 'dnf-client/town-area-resources.json').read_bytes())
         name = 'sprite/map/cutscene/granfloris.img'
         package = next(p for p in manifest['packages'] if any(e['path'] == name for e in p['entries']))
         source = load_sources()['client'] / package['source']
@@ -227,7 +259,7 @@ class DungeonSession(unittest.TestCase):
         hold('KeyX', 48, 'jump_attack')
         advance(1152)
         hold('KeyZ', 70, 'skill')
-        events.extend([dict(type='key', key='Escape'), dict(type='wait_server')])
+        events.extend(return_to_selection())
         data, _ = self.ui(events)
         states = data['checkpoints']
         report = {k: v['dungeon'] for k, v in states.items()}
@@ -251,6 +283,10 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual(entry['screen_fade'], 0)
         self.check_entry_audio(entry, 3)
         self.assertEqual(entry['flow']['page'], 'dungeon')
+        self.assertNotIn('current-channel', entry['control_names'])
+        title = entry['ui']['states'][entry['control_names'].index('current-dungeon')]
+        self.assertEqual(title['text'], '洛兰 - 普通')
+        self.check_dungeon_title(self.root / 'entry.png')
         self.assertIn('G_LORIEN', entry['audio']['stage'])
         self.assertIn('M_FOREST_01_NEW', entry['audio']['stage'])
         self.assertIsNone(entry['worldmap'])
@@ -278,11 +314,17 @@ class DungeonSession(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
-    def loading_peer(self, inventory=False):
+    def loading_peer(self, inventory=False, channel=None, avatar=False):
         """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
         p = self.peer()
+        if channel is not None:
+            p.change_channel(channel)
         p.roster()
         p.create('加载校验')
+        if avatar:
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
+                           'SELECT character_id,3,0,39000 FROM characters WHERE name=?', ('加载校验',))
         if inventory:
             # 末格使用足以使乘十结果跨过有符号边界的正天数，检查截断和高字算术右移。
             with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
@@ -292,7 +334,9 @@ class DungeonSession(unittest.TestCase):
                     [(3,9,27000,876,229,17,8), (0,3,27000,554,66,13,5), (0,231,2050,3,0,0,1000000),
                      (0,169,2051,1,0,0,0), (1,1,39000,1,0,0,0), (0,232,27000,1,1,1,0)])
         p.send(4, b'\0')
-        self.assertEqual(p.receive()[:2], (1, 4))
+        kind, opcode, selection = p.receive()
+        self.assertEqual((kind, opcode), (1, 4))
+        self.dungeon_actor = struct.unpack_from('<H', selection, 9)[0]
         p.read_player_sync()
         request = struct.pack('<HBB', 1, 0, 0)
         p.send(16, request)
@@ -318,10 +362,17 @@ class DungeonSession(unittest.TestCase):
         self.assertIn(bx, (0, 1))
         kind, opcode, body = p.receive()
         self.assertEqual((kind, opcode), (0, 29))
-        x, y, _, flags, state, room, mobs, items, hell = struct.unpack('<BBIBBHBBB', body)
+        x, y, _, flags, state, room, mobs = struct.unpack_from('<BBIBBHB', body)
+        self.assertGreater(mobs, 0)
+        self.assertEqual(len(body), 13 + 11 * mobs)
+        rows = list(struct.iter_unpack('<HBHHBBBB', body[11:-2]))
+        self.assertEqual([v[2] for v in rows], list(range(10000, 10000 + mobs)))
+        self.assertTrue(all(v[0] == 0 and v[3] in (1, 2) and v[4] > 0 for v in rows))
+        self.first_room = (room, rows, (x, y), (bx, by))
+        items, hell = body[-2:]
         self.assertIn(x, (0, 1))
         self.assertIn(room, (3, 4))
-        self.assertEqual((y, flags, state, mobs, items, hell), (0, 0, 1, 0, 0, 0))
+        self.assertEqual((y, flags, state, items, hell), (0, 0, 1, 0, 0))
         p.send(16, request)
         self.assertEqual(p.receive(), (1, 16, b'\0\x13'))
         currency, skills = loading_data(self.root, '加载校验')
@@ -420,7 +471,10 @@ class DungeonResources(unittest.TestCase):
         self.assertNotEqual(declarations[11], declarations[21])
         frames = dict(declarations.values())
         frames['sprite/common/etc/monolayer.img'] = 0
-        for package in manifest['packages']:
+        shared = json.loads((root / 'town-area-resources.json').read_bytes())
+        shared_packs = [p for p in shared['packages'] if any(e['path'] in frames for e in p['entries'])]
+        self.assertTrue(set(manifest['image_candidates']).isdisjoint(shared['image_candidates']))
+        for package in manifest['packages'] + shared_packs:
             source, output = client / package['source'], root / package['output']
             self.assertEqual(sha256(source), package['source_sha256'])
             self.assertEqual(sha256(output), package['sha256'])

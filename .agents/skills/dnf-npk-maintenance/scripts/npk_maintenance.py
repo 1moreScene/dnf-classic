@@ -121,6 +121,36 @@ def rebuild_selected(data, key, selected):
     return _assemble(data, key, entries, opaque, kept)
 
 
+def combine_selected(sources, key):
+    """从多个来源的明确选择生成一个新包。沿用首包的不解释区域，并核对每条原名及正文。"""
+    bodies = bytearray()
+    kept = []
+    opaque = None
+    seen = set()
+    owners = []
+    for source, paths in sources:
+        raw = read_bytes(source)
+        selected, _ = rebuild(raw, key, include=paths)
+        rows, region = parse(selected, key)
+        if opaque is None:
+            opaque = region
+        for row in rows:
+            name = normalize(row["path"])
+            if name in seen:
+                raise ValueError(f"duplicate path across sources: {name}")
+            seen.add(name)
+            if len(bodies) + row["bytes"] + 52 + len(seen) * 264 > MAX_BYTES:
+                raise ValueError("combined archive exceeds maintenance limit")
+            kept.append(dict(row, index=len(kept), offset=len(bodies)))
+            bodies.extend(selected[row["offset"]:row["offset"] + row["bytes"]])
+            owners.append(source.name)
+    if len(set(owners)) < 2:
+        raise ValueError("combined archive requires multiple sources")
+    output, plan = _assemble(bodies, key, kept, opaque, kept)
+    return output, [dict(item["after"], source=source)
+                    for item, source in zip(plan["retained"], owners, strict=True)]
+
+
 def _assemble(data, key, entries, opaque, kept):
     """两种选择共用正文保留、重建与逐项回读校验。"""
     kept_indices = {e["index"] for e in kept}

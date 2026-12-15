@@ -14,8 +14,10 @@ fn main() -> Result<()> {
     assets.load_chinese_numbered_strings()?;
     assets.mount("town-player-resources.json")?;
     GameUi::mount(&mut assets)?;
+    assets.equipment()?;
     let mut font = Font::new(assets.font()?)?;
     let mut ui = GameUi::default();
+    ui.options.install(&assets)?;
     if !source["player_data"].is_null() {
         ui.bind(serde_json::from_value(source["player_data"].clone())?);
     }
@@ -66,13 +68,16 @@ fn main() -> Result<()> {
                 ),
                 _ => anyhow::bail!("unknown replay action"),
             }
-            changed |= ui.events(&scene.drain_events())?;
+            let events = scene.drain_events();
+            changed |= ui.events(&events, &scene, &assets)?;
+            assets.options = ui.options.preview();
             if changed {
                 let mut next = build(&ui, &mut assets, &mut font, &character)?;
                 next.inherit_animations(&scene)?;
                 next.inherit_window_input(&scene);
                 scene = next;
             }
+            ui.options.update_labels(&mut scene);
             let report = scene.render(&mut assets, &mut font, &mut canvas)?;
             steps.push(serde_json::json!({"game_ui":ui,"ui":report,"names":scene.document().controls.iter().map(|control|&control.name).collect::<Vec<_>>()}));
         }
@@ -104,6 +109,7 @@ fn build(
         assets,
     )?;
     ui.build(&mut scene, assets, font, character, None)?;
+    ui.options.build_menu(&mut scene, assets)?;
     scene.drain_events();
     Ok(scene)
 }

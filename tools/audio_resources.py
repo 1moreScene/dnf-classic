@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import posixpath
 import re
 import sys
 import tempfile
@@ -45,8 +46,8 @@ def town_tags(pvf):
                     yield value.decode('ascii')
 
 
-def resolve(xml, roots):
-    """递归选择原始声明，缺少条目、重名和循环引用均停止。"""
+def resolve(xml, roots, *, missing_children=None):
+    """递归选择原始声明，登记 XML 中未定义的子项。根标签、重名和循环引用仍严格检查。"""
     database = ET.fromstring(xml)
     result = {}
 
@@ -56,7 +57,11 @@ def resolve(xml, roots):
             raise ValueError(f'cyclic audio tag {name}')
         if name in result:
             return
-        tag, = [node for node in database if node.attrib['ID'] == name]
+        matches = [node for node in database if node.attrib['ID'] == name]
+        if not matches and parents and missing_children is not None:
+            missing_children.add(name)
+            return
+        tag, = matches
         result[name] = tag
         for child in tag:
             visit(child.attrib['TAG'], parents | {name})
@@ -66,7 +71,25 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, default_weapon=None):
+def monster_hit_tags(output):
+    """沿地图和召唤模板的 MOB、投掷 OBJ 追踪攻击资料，读取实际的非空命中声音。"""
+    archive = Archive.open(output / 'Script.pvf')
+    attacks = set()
+    for group in ('monsters', 'summons'):
+        manifest = json.loads((output / f'dungeon-{group}-resources.json').read_bytes())
+        for owner in manifest['scripts']:
+            if not owner.endswith(('.mob', '.obj')):
+                continue
+            text = archive.read(owner).decode('cp949', 'replace')
+            for block in re.findall(r'(?ms)^\[attack info\](.*?)(?=^\[|\Z)', text):
+                for name in re.findall(r'\x60([^\x60]+\.atk)\x60', block, re.I):
+                    path = posixpath.join(posixpath.dirname(owner), name.replace('\\', '/'))
+                    attacks.add(posixpath.normpath(path).lower())
+    return {tag.decode('ascii') for path in attacks
+            for tag in re.findall(rb'\[hit wav\]\s+\x60([^\x60]+)\x60', archive.read(path))}
+
+
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, finale=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -74,7 +97,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
         if dest.exists() or check:
             current = dest.read_bytes()
             if current != data:
-                if check or not (current == previous or (refresh_manifest and path == 'dungeon-audio.json')):
+                if check or not (current == previous or (refresh_manifest and path == manifest)):
                     raise ValueError(f'audio resource mismatch: {dest}')
                 with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name+'.', delete=False) as temporary:
                     temporary.write(data)
@@ -88,7 +111,21 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     xml = (client / 'audio.xml').read_bytes()
     drag_tags = {'ICON_PICK', 'ICON_DROP'}
     seal_tags = {'SEAL_ON', 'SEAL_OFF'}
-    if default_weapon is not None:
+    missing_roots = set()
+    if finale:
+        # 4C3F 领主最后一击走独立的随机音效组。
+        roots = {"R_STAGE_FINALE", "RESULT_CHARACTER", "RESULT_SCORE_UP_LOOP", "RESULT_RANK1",
+                 "RESULT_RANK2", "REWARD_BOX_GLITTER", "REWARD_DIVIDE"}
+        prefix, manifest = "finale_", "dungeon-finale-audio.json"
+    elif monster_hits:
+        requested = monster_hit_tags(output)
+        declared = {node.attrib['ID'] for node in ET.fromstring(xml)}
+        missing_roots = requested - declared
+        roots = requested & declared
+        prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
+    elif dungeon_maps is not None:
+        roots, prefix, manifest = dungeon_maps, 'dungeon_maps_', 'dungeon-maps-audio.json'
+    elif default_weapon is not None:
         roots = set(default_weapon)
         prefix, manifest = 'default_weapon_', 'default-weapon-audio.json'
     elif item_drag:
@@ -114,6 +151,10 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
         # 953F05 在地图落点通过检查后播放一次。
         roots = {'CLICK_MOVE'}
         prefix, manifest = 'town_move_', 'town-move-audio.json'
+    elif channel:
+        # B0C080 的刷新、频道格和确认按钮。
+        roots = {'CLICK_BUTTON1', 'BUTTON_02', 'BUTTON_04'}
+        prefix, manifest = 'channel_', 'channel-audio.json'
     elif party:
         # A73170、A743B9、A6E48B、426535、426732、4268DC。两个名册标签引用同一 WAV。
         roots = {'COMMAND_SHOW', 'COMMAND_SELECT', 'PARTY_JOIN', 'PARTY_LEAVE'}
@@ -135,15 +176,23 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     else:
         roots = set((INTERFACE + ' ' + ACTION).split()) | set(town_tags(output / 'Script.pvf'))
         prefix, manifest = '', 'audio-resources.json'
-    tags = resolve(xml, roots)
+    missing_children = set() if dungeon_maps is not None else None
+    tags = resolve(xml, roots, missing_children=missing_children)
     if prefix:
         base = json.loads((output / 'audio-resources.json').read_text('utf8'))
         for name in base['tags']:
             tags.pop(name, None)
+    if dungeon_maps is not None:
+        common = json.loads((output / 'dungeon-audio.json').read_bytes())
+        for name in common['tags']:
+            tags.pop(name, None)
     files = {npk.normalize(t.attrib['FILE']) for t in tags.values() if t.tag in ('EFFECT', 'AMBIENT')}
     overrides = {k: v for k, v in SAMPLE_OVERRIDES.items() if k in files}
     files = {overrides.get(path, path) for path in files}
-    if avatar is not None or default_weapon is not None:
+    if dungeon_maps is not None:
+        for dependency in (base, common):
+            files.difference_update(name for p in dependency['packages'] for name in p['entries'])
+    if avatar is not None or default_weapon is not None or monster_hits or finale:
         for existing in output.glob('*audio*.json'):
             if existing.name == manifest:
                 continue
@@ -187,6 +236,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
             music.append(dict(install('Music/' + source.name, source.read_bytes()), id=name))
     result = dict(database=install('audio.xml', xml), packages=packages, music=music,
                   roots=sorted(roots), tags=sorted(tags), sample_overrides=overrides)
+    if missing_roots:
+        result['missing_roots'] = sorted(missing_roots)
+        print('原始 audio.xml 未定义的怪物命中标签', result['missing_roots'])
+    if missing_children:
+        result['missing_children'] = sorted(missing_children)
+        print('原始 audio.xml 未定义的子项', result['missing_children'])
     previous = None
     if split:
         old = dict(result, roots=sorted(drag_tags), tags=sorted(drag_tags),
@@ -202,7 +257,10 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}):
+    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}]
+    if all((ROOT / 'dnf-client' / f'dungeon-{group}-resources.json').is_file() for group in ('monsters', 'summons')):
+        options_list.extend([{'monster_hits': True}, {'finale': True}])
+    for options in options_list:
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 

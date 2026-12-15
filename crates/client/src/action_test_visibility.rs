@@ -90,7 +90,7 @@ fn declared_object_alpha() -> Result<()> {
     ] {
         let row = [index, 669, 289, 0];
         let object = if tag == Some(true) {
-            MapObject::load_area(&assets, &[row])?.pop().unwrap()
+            MapObject::load_area(&mut assets, &[row])?.pop().unwrap()
         } else {
             // 仅替换内存副本中的一项声明，其余 OBJ、编号、当前帧和相机保持相同。
             let replacement = if tag.is_some() {

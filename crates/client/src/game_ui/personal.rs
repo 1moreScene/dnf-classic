@@ -46,7 +46,7 @@ impl CNRDNewMyInfoPopUpWindow {
                 name: "game-window:personal",
                 cells: [22, 26],
                 accessory: 9,
-                title: &window::title(assets, 42000, "M")?,
+                title: &window::title(assets, 42000, assets.key_name(9)?)?,
             },
             focused,
         )?;

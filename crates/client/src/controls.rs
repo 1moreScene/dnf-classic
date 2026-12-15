@@ -555,12 +555,19 @@ impl Scene {
         hover: Option<crate::town::TownBody>,
     ) -> Result<(usize, Option<crate::help::HelpReport>)> {
         canvas.clip(None);
-        canvas.clear(0x27232b);
+        canvas.clear(if self.fullscreen_cutscene {
+            0
+        } else {
+            0x27232b
+        });
         self.hits.clear();
         let mut help = None;
         let mut drawn = 0;
         let item_hover = self.hovered_item();
         for index in 0..self.states.len() {
+            if self.screen_fade_before == Some(ControlId(index)) {
+                self.draw_screen_fade(assets, canvas)?;
+            }
             if let Some(window) = self
                 .control_windows
                 .iter()
@@ -646,7 +653,11 @@ impl Scene {
                             [x, y],
                             SpriteStyle {
                                 effect: image.effect,
-                                rgba: [255, 255, 255, self.states[index].alpha],
+                                alpha_ref: self.states[index].alpha_ref,
+                                rgba: {
+                                    let [r, g, b] = self.states[index].image_rgb;
+                                    [r, g, b, self.states[index].alpha]
+                                },
                                 ..Default::default()
                             },
                         );
@@ -815,6 +826,7 @@ impl Scene {
                                 flip: frame.flip,
                                 effect: frame.effect,
                                 effect_rgb: frame.effect_rgb,
+                                alpha_ref: self.states[index].alpha_ref,
                             },
                         );
                         if frame.clip.is_some() {
@@ -1013,16 +1025,39 @@ impl Scene {
                 Parameters::BasicComboBox(c) if c.editable => 16,
                 _ => assets.sprite(COMMON, 59)?.canvas[1],
             };
-            self.draw_list(
-                assets,
-                font,
-                canvas,
-                index,
-                &config,
-                [x, y.saturating_add(offset)],
-            )?;
+            // 下方空间不够时向上展开，绘制和命中仍使用完全相同的列表矩形。
+            let height = (self.visible_rows(index) as i32 * 16 + 3).min(4096);
+            let below = y.saturating_add(offset);
+            let top = if below.saturating_add(height) > canvas.height as i32 && y >= height {
+                y - height
+            } else {
+                below
+            };
+            self.draw_list(assets, font, canvas, index, &config, [x, top])?;
         }
         Ok((drawn, help))
+    }
+    /// 49331B 和 94FCC7 将 MonoLayer 第零帧按整倍数铺满视口，绘制顺序由所在场景指定。
+    fn draw_screen_fade(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
+        if self.screen_fade == 0 {
+            return Ok(());
+        }
+        let mono = assets.sprite("Common/Etc/MonoLayer.img", 0)?;
+        anyhow::ensure!(mono.width > 0 && mono.height > 0, "invalid MonoLayer size");
+        let scale = [
+            canvas.width / mono.width + 1,
+            canvas.height / mono.height + 1,
+        ];
+        canvas.sprite_styled(
+            &mono,
+            [0, 0],
+            SpriteStyle {
+                scale: scale.map(|s| s as f32),
+                rgba: [255, 255, 255, self.screen_fade],
+                ..Default::default()
+            },
+        );
+        Ok(())
     }
     /// B20983 仅在指针可见时拾取。窗口命中随绘制登记，布局改变导致遮挡变化时，
     /// 用本帧命中结果重画一次，确保描边与最上层指针一致。动画时钟只在 render 推进。
@@ -1060,24 +1095,10 @@ impl Scene {
             self.draw_item_info(assets, font, canvas, cursor_visible, item_hover.as_ref())?;
         let skill_info = self.draw_skill_info(assets, font, canvas, cursor_visible)?;
         self.draw_dragged_icon(assets, canvas)?;
-        // 956705、94FCC7…94FD35 将 MonoLayer 第零帧按整倍数铺过视口。
-        if self.screen_fade != 0 {
-            let mono = assets.sprite("Common/Etc/MonoLayer.img", 0)?;
-            anyhow::ensure!(mono.width > 0 && mono.height > 0, "invalid MonoLayer size");
-            let scale = [
-                canvas.width / mono.width + 1,
-                canvas.height / mono.height + 1,
-            ];
-            canvas.sprite_styled(
-                &mono,
-                [0, 0],
-                SpriteStyle {
-                    scale: scale.map(|s| s as f32),
-                    rgba: [255, 255, 255, self.screen_fade],
-                    ..Default::default()
-                },
-            );
+        if self.screen_fade_before.is_none() {
+            self.draw_screen_fade(assets, canvas)?;
         }
+        self.draw_window_banner(canvas);
         let cursor = self.cursor.as_ref().map(|cursor| {
             cursor.report(
                 self.window_focused,
@@ -1166,7 +1187,17 @@ impl Scene {
     ) -> Result<()> {
         let (index, part) = id;
         let image = assets.sprite(&button.path, button.frames[0])?;
-        let rect = [position[0], position[1], image.canvas[0], image.canvas[1]];
+        // 部分单选项的整幅图在逻辑画布左侧，按可见字形命中，避免点到相邻选项。
+        let rect = if radio.is_some() && image.trim[0] < 0 {
+            [
+                position[0] + image.trim[0],
+                position[1],
+                image.width as i32,
+                image.canvas[1],
+            ]
+        } else {
+            [position[0], position[1], image.canvas[0], image.canvas[1]]
+        };
         let checked = radio.map_or(self.states[index].checked, |n| {
             self.states[index].selection == n as i32
         });

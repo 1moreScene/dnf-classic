@@ -45,6 +45,10 @@ pub struct State {
     pub position: [i32; 2],
     pub size: Option<[i32; 2]>,
     pub alpha: u8,
+    #[serde(skip)]
+    pub(crate) alpha_ref: u8,
+    #[serde(skip)]
+    pub(crate) image_rgb: [u8; 3],
     // AD79D0 覆写 ANI 颜色的高字节，独立于控件整体透明度。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_alpha: Option<u8>,
@@ -165,6 +169,12 @@ pub struct Scene {
     pub(crate) dismiss_popup: bool,
     pub(crate) cursor: Option<crate::cursor::CNRDCursor>,
     pub(crate) window_focused: bool,
+    /// 窗口模式的横幅命中和绘制共用此标记，预览画布默认关闭。
+    pub(crate) windowed: bool,
+    /// 场景决定是否允许移动原生窗口，独立于用户设置的显示模式。
+    pub(crate) allow_window_drag: bool,
+    /// 右上角原生标题占用高度，用于避开项目的帧率与延迟。
+    pub(crate) hud_title_height: i32,
     pub(crate) help_texts: Vec<crate::help::HelpText>,
     pub(crate) scroll_regions: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) scroll_thumb_hover:
@@ -189,6 +199,8 @@ pub struct Scene {
     pub(crate) events: Vec<UiEvent>,
     pub(crate) elapsed_ms: u64,
     pub(crate) screen_fade: u8,
+    pub(crate) screen_fade_before: Option<ControlId>,
+    pub(crate) fullscreen_cutscene: bool,
     // 当前画面本地玩家的主体控件及世界坐标，不能使用最后绘制的角色代替。
     pub(crate) local_body: Option<(ControlId, [i32; 3])>,
     // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
@@ -214,13 +226,16 @@ impl Scene {
     }
     /// 指针在有效游戏视口内且窗口有焦点时接管系统指针，空闲隐藏不交还系统箭头。
     pub fn cursor_owns_pointer(&self) -> bool {
-        self.cursor.is_some() && self.window_focused && self.pointer.is_some()
+        (self.cursor.is_some() || self.fullscreen_cutscene)
+            && self.window_focused
+            && self.pointer.is_some()
     }
     /// 页面切换仍保留平台指针位置与焦点；仅同一场景的指针对象续接按键和空闲状态。
     pub fn inherit_pointer_input(&mut self, previous: &Self) {
         self.pointer = previous.pointer;
         self.window_focused = previous.window_focused;
         self.right_pressed = previous.right_pressed
+            && !previous.fullscreen_cutscene
             && self.path == previous.path
             && self.modal_start == 0
             && previous.modal_start == 0;
@@ -382,6 +397,9 @@ impl Scene {
             dismiss_popup: false,
             cursor: None,
             window_focused: true,
+            windowed: false,
+            allow_window_drag: true,
+            hud_title_height: 0,
             help_texts: Vec::new(),
             scroll_regions: Default::default(),
             scroll_thumb_hover: Default::default(),
@@ -398,6 +416,8 @@ impl Scene {
             events: Vec::new(),
             elapsed_ms: 0,
             screen_fade: 0,
+            screen_fade_before: None,
+            fullscreen_cutscene: false,
             local_body: None,
             map_animations: vec![],
             actor_objects: Default::default(),
@@ -433,6 +453,8 @@ impl Scene {
             position: control.position,
             size: None,
             alpha: 255,
+            alpha_ref: 0,
+            image_rgb: [255; 3],
             animation_alpha: None,
             value: 0,
             range_max: 0,

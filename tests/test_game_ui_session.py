@@ -109,7 +109,7 @@ class GameUiSession(unittest.TestCase):
         self.assertEqual(len(self.visible(points["both"])),2)
         both=points["both"];states=dict(zip(both["control_names"],both["ui"]["states"]))
         self.assertEqual(states["personal:attribute-value:0"]["text"],f'{native["[hp max]"]}/{native["[hp max]"]}')
-        self.assertIn("inventory:item:0",states);self.assertIn("inventory:equipment:0",states)
+        self.assertIn("inventory:item:9",states);self.assertIn("inventory:equipment:0",states)
         self.assertTrue(states['inventory:kind:0']['tab_selected'])
         self.assertTrue(states['inventory:page:0']['tab_selected'])
         self.assertTrue(states['personal:page:0']['tab_selected'])
@@ -144,7 +144,7 @@ class GameUiSession(unittest.TestCase):
         """返回和换角色清空旧窗口、所有者及库存，再由新 ActorId 安装真实数据。"""
         self.prepare()
         events=[dict(type="wait_server"),dict(type="key",key="Enter"),dict(type="wait_server"),dict(type="key",key="I"),dict(type="key",key="M"),dict(type="key",key="Escape"),
-            dict(type="key",key="Escape"),dict(type="wait_server"),dict(type="checkpoint",name="roster"),dict(type="key",key="ArrowRight"),dict(type="key",key="Enter"),dict(type="wait_server"),dict(type="checkpoint",name="second"),dict(type="key",key="I")]
+            dict(type="key",key="Escape"), dict(type='click', control='system:character'),dict(type="wait_server"),dict(type="checkpoint",name="roster"),dict(type="key",key="ArrowRight"),dict(type="key",key="Enter"),dict(type="wait_server"),dict(type="checkpoint",name="second"),dict(type="key",key="I")]
         report,_=self.ui(events,"session-switch")
         roster=report["checkpoints"]["roster"]
         self.assertEqual(roster["flow"]["page"],"select");self.assertIsNone(roster["game_ui"]["status"])
@@ -193,7 +193,7 @@ class GameUiSession(unittest.TestCase):
             dict(type='tick',milliseconds=1),point('idle'),dict(type='right_mouse',down=True),point('right-wake'),dict(type='right_mouse',down=False),
             dict(type='tick',milliseconds=2000),point('idle-again'),dict(type='pointer',x=621,y=160),point('moved'),dict(type='mouse',down=True),
             dict(type='window_focus',value=False),point('lost'),dict(type='window_focus',value=True),point('gained'),dict(type='pointer_leave'),point('outside'),
-            dict(type='pointer',x=621,y=160),point('returned'),dict(type='key',key='Escape'),dict(type='key',key='Escape'),dict(type='wait_server'),point('roster'),
+            dict(type='pointer',x=621,y=160),point('returned'),dict(type='key',key='Escape'),dict(type='key',key='Escape'), dict(type='click', control='system:character'),dict(type='wait_server'),dict(type='pointer',x=621,y=160),point('roster'),
             dict(type='key',key='Enter'),dict(type='wait_server'),point('reentered')]
         report,_=self.ui(events,'cursor-lifecycle');points=report['checkpoints']
         cursor=lambda name:points[name]['ui']['cursor']
@@ -210,7 +210,7 @@ class GameUiSession(unittest.TestCase):
             self.assertFalse(cursor(name)['visible']);self.assertFalse(cursor(name)['owns_pointer'])
         self.assertEqual(cursor('lost')['frame'],62)
         self.assertEqual(cursor('reentered')['position'],[621,160])
-        self.assertNotIn('cursor',points['roster']['ui'])
+        self.assertEqual((cursor('roster')['frame'],cursor('roster')['visible']), (62, True))
         self.assertEqual(len(self.visible(points['before-idle'])),1)
         self.assertEqual(self.visible(points['before-idle'])[0]['kind'],dict(Popup=27))
 

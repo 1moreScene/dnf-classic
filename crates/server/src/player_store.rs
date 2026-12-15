@@ -15,6 +15,9 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         experience INTEGER NOT NULL DEFAULT 0,gold INTEGER NOT NULL DEFAULT 0,revival_coins INTEGER NOT NULL DEFAULT 0,
         win_points INTEGER NOT NULL DEFAULT 0,skill_points INTEGER NOT NULL DEFAULT 0,stamina INTEGER NOT NULL DEFAULT 100,
         cargo_capacity INTEGER NOT NULL DEFAULT 8,sp_awarded_level INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS dungeon_permissions(
+        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+        dungeon_id INTEGER NOT NULL,difficulty INTEGER NOT NULL,PRIMARY KEY(character_id,dungeon_id));
         CREATE TABLE IF NOT EXISTS account_currency(
         account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,cera INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS character_items(

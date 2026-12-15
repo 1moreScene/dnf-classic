@@ -294,8 +294,8 @@ class EquipmentSession(unittest.TestCase):
         self.assertEqual(a.receive()[:2],(0,2))
         self.assertEqual(b.receive(), (0, 3, a.activity))
         # 以有应答的命令作为队列边界，额外身份不能留给下一条业务通知。
-        b.send(0xfffe)
-        self.assertEqual(b.receive(), (1, 0xfffe, bytes([0, 2])))
+        b.send(0xfffe, b'\x0a')
+        self.assertEqual(b.receive(), (1, 0xfffe, bytes([0, 19])))
         with closing(sqlite3.connect(self.root/"characters.sqlite")) as db:
             self.assertEqual(db.execute("SELECT space,item_id,look FROM character_items ORDER BY space").fetchall(),
                              [(1,39000,0),(3,42600,39000)])

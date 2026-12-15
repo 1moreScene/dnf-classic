@@ -48,33 +48,41 @@ pub trait HitReceiveEnvironment {
     /// 原目标 +3E8 → 946CF0 的效果容器通知。
     fn target_hit_effects(
         &mut self,
-        target: u32,
-        attacker: u32,
-        contact: &mut CollisionBox,
-        stuck: bool,
-    ) -> Result<()>;
+        _target: u32,
+        _attacker: u32,
+        _contact: &mut CollisionBox,
+        _stuck: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
     /// 原攻击方 +2B8 的角色归属；存在时再次查询，不缓存第一次结果。
     fn attacker_character(&mut self, attacker: u32) -> Result<Option<u32>>;
     /// 原角色 +3E8 → 946C70 的攻击效果容器通知。
     fn character_hit_effects(
         &mut self,
-        character: u32,
-        attacker: u32,
-        target: u32,
-        contact: &mut CollisionBox,
-        stuck: bool,
-    ) -> Result<()>;
+        _character: u32,
+        _attacker: u32,
+        _target: u32,
+        _contact: &mut CollisionBox,
+        _stuck: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
     /// 原角色 +4D0，接在攻击效果通知之后。
     fn character_hit_finished(
         &mut self,
-        character: u32,
-        attacker: u32,
-        target: u32,
-        contact: &mut CollisionBox,
-        stuck: bool,
-    ) -> Result<()>;
+        _character: u32,
+        _attacker: u32,
+        _target: u32,
+        _contact: &mut CollisionBox,
+        _stuck: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
     /// 原 470110/470160/470200(0)、4701B0(1) 的攻击资料临时修正重置。
-    fn clear_attack_modifiers(&mut self, character: u32) -> Result<()>;
+    fn clear_attack_modifiers(&mut self, _character: u32) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// 原 944608..94464D：坐标加法保留 x87 精度，种子乘法先发生 32 位有符号回绕。
@@ -87,6 +95,23 @@ pub fn hit_receive_seed(packet: &HitPacket) -> i32 {
             * f64::from(factor)
             + f64::from(packet.target[1]),
     )
+}
+
+/// 原通知将接触框首坐标保留为浮点，其余五项按有符号短整数恢复。
+pub fn hit_contact(packet: &HitPacket) -> CollisionBox {
+    let values = packet.contact_remaining;
+    CollisionBox {
+        origin: [
+            f32::from_bits(packet.contact_x_bits),
+            f32::from(values[0]),
+            f32::from(values[1]),
+        ],
+        size: [
+            f32::from(values[2]),
+            f32::from(values[3]),
+            f32::from(values[4]),
+        ],
+    }
 }
 
 /// 完整公共通知顺序；伤害、防御、霸体、STUCK 和死亡由同一对象的实际回调消费。
@@ -102,19 +127,7 @@ pub fn receive_hit(
     };
     let attacker = environment.collision_owner(attacker)?;
     let target = environment.collision_owner(target)?;
-    let values = packet.contact_remaining;
-    let mut contact = CollisionBox {
-        origin: [
-            f32::from_bits(packet.contact_x_bits),
-            f32::from(values[0]),
-            f32::from(values[1]),
-        ],
-        size: [
-            f32::from(values[2]),
-            f32::from(values[3]),
-            f32::from(values[4]),
-        ],
-    };
+    let mut contact = hit_contact(packet);
     for (callback, receiver, other) in [
         (HitCallback::AttackerBefore, attacker, target),
         (HitCallback::TargetBefore, target, attacker),

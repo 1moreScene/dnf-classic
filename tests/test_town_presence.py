@@ -4,6 +4,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import struct
 import time
@@ -32,6 +33,15 @@ def walk(direction, ms):
     key = 'Arrow' + direction
     return [dict(type='key_state', key=key, down=True), dict(type='tick', milliseconds=ms),
             dict(type='key_state', key=key, down=False), dict(type='wait_server')]
+
+
+# 等到插图和街景标题均已结束，再取整秒，保留悬停三角波的相位。
+STREET_WAIT = 6000
+
+
+def enter_street():
+    """首次离开房间，经真实区域确认后推进到正常街景。"""
+    return walk('Down', 630) + [dict(type='tick', milliseconds=STREET_WAIT)]
 
 
 class TownPresence(unittest.TestCase):
@@ -170,7 +180,7 @@ class TownPresence(unittest.TestCase):
                 self.assertEqual(other.receive(), (0, 22, struct.pack('<H', player.actor) + update))
             others.append((player, area(player.actor, 0, x, y, direction)))
         events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server'),
-                  dict(type='checkpoint', name='private')] + walk('Down', 630) + walk('Down', 600)
+                  dict(type='checkpoint', name='private')] + enter_street() + walk('Down', 600)
         events += [dict(type='checkpoint', name='street')] + walk('Up', 630)
         events += [dict(type='checkpoint', name='returned')] + walk('Up', 520) + walk('Down', 490) + walk('Down', 600)
         report, screenshot = self.ui(events, 'six-jobs')
@@ -210,19 +220,19 @@ class TownPresence(unittest.TestCase):
         together = self.root/'together.png'
         start = [dict(type='wait_server')]
         enter = [dict(type='key', key='Enter'), dict(type='wait_server'), dict(type='checkpoint', name='room')]
-        first = start + enter + walk('Down', 630) + walk('Down', 600) + walk('Left', 600) + [
+        first = start + enter + enter_street() + walk('Down', 600) + walk('Left', 600) + [
             dict(type='checkpoint', name='alone', screenshot=str(ready)),
             dict(type='wait_status', town_players=1, town_player='街道乙', target=[785, 247]),
             dict(type='tick', milliseconds=300), dict(type='checkpoint', name='moving'),
             dict(type='tick', milliseconds=400), dict(type='tick', milliseconds=16),
             dict(type='checkpoint', name='both', screenshot=str(together)),
         ] + walk('Right', 600) + [dict(type='wait_status', town_players=0), dict(type='checkpoint', name='left')]
-        second = start + [dict(type='key', key='ArrowRight')] + enter + walk('Down', 630) + [
+        second = start + [dict(type='key', key='ArrowRight')] + enter + enter_street() + [
             dict(type='checkpoint', name='snapshot'),
         ] + walk('Down', 600) + [
             dict(type='wait_status', town_players=1, town_player='街道甲', target=[785, 247]),
             dict(type='tick', milliseconds=200), dict(type='checkpoint', name='moving'),
-            dict(type='key', key='Escape'), dict(type='wait_server'),
+            dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server'),
         ]
         with ThreadPoolExecutor(max_workers=2) as pool:
             waiter = pool.submit(self.ui, first, 'first')
@@ -239,14 +249,24 @@ class TownPresence(unittest.TestCase):
         sa, sb = a['checkpoints'], b['checkpoints']
         for state in [sa['room'], sb['room'], sa['alone'], sa['left']]:
             self.assertFalse(state['town']['players'])
-            self.assertFalse([n for n in state['control_names'] if n.startswith('town-player-') and n.count('-') > 2])
+            # 远端控件在前缀后带角色编号，本人的 town-player-rank-glow 也有三个连字符。
+            self.assertFalse([n for n in state['control_names'] if re.match(r'town-player-[0-9]+-', n)])
         for state, name, job, level in [(sa['both'], '街道乙', 1, 19), (sb['snapshot'], '街道甲', 0, 1)]:
             [(actor, remote)] = state['town']['players'].items()
             self.assertNotEqual(int(actor), state['town']['entry']['actor_id'])
             self.assertEqual(remote['character']['job'], job)
             controls = dict(zip(state['control_names'], state['ui']['states']))
             self.assertEqual(controls[f'town-player-{actor}-name']['text'], name)
-            self.assertEqual(controls[f'town-player-{actor}-level']['text'], f'Lv.{level}')
+            self.assertEqual(remote['character']['level'], level)
+            # 94F2F0 定时轮换等级和段位，两名玩家在同一客户端应始终使用相同的显示模式。
+            if 'town-player-level' in controls:
+                self.assertEqual(controls[f'town-player-{actor}-level']['text'], f'Lv.{level}')
+                self.assertNotIn(f'town-player-{actor}-rank', controls)
+            else:
+                self.assertIn('town-player-rank', controls)
+                self.assertTrue(controls[f'town-player-{actor}-rank']['visible'])
+                self.assertTrue(controls[f'town-player-{actor}-rank-glow']['visible'])
+                self.assertNotIn(f'town-player-{actor}-level', controls)
             self.assertEqual([n for n in controls if n.startswith('town-player-') and n.endswith('circle')], ['town-player-circle'])
             layers = [s for n, s in controls.items() if n.startswith(f'appearance-{actor}-{name}-')]
             self.assertGreater(len(layers), 1)

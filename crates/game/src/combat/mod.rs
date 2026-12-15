@@ -17,6 +17,7 @@ pub mod hit_receive;
 pub mod independent;
 pub mod mp;
 pub mod offense;
+pub mod peer;
 pub mod relation;
 pub mod rules;
 pub mod stuck_defense;

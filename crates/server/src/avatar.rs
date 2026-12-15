@@ -290,13 +290,14 @@ impl Session {
         if self.next_expiry == 0 || self.next_expiry > now()? {
             return Ok(());
         }
-        let Some(row) = &self.selected else {
-            return Ok(());
-        };
         let mut store = shared
             .store
             .lock()
             .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        store.parties.sync_progress(self);
+        let Some(row) = &self.selected else {
+            return Ok(());
+        };
         let tx = store.database.unchecked_transaction()?;
         let (next, removed, worn) = store.expire(&tx, row.id)?;
         let mut frames = Vec::new();

@@ -290,6 +290,8 @@ impl CharacterDetails {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub permissions: std::collections::BTreeMap<i32, u8>,
     #[serde(default)]
     pub skill_info: Option<crate::skill::SkillInfo>,
     #[serde(default)]
@@ -306,9 +308,25 @@ pub struct PlayerData {
     pub details: Vec<CharacterDetails>,
 }
 impl PlayerData {
+    /// 普通通关解锁下一难度，城镇传送门只查询是否已有通关记录。
+    pub fn cleared(&self, index: i32) -> bool {
+        self.permissions.get(&index).is_some_and(|&v| v > 0)
+    }
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
+            crate::dungeon::DUNGEON_PERMISSIONS => {
+                let mut r = crate::Reader::new(body);
+                let mut permissions = self.permissions.clone();
+                for _ in 0..r.u16()? {
+                    let d = i32::from(r.u16()?);
+                    let difficulty = r.u8()?;
+                    let old = permissions.entry(d).or_default();
+                    *old = (*old).max(difficulty);
+                }
+                r.finish()?;
+                self.permissions = permissions;
+            }
             crate::skill::SKILL_INFO => {
                 self.skill_info = Some(crate::skill::SkillInfo::parse(body)?)
             }

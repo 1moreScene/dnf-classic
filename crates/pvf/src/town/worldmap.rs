@@ -92,6 +92,9 @@ impl WorldMap {
 #[derive(Clone, Debug, Serialize)]
 pub struct Dungeon {
     pub id: i32,
+    /// 与建房端共用完整声明的检查，不按选图图集或编号开放特殊模式。
+    #[serde(skip)]
+    pub normal_entry: bool,
     pub name: TextValue,
     pub worldmap_info: [[i32; 2]; 2],
     pub image: String,
@@ -141,9 +144,11 @@ impl Dungeon {
     /// 从完整 DGN 声明投影选图字段，避免两个读取器对同一标签作不同解释。
     pub fn parse(id: i32, raw: &[u8]) -> Result<Self> {
         let script = super::dungeon::DungeonScript::parse(raw)?;
+        let normal_entry = script.normal_entry();
         let (worldmap_info, image) = script.worldmap_info.context("missing DGN worldmap info")?;
         Ok(Self {
             id,
+            normal_entry,
             name: script.name.context("missing DGN name")?,
             explain: script.explain.context("missing DGN explain")?,
             required_item: script.required_item,

@@ -90,19 +90,34 @@ impl Progression {
 
 impl Store {
     /// 在线结算只向本人发送 37，升级时再按 sendUpdatedStats 补齐身份和详情。
-    fn award_experience(
+    pub(super) fn award_experience(
         &self,
         row: &mut Stored,
         actor: u16,
         delta: u32,
     ) -> Result<(Award, Vec<Frame>)> {
-        ensure!(self.leases.contains(&row.id), "角色租约失效");
         let tx = self.database.unchecked_transaction()?;
+        let result = self.stage_experience(&tx, row, actor, delta, 0, None)?;
+        tx.commit()?;
+        Ok(result)
+    }
+    /// 将首次普通通关记录与本次经验、升级放在一个事务中。
+    pub(super) fn stage_experience(
+        &self,
+        tx: &Transaction<'_>,
+        row: &mut Stored,
+        actor: u16,
+        delta: u32,
+        party_bonus: u32,
+        clear: Option<u16>,
+    ) -> Result<(Award, Vec<Frame>)> {
+        ensure!(self.leases.contains(&row.id), "角色租约失效");
         ensure!(
-            !Self::read_growth(&tx, row)?,
+            !Self::read_growth(tx, row)?,
             "角色资料正在变更，请先完成同步"
         );
-        let award = self.progression.add_experience(&tx, row, delta)?;
+        let mut award = self.progression.add_experience(tx, row, delta)?;
+        award.progress.party_experience = party_bonus.min(award.gained);
         let mut frames = Vec::new();
         if award.gained != 0 || award.leveled {
             frames.push(notification(PROGRESS, award.progress.body()));
@@ -116,12 +131,21 @@ impl Store {
                 .get(&row.character.job)
                 .context("missing selected CHR")?;
             frames.extend(
-                self.character_frames(&tx, row, actor, document, false)?
+                self.character_frames(tx, row, actor, document, false)?
                     .into_iter()
                     .filter(|f| f.opcode != PROGRESS),
             );
         }
-        tx.commit()?;
+        if let Some(index) = clear && tx.execute(
+            "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,1)
+             ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=1 WHERE difficulty<1",
+            params![row.id,index],
+        )? != 0 {
+            frames.push(notification(
+                dnf_protocol::dungeon::DUNGEON_PERMISSIONS,
+                dnf_protocol::dungeon::permissions_body(&[(index,1)])?,
+            ));
+        }
         Ok((award, frames))
     }
 }
@@ -139,10 +163,7 @@ impl Session {
         if let [frame] = updates
             && frame.opcode == PROGRESS
         {
-            let progress = data.progress.as_ref().context("missing progress")?;
-            store
-                .parties
-                .update_experience(self.actor_id, progress.experience);
+            store.parties.update_experience(self.actor_id, data);
             return Ok(());
         }
         if let Some(identity) = identity(updates) {

@@ -7,15 +7,18 @@ use serde::{Deserialize, Serialize};
 pub struct StraightParticle {
     pub position: [i32; 3],
     pub right: bool,
+    pub straight_x: bool,
     pub speed: [i32; 2],
     pub yaw: i16,
+    pub pitch: i16,
+    pub roll: i16,
     pub life: i32,
     pub alpha: [u8; 2],
 }
 impl StraightParticle {
     /// 93CFE0 的轴类型在高位。十二个运动参数、变化周期、重力及三轴角度按位省略零值。
     fn encode(&self, body: &mut Vec<u8>) {
-        let mut mask = 1u32 << 26;
+        let mut mask = u32::from(self.straight_x) << 26;
         let slot = body.len();
         body.extend([0; 4]);
         for v in self.position {
@@ -29,8 +32,14 @@ impl StraightParticle {
             }
         }
         for bit in (5..=19).rev() {
-            if bit == 7 && self.yaw != 0 {
-                body.extend(self.yaw.to_le_bytes());
+            let angle = match bit {
+                7 => self.yaw,
+                6 => self.pitch,
+                5 => self.roll,
+                _ => 0,
+            };
+            if angle != 0 {
+                body.extend(angle.to_le_bytes());
             } else {
                 mask |= 1 << bit;
             }
@@ -45,9 +54,9 @@ impl StraightParticle {
     /// 93CDB0 按字段宽度读取，拒绝非直线轴和未经支持的可变参数。
     fn decode(reader: &mut Reader<'_>) -> Result<Self> {
         let mask = reader.u32()?;
-        let required = ((1u32 << 20) - (1 << 5)) & !(1 << 7);
+        let required = (1u32 << 20) - (1 << 8);
         ensure!(
-            mask >> 22 == 1 << 4 && mask & required == required && mask & 15 == 0,
+            matches!(mask >> 22, 0 | 16) && mask & required == required && mask & 15 == 0,
             "unsupported particle mask"
         );
         let position = [
@@ -61,16 +70,21 @@ impl StraightParticle {
                 *v = reader.u32()? as i32;
             }
         }
-        let yaw = if mask & (1 << 7) == 0 {
-            reader.u16()? as i16
-        } else {
-            0
-        };
+        let mut angles = [0; 3];
+        for (n, value) in angles.iter_mut().enumerate() {
+            if mask & (1 << (7 - n)) == 0 {
+                *value = reader.u16()? as i16;
+            }
+        }
+        let [yaw, pitch, roll] = angles;
         Ok(Self {
             position,
             right: mask & (1 << 4) == 0,
+            straight_x: mask & (1 << 26) != 0,
             speed,
             yaw,
+            pitch,
+            roll,
             life: reader.u32()? as i32,
             alpha: [reader.u8()?, reader.u8()?],
         })
@@ -80,6 +94,8 @@ impl StraightParticle {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassiveObjectPacket {
     pub owner: [u16; 2],
+    /// 4FA79D 与 93B958 的无第二归属编码分别为 FFFF 0000 和 FFFF FFFF。
+    pub secondary: [u16; 2],
     pub index: u16,
     pub parameter: i32,
     pub identity: [u16; 2],
@@ -91,7 +107,14 @@ impl PassiveObjectPacket {
     pub fn encode_body(&self) -> Result<Vec<u8>> {
         ensure!(self.identity[1] != u16::MAX, "invalid passive identity");
         let mut body = vec![0];
-        for v in [self.owner[0], self.owner[1], u16::MAX, 0, 1, self.index] {
+        for v in [
+            self.owner[0],
+            self.owner[1],
+            self.secondary[0],
+            self.secondary[1],
+            1,
+            self.index,
+        ] {
             body.extend(v.to_le_bytes());
         }
         body.extend(self.parameter.to_le_bytes());
@@ -111,8 +134,10 @@ impl PassiveObjectPacket {
         let mut r = Reader::new(bytes);
         ensure!(r.u8()? == 0, "unsupported passive source");
         let owner = [r.u16()?, r.u16()?];
+        let secondary = [r.u16()?, r.u16()?];
         ensure!(
-            r.u16()? == u16::MAX && r.u16()? == 0 && r.u16()? == 1,
+            (secondary == [u16::MAX, 0] || secondary == [u16::MAX; 2] || secondary == owner)
+                && r.u16()? == 1,
             "invalid passive owners or count"
         );
         let index = r.u16()?;
@@ -130,6 +155,7 @@ impl PassiveObjectPacket {
         r.finish()?;
         Ok(Self {
             owner,
+            secondary,
             index,
             parameter,
             identity,

@@ -31,6 +31,7 @@ pub enum ActionMotion {
     ThrowPrepare,
     ThrowRelease,
     Extra,
+    Rest,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]

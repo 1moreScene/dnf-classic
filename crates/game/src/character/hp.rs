@@ -21,6 +21,13 @@ pub trait HpEnvironment {
     fn hp_changed(&mut self, old: i32, new: i32);
 }
 
+/// 4BE099…4BE0D5 在钳制前同时比较负请求值与最大生命的 30%，普通角色与怪物共用。
+pub fn fatal_overkill(previous: i32, requested: i32, maximum: i32) -> bool {
+    requested < 0
+        && f64::from(previous.wrapping_sub(requested) as f32)
+            >= f64::from(maximum) * f64::from(0.3_f32)
+}
+
 /// 原控制端请求与实际赋值为两个入口；发送仍由对象所在场景的传输消费者完成。
 pub trait HpRequestEnvironment: HpEnvironment {
     /// 原 4A8E70 控制权门，先于死亡和当前 HP 查询。
@@ -84,12 +91,11 @@ impl HpState {
             return false;
         }
         let decrease = self.value.wrapping_sub(requested);
-        if requested < 0 {
-            let threshold = f64::from(environment.maximum_hp()) * f64::from(0.3_f32);
-            if threshold <= f64::from(decrease as f32) && environment.overkill_protection_eligible()
-            {
-                environment.fatal_overkill();
-            }
+        if requested < 0
+            && fatal_overkill(self.value, requested, environment.maximum_hp())
+            && environment.overkill_protection_eligible()
+        {
+            environment.fatal_overkill();
         }
         if !immediate && requested > 0 {
             if self.value != requested && self.synchronization_started_ms == -1 {

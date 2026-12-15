@@ -84,11 +84,20 @@ impl Session {
             Ok((name, password)) => match shared.authenticate(name, password)? {
                 None => vec![0, DENIED],
                 Some(id) => {
-                    self.peer_lease = Some(shared.peers.admit(id, self.ticket)?);
+                    let peers = &shared.peers[&self.channel];
+                    let mut store = shared
+                        .store
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+                    let kind = store
+                        .channels
+                        .script
+                        .channel(crate::SERVER_GROUP, self.channel)?
+                        .kind;
+                    self.peer_lease = Some(peers.admit(id, self.ticket)?);
                     self.account = Some(id.into());
-                    shared
-                        .peers
-                        .login_ok(stream.sock.tcp.local_addr()?.ip(), id)
+                    store.channels.connected.insert(self.actor_id, self.channel);
+                    peers.login_ok(stream.sock.tcp.local_addr()?.ip(), id, kind)
                 }
             },
         };

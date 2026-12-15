@@ -1,0 +1,689 @@
+"""使用独立频道协议和真实 Rust 客户端复核队伍的战斗及结算。"""
+from contextlib import closing, contextmanager, nullcontext
+import json
+import os
+import sqlite3
+import struct
+import subprocess
+import unittest
+import time
+
+import test_party as party
+import test_entry_review as entry
+import test_dungeon_battle as battle
+import test_characters as characters
+
+
+class PartyCombat(unittest.TestCase):
+    """所有账户使用随机端口与隔离数据库，各自拥有一条频道连接。"""
+    setUp = party.PartyTests.setUp
+    start = party.PartyTests.start
+    stop = party.PartyTests.stop
+    tearDown = party.PartyTests.tearDown
+    peer = party.PartyTests.peer
+    select = party.PartyTests.select
+    player = party.PartyTests.player
+    command = party.PartyTests.command
+    read = party.PartyTests.read
+    invite = party.PartyTests.invite
+    update = party.PartyTests.update
+    gate = party.PartyTests.gate
+    loading = party.PartyTests.loading
+    clients_at_gate = entry.EntryReview.clients_at_gate
+
+    def ready(self, users, masks):
+        """同一房间必须全员加载完成。"""
+        for p, mask in zip(users, masks, strict=True):
+            p.send(40, mask)
+        for p in users:
+            self.assertEqual(p.receive(), (0, 30, b''))
+
+    def progress(self):
+        """只从本次测试的持久化表读取，不将游戏内显示作为入账证据。"""
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            return db.execute('SELECT experience,gold FROM character_progress ORDER BY character_id').fetchall()
+
+    def test_transition_during_intro(self):
+        """队员完成首次加载后停在插图时间零，队长清房过门，队员仍需确认第二张地图。"""
+        host = self.player('过门甲')
+        account = self.player('过门乙', False)
+        self.gate(host)
+        script = party.gate_events()[:-6] + [
+            dict(type='wait_status', invitation=True), dict(type='click', control='party-yes'),
+            dict(type='wait_server'), dict(type='wait_status', room=True),
+            dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+            dict(type='stream_inputs')]
+        path = self.root / 'delayed-intro.json'
+        path.write_text(json.dumps(script), encoding='utf8')
+        host.sock.settimeout(25)
+        with subprocess.Popen([str(characters.CLIENT), '--characters', '--account', account,
+                '--server', '%s:%d' % self.address, '--events', str(path), '--inspect'],
+                cwd=characters.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD),
+                text=True, encoding='utf8') as guest:
+            try:
+                while True:
+                    actor, town, area = struct.unpack_from('<HBB', self.read(host, 23))
+                    if actor != host.actor and (town, area) == (1, 2):
+                        break
+                self.command(host, 10, struct.pack('<HBI', actor, 0, 7))
+                self.read(host, 8)
+                self.read(host, 11)
+                self.read(host, 9)
+                self.command(host, 15)
+                self.read(host, 26)
+                self.read(host, 27)
+                self.command(host, 16, struct.pack('<HBB', 1, 0, 0))
+                self.read(host, 28)
+                room = self.read(host, 29)
+                mask = party.DungeonMachine().loading(*party.loading_data(self.root, '过门甲'), mask=0x5566)
+                host.send(40, mask)
+                self.read(host, 30)
+                for row in struct.iter_unpack('<HBHHBBBB', room[11:-2]):
+                    host.send(42, struct.pack('<HH25x', row[2], host.actor))
+                    self.read(host, 38)
+                    self.read(host, 37)
+                dest, x, y = (0, 48, 233) if room[0] else (1, 1070, 216)
+                host.send(48, struct.pack('<BBII28x', dest, 0, x, y))
+                next_room = self.read(host, 29)
+                host.send(40, mask)
+                # 主动轮询网络但不推进插图，避免等待真实机器的渲染速度。
+                for _ in range(100):
+                    guest.stdin.write('{"ms":0}\n')
+                    guest.stdin.flush()
+                    line = guest.stdout.readline()
+                    if not line:
+                        self.fail(guest.stderr.read()[-1000:])
+                    state = json.loads(line)
+                    if state['phase'] == 'Ready' and state['start']['position'] == list(next_room[:2]):
+                        break
+                    time.sleep(.01)
+                else:
+                    self.fail('队员未完成第二次加载')
+                self.read(host, 30)
+                output, error = guest.communicate('null\n', timeout=10)
+                self.assertEqual(guest.returncode, 0, error)
+                self.assertEqual(json.loads(output)['flow']['page'], 'dungeon')
+            finally:
+                if guest.poll() is None:
+                    guest.kill()
+
+    def test_dead_and_transfer(self):
+        """队长离开留下首席空位，死亡角色不分享此后击杀经验，分母仍是在线人数。"""
+        users, masks = self.loading(4)
+        self.ready(users, masks)
+        first, second, third, fourth = users
+        rows = list(struct.iter_unpack('<HBHHBBBB', self.first_map[1][11:-2]))
+        first.close()
+        self.update(users[1:], 2, party.seats(1, None, second, third, fourth))
+        for p in users[1:]:
+            self.assertEqual(self.read(p, 26), bytes([1]))
+        fourth.send(43, bytes(4))
+        for p in users[1:]:
+            self.assertEqual(self.read(p, 32), struct.pack('<HB', fourth.actor, 0))
+        uid = rows[0][2]
+        third.send(42, struct.pack('<HH25x', uid, third.actor))
+        second.send(42, struct.pack('<HH25x', uid, third.actor))
+        for p in users[1:]:
+            self.assertEqual(self.read(p, 38)[:2], struct.pack('<H', uid))
+        for p in [second, third]:
+            self.assertEqual(struct.unpack_from('<BII', self.read(p, 37)), (1, 10, 5))
+        fourth.send(46, bytes(16))
+        self.assertEqual(fourth.receive(), (1, 46, b'\0\x15'))
+        self.assertEqual([row[0] for row in self.progress()], [0, 10, 10, 0])
+        # 离线前的最后一击可由新控制者补报。已经死亡、离开的成员均不获得这份经验。
+        uid = rows[1][2]
+        second.send(42, struct.pack('<HH25x', uid, first.actor))
+        for p in users[1:]:
+            self.assertEqual(self.read(p, 38)[:2], struct.pack('<H', uid))
+        for p in [second, third]:
+            self.assertEqual(struct.unpack_from('<BII', self.read(p, 37)), (1, 20, 5))
+        self.assertEqual([row[0] for row in self.progress()], [0, 20, 20, 0])
+
+    def assign(self, host, uid, actor, domain=0x211, accepted=True):
+        """用原指令生成带 CRC 的 06，跨 TLS 写入边界分片，拒绝时用下一条命令确认处理次序。"""
+        from reference_nudp_exe import OriginalNudp
+        if not hasattr(self, 'original'):
+            self.original = OriginalNudp()
+        packet = self.original.message(2, 6, struct.pack('<HHH', domain, uid, actor))
+        host.sock.sendall(packet[:3])
+        host.sock.sendall(packet[3:])
+        if accepted:
+            self.assertEqual(host.exact(len(packet)), packet)
+        else:
+            self.barrier(host)
+
+    def barrier(self, p):
+        """空地面物品查询作为同连接顺序屏障，之前的错误报告不得产生通知。"""
+        p.send(46, bytes(16))
+        self.assertEqual(p.receive(), (1, 46, b'\0\x15'))
+
+    def test_master_authorization(self):
+        """同 UID 的召唤域、旧控制者、未入席角色和非房主都不能取得地图结算权。"""
+        users, masks = self.loading(3)
+        self.ready(users, masks)
+        host, other, owner = users
+        uid = struct.unpack_from('<H', self.first_map[1], 14)[0]
+        cmd = struct.pack('<HH25x', uid, host.actor)
+        self.assign(other, uid, other.actor, accepted=False)
+        self.assign(host, uid, 65535, accepted=False)
+        self.assign(host, 65535, other.actor, accepted=False)
+        self.assign(host, uid, other.actor, domain=0xf001)
+        other.send(42, cmd)
+        self.barrier(other)
+        self.assign(host, uid, owner.actor)
+        host.send(42, cmd)
+        self.barrier(host)
+        self.assertEqual([e for e,_ in self.progress()], [0,0,0])
+        owner.send(42, cmd)
+        for p in users:
+            self.assertEqual(self.read(p, 38)[:2], struct.pack('<H', uid))
+            self.assertGreater(struct.unpack_from('<I', self.read(p, 37), 1)[0], 0)
+        self.assign(host, uid, host.actor, accepted=False)
+        owner.send(42, cmd)
+        self.barrier(owner)
+
+    def test_four_rewards(self):
+        """第四席独立报告领主，队长决定评分。四人共享评级，各自领取免费牌一次。"""
+        self.four_rewards()
+
+    def test_party_avatar_and_pickup(self):
+        """仅第二席穿戴装扮。遇到金币由第四席拾取，再以实际余额计算下一房加载值。"""
+        self.four_rewards(avatar_seat=1)
+
+    def party_gold(self, users, masks, uid, amount):
+        """核对四份公开分配、各自的私有余额和重复拾取拒绝。"""
+        picker = users[-1]
+        before = self.progress()
+        request = struct.pack('<H14x', uid)
+        self.command(picker, 46, request)
+        share, remainder = divmod(amount, len(users))
+        values = [share] * len(users)
+        values[-1] += remainder
+        distribution = struct.pack('<HH', uid, picker.actor)
+        distribution += b''.join(struct.pack('<BIB', 1, n, 0) for n in values) + bytes(4)
+        machine = party.DungeonMachine()
+        for seat, p in enumerate(users):
+            self.assertEqual(self.read(p, 39), distribution)
+            balance = before[seat][1] + values[seat]
+            self.assertEqual(struct.unpack_from('<BHHII', self.read(p, 14)), (0, 1, 0, 0, balance))
+            currency, skills = party.loading_data(self.root, '同图' + '甲乙丙丁'[seat])
+            self.assertEqual(currency[0], balance)
+            masks[seat] = machine.loading(currency, skills, mask=0x5566)
+        self.command(picker, 46, request, b'\0\x15')
+
+    def four_rewards(self, avatar_seat=None):
+        """用同一套原版通知顺序核对普通组队结算和带装扮的分项。"""
+        users, masks = self.loading(4, avatar_seat=avatar_seat)
+        self.ready(users, masks)
+        leader = users[0]
+        info, room = self.first_map
+        original = self.progress()
+        boss = tuple(info[4:6])
+        steps = ([(0, 0)] if room[0] else []) + [(0, 1), (0, 2)] + ([boss] if boss[0] else [])
+        count = expected = 0
+        while True:
+            rows = list(struct.iter_unpack('<HBHHBBBB', room[11:-2]))
+            for _, _, uid, _, level, kind, *_ in rows:
+                self.assertEqual(level, 1)
+                cmd = struct.pack('<HH25x', uid, users[count % len(users)].actor)
+                # 必须先收到第四席上报的确认，再允许队长补交重复包，避免跨连接竞速掩盖权限错误。
+                self.assign(leader, uid, users[3].actor)
+                users[3].send(42, cmd)
+                count += 1
+                gain = int(30 / 2 * 2.5 * [1, 2, 2, 4][kind]) // 4
+                expected += gain
+                for p in users:
+                    died = self.read(p, 38)
+                    self.assertEqual(died[:2], struct.pack('<H', uid))
+                    self.assertEqual(struct.unpack_from('<BII', self.read(p, 37)),
+                                     (1, expected, gain - int(gain / 2.5)))
+                if avatar_seat is not None:
+                    for i in range(died[2]):
+                        drop, item, amount = struct.unpack_from('<HII', died, 3 + 17 * i)
+                        if item == 0:
+                            self.party_gold(users, masks, drop, amount)
+                            original = self.progress()
+                leader.send(42, cmd)
+            if tuple(room[:2]) == boss:
+                break
+            dest = steps.pop(0)
+            xy = (48, 233) if dest[0] < room[0] else (1300, 216) if dest[0] > room[0] else (560, 348)
+            leader.send(48, struct.pack('<BBII28x', *dest, *xy))
+            maps = [self.read(p, 29) for p in users]
+            self.assertEqual(len(set(maps)), 1)
+            room = maps[0]
+            self.ready(users, masks)
+        boss_uid = next(row[2] for row in rows if row[5] == 3)
+        reporter = users[3]
+        leader.send(127, struct.pack('<HH', leader.actor, boss_uid) + masks[0][4:])
+        self.barrier(leader)
+        reporter.send(127, struct.pack('<HH', leader.actor, boss_uid) + masks[3][4:])
+        reporter.send(46, bytes(16))
+        self.assertEqual(reporter.receive(), (1, 46, b'\0\x15'))
+        reporter.send(127, struct.pack('<HH', reporter.actor, boss_uid) + masks[3][4:])
+        for p in users:
+            self.assertEqual(self.read(p, 127), struct.pack('<BBH', 1, 1, boss_uid))
+            self.assertEqual(self.read(p, 31), b'')
+        users[2].send(49, bytes(28))
+        users[2].send(46, bytes(16))
+        self.assertEqual(users[2].receive(), (1, 46, b'\0\x15'))
+        leader.send(49, struct.pack('<16xHH8x', 70, 70))
+        base = int(count * 15 * 2.5) // 4
+        extra, channel = int(base * .3), int(base * .1)
+        avatar = max(1, base * 5 // 100) if avatar_seat is not None else 0
+        total = expected + base + extra + channel + avatar
+        rewards = []
+        for p in users:
+            result = self.read(p, 34)
+            self.assertEqual((result[0], result[6]), (99, 100))
+            self.assertEqual(struct.unpack_from('<I', self.read(p, 37), 1)[0], total)
+            self.assertEqual(self.read(p, 5), struct.pack('<HHB', 1, 1, 1))
+            reward = self.read(p, 35)
+            self.assertEqual(struct.unpack_from('<III', reward, 1), (base, extra, base-int(base/2.5)))
+            self.assertEqual(struct.unpack_from('<I', reward, 13)[0], avatar)
+            self.assertEqual(struct.unpack_from('<III', reward, 34), (channel, 0, 0))
+            self.assertEqual(len(reward), 47+4*9+16)
+            rewards.append(reward)
+            p.send(49, bytes(28))
+        self.assertEqual(len(set(rewards)), 1)
+        for seat, p in enumerate(users):
+            cmd = bytes([0, seat])
+            p.send(74, cmd)
+            table = b'\1'+b''.join(bytes([s if s<=seat else 255,255,0]) for s in range(4))
+            for other in users:
+                self.assertEqual(other.receive(), (1, 74, table))
+            self.assertEqual(p.receive()[:2], (0,14))
+            p.send(74, cmd)
+            self.assertEqual(p.receive(), (1,74,table))
+        for i, (exp, gold) in enumerate(self.progress()):
+            self.assertEqual(exp, total)
+            self.assertEqual(gold-original[i][1], struct.unpack_from('<I', rewards[i],52+9*i)[0])
+
+    def test_rollback(self):
+        """第二个成员入账出错时第一份经验也回滚，继任队长仍可确认原 UID。"""
+        users, masks = self.loading(2)
+        self.ready(users, masks)
+        leader, guest = users
+        uid = struct.unpack_from('<H', self.first_map[1], 14)[0]
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            db.execute("""CREATE TRIGGER reject_second BEFORE UPDATE OF experience ON character_progress
+                         WHEN OLD.character_id=(SELECT MAX(character_id) FROM characters)
+                         BEGIN SELECT RAISE(ABORT,'test rollback'); END""")
+            db.commit()
+            leader.send(42, struct.pack('<HH25x', uid, leader.actor))
+            self.update([guest], 2, party.seats(1, None, guest))
+            self.assertEqual(self.read(guest, 26), bytes([1]))
+            self.assertEqual([p[0] for p in self.progress()], [0, 0])
+            db.execute('DROP TRIGGER reject_second')
+            db.commit()
+        guest.send(42, struct.pack('<HH25x', uid, guest.actor))
+        self.assertEqual(self.read(guest, 38)[:2], struct.pack('<H', uid))
+        self.assertEqual(struct.unpack_from('<BII', self.read(guest, 37)), (1, 15, 0))
+        self.assertEqual([p[0] for p in self.progress()], [0, 15])
+
+    def test_clients(self):
+        """队员单独清第一房，队长单独清其余房间，全程只操作键盘，两个客户端都要收到奖励。"""
+        self.duo(False)
+
+    def test_projectile(self):
+        """神枪手下射命中后让队长接手，射击对象必须在队长端命中、回收并且通关。"""
+        self.duo(True)
+
+    def test_host_leave(self):
+        """在同房已有两名控制者时断开房主，第二席接管余下对象并独立过图结算。"""
+        self.duo(False, leave=True)
+
+    @contextmanager
+    def streams(self, accounts, host, guest):
+        """为每个独立进程安装同样的进图、加载、键盘输入和进程清理步骤。"""
+        sync = dict(type='wait_server')
+        host += [dict(type='click', control='worldmap-start'), sync]
+        clients, logs = [], []
+        paths = [self.root / f'party-{i}.log' for i in range(len(accounts))]
+        try:
+            for i in range(len(accounts)):
+                actions = list(host if i == 0 else guest)
+                actions += [dict(type='wait_status', room=True), dict(type='tick', milliseconds=1000),
+                            sync, dict(type='tick', milliseconds=2400), dict(type='stream_inputs')]
+                path = self.root / f'party-{i}.json'
+                path.write_text(json.dumps(actions), encoding='utf8')
+                logs.append(paths[i].open('w', encoding='utf8'))
+                clients.append(subprocess.Popen([str(characters.CLIENT), '--characters', '--account', accounts[i],
+                        '--server', '%s:%d' % self.address, '--events', str(path), '--inspect'],
+                        cwd=characters.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logs[i],
+                        env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD), text=True, encoding='utf8'))
+            yield clients
+        finally:
+            for client in clients:
+                if client.poll() is None:
+                    client.kill()
+                client.wait(timeout=10)
+                client.stdin.close()
+                client.stdout.close()
+            for path, log in zip(paths,logs):
+                log.close()
+                if path.stat().st_size:
+                    print(path.read_text('utf8')[-750:])
+
+    def test_monster_gauge(self):
+        """四端实际加载洛兰。首席出手，各端同步血量，只有本地攻击者切换目标。"""
+        accounts, host, guest = self.clients_at_gate(size=4)
+        with self.streams(accounts, host, guest) as clients:
+            seen = set()
+            reactions = []
+
+            def observe(event):
+                """通过同一组键盘输入控制首席，同时读取四个独立客户端的真实对象。"""
+                for seat, client in enumerate(clients):
+                    request = event if seat == 0 else dict(ms=event['ms'], keys={})
+                    client.stdin.write(json.dumps(request)+'\n')
+                    client.stdin.flush()
+                states = [json.loads(p.stdout.readline()) for p in clients]
+                for seat, state in enumerate(states):
+                    if state['phase'] != 'Ready':
+                        continue
+                    group = state['battle']
+                    if seat:
+                        self.assertIsNone(group['gauge'])
+                    for m in group['monsters']:
+                        if m['index'] == 1 and m['kind'] == 0:
+                            self.assertEqual((m['level'], m['max_hp']), (1, 44))
+                            if 0 < m['hp'] < m['max_hp']:
+                                seen.add((seat, m['uid'], m['hp']))
+                time.sleep(.005)
+                self.last_gauge = states[0]['battle']['gauge']
+                if self.last_gauge:
+                    identity = self.last_gauge['identity']
+                    reactions.append([next((m for m in state['battle']['monsters']
+                                            if m['identity'] == identity), None) for state in states])
+                return states[0]
+
+            try:
+                battle.DungeonBattle.fight(self, clients[0], 'hp-party', observe, recovery_only=True)
+            finally:
+                path = characters.ROOT / 'artifacts/dungeon/monster-recovery-four.json'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(reactions), 'utf8')
+            hit_states = set()
+            for seat in range(4):
+                actions = [row[seat]['state'] for row in reactions if row[seat]]
+                first = next((i for i, s in enumerate(actions) if s.startswith('Knockback(')), None)
+                self.assertIsNotNone(first, (seat, actions))
+                hit_states.add(actions[first])
+                self.assertTrue(any(s.startswith('Attack(') or s == 'Moving' for s in actions[first + 1:]),
+                                (seat, actions))
+            self.assertEqual(len(hit_states), 1)
+            self.assertIsNotNone(self.last_gauge)
+            self.assertGreater(self.last_gauge['hp'], 0)
+            self.assertTrue(all((seat, self.last_gauge['identity'][1], self.last_gauge['hp']) in seen
+                                for seat in range(4)), (self.last_gauge, seen))
+
+    def test_four_clients_clear(self):
+        """四个正式客户端持续连接，观察同房分控、领主确认、全员评分和独立免费牌。"""
+        accounts, host, guest = self.clients_at_gate(size=4)
+        with self.streams(accounts, host, guest) as clients:
+            assignments = []
+            last = []
+            waiting = 0
+
+            def step_all(event):
+                """只向第一席输入，四端分别读取真实的怪物归属及本席结算结果。"""
+                nonlocal last, waiting
+                for i, client in enumerate(clients):
+                    step = event if i == 0 else dict(ms=event['ms'], keys={})
+                    client.stdin.write(json.dumps(step)+'\n')
+                    client.stdin.flush()
+                last = [json.loads(p.stdout.readline()) for p in clients]
+                group = [r['battle'] for r in last]
+                active = [{(m['uid'],m['master']) for m in b['monsters'] if m['hostile'] and m['hp']} for b in group]
+                agreed = dict(set.intersection(*active))
+                if agreed and (not assignments or assignments[-1]!=agreed):
+                    assignments.append(agreed)
+                if group[0]['clear']:
+                    waiting += 1
+                    if waiting > 200:
+                        self.fail(str([(g['clear'],g['claimed'],g['owners']) for g in group]))
+                if not all(g['claimed'] and g['owners']==[0,1,2,3] for g in group):
+                    group[0]['claimed'] = False
+                time.sleep(.005)
+                return last[0]
+
+            battle.DungeonBattle.fight(self, clients[0], 'four', step_all)
+            (characters.ROOT/'artifacts/dungeon/control-four.json').write_text(json.dumps(assignments, indent=2), 'utf8')
+            ids = {m['actor'] for row in last for m in row['others']}
+            self.assertEqual(len(ids),4)
+            self.assertTrue(any(set(entry.values()) == ids for entry in assignments),assignments)
+            for i,client in enumerate(clients):
+                self.assertEqual(last[i]['battle']['result'],last[0]['battle']['result'])
+                self.assertGreater(last[i]['battle']['party_exp'],0)
+                client.stdin.write('null\n')
+                client.stdin.flush()
+            for client in clients:
+                output,_ = client.communicate(timeout=20)
+                self.assertEqual(client.returncode,0)
+                self.assertTrue(json.loads(output)['dungeon']['battle']['claimed'])
+            amounts = self.progress()
+            self.assertEqual(len(amounts),4)
+            self.assertEqual(len({e for e,_ in amounts}),1)
+            self.assertGreater(amounts[0][0],last[0]['battle']['reward'][0])
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM dungeon_permissions WHERE dungeon_id=1').fetchone()[0],4)
+
+    def test_master_loss(self):
+        """两个正式客户端定向丢失 06 和 13，实际重传、重复接收和乱序期间继续过图结算。"""
+        from party_loss import PartyLoss
+        from reference_nudp_exe import OriginalNudp
+        from test_monster_control import OriginalMaster
+        loss = PartyLoss()
+        self.duo(False, loss=loss)
+        self.assertEqual(set(loss.retries), {6, 0x13}, (loss.count, loss.dropped, loss.retries))
+        self.assertTrue(loss.later)
+        native = OriginalNudp()
+        rows = []
+        for actor, master, uid, message in loss.transfers:
+            body = struct.pack('<HHH', 0x211, uid, master)
+            self.assertEqual(native.message(2, 6, body), message)
+            rows.append(dict(sender=actor, actor=master, uid=uid, message=message.hex()))
+        self.assertTrue(rows)
+        # 在原映像准备本次实际的角色号和怪物 UID，用游戏线上截获的 06 正文执行接收。
+        sender, actor, uid, msg = loss.transfers[0]
+        receiver = OriginalMaster()
+        receiver.write(receiver.obj+0x14,uid)
+        receiver.run_master([[sender,650,100,0],[actor,500,100,0]])
+        payload = bytes((((b << 3) | (b >> 5)) & 255) ^ 4 for b in msg[7:])
+        self.assertEqual(receiver.receive_assignment(payload), actor)
+        path = characters.ROOT / 'artifacts/dungeon/udp-loss.json'
+        path.write_text(json.dumps(dict(datagrams=loss.count, retry_wall_time_ms=loss.retries,
+            reordered=sorted(loss.later), transfers=rows), indent=2), 'utf8')
+
+    def duo(self, ranged, leave=False, loss=None):
+        """复用同一条组队入场、战斗和通关路径，区分本体与被动对象命中。"""
+        accounts, host, guest = self.clients_at_gate(2 if ranged else 0)
+        # 等初始技能按正常选角路径装入。第二席在第一次获得经验后升级。
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            db.execute("""CREATE TRIGGER prepare_level AFTER INSERT ON character_progress
+                          WHEN NEW.character_id=(SELECT MAX(character_id) FROM characters)
+                          BEGIN UPDATE character_progress SET experience=999 WHERE character_id=NEW.character_id; END""")
+            db.execute('UPDATE character_progress SET experience=999 WHERE character_id=(SELECT MAX(character_id) FROM characters)')
+            db.commit()
+        with (loss.connect(self) if loss else nullcontext()), self.streams(accounts, host, guest) as clients:
+            original = None
+            leader, member = clients
+            guest_turn = True
+            last = []
+            accepted = 0
+            moved = False
+            shared_hp = False
+            finish_frames = 0
+            original_hp = {}
+            seen_objects = set()
+            ownership = []
+            pieces_seen, rest_seen = set(), set()
+            shared_by_member = False
+            frames = 0
+
+            def both(step):
+                """先输入再逐端读帧，队员退出战斗后保持松键直至两人完成结算。"""
+                nonlocal guest_turn, last, accepted, moved, shared_hp, finish_frames, original
+                nonlocal frames, shared_by_member
+                frames += 1
+                if ranged and guest_turn and last and last[1]['phase']=='Ready':
+                    # 靠近哥布林后按下方向键斜射，避免贴身时枪口越过目标。
+                    x, y, _ = last[1]['position']
+                    alive = [m for m in last[1]['battle']['monsters'] if m['hostile'] and m['hp']]
+                    if alive:
+                        tx, ty, _ = min((m['position'] for m in alive), key=lambda p: (p[0]-x)**2+(p[1]-y)**2)
+                        face = 'Left' if tx < x else 'Right'
+                        if abs(tx-x) <= 185:
+                            keys = dict.fromkeys(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyX','KeyZ'], False)
+                            if abs(ty-y) > 12:
+                                keys['ArrowDown' if ty>y else 'ArrowUp'] = True
+                            elif abs(tx-x) < 80:
+                                keys['ArrowLeft' if tx>x else 'ArrowRight'] = True
+                            elif last[1]['facing'] != face:
+                                keys['Arrow'+face] = True
+                            else:
+                                keys['ArrowDown'] = keys['KeyX'] = frames%4 < 2
+                            step['keys'] = keys
+                for i, client in enumerate(clients):
+                    event = step if guest_turn == bool(i) else dict(ms=step['ms'], keys=dict.fromkeys(step['keys'], False))
+                    client.stdin.write(json.dumps(event)+'\n')
+                    client.stdin.flush()
+                last = [json.loads(p.stdout.readline()) for p in clients]
+                if original is None:
+                    original = self.progress()
+                a,b = last
+                self.assertTrue(a['controller'] and not b['controller'])
+                group = [r['battle'] for r in last]
+                # 同一段键盘回放由两台客户端分别安装粒子、本人及远端的清房站姿。
+                for seat, row in enumerate(last):
+                    if row['battle']['pieces']:
+                        pieces_seen.add(seat)
+                    if row['battle']['open'] and row['battle']['monsters']:
+                        for remote, actor in enumerate([row, *row['others']]):
+                            if (actor['motion'] or '').lower().endswith('/rest.ani'):
+                                rest_seen.add((seat, remote))
+                # 只记录双方在同一地图、同一 UID 上看到的一致归属。独立检测委派和委派后的 HP 复制。
+                host_id, guest_id = b['others'][0]['actor'], a['others'][0]['actor']
+                pair = {m['uid']: m for m in group[1]['monsters']}
+                agreed = {}
+                for m in group[0]['monsters']:
+                    n = pair.get(m['uid'])
+                    if n and m['hostile'] and m['hp'] and n['hp'] and m['master'] == n['master']:
+                        self.assertIn(m['master'], (host_id, guest_id))
+                        agreed[m['uid']] = m['master']
+                if agreed and (not ownership or ownership[-1]['by_uid'] != agreed):
+                    ownership.append(dict(frame=frames, host=host_id, member=guest_id, by_uid=agreed))
+                if guest_turn:
+                    seen_objects.update(a['others'][0]['passive_objects'])
+                    accepted = max(accepted,group[0]['object_hits' if ranged else 'peer_hits'])
+                    if ranged and frames>550:
+                        self.fail(str((seen_objects,accepted,a['others'],b['position'],group[1]['monsters'])))
+                    for m,n in zip(*(v['monsters'] for v in group), strict=True):
+                        hp,pos = original_hp.setdefault(m['uid'], (m['hp'],m['position']))
+                        moved |= n['position'] != pos
+                        partial = 0 < m['hp'] == n['hp'] < hp
+                        shared_hp |= partial
+                        shared_by_member |= partial and agreed.get(m['uid']) == guest_id
+                    if all(v['open'] for v in group) or ranged and accepted and shared_hp and a['others'][0]['received_removals'] and not a['others'][0]['passive_objects']:
+                        self.assertGreater(accepted,0)
+                        if ranged:
+                            self.assertGreater(a['others'][0]['received_removals'], 0)
+                        self.assertTrue(moved)
+                        guest_turn = False
+                if group[0]['clear']:
+                    finish_frames += 1
+                    # 35 后等待 3000 毫秒，再逐项评分、经验和四秒选牌。检查双方只在选牌阶段提交。
+                    for v in group:
+                        if v.get('result_stage') in ('waiting', 'score', 'rank', 'experience'):
+                            self.assertFalse(v['claimed'])
+                    if finish_frames > 200:
+                        self.fail(str(([{k:v[k] for k in ('clear','claimed','reward','result','owners')} for v in group],self.progress())))
+                if group[0]['claimed'] and not all(v['claimed'] and v['owners']==[0,1,255,255] for v in group):
+                    group[0]['claimed'] = False
+                time.sleep(.004)
+                return last[int(guest_turn)]
+
+            if leave:
+                for _ in range(100):
+                    both(dict(ms=32, keys={}))
+                    if ownership and len(set(ownership[-1]['by_uid'].values())) == 2:
+                        break
+                else:
+                    self.fail(str(ownership))
+                assigned = ownership[-1]
+                leader.stdin.write('null\n')
+                leader.stdin.flush()
+                leader.communicate(timeout=20)
+                self.assertEqual(leader.returncode, 0)
+                for _ in range(100):
+                    member.stdin.write(json.dumps(dict(ms=32, keys={}))+'\n')
+                    member.stdin.flush()
+                    current = json.loads(member.stdout.readline())
+                    if current['controller'] and not current['others']:
+                        alive = {m['uid']:m['master'] for m in current['battle']['monsters'] if m['hostile'] and m['hp']}
+                        if set(alive.values()) == {assigned['member']}:
+                            self.assertTrue(set(assigned['by_uid']).issubset(alive))
+                            break
+                    time.sleep(.01)
+                else:
+                    self.fail(str((assigned,current['battle']['monsters'])))
+                battle.DungeonBattle.fight(self, member, 'transfer')
+                member.stdin.write('null\n')
+                member.stdin.flush()
+                output,_ = member.communicate(timeout=20)
+                self.assertEqual(member.returncode, 0)
+                final = json.loads(output)['dungeon']['battle']
+                self.assertTrue(final['clear'] and final['claimed'])
+                self.assertEqual(final['owners'], [255,1,255,255])
+                after = self.progress()
+                self.assertEqual(after[0],original[0])
+                self.assertGreater(after[1][0],original[1][0])
+                return
+
+            label = 'loss' if loss else 'ranged' if ranged else 'party'
+            battle.DungeonBattle.fight(self, leader, label, both)
+            self.assertEqual(pieces_seen, {0, 1})
+            self.assertTrue({(0, 1), (1, 0)} <= rest_seen, rest_seen)
+            trace = characters.ROOT / 'artifacts/dungeon' / f'control-{label}.json'
+            trace.write_text(json.dumps(ownership, indent=2), 'utf8')
+            self.assertTrue(any(len(set(row['by_uid'].values())) == 2 for row in ownership), ownership)
+            # 同一 UID 在双方一致的观察中先后由不同成员控制，不能只验证分房后重新生成。
+            changed = {uid for row in ownership for uid, owner in row['by_uid'].items()
+                       if any(other['by_uid'].get(uid,owner) != owner for other in ownership)}
+            self.assertTrue(changed, ownership)
+            if not ranged:
+                self.assertTrue(shared_by_member, ownership)
+            if ranged:
+                self.assertTrue(seen_objects)
+                self.assertGreater(accepted, 0)
+            self.assertTrue(shared_hp, '未观察到两个客户端相同的非零扣血结果')
+            self.assertEqual(last[0]['battle']['result'], last[1]['battle']['result'])
+            self.assertGreater(last[0]['play_result']['technic'], 0)
+            self.assertEqual([state['level'] for state in last], [1, 2])
+            for i, state in enumerate(last):
+                remote = state['others'][0]
+                self.assertEqual((remote['level'], remote['max_hp']), (last[1-i]['level'], last[1-i]['max_hp']))
+            self.assertEqual(last[0]['battle']['reward'][:2], last[1]['battle']['reward'][:2])
+            for state in last:
+                self.assertGreater(state['battle']['party_exp'], 0)
+                self.assertGreater(state['battle']['channel_exp'], 0)
+                self.assertTrue(state['battle']['clear'])
+            if loss:
+                loss.results_received.set()
+            for client in clients:
+                client.stdin.write('null\n')
+                client.stdin.flush()
+            for client in clients:
+                output,_ = client.communicate(timeout=20)
+                self.assertEqual(client.returncode,0)
+                self.assertTrue(json.loads(output)['dungeon']['battle']['claimed'])
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM dungeon_permissions WHERE dungeon_id=1').fetchone()[0],2)
+            amounts=self.progress()
+            self.assertEqual([row[0] for row in original], [0, 999])
+            self.assertEqual(amounts[0][0],amounts[1][0]-999)
+            for i,(exp,gold) in enumerate(amounts):
+                self.assertGreater(exp,last[i]['battle']['reward'][0])
+                self.assertGreaterEqual(gold-original[i][1],last[i]['battle']['reward'][2])

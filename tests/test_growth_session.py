@@ -152,7 +152,7 @@ class GrowthSession(unittest.TestCase):
                        dict(type='key_state', key='ArrowRight', down=False),
                        dict(type='wait_status', level=change[0], grow_type=change[1], stats_outdated=False),
                        dict(type='checkpoint', name='updated'), dict(type='key', key='Escape'),
-                       dict(type='key', key='Escape'), dict(type='wait_server'), dict(type='key', key='Enter'),
+                       dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server'), dict(type='key', key='Enter'),
                        dict(type='wait_server'), dict(type='key', key='M'), dict(type='checkpoint', name='again')]
         with change_during_session(original, self.root/'characters.sqlite', entry, change, change is None) as proxy:
             self.address = proxy

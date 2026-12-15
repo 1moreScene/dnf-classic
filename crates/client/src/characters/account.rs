@@ -227,6 +227,8 @@ impl CharacterFlow {
                 message: message.into(),
             });
         } else {
+            self.channels.open_after_roster = !register;
+            self.channels.from_login = !register;
             self.network = Some(Network::start(
                 self.connection.clone().context("server address missing")?,
                 self.account.clone(),
@@ -243,6 +245,10 @@ impl CharacterFlow {
     /// 注销、断线都丢弃旧连接及其角色快照，阻止上一账号的响应改变新页面。
     pub(super) fn logout(&mut self) {
         self.network = None;
+        self.state.channel = None;
+        self.state.channels.clear();
+        self.state.selected_channel = None;
+        self.channels.reset();
         self.state.connected = false;
         self.state.pending = false;
         self.state.character_session = None;

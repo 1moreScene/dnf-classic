@@ -23,6 +23,7 @@ struct Queued {
 
 #[derive(Default)]
 struct Pending {
+    boss_clear: Option<Instant>,
     experience: Option<crate::experience::Request>,
     frames: VecDeque<Queued>,
     bytes: usize,
@@ -33,6 +34,19 @@ struct Pending {
 pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
+    /// 每个在场连接都能唤醒同一房间的到期检查，报告者离线不会丢失清场。
+    pub(super) fn schedule_boss_clear(&self, deadline: Instant) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.boss_clear = Some(deadline);
+        }
+    }
+
+    /// 在取得角色库锁之前先释放队列锁。时间戳还需与房间记录核对。
+    pub(super) fn due_boss_clear(&self) -> Option<Instant> {
+        let mut pending = self.0.lock().ok()?;
+        pending.boss_clear.take_if(|at| Instant::now() >= *at)
+    }
+
     /// 本地请求与当前连接队列同寿命。退回选角后旧队列销毁，等待者收到断开。
     pub(super) fn request_experience(&self, request: crate::experience::Request) -> Result<()> {
         let mut pending = self
@@ -138,7 +152,7 @@ impl Outbox {
             outbox: self,
             award: &mut award,
         };
-        wire::read_command(&mut reader)
+        wire::read_play_command(&mut reader)
     }
 }
 
@@ -171,6 +185,7 @@ impl Read for TownReader<'_> {
 }
 
 struct Member {
+    channel: u8,
     state: AreaState,
     identity: Frame,
     outbox: Outbox,
@@ -192,9 +207,12 @@ pub fn notification(opcode: u16, body: Vec<u8>) -> Frame {
 
 /// 从选择或成长同步中只取 USERINFO0，禁止把背包和详细属性发给街上其他角色。
 pub fn identity(frames: &[Frame]) -> Option<&Frame> {
-    frames
-        .iter()
-        .find(|f| f.opcode == wire::USERINFO && f.body.first() == Some(&0))
+    frames.iter().find(|frame| is_identity(frame))
+}
+
+/// 角色列表的公开身份和私有详情共用 USERINFO，按首字节区分。
+pub(super) fn is_identity(frame: &Frame) -> bool {
+    frame.opcode == wire::USERINFO && frame.body.first() == Some(&0)
 }
 
 /// 参考 TownPresence.Enter 在身份之后公布普通城镇活动状态。
@@ -208,10 +226,11 @@ impl TownPresence {
         self.members.contains_key(&actor_id)
     }
 
-    /// 每个服务实例只管理一个频道。私人 gate 不加入共享表，等价于按独占角色区分 PrivateOwner。
-    fn peers(&self, state: &AreaState) -> impl Iterator<Item = &Member> {
-        self.members.values().filter(|m| {
-            m.state.actor_id != state.actor_id
+    /// 区域可见性必须同时满足同频道、同城镇和同区域。私人 gate 不加入共享表，等价于按独占角色区分 PrivateOwner。
+    fn peers(&self, channel: u8, state: &AreaState) -> impl Iterator<Item = &Member> {
+        self.members.values().filter(move |m| {
+            m.channel == channel
+                && m.state.actor_id != state.actor_id
                 && m.state.town == state.town
                 && m.state.area == state.area
         })
@@ -221,7 +240,7 @@ impl TownPresence {
     pub(super) fn send_to_area(&self, actor: u16, frame: &Frame) {
         if let Some(sender) = self.members.get(&actor) {
             sender.outbox.queue_area(frame);
-            for peer in self.peers(&sender.state) {
+            for peer in self.peers(sender.channel, &sender.state) {
                 peer.outbox.queue_area(frame);
             }
         }
@@ -235,7 +254,7 @@ impl TownPresence {
                 Some(next) => notification(town::USER_AREA, next.body()),
                 None => notification(town::CITRIS_NOTIFICATION_6, actor_id.to_le_bytes().to_vec()),
             };
-            for peer in self.peers(&old.state) {
+            for peer in self.peers(old.channel, &old.state) {
                 if destination.is_some() {
                     peer.outbox.queue_area(&frame);
                 } else {
@@ -261,6 +280,7 @@ impl TownPresence {
     /// 新人先得同区资料与状态，再得本人 23 和全表 24。原有成员先收身份，再收通知 23。
     pub fn enter(
         &mut self,
+        channel: u8,
         state: &AreaState,
         identity: &Frame,
         private: bool,
@@ -272,7 +292,7 @@ impl TownPresence {
         let mut rows = Vec::new();
         if !private {
             let activity = user_state(state.actor_id);
-            for peer in self.peers(state) {
+            for peer in self.peers(channel, state) {
                 rows.push(&peer.state);
                 replies.push(peer.identity.clone());
                 replies.push(user_state(peer.state.actor_id));
@@ -292,6 +312,7 @@ impl TownPresence {
         self.members.insert(
             state.actor_id,
             Member {
+                channel,
                 state: state.clone(),
                 identity: identity.clone(),
                 outbox: outbox.clone(),
@@ -309,6 +330,7 @@ impl TownPresence {
             (member.state.town, member.state.area) == (state.town, state.area),
             "town movement outside membership"
         );
+        let channel = member.channel;
         member.state.clone_from(state);
         let movement = MoveNotification {
             actor_id: state.actor_id,
@@ -319,7 +341,7 @@ impl TownPresence {
             },
         };
         let frame = notification(town::USER_MOVE, movement.body());
-        for peer in self.peers(state) {
+        for peer in self.peers(channel, state) {
             peer.outbox.queue_area(&frame);
         }
         Ok(())

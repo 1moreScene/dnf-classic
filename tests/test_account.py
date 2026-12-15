@@ -83,7 +83,7 @@ class AccountTests(unittest.TestCase):
         result = subprocess.run([str(characters.CLIENT), '--characters', '--server',
             f'{self.address[0]}:{self.address[1]}', '--events', str(path), '--inspect'],
             cwd=characters.ROOT, capture_output=True, timeout=45,
-            env=dict(os.environ, DNF_PASSWORD=SECRET))
+            env=dict(os.environ, DNF_PASSWORD=SECRET, DNF_CONFIG_DIR=str(self.root)))
         self.assertEqual(result.returncode, 0, result.stderr.decode('utf8', 'replace'))
         self.assertNotIn(SECRET.encode(), result.stdout + result.stderr)
         return json.loads(result.stdout)
@@ -139,11 +139,11 @@ class AccountTests(unittest.TestCase):
             text(SECRET), ENTER, text('wrong'), ENTER, mark('mismatch'), click('dialog-ok'),
             text(SECRET), TAB, text(SECRET), mark('masked'), click('register'), WAIT,
             mark('registered'), text('incorrect'), ENTER, WAIT,
-            mark('rejected'), ENTER, text(SECRET), click('login'), WAIT, mark('first'),
+            mark('rejected'), ENTER, text(SECRET), click('login'), WAIT, mark('channels'), ENTER, WAIT, mark('first'),
             click('create-character'), click('confirm-job'), text('账号测试'), ENTER, WAIT,
-            ENTER, WAIT, mark('town'), dict(type='key', key='Escape'), WAIT,
+            ENTER, WAIT, mark('town'), dict(type='key', key='Escape'), dict(type='click', control='system:character'), WAIT,
             mark('roster'), dict(type='key', key='Escape'), mark('out'),
-            text('second'), TAB, text(SECRET), ENTER, WAIT])
+            text('second'), TAB, text(SECRET), ENTER, WAIT, ENTER, WAIT])
         points = result['checkpoints']
         self.assertEqual(points['start']['flow']['page'], 'login')
         self.assertFalse(points['start']['flow']['pending'])
@@ -159,6 +159,7 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(ready['flow']['page'], 'login')
         self.assertEqual(ready['ui']['states'][ready['control_names'].index('password')]['editor']['text'], '')
         self.assertEqual(points['rejected']['flow']['modal']['message'], '账号或密码错误')
+        self.assertEqual(points['channels']['flow']['page'], 'channel')
         self.assertEqual(points['first']['flow']['page'], 'select')
         self.assertEqual(points['town']['flow']['page'], 'town')
         roster = points['roster']
@@ -231,7 +232,7 @@ class AccountTests(unittest.TestCase):
             base64.b64encode(part).decode().rstrip('=') for part in (salt, digest))
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
             db.execute('INSERT INTO accounts(account_name,password) VALUES(?,?)', ('Legacy', encoded))
-        result = self.replay([text('Legacy'), TAB, text('old'), ENTER, WAIT])
+        result = self.replay([text('Legacy'), TAB, text('old'), ENTER, WAIT, ENTER, WAIT])
         self.assertEqual(result['flow']['page'], 'select')
         self.assertEqual(self.accounts()['Legacy'], encoded)
 
@@ -257,7 +258,7 @@ class AccountTests(unittest.TestCase):
                               text('🧩'), ENTER, mark('over'), ENTER, text('c'*128),
                               text('\t'), ENTER, mark('control'), ENTER,
                               text('c'*128), text('🧩'), dict(type='key', key='SelectAll'),
-                              text('c'*128), ENTER, WAIT])
+                              text('c'*128), ENTER, WAIT, ENTER, WAIT])
         for key, error in [('name', '账号含有无效字符'), ('over', '密码过长'),
                            ('control', '密码含有无效字符')]:
             flow = result['checkpoints'][key]['flow']

@@ -220,6 +220,8 @@ impl ObjectDefinition {
         }
     }
 }
+mod peer;
+pub(crate) use peer::ObjectFactory;
 pub struct ObjectEmitter {
     pub particle: Arc<ParticleDocument>,
     definitions: Vec<Arc<ObjectDefinition>>,
@@ -449,6 +451,10 @@ pub(crate) struct Projectile {
     particle: ParticleDocument,
 }
 impl Projectile {
+    /// 怪物投掷物使用 PTL 自身的存活时间。
+    pub(crate) fn lifetime(&self) -> Option<i32> {
+        self.particle.life
+    }
     /// OBJ 从编号表装载，PTL 在施放者目录解析。
     pub fn load(a: &Archive, index: u32, path: &str) -> Result<Self> {
         let particle = ParticleDocument::parse(&a.read(path)?)?;
@@ -513,6 +519,8 @@ pub struct PassiveObject {
     pub body_target: Option<u32>,
     pub(crate) peer_id: Option<[u16; 2]>,
     pub(crate) creation: Option<dnf_protocol::peer::PassiveObjectPacket>,
+    /// 仅控制端在发布创建后持有待发送状态。带身份且无发送队列的是远端实例。
+    pub(crate) action_requests: Option<Vec<u8>>,
     pub body_boxes: Vec<[i32; 6]>,
     pub(crate) collision: Option<Arc<CollisionAnimations>>,
     /// 679B74 取对象自己保存的声音，经 4498C0 播放，不替换接收方的 ATK 声音。
@@ -604,6 +612,7 @@ impl PassiveObject {
         let mut packet = self.creation.take()?;
         packet.identity[0] = network;
         self.peer_id = Some(packet.identity);
+        self.action_requests = Some(Vec::new());
         Some(packet)
     }
     /// 取当前主体绘制路径，切换 ACT 后不再沿用首个 ANI。
@@ -804,6 +813,12 @@ impl PassiveObject {
         };
         // 对自身发出请求后，原 ACT 的 +290 阻止结束时再次提交。
         self.next_action = None;
+        if let Some(requests) = &mut self.action_requests {
+            requests.push(state);
+        } else if self.peer_id.is_some() {
+            // 对端 ACT 不能与 05 重复重置动画、攻击历史和触发器。
+            return Ok(());
+        }
         self.receive_action_state(state, now)
     }
     /// 4AAABA..4AAB61 仅在找到目标 ACT 后才经 +10C 重设动作、动画和触发器。
@@ -1222,10 +1237,16 @@ impl PassiveObject {
 pub type ObjectOutput = (u32, [i32; 3], bool, Command);
 #[derive(Default)]
 pub struct ObjectWorld {
+    /// 只登记本机已经发出创建的对象，远端接收和删除绝不回送。
+    pub(crate) published: std::collections::BTreeSet<[u16; 2]>,
+    /// 离屏回放区分 17 实际注销的实例与 PTL 自行到期。
+    pub received_removals: usize,
     pub effects: Vec<WorldAnimation>,
     pub instances: Vec<PassiveObject>,
     pub outputs: Vec<ObjectOutput>,
     next: u32,
+    /// 51E7F0 同一席位的召唤物和独立物件共用实例号空间。
+    pub(crate) summon_ids: std::collections::BTreeSet<u16>,
 }
 impl ObjectWorld {
     /// ACT 及场景直接创建的对象不需要额外构造一个虚假的 PTL。
@@ -1285,17 +1306,21 @@ impl ObjectWorld {
             .map(|p| State::new(p, now))
             .unwrap_or_default();
         self.next = self.next.wrapping_add(1);
+        let start = self.next as u16;
         while self.next as u16 == u16::MAX
+            || self.summon_ids.contains(&(self.next as u16))
             || self
                 .instances
                 .iter()
                 .any(|o| o.id as u16 == self.next as u16)
         {
             self.next = self.next.wrapping_add(1);
+            ensure!(self.next as u16 != start, "object id space exhausted");
         }
         let mut object = PassiveObject {
             peer_id: None,
             creation: None,
+            action_requests: None,
             bounded,
             tail: None,
             body_target: None,

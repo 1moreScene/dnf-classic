@@ -139,7 +139,7 @@ def main():
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--compare', type=Path)
     scenarios = ['town', 'town-street', 'login', 'select', 'create', 'delete-dialog', 'worldmap', 'npc-dialog', 'inventory', 'item-hover', 'avatar-inventory',
-                 'skills', 'personal', 'both-windows', 'town-moving', 'dungeon', 'session'] + [f'hit-{job}' for job in range(6)]
+                 'skills', 'personal', 'both-windows', 'game-settings', 'keyboard-settings', 'town-moving', 'dungeon', 'session'] + [f'hit-{job}' for job in range(6)]
     parser.add_argument('--scenario', choices=['all', *scenarios], default='town')
     parser.add_argument('--reference-pid', type=int)
     parser.add_argument('--visible', action='store_true')
@@ -207,7 +207,9 @@ def main():
             from test_dungeon_session import gate_events
             commands=gate_events()
         elif args.scenario in ('town-street','npc-dialog'):
-            route=[('ArrowDown',630),('ArrowDown',600)]
+            from test_town_presence import enter_street
+            commands += enter_street()
+            route=[('ArrowDown',600)]
             if args.scenario=='npc-dialog':
                 route.append(('ArrowLeft',3460))
             for key,ms in route:
@@ -217,6 +219,10 @@ def main():
                 commands += [dict(type='tick',milliseconds=90),dict(type='key',key='Space')]
         elif args.scenario in ('inventory', 'personal'):
             commands += [dict(type='key', key=dict(inventory='I', personal='M')[args.scenario])]
+        elif args.scenario in ('game-settings', 'keyboard-settings'):
+            page = args.scenario.split('-')[0]
+            commands += [dict(type='key', key='Escape'), dict(type='click', control='system:' + page),
+                         dict(type='pointer', x=590, y=10)]
         elif args.scenario == 'skills':
             commands += [dict(type='pointer', x=420, y=451)]
         elif args.scenario == 'town-moving':
@@ -290,6 +296,10 @@ def main():
             assert state['game_ui'].get('npc_dialog') and 'npc-dialog:body' in state['control_names'], 'expected actual NPC dialog'
         elif args.scenario=='delete-dialog':
             assert state['flow']['modal']['type']=='delete', 'expected actual character deletion confirmation'
+        elif args.scenario in ('game-settings', 'keyboard-settings'):
+            options = state['game_ui']['options']
+            assert options['page'] == page.title() and 'option:save' in state['control_names']
+            assert options['draft']['game'][19] == 1, 'expected vertical synchronization off by default'
         if args.scenario == 'item-hover':
             assert json.loads(run.stdout)['ui'].get('item_info'), 'expected an actual item tooltip'
             assert all(r['item_info_frames'] > 0 for r in results), 'item tooltip was not rendered in the actual window'

@@ -227,3 +227,27 @@ pub fn keyboard_index(name: &str) -> Option<i32> {
     }
     None
 }
+
+/// 将命名键和离屏回放中的单个字符送入同一份 BCE900 键表。
+pub fn keyboard_setting(name: &str) -> Option<u16> {
+    let code = match name.as_bytes() {
+        b"]" => 105,
+        b"[" => 104,
+        b";" => 27,
+        b"," => 29,
+        b"." => 28,
+        b"'" => 106,
+        b"/" => 34,
+        b"-" => 24,
+        b"=" => 14,
+        [ch] if ch.is_ascii_alphabetic() => i32::from(ch.to_ascii_uppercase() - b'A') + 55,
+        [ch] if ch.is_ascii_digit() => i32::from(ch - b'0') + 45,
+        _ => keyboard_index(name)?,
+    };
+    Some(match code {
+        5 => 4,
+        8 => 7,
+        12 => 10,
+        _ => code as u16,
+    })
+}

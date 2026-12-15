@@ -14,7 +14,7 @@ use crate::{
         casting::Casting,
         character_entry::CharacterActionState,
         input::CharacterInputBindings,
-        player_skill_environment::{PlayerSkillEnvironment, PlayerSkillOutput},
+        player_skill_environment::PlayerSkillEnvironment,
         runtime::{CharacterRuntime, RuntimeDefinition},
         runtime_resources::RuntimeAttributes,
         skill_availability::SkillAvailabilityContext,
@@ -275,8 +275,15 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
 impl PlayerCharacter {
     /// 被动对象创建通知经职业持有的工厂资源进入当前场景。
     pub fn receive_passive(&mut self, p: dnf_protocol::peer::PassiveObjectPacket) -> Result<()> {
-        self.missile
-            .as_ref()
+        use crate::passive_object::ObjectFactory;
+        let factories = [
+            self.gunner.as_ref().map(|f| f as &dyn ObjectFactory),
+            self.missile.as_ref().map(|f| f as &dyn ObjectFactory),
+        ];
+        factories
+            .into_iter()
+            .flatten()
+            .find(|f| f.supports(p.index))
             .context("unexpected passive object")?
             .receive(
                 &mut self.runtime,
@@ -1396,23 +1403,9 @@ impl PlayerCharacter {
         }
         Ok(())
     }
-    /// 基础验证的本地收发边界先应用真实技能通知，再应用该帧状态请求；不伪称已接入在线战斗传输。
+    /// 单机和联机共用先技能、再状态的本机消费顺序。
     pub fn apply_local_notifications(&mut self) -> Result<()> {
-        let outputs = self.skill_environment.drain_outputs();
-        for output in &outputs {
-            match output {
-                PlayerSkillOutput::Used(notification) => self.receive_skill_use(notification)?,
-                PlayerSkillOutput::Mp(packet) => {
-                    self.receive_mp(packet)?;
-                }
-                _ => {}
-            }
-        }
-        if let Some(request) = self.runtime.pending_request().cloned() {
-            self.runtime.queue.mark_sent();
-            self.receive_state(&request)?;
-        }
-        Ok(())
+        self.apply_notifications(None).map(|_| ())
     }
     /// 同一公共 MP 接收入口供本地通知和实际对等收包使用，写入技能消耗所读的原实例。
     pub fn receive_mp(&mut self, packet: &dnf_protocol::peer::MpPacket) -> Result<bool> {

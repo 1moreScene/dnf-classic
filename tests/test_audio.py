@@ -12,6 +12,7 @@ from pathlib import Path
 from contextlib import closing
 
 import test_characters as characters
+from test_town_presence import enter_street
 from reference_npk import filename_key, read_index, sha256
 from reference_physics_exe import OriginalPhysics
 from test_characters import ROOT, CLIENT
@@ -191,7 +192,8 @@ class SessionAudioTests(unittest.TestCase):
             db.commit()
         wait = dict(type='wait_server')
         events = [wait, dict(type='key', key='Enter'), wait]
-        for key, ms in [('ArrowDown', 630), ('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
+        events += enter_street()
+        for key, ms in [('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
             events.extend([dict(type='key_state', key=key, down=True), dict(type='tick', milliseconds=ms),
                            dict(type='key_state', key=key, down=False), wait])
         events.extend([dict(type='tick', milliseconds=1700), dict(type='click', control='worldmap-dungeon-1'),
@@ -217,12 +219,14 @@ class SessionAudioTests(unittest.TestCase):
 
         wait = dict(type='wait_server')
         name = dict(type='commit', text='声音测试')
-        result, _ = self.ui([wait, mark('select'), click('choose-channel'), click('create-character'),
+        result, _ = self.ui([wait, mark('select'), click('choose-channel'), wait,
+                             click('channel-refresh'), wait, click('channel-slot-1'), click('channel-connect'), wait,
+                             click('create-character'),
                              mark('create'), click('back'), click('create-character'), click('confirm-job'),
                              name, key('Enter'), wait, mark('created'), click('character-0'),
                              click('enter-game'), wait, mark('town'), key('i'), click('inventory:page:1'),
                              click('inventory:page:1'), click('game-window:inventory:close'),
-                             mark('closed'), key('Escape'), wait, click('delete-character'),
+                             mark('closed'), key('Escape'), dict(type='click', control='system:character'), wait, click('delete-character'),
                              dict(type='commit', text='立即删除'), key('Enter'), wait])
         points = result['checkpoints']
         for page in ['select', 'create', 'created']:
@@ -230,10 +234,11 @@ class SessionAudioTests(unittest.TestCase):
         self.assertEqual(points['town']['audio']['stage'], ['M_GATE_NEW'])
         self.assertEqual(result['audio']['stage'], ['M_CHARACTER_SELECT'])
         tags = [c['Play']['tag'] for c in result['audio']['commands'] if 'Play' in c]
-        self.assertEqual(tags, ['CLICK_BUTTON2', 'CLICK_BUTTON3', 'CLICK_BUTTON2', 'CLICK_BUTTON2',
+        self.assertEqual(tags, ['CLICK_BUTTON2', 'CLICK_BUTTON1', 'BUTTON_04', 'BUTTON_02',
+                                'CLICK_BUTTON2', 'CLICK_BUTTON3', 'CLICK_BUTTON2', 'CLICK_BUTTON2',
                                 'CLICK_BUTTON2', 'CHARACTER_CREATED', 'CLICK_BUTTON4', 'WINDOW_SHOW',
                                 'TAB_SELECT', 'CLICK_BUTTON2', 'WINDOW_CLOSE', 'CLICK_BUTTON2',
-                                'CLICK_BUTTON2', 'CHARACTER_DELETED'])
+                                'CLICK_BUTTON2', 'CLICK_BUTTON2', 'CHARACTER_DELETED'])
         self.assertEqual(result['flow']['characters'], [])
 
 

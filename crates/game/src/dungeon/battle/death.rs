@@ -1,0 +1,309 @@
+//! 50F483 怪物死亡入口和 50E761 的独立计时。结算、实体和纯显示对象各自完成生命周期。
+use super::*;
+use crate::random::{SeededRandom, interpolate_range};
+
+/// 51AE50 的创建参数，拆离怪物后仍能完成整段显示，不再参与碰撞或选敌。
+pub struct DeathEffect {
+    pub at: i32,
+    pub position: [i32; 3],
+    pub body: String,
+    pub weight: i32,
+    pub image: i32,
+    pub flags: i32,
+    pub action: i32,
+}
+
+pub(super) struct Death {
+    at: i32,
+    duration: i32,
+    pub(super) action: i32,
+    pub(super) finished: bool,
+}
+
+/// 取网络实例号而非模板索引，同一只怪物的每个副本使用相同淡出时长。
+fn duration(hp: i32, uid: u16) -> i32 {
+    let mut random = SeededRandom {
+        seed: (hp as u32).wrapping_mul(uid.into()),
+    };
+    interpolate_range(100., 250., (random.next_value() % 101) as i32, 100) as i32
+}
+
+impl Death {
+    /// 50F5D3 取最大生命乘网络实例号作为显式种子，92B830 取余后由 BC7400 插值。
+    pub(super) fn new(m: &Monster, now: i32) -> Self {
+        let duration = duration(m.data.hp, m.identity()[1]);
+        Self {
+            at: now,
+            duration,
+            // 4CCBCB 倒地恢复传 1，4CBF49 无倒地动作的怪物传 2。
+            action: if m.data.down.is_some() { 1 } else { 2 },
+            finished: false,
+        }
+    }
+
+    /// 4BE55D…4BE5D1 由 ATK 决定直接死亡参数，方向仍沿用实际碰撞源的 +338。
+    pub(super) fn hit(&mut self, attack: &AttackInfo, direction: MovementDirection) {
+        if attack.damage_reaction != 0 {
+            self.action = if attack.push_aside >= 150 || attack.knuck_back == 1 {
+                if direction == MovementDirection::Left {
+                    4
+                } else {
+                    3
+                }
+            } else if attack.lift_up >= 400 {
+                5
+            } else {
+                2
+            };
+        }
+    }
+
+    /// 50E886 按死亡时钟的最后 100 毫秒改变主体与所有装备层的不透明度。
+    fn alpha(&self, now: i32) -> u8 {
+        let left = self.duration.saturating_sub(now.wrapping_sub(self.at));
+        interpolate_range(0., 255., left, 100) as u8
+    }
+}
+
+impl Battle {
+    /// 4C3F1A 只在最后一个敌对领主死亡时启动。远端先收到 38 时用对象坐标补足未收到的接触点。
+    pub fn final_strike(&self, now: i32) -> Option<[i32; 3]> {
+        let mut last = None;
+        for m in self.monsters.iter().filter(|m| m.map_boss()) {
+            if m.hp > 0 {
+                return None;
+            }
+            let age = now.wrapping_sub(m.death.as_ref()?.at);
+            if last.is_none_or(|(previous, _)| age <= previous) {
+                last = Some((age, m.contact.unwrap_or_else(|| m.position())));
+            }
+        }
+        last.map(|(_, position)| position)
+    }
+
+    /// 4350A6 → 51D230。最后一个领主通过频道校验后，各控制端各自驱动敌方存活对象死亡。
+    pub fn boss_checked(&mut self, uid: u16, last: bool) -> Result<()> {
+        ensure!(
+            self.monsters
+                .iter()
+                .any(|m| m.map_boss() && m.info.monster_unique_id == uid),
+            "unknown boss check"
+        );
+        if last {
+            for m in &mut self.monsters {
+                if m.is_map_monster()
+                    && m.hostile
+                    && !m.map_boss()
+                    && m.hp > 0
+                    && !m.acknowledged
+                    && m.master() == Some(self.roster.local)
+                {
+                    m.die()?;
+                    m.killer = Some(u16::MAX);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Monster {
+    /// 当前普通 MAP 的领主判断与房间生成、频道登记共用类型三。
+    pub fn map_boss(&self) -> bool {
+        self.is_map_monster() && self.hostile && self.info.monster_type == 3
+    }
+
+    /// 4C3EB0 在死亡开始时发起检查，不等 50E979 淡出结束。
+    pub fn needs_boss_check(&self) -> bool {
+        self.map_boss() && self.hp == 0 && self.killer.is_some() && !self.acknowledged
+    }
+
+    /// 50E979 到期只触发一次，0C、05、38 的任意到达顺序都不能重启该时钟。
+    pub(super) fn advance_death(&mut self, now: i32, events: &mut Vec<DeathEffect>) {
+        let Some(d) = &mut self.death else { return };
+        if d.finished || self.hp > 0 || now.wrapping_sub(d.at) < d.duration {
+            return;
+        }
+        d.finished = true;
+        if let Some([_, image, disabled]) = self.data.die_effect
+            && d.action != 0
+        {
+            events.push(DeathEffect {
+                at: d.at.wrapping_add(d.duration),
+                position: self.position.map(|x| x as i32),
+                body: self.data.idle.body.clone(),
+                weight: self.data.weight,
+                image,
+                flags: !disabled,
+                action: d.action,
+            });
+        }
+    }
+
+    /// 50F61D 参数零跳过效果。状态 13 的主动注销独立于普通击杀。
+    pub(super) fn death_ready(&self) -> bool {
+        self.death.as_ref().is_none_or(|d| d.finished)
+    }
+
+    /// 死亡不透明度只影响绘制，门和掉落仍等频道的 38。
+    pub fn alpha(&self) -> u8 {
+        match &self.death {
+            Some(d) if d.finished => 0,
+            Some(d) => d.alpha(self.last.unwrap_or(d.at)),
+            None => u8::MAX,
+        }
+    }
+}
+
+use crate::particle_scene::{GraphicSource, ParticleScene};
+const FLASH: &str = "monster/common/animation/monsterdieflash.ani";
+
+/// 44EF81 和 880FF2 取公共素材，房间拥有所有已分离的粒子及其独立时间轴。
+pub struct DeathScene {
+    piece: Arc<GraphicSource>,
+    blood: Arc<GraphicSource>,
+    smoke: Arc<GraphicSource>,
+    flash: Arc<AnimationClip>,
+    pub scene: ParticleScene,
+}
+
+impl DeathScene {
+    /// 普通显示分支的三份 PTL 及一次性闪光共用 PVF。复用原 PTL 的重力、落地与生存期。
+    pub fn load(pvf: &Archive) -> Result<Self> {
+        Ok(Self {
+            piece: GraphicSource::load(pvf, "monster/common/particle/monsterdiepiece.ptl")?,
+            blood: GraphicSource::load(pvf, "monster/common/particle/monsterdieblood.ptl")?,
+            smoke: GraphicSource::load(pvf, "monster/common/particle/monsterdiesmoke.ptl")?,
+            flash: Arc::new(AnimationClip::from_animation(&Animation::parse(
+                &pvf.read(FLASH)?,
+            )?)?),
+            scene: ParticleScene::default(),
+        })
+    }
+
+    /// 50F77F 的高度来自 Waiting 主体首帧上沿。50F6EB 对禁用掩码取反，四个分支互相独立。
+    pub fn emit(&mut self, event: &DeathEffect, height: i32) -> Result<()> {
+        let mut center = event.position;
+        center[2] += height / 2;
+        // 880E84…880F18 限制重量。BC7400 使用首末端点之间的线性插值。
+        let weight = event.weight.clamp(30_000, 170_000) - 30_000;
+        let value = |a, b| interpolate_range(a, b, weight, 140_000);
+        let width = value(50., 150.) as i32;
+        let area = [width, width * 2, width];
+        if event.flags & 8 != 0 {
+            self.scene.animation(FLASH, &self.flash, center, event.at)?;
+        }
+        if event.flags & 2 != 0 {
+            let mut blood = (*self.blood).clone();
+            let d = blood.parameters();
+            d.area = area;
+            d.max_count = value(8., 20.) as i32;
+            self.scene.emit_graphics(Arc::new(blood), center, event.at);
+        }
+        if event.flags & 1 != 0 && event.image > 0 {
+            let mut piece = (*self.piece).clone();
+            let d = piece.parameters();
+            d.area = area;
+            d.max_count = value(10., 30.) as i32;
+            // 8815B4…88163C 对应向两侧、沿命中方向、垂直向上的三种发射方式。
+            let (speed, tilt, angle) = match event.action {
+                1 | 2 => (400, 0, 100),
+                3 => (700, 70, 40),
+                4 => (700, -70, 40),
+                5 => (800, 0, 10),
+                _ => anyhow::bail!("unknown monster death action"),
+            };
+            d.axes[2].first = [speed; 2];
+            d.rotation[1] = tilt;
+            d.angle = [angle; 2];
+            piece.replace_images(
+                format!("Monster/Common/m{:04}.img", event.image),
+                4,
+                value(0.5, 1.) as f32,
+            );
+            self.scene.emit_graphics(Arc::new(piece), center, event.at);
+        }
+        if event.flags & 4 != 0 {
+            let mut smoke = (*self.smoke).clone();
+            let d = smoke.parameters();
+            d.area = area;
+            d.frequency = Some(value(20., 60.) as f32);
+            smoke.first_delay(value(1000., 2000.) as i32);
+            center[2] = 30;
+            self.scene
+                .emit_graphics(Arc::new(smoke), center, event.at.wrapping_add(100));
+        }
+        Ok(())
+    }
+
+    /// 纯显示粒子没有战斗对象或命中消费者，换房时连同场景一起释放。
+    pub fn advance(&mut self, now: i32, quality: usize) -> Result<()> {
+        self.scene.quality = quality;
+        self.scene
+            .advance_instances(&mut ObjectWorld::default(), now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 对照 Python 在原映像执行出的时长、发射范围、速度、倾角和单精度缩放。
+    #[test]
+    fn native_death_samples() -> Result<()> {
+        let samples: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../docs/resources/evidence/monster-death.json"
+        ))?;
+        for row in samples["delay"].as_array().unwrap() {
+            let [hp, uid, expected]: [i32; 3] = serde_json::from_value(row.clone())?;
+            assert_eq!(duration(hp, uid as u16), expected);
+            let death = Death {
+                at: 0,
+                duration: expected,
+                action: 1,
+                finished: false,
+            };
+            assert_eq!(death.alpha(expected - 50), 127);
+            assert_eq!(death.alpha(expected), 0);
+        }
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        for row in samples["pieces"].as_array().unwrap() {
+            let [action, weight, speed, tilt, count, area, spread, scale]: [i32; 8] =
+                serde_json::from_value(row.clone())?;
+            let event = DeathEffect {
+                at: 0,
+                position: [500, 180, 0],
+                body: String::new(),
+                weight,
+                image: 1,
+                flags: 1,
+                action,
+            };
+            let mut effects = DeathScene::load(&pvf)?;
+            effects.emit(&event, 60)?;
+            effects.advance(0, 2)?;
+            assert_eq!(effects.scene.particles.len(), count as usize);
+            for p in &effects.scene.particles {
+                let d = &p.document;
+                assert_eq!(d.axes[2].first, [speed; 2]);
+                assert_eq!(d.rotation[1], tilt);
+                assert_eq!(d.area, [area, area * 2, area]);
+                assert_eq!(d.angle, [spread; 2]);
+                assert_eq!(p.scale.to_bits(), scale as u32);
+                assert!(
+                    p.image
+                        .as_ref()
+                        .is_some_and(|(path, index)| path == "Monster/Common/m0001.img"
+                            && (0..4).contains(index))
+                );
+            }
+            let life = effects.scene.particles[0].document.life.unwrap();
+            effects.advance(life, 2)?;
+            assert!(effects.scene.particles.is_empty());
+        }
+        Ok(())
+    }
+}

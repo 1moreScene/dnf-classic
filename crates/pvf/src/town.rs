@@ -201,11 +201,17 @@ impl Town {
     }
     /// 从 town.lst 按城镇编号读取声明，不把 MAP 路径写死为赛利亚房间。
     pub fn load(archive: &Archive, id: u8) -> Result<Self> {
+        Ok(Self::load_with_path(archive, id)?.1)
+    }
+    /// 保留登记表指定的 TWN 路径，以脚本所在目录解析 entering title。
+    pub fn load_with_path(archive: &Archive, id: u8) -> Result<(String, Self)> {
         let paths = crate::appearance::numbered_paths(&archive.read("town/town.lst")?)?;
-        Self::parse(&archive.read(&format!(
+        let path = format!(
             "town/{}",
             paths.get(&u32::from(id)).context("unknown town id")?
-        ))?)
+        );
+        let town = Self::parse(&archive.read(&path)?)?;
+        Ok((path, town))
     }
 }
 
@@ -445,21 +451,23 @@ impl Tile {
     }
 }
 
-/// 按声明文件目录解析相对资源路径，禁止父目录逃逸与本地绝对路径。
+/// MAP 动画可指向同级 CommonAnimation 或 PVF 根下的 PassiveObject，禁止逃出归档。
 pub fn resolve(owner: &str, relative: &str) -> Result<String> {
     let path = relative.replace('\\', "/").to_ascii_lowercase();
     ensure!(
         !path.is_empty()
             && !path.starts_with('/')
             && !path.contains(':')
-            && path.split('/').all(|p| !matches!(p, ".." | "." | "")),
+            && path.split('/').all(|p| !matches!(p, "." | "")),
         "invalid world resource path"
     );
-    let folder = owner
-        .rsplit_once('/')
-        .context("world owner has no folder")?
-        .0;
-    Ok(format!("{folder}/{path}"))
+    if path.split('/').any(|p| p == "..") {
+        ensure!(
+            owner.ends_with(".map") && path.ends_with(".ani"),
+            "invalid world resource path"
+        );
+    }
+    crate::passive_object::relative(owner, &path)
 }
 
 #[derive(Clone, Debug, Serialize)]

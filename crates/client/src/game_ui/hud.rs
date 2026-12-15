@@ -217,7 +217,16 @@ impl CNRDBaseInterface {
                 )?,
                 assets,
             )?;
-            scene.set_disabled(id, true)?;
+            // A53650 从 +58 遍历，词条 21140..21144。系统菜单在 +68。
+            scene.set_disabled(id, index != 4)?;
+            if index == 4 {
+                scene.register_help_text(
+                    id,
+                    [0, 0, 17, 17],
+                    [-20, -30],
+                    assets.strings.getStr(21144)?.to_owned(),
+                )?;
+            }
         }
         // 快捷物品仍使用空间零的三至八号槽位，不把穿戴或整个背包数组当作快捷栏。
         for slot in 0..6 {

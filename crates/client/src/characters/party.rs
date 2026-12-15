@@ -80,6 +80,20 @@ impl PartyUi {
     pub fn invitation(&self) -> Option<Invitation> {
         self.invitations.front().map(|v| v.0)
     }
+    /// 429871 的房主席位用于地下城对象控制，不修改队伍窗口中的队长。
+    pub(super) fn dungeon_party(&self) -> Option<Party> {
+        let mut party = self.own?;
+        if let Some(seat) = self.host
+            && party
+                .members
+                .get(usize::from(seat))
+                .is_some_and(Option::is_some)
+        {
+            party.leader = seat;
+        }
+        Some(party)
+    }
+
     /// 选图、键盘和鼠标使用同一队长判断。
     pub fn can_select(&self, actor: u16) -> bool {
         self.own.is_none_or(|p| p.host() == actor)
@@ -153,7 +167,18 @@ impl PartyUi {
             self.menu = None;
             self.edit = None;
             self.details = None;
-            self.host = self.own.map(|p| p.leader);
+            // 同一队伍刷新席位时保留通知 26 指定的房主，原角色离开后才退回当前队长。
+            self.host = self.own.map(|p| {
+                self.host
+                    .filter(|seat| {
+                        before.is_some_and(|old| {
+                            old.id == p.id
+                                && old.members[*seat as usize].is_some()
+                                && old.members[*seat as usize] == p.members[*seat as usize]
+                        })
+                    })
+                    .unwrap_or(p.leader)
+            });
             self.dropdown = None;
             if self.own.map(|p| p.id) != before.map(|p| p.id) {
                 self.invitations.clear();
@@ -252,6 +277,9 @@ impl PartyUi {
             }
             REQUEST => {
                 let invite = Invitation::parse(&f.body)?;
+                if assets.options.game.0[6] != 0 {
+                    return Ok(true);
+                }
                 self.stamina.insert(invite.source, invite.stamina);
                 self.menu = None;
                 self.invitations.retain(|(i, _)| i.source != invite.source);
@@ -969,7 +997,10 @@ impl PartyUi {
         let heading = if self.own.is_some() {
             assets.strings.getStr(0x5303)?.to_owned()
         } else {
-            assets.strings.getStr(0x5302)?.replace("%s", "]")
+            assets
+                .strings
+                .getStr(0x5302)?
+                .replace("%s", assets.key_name(51)?)
         };
         let [x, y, w, h] = crate::dialog::frame(
             scene,
@@ -1203,7 +1234,10 @@ impl CharacterFlow {
         if editing && key != "Escape" {
             return Ok(false);
         }
-        if matches!(key, "]" | "BracketRight") {
+        if crate::game_ui::options::index(key)
+            .and_then(|k| self.game_ui.options.current.keys.action(k))
+            == Some(51)
+        {
             ui.dropdown = None;
             ui.visible = !ui.visible;
             ui.details = None;
@@ -1419,6 +1453,9 @@ impl CharacterFlow {
                     );
                     let id = *area.parameters.first().context("missing WDM")?;
                     town.clear_input();
+                    // 队长可在队员改键期间打开选图，隐藏的按键行不再捕获下一次输入。
+                    self.game_ui.options.capture = None;
+                    self.game_ui.options.menu = false;
                     self.party.keep = false;
                     self.party.visible = false;
                     self.party.menu = None;
@@ -1444,6 +1481,60 @@ impl CharacterFlow {
                         "unexpected dungeon info"
                     );
                     self.party.info = Some(frame);
+                }
+                dungeon::START_MAP if self.dungeon.is_some() => {
+                    // 通知 30 已放行全队时，队友可能在本机首房插图结束前过门。
+                    // 此后的 29 仍交给已有入口校验阶段和相邻格，不再消费一次通知 28。
+                    let active = self.active.as_mut().context("missing actor")?;
+                    let now = self.session_elapsed.wrapping_add(scene.elapsed_ms);
+                    let room = self.dungeon.as_mut().context("missing dungeon")?;
+                    room.change_room(
+                        assets,
+                        self.maps.as_ref().context("missing maps")?,
+                        &frame,
+                        active,
+                        now as i32,
+                    )?;
+                    if self.state.page == Page::Town {
+                        self.enter_dungeon(now);
+                    } else if room.world.map_path != scene.path {
+                        self.session_elapsed = now;
+                    }
+                    self.dirty = true;
+                }
+                dungeon::CHANGE_CHARAC_LIVE
+                | dungeon::MONSTER_DIED
+                | dungeon::BOSS_CHECK
+                | dungeon::DUNGEON_CLEAR
+                | dungeon::ITEM_PICKED
+                | dungeon::PLAY_RESULT
+                | dungeon::CLEAR_REWARD
+                    if self.dungeon.is_some() && frame.kind == 0 =>
+                {
+                    let seat = self
+                        .party
+                        .own
+                        .and_then(|p| p.seat(self.active.as_ref()?.actor_id))
+                        .unwrap_or(0);
+                    self.dungeon
+                        .as_mut()
+                        .context("missing dungeon")?
+                        .battle_frame(assets, &frame, seat)?;
+                    self.dirty = true;
+                }
+                dungeon::MOVE_MAP | dungeon::SELECT_CARD
+                    if self.dungeon.is_some() && frame.kind == 1 =>
+                {
+                    let seat = self
+                        .party
+                        .own
+                        .and_then(|p| p.seat(self.active.as_ref()?.actor_id))
+                        .unwrap_or(0);
+                    self.dungeon
+                        .as_mut()
+                        .context("missing dungeon")?
+                        .battle_frame(assets, &frame, seat)?;
+                    self.dirty = true;
                 }
                 dungeon::START_MAP => {
                     let first = self
@@ -1490,12 +1581,12 @@ impl CharacterFlow {
                         scene.audio.play("MAP_DISAPPEAR");
                     }
                     self.receive_frame(assets, scene, &frame)?;
-                    if frame.opcode == PARTY_INFO
+                    if matches!(frame.opcode, PARTY_INFO | HOST_INFO)
                         && let Some(room) = &mut self.dungeon
                     {
                         // 保留队伍问答只在城镇可操作，首房掉线不能留下拦截 HUD 的隐藏窗口。
                         self.party.keep = false;
-                        room.retain_members(self.party.own, &mut scene.audio);
+                        room.retain_members(self.party.dungeon_party(), &mut scene.audio);
                     }
                 }
             }

@@ -1,0 +1,351 @@
+[
+  {
+    "index": 1,
+    "level": 1,
+    "kind": 0,
+    "difficulty": 0,
+    "basis": 1,
+    "override": null,
+    "base": 50,
+    "modified": 44,
+    "scaled": 44,
+    "hp": 44,
+    "party": [
+      [
+        1,
+        300,
+        60,
+        44
+      ],
+      [
+        2,
+        350,
+        67,
+        44
+      ],
+      [
+        3,
+        400,
+        74,
+        44
+      ],
+      [
+        4,
+        450,
+        81,
+        44
+      ]
+    ],
+    "gauge": [
+      140,
+      140,
+      70
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        173,
+        480
+      ],
+      [
+        4,
+        39,
+        92
+      ],
+      [
+        173,
+        54,
+        98
+      ]
+    ]
+  },
+  {
+    "index": 1,
+    "level": 1,
+    "kind": 1,
+    "difficulty": 0,
+    "basis": 1,
+    "override": null,
+    "base": 50,
+    "modified": 44,
+    "scaled": 44,
+    "hp": 66,
+    "party": [],
+    "gauge": [
+      211,
+      211,
+      105
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        249,
+        480
+      ],
+      [
+        2,
+        37,
+        106
+      ],
+      [
+        249,
+        53,
+        107
+      ]
+    ]
+  },
+  {
+    "index": 1,
+    "level": 1,
+    "kind": 2,
+    "difficulty": 0,
+    "basis": 1,
+    "override": null,
+    "base": 50,
+    "modified": 44,
+    "scaled": 44,
+    "hp": 132,
+    "party": [],
+    "gauge": [
+      422,
+      422,
+      211
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        460,
+        480
+      ],
+      [
+        2,
+        37,
+        106
+      ],
+      [
+        460,
+        53,
+        107
+      ]
+    ]
+  },
+  {
+    "index": 2,
+    "level": 1,
+    "kind": 3,
+    "difficulty": 0,
+    "basis": 1,
+    "override": null,
+    "base": 50,
+    "modified": 49,
+    "scaled": 49,
+    "hp": 122,
+    "party": [],
+    "gauge": [
+      390,
+      390,
+      195
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        425,
+        480
+      ],
+      [
+        2,
+        37,
+        135
+      ],
+      [
+        425,
+        37,
+        136
+      ]
+    ]
+  },
+  {
+    "index": 11,
+    "level": 2,
+    "kind": 3,
+    "difficulty": 0,
+    "basis": 2,
+    "override": null,
+    "base": 74,
+    "modified": 110,
+    "scaled": 110,
+    "hp": 275,
+    "party": [],
+    "gauge": [
+      594,
+      475,
+      295
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        510,
+        480
+      ],
+      [
+        2,
+        37,
+        135
+      ],
+      [
+        510,
+        37,
+        136
+      ]
+    ]
+  },
+  {
+    "index": 400,
+    "level": 38,
+    "kind": 1,
+    "difficulty": 1,
+    "basis": 37,
+    "override": null,
+    "base": 3461,
+    "modified": 4499,
+    "scaled": 6748,
+    "hp": 12146,
+    "party": [],
+    "gauge": [
+      588,
+      475,
+      294
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        513,
+        480
+      ],
+      [
+        2,
+        37,
+        106
+      ],
+      [
+        513,
+        53,
+        107
+      ]
+    ]
+  },
+  {
+    "index": 56038,
+    "level": 30,
+    "kind": 0,
+    "difficulty": 2,
+    "basis": 30,
+    "override": null,
+    "base": 2283,
+    "modified": 11414,
+    "scaled": 22828,
+    "hp": 22828,
+    "party": [],
+    "gauge": [
+      1599,
+      475,
+      799
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        508,
+        480
+      ],
+      [
+        4,
+        39,
+        92
+      ],
+      [
+        508,
+        54,
+        98
+      ]
+    ]
+  },
+  {
+    "index": 56038,
+    "level": 30,
+    "kind": 3,
+    "difficulty": 3,
+    "basis": 30,
+    "override": null,
+    "base": 2283,
+    "modified": 6848,
+    "scaled": 17120,
+    "hp": 42800,
+    "party": [],
+    "gauge": [
+      2999,
+      475,
+      1499
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        510,
+        480
+      ],
+      [
+        2,
+        37,
+        135
+      ],
+      [
+        510,
+        37,
+        136
+      ]
+    ]
+  },
+  {
+    "index": 400,
+    "level": 39,
+    "kind": 3,
+    "difficulty": 1,
+    "basis": 38,
+    "override": 1.1,
+    "base": 3626,
+    "modified": 4713,
+    "scaled": 7776,
+    "hp": 23328,
+    "party": [],
+    "gauge": [
+      1078,
+      475,
+      539
+    ],
+    "frame": [
+      [
+        0,
+        0,
+        510,
+        480
+      ],
+      [
+        2,
+        37,
+        135
+      ],
+      [
+        510,
+        37,
+        136
+      ]
+    ]
+  }
+]

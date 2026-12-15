@@ -5,7 +5,6 @@ use anyhow::Result;
 use dnf_pvf::ui::TextStyle;
 use serde::Serialize;
 
-pub(super) const DETAIL_KEY: &str = "F6";
 const WIDTH: i32 = 14 * 12;
 const BORDER: i32 = 6;
 const ROW: i32 = 13;

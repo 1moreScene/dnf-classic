@@ -1,6 +1,6 @@
 # 选择角色、创建鬼剑士与角色服务
 
-首期使用 Citris-60 原始素材还原 640×480 选择角色及创建角色页面，仅允许创建鬼剑士。其余五个职业使用来源 IMG 的灰态帧并禁用；“选择频道”按钮保留并禁用。服务端为 Rust 程序，客户端不在本地伪造角色创建成功。
+使用 Citris-60 原始素材绘制 640×480 选择角色及创建角色页面，支持[六个初始职业](jobs.md)。“选择频道”按钮可返回[频道列表](channels.md)。服务端为 Rust 程序，客户端不在本地伪造角色创建成功。
 
 ## 运行
 
@@ -8,6 +8,7 @@
 
 ```text
 .venv/Scripts/python -X utf8 tools/character_resources.py
+.venv/Scripts/python -X utf8 tools/channel_resources.py
 .venv/Scripts/python -X utf8 tools/town_resources.py
 cargo build --workspace --all-targets --locked
 ```

@@ -53,6 +53,7 @@ impl CharacterMotionPlayer {
         let mut bodies = BTreeMap::new();
         for (action, tag) in [
             (ActionMotion::Waiting, "[waiting motion]"),
+            (ActionMotion::Rest, "[rest motion]"),
             (ActionMotion::Moving, "[move motion]"),
             (ActionMotion::Sitting, "[sit motion]"),
             (ActionMotion::Jump, "[jump motion]"),

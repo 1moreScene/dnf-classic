@@ -566,6 +566,58 @@ pub struct SubAnimation {
     pub frame: i32,
     pub layer: i32,
 }
+/// AF438C 的 MOTION 声明可独立构造初始画面，行为执行仍必须完整编译触发器与行为表。
+pub struct Motion {
+    pub sub: Vec<SubAnimation>,
+    speech: Vec<(String, i32, i32)>,
+    sounds: Vec<(String, i32)>,
+}
+impl Motion {
+    /// 通用动作执行器和场景预载共用同一个附件、声音和台词读取器。
+    pub fn parse(doc: &ActionDocument) -> Result<Self> {
+        let mut speech = Vec::new();
+        let mut sub = Vec::new();
+        let mut sounds = Vec::new();
+        for d in &doc.motion {
+            match d.tag.as_str() {
+                "[BASE ANI]" | "[/SOUND]" | "[/SUB ANI]" => {}
+                "[SUB ANI]" => {
+                    let n = 3;
+                    ensure!(
+                        d.values.len().is_multiple_of(n),
+                        "incomplete ACT sub animation"
+                    );
+                    for i in (0..d.values.len()).step_by(n) {
+                        sub.push(SubAnimation {
+                            path: d.values[i].clone(),
+                            frame: d.integer(i + 1)?,
+                            layer: d.integer(i + 2)?,
+                        });
+                    }
+                }
+                "[/SPEECH]" => {}
+                "[SPEECH]" => {
+                    ensure!(d.values.len().is_multiple_of(3), "incomplete ACT speech");
+                    for i in (0..d.values.len()).step_by(3) {
+                        speech.push((d.values[i].clone(), d.integer(i + 1)?, d.integer(i + 2)?));
+                    }
+                }
+                "[SOUND]" => {
+                    ensure!(d.values.len().is_multiple_of(2), "missing sound frame");
+                    for i in (0..d.values.len()).step_by(2) {
+                        sounds.push((d.values[i].clone(), d.integer(i + 1)?));
+                    }
+                }
+                _ => bail!("{}: unsupported ACT motion {}", d.line, d.tag),
+            }
+        }
+        Ok(Self {
+            speech,
+            sub,
+            sounds,
+        })
+    }
+}
 pub struct Program {
     pub default_attack: Option<String>,
     pub auto_end: Option<bool>,
@@ -609,42 +661,11 @@ impl Program {
                 ensure!(*index < triggers.len(), "invalid trigger index");
             }
         }
-        let mut speech = Vec::new();
-        let mut sub = Vec::new();
-        let mut sounds = Vec::new();
-        for d in &doc.motion {
-            match d.tag.as_str() {
-                "[BASE ANI]" | "[/SOUND]" | "[/SUB ANI]" => {}
-                "[SUB ANI]" => {
-                    let n = 3;
-                    ensure!(
-                        d.values.len().is_multiple_of(n),
-                        "incomplete ACT sub animation"
-                    );
-                    for i in (0..d.values.len()).step_by(n) {
-                        sub.push(SubAnimation {
-                            path: d.values[i].clone(),
-                            frame: d.integer(i + 1)?,
-                            layer: d.integer(i + 2)?,
-                        });
-                    }
-                }
-                "[/SPEECH]" => {}
-                "[SPEECH]" => {
-                    ensure!(d.values.len().is_multiple_of(3), "incomplete ACT speech");
-                    for i in (0..d.values.len()).step_by(3) {
-                        speech.push((d.values[i].clone(), d.integer(i + 1)?, d.integer(i + 2)?));
-                    }
-                }
-                "[SOUND]" => {
-                    ensure!(d.values.len().is_multiple_of(2), "missing sound frame");
-                    for i in (0..d.values.len()).step_by(2) {
-                        sounds.push((d.values[i].clone(), d.integer(i + 1)?));
-                    }
-                }
-                _ => bail!("{}: unsupported ACT motion {}", d.line, d.tag),
-            }
-        }
+        let Motion {
+            speech,
+            sub,
+            sounds,
+        } = Motion::parse(doc)?;
         let mut default_attack = None;
         let mut auto_end = None;
         for d in &doc.other {

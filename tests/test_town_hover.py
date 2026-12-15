@@ -147,7 +147,7 @@ class TownHoverPixels(unittest.TestCase):
             return b''.join(png(self.root / (name + '.png'))[2])
 
         events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')]
-        events += town.walk('Down', 630) + town.walk('Down', 600)
+        events += town.enter_street() + town.walk('Down', 600)
         # 请求结束不保证街道快照已经到达，先确认两个远端角色均已入场。
         events += [dict(type='wait_status', town_players=2)]
         right, left = [dict(type='pointer', x=x, y=364) for x in (172, 472)]
@@ -167,10 +167,10 @@ class TownHoverPixels(unittest.TestCase):
         for name, x, elapsed, alpha in [('right', 200, 600, 224), ('left', 500, 600, 224),
                                        ('dim', 200, 1000, 100)]:
             ui = points[name]['ui']
-            self.assertEqual(ui['elapsed_ms'], elapsed)
+            self.assertEqual(ui['elapsed_ms'], town.STREET_WAIT + elapsed)
             self.assertEqual(ui['hits'], points['base']['ui']['hits'])
             reference.canvas = bytearray(pixels('dim-base' if name == 'dim' else 'base'))
-            reference.outline(x, 367, name == 'left', elapsed, alpha)
+            reference.outline(x, 367, name == 'left', town.STREET_WAIT + elapsed, alpha)
             self.assertTrue(reference.canvas == pixels(name), name)
         if folder := os.environ.get('DNF_TOWN_CAPTURE'):
             output = Path(folder)

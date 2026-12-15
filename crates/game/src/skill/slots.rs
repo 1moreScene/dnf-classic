@@ -49,13 +49,14 @@ impl SkillInputCollection {
 
     /// 56A810 两排共享首个新按下标志。按键快照由公共设备在帧末一次性提交。
     pub fn update_shortcuts(&mut self, keyboard: &KeyboardState, enabled: bool) {
+        self.sample_shortcuts(keyboard, enabled, &SHORTCUT_KEYS);
+    }
+
+    /// 按本角色当前的两排物理键查询，离屏默认输入也走相同仲裁。
+    pub fn sample_shortcuts(&mut self, keyboard: &KeyboardState, enabled: bool, keys: &[i32; 12]) {
         self.shortcuts_pressed.fill(false);
         self.extended_shortcuts_pressed.fill(false);
-        if enabled
-            && let Some(i) = SHORTCUT_KEYS
-                .iter()
-                .position(|&key| keyboard.down_once(key))
-        {
+        if enabled && let Some(i) = keys.iter().position(|&key| keyboard.down_once(key)) {
             if i < 6 {
                 self.shortcuts_pressed[i] = true;
             } else {

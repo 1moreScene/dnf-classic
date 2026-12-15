@@ -23,11 +23,38 @@ pub(super) struct Item {
 
 #[derive(Debug)]
 pub(super) enum Kind {
-    Effect(Arc<[u8]>),
-    Ambient(Arc<[u8]>, f32, f32),
+    Effect(Pcm),
+    Ambient(Pcm, f32, f32),
     Music(Arc<dnf_pvf::FileBytes>),
     Group(Vec<Item>),
     Random(Vec<Item>),
+}
+
+/// WAV 保留来源正文，播放游标始终以单声道采样点计数。
+#[derive(Debug, Clone)]
+pub(super) enum Pcm {
+    Unsigned8(Arc<[u8]>),
+    Signed16(Arc<[u8]>),
+}
+
+impl Pcm {
+    /// 采样点数决定循环边界和父级声音组的完成时刻。
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Unsigned8(data) => data.len(),
+            Self::Signed16(data) => data.len() / 2,
+        }
+    }
+
+    /// PCM8 以 128 为静音，PCM16 为小端有符号数，保留低八位。
+    pub fn sample(&self, i: usize) -> f32 {
+        match self {
+            Self::Unsigned8(data) => (f32::from(data[i]) - 128.) / 128.,
+            Self::Signed16(data) => {
+                f32::from(i16::from_le_bytes([data[2 * i], data[2 * i + 1]])) / 32768.
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -45,7 +72,7 @@ pub(super) struct Tag {
 pub(super) type Database = HashMap<String, Arc<Tag>>;
 
 /// 按 RIFF 的长度和偶数字节边界遍历，不能假定 data 总在第 44 字节。
-fn wave(raw: &[u8]) -> Result<Arc<[u8]>> {
+fn wave(raw: &[u8]) -> Result<Pcm> {
     ensure!(
         raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WAVE"),
         "invalid WAV"
@@ -78,13 +105,15 @@ fn wave(raw: &[u8]) -> Result<Arc<[u8]>> {
     ensure!(
         fmt.len() >= 16
             && fmt[..4] == [1, 0, 1, 0]
-            && u32::from_le_bytes(fmt[4..8].try_into()?) == super::RATE
-            && fmt[12..16] == [1, 0, 8, 0],
-        "expected Citris mono PCM8 at 44100 Hz"
+            && u32::from_le_bytes(fmt[4..8].try_into()?) == super::RATE,
+        "expected Citris mono PCM at 44100 Hz"
     );
     let pcm = pcm.filter(|p| !p.is_empty()).context("empty WAV")?;
-    // 原包为无符号 PCM8；保留原始样本，混音时再按同一公式转为浮点，避免常驻四倍副本。
-    Ok(pcm.into())
+    match fmt[12..16] {
+        [1, 0, 8, 0] => Ok(Pcm::Unsigned8(pcm.into())),
+        [2, 0, 16, 0] if pcm.len().is_multiple_of(2) => Ok(Pcm::Signed16(pcm.into())),
+        _ => bail!("invalid PCM width or partial sample"),
+    }
 }
 
 /// 按原属性名读取；当前来源 XML 全部为 ASCII，带转义的值仍由 XML 读取器还原。
@@ -122,8 +151,12 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         "initial-skill-audio.json",
         "throw-audio.json",
         "dungeon-audio.json",
+        "dungeon-maps-audio.json",
+        "monster-hit-audio.json",
+        "dungeon-finale-audio.json",
         "quickslot-audio.json",
         "party-audio.json",
+        "channel-audio.json",
         "experience-audio.json",
         "stamina-audio.json",
         "avatar-audio.json",
@@ -207,6 +240,7 @@ pub(super) fn load(root: &Path) -> Result<Database> {
     }
     let mut reader = Reader::from_reader(xml.as_slice());
     let mut tags = HashMap::new();
+    let mut declared = HashSet::new();
     let mut current = None;
     loop {
         match reader.read_event()? {
@@ -232,6 +266,7 @@ pub(super) fn load(root: &Path) -> Result<Database> {
                 }
                 current = None;
                 let id = value(&node, "ID")?.context("audio ID missing")?;
+                declared.insert(id.clone());
                 if !selected.contains(&id) {
                     continue;
                 }
@@ -279,7 +314,7 @@ pub(super) fn load(root: &Path) -> Result<Database> {
     ensure!(tags.len() == selected.len(), "missing selected audio tags");
     let mut checked = HashSet::new();
     for id in tags.keys() {
-        validate_children(id, &tags, &mut HashSet::new(), &mut checked)?;
+        validate_children(id, &tags, &declared, &mut HashSet::new(), &mut checked)?;
     }
     Ok(tags
         .into_iter()
@@ -291,6 +326,7 @@ pub(super) fn load(root: &Path) -> Result<Database> {
 fn validate_children<'a>(
     id: &'a str,
     tags: &'a HashMap<String, Tag>,
+    declared: &HashSet<String>,
     path: &mut HashSet<&'a str>,
     checked: &mut HashSet<&'a str>,
 ) -> Result<()> {
@@ -303,7 +339,10 @@ fn validate_children<'a>(
         .with_context(|| format!("missing audio child {id}"))?;
     if let Kind::Random(items) | Kind::Group(items) = &tag.kind {
         for item in items {
-            validate_children(&item.tag, tags, path, checked)?;
+            // XML 已定义但漏打包仍是错误。未定义的引用由原查表分支在播放时处理。
+            if declared.contains(&item.tag) {
+                validate_children(&item.tag, tags, declared, path, checked)?;
+            }
         }
     }
     path.remove(id);

@@ -20,11 +20,37 @@ enum Graphic {
     Animation(String, Arc<AnimationClip>),
 }
 /// 解析后的图像粒子资源只保存不可变数据。同一组 ANI 可由任意数量的发射器共享。
+#[derive(Clone)]
 pub struct GraphicSource {
+    /// 原 881831…88191F 将本次抽到的同一张图写入粒子的每一帧。
+    image: Option<(String, i32)>,
+    scale: f32,
     document: Arc<ParticleDocument>,
     graphics: Vec<Graphic>,
 }
 impl GraphicSource {
+    /// 运行时参数只覆盖这一次发射的 PTL。其它实例仍使用原始脚本和时钟。
+    pub(crate) fn parameters(&mut self) -> &mut ParticleDocument {
+        Arc::make_mut(&mut self.document)
+    }
+
+    /// 881ED2 对当前发射器的数据修改首帧时长，不改共享 ANI。
+    pub(crate) fn first_delay(&mut self, delay: i32) {
+        for graphic in &mut self.graphics {
+            if let Graphic::Animation(_, clip) = graphic
+                && let Some(frame) = Arc::make_mut(clip).frames.first_mut()
+            {
+                frame.delay_ms = delay;
+            }
+        }
+    }
+
+    /// 88187C 图集和子图数量由实际创建者提供，场景对每个实例独立抽样一次。
+    pub(crate) fn replace_images(&mut self, image: String, count: i32, scale: f32) {
+        self.image = Some((image, count));
+        self.scale = scale;
+    }
+
     /// 预载重复使用的图像粒子，物理和动画时钟仍按每个实例独立创建。
     pub fn load(a: &Archive, path: &str) -> Result<Arc<Self>> {
         let d = ParticleDocument::parse(&a.read(path)?)?;
@@ -48,6 +74,8 @@ impl GraphicSource {
             }
         }
         Ok(Arc::new(Self {
+            image: None,
+            scale: 1.,
             document: Arc::new(d),
             graphics,
         }))
@@ -58,6 +86,8 @@ pub enum Visual {
     Animation(String, CNRDAnimation),
 }
 pub struct Particle {
+    pub image: Option<(String, i32)>,
+    pub scale: f32,
     pub motion: ParticleMotion,
     pub visual: Visual,
     pub document: Arc<ParticleDocument>,
@@ -103,6 +133,9 @@ impl Generator {
         quality: usize,
         rng: &mut SeededRandom,
     ) -> Result<bool> {
+        if now.wrapping_sub(self.clock.origin_ms) < 0 {
+            return Ok(true);
+        }
         let doc = match &self.source {
             Source::Passive(creator) => &creator.particle,
             Source::Graphics(g) => &g.document,
@@ -153,6 +186,10 @@ impl Generator {
                         Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
                     };
                     particles.push(Particle {
+                        image: g.image.as_ref().map(|(name, count)| {
+                            (name.clone(), (rng.next_value() % *count as u32) as i32)
+                        }),
+                        scale: g.scale,
                         motion: ParticleMotion::new(spawn, self.right),
                         visual,
                         document: g.document.clone(),
@@ -183,6 +220,31 @@ impl Default for ParticleScene {
     }
 }
 impl ParticleScene {
+    /// 51F090 将单个 ANI 放在世界坐标。无 PTL 时以 ANI 本身的时长回收。
+    pub(crate) fn animation(
+        &mut self,
+        path: &str,
+        clip: &Arc<AnimationClip>,
+        point: [i32; 3],
+        at: i32,
+    ) -> Result<()> {
+        let spawn = Spawn {
+            object: 0,
+            at,
+            position: point.map(|a| a as f32),
+            rotation: [0.; 3],
+            rate: 1.,
+        };
+        self.particles.push(Particle {
+            image: None,
+            scale: 1.,
+            motion: ParticleMotion::new(spawn, true),
+            visual: Visual::Animation(path.to_owned(), CNRDAnimation::new(clip.clone(), at)?),
+            document: Arc::default(),
+        });
+        Ok(())
+    }
+
     /// 4EBD0B 显式设定发射中心。抵消 Emitter 内会按朝向再次加入的创建坐标。
     pub fn emit_at(
         &mut self,
@@ -225,14 +287,24 @@ impl ParticleScene {
             doc.frequency == Some(-1.) && doc.max_count > 0 && doc.sound.is_none(),
             "expected silent finite particle burst"
         );
+        self.emit_graphics(source.clone(), position, now);
+        Ok(())
+    }
+
+    /// 520160 在指定时刻开始已装入的有限发射器，发射完成后保留仍在运动的实例。
+    pub(crate) fn emit_graphics(
+        &mut self,
+        source: Arc<GraphicSource>,
+        position: [i32; 3],
+        now: i32,
+    ) {
         self.generators.push(Generator {
             owner: 0,
-            source: Source::Graphics(source.clone()),
+            source: Source::Graphics(source),
             clock: Emitter::new(now),
             position: position.map(|v| v as f32),
             right: true,
         });
-        Ok(())
     }
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
@@ -300,6 +372,11 @@ impl ParticleScene {
                 _ => world.outputs.push((owner, pos, right, cmd)),
             }
         }
+        self.advance_instances(world, now)
+    }
+
+    /// 场景纯显示发射与 ACT 指令共用同一个物理、播放和回收循环。
+    pub(crate) fn advance_instances(&mut self, world: &mut ObjectWorld, now: i32) -> Result<()> {
         let mut current = 0;
         while current < self.generators.len() {
             if self.generators[current].advance(

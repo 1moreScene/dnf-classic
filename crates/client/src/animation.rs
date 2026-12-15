@@ -84,6 +84,8 @@ pub struct Player {
     local_end: Option<usize>,
     pub(crate) started: bool,
     pub(crate) visual_scale: f32,
+    /// 8818E7 每个实例共用自己的替换图，不能修改共享的 ANI。
+    pub(crate) image_override: Option<(String, i32)>,
 }
 
 impl Clip {
@@ -204,6 +206,7 @@ impl Player {
     pub fn new(clip: Arc<Clip>) -> Self {
         Self {
             visual_scale: 1.,
+            image_override: None,
             clip,
             state: Playback {
                 frame: 0,
@@ -307,6 +310,9 @@ impl Player {
     /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();
+        if let Some(image) = &self.image_override {
+            current.image = Some(image.clone());
+        }
         if !current.interpolate || current.delay == 0 {
             return current;
         }

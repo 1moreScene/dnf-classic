@@ -24,13 +24,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{cell::RefCell, rc::Rc};
 
-/// 已解码的命中特效沿用碰撞时坐标，生命周期不依赖受击者切帧或子弹回收。
-pub struct Impact {
-    pub position: [i32; 3],
-    pub mirrored: bool,
-    pub path: String,
-    pub animation: dnf_game::animation::CNRDAnimation,
-}
+use crate::actor_view::Impact;
 pub struct HitTest {
     pub impacts: Vec<Impact>,
     pending: Vec<dnf_game::combat::hit_effect::HitEffect>,
@@ -211,22 +205,7 @@ impl HitTest {
     }
     /// 碰撞回调完成后统一建立附加 ANI，独立时钟推进并回收已结束实例。
     pub fn advance_effects(&mut self, assets: &mut crate::assets::Assets, now: i32) -> Result<()> {
-        for effect in self.pending.drain(..) {
-            for path in effect.paths {
-                let animation =
-                    dnf_game::animation::CNRDAnimation::new(assets.game_animation(&path)?, now)?;
-                self.impacts.push(Impact {
-                    path,
-                    position: effect.position,
-                    mirrored: effect.mirrored,
-                    animation,
-                });
-            }
-        }
-        for effect in &mut self.impacts {
-            effect.animation.advance(now)?;
-        }
-        self.impacts.retain(|e| !e.animation.finished);
+        Impact::advance(&mut self.impacts, self.pending.drain(..), assets, now)?;
         self.target.advance_particles(&assets.pvf)?;
         Ok(())
     }

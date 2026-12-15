@@ -329,7 +329,7 @@ class Experience(unittest.TestCase):
     def test_street_effect(self):
         """同街道非队员从频道身份看到跟随特效，自己的角色和经验不变。"""
         accounts = [self.player(name, False) for name in ('街道甲', '街道乙')]
-        start = ENTER + town.walk('Down', 630) + [dict(type='wait_status', town_players=1)]
+        start = ENTER + town.enter_street() + [dict(type='wait_status', town_players=1)]
         host = start + [dict(type='wait_status', town_players=0)]
         ready = self.root/'street-ready.png'
         # 分帧走离门口，避免观察者的姓名和身体遮住升级角色。

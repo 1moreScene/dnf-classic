@@ -8,9 +8,6 @@ use anyhow::{Context, Result, ensure};
 use dnf_protocol::{dungeon::FinishLoading, player::PlayerData};
 use dnf_pvf::town::Tile;
 
-/// 本阶段开放的资源集来自 dungeon.lst 的 Act1/Lorien.dgn。地图、迷宫和通道并不按此编号分支。
-pub const LORIEN: u16 = 1;
-
 /// 936050 和 936560 使用同一连接值，原 B3D27C 调 BD3C60 后仅有 15 位。
 #[derive(Clone, Copy, Debug)]
 pub struct LoadingValues {
@@ -23,6 +20,12 @@ impl LoadingValues {
     pub fn from_player(data: &PlayerData) -> Result<Self> {
         ensure!(!data.stats_outdated, "character stats not synchronized");
         let inventory = data.inventory_value()?;
+        let skills = Self::skill_value(data, 0)?;
+        Ok(Self { inventory, skills })
+    }
+
+    /// 领主确认只读取技能表，升级通知之间无需等待物品或属性快照更新。
+    pub fn skill_value(data: &PlayerData, connection_value: u16) -> Result<u32> {
         // 936596…9365BA 把同一槽号交给 56AB50 和 92AF10，技能编号和等级取自槽内对象。
         let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
         info.validate()?;
@@ -32,7 +35,7 @@ impl LoadingValues {
                 skills = skills.wrapping_add(u32::from(slot) * (u32::from(id) + u32::from(level)));
             }
         }
-        Ok(Self { inventory, skills })
+        Ok(skills ^ u32::from(connection_value & 0x7fff))
     }
 
     /// 92AEF0、92AF50 对两个独立累计值异或相同的连接字段。
@@ -50,23 +53,74 @@ impl LoadingValues {
     }
 }
 
+/// 换位已由连接确认、升级属性仍在传输时，命令 127 只取新技能槽与本连接掩码。
+#[test]
+fn review_boss_skill_snapshot() -> Result<()> {
+    let mut data = PlayerData {
+        stats_outdated: true,
+        skill_info: Some(dnf_protocol::skill::SkillInfo {
+            skills: vec![[0, 13, 1], [174, 14, 2]],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mask = 0x5566;
+    assert!(LoadingValues::from_player(&data).is_err());
+    assert_eq!(LoadingValues::skill_value(&data, mask)?, u32::from(mask));
+    data.skill_info.as_mut().unwrap().swap([0, 216]);
+    assert_eq!(
+        LoadingValues::skill_value(&data, mask)?,
+        (216 * 14) ^ u32::from(mask)
+    );
+    Ok(())
+}
+
+impl super::PathGate {
+    /// 491601 为左右与上下通道分别创建 92ACD0 的矩形。
+    pub fn area(&self) -> [i32; 4] {
+        let [x, y] = self.position;
+        match self.direction {
+            Direction::Left => [x, y - 53, 120, 106],
+            Direction::Right => [x - 120, y - 53, 120, 106],
+            Direction::Up | Direction::Down => [x - 70, y - 20, 140, 40],
+        }
+    }
+    /// 54F2B2、92AD50 使用脚底平面坐标和左闭右开区间。
+    pub fn contains(&self, [x, y]: [i32; 2]) -> bool {
+        let [l, t, w, h] = self.area();
+        (l..l + w).contains(&x) && (t..t + h).contains(&y)
+    }
+}
+
 impl Room {
     /// 550EED 使用角色 +44 的 UID 乘 MAP +50 的地图编号，48F550 在扣除足迹后依次抽取 X、Y。
     pub fn spawn(&self, actor_id: u16, footprint: [i32; 2]) -> Result<[i32; 2]> {
+        self.spawn_at(
+            actor_id,
+            footprint,
+            self.start_area.context("missing dungeon start area")?,
+        )
+    }
+    /// 550E7F 从来路所对应的通道矩形选择落点，沿用首房的种子及足迹检查。
+    pub fn spawn_at(
+        &self,
+        actor_id: u16,
+        footprint: [i32; 2],
+        start_area: [i32; 4],
+    ) -> Result<[i32; 2]> {
         let mut random = SeededRandom {
             seed: u32::from(actor_id) * u32::from(self.map_index),
         };
         let mut position = [0; 2];
         for (i, size) in footprint.into_iter().enumerate() {
             ensure!(size >= 0, "negative character footprint");
-            let range = i64::from(self.start_area[i + 2]) - i64::from(size) + 1;
+            let range = i64::from(start_area[i + 2]) - i64::from(size) + 1;
             let offset = if range > 0 {
                 i64::from(random.next_value()) % range
             } else {
                 0
             };
-            position[i] =
-                (i64::from(self.start_area[i]) + i64::from(size / 2) + offset).try_into()?;
+            position[i] = (i64::from(start_area[i]) + i64::from(size / 2) + offset).try_into()?;
         }
         ensure!(
             position

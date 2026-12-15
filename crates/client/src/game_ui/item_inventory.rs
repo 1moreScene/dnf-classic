@@ -47,7 +47,7 @@ impl CNRDItemInventoryWindow {
                 name: "game-window:inventory",
                 cells: [20, 28],
                 accessory: 0,
-                title: &window::title(assets, 0x526d, "I")?,
+                title: &window::title(assets, 0x526d, assets.key_name(11)?)?,
             },
             focused,
         )?;

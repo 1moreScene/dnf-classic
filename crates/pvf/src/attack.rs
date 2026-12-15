@@ -97,6 +97,15 @@ impl AttackDocument {
                 }),
                 "[active status]" => {
                     let status = r.string()?;
+                    // SpecialForce 的两份 ATK 以单独的 [none] 结束，不补写脚本没有的数值。
+                    if status == "[none]" && r.peek().is_none_or(|v| v.kind == TokenKind::Tag) {
+                        declarations.push(AttackDeclaration {
+                            tag,
+                            line,
+                            value: AttackValue::Text(status),
+                        });
+                        continue;
+                    }
                     let probability = r.float()?;
                     let level = r.integer()?;
                     let duration = if status == "[weakness]" {
