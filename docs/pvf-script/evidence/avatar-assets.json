@@ -1,0 +1,5592 @@
+{
+  "requested": 19079,
+  "existing": 56,
+  "repacked": 18821,
+  "missing_images": {
+    "sprite/character/fighter/equipment/avatar/belt/ft_belt15402c.img": [
+      102531479
+    ],
+    "sprite/character/fighter/equipment/avatar/belt/ft_belt15402d.img": [
+      102531479
+    ],
+    "sprite/character/fighter/equipment/avatar/cap/ft_cap19202a.img": [
+      102551598
+    ],
+    "sprite/character/fighter/equipment/avatar/cap/ft_cap19202b.img": [
+      102551598
+    ],
+    "sprite/character/fighter/equipment/avatar/coat/ft_coat20102a.img": [
+      102501814
+    ],
+    "sprite/character/fighter/equipment/avatar/coat/ft_coat20102b.img": [
+      102501814
+    ],
+    "sprite/character/fighter/equipment/avatar/coat/ft_coat20102c.img": [
+      102501814
+    ],
+    "sprite/character/fighter/equipment/avatar/coat/ft_coat20102d.img": [
+      102501814
+    ],
+    "sprite/character/fighter/equipment/avatar/face/ft_face15902b.img": [
+      102571508
+    ],
+    "sprite/character/fighter/equipment/avatar/face/ft_face15902c.img": [
+      102571508
+    ],
+    "sprite/character/fighter/equipment/avatar/hair/ft_hair18202a.img": [
+      102561732
+    ],
+    "sprite/character/fighter/equipment/avatar/hair/ft_hair18202b.img": [
+      102561732
+    ],
+    "sprite/character/fighter/equipment/avatar/hair/ft_hair18202d.img": [
+      102561732
+    ],
+    "sprite/character/fighter/equipment/avatar/neck/ft_neck16602d.img": [
+      102521518
+    ],
+    "sprite/character/fighter/equipment/avatar/neck/ft_neck16602x.img": [
+      102521518
+    ],
+    "sprite/character/fighter/equipment/avatar/pants/ft_pants18602a.img": [
+      102511760
+    ],
+    "sprite/character/fighter/equipment/avatar/pants/ft_pants18602d.img": [
+      102511760
+    ],
+    "sprite/character/fighter/equipment/avatar/shoes/ft_shoes18102a.img": [
+      102541701
+    ],
+    "sprite/character/fighter/equipment/avatar/shoes/ft_shoes18102b.img": [
+      102541701
+    ],
+    "sprite/character/gunner/atequipment/avatar/belt/gg_belt12502c.img": [
+      105531377
+    ],
+    "sprite/character/gunner/atequipment/avatar/belt/gg_belt12502d.img": [
+      105531377
+    ],
+    "sprite/character/gunner/atequipment/avatar/belt/gg_belt12503c.img": [
+      105531378
+    ],
+    "sprite/character/gunner/atequipment/avatar/belt/gg_belt12503d.img": [
+      105531378
+    ],
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap16902a.img": [
+      105551503
+    ],
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap16902b.img": [
+      105551503
+    ],
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap16902d.img": [
+      105551503
+    ],
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap16903a.img": [
+      105551504
+    ],
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap16903b.img": [
+      105551504
+    ],
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap16903d.img": [
+      105551504
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14902a.img": [
+      105501504
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14902b.img": [
+      105501504
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14902c.img": [
+      105501504
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14902d.img": [
+      105501504
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14903a.img": [
+      105501505
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14903b.img": [
+      105501505
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14903c.img": [
+      105501505
+    ],
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat14903d.img": [
+      105501505
+    ],
+    "sprite/character/gunner/atequipment/avatar/face/gg_face12602c.img": [
+      105571404
+    ],
+    "sprite/character/gunner/atequipment/avatar/face/gg_face12603c.img": [
+      105571405
+    ],
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair14002a.img": [
+      105561465
+    ],
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair14002b.img": [
+      105561465
+    ],
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair14002d.img": [
+      105561465
+    ],
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair14003a.img": [
+      105561466
+    ],
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair14003b.img": [
+      105561466
+    ],
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair14003d.img": [
+      105561466
+    ],
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck13802d.img": [
+      105521430
+    ],
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck13802e.img": [
+      105521430
+    ],
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck13802x.img": [
+      105521430
+    ],
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck13803d.img": [
+      105521431
+    ],
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck13803e.img": [
+      105521431
+    ],
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck13803x.img": [
+      105521431
+    ],
+    "sprite/character/gunner/atequipment/avatar/pants/gg_pants13902a.img": [
+      105511460
+    ],
+    "sprite/character/gunner/atequipment/avatar/pants/gg_pants13902d.img": [
+      105511460
+    ],
+    "sprite/character/gunner/atequipment/avatar/pants/gg_pants13903a.img": [
+      105511461
+    ],
+    "sprite/character/gunner/atequipment/avatar/pants/gg_pants13903d.img": [
+      105511461
+    ],
+    "sprite/character/gunner/atequipment/avatar/shoes/gg_shoes13902a.img": [
+      105541455
+    ],
+    "sprite/character/gunner/atequipment/avatar/shoes/gg_shoes13902b.img": [
+      105541455
+    ],
+    "sprite/character/gunner/atequipment/avatar/shoes/gg_shoes13903a.img": [
+      105541456
+    ],
+    "sprite/character/gunner/atequipment/avatar/shoes/gg_shoes13903b.img": [
+      105541456
+    ],
+    "sprite/character/gunner/equipment/avatar/belt/gn_belt15402c.img": [
+      104531456
+    ],
+    "sprite/character/gunner/equipment/avatar/belt/gn_belt15402d.img": [
+      104531456
+    ],
+    "sprite/character/gunner/equipment/avatar/belt/gn_belt15403c.img": [
+      104531457
+    ],
+    "sprite/character/gunner/equipment/avatar/belt/gn_belt15403d.img": [
+      104531457
+    ],
+    "sprite/character/gunner/equipment/avatar/cap/gn_cap20402a.img": [
+      104551572
+    ],
+    "sprite/character/gunner/equipment/avatar/cap/gn_cap20402b.img": [
+      104551572
+    ],
+    "sprite/character/gunner/equipment/avatar/cap/gn_cap20403a.img": [
+      104551573
+    ],
+    "sprite/character/gunner/equipment/avatar/cap/gn_cap20403b.img": [
+      104551573
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0001a.img": [
+      48612
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0001b.img": [
+      48612
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0002a.img": [
+      48613
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0002b.img": [
+      48613
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0003a.img": [
+      48614
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0003b.img": [
+      48614
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0004a.img": [
+      48652
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0004b.img": [
+      48652
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0005a.img": [
+      48791
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat0005b.img": [
+      48791
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19702a.img": [
+      104501783
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19702b.img": [
+      104501783
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19702c.img": [
+      104501783
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19702d.img": [
+      104501783
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19703a.img": [
+      104501784
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19703b.img": [
+      104501784
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19703c.img": [
+      104501784
+    ],
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat19703d.img": [
+      104501784
+    ],
+    "sprite/character/gunner/equipment/avatar/face/gn_face16702b.img": [
+      104571463
+    ],
+    "sprite/character/gunner/equipment/avatar/face/gn_face16703b.img": [
+      104571464
+    ],
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair18102a.img": [
+      104561714
+    ],
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair18102b.img": [
+      104561714
+    ],
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair18102d.img": [
+      104561714
+    ],
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair18103a.img": [
+      104561715
+    ],
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair18103b.img": [
+      104561715
+    ],
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair18103d.img": [
+      104561715
+    ],
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck16902d.img": [
+      104521528
+    ],
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck16902e.img": [
+      104521528
+    ],
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck16902x.img": [
+      104521528
+    ],
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck16903d.img": [
+      104521529
+    ],
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck16903e.img": [
+      104521529
+    ],
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck16903x.img": [
+      104521529
+    ],
+    "sprite/character/gunner/equipment/avatar/pants/gn_pants18602a.img": [
+      104511895
+    ],
+    "sprite/character/gunner/equipment/avatar/pants/gn_pants18602d.img": [
+      104511895
+    ],
+    "sprite/character/gunner/equipment/avatar/pants/gn_pants18603a.img": [
+      104511896
+    ],
+    "sprite/character/gunner/equipment/avatar/pants/gn_pants18603d.img": [
+      104511896
+    ],
+    "sprite/character/gunner/equipment/avatar/shoes/gn_shoes18002a.img": [
+      104541667
+    ],
+    "sprite/character/gunner/equipment/avatar/shoes/gn_shoes18002b.img": [
+      104541667
+    ],
+    "sprite/character/gunner/equipment/avatar/shoes/gn_shoes18003a.img": [
+      104541668
+    ],
+    "sprite/character/gunner/equipment/avatar/shoes/gn_shoes18003b.img": [
+      104541668
+    ],
+    "sprite/character/mage/equipment/avatar/belt/mg_belt15402c.img": [
+      106531448
+    ],
+    "sprite/character/mage/equipment/avatar/belt/mg_belt15402d.img": [
+      106531448
+    ],
+    "sprite/character/mage/equipment/avatar/belt/mg_belt15403c.img": [
+      106531449
+    ],
+    "sprite/character/mage/equipment/avatar/belt/mg_belt15403d.img": [
+      106531449
+    ],
+    "sprite/character/mage/equipment/avatar/cap/mg_cap20802a.img": [
+      106551591
+    ],
+    "sprite/character/mage/equipment/avatar/cap/mg_cap20802b.img": [
+      106551591
+    ],
+    "sprite/character/mage/equipment/avatar/cap/mg_cap20803a.img": [
+      106551592
+    ],
+    "sprite/character/mage/equipment/avatar/cap/mg_cap20803b.img": [
+      106551592
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19602a.img": [
+      106501670
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19602b.img": [
+      106501670
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19602c.img": [
+      106501670
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19602d.img": [
+      106501670
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19603a.img": [
+      106501671
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19603b.img": [
+      106501671
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19603c.img": [
+      106501671
+    ],
+    "sprite/character/mage/equipment/avatar/coat/mg_coat19603d.img": [
+      106501671
+    ],
+    "sprite/character/mage/equipment/avatar/face/mg_face15802b.img": [
+      106571433
+    ],
+    "sprite/character/mage/equipment/avatar/face/mg_face15803b.img": [
+      106571434
+    ],
+    "sprite/character/mage/equipment/avatar/hair/mg_hair17502a.img": [
+      106561606
+    ],
+    "sprite/character/mage/equipment/avatar/hair/mg_hair17502b.img": [
+      106561606
+    ],
+    "sprite/character/mage/equipment/avatar/hair/mg_hair17502d.img": [
+      106561606
+    ],
+    "sprite/character/mage/equipment/avatar/hair/mg_hair17503a.img": [
+      106561607
+    ],
+    "sprite/character/mage/equipment/avatar/hair/mg_hair17503b.img": [
+      106561607
+    ],
+    "sprite/character/mage/equipment/avatar/hair/mg_hair17503d.img": [
+      106561607
+    ],
+    "sprite/character/mage/equipment/avatar/neck/mg_neck16502c.img": [
+      106521515
+    ],
+    "sprite/character/mage/equipment/avatar/neck/mg_neck16502x.img": [
+      106521515
+    ],
+    "sprite/character/mage/equipment/avatar/neck/mg_neck16503c.img": [
+      106521516
+    ],
+    "sprite/character/mage/equipment/avatar/neck/mg_neck16503x.img": [
+      106521516
+    ],
+    "sprite/character/mage/equipment/avatar/pants/mg_pants17702a.img": [
+      106511615
+    ],
+    "sprite/character/mage/equipment/avatar/pants/mg_pants17702d.img": [
+      106511615
+    ],
+    "sprite/character/mage/equipment/avatar/pants/mg_pants17703a.img": [
+      106511616
+    ],
+    "sprite/character/mage/equipment/avatar/pants/mg_pants17703d.img": [
+      106511616
+    ],
+    "sprite/character/mage/equipment/avatar/shoes/mg_shoes17702a.img": [
+      106541618
+    ],
+    "sprite/character/mage/equipment/avatar/shoes/mg_shoes17702b.img": [
+      106541618
+    ],
+    "sprite/character/mage/equipment/avatar/shoes/mg_shoes17703a.img": [
+      106541619
+    ],
+    "sprite/character/mage/equipment/avatar/shoes/mg_shoes17703b.img": [
+      106541619
+    ],
+    "sprite/character/priest/equipment/avatar/belt/pr_belt15502c.img": [
+      108531566
+    ],
+    "sprite/character/priest/equipment/avatar/belt/pr_belt15502d.img": [
+      108531566
+    ],
+    "sprite/character/priest/equipment/avatar/belt/pr_belt15503c.img": [
+      108531567
+    ],
+    "sprite/character/priest/equipment/avatar/belt/pr_belt15503d.img": [
+      108531567
+    ],
+    "sprite/character/priest/equipment/avatar/cap/pr_cap20602a.img": [
+      108551661
+    ],
+    "sprite/character/priest/equipment/avatar/cap/pr_cap20602b.img": [
+      108551661
+    ],
+    "sprite/character/priest/equipment/avatar/cap/pr_cap20603a.img": [
+      108551662
+    ],
+    "sprite/character/priest/equipment/avatar/cap/pr_cap20603b.img": [
+      108551662
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19002a.img": [
+      108501661
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19002b.img": [
+      108501661
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19002c.img": [
+      108501661
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19002d.img": [
+      108501661
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19003a.img": [
+      108501662
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19003b.img": [
+      108501662
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19003c.img": [
+      108501662
+    ],
+    "sprite/character/priest/equipment/avatar/coat/pr_coat19003d.img": [
+      108501662
+    ],
+    "sprite/character/priest/equipment/avatar/face/pr_face17302c.img": [
+      108571697
+    ],
+    "sprite/character/priest/equipment/avatar/face/pr_face17303c.img": [
+      108571698
+    ],
+    "sprite/character/priest/equipment/avatar/hair/pr_hair17002a.img": [
+      108561626
+    ],
+    "sprite/character/priest/equipment/avatar/hair/pr_hair17002b.img": [
+      108561626
+    ],
+    "sprite/character/priest/equipment/avatar/hair/pr_hair17002d.img": [
+      108561626
+    ],
+    "sprite/character/priest/equipment/avatar/hair/pr_hair17003a.img": [
+      108561627
+    ],
+    "sprite/character/priest/equipment/avatar/hair/pr_hair17003b.img": [
+      108561627
+    ],
+    "sprite/character/priest/equipment/avatar/hair/pr_hair17003d.img": [
+      108561627
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16502c.img": [
+      108521585
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16502d.img": [
+      108521585
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16502e.img": [
+      108521585
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16502x.img": [
+      108521585
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16503c.img": [
+      108521586
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16503d.img": [
+      108521586
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16503e.img": [
+      108521586
+    ],
+    "sprite/character/priest/equipment/avatar/neck/pr_neck16503x.img": [
+      108521586
+    ],
+    "sprite/character/priest/equipment/avatar/pants/pr_pants17302a.img": [
+      108511627
+    ],
+    "sprite/character/priest/equipment/avatar/pants/pr_pants17303a.img": [
+      108511628
+    ],
+    "sprite/character/priest/equipment/avatar/shoes/pr_shoes17302a.img": [
+      108541607
+    ],
+    "sprite/character/priest/equipment/avatar/shoes/pr_shoes17302b.img": [
+      108541607
+    ],
+    "sprite/character/priest/equipment/avatar/shoes/pr_shoes17303a.img": [
+      108541608
+    ],
+    "sprite/character/priest/equipment/avatar/shoes/pr_shoes17303b.img": [
+      108541608
+    ],
+    "sprite/character/swordman/equipment/avatar/belt/sm_belt15902c.img": [
+      101531500
+    ],
+    "sprite/character/swordman/equipment/avatar/belt/sm_belt15902d.img": [
+      101531500
+    ],
+    "sprite/character/swordman/equipment/avatar/cap/sm_cap20202a.img": [
+      101551636
+    ],
+    "sprite/character/swordman/equipment/avatar/cap/sm_cap20202b.img": [
+      101551636
+    ],
+    "sprite/character/swordman/equipment/avatar/coat/sm_coat20602a.img": [
+      101501814
+    ],
+    "sprite/character/swordman/equipment/avatar/coat/sm_coat20602b.img": [
+      101501814
+    ],
+    "sprite/character/swordman/equipment/avatar/coat/sm_coat20602c.img": [
+      101501814
+    ],
+    "sprite/character/swordman/equipment/avatar/coat/sm_coat20602d.img": [
+      101501814
+    ],
+    "sprite/character/swordman/equipment/avatar/face/sm_face16902b.img": [
+      101571481
+    ],
+    "sprite/character/swordman/equipment/avatar/hair/sm_hair18602a.img": [
+      101561767
+    ],
+    "sprite/character/swordman/equipment/avatar/hair/sm_hair18602b.img": [
+      101561767
+    ],
+    "sprite/character/swordman/equipment/avatar/hair/sm_hair18602d.img": [
+      101561767
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck0600c.img": [
+      40241
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck0601c.img": [
+      40242
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck0602c.img": [
+      40243
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck0603c.img": [
+      40244
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck17202c.img": [
+      101521546
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck17202d.img": [
+      101521546
+    ],
+    "sprite/character/swordman/equipment/avatar/neck/sm_neck17202x.img": [
+      101521546
+    ],
+    "sprite/character/swordman/equipment/avatar/shoes/sm_shoes18602a.img": [
+      101541692
+    ],
+    "sprite/character/swordman/equipment/avatar/shoes/sm_shoes18602b.img": [
+      101541692
+    ]
+  },
+  "resolved_duplicates": {
+    "sprite/character/fighter/equipment/avatar/belt/ft_belt3702c.img": {
+      "ids": [
+        102531413
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_belt.NPK",
+          828
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_belt.NPK",
+          838
+        ]
+      ],
+      "selected_sha256": "7c3e6e9b847576a5a6507729a1110a33dfac706b6b5fea6213f5426e346184d8"
+    },
+    "sprite/character/fighter/equipment/avatar/belt/ft_belt3702d.img": {
+      "ids": [
+        102531413
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_belt.NPK",
+          834
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_belt.NPK",
+          839
+        ]
+      ],
+      "selected_sha256": "904c8144e7f7fdab2fa121d4a37dbbd2358b403680779dd6d2e0a543354d73c8"
+    },
+    "sprite/character/fighter/equipment/avatar/cap/ft_cap5002a.img": {
+      "ids": [
+        102550740
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_cap.NPK",
+          1088
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_cap.NPK",
+          1098
+        ]
+      ],
+      "selected_sha256": "20a80eec61f21ed489ba66fd4aeb073ad08de2d233dbca83e3339aa713bbe3ee"
+    },
+    "sprite/character/fighter/equipment/avatar/cap/ft_cap5002b.img": {
+      "ids": [
+        102550740
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_cap.NPK",
+          1094
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_cap.NPK",
+          1099
+        ]
+      ],
+      "selected_sha256": "53d41c5a3e3a80008b9dca6be49febf8ef230c0b9ea4dbdde15fc3fee422da9d"
+    },
+    "sprite/character/fighter/equipment/avatar/coat/ft_coat6202a.img": {
+      "ids": [
+        102500944
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_coat.NPK",
+          2381
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_coat.NPK",
+          2393
+        ]
+      ],
+      "selected_sha256": "925e8506aa575e5e8c7273a315fe77808fcb053e91f4a3a9b93a901ef27f75e1"
+    },
+    "sprite/character/fighter/equipment/avatar/coat/ft_coat6202d.img": {
+      "ids": [
+        102500944
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_coat.NPK",
+          2389
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_coat.NPK",
+          2394
+        ]
+      ],
+      "selected_sha256": "bba77a157886c3017d4e2c72dfdf3fc79e3b99066ecfaa48be59fb3abe60b165"
+    },
+    "sprite/character/fighter/equipment/avatar/face/ft_face4602b.img": {
+      "ids": [
+        102570720
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_face.NPK",
+          550
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_face.NPK",
+          554
+        ]
+      ],
+      "selected_sha256": "487753e4c32caf9cce2d5bf63e2eea3906cd7d783275a4b5d0d0fbf5183d8221"
+    },
+    "sprite/character/fighter/equipment/avatar/hair/ft_hair5302a.img": {
+      "ids": [
+        102561662
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_hair.NPK",
+          1474
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_hair.NPK",
+          1486
+        ]
+      ],
+      "selected_sha256": "ccbf240e78d9dfd2289a33c53533541b1f6233f3aa5d57773c975ac22e4cdb1b"
+    },
+    "sprite/character/fighter/equipment/avatar/neck/ft_neck3802c.img": {
+      "ids": [
+        102521460
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_neck.NPK",
+          906
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_neck.NPK",
+          922
+        ]
+      ],
+      "selected_sha256": "1d38664a90fc3fc0155ed29fc27756969280dc5a563f78525e52ebbea3ba3980"
+    },
+    "sprite/character/fighter/equipment/avatar/neck/ft_neck3802d.img": {
+      "ids": [
+        102521460
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_neck.NPK",
+          912
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_neck.NPK",
+          923
+        ]
+      ],
+      "selected_sha256": "73f67903a270999efea362b1157de9406b0f32aa53c31c83af616ba72da77770"
+    },
+    "sprite/character/fighter/equipment/avatar/neck/ft_neck3802x.img": {
+      "ids": [
+        102521460
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_neck.NPK",
+          918
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_neck.NPK",
+          924
+        ]
+      ],
+      "selected_sha256": "fb9770b2116663780ef3dcf6363fce1343667053e7be847882a481d6b7744d44"
+    },
+    "sprite/character/fighter/equipment/avatar/pants/ft_pants5802a.img": {
+      "ids": [
+        102511697
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_pants.NPK",
+          1220
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_pants.NPK",
+          1224
+        ]
+      ],
+      "selected_sha256": "4d10df6cb55e78231cfe83fdca976ac70d9c46e35dc3bd8eb0c8af309ffcd421"
+    },
+    "sprite/character/fighter/equipment/avatar/shoes/ft_shoes5302a.img": {
+      "ids": [
+        102541631
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_shoes.NPK",
+          1254
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_shoes.NPK",
+          1264
+        ]
+      ],
+      "selected_sha256": "cf730e5b4d7f3018ab858148fbd02292c38a069dc0f5a07ece434c3e88053028"
+    },
+    "sprite/character/fighter/equipment/avatar/shoes/ft_shoes5302b.img": {
+      "ids": [
+        102541631
+      ],
+      "sources": [
+        [
+          "sprite_character_fighter_equipment_avatar_shoes.NPK",
+          1260
+        ],
+        [
+          "sprite_character_fighter_equipment_avatar_shoes.NPK",
+          1265
+        ]
+      ],
+      "selected_sha256": "9a280feee7a4e19ed93a91713c2628960532babb306bdca31a5781054fd924be"
+    },
+    "sprite/character/gunner/atequipment/avatar/belt/gg_belt1202a.img": {
+      "ids": [
+        105531311
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_belt.NPK",
+          243
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_belt.NPK",
+          253
+        ]
+      ],
+      "selected_sha256": "78a33bcc3075fa33d38fe72c6ad156526f21772c3cf8c5c9c8686709c96914ba"
+    },
+    "sprite/character/gunner/atequipment/avatar/belt/gg_belt1202b.img": {
+      "ids": [
+        105531311
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_belt.NPK",
+          249
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_belt.NPK",
+          254
+        ]
+      ],
+      "selected_sha256": "849821964daef617a86d6ed3cc0274b70abd8013abb1b15cf5f2188ebc22173e"
+    },
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap1402b.img": {
+      "ids": [
+        105550631
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_cap.NPK",
+          339
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_cap.NPK",
+          349
+        ]
+      ],
+      "selected_sha256": "e5104ef8c8cfb3a43807e21cf5f6169ffdb078f66880b328a6d1f0571cc6a6bd"
+    },
+    "sprite/character/gunner/atequipment/avatar/cap/gg_cap1402c.img": {
+      "ids": [
+        105550631
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_cap.NPK",
+          345
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_cap.NPK",
+          350
+        ]
+      ],
+      "selected_sha256": "c5e50912e56504a06809983d3e6cd9f2daaccead56771bb905090c262f1acd47"
+    },
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat1202a.img": {
+      "ids": [
+        105501422
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1013
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1029
+        ]
+      ],
+      "selected_sha256": "9b18d9f0785d80db17f47a44453a6ab272397bb2492d7c7482bf3ff99e5545c2"
+    },
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat1202b.img": {
+      "ids": [
+        105501422
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1019
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1030
+        ]
+      ],
+      "selected_sha256": "bf3ae43edbdb3b98855a2c93b354fced7c36f0581a2363894681d3a9ee5d496c"
+    },
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat1202c.img": {
+      "ids": [
+        105501422
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1025
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1031
+        ]
+      ],
+      "selected_sha256": "a0e35c7344ce919d24193110219959643564296d331397426dcefc4e34f3b756"
+    },
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat12500d.img": {
+      "ids": [
+        105501171
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1088
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          2692
+        ]
+      ],
+      "selected_sha256": "4a865c89125cebd66c36eee61d220ac42db113556f1d07314441452c3a1d6e12"
+    },
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat12502b.img": {
+      "ids": [
+        105501172
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1086
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          2694
+        ]
+      ],
+      "selected_sha256": "b3a6d3e6362073f4d0204760edc714b7210d5866914940f58ea3cf21ffedadb3"
+    },
+    "sprite/character/gunner/atequipment/avatar/coat/gg_coat12502d.img": {
+      "ids": [
+        105501172
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          1090
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_coat.NPK",
+          2695
+        ]
+      ],
+      "selected_sha256": "ee43ad5d1ba0244bd40cb6c242ee49b321f60dd8ff8b1c960bbc81ef6fa71a1d"
+    },
+    "sprite/character/gunner/atequipment/avatar/face/gg_face1302a.img": {
+      "ids": [
+        105570602
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_face.NPK",
+          231
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_face.NPK",
+          235
+        ]
+      ],
+      "selected_sha256": "db7fce3e873f8fcc11673000e6c93fcf777916410f69a34af15c09b12de0f13d"
+    },
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair1202a.img": {
+      "ids": [
+        105561395
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_hair.NPK",
+          348
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_hair.NPK",
+          366
+        ]
+      ],
+      "selected_sha256": "11f895da2394b6cd1efe477026d1753afa55337aeafafc95da0df2e1c5a7ed86"
+    },
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair1202c.img": {
+      "ids": [
+        105561395
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_hair.NPK",
+          356
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_hair.NPK",
+          367
+        ]
+      ],
+      "selected_sha256": "cd09e680717f95624b62c799b4b87e89a1b47630f63b384f7f99ce8f7df22950"
+    },
+    "sprite/character/gunner/atequipment/avatar/hair/gg_hair1202d.img": {
+      "ids": [
+        105561395
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_hair.NPK",
+          362
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_hair.NPK",
+          368
+        ]
+      ],
+      "selected_sha256": "44be2dd3709649e20806819c963535e33574aa64a903776994395d6961f6af3f"
+    },
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck1202c.img": {
+      "ids": [
+        105521372
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_neck.NPK",
+          210
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_neck.NPK",
+          226
+        ]
+      ],
+      "selected_sha256": "ddc10d60f1b8be49fc4e1f3abca59146d1102d96b28685d4a0568daf81b84e70"
+    },
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck1202d.img": {
+      "ids": [
+        105521372
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_neck.NPK",
+          216
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_neck.NPK",
+          227
+        ]
+      ],
+      "selected_sha256": "5a18a7891f711b16dc59c433072017f0737b7b7c368ea2309597becb253fa3a3"
+    },
+    "sprite/character/gunner/atequipment/avatar/neck/gg_neck1202x.img": {
+      "ids": [
+        105521372
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_neck.NPK",
+          222
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_neck.NPK",
+          228
+        ]
+      ],
+      "selected_sha256": "dd172ce1edc150a54b1b3643ef80b84b2715bf22fa255fa6f6654420cc65381a"
+    },
+    "sprite/character/gunner/atequipment/avatar/pants/gg_pants1202a.img": {
+      "ids": [
+        105511397
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_pants.NPK",
+          353
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_pants.NPK",
+          363
+        ]
+      ],
+      "selected_sha256": "19deb933a6c172fdd9d58456fc415fbfa6c868652cb2f7cd58459f602dacb674"
+    },
+    "sprite/character/gunner/atequipment/avatar/pants/gg_pants1202d.img": {
+      "ids": [
+        105511397
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_pants.NPK",
+          359
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_pants.NPK",
+          364
+        ]
+      ],
+      "selected_sha256": "68e76bd1fc9a0e9a459516c695c41e6b434f785dd6697d4f8f55fd563d7840af"
+    },
+    "sprite/character/gunner/atequipment/avatar/shoes/gg_shoes1202a.img": {
+      "ids": [
+        105541385
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_shoes.NPK",
+          231
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_shoes.NPK",
+          241
+        ]
+      ],
+      "selected_sha256": "9062a0de805d91cb24b826de2f2dd8d0ca03eab7a3f5c4439a4bbba0510a169b"
+    },
+    "sprite/character/gunner/atequipment/avatar/shoes/gg_shoes1202b.img": {
+      "ids": [
+        105541385
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_atequipment_avatar_shoes.NPK",
+          237
+        ],
+        [
+          "sprite_character_gunner_atequipment_avatar_shoes.NPK",
+          242
+        ]
+      ],
+      "selected_sha256": "612394d58e4c70afcc8558d606422f448ce09fd4ad123d7fd628daa87de12441"
+    },
+    "sprite/character/gunner/equipment/avatar/belt/gn_belt3702c.img": {
+      "ids": [
+        104531390
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_belt.NPK",
+          786
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_belt.NPK",
+          796
+        ]
+      ],
+      "selected_sha256": "364a83e5d4826a5f6aefa16e4e9df22cfdf8f8c3d1c58226074561b9e396162f"
+    },
+    "sprite/character/gunner/equipment/avatar/belt/gn_belt3702d.img": {
+      "ids": [
+        104531390
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_belt.NPK",
+          792
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_belt.NPK",
+          797
+        ]
+      ],
+      "selected_sha256": "0e73aa706591d4a3b50017850b0cceadaed083a90238b9ea3b2d55d853d608c6"
+    },
+    "sprite/character/gunner/equipment/avatar/cap/gn_cap5202a.img": {
+      "ids": [
+        104550754
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_cap.NPK",
+          1091
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_cap.NPK",
+          1101
+        ]
+      ],
+      "selected_sha256": "219826464e2a3ec335809339944907d412230b64d707270b7ab84094329bc5d9"
+    },
+    "sprite/character/gunner/equipment/avatar/cap/gn_cap5202b.img": {
+      "ids": [
+        104550754
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_cap.NPK",
+          1097
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_cap.NPK",
+          1102
+        ]
+      ],
+      "selected_sha256": "b0e5e22103b28437f7d4753c74f0e392af5abae8ff1ac0b7754a5150e0dc2558"
+    },
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat5802a.img": {
+      "ids": [
+        104501702
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_coat.NPK",
+          2079
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_coat.NPK",
+          2095
+        ]
+      ],
+      "selected_sha256": "4649bf29ce42eddde5f8bcff78ca97d7dcb449936eec7e5259668e463149c074"
+    },
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat5802b.img": {
+      "ids": [
+        104501702
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_coat.NPK",
+          2085
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_coat.NPK",
+          2096
+        ]
+      ],
+      "selected_sha256": "34a0fee830160a53e0401db2ac7d84c14d996d28da661d3852a85e384f4ad872"
+    },
+    "sprite/character/gunner/equipment/avatar/coat/gn_coat5802c.img": {
+      "ids": [
+        104501702
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_coat.NPK",
+          2091
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_coat.NPK",
+          2097
+        ]
+      ],
+      "selected_sha256": "74e19fcf3bb0ac73ef19701184cd5fb802d23f0a9bbf72ece85c836b6a6d3f8d"
+    },
+    "sprite/character/gunner/equipment/avatar/face/gn_face5202b.img": {
+      "ids": [
+        104571398
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_face.NPK",
+          571
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_face.NPK",
+          575
+        ]
+      ],
+      "selected_sha256": "c0e3f46983b1e3bef747f7cc892cc69b292b384154bdcbf19cfd8277c13e60c9"
+    },
+    "sprite/character/gunner/equipment/avatar/hair/gn_hair5102a.img": {
+      "ids": [
+        104560931
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_hair.NPK",
+          1181
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_hair.NPK",
+          1185
+        ]
+      ],
+      "selected_sha256": "556ad07d0aad11670d174d9efe40b15a10281038550a2466431021a56ee6a739"
+    },
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck3802d.img": {
+      "ids": [
+        104521471
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_neck.NPK",
+          1112
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_neck.NPK",
+          1128
+        ]
+      ],
+      "selected_sha256": "d93e0b305e2d176b78386c30d2127ce98acdd637391628a1aab792ddbeaea173"
+    },
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck3802e.img": {
+      "ids": [
+        104521471
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_neck.NPK",
+          1118
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_neck.NPK",
+          1129
+        ]
+      ],
+      "selected_sha256": "8cfae7ccbc249dbfa13fe8d2b60853383a197080063152d69ff2db0338d68489"
+    },
+    "sprite/character/gunner/equipment/avatar/neck/gn_neck3802x.img": {
+      "ids": [
+        104521471
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_neck.NPK",
+          1124
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_neck.NPK",
+          1130
+        ]
+      ],
+      "selected_sha256": "da58f9819688976d3a973b084b55bf40d1dee2c6e433c4306c03886e8add586b"
+    },
+    "sprite/character/gunner/equipment/avatar/pants/gn_pants5602a.img": {
+      "ids": [
+        104511833
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_pants.NPK",
+          1294
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_pants.NPK",
+          1304
+        ]
+      ],
+      "selected_sha256": "f7ab1b8f4aeb62044e51cacf97f9d698b65d5abd5554e27807b6a840c74ed70b"
+    },
+    "sprite/character/gunner/equipment/avatar/shoes/gn_shoes5102a.img": {
+      "ids": [
+        104540875
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_shoes.NPK",
+          1219
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_shoes.NPK",
+          1229
+        ]
+      ],
+      "selected_sha256": "e2d9b1cbbf4456be4ffa05b2064f5a1baf547e8bcde2450cd4eda95cdafed252"
+    },
+    "sprite/character/gunner/equipment/avatar/shoes/gn_shoes5102b.img": {
+      "ids": [
+        104540875
+      ],
+      "sources": [
+        [
+          "sprite_character_gunner_equipment_avatar_shoes.NPK",
+          1225
+        ],
+        [
+          "sprite_character_gunner_equipment_avatar_shoes.NPK",
+          1230
+        ]
+      ],
+      "selected_sha256": "1c0f4373075fbb3034a7769aa18a30a3f19e382a37b76cff436bcffee0c8b334"
+    },
+    "sprite/character/priest/equipment/avatar/belt/pr_belt2702c.img": {
+      "ids": [
+        108530769
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_belt.NPK",
+          651
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_belt.NPK",
+          661
+        ]
+      ],
+      "selected_sha256": "50de3f30fa635d2e4c1abb9f7a1ecfa33b53b2e18633afcf594cea7f6ed4a40a"
+    },
+    "sprite/character/priest/equipment/avatar/belt/pr_belt2702d.img": {
+      "ids": [
+        108530769
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_belt.NPK",
+          657
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_belt.NPK",
+          662
+        ]
+      ],
+      "selected_sha256": "f86bc638d91fd92da23ab725faab061b5cede31d86c4d2502d79943d12c5a83d"
+    },
+    "sprite/character/priest/equipment/avatar/cap/pr_cap3702a.img": {
+      "ids": [
+        108550800
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_cap.NPK",
+          929
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_cap.NPK",
+          939
+        ]
+      ],
+      "selected_sha256": "28294bafb6f60fc751d80731013d77b0ba8c680f5841c868f3ec0e987880899a"
+    },
+    "sprite/character/priest/equipment/avatar/cap/pr_cap3702b.img": {
+      "ids": [
+        108550800
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_cap.NPK",
+          935
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_cap.NPK",
+          940
+        ]
+      ],
+      "selected_sha256": "f1a991c8481af60b11ee9ad62bb7e3fb801560b165ce3be30880854129ffc19b"
+    },
+    "sprite/character/priest/equipment/avatar/coat/pr_coat3202a.img": {
+      "ids": [
+        108501580
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_coat.NPK",
+          1563
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_coat.NPK",
+          1573
+        ]
+      ],
+      "selected_sha256": "90053f564c7f87970e47dbd5cb59764e06ca81f03e7929a47a8a62d9b30244d6"
+    },
+    "sprite/character/priest/equipment/avatar/coat/pr_coat3202c.img": {
+      "ids": [
+        108501580
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_coat.NPK",
+          1569
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_coat.NPK",
+          1574
+        ]
+      ],
+      "selected_sha256": "e51187f8a96c7ccd38c324e132bd4869e2b186420fdaa7bd98c7c874cd4e5cdd"
+    },
+    "sprite/character/priest/equipment/avatar/face/pr_face4502b.img": {
+      "ids": [
+        108571632
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_face.NPK",
+          531
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_face.NPK",
+          535
+        ]
+      ],
+      "selected_sha256": "25fdb559ab11babd933e6a87e8b798a94e0082d689a259dc65af58b373c6a387"
+    },
+    "sprite/character/priest/equipment/avatar/hair/pr_hair2602a.img": {
+      "ids": [
+        108561557
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_hair.NPK",
+          692
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_hair.NPK",
+          708
+        ]
+      ],
+      "selected_sha256": "d6587134e04574d38eb04b998f7ff0fca46004fa85f6c0e309c11fef9b3840da"
+    },
+    "sprite/character/priest/equipment/avatar/hair/pr_hair2602b.img": {
+      "ids": [
+        108561557
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_hair.NPK",
+          698
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_hair.NPK",
+          709
+        ]
+      ],
+      "selected_sha256": "bf74e45aa7f0213fe9c434390695e875fe128ce0110a59618ac571ef21240b89"
+    },
+    "sprite/character/priest/equipment/avatar/hair/pr_hair2602d.img": {
+      "ids": [
+        108561557
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_hair.NPK",
+          704
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_hair.NPK",
+          710
+        ]
+      ],
+      "selected_sha256": "e6c27a99c03281d615bcb5db5af469bd0cf06667271ed2586ff4c2364bf59eaf"
+    },
+    "sprite/character/priest/equipment/avatar/neck/pr_neck2702c.img": {
+      "ids": [
+        108521528
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          906
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          928
+        ]
+      ],
+      "selected_sha256": "094fa310a52f2d068fa4d399e9e856d9b65138d0f9cb1ee03d3751db9dc6bd33"
+    },
+    "sprite/character/priest/equipment/avatar/neck/pr_neck2702d.img": {
+      "ids": [
+        108521528
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          912
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          929
+        ]
+      ],
+      "selected_sha256": "5bef01f005d9479a910e0094b56859d7f31d5abcea9af9551a847ed218da73d4"
+    },
+    "sprite/character/priest/equipment/avatar/neck/pr_neck2702e.img": {
+      "ids": [
+        108521528
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          918
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          930
+        ]
+      ],
+      "selected_sha256": "8e2d9f253faa090de14fb526c72209f4d61ec3bd4fddf85c6fb03db310329cf3"
+    },
+    "sprite/character/priest/equipment/avatar/neck/pr_neck2702x.img": {
+      "ids": [
+        108521528
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          924
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_neck.NPK",
+          931
+        ]
+      ],
+      "selected_sha256": "627837e01c72a361772902ac33392e2ee1cda9f1a7f7f3d6fedf0c3a916a96cb"
+    },
+    "sprite/character/priest/equipment/avatar/pants/pr_pants2802a.img": {
+      "ids": [
+        108510792
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_pants.NPK",
+          857
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_pants.NPK",
+          867
+        ]
+      ],
+      "selected_sha256": "b6ce6a1ab49d1e609f5f7e0547f390206f7391c1bbabccad4c9a79c181cb540d"
+    },
+    "sprite/character/priest/equipment/avatar/pants/pr_pants2802b.img": {
+      "ids": [
+        108510792
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_pants.NPK",
+          863
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_pants.NPK",
+          868
+        ]
+      ],
+      "selected_sha256": "4d94d8d35ab464dff34163a7471b73ecc52facc6f8f0075e728913e1fc10354c"
+    },
+    "sprite/character/priest/equipment/avatar/shoes/pr_shoes2902a.img": {
+      "ids": [
+        108540766
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_shoes.NPK",
+          907
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_shoes.NPK",
+          917
+        ]
+      ],
+      "selected_sha256": "b0f507d6d356869a10c0503b0833da8b2e3fc4fe3aabf81f5e18cf11b6618810"
+    },
+    "sprite/character/priest/equipment/avatar/shoes/pr_shoes2902b.img": {
+      "ids": [
+        108540766
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_avatar_shoes.NPK",
+          913
+        ],
+        [
+          "sprite_character_priest_equipment_avatar_shoes.NPK",
+          918
+        ]
+      ],
+      "selected_sha256": "1d053398f12eb0500466777c2fc809bc1c72b508d0ea3c5a43c2be91bbab43a4"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem0700c.img": {
+      "ids": [
+        57474
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          106
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          86
+        ]
+      ],
+      "selected_sha256": "c0be48a23e03c152e10aa07cc370bafa301be7bbd51c20f0e787492556a28c56"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem0700d.img": {
+      "ids": [
+        57474
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          107
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          87
+        ]
+      ],
+      "selected_sha256": "2f11b64e23c4bb5e188e0945adbb88dea5b9aeb2dccf00e93c0f269cbb589156"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem1000c.img": {
+      "ids": [
+        57504
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          125
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          103
+        ]
+      ],
+      "selected_sha256": "5de51103b57983f27314396e725caf42c4233e044bd7c60cca51e550e6e01cfe"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem1000d.img": {
+      "ids": [
+        57504
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          126
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          104
+        ]
+      ],
+      "selected_sha256": "51987f61ad89ba1831e7ef7459001d9bf677c6e8dc4315e63d9d60cac94de5af"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem2200c.img": {
+      "ids": [
+        57559
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          237
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          195
+        ]
+      ],
+      "selected_sha256": "02a0792acb8a6ba5b48e4f021e798c08c2e52aa87fcbf4540373cc7d97e57854"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem2200d.img": {
+      "ids": [
+        57559
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          238
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          196
+        ]
+      ],
+      "selected_sha256": "6b5acf1945ab0847c6991ea16fb887f0274848167a334b68fd8f512704f80e55"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem2201c.img": {
+      "ids": [
+        57560
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          239
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          197
+        ]
+      ],
+      "selected_sha256": "e3e0321673fec5318c3313c8e23bb3c69367ff3cb12a09d9fa4a89dec3e67a3e"
+    },
+    "sprite/character/priest/equipment/weapon/totem/pr_totem2201d.img": {
+      "ids": [
+        57560
+      ],
+      "sources": [
+        [
+          "sprite_character_priest_equipment_weapon_totem.NPK",
+          240
+        ],
+        [
+          "sprite_character_priest_equipment_weapon_totem1.NPK",
+          198
+        ]
+      ],
+      "selected_sha256": "fc4bdb6f7b8a401f7a49d3f5a5178a46d237c0b5adf01575f55a75b05a8c7b4b"
+    }
+  },
+  "missing_ani": [
+    {
+      "ids": [
+        102530822,
+        102530824
+      ],
+      "directory": "equipment/character/fighter/avatar/belt/belt_h",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        44882,
+        44883,
+        44884,
+        44885
+      ],
+      "directory": "equipment/character/fighter/avatar/coat/coat_g",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        44882,
+        44883,
+        44884,
+        44885
+      ],
+      "directory": "equipment/character/fighter/avatar/coat/coat_h",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        44000,
+        44001,
+        44002,
+        44003
+      ],
+      "directory": "equipment/character/fighter/avatar/face/face_g",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        43984,
+        43985,
+        43986,
+        43987
+      ],
+      "directory": "equipment/character/fighter/avatar/face/face_h",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        43642,
+        43643
+      ],
+      "directory": "equipment/character/fighter/avatar/hair/hair_f1",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        102521554,
+        102521555
+      ],
+      "directory": "equipment/character/fighter/avatar/neck/neck_k",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        44361,
+        44362
+      ],
+      "directory": "equipment/character/fighter/avatar/neck/neck_z",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "backsuplex.ani",
+        "blockbuster.ani",
+        "buff.ani",
+        "charge.ani",
+        "closepunch.ani",
+        "crashlowkick.ani",
+        "crazymountend.ani",
+        "crazymountleft.ani",
+        "crazymountright.ani",
+        "crazymountstart.ani",
+        "crouch.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "damagelowkick.ani",
+        "dash.ani",
+        "dashafterdashcombo1.ani",
+        "dashafterdashcombo2.ani",
+        "dashafterdashcombo3.ani",
+        "dashafterdashcombo4.ani",
+        "dashattack.ani",
+        "dashpunch.ani",
+        "down.ani",
+        "earthbreak.ani",
+        "getitem.ani",
+        "grabexplosion.ani",
+        "hiddensting.ani",
+        "holduphit.ani",
+        "holduphold.ani",
+        "holduptry.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpsuplex.ani",
+        "jumpsuplexlariat.ani",
+        "junkspin.ani",
+        "legsuplexkick.ani",
+        "legsuplexthrow.ani",
+        "liftupper.ani",
+        "lightningdragon.ani",
+        "mount.ani",
+        "mountend.ani",
+        "mountleft.ani",
+        "mountright.ani",
+        "mounttry.ani",
+        "move.ani",
+        "nenflower.ani",
+        "overturn.ani",
+        "poisonmist.ani",
+        "poisonmistexplosion.ani",
+        "punchafterreturn.ani",
+        "randomkickend.ani",
+        "randomkickendpunch.ani",
+        "randomkickready.ani",
+        "randomkickstart.ani",
+        "rest.ani",
+        "risingupper.ani",
+        "risingupperdash.ani",
+        "shoot.ani",
+        "shouldercharge.ani",
+        "shouldertackle.ani",
+        "singlekick.ani",
+        "sit.ani",
+        "stay.ani",
+        "stomp.ani",
+        "strongestlowkick.ani",
+        "strongestlowkickready.ani",
+        "strongestlowkickstamp.ani",
+        "suplex.ani",
+        "suplexcyclonecrash.ani",
+        "suplexcyclonefinish.ani",
+        "suplexcycloneturn.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwenemyhold.ani",
+        "throwenemythrow.ani",
+        "throwweb.ani",
+        "tryjumpsuplex.ani",
+        "trylegsuplex.ani",
+        "trysuplex.ani",
+        "trysuplexcyclone.ani",
+        "trythrowenemy.ani",
+        "trytyphoon.ani",
+        "typhoonfinish.ani",
+        "typhoonspin.ani",
+        "venomminepound.ani",
+        "venomminethrow.ani",
+        "whirlwindkick.ani",
+        "whitetigerattack1.ani",
+        "whitetigerattack2.ani",
+        "whitetigerattack3.ani",
+        "whitetigerattack4.ani",
+        "whitetigerattack5.ani",
+        "whitetigerdashattack.ani",
+        "whitetigerjumpattack.ani",
+        "wildcannonspikeexp.ani",
+        "wildcannonspikehit.ani",
+        "wildcannonspikejump.ani",
+        "wildcannonspikeslide.ani"
+      ]
+    },
+    {
+      "ids": [
+        105530572,
+        105530741
+      ],
+      "directory": "equipment/character/gunner/at_avatar/belt/belt_g",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        105530572,
+        105530741
+      ],
+      "directory": "equipment/character/gunner/at_avatar/belt/belt_h",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        1640084,
+        1640085,
+        1640086,
+        1640087,
+        1640113,
+        1640114,
+        105500790
+      ],
+      "directory": "equipment/character/gunner/at_avatar/coat/coat_h",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        1620073,
+        1620074,
+        1620075,
+        1620076,
+        1620089,
+        1620090,
+        1620091,
+        1620092
+      ],
+      "directory": "equipment/character/gunner/at_avatar/face/face_g",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        1610072,
+        1610073
+      ],
+      "directory": "equipment/character/gunner/at_avatar/hair/hair_f1",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        105521466,
+        105521467
+      ],
+      "directory": "equipment/character/gunner/at_avatar/neck/neck_k",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        1650081,
+        1650082,
+        1650083,
+        1650084
+      ],
+      "directory": "equipment/character/gunner/at_avatar/pants/pants_g",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "ancienttriggerready.ani",
+        "ancienttriggerride.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "g0cast.ani",
+        "g0lockon.ani",
+        "getitem.ani",
+        "grenadeair.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackready.ani",
+        "jumpattackshoot.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "twingunbladeattackgunfinish.ani",
+        "twingunbladeattackgunleftback.ani",
+        "twingunbladeattackgunleftfront.ani",
+        "twingunbladeattackgunleftstay.ani",
+        "twingunbladeattackgunreadyback.ani",
+        "twingunbladeattackgunreadyfront.ani",
+        "twingunbladeattackgunreadystay.ani",
+        "twingunbladeattackgunrightback.ani",
+        "twingunbladeattackgunrightfront.ani",
+        "twingunbladeattackgunrightstay.ani",
+        "twingunbladeattackknife1.ani",
+        "twingunbladeattackknife2.ani",
+        "twingunbladeattackknife3.ani",
+        "twingunbladeattackknife4.ani",
+        "twingunbladedash.ani",
+        "twingunbladedashattackgun.ani",
+        "twingunbladedashattackknife.ani",
+        "twingunbladefinishfinal.ani",
+        "twingunbladefinishrapid.ani",
+        "twingunbladefinishstart.ani",
+        "twingunbladegunhawk.ani",
+        "twingunbladejumpattackgun.ani",
+        "twingunbladejumpattackknife.ani",
+        "twingunbladestart.ani",
+        "twingunbladesumersault1.ani",
+        "twingunbladesumersault2.ani",
+        "twingunbladethrowgun1.ani",
+        "twingunbladethrowgun2.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        47201,
+        47202,
+        47203,
+        47204
+      ],
+      "directory": "equipment/character/gunner/avatar/cap/cap_h",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "blackrose.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "desperadoaerial.ani",
+        "desperadofinish.ani",
+        "desperadoland.ani",
+        "desperadoready1.ani",
+        "desperadoready2.ani",
+        "desperadoready3.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "gaebolgpunch.ani",
+        "getitem.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackleft.ani",
+        "jumpattackready.ani",
+        "jumpattackright.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        47998,
+        47999,
+        48000,
+        48001
+      ],
+      "directory": "equipment/character/gunner/avatar/face/face_g",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "blackrose.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "desperadoaerial.ani",
+        "desperadofinish.ani",
+        "desperadoland.ani",
+        "desperadoready1.ani",
+        "desperadoready2.ani",
+        "desperadoready3.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "gaebolgpunch.ani",
+        "getitem.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackleft.ani",
+        "jumpattackready.ani",
+        "jumpattackright.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        47637,
+        47638
+      ],
+      "directory": "equipment/character/gunner/avatar/hair/hair_f1",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "blackrose.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "desperadoaerial.ani",
+        "desperadofinish.ani",
+        "desperadoland.ani",
+        "desperadoready1.ani",
+        "desperadoready2.ani",
+        "desperadoready3.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "gaebolgpunch.ani",
+        "getitem.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackleft.ani",
+        "jumpattackready.ani",
+        "jumpattackright.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        104521556,
+        104521557
+      ],
+      "directory": "equipment/character/gunner/avatar/neck/neck_k",
+      "files": [
+        "aerialknee.ani",
+        "airraid.ani",
+        "attack1.ani",
+        "attack1shootdown.ani",
+        "attack1shootup.ani",
+        "attack2.ani",
+        "attack2shootdown.ani",
+        "attack2shootup.ani",
+        "blackrose.ani",
+        "buff.ani",
+        "bulletguard.ani",
+        "c4remoteready.ani",
+        "c4remotethrow.ani",
+        "command1.ani",
+        "command2.ani",
+        "countershootready.ani",
+        "countershootshoot.ani",
+        "crossshoot.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "desperadoaerial.ani",
+        "desperadofinish.ani",
+        "desperadoland.ani",
+        "desperadoready1.ani",
+        "desperadoready2.ani",
+        "desperadoready3.ani",
+        "doublegunhawkcatch.ani",
+        "doublegunhawkthrow.ani",
+        "down.ani",
+        "extrudercharge.ani",
+        "extruderready.ani",
+        "extrudershoot.ani",
+        "fastknee.ani",
+        "gaebolgpunch.ani",
+        "getitem.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackend.ani",
+        "jumpattackleft.ani",
+        "jumpattackready.ani",
+        "jumpattackright.ani",
+        "momentarythrow1.ani",
+        "momentarythrow2.ani",
+        "move.ani",
+        "multiheadshotfinish.ani",
+        "multiheadshotready.ani",
+        "multiheadshotshoot1.ani",
+        "multiheadshotshoot2.ani",
+        "multiheadshotshoot3.ani",
+        "multiheadshotshoot4.ani",
+        "overturn.ani",
+        "randomshoot.ani",
+        "reload.ani",
+        "reloadinhand.ani",
+        "rest.ani",
+        "setrobot.ani",
+        "sit.ani",
+        "stay.ani",
+        "subweaponfrontonce1.ani",
+        "subweaponfrontonce2.ani",
+        "subweaponfrontrapid1.ani",
+        "subweaponfrontrapid2.ani",
+        "subweaponuponce1.ani",
+        "subweaponuponce2.ani",
+        "subweaponuprapid1.ani",
+        "subweaponuprapid2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "treadshoot.ani",
+        "trytread.ani",
+        "walkshootleftback.ani",
+        "walkshootleftfront.ani",
+        "walkshootleftstay.ani",
+        "walkshootreadyback.ani",
+        "walkshootreadyfront.ani",
+        "walkshootreadystay.ani",
+        "walkshootrightback.ani",
+        "walkshootrightfront.ani",
+        "walkshootrightstay.ani",
+        "windmillroll.ani",
+        "windmillstand.ani"
+      ]
+    },
+    {
+      "ids": [
+        51971,
+        51972,
+        51973,
+        51974
+      ],
+      "directory": "equipment/character/mage/avatar/face/face_g",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        51955,
+        51956,
+        51957,
+        51958
+      ],
+      "directory": "equipment/character/mage/avatar/face/face_h",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        51598,
+        51599
+      ],
+      "directory": "equipment/character/mage/avatar/hair/hair_f1",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        52394,
+        52395,
+        52396,
+        52397
+      ],
+      "directory": "equipment/character/mage/avatar/neck/neck_g",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        52394,
+        52395,
+        52396,
+        52397
+      ],
+      "directory": "equipment/character/mage/avatar/neck/neck_h",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        106521535,
+        106521536
+      ],
+      "directory": "equipment/character/mage/avatar/neck/neck_k",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        52394,
+        52395,
+        52396,
+        52397
+      ],
+      "directory": "equipment/character/mage/avatar/neck/neck_z",
+      "files": [
+        "airdashside.ani",
+        "airdashup.ani",
+        "airfloating.ani",
+        "antigravitystarter.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "battlemageattack1.ani",
+        "battlemageattack2.ani",
+        "battlemageattack3.ani",
+        "blackmantle.ani",
+        "broomspinattack.ani",
+        "broomspindelay.ani",
+        "broomspinready.ani",
+        "broomspintumble.ani",
+        "buff.ani",
+        "cast1.ani",
+        "cast2.ani",
+        "changebellatrixcast.ani",
+        "changebellatrixup.ani",
+        "chasersexplosion.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "down.ani",
+        "dragonspear.ani",
+        "fluorecolliderappear.ani",
+        "fluorecollidercast.ani",
+        "fluorecolliderrun.ani",
+        "fluorecollidershock.ani",
+        "fusioncraftcast.ani",
+        "fusioncraftmake1.ani",
+        "fusioncraftmake2.ani",
+        "fusioncraftmake3.ani",
+        "fusioncraftmake4.ani",
+        "getitem.ani",
+        "handstrike.ani",
+        "heatingfurnacecast.ani",
+        "heatingfurnacejump.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattacksecond.ani",
+        "megadrillgreat.ani",
+        "megadrillsuccess.ani",
+        "move.ani",
+        "onehandthrow1.ani",
+        "onehandthrow2.ani",
+        "overturn.ani",
+        "pokethrowsmash.ani",
+        "pokethrowtry.ani",
+        "powderattack1.ani",
+        "powderattack2.ani",
+        "powderattack3.ani",
+        "powderdashattack.ani",
+        "powderjumpattack.ani",
+        "powderjumpattacksecond.ani",
+        "powderthrust.ani",
+        "powderupperswing.ani",
+        "randompiercestrikefinish.ani",
+        "randompiercestrikeloop.ani",
+        "randompiercestriketry.ani",
+        "rest.ani",
+        "returnbellatrix.ani",
+        "sit.ani",
+        "stay.ani",
+        "strengthhandstrike.ani",
+        "strengthhandstrikereturn.ani",
+        "swing.ani",
+        "thrust.ani",
+        "transformflapper.ani",
+        "transformflapperjump.ani",
+        "tumble.ani",
+        "twohandthrow1.ani",
+        "twohandthrow2.ani",
+        "upperswing.ani",
+        "whip.ani",
+        "wink1.ani",
+        "wink2.ani"
+      ]
+    },
+    {
+      "ids": [
+        55137,
+        55138
+      ],
+      "directory": "equipment/character/priest/avatar/cap/cap_g",
+      "files": [
+        "antiairupper.ani",
+        "apocalypse.ani",
+        "atomicsmash.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "bigbangpunch1.ani",
+        "bigbangpunch2.ani",
+        "bigbangpunch3.ani",
+        "bigbangpunch4.ani",
+        "bigbangpunchready.ani",
+        "bladeofpurewhite.ani",
+        "blast1.ani",
+        "blast2.ani",
+        "bluedragon1.ani",
+        "bluedragon2.ani",
+        "bluedragon3.ani",
+        "buff.ani",
+        "choppinghammer.ani",
+        "cuttingdarknesscharge.ani",
+        "cuttingdarknessfullsmash.ani",
+        "cuttingdarknesssmash.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "deflectwall.ani",
+        "deliver1.ani",
+        "deliver2.ani",
+        "divinecrush.ani",
+        "down.ani",
+        "ducking.ani",
+        "duckingbodyblow.ani",
+        "duckingstraight.ani",
+        "duckingupper.ani",
+        "exorcistattack1.ani",
+        "exorcistattack2.ani",
+        "exorcistattack3.ani",
+        "galesmash1.ani",
+        "galesmash2.ani",
+        "getitem.ani",
+        "giantswing.ani",
+        "giantswingfinal.ani",
+        "giantswingready.ani",
+        "gorgeouscombination.ani",
+        "hammerofcontrition.ani",
+        "healwindblast.ani",
+        "healwindcast.ani",
+        "heavenlycombination.ani",
+        "holycounterbodyblow.ani",
+        "holycounterpray.ani",
+        "homeruncharge.ani",
+        "homerungrab.ani",
+        "homerunsmash.ani",
+        "hurricaneofjudgement.ani",
+        "hurricanerollhook.ani",
+        "hurricanerollupper.ani",
+        "infighterattack12.ani",
+        "infighterattack3.ani",
+        "infighterattack4.ani",
+        "infighterattack5.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumppunch.ani",
+        "luckystraight.ani",
+        "machinegunjab.ani",
+        "machinegunjabappend.ani",
+        "machinegunjabfinish.ani",
+        "move.ani",
+        "overturn.ani",
+        "pray1.ani",
+        "pray2.ani",
+        "quakearea.ani",
+        "repeatedsmash.ani",
+        "repeatedsmashfinal.ani",
+        "repeatedsmashstart.ani",
+        "rest.ani",
+        "secondupper.ani",
+        "sidewind.ani",
+        "sidewindsecond.ani",
+        "sit.ani",
+        "smasherdash.ani",
+        "smashersuccessgrab.ani",
+        "smashertrygrab.ani",
+        "spearofvictoryready.ani",
+        "spearofvictorythrow.ani",
+        "stay.ani",
+        "sway.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwtalisman1.ani",
+        "throwtalisman2.ani",
+        "throwweaponready.ani",
+        "throwweaponswing.ani",
+        "throwweaponthrow.ani",
+        "willdriver.ani",
+        "willdriversecond.ani"
+      ]
+    },
+    {
+      "ids": [
+        55944,
+        55945,
+        55946,
+        55947
+      ],
+      "directory": "equipment/character/priest/avatar/face/face_g",
+      "files": [
+        "antiairupper.ani",
+        "apocalypse.ani",
+        "atomicsmash.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "bigbangpunch1.ani",
+        "bigbangpunch2.ani",
+        "bigbangpunch3.ani",
+        "bigbangpunch4.ani",
+        "bigbangpunchready.ani",
+        "bladeofpurewhite.ani",
+        "blast1.ani",
+        "blast2.ani",
+        "bluedragon1.ani",
+        "bluedragon2.ani",
+        "bluedragon3.ani",
+        "buff.ani",
+        "choppinghammer.ani",
+        "cuttingdarknesscharge.ani",
+        "cuttingdarknessfullsmash.ani",
+        "cuttingdarknesssmash.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "deflectwall.ani",
+        "deliver1.ani",
+        "deliver2.ani",
+        "divinecrush.ani",
+        "down.ani",
+        "ducking.ani",
+        "duckingbodyblow.ani",
+        "duckingstraight.ani",
+        "duckingupper.ani",
+        "exorcistattack1.ani",
+        "exorcistattack2.ani",
+        "exorcistattack3.ani",
+        "galesmash1.ani",
+        "galesmash2.ani",
+        "getitem.ani",
+        "giantswing.ani",
+        "giantswingfinal.ani",
+        "giantswingready.ani",
+        "gorgeouscombination.ani",
+        "hammerofcontrition.ani",
+        "healwindblast.ani",
+        "healwindcast.ani",
+        "heavenlycombination.ani",
+        "holycounterbodyblow.ani",
+        "holycounterpray.ani",
+        "homeruncharge.ani",
+        "homerungrab.ani",
+        "homerunsmash.ani",
+        "hurricaneofjudgement.ani",
+        "hurricanerollhook.ani",
+        "hurricanerollupper.ani",
+        "infighterattack12.ani",
+        "infighterattack3.ani",
+        "infighterattack4.ani",
+        "infighterattack5.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumppunch.ani",
+        "luckystraight.ani",
+        "machinegunjab.ani",
+        "machinegunjabappend.ani",
+        "machinegunjabfinish.ani",
+        "move.ani",
+        "overturn.ani",
+        "pray1.ani",
+        "pray2.ani",
+        "quakearea.ani",
+        "repeatedsmash.ani",
+        "repeatedsmashfinal.ani",
+        "repeatedsmashstart.ani",
+        "rest.ani",
+        "secondupper.ani",
+        "sidewind.ani",
+        "sidewindsecond.ani",
+        "sit.ani",
+        "smasherdash.ani",
+        "smashersuccessgrab.ani",
+        "smashertrygrab.ani",
+        "spearofvictoryready.ani",
+        "spearofvictorythrow.ani",
+        "stay.ani",
+        "sway.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwtalisman1.ani",
+        "throwtalisman2.ani",
+        "throwweaponready.ani",
+        "throwweaponswing.ani",
+        "throwweaponthrow.ani",
+        "willdriver.ani",
+        "willdriversecond.ani"
+      ]
+    },
+    {
+      "ids": [
+        55532,
+        55533
+      ],
+      "directory": "equipment/character/priest/avatar/hair/hair_f1",
+      "files": [
+        "antiairupper.ani",
+        "apocalypse.ani",
+        "atomicsmash.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "bigbangpunch1.ani",
+        "bigbangpunch2.ani",
+        "bigbangpunch3.ani",
+        "bigbangpunch4.ani",
+        "bigbangpunchready.ani",
+        "bladeofpurewhite.ani",
+        "blast1.ani",
+        "blast2.ani",
+        "bluedragon1.ani",
+        "bluedragon2.ani",
+        "bluedragon3.ani",
+        "buff.ani",
+        "choppinghammer.ani",
+        "cuttingdarknesscharge.ani",
+        "cuttingdarknessfullsmash.ani",
+        "cuttingdarknesssmash.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "deflectwall.ani",
+        "deliver1.ani",
+        "deliver2.ani",
+        "divinecrush.ani",
+        "down.ani",
+        "ducking.ani",
+        "duckingbodyblow.ani",
+        "duckingstraight.ani",
+        "duckingupper.ani",
+        "exorcistattack1.ani",
+        "exorcistattack2.ani",
+        "exorcistattack3.ani",
+        "galesmash1.ani",
+        "galesmash2.ani",
+        "getitem.ani",
+        "giantswing.ani",
+        "giantswingfinal.ani",
+        "giantswingready.ani",
+        "gorgeouscombination.ani",
+        "hammerofcontrition.ani",
+        "healwindblast.ani",
+        "healwindcast.ani",
+        "heavenlycombination.ani",
+        "holycounterbodyblow.ani",
+        "holycounterpray.ani",
+        "homeruncharge.ani",
+        "homerungrab.ani",
+        "homerunsmash.ani",
+        "hurricaneofjudgement.ani",
+        "hurricanerollhook.ani",
+        "hurricanerollupper.ani",
+        "infighterattack12.ani",
+        "infighterattack3.ani",
+        "infighterattack4.ani",
+        "infighterattack5.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumppunch.ani",
+        "luckystraight.ani",
+        "machinegunjab.ani",
+        "machinegunjabappend.ani",
+        "machinegunjabfinish.ani",
+        "move.ani",
+        "overturn.ani",
+        "pray1.ani",
+        "pray2.ani",
+        "quakearea.ani",
+        "repeatedsmash.ani",
+        "repeatedsmashfinal.ani",
+        "repeatedsmashstart.ani",
+        "rest.ani",
+        "secondupper.ani",
+        "sidewind.ani",
+        "sidewindsecond.ani",
+        "sit.ani",
+        "smasherdash.ani",
+        "smashersuccessgrab.ani",
+        "smashertrygrab.ani",
+        "spearofvictoryready.ani",
+        "spearofvictorythrow.ani",
+        "stay.ani",
+        "sway.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwtalisman1.ani",
+        "throwtalisman2.ani",
+        "throwweaponready.ani",
+        "throwweaponswing.ani",
+        "throwweaponthrow.ani",
+        "willdriver.ani",
+        "willdriversecond.ani"
+      ]
+    },
+    {
+      "ids": [
+        108521605,
+        108521606
+      ],
+      "directory": "equipment/character/priest/avatar/neck/neck_k",
+      "files": [
+        "antiairupper.ani",
+        "apocalypse.ani",
+        "atomicsmash.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "bigbangpunch1.ani",
+        "bigbangpunch2.ani",
+        "bigbangpunch3.ani",
+        "bigbangpunch4.ani",
+        "bigbangpunchready.ani",
+        "bladeofpurewhite.ani",
+        "blast1.ani",
+        "blast2.ani",
+        "bluedragon1.ani",
+        "bluedragon2.ani",
+        "bluedragon3.ani",
+        "buff.ani",
+        "choppinghammer.ani",
+        "cuttingdarknesscharge.ani",
+        "cuttingdarknessfullsmash.ani",
+        "cuttingdarknesssmash.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "deflectwall.ani",
+        "deliver1.ani",
+        "deliver2.ani",
+        "divinecrush.ani",
+        "down.ani",
+        "ducking.ani",
+        "duckingbodyblow.ani",
+        "duckingstraight.ani",
+        "duckingupper.ani",
+        "exorcistattack1.ani",
+        "exorcistattack2.ani",
+        "exorcistattack3.ani",
+        "galesmash1.ani",
+        "galesmash2.ani",
+        "getitem.ani",
+        "giantswing.ani",
+        "giantswingfinal.ani",
+        "giantswingready.ani",
+        "gorgeouscombination.ani",
+        "hammerofcontrition.ani",
+        "healwindblast.ani",
+        "healwindcast.ani",
+        "heavenlycombination.ani",
+        "holycounterbodyblow.ani",
+        "holycounterpray.ani",
+        "homeruncharge.ani",
+        "homerungrab.ani",
+        "homerunsmash.ani",
+        "hurricaneofjudgement.ani",
+        "hurricanerollhook.ani",
+        "hurricanerollupper.ani",
+        "infighterattack12.ani",
+        "infighterattack3.ani",
+        "infighterattack4.ani",
+        "infighterattack5.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumppunch.ani",
+        "luckystraight.ani",
+        "machinegunjab.ani",
+        "machinegunjabappend.ani",
+        "machinegunjabfinish.ani",
+        "move.ani",
+        "overturn.ani",
+        "pray1.ani",
+        "pray2.ani",
+        "quakearea.ani",
+        "repeatedsmash.ani",
+        "repeatedsmashfinal.ani",
+        "repeatedsmashstart.ani",
+        "rest.ani",
+        "secondupper.ani",
+        "sidewind.ani",
+        "sidewindsecond.ani",
+        "sit.ani",
+        "smasherdash.ani",
+        "smashersuccessgrab.ani",
+        "smashertrygrab.ani",
+        "spearofvictoryready.ani",
+        "spearofvictorythrow.ani",
+        "stay.ani",
+        "sway.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwtalisman1.ani",
+        "throwtalisman2.ani",
+        "throwweaponready.ani",
+        "throwweaponswing.ani",
+        "throwweaponthrow.ani",
+        "willdriver.ani",
+        "willdriversecond.ani"
+      ]
+    },
+    {
+      "ids": [
+        57945,
+        57946,
+        57968,
+        57969
+      ],
+      "directory": "equipment/character/priest/avatar/shoes/shoes_f",
+      "files": [
+        "antiairupper.ani",
+        "apocalypse.ani",
+        "atomicsmash.ani",
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "attack4.ani",
+        "bigbangpunch1.ani",
+        "bigbangpunch2.ani",
+        "bigbangpunch3.ani",
+        "bigbangpunch4.ani",
+        "bigbangpunchready.ani",
+        "bladeofpurewhite.ani",
+        "blast1.ani",
+        "blast2.ani",
+        "bluedragon1.ani",
+        "bluedragon2.ani",
+        "bluedragon3.ani",
+        "buff.ani",
+        "choppinghammer.ani",
+        "cuttingdarknesscharge.ani",
+        "cuttingdarknessfullsmash.ani",
+        "cuttingdarknesssmash.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "deflectwall.ani",
+        "deliver1.ani",
+        "deliver2.ani",
+        "divinecrush.ani",
+        "down.ani",
+        "ducking.ani",
+        "duckingbodyblow.ani",
+        "duckingstraight.ani",
+        "duckingupper.ani",
+        "exorcistattack1.ani",
+        "exorcistattack2.ani",
+        "exorcistattack3.ani",
+        "galesmash1.ani",
+        "galesmash2.ani",
+        "getitem.ani",
+        "giantswing.ani",
+        "giantswingfinal.ani",
+        "giantswingready.ani",
+        "gorgeouscombination.ani",
+        "hammerofcontrition.ani",
+        "healwindblast.ani",
+        "healwindcast.ani",
+        "heavenlycombination.ani",
+        "holycounterbodyblow.ani",
+        "holycounterpray.ani",
+        "homeruncharge.ani",
+        "homerungrab.ani",
+        "homerunsmash.ani",
+        "hurricaneofjudgement.ani",
+        "hurricanerollhook.ani",
+        "hurricanerollupper.ani",
+        "infighterattack12.ani",
+        "infighterattack3.ani",
+        "infighterattack4.ani",
+        "infighterattack5.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumppunch.ani",
+        "luckystraight.ani",
+        "machinegunjab.ani",
+        "machinegunjabappend.ani",
+        "machinegunjabfinish.ani",
+        "move.ani",
+        "overturn.ani",
+        "pray1.ani",
+        "pray2.ani",
+        "quakearea.ani",
+        "repeatedsmash.ani",
+        "repeatedsmashfinal.ani",
+        "repeatedsmashstart.ani",
+        "rest.ani",
+        "secondupper.ani",
+        "sidewind.ani",
+        "sidewindsecond.ani",
+        "sit.ani",
+        "smasherdash.ani",
+        "smashersuccessgrab.ani",
+        "smashertrygrab.ani",
+        "spearofvictoryready.ani",
+        "spearofvictorythrow.ani",
+        "stay.ani",
+        "sway.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "throwtalisman1.ani",
+        "throwtalisman2.ani",
+        "throwweaponready.ani",
+        "throwweaponswing.ani",
+        "throwweaponthrow.ani",
+        "willdriver.ani",
+        "willdriversecond.ani"
+      ]
+    },
+    {
+      "ids": [
+        40850,
+        40851,
+        101501098
+      ],
+      "directory": "equipment/character/swordman/avatar/coat/coat_g",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "blachecast.ani",
+        "blachesmash.ani",
+        "bloodyraveinhale.ani",
+        "bloodyraveslash.ani",
+        "chargecrashdash.ani",
+        "chargecrashfinish.ani",
+        "chargecrashupper.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "dashattackmultihit.ani",
+        "down.ani",
+        "frenzy1.ani",
+        "frenzy2.ani",
+        "frenzy3.ani",
+        "frenzy4.ani",
+        "getitem.ani",
+        "ghoststepslashmove.ani",
+        "ghoststepslashready.ani",
+        "gorecross.ani",
+        "grab.ani",
+        "guard.ani",
+        "hardattack.ani",
+        "hardattackchargeafter.ani",
+        "hellbenterfinish.ani",
+        "hitback.ani",
+        "hopsmash.ani",
+        "hopsmashready.ani",
+        "hundredswordfinish.ani",
+        "hundredswordmoveready1.ani",
+        "hundredswordmoveready2.ani",
+        "hundredswordmoveready3.ani",
+        "hundredswordmoveready4.ani",
+        "hundredswordmoveready5.ani",
+        "hundredswordmoveslash1.ani",
+        "hundredswordmoveslash2.ani",
+        "hundredswordmoveslash3.ani",
+        "hundredswordmoveslash4.ani",
+        "hundredswordmoveslash5.ani",
+        "hundredswordready.ani",
+        "illusionslash1.ani",
+        "illusionslash2.ani",
+        "illusionslash3.ani",
+        "illusionslash4.ani",
+        "illusionslashfinal.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackmultislash1.ani",
+        "jumpattackmultislash2.ani",
+        "kallaair.ani",
+        "kallafinish1.ani",
+        "kallafinish2.ani",
+        "kallafinish3.ani",
+        "kallafinishready.ani",
+        "kallaland.ani",
+        "momentaryslash.ani",
+        "moonlightslash1.ani",
+        "moonlightslash2.ani",
+        "moonlightslashfull.ani",
+        "move.ani",
+        "outragebreakready.ani",
+        "outragebreakslash.ani",
+        "overturn.ani",
+        "rapidmoveslashmove1.ani",
+        "rapidmoveslashmove2.ani",
+        "rapidmoveslashready1.ani",
+        "rapidmoveslashready2.ani",
+        "reflectguard.ani",
+        "rest.ani",
+        "shockwaveareacast.ani",
+        "shockwaveareasmash.ani",
+        "sit.ani",
+        "standalonewavebasic.ani",
+        "standalonewaveready.ani",
+        "standalonewavestrong.ani",
+        "stay.ani",
+        "summon1.ani",
+        "summon2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "tripleslash1.ani",
+        "tripleslash2.ani",
+        "tripleslash3.ani",
+        "tripleslash4.ani",
+        "tripleslash5.ani",
+        "upperslashafter.ani",
+        "vaneslash.ani",
+        "vaneslashtry.ani",
+        "wave.ani",
+        "waveeyeattack1.ani",
+        "waveeyeattack2.ani",
+        "waveeyeattack3.ani",
+        "waveeyecast.ani",
+        "waveeyeclaw.ani",
+        "waveeyespear.ani",
+        "waveeyestart.ani",
+        "waveeyewing.ani",
+        "wavespinareabomb.ani",
+        "weaponcomboblade1.ani",
+        "weaponcomboblade2.ani",
+        "weaponcomboblade3.ani",
+        "weaponcomboblade4.ani",
+        "weaponcomboblunt1.ani",
+        "weaponcomboblunt2.ani",
+        "weaponcomboblunt3.ani",
+        "weaponcomboheavy1.ani",
+        "weaponcomboheavy2.ani",
+        "weaponcombolight1.ani",
+        "weaponcombolight2.ani",
+        "weaponcombolight3.ani",
+        "weaponcomboshort1.ani",
+        "weaponcomboshort2.ani",
+        "weaponcomboshort3.ani"
+      ]
+    },
+    {
+      "ids": [
+        39966,
+        39967,
+        39968,
+        39969,
+        40004,
+        40005
+      ],
+      "directory": "equipment/character/swordman/avatar/face/face_g",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "blachecast.ani",
+        "blachesmash.ani",
+        "bloodyraveinhale.ani",
+        "bloodyraveslash.ani",
+        "chargecrashdash.ani",
+        "chargecrashfinish.ani",
+        "chargecrashupper.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "dashattackmultihit.ani",
+        "down.ani",
+        "frenzy1.ani",
+        "frenzy2.ani",
+        "frenzy3.ani",
+        "frenzy4.ani",
+        "getitem.ani",
+        "ghoststepslashmove.ani",
+        "ghoststepslashready.ani",
+        "gorecross.ani",
+        "grab.ani",
+        "guard.ani",
+        "hardattack.ani",
+        "hardattackchargeafter.ani",
+        "hellbenterfinish.ani",
+        "hitback.ani",
+        "hopsmash.ani",
+        "hopsmashready.ani",
+        "hundredswordfinish.ani",
+        "hundredswordmoveready1.ani",
+        "hundredswordmoveready2.ani",
+        "hundredswordmoveready3.ani",
+        "hundredswordmoveready4.ani",
+        "hundredswordmoveready5.ani",
+        "hundredswordmoveslash1.ani",
+        "hundredswordmoveslash2.ani",
+        "hundredswordmoveslash3.ani",
+        "hundredswordmoveslash4.ani",
+        "hundredswordmoveslash5.ani",
+        "hundredswordready.ani",
+        "illusionslash1.ani",
+        "illusionslash2.ani",
+        "illusionslash3.ani",
+        "illusionslash4.ani",
+        "illusionslashfinal.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackmultislash1.ani",
+        "jumpattackmultislash2.ani",
+        "kallaair.ani",
+        "kallafinish1.ani",
+        "kallafinish2.ani",
+        "kallafinish3.ani",
+        "kallafinishready.ani",
+        "kallaland.ani",
+        "momentaryslash.ani",
+        "moonlightslash1.ani",
+        "moonlightslash2.ani",
+        "moonlightslashfull.ani",
+        "move.ani",
+        "outragebreakready.ani",
+        "outragebreakslash.ani",
+        "overturn.ani",
+        "rapidmoveslashmove1.ani",
+        "rapidmoveslashmove2.ani",
+        "rapidmoveslashready1.ani",
+        "rapidmoveslashready2.ani",
+        "reflectguard.ani",
+        "rest.ani",
+        "shockwaveareacast.ani",
+        "shockwaveareasmash.ani",
+        "sit.ani",
+        "standalonewavebasic.ani",
+        "standalonewaveready.ani",
+        "standalonewavestrong.ani",
+        "stay.ani",
+        "summon1.ani",
+        "summon2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "tripleslash1.ani",
+        "tripleslash2.ani",
+        "tripleslash3.ani",
+        "tripleslash4.ani",
+        "tripleslash5.ani",
+        "upperslashafter.ani",
+        "vaneslash.ani",
+        "vaneslashtry.ani",
+        "wave.ani",
+        "waveeyeattack1.ani",
+        "waveeyeattack2.ani",
+        "waveeyeattack3.ani",
+        "waveeyecast.ani",
+        "waveeyeclaw.ani",
+        "waveeyespear.ani",
+        "waveeyestart.ani",
+        "waveeyewing.ani",
+        "wavespinareabomb.ani",
+        "weaponcomboblade1.ani",
+        "weaponcomboblade2.ani",
+        "weaponcomboblade3.ani",
+        "weaponcomboblade4.ani",
+        "weaponcomboblunt1.ani",
+        "weaponcomboblunt2.ani",
+        "weaponcomboblunt3.ani",
+        "weaponcomboheavy1.ani",
+        "weaponcomboheavy2.ani",
+        "weaponcombolight1.ani",
+        "weaponcombolight2.ani",
+        "weaponcombolight3.ani",
+        "weaponcomboshort1.ani",
+        "weaponcomboshort2.ani",
+        "weaponcomboshort3.ani"
+      ]
+    },
+    {
+      "ids": [
+        39642,
+        39643
+      ],
+      "directory": "equipment/character/swordman/avatar/hair/hair_f1",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "blachecast.ani",
+        "blachesmash.ani",
+        "bloodyraveinhale.ani",
+        "bloodyraveslash.ani",
+        "chargecrashdash.ani",
+        "chargecrashfinish.ani",
+        "chargecrashupper.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "dashattackmultihit.ani",
+        "down.ani",
+        "frenzy1.ani",
+        "frenzy2.ani",
+        "frenzy3.ani",
+        "frenzy4.ani",
+        "getitem.ani",
+        "ghoststepslashmove.ani",
+        "ghoststepslashready.ani",
+        "gorecross.ani",
+        "grab.ani",
+        "guard.ani",
+        "hardattack.ani",
+        "hardattackchargeafter.ani",
+        "hellbenterfinish.ani",
+        "hitback.ani",
+        "hopsmash.ani",
+        "hopsmashready.ani",
+        "hundredswordfinish.ani",
+        "hundredswordmoveready1.ani",
+        "hundredswordmoveready2.ani",
+        "hundredswordmoveready3.ani",
+        "hundredswordmoveready4.ani",
+        "hundredswordmoveready5.ani",
+        "hundredswordmoveslash1.ani",
+        "hundredswordmoveslash2.ani",
+        "hundredswordmoveslash3.ani",
+        "hundredswordmoveslash4.ani",
+        "hundredswordmoveslash5.ani",
+        "hundredswordready.ani",
+        "illusionslash1.ani",
+        "illusionslash2.ani",
+        "illusionslash3.ani",
+        "illusionslash4.ani",
+        "illusionslashfinal.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackmultislash1.ani",
+        "jumpattackmultislash2.ani",
+        "kallaair.ani",
+        "kallafinish1.ani",
+        "kallafinish2.ani",
+        "kallafinish3.ani",
+        "kallafinishready.ani",
+        "kallaland.ani",
+        "momentaryslash.ani",
+        "moonlightslash1.ani",
+        "moonlightslash2.ani",
+        "moonlightslashfull.ani",
+        "move.ani",
+        "outragebreakready.ani",
+        "outragebreakslash.ani",
+        "overturn.ani",
+        "rapidmoveslashmove1.ani",
+        "rapidmoveslashmove2.ani",
+        "rapidmoveslashready1.ani",
+        "rapidmoveslashready2.ani",
+        "reflectguard.ani",
+        "rest.ani",
+        "shockwaveareacast.ani",
+        "shockwaveareasmash.ani",
+        "sit.ani",
+        "standalonewavebasic.ani",
+        "standalonewaveready.ani",
+        "standalonewavestrong.ani",
+        "stay.ani",
+        "summon1.ani",
+        "summon2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "tripleslash1.ani",
+        "tripleslash2.ani",
+        "tripleslash3.ani",
+        "tripleslash4.ani",
+        "tripleslash5.ani",
+        "upperslashafter.ani",
+        "vaneslash.ani",
+        "vaneslashtry.ani",
+        "wave.ani",
+        "waveeyeattack1.ani",
+        "waveeyeattack2.ani",
+        "waveeyeattack3.ani",
+        "waveeyecast.ani",
+        "waveeyeclaw.ani",
+        "waveeyespear.ani",
+        "waveeyestart.ani",
+        "waveeyewing.ani",
+        "wavespinareabomb.ani",
+        "weaponcomboblade1.ani",
+        "weaponcomboblade2.ani",
+        "weaponcomboblade3.ani",
+        "weaponcomboblade4.ani",
+        "weaponcomboblunt1.ani",
+        "weaponcomboblunt2.ani",
+        "weaponcomboblunt3.ani",
+        "weaponcomboheavy1.ani",
+        "weaponcomboheavy2.ani",
+        "weaponcombolight1.ani",
+        "weaponcombolight2.ani",
+        "weaponcombolight3.ani",
+        "weaponcomboshort1.ani",
+        "weaponcomboshort2.ani",
+        "weaponcomboshort3.ani"
+      ]
+    },
+    {
+      "ids": [
+        101521566,
+        101521567
+      ],
+      "directory": "equipment/character/swordman/avatar/neck/neck_k",
+      "files": [
+        "attack1.ani",
+        "attack2.ani",
+        "attack3.ani",
+        "blachecast.ani",
+        "blachesmash.ani",
+        "bloodyraveinhale.ani",
+        "bloodyraveslash.ani",
+        "chargecrashdash.ani",
+        "chargecrashfinish.ani",
+        "chargecrashupper.ani",
+        "damage1.ani",
+        "damage2.ani",
+        "dash.ani",
+        "dashattack.ani",
+        "dashattackmultihit.ani",
+        "down.ani",
+        "frenzy1.ani",
+        "frenzy2.ani",
+        "frenzy3.ani",
+        "frenzy4.ani",
+        "getitem.ani",
+        "ghoststepslashmove.ani",
+        "ghoststepslashready.ani",
+        "gorecross.ani",
+        "grab.ani",
+        "guard.ani",
+        "hardattack.ani",
+        "hardattackchargeafter.ani",
+        "hellbenterfinish.ani",
+        "hitback.ani",
+        "hopsmash.ani",
+        "hopsmashready.ani",
+        "hundredswordfinish.ani",
+        "hundredswordmoveready1.ani",
+        "hundredswordmoveready2.ani",
+        "hundredswordmoveready3.ani",
+        "hundredswordmoveready4.ani",
+        "hundredswordmoveready5.ani",
+        "hundredswordmoveslash1.ani",
+        "hundredswordmoveslash2.ani",
+        "hundredswordmoveslash3.ani",
+        "hundredswordmoveslash4.ani",
+        "hundredswordmoveslash5.ani",
+        "hundredswordready.ani",
+        "illusionslash1.ani",
+        "illusionslash2.ani",
+        "illusionslash3.ani",
+        "illusionslash4.ani",
+        "illusionslashfinal.ani",
+        "jump.ani",
+        "jumpattack.ani",
+        "jumpattackmultislash1.ani",
+        "jumpattackmultislash2.ani",
+        "kallaair.ani",
+        "kallafinish1.ani",
+        "kallafinish2.ani",
+        "kallafinish3.ani",
+        "kallafinishready.ani",
+        "kallaland.ani",
+        "momentaryslash.ani",
+        "moonlightslash1.ani",
+        "moonlightslash2.ani",
+        "moonlightslashfull.ani",
+        "move.ani",
+        "outragebreakready.ani",
+        "outragebreakslash.ani",
+        "overturn.ani",
+        "rapidmoveslashmove1.ani",
+        "rapidmoveslashmove2.ani",
+        "rapidmoveslashready1.ani",
+        "rapidmoveslashready2.ani",
+        "reflectguard.ani",
+        "rest.ani",
+        "shockwaveareacast.ani",
+        "shockwaveareasmash.ani",
+        "sit.ani",
+        "standalonewavebasic.ani",
+        "standalonewaveready.ani",
+        "standalonewavestrong.ani",
+        "stay.ani",
+        "summon1.ani",
+        "summon2.ani",
+        "throw1.ani",
+        "throw2.ani",
+        "tripleslash1.ani",
+        "tripleslash2.ani",
+        "tripleslash3.ani",
+        "tripleslash4.ani",
+        "tripleslash5.ani",
+        "upperslashafter.ani",
+        "vaneslash.ani",
+        "vaneslashtry.ani",
+        "wave.ani",
+        "waveeyeattack1.ani",
+        "waveeyeattack2.ani",
+        "waveeyeattack3.ani",
+        "waveeyecast.ani",
+        "waveeyeclaw.ani",
+        "waveeyespear.ani",
+        "waveeyestart.ani",
+        "waveeyewing.ani",
+        "wavespinareabomb.ani",
+        "weaponcomboblade1.ani",
+        "weaponcomboblade2.ani",
+        "weaponcomboblade3.ani",
+        "weaponcomboblade4.ani",
+        "weaponcomboblunt1.ani",
+        "weaponcomboblunt2.ani",
+        "weaponcomboblunt3.ani",
+        "weaponcomboheavy1.ani",
+        "weaponcomboheavy2.ani",
+        "weaponcombolight1.ani",
+        "weaponcombolight2.ani",
+        "weaponcombolight3.ani",
+        "weaponcomboshort1.ani",
+        "weaponcomboshort2.ani",
+        "weaponcomboshort3.ani"
+      ]
+    }
+  ]
+}

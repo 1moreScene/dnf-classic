@@ -53,6 +53,7 @@ fn main() -> Result<()> {
         networks.push(network);
     }
     let mut owner = ActiveCharacter::enter(
+        assets.equipment()?,
         &assets.pvf,
         &characters[0],
         clients[0]
@@ -62,6 +63,7 @@ fn main() -> Result<()> {
         0,
     )?;
     let mut replica = ActiveCharacter::enter(
+        assets.equipment()?,
         &assets.pvf,
         &characters[0],
         clients[0]
@@ -179,7 +181,7 @@ fn main() -> Result<()> {
         .player_data
         .local_details()
         .context("details missing")?;
-    replica.install_details(&assets.pvf, &characters[0], details)?;
+    replica.install_details(&assets.pvf, &characters[0], details, true)?;
     ensure!(
         before == replica.status().personal_value(0)?,
         "details refresh healed current HP"

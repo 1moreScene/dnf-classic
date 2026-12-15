@@ -35,7 +35,7 @@ pub struct IRDPopupWindow {
 }
 
 pub struct WindowFrame {
-    first: ControlId,
+    pub(super) first: ControlId,
     position: [i32; 2],
     size: [i32; 2],
 }

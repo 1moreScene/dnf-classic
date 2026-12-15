@@ -7,14 +7,14 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use dnf_game::{
-    character::skill_use::SkillUseEnvironment, jobs::player::PlayerCharacter,
-    skill::slots::SHORTCUT_KEYS,
+    character::skill_use::SkillUseEnvironment,
+    jobs::player::PlayerCharacter,
+    skill::{SkillLevels, SkillType, slots::SHORTCUT_KEYS},
 };
 use dnf_protocol::skill::QUICK_SLOTS;
-use dnf_pvf::ui::parameters::{NumberSet, SpriteRef};
+use dnf_pvf::ui::parameters::SpriteRef;
 use serde::Serialize;
 
-const LEVEL: &str = "interface/skillbuywindow.img";
 const EXTENDED: &str = "interface/exskillquickslot.img";
 pub(super) const SIZE: i32 = 28;
 
@@ -28,9 +28,10 @@ pub(crate) struct SkillSlot {
 #[derive(Serialize)]
 pub(super) struct SkillIcon {
     pub(super) id: i32,
-    pub(super) level: i32,
+    #[serde(flatten)]
+    pub(super) levels: SkillLevels,
     #[serde(skip)]
-    pub(super) learned_level: i32,
+    kind: SkillType,
     #[serde(skip)]
     pub(super) has_command: bool,
     normal: SpriteRef,
@@ -45,23 +46,13 @@ impl SkillIcon {
     fn draw(&self, assets: &mut Assets, canvas: &mut Canvas, [x, y]: [i32; 2]) -> Result<()> {
         let icon = self.disabled.as_ref().unwrap_or(&self.normal);
         canvas.sprite(&assets.sprite(&icon.path, icon.frame)?, x, y);
-        let first_frame = if self.disabled.is_some() { 0x53 } else { 0x3c };
-        canvas.sprite(&assets.sprite(LEVEL, first_frame)?, x + 9, y);
-        Scene::draw_numbers(
+        super::skill_level::draw(
             assets,
             canvas,
-            &NumberSet {
-                path: LEVEL.into(),
-                first_frame,
-                digits: 3,
-                spacing: 0,
-                alignment: 2,
-                value: self.level,
-                zero_pad: false,
-            },
-            self.level,
-            [x + 27, y],
-            255,
+            [x, y],
+            self.levels,
+            self.kind,
+            self.disabled.is_some(),
         )?;
         if self.command_blocked {
             canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, x, y);
@@ -179,11 +170,7 @@ impl Scene {
     }
 
     /// 每次场景重建从同一技能实例取得当前帧数据。拖动、换位和重绘均不重启冷却。
-    pub(crate) fn update_skill_slots(
-        &mut self,
-        player: &mut PlayerCharacter,
-        info: Option<&dnf_protocol::skill::SkillInfo>,
-    ) -> Result<()> {
+    pub(crate) fn update_skill_slots(&mut self, player: &mut PlayerCharacter) -> Result<()> {
         if let Some(window) = &self.skill_info {
             window.borrow_mut().bind(&player.skill_environment);
         }
@@ -196,6 +183,7 @@ impl Scene {
                 .copied()
                 .flatten()
             else {
+                slot.icon = None;
                 continue;
             };
             let skill = runtime
@@ -215,10 +203,8 @@ impl Scene {
             };
             slot.icon = Some(SkillIcon {
                 id,
-                level: skill.level,
-                learned_level: info
-                    .and_then(|info| info.skills.iter().find(|row| i32::from(row[1]) == id))
-                    .map_or(skill.level, |row| i32::from(row[2])),
+                levels: skill.levels(),
+                kind: skill.data.skill_type,
                 has_command: !skill.command_bindings.commands.is_empty(),
                 normal: sprite(normal),
                 disabled: (player.usage.mp.value < cost).then(|| sprite(disabled)),
@@ -255,33 +241,26 @@ impl Scene {
                 crate::input::contains(rect, p) && self.window_allows_hover(index, p)
             })
         {
-            canvas.sprite_styled(
-                &assets.sprite("interface/iteminventorywindow.img", 6)?,
-                [x - 1, y - 1],
-                SpriteStyle {
-                    effect: 2,
-                    ..Default::default()
-                },
-            );
+            draw_slot_highlight(assets, canvas, position)?;
         }
         self.add_hit(index, 0, rect, Action::SkillSlot);
         Ok(())
     }
 
     /// A6C1A5 用普通帧的逻辑画布中心跟随鼠标，图标只在捕获期间出现在窗口之上。
-    pub(crate) fn draw_dragged_skill(
-        &self,
-        assets: &mut Assets,
-        canvas: &mut Canvas,
-    ) -> Result<()> {
+    pub(crate) fn draw_dragged_icon(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
         if let Some((index, _)) = self.pressed
             && let Some([x, y]) = self.pointer
-            && let Some(icon) = self
-                .skill_slots
-                .get(&index)
-                .and_then(|slot| slot.icon.as_ref())
         {
-            let sprite = assets.sprite(&icon.normal.path, icon.normal.frame)?;
+            let sprite = if let Some(id) = self.dragged_item() {
+                let catalog = assets.equipment()?;
+                let icon = catalog.icon(id)?;
+                assets.sprite(&icon.path, icon.frame)?
+            } else if let Some(icon) = self.skill_slots.get(&index).and_then(|s| s.icon.as_ref()) {
+                assets.sprite(&icon.normal.path, icon.normal.frame)?
+            } else {
+                return Ok(());
+            };
             canvas.sprite(&sprite, x - sprite.canvas[0] / 2, y - sprite.canvas[1] / 2);
         }
         Ok(())
@@ -317,4 +296,21 @@ impl Scene {
             self.pressed = Some((index, 0));
         }
     }
+}
+
+/// 原 4839E0 统一使用加法混合，在格子四侧各外扩一像素。
+pub(crate) fn draw_slot_highlight(
+    assets: &mut Assets,
+    canvas: &mut Canvas,
+    [x, y]: [i32; 2],
+) -> Result<()> {
+    canvas.sprite_styled(
+        &assets.sprite("interface/iteminventorywindow.img", 6)?,
+        [x - 1, y - 1],
+        SpriteStyle {
+            effect: 2,
+            ..Default::default()
+        },
+    );
+    Ok(())
 }

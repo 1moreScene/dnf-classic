@@ -19,11 +19,16 @@ pub(super) struct Instance {
 }
 
 /// 从已下发的角色帧取得同一份库存和技能，不额外推算角色等级或赠送物品。
-pub(super) fn snapshot(actor_id: u16, frames: &[Frame]) -> Result<PlayerData> {
+pub(super) fn snapshot(
+    actor_id: u16,
+    frames: &[Frame],
+    types: std::sync::Arc<std::collections::BTreeMap<u32, bool>>,
+) -> Result<PlayerData> {
     let mut data = PlayerData {
         actor_id: Some(actor_id),
         ..Default::default()
     };
+    data.inventory.equipment_types = Some(types);
     for frame in frames {
         data.receive(frame.opcode, &frame.body)?;
     }
@@ -177,7 +182,10 @@ impl Session {
             .context("FINISH_LOADING outside dungeon")?;
         let request = FinishLoading::parse(body)?;
         ensure!(
-            instance.expected.matches(&request),
+            instance
+                .expected
+                .mask(&request)
+                .is_some_and(|m| *self.loading_mask.get_or_insert(m) == m),
             "dungeon loading values differ"
         );
         let maps = store.maps.as_ref().context("missing room catalog")?;

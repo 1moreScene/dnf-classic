@@ -1,0 +1,155 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "image_base": "0x400000",
+  "ranges": {
+    "default": [
+      "0x4dabf0",
+      "0x4dadfe",
+      "d16ed1f1fb39d44aedae0b3f33b989680eddbd2d5a7520e4ab29766f6ad0055c"
+    ],
+    "appearance": [
+      "0x4b1490",
+      "0x4b1551",
+      "df367f1b0bdd1b1a948101e849d73bd1a56d568d7ee1cd6c87618a8286ba8167"
+    ],
+    "create": [
+      "0x4deba0",
+      "0x4deca1",
+      "e00872862cbcd72fe2f5ff0a57925f265896c1be24349463b18696df8b6eeb06"
+    ],
+    "durability": [
+      "0x4f7a10",
+      "0x4f7a3c",
+      "7b70111e19c1e114c25fbf0f3953956424e0c2ede4372b02bfd658512d5c8559"
+    ],
+    "fallback": [
+      "0x46b7d0",
+      "0x46b858",
+      "51fc5b35a8dc7da76c35fbbc926f0ce9a496e785384ff6352e481b1e76dd2f1e"
+    ],
+    "instance": [
+      "0x46bc10",
+      "0x46bf33",
+      "2cb6091d6e191e63593109c61717b4fbddecc38c6fa7b64c98860bb2c3c18220"
+    ],
+    "parameters": [
+      "0x45afd0",
+      "0x45b260",
+      "765b49398004fc68cfc89834a5b2c84ef6b80be7a4286310e9a8840705657401"
+    ],
+    "grade": [
+      "0x8db65d",
+      "0x8db680",
+      "fa2d8bc6c9e85b6d5e0261aafc44fe67e9eb067ca4c35489ad2b4d2fe95f28df"
+    ],
+    "upgrade": [
+      "0x469016",
+      "0x4693ea",
+      "0b8ee65542132e4d1807e51541ece4a0736614353661149a2d610d371cca6fe0"
+    ],
+    "upgrade_table": [
+      "0x8b54e0",
+      "0x8b6200",
+      "00f8a9dba9fcdc55926ac295b63d1789ecf35b758f6bcf1359f740514c277361"
+    ],
+    "upgrade_rate": [
+      "0x8b3660",
+      "0x8b3908",
+      "69be095f07a675a66ba24058ca35f8c7f8d447ec13cf12833e3fe79f969a0039"
+    ],
+    "weapon_rate": [
+      "0x908497",
+      "0x908520",
+      "fb5a85225c33d3b50c4fba4b8c74df3cc8eb73c8abbc522af02bac8221239157"
+    ],
+    "amplify_tables": [
+      "0x485470",
+      "0x485522",
+      "e8bd1f1214c40d2822df8be1362de770effe8e705b4106c06a6f0cd7972e0f25"
+    ],
+    "amplify_options": [
+      "0x8b8693",
+      "0x8b8930",
+      "3bab56978c329ba4843f831b87f4743a5ea955450f8b4ddd2603c081fd26356e"
+    ],
+    "amplify": [
+      "0x45fdf0",
+      "0x45ff98",
+      "b18f9f3586763849c39779d4cdd5a81b47c5fc1fb07b6a4de9e43b048f859e09"
+    ],
+    "amplify_apply": [
+      "0x46bade",
+      "0x46bbed",
+      "9d010dbb38c64bdbb34cb4dfee1dc072c2ac13eb17ac6fdc230295f5e0ed912f"
+    ],
+    "bonuses": [
+      "0x45b7c0",
+      "0x45c948",
+      "87ccbc81df30dcc2f3e92ad7e7b7b85191c9ea8e9043410e28096c728c8f4f59"
+    ],
+    "stuck": [
+      "0x463902",
+      "0x463914",
+      "791708d71d2718b63c1f9c36bb23efc8dac7883e1c06fa58ceac8f329443bf76"
+    ],
+    "stuck_on_attack": [
+      "0x45f34f",
+      "0x45f383",
+      "1f0b3e8826df9f594fdbc3d8cf8e8bb2a53c4d16139d13c3d6db8dd44a086ef0"
+    ],
+    "panel": [
+      "0x4bccc0",
+      "0x4bce18",
+      "b4b82081d959a12cb709ef1c1604cfe7d45aa932752d167bf14fdb4ce3b83096"
+    ],
+    "anti_evil": [
+      "0x493700",
+      "0x493755",
+      "1784aa3e85a9398297b2a4be880152e9ea3762cb8edc0ddb75b8b095960dc2ac"
+    ],
+    "display": [
+      "0xa07d33",
+      "0xa07f60",
+      "38fecfffd231295930440f2a076324ff438fa4d2704093d0f63974bc8dc7af73"
+    ],
+    "dispatch": [
+      "0x4fd500",
+      "0x4fd5c6",
+      "e54277faf6e119bf1374da7a7ba9e26004e78c7feb7488efdbbf4eef91733f05"
+    ],
+    "element": [
+      "0x4ff120",
+      "0x4ff159",
+      "0e080244ee32e55fb6361b19ed26aaa012c2d7cd9dbfda7c291ebc16b2bce674"
+    ],
+    "rigidity": [
+      "0x46fd20",
+      "0x46fd53",
+      "8aef92268b0bff1c54bfad393157fee9b8eda79d5eecebec20d2bc4ca02f23bc"
+    ],
+    "hit": [
+      "0x4c1fef",
+      "0x4c2086",
+      "22758824bfb5bc6e19b2e3f5543566384df056bbc54a47b76244b6bf69eb0f57"
+    ]
+  },
+  "default_weapons": [
+    27900,
+    29000,
+    31300,
+    33300,
+    35000,
+    31300
+  ],
+  "scripts": {
+    "etc/upgrade.etc": "ccbbfd3989bc332887375b984b0d06158fd3cb2bb6e8f72800f5699d6f37602a",
+    "etc/amplifyupgrade.etc": "1f9c710c18be011c6aafd761cd2b4a144c86a11a97c3df041cabe2784db83dab",
+    "etc/amplifyitem.etc": "bcaf4780e8909a6c5a2deeb26cdbc0ac9d85a6ee280d4c763e0bb0388fc3e244",
+    "equipment/equipment.lst": "32303bfa816c9586fd6e037f963fa8d424f7eb60fd45e973550264cbffaa4520",
+    "equipment/character/swordman/weapon/club/club_default.equ": "51645a03d59f9ff98d7cab720cb2d094ee992bef8be0b99c3ab73b3f24d4a0f0",
+    "equipment/character/fighter/weapon/knuckle/glove_default.equ": "64c943212e3b507d00eaca962e51a790ab34c04e1fcf3a31545db5358d6695ec",
+    "equipment/character/gunner/weapon/automatic/rpt_bhand.equ": "4a969cdb881aee6217e8d0eec12e9c8ccf45d09045b7734f4f503d2467697c74",
+    "equipment/character/mage/weapon/pole/pole_apprentice.equ": "c8420e892a066fcdb48a1a3275a08947750a2a45c2a7c1c4ff5369e124ff5dc1",
+    "equipment/character/priest/weapon/cross/cross_default.equ": "23718d97e02c871d65948f264e33bec259e7cb227937174d965763ac29ae5498"
+  }
+}

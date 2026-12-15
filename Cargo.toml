@@ -1,9 +1,31 @@
 [workspace]
-members = ["crates/pvf", "crates/npk", "crates/tools", "crates/client", "crates/protocol", "crates/server", "crates/game"]
+members = ["crates/pvf", "crates/npk", "crates/tools", "crates/client", "crates/protocol", "crates/server", "crates/game", "crates/gm-api"]
 resolver = "3"
+
+# 实时窗口、音频、字体及序列化的依赖也位于实际帧路径；保留工作区调试信息，优化依赖库。
+[profile.dev.package."*"]
+opt-level = 3
 
 # 开发窗口也执行实时软件绘制；保留调试信息，优化客户端热点，避免默认启动时阻塞输入。
 [profile.dev.package.dnf-client]
+opt-level = 3
+
+# 动作、物理和碰撞同样位于实时帧内；开发入口保留调试信息并优化这些公共消费者。
+[profile.dev.package.dnf-game]
+opt-level = 3
+
+[profile.dev.package.dnf-npk]
+opt-level = 3
+
+# 背包和活动角色投影由窗口逐帧读取，共用协议对象的访问器也需要优化。
+[profile.dev.package.dnf-protocol]
+opt-level = 3
+
+# Vorbis 解码在音频线程持续运行；开发窗口也使用优化后的流解码与 Ogg 包读取。
+[profile.dev.package.lewton]
+opt-level = 3
+
+[profile.dev.package.ogg]
 opt-level = 3
 
 # 本地角色登录仍使用相同 PBKDF2 参数；优化密码学校验热点，避免开发构建耗尽握手时限。
@@ -11,6 +33,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.sha2]
+opt-level = 3
+
+# 服务端启动逐条验证整个归档，开发构建也优化解密及 EQU 解析。
+[profile.dev.package.dnf-pvf]
 opt-level = 3
 
 [workspace.package]

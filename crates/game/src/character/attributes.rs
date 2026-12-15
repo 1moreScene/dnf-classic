@@ -46,6 +46,10 @@ pub struct CharacterAttributes {
     pub flat_reduction: [f32; 2],
     pub critical_hit: [f32; 2],
     pub hit_rate: f32,
+    /// +338 与 +340 分开，前者进入 STUCK 分派，后者是面板命中率。
+    pub stuck_on_attack: f32,
+    /// 463902 在攻击资料 +108 上累加装备的 [stuck]。
+    pub equipment_stuck: f32,
     pub elemental_damage: [AttributeValue; 4],
     pub hit_stun: AttributeValue,
     pub exorcism: i32,
@@ -120,6 +124,8 @@ impl CharacterAttributes {
             flat_reduction: [0.; 2],
             critical_hit: [0.; 2],
             hit_rate: 0.,
+            stuck_on_attack: 0.,
+            equipment_stuck: 0.,
             elemental_damage: Default::default(),
             hit_stun: Default::default(),
             exorcism: 0,
@@ -238,6 +244,14 @@ impl CharacterAttributes {
             .base = base;
         Ok(())
     }
+    /// 45BD25..45C1B7 读取原倍率，按单精度常量换算，每条来源相加后写回单精度。
+    pub(crate) fn add_multiplier(&mut self, tag: &str, amount: f32, unit: f32) -> Result<()> {
+        let current = self.get(tag)?.multiplier;
+        self.set_multiplier(
+            tag,
+            (f64::from(current) + f64::from(amount) * f64::from(unit)) as f32,
+        )
+    }
     /// 原属性记录拥有独立倍率；调用者必须提供已由所属机制求出的值。
     pub fn set_multiplier(&mut self, tag: &str, multiplier: f32) -> Result<()> {
         ensure!(
@@ -261,6 +275,8 @@ impl CharacterAttributes {
         self.flat_reduction = [0.; 2];
         self.critical_hit = [0.; 2];
         self.hit_rate = 0.;
+        self.stuck_on_attack = 0.;
+        self.equipment_stuck = 0.;
         self.elemental_damage = Default::default();
         self.hit_stun = Default::default();
         self.exorcism = 0;

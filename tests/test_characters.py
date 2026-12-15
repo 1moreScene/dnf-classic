@@ -228,9 +228,9 @@ class CharacterTests(unittest.TestCase):
             CharacterTests.tearDown(self)
             raise
 
-    def start(self):
+    def start(self, *server_options):
         """监听随机空闲端口，避免接触用户已有游戏服务。"""
-        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
+        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.sqlite'),*server_options],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         ready=json.loads(self.process.stdout.readline())
         host,port=ready['listening'].rsplit(':',1)
         self.address=host,int(port)
@@ -266,7 +266,7 @@ class CharacterTests(unittest.TestCase):
         response,roster=peer.create('阿拉德鬼剑士')
         self.assertEqual(response,b'\1')
         self.assertEqual(roster[0]['name'],'阿拉德鬼剑士')
-        self.assertEqual([r[1] for r in roster[0]['appearance']],[39400,40600,41000,41800,42200,27000])
+        self.assertEqual([r[1] for r in roster[0]['appearance']],[39400,40600,41000,41800,42200,27900])
         self.assertEqual(peer.create('阿拉德鬼剑士')[0],b'\0\x12')
         peer.send(4,b'\0')
         selected=peer.receive()
@@ -305,6 +305,13 @@ class CharacterTests(unittest.TestCase):
         for i in range(16):
             self.assertEqual(peer.create(f'Hero{i:02}')[0],b'\1')
         self.assertEqual(peer.create('Seventeenth')[0],b'\0\2')
+        report,_=self.ui([dict(type='wait_server'),dict(type='pointer',x=579,y=78),
+            dict(type='mouse',down=True),dict(type='pointer',x=579,y=270),dict(type='checkpoint',name='dragged'),
+            dict(type='pointer',x=620,y=450),dict(type='checkpoint',name='bottom'),
+            dict(type='pointer',x=620,y=60),dict(type='mouse',down=False)],'roster-scroll')
+        self.assertEqual(report['checkpoints']['dragged']['flow']['scroll'],1)
+        self.assertEqual(report['checkpoints']['bottom']['flow']['scroll'],2)
+        self.assertEqual(report['flow']['scroll'],0)
         peer.send(6,b'\3'+wire_string('Hero03'))
         self.assertEqual(peer.receive(),(1,6,b'\1'))
         self.assertEqual(len(peer.read_roster()),15)
@@ -411,8 +418,58 @@ class CharacterTests(unittest.TestCase):
         self.assertGreater(len(frames),1)
         reconnect,_=self.ui([dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server')],'selected')
         self.assertEqual(reconnect['flow']['character_session'][0],1)
-        final,_=self.ui([dict(type='wait_server'),click('delete-character'),dict(type='text',text='鬼剑士测试'),dict(type='key',key='Enter'),dict(type='wait_server')],'deleted')
+        final,_=self.ui([dict(type='wait_server'),click('delete-character'),dict(type='text',text='立即删除'),dict(type='key',key='Enter'),dict(type='wait_server')],'deleted')
         self.assertEqual(final['flow']['characters'],[])
+        self.assertEqual(final['flow']['modal'],dict(type='notice',message='删除角色成功'))
+
+    def test_delete_confirmation_cancel_and_bound_character(self):
+        """错误确认词、预编辑、取消和关闭不能删除，确认只删除弹窗绑定的角色。"""
+        self.peer().create('保留角色')
+        self.peer().create('删除目标')
+        click=lambda name:dict(type='click',control=name)
+        checkpoint=lambda name:dict(type='checkpoint',name=name)
+        report,_=self.ui([dict(type='wait_server'),click('character-1'),click('delete-character'),
+            checkpoint('opened'),dict(type='commit',text='删除目标'),dict(type='key',key='Enter'),
+            click('dialog-ok'),checkpoint('wrong'),click('delete-confirmation'),dict(type='key',key='SelectAll'),
+            dict(type='key',key='Backspace'),dict(type='preedit',text='立即删除',cursor=[12,12]),
+            checkpoint('composing'),dict(type='commit',text='立即删除'),checkpoint('ready'),
+            click('dialog-cancel'),checkpoint('cancelled'),click('delete-character'),click('dialog-close'),
+            checkpoint('closed'),click('delete-character'),dict(type='text',text='立即删除'),
+            click('dialog-ok'),dict(type='wait_server')],'delete-flow')
+        states=report['checkpoints']
+        for name in ['opened','wrong','composing','ready']:
+            self.assertEqual(states[name]['flow']['modal']['type'],'delete',name)
+            self.assertEqual(len(states[name]['flow']['characters']),2,name)
+        for name,disabled in [('opened',True),('wrong',True),('composing',True),('ready',False)]:
+            check=states[name]
+            self.assertEqual(check['ui']['states'][check['control_names'].index('dialog-ok')]['disabled'],disabled,name)
+        for name in ['cancelled','closed']:
+            self.assertIsNone(states[name]['flow']['modal'])
+            self.assertEqual(len(states[name]['flow']['characters']),2)
+        opened=states['opened']
+        self.assertEqual(opened['flow']['modal']['name'],'删除目标')
+        editor=opened['ui']['states'][opened['control_names'].index('delete-confirmation')]['editor']
+        self.assertEqual(editor['max_units'],10)
+        self.assertEqual(editor['pixel_limit'],124)
+        self.assertEqual(editor['text'],'')
+        self.assertEqual([row['name'] for row in report['flow']['characters']],['保留角色'])
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT name FROM characters').fetchall(),[('保留角色',)])
+
+    def test_delete_in_use_keeps_roster_and_shows_native_notice(self):
+        """服务端拒绝正在使用的角色时，原 690 号提示显示且名单与存档保持完整。"""
+        owner=self.peer()
+        owner.create('使用中的角色')
+        owner.send(4,b'\0')
+        self.assertEqual(owner.receive()[2][0],1)
+        owner.read_player_sync()
+        report,_=self.ui([dict(type='wait_server'),dict(type='click',control='delete-character'),
+            dict(type='text',text='立即删除'),dict(type='key',key='Enter'),dict(type='wait_server')],'delete-denied')
+        self.assertFalse(report['flow']['pending'])
+        self.assertEqual([row['name'] for row in report['flow']['characters']],['使用中的角色'])
+        self.assertEqual(report['flow']['modal'],dict(type='notice',message='无法删除正在使用中的角色'))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT name FROM characters').fetchall(),[('使用中的角色',)])
 
 
 class CharacterPixels(unittest.TestCase):
@@ -440,6 +497,43 @@ class CharacterPixels(unittest.TestCase):
             self.assertEqual(region(actual,rect),region(expected,rect),rect)
         for job in [1,2,3,4,5]:
             self.assertFalse(report['ui']['states'][report['control_names'].index(f'job-{job}')]['disabled'])
+
+    def test_description_wheel_and_continuous_drag(self):
+        """在真实页面跨多次重绘拖动、越界往返，检查滚轮范围与模态隔离。"""
+        checkpoint=lambda name:dict(type='checkpoint',name=name)
+        pointer=lambda x,y:dict(type='pointer',x=x,y=y)
+        commands=[checkpoint('initial'),pointer(400,230),dict(type='wheel',lines=-2),checkpoint('wheel'),
+            pointer(100,100),dict(type='wheel',lines=-2),checkpoint('outside'),
+            pointer(400,230),dict(type='wheel',lines=100),pointer(579,211),dict(type='mouse',down=True),
+            pointer(579,232),checkpoint('drag1'),pointer(579,268),checkpoint('drag2'),
+            pointer(620,400),checkpoint('bottom'),pointer(620,180),checkpoint('top'),
+            dict(type='mouse',down=False),pointer(579,290),checkpoint('released'),
+            dict(type='click',control='confirm-job'),pointer(400,230),dict(type='wheel',lines=-3),
+            checkpoint('modal'),dict(type='click',control='dialog-cancel'),
+            pointer(400,230),dict(type='wheel',lines=-3),checkpoint('resumed'),
+            dict(type='click',control='job-1'),checkpoint('job-changed')]
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'input.json'
+            source.write_text(json.dumps(commands),encoding='utf-8')
+            result=subprocess.run([str(CLIENT),'--characters','--offline','--character-page','create',
+                '--events',str(source),'--inspect'],cwd=ROOT,capture_output=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+        states=json.loads(result.stdout)['checkpoints']
+        positions={name:check['flow']['description_scroll'] for name,check in states.items()}
+        self.assertEqual(positions['wheel'],2)
+        self.assertEqual(positions['outside'],2)
+        self.assertGreater(positions['drag1'],0)
+        self.assertGreater(positions['drag2'],positions['drag1'])
+        initial=states['initial']
+        maximum=initial['ui']['states'][initial['control_names'].index('description-scroll')]['range_max']
+        self.assertEqual(positions['bottom'],maximum)
+        for name in ['top','released','modal','job-changed']:
+            self.assertEqual(positions[name],0,name)
+        self.assertEqual(positions['resumed'],3)
+        before=[s['text'] for n,s in zip(initial['control_names'],initial['ui']['states']) if n.startswith('description-') and s['text'] is not None]
+        after=states['wheel']
+        after=[s['text'] for n,s in zip(after['control_names'],after['ui']['states']) if n.startswith('description-') and s['text'] is not None]
+        self.assertEqual(before[2:],after[:-2])
 
     def test_selection_effects_and_empty_slots(self):
         """逐像素核对空角色面板、八个光圈和六秒周期内四个时刻的原始光效。"""

@@ -1,0 +1,14 @@
+.header-actions { display: flex; gap: 10px; }
+.dialog-mask { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: #20282055; padding: 18px; }
+.dialog-panel { width: min(450px, 100%); max-height: calc(100dvh - 36px); overflow-y: auto; border: 1px solid var(--line); border-radius: 9px; background: #fff; padding: 26px; box-shadow: 0 12px 40px #0002; }
+.dialog-panel h2 { margin-bottom: 24px; }
+.connection-panel input { display: block; width: 100%; margin-top: 9px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.connection-panel .dialog-actions { margin-top: 22px; }
+.grant-target { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.chosen-item { display: flex; align-items: center; gap: 12px; }
+.chosen-item small { display: block; margin-top: 6px; font-weight: 400; }
+.chosen-item .item-icon { flex-shrink: 0; }
+.item-filters { margin-left: auto; display: flex; gap: 10px; min-width: 0; }
+.item-filters input { width: 210px; }
+.item-filters select { max-width: 200px; }

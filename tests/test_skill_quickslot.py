@@ -301,6 +301,10 @@ class SkillSlots(unittest.TestCase):
         peer.roster()
         peer.create('快捷验证')
         peer.close()
+        # 默认 27900 的子类 2 读取 CHR 物理冷却单精度倍率 1.05，按原 x87 路径截断。
+        import struct
+        duration = int(2000 * struct.unpack('<f', struct.pack('<f', 1.05))[0])
+        remaining_at_swap = duration - 598
 
         def check(name):
             """截图和状态来自同一离屏帧。"""
@@ -316,7 +320,7 @@ class SkillSlots(unittest.TestCase):
                    key('KeyQ', True), dict(type='tick', milliseconds=598), check('used')]
         events += drag((389, 416), (390, 451))
         events += [check('swapped'), key('KeyQ', False), key('KeyA', True), check('retry'),
-                   dict(type='tick', milliseconds=1402), check('flash'),
+                   dict(type='tick', milliseconds=remaining_at_swap), check('flash'),
                    dict(type='tick', milliseconds=449), check('last'),
                    dict(type='tick', milliseconds=1), check('ready'), key('KeyA', False),
                    key('KeyA', True), check('again')]
@@ -353,12 +357,12 @@ class SkillSlots(unittest.TestCase):
         native = QuickSlotMachine()
         destination = ROOT/'artifacts/quickslot'
         destination.mkdir(parents=True, exist_ok=True)
-        for name, remaining in [('used', 1402), ('swapped', 1402), ('retry', 1402),
-                                ('flash', 0), ('last', -449), ('ready', -450), ('again', 2000)]:
+        for name, remaining in [('used', remaining_at_swap), ('swapped', remaining_at_swap), ('retry', remaining_at_swap),
+                                ('flash', 0), ('last', -449), ('ready', -450), ('again', duration)]:
             slot = states[name]['game_ui']['hud']['skill_slots'][6 if name == 'used' else 0]
             icon = slot['icon']
-            self.assertEqual((icon['duration_ms'], icon['remaining_ms']), (2000, remaining), name)
-            mask, alpha, flash = native.cooldown(2000, remaining)
+            self.assertEqual((icon['duration_ms'], icon['remaining_ms']), (duration, remaining), name)
+            mask, alpha, flash = native.cooldown(duration, remaining)
             x, y = (378, 405) if name == 'used' else (378, 441)
 
             def composite(background):
@@ -394,6 +398,14 @@ class SkillSlots(unittest.TestCase):
 
 class ShortcutKeys(unittest.TestCase):
     """确认原输入判定和各职业动作入口。"""
+    def test_level_groups(self):
+        """执行原图组初始化和取值分支，覆盖加级优先级、指定等级与禁用。"""
+        native = QuickSlotMachine()
+        for args, expected in [((1, 1), (60, 1)), ((3, 2), (60, 2)),
+                               ((1, 1, True), (71, 1)), ((1, 2, True), (107, 2)),
+                               ((1, 2, False, True), (83, 2)), ((1, 2, False, False, 3), (60, 3))]:
+            self.assertEqual(native.level_label(*args), expected)
+
     def test_repacked_icons(self):
         """用独立目录读取器按文件名对照原始 IMG 的正文，包括只有一个条目的公共技能包。"""
         source = load_sources()['client']

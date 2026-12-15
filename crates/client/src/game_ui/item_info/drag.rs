@@ -1,0 +1,310 @@
+//! 94F3A0 的物品捕获和释放。沿用说明窗登记的可见格，包含没有按钮的空格。
+use super::{ItemHover, SIZE, Slot};
+use crate::{
+    input::contains,
+    scene::{ControlId, EventKind, Scene},
+};
+use serde::Serialize;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize)]
+pub struct ItemAddress {
+    pub space: u8,
+    pub slot: u16,
+    pub id: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Route {
+    owner: usize,
+    grid: u8,
+    equipment: Option<(u8, [i32; 4])>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Capture {
+    owner: usize,
+    source: ItemAddress,
+    icon_control: Option<usize>,
+    equip_slot: Option<u16>,
+}
+
+impl ItemHover {
+    /// 空落点仍有坐标，编号按 488560 写零。
+    pub(crate) fn address(&self) -> ItemAddress {
+        ItemAddress {
+            space: self.space,
+            slot: self.slot,
+            id: self.item.as_ref().map_or(0, |i| i.id),
+        }
+    }
+}
+
+impl Slot {
+    /// 跟随父窗口移动，不缓存屏幕绝对坐标。
+    pub(super) fn position(&self, scene: &Scene) -> [i32; 2] {
+        let [x, y] = scene.states[self.owner].position;
+        [x + self.offset[0], y + self.offset[1]]
+    }
+
+    /// 仅为实际命中的格子复制物品详情。
+    pub(super) fn current(&self, scene: &Scene) -> ItemHover {
+        ItemHover {
+            position: self.position(scene),
+            ..self.hit.clone()
+        }
+    }
+}
+
+impl Scene {
+    /// 各容器只登记空间与相对穿戴区。没有装备区的页只能同栏换位。
+    pub(in crate::game_ui) fn item_route(
+        &mut self,
+        owner: ControlId,
+        grid: u8,
+        equipment: Option<(u8, [i32; 4])>,
+        catalog: &dnf_pvf::equipment::Catalog,
+    ) {
+        if equipment.is_some() {
+            for slot in self.items.slots.iter_mut().filter(|s| s.owner == owner.0) {
+                slot.equip_slot = slot
+                    .hit
+                    .item
+                    .as_ref()
+                    .and_then(|i| catalog.0.get(&i.id))
+                    .map(|e| e.slot.into());
+            }
+        }
+        self.items.routes.push(Route {
+            owner: owner.0,
+            grid,
+            equipment,
+        });
+    }
+
+    /// 94F3A0 只接受可见非空格。用窗口本体捕获，滚动后仍保留真实源槽。
+    pub(crate) fn pick_item(&mut self, control: usize) -> bool {
+        let Some(hit) = self.hovered_item() else {
+            return false;
+        };
+        let Some(slot) = self
+            .items
+            .slots
+            .iter()
+            .find(|s| s.hit.address() == hit.address() && s.hit.after == hit.after)
+        else {
+            return false;
+        };
+        let owner = slot.owner;
+        if control != hit.after
+            && self
+                .control_window(control)
+                .map(|i| self.control_windows[i].first)
+                != Some(owner)
+        {
+            return false;
+        }
+        let Some(route) = self.items.routes.iter().find(|r| r.owner == owner) else {
+            return false;
+        };
+        let source = hit.address();
+        if source.id == 0
+            || (source.space != route.grid
+                && route.equipment.is_none_or(|(s, _)| s != source.space))
+        {
+            return false;
+        }
+        let equip_slot = self
+            .items
+            .slots
+            .iter()
+            .find(|s| s.owner == owner && s.hit.address() == source)
+            .and_then(|s| s.equip_slot);
+        self.items.capture = Some(Capture {
+            owner,
+            source,
+            icon_control: Some(hit.after),
+            equip_slot,
+        });
+        self.pressed = Some((owner, 0));
+        self.emit(owner, EventKind::ItemPicked(source));
+        self.audio.play("ITEM_PICK");
+        true
+    }
+
+    /// 968480 的整个矩形按物品部位选中穿戴格。9686A0 的释放范围向外扩两像素，重叠时取前格。
+    pub(super) fn item_target(&self, release: bool) -> Option<ItemHover> {
+        let Capture {
+            owner, equip_slot, ..
+        } = self.items.capture?;
+        let p = self.pointer?;
+        if self.pressed != Some((owner, 0))
+            || owner < self.modal_start
+            || !self.window_focused
+            || self.open_combo.is_some()
+            || !self.states[owner].alive
+            || !self.states[owner].visible
+        {
+            return None;
+        }
+        // 953540 将释放交给当前鼠标下的窗口，允许快捷栏与物品栏共享空间零。
+        for route in self.items.routes.iter().rev() {
+            let target_owner = route.owner;
+            if target_owner < self.modal_start
+                || !self.states[target_owner].visible
+                || !self.states[target_owner].alive
+                || !self.window_allows_hover(target_owner, p)
+            {
+                continue;
+            }
+            let mut slots = self.items.slots.iter().filter(|s| s.owner == target_owner);
+            if let Some((space, [dx, dy, w, h])) = route.equipment {
+                let [x, y] = self
+                    .control_window(target_owner)
+                    .map(|i| {
+                        let [x, y, ..] = self.control_windows[i].rect;
+                        [x, y]
+                    })
+                    .unwrap_or(self.states[target_owner].position);
+                if contains([x + dx, y + dy, w, h], p) {
+                    let target = equip_slot?;
+                    return slots
+                        .find(|s| s.hit.space == space && s.hit.slot == target)
+                        .map(|s| s.current(self));
+                }
+            }
+            let pad = if release { 2 } else { 0 };
+            if let Some(hit) = slots
+                .filter(|s| {
+                    s.hit.space == route.grid
+                        || route.equipment.is_some_and(|(space, _)| {
+                            s.hit.space == space && equip_slot == Some(s.hit.slot)
+                        })
+                })
+                .find_map(|s| {
+                    let [x, y] = s.position(self);
+                    let pad = if s.hit.space == route.grid { pad } else { 0 };
+                    contains([x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2], p)
+                        .then(|| s.current(self))
+                })
+            {
+                return Some(hit);
+            }
+        }
+        None
+    }
+
+    /// 只发送一次释放事件。徽章等原地单击仍交给已有的选择和确认流程。
+    pub(crate) fn release_item(&mut self) -> bool {
+        let Some(capture) = self.items.capture else {
+            return false;
+        };
+        let target = self
+            .item_target(true)
+            .filter(|h| h.address() != capture.source);
+        let click = self
+            .item_target(false)
+            .filter(|h| h.address() == capture.source);
+        self.cancel_item_drag();
+        if let Some(target) = target {
+            self.emit(
+                capture.owner,
+                EventKind::ItemDropped {
+                    source: capture.source,
+                    destination: target.address(),
+                },
+            );
+        } else if let Some(hit) = click
+            && self.hit().is_some_and(|(i, _)| i == hit.after)
+        {
+            self.emit(hit.after, EventKind::Clicked);
+        }
+        true
+    }
+
+    /// 483C46 至 483C6E 只隐藏被拾取实例的图标，保留格子命中与同编号的其他物品。
+    pub(crate) fn dragging_icon(&self, index: usize) -> bool {
+        self.items
+            .capture
+            .is_some_and(|c| c.icon_control == Some(index))
+    }
+
+    /// A6C1A3 在捕获期间读取图标，和技能共用画布中心。
+    pub(crate) fn dragged_item(&self) -> Option<u32> {
+        self.items.capture.map(|c| c.source.id)
+    }
+
+    /// 切换地图、失焦或弹窗接管时丢弃捕获，不合成一次点击。
+    pub(crate) fn cancel_item_drag(&mut self) {
+        if self.items.capture.take().is_some() {
+            self.pressed = None;
+        }
+    }
+
+    /// 上层先按窗口代际重映射按下控件。被遮挡、换页或可见源物品变化后终止。
+    pub(crate) fn inherit_item_drag(&mut self, previous: &Self) {
+        let Some(mut c) = previous.items.capture else {
+            return;
+        };
+        let Some((owner, _)) = self.pressed else {
+            return;
+        };
+        let source = self.items.slots.iter().find(|s| {
+            s.owner == owner && s.hit.space == c.source.space && s.hit.slot == c.source.slot
+        });
+        if self.path != previous.path
+            || !self.items.routes.iter().any(|r| {
+                r.owner == owner
+                    && (r.grid == c.source.space
+                        || r.equipment
+                            .is_some_and(|(space, _)| space == c.source.space))
+            })
+            || source.is_some_and(|s| s.hit.address() != c.source)
+        {
+            self.pressed = None;
+            return;
+        }
+        c.owner = owner;
+        c.icon_control = source.map(|s| s.hit.after);
+        self.items.capture = Some(c);
+    }
+
+    /// 快捷物品格没有 CNWindow，重建后按同名父控件和同一来源续接捕获。
+    pub(crate) fn item_drag_owner(&self, previous: &Self, owner: usize) -> Option<usize> {
+        if previous.control_window(owner).is_some()
+            || self.path != previous.path
+            || !self.window_focused
+            || self.modal_start != 0
+            || previous.items.capture.is_none()
+        {
+            return None;
+        }
+        self.items
+            .routes
+            .iter()
+            .find(|route| {
+                self.document.controls[route.owner].name == previous.document.controls[owner].name
+            })
+            .map(|route| route.owner)
+    }
+
+    /// 空格也登记公共命中，穿戴装扮按钮保留已有镶嵌及右键入口。
+    pub(crate) fn item_slot_hits(&mut self, index: usize) {
+        let hits = self
+            .items
+            .slots
+            .iter()
+            .filter(|s| {
+                s.hit.after == index
+                    && s.hit.context != 2
+                    && self.items.routes.iter().any(|r| r.owner == s.owner)
+            })
+            .map(|s| {
+                let [x, y] = s.position(self);
+                [x, y, SIZE, SIZE]
+            })
+            .collect::<Vec<_>>();
+        for rect in hits {
+            self.add_hit(index, 0, rect, crate::scene::Action::ItemSlot);
+        }
+    }
+}

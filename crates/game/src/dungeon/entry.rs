@@ -19,24 +19,10 @@ pub struct LoadingValues {
 }
 
 impl LoadingValues {
-    /// 936050 的前三个货币槽、936560 的技能表。当前只开放未装入其他物品的初始角色资料。
+    /// 936050 与物品移动共用装备和背包值，936560 独立遍历技能表。
     pub fn from_player(data: &PlayerData) -> Result<Self> {
-        let details = data.local_details().context("missing player details")?;
         ensure!(!data.stats_outdated, "character stats not synchronized");
-        ensure!(
-            !details.equipment.iter().any(|e| (9..19).contains(&e.slot))
-                && data
-                    .inventory
-                    .spaces
-                    .get(&0)
-                    .is_some_and(|items| items.range(3..232).next().is_none()),
-            "equipment or item valuation unavailable"
-        );
-        let mut inventory = 0u32;
-        for slot in 0..3 {
-            inventory =
-                inventory.wrapping_add(data.inventory.currency(slot).context("missing currency")?);
-        }
+        let inventory = data.inventory_value()?;
         // 936596…9365BA 把同一槽号交给 56AB50 和 92AF10，技能编号和等级取自槽内对象。
         let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
         info.validate()?;
@@ -58,9 +44,9 @@ impl LoadingValues {
     }
 
     /// 本服务端只比对当前角色快照与两项的共同掩码，不把该值视为身份凭据。
-    pub fn matches(self, request: &FinishLoading) -> bool {
+    pub fn mask(self, request: &FinishLoading) -> Option<u32> {
         let mask = request.values[0] ^ self.inventory;
-        mask <= 0x7fff && request.values[1] ^ self.skills == mask
+        (mask <= 0x7fff && request.values[1] ^ self.skills == mask).then_some(mask)
     }
 }
 

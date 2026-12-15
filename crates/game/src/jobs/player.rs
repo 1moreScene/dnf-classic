@@ -184,6 +184,9 @@ impl UpperSlashEnvironment for EffectEnvironment<'_> {
 }
 
 pub struct PlayerCharacter {
+    /// 上一份完整属性的最终上限。成长通知的临时数值不覆盖它。
+    session_maxima: Option<(i32, i32)>,
+    pub avatar_effect: crate::character::avatar_effect::AvatarEffect,
     pub runtime: CharacterRuntime,
     pub usage: SkillUseState,
     pub skill_environment: PlayerSkillEnvironment,
@@ -352,6 +355,15 @@ impl PlayerCharacter {
     }
     /// 职业只提供对应技能目录，正式资料与初装复用公共命令绑定和可用性刷新。
     pub fn install_skills(&mut self, archive: &Archive, skills: &[[u8; 2]]) -> Result<()> {
+        self.install_skills_with_equipment(archive, skills, &[])
+    }
+    /// USERINFO 与 SKILL_INFO 都先更新学习表，再以当前穿戴和临时来源重算。
+    pub fn install_skills_with_equipment(
+        &mut self,
+        archive: &Archive,
+        skills: &[[u8; 2]],
+        equipment: &[crate::character::character_entry::SkillLevelAdjustment],
+    ) -> Result<()> {
         let missing: BTreeSet<_> = skills
             .iter()
             .map(|v| i32::from(v[0]))
@@ -389,6 +401,12 @@ impl PlayerCharacter {
             }
             return Err(error);
         }
+        self.runtime.skills.recalculate_levels(
+            self.skill_environment.job,
+            &self.skill_environment.skill_maximum_levels,
+            equipment,
+            &self.runtime.character.temporary_skill_levels,
+        );
         self.profession.refresh(&mut self.runtime)
     }
     /// 用全职业共用属性所有者读取 CHR 初始段；等级成长和装备追加不在此入口套算。
@@ -411,6 +429,69 @@ impl PlayerCharacter {
     ) -> Result<Self> {
         Self::load_job(archive, 0, position, weapon_kind, now_ms, level, grow_type)
     }
+    /// 同一次武器子类选择同时更新声音、命中资料、技能消耗和冷却倍率。
+    fn install_weapon_tables(
+        runtime: &mut CharacterRuntime,
+        document: &Document,
+        weapon_kind: usize,
+    ) -> Result<[f32; 4]> {
+        runtime.resources.weapon_wav = document
+            .weapon_wav
+            .get(weapon_kind)
+            .context("weapon sound table missing")?
+            .iter()
+            .map(|value| match value {
+                dnf_pvf::character::TextValue::Literal { text } => Ok(text.clone()),
+                _ => anyhow::bail!("unresolved character weapon sound"),
+            })
+            .collect::<Result<_>>()?;
+        runtime.resources.character_hit_info = Some(
+            crate::combat::hit_reaction::CharacterHitInfo::from_declaration(
+                document
+                    .weapon_hit_info
+                    .as_ref()
+                    .and_then(|values| values.get(weapon_kind))
+                    .context("weapon hit information missing")?,
+            )?,
+        );
+        let weapon_multipliers = document
+            .weapon_skill_info
+            .as_ref()
+            .context("weapon skill table missing")?
+            .get(weapon_kind)
+            .context("weapon type outside CHR table")?
+            .parameters
+            .map(|value| value as f32);
+        Ok(weapon_multipliers)
+    }
+
+    /// 详情重发时仅在子类发生变化后切换，保留 HP、MP、技能冷却及已发射对象。
+    pub fn change_weapon(
+        &mut self,
+        archive: &Archive,
+        document: &Document,
+        kind: usize,
+    ) -> Result<()> {
+        if self.weapon_kind == kind {
+            return Ok(());
+        }
+        let gunner = match &self.profession {
+            Profession::Basic(job) if job.gunner() => {
+                Some(super::gunner::Gunner::load(archive, *job, kind)?)
+            }
+            _ => None,
+        };
+        self.avatar_effect.restore_sound(&mut self.runtime);
+        self.skill_environment.weapon_multipliers =
+            Self::install_weapon_tables(&mut self.runtime, document, kind)?;
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.job.input_state.weapon_kind = kind.try_into()?;
+        }
+        self.gunner = gunner;
+        self.weapon_kind = kind;
+        Ok(())
+    }
+
     /// 角色列表、正式会话、动作和打击验证统一按职业编号装载。
     pub fn load_job(
         archive: &Archive,
@@ -514,26 +595,8 @@ impl PlayerCharacter {
         runtime.resources.death_sound = table.death.to_owned();
         runtime.action.attack_sound = table.sounds.attack.into();
         runtime.resources.sounds = table.sounds;
-        runtime.resources.weapon_wav = document
-            .weapon_wav
-            .get(weapon_kind)
-            .context("weapon sound table missing")?
-            .iter()
-            .map(|value| match value {
-                dnf_pvf::character::TextValue::Literal { text } => Ok(text.clone()),
-                _ => anyhow::bail!("unresolved character weapon sound"),
-            })
-            .collect::<Result<_>>()?;
+        let weapon_multipliers = Self::install_weapon_tables(&mut runtime, &document, weapon_kind)?;
         runtime.refresh_base_attributes()?;
-        runtime.resources.character_hit_info = Some(
-            crate::combat::hit_reaction::CharacterHitInfo::from_declaration(
-                document
-                    .weapon_hit_info
-                    .as_ref()
-                    .and_then(|values| values.get(weapon_kind))
-                    .context("weapon hit information missing")?,
-            )?,
-        );
         let upper_attack = match &profession {
             Profession::Swordman(_) => runtime
                 .resources
@@ -570,7 +633,7 @@ impl PlayerCharacter {
             let maximum = maximum_level(&source)?;
             maximums.insert(index, maximum);
             let mut skill = CNRDSkill::new(index, data);
-            skill.level = learned.get(&index).copied().unwrap_or(0);
+            skill.set_learned_level(learned.get(&index).copied().unwrap_or(0));
             if skill.level > 0 {
                 skill.command_bindings = SkillCommandBindings::from_document(
                     &source,
@@ -605,14 +668,6 @@ impl PlayerCharacter {
             runtime.skill_input.entries[slot as usize] = Some(entry.skill);
         }
         let maximum_mp = value("[mp max]")?;
-        let weapon_multipliers = document
-            .weapon_skill_info
-            .as_ref()
-            .context("weapon skill table missing")?
-            .get(weapon_kind)
-            .context("weapon type outside CHR table")?
-            .parameters
-            .map(|value| value as f32);
         let modifier = SkillModifierChain {
             job: id.into(),
             mode: 3,
@@ -687,6 +742,8 @@ impl PlayerCharacter {
         }
         profession.refresh(&mut runtime)?;
         Ok(Self {
+            session_maxima: None,
+            avatar_effect: Default::default(),
             missile,
             smasher,
             objects: Default::default(),
@@ -750,6 +807,38 @@ impl PlayerCharacter {
         }
         Ok(())
     }
+    /// 完整属性生效的统一入口。先更新公共消费者，再按最终上限变化刷新当前值。
+    pub fn on_attributes_changed(&mut self, in_dungeon: bool, level_up: bool) -> Result<()> {
+        self.refresh_attributes()?;
+        let hp = self.runtime.attributes.integer("[hp max]")?;
+        let mp = self.skill_environment.maximum_mp;
+        let Some((old_hp, old_mp)) = self.session_maxima.replace((hp, mp)) else {
+            // 首份完整属性由入场初始化当前值。
+            return Ok(());
+        };
+        if !self.runtime.controlling || self.runtime.hp.dead {
+            return Ok(());
+        }
+        if in_dungeon {
+            // 423ECC 只对升级发起即时请求，普通战斗属性重算不能治疗或额外发包。
+            if level_up {
+                self.skill_environment.controlling = self.runtime.controlling;
+                self.runtime.request_hp(hp, true)?;
+                self.usage
+                    .mp
+                    .request(mp, true, &mut self.skill_environment)?;
+            }
+            return Ok(());
+        }
+        // 城镇 4DE6AE 依次直接写入 MP 和 HP。体力 100 时取最终上限，重复详情不补给。
+        if level_up || mp != old_mp {
+            self.usage.mp.assign(mp, true, &mut self.skill_environment);
+        }
+        if level_up || hp != old_hp {
+            self.runtime.assign_hp(hp, true);
+        }
+        Ok(())
+    }
     /// 重装所属 CHR 的真实初始属性；不重建角色或回满当前 HP/MP。
     pub fn reload_initial_attributes(&mut self, archive: &Archive) -> Result<()> {
         self.runtime.reload_initial_attributes(archive)?;
@@ -762,8 +851,16 @@ impl PlayerCharacter {
         level: i8,
         grow_type: u8,
     ) -> Result<()> {
-        self.runtime
-            .recalculate_attributes(archive, level, grow_type)?;
+        let attributes = self.runtime.growth_attributes(archive, level, grow_type)?;
+        self.apply_growth_attributes(attributes)
+    }
+    /// 身份和进度的临时成长值只刷新公共消费者，最终上限变化等完整属性到达后判定。
+    pub fn apply_growth_attributes(
+        &mut self,
+        attributes: crate::character::attributes::CharacterAttributes,
+    ) -> Result<()> {
+        self.runtime.level = attributes.level;
+        self.runtime.attributes = attributes;
         self.refresh_attributes()?;
         self.profession.refresh(&mut self.runtime)
     }
@@ -772,6 +869,8 @@ impl PlayerCharacter {
         use crate::character::{
             movement::MovementDirection, runtime_resources::ActionOutput, state::DamagePhase,
         };
+        self.avatar_effect
+            .advance(&mut self.runtime, &mut self.particles)?;
         self.effects
             .body
             .advance(&mut self.runtime, &mut self.particles)?;

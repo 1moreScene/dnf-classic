@@ -23,6 +23,7 @@ struct Queued {
 
 #[derive(Default)]
 struct Pending {
+    experience: Option<crate::experience::Request>,
     frames: VecDeque<Queued>,
     bytes: usize,
     overflow: bool,
@@ -32,6 +33,19 @@ struct Pending {
 pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
+    /// 本地请求与当前连接队列同寿命。退回选角后旧队列销毁，等待者收到断开。
+    pub(super) fn request_experience(&self, request: crate::experience::Request) -> Result<()> {
+        let mut pending = self
+            .0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("频道队列不可用"))?;
+        ensure!(
+            !pending.overflow && pending.experience.is_none(),
+            "频道队列忙"
+        );
+        pending.experience = Some(request);
+        Ok(())
+    }
     /// 频道通知不绑定当前视野，换区时保留组队、身份及选图消息。
     pub(super) fn queue(&self, frame: &Frame) -> bool {
         self.enqueue(frame, false)
@@ -83,35 +97,53 @@ impl Outbox {
     }
 
     /// 一次取走同一片区域已提交的全部通知，写 TLS 前释放队列锁。
-    fn flush(&self, stream: &mut tls::Channel) -> io::Result<()> {
-        let batch = {
-            let mut pending = self
-                .0
-                .lock()
-                .map_err(|_| io::Error::other("town queue poisoned"))?;
-            if pending.overflow {
-                return Err(io::Error::other("town notification queue overflow"));
+    fn flush(
+        &self,
+        stream: &mut tls::Channel,
+        award: &mut dyn FnMut(Option<crate::experience::Request>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        loop {
+            let (batch, request) = {
+                let mut pending = self
+                    .0
+                    .lock()
+                    .map_err(|_| io::Error::other("town queue poisoned"))?;
+                if pending.overflow {
+                    return Err(io::Error::other("town notification queue overflow"));
+                }
+                pending.bytes = 0;
+                (
+                    std::mem::take(&mut pending.frames),
+                    pending.experience.take(),
+                )
+            };
+            for item in batch {
+                wire::write_server(stream, &item.frame).map_err(io::Error::other)?;
             }
-            pending.bytes = 0;
-            std::mem::take(&mut pending.frames)
-        };
-        for item in batch {
-            wire::write_server(stream, &item.frame).map_err(io::Error::other)?;
+            let Some(request) = request else {
+                return Ok(());
+            };
+            award(Some(request))?;
         }
-        Ok(())
     }
 
     /// 公共区域空闲时也要送达通知。重试发生在单次 read 内，read_exact 已收到的半帧不会丢失。
-    pub fn read_command(&self, stream: &mut tls::Channel) -> Result<(Frame, u16)> {
+    pub fn read_command(
+        &self,
+        stream: &mut tls::Channel,
+        mut award: impl FnMut(Option<crate::experience::Request>) -> io::Result<()>,
+    ) -> Result<(Frame, u16)> {
         let mut reader = TownReader {
             stream,
             outbox: self,
+            award: &mut award,
         };
         wire::read_command(&mut reader)
     }
 }
 
 struct TownReader<'a> {
+    award: &'a mut dyn FnMut(Option<crate::experience::Request>) -> io::Result<()>,
     stream: &'a mut tls::Channel,
     outbox: &'a Outbox,
 }
@@ -121,7 +153,8 @@ impl Read for TownReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let start = Instant::now();
         loop {
-            self.outbox.flush(self.stream)?;
+            (self.award)(None)?;
+            self.outbox.flush(self.stream, self.award)?;
             match self.stream.read(buf) {
                 Err(e)
                     if matches!(
@@ -184,7 +217,7 @@ impl TownPresence {
         })
     }
 
-    /// SendToArea 包含本人。私人房间没有共享成员，调用者另行处理本人回显。
+    /// 同区广播包含发起者。
     pub(super) fn send_to_area(&self, actor: u16, frame: &Frame) {
         if let Some(sender) = self.members.get(&actor) {
             sender.outbox.queue_area(frame);
@@ -292,14 +325,10 @@ impl TownPresence {
         Ok(())
     }
 
-    /// 复用本人的成长快照，同时更新当前观察者和随后入场者看到的等级。
+    /// 随后进入街道的玩家也要看到新身份。实时投递由频道名册统一处理。
     pub fn update_identity(&mut self, actor_id: u16, identity: &Frame) {
         if let Some(member) = self.members.get_mut(&actor_id) {
             member.identity.clone_from(identity);
-            let state = member.state.clone();
-            for peer in self.peers(&state) {
-                peer.outbox.queue_area(identity);
-            }
         }
     }
 }

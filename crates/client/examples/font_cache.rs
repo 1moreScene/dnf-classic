@@ -17,6 +17,9 @@ fn main() -> Result<()> {
         (128, false),
         (255, false),
         (128, true),
+        (255, true),
+        (255, false),
+        (255, true),
     ]
     .into_iter()
     .enumerate()

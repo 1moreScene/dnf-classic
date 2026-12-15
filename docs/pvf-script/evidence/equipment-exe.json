@@ -1,0 +1,2685 @@
+{
+  "actor_methods": {
+    "0xdf087c": {
+      "0x36c": "0x4bff90",
+      "0x43c": "0x4e8500",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x4f0e10",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    },
+    "0xdf1044": {
+      "0x36c": "0x4cf6d0",
+      "0x43c": "0x4e8500",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x4f0e10",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    },
+    "0xdf1844": {
+      "0x36c": "0x4cf6d0",
+      "0x43c": "0x4e8500",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x792700",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    },
+    "0xdf2044": {
+      "0x36c": "0x4cf6d0",
+      "0x43c": "0x4e8500",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x4f0e10",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    },
+    "0xdf2844": {
+      "0x36c": "0x4cf6d0",
+      "0x43c": "0x706660",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x70b370",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    },
+    "0xdf304c": {
+      "0x36c": "0x4cf6d0",
+      "0x43c": "0x4e8500",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x754200",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    },
+    "0xdf389c": {
+      "0x36c": "0x4cf6d0",
+      "0x43c": "0x75e420",
+      "0x444": "0x4e8720",
+      "0x44c": "0x4deb40",
+      "0x458": "0x4c6c70",
+      "0x634": "0x4dc3d0",
+      "0x670": "0x4de8e0",
+      "0x678": "0x756cc0",
+      "0x67c": "0x4e3e10",
+      "0x6a0": "0x4f26a0"
+    }
+  },
+  "command_targets": {
+    "19": "0x412a5d",
+    "214": "0x414f38",
+    "219": "0x415313"
+  },
+  "jewel_tags": {
+    "[/avatar jewel target type]": 507,
+    "[/enchant]": 501,
+    "[/if]": 6,
+    "[/skill levelup]": 101,
+    "[/then]": 6,
+    "[/usable job]": 507,
+    "[HP MAX]": 30,
+    "[HP regen speed]": 11,
+    "[MP MAX]": 30,
+    "[MP regen speed rate]": 1,
+    "[MP regen speed]": 11,
+    "[all activestatus resistance]": 5,
+    "[all elemental resistance]": 5,
+    "[attach type]": 507,
+    "[attack speed]": 26,
+    "[attack success]": 3,
+    "[avatar jewel target type]": 507,
+    "[cast speed]": 26,
+    "[casting]": 3,
+    "[cooltime]": 6,
+    "[duration]": 4,
+    "[enchant]": 501,
+    "[equipment magical defense]": 14,
+    "[equipment physical defense]": 14,
+    "[explain]": 76,
+    "[field image]": 507,
+    "[fire resistance]": 1,
+    "[grade]": 507,
+    "[hit recovery]": 29,
+    "[icon mark]": 170,
+    "[icon]": 507,
+    "[if]": 6,
+    "[inventory limit]": 14,
+    "[jump power]": 15,
+    "[magical attack]": 156,
+    "[magical critical hit]": 21,
+    "[magical defense]": 128,
+    "[minimum level]": 507,
+    "[move speed]": 33,
+    "[move wav]": 507,
+    "[name2]": 507,
+    "[name]": 507,
+    "[physical attack]": 156,
+    "[physical critical hit]": 21,
+    "[physical defense]": 128,
+    "[price]": 23,
+    "[probability]": 6,
+    "[rarity]": 507,
+    "[restore]": 2,
+    "[room list move speed rate]": 2,
+    "[skill levelup]": 101,
+    "[stack limit]": 324,
+    "[stackable type]": 507,
+    "[stat]": 4,
+    "[stuck resistance]": 29,
+    "[stuck]": 32,
+    "[target]": 6,
+    "[then]": 6,
+    "[usable job]": 507,
+    "[usable period]": 69,
+    "[value]": 23,
+    "[water resistance]": 1
+  },
+  "jewels": 507,
+  "inventory_xy": [
+    172,
+    139,
+    205,
+    172,
+    172,
+    205,
+    139,
+    139,
+    205,
+    70,
+    70,
+    70,
+    104,
+    138,
+    138,
+    104,
+    138,
+    104
+  ],
+  "calls": {
+    "0xb33510": {
+      "rel32": [],
+      "absolute_pointer_count": 0
+    },
+    "0xb33250": {
+      "rel32": [
+        "0xb33523"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0xb32990": {
+      "rel32": [
+        "0xb32fb7",
+        "0xb330fb",
+        "0xb350e9",
+        "0xb354fe"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0xb33020": {
+      "rel32": [
+        "0xb336aa",
+        "0xb33a9e",
+        "0xb34367"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0xb32e70": {
+      "rel32": [
+        "0xb33044",
+        "0xb3335e"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0xb352b0": {
+      "rel32": [
+        "0x89a7c7"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x94f3a0": {
+      "rel32": [
+        "0x9693ef",
+        "0x969462",
+        "0x96948c",
+        "0x970611",
+        "0x9706b6",
+        "0x976600",
+        "0x9766c6",
+        "0x97faf1",
+        "0x983114",
+        "0x98bffd",
+        "0x9aba62",
+        "0x9fc55f",
+        "0xa061e2",
+        "0xa27fe4",
+        "0xa4da07",
+        "0xa4db0e",
+        "0xa4dbd0"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x488560": {
+      "rel32": [
+        "0x4887d1",
+        "0x4887f9",
+        "0x969839",
+        "0x969ba2",
+        "0x97102c",
+        "0x975b5c",
+        "0xa26f7d",
+        "0xa462f4",
+        "0xa463e6",
+        "0xa4646a"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x488a20": {
+      "rel32": [
+        "0x413880",
+        "0x48a75b",
+        "0x968a30",
+        "0x96954a",
+        "0x9695ba",
+        "0x969801",
+        "0x970ec9",
+        "0x970f43",
+        "0x970fe5",
+        "0x971305",
+        "0x975535",
+        "0x9755cf",
+        "0x9758c5",
+        "0x975b06",
+        "0x9a9d7f",
+        "0x9ac6e6",
+        "0x9ac7a6",
+        "0x9ac88c",
+        "0xa064f6",
+        "0xa065b6",
+        "0xa0669c",
+        "0xa26f01",
+        "0xa46157",
+        "0xa461fd",
+        "0xa952a5"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x936050": {
+      "rel32": [
+        "0x4236a8",
+        "0x487cf9",
+        "0x487f83",
+        "0x488743",
+        "0x4889df",
+        "0x488e4e",
+        "0x4891a4",
+        "0x48d341",
+        "0x48d5b6",
+        "0x4da8f1",
+        "0x9b48a8",
+        "0xb08982",
+        "0xb18c61",
+        "0xb26695"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x92aeb0": {
+      "rel32": [
+        "0x9360d7",
+        "0x93623a",
+        "0x9362cf"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x92aef0": {
+      "rel32": [
+        "0x936525"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x4f0e10": {
+      "rel32": [
+        "0x70b37b",
+        "0x75420b",
+        "0x756cc0",
+        "0x79270b"
+      ],
+      "absolute_pointer_count": 3
+    },
+    "0x4e2f70": {
+      "rel32": [
+        "0x4e3183",
+        "0x4f1423",
+        "0x4f1566",
+        "0x4f159b"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x4e8500": {
+      "rel32": [
+        "0x706678",
+        "0x75e44b"
+      ],
+      "absolute_pointer_count": 5
+    },
+    "0x487750": {
+      "rel32": [
+        "0x412cb2",
+        "0x412dae",
+        "0x412de0",
+        "0x488ea2"
+      ],
+      "absolute_pointer_count": 0
+    },
+    "0x561ab0": {
+      "rel32": [
+        "0x98a4cb",
+        "0x98c8c9",
+        "0x9ec240",
+        "0xa0a710",
+        "0xa53f16",
+        "0xa54000"
+      ],
+      "absolute_pointer_count": 0
+    }
+  },
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "local_pvf": "565b9d14bc4fb1f108e82704b7bbd9d984738c113caa9eb1ecb7b175b8494d23",
+  "differences": {
+    "equipment/character/common/title/seahero_hippocampus.equ": [
+      "edc6f56edfd559634b2c6524cd717d0e53e1bf22c8602a44fd3543dac9696ba1",
+      "008978454e445a0244b58f13b03fda9336d45e6c37d2247d3e7912459d71ae59"
+    ],
+    "equipment/character/common/title/seahero_octopus.equ": [
+      "a45100e3e5b3d43141cfe6c39f0bb84cf22c4baefe99cf724a8e885dcedead46",
+      "0c13a82b920973f73e4faf71905c7b626ef17af5eacc23565d772de8cf099e38"
+    ],
+    "equipment/character/common/title/seahero_shark.equ": [
+      "b9ff8fdc81350da8901a98ee852021a39afd1e961ae843f24d40ebd606efeb5a",
+      "3b887fb7dcdaf6ec876f7f811eb22b0d88053e4b2481758d1e0ffa4a7f77260a"
+    ],
+    "equipment/character/common/title/seahero_tropicalfish.equ": [
+      "5f886bddb9341dafc164f863ae120689132121c31d5c2422bf4bddf2d56e393e",
+      "cb0833c1d70c6397a0bbd890247928e0aee4b4828df47bc1b0526d2509315187"
+    ],
+    "equipment/character/common/title/seahero_turtle.equ": [
+      "02376a93f2fa8249aad4dae9af9d3268e820c2bc94459b3a46229e0d2d8e672e",
+      "ad54353b96f187354ce84fda5ffa5cb757b431124a0fc6fdbd7cc7518bdf887f"
+    ],
+    "stackable/cash/booster_titlebox.stk": [
+      "cf8fa7e4ff6a8eccf752c2144aabd408a9f64ef7ced46f5910533f448bc12c27",
+      "96624763e404f2d735c1b358ea1fb80215b7e6df5cb2588892304419fa56b4cf"
+    ]
+  },
+  "slots": [
+    {
+      "slot": 0,
+      "name": "[hat avatar]",
+      "address": "0xe902d8"
+    },
+    {
+      "slot": 1,
+      "name": "[hair avatar]",
+      "address": "0xe902bc"
+    },
+    {
+      "slot": 2,
+      "name": "[face avatar]",
+      "address": "0xe902a0"
+    },
+    {
+      "slot": 3,
+      "name": "[coat avatar]",
+      "address": "0xe90284"
+    },
+    {
+      "slot": 4,
+      "name": "[pants avatar]",
+      "address": "0xe90264"
+    },
+    {
+      "slot": 5,
+      "name": "[shoes avatar]",
+      "address": "0xe90244"
+    },
+    {
+      "slot": 6,
+      "name": "[breast avatar]",
+      "address": "0xe90224"
+    },
+    {
+      "slot": 7,
+      "name": "[waist avatar]",
+      "address": "0xe90204"
+    },
+    {
+      "slot": 8,
+      "name": "[skin avatar]",
+      "address": "0xe901e8"
+    },
+    {
+      "slot": 9,
+      "name": "[weapon]",
+      "address": "0xe901d4"
+    },
+    {
+      "slot": 10,
+      "name": "[title name]",
+      "address": "0xe901b8"
+    },
+    {
+      "slot": 11,
+      "name": "[coat]",
+      "address": "0xe901a8"
+    },
+    {
+      "slot": 12,
+      "name": "[shoulder]",
+      "address": "0xe90190"
+    },
+    {
+      "slot": 13,
+      "name": "[pants]",
+      "address": "0xe90180"
+    },
+    {
+      "slot": 14,
+      "name": "[shoes]",
+      "address": "0xe90170"
+    },
+    {
+      "slot": 15,
+      "name": "[waist]",
+      "address": "0xe90160"
+    },
+    {
+      "slot": 16,
+      "name": "[amulet]",
+      "address": "0xe9014c"
+    },
+    {
+      "slot": 17,
+      "name": "[wrist]",
+      "address": "0xe9013c"
+    },
+    {
+      "slot": 18,
+      "name": "[ring]",
+      "address": "0xe9012c"
+    },
+    {
+      "slot": 19,
+      "name": "[creature]",
+      "address": "0xd0abfc"
+    },
+    {
+      "slot": 20,
+      "name": "[artifact red]",
+      "address": "0xe918d8"
+    },
+    {
+      "slot": 21,
+      "name": "[artifact blue]",
+      "address": "0xe918b8"
+    },
+    {
+      "slot": 22,
+      "name": "[artifact green]",
+      "address": "0xe91894"
+    }
+  ],
+  "ranges": {
+    "apply_move": {
+      "begin": "0x487750",
+      "end": "0x4879ac",
+      "sha256": "5b0480896562503b13fd684e2d58e28224dcd7dbd8ec5b44a645abdfa97a05c3"
+    },
+    "restore_default": {
+      "begin": "0x4dc3d0",
+      "end": "0x4dc440",
+      "sha256": "7d2c3573e94538830d9298ad908eb32af0be3f499aee53676577920d75ffda6e"
+    },
+    "wear": {
+      "begin": "0x4e8500",
+      "end": "0x4e8670",
+      "sha256": "42fe4256c68ffd08532a3ab3af1254544a01ef0011dc68b7c25e852a19d649e4"
+    },
+    "remove": {
+      "begin": "0x4e8720",
+      "end": "0x4e87e8",
+      "sha256": "a48ad0d041a7b8c2df18baceef2931301daf378188fe69378a2be2410ff65127"
+    },
+    "wear_slot": {
+      "begin": "0x4c83c0",
+      "end": "0x4c85a9",
+      "sha256": "737bb10d6cef7ecc64a41dd1339d4e115ffaa29df5863eb2a3ab2a316871c808"
+    },
+    "remove_slot": {
+      "begin": "0x4c85b0",
+      "end": "0x4c872d",
+      "sha256": "7eedad92426ecd3bb0d63349818fce7700377fa26a08fde43885d042985303db"
+    },
+    "update_set": {
+      "begin": "0x4c6c70",
+      "end": "0x4c6c99",
+      "sha256": "d2dc45552e02cb542525e193a98f0d694321440f63fb244c1303d93e833e242e"
+    },
+    "refresh_stats": {
+      "begin": "0x4e3e10",
+      "end": "0x4e3e6d",
+      "sha256": "ecbc325d960468f0f030875b37cd56003b92cbcb1c4ae8590187ebe81ec2f2ea"
+    },
+    "copy_base": {
+      "begin": "0x4bdf40",
+      "end": "0x4be05d",
+      "sha256": "8cdcb92ac19805b2be4a41ebcab9cd800090c6a0427170a39da9d857346996c1"
+    },
+    "apply_slots": {
+      "begin": "0x4bfd60",
+      "end": "0x4bfe4f",
+      "sha256": "d87efbe87943bc0bd200223605ad751e0ee0ce39cf6f06c0ff2ab2c9cb67bc55"
+    },
+    "attributes": {
+      "begin": "0x4cf6d0",
+      "end": "0x4cf881",
+      "sha256": "6c395e639a8173adaf87de01e322f086113d97c297572c7297f6c51355aeb3eb"
+    },
+    "equipment_table": {
+      "begin": "0xd29dfc",
+      "end": "0xd29f90",
+      "sha256": "fad99169c0bd4e55f7abb0c474e1e110b20fc15ade746280f2fee53ae7ebb456"
+    },
+    "equipment_ability": {
+      "begin": "0x46b7d0",
+      "end": "0x46bbed",
+      "sha256": "cdd191308771f26a962d290a0611d7269b94c10420d1262c17882b7be8bcbea8"
+    },
+    "apply_ability": {
+      "begin": "0x45b7c0",
+      "end": "0x45c948",
+      "sha256": "87ccbc81df30dcc2f3e92ad7e7b7b85191c9ea8e9043410e28096c728c8f4f59"
+    },
+    "percent": {
+      "begin": "0xd15ff4",
+      "end": "0xd15ff8",
+      "sha256": "0d66bd808e9247acb560fe33efaa62ad6f11ee6f85cc4f61bd17673263de04ee"
+    },
+    "per_mille": {
+      "begin": "0xd161c0",
+      "end": "0xd161c4",
+      "sha256": "0835a5c87ba00a93f8d84fb3bdf20866024a13fc710fc1225e3d67073543bba0"
+    },
+    "recalculate_levels": {
+      "begin": "0x4f0e10",
+      "end": "0x4f15b0",
+      "sha256": "c780728ef249a61944db2934a5a2153d22a81f7fed1305b5dd5b287aa4544451"
+    },
+    "add_levels": {
+      "begin": "0x4e2f70",
+      "end": "0x4e3149",
+      "sha256": "91f3c5609c65d238707ac1d5fa07d47c2b6d7cabcaed58faae4c64afc232095a"
+    },
+    "temporary_clear": {
+      "begin": "0x4e99f0",
+      "end": "0x4e9a64",
+      "sha256": "1d69af88af4bc7b9fc77098ebdf45e84e4f6bde7b58a8eb0631bf9ad6f6bedc0"
+    },
+    "current_level": {
+      "begin": "0x4de8e0",
+      "end": "0x4de950",
+      "sha256": "72b7ddf4924b9914b9a56305ae8d29365a81fd7af22a9d8c0e34ed26b622a1b0"
+    },
+    "level_selector": {
+      "begin": "0x4044a0",
+      "end": "0x4044be",
+      "sha256": "24247c734107a77c44e161f3b8ececbeae477f067cbf22065b6d54d3c2c1a8f8"
+    },
+    "maximum_level": {
+      "begin": "0x560ad0",
+      "end": "0x560ad8",
+      "sha256": "3ac976dbcabaa39775b27aa0c81f90e258443b11654293847b2411d33f745c8d"
+    },
+    "skill_load": {
+      "begin": "0x563dfc",
+      "end": "0x564440",
+      "sha256": "426d5bbf0464773e015272820cb5797a27ab8281d72cd53dea3d0f62ae51e8d1"
+    },
+    "skill_fields": {
+      "begin": "0x91d9d5",
+      "end": "0x91dd40",
+      "sha256": "c27d0f47b42542a411e5db19fa767b153840a092ae55bce8ed7c209e75dcf058"
+    },
+    "skill_group_frames": {
+      "begin": "0x560dc2",
+      "end": "0x56106a",
+      "sha256": "5db461208281a46fc523027b90cdfa945313de19234545f81641aab1f2f028f8"
+    },
+    "skill_draw": {
+      "begin": "0x561ab0",
+      "end": "0x561d19",
+      "sha256": "a4c078d803b8a9df70f1ee49db96deef60efba7b964e098a55fc1eb1c0527fbc"
+    },
+    "skill_quickslot": {
+      "begin": "0xa53e8f",
+      "end": "0xa54006",
+      "sha256": "f035dcda00744263f25eebc42af7d8d6f154da6579ce69eee0cefc10708c4e99"
+    },
+    "level_checksum": {
+      "begin": "0x936560",
+      "end": "0x9365f0",
+      "sha256": "be091d20015056cea08596d195290f0b9fa2f711417cbe365797b941f682b0bc"
+    },
+    "mouse_dispatch": {
+      "begin": "0x954bc1",
+      "end": "0x954c48",
+      "sha256": "0f753b4f87ebebf52a064500c0ceba7fb929b81c2ca4971dd53ca39e374a394b"
+    },
+    "left_press": {
+      "begin": "0x94df50",
+      "end": "0x94dfb0",
+      "sha256": "9bc3f25d591fab11be0d48cb5c12a0eae704f99b579998d73d9c5308a85d57c0"
+    },
+    "left_release": {
+      "begin": "0x953540",
+      "end": "0x9535a0",
+      "sha256": "a06447dfb83ad0a0ed0fdf20378a6c03a3d2f699c7a4676322a8df4e2c44eb08"
+    },
+    "drag_capture": {
+      "begin": "0x94f3a0",
+      "end": "0x94f424",
+      "sha256": "b7fe62ff8989ff410b4c4b0e7515aa4a5ec89ad58d231e7a94d741f62c5c5462"
+    },
+    "item_draw": {
+      "begin": "0x483c40",
+      "end": "0x483d29",
+      "sha256": "62527699d25c2bea7f939677ca9c000bef1a97576bd572b1621c5608152ab86f"
+    },
+    "item_drag_flag": {
+      "begin": "0x40fda0",
+      "end": "0x40fdb0",
+      "sha256": "e74c68ff12f99da714d5f14b7224097e6794621935520d78a8b56260273213b6"
+    },
+    "drag_icon": {
+      "begin": "0xa6c1a3",
+      "end": "0xa6c1da",
+      "sha256": "38446f022c914a8d9d169436dbc30f14bd59f75915923b9bb1a79653d35dfbef"
+    },
+    "avatar_window_vtable": {
+      "begin": "0xeacd94",
+      "end": "0xeacdec",
+      "sha256": "237975bc00f9a686395e7793ec903ce8a62a805c2b42fa593c48bc8770e8fe4d"
+    },
+    "avatar_targets": {
+      "begin": "0x968480",
+      "end": "0x9687eb",
+      "sha256": "9e1385cf854987589a919f2f49df44abba5fa9d17a15eb11f3e7cf6a00c6854c"
+    },
+    "avatar_hold": {
+      "begin": "0x968a50",
+      "end": "0x968be4",
+      "sha256": "2b9d59d4de8773ecb634e78ea089abb52946b0904a1f1db9a633be10f49e6060"
+    },
+    "avatar_press_release": {
+      "begin": "0x9692f0",
+      "end": "0x969ca0",
+      "sha256": "cf88d48dabb8102753fc05dad684eda8a210c555d533196e0fbb96fc2bedcc84"
+    },
+    "swap_request": {
+      "begin": "0x488560",
+      "end": "0x488760",
+      "sha256": "e7836e16575ade8477bb77ef132b7bdc37ec3941948fff84acd9fe03bc7f558d"
+    },
+    "wear_request": {
+      "begin": "0x488a20",
+      "end": "0x488e68",
+      "sha256": "f6eb8eb1d20c79c54c40072aa9a8567eb5e73761e3cb26e1b9d91387bf3e442c"
+    },
+    "swap_apply": {
+      "begin": "0x4871b0",
+      "end": "0x487270",
+      "sha256": "944e7fbb3b4d3052835b63b952c8e930f909d0473880e9ef2e87890602d19d34"
+    },
+    "item_factory": {
+      "begin": "0x59de80",
+      "end": "0x59e200",
+      "sha256": "01472efbaa6fd2ceb1f5591928e038a124db732938e426956c5a9b30734daf8f"
+    },
+    "equipment_fields": {
+      "begin": "0x45afd0",
+      "end": "0x45b260",
+      "sha256": "765b49398004fc68cfc89834a5b2c84ef6b80be7a4286310e9a8840705657401"
+    },
+    "equipment_count": {
+      "begin": "0x46b3cc",
+      "end": "0x46b423",
+      "sha256": "7db8ee0ccaabe062f536bdc0e4b3d24f9b7268fb626263ac9733aaae7a0cde73"
+    },
+    "stack_days": {
+      "begin": "0x47dbe0",
+      "end": "0x47dc4d",
+      "sha256": "303fb754b811977d353bc7977116e97b1f1cb6a6a208ef2dc2fb0603e63879e4"
+    },
+    "durability": {
+      "begin": "0x45ac10",
+      "end": "0x45ac4d",
+      "sha256": "5367d8f13b7a253a72684ff7832eb3c7a487773fbf62a06224f7abe2822e3ec7"
+    },
+    "inventory_check": {
+      "begin": "0x936050",
+      "end": "0x936552",
+      "sha256": "3a7ce3533d3e2178d3cb209a22511a98f9b2802f53148141707a4514698cb7be"
+    },
+    "item_value": {
+      "begin": "0x92aeb0",
+      "end": "0x92af10",
+      "sha256": "b8b9e7d9a22db273bb8f74c7bb5a1999d7d9c58bd5e98b42e7af061fa79785e6"
+    },
+    "cmd_dispatch": {
+      "begin": "0x4107f7",
+      "end": "0x41081f",
+      "sha256": "0289df3a8602ffab9706b013c9ba15941cff0f552693d4cf28508c93cb38000d"
+    },
+    "move_itemspace": {
+      "begin": "0x412a5d",
+      "end": "0x41306f",
+      "sha256": "f317337ae4c3753a56984f853850bd96e286efcc8da230cd1167f01a4d02ac35"
+    },
+    "use_avatar_emblem": {
+      "begin": "0x414f38",
+      "end": "0x415056",
+      "sha256": "27340644543062ec4e673c6cb8dea3401ccef92c784d9509a22e1118c916ed81"
+    },
+    "avatar_jewel": {
+      "begin": "0x8d9bc0",
+      "end": "0x8d9cb0",
+      "sha256": "15e434359a41b73e330390d6890885478ac479061b718e9a7143d32d92b7b3d7"
+    },
+    "socket_type": {
+      "begin": "0x8cfd70",
+      "end": "0x8cfe31",
+      "sha256": "ec37cda5d47b38e2e1e7726057a9a4b515c06c65c13f6bf3787b20894489936b"
+    },
+    "duration_read": {
+      "begin": "0x8dbd90",
+      "end": "0x8dbe10",
+      "sha256": "fe24ee6122a294b16dd20fc9b2bbf57089129f53cf5365117da18f5ae7736527"
+    },
+    "duration_query": {
+      "begin": "0x45a940",
+      "end": "0x45aa06",
+      "sha256": "4c2b553a0194c84542634183f70589f17cadbbd1862d681db262c09d26b1750f"
+    },
+    "equipment_part_set": {
+      "begin": "0x8be7e1",
+      "end": "0x8be990",
+      "sha256": "0e01fee7588276abea28d25dbca07bfd143053f5052dfc9598cf8dc72429531f"
+    },
+    "piece_set_ability": {
+      "begin": "0x8ddb51",
+      "end": "0x8ddbf0",
+      "sha256": "8d53214992bf93cd960f3a8d0cfb55e2a46df999e9c0c147da69509a1f02c592"
+    },
+    "piece_lookup": {
+      "begin": "0x46be71",
+      "end": "0x46bf42",
+      "sha256": "d3451045f8bf9c2b0a9c28543ea6555c9359774d32e58364d2b69451d36e4a75"
+    },
+    "room_speed": {
+      "begin": "0x4b7071",
+      "end": "0x4b709d",
+      "sha256": "57964e31586643db8196be8c319ae6982b211a60e2e7b98186839cece5cb9f25"
+    },
+    "expand_priority": {
+      "begin": "0x4b12f0",
+      "end": "0x4b13d2",
+      "sha256": "a3f91fe73ce688e38dcd7ccaaf2cfbab6ee93e8437f4cffa1c709bb5fceeca8b"
+    },
+    "expand_motion": {
+      "begin": "0x4b7dd0",
+      "end": "0x4b7e9a",
+      "sha256": "46b17c5057af7747c1d8f9e55c6a4f82d2269555e491aa04b5fca63bd3670f69"
+    },
+    "effect_kind": {
+      "begin": "0x45e880",
+      "end": "0x45e8d2",
+      "sha256": "b9c8ba30772b63dbad6e83a332e0800fc629e490f437d7a2cd66397093a61187"
+    },
+    "effect_frames": {
+      "begin": "0x4ea844",
+      "end": "0x4ea980",
+      "sha256": "8c39b5eb049795b813fe6607d1d147ee80b39ae076d606438a631c36aa3f713a"
+    },
+    "effect_match": {
+      "begin": "0x4e4ae0",
+      "end": "0x4e4bd6",
+      "sha256": "1ad50cb418523280e1e6ac72042d3e84a56ef3b43346d24adcb8d975f3e2f720"
+    },
+    "effect_emit": {
+      "begin": "0x4ebc18",
+      "end": "0x4ebd5b",
+      "sha256": "92aa8fe95b293b38509839b81f91d634f9285d400dd5d5f3f7f2e8ebd15ad962"
+    },
+    "effect_remove": {
+      "begin": "0x4e61ef",
+      "end": "0x4e6271",
+      "sha256": "a069680f20f49659228e1cf8fb967473bd507f93889ad74a5bbc6d19b71bf96b"
+    },
+    "avatar_inventory": {
+      "begin": "0x969ca0",
+      "end": "0x96a630",
+      "sha256": "8eb637fd2d9a7162a2872c77f9aab722e04a1d80db63f46908604aa0e394927f"
+    },
+    "avatar_inventory_create": {
+      "begin": "0x96a8a0",
+      "end": "0x96af80",
+      "sha256": "2436e2116b473c142561ece182d9cd553390d8ac58dc1b55ce9352f623c36398"
+    },
+    "avatar_inventory_page": {
+      "begin": "0x968ec0",
+      "end": "0x968f33",
+      "sha256": "0ec4bcda73c1b75f8dc71a22a1bfa97eb0ffbe6f3498a9a5a3f298b6793a0bfb"
+    },
+    "avatar_inventory_slots": {
+      "begin": "0xeae2a0",
+      "end": "0xeae2e8",
+      "sha256": "a4bfa071ae9f6c4b557ffca1c567eb2d58a01abdd45d566ee355ee5a46148189"
+    },
+    "emblem_draw": {
+      "begin": "0xa2a080",
+      "end": "0xa2a5f0",
+      "sha256": "4cea0ff4f43be2eafc9e27db1f2a1aa8ed1c566e99d530d855aea06cf6ee1f53"
+    },
+    "emblem_create": {
+      "begin": "0xa2b040",
+      "end": "0xa2b1d0",
+      "sha256": "6c97584bea5affe04e2e25639c6bfa65c119363ce42df0bca9aecfc3405a0efe"
+    },
+    "script_open": {
+      "begin": "0x89a7af",
+      "end": "0x89aa67",
+      "sha256": "d3b977debeeacb541b67372d3ea70550184eaf6f8c62cb4d1926581db3cb1ad7"
+    },
+    "PackSet_open": {
+      "begin": "0xb352b0",
+      "end": "0xb35689",
+      "sha256": "13bdebebb0df6e26d4a55738d8b98f15eb706ba2da50d59c369e0f990f8668cd"
+    },
+    "PackSet_openEncryptedFile": {
+      "begin": "0xb34a50",
+      "end": "0xb352ad",
+      "sha256": "5edcc79579db6e146b747fd38a54e9d6af2a4f35e473b087e6daa4f1961827f6"
+    },
+    "index": {
+      "begin": "0xb33fc0",
+      "end": "0xb34011",
+      "sha256": "0d395fbfd3cc55b08c860b0168319645f09f8007fbe86136163598604a349bf1"
+    },
+    "PackSet_get": {
+      "begin": "0xb34320",
+      "end": "0xb3444f",
+      "sha256": "1958988f25183de98d7cbe259fb3f673e079b7ab9f399bb35e62c9bcce49fc44"
+    },
+    "entry_buffer": {
+      "begin": "0xb33a60",
+      "end": "0xb33aa9",
+      "sha256": "fedd6721966a36619e7ac9b60b2a85679809fb182dc7cfd337c2426c5f844324"
+    },
+    "IndexEntry_get_content": {
+      "begin": "0xb33020",
+      "end": "0xb3324b",
+      "sha256": "86cf4972d7534a8f27e8bb6af93a02968f8122f20519dabc4472d25efd52c9f6"
+    },
+    "IndexEntry_encrypted": {
+      "begin": "0xb32e70",
+      "end": "0xb33016",
+      "sha256": "292ca6dfcb7a7e78e8a47906af99016b34159ff7e7aac7bdd3e286dc380760e0"
+    },
+    "decrypt_crc": {
+      "begin": "0xb32990",
+      "end": "0xb32a59",
+      "sha256": "62b84769245be87fd0d30fc2fbcf2d3b255863a18cdc4ef46be7380f3fdf7d39"
+    },
+    "crc_table": {
+      "begin": "0xb3e290",
+      "end": "0xb3e2f0",
+      "sha256": "0124dfde94109a43a88498f4e0f0fc00073a6109975a24420a977b18a06d5fc5"
+    },
+    "PackSet_verify": {
+      "begin": "0xb33510",
+      "end": "0xb33a5a",
+      "sha256": "54315c37e6a37992acc72201c31b1439f8193ef736ae4a97aa6df500d590ff84"
+    },
+    "PackSet_verifyEncryptedFile": {
+      "begin": "0xb33250",
+      "end": "0xb33508",
+      "sha256": "3697ab92313dcc0ecec498f4771c82803a5c08702069a2ca814faa50b5c4957c"
+    },
+    "type_hide": {
+      "begin": "0x8dbad9",
+      "end": "0x8dbd36",
+      "sha256": "8247a13d72323ea074f79a5895aaea3838f8a650ba657d5a9a359d6348cba32f"
+    },
+    "clear": {
+      "begin": "0x8db6e7",
+      "end": "0x8db719",
+      "sha256": "8b8d90f65a156a483d73f7c3b84ece7676083e331e5c9c03720c7c26a491bcdd"
+    },
+    "expand_layer": {
+      "begin": "0x8dc2a6",
+      "end": "0x8dc474",
+      "sha256": "bbd61e28c8c004c464e766afda1c5776650d5819c72f616090ce80140c1b9f0d"
+    },
+    "variation": {
+      "begin": "0x8dda8f",
+      "end": "0x8ddaeb",
+      "sha256": "7d446f0d5435c9dd545759c9410051e9a0911cd9d022719bfcb83b2b3817bdd9"
+    },
+    "select_ability": {
+      "begin": "0x8d7973",
+      "end": "0x8d7c20",
+      "sha256": "a0086900e084690ce2fb4c34b1134ea86866971dfc780838aaeeac629da1810c"
+    },
+    "type_select": {
+      "begin": "0x8ddf6c",
+      "end": "0x8de100",
+      "sha256": "e71b60c13f7ec0261dc5640c1c9e25e6bd83cf918e4d300a8688d8caf67eee60"
+    },
+    "default": {
+      "begin": "0x4dabf0",
+      "end": "0x4dadfe",
+      "sha256": "d16ed1f1fb39d44aedae0b3f33b989680eddbd2d5a7520e4ab29766f6ad0055c"
+    },
+    "clear_default": {
+      "begin": "0x464ff0",
+      "end": "0x46516d",
+      "sha256": "fe8084e7a3433c7cc48b8b41bc12ec84a448e0fa0b01e2e3e4e0af045b766b8f"
+    },
+    "equip": {
+      "begin": "0x4b89c0",
+      "end": "0x4b8cf9",
+      "sha256": "c0e34c45a9f9fe857521af8c9465ef162dac24395d410abfc0d61eb32cc91aca"
+    },
+    "hide": {
+      "begin": "0x4b6940",
+      "end": "0x4b699a",
+      "sha256": "da13153b8ffb4cd9aada8337fcfcafce7f541a344a79105badf2f0f71309c4c4"
+    },
+    "remove_layer": {
+      "begin": "0x4b43b0",
+      "end": "0x4b453b",
+      "sha256": "a335d96bfbf934c47f57351a9c1493a0071c02457ba73e9d82522b0666f08eac"
+    },
+    "restore_layer": {
+      "begin": "0x4b8430",
+      "end": "0x4b8896",
+      "sha256": "5582be1f94f9918f59992a98ab8f2ed3bbd94dc1de086ed3f81f218826ae0fb5"
+    },
+    "preview_vtable": {
+      "begin": "0xd0aabc",
+      "end": "0xd0aac4",
+      "sha256": "81db7ea7e8cf2ae47920dfcfbbcc483aa0f4efda771d1f2090efed52844fcc97"
+    },
+    "slot_table": {
+      "begin": "0xfecb70",
+      "end": "0xfecbcc",
+      "sha256": "84da6eb162ac721d432e2000e80e83c83d55ddcfe48444bf80ddef95f82fcd0b"
+    },
+    "inventory": {
+      "begin": "0x423320",
+      "end": "0x423520",
+      "sha256": "ab3cc0ec94663d46b0b31048781f0339f0bc56ac13ff15611bfaee9f77b996ca"
+    },
+    "roster": {
+      "begin": "0x4b9f20",
+      "end": "0x4ba000",
+      "sha256": "71645442ad6164d273c98777df5747d27f391866d7887eed8bb854b3f4afb846"
+    },
+    "draw": {
+      "begin": "0xad9230",
+      "end": "0xad9350",
+      "sha256": "462a3abae461b74679557003e6a4e23fbb38adaa7f165c5f78837b78d858eadd"
+    },
+    "layer_timing": {
+      "begin": "0x4dbd90",
+      "end": "0x4dbe20",
+      "sha256": "e362242416edbf9049ff287ea0ba21ea77669558abafcdf314de184b67567ec0"
+    }
+  },
+  "groups": {
+    "unregistered": 493,
+    "registered": 12513,
+    "monster": 160
+  },
+  "tags": {
+    "[/attack motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 160,
+        "count": 164,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {}
+    },
+    "[/avatar select ability]": {
+      "unregistered": {
+        "files": 472,
+        "count": 472,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 11944,
+        "count": 11944,
+        "sample": 102530009
+      },
+      "pointer_operands": {}
+    },
+    "[/avatar type select]": {
+      "unregistered": {
+        "files": 457,
+        "count": 457,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12350,
+        "count": 12350,
+        "sample": 102530009
+      },
+      "pointer_operands": {}
+    },
+    "[/custom wav]": {
+      "registered": {
+        "files": 1,
+        "count": 1,
+        "sample": 53521
+      },
+      "pointer_operands": {}
+    },
+    "[/etc motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 76,
+        "count": 76,
+        "sample": "equipment/monster/casillas/casillas.equ"
+      },
+      "pointer_operands": {}
+    },
+    "[/expand ani]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe9684c": [
+          "0x8dc2fd"
+        ]
+      }
+    },
+    "[/hide equipment]": {
+      "registered": {
+        "files": 265,
+        "count": 265,
+        "sample": 102551560
+      },
+      "pointer_operands": {
+        "0xe96bb8": [
+          "0x8dbb72",
+          "0x8deb73"
+        ]
+      }
+    },
+    "[/hide growtype avatar]": {
+      "registered": {
+        "files": 3,
+        "count": 3,
+        "sample": 52783
+      },
+      "pointer_operands": {}
+    },
+    "[/hide layer]": {
+      "registered": {
+        "files": 265,
+        "count": 265,
+        "sample": 102551560
+      },
+      "pointer_operands": {}
+    },
+    "[/if]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94c4c": [
+          "0x8d363c"
+        ]
+      }
+    },
+    "[/int data]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {}
+    },
+    "[/module]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {}
+    },
+    "[/passive object]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {}
+    },
+    "[/set ability]": {
+      "registered": {
+        "files": 72,
+        "count": 72,
+        "sample": 44801
+      },
+      "pointer_operands": {
+        "0xe963cc": [
+          "0x8ddc67"
+        ]
+      }
+    },
+    "[/set item]": {
+      "registered": {
+        "files": 72,
+        "count": 72,
+        "sample": 44801
+      },
+      "pointer_operands": {}
+    },
+    "[/skill levelup]": {
+      "registered": {
+        "files": 148,
+        "count": 148,
+        "sample": 44801
+      },
+      "pointer_operands": {}
+    },
+    "[/string data]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {}
+    },
+    "[/then]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94ab0": [
+          "0x8d418d"
+        ]
+      }
+    },
+    "[/usable job]": {
+      "unregistered": {
+        "files": 493,
+        "count": 493,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "pointer_operands": {}
+    },
+    "[HP MAX]": {
+      "registered": {
+        "files": 167,
+        "count": 167,
+        "sample": 45543
+      },
+      "pointer_operands": {
+        "0xe8ff48": [
+          "0x8d3396",
+          "0x8d33aa"
+        ]
+      }
+    },
+    "[HP regen speed]": {
+      "registered": {
+        "files": 152,
+        "count": 152,
+        "sample": 43085
+      },
+      "pointer_operands": {
+        "0xe8fdc0": [
+          "0x8d5fdb"
+        ]
+      }
+    },
+    "[LAYER]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 160,
+        "count": 164,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe967fc": [
+          "0x8dc3a1"
+        ]
+      }
+    },
+    "[MP MAX]": {
+      "registered": {
+        "files": 171,
+        "count": 171,
+        "sample": 45543
+      },
+      "pointer_operands": {
+        "0xe8ff34": [
+          "0x8d344e",
+          "0x8d345f"
+        ]
+      }
+    },
+    "[MP regen speed]": {
+      "registered": {
+        "files": 222,
+        "count": 222,
+        "sample": 43085
+      },
+      "pointer_operands": {
+        "0xe8fd9c": [
+          "0x8d6011"
+        ]
+      }
+    },
+    "[all activestatus resistance]": {
+      "registered": {
+        "files": 5,
+        "count": 5,
+        "sample": 44311
+      },
+      "pointer_operands": {
+        "0xe93fc0": [
+          "0x8d5e61"
+        ]
+      }
+    },
+    "[animation job]": {
+      "unregistered": {
+        "files": 3,
+        "count": 6,
+        "sample": "equipment/character/gunner/growtype/launcher.equ"
+      },
+      "pointer_operands": {
+        "0xe96460": [
+          "0x8dda05"
+        ]
+      }
+    },
+    "[attach type]": {
+      "unregistered": {
+        "files": 493,
+        "count": 493,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe956b0": [
+          "0x8d820b",
+          "0x8db71d"
+        ]
+      }
+    },
+    "[attack motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 160,
+        "count": 164,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe964b8": [
+          "0x8dd5b8"
+        ]
+      }
+    },
+    "[attack speed]": {
+      "registered": {
+        "files": 121,
+        "count": 121,
+        "sample": 45556
+      },
+      "pointer_operands": {
+        "0xe8fd60": [
+          "0x8d611f"
+        ]
+      }
+    },
+    "[attack success]": {
+      "registered": {
+        "files": 12,
+        "count": 12,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xd2f330": [
+          "0x8d3af4"
+        ]
+      }
+    },
+    "[avatar func filter]": {
+      "registered": {
+        "files": 1293,
+        "count": 1293,
+        "sample": 102531447
+      },
+      "pointer_operands": {
+        "0xe962d8": [
+          "0x8de103"
+        ]
+      }
+    },
+    "[avatar select ability]": {
+      "unregistered": {
+        "files": 472,
+        "count": 472,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 11944,
+        "count": 11944,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe93cc0": [
+          "0x8d7974"
+        ]
+      }
+    },
+    "[avatar type select]": {
+      "unregistered": {
+        "files": 457,
+        "count": 457,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12350,
+        "count": 12350,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe96304": [
+          "0x8ddf70"
+        ]
+      }
+    },
+    "[buff motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe964f4": [
+          "0x8dd438"
+        ]
+      }
+    },
+    "[cash]": {
+      "unregistered": {
+        "files": 9,
+        "count": 9,
+        "sample": "equipment/character/gunner/at_avatar/belt/abelt_default.equ"
+      },
+      "registered": {
+        "files": 1,
+        "count": 1,
+        "sample": 57000
+      },
+      "pointer_operands": {
+        "0xd0ab90": [
+          "0x8d8bf4",
+          "0x8dc1d0"
+        ]
+      }
+    },
+    "[cast speed]": {
+      "registered": {
+        "files": 119,
+        "count": 119,
+        "sample": 45556
+      },
+      "pointer_operands": {
+        "0xe8fd44": [
+          "0x8d6155"
+        ]
+      }
+    },
+    "[casting]": {
+      "registered": {
+        "files": 11,
+        "count": 11,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xd2f2fc": [
+          "0x8d36ec"
+        ]
+      }
+    },
+    "[chat emoticon index]": {
+      "registered": {
+        "files": 147,
+        "count": 147,
+        "sample": 45438
+      },
+      "pointer_operands": {
+        "0xe961c4": [
+          "0x8de434"
+        ]
+      }
+    },
+    "[clear avatar]": {
+      "registered": {
+        "files": 96,
+        "count": 96,
+        "sample": 46612
+      },
+      "pointer_operands": {
+        "0xe96cac": [
+          "0x8db6eb"
+        ]
+      }
+    },
+    "[cooltime]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xd2f1f8": [
+          "0x8d3655"
+        ]
+      }
+    },
+    "[custom wav]": {
+      "registered": {
+        "files": 1,
+        "count": 1,
+        "sample": 53521
+      },
+      "pointer_operands": {
+        "0xe96480": [
+          "0x8dd95c"
+        ]
+      }
+    },
+    "[damage motion 1]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 154,
+        "count": 154,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe9677c": [
+          "0x8dc6b8"
+        ]
+      }
+    },
+    "[damage motion 2]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 152,
+        "count": 152,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe96758": [
+          "0x8dc778"
+        ]
+      }
+    },
+    "[dash motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe9655c": [
+          "0x8dd1f8"
+        ]
+      }
+    },
+    "[dashattack motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe96534": [
+          "0x8dd2b8"
+        ]
+      }
+    },
+    "[down motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 130,
+        "count": 130,
+        "sample": "equipment/monster/casillas/casillas.equ"
+      },
+      "pointer_operands": {
+        "0xe9673c": [
+          "0x8dc838"
+        ]
+      }
+    },
+    "[epic routing]": {
+      "registered": {
+        "files": 55,
+        "count": 55,
+        "sample": 44843
+      },
+      "pointer_operands": {
+        "0xe96214": [
+          "0x8de3ca"
+        ]
+      }
+    },
+    "[equipment physical defense]": {
+      "registered": {
+        "files": 13,
+        "count": 13,
+        "sample": 46018
+      },
+      "pointer_operands": {
+        "0xe943d0": [
+          "0x8d5873"
+        ]
+      }
+    },
+    "[equipment type]": {
+      "unregistered": {
+        "files": 493,
+        "count": 493,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "monster": {
+        "files": 160,
+        "count": 160,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe96c00": [
+          "0x8dbadd"
+        ]
+      }
+    },
+    "[etc motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 76,
+        "count": 76,
+        "sample": "equipment/monster/casillas/casillas.equ"
+      },
+      "pointer_operands": {
+        "0xe9649c": [
+          "0x8dd773"
+        ]
+      }
+    },
+    "[expand ani]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe96868": [
+          "0x8dc2aa"
+        ]
+      }
+    },
+    "[expand path]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe96830": [
+          "0x8dc31b"
+        ]
+      }
+    },
+    "[expiration date]": {
+      "registered": {
+        "files": 6,
+        "count": 6,
+        "sample": 43161
+      },
+      "pointer_operands": {
+        "0xe9500c": [
+          "0x8d8e9e",
+          "0x8dbdd1"
+        ]
+      }
+    },
+    "[explain]": {
+      "registered": {
+        "files": 1251,
+        "count": 1251,
+        "sample": 45537
+      },
+      "unregistered": {
+        "files": 18,
+        "count": 18,
+        "sample": "equipment/character/fighter/custom/definitegrab.equ"
+      },
+      "pointer_operands": {
+        "0xe8dff8": [
+          "0x8d8178",
+          "0x8d8189",
+          "0x8db46e",
+          "0x8db47f"
+        ]
+      }
+    },
+    "[extra icon]": {
+      "registered": {
+        "files": 96,
+        "count": 192,
+        "sample": 46612
+      },
+      "pointer_operands": {
+        "0xe96c90": [
+          "0x8db863"
+        ]
+      }
+    },
+    "[field image]": {
+      "registered": {
+        "files": 55,
+        "count": 55,
+        "sample": 44843
+      },
+      "pointer_operands": {
+        "0xe95224": [
+          "0x8d8af8",
+          "0x8db8ad"
+        ]
+      }
+    },
+    "[fullset explain]": {
+      "registered": {
+        "files": 22,
+        "count": 22,
+        "sample": 44848
+      },
+      "pointer_operands": {
+        "0xe96d60": [
+          "0x8db5ba"
+        ]
+      }
+    },
+    "[getitem motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe96510": [
+          "0x8dd378"
+        ]
+      }
+    },
+    "[grade]": {
+      "unregistered": {
+        "files": 474,
+        "count": 474,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12512,
+        "count": 12512,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe8f5f8": [
+          "0x8d81e5",
+          "0x8db65e"
+        ]
+      }
+    },
+    "[hide equipment]": {
+      "registered": {
+        "files": 265,
+        "count": 265,
+        "sample": 102551560
+      },
+      "pointer_operands": {
+        "0xe96bdc": [
+          "0x8dbb3b",
+          "0x8deab4"
+        ]
+      }
+    },
+    "[hide growtype avatar]": {
+      "registered": {
+        "files": 3,
+        "count": 3,
+        "sample": 52783
+      },
+      "pointer_operands": {
+        "0xe96b6c": [
+          "0x8dbd3a"
+        ]
+      }
+    },
+    "[hide layer]": {
+      "registered": {
+        "files": 265,
+        "count": 265,
+        "sample": 102551560
+      },
+      "pointer_operands": {
+        "0xe96b9c": [
+          "0x8dbcd8"
+        ]
+      }
+    },
+    "[hit recovery]": {
+      "unregistered": {
+        "files": 62,
+        "count": 62,
+        "sample": "character/gunner/at_avatar/skin/105580403.equ"
+      },
+      "registered": {
+        "files": 416,
+        "count": 416,
+        "sample": 102580005
+      },
+      "pointer_operands": {
+        "0xe8fd24": [
+          "0x8d618b"
+        ]
+      }
+    },
+    "[icon mark]": {
+      "registered": {
+        "files": 77,
+        "count": 77,
+        "sample": 44843
+      },
+      "pointer_operands": {
+        "0xe95050": [
+          "0x8d8e34",
+          "0x8dddc4"
+        ]
+      }
+    },
+    "[icon]": {
+      "unregistered": {
+        "files": 474,
+        "count": 474,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe95240": [
+          "0x8d8ac3",
+          "0x8db834"
+        ]
+      }
+    },
+    "[if]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94c58": [
+          "0x8d35a4"
+        ]
+      }
+    },
+    "[int data]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe95138": [
+          "0x8d8c92",
+          "0x8ddcd6"
+        ]
+      }
+    },
+    "[inventory limit]": {
+      "registered": {
+        "files": 77,
+        "count": 77,
+        "sample": 44801
+      },
+      "pointer_operands": {
+        "0xe8fde4": [
+          "0x8d5fa5"
+        ]
+      }
+    },
+    "[item aura]": {
+      "registered": {
+        "files": 3,
+        "count": 3,
+        "sample": 55489
+      },
+      "pointer_operands": {
+        "0xe93dc0": [
+          "0x8d718b"
+        ]
+      }
+    },
+    "[jump motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 4,
+        "count": 4,
+        "sample": "equipment/monster/hunter/hh/hair.equ"
+      },
+      "pointer_operands": {
+        "0xe966fc": [
+          "0x8dc9b8"
+        ]
+      }
+    },
+    "[jumpattack motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe966d4": [
+          "0x8dca78"
+        ]
+      }
+    },
+    "[layer variation]": {
+      "unregistered": {
+        "files": 421,
+        "count": 735,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12006,
+        "count": 20802,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe9680c": [
+          "0x8dc349"
+        ]
+      }
+    },
+    "[magical attack]": {
+      "registered": {
+        "files": 196,
+        "count": 196,
+        "sample": 43168
+      },
+      "pointer_operands": {
+        "0xe8fec4": [
+          "0x8d353e"
+        ]
+      }
+    },
+    "[magical critical hit]": {
+      "registered": {
+        "files": 2,
+        "count": 2,
+        "sample": 52655
+      },
+      "pointer_operands": {
+        "0xe93cf0": [
+          "0x8d76d6"
+        ]
+      }
+    },
+    "[magical defense]": {
+      "registered": {
+        "files": 115,
+        "count": 115,
+        "sample": 43133
+      },
+      "pointer_operands": {
+        "0xe8fea0": [
+          "0x8d3571"
+        ]
+      }
+    },
+    "[minimum level]": {
+      "unregistered": {
+        "files": 465,
+        "count": 465,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12351,
+        "count": 12351,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe95350": [
+          "0x8d8905",
+          "0x8dba45"
+        ]
+      }
+    },
+    "[module]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94ad0": [
+          "0x8d408a"
+        ]
+      }
+    },
+    "[move motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 154,
+        "count": 154,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe967bc": [
+          "0x8dc538"
+        ]
+      }
+    },
+    "[move speed]": {
+      "registered": {
+        "files": 137,
+        "count": 137,
+        "sample": 43173
+      },
+      "pointer_operands": {
+        "0xe8fd80": [
+          "0x8d607d"
+        ]
+      }
+    },
+    "[move wav]": {
+      "unregistered": {
+        "files": 474,
+        "count": 474,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe95164": [
+          "0x8d8c40",
+          "0x8dd933"
+        ]
+      }
+    },
+    "[name2]": {
+      "registered": {
+        "files": 7904,
+        "count": 7904,
+        "sample": 45483
+      },
+      "unregistered": {
+        "files": 17,
+        "count": 17,
+        "sample": "equipment/character/gunner/at_avatar/belt/abelt_default.equ"
+      },
+      "pointer_operands": {
+        "0xe956e8": [
+          "0x8d8143",
+          "0x8d8154",
+          "0x8db436",
+          "0x8db447"
+        ]
+      }
+    },
+    "[name]": {
+      "unregistered": {
+        "files": 493,
+        "count": 493,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "monster": {
+        "files": 155,
+        "count": 155,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe8e00c": [
+          "0x8d8103",
+          "0x8d8114",
+          "0x8db3f3",
+          "0x8db404"
+        ]
+      }
+    },
+    "[overturn motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 138,
+        "count": 138,
+        "sample": "equipment/monster/casillas/casillas.equ"
+      },
+      "pointer_operands": {
+        "0xe96718": [
+          "0x8dc8f8"
+        ]
+      }
+    },
+    "[part set index]": {
+      "unregistered": {
+        "files": 459,
+        "count": 459,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 10054,
+        "count": 10054,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe9637c": [
+          "0x8dddf9"
+        ]
+      }
+    },
+    "[passive object]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe9457c": [
+          "0x8d50ab"
+        ]
+      }
+    },
+    "[physical attack]": {
+      "registered": {
+        "files": 204,
+        "count": 204,
+        "sample": 45481
+      },
+      "pointer_operands": {
+        "0xe8ff10": [
+          "0x8d34d8"
+        ]
+      }
+    },
+    "[physical critical hit]": {
+      "registered": {
+        "files": 6,
+        "count": 6,
+        "sample": 44704
+      },
+      "pointer_operands": {
+        "0xe93d20": [
+          "0x8d76a0"
+        ]
+      }
+    },
+    "[physical defense]": {
+      "registered": {
+        "files": 115,
+        "count": 115,
+        "sample": 43126
+      },
+      "pointer_operands": {
+        "0xe8fee8": [
+          "0x8d350b"
+        ]
+      }
+    },
+    "[price]": {
+      "registered": {
+        "files": 369,
+        "count": 369,
+        "sample": 45493
+      },
+      "unregistered": {
+        "files": 7,
+        "count": 7,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe95214": [
+          "0x8d8b2d",
+          "0x8dc138"
+        ]
+      }
+    },
+    "[probability]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94890": [
+          "0x8d4568"
+        ]
+      }
+    },
+    "[rarity]": {
+      "registered": {
+        "files": 472,
+        "count": 472,
+        "sample": 45541
+      },
+      "pointer_operands": {
+        "0xe8b3a0": [
+          "0x8d82ca",
+          "0x8db7dc"
+        ]
+      }
+    },
+    "[required full set for chatting emoticon]": {
+      "registered": {
+        "files": 22,
+        "count": 22,
+        "sample": 44848
+      },
+      "pointer_operands": {
+        "0xe96170": [
+          "0x8de461"
+        ]
+      }
+    },
+    "[rest motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe966b8": [
+          "0x8dcb38"
+        ]
+      }
+    },
+    "[set ability]": {
+      "registered": {
+        "files": 72,
+        "count": 72,
+        "sample": 44801
+      },
+      "pointer_operands": {
+        "0xe963ec": [
+          "0x8ddbe7"
+        ]
+      }
+    },
+    "[set item master]": {
+      "registered": {
+        "files": 548,
+        "count": 548,
+        "sample": 45536
+      },
+      "unregistered": {
+        "files": 12,
+        "count": 12,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe95068": [
+          "0x8d8e0b",
+          "0x8ddcad"
+        ]
+      }
+    },
+    "[set item]": {
+      "registered": {
+        "files": 72,
+        "count": 72,
+        "sample": 44801
+      },
+      "pointer_operands": {
+        "0xe96430": [
+          "0x8ddaef"
+        ]
+      }
+    },
+    "[set name]": {
+      "registered": {
+        "files": 72,
+        "count": 72,
+        "sample": 44801
+      },
+      "pointer_operands": {
+        "0xe96ce4": [
+          "0x8db635"
+        ]
+      }
+    },
+    "[sit motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 143,
+        "count": 143,
+        "sample": "equipment/monster/cosmofiend/aura_braze.equ"
+      },
+      "pointer_operands": {
+        "0xe967a0": [
+          "0x8dc5f8"
+        ]
+      }
+    },
+    "[skill levelup]": {
+      "registered": {
+        "files": 148,
+        "count": 148,
+        "sample": 44801
+      },
+      "pointer_operands": {
+        "0xe944a0": [
+          "0x8d5624",
+          "0x8d7871"
+        ]
+      }
+    },
+    "[special ability]": {
+      "registered": {
+        "files": 147,
+        "count": 147,
+        "sample": 45438
+      },
+      "pointer_operands": {
+        "0xe961f0": [
+          "0x8de408"
+        ]
+      }
+    },
+    "[spectrum]": {
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/priest/growtype/infighter.equ"
+      },
+      "pointer_operands": {
+        "0xe96ccc": [
+          "0x8db684"
+        ]
+      }
+    },
+    "[string data]": {
+      "registered": {
+        "files": 23,
+        "count": 23,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 2,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe9511c": [
+          "0x8d8cfa",
+          "0x8ddd3a"
+        ]
+      }
+    },
+    "[sub type]": {
+      "registered": {
+        "files": 1657,
+        "count": 1659,
+        "sample": 45556
+      },
+      "unregistered": {
+        "files": 34,
+        "count": 34,
+        "sample": "equipment/character/fighter/custom/definitegrab.equ"
+      },
+      "pointer_operands": {
+        "0xddaab4": [
+          "0x8d88dc",
+          "0x8dbe06"
+        ]
+      }
+    },
+    "[target]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94a7c": [
+          "0x8d423e"
+        ]
+      }
+    },
+    "[then]": {
+      "registered": {
+        "files": 12,
+        "count": 23,
+        "sample": 45608
+      },
+      "unregistered": {
+        "files": 2,
+        "count": 4,
+        "sample": "equipment/character/mage/avatar/belt/abelt_1660095.equ"
+      },
+      "pointer_operands": {
+        "0xe94ac0": [
+          "0x8d412e"
+        ]
+      }
+    },
+    "[throw motion 1-1]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe96690": [
+          "0x8dcbf8"
+        ]
+      }
+    },
+    "[throw motion 1-2]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe96668": [
+          "0x8dccb8"
+        ]
+      }
+    },
+    "[throw motion 2-1]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe96640": [
+          "0x8dcd78"
+        ]
+      }
+    },
+    "[throw motion 2-2]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe96618": [
+          "0x8dce38"
+        ]
+      }
+    },
+    "[throw motion 3-1]": {
+      "unregistered": {
+        "files": 7,
+        "count": 14,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe965f0": [
+          "0x8dcef8"
+        ]
+      }
+    },
+    "[throw motion 3-2]": {
+      "unregistered": {
+        "files": 7,
+        "count": 14,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "pointer_operands": {
+        "0xe965c8": [
+          "0x8dcfb8"
+        ]
+      }
+    },
+    "[usable job]": {
+      "unregistered": {
+        "files": 493,
+        "count": 493,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12513,
+        "count": 12513,
+        "sample": 102530009
+      },
+      "pointer_operands": {
+        "0xe9560c": [
+          "0x8d8322",
+          "0x8db938"
+        ]
+      }
+    },
+    "[usable period]": {
+      "registered": {
+        "files": 412,
+        "count": 412,
+        "sample": 200000001
+      },
+      "pointer_operands": {
+        "0xe95030": [
+          "0x8d8e69",
+          "0x8dbd9c"
+        ]
+      }
+    },
+    "[variation]": {
+      "unregistered": {
+        "files": 480,
+        "count": 480,
+        "sample": "character/gunner/at_avatar/belt/105530728.equ"
+      },
+      "registered": {
+        "files": 12415,
+        "count": 12415,
+        "sample": 102530009
+      },
+      "monster": {
+        "files": 4,
+        "count": 4,
+        "sample": "equipment/monster/soldier/hammerking/head1.equ"
+      },
+      "pointer_operands": {
+        "0xe96448": [
+          "0x8dda93"
+        ]
+      }
+    },
+    "[waiting motion]": {
+      "unregistered": {
+        "files": 12,
+        "count": 19,
+        "sample": "equipment/character/gunner/avatar/coat/acoat_blbyuniform.equ"
+      },
+      "monster": {
+        "files": 155,
+        "count": 155,
+        "sample": "equipment/monster/babydragon/babydragon.equ"
+      },
+      "pointer_operands": {
+        "0xe967d8": [
+          "0x8dc478"
+        ]
+      }
+    }
+  }
+}

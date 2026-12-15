@@ -83,6 +83,7 @@ impl Scene {
             cursor.focus(focused, self.elapsed_ms);
         }
         if !focused {
+            self.cancel_item_drag();
             self.audio.hover(None);
             self.town_pressed = false;
             self.right_pressed = false;
@@ -138,6 +139,9 @@ impl Scene {
     /// 更新逻辑鼠标坐标，并持续更新滑块或文字拖动，即使指针离开控件。
     pub fn pointer_move(&mut self, position: Option<[i32; 2]>, font: &mut Font) -> Result<()> {
         self.pointer = position;
+        if position.is_none() {
+            self.cancel_item_drag();
+        }
         if let Some(position) = position {
             self.move_control_window(position)?;
         }
@@ -210,6 +214,10 @@ impl Scene {
                     && let Some((slot, skill)) = self.skill_source(hit.control)
                 {
                     self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
+                } else if matches!(hit.action, Action::ItemSlot) {
+                    if let Some(item) = self.hovered_item() {
+                        self.emit(hit.control, EventKind::ItemRightClicked(item.address()));
+                    }
                 } else if matches!(hit.action, Action::Activate) {
                     self.emit(hit.control, EventKind::RightClicked);
                 }
@@ -232,6 +240,7 @@ impl Scene {
             cursor.button(true, down, self.elapsed_ms);
         }
         if down {
+            self.cancel_item_drag();
             let hit = self.hit_record();
             self.dismiss_popup = self.popup_press(hit.as_ref());
             self.town_pressed = hit.is_none()
@@ -255,6 +264,14 @@ impl Scene {
             };
             let i = hit.control;
             self.activate_control_window(i, hit.action);
+            if matches!(
+                hit.action,
+                Action::Activate | Action::WindowBody | Action::ItemSlot
+            ) && self.pick_item(i)
+            {
+                self.set_focus(None);
+                return Ok(None);
+            }
             if matches!(hit.action, Action::SkillSlot) {
                 self.set_focus(None);
                 self.pressed = self
@@ -266,7 +283,10 @@ impl Scene {
                 }
                 return Ok(None);
             }
-            if matches!(hit.action, Action::WindowBody | Action::WindowTitle) {
+            if matches!(
+                hit.action,
+                Action::WindowBody | Action::WindowTitle | Action::ItemSlot
+            ) {
                 self.set_focus(None);
                 self.pressed = None;
                 return Ok(None);
@@ -323,6 +343,9 @@ impl Scene {
         // BC9B1C 在左键释放时提交点击编号。弹窗外的按下只关闭弹窗，不得穿透到角色。
         if std::mem::take(&mut self.town_pressed) {
             self.town_click = self.town_target().map(|user| user.actor).zip(self.pointer);
+        }
+        if self.release_item() {
+            return Ok(None);
         }
         let Some(pressed) = self.pressed.take() else {
             return Ok(None);

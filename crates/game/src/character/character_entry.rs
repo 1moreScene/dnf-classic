@@ -11,13 +11,18 @@ use anyhow::{Result, ensure};
 #[cfg(feature = "probe")]
 use serde::{Deserialize, Serialize};
 
-/// 原二十字节技能等级调整记录；此处只承担退出动作时的生命周期清理。
+/// 原二十字节技能等级调整记录；装备、徽章及动作临时加级共用。
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct SkillLevelAdjustment {
     pub job: i32,
     pub skill: i32,
     pub amount: i32,
+}
+
+impl SkillLevelAdjustment {
+    /// 4E2FA0 的公共职业编号，不随可选职业数量改变。
+    pub const COMMON_JOB: i32 = 6;
 }
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]

@@ -1,0 +1,268 @@
+//! MOVE_ITEMSPACE 与 USE_AVATAR_EMBLEM。双方均核对空间、槽号及物品编号。
+use crate::{Client, Reader};
+use anyhow::{Result, ensure};
+
+pub const MOVE_ITEMSPACE: u16 = 19;
+pub const USE_AVATAR_EMBLEM: u16 = 214;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub slot: u16,
+    pub id: u32,
+}
+impl Cell {
+    /// 读取共同的物品坐标。
+    fn read(r: &mut Reader) -> Result<Self> {
+        Ok(Self {
+            slot: r.u16()?,
+            id: r.u32()?,
+        })
+    }
+    /// 写入槽号和客户端最后收到的编号。
+    fn write(self, b: &mut Vec<u8>) {
+        b.extend(self.slot.to_le_bytes());
+        b.extend(self.id.to_le_bytes());
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    Equip {
+        bag: Cell,
+        equipped: Cell,
+    },
+    Move {
+        bag: Cell,
+        equipped: Cell,
+    },
+    Swap {
+        space: u8,
+        destination: Cell,
+        source: Cell,
+    },
+    Inlay {
+        avatar: Cell,
+        jewels: Vec<(Cell, u8)>,
+    },
+}
+impl Command {
+    /// 488A20 穿脱均先写背包，488560 同栏移动先写落点再写来源。
+    fn endpoints(&self) -> Option<[(u8, Cell); 2]> {
+        match *self {
+            Self::Equip { bag, equipped } => Some([(0, bag), (3, equipped)]),
+            Self::Move { bag, equipped } => Some([(1, bag), (3, equipped)]),
+            Self::Swap {
+                space,
+                destination,
+                source,
+            } => Some([(space, destination), (space, source)]),
+            Self::Inlay { .. } => None,
+        }
+    }
+    /// 末尾四字节是当前连接的背包校验值，独立于槽位与移动数量。
+    pub fn parse(opcode: u16, body: &[u8]) -> Result<(Self, Option<u32>)> {
+        let mut check = None;
+        let mut r = Reader::new(body);
+        let cmd = match opcode {
+            MOVE_ITEMSPACE => {
+                let a = r.u8()?;
+                let first = Cell::read(&mut r)?;
+                let count = r.u32()?;
+                let b = r.u8()?;
+                let second = Cell::read(&mut r)?;
+                check = Some(r.u32()?);
+                match (a, b, count) {
+                    (0, 3, 1) => {
+                        ensure!(
+                            (9..41).contains(&first.slot)
+                                && (9..19).contains(&second.slot)
+                                && (first.id != 0 || second.id != 0),
+                            "invalid equipment slots"
+                        );
+                        Self::Equip {
+                            bag: first,
+                            equipped: second,
+                        }
+                    }
+                    (1, 3, 1) => {
+                        ensure!(
+                            first.slot < 105
+                                && second.slot < 9
+                                && (first.id != 0 || second.id != 0),
+                            "invalid avatar slots"
+                        );
+                        Self::Move {
+                            bag: first,
+                            equipped: second,
+                        }
+                    }
+                    (1, 1, 0) | (0, 0, 0) | (7, 7, 0) => {
+                        let range = match a {
+                            1 => 0..105,
+                            7 => 140..238,
+                            _ => 3..232,
+                        };
+                        ensure!(
+                            range.contains(&first.slot)
+                                && range.contains(&second.slot)
+                                && first.slot != second.slot
+                                && second.id != 0,
+                            "invalid swap slots"
+                        );
+                        Self::Swap {
+                            space: a,
+                            destination: first,
+                            source: second,
+                        }
+                    }
+                    _ => anyhow::bail!("invalid move spaces or count"),
+                }
+            }
+            USE_AVATAR_EMBLEM => {
+                let avatar = Cell::read(&mut r)?;
+                let count = r.u8()?;
+                ensure!(
+                    avatar.slot <= 104 && avatar.id != 0 && (1..=5).contains(&count),
+                    "invalid jewel count"
+                );
+                let mut jewels = Vec::new();
+                let mut used = 0u8;
+                for _ in 0..count {
+                    let cell = Cell::read(&mut r)?;
+                    let socket = r.u8()?;
+                    ensure!(
+                        socket < 5
+                            && used & (1 << socket) == 0
+                            && (169..232).contains(&cell.slot)
+                            && cell.id != 0,
+                        "invalid jewel slot"
+                    );
+                    used |= 1 << socket;
+                    jewels.push((cell, socket));
+                }
+                Self::Inlay { avatar, jewels }
+            }
+            _ => anyhow::bail!("unknown avatar command"),
+        };
+        r.padding()?;
+        Ok((cmd, check))
+    }
+    /// 生成命令正文，复用接收端的范围检查。
+    pub fn packet(&self, check: u32) -> Result<(u16, Vec<u8>)> {
+        let mut b = Vec::new();
+        let opcode = match self {
+            Self::Equip { .. } | Self::Move { .. } | Self::Swap { .. } => {
+                let [(a, first), (z, second)] = self.endpoints().unwrap();
+                b.push(a);
+                first.write(&mut b);
+                b.extend(u32::from(a != z).to_le_bytes());
+                b.push(z);
+                second.write(&mut b);
+                b.extend(check.to_le_bytes());
+                MOVE_ITEMSPACE
+            }
+            Self::Inlay { avatar, jewels } => {
+                avatar.write(&mut b);
+                b.push(jewels.len().try_into()?);
+                for (item, slot) in jewels {
+                    item.write(&mut b);
+                    b.push(*slot);
+                }
+                USE_AVATAR_EMBLEM
+            }
+        };
+        ensure!(
+            Self::parse(opcode, &b)? == (self.clone(), self.endpoints().map(|_| check)),
+            "invalid command"
+        );
+        Ok((opcode, b))
+    }
+    /// 成功应答回传规范化槽号或每个消耗堆栈的剩余量。
+    pub fn success(&self, remaining: &[(u16, u32)]) -> Vec<u8> {
+        let mut b = vec![1];
+        match self {
+            Self::Equip { .. } | Self::Move { .. } | Self::Swap { .. } => {
+                let [(a, first), (z, second)] = self.endpoints().unwrap();
+                b.push(a);
+                b.extend(first.slot.to_le_bytes());
+                b.extend(u32::from(a != z).to_le_bytes());
+                b.push(z);
+                b.extend(second.slot.to_le_bytes());
+            }
+            Self::Inlay { .. } => {
+                b.push(remaining.len() as u8);
+                for (slot, count) in remaining {
+                    b.extend(slot.to_le_bytes());
+                    b.extend(count.to_le_bytes());
+                }
+            }
+        }
+        b
+    }
+}
+impl Client {
+    /// 只接受与本次请求匹配的确认，实际显示由随后的物品和详情通知驱动。
+    pub fn avatar_command(&mut self, command: &Command, mask: u16) -> Result<bool> {
+        let check = if command.endpoints().is_some() {
+            self.player_data.inventory_value()? ^ u32::from(mask & 0x7fff)
+        } else {
+            0
+        };
+        let (opcode, b) = command.packet(check)?;
+        self.send(opcode, &b)?;
+        let reply = self.wait(1, opcode)?;
+        if reply.body.first() == Some(&0) {
+            return Ok(false);
+        }
+        let mut remaining = Vec::new();
+        if let Command::Inlay { jewels, .. } = command {
+            for (cell, _) in jewels {
+                if !remaining.iter().any(|&(slot, _)| slot == cell.slot) {
+                    let count = self
+                        .player_data
+                        .inventory
+                        .item(0, cell.slot)
+                        .ok_or_else(|| anyhow::anyhow!("missing jewel"))?
+                        .additional;
+                    remaining.push((cell.slot, count));
+                }
+                let n = remaining
+                    .iter_mut()
+                    .find(|(slot, _)| *slot == cell.slot)
+                    .unwrap();
+                n.1 =
+                    n.1.checked_sub(1)
+                        .ok_or_else(|| anyhow::anyhow!("empty jewel stack"))?;
+            }
+        }
+        ensure!(
+            reply.body == command.success(&remaining),
+            "unexpected avatar response"
+        );
+        match command {
+            Command::Equip { .. } | Command::Move { .. } => {
+                self.wait_matching(0, crate::USERINFO, |f| Ok(f.body.first() == Some(&1)))?;
+            }
+            Command::Swap {
+                space,
+                destination,
+                source,
+            } => {
+                self.wait_matching(0, crate::inventory::UPDATE_ITEM_LIST, |f| {
+                    if f.body.first() != Some(space) {
+                        return Ok(false);
+                    }
+                    let list = crate::inventory::ItemList::parse(&f.body, false)?;
+                    Ok([destination, source]
+                        .iter()
+                        .all(|cell| list.items.iter().any(|i| i.slot == cell.slot)))
+                })?;
+            }
+            Command::Inlay { .. } => {
+                self.wait_matching(0, crate::inventory::UPDATE_ITEM_LIST, |f| {
+                    Ok(f.body.first() == Some(&0))
+                })?;
+            }
+        }
+        Ok(true)
+    }
+}

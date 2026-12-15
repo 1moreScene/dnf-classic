@@ -1,5 +1,5 @@
 //! 仅挂载清单选中的原始 AudioTagDatabase 记录和正文，保持 XML 的 ITEM 顺序。
-use crate::assets::{checked, normalize};
+use crate::assets::{checked, checked_file, normalize};
 use anyhow::{Context, Result, bail, ensure};
 use quick_xml::{
     Reader,
@@ -23,9 +23,9 @@ pub(super) struct Item {
 
 #[derive(Debug)]
 pub(super) enum Kind {
-    Effect(Arc<[f32]>),
-    Ambient(Arc<[f32]>, f32, f32),
-    Music(Arc<[u8]>),
+    Effect(Arc<[u8]>),
+    Ambient(Arc<[u8]>, f32, f32),
+    Music(Arc<dnf_pvf::FileBytes>),
     Group(Vec<Item>),
     Random(Vec<Item>),
 }
@@ -45,7 +45,7 @@ pub(super) struct Tag {
 pub(super) type Database = HashMap<String, Arc<Tag>>;
 
 /// 按 RIFF 的长度和偶数字节边界遍历，不能假定 data 总在第 44 字节。
-fn wave(raw: &[u8]) -> Result<Arc<[f32]>> {
+fn wave(raw: &[u8]) -> Result<Arc<[u8]>> {
     ensure!(
         raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WAVE"),
         "invalid WAV"
@@ -83,7 +83,8 @@ fn wave(raw: &[u8]) -> Result<Arc<[f32]>> {
         "expected Citris mono PCM8 at 44100 Hz"
     );
     let pcm = pcm.filter(|p| !p.is_empty()).context("empty WAV")?;
-    Ok(pcm.iter().map(|b| (f32::from(*b) - 128.) / 128.).collect())
+    // 原包为无符号 PCM8；保留原始样本，混音时再按同一公式转为浮点，避免常驻四倍副本。
+    Ok(pcm.into())
 }
 
 /// 按原属性名读取；当前来源 XML 全部为 ASCII，带转义的值仍由 XML 读取器还原。
@@ -117,11 +118,17 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
     for name in [
         "combat-audio.json",
+        "default-weapon-audio.json",
         "initial-skill-audio.json",
         "throw-audio.json",
         "dungeon-audio.json",
         "quickslot-audio.json",
         "party-audio.json",
+        "experience-audio.json",
+        "stamina-audio.json",
+        "avatar-audio.json",
+        "emblem-audio.json",
+        "item-drag-audio.json",
         "town-move-audio.json",
     ] {
         let extra = root.join(name);
@@ -192,10 +199,10 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         .as_array()
         .context("audio music missing")?
     {
-        let data = checked(root, record, "path")?;
+        let data = checked_file(root, record, "path")?;
         music.insert(
             normalize(record["path"].as_str().context("music path")?),
-            Arc::<[u8]>::from(data),
+            Arc::new(data),
         );
     }
     let mut reader = Reader::from_reader(xml.as_slice());

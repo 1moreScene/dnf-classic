@@ -70,7 +70,7 @@ impl Scene {
             self.button_state(index, part, rect)
         };
         let frame = button.frames[state];
-        if frame >= 0 {
+        if frame >= 0 && !self.dragging_icon(index) {
             canvas.sprite_styled(
                 &assets.sprite(&button.path, frame)?,
                 position,
@@ -279,7 +279,7 @@ impl Scene {
             rgba: if disabled {
                 [140, 140, 140, 255]
             } else {
-                [221, 197, 147, 255]
+                editor.color.unwrap_or([221, 197, 147, 255])
             },
         };
         font.draw(canvas, &display, x, y, style)?;
@@ -559,6 +559,7 @@ impl Scene {
         self.hits.clear();
         let mut help = None;
         let mut drawn = 0;
+        let item_hover = self.hovered_item();
         for index in 0..self.states.len() {
             if let Some(window) = self
                 .control_windows
@@ -583,6 +584,7 @@ impl Scene {
                 continue;
             }
             let [x, y] = self.states[index].position;
+            let profile_start = canvas.profile_start();
             let spec = self.specs[index].clone();
             let outer_clip = self.visual_clips.get(&index).map(|rect| {
                 canvas.intersect_clip([
@@ -609,26 +611,7 @@ impl Scene {
                         )?,
                         Some(TextLayout::TextBoxBorder { rgba }) => {
                             let text = text.context("text box line missing")?;
-                            // BC2247..BC2317 在正文之前向八个方向各偏移一像素整行绘制。
-                            for (dx, dy) in [
-                                (-1, 0),
-                                (1, 0),
-                                (0, -1),
-                                (0, 1),
-                                (-1, -1),
-                                (-1, 1),
-                                (1, -1),
-                                (1, 1),
-                            ] {
-                                font.draw(
-                                    canvas,
-                                    text,
-                                    x + dx,
-                                    y + dy,
-                                    TextStyle { rgba, ..style },
-                                )?;
-                            }
-                            font.draw(canvas, text, x, y, style)?;
+                            font.draw_text_box_border(canvas, text, [x, y], style, rgba)?;
                         }
                         Some(TextLayout::DialogTitle) => assets.dialog_fonts()?.title.draw(
                             canvas,
@@ -992,10 +975,18 @@ impl Scene {
                     }
                 }
             }
+            self.draw_item_decorations(index, assets, canvas)?;
+            self.item_slot_hits(index);
+            if let Some(hit) = &item_hover
+                && hit.after == index
+            {
+                crate::game_ui::quickslot::draw_slot_highlight(assets, canvas, hit.position)?;
+            }
             if let Some(previous) = outer_clip {
                 canvas.clip(previous);
             }
             drawn += 1;
+            canvas.profile_control(&self.document.controls[index].name, profile_start);
         }
         if let Some(window) = self
             .control_windows
@@ -1040,6 +1031,7 @@ impl Scene {
         assets: &mut Assets,
         font: &mut Font,
         canvas: &mut Canvas,
+        snapshot: bool,
     ) -> Result<Report> {
         let cursor_visible = self
             .cursor
@@ -1063,8 +1055,11 @@ impl Scene {
         let help = self
             .render_help(assets, font, canvas, cursor_visible, None)?
             .or(window_help);
+        let item_hover = self.hovered_item();
+        let item_info =
+            self.draw_item_info(assets, font, canvas, cursor_visible, item_hover.as_ref())?;
         let skill_info = self.draw_skill_info(assets, font, canvas, cursor_visible)?;
-        self.draw_dragged_skill(assets, canvas)?;
+        self.draw_dragged_icon(assets, canvas)?;
         // 956705、94FCC7…94FD35 将 MonoLayer 第零帧按整倍数铺过视口。
         if self.screen_fade != 0 {
             let mono = assets.sprite("Common/Etc/MonoLayer.img", 0)?;
@@ -1083,23 +1078,32 @@ impl Scene {
                 },
             );
         }
-        let cursor = self
-            .cursor
-            .as_mut()
-            .map(|cursor| {
-                cursor.render(
-                    assets,
-                    canvas,
-                    self.pointer,
-                    self.window_focused,
-                    self.elapsed_ms,
-                    target.is_some(),
-                )
-            })
-            .transpose()?;
+        let cursor = self.cursor.as_ref().map(|cursor| {
+            cursor.report(
+                self.window_focused,
+                cursor_visible,
+                self.elapsed_ms,
+                target.is_some(),
+            )
+        });
+        if let Some(report) = &cursor {
+            report.render(
+                assets,
+                canvas,
+                item_info.as_ref().map_or(255, |r| r.cursor_alpha),
+            )?;
+        }
         // 密码编辑框的正文和输入法预编辑只留在活跃控件，报告和检查点仅保留掩码。
-        let mut states = self.states.clone();
-        let mut events = self.events.clone();
+        let mut states = if snapshot {
+            self.states.clone()
+        } else {
+            Vec::new()
+        };
+        let mut events = if snapshot {
+            self.events.clone()
+        } else {
+            Vec::new()
+        };
         for (index, state) in states.iter_mut().enumerate() {
             if let Some(editor) = &mut state.editor
                 && editor.password
@@ -1124,16 +1128,30 @@ impl Scene {
             controls: self.states.iter().filter(|s| s.alive).count(),
             drawn,
             pending: Vec::new(),
-            hits: self.hits.clone(),
+            hits: if snapshot {
+                self.hits.clone()
+            } else {
+                Vec::new()
+            },
             states,
             focus: self.focus,
             events,
             elapsed_ms: self.elapsed_ms,
-            parameters: self.specs.clone(),
-            tab_groups: self.tab_groups.clone(),
+            parameters: if snapshot {
+                self.specs.clone()
+            } else {
+                Vec::new()
+            },
+            tab_groups: if snapshot {
+                self.tab_groups.clone()
+            } else {
+                Vec::new()
+            },
             cursor,
             help,
             skill_info,
+            item_hover,
+            item_info,
         })
     }
     /// 复选框和单选项共用原四帧选择规则。

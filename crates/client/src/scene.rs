@@ -64,6 +64,7 @@ pub struct State {
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Action {
+    ItemSlot,
     SkillSlot,
     Activate,
     Check,
@@ -89,8 +90,17 @@ pub struct Hit {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum EventKind {
+    ItemRightClicked(crate::game_ui::item_info::ItemAddress),
+    ItemPicked(crate::game_ui::item_info::ItemAddress),
+    ItemDropped {
+        source: crate::game_ui::item_info::ItemAddress,
+        destination: crate::game_ui::item_info::ItemAddress,
+    },
     SkillSlotMoved([u8; 2]),
-    SkillCommandToggled { slot: u8, skill: i32 },
+    SkillCommandToggled {
+        slot: u8,
+        skill: i32,
+    },
     Clicked,
     RightClicked,
     Checked(bool),
@@ -102,7 +112,9 @@ pub enum EventKind {
     AnimationFinished,
     AnimationFlag(i16),
     Sound(String),
-    WindowActivated { raise: bool },
+    WindowActivated {
+        raise: bool,
+    },
     WindowMoved([i32; 2]),
 }
 #[derive(Clone, Debug, Serialize)]
@@ -132,6 +144,10 @@ pub struct Report {
     pub help: Option<crate::help::HelpReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill_info: Option<crate::game_ui::skill_info::SkillInfoReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_hover: Option<crate::game_ui::item_info::ItemHover>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_info: Option<crate::game_ui::item_info::ItemInfoReport>,
 }
 
 pub struct Scene {
@@ -155,10 +171,14 @@ pub struct Scene {
         std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) skill_slots: std::collections::BTreeMap<usize, crate::game_ui::quickslot::SkillSlot>,
+    pub(crate) items: crate::game_ui::item_info::ItemLayer,
     pub(crate) skill_info: Option<crate::game_ui::skill_info::SkillInfoWindow>,
     pub(crate) hits: Vec<Hit>,
     pub(crate) players: Vec<Option<Player>>,
     game_players: std::collections::BTreeMap<usize, dnf_game::animation::CNRDAnimation>,
+    // 同一人物在城镇与窗口各有独立的主体时钟，不能按变动的层序号识别。
+    appearance_groups:
+        std::collections::BTreeMap<(String, String), (usize, std::ops::Range<usize>)>,
     // 由外部游戏对象持有时钟的画面，重建时不能覆盖为上次渲染帧。
     synced_animations: std::collections::BTreeSet<usize>,
     pub(crate) mirrored_animations: std::collections::BTreeSet<usize>,
@@ -222,6 +242,7 @@ impl Scene {
     }
     /// 将后续注册的控件设为当前模态输入范围，保留底层绘制和业务禁用状态。
     pub fn begin_modal(&mut self) {
+        self.cancel_item_drag();
         self.modal_start = self.document.controls.len();
         self.right_pressed = false;
         self.town_pressed = false;
@@ -264,6 +285,16 @@ impl Scene {
             .as_mut()
             .context("control has no editor")?
             .exact_utf8 = true;
+        Ok(())
+    }
+    /// 设置原 CNEdit 的正文颜色，未指定时继续采用公共编辑框默认颜色。
+    pub fn set_edit_color(&mut self, id: ControlId, rgba: [u8; 4]) -> Result<()> {
+        self.id(id.0)?;
+        self.states[id.0]
+            .editor
+            .as_mut()
+            .context("control has no editor")?
+            .color = Some(rgba);
         Ok(())
     }
     /// 保留原皮肤宽度和 UTF-16 容量，允许正文随光标水平滚动。
@@ -356,6 +387,7 @@ impl Scene {
             scroll_thumb_hover: Default::default(),
             pressed: None,
             skill_slots: Default::default(),
+            items: Default::default(),
             skill_info: None,
             hits: Vec::new(),
             players: Vec::new(),
@@ -371,6 +403,7 @@ impl Scene {
             actor_objects: Default::default(),
             actor_effects: Default::default(),
             game_players: Default::default(),
+            appearance_groups: Default::default(),
             synced_animations: Default::default(),
             mirrored_animations: Default::default(),
             tab_groups: Vec::new(),
@@ -916,6 +949,11 @@ impl Scene {
         }
         Ok(())
     }
+    /// 公共控制器读取同一个场景时钟，粒子和界面无需另建可能偏移的计时起点。
+    pub fn elapsed_ms(&self) -> u64 {
+        self.elapsed_ms
+    }
+
     /// 推进公共时间，窗口与离屏回放传入同一毫秒增量。
     pub fn advance(&mut self, milliseconds: u64) {
         self.elapsed_ms = self.elapsed_ms.saturating_add(milliseconds);
@@ -970,8 +1008,19 @@ impl Scene {
     pub fn drain_events(&mut self) -> Vec<UiEvent> {
         std::mem::take(&mut self.events)
     }
-    /// 程序化页面重排时保留同名同路径动画的时间轴，其他控件仍重新获得独立生命周期。
-    pub fn inherit_animations(&mut self, previous: &Self) {
+    /// 记录一个外观实例的主体与整组图层，包含主体之前的负优先级武器层。
+    pub(crate) fn register_appearance(
+        &mut self,
+        name: &str,
+        motion: &str,
+        body: usize,
+        layers: std::ops::Range<usize>,
+    ) {
+        self.appearance_groups
+            .insert((name.into(), motion.into()), (body, layers));
+    }
+    /// 程序化页面重排时保留同名同路径动画的时间轴，新装备层跟随原主体的动作进度。
+    pub fn inherit_animations(&mut self, previous: &Self) -> Result<()> {
         self.elapsed_ms = previous.elapsed_ms;
         let mut inherited = std::collections::BTreeSet::new();
         for index in 0..self.states.len() {
@@ -1010,12 +1059,25 @@ impl Scene {
                     self.game_players.insert(index, clock.clone());
                 }
             } else if let Some(clock) = self.game_players.get_mut(&index) {
-                // 新切换的角色动作以当前时刻开始；不能以城镇累计时间推进刚创建的 Move。
-                clock
-                    .restart(self.elapsed_ms as i32)
-                    .expect("validated animation restart");
+                // 换装会增删图层或改变层序。只继承同一实例同一动作的时间，切换动作从零开始。
+                let body = self
+                    .appearance_groups
+                    .iter()
+                    .find(|(_, (_, layers))| layers.contains(&index))
+                    .and_then(|(key, _)| previous.appearance_groups.get(key))
+                    .and_then(|(id, _)| previous.game_players.get(id));
+                let now = self.elapsed_ms as i32;
+                clock.restart(now)?;
+                if let Some(body) = body {
+                    let elapsed = body.frame_start_ms.wrapping_add(body.frame_elapsed_ms());
+                    clock.seek_elapsed(elapsed, now)?;
+                    clock.advance(now)?;
+                    // 立即更新本次绘制，跳过定位途中已经过去的音效和帧通知。
+                    self.apply_game_animation(index, Vec::new(), false)?;
+                }
             }
         }
+        Ok(())
     }
     /// 取得列表配置，组合框复用相同的选择和滚动机制。
     pub(crate) fn list_config(&self, index: usize) -> Option<&ListBox> {
@@ -1062,7 +1124,20 @@ impl Scene {
         font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<Report> {
+        font.begin_frame();
         self.advance_game_animations()?;
-        self.draw_controls(assets, font, canvas)
+        self.draw_controls(assets, font, canvas, true)
+    }
+
+    /// 实时窗口沿用完整绘制与命中登记，仅省略导出报告所需的整页状态快照。
+    pub(crate) fn render_frame(
+        &mut self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+    ) -> Result<Report> {
+        font.begin_frame();
+        self.advance_game_animations()?;
+        self.draw_controls(assets, font, canvas, false)
     }
 }

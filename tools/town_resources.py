@@ -63,6 +63,19 @@ def move_destination(client, output):
                  [dict(path=path, sha256=sha(raw), bytes=len(raw))], prefix='town_move')
 
 
+def level_up(client, output):
+    """4B9740 的三个普通城镇动画共用原 PVF，逐个核对实际引用的 IMG。"""
+    archive = Archive.open(output / 'Script.pvf')
+    images, scripts = set(), []
+    for name in ('levelup', 'blast1', 'blast2'):
+        path = f'common/commoneffect/animation/{name}.ani'
+        raw = archive.read(path)
+        scripts.append(dict(path=path, sha256=sha(raw), bytes=len(raw)))
+        images.update('sprite/' + image['text'].replace('\\', '/').lower()
+                      for image in parse(raw)['image_paths'])
+    return build(client, output, images, 'town-level-up-resources.json', scripts, prefix='town_level_up')
+
+
 def main():
     """只创建按需新包；已有不同正文明确失败，不修改原客户端与项目 PVF。"""
     parser=argparse.ArgumentParser(description=__doc__)
@@ -76,9 +89,11 @@ def main():
     player_images={'sprite/interface/base.img'}
     player=build(load_sources()['client'],args.output,player_images,'town-player-resources.json',[],prefix='town_player')
     marker = move_destination(load_sources()['client'], args.output)
-    all_images = sorted(images | object_images | player_images | set(marker['image_candidates']))
-    all_scripts = scripts + object_scripts + marker['scripts']
-    packages = [p for group in (report, objects, player, marker) for p in group['packages']]
+    effects = level_up(load_sources()['client'], args.output)
+    groups = (report, objects, player, marker, effects)
+    all_images = sorted({path for group in groups for path in group['image_candidates']})
+    all_scripts = [script for group in groups for script in group['scripts']]
+    packages = [p for group in groups for p in group['packages']]
     summary = dict(entry=entry, images=all_images, scripts=all_scripts, packages=packages)
     target = ROOT / 'docs/resources/town-assets.json'
     target.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')

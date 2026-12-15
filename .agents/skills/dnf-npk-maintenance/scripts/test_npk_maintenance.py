@@ -41,6 +41,16 @@ class MaintenanceTests(unittest.TestCase):
         self.raw = fixture([("A/테스트.img", b"first"), ("A/delete.img", b"discard"), ("B/final.img", b"last")])
         self.source.write_bytes(self.raw)
 
+    def test_directory_selection(self):
+        """重名仅允许路径、序号和摘要三者同时命中。"""
+        data = fixture([("A.img", b"one"), ("a.img", b"two")])
+        digest = tool.digest(b"two")
+        out, _ = tool.rebuild_selected(data, KEY, {"a.img": (1, digest)})
+        self.assertEqual(out, fixture([("a.img", b"two")]))
+        for bad in [{"a.img": (0, digest)}, {"b.img": (1, digest)}, {}]:
+            with self.assertRaises(ValueError):
+                tool.rebuild_selected(data, KEY, bad)
+
     def apply(self, **changes):
         """调用实际删除事务，可显式替换参数来验证失败边界。"""
         args = dict(source=self.source, entry="a/delete.img", expected_hash=tool.digest(self.raw), client_root=self.client,

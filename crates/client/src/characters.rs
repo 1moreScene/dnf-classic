@@ -1,6 +1,7 @@
 //! 选择角色与创建角色页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
 mod account;
 mod config;
+mod deletion;
 mod party;
 use crate::dungeon::DungeonScene;
 use crate::{
@@ -30,6 +31,31 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// 选角名册到进城之间也可能到期，进城与在线换装统一从本机详情更新外观。
+fn apply_equipment(
+    character: &mut Character,
+    details: &dnf_protocol::player::CharacterDetails,
+) -> Result<bool> {
+    let mut visual = character.clone();
+    visual.appearance = details
+        .equipment
+        .iter()
+        .map(|item| dnf_protocol::Appearance {
+            item: item.id,
+            slot: item.slot,
+            look: item.look,
+            enchant: item.enchant,
+            attribute: ((item.attribute & 31) << 1) | u8::from(item.enhance_type != 0),
+        })
+        .collect();
+    crate::town::presence::town_appearance(&mut visual)?;
+    if character.appearance == visual.appearance {
+        return Ok(false);
+    }
+    character.appearance = visual.appearance;
+    Ok(true)
+}
+
 const SELECT_IMAGE: &str = "interface/newselectcharacter.img";
 const CREATE_IMAGE: &str = "interface/newcreatecharacter.img";
 const YELLOW: [u8; 4] = [255, 227, 171, 255];
@@ -48,8 +74,14 @@ pub enum Page {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Modal {
     Name,
-    Delete,
-    Notice { message: String },
+    Delete {
+        index: usize,
+        name: String,
+        anchor: [i32; 2],
+    },
+    Notice {
+        message: String,
+    },
 }
 #[derive(Debug)]
 enum Request {
@@ -60,6 +92,7 @@ enum Request {
     MoveTown(dnf_protocol::town::PositionUpdate),
     Chat(Vec<u8>),
     ChangeSkillSlot([u8; 2]),
+    Avatar(dnf_protocol::avatar::Command),
     ChangeArea(dnf_protocol::town::AreaState),
     Party(dnf_protocol::party::Command),
     StartGame,
@@ -87,12 +120,16 @@ enum Response {
         Vec<Frame>,
     ),
     Notified(Vec<dnf_protocol::Frame>),
+    AvatarChanged(Option<dnf_protocol::avatar::Command>, Vec<Frame>),
     SkillSlotChanged([u8; 2], bool, Vec<Frame>),
     PeerReady(bool),
     Peer(Vec<(u16, dnf_protocol::nudp::PeerMessage)>),
     Failed(i32),
+    DeleteRejected(Option<i32>),
     Disconnected(i32),
 }
+type EquipmentTypes = std::sync::Arc<std::collections::BTreeMap<u32, bool>>;
+
 struct Network {
     loading_mask: u16,
     ping: Option<Duration>,
@@ -118,7 +155,9 @@ pub struct Snapshot {
 pub struct CharacterFlow {
     pub state: Snapshot,
     network: Option<Network>,
+    equipment_types: EquipmentTypes,
     descriptions: Vec<Vec<String>>,
+    delete_confirmation: String,
     dirty: bool,
     error: Option<i32>,
     connection: Option<String>,
@@ -148,7 +187,15 @@ impl Network {
         }
     }
     /// 在后台线程保持单一认证会话，超时与失败送回主线程，窗口线程不执行网络读写。
-    fn start(address: String, account: String, password: String, register: bool) -> Self {
+    fn start(
+        address: String,
+        account: String,
+        password: String,
+        register: bool,
+        equipment_types: EquipmentTypes,
+    ) -> Self {
+        // B3D27C 在连接构造时建立一次，物品移动与地下城加载共享。
+        let loading_mask = rand::random::<u16>() & 0x7fff;
         let (requests, queue) = mpsc::channel();
         let (sender, responses) = mpsc::channel();
         std::thread::spawn(move || {
@@ -163,7 +210,8 @@ impl Network {
             let connected = Client::connect(&address, &account, &password);
             drop(password);
             let mut client = match connected {
-                Ok((client, roster)) => {
+                Ok((mut client, roster)) => {
+                    client.player_data.inventory.equipment_types = Some(equipment_types);
                     if sender.send(Response::Ping(client.channel_rtt())).is_err()
                         || sender.send(Response::Connected(roster)).is_err()
                     {
@@ -258,6 +306,15 @@ impl Network {
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
                 let result = match request {
+                    Request::Avatar(command) => {
+                        client
+                            .avatar_command(&command, loading_mask)
+                            .map(|success| {
+                                let frames = client.take_notifications();
+                                Self::update_peers(&mut peers, &frames);
+                                Response::AvatarChanged(success.then_some(command), frames)
+                            })
+                    }
                     Request::ChangeSkillSlot(slots) => {
                         client.change_skill_slot(slots).map(|moved| {
                             let frames = client.take_notifications();
@@ -359,6 +416,12 @@ impl Network {
                     Err(error) => {
                         eprintln!("角色请求失败：{error:#}");
                         if let Some(rejected) = error.downcast_ref::<dnf_protocol::Rejected>() {
+                            if rejected.opcode == dnf_protocol::DELETE {
+                                let _ = sender.send(Response::DeleteRejected(deletion::failure(
+                                    rejected.code,
+                                )));
+                                continue;
+                            }
                             use dnf_protocol::party::*;
                             Response::Failed(match (rejected.opcode, rejected.code) {
                                 (REQ_PEER, 3) => 698,
@@ -397,8 +460,7 @@ impl Network {
             }
         });
         Self {
-            // B3D27C 在连接构造时建立 15 位的共享值。本地连接独立抽取一次。
-            loading_mask: rand::random::<u16>() & 0x7fff,
+            loading_mask,
             ping: None,
             requests,
             responses,
@@ -459,8 +521,17 @@ impl CharacterFlow {
                 close_requested: false,
             },
             network: None,
+            equipment_types: std::sync::Arc::new(
+                assets
+                    .equipment()?
+                    .0
+                    .iter()
+                    .map(|(&id, item)| (id, item.avatar.is_some()))
+                    .collect(),
+            ),
             account: String::new(),
             descriptions,
+            delete_confirmation: deletion::confirmation(assets)?.to_owned(),
             dirty: true,
             error: None,
             connection,
@@ -495,7 +566,7 @@ impl CharacterFlow {
         rect: [i32; 4],
         maximum: u32,
         value: i32,
-    ) -> Result<()> {
+    ) -> Result<crate::scene::ControlId> {
         let button = |first| Button {
             path: layout::COMMON.into(),
             frames: [first, first + 1, first + 2, first + 3],
@@ -519,7 +590,9 @@ impl CharacterFlow {
         )?;
         scene.set_size(id, [rect[2], rect[3]])?;
         scene.set_value(id, value)?;
-        Ok(())
+        scene.set_scroll_thumb_hover(id, 21, assets)?;
+        scene.register_scroll_region(id, [0, 0, rect[2], rect[3]])?;
+        Ok(id)
     }
     /// 按官方两行四列排列空槽和角色，滚动条显示剩余的两行槽位。
     fn selection(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
@@ -669,7 +742,7 @@ impl CharacterFlow {
             scene,
             assets,
             "roster-scroll",
-            [575, 54, 8, 363],
+            [575, 54, 9, 363],
             2,
             self.state.scroll as i32,
         )?;
@@ -785,14 +858,15 @@ impl CharacterFlow {
                 YELLOW,
             )?;
         }
-        Self::scroll(
+        let scroll = Self::scroll(
             scene,
             assets,
             "description-scroll",
-            [575, 187, 8, 139],
+            [575, 187, 9, 139],
             description.len().saturating_sub(11) as u32,
             self.state.description_scroll as i32,
         )?;
+        scene.register_scroll_region(scroll, [-276, -3, 285, 142])?;
         let create =
             layout::numbered_button(scene, assets, font, "confirm-job", 21285, [350, 332], 66)?;
         scene.set_disabled(
@@ -872,73 +946,21 @@ impl CharacterFlow {
         if let Modal::Notice { message } = modal {
             return crate::dialog::message(scene, assets, font, message);
         }
-        layout::panel(
-            scene,
-            assets,
-            "dialog",
-            [183, 170, 274, 140],
-            layout::COMMON,
-            0,
-        )?;
-        let message = assets
-            .strings
-            .get(&917)
-            .context("delete confirmation missing")?
-            .clone();
-        for (index, line) in layout::lines(font, &message, 246)?
-            .iter()
-            .take(3)
-            .enumerate()
+        if let Modal::Delete {
+            index,
+            name,
+            anchor,
+        } = modal
         {
-            layout::text(
+            deletion::build(
                 scene,
                 assets,
                 font,
-                &format!("dialog-message-{index}"),
-                line,
-                [198, 186 + index as i32 * 14, 246, 14],
-                YELLOW,
+                *index,
+                name,
+                *anchor,
+                self.state.pending,
             )?;
-        }
-        if !matches!(modal, Modal::Notice { .. }) {
-            let id = scene.add_control(
-                Control::new(
-                    "character-name",
-                    [204, 235],
-                    P::EditBox(EditBox {
-                        background: None,
-                        size: [224, 17],
-                        max_units: 12,
-                        text_width_limit: 224,
-                        string_id: 0,
-                    }),
-                )?,
-                assets,
-            )?;
-            scene.set_edit_skin(
-                id,
-                Some(EditSkin {
-                    path: layout::COMMON.into(),
-                    frames: [63, 64, 65],
-                }),
-                assets,
-            )?;
-            scene.set_text(id, "", font)?;
-            scene.focus(Some(id))?;
-        }
-        let ok = layout::numbered_button(scene, assets, font, "dialog-ok", 21400, [225, 278], 90)?;
-        scene.set_disabled(ok, self.state.pending)?;
-        if !matches!(modal, Modal::Notice { .. }) {
-            let cancel = layout::numbered_button(
-                scene,
-                assets,
-                font,
-                "dialog-cancel",
-                21401,
-                [323, 278],
-                90,
-            )?;
-            scene.set_disabled(cancel, self.state.pending)?;
         }
         Ok(())
     }
@@ -988,13 +1010,11 @@ impl CharacterFlow {
                 if let Some(active) = &mut self.active {
                     if self.worldmap.is_some() || self.party.blocked() || scene.skill_info.is_none()
                     {
-                        self.game_ui.skill_info.borrow_mut().clear_input();
+                        self.game_ui.clear_info_input();
                         scene.skill_info = None;
+                        scene.items = Default::default();
                     }
-                    scene.update_skill_slots(
-                        &mut active.player,
-                        self.game_ui.data.skill_info.as_ref(),
-                    )?;
+                    scene.update_skill_slots(&mut active.player)?;
                 }
                 if self.worldmap.is_none()
                     && self.state.page == Page::Town
@@ -1049,7 +1069,34 @@ impl CharacterFlow {
     }
     /// 将命名输入交给同一服务端请求队列，等待期间禁止重复提交。
     fn submit(&mut self, scene: &Scene) -> Result<()> {
-        if self.state.pending {
+        if self.state.pending || scene.is_composing() {
+            return Ok(());
+        }
+        if let Some(Modal::Delete { index, name, .. }) = &self.state.modal {
+            let confirmation = &scene
+                .state(scene.find("delete-confirmation")?)?
+                .editor
+                .as_ref()
+                .context("delete editor missing")?
+                .text;
+            if confirmation != &self.delete_confirmation {
+                return Ok(());
+            }
+            if self
+                .state
+                .characters
+                .get(*index)
+                .is_none_or(|character| character.name != *name)
+            {
+                // 9A3324/9A3470：名册已变化则关闭旧确认，不为另一个角色发出删除。
+                self.state.modal = None;
+                self.dirty = true;
+                return Ok(());
+            }
+            let request = Request::Delete(u8::try_from(*index)?, name.clone());
+            self.send(request)?;
+            // 9A3324/9A3470 在发送后关闭确认窗口，名册仍只接受服务端结果。
+            self.state.modal = None;
             return Ok(());
         }
         let name = scene
@@ -1069,14 +1116,6 @@ impl CharacterFlow {
         }
         let request = match self.state.modal {
             Some(Modal::Name) => Request::Create(self.state.creation_job, name),
-            Some(Modal::Delete) => {
-                let index = self.state.selected.context("no selected character")?;
-                if self.state.characters[index].name != name {
-                    self.error = Some(835);
-                    return Ok(());
-                }
-                Request::Delete(index as u8, name)
-            }
             _ => return Ok(()),
         };
         self.send(request)
@@ -1400,7 +1439,16 @@ impl CharacterFlow {
                 eprintln!("DNF.cfg: {error}");
             }
             if !dialog {
+                if self.state.page == Page::Town
+                    && !self.state.pending
+                    && let Some(command) =
+                        self.game_ui
+                            .inventory_events(assets, &events, scene.pointer)?
+                {
+                    self.send(Request::Avatar(command))?;
+                }
                 self.skill_slot_events(scene, assets, &events)?;
+                self.dirty |= before != self.game_ui.manager.visible().count();
                 scene
                     .audio
                     .windows_changed(before, self.game_ui.manager.visible().count());
@@ -1537,8 +1585,16 @@ impl CharacterFlow {
                     self.dirty = true;
                 }
                 "delete-character" => {
-                    self.state.modal = Some(Modal::Delete);
-                    self.dirty = true;
+                    if let Some(index) = self.state.selected
+                        && let Some(character) = self.state.characters.get(index)
+                    {
+                        self.state.modal = Some(Modal::Delete {
+                            index,
+                            name: character.name.clone(),
+                            anchor: scene.pointer.unwrap_or([640 / 2, 480 / 2]),
+                        });
+                        self.dirty = true;
+                    }
                 }
                 "quit" => self.state.close_requested = true,
                 "enter-game" => {
@@ -1583,6 +1639,9 @@ impl CharacterFlow {
         canvas: &mut Canvas,
     ) -> Result<serde_json::Value> {
         let mut ui = serde_json::to_value(&self.game_ui)?;
+        ui["hud"]["experience"] = serde_json::to_value(
+            crate::game_ui::CNRDBaseInterface::experience(assets, &self.game_ui.data),
+        )?;
         ui["hud"]["skill_slots"] =
             serde_json::to_value(scene.skill_slots.values().collect::<Vec<_>>())?;
         ui["status"] = serde_json::to_value(self.active.as_ref().map(|active| active.status()))?;
@@ -1682,6 +1741,9 @@ impl CharacterFlow {
                         self.town.as_ref().is_some_and(|town| {
                             town.players.values().any(|user| {
                                 user.character.name == name
+                                    && expected["town_level"].as_u64().is_none_or(|level| {
+                                        u64::from(user.character.level) == level
+                                    })
                                     && (expected["target"].is_null()
                                         || expected["target"]
                                             == serde_json::json!(user.player.target))
@@ -1752,10 +1814,59 @@ impl CharacterFlow {
         }
         if let Some(town) = &mut self.town {
             town.party = self.party.own;
-            self.dirty |= town.receive(assets, frame)?;
+            // 换区确认可能与身份更新同批抵达。新图从零计时，不能沿用屏幕上旧图的时钟。
+            let now_ms = if scene.path == town.map_path {
+                scene.elapsed_ms
+            } else {
+                0
+            };
+            self.dirty |= town.receive(assets, frame, now_ms)?;
         }
+        let before = if frame.opcode == dnf_protocol::inventory::PROGRESS {
+            self.game_ui.data.progress.clone()
+        } else {
+            None
+        };
         if !self.game_ui.data.receive(frame.opcode, &frame.body)? {
             return Ok(());
+        }
+        if let (Some(old), Some(new)) = (before, &self.game_ui.data.progress) {
+            self.game_ui.chatting.progress_notice(assets, &old, new)?;
+            if new.skill_points > old.skill_points {
+                self.game_ui
+                    .hud
+                    .gained_sp(self.session_elapsed.wrapping_add(scene.elapsed_ms));
+                scene.audio.play("SP_GET");
+            }
+            // 类型二在 93FE8A 和 93FF00 保留本机接收。PeerNetwork 只发远端，本机在此消费一次。
+            if new.level > old.level
+                && let Some(character) = self
+                    .state
+                    .selected
+                    .and_then(|i| self.state.characters.get(i))
+            {
+                self.game_ui
+                    .chatting
+                    .level_notice(assets, &character.name, new.level)?;
+            }
+            if old.level != new.level
+                && self.party.own.is_some()
+                && let Some(network) = &self.network
+                && let Some(identity) = self
+                    .active
+                    .as_ref()
+                    .and_then(|a| a.player.runtime.network_identity)
+            {
+                let packet = dnf_protocol::peer::LevelPacket {
+                    identity,
+                    previous: old.level,
+                    level: new.level,
+                };
+                network
+                    .requests
+                    .send(Request::Peer(vec![packet.message()]))
+                    .context("peer network worker stopped")?;
+            }
         }
         self.dirty = true;
         let character = self
@@ -1774,13 +1885,28 @@ impl CharacterFlow {
                 CNRDConfigFile::for_character(&assets.root, &self.account, character)
                     .restore(&mut active.player.runtime)?;
             }
-            (dnf_protocol::USERINFO, Some(1)) => active.install_details(
-                &assets.pvf,
-                character,
-                data.local_details().context("local details missing")?,
-            )?,
+            (dnf_protocol::USERINFO, Some(1)) => {
+                let details = data.local_details().context("local details missing")?;
+                if apply_equipment(character, details)? {
+                    self.party
+                        .characters
+                        .insert(active.actor_id, character.clone());
+                    if let Some(town) = &mut self.town {
+                        town.prepare_player(assets, character)?;
+                    }
+                }
+                active.install_details(
+                    &assets.pvf,
+                    character,
+                    details,
+                    self.state.page == Page::Dungeon,
+                )?;
+                if let Some(town) = &mut self.town {
+                    town.player.speed_multiplier = active.town_speed();
+                }
+            }
             (dnf_protocol::USERINFO, Some(0)) | (dnf_protocol::inventory::PROGRESS, _) => {
-                active.sync_growth(&assets.pvf, character, data)?;
+                active.sync_growth(&assets.pvf, character, data, frame.opcode)?;
             }
             _ => {}
         }
@@ -1799,8 +1925,7 @@ impl Controller for CharacterFlow {
         if self.game_ui.chatting.editing() && down {
             return false;
         }
-        if matches!(self.state.page, Page::Town | Page::Dungeon)
-            && self.game_ui.skill_info.borrow_mut().key_state(key, down)
+        if matches!(self.state.page, Page::Town | Page::Dungeon) && self.game_ui.info_key(key, down)
         {
             return true;
         }
@@ -1842,7 +1967,7 @@ impl Controller for CharacterFlow {
     /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
     fn window_focus(&mut self, focused: bool) {
         if !focused {
-            self.game_ui.skill_info.borrow_mut().clear_input();
+            self.game_ui.clear_info_input();
         }
         if let Some(dungeon) = &mut self.dungeon {
             dungeon.focus(focused);
@@ -1878,7 +2003,7 @@ impl Controller for CharacterFlow {
                 || (!editing && !scene.is_editing() && key == "Enter")
             {
                 if !editing {
-                    self.game_ui.skill_info.borrow_mut().clear_input();
+                    self.game_ui.clear_info_input();
                     if let Some(town) = &mut self.town {
                         town.clear_input();
                     }
@@ -2075,6 +2200,7 @@ impl Controller for CharacterFlow {
             .map(|n| n.responses.try_iter().collect())
             .unwrap_or_default();
         for response in responses {
+            let deleted = matches!(&response, Response::Roster(_, Some("CHARACTER_DELETED")));
             if let Response::Roster(_, Some(tag)) = &response {
                 scene.audio.play(tag);
             }
@@ -2089,6 +2215,31 @@ impl Controller for CharacterFlow {
                 self.state.pending = false;
             }
             match response {
+                Response::AvatarChanged(command, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if let Some(command) = command {
+                        use dnf_protocol::avatar::Command;
+                        // 487221 先取第二端点（拖动来源）的 +40，空槽再取另一端。
+                        let catalog = assets.equipped_catalog()?;
+                        let id = match command {
+                            Command::Inlay { .. } => None,
+                            Command::Swap { source, .. } => Some(source.id),
+                            Command::Equip { bag, equipped } | Command::Move { bag, equipped } => {
+                                Some(if bag.id == 0 { equipped.id } else { bag.id })
+                            }
+                        };
+                        let tag = if let Some(id) = id {
+                            let fields = catalog.item_info(&assets.pvf, id)?;
+                            let wav = fields.value("[move wav]");
+                            (!wav.is_empty()).then(|| wav.to_owned())
+                        } else {
+                            Some("NAVATA_EMBLEM_OK".to_owned())
+                        };
+                        if let Some(tag) = tag {
+                            scene.audio.play(&tag);
+                        }
+                    }
+                }
                 Response::SkillSlotChanged(slots, moved, frames) => {
                     self.channel_frames(assets, scene, frames)?;
                     ensure!(
@@ -2128,7 +2279,17 @@ impl Controller for CharacterFlow {
                     self.state.characters = roster;
                     self.state.connected = true;
                     self.state.page = Page::Select;
-                    self.state.modal = None;
+                    self.state.modal = if deleted {
+                        Some(Modal::Notice {
+                            message: assets
+                                .strings
+                                .get(&688)
+                                .context("delete success missing")?
+                                .clone(),
+                        })
+                    } else {
+                        None
+                    };
                     self.state.selected = selected_name
                         .and_then(|name| self.state.characters.iter().position(|c| c.name == name))
                         .or_else(|| (!self.state.characters.is_empty()).then_some(0));
@@ -2200,7 +2361,15 @@ impl Controller for CharacterFlow {
                         .selected
                         .and_then(|index| self.state.characters.get_mut(index))
                         .context("selected character missing")?;
+                    let details = data.local_details().context("local details missing")?;
+                    if apply_equipment(character, details)? {
+                        self.town
+                            .as_mut()
+                            .context("town scene missing")?
+                            .prepare_player(assets, character)?;
+                    }
                     let mut active = crate::active_character::ActiveCharacter::enter_session(
+                        assets.equipment()?,
                         &assets.pvf,
                         character,
                         &data,
@@ -2208,7 +2377,14 @@ impl Controller for CharacterFlow {
                     )?;
                     CNRDConfigFile::for_character(&assets.root, &self.account, character)
                         .restore(&mut active.player.runtime)?;
+                    if let Some(town) = &mut self.town {
+                        town.player.speed_multiplier = active.town_speed();
+                    }
                     self.active = Some(active);
+                    self.town
+                        .as_mut()
+                        .context("town scene missing")?
+                        .local_level = character.level;
                     self.party
                         .characters
                         .insert(entry.actor_id, character.clone());
@@ -2249,6 +2425,23 @@ impl Controller for CharacterFlow {
                 }
                 Response::Peer(packets) => {
                     for (sender, packet) in packets {
+                        if (packet.kind, packet.opcode) == (2, dnf_protocol::peer::SET_LEVEL) {
+                            if let Ok(change) =
+                                dnf_protocol::peer::LevelPacket::decode_body(&packet.body)
+                                && change.identity == [0x111, sender]
+                                && self.active.as_ref().is_some_and(|a| a.actor_id != sender)
+                            {
+                                self.dirty |= self.party.level_change(
+                                    assets,
+                                    &mut self.game_ui,
+                                    sender,
+                                    change.previous,
+                                    change.level,
+                                    true,
+                                )?;
+                            }
+                            continue;
+                        }
                         let result = if let Some(room) = &mut self.dungeon {
                             room.receive(sender, packet)
                         } else if self.party.own.is_none()
@@ -2266,6 +2459,19 @@ impl Controller for CharacterFlow {
                         }
                     }
                     continue;
+                }
+                Response::DeleteRejected(id) => {
+                    self.state.modal = id
+                        .map(|id| {
+                            assets
+                                .strings
+                                .get(&id)
+                                .context("delete failure missing")
+                                .map(|message| Modal::Notice {
+                                    message: message.clone(),
+                                })
+                        })
+                        .transpose()?;
                 }
                 Response::Failed(id) => {
                     self.state.modal = Some(Modal::Notice {
@@ -2354,7 +2560,7 @@ impl Controller for CharacterFlow {
             && let Some(town) = &mut self.town
         {
             if scene.path == town.map_path {
-                self.dirty |= town.advance_players(scene.elapsed_ms)?;
+                self.dirty |= town.advance_players(scene)?;
                 self.dirty |= town.advance_destination_mark(scene.elapsed_ms)?;
             }
             if scene.path == town.map_path
@@ -2412,6 +2618,9 @@ impl Controller for CharacterFlow {
             } else {
                 self.session_elapsed
             };
+            self.game_ui
+                .hud
+                .update_sp(now, (!self.dirty).then_some(scene))?;
             if let Some(room) = &mut self.dungeon {
                 self.dirty |= room.update_balloons(now);
             } else if let Some(town) = &mut self.town {
@@ -2437,9 +2646,9 @@ impl Controller for CharacterFlow {
             let mut next = self.rebuild(assets, font)?;
             // 地图切换创建新对象，不能沿用选角预览或上一次入场的 Rest 播放进度。
             if next.path == scene.path {
-                next.inherit_animations(scene);
+                next.inherit_animations(scene)?;
             }
-            if matches!(self.state.page, Page::Town | Page::Dungeon) {
+            if next.path == scene.path || matches!(self.state.page, Page::Town | Page::Dungeon) {
                 next.inherit_window_input(scene);
             } else {
                 next.inherit_pointer_input(scene);
@@ -2469,6 +2678,9 @@ impl Controller for CharacterFlow {
                 }
             }
             _ => {}
+        }
+        if matches!(self.state.modal, Some(Modal::Delete { .. })) {
+            deletion::sync(scene, &self.delete_confirmation, self.state.pending)?;
         }
         self.game_ui.update_dialog(scene, font)?;
         Ok(self.state.close_requested)
@@ -2539,7 +2751,13 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         CharacterFlow::new(&mut assets, &mut font, (!offline).then_some(server.clone()))?;
     if !offline && !account.is_empty() {
         if let Ok(password) = std::env::var(password_env) {
-            flow.network = Some(Network::start(server, account.clone(), password, false));
+            flow.network = Some(Network::start(
+                server,
+                account.clone(),
+                password,
+                false,
+                flow.equipment_types.clone(),
+            ));
             flow.state.pending = true;
         }
         flow.account = account;

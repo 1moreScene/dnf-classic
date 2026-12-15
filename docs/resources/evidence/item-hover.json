@@ -1,0 +1,1111 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "image_base": "0x400000",
+  "ranges": {
+    "旧装备属性表": {
+      "begin": "0x44b0f9",
+      "end": "0x44b346",
+      "sha256": "e1e84d2d8d18917d09875f8e8c4c23a401c827e718bb7b5fe95dcbd771487766"
+    },
+    "装备品级取值": {
+      "begin": "0x468e14",
+      "end": "0x468fd4",
+      "sha256": "d8dcbf0d5b8b73bdbd18407ef90349983e4118a2a9dff86dfc8eb2905121b0ea"
+    },
+    "补抽旧表零项": {
+      "begin": "0x4693ea",
+      "end": "0x469bc8",
+      "sha256": "22a8806386733f412924b900e1cfc54e5cec1623410c0d8c38d291ddc5102665"
+    },
+    "装备品级分档": {
+      "begin": "0x459d00",
+      "end": "0x459d4f",
+      "sha256": "84b00f0523d9533595dbb5a325e24b145252da61d2be53715439913323b8cc1b"
+    },
+    "品级文字与颜色": {
+      "begin": "0x45a870",
+      "end": "0x45a8b2",
+      "sha256": "302057a7879262b518ecfd734e44c90642c7557c00ef2759f05137b3b999142a"
+    },
+    "品级色表": {
+      "begin": "0xd1facc",
+      "end": "0xd1fae0",
+      "sha256": "73a27e5f61317b6b5b3a08d6f410d6af8239d981ebf6e9687966686ca8144bf0"
+    },
+    "重量组行": {
+      "begin": "0x9cab92",
+      "end": "0x9cac1d",
+      "sha256": "72c50473e4ed46cb8aa875420126e8f8e44713cbbe8354283ca7dc8a2b77498e"
+    },
+    "售价组行": {
+      "begin": "0x9caf9b",
+      "end": "0x9cb09d",
+      "sha256": "5861827101ce96f2b4d0feb25b958046b702c271d99190a85f5dddb36960dbdc"
+    },
+    "装备限制与品级": {
+      "begin": "0x9cb694",
+      "end": "0x9cbcb1",
+      "sha256": "dd210cb22f787bf399760c1ee9f5822150140536b26191721fad7babacc64b39"
+    },
+    "价格表路径": {
+      "begin": "0x44de70",
+      "end": "0x44de84",
+      "sha256": "c0a2e3dea6cd7cc48508355e7d6a4a4874b5947d90cc60d0911841729bbeb060"
+    },
+    "出售资格": {
+      "begin": "0x483f70",
+      "end": "0x483ff4",
+      "sha256": "297bd054cdde295806c997b62157c00ea0b441ed2e2f3f69c193a4f341dace30"
+    },
+    "附着类型检查": {
+      "begin": "0x484070",
+      "end": "0x4840d7",
+      "sha256": "c9f1a86afcab8bcfdc1c67c62179c006c21a8489d2d9101f7d97e5d5bec2fee0"
+    },
+    "装备积分价格": {
+      "begin": "0x8dc1a6",
+      "end": "0x8dc1cc",
+      "sha256": "91ecbf0962981853657b0fc6545ea188e02c4d255812537bc11c0445cf06308c"
+    },
+    "堆叠积分价格": {
+      "begin": "0x8d8b75",
+      "end": "0x8d8b9b",
+      "sha256": "36ec317f1803c3c47f78875e3430d8ba78a6376f212361371dc34a4781cf0fa9"
+    },
+    "价格表读取": {
+      "begin": "0x8d12a0",
+      "end": "0x8d14b8",
+      "sha256": "678176df8c01460640a40c8f41adf870fd72b53f12dcd7b550ee4f5b35ce743f"
+    },
+    "出售单价": {
+      "begin": "0x4843f0",
+      "end": "0x484488",
+      "sha256": "728fe87b8143dd6022cd94782b7643a051c225c4b9213331d31c6db435c633c4"
+    },
+    "耐久折价": {
+      "begin": "0x484f50",
+      "end": "0x484f86",
+      "sha256": "fa5300a38afe6454f113ea290a44f489c209f429d836ba295c5efed9c30b041a"
+    },
+    "装备价格": {
+      "begin": "0x8dc137",
+      "end": "0x8dc180",
+      "sha256": "33f27bb460d320b6313234d0ff2aa35b6f860ff660200fe354bb544457308590"
+    },
+    "装备价值回退": {
+      "begin": "0x8de581",
+      "end": "0x8de5a6",
+      "sha256": "114b9bfc7a6c429a918904805dbe51a42d66ffeab42f6202326611e15bb8bfa0"
+    },
+    "堆叠价格": {
+      "begin": "0x8d8b2c",
+      "end": "0x8d8b75",
+      "sha256": "be2d45b018798172f553a1d81f5d066cd2a36d79f72bdbf86c2c623d4b9751fa"
+    },
+    "堆叠价值回退": {
+      "begin": "0x8d9e1c",
+      "end": "0x8d9e28",
+      "sha256": "a8422bed1beedc7810c354021fd669f1a13599eb8d61bee7c592d9236ea3c295"
+    },
+    "宠物初始等级": {
+      "begin": "0x902065",
+      "end": "0x902107",
+      "sha256": "3956d5dcbd68aeb4e7b479a51355f2d8dfcf18170551875bd6595b1c1253d0c1"
+    },
+    "宠物技能文字": {
+      "begin": "0x9029b3",
+      "end": "0x902a92",
+      "sha256": "c22cbf6d3b99f5f133f0af8c5a765d80a197473cbd1680bd60443e0f4a6af600"
+    },
+    "宠物技能说明": {
+      "begin": "0x9c7d40",
+      "end": "0x9c9d50",
+      "sha256": "08251c8a9257762c6c572beb384748e23238a11cfe75fc7dd0b29fa45cd00f83"
+    },
+    "宠物等级插值": {
+      "begin": "0x532870",
+      "end": "0x5328a5",
+      "sha256": "062b34c390fa04aff70075e644417a9703ba12a103b286b9a62e63eb9c0ae00c"
+    },
+    "宠物装备属性": {
+      "begin": "0x9c0fb0",
+      "end": "0x9c104f",
+      "sha256": "d57eeceb1e872f454786eb169eb59652515e043cecf3d93c54566fd165b4b61a"
+    },
+    "武器技能倍率": {
+      "begin": "0x9cb261",
+      "end": "0x9cb4ec",
+      "sha256": "1c1b8517122ba422b85999d2dfe249fd9395b88ac740ff92ac0312a951dc1170"
+    },
+    "装备实例更新": {
+      "begin": "0x46bc10",
+      "end": "0x46bf33",
+      "sha256": "2cb6091d6e191e63593109c61717b4fbddecc38c6fa7b64c98860bb2c3c18220"
+    },
+    "公共属性变化": {
+      "begin": "0x466fb0",
+      "end": "0x46885c",
+      "sha256": "3e572d9eab13e9b1d823fafdccafd502f5a4ae91b838a7a3fb8193caa647fac5"
+    },
+    "属性随机参数": {
+      "begin": "0x44d3ae",
+      "end": "0x44d3e6",
+      "sha256": "9b8acab0caad605505d9fa0d11128ad90ba9f169b18fb1fbd3674d02c9dd457e"
+    },
+    "单项属性变化": {
+      "begin": "0x45b5b0",
+      "end": "0x45b6bf",
+      "sha256": "a4bcb516c7d2125e96e8bd0c777fe62e2a41efc86290ad6583978578ba92bb4a"
+    },
+    "原显式随机数": {
+      "begin": "0x92b830",
+      "end": "0x92b89b",
+      "sha256": "ac559f13781b4d67a7957a98b92b25b93014555147c5bb8cabffa3b0afff442f"
+    },
+    "原浮点插值": {
+      "begin": "0xbc7400",
+      "end": "0xbc7429",
+      "sha256": "0847fc87e6cd77f4deb8d20dac57999e989beef5fd13a7402238e7b8798e41d0"
+    },
+    "原舍入": {
+      "begin": "0x449f70",
+      "end": "0x44a019",
+      "sha256": "44eef7a3917f8108470dc47a91873479b97ccb7bee4ee654dd04acd05e5c0c0a"
+    },
+    "攻速档位": {
+      "begin": "0x9bef00",
+      "end": "0x9bef84",
+      "sha256": "bb3d01036c7fe1d8ddbd0d872ab18c988d9b00c199c7e464b9ccfb2b9e6cd2ee"
+    },
+    "宠物栏页签": {
+      "begin": "0x97274a",
+      "end": "0x972942",
+      "sha256": "6bb5fc5a56f6125150ac079942039ee6f3254f97bc43861c30c0c7c3fd5d4994"
+    },
+    "宠物栏页容量": {
+      "begin": "0xeae860",
+      "end": "0xeae86c",
+      "sha256": "393604c54d03bfb5a8783163cf5c9d4af8afc9b7e72c27fdf826d1588b26e511"
+    },
+    "套装声明": {
+      "begin": "0x8ddaee",
+      "end": "0x8dde25",
+      "sha256": "f35bccf141d2358bcea4f5de305d947a4dc20d715602cd6cf2bf62a69ce76bd8"
+    },
+    "套装来源": {
+      "begin": "0x465310",
+      "end": "0x465388",
+      "sha256": "68c700c1deb1eb8b6c2e7056aca810fb831f2eed622d1234ea73c62a937dc427"
+    },
+    "套装查询": {
+      "begin": "0x9d3a40",
+      "end": "0x9d3be3",
+      "sha256": "e2cb976484ff5f4b1e72ddcfd4abe1bf2a61a8d0d493c5f462993769d4725134"
+    },
+    "整套激活": {
+      "begin": "0x4669d0",
+      "end": "0x466b4b",
+      "sha256": "e4aa44d9510720aa0aba33fc77b3d7b49c0936026ab243780b06f50cba9d1cdb"
+    },
+    "装备损坏": {
+      "begin": "0x4f7a10",
+      "end": "0x4f7a3c",
+      "sha256": "7b70111e19c1e114c25fbf0f3953956424e0c2ede4372b02bfd658512d5c8559"
+    },
+    "耐久声明": {
+      "begin": "0x8dbe4f",
+      "end": "0x8dbe81",
+      "sha256": "f6559c7222e24ee8cc49bbee16a9660760466aa9e036499068271072e149f4be"
+    },
+    "耐久颜色": {
+      "begin": "0x9cb62c",
+      "end": "0x9cb687",
+      "sha256": "2d2d85ec97f346adc548e1c4cb74ff6c201f427a1726659536ba456a9a577bb6"
+    },
+    "计件效果": {
+      "begin": "0x9d6910",
+      "end": "0x9d6ab0",
+      "sha256": "fd0131a8bdbfe622cd613fc8a9877144a0d9ceb54b24a0271bc8ada5efa4c014"
+    },
+    "计件标题括号": {
+      "begin": "0xd245d8",
+      "end": "0xd245e0",
+      "sha256": "8c4042829f8ee8a340a0a0ee151bdd56adfc60a2a4e46ee41f41697c5358c729"
+    },
+    "整套属性": {
+      "begin": "0x9d3ca0",
+      "end": "0x9d6910",
+      "sha256": "12851962e06e46b24e9e50c79f931b08d2091f4bc4c099189b0988f552849cf8"
+    },
+    "光环声明": {
+      "begin": "0x8d718a",
+      "end": "0x8d760d",
+      "sha256": "6010367841cf22cf1e92773f7d46969b6f3906b5c56752771575d2680577c01f"
+    },
+    "光环整套": {
+      "begin": "0x9d2690",
+      "end": "0x9d28d5",
+      "sha256": "f5557456cfdd2fd4565d32ba31df9bcdfa8c7c852707dd5525cfe5832dafdde2"
+    },
+    "光环单件": {
+      "begin": "0x9bf6e0",
+      "end": "0x9bf931",
+      "sha256": "64411d738f64df497306b804971fbefb61f98f24c6e734db8ea7cf384504f209"
+    },
+    "城镇速度": {
+      "begin": "0x8d7b62",
+      "end": "0x8d7b98",
+      "sha256": "ed0f3ac1439b032e2afc3d79e69dc8958e3c179032569dedaba789a360377fef"
+    },
+    "套装组行": {
+      "begin": "0x9d6ab0",
+      "end": "0x9d81e0",
+      "sha256": "ade46982282490253fd3fbabc9bf0d25fbfc47e8ef4a7389b8bd82b56bbf6728"
+    },
+    "作用范围": {
+      "begin": "0x9c1360",
+      "end": "0x9c1420",
+      "sha256": "688f7c189ea8b9bc19ebde5766a6ab32e82cc2bab472a9f076e63e6f12f7edbf"
+    },
+    "ImageManager": {
+      "begin": "0x440520",
+      "end": "0x440540",
+      "sha256": "0e9afc3d2aeacd8579eb057b4973063e34258ab330279763b9ee3c272c36bde4"
+    },
+    "IMG": {
+      "begin": "0x484b57",
+      "end": "0x484b79",
+      "sha256": "9bcb381cfc68432dbfd2bcd2eb0e13bbcaac33ce3896c77945bd0934e2931d83"
+    },
+    "颜色": {
+      "begin": "0x483960",
+      "end": "0x4839b3",
+      "sha256": "65cf277fd0f2cb116cc21a3963c75405ef2d6e8ea109444920363f4697d855d7"
+    },
+    "物品名称颜色": {
+      "begin": "0x483af0",
+      "end": "0x483b3d",
+      "sha256": "3fa2a49f433fc32a1a6a0d75cc070fa1bb4bffe0cc2bcf511bda6cb8f3f65716"
+    },
+    "格子高亮": {
+      "begin": "0x4839e0",
+      "end": "0x483a16",
+      "sha256": "0d83c019fcadedbc2b9c2ade4a3821f9ca3aa3908629f1c36991055c908debf3"
+    },
+    "部位名称": {
+      "begin": "0xcfc1e0",
+      "end": "0xcfc340",
+      "sha256": "00839e124341b9aab85f9004838b0c08d983338963abcb441af566c02ae050c4"
+    },
+    "物品栏命中": {
+      "begin": "0x974920",
+      "end": "0x9749f8",
+      "sha256": "7347cf75b68862dd9fb3d476faa78f77c75f6bc22393d94756227fe293fc5ca5"
+    },
+    "页起点": {
+      "begin": "0x974b10",
+      "end": "0x974b68",
+      "sha256": "553be2de684572789b7372592b9ac0970c41b79112e06c114cfc4627e09acc78"
+    },
+    "穿戴命中": {
+      "begin": "0x974c30",
+      "end": "0x974ca6",
+      "sha256": "4d766a215579ce8c81f9a653b68f6d00c2c56b161879c9144d96e4f53f79298d"
+    },
+    "穿戴坐标": {
+      "begin": "0xeae990",
+      "end": "0xeae9e0",
+      "sha256": "cbd1e137f14fb6df4b4c537ddd8bc51730d9c0be8ff06e8a8da52b5f2639cce3"
+    },
+    "物品栏更新": {
+      "begin": "0x974ec0",
+      "end": "0x97523a",
+      "sha256": "43bbb087759e723fce739449ee88385795a347d5b793e50eba182bcaac412a5c"
+    },
+    "空穿戴位": {
+      "begin": "0x976270",
+      "end": "0x976303",
+      "sha256": "c25cc671fd59d81240b8002308029d55f5d8faac51e94097e5408953d62fa608"
+    },
+    "提示子控件": {
+      "begin": "0x976c48",
+      "end": "0x976c7d",
+      "sha256": "75d8b9ca95bb714b7a5b82d8f2d74860f3fb24ebbee87df11914bc9948521b19"
+    },
+    "物品栏绘制": {
+      "begin": "0x977040",
+      "end": "0x977780",
+      "sha256": "d70c0e20b2a5d0b23162134c57d620b541cfd6116ff2895843d7ffc3cc5e56bf"
+    },
+    "装扮命中": {
+      "begin": "0x968630",
+      "end": "0x9687ea",
+      "sha256": "68c197b54e3437c35514fe2fa5348122025664286ae7ffd94aec5f5c40a1b90f"
+    },
+    "装扮取物": {
+      "begin": "0x968ec0",
+      "end": "0x968f33",
+      "sha256": "0ec4bcda73c1b75f8dc71a22a1bfa97eb0ffbe6f3498a9a5a3f298b6793a0bfb"
+    },
+    "装扮更新": {
+      "begin": "0x9690e1",
+      "end": "0x96924c",
+      "sha256": "adfe36573c4aacc532eed21633345454d816967cf7dac2998fd54b301510d3bd"
+    },
+    "装扮绘制": {
+      "begin": "0x969ca0",
+      "end": "0x96a02f",
+      "sha256": "26d0dfab109f5d0f7295651dc7bcb64a70d0b56f21d984f6d3cadeecfa88837a"
+    },
+    "宠物命中": {
+      "begin": "0x970360",
+      "end": "0x970496",
+      "sha256": "7889fbc4a6c110af8adb9ab4c253e56e37dacf629ae700166932312ad2f1a151"
+    },
+    "宠物更新": {
+      "begin": "0x970b0d",
+      "end": "0x970c89",
+      "sha256": "e8f7a4c5f50012f3824ddb28044d1183a1f42138517a8f36a145f9bcfb3b4eae"
+    },
+    "宠物绘制": {
+      "begin": "0x971a50",
+      "end": "0x971efd",
+      "sha256": "e3ba739c6f1625c4be4531627a6ff5a6a0238f5c5143675f60c7a5682cca51c8"
+    },
+    "快捷物品控件": {
+      "begin": "0xa4beea",
+      "end": "0xa4bf59",
+      "sha256": "b50d01a74ce49ae6509b781ffb890c629096801eb59d1dc0fdff323c2ae32fd1"
+    },
+    "快捷物品更新": {
+      "begin": "0xa516cd",
+      "end": "0xa51805",
+      "sha256": "70397f9c6d237d51e37316b7d175f96ea9cc4a4b8de2b709736102b46bf9da56"
+    },
+    "快捷物品绘制": {
+      "begin": "0xa53cea",
+      "end": "0xa53e8f",
+      "sha256": "0235d057c7198e8ed87aa65ed61e88d34137dc4771e172d5e00132121fe6a8cc"
+    },
+    "公共提示": {
+      "begin": "0xa52420",
+      "end": "0xa52777",
+      "sha256": "9db346e0746dac11d8da5bb516116de28051aa91a0e6f7219c63c3ff475ae85b"
+    },
+    "弹窗打开": {
+      "begin": "0x951100",
+      "end": "0x9512c0",
+      "sha256": "d7e068840a1e950e74f1790154cfd6199c82540d9f882f4bcb23a6907ebf7b8b"
+    },
+    "CNRDItemInfoWindow": {
+      "begin": "0xeb3944",
+      "end": "0xeb39ac",
+      "sha256": "d68fecfe5c666470e9a363b460a4ab0bb686206365672ece021fd9dac771583b"
+    },
+    "打开": {
+      "begin": "0x9cef90",
+      "end": "0x9cf1f8",
+      "sha256": "cbbaf1dab5fdb8d0c8c07f4f908cd4881e643ea13456256b9f71d9319c331e75"
+    },
+    "关闭": {
+      "begin": "0x9c0c70",
+      "end": "0x9c0ccf",
+      "sha256": "a6304b9851ff37e55c99375754fb5b2d0ac39a82d5f990a0dbf167277075eaae"
+    },
+    "定位": {
+      "begin": "0x9c0cd0",
+      "end": "0x9c0fb0",
+      "sha256": "46d29a4b48ed610eedf367ecee7476e14c07583384582aff9d782d47cf3b4057"
+    },
+    "定位分派": {
+      "begin": "0x9c1730",
+      "end": "0x9c1749",
+      "sha256": "9fb4e69c5ab5869fe23527ceb79d7065ac3bc69b5d0eee6b828facb9f78cfa72"
+    },
+    "组行": {
+      "begin": "0x9ca440",
+      "end": "0x9cec40",
+      "sha256": "739c91742f0cbcce5ed23719ed38b294de5a9084610df6de4b3549fd76d125e7"
+    },
+    "属性": {
+      "begin": "0x9c3e70",
+      "end": "0x9c7c20",
+      "sha256": "d72ca44abad66f437dcf15e7aaca96742cb2c241ccf81955c40715fe24f7555d"
+    },
+    "说明": {
+      "begin": "0x9c3d30",
+      "end": "0x9c3e70",
+      "sha256": "19b906b67ceecbf664fcefbdafcaf07bd8bcecf360ccafe0131a9e00608c8b59"
+    },
+    "添加记录": {
+      "begin": "0x9c7c20",
+      "end": "0x9c7d40",
+      "sha256": "185efcabd5cf46f3c10fb87c7a9aced0d98843195a7e762a35160958748591dc"
+    },
+    "绘制": {
+      "begin": "0x9ceca0",
+      "end": "0x9cef87",
+      "sha256": "c22b620cec5f57dc2887c0dabc0cd6910e8f37c7b2d70b8ae208c95066c23926"
+    },
+    "EQU": {
+      "begin": "0x8db3f2",
+      "end": "0x8db7fe",
+      "sha256": "e9c95d6c6e9a1c8913dbe18eb889ae0a6e11175ac9731d3e374fec525d5f6280"
+    },
+    "EQU实例": {
+      "begin": "0x469d70",
+      "end": "0x46a056",
+      "sha256": "652fb9e1e27ba9d697a82d77d87972c01dba96512c07882ab4988d467c5d2197"
+    },
+    "物品公共数据": {
+      "begin": "0x48be20",
+      "end": "0x48be24",
+      "sha256": "840cd7c1c41b518c1fe191951395dcac56c16a63d65f97ad855355ba794b2ca7"
+    },
+    "名称": {
+      "begin": "0x460b10",
+      "end": "0x460d10",
+      "sha256": "36294e491f86ddce0bf4608db08036685a4f8194f3e14d3ae5615b19a9406549"
+    },
+    "物品类型": {
+      "begin": "0x483810",
+      "end": "0x483824",
+      "sha256": "77a65c74a61e138440a7bfe9d402a6a56067c36e61ca2925a582c4c5847a0038"
+    },
+    "可堆叠物品名称": {
+      "begin": "0x46f050",
+      "end": "0x46f058",
+      "sha256": "a88ff713fb45dab5747975ed5c22b21aa0906ab0d368314cbd81b4a3fedb830f"
+    },
+    "宽度": {
+      "begin": "0x99fa70",
+      "end": "0x99fa7b",
+      "sha256": "420cfdfb0c9a55d979f7d597146b5cfd0c07fb53c4af3afdb3b169f35a866772"
+    },
+    "高度": {
+      "begin": "0x99ff30",
+      "end": "0x99ff3a",
+      "sha256": "f93a15b70c27f76072290f20647c51e2fc00cf3658cf7e8c8aa1b23b4c211be8"
+    },
+    "装扮坐标": {
+      "begin": "0xeae2a0",
+      "end": "0xeae2e8",
+      "sha256": "a4bfa071ae9f6c4b557ffca1c567eb2d58a01abdd45d566ee355ee5a46148189"
+    },
+    "宠物坐标": {
+      "begin": "0xeae830",
+      "end": "0xeae850",
+      "sha256": "89750481c2a58c50932c45903eb1df049a34971085f266bd8b411906364b3a02"
+    },
+    "默认说明键": {
+      "begin": "0x44f665",
+      "end": "0x44f673",
+      "sha256": "2db629d3d4ac6e506bf374fdb80b83cb9c336fe9725ac17ab8e10e95f60cdc09"
+    },
+    "设置读取": {
+      "begin": "0xb47940",
+      "end": "0xb47976",
+      "sha256": "962755bd3d7642e6c21d146c36cd199a7a9b0c9096001a4041ca311da334e419"
+    },
+    "说明键名指针": {
+      "begin": "0x107f260",
+      "end": "0x107f264",
+      "sha256": "3c7b732866565a6eb1997dd28b9769bf05e6874896929952ccfb76544a42cf48"
+    },
+    "键名": {
+      "begin": "0xeab434",
+      "end": "0xeab438",
+      "sha256": "cfc66af7710b364a82e05ad7018cbd4ae460e47b9cc7ffc047e56476a149bd50"
+    },
+    "套装判定": {
+      "begin": "0x45abc0",
+      "end": "0x45ac06",
+      "sha256": "c3e98a63300df37e7e4128acb228ed2d24dbc8d8a5455a3c5272f134d0a08b9a"
+    },
+    "套装说明": {
+      "begin": "0x9d81e0",
+      "end": "0x9d8280",
+      "sha256": "db10ac25dc889822b6ebaae98836a8fbb5be30fb12c6de7b24f258913f147f81"
+    },
+    "等级读取": {
+      "begin": "0x484490",
+      "end": "0x4844be",
+      "sha256": "b505c453705a3f216801cdf8e959ba697a486635c6faf0e2e86a12156e1a2ea1"
+    },
+    "添加行": {
+      "begin": "0x9d0780",
+      "end": "0x9d0802",
+      "sha256": "c421c42dcc2296dabf3ec129d6d21fa4df35cba8cbdade086f7235273dff7432"
+    },
+    "装扮帮助": {
+      "begin": "0x968bf0",
+      "end": "0x968ec0",
+      "sha256": "22d1eb09f5ce2a336349f307979faddaea3886b5fa6b933673a0666e76a184c1"
+    },
+    "宠物帮助": {
+      "begin": "0x971640",
+      "end": "0x971a50",
+      "sha256": "c3a1f46b57db5e99a42cd059bfeadd3c7d6b0bf06b8e5c4adbeee4af9c988ff6"
+    },
+    "技能两排": {
+      "begin": "0xa53e8f",
+      "end": "0xa5406c",
+      "sha256": "057af4fd8d85e8b619b3c8fd69036f3551143932dda6f633d2d676a04716dd80"
+    },
+    "详情工厂": {
+      "begin": "0x992425",
+      "end": "0x99245d",
+      "sha256": "39d5eb1c02a51a456cf2972cbc2a2fbd1b3de6a0e5bd24f7646eb2a070bef204"
+    },
+    "普通提示背景": {
+      "begin": "0xa41240",
+      "end": "0xa41300",
+      "sha256": "4daaee348243b7ab46ccc81a3c0d8f29a4f279df95968289e5b46cb8364977f0"
+    },
+    "详情背景": {
+      "begin": "0x98fec0",
+      "end": "0x990615",
+      "sha256": "f3144290aceef4af80059403d60e6229968e432a36c27cca13bab221013f966b"
+    },
+    "详情尺寸设置": {
+      "begin": "0x991360",
+      "end": "0x991460",
+      "sha256": "727278b03b8fc470d1697448f0e789d7d8b8ca3dde577f9f6a86214a80a71b98"
+    },
+    "详情样式设置": {
+      "begin": "0x991460",
+      "end": "0x9914b0",
+      "sha256": "b6c5dc3c3b6368d216475e497eac992db06812edefb327186fb7c3576a4a6beb"
+    },
+    "等级修正": {
+      "begin": "0x4841f0",
+      "end": "0x484286",
+      "sha256": "c988df2574ce5586c96f165deea5ada27dd9ad58b1ec135c9e9f70d6dea3bcaf"
+    },
+    "套装切换": {
+      "begin": "0x9d37d0",
+      "end": "0x9d38f0",
+      "sha256": "952b01da06a0ad920cb84c03fe9955128db1134a2302de717ad7a91690bbefeb"
+    },
+    "物品栏提示回调": {
+      "begin": "0x975d50",
+      "end": "0x976270",
+      "sha256": "5cf4ea3cf62d61b148be02c76ce0a74191927294c60d6289e646627413f43747"
+    },
+    "HUD更新前置判断": {
+      "begin": "0xa50fd0",
+      "end": "0xa510c3",
+      "sha256": "b6b4cba07b4b03e6fc60a326b7dd7c934d4ace2ae6344a34f85a6954ecaa6e0d"
+    },
+    "装备最低等级": {
+      "begin": "0x8dba44",
+      "end": "0x8dba67",
+      "sha256": "8b5c4ccfdbb210e48dc02bd2f8d432738b501af5febe687b27a1c20efbb62b99"
+    },
+    "STK最低等级": {
+      "begin": "0x8d8904",
+      "end": "0x8d8928",
+      "sha256": "74575482ea0f17f62d81a059690015f5ee474d8c54322c2f203b90786e2158ba"
+    },
+    "STK": {
+      "begin": "0x8d8102",
+      "end": "0x8d82ec",
+      "sha256": "1ef80bb0ca6c4bb985b61f6f5ab8873ef08151e55fb24380b54e89552f1379cd"
+    },
+    "STK实例": {
+      "begin": "0x48041c",
+      "end": "0x480620",
+      "sha256": "f91addb641f9607b90b6be1d1158ed46c926465144b90061fa01f26de4481004"
+    },
+    "CNRDEquipment": {
+      "begin": "0xd29dfc",
+      "end": "0xd29e80",
+      "sha256": "8c5a6261327b59a11393158b5c590ca2cc977a8f0589ade0da7c38498f687c98"
+    },
+    "CNRDStackable": {
+      "begin": "0xd20d0c",
+      "end": "0xd20d90",
+      "sha256": "fe8759524462a4fdc3cf575435d18589f8113d58f4e41bcf5da88b323aca769d"
+    }
+  },
+  "calls_4839e0": [
+    "0x969e74",
+    "0x96a02a",
+    "0x971ce6",
+    "0x971ef8",
+    "0x97720f",
+    "0x977400",
+    "0x97b246",
+    "0x984935",
+    "0x98c96a",
+    "0x9bdee3",
+    "0x9ef720",
+    "0x9f0c1f",
+    "0x9fa0f3",
+    "0x9fc46f",
+    "0xa28bbb",
+    "0xa2a263",
+    "0xa2a325",
+    "0xa53d81",
+    "0xa53f57",
+    "0xa54041",
+    "0xa784f3"
+  ],
+  "language_sha256": "dc75986309fdc56842ceb183fb34debe475189cce1c741a868d09161ba6cd52e",
+  "template": "[%s]穿戴栏",
+  "slots": {
+    "equipment": [
+      [
+        9,
+        175,
+        78,
+        "0x3e2",
+        "[武器]穿戴栏"
+      ],
+      [
+        10,
+        207,
+        78,
+        "0x3e3",
+        "[称号]穿戴栏"
+      ],
+      [
+        11,
+        37,
+        46,
+        "0x3e4",
+        "[上衣]穿戴栏"
+      ],
+      [
+        12,
+        5,
+        46,
+        "0x3e5",
+        "[头肩]穿戴栏"
+      ],
+      [
+        13,
+        69,
+        46,
+        "0x3e6",
+        "[下装]穿戴栏"
+      ],
+      [
+        14,
+        5,
+        78,
+        "0x3e7",
+        "[鞋]穿戴栏"
+      ],
+      [
+        15,
+        37,
+        78,
+        "0x3e8",
+        "[腰带]穿戴栏"
+      ],
+      [
+        16,
+        175,
+        46,
+        "0x3e9",
+        "[项链]穿戴栏"
+      ],
+      [
+        17,
+        143,
+        46,
+        "0x3ea",
+        "[手镯]穿戴栏"
+      ],
+      [
+        18,
+        207,
+        46,
+        "0x3eb",
+        "[戒指]穿戴栏"
+      ]
+    ],
+    "page_start": [
+      9,
+      41,
+      73,
+      137,
+      105,
+      232
+    ]
+  },
+  "positions": [
+    {
+      "slot": [
+        84,
+        441
+      ],
+      "rows": 6,
+      "rect": [
+        8,
+        351,
+        180,
+        90
+      ]
+    },
+    {
+      "slot": [
+        100,
+        40
+      ],
+      "rows": 6,
+      "rect": [
+        24,
+        68,
+        180,
+        90
+      ]
+    },
+    {
+      "slot": [
+        5,
+        46
+      ],
+      "rows": 6,
+      "rect": [
+        0,
+        74,
+        180,
+        90
+      ]
+    },
+    {
+      "slot": [
+        575,
+        46
+      ],
+      "rows": 6,
+      "rect": [
+        460,
+        74,
+        180,
+        90
+      ]
+    },
+    {
+      "slot": [
+        300,
+        200
+      ],
+      "rows": 36,
+      "rect": [
+        224,
+        0,
+        180,
+        480
+      ]
+    }
+  ],
+  "quality": [
+    {
+      "seed": 0,
+      "values": [
+        0,
+        13,
+        14,
+        413,
+        -6,
+        17,
+        23
+      ],
+      "final_seed": 3866696494
+    },
+    {
+      "seed": 1,
+      "values": [
+        0,
+        14,
+        15,
+        420,
+        -4,
+        14,
+        21
+      ],
+      "final_seed": 3535774167
+    },
+    {
+      "seed": 305419896,
+      "values": [
+        0,
+        11,
+        13,
+        417,
+        -4,
+        15,
+        17
+      ],
+      "final_seed": 2501443686
+    },
+    {
+      "seed": 4294967295,
+      "values": [
+        0,
+        14,
+        11,
+        412,
+        -5,
+        14,
+        20
+      ],
+      "final_seed": 4197618821
+    }
+  ],
+  "grade_and_price": {
+    "stack_prices": [
+      20,
+      20,
+      0,
+      0
+    ],
+    "price_sha256": "c858c85f9152765661fc172fadaadde3e337bd87063a1565b3745a9e4663f882",
+    "old_sha256": "f88b7dbe9227f61a8e236fcbb5fabac9da5e3294b974ec4452320cc2763064f9",
+    "ratios": [
+      200,
+      150,
+      225
+    ],
+    "old_11307": [
+      0,
+      0,
+      22,
+      13,
+      0,
+      0,
+      0,
+      2736,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "samples": [
+      {
+        "seed": 0,
+        "stats": [
+          22,
+          14,
+          2729
+        ]
+      },
+      {
+        "seed": 2,
+        "stats": [
+          26,
+          14,
+          2731
+        ]
+      },
+      {
+        "seed": 1,
+        "stats": [
+          24,
+          15,
+          2736
+        ]
+      },
+      {
+        "seed": 4,
+        "stats": [
+          23,
+          12,
+          2739
+        ]
+      },
+      {
+        "seed": 11,
+        "stats": [
+          20,
+          10,
+          2743
+        ]
+      }
+    ],
+    "defense_2728_2744": [
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      4,
+      4
+    ],
+    "colors": [
+      4288399590,
+      4288399590,
+      4293776744,
+      4278252287,
+      4278252287
+    ],
+    "labels": [
+      "最下级",
+      "下级",
+      "中级",
+      "上级",
+      "最上级"
+    ],
+    "prices": [
+      0,
+      212,
+      8480,
+      4240,
+      8480
+    ]
+  },
+  "image": {
+    "path": "sprite/interface/iteminventorywindow.img",
+    "sha256": "e3a91b52da6762da3784619806f706f482a751b10dc66632a29aff643be26a61",
+    "index": 6,
+    "frame": {
+      "kind": "pixels",
+      "record_offset": 248,
+      "raw_fields": [
+        14,
+        6,
+        30,
+        30,
+        741,
+        0,
+        0,
+        30,
+        30
+      ],
+      "color": 14,
+      "compression": 6,
+      "width": 30,
+      "height": 30,
+      "declared_bytes": 741,
+      "trim_x": 0,
+      "trim_y": 0,
+      "canvas_width": 30,
+      "canvas_height": 30,
+      "body_offset": 45011,
+      "stored_bytes": 741,
+      "empty": false
+    },
+    "pixels_sha256": "5e7e2022776d16fe1640b3fa4b3ee5cb0da736350a42cce8ad387017d45b7203",
+    "distinct": 124,
+    "black": 278,
+    "mean_rgb5": [
+      0.0,
+      6.676,
+      12.619
+    ]
+  },
+  "pvf": {
+    "version": 50325,
+    "sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+    "samples": [
+      {
+        "id": 27000,
+        "path": "equipment/character/swordman/weapon/ssword/sswd_damaged.equ",
+        "sha256": "d2c1bf337b9e6f9026b8ebec9d5487867671cb931027239a98fc885aa056d79f",
+        "fields": {
+          "[name]": [
+            "<3::name_27000>",
+            "破损的铁剑"
+          ],
+          "[name2]": [
+            "<3::name2_27000>",
+            "Damaged Iron Sword"
+          ],
+          "[flavor text]": [
+            "<3::flavor_text_27000>",
+            "    喂！ 不要磨蹭了， 让我帮你修理吧。  --林纳斯"
+          ],
+          "[rarity]": 0,
+          "[minimum level]": 1,
+          "[durability]": 35
+        }
+      },
+      {
+        "id": 10034,
+        "path": "equipment/character/common/jacket/cloth/tunic_iseal.equ",
+        "sha256": "edf2ff09bd679352f240bf1d3e52a5a6550a78a7b5df1d21508f0223ea21b6ef",
+        "fields": {
+          "[name]": [
+            "<3::name_10034>",
+            "(旧) 冰凌长袍"
+          ],
+          "[name2]": [
+            "<3::name2_10034>",
+            "Tunic of Ice Seal"
+          ],
+          "[basic explain]": [
+            "<3::basic_explain_10034>",
+            "被攻击时， 有5%%的几率使敌人进入冰冻状态。"
+          ],
+          "[detail explain]": [
+            "<3::detail_explain_10034>",
+            " 被攻击时， 有5%%的几率使敌人进入冰冻状态5秒。 (若敌人高于Lv30， 则减少进入异常状态的几率和效果； 反之， 则增加几率和效果。)"
+          ],
+          "[rarity]": 2,
+          "[minimum level]": 30,
+          "[durability]": 28
+        }
+      },
+      {
+        "id": 1000,
+        "path": "stackable/food_strawberry.stk",
+        "sha256": "cfc36556de568d7f952ddeac4b5fef1acdc1a13bd75dfcb685fcb23d626fe936",
+        "fields": {
+          "[name]": [
+            "<13::name_1000>",
+            "野草莓"
+          ],
+          "[name2]": [
+            "<13::name2_1000>",
+            "Wild Berries"
+          ],
+          "[rarity]": 1,
+          "[minimum level]": 1,
+          "[hp recovery]": [
+            "`+`",
+            "50",
+            "1000",
+            "`myself`"
+          ]
+        }
+      }
+    ],
+    "equipment.txt": "9b82f5f2a67696ba998857862e5339fdbbfde7d22cb04d44e46779035b530e56",
+    "stackable.txt": "9bc4d7fc6e156e5970fd717d5f61251ed016635887a83a02a92935d20bfbe37b"
+  },
+  "scope": "隔离执行原命中、三栏和快捷物品开关及绘图分支、空穿戴提示实参、关闭、定位及合成行绘制。物品数量上限、穿戴查询、格式化、窗口开关与绘制设备为测试边界。正文组行和材质混合按静态证据核对。"
+}

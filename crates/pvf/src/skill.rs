@@ -3,6 +3,8 @@ use crate::{character::TextValue, reader::Reader, script::TokenKind};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use std::collections::BTreeMap;
+mod modification;
+pub use modification::{SkillDataSource, SkillModification};
 
 /// 原 0x91D460 读取 RDARKeyIndex.dat：编号可跟多个括号名称，同名项以后一次赋值为准。
 pub fn command_key_indexes(raw: &[u8]) -> Result<BTreeMap<String, i32>> {
@@ -99,6 +101,20 @@ fn integer_list(r: &mut Reader, tag: &str) -> Result<Vec<i32>> {
     Ok(values)
 }
 impl SkillDocument {
+    /// 物品的技能引用只取名称，未装载的技能无需构造等级表或识别战斗段。
+    pub fn name(raw: &[u8]) -> Result<Option<TextValue>> {
+        let mut r = Reader::new(raw)?;
+        let Some(at) = r
+            .values
+            .iter()
+            .position(|t| t.kind == TokenKind::Tag && t.value == "[name]")
+        else {
+            return Ok(None);
+        };
+        r.at = at + 1;
+        Ok(Some(r.text()?))
+    }
+
     /// 解释当前 EXE 的全部 SKL 主标签，保留重复声明及各模式，畸形原文明确诊断。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut r = Reader::new(raw)?;

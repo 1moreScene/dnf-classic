@@ -74,6 +74,7 @@ pub struct CharacterResources {
     pub scene_present: bool,
     pub outputs: Vec<ActionOutput>,
     pub availability_changed: bool,
+    pub temporary_levels_cleared: bool,
     pub dash_attack_deceleration_frame: i32,
 }
 impl CharacterResources {
@@ -114,6 +115,7 @@ impl CharacterResources {
             scene_present: false,
             outputs: Vec::new(),
             availability_changed: false,
+            temporary_levels_cleared: false,
             dash_attack_deceleration_frame,
         };
         for index in 0..result.motions.normal_attack_count() {
@@ -440,8 +442,9 @@ impl CharacterEntryEnvironment for CharacterResources {
     }
     /// 未注册装备/附加效果观察者的槽位为空。
     fn character_state_event(&mut self, _slot: usize, _actor: &mut CommonActionState) {}
-    /// 无临时等级调整记录时不额外修改原等级。
+    /// 动作环境借用结束后由角色立即恢复穿戴等级。
     fn recalculate_skill_levels(&mut self) -> Result<()> {
+        self.temporary_levels_cleared = true;
         Ok(())
     }
 }

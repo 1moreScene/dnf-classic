@@ -183,6 +183,36 @@ impl Default for ParticleScene {
     }
 }
 impl ParticleScene {
+    /// 4EBD0B 显式设定发射中心。抵消 Emitter 内会按朝向再次加入的创建坐标。
+    pub fn emit_at(
+        &mut self,
+        source: &Arc<GraphicSource>,
+        point: [i32; 3],
+        right: bool,
+        now: i32,
+    ) -> Result<Option<String>> {
+        let doc = &source.document;
+        ensure!(
+            doc.frequency == Some(-1.) && doc.max_count > 0,
+            "expected finite attack particle"
+        );
+        let position = std::array::from_fn(|k| {
+            (point[k]
+                - if k == 0 && !right {
+                    -doc.creation_pos[k]
+                } else {
+                    doc.creation_pos[k]
+                }) as f32
+        });
+        self.generators.push(Generator {
+            owner: 0,
+            source: Source::Graphics(source.clone()),
+            clock: Emitter::new(now),
+            position,
+            right,
+        });
+        Ok(doc.sound.clone())
+    }
     /// 角色受击的独立单批发射直接复用预载资源，不重新读档或遍历场景查找父对象。
     pub fn emit_burst(
         &mut self,

@@ -28,6 +28,9 @@ pub(super) struct PartyUi {
     pub own: Option<Party>,
     #[serde(skip)]
     pub characters: BTreeMap<u16, Character>,
+    /// 频道身份与对等通知异步到达，按角色及新旧等级配对，只显示一次。
+    #[serde(skip)]
+    level_changes: BTreeMap<(u16, u8, u8), bool>,
     #[serde(skip)]
     stamina: BTreeMap<u16, u16>,
     menu: Option<(u16, [i32; 2])>,
@@ -167,6 +170,38 @@ impl PartyUi {
         }
         Ok(())
     }
+    /// 9440EA..9441B1 对升级使用编号 1F6。只有频道身份可更新等级，队员不能伪造他人的成长。
+    pub(super) fn level_change(
+        &mut self,
+        assets: &Assets,
+        ui: &mut crate::game_ui::GameUi,
+        actor: u16,
+        previous: u8,
+        level: u8,
+        from_peer: bool,
+    ) -> Result<bool> {
+        if previous == 0
+            || level <= previous
+            || level > dnf_game::character::experience::CHARACTER_LEVEL_LIMIT
+            || self.own.is_none_or(|party| party.seat(actor).is_none())
+        {
+            return Ok(false);
+        }
+        let Some(character) = self.characters.get(&actor) else {
+            return Ok(false);
+        };
+        let key = (actor, previous, level);
+        if self.level_changes.get(&key) == Some(&!from_peer) {
+            self.level_changes.remove(&key);
+            ui.chatting.level_notice(assets, &character.name, level)?;
+            return Ok(true);
+        }
+        if !from_peer || character.level < level {
+            self.level_changes.insert(key, from_peer);
+        }
+        Ok(false)
+    }
+
     /// 每次消费前核对帧种类。其他角色资料仅供发起邀请、队伍信息和入场使用。
     pub fn receive(
         &mut self,
@@ -181,12 +216,29 @@ impl PartyUi {
             return Ok(false);
         }
         match f.opcode {
+            town::CITRIS_NOTIFICATION_4 => {
+                // 4257B1 只更新本机体力。425816 在收到 100 时播放，与 SP 和等级提示分开。
+                let [stamina] = f.body.as_slice() else {
+                    anyhow::bail!("invalid stamina notification");
+                };
+                self.stamina.insert(actor, u16::from(*stamina));
+                if *stamina == 100 {
+                    audio.play("STAMINA_RECOVER");
+                }
+                return Ok(self.visible || self.own.is_some());
+            }
             dnf_protocol::USERINFO if f.body.first() == Some(&0) => {
                 let mut refresh = self.visible;
                 for (id, (user, stamina)) in CurrentCharacterInfo::characters_with_stamina(&f.body)?
                 {
                     refresh |= self.own.is_some_and(|p| p.seat(id).is_some());
-                    self.characters.insert(id, user);
+                    let level = user.level;
+                    if let Some(old) = self.characters.insert(id, user)
+                        && id != actor
+                        && old.level != level
+                    {
+                        refresh |= self.level_change(assets, ui, id, old.level, level, false)?;
+                    }
                     self.stamina.insert(id, stamina.into());
                 }
                 return Ok(refresh);
@@ -228,6 +280,8 @@ impl PartyUi {
                     }
                     self.apply(actor, update)?;
                 }
+                self.level_changes
+                    .retain(|&(id, _, _), _| self.own.is_some_and(|p| p.seat(id).is_some()));
                 // 426535、426732、4268DC 按本队席位变化发声，每个方向只播一次，移交或改名不播。
                 if old.is_some_and(|p| {
                     p.actors()

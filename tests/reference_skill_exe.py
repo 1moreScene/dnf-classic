@@ -5,7 +5,7 @@ from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP, UC
 from unicorn import UC_HOOK_CODE
 from reference_physics_exe import OriginalPhysics
 
-SOURCES = ['StaticData', 'LevelInfo', 'CoolTime', 'ConsumeMp', 'ConsumeItem']
+SOURCES = ['StaticData', 'LevelInfo', 'CoolTime', 'ConsumeMp', 'ConsumeItem', 'CastingTime']
 
 
 class OriginalSkills(OriginalPhysics):
@@ -137,6 +137,29 @@ class OriginalSkills(OriginalPhysics):
             return struct.unpack('<d', self.cpu.mem_read(0x2021100, 8))[0]
         value = self.cpu.reg_read(UC_X86_REG_EAX)
         return value if value < 0x80000000 else value - 0x100000000
+
+    def equipped_level(self, learned, maximum, rows, job=0, index=46):
+        """原 4E2F70 全函数执行，角色虚表按编号返回测试技能，原程序自行读取和写回保护值。"""
+        self.reset()
+        self.write_i(0x20c6000, job)
+        self.write_i(self.actor_table + 0x6a0, self.code + 0x7800)
+        self.cpu.mem_write(self.code + 0x7800, bytes.fromhex('8b442404 8b0485') +
+                           struct.pack('<I', 0x20c5000) + bytes.fromhex('c20400'))
+        self.write_i(0x20c5000 + 4*index, self.skill)
+        self.protect(self.skill + 0x314, learned)
+        self.protect(self.skill + 0x31c, learned)
+        self.protect(self.skill + 0x20, maximum)
+
+        def write(at, row):
+            """职业是普通整数，技能编号和调整量各占一对保护字段。"""
+            self.write_i(at, row[0])
+            self.protect(at+4, row[1])
+            self.protect(at+12, row[2] & 0xffffffff)
+
+        vector = self.allocate(16)
+        self.write_vector(vector, rows, 20, write)
+        self.call(0x4e2f70, [vector], receiver=self.actor)
+        return tuple(self.call(0x402180, [], receiver=self.skill + offset) for offset in (0x314, 0x31c))
 
     def level_table(self, case):
         """执行原 BC7400 和原 CRT 截断，不用 Python 实现插值公式。"""

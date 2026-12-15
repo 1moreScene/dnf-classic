@@ -29,6 +29,7 @@ pub struct EditBuffer {
     #[serde(skip)]
     pub(crate) rejection: Option<EditRejection>,
     pub pixel_limit: u32,
+    pub color: Option<[u8; 4]>,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Key {

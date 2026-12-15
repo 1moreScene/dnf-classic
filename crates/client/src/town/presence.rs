@@ -18,6 +18,10 @@ pub struct TownPlayer {
     pub(crate) balloon: crate::game_ui::MessageBalloon,
     #[serde(skip)]
     pub(super) appearances: [AppearanceMotion; 2],
+    #[serde(skip)]
+    pub(super) effects: super::effects::AttachedAnimations,
+    #[serde(skip)]
+    activity: u8,
 }
 
 /// 本人和其他职业共用 CHR 的休息、移动声明，实例按 ActorId 分开。
@@ -37,10 +41,9 @@ pub(crate) fn town_appearance(character: &mut Character) -> Result<()> {
     character
         .appearance
         .retain(|row| row.slot <= 10 && row.item != u32::MAX);
-    for base in dnf_protocol::default_appearance(character.job)? {
-        if !character.appearance.iter().any(|row| row.slot == base.slot) {
-            character.appearance.push(base);
-        }
+    // 只有空名册使用参考服默认行。部分穿戴的补齐交给按 EQU 类型组合的公共外观入口。
+    if character.appearance.is_empty() {
+        character.appearance = dnf_protocol::default_appearance(character.job)?;
     }
     character.appearance.sort_by_key(|row| row.slot);
     Ok(())
@@ -48,14 +51,35 @@ pub(crate) fn town_appearance(character: &mut Character) -> Result<()> {
 
 impl TownScene {
     /// 身份只登记外观，已有角色成长时保持物理位置和动作时间轴。
-    fn receive_identities(&mut self, assets: &mut Assets, body: &[u8]) -> Result<bool> {
+    fn receive_identities(
+        &mut self,
+        assets: &mut Assets,
+        body: &[u8],
+        now_ms: u64,
+    ) -> Result<bool> {
         let mut changed = false;
         for (id, mut character) in CurrentCharacterInfo::characters(body)? {
             if id == self.entry.actor_id {
+                // 37 已经改变 HUD 数值。这里只比较两次身份，选角校正和重复身份不会重播。
+                changed |=
+                    self.effects
+                        .level_up(assets, self.local_level, character.level, now_ms)?;
+                self.local_level = character.level;
+                continue;
+            }
+            if self.private {
                 continue;
             }
             town_appearance(&mut character)?;
             if let Some(existing) = self.players.get_mut(&id) {
+                if matches!(existing.activity, 0 | 7) {
+                    changed |= existing.effects.level_up(
+                        assets,
+                        existing.character.level,
+                        character.level,
+                        now_ms,
+                    )?;
+                }
                 if existing.character.job != character.job
                     || existing.character.appearance != character.appearance
                 {
@@ -111,6 +135,8 @@ impl TownScene {
                     motion,
                     appearances,
                     balloon: Default::default(),
+                    effects: Default::default(),
+                    activity: 0,
                 },
             );
         } else {
@@ -126,14 +152,15 @@ impl TownScene {
     }
 
     /// 同步入场期间缓存的帧与空闲期间的异步帧按原顺序进入同一个消费者。
-    pub fn receive(&mut self, assets: &mut Assets, frame: &Frame) -> Result<bool> {
-        if frame.kind != 0 || self.private && frame.opcode != town::AREA_USERS {
+    pub fn receive(&mut self, assets: &mut Assets, frame: &Frame, now_ms: u64) -> Result<bool> {
+        if frame.kind != 0 {
             return Ok(false);
         }
         match frame.opcode {
             USERINFO if frame.body.first() == Some(&0) => {
-                self.receive_identities(assets, &frame.body)
+                self.receive_identities(assets, &frame.body, now_ms)
             }
+            _ if self.private && frame.opcode != town::AREA_USERS => Ok(false),
             town::AREA_USERS => {
                 let rows = town::area_users(&frame.body, &self.entry)?;
                 ensure!(
@@ -174,6 +201,8 @@ impl TownScene {
                     // 42572B..425767 在城镇模式仅保留普通及三种仍可见的活动状态。
                     if !matches!(activity, 0 | 5 | 6 | 7) {
                         changed |= self.remove_user(id);
+                    } else if let Some(user) = self.players.get_mut(&id) {
+                        user.activity = activity;
                     }
                 }
                 Ok(changed)
@@ -183,14 +212,16 @@ impl TownScene {
     }
 
     /// 他人使用同一张通行图和独立移动记录，不能驱动本机镜头、传送门或位置上报。
-    pub fn advance_players(&mut self, now_ms: u64) -> Result<bool> {
+    pub fn advance_players(&mut self, scene: &mut crate::scene::Scene) -> Result<bool> {
+        let now_ms = scene.elapsed_ms;
         let elapsed = i32::try_from(
             now_ms
                 .checked_sub(self.last_tick_ms)
                 .ok_or_else(|| anyhow::anyhow!("town clock moved backwards"))?,
         )?;
-        let mut changed = false;
+        let mut changed = self.effects.advance(scene)?;
         for user in self.players.values_mut() {
+            changed |= user.effects.advance(scene)?;
             let before = (user.player.position(), user.motion);
             user.motion = user
                 .player

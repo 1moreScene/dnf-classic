@@ -64,6 +64,8 @@ pub struct AppearanceMotion {
     pub caption_height: i32,
     pub layers: Vec<String>,
     pub(crate) body_layer: usize,
+    // 保留不含皮肤变化参数的主体动作路径，换装时仍能找到同一个动作。
+    timing_path: String,
 }
 impl AppearanceMotion {
     /// 主体碰撞由 CHR 动画持有，只给装备层安装附加碰撞。
@@ -140,15 +142,46 @@ impl AppearanceMotion {
         let motion = declaration
             .motion(motion_tag, index)?
             .context("CHR motion missing")?;
-        let skin = character
-            .appearance
+        // 参考服默认行的线槽号不总是 EQU 类型。先按 PVF 建立默认部位，再用实际穿戴覆盖。
+        assets.mount("default-weapon-resources.json")?;
+        let catalog = assets.equipment()?;
+        let mut equipped = std::collections::BTreeMap::new();
+        for row in dnf_protocol::default_appearance(character.job)?
             .iter()
-            .find(|a| a.slot == 8)
-            .context("character skin missing")?;
-        let skin_path =
-            assets.equipment_path(if skin.look != 0 { skin.look } else { skin.item })?;
-        let skin_config =
-            EquipmentAppearance::for_job(&assets.pvf.read(&skin_path)?, character.job)?;
+            .chain(&character.appearance)
+        {
+            if row.item == u32::MAX || row.slot > 10 {
+                continue;
+            }
+            let item = catalog.visual(row.item, row.look, character.job)?;
+            if item.clear_avatar() {
+                // 464FF0 → 4DABF0，普通部位保留前面按职业建立的默认层。
+                // 4DAD7A、4DADA6 另有两个默认部位不在参考服务端六行名册中。
+                if let Some(id) = match (character.job, item.slot) {
+                    (4, 2) => Some(55820),
+                    (5, 0) => Some(1600000),
+                    _ => None,
+                } {
+                    equipped.insert(item.slot, catalog.visual(id, 0, character.job)?);
+                }
+                continue;
+            }
+            equipped.insert(item.slot, item);
+        }
+        let skin_variation = equipped
+            .get(&8)
+            .and_then(|v| v.avatar.as_ref())
+            .and_then(|a| a.variation)
+            .context("missing skin variation")?;
+        // 4B43B0 对部位和层号取交集，只删除目标部位登记过的层。
+        let mut hidden = std::collections::BTreeSet::new();
+        for avatar in equipped.values().filter_map(|v| v.avatar.as_ref()) {
+            for slot in &avatar.hide_equipment {
+                for priority in &avatar.hide_layer {
+                    hidden.insert((*slot, *priority));
+                }
+            }
+        }
         // AD9230 在负层之后绘制主体，再遍历非负附加层；主体不添加层偏移。
         let timing_path =
             dnf_pvf::character::resolve_path(&chr, motion)?.context("CHR rest motion empty")?;
@@ -158,7 +191,7 @@ impl AppearanceMotion {
             .context("CHR rest motion missing")?;
         let rest_path = dnf_pvf::character::resolve_path(&chr, rest_motion)?
             .context("CHR rest motion empty")?;
-        let base_path = assets.varied_animation(&rest_path, skin_config.variation, &rest_path)?;
+        let base_path = assets.varied_animation(&rest_path, skin_variation, &rest_path)?;
         let base = assets.animation(&base_path)?;
         let frame = &base.frames[0];
         ensure!(
@@ -167,29 +200,85 @@ impl AppearanceMotion {
         );
         ensure!(frame.image.is_some(), "rest body first image missing");
         let height = frame.bounds(assets, 1.)?.top;
-        let mut layers = vec![(0, timing_path.clone(), skin_config.variation)];
-        for item in &character.appearance {
-            if item.slot == 8 {
+        let mut layers = vec![(0, timing_path.clone(), skin_variation)];
+        // 4B12F0 以已占用部位的 0 或空槽的 -1 起算，只有严格更高优先级才覆盖。
+        let mut replacements = std::collections::BTreeMap::new();
+        for item in equipped.values() {
+            if let Some(expand) = item.avatar.as_ref().and_then(|a| a.expand_ani.as_ref()) {
+                let target = u8::try_from(expand.parameters[0])?;
+                let base = if equipped.contains_key(&target) {
+                    0
+                } else {
+                    -1
+                };
+                let priority = expand.parameters[1];
+                if priority > replacements.get(&target).map_or(base, |(p, _)| *p) {
+                    replacements.insert(target, (priority, expand));
+                }
+            }
+        }
+        let mut sources = Vec::new();
+        for (slot, item) in equipped {
+            if slot >= 10 || slot == 8 || replacements.contains_key(&slot) {
                 continue;
             }
-            let path = assets.equipment_path(if item.look != 0 { item.look } else { item.item })?;
-            let config = EquipmentAppearance::for_job(&assets.pvf.read(&path)?, character.job)?;
-            let folder = path
+            let weapon;
+            let (variation, declared) = if let Some(avatar) = &item.avatar {
+                // 未声明常规层的装扮不生成虚构图像，展开动画另存。
+                if avatar.layers.is_empty() {
+                    continue;
+                }
+                (
+                    avatar.variation.context("missing avatar variation")?,
+                    &avatar.layers,
+                )
+            } else {
+                weapon =
+                    EquipmentAppearance::for_job(&assets.pvf.read(&item.path)?, character.job)?;
+                (weapon.variation, &weapon.layers)
+            };
+            let folder = item
+                .path
                 .rsplit_once('/')
                 .context("equipment directory missing")?
                 .0;
-            for layer in config.layers {
+            sources.push((
+                slot,
+                folder,
+                variation,
+                declared.clone(),
+                item.avatar.is_some(),
+            ));
+        }
+        if !replacements.is_empty() {
+            assets.mount("avatar-effects.json")?;
+        }
+        for (slot, (_, expand)) in replacements {
+            sources.push((
+                slot,
+                expand.path.trim_end_matches(['/', char::from(92)]),
+                expand.variation,
+                expand.layers.clone(),
+                true,
+            ));
+        }
+        for (slot, folder, variation, declared, is_avatar) in sources {
+            for layer in declared {
                 let declaration = LayerDocument::parse(&assets.pvf.read(&layer.include)?)?;
+                let priority = if layer.priority == 0 {
+                    declaration.layer
+                } else {
+                    layer.priority
+                };
+                if hidden.contains(&(slot, priority)) {
+                    continue;
+                }
                 let motion = declaration.motion_at(motion_tag, &layer.folder, index)?;
-                layers.push((
-                    if layer.priority == 0 {
-                        declaration.layer
-                    } else {
-                        layer.priority
-                    },
-                    format!("{folder}/{motion}"),
-                    config.variation,
-                ));
+                let path = normalize(&format!("{folder}/{motion}"));
+                if is_avatar && assets.missing_avatar_layer(&path, variation)? {
+                    continue;
+                }
+                layers.push((priority, path, variation));
             }
         }
         layers.sort_by_key(|layer| layer.0);
@@ -204,6 +293,7 @@ impl AppearanceMotion {
             caption_height: height,
             body_layer,
             layers: paths,
+            timing_path,
         })
     }
     /// 以原负层、主体、非负层顺序建立独立实例；角色播放由游戏公共时间轴驱动。
@@ -226,7 +316,7 @@ impl AppearanceMotion {
         )
     }
     /// 同一组装备动作可由城镇和窗口分别拥有名称、时间轴和位置，不共享可变播放实例。
-    fn add_named(
+    pub(crate) fn add_named(
         &self,
         scene: &mut Scene,
         assets: &mut Assets,
@@ -235,6 +325,7 @@ impl AppearanceMotion {
         game_clock: bool,
         mirrored: bool,
     ) -> Result<i32> {
+        let first = scene.document().controls.len();
         for (number, path) in self.layers.iter().enumerate() {
             let id = scene.add_control(
                 Control::new(
@@ -247,6 +338,14 @@ impl AppearanceMotion {
             if game_clock {
                 scene.use_game_animation(id, assets, mirrored)?;
             }
+        }
+        if game_clock {
+            scene.register_appearance(
+                name,
+                &self.timing_path,
+                first + self.body_layer,
+                first..first + self.layers.len(),
+            );
         }
         Ok(self.caption_height)
     }

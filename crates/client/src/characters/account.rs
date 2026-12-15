@@ -232,6 +232,7 @@ impl CharacterFlow {
                 self.account.clone(),
                 password.text.clone(),
                 register,
+                self.equipment_types.clone(),
             ));
             self.state.pending = true;
         }

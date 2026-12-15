@@ -4,8 +4,13 @@ use dnf_protocol::{self as wire, Character, Frame, Reader};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 mod account;
 mod admission;
+mod avatar;
 mod console;
+mod dev_seed;
 mod dungeon;
+mod experience;
+#[cfg(feature = "gm-api")]
+mod gm;
 mod party;
 mod peer_network;
 use wire::party as group;
@@ -28,7 +33,13 @@ use std::{
 const SERVER_GROUP: u8 = 0;
 
 struct Store {
+    dev_seed: Option<dev_seed::DevSeed>,
+    progression: experience::Progression,
+    character_documents: std::collections::BTreeMap<u8, dnf_pvf::character::Document>,
     archive: dnf_pvf::Archive,
+    equipment: dnf_pvf::equipment::Catalog,
+    equipment_types: Arc<std::collections::BTreeMap<u32, bool>>,
+    stackables: BTreeSet<u32>,
     maps: Option<dnf_game::dungeon::MapCatalog>,
     database: Connection,
     leases: BTreeSet<i64>,
@@ -45,6 +56,7 @@ struct Stored {
     character: Character,
 }
 struct Session {
+    next_expiry: i64,
     actor_id: u16,
     account: Option<i64>,
     roster: Vec<Stored>,
@@ -56,6 +68,7 @@ struct Session {
     outbox: Option<town_presence::Outbox>,
     selecting_dungeon: Option<i32>,
     dungeon: Option<dungeon::Instance>,
+    loading_mask: Option<u32>,
     loading_data: Option<wire::player::PlayerData>,
     address: Option<wire::peer_network::PeerAddress>,
     peer_lease: Option<peer_network::Lease>,
@@ -77,9 +90,27 @@ impl Store {
         )?;
         Ok(())
     }
+    /// 打开目录时校验目录树，按需读取并校验正文。显式离线检查额外遍历所有条目。
+    fn load_pvf(
+        pvf: &PathBuf,
+        verify_all: bool,
+    ) -> Result<(dnf_pvf::Archive, dnf_pvf::equipment::Catalog, BTreeSet<u32>)> {
+        let archive = dnf_pvf::Archive::from_bytes(fs::read(pvf)?, &Default::default())?;
+        if verify_all {
+            for entry in archive.entries() {
+                archive.read_entry(entry)?;
+            }
+        }
+        let equipment = dnf_pvf::equipment::Catalog::load(&archive)?;
+        let stackables =
+            dnf_pvf::appearance::numbered_paths(&archive.read("stackable/stackable.lst")?)?
+                .into_keys()
+                .collect();
+        Ok((archive, equipment, stackables))
+    }
     /// 建立仅属于本项目的数据库，口令使用带随机盐的标准 PBKDF2 格式保存。
     fn open(path: &PathBuf, pvf: &PathBuf) -> Result<Self> {
-        let archive = dnf_pvf::Archive::from_bytes(fs::read(pvf)?, &Default::default())?;
+        let (archive, equipment, stackables) = Self::load_pvf(pvf, false)?;
         let names = dnf_pvf::names::NameRules::parse(
             &archive.read("etc/invalidname.etc")?,
             &archive.read("etc/slangname.etc")?,
@@ -146,7 +177,19 @@ impl Store {
         db.pragma_update(None, "foreign_keys", true)?;
         player_store::schema(&db)?;
         Ok(Self {
+            dev_seed: None,
+            progression: experience::Progression::load(&archive)?,
+            character_documents: Default::default(),
             archive,
+            equipment_types: Arc::new(
+                equipment
+                    .0
+                    .iter()
+                    .map(|(&id, e)| (id, e.avatar.is_some()))
+                    .collect(),
+            ),
+            equipment,
+            stackables,
             database: db,
             maps: None,
             leases: BTreeSet::new(),
@@ -172,7 +215,7 @@ impl Store {
     /// 按账号和槽位读取角色，不向客户端暴露数据库主键。
     fn list(&self, account: i64) -> Result<Vec<Stored>> {
         let mut query=self.database.prepare("SELECT character_id,slot_index,name,job,grow_type,level,pvp_grade FROM characters WHERE account_id=?1 ORDER BY slot_index")?;
-        Ok(query
+        let mut rows = query
             .query_map([account], |r| {
                 Ok(Stored {
                     id: r.get(0)?,
@@ -188,7 +231,11 @@ impl Store {
                     },
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?)
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for stored in &mut rows {
+            self.roster_equipment(stored)?;
+        }
+        Ok(rows)
     }
     /// 在同一写事务中检查全服重名和十六槽容量，然后提交新角色。
     fn create(&mut self, account: i64, job: u8, name: &str) -> Result<Vec<u8>> {
@@ -219,6 +266,9 @@ impl Store {
             "INSERT INTO characters(account_id,slot_index,name,job) VALUES(?1,?2,?3,?4)",
             params![account, slot, name, job],
         )?;
+        if let Some(seed) = &self.dev_seed {
+            seed.grant(&tx, tx.last_insert_rowid(), job)?;
+        }
         tx.commit()?;
         Ok(vec![1])
     }
@@ -422,9 +472,15 @@ impl Session {
                             send_roster = true;
                         }
                     } else {
-                        let (notifications, cera) = store.player_frames(&mut row, self.actor_id)?;
+                        let (notifications, cera, next_expiry) =
+                            store.player_frames(&mut row, self.actor_id)?;
+                        self.next_expiry = next_expiry;
                         self.town_identity = town_presence::identity(&notifications).cloned();
-                        self.loading_data = Some(dungeon::snapshot(self.actor_id, &notifications)?);
+                        self.loading_data = Some(dungeon::snapshot(
+                            self.actor_id,
+                            &notifications,
+                            store.equipment_types.clone(),
+                        )?);
                         selected_frames = notifications;
                         store.leases.insert(row.id);
                         let mut body = vec![1];
@@ -445,6 +501,9 @@ impl Session {
                     reply = Some(vec![0, 21]);
                 }
             }
+            wire::avatar::MOVE_ITEMSPACE | wire::avatar::USE_AVATAR_EMBLEM => {
+                reply = Some(self.avatar(&mut store, &frame, &mut selected_frames)?);
+            }
             wire::skill::CHANGE_SKILLSLOT => {
                 let slots = [reader.u8()?, reader.u8()?];
                 reader.padding()?;
@@ -464,7 +523,9 @@ impl Session {
             }
             wire::dungeon::FINISH_LOADING => {
                 if store.parties.find(self.actor_id).is_some() {
-                    store.parties.finish(self.actor_id, &frame.body)?;
+                    store
+                        .parties
+                        .finish(self.actor_id, &frame.body, &mut self.loading_mask)?;
                 } else {
                     selected_frames.push(self.finish_loading(&store, &frame.body)?);
                 }
@@ -590,6 +651,7 @@ impl Session {
                     store.town.leave(self.actor_id, None);
                     store.leases.remove(&row.id);
                 }
+                self.next_expiry = 0;
                 self.outbox = None;
                 self.town_identity = None;
                 self.dungeon = None;
@@ -653,10 +715,12 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         sequence: 0,
         handshake: false,
         area: None,
+        next_expiry: 0,
         town_identity: None,
         outbox: None,
         selecting_dungeon: None,
         dungeon: None,
+        loading_mask: None,
         loading_data: None,
         address: None,
         peer_lease: None,
@@ -686,13 +750,21 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
             let public = session.outbox.is_some();
             let (frame, sequence) = if pending {
                 wire::read_account_command(&mut stream)?
-            } else if let Some(outbox) = &session.outbox {
-                outbox.read_command(&mut stream)?
+            } else if let Some(outbox) = session.outbox.clone() {
+                outbox.read_command(&mut stream, |request| {
+                    if let Some(request) = request {
+                        request.complete(&mut session, &shared);
+                    }
+                    session.check_expiry(&shared).map_err(std::io::Error::other)
+                })?
             } else {
                 wire::read_command(&mut stream)?
             };
             ensure!(sequence == session.sequence, "unexpected command sequence");
             session.sequence = session.sequence.wrapping_add(1);
+            if public {
+                session.check_expiry(&shared)?;
+            }
             session.dispatch(&mut stream, &shared, frame)?;
             if public != session.outbox.is_some() {
                 let interval = if public {
@@ -721,19 +793,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                         .as_ref()
                         .and_then(|data| data.skill_info.as_ref()),
                 )?;
-                if let Some(identity) = town_presence::identity(&updates) {
-                    session.town_identity = Some(identity.clone());
-                    store.town.update_identity(actor_id, identity);
-                }
-                let changed = !updates.is_empty();
-                for update in &updates {
-                    if let Some(data) = &mut session.loading_data {
-                        data.receive(update.opcode, &update.body)?;
-                    }
-                }
-                if changed {
-                    store.parties.refresh(&session)?;
-                }
+                session.install_updates(&mut store, &updates)?;
                 drop(store);
                 for update in updates {
                     wire::write_server(&mut stream, &update)?;
@@ -766,6 +826,10 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
 fn run() -> Result<()> {
     let mut address = wire::DEFAULT_SERVER.to_owned();
     let mut console = false;
+    let mut verify = false;
+    let mut dev_seed_items = false;
+    #[cfg(feature = "gm-api")]
+    let mut gm_address = None;
     let mut database = PathBuf::from("runtime/characters.sqlite");
     let mut pvf = PathBuf::from("dnf-client/Script.pvf");
     let args: Vec<_> = env::args().skip(1).collect();
@@ -778,6 +842,17 @@ fn run() -> Result<()> {
                 return Ok(());
             }
             "--console" => console = true,
+            "--dev-seed-items" => dev_seed_items = true,
+            "--verify-pvf" => verify = true,
+            #[cfg(feature = "gm-api")]
+            "--gm-api-listen" => {
+                gm_address = Some(
+                    args.get(at + 1)
+                        .context("missing GM listen address")?
+                        .parse::<std::net::SocketAddr>()?,
+                );
+                at += 1;
+            }
             "--listen" | "--database" | "--pvf" => {
                 let value = args.get(at + 1).context("missing option value")?;
                 if args[at] == "--listen" {
@@ -790,8 +865,10 @@ fn run() -> Result<()> {
                 at += 1;
             }
             "--help" => {
+                #[cfg(feature = "gm-api")]
+                println!("--gm-api-listen <回环地址:端口> 启用独立 HTTP 管理 API。");
                 println!(
-                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf] [--print-default-listen] [--console]\n{}",
+                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
                     wire::DEFAULT_SERVER,
                     console::HELP
                 );
@@ -801,7 +878,25 @@ fn run() -> Result<()> {
         }
         at += 1;
     }
-    let store = Store::open(&database, &pvf)?;
+    if verify {
+        let (archive, equipment, _) = Store::load_pvf(&pvf, true)?;
+        println!(
+            r#"{{"entries":{},"equipment":{},"avatars":{}}}"#,
+            archive.entries().len(),
+            equipment.0.len(),
+            equipment
+                .0
+                .values()
+                .filter(|item| item.avatar.is_some())
+                .count()
+        );
+        return Ok(());
+    }
+    let mut store = Store::open(&database, &pvf)?;
+    if dev_seed_items {
+        store.dev_seed = Some(dev_seed::DevSeed::load(&store.equipment)?);
+        eprintln!("仅供开发阶段：已启用 --dev-seed-items，新建角色将获得装扮和徽章。");
+    }
     let listener = TcpListener::bind(&address).with_context(|| {
         format!("无法监听 {address}，请检查是否已有服务实例，或使用 --listen 指定独立地址")
     })?;
@@ -812,6 +907,19 @@ fn run() -> Result<()> {
         store: Mutex::new(store),
         peers: peer_network::PeerServices::start(listener.local_addr()?.ip(), relay_tls)?,
     });
+    #[cfg(feature = "gm-api")]
+    if let Some(address) = gm_address {
+        let root = pvf
+            .parent()
+            .context("missing resource directory")?
+            .to_owned();
+        ensure!(
+            fs::canonicalize(&pvf)? == fs::canonicalize(root.join("Script.pvf"))?,
+            "管理 API 必须与频道读取同一份 Script.pvf"
+        );
+        let url = dnf_gm_api::start(address, root, shared.clone())?;
+        println!("{{\"gm_api\":\"{url}\"}}");
+    }
     println!("{{\"listening\":\"{}\"}}", listener.local_addr()?);
     std::io::stdout().flush()?;
     if console {

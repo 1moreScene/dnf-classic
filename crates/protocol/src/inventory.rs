@@ -143,13 +143,79 @@ impl ItemList {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CNRDInventory {
+    /// 当前连接的 EQU 类型索引供 423320 解析和 936050 校验，不写入网络或玩家存档。
+    #[serde(skip)]
+    pub equipment_types: Option<std::sync::Arc<BTreeMap<u32, bool>>>,
     pub spaces: BTreeMap<u8, BTreeMap<u16, Item>>,
     pub cargo_capacity: Option<u16>,
 }
+/// 92AEB0 先按 32 位回绕乘十，按有符号数除十后折叠高低字。
+fn item_value(slot: u16, id: u32, quantity: u32, attribute: u8, duration: u32) -> u32 {
+    let sum = id
+        .wrapping_add(quantity)
+        .wrapping_add(attribute.into())
+        .wrapping_add(duration);
+    let product = sum.wrapping_mul(u32::from(slot)).wrapping_mul(10) as i32;
+    let value = product / 10;
+    ((value >> 16) + (value & 0xffff)) as u32
+}
+
+impl crate::player::PlayerData {
+    /// 936050 从 USERINFO 读取穿戴装备，从主背包读取物品，92AEF0 最后累加三个货币槽。
+    pub fn inventory_value(&self) -> Result<u32> {
+        use anyhow::Context;
+        let details = self.local_details().context("missing player details")?;
+        let main = self
+            .inventory
+            .spaces
+            .get(&0)
+            .context("missing main inventory")?;
+        // 46B3E9 把装备数量固定为一，45B0EB 只取属性低五位，品质种子不参与。
+        let equipment = |slot, id, attribute: u8, durability: u16| {
+            item_value(slot, id, 1, attribute & 0x1f, durability.into())
+        };
+        let mut sum = 0u32;
+        for e in details
+            .equipment
+            .iter()
+            .filter(|e| (9..19).contains(&e.slot))
+        {
+            sum = sum.wrapping_add(equipment(e.slot.into(), e.id, e.attribute, e.durability));
+        }
+        for (&slot, i) in main.range(3..232) {
+            let types = self
+                .inventory
+                .equipment_types
+                .as_ref()
+                .context("missing EQU index")?;
+            let value = if types.contains_key(&i.id) {
+                equipment(slot, i.id, i.attribute, i.durability)
+            } else {
+                // 59E1EB 将工厂第五参数交给 47DBE0，9361D3 仅接受正的有符号天数。
+                let days = (i.enchant as i32).max(0) as u32;
+                item_value(slot, i.id, i.additional, 0, days)
+            };
+            sum = sum.wrapping_add(value);
+        }
+        for slot in 0..3 {
+            sum = sum.wrapping_add(self.inventory.currency(slot).context("missing currency")?);
+        }
+        Ok(sum)
+    }
+}
+
 impl CNRDInventory {
     /// 完整包解析成功后才修改容器；空间零的零号物品是金币，不能按空物品删除。
     pub fn apply(&mut self, body: &[u8], initial: bool) -> Result<()> {
-        let packet = ItemList::parse(body, initial)?;
+        let packet = ItemList::parse_with(body, initial, |id| {
+            self.equipment_types
+                .as_ref()
+                .and_then(|index| index.get(&id))
+                .copied()
+                .ok_or_else(|| {
+                    anyhow::anyhow!("equipped inventory rows require item type resolution: {id}")
+                })
+        })?;
         let entries = self.spaces.entry(packet.space).or_default();
         if initial {
             entries.clear();
@@ -190,6 +256,18 @@ pub struct Progress {
     pub reward_experience: u32,
 }
 impl Progress {
+    /// 构造没有组队、师徒及其他奖励分项的进度快照。
+    pub fn new(level: u8, experience: u32, skill_points: u16, win_points: u32) -> Self {
+        Self {
+            level,
+            experience,
+            party_experience: 0,
+            master_apprentice_experience: 0,
+            skill_points,
+            win_points,
+            reward_experience: 0,
+        }
+    }
     /// 原 42C484 的二十三字节读取链，拒绝第二套 SP 造成的字段错位。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(body);

@@ -154,6 +154,7 @@ impl CharacterRuntime {
         &mut self,
         attack: &AttackInfo,
         direction: MovementDirection,
+        attacker_rigidity: i32,
     ) -> Result<()> {
         let airborne = self.position()[2] > 0 || self.action.state == CharacterState::Damage;
         let Some(down) = living_character_reaction(attack, airborne)? else {
@@ -194,13 +195,13 @@ impl CharacterRuntime {
             if attack.attack_type == 1 {
                 scale = (f64::from(scale) * f64::from(0.7_f32)) as f32;
             }
-            // 原 108C9A8 静态安装为一百；角色来源的硬直减少属性本验证对象没有装备追加。
+            // 4C2032 → 46FD20 将攻击方僵直度作为第五项传给 4C9960。
             let mut arguments = vec![
                 direction,
                 truncate_i32(100. * f64::from(scale)),
                 index,
                 attack.hit_attack_type,
-                0,
+                attacker_rigidity,
             ];
             if attack.knuck_back != 0 {
                 arguments.push(attack.knuck_back);

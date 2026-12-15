@@ -152,6 +152,8 @@ def main():
     skill_resources(load_sources()['client'], args.output, refresh_manifest=args.refresh_manifests)
     job_images,job_scripts=dependencies(args.output/'Script.pvf')
     jobs=build(load_sources()['client'],args.output,job_images,'job-resources.json',job_scripts,prefix='jobs',refresh_manifest=args.refresh_manifests)
+    from default_weapon_resources import build_defaults
+    build_defaults(load_sources()['client'], args.output)
     from client_language import produce
     language,language_manifest=produce(load_sources()['client'])
     write_exact(args.output/'native/ui-numbered-zh.str',language)

@@ -1,4 +1,6 @@
 //! 公共字体缓存与文字样式；原 GDI 字形与跨平台光栅化的差异见字体调研文档。
+mod border;
+mod outline_cache;
 use crate::canvas::Canvas;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::ui::TextStyle;
@@ -21,6 +23,44 @@ struct Glyph {
     image: Option<Image>,
     outline: Option<Vec<u16>>,
     advance: i32,
+    sprites: [std::sync::OnceLock<crate::assets::Sprite>; 2],
+}
+
+impl Glyph {
+    /// 字形正文与原十六位描边缓存只转换一次，再复用公共图像行合成器及相同 RGBA 调制。
+    fn sprite(&self, outline: bool) -> Option<&crate::assets::Sprite> {
+        let image = self.image.as_ref()?;
+        Some(self.sprites[usize::from(outline)].get_or_init(|| {
+            let width = image.placement.width as usize + if outline { 2 } else { 0 };
+            let height = image.placement.height as usize + if outline { 2 } else { 0 };
+            let pixels = if outline {
+                self.outline
+                    .as_ref()
+                    .expect("glyph outline cached")
+                    .iter()
+                    .map(|&word| {
+                        let rgb = if word == 0xffff { 255 } else { 0 };
+                        [rgb, rgb, rgb, ((word >> 12) * 17) as u8]
+                    })
+                    .collect()
+            } else {
+                image
+                    .data
+                    .iter()
+                    .map(|&alpha| [255, 255, 255, alpha])
+                    .collect()
+            };
+            crate::assets::Sprite {
+                width,
+                height,
+                canvas: [width as i32, height as i32],
+                trim: [0, 0],
+                pixels: Arc::new(pixels),
+                additive: Default::default(),
+                raster: Default::default(),
+            }
+        }))
+    }
 }
 
 /// 按 BA6850 覆盖写入十六位缓存：八邻域黑色先写，白色中心最后写，重叠处不累积 Alpha。
@@ -52,7 +92,7 @@ fn cached_outline(image: &Image) -> Vec<u16> {
     words
 }
 pub struct FontFaceSource {
-    pub raw: Vec<u8>,
+    pub raw: dnf_pvf::FileBytes,
     pub index: usize,
     pub pixel_size: f32,
     pub preferred_ranges: Vec<[u32; 2]>,
@@ -85,6 +125,24 @@ pub struct Font {
     baseline: i32,
     cell_scale: Option<(i32, f32)>,
     mono_hints: Vec<HintingInstance>,
+    border_cache: BTreeMap<border::Key, border::Cached>,
+    colored_cache: BTreeMap<(char, bool, [u8; 3]), ColoredGlyph>,
+    outline_cache: outline_cache::Cache,
+    layout_cache: BTreeMap<(u16, u16), BTreeMap<String, CachedLayout>>,
+    frame: u64,
+}
+
+struct CachedLayout {
+    width: i32,
+    lines: Arc<[String]>,
+    frame: u64,
+}
+
+struct ColoredGlyph {
+    sprite: crate::assets::Sprite,
+    frame: u64,
+    offset: [i32; 2],
+    advance: i32,
 }
 
 /// 按缓存格坐标缩小遮罩，先保留 Alpha 高四位；面积采样避免细笔画随取样位置消失。
@@ -249,7 +307,7 @@ fn empty_bitmap(font: FontRef<'_>, size: u16, glyph: u16) -> Option<bool> {
 
 impl DialogFonts {
     /// BA7A77 使用正高度。标题沿用 40D585 的缩放，正文按用户要求在显示字号上增加三像素。
-    pub fn new(raw: Vec<u8>, index: usize, metrics: DialogFontMetrics) -> Result<Self> {
+    pub fn new(raw: dnf_pvf::FileBytes, index: usize, metrics: DialogFontMetrics) -> Result<Self> {
         const TITLE_SCALE: f32 = 0.6;
         const BODY_INCREASE: i32 = 3;
         ensure!(
@@ -334,6 +392,11 @@ impl Font {
             baseline,
             cell_scale: None,
             mono_hints,
+            border_cache: BTreeMap::new(),
+            colored_cache: BTreeMap::new(),
+            outline_cache: BTreeMap::new(),
+            layout_cache: BTreeMap::new(),
+            frame: 0,
         })
     }
 
@@ -436,6 +499,7 @@ impl Font {
                     image,
                     outline,
                     advance,
+                    sprites: Default::default(),
                 },
             );
         }
@@ -512,6 +576,12 @@ impl Font {
         y: i32,
         style: TextStyle,
     ) -> Result<()> {
+        if style.outline
+            && style.rgba[3] == 255
+            && self.cached_outline_line(canvas, text, x, y, style)?
+        {
+            return Ok(());
+        }
         let draws = if style.bold { 2 } else { 1 };
         let baseline = if self.cell_scale.is_some() {
             0
@@ -522,47 +592,66 @@ impl Font {
         for bold in 0..draws {
             let mut pen = x + bold;
             for ch in text.chars().filter(|c| !matches!(c, '\r' | '\n')) {
+                let color = [style.rgba[0], style.rgba[1], style.rgba[2]];
+                let colored = style.rgba[3] == 255 && color != [255; 3];
+                // 复用字形相对基线的位置和字距，命中时不再查一次原字形或复制三个 Arc。
+                if colored
+                    && let Some(cached) = self.colored_cache.get_mut(&(ch, style.outline, color))
+                {
+                    cached.frame = self.frame;
+                    canvas.sprite(&cached.sprite, pen + cached.offset[0], y + cached.offset[1]);
+                    pen += cached.advance;
+                    continue;
+                }
                 let glyph = self.glyph(ch)?;
+                let advance = glyph.advance;
                 if let Some(image) = &glyph.image {
                     let p = image.placement;
                     let left = pen;
                     let top = y + baseline - p.top;
-                    if style.outline {
-                        let stride = p.width as usize + 2;
-                        for (i, word) in glyph
-                            .outline
-                            .as_ref()
-                            .expect("glyph outline cached")
+                    let border = i32::from(style.outline);
+                    let base = glyph.sprite(style.outline).expect("glyph image exists");
+                    // 不透明文字先缓存原调色结果；描边 Alpha 保持原值，后续仍复用同一行混合算法。
+                    if colored {
+                        let source = base.clone();
+                        let pixels = source
+                            .pixels
                             .iter()
-                            .enumerate()
-                        {
-                            if *word == 0 {
-                                continue;
-                            }
-                            let mut rgba = if *word == 0xFFFF { style.rgba } else { [0; 4] };
-                            // BA760C..BA762C 将同一 RGBA 传给整个缓存格；四位 Alpha 展开为八位。
-                            rgba[3] = ((u32::from(word >> 12) * 17 * u32::from(style.rgba[3])
-                                + 127)
-                                / 255) as u8;
-                            canvas.blend(
-                                left + (i % stride) as i32 - 1,
-                                top + (i / stride) as i32 - 1,
-                                rgba,
-                            );
-                        }
+                            .map(|&pixel| {
+                                [
+                                    ((u32::from(pixel[0]) * u32::from(color[0]) + 127) / 255) as u8,
+                                    ((u32::from(pixel[1]) * u32::from(color[1]) + 127) / 255) as u8,
+                                    ((u32::from(pixel[2]) * u32::from(color[2]) + 127) / 255) as u8,
+                                    pixel[3],
+                                ]
+                            })
+                            .collect();
+                        let cached = ColoredGlyph {
+                            sprite: crate::assets::Sprite {
+                                pixels: Arc::new(pixels),
+                                additive: Default::default(),
+                                raster: Default::default(),
+                                ..source
+                            },
+                            frame: self.frame,
+                            offset: [-border, baseline - p.top - border],
+                            advance,
+                        };
+                        canvas.sprite(&cached.sprite, left - border, top - border);
+                        self.colored_cache
+                            .insert((ch, style.outline, color), cached);
                     } else {
-                        for (i, alpha) in image.data.iter().enumerate() {
-                            let mut rgba = style.rgba;
-                            rgba[3] = ((*alpha as u32 * rgba[3] as u32 + 127) / 255) as u8;
-                            canvas.blend(
-                                left + (i % p.width as usize) as i32,
-                                top + (i / p.width as usize) as i32,
-                                rgba,
-                            );
-                        }
+                        canvas.sprite_styled(
+                            base,
+                            [left - border, top - border],
+                            crate::canvas::SpriteStyle {
+                                rgba: style.rgba,
+                                ..Default::default()
+                            },
+                        );
                     }
                 }
-                pen += glyph.advance;
+                pen += advance;
             }
         }
         Ok(())
@@ -606,14 +695,35 @@ impl Font {
         y: i32,
         style: TextStyle,
     ) -> Result<()> {
-        let original_width = self.width(text)?;
+        let key = (style.width, style.line_limit);
+        let (original_width, lines) = if let Some(cached) = self
+            .layout_cache
+            .get_mut(&key)
+            .and_then(|lines| lines.get_mut(text))
+        {
+            cached.frame = self.frame;
+            (cached.width, cached.lines.clone())
+        } else {
+            // 字体度量和换行规则不变；相同文字与宽度无需逐帧查字距、分配和复制行字符串。
+            let width = self.width(text)?;
+            let lines: Arc<[String]> = self.lines(text, style)?.into();
+            self.layout_cache.entry(key).or_default().insert(
+                text.into(),
+                CachedLayout {
+                    width,
+                    lines: lines.clone(),
+                    frame: self.frame,
+                },
+            );
+            (width, lines)
+        };
         let offset = match style.alignment {
             1 if style.width == u16::MAX => -original_width / 2,
             1 => (i32::from(style.width) - original_width).max(0) / 2,
             2 => (i32::from(style.width) - original_width).max(0),
             _ => 0,
         };
-        for (line, text) in self.lines(text, style)?.iter().enumerate() {
+        for (line, text) in lines.iter().enumerate() {
             self.line(
                 canvas,
                 text,
@@ -694,5 +804,58 @@ impl Font {
             self.line(canvas, line, x, y + row as i32 * (self.height + gap), style)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use crate::{
+        assets::Assets,
+        game_ui::{GameUi, render_item_info},
+    };
+    use dnf_protocol::inventory::Item;
+
+    /// 对照只渲染当前物品的新字体，旧预览的整行缓存必须释放，当前像素必须保持一致。
+    #[test]
+    fn preview_rendering_releases_unused_text() -> Result<()> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        assets.load_chinese_numbered_strings()?;
+        GameUi::mount(&mut assets)?;
+        let mut font = Font::new(assets.font()?)?;
+        for id in [27900, 29000] {
+            render_item_info(
+                &mut assets,
+                &mut font,
+                &Item {
+                    id,
+                    ..Default::default()
+                },
+                0,
+                None,
+                false,
+            )?;
+        }
+        let item = Item {
+            id: 29000,
+            ..Default::default()
+        };
+        let actual = render_item_info(&mut assets, &mut font, &item, 0, None, false)?;
+        let mut fresh = Font::new(assets.font()?)?;
+        let expected = render_item_info(&mut assets, &mut fresh, &item, 0, None, false)?;
+        assert_eq!(actual.pixels, expected.pixels);
+        assert_eq!(cached_lines(&font), cached_lines(&fresh));
+        Ok(())
+    }
+
+    /// 只比较实际保留的布局键，不以进程工作集或分配器延迟回收推断缓存寿命。
+    fn cached_lines(font: &Font) -> std::collections::BTreeSet<(u16, u16, String)> {
+        font.layout_cache
+            .iter()
+            .flat_map(|(&(width, limit), lines)| {
+                lines.keys().map(move |text| (width, limit, text.clone()))
+            })
+            .collect()
     }
 }

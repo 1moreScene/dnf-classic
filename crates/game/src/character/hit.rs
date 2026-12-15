@@ -48,6 +48,7 @@ impl CharacterRuntime {
         attack: &AttackInfo,
         response: DefenseResponse,
         direction: MovementDirection,
+        attacker_rigidity: i32,
     ) -> Result<()> {
         let mut reaction_type = self.hit_damage_type();
         if reaction_type != 2 && matches!(response.kind, 1 | 2) {
@@ -57,7 +58,7 @@ impl CharacterRuntime {
             reaction_type = 0;
         }
         if reaction_type == 0 || self.hp.dead {
-            self.request_hit_reaction(attack, direction)?;
+            self.request_hit_reaction(attack, direction, attacker_rigidity)?;
         }
         Ok(())
     }
@@ -66,13 +67,14 @@ impl CharacterRuntime {
         &mut self,
         attack: &AttackInfo,
         direction: MovementDirection,
+        attacker_rigidity: i32,
     ) -> Result<()> {
         if self.hp.dead && attack.damage_reaction != 0 {
             let mut fatal = attack.clone();
             fatal.damage_reaction = 2;
-            self.request_living_hit(&fatal, direction)
+            self.request_living_hit(&fatal, direction, attacker_rigidity)
         } else {
-            self.request_living_hit(attack, direction)
+            self.request_living_hit(attack, direction, attacker_rigidity)
         }
     }
 }

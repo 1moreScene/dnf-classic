@@ -105,6 +105,24 @@ def rebuild(data: bytes, key: bytes, *, include=None, exclude=None) -> tuple[byt
         if len(matches) != 1:
             raise ValueError(f"selection missing or ambiguous: {name} ({len(matches)} entries)")
     kept = [e for e in entries if (normalize(e["path"]) in selected) == (include is not None)]
+    return _assemble(data, key, entries, opaque, kept)
+
+
+def rebuild_selected(data, key, selected):
+    """按捕获的目录序号、路径和正文摘要核对重名选择，普通路径接口仍拒绝歧义。"""
+    entries, opaque = parse(data, key)
+    kept = []
+    for e in entries:
+        name = normalize(e["path"])
+        if selected.get(name) == (e["index"], e["sha256"]):
+            kept.append(e)
+    if not kept or len(kept) != len(selected):
+        raise ValueError("directory selection mismatch")
+    return _assemble(data, key, entries, opaque, kept)
+
+
+def _assemble(data, key, entries, opaque, kept):
+    """两种选择共用正文保留、重建与逐项回读校验。"""
     kept_indices = {e["index"] for e in kept}
     removed = [e for e in entries if e["index"] not in kept_indices]
     at = 20 + len(kept) * 264 + 32

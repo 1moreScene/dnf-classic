@@ -110,6 +110,27 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual(states['entry']['flow']['page'], 'dungeon')
         self.assertEqual(data['flow']['page'], 'select')
 
+    def test_seeded_item_move(self):
+        """开发种子角色在同一连接上移动徽章再进图，命令 19 与 40 共享掩码和新库存。"""
+        self.stop()
+        self.start('--dev-seed-items')
+        self.create()
+        events = gate_events()
+        events[3:3] = [dict(type='key', key='I'), dict(type='click', control='inventory:kind:1'),
+                       dict(type='click', control='inventory:avatar-page:1'),
+                       dict(type='pointer', x=358, y=285), dict(type='mouse', down=True),
+                       dict(type='pointer', x=538, y=375), dict(type='mouse', down=False),
+                       dict(type='wait_server'), dict(type='checkpoint', name='moved'),
+                       dict(type='key', key='Escape')]
+        events += [dict(type='click', control='worldmap-dungeon-0'), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=2400)]
+        data, _ = self.ui(events, 'seeded-entry')
+        main = data['checkpoints']['moved']['game_ui']['data']['inventory']['spaces']['0']
+        self.assertNotIn('169', main)
+        self.assertEqual(main['196']['id'], 2050)
+        self.assertEqual(data['flow']['page'], 'dungeon')
+
     def test_bubble(self):
         """直接再次点击已选中的洛兰气泡。"""
         self.alternate_entry(dict(type='click', control='worldmap-dungeon-0'))
@@ -257,11 +278,19 @@ class DungeonSession(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
-    def loading_peer(self):
+    def loading_peer(self, inventory=False):
         """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
         p = self.peer()
         p.roster()
         p.create('加载校验')
+        if inventory:
+            # 末格使用足以使乘十结果跨过有符号边界的正天数，检查截断和高字算术右移。
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                db.executemany(
+                    'INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,enchant) '
+                    'SELECT character_id,?,?,?,?,?,?,? FROM characters WHERE name="加载校验"',
+                    [(3,9,27000,876,229,17,8), (0,3,27000,554,66,13,5), (0,231,2050,3,0,0,1000000),
+                     (0,169,2051,1,0,0,0), (1,1,39000,1,0,0,0), (0,232,27000,1,1,1,0)])
         p.send(4, b'\0')
         self.assertEqual(p.receive()[:2], (1, 4))
         p.read_player_sync()
@@ -297,7 +326,18 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual(p.receive(), (1, 16, b'\0\x13'))
         currency, skills = loading_data(self.root, '加载校验')
         self.assertIn((1, 46, 1), skills)
-        return p, DungeonMachine().loading(currency, skills, 0x5566)
+        values = DungeonMachine().loading(currency, skills, 0x5566)
+        if inventory:
+            items = DungeonMachine().inventory(currency, [(9,27000,1,5,17)],
+                [(3,27000,1,2,13),(231,2050,3,None,1000000),(169,2051,1,None,0),(232,27000,1,1,1)],0x5566)
+            values = struct.pack('<I', items) + values[4:]
+        return p, values
+
+    def test_equipment_confirmation(self):
+        """原指令校验穿戴、背包 EQU、普通与限期 STK，排除装扮和 231 以外的格。"""
+        p,body=self.loading_peer(inventory=True)
+        p.send(40,body)
+        self.assertEqual(p.receive(),(0,30,b''))
 
     def test_leave_town(self):
         """同区旁观者在拒绝后仍可见角色，建房后收到离开且后续移动不再广播。"""

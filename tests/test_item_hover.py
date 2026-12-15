@@ -1,0 +1,230 @@
+"""以真实物品实例、原始脚本和离屏像素检查 42、119 号说明及公共格子命中。"""
+import json
+import sqlite3
+from contextlib import closing
+import struct
+import subprocess
+import unittest
+
+import test_equipment as equipment
+from test_pvf import ROOT, BINARY
+from test_skill_info import checkpoint, texts
+from test_skill_quickslot import ENTER, key, pointer
+from test_ui_runtime import png
+
+
+def click(control):
+    """使用控件真实点击路径切换窗口和页签。"""
+    return dict(type='click', control=control)
+
+
+OPEN = ENTER + [dict(type='key', key='I')]
+
+
+class ItemHover(unittest.TestCase):
+    """在隔离数据库中插入实例，经真实服务端登录下发。"""
+    setUp = equipment.EquipmentSession.setUp
+    start = equipment.EquipmentSession.start
+    stop = equipment.EquipmentSession.stop
+    tearDown = equipment.EquipmentSession.tearDown
+    peer = equipment.EquipmentSession.peer
+    ui = equipment.EquipmentSession.ui
+    seed = equipment.EquipmentSession.seed
+
+    def test_quality_and_price(self):
+        """同件上衣用五个实例种子覆盖五档品级，分别检查耐久折价与左右栏。"""
+        native = json.loads((ROOT/'docs/resources/evidence/item-hover.json').read_bytes())['grade_and_price']
+        cases = [(s['seed'], n) for s, n in zip(native['samples'], (0, 1, 40, 20, 40), strict=True)]
+        self.seed([(0, 9+i, 11307, seed, durability, b'', 0)
+                   for i, (seed, durability) in enumerate(cases)]).close()
+        events = OPEN.copy()
+        for i in range(len(cases)):
+            events += [pointer(334+30*i, 206), checkpoint(f'grade{i}')]
+        result, _ = self.ui(events, 'grade')
+        pages = [result['checkpoints'][f'grade{i}']['ui']['item_info'] for i in range(len(cases))]
+        for i, page in enumerate(pages):
+            rows = page['entries']
+            for name, value in zip(('力量', '体力', '物理防御力'), native['samples'][i]['stats'], strict=True):
+                self.assertIn(f'{name} {value:+}', texts(page))
+            self.assertEqual([(r['text'], r['color'], r['alignment']) for r in rows if r['row'] == 7],
+                             [(native['labels'][i], native['colors'][i], 2)])
+            price = native['prices'][i]
+            self.assertEqual([(r['text'], r['alignment']) for r in rows if r['row'] == 4],
+                             [('4.2kg', 0)] + ([(f'{price:,}金币', 2)] if price else []))
+        page = pages[2]
+        self.assertEqual(page['rows'], 15)
+        self.assertEqual([(r['row'], r['alignment'], r['text']) for r in page['entries']], [
+            (0, 0, '守护者的意志之衣'), (1, 0, 'Steady Will Coat of Defending Pe'), (2, 0, 'rson'),
+            (4, 0, '4.2kg'), (4, 2, '8,480金币'), (5, 0, '重甲'), (5, 2, '上衣'),
+            (6, 0, '耐久度 40/40'), (6, 2, '无法交易'), (7, 2, '中级'),
+            (9, 0, '物理防御力 +2736'), (10, 0, '力量 +24'), (11, 0, '体力 +15'),
+            (12, 0, '抗魔值 +12'), (14, 0, '硬直 +24')])
+        self.assertEqual([r['color'] for r in page['entries'] if r['row'] >= 9],
+                         [0xffffffff]*4 + [0xffedd568])
+        entries = page['set']['entries']
+        self.assertEqual((entries[1]['row'], entries[1]['text']), (2, '守护者的意志项链'))
+        self.assertEqual([r['row'] for r in entries if '套装效果' in r['text']], [11, 14, 18])
+
+    def test_main(self):
+        """空穿戴、同编号不同耐久、切换简详、套装以及使用效果。"""
+        self.seed([(0, 3, 1000, 7, 0, b'', 0), (0, 9, 27000, 0, 17, b'', 0),
+                   (0, 10, 10034, 0, 16, b'', 0), (0, 11, 10020, 0, 3, b'', 0),
+                   (0, 13, 26495, 0, 0, b'', 0), (0, 41, 10314572, 1, 0, b'', 0),
+                   (3, 9, 27000, 0, 23, b'', 0)]).close()
+        result, _ = self.ui(OPEN + [
+            pointer(84, 441), checkpoint('stack'),
+            pointer(509, 118), checkpoint('weapon'),
+            pointer(371, 86), checkpoint('coat'),
+            pointer(334, 206), checkpoint('bag'),
+            pointer(362, 206), checkpoint('gap'),
+            pointer(364, 206), checkpoint('short'),
+            key('F6', True), key('F6', True), checkpoint('long'), key('F6', False),
+            pointer(394, 206), checkpoint('set'),
+            pointer(425, 207), checkpoint('empty'),
+            pointer(364, 206), checkpoint('reset'),
+            pointer(455, 207), checkpoint('missing-frame'),
+            click('inventory:page:1'), pointer(334, 206), checkpoint('missing-image'),
+            pointer(84, 441), dict(type='window_focus', value=False), checkpoint('blur'),
+            dict(type='window_focus', value=True), pointer(114, 441)], 'items')
+        points = {k: v['ui'] for k, v in result['checkpoints'].items()}
+        stack = texts(points['stack']['item_info'])
+        self.assertIn('野草莓', stack)
+        # 数量为七，脚本没有 [value]，仍显示一件的重量及 [price] 折算后的单价。
+        self.assertIn('0.02kg', stack)
+        self.assertIn('20金币', stack)
+        self.assertIn('恢复HP50点', ''.join(stack))
+        self.assertIn('耐久度 23/35', texts(points['weapon']['item_info']))
+        self.assertEqual(points['coat']['help']['text'], '[上衣]穿戴栏')
+        self.assertNotIn('item_info', points['coat'])
+        self.assertIn('破损的铁剑', texts(points['bag']['item_info']))
+        self.assertIn('3.1kg', texts(points['bag']['item_info']))
+        self.assertIn('54金币', texts(points['bag']['item_info']))
+        self.assertIn('73金币', texts(points['weapon']['item_info']))
+        self.assertIn('耐久度 17/35', texts(points['bag']['item_info']))
+        weapon = texts(points['bag']['item_info'])
+        self.assertIn('武器魔法技能 MP+15% 冷却时间+5%', ''.join(weapon))
+        self.assertNotIn('武器魔法技能 MP+15% 冷却时间+5%', weapon)
+        self.assertNotIn('item_hover', points['gap'])
+        self.assertNotIn('item_info', points['gap'])
+        # 同版本 45B5B0 以零为显式种子，先抽智力、精神、物防，再抽火冰抗与冰冻抗性。
+        record = json.loads((ROOT/'docs/resources/evidence/item-hover.json').read_bytes())
+        _, intelligence, spirit, defense, fire, water, freeze = record['quality'][0]['values']
+        for stat, value in [('智力', intelligence), ('精神', spirit), ('物理防御力', defense),
+                            ('火属性抗性', fire), ('冰属性抗性', water), ('冰冻抗性', freeze)]:
+            self.assertIn(f'{stat} {value:+}', texts(points['short']['item_info']))
+        self.assertFalse(points['short']['item_info']['detailed'])
+        self.assertTrue(points['long']['item_info']['detailed'])
+        self.assertNotEqual(texts(points['short']['item_info']), texts(points['long']['item_info']))
+        self.assertEqual(points['short']['item_info'], points['reset']['item_info'])
+        self.assertTrue(points['set']['item_info']['set']['entries'])
+        self.assertNotIn('item_info', points['empty'])
+        self.assertEqual(points['empty']['item_hover']['slot'], 12)
+        for name, item in [('missing-frame', 26495), ('missing-image', 10314572)]:
+            self.assertEqual(points[name]['item_info']['id'], item)
+            self.assertTrue(points[name]['item_info']['entries'])
+        self.assertNotIn('item_info', points['blur'])
+        self.assertNotIn('item_hover', points['blur'])
+        self.assertEqual(result['ui']['item_hover']['slot'], 4)
+
+    def test_set_windows(self):
+        """穿戴整套和三件首饰，分别悬停主件、从件、同编号背包副本与计件装备。"""
+        worn = [(11, 10073), (13, 12072), (12, 14067), (14, 18059), (15, 16058),
+                (16, 20120), (17, 22115), (18, 24125)]
+        self.seed([(3, slot, item, 0, int(slot < 16), b'', 0) for slot, item in worn] +
+                  [(0, 9, 10073, 0, 1, b'', 0), (0, 10, 10134, 0, 1, b'', 0)]).close()
+        # 防具要求 30 或 35 级，使用符合穿戴条件的临时角色通过登录校验。
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=35')
+        report, _ = self.ui(OPEN + [
+            pointer(371, 86), checkpoint('master'),
+            key('F6', True), checkpoint('detail'), key('F6', False),
+            pointer(403, 86), checkpoint('member'),
+            pointer(334, 206), checkpoint('copy'),
+            pointer(364, 206), checkpoint('pieces')], 'sets')
+        entries = {key: point['ui']['item_info']['set']['entries']
+                   for key, point in report['checkpoints'].items()}
+        self.assertEqual(entries['master'], entries['member'])
+        self.assertIn('20秒', ''.join(row['text'] for row in entries['detail']))
+        self.assertNotIn('20秒', ''.join(row['text'] for row in entries['master']))
+        for name, color in [('master', 0xffedd568), ('copy', 0xff808080)]:
+            rows = entries[name]
+            self.assertEqual(sum(row['color'] == 0xff1eff78 for row in rows), 6)
+            self.assertEqual(next(row['color'] for row in rows if '攻击时' in row['text']), color)
+        self.assertEqual([(row['text'], row['color']) for row in entries['pieces']
+                          if '套装效果' in row['text']],
+                         [('[3]套装效果', 0xff1eff96), ('[5]套装效果', 0xff808080),
+                          ('[8]套装效果', 0xff808080)])
+
+    def test_inventory_pages(self):
+        """五页真实槽号、六个快捷格和装扮、徽章、宠物各页。"""
+        sockets = struct.pack('<HIHI', 1, 2050, 1, 0) + bytes(18)
+        self.seed([(1, 0, 39000, 0, 1, sockets, 0), (0, 169, 2050, 1, 0, b'', 0),
+                   (7, 0, 63000, 1, 0, b'', 0)]).close()
+        events = OPEN.copy()
+        expected = {}
+        for i in range(6):
+            name = f'hud{i}'
+            events += [pointer(84+30*i+27, 468), checkpoint(name)]
+            expected[name] = (0, 0, 3+i)
+        for i, slot in enumerate([9, 41, 73, 137, 105]):
+            name = f'main{i}'
+            events += [click(f'inventory:page:{i}'), pointer(334, 206), checkpoint(name)]
+            expected[name] = (1, 0, slot)
+        events += [click('inventory:kind:1'), pointer(507, 111), checkpoint('head'),
+                   pointer(344, 271), checkpoint('avatar'), click('inventory:avatar-page:1'),
+                   pointer(344, 271), checkpoint('jewel'), click('inventory:kind:2'),
+                   pointer(341, 90), checkpoint('pet'), pointer(344, 247), checkpoint('creature')]
+        expected.update(head=(2, 3, 0), avatar=(2, 1, 0), jewel=(2, 0, 169),
+                        pet=(3, 3, 19), creature=(3, 7, 0))
+        for i, slot in enumerate([140, 189], 1):
+            name = f'pet{i}'
+            events += [click(f'inventory:creature-page:{i}'), pointer(344, 247), checkpoint(name)]
+            expected[name] = (3, 7, slot)
+        events += [dict(type='wheel', lines=-100), pointer(551, 352), checkpoint('pet-last')]
+        expected['pet-last'] = (3, 7, 237)
+        result, _ = self.ui(events + [dict(type='key', key='I')], 'pages')
+        for name, (ctx, space, slot) in expected.items():
+            ui = result['checkpoints'][name]['ui']
+            hit = ui['item_hover']
+            self.assertEqual((hit['context'], hit['space'], hit['slot']), (ctx, space, slot), name)
+            self.assertEqual('item_info' in ui, name in ('avatar', 'jewel', 'creature'), name)
+            self.assertNotIn('help', ui, name)
+        self.assertNotIn('item_hover', result['ui'])
+        self.assertIn('HP MAX +100', texts(result['checkpoints']['avatar']['ui']['item_info']))
+        creature = texts(result['checkpoints']['creature']['ui']['item_info'])
+        self.assertIn('勇猛突击', creature)
+        self.assertIn('六向箭羽', creature)
+        self.assertIn('MP MAX +5%', creature)
+
+    def test_additive(self):
+        """避开光标，比较空格左上象限的加法混合与格间缝隙。"""
+        self.seed([]).close()
+        rows = []
+        for x in (361, 362):
+            _, path = self.ui(OPEN + [pointer(x, 233)], f'empty{x}')
+            rows.append(png(path)[2])
+        for ch in range(3):
+            delta = [rows[0][y][x*3+ch]-rows[1][y][x*3+ch]
+                     for y in range(206, 226) for x in range(334, 354)]
+            self.assertGreaterEqual(min(delta), 0)
+            self.assertEqual(max(delta) > 0, ch != 0)
+
+
+class ItemResources(unittest.TestCase):
+    def test_packages(self):
+        """用 Rust NPK 工具交叉核对 Python 生成的新包与逐项索引。"""
+        root = ROOT / 'dnf-client'
+        manifest = json.loads((root / 'item-info-resources.json').read_bytes())
+        names = set()
+        for package in manifest['packages']:
+            result = subprocess.run([BINARY.with_name('npk-tool'+BINARY.suffix), 'list', root/package['output']],
+                                    capture_output=True, check=True, timeout=30)
+            entries = {v['path'].lower() for v in json.loads(result.stdout)}
+            self.assertEqual(entries, {v['path'].lower() for v in package['entries']})
+            self.assertTrue(names.isdisjoint(entries))
+            names.update(entries)
+        self.assertEqual(names, set(manifest['image_candidates']))
+        self.assertEqual(manifest['scripts']['missing_icons'], {
+            'sprite/item/stackable/cash_2.img': [10314572],
+            'sprite/item/title/title.img#546': [26495],
+        })

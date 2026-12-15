@@ -234,7 +234,8 @@ impl Pair<'_> {
                         source.queue.object_flags,
                         source.level,
                     )?,
-                    defender: DefenderDamageProperties::initial_character(
+                    defender: DefenderDamageProperties::against_character(
+                        &source.attributes,
                         &target.attributes,
                         target.queue.object_flags,
                         target.level,
@@ -263,9 +264,10 @@ impl Pair<'_> {
         }
         if attack.damage_reaction != 0 {
             let response = self.target.defense_response(1)?;
+            let rigidity = self.attacker.runtime().attributes.hit_stun.integer();
             self.target
                 .runtime_mut()
-                .receive_hit_reaction(&attack, response, direction)?;
+                .receive_hit_reaction(&attack, response, direction, rigidity)?;
         }
         Ok(())
     }

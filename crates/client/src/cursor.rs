@@ -90,33 +90,40 @@ impl CNRDCursor {
         self.previous_position = position;
         focused && position.is_some() && now.saturating_sub(self.last_activity_ms) < 2000
     }
-    /// 在所有窗口及组合框之后绘制；原图裁剪原点承担热点，不额外偏移坐标或参与命中。
-    pub(crate) fn render(
-        &mut self,
-        assets: &mut Assets,
-        canvas: &mut Canvas,
-        position: Option<[i32; 2]>,
+    /// 使用本帧已判定的可见性与位置，避免绘制鼠标时再次推进空闲时钟。
+    pub(crate) fn report(
+        &self,
         focused: bool,
+        visible: bool,
         now: u64,
         player: bool,
-    ) -> Result<CursorReport> {
-        let owns_pointer = focused && position.is_some();
-        let visible = self.proc(position, focused, now);
-        let frame = self.frame(player, now);
-        if visible && let Some(position) = position {
+    ) -> CursorReport {
+        CursorReport {
+            position: self.previous_position,
+            frame: self.frame(player, now),
+            visible,
+            owns_pointer: focused && self.previous_position.is_some(),
+        }
+    }
+}
+
+impl CursorReport {
+    /// 在所有窗口与拖动物品之上绘制，原图裁剪原点承担热点。
+    pub(crate) fn render(&self, assets: &mut Assets, canvas: &mut Canvas, alpha: u8) -> Result<()> {
+        if self.visible
+            && let Some(position) = self.position
+        {
             let previous_clip = canvas.clip(None);
             canvas.sprite_styled(
-                &assets.sprite(BASE, frame)?,
+                &assets.sprite(BASE, self.frame)?,
                 position,
-                SpriteStyle::default(),
+                SpriteStyle {
+                    rgba: [255, 255, 255, alpha],
+                    ..Default::default()
+                },
             );
             canvas.clip(previous_clip);
         }
-        Ok(CursorReport {
-            position,
-            frame,
-            visible,
-            owns_pointer,
-        })
+        Ok(())
     }
 }

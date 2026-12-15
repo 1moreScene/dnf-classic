@@ -199,6 +199,40 @@ pub fn lines(font: &mut Font, text: &str, width: i32) -> Result<Vec<String>> {
     lines_with_prefix(font, text, width, "", "")
 }
 
+/// BC3060 的关键词颜色范围在换行后继续保留；同一关键词跨行时也不丢失颜色。
+pub(crate) fn highlighted_lines(
+    font: &mut Font,
+    text: &str,
+    width: i32,
+    highlight: &str,
+) -> Result<Vec<Vec<(String, bool)>>> {
+    ensure!(!highlight.is_empty(), "empty text highlight");
+    let text = text.replace('\r', "");
+    let ranges: Vec<_> = text
+        .match_indices(highlight)
+        .map(|(at, word)| at..at + word.len())
+        .collect();
+    let mut offset = 0;
+    let mut result = Vec::new();
+    for line in lines(font, &text, width)? {
+        let mut runs: Vec<(String, bool)> = Vec::new();
+        for (at, ch) in line.char_indices() {
+            let marked = ranges.iter().any(|range| range.contains(&(offset + at)));
+            if let Some((value, _)) = runs.last_mut().filter(|(_, previous)| *previous == marked) {
+                value.push(ch);
+            } else {
+                runs.push((ch.to_string(), marked));
+            }
+        }
+        offset += line.len();
+        if text[offset..].starts_with('\n') {
+            offset += 1;
+        }
+        result.push(runs);
+    }
+    Ok(result)
+}
+
 /// 用同一套字距和硬换行处理首行前缀及续行缩进，前缀本身不参与断行。
 pub(crate) fn lines_with_prefix(
     font: &mut Font,

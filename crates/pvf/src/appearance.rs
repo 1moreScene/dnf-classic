@@ -63,7 +63,10 @@ pub struct LayerDocument {
 impl LayerDocument {
     /// 完整解释当前来源六份 LAY 的全部单动作和动作列表标签，未知标签明确失败。
     pub fn parse(raw: &[u8]) -> Result<Self> {
-        let values = tokens(raw)?;
+        Self::from_tokens(&tokens(raw)?, false)
+    }
+    /// 独立 LAY 和内嵌于 EQU 的动作声明共用标签及列表规则。
+    pub(crate) fn from_tokens(values: &[Token], inline: bool) -> Result<Self> {
         let mut at = 0;
         let mut layer = None;
         let mut motions = BTreeMap::new();
@@ -117,7 +120,10 @@ impl LayerDocument {
                     break;
                 }
             }
-            ensure!(!paths.is_empty(), "empty motion declaration");
+            ensure!(
+                !paths.is_empty() || (inline && name == "[etc motion]"),
+                "empty motion declaration"
+            );
             if list {
                 let closing = format!("[/{}", &name[1..]);
                 ensure!(
@@ -234,14 +240,7 @@ impl EquipmentAppearance {
     }
     /// 按装备的 animation job 分组选择变化和层，同一件装备允许声明多个职业。
     pub fn for_job(raw: &[u8], job: u8) -> Result<Self> {
-        let names = [
-            "[swordman]",
-            "[fighter]",
-            "[gunner]",
-            "[mage]",
-            "[priest]",
-            "[at gunner]",
-        ];
+        let names = crate::equipment::JOBS;
         Self::parse_section(
             raw,
             Some(

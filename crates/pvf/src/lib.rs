@@ -7,6 +7,8 @@ pub mod appearance;
 mod archive;
 pub mod attack;
 pub mod character;
+pub mod equipment;
+pub mod experience;
 pub mod names;
 pub mod parameter;
 pub mod particle;
@@ -17,4 +19,4 @@ pub mod skill;
 pub mod town;
 pub mod ui;
 
-pub use archive::{Archive, Entry, Header, KeyMaterial, normalize_path};
+pub use archive::{Archive, Entry, FileBytes, Header, KeyMaterial, normalize_path};

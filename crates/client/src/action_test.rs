@@ -30,7 +30,17 @@ impl TestAppearance {
         position: [f32; 3],
         now: i32,
     ) -> Result<(PlayerCharacter, Self)> {
-        let mut actor = PlayerCharacter::load_job(&assets.pvf, job, position, 0, now, 1, 0)?;
+        let catalog = assets.equipment()?;
+        let bonuses = dnf_game::character::equipment::EquipmentRules::load(&assets.pvf)?.collect(
+            &assets.pvf,
+            &catalog,
+            job,
+            &[],
+        )?;
+        let mut actor =
+            PlayerCharacter::load_job(&assets.pvf, job, position, bonuses.weapon_kind, now, 1, 0)?;
+        bonuses.apply(&mut actor.runtime.attributes)?;
+        actor.refresh_attributes()?;
         actor.runtime.resources.motions.advance(now)?;
         let character = Character {
             slot,
@@ -234,7 +244,7 @@ impl ActionTest {
             let status = PlayerStatus::from_player(character.slot, &self.actor, &hit.rules);
             hit.ui
                 .build(&mut scene, assets, font, character, Some(&status))?;
-            scene.update_skill_slots(&mut self.actor, hit.ui.data.skill_info.as_ref())?;
+            scene.update_skill_slots(&mut self.actor)?;
         }
         scene.audio.listener = position[0];
         Ok(scene)
@@ -252,7 +262,7 @@ impl Controller for ActionTest {
             return Some(true);
         }
         if let Some(hit) = &self.hit
-            && hit.ui.skill_info.borrow_mut().key_state(key, down)
+            && hit.ui.info_key(key, down)
         {
             return Some(true);
         }
@@ -264,7 +274,7 @@ impl Controller for ActionTest {
     fn window_focus(&mut self, focused: bool) {
         self.devices.primary.focus(focused);
         if !focused && let Some(hit) = &self.hit {
-            hit.ui.skill_info.borrow_mut().clear_input();
+            hit.ui.clear_info_input();
         }
     }
     /// 窗口与离屏回放共同执行物理、输入、技能使用及接收后的状态入口。

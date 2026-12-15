@@ -321,6 +321,16 @@ impl PlayerData {
                     "invalid progress level"
                 );
                 self.update_level(progress.level);
+                if let Some(info) = &mut self.skill_info {
+                    info.sp = progress.skill_points;
+                }
+                if let Some(details) = self
+                    .details
+                    .iter_mut()
+                    .find(|row| Some(row.actor_id) == self.actor_id)
+                {
+                    details.experience = progress.experience;
+                }
                 self.progress = Some(progress);
             }
             crate::USERINFO if body.first() == Some(&0) => {

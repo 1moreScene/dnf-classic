@@ -6,6 +6,7 @@ use aes::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 pub mod account;
+pub mod avatar;
 mod channel_rtt;
 pub mod chat;
 pub mod dungeon;
@@ -380,15 +381,24 @@ pub fn parse_roster(body: &[u8]) -> Result<Vec<Character>> {
     Ok(result)
 }
 
-/// 参考 CitrisCompat.AppendDefaultRosterAppearance，外观记录不表示背包物品。
+/// 4DABF0 对部位 9 的职业查询。仅为空槽提供默认 EQU，不向背包发放实例。
+pub fn default_weapon(job: u8) -> Result<u32> {
+    [27900, 29000, 31300, 33300, 35000, 31300]
+        .get(usize::from(job))
+        .copied()
+        .context("unknown character job")
+}
+
+/// 保留 CitrisCompat 的名册线槽顺序，武器与客户端空槽查询共用 4DABF0。
 pub fn default_appearance(job: u8) -> Result<Vec<Appearance>> {
+    let weapon = default_weapon(job)?;
     let items = [
-        [39400, 40600, 41000, 41800, 42200, 27000],
-        [43400, 44600, 45000, 45800, 46200, 29000],
-        [47400, 48600, 49000, 49800, 50200, 31000],
-        [51400, 52600, 53000, 53800, 54200, 33000],
-        [55400, 56600, 57000, 57800, 58200, 35000],
-        [1610000, 1640000, 1650000, 1670000, 1680000, 31000],
+        [39400, 40600, 41000, 41800, 42200, weapon],
+        [43400, 44600, 45000, 45800, 46200, weapon],
+        [47400, 48600, 49000, 49800, 50200, weapon],
+        [51400, 52600, 53000, 53800, 54200, weapon],
+        [55400, 56600, 57000, 57800, 58200, weapon],
+        [1610000, 1640000, 1650000, 1670000, 1680000, weapon],
     ];
     let row = items
         .get(usize::from(job))
@@ -593,7 +603,9 @@ impl Client {
     }
     /// 取得服务端确认的角色会话，不将选择请求等同为进入城镇成功。
     pub fn select(&mut self, index: u8) -> Result<Vec<u8>> {
+        let equipment_types = self.player_data.inventory.equipment_types.take();
         self.player_data = Default::default();
+        self.player_data.inventory.equipment_types = equipment_types;
         self.notifications.clear();
         self.send(SELECT, &[index])?;
         let body = self.ok(SELECT)?;
@@ -676,7 +688,9 @@ impl Client {
     pub fn return_to_roster(&mut self) -> Result<Vec<Character>> {
         self.send(RETURN, &[])?;
         self.ok(RETURN)?;
+        let equipment_types = self.player_data.inventory.equipment_types.take();
         self.player_data = Default::default();
+        self.player_data.inventory.equipment_types = equipment_types;
         self.notifications.clear();
         self.roster()
     }

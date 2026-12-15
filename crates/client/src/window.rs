@@ -1,5 +1,7 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
+mod damage;
 mod metrics;
+mod scheduling;
 use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -62,6 +64,11 @@ struct App {
     close_requested: bool,
     metrics: Option<metrics::GameMetrics>,
     profile: Option<crate::frame_profile::FrameProfile>,
+    cursor_visible: Option<bool>,
+    platform_ime: Option<(Option<[i32; 4]>, [u32; 2])>,
+    surface_size: Option<[u32; 2]>,
+    surface_invalidated: bool,
+    presentation: damage::Presentation,
 }
 
 impl App {
@@ -83,9 +90,11 @@ impl App {
                 controller.update(&mut self.scene, &mut self.assets, &mut self.font)?;
         }
         let update_end = self.profile.as_ref().map(|_| Instant::now());
+        self.canvas.begin_frame();
+        self.assets.begin_frame();
         let report = self
             .scene
-            .render(&mut self.assets, &mut self.font, &mut self.canvas)?;
+            .render_frame(&mut self.assets, &mut self.font, &mut self.canvas)?;
         if let Some(audio) = &mut self.audio {
             audio.submit(&mut self.scene);
         } else {
@@ -102,6 +111,8 @@ impl App {
                 .and_then(|controller| controller.ping());
             metrics.draw(&mut self.font, &mut self.canvas, ping)?;
         }
+        self.canvas.finish_frame();
+        self.assets.finish_frame();
         let render_end = self.profile.as_ref().map(|_| Instant::now());
         if self.frames == 0 {
             eprintln!(
@@ -113,14 +124,25 @@ impl App {
             );
         }
         let window = self.window.as_ref().context("window missing")?;
-        window.set_cursor_visible(!self.scene.cursor_owns_pointer());
+        let cursor_visible = !self.scene.cursor_owns_pointer();
+        if self.cursor_visible != Some(cursor_visible) {
+            window.set_cursor_visible(cursor_visible);
+            self.cursor_visible = Some(cursor_visible);
+        }
         let size = window.inner_size();
         let ime = self
             .scene
             .ime_rect()
             .map(|[x, y, w, h]| [x, y, w, h.min(self.font.height).max(0)]);
-        window.set_ime_allowed(ime.is_some());
-        if let Some([x, y, w, h]) = ime
+        let ime_state = (ime, [size.width, size.height]);
+        if self
+            .platform_ime
+            .is_none_or(|previous| previous.0.is_some() != ime.is_some())
+        {
+            window.set_ime_allowed(ime.is_some());
+        }
+        if self.platform_ime != Some(ime_state)
+            && let Some([x, y, w, h]) = ime
             && let Some([left, top, width, height]) = self
                 .canvas
                 .viewport(size.width as usize, size.height as usize)
@@ -135,19 +157,45 @@ impl App {
                 PhysicalSize::new(f64::from(w) * sx, f64::from(h) * sy),
             );
         }
+        self.platform_ime = Some(ime_state);
         if let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) {
             let surface = self.surface.as_mut().context("surface missing")?;
-            surface
-                .resize(w, h)
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            if self.surface_size != Some([size.width, size.height]) {
+                surface
+                    .resize(w, h)
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                self.surface_size = Some([size.width, size.height]);
+                self.surface_invalidated = true;
+            }
             let mut buffer = surface
                 .buffer_mut()
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
             self.canvas
                 .present(&mut buffer, size.width as usize, size.height as usize);
-            buffer
-                .present()
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            let fresh = self.surface_invalidated || buffer.age() == 0;
+            let (submitted, present_damage) = if let Some(regions) = self.presentation.regions(
+                &self.canvas,
+                window,
+                [size.width, size.height],
+                fresh,
+                &buffer,
+            ) {
+                let stats = [
+                    regions.len(),
+                    regions
+                        .iter()
+                        .map(|r| r.width.get() as usize * r.height.get() as usize)
+                        .sum(),
+                ];
+                (buffer.present_with_damage(regions), stats)
+            } else {
+                (
+                    buffer.present(),
+                    [1, size.width as usize * size.height as usize],
+                )
+            };
+            submitted.map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            self.surface_invalidated = false;
             self.frames += 1;
             let end = Instant::now();
             if let Some(profile) = &mut self.profile {
@@ -168,6 +216,11 @@ impl App {
                         drawn: report.drawn,
                         surface: [size.width, size.height],
                         scene_elapsed_ms: self.scene.elapsed_ms,
+                        processor: scheduling::current_processor(),
+                        item_info: report.item_info.is_some(),
+                        skill_info: report.skill_info.is_some(),
+                        draw_cache: self.canvas.frame_damage,
+                        present_damage,
                         overlay: self.metrics.as_ref().map(|m| m.text.clone()),
                     },
                 );
@@ -176,6 +229,8 @@ impl App {
             if let Some(metrics) = &mut self.metrics {
                 metrics.presented(end);
             }
+        } else {
+            self.surface_invalidated = true;
         }
         Ok(())
     }
@@ -258,6 +313,7 @@ impl ApplicationHandler for App {
                 WindowEvent::CloseRequested => event_loop.exit(),
                 WindowEvent::ModifiersChanged(value) => self.modifiers = value.state(),
                 WindowEvent::Focused(value) => {
+                    self.surface_invalidated |= value;
                     if let Some(controller) = &mut self.controller {
                         controller.window_focus(value);
                     }
@@ -416,13 +472,18 @@ impl ApplicationHandler for App {
                     mut inner_size_writer,
                     ..
                 } => {
+                    self.surface_invalidated = true;
                     // 跨屏或系统 DPI 改变时保留物理客户区，不按新的逻辑比例放大画布。
                     inner_size_writer
                         .request_inner_size(window.inner_size())
                         .context("preserve physical client size after DPI change")?;
                     window.request_redraw();
                 }
-                WindowEvent::Resized(_) => window.request_redraw(),
+                WindowEvent::Resized(_) => {
+                    self.surface_invalidated = true;
+                    window.request_redraw();
+                }
+                WindowEvent::Occluded(_) => self.surface_invalidated = true,
                 WindowEvent::RedrawRequested => {
                     if let Err(error) = self.redraw() {
                         self.error = Some(error);
@@ -476,6 +537,9 @@ impl ApplicationHandler for App {
         }
         self.surface = None;
         self.window = None;
+        self.cursor_visible = None;
+        self.platform_ime = None;
+        self.surface_size = None;
     }
 }
 
@@ -535,6 +599,7 @@ fn run_window(
     decorate: Option<Decoration>,
     mode: WindowMode,
 ) -> Result<usize> {
+    scheduling::configure();
     let (controller, metrics) = match mode {
         WindowMode::Preview => (None, None),
         WindowMode::Game(controller) => (controller, Some(metrics::GameMetrics::default())),
@@ -572,10 +637,19 @@ fn run_window(
         controller,
         close_requested: false,
         profile: crate::frame_profile::FrameProfile::from_environment()?,
+        cursor_visible: None,
+        platform_ime: None,
+        surface_size: None,
+        surface_invalidated: true,
+        presentation: damage::Presentation::new(),
     };
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.error {
         return Err(error);
+    }
+    app.canvas.finish_profile()?;
+    if std::env::var_os("DNF_ASSET_MEMORY_PROFILE").is_some() {
+        eprintln!("asset_cache_memory={}", app.assets.cache_memory());
     }
     if smoke {
         ensure!(app.frames > 0, "window smoke did not present a frame");

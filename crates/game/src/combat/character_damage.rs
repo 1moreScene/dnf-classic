@@ -1,4 +1,4 @@
-//! 普通初始角色的 4FD290 属性封送；装备、异常和模式追加由后续所属机制提供。
+//! 普通角色的 4FD290 属性封送，读取含装备的当前值，异常和模式追加由各自机制提供。
 use super::damage::{
     AttackerDamageProperties, DamageEvent, DefenderDamageProperties, IndependentDamageSource,
 };
@@ -6,7 +6,7 @@ use crate::character::{attributes::CharacterAttributes, state::CharacterState};
 use anyhow::Result;
 
 impl AttackerDamageProperties {
-    /// 原空装备、空附加效果角色：四维读同一属性所有者，其余值沿用 7A3330/4C0570 重置。
+    /// 基础攻击、无视追加和四维分别进入 9373F0，避免再次放大面板攻击。
     pub fn initial_character(
         attributes: &CharacterAttributes,
         flags: u32,
@@ -38,6 +38,24 @@ impl AttackerDamageProperties {
     }
 }
 impl DefenderDamageProperties {
+    /// 4FD500..4FD5C6 在封送阶段以目标抗性减去攻击来源的强化，9373F0 再选有效属性。
+    pub fn against_character(
+        source: &CharacterAttributes,
+        target: &CharacterAttributes,
+        flags: u32,
+        level: i8,
+    ) -> Result<Self> {
+        let mut result = Self::initial_character(target, flags, level)?;
+        for (resistance, attack) in result
+            .elemental_resistance
+            .iter_mut()
+            .zip(source.elemental_damage)
+        {
+            *resistance = resistance.wrapping_sub(attack.integer());
+        }
+        Ok(result)
+    }
+
     /// 初始防御资料按原字段读取，体力和精神不能误用装备物防/魔防字段。
     pub fn initial_character(
         attributes: &CharacterAttributes,

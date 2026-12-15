@@ -74,6 +74,14 @@ NPK / IMG 单独运行 `.venv\Scripts\python -X utf8 tools/verify_npk_img.py`，
 
 IMG 压缩编号 1 已依据[本地 EXE 专项证据](docs/resources/img-compression-1.md)实现短头、正文坐标和原始像素读取；当前素材无此编号样本，另用受限指令解释和构造数据验证，保留纹理输入路径的限制。
 
+## GM Tool
+
+`gm-tool/` 是可单独复制和建仓库的 React + TypeScript 项目，使用自己的 Node.js 服务运行，不属于 Cargo workspace。可在 VS Code 调试面板选择 `GM Tool`，或单独打开该目录后按 F5；启动、停止和重启工具均不改变游戏服务的生命周期。独立使用方式见 [GM Tool](gm-tool/README.md)。
+
+在 VS Code 选择 **DNF：服务端 + GM Tool** 后按 F5，两者同时启动，自动打开页面并连接，无需填写地址。原有 **DNF：服务端** 和 **DNF：客户端 + 服务端** 也会自动启用管理 API；单独启动 **GM Tool** 时自动连接，服务重启后自动重连。
+
+游戏侧的 HTTP 管理 API 位于 `crates/gm-api`，复用角色结算与客户端物品说明绘制。启动器将 API 就绪地址发布到当前用户状态目录的 `gm-tool/management-api.json`，独立工具按[公开契约](gm-tool/docs/management-api.md)发现服务。API 不读取或托管工具页面，游戏服务无需安装 Node.js 或存在 `gm-tool/` 目录。命令行可用 `python -X utf8 tools/start_dnf.py --server-only --gm-api` 启用和发布，需先以 `gm-api` feature 构建服务端。
+
 ## 使用 PVF 工具
 
 将以下 `PATH_TO_SCRIPT_PVF` 替换为配置中客户端的 `Script.pvf` 完整路径。命令行参数不读取本机来源配置，可独立使用。
@@ -136,9 +144,17 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 - `DNF：基础动作测试（本地）`：直接打开可操作的初始鬼剑士，无需启动服务端。用于本轮六项操作验证，不读取或改写账号角色；地图沿用赛利亚房间，正式城镇仍走城镇对象。
 - `DNF：客户端 + 服务端`：点击绿色启动按钮或按 `F5`，先构建两端并启动服务端；收到实际监听成功的输出后，再打开客户端登录页。
 - `DNF：客户端`：连接已经运行的服务端，单独启动客户端窗口。
-- `DNF：服务端`：单独启动服务端，日志显示在本次启动的集成终端。
+- `DNF：服务端` 单独启动服务端，日志显示在本次启动的集成终端。
+- `GM Tool`：只构建并启动独立管理工具，就绪后自动在默认浏览器打开页面并连接游戏服务；服务尚未启动时自动等待，服务重启后自动重连。支持调试工具栏重启，并自动打开本次新地址及连接；游戏服务继续运行。
+- `DNF：服务端 + GM Tool`：同时运行上述服务端与工具配置，一次 F5 完成启动、打开页面和连接。
 
-五项配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
+**仅供开发阶段使用的建角物品种子**已在 F5「DNF：服务端」中启用。使用这项配置启动后，选择「DNF：客户端」连接。「DNF：客户端 + 服务端」会重启服务端，当前未传入 `--dev-seed-items`，因此不会发放种子。命令行启动默认关闭，构建后运行 `python -X utf8 tools/start_dnf.py --dev-seed-items` 可带种子联合启动。
+
+开启后仅给新角色发放本职业的 29 或 30 件装扮（含一级可穿的初始技能加成上衣）和 8 种匹配徽章。移除参数并重启即可停止发放，已经入库的物品仍保留。详见[开发阶段建角种子](docs/pvf-script/equipment.md#开发阶段建角种子)。
+
+F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--console`。在 VS Code 底部选择「终端」，切到打印了 `listening` 的服务端终端。输入 `help` 查看命令。角色进入城镇后可输入 `exp 角色名 10000`。调试控制台不会将输入发送到服务端。
+
+五项游戏配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。独立 `GM Tool` 使用内置 Node.js 调试器，只运行 `gm-tool/server.mjs`；其构建任务只处理该工具目录的 npm 依赖与前端。
 
 所有 F5 客户端入口在构建后，经 `tools/start_dnf.py` 将 EXE 和已有 PDB 复制到本次独占的 `artifacts/client-launch/` 子目录运行，退出后清理该副本。这样可同时打开多个客户端，已有窗口不会锁住 `target/debug/dnf-client.exe` 而阻止下次构建。独立客户端命令为 `python -X utf8 tools/start_dnf.py --client-only`；附加参数放在 `--` 后，例如 `--client-only -- --action-test --job 0`。直接执行 `cargo run` 仍会运行构建目录中的 EXE；已有此类窗口时，首次改用 F5 前需先关闭它们。
 
@@ -164,9 +180,13 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 在单独的终端运行 `cargo run -p dnf-server -- --console`，看到 `listening` 后输入 `help` 查看命令。用 `player 角色名 正文` 单发，`party 队伍编号 正文` 或 `party-of 队员名 正文` 发给整队，`channel 正文` 发给当前频道所有已入场角色。服务端从本地标准输入读取命令，客户端在左上角通知栏显示正文。收件范围、长度限制和验证方法见[系统消息](docs/resources/chatting.md#服务端系统消息)。
 
+## 角色经验和升级
+
+在已启用 `--console` 的服务端输入 `exp 角色名 1000`，给当前频道的城镇在线角色增加 1000 点经验。新角色从 1 级升到 2 级时得到 30 SP。未升级不发 SP，跨级逐级累加，60 级封顶。队友可收到升级提示，同频道城镇玩家收到等级和状态更新。本人及同一区域内能看到该角色的玩家会看到升级特效。详见[经验、等级和 SP](docs/resources/experience.md)。
+
 ## 目录
 
-角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)，“选择频道”保留并禁用。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位，布局由服务端保存。右键点击有操作指令的技能可封印或解除指令，封印后仍能使用快捷键。封印按角色保存在本机 `dnf-client/DNF.cfg`。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。
+角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)，“选择频道”保留并禁用。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/avatar_resources.py --pack`、`python tools/item_info_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[物品悬停](docs/resources/item-hover.md)覆盖普通、装扮、徽章、宠物和快捷物品格，F6 与技能说明共用。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位，布局由服务端保存。右键点击有操作指令的技能可封印或解除指令，封印后仍能使用快捷键。封印按角色保存在本机 `dnf-client/DNF.cfg`。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。
 
 单人洛兰首房已接入。准备好以上地图与音频资源后，首次执行 `python tools/dungeon_resources.py`，已有旧版洛兰清单时增加 `--refresh-manifests`。通过 VS Code 的“DNF：客户端 + 服务端”启动。在艾尔文防线选中洛兰，再次点击已选气泡、点击“前往地下城”或按空格，经过[格兰之森加载画面](docs/resources/dungeon-transition.md)进入首房。方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业的初始指令技能，A、S、D 对应[初始快捷栏](docs/resources/initial-skills.md)的前三个技能槽。Esc 关闭已打开的窗口后可返回选角。本阶段不生成怪物和掉落，通道保持关闭。详见[单人洛兰首房](docs/resources/dungeon-session.md)。
 

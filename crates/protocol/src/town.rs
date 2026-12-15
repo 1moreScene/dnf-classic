@@ -11,6 +11,8 @@ pub const WORLD_MAP_NOTIFICATION: u16 = 27;
 
 pub const SET_USER_POSITION: u16 = 37;
 pub const USER_STATE: u16 = 3;
+/// Citris60-Server 的 syncStamina(false) 发送当前体力。
+pub const CITRIS_NOTIFICATION_4: u16 = 4;
 /// TownPresence.LeaveLocked 无目的地、无活动编号时发送两字节 ActorId。
 pub const CITRIS_NOTIFICATION_6: u16 = 6;
 pub const USER_MOVE: u16 = 22;

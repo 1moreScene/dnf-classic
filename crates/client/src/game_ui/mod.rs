@@ -1,14 +1,19 @@
 //! 游戏内窗口公共生命周期、原类型目录和 HUD；业务数据来自原生会话通知。
 mod balloon;
 pub(crate) use balloon::MessageBalloon;
+mod avatar_inventory;
 mod catalog;
 mod chatting;
 mod hud;
+mod info;
+mod inventory_move;
+pub(crate) mod item_info;
 mod item_inventory;
 mod npc_dialog;
 mod personal;
 pub(crate) mod quickslot;
 pub(crate) mod skill_info;
+mod skill_level;
 mod status;
 mod window;
 use crate::{
@@ -33,6 +38,7 @@ pub struct WindowTypeInfo {
 
 pub use hud::CNRDBaseInterface;
 pub(crate) use hud::GaugeValue;
+pub use item_info::render_item_info;
 pub use item_inventory::CNRDItemInventoryWindow;
 pub use npc_dialog::CNRDNewNPCDialogWindow;
 pub use personal::CNRDNewMyInfoPopUpWindow;
@@ -51,6 +57,8 @@ pub struct GameUi {
     /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
     #[serde(skip)]
     pub(crate) skill_info: skill_info::SkillInfoWindow,
+    #[serde(skip)]
+    pub(crate) item_info: item_info::ItemInfoWindow,
     pub chatting: chatting::CNRDChatting,
     pub manager: CNRDInterfaceManager,
     pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
@@ -65,6 +73,8 @@ impl GameUi {
         crate::cursor::CNRDCursor::mount(assets)?;
         assets.mount("appearance-resources.json")?;
         assets.mount("game-ui-resources.json")?;
+        assets.mount("item-info-resources.json")?;
+        assets.mount("item-icon-resources.json")?;
         assets.mount("game-ui-profile-resources.json")?;
         assets.mount("skill-quickslot-resources.json")
     }
@@ -92,9 +102,13 @@ impl GameUi {
         self.chatting.build(scene, assets, font)?;
         if self.npc_dialog.is_none() {
             scene.skill_info = Some(self.skill_info.clone());
+            scene.items.bind(self, character, status);
+        } else {
+            self.clear_info_input();
         }
         for window in self.manager.visible() {
             match window.kind {
+                WindowKind::Popup(40) => self.seal_window(scene, assets, font, window)?,
                 WindowKind::Resident(0) => self.inventory.build(
                     scene,
                     assets,
@@ -103,6 +117,10 @@ impl GameUi {
                     self.manager.focused(window.handle),
                     &self.data,
                 )?,
+                WindowKind::Resident(1 | 2) => {
+                    self.scroll_inventory_window(scene, assets, font, window, character)?
+                }
+                WindowKind::Popup(157) => self.jewel_window(scene, assets, font, window)?,
                 WindowKind::Popup(27) => self.personal.build(
                     scene,
                     assets,
@@ -125,6 +143,13 @@ impl GameUi {
         }
         Ok(())
     }
+    /// 三个同侧常驻窗口互斥，事件以当前真实代际为准。
+    fn inventory_kind(&self) -> WindowKind {
+        (0..3)
+            .map(WindowKind::Resident)
+            .find(|&k| self.manager.find(k).is_some())
+            .unwrap_or(WindowKind::Resident(0))
+    }
     /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
     pub fn key(&mut self, key: &str) -> Result<bool> {
         if self.npc_dialog.is_some() {
@@ -134,7 +159,7 @@ impl GameUi {
             return Ok(true);
         }
         let kind = match key {
-            "i" | "I" | "KeyI" => WindowKind::Resident(0),
+            "i" | "I" | "KeyI" => self.inventory_kind(),
             "m" | "M" | "KeyM" => WindowKind::Popup(27),
             "Escape" => {
                 if self.manager.visible().next().is_some() {
@@ -175,7 +200,13 @@ impl GameUi {
             let kind = if event.name.starts_with("game-window:inventory:")
                 || event.name.starts_with("inventory:")
             {
-                Some(WindowKind::Resident(0))
+                Some(self.inventory_kind())
+            } else if event.name.starts_with("jewel:")
+                || event.name.starts_with("game-window:jewel:")
+            {
+                Some(WindowKind::Popup(157))
+            } else if event.name.starts_with("seal:") {
+                Some(WindowKind::Popup(40))
             } else if event.name.starts_with("game-window:personal:")
                 || event.name.starts_with("personal:")
             {
@@ -199,8 +230,39 @@ impl GameUi {
                         changed = true;
                         continue;
                     }
+                    // 968A50 在按住穿戴装扮时按物品类型切回装扮页，保留同一窗口捕获。
+                    EventKind::ItemPicked(source)
+                        if kind == Some(WindowKind::Resident(1))
+                            && source.space == 3
+                            && self.inventory.avatar_page != 0 =>
+                    {
+                        self.inventory.avatar_page = 0;
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::ItemPicked(source)
+                        if kind == Some(WindowKind::Resident(0))
+                            && source.space == 3
+                            && self.inventory.page != 0 =>
+                    {
+                        self.inventory.page = 0;
+                        changed = true;
+                        continue;
+                    }
                     EventKind::WindowMoved(position) => {
                         self.manager.move_window(handle, position)?;
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::ValueChanged(value) if event.name == "inventory:creature-scroll" => {
+                        self.inventory.creature_scroll[self.inventory.creature_page] =
+                            value.try_into()?;
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::ValueChanged(value) if event.name == "inventory:avatar-scroll" => {
+                        self.inventory.avatar_scroll[self.inventory.avatar_page] =
+                            value.try_into()?;
                         changed = true;
                         continue;
                     }
@@ -216,7 +278,8 @@ impl GameUi {
                 continue;
             }
             if event.name == "game-window:inventory:close" {
-                if let Some(handle) = self.manager.find(WindowKind::Resident(0)) {
+                self.inventory.jewel = None;
+                if let Some(handle) = kind.and_then(|k| self.manager.find(k)) {
                     self.manager.close(handle)?;
                     changed = true;
                 }
@@ -225,6 +288,33 @@ impl GameUi {
                     self.manager.close(handle)?;
                     changed = true;
                 }
+            } else if let Some(value) = event.name.strip_prefix("inventory:kind:") {
+                let next = WindowKind::Resident(value.parse()?);
+                let position = self
+                    .manager
+                    .visible()
+                    .find(|w| Some(w.kind) == kind)
+                    .map(|w| w.position);
+                if kind != Some(next)
+                    && let Some(position) = position
+                {
+                    self.manager.open(next, position)?;
+                    self.inventory.jewel = None;
+                    changed = true;
+                }
+            } else if let Some(value) = event.name.strip_prefix("inventory:creature-page:") {
+                self.inventory.creature_page = value.parse()?;
+                changed = true;
+            } else if let Some(value) = event.name.strip_prefix("inventory:avatar-page:") {
+                self.inventory.avatar_page = value.parse()?;
+                self.inventory.jewel = None;
+                changed = true;
+            } else if (event.name.starts_with("inventory:avatar-item:")
+                && (self.inventory.avatar_page == 1 || self.inventory.jewel.is_some()))
+                || event.name.starts_with("jewel:")
+                || event.name == "game-window:jewel:close"
+            {
+                changed = true;
             } else if let Some(value) = event.name.strip_prefix("inventory:page:") {
                 self.inventory.select(value.parse()?)?;
                 changed = true;

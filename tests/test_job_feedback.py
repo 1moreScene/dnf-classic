@@ -49,8 +49,8 @@ class JobFeedback(unittest.TestCase):
                 _, z, w, _, height = packet['contact_remaining']
                 contact = [int(x+w/2),234,int(z+height/2)]
                 names = [v['path'].split('/')[-1] for v in first['impacts']]
-                self.assertEqual(names, ['slashsmall3.ani','splashbloodsmall1.ani']
-                                 if job in (0,3) else ['knocksmall.ani'])
+                # 4DABF0 的 27900、33300 分别使用 CHR 子类 2、1，均为 blow / no blood。
+                self.assertEqual(names, ['knocksmall.ani'])
                 for t in targets:
                     for impact in t['impacts']:
                         self.assertEqual(impact['position'],contact)
@@ -87,16 +87,18 @@ class JobFeedback(unittest.TestCase):
                     r.tick(16)
                 s = play(job,r)
                 self.assertEqual(set(s['0']['cooldowns']), {str(s['0']['z_skill'])})
-                self.assertEqual(s['0']['speed'],100 if job==3 else 95)
+                # 29000 和 33300 的攻速分别为 +100、+50 千分点，动作读取取整后的速度。
+                self.assertAlmostEqual(s['0']['speed'], {1:104.5,3:104.9}.get(job,95), places=3)
                 # 职业会预载其他技能的 ANI。只检查实际挂接的层，逐职业断言层数。
                 layers = [e for e in s['336']['effects'] if e['attached']]
                 self.assertEqual(len(layers), 2 if job == 4 else 1)
                 if job == 1:
                     self.assertEqual(s['192']['velocity'][0],0)
-                    self.assertAlmostEqual(s['208']['velocity'][0],760,places=3)
+                    self.assertAlmostEqual(s['208']['velocity'][0],836,places=3)
                 elif job == 3:
-                    self.assertEqual(s['0']['velocity'][:2],[360,-300])
-                    self.assertEqual(s['304']['velocity'][:2],[500,300])
+                    for time, speeds in [('0',(360,-300)), ('288',(500,300))]:
+                        for actual, speed in zip(s[time]['velocity'][:2], speeds):
+                            self.assertAlmostEqual(actual, speed * 1.049, places=3)
                 elif job == 4:
                     self.assertFalse(any(e['attached'] for e in s['304']['effects']))
                     for e in layers:

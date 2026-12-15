@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "output": "ImagePacks2/avatar_particle_sprite_common_hiteffect.npk",
+      "sha256": "804b4b27ded79e334773381d3fdd266ab92759b3330b4d3f217982260beb2bc9",
+      "entries": [
+        "sprite/common/hiteffect/fmsummer.img",
+        "sprite/common/hiteffect/ftsummer.img",
+        "sprite/common/hiteffect/ggsummer.img",
+        "sprite/common/hiteffect/normalattackparticle_childrensday.img",
+        "sprite/common/hiteffect/prsummer0.img",
+        "sprite/common/hiteffect/prsummer1.img",
+        "sprite/common/hiteffect/prsummer2.img",
+        "sprite/common/hiteffect/prsummer3.img",
+        "sprite/common/hiteffect/smsummer.img",
+        "sprite/common/hiteffect/w.img"
+      ]
+    }
+  ],
+  "sources": {
+    "character/common/particle/09childrenday_ft_mg.ptl": [
+      45556,
+      53552
+    ],
+    "character/common/particle/09childrenday_gg_gn.ptl": [
+      49553,
+      1660046
+    ],
+    "character/common/particle/09childrenday_pr.ptl": [
+      57504
+    ],
+    "character/common/particle/09childrenday_sw.ptl": [
+      41558
+    ],
+    "character/common/particle/childrenday_ft.ptl": [
+      45526
+    ],
+    "character/common/particle/childrenday_gn.ptl": [
+      49523
+    ],
+    "character/common/particle/childrenday_mg.ptl": [
+      53521
+    ],
+    "character/common/particle/childrenday_pr.ptl": [
+      57474
+    ],
+    "character/common/particle/childrenday_sw.ptl": [
+      41525
+    ],
+    "character/common/particle/ftsummer.ptl": [
+      45608,
+      45609
+    ],
+    "character/common/particle/ggsummer.ptl": [
+      1660095,
+      1660096
+    ],
+    "character/common/particle/gnsummer.ptl": [
+      49605,
+      49606
+    ],
+    "character/common/particle/mgsummer.ptl": [
+      53606,
+      53607
+    ],
+    "character/common/particle/prsummer.ptl": [
+      57559,
+      57560
+    ],
+    "character/common/particle/smsummer.ptl": [
+      41611,
+      41612
+    ]
+  },
+  "missing": {
+    "character/common/particle/gnsummer.ptl": [
+      49605,
+      49606
+    ],
+    "character/common/particle/mgsummer.ptl": [
+      53606,
+      53607
+    ]
+  },
+  "sounds": [
+    "BONE_TOUCH",
+    "CHILDRENSDAY_FT",
+    "CHILDRENSDAY_GNPR",
+    "CHILDRENSDAY_SM",
+    "CHILDRENSDAY_WZ",
+    "CLOTH_TOUCH",
+    "JEWEL_TOUCH",
+    "NECKLACE_TOUCH",
+    "R_GOURD_HIT",
+    "SCRAP_TOUCH",
+    "SUPPER_01"
+  ],
+  "files": []
+}

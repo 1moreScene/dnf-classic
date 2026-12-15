@@ -88,6 +88,16 @@ impl Reader {
         ensure!(value.is_finite(), "non-finite script number");
         Ok(value)
     }
+    /// 对应 899E60：按 10^(位数−1) 缩放，加 0.5 后经 CRT 向零截断，再还原为浮点。
+    pub fn rounded_float(&mut self, precision: i32) -> Result<f32> {
+        let scale = 10f64.powf(f64::from(precision) - 1.);
+        let value = (f64::from(self.float()?) * scale + 0.5).trunc();
+        ensure!(
+            scale.is_finite() && scale > 0. && (-2147483648.0..2147483648.0).contains(&value),
+            "rounded script number outside i32"
+        );
+        Ok((f64::from(value as i32) / scale) as f32)
+    }
     /// 按声明的固定宽度读取整数，不补齐不完整记录。
     pub fn integers<const N: usize>(&mut self) -> Result<[i32; N]> {
         let mut result = [0; N];

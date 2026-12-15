@@ -1,0 +1,147 @@
+//! 119 号 CNRDSetItemInfoWindow。成员标色、计件数量、整套生效是三个不同的判断。
+use super::*;
+
+#[cfg(test)]
+mod verification;
+
+/// 4F7A10：有最大耐久的物品在当前耐久为零时不点亮成员名。
+fn usable(c: &Catalog, worn: &WornItem) -> bool {
+    c.0.get(&worn.id).is_some_and(|e| e.usable(worn.durability))
+}
+
+/// 9D6B35 比较实例。背包里的同编号副本不等于穿戴实例。
+fn wearing(hit: &ItemHover, viewer: &Viewer) -> bool {
+    hit.space == 3
+        && hit.item.as_ref().is_some_and(|item| {
+            viewer
+                .equipped
+                .iter()
+                .any(|w| u16::from(w.slot) == hit.slot && w.id == item.id)
+        })
+}
+
+/// 465310 先查部位套装，其次取本件的声明或 [set item master] 指向的 EQU。
+pub(super) fn build(
+    a: &Assets,
+    font: &mut Font,
+    c: &Catalog,
+    f: &ItemFields,
+    hit: &ItemHover,
+    viewer: &Viewer,
+    detailed: bool,
+) -> Result<Option<InfoPage>> {
+    let mut page = InfoPage::default();
+    let mut members = vec![];
+    let source;
+    let count;
+    let set = if let Some(key) = f.number("[part set index]").filter(|&n| n != -1) {
+        let group =
+            c.1.part_sets
+                .get(&key)
+                .context("unknown equipment part set")?;
+        // 9D3ACA 按相同索引计数。9D70F3 独立按 ETC 列出的槽位取穿戴物并检查耐久。
+        let matching = |w: &&WornItem| {
+            c.0.get(&w.id)
+                .is_some_and(|e| e.part_set_index == Some(key))
+        };
+        count = viewer.equipped.iter().filter(matching).count();
+        for (slot, name) in &group.slots {
+            let worn = viewer
+                .equipped
+                .iter()
+                .filter(matching)
+                .any(|w| w.slot == *slot && usable(c, w));
+            members.push((a.script_text(name)?, worn));
+        }
+        &group.fields
+    } else {
+        let root = if let Some(id) = f.number("[set item master]").filter(|&n| n != -1) {
+            source = c.item_info(&a.pvf, id.try_into()?)?;
+            &source
+        } else {
+            f
+        };
+        let ids = root.args("[set item]");
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        // 9D3B44 只按编号计件；9D6EC5 和 466AC6 对成员和整套效果另做损坏检查。
+        let mut matched = 0;
+        for value in ids {
+            let id = value.parse::<u32>()?;
+            let name = c.get(id)?.name.as_ref().context("unnamed set item")?;
+            let worn = viewer.equipped.iter().find(|w| w.id == id);
+            matched += usize::from(worn.is_some());
+            members.push((a.script_text(name)?, worn.is_some_and(|w| usable(c, w))));
+        }
+        count = matched;
+        root
+    };
+    let title = text(a, set, "[set name]")?;
+    header(&mut page, font, &title, "", GREEN)?;
+    for (name, worn) in &members {
+        page.wrap(font, name, if *worn { GREEN } else { GRAY })?;
+    }
+    page.rows += 1;
+    // 8DDC17 整套写入键 0；9D72BD 同时要求主件标志已置位和正在查看穿戴实例。
+    if let Some(field) = set.field("[set ability]") {
+        let active = wearing(hit, viewer) && members.iter().all(|m| m.1);
+        let color = if active { BLUE } else { GRAY };
+        let ability = &field.children;
+        attributes::lines(
+            a,
+            font,
+            &mut page,
+            ability,
+            viewer,
+            color,
+            attributes::Section::FullSet,
+        )?;
+        let line = text(a, ability, "[fullset explain]")?;
+        if !line.is_empty() {
+            page.wrap(font, &line, color)?;
+        } else {
+            explain(
+                a,
+                font,
+                &mut page,
+                ability,
+                ["[fullset basic explain]", "[fullset detail explain]"],
+                detailed,
+                color,
+            )?;
+        }
+    } else {
+        // 9D6910 按件数递增遍历存在的键。标题和效果分别使用两种激活色。
+        let mut pieces = std::collections::BTreeMap::new();
+        for field in set.0.iter().filter(|f| f.tag == "[piece set ability]") {
+            let required: usize = field.values.first().context("missing set count")?.parse()?;
+            pieces.insert(required, &field.children);
+        }
+        for (&required, ability) in pieces.range(1..=members.len()) {
+            let active = count >= required;
+            let color = if active { BLUE } else { GRAY };
+            let label = format!("[{required}]{}", a.strings.getStr(0x4a6c)?);
+            page.line(&label, if active { 0xff1eff96 } else { GRAY });
+            attributes::lines(
+                a,
+                font,
+                &mut page,
+                ability,
+                viewer,
+                color,
+                attributes::Section::Extra,
+            )?;
+            explain(
+                a,
+                font,
+                &mut page,
+                ability,
+                ["[parameter basic explain]", "[parameter detail explain]"],
+                detailed,
+                color,
+            )?;
+        }
+    }
+    Ok(Some(page))
+}

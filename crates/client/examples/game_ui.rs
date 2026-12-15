@@ -69,7 +69,7 @@ fn main() -> Result<()> {
             changed |= ui.events(&scene.drain_events())?;
             if changed {
                 let mut next = build(&ui, &mut assets, &mut font, &character)?;
-                next.inherit_animations(&scene);
+                next.inherit_animations(&scene)?;
                 next.inherit_window_input(&scene);
                 scene = next;
             }

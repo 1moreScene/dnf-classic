@@ -1,6 +1,6 @@
 //! 角色入场数据：持久化库存与进度、原紧凑属性记录及原生通知同步。
 use crate::{Store, Stored};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dnf_protocol::{
     self as wire, Frame,
     inventory::{Item, ItemList, Progress},
@@ -14,7 +14,7 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
         experience INTEGER NOT NULL DEFAULT 0,gold INTEGER NOT NULL DEFAULT 0,revival_coins INTEGER NOT NULL DEFAULT 0,
         win_points INTEGER NOT NULL DEFAULT 0,skill_points INTEGER NOT NULL DEFAULT 0,stamina INTEGER NOT NULL DEFAULT 100,
-        cargo_capacity INTEGER NOT NULL DEFAULT 8);
+        cargo_capacity INTEGER NOT NULL DEFAULT 8,sp_awarded_level INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS account_currency(
         account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,cera INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS character_items(
@@ -31,18 +31,47 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         character_id INTEGER NOT NULL,skill_id INTEGER NOT NULL,slot_index INTEGER NOT NULL,
         PRIMARY KEY(character_id,skill_id),UNIQUE(character_id,slot_index),
         FOREIGN KEY(character_id,skill_id) REFERENCES character_skills(character_id,skill_id) ON DELETE CASCADE);")?;
+    // 旧库只有可用余额，不能从余额反推已发等级。保留现有等级，选角时再补齐遗漏区间。
+    if !database
+        .prepare(
+            "SELECT 1 FROM pragma_table_info('character_progress') WHERE name='sp_awarded_level'",
+        )?
+        .exists([])?
+    {
+        let tx = database.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE character_progress ADD COLUMN sp_awarded_level INTEGER NOT NULL DEFAULT 0;
+            UPDATE character_progress SET sp_awarded_level=(SELECT level FROM characters
+            WHERE characters.character_id=character_progress.character_id);",
+        )?;
+        tx.commit()?;
+    }
+    for column in ["acquired_at", "expires_at"] {
+        let exists: bool = database.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('character_items') WHERE name=?1)",
+            [column],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            database.execute_batch(&format!(
+                "ALTER TABLE character_items ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+            ))?;
+        }
+    }
+    database.execute_batch("CREATE TRIGGER IF NOT EXISTS item_acquired AFTER INSERT ON character_items WHEN NEW.acquired_at=0 BEGIN
+        UPDATE character_items SET acquired_at=unixepoch() WHERE rowid=NEW.rowid; END;
+        UPDATE character_items SET acquired_at=unixepoch() WHERE acquired_at=0;")?;
     Ok(())
 }
 
 impl Store {
-    /// 同一个角色资料装载过程生成完整通知快照，发送次序沿用 SELECT 回应后的原同步流程。
-    pub fn player_frames(&self, stored: &mut Stored, actor_id: u16) -> Result<(Vec<Frame>, u32)> {
-        let (_, document) =
-            dnf_pvf::character::Document::for_job(&self.archive, stored.character.job)?;
-        let transaction = self.database.unchecked_transaction()?;
-        transaction.execute("INSERT OR IGNORE INTO account_currency(account_id) SELECT account_id FROM characters WHERE character_id=?1",[stored.id])?;
-        let cera=transaction.query_row("SELECT cera FROM account_currency JOIN characters USING(account_id) WHERE character_id=?1",[stored.id],|row|row.get::<_,u32>(0))?;
-        let created = transaction.execute(
+    /// 角色首次选中与离线管理共用出生技能初始化；不能先插入进度再跳过初始技能。
+    pub(super) fn initialize_progress(
+        tx: &rusqlite::Transaction<'_>,
+        stored: &Stored,
+        document: &dnf_pvf::character::Document,
+    ) -> Result<()> {
+        let created = tx.execute(
             "INSERT OR IGNORE INTO character_progress(character_id) VALUES(?1)",
             [stored.id],
         )?;
@@ -53,7 +82,7 @@ impl Store {
                 .and_then(|initial| initial.skills.as_ref())
         {
             for skill in skills {
-                transaction.execute(
+                tx.execute(
                     "INSERT INTO character_skills(character_id,skill_id,level) VALUES(?1,?2,?3)",
                     params![
                         stored.id,
@@ -63,16 +92,174 @@ impl Store {
                 )?;
             }
         }
+        Ok(())
+    }
+    /// 参考 WorldAndPvpPackets 的角色列表，只发真实穿戴行。空列表保留原适配层默认外观。
+    pub(super) fn roster_equipment(&self, stored: &mut Stored) -> Result<()> {
+        let equipped = self.inventory(&self.database, stored, false)?;
+        if !equipped.is_empty() {
+            stored.character.appearance = equipped
+                .iter()
+                .map(|(_, item, look)| appearance(item, *look))
+                .collect();
+        }
+        Ok(())
+    }
+
+    /// 选角、入场和在线重算在同一条读取路径校验，坏行不能进入任何通知。
+    pub(super) fn inventory(
+        &self,
+        db: &rusqlite::Connection,
+        stored: &Stored,
+        entering: bool,
+    ) -> Result<Vec<(u8, Item, u32)>> {
+        let inventory=db.prepare("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND (?2 OR space=3) ORDER BY space,slot")?
+            .query_map(params![stored.id,entering],|row|Ok((row.get::<_,u8>(0)?,Item{slot:row.get(1)?,id:row.get(2)?,additional:row.get(3)?,attribute:row.get(4)?,durability:row.get(5)?,sealed:row.get(6)?,enchant:row.get(7)?,enhance_type:row.get(8)?,enhance_value:row.get(9)?,avatar_sockets:row.get(10)?},row.get::<_,u32>(11)?,row.get::<_,i64>(12)?,row.get::<_,i64>(13)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let now = crate::avatar::now()?;
+        let mut active = Vec::new();
+        for (space, mut item, look, acquired, expires) in inventory {
+            if let Some(a) = self
+                .equipment
+                .0
+                .get(&item.id)
+                .and_then(|e| e.avatar.as_ref())
+            {
+                let end = crate::avatar::deadline(&a.integers, acquired, expires)?;
+                if end != 0 && end <= now {
+                    continue;
+                }
+                item.additional = if end == 0 {
+                    0
+                } else {
+                    (end - now).min(i64::from(i32::MAX)) as u32
+                };
+            }
+            if let Some(jewel) = self.equipment.1.jewels.get(&item.id) {
+                let end = crate::avatar::deadline(&jewel.numbers, acquired, expires)?;
+                if end != 0 && end <= now {
+                    continue;
+                }
+                ensure!(
+                    (space == 2 || (space == 0 && (169..232).contains(&item.slot)))
+                        && item.additional > 0
+                        && jewel
+                            .numbers
+                            .get("[stack limit]")
+                            .is_none_or(|&n| i64::from(item.additional) <= i64::from(n)),
+                    "invalid avatar jewel stack"
+                );
+            }
+            self.check_item(&stored.character, space, &item, look)
+                .with_context(|| {
+                    format!(
+                        "character {} space {space} slot {} item {}",
+                        stored.id, item.slot, item.id
+                    )
+                })?;
+            active.push((space, item, look));
+        }
+        Ok(active)
+    }
+
+    /// 物品类型由 PVF 注册决定。只有穿戴行检查角色职业与等级，仓库存放不视为穿戴。
+    pub(super) fn check_item(
+        &self,
+        character: &wire::Character,
+        space: u8,
+        item: &Item,
+        look: u32,
+    ) -> Result<()> {
+        ensure!(
+            matches!(space, 0 | 1 | 2 | 3 | 7),
+            "unknown inventory space"
+        );
+        let Some(equ) = self.equipment.0.get(&item.id) else {
+            ensure!(
+                matches!(space, 0 | 2 | 7)
+                    && self.stackables.contains(&item.id)
+                    && look == 0
+                    && item.avatar_sockets.is_empty(),
+                "unregistered or misplaced item"
+            );
+            return Ok(());
+        };
+        ensure!(
+            item.avatar_sockets.is_empty()
+                || (equ.avatar.is_some() && item.avatar_sockets.len() == 30),
+            "invalid avatar sockets"
+        );
+        if let Some(a) = &equ.avatar {
+            self.equipment
+                .1
+                .validate(a, item.durability, &item.avatar_sockets)?;
+        }
+        match space {
+            0 => ensure!(
+                (9..19).contains(&equ.slot),
+                "invalid main inventory equipment"
+            ),
+            1 => ensure!(
+                equ.avatar.is_some() && item.slot <= 104,
+                "invalid avatar inventory"
+            ),
+            3 => {
+                ensure!(item.slot == u16::from(equ.slot), "wrong equipment slot");
+                equ.check_job(character.job)?;
+                ensure!(
+                    equ.minimum_level
+                        .is_none_or(|n| u32::from(character.level) >= n),
+                    "equipment level requirement"
+                );
+            }
+            7 => ensure!(equ.slot >= 19, "invalid creature inventory"),
+            _ => {}
+        }
+        if look != 0 {
+            let visual = self.equipment.get(look)?;
+            ensure!(
+                equ.clear_avatar() && equ.slot == visual.slot && !visual.clear_avatar(),
+                "incompatible avatar look"
+            );
+            if space == 3 {
+                self.equipment.visual(item.id, look, character.job)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 同一个角色资料装载过程生成完整通知快照，发送次序沿用 SELECT 回应后的原同步流程。
+    pub fn player_frames(
+        &mut self,
+        stored: &mut Stored,
+        actor_id: u16,
+    ) -> Result<(Vec<Frame>, u32, i64)> {
+        // 频道持有同一份 PVF。按职业首次选角解析一次，升级时只重算等级对应的属性。
+        let job = stored.character.job;
+        if let std::collections::btree_map::Entry::Vacant(entry) =
+            self.character_documents.entry(job)
+        {
+            entry.insert(dnf_pvf::character::Document::for_job(&self.archive, job)?.1);
+        }
+        let document = &self.character_documents[&job];
+        let transaction = self.database.unchecked_transaction()?;
+        // 清除到期物品与生成首次穿戴、属性和库存快照共同提交。
+        let next_expiry = self.expire(&transaction, stored.id)?.0;
+        transaction.execute("INSERT OR IGNORE INTO account_currency(account_id) SELECT account_id FROM characters WHERE character_id=?1",[stored.id])?;
+        let cera=transaction.query_row("SELECT cera FROM account_currency JOIN characters USING(account_id) WHERE character_id=?1",[stored.id],|row|row.get::<_,u32>(0))?;
+        Self::initialize_progress(&transaction, stored, document)?;
         Self::read_growth(&transaction, stored)?;
-        let mut frames = Self::character_frames(&transaction, stored, actor_id, &document, true)?;
-        let info = self.skill_info(&transaction, stored, &document)?;
+        self.progression.add_experience(&transaction, stored, 0)?;
+        let mut frames = self.character_frames(&transaction, stored, actor_id, document, true)?;
+        let info = self.skill_info(&transaction, stored, document)?;
         frames.push(Frame {
             kind: 0,
             opcode: wire::skill::SKILL_INFO,
             body: info.body()?,
         });
         transaction.commit()?;
-        Ok((frames, cera))
+        Ok((frames, cera, next_expiry))
     }
 
     /// 新旧角色都只为缺少槽号的已学技能分配位置。重进时不能用 CHR 覆盖已经移动的技能。
@@ -191,7 +378,10 @@ impl Store {
     }
 
     /// 成长只接受当前租约角色的持久化值，客户端不能指定等级或转职。
-    fn read_growth(transaction: &rusqlite::Transaction<'_>, stored: &mut Stored) -> Result<bool> {
+    pub(super) fn read_growth(
+        transaction: &rusqlite::Transaction<'_>,
+        stored: &mut Stored,
+    ) -> Result<bool> {
         let (level, growth) = transaction
             .prepare_cached("SELECT level,grow_type FROM characters WHERE character_id=?1")?
             .query_row([stored.id], |row| {
@@ -219,10 +409,12 @@ impl Store {
         if !Self::read_growth(&transaction, stored)? {
             return Ok(Vec::new());
         }
-        let (_, document) =
-            dnf_pvf::character::Document::for_job(&self.archive, stored.character.job)?;
-        let mut frames = Self::character_frames(&transaction, stored, actor_id, &document, false)?;
-        let info = self.skill_info(&transaction, stored, &document)?;
+        let document = self
+            .character_documents
+            .get(&stored.character.job)
+            .context("missing selected CHR")?;
+        let mut frames = self.character_frames(&transaction, stored, actor_id, document, false)?;
+        let info = self.skill_info(&transaction, stored, document)?;
         if Some(&info) != previous {
             frames.push(Frame {
                 kind: 0,
@@ -235,7 +427,8 @@ impl Store {
     }
 
     /// 入场和在线重算共享原紧凑记录和通知顺序，动态更新只查询穿戴空间。
-    fn character_frames(
+    pub(super) fn character_frames(
+        &self,
         transaction: &rusqlite::Transaction<'_>,
         stored: &Stored,
         actor_id: u16,
@@ -245,9 +438,7 @@ impl Store {
         let (experience,gold,coins,win_points,skill_points,stamina,cargo_capacity)=transaction.query_row(
             "SELECT experience,gold,revival_coins,win_points,skill_points,stamina,cargo_capacity FROM character_progress WHERE character_id=?1",[stored.id],
             |row|Ok((row.get::<_,u32>(0)?,row.get::<_,u32>(1)?,row.get::<_,u32>(2)?,row.get::<_,u32>(3)?,row.get::<_,u16>(4)?,row.get::<_,u8>(5)?,row.get::<_,u16>(6)?)))?;
-        let inventory=transaction.prepare("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,look FROM character_items WHERE character_id=?1 AND (?2 OR space=3) ORDER BY space,slot")?
-            .query_map(params![stored.id,entering],|row|Ok((row.get::<_,u8>(0)?,Item{slot:row.get(1)?,id:row.get(2)?,additional:row.get(3)?,attribute:row.get(4)?,durability:row.get(5)?,sealed:row.get(6)?,enchant:row.get(7)?,enhance_type:row.get(8)?,enhance_value:row.get(9)?,avatar_sockets:row.get(10)?},row.get::<_,u32>(11)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let inventory = self.inventory(transaction, stored, entering)?;
         let skills=transaction.prepare("SELECT skill_id,level FROM character_skills WHERE character_id=?1 ORDER BY skill_id")?
             .query_map([stored.id],|row|Ok([row.get::<_,u8>(0)?,row.get::<_,u8>(1)?]))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut frames = Vec::new();
@@ -288,6 +479,11 @@ impl Store {
                 body: list.body(true)?,
             });
         }
+        let appearance = inventory
+            .iter()
+            .filter(|(space, _, _)| *space == 3)
+            .map(|(_, item, look)| appearance(item, *look))
+            .collect::<Vec<_>>();
         let mut equipment = Vec::new();
         for (space, item, look) in inventory {
             if space != 3 {
@@ -312,16 +508,6 @@ impl Store {
                 avatar_sockets: sockets,
             });
         }
-        let appearance = equipment
-            .iter()
-            .map(|item| wire::Appearance {
-                slot: item.slot,
-                item: item.id,
-                attribute: ((item.attribute & 31) << 1) | u8::from(item.enhance_type != 0),
-                look: item.look,
-                enchant: item.enchant,
-            })
-            .collect::<Vec<_>>();
         // 先发送同时携带等级和转职的身份，避免按旧转职和新等级临时钳制 HP。
         frames.push(Frame {
             kind: 0,
@@ -334,15 +520,7 @@ impl Store {
                 crate::SERVER_GROUP,
             )?,
         });
-        let progress = Progress {
-            level: stored.character.level,
-            experience,
-            party_experience: 0,
-            master_apprentice_experience: 0,
-            skill_points,
-            win_points,
-            reward_experience: 0,
-        };
+        let progress = Progress::new(stored.character.level, experience, skill_points, win_points);
         frames.push(Frame {
             kind: 0,
             opcode: wire::inventory::PROGRESS,
@@ -368,5 +546,16 @@ impl Store {
             body: details.body()?,
         });
         Ok(frames)
+    }
+}
+
+/// 角色列表和 USERINFO0 使用相同的已验证槽位、外观和紧凑属性。
+fn appearance(item: &Item, look: u32) -> wire::Appearance {
+    wire::Appearance {
+        slot: item.slot as u8,
+        item: item.id,
+        attribute: ((item.attribute & 31) << 1) | u8::from(item.enhance_type != 0),
+        look,
+        enchant: item.enchant,
     }
 }

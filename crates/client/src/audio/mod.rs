@@ -130,15 +130,23 @@ impl AudioRandom {
 
 struct Music {
     tag: Arc<Tag>,
-    reader: OggStreamReader<Cursor<Arc<[u8]>>>,
+    reader: OggStreamReader<Cursor<MusicBytes>>,
     packet: Vec<i16>,
     index: usize,
 }
 
+struct MusicBytes(Arc<dnf_pvf::FileBytes>);
+impl AsRef<[u8]> for MusicBytes {
+    /// 流解码器只借用已校验的压缩文件，不为每首音乐复制一份私有正文。
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 impl Music {
     /// 原音乐使用独立流，保留压缩数据并逐包解码，不把整首音乐扩展为常驻 PCM。
-    fn new(tag: Arc<Tag>, data: Arc<[u8]>) -> Result<Self> {
-        let reader = OggStreamReader::new(Cursor::new(data))?;
+    fn new(tag: Arc<Tag>, data: Arc<dnf_pvf::FileBytes>) -> Result<Self> {
+        let reader = OggStreamReader::new(Cursor::new(MusicBytes(data)))?;
         ensure!(
             reader.ident_hdr.audio_channels == 2 && reader.ident_hdr.audio_sample_rate == RATE,
             "unexpected music format"
@@ -177,7 +185,7 @@ impl Music {
                     let Kind::Music(bytes) = &self.tag.kind else {
                         unreachable!()
                     };
-                    self.reader = OggStreamReader::new(Cursor::new(bytes.clone()))?;
+                    self.reader = OggStreamReader::new(Cursor::new(MusicBytes(bytes.clone())))?;
                     restarted = true;
                 }
             }
@@ -201,7 +209,7 @@ struct Request {
 
 struct Voice {
     request: Request,
-    pcm: Arc<[f32]>,
+    pcm: Arc<[u8]>,
     cursor: usize,
     x: Option<f32>,
     base: i32,
@@ -494,6 +502,7 @@ impl AudioProcessor {
             for v in &mut self.voices {
                 let [l, r] = v.gains(self.listener);
                 for (frame, sample) in block.iter_mut().zip(&v.pcm[v.cursor..v.cursor + n]) {
+                    let sample = (f32::from(*sample) - 128.) / 128.;
                     frame[0] += l * sample;
                     frame[1] += r * sample;
                 }

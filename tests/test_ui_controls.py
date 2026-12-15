@@ -49,7 +49,8 @@ class UiControlTests(unittest.TestCase):
         """从同一完整 PVF 接口加载构造 UI，经公开回放接口取得状态。"""
         if self.root is None:self.root=runtime.UiRuntimeTests.fixture_assets(self,text)
         self.serial+=1
-        entries=[('test.ui',text.encode('cp949'))]+[(entry if isinstance(entry,tuple) else (entry,self.pvf.read(entry))) for entry in extra]
+        # Assets 现在同时读取角色经验表，隔离 UI 夹具也保留同一来源正文。
+        entries=[('test.ui',text.encode('cp949')),('character/exptable.tbl',self.pvf.read('character/exptable.tbl'))]+[(entry if isinstance(entry,tuple) else (entry,self.pvf.read(entry))) for entry in extra]
         (self.root/'Script.pvf').write_bytes(fixture(entries,True))
         commands=self.folder/f'events-{self.serial}.json';commands.write_text(json.dumps(events,ensure_ascii=False),encoding='utf-8')
         output=self.folder/f'{self.serial}.png'

@@ -128,6 +128,60 @@ class DungeonMachine(OriginalPhysics):
         self.run(address, self.stop)
         return self.cpu.reg_read(UC_X86_REG_EAX)
 
+    def inventory(self, currency, worn, main, mask):
+        """隔离执行 936050、45AC10、92AEB0 和 92AEF0，提供物品实例和外部数值存储。"""
+        bag, rows, equipped, storage = 0x2070000, 0x2071000, 0x2072000, 0x2073000
+        self.write_i(0x10DC134, self.owner)
+        self.write_i(self.owner, self.owner_table)
+        self.write_i(0x108C6F4, bag)
+        self.write_i(bag + 0x20, rows)
+        self.cpu.mem_write(rows, bytes(256 * 4))
+        self.cpu.mem_write(equipped, bytes(32 * 4))
+        self.write_i(0x1298BC8, storage)
+        self.write_i(0x1298BCC, 0)
+        for addr, index, value in [(bag + 0x10, 0, 256), (self.obj + 0x220, 1, mask)]:
+            self.write_i(addr, addr + index)
+            self.write_i(addr + 4, index)
+            for offset in (0x44, 0x48):
+                base = storage + offset * 16
+                self.write_i(storage + offset, base)
+                self.write_i(base + 4 * index, (base + 4 * index) ^ value)
+        self.write_i(self.owner_table + 0x44C, self.code + 0x900)
+        self.cpu.mem_write(self.code + 0x900, bytes.fromhex('8b442404 8b0485') +
+                           struct.pack('<I', equipped) + bytes.fromhex('c20400'))
+        # 提供类型转换、数值读取和临时整数的构造析构，不替换循环、算术或条件分支。
+        for addr, code in [(0xC5BA03, '8b442404 8b400c c3'), (0x402180, '8b01 c3'),
+                           (0x402320, '8b442404 c20400'), (0x4020F0, 'c3'),
+                           (0xBD4970, 'c20400'), (0xBD4FC0, 'c3')]:
+            self.cpu.mem_write(addr, bytes.fromhex(code))
+        for offset, code in [(0x18, '89c8 c3'), (0x34, '8b4110 c3'), (0x44, '8b4114 c20400'),
+                             (0xC8, '89c8 c3'), (0xF8, '8d4118 c3'), (0x10C, '8d4120 c3')]:
+            stub = self.code + 0x300 + offset * 3
+            self.write_i(self.table + offset, stub)
+            self.cpu.mem_write(stub, bytes.fromhex(code))
+        objects = [(rows, (slot, slot, amount, None, 0)) for slot, amount in enumerate(currency)]
+        objects.extend((equipped, row) for row in worn)
+        objects.extend((rows, row) for row in main)
+        for n, (array, (slot, item, count, attribute, last)) in enumerate(objects):
+            obj = 0x2080000 + n * 0x900
+            self.write_i(array + slot * 4, obj)
+            self.write_i(obj, self.table)
+            self.write_i(obj + 8, item)
+            self.write_i(obj + 12, obj if attribute is not None else 0)
+            self.write_i(obj + 16, count)
+            self.write_i(obj + 20, int(attribute is None))
+            self.write_i(obj + 24, slot)
+            self.write_i(obj + 0x28, attribute or 0)
+            self.write_i(obj + 0x38, last)
+            self.write_i(obj + 0x134, last)
+            self.write_i(obj + 0x810, -1)
+            self.write_i(obj + 0x814, -1)
+        self.write_i(self.bp - 0x2000, self.stop)
+        self.cpu.reg_write(UC_X86_REG_ESP, self.bp - 0x2000)
+        self.cpu.emu_start(0x936050, self.stop, count=30000)
+        assert self.cpu.reg_read(UC_X86_REG_EIP) == self.stop
+        return self.cpu.reg_read(UC_X86_REG_EAX)
+
     def loading(self, currency, skills, mask):
         """模拟管理器和数值读取，保留原 936560、56AB50、56BA00 的完整查槽和累计循环。"""
         self.write_i(self.vector, 0)

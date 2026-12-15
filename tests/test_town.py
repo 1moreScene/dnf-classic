@@ -93,9 +93,17 @@ class TownReference(Reference):
             width += advance
         return rows
 
-    def hud(self,level):
-        """独立组合 MainHUD、六个扩展槽、鬼剑士初始技能与原键帽。"""
+    def hud(self,level,sp):
+        """独立组合 MainHUD、原 SP 数字、六个扩展槽、鬼剑士初始技能与原键帽。"""
         self.sprite('interface/mainhud.img',0,(0,392))
+        # A4C16B、A5420B 和 BB69F0：普通数字为 Base 26..35，按原画布宽度在 (603,467) 居中。
+        frames=[26+int(digit) for digit in str(sp)]
+        image=self.images['sprite/interface/base.img'][1]
+        widths=[resolve(image,index)[1]['canvas_width'] for index in frames]
+        pen=603-sum(widths)//2
+        for index,width in zip(frames,widths):
+            self.sprite('interface/base.img',index,(pen,467))
+            pen+=width
         self.sprite('interface/mainhud.img',1,(12,407))
         self.sprite('interface/mainhud.img',2,(572,407))
         for i, key in enumerate([55,73,58,60,61,62]):
@@ -144,7 +152,7 @@ class TownReference(Reference):
         """固定 EXE 的 610710 case 0x2B2 对应 CNGuildAgitEntrance，其他对象不套用该数据语义。"""
         if number!=690:raise ValueError('uninvestigated object type')
 
-    def room(self,elapsed,actor=False,hud=False):
+    def room(self,elapsed,actor=False,hud=False,sp=0):
         """核对 54ECF0 层次、48F8D0 首次跟随和 51BE50 的纵坐标偏移。"""
         self.canvas=bytearray(bytes.fromhex('27232b')*(640*480))
         hud_level=actor[1] if actor else None
@@ -174,7 +182,7 @@ class TownReference(Reference):
             offset=frame['image_position']
             self.sprite(image,frame['image_frame'],(int(x)-104+offset[0],int(y)-int(z)+120+offset[1]),effect,alpha)
         if actor:self.player(elapsed,actor)
-        if hud:self.hud(hud_level)
+        if hud:self.hud(hud_level,sp)
         return bytes(self.canvas)
 
 
@@ -235,6 +243,14 @@ class TownNetwork(unittest.TestCase):
     peer=characters.CharacterTests.peer
     ui=characters.CharacterTests.ui
 
+    def assert_room_pixels(self,actual,expected):
+        """像素失败只报告首个坐标及颜色，保留完整独立比较而不输出整张字节数组。"""
+        if actual==expected:
+            return
+        self.assertEqual(len(actual),len(expected))
+        at=next(i for i,(a,b) in enumerate(zip(actual,expected)) if a!=b)//3*3
+        self.fail(f'pixel ({at//3%640},{at//3//640}): {tuple(actual[at:at+3])} != {tuple(expected[at:at+3])}')
+
     def test_actual_held_input_moves_and_focus_loss_stops(self):
         """真实业务控制器连接城镇积分、Move 装备层、相机与松键/失焦清理，无桌面自动操作。"""
         peer=self.peer();peer.roster();peer.create('移动输入');peer.close()
@@ -284,7 +300,9 @@ class TownNetwork(unittest.TestCase):
         self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
         self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
         welcome = reference.welcome_lines()
-        self.assertEqual(report['ui']['controls'], 42 + len(welcome))
+        progress_controls={'hud:experience','hud:sp'}
+        self.assertTrue(progress_controls.issubset(report['control_names']))
+        self.assertEqual(report['ui']['controls'], 42 + len(welcome) + len(progress_controls))
         states=dict(zip(report['control_names'],report['ui']['states']))
         self.assertEqual([states[f'chat:line:{i}']['text'] for i in range(len(welcome))], welcome)
         self.assertEqual(states['town-player-name']['text'],'房间测试')
@@ -294,7 +312,8 @@ class TownNetwork(unittest.TestCase):
         self.assertTrue(styles['town-player-level']['parameters']['outline'])
         self.assertEqual(states['town-player-circle']['position'],[307,333])
         actual=b''.join(png(output)[2]);reference=TownReference()
-        self.assertEqual(actual,reference.room(0,actor=('房间测试',5),hud=True))
+        self.assert_room_pixels(actual,reference.room(0,actor=('房间测试',5),hud=True,
+            sp=report['game_ui']['data']['skill_info']['sp']))
         self.assertNotEqual(actual,reference.room(0))
 
     def test_selected_actor_rest_frames_and_depth(self):
@@ -306,7 +325,8 @@ class TownNetwork(unittest.TestCase):
         for index,elapsed in enumerate(times):
             events=[dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='tick',milliseconds=elapsed)]
             report,output=self.ui(events,f'actor-{elapsed}')
-            actual=b''.join(png(output)[2]);self.assertEqual(actual,reference.room(elapsed,actor=('入场角色',1),hud=True))
+            actual=b''.join(png(output)[2]);self.assert_room_pixels(actual,reference.room(elapsed,actor=('入场角色',1),hud=True,
+                sp=report['game_ui']['data']['skill_info']['sp']))
             names=report['control_names'];indices=[i for i,name in enumerate(names) if name.startswith('appearance-')]
             self.assertEqual(len(indices),9)
             self.assertEqual([report['ui']['states'][i]['animation']['frame'] for i in indices],[index%(len(times)-1)]*9)

@@ -13,7 +13,7 @@ import unittest
 import zlib
 from pathlib import Path
 from reference_npk import ROOT, read_index, filename_key, parse_img, decode_pixels
-from reference_pvf import fixture
+from reference_pvf import Archive as PvfArchive, fixture
 from test_ui import record
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -101,7 +101,10 @@ class UiRuntimeTests(unittest.TestCase):
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(BUNDLE / name, destination)
-        (root / "Script.pvf").write_bytes(fixture([("test.ui", text.encode("cp949"))], True))
+        # 公共 Assets 读取角色经验表；夹具保留同一来源正文，不为 UI 预览添加生产回退。
+        experience = PvfArchive.open(BUNDLE / 'Script.pvf').read('character/exptable.tbl')
+        (root / "Script.pvf").write_bytes(fixture([("test.ui", text.encode("cp949")),
+            ('character/exptable.tbl', experience)], True))
         return root
 
     def render(self, root, events=()):
@@ -217,8 +220,10 @@ class UiRuntimeTests(unittest.TestCase):
                     [5420, 100, 1, -3, 0, 1, 255, 255, 255],
                     [5420, 100, 1, 0, -7, 1, 255, 255, 255]]
         pictures = []
+        experience = PvfArchive.open(root / 'Script.pvf').read('character/exptable.tbl')
         for params in variants:
-            (root / "Script.pvf").write_bytes(fixture([("test.ui", placed("text", [], params, 100, 100).encode("cp949"))], True))
+            (root / "Script.pvf").write_bytes(fixture([("test.ui", placed("text", [], params, 100, 100).encode("cp949")),
+                ('character/exptable.tbl', experience)], True))
             _, (_, _, rows) = self.render(root)
             pictures.append(rows)
         self.assertEqual(normal, pictures[0])

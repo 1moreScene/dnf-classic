@@ -144,6 +144,29 @@ pub fn frame(
     let height = rows * 13;
     let x = (640 - width) / 2;
     let y = (480 - height) / 2;
+    frame_at(
+        scene,
+        assets,
+        font,
+        title,
+        [columns, rows],
+        [x, y],
+        close_name,
+    )
+}
+
+/// 991360 与 98FEC0 共用的零号窗口几何，允许业务按原定位入口指定主体原点。
+pub fn frame_at(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    title: &str,
+    [columns, rows]: [i32; 2],
+    [x, y]: [i32; 2],
+    close_name: &str,
+) -> Result<[i32; 4]> {
+    let width = columns * 12;
+    let height = rows * 13;
     // 98FEC0 的窗口类型 0：主体 97..105，标题 94..96，分别有独立的原点。
     layout::panel(
         scene,

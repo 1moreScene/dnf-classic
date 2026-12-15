@@ -133,7 +133,8 @@ class GrowthSession(unittest.TestCase):
                                      'physical defense', 'magical defense']):
             text = str(expected[f'[{tag}]'])
             if index < 2:
-                text = str(status[tag[:2]]['value']) + '/' + text
+                self.assertEqual(status[tag[:2]]['value'], expected[f'[{tag}]'])
+                text = f'{text}/{text}'
             self.assertEqual(states[f'personal:attribute-value:{index}']['text'], text)
         return status['hp']['value'], status['mp']['value']
 
@@ -161,29 +162,43 @@ class GrowthSession(unittest.TestCase):
                 self.address = original
         return report['checkpoints']
 
+    def test_default_weapon_level_up(self):
+        """在真实详情重算、重进后检查空武器栏的两项攻击和攻速。"""
+        points = self.run_growth((1, 0), (30, 0))
+        for name in ['initial', 'updated', 'again']:
+            point = points[name]
+            level = 1 if name == 'initial' else 30
+            self.check_panel(point, level, 0)
+            states = dict(zip(point['control_names'], point['ui']['states']))
+            self.assertEqual(states['personal:attribute-value:12']['text'], '-3.0%')
+            numbers = [int(states[f'personal:attribute-value:{i}']['text']) for i in (6, 7)]
+            self.assertEqual(numbers, [13, 12] if level == 1 else [18, 15])
+
     def test_same_level_transfer(self):
-        """列表之后变为六十级鬼泣，在保持六十级时变为狂战士，当前生命不回满。"""
+        """六十级鬼泣转为狂战士，城镇当前值跟随升高的 HP 上限和降低的 MP 上限。"""
         points = self.run_growth((60, 2), (60, 3))
         initial = self.check_panel(points['initial'], 60, 2)
         current = self.check_panel(points['updated'], 60, 3)
         again = self.check_panel(points['again'], 60, 3)
-        self.assertEqual(current, initial)
-        self.assertGreater(again[0], current[0])
-        self.assertLess(again[1], current[1])
+        self.assertEqual(current, again)
+        self.assertGreater(current[0], initial[0])
+        self.assertLess(current[1], initial[1])
 
     def test_level_boundary(self):
         """从十八级到十九级首次应用转职成长，重进不重复叠加。"""
         points = self.run_growth((18, 1), (19, 1))
         initial = self.check_panel(points['initial'], 18, 1)
-        self.assertEqual(self.check_panel(points['updated'], 19, 1), initial)
-        self.assertGreater(self.check_panel(points['again'], 19, 1)[0], initial[0])
+        current = self.check_panel(points['updated'], 19, 1)
+        self.assertGreater(current[0], initial[0])
+        self.assertEqual(current, self.check_panel(points['again'], 19, 1))
 
     def test_level_and_transfer_together(self):
         """同时降级和转职时，新职业上限仍更高，不能按旧转职与新等级的临时组合扣血。"""
         points = self.run_growth((60, 2), (55, 3))
         initial = self.check_panel(points['initial'], 60, 2)
-        self.assertGreater(self.check_panel(points['again'], 55, 3)[0], initial[0])
-        self.assertEqual(self.check_panel(points['updated'], 55, 3), initial)
+        current = self.check_panel(points['updated'], 55, 3)
+        self.assertGreater(current[0], initial[0])
+        self.assertEqual(current, self.check_panel(points['again'], 55, 3))
 
     def test_identity_after_entry_details(self):
         """入场合并时旧详情不能覆盖更新后的等级、低位转职及高位觉醒名称。"""

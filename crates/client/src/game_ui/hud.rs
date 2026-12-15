@@ -1,9 +1,18 @@
 //! CNRDBaseInterface 的 MainHUD 消费者；比例、裁剪和按钮均走公共控件接口。
 use super::PlayerStatus;
-use crate::{assets::Assets, font::Font, layout, scene::Scene};
+use crate::{
+    assets::Assets,
+    font::Font,
+    help::{HelpAnchor, format_numbers},
+    layout,
+    scene::Scene,
+};
 use anyhow::{Result, ensure};
 use dnf_protocol::player::PlayerData;
-use dnf_pvf::ui::{Control, Parameters, parameters::Button};
+use dnf_pvf::ui::{
+    Control, Parameters,
+    parameters::{Button, NumberSet},
+};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -43,12 +52,58 @@ impl PlayerStatus<'_> {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDBaseInterface {
-    pub experience: Option<GaugeValue>,
     pub extended_skill_slots: bool,
     /// 原 56AF40 在前一条换位未确认时不再提交。该等待不暂停副本时钟。
     pub pending_skill_change: Option<[u8; 2]>,
+    #[serde(skip)]
+    sp_flash_start: Option<u64>,
+    #[serde(skip)]
+    sp_bright: bool,
 }
 impl CNRDBaseInterface {
+    /// 42C98F → 40FD00 只在通知 37 的余额增加时重新启动一秒计时。
+    pub(crate) fn gained_sp(&mut self, now: u64) {
+        self.sp_flash_start = Some(now);
+    }
+
+    /// A4C16B、A4C1CC 两个数字组的起始帧，0 到 9 的图片从下一帧开始。
+    fn sp_first_frame(&self) -> i32 {
+        if self.sp_bright { 72 } else { 25 }
+    }
+
+    /// A54076..A5412C 每 200 毫秒切换一次数字组，结束后回到普通帧。切换本身不重建整张图。
+    pub(crate) fn update_sp(&mut self, now: u64, scene: Option<&mut Scene>) -> Result<()> {
+        let Some(start) = self.sp_flash_start else {
+            return Ok(());
+        };
+        let elapsed = now.saturating_sub(start);
+        if elapsed >= 1000 {
+            self.sp_flash_start = None;
+        }
+        let bright = elapsed < 1000 && (elapsed / 200).is_multiple_of(2);
+        if std::mem::replace(&mut self.sp_bright, bright) != bright
+            && let Some(scene) = scene
+        {
+            let id = scene.find("hud:sp")?;
+            if let Parameters::NumberSet(numbers) = &mut scene.specs[id.index()] {
+                numbers.first_frame = self.sp_first_frame();
+            }
+        }
+        Ok(())
+    }
+
+    /// 4DF050 写入本级进度及跨度，A53B34 和 A53B4B 以同一组数值裁剪经验条。
+    pub(crate) fn experience(assets: &Assets, data: &PlayerData) -> Option<GaugeValue> {
+        let progress = data.progress.as_ref()?;
+        let (current, maximum) = assets
+            .experience_levels
+            .interval(progress.level, progress.experience)?;
+        Some(GaugeValue {
+            current: current.min(maximum).try_into().ok()?,
+            maximum: maximum.try_into().ok()?,
+        })
+    }
+
     /// A4BEC1..A4BEDF 的 HUD 父控件覆盖底部 64 像素，背景图的绘制原点在它上方。
     pub(crate) const CONTROL_RECT: [i32; 4] = [0, 416, 640, 64];
 
@@ -62,7 +117,60 @@ impl CNRDBaseInterface {
         status: Option<&PlayerStatus>,
     ) -> Result<()> {
         const IMAGE: &str = "interface/mainhud.img";
-        layout::image(scene, assets, "hud:background", IMAGE, 0, [0, 392])?;
+        let background = layout::image(scene, assets, "hud:background", IMAGE, 0, [0, 392])?;
+        if let Some(value) = Self::experience(assets, data) {
+            let id = layout::image(scene, assets, "hud:experience", IMAGE, 4, [72, 474])?;
+            scene.set_image_clip(id, Some([0, 0, value.extent(497), 3]))?;
+            // A55328..A5548D 命中整条而非填充部分。先写回单精度分子，按两次格式化还原百分号。
+            let percent = f64::from(value.current as f32) / f64::from(value.maximum) * 100.;
+            let text = format_numbers(
+                assets.strings.getStr(0xbe)?,
+                &[f64::from(value.current), f64::from(value.maximum), percent],
+            )?;
+            scene.register_help_at(
+                id,
+                [0, -5, 498, 14],
+                HelpAnchor::AbovePointer([0, -20]),
+                format_numbers(&text, &[])?,
+            )?;
+        }
+        if let Some(sp) = data
+            .skill_info
+            .as_ref()
+            .map(|info| info.sp)
+            .or_else(|| data.progress.as_ref().map(|progress| progress.skill_points))
+        {
+            // A4C129、A5420B 在 x=588 起的 30 像素内居中，Base.img 两套数字共用同一余额。
+            let id = scene.add_control(
+                Control::new(
+                    "hud:sp",
+                    [603, 467],
+                    Parameters::NumberSet(NumberSet {
+                        path: "interface/base.img".into(),
+                        first_frame: self.sp_first_frame(),
+                        digits: 4,
+                        spacing: 0,
+                        alignment: 1,
+                        value: i32::from(sp),
+                        zero_pad: false,
+                    }),
+                )?,
+                assets,
+            )?;
+            // 沿用 194 的原始格式和括号，按本项目升级结算规则调整获取条件。
+            let template =
+                assets
+                    .strings
+                    .getStr(0xc2)?
+                    .replacen("获得经验值时获得", "升级时获得", 1);
+            scene.register_help_at(
+                id,
+                [-13, -2, 26, 16],
+                HelpAnchor::AbovePointer([-20, -20]),
+                format_numbers(&template, &[f64::from(sp)])?,
+            )?;
+        }
+        // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
         if let Some(status) = status {
             let [hp, mp] = status.gauges()?;
             for (name, frame, x, value) in [("hp", 1, 12, hp), ("mp", 2, 572, mp)] {
@@ -76,11 +184,21 @@ impl CNRDBaseInterface {
                     [x, 407],
                 )?;
                 scene.set_image_clip(id, Some([0, 56 - extent, 56, extent]))?;
+                let (anchor, template) = if frame == 1 {
+                    (HelpAnchor::AboveLeft([-12, -5]), "HP:%d/%d")
+                } else {
+                    (HelpAnchor::AboveRight([68, -5]), "MP:%d/%d")
+                };
+                scene.register_help_at(
+                    id,
+                    [0, 0, 69, 69],
+                    anchor,
+                    format_numbers(
+                        template,
+                        &[f64::from(value.current), f64::from(value.maximum)],
+                    )?,
+                )?;
             }
-        }
-        if let Some(value) = self.experience {
-            let id = layout::image(scene, assets, "hud:experience", IMAGE, 4, [72, 474])?;
-            scene.set_image_clip(id, Some([0, 0, value.extent(497), 3]))?;
         }
         if data.skill_info.is_some() {
             scene.build_skill_slots(assets, self.extended_skill_slots)?;
@@ -103,16 +221,20 @@ impl CNRDBaseInterface {
         }
         // 快捷物品仍使用空间零的三至八号槽位，不把穿戴或整个背包数组当作快捷栏。
         for slot in 0..6 {
-            if let Some(item) = data.inventory.item(0, slot + 3) {
+            let position = [84 + i32::from(slot) * 30, 441];
+            let item = data.inventory.item(0, slot + 3);
+            if let Some(item) = item {
                 super::item_inventory::item_icon(
                     scene,
                     assets,
                     &format!("hud:item:{slot}"),
                     item.id,
-                    [84 + i32::from(slot) * 30, 441],
+                    position,
                 )?;
             }
+            scene.item_slot(background, position, 0, 0, slot + 3, item);
         }
+        scene.item_route(background, 0, None, assets.equipped_catalog()?);
         if let Some(level) = status
             .map(|player| player.attributes.level as u8)
             .or_else(|| data.progress.as_ref().map(|progress| progress.level))

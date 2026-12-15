@@ -223,7 +223,7 @@ class SessionAudioTests(unittest.TestCase):
                              click('enter-game'), wait, mark('town'), key('i'), click('inventory:page:1'),
                              click('inventory:page:1'), click('game-window:inventory:close'),
                              mark('closed'), key('Escape'), wait, click('delete-character'),
-                             name, key('Enter'), wait])
+                             dict(type='commit', text='立即删除'), key('Enter'), wait])
         points = result['checkpoints']
         for page in ['select', 'create', 'created']:
             self.assertEqual(points[page]['audio']['stage'], ['M_CHARACTER_SELECT'])

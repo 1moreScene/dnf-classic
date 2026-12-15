@@ -30,7 +30,7 @@ def main():
     environment['ATTRIBUTE_CONSUMERS_PROBE']=str(target/'examples'/('attribute_consumers_probe'+suffix))
     paths=sorted({str(path.relative_to(ROOT)).replace('\\','/') for directory in ['crates','tests','tools']
         for path in (ROOT/directory).rglob('*') if path.is_file() and path.suffix in ['.rs','.py','.toml']})
-    paths+=['Cargo.toml','Cargo.lock','raw-exe/DNF.exe','dnf-client/Script.pvf',
+    paths+=['Cargo.toml','Cargo.lock','config/sp_table.etc','raw-exe/DNF.exe','dnf-client/Script.pvf',
             'docs/resources/evidence/character-session-nudp-exe.json','docs/resources/evidence/character-session-nudp-rea.json']
     before={name:digest(ROOT/name) for name in paths}
     stages=[('evidence',[sys.executable,'-X','utf8','tools/character_session_evidence.py','--check']),
@@ -41,7 +41,7 @@ def main():
         ('build',['cargo','build','--workspace','--all-targets','--features','dnf-game/probe','--locked','--target-dir','target/session-nudp'])]
     groups={
         'transport':['test_nudp','test_peer_services','test_character_session'],
-        'formal-session':['test_growth_session','test_session_status','test_session_peer','test_session_review','test_game_ui_session','test_characters','test_town','test_town_presence'],
+        'formal-session':['test_experience','test_growth_session','test_session_status','test_session_peer','test_session_review','test_game_ui_session','test_characters','test_town','test_town_presence'],
         'common-consumers':['test_character_regeneration','test_character_hp','test_character_mp','test_mp_packet','test_mp_receive','test_character_speed_getters']}
     for name,modules in groups.items():stages.append((name,[sys.executable,'-X','utf8','-m','unittest','-v',*modules]))
     report=dict(success=False,scope='Unified live intrinsic character state; dynamic channel attributes; HP/MP over actual NUDP UDP and authenticated TCP relay/NAT. Equipment additions excluded. No original desktop-client, PVP gameplay, dungeon or full damage settlement parity claim.',

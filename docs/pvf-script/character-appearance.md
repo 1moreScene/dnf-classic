@@ -17,7 +17,7 @@
 | `[dash motion]`、`[dashattack motion]`、`[getitem motion]`、`[buff motion]`、`[back motion]` | 一个反引号动作路径 |
 | `[attack motion]`、`[etc motion]` | 一个或多个反引号动作路径，分别以 `[/attack motion]`、`[/etc motion]` 结束 |
 
-路径中 `%s` 由当前装备 `[layer variation]` 的层目录代入，并相对装备条目目录解析。全部动作声明被保留，目前选角页面消费者只播放 `[rest motion]`。列表动作需要调用方指定动作索引；单动作消费者拒绝把列表隐式当成首项。
+路径中 `%s` 由当前装备 `[layer variation]` 的层目录代入，并相对装备条目目录解析。全部动作声明被保留，选角页面只播放 `[rest motion]`。列表动作需要调用方指定动作索引；单动作消费者拒绝把列表隐式当成首项。
 
 ```text
 cargo run -p dnf-tools --bin pvf-tool -- lay dnf-client/Script.pvf equipment/character/swordman.lay
@@ -25,7 +25,7 @@ cargo run -p dnf-tools --bin pvf-tool -- lay dnf-client/Script.pvf equipment/cha
 
 ## EQU、CHR 与编号清单
 
-`EquipmentAppearance` 当前只解释完整词法序列中的外观字段；其他 EQU 经济和战斗标签尚未实现语义，不将此解析器称为完整装备解析器。
+`EquipmentAppearance` 保留旧的外观投影接口和武器分职业读取。装扮已改用 [Equipment 注册表和装扮全文解析器](equipment.md)，包括透明装扮、无层声明、隐藏层及独立展开作用域。下表仅描述旧投影。
 
 | 字段 | 当前语义 |
 | --- | --- |
@@ -34,7 +34,7 @@ cargo run -p dnf-tools --bin pvf-tool -- lay dnf-client/Script.pvf equipment/cha
 | CHR `[rest motion]` | 由[完整 CHR 声明解析器](chr.md)读取，相对角色条目目录定位选角主体休息动作 ANI |
 | `character/character.lst`、`equipment/equipment.lst`、`string.lst` | 完整的整数编号及反引号路径配对，拒绝缺失或重复编号 |
 
-ANI 图像路径按顺序代入变化参数，支持来源使用的 `%d`、`%02d`、`%04d`，最多两个参数；未知格式明确失败。主体优先级 0，附加层按有符号优先级排序；如果装备层优先级为 0，则使用 LAY 的 `[LAYER]`。附加动画复制主体对应帧的时长，独立拥有播放状态和生命周期。目前素材闭合范围是默认鬼剑士选角 Rest 九层，未包含城镇装备切换等消费者。该 PVF 的九层均为四帧、每帧 600ms，时长由 ANI 正文决定。CHR 解析 `0x907CCA`、预览装入 `0x4B3CA0` 和虚表 getter `0x408FF0` 将 `[rest motion]` 连到实际选角绘制；装备 LAY 的相同标签由 `0x8DCB34` 读取，证据与版本哈希见角色页面记录。
+ANI 图像路径按顺序代入变化参数，支持来源使用的 `%d`、`%02d`、`%04d`，最多两个参数；未知格式明确失败。主体优先级 0，附加层按有符号优先级排序；如果装备层优先级为 0，则使用 LAY 的 `[LAYER]`。附加动画复制主体对应帧的时长，独立拥有播放状态和生命周期。此前验证基线是默认鬼剑士选角 Rest 九层。当前角色动作由选角、城镇和个人信息等共用，装扮资源范围及缺口见[装备与装扮](equipment.md)。该 PVF 的九层均为四帧、每帧 600ms，时长由 ANI 正文决定。CHR 解析 `0x907CCA`、预览装入 `0x4B3CA0` 和虚表 getter `0x408FF0` 将 `[rest motion]` 连到实际选角绘制；装备 LAY 的相同标签由 `0x8DCB34` 读取，证据与版本哈希见角色页面记录。
 
 ```text
 cargo run -p dnf-tools --bin pvf-tool -- equipment-appearance dnf-client/Script.pvf equipment/character/swordman/avatar/hair/ahair_default.equ

@@ -32,6 +32,27 @@ class QuickSlotMachine(OriginalGameWindows):
         elif address == 0xBCBBE0:
             self.alpha = self.read(args+24) >> 24
 
+    def level_label(self, learned, effective, passive=False, disabled=False, explicit=-1):
+        """保留原图组注册、普通模式选色和取值，仅替换图像指针与受保护整数读取。"""
+        from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ESI, UC_X86_REG_EDI
+        self.cpu.mem_write(0x402180, bytes.fromhex("8b01c3"))
+        self.cpu.mem_write(0xBAC6E0, bytes.fromhex("8b442404c20400"))
+        skill, mode = self.manager + 0x3000, self.manager + 0x4000
+        self.write(0x108BDD8, mode)
+        self.write(mode + 0x330, 0)
+        self.write(skill + 0x314, learned)
+        self.write(skill + 0x31c, effective)
+        self.write(skill + 0x68, int(passive))
+        self.write(self.stack + 0x14, explicit)
+        for reg, val in [(UC_X86_REG_ESI, skill), (UC_X86_REG_ESP, self.stack - 0x100),
+                         (UC_X86_REG_EBP, self.stack), (UC_X86_REG_EBX, int(disabled))]:
+            self.cpu.reg_write(reg, val)
+        for start, end in [(0x560DCB, 0x560E16), (0x561B97, 0x561CE1)]:
+            self.cpu.emu_start(start, end, count=200)
+            assert self.cpu.reg_read(UC_X86_REG_EIP) == end
+        group = self.cpu.reg_read(UC_X86_REG_EDI)
+        return self.read(0x10DABA0 + group * 4), self.cpu.reg_read(UC_X86_REG_EBX)
+
     def press(self, *held):
         """连续调用同一原管理器，取两排本帧有效边沿。"""
         self.held = held

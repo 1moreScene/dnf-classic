@@ -1,0 +1,3802 @@
+{
+  "images": 2420,
+  "existing": 62,
+  "repacked": 2358,
+  "unresolved_images": {},
+  "missing_ani": {
+    "equipment/character/mage/weapon/pole/polea/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/polea/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/pole/poleb/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/roda/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/rod/rodb/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/speara/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/spear/spearb/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffa/wink2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/airdashside.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/airdashup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/airfloating.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/antigravitystarter.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/attack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/attack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/attack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/battlemageattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/battlemageattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/battlemageattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/blackmantle.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspinattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspindelay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspinready.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspintumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/buff.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/cast1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/cast2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/changebellatrixcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/changebellatrixup.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/chasersexplosion.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/damage1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/damage2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/dash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/dashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/down.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/dragonspear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecolliderappear.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecollidercast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecolliderrun.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecollidershock.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftcast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake4.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/getitem.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/handstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/heatingfurnacecast.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/heatingfurnacejump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/jump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/jumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/jumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/megadrillgreat.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/megadrillsuccess.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/move.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/onehandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/onehandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/overturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/pokethrowsmash.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/pokethrowtry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderattack1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderattack2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderattack3.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderdashattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderjumpattack.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderjumpattacksecond.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderthrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderupperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/randompiercestrikefinish.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/randompiercestrikeloop.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/randompiercestriketry.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/rest.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/returnbellatrix.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/sit.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/stay.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/strengthhandstrike.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/strengthhandstrikereturn.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/swing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/thrust.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/transformflapper.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/transformflapperjump.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/tumble.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/twohandthrow1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/twohandthrow2.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/upperswing.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/whip.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/wink1.ani": [
+      "equipment/character/mage.lay"
+    ],
+    "equipment/character/mage/weapon/staff/staffb/wink2.ani": [
+      "equipment/character/mage.lay"
+    ]
+  },
+  "missing_ani_items": {
+    "equipment/character/mage/weapon/pole/polea/airdashside.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/airdashup.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/airfloating.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/antigravitystarter.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/attack1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/attack2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/attack3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/battlemageattack1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/battlemageattack2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/battlemageattack3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/blackmantle.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspinattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspindelay.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspinready.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/broomspintumble.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/buff.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/cast1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/cast2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/changebellatrixcast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/changebellatrixup.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/chasersexplosion.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/damage1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/damage2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/dash.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/dashattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/down.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/dragonspear.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecolliderappear.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecollidercast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecolliderrun.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fluorecollidershock.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftcast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/fusioncraftmake4.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/getitem.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/handstrike.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/heatingfurnacecast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/heatingfurnacejump.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/jump.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/jumpattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/jumpattacksecond.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/megadrillgreat.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/megadrillsuccess.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/move.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/onehandthrow1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/onehandthrow2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/overturn.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/pokethrowsmash.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/pokethrowtry.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderattack1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderattack2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderattack3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderdashattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderjumpattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderjumpattacksecond.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderthrust.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/powderupperswing.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/randompiercestrikefinish.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/randompiercestrikeloop.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/randompiercestriketry.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/rest.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/returnbellatrix.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/sit.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/stay.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/strengthhandstrike.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/strengthhandstrikereturn.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/swing.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/thrust.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/transformflapper.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/transformflapperjump.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/tumble.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/twohandthrow1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/twohandthrow2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/upperswing.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/whip.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/wink1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/polea/wink2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/airdashside.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/airdashup.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/airfloating.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/antigravitystarter.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/attack1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/attack2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/attack3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/battlemageattack1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/battlemageattack2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/battlemageattack3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/blackmantle.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspinattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspindelay.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspinready.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/broomspintumble.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/buff.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/cast1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/cast2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/changebellatrixcast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/changebellatrixup.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/chasersexplosion.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/damage1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/damage2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/dash.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/dashattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/down.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/dragonspear.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecolliderappear.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecollidercast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecolliderrun.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fluorecollidershock.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftcast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/fusioncraftmake4.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/getitem.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/handstrike.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/heatingfurnacecast.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/heatingfurnacejump.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/jump.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/jumpattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/jumpattacksecond.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/megadrillgreat.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/megadrillsuccess.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/move.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/onehandthrow1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/onehandthrow2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/overturn.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/pokethrowsmash.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/pokethrowtry.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderattack1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderattack2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderattack3.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderdashattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderjumpattack.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderjumpattacksecond.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderthrust.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/powderupperswing.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/randompiercestrikefinish.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/randompiercestrikeloop.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/randompiercestriketry.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/rest.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/returnbellatrix.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/sit.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/stay.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/strengthhandstrike.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/strengthhandstrikereturn.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/swing.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/thrust.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/transformflapper.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/transformflapperjump.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/tumble.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/twohandthrow1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/twohandthrow2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/upperswing.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/whip.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/wink1.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/pole/poleb/wink2.ani": [
+      33343
+    ],
+    "equipment/character/mage/weapon/rod/roda/airdashside.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/airdashup.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/airfloating.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/antigravitystarter.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/attack1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/attack2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/attack3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/battlemageattack1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/battlemageattack2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/battlemageattack3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/blackmantle.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspinattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspindelay.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspinready.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/broomspintumble.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/buff.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/cast1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/cast2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/changebellatrixcast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/changebellatrixup.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/chasersexplosion.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/damage1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/damage2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/dash.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/dashattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/down.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/dragonspear.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecolliderappear.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecollidercast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecolliderrun.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fluorecollidershock.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftcast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/fusioncraftmake4.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/getitem.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/handstrike.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/heatingfurnacecast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/heatingfurnacejump.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/jump.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/jumpattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/jumpattacksecond.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/megadrillgreat.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/megadrillsuccess.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/move.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/onehandthrow1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/onehandthrow2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/overturn.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/pokethrowsmash.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/pokethrowtry.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderattack1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderattack2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderattack3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderdashattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderjumpattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderjumpattacksecond.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderthrust.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/powderupperswing.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/randompiercestrikefinish.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/randompiercestrikeloop.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/randompiercestriketry.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/rest.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/returnbellatrix.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/sit.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/stay.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/strengthhandstrike.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/strengthhandstrikereturn.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/swing.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/thrust.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/transformflapper.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/transformflapperjump.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/tumble.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/twohandthrow1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/twohandthrow2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/upperswing.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/whip.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/wink1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/roda/wink2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/airdashside.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/airdashup.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/airfloating.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/antigravitystarter.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/attack1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/attack2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/attack3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/battlemageattack1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/battlemageattack2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/battlemageattack3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/blackmantle.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspinattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspindelay.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspinready.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/broomspintumble.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/buff.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/cast1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/cast2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/changebellatrixcast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/changebellatrixup.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/chasersexplosion.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/damage1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/damage2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/dash.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/dashattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/down.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/dragonspear.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecolliderappear.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecollidercast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecolliderrun.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fluorecollidershock.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftcast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/fusioncraftmake4.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/getitem.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/handstrike.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/heatingfurnacecast.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/heatingfurnacejump.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/jump.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/jumpattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/jumpattacksecond.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/megadrillgreat.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/megadrillsuccess.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/move.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/onehandthrow1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/onehandthrow2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/overturn.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/pokethrowsmash.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/pokethrowtry.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderattack1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderattack2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderattack3.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderdashattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderjumpattack.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderjumpattacksecond.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderthrust.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/powderupperswing.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/randompiercestrikefinish.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/randompiercestrikeloop.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/randompiercestriketry.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/rest.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/returnbellatrix.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/sit.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/stay.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/strengthhandstrike.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/strengthhandstrikereturn.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/swing.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/thrust.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/transformflapper.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/transformflapperjump.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/tumble.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/twohandthrow1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/twohandthrow2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/upperswing.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/whip.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/wink1.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/rod/rodb/wink2.ani": [
+      33643
+    ],
+    "equipment/character/mage/weapon/spear/speara/airdashside.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/airdashup.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/airfloating.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/antigravitystarter.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/attack1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/attack2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/attack3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/battlemageattack1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/battlemageattack2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/battlemageattack3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/blackmantle.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspinattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspindelay.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspinready.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/broomspintumble.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/buff.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/cast1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/cast2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/changebellatrixcast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/changebellatrixup.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/chasersexplosion.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/damage1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/damage2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/dash.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/dashattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/down.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/dragonspear.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecolliderappear.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecollidercast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecolliderrun.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fluorecollidershock.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftcast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/fusioncraftmake4.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/getitem.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/handstrike.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/heatingfurnacecast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/heatingfurnacejump.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/jump.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/jumpattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/jumpattacksecond.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/megadrillgreat.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/megadrillsuccess.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/move.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/onehandthrow1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/onehandthrow2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/overturn.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/pokethrowsmash.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/pokethrowtry.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderattack1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderattack2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderattack3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderdashattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderjumpattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderjumpattacksecond.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderthrust.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/powderupperswing.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/randompiercestrikefinish.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/randompiercestrikeloop.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/randompiercestriketry.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/rest.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/returnbellatrix.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/sit.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/stay.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/strengthhandstrike.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/strengthhandstrikereturn.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/swing.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/thrust.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/transformflapper.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/transformflapperjump.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/tumble.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/twohandthrow1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/twohandthrow2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/upperswing.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/whip.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/wink1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/speara/wink2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/airdashside.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/airdashup.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/airfloating.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/antigravitystarter.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/attack1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/attack2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/attack3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/battlemageattack1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/battlemageattack2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/battlemageattack3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/blackmantle.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspinattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspindelay.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspinready.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/broomspintumble.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/buff.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/cast1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/cast2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/changebellatrixcast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/changebellatrixup.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/chasersexplosion.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/damage1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/damage2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/dash.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/dashattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/down.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/dragonspear.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecolliderappear.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecollidercast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecolliderrun.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fluorecollidershock.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftcast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/fusioncraftmake4.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/getitem.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/handstrike.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/heatingfurnacecast.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/heatingfurnacejump.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/jump.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/jumpattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/jumpattacksecond.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/megadrillgreat.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/megadrillsuccess.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/move.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/onehandthrow1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/onehandthrow2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/overturn.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/pokethrowsmash.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/pokethrowtry.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderattack1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderattack2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderattack3.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderdashattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderjumpattack.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderjumpattacksecond.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderthrust.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/powderupperswing.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/randompiercestrikefinish.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/randompiercestrikeloop.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/randompiercestriketry.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/rest.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/returnbellatrix.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/sit.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/stay.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/strengthhandstrike.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/strengthhandstrikereturn.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/swing.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/thrust.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/transformflapper.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/transformflapperjump.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/tumble.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/twohandthrow1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/twohandthrow2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/upperswing.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/whip.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/wink1.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/spear/spearb/wink2.ani": [
+      33043
+    ],
+    "equipment/character/mage/weapon/staff/staffa/airdashside.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/airdashup.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/airfloating.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/antigravitystarter.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/attack1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/attack2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/attack3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/battlemageattack1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/battlemageattack2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/battlemageattack3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/blackmantle.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspinattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspindelay.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspinready.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/broomspintumble.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/buff.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/cast1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/cast2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/changebellatrixcast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/changebellatrixup.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/chasersexplosion.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/damage1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/damage2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/dash.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/dashattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/down.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/dragonspear.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecolliderappear.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecollidercast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecolliderrun.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fluorecollidershock.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftcast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/fusioncraftmake4.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/getitem.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/handstrike.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/heatingfurnacecast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/heatingfurnacejump.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/jump.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/jumpattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/jumpattacksecond.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/megadrillgreat.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/megadrillsuccess.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/move.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/onehandthrow1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/onehandthrow2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/overturn.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/pokethrowsmash.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/pokethrowtry.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderattack1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderattack2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderattack3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderdashattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderjumpattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderjumpattacksecond.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderthrust.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/powderupperswing.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/randompiercestrikefinish.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/randompiercestrikeloop.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/randompiercestriketry.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/rest.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/returnbellatrix.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/sit.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/stay.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/strengthhandstrike.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/strengthhandstrikereturn.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/swing.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/thrust.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/transformflapper.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/transformflapperjump.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/tumble.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/twohandthrow1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/twohandthrow2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/upperswing.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/whip.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/wink1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffa/wink2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/airdashside.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/airdashup.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/airfloating.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/antigravitystarter.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/attack1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/attack2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/attack3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/battlemageattack1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/battlemageattack2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/battlemageattack3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/blackmantle.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspinattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspindelay.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspinready.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/broomspintumble.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/buff.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/cast1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/cast2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/changebellatrixcast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/changebellatrixup.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/chasersexplosion.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/damage1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/damage2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/dash.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/dashattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/down.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/dragonspear.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecolliderappear.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecollidercast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecolliderrun.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fluorecollidershock.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftcast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/fusioncraftmake4.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/getitem.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/handstrike.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/heatingfurnacecast.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/heatingfurnacejump.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/jump.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/jumpattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/jumpattacksecond.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/megadrillgreat.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/megadrillsuccess.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/move.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/onehandthrow1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/onehandthrow2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/overturn.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/pokethrowsmash.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/pokethrowtry.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderattack1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderattack2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderattack3.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderdashattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderjumpattack.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderjumpattacksecond.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderthrust.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/powderupperswing.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/randompiercestrikefinish.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/randompiercestrikeloop.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/randompiercestriketry.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/rest.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/returnbellatrix.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/sit.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/stay.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/strengthhandstrike.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/strengthhandstrikereturn.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/swing.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/thrust.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/transformflapper.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/transformflapperjump.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/tumble.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/twohandthrow1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/twohandthrow2.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/upperswing.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/whip.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/wink1.ani": [
+      33944
+    ],
+    "equipment/character/mage/weapon/staff/staffb/wink2.ani": [
+      33944
+    ]
+  }
+}

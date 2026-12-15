@@ -2,24 +2,13 @@
 pub mod commands;
 pub mod input;
 pub mod slots;
-use crate::numeric::truncate_i32;
+use crate::{character::character_entry::SkillLevelAdjustment, numeric::truncate_i32};
 use anyhow::{Result, ensure};
 use commands::SkillCommandBindings;
+pub use dnf_pvf::skill::{SkillDataSource, SkillModification};
 use dnf_pvf::skill::{SkillDocument, SkillValue};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// 原 562450/562220 的参数来源编号；同一种修正不会交叉作用于其它来源。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(i32)]
-pub enum SkillDataSource {
-    StaticData = 0,
-    LevelInfo = 1,
-    CoolTime = 2,
-    ConsumeMp = 3,
-    ConsumeItem = 4,
-    CastingTime = 5,
-}
 
 /// 所有者按原装备、附加效果、AI 数据的顺序修正数值；具体容器由对象层提供。
 pub trait SkillValueModifier {
@@ -27,19 +16,6 @@ pub trait SkillValueModifier {
     fn modify(&mut self, value: i32, index: i32, source: SkillDataSource, skill: i32) -> i32;
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillModification {
-    /// 原 6 表示全部职业；其余编号必须与所有者职业相同。
-    pub job: i32,
-    pub skill: i32,
-    pub index: i32,
-    /// 原零为加法，其它值为按百分比增加，不能把 100 当成最终倍率。
-    pub operation: i32,
-    pub amount: i32,
-    pub source: SkillDataSource,
-    /// 原 44A430：14 为全部模式，13 为模式 4/9/6，其余逐值相等。
-    pub mode: i32,
-}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillModifierSlot {
     pub equipment: Vec<SkillModification>,
@@ -308,10 +284,27 @@ pub fn integer_level_table(range: [f32; 2], maximum: i32) -> Result<Vec<i32>> {
         .collect()
 }
 
+/// 4044A0 的两个读取位置。界面和说明窗口共享同一份等级快照。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SkillLevels {
+    pub learned_level: i32,
+    pub level: i32,
+}
+
+impl SkillLevels {
+    /// 561C95 只在实际等级严格大于所学等级时使用加成数字。
+    pub fn boosted(self) -> bool {
+        self.level > self.learned_level
+    }
+}
+
 /// RTTI 确认的原类名；此对象持有每个实例的等级、指令优惠标志及冷却时钟。
 #[derive(Clone, Debug)]
 pub struct CNRDSkill {
     pub index: i32,
+    learned_level: i32,
+    equipment_level: i32,
+    /// +31C，技能参数、消耗、命令与绘制的当前生效等级。
     pub level: i32,
     pub data: SkillDataTables,
     /// 原 +3C8，影响 MP/冷却优惠；不是 SKL [auto cooltime apply]。
@@ -341,6 +334,51 @@ pub struct SkillCollection {
     pub skills: BTreeMap<i32, CNRDSkill>,
 }
 impl SkillCollection {
+    /// 4F0E10 先恢复学习等级，依次消费穿戴来源，最后消费动作临时记录。
+    pub fn recalculate_levels(
+        &mut self,
+        job: i32,
+        maximums: &BTreeMap<i32, i32>,
+        equipment: &[SkillLevelAdjustment],
+        temporary: &[SkillLevelAdjustment],
+    ) {
+        for skill in self.skills.values_mut() {
+            skill.level = skill.learned_level;
+        }
+        self.apply_level_adjustments(job, maximums, equipment);
+        for skill in self.skills.values_mut() {
+            skill.equipment_level = skill.level;
+        }
+        self.apply_level_adjustments(job, maximums, temporary);
+    }
+
+    /// 4E2F70 忽略其它职业、缺失和未学习的技能，逐条应用有符号调整。
+    fn apply_level_adjustments(
+        &mut self,
+        job: i32,
+        maximums: &BTreeMap<i32, i32>,
+        rows: &[SkillLevelAdjustment],
+    ) {
+        for row in rows {
+            if (row.job == job || row.job == SkillLevelAdjustment::COMMON_JOB)
+                && let Some(skill) = self.skills.get_mut(&row.skill)
+                && skill.learned_level != 0
+            {
+                // 4E2F70 每条记录分别限幅，不能先对同一技能求和。
+                let Some(&max) = maximums.get(&row.skill) else {
+                    continue;
+                };
+                skill.level = skill.level.wrapping_add(row.amount).min(max).max(1);
+            }
+        }
+    }
+    /// 4E9A43 清空动作临时表后恢复同次穿戴结算，保留冷却和指令状态。
+    pub fn clear_temporary_levels(&mut self) {
+        for skill in self.skills.values_mut() {
+            skill.level = skill.equipment_level;
+        }
+    }
+
     /// 原 561F10：自身和每个存在的关联技能分别读取时钟并写入 -1，保留重复关联及写入顺序。
     pub fn reset_cool_time(&mut self, index: i32, clock: &mut impl FnMut() -> i32) -> Result<()> {
         let skill = self
@@ -389,6 +427,20 @@ impl SkillCollection {
     }
 }
 impl CNRDSkill {
+    /// 学习表是 +314 的唯一来源，重装时同步清除上一份派生值。
+    pub fn set_learned_level(&mut self, level: i32) {
+        self.learned_level = level;
+        self.equipment_level = level;
+        self.level = level;
+    }
+    /// 同时读取 +314 和 +31C，避免依赖另一个网络通知的到达时序。
+    pub fn levels(&self) -> SkillLevels {
+        SkillLevels {
+            learned_level: self.learned_level,
+            level: self.level,
+        }
+    }
+
     /// 562990、562DC0 共用属性参数。直接取原等级列或在两项静态数据间插值，最后才写回单精度。
     pub fn property_value(
         &self,
@@ -420,6 +472,8 @@ impl CNRDSkill {
     pub fn new(index: i32, data: SkillDataTables) -> Self {
         Self {
             index,
+            learned_level: 0,
+            equipment_level: 0,
             level: 0,
             data,
             command_advantage: false,

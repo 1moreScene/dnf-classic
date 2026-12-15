@@ -4,12 +4,21 @@ use super::{IRDWindow, window};
 use crate::{assets::Assets, font::Font, layout, scene::Scene, tabs::Tab};
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::player::PlayerData;
-use dnf_pvf::{appearance::tokens, script::TokenKind};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDItemInventoryWindow {
     pub page: usize,
+    pub creature_page: usize,
+    pub creature_scroll: [usize; 3],
+    pub avatar_page: usize,
+    pub avatar_scroll: [usize; 2],
+    #[serde(skip)]
+    pub jewel: Option<dnf_protocol::avatar::Cell>,
+    #[serde(skip)]
+    pub inlay: Option<(dnf_protocol::avatar::Cell, dnf_protocol::avatar::Cell, u8)>,
+    #[serde(skip)]
+    pub seal_remove: Option<dnf_protocol::avatar::Cell>,
 }
 impl CNRDItemInventoryWindow {
     /// 原五种物品页保留各自真实槽起点；页签顺序不能按物品编号或资源文件名排序。
@@ -57,26 +66,7 @@ impl CNRDItemInventoryWindow {
                 position,
             )?;
         }
-        let mut kinds = Vec::new();
-        for (index, string) in [0x525d, 0x525e, 0x525f].iter().enumerate() {
-            let id = layout::numbered_button(
-                scene,
-                assets,
-                font,
-                &format!("inventory:kind:{index}"),
-                *string,
-                [x - 1 + index as i32 * 70, y + 17],
-                86,
-            )?;
-            if index > 0 {
-                scene.set_disabled(id, true)?;
-            }
-            kinds.push(Tab {
-                button: id,
-                controls: Vec::new(),
-            });
-        }
-        scene.add_tab_group(kinds)?;
+        kinds(scene, assets, font, [x, y], 0)?;
         let mut tabs = Vec::new();
         for page in 0..5 {
             let id = layout::numbered_button(
@@ -106,99 +96,125 @@ impl CNRDItemInventoryWindow {
                 57,
                 [position[0] - 1, position[1] - 1],
             )?;
-            if let Some(item) = data.inventory.item(0, (first + index) as u16) {
+            let slot = (first + index) as u16;
+            let item = data.inventory.item(0, slot);
+            if let Some(item) = item {
                 item_icon(
                     scene,
                     assets,
-                    &format!("inventory:item:{index}"),
+                    &format!("inventory:item:{slot}"),
                     item.id,
                     position,
                 )?;
             }
+            scene.item_slot(frame.first, position, 1, 0, slot, item);
         }
-        if let Some(details) = data.local_details() {
-            for item in details
-                .equipment
-                .iter()
-                .filter(|item| (9..19).contains(&item.slot))
-            {
-                let slot = usize::from(item.slot - 9);
+        for slot in 0..10 {
+            let number = slot as u8 + 9;
+            let position = [
+                x + INVENTORY_EQUIPMENT_X[slot],
+                y + INVENTORY_EQUIPMENT_Y[slot],
+            ];
+            let item = super::item_info::worn(data, number);
+            if let Some(i) = &item {
                 item_icon(
                     scene,
                     assets,
                     &format!("inventory:equipment:{slot}"),
-                    item.id,
-                    [
-                        x + INVENTORY_EQUIPMENT_X[slot],
-                        y + INVENTORY_EQUIPMENT_Y[slot],
-                    ],
+                    i.id,
+                    position,
                 )?;
             }
-        }
-        let weight_label = assets
-            .strings
-            .get(&0x5265)
-            .context("weight label missing")?
-            .clone();
-        layout::text(
-            scene,
-            assets,
-            font,
-            "inventory:weight-label",
-            &weight_label,
-            [x + 4, y + 295, 100, 13],
-            [249, 233, 190, 255],
-        )?;
-        // 977040 的四个位置分别是复活币、账号点券、胜点和金币，不能按槽位数字顺序排版。
-        for (name, value, position, label, width) in [
-            (
-                "1",
-                data.inventory.currency(1).map(currency_number),
-                [x + 28, y + 321],
-                0x5266,
-                71,
-            ),
-            (
-                "cera",
-                data.cera.map(|value| (value as i32).to_string()),
-                [x + 28, y + 346],
-                0x5268,
-                71,
-            ),
-            (
-                "2",
-                data.inventory.currency(2).map(currency_number),
-                [x + 138, y + 321],
-                0x5267,
-                102,
-            ),
-            (
-                "0",
-                data.inventory.currency(0).map(currency_number),
-                [x + 138, y + 346],
-                0x5269,
-                102,
-            ),
-        ] {
-            if let Some(value) = value {
-                let unit = assets
-                    .strings
-                    .get(&label)
-                    .context("currency label missing")?;
-                layout::text(
-                    scene,
-                    assets,
-                    font,
-                    &format!("inventory:currency:{name}"),
-                    &format!("{value} {unit}"),
-                    [position[0], position[1], width, 13],
-                    [249, 233, 190, 255],
-                )?;
+            let [dx, dy] =
+                scene.item_slot(frame.first, position, 1, 3, number.into(), item.as_ref());
+            if item.is_none() {
+                let name = assets.strings.getStr(0x3e2 + slot as i32)?;
+                let text = assets.strings.getStr(0xdf)?.replacen("%s", name, 1);
+                scene.register_help_text(frame.first, [dx, dy, 28, 28], [dx + 14, dy], text)?;
             }
         }
+        scene.item_route(
+            frame.first,
+            0,
+            Some((3, [0; 4])),
+            assets.equipped_catalog()?,
+        );
+        currencies(scene, assets, font, [x, y], data)?;
         frame.finish(scene, window.handle.generation, focused)?;
         Ok(())
     }
+}
+
+/// 977040、971F1C 的负重与货币区相对位置一致，传入各自原点。
+pub(super) fn currencies(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    [x, y]: [i32; 2],
+    data: &PlayerData,
+) -> Result<()> {
+    let weight_label = assets
+        .strings
+        .get(&0x5265)
+        .context("weight label missing")?
+        .clone();
+    layout::text(
+        scene,
+        assets,
+        font,
+        "inventory:weight-label",
+        &weight_label,
+        [x + 4, y + 295, 100, 13],
+        [249, 233, 190, 255],
+    )?;
+    // 977040 的四个位置分别是复活币、账号点券、胜点和金币，不能按槽位数字顺序排版。
+    for (name, value, position, label, width) in [
+        (
+            "1",
+            data.inventory.currency(1).map(currency_number),
+            [x + 28, y + 321],
+            0x5266,
+            71,
+        ),
+        (
+            "cera",
+            data.cera.map(|value| (value as i32).to_string()),
+            [x + 28, y + 346],
+            0x5268,
+            71,
+        ),
+        (
+            "2",
+            data.inventory.currency(2).map(currency_number),
+            [x + 138, y + 321],
+            0x5267,
+            102,
+        ),
+        (
+            "0",
+            data.inventory.currency(0).map(currency_number),
+            [x + 138, y + 346],
+            0x5269,
+            102,
+        ),
+    ] {
+        if let Some(value) = value {
+            let unit = assets
+                .strings
+                .get(&label)
+                .context("currency label missing")?;
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("inventory:currency:{name}"),
+                &format!("{value} {unit}"),
+                [position[0], position[1], width, 13],
+                [249, 233, 190, 255],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// 图标字段投影独立于装备外观层；直接读取当前 PVF，不导出脚本或把图标写入道具实例。
@@ -209,30 +225,17 @@ pub fn item_icon(
     item: u32,
     position: [i32; 2],
 ) -> Result<()> {
-    let path = assets.equipment_path(item)?;
-    let values = tokens(&assets.pvf.read(&path)?)?;
-    let at = values
-        .iter()
-        .position(|token| token.kind == TokenKind::Tag && token.value == "[icon]")
-        .context("item icon declaration missing")?;
-    let image = values.get(at + 1).context("icon path missing")?;
-    ensure!(image.kind == TokenKind::Quoted, "icon path is not quoted");
-    let path = image
-        .value
-        .strip_prefix('`')
-        .and_then(|value| value.strip_suffix('`'))
-        .context("invalid icon path")?;
-    let frame = values
-        .get(at + 2)
-        .context("icon frame missing")?
-        .value
-        .parse()?;
-    layout::image(scene, assets, name, path, frame, position)?;
+    let catalog = assets.equipment()?;
+    if assets.missing_item_icons.contains(&item) {
+        return Ok(());
+    }
+    let icon = catalog.icon(item)?;
+    layout::image(scene, assets, name, &icon.path, icon.frame, position)?;
     Ok(())
 }
 
 /// 原 976DE0 为正数金额每三位插入逗号，所有物品栏货币显示共用此消费者。
-fn currency_number(value: u32) -> String {
+pub(super) fn currency_number(value: u32) -> String {
     let digits = value.to_string();
     let mut output = String::new();
     for (index, digit) in digits.chars().enumerate() {
@@ -242,4 +245,32 @@ fn currency_number(value: u32) -> String {
         output.push(digit);
     }
     output
+}
+
+/// 物品、装扮和宠物窗口共用常驻窗口页签。
+pub(super) fn kinds(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    [x, y]: [i32; 2],
+    selected: usize,
+) -> Result<()> {
+    let mut kinds = Vec::new();
+    for (index, string) in [0x525d, 0x525e, 0x525f].iter().enumerate() {
+        let id = layout::numbered_button(
+            scene,
+            assets,
+            font,
+            &format!("inventory:kind:{index}"),
+            *string,
+            [x - 1 + index as i32 * 70, y + 17],
+            86,
+        )?;
+        kinds.push(Tab {
+            button: id,
+            controls: Vec::new(),
+        });
+    }
+    let group = scene.add_tab_group(kinds)?;
+    scene.select_tab(group, selected)
 }

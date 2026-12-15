@@ -221,6 +221,36 @@ class ActorReview(unittest.TestCase):
         path = characters.CLIENT.parent / 'examples' / ('session_review_probe' + characters.CLIENT.suffix)
         cls.trace = json.loads(subprocess.check_output([str(path)], cwd=characters.ROOT))
 
+    def test_level_up(self):
+        """进度先于详情，重复发包不再恢复，只有存活的副本控制端立即同步。"""
+        for event in self.trace['upgrades']:
+            with self.subTest(event=event):
+                first, repeated = event['steps']
+                old = [0 if event['dead'] else 80, 40]
+                restore = event['controlling'] and not event['dead']
+                self.assertEqual(first['before'], old)
+                self.assertEqual(first['after'], event['max'] if restore else old)
+                self.assertEqual(repeated, dict(before=old, after=old, sent=[]))
+                packets = first['sent']
+                self.assertEqual([(p['kind'], p['opcode']) for p in packets],
+                                 [(1, 12), (1, 13)] if event['dungeon'] and restore else [])
+                if packets:
+                    hp, mp = event['max']
+                    self.assertEqual(bytes(packets[0]['body']), struct.pack('<HHii', 0x111, 9, hp, old[0]-hp))
+                    self.assertEqual(bytes(packets[1]['body']), struct.pack('<HHi', 0x111, 9, mp))
+
+    def test_maximum_change(self):
+        """单项上限按最终倍率独立生效，副本非升级、死亡、远端对象不自动补给。"""
+        for event in self.trace['upgrades']:
+            with self.subTest(event=event):
+                old = [0 if event['dead'] else 80, 40]
+                if event['controlling'] and not event['dead'] and not event['dungeon']:
+                    hp, mp = event['max']
+                    self.assertEqual(event['limits'], [[2*hp, old[1]], [2*hp, 2*mp]])
+                else:
+                    self.assertEqual(event['limits'], [old, old])
+                self.assertEqual(event['extra'], [])
+
     def test_pending_hp(self):
         """正确身份清除待发标记，错误身份保留本机合并通知。"""
         original = OriginalHp()

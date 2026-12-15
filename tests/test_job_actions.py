@@ -74,9 +74,9 @@ class JobActions(unittest.TestCase):
                 self.assertEqual(s['back']['jump_mode'], 1)
                 self.assertGreater(s['jump']['position'][2], 0)
                 if job in (2,5):
-                    self.assertEqual(s['jump']['objects'][0]['index'], 22003)
+                    self.assertEqual(s['jump']['objects'][0]['index'], 22006)
                     self.assertLess(s['jump']['objects'][0]['velocity'][2], 0)
-                    self.assertEqual(s['attack']['objects'][0]['index'], 22001)
+                    self.assertEqual(s['attack']['objects'][0]['index'], 22004)
 
     def test_z(self):
         """逐职业检查请求、技能扣费、同层实际命中、HP、浮空、冷却及收招。"""
@@ -113,7 +113,7 @@ class JobActions(unittest.TestCase):
                 r.checkpoint('drawing')
                 r.tick(112)
                 r.checkpoint('before')
-                fire = 304 if job==2 else 272
+                fire = 256 if job==2 else 240
                 r.tick(fire-224)
                 r.checkpoint('spawn')
                 r.tick(320-fire)
@@ -135,7 +135,7 @@ class JobActions(unittest.TestCase):
                             event.update(screenshot=str(Path(folder)/(event['name']+'.png')),actor_only=True)
                     s=play(job,r,True)
                 self.assertTrue(s['drawing']['motion'].endswith('/attack1.ani'))
-                self.assertAlmostEqual(s['drawing']['speed'],99.7 if job == 2 else 109.7,places=3)
+                self.assertAlmostEqual(s['drawing']['speed'],106.4 if job == 2 else 117.0,places=3)
                 self.assertEqual(s['drawing']['objects'],[])
                 self.assertTrue(s['before']['motion'].endswith('/attack1shootup.ani'))
                 self.assertEqual(s['before']['objects'],[])
@@ -147,7 +147,7 @@ class JobActions(unittest.TestCase):
                 self.assertFalse(flash['mirrored'])
                 self.assertFalse(s['contact']['following'])
                 shot=s['shot']['objects'][0]
-                self.assertEqual(shot['index'],22001)
+                self.assertEqual(shot['index'],22004)
                 self.assertEqual(shot['hits'],[])
                 self.assertGreater(shot['velocity'][0],0)
                 hit=s['contact']['target']['object_hit']
@@ -165,7 +165,7 @@ class JobActions(unittest.TestCase):
                 self.assertEqual(flash['offset'],[-80,0,76] if job==2 else [-75,0,72])
                 down=s['down']['objects'][0]
                 self.assertNotEqual(down['id'],shot['id'])
-                self.assertEqual(down['index'],22002)
+                self.assertEqual(down['index'],22005)
                 self.assertLess(down['velocity'][0],0)
                 self.assertLess(down['velocity'][2],0)
 
@@ -184,23 +184,26 @@ class JobActions(unittest.TestCase):
                 r.tick(96)
                 for i in range(15):
                     tap(r,'KeyX')
-                    r.tick(80)
-                    r.checkpoint(f'air{i}')
+                    # 子类 1 的准备动作短于 80 毫秒，按同一步长保留中间姿态。
+                    for step in range(5):
+                        r.tick(16)
+                        r.checkpoint(f'air{i}-{step}')
                 states=play(job,r)
                 indices={s['attack_index'] for s in states.values() if s['state']==8}
                 self.assertEqual(indices,set(range(last+1)))
+                # 31300 的子类 1 在 gunnerdefaultguninfo.etc 中为 6 次平射、5 次跳射。
                 gunner=job in (2,5)
-                self.assertEqual(max(s['jump_attack_count'] for s in states.values()),4 if gunner else 1)
+                self.assertEqual(max(s['jump_attack_count'] for s in states.values()),5 if gunner else 1)
                 if gunner:
                     ids={o['id'] for k,s in states.items() if k.startswith('x') for o in s['objects']}
-                    self.assertEqual(len(ids),4)
+                    self.assertEqual(len(ids),6)
                     motions={s['motion'].split('/')[-1] for s in states.values()}
                     self.assertTrue({'attack2.ani','attack2shootup.ani','reload.ani',
                                      'jumpattack.ani','jumpattackready.ani','jumpattackend.ani'} <= motions)
                     shoot = {'jumpattackleft.ani','jumpattackright.ani'} if job==2 else {'jumpattackshoot.ani'}
                     self.assertTrue(shoot <= motions)
                     air={o['id'] for k,s in states.items() if k.startswith('air') for o in s['objects']}
-                    self.assertEqual(len(air),4)
+                    self.assertEqual(len(air),5)
                     self.assertFalse(ids & air)
 
     def test_turn_after_shooting(self):
@@ -208,11 +211,11 @@ class JobActions(unittest.TestCase):
         for job in (2,5):
             with self.subTest(job=job):
                 r=Replay()
-                # 平移双方以保持原来的 461 距离，目标不再隔着右墙。
+                # 31300 的普通弹飞行期较短，目标放在收招后仍能碰到的位置。
                 r.events.append(dict(type='place',position=[334,234,0]))
-                r.events.append(dict(type='place',target=True,position=[795,234,0]))
+                r.events.append(dict(type='place',target=True,position=[657,234,0]))
                 tap(r,'KeyX')
-                r.tick(720 if job == 2 else 688)
+                r.tick(592 if job == 2 else 576)
                 r.checkpoint('flying')
                 r.key('ArrowLeft')
                 r.tick(96)

@@ -89,7 +89,7 @@ fn main() -> Result<()> {
         for index in case.removed_new {
             next.destroy(new_ids[index])?;
         }
-        next.inherit_animations(&old);
+        next.inherit_animations(&old)?;
         let inherited = next.render(&mut assets, &mut font, &mut canvas)?.states;
         next.advance(case.after_ms);
         let after = next.render(&mut assets, &mut font, &mut canvas)?.states;

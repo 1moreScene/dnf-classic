@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "GM Tool",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\"gm_tool\":\"(http://[^\"\\s]+)\"",
+        "uriFormat": "%s"
+      },
+      "preLaunchTask": "GM Tool：构建",
+      "skipFiles": ["<node_internals>/**"]
+    }
+  ]
+}

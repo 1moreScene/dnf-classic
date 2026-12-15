@@ -102,7 +102,7 @@ class ChineseFontTests(unittest.TestCase):
         output=self.folder/'font-cache.png'
         runtime.call(executable,output)
         expected=[bytearray(bytes.fromhex('51434d')*640) for _ in range(480)]
-        for index,(alpha,bold) in enumerate([(0,False),(64,False),(128,False),(255,False),(128,True)]):
+        for index,(alpha,bold) in enumerate([(0,False),(64,False),(128,False),(255,False),(128,True),(255,True),(255,False),(255,True)]):
             for dx in range(2 if bold else 1):
                 self.draw_reference(expected,'国田目ABC 123',(30+dx,40+index*40),(211,151,77,alpha),outline=True)
         self.assertEqual(runtime.png(output)[2],[bytes(row) for row in expected])

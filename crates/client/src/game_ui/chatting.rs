@@ -133,9 +133,73 @@ impl CNRDChatting {
 
     /// 425CA0、4268B8 的本地组队提示直接入系统类别 22，不经类型 2 发言或零类型公告。
     pub(crate) fn party_notice(&mut self, text: String) {
+        self.system_notice(22, text);
+    }
+
+    /// 42C708..42C9B6 按总量之差显示经验，仅当余额上升才加入 SP 系统页。
+    pub(crate) fn progress_notice(
+        &mut self,
+        assets: &Assets,
+        old: &dnf_protocol::inventory::Progress,
+        new: &dnf_protocol::inventory::Progress,
+    ) -> Result<()> {
+        let strings = &assets.strings;
+        let gain = i64::from(new.experience) - i64::from(old.experience);
+        if gain > 0 {
+            let mut detail = String::new();
+            let parts = [
+                (0xa4c9, new.party_experience),
+                (0xa4ca, new.master_apprentice_experience),
+                (0xa4cb, new.reward_experience),
+            ];
+            let base = gain - parts.iter().map(|(_, n)| i64::from(*n)).sum::<i64>();
+            if base < gain {
+                // D1660C、D16600、D165FC 是客户端使用的三段格式串。
+                detail = format!("({}:{base}+", strings.getStr(0xa4c8)?);
+                for (key, points) in parts {
+                    if points > 0 {
+                        detail.push_str(&format!("{}:{points}", strings.getStr(key)?));
+                    }
+                }
+                detail.push(')');
+            }
+            self.system_notice(
+                17,
+                strings
+                    .getStr(0xa4c7)?
+                    .replacen("%d", &gain.to_string(), 1)
+                    .replacen("%s", &detail, 1),
+            );
+        } else if gain < 0 {
+            self.system_notice(
+                17,
+                strings
+                    .getStr(0x28b)?
+                    .replacen("%d", &(-gain).to_string(), 1),
+            );
+        }
+        if new.skill_points > old.skill_points {
+            self.system_notice(19, strings.getStr(0x28c)?.to_owned());
+        }
+        Ok(())
+    }
+
+    /// 944168..9441B1 本机和队友共用升级词条和类别 31。
+    pub(crate) fn level_notice(&mut self, assets: &Assets, name: &str, level: u8) -> Result<()> {
+        let text = assets
+            .strings
+            .getStr(0x1f6)?
+            .replacen("%s", name, 1)
+            .replacen("%d", &level.to_string(), 1);
+        self.system_notice(31, text);
+        Ok(())
+    }
+
+    /// 本地提示复用系统消息页的筛选和配色，不通过玩家发言协议发送。
+    fn system_notice(&mut self, kind: u8, text: String) {
         self.enqueue(
             Chat {
-                kind: 22,
+                kind,
                 actor_id: 0,
                 text,
             },

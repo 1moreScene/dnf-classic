@@ -89,7 +89,7 @@ class SkillInfo(unittest.TestCase):
         for k, x, y in [('brief',408,441), ('detail',408,441), ('upper',528,405)]:
             self.assertEqual(info[k]['rect'], native.rect(x,y,info[k]['rows']))
         self.assertEqual(texts(info['brief'])[:6], ['上挑 Lv 1[地下城]', 'Upper Slash',
-            '施放时间 : 瞬发', 'MP 6', '冷却时间 : 2秒', '操作指令 : Z'])
+            '施放时间 : 瞬发', 'MP 6', '冷却时间 : 2.1秒', '操作指令 : Z'])
         self.assertIn('按(F6)键， 查看详细说明', texts(info['brief']))
         self.assertIn('浮空力比率 : 100%', texts(info['detail']))
         self.assertIn('物理攻击力 : 100% + 9', texts(info['detail']))

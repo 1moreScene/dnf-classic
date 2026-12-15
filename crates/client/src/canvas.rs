@@ -1,4 +1,7 @@
 //! 窗口和离屏导出共享的软件像素合成，逻辑坐标独立于系统 DPI。
+mod blend;
+mod profile;
+mod retained;
 use crate::assets::Sprite;
 use anyhow::{Result, ensure};
 use std::{fs::OpenOptions, io::BufWriter, path::Path};
@@ -9,6 +12,14 @@ pub struct Canvas {
     pub pixels: Vec<u32>,
     clip: Option<[i32; 4]>,
     columns: Vec<usize>,
+    tile_rgb: Vec<u32>,
+    tile_pixels: Vec<[u8; 4]>,
+    sampled_pixels: Vec<[u8; 4]>,
+    profile: Option<profile::Profile>,
+    retained: Option<retained::Frame>,
+    recording: bool,
+    outline_clip: Option<[i32; 4]>,
+    pub(crate) frame_damage: [usize; 3],
 }
 
 /// 按字节独立饱和加法，避免红绿蓝之间进位，保持画布最高字节为零。
@@ -27,6 +38,296 @@ fn add_rgb(pixel: &mut u32, [r, g, b]: [u8; 3]) {
 mod tests {
     use super::{Canvas, Sprite, SpriteStyle};
 
+    /// 整数二倍取样用独立像素复制构造期望，覆盖半透明、加法、负比例和区域裁剪。
+    #[test]
+    fn scaled_rows_match_expanded_pixels() {
+        let sprite = Sprite {
+            width: 3,
+            height: 2,
+            trim: [0, 0],
+            canvas: [3, 2],
+            pixels: std::sync::Arc::new(vec![
+                [21, 91, 173, 255],
+                [193, 71, 24, 128],
+                [0, 97, 46, 0],
+                [93, 37, 121, 17],
+                [239, 204, 151, 241],
+                [79, 177, 33, 255],
+            ]),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        for mirror in [false, true] {
+            for alpha in [0, 17, 128, 255] {
+                for effect in [0, 2] {
+                    for clip in [None, Some([4, 3, 3, 2]), Some([5, 4, 1, 1])] {
+                        let mut actual = Canvas::new(13, 11).unwrap();
+                        let mut expected = Canvas::new(13, 11).unwrap();
+                        actual.clear(0x5173a9);
+                        expected.clear(0x5173a9);
+                        actual.clip(clip);
+                        expected.clip(clip);
+                        for sy in 0..2 {
+                            for sx in 0..3 {
+                                let mut color = sprite.pixels[sy * 3 + sx];
+                                color[3] =
+                                    ((u32::from(color[3]) * u32::from(alpha) + 127) / 255) as u8;
+                                for dy in 0..2 {
+                                    for dx in 0..2 {
+                                        let x = 3 + if mirror {
+                                            5 - (sx * 2 + dx) as i32
+                                        } else {
+                                            (sx * 2 + dx) as i32
+                                        };
+                                        let y = 2 + (sy * 2 + dy) as i32;
+                                        if clip.is_some_and(|[l, t, w, h]| {
+                                            x < l || y < t || x >= l + w || y >= t + h
+                                        }) {
+                                            continue;
+                                        }
+                                        if effect == 0 {
+                                            expected.blend(x, y, color);
+                                        } else {
+                                            super::add_rgb(
+                                                &mut expected.pixels[y as usize * 13 + x as usize],
+                                                [0, 1, 2].map(|i| {
+                                                    ((u32::from(color[i]) * u32::from(color[3])
+                                                        + 127)
+                                                        / 255)
+                                                        as u8
+                                                }),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        actual.sprite_styled(
+                            &sprite,
+                            [if mirror { 9 } else { 3 }, 2],
+                            SpriteStyle {
+                                scale: [if mirror { -2. } else { 2. }, 2.],
+                                rgba: [255, 255, 255, alpha],
+                                effect,
+                                ..Default::default()
+                            },
+                        );
+                        assert_eq!(
+                            actual.pixels, expected.pixels,
+                            "{mirror} {alpha} {effect} {clip:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// 纯色矩形和密集平铺必须与原逐点混合一致，包括完整 Alpha 范围、负坐标及外层裁剪。
+    #[test]
+    fn rectangles_and_tiles_match_scalar() {
+        for alpha in 0..=255 {
+            for clip in [None, Some([3, 2, 7, 6]), Some([-3, -2, 5, 6])] {
+                for rect in [
+                    [0, 0, 17, 15],
+                    [-5, 3, 12, 7],
+                    [4, -3, 9, 8],
+                    [10, 8, 20, 20],
+                    [3, 3, -1, 4],
+                ] {
+                    let mut expected = Canvas::new(17, 15).unwrap();
+                    let mut actual = Canvas::new(17, 15).unwrap();
+                    expected.clear(0x715bdf);
+                    actual.clear(0x715bdf);
+                    expected.clip(clip);
+                    actual.clip(clip);
+                    let color = [71, 230, 162, alpha];
+                    for yy in rect[1].max(0)..(rect[1] + rect[3]).min(15) {
+                        for xx in rect[0].max(0)..(rect[0] + rect[2]).min(17) {
+                            expected.blend(xx, yy, color);
+                        }
+                    }
+                    actual.rect(rect[0], rect[1], rect[2], rect[3], color);
+                    assert_eq!(
+                        actual.pixels, expected.pixels,
+                        "rect {alpha} {clip:?} {rect:?}"
+                    );
+                    if rect[2] <= 0 || rect[3] <= 0 {
+                        continue;
+                    }
+                    for (width, height, uniform) in [(1, 1, true), (12, 13, true), (3, 4, false)] {
+                        let sprite = Sprite {
+                            width,
+                            height,
+                            trim: [0, 0],
+                            canvas: [width as i32, height as i32],
+                            pixels: std::sync::Arc::new(
+                                (0..width * height)
+                                    .map(|i| {
+                                        if uniform {
+                                            color
+                                        } else {
+                                            [(i * 19) as u8, (i * 71) as u8, (i * 137) as u8, alpha]
+                                        }
+                                    })
+                                    .collect(),
+                            ),
+                            additive: Default::default(),
+                            raster: Default::default(),
+                        };
+                        expected.clip(None);
+                        expected.clear(0x715bdf);
+                        expected.clip(clip);
+                        actual.clip(None);
+                        actual.clear(0x715bdf);
+                        actual.clip(clip);
+                        let old = expected.intersect_clip(rect);
+                        let first_x = rect[0].max(0) - (rect[0].max(0) - rect[0]) % width as i32;
+                        let first_y = rect[1].max(0) - (rect[1].max(0) - rect[1]) % height as i32;
+                        for yy in (first_y..(rect[1] + rect[3]).min(15)).step_by(height) {
+                            for xx in (first_x..(rect[0] + rect[2]).min(17)).step_by(width) {
+                                for sy in 0..height {
+                                    for sx in 0..width {
+                                        expected.blend(
+                                            xx + sx as i32,
+                                            yy + sy as i32,
+                                            sprite.pixels[sy * width + sx],
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        expected.clip(old);
+                        actual.tile(&sprite, rect);
+                        assert_eq!(
+                            actual.pixels, expected.pixels,
+                            "tile {alpha} {width} {height} {clip:?} {rect:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// 独立逐点公式核对按行复制与加法路径，覆盖全部 Alpha、镜像、透明留边及裁剪。
+    #[test]
+    fn sprite_rows_match_scalar() {
+        let sprite = Sprite {
+            width: 19,
+            height: 9,
+            trim: [-3, 2],
+            canvas: [26, 15],
+            pixels: std::sync::Arc::new(
+                (0..171)
+                    .map(|i| {
+                        [
+                            (i * 83) as u8,
+                            (i * 41) as u8,
+                            (i * 173) as u8,
+                            [0, 0, 255, 255, 1, 16, 128, 254][i % 8],
+                        ]
+                    })
+                    .collect(),
+            ),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        for opacity in 0..=255 {
+            for effect in [0, 2] {
+                for mirror in [false, true] {
+                    for position in [
+                        [0, 0],
+                        [15, -4],
+                        [-6, 18],
+                        [31, 21],
+                        [i32::MIN, 0],
+                        [i32::MAX, 0],
+                    ] {
+                        for clip in [
+                            None,
+                            Some([4, 3, 15, 11]),
+                            Some([-4, -2, 8, 9]),
+                            Some([3, 3, 0, 0]),
+                        ] {
+                            let mut expected = Canvas::new(31, 23).unwrap();
+                            expected.clear(0xa364f1);
+                            expected.clip(clip);
+                            for sy in 0..sprite.height {
+                                for sx in 0..sprite.width {
+                                    let x = i64::from(position[0])
+                                        + if mirror {
+                                            -i64::from(sprite.trim[0]) - 1 - sx as i64
+                                        } else {
+                                            i64::from(sprite.trim[0]) + sx as i64
+                                        };
+                                    let y = i64::from(position[1])
+                                        + i64::from(sprite.trim[1])
+                                        + sy as i64;
+                                    if x < 0
+                                        || y < 0
+                                        || x >= 31
+                                        || y >= 23
+                                        || clip.is_some_and(|[l, t, w, h]| {
+                                            x < i64::from(l)
+                                                || y < i64::from(t)
+                                                || x >= i64::from(l) + i64::from(w)
+                                                || y >= i64::from(t) + i64::from(h)
+                                        })
+                                    {
+                                        continue;
+                                    }
+                                    let mut rgba = sprite.pixels[sy * sprite.width + sx];
+                                    rgba[3] = ((u32::from(rgba[3]) * u32::from(opacity) + 127)
+                                        / 255) as u8;
+                                    if effect == 0 {
+                                        expected.blend(x as i32, y as i32, rgba);
+                                    } else {
+                                        let dst =
+                                            &mut expected.pixels[y as usize * 31 + x as usize];
+                                        let old = *dst;
+                                        *dst = [16, 8, 0].into_iter().enumerate().fold(
+                                            0,
+                                            |rgb, (i, shift)| {
+                                                let source =
+                                                    (u32::from(rgba[i]) * u32::from(rgba[3]) + 127)
+                                                        / 255;
+                                                rgb | ((((old >> shift) & 255) + source).min(255)
+                                                    << shift)
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            let mut actual = Canvas::new(31, 23).unwrap();
+                            actual.clear(0xa364f1);
+                            actual.clip(clip);
+                            actual.sprite_styled(
+                                &sprite,
+                                position,
+                                SpriteStyle {
+                                    rgba: [255, 255, 255, opacity],
+                                    effect,
+                                    scale: [if mirror { -1. } else { 1. }, 1.],
+                                    ..Default::default()
+                                },
+                            );
+                            assert_eq!(
+                                actual.pixels, expected.pixels,
+                                "{opacity} {effect} {mirror} {position:?} {clip:?}"
+                            );
+                            if !mirror && effect == 0 && opacity == 255 {
+                                actual.clip(None);
+                                actual.clear(0xa364f1);
+                                actual.clip(clip);
+                                actual.sprite(&sprite, position[0], position[1]);
+                                assert_eq!(actual.pixels, expected.pixels);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// 逐次平移绘制与一次采样的八邻域合成必须完全一致，包含镜像、画布边缘、旋转和帧裁剪。
     #[test]
     fn armor_outline_pixels() {
@@ -41,6 +342,7 @@ mod tests {
                     .collect(),
             ),
             additive: Default::default(),
+            raster: Default::default(),
         };
         for (scale, rotation, flip) in [
             ([1., 1.], 0., 0),
@@ -148,7 +450,7 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpriteStyle {
     pub rgba: [u8; 4],
     pub effect: i16,
@@ -191,11 +493,78 @@ impl Canvas {
             pixels: vec![0; width * height],
             clip: None,
             columns: Vec::new(),
+            tile_rgb: Vec::new(),
+            tile_pixels: Vec::new(),
+            sampled_pixels: Vec::new(),
+            profile: profile::Profile::from_environment(),
+            retained: None,
+            recording: false,
+            outline_clip: None,
+            frame_damage: [0; 3],
         })
+    }
+
+    /// 实时窗口在完整帧边界收集绘制指令；游戏更新和命中登记不经过缓存。
+    pub(crate) fn begin_frame(&mut self) {
+        if std::env::var_os("DNF_DISABLE_DRAW_CACHE").is_none() {
+            self.retained
+                .get_or_insert_with(|| retained::Frame::new(self.width, self.height))
+                .begin();
+            self.recording = true;
+        }
+    }
+
+    /// 将变化区域按原指令顺序重新合成，相同指令覆盖的像素沿用上一帧。
+    pub(crate) fn finish_frame(&mut self) {
+        self.recording = false;
+        if let Some(mut retained) = self.retained.take() {
+            retained.finish(self);
+            self.retained = Some(retained);
+        }
+    }
+
+    /// Windows 提交器与像素合成共用同一组变化矩形，未启用缓存时必须提交完整画布。
+    #[cfg(windows)]
+    pub(crate) fn damage_regions(&self) -> Option<&[[i32; 4]]> {
+        self.retained.as_ref().map(|frame| frame.regions.as_slice())
+    }
+
+    /// 仅最外层绘制入口登记指令，回放时继续使用同一组逐像素算法。
+    fn record(&mut self, operation: retained::Operation) -> bool {
+        if !self.recording {
+            return false;
+        }
+        self.retained.as_mut().unwrap().push(operation, self.clip);
+        true
+    }
+
+    /// 只在显式诊断时取得计时起点，普通绘制不逐控件读取时钟。
+    pub(crate) fn profile_start(&self) -> Option<std::time::Instant> {
+        self.profile.as_ref().map(|_| std::time::Instant::now())
+    }
+
+    /// 将同名控件的所有帧耗时汇总，帮助区分图像合成与字体开销。
+    pub(crate) fn profile_control(&mut self, name: &str, start: Option<std::time::Instant>) {
+        if let Some(start) = start
+            && let Some(profile) = &mut self.profile
+        {
+            profile.record(name, start.elapsed());
+        }
+    }
+
+    /// 窗口退出后写出诊断，文件写入不计入逐帧时间。
+    pub(crate) fn finish_profile(&mut self) -> Result<()> {
+        if let Some(profile) = self.profile.take() {
+            profile.finish()?;
+        }
+        Ok(())
     }
 
     /// 使用固定背景清空当前帧。
     pub fn clear(&mut self, color: u32) {
+        if self.record(retained::Operation::Clear(color)) {
+            return;
+        }
         if self.clip.is_none() {
             self.pixels.fill(color & 0x00ff_ffff);
             return;
@@ -211,6 +580,9 @@ impl Canvas {
 
     /// 对画布范围内的像素执行直通 Alpha 混合，负坐标安全裁剪。
     pub fn blend(&mut self, x: i32, y: i32, rgba: [u8; 4]) {
+        if self.record(retained::Operation::Rect([x, y, 1, 1], rgba)) {
+            return;
+        }
         if self.clip.is_some_and(|[l, t, w, h]| {
             x < l || y < t || x >= l.saturating_add(w) || y >= t.saturating_add(h)
         }) {
@@ -310,6 +682,17 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) {
+        if self.recording
+            && self.record(retained::Operation::Sprite {
+                sprite: sprite.clone(),
+                position,
+                offset,
+                style,
+                outline: false,
+            })
+        {
+            return;
+        }
         self.draw_sprite::<false>(sprite, position, offset, style);
     }
 
@@ -322,6 +705,17 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) {
+        if self.recording
+            && self.record(retained::Operation::Sprite {
+                sprite: sprite.clone(),
+                position,
+                offset,
+                style,
+                outline: true,
+            })
+        {
+            return;
+        }
         self.draw_sprite::<true>(sprite, position, offset, style);
     }
 
@@ -334,6 +728,7 @@ impl Canvas {
         style: SpriteStyle,
     ) {
         if sprite.pixels.is_empty()
+            || style.rgba[3] == 0
             || style.scale.contains(&0.0)
             || !style.scale.iter().all(|v| v.is_finite())
             || !style.rotation.is_finite()
@@ -391,30 +786,37 @@ impl Canvas {
             )
         });
         let margin = if OUTLINE { 1. } else { 0. };
-        let left = corners
+        let mut left = corners
             .iter()
             .map(|p| p.0)
             .fold(f64::INFINITY, f64::min)
             .floor()
             .max(-margin) as i32;
-        let top = corners
+        let mut top = corners
             .iter()
             .map(|p| p.1)
             .fold(f64::INFINITY, f64::min)
             .floor()
             .max(-margin) as i32;
-        let right = corners
+        let mut right = corners
             .iter()
             .map(|p| p.0)
             .fold(f64::NEG_INFINITY, f64::max)
             .ceil()
             .min(self.width as f64 + margin) as i32;
-        let bottom = corners
+        let mut bottom = corners
             .iter()
             .map(|p| p.1)
             .fold(f64::NEG_INFINITY, f64::max)
             .ceil()
             .min(self.height as f64 + margin) as i32;
+        // 裁剪先限制取样范围，不能为每个变化区域再次遍历整张缩放图像。
+        if let Some([x, y, w, h]) = self.clip {
+            left = left.max(x);
+            top = top.max(y);
+            right = right.min(x.saturating_add(w));
+            bottom = bottom.min(y.saturating_add(h));
+        }
         // 无旋转缩放可分轴取样。一次生成横向列号，所有行共用，避免逐点求逆矩阵。
         if angle == 0. && !flip_x && !flip_y && left < right && top < bottom {
             self.columns.clear();
@@ -433,14 +835,23 @@ impl Canvas {
                     continue;
                 }
                 let row = py as usize * sprite.width;
-                if !OUTLINE && style.plain_additive() && self.clip.is_none() {
-                    let source = sprite.additive_pixels();
+                if !OUTLINE
+                    && matches!(style.effect, 0 | 2)
+                    && style.effect_rgb.is_none()
+                    && style.rgba[..3] == [255; 3]
+                {
+                    self.sampled_pixels.clear();
+                    self.sampled_pixels.extend(
+                        self.columns
+                            .iter()
+                            .map(|&column| sprite.pixels[row + column]),
+                    );
                     let dst = yy as usize * self.width + start as usize;
-                    for (pixel, &column) in self.pixels[dst..dst + self.columns.len()]
-                        .iter_mut()
-                        .zip(&self.columns)
-                    {
-                        add_rgb(pixel, source[row + column]);
+                    let output = &mut self.pixels[dst..dst + self.sampled_pixels.len()];
+                    if style.effect == 2 {
+                        blend::add_alpha_row(output, &self.sampled_pixels, style.rgba[3]);
+                    } else {
+                        blend::alpha_row(output, &self.sampled_pixels, style.rgba[3]);
                     }
                     continue;
                 }
@@ -508,7 +919,71 @@ impl Canvas {
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return;
         }
-        if !OUTLINE && style.plain_additive() {
+        if !OUTLINE && style.rgba[..3] == [255; 3] && style.effect == 0 {
+            let raster = sprite.raster();
+            let left = (bounds[0] - x) as usize;
+            let right = (bounds[2] - x) as usize;
+            let (first, last) = if mirror {
+                (sprite.width - right, sprite.width - left)
+            } else {
+                (left, right)
+            };
+            for yy in bounds[1]..bounds[3] {
+                let sy = (yy - y) as usize;
+                let source = sy * sprite.width;
+                let target = yy as usize * self.width + bounds[0] as usize;
+                let spans = &raster.spans[raster.rows[sy].clone()];
+                // 密集短段的逐段分派和行尾开销高于一次向量混合；稀疏图像仍按原区段复制。
+                if !mirror && spans.len() >= 4 && spans.len() * 8 >= last - first {
+                    blend::alpha_row(
+                        &mut self.pixels[target..target + last - first],
+                        &sprite.pixels[source + first..source + last],
+                        style.rgba[3],
+                    );
+                    continue;
+                }
+                for span in spans {
+                    let start = span.start.max(first);
+                    let end = span.end.min(last);
+                    if start >= end {
+                        continue;
+                    }
+                    let dst = target + if mirror { last - end } else { start - first };
+                    let output = &mut self.pixels[dst..dst + end - start];
+                    if let Some(mut color) = span.uniform {
+                        color[3] =
+                            ((u32::from(color[3]) * u32::from(style.rgba[3]) + 127) / 255) as u8;
+                        blend::solid_row(output, color);
+                        continue;
+                    }
+                    if span.opaque && style.rgba[3] == 255 {
+                        let input = &raster.rgb[source + start..source + end];
+                        if mirror {
+                            for (pixel, &rgb) in output.iter_mut().zip(input.iter().rev()) {
+                                *pixel = rgb;
+                            }
+                        } else {
+                            output.copy_from_slice(input);
+                        }
+                    } else {
+                        let input = &sprite.pixels[source + start..source + end];
+                        if mirror {
+                            for (pixel, &rgba) in output.iter_mut().zip(input.iter().rev()) {
+                                let mut source = rgba;
+                                source[3] = ((u32::from(source[3]) * u32::from(style.rgba[3])
+                                    + 127)
+                                    / 255) as u8;
+                                Self::blend_pixel(pixel, source);
+                            }
+                        } else {
+                            blend::alpha_row(output, input, style.rgba[3]);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if !OUTLINE && style.plain_additive() && !blend::wide_supported() {
             let colors = sprite.additive_pixels();
             let len = (bounds[2] - bounds[0]) as usize;
             let start = if mirror {
@@ -529,6 +1004,32 @@ impl Canvas {
                     for (pixel, &rgb) in output.iter_mut().zip(input) {
                         add_rgb(pixel, rgb);
                     }
+                }
+            }
+            return;
+        }
+        if !OUTLINE
+            && style.effect == 2
+            && style.effect_rgb.is_none()
+            && style.rgba[..3] == [255; 3]
+        {
+            let len = (bounds[2] - bounds[0]) as usize;
+            let start = if mirror {
+                sprite.width - (bounds[2] - x) as usize
+            } else {
+                (bounds[0] - x) as usize
+            };
+            for yy in bounds[1]..bounds[3] {
+                let src = (yy - y) as usize * sprite.width + start;
+                let dst = yy as usize * self.width + bounds[0] as usize;
+                let input = &sprite.pixels[src..src + len];
+                let output = &mut self.pixels[dst..dst + len];
+                if mirror {
+                    for (pixel, &rgba) in output.iter_mut().zip(input.iter().rev()) {
+                        blend::add_alpha(pixel, rgba, style.rgba[3]);
+                    }
+                } else {
+                    blend::add_alpha_row(output, input, style.rgba[3]);
                 }
             }
             return;
@@ -601,7 +1102,14 @@ impl Canvas {
             return;
         }
         // 画布内部的八邻域无需逐点裁剪。帧裁剪随描边一起平移，故在源中心检查一次。
-        if x > 0 && y > 0 && x + 1 < self.width as i32 && y + 1 < self.height as i32 {
+        if x > 0
+            && y > 0
+            && x + 1 < self.width as i32
+            && y + 1 < self.height as i32
+            && self
+                .outline_clip
+                .is_none_or(|[l, t, w, h]| x > l && y > t && x + 1 < l + w && y + 1 < t + h)
+        {
             let mid = y as usize * self.width + x as usize;
             for row in [mid - self.width, mid + self.width] {
                 let dst = &mut self.pixels[row - 1..=row + 1];
@@ -619,6 +1127,12 @@ impl Canvas {
                 if xx == x && yy == y {
                     continue;
                 }
+                if self
+                    .outline_clip
+                    .is_some_and(|[l, t, w, h]| xx < l || yy < t || xx >= l + w || yy >= t + h)
+                {
+                    continue;
+                }
                 add_rgb(&mut self.pixels[row + xx as usize], rgb);
             }
         }
@@ -626,11 +1140,62 @@ impl Canvas {
 
     /// 把一帧图像平铺到指定矩形，支持原控件中一像素宽的边框和背景条。
     pub fn tile(&mut self, sprite: &Sprite, rect: [i32; 4]) {
+        if self.recording && self.record(retained::Operation::Tile(sprite.clone(), rect)) {
+            return;
+        }
         let [x, y, w, h] = rect;
         if w <= 0 || h <= 0 || sprite.canvas[0] <= 0 || sprite.canvas[1] <= 0 {
             return;
         }
         let old = self.intersect_clip(rect);
+        // 无裁剪留白的 IMG 可先展开一个重复周期，再按整行复制或 Alpha 混合。
+        if sprite.trim == [0, 0]
+            && sprite.canvas == [sprite.width as i32, sprite.height as i32]
+            && !sprite.pixels.is_empty()
+        {
+            let [l, t, cw, ch] = self.clip.expect("tile clip");
+            let left = l.max(0) as usize;
+            let top = t.max(0) as usize;
+            let right = l.saturating_add(cw).max(0).min(self.width as i32) as usize;
+            let bottom = t.saturating_add(ch).max(0).min(self.height as i32) as usize;
+            if left < right && top < bottom {
+                let width = right - left;
+                let rows = sprite.height.min(bottom - top);
+                let first_x = ((left as i64 - i64::from(x)) % sprite.width as i64) as usize;
+                let first_y = ((top as i64 - i64::from(y)) % sprite.height as i64) as usize;
+                let raster = sprite.raster();
+                if let Some(color) = raster.uniform {
+                    self.rect(x, y, w, h, color);
+                    self.clip(old);
+                    return;
+                }
+                self.tile_rgb.clear();
+                self.tile_pixels.clear();
+                for row in 0..rows {
+                    let start = ((first_y + row) % sprite.height) * sprite.width;
+                    for column in 0..width {
+                        let source = start + (first_x + column) % sprite.width;
+                        if raster.opaque {
+                            self.tile_rgb.push(raster.rgb[source]);
+                        } else {
+                            self.tile_pixels.push(sprite.pixels[source]);
+                        }
+                    }
+                }
+                for row in 0..bottom - top {
+                    let start = (row % rows) * width;
+                    let dst = (top + row) * self.width + left;
+                    let output = &mut self.pixels[dst..dst + width];
+                    if raster.opaque {
+                        output.copy_from_slice(&self.tile_rgb[start..start + width]);
+                    } else {
+                        blend::alpha_row(output, &self.tile_pixels[start..start + width], 255);
+                    }
+                }
+            }
+            self.clip(old);
+            return;
+        }
         let first_x = x.max(0) - x.max(0).saturating_sub(x) % sprite.canvas[0];
         let first_y = y.max(0) - y.max(0).saturating_sub(y) % sprite.canvas[1];
         for yy in (first_y..y.saturating_add(h).min(self.height as i32))
@@ -647,29 +1212,40 @@ impl Canvas {
 
     /// 绘制矩形，边界被裁剪后再迭代，避免越界坐标造成巨量循环。
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: [u8; 4]) {
-        for yy in y.max(0)..y.saturating_add(h).min(self.height as i32) {
-            for xx in x.max(0)..x.saturating_add(w).min(self.width as i32) {
-                self.blend(xx, yy, color);
-            }
+        if self.record(retained::Operation::Rect([x, y, w, h], color)) {
+            return;
+        }
+        if color[3] == 0 {
+            return;
+        }
+        let mut bounds = [
+            x.max(0),
+            y.max(0),
+            x.saturating_add(w).min(self.width as i32),
+            y.saturating_add(h).min(self.height as i32),
+        ];
+        if let Some([l, t, cw, ch]) = self.clip {
+            bounds = [
+                bounds[0].max(l),
+                bounds[1].max(t),
+                bounds[2].min(l.saturating_add(cw)),
+                bounds[3].min(t.saturating_add(ch)),
+            ];
+        }
+        if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
+            return;
+        }
+        let width = (bounds[2] - bounds[0]) as usize;
+        for yy in bounds[1]..bounds[3] {
+            let start = yy as usize * self.width + bounds[0] as usize;
+            let output = &mut self.pixels[start..start + width];
+            blend::solid_row(output, color);
         }
     }
 
     /// 按 IMG 裁剪位置合成图片，空帧不访问正文。
     pub fn sprite(&mut self, sprite: &Sprite, x: i32, y: i32) {
-        for (i, pixel) in sprite
-            .pixels
-            .iter()
-            .take(sprite.width * sprite.height)
-            .enumerate()
-        {
-            self.blend(
-                x.saturating_add(sprite.trim[0])
-                    .saturating_add((i % sprite.width) as i32),
-                y.saturating_add(sprite.trim[1])
-                    .saturating_add((i / sprite.width) as i32),
-                *pixel,
-            );
-        }
+        self.sprite_styled(sprite, [x, y], SpriteStyle::default());
     }
 
     /// 计算物理像素视口：放大只取整数倍，居中留边；小于原图时才缩小。

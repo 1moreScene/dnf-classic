@@ -6,4 +6,7 @@
 /runtime/
 __pycache__/
 *.pyc
+/gm-tool/node_modules/
+/gm-tool/dist/
+/gm-tool/*.tsbuildinfo
 dnf-client/

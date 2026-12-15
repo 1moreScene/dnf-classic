@@ -6,6 +6,9 @@
     "map_path": "map/elvengard/gate.map"
   },
   "images": [
+    "sprite/common/commoneffect/blast1.img",
+    "sprite/common/commoneffect/blast2.img",
+    "sprite/common/commoneffect/levelup.img",
     "sprite/common/etc/movedestinationmark.img",
     "sprite/interface/base.img",
     "sprite/map/gateback.img",
@@ -85,6 +88,21 @@
       "path": "common/etc/animation/movedestinationmark.ani",
       "sha256": "5ea4d8337ae67a89ac74cc7d7751890740a7e0ffe89db28a0be2cb632a81941c",
       "bytes": 221
+    },
+    {
+      "path": "common/commoneffect/animation/levelup.ani",
+      "sha256": "0522b32442416544d9c8765a45e2c124c3b7e20fbcac7db009d221e08b6f7dd7",
+      "bytes": 265
+    },
+    {
+      "path": "common/commoneffect/animation/blast1.ani",
+      "sha256": "01397bfefa3dc4b68f42e3712a2f1fbec90d69a074d23230234e17e1ecb96937",
+      "bytes": 433
+    },
+    {
+      "path": "common/commoneffect/animation/blast2.ani",
+      "sha256": "c7b99b4544780b6590badf370e9957ca28efa2f5f5b0b8d7ae91ed437ea0a531",
+      "bytes": 355
     }
   ],
   "packages": [
@@ -173,6 +191,35 @@
           "offset": 316,
           "bytes": 4051,
           "sha256": "de7a2854f83cf684b6572a7f66ca3b9203efddd47c5433dd5c80dadffb7d054a"
+        }
+      ]
+    },
+    {
+      "source": "ImagePacks2/sprite_common_commoneffect.NPK",
+      "output": "ImagePacks2/town_level_up_sprite_common_commoneffect.npk",
+      "source_sha256": "d76cc029833b91c45636770f9eb3fef4cd61f6ad8fc4431192549afd6225a977",
+      "sha256": "4abc0130d5a2561511941d97c390d9ca68f1a82bba5319e75c4d5a1b2c1bd9db",
+      "entries": [
+        {
+          "index": 0,
+          "path": "sprite/common/commoneffect/blast1.img",
+          "offset": 844,
+          "bytes": 446868,
+          "sha256": "6ccb6c9e42defe5bb3abdf1868e388ea568872a67904f19276732c576ef67012"
+        },
+        {
+          "index": 1,
+          "path": "sprite/common/commoneffect/blast2.img",
+          "offset": 447712,
+          "bytes": 263221,
+          "sha256": "5c5b8d73836fdc23d47d47f7a7acf14513a50099607183690b0defaec2a9f99a"
+        },
+        {
+          "index": 2,
+          "path": "sprite/common/commoneffect/levelup.img",
+          "offset": 710933,
+          "bytes": 66077,
+          "sha256": "ecf9531abe98bda30e1dba3d3f3e99fd63cd0cb328edfd0c6329ab8ec1639279"
         }
       ]
     }

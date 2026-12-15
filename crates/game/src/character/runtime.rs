@@ -307,22 +307,19 @@ impl CharacterRuntime {
         self.level = self.attributes.level;
         self.refresh_base_attributes()
     }
-    /// 等级/转职资料变动后重算公共基础属性；不修改技能等级、装备或当前 HP/MP 比例。
-    pub fn recalculate_attributes(
-        &mut self,
+    /// 按当前职业生成成长记录，留给调用者合并装备后一次性刷新，避免裸装上限短暂钳制 HP。
+    pub fn growth_attributes(
+        &self,
         archive: &Archive,
         level: i8,
         grow_type: u8,
-    ) -> Result<()> {
-        let attributes = super::attributes::CharacterAttributes::load_level(
+    ) -> Result<super::attributes::CharacterAttributes> {
+        super::attributes::CharacterAttributes::load_level(
             archive,
             &self.character_path,
             level,
             grow_type,
-        )?;
-        self.attributes = attributes;
-        self.level = level;
-        self.refresh_base_attributes()
+        )
     }
     /// 返回同一物理实例的整数世界坐标，绘制与地图通行使用相同舍入。
     pub fn position(&self) -> [i32; 3] {
@@ -339,19 +336,24 @@ impl CharacterRuntime {
         if request.state == CharacterState::Dead {
             return self.enter_death(request);
         }
-        if matches!(
+        let result = if matches!(
             request.state,
             CharacterState::Knockback | CharacterState::Damage
         ) {
-            return self.enter_damage(request);
+            self.enter_damage(request)
+        } else {
+            self.character.enter_action(
+                &mut self.action,
+                request,
+                &mut self.movement,
+                &mut self.physics,
+                &mut self.resources,
+            )
+        };
+        if std::mem::take(&mut self.resources.temporary_levels_cleared) {
+            self.skills.clear_temporary_levels();
         }
-        self.character.enter_action(
-            &mut self.action,
-            request,
-            &mut self.movement,
-            &mut self.physics,
-            &mut self.resources,
-        )
+        result
     }
     /// 详情给出完整等级表，不带槽号。保留原槽、冷却和指令状态，等 SKILL_INFO 确认新绑定。
     pub fn install_skill_levels(
@@ -396,7 +398,7 @@ impl CharacterRuntime {
             .skills
             .iter()
             .filter_map(|(&index, skill)| {
-                (skill.level == 0
+                (skill.levels().learned_level == 0
                     && level(&index) > 0
                     && !self.inactive_commands.contains_key(&index))
                 .then_some(index)
@@ -422,7 +424,7 @@ impl CharacterRuntime {
         }
         for (&index, skill) in &mut self.skills.skills {
             let next = level(&index);
-            if skill.level > 0 && next == 0 {
+            if skill.levels().learned_level > 0 && next == 0 {
                 skill.set_enabled_for_state(false, &mut self.checker)?;
                 for &handle in &skill.command_bindings.commands {
                     self.checker.commands[handle].state = 0;
@@ -433,7 +435,7 @@ impl CharacterRuntime {
                 if self.skill_input.pending_skill == Some(index) {
                     self.skill_input.pending_skill = None;
                 }
-            } else if skill.level == 0 && next > 0 {
+            } else if skill.levels().learned_level == 0 && next > 0 {
                 skill.command_bindings = self
                     .inactive_commands
                     .remove(&index)
@@ -443,7 +445,7 @@ impl CharacterRuntime {
                 skill.enabled_for_state = false;
                 skill.sync_command_state(&mut self.checker)?;
             }
-            skill.level = next;
+            skill.set_learned_level(next);
         }
         self.skill_input.entries = entries;
         Ok(())

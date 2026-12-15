@@ -14,7 +14,7 @@ class Reference:
         """读取实际按需素材包，保存原始像素记录与完整 PVF。"""
         self.images={}
         key=filename_key(ROOT/'raw-exe/DNF.exe')
-        for name in ['ui-resources.json','character-resources.json','appearance-resources.json','character-dialog-resources.json','character-effects-resources.json']:
+        for name in ['ui-resources.json','character-resources.json','appearance-resources.json','default-weapon-resources.json','character-dialog-resources.json','character-effects-resources.json']:
             manifest=json.loads((ROOT/'dnf-client'/name).read_text(encoding='utf-8'))
             for package in manifest['packages']:
                 path=ROOT/'dnf-client'/package['output']
@@ -95,7 +95,7 @@ class Reference:
         offset=frame['image_position']
         self.sprite(image,frame['image_frame'],(position[0]+offset[0],position[1]+offset[1]),effect,alpha)
 
-    def selection(self,elapsed=0,actor=False):
+    def selection(self,elapsed=0,actor=False,*,equipment=None):
         """组合选择页背景、光束、公共动画、面板和光圈；可添加完整鬼剑士。"""
         self.canvas=bytearray(640*480*3)
         path='interface/newselectcharacter.img'
@@ -112,15 +112,15 @@ class Reference:
             self.sprite(path,11 if actor and index==0 else 12,(59+129*(index%4),162+184*(index//4)),2)
         if actor:
             self.sprite(path,3,(56,53),2)
-            self.swordman(elapsed)
+            self.swordman(elapsed,equipment=equipment)
         return self.canvas
 
-    def swordman(self,elapsed,position=(118,185)):
+    def swordman(self,elapsed,position=(118,185),*,equipment=None):
         """从完整装备清单和 LAY 独立发现默认装备动作，按有符号优先级排列。"""
         listing=self.pvf.read('equipment/equipment.lst').decode('utf-8-sig')
         paths={int(n):p.lower() for n,p in re.findall(r'(\d+)\s+`([^`]+)`',listing)}
         layers=[(0,'character/swordman/animation/rest.ani',(0,0))]
-        for number in [39400,40600,41000,41800,27000]:
+        for number in ([39400,40600,41000,41800,27900] if equipment is None else equipment):
             path='equipment/'+paths[number]
             text=self.pvf.read(path).decode('cp949')
             variation=tuple(map(int,re.search(r'\[variation\]\s+(\d+)\s+(\d+)',text).groups()))

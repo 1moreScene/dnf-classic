@@ -10,6 +10,11 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+#[cfg(windows)]
+type PackageArchive = Archive<fs::File>;
+#[cfg(not(windows))]
+type PackageArchive = Archive<std::io::Cursor<Vec<u8>>>;
+
 #[derive(Clone)]
 pub struct Sprite {
     pub width: usize,
@@ -18,8 +23,127 @@ pub struct Sprite {
     pub trim: [i32; 2],
     pub pixels: Arc<Vec<[u8; 4]>>,
     pub(crate) additive: Arc<OnceLock<Vec<[u8; 3]>>>,
+    pub(crate) raster: Arc<OnceLock<SpriteRaster>>,
 }
+
+pub(crate) struct SpriteSpan {
+    pub start: usize,
+    pub end: usize,
+    pub opaque: bool,
+    pub uniform: Option<[u8; 4]>,
+}
+
+pub(crate) struct SpriteRaster {
+    pub rgb: Vec<u32>,
+    pub rows: Vec<std::ops::Range<usize>>,
+    pub spans: Vec<SpriteSpan>,
+    pub opaque: bool,
+    pub uniform: Option<[u8; 4]>,
+    nonopaque: Vec<u64>,
+}
+
 impl Sprite {
+    /// 统计已实际分配的解码和加速缓冲，供通用资源缓存按字节预算回收。
+    fn cached_bytes(&self) -> usize {
+        self.pixels.capacity() * 4
+            + self.additive.get().map_or(0, |v| v.capacity() * 3)
+            + self.raster.get().map_or(0, |r| {
+                r.rgb.capacity() * 4
+                    + r.nonopaque.capacity() * 8
+                    + r.rows.capacity() * std::mem::size_of::<std::ops::Range<usize>>()
+                    + r.spans.capacity() * std::mem::size_of::<SpriteSpan>()
+            })
+    }
+    /// IMG 解码后按行缓存非透明区段和窗口 RGB 排列；完全不透明区段可直接复制。
+    pub(crate) fn raster(&self) -> &SpriteRaster {
+        self.raster.get_or_init(|| {
+            let opaque = self.pixels.iter().all(|p| p[3] == 255);
+            let mut raster = SpriteRaster {
+                rgb: self
+                    .pixels
+                    .iter()
+                    .map(|p| (u32::from(p[0]) << 16) | (u32::from(p[1]) << 8) | u32::from(p[2]))
+                    .collect(),
+                rows: Vec::with_capacity(self.height),
+                spans: Vec::new(),
+                opaque,
+                nonopaque: if opaque {
+                    Vec::new()
+                } else {
+                    self.pixels
+                        .chunks_exact(self.width)
+                        .flat_map(|row| {
+                            row.chunks(64).map(|chunk| {
+                                chunk
+                                    .iter()
+                                    .enumerate()
+                                    .fold(0, |bits, (i, p)| bits | (u64::from(p[3] != 255) << i))
+                            })
+                        })
+                        .collect()
+                },
+                uniform: self
+                    .pixels
+                    .first()
+                    .copied()
+                    .filter(|p| self.pixels.iter().all(|v| v == p)),
+            };
+            for row in self.pixels.chunks_exact(self.width) {
+                let first = raster.spans.len();
+                let mut start = 0;
+                while start < row.len() {
+                    if row[start][3] == 0 {
+                        start += 1;
+                        continue;
+                    }
+                    let opaque = row[start][3] == 255;
+                    let mut end = start + 1;
+                    while end < row.len() && row[end][3] != 0 && (row[end][3] == 255) == opaque {
+                        end += 1;
+                    }
+                    let uniform = Some(row[start])
+                        .filter(|color| row[start..end].iter().all(|pixel| pixel == color));
+                    raster.spans.push(SpriteSpan {
+                        start,
+                        end,
+                        opaque,
+                        uniform,
+                    });
+                    start = end;
+                }
+                raster.rows.push(first..raster.spans.len());
+            }
+            raster
+        })
+    }
+
+    /// 每个源像素只存一位非不透明标志，区域遮挡查询不再反复遍历字形或背景的所有区段。
+    pub(crate) fn opaque_region(&self, [left, top, width, height]: [usize; 4]) -> bool {
+        let raster = self.raster();
+        if raster.opaque || width == 0 || height == 0 {
+            return true;
+        }
+        debug_assert!(left + width <= self.width && top + height <= self.height);
+        let pitch = self.width.div_ceil(64);
+        let first = left / 64;
+        let last = (left + width - 1) / 64;
+        let head = u64::MAX << (left % 64);
+        let tail = u64::MAX >> (63 - (left + width - 1) % 64);
+        for y in top..top + height {
+            let row = &raster.nonopaque[y * pitch..(y + 1) * pitch];
+            if first == last {
+                if row[first] & head & tail != 0 {
+                    return false;
+                }
+            } else if row[first] & head != 0
+                || row[last] & tail != 0
+                || row[first + 1..last].iter().any(|&word| word != 0)
+            {
+                return false;
+            }
+        }
+        true
+    }
     /// 未调色的 LINEARDODGE 重复使用同一张 IMG 时，仅首次合成计算源颜色乘 Alpha。
     pub(crate) fn additive_pixels(&self) -> &[[u8; 3]] {
         self.additive.get_or_init(|| {
@@ -35,16 +159,44 @@ pub struct Assets {
     pub(crate) root: PathBuf,
     font_profile: Value,
     dialog_fonts: Option<crate::font::DialogFonts>,
-    images: BTreeMap<String, Vec<u8>>,
-    sprites: BTreeMap<(String, usize), Sprite>,
+    images: BTreeMap<String, CachedImage>,
+    image_sources: BTreeMap<String, ImageLocation>,
+    packages: BTreeMap<PathBuf, PackageArchive>,
+    sprites: BTreeMap<(String, usize), CachedSprite>,
+    sprite_frame: u64,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
-    equipment_index: Option<BTreeMap<u32, String>>,
+    pub(crate) price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
+    pub(crate) item_variation: std::cell::OnceCell<dnf_game::item::StatRandomVariation>,
+    equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
+    pub(crate) missing_item_icons: std::collections::BTreeSet<u32>,
+    pub(crate) item_icon_decorations: BTreeMap<u32, crate::game_ui::item_info::IconDecoration>,
+    avatar_missing: std::collections::BTreeSet<String>,
+    avatar_images: Option<BTreeMap<String, (PathBuf, String)>>,
+    // 正文淘汰不忘记已占用的虚拟路径，跨清单重名仍按原规则拒绝。
+    loaded_avatar_images: std::collections::BTreeSet<String>,
     localized_tables: std::cell::RefCell<BTreeMap<u32, BTreeMap<String, String>>>,
     mounted_manifests: BTreeMap<String, [u8; 32]>,
     pub pvf: dnf_pvf::Archive,
+    pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
     pub strings: crate::strings::CStringManager,
+}
+
+struct CachedSprite {
+    sprite: Sprite,
+    used_frame: u64,
+}
+
+struct CachedImage {
+    raw: Vec<u8>,
+    used_frame: u64,
+}
+
+struct ImageLocation {
+    package: PathBuf,
+    entry: usize,
+    sha256: [u8; 32],
 }
 
 /// 只折叠素材虚拟路径的 ASCII 大小写和斜杠。
@@ -71,17 +223,172 @@ fn local_path(root: &Path, path: &str) -> Result<PathBuf> {
 pub(crate) fn checked(root: &Path, record: &Value, field: &str) -> Result<Vec<u8>> {
     let name = record[field].as_str().context("manifest path missing")?;
     let raw = fs::read(local_path(root, name)?).with_context(|| name.to_owned())?;
-    let expected = record["sha256"]
-        .as_str()
-        .context("manifest SHA256 missing")?;
+    verify_hash(&raw, record, name)?;
+    Ok(raw)
+}
+
+/// 字体和压缩音乐共用受写入保护的文件映射，校验规则与内存读取一致。
+pub(crate) fn checked_file(root: &Path, record: &Value, field: &str) -> Result<dnf_pvf::FileBytes> {
+    let name = record[field].as_str().context("manifest path missing")?;
+    let raw = dnf_pvf::FileBytes::open(local_path(root, name)?)?;
+    // 摘要验证仍覆盖完整文件；通过同一锁定句柄顺序读取，映射只在实际使用字形或音乐时触页。
+    let mut hash = Sha256::new();
+    for start in (0..raw.len()).step_by(64 * 1024) {
+        hash.update(raw.read_range(start..(start + 64 * 1024).min(raw.len()))?);
+    }
     ensure!(
-        format!("{:x}", Sha256::digest(&raw)) == expected,
+        format!("{:x}", hash.finalize())
+            == record["sha256"]
+                .as_str()
+                .context("manifest SHA256 missing")?,
         "asset SHA256 mismatch: {name}"
     );
     Ok(raw)
 }
 
+/// 不同存储共用清单摘要比较，任何正文变化都明确失败。
+fn verify_hash(raw: &[u8], record: &Value, name: &str) -> Result<()> {
+    let expected = record["sha256"]
+        .as_str()
+        .context("manifest SHA256 missing")?;
+    ensure!(
+        format!("{:x}", Sha256::digest(raw)) == expected,
+        "asset SHA256 mismatch: {name}"
+    );
+    Ok(())
+}
+
+/// 完整流式校验 NPK 后只保留文件、目录和条目摘要，不常驻包内全部压缩正文。
+fn package_images(
+    root: &Path,
+    record: &Value,
+) -> Result<(PathBuf, PackageArchive, BTreeMap<String, ImageLocation>)> {
+    let name = record["output"]
+        .as_str()
+        .context("manifest NPK path missing")?;
+    let path = local_path(root, name)?;
+    #[cfg(windows)]
+    let mut archive = {
+        use std::io::{Read, Seek, SeekFrom};
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        options.share_mode(1);
+        let mut file = options.open(&path)?;
+        let mut hash = Sha256::new();
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            let size = file.read(&mut buffer)?;
+            if size == 0 {
+                break;
+            }
+            hash.update(&buffer[..size]);
+        }
+        ensure!(
+            format!("{:x}", hash.finalize())
+                == record["sha256"]
+                    .as_str()
+                    .context("manifest SHA256 missing")?,
+            "asset SHA256 mismatch: {name}"
+        );
+        file.seek(SeekFrom::Start(0))?;
+        Archive::new(file, &dnf_npk::FILENAME_KEY, Default::default())?
+    };
+    // 无强制共享锁的平台继续使用完整验证后的独立快照，避免校验与延迟读取之间被外部改写。
+    #[cfg(not(windows))]
+    let mut archive = Archive::new(
+        std::io::Cursor::new(checked(root, record, "output")?),
+        &dnf_npk::FILENAME_KEY,
+        Default::default(),
+    )?;
+    let entries: Vec<_> = archive
+        .entries()
+        .iter()
+        .map(|e| (e.index, normalize(&e.path)))
+        .collect();
+    let mut images = BTreeMap::new();
+    for (entry, name) in entries {
+        let raw = archive.read_entry(entry)?;
+        ensure!(
+            images
+                .insert(
+                    name.clone(),
+                    ImageLocation {
+                        package: path.clone(),
+                        entry,
+                        sha256: Sha256::digest(&raw).into()
+                    }
+                )
+                .is_none(),
+            "ambiguous mounted IMG {name}"
+        );
+    }
+    Ok((path, archive, images))
+}
+
 impl Assets {
+    /// 仅供诊断输出实际缓冲区容量及条目数，不把估算容器开销混入进程内存指标。
+    pub fn cache_memory(&self) -> Value {
+        let tables = self.localized_tables.borrow();
+        serde_json::json!({"img_bytes":self.images.values().map(|v|v.raw.capacity()).sum::<usize>(),
+            "img_count":self.images.len(),"decoded_sprite_bytes":self.sprites.values().map(|v|v.sprite.cached_bytes()).sum::<usize>(),
+            "decoded_sprite_count":self.sprites.len(),"localized_table_count":tables.len(),
+            "localized_string_count":tables.values().map(|v|v.len()).sum::<usize>(),
+            "localized_string_bytes":tables.values().flat_map(|v|v.iter()).map(|(k,v)|k.capacity()+v.capacity()).sum::<usize>(),
+            "game_animation_count":self.game_animations.len(),"ui_animation_count":self.animations.len()})
+    }
+    /// 在公共窗口帧边界标记本帧真正使用的贴图，不依赖场景名称或职业特判。
+    pub(crate) fn begin_frame(&mut self) {
+        self.sprite_frame = self.sprite_frame.wrapping_add(1);
+        if let Some(fonts) = &mut self.dialog_fonts {
+            fonts.title.begin_frame();
+            fonts.body.begin_frame();
+        }
+    }
+
+    /// 解码缓存采用 16 MiB 软预算；当前帧仍可超预算，旧场景和旧动画帧按最近使用顺序释放。
+    pub(crate) fn finish_frame(&mut self) {
+        if !self.sprite_frame.is_multiple_of(64) {
+            return;
+        }
+        const BUDGET: usize = 16 * 1024 * 1024;
+        let mut bytes: usize = self.sprites.values().map(|v| v.sprite.cached_bytes()).sum();
+        let mut old: Vec<_> = self
+            .sprites
+            .iter()
+            .filter(|(_, v)| v.used_frame != self.sprite_frame)
+            .map(|(k, v)| (v.used_frame, k.clone()))
+            .collect();
+        old.sort_unstable();
+        for (_, key) in old {
+            if bytes <= BUDGET {
+                break;
+            }
+            if let Some(entry) = self.sprites.remove(&key) {
+                bytes = bytes.saturating_sub(entry.sprite.cached_bytes());
+            }
+        }
+        // 压缩正文与解码帧采用独立预算；条目位置和摘要始终保留，可安全再次读取。
+        const IMAGE_BUDGET: usize = 8 * 1024 * 1024;
+        let mut bytes: usize = self.images.values().map(|v| v.raw.capacity()).sum();
+        if bytes > IMAGE_BUDGET {
+            let mut old: Vec<_> = self
+                .images
+                .iter()
+                .filter(|(_, v)| v.used_frame != self.sprite_frame)
+                .map(|(k, v)| (v.used_frame, k.clone()))
+                .collect();
+            old.sort_unstable();
+            for (_, key) in old {
+                if bytes <= IMAGE_BUDGET {
+                    break;
+                }
+                if let Some(entry) = self.images.remove(&key) {
+                    bytes = bytes.saturating_sub(entry.raw.capacity());
+                }
+            }
+        }
+    }
     /// 个人信息与组队请求按同一个成长和觉醒索引读取职业名称。
     pub fn job_title(&self, character: &dnf_protocol::Character) -> Result<String> {
         let (_, declaration) = dnf_pvf::character::Document::for_job(&self.pvf, character.job)?;
@@ -102,9 +409,17 @@ impl Assets {
 
     /// 按原 string.lst 的表编号与 Citris StringPack 同名词条包解析脚本文本引用，不把键当作显示名。
     pub fn script_text(&self, value: &dnf_pvf::character::TextValue) -> Result<String> {
+        self.optional_script_text(value)?
+            .with_context(|| format!("localized string {value:?} missing"))
+    }
+    /// 物品的副名、描述等可选词条可能未翻译；整张表缺失仍须报告。
+    pub fn optional_script_text(
+        &self,
+        value: &dnf_pvf::character::TextValue,
+    ) -> Result<Option<String>> {
         use dnf_pvf::character::TextValue;
         match value {
-            TextValue::Literal { text } => Ok(text.clone()),
+            TextValue::Literal { text } => Ok(Some(text.clone())),
             TextValue::Reference { table, key } => {
                 // 同一档案内的技能名、说明、属性等引用共享原编号表，悬停不反复解码整个词条包。
                 let mut cache = self.localized_tables.borrow_mut();
@@ -119,28 +434,135 @@ impl Assets {
                         .context("unsupported localized string table")?;
                     entry.insert(self.chinese_strings(&format!("Strings/{name}.txt"))?);
                 }
-                cache[table]
-                    .get(key)
-                    .cloned()
-                    .with_context(|| format!("localized string <{table}::{key}> missing"))
+                Ok(cache[table].get(key).cloned())
             }
         }
     }
-    /// 通过当前 PVF 的编号清单解析装备路径，并缓存这一档案内的索引。
-    pub fn equipment_path(&mut self, id: u32) -> Result<String> {
+    /// 同一份当前 PVF 只建立一次装备注册表，图标与动作读取同一份声明。
+    pub fn equipment(&mut self) -> Result<Arc<dnf_pvf::equipment::Catalog>> {
         if self.equipment_index.is_none() {
-            self.equipment_index = Some(dnf_pvf::appearance::numbered_paths(
-                &self.pvf.read("equipment/equipment.lst")?,
-            )?);
+            self.equipment_index = Some(Arc::new(dnf_pvf::equipment::Catalog::load_runtime(
+                &self.pvf,
+            )?));
         }
-        Ok(format!(
-            "equipment/{}",
-            self.equipment_index
-                .as_ref()
-                .expect("equipment index")
-                .get(&id)
-                .with_context(|| format!("equipment {id} missing"))?
-        ))
+        Ok(self.equipment_index.as_ref().unwrap().clone())
+    }
+    /// 界面事件只能借用绘制阶段已载入的注册表。
+    pub fn equipped_catalog(&self) -> Result<&dnf_pvf::equipment::Catalog> {
+        self.equipment_index
+            .as_deref()
+            .context("equipment catalog not loaded")
+    }
+    /// 仅跳过本机原始资源目录已确认缺失的装扮层，包损坏及非清单缺失继续报告错误。
+    pub fn missing_avatar_layer(&mut self, path: &str, variation: [u32; 2]) -> Result<bool> {
+        if self.avatar_images.is_none() {
+            self.load_avatar_image("")?;
+        }
+        if self.avatar_missing.contains(path) {
+            return Ok(true);
+        }
+        for frame in &self.animation(path)?.frames {
+            if let Some((image, _)) = &frame.image {
+                let name = normalize(&crate::appearance::image_path(image, variation)?);
+                let name = if name.starts_with("sprite/") {
+                    name
+                } else {
+                    format!("sprite/{name}")
+                };
+                if self.avatar_missing.contains(&name) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+    /// 先读取装扮清单，命中时才打开对应 NPK 并核对该 IMG，避免一次装入全部职业。
+    fn load_avatar_image(&mut self, path: &str) -> Result<()> {
+        if self.avatar_images.is_none() {
+            let manifest: Value = serde_json::from_slice(
+                &fs::read(self.root.join("avatar-equipment-runtime.json"))
+                    .context("build avatar images with tools/avatar_resources.py --pack")?,
+            )?;
+            let equipment: Value = serde_json::from_slice(
+                &fs::read(self.root.join("equipment-runtime.json"))
+                    .context("build equipment images with tools/equipment_resources.py")?,
+            )?;
+            ensure!(manifest["schema_version"] == 1, "invalid avatar manifest");
+            ensure!(
+                equipment["schema_version"] == 1,
+                "invalid equipment manifest"
+            );
+            let mut images = BTreeMap::new();
+            for package in manifest["packages"]
+                .as_array()
+                .context("missing avatar packages")?
+                .iter()
+                .chain(
+                    equipment["packages"]
+                        .as_array()
+                        .context("missing equipment packages")?,
+                )
+            {
+                let file = local_path(
+                    &self.root,
+                    package["output"].as_str().context("missing avatar NPK")?,
+                )?;
+                for (name, hash) in package["entries"]
+                    .as_object()
+                    .context("missing avatar image hashes")?
+                {
+                    ensure!(
+                        images
+                            .insert(
+                                normalize(name),
+                                (
+                                    file.clone(),
+                                    hash.as_str().context("invalid IMG hash")?.to_owned()
+                                )
+                            )
+                            .is_none(),
+                        "ambiguous avatar image {name}"
+                    );
+                }
+            }
+            for key in ["missing_ani", "unresolved_images"] {
+                self.avatar_missing.extend(
+                    manifest[key]
+                        .as_object()
+                        .context("missing avatar audit")?
+                        .keys()
+                        .map(|s| normalize(s)),
+                );
+                self.avatar_missing.extend(
+                    equipment[key]
+                        .as_object()
+                        .context("missing equipment audit")?
+                        .keys()
+                        .map(|s| normalize(s)),
+                );
+            }
+            self.avatar_images = Some(images);
+        }
+        if let Some((file, hash)) = self
+            .avatar_images
+            .as_ref()
+            .and_then(|images| images.get(path))
+        {
+            let raw = Archive::open(file)?.read(path)?;
+            ensure!(
+                format!("{:x}", Sha256::digest(&raw)) == *hash,
+                "avatar IMG SHA256 mismatch: {path}"
+            );
+            self.images.insert(
+                path.to_owned(),
+                CachedImage {
+                    raw,
+                    used_frame: self.sprite_frame,
+                },
+            );
+            self.loaded_avatar_images.insert(path.to_owned());
+        }
+        Ok(())
     }
     /// 为公共播放实例注册已解析的原始 ANI 及其 IMG 变化索引，不生成伪造 PVF 文件。
     pub fn varied_animation(
@@ -222,33 +644,35 @@ impl Assets {
             "unsupported resource manifest"
         );
         let mut additions = BTreeMap::new();
+        let mut packages = BTreeMap::new();
         for pack in manifest["packages"]
             .as_array()
             .context("packages missing")?
         {
-            let raw = checked(&self.root, pack, "output")?;
-            let mut archive = Archive::new(
-                std::io::Cursor::new(raw),
-                &dnf_npk::FILENAME_KEY,
-                Default::default(),
-            )?;
-            let entries: Vec<_> = archive
-                .entries()
-                .iter()
-                .map(|e| (e.index, normalize(&e.path)))
-                .collect();
-            for (index, name) in entries {
+            let (file, archive, entries) = package_images(&self.root, pack)?;
+            for (name, location) in entries {
                 ensure!(
-                    !self.images.contains_key(&name) && !additions.contains_key(&name),
+                    !self.images.contains_key(&name)
+                        && !self.image_sources.contains_key(&name)
+                        && !self.loaded_avatar_images.contains(&name)
+                        && !additions.contains_key(&name),
                     "ambiguous mounted IMG {name}"
                 );
-                additions.insert(name, archive.read_entry(index)?);
+                additions.insert(name, location);
             }
+            packages.insert(file, archive);
         }
         for file in manifest["files"].as_array().context("files missing")? {
             checked(&self.root, file, "path")?;
         }
-        self.images.extend(additions);
+        if let Some(missing) = manifest["scripts"]["missing_icons"].as_object() {
+            for ids in missing.values() {
+                self.missing_item_icons
+                    .extend(serde_json::from_value::<Vec<u32>>(ids.clone())?);
+            }
+        }
+        self.image_sources.extend(additions);
+        self.packages.extend(packages);
         self.mounted_manifests.insert(manifest_name.into(), digest);
         Ok(())
     }
@@ -303,30 +727,24 @@ impl Assets {
             manifest["schema_version"] == 1,
             "unsupported UI resource manifest"
         );
-        let mut images = BTreeMap::new();
+        let mut image_sources = BTreeMap::new();
+        let mut packages = BTreeMap::new();
         for pack in manifest["packages"]
             .as_array()
             .context("packages missing")?
         {
-            let raw = checked(root, pack, "output")?;
-            let mut archive = Archive::new(
-                std::io::Cursor::new(raw),
-                &dnf_npk::FILENAME_KEY,
-                Default::default(),
-            )?;
-            let entries: Vec<_> = archive
-                .entries()
-                .iter()
-                .map(|e| (e.index, normalize(&e.path)))
-                .collect();
-            for (index, name) in entries {
-                ensure!(!images.contains_key(&name), "ambiguous mounted IMG {name}");
-                images.insert(name, archive.read_entry(index)?);
+            let (file, archive, entries) = package_images(root, pack)?;
+            for (name, location) in entries {
+                ensure!(
+                    !image_sources.contains_key(&name),
+                    "ambiguous mounted IMG {name}"
+                );
+                image_sources.insert(name, location);
             }
+            packages.insert(file, archive);
         }
-        let pvf_raw = fs::read(root.join("Script.pvf"))?;
         // PVF 是可编辑归档；来源 SHA 仅记录 provenance，运行时以目录和条目 CRC 校验当前版本。
-        let pvf = dnf_pvf::Archive::from_bytes(pvf_raw, &Default::default())?;
+        let pvf = dnf_pvf::Archive::open(root.join("Script.pvf"), &Default::default())?;
         for font in manifest["fonts"].as_array().context("fonts missing")? {
             checked(root, font, "path")?;
         }
@@ -355,18 +773,29 @@ impl Assets {
             root: root.to_owned(),
             font_profile,
             dialog_fonts: None,
-            images,
+            images: BTreeMap::new(),
+            image_sources,
+            packages,
             sprites: BTreeMap::new(),
+            sprite_frame: 0,
             animations: BTreeMap::new(),
             game_animations: BTreeMap::new(),
             armor_resources: None,
             equipment_index: None,
+            price_table: Default::default(),
+            item_variation: Default::default(),
+            missing_item_icons: Default::default(),
+            item_icon_decorations: Default::default(),
+            avatar_missing: Default::default(),
+            avatar_images: None,
+            loaded_avatar_images: Default::default(),
             localized_tables: Default::default(),
             mounted_manifests: [(
                 "ui-resources.json".into(),
                 Sha256::digest(&manifest_raw).into(),
             )]
             .into(),
+            experience_levels: dnf_game::character::experience::ExperienceLevels::load(&pvf)?,
             pvf,
             strings: strings.into(),
         })
@@ -379,8 +808,9 @@ impl Assets {
             .context("UI font faces missing")?;
         let mut sources = Vec::new();
         for face in faces {
+            let raw = checked_file(&self.root, face, "path")?;
             sources.push(crate::font::FontFaceSource {
-                raw: checked(&self.root, face, "path")?,
+                raw,
                 index: usize::try_from(
                     face["face_index"]
                         .as_u64()
@@ -412,7 +842,7 @@ impl Assets {
                 &fs::read(self.root.join("npc-dialog-font.json"))
                     .context("configure NPC font with tools/configure_ui_font.py --npc-dialog")?,
             )?;
-            let raw = checked(&self.root, &record, "path")?;
+            let raw = checked_file(&self.root, &record, "path")?;
             let index = usize::try_from(
                 record["face_index"]
                     .as_u64()
@@ -434,14 +864,40 @@ impl Assets {
             format!("sprite/{path}")
         };
         let key = (path.clone(), index as usize);
-        if let Some(sprite) = self.sprites.get(&key) {
-            return Ok(sprite.clone());
+        if let Some(image) = self.images.get_mut(&path) {
+            image.used_frame = self.sprite_frame;
+        }
+        if let Some(entry) = self.sprites.get_mut(&key) {
+            entry.used_frame = self.sprite_frame;
+            return Ok(entry.sprite.clone());
+        }
+        if !self.images.contains_key(&path) {
+            if let Some(location) = self.image_sources.get(&path) {
+                let raw = self
+                    .packages
+                    .get_mut(&location.package)
+                    .context("mounted NPK missing")?
+                    .read_entry(location.entry)?;
+                ensure!(
+                    <[u8; 32]>::from(Sha256::digest(&raw)) == location.sha256,
+                    "IMG SHA256 mismatch: {path}"
+                );
+                self.images.insert(
+                    path.clone(),
+                    CachedImage {
+                        raw,
+                        used_frame: self.sprite_frame,
+                    },
+                );
+            } else {
+                self.load_avatar_image(&path)?;
+            }
         }
         let raw = self
             .images
             .get(&path)
             .with_context(|| format!("IMG not packaged: {path}"))?;
-        let image = Image::parse(raw)?;
+        let image = Image::parse(&raw.raw)?;
         let (_, frame) = image
             .resolve(index as usize)
             .with_context(|| format!("IMG {path} frame {index}"))?;
@@ -481,8 +937,107 @@ impl Assets {
             trim: [frame.trim_x as i32, frame.trim_y as i32],
             pixels: Arc::new(pixels),
             additive: Default::default(),
+            raster: Default::default(),
         };
-        self.sprites.insert(key, sprite.clone());
+        self.sprites.insert(
+            key,
+            CachedSprite {
+                sprite: sprite.clone(),
+                used_frame: self.sprite_frame,
+            },
+        );
         Ok(sprite)
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    /// 穷举跨 64 位边界的源矩形，位图遮挡必须与逐像素 Alpha 判断相同。
+    #[test]
+    fn opacity_regions_match_source_pixels() {
+        for mode in 0..3 {
+            let sprite = Sprite {
+                width: 193,
+                height: 7,
+                canvas: [193, 7],
+                trim: [0; 2],
+                pixels: Arc::new(
+                    (0..193 * 7)
+                        .map(|i| {
+                            [
+                                37,
+                                99,
+                                171,
+                                if mode == 0 {
+                                    255
+                                } else if mode == 1 {
+                                    if i % 193 == 63 || i % 193 == 128 || i % 251 == 0 {
+                                        128
+                                    } else {
+                                        255
+                                    }
+                                } else {
+                                    0
+                                },
+                            ]
+                        })
+                        .collect(),
+                ),
+                additive: Default::default(),
+                raster: Default::default(),
+            };
+            for left in 0..193 {
+                for right in left + 1..=193 {
+                    for top in 0..7 {
+                        for bottom in top + 1..=7 {
+                            let expected = (top..bottom).all(|y| {
+                                sprite.pixels[y * 193 + left..y * 193 + right]
+                                    .iter()
+                                    .all(|p| p[3] == 255)
+                            });
+                            assert_eq!(
+                                sprite.opaque_region([left, top, right - left, bottom - top]),
+                                expected,
+                                "{mode} {left} {right} {top} {bottom}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 压缩正文回收后必须能从已校验的原条目恢复完全相同的像素与几何。
+    #[test]
+    fn evicted_images_reload_original_pixels() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        let path = assets
+            .image_sources
+            .keys()
+            .next()
+            .context("UI image missing")?
+            .clone();
+        let expected = assets.sprite(&path, 0)?;
+        assets.images.insert(
+            "cache-pressure".into(),
+            CachedImage {
+                raw: vec![0; 9 * 1024 * 1024],
+                used_frame: 63,
+            },
+        );
+        assets.sprite_frame = 64;
+        assets.finish_frame();
+        assert!(!assets.images.contains_key(&path));
+        assets.sprites.clear();
+        let actual = assets.sprite(&path, 0)?;
+        assert_eq!(actual.width, expected.width);
+        assert_eq!(actual.height, expected.height);
+        assert_eq!(actual.canvas, expected.canvas);
+        assert_eq!(actual.trim, expected.trim);
+        assert!(actual.pixels == expected.pixels);
+        Ok(())
     }
 }

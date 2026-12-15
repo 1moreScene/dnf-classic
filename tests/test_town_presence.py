@@ -142,6 +142,7 @@ class TownPresence(unittest.TestCase):
         self.assertEqual(updated[:2], (0, 2))
         self.assertNotEqual(updated[2], old_identity)
         self.assertEqual(a.receive(), updated)
+        self.assertEqual(a.receive(), (0, 3, b.activity))
         self.assertEqual([b.receive()[1] for _ in range(2)], [37, 2])
         b.close()
         self.assertEqual(a.receive(), (0, 6, struct.pack('<H', old_actor)))

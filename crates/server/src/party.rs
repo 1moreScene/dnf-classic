@@ -23,7 +23,7 @@ struct Member {
     area: AreaState,
     private: bool,
     identity: Frame,
-    detail: Frame,
+    detail: wire::player::CharacterDetails,
     expected: Option<LoadingValues>,
     address: Option<PeerAddress>,
     out: Outbox,
@@ -114,7 +114,7 @@ impl PartyRegistry {
                 stamina,
                 address: session.address.clone(),
                 identity: session.town_identity.clone().context("missing identity")?,
-                detail: notification(wire::USERINFO, details.body()?),
+                detail: details.clone(),
                 expected: LoadingValues::from_player(data).ok(),
                 out,
                 party: None,
@@ -137,6 +137,13 @@ impl PartyRegistry {
         }
     }
 
+    /// 普通经验只影响下次选图的详情，不改变身份、技能表或背包校验值。
+    pub fn update_experience(&mut self, actor: u16, experience: u32) {
+        if let Some(member) = self.online.get_mut(&actor) {
+            member.detail.experience = experience;
+        }
+    }
+
     /// 已下发成长资料才可成为本次进图的校验依据。
     pub fn refresh(&mut self, session: &Session) -> Result<()> {
         let Some(member) = self.online.get_mut(&session.actor_id) else {
@@ -147,8 +154,10 @@ impl PartyRegistry {
             .as_ref()
             .context("missing player data")?;
         let details = data.local_details().context("missing character details")?;
-        member.identity = session.town_identity.clone().context("missing identity")?;
-        member.detail = notification(wire::USERINFO, details.body()?);
+        let identity = session.town_identity.as_ref().context("missing identity")?;
+        let changed = member.identity.body != identity.body;
+        member.identity.clone_from(identity);
+        member.detail.clone_from(details);
         member.level = session
             .selected
             .as_ref()
@@ -157,10 +166,26 @@ impl PartyRegistry {
             .level;
         member.stamina = details.stats.raw[82];
         member.expected = LoadingValues::from_player(data).ok();
-        if let Some(id) = member.party {
-            self.publish(self.parties[&id], 2, None)?;
+        // TownPresence.Refresh 的 USERINFO0 和 USER_STATE 不绑定街道，也不携带私人进度。
+        if changed {
+            let state = crate::town_presence::user_state(session.actor_id);
+            for (&actor, peer) in &self.online {
+                if actor != session.actor_id && self.available(actor) {
+                    peer.out.queue(identity);
+                    peer.out.queue(&state);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// 只把发放请求交给当前同名角色的连接，控制台不能指定角色主键或等级。
+    pub fn request_experience(
+        &self,
+        name: &str,
+        request: crate::experience::Request,
+    ) -> Result<()> {
+        self.named(name)?.out.request_experience(request)
     }
 
     /// 快捷栏交换不改变队伍名册，仅刷新本人的下一次进图校验值。
@@ -594,6 +619,11 @@ impl PartyRegistry {
                 return Ok(0x15);
             }
         }
+        // 先构造全队详情，全部成功后再离开城镇。
+        let details = party
+            .actors()
+            .map(|a| self.online[&a].detail.body())
+            .collect::<Result<Vec<_>>>()?;
         for a in party.actors() {
             self.forget(a);
             town.enter_dungeon(a);
@@ -601,8 +631,8 @@ impl PartyRegistry {
         self.runs.insert(party.id, Run::Selecting(world));
         let activity = Self::activity(party, 1);
         self.broadcast_channel(&activity);
-        for a in party.actors() {
-            self.broadcast(party, &self.online[&a].detail);
+        for body in details {
+            self.broadcast(party, &notification(wire::USERINFO, body));
         }
         self.broadcast(party, &notification(HOST_INFO, vec![party.leader]));
         // 42991B 的普通模式未启用地狱资格检查，没有不符合条件的成员。
@@ -656,7 +686,7 @@ impl PartyRegistry {
         Ok(())
     }
     /// 只接受本连接的一次有效加载值。最后一人确认或离线后解除加载等待。
-    pub fn finish(&mut self, actor: u16, body: &[u8]) -> Result<()> {
+    pub fn finish(&mut self, actor: u16, body: &[u8], mask: &mut Option<u32>) -> Result<()> {
         let party = self.find(actor).context("missing party")?;
         let Some(Run::Loading(pending)) = self.runs.get_mut(&party.id) else {
             anyhow::bail!("unexpected FINISH_LOADING")
@@ -665,7 +695,8 @@ impl PartyRegistry {
         ensure!(
             pending
                 .get(&actor)
-                .is_some_and(|expected| expected.matches(&command)),
+                .and_then(|expected| expected.mask(&command))
+                .is_some_and(|m| *mask.get_or_insert(m) == m),
             "invalid party loading values"
         );
         pending.remove(&actor);

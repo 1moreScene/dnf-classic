@@ -4,7 +4,7 @@ use aes::{
     Aes128,
     cipher::{BlockDecrypt, BlockEncrypt, KeyInit, generic_array::GenericArray},
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use md5::{Digest, Md5};
 use serde::Serialize;
 
@@ -106,12 +106,99 @@ pub struct Entry {
 }
 
 pub struct Archive {
-    bytes: Vec<u8>,
+    bytes: FileBytes,
     pub header: Header,
     entries: Vec<Entry>,
-    by_path: HashMap<String, usize>,
-    tree: Vec<u8>,
+    by_path: Vec<usize>,
     key: KeyMaterial,
+}
+
+#[derive(Debug)]
+pub struct FileBytes {
+    storage: FileStorage,
+}
+
+#[derive(Debug)]
+enum FileStorage {
+    Owned(Vec<u8>),
+    #[cfg(windows)]
+    Mapped {
+        mapping: memmap2::Mmap,
+        _file: fs::File,
+    },
+}
+
+impl From<Vec<u8>> for FileBytes {
+    /// 显式内存输入继续拥有独立快照。
+    fn from(bytes: Vec<u8>) -> Self {
+        Self {
+            storage: FileStorage::Owned(bytes),
+        }
+    }
+}
+
+impl FileBytes {
+    /// Windows 映射及其句柄共享同一生命周期；其他平台使用独立不可变快照。
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(path.as_ref())
+                .with_context(|| format!("read {}", path.as_ref().display()))?;
+            // SAFETY: FILE_SHARE_READ 排除了并发写入、截断和删除；句柄与只读映射一同持有。
+            let mapping = unsafe { memmap2::MmapOptions::new().map(&file)? };
+            Ok(Self {
+                storage: FileStorage::Mapped {
+                    mapping,
+                    _file: file,
+                },
+            })
+        }
+        #[cfg(not(windows))]
+        Ok(Self::from(fs::read(path.as_ref()).with_context(|| {
+            format!("read {}", path.as_ref().display())
+        })?))
+    }
+
+    /// 短期解析使用受同一文件锁保护的按偏移读取，避免把已解析的归档正文继续驻留在映射视图。
+    pub fn read_range(&self, range: std::ops::Range<usize>) -> Result<Vec<u8>> {
+        ensure!(
+            range.start <= range.end && range.end <= self.len(),
+            "file range is out of bounds"
+        );
+        #[cfg(windows)]
+        if let FileStorage::Mapped { _file: file, .. } = &self.storage {
+            use std::os::windows::fs::FileExt;
+            let mut bytes = vec![0; range.len()];
+            let mut read = 0;
+            while read < bytes.len() {
+                let count = match file.seek_read(&mut bytes[read..], (range.start + read) as u64) {
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    result => result?,
+                };
+                ensure!(count != 0, "immutable file range is truncated");
+                read += count;
+            }
+            return Ok(bytes);
+        }
+        Ok(self[range].to_vec())
+    }
+}
+
+impl std::ops::Deref for FileBytes {
+    type Target = [u8];
+
+    /// 两种存储共用原格式解析和 CRC 校验，映射本身不产生第二份归档正文。
+    fn deref(&self) -> &[u8] {
+        match &self.storage {
+            FileStorage::Owned(bytes) => bytes,
+            #[cfg(windows)]
+            FileStorage::Mapped { mapping, .. } => mapping,
+        }
+    }
 }
 
 /// 规范化虚拟路径的斜杠及 ASCII 大小写。
@@ -161,26 +248,112 @@ fn decrypt_words(bytes: &mut [u8], key: u32) {
     }
 }
 
+/// 与虚拟路径规范化完全相同地逐字节比较，排序索引无需再长期保存一份路径字符串。
+fn path_bytes(path: &str) -> impl Iterator<Item = u8> + '_ {
+    path.bytes()
+        .skip_while(|b| matches!(b, b'/' | b'\\'))
+        .map(|b| {
+            if b == b'\\' {
+                b'/'
+            } else {
+                b.to_ascii_lowercase()
+            }
+        })
+}
+
 impl Archive {
-    /// 读取文件并建立归档或资源的内存快照。
+    /// Windows 只读映射原归档并持有禁止写入及删除的句柄，其他平台沿用独立快照。
     pub fn open(path: impl AsRef<Path>, key: &KeyMaterial) -> Result<Self> {
-        Self::from_bytes(
-            fs::read(path.as_ref()).with_context(|| format!("read {}", path.as_ref().display()))?,
-            key,
-        )
+        Self::from_storage(FileBytes::open(path)?, key)
     }
 
     /// 解密并校验 PVF 头部、目录、路径和条目范围。
     pub fn from_bytes(bytes: Vec<u8>, key: &KeyMaterial) -> Result<Self> {
+        Self::from_storage(FileBytes::from(bytes), key)
+    }
+
+    /// 内存输入与只读文件映射必须经过完全相同的目录、范围与 CRC 校验。
+    fn from_storage(bytes: FileBytes, key: &KeyMaterial) -> Result<Self> {
+        let (header, tree) = Self::directory(&bytes, key)?;
+        let mut entries = Vec::with_capacity(header.file_count as usize);
+        let mut cursor = 0;
+        for _ in 0..header.file_count {
+            let number = u32_at(&tree, cursor)?;
+            let path_length = u32_at(&tree, cursor + 4)? as usize;
+            ensure!(
+                (1..=8192).contains(&path_length),
+                "invalid entry path length at {cursor:#x}"
+            );
+            cursor += 8;
+            let path_raw = tree
+                .get(cursor..cursor + path_length)
+                .context("entry path is truncated")?;
+            let path_raw = path_raw.trim_ascii_end_matches_zero();
+            ensure!(
+                !path_raw.is_empty() && !path_raw.contains(&0),
+                "empty path or embedded NUL"
+            );
+            let path = encoding_rs::EUC_KR
+                .decode_without_bom_handling_and_without_replacement(path_raw)
+                .context("entry path is not valid CP949")?
+                .into_owned();
+            cursor += path_length;
+            let length = u32_at(&tree, cursor)?;
+            let crc32 = u32_at(&tree, cursor + 4)?;
+            let offset = u32_at(&tree, cursor + 8)?;
+            cursor += 12;
+            let start = header
+                .body_offset
+                .checked_add(offset as usize)
+                .context("entry offset overflow")?;
+            let end = start
+                .checked_add(aligned(length as usize, 4)?)
+                .context("entry length overflow")?;
+            ensure!(end <= bytes.len(), "entry data is truncated: {path}");
+            entries.push(Entry {
+                number,
+                path,
+                length,
+                crc32,
+                offset,
+            });
+        }
+        ensure!(
+            tree.len() - cursor <= 3 && tree[cursor..].iter().all(|b| *b == 0),
+            "invalid directory padding"
+        );
+        let mut by_path: Vec<_> = (0..entries.len()).collect();
+        by_path.sort_unstable_by(|&a, &b| {
+            path_bytes(&entries[a].path).cmp(path_bytes(&entries[b].path))
+        });
+        for pair in by_path.windows(2) {
+            ensure!(
+                path_bytes(&entries[pair[0]].path).cmp(path_bytes(&entries[pair[1]].path))
+                    != std::cmp::Ordering::Equal,
+                "duplicate PVF path: {}",
+                entries[pair[1]].path
+            );
+        }
+        Ok(Self {
+            bytes,
+            header,
+            entries,
+            by_path,
+            key: key.clone(),
+        })
+    }
+
+    /// 目录解密与 CRC 校验共用同一入口；索引建立后释放正文副本，写回时从不可变来源恢复。
+    fn directory(bytes: &[u8], key: &KeyMaterial) -> Result<(Header, Vec<u8>)> {
         ensure!(bytes.len() >= 20, "PVF header is truncated");
-        let guid_length = u32_at(&bytes, 0)? as usize;
+        let guid_length = u32_at(bytes, 0)? as usize;
         let (header, mut tree) = if (1..=256).contains(&guid_length) {
             let meta = 4 + guid_length;
             let guid = ascii(bytes.get(4..meta).context("GUID is truncated")?)?;
-            let version = u32_at(&bytes, meta)?;
-            let tree_length = u32_at(&bytes, meta + 4)?;
-            let tree_crc32 = u32_at(&bytes, meta + 8)?;
-            let file_count = u32_at(&bytes, meta + 12)?;
+            let version = u32_at(bytes, meta)?;
+            let tree_length = u32_at(bytes, meta + 4)?;
+            let tree_crc32 = u32_at(bytes, meta + 8)?;
+            let file_count = u32_at(bytes, meta + 12)?;
             let tree_start = meta + 16;
             let body_offset = tree_start
                 .checked_add(tree_length as usize)
@@ -270,66 +443,7 @@ impl Archive {
             crc32(&tree, header.file_count) == header.tree_crc32,
             "PVF directory CRC32 mismatch (damaged file, wrong key, or unsupported checksum format)"
         );
-        let mut entries = Vec::with_capacity(header.file_count as usize);
-        let mut by_path = HashMap::with_capacity(header.file_count as usize);
-        let mut cursor = 0;
-        for _ in 0..header.file_count {
-            let number = u32_at(&tree, cursor)?;
-            let path_length = u32_at(&tree, cursor + 4)? as usize;
-            ensure!(
-                (1..=8192).contains(&path_length),
-                "invalid entry path length at {cursor:#x}"
-            );
-            cursor += 8;
-            let path_raw = tree
-                .get(cursor..cursor + path_length)
-                .context("entry path is truncated")?;
-            let path_raw = path_raw.trim_ascii_end_matches_zero();
-            ensure!(
-                !path_raw.is_empty() && !path_raw.contains(&0),
-                "empty path or embedded NUL"
-            );
-            let path = encoding_rs::EUC_KR
-                .decode_without_bom_handling_and_without_replacement(path_raw)
-                .context("entry path is not valid CP949")?
-                .into_owned();
-            cursor += path_length;
-            let length = u32_at(&tree, cursor)?;
-            let crc32 = u32_at(&tree, cursor + 4)?;
-            let offset = u32_at(&tree, cursor + 8)?;
-            cursor += 12;
-            let start = header
-                .body_offset
-                .checked_add(offset as usize)
-                .context("entry offset overflow")?;
-            let end = start
-                .checked_add(aligned(length as usize, 4)?)
-                .context("entry length overflow")?;
-            ensure!(end <= bytes.len(), "entry data is truncated: {path}");
-            let normalized = normalize_path(&path);
-            if by_path.insert(normalized, entries.len()).is_some() {
-                bail!("duplicate PVF path: {path}");
-            }
-            entries.push(Entry {
-                number,
-                path,
-                length,
-                crc32,
-                offset,
-            });
-        }
-        ensure!(
-            tree.len() - cursor <= 3 && tree[cursor..].iter().all(|b| *b == 0),
-            "invalid directory padding"
-        );
-        Ok(Self {
-            bytes,
-            header,
-            entries,
-            by_path,
-            tree,
-            key: key.clone(),
-        })
+        Ok((header, tree))
     }
 
     /// 返回保留目录顺序的全部条目。
@@ -346,8 +460,9 @@ impl Archive {
     /// 按规范化虚拟路径查找条目，缺失时返回错误。
     pub fn find(&self, path: &str) -> Result<&Entry> {
         self.by_path
-            .get(&normalize_path(path))
-            .map(|i| &self.entries[*i])
+            .binary_search_by(|&i| path_bytes(&self.entries[i].path).cmp(path_bytes(path)))
+            .ok()
+            .map(|i| &self.entries[self.by_path[i]])
             .with_context(|| format!("PVF path not found: {path}"))
     }
 
@@ -368,9 +483,8 @@ impl Archive {
             .context("entry length overflow")?;
         let mut data = self
             .bytes
-            .get(start..end)
-            .context("entry body is out of bounds")?
-            .to_vec();
+            .read_range(start..end)
+            .context("entry body is out of bounds")?;
         decrypt_words(&mut data, entry.crc32);
         ensure!(
             crc32(&data, entry.number) == entry.crc32,
@@ -404,7 +518,7 @@ impl Archive {
             }
         }
         if changes.is_empty() {
-            return Ok(self.bytes.clone());
+            return Ok(self.bytes.to_vec());
         }
         let mut order: Vec<_> = self.entries.iter().enumerate().collect();
         order.sort_by_key(|(index, e)| (e.offset, e.length, *index));
@@ -440,7 +554,7 @@ impl Archive {
             u32::try_from(body.len()).is_ok(),
             "PVF body exceeds u32 address space"
         );
-        let mut tree = self.tree.clone();
+        let mut tree = Self::directory(&self.bytes, &self.key)?.1;
         let mut cursor = 0;
         for (length, checksum, offset) in metadata {
             let path_len = u32_at(&tree, cursor + 4)? as usize;
@@ -500,5 +614,64 @@ impl TrimNul for [u8] {
     fn trim_ascii_end_matches_zero(&self) -> &[u8] {
         let end = self.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
         &self[..end]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture(std::path::PathBuf);
+    impl Drop for Fixture {
+        /// 测试失败时也清理本次独占文件，先创建的守卫最后释放。
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    /// Windows 映射期必须拒绝写入和删除；其它平台的独立快照必须不受外部写入影响。
+    #[test]
+    fn file_bytes_keep_immutable_snapshot() -> Result<()> {
+        use std::io::Write;
+        let name = format!(
+            "dnf-file-bytes-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        );
+        let fixture = Fixture(std::env::temp_dir().join(name));
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&fixture.0)?
+            .write_all(b"original bytes")?;
+        let bytes = FileBytes::open(&fixture.0)?;
+        assert_eq!(&*bytes, b"original bytes");
+        assert_eq!(bytes.read_range(1..9)?, b"riginal ");
+        assert!(bytes.read_range(14..14)?.is_empty());
+        assert!(bytes.read_range(14..15).is_err());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                let bytes = &bytes;
+                scope.spawn(move || {
+                    for _ in 0..100 {
+                        assert_eq!(bytes.read_range(2..13).unwrap(), b"iginal byte");
+                    }
+                });
+            }
+        });
+        #[cfg(windows)]
+        {
+            assert!(fs::OpenOptions::new().write(true).open(&fixture.0).is_err());
+            assert!(fs::remove_file(&fixture.0).is_err());
+        }
+        #[cfg(not(windows))]
+        fs::write(&fixture.0, b"changed")?;
+        assert_eq!(&*bytes, b"original bytes");
+        drop(bytes);
+        fs::write(&fixture.0, b"changed")?;
+        assert_eq!(fs::read(&fixture.0)?, b"changed");
+        Ok(())
     }
 }

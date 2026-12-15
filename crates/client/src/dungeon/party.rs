@@ -66,7 +66,8 @@ impl DungeonScene {
                 .iter()
                 .find(|v| v.actor_id == id)
                 .context("missing USERINFO1 for party member")?;
-            let mut active = ActiveCharacter::enter(&assets.pvf, &character, details, now)?;
+            let mut active =
+                ActiveCharacter::enter(assets.equipment()?, &assets.pvf, &character, details, now)?;
             active.player.runtime.controlling = false;
             active.player.runtime.physics.locally_controlled = false;
             active.player.skill_environment.controlling = false;

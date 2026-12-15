@@ -8,8 +8,9 @@ use dnf_game::{
 };
 use dnf_protocol::{
     Character,
+    inventory::{PROGRESS, Progress},
     peer::{HitPacket, HpPacket, SET_HP},
-    player::{CharacterDetails, CharacterStats},
+    player::{CharacterDetails, CharacterStats, PlayerData},
 };
 use serde_json::{Value, json};
 
@@ -172,7 +173,65 @@ fn main() -> Result<()> {
         creature_level: 0,
         extensions: [0; 3],
     };
-    let mut actor = ActiveCharacter::enter(&archive, &character, &details, 0)?;
+    let catalog = std::sync::Arc::new(dnf_pvf::equipment::Catalog::load(&archive)?);
+    let mut upgrades = Vec::new();
+    for (dungeon, controlling, dead) in [
+        (false, true, false),
+        (false, false, false),
+        (false, true, true),
+        (true, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let mut actor = ActiveCharacter::enter(catalog.clone(), &archive, &character, &details, 0)?;
+        let mut local = character.clone();
+        let mut data = PlayerData {
+            actor_id: Some(details.actor_id),
+            ..Default::default()
+        };
+        actor.player.runtime.controlling = controlling;
+        if dead {
+            actor.player.runtime.assign_hp(0, true);
+        }
+        let mut next = details.clone();
+        next.stats = CharacterStats::new(AttributeRecord::for_level(&document, 2, 0)?.wire(100))?;
+        next.experience = 1000;
+        let progress = Progress::new(2, next.experience, 30, 0).body();
+        let mut steps = Vec::new();
+        for _ in 0..2 {
+            actor
+                .player
+                .runtime
+                .assign_hp(if dead { 0 } else { 80 }, true);
+            actor
+                .player
+                .usage
+                .mp
+                .assign(40, true, &mut actor.player.skill_environment);
+            data.receive(PROGRESS, &progress)?;
+            actor.sync_growth(&archive, &mut local, &data, PROGRESS)?;
+            let before = [actor.player.runtime.hp.value, actor.player.usage.mp.value];
+            actor.install_details(&archive, &local, &next, dungeon)?;
+            let after = [actor.player.runtime.hp.value, actor.player.usage.mp.value];
+            let sent = actor.drain_notifications();
+            steps.push(json!({"before":before, "after":after, "sent":sent}));
+        }
+        let values = actor.status().attributes;
+        let maxima = [values.integer("[hp max]")?, values.integer("[mp max]")?];
+        // 不发升级通知，直接改变单项最终倍率，检查统一入口是否误改另一项或向队友发包。
+        let mut limits = Vec::new();
+        for tag in ["[hp max]", "[mp max]"] {
+            actor.player.runtime.attributes.set_multiplier(tag, 2.)?;
+            actor.player.on_attributes_changed(dungeon, false)?;
+            limits.push([actor.player.runtime.hp.value, actor.player.usage.mp.value]);
+        }
+        let extra = actor.drain_notifications();
+        upgrades.push(
+            json!({"dungeon":dungeon, "controlling":controlling, "dead":dead,
+            "max":maxima, "steps":steps, "limits":limits, "extra":extra}),
+        );
+    }
+    let mut actor = ActiveCharacter::enter(catalog.clone(), &archive, &character, &details, 0)?;
     let mut hp = Vec::new();
     let max = actor.status().attributes.integer("[hp max]")?;
     for (id, requested) in [(9, 80), (9, 100), (9, max + 1), (10, 90), (9, 0)] {
@@ -202,7 +261,7 @@ fn main() -> Result<()> {
             "packet":packet,"sent":actor.drain_notifications()}),
         );
     }
-    let mut actor = ActiveCharacter::enter(&archive, &character, &details, 0)?;
+    let mut actor = ActiveCharacter::enter(catalog, &archive, &character, &details, 0)?;
     let mut skills = Vec::new();
     for index in [169, 1] {
         let mut trace = vec![skill_state(&actor, index)];
@@ -212,7 +271,7 @@ fn main() -> Result<()> {
             } else {
                 vec![[index as u8, level]]
             };
-            actor.install_details(&archive, &character, &details)?;
+            actor.install_details(&archive, &character, &details, false)?;
             trace.push(skill_state(&actor, index));
         }
         skills.push(trace);
@@ -226,7 +285,7 @@ fn main() -> Result<()> {
         details.body().is_err(),
         CharacterDetails::parse(&body).is_err(),
         actor
-            .install_details(&archive, &character, &details)
+            .install_details(&archive, &character, &details, false)
             .is_err(),
     ];
     let mut target = PlayerCharacter::load_initial(&archive, [0.; 3], 0, 0)?;
@@ -251,7 +310,7 @@ fn main() -> Result<()> {
     }
     println!(
         "{}",
-        json!({"hp":hp,"skills":skills,"duplicate_skill":duplicate_skill,"hits":hits,"network":transport()?,"nat":nat_timing()?})
+        json!({"hp":hp,"upgrades":upgrades,"skills":skills,"duplicate_skill":duplicate_skill,"hits":hits,"network":transport()?,"nat":nat_timing()?})
     );
     Ok(())
 }

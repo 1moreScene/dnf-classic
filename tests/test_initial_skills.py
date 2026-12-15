@@ -58,7 +58,10 @@ def original_kick(archive, direction):
     case['movement']['directions'][0] = direction
     case['input_directions'][0] = direction
     case['movement']['movement_rate'] = int(chr_data.split(b'[move speed]')[1].split()[0])
-    case['rates']['2'] = int(chr_data.split(b'[attack speed]')[1].split()[0])
+    # 4DABF0 的 29000 为格斗家空栏装备。按 EQU 千分单位换算后传入原动作。
+    default = archive.read('equipment/character/fighter/weapon/knuckle/glove_default.equ')
+    bonus = int(default.split(b'[attack speed]')[1].split()[0])
+    case['rates']['2'] = int(chr_data.split(b'[attack speed]')[1].split()[0]) * (1000+bonus) // 1000
     p = OriginalMovementControl()
     p.configure_movement(case)
     p.write_i(p.actor_table+0x4bc, 0x4c8f20)
@@ -112,7 +115,7 @@ class InitialSkills(unittest.TestCase):
                 if gunner:
                     self.assertEqual(s['press']['frame'], 2)
                     bullet, = attack['objects']
-                    self.assertEqual(bullet['index'], 22001)
+                    self.assertEqual(bullet['index'], 22004)
                     self.assertEqual(bullet['attached'], ['character/gunner/effect/animation/bullet/liftshot.ani'])
                     self.assertTrue(any(f['path'].endswith('/liftshotup.ani') for f in attack['following']))
                     data = bullet['attack_data']
@@ -194,10 +197,10 @@ class InitialSkills(unittest.TestCase):
                 r.checkpoint('normal')
                 s = play(job, r)
                 self.assertEqual(set(s['fire']['cooldowns']), {'47'})
-                self.assertEqual(s['fire']['objects'][0]['index'], 22002)
+                self.assertEqual(s['fire']['objects'][0]['index'], 22005)
                 self.assertTrue(any(f['path'].endswith('/liftshotdown.ani') for f in s['fire']['following']))
                 normal, = s['normal']['objects']
-                self.assertEqual(normal['index'], 22001)
+                self.assertEqual(normal['index'], 22004)
                 self.assertFalse(normal['attached'])
                 self.assertNotEqual(normal['damage_bonus'], s['fire']['objects'][0]['damage_bonus'])
 

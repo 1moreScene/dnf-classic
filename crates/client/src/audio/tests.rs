@@ -299,6 +299,8 @@ fn dungeon_selection_audio() -> Result<()> {
         "COMMAND_SELECT",
         "PARTY_JOIN",
         "PARTY_LEAVE",
+        "SP_GET",
+        "STAMINA_RECOVER",
         "MAP_COUNTDOWN",
         "MAP_SELECT",
         "CLICK_BUTTON2",
@@ -394,7 +396,7 @@ fn mounted_music_and_effects() -> Result<()> {
                 assert!(data.iter().flatten().any(|s| s.abs() > 0.00001), "{id}");
             }
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
-                assert!(pcm.iter().any(|s| *s != 0.), "{id}")
+                assert!(pcm.iter().any(|s| *s != 128), "{id}")
             }
             _ => {}
         }
@@ -426,7 +428,7 @@ fn loops_groups_and_overlap() -> Result<()> {
     assert!(
         pcm.iter()
             .zip(data)
-            .all(|(s, [l, r])| l == r && l == (*s * 2.).clamp(-1., 1.))
+            .all(|(s, [l, r])| l == r && l == (((f32::from(*s) - 128.) / 128.) * 2.).clamp(-1., 1.))
     );
     assert!(a.voices.is_empty() && a.pending.is_empty());
     a.set_scene(&["M_FOREST_TOWN".into(), "G_ELVENGARD".into()], 0)?;

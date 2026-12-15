@@ -89,7 +89,7 @@ class SessionStatus(unittest.TestCase):
     ui=characters.CharacterTests.ui
 
     def test_live_details_growth_consumers_and_reentry(self):
-        """真实 TCP 后续通知刷新活动消费者；当前 HP/MP 不回满，关闭重开只创建窗口。"""
+        """真实 TCP 后续通知按最终详情刷新活动消费者和当前值，关闭重开只创建窗口。"""
         peer=self.peer();peer.roster();peer.create('状态甲');peer.close()
         events=[dict(type='wait_server'),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entry'),
                 dict(type='key_state',key='ArrowRight',down=True),dict(type='tick',milliseconds=100),dict(type='key_state',key='ArrowRight',down=False),
@@ -109,8 +109,8 @@ class SessionStatus(unittest.TestCase):
         self.assertEqual(status['attributes']['values']['[physical attack]']['base'],345)
         self.assertEqual(status['attributes']['values']['[hp max]']['base'],1000)
         self.assertEqual(status['attributes']['values']['[mp max]']['base'],2000)
-        self.assertEqual(status['hp']['value'],entry['game_ui']['status']['hp']['value'])
-        self.assertEqual(status['mp']['value'],entry['game_ui']['status']['mp']['value'])
+        self.assertEqual(status['hp']['value'],1000)
+        self.assertEqual(status['mp']['value'],2000)
         states=dict(zip(updated['control_names'],updated['ui']['states']))
         self.assertEqual(states['personal:attribute-value:0']['text'],f'{status["hp"]["value"]}/1000')
         self.assertEqual(states['personal:attribute-value:1']['text'],f'{status["mp"]["value"]}/2000')

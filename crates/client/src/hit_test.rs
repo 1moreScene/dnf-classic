@@ -368,11 +368,11 @@ impl HitDispatchEnvironment for Environment<'_> {
     fn target_checks_stuck(&mut self, _target: u32) -> Result<bool> {
         Ok(true)
     }
-    /// 安装后的 ATK 为唯一攻击侧 STUCK 数据来源。
+    /// 463902 的装备追加在 ATK 一侧与基础值相加，先于命中次数与背击修正。
     fn stuck_attack_values(&mut self, _attacker: u32) -> Result<StuckAttackValues> {
         let a = self.attack();
         Ok(StuckAttackValues {
-            rate: a.stuck,
+            rate: a.stuck + self.source.attributes.equipment_stuck,
             increase_by_hits: a.stuck_prob_increase,
         })
     }
@@ -398,9 +398,9 @@ impl HitDispatchEnvironment for Environment<'_> {
                 || self.attack().damage > 0.
                 || self.attack().absolute_damage > 0))
     }
-    /// 当前 CHR 初始角色没有装备命中率追加；完整装备属性不在此验证入口中补造。
+    /// 4FB0EE 单独读 +338，不能重复应用已经进 ATK 的装备值。
     fn attacker_stuck_modifier(&mut self, _attacker: u32) -> Result<f32> {
-        Ok(0.)
+        Ok(self.source.attributes.stuck_on_attack)
     }
     /// 初始角色的 STUCK 点数仍查询当前属性，普通模式无受击保护及背击追加。
     fn target_stuck_modifier(&mut self, _target: u32, _attacker: u32) -> Result<f64> {

@@ -10,11 +10,20 @@ use anyhow::{Result, ensure};
 use dnf_pvf::ui::{Parameters, TextStyle};
 use serde::Serialize;
 
+/// A52613..A52676 的上方左、中、右三种对齐；鼠标提示每帧以当前指针为原点。
+#[derive(Clone, Copy)]
+pub(crate) enum HelpAnchor {
+    AboveLeft([i32; 2]),
+    Above([i32; 2]),
+    AboveRight([i32; 2]),
+    AbovePointer([i32; 2]),
+}
+
 #[derive(Clone)]
 pub(crate) struct HelpText {
     owner: ControlId,
     rect: [i32; 4],
-    anchor: [i32; 2],
+    anchor: HelpAnchor,
     text: String,
 }
 
@@ -32,6 +41,17 @@ impl Scene {
         owner: ControlId,
         rect: [i32; 4],
         anchor: [i32; 2],
+        text: String,
+    ) -> Result<()> {
+        self.register_help_at(owner, rect, HelpAnchor::Above(anchor), text)
+    }
+
+    /// 命中区域始终相对所属控件，提示位置可由控件或指针决定。
+    pub(crate) fn register_help_at(
+        &mut self,
+        owner: ControlId,
+        rect: [i32; 4],
+        anchor: HelpAnchor,
         text: String,
     ) -> Result<()> {
         self.state(owner)?;
@@ -129,8 +149,15 @@ impl Scene {
         let columns = (f64::from(width) * f64::from(1.0_f32 / 12.0)).ceil() as i32;
         let box_width = columns * 12 + 10;
         let box_height = lines.len() as i32 * 13 + 10;
-        let left = x + help.anchor[0] - box_width / 2;
-        let top = y + help.anchor[1] - box_height;
+        let (left, bottom) = match help.anchor {
+            HelpAnchor::AboveLeft([dx, dy]) => (x + dx, y + dy),
+            HelpAnchor::Above([dx, dy]) => (x + dx - box_width / 2, y + dy),
+            HelpAnchor::AboveRight([dx, dy]) => (x + dx - box_width, y + dy),
+            HelpAnchor::AbovePointer([dx, dy]) => {
+                (pointer[0] + dx - box_width / 2, pointer[1] + dy)
+            }
+        };
+        let top = bottom - box_height;
         let previous_clip = canvas.clip(None);
         for row in 0..3 {
             for column in 0..3 {

@@ -20,12 +20,19 @@ pub(crate) struct FrameSample {
     pub surface: [u32; 2],
     pub scene_elapsed_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub processor: Option<u32>,
+    pub item_info: bool,
+    pub skill_info: bool,
+    pub draw_cache: [usize; 3],
+    pub present_damage: [usize; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub overlay: Option<String>,
 }
 pub(crate) struct FrameProfile {
     requested: usize,
     samples: Vec<FrameSample>,
     first_start: Option<Instant>,
+    first_start_unix_ns: Option<u64>,
     last_end: Option<Instant>,
     output: File,
 }
@@ -56,6 +63,7 @@ impl FrameProfile {
             requested,
             samples: Vec::new(),
             first_start: None,
+            first_start_unix_ns: None,
             last_end: None,
             output,
         }))
@@ -66,6 +74,13 @@ impl FrameProfile {
     }
     /// 窗口提交返回成功后记录完整更新、绘制及提交，等待事件循环的时间由总墙钟统计包含。
     pub fn record(&mut self, start: Instant, end: Instant, sample: FrameSample) {
+        if self.first_start.is_none() {
+            self.first_start_unix_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|now| now.checked_sub(end.duration_since(start)))
+                .map(nanos);
+        }
         self.first_start.get_or_insert(start);
         self.last_end = Some(end);
         self.samples.push(sample);
@@ -86,6 +101,8 @@ impl FrameProfile {
             "excludes":["process_startup","asset_loading_before_first_redraw"],"display_scanout_measured":false,
             "requested_frames":self.requested,"presented_frames":self.samples.len(),"completed":self.complete(),
             "elapsed_wall_ns":nanos(elapsed),"present_fps":if elapsed.is_zero(){0.0}else{self.samples.len() as f64/elapsed.as_secs_f64()},"frames":self.samples});
+        let mut report = report;
+        report["first_start_unix_ns"] = self.first_start_unix_ns.into();
         serde_json::to_writer_pretty(BufWriter::new(self.output), &report)?;
         Ok(())
     }

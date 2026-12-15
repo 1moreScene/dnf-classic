@@ -84,3 +84,78 @@ class WindowMetrics(unittest.TestCase):
             self.assertEqual(frame['overlay'], 'fps : --\nping : -- ms')
         preview, _ = self.capture('preview')
         self.assertNotIn('overlay', preview[0])
+
+    def test_present_damage_resize_and_restore(self):
+        """仅改变本次测试窗口，逐帧验证区域提交在缩放、系统失效及最小化恢复后覆盖完整物理图像。"""
+        import ctypes
+        from ctypes import wintypes
+        import time
+
+        user=ctypes.WinDLL('user32',use_last_error=True)
+        callback=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+        user.EnumWindows.argtypes=[callback,wintypes.LPARAM]
+        user.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+        user.GetWindowRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
+        user.GetClientRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
+        user.SetWindowPos.argtypes=[wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
+        user.InvalidateRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT),wintypes.BOOL]
+        user.ShowWindowAsync.argtypes=[wintypes.HWND,ctypes.c_int]
+        user.SetThreadDpiAwarenessContext.argtypes=[wintypes.HANDLE]
+        user.SetThreadDpiAwarenessContext.restype=wintypes.HANDLE
+        previous=user.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+        profile=self.root/'present-resize.json'
+        env=dict(os.environ,DNF_FRAME_PROFILE=str(profile),DNF_FRAME_PROFILE_FRAMES='6000',
+            DNF_VERIFY_DRAW_CACHE='1',DNF_VERIFY_PRESENT_DAMAGE='1')
+        process=subprocess.Popen([str(characters.CLIENT),'--window-smoke','--action-test'],
+            cwd=characters.ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:
+            found=[]
+
+            @callback
+            def owned_window(handle,_):
+                """句柄必须属于本次启动的客户端进程，禁止匹配或改变用户现有窗口。"""
+                owner=wintypes.DWORD()
+                user.GetWindowThreadProcessId(handle,ctypes.byref(owner))
+                rectangle=wintypes.RECT()
+                if owner.value==process.pid and user.GetClientRect(handle,ctypes.byref(rectangle)) and rectangle.right==640 and rectangle.bottom==480:
+                    found.append(handle)
+                    return False
+                return True
+
+            deadline=time.monotonic()+15
+            while not found and process.poll() is None and time.monotonic()<deadline:
+                user.EnumWindows(owned_window,0)
+                time.sleep(.02)
+            self.assertTrue(found,'owned test window missing')
+            handle=found[0]
+            client=wintypes.RECT();outer=wintypes.RECT()
+            self.assertTrue(user.GetClientRect(handle,ctypes.byref(client)))
+            self.assertTrue(user.GetWindowRect(handle,ctypes.byref(outer)))
+            border=[outer.right-outer.left-client.right,outer.bottom-outer.top-client.bottom]
+            for width,height in [(800,600),(1280,960),(640,480)]:
+                self.assertIsNone(process.poll())
+                self.assertTrue(user.SetWindowPos(handle,None,0,0,width+border[0],height+border[1],0x16))
+                self.assertTrue(user.InvalidateRect(handle,None,False))
+                time.sleep(.08)
+            user.ShowWindowAsync(handle,6)
+            time.sleep(.1)
+            restored=time.time_ns()
+            user.ShowWindowAsync(handle,9)
+            stdout,stderr=process.communicate(timeout=45)
+            self.assertEqual(process.returncode,0,stderr.decode('utf-8',errors='replace'))
+            report=json.loads(profile.read_bytes())
+            frames=report['frames']
+            for width,height in [(640,480),(800,600),(1280,960)]:
+                matching=[f for f in frames if f['surface']==[width,height]]
+                self.assertTrue(matching,(width,height))
+                self.assertTrue(any(f['present_damage'][1]>=width*height for f in matching))
+            after=[f for f in frames if restored<=report['first_start_unix_ns']+f['elapsed_wall_ns']<restored+500_000_000]
+            self.assertTrue(any(f['present_damage'][1]>=f['surface'][0]*f['surface'][1] for f in after),
+                'restored window did not receive a complete frame')
+            self.assertTrue(any(f['present_damage'][1]<f['surface'][0]*f['surface'][1] for f in frames))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+            if previous:
+                user.SetThreadDpiAwarenessContext(previous)

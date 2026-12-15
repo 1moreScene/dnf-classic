@@ -1,5 +1,8 @@
 //! CNRDSkillInfoWindow，快捷栏上下文 0。预览对象不进入战斗技能集合。
-use super::quickslot::{SIZE, SkillIcon};
+use super::{
+    info::{DETAIL_KEY, InfoPage, decimal},
+    quickslot::SkillIcon,
+};
 use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result};
 use dnf_game::{
@@ -11,41 +14,27 @@ use dnf_game::{
 use dnf_pvf::{
     appearance::numbered_paths,
     skill::{MODE_TAGS, SkillDocument, SkillProperty, SkillValue},
-    ui::TextStyle,
 };
 use serde::Serialize;
 
-const DETAIL_KEY: &str = "F6";
 const MODE_KEY: &str = "F7";
-const WIDTH: i32 = 14 * 12;
-const BORDER: i32 = 6;
-const ROW: i32 = 13;
 const WHITE: u32 = 0xffffffff;
 const HINT: u32 = 0xfffab65e;
 const RED: u32 = 0xff3232ff;
 const BONUS: u32 = 0xffffcd53;
 const GRAY: u32 = 0xffdcdcdc;
 
-#[derive(Clone, Debug, Serialize)]
-struct Entry {
-    row: i32,
-    alignment: u8,
-    color: u32,
-    text: String,
-}
-
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SkillInfoReport {
     skill: i32,
-    level: i32,
-    learned_level: i32,
+    #[serde(flatten)]
+    levels: dnf_game::skill::SkillLevels,
     has_command: bool,
     mode: usize,
     detailed: bool,
     blocked: bool,
-    rect: [i32; 4],
-    rows: i32,
-    entries: Vec<Entry>,
+    #[serde(flatten)]
+    page: InfoPage,
 }
 
 impl SkillInfoReport {
@@ -59,7 +48,7 @@ impl SkillInfoReport {
     ) -> Result<()> {
         let data = SkillDataTables::from_document(doc, owner.modifier.job as usize, self.mode)?;
         let mut skill = CNRDSkill::new(self.skill, data);
-        skill.level = self.level;
+        skill.level = self.levels.level;
         let mut maximum = 0;
         let mut texts = std::collections::BTreeMap::new();
         let mut properties = std::collections::BTreeMap::new();
@@ -75,7 +64,7 @@ impl SkillInfoReport {
                     start = [v[0] as f32, v[1] as f32]
                 }
                 SkillValue::Property(p)
-                    if (p.level_range[0]..=p.level_range[1]).contains(&self.level) =>
+                    if (p.level_range[0]..=p.level_range[1]).contains(&self.levels.level) =>
                 {
                     properties.entry(tag).or_insert(p);
                 }
@@ -90,17 +79,17 @@ impl SkillInfoReport {
             10 => 0x1db8,
             _ => 0x1db5,
         })?;
-        let title = if self.level > self.learned_level {
+        let title = if self.levels.boosted() {
             BONUS
         } else {
             0xffc8c8c8
         };
-        self.line(
-            &format!("{} Lv {}{category}", text("[name]"), self.level),
+        self.page.line(
+            &format!("{} Lv {}{category}", text("[name]"), self.levels.level),
             title,
         );
-        self.line(text("[name2]"), title);
-        self.rows += 1;
+        self.page.line(text("[name2]"), title);
+        self.page.rows += 1;
         let cast = skill.casting_time(&mut owner.modifier);
         let casting = if cast > 0 {
             seconds(strings.getStr(0x47a)?, cast)
@@ -113,39 +102,39 @@ impl SkillInfoReport {
                 })?
                 .to_owned()
         };
-        self.add(&casting, WHITE, 0);
-        let mp = skill.mp_cost(self.level, Some(&mut owner.owner()))?;
+        self.page.add(&casting, WHITE, 0);
+        let mp = skill.mp_cost(self.levels.level, Some(&mut owner.owner()))?;
         if mp > 0 {
-            self.add(
+            self.page.add(
                 &format!("MP {mp}"),
-                cost_color(mp, skill.mp_cost(self.level, None)?),
+                cost_color(mp, skill.mp_cost(self.levels.level, None)?),
                 2,
             );
         }
-        self.rows += 1;
-        let cooldown = skill.cool_time(self.level, Some(&mut owner.owner()))?;
+        self.page.rows += 1;
+        let cooldown = skill.cool_time(self.levels.level, Some(&mut owner.owner()))?;
         if cooldown > 0 {
-            self.line(
+            self.page.line(
                 &seconds(strings.getStr(0x47d)?, cooldown),
-                cost_color(cooldown, skill.cool_time(self.level, None)?),
+                cost_color(cooldown, skill.cool_time(self.levels.level, None)?),
             );
         }
         if start != [0.0; 2] {
             let table = integer_level_table(start, maximum)?;
             let ms = table
-                .get((self.level - 1) as usize)
+                .get((self.levels.level - 1) as usize)
                 .copied()
                 .unwrap_or_default();
             if ms > 0 {
-                self.line(&seconds(strings.getStr(0x1db0)?, ms), WHITE);
+                self.page.line(&seconds(strings.getStr(0x1db0)?, ms), WHITE);
             }
         }
         let explain = text("[command key explain]");
         if !explain.is_empty() {
             if self.blocked {
-                self.line(strings.getStr(0x47e)?, RED);
+                self.page.line(strings.getStr(0x47e)?, RED);
             } else {
-                self.line(explain, WHITE);
+                self.page.line(explain, WHITE);
             }
         }
         let advantage = [
@@ -157,14 +146,14 @@ impl SkillInfoReport {
                 strings.getStr(0x530c)?,
                 &advantage.map(|v| f64::from(v) * 0.1),
             )?;
-            self.line(&hint.replace("%%", "%"), HINT);
+            self.page.line(&hint.replace("%%", "%"), HINT);
         }
         let basic = text("[basic explain]");
         let has_brief = !basic.is_empty() || properties.contains_key("[basic property]");
         if self.detailed || !has_brief {
             if let Some(property) = properties.get("[level property]") {
-                self.rows += 1;
-                self.wrap(
+                self.page.rows += 1;
+                self.page.wrap(
                     font,
                     &property_text(assets, &skill, maximum, property)?,
                     WHITE,
@@ -172,139 +161,44 @@ impl SkillInfoReport {
             }
             let explain = text("[explain]");
             if !explain.is_empty() {
-                self.rows += 1;
-                self.wrap(font, explain, GRAY)?;
+                self.page.rows += 1;
+                self.page.wrap(font, explain, GRAY)?;
             }
         } else if !basic.is_empty() {
-            self.rows += 1;
-            self.wrap(font, basic, GRAY)?;
+            self.page.rows += 1;
+            self.page.wrap(font, basic, GRAY)?;
         } else if let Some(property) = properties.get("[basic property]") {
-            self.rows += 1;
-            self.wrap(
+            self.page.rows += 1;
+            self.page.wrap(
                 font,
                 &property_text(assets, &skill, maximum, property)?,
                 WHITE,
             )?;
         }
         if self.has_command {
-            self.rows += 1;
-            self.add(
+            self.page.rows += 1;
+            self.page.add(
                 strings.getStr(if self.blocked { 0x482 } else { 0x483 })?,
                 HINT,
                 1,
             );
-            self.rows += 1;
+            self.page.rows += 1;
         }
         if has_brief {
-            self.rows += 1;
+            self.page.rows += 1;
             let hint = if self.detailed { 0x158d } else { 0x158c };
-            self.wrap(
+            self.page.wrap(
                 font,
                 &super::window::title(assets, hint, DETAIL_KEY)?,
                 WHITE,
             )?;
         }
-        self.wrap(
+        self.page.wrap(
             font,
             &super::window::title(assets, 0x1db9, MODE_KEY)?,
             WHITE,
         )
     }
-
-    /// 9DAFF0 按行登记，施放时间和 MP 占同一行。
-    fn add(&mut self, text: &str, color: u32, alignment: u8) {
-        self.entries.push(Entry {
-            row: self.rows,
-            alignment,
-            color,
-            text: text.to_owned(),
-        });
-    }
-
-    /// 追加一行左对齐文字并移至下一行。
-    fn line(&mut self, text: &str, color: u32) {
-        self.add(text, color, 0);
-        self.rows += 1;
-    }
-
-    /// 原字体按实际字宽拆行，保留词条中的换行与首行缩进。连续百分号按一个字宽测量。
-    fn wrap(&mut self, font: &mut Font, text: &str, color: u32) -> Result<()> {
-        for line in font.dialog_lines(text, WIDTH)? {
-            self.line(&line.replace("%%", "%"), color);
-        }
-        Ok(())
-    }
-
-    /// 9D9360 按技能图标矩形定位，上方放不下时尝试下方，再回到屏幕上沿。
-    fn anchor(&mut self, [x, y]: [i32; 2]) {
-        let w = WIDTH + 2 * BORDER;
-        let h = self.rows * ROW + 2 * BORDER;
-        let top = if y >= h {
-            y - h
-        } else if y + SIZE + h <= 480 {
-            y + SIZE
-        } else {
-            0
-        };
-        self.rect = [(x - (w - SIZE) / 2).clamp(0, 640 - w), top, w, h];
-    }
-
-    /// 9902CE 类型一按 12×13 平铺，9904A6 在第 2 行叠加分隔线。文字由 9DAD83 逐行提交。
-    fn draw(&self, assets: &mut Assets, font: &mut Font, canvas: &mut Canvas) -> Result<()> {
-        let [x, y, w, h] = self.rect;
-        for (r, (top, height)) in [
-            (y, BORDER),
-            (y + BORDER, h - 2 * BORDER),
-            (y + h - BORDER, BORDER),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            for (c, (left, width)) in [(x, BORDER), (x + BORDER, WIDTH), (x + w - BORDER, BORDER)]
-                .into_iter()
-                .enumerate()
-            {
-                canvas.tile(
-                    &assets.sprite("interface/popup.img", 0x86 + (r * 3 + c) as i32)?,
-                    [left, top, width, height],
-                );
-            }
-        }
-        canvas.tile(
-            &assets.sprite("interface/popup.img", 0x90)?,
-            [x + BORDER, y + BORDER + 2 * ROW, WIDTH, 1],
-        );
-        for entry in &self.entries {
-            font.draw(
-                canvas,
-                &entry.text,
-                x + 7,
-                y + 7 + ROW * entry.row,
-                TextStyle {
-                    string_id: 0,
-                    width: WIDTH as u16,
-                    alignment: entry.alignment,
-                    bold: false,
-                    outline: true,
-                    line_limit: 2,
-                    // 与原角色页、NPC 对话相同，文字参数按 COLORREF 字节顺序提交。
-                    rgba: entry.color.to_le_bytes(),
-                },
-            )?;
-        }
-        Ok(())
-    }
-}
-
-/// 44A260 先决定要显示的小数位数，实际格式化仍使用原数值。
-fn decimal(value: f32, precision: usize) -> String {
-    let mut digits = (value * 10_f32.powi(precision as i32)).round() as i64;
-    let mut places = precision;
-    while places > 0 && digits % 10 == 0 {
-        digits /= 10;
-        places -= 1;
-    }
-    format!("{value:.places$}")
 }
 
 /// 9D98A0、9D9A50、9D9B02 共用毫秒到秒及原编号格式。
@@ -460,19 +354,15 @@ impl CNRDSkillInfoWindow {
         font: &mut Font,
         (icon, point): (&SkillIcon, [i32; 2]),
     ) -> Result<&SkillInfoReport> {
-        let (id, level, blocked) = (icon.id, icon.level, icon.command_blocked);
+        let (id, blocked) = (icon.id, icon.command_blocked);
         let owner = self.owner.as_mut().context("skill preview owner missing")?;
         let job = u32::try_from(owner.modifier.job)?;
         if self.source.as_ref().is_none_or(|(old, _)| *old != id) {
-            let lists = numbered_paths(&assets.pvf.read("skill/skilllist.lst")?)?;
-            let list = lists.get(&job).context("skill list missing")?;
-            let paths = numbered_paths(&assets.pvf.read(&format!("skill/{list}"))?)?;
-            let path = paths
-                .get(&u32::try_from(id)?)
-                .context("skill path missing")?;
             self.source = Some((
                 id,
-                SkillDocument::parse(&assets.pvf.read(&format!("skill/{path}"))?)?,
+                SkillDocument::parse(
+                    &skill_script(assets, job, id)?.context("skill path missing")?,
+                )?,
             ));
         }
         let (_, doc) = self.source.as_ref().context("skill document missing")?;
@@ -487,8 +377,7 @@ impl CNRDSkillInfoWindow {
         };
         if self.current.as_ref().is_none_or(|r| {
             r.skill != id
-                || r.level != level
-                || r.learned_level != icon.learned_level
+                || r.levels != icon.levels
                 || r.has_command != icon.has_command
                 || r.mode != mode
                 || r.detailed != self.detailed
@@ -496,8 +385,7 @@ impl CNRDSkillInfoWindow {
         }) {
             let mut report = SkillInfoReport {
                 skill: id,
-                level,
-                learned_level: icon.learned_level,
+                levels: icon.levels,
                 has_command: icon.has_command,
                 mode,
                 detailed: self.detailed,
@@ -508,7 +396,7 @@ impl CNRDSkillInfoWindow {
             self.current = Some(report);
         }
         let report = self.current.as_mut().context("skill description missing")?;
-        report.anchor(point);
+        report.page.anchor(point);
         Ok(report)
     }
 }
@@ -535,9 +423,22 @@ impl Scene {
         };
         let report = window.show(assets, font, skill)?;
         let clip = canvas.clip(None);
-        let result = report.draw(assets, font, canvas);
+        let result = report.page.draw(assets, font, canvas);
         canvas.clip(clip);
         result?;
         Ok(Some(report.clone()))
     }
+}
+
+/// 物品的技能等级词条与技能快捷栏共用职业注册表，失效的可选引用不占行。
+pub(super) fn skill_script(assets: &Assets, job: u32, id: i32) -> Result<Option<Vec<u8>>> {
+    let lists = numbered_paths(&assets.pvf.read("skill/skilllist.lst")?)?;
+    let Some(list) = lists.get(&job) else {
+        return Ok(None);
+    };
+    let paths = numbered_paths(&assets.pvf.read(&format!("skill/{list}"))?)?;
+    let Some(path) = paths.get(&(id as u32)) else {
+        return Ok(None);
+    };
+    Ok(Some(assets.pvf.read(&format!("skill/{path}"))?))
 }

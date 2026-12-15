@@ -11,6 +11,41 @@ mod passive;
 pub use passive::{PassiveObjectPacket, StraightParticle};
 pub const SET_HP: u16 = 0x0c;
 pub const SET_MP: u16 = 0x0d;
+pub const SET_LEVEL: u16 = 0x0f;
+
+/// 原 42C600..42C663 发送两个对象标识和新旧等级。对等消息没有经验或技能点。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelPacket {
+    pub identity: [u16; 2],
+    pub previous: u8,
+    pub level: u8,
+}
+
+impl LevelPacket {
+    /// 复用可靠类型二广播，正文依次为网络编号、对象编号、原等级、新等级。
+    pub fn message(self) -> crate::nudp::PeerMessage {
+        let mut body = self.identity[0].to_le_bytes().to_vec();
+        body.extend(self.identity[1].to_le_bytes());
+        body.extend([self.previous, self.level]);
+        crate::nudp::PeerMessage {
+            kind: 2,
+            opcode: SET_LEVEL,
+            body,
+        }
+    }
+
+    /// 944006..94403D 按两个字和两个字节读取，禁止部分写入及额外字段。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let packet = Self {
+            identity: [r.u16()?, r.u16()?],
+            previous: r.u8()?,
+            level: r.u8()?,
+        };
+        r.finish()?;
+        Ok(packet)
+    }
+}
 
 /// 原 4BEC30 写入、942550 case 0x0D 读取的 MP 通知。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

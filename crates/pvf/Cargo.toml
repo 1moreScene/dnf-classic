@@ -12,3 +12,6 @@ encoding_rs.workspace = true
 md-5.workspace = true
 serde.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+memmap2 = "=0.9.12"
+

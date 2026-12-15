@@ -1,4 +1,5 @@
 //! 公共城镇场景加载和绘制；房间使用 TWN → MAP → TIL/ANI，不在页面中拼接专用背景。
+mod effects;
 pub(crate) mod presence;
 use crate::{assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result, bail, ensure};
@@ -67,6 +68,10 @@ pub struct TownScene {
     pub motion: TownMotionState,
     #[serde(skip)]
     destination_mark: Option<dnf_game::animation::CNRDAnimation>,
+    #[serde(skip)]
+    pub(crate) local_level: u8,
+    #[serde(skip)]
+    effects: effects::AttachedAnimations,
     pub players: BTreeMap<u16, TownPlayer>,
     #[serde(skip)]
     pub(crate) balloon: crate::game_ui::MessageBalloon,
@@ -210,6 +215,8 @@ impl TownScene {
             // 原运动记录构造 5237C0 与重置 5225C0 将 +34 初始朝向设为 1（右）。
             player: CNRDVirtualCharacter::entered(position, MovementDirection::Right)?,
             destination_mark: None,
+            local_level: 0,
+            effects: Default::default(),
             motion: TownMotionState {
                 facing: MovementDirection::Right,
                 moving: false,
@@ -245,8 +252,10 @@ impl TownScene {
     pub fn change_area(&mut self, assets: &mut Assets, entry: AreaState) -> Result<()> {
         let mut new = Self::enter(assets, entry)?;
         new.party = self.party;
+        new.local_level = self.local_level;
         new.appearances = self.appearances.take();
         new.input_devices = std::mem::take(&mut self.input_devices);
+        new.player.speed_multiplier = self.player.speed_multiplier;
         new.player.facing = self.player.facing;
         new.motion.facing = self.player.facing;
         *self = new;
@@ -698,6 +707,8 @@ impl TownScene {
         let [x, y] = player.position();
         let position = self.screen_position([x, y, 0], Layer::Normal);
         let actor = other.map_or(self.entry.actor_id, |user| user.character.slot);
+        let effects = other.map_or(&self.effects, |user| &user.effects);
+        effects.draw(scene, assets, &prefix, position, true)?;
         let party = self.party.filter(|p| p.seat(actor).is_some());
         // 4B6E91 登记 Base 100、99。4B28CB 比较队长对象，队伍光圈先于本人光圈。
         if let Some(p) = party {
@@ -747,6 +758,7 @@ impl TownScene {
         } else {
             crate::appearance::add_rest(scene, assets, character, position)?
         };
+        effects.draw(scene, assets, &prefix, position, false)?;
         // 4B5653、4B5713、4B5724：整组居中，等级和姓名相隔 3，顶部位于脚底减身高再减 24。
         let level = format!("Lv.{}", character.level);
         let level_width = font.width(&level)?;

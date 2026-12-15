@@ -1,0 +1,185 @@
+//! 装扮加成只从当前穿戴快照重建，透明外观编号不参与属性或套装计数。
+use super::{attributes::CharacterAttributes, character_entry::SkillLevelAdjustment};
+use anyhow::{Context, Result, ensure};
+use dnf_protocol::player::EquippedItem;
+use dnf_pvf::{
+    character::ATTRIBUTE_TAGS,
+    equipment::{Ability, Catalog, JOBS, SelectAbility},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default, Debug)]
+pub struct Bonuses {
+    values: Vec<(String, f32)>,
+    pub skills: Vec<SkillLevelAdjustment>,
+    pub room_speed: f32,
+    pub pieces: BTreeMap<i32, usize>,
+    pub full_sets: Vec<u32>,
+}
+/// 装扮选择字段与固定属性的同义名，说明和实际属性合并共用。
+pub fn attribute_key(tag: &str) -> String {
+    let key = match tag {
+        "[HP_REGENRATE]" => "[hp regen speed]",
+        "[MP_REGENRATE]" => "[mp regen speed]",
+        "[INVENTORY_MAX_WEIGHT]" => "[inventory limit]",
+        "[ACTIVESTATUS_TOLERANCE_ALL]" => "[all activestatus resistance]",
+        "[ACTIVESTATUS_TOLERANCE_STUCK]" => "[stuck resistance]",
+        "[ELEMENT_TOLERANCE_FIRE]" => "[fire resistance]",
+        "[ELEMENT_TOLERANCE_WATER]" => "[water resistance]",
+        "[ELEMENT_TOLERANCE_LIGHT]" => "[light resistance]",
+        "[ELEMENT_TOLERANCE_DARK]" => "[dark resistance]",
+        _ => tag,
+    };
+    key.to_ascii_lowercase().replace('_', " ")
+}
+impl Bonuses {
+    /// 统一固定属性和选择属性的命名，速度保留千分值直到最终合并。
+    pub(super) fn add(&mut self, tag: &str, value: f32) {
+        self.values.push((attribute_key(tag), value));
+    }
+    /// 保留每条职业编号和原顺序，统一在 4E2F70 对应入口判断是否适用。
+    pub(super) fn skill(&mut self, owner: &str, skill: i32, amount: i32) -> Result<()> {
+        let job = if owner == "[common]" {
+            SkillLevelAdjustment::COMMON_JOB
+        } else {
+            JOBS.iter()
+                .position(|&name| name == owner)
+                .context("invalid skill owner")? as i32
+        };
+        self.skills
+            .push(SkillLevelAdjustment { job, skill, amount });
+        Ok(())
+    }
+    /// 单件、镶嵌、成套和计件属性使用同一入口。
+    fn ability(&mut self, a: &Ability) -> Result<()> {
+        self.ability_values(a)?;
+        for (key, range) in [
+            ("[equipment physical attack]", a.equipment_physical_attack),
+            ("[equipment magical attack]", a.equipment_magical_attack),
+            ("[equipment physical defense]", a.equipment_physical_defense),
+            ("[equipment magical defense]", a.equipment_magical_defense),
+        ] {
+            if let Some([lo, hi]) = range {
+                ensure!(lo == hi, "variable avatar equipment stat requires quality");
+                self.add(key, lo as f32);
+            }
+        }
+        Ok(())
+    }
+    /// 普通装备与装扮共用标量、技能等级和城镇速度的属性追加入口。
+    pub(super) fn ability_values(&mut self, a: &Ability) -> Result<()> {
+        for (k, &v) in &a.values {
+            self.add(k, v as f32);
+        }
+        for (k, &v) in &a.floats {
+            self.add(k, v);
+        }
+        for (owner, id, level) in &a.skill_levelup {
+            self.skill(owner, *id, *level)?;
+        }
+        self.room_speed += a.room_speed.unwrap_or_default();
+        Ok(())
+    }
+    /// 按真实部位去重，主件清单逐编号核对，计件套装逐档累计。
+    pub fn collect(catalog: &Catalog, job: u8, worn: &[EquippedItem]) -> Result<Self> {
+        ensure!(usize::from(job) < JOBS.len(), "invalid avatar job");
+        let mut bonus = Self::default();
+        let mut avatars: Vec<_> = worn.iter().filter(|item| item.slot < 9).collect();
+        avatars.sort_by_key(|item| item.slot);
+        let ids: BTreeSet<_> = avatars.iter().map(|item| item.id).collect();
+        let mut slots = BTreeSet::new();
+        for item in avatars {
+            let equ = catalog.get(item.id)?;
+            equ.check_job(job)?;
+            ensure!(
+                equ.slot == item.slot && slots.insert(equ.slot),
+                "invalid worn avatar"
+            );
+            let a = equ.avatar.as_ref().context("missing avatar")?;
+            bonus.ability(&a.ability)?;
+            if let Some(option) = a.select_ability.get(usize::from(item.durability)) {
+                match option {
+                    SelectAbility::SkillLevel { job, skill, level } => {
+                        bonus.skill(job, *skill, *level)?
+                    }
+                    SelectAbility::Status {
+                        attribute, value, ..
+                    } => bonus.add(attribute, *value),
+                }
+            }
+            if let Some(set) = &a.set_ability
+                && !a.set_items.is_empty()
+                && a.set_items.iter().all(|id| ids.contains(id))
+            {
+                bonus.full_sets.push(item.id);
+                bonus.ability(set)?;
+            }
+            for jewel in catalog
+                .1
+                .validate(a, item.durability, &item.avatar_sockets)?
+            {
+                bonus.ability(&jewel.enchant)?;
+            }
+            if let Some(&id) = a.integers.get("[part set index]") {
+                let set = catalog.1.sets.get(&id).context("unknown avatar part set")?;
+                if set.slots.contains_key(&equ.slot) {
+                    *bonus.pieces.entry(id).or_default() += 1;
+                }
+            }
+        }
+        for (id, count) in bonus.pieces.clone() {
+            for (_, a) in catalog.1.sets[&id].pieces.range(..=count) {
+                bonus.ability(a)?;
+            }
+        }
+        Ok(bonus)
+    }
+    /// 从新装载的 CHR 或网络基础记录起算，百分比和装备防御进入各自的公共字段。
+    pub fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
+        for (key, value) in &self.values {
+            let n = *value;
+            let tag = key.as_str();
+            match tag {
+                "[attack speed]" | "[cast speed]" | "[move speed]" => {
+                    a.add_multiplier(tag, n, 0.001)?
+                }
+                "[mp regen speed rate]" => a.add_multiplier("[mp regen speed]", n, 0.01)?,
+                "[mp max rate]" => a.add_multiplier("[mp max]", n, 0.01)?,
+                "[equipment physical attack]" => a.weapon_attack[0].base += n as i32,
+                "[equipment magical attack]" => a.weapon_attack[1].base += n as i32,
+                "[anti evil]" => a.exorcism += n as i32,
+                "[rigidity]" => a.hit_stun.base += n as i32,
+                "[fire attack]" => a.elemental_damage[0].base += n as i32,
+                "[water attack]" => a.elemental_damage[1].base += n as i32,
+                "[dark attack]" => a.elemental_damage[2].base += n as i32,
+                "[light attack]" => a.elemental_damage[3].base += n as i32,
+                "[equipment physical defense]" => a.equipment_defense[0].base += n as i32,
+                "[equipment magical defense]" => a.equipment_defense[1].base += n as i32,
+                "[physical absolute defense]" => a.flat_reduction[0] += n / 100.,
+                "[magical absolute defense]" => a.flat_reduction[1] += n / 100.,
+                "[physical critical hit]" => a.critical_hit[0] += n,
+                "[magical critical hit]" => a.critical_hit[1] += n,
+                "[stuck]" => {
+                    a.equipment_stuck += n;
+                    a.hit_rate -= n;
+                }
+                "[stuck on attack]" => {
+                    a.stuck_on_attack += n;
+                    a.hit_rate -= n;
+                }
+                "[all activestatus resistance]" | "[all elemental resistance]" => {
+                    let group = if tag == "[all elemental resistance]" {
+                        &ATTRIBUTE_TAGS[6..10]
+                    } else {
+                        &ATTRIBUTE_TAGS[19..]
+                    };
+                    for &t in group {
+                        a.set_base(t, a.get(t)?.base + n as i32)?;
+                    }
+                }
+                _ => a.set_base(tag, a.get(tag)?.base + n as i32)?,
+            }
+        }
+        Ok(())
+    }
+}

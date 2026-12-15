@@ -1,0 +1,544 @@
+//! 9CA440 读取脚本、当前实例与本人穿戴，按条件向详情和套装窗口提交行。
+use super::*;
+use crate::{
+    game_ui::{info::decimal, skill_info::skill_script, window},
+    help::format_numbers,
+};
+use dnf_pvf::{
+    equipment::{Catalog, ItemFields, JOBS, SelectAbility},
+    skill::SkillDocument,
+};
+mod attributes;
+mod creature;
+mod effects;
+mod sets;
+
+const WHITE: u32 = 0xffffffff;
+const BLUE: u32 = 0xffedd568;
+const HINT: u32 = 0xfffab65e;
+const RED: u32 = 0xff3232ff;
+const GRAY: u32 = 0xff808080;
+const GREEN: u32 = 0xff1eff78;
+
+/// 483960 的颜色表和 483AF0 的装扮、宠物分支。颜色按 COLORREF 提交。
+fn rarity(value: i32, special: bool) -> u32 {
+    if special {
+        return if value == 2 { 0xffffffb3 } else { 0xff00b1ff };
+    }
+    match value {
+        1 => BLUE,
+        2 => 0xffff6bb3,
+        3 => 0xfff000ff,
+        4 => 0xff00b1ff,
+        5 => 0xff6666ff,
+        _ => WHITE,
+    }
+}
+
+/// 语言表中副名等可选条目允许不存在，未挂载整张表则报错。
+fn text(assets: &Assets, fields: &ItemFields, tag: &str) -> Result<String> {
+    match fields.field(tag).and_then(|f| f.text.as_ref()) {
+        Some(value) => Ok(assets.optional_script_text(value)?.unwrap_or_default()),
+        None => Ok(String::new()),
+    }
+}
+
+/// 44A260 选择有效小数位，再按客户端两次百分号转义和数字正负号排版。
+fn number(template: &str, value: f32) -> Result<String> {
+    let places = decimal(value, 2)
+        .split_once('.')
+        .map_or(0, |(_, v)| v.len());
+    let fmt = template.replace(".*f", &format!(".{places}f"));
+    Ok(format_numbers(&fmt, &[value.into()])?.replace("%%", "%"))
+}
+
+/// 技能名沿职业 LST 回查技能脚本，避免使用物品说明中的描述猜技能。
+fn skill_name(assets: &Assets, job: u8, id: i32) -> Result<Option<String>> {
+    if let Some(raw) = skill_script(assets, u32::from(job), id)?
+        && let Some(name) = SkillDocument::name(&raw)?
+    {
+        return assets.optional_script_text(&name);
+    }
+    Ok(None)
+}
+
+/// 9CAAAF、9D6D82 在实际名称和副名之后空一行。
+fn header(page: &mut InfoPage, font: &mut Font, name: &str, name2: &str, color: u32) -> Result<()> {
+    page.wrap(font, name, color)?;
+    if !name2.is_empty() {
+        page.wrap(font, name2, color)?;
+    }
+    page.rows += 1;
+    Ok(())
+}
+
+/// 9CE0F8 普通说明优先；简详文本和参数说明各自保留独立作用域。
+fn explain(
+    a: &Assets,
+    font: &mut Font,
+    page: &mut InfoPage,
+    f: &ItemFields,
+    tags: [&str; 2],
+    detailed: bool,
+    color: u32,
+) -> Result<bool> {
+    let brief = text(a, f, tags[0])?;
+    let full = text(a, f, tags[1])?;
+    let toggle = !brief.is_empty() && !full.is_empty();
+    let selected = if detailed && toggle || brief.is_empty() {
+        full
+    } else {
+        brief
+    };
+    if !selected.is_empty() {
+        page.wrap(font, &selected, color)?;
+    }
+    if toggle {
+        page.rows += 1;
+        page.wrap(
+            font,
+            &window::title(a, if detailed { 0x158d } else { 0x158c }, DETAIL_KEY)?,
+            WHITE,
+        )?;
+    }
+    Ok(toggle)
+}
+
+/// 9CAB92、9CAF9B 把单件重量和回收价放到同一行。装扮和宠物不显示回收价。
+fn weight_and_price(
+    a: &Assets,
+    page: &mut InfoPage,
+    f: &ItemFields,
+    item: &Item,
+    slot: Option<u8>,
+) -> Result<()> {
+    if let Some(grams) = f.number("[weight]").filter(|&g| g != 0) {
+        page.add(&format!("{}kg", decimal(grams as f32 * 0.001, 3)), WHITE, 0);
+    }
+    if !matches!(slot, Some(0..=8 | 19)) {
+        if a.price_table.get().is_none() {
+            let _ = a
+                .price_table
+                .set(dnf_pvf::equipment::PriceTable::load(&a.pvf)?);
+        }
+        let table = a.price_table.get().context("missing PriceTable")?;
+        if let Some(value) = dnf_game::item::sale_price(table, f, item.durability) {
+            let digits = crate::game_ui::item_inventory::currency_number(value);
+            page.add(&format!("{digits}{}", a.strings.getStr(0x1a8)?), WHITE, 2);
+        }
+        page.rows += 1;
+    }
+    Ok(())
+}
+
+/// 1160DA0 按穿戴部位索引查名称。
+fn part(slot: u8) -> i32 {
+    match slot {
+        0..=7 => 0x3da + i32::from(slot),
+        8 => 0xdac,
+        9..=18 => 0x3e2 + i32::from(slot - 9),
+        _ => 0xc4e + i32::from(slot - 19),
+    }
+}
+
+/// 9CB124 和 9BEF00 按实际职业和子类取武器、护甲、攻击速度及当前耐久。
+fn equipment(
+    a: &Assets,
+    font: &mut Font,
+    page: &mut InfoPage,
+    f: &ItemFields,
+    item: &Item,
+    slot: u8,
+) -> Result<()> {
+    let s = &a.strings;
+    let job = JOBS.iter().position(|&j| j == f.value("[usable job]"));
+    let sub = f.number("[sub type]").unwrap_or_default();
+    if slot == 9
+        && let Some(job) = job
+    {
+        let base = [0x3ec, 0x3f2, 0x3f8, 0x3fd, 0xdfc, 0x3f8][job];
+        page.add(s.getStr(base + sub)?, WHITE, 0);
+        page.add(s.getStr(part(slot))?, WHITE, 2);
+        page.rows += 1;
+        let mut rate = f.number("[attack speed]").unwrap_or_default();
+        if matches!(job, 2 | 5) {
+            let gun = dnf_pvf::particle::GunInfo::load(&a.pvf, sub.try_into()?)?;
+            rate = (1000 + rate) * gun.integers[9] / 1000 - 1000;
+        }
+        let speed = match rate {
+            100.. => 0x3c5,
+            30..=99 => 0x3c6,
+            -29..=29 => 0x3c7,
+            -99..=-30 => 0x3c8,
+            _ => 0x3c9,
+        };
+        let label = if matches!(job, 2 | 5) { 0x409 } else { 0x40a };
+        page.line(&s.getStr(label)?.replace("%s", s.getStr(speed)?), WHITE);
+        // 9CB26F 按武器所属职业与子类读取 CHR 的四项倍率，先乘百分比再舍入。
+        let (_, doc) = dnf_pvf::character::Document::for_job(&a.pvf, job as u8)?;
+        if let Some(row) = doc
+            .weapon_skill_info
+            .as_ref()
+            .and_then(|rows| rows.get(sub as usize))
+        {
+            let rates = row.parameters.map(|v| {
+                dnf_game::physics::round_coordinate((f64::from(v as f32) * 100. - 100.) as f32)
+            });
+            for (index, mods) in rates.chunks_exact(2).enumerate() {
+                if mods == [0, 0] {
+                    continue;
+                }
+                let mut line = s.getStr(0x83d + index as i32)?.to_owned();
+                if mods[0] != 0 {
+                    line.push_str(&number(" MP%+d%%%%", mods[0] as f32)?);
+                }
+                if mods[1] != 0 {
+                    line.push_str(&number(s.getStr(0x83f)?, mods[1] as f32)?);
+                }
+                page.wrap(font, &line, WHITE)?;
+            }
+        }
+    } else if (11..=15).contains(&slot) {
+        page.add(s.getStr(0x402 + sub)?, WHITE, 0);
+        page.add(s.getStr(part(slot))?, WHITE, 2);
+        page.rows += 1;
+    } else if (20..=22).contains(&slot) {
+        page.line(
+            &format!(
+                "{} {}",
+                s.getStr(0x887 + i32::from(slot))?,
+                s.getStr(0x89a)?
+            ),
+            WHITE,
+        );
+    } else if matches!(slot, 10 | 16..=18) {
+        page.add(s.getStr(part(slot))?, WHITE, 2);
+        page.rows += 1;
+    }
+    if let Some(max) = f.number("[durability]").filter(|&v| v > 0) {
+        let line = format_numbers(s.getStr(0x40b)?, &[item.durability.into(), max.into()])?;
+        page.add(&line, if item.durability == 0 { RED } else { WHITE }, 0);
+    }
+    Ok(())
+}
+
+/// 9CEC60/9CEC88 的类别表。消耗、投掷与设置在同一行右侧提交冷却。
+fn stackable(a: &Assets, page: &mut InfoPage, f: &ItemFields) -> Result<()> {
+    let (label, cooldown) = match f.value("[stackable type]") {
+        "[waste]" | "[unlimited waste]" | "[expert town potion]" => (0x410, Some(0x411)),
+        "[throw]" => (0x412, Some(0x413)),
+        "[set]" => (0x414, Some(0x415)),
+        "[material]" | "[material expert job]" => (0x416, None),
+        "[recipe]" => (0x417, None),
+        "[legacy]" => (0x418, None),
+        "[quest]" => (0x419, None),
+        "[avatar jewel]" => (0xa45a, None),
+        _ => return Ok(()),
+    };
+    page.add(a.strings.getStr(label)?, WHITE, 0);
+    if let Some(key) = cooldown
+        && let Some(ms) = f.number("[cool time]")
+    {
+        page.add(
+            &number(a.strings.getStr(key)?, ms as f32 * 0.001)?,
+            WHITE,
+            2,
+        );
+    }
+    page.rows += 1;
+    Ok(())
+}
+
+/// 9CB6DD..9CC164 结合当前封装、等级和职业输出限制。
+fn requirements(
+    a: &Assets,
+    font: &mut Font,
+    page: &mut InfoPage,
+    f: &ItemFields,
+    item: &Item,
+    viewer: &Viewer,
+    (slot, quality): (Option<u8>, Option<usize>),
+) -> Result<()> {
+    let s = &a.strings;
+    let attach = match f.value("[attach type]") {
+        "[trade]" => Some(0x40c),
+        "[trade delete]" => Some(0x40d),
+        "[sealing]" if item.sealed == 1 => Some(0x40e),
+        "[sealing]" => Some(0x40f),
+        _ => None,
+    };
+    // 9CB694 不推进行号，交易限制与耐久共行。堆叠物品的限制和上限各占一行。
+    if let Some(key) = attach
+        && !matches!(slot, Some(0..=8))
+        && !(slot == Some(19) && f.number("[sub type]").unwrap_or_default() != 0)
+    {
+        page.add(s.getStr(key)?, WHITE, 2);
+        if slot.is_none() {
+            page.rows += 1;
+        }
+    }
+    if slot.is_some() {
+        page.rows += 1;
+    } else if let Some(limit) = f.number("[stack limit]").filter(|&v| v != 1_000_000) {
+        page.add(&number(s.getStr(0x15c3)?, limit as f32)?, WHITE, 2);
+        page.rows += 1;
+    }
+    // 9CBB9F 的 +184 取文字，+188 按 D1FACC 的五个 COLORREF 标色。左侧可以同时显示等级。
+    if let Some(index) = quality {
+        let color = [0xff9bc8e6, 0xff9bc8e6, 0xffedd568, 0xff00f2ff, 0xff00f2ff][index];
+        page.add(s.getStr(0x6d6 + index as i32)?, color, 2);
+    }
+    if let Some(level) = f.number("[minimum level]").filter(|&n| n > 1) {
+        page.line(
+            &number(s.getStr(0xbb8)?, level as f32)?,
+            if i32::from(viewer.level) < level {
+                RED
+            } else {
+                WHITE
+            },
+        );
+    } else if quality.is_some() {
+        page.rows += 1;
+    }
+    let jobs = f.args("[usable job]");
+    let allowed = jobs
+        .iter()
+        .any(|j| JOBS.get(viewer.job as usize) == Some(&j.as_str()));
+    let mut names = Vec::new();
+    for j in jobs {
+        if let Some(i) = JOBS.iter().position(|&tag| tag == j) {
+            names.push(s.getStr(0x59fe + i as i32)?);
+        }
+    }
+    if !names.is_empty() {
+        page.wrap(
+            font,
+            &s.getStr(0x41c)?.replace("%s", &names.join(", ")),
+            if allowed { WHITE } else { RED },
+        )?;
+    }
+    if let Some(id) = f.number("[required skill]")
+        && let Some(job) = JOBS.iter().position(|&j| j == f.value("[usable job]"))
+        && let Some(name) = skill_name(a, job as u8, id)?
+    {
+        page.wrap(font, &s.getStr(0x41d)?.replace("%s", &name), WHITE)?;
+    }
+    Ok(())
+}
+
+/// 9CC332..9CC67B 的选择属性来自装扮实例，不能把可选列表全部加到当前物品。
+fn avatar(
+    a: &Assets,
+    page: &mut InfoPage,
+    catalog: &Catalog,
+    item: &Item,
+    viewer: &Viewer,
+) -> Result<()> {
+    let Some(avatar) = catalog.get(item.id)?.avatar.as_ref() else {
+        return Ok(());
+    };
+    if let Some(choice) = avatar.select_ability.get(usize::from(item.durability)) {
+        page.line(a.strings.getStr(0x420)?, HINT);
+        match choice {
+            SelectAbility::Status {
+                attribute, value, ..
+            } => {
+                let tag = dnf_game::character::avatar::attribute_key(attribute);
+                attributes::stat(a, page, &tag, *value, BLUE)?;
+            }
+            SelectAbility::SkillLevel { job, skill, level } => {
+                attributes::skill(a, page, viewer, job, *skill, *level, BLUE)?
+            }
+        }
+    } else if avatar.select_ability.is_empty() {
+        page.line(a.strings.getStr(0x41f)?, HINT);
+    }
+    let remaining = match item.additional {
+        0 => a.strings.getStr(0x423)?.to_owned(),
+        n if n >= 86400 => number(a.strings.getStr(0x421)?, (n / 86400) as f32)?,
+        n => number(a.strings.getStr(0x422)?, (n / 3600) as f32)?,
+    };
+    page.line(&remaining, WHITE);
+    Ok(())
+}
+
+/// 9CE085..9CE60E 对已开孔的装扮及徽章按孔位掩码逐项输出。
+fn sockets(
+    a: &Assets,
+    font: &mut Font,
+    page: &mut InfoPage,
+    catalog: &Catalog,
+    item: &Item,
+    hit: &ItemHover,
+    viewer: &Viewer,
+) -> Result<()> {
+    if let Some(j) = catalog.1.jewels.get(&item.id) {
+        page.line(a.strings.getStr(0xa459)?, WHITE);
+        for i in 0..5 {
+            if j.mask & (1 << i) != 0 {
+                page.line(a.strings.getStr(0xa449 + i)?, WHITE);
+            }
+        }
+    }
+    let mut any = false;
+    for cell in item.avatar_sockets.chunks_exact(6) {
+        let mask = u16::from_le_bytes(cell[..2].try_into()?);
+        if mask == 0 {
+            continue;
+        }
+        any = true;
+        let id = u32::from_le_bytes(cell[2..].try_into()?);
+        if id == 0 {
+            page.line(a.strings.getStr(0xa447)?, GRAY);
+        } else {
+            let jewel = catalog.item_info(&a.pvf, id)?;
+            page.wrap(font, &text(a, &jewel, "[name]")?, GREEN)?;
+            if let Some(enchant) = jewel.field("[enchant]") {
+                attributes::lines(
+                    a,
+                    font,
+                    page,
+                    &enchant.children,
+                    viewer,
+                    GREEN,
+                    attributes::Section::Extra,
+                )?;
+            }
+        }
+    }
+    if any && hit.space == 3 {
+        for id in [0xa45e, 0xa45f] {
+            page.line(a.strings.getStr(id)?, 0xff00f0ff);
+        }
+    }
+    Ok(())
+}
+
+/// 9CA440 主说明直接使用当前档案和当前实例，无网络请求。
+pub(super) fn populate(
+    a: &mut Assets,
+    font: &mut Font,
+    item: &Item,
+    hit: &ItemHover,
+    viewer: &Viewer,
+    detailed: bool,
+) -> Result<ItemInfoReport> {
+    let catalog = a.equipment()?;
+    let mut f = catalog.item_info(&a.pvf, item.id)?;
+    let slot = catalog.0.get(&item.id).map(|e| e.slot);
+    let quality = if let Some(slot) = slot {
+        if a.item_variation.get().is_none() {
+            let _ = a
+                .item_variation
+                .set(dnf_game::item::StatRandomVariation::load(&a.pvf)?);
+        }
+        a.item_variation
+            .get()
+            .context("missing item variation")?
+            .apply(&mut f, item.id, slot, item.additional)?
+    } else {
+        None
+    };
+    let mut name = text(a, &f, "[name]")?;
+    // 460B61..460BB3 从装备实例读取强化等级，D20128 为原始名称模板。
+    let upgrade = item.attribute & 31;
+    if matches!(slot, Some(9..=18)) && upgrade > 0 {
+        name = format!("+{upgrade} {name}");
+    }
+    let mut page = InfoPage::default();
+    let color = rarity(
+        f.number("[rarity]").unwrap_or_default(),
+        matches!(slot, Some(0..=8 | 19)),
+    );
+    header(&mut page, font, &name, &text(a, &f, "[name2]")?, color)?;
+    weight_and_price(a, &mut page, &f, item, slot)?;
+    if let Some(slot) = slot {
+        equipment(a, font, &mut page, &f, item, slot)?;
+    } else {
+        stackable(a, &mut page, &f)?;
+    }
+    requirements(a, font, &mut page, &f, item, viewer, (slot, quality))?;
+    attributes::lines(
+        a,
+        font,
+        &mut page,
+        &f,
+        viewer,
+        BLUE,
+        attributes::Section::Base,
+    )?;
+    if let Some(enchant) = f.field("[enchant]") {
+        attributes::lines(
+            a,
+            font,
+            &mut page,
+            &enchant.children,
+            viewer,
+            BLUE,
+            attributes::Section::Extra,
+        )?;
+    }
+    if item.enchant != 0 && catalog.1.stackables.contains_key(&item.enchant) {
+        let card = catalog.item_info(&a.pvf, item.enchant)?;
+        if let Some(enchant) = card.field("[enchant]") {
+            attributes::lines(
+                a,
+                font,
+                &mut page,
+                &enchant.children,
+                viewer,
+                GREEN,
+                attributes::Section::Extra,
+            )?;
+        }
+    }
+    if matches!(slot, Some(0..=8)) {
+        avatar(a, &mut page, &catalog, item, viewer)?;
+    }
+    if matches!(slot, Some(19..=22)) {
+        creature::lines(a, font, &mut page, &f, viewer)?;
+    }
+    effects::usage(a, font, &mut page, &f)?;
+    if slot == Some(19) && f.number("[sub type]") == Some(1) {
+        page.wrap(font, a.strings.getStr(0x8c5)?, HINT)?;
+    }
+    let description = text(a, &f, "[explain]")?;
+    if !description.is_empty() {
+        page.wrap(font, &description, BLUE)?;
+    } else {
+        explain(
+            a,
+            font,
+            &mut page,
+            &f,
+            ["[basic explain]", "[detail explain]"],
+            detailed,
+            BLUE,
+        )?;
+    }
+    sockets(a, font, &mut page, &catalog, item, hit, viewer)?;
+    let flavor = text(a, &f, "[flavor text]")?;
+    if !flavor.is_empty() {
+        page.rows += 1;
+        page.wrap(font, &flavor, 0xff969696)?;
+    }
+    if hit.context <= 1
+        && matches!(
+            f.value("[stackable type]"),
+            "[waste]" | "[quest receive]" | "[unlimited waste]"
+        )
+    {
+        page.rows += 1;
+        page.add(a.strings.getStr(0x424)?, HINT, 1);
+        page.rows += 1;
+    }
+    let set = sets::build(a, font, &catalog, &f, hit, viewer, detailed)?;
+    Ok(ItemInfoReport {
+        id: item.id,
+        equipment: slot.is_some(),
+        detailed,
+        page,
+        set,
+        cursor_alpha: 255,
+    })
+}

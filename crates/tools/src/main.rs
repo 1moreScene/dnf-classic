@@ -39,6 +39,8 @@ Commands:\n\
   til <archive> <virtual-path>         Complete TIL declarations JSON\n\
   town-verify <archive>              Parse all TWN and TIL entries\n\
   chr-path <archive> <virtual-path> <motion|attack> <tag> [index]  Resolve declared path\n\
+  equipment-verify <archive>          Validate equipment.lst, declarations and direct abilities\n\
+  equipment <archive> <virtual-path>   Read an equipment declaration\n\
   equipment-appearance <archive> <virtual-path>  Equipment appearance fields JSON\n\
   ui-verify <archive>                 Parse every .ui and report all controls\n\
   ui-parameters <archive> <virtual-path>  Typed parameters for every UI control\n\
@@ -84,7 +86,7 @@ fn run() -> Result<()> {
     ensure!(args.len() >= 2, "{USAGE}");
     let expected = match args[0].as_str() {
         "info" | "verify" | "ani-verify" | "ui-verify" | "town-verify" | "atk-verify"
-        | "skl-verify" | "dungeon-verify" => 2..=2,
+        | "skl-verify" | "equipment-verify" | "dungeon-verify" => 2..=2,
         "list" => 2..=3,
         "read"
         | "tokens"
@@ -101,6 +103,7 @@ fn run() -> Result<()> {
         | "twn"
         | "map"
         | "til"
+        | "equipment"
         | "equipment-appearance" => 3..=3,
         "extract" | "ui-reencode" => 4..=4,
         "replace" => 5..=5,
@@ -258,6 +261,53 @@ fn run() -> Result<()> {
                 .transpose()?
                 .flatten();
             json(&resolved)
+        }
+        "equipment" => json(&dnf_pvf::equipment::Equipment::parse(
+            args[2].clone(),
+            &archive.read(&args[2])?,
+        )?),
+        "equipment-verify" => {
+            let catalog = dnf_pvf::equipment::Catalog::load(&archive)?;
+            let registered: BTreeSet<_> =
+                catalog.0.values().map(|item| item.path.as_str()).collect();
+            let mut unregistered = 0;
+            for entry in archive.entries() {
+                let path = dnf_pvf::normalize_path(&entry.path);
+                if path.ends_with(".equ")
+                    && !registered.contains(path.as_str())
+                    && dnf_pvf::equipment::Equipment::unregistered_avatar(
+                        path.clone(),
+                        &archive.read_entry(entry)?,
+                    )
+                    .with_context(|| path.clone())?
+                    .is_some()
+                {
+                    unregistered += 1;
+                }
+            }
+            let mut counts = BTreeMap::new();
+            let mut ability_tags = BTreeMap::new();
+            let mut retained_tags = BTreeMap::new();
+            for item in catalog.0.values() {
+                *counts
+                    .entry(dnf_pvf::equipment::TYPES[item.slot as usize])
+                    .or_insert(0usize) += 1;
+                if let Some(parameters) = &item.parameters {
+                    for field in &parameters.fields.0 {
+                        let counts = if dnf_pvf::equipment::Ability::direct_tag(&field.tag) {
+                            &mut ability_tags
+                        } else {
+                            &mut retained_tags
+                        };
+                        *counts.entry(&field.tag).or_insert(0usize) += 1;
+                    }
+                }
+            }
+            json(
+                &serde_json::json!({"jewels":catalog.1.jewels.len(),"part_sets":catalog.1.sets.keys().collect::<Vec<_>>(),"equipment":catalog.0.len(),"avatars":catalog.0.values().filter(|i|i.avatar.is_some()).count(),"types":counts,"unregistered_avatars":unregistered,
+                    "parameters": catalog.0.values().filter(|i|i.parameters.is_some()).count(),
+                    "ability_tags": ability_tags, "retained_tags": retained_tags}),
+            )
         }
         "equipment-appearance" => json(&dnf_pvf::appearance::EquipmentAppearance::parse(
             &archive.read(&args[2])?,

@@ -66,7 +66,7 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, default_weapon=None):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -88,7 +88,29 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     xml = (client / 'audio.xml').read_bytes()
     drag_tags = {'ICON_PICK', 'ICON_DROP'}
     seal_tags = {'SEAL_ON', 'SEAL_OFF'}
-    if town_move:
+    if default_weapon is not None:
+        roots = set(default_weapon)
+        prefix, manifest = 'default_weapon_', 'default-weapon-audio.json'
+    elif item_drag:
+        # 94F405 在物品捕获成功时播放。
+        roots = {'ITEM_PICK'}
+        prefix, manifest = 'item_drag_', 'item-drag-audio.json'
+    elif emblem:
+        # 414FDF 在命令 214 成功后播放。
+        roots = {'NAVATA_EMBLEM_OK'}
+        prefix, manifest = 'emblem_', 'emblem-audio.json'
+    elif avatar is not None:
+        roots = set(avatar)
+        prefix, manifest = 'avatar_', 'avatar-audio.json'
+    elif stamina:
+        # 425816..42582C 在通知 4 的体力值为 100 时播放。
+        roots = {'STAMINA_RECOVER'}
+        prefix, manifest = 'stamina_', 'stamina-audio.json'
+    elif experience:
+        # 原 42C9BB..42C9C4 在 SP 余额增加时播放一次。
+        roots = {'SP_GET'}
+        prefix, manifest = 'experience_', 'experience-audio.json'
+    elif town_move:
         # 953F05 在地图落点通过检查后播放一次。
         roots = {'CLICK_MOVE'}
         prefix, manifest = 'town_move_', 'town-move-audio.json'
@@ -121,6 +143,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     files = {npk.normalize(t.attrib['FILE']) for t in tags.values() if t.tag in ('EFFECT', 'AMBIENT')}
     overrides = {k: v for k, v in SAMPLE_OVERRIDES.items() if k in files}
     files = {overrides.get(path, path) for path in files}
+    if avatar is not None or default_weapon is not None:
+        for existing in output.glob('*audio*.json'):
+            if existing.name == manifest:
+                continue
+            other = json.loads(existing.read_bytes())
+            files.difference_update(name for p in other.get('packages', []) for name in p.get('entries', []))
     if combat:
         files.difference_update(name for p in base['packages'] for name in p['entries'])
     packages = []
@@ -174,7 +202,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}):
+    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}):
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 

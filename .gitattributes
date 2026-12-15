@@ -5,3 +5,8 @@
 *.pvf binary
 *.img binary
 /references/Citris60-Server/** -text
+
+# 正式证据保留原 PVF 文本与反汇编列对齐，行尾空格属于可复核输出。
+/docs/pvf-script/evidence/*-exe.txt whitespace=-blank-at-eol
+/docs/resources/evidence/*-exe.txt whitespace=-blank-at-eol
+/docs/pvf-script/items/samples.md whitespace=-blank-at-eol

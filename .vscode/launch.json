@@ -45,7 +45,7 @@
       "name": "DNF：客户端 + 服务端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server --console --gm-api",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -69,13 +69,40 @@
       "name": "DNF：服务端",
       "type": "node-terminal",
       "request": "launch",
-      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server --server-only",
+      "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server --server-only --console --dev-seed-items --gm-api",
       "preLaunchTask": "DNF：构建服务端",
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
         "order": 3
       }
+    },
+    {
+      "name": "GM Tool",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/gm-tool/server.mjs",
+      "preLaunchTask": "GM Tool：构建",
+      "cwd": "${workspaceFolder}/gm-tool",
+      "console": "integratedTerminal",
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\"gm_tool\":\"(http://[^\"\\s]+)\"",
+        "uriFormat": "%s"
+      },
+      "skipFiles": ["<node_internals>/**"],
+      "presentation": {
+        "group": "GM Tool",
+        "order": 0
+      }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "DNF：服务端 + GM Tool",
+      "configurations": ["DNF：服务端", "GM Tool"],
+      "stopAll": false,
+      "presentation": { "group": "GM Tool", "order": -1 }
     }
   ]
 }

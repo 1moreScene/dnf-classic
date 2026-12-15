@@ -208,7 +208,11 @@ impl Scene {
                     && !self.states[index].disabled
             })
         };
-        let capture = |id| remap(id).or_else(|| hud(id));
+        let capture = |id| {
+            remap(id)
+                .or_else(|| hud(id))
+                .or_else(|| self.item_drag_owner(previous, id))
+        };
         let pressed = previous
             .pressed
             .and_then(|(id, part)| Some((capture(id)?, part)));
@@ -234,6 +238,7 @@ impl Scene {
             (group == from).then_some((to, offset))
         });
         self.inherit_skill_drag(previous);
+        self.inherit_item_drag(previous);
         if self.focus.is_none() {
             self.focus = inherited_focus;
         }
