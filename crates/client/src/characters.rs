@@ -3,6 +3,8 @@ mod account;
 mod config;
 mod deletion;
 mod party;
+#[cfg(test)]
+mod status_test;
 use crate::dungeon::DungeonScene;
 use crate::{
     assets::Assets,
@@ -91,6 +93,8 @@ enum Request {
     EnterTown(dnf_protocol::town::AreaState),
     MoveTown(dnf_protocol::town::PositionUpdate),
     Chat(Vec<u8>),
+    Wear(u8),
+    Consume(Vec<dnf_protocol::inventory::Material>),
     ChangeSkillSlot([u8; 2]),
     Avatar(dnf_protocol::avatar::Command),
     ChangeArea(dnf_protocol::town::AreaState),
@@ -120,7 +124,13 @@ enum Response {
         Vec<Frame>,
     ),
     Notified(Vec<dnf_protocol::Frame>),
-    AvatarChanged(Option<dnf_protocol::avatar::Command>, Vec<Frame>),
+    AvatarChanged(
+        dnf_protocol::avatar::Command,
+        dnf_protocol::avatar::Reply,
+        Vec<Frame>,
+    ),
+    Worn(u8, bool, Vec<Frame>),
+    Consumed(bool, Vec<Frame>),
     SkillSlotChanged([u8; 2], bool, Vec<Frame>),
     PeerReady(bool),
     Peer(Vec<(u16, dnf_protocol::nudp::PeerMessage)>),
@@ -307,14 +317,24 @@ impl Network {
                 };
                 let result = match request {
                     Request::Avatar(command) => {
-                        client
-                            .avatar_command(&command, loading_mask)
-                            .map(|success| {
-                                let frames = client.take_notifications();
-                                Self::update_peers(&mut peers, &frames);
-                                Response::AvatarChanged(success.then_some(command), frames)
-                            })
+                        client.avatar_command(&command, loading_mask).map(|reply| {
+                            let frames = client.take_notifications();
+                            Self::update_peers(&mut peers, &frames);
+                            Response::AvatarChanged(command, reply, frames)
+                        })
                     }
+                    Request::Consume(rows) => {
+                        client.consume_materials(&rows, loading_mask).map(|ok| {
+                            let frames = client.take_notifications();
+                            Self::update_peers(&mut peers, &frames);
+                            Response::Consumed(ok, frames)
+                        })
+                    }
+                    Request::Wear(slot) => client.decrease_durability(slot).map(|ok| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Worn(slot, ok, frames)
+                    }),
                     Request::ChangeSkillSlot(slots) => {
                         client.change_skill_slot(slots).map(|moved| {
                             let frames = client.take_notifications();
@@ -1441,14 +1461,20 @@ impl CharacterFlow {
             if !dialog {
                 if self.state.page == Page::Town
                     && !self.state.pending
-                    && let Some(command) =
-                        self.game_ui
-                            .inventory_events(assets, &events, scene.pointer)?
+                    && let Some(active) = &self.active
+                    && let Some(command) = self.game_ui.inventory_events(
+                        assets,
+                        &events,
+                        scene,
+                        &active.player.runtime.skills,
+                        &mut self.state.modal,
+                    )?
                 {
                     self.send(Request::Avatar(command))?;
                 }
                 self.skill_slot_events(scene, assets, &events)?;
-                self.dirty |= before != self.game_ui.manager.visible().count();
+                self.dirty |=
+                    self.state.modal.is_some() || before != self.game_ui.manager.visible().count();
                 scene
                     .audio
                     .windows_changed(before, self.game_ui.manager.visible().count());
@@ -1623,7 +1649,10 @@ impl CharacterFlow {
         font: &mut Font,
     ) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(12);
-        while self.state.pending || self.game_ui.hud.pending_skill_change.is_some() {
+        while self.state.pending
+            || self.game_ui.hud.pending_skill_change.is_some()
+            || self.dungeon.as_ref().is_some_and(|d| d.materials.pending())
+        {
             ensure!(Instant::now() < deadline, "character request timed out");
             self.update(scene, assets, font)?;
             std::thread::sleep(Duration::from_millis(10));
@@ -1675,7 +1704,13 @@ impl CharacterFlow {
             self.update(scene, assets, font)?;
             if let Some(active) = &self.active {
                 let status = active.status();
-                let matched = expected["hp"]
+                let matched = expected["durability"].as_u64().is_none_or(|value| {
+                    self.game_ui.data.local_details().is_some_and(|d| {
+                        d.equipment
+                            .iter()
+                            .any(|item| item.slot == 9 && u64::from(item.durability) == value)
+                    })
+                }) && expected["hp"]
                     .as_i64()
                     .is_none_or(|value| i64::from(status.hp.value) == value)
                     && expected["mp"]
@@ -1718,7 +1753,13 @@ impl CharacterFlow {
                         .is_none_or(|v| v == self.party.connected)
                     && (![
                         "member_state",
+                        "member_status",
+                        "member_durability",
+                        "member_damage",
+                        "member_status_object",
+                        "member_hp",
                         "member_object",
+                        "member_summon",
                         "member_skill",
                         "member_airborne",
                         "member_moving",
@@ -1830,6 +1871,12 @@ impl CharacterFlow {
         if !self.game_ui.data.receive(frame.opcode, &frame.body)? {
             return Ok(());
         }
+        if matches!(
+            frame.opcode,
+            dnf_protocol::inventory::ITEM_LIST | dnf_protocol::inventory::UPDATE_ITEM_LIST
+        ) {
+            self.game_ui.refresh_emblem(assets)?;
+        }
         if let (Some(old), Some(new)) = (before, &self.game_ui.data.progress) {
             self.game_ui.chatting.progress_notice(assets, &old, new)?;
             if new.skill_points > old.skill_points {
@@ -1922,6 +1969,10 @@ impl Controller for CharacterFlow {
 
     /// 城镇和副本使用完整的按下和松开，选角页面继续消费单次命名键。
     fn key_state(&mut self, key: &str, down: bool) -> bool {
+        if matches!(key, "ShiftLeft" | "ShiftRight" | "Shift") && self.state.page == Page::Town {
+            self.game_ui.inventory.shift[usize::from(key == "ShiftRight")] = down;
+            return true;
+        }
         if self.game_ui.chatting.editing() && down {
             return false;
         }
@@ -1967,6 +2018,7 @@ impl Controller for CharacterFlow {
     /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
     fn window_focus(&mut self, focused: bool) {
         if !focused {
+            self.game_ui.inventory.shift = [false; 2];
             self.game_ui.clear_info_input();
         }
         if let Some(dungeon) = &mut self.dungeon {
@@ -1991,6 +2043,11 @@ impl Controller for CharacterFlow {
             && self.state.modal.is_none()
             && self.worldmap.is_none()
             && self.game_ui.npc_dialog.is_none()
+            && self
+                .game_ui
+                .manager
+                .find(crate::game_ui::WindowKind::Popup(158))
+                .is_none()
             && !self.party.blocked()
             && let Some(active) = &self.active
         {
@@ -2215,10 +2272,22 @@ impl Controller for CharacterFlow {
                 self.state.pending = false;
             }
             match response {
-                Response::AvatarChanged(command, frames) => {
+                Response::AvatarChanged(command, reply, frames) => {
+                    use dnf_protocol::avatar::{Command, Reply};
                     self.channel_frames(assets, scene, frames)?;
-                    if let Some(command) = command {
-                        use dnf_protocol::avatar::Command;
+                    if let Reply::Rejected(error) = reply {
+                        if matches!(command, Command::Inlay { .. }) && matches!(error, 17 | 4) {
+                            let id = if error == 17 { 0xa454 } else { 0xa455 };
+                            self.state.modal = Some(Modal::Notice {
+                                message: assets.strings.getStr(id)?.to_owned(),
+                            });
+                            self.dirty = true;
+                        }
+                    } else {
+                        reply.apply(&mut self.game_ui.data.inventory)?;
+                        if matches!(command, Command::Inlay { .. }) {
+                            self.game_ui.inventory.avatar_page = 0;
+                        }
                         // 487221 先取第二端点（拖动来源）的 +40，空槽再取另一端。
                         let catalog = assets.equipped_catalog()?;
                         let id = match command {
@@ -2239,6 +2308,54 @@ impl Controller for CharacterFlow {
                             scene.audio.play(&tag);
                         }
                     }
+                }
+                Response::Consumed(ok, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if let (Some(dungeon), Some(active)) = (&mut self.dungeon, &mut self.active) {
+                        dungeon.material_result(active, &assets.pvf, ok)?;
+                    }
+                }
+                Response::Worn(slot, changed, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if changed {
+                        let broken = self
+                            .game_ui
+                            .data
+                            .decrease_durability(slot)
+                            .context("unexpected durability response")?;
+                        let active = self.active.as_mut().context("missing durability actor")?;
+                        if broken {
+                            let details = self
+                                .game_ui
+                                .data
+                                .local_details()
+                                .context("missing wear details")?;
+                            let character = self
+                                .state
+                                .selected
+                                .and_then(|id| self.state.characters.get(id))
+                                .context("missing equipped character")?;
+                            active.install_details(
+                                &assets.pvf,
+                                character,
+                                details,
+                                self.state.page == Page::Dungeon,
+                            )?;
+                            active.player.runtime.resources.play("ITEM_BREAK");
+                        }
+                        if let Some(room) = &mut self.dungeon {
+                            let identity = active
+                                .player
+                                .runtime
+                                .network_identity
+                                .context("missing wear identity")?;
+                            room.outgoing.push(
+                                dnf_protocol::peer::DurabilityPacket { identity, slot }.message(),
+                            );
+                        }
+                        self.dirty = true;
+                    }
+                    continue;
                 }
                 Response::SkillSlotChanged(slots, moved, frames) => {
                     self.channel_frames(assets, scene, frames)?;
@@ -2443,7 +2560,12 @@ impl Controller for CharacterFlow {
                             continue;
                         }
                         let result = if let Some(room) = &mut self.dungeon {
-                            room.receive(sender, packet)
+                            room.receive(
+                                sender,
+                                packet,
+                                self.active.as_mut().context("missing party actor")?,
+                                &assets.pvf,
+                            )
                         } else if self.party.own.is_none()
                             && packet.kind == 1
                             && let Some(active) = &mut self.active
@@ -2519,6 +2641,9 @@ impl Controller for CharacterFlow {
             let input = self.state.modal.is_none()
                 && !scene.is_editing()
                 && self.game_ui.manager.accepts_gameplay_input();
+            if self.network.is_some() {
+                dungeon.materials.refresh(&self.game_ui.data.inventory);
+            }
             dungeon.update(
                 assets,
                 active,
@@ -2543,6 +2668,42 @@ impl Controller for CharacterFlow {
             let mut packets = active.drain_notifications();
             if let Some(dungeon) = &mut self.dungeon {
                 packets.append(&mut dungeon.outgoing);
+                if let Some(network) = &self.network
+                    && let Some(rows) = dungeon.materials.request.take()
+                {
+                    network
+                        .requests
+                        .send(Request::Consume(rows))
+                        .context("material worker stopped")?;
+                }
+                let states = &mut active.player.runtime.resources.statuses;
+                for shake in states.outgoing_shakes.drain(..) {
+                    packets.push(shake.message());
+                }
+                for request in states.outgoing.drain(..) {
+                    packets.push(request.message()?);
+                }
+                if !states.durability_requests.is_empty()
+                    && let Some(details) = self.game_ui.data.local_details()
+                    && let Some(network) = &self.network
+                {
+                    let catalog = assets.equipment()?;
+                    for slot in states.durability_requests.drain(..) {
+                        if details.equipment.iter().any(|e| {
+                            e.slot == slot
+                                && e.durability > 0
+                                && catalog
+                                    .0
+                                    .get(&e.id)
+                                    .is_some_and(|v| v.max_durability.unwrap_or_default() > 0)
+                        }) {
+                            network
+                                .requests
+                                .send(Request::Wear(slot))
+                                .context("durability worker stopped")?;
+                        }
+                    }
+                }
             }
             if !packets.is_empty()
                 && let Some(network) = &self.network
@@ -2775,6 +2936,33 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 .as_str()
                 .context("character event type missing")?
             {
+                #[cfg(test)]
+                "fixture_equipment" => flow
+                    .dungeon
+                    .as_mut()
+                    .context("test dungeon")?
+                    .fixture_equipment(
+                        flow.active.as_mut().context("test player")?,
+                        &assets,
+                        command["send"] == true,
+                    )?,
+                #[cfg(test)]
+                "fixture_object" => flow
+                    .dungeon
+                    .as_mut()
+                    .context("test dungeon")?
+                    .fixture_object(
+                        flow.active.as_mut().context("test player")?,
+                        &assets.pvf,
+                        command["send"] == true,
+                    )?,
+                #[cfg(test)]
+                "fixture_hit" => flow.dungeon.as_mut().context("test dungeon")?.fixture_hit(
+                    flow.active.as_mut().context("test player")?,
+                    command["send"] == true,
+                )?,
+                #[cfg(test)]
+                "fixture_status" => status_test::apply(&mut flow, &command)?,
                 "wait_server" => flow.wait_pending(&mut scene, &mut assets, &mut font)?,
                 "wait_status" => flow.wait_status(&mut scene, &mut assets, &mut font, &command)?,
                 "click" => {

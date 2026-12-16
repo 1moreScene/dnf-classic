@@ -1,4 +1,4 @@
-//! 常驻 1 装扮栏与弹窗 157。所有图标从 EQU/STK 读取，使用实际槽号发送请求。
+//! 常驻 1 装扮栏。所有图标从 EQU/STK 读取，使用实际槽号发送请求。
 use super::{GameUi, IRDWindow, WindowKind, item_info::ItemAddress, window};
 use crate::{
     assets::Assets,
@@ -7,7 +7,7 @@ use crate::{
     scene::{EventKind, Scene, UiEvent},
     tabs::Tab,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use dnf_protocol::avatar::{Cell, Command};
 use dnf_pvf::ui::{
     Control, Parameters,
@@ -201,7 +201,17 @@ impl GameUi {
                 57,
                 [position[0] - 1, position[1] - i32::from(pet)],
             )?;
-            let item = self.data.inventory.item(space, slot);
+            let mut item = self.data.inventory.item(space, slot).cloned();
+            if !pet
+                && space == 0
+                && let Some(window) = &self.inventory.inlay
+            {
+                item = item.and_then(|mut i| {
+                    i.additional = i.additional.saturating_sub(window.reserved(slot));
+                    (i.additional > 0).then_some(i)
+                });
+            }
+            let item = item.as_ref();
             if let Some(i) = item {
                 let name = format!("inventory:{group}-item:{slot}");
                 if pet {
@@ -212,7 +222,7 @@ impl GameUi {
             }
             scene.item_slot(frame.first, position, context, space, slot, item);
         }
-        if !pet && self.inventory.jewel.is_none() && self.inventory.inlay.is_none() {
+        if !pet {
             // 968480 按整块穿戴区判定，格子之间的空隙也能穿戴。
             scene.item_route(
                 frame.first,
@@ -257,199 +267,48 @@ impl GameUi {
         frame.finish(scene, w.handle.generation, self.manager.focused(w.handle))
     }
 
-    /// 徽章确认前只保存选中的源槽和目标孔，不在客户端提前扣除或替换。
-    pub(super) fn jewel_window(
-        &self,
-        scene: &mut Scene,
-        assets: &mut Assets,
-        font: &mut Font,
-        w: &IRDWindow,
-    ) -> Result<()> {
-        let [x, y] = w.position;
-        let frame = window::frame(
-            scene,
-            assets,
-            font,
-            w,
-            window::FrameStyle {
-                name: "game-window:jewel",
-                cells: [18, 13],
-                accessory: 0,
-                title: &assets
-                    .strings
-                    .get(&0xa457)
-                    .context("missing emblem title")?
-                    .clone(),
-            },
-            self.manager.focused(w.handle),
-        )?;
-        if let Some((avatar, jewel, index)) = self.inventory.inlay
-            && let Some(item) = self
-                .data
-                .inventory
-                .item(1, avatar.slot)
-                .filter(|i| i.id == avatar.id)
-        {
-            super::item_inventory::item_icon(
-                scene,
-                assets,
-                "jewel:target",
-                avatar.id,
-                [x + 23, y + 46],
-            )?;
-            scene.item_slot(frame.first, [x + 23, y + 46], 2, 1, avatar.slot, Some(item));
-            for (i, cell) in item.avatar_sockets.chunks_exact(6).enumerate() {
-                if cell[..2] == [0, 0] {
-                    continue;
-                }
-                let pos = [x + 23 + 30 * i as i32, y + 78];
-                let current = u32::from_le_bytes(cell[2..].try_into()?);
-                let id = if usize::from(index) == i {
-                    jewel.id
-                } else {
-                    current
-                };
-                let (path, image) = if id == 0 {
-                    (layout::COMMON.to_owned(), 57)
-                } else {
-                    let catalog = assets.equipment()?;
-                    let icon = catalog.icon(id)?;
-                    (icon.path.clone(), icon.frame)
-                };
-                scene.add_control(
-                    Control::new(
-                        format!("jewel:socket:{i}"),
-                        pos,
-                        Parameters::Button(Button {
-                            path,
-                            frames: [image; 4],
-                        }),
-                    )?,
-                    assets,
-                )?;
-                let socket = (id != 0).then(|| dnf_protocol::inventory::Item {
-                    id,
-                    slot: i as u16,
-                    ..Default::default()
-                });
-                scene.item_slot(frame.first, pos, 2, 0, i as u16, socket.as_ref());
-            }
-            layout::numbered_button(
-                scene,
-                assets,
-                font,
-                "jewel:accept",
-                0xa456,
-                [x + 23, y + 126],
-                86,
-            )?;
-        }
-        layout::numbered_button(
-            scene,
-            assets,
-            font,
-            "jewel:cancel",
-            0x5399,
-            [x + 110, y + 126],
-            86,
-        )?;
-        frame.finish(scene, w.handle.generation, self.manager.focused(w.handle))
-    }
-
-    /// 用当前窗口代数过滤旧控件。点徽章后选择装扮和目标孔，确认时才发命令。
+    /// 968850 在装扮页右键释放时先检查 Shift；成功打开 157 时自动切换至徽章页。
     pub(crate) fn avatar_events(
         &mut self,
         assets: &Assets,
         events: &[UiEvent],
+        scene: &mut Scene,
     ) -> Result<Option<Command>> {
-        for e in events {
-            let popup = self.manager.find(WindowKind::Popup(157));
-            let handle = popup.or_else(|| self.manager.find(WindowKind::Resident(1)));
-            if handle.is_none() || e.window_generation != handle.map(|h| h.generation) {
-                continue;
-            }
+        let Some(handle) = self.manager.find(WindowKind::Resident(1)) else {
+            return Ok(None);
+        };
+        for e in events
+            .iter()
+            .filter(|e| e.window_generation == Some(handle.generation))
+        {
             if let EventKind::ItemDropped {
                 source,
                 destination,
             } = e.kind
             {
-                if popup.is_none() && self.inventory.jewel.is_none() {
-                    return self.avatar_drop(assets, source, destination);
-                }
+                return self.avatar_drop(assets, source, destination);
+            }
+            if !matches!(e.kind, EventKind::RightClicked) {
                 continue;
             }
-            if !matches!(e.kind, EventKind::Clicked | EventKind::RightClicked) {
-                continue;
-            }
-            // 953DAA → 968850 在右键释放时分派穿脱，镶嵌弹窗仍走左键确认。
-            let right = matches!(e.kind, EventKind::RightClicked);
-            if let Some(h) = popup {
-                if right {
-                    continue;
-                }
-                if let Some((avatar, jewel, mut index)) = self.inventory.inlay {
-                    if let Some(slot) = e.name.strip_prefix("jewel:socket:") {
-                        index = slot.parse()?;
-                        if self.compatible(assets, avatar, jewel, index)? {
-                            self.inventory.inlay = Some((avatar, jewel, index));
-                        }
-                    } else if e.name == "jewel:accept"
-                        && self.compatible(assets, avatar, jewel, index)?
-                    {
-                        self.manager.close(h)?;
-                        self.inventory.inlay = None;
-                        return Ok(Some(Command::Inlay {
-                            avatar,
-                            jewels: vec![(jewel, index)],
-                        }));
-                    }
-                }
-                if matches!(e.name.as_str(), "jewel:cancel" | "game-window:jewel:close") {
-                    self.manager.close(h)?;
-                    self.inventory.inlay = None;
-                }
-                continue;
-            }
-            // 携带徽章时只接受左键选取目标，避免在镶嵌过程中移动装扮。
-            if right && self.inventory.jewel.is_some() {
-                continue;
-            }
-            if right && let Some(slot) = e.name.strip_prefix("inventory:worn:") {
+            if let Some(slot) = e.name.strip_prefix("inventory:worn:") {
                 let equipped = self.avatar_cell(3, slot.parse()?);
                 if equipped.id != 0 {
                     return Ok(self.unequip(equipped, 105));
                 }
             }
-            if let Some(slot) = e.name.strip_prefix("inventory:avatar-item:") {
-                let slot = slot.parse()?;
-                if self.inventory.avatar_page == 1 {
-                    if !right
-                        && let Some(item) = self.data.inventory.item(0, slot)
-                        && assets.equipped_catalog()?.1.jewels.contains_key(&item.id)
-                    {
-                        self.inventory.jewel = Some(Cell { slot, id: item.id });
-                        self.inventory.avatar_page = 0;
-                    }
+            if self.inventory.avatar_page == 0
+                && let Some(slot) = e.name.strip_prefix("inventory:avatar-item:")
+            {
+                let bag = self.avatar_cell(1, slot.parse()?);
+                if bag.id == 0 {
                     continue;
                 }
-                let Some(item) = self.data.inventory.item(1, slot) else {
-                    continue;
-                };
-                let bag = Cell { slot, id: item.id };
-                if let Some(jewel) = self.inventory.jewel.take() {
-                    for index in 0..5 {
-                        if self.compatible(assets, bag, jewel, index)? {
-                            self.inventory.inlay = Some((bag, jewel, index));
-                            self.manager.open(WindowKind::Popup(157), [42, 88])?;
-                            break;
-                        }
-                    }
-                    continue;
+                if self.inventory.shift.contains(&true) && self.open_emblem(assets, bag)? {
+                    scene.audio.play("CLICK_BUTTON1");
+                    return Ok(None);
                 }
-                if !right {
-                    continue;
-                }
-                let slot = assets.equipped_catalog()?.get(item.id)?.slot;
+                let slot = assets.equipped_catalog()?.get(bag.id)?.slot;
                 return Ok(Some(Command::Move {
                     bag,
                     equipped: self.avatar_cell(3, slot.into()),
@@ -524,32 +383,5 @@ impl GameUi {
             _ => None,
         };
         Ok(command)
-    }
-    /// 校验物品仍在原格子，且孔色相交、不是重复镶入相同编号。
-    fn compatible(&self, assets: &Assets, avatar: Cell, jewel: Cell, index: u8) -> Result<bool> {
-        let Some(target) = self
-            .data
-            .inventory
-            .item(1, avatar.slot)
-            .filter(|i| i.id == avatar.id)
-        else {
-            return Ok(false);
-        };
-        let Some(cell) = target.avatar_sockets.chunks_exact(6).nth(index.into()) else {
-            return Ok(false);
-        };
-        let mask = u16::from_le_bytes(cell[..2].try_into()?);
-        Ok(self
-            .data
-            .inventory
-            .item(0, jewel.slot)
-            .is_some_and(|item| item.id == jewel.id && item.additional > 0)
-            && assets
-                .equipped_catalog()?
-                .1
-                .jewels
-                .get(&jewel.id)
-                .is_some_and(|j| j.mask & mask != 0)
-            && cell[2..] != jewel.id.to_le_bytes())
     }
 }

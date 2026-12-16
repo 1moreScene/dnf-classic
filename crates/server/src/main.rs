@@ -504,6 +504,19 @@ impl Session {
             wire::avatar::MOVE_ITEMSPACE | wire::avatar::USE_AVATAR_EMBLEM => {
                 reply = Some(self.avatar(&mut store, &frame, &mut selected_frames)?);
             }
+            wire::inventory::DELETE_ITEM => {
+                reply =
+                    Some(self.consume_materials(&mut store, &frame.body, &mut selected_frames)?);
+            }
+            wire::inventory::DECREASE_DURABILITY => {
+                let slot = reader.u8()?;
+                reader.padding()?;
+                reply = Some(if self.decrease_durability(&mut store, slot)? {
+                    vec![1, slot]
+                } else {
+                    vec![0, 0x15]
+                });
+            }
             wire::skill::CHANGE_SKILLSLOT => {
                 let slots = [reader.u8()?, reader.u8()?];
                 reader.padding()?;

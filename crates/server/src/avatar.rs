@@ -6,7 +6,7 @@ use dnf_protocol::{
     avatar::{Cell, Command, MOVE_ITEMSPACE},
     inventory::{Item, ItemList, UPDATE_ITEM_LIST},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 /// 使用持久化的 Unix 秒，重登不重置有效期。
 pub(super) fn now() -> Result<i64> {
@@ -144,6 +144,24 @@ impl Store {
             {
                 return Ok(false);
             }
+            // 只查即将穿入的实例。4E2F70 不给未学技能加级，已学技能逐条限制为至少一级。
+            // 城镇事务内用本角色的学习记录判断是否非零，拒绝后不会换位或解封。
+            if space == 0 {
+                let equipment = self.equipment.get(item.id)?;
+                let learned = |id| {
+                    let level = db.query_row(
+                        "SELECT level FROM character_skills WHERE character_id=?1 AND skill_id=?2",
+                        params![row.id, id],
+                        |r| r.get::<_, u8>(0).map(i32::from),
+                    ).optional()?;
+                    Ok(level)
+                };
+                if !dnf_game::inventory::meets_required_skill(equipment, learned)?
+                    || dnf_game::inventory::is_unpurified(item.enhance_type)
+                {
+                    return Ok(false);
+                }
+            }
         }
         if equipped.id != 0
             && !dnf_game::inventory::destination(&self.equipment, &self.archive, equipped.id)?
@@ -208,59 +226,42 @@ impl Store {
         else {
             return Ok(false);
         };
-        let mut sockets = item.avatar_sockets.clone();
-        if sockets.len() != 30 {
-            return Ok(false);
-        }
-        for &(cell, index) in jewels {
-            let Some((_, stack, _)) = items
+        let stack = |slot| {
+            items
                 .iter()
-                .find(|(s, i, _)| *s == 0 && i.slot == cell.slot && i.id == cell.id)
-            else {
-                return Ok(false);
-            };
-            let offset = usize::from(index) * 6 + 2;
-            let dst = &mut sockets[offset..offset + 4];
-            if dst == cell.id.to_le_bytes() {
-                return Ok(false);
-            }
-            dst.copy_from_slice(&cell.id.to_le_bytes());
-            if let Some((_, count)) = remaining.iter_mut().find(|(slot, _)| *slot == cell.slot) {
-                if *count == 0 {
-                    return Ok(false);
-                }
-                *count -= 1;
-            } else if stack.additional > 0 {
-                remaining.push((cell.slot, stack.additional - 1));
-            } else {
-                return Ok(false);
-            }
-        }
-        let a = self
-            .equipment
-            .get(item.id)?
-            .avatar
-            .as_ref()
-            .context("missing avatar")?;
-        if self
-            .equipment
-            .1
-            .validate(a, item.durability, &sockets)
-            .is_err()
-        {
+                .find(|(s, i, _)| *s == 0 && i.slot == slot)
+                .map(|(_, i, _)| i)
+        };
+        let Some(plan) =
+            dnf_game::inventory::EmblemPlan::prepare(&self.equipment, item, jewels, stack)
+        else {
+            return Ok(false);
+        };
+        let written = db.execute(
+            "UPDATE character_items SET avatar_sockets=?3 WHERE character_id=?1 AND space=1 AND slot=?2 AND item_id=?4 AND avatar_sockets=?5",
+            params![row.id, avatar.slot, plan.sockets, avatar.id, item.avatar_sockets],
+        )?;
+        if written != 1 {
             return Ok(false);
         }
-        db.execute("UPDATE character_items SET avatar_sockets=?3 WHERE character_id=?1 AND space=1 AND slot=?2",params![row.id,avatar.slot,sockets])?;
-        for &(slot, count) in remaining.iter() {
-            if count == 0 {
+        for &(slot, count) in &plan.remaining {
+            let original = stack(slot).context("missing emblem source")?;
+            let written = if count == 0 {
                 db.execute(
-                    "DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2",
-                    params![row.id, slot],
-                )?;
+                    "DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",
+                    params![row.id, slot, original.id, original.additional],
+                )?
             } else {
-                db.execute("UPDATE character_items SET additional=?3 WHERE character_id=?1 AND space=0 AND slot=?2",params![row.id,slot,count])?;
+                db.execute(
+                    "UPDATE character_items SET additional=?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",
+                    params![row.id, slot, original.id, original.additional, count],
+                )?
+            };
+            if written != 1 {
+                return Ok(false);
             }
         }
+        *remaining = plan.remaining;
         Ok(true)
     }
 
@@ -441,15 +442,27 @@ impl Session {
         )?);
         if matches!(cmd, Command::Equip { .. } | Command::Move { .. }) {
             updates.extend(store.worn_frames(&tx, row, self.actor_id)?);
-        } else if !remaining.is_empty() {
-            updates.push(changed(
-                0,
-                remaining.iter().map(|&(slot, _)| lookup(0, slot)).collect(),
-            )?);
         }
+        let body = cmd.success(&remaining);
+        // 214 的堆栈余量只随应答发送。提交前先在快照副本上验证，避免旧校验值进入下次移动或进图。
+        let inventory = if !remaining.is_empty() {
+            let mut inventory = self
+                .loading_data
+                .as_ref()
+                .context("missing player snapshot")?
+                .inventory
+                .clone();
+            wire::avatar::Reply::read(&cmd, &body)?.apply(&mut inventory)?;
+            Some(inventory)
+        } else {
+            None
+        };
         tx.commit()?;
+        if let (Some(data), Some(inventory)) = (&mut self.loading_data, inventory) {
+            data.inventory = inventory;
+        }
         self.loading_mask = mask;
         self.publish_avatar(store, updates)?;
-        Ok(cmd.success(&remaining))
+        Ok(body)
     }
 }

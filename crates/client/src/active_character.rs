@@ -15,14 +15,33 @@ use dnf_protocol::{
 pub struct ActiveCharacter {
     pub actor_id: u16,
     pub player: PlayerCharacter,
-    rules: DamageRules,
+    pub(crate) rules: DamageRules,
     catalog: std::sync::Arc<dnf_pvf::equipment::Catalog>,
     equipment_rules: dnf_game::character::equipment::EquipmentRules,
     bonuses: dnf_game::character::equipment::EquipmentBonuses,
+    pub(crate) effects: dnf_game::character::equipment_effects::EquipmentEffects,
+    pub(crate) projection: dnf_game::character::equipment_effects::StatusProjection,
     /// 42C69D 的升级标记。绑定目标等级，避免后续资料校正误用旧通知。
     pending_level_up: Option<u8>,
 }
 impl ActiveCharacter {
+    /// 每次创建房间实例都使用当前已结算的穿戴清单，上一房间的范围变化先从角色撤回。
+    pub(crate) fn enter_equipment(&mut self, seed: u32, now: i32) -> Result<()> {
+        self.player
+            .runtime
+            .resources
+            .motions
+            .set_equipment_super_armor(false, now)?;
+        if self
+            .projection
+            .sync(&mut self.player.runtime.attributes, vec![])?
+        {
+            self.player.on_attributes_changed(true, false)?;
+        }
+        self.player.runtime.clear_object_effects()?;
+        self.effects.enter(seed, now, &self.bonuses.effects);
+        Ok(())
+    }
     /// 区域确认前可能已经收到多次成长。旧详情只提供技能，不能覆盖更晚的等级或转职。
     pub fn enter_session(
         catalog: std::sync::Arc<dnf_pvf::equipment::Catalog>,
@@ -110,6 +129,8 @@ impl ActiveCharacter {
             )?,
             rules: DamageRules::load(archive)?,
             equipment_rules,
+            effects: Default::default(),
+            projection: Default::default(),
             bonuses,
             catalog,
         };
@@ -128,6 +149,9 @@ impl ActiveCharacter {
             )?;
         }
         result.install_effect(archive, details, &doc)?;
+        result
+            .bonuses
+            .install_attacks(&mut result.player.runtime.resources);
         result
             .bonuses
             .apply(&mut result.player.runtime.attributes)?;
@@ -210,6 +234,9 @@ impl ActiveCharacter {
         self.player
             .change_weapon(archive, &document, bonuses.weapon_kind)?;
         self.install_effect(archive, details, &document)?;
+        bonuses.install_attacks(&mut self.player.runtime.resources);
+        self.projection.rebase(&mut attributes)?;
+        self.effects.install(&bonuses.effects);
         self.bonuses = bonuses;
         self.player.runtime.level = attributes.level;
         self.player.runtime.attributes = attributes;
@@ -242,6 +269,7 @@ impl ActiveCharacter {
                 .runtime
                 .growth_attributes(archive, level, growth)?;
             self.bonuses.apply(&mut attributes)?;
+            self.projection.rebase(&mut attributes)?;
             self.player.apply_growth_attributes(attributes)?;
         }
         Ok(())

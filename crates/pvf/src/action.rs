@@ -14,6 +14,14 @@ pub struct ActionDocument {
 impl ActionDocument {
     /// 原 AF438C、AF6033、AF4D8F 分派；同一文件允许多组交错触发器和行为。
     pub fn parse(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, false)
+    }
+    /// AF4DE0 在行为内读到重复 BEHAVIOR 时，已将它作为未知标签取走，下一条由外层处理。
+    pub fn parse_for_playback(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, true)
+    }
+    /// 保留原声明，运行时才应用原版的组终止规则。
+    fn read(raw: &[u8], playback: bool) -> Result<Self> {
         let mut doc = Self::default();
         let fields = declarations(raw)?;
         let mut block = &mut doc.other;
@@ -28,6 +36,10 @@ impl ActionDocument {
                 "[TRIGGER]" if !behavior => {
                     doc.triggers.push(Vec::new());
                     block = doc.triggers.last_mut().unwrap();
+                }
+                "[BEHAVIOR]" if behavior && playback => {
+                    behavior = false;
+                    block = &mut doc.other;
                 }
                 "[BEHAVIOR]" => {
                     behavior = true;

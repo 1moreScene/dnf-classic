@@ -40,6 +40,7 @@ pub struct CharacterMotionPlayer {
     selected: Option<BodyMotion>,
     /// 原 +49E/+4A0，运行时覆盖不修改帧声明，也不属于一次性防御响应。
     damage_type_override: Option<i16>,
+    equipment_super_armor: bool,
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
     additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
     pub attack: AttackInfo,
@@ -97,6 +98,7 @@ impl CharacterMotionPlayer {
             bodies,
             selected: None,
             damage_type_override: None,
+            equipment_super_armor: false,
             attack_resources: BTreeMap::new(),
             additional_bodies: BTreeMap::new(),
             attack: AttackInfo::default(),
@@ -279,20 +281,33 @@ impl CharacterMotionPlayer {
     /// 4C1B7B、4BE4A3、4FB866 都先检查对象覆盖，再查询当前主体。
     pub fn damage_type(&self) -> i16 {
         self.damage_type_override
+            .or_else(|| self.equipment_super_armor.then_some(1))
             .unwrap_or_else(|| self.frame_damage_type())
+    }
+    /// 5BB7EB 的装备霸体与技能各自持有覆盖，撤销一方不会取消另一方。
+    pub fn set_equipment_super_armor(&mut self, enabled: bool, now_ms: i32) -> Result<()> {
+        if self.equipment_super_armor && !enabled && self.damage_type_override.is_none() {
+            self.restore_frame_time(now_ms)?;
+        }
+        self.equipment_super_armor = enabled;
+        Ok(())
     }
     /// 4F8D60 关闭已启用的覆盖时按当前已用时间重新定位，不重复投递帧声音。
     pub fn set_damage_type_override(&mut self, kind: Option<i16>, now_ms: i32) -> Result<()> {
-        if self.damage_type_override.is_some()
-            && kind.is_none()
-            && let Some(clock) = self.current_mut()
-        {
+        if self.damage_type_override.is_some() && kind.is_none() && !self.equipment_super_armor {
+            self.restore_frame_time(now_ms)?;
+        }
+        self.damage_type_override = kind;
+        Ok(())
+    }
+    /// 最后一个受击覆盖结束时恢复主体动画的帧时间。
+    fn restore_frame_time(&mut self, now_ms: i32) -> Result<()> {
+        if let Some(clock) = self.current_mut() {
             clock.advance(now_ms)?;
             let elapsed = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms());
             clock.seek_elapsed(elapsed, now_ms)?;
             clock.advance(now_ms)?;
         }
-        self.damage_type_override = kind;
         Ok(())
     }
     /// 原 4BF5E0/4DBD90 装入装备附加主体；当前消费者要求与绘制已验证的同帧时间轴一致。

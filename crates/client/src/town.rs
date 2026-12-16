@@ -574,6 +574,10 @@ impl MapScene {
             )
         });
         for order in 0..7 {
+            // 54EE64 在 bottom 结束、normal 开始之前提交第一层失明遮罩。
+            if order == Layer::Normal.draw_order() {
+                scene.foreground.start = scene.states.len();
+            }
             self.backgrounds(&mut scene, assets, order, true)?;
             // 491680 在 closeback 的物件之前绘制普通图块；图块没有物件的 +120 偏移。
             if order == Layer::Closeback.draw_order() {
@@ -674,6 +678,8 @@ impl MapScene {
             }
             self.backgrounds(&mut scene, assets, order, false)?;
         }
+        // 54EF74 在 cover 的上方背景画完后提交第二层。
+        scene.foreground.end = scene.states.len();
         Ok(scene)
     }
 }

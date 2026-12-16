@@ -14,9 +14,9 @@ pub struct CNRDItemInventoryWindow {
     pub avatar_page: usize,
     pub avatar_scroll: [usize; 2],
     #[serde(skip)]
-    pub jewel: Option<dnf_protocol::avatar::Cell>,
+    pub(crate) shift: [bool; 2],
     #[serde(skip)]
-    pub inlay: Option<(dnf_protocol::avatar::Cell, dnf_protocol::avatar::Cell, u8)>,
+    pub(super) inlay: Option<super::emblem::CNRDUseEmblemWindow>,
     #[serde(skip)]
     pub seal_remove: Option<dnf_protocol::avatar::Cell>,
 }

@@ -175,7 +175,10 @@ impl Scene {
                     || previous.scroll_regions.contains_key(&id)
                     || matches!(
                         previous.specs[id],
-                        dnf_pvf::ui::Parameters::Button(_) | dnf_pvf::ui::Parameters::EditBox(_)
+                        dnf_pvf::ui::Parameters::Button(_)
+                            | dnf_pvf::ui::Parameters::BasicButton { .. }
+                            | dnf_pvf::ui::Parameters::BasicComboBox(_)
+                            | dnf_pvf::ui::Parameters::EditBox(_)
                     ))
             {
                 return (self.modal_start..self.states.len()).find(|&index| {
@@ -228,11 +231,14 @@ impl Scene {
                 })
             })
             .map(ControlId);
+        let open_combo = previous
+            .open_combo
+            .and_then(|id| remap(id).or_else(|| hud(id)));
         self.drag = previous
             .drag
             .and_then(|(id, rect, offset)| Some((capture(id)?, rect, offset)));
         self.pressed = pressed;
-        self.open_combo = previous.open_combo.and_then(remap);
+        self.open_combo = open_combo;
         self.control_window_drag = previous.control_window_drag.and_then(|(group, offset)| {
             let (from, to) = owner?;
             (group == from).then_some((to, offset))

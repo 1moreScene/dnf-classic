@@ -1,5 +1,7 @@
 //! 4DEBA0、46BC10、46B7D0 的职业默认装备、实例属性和穿戴追加。
-use super::{attributes::CharacterAttributes, avatar::Bonuses};
+use super::{
+    attributes::CharacterAttributes, avatar::Bonuses, equipment_attack::EquipmentAttackAbility,
+};
 use crate::{item::StatRandomVariation, numeric::truncate_i32};
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{default_weapon, player::EquippedItem};
@@ -13,6 +15,11 @@ use dnf_pvf::{
 pub struct EquipmentRules {
     pub variation: StatRandomVariation,
     upgrade: Upgrade,
+    amplification: Amplification,
+}
+
+/// 45FDF0 使用的两张表，穿戴属性和物品说明共用同一计算。
+pub struct Amplification {
     amplified: Upgrade,
     options: AmplifyItem,
 }
@@ -27,6 +34,8 @@ pub struct EquipmentBonuses {
     pub flat_reduction: [f32; 2],
     pub sets: Vec<super::equipment_sets::SetAbilitySelection>,
     pub modifiers: [crate::skill::SkillModifierSlot; 23],
+    pub attacks: Vec<EquipmentAttackAbility>,
+    pub effects: Vec<super::equipment_effects::EffectSource>,
 }
 
 impl EquipmentRules {
@@ -35,8 +44,7 @@ impl EquipmentRules {
         Ok(Self {
             variation: StatRandomVariation::load(archive)?,
             upgrade: Upgrade::load(archive, false)?,
-            amplified: Upgrade::load(archive, true)?,
-            options: AmplifyItem::load(archive)?,
+            amplification: Amplification::load(archive)?,
         })
     }
 
@@ -53,6 +61,36 @@ impl EquipmentRules {
             sets: super::equipment_sets::collect(catalog, worn)?,
             ..Default::default()
         };
+        // 4BEBD0 先遍历装扮部位；46B550 的第三轮按实际孔序追加徽章 enchant。
+        let mut avatars: Vec<_> = worn.iter().filter(|item| item.slot < 9).collect();
+        avatars.sort_by_key(|item| item.slot);
+        for item in avatars {
+            let avatar = catalog
+                .get(item.id)?
+                .avatar
+                .as_ref()
+                .context("missing worn avatar")?;
+            result.attacks.push(EquipmentAttackAbility::from_ability(
+                item.slot,
+                &avatar.ability,
+            ));
+            if result.common.full_sets.contains(&item.id)
+                && let Some(ability) = &avatar.set_ability
+            {
+                result
+                    .attacks
+                    .push(EquipmentAttackAbility::from_ability(item.slot, ability));
+            }
+            for jewel in catalog
+                .1
+                .validate(avatar, item.durability, &item.avatar_sockets)?
+            {
+                result.attacks.push(EquipmentAttackAbility::from_ability(
+                    item.slot,
+                    &jewel.enchant,
+                ));
+            }
+        }
         // 562450 的 +FC 直接读取实际穿戴物，不能复用攻防的损坏默认装备回退。
         for item in worn {
             let equipment = catalog.get(item.id)?;
@@ -97,16 +135,24 @@ impl EquipmentRules {
             // 4DEC0E..4DEC20 默认实例的 additional 为零，不在背包生成虚构记录。
             self.variation
                 .apply(&mut fields, id, slot, instance.map_or(0, |i| i.additional))?;
-            result.common.add_equipment(&fields)?;
+            let ability = Ability::from_fields(&fields)?;
+            result
+                .attacks
+                .push(EquipmentAttackAbility::from_ability(slot, &ability));
+            result.common.add_equipment(&ability)?;
             if let Some(item) = instance {
                 self.upgrade_item(archive, catalog, item, &fields, &mut result)?;
             }
             for source in result.sets.iter().filter(|source| source.slot == slot) {
+                let ability = &source.ability(catalog)?.ability;
                 result
-                    .common
-                    .add_equipment(&source.ability(catalog)?.fields)?;
+                    .attacks
+                    .push(EquipmentAttackAbility::from_ability(slot, ability));
+                result.common.add_equipment(ability)?;
             }
         }
+        result.effects =
+            super::equipment_effects::EffectSource::collect(catalog, worn, &result.sets)?;
         Ok(result)
     }
 
@@ -125,15 +171,7 @@ impl EquipmentRules {
         if level == 0 && !amplified {
             return Ok(());
         }
-        let grade = fields
-            .number("[grade]")
-            .context("missing equipment grade")?;
-        let rarity = usize::try_from(
-            fields
-                .number("[rarity]")
-                .context("missing equipment rarity")?,
-        )?;
-        ensure!(rarity < 6, "invalid equipment rarity");
+        let (grade, rarity) = grade_rarity(fields)?;
         if level != 0 && (0..100).contains(&grade) {
             let row = self
                 .upgrade
@@ -179,38 +217,81 @@ impl EquipmentRules {
             }
         }
         if amplified {
-            let tag = &self
-                .options
-                .mapping
-                .iter()
-                .find(|v| v.0 == option)
-                .context("missing amplification option")?
-                .1;
-            let constant = self
-                .amplified
-                .amplification
-                .get(level)
-                .context("invalid amplification level")?[usize::from(option - 1)];
-            let delta = grade - self.amplified.correction_grade[rarity] - self.options.equip_level;
-            let rate = f64::from(delta) * f64::from(self.options.by_level) + 1.;
-            let scaled =
-                truncate_i32(rate * f64::from(self.options.rarity[rarity]) * f64::from(constant));
-            let bonus = truncate_i32(
-                f64::from(scaled) * f64::from(self.options.by_type[usize::from(item.slot - 9)]),
-            );
-            result
-                .common
-                .add(tag, (i32::from(item.enhance_value) + bonus) as f32);
+            let (tag, value) = self.amplification.bonus(
+                fields,
+                item.slot,
+                item.attribute,
+                option,
+                item.enhance_value,
+            )?;
+            result.common.add_integer(tag, value);
         }
         Ok(())
     }
 }
 
+/// 读取强化和增幅共用的装备等级及稀有度。
+fn grade_rarity(fields: &ItemFields) -> Result<(i32, usize)> {
+    let grade = fields
+        .number("[grade]")
+        .context("missing equipment grade")?;
+    let rarity = usize::try_from(
+        fields
+            .number("[rarity]")
+            .context("missing equipment rarity")?,
+    )?;
+    ensure!(rarity < 6, "invalid equipment rarity");
+    Ok((grade, rarity))
+}
+
+impl Amplification {
+    /// 485470 装载增幅常量与等级、稀有度、部位倍率。
+    pub fn load(archive: &Archive) -> Result<Self> {
+        Ok(Self {
+            amplified: Upgrade::load(archive, true)?,
+            options: AmplifyItem::load(archive)?,
+        })
+    }
+
+    /// 45FDF0 按实际强化等级索引，保留两次向零截断，最后加上实例基础值。
+    pub fn bonus(
+        &self,
+        fields: &ItemFields,
+        slot: u8,
+        attribute: u8,
+        option: u8,
+        base: u16,
+    ) -> Result<(&str, i32)> {
+        ensure!((9..=18).contains(&slot), "invalid amplification slot");
+        ensure!((1..=4).contains(&option), "invalid amplification option");
+        let (grade, rarity) = grade_rarity(fields)?;
+        let tag = &self
+            .options
+            .mapping
+            .iter()
+            .find(|v| v.0 == option)
+            .context("missing amplification option")?
+            .1;
+        let constant = self
+            .amplified
+            .amplification
+            .get(usize::from(attribute & 31))
+            .context("invalid amplification level")?[usize::from(option - 1)];
+        let delta = grade - self.amplified.correction_grade[rarity] - self.options.equip_level;
+        let rate = f64::from(delta) * f64::from(self.options.by_level) + 1.;
+        let scaled =
+            truncate_i32(rate * f64::from(self.options.rarity[rarity]) * f64::from(constant));
+        let bonus = truncate_i32(
+            f64::from(scaled) * f64::from(self.options.by_type[usize::from(slot - 9)]),
+        );
+        Ok((tag, i32::from(base).wrapping_add(bonus)))
+    }
+}
+
 impl Bonuses {
     /// 45B7C0 的直接属性只从当前作用域取值，不将条件效果、附魔说明或套装预览当作常驻属性。
-    fn add_equipment(&mut self, fields: &ItemFields) -> Result<()> {
-        let ability = Ability::from_fields(fields)?;
-        self.ability_values(&ability)?;
+    fn add_equipment(&mut self, ability: &Ability) -> Result<()> {
+        self.ability_values(ability)?;
         // 466FB0 的实例基础攻防读取首项，第二项保留在声明中，不另造一次随机抽取。
         for (tag, pair) in [
             (
@@ -231,7 +312,7 @@ impl Bonuses {
             ),
         ] {
             if let Some([base, _]) = pair {
-                self.add(tag, base as f32);
+                self.add_integer(tag, base);
             }
         }
         Ok(())
@@ -239,6 +320,11 @@ impl Bonuses {
 }
 
 impl EquipmentBonuses {
+    /// 穿脱及耐久刷新替换后续攻击的来源；正在使用的攻击副本不累加新旧快照。
+    pub fn install_attacks(&self, resources: &mut super::runtime_resources::CharacterResources) {
+        resources.equipment_attacks.clone_from(&self.attacks);
+    }
+
     /// 穿脱仅替换装备来源，角色职业、当前模式及 AI 修正仍属于原所有者。
     pub fn install_modifiers(&self, modifier: &mut crate::skill::SkillModifierChain) {
         modifier.slots.clone_from(&self.modifiers);

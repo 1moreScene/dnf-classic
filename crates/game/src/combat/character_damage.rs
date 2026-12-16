@@ -42,16 +42,18 @@ impl DefenderDamageProperties {
     pub fn against_character(
         source: &CharacterAttributes,
         target: &CharacterAttributes,
+        attack: &crate::attack::AttackInfo,
         flags: u32,
         level: i8,
     ) -> Result<Self> {
-        let mut result = Self::initial_character(target, flags, level)?;
-        for (resistance, attack) in result
+        let mut result = Self::character_with_attack(target, Some(attack), flags, level)?;
+        for (resistance, reinforcement) in result
             .elemental_resistance
             .iter_mut()
             .zip(source.elemental_damage)
         {
-            *resistance = resistance.wrapping_sub(attack.integer());
+            // 4FD548 的来源强化查询在元素门之外，保留原逐项回绕减法。
+            *resistance = resistance.wrapping_sub(reinforcement.integer());
         }
         Ok(result)
     }
@@ -62,17 +64,28 @@ impl DefenderDamageProperties {
         flags: u32,
         level: i8,
     ) -> Result<Self> {
+        Self::character_with_attack(attributes, None, flags, level)
+    }
+
+    /// 459A50 先清零；实际攻击只为启用元素读取抗性，独立属性投影才查询全部四项。
+    fn character_with_attack(
+        attributes: &CharacterAttributes,
+        attack: Option<&crate::attack::AttackInfo>,
+        flags: u32,
+        level: i8,
+    ) -> Result<Self> {
         let [_, _, vitality, spirit] = attributes.primary_stats()?;
+        let mut elemental_resistance = [0; 4];
+        for (index, value) in elemental_resistance.iter_mut().enumerate() {
+            if attack.is_none_or(|a| a.elemental_properties.contains(&(index as i32))) {
+                *value = attributes.integer(dnf_pvf::character::ATTRIBUTE_TAGS[6 + index])?;
+            }
+        }
         Ok(Self {
             object_flags: flags,
             attribute_source_flags: flags,
             level,
-            elemental_resistance: [
-                attributes.integer("[fire resistance]")?,
-                attributes.integer("[water resistance]")?,
-                attributes.integer("[dark resistance]")?,
-                attributes.integer("[light resistance]")?,
-            ],
+            elemental_resistance,
             elemental_resistance_multiplier: 1.,
             defense: attributes
                 .equipment_defense

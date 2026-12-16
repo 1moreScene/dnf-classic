@@ -560,7 +560,19 @@ impl Scene {
         let mut help = None;
         let mut drawn = 0;
         let item_hover = self.hovered_item();
-        for index in 0..self.states.len() {
+        // 即使覆盖层后没有其他控件，也提交第二次绘制。
+        for index in 0..=self.states.len() {
+            if let Some([back, front]) = self.blind {
+                if index == self.foreground.start {
+                    back.draw(canvas);
+                }
+                if index == self.foreground.end {
+                    front.draw(canvas);
+                }
+            }
+            if index == self.states.len() {
+                break;
+            }
             if let Some(window) = self
                 .control_windows
                 .iter()
@@ -785,6 +797,12 @@ impl Scene {
                         if let Some(clip) = &mut frame.clip {
                             clip[0] = clip[0].wrapping_neg().wrapping_sub(clip[2]);
                         }
+                    }
+                    // AD7F30 覆盖当前帧的图形效果、颜色及透明度，保留控件的另外一层透明度。
+                    if let Some([r, g, b, a]) = self.states[index].animation_color {
+                        frame.effect = 2;
+                        frame.effect_rgb = Some([r, g, b]);
+                        frame.rgba = [255, 255, 255, a];
                     }
                     if let Some(alpha) = self.states[index].animation_alpha {
                         frame.rgba[3] = alpha;

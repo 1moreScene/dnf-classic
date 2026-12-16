@@ -1,0 +1,244 @@
+//! 原 523C10、523F20、524430 和 937F20..938F6A 的公共参数规则。
+use crate::{
+    attack::AttackActiveStatus,
+    character::{attributes::CharacterAttributes, runtime::CharacterRuntime},
+    numeric::truncate_i32,
+};
+use anyhow::{Context, Result};
+use dnf_pvf::{active_status::ActiveStatusTable, character::ATTRIBUTE_TAGS};
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[repr(u8)]
+pub enum ActiveStatus {
+    Slow,
+    Freeze,
+    Poison,
+    Stun,
+    Curse,
+    Blind,
+    Lightning,
+    Stone,
+    Sleep,
+    Burn,
+    WeaponBreak,
+    Bleeding,
+    Haste,
+    Bless,
+    Element,
+    Confuse,
+    Hold,
+    ArmorBreak,
+}
+use ActiveStatus::*;
+
+/// 525254..5252FA 的来源和归属可不同。来源离场后不保留对象指针。
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct ActiveStatusSource {
+    pub identity: Option<[u16; 2]>,
+    pub parent: Option<[u16; 2]>,
+    pub level: i32,
+    pub intelligence: i32,
+    pub user: bool,
+}
+impl ActiveStatusSource {
+    /// 从伤害属性归属取得智力，独立攻击对象可以另传碰撞标识。
+    pub fn character(actor: &CharacterRuntime) -> Result<Self> {
+        Ok(Self {
+            identity: actor.network_identity,
+            parent: None,
+            level: i32::from(actor.level),
+            intelligence: actor.attributes.primary_stats()?[1],
+            user: true,
+        })
+    }
+}
+impl ActiveStatus {
+    pub const ALL: [Self; 18] = [
+        Slow,
+        Freeze,
+        Poison,
+        Stun,
+        Curse,
+        Blind,
+        Lightning,
+        Stone,
+        Sleep,
+        Burn,
+        WeaponBreak,
+        Bleeding,
+        Haste,
+        Bless,
+        Element,
+        Confuse,
+        Hold,
+        ArmorBreak,
+    ];
+    /// 18 为空 ATK 槽，不作为可附加的对象。
+    pub fn from_id(id: i32) -> Result<Self> {
+        Self::ALL
+            .get(usize::try_from(id)?)
+            .copied()
+            .context("unknown active status")
+    }
+    /// FECD90 的 PVF 名称，和中文编号表共享下标。
+    pub fn name(self) -> &'static str {
+        dnf_pvf::active_status::NAMES[self as usize]
+    }
+    /// 523C90 单独映射抗性表，跳过穿刺和回避两种非状态属性。
+    pub fn resistance(self, attributes: &CharacterAttributes) -> Result<i32> {
+        let index = match self {
+            Haste | Bless | Element => return Ok(0),
+            Confuse | Hold | ArmorBreak => self as usize - 1,
+            _ => self as usize,
+        };
+        attributes.integer(ATTRIBUTE_TAGS[19 + index])
+    }
+    /// 938F70 的参数向量宽度，额外脚本参数仍在记录中保留。
+    pub fn parameter_count(self) -> usize {
+        match self {
+            Slow | Blind | Haste => 2,
+            Curse | Burn | Bless => 4,
+            Poison | Lightning | Stone | WeaponBreak | Bleeding | Confuse | ArmorBreak => 1,
+            Freeze | Stun | Sleep | Element | Hold => 0,
+        }
+    }
+    /// 原 92AF70 先判上界，再判下界，级数端点以一为起点。
+    fn interpolate(table: &ActiveStatusTable, level: i32, [a, b]: [f32; 2]) -> f64 {
+        crate::random::interpolate_range(a, b, level.saturating_sub(1), table.max_level - 1)
+    }
+    /// 937F20、937F70 共用相同等级插值。
+    pub fn powers(self, t: &ActiveStatusTable, level: i32) -> [f64; 2] {
+        [t.power_1[self as usize], t.power_2[self as usize]]
+            .map(|pair| Self::interpolate(t, level, pair))
+    }
+    /// 938670 依据原选择表区分固定秒、等级插值秒和无公共持续时间。
+    pub fn duration(self, t: &ActiveStatusTable, level: i32, target_flags: u32) -> i32 {
+        let duration = match self {
+            Freeze | Stun | Blind | Stone | Sleep | WeaponBreak | Confuse | Hold | ArmorBreak => {
+                truncate_i32(self.powers(t, level)[0] * 1000.)
+            }
+            Element => 0,
+            _ => t.duration[self as usize].saturating_mul(1000),
+        };
+        (if target_flags & 0x211 == 0x211 {
+            duration - duration / 2
+        } else {
+            duration
+        })
+        .max(0)
+    }
+    /// 9388C0，脚本或技能可在调用后显式覆盖时长、概率和专有参数。
+    pub fn parameters(
+        self,
+        t: &ActiveStatusTable,
+        level: i32,
+        target_flags: u32,
+    ) -> AttackActiveStatus {
+        let mut parameters = t.etc_parameters[self as usize][..self.parameter_count()]
+            .iter()
+            .map(|&pair| truncate_i32(Self::interpolate(t, level, pair)))
+            .collect::<Vec<_>>();
+        match self {
+            Burn => {
+                parameters[2] = 1;
+                parameters[3] = 3000;
+            }
+            Confuse => parameters[0] = 1,
+            _ => {}
+        }
+        AttackActiveStatus {
+            status: self as i32,
+            level,
+            duration: self.duration(t, level, target_flags),
+            parameters,
+            ..Default::default()
+        }
+    }
+    /// 4C02C6..4C0372 的 [human armor] 命中分支，4BFFB0 只修改参数副本。
+    pub fn human_attack(self, slot: &AttackActiveStatus, rate: f32) -> AttackActiveStatus {
+        let mut adjusted = slot.clone();
+        let scale = |value: i32| truncate_i32(f64::from(value) * f64::from(rate));
+        adjusted.probability = (f64::from(adjusted.probability) * f64::from(rate)) as f32;
+        adjusted.duration = scale(adjusted.duration);
+        let count = match self {
+            Haste | Bless | Confuse => 0,
+            Burn => {
+                adjusted.parameters.truncate(4);
+                2
+            }
+            _ => adjusted.parameters.len(),
+        };
+        for value in adjusted.parameters.iter_mut().take(count) {
+            *value = scale(*value);
+        }
+        adjusted
+    }
+    /// 原 523F20 → 4BD1F0，等级差修正后加目标智力的百分之一，再乘状态抗性项。
+    pub fn probability(
+        self,
+        t: &ActiveStatusTable,
+        base: f32,
+        delta: i32,
+        attrs: &CharacterAttributes,
+    ) -> Result<f64> {
+        let mut chance = base;
+        if !matches!(self, Haste | Bless) {
+            chance = scaled(t, delta, chance);
+            chance = (f64::from(chance)
+                + f64::from(attrs.primary_stats()?[1]) * f64::from(0.01_f32))
+                as f32;
+        }
+        let resistance = self.resistance(attrs)?;
+        let reduced = (f64::from(chance) * (100. - f64::from(resistance))) as f32;
+        Ok(f64::from(reduced / 100.))
+    }
+    /// 52480C 只对指定类别的时长、前一项或前两项执行等级差换算。
+    pub fn adjust(self, t: &ActiveStatusTable, delta: i32, status: &mut AttackActiveStatus) {
+        let count = match self {
+            Slow | Blind => 2,
+            WeaponBreak | ArmorBreak => 1,
+            Freeze | Stun | Stone | Sleep | Confuse | Hold => 0,
+            _ => return,
+        };
+        status.duration = truncate_i32(scaled(t, delta, status.duration as f32).into()).max(0);
+        for p in status.parameters.iter_mut().take(count) {
+            *p = truncate_i32(scaled(t, delta, *p as f32).into());
+        }
+    }
+    /// 对象声组由 52A2C5、52A4B3、52A845 和 52A151 写入，结束时只停本槽声音。
+    pub fn sound_group(self) -> Option<(&'static str, i32)> {
+        Some(match self {
+            Poison => ("G_POISON_LOOP", 2),
+            Burn => ("G_POISON_LOOP", 3),
+            Lightning => ("CONDITION_LIGTHNING_LOOP", 4),
+            Hold => ("ZIEG_NOVA_READY_LOOP", 0x9ca4),
+            _ => return None,
+        })
+    }
+    /// 529CB0 起始分派使用原音频标签，包括原文拼写。
+    pub(super) fn sound(self) -> Option<&'static str> {
+        Some(match self {
+            Slow => "CONDITION_SLOW",
+            Freeze => "FROZEN",
+            Poison | Burn => "CONDITION_POSION",
+            Curse => "CONDITION_CURSE",
+            Blind => "CONDITION_BLIND",
+            Lightning => "CONDTION_LIGHT",
+            Stone => "CONDITION_STONE",
+            Sleep => "CONDITION_SLEEP",
+            Bleeding => "CONDITION_BLOODING",
+            Haste => "CONDITION_HASTE",
+            Bless => "CONDITION_BLESS",
+            Confuse => "CONDITION_CONFUSE",
+            _ => return None,
+        })
+    }
+}
+
+/// 523FB2、52450C 在相对修正后写回一次 f32，再加绝对修正。
+fn scaled(t: &ActiveStatusTable, delta: i32, value: f32) -> f32 {
+    let d = f64::from(delta);
+    let relative = ((1. + f64::from(t.level_rate) * d) * f64::from(value)) as f32;
+    (f64::from(relative) + f64::from(t.level_absolute_rate) * d) as f32
+}

@@ -1,6 +1,8 @@
 # Citris 60 二进制与文本 ANI
 
-`crates/pvf/src/ani.rs` 的 `Animation::parse` 统一读取二进制和文本 ANI。文本分支位于 `crates/pvf/src/ani/text.rs`。两种格式共用帧、参数与碰撞框结构，二进制提供逐字节重编码。游戏时钟和 UI 播放器使用相同的入口。
+严格入口检查声明的结构和尾部。播放入口按有符号数量处理帧与碰撞框参数，保留越界索引和截断错误。参见[播放读取与源码地址](passive-playback.md)。
+
+`crates/pvf/src/ani.rs` 的 `Animation::parse` 统一读取二进制和文本 ANI。文本分支位于 `crates/pvf/src/ani/text.rs`。两种格式共用帧、参数与碰撞框结构，二进制提供逐字节重编码。[被动对象与客户端播放](passive-receiver.md)使用 `Animation::parse_for_playback`。两者共用二进制字段读取和文本解析，播放入口按原版在最后一帧结束时返回。
 
 ## 本地证据及版本
 
@@ -118,6 +120,8 @@ EXE 的 `0x00899460` 返回全局开关。项目在同一归档内按公共 `scr
 - 94 个仅在独立 Python 诊断中把 `[LOOP END]` 改成四字节试读即可完整对齐。例如 `passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/animation/start_pointmark.ani` 在按目标布局读取后剩余两字节。原二进制指令 `0x00ADC0E4` 符号扩展 i16，`0x00ADC12F` 推进两字节，Rust 仍执行两字节读取。
 - 7 个使用图形效果值 6，例如 `passiveobject/character/gunner/animation/veiledcut/fastknee2.ani`。目标 EXE 的 `0x00ADBF73–0x00ADBFE2` 分支明确返回失败，不能移用文本 SPACEDISTORT 分支。
 - 2 个 `welcome_of_seria.ani` 条目具有相同的 SHA-256。图像路径数量字段为零，后续却包含路径数据，目标布局无法形成有效记录。
+
+以上数字按严格归档检查统计，未消费的尾字节仍保留为归档诊断。
 
 这些静态诊断不能推导出“官方运行时必然拒绝全部 103 个条目”：原函数不实施同样严格的边界及结束位置检查。除明确返回失败的分支外，运行时表现仍待验证；也尚未确定这些文件为何采用不同布局。
 

@@ -9,6 +9,11 @@ pub struct HitHistory {
     pub repeat_times: BTreeMap<u32, i32>,
 }
 impl HitHistory {
+    /// 当前副本角色的碰撞编号与普通命中入口一致。1 属于攻击方，角色从 2 开始。
+    pub fn party_target(identity: [u16; 2]) -> u32 {
+        u32::from(identity[1]) + 2
+    }
+
     /// 原 4FD250 每次安装/重置攻击信息都经 +1AC → 43E6F0 清空两个容器，不比较资料指针。
     pub fn reset_for_attack(&mut self) {
         self.objects.clear();

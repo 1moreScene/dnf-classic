@@ -17,6 +17,7 @@ pub(crate) enum HelpAnchor {
     Above([i32; 2]),
     AboveRight([i32; 2]),
     AbovePointer([i32; 2]),
+    ActiveStatus,
 }
 
 #[derive(Clone)]
@@ -150,6 +151,22 @@ impl Scene {
         let box_width = columns * 12 + 10;
         let box_height = lines.len() as i32 * 13 + 10;
         let (left, bottom) = match help.anchor {
+            HelpAnchor::ActiveStatus => {
+                let clip = canvas.clip(None);
+                let rect = crate::game_ui::draw_active_status_popup(
+                    assets,
+                    font,
+                    canvas,
+                    [x, y],
+                    &help.text,
+                );
+                canvas.clip(clip);
+                return Ok(Some(HelpReport {
+                    control: help.owner,
+                    rect: rect?,
+                    text: help.text.clone(),
+                }));
+            }
             HelpAnchor::AboveLeft([dx, dy]) => (x + dx, y + dy),
             HelpAnchor::Above([dx, dy]) => (x + dx - box_width / 2, y + dy),
             HelpAnchor::AboveRight([dx, dy]) => (x + dx - box_width, y + dy),

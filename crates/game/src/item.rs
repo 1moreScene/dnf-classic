@@ -90,10 +90,12 @@ impl StatRandomVariation {
         if value == 0 {
             return Ok(0);
         }
-        let range = round_coordinate((value * rate) as f32 / 100.).min(cap) as f32;
+        // 45B63E 的 FILD/FIMUL 先乘为 x87 浮点，再写回单精度，不先做 i32 乘法。
+        let product = (f64::from(value) * f64::from(rate)) as f32;
+        let range = round_coordinate(product / 100.).min(cap) as f32;
         let sample = (seed.next_value() % 1000) as i32;
         let change = interpolate_level(-range, range, sample + 1, 1000)?;
-        Ok(value + round_coordinate(change as f32))
+        Ok(value.wrapping_add(round_coordinate(change as f32)))
     }
 
     /// 468E14 根据装备类型选择物攻与魔攻之和、物防或魔防。只计入非零武器攻击项。

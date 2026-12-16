@@ -278,7 +278,7 @@ class DungeonSession(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
-    def loading_peer(self, inventory=False):
+    def loading_peer(self, inventory=False, materials=()):
         """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
         p = self.peer()
         p.roster()
@@ -291,6 +291,11 @@ class DungeonSession(unittest.TestCase):
                     'SELECT character_id,?,?,?,?,?,?,? FROM characters WHERE name="加载校验"',
                     [(3,9,27000,876,229,17,8), (0,3,27000,554,66,13,5), (0,231,2050,3,0,0,1000000),
                      (0,169,2051,1,0,0,0), (1,1,39000,1,0,0,0), (0,232,27000,1,1,1,0)])
+        if materials:
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                db.executemany(
+                    'INSERT INTO character_items(character_id,space,slot,item_id,additional) '
+                    'SELECT character_id,0,?,?,? FROM characters WHERE name="加载校验"', materials)
         p.send(4, b'\0')
         self.assertEqual(p.receive()[:2], (1, 4))
         p.read_player_sync()
@@ -331,13 +336,98 @@ class DungeonSession(unittest.TestCase):
             items = DungeonMachine().inventory(currency, [(9,27000,1,5,17)],
                 [(3,27000,1,2,13),(231,2050,3,None,1000000),(169,2051,1,None,0),(232,27000,1,1,1)],0x5566)
             values = struct.pack('<I', items) + values[4:]
+        if materials:
+            items = DungeonMachine().inventory(currency, [], [(*row, None, 0) for row in materials], 0x5566)
+            values = struct.pack('<I', items) + values[4:]
         return p, values
+
+    def test_equipment_summon(self):
+        """14897 的站立召唤和 20125 的定时属性经正式角色、背包确认与场景绘制，各扣一次。"""
+        self.create()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=45')
+            db.executemany(
+                'INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                'SELECT character_id,?,?,?,?,? FROM characters WHERE name="洛兰验证"',
+                [(3, 12, 14897, 0, 1), (0, 73, 3033, 20, 0),
+                 (3, 16, 20125, 0, 0), (0, 74, 3037, 1, 0)])
+        events = gate_events() + [
+            dict(type='click', control='worldmap-dungeon-0'), dict(type='wait_server'),
+            dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+            dict(type='tick', milliseconds=2400), dict(type='tick', milliseconds=16),
+            dict(type='wait_server'), dict(type='tick', milliseconds=16),
+            dict(type='checkpoint', name='circle'), dict(type='tick', milliseconds=5000),
+            dict(type='checkpoint', name='summoned'), dict(type='tick', milliseconds=60000),
+            dict(type='wait_server'), dict(type='checkpoint', name='expired'),
+            dict(type='tick', milliseconds=30000), dict(type='checkpoint', name='restored')]
+        data, _ = self.ui(events, 'equipment-summon')
+        checks = data['checkpoints']
+        self.assertFalse(checks['circle']['dungeon']['summons'][0]['waiting'])
+        summons = checks['summoned']['dungeon']['summons']
+        self.assertEqual([(s['index'], s['level'], s['waiting']) for s in summons], [(1000, 50, True)])
+        self.assertEqual(checks['expired']['dungeon']['summons'], [])
+        changes = checks['expired']['dungeon']['equipment_changes']
+        self.assertEqual([c[0] for c in changes], [dict(kind=31, percent=False, value=50)])
+        self.assertEqual(checks['restored']['dungeon']['equipment_changes'], [])
+        bag = checks['expired']['game_ui']['data']['inventory']['spaces']['0']
+        self.assertEqual(bag['73']['additional'], 10)
+        self.assertNotIn('74', bag)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT slot,additional FROM character_items WHERE space=0 AND slot IN (73,74)').fetchall(), [(73,10)])
+
+    def test_equipment_consumption(self):
+        """从同一个背包值发起批量扣料，验证加载限制、重复槽、余量不足、旧快照与整堆移除。"""
+        peer, loading = self.loading_peer(materials=[(73,3033,10),(74,3037,5)])
+        def consume(rows, check=loading[:4]):
+            """487D50 的原因二正文，响应的数量为本次实际扣减量。"""
+            peer.send(18,bytes([0,len(rows)])+b''.join(struct.pack('<HHII',2,*r) for r in rows)+check)
+            return peer.receive()
+        rows = [(73,3033,10),(74,3037,2)]
+        denied=(1,18,bytes([0,23,0]))
+        self.assertEqual(consume(rows),denied)
+        peer.send(40,loading)
+        self.assertEqual(peer.receive(),(0,30,b''))
+        self.assertEqual(consume([rows[0],rows[0]]),denied)
+        self.assertEqual(consume([rows[0],(74,3037,6)]),denied)
+        self.assertEqual(consume([rows[0],(74,3033,1)]),denied)
+        self.assertEqual(consume(rows),(1,18,bytes([1,0,2])+struct.pack('<HIHI',73,10,74,2)))
+        kind,opcode,body=peer.receive()
+        self.assertEqual((kind,opcode,body[:3]),(0,14,bytes([0,2,0])))
+        self.assertEqual(struct.unpack_from('<HI',body,3),(73,0xffffffff))
+        self.assertEqual(struct.unpack_from('<HII',body,24),(74,3037,3))
+        self.assertEqual(consume([rows[1]]),denied)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT slot,additional FROM character_items WHERE space=0 AND slot IN (73,74)').fetchall(),[(74,3)])
 
     def test_equipment_confirmation(self):
         """原指令校验穿戴、背包 EQU、普通与限期 STK，排除装扮和 231 以外的格。"""
         p,body=self.loading_peer(inventory=True)
         p.send(40,body)
         self.assertEqual(p.receive(),(0,30,b''))
+
+    def test_status_durability(self):
+        """只用临时库，校验加载门、部位、扣至零和背包隔离。"""
+        peer, body = self.loading_peer(inventory=True)
+
+        def wear(slot, success):
+            """命令仅携带部位，成功应答回显同一部位。"""
+            peer.send(0x33, bytes([slot]))
+            expected = bytes([1, slot]) if success else bytes([0, 0x15])
+            self.assertEqual(peer.receive(), (1, 0x33, expected))
+
+        wear(9, False)
+        peer.send(40, body)
+        self.assertEqual(peer.receive(), (0, 30, b''))
+        for slot in (3, 10, 11, 15):
+            wear(slot, False)
+        for _ in range(17):
+            wear(9, True)
+        wear(9, False)
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            rows = db.execute('SELECT space, slot, durability FROM character_items '
+                              'WHERE item_id=27000 AND (slot=9 OR slot=3)').fetchall()
+        self.assertIn((3, 9, 0), rows)
+        self.assertIn((0, 3, 13), rows)
 
     def test_leave_town(self):
         """同区旁观者在拒绝后仍可见角色，建房后收到离开且后续移动不再广播。"""

@@ -165,13 +165,39 @@ pub fn frame_at(
     [x, y]: [i32; 2],
     close_name: &str,
 ) -> Result<[i32; 4]> {
+    popup_frame(
+        scene,
+        assets,
+        font,
+        title,
+        [columns, rows],
+        [x, y],
+        close_name,
+        "message",
+        true,
+    )
+}
+
+/// 990880 类型零的普通与模态窗口共用背景和标题，焦点叠加跟随实际窗口。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn popup_frame(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    title: &str,
+    [columns, rows]: [i32; 2],
+    [x, y]: [i32; 2],
+    close_name: &str,
+    name: &str,
+    focused: bool,
+) -> Result<[i32; 4]> {
     let width = columns * 12;
     let height = rows * 13;
     // 98FEC0 的窗口类型 0：主体 97..105，标题 94..96，分别有独立的原点。
     layout::panel(
         scene,
         assets,
-        "message-body",
+        &format!("{name}-body"),
         [x - 11, y - 11, width + 22, height + 22],
         layout::COMMON,
         97,
@@ -179,7 +205,7 @@ pub fn frame_at(
     layout::image(
         scene,
         assets,
-        "message-title-left",
+        &format!("{name}-title-left"),
         layout::COMMON,
         94,
         [x - 12, y - 25],
@@ -188,7 +214,7 @@ pub fn frame_at(
         layout::image(
             scene,
             assets,
-            &format!("message-title-middle-{column}"),
+            &format!("{name}-title-middle-{column}"),
             layout::COMMON,
             95,
             [x + 12 + column * 12, y - 25],
@@ -197,43 +223,44 @@ pub fn frame_at(
     layout::image(
         scene,
         assets,
-        "message-title-right",
+        &format!("{name}-title-right"),
         layout::COMMON,
         96,
         [x + width - 12, y - 25],
     )?;
-    // 当前模态窗口获得焦点时，原窗口叠加 106..108 标题高亮。
-    layout::additive_image(
-        scene,
-        assets,
-        "message-focus-left",
-        layout::COMMON,
-        106,
-        [x - 12, y - 25],
-    )?;
-    for column in 0..columns - 2 {
+    if focused {
         layout::additive_image(
             scene,
             assets,
-            &format!("message-focus-middle-{column}"),
+            &format!("{name}-focus-left"),
             layout::COMMON,
-            107,
-            [x + 12 + column * 12, y - 25],
+            106,
+            [x - 12, y - 25],
+        )?;
+        for column in 0..columns - 2 {
+            layout::additive_image(
+                scene,
+                assets,
+                &format!("{name}-focus-middle-{column}"),
+                layout::COMMON,
+                107,
+                [x + 12 + column * 12, y - 25],
+            )?;
+        }
+        layout::additive_image(
+            scene,
+            assets,
+            &format!("{name}-focus-right"),
+            layout::COMMON,
+            108,
+            [x + width - 12, y - 25],
         )?;
     }
-    layout::additive_image(
-        scene,
-        assets,
-        "message-focus-right",
-        layout::COMMON,
-        108,
-        [x + width - 12, y - 25],
-    )?;
     centered(
         scene,
         assets,
         font,
-        "message-title",
+        &format!("{name}-title"),
         title,
         [x, y - 17, width, 13],
     )?;

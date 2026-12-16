@@ -107,6 +107,8 @@ pub struct CNRDAnimation {
     pub frame: Option<usize>,
     pub finished: bool,
     pub speed_percent: f32,
+    /// AD7B20 对当前帧和全部后续帧写入同一横纵缩放，不能改写共享的 ANI。
+    pub image_rate: Option<[f32; 2]>,
     pub loop_remaining: i32,
     pub frame_start_ms: i32,
     pub frame_end_ms: i32,
@@ -133,6 +135,7 @@ impl CNRDAnimation {
             frame: None,
             finished: false,
             speed_percent: 100.0,
+            image_rate: None,
             loop_remaining: -1,
             frame_start_ms: 0,
             frame_end_ms: 0,

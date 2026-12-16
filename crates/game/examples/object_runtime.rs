@@ -13,29 +13,52 @@ use std::{collections::BTreeMap, sync::Arc};
 /// 对所有 ACT 严格检查指令支持度，另外统计 OBJ 可实例化数量。
 fn main() -> Result<()> {
     let archive = Archive::open("dnf-client/Script.pvf", &KeyMaterial::default())?;
-    let mut errors = BTreeMap::new();
+    let mut errors = BTreeMap::<String, String>::new();
     let mut actions = 0;
+    let mut strict_issues = BTreeMap::new();
     let mut objects = 0;
     let mut live = 0;
     let mut without_motion = Vec::new();
-    for entry in archive.entries() {
+    let mut missing_effects = BTreeMap::new();
+    // 先编译所有 ACT，索引与归档目录排列无关。
+    let mut entries = archive.entries().iter().collect::<Vec<_>>();
+    entries.sort_by_key(|entry| !entry.path.ends_with(".act"));
+    for entry in entries {
         let path = &entry.path;
         if path.ends_with(".act") {
             let doc = ActionDocument::parse(&archive.read_entry(entry)?)?;
             match Program::compile(&doc) {
                 Ok(_) if doc.base_animation().is_some() => actions += 1,
                 Ok(_) => {
-                    errors.insert(path, "missing ACT motion".to_owned());
+                    errors.insert(path.clone(), "missing ACT motion".to_owned());
                 }
                 Err(e) => {
-                    errors.insert(path, e.to_string());
+                    errors.insert(path.clone(), e.to_string());
                 }
             }
         } else if path.ends_with(".obj") {
-            let doc = PassiveObjectDocument::parse(&archive.read_entry(entry)?)?;
+            let doc = PassiveObjectDocument::parse_for_playback(&archive.read_entry(entry)?)?;
+            // 保留直接引用 ACT 的严格诊断；不能把运行时可以截断的组计为完整解析。
+            for name in doc
+                .basic_action
+                .iter()
+                .chain(doc.actions.iter())
+                .chain(doc.last_action.iter())
+                .filter(|name| !name.is_empty())
+            {
+                if let Ok(act) = dnf_pvf::passive_object::relative(path, name)
+                    && !strict_issues.contains_key(&act)
+                    && let Some(reason) = errors.get(&act)
+                {
+                    strict_issues.insert(act, reason.clone());
+                }
+            }
             let result = (|| -> Result<()> {
                 anyhow::ensure!(doc.diagnostics.is_empty(), "{:?}", doc.diagnostics);
                 let def = ObjectDefinition::from_document(&archive, 0, path.clone(), doc)?;
+                if !def.missing_effects.is_empty() {
+                    missing_effects.insert(path, def.missing_effects.clone());
+                }
                 if doc_empty_motion(&def.document) {
                     without_motion.push(path);
                 }
@@ -52,7 +75,7 @@ fn main() -> Result<()> {
             match result {
                 Ok(()) => live += 1,
                 Err(e) => {
-                    errors.insert(path, format!("{e:#}"));
+                    errors.insert(path.clone(), format!("{e:#}"));
                 }
             }
         }
@@ -106,7 +129,7 @@ fn main() -> Result<()> {
     }
     println!(
         "{}",
-        json!({"action_states":action_states(&archive)?,"timer":[before,clock.instances.len()],"animated":animated,"spawned":spawned,"no_basic_motion":without_motion,"programs":actions,"definitions":objects,"advanced":live,"errors":errors,"survivors":survivors})
+        json!({"missing_effects":missing_effects,"strict_references":strict_issues,"action_states":action_states(&archive)?,"timer":[before,clock.instances.len()],"animated":animated,"spawned":spawned,"no_basic_motion":without_motion,"programs":actions,"definitions":objects,"advanced":live,"errors":errors,"survivors":survivors})
     );
     Ok(())
 }

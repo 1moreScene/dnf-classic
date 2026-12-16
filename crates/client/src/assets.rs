@@ -169,6 +169,7 @@ pub struct Assets {
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
     pub(crate) price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
     pub(crate) item_variation: std::cell::OnceCell<dnf_game::item::StatRandomVariation>,
+    pub(crate) amplification: std::cell::OnceCell<dnf_game::character::equipment::Amplification>,
     equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
     pub(crate) missing_item_icons: std::collections::BTreeSet<u32>,
     pub(crate) item_icon_decorations: BTreeMap<u32, crate::game_ui::item_info::IconDecoration>,
@@ -609,7 +610,7 @@ impl Assets {
         if let Some(clip) = self.game_animations.get(&key) {
             return Ok(clip.clone());
         }
-        let source = dnf_pvf::ani::Animation::parse(&self.pvf.read(&key)?)?;
+        let source = dnf_pvf::ani::Animation::parse_for_playback(&self.pvf.read(&key)?)?;
         let clip = Arc::new(dnf_game::animation::AnimationClip::from_animation(&source)?);
         self.game_animations.insert(key, clip.clone());
         Ok(clip)
@@ -784,6 +785,7 @@ impl Assets {
             equipment_index: None,
             price_table: Default::default(),
             item_variation: Default::default(),
+            amplification: Default::default(),
             missing_item_icons: Default::default(),
             item_icon_decorations: Default::default(),
             avatar_missing: Default::default(),

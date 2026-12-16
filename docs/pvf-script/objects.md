@@ -4,16 +4,30 @@
 
 ## 数据范围与验证
 
-本轮范围为独立对象和初始职业。地图及房间切换、怪物与 APC、队伍和任务系统单列为外部依赖。原始文件、带编号的对象、可以建立实例的定义和具有完整游戏行为的对象是不同的统计范围。
+全量统计检查独立对象和初始职业。原始文件、带编号的对象、可以建立实例的定义和具有完整游戏行为的对象是不同的统计范围。
+
+[普通装备引用的对象](equipment-effects.md)另按注册编号测试 48 个 OBJ。48 个均能实际创建，含 3 个先经 CNMagicTargetWarning 的对象。48073 的附加动画在原 PVF 缺失。[ACT 目标、专用对象和联机生命周期](passive-lifecycle.md)记录本轮新增的选择与消费范围。[附加状态、牵引、强制位移与碰撞](passive-effects.md)另列各受体的实现范围。[场景判断、触发器与回收](passive-room.md)记录 CHECK DISTANCE、跨动作触发器和子对象归属。[目标保存和受击条件](passive-receiver.md)记录本轮修正的选择顺序、速度判断、受击过滤及动画读取。[播放与子对象创建](passive-playback.md)记录后续读取、运动、预警和控制权检查。4,044 份声明中，61 份未通过一秒推进。首个原因包括 45 份缺失引用、15 份 ANI 诊断和 1 份路径越过归档根目录。
+
+### 装备引用中的消费缺口
+
+[原始注册编号和字段索引](evidence/equipment-effects-exe.json)的 `object_tags` 按对象去重。下表中的数量存在交集。
+
+| 检查 | 声明数 | 已接通的范围与待核对项 |
+| --- | ---: | --- |
+| `[basic motion]`、`[basic action]` | 38、10 | 分开装载 ANI 和 ACT，检查首个动画帧。仅有 ANI 的对象仍可能由原工厂专用类驱动 |
+| `[attack info]`、`[piercing power]` | 44、47 | 命中使用实际 ATK 与独立命中历史。48076 的 ThrowWebAttack.atk 声明 50% 概率、等级 60、3,000 毫秒的束缚。ThrowWeb.act 的 [TARGET] 在普通 OBJ 上为空，不追加等级 20 的束缚。其余编号未逐个验证伤害与贯穿 |
+| `[int data]`、`[string data]` | 22、15 | 48045 的首项决定下落速度，雷击、火焰爆炸、流星、气体、冰针和骷髅炸弹读取各自的参数和子资源。见[按构造器区分数据](passive-playback.md) |
+| `[homing]`、`[team]`、`[sound category]` | 各 1 | 均为 8085。当前实例保留标志和声音事件，目标搜索、转向和角色队伍过滤尚未完整核对 |
+| `[add object effect]` | 2 | 附加动画按声明路径装载。未命中的附层单独结束并记录路径。48073 保留原主体和攻击，不查找其他目录的同名文件 |
 
 | 检查 | 结果 | 含义 |
 |---|---:|---|
 | OBJ 声明遍历 | 4,044 份，74 种拼写 | 包括样例、其他地区、专用地图对象和未登记文件 |
 | ACT 声明遍历 | 7,568 份，373 种拼写 | 包括怪物和非被动对象使用的脚本 |
 | PTL 声明遍历 | 2,321 份，56 种拼写 | 包括韩文别名和仅提供运动参数的文件 |
-| ACT 编译 | 5,198 份 | 当前指令集接受，具有 BASE ANI 声明。没有逐一载入其引用图像 |
-| OBJ 定义 | 3,148 份 | 基础及附加动作、引用的动画和攻击资料通过本轮装载检查 |
-| OBJ 一秒推进 | 3,147 份 | 从创建到 16、100、500、1,000 毫秒推进无错，含按条件正常销毁 |
+| ACT 编译 | 6,938 份 | 当前指令集接受，具有 BASE ANI 声明。没有逐一载入其引用图像 |
+| OBJ 定义 | 3,984 份 | 主体、动作表和攻击资料通过装载。缺失附层单列在 `missing_effects` |
+| OBJ 一秒推进 | 3,983 份 | 从创建到 16、100、500、1,000 毫秒推进无错，含按条件正常销毁 |
 | 无基础主体 | 400 份 | 上一行中只有数据或没有基础动画和动作的定义。这些没有验证专用类的行为 |
 
 归档扫描按路径做单文件检查，验证时没有给未登记文件分配官方编号。实战使用 passiveobject/passiveobject.lst；遍历结果不能当作已开放对象数量。词法扫描保留所有有序声明。结构错误、未实现的指令、缺少的资源各自有诊断。运行统计不证明每个分支都已执行、调用者已提供全部上下文、引用的每个 IMG 都已打包或原客户端表现相同。
@@ -34,7 +48,7 @@
 | `[floating height]` | 对象的浮空高度。遇到 `[pass only float type]` 物件时，角色检查自身浮空高度 |
 | `[is blocking obj]`、`[trap]`、`[apply physics]` | 分别保存独立开关。普通角色遇到 `[do not pass]` 物件不要求额外声明 `[is blocking obj]`。未接入专用机关和陷阱控制器 |
 | `[layer]`、`[layer level]`、`[add object effect]` | 图层、次序、数量及成对的 ANI 与绘制顺序。局部场景绘制独立动画，完整地图层间穿插未验收 |
-| `[under gravity]`、`[vanish on move collision]` | 普通对象按公共轴积分，地面阻挡可销毁；未连接地图墙体 |
+| `[under gravity]`、`[vanish on move collision]` | 普通对象按公共轴积分，逐坐标检查地面、地图和房间足迹。缺省开启碰撞销毁，显式 0 关闭。见[碰撞回调](passive-effects.md) |
 | `[piercing power]`、`[piercing tolerance]` | 贯穿力与抵抗。初始子弹使用父角色的发射参数，目标角色读取贯穿抗性。独立对象作受击目标的完整链尚未接通 |
 | `[hp max]`、`[hp destroy]`、`[following immortal]`、`[follow parent]`、`[die when parent die]` | 每实例耐久、归零销毁、跟随时免伤、相对父坐标三元组及父死亡销毁。复杂多级归属仍待场景提供 |
 | `[object destroy condition]`、`[time limite]`、`[destroy particle]` | 反引号内是子指令。解析销毁条件、计时、动画结束、Z 坐标、父死亡、命中行为、数量及对象索引和粒子路径。生成及销毁事件独立处理 |
@@ -44,14 +58,16 @@
 | `[transparent on meet player]` | 缺省保留未声明状态，整数 0 关闭，非零开启。部分对象编号在脚本赋值后由工厂强制开启。地图和动作生成的物件按各自主体当前帧与本地角色判定，再渐变主体及附加动画的 alpha。见[原指令、优先级与像素验证](../resources/meet-player.md) |
 | `[team]`、`[allow friend hit]`、`[sync target move]`、`[can beat index]`、`[quest type]`、`[for tournament]`、`[for school]`、`[hp gage]`、`[is hp by difficulty]`、`[pvp room transparent value for observer]` | 保存声明。队伍归属、友军过滤、目标同步、任务、难度、赛事、血条和观察者透明度需要对应场景消费者 |
 
-大小写变体和所有结束标签保留在原声明中。两份 `[/etc actioin]` 仍保留来源拼写。空的 destroy particle 和 attack info 作为无路径处理。未给不完整的声音记录虚构名称或索引。当前还有一份 OBJ 缺声音参数、四份 PTL 在指定轴之前写运动参数、一份 PTL 缺透明度终值。
+大小写变体和所有结束标签保留在原声明中。两份 `[/etc actioin]` 仍保留来源拼写。空的 destroy particle 和 attack info 作为无路径处理。未给不完整的声音记录虚构名称或索引。严格审计中一份 OBJ 缺声音参数、四份 PTL 在指定轴之前写运动参数、一份 PTL 缺透明度终值。
 
 ## ACT
+
+[附加状态与位移的参数及消费者](passive-effects.md)覆盖 APPENDAGE、DELETE APPENDAGE、PULL APPENDAGE、DISEASE APPENDAGE、MIND CONTROL APPENDAGE、SET POS FORCE、SET ACTION 的 HOLD 和 DOWN、SET DAMAGE BOX 与 ON MOVE COLLISION。
 
 - MOTION 的 BASE ANI 相对 ACT 定位，SUB ANI 成组读取路径及两个整数。附加时钟独立。SOUND 与 SPEECH 生成事件。
 - TRIGGER 按顺序编号，支持 FRAME、ENABLE、LIMIT、CHECK TIME、ON SET ACTION、ON ATTACKSUCCESS、ON DAMAGE、ON DESTROY OBJECT 等。自身 CHECKUP 可使用 ZPOS、HP、IS INDEX 和 RANDOM CHECK。DO BEHAVIOR 可取固定或随机编号。BEHAVIOR 内的 TRIGGER 为已有触发器的开关或复位。
 - DIM、IF、GET TIME 支持本轮的整数、变量、加法和关系运算。SET SPEED、SET FRAME、SET ACTION、ATTACKRECT、CHANGE ATTACKINFO、RESTORE、DESTROY、CREATE PASSIVEOBJECT 和 PARTICLE 作用于实例或进入场景生成队列。部分屏幕、警告、语音和附加效果只有事件或参数，未呈现。不能执行的选择器和指令返回带行号的错误。
-- 含 CHARACTER、PARTY TARGET、PASSIVE、MONSTER、LAST ATTACKSUCCESS、SUMMON MASTER 等目标集合，或需要召唤怪物、APC、跨对象检查和仇恨数据的 ACT 仍未完整实现。独立指令也有缺口，如部分颜色效果、移动资料刷新、特殊位置条件及异常拼写。不同脚本格式的 ATK、ANI 和缺少引用另见逐文件清单。
+- 现有角色、MOB 和 APC 召唤实例及被动对象可参加选择。队员席位、编号、类型、队伍、计数、目标保存、召唤、预警与跨对象派发见[运行范围和依赖](passive-lifecycle.md)。地图原生怪物、机关及仇恨目标不在当前对象集合中。
 
 ### 通用被动对象的 SET ACTION 与末动作
 
@@ -71,7 +87,7 @@
 
 [原指令回放](../../tests/reference_passive_action.py)在隔离映像中按解析出的布局构造触发器与行为，执行帧、攻击成功、通知写入、状态接收和移除分支。位置输入、资源装载、网络接口、场景挂接及部分动作回调由测试替代。[Python 对照](../../tests/test_passive_objects.py)独立读取 PVF 和 ANI，并核对 Rust 实例的帧、攻击框、历史、朝向和寿命。另用 8260 检查有效槽和重复请求，8241 检查末帧的 STAND END。空槽测试只改内存里的声明副本。
 
-Rust 独立对象在本地提交并处理状态，连续请求相同缺失状态只打印一次诊断。上述网络地址描述原客户端，Citris60-Server 的 `Net/PeerRelayServer.cs` 负责中继。此处没有新增怪物对象联网生成与行为同步，未验证真实双端对局或逐像素渲染。
+Rust 独立对象在本地提交并处理状态，连续请求相同缺失状态只打印一次诊断。组队收发和双端对象世界回放见[联机生命周期](passive-lifecycle.md)。Citris60-Server 的 `Net/PeerRelayServer.cs` 负责中继。尚未验证真实双端对局或逐像素渲染。
 
 ## PTL
 

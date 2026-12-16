@@ -8,9 +8,32 @@ use dnf_pvf::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// 公共能力的整数与浮点读取入口不同，整数在原加法发生前不能先转成单精度。
+#[derive(Debug)]
+enum BonusValue {
+    Integer(i32),
+    Float(f32),
+}
+impl BonusValue {
+    /// 原整数累加保留完整位模式；装扮浮点选择值进入整数槽时使用 CRT 向零截断。
+    fn integer(&self) -> i32 {
+        match *self {
+            Self::Integer(value) => value,
+            Self::Float(value) => crate::numeric::truncate_i32(f64::from(value)),
+        }
+    }
+    /// 倍率与浮点属性仍按原单精度参数参与运算。
+    fn floating(&self) -> f32 {
+        match *self {
+            Self::Integer(value) => value as f32,
+            Self::Float(value) => value,
+        }
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct Bonuses {
-    values: Vec<(String, f32)>,
+    values: Vec<(String, BonusValue)>,
     pub skills: Vec<SkillLevelAdjustment>,
     pub room_speed: f32,
     pub pieces: BTreeMap<i32, usize>,
@@ -35,7 +58,13 @@ pub fn attribute_key(tag: &str) -> String {
 impl Bonuses {
     /// 统一固定属性和选择属性的命名，速度保留千分值直到最终合并。
     pub(super) fn add(&mut self, tag: &str, value: f32) {
-        self.values.push((attribute_key(tag), value));
+        self.values
+            .push((attribute_key(tag), BonusValue::Float(value)));
+    }
+    /// EQU/STK 的整数及已算出的实例整数直接保存，复用同一属性命名和来源顺序。
+    pub(super) fn add_integer(&mut self, tag: &str, value: i32) {
+        self.values
+            .push((attribute_key(tag), BonusValue::Integer(value)));
     }
     /// 保留每条职业编号和原顺序，统一在 4E2F70 对应入口判断是否适用。
     pub(super) fn skill(&mut self, owner: &str, skill: i32, amount: i32) -> Result<()> {
@@ -61,7 +90,7 @@ impl Bonuses {
         ] {
             if let Some([lo, hi]) = range {
                 ensure!(lo == hi, "variable avatar equipment stat requires quality");
-                self.add(key, lo as f32);
+                self.add_integer(key, lo);
             }
         }
         Ok(())
@@ -69,7 +98,7 @@ impl Bonuses {
     /// 普通装备与装扮共用标量、技能等级和城镇速度的属性追加入口。
     pub(super) fn ability_values(&mut self, a: &Ability) -> Result<()> {
         for (k, &v) in &a.values {
-            self.add(k, v as f32);
+            self.add_integer(k, v);
         }
         for (k, &v) in &a.floats {
             self.add(k, v);
@@ -137,7 +166,8 @@ impl Bonuses {
     /// 从新装载的 CHR 或网络基础记录起算，百分比和装备防御进入各自的公共字段。
     pub fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
         for (key, value) in &self.values {
-            let n = *value;
+            let n = value.floating();
+            let integer = value.integer();
             let tag = key.as_str();
             match tag {
                 "[attack speed]" | "[cast speed]" | "[move speed]" => {
@@ -145,16 +175,16 @@ impl Bonuses {
                 }
                 "[mp regen speed rate]" => a.add_multiplier("[mp regen speed]", n, 0.01)?,
                 "[mp max rate]" => a.add_multiplier("[mp max]", n, 0.01)?,
-                "[equipment physical attack]" => a.weapon_attack[0].base += n as i32,
-                "[equipment magical attack]" => a.weapon_attack[1].base += n as i32,
-                "[anti evil]" => a.exorcism += n as i32,
-                "[rigidity]" => a.hit_stun.base += n as i32,
-                "[fire attack]" => a.elemental_damage[0].base += n as i32,
-                "[water attack]" => a.elemental_damage[1].base += n as i32,
-                "[dark attack]" => a.elemental_damage[2].base += n as i32,
-                "[light attack]" => a.elemental_damage[3].base += n as i32,
-                "[equipment physical defense]" => a.equipment_defense[0].base += n as i32,
-                "[equipment magical defense]" => a.equipment_defense[1].base += n as i32,
+                "[equipment physical attack]" => a.weapon_attack[0].add_base(integer),
+                "[equipment magical attack]" => a.weapon_attack[1].add_base(integer),
+                "[anti evil]" => a.exorcism = a.exorcism.wrapping_add(integer),
+                "[rigidity]" => a.hit_stun.add_base(integer),
+                "[fire attack]" => a.elemental_damage[0].add_base(integer),
+                "[water attack]" => a.elemental_damage[1].add_base(integer),
+                "[dark attack]" => a.elemental_damage[2].add_base(integer),
+                "[light attack]" => a.elemental_damage[3].add_base(integer),
+                "[equipment physical defense]" => a.equipment_defense[0].add_base(integer),
+                "[equipment magical defense]" => a.equipment_defense[1].add_base(integer),
                 "[physical absolute defense]" => a.flat_reduction[0] += n / 100.,
                 "[magical absolute defense]" => a.flat_reduction[1] += n / 100.,
                 "[physical critical hit]" => a.critical_hit[0] += n,
@@ -174,10 +204,10 @@ impl Bonuses {
                         &ATTRIBUTE_TAGS[19..]
                     };
                     for &t in group {
-                        a.set_base(t, a.get(t)?.base + n as i32)?;
+                        a.add_base(t, integer)?;
                     }
                 }
-                _ => a.set_base(tag, a.get(tag)?.base + n as i32)?,
+                _ => a.add_base(tag, integer)?,
             }
         }
         Ok(())

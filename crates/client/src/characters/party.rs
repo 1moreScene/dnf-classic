@@ -1428,6 +1428,9 @@ impl CharacterFlow {
                     self.party.dropdown = None;
                     self.party.invitations.clear();
                     self.game_ui.advance_dialog(true)?;
+                    // 214 只在城镇受理，进图时撤销本地预留和仍按下的装扮栏修饰键。
+                    self.game_ui.close_emblem()?;
+                    self.game_ui.inventory.shift = [false; 2];
                     self.state.modal = None;
                     self.worldmap = Some(crate::worldmap::Selection::load(
                         assets,
@@ -1495,7 +1498,7 @@ impl CharacterFlow {
                     {
                         // 保留队伍问答只在城镇可操作，首房掉线不能留下拦截 HUD 的隐藏窗口。
                         self.party.keep = false;
-                        room.retain_members(self.party.own, &mut scene.audio);
+                        room.retain_members(self.party.own, &mut scene.audio, self.active.as_mut());
                     }
                 }
             }

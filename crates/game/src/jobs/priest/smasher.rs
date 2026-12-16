@@ -80,16 +80,22 @@ impl Smasher {
         })
     }
     /// 75E7C0 仅第一次成功命中可抓取的角色时，用优先级四覆盖普通完成请求。
-    pub fn contact(&mut self, r: &mut CharacterRuntime, target: &CharacterRuntime, id: u32) {
+    pub fn contact(
+        &mut self,
+        r: &mut CharacterRuntime,
+        target: &mut dyn crate::combat::character_hit::HitCharacter,
+        id: u32,
+    ) -> Result<()> {
         if r.action.state == state()
             && self.phase == Phase::Try
             && self.target.is_none()
             && r.controlling
-            && Grab::eligible(target)
+            && Grab::can_grab(target, 1)?
             && r.queue.request(state(), vec![1, id as i32], 4, true, false)
         {
             self.target = Some(id);
         }
+        Ok(())
     }
     /// 76B754 在离开整个动作时解除关联，即使没有正常抛出也要释放目标。
     pub fn exit(

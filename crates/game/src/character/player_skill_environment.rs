@@ -35,6 +35,7 @@ pub enum PlayerSkillOutput {
 pub struct PlayerSkillEnvironment {
     pub now_ms: i32,
     pub actor_elapsed_ms: i32,
+    pub limit_control_start: Option<i32>,
     /// 场景注册的两段原对象标识，未注册时不能发送 MP 通知。
     pub network_identity: Option<[u16; 2]>,
     pub maximum_mp: i32,
@@ -147,13 +148,14 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     fn mp_cost(&mut self, skill: &CNRDSkill) -> Result<i32> {
         skill.mp_cost(-1, Some(&mut self.owner()))
     }
-    /// 当前基础玩家没有物品减少保护计时器。
+    /// 4EEC60 查询 4DD390 启动的 +30A0，不能把它合并进 MP 保护。
     fn item_timer_started(&mut self) -> bool {
-        false
+        self.limit_control_start.is_some()
     }
     /// 未开启计时器时不把绝对时钟冒充已用时间。
     fn item_timer_elapsed_ms(&mut self) -> i32 {
-        0
+        self.limit_control_start
+            .map_or(0, |start| self.now_ms.wrapping_sub(start))
     }
     /// 从真实 SKL 参数求值物品需求，上挑原声明为空。
     fn item_requirements(&mut self, skill: &CNRDSkill) -> Result<Vec<(i32, i32)>> {

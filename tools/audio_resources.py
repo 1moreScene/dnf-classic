@@ -66,7 +66,7 @@ def resolve(xml, roots):
     return result
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, default_weapon=None):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, default_weapon=None, active_status=None, appendage=None, passive_object=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -88,13 +88,30 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     xml = (client / 'audio.xml').read_bytes()
     drag_tags = {'ICON_PICK', 'ICON_DROP'}
     seal_tags = {'SEAL_ON', 'SEAL_OFF'}
-    if default_weapon is not None:
+    if passive_object:
+        # 6BF0AA、6B9238..6B92AB 和 MUCU LIMIT CONTROL。与已打包的投掷物音效共用样本。
+        roots = {'THUNDER_STRIKE', 'FIRE_EXPLOSION_CREATE', 'NAPALM_EXPLOSION',
+                 'ASTORM_EXP_LIGHT', 'BOMB_03', 'CHANGE_SILENCE', 'SSTAR_DROP', 'SSTAR_HIT', 'CLOUD_KILL_LOOP',
+                 'TAU_CRASH', 'TAU_EQUAKE', 'TAU_STONEDROP', 'DENDROID_DRIVE_02', 'LOTUS_THRUST',
+                 'G_ICEWAVE_MOVING', 'ICEWAVE_CREATE', 'ICE_NIDDLE_HIT', 'VOID', 'BOMB_EXPLOSION', 'CV_HIT_FIN', 'TIE_VINE', 'THROW_FIRELOCK',
+                 'FIRELOCK_ROLLING_LOOP', 'LANTURN_FIRE'}
+        prefix, manifest = 'passive_object_', 'passive-object-audio.json'
+    elif appendage is not None:
+        roots, prefix, manifest = set(appendage), 'appendage_', 'appendage-audio.json'
+    elif active_status is not None:
+        roots = set(active_status)
+        prefix, manifest = 'active_status_', 'active-status-audio.json'
+    elif default_weapon is not None:
         roots = set(default_weapon)
         prefix, manifest = 'default_weapon_', 'default-weapon-audio.json'
     elif item_drag:
         # 94F405 在物品捕获成功时播放。
         roots = {'ITEM_PICK'}
         prefix, manifest = 'item_drag_', 'item-drag-audio.json'
+    elif emblem == 'window':
+        # A2AB4D 打开镶嵌窗，A2AEA8 成功放入临时格；保留旧的应答声音包。
+        roots = {'CLICK_BUTTON1', 'NAVATA_EMBLEM_MOVE'}
+        prefix, manifest = 'emblem_window_', 'emblem-window-audio.json'
     elif emblem:
         # 414FDF 在命令 214 成功后播放。
         roots = {'NAVATA_EMBLEM_OK'}
@@ -143,7 +160,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     files = {npk.normalize(t.attrib['FILE']) for t in tags.values() if t.tag in ('EFFECT', 'AMBIENT')}
     overrides = {k: v for k, v in SAMPLE_OVERRIDES.items() if k in files}
     files = {overrides.get(path, path) for path in files}
-    if avatar is not None or default_weapon is not None:
+    if avatar is not None or default_weapon is not None or active_status is not None or appendage is not None or passive_object:
         for existing in output.glob('*audio*.json'):
             if existing.name == manifest:
                 continue
@@ -202,7 +219,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}):
+    for options in ({}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}):
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
 

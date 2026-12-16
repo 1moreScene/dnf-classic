@@ -301,6 +301,22 @@ impl ActorView {
                 .motions
                 .install_additional_bodies(motion, clips)?;
         }
+        // 523DDB 调用 +398(0)，AD8030 再取该受击动作的第零帧，装备层不参与。
+        if let Some(damage) = appearances.get(&BodyMotion {
+            action: ActionMotion::Damage1,
+            index: 0,
+        }) {
+            let clip = assets.animation(&damage.layers[damage.body_layer])?;
+            if let Some(frame) = clip.frames.first()
+                && let Some((path, number)) = &frame.image
+            {
+                let sprite = assets.sprite(path, *number)?;
+                actor.runtime.resources.statuses.set_freeze_frame(
+                    [sprite.width.try_into()?, sprite.height.try_into()?],
+                    frame.scale,
+                );
+            }
+        }
         let waiting = &appearances[&BodyMotion {
             action: ActionMotion::Waiting,
             index: 0,
@@ -343,15 +359,76 @@ impl ActorView {
         let appearance = appearances
             .get(&motion)
             .context("actor appearance missing")?;
+        // 状态的后层和前层不能插入装备与主体的连续层索引。
+        let draw_status = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+            let layers = actor
+                .runtime
+                .resources
+                .statuses
+                .layers()
+                .chain(actor.runtime.appendages.layers());
+            for (index, layer) in layers.enumerate() {
+                if layer.back != back {
+                    continue;
+                }
+                let mut point = [screen[0], screen[1] - layer.z];
+                if layer.owner == Some(dnf_game::character::active_status::ActiveStatus::Sleep) {
+                    // 52697B..526A88 的睡眠气泡只在状态四显示，依据当前受击帧而非站立身高。
+                    if actor.runtime.action.state
+                        != dnf_game::character::state::CharacterState::Damage
+                    {
+                        continue;
+                    }
+                    let Some(frame) = clock.frame else { continue };
+                    let clip = assets.animation(&appearance.layers[appearance.body_layer])?;
+                    let bounds = clip
+                        .frames
+                        .get(frame)
+                        .context("missing sleep body frame")?
+                        .bounds(assets, 1.)?;
+                    let side = if mirrored { 0.75 } else { -0.75 };
+                    point = [
+                        dnf_game::numeric::truncate_i32(
+                            f64::from(screen[0]) + side * f64::from(bounds.right),
+                        ),
+                        dnf_game::numeric::truncate_i32(
+                            f64::from(screen[1]) - 0.5 * f64::from(bounds.top),
+                        ),
+                    ];
+                }
+                let id = scene.add_control(
+                    Control::new(
+                        format!("actor-status-{}-{index}", character.slot),
+                        point,
+                        Parameters::Animation {
+                            path: layer.path.clone(),
+                        },
+                    )?,
+                    assets,
+                )?;
+                scene.sync_game_animation(id, &layer.animation, false, 1.)?;
+            }
+            Ok(())
+        };
+        draw_status(scene, assets, true)?;
         let first = scene.document().controls.len();
         appearance.add(scene, assets, character, screen, false, false)?;
         for number in 0..appearance.layers.len() {
             let id = ControlId(first + number);
-            scene.sync_game_animation(id, clock, mirrored, 1.)?;
+            let color = actor
+                .effects
+                .action_color
+                .and_then(|v| v.sample(actor.skill_environment.now_ms));
+            scene.sync_game_animation(id, clock, mirrored, color.map_or(1., |v| v.1))?;
+            scene.states[id.index()].animation_color = color.map(|v| v.0);
+            if let Some(alpha) = actor.effects.equipment_alpha {
+                scene.set_alpha(id, alpha)?;
+            }
             if local && number == appearance.body_layer {
                 scene.local_body = Some((id, actor.runtime.position()));
             }
         }
+        draw_status(scene, assets, false)?;
         let effects = &actor.effects.body;
         let cancel = effects
             .cancel_frame(actor.runtime.elapsed_ms())
@@ -513,6 +590,9 @@ impl ActorView {
                     assets,
                 )?;
                 scene.sync_game_animation(id, clock, !object.motion.right, 1.)?;
+                if main {
+                    scene.states[id.index()].animation_color = object.action_color();
+                }
                 if main {
                     primary = Some(id);
                 }

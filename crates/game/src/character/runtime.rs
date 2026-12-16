@@ -1,7 +1,7 @@
 //! 公共活动角色执行器；输入、状态请求、物理和主体实例在同一所有者内组合，职业入口另行接入。
 use super::{
     StateRequest, StateRequestQueue,
-    action_entry::{ActionEntryRequest, ActionMotion, CommonActionState},
+    action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState},
     actions::{CommonActionControl, CommonCommandMatches},
     character_entry::CharacterActionState,
     input::CharacterCommandBindings,
@@ -29,6 +29,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct CharacterRuntime {
     pub level: i8,
     pub hit_enabled: bool,
+    pub damage_box_enabled: bool,
+    pub appendages: crate::action::appendage::Appendages,
+    force_position: bool,
+    held_by_object: bool,
     pub attack_enabled: bool,
     character_path: String,
     clock_origin_ms: i32,
@@ -83,8 +87,152 @@ pub struct RuntimeDefinition<'a> {
     pub object_flags: u32,
 }
 impl CharacterRuntime {
+    /// AF0643 仅本机角色先请求站立。5BF220 的音效和前层动画在各端登记。
+    pub fn attach_object_appendage(
+        &mut self,
+        pvf: &Archive,
+        source: crate::action::Candidate,
+        effect: crate::action::Appendage,
+        now: i32,
+    ) -> Result<bool> {
+        if self.hp.dead {
+            return Ok(false);
+        }
+        let mind = matches!(effect, crate::action::Appendage::MindControl(_));
+        self.appendages.attach(source, effect, now);
+        if mind {
+            self.appendages.advance_visuals(pvf, now)?;
+            self.resources
+                .outputs
+                .push(super::runtime_resources::ActionOutput::StatusLoop(
+                    "CHANGE_MIND".to_owned(),
+                    0,
+                ));
+        }
+        Ok(mind && self.controlling)
+    }
+    /// 受体负责计时，控制端才提交坐标及 HP。远端保留附加属性和传播时钟。
+    pub fn advance_appendages(
+        &mut self,
+        me: crate::action::Candidate,
+        scene: &[crate::action::Candidate],
+        now: i32,
+        map: &CNRDMap,
+        objects: &[PassiveObjectCollision],
+    ) -> Result<Vec<crate::action::appendage::Spread>> {
+        let foot = self.collision_footprint();
+        let update = self.appendages.advance(me, scene, now, |position| {
+            map.can_place_character(
+                &CollisionFootprint { position, ..foot },
+                self.floating_height,
+                objects,
+            )
+        });
+        if update.mind_ended {
+            self.resources.stop_sound_group(0);
+        }
+        if self.controlling {
+            if let Some(pos) = update.position {
+                for (axis, value) in self.physics.axes[..2].iter_mut().zip(pos) {
+                    axis.position = value as f32;
+                }
+            }
+            if update.damage != 0 {
+                self.request_hp(self.hp.value.saturating_sub(update.damage), false)?;
+            }
+        }
+        Ok(update.spread)
+    }
+
+    /// AE4470 位置无效时只保留原来的平面坐标。AE3F10 清除绑定后恢复固定重力。
+    pub fn apply_forced_position(
+        &mut self,
+        position: Option<[i32; 3]>,
+        map: &CNRDMap,
+        objects: &[PassiveObjectCollision],
+    ) -> Result<()> {
+        if !self.controlling {
+            return Ok(());
+        }
+        if let Some(position) = position.filter(|_| super::grab::Grab::eligible(self)) {
+            let foot = CollisionFootprint {
+                position,
+                ..self.collision_footprint()
+            };
+            let valid = map.can_place_character(&foot, self.floating_height, objects);
+            self.action.set_gravity(
+                GravityMode::Explicit,
+                0,
+                &mut self.physics,
+                &mut self.resources,
+            )?;
+            for (i, (axis, value)) in self.physics.axes.iter_mut().zip(position).enumerate() {
+                if valid || i == 2 {
+                    axis.position = value as f32;
+                }
+            }
+            self.force_position = true;
+        } else {
+            self.release_forced_position()?;
+        }
+        Ok(())
+    }
+
+    /// AED94E、AE4025 控制端维持状态九。显式 STAND 撤销登记，来源消失时 AE6956 请求状态四。
+    pub fn update_object_hold(&mut self, held: bool, stand: bool, down: Option<[i32; 5]>) -> bool {
+        use CharacterState::{Damage, Dead, Down, PickUp, Standing};
+        if !self.controlling || self.hp.dead {
+            self.held_by_object = false;
+            return false;
+        }
+        let previous = std::mem::replace(&mut self.held_by_object, held);
+        let state = self.action.state;
+        if let Some(args) = down {
+            self.queue.request(Damage, args.to_vec(), 3, true, false)
+        } else if held && !matches!(state, Down | Dead | PickUp) {
+            self.queue.request(Down, vec![], 3, true, false)
+        } else if !held && stand {
+            self.queue.request(Standing, vec![], 0, true, false)
+        } else if !held && previous && state == Down {
+            self.queue.request(
+                Damage,
+                vec![self.resources.facing as i32, 1, 1, 0, 0],
+                3,
+                true,
+                false,
+            )
+        } else {
+            false
+        }
+    }
+
+    /// 解除最后一条绑定，只恢复由 SET POS FORCE 接管过的重力。
+    fn release_forced_position(&mut self) -> Result<()> {
+        if self.force_position {
+            self.action.set_gravity(
+                GravityMode::Fixed,
+                0,
+                &mut self.physics,
+                &mut self.resources,
+            )?;
+            self.force_position = false;
+        }
+        Ok(())
+    }
+
+    /// 房间对象集合被替换时，来源身份和受体时钟一起失效。
+    pub fn clear_object_effects(&mut self) -> Result<()> {
+        if self.appendages.has_mind_control() {
+            self.resources.stop_sound_group(0);
+        }
+        self.appendages = Default::default();
+        self.damage_box_enabled = true;
+        self.held_by_object = false;
+        self.release_forced_position()
+    }
+
     /// 角色移动和抓取解除共用当前角色的地面足迹。
-    pub(crate) fn collision_footprint(&self) -> CollisionFootprint {
+    pub fn collision_footprint(&self) -> CollisionFootprint {
         CollisionFootprint {
             position: self.position(),
             width: self.footprint[0],
@@ -122,6 +270,10 @@ impl CharacterRuntime {
         let mut result = Self {
             level: definition.level,
             hit_enabled: true,
+            damage_box_enabled: true,
+            appendages: Default::default(),
+            force_position: false,
+            held_by_object: false,
             attack_enabled: true,
             character_path: definition.character_path.to_owned(),
             clock_origin_ms: now_ms,
@@ -280,6 +432,8 @@ impl CharacterRuntime {
     }
     /// 应用同一属性所有者的求值结果；重算只钳制 HP，不自动治疗或清除死亡标记。
     pub fn refresh_base_attributes(&mut self) -> Result<()> {
+        self.attributes.status_modifiers =
+            self.resources.statuses.modifiers(self.queue.object_flags);
         let value = |tag| self.attributes.integer(tag);
         let attributes = &mut self.resources.attributes;
         // 原 4C8EB0 的四种速度来源消费最终 getter；原始属性及面板倍率仍保留未钳制值。
@@ -320,6 +474,25 @@ impl CharacterRuntime {
             level,
             grow_type,
         )
+    }
+    /// AEC3E1 先校验目标占地及高度，失败时以三像素间隔搜索半径二百的可通行位置。
+    pub fn teleport(&mut self, map: &CNRDMap, [x, y, z]: [i32; 3]) -> bool {
+        if z < 0 {
+            return false;
+        }
+        let mut foot = self.collision_footprint();
+        let Some([x, y]) = CNRDMap::find_position([x, y], 200, |a, b| {
+            let mut p = foot;
+            p.position = [a, b, z];
+            map.can_place(&p)
+        }) else {
+            return false;
+        };
+        foot.position = [x, y, z];
+        for (axis, n) in self.physics.axes.iter_mut().zip(foot.position) {
+            axis.position = n as f32;
+        }
+        true
     }
     /// 返回同一物理实例的整数世界坐标，绘制与地图通行使用相同舍入。
     pub fn position(&self) -> [i32; 3] {
@@ -538,6 +711,8 @@ impl CharacterRuntime {
             "character runtime clock moved backwards"
         );
         self.resources.now_ms = now_ms;
+        self.resources.statuses.mode = mp_environment.modifier.mode;
+        self.update_active_statuses()?;
         self.update_death_request()?;
         self.update_regeneration(mp, mp_environment)?;
         if self.network_identity.is_some()
@@ -571,7 +746,15 @@ impl CharacterRuntime {
         self.update_status(now_ms, mp, mp_environment)?;
         self.update_damage()?;
         self.checker.update(now_ms, held)?;
-        self.resources.input_directions = movement_directions(&self.checker, false);
+        use super::active_status::ActiveStatus;
+        self.resources.input_directions = if self.resources.statuses.has(ActiveStatus::Hold) {
+            [MovementDirection::Stopped; 2]
+        } else {
+            movement_directions(
+                &self.checker,
+                self.resources.statuses.has(ActiveStatus::Confuse),
+            )
+        };
         self.movement
             .update_input_from_environment(&mut self.physics, &mut self.resources)?;
         self.movement

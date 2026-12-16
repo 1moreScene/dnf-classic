@@ -144,10 +144,10 @@ impl Store {
                 ensure!(
                     (space == 2 || (space == 0 && (169..232).contains(&item.slot)))
                         && item.additional > 0
-                        && jewel
-                            .numbers
-                            .get("[stack limit]")
-                            .is_none_or(|&n| i64::from(item.additional) <= i64::from(n)),
+                        && item.additional
+                            <= dnf_game::inventory::stack_limit(
+                                jewel.numbers.get("[stack limit]").copied()
+                            )?,
                     "invalid avatar jewel stack"
                 );
             }
@@ -205,13 +205,7 @@ impl Store {
                 "invalid avatar inventory"
             ),
             3 => {
-                ensure!(item.slot == u16::from(equ.slot), "wrong equipment slot");
-                equ.check_job(character.job)?;
-                ensure!(
-                    equ.minimum_level
-                        .is_none_or(|n| u32::from(character.level) >= n),
-                    "equipment level requirement"
-                );
+                dnf_game::inventory::check_worn(equ, item.slot, character.job, character.level)?;
             }
             7 => ensure!(equ.slot >= 19, "invalid creature inventory"),
             _ => {}

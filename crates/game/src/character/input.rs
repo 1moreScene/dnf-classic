@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
 pub struct CharacterInputBindings {
     pub keys: BTreeMap<i32, KeyBinding>,
+    previous: BTreeSet<i32>,
 }
 impl CharacterInputBindings {
     /// 同一帧先取快捷键按下沿和指令逻辑键，再提交设备快照。中断输入时丢弃未完成的指令。
@@ -16,12 +17,22 @@ impl CharacterInputBindings {
         actor: &mut super::runtime::CharacterRuntime,
         enabled: bool,
     ) -> BTreeSet<i32> {
-        let enabled = enabled && devices.primary.window_active;
+        let mut enabled = enabled && devices.primary.window_active;
+        // 4EDBB4 只查询九个公共指令。同一帧多个按下沿最多记一次。
+        let keys = self.pressed_keys(devices);
+        if enabled && actor.resources.statuses.immobilized() {
+            if !keys.is_subset(&self.previous) {
+                actor.input_shake();
+            }
+            enabled = false;
+        }
+        self.previous.clone_from(&keys);
+        enabled &= !actor.has_active_status(super::active_status::ActiveStatus::Sleep);
         actor
             .skill_input
             .update_shortcuts(&devices.primary, enabled);
         let held = if enabled {
-            self.pressed_keys(devices)
+            keys
         } else {
             actor.checker.clear();
             BTreeSet::new()
@@ -33,6 +44,7 @@ impl CharacterInputBindings {
     /// 原 4E8140 的固定分支；所有职业用同一组逻辑键，不把内部 80/78/57 当作扫描码。
     pub fn fixed() -> Self {
         Self {
+            previous: Default::default(),
             keys: [2, 3, 0, 1, 80, 78, 57, 76, 13]
                 .into_iter()
                 .enumerate()
@@ -43,6 +55,7 @@ impl CharacterInputBindings {
     /// 原可配置分支按 0/2/1/3/6/4/5/8/7 读取设置项；输入值由统一设置装载器提供。
     pub fn from_settings(settings: [i32; 9]) -> Self {
         Self {
+            previous: Default::default(),
             keys: [0, 2, 1, 3, 6, 4, 5, 8, 7]
                 .into_iter()
                 .enumerate()

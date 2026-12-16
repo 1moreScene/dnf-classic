@@ -38,6 +38,41 @@ fn add_rgb(pixel: &mut u32, [r, g, b]: [u8; 3]) {
 mod tests {
     use super::{Canvas, Sprite, SpriteStyle};
 
+    /// 局部重绘、移动视野和解除时不得重复压暗上一帧，裁剪外与上方 UI 保持原色。
+    #[test]
+    fn vignette_replay() -> anyhow::Result<()> {
+        let mut cached = Canvas::new(160, 120)?;
+        let mut direct = Canvas::new(160, 120)?;
+        for (step, center) in [Some([80, 60]), Some([80, 60]), Some([63, 75]), None]
+            .into_iter()
+            .enumerate()
+        {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut direct] {
+                canvas.clear(0xffffff);
+                if let Some(point) = center {
+                    canvas.vignette(point, [16, 60]);
+                    canvas.rect(42 + step as i32, 40, 12, 42, [0, 128, 255, 255]);
+                    canvas.clip(Some([0, 0, 160, 90]));
+                    canvas.vignette(point, [16, 60]);
+                    canvas.clip(None);
+                }
+                canvas.rect(0, 100, 160, 20, [32, 64, 96, 255]);
+            }
+            cached.finish_frame();
+            assert!(cached.pixels == direct.pixels);
+            assert_eq!(
+                cached.pixels[0],
+                if center.is_some() { 0 } else { 0xffffff }
+            );
+            assert_eq!(cached.pixels[110 * 160], 0x204060);
+            if let Some([x, y]) = center {
+                assert_eq!(cached.pixels[(y * 160 + x) as usize], 0xffffff);
+            }
+        }
+        Ok(())
+    }
+
     /// 整数二倍取样用独立像素复制构造期望，覆盖半透明、加法、负比例和区域裁剪。
     #[test]
     fn scaled_rows_match_expanded_pixels() {
@@ -1208,6 +1243,47 @@ impl Canvas {
             }
         }
         self.clip(old);
+    }
+
+    /// 在当前合成层上按圆心距离逐渐遮暗，内圈不变，外圈全黑。缓存回放只计算脏区。
+    pub(crate) fn vignette(&mut self, center: [i32; 2], radii: [i32; 2]) {
+        if self.record(retained::Operation::Vignette(center, radii)) {
+            return;
+        }
+        let [cx, cy] = center.map(|n| n as f32);
+        let [inner, outer] = radii.map(|n| n as f32);
+        debug_assert!(inner >= 0. && outer > inner);
+        let span = 1. / (outer - inner);
+        let [width, height] = [self.width as i32, self.height as i32];
+        let [x, y, w, h] = self.clip.unwrap_or([0, 0, width, height]);
+        let left = x.max(0);
+        let right = x.saturating_add(w).min(width);
+        if left >= right {
+            return;
+        }
+        for row in y.max(0)..y.saturating_add(h).min(height) {
+            let dy = row as f32 + 0.5 - cy;
+            let start = row as usize * self.width;
+            let line = &mut self.pixels[start + left as usize..start + right as usize];
+            if dy.abs() >= outer {
+                line.fill(0);
+                continue;
+            }
+            for (column, pixel) in (left..right).zip(line) {
+                let dx = column as f32 + 0.5 - cx;
+                let distance2 = dx * dx + dy * dy;
+                if distance2 >= outer * outer {
+                    *pixel = 0;
+                } else if distance2 > inner * inner {
+                    // 三次平滑插值让内外边界的斜率均为零，按 8 位定点分别衰减 RGB。
+                    let t = (outer - distance2.sqrt()) * span;
+                    let light = (t * t * (3. - 2. * t) * 256. + 0.5) as u32;
+                    let rb = ((*pixel & 0xff00ff) * light + 0x800080) >> 8;
+                    let g = ((*pixel & 0x00ff00) * light + 0x008000) >> 8;
+                    *pixel = (rb & 0xff00ff) | (g & 0x00ff00);
+                }
+            }
+        }
     }
 
     /// 绘制矩形，边界被裁剪后再迭代，避免越界坐标造成巨量循环。

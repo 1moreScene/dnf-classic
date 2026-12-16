@@ -182,12 +182,23 @@ def probe(package,name,output):
     return data
 
 
+def registered_failures(problems):
+    """将逐文件诊断按当前 LST 反查。多个编号可共用同一 OBJ，不能用路径去重后再计数。"""
+    from item_script_research import registry
+    from reference_pvf import Archive
+    archive = Archive.open(ROOT/'dnf-client/Script.pvf')
+    entries = registry(archive, 'passiveobject/passiveobject.lst')
+    registered = {str(row['id']): row['path'].lower() for row in entries}
+    return dict(registered_failures={i:p for i,p in registered.items() if p in problems},
+                missing_registered_paths={i:p for i,p in registered.items() if p not in archive.by_path})
+
+
 def reason(message):
     """按第一个阻塞位置归类，保留原始消息供逐文件追溯。"""
     message=re.sub(r'^.*?\.act: (?:\d+: )?', '',message)
     if message.startswith('missing PVF') or 'not found' in message:
         return '引用路径不存在'
-    if message.startswith('ANI '):
+    if message.startswith('ANI ') or '.ani: ANI ' in message:
         return 'ANI 结构诊断'
     return message
 
@@ -220,7 +231,8 @@ def verify():
         dest=ROOT/'docs/pvf-script'
         (dest/'object-tags.md').write_text('\n'.join(lines)+'\n',encoding='utf-8',newline='\n')
         write(dest/'generated/object-gaps.json',dict(summary=summary,diagnostics=inventory['diagnostics'],
-              no_basic_motion=no_motion,first_error=problems))
+              no_basic_motion=no_motion,first_error=problems,**registered_failures(problems),
+              missing_effects=runtime['missing_effects'],strict_act_errors=runtime['strict_references']))
     print(json.dumps({k:v for k,v in summary.items() if k!='first_errors'},ensure_ascii=False))
 
 

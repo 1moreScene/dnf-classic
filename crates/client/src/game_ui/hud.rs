@@ -173,7 +173,9 @@ impl CNRDBaseInterface {
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
         if let Some(status) = status {
             let [hp, mp] = status.gauges()?;
-            for (name, frame, x, value) in [("hp", 1, 12, hp), ("mp", 2, 572, mp)] {
+            // A41B46 只在本机角色中毒时切换血球，裁剪和帮助仍使用原 HP。
+            let hp_frame = if status.poisoned { 20 } else { 1 };
+            for (name, frame, x, value) in [("hp", hp_frame, 12, hp), ("mp", 2, 572, mp)] {
                 let extent = value.extent(56);
                 let id = layout::image(
                     scene,
@@ -184,7 +186,7 @@ impl CNRDBaseInterface {
                     [x, 407],
                 )?;
                 scene.set_image_clip(id, Some([0, 56 - extent, 56, extent]))?;
-                let (anchor, template) = if frame == 1 {
+                let (anchor, template) = if name == "hp" {
                     (HelpAnchor::AboveLeft([-12, -5]), "HP:%d/%d")
                 } else {
                     (HelpAnchor::AboveRight([68, -5]), "MP:%d/%d")

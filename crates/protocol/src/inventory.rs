@@ -3,6 +3,8 @@ use crate::Reader;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod consume;
+pub use consume::{DELETE_ITEM, Material};
 
 pub const ITEM_LIST: u16 = 13;
 pub const UPDATE_ITEM_LIST: u16 = 14;
@@ -297,5 +299,66 @@ impl Progress {
         result.extend(self.win_points.to_le_bytes());
         result.extend(self.reward_experience.to_le_bytes());
         result
+    }
+}
+
+/// 45CA0E 至 4180CE 的频道命令。仅包含一个已穿戴槽，不能指定角色或扣减数量。
+pub const DECREASE_DURABILITY: u16 = 0x33;
+
+/// 52AA0E 固定武器槽，52AB83 按房间种子选择四个防具槽之一。
+pub fn status_wear_slot(slot: u8) -> bool {
+    matches!(slot, 9 | 11..=14)
+}
+
+impl crate::player::CharacterDetails {
+    /// 45AC50 每份成功应答扣一点，返回是否刚好损坏。
+    pub fn decrease_durability(&mut self, slot: u8) -> Option<bool> {
+        if !status_wear_slot(slot) {
+            return None;
+        }
+        let item = self.equipment.iter_mut().find(|item| item.slot == slot)?;
+        item.durability = item.durability.checked_sub(1)?;
+        Some(item.durability == 0)
+    }
+}
+impl crate::player::PlayerData {
+    /// 只更新本人的 USERINFO1 和已装载的装备空间，拒绝重复扣零。
+    pub fn decrease_durability(&mut self, slot: u8) -> Option<bool> {
+        let info = self
+            .details
+            .iter_mut()
+            .find(|d| Some(d.actor_id) == self.actor_id)?;
+        let broken = info.decrease_durability(slot)?;
+        if let Some(item) = self
+            .inventory
+            .spaces
+            .get_mut(&3)
+            .and_then(|items| items.get_mut(&u16::from(slot)))
+        {
+            let equipped = info.equipment.iter().find(|e| e.slot == slot)?;
+            if item.id == equipped.id {
+                item.durability = equipped.durability;
+            }
+        }
+        Some(broken)
+    }
+}
+impl crate::Client {
+    /// 收齐成功标记和槽号后才更新连接持有的角色资料。
+    pub fn decrease_durability(&mut self, slot: u8) -> Result<bool> {
+        ensure!(status_wear_slot(slot), "unexpected wear slot");
+        self.send(DECREASE_DURABILITY, &[slot])?;
+        let response = self.wait(1, DECREASE_DURABILITY)?;
+        match response.body.as_slice() {
+            [0, ..] => Ok(false),
+            [1, s] if *s == slot => {
+                ensure!(
+                    self.player_data.decrease_durability(slot).is_some(),
+                    "wear snapshot mismatch"
+                );
+                Ok(true)
+            }
+            _ => anyhow::bail!("invalid durability response"),
+        }
     }
 }

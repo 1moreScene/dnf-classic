@@ -48,6 +48,8 @@ pub struct State {
     // AD79D0 覆写 ANI 颜色的高字节，独立于控件整体透明度。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_alpha: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) animation_color: Option<[u8; 4]>,
     pub value: i32,
     pub range_max: u32,
     pub scroll: usize,
@@ -92,6 +94,7 @@ pub struct Hit {
 pub enum EventKind {
     ItemRightClicked(crate::game_ui::item_info::ItemAddress),
     ItemPicked(crate::game_ui::item_info::ItemAddress),
+    EmblemRemoved(u8),
     ItemDropped {
         source: crate::game_ui::item_info::ItemAddress,
         destination: crate::game_ui::item_info::ItemAddress,
@@ -189,6 +192,9 @@ pub struct Scene {
     pub(crate) events: Vec<UiEvent>,
     pub(crate) elapsed_ms: u64,
     pub(crate) screen_fade: u8,
+    /// 54ECF0 普通层开始到覆盖层结束的控件区间，前后各有一次失明绘制。
+    pub(crate) foreground: std::ops::Range<usize>,
+    pub(crate) blind: Option<[crate::game_ui::BlindMask; 2]>,
     // 当前画面本地玩家的主体控件及世界坐标，不能使用最后绘制的角色代替。
     pub(crate) local_body: Option<(ControlId, [i32; 3])>,
     // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
@@ -399,6 +405,8 @@ impl Scene {
             elapsed_ms: 0,
             screen_fade: 0,
             local_body: None,
+            foreground: 0..0,
+            blind: None,
             map_animations: vec![],
             actor_objects: Default::default(),
             actor_effects: Default::default(),
@@ -434,6 +442,7 @@ impl Scene {
             size: None,
             alpha: 255,
             animation_alpha: None,
+            animation_color: None,
             value: 0,
             range_max: 0,
             scroll: 0,

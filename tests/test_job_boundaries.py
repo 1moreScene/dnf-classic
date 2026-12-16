@@ -1,6 +1,7 @@
 """只检查本次审阅发现的跨模块边界；原指令读取同一份本地 EXE。"""
 import json
 import os
+import re
 import sqlite3
 import struct
 import subprocess
@@ -80,7 +81,8 @@ def piercing(stuck):
 def fire(job,mode):
     """地面直射、下射和跳射使用相同的按键间隔，以实际生成的独立对象分组。"""
     r = Replay()
-    r.events.append(dict(type='place', target=True, position=[630,234,0]))
+    # 下射时把测试目标放进六发都能到达的范围，保留直射和跳射的原坐标。
+    r.events.append(dict(type='place', target=True, position=[575 if mode == 1 else 630,234,0]))
     if mode == 1:
         r.key('ArrowDown')
     if mode == 2:
@@ -136,14 +138,21 @@ class JobBoundaries(unittest.TestCase):
     def test_shots(self):
         """每种射击姿态对照攻击方向、额外伤害、受击类型，再检查实际目标状态。"""
         self.assertEqual(shot(0, 1, 7), (1, 207, 2))
+        # 与 test_job_actions.test_combos 相同的初始装备 31300。独立从原档读取子类 1 的次数。
+        pvf = Archive.open(ROOT/'dnf-client/Script.pvf')
+        raw = pvf.read('etc/gunnerdefaultguninfo.etc')
+        row = re.search(rb'\[sub type\]\s*1\s*\[integer\]\s*(\d+)\s+(\d+)', raw)
+        ground, jump = map(int, row.groups())
+        self.assertEqual((ground, jump), (6, 5))
         for mode in range(3):
-            expected = [shot(mode, 0)] * 3 + [shot(mode, 1)]
+            count = jump if mode == 2 else ground
+            expected = [shot(mode, 0)] * (count - 1) + [shot(mode, 1)]
             for job in (2, 5):
                 with self.subTest(job=job, mode=mode):
                     objects, hits = fire(job, mode)
                     self.assertEqual(objects, expected)
                     if mode != 2:
-                        self.assertEqual(hits, [3, 3, 3, 4])
+                        self.assertEqual(hits, [3] * (ground - 1) + [4])
 
     def test_object_boundaries(self):
         """贯穿与成功事件分离，跳帧只进入目标帧，输出保留发出时的位置和朝向。"""

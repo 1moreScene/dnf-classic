@@ -2,7 +2,9 @@
 mod upgrade;
 pub use upgrade::{AmplifyItem, Upgrade};
 mod creature;
+mod effects;
 pub use creature::CreatureSkillInfo;
+pub use effects::*;
 mod info;
 mod parameters;
 mod rules;
@@ -132,6 +134,8 @@ pub struct ExpandAnimation {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Ability {
+    /// 8D622A 写入 +200；这里只声明元素，实际追加受装备部位和 ATK 武器应用门控制。
+    pub elemental_property: Option<i32>,
     pub equipment_physical_attack: Option<[i32; 2]>,
     pub equipment_magical_attack: Option<[i32; 2]>,
     pub equipment_magical_defense: Option<[i32; 2]>,
@@ -141,7 +145,8 @@ pub struct Ability {
     pub floats: SortedMap<f32>,
     pub equipment_physical_defense: Option<[i32; 2]>,
     pub skill_levelup: Vec<(String, i32, i32)>,
-    pub item_aura: Option<(String, String, i32, i32)>,
+    pub item_aura: Option<ItemAura>,
+    pub conditions: Vec<EquipmentCondition>,
     pub skill_data_up: Vec<crate::skill::SkillModification>,
 }
 
@@ -348,6 +353,9 @@ impl Ability {
     /// 单件和套装共用属性读取器，两个作用域分别检查重复。
     fn read(&mut self, r: &mut Reader, t: &str) -> Result<()> {
         match t {
+            "[elemental property]" => {
+                self.elemental_property = Some(crate::attack::elemental_property(&r.string()?));
+            }
             "[equipment physical attack]" => self.equipment_physical_attack = Some(r.integers()?),
             "[equipment magical attack]" => self.equipment_magical_attack = Some(r.integers()?),
             "[equipment physical defense]" => ensure!(
@@ -359,9 +367,7 @@ impl Ability {
             "[equipment magical defense]" => self.equipment_magical_defense = Some(r.integers()?),
             "[room list move speed rate]" => self.room_speed = Some(r.float()?),
             "[item aura]" => ensure!(
-                self.item_aura
-                    .replace((r.string()?, r.string()?, r.integer()?, r.integer()?))
-                    .is_none(),
+                self.item_aura.replace(ItemAura::read(r, true)?).is_none(),
                 "duplicate {t}"
             ),
             "[skill levelup]" => {

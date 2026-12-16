@@ -87,6 +87,9 @@ class EquipmentParser(unittest.TestCase):
                        '[hp max] 2147483648', '[hp max] 20 [hp max] 30',
                        '[equipment physical attack] 20', '[equipment magical defense] 20 30 40',
                        '[stuck] NaN', '[physical critical hit] inf',
+                       '[elemental property]', '[elemental property] 0',
+                       '[elemental property] `[fire element]` `[water element]`',
+                       '[elemental property] `[fire element]` [elemental property] `[water element]`',
                        '[skill levelup] `[swordman]` 46 [/skill levelup]',
                        '[skill levelup] `[unknown]` 46 1 [/skill levelup]',
                        '[skill levelup] `[swordman]` 46 1',
@@ -94,6 +97,17 @@ class EquipmentParser(unittest.TestCase):
                        '[set ability] [hp max] 900', '[then] [hp max] 900'):
             with self.subTest(suffix=suffix):
                 self.document(suffix, ok=False)
+
+    def test_element_enum_scope_and_shared_helper(self):
+        """公共元素枚举严格读取字符串，根、套装和条件来源分开，未知字符串保留原回退四。"""
+        for element, text in enumerate(['[fire element]', '[water element]', '[dark element]', '[light element]', 'unknown']):
+            doc = self.document(f'''[elemental property] `{text}`
+[set ability] [elemental property] `[water element]` [/set ability]
+[if] [attack success] 1 [/if]
+[then] [elemental property] `[dark element]` [/then]
+''')
+            self.assertEqual(doc['parameters']['ability']['elemental_property'], element)
+            self.assertEqual(doc['parameters']['set']['abilities']['0']['ability']['elemental_property'], 1)
 
     def test_metadata_types_and_localized_text(self):
         """公共物品说明元数据沿用字符串、图标、整数与本地化引用的实际格式。"""
@@ -120,7 +134,7 @@ class EquipmentParser(unittest.TestCase):
         """完整注册表进入正式声明校验，真实条件技能形式不误当常驻三元组。"""
         report = json.loads(call('equipment-verify', ROOT / 'dnf-client/Script.pvf').stdout)
         self.assertEqual((report['equipment'], report['avatars'], report['parameters']), (24332, 12513, 11819))
-        self.assertEqual(len(report['ability_tags']), 52)
+        self.assertEqual(len(report['ability_tags']), 53)
         self.assertEqual(report['retained_tags']['[then]'], 1109)
         path = 'equipment/character/swordman/weapon/ssword/sswd_sajinchamsa.equ'
         doc = json.loads(call('equipment', ROOT / 'dnf-client/Script.pvf', path).stdout)

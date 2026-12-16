@@ -60,6 +60,8 @@ pub struct FollowingEffect {
     pub offset: [i32; 3],
 }
 pub struct PlayerEffects {
+    pub equipment_alpha: Option<u8>,
+    pub action_color: Option<crate::action::ColorEffect>,
     pub following: Vec<FollowingEffect>,
     pub animations: Vec<EffectAnimation>,
     melee_start: usize,
@@ -240,14 +242,20 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         PlayerCharacter::defense_response(self, attacker)
     }
     /// 将原 +48 的组合标识保存在职业状态参数中。
-    fn contact(&mut self, target: &CharacterRuntime) {
-        if let (Some(s), Some([network, object])) = (&mut self.smasher, target.network_identity) {
+    fn contact(
+        &mut self,
+        target: &mut dyn crate::combat::character_hit::HitCharacter,
+    ) -> Result<()> {
+        if let (Some(s), Some([network, object])) =
+            (&mut self.smasher, target.runtime().network_identity)
+        {
             s.contact(
                 &mut self.runtime,
                 target,
                 (u32::from(network) << 16) | u32::from(object),
-            );
+            )?;
         }
+        Ok(())
     }
     /// 原 77D030→4DAB50 的受击后复位；其它已开放动作没有额外前置效果。
     fn hit_notification(
@@ -677,6 +685,7 @@ impl PlayerCharacter {
         let skill_environment = PlayerSkillEnvironment {
             now_ms,
             actor_elapsed_ms: 0,
+            limit_control_start: None,
             network_identity: None,
             maximum_mp,
             job: id.into(),
@@ -773,6 +782,8 @@ impl PlayerCharacter {
             skill_environment,
             effects: PlayerEffects {
                 following: vec![],
+                equipment_alpha: None,
+                action_color: None,
                 animations: effects,
                 melee_start: paths.len(),
                 body: Default::default(),
@@ -869,6 +880,14 @@ impl PlayerCharacter {
         use crate::character::{
             movement::MovementDirection, runtime_resources::ActionOutput, state::DamagePhase,
         };
+        let position = self.runtime.position();
+        let height = self.runtime.height;
+        let res = &mut self.runtime.resources;
+        res.statuses
+            .advance_visuals(archive, &mut self.particles, position, height, res.now_ms)?;
+        self.runtime
+            .appendages
+            .advance_visuals(archive, res.now_ms)?;
         self.avatar_effect
             .advance(&mut self.runtime, &mut self.particles)?;
         self.effects
@@ -923,6 +942,7 @@ impl PlayerCharacter {
             .iter()
             .filter_map(crate::world::PassiveObjectCollision::from_instance)
             .collect::<Vec<_>>();
+        self.runtime.apply_shake_feedback(map, &objects)?;
         self.runtime.advance_with_objects(elapsed, map, &objects)?;
         let combo = match &self.profession {
             Profession::Swordman(s) => s.job.combo_accept_frame(
@@ -956,6 +976,17 @@ impl PlayerCharacter {
         self.runtime.resources.advance_frame_sounds();
         if matches!(self.profession, Profession::Basic(BasicJob::Mage)) {
             super::mage::update_mage(&mut self.runtime, self.mage_dash_hit)?;
+        }
+        // 4EE8C9 在到达期限时清除计时显示，同时解除技能入口限制。
+        if self
+            .skill_environment
+            .limit_control_start
+            .is_some_and(|start| {
+                now_ms.wrapping_sub(start) >= self.usage.item_decrease_block_limit_ms
+            })
+        {
+            self.skill_environment.limit_control_start = None;
+            self.effects.following.retain(|e| e.path != Self::SILENCE);
         }
         for effect in &mut self.effects.following {
             effect.animation.advance(now_ms)?;
@@ -1454,4 +1485,46 @@ fn maximum_level(source: &SkillDocument) -> Result<i32> {
         })
         .last()
         .unwrap_or(0))
+}
+
+impl PlayerCharacter {
+    const SILENCE: &'static str = "common/commoneffect/animation/status_effect/silence.ani";
+
+    /// AF0794、4DD390 重启控制计时，已有的循环动画不重复装入。
+    pub fn limit_control(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        duration: i32,
+        now: i32,
+    ) -> Result<()> {
+        if duration == -1 {
+            return Ok(());
+        }
+        if !self
+            .effects
+            .following
+            .iter()
+            .any(|e| e.path == Self::SILENCE)
+        {
+            let ani = dnf_pvf::ani::Animation::parse_for_playback(&archive.read(Self::SILENCE)?)?;
+            let clip = crate::animation::AnimationClip::from_animation(&ani)?;
+            let mut animation = crate::animation::CNRDAnimation::new(clip.into(), now)?;
+            animation.advance(now)?;
+            self.effects.following.push(FollowingEffect {
+                path: Self::SILENCE.into(),
+                animation,
+                variation: [0; 2],
+                offset: [0; 3],
+                mirrored: false,
+            });
+        }
+        self.runtime.resources.outputs.push(
+            crate::character::runtime_resources::ActionOutput::SoundResource(
+                "CHANGE_SILENCE".into(),
+            ),
+        );
+        self.skill_environment.limit_control_start = Some(now);
+        self.usage.item_decrease_block_limit_ms = duration;
+        Ok(())
+    }
 }

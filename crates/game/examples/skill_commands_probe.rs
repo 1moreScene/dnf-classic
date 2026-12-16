@@ -31,7 +31,7 @@ enum Case {
         key_indexes: BTreeMap<String, i32>,
     },
     Skill {
-        data: SkillDataTables,
+        data: Box<SkillDataTables>,
         commands: Vec<KeyCommand>,
         enabled: bool,
         blocked: bool,
@@ -54,7 +54,7 @@ fn main() -> Result<()> {
             },
             Case::Skill {data,commands,enabled,blocked,advantage,operations}=>{
                 let mut checker=CNCommandChecker::new([]);let bindings=SkillCommandBindings {commands:commands.into_iter().map(|command|checker.register(command)).collect(),directional:false};
-                let mut skill=CNRDSkill::new(46,data);skill.enabled_for_state=enabled;skill.command_blocked=blocked;skill.command_advantage=advantage;skill.command_bindings=bindings;
+                let mut skill=CNRDSkill::new(46,*data);skill.enabled_for_state=enabled;skill.command_blocked=blocked;skill.command_advantage=advantage;skill.command_bindings=bindings;
                 let mut trace=Vec::new();
                 for operation in operations {
                     let matched=match operation {Operation::Block {value}=>{skill.set_command_blocked(value,&mut checker)?;None},Operation::Enable {value}=>{skill.set_enabled_for_state(value,&mut checker)?;None},Operation::Match=>skill.match_commands(&checker)?};

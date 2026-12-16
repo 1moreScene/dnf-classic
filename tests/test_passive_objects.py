@@ -49,14 +49,42 @@ class PassiveObjects(unittest.TestCase):
         self.assertEqual(data['timer'],[1,0])
         self.assertTrue(data['spawned'])
         self.assertTrue(data['animated'])
-        self.assertGreaterEqual(data['programs'],5198)
-        self.assertEqual(data['definitions'],3148)
-        self.assertEqual(data['advanced'],3147)
+        wagon = 'monster/newmonsters/goblinkingdom/golgo/action/wagondestroy.act'
+        declaration = b' '.join(self.archive.read(wagon).split())
+        self.assertEqual(declaration.count(b'[FIX DIRECTION] [RANDOM]'), 6)
+        self.assertNotIn(wagon, data['errors'])
+        self.assertEqual(data['programs'], 6938)
+        self.assertEqual(data['definitions'],3984)
+        self.assertEqual(data['advanced'],3983)
         self.assertEqual(len(data['no_basic_motion']),400)
         errors={p:v for p,v in data['errors'].items() if p.endswith('.obj')}
         self.assertEqual(data['advanced']+len(errors),4044)
         report=json.loads((ROOT/'docs/pvf-script/generated/object-gaps.json').read_text(encoding='utf-8'))
         self.assertEqual(errors,report['first_error'])
+        self.assertEqual(data['missing_effects'],report['missing_effects'])
+        listing=self.archive.read('passiveobject/passiveobject.lst').decode('cp949', errors='replace')
+        registered={i:'passiveobject/'+path.replace(chr(92),'/').lower()
+                    for i,path in re.findall(r'(\d+)\s*\x60([^\x60]+)\x60',listing,re.I)}
+        self.assertEqual(len(registered),2254)
+        self.assertEqual({i:p for i,p in registered.items() if p not in self.archive.by_path},
+                         report['missing_registered_paths'])
+        self.assertEqual(registered['30261'], 'passiveobject/monster/tau/metacowsmalleyelaser')
+        self.assertEqual({i:p for i,p in registered.items() if p in errors},report['registered_failures'])
+        self.assertEqual(data['missing_effects'], {
+            'passiveobject/common/gorecrossattack.obj': ['passiveobject/common/animation/gorecross2.ani']})
+        self.assertEqual(data['strict_references'],report['strict_act_errors'])
+        self.assertTrue(any('unsupported ACT check [IS IN POS]' in v
+                            for v in data['strict_references'].values()))
+        for path, issue in errors.items():
+            if issue.startswith('PVF path not found: '):
+                self.assertNotIn(issue.split(': ', 1)[1], self.archive.by_path)
+            elif '.ani: ANI ' in issue:
+                name, problem = issue.split(': ANI ', 1)
+                self.assertIn(name, self.archive.by_path)
+                self.assertTrue(problem.startswith(('truncated', 'image path index out of range')))
+            else:
+                self.assertEqual((path, issue), ('passiveobject/actionobject/common/throw_wp.obj',
+                                                  'advance: path leaves PVF'))
         self.assertEqual(data['advanced'],report['summary']['advanced'])
         self.assertFalse(any('character/gunner/upbulletrevolver.obj' in key for key in errors))
 

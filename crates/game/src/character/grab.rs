@@ -13,17 +13,33 @@ pub struct Grab {
     pub origin: [i32; 3],
 }
 impl Grab {
-    /// 4BC280 普通存活角色的受击门。特殊防御和不可受击帧不进入抓取。
+    /// 4BC2DD 抓取接触回调重新查询防御响应，调用方传入命中通知的攻击者编号。
+    pub fn can_grab(
+        target: &mut dyn crate::combat::character_hit::HitCharacter,
+        attacker: u32,
+    ) -> Result<bool> {
+        let response = target.defense_response(attacker)?;
+        Ok(response.damage_percent != 0 && response.kind != 3 && Self::eligible(target.runtime()))
+    }
+    /// 4BC280 普通角色的受击类别、动作和状态门，眩晕与被抓取共用的姿态九本身不排除抓取。
     pub fn eligible(target: &CharacterRuntime) -> bool {
         target.hit_enabled
             && !target.hp.dead
             && matches!(target.hit_damage_type(), 0 | 1)
-            && !matches!(
-                target.action.state,
-                CharacterState::Dead | CharacterState::Down
-            )
+            && target.action.state != CharacterState::Dead
+            && !target.resources.statuses.frozen()
+            && target
+                .resources
+                .motions
+                .body_motion(ActionMotion::Damage1, 0)
+                .is_some()
+            && target
+                .resources
+                .motions
+                .body_motion(ActionMotion::DamageDown, 0)
+                .is_some()
     }
-    /// 4CB93A 普通角色以受击主体进入状态九，随抓取方更新坐标。
+    /// 4CB93A 抓取和异常状态共用状态九。复位垂直速度，按重量恢复重力，主体停在受击帧。
     pub fn enter(target: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<()> {
         let res = &mut target.resources;
         target
@@ -40,6 +56,13 @@ impl Grab {
             &mut target.physics,
             res,
         )?;
+        target.action.set_gravity(
+            super::state::GravityMode::WeightAdjusted,
+            0,
+            &mut target.physics,
+            res,
+        )?;
+        target.physics.set_velocity(2, 0.)?;
         res.install_attack_info(None)?;
         let body = res.motions.body_motion(ActionMotion::Damage1, 0);
         res.motions.select_body(body)?;

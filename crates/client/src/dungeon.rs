@@ -1,4 +1,7 @@
 //! 首房与队友。地图使用公共 MAP 场景，角色继续使用选角时安装的职业执行器。
+mod combat;
+mod equipment;
+mod objects;
 mod party;
 use crate::{
     active_character::ActiveCharacter, actor_view::ActorView, assets::Assets,
@@ -26,6 +29,15 @@ pub(crate) struct DungeonScene {
     loaded_at: u64,
     confirmed_at: Option<u64>,
     view: ActorView,
+    impacts: crate::actor_hit::Impacts,
+    shake: dnf_game::passive_object::CameraShake,
+    status_hud: crate::game_ui::ActiveStatusHud,
+    pub(super) materials: equipment::Materials,
+    equipment_state: Option<dnf_game::character::state::CharacterState>,
+    equipment_dead: bool,
+    summons: dnf_game::character::equipment_effects::summon::Summons,
+    last_object_hit: Option<i32>,
+    last_object_stuck: i32,
     local_seat: Option<u8>,
     others: Vec<party::Member>,
     previous: Option<(dnf_protocol::peer::MotionPacket, i32)>,
@@ -121,6 +133,13 @@ impl DungeonScene {
         loaded_at: u64,
     ) -> Result<Self> {
         assets.mount("dungeon-resources.json")?;
+        assets.mount("active-status-resources.json")?;
+        assets.mount("appendage-resources.json")?;
+        assets.mount("active-status-hud-resources.json")?;
+        assets.mount("equipment-effect-resources.json")?;
+        assets.mount("equipment-warning-resources.json")?;
+        assets.mount("equipment-buff-resources.json")?;
+        assets.mount("equipment-object-resources.json")?;
         assets.mount("character-action-resources.json")?;
         let room = entry.loading_room()?;
         let registered = catalog
@@ -143,6 +162,15 @@ impl DungeonScene {
             confirmed_at: None,
             world,
             view,
+            impacts: Default::default(),
+            shake: Default::default(),
+            last_object_hit: None,
+            last_object_stuck: -1,
+            status_hud: Default::default(),
+            materials: Default::default(),
+            equipment_state: None,
+            equipment_dead: false,
+            summons: Default::default(),
             local_seat: None,
             others: Vec::new(),
             previous: None,
@@ -245,29 +273,41 @@ impl DungeonScene {
     /// 每帧从真实角色读取物理、状态、ANI、技能和资源，公共角色更新中已经包含 HP/MP 更新。
     pub fn update(
         &mut self,
-        assets: &Assets,
+        assets: &mut Assets,
         active: &mut ActiveCharacter,
         now: i32,
         elapsed: u64,
         input: bool,
     ) -> Result<()> {
         self.collect_status(active)?;
+        self.update_auras(active, &assets.pvf, now)?;
         let actor = &mut active.player;
         let held = self
             .bindings
             .sample(&mut self.devices, &mut actor.runtime, input);
         actor.update(now, &held, Some(self.world.collision_map()))?;
         self.collect_actions(active)?;
+        self.equipment_skills(active, &assets.pvf, now)?;
         active.player.apply_local_notifications()?;
         self.collect_objects(active)?;
-        self.collect_motion(active, now)?;
         for member in &mut self.others {
             let player = &mut member.active.player;
             player.update(now, &Default::default(), Some(self.world.collision_map()))?;
             player.advance_particles(&assets.pvf)?;
         }
+        self.apply_object_actions(active, &assets.pvf, now)?;
+        self.collect_motion(active, now)?;
+        self.attack_members(active, &assets.pvf)?;
+        self.status_attacks(active, &assets.pvf)?;
+        self.impacts.advance(assets, now)?;
+        active.player.advance_particles(&assets.pvf)?;
+        self.shake.consume(&mut active.player.objects.outputs, now);
+        for member in &mut self.others {
+            self.shake
+                .consume(&mut member.active.player.objects.outputs, now);
+        }
+        self.shake.advance(now);
         let actor = &mut active.player;
-        actor.advance_particles(&assets.pvf)?;
         self.world.advance_particles(assets, elapsed)?;
         let [x, y, _] = actor.runtime.position();
         self.world.follow_world([x, y]);
@@ -313,9 +353,13 @@ impl DungeonScene {
             .map(|m| m.active.player.runtime.position()[1])
             .collect();
         ys.push(y);
+        ys.extend(self.summons.0.iter().map(|s| s.position[1]));
         let mut scene = self
             .world
             .scene_with_objects(assets, &ys, |scene, assets, index| {
+                if index > self.others.len() {
+                    return self.draw_summon(scene, assets, index - self.others.len() - 1);
+                }
                 let (view, owner, local) = if let Some(m) = self.others.get(index) {
                     (&m.view, &m.active, false)
                 } else {
@@ -330,6 +374,15 @@ impl DungeonScene {
                 view.balloon
                     .draw(scene, assets, font, owner.actor_id, [x, y - runtime.height])
             })?;
+        self.impacts.draw(&mut scene, assets, &self.world)?;
+        // 地图和角色共用屏幕偏移，HUD 与地图通行、角色坐标保持原值。
+        let [dx, dy] = self.shake.offset;
+        for state in &mut scene.states {
+            state.position[0] = state.position[0].wrapping_add(dx);
+            state.position[1] = state.position[1].wrapping_add(dy);
+        }
+        self.status_hud
+            .draw(&mut scene, assets, &self.world, &actor.runtime)?;
         scene.audio.listener = x;
         Ok(scene)
     }
@@ -341,7 +394,12 @@ impl DungeonScene {
         serde_json::json!({"others":self.member_states(),"phase":self.entry.phase(),"map_path":self.world.map_path,"camera":self.world.camera,
           "map_index":room.map(|v|v.map_index),"start":room.map(|v|&v.start),"gates":room.map(|v|&v.gates),
           "objects":self.world.objects,"position":r.position(),"footprint":r.footprint,
-          "passive_objects":active.player.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
+          "summons":self.summons.0.iter().map(|s|serde_json::json!({
+              "owner":s.owner,"network":s.network,"index":s.index,"level":s.level,"position":s.position,"waiting":s.waiting.is_some()
+          })).collect::<Vec<_>>(),
+          "equipment_changes":active.effects.changes,
+          "statuses":r.resources.statuses.active().map(|(k,s)|(k.name(),&s.instances)).collect::<std::collections::BTreeMap<_,_>>(),
+          "hp":r.hp.value,"passive_objects":active.player.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
           "mp":active.player.usage.mp.value,"z_skill":active.player.z_skill(),
           "z_cooling":r.skills.skills.get(&active.player.z_skill()).is_some_and(|v|v.is_in_cool_time(r.resources.now_ms)),
           "state":format!("{:?}",r.action.state),"motion":r.resources.motions.current_path(),

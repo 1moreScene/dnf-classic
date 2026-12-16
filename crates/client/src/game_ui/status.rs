@@ -10,6 +10,8 @@ use serde::Serialize;
 pub struct PlayerStatus<'a> {
     pub actor_id: u16,
     pub attributes: &'a CharacterAttributes,
+    #[serde(skip)]
+    pub poisoned: bool,
     pub hp: &'a HpState,
     pub mp: &'a MpState,
     #[serde(skip)]
@@ -25,6 +27,9 @@ impl<'a> PlayerStatus<'a> {
         Self {
             actor_id,
             attributes: &player.runtime.attributes,
+            poisoned: player
+                .runtime
+                .has_active_status(dnf_game::character::active_status::ActiveStatus::Poison),
             hp: &player.runtime.hp,
             mp: &player.usage.mp,
             rules,

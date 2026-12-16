@@ -1,5 +1,6 @@
 //! 94F3A0 的物品捕获和释放。沿用说明窗登记的可见格，包含没有按钮的空格。
 use super::{ItemHover, SIZE, Slot};
+use crate::game_ui::emblem::TEMP_SPACE;
 use crate::{
     input::contains,
     scene::{ControlId, EventKind, Scene},
@@ -26,6 +27,7 @@ pub(super) struct Capture {
     source: ItemAddress,
     icon_control: Option<usize>,
     equip_slot: Option<u16>,
+    jewel_mask: u16,
 }
 
 impl ItemHover {
@@ -66,6 +68,12 @@ impl Scene {
     ) {
         if equipment.is_some() {
             for slot in self.items.slots.iter_mut().filter(|s| s.owner == owner.0) {
+                slot.jewel_mask = slot
+                    .hit
+                    .item
+                    .as_ref()
+                    .and_then(|i| catalog.1.jewels.get(&i.id))
+                    .map_or(0, |j| j.mask);
                 slot.equip_slot = slot
                     .hit
                     .item
@@ -103,6 +111,13 @@ impl Scene {
         {
             return false;
         }
+        // BC9480 → +64 → A2AD50 取左键按下沿。只返还尚在临时容器的物品。
+        if let Some(display) = slot.socket {
+            if display.pending {
+                self.emit(owner, EventKind::EmblemRemoved(display.index));
+            }
+            return true;
+        }
         let Some(route) = self.items.routes.iter().find(|r| r.owner == owner) else {
             return false;
         };
@@ -113,17 +128,12 @@ impl Scene {
         {
             return false;
         }
-        let equip_slot = self
-            .items
-            .slots
-            .iter()
-            .find(|s| s.owner == owner && s.hit.address() == source)
-            .and_then(|s| s.equip_slot);
         self.items.capture = Some(Capture {
             owner,
             source,
             icon_control: Some(hit.after),
-            equip_slot,
+            equip_slot: slot.equip_slot,
+            jewel_mask: slot.jewel_mask,
         });
         self.pressed = Some((owner, 0));
         self.emit(owner, EventKind::ItemPicked(source));
@@ -134,7 +144,10 @@ impl Scene {
     /// 968480 的整个矩形按物品部位选中穿戴格。9686A0 的释放范围向外扩两像素，重叠时取前格。
     pub(super) fn item_target(&self, release: bool) -> Option<ItemHover> {
         let Capture {
-            owner, equip_slot, ..
+            owner,
+            equip_slot,
+            jewel_mask,
+            ..
         } = self.items.capture?;
         let p = self.pointer?;
         if self.pressed != Some((owner, 0))
@@ -157,6 +170,17 @@ impl Scene {
                 continue;
             }
             let mut slots = self.items.slots.iter().filter(|s| s.owner == target_owner);
+            // A29AA0 的拖放框比图标大；不匹配仍交给释放分支显示原错误词条。
+            if route.grid == TEMP_SPACE {
+                return slots.find_map(|s| {
+                    let socket = s.socket?;
+                    let [x, y] = s.position(self);
+                    (jewel_mask != 0
+                        && (release || socket.mask & jewel_mask != 0)
+                        && contains([x - 18, y - 32, 67, 87], p))
+                    .then(|| s.current(self))
+                });
+            }
             if let Some((space, [dx, dy, w, h])) = route.equipment {
                 let [x, y] = self
                     .control_window(target_owner)
@@ -193,7 +217,7 @@ impl Scene {
         None
     }
 
-    /// 只发送一次释放事件。徽章等原地单击仍交给已有的选择和确认流程。
+    /// 只发送一次释放事件；原地释放仍保留普通按钮的单击。
     pub(crate) fn release_item(&mut self) -> bool {
         let Some(capture) = self.items.capture else {
             return false;
@@ -300,7 +324,8 @@ impl Scene {
             })
             .map(|s| {
                 let [x, y] = s.position(self);
-                [x, y, SIZE, SIZE]
+                let pad = if s.socket.is_some() { 2 } else { 0 };
+                [x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2]
             })
             .collect::<Vec<_>>();
         for rect in hits {

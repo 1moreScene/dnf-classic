@@ -2,6 +2,7 @@
 pub mod action_effects;
 pub mod action_entry;
 pub mod actions;
+pub mod active_status;
 pub mod attribute_record;
 pub mod attributes;
 pub mod avatar;
@@ -11,6 +12,8 @@ pub mod character_entry;
 pub mod damage;
 pub mod death;
 pub mod equipment;
+pub mod equipment_attack;
+pub mod equipment_effects;
 pub mod equipment_sets;
 pub mod experience;
 pub mod grab;

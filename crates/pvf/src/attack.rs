@@ -3,6 +3,19 @@ use crate::{reader::Reader, script::TokenKind};
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
+/// 原 899A30：ATK 与 EQU 共用元素名表，未识别的字符串返回无属性编号四。
+pub fn elemental_property(value: &str) -> i32 {
+    [
+        "[fire element]",
+        "[water element]",
+        "[dark element]",
+        "[light element]",
+    ]
+    .iter()
+    .position(|text| *text == value)
+    .map_or(4, |index| index as i32)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum AttackValue {
@@ -42,17 +55,35 @@ pub struct AttackDocument {
 impl AttackDocument {
     /// 完整读取原 ATK 主解析器的全部标签；未知根标签明确失败，不按现代版本猜测语义。
     pub fn parse(raw: &[u8]) -> Result<Self> {
-        let mut r = Reader::new(raw)?;
+        Self::read(raw, true)
+    }
+    /// 8A2C1C 按下一个根标签继续扫描。仅播放使用原始参数读取器的失败返回值。
+    pub fn parse_for_playback(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, false)
+    }
+    /// 原标签比较仍区分大小写。未识别的标签不会进入安装器。
+    fn read(raw: &[u8], strict: bool) -> Result<Self> {
+        let mut r = AttackReader {
+            input: Reader::new(raw)?,
+            strict,
+        };
         let mut declarations = Vec::new();
-        while r.more() {
-            let line = r.peek().expect("more checked").line;
-            let original_tag = r.exact_tag()?;
+        while r.input.more() {
+            if !strict && r.input.peek().is_some_and(|v| v.kind != TokenKind::Tag) {
+                r.input.at += 1;
+                continue;
+            }
+            let line = r.input.peek().expect("more checked").line;
+            let original_tag = r.input.exact_tag()?;
             let tag = original_tag.to_ascii_lowercase();
             let original_spelling = match tag.as_str() {
                 "[hp drain]" => "[HP drain]",
                 "[mp drain]" => "[MP drain]",
                 _ => tag.as_str(),
             };
+            if !strict && original_tag != original_spelling {
+                continue;
+            }
             ensure!(
                 original_tag == original_spelling,
                 "line {line}: ATK tag has unrecognized spelling {original_tag}"
@@ -87,16 +118,25 @@ impl AttackDocument {
                 | "[damage reaction]"
                 | "[attack direction]"
                 | "[hit direction]"
-                | "[hit wav]" => AttackValue::Text(r.string()?),
+                | "[hit wav]" => AttackValue::Text(r.input.string()?),
                 "[weakness]" => AttackValue::Weakness([r.float()?, r.float()?]),
-                "[hit info]" => AttackValue::HitInfo(HitInfo {
-                    attack: r.string()?,
-                    blood: r.string()?,
-                    integer: r.integer()?,
-                    scale: r.float()?,
-                }),
+                "[hit info]" => {
+                    let attack = r.input.string()?;
+                    // 8A2930 与 8A29D4 复用同一字符串。89AD92 在失败时不改写它。
+                    let blood = if !strict && r.input.peek().is_none() {
+                        attack.clone()
+                    } else {
+                        r.input.string()?
+                    };
+                    AttackValue::HitInfo(HitInfo {
+                        attack,
+                        blood,
+                        integer: r.integer()?,
+                        scale: r.float()?,
+                    })
+                }
                 "[active status]" => {
-                    let status = r.string()?;
+                    let status = r.input.string()?;
                     let probability = r.float()?;
                     let level = r.integer()?;
                     let duration = if status == "[weakness]" {
@@ -123,10 +163,11 @@ impl AttackDocument {
                         parameters,
                     })
                 }
+                _ if !strict => continue,
                 _ => bail!("line {line}: unsupported ATK tag {tag}"),
             };
             ensure!(
-                !r.peek().is_some_and(|v| v.kind != TokenKind::Tag),
+                !strict || !r.input.peek().is_some_and(|v| v.kind != TokenKind::Tag),
                 "line {line}: extra ATK arguments for {tag}"
             );
             declarations.push(AttackDeclaration { tag, line, value });
@@ -140,5 +181,38 @@ impl AttackDocument {
             .rev()
             .find(|v| v.tag == tag)
             .map(|v| &v.value)
+    }
+}
+
+/// 只在 ATK 的无成功标志读取处使用，避免改变其它脚本的严格读取器。
+struct AttackReader {
+    input: Reader,
+    strict: bool,
+}
+
+impl AttackReader {
+    /// 9301A0 已取走不匹配的单元，下一次扫描不能再次把它作为根标签。
+    fn missing_number(&mut self) -> bool {
+        if self.strict || self.input.peek().is_some_and(|t| t.kind == TokenKind::Atom) {
+            return false;
+        }
+        self.input.at += usize::from(self.input.more());
+        true
+    }
+    /// 899580 从零初始化 ESI，合法的数值仍须通过范围检查。
+    fn integer(&mut self) -> Result<i32> {
+        if self.missing_number() {
+            Ok(0)
+        } else {
+            self.input.integer()
+        }
+    }
+    /// 899623、89969F 在非数字或文件尾返回初始化的浮点零。
+    fn float(&mut self) -> Result<f32> {
+        if self.missing_number() {
+            Ok(0.)
+        } else {
+            self.input.float()
+        }
     }
 }

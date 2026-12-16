@@ -1,0 +1,552 @@
+//! 4BA9B0 → 4BF9E0 → 4C4000 → CNRDActiveStatus。每个活动对象持有独立的十八个槽。
+mod action;
+mod damage;
+mod effects;
+pub use effects::StatusLayer;
+#[cfg(test)]
+mod tests;
+pub use damage::StatusAttack;
+mod update;
+pub(super) use update::StatusModifiers;
+mod rules;
+use super::{runtime::CharacterRuntime, state::CharacterState};
+use crate::{attack::AttackActiveStatus, numeric::truncate_i32};
+use anyhow::{Context, Result, ensure};
+use dnf_protocol::peer::ActiveStatusPacket;
+use dnf_pvf::active_status::ActiveStatusTable;
+pub use rules::{ActiveStatus, ActiveStatusSource};
+use serde::Serialize;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StatusInstance {
+    pub level: i32,
+    pub duration: i32,
+    pub started: i32,
+    pub source: ActiveStatusSource,
+    pub parameters: Vec<i32>,
+    pub elapsed: i32,
+    pub hits: i32,
+    accounted: i32,
+    next_bleed: i32,
+    next_burn: i32,
+    shake: i32,
+    // 525EA8 先累计请求量，能否实际缩短计时在其后判断。52947A 用请求量选择碎冰表现。
+    shake_requested: i32,
+}
+impl StatusInstance {
+    /// 原 +54 保存初始持续时间，计时器的经过值单独读取。
+    pub fn remaining(&self) -> i32 {
+        self.duration.saturating_sub(self.elapsed).max(0)
+    }
+    /// 529E01..529FEB 按专有整数之和乘初始毫秒数做无符号比较。
+    fn weight(&self, n: usize) -> u32 {
+        self.parameters
+            .iter()
+            .take(n)
+            .copied()
+            .fold(0i32, i32::wrapping_add)
+            .wrapping_mul(self.duration) as u32
+    }
+}
+
+#[derive(Default, Debug, Serialize)]
+pub struct CNRDActiveStatus {
+    pub instances: Vec<StatusInstance>,
+    paused_at: Option<i32>,
+    // 528AD0、52988C 的动作等待只停实例计时器，不暂停 ANI。
+    waiting_at: Option<i32>,
+}
+impl CNRDActiveStatus {
+    /// 原 +08 检查槽中仍有正等级的记录。
+    pub fn is_active(&self) -> bool {
+        self.instances.iter().any(|v| v.level > 0)
+    }
+    /// 524400 返回首个匹配归属的位置。原循环查不到时返回实例数。
+    pub fn index_of(&self, parent: Option<[u16; 2]>) -> usize {
+        self.instances
+            .iter()
+            .position(|s| s.source.parent.or(s.source.identity) == parent)
+            .unwrap_or(self.instances.len())
+    }
+    /// 4C6A20 的槽暂停查询。
+    pub fn is_paused(&self) -> bool {
+        self.paused_at.is_some()
+    }
+    /// 原 +18，索引为空时遍历取最高等级。
+    pub fn level(&self, index: Option<usize>) -> i32 {
+        index.map_or_else(
+            || {
+                self.instances
+                    .iter()
+                    .map(|v| v.level)
+                    .max()
+                    .unwrap_or_default()
+            },
+            |i| self.instances.get(i).map_or(0, |v| v.level),
+        )
+    }
+    /// 原 +14，索引为空时返回该槽最长经过时间。
+    pub fn elapsed(&self, index: Option<usize>) -> i32 {
+        index.map_or_else(
+            || {
+                self.instances
+                    .iter()
+                    .map(|v| v.elapsed)
+                    .max()
+                    .unwrap_or_default()
+            },
+            |i| self.instances.get(i).map_or(0, |v| v.elapsed),
+        )
+    }
+    /// 原 +20，更新指定记录时重新开始该记录的独立计时。
+    pub fn set_duration(&mut self, index: usize, duration: i32, now: i32) -> bool {
+        if let Some(v) = self.instances.get_mut(index) {
+            if self.waiting_at.is_some() {
+                self.waiting_at = Some(now);
+            }
+            v.started = now;
+            v.elapsed = 0;
+            v.duration = duration.max(0);
+            v.accounted = 0;
+            v.shake = 0;
+            v.shake_requested = 0;
+            v.next_bleed = 500;
+            v.next_burn = v.parameters.get(3).copied().unwrap_or_default();
+            true
+        } else {
+            false
+        }
+    }
+    /// 524100 原暂停标记挂在槽上，恢复时逐条排除暂停经过时间。
+    fn pause(&mut self, paused: bool, now: i32) {
+        if paused {
+            self.paused_at.get_or_insert(now);
+        } else if let Some(start) = self.paused_at.take() {
+            // 等待受击动作的计时器已排除这段暂停，不能再重复顺延。
+            if self.waiting_at.is_some() {
+                return;
+            }
+            for v in &mut self.instances {
+                v.started = v.started.wrapping_add(now.wrapping_sub(start));
+            }
+        }
+    }
+    /// 原 529D1A、529DF3 的重复附加分派，保留首条的来源和等级。
+    fn start(&mut self, kind: ActiveStatus, mut entry: StatusInstance) -> bool {
+        use ActiveStatus::*;
+        if let Some(at) = self.paused_at {
+            entry.started = at;
+        }
+        match kind {
+            Slow | Haste | Curse | Bless | Blind | WeaponBreak | ArmorBreak
+                if !self.instances.is_empty() =>
+            {
+                let n = kind.parameter_count();
+                let current = &mut self.instances[0];
+                if current.weight(n) >= entry.weight(n) {
+                    return false;
+                }
+                current.parameters = entry.parameters;
+                self.set_duration(0, entry.duration, entry.started)
+            }
+            Freeze | Stun | Stone | Sleep | Element | Confuse | Hold if self.is_active() => false,
+            _ => {
+                self.instances.push(entry);
+                true
+            }
+        }
+    }
+}
+
+/// 对应 1B48 起的对象数组，首次附加才为槽分配记录。
+pub struct ActiveStatuses {
+    pub table: ActiveStatusTable,
+    slots: [CNRDActiveStatus; 18],
+    pub(super) mode: i32,
+    pub outgoing: Vec<ActiveStatusPacket>,
+    pub attacks: Vec<StatusAttack>,
+    visuals: effects::Visuals,
+    shake_inputs: u8,
+    pub outgoing_shakes: Vec<dnf_protocol::peer::InputShakePacket>,
+    shake_right: bool,
+    feedback: Vec<ActiveStatus>,
+    damage_constants: [f32; 19],
+    pub durability_requests: Vec<u8>,
+    pub room_seed: u32,
+    wear_rates: [i32; 2],
+}
+impl ActiveStatuses {
+    /// 只读当前归档的参数，计时、渲染和待发通知各自独立。
+    pub fn load(pvf: &dnf_pvf::Archive) -> Result<Self> {
+        let parameters =
+            dnf_pvf::parameter::EtcParameterDocument::parse(&pvf.read("etc/etcparameter.etc")?)?;
+        let wear = parameters
+            .declarations
+            .iter()
+            .rev()
+            .find(|v| v.tag == "[durability decrease rate]")
+            .context("missing durability decrease rate")?;
+        ensure!(wear.values.len() == 3, "invalid durability decrease rate");
+        Ok(Self {
+            wear_rates: [wear.values[0].integer()?, wear.values[1].integer()?],
+            room_seed: 0,
+            mode: 0,
+            durability_requests: vec![],
+            table: ActiveStatusTable::load(pvf)?,
+            slots: Default::default(),
+            outgoing: Vec::new(),
+            attacks: Vec::new(),
+            visuals: Default::default(),
+            shake_inputs: 0,
+            outgoing_shakes: vec![],
+            shake_right: false,
+            feedback: Vec::new(),
+            damage_constants: parameters.damage_formula_constants()?,
+        })
+    }
+    /// 原 441A70 以 4 为起点查询 441AB0 的六个选择值。
+    fn uses_human_rate(&self) -> bool {
+        matches!(self.mode, 4 | 6 | 7 | 9)
+    }
+    /// 523F70 和 52447F 在指定模式以施加者为等级差基准，双方的 50 抵消。
+    fn level_delta(&self, level: i32, source: ActiveStatusSource, target: i8) -> i32 {
+        let reference = if self.uses_human_rate() || self.mode == 10 {
+            source.level
+        } else {
+            i32::from(target)
+        };
+        level.saturating_sub(reference)
+    }
+    /// 524090 只重设指定实例，暂停中的槽以冻结时刻为新起点。
+    pub fn set_duration(
+        &mut self,
+        kind: ActiveStatus,
+        index: usize,
+        duration: i32,
+        now: i32,
+    ) -> bool {
+        let slot = &mut self.slots[kind as usize];
+        slot.set_duration(index, duration, slot.paused_at.unwrap_or(now))
+    }
+    /// 4BAA60 的存在与活动检查共用一个入口。
+    pub fn has(&self, kind: ActiveStatus) -> bool {
+        self.get(kind).is_active()
+    }
+    /// 查询原对象对应的一个槽，不执行刷新。
+    pub fn get(&self, kind: ActiveStatus) -> &CNRDActiveStatus {
+        &self.slots[kind as usize]
+    }
+    /// 有效状态按 FECD90 顺序迭代，不以到达顺序改变属性合并顺序。
+    pub fn active(&self) -> impl Iterator<Item = (ActiveStatus, &CNRDActiveStatus)> {
+        ActiveStatus::ALL
+            .into_iter()
+            .zip(&self.slots)
+            .filter(|(_, s)| s.is_active())
+    }
+    /// 524100 同步计时器和当前槽的独立动画，保留其他槽的进度。
+    pub fn pause(&mut self, kind: ActiveStatus, paused: bool, now: i32) -> Result<()> {
+        let slot = &mut self.slots[kind as usize];
+        if slot.is_active() && paused != slot.paused_at.is_some() {
+            self.visuals.pause(kind, paused, now)?;
+            slot.pause(paused, now);
+        }
+        Ok(())
+    }
+    /// 54EE10 和 54EF25 取全部失明记录的最小第一参数。
+    pub fn blind_power(&self) -> Option<i32> {
+        self.get(ActiveStatus::Blind)
+            .instances
+            .iter()
+            .filter_map(|s| s.parameters.first().copied())
+            .min()
+            .map(|v| v.min(100))
+    }
+    /// 102A100 标出的冰冻、眩晕、石化参与输入挣脱。
+    pub fn immobilized(&self) -> bool {
+        use ActiveStatus::*;
+        self.has(Freeze) || self.has(Stone) || self.has(Stun)
+    }
+    /// 4BE65B 和 4BC32B 以相同的两项状态禁止常规受击反应和抓取。
+    pub fn frozen(&self) -> bool {
+        self.has(ActiveStatus::Freeze) || self.has(ActiveStatus::Stone)
+    }
+    /// 4C8B50、525E40 的输入响应只作用于已登记的状态；不在无输入时自动挣脱。
+    pub fn shake(&mut self) {
+        for k in [
+            ActiveStatus::Freeze,
+            ActiveStatus::Stun,
+            ActiveStatus::Stone,
+        ] {
+            let mut applied = false;
+            for v in &mut self.slots[k as usize].instances {
+                let next = v.shake_requested.saturating_add(500);
+                v.shake_requested = next;
+                if f64::from(next) <= f64::from(v.duration) * f64::from(0.8_f32)
+                    && v.remaining() > 500
+                {
+                    v.shake = next;
+                    v.elapsed += 500;
+                    applied = true;
+                }
+            }
+            if applied {
+                self.feedback.push(k);
+            }
+        }
+    }
+    /// 销毁来源时解除引用，不保留指向已离房对象的身份。
+    pub fn forget(&mut self, identity: [u16; 2]) {
+        for v in self.slots.iter_mut().flat_map(|s| &mut s.instances) {
+            if v.source.identity == Some(identity) {
+                v.source.identity = None;
+            }
+            if v.source.parent == Some(identity) {
+                v.source.parent = None;
+            }
+        }
+    }
+}
+
+impl CharacterRuntime {
+    /// 529320 收回本状态持有的声组，碎冰和石化破碎各有独立结束音。
+    fn end_status(&mut self, kind: ActiveStatus) {
+        self.end_status_action(kind);
+        if let Some((_, group)) = kind.sound_group() {
+            self.resources
+                .outputs
+                .push(super::runtime_resources::ActionOutput::StopSoundGroup(
+                    group,
+                ));
+        }
+        self.resources.play("CONDITION_REMOVE");
+        match kind {
+            ActiveStatus::Freeze => self.resources.play("FROZEN_DIE"),
+            ActiveStatus::Stone => self.resources.play("STONE_DIE"),
+            _ => {}
+        }
+    }
+    /// 公共状态查询，避免调用者直接依赖容器布局。
+    pub fn has_active_status(&self, kind: ActiveStatus) -> bool {
+        self.resources.statuses.has(kind)
+    }
+
+    /// +424 命中尝试，只有控制端计算概率和等级差。
+    pub fn try_active_status(
+        &mut self,
+        slot: &AttackActiveStatus,
+        source: ActiveStatusSource,
+    ) -> Result<bool> {
+        if !self.controlling || self.hp.dead || slot.status == 18 || slot.level <= 0 {
+            return Ok(false);
+        }
+        let kind = ActiveStatus::from_id(slot.status)?;
+        let delta = self
+            .resources
+            .statuses
+            .level_delta(slot.level, source, self.level);
+        let t = &self.resources.statuses.table;
+        let chance = kind.probability(t, slot.probability, delta, &self.attributes)?;
+        if chance * 100. <= (self.damage.random_value() % 10000) as f64 {
+            return Ok(false);
+        }
+        self.request_active_status(slot, source)
+    }
+    /// +428 先应用控制端对象，再输出 0E。脚本整数保留全宽，短整数只在报文边界截取。
+    pub fn request_active_status(
+        &mut self,
+        slot: &AttackActiveStatus,
+        source: ActiveStatusSource,
+    ) -> Result<bool> {
+        if !self.controlling || self.hp.dead {
+            return Ok(false);
+        }
+        let target = self
+            .network_identity
+            .context("active status target missing")?;
+        let kind = ActiveStatus::from_id(slot.status)?;
+        // 4BFADF 在直接请求和概率成功后共用。远端拿到的是换算后的字段。
+        let mut slot = slot.clone();
+        if slot.level > 0 && slot.duration > 0 {
+            kind.adjust(
+                &self.resources.statuses.table,
+                self.resources
+                    .statuses
+                    .level_delta(slot.level, source, self.level),
+                &mut slot,
+            );
+        }
+        ensure!(
+            slot.parameters.len() <= usize::from(u8::MAX),
+            "too many active status parameters"
+        );
+        let level = if slot.duration <= 0 {
+            0
+        } else {
+            slot.level.max(0)
+        };
+        let changed =
+            self.set_active_status(kind, level, slot.duration, &slot.parameters, source)?;
+        if changed {
+            self.resources.statuses.outgoing.push(ActiveStatusPacket {
+                target,
+                status: kind as u8,
+                level: level as u16,
+                source: source.identity,
+                parent: source.parent,
+                duration: slot.duration as u16,
+                parameters: slot.parameters.iter().map(|&p| p as i16).collect(),
+            });
+        }
+        Ok(changed)
+    }
+    /// 943F99 不重复概率判定、抗性、等级修正或发送。校验时不改动角色。
+    pub fn receive_active_status(
+        &mut self,
+        p: &ActiveStatusPacket,
+        source: ActiveStatusSource,
+    ) -> Result<bool> {
+        ensure!(
+            !self.controlling && self.network_identity == Some(p.target),
+            "active status ownership mismatch"
+        );
+        ensure!(
+            p.source == source.identity
+                && p.parent.or(p.source) == source.parent.or(source.identity),
+            "active status source mismatch"
+        );
+        self.set_active_status(
+            ActiveStatus::from_id(p.status.into())?,
+            p.level.into(),
+            p.duration.into(),
+            &p.parameters
+                .iter()
+                .copied()
+                .map(i32::from)
+                .collect::<Vec<_>>(),
+            source,
+        )
+    }
+    /// 4C4000 → 5250C0，等级非正解除整个槽，进入前检查原专有参数最低数量。
+    pub fn set_active_status(
+        &mut self,
+        kind: ActiveStatus,
+        level: i32,
+        duration: i32,
+        parameters: &[i32],
+        source: ActiveStatusSource,
+    ) -> Result<bool> {
+        use ActiveStatus::*;
+        if self.hp.dead && level > 0 {
+            return Ok(false);
+        }
+        let now = self.resources.now_ms;
+        if level > 0 && duration > 0 && !self.supports_status_action(kind) {
+            return Ok(false);
+        }
+        let states = &mut self.resources.statuses;
+        // 4C4118 专门结束旧的破甲记录，再交给原来的槽。
+        if kind == ArmorBreak
+            && level > 0
+            && duration > 0
+            && states.has(kind)
+            && !parameters.is_empty()
+        {
+            let slot = std::mem::take(&mut states.slots[kind as usize]);
+            states.visuals.end(kind, now, slot.instances.first());
+            self.end_status(kind);
+        }
+        let states = &mut self.resources.statuses;
+        let changed = if level <= 0 || duration <= 0 {
+            if !states.has(kind) {
+                return Ok(false);
+            }
+            let slot = std::mem::take(&mut states.slots[kind as usize]);
+            states.visuals.end(kind, now, slot.instances.first());
+            self.end_status(kind);
+            true
+        } else {
+            ensure!(
+                parameters.len() >= kind.parameter_count(),
+                "missing {kind:?} parameters"
+            );
+            if (kind == Stun && states.has(Sleep)) || (kind == Sleep && states.has(Stun)) {
+                return Ok(false);
+            }
+            let entry = StatusInstance {
+                level,
+                duration,
+                source,
+                started: now,
+                elapsed: 0,
+                parameters: parameters.to_vec(),
+                hits: 0,
+                accounted: 0,
+                next_bleed: 500,
+                next_burn: parameters.get(3).copied().unwrap_or_default(),
+                shake: 0,
+                shake_requested: 0,
+            };
+            let first = !states.has(kind);
+            let added = states.slots[kind as usize].start(kind, entry);
+            if first && added {
+                if matches!(kind, Freeze | Stone | Stun) {
+                    states.shake_inputs = 0;
+                }
+                if matches!(kind, Stun | Sleep) {
+                    states.slots[kind as usize].waiting_at = Some(now);
+                }
+                states.visuals.start(kind, now);
+                if let Some(tag) = kind.sound() {
+                    self.resources.play(tag);
+                }
+                if let Some((tag, group)) = kind.sound_group() {
+                    self.resources.outputs.push(
+                        super::runtime_resources::ActionOutput::StatusLoop(tag.into(), group),
+                    );
+                }
+            }
+            added
+        };
+        if changed {
+            if level > 0
+                && duration > 0
+                && matches!(kind, WeaponBreak | ArmorBreak)
+                && self.controlling
+                && self.queue.object_flags & 0x111 == 0x111
+            {
+                self.request_status_wear(kind, parameters[0]);
+            }
+            self.refresh_active_statuses()?;
+        }
+        Ok(changed)
+    }
+    /// 4BAA90 对所有仍生效的状态逐槽执行结束，控制端需要同步时走原请求。
+    pub fn clear_active_statuses(&mut self, notify: bool) -> Result<()> {
+        for kind in ActiveStatus::ALL {
+            if self.has_active_status(kind) {
+                self.remove_active_status(kind, notify)?;
+            }
+        }
+        Ok(())
+    }
+    /// 单槽解除与原等级零的请求完全共用结束入口。
+    pub fn remove_active_status(&mut self, kind: ActiveStatus, notify: bool) -> Result<bool> {
+        if notify {
+            self.request_active_status(
+                &AttackActiveStatus {
+                    status: kind as i32,
+                    ..Default::default()
+                },
+                Default::default(),
+            )
+        } else {
+            self.set_active_status(kind, 0, 0, &[], Default::default())
+        }
+    }
+    /// 原 525F40 改写属性后经 +36C 统一刷新，动作由 +2A0 请求和接收入口负责。
+    fn refresh_active_statuses(&mut self) -> Result<()> {
+        self.refresh_base_attributes()?;
+        self.movement.direction_request_blocked = self.has_active_status(ActiveStatus::Hold);
+        Ok(())
+    }
+}

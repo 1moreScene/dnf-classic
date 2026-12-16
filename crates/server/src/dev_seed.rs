@@ -188,10 +188,10 @@ impl Samples {
                 u32::try_from(sockets.iter().filter(|&&m| m & jewel.mask != 0).count())?;
             ensure!(
                 additional > 0
-                    && jewel
-                        .numbers
-                        .get("[stack limit]")
-                        .is_none_or(|&n| i64::from(additional) <= i64::from(n)),
+                    && additional
+                        <= dnf_game::inventory::stack_limit(
+                            jewel.numbers.get("[stack limit]").copied()
+                        )?,
                 "invalid seed jewel count {id}"
             );
             ensure!(

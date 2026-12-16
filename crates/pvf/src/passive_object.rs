@@ -226,10 +226,18 @@ impl Destroy {
 impl PassiveObjectDocument {
     /// 保存诊断与原声明；运行时装载单独要求没有语义错误。
     pub fn parse(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, false)
+    }
+    /// 归档检查保留缺参诊断，播放按 OBJ 读取函数的字段写入处理。
+    pub fn parse_for_playback(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, true)
+    }
+    /// 运行时与审计共享有序声明及标签分派。
+    fn read(raw: &[u8], playback: bool) -> Result<Self> {
         let mut doc = Self::default();
         let fields = declarations(raw)?;
         for d in &fields {
-            if let Err(error) = doc.apply(d) {
+            if let Err(error) = doc.apply(d, playback) {
                 doc.diagnostics
                     .push(format!("{} {} {error}", d.line, d.tag));
             }
@@ -253,12 +261,12 @@ impl PassiveObjectDocument {
             "passiveobject/{}",
             paths.get(&index).context("unknown passive object")?
         );
-        let doc = Self::parse(&archive.read(&path)?)?;
+        let doc = Self::parse_for_playback(&archive.read(&path)?)?;
         ensure!(doc.diagnostics.is_empty(), "{path}: {:?}", doc.diagnostics);
         Ok((path, doc))
     }
     /// 0x900679..901847 主标签与分段子项；不同版本额外声明同样保留，证据范围见文档。
-    fn apply(&mut self, d: &Declaration) -> Result<()> {
+    fn apply(&mut self, d: &Declaration, playback: bool) -> Result<()> {
         let one = || d.integer(0);
         let string = || d.first().map(str::to_owned);
         let homing = &mut self.homing;
@@ -278,7 +286,7 @@ impl PassiveObjectDocument {
             "[last action]" => self.last_action = Some(string()?),
             "[etc action]" => self.actions.extend(d.values.clone()),
             "[under gravity]" => self.under_gravity = one()? != 0,
-            "[vanish on move collision]" => self.vanish_on_collision = Some(one()? != 0),
+            "[vanish on move collision]" => self.vanish_on_collision = Some(one()? == 1),
             "[trap]" => self.trap = one()? != 0,
             "[allow friend hit]" => self.allow_friend_hit = one()? != 0,
             "[team]" => self.team = Some(one()?),
@@ -308,6 +316,18 @@ impl PassiveObjectDocument {
                     } else {
                         String::new()
                     };
+                    if playback && sound && event == "[after object create]" && at == d.values.len()
+                    {
+                        // 90104E 读取失败时仍沿用 901024 的同一字符串，901055 独立读取索引。
+                        self.sounds.push(Sound {
+                            name: event.clone(),
+                            event,
+                            index: 0,
+                            frame: None,
+                            trailing: vec![],
+                        });
+                        break;
+                    }
                     let name = d.values.get(at).context("missing effect or sound")?.clone();
                     let index = d.integer(at + 1)?;
                     at += 2;

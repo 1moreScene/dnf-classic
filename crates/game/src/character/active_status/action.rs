@@ -1,0 +1,136 @@
+//! CNRDActiveStatus 在控制端通过公共状态队列驱动动作，接收端只执行状态通知。
+use super::{ActiveStatus, ActiveStatus::*, CharacterRuntime, CharacterState, Result};
+use crate::{
+    character::action_entry::ActionMotion,
+    world::{CNRDMap, PassiveObjectCollision},
+};
+use dnf_protocol::peer::InputShakePacket;
+
+impl CharacterRuntime {
+    /// 4C40CC 与 4C4101 检查普通角色受击动作。状态九是被固定的受击姿态，实际倒地为四。
+    pub(super) fn supports_status_action(&self, kind: ActiveStatus) -> bool {
+        let motions = &self.resources.motions;
+        match kind {
+            Freeze | Stone => motions.body_motion(ActionMotion::Damage1, 0).is_some(),
+            Sleep => {
+                self.action.state != CharacterState::Down
+                    && motions.body_motion(ActionMotion::DamageDown, 0).is_some()
+            }
+            _ => true,
+        }
+    }
+
+    /// 525CD0、527190、528AD0、52988C 先看当前及待收动作，再决定计时与请求。
+    pub(super) fn update_status_actions(&mut self) {
+        use CharacterState::{Damage, Dead, Down, Knockback};
+        let now = self.resources.now_ms;
+        let state = self.action.state;
+        let pending = self.queue.pending.as_ref().map(|p| p.state);
+        let states = &mut self.resources.statuses;
+        // 进入相应动作后才启动计时，在被击飞或硬直期间不提前消耗眩晕。
+        for (kind, needed) in [(Sleep, Damage), (Stun, Down)] {
+            let slot = &mut states.slots[kind as usize];
+            if !slot.is_active() || slot.is_paused() {
+                continue;
+            }
+            if state != needed {
+                slot.waiting_at.get_or_insert(now);
+            } else if let Some(at) = slot.waiting_at.take() {
+                for v in &mut slot.instances {
+                    v.started = v.started.wrapping_add(now.wrapping_sub(at));
+                }
+            }
+        }
+        let reacting = |s| matches!(s, Knockback | Damage | Dead);
+        let free = !reacting(state) && !pending.is_some_and(reacting);
+        if states.frozen() || (states.has(Stun) && free) {
+            if state != Down && pending != Some(Down) {
+                self.queue.request(Down, vec![], 0, self.controlling, false);
+            }
+        } else if states.has(Sleep) && free {
+            self.queue
+                .request(Damage, vec![4, 2, 0, 0, 0], 3, self.controlling, false);
+        }
+    }
+
+    /// 52936C、529431、5294C6、527C00 的结束动作，仍按优先级与同帧的新命中仲裁。
+    pub(super) fn end_status_action(&mut self, kind: ActiveStatus) {
+        use CharacterState::{Damage, Down, Standing};
+        if self.hp.dead {
+            return;
+        }
+        if kind == Sleep && self.action.state == Damage {
+            self.queue
+                .request(Damage, vec![4, 2, 0, 0, 0], 3, self.controlling, false);
+        }
+        if matches!(kind, Freeze | Stone | Stun)
+            && !self.resources.statuses.immobilized()
+            && (self.action.state == Down
+                || self.queue.pending.as_ref().is_some_and(|p| p.state == Down))
+        {
+            self.queue
+                .request(Standing, vec![], 0, self.controlling, false);
+        }
+    }
+
+    /// 4C8AD0 本机每第三次输入同时派发本地事件及 UDPPACKET_INPUT_SHAKE。
+    pub(crate) fn input_shake(&mut self) {
+        let states = &mut self.resources.statuses;
+        if !self.controlling || !states.immobilized() {
+            return;
+        }
+        states.shake_inputs = (states.shake_inputs + 1) % 3;
+        if states.shake_inputs == 0 {
+            if let Some(identity) = self.network_identity {
+                states.outgoing_shakes.push(InputShakePacket { identity });
+            }
+            states.shake();
+        }
+    }
+
+    /// 4BC190 切换两种受击姿态。4BC0A0 水平交替试移一像素，受阻时反查另一侧。
+    pub(crate) fn apply_shake_feedback(
+        &mut self,
+        map: Option<&CNRDMap>,
+        objects: &[PassiveObjectCollision],
+    ) -> Result<()> {
+        if self.resources.statuses.feedback.is_empty() {
+            return Ok(());
+        }
+        for kind in std::mem::take(&mut self.resources.statuses.feedback) {
+            if self.action.state != CharacterState::Down || !self.has_active_status(kind) {
+                continue;
+            }
+            if kind == Stun {
+                let motions = &mut self.resources.motions;
+                let Some((body, _)) = motions.current() else {
+                    continue;
+                };
+                let other = match body.action {
+                    ActionMotion::Damage1 => ActionMotion::Damage2,
+                    ActionMotion::Damage2 => ActionMotion::Damage1,
+                    _ => continue,
+                };
+                if let Some(next) = motions.body_motion(other, 0) {
+                    motions.select_body(Some(next))?;
+                    motions.restart(self.resources.now_ms)?;
+                    motions.set_paused(true, self.resources.now_ms)?;
+                }
+            } else {
+                for _ in 0..2 {
+                    let mut footprint = self.collision_footprint();
+                    let right = &mut self.resources.statuses.shake_right;
+                    footprint.position[0] += if *right { 1 } else { -1 };
+                    *right = !*right;
+                    if map.is_none_or(|m| {
+                        m.can_place_character(&footprint, self.floating_height, objects)
+                    }) {
+                        self.physics.axes[0].position = footprint.position[0] as f32;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

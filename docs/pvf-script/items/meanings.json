@@ -4,6 +4,7 @@
   "evidence_definitions": {
     "creature-common": {"level": "已有 CreatureCommon 声明结构证据；生命周期另核", "sources": ["docs/pvf-script/etcparameter-creaturecommon.md", "docs/resources/evidence/character-runtime-exe.json"]},
     "info": {"level": "已有字段和说明消费者证据", "sources": ["docs/pvf-script/item-info.md", "docs/resources/item-hover.md"]},
+    "equipment-wear": {"level": "已有普通装备本机穿戴与物品说明证据", "sources": ["docs/pvf-script/equipment-wear.md", "docs/pvf-script/evidence/equipment-wear-exe.json"]},
     "equipment": {"level": "已有装扮读取及有限消费者证据", "sources": ["docs/pvf-script/equipment.md", "docs/pvf-script/evidence/equipment-exe.json"]},
     "equipment-sets": {"level": "已有普通套装实例、常驻属性及技能资料消费证据；条件和对象机制另核", "sources": ["docs/pvf-script/equipment-sets.md", "docs/pvf-script/evidence/equipment-sets-exe.json"]},
     "stats": {"level": "已有装备属性计算证据", "sources": ["docs/pvf-script/equipment-stats.md", "docs/pvf-script/evidence/equipment-stats-exe.json"]},
@@ -29,7 +30,7 @@
     "[weight]": ["单件重量。已有消费者按克换算 kg；旧样例称 10g，与消费证据冲突，不能照抄", "info"],
     "[usable job]": ["允许使用/穿戴的职业列表；反引号职业名是参数", "equipment"],
     "[minimum level]": ["角色使用或穿戴要求的最低等级，独立于 grade", "info"],
-    "[required skill]": ["所需技能编号；完整可用性判定另核", "info"],
+    "[required skill]": ["根作用域所需技能编号，缺省或 −1 无要求。申请穿入时查本机技能生效等级，缺失或零级拒绝。物品说明按职业及生效等级标色", "equipment-wear"],
     "[icon]": ["图标 IMG 相对路径与帧号", "info"],
     "[field image]": ["落地图像路径与帧号；完整落地渲染消费者另核", "equipment"],
     "[icon mark]": ["图标标记路径与帧号；覆盖绘制行为另核", "equipment"],

@@ -175,6 +175,7 @@ impl Scene {
             window.borrow_mut().bind(&player.skill_environment);
         }
         let runtime = &player.runtime;
+        self.items.bind_skills(&runtime.skills);
         for slot in self.skill_slots.values_mut() {
             let Some(id) = runtime
                 .skill_input

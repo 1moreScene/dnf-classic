@@ -41,11 +41,33 @@ pub struct ParticleDocument {
 impl ParticleDocument {
     /// 逐条保留原值和原拼写。轴标签切换后续两个运动参数的归属。
     pub fn parse(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, false)
+    }
+    /// 912CA5 轴下标从零开始。播放时保留 4496A0 的初值，严格审计仍报告漏写的轴。
+    pub fn parse_for_playback(raw: &[u8]) -> Result<Self> {
+        Self::read(raw, true)
+    }
+    /// 严格与播放入口共用声明表和赋值分支，原始字段不因错位或忽略而丢失。
+    fn read(raw: &[u8], playback: bool) -> Result<Self> {
         let fields = declarations(raw)?;
         let mut result = Self::default();
-        let mut axis = None;
-        for d in &fields {
-            if let Err(e) = result.apply(d, &mut axis) {
+        let mut axis = playback.then_some(0);
+        let mut inputs = fields.iter();
+        while let Some(d) = inputs.next() {
+            if playback
+                && matches!(
+                    d.tag.to_ascii_lowercase().as_str(),
+                    "[transparent value]" | "[투명도]"
+                )
+                && d.values.len() == 1
+                && let Ok(start) = d.integer(0)
+            {
+                // 9130B8 → 899580 消耗下个令牌，非数值返回 0。89ADB0 接着寻找下一个标签。
+                inputs.next();
+                result.transparency = Some([start, 0]);
+                continue;
+            }
+            if let Err(e) = result.apply(d, &mut axis, playback) {
                 result.diagnostics.push(format!("{} {} {e}", d.line, d.tag));
             }
         }
@@ -53,7 +75,7 @@ impl ParticleDocument {
         Ok(result)
     }
     /// 归档中的韩语旧声明保留在原始记录中，已配对字段单独解码。
-    fn apply(&mut self, d: &Declaration, axis: &mut Option<usize>) -> Result<()> {
+    fn apply(&mut self, d: &Declaration, axis: &mut Option<usize>, playback: bool) -> Result<()> {
         let one = || d.integer(0);
         let name = || -> Result<String> {
             Ok(match d.first()? {
@@ -75,7 +97,16 @@ impl ParticleDocument {
             "[y axis]" | "[y축]" => *axis = Some(1),
             "[z axis]" | "[z축]" => *axis = Some(2),
             "[move type]" | "[이동 타입]" => {
-                self.axes[axis.context("missing axis")?].kind = name()?
+                // 912E57 未匹配四种移动类型时直接继续读标签，不覆盖已有类型。
+                let kind = name()?;
+                if !playback
+                    || matches!(
+                        kind.as_str(),
+                        "[stop]" | "[straight line]" | "[sin]" | "[cos]"
+                    )
+                {
+                    self.axes[axis.context("missing axis")?].kind = kind;
+                }
             }
             "[move variable 1]" | "[이동 변수1]" => {
                 self.axes[axis.context("missing axis")?].first = d.numbers()?
@@ -85,11 +116,32 @@ impl ParticleDocument {
             }
             "[creation pos]" | "[생성 좌표]" => self.creation_pos = d.numbers()?,
             "[changing term]" | "[변화 간격]" => self.changing_term = one()?,
-            "[changing type]" | "[변화 타입]" => self.changing_type = name()?,
+            "[changing type]" | "[변화 타입]" => {
+                let kind = name()?;
+                if !playback
+                    || matches!(
+                        kind.as_str(),
+                        "[keep changing]" | "[keep last value]" | "[ping pong]"
+                    )
+                {
+                    self.changing_type = kind;
+                }
+            }
             "[gravity]" => self.gravity = one()?,
             "[rotation angle]" | "[회전각]" => self.rotation = d.numbers()?,
             "[life time]" | "[수명]" => self.life = Some(one()?),
-            "[landing type]" | "[착지 타입]" => self.landing = name()?,
+            "[landing type]" | "[착지 타입]" => {
+                // 913088 未命中时保持原值，不能把相近拼写当成消失。
+                let kind = name()?;
+                if !playback
+                    || matches!(
+                        kind.as_str(),
+                        "[pierce]" | "[slide]" | "[stop]" | "[vanish]"
+                    )
+                {
+                    self.landing = kind;
+                }
+            }
             "[transparent value]" | "[투명도]" => self.transparency = Some(d.numbers()?),
             "[creation frequency]" | "[생성 빈도]" => {
                 let value: f32 = d.first()?.parse()?;

@@ -99,7 +99,7 @@ impl PassiveObjectCollision {
             object.position(),
             object.width,
             object.pass_type.as_deref(),
-            object.team,
+            object.candidate().team,
         )
     }
 

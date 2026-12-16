@@ -14,7 +14,9 @@
 | [weight] | 单件克数。非零时在名称下方左侧显示 kg，最多三位小数 |
 | [finish point price] | 非零时不显示金币售价，来自 EQU 或 STK 的整数 |
 | [price]、[value] | 单件价格和价值。出售单价优先取 [value]，未设置或为 −1 时取 [price]，再应用价格表首个倍率与当前耐久。堆叠数量不参与计算 |
-| [rarity]、[attach type]、[minimum level]、[usable job]、[required skill] | 稀有度整数、附着类型字符串、等级整数、职业列表、技能编号。封装位、职业和角色等级来自实例和会话 |
+| [rarity]、[attach type]、[minimum level]、[usable job] | 稀有度整数、附着类型字符串、等级整数、职业列表。封装位、职业和角色等级来自实例和会话 |
+| [required skill] | EQU 根技能编号。城镇按本职业技能生效等级决定 041D 颜色，异职业按首个允许职业查询技能名并标红。详见[普通装备穿戴条件与说明](equipment-wear.md) |
+| 实例 enhance_type、enhance_value | 9CC1FF 在基础属性之后调用 9C9E50。128 显示 5339 的异界气息说明，1～4 按 533A～533D 显示[增幅结果](equipment-stats.md) |
 | [equipment type]、[sub type]、[durability] | 穿戴类型及类型参数、子类、耐久上限。装扮实例的耐久字段是选择项序号 |
 | [stackable type]、[stack limit]、[cool time] | 类型和参数、持有上限、毫秒数。职业材料和普通材料使用同一说明词条 |
 | [hp recovery]、[mp recovery] | 加法或百分比、恢复量、时间、作用对象 |

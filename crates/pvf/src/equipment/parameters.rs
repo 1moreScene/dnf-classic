@@ -3,6 +3,8 @@ use super::*;
 
 #[derive(Debug, Serialize)]
 pub struct EquipmentParameters {
+    /// 8CAC9A / 8DBAAB：-1 和缺省均无技能要求，零仍是技能编号。
+    pub required_skill: Option<i32>,
     pub ability: Ability,
     pub fields: ItemFields,
     pub set: EquipmentSet,
@@ -20,7 +22,6 @@ impl EquipmentParameters {
                 | "[repair price]"
                 | "[finish point price]"
                 | "[cool time]"
-                | "[required skill]"
                 | "[creation rate]"
                 | "[cash]"
                 | "[medal]"
@@ -98,6 +99,7 @@ impl Ability {
             || matches!(
                 tag,
                 "[equipment physical attack]"
+                    | "[elemental property]"
                     | "[equipment magical attack]"
                     | "[equipment physical defense]"
                     | "[equipment magical defense]"
@@ -114,10 +116,13 @@ impl Ability {
 
     /// 普通装备、品质抽取后的实例共用装扮属性读取器，严格限制在调用方传入的作用域。
     pub fn from_fields(fields: &ItemFields) -> Result<Self> {
-        let mut result = Self::default();
+        let mut result = Self {
+            conditions: EquipmentCondition::collect(fields)?,
+            ..Self::default()
+        };
         let mut seen = BTreeSet::new();
         for field in &fields.0 {
-            if !Self::direct_tag(&field.tag) {
+            if !Self::direct_tag(&field.tag) && field.tag != "[item aura]" {
                 continue;
             }
             ensure!(
@@ -164,12 +169,18 @@ impl Ability {
 }
 
 impl Equipment {
+    /// 46A21B 复制到实例的技能编号；运行时目录释放说明字段后仍可直接读取。
+    pub fn required_skill(&self) -> Option<i32> {
+        self.parameters.as_ref()?.required_skill
+    }
+
     /// 普通装备只从根作用域读取工厂字段，嵌套段不能覆盖耐久、职业或直接属性。
     pub(super) fn read_parameters(path: String, r: Reader, registered: bool) -> Result<Self> {
         let fields = ItemFields::read(r)?;
         EquipmentParameters::validate_blocks(&fields)?;
         EquipmentParameters::validate_metadata(&fields)?;
         let (mut name, mut image, mut jobs, mut minimum_level) = (None, None, None, None);
+        let mut required_skill = None;
         let (mut max_durability, mut part_set_index, mut equipment_type) = (None, None, None);
         let mut seen = BTreeSet::new();
         for field in &fields.0 {
@@ -181,6 +192,7 @@ impl Equipment {
                     | "[equipment type]"
                     | "[usable job]"
                     | "[minimum level]"
+                    | "[required skill]"
                     | "[durability]"
                     | "[part set index]"
                     | "[grade]"
@@ -204,6 +216,10 @@ impl Equipment {
                     jobs = Some(list(&mut r, |r| job(r, "[all]"))?);
                 }
                 "[minimum level]" => minimum_level = Some(number(&mut r)?),
+                "[required skill]" => {
+                    let id = r.integer()?;
+                    required_skill = (id != -1).then_some(id);
+                }
                 "[durability]" => max_durability = Some(r.integer()?),
                 "[part set index]" => part_set_index = Some(r.integer()?),
                 "[grade]" | "[rarity]" | "[sub type]" => {
@@ -239,6 +255,7 @@ impl Equipment {
             part_set_index,
             avatar: None,
             parameters: Some(Box::new(EquipmentParameters {
+                required_skill,
                 ability,
                 fields,
                 set,

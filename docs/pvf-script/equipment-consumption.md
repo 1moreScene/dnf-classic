@@ -2,7 +2,13 @@
 
 此前实现普通装备声明、直接属性与公共消费入口，复用已有 PVF、物品字段、装扮属性、实例品质、强化、增幅、角色属性和技能等级机制。**没有完成全部 EQU 标签的运行时语义。** 全部标签资料见 [EQU 调研](items/equ.md)，保留声明不表示效果已经执行。
 
-2026-12-14 后续进展：已实现普通装备套装的实例计件、常驻属性、技能等级及 `[skill data up]` 公共消费，见 [普通装备套装](equipment-sets.md)。用户已授权套装涉及的其它前置机制；条件、光环、异常及召唤等仍未完成，授权不等于实现完成。
+2026-12-14 已实现普通装备套装的实例计件、常驻属性、技能等级及 `[skill data up]` 公共消费，见 [普通装备套装](equipment-sets.md)。
+
+2026-12-15 在副本接入了根段和套装条件调度、常驻与临时光环、部分增益、耗材、被动对象和召唤。原始证据、实际消费范围和缺口见[普通装备的条件、光环与对象](equipment-effects.md)。
+
+2026-12-15 后续进展：补齐 `[elemental property]` 到本体 ATK、元素伤害和已有控制端扣血的传递；`[stuck]` 改为攻击安装时逐来源追加，移除命中现场的重复汇总，见[攻击元素属性与命中修正](equipment-attack.md)。条件 `[elemental weapon]`、附魔编号和独立对象继承仍未完成。
+
+同日补齐九种强化/抗性字段的[完整消费链](elemental-attributes.md)：公共能力保留原整数精度，实例品质、套装和徽章进入同一属性所有者，真实 ATK 筛选抗性后连接原伤害及 HP 消费；普通非致死直接命中仍按原码清除延迟同步标记，不增加报文。
 
 来源仍为本机 Citris-60，未使用互联网实现或其他版本资源。原 EXE SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`；项目 PVF SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。来源 PVF 版本 50325、哈希及正文差异见 [来源说明](items/README.md)。本轮没有修改 PVF 或添加素材。
 
@@ -17,7 +23,8 @@
 | `[name]`、`[name2]`、`[explain]`、`[basic explain]`、`[detail explain]`、`[flavor text]`、`[set name]` | 反引号或 `<表号::键>`，复用物品说明字符串解析；引用键不会变成界面文字。 |
 | `[icon]`、`[field image]`、`[icon mark]`、`[extra icon]` | 字符串路径和整数帧号，重复 extra icon 保留顺序；声明校验不代表落地或覆盖绘制全部完成。 |
 | `[equipment type]`、`[usable job]`、`[minimum level]`、`[durability]`、`[part set index]`、`[grade]`、`[rarity]`、`[sub type]` | 从根作用域严格读取，嵌套段不能覆盖工厂字段；已有职业、部位、耐久回退、强化和武器子类消费者继续复用。 |
-| `[weight]`、`[price]`、`[value]`、`[repair price]`、`[finish point price]`、`[cool time]`、`[required skill]`、`[creation rate]`、`[cash]`、`[medal]`、`[expiration date]`、`[usable period]` | 按原 `899580` 校验整数；已有说明、重量和售价继续读取。未因此执行掉落、交易、修理、冷却或到期处理。 |
+| `[required skill]` | 根作用域单个有符号整数。缺省或 −1 无要求。其余编号保留到运行时目录，供[穿戴与物品说明](equipment-wear.md)查询。 |
+| `[weight]`、`[price]`、`[value]`、`[repair price]`、`[finish point price]`、`[cool time]`、`[creation rate]`、`[cash]`、`[medal]`、`[expiration date]`、`[usable period]` | 按原 `899580` 校验整数；已有说明、重量和售价继续读取。未因此执行掉落、交易、修理、冷却或到期处理。 |
 | `[attach type]`、`[move wav]` | 字符串校验；不将附着类型简化为交易布尔值。 |
 | `[HP MAX]`、`[MP MAX]`、四维，以及速度、恢复、负重、跳跃、僵直等已有角色属性 | 整数读取，复用品质和角色属性入口。速度千分值等单位不在解析时提前换算；重量不追加为角色体重。 |
 | `[equipment physical attack]`、`[equipment magical attack]`、`[equipment physical defense]`、`[equipment magical defense]` | 严格保存两个整数；`466FB0` 对应的既有实例基础值及品质抽取继续使用首项，不用第二项另造随机过程。 |
@@ -27,6 +34,7 @@
 | `[MP MAX rate]` | 原 `8D34B8 → 899E60(1, 0)`：单精度输入加 0.5，经 CRT 向零截断后还原为浮点，交给既有 MP 上限倍率。例如 1.25→1、1.5→2、−1.25→0。 |
 | `[room list move speed rate]` | 原 `8D7B76` 浮点读取；普通装备现在与装扮共用 `Bonuses.room_speed`，进入已有城镇速度入口。原消费者见 [装备与装扮](equipment.md)。 |
 | `[skill levelup]` | 根作用域读取带方括号职业名、技能编号、等级变化量和结束标签。共用 `SkillLevelAdjustment` 和已有 `4E2F70` 对应技能安装入口，处理本职业、公共职业、已学与等级上限。 |
+| `[elemental property]` | 与 ATK 共用原 `899A30` 枚举；只在武器承担部位及攻击启用 `[weapon damage apply]` 时追加有效元素，保留原 ATK 元素。 |
 
 `EquipmentParameters`、`ItemFields` 是项目 Rust 类型名，不声称已恢复原 C++ 类型名。字段树保存标签原拼写、行号、参数词法种类和实际闭合状态；结束标记以闭合状态表示。条件、整套、计件等子段独立保存，同名段和参数顺序保留。
 
@@ -50,8 +58,9 @@
 | 条件效果：`[if]`、`[then]`、`[cooltime]`、`[module]`、`[time]`、`[target]`、`[probability]`、`[stat]`、`[restore]` | `8D3360` 声明、当前实例及部分装扮效果读取。 | 装备事件、条件对象、模式、概率单位、共享冷却、持续状态、更新/释放、死亡/换装/过图恢复、命中/属性消费者、控制端和联机收发。 |
 | 光环：`[item aura]`、`[aura active]` | 参数及说明。 | 公共对象筛选、距离、队伍关系、叠加、离开范围撤销和联机结算；不作为本人永久加成。 |
 | 附魔、卡片：STK `[enchant]`、实例 enchant | 公共属性入口、徽章常驻能力。 | 附魔编号查表、实例绑定、穿脱重算、条件状态、服务端校验及持久化；持有卡片不获得角色属性。 |
-| 技能数据及职业精通：`[skill data up]`、`[required skill]`、`[skill]` | 已接入七项技能资料修正及查询时消费，保留部位、模式、来源和穿脱恢复。 | 条件状态中的修改、职业精通与装备类型关联及完整穿戴资格仍待补齐；加级不能替代这些机制。 |
-| 攻击特性：`[elemental property]`、`[elemental weapon]`、`[attack info]`、`[increase damage]`、`[increase critical damage]`、`[add absolute damage]`、`[add absolute defense]`、`[HP drain]`、`[MP drain]`、`[ignore defense]` | 已有伤害封送、属性强化及部分 ATK。 | 装备到攻击对象的属性安装/撤销、条件、命中/伤害优先级与叠加、吸取或追加伤害控制端结算，不能只改面板。 |
+| 穿戴资格涉及 `[required skill]`、`[usable job]`、`[minimum level]` 及实例增幅选项 | 已接入城镇普通穿入和换装、解封前拦截、命令 19 事务校验、技能及异界气息和增幅说明。见[原指令与覆盖范围](equipment-wear.md)。 | 特殊等级修正、控制指数、其他模式和净化操作仍待补齐。 |
+| 技能数据及职业精通涉及 `[skill data up]`、`[skill]` | 已接入七项技能资料修正及查询时消费，保留部位、模式、来源和穿脱恢复。 | 条件状态中的修改、职业精通与装备类型关联仍待补齐。 |
+| 攻击特性：`[elemental property]`、`[elemental weapon]`、`[attack info]`、`[increase damage]`、`[increase critical damage]`、`[add absolute damage]`、`[add absolute defense]`、`[HP drain]`、`[MP drain]`、`[ignore defense]` | 已有伤害封送、属性强化、部分 ATK；已完成本体攻击的 `[elemental property]` 及逐来源 `[stuck]` 安装。 | 条件赋予元素、独立对象继承、其余攻击特性安装/撤销、命中/伤害优先级与叠加、吸取或追加伤害控制端结算仍待补齐。 |
 | 被动对象、召唤、异常：`[passive object]`、`[summon monster]`、`[summon apc]`、`[active status control info]`、`[change status on change hp]` | 参数、粒子与受击消费者。 | 公共创建/所有权、生命周期、状态施加/更新/释放、攻击/命中和联机控制；粒子不能代替真实对象。 |
 | 武器及类型专用资料：`[int data]`、`[string data]`、`[custom animation]`、`[special ability]`、`[y move dash speed]`、`[push aside]`、`[lift up]` | CHR/LAY/ANI、默认武器与装扮展开动画。 | 各类型实际消费者、原资料布局、对象状态切换及恢复，不能统一套用其他类型的 int data。 |
 | 宠物及宠物装备：`[creature species]`、`[creature minimum level]`、各 `[creature ...]` | EQU 类型、CRE 注册、CreatureCommon 和说明。 | 创建/孵化/装备、等级/进化、饱食度/喂食、充能/MP、AI/动作/伤害、控制端和收发；部位 19～22 不进入角色直接属性。 |

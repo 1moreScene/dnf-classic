@@ -70,7 +70,11 @@ impl SceneAudio {
 
     /// 同一地图只移除一名队员时，停止该角色正在播放或等待中的两组脚步声。
     pub(crate) fn stop_actor_loops(&mut self, owner: u32) {
-        for group in [WALK_GROUP, RUN_GROUP] {
+        for group in [WALK_GROUP, RUN_GROUP].into_iter().chain(
+            dnf_game::character::active_status::ActiveStatus::ALL
+                .into_iter()
+                .filter_map(|s| s.sound_group().map(|(_, g)| g)),
+        ) {
             self.commands
                 .push(Command::Stop(Group::Object(owner, group)));
         }
@@ -98,6 +102,7 @@ impl SceneAudio {
                 ActionOutput::WalkingLoop(tag) => (tag, WALK_GROUP),
                 ActionOutput::RunningLoop(tag) => (tag, RUN_GROUP),
                 ActionOutput::SoundResource(tag) => (tag, -1),
+                ActionOutput::StatusLoop(tag, group) => (tag, group),
                 ActionOutput::GlobalSound(tag) => {
                     self.play(&tag);
                     continue;
@@ -118,7 +123,9 @@ impl SceneAudio {
             }
         }
         for (object, position, _, command) in actor.objects.outputs.drain(..) {
-            if let dnf_game::action::Command::Sound(tag) = command {
+            if matches!(command, dnf_game::action::Command::StopSound) {
+                self.commands.push(Command::Stop(Group::Object(object, -1)));
+            } else if let dnf_game::action::Command::Sound(tag) = command {
                 self.commands.push(Command::Play {
                     tag,
                     group: Group::Object(object, -1),

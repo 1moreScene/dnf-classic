@@ -254,7 +254,7 @@ class EquipmentSession(unittest.TestCase):
         self.assertEqual(p.receive(),(1,214,struct.pack("<BBHI",1,1,169,0)))
         filled=struct.pack("<HIHI",1,2050,1,2050)+bytes(18)
         self.assertEqual(p.receive()[2][-30:],filled)
-        self.assertEqual(p.receive()[2][:9],struct.pack("<BHHI",0,1,169,0xffffffff))
+        # 214 直接给出最后余量；只有装扮空间发 14，下一包应当已是移动应答。
         def move(a,b):
             """按背包、数量、穿戴、校验值顺序构造正文。"""
             p.send(19,struct.pack("<BHII",*a,1)+struct.pack("<BHII",*b,0))
@@ -454,9 +454,12 @@ class EquipmentSession(unittest.TestCase):
         p.close()
         events=[dict(type="wait_server"),dict(type="key",key="Enter"),dict(type="wait_server"),
                 dict(type="checkpoint",name="before"),dict(type="key",key="I")]
-        for name in ["inventory:kind:1","inventory:avatar-page:1","inventory:avatar-item:169",
-                     "inventory:avatar-item:0","jewel:socket:1","jewel:accept"]:
-            events.append(dict(type="click",control=name))
+        events.extend([dict(type="click", control="inventory:kind:1"),
+                       dict(type="key_state", key="ShiftLeft", down=True),
+                       *right_click(358, 285), dict(type="key_state", key="ShiftLeft", down=False),
+                       dict(type="pointer", x=358, y=285), dict(type="mouse", down=True),
+                       dict(type="pointer", x=196, y=292), dict(type="mouse", down=False),
+                       dict(type="click", control="jewel:accept")])
         events.extend([dict(type="wait_server"), dict(type="tick", milliseconds=800)])
         events.extend(right_click(358, 285))
         events.append(dict(type="checkpoint",name="worn"))

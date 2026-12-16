@@ -483,10 +483,16 @@ impl CharacterRuntime {
             if now.wrapping_sub(self.resources.state_started_ms)
                 >= self.damage.knockback_duration_ms
             {
+                // 4CC643 硬直结束时，仍眩晕则转入状态九。
+                let stunned = self.has_active_status(super::active_status::ActiveStatus::Stun);
                 self.queue.request(
-                    CharacterState::Standing,
+                    if stunned {
+                        CharacterState::Down
+                    } else {
+                        CharacterState::Standing
+                    },
                     Vec::new(),
-                    0,
+                    if stunned { 3 } else { 0 },
                     self.controlling,
                     false,
                 );
@@ -559,7 +565,15 @@ impl CharacterRuntime {
                     .request(CharacterState::Damage, arguments, 3, true, false);
             } else if phase == DamagePhase::Recovery && frame.is_some_and(|motion| motion.finished)
             {
-                // 原 4C9660 → 7A6B50 的存活、无异常状态分支先进入坐下动作，再完成起身。
+                // 4C9660 → 7A6B50 睡眠维持倒地，眩晕在落地动作结束后转入状态九。
+                if self.has_active_status(super::active_status::ActiveStatus::Sleep) {
+                    return Ok(());
+                }
+                if self.has_active_status(super::active_status::ActiveStatus::Stun) {
+                    self.queue
+                        .request(CharacterState::Down, Vec::new(), 3, true, false);
+                    return Ok(());
+                }
                 self.queue
                     .request(CharacterState::SittingMotion, Vec::new(), 0, true, false);
             }

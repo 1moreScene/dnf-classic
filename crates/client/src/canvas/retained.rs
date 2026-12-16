@@ -9,6 +9,7 @@ type Rect = [i32; 4];
 #[derive(Clone)]
 pub(super) enum Operation {
     Clear(u32),
+    Vignette([i32; 2], [i32; 2]),
     Rect(Rect, [u8; 4]),
     Tile(Sprite, Rect),
     Sprite {
@@ -34,6 +35,7 @@ impl PartialEq for Operation {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Clear(a), Self::Clear(b)) => a == b,
+            (Self::Vignette(a, ar), Self::Vignette(b, br)) => a == b && ar == br,
             (Self::Rect(a, ac), Self::Rect(b, bc)) => a == b && ac == bc,
             (Self::Tile(a, ar), Self::Tile(b, br)) => ar == br && same_sprite(a, b),
             (
@@ -82,7 +84,7 @@ impl Operation {
     /// 求保守覆盖范围；旋转与镜像使用原绘制器相同的四角变换。
     fn bounds(&self, screen: Rect) -> Rect {
         match self {
-            Self::Clear(_) => screen,
+            Self::Clear(_) | Self::Vignette(..) => screen,
             Self::Rect(rect, _) => *rect,
             Self::Tile(sprite, rect) => {
                 if sprite.canvas[0] > 0 && sprite.canvas[1] > 0 && !sprite.pixels.is_empty() {
@@ -203,6 +205,7 @@ impl Operation {
     fn opaque(&self, region: Rect) -> bool {
         match self {
             Self::Clear(_) => true,
+            Self::Vignette(..) => false,
             Self::Rect(_, color) => color[3] == 255,
             Self::Tile(sprite, _) => {
                 sprite.trim == [0; 2]
@@ -259,6 +262,7 @@ impl Operation {
         let start = canvas.profile_start();
         match self {
             Self::Clear(color) => canvas.clear(*color),
+            Self::Vignette(center, radii) => canvas.vignette(*center, *radii),
             Self::Rect([x, y, w, h], color) => canvas.rect(*x, *y, *w, *h, *color),
             Self::Tile(sprite, rect) => canvas.tile(sprite, *rect),
             Self::Sprite {
@@ -278,6 +282,7 @@ impl Operation {
         if start.is_some() {
             let name = match self {
                 Self::Clear(_) => "raster:clear".into(),
+                Self::Vignette(..) => "raster:vignette".into(),
                 Self::Rect(_, color) => format!("raster:rect:{color:?}"),
                 Self::Tile(sprite, _) => format!("raster:tile:{}x{}", sprite.width, sprite.height),
                 Self::Sprite {

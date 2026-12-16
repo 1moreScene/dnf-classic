@@ -95,7 +95,16 @@ class HitFeedbackTests(unittest.TestCase):
         self.assertEqual(len({(v['frame'],v['target']['frame'],tuple(v['target']['position']))for v in frozen}),1)
         self.assertTrue(all(v['paused']for v in frozen))
         self.assertEqual(frozen[0]['target']['state'],3)
-        self.assertEqual(frozen[0]['target']['recovery_duration_ms'],350)
+        # 默认装备 27900 的子类 2 取 CHR 第三行 [blow]、1.2。4C9960 读回已量化的倍率。
+        import ctypes
+        from test_hit_reaction import OriginalHitReaction
+        f32 = ctypes.c_float
+        scale = f32(int(100 * f32(1.2).value) * f32(0.01).value).value
+        original = OriginalHitReaction().knockback(
+            dict(kind=0, no_push=False, push_enabled=True, hit_scale=scale, recovery=600,
+                 recovery_multiplier=1, damage_motion_bonus=0, attacker_recovery_reduction=0),
+            dict(recovery_max=2000, delay_max_ms=500, delay_min_ms=0))
+        self.assertEqual(frozen[0]['target']['recovery_duration_ms'], original['duration_ms'])
         self.assertGreater(result['actor']['target']['position'][0],520)
         self.assertEqual(result['actor']['target']['state'],0)
 

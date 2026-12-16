@@ -1,0 +1,791 @@
+//! 房间对象引用和控制权。跨实例执行时用对象标识重新查找，绝不把 Vec 下标当成网络号。
+use super::*;
+use dnf_protocol::peer::StationaryObjectPacket;
+
+/// 6BA400 在收到自身移除时产生的 0x15。原对象已经销毁，后续验证不能再从活动表读取它。
+pub(super) struct RemovalChild {
+    master: Key,
+    parent: Option<Identity>,
+    network: Option<u16>,
+    position: [i32; 3],
+    right: bool,
+    definition: Arc<ObjectDefinition>,
+}
+impl RemovalChild {
+    /// 6BA2C3 取直接创建者，为空时退回到自身。6BA313 的创建参数固定为零。
+    fn from_removed(o: &PassiveObject) -> Option<Self> {
+        let factory::Class::GhoulSkullBomb(definition) = &o.definition.class else {
+            return None;
+        };
+        let (master, parent) = match o.master {
+            Some(key @ Key::Character(id)) => (key, Some(id)),
+            Some(key) if let Some(c) = o.scene.iter().find(|c| c.key == key && c.alive) => {
+                (key, c.network)
+            }
+            _ => (o.candidate().key, o.peer_id),
+        };
+        Some(Self {
+            master,
+            parent,
+            network: o.peer_id.map(|id| id[0]),
+            position: o.position(),
+            right: o.motion.right,
+            definition: definition.clone(),
+        })
+    }
+    /// 同一名角色可以同时有多个未落地的炸弹，按移除位置和方向区分。
+    fn accepts(&self, p: &StationaryObjectPacket<0>) -> bool {
+        self.parent == p.owner
+            && self.network == Some(p.identity[0])
+            && self.definition.index == u32::from(p.index)
+            && p.parameter == 0
+            && self.position.map(|v| v as i16) == p.position
+            && p.direction == self.right.into()
+    }
+}
+impl PassiveObject {
+    /// 只向存活、装有对应 ACT 的本地对象派发别的对象离场的事件。
+    fn observes_removal(&self) -> bool {
+        !self.dead
+            && !self.remote
+            && self
+                .definition
+                .action(self.action)
+                .and_then(|a| a.program.as_ref())
+                .is_some_and(Program::observes_removal)
+    }
+
+    /// AEF7E1..AEF913 的接触点取行为源当时的坐标，只有 X 随朝向翻转。
+    pub(super) fn append_hit(&mut self, target: Candidate, offset: [crate::action::Number; 3]) {
+        if self.remote && self.peer_id.is_none() {
+            return;
+        }
+        let Key::Character(id) = target.key else {
+            return;
+        };
+        let mut delta = offset.map(|n| n.draw(&mut self.random));
+        if !self.motion.right {
+            delta[0] = delta[0].wrapping_neg();
+        }
+        let pos = self.position();
+        let origin = std::array::from_fn(|i| pos[i].wrapping_add(delta[i]) as f32);
+        self.append_hits.push((
+            id,
+            crate::collision::CollisionBox {
+                origin,
+                size: [0.; 3],
+            },
+        ));
+    }
+    /// 消费当帧全部请求。目标离场或切换房间后不再重放。
+    pub fn take_append_hits(&mut self) -> Vec<(Identity, crate::collision::CollisionBox)> {
+        if self.remote {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.append_hits)
+    }
+    /// 回放 33 时只登记预期接触。13 必须匹配同一实例、目标和全部量化坐标，每次只认一次。
+    pub fn accept_append_hit(&mut self, p: &dnf_protocol::peer::HitPacket) -> bool {
+        if !self.remote
+            || self.dead
+            || !self.attack_enabled
+            || self.attack.is_none()
+            || self.peer_id != Some(p.attacker)
+        {
+            return false;
+        }
+        let Some(i) = self.append_hits.iter().position(|&(id, contact)| {
+            id == p.target
+                && crate::combat::hit_dispatch::quantize_hit_contact(contact)
+                    == (p.contact_x_bits, p.contact_remaining)
+        }) else {
+            return false;
+        };
+        self.append_hits.remove(i);
+        true
+    }
+    /// 目标即使是别的实例也只从源对象的随机序列取值。
+    pub(super) fn place(&mut self, target: Candidate, command: Command) -> Result<()> {
+        let me = self.candidate();
+        let (dest, cmd) = match command {
+            Command::Summon(s) => (
+                target,
+                Command::SpawnSummon(s.resolve(me, target, &mut self.random)?),
+            ),
+            Command::Teleport(t) => {
+                let dest = if t.move_me { me } else { target };
+                let (p, _) = t.resolve(me, target, &mut self.random, None);
+                (dest, Command::MoveTo(p))
+            }
+            _ => unreachable!(),
+        };
+        self.outputs.push((
+            self.id,
+            me.position,
+            me.right,
+            Command::Directed(dest, Box::new(cmd)),
+        ));
+        Ok(())
+    }
+    /// 4AC9B8 安装的基本动作和自定义动作使用不同的动作类别。
+    pub fn action_pair(&self) -> Result<[u16; 2]> {
+        Ok(match self.action {
+            ActionTarget::Stand => [0, 0],
+            ActionTarget::Custom(i) => [10, i.try_into()?],
+        })
+    }
+    /// 43ED20 返回 +528 中的直接父对象。父对象不再存在时不能退回到发起角色。
+    pub(super) fn master_position(&self, point: [i32; 3], alive: bool) -> ([i32; 3], bool) {
+        match self.master {
+            Some(key) if Some(key) != self.owner.map(Key::Character) => self
+                .scene
+                .iter()
+                .find(|o| o.key == key)
+                .map_or((point, false), |o| (o.position, o.alive)),
+            _ => (point, alive),
+        }
+    }
+    /// 读取 ACT 检查需要的实时数据，队伍优先取对象自己的覆盖值。
+    pub fn candidate(&self) -> Candidate {
+        let master = self.master;
+        Candidate {
+            key: Key::Passive(self.owner, self.id),
+            network: self.peer_id,
+            kind: Kind::Passive(self.definition.index),
+            team: self
+                .team
+                .or_else(|| self.scene.iter().find(|o| Some(o.key) == master)?.team),
+            position: self.position(),
+            right: self.motion.right,
+            level: self.level,
+            hp: self.hp,
+            max: self.definition.document.hp_max,
+            mp: None,
+            alive: !self.dead,
+            confused: false,
+            master,
+            ai_target: None,
+            attack: self.attack.as_ref().map(Into::into),
+            velocity: Some(self.motion.velocity),
+        }
+    }
+    /// AE5820 在触发成功事件前保存本次命中对象。
+    pub(crate) fn record_hit(&mut self, target: Identity) {
+        self.hit_target = Some(Key::Character(target));
+    }
+    /// AE5320 在进入触发器时保留攻击者，后续 LAST ATTACKER 和伤害条件共用这个来源。
+    pub fn damage_from(&mut self, source: Key, amount: i32, alive: bool, now: i32) -> Result<()> {
+        self.apply_damage(Some(source), amount, alive, now)
+    }
+    /// AFD450 可靠分支用 FFFF 代替触发器号。保留动作对，下一次回调前核对槽位。
+    pub(super) fn queue_behavior(&mut self, index: usize) -> Result<()> {
+        let Some(p) = self
+            .definition
+            .action(self.action)
+            .and_then(|a| a.program.as_ref())
+        else {
+            return Ok(());
+        };
+        if !p.has_behavior(index) {
+            return Ok(());
+        }
+        let action = self.action_pair()?;
+        if let Some(id) = self.peer_id {
+            self.messages.push(
+                BehaviorPacket {
+                    source: id,
+                    action,
+                    trigger: u16::MAX,
+                    behavior: index.try_into()?,
+                    targets: vec![id],
+                }
+                .message()?,
+            );
+        }
+        self.pending_behaviors.push((action, index));
+        Ok(())
+    }
+    /// 分批取出 SEND 请求，行为自引用时不会在一次推进中无限递归。
+    pub(super) fn flush_behaviors(&mut self, now: i32) -> Result<()> {
+        for (action, index) in std::mem::take(&mut self.pending_behaviors) {
+            if self.dead || self.action_pair()? != action {
+                continue;
+            }
+            let p = self
+                .definition
+                .action(self.action)
+                .and_then(|a| a.program.as_ref())
+                .context("missing ACT for sent behavior")?;
+            let s = crate::action::Subject {
+                frame: self
+                    .animation
+                    .as_ref()
+                    .and_then(|a| a.frame)
+                    .map_or(-1, |i| i as i32),
+                me: self.candidate(),
+                objects: &self.scene,
+                master: self.master,
+                hit: self.hit_target,
+                attacker: self.attacker,
+                removed: None,
+            };
+            let commands =
+                self.state
+                    .sent_behavior(p, index, &s, &mut self.vars, &mut self.random, now)?;
+            self.execute(commands, now)?;
+        }
+        Ok(())
+    }
+    /// 不让旧动作的行为号命中新动作的同号槽位。
+    fn replay(&mut self, p: &BehaviorPacket, now: i32) -> Result<()> {
+        ensure!(p.action == self.action_pair()?, "mismatched ACT action");
+        let me = self.candidate();
+        let subject = crate::action::Subject {
+            frame: self
+                .animation
+                .as_ref()
+                .and_then(|a| a.frame)
+                .map_or(-1, |i| i as i32),
+            me,
+            objects: &self.scene,
+            master: self.master,
+            hit: self.hit_target,
+            attacker: self.attacker,
+            removed: None,
+        };
+        let mut targets = vec![];
+        for &id in &p.targets {
+            let key = if Some(id) == self.peer_id {
+                me.key
+            } else {
+                self.scene
+                    .iter()
+                    .find(|o| o.network == Some(id))
+                    .context("unknown ACT target")?
+                    .key
+            };
+            ensure!(!targets.contains(&key), "duplicate ACT target");
+            targets.push(key);
+        }
+        let program = self
+            .definition
+            .action(self.action)
+            .and_then(|a| a.program.as_ref())
+            .context("missing ACT program")?;
+        let mut commands = if p.trigger == u16::MAX {
+            ensure!(targets == [me.key], "invalid sent ACT target");
+            self.state.sent_behavior(
+                program,
+                p.behavior.into(),
+                &subject,
+                &mut self.vars,
+                &mut self.random,
+                now,
+            )?
+        } else {
+            self.state.receive(
+                program,
+                p.trigger.into(),
+                p.behavior.into(),
+                &targets,
+                crate::action::BehaviorContext {
+                    subject: &subject,
+                    vars: &mut self.vars,
+                    random: &mut self.random,
+                    now,
+                },
+            )?
+        };
+        // 动作和销毁另有可靠的 05、17 消息，不在远端再次提交控制请求。
+        commands.retain(|c| !matches!(c, Command::Destroy | Command::SetAction(_)));
+        self.execute(commands, now)
+    }
+}
+
+impl ObjectWorld {
+    /// 4FA3A0 无 PTL 的对象从同一创建入口安装，控制端自动取号，对端沿用包内编号。
+    pub fn create_stationary(
+        &mut self,
+        definition: Arc<ObjectDefinition>,
+        position: [i32; 3],
+        right: bool,
+        level: i32,
+        now: i32,
+        (network, object_id): (u16, Option<u16>),
+    ) -> Result<u32> {
+        self.stationary(
+            ObjectSpawn {
+                definition,
+                level,
+                master: self.owner.map(Key::Character),
+            },
+            position,
+            right,
+            now,
+            network,
+            object_id,
+        )
+    }
+    /// 创建者与控制端分开保存，子对象跟随直接父对象。
+    pub(super) fn stationary(
+        &mut self,
+        spawn: ObjectSpawn,
+        position: [i32; 3],
+        right: bool,
+        now: i32,
+        network: u16,
+        object_id: Option<u16>,
+    ) -> Result<u32> {
+        let motion = crate::particle::Spawn {
+            object: 0,
+            at: now,
+            position: position.map(|n| n as f32),
+            rotation: [0.; 3],
+            rate: 1.,
+        };
+        self.spawn_registered(
+            spawn,
+            None,
+            ParticleMotion::new(motion, right),
+            false,
+            Some((network, object_id)),
+        )
+    }
+    /// 4FA3A0 以发出请求的对象为归属，网络号沿用其控制端。创建消息先于首帧行为。
+    pub(crate) fn send_child(
+        &mut self,
+        parent: Identity,
+        network: u16,
+        spawn: ObjectSpawn,
+        position: [i32; 3],
+        direction: dnf_protocol::peer::ObjectDirection,
+        now: i32,
+    ) -> Result<u32> {
+        ensure!(!self.remote, "remote child creation");
+        let index = spawn.definition.index.try_into()?;
+        let level = spawn.level;
+        let id = self.stationary(
+            spawn,
+            position,
+            direction.initial_right(),
+            now,
+            network,
+            None,
+        )?;
+        self.messages.push(
+            StationaryObjectPacket {
+                owner: Some(parent),
+                identity: [network, id as u16],
+                index,
+                parameter: level,
+                position: position.map(|v| v as i16),
+                direction,
+                data: [],
+            }
+            .message(),
+        );
+        Ok(id)
+    }
+    /// 6BA410..6BA41B 只在自身被移除时创建一次。先提交 0x17，再让 4FA3A0 发送子对象。
+    pub(super) fn create_removal_children(&mut self, now: i32) -> Result<()> {
+        if self.remote {
+            return Ok(());
+        }
+        let children: Vec<_> = self
+            .instances
+            .iter()
+            .filter(|o| o.dead)
+            .filter_map(RemovalChild::from_removed)
+            .collect();
+        if children.is_empty() {
+            return Ok(());
+        }
+        self.collect_outputs();
+        for c in children {
+            if let (Some(parent), Some(net)) = (c.parent, c.network) {
+                self.send_child(
+                    parent,
+                    net,
+                    ObjectSpawn {
+                        definition: c.definition,
+                        level: 0,
+                        master: Some(c.master),
+                    },
+                    c.position,
+                    c.right.into(),
+                    now,
+                )?;
+            } else {
+                self.create(c.definition, c.position.map(|v| v as f32), c.right, now)?;
+            }
+        }
+        Ok(())
+    }
+    /// 目标可以是角色。必须同时匹配已回放行为中的创建者、控制端、编号和等级。
+    fn expected_child(&self, p: &StationaryObjectPacket<0>) -> Option<usize> {
+        self.expected_children.iter().position(|(id, c)| {
+            Some(*id) == p.owner
+                && c.warning.is_none()
+                && c.particle.is_empty()
+                && c.controller.is_some_and(|who| who[0] == p.identity[0])
+                && c.level == p.parameter
+                && c.direction.is_none_or(|dir| dir == p.direction)
+                && (c.index == u32::from(p.index) || c.choices.contains(&u32::from(p.index)))
+        })
+    }
+
+    /// 角色作为 ACT 创建者时与装备对象共用 15，先按已登记行为分流。
+    pub fn awaits_child(&self, p: &StationaryObjectPacket<0>) -> bool {
+        self.remote
+            && (self.expected_child(p).is_some()
+                || self.expected_removals.iter().any(|c| c.accepts(p)))
+    }
+
+    /// 只接受已回放的 ACT 声明或同一片雪的单次递减创建；不凭外部编号直接加载任意 OBJ。
+    pub fn receive_child(
+        &mut self,
+        pvf: &Archive,
+        p: &StationaryObjectPacket<0>,
+        now: i32,
+    ) -> Result<bool> {
+        let parent = p.owner.context("missing child owner")?;
+        ensure!(self.remote && p.identity != parent, "invalid child owner");
+        if self.instances.iter().any(|o| o.peer_id == Some(p.identity)) {
+            return Ok(false);
+        }
+        ensure!(
+            p.identity[0] == parent[0] || self.awaits_child(p),
+            "invalid child owner"
+        );
+        let master = self
+            .instances
+            .iter()
+            .find(|o| o.peer_id == Some(parent))
+            .map(|o| o.candidate().key);
+        if let Some(i) = self.instances.iter().position(|o| {
+            o.peer_id == Some(parent)
+                && !o.snow_emitted
+                && matches!(o.definition.class, factory::Class::SnowFall)
+                && o.definition.index == u32::from(p.index)
+                && o.level > 0
+                && p.parameter == o.level - 1
+                && p.direction == o.motion.right.into()
+                && o.position()[..2] == p.position.map(i32::from)[..2]
+                && (5..400).contains(&p.position[2])
+        }) {
+            let def = self.instances[i].definition.clone();
+            self.stationary(
+                ObjectSpawn {
+                    definition: def,
+                    level: p.parameter,
+                    master,
+                },
+                p.position.map(i32::from),
+                p.direction.initial_right(),
+                now,
+                p.identity[0],
+                Some(p.identity[1]),
+            )?;
+            self.instances[i].snow_emitted = true;
+            return Ok(true);
+        }
+        if let Some(i) = self.instances.iter().position(|o| {
+            o.peer_id == Some(parent)
+                && !o.dead
+                && matches!(o.falling, Some(warning::Falling::ShootingStar(_)))
+                && o.definition.index + 1 == u32::from(p.index)
+                && p.parameter == o.impact_level()
+                && p.identity[0] == parent[0]
+                && p.direction == dnf_protocol::peer::ObjectDirection::Neutral
+                && p.position[2] == 0
+        }) {
+            let Some(warning::Falling::ShootingStar(def)) = &self.instances[i].falling else {
+                unreachable!()
+            };
+            self.stationary(
+                ObjectSpawn {
+                    definition: def.clone(),
+                    level: p.parameter,
+                    master,
+                },
+                p.position.map(i32::from),
+                p.direction.initial_right(),
+                now,
+                p.identity[0],
+                Some(p.identity[1]),
+            )?;
+            self.instances[i].impact_shake();
+            self.instances[i].falling = None;
+            return Ok(true);
+        }
+        if let Some(i) = self.expected_removals.iter().position(|c| c.accepts(p)) {
+            let c = &self.expected_removals[i];
+            self.stationary(
+                ObjectSpawn {
+                    definition: c.definition.clone(),
+                    level: 0,
+                    master: Some(c.master),
+                },
+                p.position.map(i32::from),
+                c.right,
+                now,
+                p.identity[0],
+                Some(p.identity[1]),
+            )?;
+            self.expected_removals.remove(i);
+            return Ok(true);
+        }
+        let Some(i) = self.expected_child(p) else {
+            return Ok(false);
+        };
+        let def = ObjectDefinition::load(pvf, p.index.into())?;
+        let pending = self.expected_children.remove(i);
+        let master = pending.1.master.or(master);
+        let result = self.stationary(
+            ObjectSpawn {
+                definition: def.into(),
+                level: p.parameter,
+                master,
+            },
+            p.position.map(i32::from),
+            p.direction.initial_right(),
+            now,
+            p.identity[0],
+            Some(p.identity[1]),
+        );
+        if let Err(error) = result {
+            self.expected_children.insert(i, pending);
+            return Err(error);
+        }
+        Ok(true)
+    }
+    /// 当前对象世界的本地编号和其他角色的相同编号属于不同实例。
+    pub(crate) fn local_key(&self, id: u32) -> Key {
+        Key::Passive(self.owner, id)
+    }
+    /// B00535 按具体实例读取已有额外动作的开关。不同来源的同号对象不能共用一份。
+    pub fn room_triggers<'a>(
+        worlds: impl Iterator<Item = &'a Self>,
+    ) -> Arc<crate::action::TriggerScene> {
+        let mut table = crate::action::TriggerScene::default();
+        for o in worlds.flat_map(|w| &w.instances).filter(|o| !o.dead) {
+            let key = Key::Passive(o.owner, o.id);
+            if !o.state.flags.custom.is_empty() {
+                table.custom.insert(key, o.state.flags.custom.clone());
+            }
+            if !o.state.saved.is_empty() {
+                table.saved.insert(key, o.state.saved.clone());
+            }
+        }
+        Arc::new(table)
+    }
+    /// 同一房间内的所有玩家共用这一轮开关快照，下一轮由场景重新采集。
+    pub fn install_trigger_scene(&mut self, flags: Arc<crate::action::TriggerScene>) {
+        self.shared_triggers = Some(flags);
+    }
+    /// 独立对象世界也能检查自己的其他对象，内部当前 ACT 的开关始终实时读取。
+    pub(super) fn trigger_scene(&self) -> Arc<crate::action::TriggerScene> {
+        self.shared_triggers
+            .clone()
+            .unwrap_or_else(|| Self::room_triggers(std::iter::once(self)))
+    }
+    /// 房间快照不复制自己管理的被动对象，更新和创建时再读取它们。
+    pub fn install_scene(&mut self, owner: Identity, remote: bool, scene: Arc<[Candidate]>) {
+        // 当前所有者的实例由回收循环通知。队员、召唤物和对端 OBJ 由相邻两次房间快照发现移除。
+        if !remote
+            && self.owner == Some(owner)
+            && self
+                .instances
+                .iter()
+                .any(|o| o.observes_removal() || !o.state.saved.is_empty())
+        {
+            let present: std::collections::HashSet<_> = scene.iter().map(|c| c.key).collect();
+            self.departures
+                .extend(self.scene.iter().copied().filter(|c| {
+                    !matches!(c.key, Key::Passive(id, _) if id == self.owner)
+                        && !present.contains(&c.key)
+                }));
+        }
+        self.shared_triggers = None;
+        self.owner = Some(owner);
+        self.remote = remote;
+        self.scene = scene;
+        for object in &mut self.instances {
+            object.owner = self.owner;
+            if object.master.is_none() {
+                object.master = Some(Key::Character(owner));
+            }
+            object.remote = remote;
+        }
+        let current = self.snapshot();
+        for object in &mut self.instances {
+            object.scene = current.clone();
+        }
+    }
+    /// AE6BFB 仅控制端处理移除。连锁销毁可能产生新的移除，每个实例仅派发一次。
+    pub(super) fn notify_removals(&mut self, now: i32) -> Result<()> {
+        let mut removed = std::mem::take(&mut self.departures);
+        if self.remote
+            || !self
+                .instances
+                .iter()
+                .any(|o| o.observes_removal() || !o.state.saved.is_empty())
+        {
+            return Ok(());
+        }
+        let mut notified = std::collections::HashSet::new();
+        loop {
+            removed.extend(
+                self.instances
+                    .iter()
+                    .filter(|o| o.dead && notified.insert(o.id))
+                    .map(PassiveObject::candidate),
+            );
+            if removed.is_empty() {
+                break;
+            }
+            let current = self.snapshot();
+            for target in removed.drain(..) {
+                for watcher in &mut self.instances {
+                    // 4FEAFD → 4A8720 删除所有引用离场对象的槽位，避免同号对象复用旧目标。
+                    watcher.state.saved.retain(|_, v| *v != target.key);
+                    if !watcher.observes_removal() {
+                        continue;
+                    }
+                    watcher.scene = current.clone();
+                    watcher.event_with_removal(Event::Destroy, now, Some(&target))?;
+                }
+            }
+            self.resolve_directed(now)?;
+        }
+        Ok(())
+    }
+
+    /// 本地对象即使没有网络编号也能参加 WHICH PASSIVE。
+    pub(super) fn snapshot(&self) -> Arc<[Candidate]> {
+        self.scene
+            .iter()
+            .copied()
+            .filter(|o| !matches!(o.key,Key::Passive(owner,_) if owner==self.owner))
+            .chain(
+                self.instances
+                    .iter()
+                    .filter(|o| !o.dead)
+                    .map(PassiveObject::candidate),
+            )
+            .collect()
+    }
+    /// 取出尚未发送的请求，包含已在本帧被回收的实例。
+    pub fn take_messages(&mut self) -> Vec<PeerMessage> {
+        for o in &mut self.instances {
+            self.messages.append(&mut o.messages);
+        }
+        std::mem::take(&mut self.messages)
+    }
+    /// 只查找这个发送席位已登记的受控实例。
+    fn received(&mut self, id: Identity) -> Result<&mut PassiveObject> {
+        ensure!(self.remote, "local object cannot receive peer command");
+        let scene = self.snapshot();
+        let object = self
+            .instances
+            .iter_mut()
+            .find(|o| o.peer_id == Some(id) && !o.dead)
+            .context("unknown peer object")?;
+        object.scene = scene;
+        Ok(object)
+    }
+    /// 946928 的行为接收入口。
+    pub fn receive_behavior(&mut self, p: &BehaviorPacket, now: i32) -> Result<()> {
+        self.received(p.source)?.replay(p, now)?;
+        self.resolve_directed(now)
+    }
+    /// 942C54 的被动对象状态不共用角色的状态编号。
+    pub fn receive_object_state(&mut self, p: &SetStatePacket, now: i32) -> Result<()> {
+        ensure!(
+            p.arguments.is_empty() && p.state != 1,
+            "unsupported object state arguments"
+        );
+        let o = self.received([p.network_id, p.object_id])?;
+        ensure!(
+            p.state == 0
+                || o.definition
+                    .action(ActionTarget::Custom(usize::from(
+                        p.state - FIRST_CUSTOM_STATE
+                    )))
+                    .is_some(),
+            "unknown object state"
+        );
+        o.receive_action_state(p.state, now)
+    }
+    /// 9459A1 对已经回收的实例不会再次创建销毁效果。
+    pub fn receive_destroy(&mut self, id: Identity) -> Result<()> {
+        ensure!(self.remote, "local object cannot receive peer command");
+        if let Some(o) = self
+            .instances
+            .iter_mut()
+            .find(|o| o.peer_id == Some(id) && !o.dead)
+        {
+            o.destroy()?;
+            if let Some(child) = RemovalChild::from_removed(o) {
+                self.expected_removals.push(child);
+            }
+        }
+        Ok(())
+    }
+    /// 只把被动对象有明确消费者的命令递交给目标实例。
+    pub fn apply_to_object(&mut self, key: Key, cmd: Command, now: i32) -> Result<()> {
+        if let Key::Passive(owner, id) = key
+            && self.owner == owner
+            && let Some(o) = self.instances.iter_mut().find(|o| !o.dead && o.id == id)
+        {
+            match cmd {
+                Command::Trigger(slot, enabled) => o.state.change_trigger(slot, enabled),
+                // AEE016 的异常状态需要活动对象，普通被动对象没有该接口。
+                Command::ActiveStatus(_) => {}
+                Command::Assign(..)
+                | Command::SelectCustom(_)
+                | Command::RandomCustom(_)
+                | Command::ChangeAttack(_) => {
+                    anyhow::bail!("unsupported cross-object ACT command {cmd:?}")
+                }
+                _ => o.execute(vec![cmd], now)?,
+            }
+        }
+        Ok(())
+    }
+    /// 先收齐本批目标再修改实例集合，销毁产生的新事件继续按原顺序消费。
+    pub(crate) fn resolve_directed(&mut self, now: i32) -> Result<()> {
+        loop {
+            let mut pending = Vec::new();
+            for o in &mut self.instances {
+                for (id, pos, right, cmd) in std::mem::take(&mut o.outputs) {
+                    if self.remote && matches!(&cmd,Command::Create(c) if c.parent.is_some()) {
+                        if let Command::Create(c) = cmd {
+                            self.expected_children.push((c.parent.unwrap(), c));
+                        }
+                    } else if let Command::Directed(target, c) = cmd {
+                        let mut origin = o.candidate();
+                        origin.position = pos;
+                        origin.right = right;
+                        pending.push((origin, target, *c))
+                    } else {
+                        self.outputs.push((id, pos, right, cmd));
+                    }
+                }
+            }
+            if pending.is_empty() {
+                break;
+            }
+            for (source, target, cmd) in pending {
+                if !matches!(cmd, Command::SpawnSummon(_))
+                    && matches!(target.key,Key::Passive(owner,_) if owner==self.owner)
+                {
+                    self.apply_to_object(target.key, cmd, now)?;
+                } else {
+                    self.directed.push((source, target, cmd));
+                }
+            }
+        }
+        Ok(())
+    }
+}

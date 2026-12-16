@@ -29,6 +29,7 @@ pub struct RuntimeAttributes {
 #[derive(Clone, Debug)]
 pub enum ActionOutput {
     SoundResource(String),
+    StatusLoop(String, i32),
     GlobalSound(String),
     StopSoundGroup(i32),
     WalkingLoop(String),
@@ -52,8 +53,10 @@ pub struct CharacterSounds {
 
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
+    pub statuses: super::active_status::ActiveStatuses,
     pub(super) end_of_casting: Option<crate::passive_object::EffectClip>,
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
+    pub equipment_attacks: Vec<super::equipment_attack::EquipmentAttackAbility>,
     pub death_sound: String,
     pub sounds: CharacterSounds,
     // 4E3E70 的初始武器从 CHR [weapon wav] 按顺序取值。
@@ -78,6 +81,17 @@ pub struct CharacterResources {
     pub dash_attack_deceleration_frame: i32,
 }
 impl CharacterResources {
+    /// 原 4DECC0 → 4BEBD0 的公共安装：复制来源、清空历史、补 CHR 缺省并依部位追加装备。
+    pub fn install_attack(&mut self, attack: Option<&AttackInfo>) {
+        self.motions.install_attack(attack);
+        if let Some(info) = self.character_hit_info {
+            info.install(&mut self.motions.attack);
+        }
+        for ability in &self.equipment_attacks {
+            ability.install(&mut self.motions.attack);
+        }
+    }
+
     /// 从所属职业 CHR 建立真实主体池，攻击资料仍按本表下标分别缓存。
     pub fn load(
         archive: &Archive,
@@ -90,8 +104,10 @@ impl CharacterResources {
         let motions = CharacterMotionPlayer::load(archive, path, now_ms)?;
         let body_handles = motions.body_motions().map(|(key, _)| key).collect();
         let mut result = Self {
+            statuses: super::active_status::ActiveStatuses::load(archive)?,
             end_of_casting: None,
             character_hit_info: None,
+            equipment_attacks: Vec::new(),
             death_sound: String::new(),
             sounds: CharacterSounds::default(),
             weapon_wav: Vec::new(),
@@ -127,7 +143,7 @@ impl CharacterResources {
         Ok(result)
     }
     /// 对象播放入口 4A5F60 过滤空标签。保留各次调用顺序和相同名称的独立请求。
-    pub(crate) fn play(&mut self, tag: &str) {
+    pub fn play(&mut self, tag: &str) {
         if !tag.is_empty() {
             self.outputs
                 .push(ActionOutput::SoundResource(tag.to_owned()));
@@ -221,9 +237,9 @@ impl MovementEnvironment for CharacterResources {
     }
 }
 impl ActionEntryEnvironment for CharacterResources {
-    /// 基础活动角色尚无异常状态容器时不虚构异常；后续由所有者接入统一异常状态消费者。
-    fn has_status(&mut self, _status: i32) -> bool {
-        false
+    /// 4BAA60 的公共状态门与命中、移动、绘制读取同一个活动对象。
+    fn has_status(&mut self, status: i32) -> bool {
+        super::active_status::ActiveStatus::from_id(status).is_ok_and(|k| self.statuses.has(k))
     }
     /// 声音输出由客户端统一设备消费者处理。
     fn stop_sound_group(&mut self, group: i32) {
@@ -290,10 +306,7 @@ impl ActionEntryEnvironment for CharacterResources {
                     .context("invalid attack info handle")
             })
             .transpose()?;
-        self.motions.install_attack(attack.as_ref());
-        if let Some(info) = self.character_hit_info {
-            info.install(&mut self.motions.attack);
-        }
+        self.install_attack(attack.as_ref());
         Ok(())
     }
     /// 属性所有者提供已经求值的逐轴修正。

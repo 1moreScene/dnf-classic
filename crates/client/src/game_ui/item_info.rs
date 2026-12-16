@@ -1,5 +1,6 @@
 //! 4839E0 的格子命中与 42、119 号无焦点说明窗。格子不依赖图标控件存在。
 mod content;
+pub(super) use content::rarity;
 mod drag;
 mod icon;
 use super::{
@@ -27,6 +28,8 @@ struct Viewer {
     job: u8,
     level: u8,
     equipped: Vec<WornItem>,
+    /// 9CC109 只比较生效等级是否大于零。无角色技能资料的离屏预览保留中性颜色。
+    positive_skills: Option<Vec<i32>>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -47,6 +50,8 @@ pub(crate) struct ItemLayer {
 #[derive(Debug)]
 struct Slot {
     equip_slot: Option<u16>,
+    jewel_mask: u16,
+    socket: Option<super::emblem::SocketDisplay>,
     owner: usize,
     offset: [i32; 2],
     hit: ItemHover,
@@ -56,6 +61,8 @@ struct Slot {
 pub struct ItemHover {
     #[serde(skip)]
     pub(crate) after: usize,
+    #[serde(skip)]
+    pending: bool,
     pub(crate) position: [i32; 2],
     context: u8,
     space: u8,
@@ -118,6 +125,7 @@ impl ItemLayer {
         self.window = Some(ui.item_info.clone());
         self.viewer = Viewer {
             job: character.job,
+            positive_skills: None,
             level: status
                 .map(|p| p.attributes.level as u8)
                 .or_else(|| ui.data.progress.as_ref().map(|p| p.level))
@@ -135,6 +143,19 @@ impl ItemLayer {
                 })
                 .collect(),
         };
+    }
+
+    /// 绑定本帧技能实例，包含未放在快捷栏的被动技能；技能变动使悬停缓存失效。
+    pub(super) fn bind_skills(&mut self, skills: &dnf_game::skill::SkillCollection) {
+        if self.window.is_some() {
+            self.viewer.positive_skills = Some(
+                skills
+                    .skills
+                    .iter()
+                    .filter_map(|(&id, skill)| (skill.levels().level > 0).then_some(id))
+                    .collect(),
+            );
+        }
     }
 }
 
@@ -174,10 +195,13 @@ impl Scene {
         let offset = [position[0] - x, position[1] - y];
         self.items.slots.push(Slot {
             equip_slot: None,
+            jewel_mask: 0,
+            socket: None,
             owner: owner.0,
             offset,
             hit: ItemHover {
                 after: self.states.len() - 1,
+                pending: false,
                 position,
                 context,
                 space,
@@ -186,6 +210,27 @@ impl Scene {
             },
         });
         offset
+    }
+
+    /// A2A740 的说明上下文是 23，临时容器 10 不属于角色正式背包。
+    pub(super) fn emblem_slot(
+        &mut self,
+        owner: ControlId,
+        position: [i32; 2],
+        display: super::emblem::SocketDisplay,
+        item: Option<&Item>,
+    ) {
+        self.item_slot(
+            owner,
+            position,
+            23,
+            super::emblem::TEMP_SPACE,
+            display.index.into(),
+            item,
+        );
+        let slot = self.items.slots.last_mut().unwrap();
+        slot.hit.pending = display.pending;
+        slot.socket = Some(display);
     }
 
     /// 按最终窗口顺序进行半开矩形命中，保留两像素格间空隙。
@@ -200,10 +245,11 @@ impl Scene {
         self.items.slots.iter().rev().find_map(|s| {
             let state = &self.states[s.owner];
             let [x, y] = s.position(self);
+            let pad = if s.hit.context == 23 { 2 } else { 0 };
             if s.owner < self.modal_start
                 || !state.alive
                 || !state.visible
-                || !crate::input::contains([x, y, SIZE, SIZE], p)
+                || !crate::input::contains([x - pad, y - pad, SIZE + 2 * pad, SIZE + 2 * pad], p)
                 || !self.window_allows_hover(s.owner, p)
             {
                 return None;
@@ -234,8 +280,8 @@ impl Scene {
         let item = hit.item.as_ref().context("missing hovered item")?;
         let viewer = &self.items.viewer;
         if w.current.as_ref().is_none_or(|(old, _, _)| {
-            (old.context, old.space, old.slot, &old.item)
-                != (hit.context, hit.space, hit.slot, &hit.item)
+            (old.context, old.space, old.slot, &old.item, old.pending)
+                != (hit.context, hit.space, hit.slot, &hit.item, hit.pending)
         }) {
             w.current = None;
             w.detailed = false;
@@ -323,6 +369,7 @@ fn render_item_info_frame(
     let viewer = viewer.map_or_else(Viewer::default, |(character, equipped)| Viewer {
         job: character.job,
         level: character.level,
+        positive_skills: None,
         equipped: equipped
             .iter()
             .map(|i| WornItem {
@@ -334,6 +381,7 @@ fn render_item_info_frame(
     });
     let hit = ItemHover {
         after: 0,
+        pending: false,
         position: [0; 2],
         context: 1,
         space,
@@ -392,6 +440,7 @@ mod tests {
                 slot: 9,
                 item: Some(item.clone()),
                 after: 0,
+                pending: false,
                 position: [334, 206],
             };
             for detailed in [false, true] {

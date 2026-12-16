@@ -51,6 +51,30 @@ pub struct AvatarRules {
     pub jewels: BTreeMap<u32, Jewel>,
 }
 
+/// 实例孔位保留原下标，零颜色的记录不参与显示，发送 214 时不能压缩孔号。
+#[derive(Debug, Clone, Copy)]
+pub struct AvatarSocket {
+    pub index: u8,
+    pub mask: u16,
+    pub jewel: u32,
+}
+
+/// 读取五个 u16 孔色和 u32 徽章编号。无正文与五个未开孔都不产生可镶嵌位置。
+pub fn avatar_sockets(bytes: &[u8]) -> Result<impl Iterator<Item = AvatarSocket> + '_> {
+    ensure!(
+        bytes.is_empty() || bytes.len() == 30,
+        "invalid avatar sockets length"
+    );
+    Ok(bytes
+        .chunks_exact(6)
+        .enumerate()
+        .map(|(index, cell)| AvatarSocket {
+            index: index as u8,
+            mask: u16::from_le_bytes([cell[0], cell[1]]),
+            jewel: u32::from_le_bytes([cell[2], cell[3], cell[4], cell[5]]),
+        }))
+}
+
 /// 8CFD74 顺序匹配 A/B/C/D/S，组合色徽章按位合并。
 pub fn socket_type(name: &str) -> Result<u16> {
     let bit = [
@@ -294,15 +318,13 @@ impl AvatarRules {
         if bytes.is_empty() {
             return Ok(Vec::new());
         }
-        ensure!(bytes.len() == 30, "invalid avatar sockets length");
         let mut plan = [0; 5];
         let mut result = Vec::new();
-        for (mask, cell) in plan.iter_mut().zip(bytes.chunks_exact(6)) {
-            *mask = u16::from_le_bytes(cell[..2].try_into()?);
-            let id = u32::from_le_bytes(cell[2..].try_into()?);
-            if id != 0 {
-                let jewel = self.jewels.get(&id).context("unregistered jewel")?;
-                ensure!(*mask & jewel.mask != 0, "incompatible jewel");
+        for cell in avatar_sockets(bytes)? {
+            plan[usize::from(cell.index)] = cell.mask;
+            if cell.jewel != 0 {
+                let jewel = self.jewels.get(&cell.jewel).context("unregistered jewel")?;
+                ensure!(cell.mask & jewel.mask != 0, "incompatible jewel");
                 result.push(jewel);
             }
         }

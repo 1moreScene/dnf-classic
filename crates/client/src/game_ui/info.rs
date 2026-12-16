@@ -1,4 +1,4 @@
-//! 33、42、119 号说明窗共用的字体、分行、边框和定位。
+//! 33、42、119、128 号说明窗共用的字体、分行、边框和定位。
 use super::quickslot::SIZE;
 use crate::{assets::Assets, canvas::Canvas, font::Font};
 use anyhow::Result;
@@ -76,6 +76,18 @@ impl InfoPage {
         font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<()> {
+        self.draw_page(assets, font, canvas, WIDTH, true)
+    }
+
+    /// 9902CE 共用类型一边框，正文的列宽和分隔线由实际窗口确定。
+    fn draw_page(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+        width: i32,
+        separator: bool,
+    ) -> Result<()> {
         let [x, y, w, h] = self.rect;
         for (r, (top, height)) in [
             (y, BORDER),
@@ -99,19 +111,21 @@ impl InfoPage {
                 );
             }
         }
-        canvas.tile(
-            &assets.sprite("interface/popup.img", 0x90)?,
-            [x + BORDER, y + BORDER + 2 * ROW, w - 2 * BORDER, 1],
-        );
+        if separator {
+            canvas.tile(
+                &assets.sprite("interface/popup.img", 0x90)?,
+                [x + BORDER, y + BORDER + 2 * ROW, w - 2 * BORDER, 1],
+            );
+        }
         for entry in &self.entries {
             font.draw(
                 canvas,
                 &entry.text,
-                x + 7 + (entry.row / 36) * (WIDTH + 2 * BORDER),
+                x + 7 + (entry.row / 36) * (width + 2 * BORDER),
                 y + 7 + ROW * (entry.row % 36 + if entry.row >= 36 { 3 } else { 0 }),
                 TextStyle {
                     string_id: 0,
-                    width: WIDTH as u16,
+                    width: width as u16,
                     alignment: entry.alignment,
                     bold: false,
                     outline: true,
@@ -123,6 +137,22 @@ impl InfoPage {
         }
         Ok(())
     }
+}
+
+/// CNRDActiveStatusPopupWindow 的 9E8BC3 分配十列一行，9E84F0 从左上各七像素开始绘制。
+pub(crate) fn draw_active_status_popup(
+    assets: &mut Assets,
+    font: &mut Font,
+    canvas: &mut Canvas,
+    [x, y]: [i32; 2],
+    text: &str,
+) -> Result<[i32; 4]> {
+    let mut page = InfoPage::default();
+    page.line(text, u32::MAX);
+    let width = 10 * 12;
+    page.rect = [x + 10, y - 10, width + 2 * BORDER, ROW + 2 * BORDER];
+    page.draw_page(assets, font, canvas, width, false)?;
+    Ok(page.rect)
 }
 
 /// 44A260 先决定要显示的小数位数，实际格式化仍使用原数值。

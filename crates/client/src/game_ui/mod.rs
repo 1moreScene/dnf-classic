@@ -1,11 +1,15 @@
 //! 游戏内窗口公共生命周期、原类型目录和 HUD；业务数据来自原生会话通知。
 mod balloon;
 pub(crate) use balloon::MessageBalloon;
+mod active_status;
 mod avatar_inventory;
 mod catalog;
 mod chatting;
+pub(crate) mod emblem;
 mod hud;
+pub(crate) use active_status::{ActiveStatusHud, BlindMask};
 mod info;
+pub(crate) use info::draw_active_status_popup;
 mod inventory_move;
 pub(crate) mod item_info;
 mod item_inventory;
@@ -73,8 +77,10 @@ impl GameUi {
         crate::cursor::CNRDCursor::mount(assets)?;
         assets.mount("appearance-resources.json")?;
         assets.mount("game-ui-resources.json")?;
+        assets.mount("emblem-window-resources.json")?;
         assets.mount("item-info-resources.json")?;
         assets.mount("item-icon-resources.json")?;
+        assets.mount("item-count-resources.json")?;
         assets.mount("game-ui-profile-resources.json")?;
         assets.mount("skill-quickslot-resources.json")
     }
@@ -120,7 +126,7 @@ impl GameUi {
                 WindowKind::Resident(1 | 2) => {
                     self.scroll_inventory_window(scene, assets, font, window, character)?
                 }
-                WindowKind::Popup(157) => self.jewel_window(scene, assets, font, window)?,
+                WindowKind::Popup(157 | 158) => self.emblem_window(scene, assets, font, window)?,
                 WindowKind::Popup(27) => self.personal.build(
                     scene,
                     assets,
@@ -158,6 +164,13 @@ impl GameUi {
             }
             return Ok(true);
         }
+        if self.inventory.inlay.is_some() && key == "Escape" {
+            self.close_emblem()?;
+            return Ok(true);
+        }
+        if self.manager.find(WindowKind::Popup(158)).is_some() {
+            return Ok(true);
+        }
         let kind = match key {
             "i" | "I" | "KeyI" => self.inventory_kind(),
             "m" | "M" | "KeyM" => WindowKind::Popup(27),
@@ -172,6 +185,9 @@ impl GameUi {
             _ => return Ok(false),
         };
         if let Some(handle) = self.manager.find(kind) {
+            if kind == WindowKind::Resident(1) {
+                self.close_emblem()?;
+            }
             self.manager.close(handle)?;
         } else {
             let position = match kind {
@@ -197,10 +213,17 @@ impl GameUi {
         let mut changed = false;
         for event in events {
             changed |= self.chatting.event(event)?;
+            changed |= self.inventory.inlay.is_some()
+                && matches!(
+                    event.kind,
+                    EventKind::ItemDropped { .. } | EventKind::EmblemRemoved(_)
+                );
             let kind = if event.name.starts_with("game-window:inventory:")
                 || event.name.starts_with("inventory:")
             {
                 Some(self.inventory_kind())
+            } else if event.name.starts_with("jewel:confirm:") {
+                Some(WindowKind::Popup(158))
             } else if event.name.starts_with("jewel:")
                 || event.name.starts_with("game-window:jewel:")
             {
@@ -278,7 +301,7 @@ impl GameUi {
                 continue;
             }
             if event.name == "game-window:inventory:close" {
-                self.inventory.jewel = None;
+                self.close_emblem()?;
                 if let Some(handle) = kind.and_then(|k| self.manager.find(k)) {
                     self.manager.close(handle)?;
                     changed = true;
@@ -299,7 +322,7 @@ impl GameUi {
                     && let Some(position) = position
                 {
                     self.manager.open(next, position)?;
-                    self.inventory.jewel = None;
+                    self.close_emblem()?;
                     changed = true;
                 }
             } else if let Some(value) = event.name.strip_prefix("inventory:creature-page:") {
@@ -307,13 +330,8 @@ impl GameUi {
                 changed = true;
             } else if let Some(value) = event.name.strip_prefix("inventory:avatar-page:") {
                 self.inventory.avatar_page = value.parse()?;
-                self.inventory.jewel = None;
                 changed = true;
-            } else if (event.name.starts_with("inventory:avatar-item:")
-                && (self.inventory.avatar_page == 1 || self.inventory.jewel.is_some()))
-                || event.name.starts_with("jewel:")
-                || event.name == "game-window:jewel:close"
-            {
+            } else if event.name.starts_with("jewel:") || event.name == "game-window:jewel:close" {
                 changed = true;
             } else if let Some(value) = event.name.strip_prefix("inventory:page:") {
                 self.inventory.select(value.parse()?)?;

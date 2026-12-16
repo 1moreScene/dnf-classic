@@ -245,7 +245,24 @@ impl<'a> Reader<'a> {
     }
 
     /// 读取整个参数列表，保持原顺序与重复参数。
-    fn parameters(&mut self, scope: Scope) -> Result<Vec<Parameter>> {
+    fn parameters(&mut self, scope: Scope, strict: bool) -> Result<Vec<Parameter>> {
+        if !strict && !matches!(scope, Scope::Global) {
+            // ADB748、ADBEBA 的有符号计数小于等于零时不进入循环。
+            let count = self.short()?;
+            let mut result = Vec::new();
+            for _ in 0..count {
+                if matches!(scope, Scope::Box) {
+                    // ADB760..ADB924 只对 14、15 读取六个整数，其余编号已消耗两个字节。
+                    let at = self.at;
+                    if !matches!(self.short()?, 14 | 15) {
+                        continue;
+                    }
+                    self.at = at;
+                }
+                result.push(self.parameter(scope)?);
+            }
+            return Ok(result);
+        }
         let count = self.count(2)?;
         (0..count).map(|_| self.parameter(scope)).collect()
     }
@@ -266,16 +283,27 @@ enum Scope {
 impl Animation {
     /// 按归档正文区分两种 ANI，任一路径报错都不回退到另一种布局。
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        Self::read(bytes, true)
+    }
+
+    /// ADE11D 调用的播放读取器在 ADC154 的最后一帧结束，不要求恰好到达文件尾。
+    /// 逐项检查载荷长度、帧参数和路径索引。归档校验与重编码必须使用严格解析。
+    pub fn parse_for_playback(bytes: &[u8]) -> Result<Self> {
+        Self::read(bytes, false)
+    }
+
+    /// 文本 ANI 沿用完整文法。只有二进制播放路径允许最后一帧后留有未读字节。
+    fn read(bytes: &[u8], strict: bool) -> Result<Self> {
         match decode_content(bytes) {
-            Content::Binary => Self::parse_binary(bytes),
+            Content::Binary => Self::parse_binary(bytes, strict),
             Content::Text { text, encoding } => text::parse(&text, encoding),
             Content::Empty => bail!("empty ANI"),
             Content::UndecodableText => bail!("ANI text cannot be decoded without replacement"),
         }
     }
 
-    /// 读取二进制 ANI，截断、未知编号及尾部数据均返回错误。
-    fn parse_binary(bytes: &[u8]) -> Result<Self> {
+    /// 所有模式下拒绝截断和未知帧参数。默认入口另查尾部，保证逐字节往返。
+    fn parse_binary(bytes: &[u8], strict: bool) -> Result<Self> {
         let mut reader = Reader { bytes, at: 0 };
         let frame_count = reader.count(14)?;
         let path_count = reader.count(4)?;
@@ -286,11 +314,11 @@ impl Animation {
         let image_paths = (0..path_count)
             .map(|_| reader.string(StringKind::ImagePath))
             .collect::<Result<Vec<_>>>()?;
-        let global_parameters = reader.parameters(Scope::Global)?;
+        let global_parameters = reader.parameters(Scope::Global, strict)?;
         let mut frames = Vec::with_capacity(frame_count);
         for _ in 0..frame_count {
             let offset = reader.at;
-            let boxes = reader.parameters(Scope::Box)?;
+            let boxes = reader.parameters(Scope::Box, strict)?;
             let image_path_index = reader.short()?;
             let image_frame = if image_path_index == -1 {
                 None
@@ -303,7 +331,7 @@ impl Animation {
                 Some(i32::from(reader.short()?))
             };
             let image_position = [reader.int()?, reader.int()?];
-            let parameters = reader.parameters(Scope::Frame)?;
+            let parameters = reader.parameters(Scope::Frame, strict)?;
             frames.push(Frame {
                 offset,
                 boxes,
@@ -314,7 +342,7 @@ impl Animation {
             });
         }
         ensure!(
-            reader.at == bytes.len(),
+            !strict || reader.at == bytes.len(),
             "ANI trailing {} bytes at {:#x}",
             bytes.len() - reader.at,
             reader.at
@@ -360,7 +388,8 @@ impl Animation {
             put_parameters(&mut bytes, &frame.parameters)?;
         }
         // 同一套严格结构校验也约束程序调用者手工构造的模型。
-        Self::parse_binary(&bytes).context("re-encoded ANI does not match supported structure")?;
+        Self::parse_binary(&bytes, true)
+            .context("re-encoded ANI does not match supported structure")?;
         Ok(bytes)
     }
 }

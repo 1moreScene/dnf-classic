@@ -24,6 +24,11 @@ impl Default for AttributeValue {
     }
 }
 impl AttributeValue {
+    /// 原 BD3B00 与装备整数安装保留 i32 回绕，直到最终 getter 才转换为单精度。
+    pub fn add_base(&mut self, value: i32) {
+        self.base = self.base.wrapping_add(value);
+    }
+
     /// 对应原整数属性 getter；乘法不提前写回 f32。
     pub fn integer(self) -> i32 {
         truncate_i32(f64::from(self.base as f32) * f64::from(self.multiplier))
@@ -37,6 +42,8 @@ pub struct CharacterAttributes {
     pub level: i8,
     pub grow_type: u8,
     values: BTreeMap<String, AttributeValue>,
+    #[serde(skip)]
+    pub(super) status_modifiers: super::active_status::StatusModifiers,
     pub jump_speed: i32,
     pub weapon_attack: [AttributeValue; 2],
     pub equipment_defense: [AttributeValue; 2],
@@ -48,13 +55,22 @@ pub struct CharacterAttributes {
     pub hit_rate: f32,
     /// +338 与 +340 分开，前者进入 STUCK 分派，后者是面板命中率。
     pub stuck_on_attack: f32,
-    /// 463902 在攻击资料 +108 上累加装备的 [stuck]。
+    /// 装备 [stuck] 的面板汇总；实际 ATK +108 由装备来源在安装时逐条追加。
     pub equipment_stuck: f32,
     pub elemental_damage: [AttributeValue; 4],
     pub hit_stun: AttributeValue,
     pub exorcism: i32,
 }
 impl CharacterAttributes {
+    /// 公共整数能力追加使用同一回绕加法，不经过浮点暂存或读回面板。
+    pub fn add_base(&mut self, tag: &str, value: i32) -> Result<()> {
+        self.values
+            .get_mut(&tag.to_ascii_lowercase())
+            .with_context(|| format!("unknown character attribute: {tag}"))?
+            .add_base(value);
+        Ok(())
+    }
+
     /// 读取指定职业的真实 CHR；不按职业名构造属性或套用成长值。
     pub fn load_initial(archive: &Archive, path: &str) -> Result<Self> {
         Self::from_initial(&Document::parse(&archive.read(path)?)?)
@@ -111,6 +127,7 @@ impl CharacterAttributes {
             .collect();
         Ok(Self {
             declarations,
+            status_modifiers: Default::default(),
             level,
             grow_type,
             values,
@@ -133,10 +150,13 @@ impl CharacterAttributes {
     }
     /// 按真实标签读取属性；未知属性不能静默退化成零。
     pub fn get(&self, tag: &str) -> Result<AttributeValue> {
-        self.values
-            .get(&tag.to_ascii_lowercase())
+        let key = tag.to_ascii_lowercase();
+        let value = self
+            .values
+            .get(&key)
             .copied()
-            .with_context(|| format!("unknown character attribute: {tag}"))
+            .with_context(|| format!("unknown character attribute: {tag}"))?;
+        Ok(self.status_modifiers.apply(&key, value))
     }
     /// 动作、HP、MP 等消费者共用同一个整数 getter。
     pub fn integer(&self, tag: &str) -> Result<i32> {
@@ -246,7 +266,11 @@ impl CharacterAttributes {
     }
     /// 45BD25..45C1B7 读取原倍率，按单精度常量换算，每条来源相加后写回单精度。
     pub(crate) fn add_multiplier(&mut self, tag: &str, amount: f32, unit: f32) -> Result<()> {
-        let current = self.get(tag)?.multiplier;
+        let current = self
+            .values
+            .get(&tag.to_ascii_lowercase())
+            .context("missing base attribute")?
+            .multiplier;
         self.set_multiplier(
             tag,
             (f64::from(current) + f64::from(amount) * f64::from(unit)) as f32,
@@ -267,6 +291,7 @@ impl CharacterAttributes {
     /// 原 7A3330 重置属性存储：基值零、倍率一，移动/攻击/施放速度基值一千。
     /// 保留脚本声明和独立的跳跃速度；此操作不修改当前 HP 或死亡标记。
     pub fn reset_values(&mut self) {
+        self.status_modifiers = Default::default();
         self.weapon_attack = Default::default();
         self.equipment_defense = Default::default();
         self.armor_ignore_attack = [0; 2];

@@ -5,11 +5,15 @@ use crate::{
     scene::Scene,
 };
 use anyhow::{Context, Result};
-use dnf_pvf::{equipment::ItemFields, ui::parameters::SpriteRef};
+use dnf_pvf::{
+    equipment::ItemFields,
+    ui::parameters::{NumberSet, SpriteRef},
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct IconDecoration {
     attach: u8,
+    stack_limit: Option<i32>,
     finish_point_price: bool,
     mark: Option<SpriteRef>,
 }
@@ -37,11 +41,43 @@ impl IconDecoration {
             .transpose()?;
         Ok(Self {
             attach,
+            stack_limit: fields.number("[stack limit]"),
             finish_point_price: fields
                 .number("[finish point price]")
                 .is_some_and(|n| n != 0),
             mark,
         })
+    }
+
+    /// 4836C8 按堆栈上限选择数字组，484B97 的位数在 BB6956 限为七位，右对齐。
+    fn draw_count(
+        &self,
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        [x, y]: [i32; 2],
+        count: u32,
+    ) -> Result<()> {
+        if count <= 1 {
+            return Ok(());
+        }
+        let limit = dnf_game::inventory::stack_limit(self.stack_limit)?;
+        let (path, first_frame) = if count >= limit {
+            ("interface/mininumberset.img", -1)
+        } else {
+            ("interface/skillbuywindow.img", 13)
+        };
+        let value = i32::try_from(count)?;
+        let spec = NumberSet {
+            path: path.into(),
+            first_frame,
+            digits: 7,
+            spacing: 0,
+            alignment: 2,
+            value,
+            zero_pad: false,
+        };
+        Scene::draw_numbers(assets, canvas, &spec, value, [x + 27, y + 1], 255)?;
+        Ok(())
     }
 
     /// 483750 先封装，再胜点价格，再 attach 类型，最后绘制 mark；不以 rarity 决定边框。
@@ -100,6 +136,25 @@ impl Scene {
             let Some(item) = &slot.hit.item else {
                 continue;
             };
+            // A2A3B1 / A2A431 的第二帧仅覆盖有徽章的孔；暂放项按 700 毫秒半周期渐变。
+            if let Some(socket) = slot.socket {
+                let alpha = if socket.pending {
+                    (255 * crate::animation::triangle_phase(self.elapsed_ms, 700)? / 700) as u8
+                } else {
+                    255
+                };
+                let [x, y] = slot.position(self);
+                canvas.sprite_styled(
+                    &assets.sprite(crate::game_ui::emblem::IMAGE, socket.frame + 1)?,
+                    [x - 23, y - 32],
+                    SpriteStyle {
+                        effect: 2,
+                        rgba: [255, 255, 255, alpha],
+                        ..Default::default()
+                    },
+                );
+                continue;
+            }
             if !assets.item_icon_decorations.contains_key(&item.id) {
                 let catalog = assets.equipment()?;
                 let fields = catalog.item_info(&assets.pvf, item.id)?;
@@ -109,6 +164,10 @@ impl Scene {
             }
             let decoration = assets.item_icon_decorations[&item.id].clone();
             let position = slot.position(self);
+            // 969F92 的徽章页传入的是扣除暂放数后的实例，窗口内单枚副本没有数量角标。
+            if slot.hit.context == 2 && slot.hit.space == 0 {
+                decoration.draw_count(assets, canvas, position, item.additional)?;
+            }
             decoration.draw(assets, canvas, position, item.sealed)?;
         }
         Ok(())

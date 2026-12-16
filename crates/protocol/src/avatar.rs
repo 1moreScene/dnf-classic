@@ -199,9 +199,92 @@ impl Command {
         b
     }
 }
+/// 应答只携带余量，消耗数与物品编号来自同一请求。
+#[derive(Debug, Clone)]
+pub struct EmblemStack {
+    cell: Cell,
+    consumed: u32,
+    remaining: u32,
+}
+
+/// 414F38 的应答包含每个实际消耗槽的最终数量。失败错误码保留给界面选择原词条。
+#[derive(Debug, Clone)]
+pub enum Reply {
+    Applied(Vec<EmblemStack>),
+    Rejected(u8),
+}
+
+impl Reply {
+    /// 按来源槽首次出现顺序匹配请求；所有堆栈核对完毕前不修改任何一行。
+    pub fn read(command: &Command, body: &[u8]) -> Result<Self> {
+        if let [0, error, rest @ ..] = body {
+            ensure!(
+                !matches!(command, Command::Inlay { .. }) || rest.is_empty(),
+                "trailing emblem failure bytes"
+            );
+            return Ok(Self::Rejected(*error));
+        }
+        let Command::Inlay { jewels, .. } = command else {
+            ensure!(body == command.success(&[]), "unexpected move response");
+            return Ok(Self::Applied(vec![]));
+        };
+        let mut reader = Reader::new(body);
+        ensure!(reader.u8()? == 1, "unexpected emblem response");
+        let count = usize::from(reader.u8()?);
+        let mut remaining = Vec::<EmblemStack>::new();
+        for &(cell, _) in jewels {
+            if let Some(stack) = remaining.iter_mut().find(|s| s.cell.slot == cell.slot) {
+                ensure!(stack.cell == cell, "conflicting emblem source");
+                stack.consumed += 1;
+                continue;
+            }
+            ensure!(reader.u16()? == cell.slot, "unexpected emblem source");
+            remaining.push(EmblemStack {
+                cell,
+                consumed: 1,
+                remaining: reader.u32()?,
+            });
+        }
+        reader.finish()?;
+        ensure!(count == remaining.len(), "unexpected emblem stack count");
+        Ok(Self::Applied(remaining))
+    }
+
+    /// 414FB3 调用 SetCount，零余量移除整堆。频道快照、网络线程与画面使用同一入口。
+    pub fn apply(&self, inventory: &mut crate::inventory::CNRDInventory) -> Result<()> {
+        let Self::Applied(remaining) = self else {
+            return Ok(());
+        };
+        if remaining.is_empty() {
+            return Ok(());
+        }
+        let bag = inventory
+            .spaces
+            .get_mut(&0)
+            .ok_or_else(|| anyhow::anyhow!("missing main bag"))?;
+        for stack in remaining {
+            ensure!(
+                bag.get(&stack.cell.slot).is_some_and(|item| {
+                    item.id == stack.cell.id
+                        && item.additional.checked_sub(stack.consumed) == Some(stack.remaining)
+                }),
+                "stale emblem response"
+            );
+        }
+        for stack in remaining {
+            if stack.remaining == 0 {
+                bag.remove(&stack.cell.slot);
+            } else if let Some(item) = bag.get_mut(&stack.cell.slot) {
+                item.additional = stack.remaining;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Client {
-    /// 只接受与本次请求匹配的确认，实际显示由随后的物品和详情通知驱动。
-    pub fn avatar_command(&mut self, command: &Command, mask: u16) -> Result<bool> {
+    /// 214 的余量由应答给出，只有目标装扮正文等待空间一的通知 14。
+    pub fn avatar_command(&mut self, command: &Command, mask: u16) -> Result<Reply> {
         let check = if command.endpoints().is_some() {
             self.player_data.inventory_value()? ^ u32::from(mask & 0x7fff)
         } else {
@@ -209,35 +292,12 @@ impl Client {
         };
         let (opcode, b) = command.packet(check)?;
         self.send(opcode, &b)?;
-        let reply = self.wait(1, opcode)?;
-        if reply.body.first() == Some(&0) {
-            return Ok(false);
+        let frame = self.wait(1, opcode)?;
+        let reply = Reply::read(command, &frame.body)?;
+        if matches!(reply, Reply::Rejected(_)) {
+            return Ok(reply);
         }
-        let mut remaining = Vec::new();
-        if let Command::Inlay { jewels, .. } = command {
-            for (cell, _) in jewels {
-                if !remaining.iter().any(|&(slot, _)| slot == cell.slot) {
-                    let count = self
-                        .player_data
-                        .inventory
-                        .item(0, cell.slot)
-                        .ok_or_else(|| anyhow::anyhow!("missing jewel"))?
-                        .additional;
-                    remaining.push((cell.slot, count));
-                }
-                let n = remaining
-                    .iter_mut()
-                    .find(|(slot, _)| *slot == cell.slot)
-                    .unwrap();
-                n.1 =
-                    n.1.checked_sub(1)
-                        .ok_or_else(|| anyhow::anyhow!("empty jewel stack"))?;
-            }
-        }
-        ensure!(
-            reply.body == command.success(&remaining),
-            "unexpected avatar response"
-        );
+        reply.apply(&mut self.player_data.inventory)?;
         match command {
             Command::Equip { .. } | Command::Move { .. } => {
                 self.wait_matching(0, crate::USERINFO, |f| Ok(f.body.first() == Some(&1)))?;
@@ -257,12 +317,24 @@ impl Client {
                         .all(|cell| list.items.iter().any(|i| i.slot == cell.slot)))
                 })?;
             }
-            Command::Inlay { .. } => {
+            Command::Inlay { avatar, jewels } => {
                 self.wait_matching(0, crate::inventory::UPDATE_ITEM_LIST, |f| {
-                    Ok(f.body.first() == Some(&0))
+                    if f.body.first() != Some(&1) {
+                        return Ok(false);
+                    }
+                    let list = crate::inventory::ItemList::parse(&f.body, false)?;
+                    Ok(list.items.iter().any(|i| {
+                        i.slot == avatar.slot
+                            && i.id == avatar.id
+                            && i.avatar_sockets.len() == 30
+                            && jewels.iter().all(|(source, index)| {
+                                let offset = usize::from(*index) * 6 + 2;
+                                i.avatar_sockets[offset..offset + 4] == source.id.to_le_bytes()
+                            })
+                    }))
                 })?;
             }
         }
-        Ok(true)
+        Ok(reply)
     }
 }

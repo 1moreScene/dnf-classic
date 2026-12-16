@@ -100,6 +100,7 @@ class OriginalPersonalAttributes(OriginalAttributes):
         self.cpu.mem_write(base+0x340,struct.pack('<f',source.get('hit_rate',0)))
         for index,offset in enumerate([0xa8,0xb0,0xb8,0xc0]):
             self.protect(base+offset,source['elemental_damage'][index]['base'] if 'elemental_damage' in source else 0)
+            self.cpu.mem_write(base+0xc8+index*8,struct.pack('<f',source['elemental_damage'][index]['multiplier'] if 'elemental_damage' in source else 1.))
         self.protect(base+0x268,source.get('hit_stun',{}).get('base',0))
         for offset,value in [(0x2a8,source.get('weapon_attack',[0,0])[0]),(0x2c8,source.get('weapon_attack',[0,0])[1])]:self.protect(base+offset,value)
         self.write_i(0x108bdd8,0x20b6000);self.protect(0x20b6018,3)

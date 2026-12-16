@@ -107,6 +107,10 @@ fn main() -> Result<()> {
         let against = dnf_game::combat::damage::DefenderDamageProperties::against_character(
             &attributes,
             &attributes,
+            &dnf_game::attack::AttackInfo {
+                elemental_properties: (0..4).collect(),
+                ..Default::default()
+            },
             0x111,
             attributes.level,
         )?;
@@ -114,6 +118,7 @@ fn main() -> Result<()> {
         let mp = MpState::initialized(attributes.integer("[mp max]")?);
         let rules = DamageRules::load(&assets.pvf)?;
         let status = PlayerStatus {
+            poisoned: false,
             actor_id: 0,
             hp: &hp,
             mp: &mp,

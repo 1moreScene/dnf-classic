@@ -12429,11 +12429,11 @@
             }
           ],
           "semantics": {
-            "meaning": "所需技能编号；完整可用性判定另核",
-            "evidence": "已有字段和说明消费者证据",
+            "meaning": "根作用域所需技能编号，缺省或 −1 无要求。申请穿入时查本机技能生效等级，缺失或零级拒绝。物品说明按职业及生效等级标色",
+            "evidence": "已有普通装备本机穿戴与物品说明证据",
             "sources": [
-              "docs/pvf-script/item-info.md",
-              "docs/resources/item-hover.md"
+              "docs/pvf-script/equipment-wear.md",
+              "docs/pvf-script/evidence/equipment-wear-exe.json"
             ]
           }
         },

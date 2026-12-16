@@ -1,5 +1,7 @@
 # ATK 攻击信息声明
 
+被动对象播放时按令牌消费整数和浮点数。缺参、额外参数和字符串复用规则与严格诊断分别保留。参见[播放读取与源码地址](passive-playback.md)。
+
 固定 `raw-exe/DNF.exe` 的 SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。入口 `0x8A19D0`，缺省数据重置 `0x43B330`，公共整数读取 `0x899580`，浮点读取 `0x899610`。完整反编译及限制见 [character-runtime-rea.json](../resources/evidence/character-runtime-rea.json)。声明解析不代表命中或伤害结算已经完成。
 
 `AttackDocument::parse` 保留声明顺序、重复标签、原行号和文本枚举。原根标签比较区分大小写，只有 `[HP drain]`、`[MP drain]` 使用这里的两个大写缩写，其它原标签保持小写；AST 内部名称统一为小写，不能借此接受原入口不识别的拼写。文本不擅自纠正，例如 `[hit horizontal]` 不是原分支识别的 `[hit horizon]`，安装消费者保留既有值。
@@ -30,7 +32,7 @@
 | `[human active status rate]` | 一个浮点数 |
 | `[is hit number increasing]` | 一个整数 |
 
-异常状态在概率、等级之后，除 `[weakness]` 外先读一个持续时间整数，再读以下专有整数。未识别状态文本也读取公共持续时间，但没有专有参数分支。
+[异常状态](active-status.md)在概率、等级之后，除 `[weakness]` 外先读一个持续时间整数，再读以下专有整数。未识别状态文本也读取公共持续时间，但没有专有参数分支。
 
 | 状态 | 专有整数数量 |
 | --- | --- |

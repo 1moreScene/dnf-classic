@@ -5,7 +5,7 @@ use crate::{
     help::format_numbers,
 };
 use dnf_pvf::{
-    equipment::{Catalog, ItemFields, JOBS, SelectAbility},
+    equipment::{Catalog, Equipment, ItemFields, JOBS, SelectAbility},
     skill::SkillDocument,
 };
 mod attributes;
@@ -21,7 +21,7 @@ const GRAY: u32 = 0xff808080;
 const GREEN: u32 = 0xff1eff78;
 
 /// 483960 的颜色表和 483AF0 的装扮、宠物分支。颜色按 COLORREF 提交。
-fn rarity(value: i32, special: bool) -> u32 {
+pub(in crate::game_ui) fn rarity(value: i32, special: bool) -> u32 {
     if special {
         return if value == 2 { 0xffffffb3 } else { 0xff00b1ff };
     }
@@ -257,9 +257,10 @@ fn requirements(
     f: &ItemFields,
     item: &Item,
     viewer: &Viewer,
-    (slot, quality): (Option<u8>, Option<usize>),
+    (equipment, quality): (Option<&Equipment>, Option<usize>),
 ) -> Result<()> {
     let s = &a.strings;
+    let slot = equipment.map(|equ| equ.slot);
     let attach = match f.value("[attach type]") {
         "[trade]" => Some(0x40c),
         "[trade delete]" => Some(0x40d),
@@ -301,9 +302,13 @@ fn requirements(
         page.rows += 1;
     }
     let jobs = f.args("[usable job]");
-    let allowed = jobs
-        .iter()
-        .any(|j| JOBS.get(viewer.job as usize) == Some(&j.as_str()));
+    let allowed = equipment.map_or_else(
+        || {
+            jobs.iter()
+                .any(|j| j == "[all]" || JOBS.get(viewer.job as usize) == Some(&j.as_str()))
+        },
+        |equ| equ.check_job(viewer.job).is_ok(),
+    );
     let mut names = Vec::new();
     for j in jobs {
         if let Some(i) = JOBS.iter().position(|&tag| tag == j) {
@@ -317,11 +322,56 @@ fn requirements(
             if allowed { WHITE } else { RED },
         )?;
     }
-    if let Some(id) = f.number("[required skill]")
-        && let Some(job) = JOBS.iter().position(|&j| j == f.value("[usable job]"))
-        && let Some(name) = skill_name(a, job as u8, id)?
+    // 9CC07C 查本职业技能；职业不符时 9CC0D0 按原职业表顺序查首个允许职业的名称。
+    if let Some(equ) = equipment
+        && let Some(id) = equ.required_skill()
+        && let Some(job) = allowed
+            .then_some(viewer.job)
+            .or_else(|| (0..JOBS.len() as u8).find(|&job| equ.check_job(job).is_ok()))
+        && let Some(name) = skill_name(a, job, id)?
     {
-        page.wrap(font, &s.getStr(0x41d)?.replace("%s", &name), WHITE)?;
+        let satisfied = allowed
+            && viewer
+                .positive_skills
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&id));
+        page.wrap(
+            font,
+            &s.getStr(0x41d)?.replace("%s", &name),
+            if satisfied { WHITE } else { RED },
+        )?;
+    }
+    Ok(())
+}
+
+/// 9CC1FF 调用 9C9E50，基础属性后空一行显示异界气息说明或当前实例的异次元属性。
+fn amplification(
+    a: &Assets,
+    font: &mut Font,
+    page: &mut InfoPage,
+    fields: &ItemFields,
+    item: &Item,
+    slot: u8,
+) -> Result<()> {
+    let option = item.enhance_type;
+    if dnf_game::inventory::is_unpurified(option) {
+        page.rows += 1;
+        page.wrap(font, a.strings.getStr(0x5339)?, 0xff0000ff)?;
+    } else if (1..=4).contains(&option) {
+        if a.amplification.get().is_none() {
+            let _ = a
+                .amplification
+                .set(dnf_game::character::equipment::Amplification::load(&a.pvf)?);
+        }
+        let rules = a
+            .amplification
+            .get()
+            .context("missing amplification rules")?;
+        let (_, value) = rules.bonus(fields, slot, item.attribute, option, item.enhance_value)?;
+        let name = a.strings.getStr(0x5339 + i32::from(option))?;
+        // 9C9F7B 使用 EB4CFC 的宽字符串格式。
+        page.rows += 1;
+        page.wrap(font, &format!("{name} + {value}"), 0xfff000ff)?;
     }
     Ok(())
 }
@@ -372,24 +422,29 @@ fn sockets(
     hit: &ItemHover,
     viewer: &Viewer,
 ) -> Result<()> {
-    if let Some(j) = catalog.1.jewels.get(&item.id) {
+    // 9C0C00 的 COLORREF 与 9C1420 的标签顺序相同，组合色逐位列出。
+    const COLORS: [u32; 5] = [0xff3232ff, 0xff00f2ff, 0xff4eff41, 0xffffb11b, 0xfffff8ae];
+    let jewel_item = catalog.1.jewels.get(&item.id);
+    if let Some(j) = jewel_item {
         page.line(a.strings.getStr(0xa459)?, WHITE);
-        for i in 0..5 {
+        for (i, color) in COLORS.into_iter().enumerate() {
             if j.mask & (1 << i) != 0 {
-                page.line(a.strings.getStr(0xa449 + i)?, WHITE);
+                page.line(a.strings.getStr(0xa449 + i as i32)?, color);
             }
         }
     }
     let mut any = false;
-    for cell in item.avatar_sockets.chunks_exact(6) {
-        let mask = u16::from_le_bytes(cell[..2].try_into()?);
-        if mask == 0 {
+    for cell in dnf_pvf::equipment::avatar_sockets(&item.avatar_sockets)? {
+        if cell.mask == 0 || !cell.mask.is_power_of_two() || cell.mask > 16 {
             continue;
         }
+        let index = cell.mask.trailing_zeros();
+        let name = a.strings.getStr(0xa449 + index as i32)?;
+        page.line(&format!("[{name}]"), COLORS[index as usize]);
         any = true;
-        let id = u32::from_le_bytes(cell[2..].try_into()?);
+        let id = cell.jewel;
         if id == 0 {
-            page.line(a.strings.getStr(0xa447)?, GRAY);
+            page.line(a.strings.getStr(0xa447)?, 0xff8c8c8c);
         } else {
             let jewel = catalog.item_info(&a.pvf, id)?;
             page.wrap(font, &text(a, &jewel, "[name]")?, GREEN)?;
@@ -406,7 +461,7 @@ fn sockets(
             }
         }
     }
-    if any && hit.space == 3 {
+    if jewel_item.is_some() || (any && hit.context == 2) {
         for id in [0xa45e, 0xa45f] {
             page.line(a.strings.getStr(id)?, 0xff00f0ff);
         }
@@ -425,7 +480,8 @@ pub(super) fn populate(
 ) -> Result<ItemInfoReport> {
     let catalog = a.equipment()?;
     let mut f = catalog.item_info(&a.pvf, item.id)?;
-    let slot = catalog.0.get(&item.id).map(|e| e.slot);
+    let equ = catalog.0.get(&item.id);
+    let slot = equ.map(|e| e.slot);
     let quality = if let Some(slot) = slot {
         if a.item_variation.get().is_none() {
             let _ = a
@@ -457,7 +513,7 @@ pub(super) fn populate(
     } else {
         stackable(a, &mut page, &f)?;
     }
-    requirements(a, font, &mut page, &f, item, viewer, (slot, quality))?;
+    requirements(a, font, &mut page, &f, item, viewer, (equ, quality))?;
     attributes::lines(
         a,
         font,
@@ -467,6 +523,9 @@ pub(super) fn populate(
         BLUE,
         attributes::Section::Base,
     )?;
+    if let Some(slot @ 9..=18) = slot {
+        amplification(a, font, &mut page, &f, item, slot)?;
+    }
     if let Some(enchant) = f.field("[enchant]") {
         attributes::lines(
             a,
@@ -531,6 +590,9 @@ pub(super) fn populate(
         page.rows += 1;
         page.add(a.strings.getStr(0x424)?, HINT, 1);
         page.rows += 1;
+    }
+    if hit.context == 23 && hit.pending {
+        page.add(a.strings.getStr(0x807)?, HINT, 1);
     }
     let set = sets::build(a, font, &catalog, &f, hit, viewer, detailed)?;
     Ok(ItemInfoReport {

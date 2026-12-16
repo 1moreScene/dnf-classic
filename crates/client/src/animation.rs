@@ -84,12 +84,13 @@ pub struct Player {
     local_end: Option<usize>,
     pub(crate) started: bool,
     pub(crate) visual_scale: f32,
+    image_rate: Option<[f32; 2]>,
 }
 
 impl Clip {
     /// 从结构解析结果构造视觉帧，原始 ANI 数据仍保存在 PVF 中供其他消费者读取。
     pub fn parse(raw: &[u8]) -> Result<Self> {
-        let source = Animation::parse(raw)?;
+        let source = Animation::parse_for_playback(raw)?;
         ensure!(!source.frames.is_empty(), "UI ANI has no frames");
         let mut looping = false;
         for p in &source.global_parameters {
@@ -194,6 +195,7 @@ impl Player {
             0
         };
         self.started = true;
+        self.image_rate = clock.image_rate;
         self.state.frame = frame;
         self.state.finished = clock.finished;
         self.state.playing = false;
@@ -204,6 +206,7 @@ impl Player {
     pub fn new(clip: Arc<Clip>) -> Self {
         Self {
             visual_scale: 1.,
+            image_rate: None,
             clip,
             state: Playback {
                 frame: 0,
@@ -307,6 +310,9 @@ impl Player {
     /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();
+        if let Some(rate) = self.image_rate {
+            current.scale = rate;
+        }
         if !current.interpolate || current.delay == 0 {
             return current;
         }
@@ -322,7 +328,10 @@ impl Player {
             current.position[i] = (current.position[i] as f64
                 + (next.position[i] as f64 - current.position[i] as f64) * f64::from(t))
                 as i32;
-            current.scale[i] += (next.scale[i] - current.scale[i]) * t;
+            // AD7B20 也覆盖插值目标帧，不能向原脚本的比例回弹。
+            if self.image_rate.is_none() {
+                current.scale[i] += (next.scale[i] - current.scale[i]) * t;
+            }
         }
         current.rotation += (next.rotation - current.rotation) * t;
         for i in 0..4 {

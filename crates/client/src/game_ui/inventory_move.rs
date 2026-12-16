@@ -2,18 +2,79 @@
 use super::{GameUi, WindowKind, item_info::ItemAddress};
 use crate::{
     assets::Assets,
+    characters::Modal,
     scene::{EventKind, UiEvent},
 };
 use anyhow::Result;
+use dnf_game::{inventory, skill::SkillCollection};
 use dnf_protocol::avatar::{Cell, Command};
 
 impl GameUi {
-    /// 释放端点从当前会话重新取物品，不按图标编号或本页序号猜测真实槽。
+    /// 488B3F..488BED：右键、双向拖动、解封确认都按部位、角色资格、净化和封装顺序检查。
     pub(crate) fn inventory_events(
         &mut self,
         assets: &Assets,
         events: &[UiEvent],
-        pointer: Option<[i32; 2]>,
+        scene: &mut crate::scene::Scene,
+        skills: &SkillCollection,
+        modal: &mut Option<Modal>,
+    ) -> Result<Option<Command>> {
+        if self.inventory.inlay.is_some() {
+            return self.emblem_events(assets, scene, events, modal);
+        }
+        let confirmed = self.manager.find(WindowKind::Popup(40)).is_some();
+        let command = self.inventory_command(assets, scene, events)?;
+        let Some(Command::Equip { bag, equipped }) = &command else {
+            return Ok(command);
+        };
+        if bag.id == 0 {
+            return Ok(command);
+        }
+        let catalog = assets.equipped_catalog()?;
+        let (Some(equipment), Some(character), Some(item)) = (
+            catalog.0.get(&bag.id),
+            self.data.current.as_ref(),
+            self.data
+                .inventory
+                .item(0, bag.slot)
+                .filter(|i| i.id == bag.id),
+        ) else {
+            return Ok(None);
+        };
+        if inventory::check_worn(equipment, equipped.slot, character.job, character.level).is_err()
+            || !inventory::meets_required_skill(equipment, |index| {
+                Ok(skills.skills.get(&index).map(|skill| skill.levels().level))
+            })?
+        {
+            return Ok(None);
+        }
+        if inventory::is_unpurified(item.enhance_type) {
+            *modal = Some(Modal::Notice {
+                message: assets.strings.getStr(0x4ac1)?.to_owned(),
+            });
+            return Ok(None);
+        }
+        if !confirmed
+            && item.sealed != 0
+            && catalog
+                .item_info(&assets.pvf, item.id)?
+                .value("[attach type]")
+                == "[sealing]"
+        {
+            self.inventory.seal_remove = Some(*bag);
+            self.manager
+                .open(WindowKind::Popup(40), scene.pointer.unwrap_or([320, 240]))?;
+            return Ok(None);
+        }
+        Ok(command)
+    }
+
+    /// 释放端点从当前会话重新取物品，只生成待检查的移动请求。
+    fn inventory_command(
+        &mut self,
+        assets: &Assets,
+        scene: &mut crate::scene::Scene,
+        events: &[UiEvent],
     ) -> Result<Option<Command>> {
         if let Some(handle) = self.manager.find(WindowKind::Popup(40)) {
             for event in events.iter().filter(|event| {
@@ -31,9 +92,7 @@ impl GameUi {
                         && let Some(bag) = pending
                     {
                         let slot = assets.equipped_catalog()?.get(bag.id)?.slot;
-                        if self.avatar_cell(0, bag.slot) == bag
-                            && self.can_wear(assets, bag.id, slot.into())?
-                        {
+                        if self.avatar_cell(0, bag.slot) == bag {
                             return Ok(Some(Command::Equip {
                                 bag,
                                 equipped: self.avatar_cell(3, slot.into()),
@@ -86,67 +145,29 @@ impl GameUi {
                         && destination.space == 3
                         && (9..19).contains(&to.slot)
                     {
-                        if self.can_wear(assets, from.id, to.slot)? {
-                            return self.confirm_equipment(
-                                assets,
-                                Command::Equip {
-                                    bag: from,
-                                    equipped: to,
-                                },
-                                pointer,
-                            );
-                        }
+                        return Ok(Some(Command::Equip {
+                            bag: from,
+                            equipped: to,
+                        }));
                     } else if source.space == 3
                         && destination.space == 0
                         && (9..41).contains(&to.slot)
-                        && self.can_wear(assets, to.id, from.slot)?
                     {
-                        return self.confirm_equipment(
-                            assets,
-                            Command::Equip {
-                                bag: to,
-                                equipped: from,
-                            },
-                            pointer,
-                        );
+                        return Ok(Some(Command::Equip {
+                            bag: to,
+                            equipped: from,
+                        }));
                     }
                 }
                 EventKind::ItemRightClicked(source) => {
                     if let Some(command) = self.equipment_click(assets, source)? {
-                        return self.confirm_equipment(assets, command, pointer);
+                        return Ok(Some(command));
                     }
                 }
                 _ => {}
             }
         }
-        self.avatar_events(assets, events)
-    }
-
-    /// 488BA3 → 9A9DB0：封装装备先打开原四十号确认窗，确认前不发移动请求。
-    fn confirm_equipment(
-        &mut self,
-        assets: &Assets,
-        command: Command,
-        pointer: Option<[i32; 2]>,
-    ) -> Result<Option<Command>> {
-        if let Command::Equip { bag, .. } = command
-            && let Some(item) = self
-                .data
-                .inventory
-                .item(0, bag.slot)
-                .filter(|item| item.id == bag.id && item.sealed != 0)
-            && assets
-                .equipped_catalog()?
-                .item_info(&assets.pvf, item.id)?
-                .value("[attach type]")
-                == "[sealing]"
-        {
-            self.inventory.seal_remove = Some(bag);
-            self.manager
-                .open(WindowKind::Popup(40), pointer.unwrap_or([320, 240]))?;
-            return Ok(None);
-        }
-        Ok(Some(command))
+        self.avatar_events(assets, events, scene)
     }
 
     /// 9A9C00、9A9DB0 复用公共十四列消息框、454 正文和 5398/5399 按钮。
@@ -221,24 +242,6 @@ impl GameUi {
         )
     }
 
-    /// 角色职业、等级和 EQU 的实际部位共同限制穿戴；空背包格表示卸下。
-    fn can_wear(&self, assets: &Assets, id: u32, slot: u16) -> Result<bool> {
-        if id == 0 {
-            return Ok(true);
-        }
-        let catalog = assets.equipped_catalog()?;
-        let Some(equipment) = catalog.0.get(&id) else {
-            return Ok(false);
-        };
-        Ok(u16::from(equipment.slot) == slot
-            && self.data.current.as_ref().is_some_and(|character| {
-                equipment.check_job(character.job).is_ok()
-                    && equipment
-                        .minimum_level
-                        .is_none_or(|level| u32::from(character.level) >= level)
-            }))
-    }
-
     /// 486720 升序查找装备分栏的空位，背包已满时不发送卸下命令。
     fn equipment_empty_slot(&self) -> Option<Cell> {
         (9..41)
@@ -261,7 +264,6 @@ impl GameUi {
         if source.space == 0
             && (9..41).contains(&cell.slot)
             && let Some(equipment) = assets.equipped_catalog()?.0.get(&cell.id)
-            && self.can_wear(assets, cell.id, equipment.slot.into())?
         {
             return Ok(Some(Command::Equip {
                 bag: cell,

@@ -8,11 +8,12 @@ use super::{
     defense_response::DefenseResponse,
     hit_receive::{HitCallback, HitReceiveEnvironment, receive_hit},
 };
+use crate::character::active_status::ActiveStatusSource;
 use crate::{
     character::runtime::CharacterRuntime, collision::CollisionBox, random::next_time_random,
 };
-use anyhow::{Result, ensure};
-use dnf_protocol::peer::HitPacket;
+use anyhow::{Context, Result, ensure};
+use dnf_protocol::peer::{HitPacket, HpDamagePacket};
 
 pub trait HitCharacter {
     /// 碰撞、属性和 HP 必须是活动对象持有的同一个公共实例。
@@ -22,7 +23,9 @@ pub trait HitCharacter {
     /// 原 +32C 的职业覆盖，公共基础响应仍由同一个防御对象计算。
     fn defense_response(&mut self, attacker: u32) -> Result<DefenseResponse>;
     /// 仅本体攻击成功后提供真实目标，物件和 STUCK 不触发抓取。
-    fn contact(&mut self, _target: &CharacterRuntime) {}
+    fn contact(&mut self, _target: &mut dyn HitCharacter) -> Result<()> {
+        Ok(())
+    }
     /// 原六个职业虚接口的扩展点；公共回调本体在本模块执行。
     fn hit_notification(&mut self, callback: HitCallback, stuck: bool) -> Result<()>;
 }
@@ -30,12 +33,15 @@ pub trait HitCharacter {
 /// 单次接收的实际结果；通知顺序可观察，伤害与当前 HP 分别由各自公共所有者完成。
 pub struct CharacterHitResult {
     pub received: bool,
+    pub back_attack: bool,
+    pub counter_attack: bool,
+    pub report: Option<HpDamagePacket>,
     pub effect: Option<super::hit_effect::HitEffect>,
     pub damage: Option<DamageCalculationResult>,
     pub callbacks: Vec<HitCallback>,
 }
 
-/// 当前无装备/异常/模式追加的普通角色接收；不冒充装备结算或战斗网络传输。
+/// 主体命中直接复用碰撞源接收入口。
 pub fn receive_initial_character_hit(
     packet: &HitPacket,
     attacker: &mut dyn HitCharacter,
@@ -52,10 +58,42 @@ pub fn receive_attack_hit(
     rules: &DamageRules,
     object: Option<&mut crate::passive_object::PassiveObject>,
 ) -> Result<CharacterHitResult> {
-    let identity = object
-        .as_deref()
-        .map(|o| o.local_identity())
-        .or(attacker.runtime().network_identity);
+    receive_character_hit(packet, Some(attacker), target, rules, object, true)
+}
+/// 队友即使允许受击也不消耗敌方命中限定的感电次数。
+pub fn receive_party_hit(
+    packet: &HitPacket,
+    attacker: &mut dyn HitCharacter,
+    target: &mut dyn HitCharacter,
+    rules: &DamageRules,
+    object: Option<&mut crate::passive_object::PassiveObject>,
+) -> Result<CharacterHitResult> {
+    receive_character_hit(packet, Some(attacker), target, rules, object, false)
+}
+/// 即时伤害对象可能以受击者自身为归属，不为此复制角色和装备。
+pub fn receive_status_hit(
+    packet: &HitPacket,
+    attacker: Option<&mut dyn HitCharacter>,
+    target: &mut dyn HitCharacter,
+    rules: &DamageRules,
+    object: &mut crate::passive_object::PassiveObject,
+) -> Result<CharacterHitResult> {
+    receive_character_hit(packet, attacker, target, rules, Some(object), false)
+}
+/// 两种队伍关系共享六次回调与控制端属性结算。
+fn receive_character_hit(
+    packet: &HitPacket,
+    attacker: Option<&mut dyn HitCharacter>,
+    target: &mut dyn HitCharacter,
+    rules: &DamageRules,
+    object: Option<&mut crate::passive_object::PassiveObject>,
+    enemy: bool,
+) -> Result<CharacterHitResult> {
+    let identity = object.as_deref().map(|o| o.local_identity()).or_else(|| {
+        attacker
+            .as_deref()
+            .and_then(|a| a.runtime().network_identity)
+    });
     // 本适配器按形参绑定防御、暂停和扣血对象，不能把倒置或同一对象送入固定角色的回调。
     if packet.attacker == packet.target
         || identity != Some(packet.attacker)
@@ -66,6 +104,9 @@ pub fn receive_attack_hit(
     {
         return Ok(CharacterHitResult {
             received: false,
+            back_attack: false,
+            counter_attack: false,
+            report: None,
             effect: None,
             damage: None,
             callbacks: Vec::new(),
@@ -73,7 +114,12 @@ pub fn receive_attack_hit(
     }
     let mut pair = Pair {
         object,
+        back_attack: false,
+        counter_attack: false,
         stop_object: false,
+        packet,
+        report: None,
+        enemy,
         attacker,
         target,
         rules,
@@ -83,20 +129,45 @@ pub fn receive_attack_hit(
         callbacks: Vec::new(),
     };
     let received = receive_hit(packet, &mut pair)?;
-    if received && let Some(object) = pair.object {
+    if received && let Some(object) = pair.object.as_deref_mut() {
+        if !packet.stuck {
+            object.record_hit(packet.target);
+            object.bind_vine(pair.target.runtime_mut())?;
+        }
         object.complete_hit(packet.stuck, pair.stop_object)?;
+        // 只交付行为明确选中的命中对象，不能把普通 OBJ 的空 AI 目标替换成受击者。
+        let requests = object.take_hit_statuses();
+        if !requests.is_empty() {
+            let identity = object.local_identity();
+            let mut source = ActiveStatusSource::character(pair.source())?;
+            source.parent = source.identity;
+            source.identity = Some(identity);
+            for request in requests {
+                pair.target
+                    .runtime_mut()
+                    .try_active_status(&request, source)?;
+            }
+        }
     }
     Ok(CharacterHitResult {
         received,
+        back_attack: pair.back_attack,
+        counter_attack: pair.counter_attack,
         effect: pair.effect,
+        report: pair.report,
         damage: pair.damage,
         callbacks: pair.callbacks,
     })
 }
-struct Pair<'a> {
+struct Pair<'a, 'b> {
+    back_attack: bool,
+    counter_attack: bool,
     object: Option<&'a mut crate::passive_object::PassiveObject>,
     stop_object: bool,
-    attacker: &'a mut dyn HitCharacter,
+    enemy: bool,
+    packet: &'a HitPacket,
+    report: Option<HpDamagePacket>,
+    attacker: Option<&'b mut dyn HitCharacter>,
     target: &'a mut dyn HitCharacter,
     rules: &'a DamageRules,
     seed: i32,
@@ -104,21 +175,35 @@ struct Pair<'a> {
     damage: Option<DamageCalculationResult>,
     callbacks: Vec<HitCallback>,
 }
-impl Pair<'_> {
+impl Pair<'_, '_> {
+    /// 即时对象无独立角色时从唯一归属取得属性。
+    fn source(&self) -> &CharacterRuntime {
+        self.attacker
+            .as_deref()
+            .map_or_else(|| self.target.runtime(), |a| a.runtime())
+    }
     /// 对象的 ATK 和角色收招后的当前 ATK 分别保存。
     fn attack(&self) -> &crate::attack::AttackInfo {
         self.object
             .as_deref()
             .and_then(|o| o.attack.as_ref())
-            .unwrap_or(&self.attacker.runtime().resources.motions.attack)
+            .unwrap_or(&self.source().resources.motions.attack)
     }
     /// 679D6A → 67A011 → 4AA706。STUCK 同样进入控制端贯穿判断，抽样早于目标特效和伤害。
     fn attacker_hit(&mut self, stuck: bool) -> Result<()> {
         let Some(object) = self.object.as_deref_mut() else {
             let duration = self.attack().hit_integer;
-            return self.attacker.runtime_mut().pause_for_hit(duration);
+            return self
+                .attacker
+                .as_deref_mut()
+                .context("missing hit source")?
+                .runtime_mut()
+                .pause_for_hit(duration);
         };
-        let source = self.attacker.runtime_mut();
+        let Some(actor) = self.attacker.as_deref_mut() else {
+            return Ok(());
+        };
+        let source = actor.runtime_mut();
         // 679B69..679B92，成功回调先于控制端贯穿门，使用无坐标的 4498C0。
         if !stuck && let Some(tag) = &object.success_sound {
             source
@@ -163,9 +248,16 @@ impl Pair<'_> {
             self.target.runtime_mut().pause_for_hit(duration)?;
         }
         if stuck {
-            return Ok(());
+            let attack = self.attack().clone();
+            return self.target.runtime_mut().on_status_hit(
+                &attack,
+                true,
+                false,
+                contact,
+                self.packet.attacker,
+            );
         }
-        let source = self.attacker.runtime();
+        let source = self.source();
         let target = self.target.runtime();
         let attack = self.attack().clone();
         let direction = self.object.as_deref().map_or_else(
@@ -212,7 +304,17 @@ impl Pair<'_> {
         let back_attack = direction != target.resources.facing
             && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0);
         let counter_attack = character_counter_attack(&attack, target.action.state);
+        self.back_attack = back_attack;
+        self.counter_attack = counter_attack;
         if self.target.runtime().can_calculate_hit_damage() {
+            let mut owner = ActiveStatusSource::character(self.source())?;
+            if let Some(object) = self.object.as_deref() {
+                owner.parent = owner.identity;
+                owner.identity = Some(object.local_identity());
+            }
+            self.target
+                .runtime_mut()
+                .apply_attack_statuses(&attack, owner)?;
             let response = self.target.defense_response(1)?;
             let has_damage =
                 attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0;
@@ -225,9 +327,9 @@ impl Pair<'_> {
                         &mut target.damage.clock,
                     )
                 };
-                let source = self.attacker.runtime();
+                let source = self.source();
                 let target = self.target.runtime();
-                let input = DamageCalculationInput {
+                let mut input = DamageCalculationInput {
                     attack: attack.clone(),
                     attacker: AttackerDamageProperties::initial_character(
                         &source.attributes,
@@ -237,6 +339,7 @@ impl Pair<'_> {
                     defender: DefenderDamageProperties::against_character(
                         &source.attributes,
                         &target.attributes,
+                        &attack,
                         target.queue.object_flags,
                         target.level,
                     )?,
@@ -248,6 +351,12 @@ impl Pair<'_> {
                     ),
                     rules: self.rules.clone(),
                 };
+                if let Some(o) = self.object.as_deref() {
+                    input.event.attacker_passive_template = o.definition.index as i32;
+                    input.event.defender_has_appendage_6 = target.has_active_status(
+                        crate::character::active_status::ActiveStatus::Lightning,
+                    );
+                }
                 let mut environment = InitialEnvironment;
                 input.calculate(&mut environment)?
             } else {
@@ -257,22 +366,44 @@ impl Pair<'_> {
                     recorded_additional_damage: 0,
                 }
             };
+            let before = self.target.runtime().hp.value;
             self.target
                 .runtime_mut()
                 .apply_direct_hit_damage(&attack, value.damage)?;
+            let hp = self.target.runtime().hp.value;
+            if has_damage {
+                self.report = Some(HpDamagePacket {
+                    attacker: self.packet.attacker,
+                    target: self.packet.target,
+                    contact_x_bits: self.packet.contact_x_bits,
+                    contact_remaining: self.packet.contact_remaining,
+                    damage: value.damage,
+                    applied: before.saturating_sub(hp),
+                    hp,
+                    critical: value.critical,
+                    additional: value.recorded_additional_damage,
+                    response: response.kind as u8,
+                });
+            }
             self.damage = Some(value);
         }
         if attack.damage_reaction != 0 {
             let response = self.target.defense_response(1)?;
-            let rigidity = self.attacker.runtime().attributes.hit_stun.integer();
+            let rigidity = self.source().attributes.hit_stun.integer();
             self.target
                 .runtime_mut()
                 .receive_hit_reaction(&attack, response, direction, rigidity)?;
         }
-        Ok(())
+        let owner = self
+            .source()
+            .network_identity
+            .unwrap_or(self.packet.attacker);
+        self.target
+            .runtime_mut()
+            .on_status_hit(&attack, false, self.enemy, contact, owner)
     }
 }
-impl HitReceiveEnvironment for Pair<'_> {
+impl HitReceiveEnvironment for Pair<'_, '_> {
     /// 原接收模块先保存通知种子；数值封送的系统随机入口保持独立。
     fn set_hit_seed(&mut self, seed: i32) {
         self.seed = seed;
@@ -284,7 +415,7 @@ impl HitReceiveEnvironment for Pair<'_> {
                 .object
                 .as_deref()
                 .map(|o| o.local_identity())
-                .or(self.attacker.runtime().network_identity)
+                .or(self.source().network_identity)
                 == Some(identity)
             {
                 Some(1)
@@ -310,10 +441,12 @@ impl HitReceiveEnvironment for Pair<'_> {
     ) -> Result<()> {
         self.callbacks.push(callback);
         if receiver == 1 {
-            if self.object.is_none() {
-                self.attacker.hit_notification(callback, stuck)?;
+            if self.object.is_none()
+                && let Some(attacker) = self.attacker.as_deref_mut()
+            {
+                attacker.hit_notification(callback, stuck)?;
                 if callback == HitCallback::Attacker && !stuck {
-                    self.attacker.contact(self.target.runtime());
+                    attacker.contact(self.target)?;
                 }
             }
         } else {

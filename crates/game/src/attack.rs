@@ -121,6 +121,22 @@ fn install_enum(destination: &mut i32, text: &str, values: &[&str]) {
     }
 }
 impl AttackInfo {
+    /// 944324 在第一个空槽写入类型、概率和等级，保留该槽原有的时长与参数。
+    pub fn add_active_status(
+        &mut self,
+        p: dnf_protocol::peer::AddAttackActiveStatusPacket,
+    ) -> bool {
+        if p.status >= 18 {
+            return false;
+        }
+        let Some(s) = self.active_status.iter_mut().find(|s| s.status == 18) else {
+            return false;
+        };
+        s.status = p.status.into();
+        s.probability = f32::from(p.probability) * 0.01;
+        s.level = p.level.into();
+        true
+    }
     /// 严格声明解析后，按原声明顺序安装全部 ATK 标签；重复标量覆盖，元素去重，状态参数追加。
     pub fn from_document(document: &AttackDocument) -> Result<Self> {
         let mut result = Self::default();
@@ -150,16 +166,9 @@ impl AttackInfo {
                     result.attack_enemy = *value != 0
                 }
                 ("[elemental property]", AttackValue::Text(value)) => {
-                    if let Some(index) = [
-                        "[fire element]",
-                        "[water element]",
-                        "[dark element]",
-                        "[light element]",
-                    ]
-                    .iter()
-                    .position(|text| *text == value)
-                    {
-                        result.elemental_properties.insert(index as i32);
+                    let element = dnf_pvf::attack::elemental_property(value);
+                    if element != 4 {
+                        result.elemental_properties.insert(element);
                     } else {
                         result.elemental_properties.clear();
                     }
@@ -171,27 +180,7 @@ impl AttackInfo {
                     install_enum(
                         &mut status.status,
                         &value.status,
-                        &[
-                            "[slow]",
-                            "[freeze]",
-                            "[poison]",
-                            "[stun]",
-                            "[curse]",
-                            "[blind]",
-                            "[lightning]",
-                            "[stone]",
-                            "[sleep]",
-                            "[burn]",
-                            "[weapon break]",
-                            "[bleeding]",
-                            "[haste]",
-                            "[bless]",
-                            "[element]",
-                            "[confuse]",
-                            "[hold]",
-                            "[armor break]",
-                            "[none]",
-                        ],
+                        &dnf_pvf::active_status::NAMES,
                     );
                     status.probability = value.probability;
                     status.level = value.level;

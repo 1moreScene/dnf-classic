@@ -50,6 +50,10 @@ impl CharacterRuntime {
         direction: MovementDirection,
         attacker_rigidity: i32,
     ) -> Result<()> {
+        // 4BE65B..4BE709 在存活分支禁止重新击退和浮空，扣血与命中回调仍照常。
+        if !self.hp.dead && self.resources.statuses.frozen() {
+            return Ok(());
+        }
         let mut reaction_type = self.hit_damage_type();
         if reaction_type != 2 && matches!(response.kind, 1 | 2) {
             reaction_type = 1;

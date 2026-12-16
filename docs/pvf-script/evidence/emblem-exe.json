@@ -1,0 +1,337 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "language": "dc75986309fdc56842ceb183fb34debe475189cce1c741a868d09161ba6cd52e",
+  "reference_server": {
+    "Handlers/Items/AvatarCompoundHandlers.cs": "9d31cc8d58be1e1764cbd7a8b9ee968bde867801bda667f98c37ac3e837b0b1d",
+    "Data/Inventory/CharacterStore.Trade.cs": "75a6c9dbe5ffa0425687d3226114b123a6e2dd9a96c40aae81ef7c08e897d62d",
+    "Rules/Items/AvatarRules.cs": "609bdb321ddc5955c79f1d969f9e94c48579cb3a9a2aff6ec5d0f558b6bba87b"
+  },
+  "vtables": {
+    "0xeaf9d4": {
+      "0x0": "0x9958d0",
+      "0x4": "0xa2a080",
+      "0x8": "0xa2a5f0",
+      "0xc": "0x990be0",
+      "0x10": "0xa2a9e0",
+      "0x14": "0xa2aff0",
+      "0x18": "0x5fabd0",
+      "0x1c": "0x7b3ae0",
+      "0x20": "0x991360",
+      "0x24": "0x98fd80",
+      "0x28": "0x991b60",
+      "0x2c": "0x990c40",
+      "0x30": "0x98fe40",
+      "0x34": "0x991460",
+      "0x38": "0x991af0",
+      "0x3c": "0xbf1f40",
+      "0x40": "0x48be30",
+      "0x44": "0x990f10",
+      "0x48": "0x990750",
+      "0x4c": "0x5fabd0",
+      "0x50": "0x471260",
+      "0x54": "0x5f9c10",
+      "0x58": "0x98fde0",
+      "0x5c": "0x98fe10",
+      "0x60": "0xa2ada0",
+      "0x64": "0xa2ad50"
+    },
+    "0xeafa44": {
+      "0x0": "0x9959e0",
+      "0x4": "0x9b4270",
+      "0x8": "0x9b41e0",
+      "0xc": "0x990be0",
+      "0x10": "0x9b4280",
+      "0x14": "0x9b4350",
+      "0x18": "0x9b4340",
+      "0x1c": "0x7b3ae0",
+      "0x20": "0x991360",
+      "0x24": "0x98fd80",
+      "0x28": "0x991b60",
+      "0x2c": "0x990c40",
+      "0x30": "0x98fe40",
+      "0x34": "0x991460",
+      "0x38": "0x991af0",
+      "0x3c": "0xbf1f40",
+      "0x40": "0x48be30",
+      "0x44": "0x990f10",
+      "0x48": "0x990750",
+      "0x4c": "0x5fabd0",
+      "0x50": "0x471260",
+      "0x54": "0x5f9c10",
+      "0x58": "0x98fde0",
+      "0x5c": "0x98fe10"
+    }
+  },
+  "scripts": {
+    "socket_rows": {
+      "AA": 2907,
+      "BB": 2537,
+      "CC": 2702,
+      "DD": 2758,
+      "SCC": 385
+    },
+    "target_types": {
+      "A": 65,
+      "AB": 1,
+      "ABC": 1,
+      "ABCD": 23,
+      "AC": 56,
+      "B": 71,
+      "BD": 34,
+      "C": 73,
+      "CC": 1,
+      "D": 73,
+      "S": 109
+    },
+    "repeated_target": [
+      2057
+    ],
+    "conditional": [
+      2540096,
+      2540097,
+      2540098,
+      2540099,
+      2540100,
+      2540101
+    ],
+    "restore": [
+      2540097,
+      2540100
+    ]
+  },
+  "sockets": {
+    "1": {
+      "frame": 3,
+      "string": "0xa47c",
+      "color": "0xff3232ff"
+    },
+    "2": {
+      "frame": 1,
+      "string": "0xa47d",
+      "color": "0xff00f2ff"
+    },
+    "4": {
+      "frame": 5,
+      "string": "0xa47e",
+      "color": "0xff4eff41"
+    },
+    "8": {
+      "frame": 7,
+      "string": "0xa47f",
+      "color": "0xffffb11b"
+    },
+    "16": {
+      "frame": 9,
+      "string": "0xa480",
+      "color": "0xfffff8ae"
+    }
+  },
+  "image": "Sprite/Interface/avatar_inchant.img",
+  "count_images": [
+    "Sprite/Interface/SkillBuyWindow.img",
+    "Interface/mininumberset.img"
+  ],
+  "audio": [
+    "CLICK_BUTTON1",
+    "NAVATA_EMBLEM_MOVE",
+    "NAVATA_EMBLEM_OK"
+  ],
+  "ranges": {
+    "avatar right release": [
+      "0x968850",
+      "0x96895d",
+      "c0ba7bc480f8d7e91c44635c131f24853f90625ccbab551a4f9a6740dd627626"
+    ],
+    "select page": [
+      "0x968520",
+      "0x96859c",
+      "a18f3ec3a8e57a2f2524fe71c8f4cca2a768c75350eadca5ae1e8ec97e430d74"
+    ],
+    "register image": [
+      "0x4404e8",
+      "0x4409b0",
+      "6030d93b3393382c647aae16197495cb9def1e3d8f10cfdc38ef51ac86d65aea"
+    ],
+    "factory": [
+      "0x99230d",
+      "0x99237d",
+      "9109ce2f63d83b3b9b2db81637c2d03c8ac2474ae7574b72e24fd8d3caca605f"
+    ],
+    "CNRDUseEmblemWindow": [
+      "0x995840",
+      "0x9958c9",
+      "ed0e012f3ef08b8c315a3db8fb23661ba2f34da44811bab0c3ca7387631f9518"
+    ],
+    "CNRDUseEmblemConfirmWindow": [
+      "0x995950",
+      "0x9959d9",
+      "778e4e5a9162aa897455a229f3554db6566200712a67c4d664b1cea736ac47e7"
+    ],
+    "popup layout": [
+      "0x990fc0",
+      "0x99109c",
+      "0d8c7e9cf521db10ea59daf9575be0d724128057cc9c3e239bb223eb429a8a77"
+    ],
+    "socket frame": [
+      "0xa29850",
+      "0xa298bc",
+      "06c1be6ff055f8bbfd4aac84c4cc3159d9c97c7998c2f5535b73357d57a35f86"
+    ],
+    "hover and drop": [
+      "0xa29900",
+      "0xa29b40",
+      "d0fee0de2019cfe153d2fa56d1f2b9c57e0ec4f6867a3801d246f135860d7cde"
+    ],
+    "pending slots": [
+      "0xa29b40",
+      "0xa29cd1",
+      "6837043cc4a746a52f61bc80b8f2017c56c1104da5a036a579bc8ddb571a491b"
+    ],
+    "USE_AVATAR_EMBLEM": [
+      "0xa29ce0",
+      "0xa29f6c",
+      "169d0eaa6d7d4af9892c1b8671fca4500002ff384cac53d085621274d4af5f1e"
+    ],
+    "overwrite": [
+      "0xa29f70",
+      "0xa2a07c",
+      "1e5dacbe95aeead63f05a5dfb4e0e360c1edfb71da698006eea3aeb474697f0b"
+    ],
+    "draw": [
+      "0xa2a080",
+      "0xa2a521",
+      "886235b1618cf0c1c15ff53f60c15d7f8ab273e7e7bd7ba5d23a0530a33f3582"
+    ],
+    "alpha": [
+      "0x4a2510",
+      "0x4a2566",
+      "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce"
+    ],
+    "preview": [
+      "0xa2a530",
+      "0xa2a5ed",
+      "84728c2bf04029709262c030adb49d7ca618ff500e6557a49b77f763224248af"
+    ],
+    "buttons and item info": [
+      "0xa2a5f0",
+      "0xa2a7cc",
+      "d1ead21306eb1c318f9ba23446b8a2a46aff66adcc98f2f92863c180ba668d57"
+    ],
+    "copy and open": [
+      "0xa2a7d0",
+      "0xa2ab6a",
+      "ab09f3619e28c345c3a05097330865c704ed89aa2879a00297c75b47d527bf5d"
+    ],
+    "return and deposit": [
+      "0xa2ab70",
+      "0xa2ad41",
+      "cd122713a838c77fa65a442d2fa629624c090a452afa2478b9a2015ccd2231fe"
+    ],
+    "left button down": [
+      "0xbc9480",
+      "0xbc94b0",
+      "7a93aa7aad346bd3c8ab50e4bdd10434268269e508a5f5263d125279cdafcea8"
+    ],
+    "left button up": [
+      "0xbc94b0",
+      "0xbc94e0",
+      "3e774e42386f27f259c377a91fa3e40bc98e6c7b13b262b64590887685dd1ba4"
+    ],
+    "item count": [
+      "0x483660",
+      "0x48374c",
+      "85d6908763868c090de10dee5b70bcd21c0e67e65338dffc1e762ed69c3463d1"
+    ],
+    "stack limit": [
+      "0x8d8da3",
+      "0x8d8de1",
+      "2d048cd4d93f1669836fa190cb7674096636d3f8b98fb97c056a4b5f232ff9c5"
+    ],
+    "default stack limit": [
+      "0x8e6665",
+      "0x8e6670",
+      "e13c89062b6e941d96bd055d0b3f569fa88293a5e00770e77cf110f8677a3753"
+    ],
+    "count images": [
+      "0x484b91",
+      "0x484c22",
+      "06449eed155a74801749c3391a6ef24306d7f8eb16f5a921d6bf98aaf778149d"
+    ],
+    "number set": [
+      "0xbb6930",
+      "0xbb69ac",
+      "1ff8151745985893d452c38d022981f8e5caeda5914011ac4d8ce26e157cdea4"
+    ],
+    "right aligned digits": [
+      "0xbb6f39",
+      "0xbb7023",
+      "96968297f72a3e07182072dd23927bfb319f53d823c83cfc36f0f325a69576a7"
+    ],
+    "mouse release": [
+      "0xa2ad50",
+      "0xa2af7c",
+      "ed9645d9bf90c5c924831cc0511587fcb282b394c8b0e99e9d027412cfe1fda8"
+    ],
+    "close and create": [
+      "0xa2af80",
+      "0xa2b1c8",
+      "8f80a792ccbba39c57935d2c12bb28e5dcd32b1d7f66fe99c234ec7b97621c8f"
+    ],
+    "confirm": [
+      "0x9b40d0",
+      "0x9b4360",
+      "fb5edc2ab2cab6d57722f352481d0f0bc10d04e9eb9093e3b295ad24e8036806"
+    ],
+    "reply": [
+      "0x414f38",
+      "0x415056",
+      "27340644543062ec4e673c6cb8dea3401ccef92c784d9509a22e1118c916ed81"
+    ],
+    "colors": [
+      "0x9c0c00",
+      "0x9c0c6c",
+      "b70bdfda6363d00022cc349e81bb01201d47f428be070ecf98dbaa50646a9854"
+    ],
+    "socket names": [
+      "0x9c1420",
+      "0x9c16fc",
+      "0d7f72193a431cccc8a4371356d30b06a878af1e6f3b906727d1083b2e988d24"
+    ],
+    "avatar info": [
+      "0x9ca2cf",
+      "0x9ca42c",
+      "682afdb4e6dd94d93f04b8fe68a752d12a50e5cfbfdf69ab9a4b039fc8b04415"
+    ],
+    "emblem info": [
+      "0x9ce085",
+      "0x9ce83e",
+      "b7310d9eb7005088f443c5d70dd123a615e161cb09338b6cf7f8ffe7597c2d92"
+    ],
+    "avatar jewel target type": [
+      "0x8d9bc0",
+      "0x8d9cb0",
+      "15e434359a41b73e330390d6890885478ac479061b718e9a7143d32d92b7b3d7"
+    ],
+    "socket mask": [
+      "0x8cfd70",
+      "0x8cfe31",
+      "ec37cda5d47b38e2e1e7726057a9a4b515c06c65c13f6bf3787b20894489936b"
+    ],
+    "ability": [
+      "0x46b7d0",
+      "0x46bbed",
+      "cdd191308771f26a962d290a0611d7269b94c10420d1262c17882b7be8bcbea8"
+    ],
+    "skill level": [
+      "0x4f129b",
+      "0x4f13d0",
+      "801ceb36d593d420226624314daaf8d74f0f44313272b0a38fa190fbeb139c2f"
+    ],
+    "attack": [
+      "0x46b550",
+      "0x46b7d0",
+      "aa48b08595ade960a3495f3c4aea282d0fc3ca5c68d241ef348eaf89288fd4bb"
+    ]
+  }
+}

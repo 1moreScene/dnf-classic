@@ -154,11 +154,13 @@ def main():
     jobs=build(load_sources()['client'],args.output,job_images,'job-resources.json',job_scripts,prefix='jobs',refresh_manifest=args.refresh_manifests)
     from default_weapon_resources import build_defaults
     build_defaults(load_sources()['client'], args.output)
+    from active_status_resources import build_active_status
+    statuses, status_scripts, status_images = build_active_status(load_sources()['client'], args.output, refresh_manifest=args.refresh_manifests)
     from client_language import produce
     language,language_manifest=produce(load_sources()['client'])
     write_exact(args.output/'native/ui-numbered-zh.str',language)
     write_exact(args.output/'character-language.json',(json.dumps(language_manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
-    print(json.dumps(dict(packages=sum(len(r['packages']) for r in [report,appearance,dialog,effects,actions,account,jobs]),images=len(IMAGES)+len(images)+4+len(action_images)+len(job_images),scripts=len(scripts)+1+len(action_scripts)+len(job_scripts))))
+    print(json.dumps(dict(packages=sum(len(r['packages']) for r in [report,appearance,dialog,effects,actions,account,jobs,statuses]),images=len(IMAGES)+len(images)+4+len(action_images)+len(job_images)+status_images,scripts=len(scripts)+1+len(action_scripts)+len(job_scripts)+status_scripts)))
 
 
 if __name__=='__main__':

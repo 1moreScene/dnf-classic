@@ -1,0 +1,560 @@
+//! 102B2B0 对等消息表。UDP 帧、序号和确认由公共 NUDP 层负责。
+use crate::{Reader, nudp::PeerMessage};
+use anyhow::{Result, ensure};
+use serde::Serialize;
+
+pub const SET_ACTIVE_STATUS: u16 = 0x0e;
+pub const ADD_ATTACK_ACTIVE_STATUS: u16 = 0x12;
+pub const HP_DAMAGE: u16 = 0x14;
+pub const INPUT_SHAKE: u16 = 0x21;
+
+/// 4C8AFA → 9460FD，挣脱通知只携带操作者的两个身份字。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputShakePacket {
+    pub identity: [u16; 2],
+}
+impl InputShakePacket {
+    /// 每三个有效按键沿发送一次类型二通知。
+    pub fn message(self) -> PeerMessage {
+        PeerMessage {
+            kind: 2,
+            opcode: INPUT_SHAKE,
+            body: ids(&[self.identity]),
+        }
+    }
+    /// 不接收对端指定的状态编号、次数或缩短量。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let packet = Self {
+            identity: identity(&mut r)?,
+        };
+        r.finish()?;
+        Ok(packet)
+    }
+}
+
+/// 4BFB20 → 943DE0。来源为空时写入两个 FFFF，参数按有符号短整数接收。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ActiveStatusPacket {
+    pub target: [u16; 2],
+    pub status: u8,
+    pub level: u16,
+    pub source: Option<[u16; 2]>,
+    pub parent: Option<[u16; 2]>,
+    pub duration: u16,
+    pub parameters: Vec<i16>,
+}
+
+/// 944CEE 的单对象公共前缀。先按同一标识查重，再分别读取运动或方向。
+pub struct PassiveObjectHeader {
+    pub owner: Option<[u16; 2]>,
+    pub index: u16,
+    pub parameter: i32,
+    pub identity: [u16; 2],
+    pub moving: bool,
+}
+impl PassiveObjectHeader {
+    /// 仅供收包前的身份检查。后续仍需用相应类型校验全部数据。
+    pub fn decode(body: &[u8]) -> Result<Self> {
+        Self::read(&mut Reader::new(body))
+    }
+    /// 读取创建者、固定的空标识、对象数量、编号、参数、身份和运动标记。
+    pub(super) fn read(r: &mut Reader<'_>) -> Result<Self> {
+        ensure!(r.u8()? == 0, "unexpected object source");
+        let owner = optional(r)?;
+        ensure!(
+            identity(r)? == [u16::MAX, 0] && r.u16()? == 1,
+            "invalid object owner or count"
+        );
+        let index = r.u16()?;
+        let parameter = r.u32()? as i32;
+        let id = identity(r)?;
+        let motion = r.u8()?;
+        ensure!(
+            id[1] != u16::MAX && motion <= 1,
+            "invalid object identity or motion"
+        );
+        Ok(Self {
+            owner,
+            index,
+            parameter,
+            identity: id,
+            moving: motion != 0,
+        })
+    }
+}
+
+/// 两个字组成对象标识，保留非空对象的完整网络号。
+fn identity(r: &mut Reader<'_>) -> Result<[u16; 2]> {
+    Ok([r.u16()?, r.u16()?])
+}
+
+/// 原 943F0C/943F46 只以网络号 FFFF 判断空对象。
+fn optional(r: &mut Reader<'_>) -> Result<Option<[u16; 2]>> {
+    let value = identity(r)?;
+    Ok((value[0] != u16::MAX).then_some(value))
+}
+
+/// 按原宽度顺序写入一个或多个对象标识。
+fn ids(values: &[[u16; 2]]) -> Vec<u8> {
+    values
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+impl ActiveStatusPacket {
+    /// 参数计数是字节，不能截断向量后继续写余项。
+    pub fn message(&self) -> Result<PeerMessage> {
+        ensure!(self.status < 18, "invalid active status");
+        let mut body = ids(&[self.target]);
+        body.push(self.status);
+        body.extend(self.level.to_le_bytes());
+        body.extend(ids(&[
+            self.source.unwrap_or([u16::MAX; 2]),
+            self.parent.unwrap_or([u16::MAX; 2]),
+        ]));
+        body.extend(self.duration.to_le_bytes());
+        body.push(self.parameters.len().try_into()?);
+        body.extend(self.parameters.iter().flat_map(|v| v.to_le_bytes()));
+        Ok(PeerMessage {
+            kind: 1,
+            opcode: SET_ACTIVE_STATUS,
+            body,
+        })
+    }
+    /// 先解完整正文，接收方再查询控制权和对象。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let target = identity(&mut r)?;
+        let status = r.u8()?;
+        ensure!(status < 18, "invalid active status");
+        let level = r.u16()?;
+        let source = optional(&mut r)?;
+        let parent = optional(&mut r)?;
+        let duration = r.u16()?;
+        let count = r.u8()?;
+        let parameters = (0..count)
+            .map(|_| r.u16().map(|v| v as i16))
+            .collect::<Result<Vec<_>>>()?;
+        r.finish()?;
+        Ok(Self {
+            target,
+            status,
+            level,
+            source,
+            parent,
+            duration,
+            parameters,
+        })
+    }
+}
+
+/// 94432B 第一空槽追加，概率是百分数的百分之一。报文中没有持续时间。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AddAttackActiveStatusPacket {
+    pub identity: [u16; 2],
+    pub status: u8,
+    pub probability: u16,
+    pub level: u8,
+}
+impl AddAttackActiveStatusPacket {
+    /// 保留概率的原十六位整数，消费者转浮点。
+    pub fn encode_body(&self) -> Vec<u8> {
+        let mut body = ids(&[self.identity]);
+        body.push(self.status);
+        body.extend(self.probability.to_le_bytes());
+        body.push(self.level);
+        body
+    }
+    /// 接收前验证编号范围和尾部。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let v = Self {
+            identity: identity(&mut r)?,
+            status: r.u8()?,
+            probability: r.u16()?,
+            level: r.u8()?,
+        };
+        ensure!(v.status < 18, "invalid attack status");
+        r.finish()?;
+        Ok(v)
+    }
+}
+
+/// 4BBE00 → 944890，实际 HP 是目标控制端已经完成赋值的值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct HpDamagePacket {
+    pub attacker: [u16; 2],
+    pub target: [u16; 2],
+    pub contact_x_bits: u32,
+    pub contact_remaining: [i16; 5],
+    pub damage: i32,
+    pub applied: i32,
+    pub hp: i32,
+    pub critical: bool,
+    pub additional: i32,
+    pub response: u8,
+}
+impl HpDamagePacket {
+    /// 两个对象、接触框、三项整数、暴击、追加量和末字节。
+    pub fn message(self) -> PeerMessage {
+        let mut body = ids(&[self.attacker, self.target]);
+        body.extend(self.contact_x_bits.to_le_bytes());
+        body.extend(
+            self.contact_remaining
+                .into_iter()
+                .flat_map(i16::to_le_bytes),
+        );
+        for value in [self.damage, self.applied, self.hp] {
+            body.extend(value.to_le_bytes());
+        }
+        body.push(self.critical.into());
+        body.extend(self.additional.to_le_bytes());
+        body.push(self.response);
+        PeerMessage {
+            kind: 2,
+            opcode: HP_DAMAGE,
+            body,
+        }
+    }
+    /// 只做正文解释，接收端不会重新掷暴击或重扣伤害。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let attacker = identity(&mut r)?;
+        let target = identity(&mut r)?;
+        let contact_x_bits = r.u32()?;
+        let mut contact_remaining = [0; 5];
+        for v in &mut contact_remaining {
+            *v = r.u16()? as i16;
+        }
+        let result = Self {
+            attacker,
+            target,
+            contact_x_bits,
+            contact_remaining,
+            damage: r.u32()? as i32,
+            applied: r.u32()? as i32,
+            hp: r.u32()? as i32,
+            critical: r.u8()? != 0,
+            additional: r.u32()? as i32,
+            response: r.u8()?,
+        };
+        r.finish()?;
+        Ok(result)
+    }
+}
+
+pub const DECREASE_DURABILITY: u16 = 0x1c;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DurabilityPacket {
+    pub identity: [u16; 2],
+    pub slot: u8,
+}
+impl DurabilityPacket {
+    /// 4180CE 收到频道确认后以可靠类型二发送。
+    pub fn message(self) -> PeerMessage {
+        let mut body = ids(&[self.identity]);
+        body.push(self.slot);
+        PeerMessage {
+            kind: 2,
+            opcode: DECREASE_DURABILITY,
+            body,
+        }
+    }
+    /// 945E98 读取两字身份和单字节部位。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let packet = Self {
+            identity: identity(&mut r)?,
+            slot: r.u8()?,
+        };
+        r.finish()?;
+        ensure!(
+            crate::inventory::status_wear_slot(packet.slot),
+            "invalid durability slot"
+        );
+        Ok(packet)
+    }
+}
+
+/// 4FA3A0 的无 PTL 单物件分支，+374 正文由 6BE920 填充，接收入口 6BE9D0。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusObjectPacket {
+    pub owner: Option<[u16; 2]>,
+    pub identity: [u16; 2],
+    pub index: u16,
+    pub parameter: i32,
+    pub position: [i16; 3],
+    pub target: [u16; 2],
+    pub contact: [i16; 6],
+}
+/// AF5216..AF527D 输出的方向编号。创建参数仍保留 4 和 5，不能当成一次左右抽签。
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectDirection {
+    Left = 0,
+    Right = 1,
+    Neutral = 4,
+    Random = 5,
+}
+impl From<bool> for ObjectDirection {
+    /// 从角色或父对象当前的左右朝向构造创建方向。
+    fn from(right: bool) -> Self {
+        if right { Self::Right } else { Self::Left }
+    }
+}
+impl ObjectDirection {
+    /// 52265A 初始向右，4A5D90 → 521C80 只在值为 0 或 1 时写入。
+    pub fn initial_right(self) -> bool {
+        self != Self::Left
+    }
+    /// AEB9BF 计算无 PTL 的相对横坐标时只把编号 1 当作向右。
+    pub fn offset_right(self) -> bool {
+        self == Self::Right
+    }
+    /// 装备、雪及预警的外层创建只具有左右两个有效取值。
+    pub fn horizontal(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+}
+
+/// 4FA3A0 的无 PTL 单对象创建。46DE72 的附加数据为空，立即命中带 18 字节。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StationaryObjectPacket<const N: usize> {
+    pub owner: Option<[u16; 2]>,
+    pub identity: [u16; 2],
+    pub index: u16,
+    pub parameter: i32,
+    pub direction: ObjectDirection,
+    pub position: [i16; 3],
+    pub data: [u8; N],
+}
+impl<const N: usize> StationaryObjectPacket<N> {
+    /// 原空归属 FFFF、0 与 0E 的空标识约定不同。
+    pub fn message(&self) -> PeerMessage {
+        let mut body = vec![0];
+        body.extend(ids(&[
+            self.owner.unwrap_or([u16::MAX, 0]),
+            [u16::MAX, 0],
+            [1, self.index],
+        ]));
+        body.extend(self.parameter.to_le_bytes());
+        body.extend(ids(&[self.identity]));
+        body.extend([0, self.direction as u8]);
+        body.extend(self.position.into_iter().flat_map(i16::to_le_bytes));
+        body.extend((N as u32).to_le_bytes());
+        body.extend(self.data);
+        body.extend([0; 3]);
+        PeerMessage {
+            kind: 2,
+            opcode: super::CREATE_PASSIVE_OBJECT,
+            body,
+        }
+    }
+    /// 944CEE 按附加数据长度选择对象类型，限制方向、归属、数量与可选字段。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let PassiveObjectHeader {
+            owner,
+            index,
+            parameter,
+            identity: id,
+            moving,
+        } = PassiveObjectHeader::read(&mut r)?;
+        ensure!(!moving, "invalid stationary object");
+        let direction = match r.u8()? {
+            0 => ObjectDirection::Left,
+            1 => ObjectDirection::Right,
+            4 if N == 0 => ObjectDirection::Neutral,
+            5 if N == 0 => ObjectDirection::Random,
+            _ => anyhow::bail!("invalid stationary direction"),
+        };
+        let mut position = [0; 3];
+        for v in &mut position {
+            *v = r.u16()? as i16;
+        }
+        ensure!(r.u32()? as usize == N, "invalid object data length");
+        let mut data = [0; N];
+        data.copy_from_slice(r.take(N)?);
+        ensure!(r.u16()? == 0 && r.u8()? == 0, "unexpected object options");
+        r.finish()?;
+        Ok(Self {
+            identity: id,
+            index,
+            parameter,
+            position,
+            owner,
+            direction,
+            data,
+        })
+    }
+}
+impl StatusObjectPacket {
+    /// 立即命中数据包含目标、接触区域、标志和对齐字节。
+    pub fn message(&self) -> PeerMessage {
+        let mut data = [0; 18];
+        data[..4].copy_from_slice(&ids(&[self.target]));
+        for (v, dest) in self
+            .contact
+            .into_iter()
+            .zip(data[4..16].chunks_exact_mut(2))
+        {
+            dest.copy_from_slice(&v.to_le_bytes());
+        }
+        StationaryObjectPacket {
+            owner: self.owner,
+            identity: self.identity,
+            index: self.index,
+            parameter: self.parameter,
+            direction: ObjectDirection::Right,
+            position: self.position,
+            data,
+        }
+        .message()
+    }
+    /// 复用 15 的运动类型字节分派，其他创建仍由 PassiveObjectPacket 解释。
+    pub fn stationary(body: &[u8]) -> bool {
+        body.get(21) == Some(&0)
+    }
+    /// 仅接受已确认的单一立即命中物件形状，不放行其它模板和尾随数据。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let StationaryObjectPacket {
+            identity: id,
+            index,
+            parameter,
+            position,
+            owner,
+            direction,
+            data,
+        } = StationaryObjectPacket::<18>::decode_body(body)?;
+        ensure!(
+            direction == ObjectDirection::Right,
+            "invalid status direction"
+        );
+        let mut r = Reader::new(&data);
+        let target = identity(&mut r)?;
+        let mut contact = [0; 6];
+        for v in &mut contact {
+            *v = r.u16()? as i16;
+        }
+        ensure!(r.u8()? == 0, "unexpected object flags");
+        r.u8()?;
+        r.finish()?;
+        Ok(Self {
+            identity: id,
+            index,
+            parameter,
+            position,
+            owner,
+            target,
+            contact,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 固定字节检查读写双方不能同时把字段宽度或顺序改错。
+    #[test]
+    fn shake_body() -> Result<()> {
+        let packet = InputShakePacket {
+            identity: [0x111, 0x321],
+        };
+        let msg = packet.message();
+        assert_eq!((msg.kind, msg.opcode), (2, 0x21));
+        assert_eq!(msg.body, [0x11, 1, 0x21, 3]);
+        assert_eq!(InputShakePacket::decode_body(&msg.body)?, packet);
+        assert!(InputShakePacket::decode_body(&msg.body[..3]).is_err());
+        assert!(InputShakePacket::decode_body(&[0; 5]).is_err());
+        Ok(())
+    }
+    /// 逐字节核对异常状态正文和长度边界。
+    #[test]
+    fn active_status_body() -> Result<()> {
+        let p = ActiveStatusPacket {
+            target: [0x111, 3],
+            status: 9,
+            level: 5,
+            source: Some([0xf002, 10]),
+            parent: None,
+            duration: 7000,
+            parameters: vec![-1, 120, 1, 3000],
+        };
+        let message = p.message()?;
+        assert_eq!((message.kind, message.opcode), (1, 14));
+        assert_eq!(
+            message.body,
+            [
+                17, 1, 3, 0, 9, 5, 0, 2, 240, 10, 0, 255, 255, 255, 255, 88, 27, 4, 255, 255, 120,
+                0, 1, 0, 184, 11
+            ]
+        );
+        assert_eq!(ActiveStatusPacket::decode_body(&message.body)?, p);
+        for n in 0..message.body.len() {
+            assert!(ActiveStatusPacket::decode_body(&message.body[..n]).is_err());
+        }
+        let mut extra = message.body;
+        extra.push(0);
+        assert!(ActiveStatusPacket::decode_body(&extra).is_err());
+        extra.pop();
+        extra[4] = 18;
+        assert!(ActiveStatusPacket::decode_body(&extra).is_err());
+        Ok(())
+    }
+
+    /// 三条附加通知和伤害物件的可选正文均有单独宽度。
+    #[test]
+    fn combat_bodies() -> Result<()> {
+        let attack = AddAttackActiveStatusPacket {
+            identity: [0x111, 1],
+            status: 2,
+            probability: 7500,
+            level: 5,
+        };
+        assert_eq!(attack.encode_body(), [17, 1, 1, 0, 2, 76, 29, 5]);
+        assert_eq!(
+            AddAttackActiveStatusPacket::decode_body(&attack.encode_body())?,
+            attack
+        );
+        let wear = DurabilityPacket {
+            identity: [0x111, 2],
+            slot: 9,
+        };
+        assert_eq!(wear.message().body, [17, 1, 2, 0, 9]);
+        assert_eq!(DurabilityPacket::decode_body(&wear.message().body)?, wear);
+        assert!(DurabilityPacket::decode_body(&[17, 1, 2, 0, 2]).is_err());
+        let damage = HpDamagePacket {
+            attacker: [0xf001, 8],
+            target: [0x111, 9],
+            contact_x_bits: (-1.5f32).to_bits(),
+            contact_remaining: [-2, 3, 4, 5, 6],
+            damage: 16,
+            applied: 12,
+            hp: 0,
+            critical: true,
+            additional: 4,
+            response: 1,
+        };
+        let m = damage.message();
+        assert_eq!((m.kind, m.opcode, m.body.len()), (2, 20, 40));
+        assert_eq!(HpDamagePacket::decode_body(&m.body)?, damage);
+        let packet = StatusObjectPacket {
+            owner: None,
+            identity: damage.attacker,
+            target: damage.target,
+            index: 48039,
+            parameter: 10,
+            position: [0; 3],
+            contact: [-1, -2, 3, 4, 5, 6],
+        };
+        let object = packet.message();
+        assert_eq!((object.kind, object.opcode, object.body.len()), (2, 21, 54));
+        assert!(StatusObjectPacket::stationary(&object.body));
+        assert_eq!(StatusObjectPacket::decode_body(&object.body)?, packet);
+        Ok(())
+    }
+}

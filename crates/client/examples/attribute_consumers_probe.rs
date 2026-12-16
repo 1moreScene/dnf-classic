@@ -109,6 +109,7 @@ fn main() -> Result<()> {
     let mp = MpState::initialized(attributes.integer("[mp max]")?);
     let rules = dnf_game::combat::damage::DamageRules::load(&archive)?;
     let status = PlayerStatus {
+        poisoned: false,
         actor_id: 1,
         rules: &rules,
         hp: &hp,

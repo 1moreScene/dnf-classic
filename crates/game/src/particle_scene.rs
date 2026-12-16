@@ -6,7 +6,7 @@ use crate::{
     passive_object::{ObjectDefinition, ObjectEmitter, ObjectWorld},
     random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, ani::Animation, particle::ParticleDocument, passive_object::relative};
 use std::sync::Arc;
 
@@ -27,7 +27,7 @@ pub struct GraphicSource {
 impl GraphicSource {
     /// 预载重复使用的图像粒子，物理和动画时钟仍按每个实例独立创建。
     pub fn load(a: &Archive, path: &str) -> Result<Arc<Self>> {
-        let d = ParticleDocument::parse(&a.read(path)?)?;
+        let d = ParticleDocument::parse_for_playback(&a.read(path)?)?;
         ensure!(
             d.diagnostics.is_empty() && d.kind == "[animation]",
             "invalid graphic particle {path}"
@@ -40,7 +40,9 @@ impl GraphicSource {
         for (name, index) in &d.objects {
             if *index == -1 {
                 let path = relative(path, name)?;
-                let clip = AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
+                let clip = AnimationClip::from_animation(&Animation::parse_for_playback(
+                    &a.read(&path)?,
+                )?)?;
                 graphics.push(Graphic::Animation(path, Arc::new(clip)));
             } else {
                 ensure!(*index >= 0, "invalid PTL image frame");
@@ -63,6 +65,8 @@ pub struct Particle {
     pub document: Arc<ParticleDocument>,
 }
 struct Generator {
+    attached: bool,
+    ends_owner: bool,
     owner: u32,
     source: Source,
     clock: Emitter,
@@ -79,7 +83,7 @@ impl Generator {
         right: bool,
         now: i32,
     ) -> Result<Self> {
-        let d = ParticleDocument::parse(&a.read(path)?)?;
+        let d = ParticleDocument::parse_for_playback(&a.read(path)?)?;
         ensure!(d.diagnostics.is_empty(), "{path}: {:?}", d.diagnostics);
         let source = match d.kind.as_str() {
             "[passive object]" => Source::Passive(ObjectEmitter::load(a, path)?),
@@ -87,6 +91,8 @@ impl Generator {
             other => anyhow::bail!("{path}: unsupported particle type {other}"),
         };
         Ok(Self {
+            attached: false,
+            ends_owner: false,
             owner,
             position,
             right,
@@ -108,7 +114,8 @@ impl Generator {
             Source::Graphics(g) => &g.document,
         };
         // 无上限的连续生成器只在来源存活期间发射，有限的销毁特效可独立播放。
-        let parent = if matches!(self.source, Source::Passive(_))
+        let parent = if self.attached
+            || matches!(self.source, Source::Passive(_))
             || (doc.max_count <= 0 && doc.max_time <= 0)
         {
             world
@@ -119,6 +126,18 @@ impl Generator {
         } else {
             None
         };
+        if self.ends_owner
+            && !world
+                .instances
+                .iter()
+                .any(|o| o.id == self.owner && !o.dead)
+        {
+            return Ok(false);
+        }
+        if self.attached {
+            let Some(pos) = parent else { return Ok(false) };
+            self.position = pos.map(|n| n as f32);
+        }
         if doc.max_count <= 0 && doc.max_time <= 0 && parent.is_none() {
             return Ok(false);
         }
@@ -144,23 +163,58 @@ impl Generator {
                 }
             }
             Source::Graphics(g) => {
-                for spawn in spawns {
-                    let visual = match &g.graphics[spawn.object] {
-                        Graphic::Animation(path, clip) => Visual::Animation(
-                            path.clone(),
-                            CNRDAnimation::new(clip.clone(), spawn.at)?,
-                        ),
-                        Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
-                    };
-                    particles.push(Particle {
-                        motion: ParticleMotion::new(spawn, self.right),
-                        visual,
-                        document: g.document.clone(),
-                    });
-                }
+                g.create(particles, spawns, self.right, None)?;
             }
         }
         Ok(!self.clock.complete(doc, now))
+    }
+}
+impl GraphicSource {
+    /// 共用图像和动画实例构造，状态粒子和物件粒子使用相同的出生时间。
+    fn create(
+        self: &Arc<Self>,
+        particles: &mut Vec<Particle>,
+        spawns: Vec<Spawn>,
+        right: bool,
+        image_rate: Option<[f32; 2]>,
+    ) -> Result<()> {
+        let g = self;
+        for spawn in spawns {
+            let visual = match &g.graphics[spawn.object] {
+                Graphic::Animation(path, clip) => {
+                    let mut animation = CNRDAnimation::new(clip.clone(), spawn.at)?;
+                    animation.image_rate = image_rate;
+                    Visual::Animation(path.clone(), animation)
+                }
+                Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
+            };
+            particles.push(Particle {
+                motion: ParticleMotion::new(spawn, right),
+                visual,
+                document: g.document.clone(),
+            });
+        }
+        Ok(())
+    }
+}
+impl ParticleScene {
+    /// 角色持有连续发射时钟，已发出的粒子继续交给场景推进至自然消失。
+    pub fn emit_following(
+        &mut self,
+        g: &Arc<GraphicSource>,
+        clock: &mut Emitter,
+        position: [i32; 3],
+        now: i32,
+        image_rate: Option<[f32; 2]>,
+    ) -> Result<bool> {
+        let d = &g.document;
+        // 450D40 直接覆盖创建位置。通用发射器会累加 PTL 声明，故在此先扣去该初值。
+        let origin = std::array::from_fn(|i| position[i] as f32 - d.creation_pos[i] as f32);
+        let spawns = clock.advance(d, now, origin, true, self.quality, || {
+            ((self.random.next_value() >> 7) as f32) / 16777216.
+        })?;
+        g.create(&mut self.particles, spawns, true, image_rate)?;
+        Ok(!clock.complete(d, now))
     }
 }
 pub struct ParticleScene {
@@ -205,6 +259,8 @@ impl ParticleScene {
                 }) as f32
         });
         self.generators.push(Generator {
+            attached: false,
+            ends_owner: false,
             owner: 0,
             source: Source::Graphics(source.clone()),
             clock: Emitter::new(now),
@@ -226,6 +282,8 @@ impl ParticleScene {
             "expected silent finite particle burst"
         );
         self.generators.push(Generator {
+            attached: false,
+            ends_owner: false,
             owner: 0,
             source: Source::Graphics(source.clone()),
             clock: Emitter::new(now),
@@ -236,10 +294,22 @@ impl ParticleScene {
     }
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
+        world.resolve_directed(now)?;
         world.collect_outputs();
         let commands = std::mem::take(&mut world.outputs);
         for (owner, pos, right, cmd) in commands {
             match cmd {
+                Command::GasParticle(path) => {
+                    // 6B7511 只在开始时写一次位置。6B756D 读取发射器的完成位，不等待末粒消失。
+                    let mut g = Generator::new(a, &path, owner, pos.map(|v| v as f32), right, now)?;
+                    g.ends_owner = true;
+                    self.generators.push(g);
+                }
+                Command::AttachedParticle(path) => {
+                    let mut g = Generator::new(a, &path, owner, pos.map(|v| v as f32), right, now)?;
+                    g.attached = true;
+                    self.generators.push(g);
+                }
                 Command::Particle(path, offset) => {
                     let position = std::array::from_fn(|k| {
                         pos[k] as f32 + offset[k] as f32 * if k == 0 && !right { -1. } else { 1. }
@@ -269,32 +339,72 @@ impl ParticleScene {
                         position[2] += pos[2] as f32;
                     }
                     let definition = ObjectDefinition::load(a, c.index)?;
-                    let facing = c.direction.unwrap_or(right);
-                    if c.particle.is_empty() {
-                        world.create(definition.into(), position, facing, now)?;
+                    let direction = c.direction.unwrap_or_else(|| right.into());
+                    let facing = direction.initial_right();
+                    let particle = if c.particle.is_empty() {
+                        None
                     } else {
-                        // 此字段是给已选 OBJ 安装的运动参数，允许 PTL 没有 object 表。
-                        let d = ParticleDocument::parse(&a.read(&c.particle)?)?;
+                        let d = ParticleDocument::parse_for_playback(&a.read(&c.particle)?)?;
                         ensure!(
                             d.diagnostics.is_empty(),
                             "invalid ACT movement particle {}",
                             c.particle
                         );
+                        Some(std::sync::Arc::new(d))
+                    };
+                    if c.warning.is_some() {
+                        world.act_warning(a, definition.into(), particle, &c, direction, now)?;
+                    } else if let Some(parent) = c.parent {
+                        let net = c.controller.context("missing ACT controller")?[0];
+                        if let Some(particle) = particle {
+                            world.create_moving(
+                                crate::passive_object::ObjectSpawn {
+                                    definition: definition.into(),
+                                    level: c.level,
+                                    master: c.master,
+                                },
+                                particle,
+                                c.position,
+                                facing,
+                                now,
+                                Some((parent, net)),
+                            )?;
+                        } else {
+                            world.send_child(
+                                parent,
+                                net,
+                                crate::passive_object::ObjectSpawn {
+                                    definition: definition.into(),
+                                    level: c.level,
+                                    master: c.master,
+                                },
+                                c.position,
+                                direction,
+                                now,
+                            )?;
+                        }
+                    } else {
+                        let rotation = particle
+                            .as_ref()
+                            .map_or([0.; 3], |p| p.rotation.map(|v| v as f32));
                         let spawn = Spawn {
                             object: 0,
                             at: now,
                             position,
-                            rotation: d.rotation.map(|v| v as f32),
+                            rotation,
                             rate: 1.,
                         };
-                        world.spawn(
-                            definition.into(),
-                            Some(d.into()),
+                        world.spawn_registered(
+                            crate::passive_object::ObjectSpawn {
+                                definition: definition.into(),
+                                level: c.level,
+                                master: c.master.or_else(|| Some(world.local_key(owner))),
+                            },
+                            particle,
                             ParticleMotion::new(spawn, facing),
+                            false,
+                            None,
                         )?;
-                    }
-                    if let Some(object) = world.instances.last_mut() {
-                        object.level = c.level;
                     }
                 }
                 _ => world.outputs.push((owner, pos, right, cmd)),
@@ -311,7 +421,10 @@ impl ParticleScene {
             )? {
                 current += 1;
             } else {
-                self.generators.remove(current);
+                let g = self.generators.remove(current);
+                if g.ends_owner {
+                    world.finish_gas(g.owner)?;
+                }
             }
         }
         let mut current = 0;

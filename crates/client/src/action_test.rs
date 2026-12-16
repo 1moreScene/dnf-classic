@@ -13,10 +13,8 @@ use dnf_game::{
     jobs::player::PlayerCharacter,
 };
 use dnf_protocol::Character;
-use dnf_pvf::{
-    town::Layer,
-    ui::{Control, Parameters},
-};
+#[cfg(test)]
+use dnf_pvf::town::Layer;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -40,6 +38,7 @@ impl TestAppearance {
         let mut actor =
             PlayerCharacter::load_job(&assets.pvf, job, position, bonuses.weapon_kind, now, 1, 0)?;
         bonuses.apply(&mut actor.runtime.attributes)?;
+        bonuses.install_attacks(&mut actor.runtime.resources);
         actor.refresh_attributes()?;
         actor.runtime.resources.motions.advance(now)?;
         let character = Character {
@@ -138,6 +137,10 @@ impl ActionTest {
         let mut position = self.actor.runtime.physics.axes.map(|axis| axis.position);
         position[0] += (self.actor.runtime.footprint[0] * 2) as f32;
         let (mut target, appearance) = TestAppearance::load(assets, job, 1, position, now)?;
+        assets.mount("active-status-resources.json")?;
+        assets.mount("active-status-hud-resources.json")?;
+        self.actor.runtime.network_identity = Some([0, 1]);
+        target.runtime.network_identity = Some([0, 2]);
         target.runtime.resources.facing = MovementDirection::Left;
         target.runtime.resources.motions.advance(now)?;
         let mut hit = crate::hit_test::HitTest::new(
@@ -182,6 +185,13 @@ impl ActionTest {
             "armor_frame":self.actor.effects.body.armor.map(|a|json!({"color":a.color,"scale_delta":a.scale_delta,"hit_offset":a.hit_offset})),
             "cancel_frame":self.actor.effects.body.cancel_frame(base.elapsed_ms()).map(|c|json!({"frame":c.frame,"scale":c.scale,"brightness":c.brightness,"alpha":c.alpha})),
             "paused":base.hit_pause.is_some(),"pause_until":base.hit_pause.map(|p|p.until_ms),"target":self.hit.as_ref().map(|hit|hit.snapshot()),"effects":self.actor.effects.animations.iter().map(|effect|json!({"attached":effect.attached,"frame":effect.animation.frame,"path":effect.path,"scale":effect.scale,"speed":effect.animation.speed_percent})).collect::<Vec<_>>()});
+        result["statuses"] = json!(
+            base.resources
+                .statuses
+                .active()
+                .map(|(k, s)| (k.name(), &s.instances))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        );
         result["attack_data"] = attack_data(&base.resources.motions.attack);
         result["cooldowns"] = Value::Object(
             base.skills
@@ -198,6 +208,30 @@ impl ActionTest {
         let mut result = self.snapshot();
         if self.hit.is_some() {
             result["skill_slots"] = json!(scene.skill_slots.values().collect::<Vec<_>>());
+            // 记录实际提交的两次投影和播放器最终帧，供离屏回放对照原绘制入口。
+            result["blind_projection"] = json!(
+                scene
+                    .blind
+                    .map(|passes| passes.map(|mask| (mask.origin, mask.factor.to_bits())))
+            );
+            let mut animations = Vec::new();
+            for (index, spec) in scene.specs.iter().enumerate() {
+                let dnf_pvf::ui::Parameters::Animation { path } = spec else {
+                    continue;
+                };
+                if !path.starts_with("common/activestatus/")
+                    && !path.starts_with("common/etc/animation/shake")
+                {
+                    continue;
+                }
+                if let Some(player) = &scene.players[index] {
+                    animations.push(json!({
+                        "path": path, "position": scene.states[index].position,
+                        "scale": player.visual().scale.map(f32::to_bits),
+                    }));
+                }
+            }
+            result["status_draw"] = json!(animations);
         }
         result
     }
@@ -222,29 +256,19 @@ impl ActionTest {
                 appearance.draw(scene, assets, &self.world, actor, index == 0)
             })?;
         if let Some(hit) = &self.hit {
-            for (i, impact) in hit.impacts.iter().enumerate() {
-                let screen = self.world.screen_position(impact.position, Layer::Normal);
-                let id = scene.add_control(
-                    Control::new(
-                        format!("action-test-hit-{i}"),
-                        screen,
-                        Parameters::Animation {
-                            path: impact.path.clone(),
-                        },
-                    )?,
-                    assets,
-                )?;
-                scene.sync_game_animation(id, &impact.animation, impact.mirrored, 1.)?;
-            }
+            hit.impacts.draw(&mut scene, assets, &self.world)?;
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);
         self.world.update_object_alpha(&mut scene, assets)?;
         if let Some(hit) = &self.hit {
+            hit.status_hud
+                .draw(&mut scene, assets, &self.world, &self.actor.runtime)?;
             let character = &self.appearance.character;
             let status = PlayerStatus::from_player(character.slot, &self.actor, &hit.rules);
             hit.ui
                 .build(&mut scene, assets, font, character, Some(&status))?;
             scene.update_skill_slots(&mut self.actor)?;
+            hit.draw_status_buttons(&mut scene, assets, &self.actor.runtime)?;
         }
         scene.audio.listener = position[0];
         Ok(scene)
@@ -299,6 +323,8 @@ impl Controller for ActionTest {
         } else if let Some(hit) = &mut self.hit {
             for event in scene.drain_events() {
                 match event.kind {
+                    EventKind::Selection(index) => hit.select_status(&event.name, index),
+                    EventKind::Clicked => hit.click_status(&event.name, &mut self.actor.runtime)?,
                     EventKind::SkillCommandToggled { slot, skill } => {
                         scene.toggle_skill_command(&mut self.actor, slot, skill)?;
                     }
@@ -320,7 +346,19 @@ impl Controller for ActionTest {
         if let Some(hit) = &mut self.hit {
             hit.update(now, self.world.collision_map())?;
             hit.check_attack(&mut self.actor, self.world.collision_map())?;
+            hit.status_attacks(&mut self.actor, &assets.pvf)?;
             hit.advance_effects(assets, now)?;
+            // 此配置没有频道和正式角色，禁止把测试效果写入账号。
+            for player in [&mut self.actor, &mut hit.target] {
+                player.runtime.resources.statuses.outgoing.clear();
+                player.runtime.resources.statuses.outgoing_shakes.clear();
+                player
+                    .runtime
+                    .resources
+                    .statuses
+                    .durability_requests
+                    .clear();
+            }
         }
         // 粒子消费后剩余的声音交给客户端，场景重建不重放上一帧的通知。
         self.actor.advance_particles(&assets.pvf)?;

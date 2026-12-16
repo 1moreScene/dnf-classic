@@ -1,0 +1,311 @@
+//! 4FB5F0、4FA610 和 944F0D。带 PTL 的 ACT 子对象及装备对象使用同一运动块。
+use super::*;
+use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT, ParticleMovement, PassiveObjectPacket};
+use dnf_pvf::equipment::PassiveObjectEffect;
+type Packet = PassiveObjectPacket<ParticleMovement>;
+
+/// 912DE6..9130C0 的序号和 4496A0 的初值。未写入的透明度两个端点均为 100。
+pub(super) fn movement(
+    d: &ParticleDocument,
+    position: [i32; 3],
+    right: bool,
+) -> Result<ParticleMovement> {
+    let mut axes = [0; 3];
+    for (i, axis) in d.axes.iter().enumerate() {
+        axes[i] = match axis.kind.as_str() {
+            "" | "[stop]" => 0,
+            "[straight line]" => 1,
+            "[sin]" => 2,
+            "[cos]" => 3,
+            name => anyhow::bail!("unknown particle movement {name}"),
+        };
+    }
+    Ok(ParticleMovement {
+        position,
+        right,
+        axes,
+        first: std::array::from_fn(|i| d.axes[i].first),
+        second: std::array::from_fn(|i| d.axes[i].second),
+        changing_term: d.changing_term,
+        changing_type: match d.changing_type.as_str() {
+            "" | "[keep changing]" => 0,
+            "[keep last value]" => 1,
+            "[ping pong]" => 2,
+            name => anyhow::bail!("unknown particle changing type {name}"),
+        },
+        gravity: d.gravity.try_into()?,
+        rotation: [
+            d.rotation[0].try_into()?,
+            d.rotation[1].try_into()?,
+            d.rotation[2].try_into()?,
+        ],
+        life: d.life.unwrap_or(0),
+        landing: match d.landing.as_str() {
+            "" | "[pierce]" => 0,
+            "[slide]" => 1,
+            "[stop]" => 2,
+            "[vanish]" => 3,
+            name => anyhow::bail!("unknown particle landing type {name}"),
+        },
+        alpha: d.transparency.unwrap_or([100; 2]).map(|v| v as u8),
+    })
+}
+
+/// 用同一份 PTL 初始化两端的时钟、角度和坐标，首帧行为必须在登记网络号之后执行。
+pub(super) fn initial_motion(m: &ParticleMovement, now: i32) -> ParticleMotion {
+    ParticleMotion::new(
+        crate::particle::Spawn {
+            object: 0,
+            at: now,
+            position: m.position.map(|v| v as f32),
+            rotation: m.rotation.map(f32::from),
+            rate: 1.,
+        },
+        m.right,
+    )
+}
+
+/// 仅从已获准的本地声明解析路径，报文不携带资源文件名。
+pub(super) fn load_motion(pvf: &Archive, path: &str) -> Result<Arc<ParticleDocument>> {
+    let doc = ParticleDocument::parse_for_playback(&pvf.read(path)?)?;
+    ensure!(
+        doc.diagnostics.is_empty(),
+        "invalid movement particle {path}"
+    );
+    Ok(Arc::new(doc))
+}
+
+impl ObjectWorld {
+    /// 4FA848 在坐标和朝向被覆盖后写出参数。先入队创建，再发该对象的首帧消息。
+    pub(crate) fn create_moving(
+        &mut self,
+        spawn: ObjectSpawn,
+        doc: Arc<ParticleDocument>,
+        position: [i32; 3],
+        right: bool,
+        now: i32,
+        sender: Option<(Identity, u16)>,
+    ) -> Result<u32> {
+        ensure!(sender.is_none() || !self.remote, "remote particle creation");
+        let motion = movement(&doc, position, right)?;
+        let index = u16::try_from(spawn.definition.index)?;
+        let level = spawn.level;
+        let id = self.spawn_registered(
+            spawn,
+            Some(doc),
+            initial_motion(&motion, now),
+            false,
+            sender.map(|(_, net)| (net, None)),
+        )?;
+        if let Some((owner, net)) = sender {
+            let packet = Packet {
+                owner,
+                index,
+                parameter: level,
+                identity: [net, id as u16],
+                motion,
+                data: vec![],
+            };
+            self.messages.push(PeerMessage {
+                kind: 2,
+                opcode: CREATE_PASSIVE_OBJECT,
+                body: packet.encode_particle()?,
+            });
+        }
+        Ok(id)
+    }
+
+    /// 46DE7C → 4FA8F0 以装备持有者原点和朝向计算偏移。
+    pub fn create_equipment_particle(
+        &mut self,
+        pvf: &Archive,
+        effect: &PassiveObjectEffect,
+        origin: [i32; 3],
+        right: bool,
+        now: i32,
+        sender: Option<(Identity, u16)>,
+    ) -> Result<u32> {
+        ensure!(
+            effect.mode == 0 && !effect.particle.is_empty(),
+            "invalid equipment particle"
+        );
+        let path = relative("equipment/character/Particle/", &effect.particle)?;
+        let doc = load_motion(pvf, &path)?;
+        let def = ObjectDefinition::load(pvf, effect.index)?.into();
+        let [x, y, z] = effect.offset;
+        let position = [
+            origin[0].wrapping_add(if right { x } else { x.wrapping_neg() }),
+            origin[1].wrapping_add(y),
+            origin[2].wrapping_add(z),
+        ];
+        self.create_moving(
+            ObjectSpawn {
+                definition: def,
+                level: effect.level,
+                master: sender.map(|s| s.0).or(self.owner).map(Key::Character),
+            },
+            doc,
+            position,
+            right,
+            now,
+            sender,
+        )
+    }
+
+    /// 944F0D 读取完毕后，按已登记的 ACT 或装备声明复核全部轴参数和运动类型。
+    fn accept_moving(
+        &mut self,
+        pvf: &Archive,
+        p: &Packet,
+        path: &str,
+        master: Option<Key>,
+        now: i32,
+    ) -> Result<bool> {
+        ensure!(
+            self.remote && p.identity != p.owner && p.data.is_empty(),
+            "invalid particle source"
+        );
+        if self.instances.iter().any(|o| o.peer_id == Some(p.identity)) {
+            return Ok(false);
+        }
+        let doc = load_motion(pvf, path)?;
+        if movement(&doc, p.motion.position, p.motion.right)? != p.motion {
+            return Ok(false);
+        }
+        let def = ObjectDefinition::load(pvf, p.index.into())?;
+        self.spawn_registered(
+            ObjectSpawn {
+                definition: def.into(),
+                level: p.parameter,
+                master,
+            },
+            Some(doc),
+            initial_motion(&p.motion, now),
+            false,
+            Some((p.identity[0], Some(p.identity[1]))),
+        )?;
+        Ok(true)
+    }
+
+    /// 不允许把带 PTL 的声明当成静止对象消费。参数错误和重放都不移除待接收记录。
+    pub fn receive_moving_child(&mut self, pvf: &Archive, p: &Packet, now: i32) -> Result<bool> {
+        let mut index = 0;
+        while index < self.expected_children.len() {
+            let (owner, c) = &self.expected_children[index];
+            if *owner == p.owner
+                && c.warning.is_none()
+                && !c.particle.is_empty()
+                && c.controller.is_some_and(|s| s[0] == p.identity[0])
+                && c.level == p.parameter
+                && c.direction == Some(p.motion.right.into())
+                && (c.index == u32::from(p.index) || c.choices.contains(&u32::from(p.index)))
+            {
+                // spawn_registered 会清除与复用编号有关的旧引用，不能在它返回后按旧下标删除。
+                let pending = self.expected_children.remove(index);
+                let result = self.accept_moving(pvf, p, &pending.1.particle, pending.1.master, now);
+                if matches!(result, Ok(true)) {
+                    return Ok(true);
+                }
+                self.expected_children.insert(index, pending);
+                result?;
+            }
+            index += 1;
+        }
+        Ok(false)
+    }
+
+    /// 装备激活表由 0x2D 接收端维护，一份已验证的声明只准创建一次。
+    pub fn receive_equipment_particle(
+        &mut self,
+        pvf: &Archive,
+        p: &Packet,
+        effect: &PassiveObjectEffect,
+        now: i32,
+    ) -> Result<bool> {
+        if self.owner != Some(p.owner)
+            || effect.mode != 0
+            || effect.particle.is_empty()
+            || effect.index != u32::from(p.index)
+            || effect.level != p.parameter
+        {
+            return Ok(false);
+        }
+        let path = relative("equipment/character/Particle/", &effect.particle)?;
+        self.accept_moving(pvf, p, &path, Some(Key::Character(p.owner)), now)
+    }
+}
+
+impl PassiveObject {
+    /// 6BB974..6BB9FC 将原点设为当前坐标，首个角度清零，以经过时间零重启同一运动。
+    pub(super) fn roll_rock(&mut self, position: [i32; 3], now: i32) -> Result<()> {
+        let mut doc = self.particle.clone().context("missing rock particle")?;
+        // 4A2350 返回运动对象 +4，原始块 +4C 是首个角度。重力在原始块 +48。
+        Arc::make_mut(&mut doc).rotation[0] = 0;
+        let motion = movement(&doc, position, self.motion.right)?;
+        if !self.remote
+            && let Some(identity) = self.peer_id
+        {
+            self.messages.push(
+                dnf_protocol::peer::SetParticlePacket {
+                    identity,
+                    motion: Some((motion.raw_block(), 0)),
+                }
+                .message(),
+            );
+        }
+        self.motion = initial_motion(&motion, now);
+        self.particle = Some(doc);
+        self.class_emitted = true;
+        self.class_sound("FIRELOCK_ROLLING_LOOP");
+        Ok(())
+    }
+}
+impl ObjectWorld {
+    /// 943511 的 0x09 只接收已登记红石的一次落地。用对应 PTL 复算允许的水平范围和全部非坐标字段。
+    pub fn receive_particle_change(
+        &mut self,
+        p: &dnf_protocol::peer::SetParticlePacket,
+        now: i32,
+    ) -> Result<bool> {
+        let Some((bytes, 0)) = p.motion else {
+            return Ok(false);
+        };
+        let Some(o) = self.instances.iter_mut().find(|o| {
+            self.remote
+                && !o.dead
+                && o.peer_id == Some(p.identity)
+                && !o.class_emitted
+                && matches!(o.definition.class, factory::Class::RedRock)
+        }) else {
+            return Ok(false);
+        };
+        let Some(doc) = o.particle.as_ref() else {
+            return Ok(false);
+        };
+        let pos = std::array::from_fn(|i| {
+            i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap())
+        });
+        let mut template = movement(doc, pos, o.motion.right)?;
+        template.rotation[0] = 0;
+        if pos[2] != 0 || template.raw_block() != bytes {
+            return Ok(false);
+        }
+        let origin = o.motion.spawn.position.map(round_coordinate);
+        // 水平直线的最大位移由出生位置、方向和寿命限定。不能把落地同步当作任意坐标移动。
+        if template.axes == [1, 0, 0] && doc.rotation == [0; 3] {
+            let dx =
+                (i64::from(pos[0]) - i64::from(origin[0])) * if template.right { 1 } else { -1 };
+            let speed = template.first[0].into_iter().max().unwrap_or_default();
+            if pos[1] != origin[1]
+                || dx < 0
+                || dx * 1000 > i64::from(speed) * i64::from(template.life)
+            {
+                return Ok(false);
+            }
+        } else if o.position()[..2] != pos[..2] {
+            return Ok(false);
+        }
+        o.roll_rock(pos, now)?;
+        Ok(true)
+    }
+}

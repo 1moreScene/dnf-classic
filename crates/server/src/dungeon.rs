@@ -36,6 +36,119 @@ pub(super) fn snapshot(
 }
 
 impl Session {
+    /// 487D50 的副本耗材请求。先验证连接、模板、槽位和余量，整批提交后再更新房间与客户端。
+    pub(super) fn consume_materials(
+        &mut self,
+        store: &mut Store,
+        body: &[u8],
+        frames: &mut Vec<Frame>,
+    ) -> Result<Vec<u8>> {
+        use dnf_protocol::inventory::{Material, UPDATE_ITEM_LIST};
+        let denied = vec![0, 23, 0];
+        let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
+            return Ok(denied);
+        };
+        if !store.leases.contains(&row.id)
+            || !(self
+                .dungeon
+                .as_ref()
+                .is_some_and(|d| d.entry.phase() == dnf_game::dungeon::EntryPhase::Ready)
+                || matches!(
+                    store.parties.run(self.actor_id),
+                    Some(crate::party::Run::Ready)
+                ))
+        {
+            return Ok(denied);
+        }
+        let Ok((rows, value)) = Material::parse(body) else {
+            return Ok(denied);
+        };
+        if self.loading_mask != Some(data.inventory_value()? ^ value) {
+            return Ok(denied);
+        }
+        let Ok(remaining) = Material::remaining(&rows, &data.inventory) else {
+            return Ok(denied);
+        };
+        for item in &rows {
+            if !matches!(item.id, 3187 | 3033..=3037) || !store.stackables.contains(&item.id) {
+                return Ok(denied);
+            }
+            let dest = dnf_game::inventory::destination(&store.equipment, &store.archive, item.id)?;
+            if !dest.stackable || !dest.accepts(0, item.slot) {
+                return Ok(denied);
+            }
+        }
+        let update = Frame {
+            kind: 0,
+            opcode: UPDATE_ITEM_LIST,
+            body: remaining.body(false)?,
+        };
+        let mut inventory = data.inventory.clone();
+        inventory.apply(&update.body, false)?;
+        let tx = store.database.transaction()?;
+        for item in &rows {
+            let old = data.inventory.spaces[&0][&item.slot].additional;
+            let changed = if old == item.amount {
+                tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",rusqlite::params![row.id,item.slot,item.id,old])?
+            } else {
+                tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",rusqlite::params![row.id,item.slot,item.id,old,item.amount])?
+            };
+            if changed != 1 {
+                return Ok(denied);
+            }
+        }
+        tx.commit()?;
+        data.inventory = inventory;
+        store.parties.slots_changed(self.actor_id, data);
+        frames.push(update);
+        Ok(Material::success(&rows))
+    }
+
+    /// 当前连接持有的角色、已就绪的房间和装备快照须同时匹配。单条条件更新原子提交。
+    pub(super) fn decrease_durability(&mut self, store: &mut Store, slot: u8) -> Result<bool> {
+        let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
+            return Ok(false);
+        };
+        if !dnf_protocol::inventory::status_wear_slot(slot)
+            || !store.leases.contains(&row.id)
+            || !(self
+                .dungeon
+                .as_ref()
+                .is_some_and(|d| d.entry.phase() == dnf_game::dungeon::EntryPhase::Ready)
+                || matches!(
+                    store.parties.run(self.actor_id),
+                    Some(crate::party::Run::Ready)
+                ))
+        {
+            return Ok(false);
+        }
+        let Some(item) = data
+            .local_details()
+            .and_then(|d| d.equipment.iter().find(|e| e.slot == slot))
+        else {
+            return Ok(false);
+        };
+        if item.durability == 0
+            || !store
+                .equipment
+                .0
+                .get(&item.id)
+                .is_some_and(|equ| equ.max_durability.unwrap_or_default() > 0)
+        {
+            return Ok(false);
+        }
+        let changed=store.database.execute(
+            "UPDATE character_items SET durability=durability-1 WHERE character_id=?1 AND space=3 AND slot=?2 AND item_id=?3 AND durability=?4 AND durability>0",
+            rusqlite::params![row.id,slot,item.id,item.durability])?;
+        if changed != 1 {
+            return Ok(false);
+        }
+        data.decrease_durability(slot)
+            .context("durability snapshot mismatch")?;
+        store.parties.slots_changed(self.actor_id, data);
+        Ok(true)
+    }
+
     /// 29 至 30 之间的校验值已经冻结。成功换位必须和持久化、组队快照在同一把锁内完成。
     pub(super) fn change_skill_slot(&mut self, store: &mut Store, slots: [u8; 2]) -> Result<bool> {
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {

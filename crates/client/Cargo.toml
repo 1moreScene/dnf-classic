@@ -24,3 +24,11 @@ cpal = "=0.15.3"
 lewton = "=0.10.2"
 rand = "=0.9.2"
 quick-xml = "=0.41.0"
+
+[features]
+# 无窗口 Python 原 EXE 对照探针使用公共资料的序列化，不改变正式会话数值。
+probe = ["dnf-game/probe"]
+
+[[example]]
+name = "elemental_attributes_probe"
+required-features = ["probe"]
