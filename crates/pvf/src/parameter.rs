@@ -152,6 +152,16 @@ impl EtcParameterDocument {
         }
         Ok(Self { declarations })
     }
+    /// 44C232 将四个百分比分别装到原 10A2B08…10A2B20。
+    pub fn summoned_monster_status_up_rate(&self) -> Result<[f32; 4]> {
+        self.declarations
+            .iter()
+            .rev()
+            .find(|d| d.tag == "[summoned monster status up rate]")
+            .context("missing [summoned monster status up rate]")?
+            .floats()
+    }
+
     /// 原重复标量声明按读取顺序覆盖，返回最后一条完整公式声明。
     pub fn damage_formula_constants(&self) -> Result<[f32; 19]> {
         self.declarations

@@ -47,6 +47,7 @@ pub struct ActiveStatusPacket {
 
 /// 944CEE 的单对象公共前缀。先按同一标识查重，再分别读取运动或方向。
 pub struct PassiveObjectHeader {
+    pub secondary: [u16; 2],
     pub owner: Option<[u16; 2]>,
     pub index: u16,
     pub parameter: i32,
@@ -62,8 +63,10 @@ impl PassiveObjectHeader {
     pub(super) fn read(r: &mut Reader<'_>) -> Result<Self> {
         ensure!(r.u8()? == 0, "unexpected object source");
         let owner = optional(r)?;
+        let secondary = identity(r)?;
         ensure!(
-            identity(r)? == [u16::MAX, 0] && r.u16()? == 1,
+            (secondary == [u16::MAX, 0] || secondary == [u16::MAX; 2] || Some(secondary) == owner)
+                && r.u16()? == 1,
             "invalid object owner or count"
         );
         let index = r.u16()?;
@@ -79,6 +82,7 @@ impl PassiveObjectHeader {
             index,
             parameter,
             identity: id,
+            secondary,
             moving: motion != 0,
         })
     }
@@ -358,12 +362,16 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let mut r = Reader::new(body);
         let PassiveObjectHeader {
             owner,
+            secondary,
             index,
             parameter,
             identity: id,
             moving,
         } = PassiveObjectHeader::read(&mut r)?;
-        ensure!(!moving, "invalid stationary object");
+        ensure!(
+            !moving && secondary == [u16::MAX, 0],
+            "invalid stationary object"
+        );
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,

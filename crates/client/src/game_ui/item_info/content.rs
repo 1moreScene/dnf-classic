@@ -97,7 +97,7 @@ fn explain(
         page.rows += 1;
         page.wrap(
             font,
-            &window::title(a, if detailed { 0x158d } else { 0x158c }, DETAIL_KEY)?,
+            &window::title(a, if detailed { 0x158d } else { 0x158c }, a.key_name(18)?)?,
             WHITE,
         )?;
     }

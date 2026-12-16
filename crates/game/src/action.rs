@@ -738,6 +738,73 @@ pub struct SubAnimation {
     pub frame: i32,
     pub layer: i32,
 }
+/// AF438C 的 MOTION 声明可独立构造初始画面，行为执行仍必须完整编译触发器与行为表。
+pub struct Motion {
+    pub sub: Vec<SubAnimation>,
+    speech: Vec<(String, i32, i32)>,
+    sounds: BTreeMap<i32, Vec<(String, i32)>>,
+}
+impl Motion {
+    /// 通用动作执行器和场景预载共用同一个附件、声音和台词读取器。
+    pub fn parse(doc: &ActionDocument) -> Result<Self> {
+        Self::read(doc, Reader::Strict)
+    }
+    /// 两种读取方式共享声明解释，回放入口允许跳过原读取器忽略的字段。
+    fn read(doc: &ActionDocument, reader: Reader) -> Result<Self> {
+        let mut speech = Vec::new();
+        let mut sub = Vec::new();
+        let mut sounds = BTreeMap::<i32, Vec<(String, i32)>>::new();
+        for d in &doc.motion {
+            match d.tag.as_str() {
+                "[BASE ANI]" | "[/SOUND]" | "[/SUB ANI]" => {}
+                "[SUB ANI]" => {
+                    let n = 3;
+                    ensure!(
+                        d.values.len().is_multiple_of(n),
+                        "incomplete ACT sub animation"
+                    );
+                    for i in (0..d.values.len()).step_by(n) {
+                        sub.push(SubAnimation {
+                            path: d.values[i].clone(),
+                            frame: d.integer(i + 1)?,
+                            layer: d.integer(i + 2)?,
+                        });
+                    }
+                }
+                "[/SPEECH]" => {}
+                "[SPEECH]" => {
+                    ensure!(d.values.len().is_multiple_of(3), "incomplete ACT speech");
+                    for i in (0..d.values.len()).step_by(3) {
+                        speech.push((d.values[i].clone(), d.integer(i + 1)?, d.integer(i + 2)?));
+                    }
+                }
+                "[/SOUND PROBABILITY]" => {}
+                "[SOUND]" | "[SOUND PROBABILITY]" => {
+                    let stride = if d.tag == "[SOUND]" { 2 } else { 3 };
+                    ensure!(
+                        d.values.len().is_multiple_of(stride),
+                        "incomplete ACT sound"
+                    );
+                    for i in (0..d.values.len()).step_by(stride) {
+                        let probability = if stride == 2 { 100 } else { d.integer(i + 2)? };
+                        sounds
+                            .entry(d.integer(i + 1)?)
+                            .or_default()
+                            .push((d.values[i].clone(), probability));
+                    }
+                }
+                // AF4CA5 继续读取到下一项，不能把 XYZ 当成 XY。
+                tag if reader == Reader::Playback && tag != "[SUB ANI WITH XY]" => continue,
+                _ => bail!("{}: unsupported ACT motion {}", d.line, d.tag),
+            }
+        }
+        Ok(Self {
+            speech,
+            sub,
+            sounds,
+        })
+    }
+}
 pub struct Program {
     pub default_attack: Option<String>,
     pub auto_end: Option<bool>,
@@ -844,53 +911,11 @@ impl Program {
                 }
             }
         }
-        let mut speech = Vec::new();
-        let mut sub = Vec::new();
-        let mut sounds = BTreeMap::<i32, Vec<(String, i32)>>::new();
-        for d in &doc.motion {
-            match d.tag.as_str() {
-                "[BASE ANI]" | "[/SOUND]" | "[/SUB ANI]" => {}
-                "[SUB ANI]" => {
-                    let n = 3;
-                    ensure!(
-                        d.values.len().is_multiple_of(n),
-                        "incomplete ACT sub animation"
-                    );
-                    for i in (0..d.values.len()).step_by(n) {
-                        sub.push(SubAnimation {
-                            path: d.values[i].clone(),
-                            frame: d.integer(i + 1)?,
-                            layer: d.integer(i + 2)?,
-                        });
-                    }
-                }
-                "[/SPEECH]" => {}
-                "[SPEECH]" => {
-                    ensure!(d.values.len().is_multiple_of(3), "incomplete ACT speech");
-                    for i in (0..d.values.len()).step_by(3) {
-                        speech.push((d.values[i].clone(), d.integer(i + 1)?, d.integer(i + 2)?));
-                    }
-                }
-                "[/SOUND PROBABILITY]" => {}
-                "[SOUND]" | "[SOUND PROBABILITY]" => {
-                    let stride = if d.tag == "[SOUND]" { 2 } else { 3 };
-                    ensure!(
-                        d.values.len().is_multiple_of(stride),
-                        "incomplete ACT sound"
-                    );
-                    for i in (0..d.values.len()).step_by(stride) {
-                        let probability = if stride == 2 { 100 } else { d.integer(i + 2)? };
-                        sounds
-                            .entry(d.integer(i + 1)?)
-                            .or_default()
-                            .push((d.values[i].clone(), probability));
-                    }
-                }
-                // AF4CA5 继续读取到下一项，不能把 XYZ 当成 XY。
-                tag if reader == Reader::Playback && tag != "[SUB ANI WITH XY]" => continue,
-                _ => bail!("{}: unsupported ACT motion {}", d.line, d.tag),
-            }
-        }
+        let Motion {
+            speech,
+            sub,
+            sounds,
+        } = Motion::read(doc, reader)?;
         let mut default_attack = None;
         let mut auto_end = None;
         for d in &doc.other {

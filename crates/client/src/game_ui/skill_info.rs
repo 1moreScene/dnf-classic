@@ -1,6 +1,6 @@
 //! CNRDSkillInfoWindow，快捷栏上下文 0。预览对象不进入战斗技能集合。
 use super::{
-    info::{DETAIL_KEY, InfoPage, decimal},
+    info::{InfoPage, decimal},
     quickslot::SkillIcon,
 };
 use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
@@ -17,7 +17,6 @@ use dnf_pvf::{
 };
 use serde::Serialize;
 
-const MODE_KEY: &str = "F7";
 const WHITE: u32 = 0xffffffff;
 const HINT: u32 = 0xfffab65e;
 const RED: u32 = 0xff3232ff;
@@ -189,13 +188,13 @@ impl SkillInfoReport {
             let hint = if self.detailed { 0x158d } else { 0x158c };
             self.page.wrap(
                 font,
-                &super::window::title(assets, hint, DETAIL_KEY)?,
+                &super::window::title(assets, hint, assets.key_name(18)?)?,
                 WHITE,
             )?;
         }
         self.page.wrap(
             font,
-            &super::window::title(assets, 0x1db9, MODE_KEY)?,
+            &super::window::title(assets, 0x1db9, assets.key_name(41)?)?,
             WHITE,
         )
     }
@@ -311,10 +310,10 @@ impl CNRDSkillInfoWindow {
     }
 
     /// 9DAC30 两个独立按下边沿。项目上排 R 为第四格，说明快捷键改为 F6。
-    pub(crate) fn key_state(&mut self, key: &str, down: bool) -> bool {
+    pub(crate) fn key_state(&mut self, key: usize, down: bool) -> bool {
         let index = match key {
-            DETAIL_KEY => 0,
-            MODE_KEY => 1,
+            18 => 0,
+            41 => 1,
             _ => return false,
         };
         let previous = std::mem::replace(&mut self.pressed[index], down);
@@ -322,7 +321,7 @@ impl CNRDSkillInfoWindow {
             return false;
         }
         if down && !previous {
-            if key == DETAIL_KEY {
+            if key == 18 {
                 self.detailed = !self.detailed;
             } else if let Some((_, doc)) = &self.source {
                 // 568595 初始标记地下城，91D200 按表中第一个同名段标记其它类别。

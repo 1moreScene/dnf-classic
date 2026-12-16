@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct CharacterInputBindings {
     pub keys: BTreeMap<i32, KeyBinding>,
     previous: BTreeSet<i32>,
+    pub shortcuts: [i32; 12],
 }
 impl CharacterInputBindings {
     /// 同一帧先取快捷键按下沿和指令逻辑键，再提交设备快照。中断输入时丢弃未完成的指令。
@@ -30,7 +31,7 @@ impl CharacterInputBindings {
         enabled &= !actor.has_active_status(super::active_status::ActiveStatus::Sleep);
         actor
             .skill_input
-            .update_shortcuts(&devices.primary, enabled);
+            .sample_shortcuts(&devices.primary, enabled, &self.shortcuts);
         let held = if enabled {
             keys
         } else {
@@ -45,6 +46,7 @@ impl CharacterInputBindings {
     pub fn fixed() -> Self {
         Self {
             previous: Default::default(),
+            shortcuts: crate::skill::slots::SHORTCUT_KEYS,
             keys: [2, 3, 0, 1, 80, 78, 57, 76, 13]
                 .into_iter()
                 .enumerate()
@@ -56,12 +58,25 @@ impl CharacterInputBindings {
     pub fn from_settings(settings: [i32; 9]) -> Self {
         Self {
             previous: Default::default(),
+            shortcuts: crate::skill::slots::SHORTCUT_KEYS,
             keys: [0, 2, 1, 3, 6, 4, 5, 8, 7]
                 .into_iter()
                 .enumerate()
                 .map(|(logical, index)| (logical as i32, KeyBinding::keyboard(settings[index])))
                 .collect(),
         }
+    }
+    /// 449AC0 和 4E8140 共用账号映射。关闭扩展栏时不把上排按下沿交给技能仲裁。
+    pub fn configured(map: &dnf_protocol::options::KeyMap, extended: bool) -> Self {
+        let mut bindings = Self::from_settings(std::array::from_fn(|i| i32::from(map.0[i])));
+        bindings.shortcuts = std::array::from_fn(|i| {
+            if i >= 6 && !extended {
+                -1
+            } else {
+                i32::from(map.0[20 + i])
+            }
+        });
+        bindings
     }
     /// 原逻辑键映射按有序表访问设备绑定，在历史更新之前应用修饰键和组禁用/松键抑制。
     pub fn pressed_keys(&mut self, devices: &BindingInputContext) -> BTreeSet<i32> {

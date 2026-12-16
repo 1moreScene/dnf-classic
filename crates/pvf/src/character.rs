@@ -91,8 +91,12 @@ impl TextValue {
                 text: value.value[1..value.value.len() - 1].to_owned(),
             });
         }
+        Self::reference(&value.value)
+    }
+
+    /// 解析已经由脚本词法器识别的字符串表引用，MOB 与 CHR 共用校验。
+    pub(crate) fn reference(value: &str) -> Result<Self> {
         let reference = value
-            .value
             .strip_prefix('<')
             .and_then(|v| v.strip_suffix('>'))
             .context("expected script string reference")?;

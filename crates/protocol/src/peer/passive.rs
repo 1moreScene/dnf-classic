@@ -7,8 +7,11 @@ use serde::{Deserialize, Serialize};
 pub struct StraightParticle {
     pub position: [i32; 3],
     pub right: bool,
+    pub straight_x: bool,
     pub speed: [i32; 2],
     pub yaw: i16,
+    pub pitch: i16,
+    pub roll: i16,
     pub life: i32,
     pub alpha: [u8; 2],
 }
@@ -119,13 +122,13 @@ impl From<&StraightParticle> for ParticleMovement {
         Self {
             position: v.position,
             right: v.right,
-            axes: [1, 0, 0],
+            axes: [v.straight_x.into(), 0, 0],
             first: [v.speed, [0; 2], [0; 2]],
             second: [[0; 2]; 3],
             changing_type: 0,
             changing_term: 0,
             gravity: 0,
-            rotation: [v.yaw, 0, 0],
+            rotation: [v.yaw, v.pitch, v.roll],
             life: v.life,
             landing: 0,
             alpha: v.alpha,
@@ -135,6 +138,8 @@ impl From<&StraightParticle> for ParticleMovement {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassiveObjectPacket<M = StraightParticle> {
     pub owner: [u16; 2],
+    /// 4FA79D 与 93B958 的无第二归属编码分别为 FFFF 0000 和 FFFF FFFF。
+    pub secondary: [u16; 2],
     pub index: u16,
     pub parameter: i32,
     pub identity: [u16; 2],
@@ -154,7 +159,10 @@ impl PassiveObjectPacket {
             position: m.position,
             right: m.right,
             speed: m.first[0],
+            straight_x: m.axes[0] == 1,
             yaw: m.rotation[0],
+            pitch: m.rotation[1],
+            roll: m.rotation[2],
             life: m.life,
             alpha: m.alpha,
         };
@@ -164,6 +172,7 @@ impl PassiveObjectPacket {
         );
         let packet = Self {
             owner: p.owner,
+            secondary: p.secondary,
             index: p.index,
             parameter: p.parameter,
             identity: p.identity,
@@ -182,7 +191,14 @@ impl<M> PassiveObjectPacket<M> {
     fn encode_movement(&self, motion: &ParticleMovement) -> Result<Vec<u8>> {
         ensure!(self.identity[1] != u16::MAX, "invalid passive identity");
         let mut body = vec![0];
-        for v in [self.owner[0], self.owner[1], u16::MAX, 0, 1, self.index] {
+        for v in [
+            self.owner[0],
+            self.owner[1],
+            self.secondary[0],
+            self.secondary[1],
+            1,
+            self.index,
+        ] {
             body.extend(v.to_le_bytes());
         }
         body.extend(self.parameter.to_le_bytes());
@@ -208,6 +224,7 @@ impl PassiveObjectPacket<ParticleMovement> {
         let mut r = Reader::new(bytes);
         let super::PassiveObjectHeader {
             owner,
+            secondary,
             index,
             parameter,
             identity,
@@ -223,6 +240,7 @@ impl PassiveObjectPacket<ParticleMovement> {
         r.finish()?;
         Ok(Self {
             owner,
+            secondary,
             index,
             parameter,
             identity,

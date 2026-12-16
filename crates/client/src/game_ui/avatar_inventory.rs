@@ -68,7 +68,11 @@ impl GameUi {
                 name: "game-window:inventory",
                 cells: [20, 31],
                 accessory: 0,
-                title: &window::title(assets, if pet { 0x526f } else { 0x526e }, "I")?,
+                title: &window::title(
+                    assets,
+                    if pet { 0x526f } else { 0x526e },
+                    assets.key_name(if pet { 17 } else { 14 })?,
+                )?,
             },
             self.manager.focused(w.handle),
         )?;

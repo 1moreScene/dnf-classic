@@ -17,6 +17,31 @@ fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"))
 }
 
+/// 地图环境音以采样点而非字节计长。原表第十项未声明，保留其概率且不重抽。
+#[test]
+fn dungeon_ambient() -> Result<()> {
+    let pcm = database::Pcm::Signed16(Arc::from([0, 128, 255, 255, 0, 0, 1, 0, 255, 127]));
+    assert_eq!(pcm.len(), 5);
+    for (i, n) in [-32768., -1., 0., 1., 32767.].into_iter().enumerate() {
+        assert_eq!(pcm.sample(i), n / 32768.);
+    }
+    let mut audio = AudioProcessor::open(root())?;
+    audio.play("ICEPALACE_AMB", Group::Map(0), None)?;
+    assert!(matches!(audio.voices[0].pcm, database::Pcm::Signed16(_)));
+    audio.stop(Group::Map(0));
+    let mut seed = 0;
+    while AudioRandom(seed).next() % 100 < 90 {
+        seed += 1;
+    }
+    audio.random = AudioRandom(seed);
+    audio.play("R_HORROR_AMB", Group::Map(0), None)?;
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    audio.random = AudioRandom(0);
+    audio.play("R_HORROR_AMB", Group::Map(0), None)?;
+    assert_eq!(audio.voices.len(), 1);
+    Ok(())
+}
+
 /// 用同一套构建和绘制路径核对三条引导、自然播完与正文滚动。
 #[test]
 fn review_dialog() -> Result<()> {
@@ -396,7 +421,7 @@ fn mounted_music_and_effects() -> Result<()> {
                 assert!(data.iter().flatten().any(|s| s.abs() > 0.00001), "{id}");
             }
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
-                assert!(pcm.iter().any(|s| *s != 128), "{id}")
+                assert!((0..pcm.len()).any(|i| pcm.sample(i) != 0.), "{id}")
             }
             _ => {}
         }
@@ -424,6 +449,9 @@ fn loops_groups_and_overlap() -> Result<()> {
     a.stop(owner);
     assert_eq!(a.voices.len(), 2);
     let pcm = a.voices[0].pcm.clone();
+    let database::Pcm::Unsigned8(pcm) = pcm else {
+        unreachable!()
+    };
     let data = samples(&mut a, pcm.len())?;
     assert!(
         pcm.iter()
@@ -604,7 +632,7 @@ fn control_changes_and_frame_sound() -> Result<()> {
     Ok(())
 }
 
-/// 用真实窗口提交入口验证音乐与点击都能到达本机设备回调。采样后清零，不向扬声器播放。
+/// 用真实窗口提交入口验证音乐、点击和怪物命中音都能到达本机设备回调。采样后清零，不向扬声器播放。
 #[test]
 #[ignore]
 fn silent_device() -> Result<()> {
@@ -623,6 +651,7 @@ fn silent_device() -> Result<()> {
         "MAP_SELECT",
         "MAP_DISAPPEAR",
         "MAP_COUNTDOWN",
+        "STAFF_HIT",
         "M_CHARACTER_SELECT",
     ] {
         let mut output = Output::open(root())?;
@@ -642,6 +671,34 @@ fn silent_device() -> Result<()> {
         }
         drop(output);
         assert!(device::SIGNAL.load(Ordering::Relaxed), "{tag}");
+    }
+    Ok(())
+}
+
+/// 使用哥布林当前实际攻击资料和公共处理器检查漏挂载，再遍历地图与召唤物的全部有效引用。
+#[test]
+fn monster_hit_audio() -> Result<()> {
+    use dnf_game::attack::AttackInfo;
+    use dnf_pvf::{attack::AttackDocument, monster::MonsterDocument};
+    let assets = Assets::open(root())?;
+    let pvf = &assets.pvf;
+    let (path, mob) = MonsterDocument::load(pvf, &MonsterDocument::paths(pvf)?, 1)?;
+    let attack = mob
+        .resource(&path, "[attack info]", 0)?
+        .context("missing goblin attack")?;
+    let data = AttackInfo::from_document(&AttackDocument::parse(&pvf.read(&attack)?)?)?;
+    assert_eq!(data.hit_wav, "STAFF_HIT");
+    let mut audio = AudioProcessor::open(root())?;
+    let owner = Group::Object(1, -1);
+    audio.play(&data.hit_wav, owner, None)?;
+    let pcm = samples(&mut audio, RATE as usize)?;
+    assert!(pcm.iter().flatten().any(|s| s.abs() > 0.001));
+    audio.stop(owner);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root().join("monster-hit-audio.json"))?)?;
+    for tag in serde_json::from_value::<Vec<String>>(manifest["roots"].clone())? {
+        audio.play(&tag, owner, None)?;
+        audio.stop(owner);
     }
     Ok(())
 }

@@ -662,6 +662,7 @@ dependencies = [
  "skrifa",
  "softbuffer",
  "swash",
+ "windows-sys 0.61.2",
  "winit",
 ]
 
@@ -709,6 +710,7 @@ dependencies = [
  "aes",
  "anyhow",
  "encoding_rs",
+ "flate2",
  "libc",
  "rustls",
  "serde",

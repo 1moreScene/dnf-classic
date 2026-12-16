@@ -76,12 +76,12 @@ impl PeerServices {
         })
     }
     /// 原频道初始化布局，保留全部保留字段和两个 NAT 端口。
-    pub fn channel_info(&self, host: IpAddr) -> Vec<u8> {
+    pub fn channel_info(&self, host: IpAddr, number: u8, name: &[u8]) -> Vec<u8> {
         let mut body = vec![0; 16];
-        dnf_protocol::put_string(&mut body, b"Citris");
+        dnf_protocol::put_string(&mut body, name);
         body.extend(1u32.to_le_bytes());
         body.extend(1u32.to_le_bytes());
-        body.extend([crate::SERVER_GROUP, 0]);
+        body.extend([crate::SERVER_GROUP, number]);
         body.extend(
             (std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -97,8 +97,8 @@ impl PeerServices {
         body
     }
     /// 原 BuildLoginOk 的账号、中继主机、TCP/UDP 端口和尾部八个保留字节。
-    pub fn login_ok(&self, host: IpAddr, account: u32) -> Vec<u8> {
-        let mut body = vec![1, 0, 4, 0, 1, 0];
+    pub fn login_ok(&self, host: IpAddr, account: u32, kind: u8) -> Vec<u8> {
+        let mut body = vec![1, 0, 4, kind, 1, 0];
         body.extend(account.to_le_bytes());
         dnf_protocol::put_string(&mut body, host.to_string().as_bytes());
         body.extend(u32::from(self.relay.port()).to_le_bytes());

@@ -75,8 +75,8 @@ impl Summon {
         self.link.map_or(self.owner, |l| l.source)
     }
     /// 6BE24C 重新取得阵的创建者。创建包保留原始坐标，即使下一帧已经跳出。
-    fn notification(&self, l: Link, id: Identity) -> Result<SummonPacket> {
-        Ok(SummonPacket {
+    fn notification(&self, l: Link, id: Identity) -> Result<SummonActorPacket> {
+        Ok(SummonActorPacket {
             source: l.source,
             identity: id,
             index: self.index.try_into()?,
@@ -110,7 +110,15 @@ impl Summon {
 }
 
 impl Summons {
-    /// 0x15、0x16 和 0x2E 在同一身份表内查重，包含阵动画尚未结束的时段。
+    /// 用归属和来源识别等待 0x16 的装备或 ACT 召唤，其他报文交给房间战斗处理。
+    pub fn expects_creation(&self, owner: Identity, source: Identity) -> bool {
+        self.0.iter().any(|s| {
+            s.owner == owner
+                && s.network.is_none()
+                && s.link.is_some_and(|l| l.remote && l.source == source)
+        })
+    }
+    /// 召唤阵和已生成的对象都持有自己的完整网络标识。
     pub fn occupied(&self, identity: Identity) -> bool {
         self.0
             .iter()
@@ -241,7 +249,7 @@ impl Summons {
         &mut self,
         pvf: &Archive,
         owner: Identity,
-        p: SummonPacket,
+        p: SummonActorPacket,
         now: i32,
     ) -> Result<bool> {
         if self.occupied(p.identity) {

@@ -1,5 +1,8 @@
 //! 普通地下城的 MAP 登记、迷宫房间与单人进图顺序。地图和生成记录以服务端通知为准。
+pub mod battle;
 mod entry;
+mod layout;
+pub mod score;
 use crate::world::CNRDMap;
 use anyhow::{Context, Result, bail, ensure};
 use dnf_protocol::{
@@ -18,7 +21,8 @@ use dnf_pvf::{
         resolve,
     },
 };
-pub use entry::{LORIEN, LoadingValues};
+pub use entry::LoadingValues;
+pub use layout::DungeonLayout;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -31,6 +35,8 @@ pub struct RegisteredMap {
 /// map.lst 的编号索引供各副本共用，不按目录前缀推断房间归属。
 pub struct MapCatalog {
     pub maps: BTreeMap<u16, RegisteredMap>,
+    monster_tables: std::sync::Arc<dnf_pvf::monster::MonsterTables>,
+    reaction_rules: std::sync::Arc<battle::ReactionRules>,
 }
 
 impl MapCatalog {
@@ -46,10 +52,14 @@ impl MapCatalog {
             let map = Map::parse(&pvf.read(&path)?).with_context(|| path.clone())?;
             maps.insert(index.try_into()?, RegisteredMap { path, map });
         }
-        Ok(Self { maps })
+        Ok(Self {
+            maps,
+            monster_tables: std::sync::Arc::new(dnf_pvf::monster::MonsterTables::load(pvf)?),
+            reaction_rules: std::sync::Arc::new(battle::ReactionRules::load(pvf)?),
+        })
     }
 
-    /// 先取房间显式指定的 MAP（优先首领表），没有指定才按 MAP 归属和图形查找。
+    /// 两张指定表分别约束普通房和首领房。没有对应指定表才按 MAP 类型、归属和图形查找。
     /// 第二列为入口声明，不能作为另一个可匹配的第一列。
     pub fn candidates(
         &self,
@@ -61,18 +71,16 @@ impl MapCatalog {
         let boss = pos == info.boss_position.map(i32::from);
         let kind = if boss { "[boss]" } else { "[normal]" };
         let accepts = |map: &Map| map.kind.as_deref() == Some(kind);
-        let spec = maze
-            .specified(pos, boss)
-            .filter(|v| !v.is_empty())
-            .or_else(|| maze.specified(pos, false).filter(|v| !v.is_empty()));
+        let spec = maze.specified(pos, boss).filter(|v| !v.is_empty());
         if let Some(ids) = spec {
             let mut result = Vec::new();
             for &id in ids {
                 let index = u16::try_from(id)?;
-                let entry = self.maps.get(&index).context("unknown specified map")?;
-                if accepts(&entry.map) {
-                    result.push(index);
-                }
+                ensure!(
+                    self.maps.contains_key(&index),
+                    "unknown specified map {index}"
+                );
+                result.push(index);
             }
             return Ok(result);
         }
@@ -186,11 +194,13 @@ pub fn path_gates(
 
 #[derive(Debug)]
 pub struct Room {
+    pub monster_difficulty: battle::MonsterDifficulty,
+    /// 当前房间的创建记录。复用时只更新本次报文携带的随机种子与标志。
     pub start: StartMap,
     pub map_index: u16,
     pub gates: Vec<PathGate>,
     pub collision: CNRDMap,
-    pub start_area: [i32; 4],
+    pub start_area: Option<[i32; 4]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -204,16 +214,32 @@ pub enum EntryPhase {
     Rejected,
 }
 
-/// 限定普通单人首次进图。构造前由调用方从实际城镇门取得 WDM；不生成未经核实的服务端随机值。
+/// 普通单人和组队共用的选图、首次进图和相邻房间加载。
 pub struct DungeonEntry {
     selection: SelectDungeon,
     script: DungeonScript,
     phase: EntryPhase,
-    info: Option<DungeonInfo>,
+    layout: Option<DungeonLayout>,
     room: Option<Room>,
+    visited: BTreeMap<[u8; 2], Room>,
 }
 
 impl DungeonEntry {
+    /// 仅向本次迷宫开放已通过通知 28 验证的候选和领主坐标。
+    pub fn layout(&self) -> Option<&DungeonLayout> {
+        self.layout.as_ref()
+    }
+
+    /// 客户端切换本房通道附件时复用当前通行表。
+    pub fn current_mut(&mut self) -> Option<&mut Room> {
+        self.room.as_mut()
+    }
+
+    /// 判断是否可以沿通知 29 的复用分支恢复。
+    pub fn visited(&self, position: [u8; 2]) -> bool {
+        self.visited.contains_key(&position)
+    }
+
     /// 从选图门复查无任务条件、最低等级及普通难度，不默许材料、任务或地狱条件。
     pub fn select(
         pvf: &Archive,
@@ -238,25 +264,25 @@ impl DungeonEntry {
                     .context("missing minimum level")?,
             "level too low"
         );
-        ensure!(
-            script.required_item.is_none()
-                && script.tower_maps.is_empty()
-                && script.pathgate_object.is_some()
-                && !script.mazes.is_empty(),
-            "unsupported entry requirements"
-        );
+        ensure!(script.normal_entry(), "unsupported entry requirements");
         Ok(Self {
             selection,
             script,
             phase: EntryPhase::Selecting,
-            info: None,
+            layout: None,
             room: None,
+            visited: BTreeMap::new(),
         })
     }
 
     /// 服务端抽取候选和客户端核对通知共用本次选择的声明。
     pub fn script(&self) -> &DungeonScript {
         &self.script
+    }
+
+    /// 本次命令 16 选择的难度，进入房间前由通知 28 复核，后续换房保持不变。
+    pub fn difficulty(&self) -> u8 {
+        self.selection.dungeon_difficulty
     }
 
     /// 已通过起始房间检查的地图资料，仅允许加载阶段安装额外通行表。
@@ -301,21 +327,11 @@ impl DungeonEntry {
                         && info.dungeon_difficulty == self.selection.dungeon_difficulty,
                     "selection mismatch"
                 );
-                let maze = self
-                    .script
-                    .mazes
-                    .get(usize::from(info.maze_index))
-                    .context("unknown maze")?;
-                ensure!(maze.quest_connection.is_none(), "quest state required");
-                ensure!(
-                    maze.boss_map.contains(&info.boss_position.map(i32::from)),
-                    "invalid boss position"
-                );
-                self.info = Some(info);
+                self.layout = Some(catalog.layout(&self.script, info)?);
                 self.phase = EntryPhase::AwaitingMap;
             }
-            (EntryPhase::AwaitingMap, Notification::StartMap(start)) => {
-                self.room = Some(self.load_room(pvf, catalog, start)?);
+            (EntryPhase::AwaitingMap | EntryPhase::Ready, Notification::StartMap(start)) => {
+                self.start_room(pvf, catalog, start)?;
                 self.phase = EntryPhase::Loading;
             }
             (EntryPhase::AwaitingFinish, Notification::FinishLoading) => {
@@ -326,52 +342,124 @@ impl DungeonEntry {
         Ok(())
     }
 
-    /// 首次进图不能复用未建立的房间；地图必须满足本迷宫、坐标和 MAP 的起始区域声明。
-    fn load_room(&self, pvf: &Archive, catalog: &MapCatalog, start: StartMap) -> Result<Room> {
-        let info = self.info.as_ref().context("missing dungeon info")?;
-        let maze = &self.script.mazes[usize::from(info.maze_index)];
-        let pos = start.position.map(i32::from);
-        let data = match &start.info {
-            MapInfo::Create(data) | MapInfo::Recreate(data) => data,
-            MapInfo::Reuse => bail!("cannot reuse absent map"),
+    /// 494520 按格子复用或重建。先验证下一间再换出当前房间，错误报文不改变访问记录。
+    fn start_room(&mut self, pvf: &Archive, catalog: &MapCatalog, start: StartMap) -> Result<()> {
+        let layout = self.layout.as_ref().context("missing dungeon info")?;
+        let pos = start.position;
+        if let Some(current) = &self.room {
+            ensure!(
+                current
+                    .gates
+                    .iter()
+                    .any(|g| g.destination == Some(pos.map(i32::from))),
+                "no pathgate to next room"
+            );
+        }
+        let next = match &start.info {
+            MapInfo::Reuse => {
+                let mut old = self
+                    .visited
+                    .remove(&pos)
+                    .context("cannot reuse absent map")?;
+                old.start.map_random_seed = start.map_random_seed;
+                old.start.dungeon_flags = start.dungeon_flags;
+                old
+            }
+            MapInfo::Create(data) | MapInfo::Recreate(data) => {
+                ensure!(
+                    !self.visited.contains_key(&pos) || matches!(start.info, MapInfo::Recreate(_)),
+                    "map already created"
+                );
+                if self.room.is_none() {
+                    ensure!(
+                        layout
+                            .starts
+                            .iter()
+                            .any(|(p, ids)| *p == pos && ids.contains(&data.map_index)),
+                        "map outside entry candidates"
+                    );
+                }
+                let room = layout.room(pvf, catalog, &self.script, start)?;
+                self.visited.remove(&pos);
+                room
+            }
         };
-        let map_index = data.map_index;
-        ensure!(
-            catalog.initial_maps(info, maze, pos)?.contains(&map_index),
-            "map outside entry candidates"
-        );
-        let entry = catalog.maps.get(&map_index).context("unknown entry map")?;
-        let map = &entry.map.dungeon;
-        let start_area = map
-            .dungeon_start_area
-            .context("missing dungeon start area")?;
-        let gates = path_gates(
-            self.script
-                .pathgate_object
-                .context("missing pathgate object")?,
-            map.pathgate_pos.context("missing pathgate pos")?,
-            maze.cell(pos)?,
-            pos,
-            info.boss_position.map(i32::from),
-        );
-        let collision = CNRDMap::load(pvf, &entry.path, &entry.map)?;
-        Ok(Room {
-            start,
-            map_index,
-            gates,
-            collision,
-            start_area,
-        })
+        if let Some(previous) = self.room.replace(next) {
+            self.visited.insert(previous.start.position, previous);
+        }
+        Ok(())
     }
 
     /// 命令 40 只确认本端加载，仍需通知 30 才能进入房间。
     pub fn finish_loading(&mut self, body: &[u8]) -> Result<FinishLoading> {
+        let request = FinishLoading::parse(body)?;
+        self.await_finish()?;
+        Ok(request)
+    }
+
+    /// 窗口排入命令 40 后立即禁止重复提交，正文由持有最新角色资料的连接线程生成。
+    pub fn await_finish(&mut self) -> Result<()> {
         ensure!(
             self.phase == EntryPhase::Loading,
             "unexpected FINISH_LOADING"
         );
-        let request = FinishLoading::parse(body)?;
         self.phase = EntryPhase::AwaitingFinish;
-        Ok(request)
+        Ok(())
+    }
+
+    /// 服务端已核对全部在线成员的命令 40，按房间只发布一次 30。
+    pub fn release_loading(&mut self) -> Result<Frame> {
+        ensure!(self.phase == EntryPhase::Loading, "room not loading");
+        let done = Notification::FinishLoading.frame()?;
+        self.phase = EntryPhase::Ready;
+        Ok(done)
+    }
+}
+
+impl DungeonLayout {
+    /// 按本次迷宫的实际格子安装通道和通行表。起始矩形只在首次放置角色时使用。
+    pub fn room(
+        &self,
+        pvf: &Archive,
+        catalog: &MapCatalog,
+        script: &DungeonScript,
+        start: StartMap,
+    ) -> Result<Room> {
+        let map_index = match &start.info {
+            MapInfo::Create(data) | MapInfo::Recreate(data) => data.map_index,
+            MapInfo::Reuse => bail!("cannot construct a reused map"),
+        };
+        ensure!(
+            self.rooms
+                .iter()
+                .any(|r| r.position == start.position && r.maps.contains(&map_index)),
+            "map outside maze candidates"
+        );
+        let maze = script
+            .mazes
+            .get(usize::from(self.info.maze_index))
+            .context("unknown maze")?;
+        let pos = start.position.map(i32::from);
+        let entry = catalog.maps.get(&map_index).context("unknown map")?;
+        let map = &entry.map.dungeon;
+        let gates = path_gates(
+            script.pathgate_object.context("missing pathgate object")?,
+            map.pathgate_pos.context("missing pathgate pos")?,
+            maze.cell(pos)?,
+            pos,
+            self.info.boss_position.map(i32::from),
+        );
+        let collision = CNRDMap::load(pvf, &entry.path, &entry.map)?;
+        Ok(Room {
+            monster_difficulty: battle::MonsterDifficulty::new(
+                script,
+                self.info.dungeon_difficulty,
+            )?,
+            start,
+            map_index,
+            gates,
+            collision,
+            start_area: map.dungeon_start_area,
+        })
     }
 }

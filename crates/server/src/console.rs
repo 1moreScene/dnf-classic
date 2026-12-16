@@ -14,7 +14,8 @@ pub const HELP: &str = "--console 启用本地频道命令，每行一条
   player <角色名> <正文>
   party <队伍编号> <正文>
   party-of <队员名> <正文>
-  channel <正文>";
+  channel <正文>（默认频道）
+  channel-id <频道编号> <正文>";
 
 /// 只分隔命令与目标，消息内部的空格原样保留。
 fn split(input: &str) -> Result<(&str, &str)> {
@@ -33,7 +34,15 @@ fn send(shared: &Shared, line: &str) -> Result<String> {
         return crate::experience::request(shared, name, amount);
     }
     let (target, text) = match command {
-        "channel" => (SystemTarget::Channel, rest),
+        "channel" => (SystemTarget::Channel(crate::channel::OPEN[0]), rest),
+        "channel-id" => {
+            let (id, text) = split(rest)?;
+            let number = id.parse()?;
+            if !crate::channel::OPEN.contains(&number) {
+                bail!("频道未开放");
+            }
+            (SystemTarget::Channel(number), text)
+        }
         "player" | "party" | "party-of" => {
             let (recipient, text) = split(rest)?;
             let target = match command {

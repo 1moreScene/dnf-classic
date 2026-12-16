@@ -91,6 +91,31 @@ impl CharacterResources {
             ability.install(&mut self.motions.attack);
         }
     }
+    /// 4ED0EA…4ED20E 仅在 Waiting 和 Rest 之间切换，不重复重置动作，也不覆盖职业主体。
+    pub(crate) fn refresh_waiting(&mut self, clear: bool) -> Result<()> {
+        let Some(rest) = self.scene_waiting_body_motion() else {
+            return Ok(());
+        };
+        let Some(waiting) = self.motion_handle(ActionMotion::Waiting, 0) else {
+            return Ok(());
+        };
+        let (from, to) = if clear {
+            (waiting, rest)
+        } else {
+            (rest, waiting)
+        };
+        if from != to
+            && self
+                .motions
+                .current()
+                .is_some_and(|(key, _)| self.body_handles[from as usize] == key)
+        {
+            self.install_body_motion(Some(to))?;
+            CharacterEntryEnvironment::reset_body_motion(self)?;
+            self.motions.advance(self.now_ms)?;
+        }
+        Ok(())
+    }
 
     /// 从所属职业 CHR 建立真实主体池，攻击资料仍按本表下标分别缓存。
     pub fn load(
@@ -436,9 +461,9 @@ impl CharacterEntryEnvironment for CharacterResources {
             .1
             .frame_time_ms(self.dash_attack_deceleration_frame))
     }
-    /// 普通场景等待主体与角色 Waiting 使用同一资源身份。
+    /// 4EADEA、4F1CB6 装入角色 +2490，+600 → 7A7D10 取出独立 Rest 实例。
     fn scene_waiting_body_motion(&mut self) -> Option<u32> {
-        self.motion_handle(ActionMotion::Waiting, 0)
+        self.motion_handle(ActionMotion::Rest, 0)
     }
     /// 当前基础验证场景沿用普通等待动作。
     fn scene_kind(&mut self) -> i32 {

@@ -394,13 +394,7 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
 }
 
-/// 已解码的命中特效沿用碰撞时坐标，生命周期不依赖受击者切帧或子弹回收。
-pub struct Impact {
-    pub position: [i32; 3],
-    pub mirrored: bool,
-    pub path: String,
-    pub animation: dnf_game::animation::CNRDAnimation,
-}
+use crate::actor_view::Impact;
 
 #[derive(Default)]
 pub(crate) struct Impacts {
@@ -494,24 +488,7 @@ impl Impacts {
     }
     /// 真实命中特效按场景时钟推进，物件销毁不影响已经发出的 ANI。
     pub fn advance(&mut self, assets: &mut crate::assets::Assets, now: i32) -> Result<()> {
-        for effect in self.pending.drain(..) {
-            for path in effect.paths {
-                let animation =
-                    dnf_game::animation::CNRDAnimation::new(assets.game_animation(&path)?, now)?;
-                self.impacts.push(Impact {
-                    path,
-                    position: effect.position,
-                    mirrored: effect.mirrored,
-                    animation,
-                });
-            }
-        }
-        for effect in &mut self.impacts {
-            effect.animation.advance(now)?;
-        }
-        self.impacts.retain(|e| !e.animation.finished);
-
-        Ok(())
+        Impact::advance(&mut self.impacts, self.pending.drain(..), assets, now)
     }
     /// 测试与组队共用相同投影和动画绘制。
     pub fn draw(
@@ -520,25 +497,9 @@ impl Impacts {
         assets: &mut crate::assets::Assets,
         world: &crate::town::MapScene,
     ) -> Result<()> {
-        use dnf_pvf::{
-            town::Layer,
-            ui::{Control, Parameters},
-        };
         for (i, impact) in self.impacts.iter().enumerate() {
-            let screen = world.screen_position(impact.position, Layer::Normal);
-            let id = scene.add_control(
-                Control::new(
-                    format!("action-test-hit-{i}"),
-                    screen,
-                    Parameters::Animation {
-                        path: impact.path.clone(),
-                    },
-                )?,
-                assets,
-            )?;
-            scene.sync_game_animation(id, &impact.animation, impact.mirrored, 1.)?;
+            impact.draw(scene, assets, world, format!("action-test-hit-{i}"))?;
         }
-
         Ok(())
     }
 }

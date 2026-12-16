@@ -3,7 +3,7 @@ use super::StationaryObjectPacket;
 use crate::{Reader, nudp::PeerMessage};
 use anyhow::{Result, ensure};
 
-pub const CREATE_MONSTER: u16 = 0x16;
+pub use SUMMON_MONSTER as CREATE_MONSTER;
 pub const CREATE_APC: u16 = 0x2e;
 pub const SUMMON_CIRCLE: u16 = 48024;
 pub const APC_NETWORK: u16 = 0x111;
@@ -38,14 +38,20 @@ impl SummonOptions {
     /// 94575D、9451EC 所在的读取分支保留持续时间符号。
     fn read(r: &mut Reader<'_>) -> Result<Self> {
         let flags = [r.u8()?, r.u8()?, r.u8()?];
-        ensure!(
-            matches!(flags, [0, 0, 0] | [0, 2, 0] | [1, 2, 0]),
-            "unsupported summon options"
-        );
-        Ok(Self {
+        let options = Self {
             flags,
             duration: r.u32()? as i32,
-        })
+        };
+        options.validate()?;
+        Ok(options)
+    }
+    /// 装备和 ACT 的单体召唤只接受对应的三种选项组合。
+    fn validate(self) -> Result<()> {
+        ensure!(
+            matches!(self.flags, [0, 0, 0] | [0, 2, 0] | [1, 2, 0]),
+            "unsupported summon options"
+        );
+        Ok(())
     }
 }
 
@@ -103,7 +109,7 @@ pub enum SummonActor {
     Apc,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SummonPacket {
+pub struct SummonActorPacket {
     pub source: [u16; 2],
     pub identity: [u16; 2],
     pub index: u16,
@@ -116,7 +122,7 @@ pub struct SummonPacket {
     pub options: SummonOptions,
 }
 
-impl SummonPacket {
+impl SummonActorPacket {
     /// 4FAC94 和 4F8456 的创建参数。APC 的网络号由接收端安装，报文只写对象号。
     pub fn message(self) -> Result<PeerMessage> {
         ensure!(
@@ -128,27 +134,31 @@ impl SummonPacket {
         let mut body = Vec::new();
         let opcode = match self.actor {
             SummonActor::Monster(jump) => {
-                body.push(0);
-                body.extend(self.source.into_iter().flat_map(u16::to_le_bytes));
-                body.extend(self.stat.to_le_bytes());
-                body.extend(self.team.to_le_bytes());
-                body.push(1);
-                body.extend(self.index.to_le_bytes());
-                body.push(self.level);
-                body.extend(self.identity.into_iter().flat_map(u16::to_le_bytes));
-                body.push(self.right.into());
-                body.extend(self.position.into_iter().flat_map(i16::to_le_bytes));
-                if let Some(data) = jump {
-                    body.push(1);
-                    body.extend(8u16.to_le_bytes());
-                    body.extend(data);
-                } else {
-                    body.extend([0; 3]);
+                let [link, on_source_lost, skill_level] = self.options.flags;
+                return SummonPacket {
+                    channel: false,
+                    source: self.source,
+                    inherited: self.stat,
+                    team: self.team,
+                    monsters: vec![SummonMonster {
+                        index: self.index,
+                        level: self.level,
+                        identity: self.identity,
+                        direction: self.right.into(),
+                        position: self.position,
+                        action: u8::from(jump.is_some()),
+                        data: jump.map(Vec::from).unwrap_or_default(),
+                        parameters: Some(SummonParameters {
+                            link,
+                            on_source_lost,
+                            skill_level,
+                            lifetime: self.options.duration,
+                        }),
+                        factory_argument: 0,
+                        field_2d50: 0,
+                    }],
                 }
-                body.push(1);
-                self.options.write(&mut body);
-                body.extend([0; 6]);
-                CREATE_MONSTER
+                .message();
             }
             SummonActor::Apc => {
                 ensure!(self.identity[0] == APC_NETWORK, "invalid APC network");
@@ -177,36 +187,39 @@ impl SummonPacket {
         let mut r = Reader::new(body);
         let result = match opcode {
             CREATE_MONSTER => {
-                ensure!(r.u8()? == 0, "unexpected monster binding");
-                let source = [r.u16()?, r.u16()?];
-                let stat = r.u16()? as i16;
-                let team = r.u16()?;
-                ensure!(r.u8()? == 1, "expected one monster");
-                let index = r.u16()?;
-                let level = r.u8()?;
-                let identity = [r.u16()?, r.u16()?];
-                let dir = r.u8()?;
-                let position = [r.u16()? as i16, r.u16()? as i16, r.u16()? as i16];
-                let jump = match (r.u8()?, r.u16()?) {
-                    (0, 0) => None,
-                    (1, 8) => Some(r.take(8)?.try_into()?),
-                    _ => anyhow::bail!("unsupported monster spawn mode"),
+                let packet = SummonPacket::decode_body(r.take(body.len())?)?;
+                let [m] = packet.monsters.as_slice() else {
+                    anyhow::bail!("expected one monster")
                 };
                 ensure!(
-                    dir <= 1 && r.u8()? == 1,
-                    "invalid monster direction or options"
+                    !packet.channel
+                        && m.direction <= 1
+                        && m.field_2d50 == 0
+                        && m.factory_argument == 0,
+                    "invalid monster binding"
                 );
-                let options = SummonOptions::read(&mut r)?;
-                ensure!(r.u32()? == 0 && r.u16()? == 0, "unexpected monster suffix");
+                let jump = match (m.action, m.data.as_slice()) {
+                    (0, []) => None,
+                    (1, data) => Some(data.try_into()?),
+                    _ => anyhow::bail!("unsupported monster spawn mode"),
+                };
+                let params = m
+                    .parameters
+                    .ok_or_else(|| anyhow::anyhow!("missing monster options"))?;
+                let options = SummonOptions {
+                    flags: [params.link, params.on_source_lost, params.skill_level],
+                    duration: params.lifetime,
+                };
+                options.validate()?;
                 Self {
-                    source,
-                    identity,
-                    index,
-                    team,
-                    level,
-                    right: dir == 1,
-                    position,
-                    stat,
+                    source: packet.source,
+                    identity: m.identity,
+                    index: m.index,
+                    team: packet.team,
+                    level: m.level,
+                    right: m.direction == 1,
+                    position: m.position,
+                    stat: packet.inherited,
                     actor: SummonActor::Monster(jump),
                     options,
                 }
@@ -305,6 +318,133 @@ impl SummonCommandPacket {
             target,
             controller,
             command,
+        })
+    }
+}
+
+pub const SUMMON_MONSTER: u16 = 0x16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SummonParameters {
+    pub link: u8,
+    pub on_source_lost: u8,
+    pub skill_level: u8,
+    pub lifetime: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummonMonster {
+    pub index: u16,
+    pub level: u8,
+    pub identity: [u16; 2],
+    pub direction: u8,
+    pub position: [i16; 3],
+    pub action: u8,
+    pub data: Vec<u8>,
+    pub parameters: Option<SummonParameters>,
+    pub factory_argument: u32,
+    pub field_2d50: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummonPacket {
+    pub channel: bool,
+    pub source: [u16; 2],
+    pub inherited: i16,
+    pub team: u16,
+    pub monsters: Vec<SummonMonster>,
+}
+
+impl SummonPacket {
+    /// 4FAC9C 逐字段写入，附加参数为连续七字节，不能使用 Rust 结构体对齐。
+    pub fn message(&self) -> Result<PeerMessage> {
+        let mut body = vec![self.channel as u8];
+        for value in self.source {
+            body.extend(value.to_le_bytes());
+        }
+        body.extend(self.inherited.to_le_bytes());
+        body.extend(self.team.to_le_bytes());
+        body.push(self.monsters.len().try_into()?);
+        for m in &self.monsters {
+            body.extend(m.index.to_le_bytes());
+            body.push(m.level);
+            for value in m.identity {
+                body.extend(value.to_le_bytes());
+            }
+            body.push(m.direction);
+            for value in m.position {
+                body.extend(value.to_le_bytes());
+            }
+            body.push(m.action);
+            body.extend(u16::try_from(m.data.len())?.to_le_bytes());
+            body.extend(&m.data);
+            body.push(m.parameters.is_some() as u8);
+            if let Some(p) = m.parameters {
+                body.extend([p.link, p.on_source_lost, p.skill_level]);
+                body.extend(p.lifetime.to_le_bytes());
+            }
+            body.extend(m.factory_argument.to_le_bytes());
+            body.extend(m.field_2d50.to_le_bytes());
+        }
+        Ok(PeerMessage {
+            kind: 2,
+            opcode: SUMMON_MONSTER,
+            body,
+        })
+    }
+
+    /// 945597…945779 保留原始等级、出场参数和未知字段，工厂实例化时再应用等级下限。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let channel = r.u8()?;
+        ensure!(channel <= 1, "invalid summon channel flag");
+        let channel = channel != 0;
+        let source = [r.u16()?, r.u16()?];
+        let inherited = r.u16()? as i16;
+        let team = r.u16()?;
+        let count = r.u8()?;
+        let mut monsters = Vec::with_capacity(count.into());
+        for _ in 0..count {
+            let index = r.u16()?;
+            let level = r.u8()?;
+            let identity = [r.u16()?, r.u16()?];
+            let direction = r.u8()?;
+            let position = [r.u16()? as i16, r.u16()? as i16, r.u16()? as i16];
+            let action = r.u8()?;
+            let len = r.u16()?;
+            let data = r.take(len.into())?.to_vec();
+            let present = r.u8()?;
+            ensure!(present <= 1, "invalid summon options flag");
+            let parameters = if present != 0 {
+                Some(SummonParameters {
+                    link: r.u8()?,
+                    on_source_lost: r.u8()?,
+                    skill_level: r.u8()?,
+                    lifetime: r.u32()? as i32,
+                })
+            } else {
+                None
+            };
+            monsters.push(SummonMonster {
+                index,
+                level,
+                identity,
+                direction,
+                position,
+                action,
+                data,
+                parameters,
+                factory_argument: r.u32()?,
+                field_2d50: r.u16()?,
+            });
+        }
+        r.finish()?;
+        Ok(Self {
+            channel,
+            source,
+            inherited,
+            team,
+            monsters,
         })
     }
 }

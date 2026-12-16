@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use dnf_game::{
     character::skill_use::SkillUseEnvironment,
     jobs::player::PlayerCharacter,
-    skill::{SkillLevels, SkillType, slots::SHORTCUT_KEYS},
+    skill::{SkillLevels, SkillType},
 };
 use dnf_protocol::skill::QUICK_SLOTS;
 use dnf_pvf::ui::parameters::SpriteRef;
@@ -140,7 +140,8 @@ impl Scene {
 
     /// A4BD90 构造六个普通槽和六个扩展槽。键位取与输入同源的设置表，空位也保留键帽。
     pub(crate) fn build_skill_slots(&mut self, assets: &mut Assets, extended: bool) -> Result<()> {
-        for (column, (slot, key)) in QUICK_SLOTS.into_iter().zip(SHORTCUT_KEYS).enumerate() {
+        for (column, slot) in QUICK_SLOTS.into_iter().enumerate() {
+            let key = i32::from(assets.options.keys.0[20 + column]);
             let upper = column >= 6;
             if upper && !extended {
                 break;
@@ -154,9 +155,13 @@ impl Scene {
                 assets,
                 &format!("hud:skill:{slot}"),
                 "interface/option/shortcut.img",
-                key,
+                if key < 109 { key } else { 0 },
                 position,
             )?;
+            if key >= 109 {
+                // 无键帽的槽仍能拖入、封印和显示技能。不可用键不能索引 IMG。
+                self.set_alpha(id, 0)?;
+            }
             self.skill_slots.insert(
                 id.index(),
                 SkillSlot {

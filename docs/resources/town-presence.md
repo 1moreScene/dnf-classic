@@ -5,7 +5,7 @@
 ## 区域与会话
 
 - `Town::login_area` 和客户端、服务端的私有区域判断共用 TWN 的 `Area::is_gate`。`[gate]` 是私人房间，`[dungeon gate]` 仍是公共区域。依据见[房间与入场](seria-room.md)及[城镇脚本](../pvf-script/town-map-tile.md)。一个角色同时只有一个租约，私人房间不进入公共区域成员表。
-- [TownPresence](../../references/Citris60-Server/src/Citris60.Server/Session/Town/TownPresence.cs) 的 `SameArea` 检查 Visible、Channel、Town、Area 和 PrivateOwner。当前 Rust 服务每个实例一个频道。[服务端](../../crates/server/src/town_presence.rs)在更新位置或切换区域时持有同一把 Store 锁。本人入场和原有成员的增量通知按这次变更排序。写 TLS 前释放所有成员与队列锁。断线、返回选角、切换区域均释放原区域的队列。
+- [TownPresence](../../references/Citris60-Server/src/Citris60.Server/Session/Town/TownPresence.cs) 的 `SameArea` 检查 Visible、Channel、Town、Area 和 PrivateOwner。Rust 服务允许多个[频道](channels.md)共用一个实例，频道号参与可见性判断。[服务端](../../crates/server/src/town_presence.rs)在更新位置或切换区域时持有同一把 Store 锁。本人入场和原有成员的增量通知按这次变更排序。写 TLS 前释放所有成员与队列锁。断线、返回选角、切换区域均释放原区域的队列。
 - [位置命令](../../references/Citris60-Server/src/Citris60.Server/Handlers/Core/TownAndTutorialHandlers.cs)继续走频道。37 的首次入场使用登录区域，后续更新位置。38 仍须通过[门及落点校验](town-areas.md)。每次选角复用 `BuildCurrentCharacterInfo` 对应的本人身份包，后续等级变化刷新该身份。背包、进度和详情不向其他玩家转发。
 - 参考服务的 `Enter` 还向同频道分发身份和活动信息，`LeaveLocked` 向频道分发离线信息。城镇场景只显示同一公共区域的角色，跨区邀请和队伍状态另由[组队服务](party.md)投递。取消组队选图时，客户端先按同区域的本人通知 23 更新位置，再核对通知 24 中的本人记录。单人进图时，服务端在移出街道前清理组队请求，同街道由城镇服务通知离场，跨区待处理邀请由组队服务通知。
 - 参考队列上限为 8192 帧、4 MiB，满时优先移除旧移动。公共区域的频道读取采用项目网络线程已有的 20 毫秒轮询间隔，单次读取内部保留半包，仍执行原有 120 秒空闲超时。客户端每 20 秒检查并发送频道保活，持续有对等动作待发送时也会检查计时。间隔是项目调度选择。

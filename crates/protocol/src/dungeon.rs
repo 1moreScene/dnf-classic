@@ -3,10 +3,13 @@ use crate::{Frame, Reader};
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
+mod combat;
+pub use combat::*;
 pub const SELECT_DUNGEON: u16 = 16;
 pub const DUNGEON_INFO: u16 = 28;
 pub const START_MAP: u16 = 29;
 pub const FINISH_LOADING: u16 = 40;
+pub const MOVE_MAP: u16 = 48;
 pub const FINISH_LOADING_NOTIFICATION: u16 = 30;
 
 impl crate::Client {
@@ -120,6 +123,45 @@ impl SelectDungeonReply {
                 Ok(body)
             }
         }
+    }
+}
+
+/// 48FF3C 至 49022D 的完整 MOVE_MAP 正文，保留尚未证实用途的原写入值。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveMap {
+    pub position: [u8; 2],
+    pub actor_position: [u32; 2],
+    pub value_490033: u16,
+    pub values_54: [u16; 4],
+    pub values_6c: [u32; 4],
+    pub random: u16,
+}
+
+impl MoveMap {
+    /// 52C320 依次取四项，先写完全部 +54 低字再连续写入 +6C。
+    pub fn body(&self) -> Vec<u8> {
+        let mut data = self.position.to_vec();
+        data.extend(self.actor_position.into_iter().flat_map(u32::to_le_bytes));
+        data.extend(self.value_490033.to_le_bytes());
+        data.extend(self.values_54.into_iter().flat_map(u16::to_le_bytes));
+        data.extend(self.values_6c.into_iter().flat_map(u32::to_le_bytes));
+        data.extend(self.random.to_le_bytes());
+        data
+    }
+
+    /// 坐标后仍有必读字段，只允许公共命令的零填充。
+    pub fn parse(data: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(data);
+        let result = Self {
+            position: [r.u8()?, r.u8()?],
+            actor_position: [r.u32()?, r.u32()?],
+            value_490033: r.u16()?,
+            values_54: [r.u16()?, r.u16()?, r.u16()?, r.u16()?],
+            values_6c: [r.u32()?, r.u32()?, r.u32()?, r.u32()?],
+            random: r.u16()?,
+        };
+        r.padding()?;
+        Ok(result)
     }
 }
 

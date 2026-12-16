@@ -10,6 +10,7 @@ from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_FPCW
 
 import test_characters as characters
+from test_town_presence import enter_street
 from reference_virtual_character_exe import OriginalVirtualCharacter
 from reference_ani import parse
 from reference_npk import filename_key, read_index, parse_img, resolve
@@ -106,7 +107,7 @@ class TownMove(unittest.TestCase):
             dict(type='pointer_leave'), dict(shot('mark'), screenshot=str(self.root/'mark.png')),
             tick(100), shot('walking'), tick(200), shot('straight'), tick(180), shot('hidden'),
             tick(300), tick(1), shot('arrived'), tick(300), shot('rest'),
-            dict(type='key', key='Escape'), dict(type='wait_server')])
+            dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server')])
         initial = states['entry']['town']
         self.assertEqual(states['held']['town']['player'], initial['player'])
         self.assertIsNone(mark(states['held']))
@@ -161,9 +162,7 @@ class TownMove(unittest.TestCase):
 
     def test_public_area_gate(self):
         """在艾尔文防线先离开门，再右键走回房间，验证换图没有继承追赶或旧动画。"""
-        states = self.play([dict(type='key_state', key='ArrowDown', down=True), tick(630),
-                            dict(type='key_state', key='ArrowDown', down=False), dict(type='wait_server'),
-                            shot('street')] + click(370, 350) + [tick(550), tick(1), shot('away')]
+        states = self.play(enter_street() + [shot('street')] + click(370, 350) + [tick(550), tick(1), shot('away')]
                            + click(370, 278) + [tick(440), dict(type='wait_server'), shot('room'),
                                                 tick(1000), shot('later')])
         self.assertEqual(states['street']['town']['entry']['area'], 0)

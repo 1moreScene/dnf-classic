@@ -97,7 +97,7 @@ class Peer:
         if login:
             self.send(0)
             self.send(1,b'\0\0'+wire_string('test')+wire_string(FIXTURE_PASSWORD))
-            reply=self.receive();assert reply[:2]==(1,1) and reply[2][:6]==bytes([1,0,4,0,1,0])
+            reply=self.receive();assert reply[:2]==(1,1) and reply[2][:6]==bytes([1,0,4,2,1,0])
             self.login_info=reply[2]
             assert struct.unpack_from('<I',self.login_info,6)[0]>0
             host_length=struct.unpack_from('<I',self.login_info,10)[0]
@@ -153,10 +153,28 @@ class Peer:
         packets.append((opcode,body))
         return packets
 
+    def change_channel(self, number):
+        """切换成功时核对新的票据、频道名、编号和 LOGIN_OK。"""
+        self.send(65534, bytes([number]))
+        kind, op, data = self.receive()
+        assert (kind, op, len(data), data[0]) == (1, 65534, 33, 1)
+        assert self.ticket != data[1:]
+        self.ticket = data[1:]
+        kind, op, self.channel_info = self.receive()
+        assert (kind, op) == (0, 1)
+        end = 20 + struct.unpack_from('<I', self.channel_info, 16)[0]
+        assert self.channel_info[end+8:end+10] == bytes([0, number])
+        kind, op, self.login_info = self.receive()
+        assert (kind, op, self.login_info[0]) == (1, 1, 1)
+        return self.channel_info[20:end].decode('gbk')
+
     def roster(self):
         """主动请求列表，核对每条十四字节外观记录及十二字节尾部。"""
         self.send(8,b'\0\0\2')
-        return self.read_roster()
+        roster = self.read_roster()
+        kind, opcode, self.options = self.receive()
+        assert (kind, opcode, len(self.options)) == (0, 187, 222)
+        return roster
 
     def read_roster(self):
         """按实际线字段解码角色列表，确保全部正文被消耗。"""
@@ -340,7 +358,7 @@ class CharacterTests(unittest.TestCase):
         events=self.root/(name+'.events.json')
         events.write_text(json.dumps(commands,ensure_ascii=False),encoding='utf-8')
         output=self.root/(name+'.png')
-        result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD))
+        result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD,DNF_CONFIG_DIR=str(self.root)))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         return json.loads(result.stdout),output
 
@@ -403,7 +421,7 @@ class CharacterTests(unittest.TestCase):
         self.assertEqual(len(layers),9)
         self.assertTrue(all(s['animation'] is not None for s in layers))
         channel=report['ui']['states'][report['control_names'].index('choose-channel')]
-        self.assertTrue(channel['disabled'])
+        self.assertFalse(channel['disabled'])
         self.assertEqual(png(output)[:2],(640,480))
         reference=Reference()
         reference.selection(actor=True)

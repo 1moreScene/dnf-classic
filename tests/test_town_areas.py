@@ -16,6 +16,7 @@ from reference_pvf import Archive, fixture
 from reference_world_exe import OriginalWorld
 from test_characters import ROOT, CLIENT
 import test_characters as characters
+from test_town_presence import enter_street
 
 
 def entries(source, tag, size):
@@ -208,6 +209,73 @@ class Travel(unittest.TestCase):
     peer = characters.CharacterTests.peer
     ui = characters.CharacterTests.ui
 
+    def test_held_direction_across_areas(self):
+        """每个方向只按一次，持续经过插图、同城双向门，核对新区域首帧和相反方向的优先级。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('连续过门')
+        peer.close()
+
+        def key(direction, down):
+            """沿用窗口的物理按键入口，不靠系统重复按键恢复行走。"""
+            return dict(type='physical_key_state', key='Arrow' + direction, down=down)
+
+        def tick(ms):
+            """推进地图时钟，跨区并不补算旧区域经过的时间。"""
+            return dict(type='tick', milliseconds=ms)
+
+        def mark(name):
+            """保留同一个角色在一次连续行走中的位置和朝向。"""
+            return dict(type='checkpoint', name=name)
+
+        wait = dict(type='wait_server')
+        events = [wait, dict(type='key', key='Enter'), wait, key('Down', True), tick(630), wait,
+                  mark('picture'), tick(2100), mark('street'), tick(600), key('Down', False),
+                  key('Right', True), tick(3420), wait, mark('arrival'), tick(80), mark('first'),
+                  tick(100), mark('held'), key('Left', True), tick(180), wait, mark('back'),
+                  tick(80), mark('further'), key('Left', False), mark('older'),
+                  key('Right', False), tick(100), mark('stop')]
+        states = {k: v['town'] for k, v in self.ui(events)[0]['checkpoints'].items()}
+
+        def axis(label, index=0):
+            """读取本地实际的浮点位置和轴速度，避免只验证入场通知。"""
+            return states[label]['player']['axes'][index]
+
+        self.assertEqual(axis('picture', 1)['velocity'], 0)
+        self.assertEqual(axis('street', 1)['position'], axis('picture', 1)['position'])
+        self.assertGreater(axis('street', 1)['velocity'], 0)
+        for name, area, direction in [('arrival', 2, 'Right'), ('back', 0, 'Left')]:
+            self.assertEqual(states[name]['entry']['area'], area)
+            self.assertEqual(states[name]['motion'], dict(moving=True, facing=direction))
+        self.assertGreater(axis('arrival')['velocity'], 0)
+        self.assertGreater(axis('first')['position'], axis('arrival')['position'])
+        self.assertGreater(axis('held')['position'], axis('first')['position'])
+        self.assertLess(axis('back')['velocity'], 0)
+        self.assertLess(axis('further')['position'], axis('back')['position'])
+        self.assertGreater(axis('older')['velocity'], 0)
+        self.assertEqual(axis('stop')['velocity'], 0)
+        self.assertEqual(axis('stop')['position'], axis('older')['position'])
+
+    def test_release_during_entry(self):
+        """过门前按住的方向在插图期间松开或失焦，新区域不得恢复该方向。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('过门松键')
+        peer.close()
+        wait = dict(type='wait_server')
+        down = dict(type='physical_key_state', key='ArrowDown', down=True)
+        for label, release in [('release', [dict(down, down=False)]),
+                               ('focus', [dict(type='window_focus', value=False),
+                                          dict(type='window_focus', value=True)])]:
+            events = [wait, dict(type='key', key='Enter'), wait, down, dict(type='tick', milliseconds=630),
+                      wait, dict(type='checkpoint', name='picture')] + release
+            events += [dict(type='tick', milliseconds=2100), dict(type='tick', milliseconds=160)]
+            data, _ = self.ui(events, label)
+            picture = data['checkpoints']['picture']['town']
+            self.assertIn('cutscene', picture)
+            self.assertEqual(data['town']['player']['axes'], picture['player']['axes'], label)
+            self.assertFalse(data['town']['motion']['moving'], label)
+
     def test_round_trip(self):
         """经按键积分走出房间、选择第二张图、返回并再次走进房间，不改游戏坐标。"""
         peer = self.peer()
@@ -226,7 +294,7 @@ class Travel(unittest.TestCase):
                            dict(type='key_state', key=key, down=False), dict(type='wait_server'),
                            dict(type='checkpoint', name=name)])
 
-        walk('Down', 630, 'street')
+        events += enter_street() + [dict(type='checkpoint', name='street')]
         walk('Down', 600, 'center')
         walk('Right', 3420, 'gate')
         walk('Right', 2860, 'world')
@@ -273,7 +341,8 @@ class Travel(unittest.TestCase):
         peer.create('选图限制')
         peer.close()
         events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')]
-        for key, ms in [('ArrowDown', 630), ('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
+        events += enter_street()
+        for key, ms in [('ArrowDown', 600), ('ArrowRight', 3420), ('ArrowRight', 2860)]:
             events.extend([dict(type='key_state', key=key, down=True), dict(type='tick', milliseconds=ms),
                            dict(type='key_state', key=key, down=False), dict(type='wait_server')])
         events.extend([dict(type='tick', milliseconds=1700), dict(type='pointer', x=240, y=316),

@@ -182,6 +182,10 @@ pub struct Assets {
     pub pvf: dnf_pvf::Archive,
     pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
     pub strings: crate::strings::CStringManager,
+    pub options: dnf_protocol::options::GameOptions,
+    pub(crate) show_rank: bool,
+    pub(crate) keyboard_names: Vec<String>,
+    pub(crate) option_sd: dnf_pvf::sd::Document,
 }
 
 struct CachedSprite {
@@ -628,6 +632,39 @@ impl Assets {
         self.armor_resources = Some(resources.clone());
         Ok(resources)
     }
+    /// 从本地清单加载键盘名称表和设置窗口布局，不把 EXE 地址当成运行时路径。
+    pub(crate) fn mount_options(&mut self) -> Result<()> {
+        self.mount("option-resources.json")?;
+        if self.keyboard_names.is_empty() {
+            let bytes = fs::read(local_path(&self.root, "native/keyboard.json")?)?;
+            ensure!(
+                format!("{:x}", Sha256::digest(&bytes))
+                    == "4fd2f9213fdf26f8673dedae8146ce2cb2e7a4aa60666e7117caf2486b195a58",
+                "keyboard name table mismatch"
+            );
+            let names: Vec<String> = serde_json::from_slice(&bytes)?;
+            ensure!(
+                names.len() == usize::from(dnf_protocol::options::NOT_USE) + 1,
+                "keyboard name table length"
+            );
+            self.option_sd =
+                dnf_pvf::sd::Document::parse(&self.pvf.read("data/ui/option_extend.sd")?)?;
+            self.keyboard_names = names;
+        }
+        Ok(())
+    }
+
+    /// 94E7F0 以当前绑定查名称，未分配使用 336 号词条。
+    pub(crate) fn key_name(&self, action: usize) -> Result<&str> {
+        let key = self.options.keys.0[action];
+        if key == dnf_protocol::options::NOT_USE {
+            return self.strings.getStr(336);
+        }
+        self.keyboard_names
+            .get(usize::from(key))
+            .map(String::as_str)
+            .context("missing keyboard name")
+    }
     /// 相同清单复用已校验资源；只在完整挂载成功后登记摘要，仍拒绝跨清单同名覆盖或运行时清单变化。
     pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
         let raw = fs::read(local_path(&self.root, manifest_name)?)?;
@@ -681,15 +718,7 @@ impl Assets {
     /// 读取清单已校验的本地 GBK 词条包，不访问系统或原客户端目录。
     pub fn chinese_strings(&self, path: &str) -> Result<BTreeMap<String, String>> {
         let raw = fs::read(local_path(&self.root, path)?)?;
-        let text = encoding_rs::GBK
-            .decode_without_bom_handling_and_without_replacement(&raw)
-            .context("invalid GBK strings")?;
-        Ok(text
-            .lines()
-            .filter(|line| !line.starts_with("//"))
-            .filter_map(|line| line.split_once('>'))
-            .map(|(key, value)| (key.into(), value.replace("\\n", "\n")))
-            .collect())
+        dnf_pvf::channel::strings(&raw)
     }
 
     /// 挂载本机 Citris 原始中文编号词条，角色窗口与公共弹窗按相同编号取文案。
@@ -800,6 +829,10 @@ impl Assets {
             experience_levels: dnf_game::character::experience::ExperienceLevels::load(&pvf)?,
             pvf,
             strings: strings.into(),
+            options: Default::default(),
+            show_rank: false,
+            keyboard_names: Vec::new(),
+            option_sd: Default::default(),
         })
     }
 

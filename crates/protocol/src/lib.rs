@@ -7,11 +7,13 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 pub mod account;
 pub mod avatar;
+pub mod channel;
 mod channel_rtt;
 pub mod chat;
 pub mod dungeon;
 pub mod inventory;
 pub mod nudp;
+pub mod options;
 pub mod party;
 pub mod peer;
 mod peer_mtu;
@@ -242,6 +244,35 @@ fn read_raw(reader: &mut impl Read, client: bool, limit: usize) -> Result<(Frame
 pub fn read_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
     read_raw(reader, true, MAX_FRAME)
 }
+/// 项目 TLS 频道只在已选角后接收原样 06。其七字节头中存放 CRC，严禁按频道长度分配。
+pub fn read_play_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
+    let mut kind = [0];
+    reader.read_exact(&mut kind)?;
+    let mut input = kind.as_slice().chain(reader);
+    if kind[0] != 2 {
+        return read_command(&mut input);
+    }
+    let frame = read_master(&mut input)?;
+    // 只有 AES 命令带有序号，调用方在处理对等包后直接继续读。
+    Ok((frame, 0))
+}
+
+/// 原 50FF2E 的三项 u16 形成固定长度，不接受其它对等消息进入频道。
+fn read_master(reader: &mut impl Read) -> Result<Frame> {
+    let mut raw = [0; 7 + 6];
+    reader.read_exact(&mut raw)?;
+    let p = nudp::PeerMessage::decode(&raw)?;
+    ensure!(
+        (p.kind, p.opcode) == (2, peer::SET_MASTER),
+        "unexpected channel peer message"
+    );
+    Ok(Frame {
+        kind: p.kind,
+        opcode: p.opcode,
+        body: p.body,
+    })
+}
+
 /// 未认证频道只允许握手和凭据长度范围，先检查头再分配正文。
 pub fn read_account_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
     let size = 2 + 4 + account::ACCOUNT_BYTES + 4 + account::PASSWORD_BYTES;
@@ -417,12 +448,15 @@ pub fn default_appearance(job: u8) -> Result<Vec<Appearance>> {
 }
 
 pub struct Client {
+    pub channel: channel::ChannelInfo,
     stream: tls::ClientStream,
     sequence: u16,
     pub player_data: player::PlayerData,
+    pub options: options::GameOptions,
     pub peer_config: Option<peer_network::PeerConfig>,
     input: Vec<u8>,
     notifications: std::collections::VecDeque<Frame>,
+    masters: peer::Assignments,
 }
 impl Client {
     /// 注册和登录共享连接、频道通知与初始命令序号。
@@ -433,14 +467,18 @@ impl Client {
             .context("server address missing")?;
         let (stream, access) = tls::channel(address, socket)?;
         let mut this = Self {
+            channel: Default::default(),
             stream,
             sequence: 0,
             player_data: Default::default(),
+            options: Default::default(),
             peer_config: None,
             input: Vec::new(),
             notifications: Default::default(),
+            masters: Default::default(),
         };
         let channel = this.wait(0, 1)?;
+        this.channel = channel::ChannelInfo::read(&mut Reader::new(&channel.body))?;
         this.wait(0, 0)?;
         this.send(0, &[])?;
         Ok((this, channel, access))
@@ -476,10 +514,34 @@ impl Client {
         self.ok(peer_network::SET_IP)?;
         Ok(())
     }
+    /// 房主将原包送交已认证频道登记，不占用普通命令的序号。
+    pub fn prepare_peer(&mut self, p: nudp::PeerMessage) -> Result<Option<nudp::PeerMessage>> {
+        if (p.kind, p.opcode) != (2, peer::SET_MASTER) {
+            return Ok(self.masters.outbound(p));
+        }
+        ensure!(p.body.len() == 6, "invalid control packet");
+        self.stream.write_all(&p.encode())?;
+        self.masters.submit(p);
+        Ok(None)
+    }
+
+    /// 只在频道回送确认后广播，等待时不阻塞 UDP、保活和其他命令。
+    pub fn take_confirmed_peers(&mut self) -> Vec<nudp::PeerMessage> {
+        std::mem::take(&mut self.masters.ready)
+    }
+
     /// 同步等待和空闲轮询共用持久缓冲，TCP 的半个包头或半个正文不能被超时丢弃。
     fn buffered_frame(&mut self) -> Result<Option<Frame>> {
         if self.input.len() < 7 {
             return Ok(None);
+        }
+        if self.input[0] == 2 {
+            if self.input.len() < 7 + 6 {
+                return Ok(None);
+            }
+            let frame = read_master(&mut self.input.as_slice())?;
+            self.input.drain(..7 + 6);
+            return Ok(Some(frame));
         }
         let size = u32::from_le_bytes(self.input[3..7].try_into()?) as usize;
         ensure!((7..=MAX_FRAME).contains(&size), "frame size outside bounds");
@@ -492,8 +554,19 @@ impl Client {
     }
     /// 所有通知先更新协议资料，再保留原正文供活动对象按同一顺序消费。
     fn receive_notification(&mut self, frame: &Frame) -> Result<()> {
-        if frame.kind == 0 {
+        if frame.kind == 2 {
+            self.masters.confirm(&frame.body);
+        } else if frame.kind == 0 {
+            match frame.opcode {
+                dungeon::START_MAP | party::HOST_INFO => self.masters = Default::default(),
+                dungeon::MONSTER_DIED => self.masters.died(Reader::new(&frame.body).u16()?),
+                _ => {}
+            }
             self.player_data.receive(frame.opcode, &frame.body)?;
+            self.notifications.push_back(frame.clone());
+        } else if frame.kind == 1
+            && matches!(frame.opcode, dungeon::SELECT_CARD | dungeon::MOVE_MAP)
+        {
             self.notifications.push_back(frame.clone());
         }
         Ok(())
@@ -583,7 +656,9 @@ impl Client {
     /// 主动取得账号的当前角色列表。
     pub fn roster(&mut self) -> Result<Vec<Character>> {
         self.send(GET_USERINFO, &[0, 0, 2])?;
-        parse_roster(&self.wait(0, USERINFO)?.body)
+        let roster = parse_roster(&self.wait(0, USERINFO)?.body)?;
+        self.options = options::GameOptions::decode(&self.wait(0, options::GAME_OPTION)?.body)?;
+        Ok(roster)
     }
     /// 创建成功后等待服务端新列表，失败时不创建本地占位角色。
     pub fn create(&mut self, job: u8, name: &str) -> Result<Vec<Character>> {
@@ -601,12 +676,17 @@ impl Client {
         self.ok(DELETE)?;
         parse_roster(&self.wait(0, USERINFO)?.body)
     }
-    /// 取得服务端确认的角色会话，不将选择请求等同为进入城镇成功。
-    pub fn select(&mut self, index: u8) -> Result<Vec<u8>> {
+    /// 离开角色或频道时丢弃旧队伍的待确认控制权，仅保留共享装备类型表。
+    fn reset_character(&mut self) {
         let equipment_types = self.player_data.inventory.equipment_types.take();
         self.player_data = Default::default();
         self.player_data.inventory.equipment_types = equipment_types;
+        self.masters = Default::default();
         self.notifications.clear();
+    }
+    /// 取得服务端确认的角色会话，不将选择请求等同为进入城镇成功。
+    pub fn select(&mut self, index: u8) -> Result<Vec<u8>> {
+        self.reset_character();
         self.send(SELECT, &[index])?;
         let body = self.ok(SELECT)?;
         let selection = town::Selection::parse(&body)?;
@@ -688,10 +768,7 @@ impl Client {
     pub fn return_to_roster(&mut self) -> Result<Vec<Character>> {
         self.send(RETURN, &[])?;
         self.ok(RETURN)?;
-        let equipment_types = self.player_data.inventory.equipment_types.take();
-        self.player_data = Default::default();
-        self.player_data.inventory.equipment_types = equipment_types;
-        self.notifications.clear();
+        self.reset_character();
         self.roster()
     }
 }

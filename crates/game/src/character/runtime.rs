@@ -177,6 +177,13 @@ impl CharacterRuntime {
         }
         Ok(())
     }
+    /// 4ED0AE 的状态零分支由本机和远端各自执行，移动、攻击、死亡时保留当前动作。
+    pub fn refresh_room_motion(&mut self, clear: bool) -> Result<()> {
+        if self.action.state == CharacterState::Standing && self.action.waiting && !self.hp.dead {
+            self.resources.refresh_waiting(clear)?;
+        }
+        Ok(())
+    }
 
     /// AED94E、AE4025 控制端维持状态九。显式 STAND 撤销登记，来源消失时 AE6956 请求状态四。
     pub fn update_object_hold(&mut self, held: bool, stand: bool, down: Option<[i32; 5]>) -> bool {
@@ -877,5 +884,40 @@ impl CharacterRuntime {
     /// 本地验证或真实传输层均先取得未发送请求，完成提交后再设置发送标记。
     pub fn pending_request(&self) -> Option<&StateRequest> {
         self.queue.unsent()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jobs::player::PlayerCharacter;
+
+    /// 用六份原 CHR 验证待机和休息双向切换，非待机或已死亡时不抢占主体。
+    #[test]
+    fn room_rest_all_jobs() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        for job in 0..=5 {
+            let mut player = PlayerCharacter::load_job(&pvf, job, [180., 60., 0.], 0, 0, 1, 0)?;
+            player.update(32, &BTreeSet::new(), None)?;
+            let actor = &mut player.runtime;
+            let motion = |a: &CharacterRuntime| a.resources.motions.current().unwrap().0.action;
+            assert_eq!(motion(actor), ActionMotion::Waiting, "job {job}");
+            actor.action.waiting = false;
+            actor.refresh_room_motion(true)?;
+            assert_eq!(motion(actor), ActionMotion::Waiting);
+            actor.action.waiting = true;
+            actor.hp.dead = true;
+            actor.refresh_room_motion(true)?;
+            assert_eq!(motion(actor), ActionMotion::Waiting);
+            actor.hp.dead = false;
+            actor.refresh_room_motion(true)?;
+            assert_eq!(motion(actor), ActionMotion::Rest, "job {job}");
+            actor.refresh_room_motion(false)?;
+            assert_eq!(motion(actor), ActionMotion::Waiting);
+        }
+        Ok(())
     }
 }

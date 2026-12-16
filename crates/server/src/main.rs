@@ -5,12 +5,14 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 mod account;
 mod admission;
 mod avatar;
+mod channel;
 mod console;
 mod dev_seed;
 mod dungeon;
 mod experience;
 #[cfg(feature = "gm-api")]
 mod gm;
+mod options;
 mod party;
 mod peer_network;
 use wire::party as group;
@@ -22,7 +24,7 @@ mod town_presence;
 use std::{
     collections::BTreeSet,
     env, fs,
-    io::Write,
+    io::{Read, Write},
     net::{TcpListener, TcpStream},
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -33,6 +35,7 @@ use std::{
 const SERVER_GROUP: u8 = 0;
 
 struct Store {
+    channels: channel::Channels,
     dev_seed: Option<dev_seed::DevSeed>,
     progression: experience::Progression,
     character_documents: std::collections::BTreeMap<u8, dnf_pvf::character::Document>,
@@ -56,6 +59,7 @@ struct Stored {
     character: Character,
 }
 struct Session {
+    channel: u8,
     next_expiry: i64,
     actor_id: u16,
     account: Option<i64>,
@@ -76,7 +80,7 @@ struct Session {
 }
 struct Shared {
     store: Mutex<Store>,
-    peers: peer_network::PeerServices,
+    peers: std::collections::BTreeMap<u8, peer_network::PeerServices>,
     limits: admission::Limits,
     channel_tls: Arc<rustls::ServerConfig>,
 }
@@ -141,6 +145,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
             INSERT INTO schema_version SELECT 2 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
             CREATE TABLE IF NOT EXISTS accounts(account_id INTEGER PRIMARY KEY,account_name TEXT NOT NULL UNIQUE,password TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS game_options(account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,settings BLOB CHECK(length(settings)=84),keys BLOB CHECK(length(keys)=130));
             CREATE TABLE IF NOT EXISTS characters(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 15),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
             CREATE TABLE IF NOT EXISTS character_area(character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,town INTEGER NOT NULL,area INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,direction INTEGER NOT NULL);")?;
         // 旧库的 CHECK(job=0) 需要重建主表；保留子表引用和已删除角色占用过的自增序号。
@@ -177,6 +182,7 @@ impl Store {
         db.pragma_update(None, "foreign_keys", true)?;
         player_store::schema(&db)?;
         Ok(Self {
+            channels: channel::Channels::load(&archive, pvf)?,
             dev_seed: None,
             progression: experience::Progression::load(&archive)?,
             character_documents: Default::default(),
@@ -306,7 +312,9 @@ impl Session {
                 )?,
             ));
         }
-        store.town.enter(&state, identity, private, frames, out)?;
+        store
+            .town
+            .enter(self.channel, &state, identity, private, frames, out)?;
         store.parties.enter(self, &state, private)?;
         self.area = Some(state);
         Ok(())
@@ -341,10 +349,14 @@ impl Session {
             return self.account_request(stream, shared, frame);
         }
         let mut reader = Reader::new(&frame.body);
+        if frame.opcode == wire::channel::CHANGE {
+            return self.change_channel(shared, stream, reader);
+        }
         let mut store = shared
             .store
             .lock()
             .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
+        store.parties.sync_progress(self);
         let mut reply = None;
         let mut send_roster = false;
         let mut selected_frames = Vec::new();
@@ -421,6 +433,11 @@ impl Session {
                     vec![0, code]
                 });
             }
+            wire::options::SAVE_GAME_OPTION_1 | wire::options::SAVE_GAME_OPTION_2 => {
+                let account = self.account.context("unauthenticated game option")?;
+                store.save_options(account, frame.opcode, reader)?;
+                return Ok(());
+            }
             wire::GET_USERINFO => {
                 ensure!(
                     self.account.is_some() && self.selected.is_none(),
@@ -429,6 +446,11 @@ impl Session {
                 reader.u16()?;
                 ensure!(reader.u8()? == 2, "unsupported userinfo subtype");
                 reader.padding()?;
+                selected_frames.push(
+                    store
+                        .options(self.account.context("unauthenticated")?)?
+                        .notification(),
+                );
                 send_roster = true;
             }
             wire::CREATE => {
@@ -472,8 +494,25 @@ impl Session {
                             send_roster = true;
                         }
                     } else {
-                        let (notifications, cera, next_expiry) =
+                        let (mut notifications, cera, next_expiry) =
                             store.player_frames(&mut row, self.actor_id)?;
+                        let permissions = store
+                            .database
+                            .prepare_cached(
+                                "SELECT dungeon_id,MAX(difficulty) FROM dungeon_permissions
+                             JOIN characters USING(character_id) WHERE account_id=?1
+                             GROUP BY dungeon_id ORDER BY dungeon_id",
+                            )?
+                            .query_map([self.account], |r| {
+                                Ok((r.get::<_, u16>(0)?, r.get::<_, u8>(1)?))
+                            })?
+                            .collect::<rusqlite::Result<Vec<_>>>()?;
+                        if !permissions.is_empty() {
+                            notifications.push(town_presence::notification(
+                                wire::dungeon::DUNGEON_PERMISSIONS,
+                                wire::dungeon::permissions_body(&permissions)?,
+                            ));
+                        }
                         self.next_expiry = next_expiry;
                         self.town_identity = town_presence::identity(&notifications).cloned();
                         self.loading_data = Some(dungeon::snapshot(
@@ -534,13 +573,22 @@ impl Session {
                         .body()?,
                 );
             }
+            wire::dungeon::SELECT_CARD
+            | wire::dungeon::MOVE_MAP
+            | wire::dungeon::DIE_CHARACTER
+            | wire::dungeon::DIE_MONSTER
+            | wire::dungeon::BOSS_CHECK
+            | wire::dungeon::SET_PLAY_RESULT
+            | wire::dungeon::GET_ITEM => {
+                reply = self.play(&mut store, &frame, &mut selected_frames)?;
+            }
             wire::dungeon::FINISH_LOADING => {
                 if store.parties.find(self.actor_id).is_some() {
                     store
                         .parties
                         .finish(self.actor_id, &frame.body, &mut self.loading_mask)?;
                 } else {
-                    selected_frames.push(self.finish_loading(&store, &frame.body)?);
+                    selected_frames.push(self.finish_loading(&frame.body)?);
                 }
             }
             wire::town::CITRIS_COMMAND_142 => {
@@ -569,7 +617,9 @@ impl Session {
                 let (_, map) = dnf_pvf::town::Map::load(&store.archive, town.area(source.area)?)?;
                 let target = gate_at(&map, source.position.map(i32::from))
                     .map(|i| {
-                        destination(&store.archive, source, map.town_movable_area[i], |_| false)
+                        destination(&store.archive, source, map.town_movable_area[i], |id| {
+                            self.loading_data.as_ref().is_some_and(|p| p.cleared(id))
+                        })
                     })
                     .transpose()?;
                 if frame.opcode == wire::town::SET_USER_AREA {
@@ -720,6 +770,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         }
     };
     let mut session = Session {
+        channel: channel::OPEN[0],
         ticket,
         actor_id,
         account: None,
@@ -739,9 +790,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         peer_lease: None,
     };
     let result = (|| -> Result<()> {
-        let info = shared
-            .peers
-            .channel_info(stream.sock.tcp.local_addr()?.ip());
+        let info = session.initial_info(&shared, stream.sock.tcp.local_addr()?)?;
         wire::write_server(
             &mut stream,
             &Frame {
@@ -755,7 +804,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
             &Frame {
                 kind: 0,
                 opcode: 0,
-                body: b"KRDNF60-LOCAL123".to_vec(),
+                body: wire::channel::TOKEN.to_vec(),
             },
         )?;
         loop {
@@ -768,11 +817,41 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                     if let Some(request) = request {
                         request.complete(&mut session, &shared);
                     }
+                    if let Some(deadline) = outbox.due_boss_clear() {
+                        session
+                            .tick_boss_clear(&shared, deadline)
+                            .map_err(std::io::Error::other)?;
+                    }
                     session.check_expiry(&shared).map_err(std::io::Error::other)
                 })?
             } else {
-                wire::read_command(&mut stream)?
+                let mut kind = [0; 1];
+                stream.read_exact(&mut kind)?;
+                if kind[0] == 0 {
+                    session.directory(&shared, &mut stream)?;
+                    continue;
+                }
+                wire::read_command(&mut kind.as_slice().chain(&mut stream))?
             };
+            if frame.kind == 2 {
+                session.check_expiry(&shared)?;
+                let packet = wire::nudp::PeerMessage {
+                    kind: frame.kind,
+                    opcode: frame.opcode,
+                    body: frame.body,
+                };
+                let accepted = {
+                    let mut store = shared
+                        .store
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
+                    session.register_master(&mut store, &packet)?
+                };
+                if accepted {
+                    stream.write_all(&packet.encode())?;
+                }
+                continue;
+            }
             ensure!(sequence == session.sequence, "unexpected command sequence");
             session.sequence = session.sequence.wrapping_add(1);
             if public {
@@ -826,6 +905,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         }
         store.town.leave(session.actor_id, None);
         store.actor_ids.remove(&session.actor_id);
+        store.channels.connected.remove(&session.actor_id);
         if let Some(row) = session.selected {
             store.leases.remove(&row.id);
         }
@@ -918,7 +998,18 @@ fn run() -> Result<()> {
         channel_tls,
         limits: Default::default(),
         store: Mutex::new(store),
-        peers: peer_network::PeerServices::start(listener.local_addr()?.ip(), relay_tls)?,
+        peers: channel::OPEN
+            .into_iter()
+            .map(|id| {
+                Ok((
+                    id,
+                    peer_network::PeerServices::start(
+                        listener.local_addr()?.ip(),
+                        relay_tls.clone(),
+                    )?,
+                ))
+            })
+            .collect::<Result<_>>()?,
     });
     #[cfg(feature = "gm-api")]
     if let Some(address) = gm_address {

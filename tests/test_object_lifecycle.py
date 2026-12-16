@@ -167,7 +167,7 @@ class ObjectLifecycle(unittest.TestCase):
         base = load_sources()['client']
         dest = ROOT/'dnf-client'
         for manifest, prefix in [('passive-object-audio.json', 'passive_object_'),
-                                 ('passive-special-resources.json', 'passive_special_')]:
+                                 ('passive-special-resources.json', 'passive_special_v2_')]:
             packages = json.loads((dest/manifest).read_bytes())['packages']
             self.assertTrue(packages)
             paths = set()

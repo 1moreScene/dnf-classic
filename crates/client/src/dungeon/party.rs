@@ -1,9 +1,5 @@
 //! 首房角色对象按频道座次安装，对等通知只交给发送座位的角色。
 use super::*;
-use dnf_game::character::{
-    StateRequest, movement::MovementDirection, player_skill_environment::PlayerSkillOutput,
-    skill_use::SkillUseNotification, state::CharacterState,
-};
 use dnf_protocol::{nudp::PeerMessage, party::Party, peer::*, player::PlayerData};
 use std::collections::BTreeMap;
 
@@ -18,16 +14,49 @@ pub(super) struct Member {
     pub view: ActorView,
     pub(super) details: dnf_protocol::player::CharacterDetails,
     pub(super) seat: u8,
-    name: String,
-    motion: Option<MotionPacket>,
+    pub(super) name: String,
+    pub(super) motion: Option<MotionPacket>,
+}
+
+impl Member {
+    /// 过图后网络槽位可以重用，前一房间的命中时钟、声明和差分运动不能继续匹配。
+    pub(super) fn reset_room(&mut self) {
+        self.motion = None;
+        self.damage_report = None;
+        self.pending_attack = None;
+        self.equipment_objects.clear();
+        self.last_status_object = None;
+        self.last_hit = None;
+        self.last_stuck = -1;
+    }
 }
 
 /// 本机与队友共用原首房的种子、角色足迹、三轴位置和动作时钟。
 pub(super) fn spawn(room: &Room, active: &mut ActiveCharacter, now: i32) -> Result<[i32; 2]> {
+    let point = room.spawn(active.actor_id, active.player.runtime.footprint)?;
+    place(room, active, now, point)?;
+    Ok(point)
+}
+
+/// 过图与首房共用实际角色的物理坐标和动作时钟。
+pub(super) fn place(
+    room: &Room,
+    active: &mut ActiveCharacter,
+    now: i32,
+    point: [i32; 2],
+) -> Result<()> {
     active.enter_equipment(room.start.map_random_seed, now)?;
     let actor = &mut active.player;
     actor.runtime.resources.statuses.room_seed = room.start.map_random_seed;
-    let point = room.spawn(active.actor_id, actor.runtime.footprint)?;
+    actor.objects = Default::default();
+    actor.objects.install_scene(
+        actor
+            .runtime
+            .network_identity
+            .context("missing object owner")?,
+        !actor.runtime.controlling,
+        std::sync::Arc::from([]),
+    );
     for (axis, coordinate) in actor
         .runtime
         .physics
@@ -38,7 +67,7 @@ pub(super) fn spawn(room: &Room, active: &mut ActiveCharacter, now: i32) -> Resu
         axis.position = coordinate as f32;
     }
     actor.runtime.resources.motions.advance(now)?;
-    Ok(point)
+    Ok(())
 }
 
 impl DungeonScene {
@@ -63,6 +92,7 @@ impl DungeonScene {
         let Some(party) = party else { return Ok(()) };
         let room = self.entry.room().context("missing room")?;
         self.local_seat = party.seat(local);
+        self.combat.battle.install_control(local, Some(party), now);
         for id in party.actors().filter(|id| *id != local) {
             let mut character = characters
                 .get(&id)
@@ -81,15 +111,6 @@ impl DungeonScene {
             active.player.runtime.physics.locally_controlled = false;
             active.player.skill_environment.controlling = false;
             spawn(room, &mut active, now)?;
-            active.player.objects.install_scene(
-                active
-                    .player
-                    .runtime
-                    .network_identity
-                    .context("missing remote object owner")?,
-                true,
-                std::sync::Arc::from([]),
-            );
             let name = character.name.clone();
             let view = ActorView::prepare(assets, &mut active.player, character)?;
             self.others.push(Member {
@@ -109,6 +130,41 @@ impl DungeonScene {
         }
         Ok(())
     }
+    /// 944006…9440EA 先更新对应的非控制角色，再发出等级提示。此处不修改本机资料。
+    pub(crate) fn member_level(&mut self, assets: &Assets, change: LevelPacket) -> Result<bool> {
+        let Some(member) = self
+            .others
+            .iter_mut()
+            .find(|m| m.active.player.runtime.network_identity == Some(change.identity))
+        else {
+            return Ok(false);
+        };
+        let r = &member.active.player.runtime;
+        if r.level != change.previous as i8
+            || change.level <= change.previous
+            || change.level > dnf_game::character::experience::CHARACTER_LEVEL_LIMIT
+        {
+            return Ok(false);
+        }
+        let growth = r.attributes.grow_type;
+        // 耐久归零会重新安装 USERINFO1，保留原体力并同步用于重算的基础属性。
+        let (_, document) =
+            dnf_pvf::character::Document::for_job(&assets.pvf, member.view.character.job)?;
+        let record = dnf_game::character::attribute_record::AttributeRecord::for_level(
+            &document,
+            change.level.try_into()?,
+            growth,
+        )?;
+        let stamina = *member.details.stats.raw.last().context("missing stamina")?;
+        let stats = dnf_protocol::player::CharacterStats::new(record.wire(stamina))?;
+        member
+            .active
+            .sync_level(&assets.pvf, change.level, growth)?;
+        member.view.character.level = change.level;
+        member.details.stats = stats;
+        Ok(true)
+    }
+
     /// 退队或掉线同时撤销渲染、收包和脚步声，不能影响房间内其余角色。
     pub fn retain_members(
         &mut self,
@@ -117,6 +173,14 @@ impl DungeonScene {
         local: Option<&mut ActiveCharacter>,
     ) {
         let mut departed = Vec::new();
+        let previous = self.others.len();
+        if self.combat.battle.retain_control(party) {
+            self.refresh_peer_state();
+            if self.combat.battle.is_host() && self.combat.cleared && self.combat.reward.is_none() {
+                self.commands
+                    .push((dnf_protocol::dungeon::SET_PLAY_RESULT, self.report.body()));
+            }
+        }
         self.others.retain(|m| {
             let actor = m.active.actor_id;
             let keep = party.is_some_and(|p| p.seat(actor).is_some());
@@ -134,6 +198,9 @@ impl DungeonScene {
             }
             keep
         });
+        if previous != self.others.len() && self.combat.battle.is_host() && !self.combat.cleared {
+            self.resume_deaths();
+        }
         for active in local
             .into_iter()
             .chain(self.others.iter_mut().map(|m| &mut m.active))
@@ -142,51 +209,6 @@ impl DungeonScene {
                 active.player.runtime.resources.statuses.forget(id);
             }
         }
-    }
-    /// 在公共本地接收入口排空请求之前，按 4EE9E0 和 4FD040 的原顺序复制发送正文。
-    pub(super) fn collect_actions(&mut self, active: &ActiveCharacter) -> Result<()> {
-        if self.others.is_empty() {
-            return Ok(());
-        }
-        let player = &active.player;
-        let [network_id, object_id] = player
-            .runtime
-            .network_identity
-            .context("missing player identity")?;
-        for output in &player.skill_environment.outputs {
-            let (kind, opcode, body) = match output {
-                PlayerSkillOutput::Used(n) => (
-                    2,
-                    USE_SKILL,
-                    UseSkillPacket {
-                        network_id,
-                        object_id,
-                        skill: n.skill,
-                        level: n.level,
-                        remaining_mp: n.remaining_mp,
-                        run_skill_hooks: n.run_skill_hooks,
-                    }
-                    .encode_body(),
-                ),
-                PlayerSkillOutput::Mp(p) => (1, SET_MP, p.encode_body()),
-                _ => continue,
-            };
-            self.outgoing.push(PeerMessage { kind, opcode, body });
-        }
-        if let Some(request) = player.runtime.pending_request() {
-            self.outgoing.push(PeerMessage {
-                kind: 2,
-                opcode: SET_STATE,
-                body: SetStatePacket {
-                    network_id,
-                    object_id,
-                    state: request.state.native_code().try_into()?,
-                    arguments: request.arguments.clone(),
-                }
-                .encode_body()?,
-            });
-        }
-        Ok(())
     }
     /// 双进程测试只预置同一落石父对象。其行为、销毁、子对象都走正式收发。
     #[cfg(test)]
@@ -210,35 +232,27 @@ impl DungeonScene {
             true,
             4,
             r.resources.now_ms,
-            (0xf000 + u16::from(seat), Some(5)),
+            (passive_network(seat), Some(5)),
         )?;
         Ok(())
     }
     /// 7A7E60 按控制者原席位确定对象网络号，状态通知先于其生成的对象。
     pub(super) fn collect_objects(&mut self, active: &mut ActiveCharacter) -> Result<()> {
-        let messages = active.player.objects.take_messages();
-        let Some(seat) = self.local_seat else {
-            return Ok(());
-        };
-        for obj in &mut active.player.objects.instances {
-            if let Some(packet) = obj.take_creation(0xf000 + u16::from(seat))
-                && !self.others.is_empty()
-            {
-                self.outgoing.push(PeerMessage {
-                    kind: 2,
-                    opcode: CREATE_PASSIVE_OBJECT,
-                    body: packet.encode_body()?,
-                });
-            }
-        }
-        if !self.others.is_empty() {
-            self.outgoing.extend(messages);
+        let world = &mut active.player.objects;
+        if let Some(seat) = self.local_seat
+            && !self.others.is_empty()
+        {
+            world.publish_creations(seat, &mut self.outgoing)?;
+            self.outgoing.extend(world.take_messages());
+        } else {
+            world.take_messages();
         }
         Ok(())
     }
     /// 对等路由就绪时重新发送控制对象的基准，避免刚连通的队友从增量开始解码。
     pub fn refresh_peer_state(&mut self) {
         self.previous = None;
+        self.combat.battle.reset_peer();
     }
     /// 首次进入和路由重建时用原 0C、0D 正文发送当前值，成长期间的 HP 钳制不能被远端初始化回满覆盖。
     pub fn collect_status(&mut self, active: &ActiveCharacter) -> Result<()> {
@@ -250,25 +264,21 @@ impl DungeonScene {
             .runtime
             .network_identity
             .context("missing player identity")?;
-        self.outgoing.push(PeerMessage {
-            kind: 1,
-            opcode: SET_HP,
-            body: HpPacket {
+        self.outgoing.push(
+            ObjectMessage::Hp(HpPacket {
                 identity,
                 requested: player.runtime.hp.value,
                 decrease: 0,
-            }
-            .encode_body(),
-        });
-        self.outgoing.push(PeerMessage {
-            kind: 1,
-            opcode: SET_MP,
-            body: MpPacket {
+            })
+            .message()?,
+        );
+        self.outgoing.push(
+            ObjectMessage::Mp(MpPacket {
                 identity,
                 value: player.usage.mp.value,
-            }
-            .encode_body(),
-        });
+            })
+            .message()?,
+        );
         Ok(())
     }
     /// 5228A0 共享运动前缀。保留周期完整校正，其间按 521CA0 的逐轴标记编码。
@@ -289,21 +299,7 @@ impl DungeonScene {
             remaining: axes.map(|a| a.acceleration_remaining_ms),
             direction: r.resources.facing as u8,
         };
-        let (body, baseline_time) = match self.previous {
-            Some((last, at)) if now.wrapping_sub(at) < 500 => {
-                if motion == last {
-                    return Ok(());
-                }
-                (motion.encode_after(&last), at)
-            }
-            _ => (motion.encode_body(), now),
-        };
-        self.outgoing.push(PeerMessage {
-            kind: 1,
-            opcode: MOTION,
-            body,
-        });
-        self.previous = Some((motion, baseline_time));
+        motion.collect(&mut self.previous, now, &mut self.outgoing);
         Ok(())
     }
     /// 942550 按对象分派。网络槽位、当前房间、控制者或角色不符时不允许写入任何对象。
@@ -318,6 +314,14 @@ impl DungeonScene {
             return Ok(false);
         }
         if (message.kind, message.opcode) == (2, HIT) {
+            let p = HitPacket::decode_body(&message.body)?;
+            if self.combat.battle.has_object(p.attacker) || self.combat.battle.has_object(p.target)
+            {
+                let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == sender) else {
+                    return Ok(false);
+                };
+                return self.combat.battle.receive_hit(&mut m.active.player, p);
+            }
             return self.receive_hit(sender, &message.body, local, pvf);
         }
         if (message.kind, message.opcode) == (2, EQUIPMENT_EFFECT) {
@@ -344,11 +348,37 @@ impl DungeonScene {
                 let p = SummonCommandPacket::decode(&message.body)?;
                 return self.summons.receive_command(pvf, owner, p, now);
             }
-            let p = SummonPacket::decode(message.opcode, &message.body)?;
+            if message.opcode == SUMMON_MONSTER {
+                let batch = SummonPacket::decode_body(&message.body)?;
+                if batch
+                    .monsters
+                    .iter()
+                    .any(|m| self.summons.occupied(m.identity))
+                {
+                    return Ok(false);
+                }
+                // 0x16 既可来自装备/ACT 的已登记召唤，也可由房间战斗控制者建立普通召唤。
+                if !self.summons.expects_creation(owner, batch.source) {
+                    if self.combat.cleared {
+                        return Ok(false);
+                    }
+                    return self.combat.battle.receive_summon(
+                        pvf,
+                        self.world.collision_map(),
+                        &member.active.player,
+                        batch,
+                        now,
+                    );
+                }
+            }
+            let p = SummonActorPacket::decode(message.opcode, &message.body)?;
+            if self.combat.battle.has_object(p.identity) {
+                return Ok(false);
+            }
             let net = if message.opcode == CREATE_APC {
                 APC_NETWORK
             } else {
-                0xf000 + u16::from(member.seat)
+                passive_network(member.seat)
             };
             ensure!(p.identity[0] == net, "summon network mismatch");
             if std::iter::once(&*local)
@@ -371,13 +401,21 @@ impl DungeonScene {
             self.update_auras(local, pvf, now)?;
             return Ok(true);
         }
-        if (message.kind, message.opcode) == (2, CREATE_PASSIVE_OBJECT)
-            && self
-                .summons
-                .occupied(PassiveObjectHeader::decode(&message.body)?.identity)
-        {
-            return Ok(false);
-        }
+        let special_creation = if (message.kind, message.opcode) == (2, CREATE_PASSIVE_OBJECT) {
+            let header = PassiveObjectHeader::decode(&message.body)?;
+            if self.summons.occupied(header.identity)
+                || self.combat.battle.has_object(header.identity)
+            {
+                return Ok(false);
+            }
+            !header.moving
+                || (header.secondary == [u16::MAX, 0]
+                    && PassiveObjectPacket::<ParticleMovement>::decode_particle(&message.body)?
+                        .data
+                        .is_empty())
+        } else {
+            false
+        };
         let status = if (message.kind, message.opcode) == (1, SET_ACTIVE_STATUS) {
             let packet = ActiveStatusPacket::decode_body(&message.body)?;
             ensure!(
@@ -389,6 +427,10 @@ impl DungeonScene {
         } else {
             None
         };
+        if (message.kind, message.opcode) == (2, DUNGEON_SCORE) {
+            let delta = ScorePacket::parse(&message.body)?;
+            return Ok(!self.combat.cleared && self.combat.battle.receive_score(sender, delta));
+        }
         let Some(member) = self.others.iter_mut().find(|m| m.active.actor_id == sender) else {
             return Ok(false);
         };
@@ -397,6 +439,7 @@ impl DungeonScene {
             .runtime
             .network_identity
             .context("missing remote identity")?;
+        let owner = identity;
         match (message.kind, message.opcode) {
             (2, INPUT_SHAKE) => {
                 let packet = InputShakePacket::decode_body(&message.body)?;
@@ -448,42 +491,6 @@ impl DungeonScene {
                     )?;
                 }
             }
-            (1, MOTION) => {
-                let p = MotionPacket::decode_after(&message.body, member.motion.as_ref())?;
-                ensure!(
-                    p.object == identity
-                        && p.owner == identity
-                        && self
-                            .entry
-                            .room()
-                            .is_some_and(|r| r.start.position == p.room),
-                    "motion ownership mismatch"
-                );
-                // 复用 4905E0 对地图中心的边界检查，接收端不允许外部坐标溢出屏幕换算。
-                let point = dnf_game::world::CollisionFootprint {
-                    position: p.position.map(dnf_game::physics::round_coordinate),
-                    width: 0,
-                    depth: 0,
-                    team: 0,
-                    bounded_by_map: true,
-                };
-                ensure!(
-                    self.world.collision_map().can_place(&point) && point.position[2] >= 0,
-                    "motion outside room"
-                );
-                member.motion = Some(p);
-                for (i, a) in player.runtime.physics.axes.iter_mut().enumerate() {
-                    a.position = p.position[i];
-                    a.velocity = p.velocity[i];
-                    a.acceleration = p.acceleration[i];
-                    a.acceleration_remaining_ms = p.remaining[i];
-                }
-                player.runtime.resources.facing = if p.direction == 0 {
-                    MovementDirection::Left
-                } else {
-                    MovementDirection::Right
-                };
-            }
             (1 | 2, DO_BEHAVIOR) => {
                 let p = BehaviorPacket::decode_body(&message.body)?;
                 ensure!(
@@ -491,7 +498,7 @@ impl DungeonScene {
                     "invalid ACT delivery type"
                 );
                 ensure!(
-                    p.source[0] == 0xf000 + u16::from(member.seat),
+                    p.source[0] == passive_network(member.seat),
                     "ACT ownership mismatch"
                 );
                 player
@@ -511,42 +518,20 @@ impl DungeonScene {
             (2, SET_PARTICLE) => {
                 let p = SetParticlePacket::decode_body(&message.body)?;
                 ensure!(
-                    p.identity[0] == 0xf000 + u16::from(member.seat),
+                    p.identity[0] == passive_network(member.seat),
                     "particle ownership mismatch"
                 );
                 return player
                     .objects
                     .receive_particle_change(&p, local.player.runtime.resources.now_ms);
             }
-            (2, DESTROY_OBJECT) => {
-                let p = DestroyObjectPacket::decode_body(&message.body)?;
-                ensure!(
-                    p.0[0] == 0xf000 + u16::from(member.seat),
-                    "destroy ownership mismatch"
-                );
-                if self.summons.remove_circle(identity, p.0) {
-                    return Ok(true);
-                }
-                player.objects.receive_destroy(p.0)?;
-            }
-            (2, SET_STATE) => {
-                let p = SetStatePacket::decode_body(&message.body)?;
-                if [p.network_id, p.object_id] != identity {
-                    ensure!(
-                        p.network_id == 0xf000 + u16::from(member.seat),
-                        "state ownership mismatch"
-                    );
-                    player
-                        .objects
-                        .receive_object_state(&p, local.player.runtime.resources.now_ms)?;
-                    return Ok(true);
-                }
-                player.receive_state(&StateRequest {
-                    state: CharacterState::from_native(p.state.into()),
-                    arguments: p.arguments,
-                    priority: 0,
-                    sent: true,
-                })?;
+            (2, DESTROY_OBJECT)
+                if self.summons.remove_circle(
+                    identity,
+                    DestroyObjectPacket::decode_body(&message.body)?.0,
+                ) =>
+            {
+                return Ok(true);
             }
             (2, CREATE_PASSIVE_OBJECT) if WarningChild::decode(&message.body).is_ok() => {
                 let packet = WarningChild::decode(&message.body)?;
@@ -555,7 +540,7 @@ impl DungeonScene {
                     WarningChild::Stationary(p) => p.identity[0],
                 };
                 ensure!(
-                    net == 0xf000 + u16::from(member.seat),
+                    net == passive_network(member.seat),
                     "warning child ownership mismatch"
                 );
                 return player
@@ -565,7 +550,7 @@ impl DungeonScene {
             (2, CREATE_PASSIVE_OBJECT) if StatusObjectPacket::stationary(&message.body) => {
                 if let Ok((p, data)) = SummonCircleData::decode(&message.body) {
                     ensure!(
-                        p.identity[0] == 0xf000 + u16::from(member.seat),
+                        p.identity[0] == passive_network(member.seat),
                         "circle ownership mismatch"
                     );
                     if player
@@ -604,7 +589,7 @@ impl DungeonScene {
                 if let Ok(p) = StationaryObjectPacket::<0>::decode_body(&message.body) {
                     if p.owner != Some(identity) || player.objects.awaits_child(&p) {
                         ensure!(
-                            p.identity[0] == 0xf000 + u16::from(member.seat),
+                            p.identity[0] == passive_network(member.seat),
                             "child ownership mismatch"
                         );
                         return player.objects.receive_child(
@@ -616,7 +601,7 @@ impl DungeonScene {
                     ensure!(
                         p.owner == Some(identity)
                             && p.direction.horizontal()
-                            && p.identity[0] == 0xf000 + u16::from(member.seat),
+                            && p.identity[0] == passive_network(member.seat),
                         "equipment object ownership mismatch"
                     );
                     let Some(n) = member.equipment_objects.iter().position(|e| {
@@ -651,7 +636,7 @@ impl DungeonScene {
                 let p = StatusObjectPacket::decode_body(&message.body)?;
                 use dnf_game::character::active_status::StatusAttack;
                 ensure!(
-                    p.identity[0] == 0xf000 + u16::from(member.seat) && p.parameter >= 0,
+                    p.identity[0] == passive_network(member.seat) && p.parameter >= 0,
                     "invalid status object identity"
                 );
                 match p.index {
@@ -672,11 +657,11 @@ impl DungeonScene {
                 // 6BE9D0 在创建时直接请求一次 13，单次绑定不能被下一次命中复用。
                 member.pending_attack = Some(p);
             }
-            (2, CREATE_PASSIVE_OBJECT) => {
+            (2, CREATE_PASSIVE_OBJECT) if special_creation => {
                 let moving =
                     PassiveObjectPacket::<ParticleMovement>::decode_particle(&message.body)?;
                 ensure!(
-                    moving.identity[0] == 0xf000 + u16::from(member.seat),
+                    moving.identity[0] == passive_network(member.seat),
                     "particle ownership mismatch"
                 );
                 if moving.data.is_empty() {
@@ -697,42 +682,44 @@ impl DungeonScene {
                     }
                     return Ok(false);
                 }
-                let p = PassiveObjectPacket::decode_body(&message.body)?;
-                ensure!(
-                    p.owner == identity && p.identity[0] == 0xf000 + u16::from(member.seat),
-                    "passive ownership mismatch"
-                );
-                let point = dnf_game::world::CollisionFootprint {
-                    position: p.motion.position,
-                    width: 0,
-                    depth: 0,
-                    team: 0,
-                    bounded_by_map: true,
-                };
-                if point.position[2] < 0 || !self.world.collision_map().can_place(&point) {
+                return Ok(false);
+            }
+            _ => {
+                let battle = &mut self.combat.battle;
+                let Some(packet) =
+                    ObjectMessage::decode(&message, self.combat.position, owner, |id| {
+                        if id == owner {
+                            member.motion
+                        } else {
+                            battle.motion(id)
+                        }
+                    })?
+                else {
                     return Ok(false);
-                }
-                player.receive_passive(p)?;
+                };
+                let map = self.world.collision_map();
+                return match packet {
+                    ObjectMessage::Hit(hit) => battle.receive_hit(player, hit),
+                    p @ ObjectMessage::SetMaster { .. } => battle.receive_object(sender, p, map),
+                    ObjectMessage::Create(p)
+                        if battle.has_object(p.identity)
+                            || player
+                                .objects
+                                .instances
+                                .iter()
+                                .any(|o| o.local_identity() == p.identity) =>
+                    {
+                        Ok(false)
+                    }
+                    p if battle.has_object(p.identity()) => battle.receive_object(sender, p, map),
+                    p if p.identity() == owner
+                        || p.identity()[0] == passive_network(member.seat) =>
+                    {
+                        player.receive_object(p, member.seat, map, &mut member.motion)
+                    }
+                    p => battle.receive_object(sender, p, map),
+                };
             }
-            (2, USE_SKILL) => {
-                let p = UseSkillPacket::decode_body(&message.body)?;
-                ensure!(
-                    [p.network_id, p.object_id] == identity,
-                    "skill ownership mismatch"
-                );
-                player.receive_skill_use(&SkillUseNotification {
-                    skill: p.skill,
-                    level: p.level,
-                    remaining_mp: p.remaining_mp,
-                    run_skill_hooks: p.run_skill_hooks,
-                })?;
-                player.receive_mp(&MpPacket {
-                    identity,
-                    value: p.remaining_mp,
-                })?;
-            }
-            (1, SET_HP | SET_MP) => return member.active.receive(message.opcode, &message.body),
-            _ => return Ok(false),
         }
         Ok(true)
     }
@@ -806,9 +793,9 @@ impl DungeonScene {
         self.others.iter().map(|m|{
             let p=&m.active.player;
             let r=&p.runtime;
-            serde_json::json!({"name":m.name,"actor":m.active.actor_id,"state":format!("{:?}",r.action.state),
+            serde_json::json!({"level":r.level,"max_hp":r.attributes.integer("[hp max]").ok(),"name":m.name,"actor":m.active.actor_id,"state":format!("{:?}",r.action.state),
             "z_cooling":r.skills.skills.get(&p.z_skill()).is_some_and(|v|v.is_in_cool_time(r.resources.now_ms)),
-            "passive_objects":p.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
+            "received_removals":p.objects.received_removals,"passive_objects":p.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
             "motion":r.resources.motions.current_path(),"position":r.position(),"facing":r.resources.facing,
             "statuses":r.resources.statuses.active().map(|(k,s)|(k.name(),&s.instances)).collect::<BTreeMap<_,_>>(),
             "status_object":m.last_status_object,"damage_report":m.damage_report,"equipment":m.details.equipment,"velocity":r.physics.axes.map(|a|a.velocity),"mp":p.usage.mp.value,"hp":r.hp.value})
@@ -827,7 +814,7 @@ fn receive_warning<const N: usize>(
     now: i32,
 ) -> Result<bool> {
     ensure!(
-        p.identity[0] == 0xf000 + u16::from(seat),
+        p.identity[0] == passive_network(seat),
         "warning ownership mismatch"
     );
     if world.receive_act_warning(pvf, p, now)? {

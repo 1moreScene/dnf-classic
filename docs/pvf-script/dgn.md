@@ -42,7 +42,7 @@
 
 `etc/etcparameter.etc` 的 `[nation code]` 为 1。`0x44BD48`、`0x919694` 选择 `0x113EE20` 的表项，`0xCFA640` 以语言表 10000 至 10015 装载字形。此次 `dnf-client/native/ui-numbered-zh.str` 对应 A 至 P，按序转成 0 至 15。[MAP](dungeon-map.md) 共用此转换。
 
-按 `y × width + x` 查询格子。脚本不允许坐标越界，保留 `Tutorial.dgn` 中 `3 × 2` 只声明 A 和首领 `(-1,-1)` 的情况。请求未声明的格子会报错，不补全空格。洛兰的字形为 `JE / LM / DG`。
+按 `y × width + x` 查询格子。脚本不允许坐标越界，保留 `Tutorial.dgn` 中 `3 × 2` 只声明 A 和首领 `(-1,-1)` 的情况。请求未声明的格子会报错，不补全空格。洛兰的字形为 `JE / LM / DG`。两种指定表按本次首领坐标分别读取，[普通地下城](../resources/dungeon-maps.md)记录了有歧义的声明和本项目候选规则。
 
 ## 特殊地下城参数
 
@@ -67,6 +67,10 @@
 | 一个整数、一条文本、一个字符串 | `[tower dialog]` |
 | 每行十三个浮点数 | `[tower equalization]`、`[tower apc equalization]`、`[tower monster equalization]` |
 | 十三行，每行四个浮点数 | `[monster difficulty bonus]` |
+
+## 怪物 HP 与难度
+
+`[basis level]` 决定 MAP 相对等级和血条长度的基准。`monster/monsterapcdifficultybonus.tbl` 先存怪物、APC 两组各 13 × 4 个浮点数，随后是 `[normal]`、`[expert]`、`[master]`、`[king]`，每行一个等级和 13 个浮点数。HP 使用第 5 项。DGN 的 `[monster difficulty bonus]` 存在时覆盖等级分表的对应项，全局倍率仍保留。详见[原地址及复核样本](../resources/monster-health.md)。
 
 ## 核对
 

@@ -4,7 +4,9 @@
 
 正式客户端和服务端已通过[首次进图的脚本、地图和协议](dungeon-entry.md)接入[单人洛兰首房](dungeon-session.md)。
 
-按 [README](../../README.md) 准备原有的角色、房间和 HUD 资源后，在仓库根目录执行 `python tools/town_area_resources.py`。本机读取 `dnf-client/Script.pvf` 中 514 份关联脚本和登记表，从已有的 Citris-60 目录按需重打包 254 个 IMG 到 34 个 NPK。清单为 `dnf-client/town-area-resources.json`、`dnf-client/town-guide-resources.json` 和 [组队头像](party.md)所用的 `dnf-client/party-resources.json`，另校验 `worldmap.txt`、`dungeon.txt`、`town.txt`、`stackable.txt`。派生资源保存在本机，原始 NPK 不改写。其他机器需用同一版本的来源客户端重新生成。
+按 [README](../../README.md) 准备原有的角色、房间和 HUD 资源后，在仓库根目录执行 `python tools/town_area_resources.py`。本机读取 `dnf-client/Script.pvf` 中 528 份关联脚本和登记表，从已有的 Citris-60 目录按需重打包 280 个 IMG 到 38 个 NPK。清单为 `dnf-client/town-area-resources.json`、`dnf-client/town-guide-resources.json` 和 [组队头像](party.md)所用的 `dnf-client/party-resources.json`，另校验 `worldmap.txt`、`dungeon.txt`、`town.txt`、`stackable.txt`。派生资源保存在本机，原始 NPK 不改写。其他机器需用同一版本的来源客户端重新生成。
+
+已有旧版地下城清单时，接着执行 `python tools/dungeon_resources.py --refresh-manifests`。两个入口共享 TWN 和 DGN 引用的 17 个不同插图 IMG 及 `MonoLayer.img`，先挂载的城镇清单统一提供这些文件，避免进入地下城时重复挂载。
 
 在赛利亚房间和公共城镇可用方向键行走，也可[右键点击地图移动](#右键点击地图移动)。向下出门，走到艾尔文防线街道中间后持续向右，经过地下城门到达洛兰选图。悬停查看说明，点击切换地下城，点击“返回城镇”或按 Esc 退出。站在原门内不会重复触发。新角色可选择洛兰，洛兰深处需要 2 级。
 
@@ -26,6 +28,38 @@
 - `0x491680` 与 `0x43A220` 在普通图块下接扩展行。横向步长 224，纵向从首块通行行数乘 12 再加 120 起算，扩展行步长 120。`0x48F8D0` 用横向 270 至 370、纵向 160 至 240 跟随角色，纵向滚动上限为扩展行数乘 120。
 - `0x610710` 分派对象种类。`0x610580`、`0x61DB00`、`0x61DCD0` 的公会入口只显示初始关闭附件。`0x6107BA`、`0x5EF130`、`0x622030` 对应粒子生成，使用已有的 `ParticleScene` 和默认质量。按当前默认质量，部分 PTL 的生成率为零。普通外观沿用 OBJ、ACT 及初始帧 `[SUB ANI]`。不在城镇推进战斗行为。
 - 切换区域时重建地图、被动对象、ANI 和门状态。携带当前角色外观与按键快照，HP/MP 保持会话时钟。地图动态对照只覆盖已有房间的参考像素及本次离屏检查，未做全版本逐帧比较。
+
+### 入城过场
+
+本版 `dnf-client/Script.pvf` 的 SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。50 个区域按目标城镇取 [TWN 声明](../pvf-script/town-map-tile.md#twn)。`0x92049E…0x92050C` 读取标题 ANI、插图 IMG 和帧号，分别保存在 `+0x20`、`+0x3C` 和 `+0x58`。
+
+| 城镇编号 | TWN 对应的插图 |
+| --- | --- |
+| 1 | `Elvengard.img` |
+| 2 | `HendonMyre.img` |
+| 3 | `WestCoast.img` |
+| 4 | `Alfhlyra.img` |
+| 5 | `StormPass.img` |
+| 6 | `Gent.img` |
+| 7 | `RVR_gate.img`，标题取 `Cantion.ani` |
+| 8 | `GuildAgit` 未声明插图和标题。跨城触发时仅绘制黑底和版本标识，无后续标题 |
+
+1. `0x449150 → 0xB1E2F0` 初始化城镇编号、区域指针和完成标志（`+0x7C/+0x80/+0x8D`），过场状态 `+0xD8` 初值为 −1。`0x411686` 选角安装初始区域时没有来源区域。过门沿用命令 38 和通知 23、24，`0x4295AB` 经 `AREA_USERS` 进入 `0xB213C0`。服务端对照 `Citris60-Server/src/Citris60.Server/Handlers/Core/TownAndTutorialHandlers.cs`，没有新增协议或已访问区域存档。
+2. `0xB214E7…0xB21532` 要求有旧区域且 `0x43FDE0` 为假（排除模式 4 至 10）。普通城镇模式下，首次从 `[gate]` 进入非 `[gate]` 区域时播放。完成后同城换街道、回房再出门均不重播。城镇编号改变始终重新播放，包括跨城返回。Rust 将完成标志保存在本次角色的城镇会话中，同一原客户端进程重选角色时该标志的寿命尚未动态核对。
+3. `0xB21532…0xB2165A` 替换 `+0x84` 的 ANI 和 `+0x88` 的插图帧，重置状态与时钟。`0xB1F17B → 0xB1EC90` 跳过普通窗口绘制，依次在原点绘制插图和 `sprite/nowloading.img` 第 18 帧，再将标题 ANI 的原点放到 (320, 240)。`0xB2162C/0xB1ECC9` 允许空插图，`0xB1ED96` 仍绘制版本标识。只在这组控件上采用 `0xBC5D25…0xBC5D4A` 的 Alpha 大于 3 测试，另一处 `0xBAAD6E…0xBAAD8A` 使用阈值 0。
+4. `0xB1EEE8…0xB1EF0F` 首段 300 毫秒的插值结果被弹出，画面从起始帧即完整显示。`0xB1EF34` 再停留 1500 毫秒，`0xB1EE01…0xB1EE80` 用最后 300 毫秒将有插图的画面压暗。结束时写入完成标志并恢复空闲状态。`0x493230` 重启标题，`0x54F093 → 0x493280` 在街景之后、HUD 之前绘制。以回到街景为零点，黑色 `Common/Etc/MonoLayer.img` 第 0 帧用 3000 毫秒淡出。标题在 300 至 600 毫秒淡入，2700 至 3000 毫秒淡出后移除。
+
+Rust 用连续地图时间计算各段，末段压暗复用全屏黑色遮罩。全屏期间暂停位移并隔离新按键和鼠标指令，仍接收已按键的释放和失焦事件。网络和会话时钟继续运行。未动态比对原进程过场中的逐帧输入调度。
+
+### 按住方向键过门
+
+用户确认原版按住方向键跨区会继续移动。按[公共键盘与指令历史](character-actions.md)的 `0xB46FB0`、`0xB47350` 和 `0xB465F0`，城镇会话保留物理键状态、角色绑定及相反方向的先后顺序。命令 38 经本人通知 23、区域列表 24 确认后，沿用既有绑定。重新应用键位会清除扫描码，仅在首次入场或配置变更时进行。
+
+新区域使用服务端门落点和本图通行修正。无插图时在入场首帧按仍按住的方向恢复速度和动作，有插图时等插图结束。指令历史使用连续会话时间，物理积分从新地图的当前时间开始，不累计等待回包和播放插图的时间。右键目标随旧图清除。该处理依据原方向查询、移动和区域安装三处已有证据及用户观察，未单独还原原程序跨图的首帧调度。
+
+`tests/test_town_areas.py` 中 `test_held_direction_across_areas` 检查持续下行、同城双向过门、松开新方向后恢复旧方向及完全松开。`test_release_during_entry` 检查插图期间松键和失焦。
+
+反编译证据对应 REA 记录 `ev_5d4db999129ae9de672c4178d896cbdfef47c18deee87a6be8a6a83e33b6322d` 和 `ev_d8c57fcf625c4da7e95fe18ccf0e077c35fa88e857f9232c4a1739407ee8d64e`，可重算的指令范围见 [TownCutscene](evidence/town-area-exe.json)。
 
 ### 右键点击地图移动
 
@@ -61,7 +95,7 @@
 
 选图打开满 1100 毫秒后才分派悬停、点击与返回。地图声音、选图操作和林纳斯逐字显示的音效见[音效与背景音乐](audio.md)，窗口 107 的标题与正文见[NPC 对话框字体](ui-fonts.md#npc-对话框)。
 
-`0xB23060` 对应难度边界，`0xB07940` 涉及塔类判断。无通关、任务及物品结算资料时仅显示初始难度，不开放难度切换和地狱模式。选中可进入的洛兰后，再次点击该气泡、点击“前往地下城”或按空格都发送 `0xB23760` 对应的 `SELECT_DUNGEON` 命令 16。按键依据和过渡流程见[选图输入与加载画面](dungeon-transition.md)。[洛兰首房](dungeon-session.md)已接入单人和组队角色动作，未接入怪物和通关结算。没有增加公会、势力战、活动或任务。场景未包含常驻 NPC 交互和绘制、入城过场或镜面阴影效果。当前普通新角色能走的路线受真实进度条件限制。
+`0xB23060` 对应难度边界，`0xB07940` 涉及塔类判断。无通关、任务及物品结算资料时仅显示初始难度，不开放难度切换和地狱模式。选中满足[普通难度入口条件](dungeon-maps.md)的地下城后，再次点击该气泡、点击“前往地下城”或按空格都发送 `0xB23760` 对应的 `SELECT_DUNGEON` 命令 16。按键依据和过渡流程见[选图输入与加载画面](dungeon-transition.md)。[普通地下城](dungeon-battle.md)已接入怪物与结算。单人通关洛兰深处后重新选角可通过赫顿玛尔城镇门。没有增加公会、势力战、活动或任务。场景未包含常驻 NPC 交互和绘制或镜面阴影效果。当前普通新角色能走的路线受真实进度条件限制。
 
 ## 自动化核对
 
@@ -69,7 +103,7 @@
 
 ```powershell
 cargo build --locked --workspace
-cargo build --locked -p dnf-client --example town_area_probe
+cargo build --locked -p dnf-client --example town_area_probe --example town_cutscene_probe
 cargo build --locked -p dnf-protocol --example peer_probe
 $env:PEER_PROBE = "$PWD/target/debug/examples/peer_probe.exe"
 python -m unittest discover -s tests -p "test_town*.py" -v
@@ -78,6 +112,7 @@ cargo test --locked --workspace --features dnf-game/probe
 cargo clippy --locked --workspace --all-targets --features dnf-game/probe -- -D warnings
 ```
 
+- `tests/test_town_cutscene.py` 在 Unicorn 执行 `0xB214E7` 开始的原判断，用离屏换区覆盖 50 个目标，按 8 个城镇独立从原包合成画面并比对 RGB。艾尔文防线另与提供的 640 × 480 截图逐像素核对。真实 TCP 回放检查首次出门、遮罩与标题各阶段、输入及再次出门。跨城样本由测试入口直接安装落点，未改变准入条件。
 - `tests/test_town_areas.py` 对照 Python 独立读取的原始登记表、目录、IMG 正文摘要和 Rust 工具结果。用 Unicorn 在隔离内存运行门查询、反向中心、通行与修正函数。对象坐标与容器由夹具提供，覆盖门四侧各一个边界样本，不代表已运行原客户端完整进程。
 - 真实 TCP 验证使用临时账号、隔离数据库和实际 Rust 客户端离屏入口，覆盖往返、点击、等级限制、取消、门内去重和被拒绝的请求。2 级由夹具在登录前设置。没有改动玩家账号。
-- `target/debug/dnf-client --town --town-id 2 --area 1 --screenshot artifacts/hendon.png` 可单独查看指定区域，`--position X,Y` 指定预览坐标。`target/debug/examples/town_area_probe artifacts/routes/verified` 会生成全部场景、选图和说明的截图。只有此验证入口假设通关及任务条件满足，生产角色没有相应解锁。
+- `target/debug/dnf-client --town --town-id 2 --area 1 --screenshot artifacts/hendon.png` 可单独查看指定区域，`--position X,Y` 指定预览坐标。`target/debug/examples/town_area_probe artifacts/routes/verified` 会生成全部场景、选图和说明的截图。只有此验证入口假设通关及任务条件满足，正式角色读取频道的通关记录。

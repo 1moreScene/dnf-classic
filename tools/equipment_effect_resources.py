@@ -1,4 +1,5 @@
 """仅处理普通装备已注册对象、ACT 子对象、怪物待机与召唤阵引用的本地 IMG。"""
+import argparse
 import json
 import posixpath
 import re
@@ -11,8 +12,6 @@ sys.path.insert(0,str(ROOT/'tests'))
 from reference_ani import parse
 from reference_pvf import Archive
 from test_pvf import decode
-
-MANIFEST='equipment-effect-resources.json'
 
 
 def dependencies(dest,warning=False,buff=False,object_ids=(),special=False):
@@ -86,58 +85,48 @@ def dependencies(dest,warning=False,buff=False,object_ids=(),special=False):
     return images,scripts,missing
 
 
-def object_resources(dest):
-    """双端落石使用 8854 的 ACT 主体、附层和脚本创建的子对象，复用已有 IMG。"""
-    name='equipment-object-resources.json'
-    images,scripts,missing=dependencies(dest,object_ids=(8854,))
-    if missing:
+def incremental(dest, group, prefix, dependencies_of_group, shared, refresh_manifest):
+    """仅复用地下城实际挂载的前置清单，避免旧清单或生成顺序改变 IMG 的归属。"""
+    images, scripts, missing = dependencies_of_group
+    if missing and group not in ('equipment-effect', 'equipment-warning'):
         raise ValueError(sorted(missing))
-    for manifest in sorted(dest.glob('*resources.json')):
-        if manifest.name != name:
-            images.difference_update(json.loads(manifest.read_bytes()).get('image_candidates',{}))
-    return build(load_sources()['client'],dest,images,name,scripts,prefix='equipment_object')
+    for name in shared:
+        manifest = json.loads((dest / f'{name}-resources.json').read_bytes())
+        images.difference_update(manifest['image_candidates'])
+    print(group, '引用', len(scripts), '待打包', len(images), '原档缺失', sorted(missing))
+    return build(load_sources()['client'], dest, images, f'{group}-resources.json', scripts,
+                 prefix=prefix, refresh_manifest=refresh_manifest)
 
 
-def special_resources(dest):
-    """对照原 NPK 和现有清单，仅增量打包雷击、落点和气体所缺图集。"""
-    name='passive-special-resources.json'
-    images,scripts,missing=dependencies(dest,special=True)
-    if missing:
-        raise ValueError(sorted(missing))
-    for manifest in sorted(dest.glob('*resources.json')):
-        if manifest.name != name:
-            images.difference_update(json.loads(manifest.read_bytes()).get('image_candidates',{}))
-    return build(load_sources()['client'],dest,images,name,scripts,prefix='passive_special')
+def object_resources(dest, refresh_manifest=False):
+    """双端落石使用 8854 的 ACT 主体、附层和脚本创建的子对象。"""
+    return incremental(dest, 'equipment-object', 'equipment_object', dependencies(dest, object_ids=(8854,)),
+                       (), refresh_manifest)
 
 
-def run():
-    """通过项目已有维护技能按白名单重建，已有清单只校验相同正文。"""
-    dest=ROOT/'dnf-client'
-    images,scripts,missing=dependencies(dest)
-    for manifest in sorted(dest.glob('*resources.json')):
-        if manifest.name not in (MANIFEST,'equipment-warning-resources.json','equipment-buff-resources.json'):
-            images.difference_update(json.loads(manifest.read_bytes()).get('image_candidates',{}))
-    print('引用',len(scripts),'待打包',len(images),'原档缺失',sorted(missing))
-    report=build(load_sources()['client'],dest,images,MANIFEST,scripts,prefix='equipment_effect')
-    print('包数',len(report['packages']))
+def special_resources(dest, refresh_manifest=False):
+    """雷击、落点和气体复用地图火光、怪物死亡闪光和装备已有的 IMG。"""
+    return incremental(dest, 'passive-special', 'passive_special_v2', dependencies(dest, special=True),
+                       ('dungeon-maps', 'dungeon-deaths', 'equipment-effect', 'equipment-warning'),
+                       refresh_manifest)
+
+
+def run(refresh_manifest=False):
+    """先复用普通怪物图集，再从原包按引用生成装备和专用对象增量。旧版 NPK 保持不变。"""
+    dest = ROOT / 'dnf-client'
+    incremental(dest, 'equipment-effect', 'equipment_effect_v2', dependencies(dest),
+                ('dungeon-monsters',), refresh_manifest)
     # CNMagicTargetWarning 由 4FAA40 内部产生，原始 EQU 参数中没有这一行。
-    extra,extra_scripts,absent=dependencies(dest,warning=True)
-    for manifest in sorted(dest.glob('*resources.json')):
-        if manifest.name not in ('equipment-warning-resources.json','equipment-buff-resources.json'):
-            extra.difference_update(json.loads(manifest.read_bytes()).get('image_candidates',{}))
-    print('预警及落地',len(extra_scripts),len(extra),sorted(absent))
-    build(load_sources()['client'],dest,extra,'equipment-warning-resources.json',extra_scripts,prefix='equipment_warning')
+    incremental(dest, 'equipment-warning', 'equipment_warning', dependencies(dest, warning=True),
+                (), refresh_manifest)
     # 4C2C75 与 4C2DA6 的两次状态切换各创建一次跟随动画。
-    images,scripts,missing=dependencies(dest,buff=True)
-    for manifest in sorted(dest.glob('*resources.json')):
-        if manifest.name!='equipment-buff-resources.json':
-            images.difference_update(json.loads(manifest.read_bytes()).get('image_candidates',{}))
-    print('伪装',len(scripts),len(images),sorted(missing))
-    build(load_sources()['client'],dest,images,'equipment-buff-resources.json',scripts,prefix='equipment_buff')
-
-    object_resources(dest)
-    special_resources(dest)
+    incremental(dest, 'equipment-buff', 'equipment_buff', dependencies(dest, buff=True),
+                (), refresh_manifest)
+    object_resources(dest, refresh_manifest)
+    special_resources(dest, refresh_manifest)
 
 
-if __name__=='__main__':
-    run()
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--refresh-manifests', action='store_true', help='只更新派生清单，不覆盖已有的不同 NPK')
+    run(parser.parse_args().refresh_manifests)

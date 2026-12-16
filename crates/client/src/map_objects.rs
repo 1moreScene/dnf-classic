@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_game::{
-    action::Program,
+    action::Motion,
     passive_object::visibility::{FrameBounds, Transparency, transparent_on_meet_player},
     world::PassiveObjectCollision,
 };
@@ -40,7 +40,7 @@ pub(crate) struct ObjectVisibility {
 }
 impl MapObject {
     /// 区域内全部对象共用一份 passiveobject.lst，地图中没有对象时无需解析。
-    pub fn load_area(assets: &Assets, rows: &[[i32; 4]]) -> Result<Vec<Self>> {
+    pub fn load_area(assets: &mut Assets, rows: &[[i32; 4]]) -> Result<Vec<Self>> {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -51,7 +51,18 @@ impl MapObject {
             .map(|&row| {
                 let id = row[0].try_into()?;
                 let (path, doc) = PassiveObjectDocument::load_indexed(&assets.pvf, id, &paths)?;
-                Self::create(assets, id, path, doc, row)
+                // 610BA5…610BC7 对这两段编号均跳转至 6123D8，调用 5EEBB0。
+                if matches!(id, 0x169..=0x1f4 | 0x259..=0x278) {
+                    return crate::dungeon::pathgate_object(
+                        assets,
+                        id,
+                        path,
+                        doc,
+                        [row[1], row[2], row[3]],
+                        None,
+                    );
+                }
+                Self::create(assets, id, path, doc, row).with_context(|| format!("map object {id}"))
             })
             .collect()
     }
@@ -114,7 +125,7 @@ impl MapObject {
         } else if let Some(action) = &doc.basic_action {
             let act = relative(&path, action)?;
             let motion = ActionDocument::parse(&assets.pvf.read(&act)?)?;
-            let program = Program::compile(&motion)?;
+            let program = Motion::parse(&motion)?;
             let base = motion
                 .base_animation()
                 .context("missing scene ACT animation")?;
@@ -138,7 +149,8 @@ impl MapObject {
             }
         } else {
             ensure!(
-                !doc.string_data.is_empty(),
+                // 仅有整数参数的对象不声明初始图像。保留其参数，不生成替代动画。
+                !doc.string_data.is_empty() || !doc.int_data.is_empty(),
                 "scene object without visual declaration"
             );
             for p in &doc.string_data {

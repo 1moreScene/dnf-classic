@@ -23,23 +23,36 @@ class CharacterSkillProtocolTests(unittest.TestCase):
         source = machine.manager
         output, size = source+256, source+512
         cases, expected = [], []
-        for right, yaw, speed in [(True, 0, [400,400]), (False, -50, [400,400]),
-                                  (True, 30, [400,0]), (False, 0, [0,400])]:
+        # 93B820 和 4FA610 调用同一压缩器。覆盖无轴、带俯仰、三轴旋转、单轴零速和两种空归属。
+        for index, right, yaw, pitch, roll, speed in [
+                (22010, True, 0, 0, 0, [0,0]),
+                (22002, True, -3, -23, 0, [800,800]),
+                (22003, False, 0, -45, 0, [800,800]),
+                (22001, False, -2, 4, -6, [800,800]),
+                (23007, True, 0, 0, 0, [400,400]),
+                (23007, False, -50, 0, 0, [400,400]),
+                (23007, True, 30, 0, 0, [400,0]),
+                (23007, False, 0, 0, 0, [0,400])]:
             position = [518,234,60]
-            machine.write(source, *position, 1)
+            straight_x = any(speed)
+            missile = index == 23007
+            life = 700 if missile else 500 if straight_x else 300
+            machine.write(source, *position, int(straight_x))
             machine.write(source+0x12, *speed)
-            machine.write(source+0x4c, yaw)
+            machine.write(source+0x4c, yaw, pitch, roll)
             machine.write(source+0x58, int(not right))
-            machine.write(source+0x59, 700)
+            machine.write(source+0x59, life)
             machine.write(source+0x5f, 100, 100)
             mask = machine.call(0x93cfe0, source, output, size)
             movement = machine.cpu.mem_read(output, machine.read(size))
-            data = struct.pack('<iB',65,70)
-            body = (struct.pack('<B6Hi2HBI',0,0x111,2,0xffff,0,1,23007,-28,0xf001,1,1,mask)
+            data = struct.pack('<iB',65,70) if missile else b''
+            secondary = [0xffff, 0 if missile else 0xffff]
+            parameter = -28 if missile else 0
+            body = (struct.pack('<B6Hi2HBI',0,0x111,2,*secondary,1,index,parameter,0xf001,1,1,mask)
                     + movement + struct.pack('<iI',0,len(data)) + data + bytes(3))
-            packet = dict(owner=[0x111,2], identity=[0xf001,1], index=23007, parameter=-28,
-                          motion=dict(position=position, right=right, yaw=yaw, speed=speed,
-                                      life=700, alpha=[100,100]), data=list(data))
+            packet = dict(owner=[0x111,2], secondary=secondary, identity=[0xf001,1], index=index, parameter=parameter,
+                          motion=dict(position=position, right=right, yaw=yaw, pitch=pitch, roll=roll,
+                                      straight_x=straight_x, speed=speed, life=life, alpha=[100,100]), data=list(data))
             cases.extend([dict(passive=packet), dict(passive_body=list(body))])
             expected.extend([dict(passive=packet, body=list(body)), dict(passive=packet)])
         actual = subprocess.check_output([PROBE], input=json.dumps(cases).encode(), timeout=10)

@@ -144,7 +144,7 @@ impl CharacterHitInfo {
     }
 }
 
-/// 原 4C1E82..4C228F 的无异常状态、无防御/霸体、存活角色参数组；其它对象不能隐式套用。
+/// 原 4C1E82..4C228F 在防御、霸体等判断后为存活角色和普通怪物选择站立受击或倒地。
 pub fn living_character_reaction(
     attack: &AttackInfo,
     airborne_or_down: bool,

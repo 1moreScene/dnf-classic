@@ -1,0 +1,499 @@
+//! 组队的碰撞由攻击对象控制端发出，HP、异常与耐久只由各自目标的控制端提交。
+use super::*;
+use crate::actor_hit::{attempt_player_hit, checked_object_hit};
+use dnf_game::{
+    character::active_status::ActiveStatusSource,
+    combat::character_hit::{CharacterHitResult, receive_party_hit, receive_status_hit},
+    passive_object::PassiveObject,
+};
+use dnf_protocol::{
+    nudp::PeerMessage,
+    peer::{ActiveStatusPacket, HIT, HitPacket},
+};
+
+impl DungeonScene {
+    /// 单元测试以显式接触框模拟允许命中友方的攻击。收发双方使用相同输入，不能由网络提供伤害或 ATK。
+    #[cfg(test)]
+    pub(crate) fn fixture_hit(&mut self, local: &mut ActiveCharacter, send: bool) -> Result<()> {
+        use dnf_game::{
+            attack::AttackInfo, character::active_status::ActiveStatus, collision::CollisionBox,
+        };
+        let member = self.others.first_mut().context("missing fixture target")?;
+        let (source, target) = if send {
+            (local, &mut member.active)
+        } else {
+            (&mut member.active, local)
+        };
+        let r = &mut source.player.runtime;
+        let mut info = AttackInfo {
+            attack_friend: true,
+            absolute_damage: 9,
+            damage_reaction: 0,
+            ..Default::default()
+        };
+        let slot = ActiveStatus::Slow.parameters(
+            &r.resources.statuses.table,
+            5,
+            target.player.runtime.queue.object_flags,
+        );
+        info.active_status[0] = slot;
+        info.active_status[0].probability = 100.;
+        r.resources.motions.attack = info;
+        if send {
+            let contact = CollisionBox {
+                origin: target.player.runtime.position().map(|v| v as f32),
+                size: [1.; 3],
+            };
+            let mut clock = r.damage.clock;
+            let p = attempt_player_hit(
+                &mut source.player,
+                &mut target.player,
+                None,
+                Some(contact),
+                true,
+                crate::actor_hit::HitTiming {
+                    last_hit: None,
+                    last_stuck: &mut member.last_stuck,
+                    clock: &mut clock,
+                },
+            )?
+            .context("test dispatch failed")?;
+            let result = receive_party_hit(
+                &p,
+                &mut source.player,
+                &mut target.player,
+                &source.rules,
+                None,
+            )?;
+            ensure!(
+                result.received && result.report.is_none(),
+                "remote calculated HP"
+            );
+            self.impacts.pending.extend(result.effect);
+            self.outgoing.push(PeerMessage {
+                kind: 2,
+                opcode: HIT,
+                body: p.encode_body(),
+            });
+        }
+        Ok(())
+    }
+    /// 来源和伤害归属分别解析，允许已经回收的投射物保留合法的发射者。
+    pub(super) fn status_source(
+        &self,
+        local: &ActiveCharacter,
+        p: &ActiveStatusPacket,
+    ) -> Result<ActiveStatusSource> {
+        let Some(owner) = p.parent.or(p.source) else {
+            return Ok(Default::default());
+        };
+        let find = |a: &ActiveCharacter| a.player.runtime.network_identity == Some(owner);
+        let active = std::iter::once(local)
+            .chain(self.others.iter().map(|m| &m.active))
+            .find(|a| find(a))
+            .context("unknown status owner")?;
+        if let Some(source) = p.source
+            && source != owner
+        {
+            let seat = if local.actor_id == active.actor_id {
+                self.local_seat
+            } else {
+                self.others
+                    .iter()
+                    .find(|m| m.active.actor_id == active.actor_id)
+                    .map(|m| m.seat)
+            }
+            .context("unknown status seat")?;
+            ensure!(
+                source[0] == dnf_protocol::peer::passive_network(seat),
+                "status source ownership mismatch"
+            );
+        }
+        Ok(ActiveStatusSource {
+            identity: p.source,
+            parent: p.parent,
+            ..ActiveStatusSource::character(&active.player.runtime)?
+        })
+    }
+
+    /// 目标控制端创建即时物件，其他队员只处理创建及随后的一次命中。
+    pub(super) fn status_attacks(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+    ) -> Result<()> {
+        let network = dnf_protocol::peer::passive_network(self.local_seat.unwrap_or_default());
+        let mut events = vec![];
+        for attack in std::mem::take(&mut local.player.runtime.resources.statuses.attacks) {
+            if attack.affects(&local.player.runtime, &local.player.runtime, true)? {
+                let packet = attack.packet(&local.player.runtime)?;
+                let source = self
+                    .others
+                    .iter_mut()
+                    .find(|m| m.active.player.runtime.network_identity == packet.owner)
+                    .map(|m| &mut m.active.player);
+                self.impacts.status_hit(
+                    pvf,
+                    &local.rules,
+                    source,
+                    &mut local.player,
+                    crate::actor_hit::StatusHit::Local(packet, network),
+                    &mut events,
+                )?;
+            } else {
+                for m in &mut self.others {
+                    if attack.affects(&local.player.runtime, &m.active.player.runtime, true)? {
+                        let packet = attack.packet(&m.active.player.runtime)?;
+                        self.impacts.status_hit(
+                            pvf,
+                            &local.rules,
+                            Some(&mut local.player),
+                            &mut m.active.player,
+                            crate::actor_hit::StatusHit::Local(packet, network),
+                            &mut events,
+                        )?;
+                    }
+                }
+            }
+        }
+        if !self.others.is_empty() {
+            self.outgoing.extend(events);
+        }
+        Ok(())
+    }
+    /// 先处理 ACT 明确指定的角色，再对允许攻击队友的 ATK 做普通碰撞。
+    pub(super) fn attack_members(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+    ) -> Result<()> {
+        let player = &mut local.player;
+        let mut equipment_hits = Vec::new();
+        let mut objects = std::mem::take(&mut player.objects.instances);
+        let result = (|| -> Result<()> {
+            // 4FAF50 不重做动画框或敌我筛选。仅 ACT 实际选中的角色有这一条指令。
+            for object in &mut objects {
+                for (id, contact) in object.take_append_hits() {
+                    if object.dead || !object.attack_enabled {
+                        break;
+                    }
+                    let Some(attack) = object.attack.clone() else {
+                        break;
+                    };
+                    let now = player.runtime.resources.now_ms;
+                    let (owner, target, last_hit, last_stuck) =
+                        if player.runtime.network_identity == Some(id) {
+                            (
+                                None,
+                                &mut *player,
+                                &mut self.last_object_hit,
+                                &mut self.last_object_stuck,
+                            )
+                        } else if let Some(m) = self
+                            .others
+                            .iter_mut()
+                            .find(|m| m.active.player.runtime.network_identity == Some(id))
+                        {
+                            (
+                                Some(&mut *player),
+                                &mut m.active.player,
+                                &mut m.last_hit,
+                                &mut m.last_stuck,
+                            )
+                        } else {
+                            continue;
+                        };
+                    let Some(p) = checked_object_hit(
+                        owner.as_deref(),
+                        target,
+                        object,
+                        contact,
+                        *last_hit,
+                        last_stuck,
+                    )?
+                    else {
+                        continue;
+                    };
+                    let hit = if let Some(owner) = owner {
+                        receive_party_hit(&p, owner, target, &local.rules, Some(object))?
+                    } else {
+                        receive_status_hit(&p, None, target, &local.rules, object)?
+                    };
+                    if hit.received {
+                        *last_hit = Some(now);
+                        self.impacts.pending.extend(hit.effect);
+                        if !self.others.is_empty() {
+                            self.outgoing.push(PeerMessage {
+                                kind: 2,
+                                opcode: HIT,
+                                body: p.encode_body(),
+                            });
+                            if let Some(report) = hit.report {
+                                self.outgoing.push(report.message());
+                            }
+                        }
+                        if !p.stuck {
+                            equipment_hits.push((
+                                p.target,
+                                attack,
+                                hit.counter_attack,
+                                hit.back_attack,
+                            ));
+                        }
+                    }
+                }
+                object.finish_move_collision()?;
+            }
+            let mut clock = player.runtime.damage.clock;
+            for member in &mut self.others {
+                let target = &mut member.active.player;
+                for mut object in std::iter::once(None).chain(objects.iter_mut().map(Some)) {
+                    if let Some(o) = object.as_deref() {
+                        if o.dead
+                            || !o.attack_enabled
+                            || !o.attack.as_ref().is_some_and(|a| a.attack_friend)
+                        {
+                            continue;
+                        }
+                    } else if !player.runtime.resources.motions.attack.attack_friend {
+                        continue;
+                    }
+                    let Some(p) = attempt_player_hit(
+                        player,
+                        target,
+                        object.as_deref_mut(),
+                        None,
+                        true,
+                        crate::actor_hit::HitTiming {
+                            last_hit: member.last_hit,
+                            last_stuck: &mut member.last_stuck,
+                            clock: &mut clock,
+                        },
+                    )?
+                    else {
+                        continue;
+                    };
+                    let attack = object
+                        .as_deref()
+                        .and_then(|o| o.attack.as_ref())
+                        .unwrap_or(&player.runtime.resources.motions.attack)
+                        .clone();
+                    let hit = receive_party_hit(&p, player, target, &local.rules, object)?;
+                    if hit.received {
+                        self.outgoing.push(PeerMessage {
+                            kind: 2,
+                            opcode: HIT,
+                            body: p.encode_body(),
+                        });
+                        self.impacts.pending.extend(hit.effect);
+                        member.last_hit = Some(player.runtime.resources.now_ms);
+                        if !p.stuck {
+                            equipment_hits.push((
+                                p.target,
+                                attack,
+                                hit.counter_attack,
+                                hit.back_attack,
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })();
+        player.objects.instances = objects;
+        result?;
+        for (id, attack, counter, back) in equipment_hits {
+            let Some(member) = self
+                .others
+                .iter()
+                .find(|m| m.active.player.runtime.network_identity == Some(id))
+            else {
+                continue;
+            };
+            let mut ctx = super::equipment::attack_context(&member.active, &attack);
+            ctx.counter = counter;
+            ctx.back_attack = back;
+            let now = local.player.runtime.resources.now_ms;
+            use dnf_game::character::equipment_effects::EquipmentEvent;
+            self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx.clone(), now)?;
+            self.event(local, pvf, EquipmentEvent::EventAttackSuccess, ctx, now)?;
+        }
+        Ok(())
+    }
+
+    /// 只认发送席位的主体或仍存活的物件。第三方队员仅回放，拒绝代扣或自发回声。
+    pub(super) fn receive_hit(
+        &mut self,
+        sender: u16,
+        body: &[u8],
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+    ) -> Result<bool> {
+        let packet = HitPacket::decode_body(body)?;
+        ensure!(
+            f32::from_bits(packet.contact_x_bits).is_finite(),
+            "invalid hit coordinate"
+        );
+        let Some(index) = self.others.iter().position(|m| m.active.actor_id == sender) else {
+            return Ok(false);
+        };
+        let (before, tail) = self.others.split_at_mut(index);
+        let (source, after) = tail.split_first_mut().context("missing hit source")?;
+        let actor = &mut source.active;
+        if source
+            .pending_attack
+            .as_ref()
+            .is_some_and(|p| p.identity == packet.attacker)
+        {
+            let p = source
+                .pending_attack
+                .take()
+                .context("missing status attack")?;
+            ensure!(p.target == packet.target, "mismatched immediate hit");
+            let rules = &local.rules;
+            let (origin, target) = if actor.player.runtime.network_identity == Some(p.target) {
+                let origin = std::iter::once(&mut local.player)
+                    .chain(
+                        before
+                            .iter_mut()
+                            .chain(after.iter_mut())
+                            .map(|m| &mut m.active.player),
+                    )
+                    .find(|s| s.runtime.network_identity == p.owner);
+                (origin, &mut actor.player)
+            } else {
+                let target = std::iter::once(&mut local.player)
+                    .chain(
+                        before
+                            .iter_mut()
+                            .chain(after.iter_mut())
+                            .map(|m| &mut m.active.player),
+                    )
+                    .find(|s| s.runtime.network_identity == Some(p.target))
+                    .context("missing burn target")?;
+                let burn = dnf_game::character::active_status::StatusAttack::Burn {
+                    damage: p.parameter,
+                    filter_team: false,
+                };
+                ensure!(
+                    burn.affects(&actor.player.runtime, &target.runtime, true)?,
+                    "burn target outside radius"
+                );
+                (Some(&mut actor.player), target)
+            };
+            let index = p.index;
+            self.impacts.status_hit(
+                pvf,
+                rules,
+                origin,
+                target,
+                crate::actor_hit::StatusHit::Received(p, packet),
+                &mut self.outgoing,
+            )?;
+            source.last_status_object = Some(index);
+            return Ok(true);
+        }
+        // 目标是发起者本人时仍由独立 OBJ 作为攻击源，绝不把两份可变引用指向同一角色。
+        if actor.player.runtime.network_identity == Some(packet.target) {
+            let player = &mut actor.player;
+            let Some(index) = player
+                .objects
+                .instances
+                .iter()
+                .position(|o| o.local_identity() == packet.attacker)
+            else {
+                return Ok(false);
+            };
+            if !player.runtime.hit_enabled
+                || !player.objects.instances[index].accept_append_hit(&packet)
+            {
+                return Ok(false);
+            }
+            let mut objects = std::mem::take(&mut player.objects.instances);
+            let result =
+                receive_status_hit(&packet, None, player, &local.rules, &mut objects[index]);
+            player.objects.instances = objects;
+            let hit = result?;
+            self.impacts.pending.extend(hit.effect);
+            return Ok(hit.received);
+        }
+        let target = if local.player.runtime.network_identity == Some(packet.target) {
+            &mut *local
+        } else {
+            let Some(target) = before
+                .iter_mut()
+                .chain(after)
+                .find(|m| m.active.player.runtime.network_identity == Some(packet.target))
+            else {
+                return Ok(false);
+            };
+            &mut target.active
+        };
+        let attack = actor
+            .player
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.local_identity() == packet.attacker)
+            .and_then(|o| o.attack.as_ref())
+            .unwrap_or(&actor.player.runtime.resources.motions.attack);
+        let mut ctx = super::equipment::attack_context(actor, attack);
+        let controlled = target.player.runtime.controlling;
+        let result = deliver(actor, target, &packet)?;
+        ctx.counter = result.counter_attack;
+        ctx.back_attack = result.back_attack;
+        self.impacts.pending.extend(result.effect);
+        if let Some(report) = result.report {
+            ctx.critical = report.critical;
+            ctx.damage = report.damage;
+            self.outgoing.push(report.message());
+        }
+        if controlled && result.received && !packet.stuck {
+            use dnf_game::character::equipment_effects::EquipmentEvent;
+            let now = local.player.runtime.resources.now_ms;
+            self.event(local, pvf, EquipmentEvent::Hit, ctx.clone(), now)?;
+            if ctx.damage > 0 {
+                self.event(local, pvf, EquipmentEvent::CheckDamage, ctx, now)?;
+            }
+        }
+        Ok(result.received)
+    }
+}
+
+/// 以实际物件的 ATK 判断队友过滤。远端消息不能替换攻击属性或为已销毁的物件重新创建碰撞。
+fn deliver(
+    source: &mut ActiveCharacter,
+    target: &mut ActiveCharacter,
+    p: &HitPacket,
+) -> Result<CharacterHitResult> {
+    let player = &mut source.player;
+    let mut objects = std::mem::take(&mut player.objects.instances);
+    let result = (|| {
+        let object: Option<&mut PassiveObject> =
+            if player.runtime.network_identity == Some(p.attacker) {
+                ensure!(
+                    player.runtime.attack_enabled
+                        && target.player.runtime.damage_box_enabled
+                        && player.runtime.resources.motions.attack.attack_friend,
+                    "party hit not allowed"
+                );
+                None
+            } else {
+                let object = objects
+                    .iter_mut()
+                    .find(|o| o.local_identity() == p.attacker && o.attack_enabled && !o.dead)
+                    .context("missing allied attack object")?;
+                ensure!(
+                    object.accept_append_hit(p)
+                        || (target.player.runtime.damage_box_enabled
+                            && object.attack.as_ref().is_some_and(|a| a.attack_friend)),
+                    "party hit not allowed"
+                );
+                Some(object)
+            };
+        ensure!(target.player.runtime.hit_enabled, "target not hittable");
+        receive_party_hit(p, player, &mut target.player, &source.rules, object)
+    })();
+    player.objects.instances = objects;
+    result
+}

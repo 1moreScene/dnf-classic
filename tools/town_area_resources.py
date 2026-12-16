@@ -13,7 +13,7 @@ from reference_ani import parse
 from reference_pvf import Archive
 
 
-def dependencies(pvf, dungeon=None):
+def dependencies(pvf, dungeon=None, *, catalog=None):
     """以来源 PVF 的相对路径解析资源，不生成地图脚本副本。"""
     archive = Archive.open(pvf)
     images = set()
@@ -47,6 +47,11 @@ def dependencies(pvf, dungeon=None):
             key = name.lower().replace("\\", "/")
             images.add(key if key.startswith("sprite/") else "sprite/" + key)
 
+    def cutscene(source):
+        """TWN 与 DGN 均按脚本路径和帧号取图，完整保留对应 IMG。"""
+        for name in re.findall(r"(?m)^\[cutscene image\]\s+`([^`]+)`\s+-?\d+", source):
+            image(name)
+
     def visit(path, variation=None):
         """按 MAP、TIL、ACT、PTL 和 ANI 真实引用追踪初始可见资源。"""
         path = posixpath.normpath(path.replace("\\", "/")).lower()
@@ -54,20 +59,36 @@ def dependencies(pvf, dungeon=None):
             return
         visited.add((path, variation))
         if path.endswith(".ani"):
-            for entry in parse(read(path))["image_paths"]:
+            try:
+                entries = parse(read(path))["image_paths"]
+            except ValueError as error:
+                raise ValueError(f"{path}: {error}") from error
+            for entry in entries:
                 name = entry["text"]
-                image(name % variation if variation and '%' in name else name)
+                image(name % variation[:name.count('%')] if variation and '%' in name else name)
             return
         source = text(path)
         if path.endswith(".obj"):
+            if catalog is not None and path in gate_paths:
+                # MAP 也可直接放置通道对象，其变化参数与 DGN 通道一同读取。
+                return
             if dungeon is not None:
                 paths = re.findall(r"`([^`]+\.(?:ani|til|act|ptl))`", source, re.I)
+            elif catalog is not None:
+                # 地图初始对象按 MapObject::create 取主体，销毁粒子不属于初始附件。
+                paths = re.findall(r"\[basic (?:motion|action)\]\s+`([^`]+)`", source)
+                if not paths:
+                    for block in re.findall(r"\[string data\](.*?)\[/string data\]", source, re.S):
+                        paths.extend(re.findall(r"`([^`]+\.ptl)`", block, re.I))
             else:
                 # 690 的模式附件由原 town_resources.py 独立负责。
                 paths = re.findall(r"\[basic (?:motion|action)\]\s+`([^`]+)`", source)
                 paths.extend(re.findall(r"`([^`]+\.ptl)`", source, re.I))
         else:
             paths = re.findall(r"`([^`]+\.(?:ani|til))`", source, re.I)
+            if catalog is not None and path.endswith(".ptl"):
+                for name in re.findall(r"`([^`]+\.img)`", source, re.I):
+                    image(name)
         for name in paths:
             visit(posixpath.join(posixpath.dirname(path), name))
         for name in re.findall(r"\[IMAGE\]\s+`([^`]+)`", source):
@@ -77,16 +98,17 @@ def dependencies(pvf, dungeon=None):
                 visit(objects[int(number)])
 
     objects = listing("passiveobject")
-    if dungeon is not None:
+    gate_paths = {objects[n].lower() for n in catalog['gates']} if catalog is not None else set()
+    # 496093…4960EC 和 B2160A 都按脚本取帧。城镇和地下城会引用同一插图，
+    # 由先挂载的 town-area 统一提供，后续清单按已有目录去重。
+    dungeons = listing("dungeon")
+    for path in dungeons.values():
+        cutscene(text(path))
+    image("Common/Etc/MonoLayer.img")
+    if dungeon is not None or catalog is not None:
         # B26370 选图请求，B25CF5 倒计时。CLICK_BUTTON2 和 MAP_DISAPPEAR 已在基础包。
         sounds = {'MAP_SELECT', 'MAP_COUNTDOWN'}
         maps = listing("map")
-        dungeons = listing("dungeon")
-        # 496093…4960EC 按 DGN 路径和帧读取，不能从城镇编号推导区域插图。
-        for path in dungeons.values():
-            for name in re.findall(r"(?m)^\[cutscene image\]\s+`([^`]+)`\s+-?\d+", text(path)):
-                image(name)
-        image("Common/Etc/MonoLayer.img")
         # 只追踪登记表内显式开启相遇透明度的对象，分别经 basic motion 或 basic action 到达 ANI。
         for path in objects.values():
             if path.lower() not in archive.by_path:
@@ -94,35 +116,44 @@ def dependencies(pvf, dungeon=None):
             tags = re.findall(rb'(?im)^[ \t]*\[transparent on meet player\]\s+([-+]?\d+)\b', archive.read(path))
             if tags and int(tags[-1]) != 0:
                 visit(path)
-        declaration = text(dungeons[dungeon])
-        for path in maps.values():
-            if not path.lower().endswith(".map"):
-                continue
-            raw = archive.read(path)
-            if b"[dungeon start area]" not in raw:
-                continue
-            group = re.search(rb"\[dungeon\](.*?)\[/dungeon\]", raw, re.S)
-            if group and str(dungeon).encode() in group[1].split():
-                visit(path)
-                for block in re.findall(rb"\[sound\](.*?)\[/sound\]", raw, re.S):
-                    sounds.update(v.decode('ascii') for v in re.findall(rb"`([^`]+)`", block))
-        gates = re.search(r"\[pathgate object\]((?:\s+-?\d+){10})", declaration)[1]
-        for index in map(int, gates.split()):
-            if index == -1:
-                continue
+        if catalog is not None:
+            # 复用 Rust 的 WDM、DGN、MAP 选择结果，包含显式指定且归属不同的房间。
+            selected = [maps[number] for number in catalog['maps']]
+            gate_ids = catalog['gates']
+        else:
+            selected = []
+            for path in maps.values():
+                if not path.lower().endswith(".map"):
+                    continue
+                raw = archive.read(path)
+                group = re.search(rb"\[dungeon\](.*?)\[/dungeon\]", raw, re.S)
+                if b"[dungeon start area]" in raw and group and str(dungeon).encode() in group[1].split():
+                    selected.append(path)
+            gates = re.search(r"\[pathgate object\]((?:\s+-?\d+){10})", text(dungeons[dungeon]))[1]
+            gate_ids = [n for n in map(int, gates.split()) if n != -1]
+        for path in selected:
+            visit(path)
+            for block in re.findall(rb"\[sound\](.*?)\[/sound\]", archive.read(path), re.S):
+                sounds.update(v.decode('ascii') for v in re.findall(rb"`([^`]+)`", block))
+        for index in gate_ids:
             path = objects[index]
             source = text(path)
-            files = re.findall(r"`([^`]+)`", re.search(r"\[string data\](.*?)\[/string data\]", source, re.S)[1])
+            files = re.findall(r"`([^`]*)`", re.search(r"\[string data\](.*?)\[/string data\]", source, re.S)[1])
             values = list(map(int, re.search(r"\[int data\](.*?)\[/int data\]", source, re.S)[1].split()))
             # 494CA9 传入关闭状态，622838 用 (0, variation) 载入，622841 仅附加模式 0/1。
             for name, mode, variant in zip(files, values[::2], values[1::2], strict=True):
-                if name.lower().endswith('.til') or mode in (0, 1):
+                if name and (catalog is not None or name.lower().endswith('.til') or mode in (0, 1)):
                     visit(posixpath.join(posixpath.dirname(path), name), (0, variant))
         return images, scripts, sounds
+    # B1EC90 另取版本标识，标题的 IMG 由各自的 ANI 指定。
+    image("sprite/nowloading.img")
     for path in listing("town").values():
-        for name in re.findall(r"\[area\]\s+\d+\s+`([^`]+)`", text(path)):
+        source = text(path)
+        cutscene(source)
+        for name in re.findall(r"\[entering title\]\s+`([^`]+)`", source):
+            visit(posixpath.join(posixpath.dirname(path), name))
+        for name in re.findall(r"\[area\]\s+\d+\s+`([^`]+)`", source):
             visit("map/" + name)
-    dungeons = listing("dungeon")
     items = listing("stackable")
     for path in listing("worldmap").values():
         source = text(path)

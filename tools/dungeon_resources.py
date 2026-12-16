@@ -1,16 +1,63 @@
-"""从 Citris-60 收集洛兰入口 MAP、TIL、OBJ、PTL、场景动画及声音。"""
+"""从 Citris-60 收集普通地下城 MAP、TIL、OBJ、PTL、场景动画及声音。"""
 import argparse
 import json
+import os
+import tempfile
+import subprocess
+from collections import defaultdict
 
-from audio_resources import build as audio
+from audio_resources import build as audio, npk
 from character_resources import build
+from npk_img_probe import read_index
 from town_area_resources import dependencies
-from ui_resources import ROOT
+from ui_resources import ROOT, EXE_HASH, write_exact
 from version_manifest import load_sources
 
 
+def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=False):
+    """按实际引用合并跨来源 IMG，避免将只含通道或单个场景图集的整个原包带入目录。"""
+    key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
+    candidates = defaultdict(list)
+    groups = defaultdict(list)
+    for pack in sorted((client / 'ImagePacks2').glob('*.npk')):
+        with pack.open('rb') as fp:
+            for entry in read_index(fp, pack.stat().st_size, key):
+                path = npk.normalize(entry['path'])
+                if path not in images:
+                    continue
+                fp.seek(entry['offset'])
+                digest = npk.digest(fp.read(entry['bytes']))
+                if not candidates[path]:
+                    groups[pack].append(path)
+                elif candidates[path][0]['sha256'] != digest:
+                    raise ValueError(f'ambiguous IMG: {path}')
+                candidates[path].append(dict(source='ImagePacks2/' + pack.name, sha256=digest))
+    if images - candidates.keys():
+        raise ValueError(f'missing images: {images - candidates.keys()}')
+    if len(groups) == 1:
+        source, names = next(iter(groups.items()))
+        packed, plan = npk.rebuild(npk.read_bytes(source), key, include=names)
+        entries = [dict(item["after"], source=source.name) for item in plan["retained"]]
+    else:
+        packed, entries = npk.combine_selected(groups.items(), key)
+    target = f'ImagePacks2/dungeon_{group}.npk'
+    report = dict(schema_version=1, exe_sha256=EXE_HASH, files=[], scripts=scripts,
+                  image_candidates=candidates, packages=[dict(output=target, sha256=npk.digest(packed),
+                                                               entries=entries)])
+    write_exact(root / target, packed)
+    manifest = root / f'dungeon-{group}-resources.json'
+    raw = (json.dumps(report, indent=2, sort_keys=True) + '\n').encode()
+    if refresh_manifest and manifest.exists() and manifest.read_bytes() != raw:
+        # 先校验合包正文相同，再原子刷新派生的脚本摘要。
+        with tempfile.NamedTemporaryFile(dir=root, prefix=manifest.name+'.', delete=False) as tmp:
+            tmp.write(raw)
+        os.replace(tmp.name, manifest)
+    else:
+        write_exact(manifest, raw)
+
+
 def main():
-    """以 dungeon.lst 的洛兰编号为起点，复用城镇素材维护和音效依赖解析。"""
+    """保留已有洛兰包，按正式建房规则从各地图收集增量，素材正文只读核对。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--refresh-manifests', action='store_true', help='仅刷新派生清单，不覆盖不同的素材正文')
     refresh = parser.parse_args().refresh_manifests
@@ -22,6 +69,19 @@ def main():
     report = build(client, root, images, 'dungeon-resources.json', scripts, prefix='dungeon', refresh_manifest=refresh)
     sound = audio(client, root, False, sounds, refresh_manifest=refresh)
     print(dict(packages=len(report['packages']), images=len(images), scripts=len(scripts), tags=sound['tags']))
+    pvf = root / 'Script.pvf'
+    catalog = json.loads(subprocess.check_output(
+        ['cargo', 'run', '--locked', '--offline', '-q', '-p', 'dnf-game', '--example', 'dungeon_catalog', '--', pvf],
+        cwd=ROOT))
+    images, scripts, sounds = dependencies(pvf, catalog=catalog)
+    for group in ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'dungeon'):
+        images.difference_update(json.loads((root / (group + '-resources.json')).read_bytes())['image_candidates'])
+    collect_maps(client, root, images, scripts, refresh_manifest=refresh)
+    from monster_resources import build_monsters
+    build_monsters(catalog, refresh)
+    sound = audio(client, root, False, dungeon_maps=sounds, refresh_manifest=refresh)
+    print(dict(dungeons=len(catalog['dungeons']), maps=len(catalog['maps']), images=len(images),
+               scripts=len(scripts), tags=len(sound['tags'])))
 
 
 if __name__ == '__main__':

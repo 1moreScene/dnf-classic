@@ -6,6 +6,11 @@ use anyhow::{Result, ensure};
 #[cfg(feature = "probe")]
 use serde::{Deserialize, Serialize};
 
+/// 原 4C9170 在角色和怪物的当前动画上使用相同的千分比换算，先提升到双精度。
+pub(crate) fn animation_speed_percent(rate: i32) -> f32 {
+    (f64::from(rate) * f64::from(0.1_f32)) as f32
+}
+
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct MovementAxisControl {
@@ -139,7 +144,7 @@ impl MovementControlState {
         environment: &mut impl MovementEnvironment,
     ) -> Result<()> {
         self.animation_rate = rate;
-        environment.set_animation_speed((f64::from(rate) * f64::from(0.1_f32)) as f32)
+        environment.set_animation_speed(animation_speed_percent(rate))
     }
     /// 原 4C8F20，源编号零保留传入固定倍率，其它编号通过公共属性接口与各自倍率计算。
     pub fn set_rates(

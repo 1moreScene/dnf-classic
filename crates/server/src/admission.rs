@@ -7,7 +7,7 @@ use std::{
 };
 
 // 运维预算见 docs/resources/account.md，非 Citris 协议常量。
-const CONNECTIONS: usize = 100;
+pub(super) const CONNECTIONS: usize = 100;
 const PER_IP: usize = 16;
 const PENDING: usize = 32;
 const PENDING_IP: usize = 8;

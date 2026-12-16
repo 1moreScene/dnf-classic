@@ -502,43 +502,10 @@ impl Gunner {
             })?;
             // 67983B..679902、67716A..6771CF 直射与下射、跳射使用两套不同的命中 ANI。
             for object in &mut world.instances[start..] {
-                // 677546..677552、677A6A..677AC7。普通弹只在地面普攻索引 1 时追加末发效果。
-                if let Some(attack) = &mut object.attack {
-                    attack.attack_direction = if mode == 0 { 1 } else { 2 };
-                    if lift_shot {
-                        // 677794..677898、677A8E。技能弹覆盖四项，跳过普通末发加成。
-                        let skill = &r.skills.skills[&LIFT_SHOT];
-                        attack.damage_reaction = 2;
-                        attack.lift_up = skill.level_data(0, skill.level, None);
-                        attack.push_aside = skill.level_data(1, skill.level, None);
-                        super::super::basic::set_skill_damage(
-                            attack,
-                            skill.level_data(2, skill.level, Some(modifier)),
-                            skill.level_data(3, skill.level, Some(modifier)),
-                        )?;
-                    } else if !jump && last {
-                        attack.damage_bonus = attack.damage_bonus.wrapping_add(200);
-                        attack.damage_reaction = 2;
-                    }
+                self.install_shot(object, r, modifier, mode, lift_shot, last)?;
+                if let Some(owner) = r.network_identity {
+                    self.emitters[mode].register_emission(object, owner)?;
                 }
-                if lift_shot {
-                    // 678CF9..678D90，初始武器的附加层跟随子弹，而非角色。
-                    object
-                        .attached
-                        .push(crate::passive_object::AttachedAnimation {
-                            path: self.lift_bullet.path.into(),
-                            clock: self.lift_bullet.start(now)?,
-                            layer: 1,
-                        });
-                }
-                // 677CDC..677CF9 从 +33B4 复制到子弹的 +8A4。
-                object.success_sound = Some(self.info.strings[5].clone());
-                object.collision = Some(self.collision.clone());
-                object.hit_effect = Some(if mode == 0 {
-                    "character/gunner/effect/animation/hiteffect/updefault.ani"
-                } else {
-                    "character/gunner/effect/animation/hiteffect/downdefault.ani"
-                });
             }
         } else if jump && finished {
             Self::select(r, 5)?;
@@ -570,5 +537,94 @@ impl Gunner {
             }
         }
         Ok(())
+    }
+}
+
+impl Gunner {
+    /// 677546 从发射动作和角色技能安装相同的攻击、声音及命中效果。创建完成后不再借用角色当前动作。
+    fn install_shot(
+        &self,
+        object: &mut crate::passive_object::PassiveObject,
+        r: &CharacterRuntime,
+        modifier: &mut SkillModifierChain,
+        mode: usize,
+        lift_shot: bool,
+        last: bool,
+    ) -> Result<()> {
+        let jump = mode == 2;
+        let now = r.resources.now_ms;
+        // 677546..677552、677A6A..677AC7。普通弹只在地面普攻索引 1 时追加末发效果。
+        if let Some(attack) = &mut object.attack {
+            attack.attack_direction = if mode == 0 { 1 } else { 2 };
+            if lift_shot {
+                // 677794..677898、677A8E。技能弹覆盖四项，跳过普通末发加成。
+                let skill = r
+                    .skills
+                    .skills
+                    .get(&LIFT_SHOT)
+                    .context("missing shot skill")?;
+                attack.damage_reaction = 2;
+                attack.lift_up = skill.level_data(0, skill.level, None);
+                attack.push_aside = skill.level_data(1, skill.level, None);
+                super::super::basic::set_skill_damage(
+                    attack,
+                    skill.level_data(2, skill.level, Some(modifier)),
+                    skill.level_data(3, skill.level, Some(modifier)),
+                )?;
+            } else if !jump && last {
+                attack.damage_bonus = attack.damage_bonus.wrapping_add(200);
+                attack.damage_reaction = 2;
+            }
+        }
+        if lift_shot {
+            // 678CF9..678D90，初始武器的附加层跟随子弹，而非角色。
+            object
+                .attached
+                .push(crate::passive_object::AttachedAnimation {
+                    path: self.lift_bullet.path.into(),
+                    clock: self.lift_bullet.start(now)?,
+                    layer: 1,
+                });
+        }
+        // 677CDC..677CF9 从 +33B4 复制到子弹的 +8A4。
+        object.success_sound = Some(self.info.strings[5].clone());
+        object.collision = Some(self.collision.clone());
+        object.hit_effect = Some(if mode == 0 {
+            "character/gunner/effect/animation/hiteffect/updefault.ani"
+        } else {
+            "character/gunner/effect/animation/hiteffect/downdefault.ani"
+        });
+
+        Ok(())
+    }
+}
+impl crate::passive_object::ObjectFactory for Gunner {
+    /// 同时覆盖当前武器的地面、向下和跳跃发射模板。
+    fn supports(&self, index: u16) -> bool {
+        self.emitters.iter().any(|e| e.template(index).is_some())
+    }
+    /// 71BBD3 只有控制端主动抽样。远端从发射动作恢复类型，按 15 所带的实际轨迹生成一次。
+    fn receive(
+        &self,
+        r: &mut CharacterRuntime,
+        world: &mut ObjectWorld,
+        modifier: &mut SkillModifierChain,
+        p: dnf_protocol::peer::PassiveObjectPacket,
+    ) -> Result<()> {
+        ensure!(
+            !r.controlling && r.network_identity == Some(p.owner),
+            "invalid PTL owner"
+        );
+        let Stage::Firing(shot) = &self.current else {
+            anyhow::bail!("no active firing state")
+        };
+        let mode = shot.mode;
+        let last = if mode == 2 {
+            self.count % 2 == 1
+        } else {
+            r.action.attack_index == 1
+        };
+        let object = self.emitters[mode].receive_emission(world, r.resources.now_ms, p)?;
+        self.install_shot(object, r, modifier, mode, shot.lift_shot, last)
     }
 }

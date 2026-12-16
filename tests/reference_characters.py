@@ -10,6 +10,8 @@ from reference_ani import parse
 
 class Reference:
     """按固定 EXE 的位置和层顺序组合所验证区域，文字另由字体测试覆盖。"""
+    alpha_ref = 0
+
     def __init__(self):
         """读取实际按需素材包，保存原始像素记录与完整 PVF。"""
         self.images={}
@@ -55,6 +57,8 @@ class Reference:
                         r,g,b=[(v<<3)|(v>>2) for v in [(value>>10)&31,(value>>5)&31,value&31]]
                         a=255 if value&32768 else 0
                 a=(a*alpha+127)//255
+                if a <= self.alpha_ref:
+                    continue
                 target=(yy*640+xx)*3
                 old=self.canvas[target:target+3]
                 self.canvas[target:target+3]=bytes(min(255,d+(s*a+127)//255) if effect==2 else (s*a+d*(255-a)+127)//255 for s,d in zip([r,g,b],old))

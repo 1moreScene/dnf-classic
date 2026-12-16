@@ -1,6 +1,8 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
 mod damage;
 mod metrics;
+#[cfg(windows)]
+mod popup;
 mod scheduling;
 use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result, ensure};
@@ -17,6 +19,40 @@ use winit::{
     keyboard::{Key, ModifiersState},
     window::{Window, WindowId},
 };
+
+// Citris-60 客户端两张同场景截图的差分覆盖 y=0..22，首尾各为一像素边线。
+const BANNER_HEIGHT: i32 = 23;
+impl Scene {
+    /// 横幅、开始拖动与维持拖动共用场景许可，进入副本时立即失效。
+    fn can_drag_window(&self) -> bool {
+        self.windowed && self.allow_window_drag && self.window_focused
+    }
+
+    /// 顶部的队伍头像、菜单等交互控件优先，空白处才显示横幅并开始移动窗口。
+    pub(crate) fn window_banner(&self) -> bool {
+        self.can_drag_window()
+            && self.pressed.is_none()
+            && self.control_window_drag.is_none()
+            && self.drag.is_none()
+            && !self.edit_drag
+            && self
+                .pointer
+                .is_some_and(|[_, y]| (0..BANNER_HEIGHT).contains(&y))
+            && self.hit().is_none()
+    }
+
+    /// 在当前画面上合成横幅，保留下面的频道信息，游戏光标最后绘制。
+    pub(crate) fn draw_window_banner(&self, canvas: &mut Canvas) {
+        if !self.window_banner() {
+            return;
+        }
+        let edge = [229, 204, 154, 191];
+        let width = canvas.width as i32;
+        canvas.rect(0, 0, width, 1, edge);
+        canvas.rect(0, 1, width, BANNER_HEIGHT - 2, [0, 0, 0, 201]);
+        canvas.rect(0, BANNER_HEIGHT - 1, width, 1, edge);
+    }
+}
 
 /// 示例在公共控件绘制后追加类型及状态标注，不改变控件输入或资源。
 pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
@@ -35,6 +71,10 @@ pub trait Controller {
     }
     /// 游戏控制器消费完整按下/松开事件；页面控件仍使用既有命名键接口。
     fn key_state(&mut self, _key: &str, _down: bool) -> bool {
+        false
+    }
+    /// 游戏界面按硬件按下沿分发快捷键，文字编辑仍走逻辑键。
+    fn game_keyboard(&self) -> bool {
         false
     }
     /// 游戏控制器选择物理键语义；None 表示当前页面继续沿用 UI 的逻辑键入口。
@@ -68,6 +108,9 @@ struct App {
     platform_ime: Option<(Option<[i32; 4]>, [u32; 2])>,
     surface_size: Option<[u32; 2]>,
     surface_invalidated: bool,
+    display_mode: u32,
+    #[cfg(windows)]
+    window_drag: popup::Drag,
     presentation: damage::Presentation,
 }
 
@@ -89,6 +132,31 @@ impl App {
             self.close_requested =
                 controller.update(&mut self.scene, &mut self.assets, &mut self.font)?;
         }
+        // 保持 640×480 游戏坐标和同一套指针换算，切换时只改变平台窗口。
+        let mode = self.assets.options.game.0[18];
+        if mode != self.display_mode
+            && let Some(window) = &self.window
+        {
+            if mode == 2 {
+                window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+            } else {
+                window.set_fullscreen(None);
+                window.set_maximized(mode == 1);
+                if mode == 0 {
+                    let _ = window.request_inner_size(PhysicalSize::new(
+                        self.canvas.width as u32,
+                        self.canvas.height as u32,
+                    ));
+                }
+            }
+            #[cfg(windows)]
+            popup::apply(window)?;
+            self.display_mode = mode;
+            self.surface_invalidated = true;
+        }
+        self.scene.windowed = cfg!(windows) && mode == 0;
+        #[cfg(windows)]
+        self.window_drag.sync_scene(&mut self.scene);
         let update_end = self.profile.as_ref().map(|_| Instant::now());
         self.canvas.begin_frame();
         self.assets.begin_frame();
@@ -109,7 +177,12 @@ impl App {
                 .controller
                 .as_ref()
                 .and_then(|controller| controller.ping());
-            metrics.draw(&mut self.font, &mut self.canvas, ping)?;
+            metrics.draw(
+                &mut self.font,
+                &mut self.canvas,
+                ping,
+                self.scene.hud_title_height,
+            )?;
         }
         self.canvas.finish_frame();
         self.assets.finish_frame();
@@ -248,6 +321,9 @@ impl App {
                     } else {
                         format!("DNF60 UI — {}", self.scene.path)
                     })
+                    // BA4ACA…BA4B52 的游戏窗口使用 WS_POPUP，保留任务栏标题及原客户区大小。
+                    .with_decorations(!cfg!(windows))
+                    .with_resizable(!cfg!(windows))
                     .with_inner_size(PhysicalSize::new(
                         self.canvas.width as u32,
                         self.canvas.height as u32,
@@ -259,6 +335,8 @@ impl App {
                     .with_visible(!self.smoke),
             )?,
         );
+        #[cfg(windows)]
+        popup::install(&window)?;
         let context =
             softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let surface = softbuffer::Surface::new(&context, window.clone())
@@ -271,7 +349,7 @@ impl App {
 }
 
 impl ApplicationHandler for App {
-    /// 无额外帧率上限地请求真实重绘，窗口提交与平台事件仍由正常事件循环执行。
+    /// 轮询及显示器刷新期限到达后走同一重绘入口。
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if matches!(
             cause,
@@ -313,7 +391,12 @@ impl ApplicationHandler for App {
                 WindowEvent::CloseRequested => event_loop.exit(),
                 WindowEvent::ModifiersChanged(value) => self.modifiers = value.state(),
                 WindowEvent::Focused(value) => {
-                    self.surface_invalidated |= value;
+                    // 激活和失活都重新提交整个客户区，不能沿用焦点切换前的局部提交缓存。
+                    self.surface_invalidated = true;
+                    #[cfg(windows)]
+                    if !value {
+                        self.window_drag.cancel(&mut self.scene);
+                    }
                     if let Some(controller) = &mut self.controller {
                         controller.window_focus(value);
                     }
@@ -333,6 +416,13 @@ impl ApplicationHandler for App {
                     self.scene.ime_preedit(String::new(), None, &mut self.font);
                 }
                 WindowEvent::KeyboardInput { event, .. } => {
+                    // 自动重复不产生第二个改键沿，编辑框仍由平台处理重复按键。
+                    if event.repeat
+                        && !self.scene.is_editing()
+                        && self.controller.as_ref().is_some_and(|c| c.game_keyboard())
+                    {
+                        return Ok(());
+                    }
                     let physical =
                         if let (Some(controller), winit::keyboard::PhysicalKey::Code(key)) =
                             (&mut self.controller, event.physical_key)
@@ -357,6 +447,22 @@ impl ApplicationHandler for App {
                     if handled || event.state != ElementState::Pressed {
                         window.request_redraw();
                         return Ok(());
+                    }
+                    if physical.is_some()
+                        && !self.scene.is_editing()
+                        && let winit::keyboard::PhysicalKey::Code(code) = event.physical_key
+                        && let Some(controller) = &mut self.controller
+                        && controller.game_keyboard()
+                    {
+                        let key = format!("{code:?}");
+                        if controller.key(&key, &mut self.scene, &mut self.font)? {
+                            window.request_redraw();
+                            return Ok(());
+                        }
+                        // 已按扫描码派发过，避免不同布局的逻辑字符再触发一次窗口。
+                        if matches!(&event.logical_key, Key::Character(_)) {
+                            return Ok(());
+                        }
                     }
                     let control = self.modifiers.control_key() || self.modifiers.super_key();
                     let shift = self.modifiers.shift_key();
@@ -435,6 +541,14 @@ impl ApplicationHandler for App {
                     window.request_redraw();
                 }
                 WindowEvent::CursorMoved { position, .. } => {
+                    #[cfg(windows)]
+                    if self
+                        .window_drag
+                        .motion(&window, &mut self.scene, position.cast())?
+                    {
+                        window.request_redraw();
+                        return Ok(());
+                    }
                     let size = window.inner_size();
                     let pointer = self.canvas.pointer(
                         position.x,
@@ -464,6 +578,14 @@ impl ApplicationHandler for App {
                     button: MouseButton::Left,
                     ..
                 } => {
+                    #[cfg(windows)]
+                    if self
+                        .window_drag
+                        .button(state == ElementState::Pressed, &mut self.scene)
+                    {
+                        window.request_redraw();
+                        return Ok(());
+                    }
                     self.scene
                         .mouse(state == ElementState::Pressed, &mut self.font)?;
                     window.request_redraw();
@@ -523,6 +645,19 @@ impl ApplicationHandler for App {
             }
             event_loop.set_control_flow(if minimized {
                 ControlFlow::Wait
+            } else if self.assets.options.game.vertical_sync_enabled()
+                && self.controller.as_ref().is_some_and(|c| c.game_keyboard())
+                && let Some(hz) = self
+                    .window
+                    .as_ref()
+                    .and_then(|w| w.current_monitor())
+                    .and_then(|m| m.refresh_rate_millihertz())
+                    .filter(|v| *v > 0)
+            {
+                // softbuffer 没有交换间隔接口，按当前显示器的毫赫兹刷新率安排下一帧。
+                ControlFlow::WaitUntil(
+                    self.last_tick + Duration::from_secs_f64(1000.0 / f64::from(hz)),
+                )
             } else {
                 ControlFlow::Poll
             });
@@ -532,6 +667,8 @@ impl ApplicationHandler for App {
     /// 释放暂停期间的平台表面和窗口，让恢复事件重新创建。
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.scene.window_focus(false);
+        #[cfg(windows)]
+        self.window_drag.cancel(&mut self.scene);
         if let Some(metrics) = &mut self.metrics {
             *metrics = Default::default();
         }
@@ -641,6 +778,9 @@ fn run_window(
         platform_ime: None,
         surface_size: None,
         surface_invalidated: true,
+        display_mode: 0,
+        #[cfg(windows)]
+        window_drag: popup::Drag::default(),
         presentation: damage::Presentation::new(),
     };
     event_loop.run_app(&mut app)?;

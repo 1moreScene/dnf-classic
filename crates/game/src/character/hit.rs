@@ -9,11 +9,15 @@ use anyhow::{Result, ensure};
 impl CharacterRuntime {
     /// 站位、朝向及自动方向读取同一物理实例，公共背击和受击请求共用该结果。
     pub fn hit_direction_to(&self, target: &Self) -> MovementDirection {
+        self.hit_direction_at(target.position()[0])
+    }
+    /// 4F8B90 的普通目标只需提供世界 X 坐标，怪物和角色共享方向判定。
+    pub(crate) fn hit_direction_at(&self, target_x: i32) -> MovementDirection {
         HitDirectionContext {
             hit_direction: self.resources.motions.attack.hit_direction,
             attacker_flags: self.queue.object_flags,
             attacker_x: self.position()[0],
-            target_x: target.position()[0],
+            target_x,
             attacker_facing: self.resources.facing,
             attacker_horizontal_motion: crate::numeric::truncate_i32(f64::from(
                 self.physics.axes[0].velocity,

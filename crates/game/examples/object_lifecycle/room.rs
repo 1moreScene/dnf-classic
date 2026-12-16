@@ -342,6 +342,7 @@ fn equipment_particle(pvf: &Archive) -> Result<Value> {
 /// 用满三个轴和所有取值宽度，供原版 93CFE0 独立编码比较。
 fn axes() -> Result<Value> {
     let p = PassiveObjectPacket {
+        secondary: [u16::MAX, 0],
         owner: OWNER,
         identity: [0xf000, 72],
         index: 30389,

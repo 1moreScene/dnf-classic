@@ -8,7 +8,7 @@ import subprocess
 import unittest
 import test_characters as characters
 import test_party as party
-from test_dungeon_session import gate_events
+from test_dungeon_session import gate_events, return_to_selection
 import test_town_presence as town
 
 
@@ -30,13 +30,20 @@ class ActiveStatusParty(unittest.TestCase):
     peer = characters.CharacterTests.peer
     player = party.PartyTests.player
 
+    @classmethod
+    def setUpClass(cls):
+        """先构建测试客户端，避免临时频道已启动后再等待 Cargo 编译。"""
+        cls.program = build_test_program()
+
     def run_actor(self, program, account, events):
         """只有本机测试进程可运行附加输入，返回正式会话实际观察值。"""
         path=self.root/(account+'.json')
         path.write_text(json.dumps(events),encoding='utf8')
         args=['--characters','--account',account,'--server','%s:%d'%self.address,
               '--events',str(path),'--inspect']
-        env=dict(os.environ,DNF_PASSWORD=characters.FIXTURE_PASSWORD)
+        config = self.root / account
+        config.mkdir(exist_ok=True)
+        env = dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD, DNF_CONFIG_DIR=str(config))
         if program:
             env['DNF_STATUS_TEST_ARGS']=json.dumps(args)
             command=[program,'--nocapture','--exact','characters::status_test::replay']
@@ -81,7 +88,6 @@ class ActiveStatusParty(unittest.TestCase):
 
     def test_summon_sync(self):
         """仅队长装备 14897。队员必须收到正式召唤阵和怪物对象号，不能靠本地时钟自行生成。"""
-        program=build_test_program()
         accounts=[self.player(name,False) for name in ['城镇队长','城镇队员']]
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
             db.execute('UPDATE characters SET level=45')
@@ -93,8 +99,8 @@ class ActiveStatusParty(unittest.TestCase):
         host += [wait(member_status='[haste]'),dict(type='tick',milliseconds=16),sync,
                  dict(type='tick',milliseconds=16),dict(type='tick',milliseconds=5000),
                  shot('local'),wait(party_size=1)]
-        guest += [status(12),wait(member_summon=1000),shot('remote'),dict(type='key',key='Escape'),sync]
-        a,b=self.run_room(program,accounts,host,guest)
+        guest += [status(12),wait(member_summon=1000),shot('remote'),*return_to_selection()]
+        a,b=self.run_room(self.program,accounts,host,guest)
         summons=a['local']['dungeon']['summons']
         self.assertEqual(len(summons),1)
         self.assertEqual(summons,b['remote']['dungeon']['summons'])
@@ -104,29 +110,27 @@ class ActiveStatusParty(unittest.TestCase):
 
     def test_consecutive_equipment_effects(self):
         """同帧发送两条 2D。以稍后的状态作为收包标记，两条 15 均须安装且不能重复创建。"""
-        program = build_test_program()
         accounts = [self.player(name, False) for name in ['城镇队长', '城镇队员']]
         _, host, guest, wait, shot, status, sync = self.room()
         host += [wait(member_status='[haste]'), dict(type='fixture_equipment', send=True),
                  dict(type='tick', milliseconds=16), status(13), shot('local'), wait(party_size=1)]
         guest += [dict(type='fixture_equipment', send=False), status(12),
-                  wait(member_status='[bless]'), shot('remote'), dict(type='key', key='Escape'), sync]
-        a, b = self.run_room(program, accounts, host, guest)
+                  wait(member_status='[bless]'), shot('remote'), *return_to_selection()]
+        a, b = self.run_room(self.program, accounts, host, guest)
         self.assertEqual(a['local']['dungeon']['passive_objects'], [30065, 30065])
         self.assertEqual(b['remote']['dungeon']['others'][0]['passive_objects'], [30065, 30065])
         self.assertEqual(b['remote']['dungeon']['passive_objects'], [])
 
     def test_object_sync(self):
         """双方只预置 8854，验证 33、17 和 15 确实跨两条 NUDP 连接传递。"""
-        program=build_test_program()
         accounts=[self.player(name,False) for name in ['城镇队长','城镇队员']]
         _,host,guest,wait,shot,status,sync=self.room()
         host += [wait(member_status='[haste]'),dict(type='fixture_object',send=True),
                  dict(type='tick',milliseconds=16),dict(type='tick',milliseconds=16),
                  shot('local'),wait(party_size=1)]
         guest += [dict(type='fixture_object',send=False),shot('before'),status(12),
-                  wait(member_object=30389),shot('remote'),dict(type='key',key='Escape'),sync]
-        a,b=self.run_room(program,accounts,host,guest)
+                  wait(member_object=30389),shot('remote'),*return_to_selection()]
+        a,b=self.run_room(self.program,accounts,host,guest)
         self.assertEqual(b['before']['dungeon']['others'][0]['passive_objects'],[8854])
         self.assertEqual(a['local']['dungeon']['passive_objects'],[30389])
         self.assertEqual(b['remote']['dungeon']['others'][0]['passive_objects'],[30389])
@@ -134,7 +138,6 @@ class ActiveStatusParty(unittest.TestCase):
 
     def test_sync(self):
         """自控状态、远端显示、可靠耐久同步、数据库扣一次与重新登录。"""
-        program=build_test_program()
         accounts=[self.player(name,False) for name in ['城镇队长','城镇队员']]
         dbpath=self.root/'characters.sqlite'
         with closing(sqlite3.connect(dbpath)) as db,db:
@@ -158,8 +161,8 @@ class ActiveStatusParty(unittest.TestCase):
                   wait(member_status='[freeze]',member_state='Down'),wait(member_durability=1),
                   shot('worn'),status(13),wait(member_status='[bleeding]'),wait(member_status='[poison]'),shot('blood'),
                   status(15),wait(member_status_object=48011,member_damage=True),shot('stone'),
-                  dict(type='key',key='Escape'),sync]
-        a,b=self.run_room(program,accounts,host,guest)
+                  *return_to_selection()]
+        a,b=self.run_room(self.program,accounts,host,guest)
         hit=a['attack']['dungeon']['others'][0]
         report=hit['damage_report']
         target=b['worn']['dungeon']

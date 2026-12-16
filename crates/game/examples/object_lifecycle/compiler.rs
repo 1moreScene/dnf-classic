@@ -134,7 +134,7 @@ fn summon_bytes(jump: JumpOut) -> Result<Value> {
         SummonActor::Apc,
     ] {
         let apc = actor == SummonActor::Apc;
-        let p = SummonPacket {
+        let p = SummonActorPacket {
             source: [0xf001, 7],
             identity: [if apc { APC_NETWORK } else { 0xf001 }, 113],
             index: 1000,
@@ -147,13 +147,13 @@ fn summon_bytes(jump: JumpOut) -> Result<Value> {
             options,
         };
         let msg = p.message()?;
-        ensure!(SummonPacket::decode(msg.opcode, &msg.body)? == p);
+        ensure!(SummonActorPacket::decode(msg.opcode, &msg.body)? == p);
         for n in 0..msg.body.len() {
-            ensure!(SummonPacket::decode(msg.opcode, &msg.body[..n]).is_err())
+            ensure!(SummonActorPacket::decode(msg.opcode, &msg.body[..n]).is_err())
         }
         let mut extra = msg.body.clone();
         extra.push(0);
-        ensure!(SummonPacket::decode(msg.opcode, &extra).is_err());
+        ensure!(SummonActorPacket::decode(msg.opcode, &extra).is_err());
         bodies.push(msg.body);
     }
     bodies.push(
@@ -259,7 +259,7 @@ fn summon_peers(pvf: &Archive, jump: JumpOut) -> Result<Value> {
         }
         ensure!(right.0[0].waiting.is_none());
         let msg = frames.remove(0);
-        let packet = SummonPacket::decode(msg.opcode, &msg.body)?;
+        let packet = SummonActorPacket::decode(msg.opcode, &msg.body)?;
         let mut bad = packet;
         bad.options.duration += 1;
         ensure!(!right.receive_creation(pvf, OWNER, bad, now)?);

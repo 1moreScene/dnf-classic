@@ -126,8 +126,11 @@ impl MagicMissile {
             let motion = StraightParticle {
                 position,
                 right,
+                straight_x: true,
                 speed: self.projectile.speed(),
                 yaw: yaw.try_into()?,
+                pitch: 0,
+                roll: 0,
                 life,
                 alpha: self.projectile.alpha(),
             };
@@ -165,20 +168,26 @@ impl MagicMissile {
         if r.controlling
             && let Some(owner) = r.network_identity
         {
-            obj.creation = Some(PassiveObjectPacket {
+            obj.register_creation(
                 owner,
-                identity: obj.local_identity(),
-                index: obj.definition.index.try_into()?,
-                parameter: attack.percent - 100,
+                [u16::MAX, 0],
                 motion,
-                data: attack.data(),
-            });
+                attack.percent - 100,
+                attack.data(),
+            )?;
         }
         r.resources.play("MAGIC_MISSILE");
         Ok(())
     }
+}
+
+impl crate::passive_object::ObjectFactory for MagicMissile {
+    /// 只匹配当前加载的 OBJ 编号，后续校验使用同一份发射资源。
+    fn supports(&self, index: u16) -> bool {
+        self.projectile.definition.index == u32::from(index)
+    }
     /// 非控制端只消费已验证归属与本地 SKL、PTL 一致的对象参数。
-    pub fn receive(
+    fn receive(
         &self,
         r: &mut CharacterRuntime,
         world: &mut ObjectWorld,
@@ -203,20 +212,17 @@ impl MagicMissile {
             "invalid missile attack percentage"
         );
         ensure!(
-            p.motion.speed == self.projectile.speed()
+            p.secondary == [u16::MAX, 0]
+                && p.motion.pitch == 0
+                && p.motion.roll == 0
+                && p.motion.straight_x
+                && p.motion.speed == self.projectile.speed()
                 && p.motion.life == skill.level_data(2, skill.level, Some(modifier))
                 && p.motion.alpha == self.projectile.alpha()
                 && i32::from(p.motion.yaw).abs() <= skill.static_data(2, Some(modifier)) + 15,
             "invalid missile motion"
         );
         ensure!(p.data == attack.data(), "invalid missile parameters");
-        if world
-            .instances
-            .iter()
-            .any(|o| o.peer_id == Some(p.identity))
-        {
-            return Ok(());
-        }
         self.spawn(r, world, p.motion, attack, Some(p.identity))
     }
 }

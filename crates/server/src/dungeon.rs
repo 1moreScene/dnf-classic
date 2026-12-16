@@ -1,7 +1,9 @@
 //! 单人和队伍首次进图。只在当前连接持有选图资格时建立会话，不接受客户端指定的房间和落点。
+mod play;
+mod rewards;
 use crate::{Session, Store};
 use anyhow::{Context, Result, ensure};
-use dnf_game::dungeon::{DungeonEntry, LORIEN, LoadingValues, MapCatalog};
+use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
     Frame,
     dungeon::{
@@ -11,10 +13,12 @@ use dnf_protocol::{
     player::PlayerData,
 };
 use dnf_pvf::town::WorldMap;
+pub(super) use play::Combat;
 use rand::{Rng, seq::IndexedRandom};
 
 pub(super) struct Instance {
     entry: DungeonEntry,
+    combat: Combat,
     expected: LoadingValues,
 }
 
@@ -35,7 +39,27 @@ pub(super) fn snapshot(
     Ok(data)
 }
 
+/// 参考服 MonsterLevelRules.IsNamedMonster，经验与精英选取共用。
+fn named_monster(id: u16) -> bool {
+    matches!(id,50000..=51000|56000..=60000)
+}
+
 impl Session {
+    /// 单人和队伍都以当前地图的加载确认为准，选图和等待其他席位时不能消耗装备或材料。
+    fn room_ready(&self, store: &Store) -> bool {
+        let entry = match store.parties.run(self.actor_id) {
+            Some(crate::party::Run::Dungeon { entry, .. }) => entry.as_ref(),
+            Some(crate::party::Run::Selecting(_)) => return false,
+            None => {
+                let Some(instance) = &self.dungeon else {
+                    return false;
+                };
+                &instance.entry
+            }
+        };
+        entry.phase() == dnf_game::dungeon::EntryPhase::Ready
+    }
+
     /// 487D50 的副本耗材请求。先验证连接、模板、槽位和余量，整批提交后再更新房间与客户端。
     pub(super) fn consume_materials(
         &mut self,
@@ -45,19 +69,11 @@ impl Session {
     ) -> Result<Vec<u8>> {
         use dnf_protocol::inventory::{Material, UPDATE_ITEM_LIST};
         let denied = vec![0, 23, 0];
+        let ready = self.room_ready(store);
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
             return Ok(denied);
         };
-        if !store.leases.contains(&row.id)
-            || !(self
-                .dungeon
-                .as_ref()
-                .is_some_and(|d| d.entry.phase() == dnf_game::dungeon::EntryPhase::Ready)
-                || matches!(
-                    store.parties.run(self.actor_id),
-                    Some(crate::party::Run::Ready)
-                ))
-        {
+        if !store.leases.contains(&row.id) || !ready {
             return Ok(denied);
         }
         let Ok((rows, value)) = Material::parse(body) else {
@@ -106,19 +122,13 @@ impl Session {
 
     /// 当前连接持有的角色、已就绪的房间和装备快照须同时匹配。单条条件更新原子提交。
     pub(super) fn decrease_durability(&mut self, store: &mut Store, slot: u8) -> Result<bool> {
+        let ready = self.room_ready(store);
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
             return Ok(false);
         };
         if !dnf_protocol::inventory::status_wear_slot(slot)
             || !store.leases.contains(&row.id)
-            || !(self
-                .dungeon
-                .as_ref()
-                .is_some_and(|d| d.entry.phase() == dnf_game::dungeon::EntryPhase::Ready)
-                || matches!(
-                    store.parties.run(self.actor_id),
-                    Some(crate::party::Run::Ready)
-                ))
+            || !ready
         {
             return Ok(false);
         }
@@ -158,10 +168,10 @@ impl Session {
             .dungeon
             .as_ref()
             .is_some_and(|room| room.entry.phase() != dnf_game::dungeon::EntryPhase::Ready)
-            || matches!(
-                store.parties.run(self.actor_id),
-                Some(crate::party::Run::Loading(_))
-            )
+            || store
+                .parties
+                .run(self.actor_id)
+                .is_some_and(crate::party::Run::loading)
         {
             return Ok(false);
         }
@@ -201,20 +211,22 @@ impl Session {
             return Ok(reject(0x13));
         }
         let world = WorldMap::load(&store.archive, world_id)?;
-        if request.dungeon_index != LORIEN
-            || !world
-                .dungeons
-                .contains(&[i32::from(request.dungeon_index), -1])
+        if !world
+            .dungeons
+            .contains(&[i32::from(request.dungeon_index), -1])
         {
             return Ok(reject(0x15));
         }
         if request.dungeon_difficulty != 0 {
             return Ok(reject(8));
         }
+        if request.mode != 0 {
+            return Ok(reject(0x13));
+        }
         let level = party.map_or(row.character.level, |p| store.parties.lowest(p));
         let Ok(mut entry) = DungeonEntry::select(&store.archive, &world, level, request.clone())
         else {
-            return Ok(reject(0x13));
+            return Ok(reject(0x15));
         };
         let Some(expected) = self
             .loading_data
@@ -254,13 +266,16 @@ impl Session {
             .initial_maps(&info, maze, start)?
             .choose(&mut random)
             .context("missing initial MAP")?;
+        let mut combat = Combat::default();
+        let members = party.map_or(1, |p| p.actors().count());
+        let position = [start[0].try_into()?, start[1].try_into()?];
         let room = StartMap {
-            position: [start[0].try_into()?, start[1].try_into()?],
+            position,
             map_random_seed: random.random(),
             dungeon_flags: 0,
             info: MapInfo::Create(MapCreateInfo {
                 map_index,
-                monsters: Vec::new(),
+                monsters: combat.spawn(&entry, maps, map_index, members, position)?,
                 items: Vec::new(),
                 hell_enabled: 0,
             }),
@@ -272,9 +287,10 @@ impl Session {
         for frame in &notifications {
             entry.notify(&store.archive, maps, frame)?;
         }
+        combat.plan_hunts(&entry, maps, position)?;
         // 全部验证通过后才注销街道可见性，拒绝不会把玩家移出城镇。
         if let Some(party) = party {
-            store.parties.load(party, &notifications)?;
+            store.parties.load(party, entry, combat, &notifications)?;
             return Ok(SelectDungeonReply::Accepted);
         }
         // 先通知异区申请者，再撤销街道视野。频道名册和跨区域队列必须保留到返回选角。
@@ -282,13 +298,17 @@ impl Session {
         store.town.leave(self.actor_id, None);
         self.area = None;
         self.selecting_dungeon = None;
-        self.dungeon = Some(Instance { entry, expected });
+        self.dungeon = Some(Instance {
+            entry,
+            expected,
+            combat,
+        });
         frames.extend(notifications);
         Ok(SelectDungeonReply::Accepted)
     }
 
     /// 只有当前角色本次首房的一次有效确认可以生成无正文的通知 30。
-    pub(super) fn finish_loading(&mut self, store: &Store, body: &[u8]) -> Result<Frame> {
+    pub(super) fn finish_loading(&mut self, body: &[u8]) -> Result<Frame> {
         let instance = self
             .dungeon
             .as_mut()
@@ -301,10 +321,10 @@ impl Session {
                 .is_some_and(|m| *self.loading_mask.get_or_insert(m) == m),
             "dungeon loading values differ"
         );
-        let maps = store.maps.as_ref().context("missing room catalog")?;
-        let done = Notification::FinishLoading.frame()?;
-        instance.entry.finish_loading(body)?;
-        instance.entry.notify(&store.archive, maps, &done)?;
-        Ok(done)
+        instance
+            .combat
+            .started
+            .get_or_insert_with(std::time::Instant::now);
+        instance.entry.release_loading()
     }
 }

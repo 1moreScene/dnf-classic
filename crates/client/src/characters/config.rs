@@ -85,6 +85,53 @@ impl CNRDConfigFile {
         )
     }
 
+    /// 从当前账号段恢复大区、页号与选中位置。统一列表不按原 SELECT CHANNEL TYPE 筛选。
+    pub(super) fn load_channel(&self, group: u8, per_page: usize) -> Result<Option<i32>> {
+        let text = self.read()?;
+        let lines: Vec<_> = text.lines().collect();
+        let value = |name: &str| -> Option<i32> {
+            let (key, v) = lines.get(self.find(&lines, name)?)?.split_once('=')?;
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().parse().ok())
+                .flatten()
+        };
+        if value("SELECT SERVER") != Some(i32::from(group)) {
+            return Ok(None);
+        }
+        let Some(page) = value("SELECT CHANNEL PAGE").filter(|&n| n >= 0) else {
+            return Ok(None);
+        };
+        let size = i32::try_from(per_page)?;
+        Ok(value("SELECT CHANNEL COUNT").and_then(|n| {
+            if n < 0 {
+                Some(n)
+            } else {
+                page.checked_mul(size)?.checked_add(n % size)
+            }
+        }))
+    }
+
+    /// B0BC 的选中位置共用原 DNF.cfg 账号段的锁和原子替换，不改写旧版分类键。
+    pub(super) fn save_channel(
+        &self,
+        group: u8,
+        kind: u8,
+        index: usize,
+        per_page: usize,
+    ) -> Result<()> {
+        let count = if matches!(kind, 2 | 3 | 11) {
+            -i32::from(kind)
+        } else {
+            index as i32
+        };
+        self.save_entries(&[
+            format!("SELECT SERVER={group}"),
+            format!("SELECT CHANNEL PAGE={}", index / per_page),
+            format!("SELECT CHANNEL COUNT={count}"),
+        ])
+    }
+
     /// B2C610 经 GetPrivateProfileStructW 读取定长字节和末尾累加校验，校验失败不套用。
     fn load_flags<const N: usize>(&self, name: &str) -> Result<Option<[u8; N]>> {
         let text = self.read()?;
@@ -162,6 +209,61 @@ impl CNRDConfigFile {
         for byte in flags.iter().copied().chain([checksum(flags)]) {
             std::fmt::Write::write_fmt(&mut entry, format_args!("{byte:02X}"))?;
         }
+        self.save_entries(&[entry])
+    }
+    /// B2D7C0 的字段次序与 1076BF0 表。跳过协议常量和保留字段。
+    pub(super) fn save_game(&self, game: dnf_protocol::options::GameSettings) -> Result<()> {
+        const NAMES: [&str; 21] = [
+            "VISIBLE SHADOW",
+            "ZOOM EFFECT",
+            "",
+            "EFFECT LEVEL",
+            "SOUND VOLUME",
+            "MUSIC VOLUME",
+            "DENY PARTY INVITE",
+            "DENY PVP INVITE",
+            "DENY WARROOM INVITE",
+            "DENY WARROOM NOTICE MSG",
+            "AUTOCHANGE ID INFORMATION OFF",
+            "SHOW_LEVEL_ID_INFO",
+            "DUNGEON PROCESS INFO",
+            "SKILL_CUTSCENE",
+            "USE EXTENDED SKILL SLOT",
+            "AMPLIFY_EFFECT_QUALITY",
+            "",
+            "SHOW ALL QUEST",
+            "SCREEN MODE",
+            "VERTICAL SYNCHRONIZATION OFF",
+            "CAPTURE MOVING PICTURE",
+        ];
+        let entries = NAMES
+            .into_iter()
+            .zip(game.0)
+            .filter(|(k, _)| !k.is_empty())
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>();
+        self.save_entries(&entries)
+    }
+
+    /// 44AF00 对 UTF-16 账号和终止符做 33 倍累加，9A2AD0 写 B47AD0 的 65 个三位十进制键。
+    pub(super) fn save_keyboard(
+        &self,
+        account: &str,
+        keys: dnf_protocol::options::KeyMap,
+    ) -> Result<()> {
+        let hash = account.encode_utf16().chain([0]).fold(0x1505u32, |v, k| {
+            v.wrapping_mul(33).wrapping_add(u32::from(k))
+        });
+        let path = self.path.with_file_name(format!("{hash:x}.keyset"));
+        let mut body = String::new();
+        for key in keys.0 {
+            std::fmt::Write::write_fmt(&mut body, format_args!("{key:03}"))?;
+        }
+        Self::replace(&path, body.as_bytes())
+    }
+
+    /// 合并一个或多个键时只取得一次文件锁，保留其它账号和角色配置。
+    fn save_entries(&self, entries: &[String]) -> Result<()> {
         // 多开客户端共享同一配置。锁住稳定的旁文件，覆盖读取、合并和替换整个过程。
         // DNF.cfg 本身会被原子替换，锁它不能保护随后打开的新文件。
         let lock = fs::File::options()
@@ -172,24 +274,34 @@ impl CNRDConfigFile {
         lock.lock().context("locking DNF.cfg")?;
         let text = self.read()?;
         let mut lines: Vec<_> = text.lines().collect();
-        match self.find(&lines, name) {
-            None => lines.extend([self.section.as_str(), &entry]),
-            Some(i) if i == lines.len() || lines[i].trim().starts_with('[') => {
-                lines.insert(i, &entry)
+        for entry in entries {
+            let name = entry.split_once('=').context("invalid DNF.cfg entry")?.0;
+            match self.find(&lines, name) {
+                None => lines.extend([self.section.as_str(), entry.as_str()]),
+                Some(i) if i == lines.len() || lines[i].trim().starts_with('[') => {
+                    lines.insert(i, entry)
+                }
+                Some(i) => lines[i] = entry,
             }
-            Some(i) => lines[i] = &entry,
         }
         let data: Vec<_> = format!("\u{feff}{}\r\n", lines.join("\r\n"))
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect();
-        let temp = self
-            .path
-            .with_extension(format!("cfg.{}.tmp", std::process::id()));
+        Self::replace(&self.path, &data)
+    }
+
+    /// 先落盘后替换，写入失败不损坏原有内容。
+    fn replace(path: &Path, data: &[u8]) -> Result<()> {
+        let temp = path.with_extension(format!(
+            "{}.{}.tmp",
+            path.extension().unwrap_or_default().to_string_lossy(),
+            std::process::id()
+        ));
         let mut file = fs::File::create_new(&temp).context("creating temporary DNF.cfg")?;
-        let result = file.write_all(&data).and_then(|()| file.sync_all());
+        let result = file.write_all(data).and_then(|()| file.sync_all());
         drop(file);
-        if let Err(error) = result.and_then(|()| fs::rename(&temp, &self.path)) {
+        if let Err(error) = result.and_then(|()| fs::rename(&temp, path)) {
             let _ = fs::remove_file(temp);
             return Err(error.into());
         }

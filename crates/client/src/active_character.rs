@@ -38,6 +38,8 @@ impl ActiveCharacter {
         {
             self.player.on_attributes_changed(true, false)?;
         }
+        self.player.runtime.defense.protected = false;
+        self.player.effects.equipment_alpha = None;
         self.player.runtime.clear_object_effects()?;
         self.effects.enter(seed, now, &self.bonuses.effects);
         Ok(())
@@ -260,8 +262,17 @@ impl ActiveCharacter {
                 && character.level > previous)
                 .then_some(character.level);
         }
-        let level = character.level.try_into()?;
-        let growth = character.grow_type();
+        self.sync_level(archive, character.level, character.grow_type())
+    }
+
+    /// 频道进度和 94409A 的非控制角色等级变动共用成长表与装备修正，保留当前动作与生命。
+    pub(crate) fn sync_level(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        level: u8,
+        growth: u8,
+    ) -> Result<()> {
+        let level = level.try_into()?;
         let current = &self.player.runtime.attributes;
         if (current.level, current.grow_type) != (level, growth) {
             let mut attributes = self
@@ -294,24 +305,10 @@ impl ActiveCharacter {
     }
     /// 对等通知按完整对象身份进入已有公共消费者；未知对象不污染本机数值。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
-        match opcode {
-            peer::SET_HP => {
-                let packet = peer::HpPacket::decode_body(body)?;
-                if self.player.runtime.network_identity != Some(packet.identity) {
-                    return Ok(false);
-                }
-                self.player.runtime.receive_hp(&packet)?;
-            }
-            peer::SET_MP => {
-                let packet = peer::MpPacket::decode_body(body)?;
-                if self.player.runtime.network_identity != Some(packet.identity) {
-                    return Ok(false);
-                }
-                self.player.receive_mp(&packet)?;
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
+        let Some(packet) = peer::ObjectMessage::decode_resource(opcode, body)? else {
+            return Ok(false);
+        };
+        self.player.receive_resource(packet)
     }
     /// 控制端公共请求产生的 HP/MP 输出交给真实对等传输；接收写入不生成这些输出。
     pub fn drain_notifications(&mut self) -> Vec<dnf_protocol::nudp::PeerMessage> {
@@ -319,20 +316,12 @@ impl ActiveCharacter {
         let mut packets = Vec::new();
         for output in self.player.runtime.hp_outputs.drain(..) {
             if let HpOutput::Synchronize(packet) = output {
-                packets.push(dnf_protocol::nudp::PeerMessage {
-                    kind: 1,
-                    opcode: peer::SET_HP,
-                    body: packet.encode_body(),
-                });
+                packets.push(packet.message());
             }
         }
         for output in self.player.skill_environment.outputs.drain(..) {
             if let PlayerSkillOutput::Mp(packet) = output {
-                packets.push(dnf_protocol::nudp::PeerMessage {
-                    kind: 1,
-                    opcode: peer::SET_MP,
-                    body: packet.encode_body(),
-                });
+                packets.push(packet.message());
             }
         }
         packets

@@ -514,6 +514,7 @@ impl ObjectWorld {
                     Some((network, None)),
                 )?;
                 WarningChild::Moving(PassiveObjectPacket {
+                    secondary: [u16::MAX, 0],
                     owner,
                     identity: [network, id as u16],
                     index,

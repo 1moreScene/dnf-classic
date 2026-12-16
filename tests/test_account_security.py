@@ -70,6 +70,22 @@ class Security(unittest.TestCase):
         self.assertEqual(peer.sock.version(), 'TLSv1.3')
         self.assertEqual(self.accounts(), {})
 
+    def test_citris_channel_start(self):
+        """复现参考端 Citris2009Client 构造时的读首包顺序，再在同一端口验证项目的 TLS 接入。"""
+        with socket.create_connection(self.address, timeout=15) as peer:
+            # Citris60-Server/tests/test_citris60_e2e.py 116…125 先读通知 1、0，在此之前不发送数据。
+            try:
+                first = peer.recv(7)
+            except ConnectionResetError:
+                first = b''
+            self.assertEqual(first, b'', '客户端等待通知时收到意外的原始频道数据')
+        # 该夹具在握手后精确读满票据，依次核对通知 1、0。两条连接均不发送登录凭据。
+        current = self.peer(False)
+        self.assertEqual(current.sock.version(), 'TLSv1.3')
+        self.assertEqual(current.sock.selected_alpn_protocol(), 'dnf-channel/1')
+        self.assertEqual(len(current.ticket),32)
+        self.assertTrue(current.channel_info)
+
     def test_rust_client_trust(self):
         """真实客户端拒绝陌生证书和受信任但地址不符的证书，正确配置才允许注册。"""
         self.stop()

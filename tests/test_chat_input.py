@@ -79,7 +79,7 @@ class ChatInput(unittest.TestCase):
     def test_both_clients(self):
         """两名正式客户端先在同一街道互发附近消息，再组队互发，分别检查两端实际控件。"""
         accounts = [self.player(name, False) for name in ('发言甲', '发言乙')]
-        start = ENTER + town.walk('Down', 630) + [dict(type='wait_status', town_players=1)]
+        start = ENTER + town.enter_street() + [dict(type='wait_status', town_players=1)]
         sync = dict(type='wait_server')
         pair = dict(type='wait_status', party_size=2)
         roster = key(']')
@@ -149,7 +149,7 @@ class ChatInput(unittest.TestCase):
     def test_street_history(self):
         """以现场的角色名和数字内容交替发言。失焦、超过八行及返回前台都须显示同一段历史。"""
         accounts = [self.player('神枪手', False, 2), self.player('123', False, 1)]
-        start = ENTER + town.walk('Down', 630) + town.walk('Down', 600)
+        start = ENTER + town.enter_street() + town.walk('Down', 600)
         start += [dict(type='wait_status', town_players=1), key(']')]
         sync = dict(type='wait_server')
         pair = dict(type='wait_status', party_size=2)
@@ -302,7 +302,7 @@ class ChatInput(unittest.TestCase):
                           dict(type='physical_key_state', key='KeyI', down=False),
                           checkpoint('edit'), key(), wait_echo('附近聊天'), checkpoint('sent'),
                           key(), text('取消'), key('Escape'), key(), key(), checkpoint('cancel'),
-                          key('Escape'), dict(type='wait_server'), key(), dict(type='wait_server')]
+                          key('Escape'), dict(type='click', control='system:character'), dict(type='wait_server'), key(), dict(type='wait_server')]
         report, _ = self.ui(events, 'edit')
         states = report['checkpoints']
         welcome = lines(states['welcome'])

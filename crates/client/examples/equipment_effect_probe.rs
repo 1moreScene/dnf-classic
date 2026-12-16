@@ -80,6 +80,7 @@ fn main() -> Result<()> {
         "initial-skill-resources.json",
         "character-action-resources.json",
         "active-status-resources.json",
+        "dungeon-monsters-resources.json",
         "equipment-effect-resources.json",
         "equipment-warning-resources.json",
         "equipment-buff-resources.json",

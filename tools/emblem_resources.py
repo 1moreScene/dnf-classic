@@ -1,11 +1,15 @@
 """按 4409A6、A2B079 和 4498C0 的调用点重建镶嵌窗口所需的图像与音效。"""
+import argparse
 from audio_resources import build as audio
 from character_resources import build
 from version_manifest import ROOT, load_sources
 
 
 def main():
-    """只选择本地原包中的两份 IMG 和两项声音，已有文件须逐字节一致。"""
+    """选择本地原包的两份 IMG 和镶嵌音效，复用频道的按钮音。"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--refresh-manifests', action='store_true', help='只刷新派生清单，不覆盖不同的素材正文')
+    args = parser.parse_args()
     client = load_sources()['client']
     output = ROOT / 'dnf-client'
     build(client, output, {'sprite/interface/avatar_inchant.img'},
@@ -13,7 +17,7 @@ def main():
     # 484BEA 的满堆字体单独挂载，普通数量已在公共 UI 包的 SkillBuyWindow 中。
     build(client, output, {'sprite/interface/mininumberset.img'},
           'item-count-resources.json', [], prefix='item_count')
-    audio(client, output, False, emblem='window')
+    audio(client, output, False, emblem='window', refresh_manifest=args.refresh_manifests)
 
 
 if __name__ == '__main__':

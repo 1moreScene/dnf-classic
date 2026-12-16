@@ -64,6 +64,11 @@ fn apply(
                     .context("missing selection")?
                     .finish_loading(&frame.body)?
                     .body(),
+                dungeon::MOVE_MAP => {
+                    let request = dungeon::MoveMap::parse(&frame.body)?;
+                    wire::write_command(&mut encoded, frame.opcode, sequence, &request.body())?;
+                    return Ok(json!({"wire":encoded,"decoded":request}));
+                }
                 _ => bail!("unexpected command"),
             };
             wire::write_command(&mut encoded, frame.opcode, sequence, &body)?;

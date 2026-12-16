@@ -397,6 +397,7 @@ mod tests {
                         effect: 2,
                         effect_rgb: Some([255, 173, 0]),
                         rgba: [255, 255, 255, 150],
+                        alpha_ref: 0,
                     };
                     expected.clear(0x123456);
                     actual.clear(0x123456);
@@ -488,6 +489,8 @@ mod tests {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpriteStyle {
     pub rgba: [u8; 4],
+    /// D3DCMP_GREATER 在混合前比较调制后的 Alpha 和 ALPHAREF。
+    pub alpha_ref: u8,
     pub effect: i16,
     pub scale: [f32; 2],
     pub rotation: f32,
@@ -499,6 +502,7 @@ impl Default for SpriteStyle {
     fn default() -> Self {
         Self {
             rgba: [255; 4],
+            alpha_ref: 0,
             effect: 0,
             scale: [1.0; 2],
             rotation: 0.0,
@@ -763,7 +767,7 @@ impl Canvas {
         style: SpriteStyle,
     ) {
         if sprite.pixels.is_empty()
-            || style.rgba[3] == 0
+            || style.rgba[3] <= style.alpha_ref
             || style.scale.contains(&0.0)
             || !style.scale.iter().all(|v| v.is_finite())
             || !style.rotation.is_finite()
@@ -871,6 +875,7 @@ impl Canvas {
                 }
                 let row = py as usize * sprite.width;
                 if !OUTLINE
+                    && style.alpha_ref == 0
                     && matches!(style.effect, 0 | 2)
                     && style.effect_rgb.is_none()
                     && style.rgba[..3] == [255; 3]
@@ -954,7 +959,12 @@ impl Canvas {
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return;
         }
-        if !OUTLINE && style.rgba[..3] == [255; 3] && style.effect == 0 {
+        // 不透明区段的 Alpha 只由样式决定，入口已经检验过；半透明帧须逐像素比较。
+        if !OUTLINE
+            && style.rgba[..3] == [255; 3]
+            && style.effect == 0
+            && (style.alpha_ref == 0 || sprite.raster().opaque)
+        {
             let raster = sprite.raster();
             let left = (bounds[0] - x) as usize;
             let right = (bounds[2] - x) as usize;
@@ -1018,7 +1028,7 @@ impl Canvas {
             }
             return;
         }
-        if !OUTLINE && style.plain_additive() && !blend::wide_supported() {
+        if !OUTLINE && style.alpha_ref == 0 && style.plain_additive() && !blend::wide_supported() {
             let colors = sprite.additive_pixels();
             let len = (bounds[2] - bounds[0]) as usize;
             let start = if mirror {
@@ -1044,6 +1054,7 @@ impl Canvas {
             return;
         }
         if !OUTLINE
+            && style.alpha_ref == 0
             && style.effect == 2
             && style.effect_rgb.is_none()
             && style.rgba[..3] == [255; 3]
@@ -1074,7 +1085,7 @@ impl Canvas {
             for xx in bounds[0]..bounds[2] {
                 let sx = (xx - x) as usize;
                 let source = sprite.pixels[row + if mirror { sprite.width - 1 - sx } else { sx }];
-                if source[3] == 0 {
+                if source[3] <= style.alpha_ref {
                     continue;
                 }
                 if !OUTLINE && style.rgba == [255; 4] && style.effect == 0 {
@@ -1082,7 +1093,7 @@ impl Canvas {
                         &mut self.pixels[yy as usize * self.width + xx as usize],
                         source,
                     );
-                } else if !OUTLINE && style.effect == 5 {
+                } else if !OUTLINE && style.effect == 5 && style.alpha_ref == 0 {
                     let [r, g, b] = style.effect_rgb.unwrap_or_default();
                     let alpha =
                         ((u32::from(source[3]) * u32::from(style.rgba[3]) + 127) / 255) as u8;
@@ -1122,6 +1133,9 @@ impl Canvas {
             }
             ((u32::from(source[i]) * u32::from(style.rgba[i]) + 127) / 255) as u8
         });
+        if rgba[3] <= style.alpha_ref {
+            return;
+        }
         if !OUTLINE && style.effect != 2 {
             self.effect(x, y, rgba, style.effect);
             return;

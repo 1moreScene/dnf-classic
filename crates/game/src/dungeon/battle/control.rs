@@ -1,0 +1,294 @@
+//! 50E422 房主检查控制权。50FC30 逐怪物计算，控制者与 AI 目标、攻击归属和房主席位彼此独立。
+use super::*;
+use dnf_protocol::{party::Party, peer::ObjectMessage};
+
+/// 500902、50FE75 均写入对象时钟的下次检查时刻。
+const INTERVAL: i32 = 2000;
+
+#[derive(Default)]
+pub(super) struct Master {
+    actor: Option<u16>,
+    next: i32,
+    pub(super) target: Option<u16>,
+    pub(super) attacker: Option<u16>,
+    pub(super) changed: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct Roster {
+    pub(super) local: u16,
+    pub(super) host: u16,
+    pub(super) members: [Option<u16>; 4],
+}
+
+impl Roster {
+    /// 频道下发房主席位，离开队伍的成员不再作为控制候选。
+    fn new(local: u16, party: Option<Party>) -> Self {
+        Self {
+            local,
+            host: party.map_or(local, |p| p.host()),
+            members: party.map_or([Some(local), None, None, None], |p| p.members),
+        }
+    }
+}
+
+impl Monster {
+    /// 4BB110 对象的 +4C8。未分配时不允许任何一端推进决策。
+    pub fn master(&self) -> Option<u16> {
+        self.control.actor
+    }
+
+    /// 5008F0 和 4BB0D0 只在归属改变时撤销旧基准。保持命中历史、动作进度和已经投出的物件。
+    pub(super) fn set_master(&mut self, master: Option<u16>, now: i32) {
+        self.control.next = now.wrapping_add(INTERVAL);
+        if self.master() == master {
+            return;
+        }
+        self.control.actor = master;
+        self.sync.reset();
+        self.sync.resuming = self.last.is_some();
+        self.state_changed = true;
+    }
+
+    /// 501BB0 只允许状态零、二重新分配。失去原控制者时不受动作和两秒门限制。
+    fn needs_master(&self, now: i32) -> bool {
+        !self.acknowledged
+            && self.killer.is_none()
+            && (self.master().is_none()
+                || (self.hp > 0
+                    && now.wrapping_sub(self.control.next) >= 0
+                    && matches!(self.state_packet().state, 0 | 2)))
+    }
+}
+
+/// 408580→4A6CE0 先将 Y 差除以深度倍率并向零取整，再开平方取整。保留原 32 位回绕。
+fn distance([x, y, _]: [i32; 3], [tx, ty, _]: [i32; 3]) -> i32 {
+    let dx = x.wrapping_sub(tx);
+    let dy =
+        crate::numeric::truncate_i32(f64::from(y.wrapping_sub(ty)) / (29. * f64::from(0.01_f32)));
+    let sum = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+    crate::numeric::truncate_i32(f64::from(sum).sqrt())
+}
+
+#[derive(Clone, Copy)]
+struct Candidate {
+    actor: u16,
+    position: Option<[i32; 3]>,
+    count: i32,
+}
+impl Candidate {
+    /// 50FE10…50FE50 两个关联可以同时命中。51C4D0 查询失败时使用原分支的 640。
+    fn cost(self, position: [i32; 3], master: &Master) -> i32 {
+        let distance = self.position.map_or(640, |p| distance(position, p));
+        let associated = i32::from(master.target == Some(self.actor))
+            + i32::from(master.attacker == Some(self.actor));
+        distance
+            .wrapping_sub(50 * associated)
+            .wrapping_add(100 * self.count)
+    }
+}
+
+/// 50FE52 相同代价保留首个候选。固定座次遍历，掉线不压缩名册。
+fn choose(position: [i32; 3], master: &Master, candidates: &[Candidate]) -> Option<u16> {
+    candidates
+        .iter()
+        .min_by_key(|c| c.cost(position, master))
+        .map(|c| c.actor)
+}
+
+impl Battle {
+    /// 495634 生成时统一从 HOST_INFO 解析角色，随后每只怪物独立更换归属。
+    pub fn install_control(&mut self, local: u16, party: Option<Party>, now: i32) {
+        self.roster = Roster::new(local, party);
+        for m in &mut self.monsters {
+            m.set_master(Some(self.roster.host), now);
+        }
+    }
+
+    /// 切换地图只携带有效成员和房主，不能把旧图的对象归属带到新 UID。
+    pub fn enter_from(&mut self, previous: &Battle, now: i32) {
+        self.roster = previous.roster;
+        for m in &mut self.monsters {
+            m.set_master(Some(self.roster.host), now);
+        }
+    }
+
+    /// 需要角色本人槽表的频道命令始终携带本机角色编号。
+    pub fn local_actor(&self) -> u16 {
+        self.roster.local
+    }
+
+    /// 房主负责选择控制者，与单只怪物是否由本机控制无关。
+    pub fn is_host(&self) -> bool {
+        self.roster.local == self.roster.host
+    }
+
+    /// 505D99…505DD4 只解除指向离线对象的引用。房主交接不会收回其他队员仍控制的怪物。
+    pub fn retain_control(&mut self, party: Option<Party>) -> bool {
+        let previous = self.roster.host;
+        self.roster = Roster::new(self.roster.local, party);
+        for m in &mut self.monsters {
+            let present = |id: &u16| self.roster.members.contains(&Some(*id));
+            m.control.target = m.control.target.filter(present);
+            m.control.attacker = m.control.attacker.filter(present);
+            if m.master().is_some_and(|a| !present(&a)) {
+                m.set_master(None, m.last.unwrap_or(m.animation.frame_start_ms));
+                m.control.changed = false;
+            }
+        }
+        self.drop_missing_sources();
+        previous != self.roster.host
+    }
+
+    /// 942E5A 从本房间注册表同时解析对象与控制角色。旧房、越权、已删除对象均不能改变归属。
+    pub fn receive_master(&mut self, sender: u16, object: [u16; 2], actor: u16) -> bool {
+        if sender != self.roster.host
+            || sender == self.roster.local
+            || !self.roster.members.contains(&Some(actor))
+        {
+            return false;
+        }
+        let Some(m) = self
+            .monsters
+            .iter_mut()
+            .find(|m| m.identity() == object && !m.acknowledged)
+        else {
+            self.defer_summon_master(object, actor);
+            return false;
+        };
+        if m.master() == Some(actor) {
+            return false;
+        }
+        m.set_master(Some(actor), m.last.unwrap_or(m.animation.frame_start_ms));
+        true
+    }
+
+    /// 50FC80 收集本房的真实玩家。50FD33 统计 +2C(11) 对象，排除待选怪物自身。
+    pub(super) fn distribute(
+        &mut self,
+        player: &PlayerCharacter,
+        others: &[&PlayerCharacter],
+        now: i32,
+    ) {
+        if !self.is_host() || !self.monsters.iter().any(|m| m.needs_master(now)) {
+            return;
+        }
+        let mut candidates: Vec<_> = self
+            .roster
+            .members
+            .into_iter()
+            .flatten()
+            .filter_map(|actor| {
+                let p = std::iter::once(player)
+                    .chain(others.iter().copied())
+                    .find(|p| p.runtime.network_identity == Some([0x111, actor]))?;
+                // 4CDBE0 普通玩家本体的 +16C 指回本人。
+                Some(Candidate {
+                    actor,
+                    position: Some(p.runtime.position()),
+                    count: 1,
+                })
+            })
+            .collect();
+        for m in &self.monsters {
+            if !m.acknowledged
+                && let Some(c) = candidates.iter_mut().find(|c| Some(c.actor) == m.master())
+            {
+                c.count += 1;
+            }
+        }
+        for m in &mut self.monsters {
+            if !m.needs_master(now) {
+                continue;
+            }
+            if let Some(c) = candidates.iter_mut().find(|c| Some(c.actor) == m.master()) {
+                c.count -= 1;
+            }
+            let next = choose(m.position(), &m.control, &candidates);
+            m.control.next = now.wrapping_add(INTERVAL);
+            if next.is_some() && next != m.master() {
+                if m.master() == Some(self.roster.local) && m.active() {
+                    m.sync.outgoing_hp = m.hp_change().filter(|p| p.decrease != 0);
+                }
+                m.set_master(next, now);
+                m.control.changed = true;
+            }
+            if let Some(c) = candidates.iter_mut().find(|c| Some(c.actor) == m.master()) {
+                c.count += 1;
+            }
+        }
+    }
+
+    /// 50FF2E 只由房主发送 06。先发布控制权，再发送新控制者的完整运动基准。
+    pub(super) fn publish_masters(
+        &mut self,
+        out: &mut Vec<dnf_protocol::nudp::PeerMessage>,
+    ) -> Result<()> {
+        if self.is_host() {
+            for m in &mut self.monsters {
+                if std::mem::take(&mut m.control.changed)
+                    && (!m.acknowledged || !m.is_map_monster())
+                    && let Some(actor) = m.master()
+                {
+                    if let Some(change) = m.sync.outgoing_hp.take() {
+                        out.push(change.message());
+                    }
+                    out.push(
+                        ObjectMessage::SetMaster {
+                            object: m.identity(),
+                            actor,
+                        }
+                        .message()?,
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        players: Vec<(u16, i32, i32, i32)>,
+        target: Option<u16>,
+        attacker: Option<u16>,
+        choice: (u16, i32),
+    }
+
+    /// 与 Python 在隔离映像中执行的 50E422 → 50FC30 共用原始输入、胜出角色和代价。
+    #[test]
+    fn original_master_selection() -> Result<()> {
+        let cases: Vec<Case> = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/resources/evidence/monster-control.json"
+        )))?;
+        for case in cases {
+            let candidates: Vec<_> = case
+                .players
+                .into_iter()
+                .map(|(actor, x, y, others)| Candidate {
+                    actor,
+                    position: Some([x, y, 0]),
+                    count: 1 + others,
+                })
+                .collect();
+            let control = Master {
+                target: case.target,
+                attacker: case.attacker,
+                ..Default::default()
+            };
+            let position = [500, 100, 0];
+            let winner = choose(position, &control, &candidates).context("no candidate")?;
+            let selected = candidates
+                .iter()
+                .find(|c| c.actor == winner)
+                .context("missing actor")?;
+            assert_eq!((winner, selected.cost(position, &control)), case.choice);
+        }
+        Ok(())
+    }
+}

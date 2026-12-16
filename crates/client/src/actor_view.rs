@@ -183,6 +183,7 @@ fn draw_silhouette(
         flip: frame.flip,
         effect,
         effect_rgb: Some(color),
+        alpha_ref: 0,
     };
     let clip = frame
         .clip
@@ -264,6 +265,7 @@ impl ActorView {
         for (key, _) in actor.runtime.resources.motions.body_motions() {
             let tag = match key.action {
                 ActionMotion::Waiting => "[waiting motion]",
+                ActionMotion::Rest => "[rest motion]",
                 ActionMotion::Moving => "[move motion]",
                 ActionMotion::Sitting => "[sit motion]",
                 ActionMotion::Jump => "[jump motion]",
@@ -664,6 +666,63 @@ impl ActorView {
         if let Some(width) = actor.runtime.casting_gauge_width() {
             self.draw_casting_gauge(scene, assets, screen, actor.runtime.height, width)?;
         }
+        Ok(())
+    }
+}
+
+/// 已解码的命中特效沿用碰撞时坐标，生命周期不依赖受击者切帧或子弹回收。
+pub struct Impact {
+    pub position: [i32; 3],
+    pub mirrored: bool,
+    pub path: String,
+    pub animation: dnf_game::animation::CNRDAnimation,
+}
+impl Impact {
+    /// 双角色验证与地下城共用接触框定位、动画时钟和结束回收。
+    pub(crate) fn advance(
+        impacts: &mut Vec<Self>,
+        pending: impl IntoIterator<Item = dnf_game::combat::hit_effect::HitEffect>,
+        assets: &mut Assets,
+        now: i32,
+    ) -> Result<()> {
+        for effect in pending {
+            for path in effect.paths {
+                let animation =
+                    dnf_game::animation::CNRDAnimation::new(assets.game_animation(&path)?, now)?;
+                impacts.push(Impact {
+                    path,
+                    position: effect.position,
+                    mirrored: effect.mirrored,
+                    animation,
+                });
+            }
+        }
+        for effect in impacts.iter_mut() {
+            effect.animation.advance(now)?;
+        }
+        impacts.retain(|e| !e.animation.finished);
+        Ok(())
+    }
+    /// 接触点保持世界坐标，屏幕跟随摄像机移动。
+    pub(crate) fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        world: &MapScene,
+        name: String,
+    ) -> Result<()> {
+        let screen = world.screen_position(self.position, Layer::Normal);
+        let id = scene.add_control(
+            Control::new(
+                name,
+                screen,
+                Parameters::Animation {
+                    path: self.path.clone(),
+                },
+            )?,
+            assets,
+        )?;
+        scene.sync_game_animation(id, &self.animation, self.mirrored, 1.)?;
         Ok(())
     }
 }

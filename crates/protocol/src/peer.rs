@@ -18,6 +18,10 @@ mod equipment;
 pub use equipment::{EQUIPMENT_EFFECT, EquipmentEffectPacket};
 mod passive;
 pub use passive::{ParticleMovement, PassiveObjectPacket, StraightParticle};
+mod master;
+pub(crate) use master::Assignments;
+mod object;
+pub use object::{DESTROY_OBJECT, ObjectMessage, SET_MASTER, passive_network};
 pub const SET_HP: u16 = 0x0c;
 pub const SET_MP: u16 = 0x0d;
 pub const SET_LEVEL: u16 = 0x0f;
@@ -297,6 +301,12 @@ pub struct MotionPacket {
     pub direction: u8,
 }
 impl MotionPacket {
+    /// 房间切换或控制权转交时，丢弃旧房通知和早于新基准抵达的增量，等待下一次完整校正。
+    pub fn ready_for(bytes: &[u8], room: [u8; 2], has_baseline: bool) -> Result<bool> {
+        let mut r = Reader::new(bytes);
+        r.take(8)?;
+        Ok(r.take(2)? == room && (r.u32()? == 0x10 || has_baseline))
+    }
     /// 5228F4..5229A0 的公共前缀。增量不能跨房间、网络对象或控制者复用。
     fn header(&self) -> Vec<u8> {
         let mut body = Vec::new();
@@ -437,6 +447,39 @@ impl MotionPacket {
             remaining,
             direction,
         })
+    }
+}
+
+/// 52CD72…52CDB6 普通地下城的评分增量。与频道通知 35 属于不同的分派表。
+pub const DUNGEON_SCORE: u16 = 0x23;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScorePacket {
+    pub actor: u16,
+    pub category: u8,
+    pub amount: i32,
+}
+impl ScorePacket {
+    /// 角色 UID 后跟一个分类字节和一个有符号计数，受击写入负一。
+    pub fn message(self) -> crate::nudp::PeerMessage {
+        let mut body = self.actor.to_le_bytes().to_vec();
+        body.push(self.category);
+        body.extend(self.amount.to_le_bytes());
+        crate::nudp::PeerMessage {
+            kind: 2,
+            opcode: DUNGEON_SCORE,
+            body,
+        }
+    }
+    /// 52D335…52D353 严格读取三个字段，拒绝扩展尾部。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let result = Self {
+            actor: r.u16()?,
+            category: r.u8()?,
+            amount: r.u32()? as i32,
+        };
+        r.finish()?;
+        Ok(result)
     }
 }
 

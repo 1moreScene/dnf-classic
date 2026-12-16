@@ -13,8 +13,6 @@ use dnf_game::{
     jobs::player::PlayerCharacter,
 };
 use dnf_protocol::Character;
-#[cfg(test)]
-use dnf_pvf::town::Layer;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 

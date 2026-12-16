@@ -2,7 +2,7 @@
 use crate::{Reader, nudp::PeerMessage};
 use anyhow::{Result, ensure};
 pub const DO_BEHAVIOR: u16 = 0x33;
-pub const DESTROY_OBJECT: u16 = 0x17;
+use super::DESTROY_OBJECT;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BehaviorPacket {

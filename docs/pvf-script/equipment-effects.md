@@ -51,7 +51,7 @@ ACT 的 `[WHICH] [CHARACTER]` 在 `AFAAD7..AFB11F` 读取，`AFF6A1..AFF701` 使
 
 ## 验证与后续范围
 
-- 使用 `python tools/equipment_effect_evidence.py --check` 复核本机证据。用 `python tools/equipment_effect_resources.py` 从本地原包重建所需 77 个 IMG，分别写入 equipment-effect、equipment-warning、equipment-buff 三份资源清单。另为落石 8854 和它的 ACT 子对象重打包一个 BigStone.img，记录在 equipment-object-resources.json。地下城按清单加载，其他图像复用已有职业、角色动作和异常状态资源。
+- 使用 `python tools/equipment_effect_evidence.py --check` 复核本机证据。先准备普通地下城地图和怪物清单，再运行 `python tools/equipment_effect_resources.py`。77 个 IMG 中有 16 个复用地下城怪物图集，余下 61 个写入 equipment-effect、equipment-warning、equipment-buff 三份资源清单。专用对象的 20 个 IMG 中，复用地图、死亡和装备效果资源后另打包 11 个。已有独立装备包时加上 `--refresh-manifests`，旧 NPK 保持不变。另为落石 8854 和它的 ACT 子对象重打包一个 BigStone.img，记录在 equipment-object-resources.json。地下城按清单加载，其他图像复用已有职业、角色动作和异常状态资源。
 - `tests/test_equipment_effects.py` 驱动 Rust 探针，核对注册表、消息结构、概率、常驻与临时光环、耗材计时、增益、OBJ 和召唤，逐 IMG 与来源对比。
 - `tests/test_dungeon_session.py` 的 `test_equipment_summon` 使用临时 SQLite、正式客户端和服务端进入洛兰。装备 14897 站立时消耗 10 个 3033，召唤阵完成后出现 50 级的 1000，随后到期回收。20125 在第一个 60 秒周期清空 3037 的最后一个堆叠，安装装备魔法攻击力加 50，30 秒后撤销。核对客户端背包和数据库。另有拒绝重复槽、余量不足、错误编号和旧背包校验值的事务用例。
 - 装备直接引用 48 个不同 OBJ，48 个均可以创建并推进到实际对象。48073 的附加动画 `passiveobject/common/animation/gorecross2.ani` 在原档缺失，`ADE024` 仅结束该层。依赖字符串扫描另报重复目录的 slowwebland.ani，未猜测替代资源。创建测试不覆盖每种行为或递归子对象。

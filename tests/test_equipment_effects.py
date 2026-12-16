@@ -25,6 +25,32 @@ def draw(seed):
     return value % 10000
 
 
+class SharedPackages(unittest.TestCase):
+    """对照实际 NPK 目录，检查两个功能共用的素材在同一进程内只有一个来源。"""
+
+    def test_mounted_entries(self):
+        """逐包解码条目名，避免只在独立探针中装载部分清单时漏掉冲突。"""
+        key = filename_key(ROOT / 'raw-exe/DNF.exe')
+        owners = {}
+        groups = ('dungeon-maps', 'dungeon-monsters', 'dungeon-deaths', 'dungeon-summons',
+                  'equipment-effect', 'equipment-warning', 'equipment-buff', 'equipment-object',
+                  'passive-special')
+        manifests = [f'{group}-resources.json' for group in groups]
+        for name in manifests + ['channel-audio.json', 'emblem-window-audio.json']:
+            for package in json.loads((DEST / name).read_bytes())['packages']:
+                path = DEST / (package.get('output') or package['path'])
+                with path.open('rb') as stream:
+                    for entry in read_index(stream, path.stat().st_size, key):
+                        item = entry['path'].lower()
+                        self.assertNotIn(item, owners, (item, owners.get(item), name))
+                        owners[item] = name
+        self.assertEqual(owners['sprite/monster/goblin/event/goblin.img'], 'dungeon-monsters-resources.json')
+        self.assertEqual(owners['sprite/monster/common/monsterdieflash.img'], 'dungeon-deaths-resources.json')
+        self.assertEqual(owners['sprite/common/commoneffect/firelight.img'], 'dungeon-maps-resources.json')
+        self.assertEqual(owners['sounds/ui/click1.wav'], 'channel-audio.json')
+        self.assertEqual(owners['sounds/ui/navata_emblem_move.wav'], 'emblem-window-audio.json')
+
+
 class EquipmentEffects(unittest.TestCase):
     """实际注册装备与独立脚本清点相互核对。"""
 

@@ -173,6 +173,10 @@ impl AttackInfo {
                         result.elemental_properties.clear();
                     }
                 }
+                ("[active status]", AttackValue::Text(value)) if value == "[none]" => {
+                    let index = usize::from(result.active_status[0].status != 18);
+                    result.active_status[index].status = 18;
+                }
                 ("[active status]", AttackValue::ActiveStatus(value)) => {
                     // 原 8A19D0 根据第一个槽是否仍为 none 选择 0 或 1，并不会依声明次数依次占满三个槽。
                     let index = usize::from(result.active_status[0].status != 18);

@@ -47,10 +47,18 @@ impl DamageRuntime {
     /// 从当前 CHR 初始属性读取硬直；模式参数读取同一完整 PVF。
     pub fn load(archive: &Archive, path: &str, frames: DamageFrames) -> Result<Self> {
         let attributes = super::attributes::CharacterAttributes::load_initial(archive, path)?;
-        Ok(Self {
+        Ok(Self::new(
             frames,
-            rule: HitRecoveryRule::load(archive, false)?,
-            recovery: attributes.integer("[hit recovery]")?,
+            HitRecoveryRule::load(archive, false)?,
+            attributes.integer("[hit recovery]")?,
+        ))
+    }
+    /// 公共受击记录。角色和 MOB 分别提供自身的阶段帧、模式及硬直恢复值。
+    pub(crate) fn new(frames: DamageFrames, rule: HitRecoveryRule, recovery: i32) -> Self {
+        Self {
+            frames,
+            rule,
+            recovery,
             kind: 0,
             max_height: 0,
             horizontal_speed: 0,
@@ -63,10 +71,10 @@ impl DamageRuntime {
                 seed: INITIAL_GLOBAL_RANDOM_SEED,
             })),
             clock: system_milliseconds,
-        })
+        }
     }
     /// 原 92B830(0) 每次抽取分别查询系统毫秒时钟；自动化可注入固定时钟。
-    pub(super) fn random_value(&mut self) -> u32 {
+    pub(crate) fn random_value(&mut self) -> u32 {
         next_time_random(None, &mut self.random.borrow_mut(), &mut self.clock)
     }
     /// 原 43F720 → BC7400，两个整数端点先写 f32，再按 999 插值并截断。
@@ -162,25 +170,12 @@ impl CharacterRuntime {
         };
         // 4C1E2B..4C1E82，初始活动角色有有效受击反应时播放 +504。
         self.resources.play(self.resources.sounds.damage);
-        let direction = direction as i32;
         let (state, arguments) = if down {
-            let mut kind = 1;
-            let phase = if self.action.state == CharacterState::Damage
-                && self.action.damage_phase.native_code() >= 1
-                && attack.bounce == 0
-            {
-                1
-            } else {
-                0
-            };
-            if attack.bounce != 0 && phase == 0 {
-                kind = if attack.ignore_weight != 0 { 2 } else { 3 };
-            } else if attack.ignore_weight != 0 {
-                kind = 0;
-            }
+            let old =
+                (self.action.state == CharacterState::Damage).then_some(self.action.damage_phase);
             (
                 CharacterState::Damage,
-                vec![direction, phase, kind, attack.push_aside, attack.lift_up],
+                DamageRuntime::fall_arguments(attack, direction, old),
             )
         } else {
             let index = if self.action.state == CharacterState::Knockback {
@@ -188,25 +183,10 @@ impl CharacterRuntime {
             } else {
                 (self.damage.random_value() % 2) as i32
             };
-            let mut scale = attack.hit_scale;
-            if f64::from(scale).abs() * f64::from(f32::EPSILON) >= (f64::from(scale) + 1.).abs() {
-                scale = 1.;
-            }
-            if attack.attack_type == 1 {
-                scale = (f64::from(scale) * f64::from(0.7_f32)) as f32;
-            }
-            // 4C2032 → 46FD20 将攻击方僵直度作为第五项传给 4C9960。
-            let mut arguments = vec![
-                direction,
-                truncate_i32(100. * f64::from(scale)),
-                index,
-                attack.hit_attack_type,
-                attacker_rigidity,
-            ];
-            if attack.knuck_back != 0 {
-                arguments.push(attack.knuck_back);
-            }
-            (CharacterState::Knockback, arguments)
+            (
+                CharacterState::Knockback,
+                DamageRuntime::knockback_arguments(attack, direction, index, attacker_rigidity),
+            )
         };
         self.queue
             .request(state, arguments, 3, self.controlling, false);
@@ -315,7 +295,6 @@ impl CharacterRuntime {
         self.character.begin_common_entry(old, &mut self.resources);
         self.action.begin_common_entry(&mut self.resources);
         let old_phase = self.action.damage_phase;
-        let old_kind = self.damage.kind;
         let now = self.resources.now_ms;
         let mut direction = match args[0] {
             0 => MovementDirection::Left,
@@ -327,19 +306,7 @@ impl CharacterRuntime {
         };
         let mut seek = None;
         if request.state == CharacterState::Knockback {
-            self.damage.knockback_motion = args[2];
-            let motion = KnockbackContext {
-                kind: args.get(5).copied().unwrap_or(0),
-                no_push: args.get(3) == Some(&2),
-                hit_scale: (f64::from(args[1]) * f64::from(0.01_f32)) as f32,
-                recovery: self.damage.recovery,
-                recovery_multiplier: 1.,
-                damage_motion_bonus: 0,
-                attacker_recovery_reduction: args.get(4).copied().unwrap_or(0),
-                push_enabled: true,
-            }
-            .motion(self.damage.rule)?;
-            self.damage.knockback_duration_ms = motion.duration_ms;
+            let motion = self.damage.knockback(args)?;
             self.resources.facing = direction;
             self.set_damage_movement(motion.speed, motion.acceleration, true, direction)?;
             self.physics.set_velocity(2, 0.)?;
@@ -357,73 +324,20 @@ impl CharacterRuntime {
             let body = self.resources.body_motion(key, 0);
             self.resources.install_body_motion(body)?;
         } else {
-            self.action.damage_phase = DamagePhase::from_native(args[1]);
-            ensure!(
-                (0..=2).contains(&args[1]) && (0..=3).contains(&args[2]),
-                "unsupported damage phase or kind"
-            );
-            self.damage.kind = args[2];
-            self.damage.max_height = 0;
-            self.damage.impact_start_x = Some(self.position()[0]);
-            let landed = old == CharacterState::Damage
-                && self.position()[2] == 0
-                && (matches!(old_kind, 2 | 3) || args[1] > old_phase.native_code());
-            let mut speed;
-            let mut distance;
-            if self.damage.kind == 0 {
-                speed = args[3];
-                distance = args[4];
-                if self.action.damage_phase == DamagePhase::Motion
-                    && distance <= 0
-                    && self.position()[2] <= 0
-                {
-                    self.action.damage_phase = DamagePhase::Recovery;
-                }
-            } else {
-                let weight = self.resources.attributes.weight;
-                let mut power = args[4];
-                if matches!(self.damage.kind, 2 | 3) {
-                    if old == CharacterState::Damage && old_phase.native_code() >= 2 {
-                        power /= 2;
-                    }
-                    self.damage.saved_lift = power;
-                    self.damage.saved_push = args[3];
-                    power = -400;
-                }
-                speed = truncate_i32(f64::from(compute_lift_velocity(args[3], weight, 100)?));
-                let velocity = truncate_i32(f64::from(compute_lift_velocity(power, weight, 100)?));
-                let gravity = self.resources.gravity_acceleration(true)?;
-                distance = velocity
-                    .wrapping_mul(velocity)
-                    .checked_div(gravity.wrapping_neg().wrapping_mul(2))
-                    .context("invalid damage gravity")?;
-                if velocity < 0 {
-                    distance = distance.wrapping_neg();
-                }
-                if self.action.damage_phase == DamagePhase::Motion && velocity > 0 {
-                    distance = distance.max(1);
-                }
-            }
-            if !landed {
-                if speed < 0 {
-                    direction = direction.opposite();
-                    speed = speed.wrapping_neg();
-                }
+            let previous = (old == CharacterState::Damage).then_some(old_phase);
+            let fall = self.damage.fall(
+                args,
+                previous,
+                self.position(),
+                direction,
+                self.resources.attributes.weight,
+                self.resources.gravity_acceleration(true)?,
+            )?;
+            self.action.damage_phase = fall.phase;
+            direction = fall.direction;
+            if !fall.landed {
                 self.resources.facing = direction;
             }
-            speed /= 2;
-            if self.action.damage_phase == DamagePhase::Motion
-                && old == CharacterState::Damage
-                && old_phase.native_code() >= 1
-            {
-                distance /= 4;
-            }
-            if self.action.damage_phase == DamagePhase::Recovery {
-                speed = 0;
-                distance = 0;
-            }
-            self.damage.horizontal_speed = self.damage.varied(speed, 0.8, 1.2);
-            distance = self.damage.varied(distance, 0.9, 1.1);
             let body = self
                 .resources
                 .body_motion(ActionMotion::DamageDown, 0)
@@ -436,18 +350,9 @@ impl CharacterRuntime {
                 &mut self.physics,
                 &mut self.resources,
             )?;
-            self.physics.set_vertical_distance_velocity(distance)?;
-            let phase = if old == CharacterState::Damage && matches!(old_kind, 2 | 3) {
-                DamagePhase::Motion
-            } else {
-                self.action.damage_phase
-            };
-            seek = match phase {
-                DamagePhase::Motion => Some(self.damage.frames.landing_start),
-                DamagePhase::Recovery => Some(self.damage.frames.recovery_start),
-                _ => None,
-            };
-            if landed {
+            self.physics.set_vertical_distance_velocity(fall.distance)?;
+            seek = fall.frame;
+            if fall.landed {
                 // 4CAA12..4CAA67 只在非恢复阶段按重量播放着地声。
                 if self.action.damage_phase != DamagePhase::Recovery {
                     self.resources.play(match self.resources.attributes.weight {
@@ -542,25 +447,7 @@ impl CharacterRuntime {
                 && self.physics.axes[2].velocity <= 0.
                 && self.vertical_motion == AxisMotionState::Blocked
             {
-                let arguments = if phase == DamagePhase::Motion {
-                    vec![4, 2, 0, 0, 0]
-                } else if matches!(self.damage.kind, 2 | 3) {
-                    vec![
-                        4,
-                        0,
-                        i32::from(self.damage.kind != 2),
-                        self.damage.saved_push,
-                        self.damage.saved_lift,
-                    ]
-                } else {
-                    vec![
-                        4,
-                        1,
-                        0,
-                        self.damage.horizontal_speed,
-                        self.damage.max_height / 5,
-                    ]
-                };
+                let arguments = self.damage.landing_arguments(phase);
                 self.queue
                     .request(CharacterState::Damage, arguments, 3, true, false);
             } else if phase == DamagePhase::Recovery && frame.is_some_and(|motion| motion.finished)
@@ -580,4 +467,196 @@ impl CharacterRuntime {
         }
         Ok(())
     }
+}
+
+impl DamageRuntime {
+    /// 4C1F16…4C2080 生成状态 3 的原始参数，保留可选的第六项。
+    pub(crate) fn knockback_arguments(
+        attack: &AttackInfo,
+        direction: MovementDirection,
+        index: i32,
+        attacker_rigidity: i32,
+    ) -> Vec<i32> {
+        let direction = direction as i32;
+        let mut scale = attack.hit_scale;
+        if f64::from(scale).abs() * f64::from(f32::EPSILON) >= (f64::from(scale) + 1.).abs() {
+            scale = 1.;
+        }
+        if attack.attack_type == 1 {
+            scale = (f64::from(scale) * f64::from(0.7_f32)) as f32;
+        }
+        // 4C2032 → 46FD20 将攻击方僵直度作为第五项传给 4C9960。
+        let mut arguments = vec![
+            direction,
+            truncate_i32(100. * f64::from(scale)),
+            index,
+            attack.hit_attack_type,
+            attacker_rigidity,
+        ];
+        if attack.knuck_back != 0 {
+            arguments.push(attack.knuck_back);
+        }
+        arguments
+    }
+
+    /// 4C20A6…4C228F 根据旧倒地阶段和反弹标志创建状态 4 的五个参数。
+    pub(crate) fn fall_arguments(
+        attack: &AttackInfo,
+        direction: MovementDirection,
+        previous: Option<DamagePhase>,
+    ) -> Vec<i32> {
+        let mut kind = 1;
+        let phase = if previous.is_some_and(|p| p.native_code() >= 1) && attack.bounce == 0 {
+            1
+        } else {
+            0
+        };
+        if attack.bounce != 0 && phase == 0 {
+            kind = if attack.ignore_weight != 0 { 2 } else { 3 };
+        } else if attack.ignore_weight != 0 {
+            kind = 0;
+        }
+        vec![
+            direction as i32,
+            phase,
+            kind,
+            attack.push_aside,
+            attack.lift_up,
+        ]
+    }
+
+    /// 4CA481…4CA568 由收到的状态参数写入受击序号和独立硬直时长。
+    pub(crate) fn knockback(
+        &mut self,
+        args: &[i32],
+    ) -> Result<crate::combat::hit_reaction::KnockbackMotion> {
+        ensure!(args.len() >= 3, "missing knockback arguments");
+        self.knockback_motion = args[2];
+        let motion = KnockbackContext {
+            kind: args.get(5).copied().unwrap_or(0),
+            no_push: args.get(3) == Some(&2),
+            hit_scale: (f64::from(args[1]) * f64::from(0.01_f32)) as f32,
+            recovery: self.recovery,
+            recovery_multiplier: 1.,
+            damage_motion_bonus: 0,
+            attacker_recovery_reduction: args.get(4).copied().unwrap_or(0),
+            push_enabled: true,
+        }
+        .motion(self.rule)?;
+        self.knockback_duration_ms = motion.duration_ms;
+        Ok(motion)
+    }
+
+    /// 4CA65E…4CADCD 输入和输出沿用原状态 4 的方向、阶段、击飞速度和高度差。
+    pub(crate) fn fall(
+        &mut self,
+        args: &[i32],
+        previous: Option<DamagePhase>,
+        position: [i32; 3],
+        mut direction: MovementDirection,
+        weight: i32,
+        gravity: i32,
+    ) -> Result<Fall> {
+        ensure!(args.len() == 5, "missing fall arguments");
+        let old_phase = previous.unwrap_or(DamagePhase::Impact);
+        let old_kind = self.kind;
+        let mut phase = DamagePhase::from_native(args[1]);
+        ensure!(
+            (0..=2).contains(&args[1]) && (0..=3).contains(&args[2]),
+            "unsupported damage phase or kind"
+        );
+        self.kind = args[2];
+        self.max_height = 0;
+        self.impact_start_x = Some(position[0]);
+        let landed = previous.is_some()
+            && position[2] == 0
+            && (matches!(old_kind, 2 | 3) || args[1] > old_phase.native_code());
+        let mut speed;
+        let mut distance;
+        if self.kind == 0 {
+            speed = args[3];
+            distance = args[4];
+            if phase == DamagePhase::Motion && distance <= 0 && position[2] <= 0 {
+                phase = DamagePhase::Recovery;
+            }
+        } else {
+            let mut power = args[4];
+            if matches!(self.kind, 2 | 3) {
+                if previous.is_some() && old_phase.native_code() >= 2 {
+                    power /= 2;
+                }
+                self.saved_lift = power;
+                self.saved_push = args[3];
+                power = -400;
+            }
+            speed = truncate_i32(f64::from(compute_lift_velocity(args[3], weight, 100)?));
+            let velocity = truncate_i32(f64::from(compute_lift_velocity(power, weight, 100)?));
+
+            distance = velocity
+                .wrapping_mul(velocity)
+                .checked_div(gravity.wrapping_neg().wrapping_mul(2))
+                .context("invalid damage gravity")?;
+            if velocity < 0 {
+                distance = distance.wrapping_neg();
+            }
+            if phase == DamagePhase::Motion && velocity > 0 {
+                distance = distance.max(1);
+            }
+        }
+        if !landed && speed < 0 {
+            direction = direction.opposite();
+            speed = speed.wrapping_neg();
+        }
+        speed /= 2;
+        if phase == DamagePhase::Motion && previous.is_some() && old_phase.native_code() >= 1 {
+            distance /= 4;
+        }
+        if phase == DamagePhase::Recovery {
+            speed = 0;
+            distance = 0;
+        }
+        self.horizontal_speed = self.varied(speed, 0.8, 1.2);
+        distance = self.varied(distance, 0.9, 1.1);
+        let entry = if previous.is_some() && matches!(old_kind, 2 | 3) {
+            DamagePhase::Motion
+        } else {
+            phase
+        };
+        let frame = match entry {
+            DamagePhase::Motion => Some(self.frames.landing_start),
+            DamagePhase::Recovery => Some(self.frames.recovery_start),
+            _ => None,
+        };
+        Ok(Fall {
+            direction,
+            phase,
+            distance,
+            landed,
+            frame,
+        })
+    }
+    /// 4CC862…4CCB9C 着地后按阶段进入反弹、再浮空或恢复，保留受击水平速度的符号。
+    pub(crate) fn landing_arguments(&self, phase: DamagePhase) -> Vec<i32> {
+        if phase == DamagePhase::Motion {
+            vec![4, 2, 0, 0, 0]
+        } else if matches!(self.kind, 2 | 3) {
+            vec![
+                4,
+                0,
+                i32::from(self.kind != 2),
+                self.saved_push,
+                self.saved_lift,
+            ]
+        } else {
+            vec![4, 1, 0, self.horizontal_speed, self.max_height / 5]
+        }
+    }
+}
+
+pub(crate) struct Fall {
+    pub direction: MovementDirection,
+    pub phase: DamagePhase,
+    pub distance: i32,
+    pub landed: bool,
+    pub frame: Option<i32>,
 }

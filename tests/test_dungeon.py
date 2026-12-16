@@ -131,6 +131,40 @@ class DungeonTests(unittest.TestCase):
         cls.denied.append([cls.select, server(16, b"\0\x08", 1)])
         cls.denied_results = probe(cls.denied)["cases"]
 
+    def test_move_map(self):
+        """在隔离映像内执行四向命令，独立核对角色有无、席位顺序、宽度及异常填充。"""
+        machine = DungeonMachine()
+        cases = []
+        for direction in range(4):
+            opcode, body = machine.move_map((2, 3), direction, (123, 456) if direction else None)
+            self.assertEqual((opcode, len(body)), (48, 38))
+            cases.append([command(opcode, body, direction)])
+        cases.extend([[command(48, body[:2])], [command(48, body[:32])],
+                      [command(48, body + b'\x01')], [command(48, body + bytes(11))]])
+        rows = [r for r, in probe(cases)['cases']]
+        for i, pos in enumerate(([1, 3], [3, 3], [2, 2], [2, 4])):
+            self.assertEqual(rows[i]['wire'], cases[i][0]['command'])
+            self.assertEqual(rows[i]['decoded'], dict(position=pos, actor_position=[123, 456] if i else [0, 0],
+                             value_490033=4669, values_54=list(range(700, 704)),
+                             values_6c=list(range(80000, 80004)), random=0x1234))
+        for row in rows[4:]:
+            self.assertIn('error', row)
+
+    def test_change_rooms(self):
+        """相邻房、首领房、原路复用与重建再次等待 40 和 30，错误通知不得污染缓存。"""
+        first, middle, boss = self.room, server(29, start(y=1, index=8)), server(29, start(y=2, index=14))
+        reuse = server(29, start(y=1, state=0)[:8])
+        rebuild = server(29, start(state=2))
+        path = self.valid + [boss, first, reuse, server(29, start(y=1, index=14)),
+                             middle, boss, self.done, self.finish, self.done,
+                             boss, self.finish, self.done, middle, server(29, start(y=1, index=3, state=2)),
+                             reuse, self.finish, self.done, rebuild, self.finish, self.done]
+        rows = probe([path])['cases'][0][len(self.valid):]
+        self.assertEqual([i for i, r in enumerate(rows) if 'error' in r], [0, 1, 2, 3, 5, 6, 12, 13])
+        self.assertEqual([r['room']['index'] for r in rows], [3]*4 + [8]*5 + [14]*5 + [8]*3 + [3]*3)
+        self.assertEqual([i for i, r in enumerate(rows) if r['phase'] == 'Loading'], [4, 5, 6, 9, 14, 17])
+        self.assertEqual(rows[-1]['phase'], 'Ready')
+
     def test_archive(self):
         """确保所有已登记的 DGN/MAP 均成功，未登记诊断单独列出，不能静默忽略。"""
         result = json.loads(subprocess.check_output([TOOL, "dungeon-verify", PVF], timeout=60))

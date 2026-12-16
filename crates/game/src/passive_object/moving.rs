@@ -99,6 +99,7 @@ impl ObjectWorld {
         )?;
         if let Some((owner, net)) = sender {
             let packet = Packet {
+                secondary: [u16::MAX, 0],
                 owner,
                 index,
                 parameter: level,

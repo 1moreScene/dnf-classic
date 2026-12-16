@@ -15,7 +15,7 @@
 | `[attack type]` | 一个文本；原分支识别 physic、magic、ignore defense |
 | `[weapon damage apply]`、`[attack myself]`、`[attack friend]`、`[attack enemy]` | 各一个整数，原安装时转为非零布尔值 |
 | `[elemental property]` | 一个文本；`0x899A30` 识别 fire/water/dark/light element，其它返回无属性编号 4 |
-| `[active status]` | 状态文本、概率浮点、等级整数，再按下表读取 |
+| `[active status]` | 状态文本、概率浮点、等级整数，再按下表读取。模板 61113 的 SpecialForce 两份 ATK 出现单独的 `[none]`。若下一项已经是新标签或文件末尾，仅保留该状态文本，安装时使用空状态 18，不吞后续字段。原版对该缺项的容错尚未确认 |
 | `[damage reaction]` | 一个文本；识别 none、damage、down、damage except human |
 | `[push aside]`、`[lift up]` | 各一个整数 |
 | `[critical hit]`、`[stuck]` | 各一个浮点数 |

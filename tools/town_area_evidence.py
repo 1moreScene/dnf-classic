@@ -9,6 +9,11 @@ from ui_resources import EXE_HASH
 
 # 半开字节区间用于复核版本和调用点，不将任意区间末端视为函数边界。
 RANGES = {
+    'TownCutscene': [(0x44912C, 0x44915C), (0xB1E2F0, 0xB1E3A7), (0xB1F35E, 0xB1F36A),
+                     (0x43FDE0, 0x43FE0F), (0xB213C0, 0xB216A3), (0xB1F160, 0xB1F1B1),
+                     (0xB1EC90, 0xB1EF53), (0xBCC0B0, 0xBCC0F8), (0x493230, 0x49347C),
+                     (0x4939E0, 0x493A06), (0x54F070, 0x54F09C), (0x43F720, 0x43F749),
+                     (0xBC5D10, 0xBC5D70), (0xBAAD61, 0xBAAD98)],
     'CLICK_MOVE': [(0xBCF70B, 0xBCF746), (0xBCF843, 0xBCF86E), (0xBC9C04, 0xBC9C26),
                    (0x954CB6, 0x954DAB), (0x953D70, 0x95400C), (0xA4BEBE, 0xA4BEEA),
                    (0xBCF120, 0xBCF136), (0x51BEA0, 0x51BF17), (0x48F660, 0x48F715),
@@ -81,6 +86,10 @@ def evidence():
         selector = raw[offset(0x4202B8 + code - 1)]
         commands[code] = dict(selector=selector, target=address(dword(0x41FFF0 + selector * 4)))
     return dict(exe_sha256=EXE_HASH, image_base=address(base),
+                town_cutscene=dict(update=address(dword(0xD1BB14)), draw=address(dword(0xD1BB18)),
+                                   tags=[wide(p) for p in (0xE8DFD4, 0xE8DFB0)],
+                                   images=[wide(dword(p + 1)) for p in (0xB1ED02, 0x4939EC)],
+                                   loading_frame=raw[offset(0xB1ED85)], alpha_ref=raw[offset(0xBC5D36)]),
                 commands=commands,
                 notifications={i: address(dword(0x438438 + i * 4)) for i in (2, 3, 6, 22, 23, 24, 27)},
                 virtual_character={hex(i): address(dword(0xD0A8C4 + i)) for i in

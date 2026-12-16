@@ -14,7 +14,7 @@ pub struct CNRDCursor {
     right_down: bool,
     previous_position: Option<[i32; 2]>,
     last_activity_ms: u64,
-    resident_window_open: bool,
+    keep_visible: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -36,21 +36,21 @@ impl CNRDCursor {
         }
         Ok(())
     }
-    /// 创建城镇基础指针；A6BAA0 通过管理器常驻槽判断是否持续重置空闲时钟。
-    pub fn new(resident_window_open: bool) -> Self {
+    /// A6BAA0 在入口页面或打开常驻窗口时持续重置空闲时钟。
+    pub fn new(keep_visible: bool) -> Self {
         Self {
             left_down: false,
             right_down: false,
             previous_position: None,
             last_activity_ms: 0,
-            resident_window_open,
+            keep_visible,
         }
     }
-    /// 重建控件树时保留输入与空闲进度，常驻窗口条件仍由新管理器快照决定。
+    /// 重建控件树时保留输入与空闲进度，是否持续显示仍取决于当前页面和窗口。
     pub(crate) fn inherit(&mut self, previous: &Self) {
-        let resident_window_open = self.resident_window_open;
+        let keep_visible = self.keep_visible;
         *self = previous.clone();
-        self.resident_window_open = resident_window_open;
+        self.keep_visible = keep_visible;
     }
     /// 按物理按键记录状态，不依赖按钮命中或标题捕获；只有按下边沿唤醒指针。
     pub(crate) fn button(&mut self, left: bool, down: bool, now: u64) {
@@ -84,7 +84,7 @@ impl CNRDCursor {
     }
     /// A6BAA0 的可见门供鼠标与 A52420 的提示框共同消费，绘制顺序不各自维护计时。
     pub(crate) fn proc(&mut self, position: Option<[i32; 2]>, focused: bool, now: u64) -> bool {
-        if position != self.previous_position || self.resident_window_open {
+        if position != self.previous_position || self.keep_visible {
             self.last_activity_ms = now;
         }
         self.previous_position = position;

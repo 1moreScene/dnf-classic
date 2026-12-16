@@ -21,20 +21,36 @@ use std::collections::BTreeMap;
 pub(crate) struct Materials {
     available: BTreeMap<u32, u32>,
     slots: BTreeMap<u32, u16>,
-    pub(crate) request: Option<Vec<Material>>,
+    request: Option<Vec<Material>>,
+    in_flight: bool,
     pending: Vec<Activation>,
 }
 impl Materials {
     /// 离屏回放等待频道确认，正常游戏仍可在响应前继续处理输入与移动。
     pub(crate) fn pending(&self) -> bool {
-        !self.pending.is_empty()
+        self.in_flight || !self.pending.is_empty()
+    }
+
+    /// 频道按请求顺序回复，上一批耗材的库存更新前不允许发出下一批。
+    pub(crate) fn take_request(&mut self) -> Option<Vec<Material>> {
+        let rows = self.request.take()?;
+        self.in_flight = true;
+        Some(rows)
+    }
+
+    /// 换房只放弃旧效果。已发送的扣料仍要等回执，避免拿它确认新房间里的触发。
+    pub(super) fn change_room(&mut self) {
+        self.pending.clear();
+        self.request = None;
+        self.available.clear();
+        self.slots.clear();
     }
 
     /// 464242 按实际堆叠检查数量，不把多个不足的格子伪装成一个整堆。
     pub(crate) fn refresh(&mut self, bag: &CNRDInventory) {
         self.available.clear();
         self.slots.clear();
-        if !self.pending.is_empty() {
+        if self.pending() {
             return;
         }
         for item in bag.spaces.get(&0).into_iter().flat_map(|m| m.values()) {
@@ -490,6 +506,7 @@ impl DungeonScene {
         pvf: &dnf_pvf::Archive,
         ok: bool,
     ) -> Result<()> {
+        self.materials.in_flight = false;
         for activation in std::mem::take(&mut self.materials.pending) {
             if ok
                 && Some(activation.packet.owner) == local.player.runtime.network_identity
@@ -658,7 +675,7 @@ impl DungeonScene {
                                 .last_mut()
                                 .context("missing equipment summon")?;
                             summon.bind_summon(
-                                0xf000 + u16::from(seat),
+                                dnf_protocol::peer::passive_network(seat),
                                 !send,
                                 packet.owner,
                                 dnf_protocol::peer::SummonOptions::equipment(duration),
@@ -702,7 +719,7 @@ impl DungeonScene {
                                     origin,
                                     right,
                                     now,
-                                    Some((packet.owner, 0xf000 + u16::from(seat))),
+                                    Some((packet.owner, dnf_protocol::peer::passive_network(seat))),
                                 )
                             } else if let Some(seat) = network {
                                 dnf_game::passive_object::ObjectDefinition::load(pvf, obj.index)
@@ -713,7 +730,7 @@ impl DungeonScene {
                                             right,
                                             obj.level,
                                             now,
-                                            (0xf000 + u16::from(seat), None),
+                                            (dnf_protocol::peer::passive_network(seat), None),
                                         )
                                     })
                             } else {
@@ -726,11 +743,12 @@ impl DungeonScene {
                                         self.outgoing.push(world.register_warning(
                                             id,
                                             packet.owner,
-                                            0xf000 + u16::from(seat),
+                                            dnf_protocol::peer::passive_network(seat),
                                         )?);
                                     }
                                     if let Some(seat) = network {
-                                        let identity = [0xf000 + u16::from(seat), id as u16];
+                                        let identity =
+                                            [dnf_protocol::peer::passive_network(seat), id as u16];
                                         self.outgoing.push(
                                             dnf_protocol::peer::StationaryObjectPacket {
                                                 owner: Some(packet.owner),

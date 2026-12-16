@@ -341,8 +341,13 @@ impl DungeonScene {
                 .any(|o| o.holds(Key::Character(id)))
         });
         if local.player.runtime.update_object_hold(held, stand, down) {
-            self.collect_actions(local)?;
-            local.player.apply_local_notifications()?;
+            let remote = !self.others.is_empty();
+            if let Some(value) = local
+                .player
+                .apply_notifications(remote.then_some(&mut self.outgoing))?
+            {
+                self.skill_mp = Some(value);
+            }
         }
         local
             .player

@@ -91,9 +91,7 @@ impl PeerConfig {
     /// 原 CHANNELINFO 的 NAT 主机列表，LOGIN_OK 的账号和中继地址；不从频道端口猜测端点。
     pub fn parse(channel: &[u8], login: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(channel);
-        reader.take(16)?;
-        reader.string(63)?;
-        reader.take(14)?;
+        crate::channel::ChannelInfo::read(&mut reader)?;
         let count = reader.u32()?;
         ensure!((1..=64).contains(&count), "NAT host list outside bounds");
         let mut hosts = Vec::new();

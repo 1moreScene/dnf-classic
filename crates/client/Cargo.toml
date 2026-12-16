@@ -32,3 +32,6 @@ probe = ["dnf-game/probe"]
 [[example]]
 name = "elemental_attributes_probe"
 required-features = ["probe"]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }

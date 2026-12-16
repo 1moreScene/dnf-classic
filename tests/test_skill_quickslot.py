@@ -137,7 +137,7 @@ class SkillSlots(unittest.TestCase):
             self.stop()
             self.start()
             events = ENTER + [dict(type='checkpoint', name='restore')]
-            events += [dict(type='key', key='Escape'), dict(type='wait_server'),
+            events += [dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server'),
                        dict(type='key', key='ArrowRight'), dict(type='key', key='Enter'),
                        dict(type='wait_server')]
             other, _ = self.ui(events, 'other')
@@ -277,7 +277,7 @@ class SkillSlots(unittest.TestCase):
         events += [dict(type='key', key='Escape'), dict(type='checkpoint', name='cancel')]
         events += drag((423, 451), (550, 415), [dict(type='tick', milliseconds=120)])
         events += [dict(type='checkpoint', name='moved')] + drag((550, 415), (390, 451))
-        events += [dict(type='checkpoint', name='swap'), dict(type='key', key='Escape')] + ENTER
+        events += [dict(type='checkpoint', name='swap'), dict(type='key', key='Escape'), dict(type='click', control='system:character')] + ENTER
         result, _ = self.ui(events)
         states = result['checkpoints']
         hits = states['covered']['ui']['hits']

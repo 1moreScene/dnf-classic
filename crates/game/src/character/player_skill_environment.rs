@@ -268,7 +268,7 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
     }
     /// 与 HUD 共用原两排设置。玩家环境不读取 AI 的 FB5B50。
     fn shortcut_binding(&mut self, bank: SkillShortcutBank, index: usize) -> Result<KeyBinding> {
-        let keys = &crate::skill::slots::SHORTCUT_KEYS;
+        let keys = &self.bindings.shortcuts;
         let row = match bank {
             SkillShortcutBank::Player => &keys[..6],
             SkillShortcutBank::Extended => &keys[6..],

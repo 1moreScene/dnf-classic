@@ -31,7 +31,7 @@ class PartyTests(unittest.TestCase):
     peer = characters.CharacterTests.peer
     select = town.TownPresence.select
 
-    def player(self, name, enter=True, job=0):
+    def player(self, name, enter=True, job=0, *, avatar=False):
         """注册、登录、建角，记录服务端实际分配的 ActorId。"""
         account = 'test' + str(len(self.peers))
         body = bytes(2) + characters.wire_string(account) + characters.wire_string(characters.FIXTURE_PASSWORD)
@@ -46,6 +46,10 @@ class PartyTests(unittest.TestCase):
         self.assertEqual(p.receive()[2][0], 1)
         p.roster()
         self.assertEqual(p.create(name, job)[0], b'\1')
+        if avatar:
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
+                           'SELECT character_id,3,0,39000 FROM characters WHERE name=?', (name,))
         if not enter:
             p.close()
             return account
@@ -120,10 +124,10 @@ class PartyTests(unittest.TestCase):
             self.read(p, 24)
         p.send(37, position(650, 241, 6))
 
-    def loading(self, count):
+    def loading(self, count, *, avatar_seat=None):
         """全队选图，比较所有人的两条地图通知并独立计算加载值。"""
         names = ['同图' + x for x in '甲乙丙丁'[:count]]
-        users = [self.player(name) for name in names]
+        users = [self.player(name, avatar=(seat == avatar_seat)) for seat, name in enumerate(names)]
         a, b = users[:2]
         for i, p in enumerate(users[1:], 2):
             self.invite(a, p)
@@ -152,6 +156,7 @@ class PartyTests(unittest.TestCase):
         self.assertEqual(len(set(frames)), 1)
         self.assertEqual(frames[0][0][:3], bytes([1, 0, 0]))
         self.assertIn(struct.unpack_from('<H', frames[0][1], 8)[0], (3, 4))
+        self.first_map = frames[0]
         machine = DungeonMachine()
         return users, [machine.loading(*loading_data(self.root, name), mask=0x5566) for name in names]
 
@@ -174,6 +179,7 @@ class PartyTests(unittest.TestCase):
         b.send(40, body)
         a.close()
         self.update((b,), 2, seats(1, None, b))
+        self.assertEqual(self.read(b, 26), bytes([1]))
         self.assertEqual(self.read(b, 30), b'')
 
     def clients(self, accounts, scripts):
@@ -334,7 +340,7 @@ class PartyTests(unittest.TestCase):
                             dict(type='physical_key_state', key='ArrowLeft', down=False), shot('remote-attack')]
         skill_wait = wait(member_object=23007) if host_job == 3 else wait(member_skill=True)
         guest += press('KeyC', 224) + [shot('local-jump'), skill_wait, shot('remote-skill'),
-                                       dict(type='key', key='Escape'), sync]
+                                       dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
         a, b = self.clients(accounts, [host, guest])
         if host_job == 3:
             local = a['local-skill']['dungeon']
@@ -343,7 +349,12 @@ class PartyTests(unittest.TestCase):
                 self.assertEqual(actor['passive_objects'], [23007])
                 self.assertTrue(actor['motion'].endswith('/onehandthrow2.ani'))
                 self.assertEqual(actor['state'], 'Casting')
-            self.assertEqual(local['mp'], remote['mp'])
+            # 0x19 当场扣蓝，后续自然恢复走严格超过 1000ms 才发送的 0x0D。
+            self.assertEqual(local['skill_mp'], remote['mp'])
+            self.assertLess(local['skill_mp'], a['host']['dungeon']['mp'])
+            if local['mp'] != remote['mp']:
+                self.assertTrue(local['mp_pending'])
+                self.assertGreater(local['mp'], remote['mp'])
             self.assertLess(local['mp'], a['host']['dungeon']['mp'])
             return
         self.assertEqual(a['self']['ui']['cursor']['frame'], 62)
@@ -441,7 +452,7 @@ class PartyTests(unittest.TestCase):
                             dict(type='click', control='party-details-1'), shot('details-'+str(i)),
                             dict(type='click', control='party-join-1'), sync] + together + load
             join += [shot('four-'+str(i)), dict(type='wait_status', member_state='NormalAttack')] + act(['ArrowLeft', 'ArrowRight', 'ArrowUp'][i-1], 560) + act('KeyC',224)
-            join += [dict(type='wait_status', member_skill=True), dict(type='key', key='Escape'), sync]
+            join += [dict(type='wait_status', member_skill=True), dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
             scripts.append(join)
         results = self.clients(accounts, scripts)
         self.assert_bars(results[0]['four-town'], names, town=True)
@@ -475,7 +486,7 @@ class PartyTests(unittest.TestCase):
                        dict(type='wait_status', party_size=2), dict(type='pointer', x=102, y=5),
                        dict(type='mouse', down=True), dict(type='mouse', down=False), click('menu-leave'), sync,
                        dict(type='wait_status', party_count=0), dict(type='wait_status', invitation=True),
-                       click('no'), dict(type='checkpoint', name='declined'), dict(type='key', key='Escape'), sync]
+                       click('no'), dict(type='checkpoint', name='declined'), dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
         menu = [dict(type='pointer', x=8, y=320), dict(type='mouse', down=True), dict(type='mouse', down=False)]
         guest = gate + town.walk('Right', 970) + [dict(type='wait_status', party_count=1)] + menu
         guest += [dict(type='checkpoint', name='apply', screenshot=str(self.root/'apply.png')), click('request'), sync,
@@ -630,7 +641,7 @@ class PartyTests(unittest.TestCase):
                          dict(type='click', control='party-join-1'), sync, ready,
                          wait(worldmap=True)] + load + [wait(member_state='NormalAttack'), dict(type='checkpoint', name='strike')]
         guest += action('KeyC', 224) + [dict(type='checkpoint', name='jump'), wait(member_skill=True),
-                                        dict(type='key', key='Escape'), sync]
+                                        dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
         a, b = self.clients(accounts, [leader, guest])
         self.assertIn('party-info-name-0', b['details']['control_names'])
         self.assertIn('party-join-1', b['details']['control_names'])

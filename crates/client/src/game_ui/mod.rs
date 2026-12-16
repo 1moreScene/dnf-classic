@@ -14,6 +14,7 @@ mod inventory_move;
 pub(crate) mod item_info;
 mod item_inventory;
 mod npc_dialog;
+pub(crate) mod options;
 mod personal;
 pub(crate) mod quickslot;
 pub(crate) mod skill_info;
@@ -58,6 +59,7 @@ pub struct PlayerView<'a> {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GameUi {
+    pub options: options::CNRDOptionWindow,
     /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
     #[serde(skip)]
     pub(crate) skill_info: skill_info::SkillInfoWindow,
@@ -75,6 +77,7 @@ impl GameUi {
     /// 按明确功能清单挂载当前消费者素材；Base 和公共控件继续复用既有挂载。
     pub fn mount(assets: &mut Assets) -> Result<()> {
         crate::cursor::CNRDCursor::mount(assets)?;
+        assets.mount_options()?;
         assets.mount("appearance-resources.json")?;
         assets.mount("game-ui-resources.json")?;
         assets.mount("emblem-window-resources.json")?;
@@ -87,8 +90,14 @@ impl GameUi {
     /// 把已接收的角色数据绑定至同一界面所有者，窗口切换不另造物品或货币副本。
     pub fn bind(&mut self, data: PlayerData) {
         // DefaultGameSettings +0x38 及 428D22 的扩展槽开关。
-        self.hud.extended_skill_slots = data.skill_info.is_some();
         self.data = data;
+        self.update_extension();
+    }
+    /// 428D22 已分配扩展技能时强制保留第二排。
+    pub(crate) fn update_extension(&mut self) {
+        self.hud.extended_skill_slots = self.data.skill_info.as_ref().is_some_and(|info| {
+            self.options.preview().game.0[14] != 0 || info.skills.iter().any(|row| row[0] >= 216)
+        });
     }
     /// 在地图内容后依管理器次序创建窗口控件，所有控件沿用公共 Scene 的输入和绘制。
     pub fn build(
@@ -104,9 +113,13 @@ impl GameUi {
                 .visible()
                 .any(|window| matches!(window.kind, WindowKind::Resident(_))),
         ));
+        if self.options.hidden {
+            self.clear_info_input();
+            return Ok(());
+        }
         self.hud.build(scene, assets, font, &self.data, status)?;
         self.chatting.build(scene, assets, font)?;
-        if self.npc_dialog.is_none() {
+        if self.npc_dialog.is_none() && !self.options.modal() {
             scene.skill_info = Some(self.skill_info.clone());
             scene.items.bind(self, character, status);
         } else {
@@ -114,6 +127,13 @@ impl GameUi {
         }
         for window in self.manager.visible() {
             match window.kind {
+                WindowKind::Popup(60) => self.options.build(
+                    scene,
+                    assets,
+                    font,
+                    window,
+                    self.manager.focused(window.handle),
+                )?,
                 WindowKind::Popup(40) => self.seal_window(scene, assets, font, window)?,
                 WindowKind::Resident(0) => self.inventory.build(
                     scene,
@@ -171,17 +191,14 @@ impl GameUi {
         if self.manager.find(WindowKind::Popup(158)).is_some() {
             return Ok(true);
         }
-        let kind = match key {
-            "i" | "I" | "KeyI" => self.inventory_kind(),
-            "m" | "M" | "KeyM" => WindowKind::Popup(27),
-            "Escape" => {
-                if self.manager.visible().next().is_some() {
-                    self.manager.close_all()?;
-                    self.manager.proc();
-                    return Ok(true);
-                }
-                return Ok(false);
-            }
+        if self.option_key(key)? {
+            return Ok(true);
+        }
+        let kind = match options::index(key).and_then(|k| self.options.current.keys.action(k)) {
+            Some(11) => self.inventory_kind(),
+            Some(9) => WindowKind::Popup(27),
+            Some(14) => WindowKind::Resident(1),
+            Some(17) => WindowKind::Resident(2),
             _ => return Ok(false),
         };
         if let Some(handle) = self.manager.find(kind) {
@@ -200,7 +217,7 @@ impl GameUi {
         Ok(true)
     }
     /// 公共控件事件交给所属窗口；页签状态保存在窗口实例中，地图重建不会重置选择。
-    pub fn events(&mut self, events: &[UiEvent]) -> Result<bool> {
+    pub fn events(&mut self, events: &[UiEvent], scene: &Scene, assets: &Assets) -> Result<bool> {
         if self.npc_dialog.is_some() {
             let clicked = events
                 .iter()
@@ -210,7 +227,11 @@ impl GameUi {
             }
             return Ok(clicked);
         }
-        let mut changed = false;
+        let modal = self.options.modal();
+        let mut changed = self.option_events(events, scene, assets)?;
+        if modal || self.options.modal() {
+            return Ok(changed);
+        }
         for event in events {
             changed |= self.chatting.event(event)?;
             changed |= self.inventory.inlay.is_some()
@@ -234,6 +255,8 @@ impl GameUi {
                 || event.name.starts_with("personal:")
             {
                 Some(WindowKind::Popup(27))
+            } else if event.name.starts_with("game-window:option:") {
+                Some(WindowKind::Popup(60))
             } else {
                 None
             };
