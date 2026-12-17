@@ -41,6 +41,16 @@ pub struct EnemyRelationContext {
     pub target_team: i32,
 }
 impl EnemyRelationContext {
+    /// 4FB722..4FB756 普通地下城的活动对象关系。只有不同于来源的非角色目标受混乱影响。
+    pub fn dungeon(attacker_team: i32, target_team: i32, confused: bool, same: bool, target_flags: u32) -> bool {
+        Self {
+            target_present: true, attribute_source_present: true, attribute_source_is_target: same,
+            attribute_source_confused: confused, target_flags, mode: 0,
+            attacker_character_present: false, target_character_present: target_flags & 0x111 == 0x111,
+            mode6_relation_flag: false, attacker_team, target_team,
+        }.is_enemy(|_| {})
+    }
+
     /// 原 4FB700 → 属性来源 +3E8 取容器 → 4FF2C0 消费活动附加效果；getter 本身不修改结果。
     pub fn is_enemy(self, apply_appendages: impl FnOnce(&mut bool)) -> bool {
         if !self.target_present {

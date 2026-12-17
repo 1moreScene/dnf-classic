@@ -9,6 +9,11 @@
     "root [item aura]": 50,
     "root [then]": 1132
   },
+  "enchant_rtti": {
+    "descriptor": "0xfc68d0",
+    "name": ".?AVCNEnchantWeapon@@",
+    "vtable": "0xd201ec"
+  },
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
   "object_tags": {
     "[add object effect]": [
@@ -723,6 +728,20 @@
       "sha256": "eb779156abd5ab1be0e3d819667d0acdc15c7f8e33beb6e94542c5409821e945",
       "start": "0x5b0470"
     },
+    "CNEnchantWeapon": {
+      "calls": {
+        "0x4773e0": "0x4725a0",
+        "0x4773f3": "0x4044c0",
+        "0x4773ff": "0x404180",
+        "0x47740e": "0x4044c0",
+        "0x47741d": "0x4044c0",
+        "0x47743a": "0x5b7a90",
+        "0x47744d": "0x5b7bc0"
+      },
+      "end_exclusive": "0x477466",
+      "sha256": "b7b612baa7e251fcf6de040c8700adda38cf5a8b5453afff07bbfebcd2cb81f4",
+      "start": "0x4773c0"
+    },
     "CNMagicTargetWarning": {
       "calls": {
         "0x6cbd7c": "0x4aae90",
@@ -804,6 +823,49 @@
       "sha256": "2f2c352db2c40cdec9df8e601d3907a62b4442a897b211315064ce511eac8063",
       "start": "0x5bb7b0"
     },
+    "animation_monochrome": {
+      "calls": {
+        "0xad5dd0": "0xba9e40",
+        "0xad5de5": "0xba9e40",
+        "0xad5ea7": "0x54a6c0",
+        "0xad5eb8": "0xba9eb0",
+        "0xad5ec9": "0xba9eb0"
+      },
+      "end_exclusive": "0xad5ed1",
+      "sha256": "fc21e3ce6f94c74a8330aca97ace8e14be33f85ea724d74fd9ccb01a976f6083",
+      "start": "0xad5da0"
+    },
+    "animation_original_frame": {
+      "calls": {
+        "0xad5ca4": "0xba9e40",
+        "0xad5d5f": "0x54a6c0",
+        "0xad5d68": "0xba9eb0",
+        "0xad5d91": "0xbcbaf0"
+      },
+      "end_exclusive": "0xad5d9d",
+      "sha256": "8db82a6fc04df315f60ce6636500a2ac14a171496edefe2baa33f47419cdfd92",
+      "start": "0xad5c70"
+    },
+    "animation_overlay": {
+      "calls": {
+        "0xad95ae": "0xad5c70",
+        "0xad95e5": "0xad5da0",
+        "0xad95fc": "0x402000"
+      },
+      "end_exclusive": "0xad960e",
+      "sha256": "2589c6bffa6e055eb52713ff973f5bdeb6255fbcc9e7969c22124867b1e12bfb",
+      "start": "0xad9598"
+    },
+    "animation_override": {
+      "calls": {
+        "0xad7f4d": "0x401e80",
+        "0xad7fc4": "0x402000",
+        "0xad8013": "0xad7f30"
+      },
+      "end_exclusive": "0xad8029",
+      "sha256": "3b31dac024558b7e88f93892dc591522bf2540c48018ec072c110f8320d941e2",
+      "start": "0xad7f30"
+    },
     "apc_minimum": {
       "calls": {
         "0x89ec86": "0xc5abcd",
@@ -844,6 +906,21 @@
       "sha256": "3513a2288614add052da0a8d5fa31493496d21c464f57e485e376c698323ff53",
       "start": "0x4f8420"
     },
+    "appendage_active": {
+      "calls": {},
+      "end_exclusive": "0x4712b4",
+      "sha256": "65616064d334f531f00c70a15c5eaf3e364a9fd7c414102139560c179d7e50d0",
+      "start": "0x4712a0"
+    },
+    "appendage_register": {
+      "calls": {
+        "0x57a055": "0x57a640",
+        "0x57a079": "0x57a960"
+      },
+      "end_exclusive": "0x57a086",
+      "sha256": "03d7d2b0745c6c556efef1842850e6038f052882e50a890524d3433fffd3974c",
+      "start": "0x57a020"
+    },
     "attach": {
       "calls": {
         "0x4c8520": "0x406c50",
@@ -862,6 +939,21 @@
       "end_exclusive": "0x4c86f0",
       "sha256": "8f4ff64ee4de62ee8108be7bfff1a365a437f3e63aa8f64bba5b6cda423a2851",
       "start": "0x4c84d9"
+    },
+    "attack_appendages": {
+      "calls": {},
+      "end_exclusive": "0x4c5c41",
+      "sha256": "fb48c78b570c32deb85c4dc9399422ff9e3af6d20e7c0edbba326018c6bc1ec4",
+      "start": "0x4c5bd0"
+    },
+    "attack_notification": {
+      "calls": {
+        "0x4dc798": "0x402180",
+        "0x4dc7bc": "0x4beac0"
+      },
+      "end_exclusive": "0x4dc7c7",
+      "sha256": "54872a6bfcaf0cb67eb07ad9bf5511802ad9d21115857fbf9f3e84995646959f",
+      "start": "0x4dc770"
     },
     "attack_success": {
       "calls": {
@@ -1063,6 +1155,23 @@
       "sha256": "66b78fad48653ba46577447c0fe6da48ebc12e1503bc24c3b8a92254897cc53c",
       "start": "0x5ab910"
     },
+    "condition_element": {
+      "calls": {
+        "0x8d0adc": "0xc5abcd",
+        "0x8d0af2": "0x403fd0",
+        "0x8d0b08": "0xc5abcd",
+        "0x8d0b1e": "0x403fd0",
+        "0x8d0b2f": "0xc5abcd",
+        "0x8d0b45": "0x403fd0",
+        "0x8d0b5b": "0xc5abcd",
+        "0x8d0b71": "0x403fd0",
+        "0x8d0b88": "0x4048d0",
+        "0x8d0ba2": "0x4048d0"
+      },
+      "end_exclusive": "0x8d0bb5",
+      "sha256": "59899200d779941821a4785b0367cb06b71ce9e2dffb2209efb189eb08898ba5",
+      "start": "0x8d0ad0"
+    },
     "consume": {
       "calls": {
         "0x487d9d": "0x402180",
@@ -1116,6 +1225,15 @@
       "sha256": "cf78ae84decf6e70c481c4b65e0b0b77da05f39f13379ee13feb5c1df2cafb28",
       "start": "0x408580"
     },
+    "duration": {
+      "calls": {
+        "0x46cdfc": "0x474c40",
+        "0x46ce03": "0xc5c294"
+      },
+      "end_exclusive": "0x46ce17",
+      "sha256": "768c1e39f93630b80f26941838d114eb75ffd73e260f30cbd0808a5ef91dba5b",
+      "start": "0x46cdf3"
+    },
     "effect_dispatch": {
       "calls": {
         "0x4646dc": "0x406070",
@@ -1141,6 +1259,129 @@
       "end_exclusive": "0x464d22",
       "sha256": "4a071be40c63d9a2a4934fb6c019214317e1f6480ce3ed890f36e6a2c6913b98",
       "start": "0x4645a4"
+    },
+    "elemental_weapon": {
+      "calls": {
+        "0x46e984": "0x40fe50",
+        "0x46e996": "0x474c40",
+        "0x46e99d": "0xc5c294",
+        "0x46e9d7": "0x401e80",
+        "0x46e9f3": "0x4773c0"
+      },
+      "end_exclusive": "0x46ea38",
+      "sha256": "2113141340926bdb0b05e0c48089fa3c31cd5444013ff32da6004b861142e459",
+      "start": "0x46e979"
+    },
+    "enchant_attach": {
+      "calls": {
+        "0x578f66": "0x579d00",
+        "0x579047": "0x579630",
+        "0x579054": "0x579d00",
+        "0x57906d": "0x57a020",
+        "0x57907a": "0xbc3c70",
+        "0x579085": "0xbc3bf0"
+      },
+      "end_exclusive": "0x5790c9",
+      "sha256": "9d4b28ee023c191502a705e5d3e64a39eea83591ddcd709644dd1eec50d202ab",
+      "start": "0x578f40"
+    },
+    "enchant_attack": {
+      "calls": {
+        "0x5b7d97": "0x402180",
+        "0x5b7da6": "0x402180",
+        "0x5b7dae": "0x477040",
+        "0x5b7dbd": "0xbd3b00"
+      },
+      "end_exclusive": "0x5b7dc8",
+      "sha256": "8c411f675aa495936e8c492d176f359d47d0dc519fd8892a04712c517c591644",
+      "start": "0x5b7d80"
+    },
+    "enchant_color": {
+      "calls": {
+        "0x5b78e1": "0x402180",
+        "0x5b78f2": "0xbc3b90",
+        "0x5b78ff": "0x4a2510",
+        "0x5b7924": "0xad7f30",
+        "0x5b7932": "0x402180",
+        "0x5b7944": "0xbc3b90",
+        "0x5b7951": "0x4a2510",
+        "0x5b7977": "0xad7f30",
+        "0x5b7985": "0x402180",
+        "0x5b7997": "0xbc3b90",
+        "0x5b79a4": "0x4a2510",
+        "0x5b79c7": "0xad7f30",
+        "0x5b79d5": "0x402180",
+        "0x5b79e7": "0xbc3b90",
+        "0x5b79f4": "0x4a2510",
+        "0x5b7a16": "0xad7f30"
+      },
+      "end_exclusive": "0x5b7a22",
+      "sha256": "9791a15f3a519dfaa55101bfc45b6ad0985990cda99248be98f8cc481f918e17",
+      "start": "0x5b78c0"
+    },
+    "enchant_initialize": {
+      "calls": {
+        "0x5b7c14": "0xbc3b90",
+        "0x5b7c1d": "0x92b830",
+        "0x5b7c58": "0x404540"
+      },
+      "end_exclusive": "0x5b7c64",
+      "sha256": "0328f1b23b570e58cb1cc9c765a3722409ad8837d7cdb1b13eaddad7c34c4084",
+      "start": "0x5b7a90"
+    },
+    "enchant_layers": {
+      "calls": {
+        "0x5b7e9b": "0xc5abe3",
+        "0x5b7f46": "0x4089f0",
+        "0x5b7f98": "0x5b7e00",
+        "0x5b7fb5": "0x5b78c0"
+      },
+      "end_exclusive": "0x5b7fcd",
+      "sha256": "cd57b041e3952fbacb6965e567d6449776245b76ce39b63db07a8f3775e31a39",
+      "start": "0x5b7e00"
+    },
+    "enchant_lifetime": {
+      "calls": {
+        "0x578ea8": "0xbc3b90",
+        "0x578eb2": "0x402180",
+        "0x578f0c": "0xbc3b90",
+        "0x578f1d": "0xbc3b90"
+      },
+      "end_exclusive": "0x578f36",
+      "sha256": "d27f7a253f275d8d3c60d42bfeabb145c31f4a242f1eb4a95fc4749696c97d57",
+      "start": "0x578ea0"
+    },
+    "enchant_phase": {
+      "calls": {
+        "0x4a2537": "0xbc7400",
+        "0x4a2558": "0xbc7400"
+      },
+      "end_exclusive": "0x4a2566",
+      "sha256": "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce",
+      "start": "0x4a2510"
+    },
+    "enchant_random": {
+      "calls": {},
+      "end_exclusive": "0x92b8a0",
+      "sha256": "5533effc69e5d3b39d25a6a209dcca2428e1e7eaa5a58e52536c9214036b6891",
+      "start": "0x92b830"
+    },
+    "enchant_update": {
+      "calls": {
+        "0x5b84f3": "0x578ea0",
+        "0x5b8509": "0xbc3b90",
+        "0x5b852f": "0x402180",
+        "0x5b853a": "0x5b7fd0",
+        "0x5b854b": "0x402180",
+        "0x5b8557": "0x5b8110",
+        "0x5b8568": "0x402180",
+        "0x5b8574": "0x5b8250",
+        "0x5b8585": "0x402180",
+        "0x5b8591": "0x5b8370"
+      },
+      "end_exclusive": "0x5b85a0",
+      "sha256": "5735a9115ff03dcc36a7f7a992edd41ecbd40938d6cf48a8d3f6b9e637fbc859",
+      "start": "0x5b84f0"
     },
     "enter": {
       "calls": {
@@ -1338,12 +1579,16 @@
     },
     "event_use_skill": {
       "calls": {
-        "0x4eefa1": "0xa49c7cf7",
-        "0x4eefa6": "0x407070"
+        "0x4eef5f": "0x402180",
+        "0x4eef9a": "0x407070",
+        "0x4eefa6": "0x407070",
+        "0x4ef054": "0x402320",
+        "0x4ef06e": "0x402180",
+        "0x4ef08d": "0x4020f0"
       },
-      "end_exclusive": "0x4eefe0",
-      "sha256": "ebe26af16ba004dc226ea60d5658f2a74ac4f5909741ff060e92e0d00f68f567",
-      "start": "0x4eefa0"
+      "end_exclusive": "0x4ef0b6",
+      "sha256": "ed946b04e4dc875ff5ed6008ce83598e92ada9135914bd85034b3716843493aa",
+      "start": "0x4eef55"
     },
     "factory_common": {
       "calls": {
@@ -1729,6 +1974,395 @@
       "end_exclusive": "0x905550",
       "sha256": "1e0c4bdc8d70193020ac4c9cf05eaa92036280674f5fe8042ca60cf1705c4da8",
       "start": "0x905446"
+    },
+    "normal_equipment_absolute": {
+      "calls": {
+        "0x46d34d": "0x4a8e70",
+        "0x46d35e": "0x474c40",
+        "0x46d367": "0x474c40",
+        "0x46d36e": "0xc5c294",
+        "0x46d37a": "0x474c40",
+        "0x46d381": "0xc5c294",
+        "0x46d3b7": "0x4a8e70",
+        "0x46d3df": "0x46ff00",
+        "0x46d405": "0x404540",
+        "0x46d427": "0x404540",
+        "0x46d462": "0x404540",
+        "0x46d484": "0x6be920",
+        "0x46d4ad": "0x44abc0",
+        "0x46d4b8": "0xc5c294",
+        "0x46d4ce": "0x4fa3a0",
+        "0x46d4e0": "0x470250"
+      },
+      "end_exclusive": "0x46d4ff",
+      "sha256": "dcb271fef17c9253857eef9175b1afe87251bcf5d8fa188d34a4ad473eb118d5",
+      "start": "0x46d338"
+    },
+    "normal_equipment_appendage_flag": {
+      "calls": {
+        "0x57906d": "0x57a020",
+        "0x57907a": "0xbc3c70",
+        "0x579085": "0xbc3bf0"
+      },
+      "end_exclusive": "0x5790a4",
+      "sha256": "8555717c3581fcae465dec1a2861ad9f6a0e0b8e7026d0b4ddbdd76b168b8d90",
+      "start": "0x579059"
+    },
+    "normal_equipment_attack_change": {
+      "calls": {
+        "0x46eae4": "0x474c40",
+        "0x46eaeb": "0xc5c294",
+        "0x46eaf6": "0x474c40",
+        "0x46eb2c": "0x470160",
+        "0x46eb3d": "0x470110",
+        "0x46eb5b": "0x474c40",
+        "0x46eb62": "0xc5c294",
+        "0x46eb6d": "0x474c40",
+        "0x46ebae": "0x4701b0",
+        "0x46ebd2": "0x470200"
+      },
+      "end_exclusive": "0x46ebd7",
+      "sha256": "20623fbbfd4424d1e09af720afed90a3e567e70bdb3dd4c2a8a88b26238f4924",
+      "start": "0x46eadb"
+    },
+    "normal_equipment_category": {
+      "calls": {
+        "0x470c13": "0xadae70",
+        "0x470c19": "0x402000"
+      },
+      "end_exclusive": "0x470c30",
+      "sha256": "937c34f6f0e0356d92a4411666b89fd19a37fddc5fb4a44e4a0758cabad0c46c",
+      "start": "0x470bd0"
+    },
+    "normal_equipment_damage_fields": {
+      "calls": {
+        "0x4fe397": "0xbd46a0",
+        "0x4fe3cd": "0xbd46a0",
+        "0x4fe409": "0xbd46a0",
+        "0x4fe44a": "0xbd46a0"
+      },
+      "end_exclusive": "0x4fe45a",
+      "sha256": "1b126b77f811f3e46d726e3f38e07c53710d736f76e0c21cf1608f57b9dcfe8c",
+      "start": "0x4fe374"
+    },
+    "normal_equipment_defense_add": {
+      "calls": {},
+      "end_exclusive": "0x46f370",
+      "sha256": "08d63349e99edf3e99f7bbe2170256c5845194a37a6a43ec355f532fc7b20dc0",
+      "start": "0x46f2f0"
+    },
+    "normal_equipment_dispel": {
+      "calls": {},
+      "end_exclusive": "0x46d1b0",
+      "sha256": "575ce312530d39f15069b69b5c3f50c509a7b7dab07806dc391f61e865265a4e",
+      "start": "0x46d16c"
+    },
+    "normal_equipment_dispel_check": {
+      "calls": {},
+      "end_exclusive": "0x45fc40",
+      "sha256": "3b5b686c6687be2f592f83a22b3b19dfa95eb3542957650c038049f91ed2247a",
+      "start": "0x45fbb0"
+    },
+    "normal_equipment_dispel_flag": {
+      "calls": {},
+      "end_exclusive": "0x4712d4",
+      "sha256": "9c5a781da88a51478f8e99523fbb02b86b4b56fdee01153d5056962b390c3347",
+      "start": "0x4712d0"
+    },
+    "normal_equipment_duration": {
+      "calls": {
+        "0x46cdfc": "0x474c40",
+        "0x46ce03": "0xc5c294"
+      },
+      "end_exclusive": "0x46ce17",
+      "sha256": "768c1e39f93630b80f26941838d114eb75ffd73e260f30cbd0808a5ef91dba5b",
+      "start": "0x46cdf3"
+    },
+    "normal_equipment_duration_init": {
+      "calls": {},
+      "end_exclusive": "0x46c438",
+      "sha256": "2cbe9c78ae21e1d0d66f1c652f442b19c9c4123d1d8149da8fda44f0feacb52b",
+      "start": "0x46c42f"
+    },
+    "normal_equipment_event1": {
+      "calls": {},
+      "end_exclusive": "0x4c1b5a",
+      "sha256": "22205f59cb2dac3a8c1f854edb064aa8b4cfbc1bc1a3a22028482610cbdbd279",
+      "start": "0x4c1b25"
+    },
+    "normal_equipment_event4": {
+      "calls": {},
+      "end_exclusive": "0x4bbc43",
+      "sha256": "ef1da000bb4902781015ff6da827762a4fc6cbfffa4006e6ea23decf53377a48",
+      "start": "0x4bbbf0"
+    },
+    "normal_equipment_event6": {
+      "calls": {},
+      "end_exclusive": "0x4c257d",
+      "sha256": "d125541e492fc86d2187bf7a6d50a6a6eb2bc0c009db51c9831bf9b13975b6a1",
+      "start": "0x4c2549"
+    },
+    "normal_equipment_knockback": {
+      "calls": {
+        "0x46e735": "0x92b830",
+        "0x46e75e": "0x438b60",
+        "0x46e7ee": "0x407070",
+        "0x46e7fc": "0xc5c294",
+        "0x46e80e": "0x407070",
+        "0x46e81d": "0x407070",
+        "0x46e82f": "0x407070",
+        "0x46e842": "0x46fd20",
+        "0x46e854": "0x407070",
+        "0x46e86a": "0x407070",
+        "0x46e892": "0x557bf0"
+      },
+      "end_exclusive": "0x46e8b1",
+      "sha256": "b58f2af5d8ab581aca65713146ef17c0449d677a9b243c4287659cfde9a70e89",
+      "start": "0x46e6a6"
+    },
+    "normal_equipment_mode": {
+      "calls": {
+        "0x89bb3a": "0x89ace0",
+        "0x89bb44": "0xc5abcd",
+        "0x89bb5b": "0x403fd0",
+        "0x89bb6e": "0xc5abe3",
+        "0x89bb8e": "0xc5abcd",
+        "0x89bba5": "0x403fd0",
+        "0x89bbb8": "0xc5abe3",
+        "0x89bbd8": "0xc5abcd",
+        "0x89bbef": "0x403fd0",
+        "0x89bc02": "0xc5abe3",
+        "0x89bc22": "0xc5abcd",
+        "0x89bc39": "0x403fd0",
+        "0x89bc45": "0x9577f0",
+        "0x89bc66": "0x4048d0",
+        "0x89bc75": "0x9577f0",
+        "0x89bc96": "0x4048d0",
+        "0x89bca5": "0x9577f0",
+        "0x89bcc6": "0x4048d0",
+        "0x89bcd5": "0x9577f0",
+        "0x89bced": "0x9577f0"
+      },
+      "end_exclusive": "0x89bd00",
+      "sha256": "f1bfa240b1ec8ef11220e9ec4a778f39a783d9e901b2e852b56bc4fb0942fa53",
+      "start": "0x89bb00"
+    },
+    "normal_equipment_pre_contact": {
+      "calls": {},
+      "end_exclusive": "0x4fb219",
+      "sha256": "6490b598468a48ab2098a869308b0e41c38a0cdd149560410e8799e49c754f2c",
+      "start": "0x4fb1e2"
+    },
+    "normal_equipment_pvp": {
+      "calls": {
+        "0x441a7e": "0x402180"
+      },
+      "end_exclusive": "0x441ab6",
+      "sha256": "a51ad76bb873b809e1e511e6df2fe10c5e83bcc1a79e782b84491d34bd71b2ee",
+      "start": "0x441a70"
+    },
+    "normal_equipment_reflection": {
+      "calls": {
+        "0x46e49e": "0x4a8e70",
+        "0x46e4cd": "0x474c40",
+        "0x46e4e1": "0xc5c294",
+        "0x46e521": "0x46ff80",
+        "0x46e53d": "0x6be920",
+        "0x46e581": "0x438b60",
+        "0x46e586": "0xc5c294",
+        "0x46e592": "0x438b60",
+        "0x46e597": "0xc5c294",
+        "0x46e5a3": "0x438b60",
+        "0x46e5a8": "0xc5c294",
+        "0x46e5c2": "0x4fa3a0",
+        "0x46e61c": "0x438b60",
+        "0x46e621": "0xc5c294",
+        "0x46e62d": "0x438b60",
+        "0x46e632": "0xc5c294",
+        "0x46e63e": "0x438b60",
+        "0x46e643": "0xc5c294",
+        "0x46e659": "0x4fa3a0",
+        "0x46e681": "0x470250"
+      },
+      "end_exclusive": "0x46e6a6",
+      "sha256": "7f2aca5eab488324420501edb7c9729b6a788efd127e83ad823bbb3e30554ce8",
+      "start": "0x46e489"
+    },
+    "normal_equipment_restore_hp": {
+      "calls": {
+        "0x5aeec6": "0x438b60",
+        "0x5aeecb": "0xc5c294",
+        "0x5aeede": "0xbc7400",
+        "0x5aeee6": "0xc5c294",
+        "0x5aeef5": "0x402180",
+        "0x5aef00": "0x402180"
+      },
+      "end_exclusive": "0x5aef65",
+      "sha256": "1cb768191e49708746b184c8f91e330fa48c6947e2f91707fb9736173093cd04",
+      "start": "0x5aeec6"
+    },
+    "normal_equipment_restore_mp": {
+      "calls": {
+        "0x5afbe0": "0x578ea0",
+        "0x5afbe8": "0x402180",
+        "0x5afbf2": "0xbc3b90",
+        "0x5afbfc": "0x402180",
+        "0x5afc0f": "0xbc7400",
+        "0x5afc17": "0xc5c294",
+        "0x5afc26": "0x402180",
+        "0x5afc31": "0x402180"
+      },
+      "end_exclusive": "0x5afc93",
+      "sha256": "5260a878687ed428b7142b4f16bcb9b9c52d1ca4e411b8bafe10820ee46a150b",
+      "start": "0x5afbe0"
+    },
+    "normal_equipment_skill_change": {
+      "calls": {
+        "0x46ea45": "0x474c40",
+        "0x46ea4c": "0xc5c294",
+        "0x46ea57": "0x474c40",
+        "0x46ea5e": "0xc5c294",
+        "0x46ea6a": "0x474c40",
+        "0x46ea71": "0xc5c294",
+        "0x46eac0": "0x4e7980"
+      },
+      "end_exclusive": "0x46eadb",
+      "sha256": "3ad93f8aee0ddacb197fd20ca7bd3e02579a279ce7990af657987d44b4de6a62",
+      "start": "0x46ea38"
+    },
+    "normal_equipment_skill_commit": {
+      "calls": {
+        "0x4e9d22": "0x407070",
+        "0x4e9d2e": "0x407070",
+        "0x4e9d87": "0xc5abe3",
+        "0x4e9dd1": "0x4bbca0"
+      },
+      "end_exclusive": "0x4e9dd6",
+      "sha256": "d1c569ebfc92f2fd132d8843e88c5d4a5c7bcabb3761bd1c8871400e7a7826c7",
+      "start": "0x4e9d05"
+    },
+    "normal_equipment_skill_index": {
+      "calls": {},
+      "end_exclusive": "0x4bbce3",
+      "sha256": "c99c4fedf770d4c0a400e47d18b15d8046dd42dfae79f2c9dffd9b3db6512493",
+      "start": "0x4bbca0"
+    },
+    "normal_equipment_skill_list": {
+      "calls": {
+        "0x4e79a3": "0x4044c0",
+        "0x4e79b2": "0x4044c0",
+        "0x4e79ba": "0x471800",
+        "0x4e7a4a": "0x476500",
+        "0x4e7a59": "0x4020f0",
+        "0x4e7a68": "0x4020f0"
+      },
+      "end_exclusive": "0x4e7a7d",
+      "sha256": "c0a4f895e98576faf6d57075f6f7fd34bf988b3426dee1f7d63bfec416ffd4ed",
+      "start": "0x4e7980"
+    },
+    "normal_equipment_stat_attach": {
+      "calls": {
+        "0x5b6000": "0x578f40"
+      },
+      "end_exclusive": "0x5b6005",
+      "sha256": "630addd262b13f92623487804076dd74207edbe5e89457af75da158e21eff7e1",
+      "start": "0x5b5fc0"
+    },
+    "normal_equipment_status": {
+      "calls": {
+        "0x46ce24": "0x474c40",
+        "0x46ce2b": "0xc5c294",
+        "0x46ce3f": "0x474c40",
+        "0x46ce46": "0xc5c294",
+        "0x46ce5a": "0x441a70",
+        "0x46cea2": "0x402180",
+        "0x46cf0a": "0x474c40",
+        "0x46cf28": "0x474c40",
+        "0x46cf2f": "0xc5c294",
+        "0x46cf3b": "0x474c40",
+        "0x46cf42": "0xc5c294",
+        "0x46cf81": "0x93f9d0",
+        "0x46cfc1": "0x93f9d0",
+        "0x46cfcd": "0x40fe50",
+        "0x46cff7": "0xc5c294",
+        "0x46d009": "0x402320",
+        "0x46d01c": "0x476490",
+        "0x46d02b": "0x4020f0",
+        "0x46d068": "0x470bd0",
+        "0x46d0ab": "0x473160",
+        "0x46d0c8": "0x9388c0",
+        "0x46d12f": "0xbd4970",
+        "0x46d13a": "0xbd4fc0",
+        "0x46d14d": "0xc5abe3"
+      },
+      "end_exclusive": "0x46d16c",
+      "sha256": "46972d7bccfa97d12bd6397007534fb1598ae7a311aa390b3b7b90fdd82436dc",
+      "start": "0x46ce17"
+    },
+    "normal_equipment_target_names": {
+      "calls": {
+        "0x8d0bcc": "0xc5abcd",
+        "0x8d0be2": "0x403fd0",
+        "0x8d0bf3": "0xc5abcd",
+        "0x8d0c09": "0x403fd0",
+        "0x8d0c1f": "0xc5abcd",
+        "0x8d0c35": "0x403fd0",
+        "0x8d0c4b": "0xc5abcd",
+        "0x8d0c61": "0x403fd0",
+        "0x8d0c78": "0x4048d0",
+        "0x8d0c92": "0x4048d0",
+        "0x8d0cac": "0x4048d0",
+        "0x8d0cc6": "0x4048d0"
+      },
+      "end_exclusive": "0x8d0cd8",
+      "sha256": "812530a9f587ae88ae7d839aa705963cde449de57aff10215dfaae94c6bd518f",
+      "start": "0x8d0bc0"
+    },
+    "normal_equipment_target_selection": {
+      "calls": {
+        "0x46c761": "0x4215c0",
+        "0x46c767": "0xc5ba03",
+        "0x46c7a7": "0x477c20",
+        "0x46c811": "0x4215c0",
+        "0x46c817": "0xc5ba03",
+        "0x46c854": "0x474c40",
+        "0x46c85b": "0xc5c294",
+        "0x46c874": "0x474c40",
+        "0x46c890": "0xc5c294",
+        "0x46c8a0": "0x477c20",
+        "0x46c910": "0x4215c0",
+        "0x46c916": "0xc5ba03",
+        "0x46c963": "0x474c40",
+        "0x46c97f": "0xc5c294",
+        "0x46ca28": "0x4215c0",
+        "0x46ca2e": "0xc5ba03",
+        "0x46ca7b": "0x474c40",
+        "0x46ca97": "0xc5c294",
+        "0x46cb54": "0x4215c0",
+        "0x46cb5a": "0xc5ba03",
+        "0x46cbab": "0x474c40",
+        "0x46cbc7": "0xc5c294",
+        "0x46cc8c": "0x4215c0",
+        "0x46cc92": "0xc5ba03",
+        "0x46cce3": "0x474c40",
+        "0x46ccff": "0xc5c294",
+        "0x46cd75": "0x477c20",
+        "0x46cdd0": "0xc5a890"
+      },
+      "end_exclusive": "0x46cdf3",
+      "sha256": "e0be0a542dfea125b08aaa8b548e18cc6ba37e68294a6815a0711b341dfa0115",
+      "start": "0x46c6ee"
+    },
+    "normal_equipment_wear": {
+      "calls": {
+        "0x46e8be": "0x474c40",
+        "0x46e8c5": "0xc5c294",
+        "0x46e8f1": "0x402180",
+        "0x46e965": "0x40fa20"
+      },
+      "end_exclusive": "0x46e979",
+      "sha256": "14376dbd0c82ec0aa0a4bc46ce383348202c72af673237574eb01cd4c86cba45",
+      "start": "0x46e8b1"
     },
     "parse_color": {
       "calls": {
@@ -2823,6 +3457,24 @@
       "sha256": "384698756c877dc6ea98ad46a42b564dbdecf33317a2b34ad7881d7214ecede6",
       "tag": "[consume item]",
       "value": 3037
+    },
+    {
+      "equipment": [
+        26183
+      ],
+      "path": null,
+      "sha256": null,
+      "tag": "[elemental weapon]",
+      "value": "fire"
+    },
+    {
+      "equipment": [
+        22131
+      ],
+      "path": null,
+      "sha256": null,
+      "tag": "[elemental weapon]",
+      "value": "light"
     },
     {
       "equipment": [
@@ -3953,6 +4605,21 @@
       "0x98": "0x5b3d30",
       "0xc": "0x5b0470"
     },
+    "0xd201ec": {
+      "0x14": "0x5b7f80",
+      "0x4": "0x5b84f0",
+      "0x50": "0x578f40",
+      "0x64": "0x4712a0",
+      "0x68": "0x4712b0",
+      "0x8": "0x5b7d80"
+    },
+    "0xd20514": {
+      "0x0": "0xbbc2",
+      "0x10": "0xbbc5",
+      "0x4": "0xbbc1",
+      "0x8": "0xbbc3",
+      "0xc": "0xbbc4"
+    },
     "0xd29dfc": {
       "0x18c": "0x45dd00",
       "0x190": "0x459eb0",
@@ -3997,6 +4664,9 @@
       "0x51c": "0x7a6f80",
       "0x520": "0x4c2bd0",
       "0x8": "0x408580"
+    },
+    "0xfd63d8": {
+      "0x0": "0x0"
     }
   },
   "tags": {

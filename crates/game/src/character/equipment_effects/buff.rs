@@ -93,6 +93,7 @@ impl EquipmentBuffs {
             .motions
             .set_equipment_super_armor(self.super_armor.is_some(), now)?;
         r.defense.protected = self.protected();
+        player.effects.camouflaged = self.visible_since.is_some();
         player.effects.equipment_alpha = self.alpha(now, true);
         if let Some(path) = path {
             let clip = AnimationClip::from_animation(&Animation::parse(&pvf.read(path)?)?)?;

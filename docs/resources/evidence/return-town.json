@@ -1,0 +1,1140 @@
+{
+  "exe": {
+    "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+    "menu": [
+      "0x95456e",
+      "0x9545f9",
+      "0x95464a"
+    ],
+    "command": {
+      "45": "0x4177fd",
+      "75": "0x41a1bc",
+      "142": "0x41ffd5"
+    },
+    "notification": {
+      "3": "0x42566a",
+      "4": "0x4257b1",
+      "23": "0x42914b",
+      "24": "0x429427",
+      "31": "0x42af89",
+      "33": "0x42ba89",
+      "36": "0x42c2db"
+    },
+    "ranges": {
+      "956B75..956BDB": "0a70fc372bdcdd738cf1ec9b3b4be2cf7d1345d8a5c312693e146d966f10baea",
+      "95039B..9505E8": "6ca695559b7d63bdcfdfb1eb00f7efa4a11e92a8117862a4d2ade74c59af2557",
+      "A4E930..A4E974": "20c3864e9306c53d46af90e32b64d2e101f1713abcf80ada2781890913418cd1",
+      "9509FA..950A4C": "53ba64861783133f6f3336a2bd99b51d26bf71710b67db08de34b8e0988e9213",
+      "950A90..950C8A": "0fa497e660b1b7efb591fbac757eb759a8ed7794528278d82eb371f8ecf9227f",
+      "43FDE0..43FE0F": "05e41560c2565c0d007ac0c9e244c2401d34839947b22c4ba74ea1f7cd17de71",
+      "954010..9546C8": "3a053fe7c8c15d90eb45368fdad76e9d1dce521c6aa8d9f8b5965130ea25d272",
+      "9A5F30..9A5FB3": "d599269822cd835d98540e18954439ff3a81aadca47685bebb9f00cbb2aa6906",
+      "A1BE33..A1BF0C": "4258ecf6700aa97008c637ed7ee2cb41673b2ab3a4a9154aeb57416f7549f781",
+      "412103..41222A": "439546f217280772a10f244f00ceaf49d56bb3a5972481713d12255199163afb",
+      "4177FD..41787C": "e79d91433aa4c68a02dc56fb46bf82f3e84a3d383ba98ab3529a7297bd4b8790",
+      "4294D0..429598": "44c085a43751110816dfed45bc1aea08b3c15b36885a812a0ab1bf99631d56fc",
+      "42566A..425839": "d9993e06aef406304a598d0c40de336b7bd946bd2c065ef6fdded2bb4cd3fc76",
+      "42BA89..42BB35": "a8bf9f3e761afff31ec8a20c0d68ded39d48962f5668035431d5ecc0dd0e94c2",
+      "7A8090..7A80DC": "9bca5b6308e7d9f3614500cd361a0ed3903906da376f0968bc28cef2efcf1da1",
+      "4DE3C0..4DE765": "b3f4ff41d590da3a2e9ec2d170f96ba62def812072d1590c6f55382fb72273de",
+      "42C2DB..42C3C0": "e84fc728d1c915bf069225412c348b5a2d08ff1973e337732c6fe9ce2ba6c80b",
+      "A29220..A292E7": "60f2053b0a5e1fa37bfff659591e3716fe69f4da53e3eb026c934e703ce70f96",
+      "4113EE..411410": "2d931e4492e868940b7c5f29fe9a0bbd1fcd50ac31760115a0e813265bc08c1d",
+      "42A3E4..42A464": "708bc382ecbf6ec0d2ef9967719e719f8aba9e10dd31dd0f993455171d90276f",
+      "56D750..56D960": "d58cf3387f46e4c6a850fa96af7cc304b84f375f3db26d8791436c191aba1681",
+      "A47DB0..A47E64": "39d3c1d95f1ba6b8e046f57d2cd94a1ea60daebf829e0d371f0e57f090397cb9",
+      "A489A0..A48A66": "e018bce286c900606b89201f8edcfff11f41f85c30aef3a767a62874d4795b9a",
+      "BC7400..BC742A": "51ee24d4d921514fa069d9033dc67943d38be9131d97a5ae2da2ac4bccffdd8d",
+      "A5564D..A55858": "60b3a64a61196fd7c1e46c19a11e504e26082845a838e38b384e931e2e9f4bf7",
+      "56D5E0..56D619": "1dcaf4212625d7348ee9c7f736af6598be6fa4830a82a170b77f38aeb3dd6dc1",
+      "442860..4428A8": "3c2805a1682f8f0e25101da0be67ed1968e9193f4041d270f9c69c6cff37f4d2"
+    }
+  },
+  "server": {
+    "Rules/Dungeon/DungeonAdmissionAndMonsters.cs": "5599568fe1790812869d46a0c6d19e1020e8e40c9fb39609b41fcfaf04fabacd",
+    "Handlers/Dungeon/DungeonEntryHandler.cs": "9a334aaa79ce4914bae4d1b27e2dad1b7902d67a38ff9ac6f2c55e4141b51636",
+    "Handlers/Dungeon/CombatHandler.cs": "6882bb99b602a27f74a5520c4b8cc529909ee621038ddd41d16738cf1266130c",
+    "Handlers/Dungeon/DungeonSelectionHandler.cs": "d698c62a396bc6a692be0b5ae882351ebdc2bc0dd285d57626729c10993d33ac",
+    "Handlers/Core/TownAndTutorialHandlers.cs": "ef3273874c89f79a596826565946b17b96963608f191ba79820d762a8a14ccd1",
+    "Session/Town/ServerSession.Stamina.cs": "87aef164cad74f4269ddce9eb8ee5dc558084d328b744e2dd90baaced5ec4a28",
+    "Session/PartyPvp/PartyRun.cs": "d5d4c3f50fa34139e9c391e227c85fb2c0bad86243cb5cf9ff67d5aafb110966",
+    "Session/Town/ServerSession.MainLoop.cs": "aab9125c0e5257c8e4fc33f757586df56a40d439697649654291d0cef6b1090e",
+    "Handlers/Core/CharacterHandlers.cs": "9043c7cac26e3cce2dcbfe2516ccd949729f98e5e2037964d0af0e5e3047f3a7",
+    "Data/Character/CharacterStore.DungeonState.cs": "6a3ea1acc8d3fc39b9120c79c08ebdb5f7f917137373cfbcbe30b47578af83ff",
+    "Handlers/Dungeon/DungeonRoomsHandler.cs": "620628696078ab8d048f4c127f1aab8c7ca79fc30675718f01d8b6aecab1f9d1",
+    "Session/Town/ServerSession.EventAndSiege.cs": "34927feea51743980de75261005ef9dac575c868a32c6d0d341339618652b7d2",
+    "Rules/World/WorldAndPvpPackets.cs": "5bc16b1be506533df6fd1cdde6076b81bb5c2b205ca15a73d4e4b5a5b806a944",
+    "Rules/World/ExperienceAndFatigueRules.cs": "ab5d4a161fdd32d5a37b6d9273ada33ae26570164c7494a37ab9043a83de967a",
+    "Data/Inventory/CharacterStore.Premium.cs": "99a786abf1f2c81878f6d34cbdbf170efaba339a07e09181607758f0a7535368",
+    "Rules/Items/CreaturePremiumAndMiscRules.cs": "a9673f93fec9e64f5cf97b39cc66ffb91c5e69a0796ed07dabc51af83af0bb21",
+    "Proto/Core/RequestPackets.cs": "83eea2ec8562dca4a6efb1d6c53b16c954c2db2dbdc07cbb841288898ebcc3ef",
+    "Data/Dungeon/DungeonLoader.cs": "c6424e859232b2d423f8d49936ac0c63eb35137b105c700ac2957c23dca92b0e",
+    "Proto/PacketIds.cs": "abd1b69980df904446ffc1cc2e01e1343048a2ad819b6b370f9dada1e86f2448"
+  },
+  "pvf": {
+    "version": 50325,
+    "guid": "13ff9a94-0204-0410-845a-ceeffe637190",
+    "equal_files": 171,
+    "project": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+    "original": "565b9d14bc4fb1f108e82704b7bbd9d984738c113caa9eb1ecb7b175b8494d23"
+  },
+  "dungeons": [
+    {
+      "id": 1,
+      "name": "洛兰",
+      "path": "dungeon/Act1/Lorien.dgn",
+      "worldmap": [
+        [
+          1,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "d498c61dab78195a79e66bd0a2515d8d1a25377c36e52f0136b56670fa5bcda4"
+    },
+    {
+      "id": 2,
+      "name": "洛兰深处",
+      "path": "dungeon/Act1/LorienInside.dgn",
+      "worldmap": [
+        [
+          1,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "933b87dc60ddcf5690e59f154a3e0d190428084472434280ea273bc1acd9c4c1"
+    },
+    {
+      "id": 3,
+      "name": "幽暗密林",
+      "path": "dungeon/Act1/MirkWood.dgn",
+      "worldmap": [
+        [
+          2,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "6affd7d231153f09937496589b140ea23cf3bbc403c3e4bce6c09dc481206a18"
+    },
+    {
+      "id": 4,
+      "name": "幽暗密林深处",
+      "path": "dungeon/Act1/MirkWoodDeep.dgn",
+      "worldmap": [
+        [
+          2,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "ddc1f414231cc86ed3e0ff89911ba2a46ced949e49cbbcf963808d387eeecf05"
+    },
+    {
+      "id": 5,
+      "name": "雷鸣废墟",
+      "path": "dungeon/Act1/SunderLand.dgn",
+      "worldmap": [
+        [
+          2,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "87d60771b89f7b51ed47c345f722a8c2639975bb17b2ba3e364e84699958d590"
+    },
+    {
+      "id": 6,
+      "name": "猛毒雷鸣废墟",
+      "path": "dungeon/Act1/SunderLandPoison.dgn",
+      "worldmap": [
+        [
+          2,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "c84ada0a7b5e1a97e88038cc142a7fc553dd41d7fc74ca8dce0100ed7590deae"
+    },
+    {
+      "id": 7,
+      "name": "格拉卡",
+      "path": "dungeon/Act1/GrakKarak.dgn",
+      "worldmap": [
+        [
+          2,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "fc3b441e0ab0efe657ff546e1afc03f6971a381e8c1966aa1bcd375d527514f6"
+    },
+    {
+      "id": 8,
+      "name": "烈焰格拉卡",
+      "path": "dungeon/Act1/GrakKarakBurning.dgn",
+      "worldmap": [
+        [
+          2,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "2aa5ec7ace3c5ecfd9059989e831cbe638748cf6363ac065a7fd04040d7800ae"
+    },
+    {
+      "id": 9,
+      "name": "冰霜幽暗密林",
+      "path": "dungeon/Act1/MirkWoodFrost.dgn",
+      "worldmap": [
+        [
+          2,
+          116
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "1501bb583b5a39df58db11f98b188dc7ff44733568c30ad8dfc325f634a8ef57"
+    },
+    {
+      "id": 11,
+      "name": "龙人之塔",
+      "path": "dungeon/Act2/DraconianTower.dgn",
+      "worldmap": [
+        [
+          3,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "2c27580775bb7996daa0fbc40b3d4a764e0bc7b3e6cb2f2c83d412a4626db099"
+    },
+    {
+      "id": 12,
+      "name": "人偶玄关",
+      "path": "dungeon/Act2/Hallofdoll.dgn",
+      "worldmap": [
+        [
+          3,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "21a0484a0e1e03062cff2cd3411db94d40a079463722fecb7dd633cf7639d3bb"
+    },
+    {
+      "id": 13,
+      "name": "石巨人塔",
+      "path": "dungeon/Act2/GolemTower.dgn",
+      "worldmap": [
+        [
+          3,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "0686861a1238a09a6ef4025f51265e738040ffd4673497ee669f01aef5c51705"
+    },
+    {
+      "id": 14,
+      "name": "黑暗玄廊",
+      "path": "dungeon/Act2/DarkEntrance.dgn",
+      "worldmap": [
+        [
+          3,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "c1d0413a914d38915a8fc403797ed8d22c3b0142eca2ae71b7087a471b08ec9f"
+    },
+    {
+      "id": 15,
+      "name": "城主宫殿",
+      "path": "dungeon/Act2/PalaceOfLoad.dgn",
+      "worldmap": [
+        [
+          3,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "9b59d5567832fa34f94f0120a34dcaaceaee8dac82ddc2c6dd0c36130e49a5fc"
+    },
+    {
+      "id": 17,
+      "name": "悬空城",
+      "path": "dungeon/Act2/FloatingCastle.dgn",
+      "worldmap": [
+        [
+          3,
+          363
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "53d69c8b87237e1938ac2a6eefdd601484eb8e8504be8616b604e5555fa0d9b9"
+    },
+    {
+      "id": 21,
+      "name": "神殿外围",
+      "path": "dungeon/Act3/OuterWall.dgn",
+      "worldmap": [
+        [
+          4,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "da22768c2af56177b223994f85032bdf189b8a499f4f804dfae940f49dfc12d9"
+    },
+    {
+      "id": 22,
+      "name": "树精丛林",
+      "path": "dungeon/Act3/Jungle.dgn",
+      "worldmap": [
+        [
+          4,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "a78965c4b2525fd373960cf80a31d615c8bb461999b670fdbfe99b00089ed6e6"
+    },
+    {
+      "id": 23,
+      "name": "炼狱",
+      "path": "dungeon/Act3/Darkhell.dgn",
+      "worldmap": [
+        [
+          4,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "ea4b5e4ddf5c6dbdb13f2809ca22fcfe9e591130def4f1b5f32f48ff6ae14754"
+    },
+    {
+      "id": 24,
+      "name": "极昼",
+      "path": "dungeon/Act3/WhiteNight.dgn",
+      "worldmap": [
+        [
+          4,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "edf763bf08233eadcdc06dad8e9c9c9e118074049a4ee8c63f731ccb77149974"
+    },
+    {
+      "id": 25,
+      "name": "第一脊椎",
+      "path": "dungeon/Act3/1stBackbone.dgn",
+      "worldmap": [
+        [
+          4,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "4ff2ab6f9509a97559a7aee925ab7c6db3bcfdcf6b936ca936a346904c266e93"
+    },
+    {
+      "id": 26,
+      "name": "第二脊椎",
+      "path": "dungeon/Act3/2ndBackbone.dgn",
+      "worldmap": [
+        [
+          4,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "133a89bc7ec6450f8a54ede5f47803eaa68860020b73a7b8b3b99cea971c55ff"
+    },
+    {
+      "id": 27,
+      "name": "天帷禁地",
+      "path": "dungeon/Act3/BloodHell.dgn",
+      "worldmap": [
+        [
+          4,
+          452
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "8fc50e3f92186d1054a130b6081ede2b5ca11e6a21c905eece261dd3b4de8c4b"
+    },
+    {
+      "id": 31,
+      "name": "浅栖之地",
+      "path": "dungeon/Act4/ShallowKeep.dgn",
+      "worldmap": [
+        [
+          5,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "41935381ba390340cdba45c0cca42d79ead330924320b46bdbc4d5421bed9b41"
+    },
+    {
+      "id": 32,
+      "name": "蜘蛛洞穴",
+      "path": "dungeon/Act4/MarpissaLair.dgn",
+      "worldmap": [
+        [
+          5,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "f91d10530a7a0aab42b90f8dc86d09fcd37341bb798eb64f78104e69dba2111b"
+    },
+    {
+      "id": 33,
+      "name": "王的遗迹",
+      "path": "dungeon/Act4/KingsRuins.dgn",
+      "worldmap": [
+        [
+          11,
+          397
+        ]
+      ],
+      "tags": {
+        "[ancient dungeon]": "1",
+        "[hell dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "d26319f4a95fffa1e36c442f778acc91e612a3be2dd8caf8a5dccba2520974c4"
+    },
+    {
+      "id": 34,
+      "name": "熔岩穴",
+      "path": "dungeon/Act4/MagmaCave.dgn",
+      "worldmap": [
+        [
+          11,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "d1541b00fea988b58b1a02f89bda2d849b433da42125d61dffa9e74e1139d96e"
+    },
+    {
+      "id": 35,
+      "name": "暗精灵墓地",
+      "path": "dungeon/Act4/DarkelfCemetary.dgn",
+      "worldmap": [
+        [
+          5,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "83612ba0f369c50dcdeaf693c14c481eebd892b83f6b7ddb16eeff2b06e531b8"
+    },
+    {
+      "id": 36,
+      "name": "暗黑城入口",
+      "path": "dungeon/Act4/Underfoot.dgn",
+      "worldmap": [
+        [
+          11,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "901d3c183a401652e14cb89cdffc22a8d025f06cec72f26fd949cfc69d5d7ca4"
+    },
+    {
+      "id": 37,
+      "name": "暗影迷宫",
+      "path": "dungeon/Act4/ShadowMaze.dgn",
+      "worldmap": [
+        [
+          11,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "7c6fe8d445174bfa2a40c20edbb9494e21e69aa222cd46edd372252a423385cd"
+    },
+    {
+      "id": 40,
+      "name": "山脊",
+      "path": "dungeon/Act5/CharnakRidge.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "657e639ae3b30817dc38360295baacde2994fc3a78c2d40341159bffc90f3a83"
+    },
+    {
+      "id": 41,
+      "name": "冰心少年",
+      "path": "dungeon/Act5/TheBoyWithColdheart.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "718459542fccd9aa3ee231f6fa9159b60c222b2895a0690db4709a8800b49368"
+    },
+    {
+      "id": 42,
+      "name": "利库天井",
+      "path": "dungeon/Act5/RicuCeiling.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "f0ae440283e72e78e344ab154dd336c63e441d16a45579f891f36c1e8b529383"
+    },
+    {
+      "id": 43,
+      "name": "白色废墟",
+      "path": "dungeon/Act5/WhiteLand.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "0871279c3582c02698f091ee927c2b420163c8f4daec7ec945ec79fdb2b9a1d7"
+    },
+    {
+      "id": 44,
+      "name": "冰雪宫殿",
+      "path": "dungeon/Act5/IcePalace.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "9f38eb9c2128b8295f38e636c9af1ee31b156a69a30c2baeabfc186c626ff18a"
+    },
+    {
+      "id": 45,
+      "name": "斯卡萨之巢",
+      "path": "dungeon/Act5/ScasaLair.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "b3fc39e1ef412e8f1056c89101d508eb2a7225def0a74572c671bf8b8ce8e438"
+    },
+    {
+      "id": 50,
+      "name": "堕落的盗贼",
+      "path": "dungeon/Act6/AstrayThief.dgn",
+      "worldmap": [
+        [
+          7,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "7ed3cb978605810de6edbece9d394502513a61713f77f38f8ca0a20cc579843b"
+    },
+    {
+      "id": 51,
+      "name": "迷乱之村哈穆林",
+      "path": "dungeon/Act6/VillageOfTemptation.dgn",
+      "worldmap": [
+        [
+          7,
+          66
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "1611a6d3391cbb753e870d09dcc8e39d86a25e4e2b10c307aca05c7b0827ddf4"
+    },
+    {
+      "id": 60,
+      "name": "热血八番街",
+      "path": "dungeon/Village/CartelArad/Odesa.dgn",
+      "worldmap": [
+        [
+          10,
+          3901
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "e13115678f8e61bba83716206e7ff8a5b430f1a824357c23520ca6de29d7faeb"
+    },
+    {
+      "id": 61,
+      "name": "绿都格罗兹尼",
+      "path": "dungeon/Village/CartelArad/Grozni.dgn",
+      "worldmap": [
+        [
+          10,
+          3907
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "620d81f721f65d85d3e8856ccbc651ebca0a898247c9c84877210d5b9725a6e6"
+    },
+    {
+      "id": 62,
+      "name": "哥布林王国",
+      "path": "dungeon/Impossible/GoblinKingdom.dgn",
+      "worldmap": [
+        [
+          13,
+          -1
+        ]
+      ],
+      "tags": {
+        "[dimension dungeon]": "1"
+      },
+      "exempt": "[dimension dungeon]",
+      "uses_fatigue": true,
+      "sha256": "1b902f122ebd7f311dfcbc868eceb920d9acb6015582c0a9b622b6e7b14debf2"
+    },
+    {
+      "id": 63,
+      "name": "蠕动之城",
+      "path": "dungeon/Impossible/ActiveSkyCastle.dgn",
+      "worldmap": [
+        [
+          13,
+          -1
+        ]
+      ],
+      "tags": {
+        "[dimension dungeon]": "2"
+      },
+      "exempt": "[dimension dungeon]",
+      "uses_fatigue": true,
+      "sha256": "37c4949454822f12b222b06b8467d4b04d499b65e4953a28285f9dd00e71c52a"
+    },
+    {
+      "id": 64,
+      "name": "兰蒂卢斯的鹰犬",
+      "path": "dungeon/Impossible/RanjerusDogs.dgn",
+      "worldmap": [
+        [
+          13,
+          5155
+        ]
+      ],
+      "tags": {
+        "[dimension dungeon]": "3"
+      },
+      "exempt": "[dimension dungeon]",
+      "uses_fatigue": true,
+      "sha256": "fd904cda0cd4e47fdd6860f05792c7518efe57e91192394c1a6731cc479d629f"
+    },
+    {
+      "id": 80,
+      "name": "根特外围",
+      "path": "dungeon/Act7/OuterGent.dgn",
+      "worldmap": [
+        [
+          12,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "1880aa2aecffa8a1f8eedbeb465a8e31d35a10d04b4666688bccf9004a02ce28"
+    },
+    {
+      "id": 81,
+      "name": "根特东门",
+      "path": "dungeon/Act7/GentEastGate.dgn",
+      "worldmap": [
+        [
+          12,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "3319be3c2a45bb1ab75749c7d64c29ca64cd8003bd96d157f658c760618b143b"
+    },
+    {
+      "id": 82,
+      "name": "根特南门",
+      "path": "dungeon/Act7/GentSouthGate.dgn",
+      "worldmap": [
+        [
+          12,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "afba4d34a14b766e28dea48b4cb591f9ddbd130462c966cccd4a90c22c88c4c7"
+    },
+    {
+      "id": 100,
+      "name": "南部溪谷",
+      "path": "dungeon/SouthernDale/Grimseeker.dgn",
+      "worldmap": [
+        [
+          14,
+          -1
+        ]
+      ],
+      "tags": {
+        "[dungeon type]": "power dungeon",
+        "[powerwar dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "b1afc2475d4cacaa8043d438638f9b9ee89b78fe0525118436de1f2defab3b37"
+    },
+    {
+      "id": 110,
+      "name": "GBL教阿拉德分部",
+      "path": "dungeon/Village/Gbl/Gbl_BranchOfArad.dgn",
+      "worldmap": [
+        [
+          9,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "42768b01d17141a26d2879e6b750976ba2231285ea7f0919dc9ca555c0258de6"
+    },
+    {
+      "id": 111,
+      "name": "GBL教研究所",
+      "path": "dungeon/Village/Gbl/Gbl_Laboratory.dgn",
+      "worldmap": [
+        [
+          9,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "7b480db4a9ae28dfbc0dc77bfae110aba65801d9ddcda2beecc01f4284a41abc"
+    },
+    {
+      "id": 112,
+      "name": "GBL教孵化场",
+      "path": "dungeon/Village/Gbl/Gbl_Hatchery.dgn",
+      "worldmap": [
+        [
+          9,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "5ed0709209c5db500dbfeb0e7714b1307aaa1acb85f536f122cdcefbe22b1472"
+    },
+    {
+      "id": 140,
+      "name": "月光酒馆",
+      "path": "dungeon/Village/MoonLightPub/Aganzo.dgn",
+      "worldmap": [
+        [
+          8,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "2fa392110680ca2ba929dec27fe670187c0b4b11e54dd1e33c4e7305b354ae73"
+    },
+    {
+      "id": 141,
+      "name": "布万加的修炼场",
+      "path": "dungeon/Act5/Bwanga.dgn",
+      "worldmap": [
+        [
+          6,
+          -1
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "948ab0ea0143e6db290f74d62db35b593456c85aa5c5a68fef773f0fbbde51c5"
+    },
+    {
+      "id": 1000,
+      "name": "暗黑雷鸣废墟",
+      "path": "dungeon/Act1/SunderLandDark.dgn",
+      "worldmap": [
+        [
+          2,
+          203
+        ]
+      ],
+      "tags": {},
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "9015c0885a0b73b0774f639ecf7ce460c4d08a747d15d13439d5f8d910a00280"
+    },
+    {
+      "id": 1500,
+      "name": "比尔马克帝国试验场",
+      "path": "dungeon/Ancient/Vilmark.dgn",
+      "worldmap": [
+        [
+          1,
+          428
+        ]
+      ],
+      "tags": {
+        "[ancient dungeon]": "1",
+        "[hell dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "d3e1208d9d8f8cac6bbb20f131d91afeb3e66beb4f3d1e847ac2a59775eefe87"
+    },
+    {
+      "id": 1501,
+      "name": "悲鸣洞穴",
+      "path": "dungeon/Ancient/ScreamingCave.dgn",
+      "worldmap": [
+        [
+          1,
+          4340
+        ]
+      ],
+      "tags": {
+        "[hell dungeon]": "1",
+        "[ancient dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "56fd5342854eda97c9d1efe2dd06e3575e647bf639b19176bf93a4be550c31de"
+    },
+    {
+      "id": 1502,
+      "name": "诺伊佩拉",
+      "path": "dungeon/Ancient/Noirpera.dgn",
+      "worldmap": [
+        [
+          5,
+          4444
+        ]
+      ],
+      "tags": {
+        "[ancient dungeon]": "1",
+        "[hell dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "38a7c9d184eb1f9f83b75eb77d76957634acbf5ab2c927677c6aea5507af9c2f"
+    },
+    {
+      "id": 2000,
+      "name": "Grenselos",
+      "path": "dungeon/WarRoom/Grenselos20-30.dgn",
+      "worldmap": [],
+      "tags": {
+        "[fatigue]": "3",
+        "[fatigue result]": "0"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "5d4e359c3d2790717fea8d8121112d2819550afbf1e73cc93738375b85d5c02f"
+    },
+    {
+      "id": 2001,
+      "name": "Grenselos",
+      "path": "dungeon/WarRoom/Grenselos30-40.dgn",
+      "worldmap": [],
+      "tags": {
+        "[fatigue]": "3",
+        "[fatigue result]": "0"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "7abf14edba523d08654e825f9b45dcde997a78f47cc8598c62665bd2c4ae226e"
+    },
+    {
+      "id": 2002,
+      "name": "Grenselos",
+      "path": "dungeon/WarRoom/Grenselos40-50.dgn",
+      "worldmap": [],
+      "tags": {
+        "[fatigue]": "3",
+        "[fatigue result]": "0"
+      },
+      "exempt": null,
+      "uses_fatigue": true,
+      "sha256": "2632a3a77151304682f893cb08805b4e3a8308b1b1154a68aac7d4152016b950"
+    },
+    {
+      "id": 3000,
+      "name": "王的遗迹",
+      "path": "dungeon/Chaos/MazeOfMillenium20-30.dgn",
+      "worldmap": [],
+      "tags": {
+        "[ancient dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "c9137cea5b2a85c7090558de462e533b561ba78fd53b26665d5f7402725d6cc0"
+    },
+    {
+      "id": 3001,
+      "name": "王的遗迹",
+      "path": "dungeon/Chaos/MazeOfMillenium30-40.dgn",
+      "worldmap": [],
+      "tags": {
+        "[ancient dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "c9137cea5b2a85c7090558de462e533b561ba78fd53b26665d5f7402725d6cc0"
+    },
+    {
+      "id": 3002,
+      "name": "王的遗迹",
+      "path": "dungeon/Chaos/MazeOfMillenium40-50.dgn",
+      "worldmap": [],
+      "tags": {
+        "[ancient dungeon]": "1"
+      },
+      "exempt": "[ancient dungeon]",
+      "uses_fatigue": true,
+      "sha256": "c9137cea5b2a85c7090558de462e533b561ba78fd53b26665d5f7402725d6cc0"
+    },
+    {
+      "id": 10000,
+      "name": "洛兰",
+      "path": "dungeon/Tutorial/Tutorial.dgn",
+      "worldmap": [],
+      "tags": {},
+      "exempt": "tutorialActive",
+      "uses_fatigue": false,
+      "sha256": "0a00e952e3061e326c3a11bb0fa913eb482269566197f338d2766e14bdbf691c"
+    },
+    {
+      "id": 11000,
+      "name": "死亡之塔",
+      "path": "dungeon/Towers/TowerOfDeath.dgn",
+      "worldmap": [
+        [
+          100,
+          -1
+        ]
+      ],
+      "tags": {
+        "[dungeon type]": "tower of death"
+      },
+      "exempt": "tower of death",
+      "uses_fatigue": false,
+      "sha256": "dec4e1d70476a479fd31ee6f559a0dd0ed22a31d242c3fffbba703027728a6cb"
+    },
+    {
+      "id": 11001,
+      "name": "迷妄之塔",
+      "path": "dungeon/Towers/TowerOfIllusion.dgn",
+      "worldmap": [
+        [
+          100,
+          -1
+        ]
+      ],
+      "tags": {
+        "[dungeon type]": "tower of death"
+      },
+      "exempt": "tower of death",
+      "uses_fatigue": false,
+      "sha256": "7bbbff4c7ba6458958d36c191b5047cee5f34574b307debfa5b5463f09ee1397"
+    }
+  ],
+  "unregistered": [
+    "dungeon/act2/amonhigh.dgn",
+    "dungeon/act2/amonlow.dgn",
+    "dungeon/act2/oceanhigh.dgn",
+    "dungeon/act2/oceanlow.dgn",
+    "dungeon/act2/sepahigh.dgn",
+    "dungeon/act2/sepalow.dgn",
+    "dungeon/act5/old_charnakridge.dgn",
+    "dungeon/dungeonsample.dgn",
+    "dungeon/towers/towerofdeath5.dgn",
+    "dungeon/village/grim_low/grim01.dgn",
+    "dungeon/village/grim_low/grim02.dgn",
+    "dungeon/village/grim_low/grim03.dgn",
+    "dungeon/village/grim_low/grim04.dgn",
+    "sample/dungeonsample.dgn"
+  ]
+}

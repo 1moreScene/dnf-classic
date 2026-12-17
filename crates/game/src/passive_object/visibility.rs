@@ -2,6 +2,86 @@
 use crate::numeric::truncate_i32;
 use serde::Serialize;
 
+/// 4AC73C 的活动类型与 441A70 的场景模式来自不同字段。普通场景不设置活动和观察者。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ObjectScene {
+    pub event: Option<i32>,
+    pub mode: Option<i32>,
+    pub observer: bool,
+    pub room: Option<u16>,
+    pub local_seat: Option<u8>,
+    pub pvp: Option<dnf_protocol::pvp::PvpRoomState>,
+}
+impl ObjectScene {
+    /// 42E28E、42E2AD 比较本地角色和完整席表。浏览其他房间不触发入房。
+    pub fn receive_rooms(&mut self, actor: u16, rooms: &[dnf_protocol::pvp::PvpRoomInfo]) -> bool {
+        if actor == u16::MAX {
+            return false;
+        }
+        if let Some(room) = rooms
+            .iter()
+            .find(|r| r.seats.changes.iter().any(|s| s.actor == actor))
+        {
+            let changed = self.room != Some(room.state.room);
+            self.pvp = Some(room.state);
+            self.room = Some(room.state.room);
+            // 普通决斗场使用 10DC0E8、56BDB0 表。保留特殊场景已安装的模式。
+            self.mode.get_or_insert(4);
+            return self.receive_seats(actor, &room.seats) || changed;
+        }
+        if rooms.iter().any(|r| Some(r.state.room) == self.room) {
+            self.leave_room();
+            return true;
+        }
+        false
+    }
+    /// 离房只撤回由普通决斗场快照安装的模式，活动字段单独维护。
+    fn leave_room(&mut self) {
+        if self.pvp.is_some() && self.mode == Some(4) {
+            self.mode = None;
+        }
+        self.room = None;
+        self.local_seat = None;
+        self.observer = false;
+        self.pvp = None;
+    }
+    /// 56BDB0、57AEE0 的席位类型 3 和 4 均写入角色 +2E48。房间的线路模式与 441A70 的模式分开。
+    pub fn receive_seats(&mut self, actor: u16, packet: &dnf_protocol::pvp::PvpSeats) -> bool {
+        if self.room != Some(packet.room) || actor == u16::MAX {
+            return false;
+        }
+        let before = self.observer;
+        let seated = self.local_seat.is_some();
+        for seat in &packet.changes {
+            if seat.actor == actor {
+                self.local_seat = Some(seat.seat);
+                self.observer = matches!(seat.team, 3 | 4);
+            } else if self.local_seat == Some(seat.seat) {
+                self.local_seat = None;
+                self.observer = false;
+            }
+        }
+        if seated && self.local_seat.is_none() && self.pvp.is_some() {
+            self.leave_room();
+            return true;
+        }
+        before != self.observer
+    }
+    /// 440150 和 4401D0 分别检查 +4E8 的赛事和学校类型。
+    pub fn admits(self, doc: &dnf_pvf::passive_object::PassiveObjectDocument) -> bool {
+        (!doc.tournament || self.event == Some(7))
+            && (!doc.school || matches!(self.event, Some(9 | 10)))
+    }
+    /// 4AB795 排除 FFFF，4AB7BA 只取低字节，早于角色相交渐变。
+    pub fn observer_alpha(self, value: Option<i16>) -> Option<u8> {
+        if self.observer && matches!(self.mode, Some(4 | 6 | 7 | 9)) {
+            value.filter(|&v| v != -1).map(|v| v as u8)
+        } else {
+            None
+        }
+    }
+}
+
 /// 4AC6E0 先安装脚本声明。610710 在特定构造返回后写 +7E5，6106B0 创建的通道也置位。
 /// 分派范围由 tests/reference_meet_player.py 执行原 16 位编号分支复核。
 pub fn transparent_on_meet_player(index: u32, declared: Option<bool>) -> bool {

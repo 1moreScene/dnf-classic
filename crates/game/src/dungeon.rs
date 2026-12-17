@@ -1,5 +1,6 @@
 //! 普通地下城的 MAP 登记、迷宫房间与单人进图顺序。地图和生成记录以服务端通知为准。
 pub mod battle;
+pub mod buildings;
 mod entry;
 mod layout;
 pub mod score;
@@ -35,6 +36,8 @@ pub struct RegisteredMap {
 /// map.lst 的编号索引供各副本共用，不按目录前缀推断房间归属。
 pub struct MapCatalog {
     pub maps: BTreeMap<u16, RegisteredMap>,
+    pub(crate) apc_paths:BTreeMap<u32,String>,
+    apc_levels:BTreeMap<i32,u8>,
     monster_tables: std::sync::Arc<dnf_pvf::monster::MonsterTables>,
     reaction_rules: std::sync::Arc<battle::ReactionRules>,
 }
@@ -52,8 +55,22 @@ impl MapCatalog {
             let map = Map::parse(&pvf.read(&path)?).with_context(|| path.clone())?;
             maps.insert(index.try_into()?, RegisteredMap { path, map });
         }
+        // DungeonLoader.ReadApcLevel 只读地图实际引用的模板，不加载角色实例和技能树。
+        let list="aicharacter/aicharacter.lst";
+        let apc_paths=numbered_paths(&pvf.read(list)?)?;
+        let mut apc_levels=BTreeMap::new();
+        for row in maps.values().flat_map(|v|&v.map.dungeon.ai_characters){
+            if let std::collections::btree_map::Entry::Vacant(slot)=apc_levels.entry(row.index)
+                && let Some(name)=apc_paths.get(&(row.index as u32)){
+                let path=resolve(list,name)?;
+                let doc=dnf_pvf::monster::MonsterDocument::parse(&pvf.read(&path)?)?;
+                let level=u8::try_from(doc.field("[minimum info]")?.integer(5)?)?;
+                ensure!(level!=0,"invalid APC level {path}");
+                slot.insert(level);
+            }
+        }
         Ok(Self {
-            maps,
+            maps,apc_paths,apc_levels,
             monster_tables: std::sync::Arc::new(dnf_pvf::monster::MonsterTables::load(pvf)?),
             reaction_rules: std::sync::Arc::new(battle::ReactionRules::load(pvf)?),
         })
@@ -450,11 +467,10 @@ impl DungeonLayout {
             self.info.boss_position.map(i32::from),
         );
         let collision = CNRDMap::load(pvf, &entry.path, &entry.map)?;
+        let mut monster_difficulty = battle::MonsterDifficulty::new(script, self.info.dungeon_difficulty)?;
+        monster_difficulty.dungeon_index = Some(self.info.dungeon_index);
         Ok(Room {
-            monster_difficulty: battle::MonsterDifficulty::new(
-                script,
-                self.info.dungeon_difficulty,
-            )?,
+            monster_difficulty,
             start,
             map_index,
             gates,

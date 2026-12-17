@@ -1,0 +1,501 @@
+{
+ "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+ "version": 50325,
+ "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+ "ranges": {
+  "rapid_input": [
+   "0x78ecf0",
+   "0x78ef8f",
+   "24c06d5fb5847bd3b9f7451616c3d9342653300796a1a8752a7d7c595a077a26"
+  ],
+  "rapid": [
+   "0x798304",
+   "0x798d2d",
+   "8fe625410cb1bd4740f0c81af9a6965d6a33fa00c932f3552c8a28e362806e70"
+  ],
+  "rapid_hit": [
+   "0x785f13",
+   "0x785f95",
+   "6dcf1bf53b8ba909c776864363a34255182d6bbe01eec979e57609740277f08d"
+  ],
+  "rapid_exit": [
+   "0x7937fa",
+   "0x7938a2",
+   "5464be6edf2dfad8e6718ddbf47150db1831504c733579d248890db3660fbb5d"
+  ],
+  "ashen_input": [
+   "0x78df17",
+   "0x78e064",
+   "a9251d5cd7741dd0cf2a25cebaee965ad0bbed01eca71eff8e88c04a2e94a33b"
+  ],
+  "ashen": [
+   "0x795ee0",
+   "0x796170",
+   "51c6210766a11a22d039089112bc9a37175469f117e59c28bc7b45d85b5c932b"
+  ],
+  "ashen_height": [
+   "0x780d40",
+   "0x780ea8",
+   "fb53cb1e42df8a03ab0bf8330275550f0b8816e39c98ef2aae4504c1c74d7c0b"
+  ],
+  "ashen_fall": [
+   "0x78aa0a",
+   "0x78ab89",
+   "25ed276cf4c35136a29bf7ecb9f5de82c9ad36e23b5c16f2680e0856fcc2d875"
+  ],
+  "ashen_object": [
+   "0x639c50",
+   "0x639e13",
+   "32493d4f1e952a8495eb035dfcd08e0bee8b9eab11726cfa9a8f891e018e267b"
+  ],
+  "timer": [
+   "0xb2fa40",
+   "0xb2fb15",
+   "7aff5ec86362e414e8c637661b950853d4a88cc71c16399a9051a85d11afd84d"
+  ],
+  "guard_input": [
+   "0x78c26a",
+   "0x78c38d",
+   "20cd833b1a0a84c42c1c04ba15e1497e01e35ed8a28bc4b8df64673436ab183b"
+  ],
+  "guard": [
+   "0x793ef9",
+   "0x79447e",
+   "5ee810da9784cba5fec5e9fc7e1e04d2ae1fa48775f3849c12034d5d41cd451d"
+  ],
+  "guard_pre": [
+   "0x784d5d",
+   "0x785132",
+   "678d183d8a262b6808b70de9ed54a44597efdc3eddd337a1404ae32ee49de392"
+  ],
+  "guard_response": [
+   "0x77d030",
+   "0x77d110",
+   "60fea103368d1ee34caa41a92c83451878fd16ca33ea789e6d261b51e7843b3a"
+  ],
+  "guard_recoil": [
+   "0x787aad",
+   "0x787ea9",
+   "078420c3053b0aa4d674bda74704b25ed8183fdeff4683907393b0708ab5caa3"
+  ],
+  "guard_wave": [
+   "0x5fd450",
+   "0x5fd5c0",
+   "ea1921ceb38bbf352c771d79c4235234d0c9fbd13643bd6f629cf2e428bd7f93"
+  ],
+  "dual_hit": [
+   "0x78584e",
+   "0x785919",
+   "8b4988b5870aecbd6255fb5153359be9547a79485adf26c4299c4182acb7306c"
+  ],
+  "dual_create": [
+   "0x780fc0",
+   "0x781346",
+   "ca10afeb878cc89eff4a095c72626616c8ec5a764859279be00ca8e2d4ad8f0d"
+  ],
+  "dual_send": [
+   "0x4f8e50",
+   "0x4f8eba",
+   "fc8903241890ceb8a44e3af773d043e596c4fbedd5488e534164903ed50e5cca"
+  ],
+  "dual_receive": [
+   "0x945cfc",
+   "0x945da6",
+   "6d61fe12df0c1a870b5230b477f900dcb10ce12d92623acc33dee6038dd69e06"
+  ],
+  "dual_input": [
+   "0x63e080",
+   "0x63e534",
+   "200813d5fbe22386c6fcd443d44d0d3a498f6cd1cb0dc51952291a7f6f215581"
+  ],
+  "dual_active": [
+   "0x63dee0",
+   "0x63e07a",
+   "b1442af186df746d001a8dc14d1604414d565a28e9d3709f811ad0190ba2b355"
+  ],
+  "dual_resolve": [
+   "0x63d8d0",
+   "0x63dcab",
+   "c470b6b8dfc33f8690c5d844079a964d1919ef35aee219d64fcc059219bcf19a"
+  ],
+  "dual_release": [
+   "0x786e9a",
+   "0x786ed3",
+   "21e74062e2840b7f06a18c2692dec07cc2f194a30b1acf48f8fdec14c2217af0"
+  ],
+  "stuck": [
+   "0x4faf50",
+   "0x4fb384",
+   "1f00ddf921f42a72947f514853f9049329106ceddd9b40c7d50ee6fc034c7d2a"
+  ],
+  "input": [
+   "0x782170",
+   "0x782840",
+   "11279807e76e6493cbc15d1210948ac93c6d278be56f06fea7482d675aa6dccb"
+  ],
+  "combo_action": [
+   "0x78142c",
+   "0x781520",
+   "ec486175adce0db7c438cc45d6a3ae1c11b91d6217c3c428f013d25e65d6fe4f"
+  ],
+  "combo_motion": [
+   "0x7818d6",
+   "0x781a00",
+   "b3ee16d1113effdc1da9b5d645f3acd281fe876843a10ea7acd34f632a4b4bbc"
+  ],
+  "combo_upper_input": [
+   "0x78fd32",
+   "0x78ff64",
+   "99e1171c1989908793838744dedbdeeabac73f40a3ff02cc37aee9bea772ad92"
+  ],
+  "combo_layers": [
+   "0x79d2ba",
+   "0x79d6e6",
+   "e07abcec7426b7c2f788f027c52082c3ae64e09611f32195b63a7e5a52f86ed9"
+  ],
+  "armor": [
+   "0x787a44",
+   "0x787b30",
+   "29894bf990d9aa898d2444bb067040b5f3de8e5e2235c5614759df36c29e1e4a"
+  ],
+  "exit": [
+   "0x792d20",
+   "0x7931d0",
+   "f777d81232aac23ee3f5bf7892925bd582cc8ce5a96e5faa0ced475194eb7d67"
+  ],
+  "common": [
+   "0x79c78a",
+   "0x79c7f0",
+   "e9256093b9c77acb504df369b090761d9860dc1d91d8be711dc83f15caac1518"
+  ],
+  "upper": [
+   "0x79addc",
+   "0x79afbc",
+   "f45b4cffa21df2b0a9c8c8863a53f7e754bc35c2a5e048fd7b044bb301afe6fb"
+  ],
+  "upper_fx": [
+   "0x790063",
+   "0x7900eb",
+   "c191d44d354ad4dc5c53fa71f30a8354295804cfe27344ed9c1f0ae326f540bc"
+  ],
+  "triple_draw_input": [
+   "0x78c5fe",
+   "0x78c982",
+   "568223fd3b9f82235b865f80d3fdead4e9d678250345662eb88b7e0438a1b9a5"
+  ],
+  "triple_draw": [
+   "0x794f4f",
+   "0x795a65",
+   "9b271d2076a54b1f5b62e0b28ba9f1643a298eb8f3b6661b1055d9330fc4877f"
+  ],
+  "draw_layers": [
+   "0x7883fc",
+   "0x78860b",
+   "7d6b028ebbdcb529b02c1a24110dd7913e1e8b1f317e56822b8435583f6026d7"
+  ],
+  "jump_dash_input": [
+   "0x78e064",
+   "0x78e225",
+   "97a521f702cca6d6a5734d958d55ebe8fdb768214cc92252baefcfe6a764c0d3"
+  ],
+  "jump": [
+   "0x79c7f0",
+   "0x79cff9",
+   "2fbd37f4bca8a1777d542868929fdcba5505a529c7b8a4ab931e2f432d79885e"
+  ],
+  "dash": [
+   "0x79aa8c",
+   "0x79addc",
+   "f01658824d9be9836d50165d198bd422ca4457ad68899cd8ed3bbd576ba75536"
+  ],
+  "dash_bonus": [
+   "0x5eccb0",
+   "0x5ecd1e",
+   "f0d8ae920e7365caa81a12a371bc06e2fbe3dfb82ed2c2d60eacddb563d5972a"
+  ],
+  "crash_input": [
+   "0x78f9ca",
+   "0x78fcb9",
+   "08dc50882a7f759eb4eff012793487d0fd8c1f7730ad522a05e62e4f3c0e7e2d"
+  ],
+  "crash": [
+   "0x799ecd",
+   "0x79a607",
+   "6c8b5e380ce64fc99430d2433e32b8651d6de43e307d6d6aa7e607eb8ff5f9e3"
+  ],
+  "interpolate": [
+   "0x43f720",
+   "0x43f749",
+   "4fb8a9b3673798e0073489442f0b38cf64f0c9209ccfbe0dfd2b652364cef12c"
+  ],
+  "crash_dash_jump_fx": [
+   "0x78b202",
+   "0x78b6f4",
+   "7cf0667767e71f4d03a1c57973b15721e51e72a62990e790e045138de48a34ec"
+  ],
+  "crash_object": [
+   "0x63d6b0",
+   "0x63d850",
+   "ce444af82ae033d96fc7c5b39ef0bfffa34434e2d5eb4abf83d70edece85f727"
+  ],
+  "blunt_hit": [
+   "0x7855bf",
+   "0x78563c",
+   "0e7929b7c250f4a79383c0c216168256338ec132adab8a74eac4a1f4ffeab2b3"
+  ],
+  "blunt_condition": [
+   "0x77d4a0",
+   "0x77d503",
+   "ee9c0f72a9d6555712b1e0ed7d65202b51fcd0228c0acb6ddd054565a402b0ca"
+  ],
+  "blunt_phase": [
+   "0x4ca6bb",
+   "0x4ca779",
+   "89ab317c7ad877414768bcdda0c58b2616d6b48aabfbc5a992f53bbb3ff5d0ee"
+  ],
+  "blunt_poll": [
+   "0x781c40",
+   "0x781d62",
+   "a86d2df23887eec0539918a6158f93f68189796eb5703bc484efb3478a2b0e1d"
+  ],
+  "blunt_object": [
+   "0x602fe2",
+   "0x60337c",
+   "61f319c0b31746ef9e6750102aaf9c0b9a28df2f7f9347ab4aa7d18437e8ea47"
+  ],
+  "blunt_damage": [
+   "0x5ec9d0",
+   "0x5eca60",
+   "d6d78180b20a476cece4d0cdc35f105c7e4bcaab95599969149e64079a940f37"
+  ],
+  "exclude": [
+   "0x4fec00",
+   "0x4fec84",
+   "b99d2aa615542de253f5d8a8e313d1bf92ed6fc11c5e52e3e95d7a7a0cee0d92"
+  ],
+  "relative": [
+   "0x4fa8f0",
+   "0x4faa3e",
+   "596791d792f9a0e76961684170d699e64910737ac902b123236e321ad40d9d92"
+  ],
+  "create": [
+   "0x4fa3a0",
+   "0x4fa60c",
+   "6d3147356e6e22af70e1475a09ee36045dfa3388fe08a36a9366de58ab5a81de"
+  ],
+  "receive": [
+   "0x944cee",
+   "0x94500b",
+   "4fb86e11fff1cc6d1532d631e548c8e7a73c2ba03a8c70f642a2e611f498404f"
+  ],
+  "hit": [
+   "0x944433",
+   "0x944800",
+   "ff1713e412fd18c9f4402e84fb686c68ca9a462ad973f492a0e78bc8bea03bfb"
+  ],
+  "remove": [
+   "0x9459a1",
+   "0x945a40",
+   "dfe9cf710b9265687066611bfda12792c3b7c088bbf867b149a233154797403a"
+  ]
+ },
+ "virtual": {
+  "0x2a0": "0x4fc5b0",
+  "0x2cc": "0x4fa8f0",
+  "0x644": "0x4dcbd0",
+  "0x670": "0x4de8e0",
+  "0x6a0": "0x4f26a0",
+  "0x78c": "0x4d12b0"
+ },
+ "states": {
+  "8": "0x793e4c",
+  "19": "0x793ef9",
+  "22": "0x794f4f",
+  "23": "0x795428",
+  "25": "0x795ee0",
+  "29": "0x79aa8c",
+  "30": "0x79addc",
+  "37": "0x799ecd",
+  "39": "0x798304"
+ },
+ "combo": {
+  "0xde9fc8": [
+   28,
+   29,
+   30,
+   -1,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   36,
+   37,
+   38,
+   39,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   40,
+   41,
+   42,
+   -1
+  ],
+  "0xdea028": [
+   27,
+   28,
+   29,
+   -1,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   35,
+   36,
+   37,
+   38,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   39,
+   40,
+   41,
+   -1
+  ],
+  "0xdea088": [
+   4,
+   5,
+   -1,
+   -1,
+   3,
+   4,
+   4,
+   -1,
+   4,
+   5,
+   5,
+   -1,
+   5,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   3,
+   3,
+   -1,
+   -1
+  ]
+ },
+ "lengths": [
+  2,
+  3,
+  3,
+  1,
+  0,
+  2
+ ],
+ "skills": {
+  "1": [
+   "skill/swordman/guard.skl",
+   "c55e6a35293044f92ecfc359850c4b5cea353f4c89ab8b3c2e279308475d7c16"
+  ],
+  "4": [
+   "skill/swordman/lightswordmastery.skl",
+   "310de4c21c48443d17f94847dd848697d4b39ae271eb8e347cab159d54c05e6a"
+  ],
+  "8": [
+   "skill/swordman/tripleslash.skl",
+   "f5dbe46dd98cbfa59b0e4fb75e45406790d0a034de409ff8ec77e27079172c90"
+  ],
+  "9": [
+   "skill/swordman/momentaryslash.skl",
+   "804cafb4d1f4fa10fc371e7a3cb795866f9a45c76ab8876ffb1170b03daa46f0"
+  ],
+  "11": [
+   "skill/swordman/dashattackmultihit.skl",
+   "70ffc34f4c30cb13cefae97594978dce8b1bfe27c20ef0428dae93ebef90c55a"
+  ],
+  "12": [
+   "skill/swordman/shortswordmastery.skl",
+   "516af35566f95f03b3d37f5ab25f2de6849a99db0b02116ba785355a231d8026"
+  ],
+  "13": [
+   "skill/swordman/blademastery.skl",
+   "a600a49dc94b0cfb3b4b792b6d2282238d34a61b9fb649e444590aec0be7e2ac"
+  ],
+  "14": [
+   "skill/swordman/heavyswordmastery.skl",
+   "d29beb0f6c3cbb042c6ca1e7de0abfae763b2b1c2cf940a653d598340423e5e5"
+  ],
+  "15": [
+   "skill/swordman/bluntmastery.skl",
+   "b8538de97d444d0f6d78b2de9b1f3c4e82f9241f3dace280467a94f240180c51"
+  ],
+  "16": [
+   "skill/swordman/ashenfork.skl",
+   "d3523011f8299bb90586f34f0aa6a527af305bb8054d018a89902f4bd38c481c"
+  ],
+  "17": [
+   "skill/swordman/jumpattackmulti.skl",
+   "3aca99a6803677a6d593ed84be1cf9d82a02bc376fdb5736433cdea34dbd8681"
+  ],
+  "27": [
+   "skill/swordman/weaponmasteryup.skl",
+   "127af03ffa95a143ff5dcf2c111abbaed16e7ac70c776643f95ea325ec45f5b7"
+  ],
+  "46": [
+   "skill/swordman/upperslash.skl",
+   "b747a3a44e258769d68ae288dd30594bfd150d10172fef2b6efe221904dbf3a1"
+  ],
+  "67": [
+   "skill/swordman/weaponcombo.skl",
+   "37517682f97a87f2a2929143cba8f12bd047739faeb2c008b427cbc70b04d34e"
+  ],
+  "68": [
+   "skill/swordman/chargecrash.skl",
+   "5407a58fdc2399dcfadaebb232377b3aca518d188b29f68a1050f8683b74298b"
+  ],
+  "72": [
+   "skill/swordman/rapidmoveslash.skl",
+   "2f955d39f295347536cd875133cb6f0ab9406a00bd99455fd30a560fde5087ab"
+  ]
+ },
+ "objects": {
+  "20016": [
+   "passiveobject/character/swordman/ashenforksub.obj",
+   "e595f7029dbb25c4699fc2d8f11ac6147e33ed46ffa2390501addfdb896c163f"
+  ],
+  "20020": [
+   "passiveobject/character/swordman/dashattackmultihitsub.obj",
+   "8d729b7905e44ada43da8eb65d7cf9e0290836f2bfc27213eb5b80244ad53ef9"
+  ],
+  "20029": [
+   "passiveobject/character/swordman/dualswordhit.obj",
+   "149e47f38ecd4fdeb22b864574f8be3e8283076319aad46e99c89f6df778e12a"
+  ],
+  "20030": [
+   "passiveobject/character/swordman/chargecrashsub.obj",
+   "df2331dd4c54088f24e2fa82195f967afca783588c17ce17da0afa08863459f6"
+  ],
+  "20039": [
+   "passiveobject/character/swordman/guardwave.obj",
+   "1167f9766668683cf0f62b9383135a805262f1b28f14cd5ada69fdb786847476"
+  ],
+  "20059": [
+   "passiveobject/character/swordman/bluntmasterysub.obj",
+   "07de95e5a58a62b47fe180589b05f55487217e2b9a84fea3ce567975405ad477"
+  ]
+ }
+}

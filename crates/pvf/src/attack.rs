@@ -66,12 +66,14 @@ impl AttackDocument {
         let mut r = AttackReader {
             input: Reader::new(raw)?,
             strict,
+            text: String::new(),
         };
         let mut declarations = Vec::new();
+        let mut hit_wav = String::new();
         while r.input.more() {
             if !strict && r.input.peek().is_some_and(|v| v.kind != TokenKind::Tag) {
-                r.input.at += 1;
-                continue;
+                // 89AE06 清除成功标志，找到下一标签也不恢复，8A2C2C 因此结束安装。
+                break;
             }
             let line = r.input.peek().expect("more checked").line;
             let original_tag = r.input.exact_tag()?;
@@ -117,17 +119,18 @@ impl AttackDocument {
                 | "[elemental property]"
                 | "[damage reaction]"
                 | "[attack direction]"
-                | "[hit direction]"
-                | "[hit wav]" => AttackValue::Text(r.input.string()?),
+                | "[hit direction]" => AttackValue::Text(r.string()?),
+                "[hit wav]" => {
+                    // 8A2879 直接传入攻击资料 +158，不与枚举共用临时字符串。
+                    if let Some(value) = r.read_string()? {
+                        hit_wav = value;
+                    }
+                    AttackValue::Text(hit_wav.clone())
+                }
                 "[weakness]" => AttackValue::Weakness([r.float()?, r.float()?]),
                 "[hit info]" => {
-                    let attack = r.input.string()?;
-                    // 8A2930 与 8A29D4 复用同一字符串。89AD92 在失败时不改写它。
-                    let blood = if !strict && r.input.peek().is_none() {
-                        attack.clone()
-                    } else {
-                        r.input.string()?
-                    };
+                    let attack = r.string()?;
+                    let blood = r.string()?;
                     AttackValue::HitInfo(HitInfo {
                         attack,
                         blood,
@@ -136,17 +139,7 @@ impl AttackDocument {
                     })
                 }
                 "[active status]" => {
-                    let status = r.input.string()?;
-                    // SpecialForce 的两份 ATK 以单独的 [none] 结束，不补写脚本没有的数值。
-                    if status == "[none]" && r.input.peek().is_none_or(|v| v.kind == TokenKind::Tag)
-                    {
-                        declarations.push(AttackDeclaration {
-                            tag,
-                            line,
-                            value: AttackValue::Text(status),
-                        });
-                        continue;
-                    }
+                    let status = r.string()?;
                     let probability = r.float()?;
                     let level = r.integer()?;
                     let duration = if status == "[weakness]" {
@@ -198,9 +191,30 @@ impl AttackDocument {
 struct AttackReader {
     input: Reader,
     strict: bool,
+    text: String,
 }
 
 impl AttackReader {
+    /// 89ACE0 取走一个词元，类型不匹配或到达文件末尾时不写目的字符串。
+    fn read_string(&mut self) -> Result<Option<String>> {
+        if self.strict
+            || self
+                .input
+                .peek()
+                .is_some_and(|t| t.kind == TokenKind::Quoted)
+        {
+            return self.input.string().map(Some);
+        }
+        self.input.at += usize::from(self.input.more());
+        Ok(None)
+    }
+    /// 8A1A32 初始化的临时字符串由所有文本枚举及 hit info 两项共用。
+    fn string(&mut self) -> Result<String> {
+        if let Some(value) = self.read_string()? {
+            self.text = value;
+        }
+        Ok(self.text.clone())
+    }
     /// 9301A0 已取走不匹配的单元，下一次扫描不能再次把它作为根标签。
     fn missing_number(&mut self) -> bool {
         if self.strict || self.input.peek().is_some_and(|t| t.kind == TokenKind::Atom) {

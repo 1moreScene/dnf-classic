@@ -3,6 +3,8 @@ use crate::Reader;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
+mod monster_ai;
+pub use monster_ai::{MonsterAICondition, MONSTER_AI_CONDITION};
 mod combat;
 pub use combat::*;
 mod summon;
@@ -12,6 +14,38 @@ pub use object_action::*;
 
 pub const SET_STATE: u16 = 5;
 pub const USE_SKILL: u16 = 0x19;
+pub const USE_ITEM: u16 = 0x18;
+
+/// 4C6BB0 和 945A97 共用对象身份、物品编号与发送时钟。没有格号和客户端提供的效果数值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UseItemPacket {
+    pub identity: [u16; 2],
+    pub item: u32,
+    pub time: u32,
+}
+
+impl UseItemPacket {
+    /// 类型二的 18h 先写两个短整数，再写两个双字。
+    pub fn message(self) -> crate::nudp::PeerMessage {
+        let mut body = Vec::with_capacity(12);
+        for v in self.identity { body.extend_from_slice(&v.to_le_bytes()); }
+        body.extend_from_slice(&self.item.to_le_bytes());
+        body.extend_from_slice(&self.time.to_le_bytes());
+        crate::nudp::PeerMessage { kind: 2, opcode: USE_ITEM, body }
+    }
+
+    /// 945AAD…945ACE 按 +54、+54、+5C、+5C 的顺序读取完整正文。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let packet = Self {
+            identity: [r.u16()?, r.u16()?],
+            item: r.u32()?,
+            time: r.u32()?,
+        };
+        r.finish()?;
+        Ok(packet)
+    }
+}
 pub const HIT: u16 = 0x13;
 pub const CREATE_PASSIVE_OBJECT: u16 = 0x15;
 mod equipment;
@@ -21,7 +55,7 @@ pub use passive::{ParticleMovement, PassiveObjectPacket, StraightParticle};
 mod master;
 pub(crate) use master::Assignments;
 mod object;
-pub use object::{DESTROY_OBJECT, ObjectMessage, SET_MASTER, passive_network};
+pub use object::{DESTROY_OBJECT, MAP_OBJECT_NETWORK, ObjectMessage, SET_MASTER, passive_network};
 pub const SET_HP: u16 = 0x0c;
 pub const SET_MP: u16 = 0x0d;
 pub const SET_LEVEL: u16 = 0x0f;

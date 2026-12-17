@@ -1,0 +1,394 @@
+//! 4C0150 的 ATK 异常及 6BE920 指定目标的即时攻击。复用 13 的六次回调和 14 的控制端结算。
+use super::*;
+use crate::character::{
+    active_status::{ActiveStatus, ActiveStatusSource, StatusAttack},
+    runtime::CharacterRuntime,
+};
+use dnf_protocol::peer::{ActiveStatusPacket, StatusObjectPacket, passive_network};
+
+impl Monster {
+    /// 0E 的怪物来源也使用当前实例的等级和智力。
+    pub fn status_source(&self) -> ActiveStatusSource {
+        let stats = self.attack_values();
+        ActiveStatusSource {
+            control: Default::default(),
+            identity: Some(self.identity()),
+            parent: None,
+            user: false,
+            level: stats.level.into(),
+            intelligence: stats.intelligence as i32,
+        }
+    }
+    /// 4C0150 按三槽顺序请求。独立对象和发射角色保留各自身份。
+    pub(super) fn attack_statuses(
+        &mut self,
+        r: &mut CharacterRuntime,
+        attack: &AttackInfo,
+        attacker: [u16; 2],
+        monster_source: Option<ActiveStatusSource>,
+        now: i32,
+    ) -> Result<()> {
+        let thaw = self
+            .statuses
+            .as_ref()
+            .is_some_and(|s| s.has(ActiveStatus::Freeze))
+            && attack
+                .elemental_properties
+                .contains(&dnf_pvf::attack::elemental_property("[fire element]"));
+        let wake = self
+            .statuses
+            .as_ref()
+            .is_some_and(|s| s.get(ActiveStatus::Sleep).elapsed(None) > 200);
+        if !thaw
+            && !wake
+            && !attack
+                .active_status
+                .iter()
+                .any(|s| s.status != 18 && s.level > 0)
+        {
+            return Ok(());
+        }
+        self.install_hit_statuses(r, &attack.active_status, attacker, monster_source, now,
+            Some(attack.human_active_status_rate), wake, thaw)
+    }
+
+    /// 4C0150 的 ATK 槽和 ACT 明确发给命中对象的请求共用抗性、等级校正和 0E。
+    /// 后者没有第二次攻击，不再唤醒、解冻或套用 ATK 的人型倍率。
+    pub(super) fn install_hit_statuses(
+        &mut self,
+        r: &mut CharacterRuntime,
+        slots: &[crate::attack::AttackActiveStatus],
+        attacker: [u16; 2],
+        monster_source: Option<ActiveStatusSource>,
+        now: i32,
+        human_rate: Option<f32>,
+        wake: bool,
+        thaw: bool,
+    ) -> Result<()> {
+        let source = if let Some(mob) = monster_source {
+            mob
+        } else {
+            let mut source = ActiveStatusSource::character(r)?;
+            if source.identity != Some(attacker) {
+                source.parent = source.identity;
+                source.identity = Some(attacker);
+            }
+            source
+        };
+        let target = self.identity();
+        let intelligence = self.attack_values().intelligence as i32;
+        let human = human_rate.filter(|_| r.resources.statuses.uses_human_rate() && self.human_armor());
+        let mut resistances = self.data.resistances;
+        if !self.aura_changes.is_empty() || !self.changes.is_empty() {
+            for slot in slots {
+                if let Ok(kind) = ActiveStatus::from_id(slot.status) {
+                    resistances[kind as usize] = self.resistance(kind);
+                }
+            }
+        }
+        let states = self
+            .statuses
+            .get_or_insert_with(|| Box::new(r.resources.statuses.empty_like()));
+        let mut install =
+            |kind: ActiveStatus, slot: &crate::attack::AttackActiveStatus| -> Result<()> {
+                if states.set_monster(kind, slot, source, now)? {
+                    states.outgoing.push(ActiveStatusPacket {
+                        target,
+                        status: kind as u8,
+                        level: slot.level as u16,
+                        duration: slot.duration as u16,
+                        source: source.identity,
+                        parent: source.parent,
+                        parameters: slot.parameters.iter().map(|&v| v as i16).collect(),
+                    });
+                }
+                Ok(())
+            };
+        let table = &r.resources.statuses.table;
+        if wake {
+            install(ActiveStatus::Sleep, &Default::default())?;
+        }
+        if thaw {
+            install(ActiveStatus::Freeze, &Default::default())?;
+        }
+        for slot in slots {
+            if slot.status == 18 || slot.level <= 0 {
+                continue;
+            }
+            let kind = ActiveStatus::from_id(slot.status)?;
+            // 4C02C6..4C0372 在概率判定前仅缩放本次命中的参数副本。
+            let human_slot;
+            let slot = if let Some(rate) = human {
+                human_slot = kind.human_attack(slot, rate);
+                &human_slot
+            } else {
+                slot
+            };
+            let delta = slot
+                .level
+                .saturating_sub(i32::from(self.info.monster_level));
+            let chance = kind.probability_for(
+                table,
+                slot.probability,
+                delta,
+                intelligence,
+                resistances[kind as usize],
+            );
+            if chance * 100. <= f64::from(r.damage.random_value() % 10000) {
+                continue;
+            }
+            let mut adjusted = slot.clone();
+            source.adjust_request(kind, &mut adjusted);
+            let delta = r.resources.statuses.level_delta(adjusted.level, source, self.info.monster_level);
+            kind.adjust(table, delta, &mut adjusted);
+            install(kind, &adjusted)?;
+        }
+        Ok(())
+    }
+    /// 原 46D432 用当前高度的一半构造接触点，投影与异常状态共用主体高度。
+    pub fn hit_height(&self) -> i32 {
+        self.animation
+            .current_frame()
+            .and_then(|frame| frame.damage_boxes.iter().map(|b| b[2] + b[5]).max())
+            .unwrap_or_default()
+    }
+    /// 远端扩散必须匹配当前控制对象仍在生效的灼伤参数与范围。
+    pub fn permits_burn(&self, p: &StatusObjectPacket) -> bool {
+        self.identity() != p.target
+            && self.hp > 0
+            && self.statuses.as_ref().is_some_and(|s| {
+                s.get(ActiveStatus::Burn).instances.iter().any(|v| {
+                    v.parameters[1] == p.parameter
+                        && (p.target[0] != 0x111 || self.team() != 0 || v.parameters[2] == 0)
+                })
+            })
+            && StatusAttack::in_burn_range(
+                self.position(),
+                [p.contact[0].into(), p.contact[1].into(), 0],
+            )
+    }
+    /// 灼伤扩散排除自身、指定队伍与抵抗达到一百的对象。
+    pub fn burn_target(&self, origin: [u16; 2], pos: [i32; 3], team: u16, filter: bool) -> bool {
+        self.identity() != origin
+            && self.hp > 0
+            && self.active()
+            && !self.acknowledged
+            && (!filter || self.team() != team)
+            && self.resistance(ActiveStatus::Burn) < 100
+            && StatusAttack::in_burn_range(pos, self.position())
+    }
+    /// 6BE920 将目标和六分量写入 18 字节的即时对象附加数据。
+    pub fn immediate_packet(
+        &self,
+        index: u16,
+        parameter: i32,
+        owner: Option<[u16; 2]>,
+    ) -> StatusObjectPacket {
+        let [x, y, z] = self.position();
+        StatusObjectPacket {
+            index,
+            parameter,
+            owner,
+            identity: [0; 2],
+            target: self.identity(),
+            position: [0; 3],
+            contact: [
+                x as i16,
+                y as i16,
+                (z + self.hit_height() / 2) as i16,
+                0,
+                0,
+                0,
+            ],
+        }
+    }
+}
+impl Battle {
+    /// 5274A0 的即时对象没有父对象；按当前控制席位、灼伤实例、队伍和接触坐标核对。
+    pub fn permits_apc_burn(&self, sender: u16, p: &StatusObjectPacket) -> bool {
+        if p.index != StatusAttack::BURN
+            || p.owner.is_some()
+            || self.roster.local == sender
+            || !self.roster.members.contains(&Some(sender))
+        {
+            return false;
+        }
+        let target_team = if let Some(a) = self.apcs.iter().find(|a| a.identity() == p.target) {
+            if a.acknowledged
+                || a.player.runtime.hp.dead
+                || !a.player.runtime.hit_enabled
+                || a.player
+                    .runtime
+                    .attributes
+                    .integer("[burn resistance]")
+                    .is_ok_and(|v| v >= 100)
+            {
+                return false;
+            }
+            a.team
+        } else if let Some(m) = self.monsters.iter().find(|m| m.identity() == p.target) {
+            m.team()
+        } else if p.target[0] == 0x111 && self.roster.members.contains(&Some(p.target[1])) {
+            0
+        } else {
+            return false;
+        };
+        self.apcs.iter().any(|a| {
+            let r = &a.player.runtime;
+            a.master == Some(sender)
+                && !a.acknowledged
+                && !r.hp.dead
+                && a.identity() != p.target
+                && StatusAttack::in_burn_range(
+                    r.position(),
+                    [p.contact[0].into(), p.contact[1].into(), 0],
+                )
+                && r.resources
+                    .statuses
+                    .get(ActiveStatus::Burn)
+                    .instances
+                    .iter()
+                    .any(|s| {
+                        s.parameters[1] == p.parameter
+                            && (s.parameters[2] == 0 || a.team != target_team)
+                    })
+        })
+    }
+
+    /// 944ABA 先查实际投掷物及所属怪物。控制席位相同的敌人不能染成本人的颜色。
+    pub fn damage_owner(&self, attacker: [u16; 2], player: &PlayerCharacter) -> bool {
+        let local = player.runtime.network_identity;
+        if Some(attacker) == local {
+            return true;
+        }
+        if attacker[0] == 0x111 {
+            return false;
+        }
+        if player
+            .objects
+            .instances
+            .iter()
+            .any(|o| o.local_identity() == attacker)
+        {
+            return true;
+        }
+        let source = self.monsters.iter().find(|m| {
+            m.identity() == attacker
+                || m.objects
+                    .instances
+                    .iter()
+                    .any(|o| o.peer_id == Some(attacker))
+        });
+        source.is_some_and(|m| {
+            self.attack_owner(m.identity())
+                .is_some_and(|id| Some([0x111, id]) == local)
+        })
+    }
+    /// 4FA3A0、6BE9D0 每次只执行一次命中。缓存模板，仅分配协议编号和本次攻击参数。
+    /// 目标控制者代发状态攻击时，另传本机角色，按实际创建者判断个人连击。
+    pub fn immediate_hit(
+        &mut self,
+        pvf: &Archive,
+        player: &mut PlayerCharacter,
+        mut p: StatusObjectPacket,
+        received: Option<HitPacket>,
+        viewer: Option<&PlayerCharacter>,
+    ) -> Result<Option<(StatusObjectPacket, HitPacket)>> {
+        // 6BE8A9 → 4AA6D0。异常由目标控制端发送，归属仍沿创建者查询，不能取发送席。
+        let local = viewer.unwrap_or(player);
+        let now = local.runtime.resources.now_ms;
+        let own = local.runtime.network_identity == Some([0x111, self.roster.local])
+            && p.owner.is_some_and(|id| self.damage_owner(id, local));
+        let Some(m) = self
+            .monsters
+            .iter_mut()
+            .find(|m| m.identity() == p.target && m.active() && !m.acknowledged)
+        else {
+            return Ok(None);
+        };
+        // 只有已触发的装备追加段可以在主击致死后继续显示。其它即时攻击仍须命中活体。
+        if m.hp <= 0 && p.index != StatusAttack::ABSOLUTE {
+            return Ok(None);
+        }
+        ensure!(
+            (StatusAttack::THORN.contains(&p.index)
+                || matches!(
+                    p.index,
+                    StatusAttack::ABSOLUTE
+                        | StatusAttack::LIGHTNING
+                        | StatusAttack::STONE
+                        | StatusAttack::BURN
+                ))
+                && p.parameter >= 0,
+            "invalid immediate attack"
+        );
+        if let std::collections::btree_map::Entry::Vacant(e) = self.immediate_attacks.entry(p.index)
+        {
+            let def = crate::passive_object::ObjectDefinition::load(pvf, p.index.into())?;
+            e.insert(def.attack.context("missing immediate ATK")?);
+        }
+        let mut attack = self.immediate_attacks[&p.index].clone();
+        attack.damage = p.parameter as f32;
+        if received.is_none() {
+            let seat = self
+                .roster
+                .members
+                .iter()
+                .position(|id| *id == Some(self.roster.local))
+                .context("missing attack seat")?;
+            p.identity = [passive_network(seat as u8), player.objects.allocate_id()?];
+        }
+        let [x, y, z, w, d, h] = p.contact.map(f32::from);
+        let bounds = CollisionBox {
+            origin: [x, y, z],
+            size: [w, d, h],
+        };
+        let direction = HitDirectionContext {
+            hit_direction: attack.hit_direction,
+            attacker_flags: 0,
+            attacker_x: p.position[0].into(),
+            target_x: m.position()[0],
+            attacker_facing: facing(true),
+            attacker_horizontal_motion: 0,
+        }.direction();
+        let packet = if let Some(packet) = received {
+            if packet.attacker != p.identity
+                || packet.target != p.target
+                || (packet.contact_x_bits, packet.contact_remaining) != quantize_hit_contact(bounds)
+            {
+                return Ok(None);
+            }
+            packet
+        } else if m.hp == 0 {
+            // 已经命中的致死攻击没有第二次闪避判定，仍用 13 的种子计算完整显示值。
+            hit::contact_packet(player, p.identity, p.target, bounds, false)
+        } else {
+            // 6BEA9D..6BEAA7 的两个开关均为一。远端已经在 13 中给出抽取结果。
+            let r = &mut player.runtime;
+            let modifier = if p.owner.is_some() && p.owner == r.network_identity {
+                r.attributes.stuck_on_attack
+            } else {
+                0.
+            };
+            let chance = m.stuck_chance(
+                &attack, direction, 0, p.owner.unwrap_or(p.identity), false, modifier, r.resources.now_ms,
+            );
+            let stuck = StuckAttackValues::roll(chance, || r.damage.random_value());
+            hit::contact_packet(player, p.identity, p.target, bounds, stuck)
+        };
+        let scoring = own.then(|| m.scoring_hit(&attack, direction));
+        let accepted = m.receive_immediate(
+            player,
+            &p,
+            &attack,
+            &packet,
+            m.master() == Some(self.roster.local),
+            &self.rules,
+            &mut self.effects,
+        )?;
+        if accepted && let Some(scoring) = scoring {
+            self.score.attack(self.roster.local, now, scoring, packet.stuck);
+        }
+        Ok(accepted.then_some((p, packet)))
+    }
+}

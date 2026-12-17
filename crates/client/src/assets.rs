@@ -1,5 +1,6 @@
 //! 只读取已声明、已校验的 UI 素材，不依赖来源客户端目录。
 use anyhow::{Context, Result, ensure};
+use dnf_game::character::equipment::EquipmentRules;
 use dnf_npk::{Archive, img::Image};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -22,7 +23,7 @@ pub struct Sprite {
     pub canvas: [i32; 2],
     pub trim: [i32; 2],
     pub pixels: Arc<Vec<[u8; 4]>>,
-    pub(crate) additive: Arc<OnceLock<Vec<[u8; 3]>>>,
+    pub(crate) additive: Arc<OnceLock<Vec<u32>>>,
     pub(crate) raster: Arc<OnceLock<SpriteRaster>>,
 }
 
@@ -46,7 +47,7 @@ impl Sprite {
     /// 统计已实际分配的解码和加速缓冲，供通用资源缓存按字节预算回收。
     fn cached_bytes(&self) -> usize {
         self.pixels.capacity() * 4
-            + self.additive.get().map_or(0, |v| v.capacity() * 3)
+            + self.additive.get().map_or(0, |v| v.capacity() * 4)
             + self.raster.get().map_or(0, |r| {
                 r.rgb.capacity() * 4
                     + r.nonopaque.capacity() * 8
@@ -145,11 +146,15 @@ impl Sprite {
         true
     }
     /// 未调色的 LINEARDODGE 重复使用同一张 IMG 时，仅首次合成计算源颜色乘 Alpha。
-    pub(crate) fn additive_pixels(&self) -> &[[u8; 3]] {
+    pub(crate) fn additive_pixels(&self) -> &[u32] {
         self.additive.get_or_init(|| {
             self.pixels
                 .iter()
-                .map(|p| [0, 1, 2].map(|i| ((u32::from(p[i]) * u32::from(p[3]) + 127) / 255) as u8))
+                .map(|p| {
+                    let [r, g, b] =
+                        [0, 1, 2].map(|i| ((u32::from(p[i]) * u32::from(p[3]) + 127) / 255) as u8);
+                    u32::from_le_bytes([b, g, r, 0])
+                })
                 .collect()
         })
     }
@@ -165,11 +170,11 @@ pub struct Assets {
     sprites: BTreeMap<(String, usize), CachedSprite>,
     sprite_frame: u64,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
+    checked_titles: std::collections::BTreeSet<String>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
-    pub(crate) price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
-    pub(crate) item_variation: std::cell::OnceCell<dnf_game::item::StatRandomVariation>,
-    pub(crate) amplification: std::cell::OnceCell<dnf_game::character::equipment::Amplification>,
+    price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
+    equipment_rules: Option<Arc<EquipmentRules>>,
     equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
     pub(crate) missing_item_icons: std::collections::BTreeSet<u32>,
     pub(crate) item_icon_decorations: BTreeMap<u32, crate::game_ui::item_info::IconDecoration>,
@@ -183,6 +188,8 @@ pub struct Assets {
     pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
     pub strings: crate::strings::CStringManager,
     pub options: dnf_protocol::options::GameOptions,
+    pub(crate) effect_monitor: dnf_game::particle_quality::EffectMonitor,
+    pub(crate) particle_random: dnf_game::particle_scene::ParticleRandom,
     pub(crate) show_rank: bool,
     pub(crate) keyboard_names: Vec<String>,
     pub(crate) option_sd: dnf_pvf::sd::Document,
@@ -331,6 +338,28 @@ fn package_images(
     Ok((path, archive, images))
 }
 
+/// BB7E30 读取 GetTickCount，和 44B480、92B830 的 timeGetTime 分开。
+pub(crate) fn effect_tick() -> u32 {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            /// 读取启动后的毫秒低 32 位。
+            fn GetTickCount() -> u32;
+        }
+        // 此接口无指针参数，仅查询系统时钟。
+        unsafe { GetTickCount() }
+    }
+    #[cfg(not(windows))]
+    {
+        static START: OnceLock<std::time::Instant> = OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u32
+    }
+}
+
 impl Assets {
     /// 仅供诊断输出实际缓冲区容量及条目数，不把估算容器开销混入进程内存指标。
     pub fn cache_memory(&self) -> Value {
@@ -432,17 +461,65 @@ impl Assets {
                     let tables =
                         dnf_pvf::appearance::numbered_paths(&self.pvf.read("string.lst")?)?;
                     let path = tables.get(table).context("script string table missing")?;
-                    let name = path
-                        .rsplit('/')
-                        .next()
-                        .and_then(|file| file.strip_suffix(".kor.str"))
-                        .context("unsupported localized string table")?;
-                    entry.insert(self.chinese_strings(&format!("Strings/{name}.txt"))?);
+                    entry.insert(self.script_strings(path)?);
                 }
                 Ok(cache[table].get(key).cloned())
             }
         }
     }
+    /// 按 string.lst 的文件名定位中文词条，入场加载和按需查询共用同一映射。
+    fn script_strings(&self, path: &str) -> Result<BTreeMap<String, String>> {
+        let name = path
+            .rsplit('/')
+            .next()
+            .and_then(|file| file.strip_suffix(".kor.str"))
+            .context("unsupported localized string table")?;
+        self.chinese_strings(&format!("Strings/{name}.txt"))
+    }
+
+    /// 角色入场和离屏说明共用当前 PVF 的装备规则。解析规则期间并行准备物品词条和回收价。
+    pub(crate) fn equipment_rules(&mut self) -> Result<Arc<EquipmentRules>> {
+        if let Some(rules) = &self.equipment_rules {
+            return Ok(rules.clone());
+        }
+        let archive = &self.pvf;
+        let rules = std::thread::scope(|scope| -> Result<_> {
+            let rules = std::thread::Builder::new()
+                .spawn_scoped(scope, || EquipmentRules::load(archive))?;
+            self.price_table()?;
+            // item-info-resources.json 已校验这三张表，编号按本次挂载的 string.lst 解析。
+            let paths = dnf_pvf::appearance::numbered_paths(&archive.read("string.lst")?)?;
+            let mut cache = self.localized_tables.borrow_mut();
+            for (id, path) in paths {
+                if matches!(
+                    path.as_str(),
+                    "equipment/equipment.kor.str"
+                        | "stackable/stackable.kor.str"
+                        | "creature/creature.kor.str"
+                ) && let std::collections::btree_map::Entry::Vacant(entry) = cache.entry(id)
+                {
+                    entry.insert(self.script_strings(&path)?);
+                }
+            }
+            rules
+                .join()
+                .map_err(|_| anyhow::anyhow!("equipment rules worker panicked"))?
+        })?;
+        let rules = Arc::new(rules);
+        self.equipment_rules = Some(rules.clone());
+        Ok(rules)
+    }
+
+    /// 单独预览消耗品时只需要价格表，不必建立角色的装备规则。
+    pub(crate) fn price_table(&self) -> Result<&dnf_pvf::equipment::PriceTable> {
+        if self.price_table.get().is_none() {
+            let _ = self
+                .price_table
+                .set(dnf_pvf::equipment::PriceTable::load(&self.pvf)?);
+        }
+        self.price_table.get().context("missing PriceTable")
+    }
+
     /// 同一份当前 PVF 只建立一次装备注册表，图标与动作读取同一份声明。
     pub fn equipment(&mut self) -> Result<Arc<dnf_pvf::equipment::Catalog>> {
         if self.equipment_index.is_none() {
@@ -809,12 +886,12 @@ impl Assets {
             sprites: BTreeMap::new(),
             sprite_frame: 0,
             animations: BTreeMap::new(),
+            checked_titles: Default::default(),
             game_animations: BTreeMap::new(),
             armor_resources: None,
             equipment_index: None,
             price_table: Default::default(),
-            item_variation: Default::default(),
-            amplification: Default::default(),
+            equipment_rules: None,
             missing_item_icons: Default::default(),
             item_icon_decorations: Default::default(),
             avatar_missing: Default::default(),
@@ -830,6 +907,8 @@ impl Assets {
             pvf,
             strings: strings.into(),
             options: Default::default(),
+            effect_monitor: dnf_game::particle_quality::EffectMonitor::new(effect_tick()),
+            particle_random: Default::default(),
             show_rank: false,
             keyboard_names: Vec::new(),
             option_sd: Default::default(),
@@ -889,23 +968,48 @@ impl Assets {
         self.dialog_fonts.as_mut().context("missing dialog fonts")
     }
 
-    /// 将 IMG 原始颜色转换为 RGBA 并缓存，保留裁剪位置和逻辑画布尺寸。
-    pub fn sprite(&mut self, path: &str, index: i32) -> Result<Sprite> {
-        ensure!(index >= 0, "negative IMG frame index");
+    /// 统一 ANI 相对路径与 Sprite 完整路径，缓存与索引检查使用同一键。
+    fn sprite_path(path: &str) -> String {
         let path = normalize(path);
-        let path = if path.starts_with("sprite/") {
+        if path.starts_with("sprite/") {
             path
         } else {
             format!("sprite/{path}")
-        };
-        let key = (path.clone(), index as usize);
-        if let Some(image) = self.images.get_mut(&path) {
-            image.used_frame = self.sprite_frame;
         }
-        if let Some(entry) = self.sprites.get_mut(&key) {
-            entry.used_frame = self.sprite_frame;
-            return Ok(entry.sprite.clone());
+    }
+
+    /// 原包部分称号的末帧越过 IMG 索引。只清空对应帧的图像，保留时间轴和事件。
+    pub(crate) fn check_title_frames(&mut self, path: &str) -> Result<()> {
+        let path = normalize(path);
+        if self.checked_titles.contains(&path) {
+            return Ok(());
         }
+        let clip = self.animation(&path)?;
+        let mut counts = BTreeMap::new();
+        for (i, frame) in clip.frames.iter().enumerate() {
+            let Some((image, index)) = &frame.image else {
+                continue;
+            };
+            let count = match counts.entry(image) {
+                std::collections::btree_map::Entry::Occupied(e) => *e.get(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    *e.insert(self.sprite_image(Self::sprite_path(image))?.frames().len())
+                }
+            };
+            if *index as usize >= count {
+                let visual = self
+                    .animations
+                    .get_mut(&path)
+                    .context("title ANI missing")?;
+                Arc::make_mut(visual).frames[i].image = None;
+            }
+        }
+        self.checked_titles.insert(path);
+        Ok(())
+    }
+
+    /// 读取并校验原始 IMG，检查帧号时无需提前解压全部像素。
+    fn sprite_image(&mut self, path: String) -> Result<Image<'_>> {
         if !self.images.contains_key(&path) {
             if let Some(location) = self.image_sources.get(&path) {
                 let raw = self
@@ -932,7 +1036,22 @@ impl Assets {
             .images
             .get(&path)
             .with_context(|| format!("IMG not packaged: {path}"))?;
-        let image = Image::parse(&raw.raw)?;
+        Image::parse(&raw.raw)
+    }
+
+    /// 将 IMG 原始颜色转换为 RGBA 并缓存，保留裁剪位置和逻辑画布尺寸。
+    pub fn sprite(&mut self, path: &str, index: i32) -> Result<Sprite> {
+        ensure!(index >= 0, "negative IMG frame index");
+        let path = Self::sprite_path(path);
+        let key = (path.clone(), index as usize);
+        if let Some(image) = self.images.get_mut(&path) {
+            image.used_frame = self.sprite_frame;
+        }
+        if let Some(entry) = self.sprites.get_mut(&key) {
+            entry.used_frame = self.sprite_frame;
+            return Ok(entry.sprite.clone());
+        }
+        let image = self.sprite_image(path.clone())?;
         let (_, frame) = image
             .resolve(index as usize)
             .with_context(|| format!("IMG {path} frame {index}"))?;
@@ -988,6 +1107,29 @@ impl Assets {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
+
+    /// 入场后第一次绘制装备和消耗品时，不再装入新的物品词条表或重建装备规则。
+    #[test]
+    fn first_item_description_reuses_session_tables() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        assets.load_chinese_numbered_strings()?;
+        crate::game_ui::GameUi::mount(&mut assets)?;
+        let mut font = crate::font::Font::new(assets.font()?)?;
+        let rules = assets.equipment_rules()?;
+        assert!(assets.price_table.get().is_some());
+        let before = assets.localized_tables.borrow().len();
+        for id in [27000, 1000] {
+            let item = dnf_protocol::inventory::Item {
+                id,
+                ..Default::default()
+            };
+            crate::game_ui::render_item_info(&mut assets, &mut font, &item, 0, None, false)?;
+            assert_eq!(assets.localized_tables.borrow().len(), before);
+            assert!(Arc::ptr_eq(&rules, &assets.equipment_rules()?));
+        }
+        Ok(())
+    }
 
     /// 穷举跨 64 位边界的源矩形，位图遮挡必须与逐像素 Alpha 判断相同。
     #[test]

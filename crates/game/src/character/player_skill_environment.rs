@@ -15,7 +15,95 @@ use crate::{
     },
 };
 use anyhow::{Context, Result};
-use dnf_protocol::peer::MpPacket;
+use dnf_protocol::{
+    inventory::{Item, Material},
+    peer::MpPacket,
+};
+
+/// 486370 以主背包槽号升序定位第一堆。只在本机控制端构建，事务成功前不改库存通知快照。
+#[derive(Default)]
+pub struct SkillInventory {
+    slots: Vec<Material>,
+    blocked: bool,
+    request: Option<Vec<Material>>,
+}
+
+impl SkillInventory {
+    /// 与装备材料检查共用本次遍历，在途期间仍能区分缺料与提交失败。
+    pub fn refresh(&mut self, blocked: bool) {
+        self.slots.clear();
+        self.blocked = blocked;
+    }
+
+    /// 只留查询需要的三项。向量复用上帧容量，不复制物品附加资料。
+    pub fn observe(&mut self, item: &Item) {
+        self.slots.push(Material {
+            slot: item.slot,
+            id: item.id,
+            amount: item.additional,
+        });
+    }
+
+    /// 487D50 在提交前再次校验整批槽位，重号行不能构造频道拒绝的重复槽。
+    fn consume(&mut self, stacks: &[(i32, u32)]) -> bool {
+        if self.blocked || self.request.is_some() || stacks.is_empty() {
+            return false;
+        }
+        let mut rows = Vec::with_capacity(stacks.len());
+        for &(slot, amount) in stacks {
+            let Some(item) = self.slots.iter().find(|item| i32::from(item.slot) == slot) else {
+                return false;
+            };
+            if amount == 0
+                || amount > item.amount
+                || rows.iter().any(|r: &Material| i32::from(r.slot) == slot)
+            {
+                return false;
+            }
+            rows.push(Material {
+                slot: item.slot,
+                id: item.id,
+                amount,
+            });
+        }
+        self.request = Some(rows);
+        true
+    }
+
+    /// 控制端取走一次请求，由已有 DELETE_ITEM 工作者处理。
+    pub fn take_request(&mut self) -> Option<Vec<Material>> {
+        self.request.take()
+    }
+}
+
+/// 4DB130、4E2470 的角色绘制偏移。独立于受击位移、镜头和对象坐标。
+#[derive(Default)]
+pub struct SkillFailureMotion {
+    started: Option<i32>,
+    pub x: i32,
+}
+
+impl SkillFailureMotion {
+    /// 计时中再次失败不会重启。4A2510 在峰值恰为二时不写入新偏移。
+    pub fn update(&mut self, now: i32) -> Result<()> {
+        let Some(start) = self.started else {
+            return Ok(());
+        };
+        let elapsed = now.wrapping_sub(start);
+        if elapsed >= 300 {
+            *self = Self::default();
+            return Ok(());
+        }
+        let half = 0x25; // 4E24A8 的独立参数。
+        let phase = crate::animation::triangle_phase(elapsed as u32 as u64, half)?;
+        match 2 * phase / half {
+            0 => self.x = -2,
+            1 => self.x = 2,
+            _ => {}
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum PlayerSkillOutput {
@@ -26,11 +114,7 @@ pub enum PlayerSkillOutput {
     CoolTimeFailure,
     ResourceFailure,
     MpGuide,
-    Channel {
-        skill: u8,
-        cool_time: u16,
-        time: u16,
-    },
+    Channel(dnf_protocol::skill::UseSkill),
 }
 pub struct PlayerSkillEnvironment {
     pub now_ms: i32,
@@ -51,6 +135,11 @@ pub struct PlayerSkillEnvironment {
     pub cool_time_multiplier: f32,
     pub skill_maximum_levels: std::collections::BTreeMap<i32, i32>,
     pub consumed_mp: i32,
+    pub inventory: SkillInventory,
+    pub failure_motion: SkillFailureMotion,
+    /// B081A0 模式十的场景资料 +27C，普通副本没有此替换。
+    pub tower_cube: bool,
+    pub channel_seed: u32,
     pub outputs: Vec<PlayerSkillOutput>,
 }
 impl PlayerSkillEnvironment {
@@ -120,9 +209,9 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     fn league_restrictions_apply(&mut self) -> bool {
         false
     }
-    /// 该环境只用于本地玩家，AI 脚本入口由独立所有者实现。
+    /// 562450 的 AI 修正表在 APC 实例上存在，空表也代表角色由 AI 控制。
     fn is_ai(&mut self) -> bool {
-        false
+        self.modifier.ai.is_some()
     }
     /// 模式来自同一公共技能修正上下文。
     fn game_mode(&mut self) -> i32 {
@@ -132,9 +221,9 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     fn mode_four_submode(&mut self) -> i32 {
         0
     }
-    /// 对象与本地角色身份在本环境一致。
+    /// 控制端持有的 APC 不属于玩家背包。
     fn is_local_player(&mut self) -> bool {
-        true
+        self.modifier.ai.is_none()
     }
     /// 职业编号由构造者读取所属 CHR 后提供。
     fn job(&mut self) -> i32 {
@@ -165,17 +254,31 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
             .context("skill maximum level missing")?;
         skill.consume_items(skill.level, maximum, Some(&mut self.modifier))
     }
-    /// 无物品需求的基础动作不经过库存物品解析。
-    fn resolve_item(&mut self, _item: i32) -> Result<i32> {
-        anyhow::bail!("item-requiring skills need an inventory owner")
+    /// B081A0 仅在模式十且场景字段为一时替换无色小晶块。
+    fn resolve_item(&mut self, item: i32) -> Result<i32> {
+        Ok(
+            if self.game_mode() == 10 && self.tower_cube && item == 0xbdd {
+                0x1973
+            } else {
+                item
+            },
+        )
     }
-    /// 当前基础动作环境没有库存容器。
-    fn find_item(&mut self, _item: i32) -> Option<SkillItemStack> {
-        None
+    /// 486370 按已解析的编号取得首个匹配槽。
+    fn find_item(&mut self, item: i32) -> Option<SkillItemStack> {
+        self.inventory
+            .slots
+            .iter()
+            .filter(|v| v.id == item as u32)
+            .min_by_key(|v| v.slot)
+            .map(|v| SkillItemStack {
+                slot: v.slot.into(),
+                quantity: v.amount,
+            })
     }
-    /// 不把未接入的库存事务伪装为消耗成功。
-    fn consume_item_stacks(&mut self, _stacks: &[(i32, u32)]) -> Result<bool> {
-        anyhow::bail!("inventory owner missing")
+    /// 487D50(...,2) 仅提交一次；在途或槽位校验失败按原提示退出。
+    fn consume_item_stacks(&mut self, stacks: &[(i32, u32)]) -> Result<bool> {
+        Ok(self.inventory.consume(stacks))
     }
     /// 失败类型交 UI 输出，不在执行器里补造本地化文本。
     fn show_failure_message(&mut self, failure: SkillUseFailure) {
@@ -201,8 +304,12 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     fn show_low_mp_guide(&mut self) {
         self.outputs.push(PlayerSkillOutput::MpGuide);
     }
-    /// 未注册失败附加反馈的基础玩家不增加额外业务。
-    fn finish_failed_use(&mut self) {}
+    /// 4DB130 在角色更新之后启动，下一次 4EE742 才写入绘制偏移。
+    fn finish_failed_use(&mut self) {
+        if !self.is_ai() {
+            self.failure_motion.started.get_or_insert(self.now_ms);
+        }
+    }
     /// 非 AI 的 MP 消耗统计保存真实扣除值。
     fn record_mp_consumption(&mut self, cost: i32) {
         self.consumed_mp = self.consumed_mp.wrapping_add(cost);
@@ -225,17 +332,18 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     fn local_skill_cool_time(&mut self, skill: &CNRDSkill) -> Result<i32> {
         skill.cool_time(-1, Some(&mut self.owner()))
     }
-    /// 频道时间使用对象当前毫秒时钟的原截断边界。
+    /// BD3C60 的返回值是十五位随机数，原接口名保留供机器码探针比较。
     fn channel_time(&mut self) -> i32 {
-        self.now_ms
+        crate::random::next_15_bits(&mut self.channel_seed)
     }
     /// 频道正文与对等技能通知分别保存，交各自传输消费者处理。
     fn send_channel_skill_use(&mut self, skill: u8, cool_time: u16, time: u16) -> Result<()> {
-        self.outputs.push(PlayerSkillOutput::Channel {
-            skill,
-            cool_time,
-            time,
-        });
+        self.outputs
+            .push(PlayerSkillOutput::Channel(dnf_protocol::skill::UseSkill {
+                skill,
+                cool_time,
+                random: time,
+            }));
         Ok(())
     }
     /// 完整数值已由共同消费者求值，基础环境没有额外日志订阅者。
@@ -254,9 +362,9 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
     fn owner_facing(&mut self) -> Result<MovementDirection> {
         Ok(self.facing)
     }
-    /// 本环境不使用 AI 快捷键表。
+    /// 技能管理器根据实际所有者选择快捷栏。
     fn owner_is_ai(&mut self) -> bool {
-        false
+        self.modifier.ai.is_some()
     }
     /// 逻辑键对应角色共同绑定，不把扫描码当作逻辑键。
     fn binding(&mut self, key: i32) -> Result<KeyBinding> {
@@ -272,6 +380,7 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
         let row = match bank {
             SkillShortcutBank::Player => &keys[..6],
             SkillShortcutBank::Extended => &keys[6..],
+            SkillShortcutBank::Ai if self.modifier.ai.is_some()=>&keys[..6],
             SkillShortcutBank::Ai => anyhow::bail!("AI binding on player"),
         };
         Ok(KeyBinding::keyboard(

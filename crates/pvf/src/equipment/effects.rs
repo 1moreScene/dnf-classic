@@ -1,6 +1,18 @@
 //! 8D35A3..8D5806 按每一对 if、then 保留条件与效果顺序，8D718A 的常驻光环独立保存。
 use super::*;
 
+/// 8D3981 与 8D5609 均调用 8D0AD0。条件里的原文不带 ATK 的方括号。
+pub fn condition_element(name: &str) -> i32 {
+    match name {
+        "fire" => 0,
+        "water" => 1,
+        "dark" => 2,
+        "light" => 3,
+        "none" | "all" => 4,
+        _ => -1,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChangeStatus {
     pub kind: i32,
@@ -18,7 +30,14 @@ impl ChangeStatus {
     /// 8D01B0 与 8D718A 是两张不同的名称表。未命中的字段保留原无效下标 50。
     fn read(r: &mut Reader, permanent: bool, float: bool) -> Result<Self> {
         let key = r.string()?;
-        let kind = match key.as_str() {
+        let percent = r.string()? == "%";
+        let value = if float { r.float()? } else { r.integer()? as f32 };
+        Ok(Self::from_parts(&key, permanent, percent, value))
+    }
+
+    /// EQU 条件和 STK 的属性名、单位和数值顺序不同，归并后共用属性编号。
+    pub fn from_parts(key: &str, permanent: bool, percent: bool, value: f32) -> Self {
+        let kind = match key {
             "physical attack" => 0,
             "magical attack" => 1,
             "magical defense" => 2,
@@ -71,17 +90,7 @@ impl ChangeStatus {
             "light attack" => 45,
             _ => 50,
         };
-        let percent = r.string()? == "%";
-        let value = if float {
-            r.float()?
-        } else {
-            r.integer()? as f32
-        };
-        Ok(Self {
-            kind,
-            percent,
-            value,
-        })
+        Self { kind, percent, value }
     }
 }
 

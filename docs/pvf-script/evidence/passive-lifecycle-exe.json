@@ -6808,6 +6808,66 @@
       "sha256": "4f609355141c69f35bde356b73c3de02b2830cd973ea5ef91a5f2b75a7a63716",
       "start": "0x51c640"
     },
+    "obj_act_constructor": {
+      "calls": {
+        "0x4b0d6c": "0x894680",
+        "0x4b0dc0": "0x43dba0",
+        "0x4b0df5": "0xb47900",
+        "0x4b0e33": "0xc07ba0",
+        "0x4b0e59": "0xae3dc0",
+        "0x4b0e6c": "0xae8bb0"
+      },
+      "end_exclusive": "0x4b0e86",
+      "sha256": "78c77069ae9643b6d1dcc267932c9ae1df0306145f0c3678500ec8d8c06c9c2f",
+      "start": "0x4b0d20"
+    },
+    "obj_act_open": {
+      "calls": {
+        "0xae8b0b": "0x899540",
+        "0xae8b1d": "0x51bc60",
+        "0xae8b34": "0x89aa90",
+        "0xae8b42": "0xaf4230",
+        "0xae8b54": "0x51bcf0",
+        "0xae8b7b": "0xae81f0",
+        "0xae8b8a": "0x51bcf0",
+        "0xae8bc1": "0xae8ae0",
+        "0xae8bd6": "dword ptr [0x107f5ac]",
+        "0xae8be8": "0xbd28d0"
+      },
+      "end_exclusive": "0xae8bf0",
+      "sha256": "443223d67a9600ec88ce5598987f7d59921e384db0bb68f5c8daf074fae62d63",
+      "start": "0xae8ae0"
+    },
+    "obj_act_slot": {
+      "calls": {
+        "0x4ac9f5": "0xb30c10",
+        "0x4aca01": "0xb30c10",
+        "0x4aca0e": "0x4b0d20",
+        "0x4aca23": "dword ptr [edx + 0x74]",
+        "0x4aca57": "0xb30c10",
+        "0x4aca5d": "0xc5bbed",
+        "0x4aca6e": "0x401e80",
+        "0x4acaa5": "0xb30c10",
+        "0x4acab2": "0x4b0d20",
+        "0x4acaef": "0xb8d0d0",
+        "0x4acb13": "0xb30c10",
+        "0x4acb19": "0xc5bbed",
+        "0x4acb2e": "0x401e80",
+        "0x4acb4a": "0xb30c10",
+        "0x4acb56": "0xb30c10",
+        "0x4acb63": "0x4b0d20",
+        "0x4acb7c": "0xae3270"
+      },
+      "end_exclusive": "0x4acb94",
+      "sha256": "7c17cd479881f9572d0f5672d45e83f4b772920ce66561adef232a685decfc97",
+      "start": "0x4ac9ef"
+    },
+    "obj_actor_network": {
+      "calls": {},
+      "end_exclusive": "0x7a7e6c",
+      "sha256": "276d144a706c66739607cc840205c56fcb3551958c553523eb3fb04c81baf23c",
+      "start": "0x7a7e60"
+    },
     "obj_add_effect_ctor": {
       "calls": {
         "0xade365": "0x405070",
@@ -6850,6 +6910,116 @@
       "sha256": "1c95d68e2405c91b6bd649b995adac71354ed8a45ad23315339b23369dbf5383",
       "start": "0x9011b9"
     },
+    "obj_ani_binary": {
+      "calls": {
+        "0xadb47d": "0xc5b6c8",
+        "0xadb4b5": "0xc5b6c8",
+        "0xadb4f2": "0x402980",
+        "0xadb52c": "0x402980",
+        "0xadb540": "0x46ff00",
+        "0xadb561": "0xc487f8",
+        "0xadb590": "0x89ab20",
+        "0xadb5a5": "0x470250",
+        "0xadb5d3": "0xae0b80",
+        "0xadb5dc": "0xae2060",
+        "0xadb6ad": "0xad68b0",
+        "0xadb743": "0xae0aa0",
+        "0xadb913": "0x692ed0",
+        "0xadb93a": "0xc5abcd",
+        "0xadb94d": "0x403410",
+        "0xadb9b9": "0xb71070",
+        "0xadb9c1": "0xc5abcd",
+        "0xadb9d0": "0x403410",
+        "0xadb9fc": "0xb8e410",
+        "0xadba3e": "0x4032f0",
+        "0xadbab7": "0x402250",
+        "0xadbacc": "0x402250",
+        "0xadbb03": "0x8f1e80",
+        "0xadbb25": "0x8f2be0",
+        "0xadbb3e": "0xc5abe3",
+        "0xadbba5": "0xb305f0",
+        "0xadbbad": "0xc5abcd",
+        "0xadbbbd": "0x403410",
+        "0xadbbe0": "dword ptr [edx + 0x10]",
+        "0xadbbed": "0xbabd70",
+        "0xadbbf8": "0xbb0220",
+        "0xadbc1d": "dword ptr [0x107f5ac]",
+        "0xadbc47": "0xc5abe3",
+        "0xadbc7a": "0xc5abcd",
+        "0xadbd28": "0xb305f0",
+        "0xadbd30": "0xc5abcd",
+        "0xadbd3d": "0x403410",
+        "0xadbd50": "0x4032f0",
+        "0xadbd97": "dword ptr [edx + 0x10]",
+        "0xadbda8": "0xbabd70",
+        "0xadbdb3": "0xbb0220",
+        "0xadbddf": "dword ptr [0x107f5ac]",
+        "0xadbe0f": "dword ptr [edx + 0x10]",
+        "0xadbe21": "0x4032f0",
+        "0xadbe2c": "0xbac6e0",
+        "0xadbe53": "dword ptr [0x107f5ac]",
+        "0xadbe74": "0xbabd70",
+        "0xadbe7f": "0xbb0220",
+        "0xadbe92": "0xc5abe3",
+        "0xadbfcb": "0x470250",
+        "0xadc062": "0xb71070",
+        "0xadc06a": "0xc5abcd",
+        "0xadc07a": "0x403410",
+        "0xadc0a6": "dword ptr [edx + 0x10]",
+        "0xadc0b5": "0xbabd70",
+        "0xadc167": "0x470250"
+      },
+      "end_exclusive": "0xadc181",
+      "sha256": "5e2dcd377114325d618d8401735c526da62f0845e0166e7f56c8ee09b747b63c",
+      "start": "0xadb420"
+    },
+    "obj_ani_cache": {
+      "calls": {
+        "0xade365": "0x405070",
+        "0xade37a": "0xae0b80",
+        "0xade38b": "0x8eff70",
+        "0xade3c0": "0xada6a0",
+        "0xade3db": "0xaddf90"
+      },
+      "end_exclusive": "0xade3e4",
+      "sha256": "4b2e357312ebda7fbc8b8fb84f7d860987d13d327c5fc12365a79a96d1f2a05c",
+      "start": "0xade330"
+    },
+    "obj_ani_error": {
+      "calls": {
+        "0xaddfde": "0xc5bbed",
+        "0xade001": "0xb3eeb0",
+        "0xade009": "0xb3eff0",
+        "0xade01e": "dword ptr [0x107f5ac]",
+        "0xade04c": "0xadb2f0",
+        "0xade055": "0xad9bc0",
+        "0xade06b": "0xc5abcd",
+        "0xade078": "0x403410",
+        "0xade083": "0xc5abcd",
+        "0xade090": "0x40eb80",
+        "0xade09a": "0xc5abcd",
+        "0xade0ab": "0x40eb80",
+        "0xade0cd": "0x4032f0",
+        "0xade0d4": "0xada4c0",
+        "0xade0e3": "0xc5abe3",
+        "0xade0fe": "0x899460",
+        "0xade11d": "0xadb420",
+        "0xade147": "0xadc210"
+      },
+      "end_exclusive": "0xade165",
+      "sha256": "f0dca30895eb7979b180dd13b1745086e10e2e34a4e8224dbba88a788cfccdca",
+      "start": "0xaddf90"
+    },
+    "obj_ani_scale": {
+      "calls": {
+        "0xaddb5b": "0xadabe0",
+        "0xaddbeb": "0x6fa1e0",
+        "0xaddc08": "0x6fa1e0"
+      },
+      "end_exclusive": "0xaddc32",
+      "sha256": "00c3776fd75cfb51d4d32bdf3a796f26ab979a026fb0f530e906e4f7077c2192",
+      "start": "0xaddac0"
+    },
     "obj_animation_attachment": {
       "calls": {
         "0x4a8c4f": "0xbc3e90",
@@ -6875,6 +7045,30 @@
       "sha256": "e08f7e019fe137188974b55eadf3c1982eb32c778c0e6eea95d0590f4e7d2804",
       "start": "0xaddf90"
     },
+    "obj_atk_missing": {
+      "calls": {
+        "0x4acc34": "0xbd8030",
+        "0x4acc47": "0x4afbb0",
+        "0x4acc54": "0xb30c10",
+        "0x4acc5e": "0xb30c10",
+        "0x4acc6d": "dword ptr [0x107f5ac]",
+        "0x4acc89": "0xb30c10",
+        "0x4acc8f": "0xc5bbed",
+        "0x4acca5": "0xb30c10",
+        "0x4accaf": "0xb30c10",
+        "0x4accc4": "0xbd8030",
+        "0x4accd7": "0x4b0b20",
+        "0x4acce7": "0x43dba0",
+        "0x4accfa": "0x4b0b20",
+        "0x4acd0c": "0x43d4b0",
+        "0x4acd17": "0xb30c10",
+        "0x4acd21": "0xb30c10",
+        "0x4acd30": "dword ptr [0x107f5ac]"
+      },
+      "end_exclusive": "0x4acd41",
+      "sha256": "3e431e2a817fd5bfce4938e53724c0ecf3a3045846ae6cdb58366f11b32996d5",
+      "start": "0x4acc34"
+    },
     "obj_attack_copy": {
       "calls": {
         "0x4fd263": "0x43b330",
@@ -6886,6 +7080,43 @@
       "sha256": "2f378814453af6a1e985b9eabc76cd6b483380ce140ec397263e43f553b12c14",
       "start": "0x4fd250"
     },
+    "obj_box_scale": {
+      "calls": {
+        "0x6fa200": "0x438b60",
+        "0x6fa212": "0x44feb0",
+        "0x6fa21a": "0x404590",
+        "0x6fa230": "0xbd4970",
+        "0x6fa23e": "0xbd4fc0",
+        "0x6fa248": "0x438b60",
+        "0x6fa25a": "0x44feb0",
+        "0x6fa262": "0x404590",
+        "0x6fa278": "0xbd4970",
+        "0x6fa283": "0xbd4fc0",
+        "0x6fa28d": "0x438b60",
+        "0x6fa29f": "0x44feb0",
+        "0x6fa2a7": "0x404590",
+        "0x6fa2bd": "0xbd4970",
+        "0x6fa2c8": "0xbd4fc0",
+        "0x6fa2d2": "0x438b60",
+        "0x6fa2e4": "0x44feb0",
+        "0x6fa2ec": "0x404590",
+        "0x6fa302": "0xbd4970",
+        "0x6fa30d": "0xbd4fc0",
+        "0x6fa317": "0x438b60",
+        "0x6fa329": "0x44feb0",
+        "0x6fa331": "0x404590",
+        "0x6fa347": "0xbd4970",
+        "0x6fa352": "0xbd4fc0",
+        "0x6fa35c": "0x438b60",
+        "0x6fa36e": "0x44feb0",
+        "0x6fa376": "0x404590",
+        "0x6fa38c": "0xbd4970",
+        "0x6fa397": "0xbd4fc0"
+      },
+      "end_exclusive": "0x6fa3a0",
+      "sha256": "39bda272b85bd77ecb5411c1fe01303224d86f855be0da7a91c0006dc7604d5a",
+      "start": "0x6fa1e0"
+    },
     "obj_create_sound": {
       "calls": {
         "0x4aae93": "0x4fd180",
@@ -6895,6 +7126,275 @@
       "end_exclusive": "0x4aaed8",
       "sha256": "36641eca805953433cd5a3a839044d6818a242f649c7f17e87e4e3b69af702ee",
       "start": "0x4aae90"
+    },
+    "obj_declaration": {
+      "calls": {
+        "0x90067e": "0xc5abcd",
+        "0x900694": "0x403fd0",
+        "0x9006a1": "0x89a4b0",
+        "0x9006be": "0xc5abcd",
+        "0x9006d4": "0x403fd0",
+        "0x9006de": "0x899580",
+        "0x9006e7": "0x899580",
+        "0x9006fc": "0xc5abcd",
+        "0x900712": "0x403fd0",
+        "0x90071c": "0x899580",
+        "0x90072e": "0xc5abcd",
+        "0x900744": "0x403fd0",
+        "0x900751": "0x89a4b0",
+        "0x90075c": "0xb30c10",
+        "0x900762": "0x899760",
+        "0x900778": "0x4048d0",
+        "0x90078c": "0x89a4b0",
+        "0x90079c": "0x40e870",
+        "0x9007b5": "0x40e870",
+        "0x9007d2": "0x40e870",
+        "0x9007ef": "0x40e870",
+        "0x90080c": "0x40e870",
+        "0x90082e": "0x4048d0",
+        "0x90083b": "0x899580",
+        "0x900851": "0x4048d0",
+        "0x90085e": "0x899580",
+        "0x900874": "0x4048d0",
+        "0x900885": "0x557bf0",
+        "0x90088e": "0x89a4b0",
+        "0x9008b0": "0xb30c10",
+        "0x9008b6": "0xc5bbed",
+        "0x9008d6": "0x407070",
+        "0x9008df": "0x89a4b0",
+        "0x9008f9": "0x4048d0",
+        "0x900909": "0x89a4b0",
+        "0x90091c": "0x4048d0",
+        "0x90092d": "0x403680",
+        "0x900936": "0x89a4b0",
+        "0x90094c": "0x403bf0",
+        "0x900955": "0x89a4b0",
+        "0x90096f": "0x4048d0",
+        "0x90097f": "0x89a4b0",
+        "0x900992": "0x4048d0",
+        "0x9009a2": "0x89a4b0",
+        "0x9009b5": "0x4048d0",
+        "0x9009c6": "0x403680",
+        "0x9009cf": "0x89a4b0",
+        "0x9009e6": "0x403bf0",
+        "0x9009ef": "0x89a4b0",
+        "0x900a09": "0x4048d0",
+        "0x900a16": "0x899580",
+        "0x900a38": "0x4048d0",
+        "0x900a45": "0x899580",
+        "0x900a68": "0x4048d0",
+        "0x900a75": "0x899580",
+        "0x900a97": "0x4048d0",
+        "0x900aa4": "0x899580",
+        "0x900ac6": "0x4048d0",
+        "0x900ad3": "0x899580",
+        "0x900ae9": "0x4048d0",
+        "0x900af9": "0x89a4b0",
+        "0x900b0c": "0x4048d0",
+        "0x900b1c": "0x89a4b0",
+        "0x900b2f": "0x4048d0",
+        "0x900b40": "0x403680",
+        "0x900b49": "0x89a4b0",
+        "0x900b66": "0x403bf0",
+        "0x900b6f": "0x89a4b0",
+        "0x900b89": "0x4048d0",
+        "0x900b9d": "0x557bf0",
+        "0x900ba6": "0x899580",
+        "0x900bc6": "0x407070",
+        "0x900bcf": "0x899580",
+        "0x900bef": "0x4048d0",
+        "0x900c03": "0x403680",
+        "0x900c0c": "0x89a4b0",
+        "0x900c26": "0x403bf0",
+        "0x900c2f": "0x89a4b0",
+        "0x900c49": "0x4048d0",
+        "0x900c59": "0x89a4b0",
+        "0x900c69": "0x40e870",
+        "0x900c85": "0x40e870",
+        "0x900ca5": "0x40e870",
+        "0x900cca": "0x4048d0",
+        "0x900cd7": "0x899580",
+        "0x900cec": "0x404540",
+        "0x900cff": "0x4048d0",
+        "0x900d0c": "0x899580",
+        "0x900d2b": "0x4048d0",
+        "0x900d3e": "0x4042e0",
+        "0x900d4b": "0x89a4b0",
+        "0x900d68": "0x40e870",
+        "0x900d79": "0x89a4b0",
+        "0x900d89": "0x40e870",
+        "0x900da9": "0x40e870",
+        "0x900dc9": "0x40e870",
+        "0x900dde": "0x899580",
+        "0x900df9": "0x40e870",
+        "0x900e19": "0x40e870",
+        "0x900e26": "0x89a4b0",
+        "0x900e36": "0x40e870",
+        "0x900e56": "0x40e870",
+        "0x900e76": "0x40e870",
+        "0x900e83": "0x89a4b0",
+        "0x900e93": "0x40e870",
+        "0x900eb3": "0x40e870",
+        "0x900ed3": "0x40e870",
+        "0x900ede": "0x899580",
+        "0x900ef8": "0x899580",
+        "0x900f09": "0x407070",
+        "0x900f1e": "0x40e870",
+        "0x900f29": "0x899580",
+        "0x900f44": "0x89a4b0",
+        "0x900f52": "0x403bf0",
+        "0x900f64": "0x40e870",
+        "0x900f6f": "0x899580",
+        "0x900f85": "0x899580",
+        "0x900f96": "0x407070",
+        "0x900fa2": "0x89a4b0",
+        "0x900fb9": "0xb30f70",
+        "0x900fcc": "0x4048d0",
+        "0x900fdf": "0x4042e0",
+        "0x900ff0": "0x4af540",
+        "0x900ffe": "0x4af570",
+        "0x901004": "0x899580",
+        "0x901024": "0x89a4b0",
+        "0x901041": "0x40e870",
+        "0x90104e": "0x89a4b0",
+        "0x901055": "0x899580",
+        "0x901069": "0x401220",
+        "0x901083": "0x40e870",
+        "0x901090": "0x89a4b0",
+        "0x901097": "0x899580",
+        "0x9010ae": "0x401220",
+        "0x9010be": "0x899580",
+        "0x9010d6": "0x40e870",
+        "0x9010e3": "0x89a4b0",
+        "0x9010ea": "0x899580",
+        "0x901101": "0x401220",
+        "0x90111c": "0x40e870",
+        "0x901129": "0x89a4b0",
+        "0x901130": "0x899580",
+        "0x901147": "0x401220",
+        "0x90115f": "0x40e870",
+        "0x90116c": "0x89a4b0",
+        "0x901173": "0x899580",
+        "0x90118a": "0x401220",
+        "0x9011ab": "0xb30f70",
+        "0x9011be": "0x4048d0",
+        "0x9011cd": "0x4042e0",
+        "0x9011d7": "0x899580",
+        "0x9011f4": "0x89a4b0",
+        "0x901202": "0x403bf0",
+        "0x901209": "0x899580",
+        "0x90121e": "0x407070",
+        "0x90122d": "0xb30f70",
+        "0x901240": "0x4048d0",
+        "0x901274": "0x89adb0",
+        "0x90128b": "0x8fe740",
+        "0x9012ac": "0x4048d0",
+        "0x9012d7": "0x89adb0",
+        "0x9012ee": "0x8fe740",
+        "0x901300": "0xc487d4",
+        "0x901315": "0x90c0c0",
+        "0x90133c": "0x4048d0",
+        "0x90134b": "0x4042e0",
+        "0x901358": "0x89a4b0",
+        "0x901366": "0x401220",
+        "0x901372": "0xb30f70",
+        "0x901388": "0x4048d0",
+        "0x901396": "0x899580",
+        "0x9013b2": "0x4048d0",
+        "0x9013c1": "0x4042e0",
+        "0x9013ce": "0x89a4b0",
+        "0x9013dd": "0x401220",
+        "0x9013e9": "0xb30f70",
+        "0x9013fc": "0x4048d0",
+        "0x901412": "0x438fc0",
+        "0x901419": "0x899580",
+        "0x901423": "0x899580",
+        "0x90142d": "0x899580",
+        "0x901441": "0x89adb0",
+        "0x901453": "dword ptr [0x107f5ac]",
+        "0x901463": "0x8fe740",
+        "0x90147d": "0x910770",
+        "0x90148a": "dword ptr [0x107f5ac]",
+        "0x90149d": "0x9577f0",
+        "0x9014b0": "0x89adb0",
+        "0x9014c2": "dword ptr [0x107f5ac]",
+        "0x9014d2": "0x8fe740",
+        "0x9014ec": "0x9577f0",
+        "0x9014fc": "dword ptr [0x107f5ac]",
+        "0x90150f": "0x9577f0",
+        "0x901522": "0x4048d0",
+        "0x901556": "0x89adb0",
+        "0x901564": "0x4048d0",
+        "0x901571": "0x899580",
+        "0x901592": "0x4048d0",
+        "0x9015a5": "0x4042e0",
+        "0x9015b2": "0x89a4b0",
+        "0x9015c2": "0x40e870",
+        "0x9015d8": "0xb30f70",
+        "0x9015ea": "0x40e870",
+        "0x901604": "0xb30f70",
+        "0x901616": "0x40e870",
+        "0x90162f": "0x40e870",
+        "0x901643": "0x899580",
+        "0x901658": "0xb30f70",
+        "0x90166b": "0x4048d0",
+        "0x901678": "0x899610",
+        "0x901684": "0x899610",
+        "0x9016a0": "0x4048d0",
+        "0x9016ad": "0x899580",
+        "0x9016c6": "0x4048d0",
+        "0x9016d3": "0x899580",
+        "0x9016f4": "0x4048d0",
+        "0x901701": "0x899610",
+        "0x90171a": "0x4048d0",
+        "0x901727": "0x899610",
+        "0x90173d": "0x4048d0",
+        "0x90174a": "0x899610",
+        "0x901760": "0x4048d0",
+        "0x90176d": "0x899580",
+        "0x901783": "0x4048d0",
+        "0x901790": "0x899580",
+        "0x9017a2": "0x8fe740",
+        "0x9017b9": "0x9577f0",
+        "0x9017cc": "0x4048d0",
+        "0x9017d9": "0x899580",
+        "0x9017f7": "0x4048d0",
+        "0x901804": "0x899580",
+        "0x901822": "0x4048d0",
+        "0x90182f": "0x899580",
+        "0x90184d": "0x4048d0",
+        "0x90185a": "0x899580",
+        "0x90186f": "0x89adb0"
+      },
+      "end_exclusive": "0x901882",
+      "sha256": "2d79593e5db84cede2dc1b2c9cfdb0e153d9159432838d1277aa4c719bdda5cf",
+      "start": "0x900679"
+    },
+    "obj_defaults": {
+      "calls": {
+        "0x90dbc6": "0xc5abe3",
+        "0x90dbdf": "0xb313c0",
+        "0x90dbe7": "0x403680",
+        "0x90dbf4": "0xb313c0",
+        "0x90dc01": "0xb313c0",
+        "0x90dc09": "0x403680",
+        "0x90dc16": "0xb313c0",
+        "0x90dc1e": "0x403680",
+        "0x90dc2b": "0xb313c0",
+        "0x90dc54": "0xc5abe3",
+        "0x90dc74": "0x403680",
+        "0x90dc84": "0xb313c0",
+        "0x90dcd9": "0xc5abe3"
+      },
+      "end_exclusive": "0x90dd66",
+      "sha256": "6624e167ab2c9bc4dee51e7361ea97b4b36c2b658a9cdf35f0b2779c9754eb3b",
+      "start": "0x90dbb8"
+    },
+    "obj_defense": {
+      "calls": {},
+      "end_exclusive": "0x43e561",
+      "sha256": "fb3ebd5c69c6403e3e80dfefe4746e13a4872439293c161c203075f05da6831e",
+      "start": "0x43e550"
     },
     "obj_dendroid": {
       "calls": {
@@ -6908,6 +7408,87 @@
       "end_exclusive": "0x60550b",
       "sha256": "26e7afea3ae15ca56140fa324827b6a3c92ed2d6738673f8b98be6b7a4d2d6ba",
       "start": "0x605470"
+    },
+    "obj_destroy_control": {
+      "calls": {
+        "0x4a8e72": "dword ptr [eax + 0x16c]"
+      },
+      "end_exclusive": "0x4a8e8f",
+      "sha256": "f69d01b6e7ca2f782d7d3591ac1ef3c0e0a290be6662be8259e56ade42561433",
+      "start": "0x4a8e70"
+    },
+    "obj_destroy_hit": {
+      "calls": {
+        "0x4aa6fc": "0x4f9350",
+        "0x4aa706": "0x4a8e70",
+        "0x4aa713": "dword ptr [edx + 0x2c0]",
+        "0x4aa720": "0x5348a0",
+        "0x4aa728": "0x4f97c0",
+        "0x4aa737": "dword ptr [eax + 0x170]",
+        "0x4aa743": "dword ptr [edx + 0x35c]",
+        "0x4aa74f": "0x4f97c0",
+        "0x4aa75e": "dword ptr [edx + 0x170]",
+        "0x4aa768": "dword ptr [eax + 0x2c0]",
+        "0x4aa776": "dword ptr [edx + 0x2c0]",
+        "0x4aa786": "dword ptr [edx + 0x398]",
+        "0x4aa78e": "0x4a8e70",
+        "0x4aa7e0": "dword ptr [eax + 0xcc]",
+        "0x4aa7eb": "dword ptr [edx + 0xa0]",
+        "0x4aa7f6": "dword ptr [eax + 0x9c]",
+        "0x4aa801": "dword ptr [edx + 0x98]",
+        "0x4aa814": "0x4fa3a0",
+        "0x4aa859": "0xb30c10",
+        "0x4aa86b": "dword ptr [edx + 0x118]",
+        "0x4aa87a": "0xb30c10",
+        "0x4aa882": "dword ptr [edi + 0x118]"
+      },
+      "end_exclusive": "0x4aa888",
+      "sha256": "19e151f447f666139075b39e1c5c8d2de8d013d1f04c02c63a9d438b0ec6b468",
+      "start": "0x4aa6d0"
+    },
+    "obj_destroy_remove": {
+      "calls": {
+        "0x4adc51": "0x4a8e70",
+        "0x4adc9d": "dword ptr [edx + 0xcc]",
+        "0x4adca8": "dword ptr [eax + 0xa0]",
+        "0x4adcb3": "dword ptr [edx + 0x9c]",
+        "0x4adcbe": "dword ptr [eax + 0x98]",
+        "0x4adcd1": "0x4fa3a0",
+        "0x4add1e": "dword ptr [edx + 0x11c]",
+        "0x4add7b": "0xb30c10",
+        "0x4add83": "dword ptr [edi + 0x118]"
+      },
+      "end_exclusive": "0x4addc2",
+      "sha256": "44e0559235328785e3b0baf043f74cac0a8409187a5ddee7838f628ddddc22a5",
+      "start": "0x4adc4f"
+    },
+    "obj_destroy_tick": {
+      "calls": {
+        "0x4aab73": "dword ptr [0xd0128c]",
+        "0x4aab97": "dword ptr [eax + 0x100]",
+        "0x4aabc4": "dword ptr [edx + 0xa0]",
+        "0x4aac12": "dword ptr [edx + 0xa0]",
+        "0x4aac31": "0x4a8e70",
+        "0x4aac8c": "dword ptr [edx + 0xcc]",
+        "0x4aac97": "dword ptr [eax + 0xa0]",
+        "0x4aaca2": "dword ptr [edx + 0x9c]",
+        "0x4aacad": "dword ptr [eax + 0x98]",
+        "0x4aacc0": "0x4fa3a0",
+        "0x4aad2c": "dword ptr [edx + 0x11c]",
+        "0x4aad47": "dword ptr [edx + 0x170]",
+        "0x4aad85": "0xb30c10",
+        "0x4aad96": "dword ptr [edx + 0x118]",
+        "0x4aada6": "0xb30c10",
+        "0x4aadae": "dword ptr [edi + 0x118]",
+        "0x4aae0a": "dword ptr [edx + 0x100]",
+        "0x4aae37": "0xb30c10",
+        "0x4aae49": "dword ptr [edx + 0x118]",
+        "0x4aae6b": "0xb30c10",
+        "0x4aae73": "dword ptr [edi + 0x118]"
+      },
+      "end_exclusive": "0x4aae8b",
+      "sha256": "2cd1a37e9004fe1e6a3ab101dc332ce9a7179a890740f381d892969d808cba4f",
+      "start": "0x4aab70"
     },
     "obj_earthquake": {
       "calls": {
@@ -6968,6 +7549,26 @@
       "sha256": "f2d6431802111d67742d20510503f09ed43be43323d6de14ad4e84d3d5ebbe9f",
       "start": "0x5eedc0"
     },
+    "obj_fire_data": {
+      "calls": {
+        "0x6b8aeb": "0x4a9d80",
+        "0x6b8b44": "dword ptr [edx + 0x1c]",
+        "0x6b8b5c": "dword ptr [edx + 0x1c]",
+        "0x6b8b7e": "dword ptr [edx + 0x1c]",
+        "0x6b8b96": "dword ptr [edx + 0x1c]",
+        "0x6b8bf3": "0xaddac0",
+        "0x6b8c68": "dword ptr [edx + 0x1a4]"
+      },
+      "end_exclusive": "0x6b8c7c",
+      "sha256": "323f7f93d8f2bd46559d991b397fe3edab6dfaedbfbfef063df18ecf847eeff0",
+      "start": "0x6b8ae0"
+    },
+    "obj_fire_stuck": {
+      "calls": {},
+      "end_exclusive": "0x46f362",
+      "sha256": "2bf0a729320417afeb9fa7fc32060fda8d51b43e1400846c01d0ebac28b03972",
+      "start": "0x46f2f0"
+    },
     "obj_gas": {
       "calls": {
         "0x6b7186": "dword ptr [eax + 0x1d8]",
@@ -7020,6 +7621,291 @@
       "end_exclusive": "0x5ef431",
       "sha256": "3a9bb63ff6b7b73aa04c048b44d66c39d5b25ccf0170c8ea0d39c46cd513f9f3",
       "start": "0x5ef3d0"
+    },
+    "obj_hit_filter": {
+      "calls": {
+        "0x4fed79": "0x4a8e70",
+        "0x4fed84": "0x4a8e70",
+        "0x4fed92": "dword ptr [eax + 0x1b4]",
+        "0x4fedc3": "0x402180",
+        "0x4fedd0": "dword ptr [edx + 0x2b4]",
+        "0x4feddc": "dword ptr [eax + 0x2b4]",
+        "0x4fedf0": "0x402180",
+        "0x4fee06": "0x4fb700",
+        "0x4fee13": "dword ptr [edx + 0x2b4]",
+        "0x4fee1f": "dword ptr [eax + 0x2b4]",
+        "0x4fee2f": "0x402180",
+        "0x4fee3b": "0x4fb700"
+      },
+      "end_exclusive": "0x4fee44",
+      "sha256": "18f3e0b27486a90d3862da1e5fb050f018456b018fc31768dd329721d6896bd1",
+      "start": "0x4fed50"
+    },
+    "obj_hit_tolerance": {
+      "calls": {
+        "0x4f97f7": "dword ptr [eax + 0x2c]",
+        "0x4f9806": "dword ptr [edx + 0x368]",
+        "0x4f980e": "0x4c44b0",
+        "0x4f9819": "dword ptr [eax + 0x2c]",
+        "0x4f9824": "dword ptr [edx + 0x35c]"
+      },
+      "end_exclusive": "0x4f9839",
+      "sha256": "58a4cdff70bb0edba6a4f8abba9eae8aa5d2f849ccf53c51cdf846cfd6c48add",
+      "start": "0x4f97c0"
+    },
+    "obj_homing_angle": {
+      "calls": {
+        "0x4085e2": "dword ptr [edx + 0x9c]",
+        "0x4085ed": "dword ptr [eax + 0x98]",
+        "0x4085f8": "dword ptr [edx + 0x9c]",
+        "0x408603": "dword ptr [eax + 0x98]",
+        "0x40860a": "0x4a60d0"
+      },
+      "end_exclusive": "0x408618",
+      "sha256": "7fc81ea1d8682a43d215da5969dcec83e2239e42f3c2ee779d1dc4987d553c8b",
+      "start": "0x4085d0"
+    },
+    "obj_homing_angle_xy": {
+      "calls": {
+        "0x4a610c": "0xc5c294"
+      },
+      "end_exclusive": "0x4a612a",
+      "sha256": "bbb2e525e39b15bc1083ada66f8d81cf9b242fa04009f165eacc16bd348b3595",
+      "start": "0x4a60d0"
+    },
+    "obj_homing_init": {
+      "calls": {
+        "0x522c76": "0xbc3b90",
+        "0x522ca5": "0x5227b0",
+        "0x522cc2": "dword ptr [edx + 0x2c]",
+        "0x522cd3": "0x4aaf80",
+        "0x522d07": "0x522130",
+        "0x522d12": "0x522130",
+        "0x522d1d": "0x522c00",
+        "0x522d28": "0x522c00"
+      },
+      "end_exclusive": "0x522d32",
+      "sha256": "432479df62a0c02140de126e86b6ea32585f45aeadbc98772e2f60e78337e9a8",
+      "start": "0x522c60"
+    },
+    "obj_homing_peer": {
+      "calls": {
+        "0x944fa7": "dword ptr [edx + 0xc8]",
+        "0x944fc0": "dword ptr [edx + 0x8c]",
+        "0x944fca": "dword ptr [edx + 0xcc]",
+        "0x944fd5": "dword ptr [eax + 0x4c]",
+        "0x944fda": "0x522c60",
+        "0x944fe7": "dword ptr [edx + 0x4c]",
+        "0x944fec": "0x521b70"
+      },
+      "end_exclusive": "0x944ff1",
+      "sha256": "d42abd76aebc7bf1994e6e6bc5b225016559eeaa650588411220ee7a8d7fe6a4",
+      "start": "0x944f9e"
+    },
+    "obj_homing_rotation": {
+      "calls": {
+        "0xad7b09": "0xad7aa0"
+      },
+      "end_exclusive": "0xad7b1f",
+      "sha256": "c84102cb18449177a278b7cae7bb4afe086f72b9a287e8c72412b642af8062bf",
+      "start": "0xad7aa0"
+    },
+    "obj_homing_sin_cos": {
+      "calls": {},
+      "end_exclusive": "0xbd306c",
+      "sha256": "db444b5ef278cd90e8cf0730f69dfee7ef80b67c336f14f58e1e2a156d7c36d7",
+      "start": "0xbd3000"
+    },
+    "obj_homing_speed": {
+      "calls": {
+        "0x5227c4": "0xc5c294",
+        "0x5227cc": "0xbd2e80",
+        "0x5227d5": "0xbd2e60",
+        "0x5227f0": "0x522130",
+        "0x522812": "0x522130",
+        "0x522880": "dword ptr [edx + 0x100]",
+        "0x522888": "0xad7aa0"
+      },
+      "end_exclusive": "0x522895",
+      "sha256": "c7b3b376fb0f634f9babd73707a689807ab407d4feaf6478ff4528a45c53be3e",
+      "start": "0x5227b0"
+    },
+    "obj_homing_step": {
+      "calls": {
+        "0x522d81": "0xbc3b90",
+        "0x522d91": "0xbc3b90",
+        "0x522da8": "dword ptr [eax + 0x98]",
+        "0x522db9": "0x521c40",
+        "0x522dc6": "dword ptr [edx + 0x9c]",
+        "0x522dd7": "0x521c40",
+        "0x522de4": "dword ptr [eax + 0xa0]",
+        "0x522df5": "0x521c40",
+        "0x522e09": "0x520b50",
+        "0x522e45": "0xbc3b90",
+        "0x522e74": "0xbc3b90",
+        "0x522e87": "0xbc3b90",
+        "0x522ea8": "dword ptr [eax + 0xc]",
+        "0x522eab": "0xc5c294",
+        "0x522edd": "dword ptr [edx + 0x98]",
+        "0x522ef7": "dword ptr [eax + 0x9c]",
+        "0x522f18": "0x5227b0",
+        "0x522f32": "dword ptr [edx + 0x98]",
+        "0x522f3e": "dword ptr [eax + 0x98]",
+        "0x522f4f": "dword ptr [edx + 0xc4]",
+        "0x522f5f": "dword ptr [eax + 0x98]",
+        "0x522f6b": "dword ptr [edx + 0x98]",
+        "0x522f7c": "dword ptr [eax + 0xc4]",
+        "0x522fab": "0xc5c294",
+        "0x522fb7": "0xc5c294",
+        "0x522fc1": "dword ptr [edx + 0x9c]",
+        "0x522fcc": "dword ptr [eax + 0x98]",
+        "0x522fd3": "0x4a60d0",
+        "0x522fdb": "0xc5c294",
+        "0x523019": "dword ptr [edx + 8]",
+        "0x52301c": "0xc5c294",
+        "0x523028": "dword ptr [eax + 8]",
+        "0x52302b": "0xc5c294",
+        "0x523035": "0x4a60d0",
+        "0x523049": "0xc5c294",
+        "0x523173": "0x5227b0"
+      },
+      "end_exclusive": "0x523178",
+      "sha256": "35b59c1b1050e457a8b65a7c189f40d3fd1732cfd5bdebf18e5ca24fc81f9823",
+      "start": "0x522d60"
+    },
+    "obj_homing_target": {
+      "calls": {
+        "0x4aaf95": "dword ptr [0x107f5ac]",
+        "0x4aafb0": "dword ptr [eax + 0x198]",
+        "0x4aafbe": "dword ptr [edx + 0x198]",
+        "0x4aafdf": "dword ptr [eax + 0x60]",
+        "0x4aafee": "dword ptr [edx + 0x198]",
+        "0x4aaffc": "dword ptr [eax + 0x198]",
+        "0x4ab006": "dword ptr [edx + 0x34]",
+        "0x4ab011": "dword ptr [eax + 0x198]",
+        "0x4ab019": "0x4cd6b0",
+        "0x4ab027": "dword ptr [edx + 0x198]",
+        "0x4ab031": "dword ptr [edx + 0x38]",
+        "0x4ab03c": "dword ptr [eax + 0x198]",
+        "0x4ab044": "0x7ab3f0",
+        "0x4ab056": "dword ptr [edx + 0x60]",
+        "0x4ab07b": "dword ptr [eax + 0x60]",
+        "0x4ab0a3": "dword ptr [edx + 0x2c]",
+        "0x4ab0b9": "0xc5ba03",
+        "0x4ab0cb": "dword ptr [eax + 0x1d0]",
+        "0x4ab0dc": "dword ptr [edx + 0x1d0]",
+        "0x4ab0ec": "0x4fb700",
+        "0x4ab111": "dword ptr [eax + 0x60]",
+        "0x4ab134": "dword ptr [edx + 0x60]",
+        "0x4ab15f": "dword ptr [eax + 0x60]",
+        "0x4ab164": "0x405400",
+        "0x4ab178": "dword ptr [edx + 0x2c]",
+        "0x4ab18e": "0xc5ba03",
+        "0x4ab1b4": "dword ptr [eax + 0x2c]",
+        "0x4ab1ca": "0xc5ba03",
+        "0x4ab1f9": "0x571010",
+        "0x4ab20f": "dword ptr [edx + 0x400]",
+        "0x4ab238": "0x4931e0",
+        "0x4ab247": "dword ptr [edx + 0x400]",
+        "0x4ab25a": "0x4931e0",
+        "0x4ab269": "dword ptr [eax + 0x400]"
+      },
+      "end_exclusive": "0x4ab28b",
+      "sha256": "195b750c5cb2f0c191a4f172818863d9690668e5fd9a727b3c3d724f4291c3a0",
+      "start": "0x4aaf80"
+    },
+    "obj_hp_damage": {
+      "calls": {
+        "0x4ac540": "dword ptr [eax + 0x244]",
+        "0x4ac55d": "0x4a8e70",
+        "0x4ac588": "dword ptr [edx + 0x32c]",
+        "0x4ac5a5": "dword ptr [edx + 0x314]",
+        "0x4ac5b1": "dword ptr [edx + 0x240]",
+        "0x4ac5cf": "0x438b60",
+        "0x4ac5d4": "0xc5c294",
+        "0x4ac5e0": "0x438b60",
+        "0x4ac5e5": "0xc5c294",
+        "0x4ac5ee": "0x438b60",
+        "0x4ac5f3": "0xc5c294",
+        "0x4ac605": "0x4ac370",
+        "0x4ac619": "dword ptr [edx + 0x2a0]",
+        "0x4ac623": "dword ptr [edx + 0x2a4]",
+        "0x4ac637": "0xc5abe3",
+        "0x4ac67f": "0xb30c10",
+        "0x4ac691": "dword ptr [edx + 0x118]",
+        "0x4ac6a0": "0xb30c10",
+        "0x4ac6a8": "dword ptr [edi + 0x118]",
+        "0x4ac6be": "0x4fb830"
+      },
+      "end_exclusive": "0x4ac6e0",
+      "sha256": "89a21936df3ad611b6a3687a7e2f3a9f68ded4f0da400d2659a0a72d8226a6ba",
+      "start": "0x4ac520"
+    },
+    "obj_hp_owner": {
+      "calls": {
+        "0x4f95ea": "0xbc3b90",
+        "0x4f95f9": "dword ptr [edx + 0x2bc]",
+        "0x4f9607": "dword ptr [eax + 0x2bc]",
+        "0x4f9611": "dword ptr [edx + 0x2b8]",
+        "0x4f961f": "dword ptr [eax + 0x2b8]"
+      },
+      "end_exclusive": "0x4f9631",
+      "sha256": "9713a30ff0a02b4a7680ff706c5802dfcca8196a4920c177da1f47aacca62b08",
+      "start": "0x4f95e7"
+    },
+    "obj_hp_root": {
+      "calls": {
+        "0x43ee05": "dword ptr [eax + 0x198]",
+        "0x43ee13": "dword ptr [edx + 0x198]"
+      },
+      "end_exclusive": "0x43ee28",
+      "sha256": "b921004be22f0301aada76118b43e7fa155c0fe1e6b8e3850a3410b8f60a4112",
+      "start": "0x43ee00"
+    },
+    "obj_hp_state": {
+      "calls": {
+        "0x4aaa2d": "dword ptr [edx + 0x35c]",
+        "0x4aaa3c": "dword ptr [edx + 0x35c]",
+        "0x4aaa6e": "dword ptr [eax + 0x9c]",
+        "0x4aaa7b": "0x4a5770",
+        "0x4aaa8f": "dword ptr [edx + 0x60]",
+        "0x4aaa94": "0x51cc50",
+        "0x4aaaab": "dword ptr [edx + 0x368]"
+      },
+      "end_exclusive": "0x4aaaba",
+      "sha256": "0fe2aeaf7ba84104ebfc1dab4f6dd9e0984d63830b4228dc5f31ac38e6353efd",
+      "start": "0x4aa9e0"
+    },
+    "obj_hp_vector": {
+      "calls": {
+        "0x4ac382": "0xc5abe3",
+        "0x4ac39e": "0x406070",
+        "0x4ac3e2": "0x406070",
+        "0x4ac426": "0x406070",
+        "0x4ac46a": "0x406070",
+        "0x4ac4ae": "0x406070",
+        "0x4ac4bc": "dword ptr [edx + 0x2b4]",
+        "0x4ac4c8": "dword ptr [eax + 0x40]",
+        "0x4ac4d4": "0x407070",
+        "0x4ac4dd": "dword ptr [edx + 0x44]",
+        "0x4ac4e9": "0x407070",
+        "0x4ac502": "0x407070",
+        "0x4ac510": "0x407070"
+      },
+      "end_exclusive": "0x4ac51b",
+      "sha256": "c179ee5db7281991c19218f8f1e6ff7d6c91b3c7850daeab63f7b88cb1f0e124",
+      "start": "0x4ac370"
+    },
+    "obj_hp_zero": {
+      "calls": {
+        "0x4a9ed5": "dword ptr [eax + 0x35c]",
+        "0x4a9ee6": "dword ptr [edx + 0x244]",
+        "0x4a9ef4": "dword ptr [eax + 0x240]",
+        "0x4a9f04": "dword ptr [edx + 0x170]"
+      },
+      "end_exclusive": "0x4a9f0e",
+      "sha256": "e4dfd816e07ff37c6a5eef493c8256477a3c82460e0485b7f5de97b917428fb0",
+      "start": "0x4a9ed0"
     },
     "obj_hunter_spittle": {
       "calls": {
@@ -7135,6 +8021,48 @@
       "end_exclusive": "0x6cb304",
       "sha256": "c23168aaaf5056506c27614eea7f7ba50e67f3b3a5548c1e20a205ee742ca851",
       "start": "0x6cb000"
+    },
+    "obj_install": {
+      "calls": {
+        "0x4ad32b": "0x4af570",
+        "0x4ad38b": "0x4af570",
+        "0x4ad3e8": "0xb313c0",
+        "0x4ad3f7": "0x4aecd0",
+        "0x4ad405": "0x4af570",
+        "0x4ad433": "0xb30fb0",
+        "0x4ad46a": "dword ptr [0xd0128c]",
+        "0x4ad499": "0xb30c10",
+        "0x4ad49f": "0xc5bbed",
+        "0x4ad4b4": "0x401e80",
+        "0x4ad4d0": "0xb30c10",
+        "0x4ad4df": "0xb30c10",
+        "0x4ad4ec": "0xade330",
+        "0x4ad58a": "0x4089f0",
+        "0x4ad626": "0x406070",
+        "0x4ad67b": "dword ptr [eax + 0x104]",
+        "0x4ad6bb": "0x401e80",
+        "0x4ad6ee": "0xb30c10",
+        "0x4ad6f8": "0x4b07e0",
+        "0x4ad721": "0xb313c0",
+        "0x4ad73c": "0xb313c0",
+        "0x4ad761": "dword ptr [edx + 0xc]",
+        "0x4ad773": "0xb30fb0",
+        "0x4ad79c": "0xb30c10",
+        "0x4ad7a2": "0xc5bbed",
+        "0x4ad7f3": "0x4ae7f0",
+        "0x4ad812": "0x4aee30",
+        "0x4ad821": "0xb30f70",
+        "0x4ad8b6": "dword ptr [eax + 0x230]",
+        "0x4ad8dd": "0x522cf0",
+        "0x4ad90c": "0xc5c294",
+        "0x4ad920": "0xc5c294",
+        "0x4ad9bc": "dword ptr [eax + 0xcc]",
+        "0x4ad9c9": "0x522c60",
+        "0x4ad9db": "dword ptr [edx + 0x1cc]"
+      },
+      "end_exclusive": "0x4ad9f4",
+      "sha256": "1ce63adaf3c8f0ba42636fa584844b25440c61a5fde23c64117135ebb7c577d4",
+      "start": "0x4ad2ee"
     },
     "obj_install_attack": {
       "calls": {
@@ -7289,6 +8217,69 @@
       "sha256": "46c8eb2418b003c7ef86a41935f25818c2eb679c7d644a58e703f3ee6212f0d9",
       "start": "0x6ccb80"
     },
+    "obj_map_domain": {
+      "calls": {},
+      "end_exclusive": "0x4083c7",
+      "sha256": "0b428e770090d8d9cff55771a2375aef304cba7c19841a4e2ef9abedc0774036",
+      "start": "0x4083a0"
+    },
+    "obj_map_id": {
+      "calls": {},
+      "end_exclusive": "0x40888b",
+      "sha256": "faf3a42e12b58cb14d8442f2fbf3236eff8feb642a855fba577542d6ad36da3d",
+      "start": "0x408880"
+    },
+    "obj_map_parent": {
+      "calls": {
+        "0x4a9982": "dword ptr [eax + 0x2b8]"
+      },
+      "end_exclusive": "0x4a99a4",
+      "sha256": "ddd46f69f24e316ba70407db0d354a297b124fbb872ce3270cb7d404624ad43e",
+      "start": "0x4a9980"
+    },
+    "obj_map_row": {
+      "calls": {
+        "0x51fc56": "0x610710",
+        "0x51fca0": "0x449800",
+        "0x51fcb8": "0xc5ba03",
+        "0x51fcc8": "dword ptr [eax + 0x6c]",
+        "0x51fccf": "dword ptr [edx + 0x28]",
+        "0x51fcdc": "dword ptr [eax + 0x28]",
+        "0x51fd23": "dword ptr [edx + 0x60]",
+        "0x51fd33": "dword ptr [eax + 0x60]",
+        "0x51fd38": "0x51daa0",
+        "0x51fd45": "dword ptr [edx + 0x5c]",
+        "0x51fd84": "0x498410",
+        "0x51fd8d": "dword ptr [edx + 0x28]",
+        "0x51fd9a": "dword ptr [eax + 0x28]",
+        "0x51fde4": "0x498410",
+        "0x51fdef": "dword ptr [eax + 0x2c]",
+        "0x51fe3f": "0x4ff490",
+        "0x51fe48": "0x51ee60",
+        "0x51fe59": "dword ptr [eax + 0x708]",
+        "0x51fe6b": "0x51d950",
+        "0x51fe94": "dword ptr [edx + 0x164]",
+        "0x51fec9": "0xbd46a0",
+        "0x51ff00": "0xbd46a0",
+        "0x51ff25": "dword ptr [eax + 0x2c]",
+        "0x51ff34": "dword ptr [edx + 0x1d0]",
+        "0x51ff40": "dword ptr [eax + 0x1d0]",
+        "0x51ff52": "dword ptr [edx + 0x2c]",
+        "0x51ffac": "dword ptr [eax + 0x10]",
+        "0x51ffb5": "dword ptr [edx + 0x2c]",
+        "0x51ffc0": "dword ptr [eax + 0x35c]",
+        "0x51ffe4": "0x490d00",
+        "0x51fff2": "dword ptr [edx + 0x2c]",
+        "0x520006": "0x51bf90",
+        "0x520015": "dword ptr [eax + 0x110]",
+        "0x520023": "dword ptr [edx + 0x110]",
+        "0x52002e": "dword ptr [edx + 0x10]",
+        "0x520044": "dword ptr [edx + 0x8c]"
+      },
+      "end_exclusive": "0x520066",
+      "sha256": "635f81d2d2aebd8868d73aa6918d96c2386f394b83f0c511a138a17583c3f0d0",
+      "start": "0x51fc3e"
+    },
     "obj_meteor_ctor": {
       "calls": {
         "0x5ef758": "0x49c040",
@@ -7355,6 +8346,15 @@
       "end_exclusive": "0x6bc2fb",
       "sha256": "151ddfe96e2c8b2e05d90460b91c68389e74f527925a8374b1afc6b646575880",
       "start": "0x6bbf20"
+    },
+    "obj_modes": {
+      "calls": {
+        "0x4ac74c": "0x440150",
+        "0x4ac769": "0x4401d0"
+      },
+      "end_exclusive": "0x4ac776",
+      "sha256": "9a073b25ce43cb25d0c87464b99e0656d065c19d736c1b9b046b03e998435e3e",
+      "start": "0x4ac73c"
     },
     "obj_motion_09": {
       "calls": {
@@ -7488,6 +8488,194 @@
       "sha256": "1908a6eaf4c2c0b7ce48509edaaa022cd766554dc2f2d8cf7831906041ec5592",
       "start": "0x5fac70"
     },
+    "obj_moving_network": {
+      "calls": {
+        "0x4fa7f1": "dword ptr [edx + 0x708]",
+        "0x4fa7fe": "dword ptr [esi + 0x24]",
+        "0x4fa809": "dword ptr [eax + 0x8c]"
+      },
+      "end_exclusive": "0x4fa811",
+      "sha256": "ae90076be762c3f530050230291a613d94ff4dfd75c23f1d65f0ff68a1c2ec4e",
+      "start": "0x4fa7e2"
+    },
+    "obj_observer": {
+      "calls": {
+        "0x4ab76f": "0x441a70",
+        "0x4ab78f": "dword ptr [eax + 0x35c]",
+        "0x4ab7a3": "dword ptr [edx + 0x100]",
+        "0x4ab7ab": "0xadabe0",
+        "0x4ab7b4": "dword ptr [eax + 0x35c]",
+        "0x4ab7d4": "dword ptr [edx + 0x100]",
+        "0x4ab7dc": "0xad79d0"
+      },
+      "end_exclusive": "0x4ab7e6",
+      "sha256": "f5d85592114fecf51612ff14fff423534eac29b9abc9ea6202ff6629bb4f967e",
+      "start": "0x4ab760"
+    },
+    "obj_observer_alt_seat": {
+      "calls": {
+        "0x57af3f": "0xa445f0",
+        "0x57af5e": "0x56e250",
+        "0x57af78": "0x4db0f0",
+        "0x57af7f": "0x56d3c0",
+        "0x57af84": "0xbdec50",
+        "0x57afaa": "0xbdec50",
+        "0x57afb8": "dword ptr [0x107f5ac]",
+        "0x57afce": "0xb289c0",
+        "0x57afd6": "0x56e250",
+        "0x57afea": "0xb29070",
+        "0x57aff9": "0x4db0e0",
+        "0x57b009": "0x4498c0",
+        "0x57b01a": "dword ptr [edx]",
+        "0x57b045": "dword ptr [eax + 0x1cc]",
+        "0x57b051": "dword ptr [eax + 0x1cc]",
+        "0x57b05d": "dword ptr [edx + 0x1cc]",
+        "0x57b069": "dword ptr [eax + 0x1cc]",
+        "0x57b07f": "0x4df210",
+        "0x57b08d": "0xa7efb0"
+      },
+      "end_exclusive": "0x57b092",
+      "sha256": "7dfb320b72bd62c106e24d677fd653b835eaedc546672b21d30b92d47167bece",
+      "start": "0x57aee0"
+    },
+    "obj_observer_clear": {
+      "calls": {},
+      "end_exclusive": "0x4db100",
+      "sha256": "5615b9a8e64a369c9bc1e9efd0e4f6b82720c5d7c439fc04f90c080033e27c04",
+      "start": "0x4db0f0"
+    },
+    "obj_observer_flag": {
+      "calls": {
+        "0x4df237": "dword ptr [eax + 0x8c]",
+        "0x4df24d": "dword ptr [edx + 0x8c]",
+        "0x4df26a": "dword ptr [eax + 0x8c]"
+      },
+      "end_exclusive": "0x4df287",
+      "sha256": "cb615efea724ddd50cac2408c82e6e21cc7e523b6d35bb8caab69555281c9fa9",
+      "start": "0x4df210"
+    },
+    "obj_observer_install": {
+      "calls": {
+        "0x4acedb": "dword ptr [edx + 0x35c]",
+        "0x4acef2": "dword ptr [eax + 0x35c]",
+        "0x4acf02": "dword ptr [edx + 0x35c]",
+        "0x4acf15": "dword ptr [eax + 0x35c]"
+      },
+      "end_exclusive": "0x4acf2c",
+      "sha256": "95b9027df09e923e2256577a82432a5c3d0dee6fd9f960793b5ce5e58e94e08d",
+      "start": "0x4aced0"
+    },
+    "obj_observer_message": {
+      "calls": {
+        "0x42e8bd": "0xbc8210",
+        "0x42e8c8": "0xbc8210",
+        "0x42e8e7": "dword ptr [0x107f5ac]",
+        "0x42e8fe": "0x43a180",
+        "0x42e935": "0xb3ca20",
+        "0x42e941": "0x40f9d0",
+        "0x42e946": "0xb3db10",
+        "0x42e955": "0x56c020",
+        "0x42e96c": "0x422e60",
+        "0x42e992": "0xbc8210",
+        "0x42e99d": "0xbc8210",
+        "0x42e9a9": "0xbc8250",
+        "0x42e9c5": "dword ptr [0x107f5ac]",
+        "0x42e9d9": "0x402180",
+        "0x42e9f8": "0x402180",
+        "0x42ea12": "0x56bdb0",
+        "0x42ea2d": "0xa58f20",
+        "0x42ea40": "0x56c470"
+      },
+      "end_exclusive": "0x42ea5b",
+      "sha256": "22835abd05d28d05cf9bdfee925fb4534679cb1220caaef7e64f880e70865c9c",
+      "start": "0x42e8bd"
+    },
+    "obj_observer_modes": {
+      "calls": {
+        "0x441a7e": "0x402180"
+      },
+      "end_exclusive": "0x441ab6",
+      "sha256": "a51ad76bb873b809e1e511e6df2fe10c5e83bcc1a79e782b84491d34bd71b2ee",
+      "start": "0x441a70"
+    },
+    "obj_observer_seat": {
+      "calls": {
+        "0x56be0c": "0x56e250",
+        "0x56be34": "0x5497d0",
+        "0x56be41": "0x4db0f0",
+        "0x56be48": "0x56d3c0",
+        "0x56be57": "0xb1b2f0",
+        "0x56be6c": "0xa97b20",
+        "0x56be7a": "0x56e250",
+        "0x56be8e": "0xb1b9c0",
+        "0x56be9f": "0x4db0e0",
+        "0x56beaf": "0x4498c0",
+        "0x56bed8": "0xa97b20",
+        "0x56bee6": "0xa97c80",
+        "0x56bef2": "dword ptr [edx]",
+        "0x56bf1a": "dword ptr [eax + 0x1cc]",
+        "0x56bf26": "dword ptr [edx + 0x1cc]",
+        "0x56bf32": "dword ptr [eax + 0x1cc]",
+        "0x56bf3e": "dword ptr [edx + 0x1cc]",
+        "0x56bf54": "0x4df210",
+        "0x56bf62": "0xa973b0"
+      },
+      "end_exclusive": "0x56bf67",
+      "sha256": "58983ed63f3433f8baebffa3c0120f688547d4329056fddaa843a00c9e52ac69",
+      "start": "0x56bdb0"
+    },
+    "obj_parent_release": {
+      "calls": {
+        "0x4addef": "0xbd46a0"
+      },
+      "end_exclusive": "0x4ade10",
+      "sha256": "80233b57b9538170010424375a1df15760766b3350b11cc197c8796bb357ac02",
+      "start": "0x4addb8"
+    },
+    "obj_particles": {
+      "calls": {
+        "0x4abd90": "dword ptr [0xd015f8]",
+        "0x4abde7": "dword ptr [eax + 0x34]",
+        "0x4abdf0": "dword ptr [eax + 0xa0]",
+        "0x4abdfd": "dword ptr [edx + 0x30]",
+        "0x4abe06": "dword ptr [eax + 0x9c]",
+        "0x4abe13": "dword ptr [edx + 0x2c]",
+        "0x4abe1c": "dword ptr [eax + 0x98]",
+        "0x4abe2a": "dword ptr [edx + 0x28]",
+        "0x4abeb4": "0xb30c10",
+        "0x4abebc": "dword ptr [ebx + 0x118]",
+        "0x4abeec": "dword ptr [edx + 0xa0]",
+        "0x4abefe": "dword ptr [edx + 0x9c]",
+        "0x4abf10": "dword ptr [edx + 0x98]",
+        "0x4abf23": "dword ptr [eax + 0x28]",
+        "0x4abf2e": "dword ptr [edx + 0x5c]",
+        "0x4abf45": "0x520160",
+        "0x4abf59": "0xc5abe3"
+      },
+      "end_exclusive": "0x4abf76",
+      "sha256": "6cdbab492372b5dc5dd9942b57d4cc6e6535b48d3748e865db897fb67806c54e",
+      "start": "0x4abd60"
+    },
+    "obj_path_push": {
+      "calls": {
+        "0xb48c2d": "0xa65c40"
+      },
+      "end_exclusive": "0xb48c65",
+      "sha256": "5f3721c83e057d02af0cfd83908ff4113b70472f55dac4447282756b6e8dfcc0",
+      "start": "0xb48be0"
+    },
+    "obj_path_stack": {
+      "calls": {
+        "0xb33be9": "0xb48be0",
+        "0xb33d0d": "0xc5dcf2",
+        "0xb33d22": "0xb491b0",
+        "0xb33d37": "0xb491b0",
+        "0xb33d48": "0xb491b0"
+      },
+      "end_exclusive": "0xb33d53",
+      "sha256": "37ac4b15a57b58565d3b72762ef1660ac83b1d1de371476495c06673a82e1615",
+      "start": "0xb33bb0"
+    },
     "obj_piercing_declaration": {
       "calls": {
         "0x90082e": "0x4048d0",
@@ -7506,6 +8694,27 @@
       "end_exclusive": "0x4ac879",
       "sha256": "c65c3cdebd6062e22284ef3a4df0b3eebac9c4bbf1b6090e107a9c6ab23bded5",
       "start": "0x4ac84f"
+    },
+    "obj_quest_clear": {
+      "calls": {
+        "0x51c302": "0x402180",
+        "0x51c321": "dword ptr [eax + 0x1d0]",
+        "0x51c362": "dword ptr [edx + 0x2c]",
+        "0x51c374": "dword ptr [eax + 0x1d0]",
+        "0x51c38a": "dword ptr [edx + 0x1d0]",
+        "0x51c399": "dword ptr [eax + 0x400]",
+        "0x51c3a9": "dword ptr [edx + 0x2c]",
+        "0x51c3ce": "dword ptr [0x107f5ac]"
+      },
+      "end_exclusive": "0x51c41a",
+      "sha256": "8d6a6d1c6d2cf75a1fff08a42b5d6524e7be2d180f77eb3a85645bc0631d08e4",
+      "start": "0x51c2f9"
+    },
+    "obj_quest_install": {
+      "calls": {},
+      "end_exclusive": "0x4acdae",
+      "sha256": "b8f1fdaa8f7bd2c43d6bfc33ab787473f98f39cff085c042306449776704d15c",
+      "start": "0x4acd9d"
     },
     "obj_red_rock": {
       "calls": {
@@ -7558,6 +8767,34 @@
       "end_exclusive": "0x5f0810",
       "sha256": "f9f8cb8c5908742f2df519a1f7fadabfa8d69df11ad69a06e974eeb86ded2d3c",
       "start": "0x5f07b0"
+    },
+    "obj_room_snapshot": {
+      "calls": {
+        "0x42e275": "0xbc8210",
+        "0x42e281": "0xbc8250",
+        "0x42e28e": "0x402180",
+        "0x42e2ad": "0x402180",
+        "0x42e2ca": "0x56bdb0",
+        "0x42e2ec": "0x56c470",
+        "0x42e303": "0xbc8210"
+      },
+      "end_exclusive": "0x42e320",
+      "sha256": "af3dc319308c0a243059f53dd27a37a7158d62b7967bec3dc59c45933fc9c3e3",
+      "start": "0x42e275"
+    },
+    "obj_room_snapshot_alt": {
+      "calls": {
+        "0x42e5ec": "0x402180"
+      },
+      "end_exclusive": "0x42e610",
+      "sha256": "9110cc962e4b7da50fa432d72a22baea7e11d1f0d7d271d02a4137c977bab62d",
+      "start": "0x42e5d4"
+    },
+    "obj_school": {
+      "calls": {},
+      "end_exclusive": "0x4401e6",
+      "sha256": "730dd978aebccff7ce5bb6e5a38ecad5c68a87830a9191c7970814a258f1f166",
+      "start": "0x4401d0"
     },
     "obj_shake": {
       "calls": {
@@ -7678,6 +8915,28 @@
       "sha256": "ecf3a832e810be956cc9cb9b78a552ea4a3b15cc84dd4067a08fadd327734c2f",
       "start": "0x4a9e60"
     },
+    "obj_stationary_network": {
+      "calls": {
+        "0x4fa528": "dword ptr [edx + 0x708]",
+        "0x4fa535": "dword ptr [esi + 0x24]",
+        "0x4fa540": "dword ptr [eax + 0x8c]",
+        "0x4fa54c": "0x51e7f0",
+        "0x4fa55c": "dword ptr [edx + 0x24]"
+      },
+      "end_exclusive": "0x4fa55f",
+      "sha256": "e3049653e995849f1b7ab2f613ec31a96c539d929719e2dc285ef51dcffb89af",
+      "start": "0x4fa519"
+    },
+    "obj_summon_network": {
+      "calls": {
+        "0x4fad8f": "dword ptr [eax + 0x708]",
+        "0x4fad9d": "0x51e7f0",
+        "0x4fadc1": "dword ptr [edx + 0x708]"
+      },
+      "end_exclusive": "0x4fadd0",
+      "sha256": "6796d3bd49ea15ab992db41c779303040f14e8935401e938f1c863b8cf31287c",
+      "start": "0x4fad87"
+    },
     "obj_thunder_ctor": {
       "calls": {
         "0x5ef068": "0x49c040",
@@ -7687,6 +8946,60 @@
       "end_exclusive": "0x5ef0a1",
       "sha256": "f8bd921c9b02ced3cb59c8d01ee4286666477e0bd7730a8b67d9d4fc1daf195d",
       "start": "0x5ef040"
+    },
+    "obj_timer": {
+      "calls": {},
+      "end_exclusive": "0xb2fb19",
+      "sha256": "9c542698f318841c9168c28f3454c5e78f3047901b0d2a5edde71bfe4b69ade2",
+      "start": "0xb2fa10"
+    },
+    "obj_tournament": {
+      "calls": {},
+      "end_exclusive": "0x44015f",
+      "sha256": "c0f0cca74956090ace46c84705064ee8fa495df9ea65e7bc1cc2dac5ebf5c526",
+      "start": "0x440150"
+    },
+    "obj_trap_map": {
+      "calls": {
+        "0x51fc56": "0x610710",
+        "0x51fca0": "0x449800",
+        "0x51fcb8": "0xc5ba03",
+        "0x51fcc8": "dword ptr [eax + 0x6c]",
+        "0x51fccf": "dword ptr [edx + 0x28]",
+        "0x51fcdc": "dword ptr [eax + 0x28]",
+        "0x51fd23": "dword ptr [edx + 0x60]",
+        "0x51fd33": "dword ptr [eax + 0x60]",
+        "0x51fd38": "0x51daa0",
+        "0x51fd45": "dword ptr [edx + 0x5c]",
+        "0x51fd84": "0x498410",
+        "0x51fd8d": "dword ptr [edx + 0x28]",
+        "0x51fd9a": "dword ptr [eax + 0x28]",
+        "0x51fde4": "0x498410",
+        "0x51fdef": "dword ptr [eax + 0x2c]",
+        "0x51fe3f": "0x4ff490",
+        "0x51fe48": "0x51ee60",
+        "0x51fe59": "dword ptr [eax + 0x708]",
+        "0x51fe6b": "0x51d950",
+        "0x51fe94": "dword ptr [edx + 0x164]",
+        "0x51fec9": "0xbd46a0",
+        "0x51ff00": "0xbd46a0",
+        "0x51ff25": "dword ptr [eax + 0x2c]",
+        "0x51ff34": "dword ptr [edx + 0x1d0]",
+        "0x51ff40": "dword ptr [eax + 0x1d0]",
+        "0x51ff52": "dword ptr [edx + 0x2c]",
+        "0x51ffac": "dword ptr [eax + 0x10]",
+        "0x51ffb5": "dword ptr [edx + 0x2c]",
+        "0x51ffc0": "dword ptr [eax + 0x35c]",
+        "0x51ffe4": "0x490d00",
+        "0x51fff2": "dword ptr [edx + 0x2c]",
+        "0x520006": "0x51bf90",
+        "0x520015": "dword ptr [eax + 0x110]",
+        "0x520023": "dword ptr [edx + 0x110]",
+        "0x52002e": "dword ptr [edx + 0x10]"
+      },
+      "end_exclusive": "0x520044",
+      "sha256": "c62b323236984e829e9f575995452739611dffbc0987d9ccd671244b68ef22e8",
+      "start": "0x51fc50"
     },
     "obj_trigger_shake": {
       "calls": {

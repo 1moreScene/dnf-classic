@@ -41,6 +41,6 @@
 | 17 | `[armor break]` | 破甲 | 插值 | 1 |
 | 18 | `[none]` | 空槽 | 不占表行 | 不适用 |
 
-灼伤的第 3、4 参数默认是队伍过滤开关 1 和范围攻击间隔 3000 毫秒。混乱默认参数为 1。`[weakness]` 有独立的 ATK 读取分支，不能当作 `[element]` 的别名。耐久消耗的触发率另取 `etc/etcparameter.etc` 的 `[durability decrease rate]` 前两项。
+灼伤的第 3、4 参数默认是队伍过滤开关 1 和范围攻击间隔 3000 毫秒。混乱默认参数为 1。`[weakness]` 有独立的 ATK 读取分支，不能当作 `[element]` 的别名。耐久消耗的触发率取 `etc/etcparameter.etc` 的 `[durability decrease rate]`，依次对应普通武器、非武器和神枪手武器。
 
 [运行时入口、收发路径、效果验证与限制](../resources/active-status.md)。

@@ -58,16 +58,180 @@ pub fn add_rest(
         .add(scene, assets, character, position, false, false)
 }
 
+/// 4B52D9、4B58CC 的两种昵称显示方式。
+#[derive(Clone, Copy)]
+pub(crate) enum PlayerLabel {
+    Level(i32),
+    Rank(i32),
+}
+
+/// 4B4B70 接收角色投影后的头顶位置，等级和姓名间隔 3 像素，整组水平居中。
+pub(crate) fn draw_player_name(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut crate::font::Font,
+    prefix: &str,
+    [x, head_y]: [i32; 2],
+    name: &str,
+    label: PlayerLabel,
+    in_party: bool,
+) -> Result<()> {
+    use crate::layout;
+
+    let (level, rank) = match label {
+        PlayerLabel::Level(value) => (format!("Lv.{value}"), None),
+        PlayerLabel::Rank(grade) => (
+            String::new(),
+            Some(assets.sprite("interface/pvp_ranksmall.img", grade)?),
+        ),
+    };
+    let level_width = if let Some(rank) = &rank {
+        rank.width as i32 + rank.trim[0]
+    } else {
+        font.width(&level)?
+    };
+    let width = level_width + 3 + font.width(name)?;
+    let start = [x - width / 2, head_y - 24];
+    // 440150 仅在游戏模式 7 返回真；普通城镇和地下城走 4B5600，开启共享字形缓存描边。
+    let style = dnf_pvf::ui::TextStyle {
+        string_id: 0,
+        width: u16::MAX,
+        alignment: 0,
+        bold: false,
+        outline: true,
+        line_limit: 1,
+        rgba: if in_party {
+            [255, 231, 0, 255]
+        } else {
+            [255; 4]
+        },
+    };
+    if let PlayerLabel::Rank(grade) = label {
+        // 4B5BF4 与 4B5D84 共用基准，段位比姓名上移三像素。
+        let pos = [start[0], start[1] - 3];
+        layout::additive_image(
+            scene,
+            assets,
+            &format!("{prefix}-rank-glow"),
+            "interface/pvp_ranksmallglow.img",
+            grade,
+            pos,
+        )?;
+        layout::image(
+            scene,
+            assets,
+            &format!("{prefix}-rank"),
+            "interface/pvp_ranksmall.img",
+            grade,
+            pos,
+        )?;
+    } else {
+        layout::styled_text(
+            scene,
+            assets,
+            font,
+            &format!("{prefix}-level"),
+            &level,
+            start,
+            style,
+        )?;
+    }
+    layout::styled_text(
+        scene,
+        assets,
+        font,
+        &format!("{prefix}-name"),
+        name,
+        [start[0] + level_width + 3, start[1]],
+        style,
+    )?;
+    Ok(())
+}
+
 /// 已解析的有序装备动作；位置、朝向与播放实例由每个角色对象分别持有。
 #[derive(Clone, Debug)]
 pub struct AppearanceMotion {
     pub caption_height: i32,
     pub layers: Vec<String>,
     pub(crate) body_layer: usize,
+    pub(crate) weapon_layers: Vec<usize>,
+    pub(crate) weapon_priorities: Vec<i32>,
+    pub(crate) spectrum: Option<([u8; 4], i32)>,
+    title: Option<(String, [i32; 2])>,
     // 保留不含皮肤变化参数的主体动作路径，换装时仍能找到同一个动作。
     timing_path: String,
 }
 impl AppearanceMotion {
+    /// 466400、45E540 和 4C6E60 按称号目录取第一项。首图不可用时不影响角色其他层。
+    fn title_clip(
+        assets: &mut Assets,
+        item: &dnf_pvf::equipment::Equipment,
+    ) -> Result<Option<(String, [i32; 2])>> {
+        let Some(name) = item
+            .parameters
+            .as_ref()
+            .and_then(|p| p.custom_animation.first())
+            .filter(|n| !n.is_empty())
+        else {
+            return Ok(None);
+        };
+        let path = dnf_pvf::passive_object::relative(&item.path, name)?;
+        assets.mount("equipment-title-resources.json")?;
+        let Ok(clip) = assets.animation(&path) else {
+            return Ok(None);
+        };
+        let Some((image, index)) = clip.frames.first().and_then(|f| f.image.as_ref()) else {
+            return Ok(None);
+        };
+        let Ok(sprite) = assets.sprite(image, *index) else {
+            return Ok(None);
+        };
+        assets.check_title_frames(&path)?;
+        Ok(Some((
+            path,
+            [sprite.width.try_into()?, sprite.height.try_into()?],
+        )))
+    }
+    /// 4B4D9C、4B52D6 用首图尺寸对齐称号，地下城按角色时间更新，城镇继承原播放实例。
+    pub(crate) fn draw_title(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        name: &str,
+        [x, y]: [i32; 2],
+        height: i32,
+        dungeon_time: Option<i32>,
+    ) -> Result<()> {
+        let Some((path, [width, h])) = &self.title else {
+            return Ok(());
+        };
+        if dungeon_time.is_none() && assets.show_rank {
+            return Ok(());
+        }
+        let top = if dungeon_time.is_some() {
+            34 + 26
+        } else {
+            12 + h + 17
+        };
+        let id = scene.add_control(
+            Control::new(
+                format!("{name}-title"),
+                [x - width / 2, y - height - top],
+                Parameters::Animation { path: path.clone() },
+            )?,
+            assets,
+        )?;
+        if let Some(now) = dungeon_time {
+            let mut clock =
+                dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?, 0)?;
+            clock.seek_elapsed(now, now)?;
+            clock.advance(now)?;
+            scene.sync_game_animation(id, &clock, false, 1.)?;
+        } else {
+            scene.use_game_animation(id, assets, false)?;
+        }
+        Ok(())
+    }
     /// 主体碰撞由 CHR 动画持有，只给装备层安装附加碰撞。
     pub fn additional_layers(&self) -> impl Iterator<Item = &String> {
         self.layers
@@ -200,7 +364,7 @@ impl AppearanceMotion {
         );
         ensure!(frame.image.is_some(), "rest body first image missing");
         let height = frame.bounds(assets, 1.)?.top;
-        let mut layers = vec![(0, timing_path.clone(), skin_variation)];
+        let mut layers = vec![(0, timing_path.clone(), skin_variation, false)];
         // 4B12F0 以已占用部位的 0 或空槽的 -1 起算，只有严格更高优先级才覆盖。
         let mut replacements = std::collections::BTreeMap::new();
         for item in equipped.values() {
@@ -217,6 +381,15 @@ impl AppearanceMotion {
                 }
             }
         }
+        let title = equipped
+            .get(&10)
+            .map(|item| Self::title_clip(assets, item))
+            .transpose()?
+            .flatten();
+        let spectrum = equipped
+            .get(&9)
+            .and_then(|item| item.parameters.as_ref()?.spectrum)
+            .filter(|(_, life)| *life > 0);
         let mut sources = Vec::new();
         for (slot, item) in equipped {
             if slot >= 10 || slot == 8 || replacements.contains_key(&slot) {
@@ -235,7 +408,11 @@ impl AppearanceMotion {
             } else {
                 weapon =
                     EquipmentAppearance::for_job(&assets.pvf.read(&item.path)?, character.job)?;
-                (weapon.variation, &weapon.layers)
+                // 没有声明图层时，装备仍参与战斗计算，不向 ANI 传入虚构的变化编号。
+                if weapon.layers.is_empty() {
+                    continue;
+                }
+                (weapon.variation.context("missing weapon variation")?, &weapon.layers)
             };
             let folder = item
                 .path
@@ -278,20 +455,30 @@ impl AppearanceMotion {
                 if is_avatar && assets.missing_avatar_layer(&path, variation)? {
                     continue;
                 }
-                layers.push((priority, path, variation));
+                layers.push((priority, path, variation, slot == 9));
             }
         }
         layers.sort_by_key(|layer| layer.0);
         // 主体最先插入，稳定排序后位于所有负层之后、所有同优先级的装备之前。
         let body_layer = layers.partition_point(|layer| layer.0 < 0);
         let mut paths = Vec::new();
-        for (_, path, variation) in layers {
+        let mut weapon_layers = Vec::new();
+        let mut weapon_priorities = Vec::new();
+        for (priority, path, variation, weapon) in layers {
+            if weapon {
+                weapon_priorities.push(priority);
+                weapon_layers.push(paths.len());
+            }
             let path = assets.varied_animation(&normalize(&path), variation, &timing_path)?;
             paths.push(path);
         }
         Ok(Self {
             caption_height: height,
             body_layer,
+            weapon_layers,
+            weapon_priorities,
+            title,
+            spectrum,
             layers: paths,
             timing_path,
         })
@@ -349,4 +536,190 @@ impl AppearanceMotion {
         }
         Ok(self.caption_height)
     }
+}
+
+/// 实际称号和武器层离屏绘制，比较第一帧、同帧拖影与到期帧的像素。
+#[cfg(test)]
+#[test]
+fn equipment_title_spectrum() -> Result<()> {
+    use crate::{actor_view::Spectrum, canvas::Canvas, font::Font};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for name in [
+        "character-resources.json",
+        "appearance-resources.json",
+        "job-resources.json",
+    ] {
+        assets.mount(name)?;
+    }
+    let mut font = Font::new(assets.font()?)?;
+    let mut checked = 0;
+    let mut unavailable = Vec::new();
+    let mut loaded = std::collections::BTreeSet::new();
+    let mut skipped = Vec::new();
+    for (&id, item) in &assets.equipment()?.0 {
+        if item.slot != 10
+            || item
+                .parameters
+                .as_ref()
+                .is_none_or(|p| p.custom_animation.is_empty())
+        {
+            continue;
+        }
+        checked += 1;
+        let source = dnf_pvf::passive_object::relative(
+            &item.path,
+            &item.parameters.as_ref().unwrap().custom_animation[0],
+        )?;
+        let original = assets.animation(&source).ok();
+        if let Some((path, _)) = AppearanceMotion::title_clip(&mut assets, item)? {
+            if loaded.insert(path.clone()) {
+                assets.game_animation(&path)?;
+                let original = original.unwrap();
+                let visual = assets.animation(&path)?;
+                assert_eq!(original.frames.len(), visual.frames.len());
+                for (before, frame) in original.frames.iter().zip(&visual.frames) {
+                    assert_eq!(before.delay, frame.delay);
+                    if let Some((image, index)) = &frame.image {
+                        assets
+                            .sprite(image, *index)
+                            .with_context(|| format!("title {id} {path}"))?;
+                    } else if let Some((_, index)) = before.image {
+                        skipped.push((id, index));
+                    }
+                }
+            }
+        } else {
+            unavailable.push(id);
+        }
+    }
+    assert_eq!(checked, 193);
+    assert_eq!(unavailable, [26032, 26495]);
+    assert_eq!(
+        skipped,
+        [
+            (26067, 15),
+            (26067, 16),
+            (26067, 17),
+            (26067, 18),
+            (26067, 19),
+            (26119, 75),
+            (26149, 20)
+        ]
+    );
+    let row = |slot, item| dnf_protocol::Appearance {
+        slot,
+        item,
+        look: 0,
+        attribute: 0,
+        enchant: 0,
+    };
+    let actor = Character {
+        slot: 0,
+        name: String::new(),
+        job: 0,
+        growth: 0,
+        level: 60,
+        pvp_grade: 0,
+        appearance: vec![row(9, 27082), row(10, 26001)],
+    };
+    let a = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
+    assert!(a.title.is_some());
+    assert_eq!(a.spectrum, Some(([50, 20, 200, 200], 500)));
+    assert!(!a.weapon_layers.is_empty());
+    let mut scene = Scene::from_document(
+        "equipment",
+        dnf_pvf::ui::Document {
+            encoding: "utf-8-bom",
+            controls: vec![],
+        },
+        &mut assets,
+    )?;
+    let point = [320, 320];
+    a.add(&mut scene, &mut assets, &actor, point, false, false)?;
+    a.draw_title(
+        &mut scene,
+        &mut assets,
+        "test",
+        point,
+        a.caption_height,
+        Some(100),
+    )?;
+    let mut canvas = Canvas::new(640, 480)?;
+    scene.render(&mut assets, &mut font, &mut canvas)?;
+    scene.spectra.insert(
+        a.layers.len() - 1,
+        Spectrum::new(&a, 0, [320, 320, 0], Some(1)).unwrap(),
+    );
+    let mut sample = |at| -> Result<_> {
+        let mut canvas = Canvas::new(640, 480)?;
+        scene.elapsed_ms = at;
+        scene
+            .spectra
+            .values()
+            .next()
+            .unwrap()
+            .draw(&scene, &mut assets, &mut canvas)?;
+        Ok(canvas.pixels)
+    };
+    let initial = sample(0)?;
+    let echo = sample(1)?;
+    assert!(initial != echo);
+    assert!(sample(1)? == echo);
+    assert!(sample(501)? == initial);
+    Ok(())
+}
+
+/// 用真实待机层检查 AD95AE 原帧与 AD95E5 火属性叠加的像素，撤销后应恢复原始颜色。
+#[cfg(test)]
+#[test]
+fn enchant_weapon_layers() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font};
+    use dnf_pvf::ui::Document;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("character-resources.json")?;
+    assets.mount("appearance-resources.json")?;
+    assets.mount("job-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let actor = Character {
+        slot: 0,
+        name: String::new(),
+        job: 0,
+        growth: 0,
+        level: 1,
+        pvp_grade: 0,
+        appearance: Vec::new(),
+    };
+    let appearance = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
+    assert!(!appearance.weapon_layers.is_empty());
+    assert!(!appearance.weapon_layers.contains(&appearance.body_layer));
+    let mut scene = Scene::from_document(
+        "equipment",
+        Document {
+            encoding: "utf-8-bom",
+            controls: Vec::new(),
+        },
+        &mut assets,
+    )?;
+    appearance.add(&mut scene, &mut assets, &actor, [320, 240], false, false)?;
+    let mut render = |overlay| -> Result<_> {
+        for &index in &appearance.weapon_layers {
+            scene.states[index].animation_overlay = overlay;
+        }
+        let mut canvas = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        Ok(canvas.pixels)
+    };
+    let original = render(None)?;
+    let tinted = render(Some((2, [255, 0, 0, 220])))?;
+    assert!(original != tinted);
+    assert!(
+        original
+            .iter()
+            .zip(tinted)
+            .all(|(&a, b)| a & 0xffff == b & 0xffff)
+    );
+    assert!(original == render(None)?);
+    Ok(())
 }

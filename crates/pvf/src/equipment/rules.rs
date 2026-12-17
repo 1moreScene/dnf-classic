@@ -10,22 +10,6 @@ pub struct Jewel {
     pub strings: BTreeMap<String, String>,
     pub numbers: SortedMap<i32>,
     pub enchant: Ability,
-    pub trigger: Option<JewelTrigger>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct JewelTrigger {
-    pub cooldown: i32,
-    pub condition: String,
-    pub argument: i32,
-    pub target: String,
-    pub duration: Option<i32>,
-    pub probability: i32,
-    pub action: String,
-    pub attribute: String,
-    pub operator: String,
-    pub amount: i32,
-    pub interval: Option<i32>,
 }
 
 #[derive(Debug)]
@@ -45,6 +29,7 @@ pub struct EquipmentPartSet {
 
 #[derive(Debug, Default)]
 pub struct AvatarRules {
+    pub enchanter: Enchanter,
     pub stackables: BTreeMap<u32, Stackable>,
     pub part_sets: BTreeMap<i32, EquipmentPartSet>,
     pub sets: BTreeMap<i32, PartSet>,
@@ -108,57 +93,6 @@ impl Avatar {
     }
 }
 
-impl JewelTrigger {
-    /// 条件属性与常驻 enchant 分开，恢复行另有间隔参数。
-    fn read(r: &mut Reader) -> Result<Self> {
-        expect(r, "[cooltime]")?;
-        let cooldown = r.integer()?;
-        let condition = r.tag()?;
-        ensure!(
-            matches!(condition.as_str(), "[casting]" | "[attack success]"),
-            "unknown jewel condition"
-        );
-        let argument = r.integer()?;
-        expect(r, "[/if]")?;
-        expect(r, "[then]")?;
-        expect(r, "[target]")?;
-        let target = r.string()?;
-        let mut tag = r.tag()?;
-        let duration = if tag == "[duration]" {
-            let d = r.integer()?;
-            tag = r.tag()?;
-            Some(d)
-        } else {
-            None
-        };
-        ensure!(tag == "[probability]", "jewel probability missing");
-        let probability = r.integer()?;
-        let action = r.tag()?;
-        ensure!(
-            matches!(action.as_str(), "[restore]" | "[stat]"),
-            "unknown jewel action"
-        );
-        let attribute = r.string()?;
-        let operator = r.string()?;
-        let amount = r.integer()?;
-        let interval = (action == "[restore]").then(|| r.integer()).transpose()?;
-        expect(r, "[/then]")?;
-        Ok(Self {
-            cooldown,
-            condition,
-            argument,
-            target,
-            duration,
-            probability,
-            action,
-            attribute,
-            operator,
-            amount,
-            interval,
-        })
-    }
-}
-
 impl Jewel {
     /// 仅以 STK 的类型声明识别徽章，不按文件名、目录或编号段分类。
     fn parse(raw: &[u8]) -> Result<Option<Self>> {
@@ -208,14 +142,16 @@ impl Jewel {
                     }
                     expect(&mut r, "[/avatar jewel target type]")?;
                 }
-                "[enchant]" => loop {
-                    let tag = r.tag()?;
-                    match tag.as_str() {
-                        "[/enchant]" => break,
-                        "[if]" => j.trigger = Some(JewelTrigger::read(&mut r)?),
-                        _ => j.enchant.read(&mut r, &tag)?,
-                    }
-                },
+                "[enchant]" => {
+                    let end = r.values[r.at..].iter().position(|t|
+                        t.kind == TokenKind::Tag && t.value.eq_ignore_ascii_case("[/enchant]"))
+                        .context("missing [/enchant]")?;
+                    let fields = ItemFields::read(Reader {
+                        values: r.values.drain(r.at..r.at+end).collect(), at: 0
+                    })?;
+                    j.enchant = enchant::ability(&fields)?;
+                    r.at += 1;
+                }
                 _ => bail!("unknown avatar jewel tag {t}"),
             }
         }
@@ -299,13 +235,29 @@ impl AvatarRules {
         for (id, path) in numbered_paths(&archive.read("stackable/stackable.lst")?)? {
             let path = format!("stackable/{path}");
             let raw = archive.read(&path)?;
-            let stackable = Stackable::parse(path.clone(), &raw)
+            let fields = ItemFields::parse(&raw).with_context(|| format!("STK {id}: {path}"))?;
+            let mut stackable = Stackable::read(path.clone(), &fields)
                 .with_context(|| format!("stackable {id}: {path}"))?;
+            // 仅在无限召唤缺少扣料字段且原脚本完全匹配时，使用两种原文共同确认的材料。
+            if stackable.kind == "[unlimited waste]"
+                && let Some(item) = &mut stackable.consumable
+                && item.summon.is_some() && item.costs.is_empty()
+            {
+                const COSTS: &[(u32, u32, u32, u32)] = include!("described_costs.rs");
+                let crc = crc32fast::hash(&raw);
+                for &(_, _, material, count) in COSTS.iter().filter(|&&(i, hash, _, _)| i == id && hash == crc) {
+                    item.costs.push((material, count));
+                }
+            }
             rules.stackables.insert(id, stackable);
             if let Some(j) = Jewel::parse(&raw).with_context(|| format!("jewel {id} {path}"))? {
                 rules.jewels.insert(id, j);
+            } else if fields.field("[enchant]").is_some() || fields.value("[string data]") == "[enchant]" {
+                rules.enchanter.register(id, &fields)
+                    .with_context(|| format!("enchant {id} {path}"))?;
             }
         }
+        rules.enchanter.load_job(archive)?;
         Ok(rules)
     }
 

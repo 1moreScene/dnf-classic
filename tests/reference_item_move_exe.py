@@ -8,6 +8,90 @@ from reference_dungeon_exe import DungeonMachine
 class OriginalItemMove(DungeonMachine):
     """保留原格子循环、分支和图标叠加顺序。"""
 
+    def item_keys(self, keys):
+        """执行 A42F90 的物品键帽循环，仅替代设置读取、IMG 查帧和画布提交。"""
+        for index, key in enumerate(keys):
+            slot = self.table + index * 0x40
+            self.write_i(self.owner + 0xC + 4 * index, slot)
+            self.write_i(slot + 0x14, 84 + index * 30)
+            self.write_i(slot + 0x18, 441)
+            self.write_i(self.vector + 4 * (32 + index), key)
+        self.cpu.mem_write(0xB47940, bytes.fromhex('8b442404 8b0485') +
+                           struct.pack('<I', self.vector) + bytes.fromhex('c20400'))
+        self.cpu.mem_write(0xBAC6E0, bytes.fromhex('8b442404 c20400'))
+        self.cpu.mem_write(0xBCBAF0, bytes.fromhex('c20c00'))
+        drawn = []
+
+        def capture(cpu, address, size, data):
+            """截取提交到画布的两个坐标和原始键盘帧号。"""
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            drawn.append(struct.unpack('<iii', cpu.mem_read(sp + 4, 12)))
+
+        hook = self.cpu.hook_add(UC_HOOK_CODE, capture, begin=0xBCBAF0, end=0xBCBAF0)
+        try:
+            self.cpu.reg_write(UC_X86_REG_ECX, self.owner)
+            self.run(0xA42F90, 0xA42FF2)
+            return drawn
+        finally:
+            self.cpu.hook_del(hook)
+
+    def use_slot(self, slot, kind, part=9, busy=False):
+        """执行原 48A720 和类型判断，只截取最终两个请求的实参。"""
+        self.write_i(self.owner + 0x20, self.vector)
+        self.write_i(self.owner + 0x44, int(busy))
+        self.write_i(self.vector + slot * 4, self.obj if kind else 0)
+        self.write_i(self.obj, 0xD29DFC)
+        self.write_i(self.obj + 4, kind)
+        self.write_i(self.obj + 0x124, part)
+        calls = []
+
+        def capture(cpu, address, size, data):
+            """读取 488A20 的背包格、部位和数量，或 48A400 的来源格。"""
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            count = 3 if address == 0x488A20 else 1
+            calls.append((address, *struct.unpack('<' + 'I' * count, cpu.mem_read(sp + 4, count * 4))))
+
+        hooks = []
+        for address, pop in ((0x488A20,12),(0x48A400,4)):
+            self.cpu.mem_write(address, b'\xc2'+struct.pack('<H',pop))
+            hooks.append(self.cpu.hook_add(UC_HOOK_CODE, capture, begin=address, end=address))
+        try:
+            self.cpu.reg_write(UC_X86_REG_ECX,self.owner)
+            self.integer(0x48A720,slot)
+            return calls
+        finally:
+            for hook in hooks:
+                self.cpu.hook_del(hook)
+
+    def wear_time(self, part, duration, learned, percent):
+        """执行 483F30、77D3C0 和真实装备虚表，替代时钟、属性存储与技能查询。"""
+        self.write_i(self.obj,0xD29DFC)
+        self.write_i(self.obj+4,2)
+        self.write_i(self.obj+0x124,part)
+        self.write_i(self.obj+0x5c,duration)
+        self.write_i(0x10dc134,self.owner)
+        self.write_i(self.owner,self.owner_table)
+        self.write_i(self.owner_table+0x6b4,self.read_i(0xdf1844+0x6b4))
+        self.cpu.mem_write(0x402180,bytes.fromhex('8b01 c3'))
+        for offset, value, pop in ((0x670,learned,4),(0x6a0,self.table,4)):
+            self.write_i(self.owner_table+offset,self.code+offset)
+            self.cpu.mem_write(self.code+offset,b'\xb8'+struct.pack('<IBH',value,0xc2,pop))
+        self.cpu.mem_write(0x562690,b'\xb8'+struct.pack('<I',percent)+bytes.fromhex('c22000'))
+
+        def call(address):
+            """按原 thiscall 从同一实例读写。"""
+            self.cpu.reg_write(UC_X86_REG_ECX,self.obj)
+            return self.integer(address)
+
+        self.fixed_clock(500)
+        call(0x483f30)
+        total = call(0x4f7b40)
+        blocked = []
+        for delta in (-1,0,1):
+            self.fixed_clock(500+total+delta)
+            blocked.append(call(0x48bec0)&255)
+        return total, blocked
+
     def hit(self, x, y, strict=True, equipment=False):
         """提供窗口坐标和指针，执行完整原命中函数。"""
         self.write_i(self.owner + 4, self.table)

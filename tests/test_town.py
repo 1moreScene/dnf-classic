@@ -27,7 +27,7 @@ class TownReference(Reference):
         """读取按需房间 NPK，不使用 Rust 的加载、时间轴或渲染代码。"""
         super().__init__()
         key=filename_key(ROOT/'raw-exe/DNF.exe')
-        for name in ['town-resources.json','town-object-resources.json','town-player-resources.json','game-ui-resources.json',
+        for name in ['town-resources.json','town-area-resources.json','town-object-resources.json','town-player-resources.json','game-ui-resources.json',
                      'game-ui-profile-resources.json','skill-quickslot-resources.json']:
             manifest=json.loads((ROOT/'dnf-client'/name).read_text(encoding='utf-8'))
             for package in manifest['packages']:
@@ -95,7 +95,13 @@ class TownReference(Reference):
 
     def hud(self,level,sp):
         """独立组合 MainHUD、原 SP 数字、六个扩展槽、鬼剑士初始技能与原键帽。"""
+        # 城镇 HUD 还包含 A6B82A、A6B8BB 的频道标题，临时频道默认连接洛兰。
+        self.sprite('interface/community.img',206,(456,0))
+        self.sprite('interface/mainhud.img',77,(600,0))
+        title='ch01.洛兰'
+        self.text(title,(599-self.text_width(title),6),(230,200,155))
         self.sprite('interface/mainhud.img',0,(0,392))
+        self.sprite('interface/mainhud.img',3,(280,441))
         # A4C16B、A5420B 和 BB69F0：普通数字为 Base 26..35，按原画布宽度在 (603,467) 居中。
         frames=[26+int(digit) for digit in str(sp)]
         image=self.images['sprite/interface/base.img'][1]
@@ -106,6 +112,8 @@ class TownReference(Reference):
             pen+=width
         self.sprite('interface/mainhud.img',1,(12,407))
         self.sprite('interface/mainhud.img',2,(572,407))
+        for i in range(6):
+            self.sprite('interface/option/shortcut.img',46+i,(84+i*30,441))
         for i, key in enumerate([55,73,58,60,61,62]):
             x=378+i*30
             self.sprite('interface/exskillquickslot.img',0,(x,405))
@@ -288,6 +296,8 @@ class TownNetwork(unittest.TestCase):
             with db:db.execute('UPDATE characters SET level=5 WHERE name=?',('房间测试',))
         reference=TownReference();times=reference.rest_times()
         events=[dict(type='wait_server'),dict(type='key',key='ArrowRight'),dict(type='tick',milliseconds=times[1]),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entered'),dict(type='tick',milliseconds=times[2]),dict(type='key',key='Escape'), dict(type='click', control='system:character'),dict(type='wait_server'),dict(type='checkpoint',name='returned'),dict(type='key',key='Enter'),dict(type='wait_server')]
+        # 明确最终指针位置，避免上一次点击系统菜单的坐标影响全屏像素对照。
+        events.append(dict(type='pointer', x=320, y=300))
         report,output=self.ui(events,'town-entry')
         self.assertEqual(report['checkpoints']['entered']['flow']['page'],'town')
         self.assertEqual(report['checkpoints']['returned']['flow']['page'],'select')
@@ -300,9 +310,13 @@ class TownNetwork(unittest.TestCase):
         self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
         self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
         welcome = reference.welcome_lines()
-        progress_controls={'hud:experience','hud:sp'}
+        channel_controls={'channel-panel','channel-orb','current-channel'}
+        self.assertTrue(channel_controls.issubset(report['control_names']))
+        progress_controls={'hud:experience','hud:sp','hud:fatigue'}
         self.assertTrue(progress_controls.issubset(report['control_names']))
-        self.assertEqual(report['ui']['controls'], 42 + len(welcome) + len(progress_controls))
+        item_keys={f'hud:item-key:{i}' for i in range(6)}
+        self.assertTrue(item_keys.issubset(report['control_names']))
+        self.assertEqual(report['ui']['controls'], 42 + len(channel_controls) + len(welcome) + len(progress_controls) + len(item_keys))
         states=dict(zip(report['control_names'],report['ui']['states']))
         self.assertEqual([states[f'chat:line:{i}']['text'] for i in range(len(welcome))], welcome)
         self.assertEqual(states['town-player-name']['text'],'房间测试')
@@ -312,8 +326,9 @@ class TownNetwork(unittest.TestCase):
         self.assertTrue(styles['town-player-level']['parameters']['outline'])
         self.assertEqual(states['town-player-circle']['position'],[307,333])
         actual=b''.join(png(output)[2]);reference=TownReference()
-        self.assert_room_pixels(actual,reference.room(0,actor=('房间测试',5),hud=True,
-            sp=report['game_ui']['data']['skill_info']['sp']))
+        reference.room(0,actor=('房间测试',5),hud=True,sp=report['game_ui']['data']['skill_info']['sp'])
+        reference.sprite('interface/base.img',62,(320,300))
+        self.assert_room_pixels(actual,bytes(reference.canvas))
         self.assertNotEqual(actual,reference.room(0))
 
     def test_selected_actor_rest_frames_and_depth(self):

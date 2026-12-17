@@ -104,7 +104,7 @@
 - 服务端只在已选角色的城镇会话受理。空间 1 与 3 校验真实物品编号和职业部位，透明装扮保留同槽换下的普通装扮外观。每个孔占六字节，先为 u16 颜色再为 u32 编号。已开孔必须与 EQU 某一完整方案一致。检查物品归属、重复孔、颜色交集、覆盖同编号、堆叠上限和总消耗。成功时在同一事务中构造快照。214 按应答余量更新徽章堆，NOTI 14 下发空间 1 的目标装扮。穿脱时另由 USERINFO0 同步同区外观，USERINFO1 更新本人属性。空孔不赠送徽章，不凭销售行自动打孔。当前 STK 没有 [add avatar socket] 道具，未接 219。
 - 固定 PVF 的 stackable.lst 注册 507 份 [stackable type] 为 [avatar jewel] 的 STK，0x8D9BCF 对应 [avatar jewel target type]，0x8CFD74 至 0x8CFE30 将 A/B/C/D/S 映射到 1/2/4/8/16。逐标签次数见证据 JSON 的 jewel_tags。
 - STK 的 [name]、[name2]、[explain] 是文本引用，[attach type]、[move wav] 读取字符串，[usable job] 为职业段。[grade]、[rarity]、[minimum level]、[price]、[value]、[stack limit]、[usable period] 读取整数。[icon]、[icon mark]、[field image] 为路径和帧号。[enchant] 复用 EQU 属性及 [skill levelup] 解析，另含 [equipment magical defense]、[jump power]、[water resistance]、[fire resistance]、[stuck]、[stuck resistance]、[all elemental resistance]、[mp regen speed rate]、[room list move speed rate]。
-- 其中 6 件徽章在 [enchant] 内有 [if]、[cooltime]、[attack success] 或 [casting]、[then]、[target]、可选 [duration]、[probability] 及 [stat] 或 [restore]。后两项为属性、操作符、数值，恢复另有间隔。保留条件，未将触发值当作常驻属性。
+- 其中 6 件徽章在 [enchant] 内有 [if]、[cooltime]、[attack success] 或 [casting]、[then]、[target]、可选 [duration]、[probability] 及 [stat] 或 [restore]。后两项为属性、操作符、数值，恢复另有持续时间。按[实际孔位触发](enchant.md)，条件值不计入常驻属性。
 
 ### 套装和属性
 

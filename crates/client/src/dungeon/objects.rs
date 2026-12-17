@@ -26,12 +26,19 @@ impl DungeonScene {
         now: i32,
     ) -> Result<()> {
         let mut commands = vec![];
+        if let Some(traps) = &mut self.world.traps {
+            commands.append(&mut traps.world.directed);
+        }
         let mut vines = vec![];
         for a in std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active)) {
             commands.append(&mut a.player.objects.directed);
             a.player.objects.collect_vine_bindings(&mut vines);
         }
         for binding in vines {
+            if let Some(m) = self.combat.battle.monsters.iter_mut().find(|m| m.identity() == binding.target) {
+                m.apply_vine(binding, &local.player.runtime.resources.statuses, now)?;
+                continue;
+            }
             for a in
                 std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active))
             {
@@ -50,8 +57,23 @@ impl DungeonScene {
         let mut down = None;
         let mut forced = None;
         for (origin, target, cmd) in commands {
-            let Key::Passive(Some(owner), _) = origin.key else {
+            let Key::Passive(source, _) = origin.key else {
                 continue;
+            };
+            // 4A9980 取房主管理无父对象的召唤，不把房主当作属性来源。
+            let (owner, map_network) = if let Some(id) = source {
+                (id,None)
+            } else {
+                let host=self.combat.battle.host_actor();
+                let (actor,seat)=if host==local.actor_id {
+                    (&*local,self.local_seat.unwrap_or_default())
+                } else if let Some(m)=self.others.iter().find(|m|m.active.actor_id==host) {
+                    (&m.active,m.seat)
+                } else {
+                    continue;
+                };
+                (actor.player.runtime.network_identity.context("missing MAP controller")?,
+                    Some(dnf_protocol::peer::passive_network(seat)))
             };
             if let Command::SpawnSummon(s) = cmd {
                 let request = SummonRequest {
@@ -82,7 +104,7 @@ impl DungeonScene {
                                 && !matches!(target.key, Key::Passive(..));
                             Some((
                                 source,
-                                controller[0],
+                                map_network.unwrap_or(controller[0]),
                                 dnf_protocol::peer::SummonOptions::action(
                                     s.duration,
                                     apc_on_active,
@@ -97,6 +119,7 @@ impl DungeonScene {
                             .0
                             .last_mut()
                             .context("missing created summon")?;
+                        summon.map_source = source.is_none();
                         if let Some((source, net, options, stats)) = binding {
                             summon.bind_summon(
                                 net,
@@ -118,6 +141,12 @@ impl DungeonScene {
                         }
                     }
                     _ => {}
+                }
+                continue;
+            }
+            if matches!(target.key, Key::Passive(None, _)) {
+                if let Some(traps) = &mut self.world.traps {
+                    traps.world.apply_to_object(target.key, cmd, now)?;
                 }
                 continue;
             }

@@ -34,7 +34,7 @@ class SharedPackages(unittest.TestCase):
         owners = {}
         groups = ('dungeon-maps', 'dungeon-monsters', 'dungeon-deaths', 'dungeon-summons',
                   'equipment-effect', 'equipment-warning', 'equipment-buff', 'equipment-object',
-                  'passive-special')
+                  'passive-special', 'equipment-apc')
         manifests = [f'{group}-resources.json' for group in groups]
         for name in manifests + ['channel-audio.json', 'emblem-window-audio.json']:
             for package in json.loads((DEST / name).read_bytes())['packages']:
@@ -117,7 +117,7 @@ class EquipmentEffects(unittest.TestCase):
         client = load_sources()['client']
         archive = Archive.open(DEST/'Script.pvf')
         key = filename_key(ROOT/'raw-exe/DNF.exe')
-        for group in ('effect', 'warning', 'buff', 'object'):
+        for group in ('effect', 'warning', 'buff', 'object', 'apc'):
             manifest = json.loads((DEST/f'equipment-{group}-resources.json').read_bytes())
             names = set()
             for package in manifest['packages']:

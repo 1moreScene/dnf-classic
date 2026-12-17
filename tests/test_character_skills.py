@@ -195,46 +195,139 @@ class CharacterSkillTests(unittest.TestCase):
             cases.append(dict(kind='reset',data=data,existing=[46,48,49,51],clocks=[rng.choice([-2147483648,2147483647,rng.randrange(-99999,99999)]) for _ in range(13)]))
         for case,actual in zip(cases,run(cases)):self.assertEqual(actual,self.original.reset_case(case))
 
-    def test_all_source_skill_numeric_tables_and_mode_overrides(self):
-        """独立词法读取全部有效 SKL 数值表，插值期待值继续由原 BC7400 和 CRT 生成。"""
-        archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
-        excluded = {'skill/fighter/dashpunch.skl', 'skill/mage/summonspiritwaterhigher.skl'}
-        jobs = {'swordman': 0, 'fighter': 1, 'gunner': 2, 'mage': 3, 'priest': 4, 'atgunner': 5}
-        cases = []
-        paths = []
-        for path in sorted(archive.by_path):
-            if path.endswith('.skl') and path not in excluded and path.split('/')[1] in jobs:
-                text = archive.read(path).decode('cp949')
-                # 旧样例的结束标签缺失，解析器已有明确诊断；不能当成有效技能静默生成表。
-                if '[level info]' in text.lower() and '[/level info]' not in text.lower():
-                    continue
-                cases.append(dict(kind='document', raw=list(archive.read(path)), job=jobs[path.split('/')[1]], mode=0))
-                paths.append(path)
-        for path in ('skill/swordman/upperslash.skl', 'skill/fighter/risingupper.skl', 'skill/mage/backstep.skl'):
-            for mode in range(12):
-                cases.append(dict(kind='document', raw=list(archive.read(path)), job=jobs[path.split('/')[1]], mode=mode))
-                paths.append(path)
-        # 公共技能编号 6 是解析器的独立分支；不是模式 6。
-        cases.append(dict(kind='document', raw=list(archive.read('skill/swordman/upperslash.skl')), job=6, mode=0))
-        paths.append('skill/swordman/upperslash.skl')
-        actual = run(cases)
-        for path, case, result in zip(paths, cases, actual):
-            with self.subTest(path=path, mode=case['mode'], job=case['job']):
-                expected = self.source_tables(bytes(case['raw']).decode('cp949'), case['job'], case['mode'])
-                self.assertEqual(result, expected)
+    def test_native_maximum_and_short_tables(self):
+        """原安装尾部直接生成转职校正上限、三项购买表及次数表的期待值。"""
+        from reference_skill_declarations_exe import OriginalSkillDeclarations
+        native = OriginalSkillDeclarations()
+        rng = random.Random(0x91ed31)
+        cases, expected = [], []
+        tags = ['purchase cost', 'purchase gsp', 'purchase gold', 'limit count']
+        for _ in range(32):
+            maximum = rng.randrange(1, 9)
+            growtype = [rng.randrange(10) for _ in range(5)]
+            tables = [[rng.randrange(100) for _ in range(rng.randrange(int(i == 0), 11))] for i in range(4)]
+            body = f'[maximum level] {maximum} [growtype maximum level] ' + ' '.join(map(str, growtype))
+            for tag, values in zip(tags, tables):
+                body += f' [{tag}] ' + ' '.join(map(str, values)) + f' [/{tag}]'
+            cases.append(dict(kind='installed', raw=list(body.encode()), job=0, mode=0, level=1))
+            expected.append(native.finish_tables(maximum, growtype, tables))
+        for result, (maximum, tables) in zip(run(cases), expected):
+            self.assertEqual(result['data']['maximum_level'], maximum)
+            self.assertEqual([result['learning'][k] for k in ('purchase_cost', 'purchase_gsp', 'purchase_gold')]
+                             + [result['data']['limit_count']], tables)
 
-    def source_tables(self, text, job, mode):
+    def test_native_start_time_and_maintain_mp(self):
+        """用原函数对比单级、超等级、有无所有者、武器倍率和来源三修正，指令优惠不得生效。"""
+        cases, expected = [], []
+        for maximum in (1, 4):
+            start = self.original.level_table(dict(range=[600, 2500], maximum=maximum))
+            maintain = self.original.maintain_table([0.4, 9.75], maximum)
+            for index, weapon in enumerate(('none', 'physical', 'magical')):
+                raw = (f'[maximum level] {maximum} [weapon effect type] `[{weapon}]` '
+                       '[maintain MP] 0.4 9.75 [start cool time] 600 2500 [skill command advantage] 100 500')
+                owner = skill_case()['owner']
+                owner.update(skill_mp_multiplier=1.15, weapon_multipliers=[0.8, 1.2, 1.31, 2.0])
+                owner['chain']['slots'][0]['equipment'] = [dict(job=6, skill=46, index=0, operation=0,
+                                                               amount=2, source='ConsumeMp', mode=14)]
+                for context in (None, owner):
+                    for level in (1, 2, 4, 11):
+                        cases.append(dict(kind='installed', raw=list(raw.encode()), job=6, mode=4,
+                                          level=level, owner=context))
+                        expected.append(self.original.initial_and_maintain(level, start, maintain, index, context))
+        for result, (start, maintain) in zip(run(cases), expected):
+            self.assertEqual(result['start'], start)
+            self.assertEqual(struct.pack('<f', result['maintain']), struct.pack('<f', maintain))
+
+    def test_property_replacement_and_installed_fields(self):
+        """说明替换整条旧区间，基本说明也清理等级说明，相同基本区间仍按首项显示。"""
+        raw = b"""[maximum level] 6 [required level] 7 [required guild level] 2
+            [pre required skill] 3 2 7 1 [/pre required skill] [steel learning skill] 2 50 200 4
+            [second growtype maximum level] 1 2 3 4 5 6 7 8 9 10
+            [skill preloading image] `a` [/skill preloading image]
+            [level property] 1 3 `old` [/level property]
+            [level property] 4 7 `tail` [/level property]
+            [pvp] [level property] 3 5 `new` [/level property]
+            [skill preloading image] `b` [/skill preloading image] [/pvp]
+            [warroom] [basic property] 3 3 `first` [/basic property]
+            [basic property] 3 3 `second` [/basic property] [/warroom]
+            [is linked blast] 1 [linked blast add point] 5 [linked blast dec point] 3"""
+        default, pvp, war = run([dict(kind='installed', raw=list(raw), level=3, job=1, mode=m)
+                                 for m in (0, 4, 6)])
+        self.assertEqual(default['property']['text']['text'], 'old')
+        self.assertEqual(pvp['property']['text']['text'], 'new')
+        self.assertEqual(len(pvp['description']['level_properties']), 1)
+        self.assertIsNone(war['property'])
+        self.assertEqual(war['basic']['text']['text'], 'first')
+        self.assertEqual([v['text'] for v in pvp['images']], ['a', 'b'])
+        self.assertEqual(pvp['learning']['pre_required_skill'], [[3, 2], [7, 1]])
+        self.assertEqual(pvp['learning']['steel_learning_skill'], [False, [50, 200, 4]])
+        self.assertEqual(pvp['learning']['second_growtype_maximum_level'][-1], [9, 10])
+        self.assertEqual(pvp['data']['maximum_level'], 6)
+        self.assertEqual(pvp['learning']['required_guild_level'], 2)
+        self.assertEqual(pvp['learning']['required_level'], 7)
+        self.assertEqual([pvp['data'][k] for k in ('is_linked_blast', 'linked_blast_add_point',
+                                                  'linked_blast_dec_point')], [1, 5, 3])
+
+    def test_incomplete_legacy_parameters_are_not_installed(self):
+        """旧样例可检查原声明，缺少的转职项和冷却端点不能用于运行时计算。"""
+        for text in ('[growtype fitness] 1 2 3 4', '[growtype maximum level] 1 2 3 4',
+                     '[start cool time] 10000'):
+            case = dict(kind='document', raw=list(text.encode()), job=0, mode=0)
+            with self.subTest(text=text), self.assertRaises(RuntimeError):
+                run([case])
+
+    def test_all_source_skill_numeric_tables_and_mode_overrides(self):
+        """逐个核对六职业全部十二个模式的数值表，每组端点只执行一次原插值器。"""
+        archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        jobs = ['swordman', 'fighter', 'gunner', 'mage', 'priest', 'atgunner']
+        paths = sorted(p for p in archive.by_path if p.startswith('skill/') and p.endswith('.skl'))
+        self.assertEqual(len(paths), 755)
+        self.tables = {}
+        for offset in range(0, len(paths), 40):
+            cases, expected = [], []
+            for path in paths[offset:offset + 40]:
+                raw = archive.read(path)
+                job = jobs.index(path.split('/')[1])
+                tokens = [(t.lastgroup, t[0]) for t in TOKEN_RE.finditer(raw.decode('cp949'))
+                          if t.lastgroup not in ('ws', 'line', 'block')]
+                for mode in range(12):
+                    cases.append(dict(kind='document', job=job, mode=mode, raw=list(raw)))
+                    expected.append((path, mode, self.source_tables(tokens, job, mode)))
+            for result, (path, mode, tables) in zip(run(cases), expected, strict=True):
+                with self.subTest(path=path, mode=mode):
+                    self.assertEqual(result, tables)
+
+        # 公共技能编号 6 是独立来源，不能和模式 6 混用。
+        raw = archive.read('skill/swordman/upperslash.skl')
+        tokens = [(t.lastgroup, t[0]) for t in TOKEN_RE.finditer(raw.decode('cp949'))
+                  if t.lastgroup not in ('ws', 'line', 'block')]
+        actual = run([dict(kind='document', job=6, mode=0, raw=list(raw))])[0]
+        self.assertEqual(actual, self.source_tables(tokens, 6, 0))
+
+    def original_table(self, endpoints, maximum, floating=False):
+        """复用原程序相同入参的只读结果，避免对重复的空段和模式反复运行模拟器。"""
+        key = (floating, maximum, *endpoints)
+        if key not in self.tables:
+            self.tables[key] = (self.original.maintain_table(endpoints, maximum) if floating else
+                                self.original.level_table(dict(range=endpoints, maximum=maximum)))
+        return self.tables[key]
+
+    def source_tables(self, tokens, job, mode):
         """用独立正则确定声明归属与原值，仅调用原函数完成非平凡数值运算。"""
         mode_tags = ['[dungeon]'] * 4 + ['[pvp]', '[dungeon]', '[warroom]', '[warroom]', '[dungeon]', '[pvp]', '[death tower]', '']
-        tokens = [(match.lastgroup, match[0]) for match in TOKEN_RE.finditer(text) if match.lastgroup not in ('ws', 'line', 'block')]
         section = None
         maximum = 0
+        growtype = []
         mp = [0, 0]
+        maintain = [0, 0]
+        start = [0, 0]
         casting = [0, 0]
         cool = [0, 0]
         result = dict(static_data=[], level_info=[], consume_items=[], linked_cooltime_skills=[],
                       weapon_effect_type='None', command_cool_time_reduction=0, command_mp_reduction=0,
-                      limit_count=[], auto_limit_count_reduce=1, auto_cooltime_apply=1, league_ban=0, skill_type='Active')
+                      limit_count=[], auto_limit_count_reduce=1, auto_cooltime_apply=1, league_ban=0, skill_type='Active',
+                      shake_screen=None, seal_enable=None, durability_decrease_rate=None, is_linked_blast=None,
+                      linked_blast_add_point=None, linked_blast_dec_point=None)
         for at, (kind, value) in enumerate(tokens):
             if kind != 'tag':
                 continue
@@ -258,7 +351,10 @@ class CharacterSkillTests(unittest.TestCase):
             if tag == '[type]':
                 result['skill_type'] = {'`[active]`': 'Active', '`[passive]`': 'Passive'}.get(values[0], result['skill_type'])
                 continue
-            if tag not in ('[maximum level]', '[consume mp]', '[casting time]', '[cool time]', '[static data]', '[level info]', '[consume item]', '[skill under cooltime effect]', '[skill command advantage]', '[limit count]', '[auto limit count reduce]', '[auto cooltime apply]', '[league ban]'):
+            if tag == '[maintain mp]':
+                maintain = list(map(float, values))
+                continue
+            if tag not in ('[maximum level]', '[consume mp]', '[casting time]', '[cool time]', '[static data]', '[level info]', '[consume item]', '[skill under cooltime effect]', '[skill command advantage]', '[limit count]', '[auto limit count reduce]', '[auto cooltime apply]', '[league ban]', '[start cool time]', '[growtype maximum level]', '[durability decrease rate]', '[seal enable]', '[shake screen]'):
                 continue
             if tag == '[consume mp]':
                 mp = [struct.unpack('<f', struct.pack('<f', float(value)))[0] for value in values]
@@ -269,6 +365,16 @@ class CharacterSkillTests(unittest.TestCase):
             numbers = [int(float(value)) for value in values]
             if tag == '[maximum level]':
                 maximum = numbers[0]
+            elif tag == '[growtype maximum level]':
+                growtype = numbers
+            elif tag == '[start cool time]':
+                start = numbers
+            elif tag == '[durability decrease rate]':
+                result['durability_decrease_rate'] = numbers[0]
+            elif tag == '[seal enable]':
+                result['seal_enable'] = bool(numbers[0])
+            elif tag == '[shake screen]':
+                result['shake_screen'] = numbers
             elif tag == '[limit count]':
                 result['limit_count'] = numbers
             elif tag in ('[auto limit count reduce]', '[auto cooltime apply]', '[league ban]'):
@@ -288,7 +394,13 @@ class CharacterSkillTests(unittest.TestCase):
                 result['linked_cooltime_skills'] = numbers
             elif tag == '[skill command advantage]':
                 result['command_cool_time_reduction'], result['command_mp_reduction'] = numbers
-        result['consume_mp'] = self.original.level_table(dict(range=mp, maximum=maximum))
-        result['casting_time'] = self.original.level_table(dict(range=casting, maximum=maximum))
-        result['cool_time'] = self.original.level_table(dict(range=cool, maximum=maximum))
+        maximum = max([maximum, *growtype])
+        result['maximum_level'] = maximum
+        if result['limit_count']:
+            result['limit_count'].extend([result['limit_count'][-1]] * (maximum - len(result['limit_count'])))
+        result['maintain_mp'] = self.original_table(maintain, maximum, floating=True)
+        result['start_cool_time'] = self.original_table(start, maximum)
+        result['consume_mp'] = self.original_table(mp, maximum)
+        result['casting_time'] = self.original_table(casting, maximum)
+        result['cool_time'] = self.original_table(cool, maximum)
         return result

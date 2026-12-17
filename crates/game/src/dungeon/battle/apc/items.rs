@@ -1,0 +1,749 @@
+//! 4D5970 按原顺序建立物品实例。4D1200 的快捷键与 53BE6D 的冷却查询使用相同的格号。
+use super::*;
+use crate::character::{
+    equipment_effects::{AuraActor, EquipmentEffects, StatusProjection},
+    item_cool_time::StackableCoolTimes,
+};
+use dnf_protocol::{inventory::QUICK_ITEM_SLOTS, peer::UseItemPacket};
+use dnf_pvf::{
+    equipment::{ChangeStatus, EquipmentEffect, RecoveryAmount, StackableCoolTime},
+    monster::MonsterDocument,
+};
+
+#[derive(Clone)]
+pub(super) struct Projectile {
+    registered: bool,
+    pub(super) values: [i32; 6],
+    pub(super) particle: String,
+    pub(super) style: i32,
+}
+
+/// 784317、6DD00A、707E66、735D85、75D898 依次写 +2D40、+2D44、+2D48。
+pub(super) fn throw_origin(job: i32) -> (i32, i32, usize) {
+    match job {
+        1 => (65, 50, 1),
+        2 => (44, 65, 2),
+        5 => (60, 50, 2),
+        3 | 4 => (43, 60, 1),
+        _ => (44, 65, 1),
+    }
+}
+
+struct Stack {
+    summon: Option<dnf_pvf::equipment::ItemSummon>,
+    projectile: Option<Projectile>,
+    id: u32,
+    count: u32,
+    rule: StackableCoolTime,
+    minimum: i32,
+    unlimited: bool,
+    usable: bool,
+    restore: Vec<(bool, RecoveryAmount)>,
+    changes: Vec<(EquipmentEffect, i32)>,
+    enchantment: Option<(i32, i32)>,
+    clear: bool,
+    sound: Option<String>,
+}
+
+/// 4D5970 和初装均从 EQU 取实际部位与初始耐久，换下的实例保留本身的字段。
+pub(super) fn equipment_instance(catalog: &Catalog, id: u32) -> Result<EquippedItem> {
+    let equ = catalog.get(id)?;
+    Ok(EquippedItem {
+        slot: equ.slot,
+        id,
+        additional: 0,
+        attribute: 0,
+        durability: equ.max_durability.unwrap_or_default().try_into()?,
+        look: 0,
+        enchant: 0,
+        enhance_type: 0,
+        enhance_value: 0,
+        avatar_sockets: Vec::new(),
+    })
+}
+
+#[derive(Default)]
+pub(super) struct QuickItems {
+    gear: BTreeMap<usize, EquippedItem>,
+    pending_gear: Option<usize>,
+    wear_times: crate::character::equipment::EquipmentCoolTimes,
+    slots: Vec<Option<Stack>>,
+    times: StackableCoolTimes,
+    effects: EquipmentEffects,
+    aura_changes: Vec<ChangeStatus>,
+    projection: StatusProjection,
+    last: Option<(u16, u32)>,
+    pressed: u8,
+    preparing: Option<usize>,
+    summon: Option<dnf_pvf::equipment::ItemSummon>,
+    pub(super) released: Option<Projectile>,
+}
+
+impl QuickItems {
+    /// 4D59A5 在背包第三格开始安装，非 STK 保留原位置，不把装备编号当作消耗品。
+    pub(super) fn load(pvf: &Archive, catalog: &Catalog, rows: &[[i32; 2]]) -> Result<Self> {
+        let mut items = Self::default();
+        let mut objects = None;
+        for &[index, count] in rows.iter().take(QUICK_ITEM_SLOTS.len()) {
+            let id = u32::try_from(index)?;
+            let Some(stk) = catalog.1.stackables.get(&id) else {
+                if count > 0 && id != 0 {
+                    items
+                        .gear
+                        .insert(items.slots.len(), equipment_instance(catalog, id)?);
+                }
+                items.slots.push(None);
+                continue;
+            };
+            let doc = MonsterDocument::parse(&pvf.read(&stk.path)?)?;
+            let kind = doc.field("[stackable type]")?.values[0].as_str();
+            let mut restore = Vec::new();
+            for (hp, tag) in [(true, "[hp recovery]"), (false, "[mp recovery]")] {
+                if let Some(row) = doc.get(tag) {
+                    restore.push((hp, RecoveryAmount::read(&row.values)?));
+                }
+            }
+            let mut changes = Vec::new();
+            if let Some(row) = doc.get("[stat change]") {
+                let ms = doc.field("[stat change duration]")?.integer(0)?;
+                let (triples, rest) = row.values.as_chunks::<3>();
+                ensure!(rest.is_empty(), "incomplete item change {id}");
+                for [unit, value, key] in triples {
+                    let change = ChangeStatus::from_parts(key, false, unit == "%", value.parse()?);
+                    changes.push((EquipmentEffect::Stat(change), ms));
+                }
+            }
+            // 595D30、595D79 → 4770B0 → 592350。两项独立的百分比附加属性。
+            if id == 6502 {
+                for kind in [11, 10] {
+                    changes.push((EquipmentEffect::Stat(ChangeStatus {
+                        kind, percent: true, value: 10.,
+                    }), 1_800_000));
+                }
+            }
+            // 595AE4…595B9D → 5966DB。按同一持续时间挂接 CNEnchantWeapon 和固定元素抗性。
+            let mut sound = doc.get("[use wav]").and_then(|r| r.values.first()).cloned();
+            let mut enchantment = None;
+            if id == 1082 {
+                let duration = 60_000;
+                let element = 2;
+                enchantment = Some((element, duration));
+                changes.push((
+                    EquipmentEffect::Stat(ChangeStatus::from_parts("dark resistance", false, false, 10.)),
+                    duration,
+                ));
+                sound = Some("CHARM_FIRE_USE".into());
+            }
+            if let Some(row) = doc.get("[buff]") {
+                changes.push((
+                    EquipmentEffect::Buff(row.values[0].clone()),
+                    row.integer(1)?,
+                ));
+            }
+            let clear = doc
+                .get("[active status recovery]")
+                .is_some_and(|r| r.values.first().is_some_and(|v| v == "all"));
+            let mut projectile = if id == 1025 {
+                // 595EEB → 592260，D361C4+C0 → 5AAEA0。使用成功时在本体原位创建，不走投掷动作。
+                Some(Projectile {
+                    registered: false,
+                    style: 0,
+                    values: [48001, 2, 0, 0, 0, 0],
+                    particle: String::new(),
+                })
+            } else if matches!(kind, "[throw]" | "[set]") {
+                let data = doc.field("[int data]")?;
+                ensure!(
+                    data.values.len() == 6 && data.integer(4)? == 0,
+                    "unsupported APC throw {id}"
+                );
+                Some(Projectile {
+                    registered: false,
+                    style: if kind == "[set]" { 2 } else { 1 },
+                    values: [
+                        data.integer(0)?,
+                        data.integer(1)?,
+                        data.integer(2)?,
+                        data.integer(3)?,
+                        data.integer(4)?,
+                        data.integer(5)?,
+                    ],
+                    particle: doc
+                        .get("[string data]")
+                        .and_then(|r| r.values.first())
+                        .map(|p| p.to_ascii_lowercase())
+                        .unwrap_or_default(),
+                })
+            } else {
+                None
+            };
+            if let Some(object) = &mut projectile {
+                // 610BCD 的通用工厂查询。每组快捷格只读一次 LST，缺号不生成创建许可。
+                if objects.is_none() {
+                    objects = Some(dnf_pvf::appearance::numbered_paths(
+                        &pvf.read("passiveobject/passiveobject.lst")?,
+                    )?);
+                }
+                let index = u32::try_from(object.values[0])?;
+                object.registered = objects.as_ref().is_some_and(|list| list.contains_key(&index));
+            }
+            let summon = stk.consumable.as_ref().and_then(|v|v.summon);
+            items.slots.push(Some(Stack {
+                summon,
+                projectile,
+                id,
+                count: count.try_into()?,
+                rule: stk.cool_time,
+                minimum: doc
+                    .get("[minimum level]")
+                    .map(|r| r.integer(0))
+                    .transpose()?
+                    .unwrap_or_default(),
+                unlimited: kind == "[unlimited waste]",
+                usable: matches!(kind, "[waste]" | "[unlimited waste]" | "[throw]" | "[set]"),
+                restore,
+                changes,
+                clear,
+                enchantment,
+                sound,
+            }));
+        }
+        Ok(items)
+    }
+    /// 4D20B0 空槽及越界均返回假，组冷却和物品冷却由公共实现分别处理。
+    pub(super) fn cooling(&self, n: i32, now: i32) -> bool {
+        if let Ok(i) = usize::try_from(n.wrapping_sub(1))
+            && let Some(piece) = self.gear.get(&i)
+        {
+            return self.wear_times.cooling(piece.slot.into(), now);
+        }
+        usize::try_from(n.wrapping_sub(1))
+            .ok()
+            .and_then(|i| self.slots.get(i))
+            .and_then(Option::as_ref)
+            .is_some_and(|s| s.count > 0 && self.times.cooling(s.id, s.rule, now))
+    }
+    /// 换主时原控制者的未出手动作和网络创建许可随键盘失效，库存和冷却继续保留。
+    pub(super) fn change_master(&mut self, taking_over: bool) {
+        // 接管时副本可能仍按住装备键，重新生成按下边沿会将旧件换回。
+        if !taking_over {
+            self.pending_gear = None;
+            self.pressed = 0;
+        }
+        self.preparing = None;
+        self.released = None;
+        self.summon = None;
+    }
+
+    /// 4D1200…4D1225 每帧只提交第一个新按下的数字键，按住不重复消费。
+    pub(super) fn edge(&mut self, mask: u8) -> Option<usize> {
+        let pressed = mask & !self.pressed;
+        self.pressed = mask;
+        (pressed != 0).then_some(pressed.trailing_zeros() as usize)
+    }
+    /// 4DC7D0、58B520。投掷时先请求准备动作，4E8D23 在准备阶段登记冷却。
+    pub(super) fn input(
+        &mut self,
+        mask: u8,
+        p: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<Option<u32>> {
+        use crate::character::state::{CastingPhase, CharacterState};
+        // 副本只允许 advance_equipment 推进已验证的装备键，拒绝输入时也不能占用按下边沿。
+        if !p.runtime.controlling {
+            return Ok(None);
+        }
+        let key = self.edge(mask);
+        if let Some(cast) = p.runtime.casting.filter(|c| c.item_style != 0)
+            && p.runtime.action.state == CharacterState::Casting
+        {
+            if cast.phase == CastingPhase::Preparing {
+                return Ok(None);
+            }
+            let frame = p
+                .runtime
+                .resources
+                .motions
+                .current()
+                .and_then(|(_, a)| a.frame);
+            let (_, _, threshold) = throw_origin(p.skill_environment.job);
+            if cast.item_style == 1 && frame.is_none_or(|v| v < threshold) {
+                return Ok(None);
+            }
+            if let Some(n) = self.preparing.take()
+                && self.slots[n]
+                    .as_ref()
+                    .is_some_and(|s| s.id == cast.skill as u32)
+            {
+                return self.use_stack(n, p, now, true);
+            }
+            return Ok(None);
+        }
+        self.preparing = None;
+        let Some(n) = key else { return Ok(None) };
+        if self.gear.contains_key(&n) {
+            if !p.runtime.hp.dead && !self.cooling(n as i32 + 1, now) {
+                self.pending_gear = Some(n);
+            }
+            return Ok(None);
+        }
+        let Some(Some(s)) = self.slots.get(n) else {
+            return Ok(None);
+        };
+        let Some(projectile) = s.projectile.as_ref().filter(|o| o.style != 0) else {
+            return self.commit(n, p, now);
+        };
+        if !matches!(
+            p.runtime.action.state,
+            CharacterState::Standing | CharacterState::Running
+        ) || s.count == 0
+            || s.minimum > i32::from(p.runtime.level)
+            || self.cooling(n as i32 + 1, now)
+            || p.runtime.hp.dead
+        {
+            return Ok(None);
+        }
+        let [_, _, prepare, release, _, percent] = projectile.values;
+        let rate = p
+            .runtime
+            .attributes
+            .action_speed("[attack speed]")?
+            .wrapping_mul(percent)
+            / 100;
+        if rate > 0
+            && p.runtime.queue.request(
+                CharacterState::Casting,
+                vec![
+                    0,
+                    projectile.style,
+                    s.id as i32,
+                    prepare,
+                    release,
+                    0,
+                    0,
+                    0,
+                    rate,
+                    rate,
+                ],
+                0,
+                p.runtime.controlling,
+                false,
+            )
+        {
+            self.preparing = Some(n);
+            self.times.start(s.id, s.rule, now, true, false);
+        }
+        Ok(None)
+    }
+    /// 普通消耗品和已由控制者确认的远端投掷消息使用相同的库存扣减入口。
+    pub(super) fn commit(
+        &mut self,
+        n: usize,
+        p: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<Option<u32>> {
+        self.use_stack(n, p, now, false)
+    }
+    /// 远端只接受在本地 STK 中声明并已使用的投掷物，成功创建后撤销该次许可。
+    pub(super) fn take_projectile(&mut self) -> Option<Projectile> {
+        self.released.take()
+    }
+    /// 载入角色前判断是否需要登记投掷动作。
+    pub(super) fn throws(&self) -> bool {
+        self.slots.iter().flatten().any(|s| s.projectile.as_ref().is_some_and(|o| o.style != 0))
+    }
+    /// 489233 → 487620 仅在成功使用后消耗一件，11h 类型不扣数量。远端按来源模板回放并保留库存镜像供换主。
+    fn use_stack(
+        &mut self,
+        n: usize,
+        p: &mut PlayerCharacter,
+        now: i32,
+        releasing: bool,
+    ) -> Result<Option<u32>> {
+        let Some(Some(item)) = self.slots.get(n) else {
+            return Ok(None);
+        };
+        if p.runtime.hp.dead
+            || item.count == 0
+            || !item.usable
+            || item.minimum > i32::from(p.runtime.level)
+            || (!releasing && self.times.cooling(item.id, item.rule, now))
+            || (p.runtime.controlling && !releasing
+                && item.projectile.as_ref().is_some_and(|o| o.style != 0))
+        {
+            return Ok(None);
+        }
+        for &(hp, amount) in &item.restore {
+            self.effects.restore_item(hp, amount, now, p)?;
+        }
+        self.effects.restore_stackable(item.id, now, p)?;
+        if let Some(summon) = item.summon {
+            self.summon = Some(summon);
+        }
+        if item.clear {
+            p.runtime.clear_active_statuses(false)?;
+        }
+        if let Some((element, duration)) = item.enchantment {
+            p.runtime.enchant_weapon(element, duration, now);
+        }
+        for (effect, duration) in &item.changes {
+            self.effects.apply_change(effect, *duration, now);
+        }
+        if let Some(sound) = &item.sound {
+            p.runtime.resources.play(sound);
+        }
+        let id = item.id;
+        if !releasing {
+            self.times.start(id, item.rule, now, true, false);
+        }
+        if let Some(projectile) = &item.projectile {
+            self.released = projectile.registered.then(|| projectile.clone());
+        }
+        if !item.unlimited {
+            let item = self.slots[n].as_mut().unwrap();
+            item.count -= 1;
+            if item.count == 0 {
+                self.slots[n] = None;
+            }
+        }
+        Ok(Some(id))
+    }
+    /// 47E6A0 的恢复复用 472690/472880。临时属性到期后由原投影恢复基线。
+    pub(super) fn advance(
+        &mut self,
+        p: &mut PlayerCharacter,
+        team: u16,
+        pvf: &Archive,
+        now: i32,
+    ) -> Result<()> {
+        if self.slots.is_empty() {
+            return Ok(());
+        }
+        let actor = AuraActor {
+            identity: p.runtime.network_identity.context("missing item owner")?,
+            position: p.runtime.position(),
+            team,
+            excluded: p.runtime.hp.dead,
+        };
+        self.effects.advance(now, actor, &[]);
+        self.effects.advance_restores(p, now)?;
+        self.effects.buffs.sync(p, pvf, now)?;
+        self.sync_attributes(p)
+    }
+
+    /// 道具和外部光环共用一次投影，任一来源离开都应保留另一来源。
+    fn sync_attributes(&mut self, p: &mut PlayerCharacter) -> Result<()> {
+        if self.projection.sync(
+            &mut p.runtime.attributes,
+            self.effects
+                .changes
+                .iter()
+                .map(|(c, _)| c.clone())
+                .chain(self.aura_changes.iter().cloned())
+                .collect(),
+        )? {
+            p.on_attributes_changed(true, false)?;
+        }
+        Ok(())
+    }
+}
+
+impl Apc {
+    /// 没有快捷道具栏的 APC 同样参与 578320 的范围检查。
+    pub(in crate::dungeon::battle) fn sync_equipment_auras(&mut self, changes: Vec<ChangeStatus>) -> Result<()> {
+        let items = &mut self.party.items;
+        if items.aura_changes != changes {
+            items.aura_changes = changes;
+            items.sync_attributes(&mut self.player)?;
+        }
+        Ok(())
+    }
+
+    /// 按穿戴表生成外观，初装和交换后共用实际实例。
+    pub fn appearance(&self) -> Vec<dnf_protocol::Appearance> {
+        self.worn
+            .iter()
+            .map(|e| dnf_protocol::Appearance {
+                slot: e.slot,
+                item: e.id,
+                attribute: e.attribute,
+                look: e.look,
+                enchant: e.enchant,
+            })
+            .collect()
+    }
+
+    /// 供离屏回放核对原格返回的装备与部位冷却，格号沿用 4D121C 的背包编号。
+    pub fn quick_equipment(&self) -> Vec<(u16, u32, bool)> {
+        let items = &self.party.items;
+        let now = self.player.runtime.resources.now_ms;
+        items
+            .gear
+            .iter()
+            .map(|(&i, piece)| {
+                (
+                    QUICK_ITEM_SLOTS.start + i as u16,
+                    piece.id,
+                    items.wear_times.cooling(piece.slot.into(), now),
+                )
+            })
+            .collect()
+    }
+
+    /// 从 14h 已确认的生命变化和本地 AIC 恢复装备输入。副本不运行思考、施法、消耗品或创建。
+    pub(in crate::dungeon::battle) fn mirror_equipment(&mut self, previous: i32) -> Result<()> {
+        let r = &self.player.runtime;
+        let items = &self.party.items;
+        if !r.controlling && !r.hp.dead && !items.gear.is_empty() {
+            self.ai.mirror_equipment(
+                r.resources.now_ms,
+                previous,
+                [r.hp.value, r.attributes.integer("[hp max]")?],
+                |id| {
+                    Some(
+                        r.resources
+                            .statuses
+                            .has(*ActiveStatus::ALL.get(usize::try_from(id).ok()?)?),
+                    )
+                },
+                |slot| items.gear.contains_key(&slot),
+            );
+        }
+        Ok(())
+    }
+
+    /// 只允许从已校验的按键流提取的装备输入在副本上推进，使用与控制端相同的时间、状态和按键边沿。
+    pub(super) fn advance_equipment(&mut self, now: i32) -> Result<()> {
+        let r = &mut self.player.runtime;
+        let items = &mut self.party.items;
+        if !self.ai.playing() || r.hp.dead {
+            items.pressed = 0;
+            return Ok(());
+        }
+        let input = self
+            .ai
+            .advance_input(now, r.action.state.native_code(), || {
+                r.damage.random_value()
+            })?;
+        let mask = self
+            .ai
+            .press(now, input, false, None, || r.damage.random_value())
+            .filter(|key| (0x2e..=0x33).contains(key))
+            .fold(0u8, |mask, key| mask | (1 << (key - 0x2e)));
+        if let Some(n) = items.edge(mask)
+            && items.gear.contains_key(&n)
+        {
+            items.pending_gear = Some(n);
+        }
+        Ok(())
+    }
+
+    /// 48A74D → 488A20 → 487750。APC 自有背包不提交玩家频道命令 19，旧件回到原快捷格。
+    pub fn apply_pending_equipment(
+        &mut self,
+        pvf: &Archive,
+        catalog: &Catalog,
+        rules: &EquipmentRules,
+        now: i32,
+    ) -> Result<bool> {
+        let items = &mut self.party.items;
+        let Some(n) = items.pending_gear.take() else {
+            return Ok(false);
+        };
+        let Some(piece) = items.gear.get(&n) else {
+            return Ok(false);
+        };
+        let p = &mut self.player;
+        let profile = &self.ai.scripts.character.profile;
+        let job = profile.identity.job;
+        let equ = catalog.get(piece.id)?;
+        let slot = u16::from(piece.slot);
+        // 4C7507 仅本机玩家继续检查所需技能，APC 经 4C75F0 检查等级。
+        if p.runtime.hp.dead
+            || items.wear_times.cooling(slot, now)
+            || crate::inventory::check_worn(equ, slot, job, p.runtime.level.try_into()?).is_err()
+        {
+            return Ok(false);
+        }
+        let mut worn = self.worn.clone();
+        let old = match worn.binary_search_by_key(&piece.slot, |e| e.slot) {
+            Ok(i) => Some(std::mem::replace(&mut worn[i], piece.clone())),
+            Err(i) => {
+                worn.insert(i, piece.clone());
+                None
+            }
+        };
+        let mut bonuses = rules.collect(pvf, catalog, job, &worn)?;
+        let mut attributes = crate::character::attributes::CharacterAttributes::from_apc(
+            pvf,
+            p.runtime.level,
+            profile,
+        )?;
+        let (_, doc) = dnf_pvf::character::Document::for_job(pvf, job)?;
+        p.change_weapon(pvf, &doc, bonuses.weapon_kind)?;
+        bonuses.install_modifiers(&mut p.skill_environment.modifier);
+        p.install_skills_with_equipment(pvf, &self.learned, &bonuses.common.skills)?;
+        bonuses.refresh_mastery(p)?;
+        bonuses.apply(&mut attributes)?;
+        bonuses.install_attacks(&mut p.runtime.resources);
+        items.projection.rebase(&mut attributes)?;
+        p.runtime.attributes = attributes;
+        p.on_attributes_changed(true, false)?;
+        self.worn = worn;
+        if let Some(old) = old {
+            items.gear.insert(n, old);
+        } else {
+            items.gear.remove(&n);
+        }
+        items
+            .wear_times
+            .start(slot, p.equipment_cool_time(equ), now);
+        Ok(true)
+    }
+
+    /// 47D390…47D52C 仅控制端抽取等级。当前物品两端等级相等，阵和出生沿用 4FAB70 的方式二。
+    pub fn install_item_summon(
+        &mut self,
+        pvf: &Archive,
+        summons: &mut crate::character::equipment_effects::summon::Summons,
+        seat: u8,
+        now: i32,
+    ) -> Result<()> {
+        let Some(rule) = self.party.items.summon.take() else { return Ok(()) };
+        let Some(master) = self.master else { return Ok(()) };
+        let source = self.identity();
+        summons.from_item(pvf, &mut self.player.runtime, rule, [dnf_protocol::peer::APC_NETWORK, master],
+            source, seat, i32::from(self.team), now)
+    }
+}
+
+impl Battle {
+    /// 945A97 以角色身份查找实例，仅接受该角色控制席位的已登记物品。发送时钟只用于去重。
+    pub fn receive_apc_item(
+        &mut self,
+        sender: u16,
+        packet: UseItemPacket,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(a) = self.remote_apc(sender, packet.identity) else {
+            return Ok(false);
+        };
+        let items = &mut a.party.items;
+        if items.last.is_some_and(|(actor, time)| {
+            actor == sender && packet.time.wrapping_sub(time) as i32 <= 0
+        }) {
+            return Ok(false);
+        }
+        let Some(i) = items
+            .slots
+            .iter()
+            .position(|v| v.as_ref().is_some_and(|s| s.id == packet.item))
+        else {
+            return Ok(false);
+        };
+        if items.commit(i, &mut a.player, now)?.is_none() {
+            return Ok(false);
+        }
+        items.last = Some((sender, packet.time));
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 投掷许可随控制权失效，接管中的装备键仍需等到松开后才可再次触发。
+    #[test]
+    fn ai_equipment_held_on_takeover() {
+        let mut items = QuickItems::default();
+        items.pending_gear = items.edge(2);
+        items.change_master(true);
+        assert_eq!(items.pending_gear, Some(1));
+        assert_eq!(items.edge(2), None);
+        items.change_master(false);
+        assert_eq!(items.pending_gear, None);
+        assert_eq!(items.edge(2), Some(1));
+    }
+
+    /// 用同一最大 MP 对照两条不同的浮点路径。换主时只接管未交付部分。
+    #[test]
+    fn ai_stackable_recovery() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let catalog = Catalog::load_runtime(&pvf)?;
+        let mut p = PlayerCharacter::load_initial(&pvf, [300., 200., 0.], 0, 0)?;
+        p.runtime.level = 60;
+        p.runtime.network_identity = Some([0x111, 10000]);
+        p.skill_environment.network_identity = p.runtime.network_identity;
+        p.skill_environment.maximum_mp = 1000;
+        for (id, duration, total) in [(8, 1000, 300), (1085, 100, 299)] {
+            for mirror in [false, true] {
+                let mut items = QuickItems::load(&pvf, &catalog, &[[id, 1]])?;
+                p.runtime.controlling = !mirror;
+                p.skill_environment.controlling = !mirror;
+                p.usage.mp.value = 0;
+                p.runtime.assign_hp(1, false);
+                assert_eq!(items.commit(0, &mut p, 0)?, Some(id as u32));
+                assert!(items.commit(0, &mut p, 0)?.is_none());
+                items.advance(&mut p, 0, &pvf, duration / 2)?;
+                if mirror {
+                    assert_eq!(p.usage.mp.value, 0);
+                    p.runtime.controlling = true;
+                    p.skill_environment.controlling = true;
+                    items.change_master(true);
+                }
+                items.advance(&mut p, 0, &pvf, duration)?;
+                assert_eq!(
+                    p.usage.mp.value,
+                    if mirror { total - total / 2 } else { total }
+                );
+                assert_eq!(p.runtime.hp.value > 1, id == 8);
+                items.advance(&mut p, 0, &pvf, duration + 1)?;
+                assert_eq!(
+                    p.usage.mp.value,
+                    if mirror { total - total / 2 } else { total }
+                );
+            }
+        }
+        let mut items = QuickItems::load(&pvf, &catalog, &[[6502, 1]])?;
+        let speeds = |p: &PlayerCharacter| -> Result<_> {
+            Ok([
+                p.runtime.attributes.integer("[attack speed]")?,
+                p.runtime.attributes.integer("[move speed]")?,
+            ])
+        };
+        let before = speeds(&p)?;
+        assert_eq!(items.commit(0, &mut p, 0)?, Some(6502));
+        items.advance(&mut p, 0, &pvf, 1_799_999)?;
+        let after = speeds(&p)?;
+        assert!(after[0] > before[0] && after[1] > before[1]);
+        items.advance(&mut p, 0, &pvf, 1_800_000)?;
+        assert_eq!(before, speeds(&p)?);
+
+        // 1082 的抗性即时生效，只有应用武器伤害的 ATK 在延迟后才会得到元素。
+        for remote in [false, true] {
+            p.runtime.controlling = !remote;
+            let mut items = QuickItems::load(&pvf, &catalog, &[[1082, 1]])?;
+            let resistance = p.runtime.attributes.integer("[dark resistance]")?;
+            assert_eq!(items.commit(0, &mut p, 0)?, Some(1082));
+            items.advance(&mut p, 0, &pvf, 100)?;
+            assert_eq!(p.runtime.attributes.integer("[dark resistance]")?, resistance + 10);
+            let effect = *p.runtime.resources.enchantments.last().unwrap();
+            let mut attack = crate::attack::AttackInfo::default();
+            effect.install(&mut attack, 100);
+            assert!(attack.elemental_properties.is_empty());
+            attack.weapon_damage_apply = true;
+            effect.install(&mut attack, 100);
+            assert!(attack.elemental_properties.contains(&2));
+            assert!(effect.color(59_999).is_some());
+            assert!(effect.color(60_000).is_none());
+            p.runtime.resources.advance_enchantments(60_000);
+            items.advance(&mut p, 0, &pvf, 60_000)?;
+            assert_eq!(p.runtime.attributes.integer("[dark resistance]")?, resistance);
+        }
+        Ok(())
+    }
+}

@@ -181,6 +181,7 @@ pub struct Appendages {
 }
 #[derive(Default)]
 pub struct Update {
+    pub disease_numbers: Vec<i32>,
     pub position: Option<[i32; 3]>,
     pub damage: i32,
     pub mind_ended: bool,
@@ -413,9 +414,9 @@ impl Disease {
             let total = self.duration.wrapping_mul(self.damage) / 1000;
             let cumulative =
                 truncate_i32(interpolate_range(0., total as f32, elapsed, self.duration));
-            out.damage = out
-                .damage
-                .wrapping_add(cumulative.wrapping_sub(self.applied));
+            let amount=cumulative.wrapping_sub(self.applied);
+            out.disease_numbers.push(amount);
+            out.damage=out.damage.wrapping_add(amount);
             self.applied = cumulative;
             self.next = now.wrapping_add(500);
         }

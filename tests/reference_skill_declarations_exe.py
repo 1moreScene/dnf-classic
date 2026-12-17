@@ -10,6 +10,29 @@ BRANCHES = {'[limit count]':0x91e1b2, '[auto limit count reduce]':0x91e22d,
 
 class OriginalSkillDeclarations(OriginalDamageRules):
     """原 vector 清空、保护整数写入、枚举比较和重复覆盖均执行原指令。"""
+    def finish_tables(self, maximum, growtype, tables):
+        """执行 91ED31 至 91F279，保留原最大等级校正、四张短表扩容及末项复制。"""
+        self.reset()
+        declaration, stack = 0x20b5000, 0x200e000
+        self.cpu.mem_write(declaration, bytes(0x400))
+        self.protect(declaration + 0x18, maximum)
+        for index, value in enumerate(growtype):
+            self.protect(declaration + 0xa8 + index * 8, value)
+        offsets = (0x20, 0x2d4, 0x2e4, 0x1c8)
+        for offset, values in zip(offsets, tables, strict=True):
+            self.write_vector(declaration + offset, values, 8, self.protect)
+        self.cpu.mem_write(stack - 0x400, bytes(0x400))
+        self.write_i(stack + 8, declaration)
+        self.cpu.reg_write(UC_X86_REG_EBP, stack)
+        self.cpu.reg_write(UC_X86_REG_ESP, stack - 0x400)
+        self.cpu.emu_start(0x91ed31, 0x91f279, count=1000000)
+        result = []
+        for offset in offsets:
+            start = self.read_i(declaration + offset + 4)
+            end = self.read_i(declaration + offset + 8)
+            result.append([self.call(0x402180, [], receiver=p) for p in range(start, end, 8)])
+        return self.call(0x402180, [], receiver=declaration + 0x18), result
+
     def declarations(self, declarations):
         """按原分派顺序运行至下一标签边界，保留真实原始安装结果。"""
         self.reset(); declaration = 0x20b5000

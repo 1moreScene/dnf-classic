@@ -44,6 +44,8 @@ pub(super) const TABLE: ActionTable = ActionTable {
         jump_attack: "WZ_JUMP_ATK",
         dash_attack: "WZ_DASH_ATK",
         damage: "R_WZ_DMG",
+        no_mana: "WZ_NOMANA",
+        cool_time: "WZ_NOMANA",
     },
     // 7495FD..749622 初始职业的普通攻击续段，首段和反向输入仍由公共入口判定。
     release: [100, -300],

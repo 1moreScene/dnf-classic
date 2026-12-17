@@ -31,7 +31,7 @@
 | [/spawn common monster index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:72 | 词法识别；语义待验证 |
 | [/spawn step resource pool] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:105 | 词法识别；语义待验证 |
 | [/spawn super champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:85 | 词法识别；语义待验证 |
-| [/special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:65 | 词法识别；语义待验证 |
+| [/special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:65 | 结束 special passive object item 表 |
 | [/start map] | 117 | 75 | dungeon/act1/lorien.dgn:47 | 词法识别；语义待验证 |
 | [/super champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:144 | 词法识别；语义待验证 |
 | [/tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2880 | 词法识别；语义待验证 |
@@ -39,8 +39,8 @@
 | [/tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:4169 | 词法识别；语义待验证 |
 | [/tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:95 | 词法识别；语义待验证 |
 | [ai character appear rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:20 | 词法识别；语义待验证 |
-| [ancient dungeon] | 8 | 8 | dungeon/chaos/mazeofmillenium20-30.dgn:20 | 词法识别；语义待验证 |
-| [basis level] | 78 | 78 | dungeon/act1/lorien.dgn:16 | 词法识别；语义待验证 |
+| [ancient dungeon] | 8 | 8 | dungeon/chaos/mazeofmillenium20-30.dgn:20 | 整数。Citris60-Server 对非零值豁免离图虚弱，本项不免疲劳。 |
+| [basis level] | 78 | 78 | dungeon/act1/lorien.dgn:16 | 8AB8C0 读取地下城基准等级，495F98 写入 +B8。 |
 | [battle spawn time] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:152 | 词法识别；语义待验证 |
 | [boss exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:150 | 词法识别；语义待验证 |
 | [boss item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:145 | 词法识别；语义待验证 |
@@ -61,9 +61,9 @@
 | [cutscene image] | 78 | 78 | dungeon/act1/lorien.dgn:3 | 词法识别；语义待验证 |
 | [death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:28 | 词法识别；语义待验证 |
 | [destroy object] | 1 | 1 | dungeon/village/gbl/gbl_branchofarad.dgn:137 | 词法识别；语义待验证 |
-| [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 词法识别；语义待验证 |
+| [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 两个整数。Citris60-Server 依次读取异界分组和每日入场次数上限，分组非零免离图虚弱，本项不免疲劳。 |
 | [dummy appear count] | 1 | 1 | dungeon/act6/villageoftemptation.dgn:89 | 词法识别；语义待验证 |
-| [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 词法识别；语义待验证 |
+| [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 字符串。Citris60-Server 中 tower of death 免疲劳和离图虚弱，power dungeon 未据此豁免。 |
 | [entering title] | 72 | 72 | dungeon/act1/lorien.dgn:1 | 词法识别；语义待验证 |
 | [escape hell] | 37 | 14 | dungeon/act4/magmacave.dgn:220 | 词法识别；语义待验证 |
 | [event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:75 | 词法识别；语义待验证 |
@@ -86,7 +86,7 @@
 | [max monster] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:115 | 词法识别；语义待验证 |
 | [maze info] | 117 | 75 | dungeon/act1/lorien.dgn:34 | 词法识别；语义待验证 |
 | [minimap image] | 75 | 75 | dungeon/act1/lorien.dgn:6 | 词法识别；语义待验证 |
-| [minimum required level] | 78 | 78 | dungeon/act1/lorien.dgn:14 | 词法识别；语义待验证 |
+| [minimum required level] | 78 | 78 | dungeon/act1/lorien.dgn:14 | 8AB7F3 读取最低入场等级。495F6B 写入 +A4，629930 用它插值碉堡耐久。 |
 | [monster difficulty bonus] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:53 | 词法识别；语义待验证 |
 | [monster spawn base interval] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:111 | 词法识别；语义待验证 |
 | [monster spawn random interval] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:113 | 词法识别；语义待验证 |
@@ -112,7 +112,7 @@
 | [spawn step max] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:91 | 词法识别；语义待验证 |
 | [spawn step resource pool] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:93 | 词法识别；语义待验证 |
 | [spawn super champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:80 | 词法识别；语义待验证 |
-| [special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:54 | 词法识别；语义待验证 |
+| [special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:54 | 每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数 |
 | [start map] | 117 | 75 | dungeon/act1/lorien.dgn:42 | 词法识别；语义待验证 |
 | [super champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:148 | 词法识别；语义待验证 |
 | [super champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:143 | 词法识别；语义待验证 |

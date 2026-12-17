@@ -8,10 +8,7 @@ use crate::{
     particle_scene::{GraphicSource, ParticleScene},
 };
 use anyhow::{Result, ensure};
-use dnf_pvf::{
-    Archive,
-    equipment::{Avatar, ExpandAnimation},
-};
+use dnf_pvf::{Archive, equipment::Avatar};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -26,13 +23,18 @@ struct AttackParticle {
     last: Option<usize>,
 }
 
-/// 4B12F0 的显示优先级与实际装备种类分离。只覆盖声音资源，不改变职业攻击判定。
-fn sounds(expand: &ExpandAnimation, normal: &[String]) -> Vec<String> {
-    if !expand.custom_wav.is_empty() {
-        expand.custom_wav.clone()
-    } else {
-        normal.to_vec()
+/// 4E3F0B 和 4E4026 都按本次请求的槽位查表，缺项和空串分别回退到对应的 CHR 声音。
+fn sounds(custom: &[String], normal: &[String]) -> Vec<String> {
+    let mut result = normal.to_vec();
+    if custom.len() > result.len() {
+        result.resize(custom.len(), String::new());
     }
+    for (slot, override_name) in result.iter_mut().zip(custom) {
+        if !override_name.is_empty() {
+            slot.clone_from(override_name);
+        }
+    }
+    result
 }
 
 impl AvatarEffect {
@@ -50,6 +52,17 @@ impl AvatarEffect {
         avatar: Option<&Avatar>,
         document: &dnf_pvf::character::Document,
     ) -> Result<()> {
+        self.install_with_weapon(archive, runtime, avatar, document, &[])
+    }
+    /// 4E3E92 根据显示优先级选择展开或实际武器。每次先还原职业表，防止同类型换装串音。
+    pub fn install_with_weapon(
+        &mut self,
+        archive: &Archive,
+        runtime: &mut CharacterRuntime,
+        avatar: Option<&Avatar>,
+        document: &dnf_pvf::character::Document,
+        weapon_wav: &[String],
+    ) -> Result<()> {
         self.restore_sound(runtime);
         let wav = &mut runtime.resources.weapon_wav;
         if let Some(expand) = avatar.and_then(|a| a.expand_ani.as_ref()) {
@@ -63,7 +76,13 @@ impl AvatarEffect {
                     }
                 }
             }
-            let next = sounds(expand, if normal.is_empty() { wav } else { &normal });
+            let next = sounds(
+                &expand.custom_wav,
+                if normal.is_empty() { wav } else { &normal },
+            );
+            self.original_wav = Some(std::mem::replace(wav, next));
+        } else if !weapon_wav.is_empty() {
+            let next = sounds(weapon_wav, wav);
             self.original_wav = Some(std::mem::replace(wav, next));
         }
         let Some(a) =

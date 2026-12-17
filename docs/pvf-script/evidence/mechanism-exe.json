@@ -1,0 +1,891 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "pvf_version": 50325,
+  "zealot_tables": {
+    "0xe20c0c": ".?AVCNZealot@@",
+    "0xe2131c": ".?AVCNRaxy_A@@",
+    "0xe21a2c": ".?AVCNRaxy_B@@",
+    "0xe2213c": ".?AVCNCraxy@@",
+    "0xe2284c": ".?AVCNFather@@",
+    "0xe22f5c": ".?AVCNPope@@",
+    "0xe2366c": ".?AVCNEvangelistOfDawn@@",
+    "0xe23d7c": ".?AVCNEvangelistOfLight@@",
+    "0xe2448c": ".?AVCNEvangelistOfTwilight@@",
+    "0xe24b9c": ".?AVCNEvangelistOfDark@@"
+  },
+  "vehicle_tables": {
+    "0xe2529c": ".?AVCNVehicle@@",
+    "0xe25994": ".?AVCNCatapult@@",
+    "0xe2608c": ".?AVCNLaserCatapult@@",
+    "0xe26784": ".?AVCNFlameCatapult@@",
+    "0xe26e7c": ".?AVCNBattlIngram@@"
+  },
+  "allocated_constructors": {
+    "0x5ef040/0": [
+      30070,
+      30071,
+      30072,
+      30073,
+      30074
+    ],
+    "0x5ef640": [
+      265,
+      266,
+      8176,
+      30046,
+      30048,
+      30050,
+      30051,
+      30052,
+      30091,
+      30264,
+      30267,
+      30403,
+      40003,
+      40006
+    ],
+    "0x5f0170": [
+      30014,
+      30041,
+      30042,
+      30524,
+      50600,
+      50601,
+      50602,
+      50603,
+      50604,
+      50605,
+      50800,
+      50801,
+      50802,
+      50803,
+      50804,
+      50805
+    ],
+    "0x5f3cc0": [
+      20014
+    ],
+    "0x5f3da0": [
+      20015
+    ],
+    "0x604860": [
+      8340,
+      8342,
+      8344,
+      8346,
+      30008,
+      30020,
+      30024,
+      30032,
+      30035,
+      30064,
+      30078,
+      30371,
+      30548,
+      50200,
+      50201,
+      50202,
+      50203,
+      50204
+    ],
+    "0x604af0": [
+      30015,
+      30036,
+      46003,
+      48029
+    ],
+    "0x605550": [
+      30034,
+      30037
+    ],
+    "0x60af00": [
+      1015,
+      8496
+    ],
+    "0x60b610": [
+      1026
+    ],
+    "0x60bd50": [
+      1036,
+      1040,
+      1044,
+      1069
+    ],
+    "0x60be30": [
+      1037,
+      1041
+    ],
+    "0x60bf70": [
+      1038,
+      1042
+    ],
+    "0x60c050": [
+      1039,
+      1043
+    ],
+    "0x60c130": [
+      1045
+    ],
+    "0x60c230": [
+      1046
+    ],
+    "0x60c2b0": [
+      1047
+    ],
+    "0x60c990": [
+      818
+    ],
+    "0x60e0f0": [
+      2000,
+      2001,
+      2002,
+      2010,
+      2011,
+      2012
+    ],
+    "0x60e1a0": [
+      2100,
+      2101,
+      2102,
+      2110,
+      2111,
+      2112
+    ],
+    "0x60e250": [
+      2200,
+      2201,
+      2202,
+      2210,
+      2211,
+      2212
+    ],
+    "0x60e300": [
+      2300,
+      2301,
+      2302,
+      2310,
+      2311,
+      2312
+    ],
+    "0x60e3b0": [
+      2600,
+      2601,
+      2602,
+      2610,
+      2611,
+      2612
+    ],
+    "0x60e460": [
+      2500,
+      2501,
+      2502,
+      2510,
+      2511,
+      2512
+    ],
+    "0x60e510": [
+      2400,
+      2401,
+      2402,
+      2410,
+      2411,
+      2412
+    ],
+    "0x60f2f0": [
+      240
+    ]
+  },
+  "ranges": [
+    {
+      "start": "0x835830",
+      "end_exclusive": "0x835a78",
+      "consumer": "暗之传教士槽 3、施法与创建",
+      "sha256": "3772096fbb0204bd01b5abff9f0a469bc37a7d2e6a1af31c2ff5447f1a201d50"
+    },
+    {
+      "start": "0x4fa8f0",
+      "end_exclusive": "0x4faa32",
+      "consumer": "发射者坐标、方向与静止创建",
+      "sha256": "a6595cf4283719fee171b4753b520b6f3c389e42ba3476c6fbdc4bf2e7b5a7e9"
+    },
+    {
+      "start": "0x43ee00",
+      "end_exclusive": "0x43ee2a",
+      "consumer": "沿父对象取得根创建者",
+      "sha256": "bc8640ea0e1b8031192cc92fc982ab9a0d01e95cbc93af064cc2ac2ee51e4c3d"
+    },
+    {
+      "start": "0x5f3cc0",
+      "end_exclusive": "0x5f3e00",
+      "consumer": "CNTombStoneRain 与 CNTombStone 构造",
+      "sha256": "8d324a06cc5810fef5a6125607f3161565e70c33e4add1f5d480e138a762543a"
+    },
+    {
+      "start": "0x648b40",
+      "end_exclusive": "0x648c67",
+      "consumer": "墓碑附层、音效、震屏与销毁",
+      "sha256": "8c680c16d3291f206a0c0ccf61d697fa994d9dc174615bf4a78c734ff47516e5"
+    },
+    {
+      "start": "0x648c70",
+      "end_exclusive": "0x648fac",
+      "consumer": "墓碑攻击与诅咒四项参数",
+      "sha256": "a237d9e8fbac82200711872c309abfc005c1f20671e8f658abc2ac7759d9ab5f"
+    },
+    {
+      "start": "0x649000",
+      "end_exclusive": "0x6490d3",
+      "consumer": "读取雨区范围、持续时间、每秒数量",
+      "sha256": "615d03a84e77cbc0cee4e68d4dda400fd1dcf2b70a55cc0e1ba3f40d6b0f20d9"
+    },
+    {
+      "start": "0x6490e0",
+      "end_exclusive": "0x649276",
+      "consumer": "三角数、方向及深度比例",
+      "sha256": "674682186c163ed62bea10245607654c556f375a73df9e9a347965b3f31d8d33"
+    },
+    {
+      "start": "0x649280",
+      "end_exclusive": "0x64946c",
+      "consumer": "按时生成墓碑、通行判定和雨区回收",
+      "sha256": "e9c30278c5fd74b1231b049e79a5c23c192b6902fa02b5cc265ae5b31b52dfab"
+    },
+    {
+      "start": "0x102a11c",
+      "end_exclusive": "0x102a124",
+      "consumer": "横向和纵深倍率",
+      "sha256": "c0066164b469449fb18ca6cd818888b20789ba01bbd18d40ea9c63ff1e11ac16"
+    },
+    {
+      "start": "0x510be0",
+      "end_exclusive": "0x510c68",
+      "consumer": "怪物两个条件的初值",
+      "sha256": "acca635a2d4796de5b62b1b551bf21bb6d16c549850bcbf2881b67871ccd0f25"
+    },
+    {
+      "start": "0x5116c5",
+      "end_exclusive": "0x5116d7",
+      "consumer": "视野字段",
+      "sha256": "26d511ab57f5fac3c1cc9e8c149834c402995c280802828bc4460e43a55909dc"
+    },
+    {
+      "start": "0x51e202",
+      "end_exclusive": "0x51e21f",
+      "consumer": "对象更新后按秒发送",
+      "sha256": "e1640a46a77b17a423d4b393c4da20be385b324892271ad72312f414475feb39"
+    },
+    {
+      "start": "0x51cf90",
+      "end_exclusive": "0x51d10b",
+      "consumer": "22h 发送及列表终止",
+      "sha256": "e79a61305a79b485912b4c693cc848a7407af13e717ab41f7c13474aa4236cf2"
+    },
+    {
+      "start": "0x946185",
+      "end_exclusive": "0x9461ab",
+      "consumer": "22h 接收分派",
+      "sha256": "c879ef2c553fa858cd2db5ab65a09997a790a505846046dcf74efd966457e8f3"
+    },
+    {
+      "start": "0x51d110",
+      "end_exclusive": "0x51d221",
+      "consumer": "CNRDObjectManager::receiveMonsterAICondition",
+      "sha256": "d4f46112bc827290ac4a3477b9252e65a4f82bfd12d53896e61ed293a8d54969"
+    },
+    {
+      "start": "0x50ed70",
+      "end_exclusive": "0x50edff",
+      "consumer": "半血及同队数量比较",
+      "sha256": "4e8a765122fc907087ae2843c76ca350fb6d9cdcaf3165ae29f14a91361e8005"
+    },
+    {
+      "start": "0x50c3f0",
+      "end_exclusive": "0x50c550",
+      "consumer": "同队怪物计数",
+      "sha256": "081e929b53a3eb26557fd08525a2a1411efbd5b1920f8e244c1a24a2010cec42"
+    },
+    {
+      "start": "0x501ed0",
+      "end_exclusive": "0x501f9d",
+      "consumer": "视野与保持距离",
+      "sha256": "4206632827a521bf3e084bcbe94ec894cdb6236a2246e929a399d081f199e084"
+    },
+    {
+      "start": "0xd263b8",
+      "end_exclusive": "0xd263c0",
+      "consumer": "视野倍率",
+      "sha256": "aa00dfdc2cba8df58f5f62837aa71436d775b7cd385728e3c7edf7dd8ba52c1d"
+    },
+    {
+      "start": "0x7ab290",
+      "end_exclusive": "0x7ab39d",
+      "consumer": "CNAIMonster 朝向过滤",
+      "sha256": "9b40e0d009790c53d54bdddcdcc795467b6a4a8cf2f169183815c57995c960a8"
+    },
+    {
+      "start": "0x571010",
+      "end_exclusive": "0x5710a8",
+      "consumer": "队伍人数",
+      "sha256": "93ab7cb5fc4d7b957c1521d66f7aa7340072a259c70f06757c62a7b5ce9f7bc3"
+    },
+    {
+      "start": "0x500dd0",
+      "end_exclusive": "0x500e16",
+      "consumer": "条件撤销、字段写回与重新应用",
+      "sha256": "667479a719a3c88aee2ee135a943142e3de6bbcc0466335f1f931b95d438a1ba"
+    },
+    {
+      "start": "0x5151a0",
+      "end_exclusive": "0x515220",
+      "consumer": "概率除法",
+      "sha256": "10d7051c0cd020a21f2a9d48ce0ffa0e7aa5269ea0b49a7539b2876720992fe5"
+    },
+    {
+      "start": "0x4ae1f0",
+      "end_exclusive": "0x4ae260",
+      "consumer": "概率乘法",
+      "sha256": "f60811e1066c4950b7aba168851757bbcb4b04f6f15d81e1fc11b329aec26565"
+    },
+    {
+      "start": "0x835730",
+      "end_exclusive": "0x835a78",
+      "consumer": "传教士命中和状态入口",
+      "sha256": "20f74f0a59473f1d6a4195d25f21c85869a9437115f587ad1d560a408d0200b2"
+    },
+    {
+      "start": "0x906d0e",
+      "end_exclusive": "0x906d44",
+      "consumer": "MOB 掉落偏移两个整数",
+      "sha256": "84d0162af45fec4760b18d9095051f2276a51c70319d143b9f22c9f9aa9d7c5f"
+    },
+    {
+      "start": "0x5118e3",
+      "end_exclusive": "0x5118fb",
+      "consumer": "两轴偏移的实际复制",
+      "sha256": "196c0bac8397df026498f08acf4ff71761b82e8628315653372f33ace570880e"
+    },
+    {
+      "start": "0x7c8932",
+      "end_exclusive": "0x7c89a0",
+      "consumer": "CNAIMonster 分派",
+      "sha256": "8be8e8efaebbf66429c051c475465ef50ab3ae519f4da34e814d4e78fb36aa13"
+    },
+    {
+      "start": "0x7acf30",
+      "end_exclusive": "0x7acf70",
+      "consumer": "CNAIMonster 虚表",
+      "sha256": "879fb908e884c6818a7b1ba77b81aad401cdba7c5d16ad19b07b48527b2baaec"
+    },
+    {
+      "start": "0xdf4f18",
+      "end_exclusive": "0xdf4f1c",
+      "consumer": "CNAIMonster 掉落入口",
+      "sha256": "d4e77a27e6e5fcc9c7cb746877c604cf4a563d6254c671332fb1071cd6ab97d0"
+    },
+    {
+      "start": "0x7ab9e0",
+      "end_exclusive": "0x7aba91",
+      "consumer": "掉落前平移和调用后还原",
+      "sha256": "b3887dcdde43bd8f320e3408962ee49b57296c151051bf843794068ebd660dba"
+    },
+    {
+      "start": "0x90515a",
+      "end_exclusive": "0x905184",
+      "consumer": "攻击距离修正标签",
+      "sha256": "8eaee1cb468f5cb2a3c8bfca40c5dcb33a2cc08c967832f78be26a03be19459b"
+    },
+    {
+      "start": "0x51189b",
+      "end_exclusive": "0x5118b7",
+      "consumer": "距离修正写入怪物",
+      "sha256": "db36e55a861eb44264b409ceba4b52be7d230a93d133e91a078aae68cb7419de"
+    },
+    {
+      "start": "0x905223",
+      "end_exclusive": "0x905370",
+      "consumer": "攻击种类的内外框读取顺序",
+      "sha256": "cf28f06a3694beddaaeff8dcf9427a65092daf35b044cecde40e71b65326d67e"
+    },
+    {
+      "start": "0x504e30",
+      "end_exclusive": "0x5051f0",
+      "consumer": "攻击范围朝向、内框与目标宽度",
+      "sha256": "1fa952c78554c6091c3c08260e7d22a72523037c228e3c81219b8504c9ae7fde"
+    },
+    {
+      "start": "0x8adb20",
+      "end_exclusive": "0x8adb39",
+      "consumer": "地下城列表反查编号",
+      "sha256": "46709d4296805e082b3d6aa59e79324789053523a96a0e189e9f132f342d6dae"
+    },
+    {
+      "start": "0x495f12",
+      "end_exclusive": "0x495f2d",
+      "consumer": "地下城编号写入",
+      "sha256": "7f89a73f81247040ea4c55e06cb18fc2101bc45b41a1eaabd70611dd34e08e0c"
+    },
+    {
+      "start": "0x4ba8c6",
+      "end_exclusive": "0x4ba94b",
+      "consumer": "地下城选择地表",
+      "sha256": "85f7639dc57ae59f5f9b548bbbdddb74d4360cb1a98da9512856cd04f41ee247"
+    },
+    {
+      "start": "0x4bab70",
+      "end_exclusive": "0x4bacdc",
+      "consumer": "地表选择粒子",
+      "sha256": "dfa2ad15ed8c8ae3c1a50ca100c9e1b64aca3e76f0929c742595d7dbae75a02e"
+    },
+    {
+      "start": "0x44ed64",
+      "end_exclusive": "0x44ed82",
+      "consumer": "移动尘土",
+      "sha256": "bbda3eec2047120fbf0ffb546a5168c852af5522d22bca8469070d663a7298ca"
+    },
+    {
+      "start": "0x44f25e",
+      "end_exclusive": "0x44f27c",
+      "consumer": "移动气泡",
+      "sha256": "0e66a63c29867a3fae96b6b492a60e10c50b694c85e1b7ffe2ac32b682c3cdd0"
+    },
+    {
+      "start": "0x44f3b5",
+      "end_exclusive": "0x44f3d3",
+      "consumer": "移动雪花",
+      "sha256": "4a551d480be2d00690196064788bb89424bc48b471f7865043f0dfe7d0e60040"
+    },
+    {
+      "start": "0x501a10",
+      "end_exclusive": "0x501a99",
+      "consumer": "边界与移动方向",
+      "sha256": "0765fb716d82bce59bb0cc21e60b7f3063fdd5129c30400d922da53b48603ae9"
+    },
+    {
+      "start": "0x505e20",
+      "end_exclusive": "0x5063ac",
+      "consumer": "目标移动与通行分支",
+      "sha256": "98755f1a387834246aa55431045054bdb7948d98c6c2d5e10cdcc355fa2391e0"
+    },
+    {
+      "start": "0x508eb8",
+      "end_exclusive": "0x508f01",
+      "consumer": "行动分派",
+      "sha256": "62f9cf84443cb439db4652ff75f39f4455108a4ccca73cedb9834b7d2664f8a3"
+    },
+    {
+      "start": "0x5090cd",
+      "end_exclusive": "0x5090fc",
+      "consumer": "行动退出",
+      "sha256": "5927574267bcfa82ff218d34cd9ff7da3b6ba0fb272a710f00e3b5f48756f7ec"
+    },
+    {
+      "start": "0x6cb7a0",
+      "end_exclusive": "0x6cbb30",
+      "consumer": "爆炸和地面附件",
+      "sha256": "e56b79c444d9f3de8b9824ddb2af759cae398fa3343256839895aa9cf527972c"
+    },
+    {
+      "start": "0x6b77b0",
+      "end_exclusive": "0x6b7a86",
+      "consumer": "地面火焰",
+      "sha256": "cdc239cbf7fd19baac983b726ae46e672d4b2930b8ec65f7aa70bcf21ff0a726"
+    },
+    {
+      "start": "0x61677e",
+      "end_exclusive": "0x6167b0",
+      "consumer": "地面火焰派生参数",
+      "sha256": "f6908017352cba09f7bb64499fd33e8be9ea41cc0b56d5d6e2af46d45ad93587"
+    },
+    {
+      "start": "0x6cbd8b",
+      "end_exclusive": "0x6cbee2",
+      "consumer": "预警结束与继承方向",
+      "sha256": "0c04513dbc376b557db93176d93f7cef156a91e468bc8eb1c7c77f062f1761b0"
+    },
+    {
+      "start": "0x4faa40",
+      "end_exclusive": "0x4fab70",
+      "consumer": "预警创建",
+      "sha256": "4d6b2b5624c9f10252583970ad86e853b656d6d47cbc2224fdb731b8115f89b9"
+    },
+    {
+      "start": "0x495f60",
+      "end_exclusive": "0x495fa6",
+      "consumer": "DGN 最低入场等级和基准等级写入不同字段",
+      "sha256": "3097907084487250f466d20b45f9629cf46de2b05b44d4a794ca8878e55f31b9"
+    },
+    {
+      "start": "0x8ab7f3",
+      "end_exclusive": "0x8ab902",
+      "consumer": "读取两个等级标签",
+      "sha256": "673c07fb6ca2805ab35575207cc5b8538b8024a52efc1b30cf7ee988ffc8e7c1"
+    },
+    {
+      "start": "0x4a2050",
+      "end_exclusive": "0x4a2275",
+      "consumer": "落地后的物品选点和重试",
+      "sha256": "24a0fabddc2ebb5bcf899e54fc1d6e3f75793ff6d450348be06b1a0661ed68be"
+    },
+    {
+      "start": "0x4a61a0",
+      "end_exclusive": "0x4a6490",
+      "consumer": "地图位置搜索",
+      "sha256": "731689d7d6edd7332dd57a96f795e02da01d7ef3ce3712688452f2d960726404"
+    },
+    {
+      "start": "0x4905e0",
+      "end_exclusive": "0x490870",
+      "consumer": "图块通行消费者",
+      "sha256": "a77118fe55d22992f2333b126fb44d35be384b6a57d54296b33cc22d6b574fb5"
+    },
+    {
+      "start": "0x539a70",
+      "end_exclusive": "0x539b20",
+      "consumer": "发言气泡入口",
+      "sha256": "6f944de6126e16b24bccca9c37501bdd62c4b884c8d15cbd1fbf10773eac05c4"
+    },
+    {
+      "start": "0x50b716",
+      "end_exclusive": "0x50b858",
+      "consumer": "启用槽、候选收集和最终等概率选择",
+      "sha256": "4e5bceef1a2cea6df18c1f9c14f0cbcc03219d1278ea6be36ca79fef242b4052"
+    },
+    {
+      "start": "0x505800",
+      "end_exclusive": "0x505ac0",
+      "consumer": "攻击种类和随机判定",
+      "sha256": "6f9e7fe5ab0e78fab4bb3e882ad4bc24e9309ffa0f67edd9fb99beeedabbc055"
+    },
+    {
+      "start": "0x7c3457",
+      "end_exclusive": "0x7c354c",
+      "consumer": "载具构造分派",
+      "sha256": "fca51064b201b87f13ea4e9d1dd62fbea57decf39c7fce7034fa0644a4e13969"
+    },
+    {
+      "start": "0x7b9d60",
+      "end_exclusive": "0x7ba000",
+      "consumer": "载具派生构造",
+      "sha256": "319546c7a351dd67cf8b0f736223708fd8efac8369299f02aada50a4a6b751c9"
+    },
+    {
+      "start": "0x831140",
+      "end_exclusive": "0x831650",
+      "consumer": "载具朝向、行动、激光和投掷",
+      "sha256": "0495bc091cbbd80c05de8e851b716915301c15f6955403275a9270cabe96eeba"
+    },
+    {
+      "start": "0x831650",
+      "end_exclusive": "0x832b30",
+      "consumer": "准备动作、移动、发射帧和销毁",
+      "sha256": "b6a8f0f62ca16f5f14b510845105368a1637fd2a84d6aefc7c9d51dab58f3d4b"
+    },
+    {
+      "start": "0x832b30",
+      "end_exclusive": "0x8332c0",
+      "consumer": "信徒的行动、牺牲条件和派生入口",
+      "sha256": "fc6800fb0323162cefb5b9179e46880cbe96b4e2187c281880d56aa8e1d2227d"
+    },
+    {
+      "start": "0x8332c0",
+      "end_exclusive": "0x833990",
+      "consumer": "狂暴、飞刀与牺牲后的召唤参数",
+      "sha256": "2752432a544aca1d718372b6d6382534c107a0bb478ce4a230951694e4544273"
+    },
+    {
+      "start": "0x833990",
+      "end_exclusive": "0x834080",
+      "consumer": "命中、屏障和施法属性",
+      "sha256": "aa3939e243c7c07d9f79f3ddc6670aa8e5c27eca18e4778bbb54f87439b136b3"
+    },
+    {
+      "start": "0x834160",
+      "end_exclusive": "0x834970",
+      "consumer": "信徒状态、召唤与维修",
+      "sha256": "468a6cfcda02583be5b778b6beda67d128e9bbc6a47f8ee31a2357de8135512f"
+    },
+    {
+      "start": "0x834970",
+      "end_exclusive": "0x835740",
+      "consumer": "维修目标筛选、帧回调与派生决策",
+      "sha256": "478b2dd40eee3857131356c6dc0293467585629a7a8959742dd0a9d0ea0d35da"
+    },
+    {
+      "start": "0x605550",
+      "end_exclusive": "0x6055e0",
+      "consumer": "投石车的落地派生物",
+      "sha256": "02fa4f38cb3b309f10f9b2872cda21edbedfc1424be75eb4f4e58f4330e1dc0d"
+    },
+    {
+      "start": "0x6165d8",
+      "end_exclusive": "0x616655",
+      "consumer": "投石车的子对象和等级",
+      "sha256": "ab02e4a9b0f39f5f5f2095dcd3d0427c2ad31b78ddc12f2aae9fee802320b26a"
+    },
+    {
+      "start": "0x6cbb40",
+      "end_exclusive": "0x6cbcbc",
+      "consumer": "激光段、清除命中历史和退出",
+      "sha256": "e2ca5440687712f7e01125449c14cd4c92015d2e2bf4dbcc83dbaefe422e2ac8"
+    },
+    {
+      "start": "0x4acbba",
+      "end_exclusive": "0x4acbf3",
+      "consumer": "主体高度读入",
+      "sha256": "6b8186501a155ec547371c06fa0269a63bb425a115b7f7500296dea04f467431"
+    },
+    {
+      "start": "0xae31c0",
+      "end_exclusive": "0xae31f2",
+      "consumer": "ACT 首帧",
+      "sha256": "bd536ee7d6f23ea2bc39a2291e0a4be14a68a2c89b5fca6ef134799735fe67ba"
+    },
+    {
+      "start": "0xad61f0",
+      "end_exclusive": "0xad6380",
+      "consumer": "裁剪边和缩放",
+      "sha256": "594e91be9b0c116b78d4cff0bab6d3147f1d6191051886d87a69a153b302ec39"
+    },
+    {
+      "start": "0x42cf43",
+      "end_exclusive": "0x42d05c",
+      "consumer": "死亡通知物品序列",
+      "sha256": "50fd598d12d1a12099002f6a898b53e7ede5140d51785fddef5c602e4f5860fc"
+    },
+    {
+      "start": "0x511230",
+      "end_exclusive": "0x5113b0",
+      "consumer": "怪物物品随机种子和初始位置",
+      "sha256": "a0af9e1a164320c10291d4d54850a30e9ced8dd210de077c9ee56cf1a1de2017"
+    },
+    {
+      "start": "0x61c550",
+      "end_exclusive": "0x61c825",
+      "consumer": "草被移除后的物品释放",
+      "sha256": "d244eec001820280ad65e240d797fa7c5b182ac0cec09fe60e6944c79a3007a1"
+    },
+    {
+      "start": "0x62063c",
+      "end_exclusive": "0x620777",
+      "consumer": "MAP 物品散射",
+      "sha256": "bebd3bbe95373c26c2c85ead01c549a42c7bd56a823a4de03ea7e15693ada579"
+    },
+    {
+      "start": "0x4a1d80",
+      "end_exclusive": "0x4a2050",
+      "consumer": "物品初速度、重力、旋转、落地",
+      "sha256": "fbcb17b7e2d82eda94a2ff9fa8b8ccd9519f09ab05047eecbc3ab7fe9dd74936"
+    },
+    {
+      "start": "0x93d260",
+      "end_exclusive": "0x93d48d",
+      "consumer": "粒子运动",
+      "sha256": "3626f8c96c6661bd9148edbf2e0ccd6b81f82dfe28d49c70a5e896197ec9e7e9"
+    },
+    {
+      "start": "0x60dff0",
+      "end_exclusive": "0x60e5c0",
+      "consumer": "精灵派生构造",
+      "sha256": "547078fcb412aff7951df55108bd84b5e1af4cacb849245bce67ac34ae48a864"
+    },
+    {
+      "start": "0x6359c0",
+      "end_exclusive": "0x635f80",
+      "consumer": "恢复量和保护时长",
+      "sha256": "af75f7569faea135a56d3024c8e722fe5df37e67c71fec5b4a093a3c24c913af"
+    },
+    {
+      "start": "0x6360e0",
+      "end_exclusive": "0x636440",
+      "consumer": "精灵初始动作、组队选择",
+      "sha256": "e9de5bf492dcc2ef4aac4697104d0f9e0aa3cc1d86b86e9ab6ae79bd7bb54ecf"
+    },
+    {
+      "start": "0x636440",
+      "end_exclusive": "0x636820",
+      "consumer": "三种恢复和霸体",
+      "sha256": "edc3fffa01a02b2493397e98219c8522bd1e51296ea2dffa169fb5f76186bcf3"
+    },
+    {
+      "start": "0x636e40",
+      "end_exclusive": "0x637840",
+      "consumer": "七种吸收回调与状态表",
+      "sha256": "bea91139aa94e66c863b97046203ad0023a2849589db3f5670f3f40fca8c0c5e"
+    },
+    {
+      "start": "0x638590",
+      "end_exclusive": "0x638780",
+      "consumer": "吸收后移除",
+      "sha256": "373c88673810bf9b0d3b655073b660784d5a567417f34578fcda3351bb8c4034"
+    },
+    {
+      "start": "0x639220",
+      "end_exclusive": "0x6394b0",
+      "consumer": "CNFountain",
+      "sha256": "38300eecd0d19d1dac478001819f18a6c332645dfaaabe0f478686f0c835e77f"
+    },
+    {
+      "start": "0x62f350",
+      "end_exclusive": "0x62f565",
+      "consumer": "骨堆、朝向和移动创建",
+      "sha256": "7cba2d279bcb2c6c889c9cf1d0a4f74c9098799d83fc48cb7aab68c0d8bab129"
+    },
+    {
+      "start": "0x623150",
+      "end_exclusive": "0x6235c0",
+      "consumer": "钟的筛选、响铃与破坏",
+      "sha256": "704f0dfa1bcce1e47d3ac2ecaeb65608f4dea615ad33bb7d555b0d2c09a38cfb"
+    },
+    {
+      "start": "0x7c2f90",
+      "end_exclusive": "0x7c2fe3",
+      "consumer": "MOB 编号分派",
+      "sha256": "54184fb405aa2d7f6aff14f5514bf0c688a9735365339aa302c9685d0b283829"
+    },
+    {
+      "start": "0x7c5f20",
+      "end_exclusive": "0x7c6030",
+      "consumer": "四个传教士派生构造调用",
+      "sha256": "149ac6187ae7c0c54835b728a8f6c4de435024bc0597985944d857e1f81ae2b9"
+    },
+    {
+      "start": "0x7c6ec0",
+      "end_exclusive": "0x7c6f10",
+      "consumer": "CNCraxy 派生构造调用",
+      "sha256": "2c317d60916bb37f440ca874b1e0263b463cb9249f2f43f7d5dd9058c1e877b2"
+    },
+    {
+      "start": "0x7c72a0",
+      "end_exclusive": "0x7c72f0",
+      "consumer": "CNFather 派生构造调用",
+      "sha256": "5c819c96c886fc501e4a504bed16c655632259ba9a280126b48c0c60fecac378"
+    },
+    {
+      "start": "0x7c7480",
+      "end_exclusive": "0x7c75e0",
+      "consumer": "传教士派生构造重复入口",
+      "sha256": "ae9265db83b4df03d35082b9ee64e5c8415b03a235366d9d4162180799d4b716"
+    },
+    {
+      "start": "0x7c7e20",
+      "end_exclusive": "0x7c7e60",
+      "consumer": "CNRaxy_A 派生构造调用",
+      "sha256": "d35febf5100587e5267921978423d932c49632968864a9a512e4153689501bd0"
+    },
+    {
+      "start": "0x7c8540",
+      "end_exclusive": "0x7c85c0",
+      "consumer": "CNFather 与 CNPope 派生构造调用",
+      "sha256": "593b75802fb3851e35816f578b301b046cc14609bae989dab783fbea16dea92f"
+    },
+    {
+      "start": "0xc5bbed",
+      "end_exclusive": "0xc5bc1f",
+      "consumer": "逐字比较龙头朝向",
+      "sha256": "27b69ac2a74e5cc8348050bc9bc35a46505b9497f71d03833f886ded75409c29"
+    },
+    {
+      "start": "0xdb8ec0",
+      "end_exclusive": "0xdb8eca",
+      "consumer": "Left 字面量",
+      "sha256": "464ca43dc6a671e69f8c59951d9dbe9c01055db03e61f26f2fb836d5553686c2"
+    },
+    {
+      "start": "0x7c8af4",
+      "end_exclusive": "0x7c8b98",
+      "consumer": "MOB 跳转表",
+      "sha256": "cd03f642480264b4e126b75431a28e61b4ae116973f9d29faa6a963081323541"
+    },
+    {
+      "start": "0x7c32b3",
+      "end_exclusive": "0x7c3457",
+      "consumer": "260 至 266",
+      "sha256": "6c04caa93b2b0dcf53edbc730236daaa047db8ed9e37a0e9c6e90dfeda1e6bbd"
+    },
+    {
+      "start": "0x7b9840",
+      "end_exclusive": "0x7b9d50",
+      "consumer": "CNZealot 派生构造",
+      "sha256": "426c6eebd967b1e2034cfe6fe9922b59f7954593a5aced736873ebc20cb5ad98"
+    },
+    {
+      "start": "0x834080",
+      "end_exclusive": "0x834160",
+      "consumer": "钟声进入和退出",
+      "sha256": "3f260a8f2700bc142eb373adb50e65dedd8777683a41bb34c5211088b123b3c2"
+    },
+    {
+      "start": "0x501050",
+      "end_exclusive": "0x501099",
+      "consumer": "写入目的地和起点",
+      "sha256": "6299d641dc1dbbb6fda9c8a4d01102d20b1f51403b550ca7979ffbbc415535cf"
+    },
+    {
+      "start": "0x5009d0",
+      "end_exclusive": "0x5009fe",
+      "consumer": "行动状态切换",
+      "sha256": "372ef17ffdf0777ba7dbc95b1dd17b579a486077a96df086a139e0d915025e8f"
+    },
+    {
+      "start": "0x507a40",
+      "end_exclusive": "0x507a84",
+      "consumer": "登记时间",
+      "sha256": "bc4e191f629cddd40ab693b12b3baf53901f43ce8ba7289e4f6ce7d1a967e4ab"
+    },
+    {
+      "start": "0x832df0",
+      "end_exclusive": "0x832e27",
+      "consumer": "五秒内拒绝切换",
+      "sha256": "69603411d17cda802acb7ecab0a62448f641841beb3d1fc2ee7882bfbe8e0b37"
+    },
+    {
+      "start": "0x834940",
+      "end_exclusive": "0x834962",
+      "consumer": "退出行动恢复",
+      "sha256": "8aace300b7e304b4d299c104c7ffa5cd9f017e73f42e8b4ae68d7a1472d568ea"
+    },
+    {
+      "start": "0x509027",
+      "end_exclusive": "0x5090cd",
+      "consumer": "方向与近轴判定",
+      "sha256": "75a63b2a7ebb78a4a63e91c16ed28fa3185aaf1576c88f9ce578e4c2082c641e"
+    },
+    {
+      "start": "0x4fc970",
+      "end_exclusive": "0x4fcab1",
+      "consumer": "机关敌方范围",
+      "sha256": "15658357b55f81421c94dcd3b431ff83a5cbc04ae3d1f55b7d790e9cc21fa937"
+    },
+    {
+      "start": "0x625a20",
+      "end_exclusive": "0x626520",
+      "consumer": "龙头的耐久、朝向、发射和火焰状态",
+      "sha256": "678c1dc515ff126bca69abef2027fbc6122f4f4573652394c24bfceda074395f"
+    },
+    {
+      "start": "0x629930",
+      "end_exclusive": "0x62a938",
+      "consumer": "碉堡插值、附件、命中、目标表和投掷",
+      "sha256": "341611092de91312181003f5c2ebccf37145e22eda7d3b784fa04ae27a3bbcfa"
+    },
+    {
+      "start": "0xbc7400",
+      "end_exclusive": "0xbc742b",
+      "consumer": "等级插值",
+      "sha256": "3b72713732fb554c97d779a99e45e40aa829769b4823001eacbcbe830d430918"
+    },
+    {
+      "start": "0x4fa3a0",
+      "end_exclusive": "0x4fa899",
+      "consumer": "静态和移动对象登记与通知",
+      "sha256": "d6fc023941f61aeab463c0ac51c2d79020969fccc9f6d6d39af26b5763b3be1a"
+    },
+    {
+      "start": "0x944f0d",
+      "end_exclusive": "0x945100",
+      "consumer": "移动对象接收",
+      "sha256": "de91a85460b94ac747c889b3b6808534ea9737602f5f1dbefbfe7c8a9b045279"
+    }
+  ]
+}

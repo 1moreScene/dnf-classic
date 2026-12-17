@@ -51,6 +51,12 @@ impl ParticleDocument {
     fn read(raw: &[u8], playback: bool) -> Result<Self> {
         let fields = declarations(raw)?;
         let mut result = Self::default();
+        if playback {
+            // 913D30 → 450740。仅播放入口安装默认值，严格入口仍可区分缺省声明。
+            result.kind = "[animation]".into();
+            result.order = "[randomize]".into();
+            result.range_type = "[rectangle]".into();
+        }
         let mut axis = playback.then_some(0);
         let mut inputs = fields.iter();
         while let Some(d) = inputs.next() {
@@ -153,14 +159,29 @@ impl ParticleDocument {
             "[create area size]" | "[생성공간 크기]" => self.area = d.numbers()?,
             "[create area rotation angle]" => self.area_rotation = d.numbers()?,
             "[rotation angle range type]" | "[생성각 범위 타입]" => {
-                self.range_type = name()?
+                let value = name()?;
+                if !playback || matches!(value.as_str(), "[rectangle]" | "[circle]") {
+                    self.range_type = value;
+                }
             }
             "[rotation angle variable]" | "[생성각 변수]" => self.angle = d.numbers()?,
             "[random range]" | "[랜덤 범위]" => self.random_range = one()?,
             "[create pos correct]" => self.correct = one()? != 0,
-            "[how to create object]" => self.order = name()?,
-            "[object type]" | "[오브젝트 타입]" => self.kind = name()?,
+            "[how to create object]" => {
+                let value = name()?;
+                if !playback || matches!(value.as_str(), "[randomize]" | "[in order]") {
+                    self.order = value;
+                }
+            }
+            "[object type]" | "[오브젝트 타입]" => {
+                let value = name()?;
+                if !playback || matches!(value.as_str(), "[animation]" | "[passive object]") {
+                    self.kind = value;
+                }
+            }
             "[object]" | "[오브젝트]" => {
+                // 913438 在读取每个新对象表之前清空上一个表。
+                self.objects.clear();
                 ensure!(d.values.len().is_multiple_of(2), "incomplete object pair");
                 for i in (0..d.values.len()).step_by(2) {
                     self.objects.push((d.values[i].clone(), d.integer(i + 1)?));

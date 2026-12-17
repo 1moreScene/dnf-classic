@@ -33,6 +33,9 @@ impl PassiveObject {
             self.creation.is_none() && self.peer_id.is_none(),
             "duplicate passive creation"
         );
+        if !data.is_empty() && matches!(self.definition.class,super::factory::Class::Void | super::factory::Class::MountSub(_) | super::factory::Class::FireExplosion(_)) {
+            self.apply_creation_data(&data)?;
+        }
         self.creation = Some(PassiveObjectPacket {
             owner,
             secondary,
@@ -145,23 +148,8 @@ impl ObjectEmitter {
         let m = p.motion;
         let angles = [m.yaw, m.pitch, m.roll];
         let d = &self.particle;
-        let delta =
-            std::array::from_fn::<_, 3, _>(|i| d.rotation[i].abs_diff(i32::from(angles[i])));
-        let width = d.angle.map(i32::unsigned_abs);
-        // 每个轴在转为整角度时最多引入半度误差。
-        let allowed = match d.range_type.as_str() {
-            "[circle]" => {
-                (0..2)
-                    .map(|i| f64::from((delta[i] * 2).saturating_sub(1)).powi(2))
-                    .sum::<f64>()
-                    <= f64::from(width[0]).powi(2)
-            }
-            "[rectangle]" => (0..2).all(|i| delta[i] <= width[i].div_ceil(2)),
-            _ => delta[..2] == [0, 0],
-        };
         ensure!(
-            allowed
-                && delta[2] == 0
+            crate::particle::valid_rotation(d, angles)
                 && m == self.motion(m.position, m.right, angles)?
                 && p.data.is_empty()
                 && p.parameter == 0
@@ -173,7 +161,7 @@ impl ObjectEmitter {
             at: now,
             position: m.position.map(|v| v as f32),
             rotation: angles.map(f32::from),
-            rate: 1.,
+            variation: Default::default(),
         };
         self.spawn_objects(world, vec![spawn], m.right)?;
         let created = world.instances.last_mut().context("missing PTL object")?;

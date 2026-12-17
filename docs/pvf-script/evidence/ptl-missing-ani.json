@@ -1,0 +1,361 @@
+{
+  "character/common/particle/halloween_bat1.ptl": [
+    "character/common/animation/halloween_bat1.ani"
+  ],
+  "common/commoneffect/particle/priestcureparticle.ptl": [
+    "common/commoneffect/animation/priestcureparticle.ani"
+  ],
+  "equipment/character/particle/manaexplosionparticle1.ptl": [
+    "equipment/character/animation/manaexplosionparticle1.ani"
+  ],
+  "equipment/character/particle/manaexplosionparticle2.ptl": [
+    "equipment/character/animation/manaexplosionparticle2.ani"
+  ],
+  "equipment/character/particle/manaexplosionparticle3.ptl": [
+    "equipment/character/animation/manaexplosionparticle3.ani"
+  ],
+  "equipment/character/particle/manaexplosionparticle4.ptl": [
+    "equipment/character/animation/manaexplosionparticle4.ani"
+  ],
+  "equipment/character/particle/suicidingexplosionparticle1.ptl": [
+    "equipment/character/animation/suicidingexplosionparticle1.ani"
+  ],
+  "equipment/character/particle/suicidingexplosionparticle2.ptl": [
+    "equipment/character/animation/suicidingexplosionparticle2.ani"
+  ],
+  "equipment/character/particle/suicidingexplosionparticle3.ptl": [
+    "equipment/character/animation/suicidingexplosionparticle3.ani"
+  ],
+  "equipment/character/particle/suicidingexplosionparticle4.ptl": [
+    "equipment/character/animation/suicidingexplosionparticle4.ani"
+  ],
+  "equipment/character/particle/thunderboltparticle.ptl": [
+    "equipment/character/animation/thunderboltparticle1.ani",
+    "equipment/character/animation/thunderboltparticle2.ani"
+  ],
+  "monster/act8/plover/particle/destroy.ptl": [
+    "monster/act8/plover/animation/feather1.ani"
+  ],
+  "monster/act8/wooden_doll_t/particle/dustmove.ptl": [
+    "monster/act8/wooden_doll_t/animation/skill_eff/dust3.ani"
+  ],
+  "monster/bantu/bmlanimation/beastaura/crystal.ptl": [
+    "monster/bantu/bmlanimation/beastaura/(0824)crystal.ani"
+  ],
+  "monster/drake/particle/!ms-dragon-breath-kemuri.ptl": [
+    "monster/drake/particle/!ms-dragon-kemuri1.ani",
+    "monster/drake/particle/!ms-dragon-kemuri2.ani"
+  ],
+  "monster/evileye/particle/ghoulcurse.ptl": [
+    "monster/evileye/ghoulmorganani/ghoulcurse.ani"
+  ],
+  "monster/ghoul/particle/ghoulmorgancurse.ptl": [
+    "monster/ghoul/particle/ghoulmorganani/ghoulmorgancurse.ani"
+  ],
+  "monster/magma/particle/burninguppercut.ptl": [
+    "monster/magma/particle/ani/!ef-edmage-fire-hikari01.ani",
+    "monster/magma/particle/ani/!ef-edmage-fire-hikari02.ani"
+  ],
+  "monster/newmonsters/ancient/infected_ghoula/particle/destroy.ptl": [
+    "monster/newmonsters/ancient/infected_ghoula/animation/debris1.ani",
+    "monster/newmonsters/ancient/infected_ghoula/animation/debris2.ani",
+    "monster/newmonsters/ancient/infected_ghoula/animation/debris3.ani"
+  ],
+  "monster/newmonsters/ancient/infected_ghoulb/particle/destroy.ptl": [
+    "monster/newmonsters/ancient/infected_ghoulb/animation/debris1.ani",
+    "monster/newmonsters/ancient/infected_ghoulb/animation/debris2.ani",
+    "monster/newmonsters/ancient/infected_ghoulb/animation/debris3.ani"
+  ],
+  "monster/newmonsters/ancient/infected_ghoulc/particle/destroy.ptl": [
+    "monster/newmonsters/ancient/infected_ghoulc/animation/debris1.ani",
+    "monster/newmonsters/ancient/infected_ghoulc/animation/debris2.ani",
+    "monster/newmonsters/ancient/infected_ghoulc/animation/debris3.ani"
+  ],
+  "monster/newmonsters/bloodbutterfly/mosqueen/particle/dock.ptl": [
+    "monster/newmonsters/bloodbutterfly/mosqueen/particle/1121.ani"
+  ],
+  "monster/newmonsters/bloodbutterfly/mosqueen/particle/kemuri1.ptl": [
+    "monster/newmonsters/bloodbutterfly/mosqueen/particle/121.ani"
+  ],
+  "monster/newmonsters/bloodmoon/zetes/particle/thunder.ptl": [
+    "monster/newmonsters/bloodmoon/zetes/animation/thunderboltparticle1.ani",
+    "monster/newmonsters/bloodmoon/zetes/animation/thunderboltparticle2.ani"
+  ],
+  "monster/newmonsters/cartel/westcoast/launcher/particle/destory.ptl": [
+    "monster/newmonsters/cartel/westcoast/launcher/animation/debris9.ani"
+  ],
+  "monster/newmonsters/dragon/scasa/particle/fire1.ptl": [
+    "monster/newmonsters/dragon/scasa/particle/animation/scasa_breath_fire_effect.ani"
+  ],
+  "monster/newmonsters/dragon/scasa/particle/fire2.ptl": [
+    "monster/newmonsters/dragon/scasa/particle/animation/scasa_breath_fire_effect2.ani"
+  ],
+  "monster/newmonsters/dragon/scasa/particle/floor.ptl": [
+    "monster/newmonsters/dragon/scasa/particle/animation/abc.ani"
+  ],
+  "monster/newmonsters/grim/grimfiresprit/particle/snowrockdebris.ptl": [
+    "monster/newmonsters/grim/grimfiresprit/animation/snowrockdebris1.ani",
+    "monster/newmonsters/grim/grimfiresprit/animation/snowrockdebris2.ani",
+    "monster/newmonsters/grim/grimfiresprit/animation/snowrockdebris3.ani"
+  ],
+  "monster/newmonsters/heaven/captainshured/particle/bossmissilesmog.ptl": [
+    "monster/newmonsters/heaven/captainshured/animation/dust.ani",
+    "monster/newmonsters/heaven/captainshured/animation/dust2.ani",
+    "monster/newmonsters/heaven/captainshured/animation/dust3.ani"
+  ],
+  "monster/newmonsters/heaven/mechanicgiselle/mechanicgiselle/particle/dustsharp.ptl": [
+    "monster/newmonsters/heaven/mechanicgiselle/mechanicgiselle/animation/stonebreak/break.ani",
+    "monster/newmonsters/heaven/mechanicgiselle/mechanicgiselle/animation/stonebreak/break1.ani",
+    "monster/newmonsters/heaven/mechanicgiselle/mechanicgiselle/animation/stonebreak/break2.ani",
+    "monster/newmonsters/heaven/mechanicgiselle/mechanicgiselle/animation/stonebreak/break3.ani"
+  ],
+  "monster/newmonsters/ranjerus/bombgunsoldier/particle/shell.ptl": [
+    "monster/newmonsters/ranjerus/bombgunsoldier/animation/automaticshell.ani"
+  ],
+  "monster/newmonsters/ranjerus/jeff/particle/front_smoke.ptl": [
+    "monster/newmonsters/ranjerus/jeff/animation/weapon/jeffbazookasmoke_fornt.ani"
+  ],
+  "monster/newmonsters/ranjerus/launcher/particle/destory.ptl": [
+    "monster/newmonsters/ranjerus/launcher/animation/debris9.ani"
+  ],
+  "monster/newmonsters/ranjerus/rx78/particle/rx78_boom.ptl": [
+    "monster/newmonsters/ranjerus/rx78/rx78_ani/piece1.ani",
+    "monster/newmonsters/ranjerus/rx78/rx78_ani/piece2.ani",
+    "monster/newmonsters/ranjerus/rx78/rx78_ani/piece3.ani",
+    "monster/newmonsters/ranjerus/rx78/rx78_ani/piece4.ani",
+    "monster/newmonsters/ranjerus/rx78/rx78_ani/piece5.ani",
+    "monster/newmonsters/ranjerus/rx78/rx78_ani/piece6.ani"
+  ],
+  "monster/newmonsters/ranjerus/tempester/particle/tempesterboom.ptl": [
+    "monster/newmonsters/ranjerus/tempester/tempesterani/piece1.ani",
+    "monster/newmonsters/ranjerus/tempester/tempesterani/piece2.ani",
+    "monster/newmonsters/ranjerus/tempester/tempesterani/piece3.ani",
+    "monster/newmonsters/ranjerus/tempester/tempesterani/piece4.ani"
+  ],
+  "monster/newmonsters/realsky/babydragon/particle/flamethrower.ptl": [
+    "monster/newmonsters/realsky/babydragon/babydragonanimation/flamethrower1.ani",
+    "monster/newmonsters/realsky/babydragon/babydragonanimation/flamethrower2.ani"
+  ],
+  "monster/newmonsters/screamingcave/kingnugol/particle/cocoon.ptl": [
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle1.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle2.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle3.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle4.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle5.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle6.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle7.ani"
+  ],
+  "monster/newmonsters/screamingcave/nugol/particle/cocoon.ptl": [
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle1.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle2.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle3.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle4.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle5.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle6.ani",
+    "monster/newmonsters/screamingcave/babynugol_animation/cocoonparticle7.ani"
+  ],
+  "passiveobject/actionobject/breakableobject/particle/fruit_particle.ptl": [
+    "passiveobject/actionobject/breakableobject/animation/fruit_particle0.ani",
+    "passiveobject/actionobject/breakableobject/animation/fruit_particle1.ani",
+    "passiveobject/actionobject/breakableobject/animation/fruit_particle2.ani"
+  ],
+  "passiveobject/actionobject/breakableobject/particle/fruitsack2_particle.ptl": [
+    "passiveobject/actionobject/breakableobject/animation/fruitsack2_particle0.ani",
+    "passiveobject/actionobject/breakableobject/animation/fruitsack2_particle1.ani",
+    "passiveobject/actionobject/breakableobject/animation/fruitsack2_particle2.ani"
+  ],
+  "passiveobject/actionobject/breakableobject/particle/fruitsack_particle.ptl": [
+    "passiveobject/actionobject/breakableobject/animation/fruit_particle0.ani",
+    "passiveobject/actionobject/breakableobject/animation/fruit_particle1.ani",
+    "passiveobject/actionobject/breakableobject/animation/fruit_particle2.ani"
+  ],
+  "passiveobject/actionobject/breakableobject/particle/jail_particle.ptl": [
+    "passiveobject/actionobject/breakableobject/animation/jail_pltcle1.ani",
+    "passiveobject/actionobject/breakableobject/animation/jail_pltcle2.ani",
+    "passiveobject/actionobject/breakableobject/animation/jail_pltcle3.ani"
+  ],
+  "passiveobject/actionobject/breakableobject/particle/totem_particle.ptl": [
+    "passiveobject/actionobject/breakableobject/animation/totem_pltcle0.ani",
+    "passiveobject/actionobject/breakableobject/animation/totem_pltcle1.ani",
+    "passiveobject/actionobject/breakableobject/animation/totem_pltcle2.ani",
+    "passiveobject/actionobject/breakableobject/animation/totem_pltcle3.ani",
+    "passiveobject/actionobject/breakableobject/animation/totem_pltcle4.ani",
+    "passiveobject/actionobject/breakableobject/animation/totem_pltcle5.ani"
+  ],
+  "passiveobject/actionobject/map/labyrinth/particle/chaoshellgatebluedestroy.ptl": [
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle1.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle10.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle11.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle2.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle3.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle4.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle5.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle6.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle7.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle8.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle9.ani"
+  ],
+  "passiveobject/actionobject/map/labyrinth/particle/chaoshellgatereddestroy.ptl": [
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle1.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle10.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle11.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle2.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle3.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle4.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle5.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle6.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle7.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle8.ani",
+    "passiveobject/actionobject/map/labyrinth/hellgate_ani/hellgate-red-particle9.ani"
+  ],
+  "passiveobject/actionobject/map/labyrinth/particle/chaossealinggatebluedestroy.ptl": [
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-blue-particle1.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-blue-particle2.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-blue-particle3.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-blue-particle4.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-blue-particle5.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-blue-particle6.ani"
+  ],
+  "passiveobject/actionobject/map/labyrinth/particle/chaossealinggatereddestroy.ptl": [
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-red-particle1.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-red-particle2.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-red-particle3.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-red-particle4.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-red-particle5.ani",
+    "passiveobject/actionobject/map/labyrinth/sealgate_ani/sealinggate-red-particle6.ani"
+  ],
+  "passiveobject/actionobject/map/suspicion/particle/boxdestroy.ptl": [
+    "passiveobject/actionobject/map/suspicion/animation/boxparticle1.ani",
+    "passiveobject/actionobject/map/suspicion/animation/boxparticle2.ani",
+    "passiveobject/actionobject/map/suspicion/animation/boxparticle3.ani",
+    "passiveobject/actionobject/map/suspicion/animation/boxparticle4.ani",
+    "passiveobject/actionobject/map/suspicion/animation/boxparticle5.ani",
+    "passiveobject/actionobject/map/suspicion/animation/boxparticle6.ani"
+  ],
+  "passiveobject/actionobject/monster/dimensiongate/bakal/ashcore/particle/firebreath2.ptl": [
+    "passiveobject/actionobject/monster/dimensiongate/bakal/ashcore/particle/animation/firebreath1.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/ashcore/particle/animation/firebreath2.ani"
+  ],
+  "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/particle/dragonfish_die.ptl": [
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball01.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball02.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball03.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball04.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball05.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball06.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball07.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_ball08.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_body01.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_body02.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_body03.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_body04.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_body05.ani",
+    "passiveobject/actionobject/monster/dimensiongate/bakal/itrenog/animation/dragonfish_body06.ani"
+  ],
+  "passiveobject/actionobject/monster/gbl_breeding/particle/frost_solid.ptl": [
+    "passiveobject/actionobject/monster/gbl_breeding/animation/frost_solid_01.ani",
+    "passiveobject/actionobject/monster/gbl_breeding/animation/frost_solid_02.ani",
+    "passiveobject/actionobject/monster/gbl_breeding/animation/frost_solid_03.ani",
+    "passiveobject/actionobject/monster/gbl_breeding/animation/frost_solid_04.ani"
+  ],
+  "passiveobject/actionobject/monster/goblinunderminer/particle/flashmineexbomb.ptl": [
+    "passiveobject/actionobject/monster/goblinunderminer/animation/bullet.ani"
+  ],
+  "passiveobject/actionobject/monster/roket/particle/bossmissilesmog.ptl": [
+    "passiveobject/actionobject/monster/roket/animation/bossmissilesmog.ani"
+  ],
+  "passiveobject/actionobject/monster/roket/particle/dropbombfiredestroy.ptl": [
+    "passiveobject/actionobject/monster/roket/animation/dropbombdestroy.ani",
+    "passiveobject/actionobject/monster/roket/animation/dropbombfiredestroy1.ani",
+    "passiveobject/actionobject/monster/roket/animation/dropbombfiredestroy2.ani",
+    "passiveobject/actionobject/monster/roket/animation/dropbombfiredestroy3.ani",
+    "passiveobject/actionobject/monster/roket/animation/dropbombfiredestroy4.ani"
+  ],
+  "passiveobject/actionobject/spc/despair_tower/particle/stay.ptl": [
+    "passiveobject/actionobject/spc/despair_tower/particle/ani/fireexplosionparticle1.ani",
+    "passiveobject/actionobject/spc/despair_tower/particle/ani/fireexplosionparticle2.ani",
+    "passiveobject/actionobject/spc/despair_tower/particle/ani/fireexplosionparticle3.ani",
+    "passiveobject/actionobject/spc/despair_tower/particle/ani/fireexplosionparticle4.ani"
+  ],
+  "passiveobject/actionobject/spc/despair_tower/sjar/particle/saintdarkexp.ptl": [
+    "passiveobject/actionobject/spc/despair_tower/sjar/animation/saintdarkexp_smoke1.ani"
+  ],
+  "passiveobject/actionobject/spc/despair_tower/sjar/particle/saintfire_distroy.ptl": [
+    "passiveobject/actionobject/spc/despair_tower/sjar/animation/saintfiredistroy_ptl1.ani",
+    "passiveobject/actionobject/spc/despair_tower/sjar/animation/saintfiredistroy_ptl2.ani",
+    "passiveobject/actionobject/spc/despair_tower/sjar/animation/saintfiredistroy_ptl3.ani",
+    "passiveobject/actionobject/spc/despair_tower/sjar/animation/saintfiredistroy_ptl4.ani"
+  ],
+  "passiveobject/actionobject/spc/rina/particle/effect.ptl": [
+    "passiveobject/actionobject/spc/rina/animation/stonesmoke.ani"
+  ],
+  "passiveobject/actionobject/trap/golgo/particle/snowcatapultptl.ptl": [
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl00.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl01.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl02.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl03.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl04.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl05.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl06.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl07.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl08.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl09.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl10.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl11.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl12.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl13.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl14.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl15.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl16.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl17.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl18.ani",
+    "passiveobject/actionobject/trap/golgo/animation/snowcatapultptl19.ani"
+  ],
+  "passiveobject/actionobject/trap/particle/blindgas.ptl": [
+    "passiveobject/actionobject/trap/animation/blindsmoke.ani",
+    "passiveobject/actionobject/trap/animation/blindsmoke2.ani"
+  ],
+  "passiveobject/actionobject/trap/particle/spinerdestroy.ptl": [
+    "passiveobject/actionobject/trap/animation/motorfangemdestroy01.ani",
+    "passiveobject/actionobject/trap/animation/motorfangemdestroy02.ani",
+    "passiveobject/actionobject/trap/animation/motorfangemdestroy03.ani"
+  ],
+  "passiveobject/common/particle/cloudkill.ptl": [
+    "passiveobject/common/animation/poisonsmoke0.ani",
+    "passiveobject/common/animation/poisonsmoke1.ani"
+  ],
+  "passiveobject/common/particle/earthfirehikari.ptl": [
+    "passiveobject/common/particle/!ef-edmage-fire-hikari01.ani",
+    "passiveobject/common/particle/!ef-edmage-fire-hikari02.ani"
+  ],
+  "passiveobject/creature/belzebuite/particle/belzebuite_skill_circle_of_magic.ptl": [
+    "passiveobject/creature/belzebuite/particle/belzebuite_skill_circle_of_magic.ani"
+  ],
+  "passiveobject/mapobject/trap/particle/spidercavespiderspawndestroy.ptl": [
+    "passiveobject/mapobject/trap/animation/shallowkeepcoffinparticle1.ani",
+    "passiveobject/mapobject/trap/animation/shallowkeepcoffinparticle2.ani",
+    "passiveobject/mapobject/trap/animation/shallowkeepcoffinparticle3.ani",
+    "passiveobject/mapobject/trap/animation/shallowkeepcoffinparticle4.ani"
+  ],
+  "passiveobject/mapobject/trap/swamp/particle/spoutdown.ptl": [
+    "passiveobject/mapobject/trap/swamp/ani/spout.ani"
+  ],
+  "passiveobject/mapobject/trap/swamp/particle/spoutmove.ptl": [
+    "passiveobject/mapobject/trap/swamp/ani/spout.ani"
+  ],
+  "passiveobject/monster/dollmaster/particle/icewaveparticlesmoke.ptl": [
+    "passiveobject/monster/dollmaster/animation/icewaveparticlesmoke1.ani",
+    "passiveobject/monster/dollmaster/animation/icewaveparticlesmoke2.ani"
+  ],
+  "passiveobject/monster/evileye/particle/quake.ptl": [
+    "passiveobject/monster/evileye/particle/vib_quake.ani"
+  ],
+  "passiveobject/monster/toy/particle/dropbombtail.ptl": [
+    "passiveobject/monster/toy/animation/dropbombtail1.ani",
+    "passiveobject/monster/toy/animation/dropbombtail2.ani",
+    "passiveobject/monster/toy/animation/dropbombtail3.ani"
+  ],
+  "sample/particlesample.ptl": [
+    "sample/abc.ani"
+  ]
+}

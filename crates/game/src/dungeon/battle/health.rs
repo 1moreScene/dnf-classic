@@ -8,9 +8,11 @@ use dnf_pvf::{
 
 #[derive(Clone, Copy, Debug)]
 pub struct MonsterDifficulty {
+    /// 8ADB2B 从 dungeon.lst 反查，4BA8C6 用它选择地面粒子。
+    pub(crate) dungeon_index: Option<u16>,
     pub basis: i32,
     pub difficulty: u8,
-    hp_bonus: Option<f32>,
+    bonus: Option<[f32; 13]>,
 }
 
 impl MonsterDifficulty {
@@ -22,26 +24,51 @@ impl MonsterDifficulty {
             (1..=255).contains(&basis),
             "invalid dungeon basis level {basis}"
         );
-        let hp_bonus = script.parameters.iter().find_map(|(_, param)| match param {
-            Parameter::DifficultyBonus(rows) => Some(rows[4][usize::from(difficulty)]),
+        let bonus = script.parameters.iter().find_map(|(_, param)| match param {
+            Parameter::DifficultyBonus(rows) => Some(std::array::from_fn(|i| rows[i][usize::from(difficulty)])),
             _ => None,
         });
         Ok(Self {
+            dungeon_index: None,
             basis,
             difficulty,
-            hp_bonus,
+            bonus,
         })
     }
 
-    /// 92810B 与 928A5D 先以单精度存回第一项乘积，第二项乘完才向零转换。
-    fn apply(self, tables: &MonsterTables, level: i32, hp: i32) -> i32 {
-        let d = usize::from(self.difficulty);
-        let base = hp as f32 * tables.monster[4][d];
-        let extra = self
-            .hp_bonus
-            .or_else(|| tables.levels[d].get(&level).map(|row| row[4]));
-        truncate_i32(f64::from(base) * f64::from(extra.unwrap_or(1.)))
+    /// 9289E0 先取地下城整组声明，缺省时才查本难度对应的怪物等级行。
+    fn extra(&self, tables: &MonsterTables, level: i32, index: usize) -> Option<f32> {
+        self.bonus.as_ref().or_else(|| tables.levels[usize::from(self.difficulty)].get(&level))
+            .map(|row| row[index])
     }
+
+    /// 92810B、92830D 和 928A5D、928CD0 先存单精度中间值。无附表时直接截断首个乘积。
+    fn multiply(&self, tables: &MonsterTables, level: i32, index: usize, value: i32) -> i32 {
+        let d = usize::from(self.difficulty);
+        let base = f64::from(value) * f64::from(tables.monster[index][d]);
+        truncate_i32(match self.extra(tables, level, index) {
+            Some(extra) => f64::from(base as f32) * f64::from(extra),
+            None => base,
+        })
+    }
+
+    /// 92835C、9287D1、928D1B 只给非零移动速度加上截断后的两表乘积。
+    pub(super) fn apply_speeds(&self, tables: &MonsterTables, level: i32, rates: &mut Rates) {
+        rates.attack = self.multiply(tables, level, 5, rates.attack);
+        if rates.movement != 0 {
+            let base = tables.monster[6][usize::from(self.difficulty)];
+            let extra = self.extra(tables, level, 6).unwrap_or(1.);
+            rates.movement = rates.movement.wrapping_add(truncate_i32(f64::from(base) * f64::from(extra)));
+        }
+    }
+}
+
+/// 不在十一列基础表中的等级属性，与基础表一起进入 925B60。
+pub(super) struct Rates {
+    pub movement: i32,
+    pub attack: i32,
+    pub recovery: i32,
+    pub stuck: i32,
 }
 
 /// 925B60 先检查是否有独立的领主 HP 项，再按原声明顺序只应用选中的一组。
@@ -49,18 +76,33 @@ pub(super) fn apply_abilities(
     doc: &MonsterDocument,
     values: &mut BaseParameter,
     boss: bool,
-) -> Result<()> {
+) -> Result<Rates> {
+    // 55951D…5598A9 初始化两组速度及恢复端点，未声明时均为零。
+    let scaled = |tag| {
+        doc.last(tag)
+            .map_or(Ok(0), |_| doc.scaled(tag, values[0]))
+    };
+    let mut rates = Rates {
+        movement: scaled("[move speed]")?,
+        attack: scaled("[attack speed]")?,
+        recovery: scaled("[hit recovery]")?,
+        stuck: scaled("[stuck resistance]")?,
+    };
     let abilities = doc.ability_category()?;
     let use_boss = boss && abilities.iter().any(|a| a.index == 13);
     for a in abilities {
-        let col = match a.index {
-            2..=5 => a.index - 1,
-            6..=9 => a.index + 1,
-            10 if !use_boss => 5,
-            13 if use_boss => 5,
+        // 926004 分派表的 0、1、11、12 分别写 +238、+228、+258、+150。
+        let value = match a.index {
+            0 => &mut rates.attack,
+            1 => &mut rates.movement,
+            2..=5 => &mut values[a.index - 1],
+            6..=9 => &mut values[a.index + 1],
+            10 if !use_boss => &mut values[5],
+            11 => &mut rates.recovery,
+            12 => &mut rates.stuck,
+            13 if use_boss => &mut values[5],
             _ => continue,
         };
-        let value = &mut values[col];
         *value = if a.multiply {
             // D15FF4 存的是 0.01f，直接除以 100 会改变整数边界上的结果。
             truncate_i32(f64::from(*value) * f64::from(a.amount) * f64::from(0.01_f32))
@@ -68,7 +110,7 @@ pub(super) fn apply_abilities(
             value.wrapping_add(a.amount / 100)
         };
     }
-    Ok(())
+    Ok(rates)
 }
 
 /// 925800、925790 改写基础 HP，4BD2F0 在最终属性层叠加不死族倍率，7A6D60 读取上限。
@@ -81,7 +123,7 @@ pub(super) fn maximum_hp(
 ) -> Result<i32> {
     let mut hp = values[5];
     if let Some(difficulty) = difficulty {
-        hp = difficulty.apply(tables, values[0], hp);
+        hp = difficulty.multiply(tables, values[0], 4, hp);
     }
     let factor = match kind {
         0 => 1.,
@@ -115,6 +157,59 @@ pub(super) fn champion_element(doc: &MonsterDocument, seed: u32) -> usize {
 mod tests {
     use super::*;
 
+    /// 与 test_mob.py 的 925B60 输入相同，暴露误用精确除法、漏写速度或恢复的实现。
+    #[test]
+    fn mob_rates() -> Result<()> {
+        let doc = MonsterDocument::parse(
+            b"[level] 1 2 [attack speed] 1000 1000
+            [move speed] 1000 1000 [hit recovery] 1000 1000 [stuck resistance] 10 30
+            [ability category] `[ATTACK_SPEED]` `*` 150 `[MOVE_SPEED]` `+` -199
+            `[HIT_RECOVERY]` `*` 50 `[STUCK]` `+` 300 [/ability category]",
+        )?;
+        let mut params = [1; 11];
+        let rates = apply_abilities(&doc, &mut params, false)?;
+        assert_eq!(rates.stuck, 13);
+        let empty = MonsterDocument::parse(b"[level] 1 99")?;
+        let base = apply_abilities(&empty, &mut params, false)?;
+        assert_eq!([base.attack, base.movement, base.recovery], [0; 3]);
+        assert_eq!(
+            [rates.attack, rates.movement, rates.recovery],
+            [1499, 999, 499]
+        );
+        Ok(())
+    }
+
+    /// 与 test_monster_speeds.py 使用同一套等级、覆盖行和无附表样本。
+    #[test]
+    fn goblin_difficulty_speeds() -> Result<()> {
+        let pvf = dnf_pvf::Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let tables = MonsterTables::load(&pvf)?;
+        let doc = MonsterDocument::parse(&pvf.read("monster/goblin/goblin.mob")?)?;
+        let script = DungeonScript::load(&pvf, 1)?;
+        let sample = |d: MonsterDifficulty, level, movement| -> Result<_> {
+            let mut rates = apply_abilities(&doc, &mut tables.row(0, 1)?, false)?;
+            rates.movement = movement;
+            d.apply_speeds(&tables, level, &mut rates);
+            Ok([rates.movement, rates.attack])
+        };
+        for (mode, expected) in [[300, 400], [330, 419], [350, 440], [400, 480]].into_iter().enumerate() {
+            let d = MonsterDifficulty::new(&script, mode as u8)?;
+            assert_eq!(sample(d, 1, 300)?, expected);
+        }
+        let mut d = MonsterDifficulty::new(&script, 1)?;
+        assert_eq!(sample(d, -1, 300)?, [330, 419]);
+        let mut row = [1.; 13];
+        row[5] = 0.5;
+        row[6] = 0.75;
+        d.bonus = Some(row);
+        assert_eq!(sample(d, 1, 300)?, [322, 209]);
+        assert_eq!(sample(d, 1, 0)?, [0, 209]);
+        Ok(())
+    }
+
     /// 逐步核对独立运行原映像生成的中间值，防止末尾倍率掩盖基表或截断偏差。
     #[test]
     fn native_hp() -> Result<()> {
@@ -143,10 +238,10 @@ mod tests {
             };
             let difficulty = MonsterDifficulty::new(&dgn, n("difficulty") as u8)?;
             assert_eq!(
-                difficulty.hp_bonus,
+                difficulty.bonus.map(|row| row[4]),
                 row["override"].as_f64().map(|v| v as f32)
             );
-            assert_eq!(difficulty.apply(&tables, values[0], values[5]), n("scaled"));
+            assert_eq!(difficulty.multiply(&tables, values[0], 4, values[5]), n("scaled"));
             assert_eq!(
                 maximum_hp(&tables, &values, &doc.categories(), kind, Some(difficulty))?,
                 n("hp")

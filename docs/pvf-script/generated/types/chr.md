@@ -23,7 +23,7 @@
 | [/ghost motion] | 6 | 6 | character/gunner/gunner.chr:543 | 词法识别；语义待验证 |
 | [/skill] | 32 | 7 | character/gunner/gunner.chr:62 | 词法识别；语义待验证 |
 | [/upgrade weapon attack power rate] | 6 | 6 | character/gunner/gunner.chr:717 | 词法识别；语义待验证 |
-| [/weapon hit info] | 7 | 7 | character/gunner/gunner.chr:677 | 词法识别；语义待验证 |
+| [/weapon hit info] | 7 | 7 | character/gunner/gunner.chr:677 | 结束按武器位置排列的命中资料。 |
 | [/weapon skill info] | 7 | 7 | character/gunner/gunner.chr:703 | 词法识别；语义待验证 |
 | [/weapon wav] | 39 | 7 | character/gunner/gunner.chr:629 | 词法识别；语义待验证 |
 | [HP MAX] | 90 | 7 | character/gunner/gunner.chr:13 | 词法识别；语义待验证 |
@@ -110,7 +110,7 @@
 | [upgrade weapon attack power rate] | 6 | 6 | character/gunner/gunner.chr:704 | 词法识别；语义待验证 |
 | [waiting motion] | 7 | 7 | character/gunner/gunner.chr:486 | 词法识别；语义待验证 |
 | [water resistance] | 6 | 1 | sample/charactersample.chr:17 | 词法识别；语义待验证 |
-| [weapon hit info] | 7 | 7 | character/gunner/gunner.chr:640 | 词法识别；语义待验证 |
+| [weapon hit info] | 7 | 7 | character/gunner/gunner.chr:640 | 按武器位置保存命中资料。三个数值中的第二、第三项分别修正物理、魔法类型技能的耐久消耗率。 |
 | [weapon skill info] | 7 | 7 | character/gunner/gunner.chr:678 | 词法识别；语义待验证 |
 | [weapon wav] | 39 | 7 | character/gunner/gunner.chr:628 | 词法识别；语义待验证 |
 | [weight] | 12 | 7 | character/gunner/gunner.chr:39 | 词法识别；语义待验证 |

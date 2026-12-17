@@ -1,12 +1,25 @@
 //! 原 92B830/92B8A0 的公共随机入口，区分系统时钟全局种子与对等通知中的显式种子。
 use serde::{Deserialize, Serialize};
 
+/// BD3C60、C5D24C 采用同一递推。CFDA20、CFDA40 从 EEB4D8、EEB4DC 读取乘数与加数。
+pub fn next_15_bits(seed: &mut u32) -> i32 {
+    *seed = seed.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
+    ((*seed >> 16) & 0x7fff) as i32
+}
+
 /// 原同版本映像 +10285E8 的初始全局种子；运行时抽取前再叠加 timeGetTime。
 pub const INITIAL_GLOBAL_RANDOM_SEED: u32 = 87_654_321;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct SeededRandom {
     pub seed: u32,
+}
+
+/// 93F9D0 按调用点编号从房间基准独立取值。零除数返回完整值，局部种子不写回房间。
+pub fn room_random(room_seed: u32, index: u32, modulus: u32) -> u32 {
+    let seed = room_seed.wrapping_add(index.wrapping_mul(10));
+    let value = SeededRandom { seed }.next_value();
+    value.checked_rem(modulus).unwrap_or(value)
 }
 impl SeededRandom {
     /// 原每次抽取推进三次 32 位状态，再组合 11/10/10 位，不能用平台 rand 或单次 LCG 替换。
@@ -35,6 +48,20 @@ pub fn next_time_random(
     }
     global.seed = global.seed.wrapping_add(clock());
     global.next_value()
+}
+
+/// BC7430 以单精度保存速度及加速度，末参数非零时减速，零时反向取样加速。
+pub fn interpolate_curve(first: f32, last: f32, index: i32, count: i32, slow: bool) -> f64 {
+    if index <= 0 || index >= count {
+        return interpolate_range(first, last, index, count);
+    }
+    let (a, b, t) = if slow { (first, last, index) } else { (last, first, count - index) };
+    let t = f64::from(t);
+    let d = f64::from(count);
+    let distance = f64::from(b) - f64::from(a);
+    let speed = 2. * distance.abs() / d;
+    let travel = (f64::from(speed as f32) - 0.5 * f64::from((speed / d) as f32) * t) * t;
+    f64::from(a) + travel.copysign(distance)
 }
 
 /// 原 92AF70 的有限分段插值，端点首先以 f32 读入，运算按原 53 位 x87 精度执行。

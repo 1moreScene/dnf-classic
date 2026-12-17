@@ -40,12 +40,19 @@ impl AttributeValue {
 pub struct CharacterAttributes {
     pub declarations: BTreeMap<String, f64>,
     pub level: i8,
+    pub stamina: u8,
     pub grow_type: u8,
     values: BTreeMap<String, AttributeValue>,
     #[serde(skip)]
     pub(super) status_modifiers: super::active_status::StatusModifiers,
+    #[serde(skip)]
+    pub(super) hp_changes: Vec<(dnf_pvf::equipment::HpChange, f32)>,
+    #[serde(skip)]
+    pub status_control: super::active_status::StatusControl,
     pub jump_speed: i32,
     pub weapon_attack: [AttributeValue; 2],
+    /// 5B07B8、5B08BE 写属性组 +360/+370。面板与独立攻击对象分别取值。
+    pub attack_bonus_percent: [i32; 2],
     pub equipment_defense: [AttributeValue; 2],
     pub armor_ignore_attack: [i32; 2],
     pub armor_ignore_defense: [i32; 2],
@@ -85,18 +92,34 @@ impl CharacterAttributes {
     }
     /// 对应原 4D429E..4D4456→4DD440→4DE3C0；不叠加账号奖励、装备、异常或模式修正。
     pub fn from_level(document: &Document, level: i8, grow_type: u8) -> Result<Self> {
+        Self::from_level_with_stamina(document, level, grow_type, 100)
+    }
+    /// 4D4F64 以修正后的紧凑记录进入与玩家相同的基础属性换算。
+    pub(crate) fn from_apc(
+        archive: &Archive,
+        level: i8,
+        profile: &dnf_pvf::monster::ai::character::Profile,
+    ) -> Result<Self> {
+        let (_, doc) = Document::for_job(archive, profile.identity.job)?;
+        let record = super::attribute_record::AttributeRecord::for_apc(&doc, level, profile)?;
+        Self::from_record(&doc, level, profile.identity.growth, &record, 100)
+    }
+
+    /// 在更新后的成长记录上应用体力，避免沿用上次收到详情时的旧四维。
+    pub fn from_level_with_stamina(
+        document: &Document,
+        level: i8,
+        grow_type: u8,
+        stamina: u8,
+    ) -> Result<Self> {
         let record =
             super::attribute_record::AttributeRecord::for_level(document, level, grow_type)?;
-        Self::from_record(document, level, grow_type, &record)
+        Self::from_record(document, level, grow_type, &record, stamina)
     }
-    /// 安装服务端 USERINFO1 原记录；当前普通属性换算只支持已核实的体力百分比一百上下文。
+    /// 4DE3C0 在普通城镇和地下城读取 USERINFO1 的体力值。
     pub fn from_wire(document: &Document, level: i8, grow_type: u8, raw: &[u8]) -> Result<Self> {
         let record = super::attribute_record::AttributeRecord::from_wire(raw)?;
-        ensure!(
-            raw[82] == 100,
-            "stamina modifier requires its native attribute recalculation chain"
-        );
-        Self::from_record(document, level, grow_type, &record)
+        Self::from_record(document, level, grow_type, &record, raw[82])
     }
     /// CHR 成长记录和网络安装记录共用同一原换算，不另造 UI 属性公式。
     fn from_record(
@@ -104,7 +127,9 @@ impl CharacterAttributes {
         level: i8,
         grow_type: u8,
         record: &super::attribute_record::AttributeRecord,
+        stamina: u8,
     ) -> Result<Self> {
+        ensure!(stamina <= 100, "invalid stamina");
         let declarations = document
             .initial
             .as_ref()
@@ -115,7 +140,7 @@ impl CharacterAttributes {
             .iter()
             .enumerate()
             .map(|(index, &tag)| {
-                let base = record.base(index);
+                let base = record.base(index, stamina);
                 (
                     tag.to_owned(),
                     AttributeValue {
@@ -127,13 +152,17 @@ impl CharacterAttributes {
             .collect();
         Ok(Self {
             declarations,
+            stamina,
             status_modifiers: Default::default(),
+            hp_changes: Vec::new(),
+            status_control: Default::default(),
             level,
             grow_type,
             values,
             jump_speed: document.jump_speed.context("CHR jump speed missing")?,
             // 原 7A3330 重置 +A8..E0、+268、+2A8..350；这些不是 CHR 四维字段。
             weapon_attack: Default::default(),
+            attack_bonus_percent: [0; 2],
             equipment_defense: Default::default(),
             armor_ignore_attack: [0; 2],
             armor_ignore_defense: [0; 2],
@@ -148,14 +177,24 @@ impl CharacterAttributes {
             exorcism: 0,
         })
     }
+    /// 4DE6BC 和 4DE746 以最终上限乘当前体力，再按有符号整数除百。
+    pub fn stamina_value(&self, maximum: i32) -> i32 {
+        maximum.wrapping_mul(i32::from(self.stamina)) / 100
+    }
+
     /// 按真实标签读取属性；未知属性不能静默退化成零。
     pub fn get(&self, tag: &str) -> Result<AttributeValue> {
         let key = tag.to_ascii_lowercase();
-        let value = self
+        let mut value = self
             .values
             .get(&key)
             .copied()
             .with_context(|| format!("unknown character attribute: {tag}"))?;
+        for (rule, rate) in &self.hp_changes {
+            if rule.attribute == key {
+                value.multiplier += rate;
+            }
+        }
         Ok(self.status_modifiers.apply(&key, value))
     }
     /// 动作、HP、MP 等消费者共用同一个整数 getter。
@@ -248,7 +287,7 @@ impl CharacterAttributes {
             } else {
                 rules.magical_intelligence_divisor
             },
-            bonus: 0,
+            bonus: self.attack_bonus_percent[usize::from(attack_type != 0)],
             // 原 CF6C70 把公共百分比除数 +108C9A8 初始化为单精度 100。
             bonus_divisor: 100.0,
             stat_scaling: 1.0,
@@ -291,8 +330,11 @@ impl CharacterAttributes {
     /// 原 7A3330 重置属性存储：基值零、倍率一，移动/攻击/施放速度基值一千。
     /// 保留脚本声明和独立的跳跃速度；此操作不修改当前 HP 或死亡标记。
     pub fn reset_values(&mut self) {
+        self.hp_changes.clear();
+        self.status_control = Default::default();
         self.status_modifiers = Default::default();
         self.weapon_attack = Default::default();
+        self.attack_bonus_percent = [0; 2];
         self.equipment_defense = Default::default();
         self.armor_ignore_attack = [0; 2];
         self.armor_ignore_defense = [0; 2];

@@ -5,7 +5,7 @@ use crate::{
     appearance::numbered_paths,
     passive_object::{Declaration, declarations, relative},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -44,7 +44,8 @@ impl SummonDocument {
             paths.get(&index).context("unregistered summon")?
         )
         .to_ascii_lowercase();
-        let fields = declarations(&archive.read(&path)?)?;
+        let raw=archive.read(&path)?;
+        let fields = declarations(&raw)?;
         let find = |tag: &str| fields.iter().find(|d| d.tag == tag);
         let categories = find("[category]")
             .map(|d| d.values.clone())
@@ -74,20 +75,10 @@ impl SummonDocument {
                 (waiting, None)
             }
             Kind::Apc => {
-                let info = find("[minimum info]").context("missing APC identity")?;
-                let job = info.integer(1)?.try_into()?;
-                let growth = info.integer(2)?.try_into()?;
-                let mut equipment = vec![];
-                if let Some(items) = find("[equipment]") {
-                    ensure!(items.values.len() % 3 == 0, "incomplete APC equipment");
-                    for i in (0..items.values.len()).step_by(3) {
-                        equipment.push([
-                            items.integer(i)?,
-                            items.integer(i + 1)?,
-                            items.integer(i + 2)?,
-                        ]);
-                    }
-                }
+                let profile = crate::monster::ai::character::Character::parse(&path, &raw)?.profile;
+                let job = profile.identity.job;
+                let growth = profile.identity.growth;
+                let equipment = profile.equipment;
                 let (chr, doc) = crate::character::Document::for_job(archive, job)?;
                 width = Some(doc.width);
                 let motion = doc

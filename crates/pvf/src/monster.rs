@@ -7,6 +7,13 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 
+pub mod additional;
+pub mod ai;
+pub mod behavior;
+pub mod drops;
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone)]
 pub struct MonsterDocument(pub Vec<Declaration>);
 impl MonsterDocument {
@@ -31,23 +38,63 @@ impl MonsterDocument {
     pub fn get(&self, name: &str) -> Option<&Declaration> {
         self.0.iter().find(|r| r.tag == name)
     }
+    /// MOB 重写同一字段或先清空再登记的数组取末次声明。其他脚本共用的 get 保留首次查找。
+    pub fn last(&self, name: &str) -> Option<&Declaration> {
+        self.0.iter().rev().find(|r| r.tag == name)
+    }
     /// 读取必需区段，不使用隐式零值。
     pub fn field(&self, name: &str) -> Result<&Declaration> {
         self.get(name).with_context(|| format!("missing {name}"))
     }
     /// 等级上下限外使用端点，区间内按两端数值插值。
     pub fn scaled(&self, name: &str, level: i32) -> Result<i32> {
-        let [a, b] = self.field(name)?.numbers()?;
-        let [min, max] = self.field("[level]")?.numbers()?;
-        Ok(if min >= max {
+        let endpoints = self
+            .last(name)
+            .with_context(|| format!("missing {name}"))?
+            .numbers()?;
+        self.scale_pair(endpoints, level)
+    }
+    /// 904B32 安装两对端点，50CCA2 和 50CCCD 使用同一等级区间独立插值。
+    pub fn physical_stuck_bonus(&self, level: i32) -> Result<[i32; 2]> {
+        let Some(row) = self.last("[stuckbonus on damage]") else {
+            return Ok([0; 2]);
+        };
+        let [a, b, c, d] = row.numbers()?;
+        Ok([
+            self.scale_pair([a, b], level)?,
+            self.scale_pair([c, d], level)?,
+        ])
+    }
+    /// 92AC90 的整数插值，端点顺序与字段的实际写入顺序一致。
+    fn scale_pair(&self, [a, b]: [i32; 2], level: i32) -> Result<i32> {
+        let [min, max] = self.last("[level]").context("missing [level]")?.numbers()?;
+        // 926C30 先求两个等级差。92AC90 先判上界，再判下界，乘法只保留低 32 位。
+        let index = level.wrapping_sub(min);
+        let count = max.wrapping_sub(min);
+        Ok(if index >= count {
+            b
+        } else if index <= 0 {
             a
         } else {
-            a + (b - a) * (level.clamp(min, max) - min) / (max - min)
+            a.wrapping_add(b.wrapping_sub(a).wrapping_mul(index) / count)
         })
+    }
+    /// 904286…9043C6 与 9270F0…927221 使用火、水、暗、光四对端点。
+    pub fn elemental_resistances(&self, level: i32) -> Result<[i32; 4]> {
+        let mut values = [0; 4];
+        for (value, &tag) in values
+            .iter_mut()
+            .zip(&crate::character::ATTRIBUTE_TAGS[6..10])
+        {
+            if self.last(tag).is_some() {
+                *value = self.scaled(tag, level)?;
+            }
+        }
+        Ok(values)
     }
     /// 保留空路径索引；动作与对应攻击资料按各自数组的同一序号配对。
     pub fn resource(&self, owner: &str, tag: &str, index: usize) -> Result<Option<String>> {
-        self.get(tag)
+        self.last(tag)
             .and_then(|r| r.values.get(index))
             .filter(|s| !s.is_empty())
             .map(|n| relative(owner, n))
@@ -55,14 +102,14 @@ impl MonsterDocument {
     }
     /// 9053D0 顺序读取三个有符号整数。保留第一项原值，第三项是禁用效果的位掩码。
     pub fn die_effect(&self) -> Result<Option<[i32; 3]>> {
-        self.get("[die effect]")
+        self.last("[die effect]")
             .map(Declaration::numbers)
             .transpose()
     }
 
     /// 9041F3 读取十个单精度值，每项对应 502F70 中一个独立的属性。
     pub fn summon_skill_status_up_rate(&self) -> Result<Option<[f32; 10]>> {
-        let Some(row) = self.get("[summon skill status up rate]") else {
+        let Some(row) = self.last("[summon skill status up rate]") else {
             return Ok(None);
         };
         ensure!(
@@ -71,21 +118,20 @@ impl MonsterDocument {
         );
         let mut rates = [0.; 10];
         for (rate, raw) in rates.iter_mut().zip(&row.values) {
-            *rate = raw.parse::<f32>()?;
-            ensure!(rate.is_finite(), "invalid summon skill rate");
+            *rate = crate::script::float_value(raw)?;
         }
         Ok(Some(rates))
     }
 
     /// 9041BE 读取能力表编号，未声明时沿用初始的第零张表。
     pub fn ability_table(&self) -> Result<usize> {
-        self.get("[ability table]")
+        self.last("[ability table]")
             .map_or(Ok(0), |d| Ok(d.integer(0)?.try_into()?))
     }
 
     /// 905411 将每次读到的头像路径和帧号写入同一对字段，空路径不加载。
     pub fn face(&self) -> Result<Option<(String, i32)>> {
-        let Some(d) = self.0.iter().rev().find(|d| d.tag == "[face image]") else {
+        let Some(d) = self.last("[face image]") else {
             return Ok(None);
         };
         let name = d.first()?;
@@ -102,56 +148,57 @@ impl MonsterDocument {
         }
     }
 
+    /// 903F30 与 470BD0 使用的 FECC90 类别表。
+    pub const CATEGORIES: [&str; 41] = [
+        "[human]",
+        "[beast]",
+        "[plant]",
+        "[insect]",
+        "[machine]",
+        "[organic]",
+        "[hybrid]",
+        "[undead]",
+        "[devil]",
+        "[spirit]",
+        "[dragon]",
+        "[melee combat]",
+        "[range combat]",
+        "[close-passive]",
+        "[close-carefully]",
+        "[full-superarmor]",
+        "[close-tough]",
+        "[close-manace]",
+        "[human armor]",
+        "[fort armor]",
+        "[divine armor]",
+        "[goblin]",
+        "[tau]",
+        "[lugaru]",
+        "[fixture]",
+        "[stay]",
+        "[melee]",
+        "[missile]",
+        "[energy]",
+        "[physical]",
+        "[magical]",
+        "[bullet]",
+        "[cannon]",
+        "[explosion]",
+        "[inflame]",
+        "[non inflame]",
+        "[light]",
+        "[dark]",
+        "[water]",
+        "[fire]",
+        "[fort]",
+    ];
     /// 903F30 以 FECC90 表顺序查找类别，未知项和没有对应图标的项都保留在原声明中。
     pub fn categories(&self) -> Vec<usize> {
-        const NAMES: [&str; 41] = [
-            "[human]",
-            "[beast]",
-            "[plant]",
-            "[insect]",
-            "[machine]",
-            "[organic]",
-            "[hybrid]",
-            "[undead]",
-            "[devil]",
-            "[spirit]",
-            "[dragon]",
-            "[melee combat]",
-            "[range combat]",
-            "[close-passive]",
-            "[close-carefully]",
-            "[full-superarmor]",
-            "[close-tough]",
-            "[close-manace]",
-            "[human armor]",
-            "[fort armor]",
-            "[divine armor]",
-            "[goblin]",
-            "[tau]",
-            "[lugaru]",
-            "[fixture]",
-            "[stay]",
-            "[melee]",
-            "[missile]",
-            "[energy]",
-            "[physical]",
-            "[magical]",
-            "[bullet]",
-            "[cannon]",
-            "[explosion]",
-            "[inflame]",
-            "[non inflame]",
-            "[light]",
-            "[dark]",
-            "[water]",
-            "[fire]",
-            "[fort]",
-        ];
         self.0
             .iter()
             .filter(|d| d.tag == "[category]")
             .flat_map(|d| &d.values)
-            .filter_map(|v| NAMES.iter().position(|name| *name == v))
+            .filter_map(|v| Self::CATEGORIES.iter().position(|name| *name == v))
             .collect()
     }
 
@@ -164,7 +211,7 @@ impl MonsterDocument {
             "[light element]",
             "[no element]",
         ];
-        self.get("[common champion elemental property]")
+        self.last("[common champion elemental property]")
             .into_iter()
             .flat_map(|d| &d.values)
             .filter_map(|v| NAMES.iter().position(|name| *name == v))
@@ -190,26 +237,29 @@ impl MonsterDocument {
             "[HP MAX BOSS]",
         ];
         let mut out = Vec::new();
-        for d in self.0.iter().filter(|d| d.tag == "[ability category]") {
-            let (rows, rest) = d.values.as_chunks::<3>();
-            ensure!(
-                rest.is_empty(),
-                "invalid ability category at line {}",
-                d.line
-            );
-            for [name, op, raw] in rows {
-                let Some(index) = NAMES.iter().position(|s| s == name) else {
-                    continue;
-                };
-                ensure!(
-                    matches!(op.as_str(), "*" | "+"),
-                    "invalid ability operation {op}"
-                );
-                out.push(Ability {
-                    index,
-                    multiply: op == "*",
-                    amount: crate::script::integer_value(raw)?,
-                });
+        if let Some(d) = self.last("[ability category]") {
+            // 90C590 在循环外初始化临时行；90411A 未识别名称时直接复制上一行。
+            let mut current = Ability {
+                index: NAMES.len(),
+                multiply: false,
+                amount: 0,
+            };
+            let mut tokens = d.values.iter();
+            while let Some(name) = tokens.next() {
+                if let Some(index) = NAMES.iter().position(|s| s == name) {
+                    current.index = index;
+                    // 904146…904175 未识别运算符时保留前值。899580 遇到非数值词返回零。
+                    match tokens.next().map(String::as_str) {
+                        Some("*") => current.multiply = true,
+                        Some("+") => current.multiply = false,
+                        _ => {}
+                    }
+                    current.amount = match tokens.next() {
+                        Some(raw) if !raw.starts_with('[') => crate::script::integer_value(raw)?,
+                        _ => 0,
+                    };
+                }
+                out.push(current);
             }
         }
         Ok(out)
@@ -217,6 +267,7 @@ impl MonsterDocument {
 }
 
 /// 原 925B60 的每一行由属性编号、运算符及整数操作数组成。
+#[derive(Clone, Copy, Debug)]
 pub struct Ability {
     pub index: usize,
     pub multiply: bool,
@@ -228,6 +279,7 @@ pub type BaseParameter = [i32; 11];
 
 /// 90B88C 先读怪物与 APC 两组倍率，再按难度和等级登记每行十三个值。
 pub struct MonsterTables {
+    pub operating: ai::OperatingValues,
     base: Vec<BTreeMap<i32, BaseParameter>>,
     pub monster: [[f32; 4]; 13],
     pub apc: [[f32; 4]; 13],
@@ -287,6 +339,7 @@ impl MonsterTables {
         }
         let [monster, apc] = common;
         Ok(Self {
+            operating: ai::OperatingValues::load(pvf)?,
             base,
             monster,
             apc,

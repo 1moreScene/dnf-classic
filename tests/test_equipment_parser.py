@@ -81,9 +81,53 @@ class EquipmentParser(unittest.TestCase):
         self.assertEqual(then['children'][-1]['values'], ['swordman', '46', '7'])
         self.assertFalse(then['children'][-1]['closed'])
 
+    def test_attack_and_status_fields(self):
+        """区分根段和套装，验证异常尾项宽度、重复记录和两端点的脚本次序。"""
+        data = self.document('''[push aside] -30 [lift up] 35
+[y move dash speed] 1.25 [hardcoding cooltime] -1
+[attack info] `sub/attack.atk`
+[int data] -1 12 [/int data]
+[custom wav] `A` `B` [/custom wav]
+[custom animation] `Title/a.ani` [/custom animation]
+[spectrum] 256 -1 2 3 500
+[active status control info] `slow` 1 2 3 4 5
+[active status control info] `burn` 6 7 8 9 10 11
+[change status on change hp]
+`[attack speed]` 50 2 10 10
+`[move speed]` 70 1 20 3
+[/change status on change hp]
+[set ability] [push aside] 90 [/set ability]
+''')['parameters']
+        ability = data['ability']
+        self.assertEqual((ability['push_aside'], ability['lift_up']), (-30, 35))
+        self.assertEqual(ability['y_move_dash_speed'], 1.25)
+        self.assertEqual(data['hardcoding_cooltime'], -1)
+        self.assertEqual(data['attack_info'], 'sub/attack.atk')
+        self.assertEqual(data['int_data'], [-1, 12])
+        self.assertEqual(data['custom_wav'], ['A', 'B'])
+        self.assertEqual(data['custom_animation'], ['Title/a.ani'])
+        self.assertEqual(data['spectrum'], [[0, 255, 2, 3], 500])
+        self.assertEqual(data['set']['abilities']['0']['ability']['push_aside'], 90)
+        self.assertEqual(ability['status_controls'], [
+            dict(status=0, probability=1, level=2, duration=3, power=None),
+            dict(status=9, probability=6, level=7, duration=8, power=9)])
+        self.assertEqual(data['hp_changes'], [
+            dict(attribute='[attack speed]', points=[[50, 2], [10, 10]]),
+            dict(attribute='[move speed]', points=[[70, 1], [20, 3]])])
+
     def test_malformed_consumed_declarations_fail(self):
         """损坏的已消费字段不能通过跳过标签、丢弃参数或字符串数字悄悄通过。"""
         for suffix in ('[hp max]', '[hp max] `20`', '[hp max] 20 30', '[hp max] NaN',
+                       '[push aside] 1 2', '[lift up] `3`', '[y move dash speed] inf',
+                       '[attack info] 1', '[attack info] `a` [attack info] `b`',
+                       '[hardcoding cooltime] `1`',
+                       '[int data] `2` [/int data]', '[spectrum] 1 2 3 4',
+                       '[custom animation] 0 [/custom animation]', '[custom wav] `A`',
+                       '[active status control info] `burn` 1 2 3 4 5',
+                       '[active status control info] `freeze` 1 2 3 4',
+                       '[active status control info] `unknown` 1 2 3',
+                       '[change status on change hp] `[move speed]` 1 2 3 [/change status on change hp]',
+                       '[change status on change hp] `[cast speed]` 1 2 3 4',
                        '[hp max] 2147483648', '[hp max] 20 [hp max] 30',
                        '[equipment physical attack] 20', '[equipment magical defense] 20 30 40',
                        '[stuck] NaN', '[physical critical hit] inf',
@@ -134,7 +178,10 @@ class EquipmentParser(unittest.TestCase):
         """完整注册表进入正式声明校验，真实条件技能形式不误当常驻三元组。"""
         report = json.loads(call('equipment-verify', ROOT / 'dnf-client/Script.pvf').stdout)
         self.assertEqual((report['equipment'], report['avatars'], report['parameters']), (24332, 12513, 11819))
-        self.assertEqual(len(report['ability_tags']), 53)
+        self.assertEqual(len(report['ability_tags']), 57)
+        for tag, count in [('[push aside]', 10), ('[lift up]', 1),
+                           ('[active status control info]', 13), ('[y move dash speed]', 1)]:
+            self.assertEqual(report['ability_tags'][tag], count)
         self.assertEqual(report['retained_tags']['[then]'], 1109)
         path = 'equipment/character/swordman/weapon/ssword/sswd_sajinchamsa.equ'
         doc = json.loads(call('equipment', ROOT / 'dnf-client/Script.pvf', path).stdout)

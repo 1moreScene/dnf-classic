@@ -369,8 +369,7 @@ impl CharacterMotionPlayer {
             let attack = if let Some(declared) = self.declaration.attack(tag, index)? {
                 let path = resolve_path(&self.character_path, declared)?
                     .context("empty resolved ATK path")?;
-                let source = dnf_pvf::attack::AttackDocument::parse(&archive.read(&path)?)?;
-                AttackInfo::from_document(&source)?
+                AttackInfo::from_script(&archive.read(&path)?).with_context(|| path.clone())?
             } else if index.is_some() && self.declaration.attack_info.contains_key(tag) {
                 // 原 4F1780 对空的普攻/额外 ATK 列表项调用 43DBA0，再经 4B0B20 保存默认资料。
                 // 缺失整个声明仍返回 None；空槽不能省略，否则状态八会保留上一段攻击资料。

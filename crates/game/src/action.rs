@@ -5,6 +5,7 @@ mod reader;
 pub use reader::Message;
 use reader::Reader;
 mod trigger;
+pub(crate) use trigger::{FrameTriggers,TriggerAction,TriggerOverrides};
 pub use trigger::{TriggerScene, TriggerSlot};
 mod force;
 mod placement;
@@ -55,6 +56,57 @@ pub struct Create {
     pub my_direction: bool,
     pub direction: Option<dnf_protocol::peer::ObjectDirection>,
 }
+impl Create {
+    /// AEB9B3、AEBB18 解析当前接收者的坐标和方向。怪物与被动对象共用同一套基准点。
+    pub(crate) fn place(&mut self, me: Candidate, target: Candidate, creator: Candidate) {
+        if self.level == -1 {
+            self.level = target.level
+        }
+        let facing = self.direction.unwrap_or_else(|| {
+            (if self.my_direction {
+                me.right
+            } else {
+                target.right
+            })
+            .into()
+        });
+        self.direction = Some(facing);
+        // AEB9B3 无 PTL 与 AEBB18 带 PTL 的基准点和 Z 叠加规则不同。
+        if !self.map_position {
+            let ptl = !self.particle.is_empty();
+            let origin = if ptl && self.base_position {
+                me
+            } else {
+                target
+            };
+            if !(if ptl {
+                origin.right
+            } else {
+                facing.offset_right()
+            }) {
+                self.position[0] = self.position[0].wrapping_neg();
+            }
+            for k in 0..3 {
+                if k < 2 || ptl || self.object_z {
+                    self.position[k] = self.position[k].wrapping_add(origin.position[k]);
+                }
+            }
+        }
+        self.map_position = true;
+        self.object_z = false;
+        if !self.particle.is_empty() {
+            // 4FB627、4FB66B 对带 PTL 的创建先把 4 换成创建者朝向，然后只区分是否为 1。
+            if self.warning.is_none() {
+                let right = if facing == dnf_protocol::peer::ObjectDirection::Neutral {
+                    creator.right
+                } else {
+                    facing.offset_right()
+                };
+                self.direction = Some(right.into());
+            }
+        }
+    }
+}
 /// AF6A4E、AF6D0D 读取的是动作种类和额外动作下标，状态基数由接收对象提供。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionTarget {
@@ -103,6 +155,8 @@ pub enum Command {
     MoveTo([i32; 3]),
     Particle(String, [i32; 3]),
     AttachedParticle(String),
+    /// OBJ 4ABEE3 从所属对象取三轴位置，原偏移不随朝向翻转。
+    FollowingParticle(String, [i32; 3]),
     GasParticle(String),
     StopSound,
     Sound(String),
@@ -737,6 +791,7 @@ pub struct SubAnimation {
     pub path: String,
     pub frame: i32,
     pub layer: i32,
+    pub offset: [i32; 2],
 }
 /// AF438C 的 MOTION 声明可独立构造初始画面，行为执行仍必须完整编译触发器与行为表。
 pub struct Motion {
@@ -744,7 +799,41 @@ pub struct Motion {
     speech: Vec<(String, i32, i32)>,
     sounds: BTreeMap<i32, Vec<(String, i32)>>,
 }
+
+/// AE4A14…AE4B1F 同一帧只抽一次。不足 100 的余量静音，不存在的帧不推进随机状态。
+pub(crate) struct FrameSounds(BTreeMap<i32, Vec<(String, i32)>>);
+impl FrameSounds {
+    /// 怪物动作和被动对象共用同一张按帧登记的权重表。
+    pub(crate) fn contains(&self, frame: usize) -> bool {
+        self.0.contains_key(&(frame as i32))
+    }
+
+    /// 累加到首次超过抽样值的项为止。
+    pub(crate) fn choose(&self, frame: i32, random: &mut SeededRandom) -> Option<&str> {
+        let options = self.0.get(&frame)?;
+        let total = options.iter().map(|(_, weight)| *weight).fold(0i32, i32::saturating_add);
+        let draw = (random.next_value() % total.max(100) as u32) as i32;
+        let mut sum = 0i32;
+        for (sound, weight) in options {
+            sum = sum.saturating_add(*weight);
+            if draw < sum {
+                return Some(sound);
+            }
+        }
+        None
+    }
+}
+
 impl Motion {
+    /// 按回放读取器装入公共演出段，与行为是否可执行相互独立。
+    pub(crate) fn playback(doc: &ActionDocument) -> Result<Self> {
+        Self::read(doc, Reader::Playback)
+    }
+
+    /// 从演出段移出按帧音效，空表不为动作分配存储。
+    pub(crate) fn into_sounds(self) -> Option<Box<FrameSounds>> {
+        (!self.sounds.is_empty()).then(|| Box::new(FrameSounds(self.sounds)))
+    }
     /// 通用动作执行器和场景预载共用同一个附件、声音和台词读取器。
     pub fn parse(doc: &ActionDocument) -> Result<Self> {
         Self::read(doc, Reader::Strict)
@@ -756,25 +845,33 @@ impl Motion {
         let mut sounds = BTreeMap::<i32, Vec<(String, i32)>>::new();
         for d in &doc.motion {
             match d.tag.as_str() {
-                "[BASE ANI]" | "[/SOUND]" | "[/SUB ANI]" => {}
-                "[SUB ANI]" => {
-                    let n = 3;
+                "[BASE ANI]" | "[/SOUND]" | "[/SUB ANI]" | "[/SUB ANI WITH XY]" => {}
+                "[SUB ANI]" | "[SUB ANI WITH XY]" => {
+                    // AF4747…AF47A3 在帧和层之后依次读取 X、Y。
+                    let n = if d.tag == "[SUB ANI]" { 3 } else { 5 };
                     ensure!(
-                        d.values.len().is_multiple_of(n),
+                        reader == Reader::Playback || d.values.len().is_multiple_of(n),
                         "incomplete ACT sub animation"
                     );
-                    for i in (0..d.values.len()).step_by(n) {
+                    // AF44CA、AF44E7 的失败分支不提交当前行，不撤销此前的完整附件。
+                    for i in (0..d.values.len() / n).map(|row| row * n) {
                         sub.push(SubAnimation {
                             path: d.values[i].clone(),
                             frame: d.integer(i + 1)?,
                             layer: d.integer(i + 2)?,
+                            offset: if n == 5 {
+                                [d.integer(i + 3)?, d.integer(i + 4)?]
+                            } else {
+                                [0; 2]
+                            },
                         });
                     }
                 }
                 "[/SPEECH]" => {}
                 "[SPEECH]" => {
-                    ensure!(d.values.len().is_multiple_of(3), "incomplete ACT speech");
-                    for i in (0..d.values.len()).step_by(3) {
+                    // AF4C12、AF4C2F 缺少帧号或概率时均绕过 AF4C3E。
+                    ensure!(reader == Reader::Playback || d.values.len().is_multiple_of(3), "incomplete ACT speech");
+                    for i in (0..d.values.len() / 3).map(|row| row * 3) {
                         speech.push((d.values[i].clone(), d.integer(i + 1)?, d.integer(i + 2)?));
                     }
                 }
@@ -782,10 +879,10 @@ impl Motion {
                 "[SOUND]" | "[SOUND PROBABILITY]" => {
                     let stride = if d.tag == "[SOUND]" { 2 } else { 3 };
                     ensure!(
-                        d.values.len().is_multiple_of(stride),
+                        reader == Reader::Playback || d.values.len().is_multiple_of(stride),
                         "incomplete ACT sound"
                     );
-                    for i in (0..d.values.len()).step_by(stride) {
+                    for i in (0..d.values.len() / stride).map(|row| row * stride) {
                         let probability = if stride == 2 { 100 } else { d.integer(i + 2)? };
                         sounds
                             .entry(d.integer(i + 1)?)
@@ -794,7 +891,7 @@ impl Motion {
                     }
                 }
                 // AF4CA5 继续读取到下一项，不能把 XYZ 当成 XY。
-                tag if reader == Reader::Playback && tag != "[SUB ANI WITH XY]" => continue,
+                _ if reader == Reader::Playback => continue,
                 _ => bail!("{}: unsupported ACT motion {}", d.line, d.tag),
             }
         }
@@ -812,9 +909,127 @@ pub struct Program {
     pub sub: Vec<SubAnimation>,
     triggers: Vec<Trigger>,
     behaviors: Vec<Vec<Command>>,
-    sounds: BTreeMap<i32, Vec<(String, i32)>>,
+    sounds: FrameSounds,
 }
+/// 由同一触发器读取器提取的攻击命令，重复进入同一帧时由实例决定是否重新触发。
+#[derive(Default)]
+pub(crate) struct FrameAttacks {
+    pub creations: Vec<(usize, Create)>,
+    pub colors: BTreeMap<usize, ColorChange>,
+    pub destroy: Option<usize>,
+    pub files: BTreeMap<usize, String>,
+    pub resets: std::collections::BTreeSet<usize>,
+    pub enabled: BTreeMap<usize, bool>,
+}
+
 impl Program {
+    /// 消息单独装配时保留所有触发器及行为原下标。独立的演出行为不会屏蔽同帧消息。
+    pub(crate) fn monster_messages(doc: &ActionDocument) -> Option<Box<Self>> {
+        if !doc
+            .behaviors
+            .iter()
+            .flatten()
+            .any(|d| d.tag == "[ETC_COMMAND]")
+        {
+            return None;
+        }
+        let mut body = ActionDocument {
+            triggers: doc.triggers.clone(),
+            behaviors: doc.behaviors.clone(),
+            ..Default::default()
+        };
+        for row in &mut body.behaviors {
+            // 为消息分派保留选择所需的变量、开关及消息本身。未知条件仍由严格读取器拒绝。
+            if !row
+                .iter()
+                .any(|d| matches!(d.tag.as_str(), "[SEND MESSAGE]" | "[TRIGGER]" | "[DIM]"))
+            {
+                row.clear();
+            }
+        }
+        Self::compile(&body).ok().map(Box::new)
+    }
+    /// AF6DE5 的原始三项依次为命令、是否传目标和时长。
+    pub(crate) fn has_order(&self, command: i32, duration: i32, focus: bool) -> bool {
+        self.behaviors.iter().flatten().any(|c| {
+            matches!(c,Command::Message(Message::Etc([id,send,time]))
+                if *id==command && *time==duration && (!focus||*send==1))
+        })
+    }
+
+    /// AF5B95 → AEC4BF。仅把无条件、单一自身接收者的帧变更提前编译，动态选择仍须实例派发。
+    pub(crate) fn frame_attacks(doc: &ActionDocument) -> Result<FrameAttacks> {
+        Self::attack_frames(doc, false)
+    }
+
+    /// 只有接入实例创建与收发的调用方才解析自身帧创建。地图原生投掷仍由各自的控制器处理。
+    pub(crate) fn attack_frames(doc: &ActionDocument, create: bool) -> Result<FrameAttacks> {
+        let mut changes = FrameAttacks::default();
+        let attack_command =
+            |d: &Declaration| matches!(d.tag.as_str(), "[CHANGE ATTACKINFO]" | "[ATTACKRECT]")
+                || (create && matches!(d.tag.as_str(), "[CREATE PASSIVEOBJECT]" | "[COLOR CHANGE EFFECT]" | "[DESTROY]"));
+        if !doc.behaviors.iter().flatten().any(attack_command) {
+            return Ok(changes);
+        }
+        for fields in &doc.triggers {
+            // 不丢弃 CHECKUP、LIMIT、随机选择或事件条件后再无条件执行。
+            let [frame, command, target] = fields.as_slice() else {
+                continue;
+            };
+            if frame.tag != "[FRAME]" || command.tag != "[DO BEHAVIOR]" || target.tag != "[ME]" {
+                continue;
+            }
+            let trigger = Trigger::parse(fields, Reader::Strict)?;
+            let [Step::Behavior(Selector::Me, choices)] = trigger.steps.as_slice() else {
+                continue;
+            };
+            let [slot] = choices.as_slice() else { continue };
+            let Some(body) = doc.behaviors.get(*slot) else {
+                continue;
+            };
+            if !body.iter().any(attack_command) {
+                continue;
+            }
+            let Some([first, last]) = trigger.frames else {
+                continue;
+            };
+            if first < 0 || first > last {
+                continue;
+            }
+            for cmd in behavior(body, Reader::Playback)? {
+                let index = first as usize;
+                match cmd {
+                    Command::ColorChange(color) if create && first == last => {
+                        changes.colors.insert(index, color);
+                    }
+                    Command::Destroy if create && first == last => {
+                        changes.destroy = Some(changes.destroy.map_or(index, |old| old.min(index)));
+                        break;
+                    }
+                    Command::Create(mut data) if create && first == last
+                        && data.choices.is_empty() && data.warning_parameters.is_none() => {
+                        // 只折叠常量。不能把区间或随机候选的首值当作控制端的结果。
+                        if let Some([Number::Fixed(x), Number::Fixed(y), Number::Fixed(z)]) = data.coordinates.take() {
+                            data.position = [x, y, z];
+                            changes.creations.push((index, data));
+                        }
+                    }
+                    Command::ChangeAttack(name) => {
+                        changes.files.insert(index, name);
+                    }
+                    Command::AttackRect(None) if first == last => {
+                        changes.resets.insert(index);
+                    }
+                    Command::AttackRect(Some(enabled)) => {
+                        changes.enabled.insert(index, enabled);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(changes)
+    }
+
     /// 没有位移碰撞回调时不必为无界 PTL 触发额外的地图检查。
     pub(crate) fn checks_movement(&self) -> bool {
         self.triggers
@@ -847,21 +1062,8 @@ impl Program {
                     out.push(Command::Speech(text.clone()));
                 }
             }
-            // AE4A14..AE4B1F 同帧音效只抽一次，累计权重不足 100 的余量不播放。
-            if let Some(options) = self.sounds.get(&frame) {
-                let total = options
-                    .iter()
-                    .map(|(_, weight)| *weight)
-                    .fold(0i32, i32::saturating_add);
-                let draw = (random.next_value() % total.max(100) as u32) as i32;
-                let mut sum = 0i32;
-                for (sound, weight) in options {
-                    sum = sum.saturating_add(*weight);
-                    if draw < sum {
-                        out.push(Command::Sound(sound.clone()));
-                        break;
-                    }
-                }
+            if let Some(sound) = self.sounds.choose(frame, random) {
+                out.push(Command::Sound(sound.to_owned()));
             }
         }
         out
@@ -942,7 +1144,7 @@ impl Program {
             sub,
             triggers,
             behaviors,
-            sounds,
+            sounds: FrameSounds(sounds),
         })
     }
 }

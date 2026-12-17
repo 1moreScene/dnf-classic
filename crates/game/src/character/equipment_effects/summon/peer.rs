@@ -12,6 +12,7 @@ pub(super) struct Link {
     source: Identity,
     circle: Option<Identity>,
     has_circle: bool,
+    item_levels: Option<[i32;2]>,
     options: SummonOptions,
     jump: Option<JumpOut>,
     stat: i16,
@@ -20,6 +21,25 @@ pub(super) struct Link {
 }
 
 impl Summon {
+    /// 46DF55 的来源是角色本体。单人也保留属性、阵和实际编号，只有组队时才转发。
+    pub fn bind_equipment(
+        &mut self, net: u16, remote: bool, options: SummonOptions, stats: [i32; 2],
+    ) -> Result<()> {
+        self.bind_summon(net, remote, self.owner, options, stats, None)?;
+        self.equipment = true;
+        Ok(())
+    }
+
+    /// 6BE180 通过召唤阵只创建一次。远端先经 receive_creation 逐项核对装备声明。
+    pub(crate) fn equipment_creation(&self) -> Result<Option<SummonActorPacket>> {
+        if !self.equipment || self.in_battle || self.waiting.is_none() {
+            return Ok(None);
+        }
+        match (self.link, self.network) {
+            (Some(link), Some(id)) => Ok(Some(self.notification(link, id)?)),
+            _ => Ok(None),
+        }
+    }
     /// 只给已回放的命令登记一次接收机会，不重跑原触发器的随机选择。
     pub fn expect_command(&mut self, source: Identity, command: SummonCommand) {
         self.pending_commands.push((source, command));
@@ -57,6 +77,7 @@ impl Summon {
             stat: stat as i16,
             circle: None,
             has_circle: !self.circle.is_empty(),
+            item_levels: None,
             start: self.position.map(|v| v as i16),
             right: self.right,
         });
@@ -110,6 +131,31 @@ impl Summon {
 }
 
 impl Summons {
+    /// 47D390、47D540 共用五列声明。只有控制者抽等级，接收方从 15h 获取实际等级。
+    pub fn from_item(
+        &mut self, pvf: &Archive, r: &mut crate::character::runtime::CharacterRuntime,
+        rule: dnf_pvf::equipment::ItemSummon, owner: Identity, source: Identity,
+        seat: u8, team: i32, now: i32,
+    ) -> Result<()> {
+        let right = r.resources.facing == MovementDirection::Right;
+        let mut target = r.position();
+        target[0] += if right {75} else {-75};
+        let [low,high] = rule.levels(i32::from(r.level));
+        let level = if r.controlling && rule.levels != [-1; 2] {
+            crate::random::interpolate_range(low as f32, high as f32, (r.damage.random_value()%99) as i32,100) as i32
+        } else { low };
+        let kind = if rule.apc {Kind::Apc} else {Kind::Monster};
+        let req = SummonRequest { owner, target, right, kind, index: rule.index, level, limit:0, duration:rule.duration };
+        let stats = r.attributes.primary_stats()?;
+        if self.create_at(pvf, req, now, team, true)? {
+            let s = self.0.last_mut().context("missing item summon")?;
+            s.bind_summon(passive_network(seat), !r.controlling, source, SummonOptions::equipment(rule.duration), [stats[0],stats[1]], None)?;
+            s.equipment = owner == source;
+            if let Some(link) = &mut s.link { link.item_levels = Some([low,high]); }
+        }
+        Ok(())
+    }
+
     /// 用归属和来源识别等待 0x16 的装备或 ACT 召唤，其他报文交给房间战斗处理。
     pub fn expects_creation(&self, owner: Identity, source: Identity) -> bool {
         self.0.iter().any(|s| {
@@ -208,6 +254,31 @@ impl Summons {
         Ok(out)
     }
 
+    /// 5A9B20 的额外召唤和普通职业召唤共用 4FAB70。先验证整条 15，再加入等待 16 的队列。
+    pub fn receive_skill_circle(
+        &mut self, pvf: &Archive, mut req: SummonRequest, options: SummonOptions,
+        stats: [i32; 2], p: &StationaryObjectPacket<17>, data: SummonCircleData, now: i32,
+    ) -> Result<bool> {
+        let owner = req.owner;
+        if p.owner != Some(owner) || self.occupied(p.identity) || !p.direction.horizontal() {
+            return Ok(false);
+        }
+        req.target = p.position.map(i32::from);
+        req.right = p.direction.initial_right();
+        let mut pending = Self::default();
+        if !pending.create_at(pvf, req, now, 0, true)? {
+            return Ok(false);
+        }
+        pending.0[0].bind_equipment(p.identity[0], true, options, stats)?;
+        if !pending.receive_circle(owner, p, data)? {
+            return Ok(false);
+        }
+        self.1 = self.1.wrapping_add(1);
+        pending.0[0].id = self.1;
+        self.0.append(&mut pending.0);
+        Ok(true)
+    }
+
     /// 只从已经回放的 0x2D 或 0x33 中找对应的阵，不凭网络编号加载资源。
     pub fn receive_circle(
         &mut self,
@@ -230,10 +301,18 @@ impl Summons {
                 && p.index == SUMMON_CIRCLE
                 && p.parameter == 0
                 && p.data == data.encode()
-                && s.circle_data(l)? == data
-                && p.direction == l.right.into()
+                && (l.item_levels.is_some() || p.direction == l.right.into())
                 && p.identity != l.source
             {
+                let mut expected = s.circle_data(l)?;
+                if let Some([low,high]) = l.item_levels {
+                    if !p.direction.horizontal() || !(low..=high).contains(&i32::from(data.level)) {continue;}
+                    expected.level = data.level;
+                    l.right = p.direction.initial_right();
+                }
+                if expected != data {continue;}
+                s.level = i32::from(data.level);
+                s.right = l.right;
                 l.circle = Some(p.identity);
                 l.start = p.position;
                 s.position = p.position.map(i32::from);

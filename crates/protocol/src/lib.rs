@@ -11,6 +11,7 @@ pub mod channel;
 mod channel_rtt;
 pub mod chat;
 pub mod dungeon;
+pub mod enchant;
 pub mod inventory;
 pub mod nudp;
 pub mod options;
@@ -19,6 +20,7 @@ pub mod peer;
 mod peer_mtu;
 pub mod peer_network;
 pub mod player;
+pub mod pvp;
 pub mod skill;
 pub mod tls;
 pub mod town;
@@ -244,7 +246,7 @@ fn read_raw(reader: &mut impl Read, client: bool, limit: usize) -> Result<(Frame
 pub fn read_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
     read_raw(reader, true, MAX_FRAME)
 }
-/// 项目 TLS 频道只在已选角后接收原样 06。其七字节头中存放 CRC，严禁按频道长度分配。
+/// 已选角后只读取 06 与定长 2E。七字节头存放 CRC，严禁按频道长度分配。
 pub fn read_play_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
     let mut kind = [0];
     reader.read_exact(&mut kind)?;
@@ -252,12 +254,23 @@ pub fn read_play_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
     if kind[0] != 2 {
         return read_command(&mut input);
     }
-    let frame = read_master(&mut input)?;
+    let mut header = [0; 7];
+    input.read_exact(&mut header)?;
+    let size = match u16::from_le_bytes([header[1], header[2]]) {
+        peer::SET_MASTER => 6,
+        peer::CREATE_APC => peer::EQUIPMENT_APC_BODY,
+        _ => bail!("unexpected channel peer message"),
+    };
+    let mut raw = [0; 7 + peer::EQUIPMENT_APC_BODY];
+    raw[..7].copy_from_slice(&header);
+    input.read_exact(&mut raw[7..7 + size])?;
+    let p = nudp::PeerMessage::decode(&raw[..7 + size])?;
+    let frame = Frame { kind: p.kind, opcode: p.opcode, body: p.body };
     // 只有 AES 命令带有序号，调用方在处理对等包后直接继续读。
     Ok((frame, 0))
 }
 
-/// 原 50FF2E 的三项 u16 形成固定长度，不接受其它对等消息进入频道。
+/// 服务端只对 50FF2E 的 06 回送控制权确认。
 fn read_master(reader: &mut impl Read) -> Result<Frame> {
     let mut raw = [0; 7 + 6];
     reader.read_exact(&mut raw)?;
@@ -516,6 +529,13 @@ impl Client {
     }
     /// 房主将原包送交已认证频道登记，不占用普通命令的序号。
     pub fn prepare_peer(&mut self, p: nudp::PeerMessage) -> Result<Option<nudp::PeerMessage>> {
+        // 42 的第二项可能是召唤 APC 的运行编号。先把原 2E 交给已认证连接，再广播给队友。
+        if (p.kind, p.opcode) == (2, peer::CREATE_APC) {
+            let actor = peer::SummonActorPacket::decode(p.opcode, &p.body)?;
+            if actor.options == peer::SummonOptions::equipment(actor.options.duration) {
+                self.stream.write_all(&p.encode())?;
+            }
+        }
         if (p.kind, p.opcode) != (2, peer::SET_MASTER) {
             return Ok(self.masters.outbound(p));
         }
@@ -565,7 +585,9 @@ impl Client {
             self.player_data.receive(frame.opcode, &frame.body)?;
             self.notifications.push_back(frame.clone());
         } else if frame.kind == 1
-            && matches!(frame.opcode, dungeon::SELECT_CARD | dungeon::MOVE_MAP)
+            && (matches!(frame.opcode, dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP)
+                || (frame.opcode == town::START_GAME
+                    && matches!(frame.body.as_slice(), [0, 0x16, 0..=3])))
         {
             self.notifications.push_back(frame.clone());
         }
@@ -692,6 +714,7 @@ impl Client {
         let selection = town::Selection::parse(&body)?;
         self.player_data.actor_id = Some(selection.actor_id);
         self.player_data.cera = Some(selection.cera);
+        self.player_data.fatigue = Some(selection.fatigue);
         Ok(body)
     }
     /// 发送原生七字节入场位置，等待服务端确认自身区域和首次区域列表。

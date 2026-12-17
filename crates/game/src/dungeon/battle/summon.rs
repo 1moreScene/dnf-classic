@@ -17,14 +17,15 @@ pub(super) const EXIT_STATE: u8 = 0x0d;
 pub(super) struct Registry {
     pub(super) created: Vec<PeerMessage>,
     pub(super) removed: Vec<PeerMessage>,
-    retired: BTreeSet<[u16; 2]>,
+    pub(super) retired: BTreeSet<[u16; 2]>,
     pending: BTreeMap<[u16; 2], u16>,
-    shots: BTreeSet<[u16; 2]>,
+    pub(super) shots: BTreeSet<[u16; 2]>,
+    pub(super) impacts:BTreeMap<[u16;2],super::vehicle::Impact>,
 }
 
 pub(super) struct Summon {
     pub(super) row: SummonMonster,
-    source: Option<[u16; 2]>,
+    pub(super) source: Option<[u16; 2]>,
     team: u16,
     inherited: i16,
     born: i32,
@@ -33,7 +34,7 @@ pub(super) struct Summon {
 }
 
 /// 51E7F0 召唤和投掷在创建角色的同一对象空间取号，FFFF 保留为请求自动分配的哨兵。
-fn allocate(player: &mut PlayerCharacter, used: &BTreeSet<u16>) -> Result<u16> {
+pub(super) fn allocate(player: &mut PlayerCharacter, used: &BTreeSet<u16>) -> Result<u16> {
     let damage = &mut player.runtime.damage;
     let start = next_time_random(None, &mut damage.random.borrow_mut(), &mut damage.clock)
         % u32::from(u16::MAX);
@@ -70,9 +71,9 @@ impl Monster {
     pub(super) fn active(&self) -> bool {
         self.hostile || self.summon.is_some()
     }
-    /// 43E3E0 的队伍与控制角色无关，普通地图沿用现有的玩家零、敌方一。
+    /// 4954EE → +1CC → 43E3E0 写普通敌方队伍 100。席位域召唤物继续使用通知中的队伍。
     pub fn team(&self) -> u16 {
-        self.summon.as_ref().map_or(self.hostile as u16, |s| s.team)
+        self.summon.as_ref().map_or(if self.hostile { 100 } else { 0 }, |s| s.team)
     }
     /// +37C 返回直接来源，不能从控制席位反推。
     pub fn source(&self) -> Option<[u16; 2]> {
@@ -105,11 +106,91 @@ impl Monster {
 }
 
 impl Battle {
+    /// 6BE180 → 4FAC94 和 945597 使用同一 MOB 工厂。阵已经发布 16，不能二次发包或重取号。
+    pub fn install_equipment_summons(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        room: &Room,
+        catalog: &dnf_pvf::equipment::Catalog,
+        rules: &crate::character::equipment::EquipmentRules,
+        summons: &mut crate::character::equipment_effects::summon::Summons,
+        local: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        for a in &mut self.apcs {
+            if let Some((p, _)) = a.summoned {
+                if a.acknowledged { continue; }
+                let present = self.roster.members.contains(&Some(p.source[1]))
+                    && (local.runtime.network_identity != Some(p.source) || !local.runtime.hp.dead);
+                let control = a.player.runtime.controlling;
+                if control && !a.unsummoning() && a.summon_finished(present, now)
+                    && a.begin_unsummon(now)? {
+                    let [network_id, object_id] = a.identity();
+                    a.outgoing.push(ObjectMessage::State(dnf_protocol::peer::SetStatePacket {
+                        network_id, object_id, state: Apc::UNSUMMON_STATE, arguments: vec![],
+                    }).message()?);
+                }
+                if a.update_unsummon(now)? || (control && a.death_finished(now)?) {
+                    a.acknowledged = true;
+                    self.summons.retired.insert(a.identity());
+                    self.summons.removed.push(ObjectMessage::Destroy(a.identity()).message()?);
+                }
+            }
+        }
+        summons.0.retain(|s| !s.in_battle || match s.kind {
+            dnf_pvf::summon::Kind::Monster => self.monsters.iter().any(|m|
+                Some(m.identity()) == s.network && !m.acknowledged && m.hp > 0),
+            dnf_pvf::summon::Kind::Apc => self.apcs.iter().any(|a|
+                Some(a.identity()) == s.network && !a.acknowledged),
+        });
+        for s in &mut summons.0 {
+            let Some(packet) = s.equipment_creation()? else { continue };
+            let [domain, sender] = packet.source;
+            if domain != 0x111 || !self.roster.members.contains(&Some(sender)) {
+                s.dead = true;
+                continue;
+            }
+            match packet.actor {
+                dnf_protocol::peer::SummonActor::Monster(_) => {
+                    if !self.create_summons(pvf, map, sender, packet.monster_packet()?, now)? {
+                        s.dead = true;
+                        continue;
+                    }
+                }
+                dnf_protocol::peer::SummonActor::Apc => {
+                    if self.has_object(packet.identity) || self.summons.retired.contains(&packet.identity)
+                        || self.roster.members.contains(&Some(packet.identity[1])) {
+                        s.dead = true;
+                        continue;
+                    }
+                    let mut a = Apc::from_summon(pvf, catalog, rules, room, &s.document.path, packet, now)?;
+                    a.control(sender, self.local_actor());
+                    self.apcs.push(a);
+                }
+            }
+            if sender == self.local_actor() {
+                local.objects.summon_ids.insert(packet.identity[1]);
+            }
+            s.in_battle = true;
+        }
+        summons.0.retain(|s| !s.equipment || !s.dead);
+        Ok(())
+    }
+
+    /// 退场后同步移除客户端对应的角色外观，保留房间内已用编号。
+    pub fn retired_equipment_apc(&self, index: usize) -> bool {
+        self.apcs[index].summoned.is_some() && self.apcs[index].acknowledged
+    }
+
     /// 7AE9D0 从直接来源逐层回到角色。每个来源在创建时必须已经存在，查找仍设深度上界。
     pub fn attack_owner(&self, mut id: [u16; 2]) -> Option<u16> {
         for _ in 0..=self.monsters.len() {
             if id[0] == 0x111 {
-                return self.roster.members.contains(&Some(id[1])).then_some(id[1]);
+                // 501654 经 +2BC 取得 APC 本人，不能把控制席位当成击杀人。
+                return (self.roster.members.contains(&Some(id[1]))
+                    || self.apcs.iter().any(|a| a.identity() == id && !a.acknowledged))
+                    .then_some(id[1]);
             }
             id = self
                 .monsters
@@ -231,6 +312,8 @@ impl Battle {
             if p.team != 0 {
                 return Ok(false);
             }
+        } else if let Some(a)=self.apcs.iter().find(|a|a.identity()==p.source){
+            if !a.permits_summon(sender,&p){return Ok(false);}
         } else if !self.monsters.iter().any(|m| {
             m.identity() == p.source
                 && m.master() == Some(sender)
@@ -255,6 +338,11 @@ impl Battle {
                 return Ok(false);
             }
         }
+        // 4FC542…4FC5A0 对 211 优先取召唤怪物倍率第二列；否则继承所属角色的 +AF8。
+        let owner_rate = self.apcs.iter().find(|a| a.identity() == p.source).map(|a| {
+            let profile = &a.ai.scripts.character.profile;
+            profile.summon_rates.first().map_or(a.player.runtime.attack_damage_rate, |row| row[1])
+        });
         let paths = Doc::paths(pvf)?;
         let rates = if p.inherited != 0 {
             Some(
@@ -282,7 +370,7 @@ impl Battle {
             let level = row.parameters.map_or(0, |v| v.skill_level);
             let key = (info.monster_index, info.monster_level, level);
             if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(key) {
-                slot.insert(Arc::new(Template::load(
+                let mut template = Template::load(
                     pvf,
                     &paths,
                     &info,
@@ -292,8 +380,12 @@ impl Battle {
                         inherited: p.inherited,
                         rates,
                         level,
-                    }),
-                )?));
+                    }, self.ai_difficulty),
+                )?;
+                if let Some(rate) = owner_rate {
+                    template.attacker.final_damage_multiplier = rate;
+                }
+                slot.insert(Arc::new(template));
             }
             let mut m = Monster::spawn(
                 cache[&key].clone(),
@@ -365,7 +457,7 @@ impl Battle {
             .monsters
             .iter()
             .filter_map(Monster::source)
-            .filter(|id| id[0] == 0x111 && !members.contains(&Some(id[1])))
+            .filter(|id| id[0] == 0x111 && !members.contains(&Some(id[1])) && !self.apcs.iter().any(|a|a.identity()==*id&&!a.acknowledged))
             .collect();
         for id in lost {
             self.detach(id, None);
@@ -379,7 +471,8 @@ impl Battle {
         others: &[&PlayerCharacter],
     ) {
         self.summons.shots.retain(|id| {
-            let alive = self.monsters.iter().any(|m| {
+            let alive = self.apcs.iter().any(|a|!a.acknowledged && a.player.objects.instances
+                .iter().any(|o| !o.dead && o.peer_id==Some(*id))) || self.monsters.iter().any(|m| {
                 m.objects
                     .instances
                     .iter()
@@ -393,6 +486,8 @@ impl Battle {
         if !self.monsters.iter().any(|m| m.summon.is_some()) {
             return;
         }
+        let lost:Vec<_>=self.apcs.iter().filter(|a|a.acknowledged||a.player.runtime.hp.dead).map(Apc::identity).collect();
+        for id in lost{self.detach(id,None);}
         for actor in std::iter::once(&*player).chain(others.iter().copied()) {
             if actor.runtime.hp.dead
                 && let Some(id) = actor.runtime.network_identity
@@ -411,7 +506,7 @@ impl Battle {
                 continue;
             };
             self.detach(id, self.monsters[i].source());
-            if !self.monsters[i].is_map_monster() {
+            if !self.monsters[i].is_map_monster() && !self.monsters[i].objects.instances.iter().any(|o| !o.dead) {
                 self.monsters.remove(i);
                 // 与接收端的注销记录同步保留本机号，换房后才允许 15 复用，避免迟到的 17 误删。
                 self.summons.retired.insert(id);
@@ -449,7 +544,7 @@ impl Battle {
 impl Battle {
     /// 房间对象查找同时覆盖 MOB 和它实际发出的投掷物。席位只提供命名空间，不表示对象种类。
     pub fn has_object(&self, id: [u16; 2]) -> bool {
-        self.monsters.iter().any(|m| {
+        self.apcs.iter().any(|a|a.owns(id)) || self.monsters.iter().any(|m| {
             m.identity() == id || m.objects.instances.iter().any(|o| o.peer_id == Some(id))
         })
     }
@@ -479,21 +574,19 @@ impl Battle {
         }) else {
             return Ok(false);
         };
-        if m.consumed {
-            return Ok(false);
-        }
         let State::Attack(i) = m.state else {
             return Ok(false);
         };
-        let Some(t) = &m.data.skills[i].throw else {
-            return Ok(false);
-        };
-        if t.object
-            .packet(p.owner, p.identity, p.motion.position, p.motion.right)?
-            != p
-        {
-            return Ok(false);
+        // 该次攻击每个槽最多收到一次，不能用第一颗投掷物的标记屏蔽后续不同的运动包。
+        let attack = m.attack_values();
+        let mut selected = None;
+        for (t, used) in m.data.skills[i].throws.iter().zip(&mut m.thrown) {
+            if !*used && t.object.packet(p.owner, p.identity, p.motion.position, p.motion.right)? == p {
+                selected = Some((t, used));
+                break;
+            }
         }
+        let Some((t, used)) = selected else { return Ok(false) };
         let now = m.last.unwrap_or(m.animation.frame_start_ms);
         let o = t.object.fire(
             &mut m.objects,
@@ -503,8 +596,9 @@ impl Battle {
             t.life,
             [0; 2],
         )?;
+        o.inherit_monster(&attack);
         o.peer_id = Some(p.identity);
-        m.consumed = true;
+        *used = true;
         Ok(true)
     }
 }
@@ -517,34 +611,82 @@ impl Monster {
         party: &mut PartyFrame<'_>,
         i: usize,
         now: i32,
-        p: [i32; 3],
+        frame: usize,
     ) -> Result<()> {
-        let t = self.data.skills[i]
-            .throw
-            .as_ref()
-            .context("missing throw")?;
         let owner = self.identity();
-        let summon = !self.is_map_monster();
-        if !summon || party.controller {
-            let o = t
-                .object
-                .fire(&mut self.objects, now, p, self.right, t.life, [0; 2])?;
+        let native = self.data.native.is_some();
+        let summon = !self.is_map_monster() || native;
+        if summon && !party.controller {
+            return Ok(());
+        }
+        // 8336A0 只在帧号等于 1 的首次回调抽取一次。833A50 低于 30 时追加两个角度。
+        if zealot::believer(self.info.monster_index) && matches!(self.data.skills[i].index, 1 | 2) {
+            if frame != 1 || self.thrown.first() == Some(&true) {
+                return Ok(());
+            }
+            if matches!(self.info.monster_index, 50009 | 56414)
+                && player.runtime.damage.random_value() % 100 >= 30
+            {
+                self.thrown.iter_mut().skip(1).for_each(|used| *used = true);
+            }
+        }
+        if !self.data.skills[i].throws.iter().zip(&self.thrown)
+            .any(|(t, used)| !used && frame > t.after_frame) {
+            return Ok(());
+        }
+        let origin = self.position();
+        let attack = self.attack_values();
+        for (t, used) in self.data.skills[i].throws.iter().zip(&mut self.thrown) {
+            if *used || frame <= t.after_frame {
+                continue;
+            }
+            let [x, y, z] = t.offset;
+            let p = [
+                origin[0] + if self.right { x } else { -x },
+                origin[1] + y,
+                origin[2] + z,
+            ];
+            let o = t.object.fire(
+                &mut self.objects,
+                now,
+                p,
+                self.right,
+                t.life,
+                [i32::from(t.yaw), 0],
+            )?;
+            o.inherit_monster(&attack);
             if summon {
                 let uid = allocate(player, &BTreeSet::new())?;
                 let id = [passive_network(party.seat), uid];
-                let packet = t.object.packet(owner, id, p, self.right)?;
+
                 o.peer_id = Some(id);
                 player.objects.summon_ids.insert(uid);
                 self.objects.published.insert(id);
                 party.summons.shots.insert(id);
                 if !party.others.is_empty() {
-                    party
-                        .summons
-                        .created
-                        .push(ObjectMessage::Create(packet).message()?);
+                    let message = if native {
+                        let packet = dnf_protocol::peer::PassiveObjectPacket {
+                            owner,
+                            identity: id,
+                            secondary: [u16::MAX, 0],
+                            index: t.object.definition.index.try_into()?,
+                            parameter: 0,
+                            data: vec![],
+                            motion: t.object.movement(p, self.right, t.yaw)?,
+                        };
+                        PeerMessage {
+                            kind: 2,
+                            opcode: dnf_protocol::peer::CREATE_PASSIVE_OBJECT,
+                            body: packet.encode_particle()?,
+                        }
+                    } else {
+                        ObjectMessage::Create(t.object.packet(owner, id, p, self.right)?)
+                            .message()?
+                    };
+                    party.summons.created.push(message);
                 }
             }
-            self.consumed = true;
+            *used = true;
         }
         Ok(())
     }

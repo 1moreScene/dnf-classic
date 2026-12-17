@@ -13,14 +13,14 @@ use dnf_pvf::{
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// 只给实际部位提供实例编号，不改脚本中的条件和概率。
-fn item(id: u32, slot: u8) -> EquippedItem {
+/// 装扮的耐久字段表示选择项下标，取首项。普通装备保留一点耐久。
+fn item(id: u32, equ: &dnf_pvf::equipment::Equipment) -> EquippedItem {
     EquippedItem {
         id,
-        slot,
+        slot: equ.slot,
         additional: 0,
         attribute: 0,
-        durability: 1,
+        durability: u16::from(equ.avatar.is_none()),
         look: 0,
         enchant: 0,
         enhance_type: 0,
@@ -121,7 +121,7 @@ fn main() -> Result<()> {
     let mut projection = StatusProjection::default();
     let mut applied = Vec::new();
     for (&id, equ) in &catalog.0 {
-        let mut sources = EffectSource::collect(&catalog, &[item(id, equ.slot)], &[])?;
+        let mut sources = EffectSource::collect(&catalog, &[item(id, equ)], &[])?;
         counts[0] += sources.iter().map(|s| s.conditions.len()).sum::<usize>();
         if let Some(p) = &equ.parameters {
             if p.ability.item_aura.is_some() && sources.iter().all(|s| s.aura.is_none()) {
@@ -130,6 +130,7 @@ fn main() -> Result<()> {
             for (&n, a) in &p.set.abilities {
                 counts[if n == 0 { 1 } else { 2 }] += a.ability.conditions.len();
                 sources.push(EffectSource {
+                    enchant: None,
                     item: id,
                     slot: equ.slot,
                     set: Some(dnf_game::character::equipment_sets::SetAbilitySelection {
@@ -339,7 +340,7 @@ fn main() -> Result<()> {
             }
         }
     }
-    let source = |id| EffectSource::collect(&catalog, &[item(id, catalog.get(id)?.slot)], &[]);
+    let source = |id| EffectSource::collect(&catalog, &[item(id, catalog.get(id)?)], &[]);
     let mut runtime = EquipmentEffects::default();
     let permanent = source(35032)?;
     runtime.enter(0, 0, &permanent);

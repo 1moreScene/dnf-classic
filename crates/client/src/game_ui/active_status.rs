@@ -13,12 +13,14 @@ use std::cell::RefCell;
 
 #[derive(Default)]
 pub(crate) struct ActiveStatusHud {
+    /// 47E530 与 480005 共用一枚经验图标，提示值由尚未到期的效果表计算。
+    pub(crate) experience: Option<i32>,
     shake: RefCell<Option<Shake>>,
     icons: RefCell<Vec<ChangeStatusIconInfo>>,
 }
 
 struct ChangeStatusIconInfo {
-    kind: ActiveStatus,
+    kind: Option<ActiveStatus>,
     frame: i32,
     transition: Option<IconTransition>,
 }
@@ -58,7 +60,14 @@ impl ChangeStatusIconInfo {
     }
 
     /// 52BC20 过渡阶段仅绘制前景，A4FD14 常驻阶段依次绘制背景帧和状态帧。
-    fn draw(&self, scene: &mut Scene, assets: &mut Assets, index: usize, now: i32) -> Result<()> {
+    fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        index: usize,
+        now: i32,
+        experience: Option<i32>,
+    ) -> Result<()> {
         const IMAGE: &str = "interface/status_icon.img";
         if let Some(t) = &self.transition {
             let elapsed = now.wrapping_sub(t.started).clamp(0, 250);
@@ -89,15 +98,32 @@ impl ChangeStatusIconInfo {
                 )?;
                 // A4FA43 只在物品栏上方的可悬停范围打开 80h 窗口。
                 if layer == 1 && 85 + 22 * (index as i32) < 0x131 {
+                    let Some(kind) = self.kind else {
+                        // 9E89A0 由两次格式化将四个百分号还原为一个。
+                        if let Some(percent) = experience {
+                            let text = assets
+                                .strings
+                                .getStr(0xa46b)?
+                                .replace("%d", &percent.to_string())
+                                .replace("%%%%", "%");
+                            scene.register_help_at(
+                                id,
+                                [0, 0, 22, 22],
+                                crate::help::HelpAnchor::ActiveStatus,
+                                text,
+                            )?;
+                        }
+                        continue;
+                    };
                     let title = assets
                         .strings
                         .get(&0x19f2)
                         .context("missing active status title")?;
                     // 9E886B..9E8972 的冰冻、出血各用独立词条。
-                    let label = match self.kind {
+                    let label = match kind {
                         ActiveStatus::Freeze => 0xa4,
                         ActiveStatus::Bleeding => 0xae,
-                        _ => 0x149d + self.kind as i32,
+                        _ => 0x149d + kind as i32,
                     };
                     let text = assets
                         .strings
@@ -183,6 +209,21 @@ fn icon(kind: ActiveStatus) -> Option<i32> {
 }
 
 impl ActiveStatusHud {
+    /// 重新进入城镇后从角色的剩余效果恢复常驻图标。
+    pub(crate) fn town_experience(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        percent: i32,
+    ) -> Result<()> {
+        assets.mount("active-status-hud-resources.json")?;
+        ChangeStatusIconInfo {
+            kind: None,
+            frame: 0x5d,
+            transition: None,
+        }
+        .draw(scene, assets, 0, 0, Some(percent))
+    }
+
     /// 先截止失明遮罩的世界范围，再绘制物品栏上方图标和两层挣脱提示。
     pub(crate) fn draw(
         &self,
@@ -206,24 +247,38 @@ impl ActiveStatusHud {
         let mut icons = self.icons.borrow_mut();
         let mut index = 0;
         icons.retain_mut(|entry| {
-            let keep = entry.update(states.has(entry.kind), now, index);
+            let keep = entry.update(
+                entry
+                    .kind
+                    .map_or(self.experience.is_some(), |k| states.has(k)),
+                now,
+                index,
+            );
             index += usize::from(keep);
             keep
         });
         for (kind, _) in states.active() {
             if let Some(frame) = icon(kind)
-                && !icons.iter().any(|entry| entry.kind == kind)
+                && !icons.iter().any(|entry| entry.kind == Some(kind))
             {
                 let transition = Some(ChangeStatusIconInfo::transition(true, now, icons.len()));
                 icons.push(ChangeStatusIconInfo {
-                    kind,
+                    kind: Some(kind),
                     frame,
                     transition,
                 });
             }
         }
+        if self.experience.is_some() && !icons.iter().any(|entry| entry.kind.is_none()) {
+            let transition = Some(ChangeStatusIconInfo::transition(true, now, icons.len()));
+            icons.push(ChangeStatusIconInfo {
+                kind: None,
+                frame: 0x5d,
+                transition,
+            });
+        }
         for (index, entry) in icons.iter().enumerate() {
-            entry.draw(scene, assets, index, now)?;
+            entry.draw(scene, assets, index, now, self.experience)?;
         }
         let mut shake = self.shake.borrow_mut();
         if !states.immobilized() {

@@ -57,47 +57,51 @@ impl SkillIcon {
         if self.command_blocked {
             canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, x, y);
         }
-        self.draw_cool_time(assets, canvas, [x, y])
+        draw_cool_time(
+            assets,
+            canvas,
+            [x, y],
+            [self.duration_ms, self.remaining_ms],
+        )
     }
+}
 
-    /// 483A20 的截断高度来自实际持续时间与剩余时间，负差值每 50 毫秒换一帧。
-    fn draw_cool_time(
-        &self,
-        assets: &mut Assets,
-        canvas: &mut Canvas,
-        position: [i32; 2],
-    ) -> Result<()> {
-        let [x, y] = position;
-        if self.duration_ms == 0 {
-            return Ok(());
-        }
-        if self.remaining_ms > 0 || self.duration_ms == -1 {
-            let height = (i64::from(self.remaining_ms) * i64::from(SIZE)
-                / i64::from(self.duration_ms))
-            .clamp(0, i64::from(SIZE)) as i32;
-            let mask = assets.sprite("interface/base.img", 0x54)?;
-            let old = canvas.intersect_clip([x, y, SIZE, height]);
-            canvas.sprite_styled(
-                &mask,
-                position,
-                SpriteStyle {
-                    rgba: [255, 255, 255, 128],
-                    ..Default::default()
-                },
-            );
-            canvas.clip(old);
-        } else if self.remaining_ms > -450 {
-            canvas.sprite_styled(
-                &assets.sprite("common/etc/cooltimeend.img", -self.remaining_ms / 50)?,
-                position,
-                SpriteStyle {
-                    effect: 2,
-                    ..Default::default()
-                },
-            );
-        }
-        Ok(())
+/// 483D1A、561DC6 共用 483A20 的截断高度和结束动画，负差值每 50 毫秒换一帧。
+pub(super) fn draw_cool_time(
+    assets: &mut Assets,
+    canvas: &mut Canvas,
+    position: [i32; 2],
+    [duration_ms, remaining_ms]: [i32; 2],
+) -> Result<()> {
+    let [x, y] = position;
+    if duration_ms == 0 {
+        return Ok(());
     }
+    if remaining_ms > 0 || duration_ms == -1 {
+        let height = (i64::from(remaining_ms) * i64::from(SIZE) / i64::from(duration_ms))
+            .clamp(0, i64::from(SIZE)) as i32;
+        let mask = assets.sprite("interface/base.img", 0x54)?;
+        let old = canvas.intersect_clip([x, y, SIZE, height]);
+        canvas.sprite_styled(
+            &mask,
+            position,
+            SpriteStyle {
+                rgba: [255, 255, 255, 128],
+                ..Default::default()
+            },
+        );
+        canvas.clip(old);
+    } else if remaining_ms > -450 {
+        canvas.sprite_styled(
+            &assets.sprite("common/etc/cooltimeend.img", -remaining_ms / 50)?,
+            position,
+            SpriteStyle {
+                effect: 2,
+                ..Default::default()
+            },
+        );
+    }
+    Ok(())
 }
 
 impl super::GameUi {
@@ -138,10 +142,33 @@ impl Scene {
         Ok(true)
     }
 
+    /// A42F90 的三排槽共用 ShortCut 帧。超过 0x6A 时不画键帽，保留槽位交互。
+    pub(super) fn shortcut_key(
+        &mut self,
+        assets: &mut Assets,
+        name: &str,
+        action: usize,
+        position: [i32; 2],
+    ) -> Result<(crate::scene::ControlId, i32)> {
+        let key = i32::from(assets.options.keys.0[action]);
+        let visible = key <= 0x6a;
+        let id = layout::image(
+            self,
+            assets,
+            name,
+            "interface/option/shortcut.img",
+            if visible { key } else { 0 },
+            position,
+        )?;
+        if !visible {
+            self.set_alpha(id, 0)?;
+        }
+        Ok((id, key))
+    }
+
     /// A4BD90 构造六个普通槽和六个扩展槽。键位取与输入同源的设置表，空位也保留键帽。
     pub(crate) fn build_skill_slots(&mut self, assets: &mut Assets, extended: bool) -> Result<()> {
         for (column, slot) in QUICK_SLOTS.into_iter().enumerate() {
-            let key = i32::from(assets.options.keys.0[20 + column]);
             let upper = column >= 6;
             if upper && !extended {
                 break;
@@ -150,18 +177,8 @@ impl Scene {
                 378 + 30 * (column % 6) as i32,
                 if upper { 405 } else { 441 },
             ];
-            let id = layout::image(
-                self,
-                assets,
-                &format!("hud:skill:{slot}"),
-                "interface/option/shortcut.img",
-                if key < 109 { key } else { 0 },
-                position,
-            )?;
-            if key >= 109 {
-                // 无键帽的槽仍能拖入、封印和显示技能。不可用键不能索引 IMG。
-                self.set_alpha(id, 0)?;
-            }
+            let (id, key) =
+                self.shortcut_key(assets, &format!("hud:skill:{slot}"), 20 + column, position)?;
             self.skill_slots.insert(
                 id.index(),
                 SkillSlot {
@@ -180,7 +197,7 @@ impl Scene {
             window.borrow_mut().bind(&player.skill_environment);
         }
         let runtime = &player.runtime;
-        self.items.bind_skills(&runtime.skills);
+        self.items.bind_actor(runtime);
         for slot in self.skill_slots.values_mut() {
             let Some(id) = runtime
                 .skill_input

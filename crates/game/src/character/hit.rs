@@ -4,7 +4,7 @@ use crate::{
     attack::AttackInfo,
     combat::{defense_response::DefenseResponse, hit_direction::HitDirectionContext},
 };
-use anyhow::{Result, ensure};
+use anyhow::Result;
 
 impl CharacterRuntime {
     /// 站位、朝向及自动方向读取同一物理实例，公共背击和受击请求共用该结果。
@@ -35,15 +35,45 @@ impl CharacterRuntime {
             && self.resources.motions.current().is_some()
             && matches!(self.hit_damage_type(), 0 | 1)
     }
-    /// 原 4C1660 的直接扣血分支；数值计算完成后调用原 HP 请求入口。
-    pub fn apply_direct_hit_damage(&mut self, attack: &AttackInfo, damage: i32) -> Result<()> {
-        ensure!(
-            !matches!(attack.hit_attack_type, 2 | 4),
-            "delayed damage object path is outside direct hit receiver"
-        );
+    /// 4C1CB4 先分流 burn 和 mana burn，直接扣血分支才复位同步计时。
+    pub fn apply_hit_damage(&mut self, attack: &AttackInfo, damage: i32) -> Result<()> {
+        if let Some(row) =
+            super::equipment_effects::Restore::from_hit(attack, damage, self.resources.now_ms)
+        {
+            self.damage.delayed.push(row);
+            return Ok(());
+        }
         self.request_hp(self.hp.value.wrapping_sub(damage), false)?;
         // 原 4C1D7C..4C1DBD 复位的是 +1E78 保护值，其索引位于 +1E7C。
         self.hp.synchronization_started_ms = -1;
+        Ok(())
+    }
+    /// 5AEF57 和 5AFC7E 读取当前值，逐实例交给原有的控制端 HP、MP 请求。
+    pub(crate) fn advance_hit_damage(
+        &mut self,
+        mp: &mut crate::combat::mp::MpState,
+        env: &mut super::player_skill_environment::PlayerSkillEnvironment,
+    ) -> Result<()> {
+        let now = self.resources.now_ms;
+        for i in 0..self.damage.delayed.len() {
+            if self.hp.dead {
+                break;
+            }
+            let row = &mut self.damage.delayed[i];
+            let delta = row.hit_change(now, self.controlling);
+            if delta == 0 {
+                continue;
+            }
+            if row.hp {
+                self.request_hp(self.hp.value.wrapping_add(delta), false)?;
+            } else {
+                env.dead = self.hp.dead;
+                mp.request(mp.value.wrapping_add(delta), false, env)?;
+            }
+        }
+        self.damage
+            .delayed
+            .retain(|row| !self.hp.dead && row.active(now));
         Ok(())
     }
     /// 原 4BE410 在扣血之后重新查询防御；不能复用扣血之前的响应或死亡标记。
@@ -54,6 +84,9 @@ impl CharacterRuntime {
         direction: MovementDirection,
         attacker_rigidity: i32,
     ) -> Result<()> {
+        if !attack.reacts_to_hit(true) {
+            return Ok(());
+        }
         // 4BE65B..4BE709 在存活分支禁止重新击退和浮空，扣血与命中回调仍照常。
         if !self.hp.dead && self.resources.statuses.frozen() {
             return Ok(());

@@ -1,0 +1,123 @@
+"""只从固定版本客户端选取破坏动作、碎片、陷阱和掉落引用的资源。"""
+import json
+import posixpath
+import re
+from dungeon_resources import collect_maps, audio
+from town_area_resources import Archive, ROOT, load_sources, parse, sha
+from item_script_research import registry
+
+
+def collect(mechanisms=False, vehicles=False, tombstone=False):
+    """按原工厂和 MAP 引用选择 OBJ，保留每层相对路径。"""
+    root = ROOT / 'dnf-client'
+    client = load_sources()['client']
+    pvf = Archive.open(root / 'Script.pvf')
+    constructors = json.loads((ROOT/'docs/pvf-script/evidence/breakable-exe.json').read_bytes())['allocated_constructors']
+    ids = {i for indexes in constructors.values() for i in indexes}
+    objects = {r['id']:r['path'] for r in registry(pvf, 'passiveobject/passiveobject.lst')}
+    items = {r['id']:r['path'] for r in registry(pvf, 'stackable/stackable.lst')}
+    images, tags, scripts = set(), {'WASTE_BOX_HIT'}, {}
+
+    def visit(path):
+        """解析 OBJ、PTL 和 ANI 的直接依赖，跳过 PVF 本身缺失的引用。"""
+        path = posixpath.normpath(path.lower().replace('\\','/'))
+        if path in scripts or path not in pvf.by_path:
+            return
+        raw = pvf.read(path)
+        scripts[path] = sha(raw)
+        if path.endswith('.ani'):
+            for img in parse(raw)['image_paths']:
+                if img['text']:
+                    images.add('sprite/'+img['text'].lower().replace('\\','/'))
+            return
+        text = raw.decode('cp949','replace')
+        for name in re.findall(r'`([^`]*)`' if mechanisms or vehicles or tombstone else r'`([^`]+)`',text):
+            if name.lower().endswith(('.ani','.ptl','.act')):
+                visit(posixpath.join(posixpath.dirname(path),name))
+            elif name.lower().endswith('.img'):
+                images.add('sprite/'+name.lower().replace('\\','/'))
+        if path.endswith('.obj'):
+            for block in re.findall(r'\[sound category\](.*?)\[/sound category\]',text,re.S):
+                tags.update(re.findall(r'`([A-Z_0-9]+)`',block))
+            for block in re.findall(r'\[string data\](.*?)\[/string data\]',text,re.S):
+                tags.update(re.findall(r'`([A-Z_0-9]+)`',block))
+
+    visit('common/commoneffect/animation/trapexclamation.ani')
+    # 同时筛选特殊行中实际引用的普通 ACT 对象。
+    factories = json.loads((ROOT/'docs/pvf-script/evidence/passive-lifecycle-exe.json').read_bytes())
+    actions = {i for i in factories['allocated_constructors']['0x5edff0']
+               if i in objects and objects[i] in pvf.by_path and b'[hp destroy]' in pvf.read(objects[i])}
+    group = 'mechanism' if mechanisms else 'breakable'
+    if tombstone:
+        group = "tombstone"
+        ids = {20014, 20015}
+        scripts.clear()
+        images.clear()
+        tags = {"TOMBTONE_STUCK", "TOMBSTONE_DIG", "STONE_HIT", "TOMBSTONE_DROP"}
+        visit("skill/swordman/tombstonerain.skl")
+        visit("passiveobject/character/swordman/attackinfo/tombstone.atk")
+    elif vehicles:
+        # 7B9840、7B9D60 与子对象创建的实际模板，补齐由 C++ 而非脚本选择的附件。
+        group = "vehicle"
+        ids = {30014, 30015, 30034, 30035, 30036, 30037, 30041, 30042, 30046, 48029, 30073, 30074}
+        scripts.clear()
+        images.clear()
+        tags = set("EARTHFIRE_LOOP BELIEVER_DMG BELIEVER_DIE BELIEVER_FIND KNIFE_HIT KNIFE_STICK THROW_STONE BELIEVER_COMMAND BELIEVER_PRAY BELIEVER_ATK REPAIR_OBJECT DRGCANNON_MOVE_LOOP DRGCANNON_READY DRGCANNON_BREAK DRGCANNON_SHOOT COWCANNON_READY COWCANNON_SHOOT LASERCANNON_SHOOT LASERCANNON_READY FLAMETHROWER_FIRE FLAMETHROWER_LOOP".split())
+        for entry in registry(pvf, "monster/monster.lst"):
+            if entry["path"].lower().startswith(("monster/vehicle/", "monster/zealot/")) or entry["id"] in (250,252,602,603):
+                visit(entry["path"])
+        for name in ("CannonBallAngle", "CannonBallDirect", "EF_Fire", "EF_Hikari", "BATIDestroy",
+                     "BATIDamage", "CATADestroy", "LCATADestroy", "FCATADestroy", "FlameThrower", "ani/FireSmoke"):
+            visit("monster/vehicle/particle/" + name + (".ani" if "/" in name else ".ptl"))
+        visit("monster/zealot/particle/dagger.ptl")
+        for name in ("dustmove", "waterbubblemove", "snowmove"):
+            visit(f"common/commoneffect/particle/{name}.ptl")
+        visit("passiveobject/common/particle/firemissileparticlefloor.ptl")
+        visit("common/hiteffect/particle/firehitparticle.ptl")
+        visit("common/hiteffect/particle/firehitparticlelight.ptl")
+    elif mechanisms:
+        # 6360E0 和 539A70 使用当前国服字符串包，不把脚本引用键绘制到界面。
+        from character_resources import build
+        build(client, root, images=set(), manifest_name="dungeon-fairy-text.json",
+              string_tables=["passiveobject.txt"])
+        ids = {240, 818, 1015, 8496, 1026, 30095, 30082, 30083, 48023, 48025, 1048, 42001, 40001, 30021, *range(1036,1048)}
+        ids.update(i + size for i in range(2000, 2700, 100) for size in (0,1,2,10,11,12))
+        scripts.clear()
+        images.clear()
+        visit("monster/ghoul/particle/ghoulthrowerskull.ptl")
+        for file in ("DragonHeadEnergyBall", "DragonHeadEnergyBallVertical", "FlameThrower", "FlameThrowerVertical"):
+            visit(f"passiveobject/mapobject/trap/particle/{file}.ptl")
+        for file in ("FastThrowStone", "IceMissile", "FireMissile", "AimingBomb"):
+            visit(f"passiveobject/mapobject/trap/goblinbunker/particle/{file}.ptl")
+        tags = set("TINGKERBELL_FLOAT_LOOP TINGKERBELL_HP_ABSORB TINGKERBELL_MP_ABSORB TINGKERBELL_ALL_ABSORB FOUNTAIN_FLOW_LOOP BUNKER_BREAK BUNKER_OPEN BUNKER_HIT GBN_FRIGHT HIT_BELL BREAK_BELL".split())
+    for path in (() if mechanisms or vehicles or tombstone else pvf.by_path):
+        if path.endswith('.map'):
+            for block in re.findall(rb'\[special passive object\](.*?)\[/special passive object\]',pvf.read(path),re.S):
+                ids.update(actions.intersection(map(int, re.findall(rb'(?m)^\s*(\d+)\s+-?\d+\s+-?\d+\s+-?\d+\s+\d+\s+`\[', block))))
+                ids.update(map(int,re.findall(rb'`\[trap\]`\s+(\d+)',block)))
+        if path.endswith('.dgn'):
+            for block in re.findall(rb'\[special passive object item\](.*?)\[/special passive object item\]',pvf.read(path),re.S):
+                numbers = iter(map(int,re.findall(rb'-?\d+',block)))
+                for _ in numbers:
+                    next(numbers)
+                    for _ in range(next(numbers)):
+                        index = next(numbers)
+                        next(numbers)
+                        if index in items:
+                            visit(items[index])
+    for i in sorted(ids & objects.keys()):
+        visit(objects[i])
+    for path in root.glob('*.json'):
+        if path.name != f'dungeon-{group}-resources.json':
+            data = json.loads(path.read_bytes())
+            if isinstance(data,dict):
+                images.difference_update(data.get('image_candidates',{}))
+    print(len(scripts),len(images),tags)
+    if images or not vehicles:
+        collect_maps(client,root,images,scripts,group)
+    audio(client,root,False,breakables=tags, breakable_group=group)
+
+
+if __name__ == '__main__':
+    import sys
+    collect("--mechanisms" in sys.argv, "--vehicles" in sys.argv, "--tombstone" in sys.argv)

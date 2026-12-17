@@ -21,9 +21,10 @@ const GRAY: u32 = 0xff808080;
 const GREEN: u32 = 0xff1eff78;
 
 /// 483960 的颜色表和 483AF0 的装扮、宠物分支。颜色按 COLORREF 提交。
-pub(in crate::game_ui) fn rarity(value: i32, special: bool) -> u32 {
-    if special {
-        return if value == 2 { 0xffffffb3 } else { 0xff00b1ff };
+pub(crate) fn rarity(value: i32, special: bool) -> u32 {
+    // 483B1B 的等值分支将 0x00FEB9B4 加到 0xFF00B1FF，结果与普通稀有品级相同。
+    if special && value != 2 {
+        return 0xff00b1ff;
     }
     match value {
         1 => BLUE,
@@ -33,6 +34,14 @@ pub(in crate::game_ui) fn rarity(value: i32, special: bool) -> u32 {
         5 => 0xff6666ff,
         _ => WHITE,
     }
+}
+
+/// 详情标题和物品目录共用 483960 / 483AF0 的品级色及装扮、宠物部位判断。
+pub(crate) fn name_color(fields: &ItemFields, slot: Option<u8>) -> u32 {
+    rarity(
+        fields.number("[rarity]").unwrap_or_default(),
+        matches!(slot, Some(0..=8 | 19)),
+    )
 }
 
 /// 语言表中副名等可选条目允许不存在，未挂载整张表则报错。
@@ -116,12 +125,7 @@ fn weight_and_price(
         page.add(&format!("{}kg", decimal(grams as f32 * 0.001, 3)), WHITE, 0);
     }
     if !matches!(slot, Some(0..=8 | 19)) {
-        if a.price_table.get().is_none() {
-            let _ = a
-                .price_table
-                .set(dnf_pvf::equipment::PriceTable::load(&a.pvf)?);
-        }
-        let table = a.price_table.get().context("missing PriceTable")?;
+        let table = a.price_table()?;
         if let Some(value) = dnf_game::item::sale_price(table, f, item.durability) {
             let digits = crate::game_ui::item_inventory::currency_number(value);
             page.add(&format!("{digits}{}", a.strings.getStr(0x1a8)?), WHITE, 2);
@@ -307,7 +311,7 @@ fn requirements(
             jobs.iter()
                 .any(|j| j == "[all]" || JOBS.get(viewer.job as usize) == Some(&j.as_str()))
         },
-        |equ| equ.check_job(viewer.job).is_ok(),
+        |equ| equ.allows_job(viewer.job),
     );
     let mut names = Vec::new();
     for j in jobs {
@@ -327,14 +331,11 @@ fn requirements(
         && let Some(id) = equ.required_skill()
         && let Some(job) = allowed
             .then_some(viewer.job)
-            .or_else(|| (0..JOBS.len() as u8).find(|&job| equ.check_job(job).is_ok()))
+            .or_else(|| (0..JOBS.len() as u8).find(|&job| equ.allows_job(job)))
         && let Some(name) = skill_name(a, job, id)?
     {
         let satisfied = allowed
-            && viewer
-                .positive_skills
-                .as_ref()
-                .is_none_or(|ids| ids.contains(&id));
+            && (viewer.skill_levels.is_none() || viewer.skill_level(id).is_some_and(|n| n > 0));
         page.wrap(
             font,
             &s.getStr(0x41d)?.replace("%s", &name),
@@ -346,7 +347,7 @@ fn requirements(
 
 /// 9CC1FF 调用 9C9E50，基础属性后空一行显示异界气息说明或当前实例的异次元属性。
 fn amplification(
-    a: &Assets,
+    a: &mut Assets,
     font: &mut Font,
     page: &mut InfoPage,
     fields: &ItemFields,
@@ -358,16 +359,13 @@ fn amplification(
         page.rows += 1;
         page.wrap(font, a.strings.getStr(0x5339)?, 0xff0000ff)?;
     } else if (1..=4).contains(&option) {
-        if a.amplification.get().is_none() {
-            let _ = a
-                .amplification
-                .set(dnf_game::character::equipment::Amplification::load(&a.pvf)?);
-        }
-        let rules = a
-            .amplification
-            .get()
-            .context("missing amplification rules")?;
-        let (_, value) = rules.bonus(fields, slot, item.attribute, option, item.enhance_value)?;
+        let (_, value) = a.equipment_rules()?.amplification.bonus(
+            fields,
+            slot,
+            item.attribute,
+            option,
+            item.enhance_value,
+        )?;
         let name = a.strings.getStr(0x5339 + i32::from(option))?;
         // 9C9F7B 使用 EB4CFC 的宽字符串格式。
         page.rows += 1;
@@ -483,14 +481,8 @@ pub(super) fn populate(
     let equ = catalog.0.get(&item.id);
     let slot = equ.map(|e| e.slot);
     let quality = if let Some(slot) = slot {
-        if a.item_variation.get().is_none() {
-            let _ = a
-                .item_variation
-                .set(dnf_game::item::StatRandomVariation::load(&a.pvf)?);
-        }
-        a.item_variation
-            .get()
-            .context("missing item variation")?
+        a.equipment_rules()?
+            .variation
             .apply(&mut f, item.id, slot, item.additional)?
     } else {
         None
@@ -502,10 +494,7 @@ pub(super) fn populate(
         name = format!("+{upgrade} {name}");
     }
     let mut page = InfoPage::default();
-    let color = rarity(
-        f.number("[rarity]").unwrap_or_default(),
-        matches!(slot, Some(0..=8 | 19)),
-    );
+    let color = name_color(&f, slot);
     header(&mut page, font, &name, &text(a, &f, "[name2]")?, color)?;
     weight_and_price(a, &mut page, &f, item, slot)?;
     if let Some(slot) = slot {
@@ -521,7 +510,7 @@ pub(super) fn populate(
         &f,
         viewer,
         BLUE,
-        attributes::Section::Base,
+        attributes::Section::Base(slot),
     )?;
     if let Some(slot @ 9..=18) = slot {
         amplification(a, font, &mut page, &f, item, slot)?;

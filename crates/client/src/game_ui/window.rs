@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 pub enum WindowKind {
     Resident(u8),
     Popup(u16),
+    /// 项目自助领取窗独立管理，不占用原客户端弹窗编号。
+    ItemClaim,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WindowHandle {
@@ -165,7 +167,7 @@ pub fn frame(
     )?;
     let close = match window.kind {
         WindowKind::Resident(_) => [x + width - 12, y - 5],
-        WindowKind::Popup(_) => [x + width - 10, y - 6],
+        WindowKind::Popup(_) | WindowKind::ItemClaim => [x + width - 10, y - 6],
     };
     scene.add_control(
         Control::new(
@@ -213,7 +215,7 @@ impl WindowKind {
             Self::Resident(_) => WindowLayer::Resident,
             Self::Popup(0..=16) => WindowLayer::Popup0,
             Self::Popup(17..=27) => WindowLayer::Popup1,
-            Self::Popup(_) => WindowLayer::Popup2,
+            Self::Popup(_) | Self::ItemClaim => WindowLayer::Popup2,
         }
     }
     /// 9512A6 排除三种说明弹窗的自动焦点；显示说明不能取消正在编辑的业务窗口焦点。
@@ -253,6 +255,7 @@ impl CNRDInterfaceManager {
     /// 按 951100 的同类容量复用池；常驻窗口按原构造参数占据两个互斥侧槽。
     pub fn open(&mut self, kind: WindowKind, position: [i32; 2]) -> Result<WindowHandle> {
         let capacity = match kind {
+            WindowKind::ItemClaim => 1,
             WindowKind::Resident(id) => {
                 let side = RESIDENT_SIDES
                     .get(id as usize)
@@ -338,7 +341,7 @@ impl CNRDInterfaceManager {
     pub fn close(&mut self, handle: WindowHandle) -> Result<()> {
         match self.window(handle)?.kind {
             WindowKind::Resident(_) => self.close_now(handle),
-            WindowKind::Popup(_) => {
+            WindowKind::Popup(_) | WindowKind::ItemClaim => {
                 if !self.pending_close.contains(&handle) {
                     self.pending_close.push(handle);
                 }
@@ -424,7 +427,7 @@ impl CNRDInterfaceManager {
     pub fn dispatch_escape(&self, mut handler: impl FnMut(&IRDWindow) -> bool) -> bool {
         self.visible()
             .rev()
-            .filter(|window| matches!(window.kind, WindowKind::Popup(_)))
+            .filter(|window| matches!(window.kind, WindowKind::Popup(_) | WindowKind::ItemClaim))
             .any(&mut handler)
     }
     /// 当前绘制顺序的末端仅用于查询，不作为 Esc 的统一关闭策略。

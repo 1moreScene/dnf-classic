@@ -66,13 +66,23 @@ impl CNRDMap {
 
     /// 4A61A0 在方向为 -1 且步长为三时共用轮廓顺序，通行条件取决于实际对象。
     pub fn find_position(
-        [x, y]: [i32; 2],
+        point: [i32; 2],
         limit: i32,
         valid: impl Fn(i32, i32) -> bool,
     ) -> Option<[i32; 2]> {
+        Self::find_position_step(point, limit, 3, valid)
+    }
+
+    /// 4A61A0 的方向 -1 分支，初始选点与落地后解困传入不同步长。
+    fn find_position_step(
+        [x, y]: [i32; 2],
+        limit: i32,
+        step: i32,
+        valid: impl Fn(i32, i32) -> bool,
+    ) -> Option<[i32; 2]> {
         if !valid(x, y) {
-            for radius in (3..=limit).step_by(3) {
-                for offset in (0..=radius).step_by(3) {
+            for radius in (step..=limit).step_by(step as usize) {
+                for offset in (0..=radius).step_by(step as usize) {
                     let candidates = [
                         [x + radius, y + offset],
                         [x + radius, y - offset],
@@ -91,6 +101,25 @@ impl CNRDMap {
             return None;
         }
         Some([x, y])
+    }
+
+    /// 4A1D80 写入 1×1 足迹和地图边界标志，4AC159 初始队伍为 200。
+    /// 511230 的选点失败保留原坐标，4A2164 落地后由物品时钟再次检查。
+    pub fn drop_position(&self, point: [i32; 2], landed: bool) -> Option<[i32; 2]> {
+        let (limit, step) = if landed { (300, 5) } else { (320, 3) };
+        Self::find_position_step(point, limit, step, |x, y| {
+            self.can_place_character(
+                &CollisionFootprint {
+                    position: [x, y, 0],
+                    width: 1,
+                    depth: 1,
+                    team: 200,
+                    bounded_by_map: true,
+                },
+                0,
+                &[],
+            )
+        })
     }
 
     /// 4A6770 调用 4A646A 的方向零分支。优先在同一行寻找落点，再逐行向两侧扩展。
@@ -225,4 +254,26 @@ impl CNRDMap {
         }
         true
     }
+}
+
+/// 普通格、悬空格、队伍限制格、扩展行及搜索失败都通过实际地图判定。
+#[test]
+fn breakable_drop_position() {
+    let mut map = CNRDMap {
+        tiles: vec![vec![[0; 14]; 10]],
+        extended_tiles: vec![vec![[0; 14]; 10]],
+        virtual_movable_area: vec![],
+        passive_objects: vec![],
+    };
+    assert_eq!(map.drop_position([32, 60], false), Some([32, 60]));
+    for kind in 1..=4 {
+        map.tiles[0][5][2] = kind;
+        assert_eq!(map.drop_position([32, 60], false), Some([29, 60]));
+        assert_eq!(map.drop_position([32, 60], true), Some([27, 60]));
+    }
+    map.extended_tiles[0][0][2] = 2;
+    assert_eq!(map.drop_position([32, 120], true), Some([27, 120]));
+    assert_eq!(map.drop_position([-321, 60], false), None);
+    assert_eq!(map.drop_position([-301, 60], true), None);
+    assert_eq!(map.drop_position([-300, 60], true), Some([0, 60]));
 }

@@ -11,7 +11,17 @@ use dnf_pvf::ui::{
     Parameters, TextStyle,
     parameters::{Button, ListBox, NumberSet, Scroll},
 };
+pub(crate) mod package_item_list;
 const COMMON: &str = "interface/windowcommon.img";
+
+/// 普通按钮的布局和四态绘制按同一份 UTF-16 长度规则选择底图。
+pub(crate) fn basic_button_frame(text: &str) -> i32 {
+    match text.encode_utf16().count() {
+        9..=12 => 90,
+        13..=16 => 66,
+        _ => 12,
+    }
+}
 
 impl Scene {
     /// 使用同一矩形规则登记按钮、列表行和拖动区域。
@@ -304,6 +314,9 @@ impl Scene {
         config: &ListBox,
         position: [i32; 2],
     ) -> Result<()> {
+        if self.states[index].list_layout.is_some() {
+            return self.draw_package_item_list(assets, font, canvas, index, config, position);
+        }
         let state = &self.states[index];
         let count = state.items.len();
         let rows = self.visible_rows(index);
@@ -565,7 +578,15 @@ impl Scene {
         let mut drawn = 0;
         let item_hover = self.hovered_item();
         // 即使覆盖层后没有其他控件，也提交第二次绘制。
+        let mut next_hit = 0;
         for index in 0..=self.states.len() {
+            // 在后续控件和前景遮罩之前提交同一位置登记的命中批次。
+            while let Some(batch) = self.hit_draws.get(next_hit)
+                && batch.before == index
+            {
+                drawn += batch.render(canvas);
+                next_hit += 1;
+            }
             if let Some([back, front]) = self.blind {
                 if index == self.foreground.start {
                     back.draw(canvas);
@@ -656,14 +677,19 @@ impl Scene {
                     }
                     let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);
                     let sprite = assets.sprite(&image_ref.path, image_ref.frame)?;
-                    if self.tiled_images.contains(&index) {
+                    if let Some(&style)=self.sprite_styles.get(&index) {
+                        canvas.sprite_styled(&sprite,[x,y],style);
+                    } else if self.tiled_images.contains(&index) {
                         let [w, h] = self.states[index].size.expect("tile size");
                         canvas.tile(&sprite, [x, y, w, h]);
                     } else {
-                        canvas.sprite_styled(
+                        let ([ax,ay],scale)=self.states[index].image_transform.unwrap_or(([0;2],[1.;2]));
+                        canvas.sprite_anchored(
                             &sprite,
-                            [x, y],
+                            [x+ax, y+ay],
+                            [-ax,-ay],
                             SpriteStyle {
+                                scale,
                                 effect: image.effect,
                                 alpha_ref: self.states[index].alpha_ref,
                                 rgba: {
@@ -708,14 +734,7 @@ impl Scene {
                         .or_else(|| assets.strings.get(&string_id))
                         .context("basic button string missing")?
                         .clone();
-                    let len = text.encode_utf16().count();
-                    let first = if (9..13).contains(&len) {
-                        90
-                    } else if (13..17).contains(&len) {
-                        66
-                    } else {
-                        12
-                    };
+                    let first = basic_button_frame(&text);
                     let rect = self.draw_button(
                         assets,
                         canvas,
@@ -815,6 +834,9 @@ impl Scene {
                         frame.effect_rgb = Some([r, g, b]);
                         frame.rgba = [255, 255, 255, a];
                     }
+                    if let Some(rgb)=self.states[index].animation_rgb {
+                        frame.rgba[..3].copy_from_slice(&rgb);
+                    }
                     if let Some(alpha) = self.states[index].animation_alpha {
                         frame.rgba[3] = alpha;
                     }
@@ -833,20 +855,25 @@ impl Scene {
                         } else {
                             None
                         };
-                        canvas.sprite_anchored(
-                            &sprite,
-                            [x, y],
-                            frame.position,
-                            SpriteStyle {
-                                rgba: frame.rgba,
-                                scale: frame.scale,
-                                rotation: frame.rotation,
-                                flip: frame.flip,
-                                effect: frame.effect,
-                                effect_rgb: frame.effect_rgb,
-                                alpha_ref: self.states[index].alpha_ref,
-                            },
-                        );
+                        let mut style = SpriteStyle {
+                            rgba: frame.rgba,
+                            scale: frame.scale,
+                            rotation: frame.rotation,
+                            flip: frame.flip,
+                            effect: frame.effect,
+                            effect_rgb: frame.effect_rgb,
+                            alpha_ref: self.states[index].alpha_ref,
+                        };
+                        canvas.sprite_anchored(&sprite, [x, y], frame.position, style);
+                        // AD95AE → AD95E5 共用同一帧位置、翻转及裁剪，第二次绘制单独使用对象透明度。
+                        if let Some((mode, [r, g, b, a])) = self.states[index].animation_overlay {
+                            style.effect = mode;
+                            style.effect_rgb = Some([r, g, b]);
+                            let alpha =
+                                (u32::from(a) * u32::from(self.states[index].alpha) + 127) / 255;
+                            style.rgba = [255, 255, 255, alpha as u8];
+                            canvas.sprite_anchored(&sprite, [x, y], frame.position, style);
+                        }
                         if frame.clip.is_some() {
                             canvas.clip(old);
                         }
@@ -1004,6 +1031,9 @@ impl Scene {
                         )?;
                     }
                 }
+            }
+            if let Some(trail) = self.spectra.get(&index) {
+                trail.draw(self, assets, canvas)?;
             }
             self.draw_item_decorations(index, assets, canvas)?;
             self.item_slot_hits(index);

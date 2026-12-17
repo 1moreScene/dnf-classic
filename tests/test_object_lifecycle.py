@@ -467,7 +467,10 @@ class ObjectLifecycle(unittest.TestCase):
         struct.pack_into('<2i', template, 95, 100, 100)
         self.assertEqual(bytes(marker), head + template + bytes(3))
         self.assertEqual(bytes(flight)[-7:], struct.pack('<HBf', 0, 1, 1.))
-        self.assertEqual(position, [-310, 30, 360])
+        # 直接执行 93D260 的单精度比例与截断，避免把世界坐标当成连续浮点数。
+        from reference_particle import OriginalParticle
+        struct.pack_into('<3i', template, 0, -360, 30, 400)
+        self.assertEqual(tuple(position), OriginalParticle().motion(template, 100)[:3])
         self.assertGreater(data['act'], 0)
         self.assertEqual((data['child'], data['position']), (48045, [140, 30, 400]))
         self.assertEqual(bytes(data['end']), struct.pack('<2H', 0xf000, 1))

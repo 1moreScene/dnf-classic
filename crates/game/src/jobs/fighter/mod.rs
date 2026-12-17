@@ -28,6 +28,8 @@ pub(super) const TABLE: ActionTable = ActionTable {
         jump_attack: "R_FT_KICK_JUMP",
         dash_attack: "R_FT_PAM_BREAST",
         damage: "R_FT_DMG",
+        no_mana: "FT_NOMANA",
+        cool_time: "FT_NOMANA",
     },
     release: [600, -10000],
     forward: [1200, -10000],

@@ -86,18 +86,17 @@ pub struct SkillDeclaration {
 pub struct SkillDocument {
     pub declarations: Vec<SkillDeclaration>,
     pub sections: Vec<String>,
+    /// 能保留原参数和后续标签的源文件差异，区别于无法继续读取的错误。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
-/// 读取以对应结束标签收束的整数列表，不跳过未知或多余内容。
-fn integer_list(r: &mut Reader, tag: &str) -> Result<Vec<i32>> {
+/// 读取连续整数，保留下一标签供调用者判定列表或模式边界。
+fn integers_until_tag(r: &mut Reader) -> Result<Vec<i32>> {
     let mut values = Vec::new();
     while r.peek().is_some_and(|v| v.kind != TokenKind::Tag) {
         values.push(r.integer()?);
     }
-    ensure!(
-        r.tag()? == format!("[/{}", &tag[1..]),
-        "missing closing tag for {tag}"
-    );
     Ok(values)
 }
 impl SkillDocument {
@@ -120,10 +119,22 @@ impl SkillDocument {
         let mut r = Reader::new(raw)?;
         let mut declarations = Vec::new();
         let mut sections = Vec::new();
-        let mut mode = None;
+        let mut warnings = Vec::new();
+        let mut mode: Option<String> = None;
         while r.more() {
             let line = r.peek().expect("more checked").line;
-            let tag = r.tag()?;
+            // 403FD0 / 4048D0 按原拼写比较，内部沿用小写名称。
+            let original = r.exact_tag()?;
+            let tag = original.to_ascii_lowercase();
+            let expected = match tag.as_str() {
+                "[consume mp]" => "[consume MP]",
+                "[maintain mp]" => "[maintain MP]",
+                _ => tag.as_str(),
+            };
+            ensure!(
+                original == expected,
+                "line {line}: invalid SKL spelling {original}"
+            );
             if MODE_TAGS.contains(&tag.as_str()) {
                 ensure!(mode.is_none(), "line {line}: nested SKL mode section");
                 mode = Some(tag.clone());
@@ -158,15 +169,25 @@ impl SkillDocument {
                 | "[linked blast add point]"
                 | "[linked blast dec point]" => SkillValue::Integers(vec![r.integer()?]),
                 "[steel learning skill]" => SkillValue::Integers(r.integers::<4>()?.to_vec()),
-                "[growtype fitness]" | "[growtype maximum level]" => {
-                    SkillValue::Integers(r.integers::<5>()?.to_vec())
+                "[growtype fitness]" | "[growtype maximum level]" | "[start cool time]" => {
+                    // 旧样例分别只有四项和一项。仅保留原声明，安装时仍要求当前版本的完整宽度。
+                    let width = if tag == "[start cool time]" { 2 } else { 5 };
+                    let values = integers_until_tag(&mut r)?;
+                    if values.len() + 1 == width {
+                        warnings.push(format!(
+                            "line {line}: {tag} has {} values, expected {width}",
+                            values.len()
+                        ));
+                    } else {
+                        ensure!(values.len() == width, "line {line}: invalid {tag} width");
+                    }
+                    SkillValue::Integers(values)
                 }
                 "[second growtype fitness]" | "[second growtype maximum level]" => {
                     SkillValue::Integers(r.integers::<10>()?.to_vec())
                 }
                 "[casting time]"
                 | "[cool time]"
-                | "[start cool time]"
                 | "[shake screen]"
                 | "[skill command advantage]" => SkillValue::Integers(r.integers::<2>()?.to_vec()),
                 "[consume mp]" | "[maintain mp]" => {
@@ -182,7 +203,11 @@ impl SkillDocument {
                 | "[purchase gold]"
                 | "[pre required skill]"
                 | "[consume item]" => {
-                    let values = integer_list(&mut r, &tag)?;
+                    let values = integers_until_tag(&mut r)?;
+                    ensure!(
+                        r.exact_tag()? == format!("[/{}", &tag[1..]),
+                        "line {line}: missing closing tag for {tag}"
+                    );
                     let width = match tag.as_str() {
                         "[pre required skill]" => 2,
                         "[consume item]" => 3,
@@ -203,7 +228,22 @@ impl SkillDocument {
                 "[level info]" => {
                     let width =
                         usize::try_from(r.integer()?).context("negative SKL level row width")?;
-                    let values = integer_list(&mut r, &tag)?;
+                    let values = integers_until_tag(&mut r)?;
+                    // 91E81B / 91E87B 遇到非数值时结束。完整行后若已经到本模式末尾，
+                    // 交回外层关闭该模式，避免吞掉下一段；其余错配仍报错。
+                    if mode.as_ref().is_some_and(|open| {
+                        r.peek()
+                            .is_some_and(|t| t.value == format!("[/{}", &open[1..]))
+                    }) {
+                        warnings.push(format!(
+                            "line {line}: missing closing tag for {tag} before mode end"
+                        ));
+                    } else {
+                        ensure!(
+                            r.exact_tag()? == "[/level info]",
+                            "line {line}: missing closing tag for {tag}"
+                        );
+                    }
                     ensure!(
                         if width == 0 {
                             values.is_empty()
@@ -233,7 +273,7 @@ impl SkillDocument {
                         });
                     }
                     ensure!(
-                        r.tag()? == format!("[/{}", &tag[1..]),
+                        r.exact_tag()? == format!("[/{}", &tag[1..]),
                         "missing SKL property closing tag"
                     );
                     SkillValue::Property(SkillProperty {
@@ -248,7 +288,7 @@ impl SkillDocument {
                         texts.push(r.text()?);
                     }
                     ensure!(
-                        r.tag()? == "[/skill preloading image]",
+                        r.exact_tag()? == "[/skill preloading image]",
                         "missing SKL image closing tag"
                     );
                     SkillValue::Texts(texts)
@@ -259,7 +299,10 @@ impl SkillDocument {
                         command.push(token.value.clone());
                         r.at += 1;
                     }
-                    ensure!(r.tag()? == "[/command]", "missing SKL command closing tag");
+                    ensure!(
+                        r.exact_tag()? == "[/command]",
+                        "missing SKL command closing tag"
+                    );
                     SkillValue::Command(command)
                 }
                 _ => bail!("line {line}: unsupported SKL tag {tag}"),
@@ -279,6 +322,7 @@ impl SkillDocument {
         Ok(Self {
             declarations,
             sections,
+            warnings,
         })
     }
     /// 按原 0x91D200 的输入顺序筛选公共、地下城回退和当前模式声明；空模式不会清掉回退数据。

@@ -7,6 +7,8 @@ pub type Identity = [u16; 2];
 pub enum Key {
     Character(Identity),
     Summon(u32),
+    /// 地下城战斗表中的双标识与场景召唤序号分属不同空间。
+    Monster(Identity),
     Passive(Option<Identity>, u32),
 }
 
@@ -137,25 +139,44 @@ impl Subject<'_> {
         None
     }
 
+    /// 4AB0CB、4FB700 与 AFF621 共用活动对象、保留队伍和混乱检查，保留场景次序。
+    pub(crate) fn enemies(&self) -> impl Iterator<Item = &Candidate> {
+        let controller = self.active_owner();
+        self.objects.iter().filter(move |o| {
+            if !o.alive || matches!(o.kind, Kind::Passive(_)) || matches!(o.team, Some(200..=204)) {
+                return false;
+            }
+            let (Some(attacker_team), Some(target_team)) = (self.me.team, o.team) else {
+                return controller
+                    .is_some_and(|owner| owner.confused && owner.key != o.key && !o.character());
+            };
+            crate::combat::relation::EnemyRelationContext {
+                target_present: true,
+                attribute_source_present: controller.is_some(),
+                attribute_source_is_target: controller.is_some_and(|owner| owner.key == o.key),
+                attribute_source_confused: controller.is_some_and(|owner| owner.confused),
+                target_flags: if o.character() { 0x111 } else { 0 },
+                mode: 0,
+                attacker_character_present: controller.is_some_and(Candidate::character),
+                target_character_present: o.character(),
+                mode6_relation_flag: false,
+                attacker_team,
+                target_team,
+            }
+            .is_enemy(|_| {})
+        })
+    }
     /// AFF621 只检查来源，不改变 WHICH 的候选集合。4FC970 比较平面两轴，不检查高度。
     fn nearby_enemy(&self, limits: [i32; 2]) -> bool {
         // 两个操作数均已解析。AFF626 读取第二项后未使用，AFF65E 和 AFF66A 均传下标零。
         let [extent, _] = limits;
-        let controller = self.active_owner();
-        self.objects.iter().any(|o| {
-            if !o.alive || matches!(o.kind, Kind::Passive(_)) || matches!(o.team, Some(200..=204)) {
-                return false;
-            }
-            // 4FB734 的状态 15 排除主人本身与具有角色掩码 111 的对象。
-            let confused = controller
-                .is_some_and(|owner| owner.confused && owner.key != o.key && !o.character());
-            (confused || self.me.same_team(o) == Some(false))
-                && (0..2).all(|i| {
-                    self.me.position[i]
-                        .wrapping_sub(o.position[i])
-                        .wrapping_abs()
-                        <= extent
-                })
+        self.enemies().any(|o| {
+            (0..2).all(|i| {
+                self.me.position[i]
+                    .wrapping_sub(o.position[i])
+                    .wrapping_abs()
+                    <= extent
+            })
         })
     }
 

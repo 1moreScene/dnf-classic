@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 mod combat;
 pub use combat::*;
+pub const GIVEUP_GAME: u16 = 45;
 pub const SELECT_DUNGEON: u16 = 16;
 pub const DUNGEON_INFO: u16 = 28;
 pub const START_MAP: u16 = 29;
@@ -13,6 +14,27 @@ pub const MOVE_MAP: u16 = 48;
 pub const FINISH_LOADING_NOTIFICATION: u16 = 30;
 
 impl crate::Client {
+    /// 9546AF 发送无正文 GIVEUP_GAME。本人区域、街道名单及状态零共同确认回城。
+    pub fn giveup_game(&mut self) -> Result<crate::town::AreaState> {
+        use crate::town;
+        let actor = self
+            .player_data
+            .actor_id
+            .ok_or_else(|| anyhow::anyhow!("no selected actor"))?;
+        self.send(GIVEUP_GAME, &[])?;
+        let own = self.wait_matching(0, town::USER_AREA, |frame| {
+            Ok(town::AreaState::parse(&frame.body)?.actor_id == actor)
+        })?;
+        let state = town::AreaState::parse(&own.body)?;
+        town::area_users(&self.wait(0, town::AREA_USERS)?.body, &state)?;
+        self.wait_matching(0, town::USER_STATE, |frame| {
+            Ok(town::user_states(&frame.body)?.contains(&(actor, 0)))
+        })?;
+        self.masters = Default::default();
+        self.player_data.details.retain(|d| d.actor_id == actor);
+        Ok(state)
+    }
+
     /// 选图允许服务端直接发送通知 28。命令拒绝立即返回，其他异步通知保持原顺序交回调用者。
     pub fn select_dungeon(&mut self, request: &SelectDungeon) -> Result<Option<Frame>> {
         self.send(SELECT_DUNGEON, &request.body())?;
@@ -230,6 +252,35 @@ pub struct MapCreateInfo {
     pub items: Vec<MapItem>,
     /// 42A88F 在物品列表后读取，写入 108C72A。
     pub hell_enabled: u8,
+}
+
+impl MapMonster {
+    /// 494F50…494F5B 在通知 29 中按类型区分两张独立的地图放置表。
+    pub fn is_apc(&self)->bool { (5..=8).contains(&self.monster_type) }
+
+    /// 参考服 MonsterRole 将 APC 的四种类型映射到同一份经验与奖励倍率表。
+    pub fn role(&self)->u8 {
+        if self.is_apc(){self.monster_type-5}else{self.monster_type}
+    }
+}
+
+impl MapItem {
+    /// 通知 29 的预分配项与怪物掉落实例共用地面身份，1199 的金额已在建房时确定。
+    pub fn ground(&self) -> GroundItem {
+        GroundItem {
+            uid: self.item_unique_id,
+            index: if self.item_index == 1199 {
+                0
+            } else {
+                self.item_index
+            },
+            additional: self.data,
+            durability: self.durability,
+            enhance: self.amplify_type,
+            value: self.amplify_value,
+            owner: u16::MAX,
+        }
+    }
 }
 
 impl MapCreateInfo {

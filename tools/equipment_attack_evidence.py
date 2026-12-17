@@ -82,7 +82,7 @@ def build(output):
     archive = Archive.open(pvf)
     report['pvf_sha256'] = hashlib.sha256(pvf.read_bytes()).hexdigest()
     report['equipment'] = equipment_elements(archive)
-    report['scope'] = 'EQU 根/套装公共能力中的元素与 stuck，到本体 ATK 安装和既有命中、伤害、HP 控制端消费者；未实现条件赋予元素、附魔编号查表或被动对象继承。'
+    report['scope'] = 'EQU 根/套装公共能力中的元素与 stuck，到本体 ATK 安装和既有命中、伤害、HP 控制端消费者。条件赋予元素见 equipment-effects-exe.json。'
     report['chain'] = {
         'parser': '8D622A -> ability +200; 899A30 returns fire/water/dark/light = 0/1/2/3, all other strings = 4',
         'install': '4DECC0 fills CHR defaults before 4BEBD0 -> 4FD250; then 23 equipment slots -> virtual +B8 = 46B550',
@@ -101,7 +101,7 @@ def build(output):
         'docs/resources/item-drag.md',
     ]
     report['pending'] = [
-        '条件 [elemental weapon]、属性异常、附魔编号绑定及被动对象属性继承仍未完成。',
+        '属性异常、附魔编号绑定及被动对象属性继承仍未完成。'
         '动态夹具运行原 ATK 枚举、完整 463730 和元素树；原完整客户端和远端对等网络会话未在本测试中启动。',
         'Citris60-Server 是用户提供的第三方参照，不能据其推断官方服务器内部策略。',
     ]

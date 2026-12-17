@@ -23648,8 +23648,130 @@
       "va": "0xd208b4",
       "value": "Item/AttachIcon.img",
       "sha256": "3d372e16a7dd76bb3b8569402874466de8d8f02af2701a4583ef05c12148b2d2"
+    },
+    {
+      "va": "0xe95338",
+      "value": "[cool time]",
+      "sha256": "f47e34da83b919dfb77af42cd0804c1e9a7599eb2c77fee7762d355c649a461a"
     }
   ],
+  "quick_items": {
+    "default_keys": {
+      "start": "0x44f593",
+      "end": "0x44f5e7",
+      "sha256": "9197f07545c74b8446541548803e1325582096a42ab3c7fac632de710917312d"
+    },
+    "bind_keys": {
+      "start": "0x449cc4",
+      "end": "0x449d55",
+      "sha256": "c1c09ed34563beb39eb19de60c7e0cc1612e5328cfac4f4ac274d19b42f08e16"
+    },
+    "hud_item_rects": {
+      "start": "0xa4beea",
+      "end": "0xa4bf59",
+      "sha256": "b50d01a74ce49ae6509b781ffb890c629096801eb59d1dc0fdff323c2ae32fd1"
+    },
+    "hud_key_draw": {
+      "start": "0xa42f90",
+      "end": "0xa430c4",
+      "sha256": "8b10d70e5c05ddd0a5acb9ee92c747a6866757070f8b4c448654ac866256032e"
+    },
+    "hud_key_draw_call": {
+      "start": "0xa54067",
+      "end": "0xa5406c",
+      "sha256": "c91a188ab9d9cd3be2a4702beda6399059433264865aed2c8e8da55601d80a59"
+    },
+    "hud_keys": {
+      "start": "0xa50fff",
+      "end": "0xa510b8",
+      "sha256": "94a0117b7ffa2a7cb1204cc744b101fde1aacd8cf9fbfe4ade0189c9560fc551"
+    },
+    "actor_keys": {
+      "start": "0x4d11e5",
+      "end": "0x4d122e",
+      "sha256": "3ab16ff6c59b771dcce8ffd6e50463e8f88825de7e530fb716c288135e975a7e"
+    },
+    "use_item": {
+      "start": "0x48a720",
+      "end": "0x48a78a",
+      "sha256": "aec430af1f8b1badf4e1454ba0fc80e8bf2bcb90b85ac1f283efaab6b4eab68f"
+    },
+    "hud_worn": {
+      "start": "0xa4608b",
+      "end": "0xa4615c",
+      "sha256": "bade7caffe5dec482a6af06cd59f0a5e246d017ec9495845b64f6fb9ea7c6dc2"
+    },
+    "hud_drop": {
+      "start": "0xa4620b",
+      "end": "0xa46478",
+      "sha256": "bb161d779b62e4ceb69a82c0342e7e9b18e077c97927d9d38f7b9b445af08039"
+    },
+    "two_swaps": {
+      "start": "0x4887c0",
+      "end": "0x488818",
+      "sha256": "282882f9e3d092ea0a613a4dc672eca7ab057ee71e17a04a2836181b7b85c0ea"
+    },
+    "wear_update": {
+      "start": "0x4879ac",
+      "end": "0x487b74",
+      "sha256": "4c7189163329fbebbdeeebf34da7a2222d842f1d12e3ab7ab82fddef4e03f3b1"
+    },
+    "cool_time_default": {
+      "start": "0x8cac89",
+      "end": "0x8caca5",
+      "sha256": "25e70fb5c9358541e9c0cd0cc171577c876fbae17dd93ae239c9feaf80ed7384"
+    },
+    "cool_time_parser": {
+      "start": "0x8dbab6",
+      "end": "0x8dbad9",
+      "sha256": "b6d72c0d8094c07ffc621c3db15290b215953cdd40b44ac4d15f341778a29ba9"
+    },
+    "cool_time_instance": {
+      "start": "0x469e8c",
+      "end": "0x469ecd",
+      "sha256": "04fdf44c8281505542bb8cf4d1f242d3fbf57629638035fd3a197286490929af"
+    },
+    "equipment_vtable": {
+      "start": "0xd29dfc",
+      "end": "0xd29efc",
+      "sha256": "a9238eb22d48547c5c33e831103249be44ac283c7524ddc0de6e3fd3d40ff9f5"
+    },
+    "cool_time_start": {
+      "start": "0x483f30",
+      "end": "0x483f6c",
+      "sha256": "38981b4857b4cabc514bd60eb6ce5029c01969d10c55866d379654058b7056a7"
+    },
+    "cool_time_slot": {
+      "start": "0x4f7ab0",
+      "end": "0x4f7bbc",
+      "sha256": "abf266b4f20a4d7f0a12a45646271e1ca3432bdb5d6f371aef2578872d436223"
+    },
+    "cool_time_remaining": {
+      "start": "0x48bec0",
+      "end": "0x48befb",
+      "sha256": "ec68890b8bb51b0f903c1b95fdfcf04bbfd7b3f55a5d8da799c482bb0a0cd8ef"
+    },
+    "cool_time_reset": {
+      "start": "0x484de1",
+      "end": "0x484e49",
+      "sha256": "1f81edcef278c5b208268e01d8147f7ec7724394ed44162417b911c397307435"
+    },
+    "local_reset": {
+      "start": "0x4ec797",
+      "end": "0x4ec7ce",
+      "sha256": "675361b20220c479c859f7722e742fa12dd670ac8287e9fc30b2c349911dfcf1"
+    },
+    "swordman_cool_time": {
+      "start": "0x77d3c0",
+      "end": "0x77d442",
+      "sha256": "ba95f5e50bb19ee872ba10fb3f61002597e91efe36c3a6eccde538fff0806e3a"
+    },
+    "default_cool_time": {
+      "start": "0x5f0cd0",
+      "end": "0x5f0cd3",
+      "sha256": "1d10894625976bca9d8906f3ecf1e766b94e9219ec3bf1c30e02feea5e18e45a"
+    }
+  },
   "existing_evidence": [
     "docs/resources/item-drag.md",
     "docs/resources/inventory-grant.md",

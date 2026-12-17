@@ -264,10 +264,10 @@ impl PartyRegistry {
         self.named(name)?.out.request_experience(request)
     }
 
-    /// 快捷栏交换不改变队伍名册，仅刷新本人的下一次进图校验值。
+    /// 扣料、扣耐久与技能换位均更新本人的完整快照。击杀结算从这里复制，不能恢复旧背包。
     pub fn slots_changed(&mut self, actor: u16, data: &wire::player::PlayerData) {
         if let Some(member) = self.online.get_mut(&actor) {
-            member.data.skill_info.clone_from(&data.skill_info);
+            member.data.clone_from(data);
             member.expected = LoadingValues::from_player(data).ok();
         }
     }
@@ -514,6 +514,9 @@ impl PartyRegistry {
             return 18;
         }
         let from = &self.online[&actor];
+        let Some(fatigue) = from.data.fatigue.as_ref() else {
+            return 19;
+        };
         let out = &self.online[&recipient].out;
         out.queue(&from.identity);
         out.queue(&notification(
@@ -521,7 +524,7 @@ impl PartyRegistry {
             Invitation {
                 source: actor,
                 coins,
-                fatigue: crate::FATIGUE,
+                fatigue: fatigue.maximum - fatigue.used,
                 stamina: from.stamina.into(),
             }
             .body(),
@@ -737,6 +740,16 @@ impl PartyRegistry {
         if !matches!(self.runs.get(&party.id), Some(Run::Selecting(_))) {
             return Ok(());
         }
+        self.restore_area(party,town,false)
+    }
+
+    /// 选图取消与 EPLP 全队返回都保留原席位，在同一把频道锁内恢复每个人的门点。
+    pub(super) fn restore_area(
+        &mut self,
+        party: Party,
+        town: &mut TownPresence,
+        finished: bool,
+    ) -> Result<()> {
         self.runs.remove(&party.id);
         let restored = Self::activity(party, 0);
         self.broadcast_channel(self.online[&party.host()].channel, &restored);
@@ -753,6 +766,9 @@ impl PartyRegistry {
             )?;
             for f in frames {
                 m.out.queue(&f);
+            }
+            if finished {
+                m.out.queue(&crate::town_presence::user_state(a));
             }
         }
         Ok(())
@@ -856,9 +872,33 @@ impl PartyRegistry {
         }
         Ok(())
     }
-    /// 断线与返回选角先移除待确认席位，再发布新队长及加载结果。
-    pub fn disconnect(&mut self, actor: u16, town: &mut TownPresence) -> Result<()> {
-        let was_member = self.find(actor).is_some();
+    /// 地下城沿用最后一次由城镇移动确认的位置，不能相信回城请求提供的落点。
+    pub(super) fn return_area(&self, actor: u16) -> Result<AreaState> {
+        Ok(self
+            .online
+            .get(&actor)
+            .context("missing town member")?
+            .area
+            .clone())
+    }
+
+    /// 一人留下时保留原队伍。多人中途放弃只撤下本人，房主及加载等待沿用离线处理。
+    pub(super) fn leave_challenge(&mut self, actor: u16, town: &mut TownPresence) -> Result<()> {
+        if let Some(p) = self.find(actor) {
+            if p.actors().count() == 1 {
+                self.runs.remove(&p.id);
+                self.broadcast_channel(self.online[&actor].channel, &Self::activity(p, 0));
+            } else {
+                self.leave_run(actor, town)?;
+            }
+        } else {
+            self.solo(actor, false);
+        }
+        Ok(())
+    }
+
+    /// 离开共享挑战先移除待确认席位，再发布新队长及加载结果。
+    fn leave_run(&mut self, actor: u16, town: &mut TownPresence) -> Result<()> {
         if let Some(party) = self.find(actor) {
             if let Some(Run::Dungeon {
                 pending, combat, ..
@@ -880,6 +920,13 @@ impl PartyRegistry {
                 self.release(remaining)?;
             }
         }
+        Ok(())
+    }
+
+    /// 只有断线和退选角才注销频道成员。
+    pub fn disconnect(&mut self, actor: u16, town: &mut TownPresence) -> Result<()> {
+        let was_member = self.find(actor).is_some();
+        self.leave_run(actor, town)?;
         self.leave_town(actor, town, was_member);
         self.online.remove(&actor);
         Ok(())

@@ -16,9 +16,17 @@ pub struct CNRDItemInventoryWindow {
     #[serde(skip)]
     pub(crate) shift: [bool; 2],
     #[serde(skip)]
+    pub(super) enchant: Option<super::enchant::PersonalEnchant>,
+    #[serde(skip)]
     pub(super) inlay: Option<super::emblem::CNRDUseEmblemWindow>,
     #[serde(skip)]
     pub seal_remove: Option<dnf_protocol::avatar::Cell>,
+    #[serde(skip)]
+    pub(super) item_keys: [bool; 6],
+    #[serde(skip)]
+    pub(crate) quick_use: Option<u16>,
+    #[serde(skip)]
+    pub(super) after_move: Option<dnf_protocol::avatar::Command>,
 }
 impl CNRDItemInventoryWindow {
     /// 原五种物品页保留各自真实槽起点；页签顺序不能按物品编号或资源文件名排序。

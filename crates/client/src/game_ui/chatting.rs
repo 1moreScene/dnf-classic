@@ -196,7 +196,7 @@ impl CNRDChatting {
     }
 
     /// 本地提示复用系统消息页的筛选和配色，不通过玩家发言协议发送。
-    fn system_notice(&mut self, kind: u8, text: String) {
+    pub(crate) fn system_notice(&mut self, kind: u8, text: String) {
         self.enqueue(
             Chat {
                 kind,

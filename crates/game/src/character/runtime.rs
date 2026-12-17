@@ -26,7 +26,10 @@ use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod skill_on;
+
 pub struct CharacterRuntime {
+    pub skill_effects: skill_on::SkillEffects,
     pub level: i8,
     pub hit_enabled: bool,
     pub damage_box_enabled: bool,
@@ -44,6 +47,8 @@ pub struct CharacterRuntime {
     pub regeneration_scene: super::runtime_regeneration::RegenerationScene,
     /// 对象标识由场景注册，尚未入场时不得发送伪造的 HP 通知。
     pub network_identity: Option<[u16; 2]>,
+    /// 4FC500 从角色模板 +AF8 复制到对象 +4CC，和装备的面板攻击分开。
+    pub attack_damage_rate: f32,
     /// 原 +2124 由 4C0570 初始化为一，与 HP 死亡标记分开。
     pub overkill_protection_eligible: bool,
     pub death_outputs: Vec<super::death::DeathOutput>,
@@ -131,6 +136,7 @@ impl CharacterRuntime {
         if update.mind_ended {
             self.resources.stop_sound_group(0);
         }
+        self.damage.disease_numbers.extend(update.disease_numbers);
         if self.controlling {
             if let Some(pos) = update.position {
                 for (axis, value) in self.physics.axes[..2].iter_mut().zip(pos) {
@@ -233,6 +239,8 @@ impl CharacterRuntime {
             self.resources.stop_sound_group(0);
         }
         self.appendages = Default::default();
+        self.skill_effects.clear();
+        self.resources.enchantments.clear();
         self.damage_box_enabled = true;
         self.held_by_object = false;
         self.release_forced_position()
@@ -279,6 +287,7 @@ impl CharacterRuntime {
             hit_enabled: true,
             damage_box_enabled: true,
             appendages: Default::default(),
+            skill_effects: Default::default(),
             force_position: false,
             held_by_object: false,
             attack_enabled: true,
@@ -291,6 +300,7 @@ impl CharacterRuntime {
             regeneration_clock: super::regeneration::RegenerationClock::new(now_ms),
             regeneration_scene: super::runtime_regeneration::RegenerationScene::without_scene(),
             network_identity: None,
+            attack_damage_rate: 1.,
             overkill_protection_eligible: true,
             death_outputs: Vec::new(),
             casting: None,
@@ -383,6 +393,7 @@ impl CharacterRuntime {
     }
     /// 公共 HP 实际写入；当前值、死亡门和属性重算共用此实例。
     pub fn assign_hp(&mut self, value: i32, reset_synchronization: bool) {
+        let before = self.hp.value;
         self.hp.assign(
             value,
             reset_synchronization,
@@ -391,6 +402,13 @@ impl CharacterRuntime {
                 outputs: &mut self.hp_outputs,
             },
         );
+        self.hp_equipment_changed(before);
+    }
+    /// 4C3FAA 仅实际生命变化通知装备，0C 回放和本机请求均在钳制之后更新动作速度。
+    fn hp_equipment_changed(&mut self, before: i32) {
+        if self.hp.value != before && self.attributes.update_hp_changes(self.hp.value) {
+            self.refresh_speeds().expect("initialized speed attributes");
+        }
     }
     /// 控制端请求通过原 HP 门及发包次序；尚无场景身份时明确拒绝发起修改。
     pub fn request_hp(&mut self, value: i32, immediate: bool) -> Result<bool> {
@@ -408,7 +426,10 @@ impl CharacterRuntime {
             elapsed_ms,
             overkill_protection_eligible: self.overkill_protection_eligible,
         };
-        Ok(self.hp.request(value, immediate, &mut environment))
+        let before = self.hp.value;
+        let accepted = self.hp.request(value, immediate, &mut environment);
+        self.hp_equipment_changed(before);
+        Ok(accepted)
     }
     /// 原 case 0x0C 消费实际赋值入口；接收不再请求扣血，也不产生回送包。
     pub fn receive_hp(&mut self, packet: &dnf_protocol::peer::HpPacket) -> Result<()> {
@@ -437,11 +458,8 @@ impl CharacterRuntime {
     pub fn elapsed_ms(&self) -> i32 {
         self.resources.now_ms.wrapping_sub(self.clock_origin_ms)
     }
-    /// 应用同一属性所有者的求值结果；重算只钳制 HP，不自动治疗或清除死亡标记。
-    pub fn refresh_base_attributes(&mut self) -> Result<()> {
-        self.attributes.status_modifiers =
-            self.resources.statuses.modifiers(self.queue.object_flags);
-        let value = |tag| self.attributes.integer(tag);
+    /// 临时速度修正和穿戴重算使用相同的最终 getter，不触发第二次 HP 写入。
+    fn refresh_speeds(&mut self) -> Result<()> {
         let attributes = &mut self.resources.attributes;
         // 原 4C8EB0 的四种速度来源消费最终 getter；原始属性及面板倍率仍保留未钳制值。
         attributes.movement_speed = self.attributes.action_speed("[move speed]")?;
@@ -449,6 +467,14 @@ impl CharacterRuntime {
         // 原 4BCFA0 在无装备上下文回到同一个攻击速度 getter。
         attributes.jump_attack_speed = self.attributes.action_speed("[attack speed]")?;
         attributes.cast_speed = self.attributes.action_speed("[cast speed]")?;
+        Ok(())
+    }
+    /// 应用同一属性所有者的求值结果；重算只钳制 HP，不自动治疗或清除死亡标记。
+    pub fn refresh_base_attributes(&mut self) -> Result<()> {
+        self.attributes.status_modifiers =
+            self.resources.statuses.modifiers(self.queue.object_flags);
+        let value = |tag| self.attributes.integer(tag);
+        let attributes = &mut self.resources.attributes;
         attributes.jump_power = value("[jump power]")?;
         attributes.weight = value("[weight]")?;
         attributes.jump_speed = self.attributes.jump_speed;
@@ -459,7 +485,8 @@ impl CharacterRuntime {
                 attributes: &self.attributes,
                 outputs: &mut self.hp_outputs,
             });
-        Ok(())
+        self.attributes.update_hp_changes(self.hp.value);
+        self.refresh_speeds()
     }
     /// 从同一 CHR 重装初始属性并刷新公共消费者；不以属性重装冒充复活或回满。
     pub fn reload_initial_attributes(&mut self, archive: &Archive) -> Result<()> {
@@ -660,7 +687,7 @@ impl CharacterRuntime {
             casting_phase: self
                 .casting
                 .map_or(CastingPhase::Preparing, |cast| cast.phase),
-            casting_style: CastingStyle::Normal,
+            casting_style: self.casting.map_or(CastingStyle::Normal, |c| CastingStyle::from_native(c.item_style)),
             casting_skill: self.casting.map_or(-1, |cast| cast.skill),
             cancel_requested: false,
         }
@@ -718,7 +745,9 @@ impl CharacterRuntime {
             "character runtime clock moved backwards"
         );
         self.resources.now_ms = now_ms;
+        self.resources.advance_enchantments(now_ms);
         self.resources.statuses.mode = mp_environment.modifier.mode;
+        self.advance_hit_damage(mp, mp_environment)?;
         self.update_active_statuses()?;
         self.update_death_request()?;
         self.update_regeneration(mp, mp_environment)?;

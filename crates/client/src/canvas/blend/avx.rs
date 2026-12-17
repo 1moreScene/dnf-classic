@@ -1,6 +1,32 @@
 //! AVX2 整数混合；八像素共用一次 SIMD 运算，舍入与 SSE2/标量一致。
 use std::arch::x86_64::*;
 
+/// 已预乘的 BGR0 每次合成八个像素。先读末块的原值，最后覆盖写回，非整块行尾也只加一次。
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn add_packed(output: &mut [u32], input: &[u32], mirror: bool) {
+    let last = output.len() - 8;
+    let reverse = _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0);
+    // SAFETY: 调用方检查长度相等且至少为八。每次下标都在 0..=last，非对齐读写完整八个像素。
+    unsafe {
+        let dst = output.as_mut_ptr();
+        let block = |i: usize| {
+            let src = input.as_ptr().add(if mirror { last - i } else { i });
+            let raw = _mm256_loadu_si256(src.cast());
+            let add = if mirror {
+                _mm256_permutevar8x32_epi32(raw, reverse)
+            } else {
+                raw
+            };
+            _mm256_adds_epu8(_mm256_loadu_si256(dst.add(i).cast()), add)
+        };
+        let tail = block(last);
+        for i in (0..last).step_by(8) {
+            _mm256_storeu_si256(dst.add(i).cast(), block(i));
+        }
+        _mm256_storeu_si256(dst.add(last).cast(), tail);
+    }
+}
+
 /// 对所有合法通道乘积精确执行四舍五入除以 255。
 #[target_feature(enable = "avx2")]
 unsafe fn divide_255(value: __m256i) -> __m256i {

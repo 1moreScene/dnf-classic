@@ -1,5 +1,6 @@
 //! 原 CNSwordman 的职业机制组件；公共输入、物理、状态请求和命中消费者不放在此处。
 pub mod defense;
+pub(super) mod techniques;
 pub mod runtime;
 pub mod state;
 pub mod upper_slash;
@@ -70,6 +71,8 @@ impl CNSwordman {
                 jump_attack: "R_SM_JUMP_ATK",
                 dash_attack: "SM_THRUST",
                 damage: "R_SM_DMG",
+                no_mana: "SM_NOMANA",
+                cool_time: "SM_NOMANA",
             },
         }
     }

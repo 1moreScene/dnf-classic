@@ -163,11 +163,11 @@
             }
           ],
           "semantics": {
-            "meaning": "脚本等级；强化使用此值，不能等同于 minimum level、rarity 或实例最上级/最下级品级",
-            "evidence": "已有装备属性计算证据",
+            "meaning": "脚本等级。强化读取此值，防具精通按部位加权使用此值与强化等级整除三之和。穿戴等级另读 minimum level",
+            "evidence": "8DB65D、45A8C0、5BC2C0",
             "sources": [
-              "docs/pvf-script/equipment-stats.md",
-              "docs/pvf-script/evidence/equipment-stats-exe.json"
+              "docs/pvf-script/mastery.md",
+              "docs/pvf-script/equipment-stats.md"
             ]
           }
         },
@@ -1700,9 +1700,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "物品组名。原装备按 ItemGroupName.tbl 查编号写入 +814，NPC 喜恶查同表。已核对分组编号，未接入喜好结算",
+            "evidence": "44E008、8DE165、8FB7DC、8FB9B8",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[rarity]": {
@@ -2267,10 +2269,10 @@
             }
           ],
           "semantics": {
-            "meaning": "旧样例注明穿戴冷却；完整计时消费另核",
-            "evidence": "原 EQU 样例注释；当前支持须另核",
+            "meaning": "副本穿入后按部位计时的冷却毫秒数，到期即可穿脱。鬼剑士武器按疾影手的等级数据修正",
+            "evidence": "8DBAB6、48795A、483F30、4F7AB0、48BEC0、77D3C0",
             "sources": [
-              "PVF:sample/equipmentsample.equ"
+              "docs/resources/item-drag.md"
             ]
           }
         },
@@ -3547,9 +3549,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "攻击速度变化值；属性安装以千分单位处理",
-            "evidence": "已有装备属性计算证据",
+            "meaning": "攻击速度变化值，单位为千分之一。武器基础攻速只显示档位，其他部位的非零基础攻速显示百分比",
+            "evidence": "9CB179、9CB21F、9CC1E7、9C4DE6、9BEE80",
             "sources": [
+              "docs/pvf-script/item-info.md",
+              "docs/resources/item-hover.md",
               "docs/pvf-script/equipment-stats.md",
               "docs/pvf-script/evidence/equipment-stats-exe.json"
             ]
@@ -4088,9 +4092,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "被击事件 1，使用实际碰撞源与本次扣血前的生命值",
+            "evidence": "原 4C1B48、462430",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[/if]": {
@@ -4260,11 +4267,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "效果目标字符串；原值保留，实际目标选择待核",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "重选自身、敌方、队友或范围内的敌方，距离取严格小于，指定敌方要求事件携带目标",
+            "evidence": "原 8D0BC0、46C69B..46CD75",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -4545,10 +4552,11 @@
             }
           ],
           "semantics": {
-            "meaning": "旧样例为攻击附加状态名、概率、强度；不能据此限制本版全部参数",
-            "evidence": "原 EQU 样例注释；当前支持须另核",
+            "meaning": "条件段的异常名、等级及专属参数。any 按表随机选取并构造参数。根段含义另核",
+            "evidence": "原 46CF01..46D0F2、9388C0",
             "sources": [
-              "PVF:sample/equipmentsample.equ"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -5815,9 +5823,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "模式 4 的全体持续时间降低百分比。全体时长修正优先",
+            "evidence": "原 4642CF..4645A8、46CE17..46CF01",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[summon monster]": {
@@ -5879,9 +5890,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "MOB 编号、等级和同队同编号上限。等级为 -1 时取来源等级，召唤阵触发后登记独立战斗对象",
+            "evidence": "8D5255、46DEED、6BE180、945597",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/equipment-combat.md"
+            ]
           }
         },
         "[basic explain]": {
@@ -6329,11 +6343,11 @@
             }
           ],
           "semantics": {
-            "meaning": "职业、技能编号、等级变化量三元组；既有消费对本职业或公共已学技能追加生效等级",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "职业、技能编号和等级增量。普通装备条件使用动作临时表，已学技能在穿戴等级上重算",
+            "evidence": "原 46EA38、4E7980、4E2F70、4E9A43",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -6385,11 +6399,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束 [skill levelup] 段；职业、技能编号、等级变化量三元组；既有消费对本职业或公共已学技能追加生效等级",
-            "evidence": "词法结束标记；开始项：已有装扮读取及有限消费者证据",
+            "meaning": "结束 [skill levelup] 段；职业、技能编号和等级增量。普通装备条件使用动作临时表，已学技能在穿戴等级上重算",
+            "evidence": "词法结束标记；开始项：原 46EA38、4E7980、4E2F70、4E9A43",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -6590,9 +6604,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "条件效果的种类、运算符、数值。按固定值或本击百分比创建即时攻击 48081",
+            "evidence": "原 46D338..46D4FF",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[stun resistance]": {
@@ -6989,9 +7006,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "按异常名读取装备条件概率、施加等级、持续时间百分比及专有参数。中毒、感电、石化、灼伤、出血的第一参数在安装状态实例时修正",
+            "evidence": "8D7E14、45C53D、464316、4BFA57、525189",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[dark attack]": {
@@ -7259,10 +7278,10 @@
             }
           ],
           "semantics": {
-            "meaning": "供具体代码读取的有序整数资料；各类型布局不同，禁止统一解释",
-            "evidence": "原 EQU 样例注释；当前支持须另核",
+            "meaning": "按序保存专用整数。枪械按列覆盖射击表，−1 保留原列。派生装备按各自布局读取技能、队伍速度、召唤或预警参数",
+            "evidence": "8DDCD5、705710、5A8670、5A89B0、5A9780、5A98C0、5A9A90",
             "sources": [
-              "PVF:sample/equipmentsample.equ"
+              "docs/pvf-script/equipment-fields.md"
             ]
           }
         },
@@ -7314,10 +7333,10 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束 [int data] 段；供具体代码读取的有序整数资料；各类型布局不同，禁止统一解释",
-            "evidence": "词法结束标记；开始项：原 EQU 样例注释；当前支持须另核",
+            "meaning": "结束 [int data] 段；按序保存专用整数。枪械按列覆盖射击表，−1 保留原列。派生装备按各自布局读取技能、队伍速度、召唤或预警参数",
+            "evidence": "词法结束标记；开始项：8DDCD5、705710、5A8670、5A89B0、5A9780、5A98C0、5A9A90",
             "sources": [
-              "PVF:sample/equipmentsample.equ"
+              "docs/pvf-script/equipment-fields.md"
             ]
           }
         },
@@ -7550,9 +7569,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "在目标完整类别表中查种族",
+            "evidence": "原 461832、470BD0",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[parameter basic explain]": {
@@ -7730,9 +7752,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "查询受击目标当前的异常槽",
+            "evidence": "原 461330、8D1040",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[element]": {
@@ -7908,11 +7933,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "条件效果的属性名、运算符、数值；完整执行待核",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "按目标实例临时增减属性。怪物支持装备物防、装备魔防和全部元素抗性，到期移除，装备减防不可驱散",
+            "evidence": "原 46D68F、46D79A、46D815、578F40",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -7976,11 +8001,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "条件内模块字符串段；现有保存不等同于模式判断执行",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "原模块名称列表，决斗场 4、地下城 3、死亡之塔 10。war room 与 warroom 拼写不同",
+            "evidence": "原 8D4089、89BB00",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -8031,11 +8056,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束 [module] 段；条件内模块字符串段；现有保存不等同于模式判断执行",
-            "evidence": "词法结束标记；开始项：已有装扮读取及有限消费者证据",
+            "meaning": "结束 [module] 段；原模块名称列表，决斗场 4、地下城 3、死亡之塔 10。war room 与 warroom 拼写不同",
+            "evidence": "词法结束标记；开始项：原 8D4089、89BB00",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -8091,9 +8116,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "按受击伤害百分比和元素集合生成即时反伤物件",
+            "evidence": "原 46E489..46E6A6、D20514",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[event attack success]": {
@@ -8148,9 +8176,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "命中消息之前的事件 4，闪避不触发",
+            "evidence": "原 4FB1E2、4BBC28、461BA0",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[increase damage]": {
@@ -8208,9 +8239,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "本击的最终百分比或固定加数，同字段按来源顺序写入",
+            "evidence": "原 46EADB..46EB4E、4FE374",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[passive object]": {
@@ -8286,11 +8320,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "条件效果中每条六整数及路径；完整生成、命中、销毁、联机结算未证",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "每行依次为 OBJ 编号、三轴偏移、等级、模式和 PTL 路径。独立攻击对象创建时从直接父对象复制攻击资料",
+            "evidence": "46DB19..46DEED、4AA360、4FD7BA",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/equipment-combat.md"
             ]
           }
         },
@@ -8341,11 +8375,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束 [passive object] 段；条件效果中每条六整数及路径；完整生成、命中、销毁、联机结算未证",
-            "evidence": "词法结束标记；开始项：已有装扮读取及有限消费者证据",
+            "meaning": "结束 [passive object] 段；每行依次为 OBJ 编号、三轴偏移、等级、模式和 PTL 路径。独立攻击对象创建时从直接父对象复制攻击资料",
+            "evidence": "词法结束标记；开始项：46DB19..46DEED、4AA360、4FD7BA",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/equipment-combat.md"
             ]
           }
         },
@@ -8584,11 +8618,11 @@
             }
           ],
           "semantics": {
-            "meaning": "装备子类型；武器选择 CHR 攻击、声音等资料；称号/宠物的同名值分别核验",
-            "evidence": "已有装备属性计算证据",
+            "meaning": "装备子类型。防具以 0 至 4 区分布、皮、轻、重、板甲并选择精通。武器按职业和子类型选择精通及 CHR 攻击、声音资料。称号与宠物另核",
+            "evidence": "8DBE05、4DCBD0、5BC2C0、5C13F0",
             "sources": [
-              "docs/pvf-script/equipment-stats.md",
-              "docs/pvf-script/evidence/equipment-stats-exe.json"
+              "docs/pvf-script/mastery.md",
+              "docs/pvf-script/equipment-stats.md"
             ]
           }
         },
@@ -9143,9 +9177,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "伤害检查事件 6，严格大于固定值或最大生命的百分比",
+            "evidence": "原 4C2570、461030",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[piercing resistance]": {
@@ -9261,9 +9298,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "模式 4 对人型护甲的时长修正。首次求得的非零时长由同次分派复用",
+            "evidence": "原 4642CF..4645A8、46CE17..46CF01",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[reduce probability to human armor at pvp module]": {
@@ -9318,9 +9358,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "模式 4 的人型护甲概率降低百分比。概率共用一次抽取",
+            "evidence": "原 4642CF..4645A8、46CE17..46CF01",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[my death]": {
@@ -9498,11 +9541,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "条件恢复效果的属性、运算符、数值、间隔；恢复调度待核",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "HP 或 MP、运算符、数值和总持续毫秒。按累计插值的整数差量交付",
+            "evidence": "原 46D851..46D9B2、5AEEC6、5AFBE0",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
             ]
           }
         },
@@ -9558,9 +9601,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "模式 4 的全体概率降低百分比。概率共用一次抽取",
+            "evidence": "原 4642CF..4645A8、46CE17..46CF01",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[attack condition]": {
@@ -9678,9 +9724,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "受击前单独分派到当前防御属性，按物理、魔法或两者累加固定量或减伤百分比",
+            "evidence": "原 46C58D..46C696、46F2F0",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[my active status]": {
@@ -10268,9 +10317,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "每行属性名和两组 HP 百分比、属性增幅百分比。低于首端点时插值，当前注册声明作用于攻速、施放速度和移速",
+            "evidence": "8DE200、4C3F8C、5A9DE0、45A2F0、5B0D33",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[/change status on change hp]": {
@@ -10319,9 +10370,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束标记；对应开始项的含义待证",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "结束 [change status on change hp] 段；每行属性名和两组 HP 百分比、属性增幅百分比。低于首端点时插值，当前注册声明作用于攻速、施放速度和移速",
+            "evidence": "词法结束标记；开始项：8DE200、4C3F8C、5A9DE0、45A2F0、5B0D33",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[target death]": {
@@ -10377,9 +10430,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "本次预计伤害大于目标当前 HP",
+            "evidence": "原 461DE9..461E2B",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[custom animation]": {
@@ -10470,10 +10526,10 @@
             }
           ],
           "semantics": {
-            "meaning": "具体代码使用的自定义 ANI 文件名列表，完整消费者另核",
-            "evidence": "原 EQU 样例注释；当前支持须另核",
+            "meaning": "相对 EQU 目录加载 ANI 列表。称号取首项，按第一帧图像尺寸在角色名上方定位",
+            "evidence": "8DB8E1、466400、4C6E60、4B4D9C、4B52D6",
             "sources": [
-              "PVF:sample/equipmentsample.equ"
+              "docs/pvf-script/equipment-fields.md"
             ]
           }
         },
@@ -10524,10 +10580,10 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束 [custom animation] 段；具体代码使用的自定义 ANI 文件名列表，完整消费者另核",
-            "evidence": "词法结束标记；开始项：原 EQU 样例注释；当前支持须另核",
+            "meaning": "结束 [custom animation] 段；相对 EQU 目录加载 ANI 列表。称号取首项，按第一帧图像尺寸在角色名上方定位",
+            "evidence": "词法结束标记；开始项：8DB8E1、466400、4C6E60、4B4D9C、4B52D6",
             "sources": [
-              "PVF:sample/equipmentsample.equ"
+              "docs/pvf-script/equipment-fields.md"
             ]
           }
         },
@@ -10766,9 +10822,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "检查对战类模块和死亡之塔，禁用时条件不通过",
+            "evidence": "原 4613BE、441A70、43FBB0",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[casting]": {
@@ -11039,9 +11098,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "AIC 编号、等级和同队同编号上限。使用角色域编号，按 AIC 职业、技能、装备和 AI 建立角色",
+            "evidence": "8D52D4、46E154、4F8420、94524C",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/equipment-combat.md"
+            ]
           }
         },
         "[elemental weapon]": {
@@ -11083,9 +11145,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "给穿戴者挂接限时 CNEnchantWeapon，延迟生效后为启用武器伤害的本体 ATK 追加元素",
+            "evidence": "原 8D0AD0、46E979、5B7D80 及装备层着色",
+            "sources": [
+              "docs/pvf-script/equipment-effects.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[special ability]": {
@@ -11247,9 +11312,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "装备实例的专用冷却毫秒数，截止时刻仍在冷却内。冰波按尝试计时，霸体落雷按成功计时",
+            "evidence": "8DE139、45A270、45A2C0、5A8886、5A99DB",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[avatar func filter]": {
@@ -12526,11 +12593,12 @@
             }
           ],
           "semantics": {
-            "meaning": "攻击元素属性枚举；独立于属性强化数值",
-            "evidence": "已有字段和说明消费者证据",
+            "meaning": "攻击元素属性。启用武器伤害时，部位 9 将火、冰、暗或光加入 ATK。命中逐元素附加动画，属性强化不赋予攻击属性",
+            "evidence": "8D61F6、463730、477040、4FBF3A、4A0FCE",
             "sources": [
-              "docs/pvf-script/item-info.md",
-              "docs/resources/item-hover.md"
+              "docs/pvf-script/equipment-fields.md",
+              "docs/pvf-script/equipment-attack.md",
+              "docs/resources/elemental-hit.md"
             ]
           }
         },
@@ -12817,11 +12885,10 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "五整数拖影声明；已有结构读取，具体渲染语义另核",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "前四项各取低字节表示红绿蓝和透明度，第五项为寿命毫秒数。武器层按优先级和主体帧记录残影并线性淡出",
+            "evidence": "8DB683、46B484、4C9B40、4C9D80、4CD0F0",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-fields.md"
             ]
           }
         },
@@ -12874,9 +12941,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "有符号整数，逐来源加到本次攻击的浮空值，与击退一起进入倒地状态参数",
+            "evidence": "8D7669、4638F0、4C20A6",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[knockback]": {
@@ -12930,9 +12999,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "构造目标的击退状态参数并请求状态 3，第六项为 1",
+            "evidence": "原 46E6A6..46E882",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[reduction]": {
@@ -12990,9 +13062,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "对来源武器的耐久消耗请求，需匹配部位和当前穿戴",
+            "evidence": "原 46E8B1..46E979",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[skill]": {
@@ -13062,9 +13137,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "职业和技能号列表，与拥有者当前技能编号匹配",
+            "evidence": "原 461A73、461A81、4E9DD1",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[/skill]": {
@@ -13113,9 +13191,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束标记；对应开始项的含义待证",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "结束 [skill] 段；职业和技能号列表，与拥有者当前技能编号匹配",
+            "evidence": "词法结束标记；开始项：原 461A73、461A81、4E9DD1",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[use skill]": {
@@ -13231,9 +13312,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "结束目标可解除的附加效果，判定取挂接时保存的标志",
+            "evidence": "原 46D18B、45FBB0、4712D0",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[push aside]": {
@@ -13289,9 +13373,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "有符号整数，逐来源加到本次攻击的水平击退值，不受武器伤害应用开关限制",
+            "evidence": "8D7633、4638DE、BD3B00",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[overkill]": {
@@ -13333,9 +13419,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "存活目标所受预计伤害达到最大 HP 乘 0.3f，独立于死亡记分",
+            "evidence": "原 461D76..461DDC",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[cash]": {
@@ -16048,9 +16137,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "百分数转为一加百分比，作为本击暴击伤害倍率",
+            "evidence": "原 46EB4E..46EBD7、936790",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[attack info]": {
@@ -16105,9 +16197,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "相对本件目录的 ATK。启用武器伤害且本次攻击的 weakness 概率为零时，部位 9 补入概率和当前 HP 百分比",
+            "evidence": "8DB590、46A853、463875、4FD35F",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[attacker]": {
@@ -16165,9 +16259,12 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "匹配攻击者类型与编号，编号 -1 时仅比类型",
+            "evidence": "原 461AA9..461AEB",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md",
+              "docs/pvf-script/evidence/equipment-effects-exe.json"
+            ]
           }
         },
         "[custom wav]": {
@@ -16224,11 +16321,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "有序自定义声音列表，展开动画可覆盖职业对应声音行",
-            "evidence": "已有装扮读取及有限消费者证据",
+            "meaning": "显示武器按槽选择根段或展开动画的声音表。空项和缺项回退到对应职业武器声音",
+            "evidence": "8DD95B、46A24F、4E3E70",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-fields.md",
+              "docs/pvf-script/equipment.md"
             ]
           }
         },
@@ -16277,11 +16374,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "结束 [custom wav] 段；有序自定义声音列表，展开动画可覆盖职业对应声音行",
-            "evidence": "词法结束标记；开始项：已有装扮读取及有限消费者证据",
+            "meaning": "结束 [custom wav] 段；显示武器按槽选择根段或展开动画的声音表。空项和缺项回退到对应职业武器声音",
+            "evidence": "词法结束标记；开始项：8DD95B、46A24F、4E3E70",
             "sources": [
-              "docs/pvf-script/equipment.md",
-              "docs/pvf-script/evidence/equipment-exe.json"
+              "docs/pvf-script/equipment-fields.md",
+              "docs/pvf-script/equipment.md"
             ]
           }
         },
@@ -16770,9 +16867,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "实际穿戴能力 +1C8 的单精度增量。按部位累加到 Y 轴倍率，供步行、奔跑和跳跃使用",
+            "evidence": "8D60E8、4DC350、4CA1B5、4E9059、4CB2A6",
+            "sources": [
+              "docs/pvf-script/equipment-fields.md"
+            ]
           }
         },
         "[creature species]": {

@@ -81,6 +81,7 @@ impl DestroyObjectPacket {
 /// 6CBE41、6CBE89 总是将 +890 作为最后一个参数交给 4FA610 或 4FA3A0。
 pub enum WarningChild {
     Stationary(super::StationaryObjectPacket<0>),
+    Tracking(super::StationaryObjectPacket<28>),
     Moving(super::PassiveObjectPacket<super::ParticleMovement>),
 }
 impl WarningChild {
@@ -88,6 +89,7 @@ impl WarningChild {
     pub fn message(&self) -> Result<PeerMessage> {
         let mut msg = match self {
             Self::Stationary(p) => p.message(),
+            Self::Tracking(p) => p.message(),
             Self::Moving(p) => {
                 ensure!(p.data.is_empty(), "unexpected warning child data");
                 PeerMessage {
@@ -111,6 +113,9 @@ impl WarningChild {
             .to_vec();
         original.push(0);
         if super::StatusObjectPacket::stationary(&original) {
+            if let Ok(p) = super::StationaryObjectPacket::<28>::decode_body(&original) {
+                return Ok(Self::Tracking(p));
+            }
             Ok(Self::Stationary(
                 super::StationaryObjectPacket::decode_body(&original)?,
             ))
@@ -132,6 +137,16 @@ pub struct WarningData {
     pub speed: i16,
 }
 impl WarningData {
+    /// 4FAAE4、4FAB05 将长度写入头部 +10h，紧跟头部复制七个双字。
+    pub fn with_tracking(self, words: [i32; 7]) -> [u8; 52] {
+        let mut buf = [0; 52];
+        buf[..24].copy_from_slice(&self.encode());
+        buf[16..20].copy_from_slice(&28i32.to_le_bytes());
+        for (dst, n) in buf[24..].chunks_exact_mut(4).zip(words) {
+            dst.copy_from_slice(&n.to_le_bytes());
+        }
+        buf
+    }
     /// 固定头中最后一个浮点数取 4FAA93 的单位比例。
     pub fn encode(self) -> [u8; 24] {
         let mut data = [0; 24];

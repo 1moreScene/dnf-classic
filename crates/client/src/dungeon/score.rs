@@ -1,0 +1,98 @@
+//! 地下城 HUD 的操作、技巧、被击、评级及本人连击。共用怪物血条已挂载的 Combo.img。
+use super::{Assets, DungeonScene, Scene, gauge::COMBO};
+use crate::{game_ui::interpolate, layout::image};
+use anyhow::Result;
+use dnf_game::{dungeon::score::Score, numeric::truncate_i32, random::interpolate_curve};
+
+/// 54D904..54D973 第二击从右侧进入，其余数字使用较短的横向回弹。
+fn combo_x(count: i32, age: i32) -> i32 {
+    let (start, duration) = if count == 2 { (110., 250) } else { (5., 50) };
+    let offset = if age < duration {
+        interpolate_curve(start, 0., age, 250, true)
+    } else {
+        interpolate_curve(0., 5., age - duration, 50, false)
+    };
+    510 + truncate_i32(offset)
+}
+
+/// 54D994、54FEA0 和 BB6F90 从个位向左绘制，使用画布宽度及原字距。
+fn draw_combo(scene: &mut Scene, assets: &mut Assets, count: i32, age: i32) -> Result<()> {
+    let mut x = combo_x(count, age);
+    let base = match count {
+        ..=10 => 0,
+        11..=20 => 11,
+        _ => 22,
+    };
+    image(scene, assets, "combo-label", COMBO, base + 10, [x, 131])?;
+    let mut value = count.min(99999);
+    let mut index = 0;
+    while value > 0 {
+        let frame = base + value % 10;
+        x -= assets.sprite(COMBO, frame)?.canvas[0] - 6;
+        image(
+            scene,
+            assets,
+            &format!("combo-digit-{index}"),
+            COMBO,
+            frame,
+            [x, 123],
+        )?;
+        value /= 10;
+        index += 1;
+    }
+    Ok(())
+}
+
+impl DungeonScene {
+    /// A4B5DE 的设置只控制评分，54EFD4 绘制的连击不依赖该开关。
+    pub(crate) fn draw_score(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        now: i32,
+    ) -> Result<()> {
+        let score = &self.combat.battle.score;
+        if let Some((count, age)) = score.display(now) {
+            draw_combo(scene, assets, count, age)?;
+        }
+        if assets.options.game.0[12] == 0 {
+            return Ok(());
+        }
+        let result = score.report(self.others.len() + 1);
+        let mut sprite = |name: &str, frame, position| -> Result<()> {
+            let id = image(scene, assets, name, COMBO, frame, position)?;
+            scene.set_alpha(id, 0xa5)
+        };
+        sprite("score-panel", 153, [570, 308])?;
+        sprite("score-style-percent", 164, [567, 308])?;
+        sprite("score-technic-percent", 164, [552, 324])?;
+        // 52D252、52D268 上限均为 70。54D001 读取原始被击次数，独立于扣分。
+        for (field, mut value, mut x, y) in [
+            ("style", interpolate(100, result.style.into(), 70), 553, 308),
+            (
+                "technic",
+                interpolate(100, result.technic.into(), 70),
+                538,
+                324,
+            ),
+            ("hits", score.hit_count(), 583, 340),
+        ] {
+            let mut index = 0;
+            loop {
+                sprite(&format!("score-{field}-{index}"), 154 + value % 10, [x, y])?;
+                value /= 10;
+                if value == 0 {
+                    break;
+                }
+                x -= 12;
+                index += 1;
+            }
+        }
+        let grade = Score::grade_index(result.grade);
+        sprite(
+            "score-grade",
+            165 + grade,
+            [if grade == 8 { 552 } else { 567 }, 356],
+        )
+    }
+}

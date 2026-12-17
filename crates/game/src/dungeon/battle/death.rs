@@ -21,7 +21,7 @@ pub(super) struct Death {
 }
 
 /// 取网络实例号而非模板索引，同一只怪物的每个副本使用相同淡出时长。
-fn duration(hp: i32, uid: u16) -> i32 {
+pub(super) fn duration(hp: i32, uid: u16) -> i32 {
     let mut random = SeededRandom {
         seed: (hp as u32).wrapping_mul(uid.into()),
     };
@@ -31,7 +31,7 @@ fn duration(hp: i32, uid: u16) -> i32 {
 impl Death {
     /// 50F5D3 取最大生命乘网络实例号作为显式种子，92B830 取余后由 BC7400 插值。
     pub(super) fn new(m: &Monster, now: i32) -> Self {
-        let duration = duration(m.data.hp, m.identity()[1]);
+        let duration = duration(m.max_hp(), m.identity()[1]);
         Self {
             at: now,
             duration,
@@ -86,10 +86,17 @@ impl Battle {
         ensure!(
             self.monsters
                 .iter()
-                .any(|m| m.map_boss() && m.info.monster_unique_id == uid),
+                .any(|m| m.map_boss() && m.info.monster_unique_id == uid)
+                ||self.apcs.iter().any(|a|a.hostile()&&a.info.monster_type==8 && a.info.monster_unique_id==uid),
             "unknown boss check"
         );
         if last {
+            for a in &mut self.apcs{
+                if a.hostile()&&a.info.monster_type!=8&&a.player.runtime.controlling&&!a.acknowledged&&!a.player.runtime.hp.dead{
+                    a.player.runtime.assign_hp(0,true);
+                    a.killer=Some(u16::MAX);
+                }
+            }
             for m in &mut self.monsters {
                 if m.is_map_monster()
                     && m.hostile

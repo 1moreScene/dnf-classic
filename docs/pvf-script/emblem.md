@@ -66,7 +66,7 @@ A29CE0 经 486430 重新查找装扮，用 11628A8 查来源，只发送临时�
 
 原客户端 46B7D0 的穿戴属性路径在 46B927 附近取孔位，经 B3FAD0 查表、46B9D3 和 45B7C0 合入属性。技能等级另见 4F129B、4E2F70，攻击属性另见 46B550。[技能等级与属性](../resources/avatar-skill-level.md)记录已有的消费者证据。
 
-复用 [Bonuses](../../crates/game/src/character/avatar.rs) 和[穿戴装备](../../crates/game/src/character/equipment.rs)的统一计算。仅对实际穿戴的装扮调用同一个 `AvatarRules::validate`，每孔应用一次 STK 的 `[enchant]`，合并装扮固定项、选项和套装。技能加级按职业和技能编号作用于运行等级，不改学习表。背包和暂放均不加属性，脱下后从基础记录重算。2540096 至 2540101 这 6 种白金徽章的条件段继续保留为 `JewelTrigger`，其中 2540097 和 2540100 依赖回复效果。本次未执行这些战斗触发及其 `[restore]`，也没有把条件值计入常驻属性。
+复用 [Bonuses](../../crates/game/src/character/avatar.rs) 和[穿戴装备](../../crates/game/src/character/equipment.rs)的统一计算。仅对实际穿戴的装扮调用同一个 `AvatarRules::validate`，每孔应用一次 STK 的 `[enchant]`，合并装扮固定项、选项和套装。技能加级按职业和技能编号作用于运行等级，不改学习表。背包和暂放均不加属性，脱下后从基础记录重算。2540096 至 2540101 的条件由[装备共用入口](enchant.md)处理，含临时速度和分时回复。
 
 ## 复核方法
 

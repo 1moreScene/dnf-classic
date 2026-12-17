@@ -3,60 +3,122 @@ use crate::{
     attack::AttackInfo, character::movement::MovementDirection, collision::CollisionBox,
     numeric::truncate_i32,
 };
-#[derive(Debug)]
+/// 4FBF64 与 4A0FCE 逐位判断。每行内部及行间顺序都是附加动画的安装顺序。
+const ELEMENT_LAYERS: [(u16, &[&str]); 5] = [
+    (
+        0x20,
+        &[
+            "common/hiteffect/animation/elementalhiteffect/fire_bg.ani",
+            "common/hiteffect/animation/elementalhiteffect/fire_normal.ani",
+        ],
+    ),
+    (
+        0x40,
+        &[
+            "common/hiteffect/animation/elementalhiteffect/water_bg.ani",
+            "common/hiteffect/animation/elementalhiteffect/water_glow.ani",
+            "common/hiteffect/animation/elementalhiteffect/water_normal.ani",
+        ],
+    ),
+    (
+        0x80,
+        &[
+            "common/hiteffect/animation/elementalhiteffect/dark_bg.ani",
+            "common/hiteffect/animation/elementalhiteffect/dark_glow.ani",
+            "common/hiteffect/animation/elementalhiteffect/dark_normal.ani",
+        ],
+    ),
+    (
+        0x100,
+        &[
+            "common/hiteffect/animation/elementalhiteffect/light_bg.ani",
+            "common/hiteffect/animation/elementalhiteffect/light_normal.ani",
+        ],
+    ),
+    (
+        0x200,
+        &["common/hiteffect/animation/elementalhiteffect/none_normal.ani"],
+    ),
+];
+
+#[derive(Debug, Clone)]
 pub struct HitEffect {
     pub position: [i32; 3],
     pub mirrored: bool,
-    pub paths: Vec<String>,
+    pub element_mask: u16,
+    pub paths: [Option<&'static str>; 2],
 }
 impl HitEffect {
+    /// 预载与实际击中共用一份原版路径表，空属性魔法也包含在内。
+    pub fn elemental_animations() -> impl Iterator<Item = &'static str> {
+        ELEMENT_LAYERS
+            .iter()
+            .flat_map(|(_, paths)| paths.iter().copied())
+    }
+
+    /// 4A0FCE..4A1433 先铺元素再画普通打击及血花，批量命中不逐层分配字符串。
+    pub fn layers(&self) -> impl Iterator<Item = &'static str> + '_ {
+        ELEMENT_LAYERS
+            .iter()
+            .filter(|(bit, _)| self.element_mask & bit != 0)
+            .flat_map(|(_, paths)| paths.iter().copied())
+            .chain(self.paths.into_iter().flatten())
+    }
+
+    /// 4FBF3A 的空树分支只对非自定义的魔法攻击安装无属性动画。
+    fn elements(attack: &AttackInfo) -> u16 {
+        if attack.elemental_properties.is_empty()
+            && attack.attack_type == 1
+            && attack.hit_attack_type != 3
+        {
+            return 0x200;
+        }
+        attack
+            .elemental_properties
+            .iter()
+            .filter(|&&id| (0..4).contains(&id))
+            .fold(0, |mask, &id| mask | ELEMENT_LAYERS[id as usize].0)
+    }
+
     /// 4FBFA4 的 X/Z 中心与目标地面 Y 在命中时固定，后续浮空不再拖动特效。
     pub fn normal(
         attack: &AttackInfo,
         contact: CollisionBox,
         y: i32,
         direction: MovementDirection,
-        custom: Option<&str>,
+        custom: Option<&'static str>,
         large: bool,
     ) -> Self {
         let center = |axis: usize| {
             truncate_i32(f64::from(contact.origin[axis]) + f64::from(contact.size[axis] * 0.5))
         };
         let position = [center(0), y, center(2)];
-        let size = if large { "large" } else { "small" };
-        let mut paths = Vec::new();
-        let root = "common/hiteffect/animation";
-        match attack.hit_attack_type {
-            0 => paths.push(format!("{root}/knock{size}.ani")),
-            1 => {
-                let index = match attack.attack_direction {
-                    0 => 3,
-                    1 => 2,
-                    _ => 1,
-                };
-                paths.push(format!("{root}/slash{size}{index}.ani"));
-            }
-            3 => {
-                if let Some(path) = custom {
-                    paths.push(path.to_owned())
-                }
-            }
-            _ => {}
-        }
-        // 4A1394..4A1433 普通资源分支，大小和打击图共用同一次选择。
-        if attack.blood {
-            let index = match attack.attack_direction {
-                0 => "1",
-                1 => "2",
-                _ => "3",
-            };
-            let suffix = if large { "" } else { index };
-            paths.push(format!("{root}/splashblood{size}{suffix}.ani"));
-        }
+        let primary = match (attack.hit_attack_type, large, attack.attack_direction) {
+            (0, true, _) => Some("common/hiteffect/animation/knocklarge.ani"),
+            (0, false, _) => Some("common/hiteffect/animation/knocksmall.ani"),
+            (1, true, 0) => Some("common/hiteffect/animation/slashlarge3.ani"),
+            (1, true, 1) => Some("common/hiteffect/animation/slashlarge2.ani"),
+            (1, true, _) => Some("common/hiteffect/animation/slashlarge1.ani"),
+            (1, false, 0) => Some("common/hiteffect/animation/slashsmall3.ani"),
+            (1, false, 1) => Some("common/hiteffect/animation/slashsmall2.ani"),
+            (1, false, _) => Some("common/hiteffect/animation/slashsmall1.ani"),
+            (3, _, _) => custom,
+            _ => None,
+        };
+        // 4A1394..4A1433 大小和打击图共用同一次选择。
+        let blood = attack
+            .blood
+            .then_some(match (large, attack.attack_direction) {
+                (true, _) => "common/hiteffect/animation/splashbloodlarge.ani",
+                (false, 0) => "common/hiteffect/animation/splashbloodsmall1.ani",
+                (false, 1) => "common/hiteffect/animation/splashbloodsmall2.ani",
+                (false, _) => "common/hiteffect/animation/splashbloodsmall3.ani",
+            });
         Self {
             position,
             mirrored: direction == MovementDirection::Right,
-            paths,
+            element_mask: Self::elements(attack),
+            paths: [primary, blood],
         }
     }
 }

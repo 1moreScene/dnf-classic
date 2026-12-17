@@ -1,9 +1,13 @@
 //! 46C030、463B20、46C270 的装备事件与 5E5770 的范围属性。计时属于实例，不写回 PVF。
 mod aura;
+pub mod attack;
 pub mod buff;
+pub(crate) mod damage;
 pub mod summon;
+#[cfg(test)]
+mod tests;
 use super::equipment_sets::SetAbilitySelection;
-use crate::random::SeededRandom;
+use crate::random::room_random;
 use anyhow::{Result, ensure};
 pub use aura::*;
 use dnf_protocol::{peer::EquipmentEffectPacket, player::EquippedItem};
@@ -13,8 +17,16 @@ use dnf_pvf::equipment::{
 };
 use std::collections::BTreeMap;
 
+/// 46C2EB 和 46C366 区分实例附魔与原孔号。编号只用于本地生命周期，不追加到 2D。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnchantSource {
+    Card(u32),
+    Socket { index: u8, jewel: u32 },
+}
+
 #[derive(Debug, Clone)]
 pub struct EffectSource {
+    pub enchant: Option<EnchantSource>,
     pub item: u32,
     pub slot: u8,
     pub set: Option<SetAbilitySelection>,
@@ -23,9 +35,13 @@ pub struct EffectSource {
 }
 
 impl EffectSource {
-    /// 46C2A4 在消息中仅区分单件和套装，本机仍需保留实际计件档位。
+    /// 46467E 优先写入孔号加三，否则写能力 +574 的单件、套装或卡片类型。
     fn source(&self) -> u8 {
-        u8::from(self.set.is_some())
+        match self.enchant {
+            Some(EnchantSource::Card(_)) => 2,
+            Some(EnchantSource::Socket { index, .. }) => 3 + index,
+            None => u8::from(self.set.is_some()),
+        }
     }
     /// 46C0FF 先查生效的套装键，46C127 再查实际物品 +170。套装的计数按原穿戴资料计算。
     pub fn collect(
@@ -38,23 +54,29 @@ impl EffectSource {
         let mut sources = vec![];
         for item in ordered {
             let equ = catalog.get(item.id)?;
-            let mut add = |a: &Ability, set: Option<SetAbilitySelection>| {
+            let mut add = |a: &Ability, set: Option<SetAbilitySelection>, enchant| {
                 let aura = a.item_aura.clone().filter(|a| a.change.kind != 50);
                 if aura.is_some() || !a.conditions.is_empty() {
                     sources.push(Self {
                         item: item.id,
                         slot: item.slot,
                         set,
+                        enchant,
                         aura,
                         conditions: a.conditions.clone(),
                     });
                 }
             };
             for set in sets.iter().filter(|s| s.slot == item.slot) {
-                add(&set.ability(catalog)?.ability, Some(set.clone()));
+                add(&set.ability(catalog)?.ability, Some(set.clone()), None);
             }
             if let Some(p) = &equ.parameters {
-                add(&p.ability, None);
+                add(&p.ability, None, None);
+                if let Some(card) = catalog.1.enchanter.resolve(item.slot, item.enchant)?
+                    && equ.usable(item.durability)
+                {
+                    add(card, None, Some(EnchantSource::Card(item.enchant)));
+                }
             } else if let Some(a) = &equ.avatar {
                 let mut conditions = a.ability.conditions.clone();
                 for t in &a.triggers {
@@ -89,12 +111,25 @@ impl EffectSource {
                 let aura = a.ability.item_aura.clone().filter(|a| a.change.kind != 50);
                 if aura.is_some() || !conditions.is_empty() {
                     sources.push(Self {
-                        item: item.id,
-                        slot: item.slot,
-                        set: None,
-                        aura,
-                        conditions,
+                        item: item.id, slot: item.slot, set: None, enchant: None, aura, conditions,
                     });
+                }
+                // 46C1B0 按原孔顺序遍历，空孔不压缩。校验由同一装扮规则负责。
+                let jewels = catalog.1.validate(a, item.durability, &item.avatar_sockets)?;
+                let occupied = dnf_pvf::equipment::avatar_sockets(&item.avatar_sockets)?
+                    .filter(|c| c.jewel != 0);
+                for (cell, jewel) in occupied.zip(jewels) {
+                    let ability = &jewel.enchant;
+                    if !ability.conditions.is_empty() || ability.item_aura.is_some() {
+                        sources.push(Self {
+                            item: item.id,
+                            slot: item.slot,
+                            set: None,
+                            enchant: Some(EnchantSource::Socket { index: cell.index, jewel: cell.jewel }),
+                            aura: ability.item_aura.clone().filter(|a| a.change.kind != 50),
+                            conditions: ability.conditions.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -135,6 +170,8 @@ impl EquipmentEvent {
 
 #[derive(Default, Debug, Clone)]
 pub struct EventContext {
+    pub status_probability: [i32; 18],
+    pub mode: i32,
     pub target: Option<[u16; 2]>,
     pub target_died: bool,
     pub critical: bool,
@@ -143,19 +180,66 @@ pub struct EventContext {
     pub magical: Option<bool>,
     pub elements: Vec<i32>,
     pub state: Option<&'static str>,
+    /// 461832 → 470BD0 查询整个类别向量。
+    pub categories: Vec<usize>,
     pub target_type: Option<&'static str>,
-    pub my_statuses: Vec<String>,
-    pub target_statuses: Vec<String>,
+    pub my_statuses: Vec<super::active_status::ActiveStatus>,
+    pub target_statuses: Vec<super::active_status::ActiveStatus>,
     pub hp_mp: [(i32, i32); 2],
     pub skill: Option<(u8, i32)>,
     pub overkill: bool,
     pub damage: i32,
+    /// 即使为零也属于已计算的命中，不应等待另一条 14。
+    pub damage_known: bool,
     pub distance: Option<i32>,
     pub attack_type: i32,
     pub attacker: Option<(&'static str, i32)>,
 }
 
 impl EventContext {
+    /// 461E2B 使用有符号小于。461DCE 独立比较最大 HP 的 30%，不读取死亡结算标志。
+    pub fn record_attack(&mut self, hp: i32, maximum: i32, damage: i32, critical: bool) {
+        self.damage = damage;
+        self.damage_known = true;
+        self.critical = critical;
+        self.target_died = hp < damage;
+        self.overkill =
+            hp > 0 && f64::from(damage as f32) >= f64::from(maximum) * f64::from(0.3f32);
+    }
+    /// 461AA9 只有直接发动攻击的角色可以提供职业，物件不能借用发射者的职业和技能。
+    pub fn record_character(&mut self, job: i32, skill: i32) {
+        self.attacker = Some(("character", job));
+        self.skill = (skill >= 0).then_some((job as u8, skill));
+    }
+    /// 4C1B48 在扣血之前检查受击条件，4C2570 另以实际伤害派发事件 6。
+    pub fn hit_events(
+        mut self,
+        before: i32,
+        after: i32,
+        maximum: i32,
+    ) -> impl Iterator<Item = (EquipmentEvent, Self)> {
+        self.hp_mp[0] = (before, maximum);
+        let check = (self.damage > 0).then(|| {
+            let mut checked = self.clone();
+            checked.hp_mp[0].0 = after;
+            (EquipmentEvent::CheckDamage, checked)
+        });
+        std::iter::once((EquipmentEvent::Hit, self)).chain(check)
+    }
+    /// 4646E4 取碰撞源已安装的 ATK，保留元素树的顺序。
+    pub fn from_attack(attack: &crate::attack::AttackInfo) -> Self {
+        Self {
+            elements: attack.elemental_properties.iter().copied().collect(),
+            attack_type: attack.attack_type,
+            magical: match attack.attack_type {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            },
+            ..Default::default()
+        }
+    }
+
     /// 461CDC 和 46299B 对非零攻击成功或被击参数返回真。未提供的事件数据不得视为已命中。
     fn matches(&self, test: &Test, event: EquipmentEvent) -> bool {
         let skill = |job: u8, id: i32, name: &str, index: i32| {
@@ -166,9 +250,17 @@ impl EventContext {
                         .is_some_and(|s| s.trim_matches(['[', ']']) == name))
         };
         match test {
-            Test::Cooltime(_) | Test::DisablePvp(_) => true,
+            Test::Cooltime(_) => true,
+            Test::DisablePvp(n) => *n == 0 || !matches!(self.mode, 4 | 6 | 7 | 9 | 10),
             Test::Time(..) => matches!(event, EquipmentEvent::Timer),
-            Test::Module(m) => m.iter().any(|t| t == "[dungeon]"),
+            Test::Module(m) => m.iter().any(|t| match t.as_str() {
+                "[dungeon]" => matches!(self.mode, 0 | 3),
+                "[pvp]" => self.mode == 4,
+                "[dead tower]" => self.mode == 10,
+                "[war room]" => self.mode == 6,
+                "[assault]" => self.mode == 9,
+                _ => false,
+            }),
             Test::AttackSuccess(n) => matches!(event, EquipmentEvent::AttackSuccess) && *n != 0,
             Test::Hit(n) => matches!(event, EquipmentEvent::Hit) && *n != 0,
             // 461139..461184 的比较是严格大于，461450、4625CB 的近距离不含 150。
@@ -202,14 +294,29 @@ impl EventContext {
             Test::TargetDeath(n) => {
                 matches!(event, EquipmentEvent::AttackSuccess) && *n != 0 && self.target_died
             }
-            Test::TargetType(kind) => self.target_type == Some(kind.as_str()),
+            Test::TargetType(kind) => {
+                self.target_type == Some(kind.as_str())
+                    || self.categories.iter().any(|&index| {
+                        dnf_pvf::monster::MonsterDocument::CATEGORIES
+                            .get(index)
+                            .is_some_and(|name| name.trim_matches(['[', ']']) == kind)
+                    })
+            }
             Test::Attacker(name, id) => self
                 .attacker
                 .is_some_and(|(k, i)| name == k && (*id == -1 || i == *id)),
             Test::MyState(name) => self.state == Some(name.as_str()),
-            Test::MyActiveStatus(name) => self.my_statuses.contains(name),
-            Test::TargetActiveStatus(name) => self.target_statuses.contains(name),
-            Test::Overkill(n) => *n != 0 && self.overkill,
+            Test::MyActiveStatus(name) => {
+                super::active_status::ActiveStatus::from_equipment_name(name)
+                    .is_some_and(|kind| self.my_statuses.contains(&kind))
+            }
+            Test::TargetActiveStatus(name) => {
+                super::active_status::ActiveStatus::from_equipment_name(name)
+                    .is_some_and(|kind| self.target_statuses.contains(&kind))
+            }
+            Test::Overkill(n) => {
+                matches!(event, EquipmentEvent::AttackSuccess) && *n != 0 && self.overkill
+            }
             Test::AttackCondition(name) => match name.as_str() {
                 "critical" => self.critical,
                 "counter" => self.counter,
@@ -220,10 +327,10 @@ impl EventContext {
                 (name.as_str(), self.magical),
                 ("physical", Some(false)) | ("magical", Some(true))
             ),
-            Test::Element(name) => ["fire", "water", "dark", "light"]
-                .iter()
-                .position(|s| *s == name)
-                .is_some_and(|i| self.elements.contains(&(i as i32))),
+            Test::Element(name) => {
+                let element = dnf_pvf::equipment::condition_element(name);
+                (0..4).contains(&element) && self.elements.contains(&element)
+            }
             Test::Skill(list) => self
                 .skill
                 .is_some_and(|(j, id)| list.iter().any(|(name, i)| skill(j, id, name, *i))),
@@ -269,6 +376,7 @@ pub struct EquipmentEffects {
     pub auras: Vec<CNRDAuraModule>,
     pub changes: Vec<(ChangeStatus, i32)>,
     pub buffs: buff::EquipmentBuffs,
+    restores: Vec<Restore>,
 }
 
 #[derive(Debug, Clone)]
@@ -276,16 +384,265 @@ pub struct Activation {
     pub packet: EquipmentEffectPacket,
     pub effects: Vec<Effect>,
     item: u32,
+    enchant: Option<EnchantSource>,
     set: Option<SetAbilitySelection>,
+}
+
+impl Activation {
+    /// 46D386..46D4BD 先做有符号乘除，再按 48081 输入的单精度临时变量向零取整。
+    pub fn absolute_damage(&self, unit: &str, amount: i32) -> Option<i32> {
+        let raw = match unit {
+            "%" => self.packet.arguments.get(1)?.wrapping_mul(amount) / 100,
+            "+" => amount,
+            _ => return None,
+        };
+        let value = crate::numeric::truncate_i32(f64::from(raw as f32));
+        (value > 0).then_some(value)
+    }
+
+    /// 46CE0E 只更新后续效果读取的持续时间，按文件顺序消费，不提前搜寻整个 then 段。
+    pub fn timed_effects(&self) -> impl Iterator<Item = (&Effect, i32)> {
+        timed_effects(&self.effects)
+    }
+}
+
+/// 频道核对召唤声明与客户端执行 then 段共用的时长顺序。
+pub fn timed_effects(effects: &[Effect]) -> impl Iterator<Item = (&Effect, i32)> {
+        let mut duration = 0;
+        effects.iter().filter_map(move |e| {
+            if let Effect::Duration(ms) = e {
+                duration = *ms;
+                None
+            } else {
+                Some((e, duration))
+            }
+        })
+}
+
+/// 46C42F..46C435 的三个局部值在一次 then 分派中共享。切换目标不重置已经确定的时长。
+#[derive(Default)]
+pub struct EffectDuration {
+    effective: i32,
+    human_reduction: i32,
+}
+
+impl EffectDuration {
+    /// 46CEA7..46CEDF 决斗场全体修正立即写入时长，人型护甲修正延迟到查询对象类别时使用。
+    pub fn reduce(&mut self, mode: i32, tag: &str, rate: i32, duration: i32) {
+        if mode != 4 || rate == 0 {
+            return;
+        }
+        match tag {
+            "[reduce duration at pvp module]" => {
+                self.effective = adjust_duration(duration, rate, 0, false)
+            }
+            "[reduce duration to human armor at pvp module]" => self.human_reduction = rate,
+            _ => {}
+        }
+    }
+
+    /// 46D05B、46D79A、46DF48 只在已有结果为零时重新计算，未命中任何对象时不预读。
+    pub fn resolve(&mut self, duration: i32, human: bool) -> i32 {
+        if self.effective == 0 {
+            self.effective = adjust_duration(duration, 0, self.human_reduction, human);
+        }
+        self.effective
+    }
+}
+
+/// 464428..4645A4 先判整条记录，再用同一随机值决定是否排除人型护甲。未过整体概率不扣料。
+fn probability_filter(draw: i32, probability: i32, reduction: i32, human: i32) -> Option<bool> {
+    let limit = |rate| probability.wrapping_mul(100i32.wrapping_sub(rate));
+    (draw < limit(reduction)).then(|| human != 0 && draw >= limit(human))
+}
+
+/// 46CE99、46D05B 按原整数运算修正时长，已有全体修正时不重复扣减。
+pub fn adjust_duration(duration: i32, reduce: i32, human_reduce: i32, human: bool) -> i32 {
+    let rate = if reduce == 0 && human {
+        human_reduce
+    } else {
+        reduce
+    };
+    if rate == 0 {
+        duration
+    } else {
+        duration.wrapping_mul(100i32.wrapping_sub(rate)) / 100
+    }
+}
+
+/// 46CF01..46D0F2 先按名称或 any 选择种类，再用目标的类别和等级表构造一次异常请求。
+pub fn status_request(
+    effect: &Effect,
+    selected: super::active_status::ActiveStatus,
+    table: &dnf_pvf::active_status::ActiveStatusTable,
+    flags: u32,
+    duration: i32,
+) -> Option<crate::attack::AttackActiveStatus> {
+    let Effect::ActiveStatus(name, level, parameters) = effect else {
+        return None;
+    };
+    if name == "any" {
+        return Some(selected.parameters(table, *level, flags));
+    }
+    if parameters.len() != selected.parameter_count() {
+        return None;
+    }
+    Some(crate::attack::AttackActiveStatus {
+        status: selected as i32,
+        level: *level,
+        duration,
+        parameters: parameters.clone(),
+        ..Default::default()
+    })
 }
 
 /// 464392..464483 每次进入抽取分支使用房间基准与序号，93F9D0 再乘十并对 10000 取余。
 pub fn probability_draw(room_seed: u32, index: u32) -> i32 {
-    let seed = room_seed.wrapping_add(0x14a6c9au32.wrapping_add(index).wrapping_mul(10));
-    (SeededRandom { seed }.next_value() % 10000) as i32
+    room_random(room_seed, 0x14a6c9au32.wrapping_add(index), 10000) as i32
+}
+
+/// 5AEEC6、5AFBE0 按累计插值扣除已交付的整数，帧率不会改变总恢复量。
+#[derive(Debug)]
+pub(crate) struct Restore {
+    pub(crate) hp: bool,
+    start: i32,
+    duration: i32,
+    total: i32,
+    delivered: i32,
+}
+
+impl Restore {
+    /// 4C1CB4..4C1D58 以负伤害建立独立的 HP 或 MP 实例；与装备恢复共用累计交付。
+    pub(crate) fn from_hit(attack: &crate::attack::AttackInfo, damage: i32, now: i32) -> Option<Self> {
+        let hp = match attack.hit_attack_type {
+            2 => true,
+            4 => false,
+            _ => return None,
+        };
+        Some(Self::new(hp, false, damage.wrapping_neg(), 0, 1000, now))
+    }
+
+    /// 最后一帧先结算剩余差额，随后才回收。
+    pub(crate) fn active(&self, now: i32) -> bool {
+        now.wrapping_sub(self.start) < self.duration
+    }
+    /// 5AEF26、5AFC58 先保存累计交付量，未控制期间只推进实例，重新接管不会追扣。
+    pub(crate) fn hit_change(&mut self, now: i32, controlled: bool) -> i32 {
+        let change = self.tick(now);
+        if controlled { change } else { 0 }
+    }
+    /// 46D851 的百分比在挂接时取上限，负量与正量都朝零截断。
+    pub(crate) fn new(hp: bool, percent: bool, amount: i32, maximum: i32, duration: i32, start: i32) -> Self {
+        let total = if percent {
+            crate::numeric::truncate_i32(f64::from(
+                (f64::from(maximum) * f64::from(amount) * f64::from(0.01_f32)) as f32,
+            ))
+        } else {
+            amount
+        };
+        Self {
+            hp,
+            start,
+            duration,
+            total,
+            delivered: 0,
+        }
+    }
+    /// 仅交付本帧尚未计入的部分，已经到期的记录可在提交后移除。
+    pub(crate) fn tick(&mut self, now: i32) -> i32 {
+        let elapsed = now.wrapping_sub(self.start);
+        let value = crate::numeric::truncate_i32(crate::random::interpolate_range(
+            0.,
+            self.total as f32,
+            elapsed,
+            self.duration,
+        ));
+        let delta = value.wrapping_sub(self.delivered);
+        self.delivered = value;
+        delta
+    }
 }
 
 impl EquipmentEffects {
+    /// 472690、472880 分别建立独立的 HP 与 MP 恢复实例。
+    pub fn restore(
+        &mut self,
+        stat: &str,
+        unit: &str,
+        amount: i32,
+        duration: i32,
+        now: i32,
+        player: &crate::jobs::player::PlayerCharacter,
+    ) -> Result<()> {
+        let hp = stat.eq_ignore_ascii_case("hp");
+        if !hp && !stat.eq_ignore_ascii_case("mp") {
+            return Ok(());
+        }
+        let maximum = if hp {
+            player.runtime.attributes.integer("[hp max]")?
+        } else {
+            player.skill_environment.maximum_mp
+        };
+        self.restores.push(Restore::new(
+            hp,
+            unit == "%",
+            amount,
+            maximum,
+            duration,
+            now,
+        ));
+        Ok(())
+    }
+    /// 每次交付都经过原资源请求，保留独立效果的先后顺序和上限裁剪。
+    pub fn advance_restores(
+        &mut self,
+        player: &mut crate::jobs::player::PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        let r = &mut player.runtime;
+        for row in &mut self.restores {
+            if r.hp.dead {
+                break;
+            }
+            // 副本只推进累计量，资源由 0C、0D 校准。接管时不能再交付之前已经过的部分。
+            let delta = row.tick(now);
+            if delta == 0 || !r.controlling {
+                continue;
+            }
+            if row.hp {
+                r.request_hp(r.hp.value.wrapping_add(delta), false)?;
+            } else {
+                let env = &mut player.skill_environment;
+                env.dead = r.hp.dead;
+                player
+                    .usage
+                    .mp
+                    .request(player.usage.mp.value.wrapping_add(delta), false, env)?;
+            }
+        }
+        self.restores
+            .retain(|row| !r.hp.dead && row.active(now));
+        Ok(())
+    }
+
+    /// 每条异常声明只选一次种类，多个目标共用同一抽取，具体参数按各自对象类型取值。
+    pub fn equipment_status_kind(
+        &mut self,
+        name: &str,
+    ) -> Option<super::active_status::ActiveStatus> {
+        if name == "any" {
+            return Some(self.random_status());
+        }
+        super::active_status::ActiveStatus::from_equipment_name(name)
+    }
+
+    /// 46CF63 的 any 与概率使用同一抽取序号。跳过加速与祝福两个下标。
+    pub fn random_status(&mut self) -> super::active_status::ActiveStatus {
+        let index = 0x14a6c9au32.wrapping_add(self.random_index);
+        self.random_index = self.random_index.wrapping_add(1);
+        let n = room_random(self.room_seed, index, 16) as usize;
+        super::active_status::ActiveStatus::ALL[if n > 11 { n + 2 } else { n }]
+    }
     /// 45FC40 入房时重置序号和冷却标志，撤销上一个场景的全部作用对象。
     pub fn enter(&mut self, room_seed: u32, now: i32, sources: &[EffectSource]) {
         *self = Self {
@@ -317,6 +674,7 @@ impl EquipmentEffects {
             let same = previous.iter().position(|s| {
                 (s.source.item, s.source.slot, &s.source.set)
                     == (source.item, source.slot, &source.set)
+                    && s.source.enchant == source.enchant
                     && s.deadlines.len() == source.conditions.len()
             });
             let (deadlines, timer) = same
@@ -372,10 +730,27 @@ impl EquipmentEffects {
                     state.timer = (repeat != 0).then_some(now);
                 }
                 let mut probability = 100i32;
+                let mut reduction = 0i32;
+                let mut human_reduction = 0i32;
                 let mut costs = BTreeMap::<u32, u32>::new();
                 for e in &condition.effects {
                     match e {
                         Effect::Probability(n) => probability = *n,
+                        // 464333..464374 将 any 和第 17 槽映射到第零项，修正当前概率。
+                        Effect::ActiveStatus(name, ..) => {
+                            let index = super::active_status::ActiveStatus::from_equipment_name(name)
+                                .map(|kind| kind as usize).unwrap_or(18);
+                            if index < 18 || name == "any" {
+                                probability = probability.wrapping_add(ctx.status_probability[if index >= 17 { 0 } else { index }]);
+                            }
+                        }
+                        Effect::ReduceProbability(tag, n) if ctx.mode == 4 => match tag.as_str() {
+                            "[reduce probability to human armor at pvp module]" => {
+                                human_reduction = *n
+                            }
+                            "[reduce probability at pvp module]" => reduction = *n,
+                            _ => {}
+                        },
                         Effect::ConsumeItem(id, count) => {
                             let total = costs.entry(*id).or_default();
                             *total = total
@@ -385,10 +760,15 @@ impl EquipmentEffects {
                         _ => {}
                     }
                 }
-                if draw >= probability.wrapping_mul(100)
-                    || costs
-                        .iter()
-                        .any(|(id, n)| inventory.get(id).copied().unwrap_or(0) < *n)
+                // 464428..4645A4 同一次抽取决定整条效果和人型护甲过滤位。
+                let Some(exclude_human) =
+                    probability_filter(draw, probability, reduction, human_reduction)
+                else {
+                    continue;
+                };
+                if costs
+                    .iter()
+                    .any(|(id, n)| inventory.get(id).copied().unwrap_or(0) < *n)
                 {
                     continue;
                 }
@@ -412,7 +792,7 @@ impl EquipmentEffects {
                         *cooldown = Some((now as u32).wrapping_add(*ms as u32));
                     }
                 }
-                let mut arguments = vec![0];
+                let mut arguments = vec![i32::from(exclude_human)];
                 if matches!(event, EquipmentEvent::AttackSuccess | EquipmentEvent::Hit) {
                     if ctx.target.is_none() {
                         arguments.extend([0, 0]);
@@ -425,6 +805,7 @@ impl EquipmentEffects {
                 results.push(Activation {
                     item: source.item,
                     set: source.set.clone(),
+                    enchant: source.enchant,
                     packet: EquipmentEffectPacket {
                         owner,
                         event: event.code(),
@@ -447,6 +828,7 @@ impl EquipmentEffects {
             s.source.slot == activation.packet.slot
                 && s.source.item == activation.item
                 && s.source.set == activation.set
+                && s.source.enchant == activation.enchant
         })
     }
 
@@ -472,6 +854,7 @@ impl EquipmentEffects {
         Ok(Some(Activation {
             item: source.item,
             set: source.set.clone(),
+            enchant: source.enchant,
             packet,
             effects: condition.effects.clone(),
         }))

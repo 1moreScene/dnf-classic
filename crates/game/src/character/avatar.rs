@@ -33,6 +33,7 @@ impl BonusValue {
 
 #[derive(Default, Debug)]
 pub struct Bonuses {
+    status_control: super::active_status::StatusControl,
     values: Vec<(String, BonusValue)>,
     pub skills: Vec<SkillLevelAdjustment>,
     pub room_speed: f32,
@@ -97,6 +98,7 @@ impl Bonuses {
     }
     /// 普通装备与装扮共用标量、技能等级和城镇速度的属性追加入口。
     pub(super) fn ability_values(&mut self, a: &Ability) -> Result<()> {
+        self.status_control.append(&a.status_controls);
         for (k, &v) in &a.values {
             self.add_integer(k, v);
         }
@@ -165,6 +167,7 @@ impl Bonuses {
     }
     /// 从新装载的 CHR 或网络基础记录起算，百分比和装备防御进入各自的公共字段。
     pub fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
+        a.status_control = self.status_control;
         for (key, value) in &self.values {
             let n = value.floating();
             let integer = value.integer();

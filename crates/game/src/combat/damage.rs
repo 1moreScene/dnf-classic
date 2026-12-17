@@ -164,7 +164,57 @@ pub struct DamageCalculationResult {
     pub recorded_additional_damage: i32,
 }
 
+impl AttackInfo {
+    /// 4F92F0 → 4FD35F 使用房间基准，与暴击、条件效果及命中通知的随机序列相互独立。
+    /// 4FD37A 先把百分率乘积存为 f32，再乘受击前当前生命、截断，最后按怪物类型整除。
+    pub fn weakness_damage(&self, room_seed: u32, hp: i32, monster: Option<(u8, bool)>) -> Option<i32> {
+        let [chance, percent] = self.weakness;
+        if chance <= 0. || !(self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0) {
+            return None;
+        }
+        let draw = crate::random::room_random(room_seed, 0x1ecec1c, 10000);
+        if f64::from(chance) * 100. <= f64::from(draw) {
+            return None;
+        }
+        let addition = truncate_i32(f64::from(hp) * f64::from(percent * 0.01_f32));
+        Some(match monster {
+            Some((1 | 2, _)) => addition / 3,
+            Some((3, _) | (_, true)) => addition / 6,
+            _ => addition,
+        })
+    }
+}
+
 impl DamageCalculationInput {
+    /// 装备条件和实际命中使用同一套暴击输入。
+    fn critical_context(&self) -> CriticalHitContext {
+        CriticalHitContext {
+            attack_type: self.attack.attack_type,
+            attacker_flags: self.attacker.attribute_source_flags,
+            defender_flags: self.defender.object_flags,
+            attacker_is_passive: self.event.independent.independent_source,
+            back_attack: self.event.back_attack,
+            attack_critical_hit: self.attack.critical_hit,
+            extra_back_critical_hit: self.attack.additional_back_critical_hit,
+            physical_critical_hit: self.attacker.critical_hit[0],
+            magical_critical_hit: self.attacker.critical_hit[1],
+            physical_back_critical_hit: self.attacker.back_critical_hit[0],
+            magical_back_critical_hit: self.attacker.back_critical_hit[1],
+            passive_critical_hit: self.attacker.passive_critical_hit,
+            defender_critical_resistance: self.defender.critical_resistance,
+            critical_damage_rate: self.attacker.critical_damage_multiplier,
+            base_critical_multiplier: self.rules.base_critical_multiplier,
+        }
+    }
+    /// 预读当前命中的判定。先跳过浮动量抽取，不修改公共随机序列和命中历史。
+    pub(crate) fn critical_for_equipment(&self) -> bool {
+        let mut random = SeededRandom {
+            seed: self.event.seed,
+        };
+        random.next_value();
+        self.critical_context().apply(&mut 0., &mut random)
+    }
+
     /// 原 9368D0 的模式等级选择；武器伤害采用角色属性来源等级，其它分支采用目标等级。
     fn variance_level(&self) -> i32 {
         match self.event.mode {
@@ -384,24 +434,7 @@ impl DamageCalculationInput {
         if damage < 0.0 {
             damage = 0.0;
         }
-        let critical = CriticalHitContext {
-            attack_type: self.attack.attack_type,
-            attacker_flags: self.attacker.attribute_source_flags,
-            defender_flags: self.defender.object_flags,
-            attacker_is_passive: self.event.independent.independent_source,
-            back_attack: self.event.back_attack,
-            attack_critical_hit: self.attack.critical_hit,
-            extra_back_critical_hit: self.attack.additional_back_critical_hit,
-            physical_critical_hit: self.attacker.critical_hit[0],
-            magical_critical_hit: self.attacker.critical_hit[1],
-            physical_back_critical_hit: self.attacker.back_critical_hit[0],
-            magical_back_critical_hit: self.attacker.back_critical_hit[1],
-            passive_critical_hit: self.attacker.passive_critical_hit,
-            defender_critical_resistance: self.defender.critical_resistance,
-            critical_damage_rate: self.attacker.critical_damage_multiplier,
-            base_critical_multiplier: self.rules.base_critical_multiplier,
-        }
-        .apply(&mut damage, &mut random);
+        let critical = self.critical_context().apply(&mut damage, &mut random);
         let mut value = f64::from(damage);
         let recorded = if self.event.additional_hit_bonus {
             value *= f64::from(1.1_f32);

@@ -102,7 +102,7 @@ fn declared_object_alpha() -> Result<()> {
             let doc = PassiveObjectDocument::parse(script.as_bytes())?;
             assert!(doc.diagnostics.is_empty());
             assert_eq!(doc.transparent, tag);
-            MapObject::create(&assets, 5000, barrel.clone(), doc, row)?
+            MapObject::create(&mut assets, 5000, barrel.clone(), doc, row)?
         };
         let mut world = MapScene::load(&mut assets, path.into(), map.clone(), vec![object], None)?;
         world.follow_world([pos[0], pos[1]]);
@@ -208,5 +208,176 @@ fn actor_and_map_objects() -> Result<()> {
     scene.advance(201);
     world.update_object_alpha(&mut scene, &mut assets)?;
     assert!(scene.actor_objects.is_empty() && world.actor_visibility.is_empty());
+    Ok(())
+}
+
+/// 验证观察者没有本地角色时，地图物件仍从 OBJ 取得覆盖透明度。
+#[test]
+fn observer_object_alpha() -> Result<()> {
+    use dnf_game::passive_object::visibility::ObjectScene;
+    let (mut assets, _, path) = setup()?;
+    let mut map = Map::parse(&assets.pvf.read(path)?)?;
+    let first = map.animations.len();
+    map.passive_objects = vec![[5000, 669, 289, 0]];
+    use dnf_protocol::pvp::PvpSeats;
+    let mut view = ObjectScene::default();
+    // 先读 41 全表，再消费 42 和 43。房间线路模式 0 不应覆盖游戏模式 4。
+    let mut list = vec![1, 0, 7, 0, 0, 1, 0, 0, 0, b'A', 0, 0, 2, 0, 0];
+    for i in 0..8 {
+        list.extend(if i == 6 { [0, 45, 1] } else { [255; 3] });
+    }
+    list.extend([0; 5]);
+    use dnf_protocol::pvp::{PvpRoomInfo, PvpRoomState};
+    assert!(PvpRoomInfo::parse_list(&list[..list.len() - 1]).is_err());
+    let rooms = PvpRoomInfo::parse_list(&list)?;
+    assert!(!view.receive_rooms(302, &rooms));
+    assert!(view.receive_rooms(301, &rooms));
+    assert_eq!(
+        (view.room, view.mode, view.local_seat),
+        (Some(7), Some(4), Some(6))
+    );
+    let state = PvpRoomState::parse(&[7, 0, 1, 6, 2, 0, 0, 0, 0, 0, 0])?;
+    assert_eq!(state.room, 7);
+    assert_eq!(state.map, 2);
+    let packet = |room, team, actor: u16| {
+        let [lo, hi] = actor.to_le_bytes();
+        PvpSeats::parse(&[room, 0, 0, 1, 6, team, lo, hi])
+    };
+    assert!(!view.receive_seats(301, &packet(8, 3, 301)?));
+    assert!(view.receive_seats(301, &packet(7, 3, 301)?));
+    assert!(view.receive_seats(301, &packet(7, 255, u16::MAX)?));
+    assert_eq!(view.local_seat, None);
+    assert_eq!(view.room, None);
+    assert!(!view.receive_seats(301, &packet(7, 4, 301)?));
+    assert!(view.receive_rooms(301, &rooms));
+    assert!(view.receive_seats(301, &packet(7, 4, 301)?));
+    assert!(PvpSeats::parse(&[7, 0, 0, 1, 6, 4, 45]).is_err());
+    let mut world = MapScene::load_in_scene(&mut assets, path.into(), map, vec![], None, view)?;
+    world.follow_world([669, 260]);
+    let mut scene = world.scene_with_object(&mut assets, 260, |_, _| Ok(()))?;
+    scene.advance(200);
+    world.update_object_alpha(&mut scene, &mut assets)?;
+    let id = scene.find(&format!("map-animation-{first}"))?;
+    assert_eq!(scene.state(id)?.animation_alpha, Some(100));
+    Ok(())
+}
+
+/// 真实冰块 ACT 在单人地图激活并进入末动作，移除后不能再阻挡角色。
+#[test]
+fn trap_lifetime() -> Result<()> {
+    use dnf_game::action::{Candidate, Command, Key, Kind};
+    let (mut assets, _, path) = setup()?;
+    let mut map = Map::parse(&assets.pvf.read(path)?)?;
+    // 未启用的活动行在过滤前就占用行号。
+    map.passive_objects = vec![[8165, 669, 289, 0], [8809, 669, 289, 0]];
+    let mut replica = MapScene::load(&mut assets, path.into(), map.clone(), vec![], None)?;
+    let mut world = MapScene::load(&mut assets, path.into(), map, vec![], None)?;
+    let actor = Candidate {
+        key: Key::Character([1, 1]),
+        network: Some([1, 1]),
+        kind: Kind::Character(0),
+        team: Some(0),
+        position: [600, 289, 0],
+        right: true,
+        level: 1,
+        hp: Some(1),
+        max: Some(1),
+        mp: None,
+        alive: true,
+        confused: false,
+        master: None,
+        ai_target: None,
+        velocity: None,
+        attack: None,
+    };
+    let candidates: std::sync::Arc<[_]> = std::sync::Arc::from([actor]);
+    for now in [100, 10100, 10101] {
+        world.advance_traps(&assets.pvf, now, candidates.clone(), false, None)?;
+        replica.advance_traps(&assets.pvf, now, candidates.clone(), true, None)?;
+        let host = &mut world.traps.as_mut().unwrap().world;
+        let peer = &mut replica.traps.as_mut().unwrap().world;
+        use dnf_protocol::peer::*;
+        for msg in host.take_messages() {
+            match msg.opcode {
+                DO_BEHAVIOR => {
+                    peer.receive_behavior(&BehaviorPacket::decode_body(&msg.body)?, now)?
+                }
+                SET_STATE => {
+                    peer.receive_object_state(&SetStatePacket::decode_body(&msg.body)?, now)?
+                }
+                DESTROY_OBJECT => {
+                    peer.receive_destroy(DestroyObjectPacket::decode_body(&msg.body)?.0)?
+                }
+                _ => panic!("unknown MAP packet {}", msg.opcode),
+            }
+        }
+        assert_eq!(peer.instances[0].local_identity(), [MAP_OBJECT_NETWORK, 1]);
+        assert!(peer.take_messages().is_empty());
+        assert_eq!(
+            world.collision_map().passive_objects.len(),
+            usize::from(now <= 10100)
+        );
+    }
+    let peer = &mut replica.traps.as_mut().unwrap().world;
+    assert!(matches!(peer.directed.as_slice(), [(_,_,Command::SpawnSummon(s))] if s.index==50078));
+    let traps = world.traps.as_ref().unwrap();
+    assert!(
+        matches!(traps.world.directed.as_slice(), [(_,_,Command::SpawnSummon(s))] if s.index == 50078)
+    );
+    assert!(
+        traps.world.instances[0]
+            .animation_path()
+            .ends_with("/icehalf.ani")
+    );
+    Ok(())
+}
+
+/// 8104 的 21h 原行触发 48012 预警。接收方须先回放声明，再在房主席位接收创建。
+#[test]
+fn map_warning_peer() -> Result<()> {
+    use dnf_game::{action::{Candidate,Key,Kind},passive_object::ObjectWorld,particle_scene::ParticleScene};
+    use dnf_protocol::peer::*;
+    let (mut assets,_,path)=setup()?;
+    let mut map=Map::parse(&assets.pvf.read(path)?)?;
+    map.passive_objects=vec![[8104,1019,440,0]];
+    let mut host=MapScene::load(&mut assets,path.into(),map.clone(),vec![],None)?;
+    let mut peer=MapScene::load(&mut assets,path.into(),map,vec![],None)?;
+    let id=[0x111,11];
+    let scene:std::sync::Arc<[_]>=std::sync::Arc::from([Candidate {
+        key:Key::Character(id), network:Some(id),kind:Kind::Character(2),team:Some(0),
+        position:[1019,440,0],right:true,level:1,hp:Some(1),max:Some(1),mp:None,
+        alive:true,confused:false,master:None,ai_target:None,velocity:None,attack:None,
+    }]);
+    let mut actor=ObjectWorld::default();
+    let mut replica=ObjectWorld::default();
+    let mut particles=ParticleScene::default();
+    let mut count=0;
+    actor.install_scene(id,false,scene.clone());
+    replica.install_scene(id,true,scene.clone());
+    for now in [0,4999,5000,5001,7601] {
+        host.advance_traps(&assets.pvf,now,scene.clone(),false,Some((2,&mut actor)))?;
+        peer.advance_traps(&assets.pvf,now,scene.clone(),true,Some((2,&mut replica)))?;
+        let receiver=&mut peer.traps.as_mut().unwrap().world;
+        for msg in host.traps.as_mut().unwrap().world.take_messages() {
+            match msg.opcode {
+                DO_BEHAVIOR => receiver.receive_behavior(&BehaviorPacket::decode_body(&msg.body)?,now)?,
+                SET_STATE => receiver.receive_object_state(&SetStatePacket::decode_body(&msg.body)?,now)?,
+                _ => panic!("unexpected MAP opcode {}",msg.opcode),
+            }
+            receiver.route_map_children(2,&mut replica);
+        }
+        particles.advance(&assets.pvf,&mut actor,now)?;
+        for msg in actor.take_messages() {
+            assert_eq!(msg.opcode,CREATE_PASSIVE_OBJECT);
+            let p=StationaryObjectPacket::<24>::decode_body(&msg.body)?;
+            assert_eq!(p.identity[0],passive_network(2));
+            assert_eq!(p.index,48012);
+            assert_eq!(WarningData::header(&p.data)?.index,8105);
+            assert!(replica.receive_act_warning(&assets.pvf,&p,now)?);
+            assert!(!replica.receive_act_warning(&assets.pvf,&p,now)?);
+            count+=1;
+        }
+    }
+    assert_eq!(count,1);
     Ok(())
 }

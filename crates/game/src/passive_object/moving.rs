@@ -5,7 +5,7 @@ use dnf_pvf::equipment::PassiveObjectEffect;
 type Packet = PassiveObjectPacket<ParticleMovement>;
 
 /// 912DE6..9130C0 的序号和 4496A0 的初值。未写入的透明度两个端点均为 100。
-pub(super) fn movement(
+pub(crate) fn movement(
     d: &ParticleDocument,
     position: [i32; 3],
     right: bool,
@@ -52,21 +52,21 @@ pub(super) fn movement(
 }
 
 /// 用同一份 PTL 初始化两端的时钟、角度和坐标，首帧行为必须在登记网络号之后执行。
-pub(super) fn initial_motion(m: &ParticleMovement, now: i32) -> ParticleMotion {
+pub(crate) fn initial_motion(m: &ParticleMovement, now: i32) -> ParticleMotion {
     ParticleMotion::new(
         crate::particle::Spawn {
             object: 0,
             at: now,
             position: m.position.map(|v| v as f32),
             rotation: m.rotation.map(f32::from),
-            rate: 1.,
+            variation: Default::default(),
         },
         m.right,
     )
 }
 
 /// 仅从已获准的本地声明解析路径，报文不携带资源文件名。
-pub(super) fn load_motion(pvf: &Archive, path: &str) -> Result<Arc<ParticleDocument>> {
+pub(crate) fn load_motion(pvf: &Archive, path: &str) -> Result<Arc<ParticleDocument>> {
     let doc = ParticleDocument::parse_for_playback(&pvf.read(path)?)?;
     ensure!(
         doc.diagnostics.is_empty(),
@@ -154,7 +154,7 @@ impl ObjectWorld {
     }
 
     /// 944F0D 读取完毕后，按已登记的 ACT 或装备声明复核全部轴参数和运动类型。
-    fn accept_moving(
+    pub(crate) fn accept_moving(
         &mut self,
         pvf: &Archive,
         p: &Packet,
@@ -163,17 +163,36 @@ impl ObjectWorld {
         now: i32,
     ) -> Result<bool> {
         ensure!(
-            self.remote && p.identity != p.owner && p.data.is_empty(),
+            self.remote && p.identity != p.owner,
             "invalid particle source"
         );
         if self.instances.iter().any(|o| o.peer_id == Some(p.identity)) {
             return Ok(false);
         }
         let doc = load_motion(pvf, path)?;
+        self.accept_motion(pvf, p, doc, master, now)
+    }
+
+    /// 动态射角与预置路径在完成本地参数核对后共用实例创建和身份检查。
+    pub(super) fn accept_motion(
+        &mut self,
+        pvf: &Archive,
+        p: &Packet,
+        doc: Arc<ParticleDocument>,
+        master: Option<Key>,
+        now: i32,
+    ) -> Result<bool> {
+        if !self.remote
+            || p.identity == p.owner
+            || self.instances.iter().any(|o| o.peer_id == Some(p.identity))
+        {
+            return Ok(false);
+        }
         if movement(&doc, p.motion.position, p.motion.right)? != p.motion {
             return Ok(false);
         }
         let def = ObjectDefinition::load(pvf, p.index.into())?;
+        let parameters = super::additional::Parameters::parse(&def, &p.data)?;
         self.spawn_registered(
             ObjectSpawn {
                 definition: def.into(),
@@ -185,6 +204,10 @@ impl ObjectWorld {
             false,
             Some((p.identity[0], Some(p.identity[1]))),
         )?;
+        self.instances
+            .last_mut()
+            .context("missing created object")?
+            .install_parameters(parameters)?;
         Ok(true)
     }
 
@@ -271,6 +294,14 @@ impl ObjectWorld {
         let Some((bytes, 0)) = p.motion else {
             return Ok(false);
         };
+        if self.remote
+            && let Some(o) = self
+                .instances
+                .iter_mut()
+                .find(|o| !o.dead && o.peer_id == Some(p.identity) && o.ice_wave.is_some())
+        {
+            return o.receive_wave_motion(bytes, now);
+        }
         let Some(o) = self.instances.iter_mut().find(|o| {
             self.remote
                 && !o.dead

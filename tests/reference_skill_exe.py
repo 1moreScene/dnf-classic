@@ -161,6 +161,27 @@ class OriginalSkills(OriginalPhysics):
         self.call(0x4e2f70, [vector], receiver=self.actor)
         return tuple(self.call(0x402180, [], receiver=self.skill + offset) for offset in (0x314, 0x31c))
 
+    def maintain_table(self, endpoints, maximum):
+        """564DC2 调用原插值器后按单精度回写，保留小数部分。"""
+        first, last = struct.unpack('<II', struct.pack('<ff', *endpoints))
+        return [struct.unpack('<f', struct.pack('<f', self.call(
+            0xbc7400, [first, last, index, maximum - 1], floating=True)))[0]
+            for index in range(maximum)]
+
+    def initial_and_maintain(self, level, start, maintain, weapon, owner):
+        """调用原 561F90、563340，所有者与浮点读操作复用已有受控环境。"""
+        self.reset()
+        self.protect(self.skill + 8, 46)
+        self.protect(self.skill + 0x31c, level)
+        self.protect(self.skill + 0x208, weapon)
+        self.write_vector(self.skill + 0x2d8, start, 8, self.protect)
+        self.write_vector(self.skill + 0x190, maintain, 8,
+                          lambda p, v: self.cpu.mem_write(p, struct.pack('<f', v)))
+        if owner:
+            self.configure_owner(owner)
+        args = [self.actor if owner else 0, -1]
+        return self.call(0x561f90, args), self.call(0x563340, args, floating=True)
+
     def level_table(self, case):
         """执行原 BC7400 和原 CRT 截断，不用 Python 实现插值公式。"""
         first, last = (struct.unpack('<I', struct.pack('<f', v))[0] for v in case['range'])

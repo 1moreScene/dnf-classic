@@ -1,11 +1,47 @@
 //! 物品库存实例与分配计划。原类型、槽段、容量及证据边界见 docs/resources/inventory-grant.md。
-use anyhow::{Result, bail, ensure};
-use dnf_protocol::inventory::Item;
+use anyhow::{Context, Result, bail, ensure};
+use dnf_protocol::inventory::{EQUIPMENT_SLOTS, Item, QUICK_ITEM_SLOTS};
 use dnf_pvf::{
     Archive,
-    equipment::{Catalog, Equipment},
+    equipment::{Catalog, Equipment, Stackable},
 };
 use std::collections::BTreeMap;
+/// 绝对到期日与频道库存统一使用 Unix 秒。客户端仅预检，频道仍以自己的时钟为准。
+pub fn unix_seconds() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |v| v.as_secs() as i64)
+}
+
+/// 背包按槽位顺序跨堆选取额外材料。无限道具保留本体，整个计划共用一份库存快照。
+pub fn use_costs(
+    bag: &dnf_protocol::inventory::CNRDInventory,
+    slot: u16,
+    item: &Stackable,
+) -> Option<Vec<dnf_protocol::inventory::Material>> {
+    use dnf_protocol::inventory::Material;
+    let source = bag.item(0, slot)?;
+    if source.additional == 0 { return None; }
+    let mut rows = Vec::new();
+    if item.kind != "[unlimited waste]" {
+        rows.push(Material {slot, id:source.id, amount:1});
+    }
+    if let Some(rule) = &item.consumable {
+        for &(id, mut left) in &rule.costs {
+            for (&slot, stack) in bag.spaces.get(&0)?.range(3..) {
+                if stack.id != id || stack.additional == 0 { continue; }
+                let amount = left.min(stack.additional);
+                rows.push(Material {slot, id, amount});
+                left -= amount;
+                if left == 0 { break; }
+            }
+            if left != 0 { return None; }
+        }
+    }
+    Some(rows)
+}
+
+mod enchant;
+pub use enchant::EnchantPlan;
 
 /// 镶嵌只生成待提交的实例和按首次使用排序的堆栈余量，不直接改动库存。
 pub struct EmblemPlan {
@@ -69,12 +105,17 @@ impl EmblemPlan {
     }
 }
 
+/// 484490 → 4841F0 普通角色的装备等级要求，图标和穿戴共用。
+fn meets_equipment_level(equipment: &Equipment, level: u8) -> bool {
+    u32::from(level) >= equipment.minimum_level.unwrap_or_default().max(1)
+}
+
 /// 488B4F、4C74F4 和 4C760D 的部位、职业与普通等级限制，已穿戴行也复用这些校验。
 pub fn check_worn(equipment: &Equipment, slot: u16, job: u8, level: u8) -> Result<()> {
     ensure!(slot == u16::from(equipment.slot), "wrong equipment slot");
     equipment.check_job(job)?;
     ensure!(
-        u32::from(level) >= equipment.minimum_level.unwrap_or_default().max(1),
+        meets_equipment_level(equipment, level),
         "equipment level requirement"
     );
     Ok(())
@@ -85,7 +126,7 @@ pub fn is_unpurified(enhance_type: u8) -> bool {
     enhance_type == 0x80
 }
 
-/// 4C7530..4C757D 仅在申请穿入时查询技能。缺失对象和零级均不允许穿入。
+/// 4C7530..4C757D 本机角色检查所需技能。缺失对象和零级均不满足条件。
 pub fn meets_required_skill(
     equipment: &Equipment,
     level: impl FnOnce(i32) -> Result<Option<i32>>,
@@ -100,6 +141,31 @@ pub fn meets_required_skill(
     )
 }
 
+/// 角色 +45C → 4C73F0，普通城镇和地下城的本机资格。独立于冷却、使用场所和交易限制。
+pub fn meets_item_requirements(
+    catalog: &Catalog,
+    id: u32,
+    job: u8,
+    level: u8,
+    pause: crate::character::state::PauseKind,
+    has_creature: bool,
+    skill_level: impl FnOnce(i32) -> Option<i32>,
+) -> Result<bool> {
+    if pause == crate::character::state::PauseKind::Full {
+        return Ok(false);
+    }
+    if let Some(equipment) = catalog.0.get(&id) {
+        return Ok(equipment.allows_job(job)
+            && meets_equipment_level(equipment, level)
+            && meets_required_skill(equipment, |index| Ok(skill_level(index)))?);
+    }
+    let item = catalog.1.stackables.get(&id).context("unregistered STK")?;
+    // 4C7583..4C75EA 未穿戴宠物时排除 CNCreatureFeed 和编号 25 的 CNUsableStackable。
+    Ok(item.meets_level_and_enabled(i32::from(level))
+        && item.usable_jobs.get(job as usize) == Some(&true)
+        && (has_creature || (item.kind != "[feed]" && id != 25)))
+}
+
 pub struct Destination {
     pub space: u8,
     pub slots: std::ops::Range<u16>,
@@ -108,15 +174,38 @@ pub struct Destination {
     pub extra_stacks: Option<std::ops::Range<u16>>,
 }
 
+/// 自助领取目录和频道校验共用背包的五个分栏。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClaimCategory {
+    Equipment,
+    Consumable,
+    Material,
+    ExpertMaterial,
+    Avatar,
+}
+
 impl Destination {
+    /// 不把任务物品、徽章和宠物并入普通消耗品。
+    pub fn claim_category(&self, id: u32) -> Option<ClaimCategory> {
+        use ClaimCategory::*;
+        // player_frames 中前三个编号对应金币、复活币和胜点，不能写入普通物品行。
+        if id < u32::from(QUICK_ITEM_SLOTS.start) {
+            return None;
+        }
+        match (self.space, self.slots.start) {
+            (0, 9) => Some(Equipment),
+            (0, 41) => Some(Consumable),
+            (0, 73) => Some(Material),
+            (0, 137) => Some(ExpertMaterial),
+            (1, 0) => Some(Avatar),
+            _ => None,
+        }
+    }
+
     /// 486720 的物品分栏与三至八号快捷槽共用真实空间，交换两端均须满足各自的物品类型。
     pub fn accepts(&self, space: u8, slot: u16) -> bool {
         space == self.space
-            && (self.slots.contains(&slot)
-                || self
-                    .extra_stacks
-                    .as_ref()
-                    .is_some_and(|range| range.contains(&slot)))
+            && (self.slots.contains(&slot) || (space == 0 && QUICK_ITEM_SLOTS.contains(&slot)))
     }
 }
 
@@ -152,25 +241,18 @@ pub fn template(
         selection == 0 && additional == 0,
         "堆叠物品不使用装备品质和选择属性"
     );
-    let fields = catalog.item_info(archive, id)?;
+    let dest = destination(catalog, archive, id)?;
     item.additional = 1;
-    Ok((
-        if matches!(fields.value("[stackable type]"), "[creature]" | "[feed]") {
-            7
-        } else {
-            0
-        },
-        item,
-    ))
+    Ok((dest.space, item))
 }
 
 /// 只接入已有证据的物品槽段；未知类型与宠物实例生命周期不以消耗品回退。
-pub fn destination(catalog: &Catalog, archive: &Archive, id: u32) -> Result<Destination> {
+pub fn destination(catalog: &Catalog, _archive: &Archive, id: u32) -> Result<Destination> {
     if let Some(equ) = catalog.0.get(&id) {
         let (space, slots) = if equ.avatar.is_some() {
             (1, 0..105)
         } else if (9..19).contains(&equ.slot) {
-            (0, 9..41)
+            (0, EQUIPMENT_SLOTS)
         } else if (20..=22).contains(&equ.slot) {
             (7, 140..189)
         } else {
@@ -184,8 +266,12 @@ pub fn destination(catalog: &Catalog, archive: &Archive, id: u32) -> Result<Dest
             extra_stacks: None,
         });
     }
-    let fields = catalog.item_info(archive, id)?;
-    let kind = fields.value("[stackable type]");
+    stackable_destination(catalog.1.stackables.get(&id).context("unregistered STK")?)
+}
+
+/// 发放、拾取和移动共用注册脚本中的主类型和上限，子类型及价格参数不改变分栏。
+pub fn stackable_destination(item: &Stackable) -> Result<Destination> {
+    let kind = item.kind.as_str();
     let (space, slots) = match kind {
         "[material]" => (0, 73..105),
         "[material expert job]" => (0, 137..169),
@@ -213,11 +299,13 @@ pub fn destination(catalog: &Catalog, archive: &Archive, id: u32) -> Result<Dest
         | "[contract]" => (0, 41..73),
         _ => bail!("未证实的背包分栏 {kind}，不能发放此物品"),
     };
-    let extra_stacks = (space == 0 && matches!(slots.start, 41 | 73 | 137)).then_some(3..9);
+    // 发放时补充现有堆叠的范围独立于手动拖放。
+    let extra_stacks =
+        (space == 0 && matches!(slots.start, 41 | 73 | 137)).then_some(QUICK_ITEM_SLOTS);
     Ok(Destination {
         space,
         slots,
-        stack_limit: stack_limit(fields.number("[stack limit]"))?,
+        stack_limit: stack_limit(item.stack_limit)?,
         stackable: true,
         extra_stacks,
     })
@@ -237,6 +325,16 @@ pub fn plan(
     amount: u32,
     current: &BTreeMap<u16, Item>,
 ) -> Result<Vec<Item>> {
+    try_plan(destination, template, amount, current)?.context("背包空间不足")
+}
+
+/// 拾取需要区分容量不足与无效参数。先产生完整变更集，装不下时不交付任何行。
+pub fn try_plan(
+    destination: &Destination,
+    template: &Item,
+    amount: u32,
+    current: &BTreeMap<u16, Item>,
+) -> Result<Option<Vec<Item>>> {
     ensure!(amount > 0, "物品数量必须大于零");
     let mut remaining = amount;
     let mut result = Vec::new();
@@ -286,6 +384,5 @@ pub fn plan(
         });
         remaining -= count;
     }
-    ensure!(remaining == 0, "背包空间不足");
-    Ok(result)
+    Ok((remaining == 0).then_some(result))
 }

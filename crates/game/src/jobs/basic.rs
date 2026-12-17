@@ -55,8 +55,19 @@ pub(super) fn request_skill(
     state: CharacterState,
     arguments: &[i32],
 ) -> Result<bool> {
-    if input.match_skill(skill)?.is_none()
-        || !input.use_skill(
+    if input.match_skill(skill)?.is_none() {
+        return Ok(false);
+    }
+    request_matched_skill(input,queue,skill,state,arguments)
+}
+
+/// 共享 +78C 的资源消耗和 +2A0 的请求优先级，保留绑定的入口也只匹配一次。
+pub(super) fn request_matched_skill(
+    input: &mut impl PlayerSkillInput,
+    queue: &mut crate::character::StateRequestQueue,
+    skill: i32, state: CharacterState, arguments: &[i32],
+) -> Result<bool> {
+    if !input.use_skill(
             skill,
             SkillUseOptions {
                 show_alerts: true,
@@ -86,6 +97,11 @@ pub(super) fn set_skill_damage(
 
 /// 职业入口统一在公共入口之间安装 CHR 的额外动作及攻击副本。
 pub(super) fn begin_motion(r: &mut CharacterRuntime, motion: usize, attack: u32) -> Result<()> {
+    begin_extra(r, motion, Some(attack))
+}
+
+/// 79426A 格挡和其他职业额外动作共用入口。无攻击资料时清除前一动作的攻击框。
+pub(super) fn begin_extra(r: &mut CharacterRuntime, motion: usize, attack: Option<u32>) -> Result<()> {
     let res = &mut r.resources;
     r.character.begin_common_entry(r.action.state, res);
     r.action.begin_common_entry(res);
@@ -94,7 +110,7 @@ pub(super) fn begin_motion(r: &mut CharacterRuntime, motion: usize, attack: u32)
         .body_motion(crate::character::action_entry::ActionMotion::Extra, motion)
         .context("job motion missing")?;
     res.motions.select_body(Some(body))?;
-    res.install_attack_info(Some(attack))
+    res.install_attack_info(attack)
 }
 
 /// 职业动作写完运动与攻击参数后，再启动主体时钟与角色回调。

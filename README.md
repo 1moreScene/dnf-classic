@@ -172,6 +172,8 @@ F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--cons
 
 命令行可用 `cargo run -p dnf-client -- --action-test`。该入口接通实际输入、物理、动作状态、攻击资料、MP、冷却、上挑特效及部分动作声音。当前没有敌人、命中伤害展示或在线动作同步。资源重建使用 `python tools/character_resources.py --refresh-manifests`，只选择所需 IMG 重打包，不改动来源客户端。
 
+[元素属性攻击的命中特效与流光星陨刀验证](docs/resources/elemental-hit.md)包含新增资源包的生成命令、离屏测试和群怪绘制对照。
+
 双角色打击验证使用 `cargo run --locked -p dnf-client --bin dnf-client -- --hit-test`。按键沿用基础动作测试，`F2` 同时重建两个角色并恢复默认槽位和指令。主体和武器附加 ANI 的当前攻击框经过真实碰撞、命中去重和通知正文消费者。两个角色的动作声音按对象分组，完整命中音效与在线战斗仍未接入。原版地址、自动化回放与验收边界见[角色打击反馈](docs/resources/hit-feedback.md)。
 
 ## 聊天与服务端系统消息

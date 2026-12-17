@@ -104,8 +104,7 @@ struct AudioRandom(u32);
 impl AudioRandom {
     /// C5D24C 返回 15 位。即使模数大于 32768，原程序也只调用一次。
     fn next(&mut self) -> i32 {
-        self.0 = self.0.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
-        ((self.0 >> 16) & 0x7fff) as i32
+        dnf_game::random::next_15_bits(&mut self.0)
     }
 
     /// BEB3C0、BEB600 和 BEBA70 共用的整数偏移。

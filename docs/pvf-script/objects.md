@@ -26,8 +26,9 @@
 | ACT 声明遍历 | 7,568 份，373 种拼写 | 包括怪物和非被动对象使用的脚本 |
 | PTL 声明遍历 | 2,321 份，56 种拼写 | 包括韩文别名和仅提供运动参数的文件 |
 | ACT 编译 | 6,938 份 | 当前指令集接受，具有 BASE ANI 声明。没有逐一载入其引用图像 |
-| OBJ 定义 | 3,984 份 | 主体、动作表和攻击资料通过装载。缺失附层单列在 `missing_effects` |
-| OBJ 一秒推进 | 3,983 份 | 从创建到 16、100、500、1,000 毫秒推进无错，含按条件正常销毁 |
+| OBJ 定义（严格） | 3,984 份 | 主体、动作表和攻击资料通过装载。缺失附层单列在 `missing_effects` |
+| OBJ 一秒推进（严格） | 3,983 份 | 从创建到 16、100、500、1,000 毫秒推进无错，含按条件正常销毁 |
+| OBJ 一秒推进（运行时） | 4,044 份 | 按路径逐份创建，保留[资源异常及处理记录](generated/obj-recovery.md)。[验证范围](obj.md)不包括缺失的登记文件 |
 | 无基础主体 | 400 份 | 上一行中只有数据或没有基础动画和动作的定义。这些没有验证专用类的行为 |
 
 归档扫描按路径做单文件检查，验证时没有给未登记文件分配官方编号。实战使用 passiveobject/passiveobject.lst；遍历结果不能当作已开放对象数量。词法扫描保留所有有序声明。结构错误、未实现的指令、缺少的资源各自有诊断。运行统计不证明每个分支都已执行、调用者已提供全部上下文、引用的每个 IMG 都已打包或原客户端表现相同。
@@ -38,6 +39,8 @@
 
 ## OBJ 字段
 
+[逐标签说明](generated/types/obj.md)和[同版本入口、场景与验证边界](obj.md)分别记录声明和运行消费。
+
 | 标签组 | 载荷与消费 |
 |---|---|
 | `[name]`、`[category]`、`[int data]`、`[string data]` | 名称保留本地化引用，类别、整数和字符串按声明顺序保留。含义由具体对象类决定 |
@@ -46,17 +49,17 @@
 | `[attack info]`、`[etc attack info]` | 基础 ATK 和有序表。安装时清空当前实例命中历史，其他实例不受影响 |
 | `[width]`、`[pass type]` | 两个整数为地面足迹的宽、深。角色落点及水平移动使用[被动对象通行判定](../resources/object-pass.md)，同时读取 MAP 位置、实例宽深及当前通行类型。原始声明文本独立保留 |
 | `[floating height]` | 对象的浮空高度。遇到 `[pass only float type]` 物件时，角色检查自身浮空高度 |
-| `[is blocking obj]`、`[trap]`、`[apply physics]` | 分别保存独立开关。普通角色遇到 `[do not pass]` 物件不要求额外声明 `[is blocking obj]`。未接入专用机关和陷阱控制器 |
-| `[layer]`、`[layer level]`、`[add object effect]` | 图层、次序、数量及成对的 ANI 与绘制顺序。局部场景绘制独立动画，完整地图层间穿插未验收 |
+| `[is blocking obj]`、`[trap]`、`[apply physics]` | 分别保存独立开关。普通角色遇到 `[do not pass]` 物件不要求额外声明 `[is blocking obj]`。地下城按过滤前的 MAP 行号创建机关，由房主控制，子对象使用控制角色的席位分配编号 |
+| `[layer]`、`[layer level]`、`[add object effect]` | 图层、数量及成对的 ANI 与绘制顺序。该版分派不写入独立的同层排序值。局部场景绘制独立动画，完整地图层间穿插未验收 |
 | `[under gravity]`、`[vanish on move collision]` | 普通对象按公共轴积分，逐坐标检查地面、地图和房间足迹。缺省开启碰撞销毁，显式 0 关闭。见[碰撞回调](passive-effects.md) |
 | `[piercing power]`、`[piercing tolerance]` | 贯穿力与抵抗。初始子弹使用父角色的发射参数，目标角色读取贯穿抗性。独立对象作受击目标的完整链尚未接通 |
-| `[hp max]`、`[hp destroy]`、`[following immortal]`、`[follow parent]`、`[die when parent die]` | 每实例耐久、归零销毁、跟随时免伤、相对父坐标三元组及父死亡销毁。复杂多级归属仍待场景提供 |
-| `[object destroy condition]`、`[time limite]`、`[destroy particle]` | 反引号内是子指令。解析销毁条件、计时、动画结束、Z 坐标、父死亡、命中行为、数量及对象索引和粒子路径。生成及销毁事件独立处理 |
-| `[add particles]`、`[particle]`、`[file]`、`[create delay]`、`[create sound]` | 多组相对路径、毫秒延迟、声音名，按实例记录各项是否发出 |
-| `[sound category]` | 数量之后为事件、名称和索引。on frame 另读帧号。保留额外尾值。发出声音事件，未接声音设备 |
-| `[homing]`、`[homing use]`、`[homing follow]`、`[homing velocity]`、`[homing check gap]`、`[homing time]`、`[homing z axis]`、`[homing keep distance]`、`[init rotation]`、`[max rotation]`、`[diff rotation]`、`[sync animation rotation]` | 开关、目标类型和可选编号、速度对、检查间隔、时限、Z 轴、距离和角度。保存参数和运行开关，目标搜索、转向与旋转同步未接入 |
+| `[hp max]`、`[hp destroy]`、`[following immortal]`、`[die when parent die]` | 每实例耐久及归零销毁。后两项在该版 OBJ 分派未写入，仅保留原始声明。复杂多级归属仍待场景提供 |
+| `[object destroy condition]`、`[time limite]`、`[destroy particle]` | 反引号内是子指令。解析销毁条件、计时、动画结束、Z 坐标、命中行为、数量及对象索引和粒子路径。生成及销毁事件独立处理 |
+| `[add particles]`、`[particle]`、`[file]`、`[create delay]`、`[create sound]`、`[follow parent]` | 多组相对路径、毫秒延迟、声音名和跟随发射器的坐标偏移，按实例记录各项是否发出 |
+| `[sound category]` | 数量之后为事件、名称和索引。on frame 另读帧号。保留额外尾值。按事件取最后一次声明，帧号严格超过阈值时播放一次。声音分组仍待核对 |
+| `[homing]`、`[homing use]`、`[homing follow]`、`[homing velocity]`、`[homing check gap]`、`[homing time]`、`[homing z axis]`、`[homing keep distance]`、`[init rotation]`、`[max rotation]`、`[diff rotation]`、`[sync animation rotation]` | 开关、目标类型和可选编号、速度对、检查间隔、时限、Z 轴、距离和角度。平面追踪、目标移除和动画旋转已接入，Z 轴和保持距离缺少完整证据 |
 | `[transparent on meet player]` | 缺省保留未声明状态，整数 0 关闭，非零开启。部分对象编号在脚本赋值后由工厂强制开启。地图和动作生成的物件按各自主体当前帧与本地角色判定，再渐变主体及附加动画的 alpha。见[原指令、优先级与像素验证](../resources/meet-player.md) |
-| `[team]`、`[allow friend hit]`、`[sync target move]`、`[can beat index]`、`[quest type]`、`[for tournament]`、`[for school]`、`[hp gage]`、`[is hp by difficulty]`、`[pvp room transparent value for observer]` | 保存声明。队伍归属、友军过滤、目标同步、任务、难度、赛事、血条和观察者透明度需要对应场景消费者 |
+| `[team]`、`[allow friend hit]`、`[sync target move]`、`[can beat index]`、`[quest type]`、`[for tournament]`、`[for school]`、`[hp gage]`、`[is hp by difficulty]`、`[pvp room transparent value for observer]` | 队伍归属与友军过滤接入战斗，活动与观察者透明度接入地图场景参数。任务类型参与房间清场检查。目标同步、攻击编号、难度和血条在该版分派未写入 |
 
 大小写变体和所有结束标签保留在原声明中。两份 `[/etc actioin]` 仍保留来源拼写。空的 destroy particle 和 attack info 作为无路径处理。未给不完整的声音记录虚构名称或索引。严格审计中一份 OBJ 缺声音参数、四份 PTL 在指定轴之前写运动参数、一份 PTL 缺透明度终值。
 
@@ -91,9 +94,7 @@ Rust 独立对象在本地提交并处理状态，连续请求相同缺失状态
 
 ## PTL
 
-- creation pos、create area size 和 create area rotation angle 决定起点。rotation angle、rotation angle range type、rotation angle variable 和 random range 决定方向与随机量。x/y/z axis 下的 move type、move variable 1、move variable 2 控制直线、停止、正弦或余弦。changing term 与 changing type 决定插值，gravity、life time、landing type 和 transparent value 负责下降、结束、着地与透明度。
-- creation frequency 为每秒生成数量，负一使用 maximum create number 一次生成。maximum create time 限制生成器，粒子自身寿命独立。object type 和 object 表分别解析图集帧、ANI 或对象编号，how to create object 控制顺序。layer、start sound、display effect rate 分别提供图层、声音和显示比例。create pos correct 仍依赖地图。ACT 的 PARTICLE FILENAME 可以仅为指定 OBJ 提供运动数据。
-- 运动积分和随机角度来源包括归档里的 sample/particlesample.ptl 注释。方向正负、随机分布、创建修正、跨帧插值和特效质量档位尚未逐一与原版运行结果对照。
+完整字段见 [PTL 标签表](generated/types/ptl.md)，入口、运动公式、发射器与实测范围见 [PTL 核对记录](ptl.md)。`[create pos correct]` 修正连续发射的批内坐标。ACT 的 PARTICLE FILENAME 可以仅为指定 OBJ 提供运动数据。
 
 ## 跳帧与粒子边界
 

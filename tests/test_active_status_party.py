@@ -86,6 +86,60 @@ class ActiveStatusParty(unittest.TestCase):
             self.assertFalse(errors,errors)
             return [j.result() for j in jobs]
 
+    def test_equipment_apc_sync(self):
+        """只向穿戴 26116 的队长提供受击事件。队员必须从 2D、2E 恢复同一角色。"""
+        accounts = [self.player('城镇队长', False, title=26116), self.player('城镇队员', False)]
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=55')
+        _, host, guest, wait, shot, status, sync = self.room()
+        tick = dict(type='tick', milliseconds=16)
+        host += [wait(member_status='[haste]'), dict(type='fixture_summon_hit'), tick, sync,
+                 tick, dict(type='tick', milliseconds=5000), tick, shot('local'), wait(party_size=1)]
+        guest += [status(12), wait(member_summon=20405), tick, shot('remote'), *return_to_selection()]
+        a, b = self.run_room(self.program, accounts, host, guest)
+        ids = []
+        for state, controlled in ((a['local'], True), (b['remote'], False)):
+            dungeon = state['dungeon']
+            summons = [s for s in dungeon['summons'] if s['index'] == 20405]
+            actors = [m for m in dungeon['apcs'] if m['index'] == 20405]
+            self.assertEqual((len(summons), len(actors)), (1, 1))
+            actor = actors[0]
+            self.assertEqual(actor['identity'], summons[0]['network'])
+            self.assertEqual(actor['identity'][0], 0x111)
+            self.assertEqual(actor['master'], summons[0]['owner'][1])
+            self.assertEqual(actor['controlling'], controlled)
+            self.assertTrue(actor['appearance_synced'])
+            self.assertGreater(actor['hp'], 0)
+            ids.append((actor['identity'], actor['master'], actor['max_hp'], actor['equipment']))
+        self.assertEqual(*ids)
+
+    def test_equipment_scripted_summons(self):
+        """26233 的两条独立概率召唤都必须通过 15 和 16 到达另一端。"""
+        accounts = [self.player('城镇队长', False, title=26233), self.player('城镇队员', False)]
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=45')
+        _, host, guest, wait, shot, status, sync = self.room()
+        tick = dict(type='tick', milliseconds=16)
+        host += [wait(member_status='[haste]'), dict(type='fixture_summon_hit', attack=True, count=2),
+                 tick, sync, tick, dict(type='tick', milliseconds=5000), tick, shot('local'), wait(party_size=1)]
+        guest += [status(12), wait(member_summon=61729), wait(member_summon=61730), tick,
+                  shot('remote'), *return_to_selection()]
+        a, b = self.run_room(self.program, accounts, host, guest)
+        pairs = []
+        for state in (a['local'], b['remote']):
+            room = state['dungeon']
+            summons = sorted(room['summons'], key=lambda s: s['index'])
+            self.assertEqual([s['index'] for s in summons], [61729, 61730])
+            self.assertNotEqual(summons[0]['network'], summons[1]['network'])
+            for s in summons:
+                rows = [m for m in room['battle']['monsters'] if m['identity'] == s['network']]
+                self.assertEqual(len(rows), 1)
+                self.assertEqual((rows[0]['source'], rows[0]['index'], rows[0]['level'], rows[0]['team']),
+                                 (s['owner'], s['index'], 45, 0))
+                self.assertGreater(rows[0]['hp'], 0)
+            pairs.append([(s['network'], s['owner']) for s in summons])
+        self.assertEqual(*pairs)
+
     def test_summon_sync(self):
         """仅队长装备 14897。队员必须收到正式召唤阵和怪物对象号，不能靠本地时钟自行生成。"""
         accounts=[self.player(name,False) for name in ['城镇队长','城镇队员']]
@@ -107,6 +161,51 @@ class ActiveStatusParty(unittest.TestCase):
         self.assertEqual(summons[0]['network'][0],0xf000)
         self.assertNotEqual(summons[0]['network'][1],0xffff)
         self.assertTrue(summons[0]['waiting'])
+        # 两端都必须实际创建战斗对象，不能只收到召唤阵通知。
+        for state in (a['local'], b['remote']):
+            actors = [m for m in state['dungeon']['battle']['monsters']
+                      if m['identity'] == summons[0]['network']]
+            self.assertEqual(len(actors), 1)
+            self.assertEqual(actors[0]['source'], summons[0]['owner'])
+            self.assertEqual((actors[0]['index'], actors[0]['team']), (1000, 0))
+            self.assertGreater(actors[0]['hp'], 0)
+
+    def test_equipment_reduction_swordman(self):
+        """核对鬼剑士两件武器的耐久请求。"""
+        self.check_reduction(0, (27550, 27568))
+
+    def test_equipment_reduction_fighter(self):
+        """核对格斗家两件武器的耐久请求。"""
+        self.check_reduction(1, (29362, 39393))
+
+    def test_equipment_reduction_gunner(self):
+        """核对神枪手两件武器的耐久请求。"""
+        self.check_reduction(2, (32292, 32307))
+
+    def test_equipment_reduction_priest(self):
+        """核对圣职者两件武器的耐久请求。"""
+        self.check_reduction(4, (36254, 36271))
+
+    def check_reduction(self, job, items):
+        """按职业隔离临时频道，进图注入攻击成功，核对同一冷却只扣一次。"""
+        gate, _, _, wait, shot, _, sync = self.room()
+        events = gate + [dict(type='click', control='worldmap-start'), wait(room=True),
+                         dict(type='tick', milliseconds=1000), sync, dict(type='tick', milliseconds=2400),
+                         wait(durability=2), dict(type='fixture_weapon_wear'),
+                         dict(type='tick', milliseconds=16), wait(durability=1), shot('worn')]
+        path = self.root / 'characters.sqlite'
+        for index, item in enumerate(items):
+            with self.subTest(item=item):
+                name = '磨损' + '甲乙'[index]
+                account = self.player(name, False, job)
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute('UPDATE characters SET level=60 WHERE name=?', (name,))
+                    db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
+                               'SELECT character_id,3,9,?,2 FROM characters WHERE name=?', (item, name))
+                self.run_actor(self.program, account, events)
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute('SELECT durability FROM character_items WHERE '
+                                                'space=3 AND slot=9 AND item_id=?', (item,)).fetchall(), [(1,)])
 
     def test_consecutive_equipment_effects(self):
         """同帧发送两条 2D。以稍后的状态作为收包标记，两条 15 均须安装且不能重复创建。"""

@@ -24,6 +24,7 @@ struct Queued {
 #[derive(Default)]
 struct Pending {
     boss_clear: Option<Instant>,
+    settlement: Option<Instant>,
     experience: Option<crate::experience::Request>,
     frames: VecDeque<Queued>,
     bytes: usize,
@@ -34,6 +35,22 @@ struct Pending {
 pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
+    /// 结算到期和领主清场使用不同唤醒时间，队友的等待不能覆盖本席。
+    pub(super) fn schedule_settlement(&self, at: Instant) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.settlement = Some(at);
+        }
+    }
+
+    /// 唤醒后由当前挑战再次核对时间，旧房间的到期事件不能作用于下一局。
+    pub(super) fn due_settlement(&self) -> Option<Instant> {
+        self.0
+            .lock()
+            .ok()?
+            .settlement
+            .take_if(|at| Instant::now() >= *at)
+    }
+
     /// 每个在场连接都能唤醒同一房间的到期检查，报告者离线不会丢失清场。
     pub(super) fn schedule_boss_clear(&self, deadline: Instant) {
         if let Ok(mut pending) = self.0.lock() {

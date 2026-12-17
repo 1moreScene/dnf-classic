@@ -28,6 +28,10 @@ pub struct DamageFrames {
     pub recovery_start: i32,
 }
 pub struct DamageRuntime {
+    pub(crate) delayed: Vec<super::equipment_effects::Restore>,
+    pub(crate) last_hit:crate::combat::damage_number::LastHit,
+    pub reports: Vec<dnf_protocol::peer::HpDamagePacket>,
+    pub disease_numbers: Vec<i32>,
     pub frames: DamageFrames,
     pub rule: HitRecoveryRule,
     pub recovery: i32,
@@ -62,6 +66,10 @@ impl DamageRuntime {
             kind: 0,
             max_height: 0,
             horizontal_speed: 0,
+            last_hit:Default::default(),
+            reports: vec![],
+            delayed: vec![],
+            disease_numbers: vec![],
             impact_start_x: None,
             saved_lift: 0,
             saved_push: 0,
@@ -74,7 +82,7 @@ impl DamageRuntime {
         }
     }
     /// 原 92B830(0) 每次抽取分别查询系统毫秒时钟；自动化可注入固定时钟。
-    pub(crate) fn random_value(&mut self) -> u32 {
+    pub fn random_value(&mut self) -> u32 {
         next_time_random(None, &mut self.random.borrow_mut(), &mut self.clock)
     }
     /// 原 43F720 → BC7400，两个整数端点先写 f32，再按 999 插值并截断。

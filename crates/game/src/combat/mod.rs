@@ -4,6 +4,7 @@ pub mod character_damage;
 pub mod character_hit;
 pub mod critical;
 pub mod damage;
+pub mod damage_number;
 pub mod damage_motion;
 pub mod defense;
 pub mod defense_response;

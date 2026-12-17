@@ -4,19 +4,7 @@ use dnf_pvf::ani::{Animation, Value};
 use serde::Serialize;
 use std::sync::Arc;
 
-/// 按公共 4A2510 的往返周期计算阶段，供光束与自身脚底光圈共同使用。
-pub fn triangle_phase(elapsed_ms: u64, half_period: u64) -> Result<u64> {
-    ensure!(half_period > 0, "zero animation half period");
-    let period = half_period
-        .checked_mul(2)
-        .context("animation period overflow")?;
-    let phase = elapsed_ms % period;
-    Ok(if phase < half_period {
-        phase
-    } else {
-        period - phase
-    })
-}
+pub use dnf_game::animation::triangle_phase;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Frame {
@@ -84,6 +72,7 @@ pub struct Player {
     local_end: Option<usize>,
     pub(crate) started: bool,
     pub(crate) visual_scale: f32,
+    rotation: f32,
     image_rate: Option<[f32; 2]>,
     /// 8818E7 每个实例共用自己的替换图，不能修改共享的 ANI。
     pub(crate) image_override: Option<(String, i32)>,
@@ -198,6 +187,7 @@ impl Player {
         };
         self.started = true;
         self.image_rate = clock.image_rate;
+        self.rotation = clock.rotation;
         self.state.frame = frame;
         self.state.finished = clock.finished;
         self.state.playing = false;
@@ -208,6 +198,7 @@ impl Player {
     pub fn new(clip: Arc<Clip>) -> Self {
         Self {
             visual_scale: 1.,
+            rotation: 0.,
             image_rate: None,
             image_override: None,
             clip,
@@ -313,6 +304,7 @@ impl Player {
     /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();
+        current.rotation += self.rotation;
         if let Some(rate) = self.image_rate {
             current.scale = rate;
         }
@@ -339,7 +331,7 @@ impl Player {
                 current.scale[i] += (next.scale[i] - current.scale[i]) * t;
             }
         }
-        current.rotation += (next.rotation - current.rotation) * t;
+        current.rotation += (next.rotation + self.rotation - current.rotation) * t;
         for i in 0..4 {
             current.rgba[i] = (f32::from(current.rgba[i])
                 + (f32::from(next.rgba[i]) - f32::from(current.rgba[i])) * t)

@@ -1,11 +1,13 @@
 //! 4FAA40 的 CNMagicTargetWarning 持有完成后所需的定义、参数和运动，期间不产生子物件的命中。
 use super::*;
+use crate::character::equipment_effects::attack::{AttackInstances, AttackWarning};
 use dnf_protocol::peer::{PassiveObjectPacket, StationaryObjectPacket, WarningChild, WarningData};
 
 /// 618CC4、61942B、618F6B、6191B7 对应工厂类，索引由原分派表决定。
 pub(super) const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
 
 pub(super) struct Warning {
+    tracking: Option<[i32; 7]>,
     definition: Arc<ObjectDefinition>,
     position: [i32; 3],
     right: bool,
@@ -59,6 +61,121 @@ fn warning_packet<const N: usize>(
 }
 
 impl ObjectWorld {
+    /// 833990 到 4FAA40 的落雷参数。内层方向四继承标记，网络包保留单位比例。
+    pub(crate) fn monster_warning(
+        &mut self,
+        pvf: &Archive,
+        owner: Identity,
+        p: &StationaryObjectPacket<24>,
+        remote: bool,
+        now: i32,
+    ) -> Result<()> {
+        let data = WarningData::header(&p.data)?;
+        let right = p.direction.initial_right();
+        let [x, y, z] = data.position.map(i32::from);
+        self.install_warning(
+            pvf,
+            Warning {
+                tracking: None,
+                definition: Arc::new(ObjectDefinition::load(pvf, data.index.into())?),
+                position: [x, y, z],
+                right,
+                particle: None,
+                level: data.level,
+                master: Some(Key::Monster(owner)),
+                network: Some((owner, p.identity[0])),
+            },
+            WarningMarker {
+                target: [x, y],
+                right,
+                mode: p.parameter,
+                speed: Some(data.speed),
+            },
+            now,
+        )?;
+        let marker = self
+            .instances
+            .last_mut()
+            .context("missing monster warning")?;
+        marker.peer_id = Some(p.identity);
+        marker.remote = remote;
+        Ok(())
+    }
+
+    /// 5A887F 和 5A99D5 都以动作一、方向四调用 4FAA40。预警和子对象同点。
+    fn install_attack_warning(
+        &mut self,
+        pvf: &Archive,
+        w: AttackWarning,
+        owner: Identity,
+        right: bool,
+        now: i32,
+    ) -> Result<u32> {
+        let h = w.header;
+        let position = h.position.map(i32::from);
+        self.install_warning(
+            pvf,
+            Warning {
+                tracking: w.tracking,
+                definition: Arc::new(ObjectDefinition::load(pvf, h.index.into())?),
+                position,
+                right,
+                particle: None,
+                level: h.level,
+                master: Some(Key::Character(owner)),
+                network: None,
+            },
+            WarningMarker {
+                target: [position[0], position[1]],
+                right,
+                mode: 1,
+                speed: Some(h.speed),
+            },
+            now,
+        )
+    }
+    /// 离线与组队共用同一个预警实例，只有登记席位时发包。
+    pub fn attack_warning(
+        &mut self,
+        pvf: &Archive,
+        w: AttackWarning,
+        owner: Identity,
+        right: bool,
+        net: Option<u16>,
+        now: i32,
+    ) -> Result<Option<PeerMessage>> {
+        let id = self.install_attack_warning(pvf, w, owner, right, now)?;
+        net.map(|net| self.bind_warning(id, owner, net, 1, Some(4), w.header.speed))
+            .transpose()
+    }
+    /// 先核对发送席位、所有者、装备声明和整个附加区，避免未通过验证的标记进入世界。
+    pub fn receive_attack_warning<const N: usize>(
+        &mut self,
+        pvf: &Archive,
+        instances: &AttackInstances,
+        owner: Identity,
+        net: u16,
+        p: &StationaryObjectPacket<N>,
+        now: i32,
+    ) -> Result<bool> {
+        if !self.remote
+            || p.owner != Some(owner)
+            || p.identity[0] != net
+            || p.identity == owner
+            || p.index != MAGIC_TARGET_WARNING as u16
+            || p.parameter != 1
+            || !p.direction.horizontal()
+            || self.instances.iter().any(|o| o.peer_id == Some(p.identity))
+        {
+            return Ok(false);
+        }
+        let Some(w) = instances.verify(&p.data, p.position) else {
+            return Ok(false);
+        };
+        let id = self.install_attack_warning(pvf, w, owner, p.direction.initial_right(), now)?;
+        self.bind_received_warning(id, p.identity, owner)?;
+        Ok(true)
+    }
     /// 46DC60 与 46DD3D 的预警位置相同，第一种从目标左或右上方射入，第二种垂直下落。
     pub(super) fn warning(
         &mut self,
@@ -84,6 +201,7 @@ impl ObjectWorld {
         self.install_warning(
             pvf,
             Warning {
+                tracking: None,
                 definition,
                 particle,
                 position,
@@ -128,6 +246,7 @@ impl ObjectWorld {
         let id = self.install_warning(
             pvf,
             Warning {
+                tracking: None,
                 definition,
                 particle,
                 position: c.position,
@@ -233,9 +352,12 @@ impl ObjectWorld {
             .as_deref()
             .map(|doc| moving::movement(doc, doc.creation_pos, true))
             .transpose()?;
+        let tracking = w.tracking;
         marker.peer_id = Some(identity);
         w.network = Some((owner, net));
-        Ok(if let Some(template) = template {
+        Ok(if let Some(words) = tracking {
+            warning_packet(marker, owner, identity, mode, data.with_tracking(words))
+        } else if let Some(template) = template {
             warning_packet(marker, owner, identity, mode, data.with_particle(&template))
         } else {
             warning_packet(marker, owner, identity, mode, data.encode())
@@ -307,6 +429,7 @@ impl ObjectWorld {
             let id = self.install_warning(
                 pvf,
                 Warning {
+                    tracking: None,
                     definition: def.into(),
                     particle,
                     position: data.position.map(i32::from),
@@ -375,6 +498,7 @@ impl ObjectWorld {
         let id = self.install_warning(
             pvf,
             Warning {
+                tracking: None,
                 definition: def,
                 particle,
                 position: data.position.map(i32::from),
@@ -412,6 +536,14 @@ impl ObjectWorld {
     /// 6CBE6D、6CBEB9 子对象必须对应同一创建者、标记、运动和单位比例。
     pub fn receive_warning_child(&mut self, p: &WarningChild, now: i32) -> Result<bool> {
         let (owner, identity, index, level, position, right) = match p {
+            WarningChild::Tracking(p) => (
+                p.owner,
+                p.identity,
+                p.index,
+                p.parameter,
+                p.position.map(i32::from),
+                p.direction.initial_right(),
+            ),
             WarningChild::Stationary(p) => (
                 p.owner,
                 p.identity,
@@ -429,8 +561,7 @@ impl ObjectWorld {
                 p.motion.right,
             ),
         };
-        if !self.remote
-            || owner.is_none()
+        if owner.is_none()
             || Some(identity) == owner
             || self.instances.iter().any(|o| o.peer_id == Some(identity))
         {
@@ -442,6 +573,7 @@ impl ObjectWorld {
                 continue;
             };
             if o.dead
+                || !(self.remote || o.remote)
                 || o.peer_id.is_none_or(|id| id[0] != identity[0])
                 || w.network.map(|pair| pair.0) != owner
                 || w.definition.index != u32::from(index)
@@ -453,6 +585,25 @@ impl ObjectWorld {
             }
             let binding = Some((identity[0], Some(identity[1])));
             match (p, &w.particle) {
+                (WarningChild::Tracking(packet), None) if packet.direction.horizontal() => {
+                    let Some(words) = w.tracking else { continue };
+                    if tracking_bytes(words) != packet.data {
+                        continue;
+                    }
+                    let id = self.stationary(
+                        ObjectSpawn {
+                            definition: w.definition.clone(),
+                            level,
+                            master: w.master,
+                        },
+                        position,
+                        right,
+                        now,
+                        identity[0],
+                        Some(identity[1]),
+                    )?;
+                    self.start_ice_wave(id, words, now)?;
+                }
                 (WarningChild::Moving(packet), Some(doc)) => {
                     if moving::movement(doc, position, right)? != packet.motion
                         || !packet.data.is_empty()
@@ -471,7 +622,9 @@ impl ObjectWorld {
                         binding,
                     )?;
                 }
-                (WarningChild::Stationary(packet), None) if packet.direction.horizontal() => {
+                (WarningChild::Stationary(packet), None)
+                    if packet.direction.horizontal() && w.tracking.is_none() =>
+                {
                     self.stationary(
                         ObjectSpawn {
                             definition: w.definition.clone(),
@@ -496,6 +649,20 @@ impl ObjectWorld {
     /// 6CBD8B 等待警示 ANI 结束，6CBE6D 和 6CBEB9 分别进入带 PTL 和无 PTL 的公共创建。
     pub(super) fn finish_warning(&mut self, warning: Warning, now: i32) -> Result<()> {
         if let Some((owner, network)) = warning.network {
+            // 怪物共用控制席位的编号池，和炮弹子对象一起在战斗帧结束前登记。
+            if warning.master == Some(Key::Monster(owner))
+                && warning.tracking.is_none()
+                && warning.particle.is_none()
+            {
+                self.landed.push((
+                    owner,
+                    warning.definition,
+                    warning.level,
+                    warning.position,
+                    Some(warning.right),
+                ));
+                return Ok(());
+            }
             let index = warning.definition.index.try_into()?;
             let position = warning.position;
             let level = warning.level;
@@ -535,15 +702,28 @@ impl ObjectWorld {
                     network,
                     None,
                 )?;
-                WarningChild::Stationary(StationaryObjectPacket {
-                    owner: Some(owner),
-                    identity: [network, id as u16],
-                    index,
-                    parameter: level,
-                    position: position.map(|v| v as i16),
-                    direction: right.into(),
-                    data: [],
-                })
+                if let Some(words) = warning.tracking {
+                    self.start_ice_wave(id, words, now)?;
+                    WarningChild::Tracking(StationaryObjectPacket {
+                        owner: Some(owner),
+                        identity: [network, id as u16],
+                        index,
+                        parameter: level,
+                        position: position.map(|v| v as i16),
+                        direction: right.into(),
+                        data: tracking_bytes(words),
+                    })
+                } else {
+                    WarningChild::Stationary(StationaryObjectPacket {
+                        owner: Some(owner),
+                        identity: [network, id as u16],
+                        index,
+                        parameter: level,
+                        position: position.map(|v| v as i16),
+                        direction: right.into(),
+                        data: [],
+                    })
+                }
             };
             self.messages.push(packet.message()?);
             return Ok(());
@@ -553,10 +733,10 @@ impl ObjectWorld {
             at: now,
             position: warning.position.map(|n| n as f32),
             rotation: [0.; 3],
-            rate: 1.,
+            variation: Default::default(),
         };
         // 6CBDC5 取预警的直接父对象，经过延时仍保留 ACT 所选创建者。
-        self.spawn_registered(
+        let id = self.spawn_registered(
             ObjectSpawn {
                 definition: warning.definition,
                 level: warning.level,
@@ -567,10 +747,21 @@ impl ObjectWorld {
             false,
             None,
         )?;
+        if let Some(words) = warning.tracking {
+            self.start_ice_wave(id, words, now)?;
+        }
         Ok(())
     }
 }
 
+/// 6CBEB9 复用 4FAA40 传入的附加字节，子对象不再携带预警头。
+fn tracking_bytes(words: [i32; 7]) -> [u8; 28] {
+    let mut data = [0; 28];
+    for (dst, n) in data.chunks_exact_mut(4).zip(words) {
+        dst.copy_from_slice(&n.to_le_bytes());
+    }
+    data
+}
 impl PassiveObject {
     /// 6BBD1E 取 +880，负值才回退到 +87C 的创建等级。
     pub(super) fn impact_level(&self) -> i32 {

@@ -1,0 +1,737 @@
+//! 复用离屏场景装配，检查地图特殊物件和角色实际攻击帧。
+use super::{meteor_test::setup, *};
+use crate::{canvas::Canvas, font::Font};
+use dnf_protocol::dungeon::{MapInfo, MapMonster};
+/// 同一普攻由 CHR 的武器槽安装 hit info，草使用真实 ANI，拒绝时不能占用历史。
+#[test]
+fn breakable_grass() -> Result<()> {
+    use dnf_game::character::{action_entry::ActionMotion, motion_player::AttackSelection};
+    use dnf_game::passive_object::ObjectDefinition;
+    use dnf_game::{character::movement::MovementDirection, passive_object::ObjectWorld};
+    use dnf_protocol::peer::MAP_OBJECT_NETWORK;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (scene, mut active) = setup(&mut assets, 0)?;
+    let battle = &scene.combat.battle;
+    let pvf = &assets.pvf;
+    let (_, doc) = dnf_pvf::character::Document::for_job(pvf, 0)?;
+    let player = &mut active.player;
+    for kind in [2, 0, 1, 3, 4] {
+        player.change_weapon(pvf, &doc, kind)?;
+        let r = &mut player.runtime;
+        r.network_identity = Some([0x111, 11]);
+        r.controlling = true;
+        r.attack_enabled = true;
+        r.resources.facing = MovementDirection::Right;
+        let motions = &mut r.resources.motions;
+        let body = motions.body_motion(ActionMotion::NormalAttack, 0).unwrap();
+        motions.select_body(Some(body))?;
+        let mut frames = Vec::new();
+        for i in 0..motions.current().unwrap().1.clip.frames.len() {
+            motions.seek_frame(i as i32, 0)?;
+            motions.advance(0)?;
+            frames.extend(motions.current_attack_boxes().into_iter().map(|b| (i, b)));
+        }
+        let (i, b) = frames
+            .into_iter()
+            .min_by_key(|(_, b)| b[2])
+            .context("missing equipment attack boxes")?;
+        motions.seek_frame(i as i32, 0)?;
+        motions.advance(0)?;
+        let atk = motions
+            .attack_resource(pvf, AttackSelection::Normal(0))?
+            .cloned()
+            .unwrap();
+        r.resources.install_attack(Some(&atk));
+        assert_eq!(r.resources.motions.attack.blood, kind != 2);
+        let mut map = ObjectWorld::default();
+        let [x, y, z] = r.position();
+        let point = [x + b[0] + b[3] / 2, y + b[1] + b[4] / 2, z + b[2]];
+        for index in 243..=250 {
+            map.create_stationary(
+                ObjectDefinition::load(pvf, index)?.into(),
+                point,
+                true,
+                0,
+                0,
+                (MAP_OBJECT_NETWORK, Some(index as u16)),
+            )?;
+        }
+        let mut hits = vec![];
+        for _ in 0..2 {
+            battle.attack_map_objects(player, &mut map, &mut hits)?;
+        }
+        let history = &player.runtime.resources.motions.hit_history.objects;
+        assert_eq!(
+            history.len(),
+            if kind == 2 { 0 } else { 8 },
+            "kind={kind} box={b:?}"
+        );
+        assert!(map.instances.iter().all(|o| !o.dead));
+        assert!(map.take_messages().is_empty());
+        player.runtime.resources.install_attack(Some(&atk));
+        battle.attack_map_objects(player, &mut map, &mut hits)?;
+        assert!(map.instances.iter().all(|o| o.dead == (kind != 2)));
+        assert_eq!(map.take_messages().len(), if kind == 2 { 0 } else { 8 });
+        assert!(hits.is_empty());
+        if kind == 2 {
+            // 显式 hit info 覆盖 CHR，验证判据独立于职业和武器槽。
+            let atk =
+                dnf_game::attack::AttackInfo::from_script(b"[hit info] `[cut]` `[blood]` 0 1")?;
+            player.runtime.resources.install_attack(Some(&atk));
+            battle.attack_map_objects(player, &mut map, &mut hits)?;
+            assert_eq!(
+                player.runtime.resources.motions.hit_history.objects.len(),
+                8
+            );
+        }
+    }
+    Ok(())
+}
+
+/// 用洛兰 108 的实际特殊物件排布验证通知绑定、破坏、粒子、通行和隐藏怪的绘制。
+#[test]
+fn breakable_room() -> Result<()> {
+    use dnf_protocol::dungeon::MapItem;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let (&index, m) = maps
+        .maps
+        .iter()
+        .find(|(_, m)| m.path.to_ascii_lowercase().ends_with("lorien/108.map"))
+        .unwrap();
+    let room = scene.entry.loading_room()?;
+    room.map_index = index;
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &m.path, &m.map)?;
+    let offset = m.map.passive_objects.len() + room.gates.len();
+    let MapInfo::Create(data) = &mut room.start.info else {
+        unreachable!()
+    };
+    data.map_index = index;
+    data.items.push(MapItem {
+        script_line_num: 0,
+        item_unique_id: 3,
+        item_index: 1000,
+        data: 1,
+        durability: 0,
+        amplify_type: 0,
+        amplify_value: 0,
+    });
+    data.monsters.push(MapMonster {
+        prefix: 0,
+        list_index: 1,
+        monster_unique_id: 10001,
+        monster_index: 10,
+        monster_level: 2,
+        monster_type: 0,
+        is_box_monster: 1,
+        box_index: 2,
+    });
+    scene.world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    scene.bind_map_contents(&active)?;
+    scene
+        .world
+        .advance_traps(&assets.pvf, 0, std::sync::Arc::from([]), false, None)?;
+    let before = scene.world.collision_map().passive_objects.len();
+    let count = scene.combat.battle.monsters.len();
+    assert!(
+        scene.combat.inspect()["ground"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let traps = scene.world.traps.as_mut().unwrap();
+    for row in [offset + 1, offset + 2] {
+        let object = traps
+            .world
+            .instances
+            .iter_mut()
+            .find(|o| o.local_identity()[1] as usize == row)
+            .context("missing MAP row")?;
+        object.damage(1, true, 10)?;
+    }
+    scene.release_map_contents(&assets, 10)?;
+    assert!(scene.combat.inspect()["ground"][0][1][2].as_i64().unwrap() > 0);
+    scene.bind_map_contents(&active)?;
+    scene.release_map_contents(&assets, 10)?;
+    assert_eq!(
+        scene.world.collision_map().passive_objects.len() + 1,
+        before
+    );
+    assert_eq!(scene.combat.battle.monsters.len(), count + 1);
+    assert_eq!(
+        scene.combat.inspect()["ground"].as_array().unwrap().len(),
+        1
+    );
+    scene
+        .world
+        .advance_traps(&assets.pvf, 10, std::sync::Arc::from([]), false, None)?;
+    scene.world.follow_world([500, 220]);
+    let mut font = Font::new(assets.font()?)?;
+    scene.scene(&mut assets, &mut font, &mut active)?.render(
+        &mut assets,
+        &mut font,
+        &mut Canvas::new(640, 480)?,
+    )?;
+    Ok(())
+}
+
+impl DungeonScene {
+    /// 等候真实战斗推进到给定的物件创建，不单独前移怪物或动画时钟。
+    pub(crate) fn has_monster_object(&self, index: u32) -> bool {
+        self.combat.battle.monsters.iter().any(|m| {
+            m.objects
+                .instances
+                .iter()
+                .any(|o| !o.dead && o.definition.index == index)
+        })
+    }
+    /// 两端只预装脚本与攻击资料。控制端输入命中，副本完全从 13、状态包和 15、17 更新。
+    pub(crate) fn fixture_devices(
+        &mut self,
+        pvf: &dnf_pvf::Archive,
+        active: &mut ActiveCharacter,
+        phase: u64,
+    ) -> Result<()> {
+        use dnf_game::passive_object::ObjectDefinition;
+        use dnf_protocol::peer::{HitPacket, MAP_OBJECT_NETWORK, ObjectMessage};
+        let host = self.combat.battle.is_host();
+        let now = active.player.runtime.resources.now_ms;
+        let row: u16 = (self.world.map.passive_objects.len()
+            + self.entry.room().context("room")?.gates.len()
+            + self.world.map.dungeon.special_passive_objects.len())
+        .try_into()?;
+        let world = &mut self.world.traps.get_or_insert_with(Default::default).world;
+        let player = if host != (phase == 10) {
+            &mut active.player
+        } else {
+            &mut self.others.first_mut().context("host")?.active.player
+        };
+        let [x, y, _] = player.runtime.position();
+        if phase == 11 || phase == 12 {
+            let mut kills = std::collections::BTreeMap::new();
+            for (offset, index) in [30397, 30398].into_iter().enumerate() {
+                let def = ObjectDefinition::load(pvf, index)?;
+                if phase == 11 {
+                    world.install_map_control(std::sync::Arc::from([]), !host);
+                    world.create_stationary(
+                        def.into(),
+                        [x + 110, y, 0],
+                        true,
+                        0,
+                        now,
+                        (MAP_OBJECT_NETWORK, Some(row + offset as u16)),
+                    )?;
+                } else {
+                    ensure!(host, "only host can open gates");
+                    for &target in &def.document.int_data[2..] {
+                        kills.insert(target, 1);
+                    }
+                }
+            }
+            if phase == 12 {
+                world.update_gate_keepers(&kills, now + 1000)?;
+                self.collect_objects(active)?;
+            }
+            return Ok(());
+        }
+        if phase == 13 {
+            let room = self.entry.room().context("missing room")?;
+            let battle = &mut self.combat.battle;
+            let mut info = battle
+                .monsters
+                .last()
+                .context("missing caster row")?
+                .info
+                .clone();
+            battle.monsters.clear();
+            info.monster_index = 50012;
+            info.is_box_monster = 1;
+            info.monster_level = 29;
+            battle.release_box_monster(pvf, room, info, [x, y, 0], now)?;
+            if host {
+                let caster = &mut battle.monsters[0];
+                caster.hp = caster.max_hp() / 2;
+            }
+            return Ok(());
+        }
+        if phase == 10 {
+            let room = self.entry.room().context("missing room")?;
+            // 频道只确认本房存活 UID 的 06。测试仅替换两端怪物模板，不向频道登记伪造身份。
+            // 载具排在首位，靠近队员，首次分配时由队员接手。其余怪物不参与本场测试。
+            let monsters = &mut self.combat.battle.monsters;
+            ensure!(monsters.len() >= 2, "missing map monsters");
+            let vehicle = monsters.pop().unwrap().info.monster_unique_id;
+            let mechanic = monsters.pop().unwrap().info.monster_unique_id;
+            monsters.clear();
+            for (index, uid) in [(270, vehicle), (263, mechanic)] {
+                let info = MapMonster {
+                    monster_index: index,
+                    monster_level: 29,
+                    monster_unique_id: uid,
+                    is_box_monster: 1,
+                    list_index: 0,
+                    box_index: 0,
+                    prefix: 0,
+                    monster_type: 0,
+                };
+                self.combat
+                    .battle
+                    .release_box_monster(pvf, room, info, [x, y, 0], now)?;
+            }
+            // 客端没有损伤输入，须收到控制者 0C 才能看到相同的初始值。
+            if host {
+                let v = self
+                    .combat
+                    .battle
+                    .monsters
+                    .first_mut()
+                    .context("missing vehicle")?;
+                v.hp = v.max_hp() / 10;
+            }
+            return Ok(());
+        }
+        if (6..=9).contains(&phase) {
+            // 每个发射器单独推进到第一次命中原版概率条件，队员只装配 MAP 行。
+            let seat = self.local_seat.unwrap_or_default();
+            if phase == 6 && host {
+                return Ok(());
+            }
+            {
+                world.install_map_control(std::sync::Arc::from([]), !host);
+                for (i, index) in [
+                    1015, 8496, 1037, 1038, 1039, 1041, 1042, 1043, 1045, 1046, 1047,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let batch = match i {
+                        0..=1 => 7,
+                        2..=6 => 8,
+                        _ => 9,
+                    };
+                    if host && phase != batch {
+                        continue;
+                    }
+                    world.create_stationary(
+                        ObjectDefinition::load(pvf, index)?.into(),
+                        [x, y - 15, 0],
+                        true,
+                        self.entry
+                            .script()
+                            .minimum_required_level
+                            .context("dungeon level")?,
+                        if host { now - 200 * 5001 } else { now },
+                        (MAP_OBJECT_NETWORK, Some(row + i as u16)),
+                    )?;
+                }
+                if !host {
+                    return Ok(());
+                }
+            }
+            ensure!(host, "only controller can activate devices");
+            let slots = std::mem::take(&mut world.instances);
+            let mut retained = Vec::new();
+            for o in slots {
+                let slot = o.local_identity()[1].checked_sub(row);
+                if !matches!(
+                    (phase, slot),
+                    (7, Some(0..=1)) | (8, Some(2..=6)) | (9, Some(7..=10))
+                ) {
+                    retained.push(o);
+                    continue;
+                }
+                let index = o.definition.index;
+                let mut target = o.candidate();
+                let identity = player.runtime.network_identity.context("missing host")?;
+                target.key = dnf_game::action::Key::Character(identity);
+                target.kind = dnf_game::action::Kind::Character(0);
+                target.network = Some(identity);
+                target.team = Some(0);
+                target.position = [x, y, 0];
+                world.instances.push(o);
+                world.install_map_control(std::sync::Arc::from([target]), false);
+                let before = player.objects.instances.len();
+                for n in 1..=200 {
+                    let clock = now - (200 - n) * 5001;
+                    world
+                        .advance_on_map(clock, [0; 3], true, None)
+                        .context("device clock")?;
+                    world
+                        .update_devices(pvf, seat, &mut player.objects, clock)
+                        .context("device decision")?;
+                    world.route_map_children(seat, &mut player.objects);
+                    player
+                        .advance_particles(pvf)
+                        .context("deliver device object")?;
+                    if player.objects.instances.len() > before
+                        || (matches!(index, 1037 | 1041 | 1045)
+                            && world.instances[0].device_attack())
+                    {
+                        break;
+                    }
+                    ensure!(
+                        n < 200,
+                        "no device activation {index} at {:?} target [{x},{y}] messages {}",
+                        world.instances[0].position(),
+                        world.take_messages().len()
+                    );
+                }
+                retained.append(&mut world.instances);
+            }
+            world.instances = retained;
+            self.collect_objects(active)?;
+            return Ok(());
+        }
+        if phase == 0 {
+            world.install_map_control(std::sync::Arc::from([]), !host);
+            for (i, index) in [240, 818, 1026, 1015, 8496]
+                .into_iter()
+                .chain(1036..=1047)
+                .enumerate()
+            {
+                world.create_stationary(
+                    ObjectDefinition::load(pvf, index)?.into(),
+                    [x + 110, y, 0],
+                    true,
+                    self.entry
+                        .script()
+                        .minimum_required_level
+                        .context("dungeon level")?,
+                    now,
+                    (MAP_OBJECT_NETWORK, Some(row + i as u16)),
+                )?;
+            }
+        }
+        if phase == 0 || phase == 2 || phase == 4 {
+            player.runtime.attack_enabled = true;
+            let atk = dnf_game::attack::AttackInfo::from_script(b"[damage] 10 [attack enemy] 1")?;
+            player.runtime.resources.install_attack(Some(&atk));
+            player.runtime.resources.motions.hit_history.objects.clear();
+            return Ok(());
+        }
+        ensure!(host, "only host may hit");
+        for n in 0..3 {
+            let p = HitPacket {
+                attacker: player.runtime.network_identity.context("host id")?,
+                target: [MAP_OBJECT_NETWORK, row + n],
+                contact_x_bits: ((x + 110) as f32).to_bits(),
+                contact_remaining: [0; 5],
+                random_seed: 0,
+                stuck: false,
+            };
+            ensure!(
+                self.combat.battle.receive_map_hit(player, world, &p)?,
+                "device hit rejected {n}"
+            );
+            self.outgoing.push(ObjectMessage::Hit(p).message()?);
+        }
+        if phase == 1 || phase == 3 {
+            for o in world
+                .instances
+                .iter_mut()
+                .filter(|o| o.local_identity()[1] >= row + 3 && !o.dead)
+            {
+                let hp = o.hp.context("device durability")?;
+                o.damage(if phase == 1 { hp * 3 / 4 } else { hp }, true, now)?;
+            }
+        }
+        world.route_map_children(self.local_seat.unwrap_or_default(), &mut player.objects);
+        player.advance_particles(pvf)?;
+        self.collect_objects(active)?;
+        Ok(())
+    }
+
+    /// 两端装载同一确定的普通箱子，只有控制端提供一次破坏输入，远端不调用伤害或吸收。
+    pub(crate) fn fixture_breakable(
+        &mut self,
+        pvf: &dnf_pvf::Archive,
+        active: &mut ActiveCharacter,
+        hit: bool,
+    ) -> Result<()> {
+        use dnf_game::passive_object::ObjectDefinition;
+        use dnf_protocol::peer::MAP_OBJECT_NETWORK;
+        let host = self.combat.battle.is_host();
+        let pos = if host {
+            active.player.runtime.position()
+        } else {
+            self.others
+                .first()
+                .context("missing host")?
+                .active
+                .player
+                .runtime
+                .position()
+        };
+        let now = active.player.runtime.resources.now_ms;
+        let traps = self.world.traps.get_or_insert_with(Default::default);
+        let world = &mut traps.world;
+        let row = (self.world.map.passive_objects.len()
+            + self.entry.room().unwrap().gates.len()
+            + self.world.map.dungeon.special_passive_objects.len())
+        .try_into()?;
+        if hit {
+            ensure!(host, "guest cannot destroy fixture");
+            let o = world
+                .instances
+                .iter_mut()
+                .find(|o| o.local_identity() == [MAP_OBJECT_NETWORK, row])
+                .context("missing barrel")?;
+            o.damage(1, true, now)?;
+            world.route_map_children(
+                self.local_seat.unwrap_or_default(),
+                &mut active.player.objects,
+            );
+            self.collect_objects(active)?;
+        } else {
+            world.install_map_control(std::sync::Arc::from([]), !host);
+            world.create_stationary(
+                ObjectDefinition::load(pvf, 221)?.into(),
+                pos,
+                true,
+                0,
+                now,
+                (MAP_OBJECT_NETWORK, Some(row)),
+            )?;
+            world
+                .instances
+                .last_mut()
+                .unwrap()
+                .bind_trap(pvf, 2510, 1)?;
+            // 两端预置同一份通知 29 的绑定，实际释放时机只由网络状态决定。
+            traps.contents.insert(
+                row,
+                dnf_game::dungeon::buildings::Contents {
+                    position: pos,
+                    seed: self
+                        .entry
+                        .room()
+                        .context("missing room")?
+                        .start
+                        .map_random_seed,
+                    height: 100,
+                    items: vec![dnf_protocol::dungeon::MapItem {
+                        script_line_num: 0,
+                        item_unique_id: 1234,
+                        item_index: 1000,
+                        data: 1,
+                        durability: 0,
+                        amplify_type: 0,
+                        amplify_value: 0,
+                    }],
+                    ..Default::default()
+                },
+            );
+        }
+        Ok(())
+    }
+}
+
+/// 用实际龙头动画和 ATK 命中玩家。同一轮喷火只扣一次 HP。
+#[test]
+fn breakable_flame_contact() -> Result<()> {
+    use dnf_game::passive_object::{ObjectDefinition, ObjectWorld};
+    use dnf_protocol::peer::{MAP_OBJECT_NETWORK, SetStatePacket};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let player = &mut active.player;
+    let r = &mut player.runtime;
+    r.controlling = true;
+    r.network_identity = Some([0x111, 11]);
+    let now = r.resources.now_ms;
+    let [x, y, _] = r.position();
+    let mut world = ObjectWorld::default();
+    world.install_map_control(std::sync::Arc::from([]), true);
+    world.create_stationary(
+        ObjectDefinition::load(&assets.pvf, 1037)?.into(),
+        [x - 80, y, 0],
+        true,
+        1,
+        now,
+        (MAP_OBJECT_NETWORK, Some(8)),
+    )?;
+    world.receive_object_state(
+        &SetStatePacket {
+            network_id: MAP_OBJECT_NETWORK,
+            object_id: 8,
+            state: 3,
+            arguments: vec![],
+        },
+        now,
+    )?;
+    let o = &world.instances[0];
+    assert!(
+        o.character_contact(r).is_some(),
+        "{:?} {:?}",
+        o.attack_boxes(),
+        r.position()
+    );
+    let hp = r.hp.value;
+    scene.attack_devices_objects(player, &mut world.instances, &active.rules)?;
+    let after = player.runtime.hp.value;
+    assert!(after < hp, "HP {hp} -> {after}");
+    scene.attack_devices_objects(player, &mut world.instances, &active.rules)?;
+    assert_eq!(player.runtime.hp.value, after);
+    Ok(())
+}
+
+/// 对真实 ANI 执行吸收，验证用同一销毁门抑制第二次触发。
+#[test]
+fn breakable_fairy() -> Result<()> {
+    use dnf_game::passive_object::ObjectDefinition;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let r = &mut active.player.runtime;
+    r.network_identity = Some([0x111, 11]);
+    r.controlling = true;
+    let now = r.resources.now_ms;
+    let pos = r.position();
+    let world = &mut active.player.objects;
+    world.create_stationary(
+        ObjectDefinition::load(&assets.pvf, 2510)?.into(),
+        pos,
+        true,
+        0,
+        now,
+        (0x112, Some(77)),
+    )?;
+    let o = &world.instances[0];
+    assert_eq!(o.position()[2], 50);
+    assert_eq!(o.attached.len(), 2);
+    assert!(o.attack.is_some() && !o.attack_boxes().is_empty());
+    scene.attack_fairies(&mut active)?;
+    let o = &mut active.player.objects.instances[0];
+    assert!(
+        o.dead,
+        "position {:?}, attack {:?}, target {:?} boxes {:?}",
+        o.position(),
+        o.attack_boxes(),
+        pos,
+        active
+            .player
+            .runtime
+            .resources
+            .motions
+            .current_frame()
+            .map(|f| &f.damage_boxes)
+    );
+    assert!(o.absorb_fairy(now)?.is_none());
+    assert!(
+        active
+            .player
+            .runtime
+            .has_active_status(dnf_game::character::active_status::ActiveStatus::Bless)
+    );
+    Ok(())
+}
+
+/// 逐模板读取实际等级和动画，另验证一秒恢复、超时撤销以及两种异常。
+#[test]
+fn breakable_fairy_effects() -> Result<()> {
+    use dnf_game::character::active_status::ActiveStatus;
+    use dnf_game::passive_object::{ObjectDefinition, fairy::Fairy};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    active.player.runtime.network_identity = Some([0x111, 11]);
+    active.player.runtime.controlling = true;
+    let p = dnf_protocol::peer::HitPacket {
+        attacker: [0xf000, 7],
+        target: [0x111, 11],
+        contact_x_bits: 0,
+        contact_remaining: [0; 5],
+        random_seed: 0,
+        stuck: false,
+    };
+    for kind in 20..=26 {
+        for tail in [0, 1, 2, 10, 11, 12] {
+            let index = kind * 100 + tail;
+            let def = ObjectDefinition::load(&assets.pvf, index)?;
+            let f = Fairy::from_index(index).unwrap();
+            assert_eq!(f.group, tail >= 10);
+            let effect = f.effect(&def.document.int_data)?;
+            if tail != 2 {
+                continue;
+            }
+            let a = &mut active;
+            let hp = a.player.runtime.attributes.integer("[hp max]")?;
+            let mp = a.player.skill_environment.maximum_mp;
+            a.player.runtime.hp.value = 1;
+            a.player.usage.mp.value = 0;
+            let now = a.player.runtime.resources.now_ms;
+            scene.grant_fairy(a, &p, false, effect)?;
+            a.effects.advance_restores(&mut a.player, now + 1000)?;
+            a.effects.buffs.sync(&mut a.player, &assets.pvf, now)?;
+            let r = &a.player.runtime;
+            match kind {
+                20..=22 => {
+                    assert_eq!(r.hp.value, if kind == 21 { 1 } else { hp });
+                    assert_eq!(a.player.usage.mp.value, if kind == 20 { 0 } else { mp });
+                }
+                23 => assert_eq!(r.resources.motions.damage_type(), 1),
+                24 => assert!(r.defense.protected),
+                25 => assert!(r.has_active_status(ActiveStatus::Bless)),
+                26 => assert!(r.has_active_status(ActiveStatus::Haste)),
+                _ => unreachable!(),
+            }
+            a.effects
+                .buffs
+                .sync(&mut a.player, &assets.pvf, now + 30001)?;
+            assert!(!a.player.runtime.defense.protected);
+        }
+    }
+    Ok(())
+}
+
+/// 6360E0 的首个一秒、三秒显示窗和下一轮十秒，使用原始表引用和字面量走离屏绘制。
+#[test]
+fn breakable_fairy_hint() -> Result<()> {
+    use dnf_game::passive_object::ObjectDefinition;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (scene, mut active) = setup(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let [x, y, _] = active.player.runtime.position();
+    let pos = [x + 100, y, 0];
+    for index in [2002, 2510] {
+        active.player.objects.create_stationary(
+            ObjectDefinition::load(&assets.pvf, index)?.into(),
+            pos,
+            true,
+            0,
+            0,
+            (0x112, Some(index as u16)),
+        )?;
+    }
+    for (now, shown) in [
+        (999, false),
+        (1000, true),
+        (3999, true),
+        (4000, false),
+        (10999, false),
+        (11000, true),
+    ] {
+        active.player.objects.advance_on_map(now, pos, true, None)?;
+        assert_eq!(active.player.objects.instances.len(), 2);
+        for o in &active.player.objects.instances {
+            assert_eq!(
+                o.fairy_hint().is_some(),
+                shown,
+                "{} at {now}",
+                o.definition.index
+            );
+        }
+        if shown {
+            scene.scene(&mut assets, &mut font, &mut active)?.render(
+                &mut assets,
+                &mut font,
+                &mut Canvas::new(640, 480)?,
+            )?;
+        }
+    }
+    Ok(())
+}

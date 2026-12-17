@@ -10,15 +10,17 @@ mod console;
 mod dev_seed;
 mod dungeon;
 mod experience;
+mod enchant;
 #[cfg(feature = "gm-api")]
 mod gm;
+mod item_grant;
 mod options;
 mod party;
 mod peer_network;
 use wire::party as group;
-/// 同一份选角疲劳上限用于组队资料，当前没有消耗系统。
-const FATIGUE: u16 = 156;
 mod player_store;
+mod timed_items;
+mod stamina;
 mod tls;
 mod town_presence;
 use std::{
@@ -61,6 +63,7 @@ struct Stored {
 struct Session {
     channel: u8,
     next_expiry: i64,
+    next_status: i64,
     actor_id: u16,
     account: Option<i64>,
     roster: Vec<Stored>,
@@ -181,6 +184,7 @@ impl Store {
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         player_store::schema(&db)?;
+        stamina::schema(&db)?;
         Ok(Self {
             channels: channel::Channels::load(&archive, pvf)?,
             dev_seed: None,
@@ -402,6 +406,9 @@ impl Session {
                 self.address = Some(address);
                 reply = Some(vec![1]);
             }
+            wire::inventory::CLAIM_ITEM => {
+                reply = Some(vec![self.claim_item(&mut store, reader, &mut selected_frames)? as u8]);
+            }
             wire::chat::CHAT_COMMAND => {
                 // 聊天没有命令应答，收件人（含本人）统一从通知 12 得到实际发言。
                 if self.selected.is_some() && self.outbox.is_some() {
@@ -494,7 +501,7 @@ impl Session {
                             send_roster = true;
                         }
                     } else {
-                        let (mut notifications, cera, next_expiry) =
+                        let (mut notifications, cera, next_expiry, status) =
                             store.player_frames(&mut row, self.actor_id)?;
                         let permissions = store
                             .database
@@ -515,18 +522,31 @@ impl Session {
                         }
                         self.next_expiry = next_expiry;
                         self.town_identity = town_presence::identity(&notifications).cloned();
-                        self.loading_data = Some(dungeon::snapshot(
+                        let mut data = dungeon::snapshot(
                             self.actor_id,
                             &notifications,
                             store.equipment_types.clone(),
-                        )?);
+                        )?;
+                        self.next_status = status.next;
+                        data.fatigue = Some(status.fatigue.clone());
+                        self.loading_data = Some(data);
+                        timed_items::restore(&store.database, row.id, &mut notifications)?;
                         selected_frames = notifications;
                         store.leases.insert(row.id);
                         let mut body = vec![1];
                         body.extend_from_slice(&(row.id as u32).to_le_bytes());
                         body.extend_from_slice(&cera.to_le_bytes());
                         body.extend_from_slice(&self.actor_id.to_le_bytes());
-                        body.extend_from_slice(&[0, 0, FATIGUE as u8, 0, 0, 0, 0]);
+                        body.extend(status.fatigue.used.to_le_bytes());
+                        body.extend(status.fatigue.maximum.to_le_bytes());
+                        body.extend(status.fatigue.buff.to_le_bytes());
+                        let seconds =
+                            (status.expires - avatar::now()?).clamp(0, i64::from(i32::MAX)) as u32;
+                        body.push(u8::from(seconds > 0));
+                        if seconds > 0 {
+                            body.push(43);
+                            body.extend(seconds.to_le_bytes());
+                        }
                         body.extend_from_slice(&0u32.to_le_bytes());
                         for _ in 0..10 {
                             body.extend_from_slice(&[255, 255, 255, 255, 0, 0]);
@@ -542,6 +562,12 @@ impl Session {
             }
             wire::avatar::MOVE_ITEMSPACE | wire::avatar::USE_AVATAR_EMBLEM => {
                 reply = Some(self.avatar(&mut store, &frame, &mut selected_frames)?);
+            }
+            wire::inventory::USE_STACKABLE if self.dungeon.is_some() || store.parties.run(self.actor_id).is_some() => {
+                reply = Some(self.use_stackable(&mut store, &frame.body, &mut selected_frames)?);
+            }
+            wire::enchant::USE_STACKABLE | wire::enchant::TRY_ENCHANT => {
+                reply = Some(self.enchant(&mut store, &frame, &mut selected_frames)?);
             }
             wire::inventory::DELETE_ITEM => {
                 reply =
@@ -573,7 +599,9 @@ impl Session {
                         .body()?,
                 );
             }
-            wire::dungeon::SELECT_CARD
+            wire::dungeon::SCORE_SCROLL_STATE
+            | wire::dungeon::CARD_SELECT_RIGHT_STATE
+            | wire::dungeon::SELECT_CARD
             | wire::dungeon::MOVE_MAP
             | wire::dungeon::DIE_CHARACTER
             | wire::dungeon::DIE_MONSTER
@@ -581,6 +609,10 @@ impl Session {
             | wire::dungeon::SET_PLAY_RESULT
             | wire::dungeon::GET_ITEM => {
                 reply = self.play(&mut store, &frame, &mut selected_frames)?;
+            }
+            wire::skill::USE_SKILL => {
+                // 4EF0DC 只有客户端发送证据。项目按单向报告校验，不重复扣料、扣蓝或广播。
+                let _report = wire::skill::UseSkill::parse(&frame.body)?;
             }
             wire::dungeon::FINISH_LOADING => {
                 if store.parties.find(self.actor_id).is_some() {
@@ -590,6 +622,16 @@ impl Session {
                 } else {
                     selected_frames.push(self.finish_loading(&frame.body)?);
                 }
+            }
+            wire::dungeon::EPLP_COMMAND => {
+                let phase = reader.u8()?;
+                let action = reader.u8()?;
+                reader.padding()?;
+                self.eplp_command(&mut store, phase, action)?;
+            }
+            wire::dungeon::GIVEUP_GAME => {
+                reader.padding()?;
+                self.giveup_game(&mut store)?;
             }
             wire::town::CITRIS_COMMAND_142 => {
                 // B22660 单人选图返回；本命令无正文，原命令表没有同步应答消费者。
@@ -708,6 +750,8 @@ impl Session {
             wire::RETURN => {
                 ensure!(self.account.is_some(), "unauthenticated return");
                 reader.padding()?;
+                self.finish_stamina(&store)?;
+                self.next_status = 0;
                 if let Some(row) = self.selected.take() {
                     let Store { parties, town, .. } = &mut *store;
                     parties.disconnect(self.actor_id, town)?;
@@ -780,6 +824,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         handshake: false,
         area: None,
         next_expiry: 0,
+        next_status: 0,
         town_identity: None,
         outbox: None,
         selecting_dungeon: None,
@@ -817,11 +862,17 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                     if let Some(request) = request {
                         request.complete(&mut session, &shared);
                     }
+                    if let Some(deadline)=outbox.due_settlement(){
+                        session.tick_settlement(&shared,deadline).map_err(std::io::Error::other)?;
+                    }
                     if let Some(deadline) = outbox.due_boss_clear() {
                         session
                             .tick_boss_clear(&shared, deadline)
                             .map_err(std::io::Error::other)?;
                     }
+                    session
+                        .tick_status(&shared)
+                        .map_err(std::io::Error::other)?;
                     session.check_expiry(&shared).map_err(std::io::Error::other)
                 })?
             } else {
@@ -845,7 +896,12 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                         .store
                         .lock()
                         .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
-                    session.register_master(&mut store, &packet)?
+                    if packet.opcode == wire::peer::CREATE_APC {
+                        session.register_equipment_apc(&mut store, &packet)?;
+                        false
+                    } else {
+                        session.register_master(&mut store, &packet)?
+                    }
                 };
                 if accepted {
                     stream.write_all(&packet.encode())?;
@@ -899,6 +955,10 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
     })();
     drop(session.peer_lease.take());
     if let Ok(mut store) = shared.store.lock() {
+        store.parties.sync_progress(&mut session);
+        if let Err(error) = session.finish_stamina(&store) {
+            eprintln!("体力结算失败：{error:#}");
+        }
         let Store { parties, town, .. } = &mut *store;
         if let Err(error) = parties.disconnect(session.actor_id, town) {
             eprintln!("组队清理失败：{error:#}");

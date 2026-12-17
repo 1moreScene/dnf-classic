@@ -83,7 +83,9 @@ impl PassiveObjectCollision {
                     row.insert(PassiveObjectDocument::load_indexed(archive, index, &paths)?.1)
                 }
             };
-            if let Some(object) = Self::from_document([x, y, z], doc) {
+            if crate::passive_object::visibility::ObjectScene::default().admits(doc)
+                && let Some(object) = Self::from_document([x, y, z], doc)
+            {
                 objects.push(object);
             }
         }

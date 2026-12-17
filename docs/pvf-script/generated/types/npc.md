@@ -50,9 +50,9 @@
 | [favor_dialog] | 1368 | 38 | npc/mintai.npc:56 | 词法识别；语义待验证 |
 | [favor_dialog_exception] | 76 | 38 | npc/mintai.npc:275 | 词法识别；语义待验证 |
 | [favorable relationship] | 38 | 38 | npc/mintai.npc:283 | 词法识别；语义待验证 |
-| [field animation] | 76 | 76 | npc/mintai.npc:10 | 词法识别；语义待验证 |
-| [field name] | 65 | 65 | npc/mintai.npc:25 | 词法识别；语义待验证 |
-| [field wav] | 67 | 67 | npc/mintai.npc:12 | 词法识别；语义待验证 |
+| [field animation] | 76 | 76 | npc/mintai.npc:10 | NPC 场地动画，路径相对 NPC 脚本。由 8FA711 读取，场地对象按 ANI 原点绘制。 |
+| [field name] | 65 | 65 | npc/mintai.npc:25 | 4A2FEF 读取场地名称，按首帧裁剪上沿在 NPC 上方显示。 |
+| [field wav] | 67 | 67 | npc/mintai.npc:12 | 场地声音标签，8FA73A 读取至 +B8，独立于 [popup wav]。 |
 | [gift item] | 38 | 38 | npc/mintai.npc:305 | 词法识别；语义待验证 |
 | [int data] | 7 | 7 | npc/eventmessageboard.npc:18 | 词法识别；语义待验证 |
 | [item info] | 152 | 38 | npc/mintai.npc:380 | 词法识别；语义待验证 |

@@ -9,8 +9,9 @@ use anyhow::Result;
 pub enum PriestState {
     AntiairUpper,
     Smasher,
+    WillDriver,
 }
-super::basic::job_state!(PriestState, AntiairUpper, 20, Smasher, 25);
+super::basic::job_state!(PriestState, AntiairUpper, 20, Smasher, 25, WillDriver, 27);
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -28,14 +29,17 @@ pub(super) const TABLE: ActionTable = ActionTable {
         jump_attack: "",
         dash_attack: "PR_DATK",
         damage: "R_PR_DMG",
+        no_mana: "PR_NOMANA",
+        cool_time: "PR_COOLTIME",
     },
     // 76C7C7..76C7EC 初始职业的普通攻击续段，首段和反向输入仍由公共入口判定。
     release: [100, -300],
     forward: [200, -300],
 };
 pub(super) mod smasher;
+pub(super) mod will_driver;
 pub(super) const SMASHER: i32 = 8;
-initial_job!(CNPriest, PriestState, [SMASHER, 9]);
+initial_job!(CNPriest, PriestState, [SMASHER, 9], will_driver::availability);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

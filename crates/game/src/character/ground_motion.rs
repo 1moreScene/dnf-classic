@@ -22,6 +22,11 @@ pub trait GroundMotionEnvironment: CharacterEntryEnvironment {
 /// 4CC1A9/4CC1B6 经 +E8/+EC 调用 4A69C0 和 4A6A10。阈值出自 D23814、D23818。
 /// 步行取实际物理速度，未在本机按键的对等对象也走相同的等待与移动分支。
 pub fn ground_directions(physics: &PhysicsControlState) -> [MovementDirection; 2] {
+    ground_velocity_directions([physics.axes[0].velocity, physics.axes[1].velocity])
+}
+
+/// 角色、怪物控制端与 04 接收端使用同一组平面速度阈值，方向不依赖两次绘制之间的位移。
+pub(crate) fn ground_velocity_directions([x, y]: [f32; 2]) -> [MovementDirection; 2] {
     use MovementDirection::*;
     let direction = |v: f32, negative, positive| {
         if v > 5.0 {
@@ -33,8 +38,8 @@ pub fn ground_directions(physics: &PhysicsControlState) -> [MovementDirection; 2
         }
     };
     [
-        direction(physics.axes[0].velocity, Left, Right),
-        direction(physics.axes[1].velocity, Up, Down),
+        direction(x, Left, Right),
+        direction(y, Up, Down),
     ]
 }
 

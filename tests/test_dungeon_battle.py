@@ -98,7 +98,7 @@ class DungeonBattle(unittest.TestCase):
         move(other, gate)
         kind, opcode, body = peer.receive()
         self.assertEqual((kind, opcode, tuple(body[:2]), body[7]), (0, 29, other, 1))
-        second = list(struct.iter_unpack('<HBHHBBBB', body[11:-2]))
+        second = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
         self.assertGreater(min(r[2] for r in second), max(r[2] for r in rows))
         peer.send(40, values)
         self.assertEqual(peer.receive(), (0, 30, b''))
@@ -120,12 +120,17 @@ class DungeonBattle(unittest.TestCase):
         peer.send(0x33, bytes([9]))
         self.assertEqual(peer.receive(), (1, 0x33, bytes([1, 9])))
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT used_fatigue,cumulative_fatigue FROM characters').fetchone(), (2, 2))
             self.assertEqual(db.execute('SELECT durability FROM character_items WHERE space=3 AND slot=9').fetchone(), (16,))
             self.assertIsNone(db.execute('SELECT 1 FROM character_items WHERE space=0 AND slot=73').fetchone())
 
     def test_replay_settlement(self):
         """独立检查掉落拾取、加载值、领主校验、提前提交和重复翻牌。"""
         self.settlement(None, 10)
+
+    def test_return_after_clear(self):
+        """收到通关通知后立即退图，尚未翻牌也不得触发虚弱。"""
+        self.settlement(None, 10, return_after_clear=True)
 
     def test_other_channel_settlement(self):
         """格兰之森推荐表包含洛兰，但经验适用范围不包含洛兰。"""
@@ -139,21 +144,41 @@ class DungeonBattle(unittest.TestCase):
         """装备装扮时独立核对通知 35 偏移 13、当次经验增量和持久化结果。"""
         self.settlement(None, 10, avatar=True)
 
-    def settlement(self, channel, percent, boss_first=False, avatar=False):
+    def test_idle_cards(self):
+        """结算后不提交选牌，频道只下发免费牌并在一分钟后自动返回城镇。"""
+        self.settlement(None, 10, idle=True)
+
+    def settlement(self, channel, percent, boss_first=False, avatar=False, return_after_clear=False, idle=False, potion=False):
         """通过同一实际通关路径核对通知 35 的频道经验与奖励席位。"""
-        p, values = self.loading_peer(channel=channel, avatar=avatar)
+        p, values = self.loading_peer(channel=channel, avatar=avatar, materials=[(3,7559,1)] if potion else (),
+                                      level=18 if return_after_clear else None, last_point=return_after_clear)
+
+        def receive():
+            """十八级击杀低级怪物时经验可能为零，仅在该用例接收可选的进度帧。"""
+            frame = p.receive()
+            if return_after_clear and frame[:2] == (0, 37):
+                self.assertEqual(frame[2][0], 18)
+                frame = p.receive()
+            return frame
+
         _, rows, pos, boss = self.first_room
         steps = ([(0, 0)] if pos[0] else []) + [(0, 1), (0, 2)] + ([boss] if boss[0] else [])
+        rooms = len(steps) + 1
         items = Counter()
         currency, _ = session.loading_data(self.root, '加载校验')
         original_gold = currency[0]
         db_path = self.root / 'characters.sqlite'
         p.send(40, values)
-        self.assertEqual(p.receive(), (0, 30, b''))
+        self.assertEqual(receive(), (0, 30, b''))
+        if potion:
+            # 首房使用一件远古精灵的秘药，后续各房仍用独立的快照校验。
+            p.send(47, struct.pack('<HB',3,0)+values[:4])
+            self.assertEqual(receive(),(1,47,bytes([1,3,0,0])))
+            self.assertEqual(receive()[:2],(0,14))
         p.send(49, bytes(28))
         p.send(74, bytes(2))
         p.send(46, bytes(16))
-        self.assertEqual(p.receive(), (1, 46, b'\0\x15'))
+        self.assertEqual(receive(), (1, 46, b'\0\x15'))
         remaining = set()
         while True:
             for row in rows:
@@ -164,58 +189,67 @@ class DungeonBattle(unittest.TestCase):
                     continue
                 death = struct.pack('<HH25x', uid, self.dungeon_actor)
                 p.send(42, death)
-                kind, opcode, body = p.receive()
+                kind, opcode, body = receive()
                 self.assertEqual((kind, opcode, struct.unpack_from('<H', body)[0]), (0, 38, uid))
-                self.assertEqual(p.receive()[:2], (0, 37))
+                if not return_after_clear:
+                    self.assertEqual(receive()[:2], (0, 37))
                 for drop, item, amount, *_ in struct.iter_unpack('<HIIHBHH', body[3:-3]):
                     request = struct.pack('<H14x', drop)
                     p.send(46, request)
-                    self.assertEqual(p.receive(), (1, 46, b'\1'))
-                    kind, opcode, picked = p.receive()
+                    self.assertEqual(receive(), (1, 46, b'\1'))
+                    kind, opcode, picked = receive()
                     self.assertEqual((kind, opcode, picked[:4]), (0, 39, struct.pack('<HH', drop, self.dungeon_actor)))
-                    self.assertEqual(p.receive()[:2], (0, 14))
+                    self.assertEqual(receive()[:2], (0, 14))
                     items[item] += amount
                     p.send(46, request)
-                    self.assertEqual(p.receive(), (1, 46, b'\0\x15'))
+                    self.assertEqual(receive(), (1, 46, b'\0\x15'))
             if pos == boss:
                 break
             dest = steps.pop(0)
             # 洛兰 4 的左门、3 和 8 的下门，以及 11 的右门。
             xy = (48, 233) if dest[0] < pos[0] else (1300, 216) if dest[0] > pos[0] else (560, 348)
             p.send(48, struct.pack('<BBII28x', *dest, *xy))
-            kind, opcode, body = p.receive()
+            kind, opcode, body = receive()
             self.assertEqual((kind, opcode, tuple(body[:2])), (0, 29, dest))
-            rows = list(struct.iter_unpack('<HBHHBBBB', body[11:-2]))
+            rows = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
             pos = dest
             with closing(sqlite3.connect(db_path)) as db:
                 bag = db.execute('SELECT slot,item_id,additional,NULL,0 FROM character_items WHERE space=0').fetchall()
             currency[0] = original_gold + items[0]
             checksum = session.DungeonMachine().inventory(currency, [], bag, 0x5566)
             p.send(40, struct.pack('<I', checksum) + values[4:])
-            self.assertEqual(p.receive(), (0, 30, b''))
+            self.assertEqual(receive(), (0, 30, b''))
         uid = next(row[2] for row in rows if row[5] == 3)
         check = struct.pack('<HH', self.dungeon_actor, uid) + values[4:]
         p.send(127, check[:-1] + bytes([check[-1] ^ 1]))
         p.send(49, bytes(28))
         p.send(127, check)
         before = time.monotonic()
-        self.assertEqual(p.receive(), (0, 127, b'\1\1' + struct.pack('<H', uid)))
+        self.assertEqual(receive(), (0, 127, b'\1\1' + struct.pack('<H', uid)))
         if boss_first:
             self.assertGreater(len(remaining), 1)
             # 先在校验成功后正常接收一只敌人的无主死亡，其余留给一秒超时。
             first = remaining.pop()
             p.send(42, struct.pack('<HH25x', first, 65535))
-            self.assertEqual(p.receive()[:2], (0, 38))
-            self.assertEqual(p.receive()[:2], (0, 37))
+            self.assertEqual(receive()[:2], (0, 38))
+            self.assertEqual(receive()[:2], (0, 37))
             pending = set(remaining)
             while pending:
-                kind, opcode, body = p.receive()
+                kind, opcode, body = receive()
                 self.assertGreaterEqual(time.monotonic() - before, 0.95)
                 self.assertEqual((kind, opcode), (0, 38))
                 pending.remove(struct.unpack_from('<H', body)[0])
                 if pending:
-                    self.assertEqual(p.receive()[:2], (0, 37))
-        self.assertEqual(p.receive(), (0, 31, b''))
+                    self.assertEqual(receive()[:2], (0, 37))
+        self.assertEqual(receive(), (0, 31, b''))
+        if return_after_clear:
+            p.send(45)
+            self.assertEqual([p.receive()[:2] for _ in range(3)], [(0, 23), (0, 24), (0, 3)])
+            # 最后一点允许完成整场，已用量封顶，累计量仍按进入的格子增加。
+            self.assertEqual(p.receive(), (0, 36, struct.pack('<4H', 156, 156, rooms, 0)))
+            with closing(sqlite3.connect(db_path)) as db:
+                self.assertEqual(db.execute('SELECT level,stamina FROM character_progress JOIN characters USING(character_id)').fetchone(), (18, 100))
+            return
         if boss_first:
             self.assertEqual(p.receive()[:2], (0, 37))
             for obj in remaining:
@@ -225,6 +259,10 @@ class DungeonBattle(unittest.TestCase):
             previous = db.execute('SELECT experience FROM character_progress').fetchone()[0]
         p.send(49, bytes(28))
         result, progress, permission = (p.receive() for _ in range(3))
+        if potion and progress[2][0]>1:
+            # 地下城过滤街道身份帧，升级时单独发送详细属性。
+            self.assertEqual((permission[:2],permission[2][0]),((0,2),1))
+            permission=p.receive()
         self.assertEqual([f[:2] for f in (result, progress, permission)], [(0, 34), (0, 37), (0, 5)])
         kind, opcode, reward = p.receive()
         self.assertEqual((kind, opcode), (0, 35))
@@ -234,18 +272,43 @@ class DungeonBattle(unittest.TestCase):
         avatar_gain = max(1, base * 2 // 100) if avatar else 0
         self.assertEqual(struct.unpack_from('<I', reward, 34)[0], channel_gain)
         self.assertEqual(struct.unpack_from('<I', reward, 13)[0], avatar_gain)
-        total = previous + base + channel_gain + avatar_gain
+        item_gain = base if potion else 0
+        self.assertEqual(struct.unpack_from('<I', reward, 22)[0], item_gain)
+        total = previous + base + channel_gain + avatar_gain + item_gain
         self.assertEqual(struct.unpack_from('<I', progress[2], 1)[0], total)
         with closing(sqlite3.connect(db_path)) as db:
             self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone()[0], total)
-        # 通知 35 从偏移 47 开始写四席。先确认第一席一项金币，再取该项的数量。
+        # 通知 35 第一项金币，第二项可选装备，校验装备品级种子原样入库。
         count, item, gold = struct.unpack_from('<BII', reward, 47)
-        self.assertEqual((count, item), (1, 0))
+        self.assertIn(count, (1, 2))
+        self.assertEqual(item, 0)
+        if count == 2:
+            equipment, seed = struct.unpack_from('<II', reward, 56)
+            self.assertGreater(equipment, 0)
+            self.assertLess(seed, 1 << 31)
+            items[equipment] = items.get(equipment, 0) + seed
+        self.assertEqual(len(reward), 47 + 4 + 8 * count + 16)
         p.send(49, bytes(28))
-        p.send(74, bytes(2))
+        p.send(72)
+        self.assertEqual(p.receive(), (1, 72, bytes([1])))
+        p.send(73)
+        self.assertEqual(p.receive(), (1, 73, struct.pack('<B4H', 1, 1, 65535, 65535, 65535)))
+        if idle:
+            p.sock.settimeout(75)
+            start = time.monotonic()
+        else:
+            p.send(74, bytes(2))
         card = p.receive()
         self.assertEqual(card[:2], (1, 74))
-        self.assertEqual(p.receive()[:2], (0, 14))
+        for _ in range(count):
+            self.assertEqual(p.receive()[:2], (0, 14))
+        if idle:
+            self.assertGreaterEqual(time.monotonic() - start, 3.8)
+            self.assertEqual(card[2], bytes([1, 0, 255, 0] + [255, 255, 0] * 3))
+            self.assertEqual(p.receive(), (1, 75, bytes([1, 1, 2])))
+            self.assertGreaterEqual(time.monotonic() - start, 63.8)
+            self.assertEqual([p.receive()[:2] for _ in range(3)], [(0, 23), (0, 24), (0, 3)])
+            return
         p.send(74, bytes(2))
         self.assertEqual(p.receive(), card)
         p.send(46, bytes(16))
@@ -254,6 +317,41 @@ class DungeonBattle(unittest.TestCase):
             self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone()[0],
                              original_gold + items.pop(0, 0) + gold)
             self.assertEqual(dict(db.execute('SELECT item_id,sum(additional) FROM character_items WHERE space=0 GROUP BY item_id')), items)
+
+    def test_goblin_walk(self):
+        """洛兰首房走进视野后松键，重复同毫秒更新，检查一整轮步行动画。"""
+        self.play(1, walk_only=True)
+
+    def check_goblin_walk(self, client):
+        """只用键盘接近普通哥布林，按同一对象的回读数据检查步行时钟。"""
+        uid = None
+        frames = []
+        for tick in range(160):
+            for ms in (32, 0):
+                step = dict(ms=ms, keys={'ArrowLeft': uid is None})
+                client.stdin.write(json.dumps(step) + '\n')
+                client.stdin.flush()
+                monsters = json.loads(client.stdout.readline())['battle']['monsters']
+                if uid is None and ms:
+                    uid = next((m['uid'] for m in monsters
+                                if m['index'] == 1 and m['state'] == 'Moving'), None)
+                    start = tick
+                if uid is None:
+                    continue
+                m = next(m for m in monsters if m['uid'] == uid)
+                state = m['state'], m['frame'], m['position']
+                if ms:
+                    first = state
+                    continue
+                self.assertEqual(state, first)
+                self.assertEqual(m['state'], 'Moving')
+                if not frames or frames[-1] != m['frame']:
+                    frames.append(m['frame'])
+                if len(frames) == 7:
+                    self.assertEqual(frames, [0, 1, 2, 3, 4, 5, 0])
+                    self.assertLess(abs((tick - start) * 32 - 6 * 333), 32)
+                    return
+        self.fail(f'洛兰普通哥布林未完成步行循环，uid={uid}，帧序列={frames}')
 
     def test_single_hit_recovery(self):
         """洛兰单击后松键，跟踪同一只存活的哥布林，直到它自主移动或反击。"""
@@ -267,7 +365,7 @@ class DungeonBattle(unittest.TestCase):
         """洛兰深处的牛头兵、普通怪与领主使用同一套通关流程。"""
         self.play(2)
 
-    def play(self, index, recovery_only=False):
+    def play(self, index, recovery_only=False, walk_only=False):
         """按实际怪物、角色位置和门区驱动回放，检查角色死亡、领主检查、奖励及重新登录。"""
         self.create()
         db_path = self.root / 'characters.sqlite'
@@ -283,7 +381,7 @@ class DungeonBattle(unittest.TestCase):
         actions += [dict(type='checkpoint', name='returned'), dict(type='key', key='Enter'),
                     dict(type='wait_server'), *town.enter_street(), *town.walk('Down', 600),
                     *town.walk('Left', 3460), dict(type='tick', milliseconds=town.STREET_WAIT)]
-        if recovery_only:
+        if recovery_only or walk_only:
             actions = actions[:actions.index(dict(type='stream_inputs')) + 1]
         events = self.root / 'events.json'
         events.write_text(json.dumps(actions), encoding='utf8')
@@ -293,10 +391,13 @@ class DungeonBattle(unittest.TestCase):
                               encoding='utf8', cwd=characters.ROOT,
                               env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD)) as client:
             try:
-                self.fight(client, index, recovery_only=recovery_only)
+                if walk_only:
+                    self.check_goblin_walk(client)
+                else:
+                    self.fight(client, index, recovery_only=recovery_only)
                 output, _ = client.communicate('null\n', timeout=15)
                 self.assertEqual(client.returncode, 0)
-                if recovery_only:
+                if recovery_only or walk_only:
                     return
                 final = json.loads(output)
                 returned = final['checkpoints']['returned']

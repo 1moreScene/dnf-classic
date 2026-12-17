@@ -6,13 +6,17 @@ mod avatar_inventory;
 mod catalog;
 mod chatting;
 pub(crate) mod emblem;
+mod enchant;
 mod hud;
 pub(crate) use active_status::{ActiveStatusHud, BlindMask};
 mod info;
 pub(crate) use info::draw_active_status_popup;
 mod inventory_move;
+pub(crate) use inventory_move::InventoryCommand;
+mod use_feedback;
 pub(crate) mod item_info;
 mod item_inventory;
+mod item_claim;
 mod npc_dialog;
 pub(crate) mod options;
 mod personal;
@@ -42,7 +46,7 @@ pub struct WindowTypeInfo {
 }
 
 pub use hud::CNRDBaseInterface;
-pub(crate) use hud::GaugeValue;
+pub(crate) use hud::{GaugeHistory, GaugeValue, interpolate};
 pub use item_info::render_item_info;
 pub use item_inventory::CNRDItemInventoryWindow;
 pub use npc_dialog::CNRDNewNPCDialogWindow;
@@ -66,9 +70,16 @@ pub struct GameUi {
     #[serde(skip)]
     pub(crate) item_info: item_info::ItemInfoWindow,
     pub chatting: chatting::CNRDChatting,
+    /// 两个物品冷却表由本机角色持有，窗口关闭及重建不清空。
+    #[serde(skip)]
+    pub item_effects: std::collections::BTreeMap<u32, i32>,
+    #[serde(skip)]
+    pub stackable_cool_times: dnf_game::character::item_cool_time::StackableCoolTimes,
     pub manager: CNRDInterfaceManager,
     pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
     pub inventory: CNRDItemInventoryWindow,
+    #[serde(skip)]
+    item_claim: item_claim::ItemClaim,
     pub personal: CNRDNewMyInfoPopUpWindow,
     pub hud: CNRDBaseInterface,
     pub data: PlayerData,
@@ -119,14 +130,18 @@ impl GameUi {
         }
         self.hud.build(scene, assets, font, &self.data, status)?;
         self.chatting.build(scene, assets, font)?;
+        scene.items.bind(self, character, status);
         if self.npc_dialog.is_none() && !self.options.modal() {
             scene.skill_info = Some(self.skill_info.clone());
-            scene.items.bind(self, character, status);
+            scene.items.window = Some(self.item_info.clone());
         } else {
             self.clear_info_input();
         }
         for window in self.manager.visible() {
             match window.kind {
+                WindowKind::ItemClaim => self.item_claim.build(
+                    scene, assets, font, window, self.manager.focused(window.handle),
+                )?,
                 WindowKind::Popup(60) => self.options.build(
                     scene,
                     assets,
@@ -134,6 +149,7 @@ impl GameUi {
                     window,
                     self.manager.focused(window.handle),
                 )?,
+                WindowKind::Popup(141 | 142) => self.enchant_window(scene, assets, font, window)?,
                 WindowKind::Popup(40) => self.seal_window(scene, assets, font, window)?,
                 WindowKind::Resident(0) => self.inventory.build(
                     scene,
@@ -184,6 +200,10 @@ impl GameUi {
             }
             return Ok(true);
         }
+        if self.inventory.enchant.is_some() && key == "Escape" {
+            self.close_enchant()?;
+            return Ok(true);
+        }
         if self.inventory.inlay.is_some() && key == "Escape" {
             self.close_emblem()?;
             return Ok(true);
@@ -209,7 +229,7 @@ impl GameUi {
         } else {
             let position = match kind {
                 WindowKind::Resident(_) => [334, 40],
-                WindowKind::Popup(_) => [42, 88],
+                WindowKind::Popup(_) | WindowKind::ItemClaim => [42, 88],
             };
             self.manager.open(kind, position)?;
         }
@@ -243,12 +263,19 @@ impl GameUi {
                 || event.name.starts_with("inventory:")
             {
                 Some(self.inventory_kind())
+            } else if event.name.starts_with("game-window:claim:")
+                || event.name.starts_with("claim:")
+            {
+                Some(WindowKind::ItemClaim)
             } else if event.name.starts_with("jewel:confirm:") {
                 Some(WindowKind::Popup(158))
             } else if event.name.starts_with("jewel:")
                 || event.name.starts_with("game-window:jewel:")
             {
                 Some(WindowKind::Popup(157))
+            } else if event.name.starts_with("enchant:") {
+                changed = true;
+                Some(WindowKind::Popup(if self.manager.find(WindowKind::Popup(142)).is_some() {142} else {141}))
             } else if event.name.starts_with("seal:") {
                 Some(WindowKind::Popup(40))
             } else if event.name.starts_with("game-window:personal:")
@@ -319,6 +346,10 @@ impl GameUi {
                     }
                     _ => {}
                 }
+            }
+            if kind == Some(WindowKind::ItemClaim) {
+                changed |= self.claim_event(event, scene, assets)?;
+                continue;
             }
             if !matches!(event.kind, EventKind::Clicked) {
                 continue;

@@ -40,8 +40,9 @@ def native_start(entry, actor_id):
 
 
 def return_to_selection():
-    """从副本的系统菜单点击选择角色，等待频道释放会话。"""
-    return [dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server')]
+    """地下城先经命令 45 回城，重新打开城镇菜单才能选择角色。"""
+    return [dict(type='key', key='Escape'), dict(type='click', control='system:town'), dict(type='wait_server'),
+            dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server')]
 
 
 def gate_events():
@@ -244,6 +245,9 @@ class DungeonSession(unittest.TestCase):
             """分帧推进起跳和下落，确保前一帧的速度能在下一次物理积分中生效。"""
             events.extend(dict(type='tick', milliseconds=min(32, ms-at)) for at in range(0, ms, 32))
 
+        for label in ('score-hidden', 'score-restored'):
+            events.extend([dict(type='key', key='End'), dict(type='tick', milliseconds=16),
+                           dict(type='checkpoint', name=label)])
         hold('ArrowUp', 820, 'up')
         advance(96)
         hold('ArrowLeft', 420, 'move')
@@ -283,6 +287,16 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual(entry['screen_fade'], 0)
         self.check_entry_audio(entry, 3)
         self.assertEqual(entry['flow']['page'], 'dungeon')
+        self.assertNotIn('score-panel', states['score-hidden']['control_names'])
+        for point in (entry, states['score-restored']):
+            labels = dict(zip(point['control_names'], point['ui']['states']))
+            for name, pos in [('panel', [570, 308]), ('style-0', [553, 308]),
+                              ('technic-0', [538, 324]), ('hits-0', [583, 340]),
+                              ('grade', [567, 356])]:
+                item = labels['score-' + name]
+                self.assertEqual(item['position'], pos)
+                self.assertEqual(item['alpha'], 165)
+            self.assertNotIn('combo-label', labels)
         self.assertNotIn('current-channel', entry['control_names'])
         title = entry['ui']['states'][entry['control_names'].index('current-dungeon')]
         self.assertEqual(title['text'], '洛兰 - 普通')
@@ -295,6 +309,27 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual(report['entry']['phase'], 'Ready')
         self.assertIn(report['entry']['map_index'], (3, 4))
         actor_id = struct.unpack_from('<H', bytes(entry['flow']['character_session']), 9)[0]
+        offset = None
+        for key in ('entry', 'move', 'jump', 'jump_attack'):
+            point = states[key]
+            controls = dict(zip(point['control_names'], point['ui']['states']))
+            styles = dict(zip(point['control_names'], point['ui']['parameters']))
+            room = report[key]
+            x, y, z = room['position']
+            cx, cy = room['camera']
+            positions = []
+            for suffix, value in [('level', f"Lv.{room['level']}"), ('name', '洛兰验证')]:
+                label = f'actor-{actor_id}-{suffix}'
+                self.assertTrue(controls[label]['visible'])
+                self.assertEqual(controls[label]['text'], value)
+                self.assertTrue(styles[label]['parameters']['outline'])
+                px, py = controls[label]['position']
+                positions.append((px - x + cx, py - y + cy + z))
+            self.assertLess(positions[0][0], positions[1][0])
+            self.assertEqual(positions[0][1], positions[1][1])
+            if offset is None:
+                offset = positions
+            self.assertEqual(positions, offset, key)
         self.assertEqual(report['entry']['position'], native_start(report['entry'], actor_id))
         self.assertLess(report['up']['position'][1], report['entry']['position'][1])
         self.assertEqual(report['attack']['state'], 'NormalAttack')
@@ -307,6 +342,11 @@ class DungeonSession(unittest.TestCase):
         self.assertFalse(report['jump']['z_cooling'])
         self.assertTrue(report['skill']['z_cooling'])
         self.assertLess(report['skill']['mp'], report['jump']['mp'])
+        self.assertNotIn('hud:mp:flash:0', states['jump']['control_names'])
+        names = states['skill']['control_names']
+        flash = states['skill']['ui']['states'][names.index('hud:mp:flash:0')]
+        self.assertGreater(flash['alpha'], 0)
+        self.assertLess(flash['alpha'], 255)
         self.assertLess(report['move']['position'][0], report['entry']['position'][0])
         self.assertGreater(report['jump']['position'][2], 0)
         self.assertEqual(data['flow']['page'], 'select')
@@ -314,24 +354,28 @@ class DungeonSession(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
-    def loading_peer(self, inventory=False, channel=None, avatar=False, materials=()):
+    def loading_peer(self, inventory=False, channel=None, avatar=False, materials=(), level=None, last_point=False):
         """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
         p = self.peer()
         if channel is not None:
             p.change_channel(channel)
         p.roster()
         p.create('加载校验')
+        if level is not None:
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+                db.execute('UPDATE characters SET level=? WHERE name=?', (level, '加载校验'))
         if avatar:
             with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,0,39000 FROM characters WHERE name=?', ('加载校验',))
         if inventory:
             # 末格使用足以使乘十结果跨过有符号边界的正天数，检查截断和高字算术右移。
+            # 两件 27000 用已登记的武器卡片，沿用 test_enchant.py 的非零附魔样本。
             with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
                 db.executemany(
                     'INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,enchant) '
                     'SELECT character_id,?,?,?,?,?,?,? FROM characters WHERE name="加载校验"',
-                    [(3,9,27000,876,229,17,8), (0,3,27000,554,66,13,5), (0,231,2050,3,0,0,1000000),
+                    [(3,9,27000,876,229,17,3639), (0,3,27000,554,66,13,3600), (0,231,2050,3,0,0,1000000),
                      (0,169,2051,1,0,0,0), (1,1,39000,1,0,0,0), (0,232,27000,1,1,1,0)])
         if materials:
             with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
@@ -355,7 +399,13 @@ class DungeonSession(unittest.TestCase):
         p.send(37, struct.pack('<HHBH', 650, 241, 6, 100))
         p.send(15)
         self.assertEqual([p.receive()[1] for _ in range(2)], [15, 27])
-        for index, difficulty, mode, code in [(2, 0, 0, 0x15), (1, 1, 0, 8), (1, 0, 1, 0x13)]:
+        if last_point:
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+                db.execute('UPDATE characters SET used_fatigue=max_fatigue-1 WHERE name=?', ('加载校验',))
+        refused = [(1, 1, 0, 8), (1, 0, 1, 0x13)]
+        if level is None:
+            refused.insert(0, (2, 0, 0, 0x15))  # 仅新建角色等级不足以进入洛兰深处
+        for index, difficulty, mode, code in refused:
             p.send(16, struct.pack('<HBB', index, difficulty, mode))
             self.assertEqual(p.receive(), (1, 16, bytes([0, code])))
         p.send(16, request)
@@ -370,7 +420,7 @@ class DungeonSession(unittest.TestCase):
         x, y, _, flags, state, room, mobs = struct.unpack_from('<BBIBBHB', body)
         self.assertGreater(mobs, 0)
         self.assertEqual(len(body), 13 + 11 * mobs)
-        rows = list(struct.iter_unpack('<HBHHBBBB', body[11:-2]))
+        rows = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
         self.assertEqual([v[2] for v in rows], list(range(10000, 10000 + mobs)))
         self.assertTrue(all(v[0] == 0 and v[3] in (1, 2) and v[4] > 0 for v in rows))
         self.first_room = (room, rows, (x, y), (bx, by))
@@ -416,6 +466,15 @@ class DungeonSession(unittest.TestCase):
         self.assertFalse(checks['circle']['dungeon']['summons'][0]['waiting'])
         summons = checks['summoned']['dungeon']['summons']
         self.assertEqual([(s['index'], s['level'], s['waiting']) for s in summons], [(1000, 50, True)])
+        # 召唤阵的等待标记不能证明怪物已进入战斗，另查双标识、来源、队伍和独立生命。
+        actors = checks['summoned']['dungeon']['battle']['monsters']
+        summoned = [m for m in actors if m['identity'] == summons[0]['network']]
+        self.assertEqual(len(summoned), 1)
+        monster = summoned[0]
+        self.assertEqual((monster['index'], monster['level'], monster['team']), (1000, 50, 0))
+        self.assertEqual(monster['source'], summons[0]['owner'])
+        self.assertGreater(monster['hp'], 0)
+        self.assertFalse(monster['hostile'])
         self.assertEqual(checks['expired']['dungeon']['summons'], [])
         changes = checks['expired']['dungeon']['equipment_changes']
         self.assertEqual([c[0] for c in changes], [dict(kind=31, percent=False, value=50)])
@@ -446,6 +505,8 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual((kind,opcode,body[:3]),(0,14,bytes([0,2,0])))
         self.assertEqual(struct.unpack_from('<HI',body,3),(73,0xffffffff))
         self.assertEqual(struct.unpack_from('<HII',body,24),(74,3037,3))
+        # 4EF0DC 的技能报告不应额外回复或再次扣除同一份材料。下一次回应仍应为旧快照拒绝。
+        peer.send(0x29,struct.pack('<BHH',0,0xffff,0x7fff))
         self.assertEqual(consume([rows[1]]),denied)
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT slot,additional FROM character_items WHERE space=0 AND slot IN (73,74)').fetchall(),[(74,3)])

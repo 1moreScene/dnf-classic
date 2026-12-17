@@ -1,0 +1,552 @@
+{
+  "server": {
+    "Data/Inventory/CharacterStore.ItemLocksAndTimed.cs": "4a54e21b1a13b160c154380b06b8d07e7a3ab004af6735790c0f679e2a91646d",
+    "Session/Town/ServerSession.CofTimedAndPremium.cs": "cb2909fbcf4c216ce7884fd2d733f51c55038859f573720ca326a0635c4feaa1",
+    "Rules/World/ExperienceAndFatigueRules.cs": "ab5d4a161fdd32d5a37b6d9273ada33ae26570164c7494a37ab9043a83de967a",
+    "Handlers/Dungeon/SettlementHandler.cs": "ee1aebefbfef89cddf3e456b0430700121075fa6be48a95c36b635cac434a15a",
+    "Rules/Dungeon/DropAndLootRules.cs": "91473ca247bd6de6c69f36069d44dc36a3274d1b0154398c558d1a3e6e6f5dc0"
+  },
+  "described_costs": [
+    [
+      1125,
+      1551439511,
+      3034,
+      1
+    ]
+  ],
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "base": "0x400000",
+  "original": "565b9d14bc4fb1f108e82704b7bbd9d984738c113caa9eb1ecb7b175b8494d23",
+  "project": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "strings": "9bc4d7fc6e156e5970fd717d5f61251ed016635887a83a02a92935d20bfbe37b",
+  "version": [
+    50325,
+    50325
+  ],
+  "types": {
+    "[waste]": 365,
+    "[etc]": 103,
+    "[feed]": 1,
+    "[creature]": 2,
+    "[cera package]": 588,
+    "[cera booster]": 84,
+    "[unlimited waste]": 12,
+    "[booster]": 135,
+    "[unlimited etc]": 2,
+    "[booster random]": 2,
+    "[legacy]": 81,
+    "[quest receive]": 1,
+    "[recipe]": 2679,
+    "[material]": 376,
+    "[avatar jewel]": 507,
+    "[quest]": 395,
+    "[material expert job]": 142,
+    "[throw]": 46,
+    "[set]": 5,
+    "[stackable legacy]": 3,
+    "[upgradable legacy]": 136,
+    "[disguise]": 18,
+    "[global effect]": 3,
+    "[expert town potion]": 4
+  },
+  "tags": {
+    "[name]": 377,
+    "[name2]": 377,
+    "[grade]": 377,
+    "[attach type]": 377,
+    "[rarity]": 377,
+    "[usable job]": 377,
+    "[/usable job]": 377,
+    "[minimum level]": 354,
+    "[icon]": 377,
+    "[stackable type]": 377,
+    "[move wav]": 377,
+    "[explain]": 166,
+    "[flavor text]": 95,
+    "[field image]": 222,
+    "[cool time]": 335,
+    "[cooltime group]": 263,
+    "[npc gift disallowance]": 15,
+    "[cash]": 3,
+    "[stack limit]": 315,
+    "[weight]": 263,
+    "[item group name]": 152,
+    "[price]": 175,
+    "[hp recovery]": 73,
+    "[mp recovery]": 65,
+    "[active status recovery]": 44,
+    "[value]": 20,
+    "[stat change]": 94,
+    "[/stat change]": 94,
+    "[stat change duration]": 111,
+    "[my status]": 9,
+    "[monster summons]": 25,
+    "[need material]": 4,
+    "[medal]": 5,
+    "[buff]": 3,
+    "[cooltime maintenance]": 23,
+    "[consume item]": 8,
+    "[/consume item]": 8,
+    "[summon apc]": 31,
+    "[effect maintenance]": 32,
+    "[except status recovery]": 9,
+    "[int data]": 4,
+    "[/int data]": 4,
+    "[string data]": 2,
+    "[/string data]": 2,
+    "[finish point price]": 11,
+    "[icon mark]": 24,
+    "[expiration date]": 22,
+    "[exp bonus rate]": 16,
+    "[disable]": 3,
+    "[use item emoticon index]": 2,
+    "[usable period]": 11,
+    "[sub type]": 26,
+    "[summon npc]": 1
+  },
+  "constants": {
+    "0xd43198": "Common/CommonEffect/Animation/Heal.ani",
+    "0xd43458": "Common/CommonEffect/Animation/MpUp.ani",
+    "0xd1e788": "Common/CommonEffect/Particle/HealParticle.ptl",
+    "0xd20770": "Common/CommonEffect/Particle/RemoveActiveStatus.ptl",
+    "0xd366b0": "HP_RECOVERED",
+    "0xd433d0": "MP_RECOVERED",
+    "0xe925c4": "myself",
+    "0xe9271c": "any",
+    "0xe8ffc0": "all",
+    "0xd15ff4": 0.009999999776482582,
+    "0xd2ae74": 0.6000000238418579,
+    "0xd11a50": "0x4fab70",
+    "0xd1cc10": "0x93dad0",
+    "0xd1cc14": "0x93bc60",
+    "0xd1cc6c": "0x456930",
+    "0xd1cc7c": "0x456960",
+    "0x946bd8": "0x94546d",
+    "0x438728": "0x437127",
+    "0xd20d94": "0x47fdf0",
+    "0x9e8cb8+0x5d-1": "0x9e89a0"
+  },
+  "unregistered": {
+    "sample/stackablesample.stk": {
+      "sha256": "59a3001d5c73dcbd34711bb461a8672dbd1f7c09467709f752b72d9c7e130f8b",
+      "type": [
+        "[waste]",
+        "14"
+      ],
+      "recovery": {}
+    },
+    "stackable/ade_mana_yj.stk": {
+      "sha256": "f6cf4db8b2b2382eaf163e1f4351b6b5219a8f5d20bf4b7a72819ed3578bfbd7",
+      "type": [
+        "[waste]",
+        "0"
+      ],
+      "recovery": {}
+    },
+    "stackable/chaotictrump_test.stk": {
+      "sha256": "8980e837967a324bdf017be8cbb7311449442246dc1bacfb2d41a4cd24785de6",
+      "type": [
+        "[unlimited waste]",
+        "0"
+      ],
+      "recovery": {}
+    },
+    "stackable/test1_stackable.stk": {
+      "sha256": "6a1c0311228c25e6e354a726eb4ad03ba7d8c060a042c4f2672dbe8de4c745b5",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {
+        "[hp recovery]": [
+          "+",
+          "300",
+          "1000",
+          "myself"
+        ],
+        "[mp recovery]": [
+          "%",
+          "50",
+          "10000",
+          "myself"
+        ]
+      }
+    },
+    "stackable/test2_stackable.stk": {
+      "sha256": "ba8a079f4462764b896a50943d602f36c0b849fdcbba6cf9ec85b2c5f88f3065",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {
+        "[hp recovery]": [
+          "+",
+          "1000",
+          "10000",
+          "party"
+        ],
+        "[mp recovery]": [
+          "%",
+          "30",
+          "1000",
+          "party"
+        ]
+      }
+    },
+    "stackable/test3_stackable.stk": {
+      "sha256": "ad16fd8f1f4477511fd492de3d8445d498190af1d39484a44ebb0830b93860fa",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {
+        "[active status recovery]": [
+          "burn",
+          "-1",
+          "myself"
+        ]
+      }
+    },
+    "stackable/test4_stackable.stk": {
+      "sha256": "1d91caf085c7c01d47eb5215bfe6d0f0607b37cb15cbc1b0c332331b9beaaa3b",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {}
+    },
+    "stackable/test5_stackable.stk": {
+      "sha256": "3e42803bf60923ab464e028c8692f9424379d4402576ca4ce85a2043a20cd655",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {}
+    },
+    "stackable/test6_stackable.stk": {
+      "sha256": "3ad168fbbcc47bb2ac414d5d3a6bdbfd27e622b702c8e32d445c8b775e8f5aa1",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {}
+    },
+    "stackable/test7_stackable.stk": {
+      "sha256": "08d4f65ae383e32caa9744f500d412c12f073e90283a9b9b9f0eaab9febb7901",
+      "type": [
+        "[waste]",
+        "1"
+      ],
+      "recovery": {
+        "[hp recovery]": [
+          "+",
+          "200",
+          "1000",
+          "myself"
+        ],
+        "[mp recovery]": [
+          "%",
+          "100",
+          "1000",
+          "party"
+        ],
+        "[active status recovery]": [
+          "burn",
+          "-1",
+          "myself"
+        ]
+      }
+    }
+  },
+  "scope": {
+    "其他消耗品": 136,
+    "恢复": 109,
+    "待支持 [my status]": 9,
+    "召唤怪物": 16,
+    "待支持 [stat change]": 30,
+    "召唤 APC": 30,
+    "待支持 [stat change] [consume item]": 1,
+    "待支持 [except status recovery]": 9,
+    "待支持 死亡之塔": 8,
+    "经验加成 禁用 已过期": 1,
+    "召唤怪物 已过期": 9,
+    "经验加成 禁用": 2,
+    "经验加成 已过期": 1,
+    "经验加成": 12,
+    "待支持 [use item emoticon index]": 2,
+    "召唤 APC 已过期": 1,
+    "召唤 NPC": 1
+  },
+  "ranges": {
+    "factory": [
+      "0x5956a0",
+      "0x595a39",
+      "bb2b700780d7ea2190b04f9638c317e0ba0f074a14b815c88c98bdaf4ece3655"
+    ],
+    "factory_jump": [
+      "0x596d2c",
+      "0x596d5c",
+      "083032d68fd8968681063d45bb89127fbc2946347d2c45f173d152ac881d08b6"
+    ],
+    "particle_init": [
+      "0x456850",
+      "0x45696f",
+      "3253a13c9a526383e36110bdd7286a2ad4a411e31f57916207eff11d0fbbabdb"
+    ],
+    "particle_load": [
+      "0x93b340",
+      "0x93b390",
+      "cbdc8de98fa2c4ecfcf446ed6b82d1212935931c41e9db2ba9697dce24802150"
+    ],
+    "particle_release": [
+      "0x48037f",
+      "0x480396",
+      "9692edfe2292ff9700e55f7722fadf6405d1df0481b7aaf0a768ef88fa4b4a9c"
+    ],
+    "remove_branch": [
+      "0x47f25a",
+      "0x47f266",
+      "4e27757e3c1b8fcedfbbd54ed5c86c94339077ec1e35042b68b69a6b31cad660"
+    ],
+    "summon_parse": [
+      "0x8d995e",
+      "0x8d9a53",
+      "857b46946e52399fbf0ce452621818f3a80096885c5af2f31951a8389176a7a3"
+    ],
+    "summon_use": [
+      "0x47fa0f",
+      "0x47fadc",
+      "0e1d59e018683cfae135ff4da0dc3bf2e7a8e054bad1fa34613545cce1687ab1"
+    ],
+    "summon_actor": [
+      "0x47d390",
+      "0x47d6e6",
+      "a67f74395fcbc709376c641604e5c121aaded1f1753c5ad61dc822d438d9dff9"
+    ],
+    "summon_npc": [
+      "0x4f85e0",
+      "0x4f86f8",
+      "3d560ed011aa49a6acd7b8168075b9805cf429cd6bc8a2f4deeb130aafc96cdf"
+    ],
+    "experience_parse": [
+      "0x8d8a92",
+      "0x8d8abf",
+      "5c4819450bbf6f74adbb249d04161e04f970f0de57df3e68830747355c8f7032"
+    ],
+    "experience_effect": [
+      "0x47fdf0",
+      "0x47ff30",
+      "beffb835161e1fbff5e4baa88e6598e4c9e0da979a2abaaeff119a185b84f20b"
+    ],
+    "restore_effect": [
+      "0x437127",
+      "0x4371bd",
+      "82577012342f3b6b3a1c25336b100c32255dabc6e640ae855952f10d6e884a43"
+    ],
+    "settlement": [
+      "0x42bc8a",
+      "0x42be90",
+      "0ac5291702738d8ff03777ebea4f559f8558013f6ea0d237dcb19cfe0729d898"
+    ],
+    "npc_name": [
+      "0x4a2f1f",
+      "0x4a3026",
+      "b7997bc49886adf1d585c36c016a51228ef9a0d469ed0ab0e006d1a45c12c7f0"
+    ],
+    "npc_height": [
+      "0xad61f0",
+      "0xad6368",
+      "b8f4b7ca43c78d92cdde765b54779ce75aa24d418e27f44a7c598f3f95c6c93e"
+    ],
+    "npc_parse": [
+      "0x8fa711",
+      "0x8fa798",
+      "f6873a77b2773ee1bb11cd68c80ffaf6d9b8e9d14710f315d9715ceef952cccd"
+    ],
+    "npc_init": [
+      "0x4a4dc0",
+      "0x4a4e66",
+      "247651d7ae3d231ec166206ced11ad49a505f608bcc3f31b8c9c89d2021d0617"
+    ],
+    "npc_animation": [
+      "0x4a4630",
+      "0x4a47e0",
+      "c4140e61a2f5e1dd3c53cff2ca1b24cb27a114f669a637f10d1f5a8d2a685e77"
+    ],
+    "npc_image": [
+      "0x4a4ba0",
+      "0x4a4c56",
+      "ac1a195a80cae5edfee34df643e5c11da0ea08fcaf2dc887025d5c52d9452c79"
+    ],
+    "consume_item": [
+      "0x8d9b28",
+      "0x8d9bc3",
+      "e2d1ec1fe072e6e0311f5df9bd98d93b79956f23f674b7f575ed717724b14ca7"
+    ],
+    "disable": [
+      "0x8d9d93",
+      "0x8d9db1",
+      "d9e3ca233f4829eb93d9d220c81e7a200c8430eb49b589ae9517cab9299acb64"
+    ],
+    "maintenance": [
+      "0x8d8a00",
+      "0x8d8a55",
+      "cc5aaab4bb73fa0a98d90b2cb08de2e14a7ba0dbcbe2185672c6692aaf437496"
+    ],
+    "npc_receive": [
+      "0x94546d",
+      "0x945597",
+      "ecc3c20ce93a7e3432a3f6c7b8c4451dbf5ae91234b670b63dd7d8ce20131b6c"
+    ],
+    "npc_factory": [
+      "0x4a4a50",
+      "0x4a4ae0",
+      "43e868c968144dcfb648559592cf097ac8904b920485d4ac61da022946536703"
+    ],
+    "npc_time": [
+      "0x4a2600",
+      "0x4a261d",
+      "b74c8cf11dbc00e08415791b715cecd0d5bc8832696bbbc161e2e8e53646fe3b"
+    ],
+    "npc_fade": [
+      "0x4a39ba",
+      "0x4a3a29",
+      "b4116f12df67c796de9d2a8e7b73bb0b8b95169e682676fd2904fc29db5c3785"
+    ],
+    "npc_uid": [
+      "0x51e7f0",
+      "0x51e88a",
+      "e50fac91a694cb4a732fc8afdc04b2631fbe8472eab2461d3970be5eef16c7cf"
+    ],
+    "exp_check": [
+      "0x47dce0",
+      "0x47ddf0",
+      "c87bbbd3cb638fd251eaaccf373daa25634fff77f386dc500dd127c592b1d97f"
+    ],
+    "exp_tick": [
+      "0x47e38c",
+      "0x47e549",
+      "5afd44df47b7574e9db07bf1dc28c53a57cefd9112f642456f429cf2b59c6969"
+    ],
+    "exp_icon": [
+      "0x47ff30",
+      "0x480012",
+      "d19e36b3148cfa5530b0f42ba11e56a45e53a88686385541f4a71b5280dcb384"
+    ],
+    "icon_add": [
+      "0xa562f0",
+      "0xa56536",
+      "b5714c039d46479262d366ba76cb441eee16a85015e6968da976de6e15fa888f"
+    ],
+    "icon_draw": [
+      "0xa4f9b0",
+      "0xa4fdb0",
+      "9fd0dd4422966de71f6f37c81ef31248448f4d938bdb568e3bbfd3b4b532f339"
+    ],
+    "icon_tip": [
+      "0x9e89a0",
+      "0x9e89ea",
+      "3d59f44e2bc2219d2349fcaa6ba8f0969539a192f6c512e3bf3a971c1c429bc5"
+    ],
+    "STK": [
+      "0x8d91bc",
+      "0x8d9467",
+      "4cbba714f28a41ba8c132130f31b9099804edd01404ee3018b50abbfcdca9c5f"
+    ],
+    "status": [
+      "0x8d1040",
+      "0x8d1291",
+      "e5190c4bf4afa0f1f1691e7dc0a67fcc854f46f321e70804f6139a1b03c81024"
+    ],
+    "instance": [
+      "0x480884",
+      "0x480ac0",
+      "9c28f478b1e23b7ec74ec57cb77874ed70b8d6c744a4daeeaf4357eac94adbff"
+    ],
+    "input": [
+      "0x48a400",
+      "0x48a58c",
+      "ce6d0f60bf77dfdf8b97000966edc09231b5bbbae789b97de9268cd455d1544b"
+    ],
+    "tower": [
+      "0x483be0",
+      "0x483c09",
+      "6c3473b21bee6960b2ae24c83f59ff234ab0f7d9859894e0f0e63fde223b1e3b"
+    ],
+    "silence_end": [
+      "0x4e2130",
+      "0x4e2173",
+      "5d23358b07a7c3c5f8b9ebf3ed5877271f0b9b92949fa9574ab0c557ff0971fb"
+    ],
+    "qualification": [
+      "0x4c73f0",
+      "0x4c767c",
+      "301d535ec737517bab54b9ae87e1228c938d863e51764cdb284d5ecc141e0894"
+    ],
+    "type": [
+      "0x47d840",
+      "0x47d9bc",
+      "3b9ae54f6d28e8a0d33a5e59986f9f60295e0a6a55de71573f748bdc2bfb5c49"
+    ],
+    "send": [
+      "0x489040",
+      "0x48925b",
+      "2ff6eb9e8638693d4dffcc436b046f6c1c86a4923b266027a1d0350ffa8016c7"
+    ],
+    "reply": [
+      "0x417aa0",
+      "0x417bc0",
+      "7f4189f262921069bb3851a0e2746f26346caa00efbf068b0e4b9dfc506043b0"
+    ],
+    "peer": [
+      "0x4c6bb0",
+      "0x4c6c80",
+      "8d8ccae25c231fc22b2a8f0a19f13d10f8d02d0fbf84f299c71b4b23edd1454b"
+    ],
+    "receive": [
+      "0x945a97",
+      "0x945b12",
+      "3cd43243008879c8815c905d916209f27290fb47a874442d3807daceaefd0a74"
+    ],
+    "apply": [
+      "0x47f700",
+      "0x47fa22",
+      "e4ea89e63e861d1639962435c64000a93734bc11df73a14754778503bdfbd4a1"
+    ],
+    "percent": [
+      "0x47e1a0",
+      "0x47e38c",
+      "eaa9c440e1d005e8155101f2d6000b3e1c4b2fd457a41f03c3d92e9ab4e2a449"
+    ],
+    "fixed": [
+      "0x47e6a0",
+      "0x47e92d",
+      "dfd6a62f6a96ceda0e4835b4fa656f2df695a990a8ef4fc00ee22a7273066ba3"
+    ],
+    "remove": [
+      "0x47ebb0",
+      "0x47f51e",
+      "1139e7131fc1bdd89864b2a7ba4d9da5f4239cc6eef98024c303635134c79dca"
+    ],
+    "remove_update": [
+      "0x5bad70",
+      "0x5bb031",
+      "ca7db19594985694493b9e2c1e2ff1a9c231e9be174de89ffabc52ea6a32cf27"
+    ],
+    "hp": [
+      "0x5ae850",
+      "0x5af310",
+      "e2018bc1d2b40d0cb5f7533ce41fa1ccbe3e1671c8c0d3050b9abbf5883409c5"
+    ],
+    "mp": [
+      "0x5af8f0",
+      "0x5aff26",
+      "b112b816c00576004fab8240f1a0a321ec68f7c54e7a2431ea7802153def2d44"
+    ],
+    "particle": [
+      "0x44ee46",
+      "0x44ee77",
+      "a2bc2fee92170045ccb101586e823d739fde2a8dde7874f77285caafce20beb8"
+    ]
+  }
+}

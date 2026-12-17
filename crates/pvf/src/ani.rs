@@ -5,6 +5,25 @@ use crate::script::{Content, decode_content};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
+/// OBJ 加载器只隔离有对应读取分支的二进制错误，其他解析错误仍须逐项核查。
+#[derive(Debug)]
+pub enum BinaryReadError {
+    Truncated(usize, usize),
+    ImagePathIndex(usize),
+    FrameTag(i16, usize),
+}
+impl std::fmt::Display for BinaryReadError {
+    /// 保留严格审计中的原偏移和长度。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated(at, n) => write!(f, "ANI truncated at {at:#x}, need {n} bytes"),
+            Self::FrameTag(code, at) => write!(f, "ANI unsupported Frame tag {code:#x} at {at:#x}"),
+            Self::ImagePathIndex(at) => write!(f, "ANI image path index out of range at {at:#x}"),
+        }
+    }
+}
+impl std::error::Error for BinaryReadError {}
+
 // ADB970 和 ADC017 共用 0x104 字节的缓冲区，末字节留给字符串终止符。
 const STRING_LIMIT: usize = 0x103;
 
@@ -120,7 +139,7 @@ impl<'a> Reader<'a> {
         let bytes = self
             .bytes
             .get(self.at..end)
-            .with_context(|| format!("ANI truncated at {:#x}, need {N} bytes", self.at))?;
+            .ok_or(BinaryReadError::Truncated(self.at, N))?;
         self.at = end;
         Ok(bytes.try_into().expect("checked fixed length"))
     }
@@ -188,6 +207,10 @@ impl<'a> Reader<'a> {
             Scope::Box => matches!(code, 14 | 15),
             Scope::Frame => matches!(code, 1 | 7..=13 | 16 | 17 | 23..=27),
         };
+        // ADBEDC 的帧表越界和 ADB961 共用失败出口 ADBFBE。
+        if !allowed && matches!(scope, Scope::Frame) {
+            return Err(BinaryReadError::FrameTag(code, offset).into());
+        }
         ensure!(
             allowed,
             "ANI unsupported {scope:?} tag {code:#x} at {offset:#x}"
@@ -325,8 +348,7 @@ impl Animation {
             } else {
                 ensure!(
                     image_path_index >= 0 && (image_path_index as usize) < image_paths.len(),
-                    "ANI image path index out of range at {:#x}",
-                    reader.at - 2
+                    BinaryReadError::ImagePathIndex(reader.at - 2)
                 );
                 Some(i32::from(reader.short()?))
             };

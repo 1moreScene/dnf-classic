@@ -7,10 +7,10 @@ use dnf_gm_api::{
 };
 use dnf_protocol::{
     self as wire, Frame,
-    inventory::{Item, ItemList, PROGRESS, Progress, UPDATE_ITEM_LIST},
+    inventory::{Item, PROGRESS, Progress},
 };
 use rusqlite::{OptionalExtension, Transaction, params};
-use std::{collections::BTreeMap, sync::mpsc};
+use std::sync::mpsc;
 
 /// 查询与发放均通过频道当前锁，不暴露密码、盐值或本机数据库路径。
 impl Backend for Shared {
@@ -180,73 +180,9 @@ impl Store {
                 amount,
                 seed,
                 selection,
-            } => {
-                let dest = dnf_game::inventory::destination(&self.equipment, &self.archive, id)?;
-                let (space, template) = dnf_game::inventory::template(
-                    &self.equipment,
-                    &self.archive,
-                    id,
-                    seed,
-                    selection,
-                )?;
-                ensure!(space == dest.space, "物品类型和库存空间不一致");
-                let acquired = crate::avatar::now()?;
-                let expires = if let Some(avatar) =
-                    self.equipment.0.get(&id).and_then(|e| e.avatar.as_ref())
-                {
-                    crate::avatar::deadline(&avatar.integers, acquired, 0)?
-                } else if let Some(jewel) = self.equipment.1.jewels.get(&id) {
-                    crate::avatar::deadline(&jewel.numbers, acquired, 0)?
-                } else {
-                    0
-                };
-                ensure!(
-                    expires == 0 || expires > acquired,
-                    "物品已超过原脚本截止日期"
-                );
-                // 即使到期行暂未被会话清理，也必须保留其物理槽位；不能借隐藏行覆盖旧物品。
-                let rows = tx.prepare("SELECT slot,expires_at FROM character_items WHERE character_id=?1 AND space=?2")?
-                    .query_map(params![row.id, space], |r| Ok((r.get::<_,u16>(0)?, r.get::<_,i64>(1)?)))?
-                    .collect::<rusqlite::Result<BTreeMap<_,_>>>()?;
-                let mut current: BTreeMap<_, _> = rows
-                    .keys()
-                    .map(|&slot| {
-                        (
-                            slot,
-                            Item {
-                                slot,
-                                id: u32::MAX,
-                                ..Default::default()
-                            },
-                        )
-                    })
-                    .collect();
-                for (s, item, _) in self.inventory(tx, row, true)? {
-                    if s == space && rows.get(&item.slot) == Some(&expires) {
-                        current.insert(item.slot, item);
-                    }
-                }
-                let plan = dnf_game::inventory::plan(&dest, &template, amount, &current)?;
-                for item in &plan {
-                    self.check_item(&row.character, space, item, 0)?;
-                    tx.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,avatar_sockets,acquired_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional", params![row.id, space, item.slot, item.id, item.additional, item.durability, item.sealed, item.avatar_sockets, acquired, expires])?;
-                }
-                let items = self
-                    .inventory(tx, row, true)?
-                    .into_iter()
-                    .filter(|(s, i, _)| *s == space && plan.iter().any(|p| p.slot == i.slot))
-                    .map(|(_, i, _)| i)
-                    .collect();
-                Ok(vec![notification(
-                    UPDATE_ITEM_LIST,
-                    ItemList {
-                        space,
-                        cargo_capacity: None,
-                        items,
-                    }
-                    .body(false)?,
-                )])
-            }
+            } => Ok(vec![self
+                .store_item(tx, row, id, amount, seed, selection)?
+                .context("背包空间不足")?]),
             _ => anyhow::bail!("不是 SP 或物品请求"),
         }
     }
@@ -281,16 +217,7 @@ impl Session {
         );
         let frames = store.gm_change(&tx, row, &action)?;
         tx.commit()?;
-        self.install_updates(&mut store, &frames)?;
-        store.parties.slots_changed(
-            self.actor_id,
-            self.loading_data.as_ref().context("missing player data")?,
-        );
-        // 这里只查询下次截止日，不静默删除尚未向客户端发出移除通知的旧行。
-        let next = store.database.query_row("SELECT coalesce(min(expires_at),0) FROM character_items WHERE character_id=?1 AND expires_at>0", [id], |r| r.get::<_,i64>(0))?;
-        if next != 0 && (self.next_expiry == 0 || next < self.next_expiry) {
-            self.next_expiry = next;
-        }
+        self.install_grant(&mut store, id, &frames)?;
         let out = self.outbox.as_ref().context("角色队列已关闭")?;
         let queued = frames.iter().all(|f| out.queue(f));
         Ok(format!("已完成 queued={queued}"))

@@ -31,6 +31,21 @@ class ItemHover(unittest.TestCase):
     ui = equipment.EquipmentSession.ui
     seed = equipment.EquipmentSession.seed
 
+    def test_weapon_attack_speed(self):
+        """巨剑和太刀只显示攻速档位，保留施放速度和戒指的攻速百分比。"""
+        self.seed([(0, 9, 27540, 0, 50, b'', 0), (0, 10, 27685, 0, 50, b'', 0),
+                   (0, 11, 24032, 0, 0, b'', 0)]).close()
+        result, _ = self.ui(OPEN + [
+            pointer(334, 206), checkpoint('slow'), pointer(364, 206), checkpoint('fast'),
+            pointer(394, 206), checkpoint('ring')], 'speed')
+        pages = {k: texts(v['ui']['item_info']) for k, v in result['checkpoints'].items()}
+        for key, speed, cast in [('slow', '缓慢攻击速度', '施放速度 -2%'),
+                                 ('fast', '快速攻击速度', '施放速度 +4%')]:
+            with self.subTest(key=key):
+                self.assertEqual([line for line in pages[key] if '攻击速度' in line], [speed])
+                self.assertIn(cast, pages[key])
+        self.assertIn('攻击速度 +3%', pages['ring'])
+
     def test_quality_and_price(self):
         """同件上衣用五个实例种子覆盖五档品级，分别检查耐久折价与左右栏。"""
         native = json.loads((ROOT/'docs/resources/evidence/item-hover.json').read_bytes())['grade_and_price']

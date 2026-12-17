@@ -1,0 +1,250 @@
+//! 6B4480 的创建附加数据和 6B37A0 的状态变化。范围只在状态 3 存在。
+use super::*;
+use crate::character::equipment_effects::{AuraActor, CNRDAuraModule, object_distance};
+use dnf_pvf::equipment::{ChangeStatus, ItemAura};
+
+pub(crate) struct Field {
+    phase: u8,
+    weapon: usize,
+    impact: i32,
+    aura: CNRDAuraModule,
+    removed: Option<i32>,
+    floor: bool,
+    struck: bool,
+}
+
+impl AttachedClip {
+    /// 6B4283 原装备层次扣除 10000，保留每个部件的相互顺序。
+    pub(crate) fn weapon(path: String, clip: Arc<AnimationClip>, priority: i32) -> Self {
+        Self {
+            path,
+            clip,
+            frame: 0,
+            layer: priority - 10000,
+        }
+    }
+}
+
+impl PassiveObject {
+    /// 6B40DA 取每条武器动画的末帧。时钟停在此帧，父角色切换动作不再覆盖它。
+    pub(crate) fn place_weapon(&mut self, layers: &[AttachedClip], now: i32) -> Result<()> {
+        for layer in layers {
+            let mut instance = layer.start(now, 0.)?;
+            instance
+                .clock
+                .seek_to_frame(layer.clip.frames.len() as i32 - 1, now)?;
+            instance.clock.set_paused(true, now)?;
+            self.attached.push(instance);
+        }
+        Ok(())
+    }
+
+    /// 6B43D8、6B4673、6B35A0 和 6B3716 的缩放、RGB 替换与独立退场透明度。
+    pub fn driver_visual(
+        &self,
+        path: &str,
+        now: i32,
+    ) -> Option<(f32, Option<[u8; 3]>, Option<u8>)> {
+        let field = self.will_driver.as_ref()?;
+        let factory::Class::WillDriver(clips) = &self.definition.class else {
+            return None;
+        };
+        let slot = clips.iter().position(|clip| clip.path == path);
+        let scale = match slot {
+            Some(0) => field.impact as f32 * (1. / 170.),
+            Some(6..=8) => field.aura.aura.radius as f32 * 0.0025,
+            _ => 1.,
+        };
+        // DC9A28 每种武器三种颜色，6B35A0 仅覆盖 RGB，不动原帧透明度。
+        const COLORS: [[u32; 3]; 5] = [
+            [0x61fdff, 0x94fffb, 0x396500],
+            [0xff8a00, 0xd8ff00, 0x692000],
+            [0x66ff00, 0x00ff84, 0x989a00],
+            [0xff008a, 0xff00b4, 0x5a3500],
+            [0x003cff, 0x0091ff, 0x2c0085],
+        ];
+        let color = match slot {
+            Some(5 | 6) => Some(0),
+            Some(4 | 7) => Some(1),
+            Some(8) => Some(2),
+            _ => None,
+        }
+        .map(|i| {
+            let [_, r, g, b] = COLORS[field.weapon][i].to_be_bytes();
+            [r, g, b]
+        });
+        let alpha = field
+            .removed
+            .filter(|_| slot.is_none() || matches!(slot, Some(3..=8)))
+            .map(|at| crate::random::interpolate_range(255., 0., now.wrapping_sub(at), 600) as u8);
+        Some((scale, color, alpha))
+    }
+
+    /// 6B3D80 的能力是等级列的原数值，只有暴击与最后一类按十分之一换算。
+    pub(crate) fn install_driver(&mut self, data: [u8; 6]) -> Result<()> {
+        let weapon = usize::from(data[1]);
+        ensure!(
+            weapon < 5
+                && data[0] <= 1
+                && matches!(self.definition.class, factory::Class::WillDriver(_)),
+            "invalid WillDriver payload"
+        );
+        let value = f32::from(u16::from_le_bytes([data[2], data[3]]));
+        let impact = i32::from(u16::from_le_bytes([data[4], data[5]])) / 2;
+        let change = ChangeStatus {
+            kind: [15, 0, 10, 11, 33][weapon],
+            percent: false,
+            value: value * [0.1, 1., 1., 1., -0.1][weapon],
+        };
+        self.will_driver = Some(Box::new(Field {
+            phase: data[0],
+            weapon,
+            impact,
+            aura: CNRDAuraModule::new(
+                ItemAura {
+                    change,
+                    radius: self.level / 2,
+                },
+                None,
+                None,
+            ),
+            removed: None,
+            floor: false,
+            struck: false,
+        }));
+        self.received_state = Some(2);
+        self.attack_enabled = false;
+        Ok(())
+    }
+
+    /// 75BA10 只查询仍在场的物件，不把移除特效作为可再次收回的武器。
+    pub(crate) fn driver_present(&self) -> bool {
+        !self.dead
+            && self
+                .will_driver
+                .as_ref()
+                .is_some_and(|v| v.removed.is_none())
+    }
+
+    /// 6B37A0 的原派生类消费状态 3 和 4，不需要对应的脚本 ACT 槽。
+    pub(super) fn driver_state(&mut self, state: u8, now: i32) -> Result<()> {
+        let factory::Class::WillDriver(clips) = &self.definition.class else {
+            anyhow::bail!("missing WillDriver animations")
+        };
+        let field = self
+            .will_driver
+            .as_mut()
+            .context("missing WillDriver data")?;
+        match (self.received_state, state) {
+            (Some(2), 3) => {
+                self.attack_enabled = field.impact > 0;
+                let weapon = field.weapon;
+                for clip in &clips[..7] {
+                    self.attached.push(clip.start(now, 0.)?);
+                }
+                self.class_sound("WD_CRASH");
+                self.class_sound(
+                    ["WD_CROSS", "WD_ROSANY", "WD_CROSS", "WD_SCYTHE", "WD_AXE"][weapon],
+                );
+            }
+            (Some(2 | 3), 4) => {
+                field.removed = Some(now);
+                field.aura.members.clear();
+                self.attack_enabled = false;
+                self.attached.push(clips[9].start(now, 0.)?);
+                self.class_sound("WD_DISAPPEAR");
+            }
+            _ => return Ok(()),
+        }
+        self.received_state = Some(state);
+        Ok(())
+    }
+
+    /// 6B3440 等待阶段计时和启动动画。父角色死亡时立即解除增益，淡出独立继续。
+    pub(super) fn update_driver(&mut self, now: i32, alive: bool) -> Result<()> {
+        let field = self
+            .will_driver
+            .as_mut()
+            .context("missing WillDriver field")?;
+        if let Some(at) = field.removed {
+            if now.wrapping_sub(at) >= 600 {
+                self.destroy()?;
+            }
+        } else if !alive {
+            self.driver_state(4, now)?;
+        } else if self.received_state == Some(2) {
+            if !self.remote
+                && now.wrapping_sub(self.motion.spawn.at) >= if field.phase == 1 { 70 } else { 0 }
+            {
+                self.request_action(ActionTarget::Custom(1), now)?;
+            }
+        } else if !field.floor
+            && let factory::Class::WillDriver(clips) = &self.definition.class
+            && !self
+                .attached
+                .iter()
+                .any(|v| v.path == clips[1].path && !v.clock.finished)
+        {
+            for clip in &clips[7..9] {
+                self.attached.push(clip.start(now, 0.)?);
+            }
+            field.floor = true;
+        }
+        Ok(())
+    }
+
+    /// 6B390A..6B3992 的范围攻击取地面目标的位置。普通物件仍走各自动画框。
+    pub(crate) fn driver_contact(&self, pos: [i32; 3]) -> Option<crate::collision::CollisionBox> {
+        let field = self.will_driver.as_ref()?;
+        if !self.attack_enabled
+            || field.struck
+            || pos[2] > 0
+            || object_distance(self.position(), pos) > field.impact
+        {
+            return None;
+        }
+        Some(crate::collision::CollisionBox {
+            origin: [pos[0] as f32, pos[1] as f32, 0.],
+            size: [0.; 3],
+        })
+    }
+}
+
+impl ObjectWorld {
+    /// 整批敌对目标都检查过后关闭本次范围判定，保留物件供后续联机命中回放。
+    pub(crate) fn finish_area_hits(&mut self) {
+        for o in &mut self.instances {
+            if o.received_state == Some(3)
+                && let Some(field) = &mut o.will_driver
+            {
+                field.struck = true;
+            }
+        }
+    }
+
+    /// 原物件以自己的位置做 250 毫秒扫描，角色移动不拖动范围中心。
+    pub fn advance_object_auras(&mut self, now: i32, team: u16, actors: &[AuraActor]) {
+        for o in &mut self.instances {
+            if o.dead || o.received_state != Some(3) || o.will_driver.is_none() {
+                continue;
+            }
+            let point = AuraActor {
+                identity: o.local_identity(),
+                position: o.position(),
+                team,
+                excluded: false,
+            };
+            if let Some(field) = &mut o.will_driver {
+                field.aura.scan(now, point, actors, 250);
+            }
+        }
+    }
+
+    /// 将存活的范围模块交给与装备共用的属性投影。
+    pub fn object_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
+        self.instances
+            .iter()
+            .filter(|o| !o.dead && o.received_state == Some(3))
+            .filter_map(|o| Some(&o.will_driver.as_ref()?.aura))
+    }
+}

@@ -2,7 +2,12 @@
 use super::*;
 use crate::world::{CNRDMap, CollisionFootprint};
 impl PassiveObject {
-    /// 与地图和角色通行检查共用同一组宽度、深度和队伍。
+    /// 43D898 默认关闭 +539 的地图中心限制。显式限制边界及配置墙面碰撞的投射物保留边界检查。
+    pub(super) fn bounded_by_map(&self) -> bool {
+        self.bounded || self.collision.is_some()
+    }
+
+    /// 49061F..4906D3 的中心边界开关独立于足迹检查和 +538 的碰撞销毁开关。
     pub(super) fn footprint(&self) -> CollisionFootprint {
         let [width, depth] = self.width.unwrap_or_default();
         CollisionFootprint {
@@ -10,7 +15,7 @@ impl PassiveObject {
             width,
             depth,
             team: self.candidate().team.unwrap_or(200),
-            bounded_by_map: true,
+            bounded_by_map: self.bounded_by_map(),
         }
     }
     /// 4F91C9 的受击门独立于 4FA04B 的攻击门。

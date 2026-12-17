@@ -40,6 +40,9 @@ impl CharacterRuntime {
 #[derive(Clone, Copy, Debug)]
 pub struct Casting {
     pub skill: i32,
+    /// +2CF8 区分普通施法、投掷和放置，后两者的 +2CFC 是物品编号。
+    pub item_style: i32,
+    fixed: [i32; 2],
     pub phase: CastingPhase,
     times: [i32; 2],
     rates: [i32; 2],
@@ -48,6 +51,9 @@ pub struct Casting {
 impl Casting {
     /// 根据 CHR 的投掷动作编号装载准备和出手，两个动作各自保留装备图层。
     pub fn load(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
+        if r.resources.end_of_casting.is_some() {
+            return Ok(());
+        }
         r.resources.end_of_casting = Some(EffectClip::load(
             archive,
             "common/etc/animation/endofcasting.ani",
@@ -71,11 +77,27 @@ impl Casting {
         let mut cast = match request.arguments.as_slice() {
             &[0, 0, skill, prepare, release, 0, 4, 4] if prepare >= 0 && release >= 0 => Self {
                 skill,
+                item_style: 0,
+                fixed: [1000; 2],
                 phase: CastingPhase::Preparing,
                 times: [prepare, release],
                 rates: [4, 4],
                 gauge_ms: None,
             },
+            // 58B66A…58B754 的十项状态向量。4E8BA4 和 4E8BC4 读取两段各自的速度。
+            &[0, style @ (1 | 2), item, prepare, release, 0, 0, 0, a, b]
+                if prepare >= 0 && release >= 0 && a > 0 && b > 0 =>
+            {
+                Self {
+                    skill: item,
+                    item_style: style,
+                    phase: CastingPhase::Preparing,
+                    times: [prepare, release],
+                    rates: [0; 2],
+                    fixed: [a, b],
+                    gauge_ms: None,
+                }
+            }
             [1] if r.action.state == CharacterState::Casting => {
                 let mut cast = r.casting.context("casting without preparation")?;
                 ensure!(
@@ -88,7 +110,11 @@ impl Casting {
             _ => anyhow::bail!("unsupported casting parameters"),
         };
         let index = cast.phase.native_code() as usize;
-        let action = [ActionMotion::ThrowPrepare, ActionMotion::ThrowRelease][index];
+        let action = if cast.item_style == 2 {
+            ActionMotion::Waiting
+        } else {
+            [ActionMotion::ThrowPrepare, ActionMotion::ThrowRelease][index]
+        };
         let res = &mut r.resources;
         let body = res
             .motions
@@ -107,7 +133,7 @@ impl Casting {
         )?;
         r.movement.set_rates(
             [cast.rates[index]; 2],
-            [1000; 2],
+            [cast.fixed[index]; 2],
             [1.; 2],
             &mut r.physics,
             res,

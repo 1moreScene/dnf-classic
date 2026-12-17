@@ -11,6 +11,15 @@ pub struct CharacterInputBindings {
     pub shortcuts: [i32; 12],
 }
 impl CharacterInputBindings {
+    /// D0A68C +38 → B47150。查询发动动作时记录的全部绑定，空组不算按住。
+    pub(crate) fn all_down(&self, bindings:&[KeyBinding], held:&BTreeSet<i32>, shortcuts:&[bool;12])->bool {
+        !bindings.is_empty() && bindings.iter().all(|binding| {
+            self.keys.iter().any(|(id,key)| held.contains(id) && !key.suppressed_until_release
+                && (key.kind,key.group,key.key)==(binding.kind,binding.group,binding.key))
+            || (binding.kind==0 && binding.group==0 && self.shortcuts.iter().zip(shortcuts)
+                .any(|(&key,&down)|down && key==binding.key))
+        })
+    }
     /// 同一帧先取快捷键按下沿和指令逻辑键，再提交设备快照。中断输入时丢弃未完成的指令。
     pub fn sample(
         &mut self,
@@ -32,6 +41,7 @@ impl CharacterInputBindings {
         actor
             .skill_input
             .sample_shortcuts(&devices.primary, enabled, &self.shortcuts);
+        actor.resources.shortcut_down = self.shortcuts.map(|key| enabled && devices.primary.down(key));
         let held = if enabled {
             keys
         } else {

@@ -353,7 +353,7 @@
 | [dungeon difficulty gold drop bonusrate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:108 | 词法识别；语义待验证 |
 | [dungeon difficulty reward bonusrate] | 1 | 1 | etc/serverparameter.etc:70 | 词法识别；语义待验证 |
 | [dungeon] | 7 | 1 | etc/channel_info.etc:1 | 词法识别；语义待验证 |
-| [durability decrease rate] | 2 | 2 | etc/etcparameter.etc:5 | 词法识别；语义待验证 |
+| [durability decrease rate] | 2 | 2 | etc/etcparameter.etc:5 | 普通武器、非武器装备、神枪手武器的耐久消耗基础千分率，依次为三个整数。 |
 | [easy assault range] | 1 | 1 | etc/power.etc:9 | 词法识别；语义待验证 |
 | [effect file levels] | 559 | 1 | etc/effectlevel.etc:1 | 词法识别；语义待验证 |
 | [emoticon animation info] | 1 | 1 | etc/emoticontypetags.etc:143 | 词法识别；语义待验证 |
@@ -596,7 +596,7 @@
 | [server_id] | 1 | 1 | etc/unlimitchallenge.etc:3 | 词法识别；语义待验证 |
 | [shoes avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1322 | 词法识别；语义待验证 |
 | [siroco] | 1 | 1 | etc/gmlist.etc:9 | 词法识别；语义待验证 |
-| [skill durability decrease rate] | 2 | 2 | etc/etcparameter.etc:9 | 词法识别；语义待验证 |
+| [skill durability decrease rate] | 2 | 2 | etc/etcparameter.etc:9 | 技能耐久消耗的浮点系数，乘 SKL 的耐久度减少率。 |
 | [skill info] | 2 | 2 | sample/disjointsample.etc:69 | 词法识别；语义待验证 |
 | [skill prob] | 2 | 2 | sample/disjointsample.etc:82 | 词法识别；语义待验证 |
 | [skill] | 367 | 2 | character/expertjob.etc:92 | 词法识别；语义待验证 |

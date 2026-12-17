@@ -314,6 +314,41 @@ fn samples(audio: &mut AudioProcessor, n: usize) -> Result<Vec<[f32; 2]>> {
     Ok(data)
 }
 
+/// 依照重封清单逐个解码失败提示和职业语音，含随机组。
+#[test]
+fn use_feedback_audio() -> Result<()> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root().join("use-feedback-audio.json"))?)?;
+    let mut audio = AudioProcessor::open(root())?;
+    for tag in serde_json::from_value::<Vec<String>>(manifest["roots"].clone())? {
+        audio.play(&tag, Group::Interface, None)?;
+        let pcm = samples(&mut audio, RATE as usize)?;
+        assert!(pcm.iter().flatten().any(|s| s.abs() > 0.001), "{tag}");
+        audio.stop(Group::Interface);
+    }
+    Ok(())
+}
+
+/// 物品拾取和换位按场景实际命令播放，逐个验证已声明的 EQU、STK 声音能解码并混音。
+#[test]
+fn item_move_audio() -> Result<()> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root().join("item-drag-audio.json"))?)?;
+    let roots: Vec<String> = serde_json::from_value(manifest["roots"].clone())?;
+    assert!(roots.iter().any(|name| name == "SQUARESWD_TOUCH"));
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    for tag in roots {
+        scene.play(&tag);
+        audio.apply(scene.drain().pop().unwrap())?;
+        assert_eq!(audio.voices.len(), 1, "{tag}");
+        let len = audio.voices[0].pcm.len();
+        assert!(samples(&mut audio, len + 1)?.iter().any(|s| s[0] != 0.), "{tag}");
+        assert!(audio.voices.is_empty(), "{tag}");
+    }
+    Ok(())
+}
+
 /// 组队与选图各阶段的声音通过实际清单和混音器，各自必须产生非静音的立体声。
 #[test]
 fn dungeon_selection_audio() -> Result<()> {

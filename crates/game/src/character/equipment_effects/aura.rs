@@ -47,7 +47,12 @@ impl CNRDAuraModule {
 
     /// B2FAA0 第一次立即扫描，之后按本次检查的时间重新计时，销毁的对象不保留引用。
     pub fn advance(&mut self, now: i32, source: AuraActor, actors: &[AuraActor]) {
-        if self.last_scan.is_some_and(|t| now.wrapping_sub(t) < 500) {
+        self.scan(now, source, actors, 500);
+    }
+
+    /// 578430 的扫描间隔由各自的构造调用点传入，成员的销毁不等下一次距离检查。
+    pub(crate) fn scan(&mut self, now: i32, source: AuraActor, actors: &[AuraActor], interval: i32) {
+        if self.last_scan.is_some_and(|t| now.wrapping_sub(t) < interval) {
             self.members
                 .retain(|id| actors.iter().any(|a| a.identity == *id));
             return;
@@ -152,6 +157,11 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
         3 => tag(a, "[physical defense]")?,
         4 => field(&mut a.weapon_attack[0]),
         5 => field(&mut a.equipment_defense[0]),
+        // 5B078D、5B0890 只在运算标志非零时经 40FF90 累加整数百分数。
+        6 | 7 if c.percent => {
+            let v = &mut a.attack_bonus_percent[(c.kind - 6) as usize];
+            *v = v.wrapping_add(n);
+        }
         8 => tag(a, "[jump power]")?,
         10 => tag(a, "[attack speed]")?,
         11 => tag(a, "[move speed]")?,
@@ -175,6 +185,11 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
         30 => tag(a, "[hit recovery]")?,
         31 => field(&mut a.weapon_attack[1]),
         32 => field(&mut a.equipment_defense[1]),
+        // 5B0A53..5B0A73 同一份数值加到 +338，从显示的 +340 扣除。
+        33 if !c.percent => {
+            a.stuck_on_attack += c.value;
+            a.hit_rate -= c.value;
+        }
         41 => field(&mut a.hit_stun),
         42..=45 => field(&mut a.elemental_damage[(c.kind - 42) as usize]),
         48 => tag(a, "[mp max]")?,

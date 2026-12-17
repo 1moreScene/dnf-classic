@@ -1,0 +1,301 @@
+//! 地图 APC 和队伍角色共用攻击帧、命中历史及目标控制端的 HP 结算。
+use super::*;
+#[cfg(test)]
+mod views_test;
+use crate::actor_hit::{HitTiming, attempt_player_hit};
+use dnf_game::{
+    combat::{character_hit::receive_attack_hit, damage::DamageRules},
+    dungeon::battle::{Apc, Battle},
+    jobs::player::PlayerCharacter,
+};
+use dnf_protocol::peer::HitPacket;
+
+/// 主体和已生成的独立攻击物件均由所属角色的控制端发起。接收包只匹配已有对象。
+fn contacts(
+    mut score: Option<&mut dnf_game::dungeon::score::Score>,
+    source: &mut PlayerCharacter,
+    target: &mut PlayerCharacter,
+    rules: &DamageRules,
+    last: &mut Option<i32>,
+    stuck: &mut i32,
+    received: Option<&HitPacket>,
+    now: i32,
+    effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
+) -> Result<Vec<HitPacket>> {
+    let mut clock = source.runtime.damage.clock;
+    let mut objects = std::mem::take(&mut source.objects.instances);
+    let result = (|| {
+        let mut packets = vec![];
+        for mut object in std::iter::once(None).chain(objects.iter_mut().map(Some)) {
+            if target.runtime.hp.dead {
+                break;
+            }
+            if object
+                .as_ref()
+                .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none())
+            {
+                continue;
+            }
+            let p = if let Some(packet) = received {
+                let id = object
+                    .as_ref()
+                    .map(|o| o.local_identity())
+                    .or(source.runtime.network_identity);
+                if Some(packet.attacker) != id {
+                    continue;
+                }
+                packet.clone()
+            } else {
+                let Some(p) = attempt_player_hit(
+                    source,
+                    target,
+                    object.as_deref_mut(),
+                    None,
+                    false,
+                    HitTiming {
+                        last_hit: *last,
+                        last_stuck: stuck,
+                        clock: &mut clock,
+                    },
+                )?
+                else {
+                    continue;
+                };
+                p
+            };
+            let hit = receive_attack_hit(&p, source, target, rules, object)?;
+            if hit.received {
+                if let (Some(score), Some(id)) = (score.as_deref_mut(), source.runtime.network_identity) {
+                    score.attack(id[1], now, hit.scoring_hit(), p.stuck);
+                }
+                *last = Some(now);
+                effects.extend(hit.effect);
+                packets.push(p);
+            }
+            if received.is_some() {
+                break;
+            }
+        }
+        Ok(packets)
+    })();
+    source.objects.instances = objects;
+    result
+}
+
+/// 只有角色控制端提交伤害。命中事件必须保留扣血前的数值。
+fn exchange(
+    score: Option<&mut dnf_game::dungeon::score::Score>,
+    a: &mut Apc,
+    actor: &mut PlayerCharacter,
+    rules: &DamageRules,
+    last: &mut Option<i32>,
+    stuck: &mut i32,
+    received: Option<&HitPacket>,
+    now: i32,
+    effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
+) -> Result<Vec<HitPacket>> {
+    if !a.hostile() || a.acknowledged || a.unsummoning() || a.player.runtime.hp.dead {
+        return Ok(vec![]);
+    }
+    let mut hits = vec![];
+    if received.map_or(actor.runtime.controlling, |p| p.target == a.identity()) {
+        let previous = a.player.runtime.hp.value;
+        hits = contacts(
+            score,
+            actor,
+            &mut a.player,
+            rules,
+            &mut a.last_hit,
+            &mut a.last_stuck,
+            received,
+            now,
+            effects,
+        )?;
+        if hits.iter().any(|p| !p.stuck) {
+            a.killer = actor.runtime.network_identity.map(|id| id[1]);
+            a.event(actor, previous, true, false, now)?;
+        }
+    }
+    if !a.player.runtime.hp.dead
+        && received.map_or(a.player.runtime.controlling, |p| {
+            Some(p.target) == actor.runtime.network_identity
+        })
+    {
+        let previous = a.player.runtime.hp.value;
+        let outgoing = contacts(
+            None,
+            &mut a.player,
+            actor,
+            rules,
+            last,
+            stuck,
+            received,
+            now,
+            effects,
+        )?;
+        if outgoing.iter().any(|p| !p.stuck) {
+            a.event(actor, previous, false, true, now)?;
+        }
+        hits.extend(outgoing);
+    }
+    Ok(hits)
+}
+
+/// 4FB700 的异队角色对走相同的 13 回调。发起权、扣血权和击杀编号分属攻击控制者、目标控制者和攻击者。
+fn apc_contacts(
+    source: &mut Apc,
+    target: &mut Apc,
+    rules: &DamageRules,
+    received: Option<&HitPacket>,
+    now: i32,
+    effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
+) -> Result<Vec<HitPacket>> {
+    if source.team == target.team || source.acknowledged || target.acknowledged
+        || source.unsummoning() || target.unsummoning()
+        || source.player.runtime.hp.dead || target.player.runtime.hp.dead
+        || source.player.runtime.controlling == received.is_some()
+    {
+        return Ok(Vec::new());
+    }
+    let previous = target.player.runtime.hp.value;
+    let own_hp = source.player.runtime.hp.value;
+    let hits = contacts(None, &mut source.player, &mut target.player, rules,
+        &mut target.last_hit, &mut target.last_stuck, received, now, effects)?;
+    if hits.iter().any(|p| !p.stuck) {
+        target.killer = Some(source.identity()[1]);
+        target.event(&source.player, previous, true, false, now)?;
+        source.event(&target.player, own_hp, false, true, now)?;
+    }
+    Ok(hits)
+}
+
+impl DungeonScene {
+    /// 对每个目标单独维护 STUCK 时钟，副本角色只作为本机 APC 的碰撞目标。
+    pub(super) fn attack_apcs(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
+        let Battle {
+            apcs,
+            hits,
+            score,
+            effects,
+            ..
+        } = &mut self.combat.battle;
+        for i in 0..apcs.len() {
+            let (before, tail) = apcs.split_at_mut(i);
+            let a = &mut tail[0];
+            for b in before {
+                if a.team == b.team { continue; }
+                let ab = apc_contacts(a, b, &local.rules, None, now, effects)?;
+                let ba = apc_contacts(b, a, &local.rules, None, now, effects)?;
+                if !self.others.is_empty() {
+                    hits.extend(ab);
+                    hits.extend(ba);
+                }
+            }
+            let packets = exchange(
+                Some(score),
+                a,
+                &mut local.player,
+                &local.rules,
+                &mut self.last_object_hit,
+                &mut self.last_object_stuck,
+                None,
+                now,
+                effects,
+            )?;
+            if !self.others.is_empty() {
+                hits.extend(packets);
+            }
+            for m in &mut self.others {
+                hits.extend(exchange(
+                    None,
+                    a,
+                    &mut m.active.player,
+                    &local.rules,
+                    &mut m.last_hit,
+                    &mut m.last_stuck,
+                    None,
+                    now,
+                    effects,
+                )?);
+            }
+        }
+        Ok(())
+    }
+    /// 13 的发送座位必须持有攻击者，不能借 APC 身份把攻击转给其他成员。
+    pub(super) fn receive_apc_hit(
+        &mut self,
+        local: &mut ActiveCharacter,
+        sender: u16,
+        p: &HitPacket,
+        now: i32,
+    ) -> Result<Option<bool>> {
+        let Battle {
+            apcs,
+            effects,
+            monsters,
+            ..
+        } = &mut self.combat.battle;
+        if let (Some(i), Some(j)) = (
+            apcs.iter().position(|a| a.owns(p.attacker)),
+            apcs.iter().position(|a| a.identity() == p.target),
+        ) {
+            if i == j || apcs[i].master != Some(sender)
+                || !self.others.iter().any(|m| m.active.actor_id == sender)
+                || !f32::from_bits(p.contact_x_bits).is_finite()
+                || p.contact_remaining[2..].iter().any(|&size| size < 0)
+            {
+                return Ok(Some(false));
+            }
+            let (left, right) = apcs.split_at_mut(i.max(j));
+            let (source, target) = if i < j { (&mut left[i], &mut right[0]) }
+                else { (&mut right[0], &mut left[j]) };
+            return Ok(Some(!apc_contacts(source, target, &local.rules, Some(p), now, effects)?.is_empty()));
+        }
+        let Some(a) = apcs.iter_mut().find(|a| {
+            a.identity() == p.target
+                || a.identity() == p.attacker
+                || a.player
+                    .objects
+                    .instances
+                    .iter()
+                    .any(|o| o.local_identity() == p.attacker)
+        }) else {
+            return Ok(None);
+        };
+        if a.team == 0 && monsters.iter().any(|m| m.identity() == p.target) {
+            return Ok(None);
+        }
+        if !f32::from_bits(p.contact_x_bits).is_finite()
+            || p.contact_remaining[2..].iter().any(|&size| size < 0)
+        {
+            return Ok(Some(false));
+        }
+        let incoming = a.identity() == p.target;
+        if !self.others.iter().any(|m| m.active.actor_id == sender)
+            || (!incoming && a.master != Some(sender))
+        {
+            return Ok(Some(false));
+        }
+        let (actor, last, stuck) =
+            if !incoming && local.player.runtime.network_identity == Some(p.target) {
+                (
+                    &mut local.player,
+                    &mut self.last_object_hit,
+                    &mut self.last_object_stuck,
+                )
+            } else if let Some(m) = self.others.iter_mut().find(|m| {
+                if incoming {
+                    m.active.actor_id == sender
+                } else {
+                    m.active.player.runtime.network_identity == Some(p.target)
+                }
+            }) {
+                (&mut m.active.player, &mut m.last_hit, &mut m.last_stuck)
+            } else {
+                return Ok(Some(false));
+            };
+        Ok(Some(
+            !exchange(None, a, actor, &local.rules, last, stuck, Some(p), now, effects)?.is_empty(),
+        ))
+    }
+}

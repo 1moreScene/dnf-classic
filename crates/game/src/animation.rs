@@ -1,9 +1,23 @@
 //! 原动画时间、帧与碰撞数据消费者；窗口渲染和职业逻辑共同读取当前帧。
 use crate::numeric::truncate_i32;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dnf_pvf::ani::{Animation, Value};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
+
+/// 按公共 4A2510 的往返周期计算阶段，供施放失败、光束与自身脚底光圈共同使用。
+pub fn triangle_phase(elapsed_ms: u64, half_period: u64) -> Result<u64> {
+    ensure!(half_period > 0, "zero animation half period");
+    let period = half_period
+        .checked_mul(2)
+        .context("animation period overflow")?;
+    let phase = elapsed_ms % period;
+    Ok(if phase < half_period {
+        phase
+    } else {
+        period - phase
+    })
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AnimationFrame {
@@ -109,6 +123,8 @@ pub struct CNRDAnimation {
     pub speed_percent: f32,
     /// AD7B20 对当前帧和全部后续帧写入同一横纵缩放，不能改写共享的 ANI。
     pub image_rate: Option<[f32; 2]>,
+    /// AD7AA0 的实例旋转增量，单位为弧度，独立于共享帧数据。
+    pub rotation: f32,
     pub loop_remaining: i32,
     pub frame_start_ms: i32,
     pub frame_end_ms: i32,
@@ -136,6 +152,7 @@ impl CNRDAnimation {
             finished: false,
             speed_percent: 100.0,
             image_rate: None,
+            rotation: 0.,
             loop_remaining: -1,
             frame_start_ms: 0,
             frame_end_ms: 0,

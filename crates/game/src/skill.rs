@@ -1,9 +1,12 @@
 //! CNRDSkill 的公共数据、消耗及冷却消费者；职业模块只读取技能参数和请求状态。
 pub mod commands;
+mod declarations;
+use declarations::extend_levels;
+pub use declarations::{SkillDescription, SkillLearning};
 pub mod input;
 pub mod slots;
 use crate::{character::character_entry::SkillLevelAdjustment, numeric::truncate_i32};
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use commands::SkillCommandBindings;
 pub use dnf_pvf::skill::{SkillDataSource, SkillModification};
 use dnf_pvf::skill::{SkillDocument, SkillValue};
@@ -108,8 +111,32 @@ pub struct ConsumeItem {
 }
 
 /// 563D60 生成的按等级数据；输入已经完成模式筛选，原始 SKL 声明仍由 PVF 文档保留。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SkillDataTables {
+    #[serde(default)]
+    pub maximum_level: i32,
+    #[serde(skip)]
+    pub learning: Box<SkillLearning>,
+    #[serde(skip)]
+    pub description: Box<SkillDescription>,
+    #[serde(skip)]
+    pub preloading_images: Vec<dnf_pvf::character::TextValue>,
+    #[serde(default)]
+    pub maintain_mp: Vec<f32>,
+    #[serde(default)]
+    pub start_cool_time: Vec<i32>,
+    #[serde(default)]
+    pub durability_decrease_rate: Option<i32>,
+    #[serde(default)]
+    pub shake_screen: Option<[i32; 2]>,
+    #[serde(default)]
+    pub seal_enable: Option<bool>,
+    #[serde(default)]
+    pub is_linked_blast: Option<i32>,
+    #[serde(default)]
+    pub linked_blast_add_point: Option<i32>,
+    #[serde(default)]
+    pub linked_blast_dec_point: Option<i32>,
     /// 原 +220/+224 对应的普通及禁用图标，同一次 SKL 装载中保留相应路径和帧。
     #[serde(skip)]
     pub icons: Option<[(String, i32); 2]>,
@@ -153,9 +180,23 @@ impl SkillDataTables {
         ensure!(job <= 6, "skill job outside native table");
         let mut maximum = 0;
         let mut mp_range = [0.0_f32; 2];
+        let mut maintain = [0.0_f32; 2];
+        let mut start = [0.0_f32; 2];
         let mut casting_range = [0.0_f32; 2];
         let mut cool_range = [0.0_f32; 2];
         let mut result = Self {
+            maximum_level: 0,
+            learning: Box::default(),
+            description: Box::default(),
+            preloading_images: Vec::new(),
+            maintain_mp: Vec::new(),
+            start_cool_time: Vec::new(),
+            durability_decrease_rate: None,
+            shake_screen: None,
+            seal_enable: None,
+            is_linked_blast: None,
+            linked_blast_add_point: None,
+            linked_blast_dec_point: None,
             icons: None,
             skill_class: None,
             skill_type: SkillType::Active,
@@ -174,8 +215,94 @@ impl SkillDataTables {
             auto_cooltime_apply: 1,
             league_ban: 0,
         };
+        let learning = &mut result.learning;
+        let description = &mut result.description;
         for declaration in document.declarations_for_mode(mode)? {
             match (declaration.tag.as_str(), &declaration.value) {
+                ("[name]", SkillValue::Text(v)) => description.name = Some(v.clone()),
+                ("[name2]", SkillValue::Text(v)) => description.name2 = Some(v.clone()),
+                ("[explain]", SkillValue::Text(v)) => description.explain = Some(v.clone()),
+                ("[basic explain]", SkillValue::Text(v)) => {
+                    description.basic_explain = Some(v.clone())
+                }
+                ("[command key explain]", SkillValue::Text(v)) => {
+                    description.command_key_explain = Some(v.clone())
+                }
+                ("[basic property]", SkillValue::Property(p)) => {
+                    description.install_property(p, true)
+                }
+                ("[level property]", SkillValue::Property(p)) => {
+                    description.install_property(p, false)
+                }
+                ("[skill preloading image]", SkillValue::Texts(v)) => {
+                    result.preloading_images.extend_from_slice(v)
+                }
+                ("[purchase cost]", SkillValue::Integers(v)) => {
+                    learning.purchase_cost.clone_from(v)
+                }
+                ("[purchase gsp]", SkillValue::Integers(v)) => learning.purchase_gsp.clone_from(v),
+                ("[purchase gold]", SkillValue::Integers(v)) => {
+                    learning.purchase_gold.clone_from(v)
+                }
+                ("[required level]", SkillValue::Integers(v)) => {
+                    learning.required_level = Some(v[0])
+                }
+                ("[required level range]", SkillValue::Integers(v)) => {
+                    learning.required_level_range = Some(v[0])
+                }
+                ("[required guild level]", SkillValue::Integers(v)) => {
+                    learning.required_guild_level = Some(v[0])
+                }
+                ("[required guild level range]", SkillValue::Integers(v)) => {
+                    learning.required_guild_level_range = Some(v[0])
+                }
+                ("[pre required skill]", SkillValue::Integers(v)) => {
+                    learning.pre_required_skill = v.as_chunks::<2>().0.to_vec()
+                }
+                ("[steel learning skill]", SkillValue::Integers(v)) => {
+                    learning.steel_learning_skill = Some((v[0] == 1, [v[1], v[2], v[3]]));
+                }
+                ("[growtype fitness]", SkillValue::Integers(v)) => {
+                    learning.growtype_fitness = Some(v.as_slice().try_into()?)
+                }
+                ("[growtype maximum level]", SkillValue::Integers(v)) => {
+                    learning.growtype_maximum_level = Some(v.as_slice().try_into()?)
+                }
+                ("[second growtype fitness]", SkillValue::Integers(v)) => {
+                    learning.second_growtype_fitness = Some(v.as_chunks::<2>().0.try_into()?)
+                }
+                ("[second growtype maximum level]", SkillValue::Integers(v)) => {
+                    learning.second_growtype_maximum_level = Some(v.as_chunks::<2>().0.try_into()?)
+                }
+                ("[skill fitness growtype]", SkillValue::Integers(v)) => {
+                    learning.skill_fitness_growtype.clone_from(v)
+                }
+                ("[skill fitness second growtype]", SkillValue::Integers(v)) => {
+                    learning.skill_fitness_second_growtype.clone_from(v)
+                }
+                ("[durability decrease rate]", SkillValue::Integers(v)) => {
+                    result.durability_decrease_rate = Some(v[0])
+                }
+                ("[shake screen]", SkillValue::Integers(v)) => {
+                    result.shake_screen = Some(v.as_slice().try_into()?)
+                }
+                ("[seal enable]", SkillValue::Integers(v)) => result.seal_enable = Some(v[0] != 0),
+                ("[is linked blast]", SkillValue::Integers(v)) => {
+                    result.is_linked_blast = Some(v[0])
+                }
+                ("[linked blast add point]", SkillValue::Integers(v)) => {
+                    result.linked_blast_add_point = Some(v[0])
+                }
+                ("[linked blast dec point]", SkillValue::Integers(v)) => {
+                    result.linked_blast_dec_point = Some(v[0])
+                }
+                ("[maintain mp]", SkillValue::Floats(v)) => maintain.copy_from_slice(v),
+                ("[start cool time]", SkillValue::Integers(v)) => {
+                    let pair: [i32; 2] = v.as_slice().try_into()?;
+                    start = pair.map(|n| n as f32);
+                }
+                // 指令绑定由 SkillCommandBindings 使用同一模式及逻辑键表单独注册。
+                ("[command]", SkillValue::Command(_)) => {}
                 ("[icon]", SkillValue::Icon(icon)) => {
                     result.icons = Some([
                         (icon.normal.literal()?.into(), icon.normal_frame),
@@ -249,9 +376,28 @@ impl SkillDataTables {
                     result.auto_cooltime_apply = values[0]
                 }
                 ("[league ban]", SkillValue::Integers(values)) => result.league_ban = values[0],
-                _ => {}
+                (tag, _) => bail!(
+                    "line {}: unsupported SKL declaration {tag}",
+                    declaration.line
+                ),
             }
         }
+        // 91ED31..91EE75 只比较五个一次转职上限，不采用二次转职表。
+        if let Some(levels) = learning.growtype_maximum_level {
+            maximum = levels.into_iter().fold(maximum, i32::max);
+        }
+        ensure!(maximum >= 0, "negative SKL maximum level");
+        result.maximum_level = maximum;
+        extend_levels(&mut learning.purchase_cost, maximum);
+        extend_levels(&mut learning.purchase_gsp, maximum);
+        extend_levels(&mut learning.purchase_gold, maximum);
+        extend_levels(&mut result.limit_count, maximum);
+        result.start_cool_time = integer_level_table(start, maximum)?;
+        result.maintain_mp = (1..=maximum)
+            .map(|level| {
+                interpolate_level(maintain[0], maintain[1], level, maximum).map(|v| v as f32)
+            })
+            .collect::<Result<_>>()?;
         result.consume_mp = integer_level_table(mp_range, maximum)?;
         result.casting_time = integer_level_table(casting_range, maximum)?;
         result.cool_time = integer_level_table(cool_range, maximum)?;
@@ -346,6 +492,20 @@ impl SkillCollection {
             skill.level = skill.learned_level;
         }
         self.apply_level_adjustments(job, maximums, equipment);
+        // 792700 的两段职业被动以静态表指定目标。装备等级快照保存这次结果，清临时等级时不丢失。
+        if job == 0 {
+            for source in [35, 27] {
+                if let Some(skill) = self.skills.get(&source).filter(|s| s.level > 0) {
+                    let targets = skill.data.static_data.clone();
+                    for target in targets {
+                        if let Some(s) = self.skills.get_mut(&target)
+                            && s.level > 0 && s.level < s.data.maximum_level {
+                            s.level += 1;
+                        }
+                    }
+                }
+            }
+        }
         for skill in self.skills.values_mut() {
             skill.equipment_level = skill.level;
         }
@@ -353,7 +513,7 @@ impl SkillCollection {
     }
 
     /// 4E2F70 忽略其它职业、缺失和未学习的技能，逐条应用有符号调整。
-    fn apply_level_adjustments(
+    pub(crate) fn apply_level_adjustments(
         &mut self,
         job: i32,
         maximums: &BTreeMap<i32, i32>,
@@ -529,14 +689,43 @@ impl CNRDSkill {
         })
     }
     /// 原 5631F0 的整数表等级钳制；-1 表示当前等级，过高等级选择最后一项。
-    fn table_value(&self, table: &[i32], level: i32) -> i32 {
+    fn table_value<T: Copy + Default>(&self, table: &[T], level: i32) -> T {
         let level = if level == -1 { self.level } else { level };
         let level = (level as u32).min(table.len() as u32) as usize;
         level
             .checked_sub(1)
             .and_then(|index| table.get(index))
             .copied()
-            .unwrap_or(0)
+            .unwrap_or_default()
+    }
+    /// 561F90 的开场冷却只按等级取原表，不应用普通冷却倍率和指令优惠。
+    pub fn start_cool_time_ms(&self, level: i32) -> i32 {
+        self.table_value(&self.data.start_cool_time, level)
+    }
+    /// 563340 保留无所有者的单精度值；有所有者时按来源 3 修正，不减指令优惠。
+    pub fn maintain_mp(&self, level: i32, owner: Option<&mut SkillOwner<'_>>) -> Result<f32> {
+        let base = self.table_value(&self.data.maintain_mp, level);
+        let Some(owner) = owner else { return Ok(base) };
+        if self.data.maintain_mp.is_empty() || (if level == -1 { self.level } else { level }) == 0 {
+            return Ok(0.0);
+        }
+        let rate = self.mp_multiplier(owner);
+        ensure!(rate.is_finite(), "non-finite skill MP multiplier");
+        Ok(owner.modifier.modify(
+            truncate_i32(f64::from(base) * f64::from(rate)),
+            0,
+            SkillDataSource::ConsumeMp,
+            self.index,
+        ) as f32)
+    }
+    /// 5631F0 和 563340 都先将技能倍率与武器 MP 倍率的乘积写回单精度。
+    fn mp_multiplier(&self, owner: &SkillOwner<'_>) -> f32 {
+        let weapon = match self.data.weapon_effect_type {
+            WeaponEffectType::None => return owner.skill_mp_multiplier,
+            WeaponEffectType::Physical => owner.weapon_multipliers[0],
+            WeaponEffectType::Magical => owner.weapon_multipliers[2],
+        };
+        owner.skill_mp_multiplier * weapon
     }
     /// 原 5631F0：技能自身 MP 倍率、武器倍率、指令优惠、整数截断、所有者修正依次执行。
     pub fn mp_cost(&self, level: i32, owner: Option<&mut SkillOwner<'_>>) -> Result<i32> {
@@ -545,14 +734,7 @@ impl CNRDSkill {
         if self.data.consume_mp.is_empty() || (if level == -1 { self.level } else { level }) == 0 {
             return Ok(0);
         }
-        let mut rate = owner.skill_mp_multiplier;
-        if let Some(index) = match self.data.weapon_effect_type {
-            WeaponEffectType::None => None,
-            WeaponEffectType::Physical => Some(0),
-            WeaponEffectType::Magical => Some(2),
-        } {
-            rate = (f64::from(rate) * f64::from(owner.weapon_multipliers[index])) as f32;
-        }
+        let mut rate = self.mp_multiplier(owner);
         if self.command_advantage && self.data.command_mp_reduction > 0 {
             rate = (f64::from(rate) - f64::from(self.data.command_mp_reduction) * 0.001_f64) as f32;
         }

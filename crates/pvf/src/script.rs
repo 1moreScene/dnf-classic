@@ -13,6 +13,17 @@ pub enum Content {
     UndecodableText,
 }
 
+/// 0x899610 读取单精度数，十六进制按整数的位模式转换。
+pub fn float_value(atom: &str) -> Result<f32> {
+    let value = if atom.starts_with("0x") || atom.starts_with("0X") {
+        integer_value(atom)? as f32
+    } else {
+        atom.parse::<f32>()?
+    };
+    ensure!(value.is_finite(), "non-finite script number");
+    Ok(value)
+}
+
 /// 按原 0x899580 读取整数：十六进制保留位模式，浮点先转 f32 再经 0xC5C294 向零截断。
 /// 非有限值与越界输入返回诊断，避免复制原生未定义或异常输入产生的内存副作用。
 pub fn integer_value(value: &str) -> Result<i32> {

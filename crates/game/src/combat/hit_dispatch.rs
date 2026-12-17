@@ -22,6 +22,50 @@ pub struct StuckAttackValues {
     pub rate: f32,
     pub increase_by_hits: bool,
 }
+impl From<&crate::attack::AttackInfo> for StuckAttackValues {
+    /// 从本次碰撞源的已安装资料读取，独立对象不重复追加发射者的装备值。
+    fn from(attack: &crate::attack::AttackInfo) -> Self {
+        Self {
+            rate: attack.stuck,
+            increase_by_hits: attack.stuck_prob_increase,
+        }
+    }
+}
+impl StuckAttackValues {
+    /// 4FAFCE..4FB15D，历史计数包括本次，所有加成在原单精度写回点舍入。
+    pub(crate) fn chance(
+        self,
+        count: i32,
+        recent_other: bool,
+        back: bool,
+        attacker: f32,
+        target: f64,
+        elapsed: Option<i32>,
+    ) -> f32 {
+        let mut rate = (f64::from(self.rate) + 3.) as f32;
+        if self.increase_by_hits && count > 1 {
+            let extra = count.wrapping_add(1).wrapping_mul(count) / 2;
+            rate = (f64::from(extra.wrapping_sub(1)) + f64::from(rate)) as f32;
+        }
+        if recent_other {
+            rate -= 5.;
+        }
+        if back {
+            rate -= 5.;
+        }
+        let modifiers = f64::from((target + f64::from(attacker)) as f32);
+        let modifier = match elapsed {
+            Some(ms) if ms != -1 && ms < 10000 => interpolate_range(0., 1., ms, 10000) * modifiers,
+            _ => modifiers,
+        };
+        (modifier + f64::from(rate)) as f32
+    }
+
+    /// 4FB19D..4FB1DE 只有正概率才消耗随机数，边界相等时命中。
+    pub(crate) fn roll(rate: f32, random: impl FnOnce() -> u32) -> bool {
+        rate > 0. && f64::from(random() % 10000) < f64::from(rate) * 100.
+    }
+}
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct StuckRecoveryState {
     pub last_stuck_ms: i32,
@@ -118,43 +162,32 @@ pub fn dispatch_hit(
     let mut stuck_rate = None;
     if request.check_stuck && environment.target_checks_stuck(target)? {
         let values = environment.stuck_attack_values(attacker)?;
-        let mut rate = (f64::from(values.rate) + 3.) as f32;
-        if values.increase_by_hits {
-            let count = environment.hit_history_count(attacker)?;
-            if count > 1 {
-                let extra = count.wrapping_add(1).wrapping_mul(count) / 2;
-                rate = (f64::from(extra.wrapping_sub(1)) + f64::from(rate)) as f32;
-            }
-        }
-        if environment.since_target_hit_ms(target)? < 50
-            && !environment.same_previous_attacker(target, attacker)?
-        {
-            rate -= 5.;
-        }
-        if environment.is_back_attack(target, attacker)? {
-            rate -= 5.;
-        }
-        let attacker_modifier = environment.attacker_stuck_modifier(attacker)?;
-        let modifiers = (environment.target_stuck_modifier(target, attacker)?
-            + f64::from(attacker_modifier)) as f32;
-        let modifier = if environment.scale_stuck_modifiers() {
-            let elapsed = environment.since_target_stuck_ms(target)?;
-            if elapsed != -1 && elapsed < 10000 {
-                interpolate_range(0., 1., elapsed, 10000) * f64::from(modifiers)
-            } else {
-                f64::from(modifiers)
-            }
+        let count = if values.increase_by_hits {
+            environment.hit_history_count(attacker)?
         } else {
-            f64::from(modifiers)
+            0
         };
-        rate = (modifier + f64::from(rate)) as f32;
+        let recent_other = environment.since_target_hit_ms(target)? < 50
+            && !environment.same_previous_attacker(target, attacker)?;
+        let back = environment.is_back_attack(target, attacker)?;
+        let attacker_modifier = environment.attacker_stuck_modifier(attacker)?;
+        let target_modifier = environment.target_stuck_modifier(target, attacker)?;
+        let elapsed = environment
+            .scale_stuck_modifiers()
+            .then(|| environment.since_target_stuck_ms(target))
+            .transpose()?;
+        let rate = values.chance(
+            count,
+            recent_other,
+            back,
+            attacker_modifier,
+            target_modifier,
+            elapsed,
+        );
         stuck_rate = Some(rate);
-        if rate > 0. {
-            let roll = environment.random_value() % 10000;
-            if f64::from(roll) < f64::from(rate) * 100. {
-                environment.record_target_stuck(target)?;
-                stuck = true;
-            }
+        if StuckAttackValues::roll(rate, || environment.random_value()) {
+            environment.record_target_stuck(target)?;
+            stuck = true;
         }
     }
     let mut contact = request.contact;

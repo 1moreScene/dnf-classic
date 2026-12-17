@@ -49,15 +49,25 @@ pub struct State {
     pub(crate) alpha_ref: u8,
     #[serde(skip)]
     pub(crate) image_rgb: [u8; 3],
+    #[serde(skip)]
+    pub(crate) image_transform: Option<([i32;2],[f32;2])>,
     // AD79D0 覆写 ANI 颜色的高字节，独立于控件整体透明度。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_alpha: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) animation_rgb: Option<[u8;3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_color: Option<[u8; 4]>,
+    /// AD95AE 绘制原帧之后，AD95E5 再按 +12C 的效果和单色值绘制一遍。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) animation_overlay: Option<(i16, [u8; 4])>,
     pub value: i32,
     pub range_max: u32,
     pub scroll: usize,
     pub items: Vec<Item>,
+    /// 礼包列表保留独立的行背景、品级色与操作列，普通列表不附带此布局。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) list_layout: Option<Box<crate::controls::package_item_list::PackageItemList>>,
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) text_layout: Option<TextLayout>,
@@ -165,6 +175,7 @@ pub struct Scene {
     pub(crate) states: Vec<State>,
     pub pointer: Option<[i32; 2]>,
     pub(crate) town_bodies: Vec<crate::town::TownBody>,
+    pub(crate) spectra: std::collections::BTreeMap<usize, crate::actor_view::Spectrum>,
     pub(crate) town_pressed: bool,
     pub(crate) right_pressed: bool,
     pub(crate) town_click: Option<(u16, [i32; 2])>,
@@ -178,6 +189,8 @@ pub struct Scene {
     pub(crate) allow_window_drag: bool,
     /// 右上角原生标题占用高度，用于避开项目的帧率与延迟。
     pub(crate) hud_title_height: i32,
+    /// 本场景两个球的损失区间，每段依次保存原色压暗层和白色闪光层。
+    pub(crate) gauge_trails: [Vec<[ControlId; 2]>; 2],
     pub(crate) help_texts: Vec<crate::help::HelpText>,
     pub(crate) scroll_regions: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) scroll_thumb_hover:
@@ -213,6 +226,8 @@ pub struct Scene {
     pub(crate) map_animations: Vec<Option<ControlId>>,
     pub(crate) actor_objects:
         std::collections::BTreeMap<(u16, u32), crate::map_objects::ActorObjectView>,
+    pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
+    pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
     pub(crate) tiled_images: std::collections::BTreeSet<usize>,
@@ -396,6 +411,7 @@ impl Scene {
             states: Vec::new(),
             pointer: None,
             town_bodies: Vec::new(),
+            spectra: Default::default(),
             town_pressed: false,
             right_pressed: false,
             town_click: None,
@@ -406,6 +422,7 @@ impl Scene {
             windowed: false,
             allow_window_drag: true,
             hud_title_height: 0,
+            gauge_trails: Default::default(),
             help_texts: Vec::new(),
             scroll_regions: Default::default(),
             scroll_thumb_hover: Default::default(),
@@ -429,6 +446,8 @@ impl Scene {
             blind: None,
             map_animations: vec![],
             actor_objects: Default::default(),
+            sprite_styles: Default::default(),
+            hit_draws: Vec::new(),
             actor_effects: Default::default(),
             game_players: Default::default(),
             appearance_groups: Default::default(),
@@ -463,14 +482,18 @@ impl Scene {
             alpha: 255,
             alpha_ref: 0,
             image_rgb: [255; 3],
+            image_transform: None,
             animation_alpha: None,
+            animation_rgb: None,
             animation_color: None,
+            animation_overlay: None,
             value: 0,
             range_max: 0,
             scroll: 0,
             items: Vec::new(),
             text: None,
             text_layout: None,
+            list_layout: None,
             image: None,
             editor: None,
             edit_skin: None,
@@ -699,6 +722,22 @@ impl Scene {
         Ok(())
     }
 
+    /// BCBC60 在指定锚点缩放静态图，与 ANI 共用像素采样和裁剪。
+    pub(crate) fn set_image_scale(
+        &mut self,
+        id: ControlId,
+        anchor: [i32; 2],
+        scale: [f32; 2],
+    ) -> Result<()> {
+        self.id(id.0)?;
+        ensure!(
+            matches!(self.specs[id.0], Parameters::Image(_)),
+            "expected image"
+        );
+        self.states[id.0].image_transform = Some((anchor, scale));
+        Ok(())
+    }
+
     /// 原公共渲染器的矩形裁剪投影；区域相对控件原点，HUD、冷却和其他图像共用。
     pub fn set_image_clip(&mut self, id: ControlId, clip: Option<[i32; 4]>) -> Result<()> {
         self.id(id.0)?;
@@ -788,6 +827,7 @@ impl Scene {
             "control has no items"
         );
         ensure!(items.len() <= 65535, "UI item count exceeds 65535");
+        self.states[id.0].list_layout = None;
         self.states[id.0].items = items;
         self.states[id.0].scroll = 0;
         if self.states[id.0].selection >= self.states[id.0].items.len() as i32 {
@@ -1052,6 +1092,9 @@ impl Scene {
     }
     /// 程序化页面重排时保留同名同路径动画的时间轴，新装备层跟随原主体的动作进度。
     pub fn inherit_animations(&mut self, previous: &Self) -> Result<()> {
+        for trail in self.spectra.values_mut() {
+            trail.inherit(previous);
+        }
         self.elapsed_ms = previous.elapsed_ms;
         let mut inherited = std::collections::BTreeSet::new();
         for index in 0..self.states.len() {
@@ -1125,7 +1168,12 @@ impl Scene {
         if matches!(self.specs[index], Parameters::BasicListBox(_))
             && let Some(size) = self.states[index].size
         {
-            return (size[1].max(0) as usize / 16).min(count).max(1);
+            let rows = if self.states[index].list_layout.is_some() {
+                crate::controls::package_item_list::rows_in(size[1])
+            } else {
+                size[1].max(0) as usize / 16
+            };
+            return rows.min(count).max(1);
         }
         if config.rows > 0 {
             (config.rows as usize).min(count)

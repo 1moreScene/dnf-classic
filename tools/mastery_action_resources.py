@@ -1,0 +1,102 @@
+"""只选取原剑士职业动作实际引用、项目尚未收录的 IMG。"""
+import sys
+from character_resources import build, ROOT, sha, load_sources, filename_key, read_index
+sys.path.insert(0, str(ROOT / 'tests'))
+from reference_pvf import Archive
+from reference_ani import parse
+
+
+def scripts():
+    """79D2BA、7952CC、7954D4、79A03E、79CC2F 中的格式串和定长数组。"""
+    for stem in ('short', 'blade', 'blunt', 'heavy', 'light'):
+        yield 'weaponcombo/' + stem
+    for i in range(1, 4):
+        for j in range(1, 7):
+            yield f'weaponcombo/light{i}-{j}'
+    for stem, n in [('slash', 5), ('move', 2)]:
+        for i in range(1, n + 1):
+            yield f'tripleslash/{stem}{i}'
+    for color in ('none', 'blue_ldodge', 'white_ldodge', 'red_ldodge'):
+        for layer in ('under', 'upper'):
+            yield f'momentaryslash/momentaryslash_{color}_{layer}'
+    for stem in ('dash', 'up-slash', 'charge', 'down-slash', 'dustdash', 'dustdashlast'):
+        yield 'chargecrash/' + stem
+    for i in (1, 2):
+        for layer in ('under', 'upper'):
+            yield f'jumpattackmulti/jumpchainattackslash{i}_katana_{layer}'
+            yield f'jumpattackmulti/jumpchainattackslash{i}_{layer}_effect'
+    yield 'jumpattackmulti/jumpchainattacknormal_upper_effect'
+
+
+def impact_scripts():
+    """79AC9E、78B608 与两个无 PTL 对象使用的主动画和附加动画。"""
+    for i in (1, 2):
+        yield f'character/swordman/effect/animation/dashattackmultihit{i}.ani'
+    for name in ('dashattackmultihitsub', 'chargecrash/damage-back', 'chargecrash/damage-front'):
+        yield 'passiveobject/character/swordman/animation/' + name + '.ani'
+
+
+def blunt_scripts():
+    """602FF5、6031C4、6032AD 的落地动画。"""
+    for name in ('hit', 'sub1', 'sub2'):
+        yield 'passiveobject/character/swordman/animation/bluntmasterysub/' + name + '.ani'
+
+
+def guard_scripts():
+    """7941D1、787B0A 和 GuardWave 的 ANI。"""
+    for name in ('spark', 'dust'):
+        yield 'character/swordman/effect/animation/guard/' + name + '.ani'
+    for name in ('guardwave', 'guardwavedust'):
+        yield 'passiveobject/character/swordman/animation/' + name + '.ani'
+
+
+def rush_scripts():
+    """78AA9B、639D40、79894F、79899F、798C6C 读取的银光落刃及猛龙断空斩动画。"""
+    yield 'character/swordman/effect/animation/jumpattackhold.ani'
+    for suffix in ('', 'dust', 'flash'):
+        yield f'passiveobject/character/swordman/animation/ashenforksub{suffix}.ani'
+    root = 'character/swordman/effect/animation/rapidmoveslash/'
+    yield root + 'dust.ani'
+    for n in (1, 2):
+        for stem in ('move', 'slash'):
+            yield f'{root}{stem}{n}.ani'
+        for stem in ('lightready', 'lightmove'):
+            for i in range(1, 7):
+                yield f'{root}{stem}{n}-{i}.ani'
+
+
+def collect(prefix='mastery'):
+    """从本地 PVF 逐份解析动作表，并用独立目录读取器排除已安装的图像。"""
+    output = ROOT / 'dnf-client'
+    pvf = Archive.open(output / 'Script.pvf')
+    needed, sources = set(), []
+    paths = {
+        'mastery': (f'character/swordman/effect/animation/{s}.ani' for s in scripts()),
+        'masteryimpact': impact_scripts(),
+        'masteryblunt': blunt_scripts(),
+        'masteryguard': guard_scripts(),
+        'masteryrush': rush_scripts(),
+    }[prefix]
+    for path in paths:
+        raw = pvf.read(path)
+        sources.append(dict(path=path, sha256=sha(raw), bytes=len(raw)))
+        for image in parse(raw)['image_paths']:
+            name = image['text'].replace(chr(92), '/').lower()
+            if name:
+                needed.add(name if name.startswith('sprite/') else 'sprite/' + name)
+    key = filename_key(ROOT / 'raw-exe/DNF.exe')
+    for pack in (output / 'ImagePacks2').glob('*.npk'):
+        if pack.name.startswith(prefix + '_'):
+            continue
+        with pack.open('rb') as file:
+            needed.difference_update(e['path'].lower() for e in read_index(file, pack.stat().st_size, key))
+    return needed, sources
+
+
+if __name__ == '__main__':
+    prefix = {'--blunt': 'masteryblunt', '--impacts': 'masteryimpact',
+              '--rush': 'masteryrush', '--guard': 'masteryguard'}.get(sys.argv[1] if len(sys.argv) > 1 else '', 'mastery')
+    images, paths = collect(prefix)
+    print(sorted(images))
+    if images and '--build' in sys.argv:
+        build(load_sources()['client'], ROOT / 'dnf-client', images, prefix + '-resources.json', paths, prefix)

@@ -24,14 +24,14 @@ class OriginalAttributes(OriginalSkills):
         self.cpu.mem_write(0xbd4970,b'\xc2\x04\x00');self.cpu.mem_write(0xbd4fc0,b'\xc3')
         self.cpu.mem_write(self.code+0x7400,b'\xc2\x04\x00');self.write_i(self.actor_table+0x36c,self.code+0x7400)
 
-    def initial(self,values,job=0,raw=None):
-        """原两入口完整执行；六职业、无装备/异常、模式三、体力百分比一百是显式测试上下文。"""
+    def initial(self,values,job=0,raw=None,stamina=100):
+        """原两入口完整执行；六职业、无装备/异常、模式三、体力取传入值，默认满值。"""
         self.reset()
         for at in range(self.actor+0x524,self.actor+0x524+0x570,8):self.protect(at,0)
         for at in range(self.actor+0x2a74,self.actor+0x2b94+8,8):self.protect(at,0)
-        self.protect(self.actor+0x2b94,100);self.write_i(self.actor+0x2410,job)
+        self.protect(self.actor+0x2b94,stamina);self.write_i(self.actor+0x2410,job)
         self.write_i(0x108bdd8,0x20b6000);self.protect(0x20b6018,3)
-        record=bytearray(0x57);record[0x52]=100
+        record=bytearray(0x57);record[0x52]=stamina
         for tag,offset,width,_ in FIELDS:
             value=values.get(tag,0);source=struct.unpack('<f',struct.pack('<f',value))[0]
             scaled=struct.unpack('<f',struct.pack('<f',source*10))[0]
@@ -62,9 +62,9 @@ class OriginalAttributes(OriginalSkills):
             assert self.cpu.reg_read(UC_X86_REG_EIP) == 0x45c1b7
         return [self.call(0x402180, [], receiver=address) for address in dest]
 
-    def town_current(self, hp, mp):
+    def town_current(self, hp, mp, stamina=100):
         """执行原城镇模式判断和 +5EC，输入重算后的两项上限，在实际写入接口截取参数。"""
-        self.initial({})
+        self.initial({}, stamina=stamina)
         mode = 0x20b6000
         self.protect(mode + 0x18, 1)
         initialize = not (self.call(0x440420, [], receiver=mode) & 255)

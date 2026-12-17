@@ -103,13 +103,7 @@ impl PositionBinding {
                 let n =
                     if matches!(self.curve, Curve::Accelerate) && elapsed > 0 && elapsed < duration
                     {
-                        let d = f64::from(duration);
-                        let t = f64::from(duration - elapsed);
-                        let distance = f64::from(b) - f64::from(a);
-                        let speed = 2. * distance.abs() / d;
-                        let travel =
-                            (f64::from(speed as f32) - 0.5 * f64::from((speed / d) as f32) * t) * t;
-                        f64::from(b) - travel.copysign(distance)
+                        crate::random::interpolate_curve(a, b, elapsed, duration, false)
                     } else {
                         interpolate_range(a, b, elapsed, duration)
                     };

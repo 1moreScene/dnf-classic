@@ -32,6 +32,13 @@ enum Case {
         job: usize,
         mode: usize,
     },
+    Installed {
+        raw: Vec<u8>,
+        job: usize,
+        mode: usize,
+        level: i32,
+        owner: Option<Box<Owner>>,
+    },
     Table {
         range: [f32; 2],
         maximum: i32,
@@ -96,6 +103,25 @@ fn main() -> Result<()> {
             Case::Document { raw, job, mode } => json!(SkillDataTables::from_document(
                 &dnf_pvf::skill::SkillDocument::parse(&raw)?, job, mode,
             )?),
+            Case::Installed { raw, job, mode, level, mut owner } => {
+                let doc = dnf_pvf::skill::SkillDocument::parse(&raw)?;
+                let data = SkillDataTables::from_document(&doc, job, mode)?;
+                let mut skill = CNRDSkill::new(46, data);
+                skill.level = level;
+                skill.command_advantage = true;
+                let mut context = owner.as_mut().map(|owner| SkillOwner {
+                    skill_mp_multiplier: owner.skill_mp_multiplier,
+                    weapon_multipliers: owner.weapon_multipliers,
+                    cool_time_multiplier: owner.cool_time_multiplier,
+                    modifier: &mut owner.chain,
+                });
+                json!({"data": skill.data, "learning": skill.data.learning,
+                    "description": skill.data.description, "images": skill.data.preloading_images,
+                    "basic": skill.data.description.property(level, true),
+                    "property": skill.data.description.property(level, false),
+                    "start": skill.start_cool_time_ms(-1),
+                    "maintain": skill.maintain_mp(-1, context.as_mut())?})
+            }
             Case::Table { range, maximum } => json!(integer_level_table(range, maximum)?),
             Case::Modify { mut chain, value, index, source, skill } => json!(chain.modify(value, index, source, skill)),
             Case::Skill { index, level, data, command_advantage, mut owner, reads,

@@ -5,6 +5,40 @@ use anyhow::{Result, ensure};
 
 pub use SUMMON_MONSTER as CREATE_MONSTER;
 pub const CREATE_APC: u16 = 0x2e;
+pub const SUMMON_NPC: u16 = 0x39;
+pub const NPC_NETWORK: u16 = 0x22;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SummonNpcPacket {
+    pub index: u16,
+    pub uid: u16,
+    pub right: bool,
+    pub position: [i16;3],
+}
+
+impl SummonNpcPacket {
+    /// 4F85E0 写入两个短整数、方向和三个坐标，发送者来自同伴席位。
+    pub fn message(self) -> PeerMessage {
+        let mut body = self.index.to_le_bytes().to_vec();
+        body.extend(self.uid.to_le_bytes());
+        body.push(u8::from(self.right));
+        for n in self.position {body.extend(n.to_le_bytes());}
+        PeerMessage{kind:2,opcode:SUMMON_NPC,body}
+    }
+    /// 94546D 将坐标分别作有符号扩展，FFFF 只在发送前表示尚未分配。
+    pub fn decode(body:&[u8])->Result<Self>{
+        let mut r=Reader::new(body);
+        let index=r.u16()?;
+        let uid=r.u16()?;
+        let direction=r.u8()?;
+        ensure!(direction<=1 && uid!=u16::MAX,"invalid summoned NPC");
+        let position=[r.u16()? as i16,r.u16()? as i16,r.u16()? as i16];
+        r.finish()?;
+        Ok(Self{index,uid,right:direction==1,position})
+    }
+}
+/// 4F8420 的直接创建分支，含七字节参数和有符号继承值，不含 NUDP 包头。
+pub const EQUIPMENT_APC_BODY: usize = 32;
 pub const SUMMON_CIRCLE: u16 = 48024;
 pub const APC_NETWORK: u16 = 0x111;
 pub const SEND_MESSAGE: u16 = 0x34;
@@ -45,10 +79,10 @@ impl SummonOptions {
         options.validate()?;
         Ok(options)
     }
-    /// 装备和 ACT 的单体召唤只接受对应的三种选项组合。
+    /// 5A9BE0 还写入是否继承、类别二和技能等级，收到阵后由穿戴和 SKL 再核对。
     fn validate(self) -> Result<()> {
         ensure!(
-            matches!(self.flags, [0, 0, 0] | [0, 2, 0] | [1, 2, 0]),
+            matches!(self.flags, [0, 0, 0] | [0 | 1, 2, _]),
             "unsupported summon options"
         );
         Ok(())
@@ -123,6 +157,33 @@ pub struct SummonActorPacket {
 }
 
 impl SummonActorPacket {
+    /// 4FAC94 和 945597 共用单行 16。已分配的阵后对象号不能交给工厂重新分配。
+    pub fn monster_packet(self) -> Result<SummonPacket> {
+        let SummonActor::Monster(jump) = self.actor else {
+            anyhow::bail!("APC requires 2E");
+        };
+        let [link, on_source_lost, skill_level] = self.options.flags;
+        Ok(SummonPacket {
+            channel: false,
+            source: self.source,
+            inherited: self.stat,
+            team: self.team,
+            monsters: vec![SummonMonster {
+                index: self.index,
+                level: self.level,
+                identity: self.identity,
+                direction: self.right.into(),
+                position: self.position,
+                action: u8::from(jump.is_some()),
+                data: jump.map(Vec::from).unwrap_or_default(),
+                parameters: Some(SummonParameters {
+                    link, on_source_lost, skill_level, lifetime: self.options.duration,
+                }),
+                factory_argument: 0,
+                field_2d50: 0,
+            }],
+        })
+    }
     /// 4FAC94 和 4F8456 的创建参数。APC 的网络号由接收端安装，报文只写对象号。
     pub fn message(self) -> Result<PeerMessage> {
         ensure!(
@@ -133,33 +194,7 @@ impl SummonActorPacket {
         );
         let mut body = Vec::new();
         let opcode = match self.actor {
-            SummonActor::Monster(jump) => {
-                let [link, on_source_lost, skill_level] = self.options.flags;
-                return SummonPacket {
-                    channel: false,
-                    source: self.source,
-                    inherited: self.stat,
-                    team: self.team,
-                    monsters: vec![SummonMonster {
-                        index: self.index,
-                        level: self.level,
-                        identity: self.identity,
-                        direction: self.right.into(),
-                        position: self.position,
-                        action: u8::from(jump.is_some()),
-                        data: jump.map(Vec::from).unwrap_or_default(),
-                        parameters: Some(SummonParameters {
-                            link,
-                            on_source_lost,
-                            skill_level,
-                            lifetime: self.options.duration,
-                        }),
-                        factory_argument: 0,
-                        field_2d50: 0,
-                    }],
-                }
-                .message();
-            }
+            SummonActor::Monster(_) => return self.monster_packet()?.message(),
             SummonActor::Apc => {
                 ensure!(self.identity[0] == APC_NETWORK, "invalid APC network");
                 body.extend(self.index.to_le_bytes());
@@ -265,6 +300,12 @@ impl SummonActorPacket {
 /// 由被动对象向活动对象发送的 0x34。消息三要求发送者是 CNAIMonster。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SummonCommand {
+    /// 7AB880 的命令三来自 AI 怪物，目标存在标志后才有双字标识。
+    Etc {
+        command: i32,
+        duration: i32,
+        focus: Option<[u16; 2]>,
+    },
     Attack(i32),
     Move([i32; 4]),
     Rise,
@@ -285,11 +326,25 @@ impl SummonCommandPacket {
         let (kind, values): (u16, &[i32]) = match &self.command {
             SummonCommand::Attack(slot) => (1, std::slice::from_ref(slot)),
             SummonCommand::Move(values) => (2, values),
+            SummonCommand::Etc { .. } => (3, &[]),
             SummonCommand::Rise => (4, &[]),
             SummonCommand::Die(mode) => (5, std::slice::from_ref(mode)),
         };
         body.extend(kind.to_le_bytes());
         body.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+        if let SummonCommand::Etc {
+            command,
+            duration,
+            focus,
+        } = self.command
+        {
+            body.extend(command.to_le_bytes());
+            body.extend(duration.to_le_bytes());
+            body.push(u8::from(focus.is_some()));
+            if let Some(id) = focus {
+                body.extend(id.into_iter().flat_map(u16::to_le_bytes));
+            }
+        }
         PeerMessage {
             kind: 2,
             opcode: SEND_MESSAGE,
@@ -309,6 +364,15 @@ impl SummonCommandPacket {
                 r.u32()? as i32,
                 r.u32()? as i32,
             ]),
+            3 => SummonCommand::Etc {
+                command: r.u32()? as i32,
+                duration: r.u32()? as i32,
+                focus: match r.u8()? {
+                    0 => None,
+                    1 => Some([r.u16()?, r.u16()?]),
+                    _ => anyhow::bail!("invalid command target flag"),
+                },
+            },
             4 => SummonCommand::Rise,
             5 => SummonCommand::Die(r.u32()? as i32),
             _ => anyhow::bail!("unsupported passive sender command"),
@@ -446,5 +510,35 @@ impl SummonPacket {
             team,
             monsters,
         })
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    /// 7AC61F 在目标标志为零时绝不读取后面的两个字。
+    #[test]
+    fn mob_etc_command() -> Result<()> {
+        for focus in [None, Some([0x111, 8])] {
+            let p = SummonCommandPacket {
+                target: [0x211, 123],
+                controller: 7,
+                command: SummonCommand::Etc {
+                    command: -1,
+                    duration: 5000,
+                    focus,
+                },
+            };
+            let mut b = p.message().body;
+            assert_eq!(&b[..8], &[17, 2, 123, 0, 7, 0, 3, 0]);
+            assert_eq!(b.len(), if focus.is_none() { 17 } else { 21 });
+            assert_eq!(SummonCommandPacket::decode(&b)?, p);
+            for i in 0..b.len() {
+                assert!(SummonCommandPacket::decode(&b[..i]).is_err());
+            }
+            b[16] = 2;
+            assert!(SummonCommandPacket::decode(&b).is_err());
+        }
+        Ok(())
     }
 }

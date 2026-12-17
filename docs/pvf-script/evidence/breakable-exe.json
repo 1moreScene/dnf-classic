@@ -1,0 +1,296 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "pvf_version": 50325,
+  "allocated_constructors": {
+    "0x49c150": [
+      221,
+      231,
+      235,
+      238,
+      239,
+      300,
+      640,
+      641,
+      642,
+      643,
+      644,
+      645,
+      646,
+      647,
+      648,
+      649,
+      650,
+      651,
+      652,
+      653,
+      654,
+      770,
+      771,
+      772,
+      773,
+      774,
+      775,
+      776,
+      777,
+      778,
+      779,
+      780,
+      781,
+      792,
+      800,
+      802,
+      803,
+      806,
+      807,
+      808,
+      809,
+      826,
+      827,
+      828,
+      835,
+      836,
+      844,
+      845,
+      846,
+      848,
+      850,
+      852,
+      853,
+      854,
+      855,
+      856,
+      860,
+      861,
+      862,
+      863,
+      864,
+      884,
+      885,
+      886,
+      887,
+      888,
+      1021
+    ],
+    "0x5ee0c0": [
+      243,
+      244,
+      245,
+      246,
+      247,
+      248,
+      249,
+      250
+    ],
+    "0x60f0f0": [
+      223,
+      224,
+      225,
+      226,
+      227,
+      228,
+      229,
+      230
+    ],
+    "0x5ee9a0": [
+      222,
+      815,
+      830,
+      849
+    ],
+    "0x5eeb00": [
+      816,
+      831
+    ],
+    "0x60db90": [
+      236,
+      237,
+      859
+    ],
+    "0x5f19f0": [
+      834
+    ],
+    "0x60c320": [
+      1035
+    ],
+    "0x60a7d0": [
+      1000
+    ],
+    "0x5ee3f0": [
+      851
+    ]
+  },
+  "ranges": [
+    {
+      "start": "0x42a34b",
+      "end_exclusive": "0x42a942",
+      "consumer": "START_MAP",
+      "sha256": "7ddcd97a0fa97a56c1d514988d8601707d4c9a152c6ac12bb4ceae6d57e9b8ae"
+    },
+    {
+      "start": "0x493b60",
+      "end_exclusive": "0x494215",
+      "consumer": "特殊物件构造、隐藏怪、陷阱、道具绑定",
+      "sha256": "2daa5ebea30155fb60f2ae46c59a73542a84cb8d2406dfcf8e4c14ef6df0a4f8"
+    },
+    {
+      "start": "0x494893",
+      "end_exclusive": "0x494a17",
+      "consumer": "房间随机数初始化",
+      "sha256": "d82229ba8dafe9b6dd34f650ed5317bd6ad0f43db7ec7910bdf02bee77b94421"
+    },
+    {
+      "start": "0x495d00",
+      "end_exclusive": "0x495d30",
+      "consumer": "调用特殊物件工厂",
+      "sha256": "11c8e36e45ad19f6debcf4f7db650309ca1f43c34a65b82b5af9a3d0b620bd38"
+    },
+    {
+      "start": "0x4decc0",
+      "end_exclusive": "0x4dee00",
+      "consumer": "角色安装攻击资料",
+      "sha256": "ea8e5ca8e797ade56368453f6a1b7ea0f82f7d652932e66d80d0065b690722e4"
+    },
+    {
+      "start": "0x61bd90",
+      "end_exclusive": "0x61c320",
+      "consumer": "CNCutableGrass 移动、判交、命中、反馈",
+      "sha256": "8dd3a9d8b6ce0da2265b8e32137b53766bab13f201c91221c122bfb0868c31b1"
+    },
+    {
+      "start": "0x61c380",
+      "end_exclusive": "0x61c500",
+      "consumer": "草配置和上限",
+      "sha256": "e9ca10bc1bd1786cb2191e7d287224611f4b7a3e631e6bd4ba1a440a6694aef2"
+    },
+    {
+      "start": "0x61c710",
+      "end_exclusive": "0x61c790",
+      "consumer": "草移除",
+      "sha256": "24b4ea56074ff0a2ed9891b5352103d17639cb1a829cdbddfb9ff06b4b686cd5"
+    },
+    {
+      "start": "0x5ee150",
+      "end_exclusive": "0x5ee157",
+      "consumer": "次数递增",
+      "sha256": "6d70797cb731ecdfeb0802c1f04d88c44be463c7147fc7231571c8435a33a017"
+    },
+    {
+      "start": "0x61f540",
+      "end_exclusive": "0x61f83a",
+      "consumer": "CNMapObject 绑定方法与整数槽",
+      "sha256": "084c765a6af0b27ff321dd07cbf4b908f0c630de1cc3a0fb997b250144290441"
+    },
+    {
+      "start": "0x61ef80",
+      "end_exclusive": "0x61f050",
+      "consumer": "普通受击入口",
+      "sha256": "178f2cce04559709eb042a87ff7f88c21be8e8b8572e4b2fffc49410ec9f8bce"
+    },
+    {
+      "start": "0x4ac520",
+      "end_exclusive": "0x4ac650",
+      "consumer": "受击扣血与状态发送",
+      "sha256": "99de4e6ae6c9a9d23e547d25f9bc0329c2aefced229411aa9d72f56531f44dd4"
+    },
+    {
+      "start": "0x4aaa00",
+      "end_exclusive": "0x4aab00",
+      "consumer": "写入耐久与数字",
+      "sha256": "321f9ce4c8948ecc9fd267e3ffbf6571368a3eedd9d78460a7981187b1273643"
+    },
+    {
+      "start": "0x61eaa0",
+      "end_exclusive": "0x61ebdf",
+      "consumer": "释放阶段、恢复和移除",
+      "sha256": "861a1ac7c59a5fe60eb4d739eb4aa1bdfbf0ade3a06a09c7b1175f11555725ab"
+    },
+    {
+      "start": "0x61ee50",
+      "end_exclusive": "0x61ef80",
+      "consumer": "最终反馈",
+      "sha256": "fcda7ad9e226ce05a3d7553d2c9868f103345cb513c2f11edfa65e690e742b9d"
+    },
+    {
+      "start": "0x6207b0",
+      "end_exclusive": "0x6207ce",
+      "consumer": "按道具、陷阱、隐藏怪顺序分派",
+      "sha256": "be37262ea5e03d65ef150411efbf74c50f7c8b4aff3a6ed28bec53d5af3ba0ca"
+    },
+    {
+      "start": "0x620570",
+      "end_exclusive": "0x620790",
+      "consumer": "地面物品",
+      "sha256": "52d75c14cecab8c5672d96c0cee2a9d70ca78f6fb0708b8d3f2bb88b500fc636"
+    },
+    {
+      "start": "0x61e800",
+      "end_exclusive": "0x61e940",
+      "consumer": "控制端直接创建或发送预警",
+      "sha256": "449a1ac61b2cb9945a845ca933a28e5ad3cad5c5842089d31d6db613d411289a"
+    },
+    {
+      "start": "0x61ec90",
+      "end_exclusive": "0x61ed00",
+      "consumer": "隐藏怪",
+      "sha256": "f2d43a889371794ba6935873802a76a14cb355e5ae7ca5fb506be4ae0cddab77"
+    },
+    {
+      "start": "0x61fc86",
+      "end_exclusive": "0x61fd90",
+      "consumer": "延迟创建",
+      "sha256": "68b762b7e5028ce9c030957af3c72b48319209684a6082dedc4124a239a7325d"
+    },
+    {
+      "start": "0x5ee9d0",
+      "end_exclusive": "0x5eeaa0",
+      "consumer": "宝箱残留动画",
+      "sha256": "8c652df8d9e530c694f4e6f7dfc7c3410980964ed7fdfb9bcbc279b9932c7445"
+    },
+    {
+      "start": "0x5f1a20",
+      "end_exclusive": "0x5f1a57",
+      "consumer": "CNVilMarkBoxMapObject 追加声音",
+      "sha256": "68464b1c0a66719017a43ea02c1e12f8e3e6513da5cc36164f82cfdb1be52e6c"
+    },
+    {
+      "start": "0x625750",
+      "end_exclusive": "0x625812",
+      "consumer": "CNCystalPillar 正伤害和受击转发",
+      "sha256": "4996acc62e5f17245692d4abbbc8d7cded9d45d29a9131c265578be9e84ac018"
+    },
+    {
+      "start": "0x61fca3",
+      "end_exclusive": "0x61fced",
+      "consumer": "受击动画结束后恢复基本动作",
+      "sha256": "a5c2c0a0062e9b14f2f6fd23eee551af95b10d6b347c452d97da631bd497594c"
+    },
+    {
+      "start": "0x942c54",
+      "end_exclusive": "0x942cf0",
+      "consumer": "SET_STATE",
+      "sha256": "4e60614a8dec2314bdb2832ee16fb0bfbfd293b3ec0d3e623575b5e5523c89e2"
+    },
+    {
+      "start": "0x944433",
+      "end_exclusive": "0x944500",
+      "consumer": "HIT",
+      "sha256": "d5344471f6a8cb45106b59e9e1f49fe9c91152514a3ccbec21e4cf4b681c67b6"
+    },
+    {
+      "start": "0x9459a1",
+      "end_exclusive": "0x945a00",
+      "consumer": "DESTROY_OBJECT",
+      "sha256": "48a0a20d4aafa324f2ddb0ff73d300f1629dd3c67a96bd9ed655ca34e4daf9e0"
+    }
+  ],
+  "server_sha256": {
+    "Rules/Dungeon/DropAndLootRules.cs": "91473ca247bd6de6c69f36069d44dc36a3274d1b0154398c558d1a3e6e6f5dc0",
+    "Handlers/Dungeon/DungeonRoomsHandler.cs": "620628696078ab8d048f4c127f1aab8c7ca79fc30675718f01d8b6aecab1f9d1",
+    "Handlers/Dungeon/CombatHandler.cs": "6882bb99b602a27f74a5520c4b8cc529909ee621038ddd41d16738cf1266130c",
+    "Rules/Dungeon/DungeonAndTowerPackets.cs": "14e0330befbd09d26736a3b271ae5afe28ed6d9636b409647294fb56673373bd",
+    "Models/CoreModels.cs": "a7dc26e89c8b3c7ca6d3599fdcf30f4b0de819842982c1864c3c74a91da59da2",
+    "Session/Dungeon/DungeonWorldState.cs": "3c3324484e2c01558b2ec24765ab80fe282ec0dc200a680032905c8d5dd57e58",
+    "Net/PeerRelayServer.cs": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13"
+  }
+}

@@ -4,6 +4,13 @@ use anyhow::Result;
 use dnf_pvf::ui::TextStyle;
 use std::time::{Duration, Instant};
 
+pub(crate) const MARGIN: u16 = 10;
+
+/// 帧率和延迟各占一行，城镇入口跟随标题高度和公共字体行距。
+pub(crate) fn bottom(title_height: i32, font: &Font) -> i32 {
+    title_height + i32::from(MARGIN) + 2 * (font.height + 2)
+}
+
 #[derive(Default)]
 pub(super) struct GameMetrics {
     start: Option<Instant>,
@@ -51,7 +58,6 @@ impl GameMetrics {
             let ms = ping_ms.map_or_else(|| "--".into(), |value| value.to_string());
             self.text = format!("fps : {fps}\nping : {ms} ms");
         }
-        const MARGIN: u16 = 10;
         let style = TextStyle {
             string_id: 0,
             width: u16::try_from(canvas.width)?.saturating_sub(MARGIN),

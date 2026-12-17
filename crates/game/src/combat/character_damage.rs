@@ -5,25 +5,96 @@ use super::damage::{
 use crate::character::{attributes::CharacterAttributes, state::CharacterState};
 use anyhow::Result;
 
+/// 4AA39D..4AA432 复制的攻击资料。元素强化和暴击率仍由 4FD290 回查所属角色。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InheritedAttack {
+    pub(crate) level: i8,
+    strength: i32,
+    intelligence: i32,
+    weapon_attack: [f32; 2],
+    attack_bonus_percent: [i32; 2],
+    armor_ignore_attack: [i32; 2],
+}
+
+impl InheritedAttack {
+    /// DF48A4、DFCE74 与角色的 +1DC..+1FC 使用同一组读取器。4AA360 只复制这九项。
+    pub(crate) fn monster(stats: &AttackerDamageProperties) -> Self {
+        Self {
+            level: stats.level,
+            strength: stats.strength as i32,
+            intelligence: stats.intelligence as i32,
+            weapon_attack: stats.weapon_attack,
+            attack_bonus_percent: stats.attack_bonus_percent.map(|v| v as i32),
+            armor_ignore_attack: stats.armor_ignore_attack,
+        }
+    }
+
+    /// 7A6C10..7A6D22 取第 3 组属性，沿用本体的倍率截断和武器攻击下限。
+    pub(crate) fn capture(attributes: &CharacterAttributes, level: i8) -> Result<Self> {
+        let [strength, intelligence, _, _] = attributes.primary_stats()?;
+        Ok(Self {
+            level,
+            strength,
+            intelligence,
+            weapon_attack: attributes.weapon_attack.map(|v| v.integer().max(-1500) as f32),
+            attack_bonus_percent: attributes.attack_bonus_percent,
+            armor_ignore_attack: attributes.armor_ignore_attack,
+        })
+    }
+}
+
 impl AttackerDamageProperties {
+    /// 4FD2FD 区分物件与属性来源。只替换创建时复制的九项，其余仍取怪物的现值。
+    pub(crate) fn monster_projectile(&self, object: &crate::passive_object::PassiveObject) -> Self {
+        let mut result = self.clone();
+        if let Some(saved) = object.inherited_attack {
+            result.object_flags = object.object_flags();
+            result.level = saved.level;
+            result.strength = saved.strength as f32;
+            result.intelligence = saved.intelligence as f32;
+            result.weapon_attack = saved.weapon_attack;
+            result.attack_bonus_percent = saved.attack_bonus_percent.map(|v| v as f32);
+            result.armor_ignore_attack = saved.armor_ignore_attack;
+        }
+        result
+    }
+
+    /// 4FD2FD、4F8A10 分别取实体和属性源标志，4FD7BA..4FD901 从这次攻击的对象读值。
+    pub(crate) fn from_attack_source(
+        owner: &crate::character::runtime::CharacterRuntime,
+        object: Option<&crate::passive_object::PassiveObject>,
+    ) -> Result<Self> {
+        let mut result = match object.and_then(|o| o.inherited_attack) {
+            Some(saved) => Self::character_attack(&owner.attributes, owner.queue.object_flags, saved),
+            None => Self::initial_character(&owner.attributes, owner.queue.object_flags, owner.level)?,
+        };
+        if let Some(object) = object {
+            result.object_flags = object.object_flags();
+        }
+        result.final_damage_multiplier = owner.attack_damage_rate;
+        Ok(result)
+    }
     /// 基础攻击、无视追加和四维分别进入 9373F0，避免再次放大面板攻击。
     pub fn initial_character(
         attributes: &CharacterAttributes,
         flags: u32,
         level: i8,
     ) -> Result<Self> {
-        let [strength, intelligence, _, _] = attributes.primary_stats()?;
+        let saved = InheritedAttack::capture(attributes, level)?;
+        Ok(Self::character_attack(attributes, flags, saved))
+    }
+    /// 已复制的攻击资料直接用于本次命中，只对实时属性重新取值。
+    fn character_attack(attributes: &CharacterAttributes, flags: u32, saved: InheritedAttack) -> Self {
         let mut result = Self::base(
             flags,
-            level,
-            [strength, intelligence],
-            attributes
-                .weapon_attack
-                .map(|value| value.integer().max(-1500) as f32),
+            saved.level,
+            [saved.strength, saved.intelligence],
+            saved.weapon_attack,
         );
         result.critical_hit = attributes.critical_hit;
-        result.armor_ignore_attack = attributes.armor_ignore_attack;
-        Ok(result)
+        result.attack_bonus_percent = saved.attack_bonus_percent.map(|v| v as f32);
+        result.armor_ignore_attack = saved.armor_ignore_attack;
+        result
     }
     /// 角色与怪物都先安装来源、等级、四维和装备攻击，再由各自资料补齐附加项。
     pub(crate) fn base(
@@ -137,6 +208,22 @@ impl DefenderDamageProperties {
     }
 }
 impl DamageEvent {
+    /// 4FDE4D..4FDEAB 分别查人型、建筑护甲，4FB5B0 还计入神圣护甲。
+    /// 三种护甲都不存在时才使用 monster damage rate，其他类别不影响这一判断。
+    pub fn armor_rates(categories: &[usize]) -> [bool; 3] {
+        let mut rates = [false, false, true];
+        for &index in categories {
+            match dnf_pvf::monster::MonsterDocument::CATEGORIES.get(index) {
+                Some(&"[human armor]") => rates[0] = true,
+                Some(&"[fort armor]") => rates[1] = true,
+                Some(&"[divine armor]") => {}
+                _ => continue,
+            }
+            rates[2] = false;
+        }
+        rates
+    }
+
     /// 普通本体在无模式追加的公共场景封送；随机值由原系统时钟入口抽取后传入。
     pub fn initial_character(
         seed: u32,

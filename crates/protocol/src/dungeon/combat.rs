@@ -20,7 +20,10 @@ pub const BOSS_CHECK: u16 = 127;
 pub const DUNGEON_CLEAR: u16 = 31;
 pub const GET_ITEM: u16 = 46;
 pub const ITEM_PICKED: u16 = 39;
+pub const SCORE_SCROLL_STATE: u16 = 72;
+pub const CARD_SELECT_RIGHT_STATE: u16 = 73;
 pub const SELECT_CARD: u16 = 74;
+pub const EPLP_COMMAND: u16 = 75;
 pub const SET_PLAY_RESULT: u16 = 49;
 pub const PLAY_RESULT: u16 = 34;
 pub const CLEAR_REWARD: u16 = 35;
@@ -246,6 +249,7 @@ pub struct ClearReward {
     pub party: u32,
     pub avatar: u32,
     pub channel: u32,
+    pub item: u32,
     pub free: [Vec<(u32, u32)>; 4],
     pub cost: u32,
 }
@@ -256,6 +260,7 @@ impl ClearReward {
             .checked_add(self.rank)
             .and_then(|n| n.checked_add(self.avatar))
             .and_then(|n| n.checked_add(self.channel))
+            .and_then(|n| n.checked_add(self.item))
             .context("clear experience overflow")
     }
     /// BuildClearReward 始终写齐四席空牌、付费牌占位以及末尾地狱进度。
@@ -266,7 +271,7 @@ impl ClearReward {
         }
         b.push(0);
         // 42BD73 → 42BE8E 读取 MatchedChannel，Citris 2009 的头长为 46 字节。
-        for n in [0, 0, 0, 0, self.channel, 0, 0] {
+        for n in [0, self.item, 0, 0, self.channel, 0, 0] {
             b.extend(n.to_le_bytes());
         }
         b.push(0);
@@ -289,7 +294,9 @@ impl ClearReward {
         let rank = r.u32()?;
         let party = r.u32()?;
         let avatar = r.u32()?;
-        r.take(1 + 16)?;
+        r.take(1 + 4)?;
+        let item = r.u32()?;
+        r.take(8)?;
         let channel = r.u32()?;
         r.take(8 + 1)?;
         let mut free: [Vec<(u32, u32)>; 4] = Default::default();
@@ -312,6 +319,7 @@ impl ClearReward {
             party,
             avatar,
             channel,
+            item,
             free,
             cost,
         })

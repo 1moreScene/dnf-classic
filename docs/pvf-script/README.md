@@ -4,6 +4,8 @@
 
 ## 已实现
 
+- [地下城恢复](consumables.md)和[物品召唤、经验加成](item-summons.md)记录普通消耗品的使用条件、原版特效、同伴消息及通关结算。
+
 - [异常状态参数表 ActiveStatusTable_ex.etc](active-status.md) 记录十种标签、状态编号、时长分派和专有参数。
 
 - [全部物品脚本标签调研](items/README.md)：全量清点 31,030 份 EQU、STK、CRE、PET，区分注册入口与文件后缀，逐标签记录已有含义、原样例注释、参数实例、EXE 定位及待证范围；这是调研资料，不表示全部物品机制已经实现。

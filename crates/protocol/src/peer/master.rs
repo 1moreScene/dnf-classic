@@ -25,6 +25,25 @@ impl Assignments {
 
     /// 04、05、0C、13 和 17 均以实际发送对象开头。不能让同帧基准或注销越过 06。
     pub(crate) fn outbound(&mut self, p: PeerMessage) -> Option<PeerMessage> {
+        // 同一份 22 可能跨越多个待确认的 06，只延迟其中尚未交接的行。
+        if !self.waiting.is_empty() && (p.kind, p.opcode) == (2, MONSTER_AI_CONDITION) {
+            let mut rows = MonsterAICondition::decode_body(&p.body).ok()?;
+            rows.retain(|r| {
+                if let Some(t) = self
+                    .waiting
+                    .iter_mut()
+                    .rev()
+                    .find(|t| t.packet.body[..4] == r.object.map(u16::to_le_bytes).concat())
+                {
+                    t.following
+                        .extend(MonsterAICondition::messages(std::slice::from_ref(r)));
+                    false
+                } else {
+                    true
+                }
+            });
+            return MonsterAICondition::messages(&rows).next();
+        }
         let source = match (p.kind, p.opcode) {
             (1, MOTION | SET_HP) | (2, SET_STATE | HIT | DESTROY_OBJECT) => p.body.get(..4),
             (2, CREATE_PASSIVE_OBJECT | SUMMON_MONSTER) => p.body.get(1..5),
@@ -63,6 +82,46 @@ impl Assignments {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 多对象 22h 只延后等待频道确认的 06 目标，确认后按原次序恢复。
+    #[test]
+    fn breakable_monster_condition_order() -> Result<()> {
+        let mut pending = Assignments::default();
+        let object = [0x211, 10000];
+        let master = ObjectMessage::SetMaster { object, actor: 22 }.message()?;
+        pending.submit(master.clone());
+        let first = MonsterAICondition {
+            object,
+            hp: 0,
+            allies: 1,
+        };
+        let second = MonsterAICondition {
+            object: [0x211, 10001],
+            hp: 2,
+            allies: 2,
+        };
+        let packet = MonsterAICondition::messages(&[first, second])
+            .next()
+            .unwrap();
+        for n in 0..packet.body.len() {
+            assert!(MonsterAICondition::decode_body(&packet.body[..n]).is_err());
+        }
+        let mut invalid = packet.body.clone();
+        invalid[5] = 3;
+        assert!(MonsterAICondition::decode_body(&invalid).is_err());
+        invalid = packet.body.clone();
+        invalid.push(0);
+        assert!(MonsterAICondition::decode_body(&invalid).is_err());
+        let now = pending.outbound(packet).unwrap();
+        assert_eq!(MonsterAICondition::decode_body(&now.body)?, [second]);
+        pending.confirm(&master.body);
+        assert_eq!(pending.ready[0], master);
+        assert_eq!(
+            MonsterAICondition::decode_body(&pending.ready[1].body)?,
+            [first]
+        );
+        Ok(())
+    }
 
     /// 模拟两次交接、同号不同域和拒绝后恢复。确认前禁止发布本机刚接管对象的动作与销毁。
     #[test]

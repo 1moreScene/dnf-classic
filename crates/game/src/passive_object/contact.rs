@@ -5,6 +5,7 @@ use crate::{
     world::{CNRDMap, CollisionFootprint, PassType, PassiveObjectCollision},
 };
 
+#[derive(Clone)]
 pub struct MovementBody {
     pub key: Key,
     pub foot: CollisionFootprint,

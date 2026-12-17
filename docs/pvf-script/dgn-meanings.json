@@ -1,0 +1,4 @@
+{
+  "[/special passive object item]": "结束 special passive object item 表",
+  "[special passive object item]": "每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数"
+}

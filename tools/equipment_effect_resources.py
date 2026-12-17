@@ -14,7 +14,7 @@ from reference_pvf import Archive
 from test_pvf import decode
 
 
-def dependencies(dest,warning=False,buff=False,object_ids=(),special=False):
+def dependencies(dest,warning=False,buff=False,object_ids=(),special=False,apc=False,summon_actions=False):
     """逐条解析 PVF 的相对引用，记录原档缺失项，不按文件名搜索替代资源。"""
     pvf=Archive.open(dest/'Script.pvf')
     objects={r['id']:r['path'] for r in registry(pvf,'passiveobject/passiveobject.lst')}
@@ -39,6 +39,9 @@ def dependencies(dest,warning=False,buff=False,object_ids=(),special=False):
         text=decode(data)[1]
         if path.endswith('.mob'):
             names=re.findall(r'\[waiting (?:motion|action)\]\s*`([^`]+)`',text,re.I)
+            if summon_actions:
+                names = [name for body in re.findall(r'\[attack action\](.*?)\[/attack action\]', text, re.I | re.S)
+                         for name in re.findall(r'`([^`]+\.act)`', body, re.I)]
         else:
             names=re.findall(r'`([^`]+\.(?:ani|act|ptl))`',text,re.I)
             for index in re.findall(r'\[CREATE PASSIVEOBJECT\]\s*\[INDEX\]\s*(\d+)',text,re.I):
@@ -53,6 +56,14 @@ def dependencies(dest,warning=False,buff=False,object_ids=(),special=False):
         if special and path.endswith('.ptl'):
             for image in re.findall(r'`([^`]+\.img)`',text,re.I):
                 images.add('sprite/'+image.replace(chr(92),'/').lower())
+    if apc:
+        visit('monster/common/animation/unsummon.ani')
+        visit(objects[24002])
+        # CHR 主体 IMG 路径包含换装占位符，由角色外观包提供，另记动作脚本指纹。
+        for motion in ('willdriver', 'willdriversecond'):
+            path='character/priest/animation/'+motion+'.ani'
+            scripts[path]=sha(pvf.read(path))
+        return images, scripts, missing
     if special:
         visit('character/fighter/effect/animation/crazymountdown.ani')
         for index in (21024,21025,21026,21027,24012,24013,30066,30067,30092,30093,30362,30363,40004,40005,
@@ -67,6 +78,10 @@ def dependencies(dest,warning=False,buff=False,object_ids=(),special=False):
     if object_ids:
         for index in object_ids:
             visit(objects[index])
+        if summon_actions:
+            for row in refs:
+                if row['tag'] == '[summon monster]' and '[ai pattern]' in decode(pvf.read(row['path']))[1].lower():
+                    visit(row['path'])
         return images,scripts,missing
     if buff:
         for name in ('camouflage','decamouflage'):
@@ -99,9 +114,10 @@ def incremental(dest, group, prefix, dependencies_of_group, shared, refresh_mani
 
 
 def object_resources(dest, refresh_manifest=False):
-    """双端落石使用 8854 的 ACT 主体、附层和脚本创建的子对象。"""
-    return incremental(dest, 'equipment-object', 'equipment_object', dependencies(dest, object_ids=(8854,)),
-                       (), refresh_manifest)
+    """落石与脚本召唤怪物的攻击动作共用 ACT 递归依赖收集。"""
+    return incremental(dest, 'equipment-object', 'equipment_object',
+                       dependencies(dest, object_ids=(8854,), summon_actions=True),
+                       ('dungeon-monsters', 'dungeon-summons', 'equipment-effect'), refresh_manifest)
 
 
 def special_resources(dest, refresh_manifest=False):
@@ -109,6 +125,18 @@ def special_resources(dest, refresh_manifest=False):
     return incremental(dest, 'passive-special', 'passive_special_v2', dependencies(dest, special=True),
                        ('dungeon-maps', 'dungeon-deaths', 'equipment-effect', 'equipment-warning'),
                        refresh_manifest)
+
+
+def attack_resources(dest, refresh_manifest=False):
+    """5A887F、5A99D5 的预警子对象共用现有雷击图像，只补齐追踪冰波。"""
+    return incremental(dest, 'equipment-attack', 'equipment_attack', dependencies(dest, object_ids=(10000,48080)),
+                       ('equipment-effect',), refresh_manifest)
+
+
+def apc_resources(dest, refresh_manifest=False):
+    """4D1983 引用 D26BC0 的召唤解除动画，按 ANI 的完整路径区分同名图像。"""
+    return incremental(dest, 'equipment-apc', 'equipment_apc', dependencies(dest, apc=True),
+                       ('dungeon-monsters', 'dungeon-summons', 'equipment-effect'), refresh_manifest)
 
 
 def run(refresh_manifest=False):
@@ -124,6 +152,8 @@ def run(refresh_manifest=False):
                 (), refresh_manifest)
     object_resources(dest, refresh_manifest)
     special_resources(dest, refresh_manifest)
+    attack_resources(dest, refresh_manifest)
+    apc_resources(dest, refresh_manifest)
 
 
 if __name__ == '__main__':

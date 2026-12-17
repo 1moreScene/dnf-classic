@@ -14,7 +14,7 @@ use crate::{attack::AttackActiveStatus, numeric::truncate_i32};
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::ActiveStatusPacket;
 use dnf_pvf::active_status::ActiveStatusTable;
-pub use rules::{ActiveStatus, ActiveStatusSource};
+pub use rules::{ActiveStatus, ActiveStatusSource, StatusControl, StatusRequestControl};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
@@ -34,6 +34,32 @@ pub struct StatusInstance {
     shake_requested: i32,
 }
 impl StatusInstance {
+    /// 角色和怪物按相同的源、等级、持续时间及独立伤害时钟创建记录。
+    fn new(
+        kind: ActiveStatus,
+        level: i32,
+        duration: i32,
+        source: ActiveStatusSource,
+        now: i32,
+        parameters: &[i32],
+    ) -> Self {
+        let mut parameters = parameters.to_vec();
+        source.adjust_power(kind, &mut parameters);
+        Self {
+            level,
+            duration,
+            source,
+            started: now,
+            elapsed: 0,
+            next_burn: parameters.get(3).copied().unwrap_or_default(),
+            parameters,
+            hits: 0,
+            accounted: 0,
+            next_bleed: 500,
+            shake: 0,
+            shake_requested: 0,
+        }
+    }
     /// 原 +54 保存初始持续时间，计时器的经过值单独读取。
     pub fn remaining(&self) -> i32 {
         self.duration.saturating_sub(self.elapsed).max(0)
@@ -51,6 +77,10 @@ impl StatusInstance {
 
 #[derive(Default, Debug, Serialize)]
 pub struct CNRDActiveStatus {
+    #[serde(skip)]
+    next_number: i32,
+    #[serde(skip)]
+    pending_number: i32,
     pub instances: Vec<StatusInstance>,
     paused_at: Option<i32>,
     // 528AD0、52988C 的动作等待只停实例计时器，不暂停 ANI。
@@ -126,6 +156,7 @@ impl CNRDActiveStatus {
             if self.waiting_at.is_some() {
                 return;
             }
+            self.next_number = self.next_number.wrapping_add(now.wrapping_sub(start));
             for v in &mut self.instances {
                 v.started = v.started.wrapping_add(now.wrapping_sub(start));
             }
@@ -136,6 +167,10 @@ impl CNRDActiveStatus {
         use ActiveStatus::*;
         if let Some(at) = self.paused_at {
             entry.started = at;
+        }
+        if self.instances.is_empty() {
+            self.next_number = entry.started.wrapping_add(500);
+            self.pending_number = 0;
         }
         match kind {
             Slow | Haste | Curse | Bless | Blind | WeaponBreak | ArmorBreak
@@ -160,9 +195,10 @@ impl CNRDActiveStatus {
 
 /// 对应 1B48 起的对象数组，首次附加才为槽分配记录。
 pub struct ActiveStatuses {
+    pub numbers: Vec<(i32, Vec<(Option<[u16; 2]>, i32)>)>,
     pub table: ActiveStatusTable,
     slots: [CNRDActiveStatus; 18],
-    pub(super) mode: i32,
+    pub(crate) mode: i32,
     pub outgoing: Vec<ActiveStatusPacket>,
     pub attacks: Vec<StatusAttack>,
     visuals: effects::Visuals,
@@ -173,26 +209,31 @@ pub struct ActiveStatuses {
     damage_constants: [f32; 19],
     pub durability_requests: Vec<u8>,
     pub room_seed: u32,
-    wear_rates: [i32; 2],
+    pub(crate) wear: super::equipment::wear::Wear,
 }
 impl ActiveStatuses {
     /// 只读当前归档的参数，计时、渲染和待发通知各自独立。
     pub fn load(pvf: &dnf_pvf::Archive) -> Result<Self> {
         let parameters =
             dnf_pvf::parameter::EtcParameterDocument::parse(&pvf.read("etc/etcparameter.etc")?)?;
-        let wear = parameters
-            .declarations
-            .iter()
-            .rev()
-            .find(|v| v.tag == "[durability decrease rate]")
-            .context("missing durability decrease rate")?;
-        ensure!(wear.values.len() == 3, "invalid durability decrease rate");
-        Ok(Self {
-            wear_rates: [wear.values[0].integer()?, wear.values[1].integer()?],
+        Ok(Self::empty(
+            ActiveStatusTable::load(pvf)?,
+            parameters.damage_formula_constants()?,
+            super::equipment::wear::Wear::load(&parameters)?,
+        ))
+    }
+    /// 同场对象仅复用表值，不能复制施加者已有的计时、通知或动作。
+    pub(crate) fn empty_like(&self) -> Self {
+        Self::empty(self.table.clone(), self.damage_constants, self.wear.without_owner())
+    }
+    /// 为新对象初始化独立槽。
+    fn empty(table: ActiveStatusTable, damage_constants: [f32; 19], wear: super::equipment::wear::Wear) -> Self {
+        Self {
+            wear,
             room_seed: 0,
             mode: 0,
             durability_requests: vec![],
-            table: ActiveStatusTable::load(pvf)?,
+            table,
             slots: Default::default(),
             outgoing: Vec::new(),
             attacks: Vec::new(),
@@ -201,19 +242,57 @@ impl ActiveStatuses {
             outgoing_shakes: vec![],
             shake_right: false,
             feedback: Vec::new(),
-            damage_constants: parameters.damage_formula_constants()?,
-        })
+            numbers: Vec::new(),
+            damage_constants,
+        }
+    }
+    /// 4C4000 的活动槽更新，怪物不持有角色的动作队列或穿戴耐久。
+    pub(crate) fn set_monster(
+        &mut self,
+        kind: ActiveStatus,
+        slot: &AttackActiveStatus,
+        source: ActiveStatusSource,
+        now: i32,
+    ) -> Result<bool> {
+        use ActiveStatus::*;
+        let first = !self.has(kind);
+        if slot.level <= 0 || slot.duration <= 0 {
+            if first {
+                return Ok(false);
+            }
+            let old = std::mem::take(&mut self.slots[kind as usize]);
+            self.visuals.end(kind, now, old.instances.first());
+            return Ok(true);
+        }
+        ensure!(
+            slot.parameters.len() == kind.parameter_count(),
+            "invalid monster status parameters"
+        );
+        if (kind == Stun && self.has(Sleep)) || (kind == Sleep && self.has(Stun)) {
+            return Ok(false);
+        }
+        let entry = StatusInstance::new(kind, slot.level, slot.duration, source, now, &slot.parameters);
+        let changed = self.slots[kind as usize].start(kind, entry);
+        if first && changed {
+            self.visuals.start(kind, now);
+        }
+        Ok(changed)
     }
     /// 原 441A70 以 4 为起点查询 441AB0 的六个选择值。
-    fn uses_human_rate(&self) -> bool {
+    pub(crate) fn uses_human_rate(&self) -> bool {
         matches!(self.mode, 4 | 6 | 7 | 9)
     }
     /// 523F70 和 52447F 在指定模式以施加者为等级差基准，双方的 50 抵消。
-    fn level_delta(&self, level: i32, source: ActiveStatusSource, target: i8) -> i32 {
+    pub(crate) fn level_delta(
+        &self,
+        level: i32,
+        source: ActiveStatusSource,
+        target: impl Into<i32>,
+    ) -> i32 {
         let reference = if self.uses_human_rate() || self.mode == 10 {
             source.level
         } else {
-            i32::from(target)
+            target.into()
         };
         level.saturating_sub(reference)
     }
@@ -366,6 +445,7 @@ impl CharacterRuntime {
         let kind = ActiveStatus::from_id(slot.status)?;
         // 4BFADF 在直接请求和概率成功后共用。远端拿到的是换算后的字段。
         let mut slot = slot.clone();
+        source.adjust_request(kind, &mut slot);
         if slot.level > 0 && slot.duration > 0 {
             kind.adjust(
                 &self.resources.statuses.table,
@@ -472,20 +552,7 @@ impl CharacterRuntime {
             if (kind == Stun && states.has(Sleep)) || (kind == Sleep && states.has(Stun)) {
                 return Ok(false);
             }
-            let entry = StatusInstance {
-                level,
-                duration,
-                source,
-                started: now,
-                elapsed: 0,
-                parameters: parameters.to_vec(),
-                hits: 0,
-                accounted: 0,
-                next_bleed: 500,
-                next_burn: parameters.get(3).copied().unwrap_or_default(),
-                shake: 0,
-                shake_requested: 0,
-            };
+            let entry = StatusInstance::new(kind, level, duration, source, now, parameters);
             let first = !states.has(kind);
             let added = states.slots[kind as usize].start(kind, entry);
             if first && added {

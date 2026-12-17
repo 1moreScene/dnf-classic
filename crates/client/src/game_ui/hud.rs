@@ -14,6 +14,9 @@ use dnf_pvf::ui::{
     parameters::{Button, NumberSet},
 };
 use serde::Serialize;
+use std::collections::VecDeque;
+
+const IMAGE: &str = "interface/mainhud.img";
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct GaugeValue {
@@ -34,6 +37,67 @@ impl GaugeValue {
             .clamp(0.0, f64::from(pixels)) as i32
     }
 }
+/// 原版先转换成完整逻辑长度，裁剪只作用于绘制阶段。
+pub(crate) fn interpolate(last: i32, index: i32, count: i32) -> i32 {
+    GaugeValue {
+        current: index,
+        maximum: count,
+    }
+    .extent(last)
+}
+
+/// A4EF00 同一份区间算法分别维护 HP、MP 和当前命中目标的历史。
+#[derive(Clone, Debug, Default)]
+pub(crate) struct GaugeHistory {
+    pub(crate) current: i32,
+    damage: VecDeque<(i32, i32)>,
+    /// 从当前填充向旧值依次排列的起点、终点和闪光透明度。
+    pub(crate) trails: Vec<(i32, i32, u8)>,
+}
+
+impl GaugeHistory {
+    /// 首次命中怪物时从受击前的长度开始；本机两个球由 A4A765 清零后首次上升。
+    pub(crate) fn new(current: i32) -> Self {
+        Self {
+            current,
+            ..Default::default()
+        }
+    }
+
+    /// A4F0BA..A4F2B1 仅下降时入队。恢复直接覆盖，超时区间合并到最旧端点回退。
+    pub(crate) fn advance(&mut self, next: i32, now: i32, pixels: i32, duration: i32) {
+        if next < self.current {
+            self.damage.push_front((self.current, now));
+        }
+        while self.damage.front().is_some_and(|&(end, _)| end <= next) {
+            self.damage.pop_front();
+        }
+        self.current = next;
+        self.trails.clear();
+        let mut left = next;
+        for &(end, time) in &self.damage {
+            let elapsed = now.wrapping_sub(time);
+            if elapsed >= 500 {
+                break;
+            }
+            self.trails
+                .push((left, end, interpolate(255, 500 - elapsed, 500) as u8));
+            left = end;
+        }
+        if self.damage.len() > self.trails.len()
+            && let Some(&(end, time)) = self.damage.back()
+        {
+            let elapsed = now.wrapping_sub(time) - 500;
+            let right = end - interpolate(pixels, elapsed, duration);
+            if right > left {
+                self.trails.push((left, right, 0));
+            } else {
+                self.damage.truncate(self.trails.len());
+            }
+        }
+    }
+}
+
 impl PlayerStatus<'_> {
     /// 本机球形槽和副本队伍条共用最终上限及各自角色的实时数值。
     pub(crate) fn gauges(&self) -> Result<[GaugeValue; 2]> {
@@ -59,8 +123,114 @@ pub struct CNRDBaseInterface {
     sp_flash_start: Option<u64>,
     #[serde(skip)]
     sp_bright: bool,
+    #[serde(skip)]
+    gauges: [GaugeHistory; 2],
 }
 impl CNRDBaseInterface {
+    /// A53B1B、A53B24 共用会话时钟。只有填充变化才需重建数值与帮助，缓动帧原地改裁剪。
+    pub(crate) fn update_gauges(
+        &mut self,
+        now: i32,
+        values: [GaugeValue; 2],
+        mut scene: Option<&mut Scene>,
+    ) -> Result<bool> {
+        let mut changed = false;
+        for (index, (history, value)) in self.gauges.iter_mut().zip(values).enumerate() {
+            let height = value.extent(56);
+            if height == history.current && history.trails.is_empty() {
+                continue;
+            }
+            changed |= height != history.current;
+            history.advance(height, now, 65, 1000);
+            if !changed && let Some(scene) = scene.as_deref_mut() {
+                Self::paint_trails(scene, index, history)?;
+            }
+        }
+        Ok(changed)
+    }
+
+    /// A41B13 的裁剪下沿在 463，原点为 407。回退合并后的多余层隐藏至下次建场。
+    fn paint_trails(scene: &mut Scene, index: usize, history: &GaugeHistory) -> Result<()> {
+        for i in 0..scene.gauge_trails[index].len() {
+            let [base, flash] = scene.gauge_trails[index][i];
+            if let Some(&(from, to, alpha)) = history.trails.get(i) {
+                let clip = Some([0, 56 - to, 56, to - from]);
+                scene.set_image_clip(base, clip)?;
+                scene.set_image_clip(flash, clip)?;
+                scene.set_alpha(flash, alpha)?;
+            } else {
+                scene.set_alpha(base, 0)?;
+                scene.set_alpha(flash, 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A417D0 同一裁剪坐标绘制实际值与损失区间，帮助始终读取实时资源。
+    fn build_gauges(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        [hp, mp]: [GaugeValue; 2],
+        poisoned: bool,
+    ) -> Result<()> {
+        // A41B46 只在本机角色中毒时切换血球，裁剪和帮助仍使用原 HP。
+        let hp_frame = if poisoned { 20 } else { 1 };
+        for (index, (name, frame, x, value)) in [("hp", hp_frame, 12, hp), ("mp", 2, 572, mp)]
+            .into_iter()
+            .enumerate()
+        {
+            let extent = value.extent(56);
+            let id = layout::image(
+                scene,
+                assets,
+                &format!("hud:{name}"),
+                IMAGE,
+                frame,
+                [x, 407],
+            )?;
+            scene.set_image_clip(id, Some([0, 56 - extent, 56, extent]))?;
+            // A41BAA..A41C37 损失段沿用球体当前帧（包括中毒），再叠 MainHUD 第 36 帧。
+            let history = &self.gauges[index];
+            for i in 0..history.trails.len() {
+                let base = layout::image(
+                    scene,
+                    assets,
+                    &format!("hud:{name}:loss:{i}"),
+                    IMAGE,
+                    frame,
+                    [x, 407],
+                )?;
+                scene.states[base.index()].image_rgb = [150; 3];
+                let flash = layout::image(
+                    scene,
+                    assets,
+                    &format!("hud:{name}:flash:{i}"),
+                    IMAGE,
+                    36,
+                    [x, 407],
+                )?;
+                scene.gauge_trails[index].push([base, flash]);
+            }
+            Self::paint_trails(scene, index, history)?;
+            let (anchor, template) = if name == "hp" {
+                (HelpAnchor::AboveLeft([-12, -5]), "HP:%d/%d")
+            } else {
+                (HelpAnchor::AboveRight([68, -5]), "MP:%d/%d")
+            };
+            scene.register_help_at(
+                id,
+                [0, 0, 69, 69],
+                anchor,
+                format_numbers(
+                    template,
+                    &[f64::from(value.current), f64::from(value.maximum)],
+                )?,
+            )?;
+        }
+        Ok(())
+    }
+
     /// 42C98F → 40FD00 只在通知 37 的余额增加时重新启动一秒计时。
     pub(crate) fn gained_sp(&mut self, now: u64) {
         self.sp_flash_start = Some(now);
@@ -116,7 +286,6 @@ impl CNRDBaseInterface {
         data: &PlayerData,
         status: Option<&PlayerStatus>,
     ) -> Result<()> {
-        const IMAGE: &str = "interface/mainhud.img";
         let background = layout::image(scene, assets, "hud:background", IMAGE, 0, [0, 392])?;
         if let Some(value) = Self::experience(assets, data) {
             let id = layout::image(scene, assets, "hud:experience", IMAGE, 4, [72, 474])?;
@@ -132,6 +301,33 @@ impl CNRDBaseInterface {
                 [0, -5, 498, 14],
                 HelpAnchor::AbovePointer([0, -20]),
                 format_numbers(&text, &[])?,
+            )?;
+        }
+        if let Some(fatigue) = &data.fatigue
+            && fatigue.maximum > 0
+        {
+            // A47E3C、A489A0：普通帧与低疲劳帧共用 81 像素，剩余 15 点也用低值帧。
+            let remaining = fatigue.maximum.saturating_sub(fatigue.used);
+            let value = GaugeValue {
+                current: i32::from(remaining),
+                maximum: i32::from(fatigue.maximum),
+            };
+            let frame = if remaining <= 15 && fatigue.used != 0 {
+                25
+            } else {
+                3
+            };
+            let id = layout::image(scene, assets, "hud:fatigue", IMAGE, frame, [280, 441])?;
+            scene.set_image_clip(id, Some([0, 0, value.extent(81), 2]))?;
+            // A55691..A55853：命中整个槽位，空条仍显示，提示底边固定在 (320,409)。
+            scene.register_help_text(
+                id,
+                [0, -4, 82, 7],
+                [40, -32],
+                format_numbers(
+                    assets.strings.getStr(193)?,
+                    &[f64::from(remaining), f64::from(fatigue.maximum)],
+                )?,
             )?;
         }
         if let Some(sp) = data
@@ -172,35 +368,7 @@ impl CNRDBaseInterface {
         }
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
         if let Some(status) = status {
-            let [hp, mp] = status.gauges()?;
-            // A41B46 只在本机角色中毒时切换血球，裁剪和帮助仍使用原 HP。
-            let hp_frame = if status.poisoned { 20 } else { 1 };
-            for (name, frame, x, value) in [("hp", hp_frame, 12, hp), ("mp", 2, 572, mp)] {
-                let extent = value.extent(56);
-                let id = layout::image(
-                    scene,
-                    assets,
-                    &format!("hud:{name}"),
-                    IMAGE,
-                    frame,
-                    [x, 407],
-                )?;
-                scene.set_image_clip(id, Some([0, 56 - extent, 56, extent]))?;
-                let (anchor, template) = if name == "hp" {
-                    (HelpAnchor::AboveLeft([-12, -5]), "HP:%d/%d")
-                } else {
-                    (HelpAnchor::AboveRight([68, -5]), "MP:%d/%d")
-                };
-                scene.register_help_at(
-                    id,
-                    [0, 0, 69, 69],
-                    anchor,
-                    format_numbers(
-                        template,
-                        &[f64::from(value.current), f64::from(value.maximum)],
-                    )?,
-                )?;
-            }
+            self.build_gauges(scene, assets, status.gauges()?, status.poisoned)?;
         }
         if data.skill_info.is_some() {
             scene.build_skill_slots(assets, self.extended_skill_slots)?;
@@ -231,9 +399,9 @@ impl CNRDBaseInterface {
             }
         }
         // 快捷物品仍使用空间零的三至八号槽位，不把穿戴或整个背包数组当作快捷栏。
-        for slot in 0..6 {
-            let position = [84 + i32::from(slot) * 30, 441];
-            let item = data.inventory.item(0, slot + 3);
+        for (slot, number) in dnf_protocol::inventory::QUICK_ITEM_SLOTS.enumerate() {
+            let position = [84 + slot as i32 * 30, 441];
+            let item = data.inventory.item(0, number);
             if let Some(item) = item {
                 super::item_inventory::item_icon(
                     scene,
@@ -243,7 +411,14 @@ impl CNRDBaseInterface {
                     position,
                 )?;
             }
-            scene.item_slot(background, position, 0, 0, slot + 3, item);
+            scene.item_slot(background, position, 0, 0, number, item);
+            // A54067 最后叠加键帽，物品命中、拾起隐藏和冷却遮罩仍归原图标。
+            scene.shortcut_key(
+                assets,
+                &format!("hud:item-key:{slot}"),
+                super::inventory_move::ITEM_ACTIONS.start + slot,
+                position,
+            )?;
         }
         scene.item_route(background, 0, None, assets.equipped_catalog()?);
         if let Some(level) = status
@@ -269,6 +444,76 @@ impl CNRDBaseInterface {
                     rgba: [255; 4],
                 },
             )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dnf_pvf::ui::Document;
+    use serde_json::{Value, json};
+    use std::path::Path;
+
+    /// 使用真实 MainHUD 和公共渲染器，比较原 EXE 的坐标、帧、裁剪与 ARGB。
+    #[test]
+    fn native_gauge_frames() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        assets.mount("game-ui-resources.json")?;
+        let mut font = Font::new(assets.font()?)?;
+        let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+        let mut hud = CNRDBaseInterface::default();
+        let mut scene = None;
+        let mut last_poison = false;
+        let frames: Vec<((i32, i32, i32, bool), Value)> = serde_json::from_str(include_str!(
+            "../../../../docs/resources/evidence/hud-gauges.json"
+        ))?;
+        for ((now, hp, mp, poisoned), expected) in frames {
+            let values = [hp, mp].map(|current| GaugeValue {
+                current,
+                maximum: 100,
+            });
+            let changed = hud.update_gauges(now, values, scene.as_mut())?;
+            if changed || poisoned != last_poison || scene.is_none() {
+                let mut next = Scene::from_document(
+                    "hud",
+                    Document {
+                        encoding: "utf-8-bom",
+                        controls: vec![],
+                    },
+                    &mut assets,
+                )?;
+                hud.build_gauges(&mut next, &mut assets, values, poisoned)?;
+                scene = Some(next);
+                last_poison = poisoned;
+            }
+            let scene = scene.as_mut().unwrap();
+            scene.render(&mut assets, &mut font, &mut canvas)?;
+            let mut calls = Vec::new();
+            for (i, state) in scene.states.iter().enumerate() {
+                let Parameters::Image(image) = &scene.specs[i] else {
+                    continue;
+                };
+                if state.alpha == 0 {
+                    continue;
+                }
+                let [x, y] = state.position;
+                let [left, top, width, height] = scene.visual_clips[&i];
+                assert_eq!([left, width], [0, 56]);
+                let [r, g, b] = state.image_rgb;
+                let color = u32::from_be_bytes([state.alpha, r, g, b]);
+                calls.push(json!([
+                    x,
+                    y,
+                    image.sprite.frame,
+                    y + top,
+                    y + top + height,
+                    format!("{color:08x}")
+                ]));
+            }
+            assert_eq!(json!(calls), expected, "time={now}");
         }
         Ok(())
     }

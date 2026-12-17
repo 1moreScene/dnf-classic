@@ -9,7 +9,7 @@ const INTERVAL: i32 = 2000;
 pub(super) struct Master {
     actor: Option<u16>,
     next: i32,
-    pub(super) target: Option<u16>,
+    pub(super) target: Option<crate::action::Key>,
     pub(super) attacker: Option<u16>,
     pub(super) changed: bool,
 }
@@ -45,6 +45,7 @@ impl Monster {
             return;
         }
         self.control.actor = master;
+        self.publish_condition = self.condition.is_some();
         self.sync.reset();
         self.sync.resuming = self.last.is_some();
         self.state_changed = true;
@@ -80,8 +81,9 @@ impl Candidate {
     /// 50FE10…50FE50 两个关联可以同时命中。51C4D0 查询失败时使用原分支的 640。
     fn cost(self, position: [i32; 3], master: &Master) -> i32 {
         let distance = self.position.map_or(640, |p| distance(position, p));
-        let associated = i32::from(master.target == Some(self.actor))
-            + i32::from(master.attacker == Some(self.actor));
+        let associated = i32::from(
+            matches!(master.target, Some(crate::action::Key::Character([_, id])) if id == self.actor),
+        ) + i32::from(master.attacker == Some(self.actor));
         distance
             .wrapping_sub(50 * associated)
             .wrapping_add(100 * self.count)
@@ -97,25 +99,56 @@ fn choose(position: [i32; 3], master: &Master, candidates: &[Candidate]) -> Opti
 }
 
 impl Battle {
+    /// 异常状态由目标的当前控制席位发布；已退出、已回收和本地控制的目标不接受回放。
+    pub fn remote_apc(&mut self, sender: u16, id: [u16; 2]) -> Option<&mut super::Apc> {
+        if sender == self.roster.local || !self.roster.members.contains(&Some(sender)) {
+            return None;
+        }
+        self.apcs.iter_mut().find(|a| {
+            a.identity() == id
+                && a.master == Some(sender)
+                && !a.acknowledged
+                && !a.player.runtime.controlling
+        })
+    }
+    /// 494899、4953C1 在进房时按已占用席位增加视野。控制权转移和中途离队不重算。
+    fn install_map_monsters(&mut self, now: i32) {
+        for a in &mut self.apcs {a.control(self.roster.host,self.roster.local);}
+        let extra = self
+            .roster
+            .members
+            .iter()
+            .flatten()
+            .count()
+            .saturating_sub(1) as i32;
+        for m in &mut self.monsters {
+            if m.is_map_monster() {
+                m.sight = m.data.sight.map(|sight| sight.wrapping_add(50 * extra));
+            }
+            m.set_master(Some(self.roster.host), now);
+        }
+    }
+
     /// 495634 生成时统一从 HOST_INFO 解析角色，随后每只怪物独立更换归属。
     pub fn install_control(&mut self, local: u16, party: Option<Party>, now: i32) {
         self.roster = Roster::new(local, party);
-        for m in &mut self.monsters {
-            m.set_master(Some(self.roster.host), now);
-        }
+        self.install_map_monsters(now);
     }
 
     /// 切换地图只携带有效成员和房主，不能把旧图的对象归属带到新 UID。
     pub fn enter_from(&mut self, previous: &Battle, now: i32) {
         self.roster = previous.roster;
-        for m in &mut self.monsters {
-            m.set_master(Some(self.roster.host), now);
-        }
+        self.install_map_monsters(now);
     }
 
     /// 需要角色本人槽表的频道命令始终携带本机角色编号。
     pub fn local_actor(&self) -> u16 {
         self.roster.local
+    }
+
+    /// 4A998C 没有父对象的机关由当前房主控制。
+    pub fn host_actor(&self) -> u16 {
+        self.roster.host
     }
 
     /// 房主负责选择控制者，与单只怪物是否由本机控制无关。
@@ -127,12 +160,18 @@ impl Battle {
     pub fn retain_control(&mut self, party: Option<Party>) -> bool {
         let previous = self.roster.host;
         self.roster = Roster::new(self.roster.local, party);
+        for a in &mut self.apcs {
+            if !self.roster.members.contains(&a.master){a.control(self.roster.host,self.roster.local);}
+        }
         for m in &mut self.monsters {
             let present = |id: &u16| self.roster.members.contains(&Some(*id));
-            m.control.target = m.control.target.filter(present);
+            m.control.target = m.control.target.filter(|target| match target {
+                crate::action::Key::Character([_, id]) => present(id),
+                _ => true,
+            });
             m.control.attacker = m.control.attacker.filter(present);
             if m.master().is_some_and(|a| !present(&a)) {
-                m.set_master(None, m.last.unwrap_or(m.animation.frame_start_ms));
+                m.set_master(None, m.last.unwrap_or(m.created));
                 m.control.changed = false;
             }
         }
@@ -148,6 +187,11 @@ impl Battle {
         {
             return false;
         }
+        if let Some(a)=self.apcs.iter_mut().find(|a|a.identity()==object && !a.acknowledged){
+            if a.master==Some(actor){return false;}
+            a.control(actor,self.roster.local);
+            return true;
+        }
         let Some(m) = self
             .monsters
             .iter_mut()
@@ -159,7 +203,9 @@ impl Battle {
         if m.master() == Some(actor) {
             return false;
         }
-        m.set_master(Some(actor), m.last.unwrap_or(m.animation.frame_start_ms));
+        // 已收到房主的 06，前一控制周期排队的 0D 不能在再次接管时发送。
+        m.sync.outgoing_mp = None;
+        m.set_master(Some(actor), m.last.unwrap_or(m.created));
         true
     }
 
@@ -233,6 +279,10 @@ impl Battle {
                     if let Some(change) = m.sync.outgoing_hp.take() {
                         out.push(change.message());
                     }
+                    // 只提交 4CC05C 已经触发的通知。06 正文没有 MP 或效果计时字段。
+                    if let Some(change) = m.sync.outgoing_mp.take() {
+                        out.push(change.message());
+                    }
                     out.push(
                         ObjectMessage::SetMaster {
                             object: m.identity(),
@@ -277,7 +327,9 @@ mod tests {
                 })
                 .collect();
             let control = Master {
-                target: case.target,
+                target: case
+                    .target
+                    .map(|id| crate::action::Key::Character([0x111, id])),
                 attacker: case.attacker,
                 ..Default::default()
             };

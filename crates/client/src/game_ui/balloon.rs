@@ -41,16 +41,34 @@ impl MessageBalloon {
         actor: u16,
         [cx, top]: [i32; 2],
     ) -> Result<()> {
+        Self::draw_text(
+            scene,
+            assets,
+            font,
+            &format!("balloon:{actor}"),
+            &self.text,
+            [cx, top],
+        )
+    }
+
+    /// 539A70 对象和角色共用文字排版与底图。标识带上创建者，防止同号跨席位冲突。
+    pub(crate) fn draw_text(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        prefix: &str,
+        text: &str,
+        [cx, top]: [i32; 2],
+    ) -> Result<()> {
         const WIDTH: i32 = 120;
-        if self.text.is_empty()
-            || !self
-                .text
+        if text.is_empty()
+            || !text
                 .chars()
                 .all(|c| matches!(c, '\r' | '\n') || font.accepts_input(c))
         {
             return Ok(());
         }
-        let lines = layout::lines(font, &self.text, WIDTH)?;
+        let lines = layout::lines(font, text, WIDTH)?;
         let rows = lines.len() as i32;
         let width = if rows == 1 {
             font.width(&lines[0])?
@@ -62,7 +80,6 @@ impl MessageBalloon {
         let tail = ((columns - 1) / 2).min(2);
         let x = cx - 14 - 10 - 12 * tail;
         let y = top - 3 - 15 - 13 * rows;
-        let prefix = format!("balloon:{actor}");
         // 539720 普通皮肤取预载第 16 项 Popup.img 的 63..72，尾尖占下边框的一格。
         for row in 0..=rows + 1 {
             let dy = if row == 0 { 0 } else { 5 + (row - 1) * 13 };

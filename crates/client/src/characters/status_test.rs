@@ -23,7 +23,11 @@ pub(super) fn apply(flow: &mut CharacterFlow, command: &serde_json::Value) -> Re
         flow.dungeon.as_ref().is_some_and(|d| d.ready()),
         "room not ready"
     );
-    let actor = &mut flow.active.as_mut().context("test actor")?.player.runtime;
+    let actor = if command["apc"] == true {
+        &mut flow.dungeon.as_mut().context("test room")?.fixture_controlled_apc()?.runtime
+    } else {
+        &mut flow.active.as_mut().context("test actor")?.player.runtime
+    };
     let kind = ActiveStatus::from_id(command["id"].as_i64().context("status id")?.try_into()?)?;
     if command["remove"] == true {
         actor.remove_active_status(kind, true)?;
@@ -48,6 +52,9 @@ pub(super) fn apply(flow: &mut CharacterFlow, command: &serde_json::Value) -> Re
         slot.parameters[0] = 1;
     }
     let source = ActiveStatusSource::character(actor)?;
-    actor.request_active_status(&slot, source)?;
+    let changed = actor.request_active_status(&slot, source)?;
+    if command["apc"] == true {
+        ensure!(changed,"APC status rejected at level {}",slot.level);
+    }
     Ok(())
 }

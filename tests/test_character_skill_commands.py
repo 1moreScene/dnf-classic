@@ -70,11 +70,9 @@ class SkillCommandTests(unittest.TestCase):
         """来源脚本装载烟测独立列出；该项不声称运行原完整文件词法读取器。"""
         archive=Archive.open(ROOT/'dnf-client/Script.pvf');cases=[];paths=[]
         keys=dict(UP=0,DOWN=1,LEFT=2,RIGHT=3,SKILL=4,ATTACK=5,JUMP=6,CREATURE=7,BUFF=8)
-        excluded={'skill/fighter/dashpunch.skl','skill/mage/summonspiritwaterhigher.skl','sample/skillsample.skl'}
         for path in sorted(archive.by_path):
-            if not path.endswith('.skl') or path in excluded:continue
-            raw=archive.read(path);text=raw.decode('cp949')
-            if '[level info]' in text.lower() and '[/level info]' not in text.lower():continue
+            if not path.endswith('.skl'):continue
+            raw=archive.read(path)
             cases.append(dict(kind='document',raw=list(raw),mode=0,key_indexes=keys));paths.append(path)
         actual=run(cases);self.assertEqual(len(actual),len(paths))
         result=actual[paths.index('skill/swordman/upperslash.skl')]

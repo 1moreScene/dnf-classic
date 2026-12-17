@@ -1,6 +1,6 @@
 # 普通装备穿戴条件与说明
 
-适用范围为城镇中背包空间 0 和角色空间 3 的部位 9～18。依据本机 Citris-60，地址为 `raw-exe/DNF.exe` 映像的虚拟地址，基址 `400000`。可复核[指令、虚表、词条和逐件注册记录](evidence/equipment-wear-exe.json)与[反汇编](evidence/equipment-wear-exe.txt)。
+适用范围为城镇和已就绪副本中背包空间 0（快捷槽 3～8、装备页 9～40）和角色空间 3 的部位 9～18。依据本机 Citris-60，地址为 `raw-exe/DNF.exe` 映像的虚拟地址，基址 `400000`。可复核[指令、虚表、词条和逐件注册记录](evidence/equipment-wear-exe.json)与[反汇编](evidence/equipment-wear-exe.txt)。快捷键分派、EQU `[cool time]` 与疾影手的调用链见[物品拖动与穿戴冷却](../resources/item-drag.md#副本普通装备与穿戴冷却)。
 
 | 文件 | SHA-256 |
 | --- | --- |
@@ -40,7 +40,7 @@
 
 ## 联机与验证边界
 
-`488D48` 发送命令 19。项目在城镇交换事务内对本角色和当前技能编号查询 `character_skills`。现有 `4F0E10` 先还原学习等级，`4E2F70` 跳过未学技能，已学调整逐条保底一级。因此当前城镇常驻来源下，学习等级是否非零与本机资格判断一致。失败沿用移动失败回执，换位与解封均不提交。成功仍返回命令 19、通知 14 及 USERINFO 0、1。没有新增协议字段。
+`488D48` 发送命令 19。城镇与副本复用交换事务，服务端对本角色和当前技能编号查询 `character_skills`。现有 `4F0E10` 先还原学习等级，`4E2F70` 跳过未学技能，已学调整逐条保底一级。因此当前城镇常驻来源下，学习等级是否非零与本机资格判断一致。失败沿用移动失败回执，换位与解封均不提交。成功仍返回命令 19、通知 14 及 USERINFO 0、1。没有新增协议字段。
 
 本机 `Citris60-Server/src/Citris60.Server` 仅用于核对现有包和交换入口。`Handlers/Items/InventoryHandlers.cs` 的 `ReadEquipmentMove`、`EquipmentRules` 和 `SwapEquipment` 见 1371～1528 行，SHA-256 为 `9bb33fd28ec50c51d15a8d9437e846502c2bf74e9c938898ea92aa023eee99e8`。`Rules/Items/ItemAndEconomyPackets.cs` 第 65 行和 `Rules/World/WorldAndPvpPackets.cs` 第 550 行写入 `U8(item.EnhanceType)`，SHA-256 分别为 `c3e1416601917a4fc6eb83b75344ad0e581097666b6007e028a2f84c461d75b5` 和 `5bc16b1be506533df6fd1cdde6076b81bb5c2b205ca15a73d4e4b5a5b806a944`。没有官方服务端可核实，事务复查属于本项目实现。
 
@@ -55,4 +55,4 @@ python -X utf8 -m unittest -v test_equipment_wear test_equipment_parser test_equ
 
 [原指令夹具](../../tests/reference_equipment_wear_exe.py)隔离执行缺省初始化、显式读取后的写入、实例复制、角色资格、说明颜色和解封前分支。词法输入、类型转换、未实例化的 SKL 查询及消息窗出口由夹具提供。[自动化测试](../../tests/test_equipment_wear.py)对照 315 × 5 组注册装备输入和 256 × 2 × 2 组选项、技能、封装组合，另查异常声明、说明、旧记录卸下、离屏操作及回环事务。增幅数值另运行[原 45FDF0](../../tests/reference_equipment_stats_exe.py)。未动态运行完整原客户端。
 
-特殊账户的等级修正、`[control index]`、其他模式、宠物、转职自动学习、职业精通和净化或清除操作尚未接入这条链。若后续来源能独立改变技能的零级状态，服务端的非零判断需要同步扩展。
+特殊账户的等级修正、`[control index]`、其他模式、宠物、转职自动学习和净化或清除操作尚未接入这条链。[职业精通](mastery.md)在穿戴成功和技能等级重算后计算。若后续来源能独立改变技能的零级状态，服务端的非零判断需要同步扩展。

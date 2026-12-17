@@ -3,9 +3,17 @@ mod upgrade;
 pub use upgrade::{AmplifyItem, Upgrade};
 mod creature;
 mod effects;
+mod enchant;
+pub use enchant::*;
 pub use creature::CreatureSkillInfo;
 pub use effects::*;
 mod info;
+mod material;
+pub use material::MaterialItem;
+mod consumable;
+pub use consumable::*;
+mod recovery;
+pub use recovery::*;
 mod parameters;
 mod rules;
 mod sets;
@@ -134,6 +142,11 @@ pub struct ExpandAnimation {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Ability {
+    /// 8D7633、8D7669 为攻击副本的有符号整数增量，不能计入角色面板。
+    pub push_aside: i32,
+    pub lift_up: i32,
+    pub status_controls: Vec<ActiveStatusControl>,
+    pub y_move_dash_speed: Option<f32>,
     /// 8D622A 写入 +200；这里只声明元素，实际追加受装备部位和 ATK 武器应用门控制。
     pub elemental_property: Option<i32>,
     pub equipment_physical_attack: Option<[i32; 2]>,
@@ -353,6 +366,10 @@ impl Ability {
     /// 单件和套装共用属性读取器，两个作用域分别检查重复。
     fn read(&mut self, r: &mut Reader, t: &str) -> Result<()> {
         match t {
+            "[push aside]" => self.push_aside = r.integer()?,
+            "[lift up]" => self.lift_up = r.integer()?,
+            "[y move dash speed]" => self.y_move_dash_speed = Some(r.float()?),
+            "[active status control info]" => self.status_controls.push(ActiveStatusControl::read(r)?),
             "[elemental property]" => {
                 self.elemental_property = Some(crate::attack::elemental_property(&r.string()?));
             }
@@ -754,11 +771,17 @@ impl Equipment {
             .as_ref()
             .is_some_and(|a| a.integers.get("[clear avatar]") == Some(&1))
     }
+    /// 4C74F4 只查职业标志，绘制不满足条件的物品时无需构造错误。
+    pub fn allows_job(&self, job: u8) -> bool {
+        JOBS.get(job as usize)
+            .is_some_and(|name| self.jobs.iter().any(|s| s == "[all]" || s == name))
+    }
+
     /// 按声明职业校验穿戴者，背包持有不要求可穿戴。
     pub fn check_job(&self, job: u8) -> Result<()> {
         let name = JOBS.get(job as usize).context("unknown job")?;
         ensure!(
-            self.jobs.iter().any(|s| s == "[all]" || s == name),
+            self.allows_job(job),
             "{} cannot be equipped by {name}",
             self.path
         );

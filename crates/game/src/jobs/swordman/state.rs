@@ -4,8 +4,14 @@ use crate::character::state::{JobState, numeric_substate};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum SwordmanState {
+    Guard = 19,
     HardAttack = 20,
+    TripleSlash = 22,
+    DashAttackMultiHit = 29,
+    UpperSlashAfter = 30,
     MomentarySlash = 23,
+    AshenFork = 25,
+    RapidMoveSlash = 39,
     NormalAttackSkill = 28,
     StandAloneWave = 34,
     ChargeCrash = 37,
@@ -16,8 +22,14 @@ impl JobState for SwordmanState {
     /// 原 792D20 状态入口与 782170 技能允许分派的对应关系，仅在职业边界解码。
     fn from_native(value: i32) -> Option<Self> {
         [
+            Self::Guard,
             Self::HardAttack,
+            Self::TripleSlash,
+            Self::DashAttackMultiHit,
+            Self::UpperSlashAfter,
             Self::MomentarySlash,
+            Self::AshenFork,
+            Self::RapidMoveSlash,
             Self::NormalAttackSkill,
             Self::StandAloneWave,
             Self::ChargeCrash,

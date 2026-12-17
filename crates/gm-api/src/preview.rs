@@ -41,6 +41,9 @@ impl Catalog {
         GameUi::mount(&mut assets)?;
         let font = Font::new(assets.font()?)?;
         let catalog = assets.equipment()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs();
         let mut rows = Vec::new();
         for &id in catalog.0.keys().chain(catalog.1.stackables.keys()) {
             let fields = catalog.item_info(&assets.pvf, id)?;
@@ -68,7 +71,14 @@ impl Catalog {
                 selections: equ
                     .and_then(|e| e.avatar.as_ref())
                     .map_or(0, |a| a.select_ability.len()),
-                grantable: dnf_game::inventory::destination(&catalog, &assets.pvf, id).is_ok(),
+                grantable: dnf_game::inventory::destination(&catalog, &assets.pvf, id).is_ok()
+                    && catalog
+                        .1
+                        .stackables
+                        .get(&id)
+                        .filter(|s| s.material.is_some())
+                        .and_then(|s| s.expiration_date)
+                        .is_none_or(|end| end <= 0 || end as u64 > now),
             });
         }
         rows.sort_by_key(|r| r.id);

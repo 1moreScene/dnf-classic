@@ -49,6 +49,9 @@ pub struct CharacterSounds {
     pub jump_attack: &'static str,
     pub dash_attack: &'static str,
     pub damage: &'static str,
+    /// +2C80 与 +2C9C 分别由 +688 和 +68C 使用。
+    pub no_mana: &'static str,
+    pub cool_time: &'static str,
 }
 
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
@@ -56,7 +59,10 @@ pub struct CharacterResources {
     pub statuses: super::active_status::ActiveStatuses,
     pub(super) end_of_casting: Option<crate::passive_object::EffectClip>,
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
+    pub(crate) equipment_damage: super::equipment_effects::damage::HitConditions,
+    pub(crate) weapon_mastery: super::mastery::WeaponMastery,
     pub equipment_attacks: Vec<super::equipment_attack::EquipmentAttackAbility>,
+    pub enchantments: Vec<super::equipment_attack::CNEnchantWeapon>,
     pub death_sound: String,
     pub sounds: CharacterSounds,
     // 4E3E70 的初始武器从 CHR [weapon wav] 按顺序取值。
@@ -64,6 +70,8 @@ pub struct CharacterResources {
     frame_sounds: Vec<(i32, String)>,
     pub motions: CharacterMotionPlayer,
     body_handles: Vec<BodyMotion>,
+    /// 职业 +698、+69C 对应的本次普通攻击或空中攻击替换。只在公共状态入口内有效。
+    pub(crate) attack_motion: Option<(ActionMotion, usize, Option<u32>)>,
     attack_handles: Vec<AttackInfo>,
     attack_selections: BTreeMap<AttackSelection, u32>,
     pub attributes: RuntimeAttributes,
@@ -72,6 +80,8 @@ pub struct CharacterResources {
     pub input_directions: [MovementDirection; 2],
     pub now_ms: i32,
     pub state_started_ms: i32,
+    /// 4EE24A 的持续按键查询保留两排物理键状态，独立于一次按下沿。
+    pub(crate) shortcut_down: [bool;12],
     pub animation_percent: f32,
     pub surface: MovementSurface,
     pub scene_present: bool,
@@ -89,6 +99,10 @@ impl CharacterResources {
         }
         for ability in &self.equipment_attacks {
             ability.install(&mut self.motions.attack);
+        }
+        self.weapon_mastery.install(&mut self.motions.attack);
+        for enchantment in &self.enchantments {
+            enchantment.install(&mut self.motions.attack, self.now_ms);
         }
     }
     /// 4ED0EA…4ED20E 仅在 Waiting 和 Rest 之间切换，不重复重置动作，也不覆盖职业主体。
@@ -132,13 +146,17 @@ impl CharacterResources {
             statuses: super::active_status::ActiveStatuses::load(archive)?,
             end_of_casting: None,
             character_hit_info: None,
+            weapon_mastery: Default::default(),
             equipment_attacks: Vec::new(),
+            equipment_damage: Default::default(),
+            enchantments: Vec::new(),
             death_sound: String::new(),
             sounds: CharacterSounds::default(),
             weapon_wav: Vec::new(),
             frame_sounds: Vec::new(),
             motions,
             body_handles,
+            attack_motion: None,
             attack_handles: Vec::new(),
             attack_selections: BTreeMap::new(),
             attributes,
@@ -147,6 +165,7 @@ impl CharacterResources {
             input_directions: [MovementDirection::Stopped; 2],
             now_ms,
             state_started_ms: now_ms,
+            shortcut_down: [false;12],
             animation_percent: 100.0,
             surface: MovementSurface {
                 terrain_kind: 0,
@@ -167,6 +186,21 @@ impl CharacterResources {
         }
         Ok(result)
     }
+    /// 4498C0 的警告音不带角色坐标。
+    pub fn alert(&mut self) {
+        self.outputs.push(ActionOutput::GlobalSound("ALERT_1".into()));
+    }
+
+    /// +68C 经 +118 播放对象语音。技能和穿戴冷却共用。
+    pub fn cool_time_failure(&mut self) {
+        self.play(self.sounds.cool_time);
+    }
+
+    /// +688 使用无坐标的 4498C0，缺材料和 MP 不足共用。
+    pub fn resource_failure(&mut self) {
+        self.outputs.push(ActionOutput::GlobalSound(self.sounds.no_mana.into()));
+    }
+
     /// 对象播放入口 4A5F60 过滤空标签。保留各次调用顺序和相同名称的独立请求。
     pub fn play(&mut self, tag: &str) {
         if !tag.is_empty() {
@@ -272,6 +306,16 @@ impl ActionEntryEnvironment for CharacterResources {
     }
     /// 主体句柄来自实际 CHR 的动作和下标。
     fn body_motion(&mut self, motion: ActionMotion, index: i32) -> Option<u32> {
+        if let Some((action, extra, _)) = self.attack_motion
+            && action == motion
+        {
+            let body = self.motions.body_motion(ActionMotion::Extra, extra)?;
+            return self.motion_handle(ActionMotion::Extra, extra).or_else(|| {
+                let id = u32::try_from(self.body_handles.len()).ok()?;
+                self.body_handles.push(body);
+                Some(id)
+            });
+        }
         usize::try_from(index)
             .ok()
             .and_then(|index| self.motion_handle(motion, index))
@@ -313,6 +357,11 @@ impl ActionEntryEnvironment for CharacterResources {
     }
     /// 三张攻击表分别按所属类型查找，编号不会与主体句柄混用。
     fn attack_info(&mut self, motion: ActionMotion, index: i32) -> Option<u32> {
+        if let Some((action, _, Some(attack))) = self.attack_motion
+            && action == motion
+        {
+            return Some(attack);
+        }
         let selection = match motion {
             ActionMotion::NormalAttack => AttackSelection::Normal(usize::try_from(index).ok()?),
             ActionMotion::JumpAttack => AttackSelection::Jump,

@@ -120,7 +120,7 @@ numeric_substate!(JumpPhase,Preparing,{Preparing=0,Airborne=1,Landing=2});
 numeric_substate!(JumpMode,Normal,{Normal=0,Alternate=1});
 numeric_substate!(DamagePhase,Impact,{Impact=0,Motion=1,Recovery=2});
 numeric_substate!(CastingPhase,Preparing,{Preparing=0,Casting=1,Recovery=2});
-numeric_substate!(CastingStyle, Normal, { Normal = 0 });
+numeric_substate!(CastingStyle, Normal, { Normal = 0, Throw = 1, Set = 2 });
 numeric_substate!(PauseKind,None,{None=0,Partial=1,Full=2});
 numeric_substate!(GravityMode,Explicit,{Explicit=0,Fixed=1,WeightAdjusted=2});
 impl JumpMode {

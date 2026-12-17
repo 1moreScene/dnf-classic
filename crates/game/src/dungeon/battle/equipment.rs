@@ -1,0 +1,357 @@
+//! 46C270 的目标集合及怪物状态。目标控制者负责原 0E 和 HP，其他端只回放。
+use super::*;
+use crate::attack::AttackActiveStatus;
+use crate::character::{
+    active_status::{ActiveStatus, ActiveStatusSource, ActiveStatuses},
+    attributes::AttributeValue,
+};
+use dnf_protocol::peer::ActiveStatusPacket;
+use dnf_pvf::equipment::ChangeStatus;
+use crate::character::equipment_effects::{AuraActor, EquipmentEffects};
+
+/// 578F40 为附加效果各自保存结束时间与 +52 可解除标志。
+pub(super) struct TimedChange {
+    change: ChangeStatus,
+    end: i32,
+    dispellable: bool,
+}
+
+impl Battle {
+    /// 5783A8 对 IRDActiveObject 做动态转换。只取实际战斗实例，忽略召唤阵和已回收的对象。
+    pub fn append_aura_actors(&self, actors: &mut Vec<AuraActor>) {
+        actors.extend(self.monsters.iter().filter(|m| m.active() && !m.acknowledged).map(|m| AuraActor {
+            identity: m.identity(), team: m.team(), position: m.position(), excluded: m.hp <= 0,
+        }));
+        actors.extend(self.apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| AuraActor {
+            identity: a.identity(), team: a.team, position: a.player.runtime.position(),
+            excluded: a.player.runtime.hp.dead,
+        }));
+    }
+
+    /// 先扫描角色和 APC 各自拥有的范围物件，再按实际在场成员收集变化。
+    pub fn object_aura_changes<'a>(&mut self, now:i32, actors:&[AuraActor],
+        players:impl Iterator<Item=&'a mut crate::passive_object::ObjectWorld>) -> Vec<([u16;2], ChangeStatus)> {
+        let mut result = Vec::new();
+        let apcs = self.apcs.iter_mut().filter(|a|!a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead)
+            .map(|a|(&mut a.player.objects, a.team));
+        for (world, team) in players.map(|p|(p,0)).chain(apcs) {
+            world.advance_object_auras(now, team, actors);
+            for field in world.object_auras() {
+                result.extend(field.members.iter().map(|&id|(id,field.aura.change.clone())));
+            }
+        }
+        result
+    }
+
+    /// 5B1820 按来源去重。与定时效果分开撤销，卸下最后一件光环装备也要清除旧值。
+    pub fn sync_equipment_auras<'a>(&mut self, sources: impl Iterator<Item = &'a EquipmentEffects> + Clone,
+        fields:&[([u16;2], ChangeStatus)]) -> Result<()> {
+        let changes = |id| {
+            let mut values = Vec::new();
+            for source in sources.clone() {
+                source.append_changes(id, &mut values);
+            }
+            values.extend(fields.iter().filter(|(target,_)| *target==id).map(|(_,v)|v.clone()));
+            values
+        };
+        for m in &mut self.monsters {
+            let values = changes(m.identity());
+            if values != m.aura_changes {
+                m.aura_changes = values;
+                m.hp = m.hp.min(m.max_hp());
+                m.mp.value = m.mp.value.min(m.max_mp());
+            }
+        }
+        for a in &mut self.apcs {
+            a.sync_equipment_auras(changes(a.identity()))?;
+        }
+        Ok(())
+    }
+
+    /// 46C7BB..46CD75 按房间顺序检查异队活动对象。正半径不含边界，距离相等保留先到者。
+    pub fn equipment_targets(
+        &self,
+        origin: [i32; 3],
+        team: u16,
+        kind: &str,
+        radius: i32,
+    ) -> Vec<([u16; 2], [i32; 3])> {
+        let mut result = Vec::new();
+        let mut best = None;
+        for m in &self.monsters {
+            if !m.active() || m.team() == team || m.hp <= 0 || m.acknowledged {
+                continue;
+            }
+            let pos = m.position();
+            let distance = object_distance(origin, pos);
+            if distance >= radius && (radius > 0 || kind != "all enemy") {
+                continue;
+            }
+            match kind {
+                "all enemy" => {}
+                "enemy near" | "enemy far" => {
+                    if best.is_some_and(|prev| {
+                        if kind == "enemy near" {
+                            prev <= distance
+                        } else {
+                            prev >= distance
+                        }
+                    }) {
+                        continue;
+                    }
+                    result.clear();
+                    best = Some(distance);
+                }
+                // 46C993/46C9A0 和 46CAAB/46CAB8 都对已选对象取两次 +240，稳定读数不替换。
+                "enemy hp min" | "enemy hp max" if result.is_empty() => {}
+                _ => continue,
+            }
+            result.push((m.identity(), pos));
+        }
+        result
+    }
+    /// 943F99 的怪物分支仅接受当前控制者，不能用角色 0E 伪造怪物或抢占本机控制权。
+    pub fn receive_monster_status(
+        &mut self,
+        pvf: &Archive,
+        sender: u16,
+        p: &ActiveStatusPacket,
+        source: ActiveStatusSource,
+        now: i32,
+    ) -> Result<bool> {
+        let local = self.local_actor();
+        let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == p.target) else {
+            return Ok(false);
+        };
+        if sender == local
+            || m.master() != Some(sender)
+            || !m.active()
+            || m.hp <= 0
+            || m.acknowledged
+            || p.source != source.identity
+            || p.parent != source.parent
+        {
+            return Ok(false);
+        }
+        let kind = ActiveStatus::from_id(p.status.into())?;
+        let slot = AttackActiveStatus {
+            status: p.status.into(),
+            level: p.level.into(),
+            duration: p.duration.into(),
+            parameters: p.parameters.iter().copied().map(i32::from).collect(),
+            ..Default::default()
+        };
+        m.statuses_mut(pvf)?.set_monster(kind, &slot, source, now)
+    }
+}
+impl Monster {
+    /// 627B38 命中时直接施加，62792B 存活期间复查，离场时按藤蔓身份解除。
+    pub fn apply_vine(&mut self, binding: crate::passive_object::VineBinding, template: &ActiveStatuses, now: i32) -> Result<()> {
+        if binding.target == self.identity() && self.hp > 0 && !self.acknowledged {
+            let states = self.statuses.get_or_insert_with(|| Box::new(template.empty_like()));
+            binding.apply_monster(states, now)?;
+        }
+        Ok(())
+    }
+    /// 46D068 查询 FECC90 的人型护甲分类。
+    pub fn human_armor(&self) -> bool {
+        self.data.armor_rates[0]
+    }
+    /// 与角色共用完整的状态表；未附加异常的实例不额外分配十八个槽。
+    fn statuses_mut(&mut self, pvf: &Archive) -> Result<&mut ActiveStatuses> {
+        if self.statuses.is_none() {
+            self.statuses = Some(Box::new(ActiveStatuses::load(pvf)?));
+        }
+        Ok(self.statuses.as_deref_mut().unwrap())
+    }
+    /// 46D0F2 交给目标 +428，在目标控制端按等级差校正一次，其他成员消费校正后的参数。
+    pub fn equipment_status(
+        &mut self,
+        pvf: &Archive,
+        local: u16,
+        mut slot: AttackActiveStatus,
+        source: ActiveStatusSource,
+        now: i32,
+        mode: i32,
+    ) -> Result<Option<ActiveStatusPacket>> {
+        if self.master() != Some(local) || !self.active() || self.hp <= 0 || self.acknowledged {
+            return Ok(None);
+        }
+        let target = self.identity();
+        let level = i32::from(self.info.monster_level);
+        let kind = ActiveStatus::from_id(slot.status)?;
+        let states = self.statuses_mut(pvf)?;
+        states.mode = mode;
+        source.adjust_request(kind, &mut slot);
+        if slot.level > 0 && slot.duration > 0 {
+            kind.adjust(
+                &states.table,
+                states.level_delta(slot.level, source, level),
+                &mut slot,
+            );
+        }
+        if !states.set_monster(kind, &slot, source, now)? {
+            return Ok(None);
+        }
+        Ok(Some(ActiveStatusPacket {
+            target,
+            status: kind as u8,
+            level: slot.level as u16,
+            duration: slot.duration as u16,
+            source: source.identity,
+            parent: source.parent,
+            parameters: slot.parameters.into_iter().map(|v| v as i16).collect(),
+        }))
+    }
+    /// 目标条件查询所有未过期的槽。
+    pub(super) fn status_kinds(&self) -> Vec<ActiveStatus> {
+        self.statuses
+            .iter()
+            .flat_map(|s| s.active())
+            .map(|(kind, _)| kind)
+            .collect()
+    }
+    /// 5B0470 只改写实例，不改变共享的 MOB 模板。
+    pub fn equipment_stat(&mut self, change: &ChangeStatus, duration: i32, now: i32) {
+        // 46D815 的第三个挂接参数为零，装备本身的减防不可驱散。
+        self.attach_stat(change, duration, now, false);
+    }
+    /// 57909B 保留来源传入的标志，不从属性符号或正负推断。
+    pub fn attach_stat(
+        &mut self,
+        change: &ChangeStatus,
+        duration: i32,
+        now: i32,
+        dispellable: bool,
+    ) {
+        if self.hp > 0 && duration > 0 && change.kind != 50 {
+            self.changes.push(TimedChange {
+                change: change.clone(),
+                end: now.wrapping_add(duration),
+                dispellable,
+            });
+        }
+    }
+    /// 45FBB0 仅结束 +74 返回真的附加效果，不清空异常状态槽。
+    pub fn disenchant(&mut self) {
+        self.changes.retain(|c| !c.dispellable);
+    }
+    /// 5B0470 与角色共用的属性编号。先累加整数基值及倍率，在消费者处截断一次。
+    pub(super) fn equipment_value(&self, kind: i32, base: i32) -> i32 {
+        if self.aura_changes.is_empty() && self.changes.is_empty() {
+            return base;
+        }
+        let mut value = AttributeValue { base, ..Default::default() };
+        for c in self.changes.iter().map(|v| &v.change).chain(&self.aura_changes) {
+            if c.kind != kind && !(c.kind == 24 && (20..=23).contains(&kind)) {
+                continue;
+            }
+            if matches!(kind, 6 | 7) {
+                if c.percent { value.add_base(crate::numeric::truncate_i32(f64::from(c.value))); }
+            } else if c.percent || (10..=12).contains(&kind) {
+                let unit = if c.percent { 0.01_f32 } else { 0.001_f32 };
+                value.multiplier = (f64::from(value.multiplier) + f64::from(c.value) * f64::from(unit)) as f32;
+            } else {
+                value.add_base(crate::numeric::truncate_i32(f64::from(c.value)));
+            }
+        }
+        value.integer()
+    }
+
+    /// 全异常抗性影响具备抗性字段的槽，不修改固定免疫标志。
+    pub(super) fn resistance(&self, kind: ActiveStatus) -> i32 {
+        let base = self.data.resistances[kind as usize];
+        if kind.resistance_tag().is_some() { self.equipment_value(26, base) } else { base }
+    }
+    /// 525F40 装备、异常与动作分别从同一原值取值，解除时无需从已截断的结果反推。
+    pub(super) fn modified(&self, tag: &str, base: i32) -> i32 {
+        let base = match tag {
+            "[physical attack]" => self.equipment_value(0, base),
+            "[magical attack]" => self.equipment_value(1, base),
+            "[magical defense]" => self.equipment_value(2, base),
+            "[physical defense]" => self.equipment_value(3, base),
+            "[attack speed]" => self.equipment_value(10, base),
+            "[move speed]" => self.equipment_value(11, base),
+            _ => base,
+        };
+        let v = AttributeValue {
+            base,
+            ..Default::default()
+        };
+        self.statuses
+            .as_ref()
+            .map_or(base, |s| s.modifiers(MONSTER).apply(tag, v).integer())
+    }
+    /// 属性增减先按当前实例组合，伤害计算再扣除攻击者强化。
+    pub(super) fn defense_values(&self) -> DefenderDamageProperties {
+        let mut values = self.data.defender.clone();
+        values.vitality = self.modified("[physical defense]", values.vitality as i32) as f32;
+        values.spirit = self.modified("[magical defense]", values.spirit as i32) as f32;
+        // 8332C0、833E80 修改 +40 和 +60 的倍率，不写回共享模板。
+        let scale=if self.praying(){10.0}else if self.native.berserk{0.7}else{1.0};
+        values.vitality*=scale;
+        values.spirit*=scale;
+        values.elemental_resistance[0] =
+            self.modified("[fire resistance]", values.elemental_resistance[0]);
+        values.defense[0] = self.equipment_value(5, values.defense[0]);
+        values.defense[1] = self.equipment_value(32, values.defense[1]);
+        for (i, v) in values.elemental_resistance.iter_mut().enumerate() {
+            *v = self.equipment_value(20 + i as i32, *v);
+        }
+        values
+    }
+    /// 526018..52640D 的四维修正由怪物本体和投掷物共用。
+    pub(super) fn attack_values(&self) -> AttackerDamageProperties {
+        let mut values = self.data.attacker.clone();
+        if self.statuses.is_some() || !self.aura_changes.is_empty() || !self.changes.is_empty() {
+            values.strength = self.modified("[physical attack]", values.strength as i32) as f32;
+            values.intelligence =
+                self.modified("[magical attack]", values.intelligence as i32) as f32;
+            for (v, kind) in values.weapon_attack.iter_mut().zip([4, 31]) {
+                *v += (self.equipment_value(kind, *v as i32) as f32) - (*v as i32 as f32);
+            }
+            for (v, kind) in values.attack_bonus_percent.iter_mut().zip([6, 7]) {
+                *v += self.equipment_value(kind, 0) as f32;
+            }
+        }
+        if self.native.berserk {values.strength*=1.3;}
+        values
+    }
+    /// 逐实例更新持续时间，只有控制端可写生命和生成死亡归属。
+    pub(super) fn advance_equipment(&mut self, now: i32, controller: bool) -> Result<()> {
+        self.changes.retain(|row| row.end.wrapping_sub(now) > 0);
+        self.advance_resources(now, controller)?;
+        if self.hp <= 0 {
+            self.statuses = None;
+            self.changes.clear();
+            return Ok(());
+        }
+        if self.statuses.is_none() {
+            return Ok(());
+        }
+        let fire = self.defense_values().elemental_resistance[0];
+        let poison = self.resistance(ActiveStatus::Poison);
+        let burn = self.resistance(ActiveStatus::Burn);
+        let states = self.statuses.as_mut().unwrap();
+        let tick = states.advance_slots(
+            now,
+            self.walking_velocity != [0.; 2],
+            controller,
+            fire,
+            poison,
+            burn,
+        );
+        if controller && tick.damage > 0 {
+            self.hp = self.hp.saturating_sub(tick.damage).max(0);
+            if self.hp == 0 {
+                self.killer = tick
+                    .owner
+                    .filter(|id| id[0] == 0x111)
+                    .map(|id| id[1])
+                    .or(self.control.attacker);
+                self.switch(State::Down, now)?;
+            }
+        }
+        Ok(())
+    }
+}

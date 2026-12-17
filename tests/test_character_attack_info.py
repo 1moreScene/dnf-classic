@@ -23,19 +23,29 @@ def f32_tree(value):
     return value
 
 
-def source_tokens(raw):
+def source_tokens(raw, *, typed=False):
     """独立抽取已经存在的文本词元；原数值读取器的文件词法不在本安装消费者比较范围。"""
     text=raw.decode('utf-8-sig') if raw.startswith(b'\xef\xbb\xbf') else raw.decode('cp949')
-    tokens=[]
-    for match in re.finditer(r'//[^\r\n]*|`[^`]*`|\[[^\]\r\n]*\]|[-+]?(?:0[xX][0-9A-Fa-f]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)',text):
-        word=match.group()
-        if word.startswith('//'):continue
-        if word.startswith('`'):tokens.append(word[1:-1])
-        elif word.startswith('['):tokens.append(word)
+    tokens = []
+    pattern = (r'//[^\r\n]*|`[^`]*`|\[[^\]\r\n]*\]|'
+               r'[-+]?(?:0[xX][0-9A-Fa-f]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)')
+    for match in re.finditer(pattern, text):
+        word = match.group()
+        if word.startswith('//'):
+            continue
+        if word.startswith('`'):
+            kind, value = 7, word[1:-1]
+        elif word.startswith('['):
+            kind, value = 5, word
         elif word.lower().startswith('0x'):
-            value=int(word,16);tokens.append(value if value<0x80000000 else value-0x100000000)
-        elif any(char in word for char in '.eE'):tokens.append(struct.unpack('<f',struct.pack('<f',float(word)))[0])
-        else:tokens.append(int(word))
+            kind, value = 3, int(word, 16)
+            if value >= 0x80000000:
+                value -= 0x100000000
+        elif any(char in word for char in '.eE'):
+            kind, value = 4, struct.unpack('<f', struct.pack('<f', float(word)))[0]
+        else:
+            kind, value = 2, int(word)
+        tokens.append((kind, value) if typed else value)
     return tokens
 
 
@@ -45,16 +55,44 @@ class CharacterAttackInfoTests(unittest.TestCase):
     def setUpClass(cls):
         """映射原 EXE、保护池及无系统堆的节点存储。"""
         cls.original=OriginalAttackInfo()
+        cls.playback=OriginalAttackInfo(typed=True)
 
-    def compare(self,scripts):
+    def compare(self,scripts, *, playback=False):
         """批量运行 Rust 后，逐条调用原 8A19D0；比较实际保护字段及红黑树、参数向量。"""
         scripts=[raw.encode('ascii') if isinstance(raw,str) else raw for raw in scripts]
-        process=subprocess.run([str(PROBE)],input=json.dumps([dict(raw=list(raw)) for raw in scripts]).encode(),capture_output=True,timeout=90)
+        original = self.playback if playback else self.original
+        process=subprocess.run([str(PROBE)],input=json.dumps([dict(raw=list(raw),playback=playback) for raw in scripts]).encode(),capture_output=True,timeout=90)
         self.assertEqual(process.returncode,0,process.stderr.decode())
         output=json.loads(process.stdout);self.assertEqual(len(scripts),len(output))
         for index,(raw,actual) in enumerate(zip(scripts,output)):
-            self.original.install(source_tokens(raw))
-            with self.subTest(index=index,script=raw[:160]):self.assertEqual(f32_tree(actual),f32_tree(self.original.snapshot()))
+            original.install(source_tokens(raw,typed=playback))
+            with self.subTest(index=index,script=raw[:160]):self.assertEqual(f32_tree(actual),f32_tree(original.snapshot()))
+
+    def test_playback_failures(self):
+        """原读取器决定缺项、连续错型、额外参数和未知标签之后的安装范围。"""
+        self.compare([
+            '[damage] 31 12 [lift up] 47',
+            '[unknown] [damage] 13',
+            '[unknown] 1 [damage] 13',
+            '[hit info] `[blood]` 1 2 3 [damage] 10',
+            '[hit wav] `WAVE` [attack type] `[magic]` [hit wav] 0 [attack type]',
+            '[hit direction] `[magic]` [attack type] 0 [damage] 15',
+            '[active status] `[none]` [damage] 12 [push aside] 10',
+            '[active status] `[poison]` 1 2 3 4 [active status] `[stun]` 4 5 6 [active status] `[none]`',
+        ], playback=True)
+
+    def test_playback_every_source(self):
+        """播放入口与原四种读取器逐字段比较，严格诊断文件也必须参与。"""
+        archive = Archive.open(ROOT/'dnf-client/Script.pvf')
+        self.compare([archive.read(p) for p in archive.by_path if p.endswith('.atk')], playback=True)
+
+    def test_armor_damage_rates(self):
+        """逐一覆盖 FECC90 类别、空表、重复类别和护甲组合。"""
+        cases = [[i] for i in range(41)]
+        cases.extend(list(v) for n in range(4) for v in itertools.product([0, 18, 19, 20], repeat=n))
+        result = subprocess.run([str(PROBE), '--armor'], input=json.dumps(cases).encode(),
+                                check=True, capture_output=True, timeout=10)
+        self.assertEqual(json.loads(result.stdout), [self.original.armor_rates(v) for v in cases])
 
     def test_defaults_scalar_conversions_and_ordered_enums(self):
         """整数布尔转换、两个大小写敏感标签、单精度百分比与未知枚举保持既有值。"""

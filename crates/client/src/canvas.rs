@@ -1,5 +1,7 @@
 //! 窗口和离屏导出共享的软件像素合成，逻辑坐标独立于系统 DPI。
 mod blend;
+mod hit_raster;
+pub(crate) use hit_raster::HitRaster;
 mod profile;
 mod retained;
 use crate::assets::Sprite;
@@ -1028,7 +1030,12 @@ impl Canvas {
             }
             return;
         }
-        if !OUTLINE && style.alpha_ref == 0 && style.plain_additive() && !blend::wide_supported() {
+        // 已预乘的共享图层正反向都可直接饱和相加，单次绘制仍可用 AVX2 即时计算。
+        if !OUTLINE
+            && style.alpha_ref == 0
+            && style.plain_additive()
+            && (sprite.additive.get().is_some() || !blend::wide_supported())
+        {
             let colors = sprite.additive_pixels();
             let len = (bounds[2] - bounds[0]) as usize;
             let start = if mirror {
@@ -1041,15 +1048,7 @@ impl Canvas {
                 let dst = yy as usize * self.width + bounds[0] as usize;
                 let input = &colors[src..src + len];
                 let output = &mut self.pixels[dst..dst + len];
-                if mirror {
-                    for (pixel, &rgb) in output.iter_mut().zip(input.iter().rev()) {
-                        add_rgb(pixel, rgb);
-                    }
-                } else {
-                    for (pixel, &rgb) in output.iter_mut().zip(input) {
-                        add_rgb(pixel, rgb);
-                    }
-                }
+                blend::add_packed_row(output, input, mirror);
             }
             return;
         }
@@ -1122,7 +1121,7 @@ impl Canvas {
         }
         let tint = match style.effect {
             5 => Some(style.effect_rgb.unwrap_or_default()),
-            2 => style.effect_rgb,
+            2 | 3 => style.effect_rgb,
             _ => None,
         };
         let rgba: [u8; 4] = std::array::from_fn(|i| {

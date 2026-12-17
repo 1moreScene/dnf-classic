@@ -25,6 +25,29 @@ pub enum StatusAttack {
     },
 }
 impl StatusAttack {
+    pub const ABSOLUTE: u16 = 0xbbd1;
+    /// D20514 按属性编号查表，第五项也供没有元素的反伤使用。
+    pub const THORN: [u16; 5] = [0xbbc2, 0xbbc1, 0xbbc3, 0xbbc4, 0xbbc5];
+    /// 46E4D7 对每种属性创建一个对象，属性数越界时不发射。
+    pub fn thorn(args: &[i32], percent: i32) -> Vec<(u16, i32)> {
+        let [_, damage, count, tail @ ..] = args else {
+            return Vec::new();
+        };
+        if !(0..4).contains(count) || tail.len() != *count as usize + 1 {
+            return Vec::new();
+        }
+        let value = truncate_i32(f64::from(*damage) * f64::from(percent) * f64::from(0.01_f32));
+        if value <= 0 {
+            return Vec::new();
+        }
+        if *count == 0 {
+            return vec![(Self::THORN[4], value)];
+        }
+        tail[..*count as usize]
+            .iter()
+            .filter_map(|&index| Self::THORN.get(index as usize).map(|&id| (id, value)))
+            .collect()
+    }
     pub const LIGHTNING: u16 = 0xb3b2;
     pub const STONE: u16 = 0xbb8b;
     pub const BURN: u16 = 0xbba7;
@@ -47,11 +70,13 @@ impl StatusAttack {
         {
             return Ok(false);
         }
-        let a = origin.position();
-        let b = target.position();
+        Ok(Self::in_burn_range(origin.position(), target.position()))
+    }
+    /// 5274A0 按地面两轴检查开区间，角色与怪物使用相同半径。
+    pub fn in_burn_range(a: [i32; 3], b: [i32; 3]) -> bool {
         let dx = f64::from(a[0]) - f64::from(b[0]);
         let dy = f64::from(a[1]) - f64::from(b[1]);
-        Ok(dx * dx + dy * dy < 200. * 200.)
+        dx * dx + dy * dy < 200. * 200.
     }
     /// 6BE920 以目标身份和六个有符号短整数保存接触框。
     pub fn packet(self, target: &CharacterRuntime) -> Result<StatusObjectPacket> {

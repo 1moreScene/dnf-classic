@@ -262,3 +262,41 @@ pub(crate) fn lines_with_prefix(
     result.push(line);
     Ok(result)
 }
+
+/// 装扮栏和长列表共用原箭头、轨道和滑块，整块内容区接收滚轮。
+pub(crate) fn vertical_scroll(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    [x, y, width, height]: [i32; 4],
+    range_max: u32,
+    row: usize,
+) -> Result<()> {
+    let scroll = scene.add_control(
+        Control::new(
+            name,
+            [x + width - 9, y],
+            P::VScroll(dnf_pvf::ui::parameters::Scroll {
+                up: Button {
+                    path: COMMON.into(),
+                    frames: [16, 17, 18, 19],
+                },
+                down: Button {
+                    path: COMMON.into(),
+                    frames: [22, 23, 24, 25],
+                },
+                track: SpriteRef {
+                    path: COMMON.into(),
+                    frame: 28,
+                },
+                thumb_frame: 20,
+                range_max,
+            }),
+        )?,
+        assets,
+    )?;
+    scene.set_size(scroll, [9, height])?;
+    scene.set_value(scroll, row.try_into()?)?;
+    scene.set_scroll_thumb_hover(scroll, 21, assets)?;
+    scene.register_scroll_region(scroll, [9 - width, 0, width, height])
+}

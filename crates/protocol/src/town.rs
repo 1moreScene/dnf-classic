@@ -11,8 +11,10 @@ pub const WORLD_MAP_NOTIFICATION: u16 = 27;
 
 pub const SET_USER_POSITION: u16 = 37;
 pub const USER_STATE: u16 = 3;
-/// Citris60-Server 的 syncStamina(false) 发送当前体力。
+/// 4257B1 恢复体力，42BA89 接收放弃地下城后的体力。
 pub const CITRIS_NOTIFICATION_4: u16 = 4;
+pub const CITRIS_NOTIFICATION_33: u16 = 33;
+pub const FATIGUE: u16 = 36;
 /// TownPresence.LeaveLocked 无目的地、无活动编号时发送两字节 ActorId。
 pub const CITRIS_NOTIFICATION_6: u16 = 6;
 pub const USER_MOVE: u16 = 22;
@@ -71,8 +73,41 @@ impl MoveNotification {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Fatigue {
+    pub used: u16,
+    pub maximum: u16,
+    pub cumulative: u16,
+    pub buff: u16,
+}
+
+impl Fatigue {
+    /// 42C2DB 连读四个无符号短整数，顺序与 BuildFatigue 相同。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let value = Self {
+            used: r.u16()?,
+            maximum: r.u16()?,
+            cumulative: r.u16()?,
+            buff: r.u16()?,
+        };
+        r.finish()?;
+        ensure!(value.used <= value.maximum, "invalid fatigue");
+        Ok(value)
+    }
+
+    /// 通知 36 保留累计疲劳和活动加成，不把剩余值写入已使用量。
+    pub fn body(&self) -> Vec<u8> {
+        [self.used, self.maximum, self.cumulative, self.buff]
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Selection {
+    pub fatigue: Fatigue,
     pub character_id: u32,
     pub cera: u32,
     pub actor_id: u16,
@@ -86,7 +121,12 @@ impl Selection {
         let character_id = r.u32()?;
         let cera = r.u32()?;
         let actor_id = r.u16()?;
-        r.take(6)?;
+        let fatigue = Fatigue {
+            used: r.u16()?,
+            maximum: r.u16()?,
+            buff: r.u16()?,
+            cumulative: 0,
+        };
         let premiums = r.u8()?;
         for _ in 0..premiums {
             r.take(5)?;
@@ -111,6 +151,7 @@ impl Selection {
             "invalid town selection identity"
         );
         Ok(Self {
+            fatigue,
             character_id,
             cera,
             actor_id,

@@ -19,14 +19,19 @@ pub(crate) struct IconDecoration {
 }
 
 impl IconDecoration {
-    /// 8DB719、8D8207 使用同一原类型值；标记来自各自作用域的 icon mark。
-    fn read(fields: &ItemFields) -> Result<Self> {
-        let attach = match fields.value("[attach type]") {
+    /// 附着类型与装备、材料及任务物品共用一张原编号表。
+    fn attach(kind: &str) -> u8 {
+        match kind {
             "[trade]" => 1,
             "[trade delete]" => 2,
             "[sealing]" => 3,
             _ => 0,
-        };
+        }
+    }
+
+    /// 8DB719、8D8207 使用同一原类型值；标记来自各自作用域的 icon mark。
+    fn read(fields: &ItemFields) -> Result<Self> {
+        let attach = Self::attach(fields.value("[attach type]"));
         let mark = fields
             .field("[icon mark]")
             .map(|field| -> Result<_> {
@@ -157,18 +162,63 @@ impl Scene {
             }
             if !assets.item_icon_decorations.contains_key(&item.id) {
                 let catalog = assets.equipment()?;
-                let fields = catalog.item_info(&assets.pvf, item.id)?;
-                assets
-                    .item_icon_decorations
-                    .insert(item.id, IconDecoration::read(&fields)?);
+                // 三类物品已在注册时检查标记和价格，首次翻页无需重新读取 STK。
+                let decoration = if let Some(stk) = catalog.1.stackables.get(&item.id)
+                    && let Some(m) = &stk.material
+                {
+                    IconDecoration {
+                        attach: IconDecoration::attach(
+                            m.attach_type.as_deref().unwrap_or_default(),
+                        ),
+                        stack_limit: stk.stack_limit,
+                        finish_point_price: m
+                            .numbers
+                            .get("[finish point price]")
+                            .is_some_and(|&v| v != 0),
+                        mark: m.icon_mark.as_ref().map(|icon| SpriteRef {
+                            path: icon.path.clone(),
+                            frame: icon.frame,
+                        }),
+                    }
+                } else {
+                    IconDecoration::read(&catalog.item_info(&assets.pvf, item.id)?)?
+                };
+                assets.item_icon_decorations.insert(item.id, decoration);
             }
             let decoration = assets.item_icon_decorations[&item.id].clone();
             let position = slot.position(self);
+            // 483C97 → 483660 在边框之前画数量。装备的 additional 是品质种子。
             // 969F92 的徽章页传入的是扣除暂放数后的实例，窗口内单枚副本没有数量角标。
-            if slot.hit.context == 2 && slot.hit.space == 0 {
+            if (slot.stackable.is_some() && slot.hit.context <= 1)
+                || (slot.hit.context == 2 && slot.hit.space == 0)
+            {
                 decoration.draw_count(assets, canvas, position, item.additional)?;
             }
             decoration.draw(assets, canvas, position, item.sealed)?;
+            // 483CB5..483CF6 以本机角色的 +45C 判定，覆盖数量、边框和标记，冷却仍在上层。
+            if let Some(viewer) = &self.items.viewer
+                && !dnf_game::inventory::meets_item_requirements(
+                    assets.equipped_catalog()?,
+                    item.id,
+                    viewer.job,
+                    viewer.level,
+                    self.items.pause,
+                    viewer.equipped.iter().any(|w| w.slot == 19),
+                    |id| viewer.skill_level(id),
+                )?
+            {
+                canvas.sprite_styled(
+                    &assets.sprite("interface/iteminventorywindow.img", 4)?,
+                    position,
+                    SpriteStyle {
+                        rgba: [255, 255, 255, 0x4d],
+                        ..Default::default()
+                    },
+                );
+            }
+            if let Some(time) = slot.cool_time {
+                crate::game_ui::quickslot::draw_cool_time(assets, canvas, position, time)?;
+            }
         }
         Ok(())
     }

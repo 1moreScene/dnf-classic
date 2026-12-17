@@ -1,0 +1,170 @@
+"""离屏击杀洛兰领主，验证两排翻牌、余额和 EPLP 三条正常入口。"""
+import json
+import os
+import sqlite3
+import subprocess
+import time
+import unittest
+from contextlib import closing
+import test_dungeon_battle as battle
+import test_dungeon_session as session
+import test_characters as characters
+from reference_physics_exe import ROOT
+
+
+class Result(unittest.TestCase):
+    """从临时账号登录并通过客户端真实输入操作。"""
+    base = battle.DungeonBattle
+    setUp, tearDown = base.setUp, base.tearDown
+    start, stop, peer, create = base.start, base.stop, base.peer, base.create
+
+    def test_town(self):
+        """付费后返回原城镇门点。"""
+        self.play(2)
+
+    def test_retry(self):
+        """再次入场生成新的怪物、分数和卡牌状态。"""
+        self.play(0)
+
+    def test_select(self):
+        """重新打开当前门点的地下城选择。"""
+        self.play(1)
+
+    def play(self, action):
+        """创建足额金币角色；领取前后分别读取临时数据库。"""
+        self.create()
+        with closing(self.peer()) as p:
+            p.roster()
+            p.send(4, bytes(1))
+            self.assertEqual(p.receive()[:2], (1, 4))
+            p.read_player_sync()
+        db_path = self.root / 'characters.sqlite'
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("UPDATE character_progress SET gold=100000")
+        actions = session.gate_events() + [
+            dict(type='click', control='worldmap-start'), dict(type='wait_server'),
+            dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+            dict(type='tick', milliseconds=2400), dict(type='stream_inputs'),
+            dict(type='wait_server')]
+        if action == 0:
+            actions.extend([dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                            dict(type='tick', milliseconds=2400)])
+        path = self.root / 'events.json'
+        path.write_text(json.dumps(actions), encoding='utf8')
+        command = [str(characters.CLIENT), '--characters', '--account', 'test', '--server',
+                   f'{self.address[0]}:{self.address[1]}', '--events', str(path), '--inspect']
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              encoding='utf8', cwd=ROOT, env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD)) as client:
+            try:
+                self.clear(client, action, db_path)
+                output, _ = client.communicate('null\n', timeout=20)
+                self.assertEqual(client.returncode, 0)
+                final = json.loads(output)
+                self.assertEqual(final['worldmap'] is not None, action == 1)
+                self.assertEqual(final['dungeon'] is not None, action == 0)
+                if action == 0:
+                    self.assertFalse(final['dungeon']['battle']['clear'])
+                    self.assertIsNone(final['dungeon']['battle']['reward'])
+                else:
+                    self.assertEqual(final['flow']['page'], 'town')
+            finally:
+                if client.poll() is None:
+                    client.kill()
+                    client.wait()
+
+    def clear(self, client, action, db_path):
+        """按正式阶段点击免费第三张、黄金第二张和所选通关按钮。"""
+        folder = self.root
+        folder.mkdir(parents=True, exist_ok=True)
+
+        class Cleared(Exception):
+            """已经收到 35，交给结算输入。"""
+
+        def frame(step):
+            """通过标准输入与标准输出同步一个实际帧。"""
+            client.stdin.write(json.dumps(step) + '\n')
+            client.stdin.flush()
+            line = client.stdout.readline()
+            self.assertTrue(line, 'client exited')
+            return json.loads(line)
+
+        def drive(step):
+            """击杀后结束共用寻路循环。"""
+            result = frame(step)
+            if result['battle']['reward']:
+                raise Cleared()
+            return result
+
+        def gold():
+            """只读角色当前实际余额。"""
+            with closing(sqlite3.connect(db_path)) as db:
+                return db.execute('SELECT gold FROM character_progress').fetchone()[0]
+
+        with self.assertRaises(Cleared):
+            self.base.fight(self, client, 1, pair=drive)
+        before = gold()
+        stages = set()
+        for _ in range(240):
+            state = frame(dict(ms=160))
+            b = state['battle']
+            stage = b['result_stage']
+            if stage == 'experience' and b['result_ms'] >= 10600 and stage not in stages:
+                frame(dict(ms=0, screenshot=str(folder/'result-experience.png')))
+                stages.add(stage)
+            if stage == 'cards':
+                frame(dict(ms=32, screenshot=str(folder/'result-cards.png')))
+                break
+        else:
+            self.fail(b['result_stage'])
+        self.assertIn('experience', stages)
+        frame(dict(ms=32, click=[396, 150]))
+        frame(dict(ms=32, click=[240, 390]))
+        for _ in range(100):
+            time.sleep(.02)
+            b = frame(dict(ms=16))['battle']
+            if b['claimed'] and b['paid_owners'][1] == 0:
+                break
+        self.assertEqual(b['owners'], [255, 255, 0, 255])
+        self.assertEqual(b['paid_owners'], [255, 0, 255, 255])
+        self.assertGreater(b['card_cost'], 0)
+        frame(dict(ms=800, screenshot=str(folder/'result-revealed.png')))
+        self.assertEqual(gold(), before + b['reward'][2] + b['paid_gold'] - b['card_cost'])
+        for _ in range(100):
+            if frame(dict(ms=160))['battle']['result_stage'] == 'finished':
+                break
+        frame(dict(ms=32, screenshot=str(folder/'result-eplp.png')))
+        target = ROOT / 'artifacts/dungeon'
+        target.mkdir(parents=True, exist_ok=True)
+        for path in folder.glob('result-*.png'):
+            (target / path.name).write_bytes(path.read_bytes())
+        frame(dict(ms=32, click=[485, 86+30*action]))
+        for _ in range(160):
+            time.sleep(.02)
+            state = frame(dict(ms=32))
+            if state is None or not state['battle']['clear']:
+                return
+        self.fail('EPLP did not leave cleared room')
+
+class NativeResult(unittest.TestCase):
+    """验证本地 EXE 的卡牌结束条件、EPLP 控件表和发送参数。"""
+
+    def test_tables_and_completion(self):
+        """直接执行 AA3680，四张牌中只计算实际占用数，两个席位都选完两排才提前结束。"""
+        import struct
+        from reference_skill_exe import OriginalSkills
+        from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_ESP, UC_X86_REG_EAX
+        m = OriginalSkills()
+        self.assertEqual(struct.unpack('<6i', m.cpu.mem_read(0xec0708, 24)), (360, 76, 360, 106, 360, 136))
+        self.assertEqual(struct.unpack('<12i', m.cpu.mem_read(0xec0720, 48)), tuple(range(1, 13)))
+        window = m.allocate(0x400)
+        m.write_i(window + 0x19c, 4)
+        m.write_i(window + 0x1a0, 2)
+        for n, expected in [(1, 0), (2, 1)]:
+            m.cpu.mem_write(window + 0x2b8, struct.pack('<4i', -1, 0, -1, 2))
+            m.cpu.mem_write(window + 0x2f0, struct.pack('<4i', 2, -1, 0 if n == 2 else -1, -1))
+            sp = 0x200e000
+            m.write_i(sp, 0xaa36cf)
+            m.cpu.reg_write(UC_X86_REG_ECX, window)
+            m.cpu.reg_write(UC_X86_REG_ESP, sp)
+            m.cpu.emu_start(0xaa3680, 0xaa36cf, count=200)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EAX), expected)

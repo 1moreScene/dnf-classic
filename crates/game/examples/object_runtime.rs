@@ -55,7 +55,7 @@ fn main() -> Result<()> {
             }
             let result = (|| -> Result<()> {
                 anyhow::ensure!(doc.diagnostics.is_empty(), "{:?}", doc.diagnostics);
-                let def = ObjectDefinition::from_document(&archive, 0, path.clone(), doc)?;
+                let def = ObjectDefinition::audit_document(&archive, 0, path.clone(), doc)?;
                 if !def.missing_effects.is_empty() {
                     missing_effects.insert(path, def.missing_effects.clone());
                 }

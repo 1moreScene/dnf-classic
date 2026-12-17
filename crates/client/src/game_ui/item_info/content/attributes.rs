@@ -187,7 +187,7 @@ fn aura(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
-    Base,
+    Base(Option<u8>),
     Extra,
     FullSet,
 }
@@ -204,13 +204,17 @@ pub(super) fn lines(
 ) -> Result<()> {
     // 9C3F20 为主窗预留间距。9C4940 将基础攻防、四维和抗魔与后续特殊属性分组。
     let start = page.rows;
-    let base = section == Section::Base;
+    let base = matches!(section, Section::Base(_));
     if base {
         page.rows += 1;
     }
     let mut grouped = false;
     let mut after_gap = page.rows;
     for &(tag, _, _) in STATS {
+        // 9C4DE6：武器的基础攻速已在 9CB179 等处用档位表示，跳过百分比行。
+        if section == Section::Base(Some(9)) && tag == "[attack speed]" {
+            continue;
+        }
         if let Some(n) = f.number(tag) {
             let tint = if base && !grouped {
                 if tag == "[anti evil]" && n < 0 {

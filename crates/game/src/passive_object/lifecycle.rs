@@ -159,7 +159,7 @@ impl PassiveObject {
             right: self.motion.right,
             level: self.level,
             hp: self.hp,
-            max: self.definition.document.hp_max,
+            max: self.max_durability(),
             mp: None,
             alive: !self.dead,
             confused: false,
@@ -172,6 +172,10 @@ impl PassiveObject {
     /// AE5820 在触发成功事件前保存本次命中对象。
     pub(crate) fn record_hit(&mut self, target: Identity) {
         self.hit_target = Some(Key::Character(target));
+    }
+    /// 对战斗表目标保留双标识，使 ON ATTACKSUCCESS 的 TARGET 不会误指同号玩家。
+    pub(crate) fn record_monster_hit(&mut self, target: Identity) {
+        self.hit_target = Some(Key::Monster(target));
     }
     /// AE5320 在进入触发器时保留攻击者，后续 LAST ATTACKER 和伤害条件共用这个来源。
     pub fn damage_from(&mut self, source: Key, amount: i32, alive: bool, now: i32) -> Result<()> {
@@ -336,19 +340,31 @@ impl ObjectWorld {
         network: u16,
         object_id: Option<u16>,
     ) -> Result<u32> {
+        self.stationary_with_binding(spawn, position, right, now, Some((network, object_id)))
+    }
+
+    /// 4FA3A0 单人与组队均传入实际创建者，单人子对象不分配对等网络号。
+    pub(crate) fn stationary_with_binding(
+        &mut self,
+        spawn: ObjectSpawn,
+        position: [i32; 3],
+        right: bool,
+        now: i32,
+        binding: Option<(u16, Option<u16>)>,
+    ) -> Result<u32> {
         let motion = crate::particle::Spawn {
             object: 0,
             at: now,
             position: position.map(|n| n as f32),
             rotation: [0.; 3],
-            rate: 1.,
+            variation: Default::default(),
         };
         self.spawn_registered(
             spawn,
             None,
             ParticleMotion::new(motion, right),
             false,
-            Some((network, object_id)),
+            binding,
         )
     }
     /// 4FA3A0 以发出请求的对象为归属，网络号沿用其控制端。创建消息先于首帧行为。
@@ -591,9 +607,26 @@ impl ObjectWorld {
     }
     /// 房间快照不复制自己管理的被动对象，更新和创建时再读取它们。
     pub fn install_scene(&mut self, owner: Identity, remote: bool, scene: Arc<[Candidate]>) {
+        self.install_candidates(Some(owner), remote, scene);
+    }
+    /// 51FC50 的地图机关没有角色父对象。场景里的首个玩家不能成为机关的属性来源。
+    pub fn install_map_scene(&mut self, scene: Arc<[Candidate]>) {
+        self.install_map_control(scene, false);
+    }
+    /// 换房主只移交现存对象的控制权，保留原行号和 ACT 计时。
+    pub fn install_map_control(&mut self, scene: Arc<[Candidate]>, remote: bool) {
+        self.install_candidates(None, remote, scene);
+    }
+    /// 两类创建来源共用离场检查和同一份活动对象快照。
+    fn install_candidates(
+        &mut self,
+        owner: Option<Identity>,
+        remote: bool,
+        scene: Arc<[Candidate]>,
+    ) {
         // 当前所有者的实例由回收循环通知。队员、召唤物和对端 OBJ 由相邻两次房间快照发现移除。
         if !remote
-            && self.owner == Some(owner)
+            && self.owner == owner
             && self
                 .instances
                 .iter()
@@ -607,13 +640,13 @@ impl ObjectWorld {
                 }));
         }
         self.shared_triggers = None;
-        self.owner = Some(owner);
+        self.owner = owner;
         self.remote = remote;
         self.scene = scene;
         for object in &mut self.instances {
             object.owner = self.owner;
             if object.master.is_none() {
-                object.master = Some(Key::Character(owner));
+                object.master = owner.map(Key::Character);
             }
             object.remote = remote;
         }
@@ -682,6 +715,34 @@ impl ObjectWorld {
         }
         std::mem::take(&mut self.messages)
     }
+    /// 4FA519、4FA7E2 从控制角色 +708 取网络域，生成者仍是 21h 的 MAP 行。
+    /// 控制者和副本都转交给对应席位，随后用该席位与技能共用的编号分配器和收包表。
+    pub fn route_map_children(&mut self, seat: u8, actor: &mut ObjectWorld) {
+        self.collect_outputs();
+        let network = dnf_protocol::peer::passive_network(seat);
+        for (parent, mut request) in self.expected_children.drain(..) {
+            if let Some(id) = &mut request.controller {
+                id[0] = network;
+            }
+            actor.expected_children.push((parent, request));
+        }
+        if self
+            .outputs
+            .iter()
+            .any(|o| matches!(o.3, Command::Create(_)))
+        {
+            for mut output in std::mem::take(&mut self.outputs) {
+                if let Command::Create(request) = &mut output.3 {
+                    if let Some(id) = &mut request.controller {
+                        id[0] = network;
+                    }
+                    actor.outputs.push(output);
+                } else {
+                    self.outputs.push(output);
+                }
+            }
+        }
+    }
     /// 只查找这个发送席位已登记的受控实例。
     fn received(&mut self, id: Identity) -> Result<&mut PassiveObject> {
         ensure!(self.remote, "local object cannot receive peer command");
@@ -701,11 +762,34 @@ impl ObjectWorld {
     }
     /// 942C54 的被动对象状态不共用角色的状态编号。
     pub fn receive_object_state(&mut self, p: &SetStatePacket, now: i32) -> Result<()> {
-        ensure!(
-            p.arguments.is_empty() && p.state != 1,
-            "unsupported object state arguments"
-        );
+        // 620520 的预警只属于地图中的可破坏物件。角色及 APC 创建的 OBJ 仍以 2 为首个自定义状态。
+        if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
+            && p.state == 2
+            && p.arguments.is_empty()
+        {
+            let o = self.received([p.network_id, p.object_id])?;
+            if o.stage.warning_until.is_some() || o.definition.breakable.is_some() {
+                return o.trap_warning(now);
+            }
+        }
+        if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
+            && matches!(p.state, 0 | 3)
+            && self
+                .received([p.network_id, p.object_id])?
+                .receive_device_state(p.state, &p.arguments, now)?
+        {
+            return Ok(());
+        }
+        if p.state == 1 {
+            let o = self.received([p.network_id, p.object_id])?;
+            return o.receive_damage_state(&p.arguments, now);
+        }
+        ensure!(p.arguments.is_empty(), "unsupported object state arguments");
         let o = self.received([p.network_id, p.object_id])?;
+        if o.will_driver.is_some() {
+            ensure!(matches!(p.state, 3 | 4), "invalid WillDriver object state");
+            return o.receive_action_state(p.state, now);
+        }
         ensure!(
             p.state == 0
                 || o.definition
@@ -732,6 +816,32 @@ impl ObjectWorld {
         }
         Ok(())
     }
+    /// 4AA360 的父对象读取在原创建调用内完成。这里 ACT、PTL 和收包分批处理，跨批次只保留属性。
+    pub(super) fn preserve_creation_sources(&mut self) {
+        if self.pending_attacks.is_empty()
+            && !self.instances.iter().any(|o| o.dead && o.inherited_attack.is_some()) {
+            return;
+        }
+        let sources = self.outputs.iter().filter_map(|(id, _, _, command)| {
+            if let Command::Create(c) = command {
+                Some(c.master.unwrap_or_else(|| self.local_key(*id)))
+            } else { None }
+        }).chain(self.expected_children.iter().filter_map(|(_,c)| c.master))
+            .chain(self.expected_removals.iter().map(|c| c.master))
+            .filter_map(|key| match key {
+                Key::Passive(owner, id) if owner == self.owner => Some(id),
+                _ => None,
+            }).collect::<std::collections::HashSet<_>>();
+        self.pending_attacks.retain(|id,_| sources.contains(id));
+        if !sources.is_empty() {
+            for o in &self.instances {
+                if o.dead && sources.contains(&o.id) && let Some(attack) = o.inherited_attack {
+                    self.pending_attacks.insert(o.id, attack);
+                }
+            }
+        }
+    }
+
     /// 只把被动对象有明确消费者的命令递交给目标实例。
     pub fn apply_to_object(&mut self, key: Key, cmd: Command, now: i32) -> Result<()> {
         if let Key::Passive(owner, id) = key

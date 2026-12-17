@@ -30,7 +30,7 @@
 | [/monster] | 1767 | 1767 | map/sunderlandpoison/b801.map:451 | 词法识别；语义待验证 |
 | [/passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:359 | 词法识别；语义待验证 |
 | [/sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:46 | 词法识别；语义待验证 |
-| [/special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:486 | 词法识别；语义待验证 |
+| [/special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:486 | 结束 special passive object 表 |
 | [/tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:29 | 词法识别；语义待验证 |
 | [/town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:72 | 词法识别；语义待验证 |
 | [/virtual movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:90 | 词法识别；语义待验证 |
@@ -96,7 +96,7 @@
 | [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 词法识别；语义待验证 |
 | [shadow type] | 6 | 5 | map/hendonmyre/hendon_pub_pvp v2.map:26 | 词法识别；语义待验证 |
 | [sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:44 | 词法识别；语义待验证 |
-| [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 词法识别；语义待验证 |
+| [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项 |
 | [tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:19 | 词法识别；语义待验证 |
 | [town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:47 | 词法识别；语义待验证 |
 | [type] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:17 | 词法识别；语义待验证 |

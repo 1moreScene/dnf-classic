@@ -7,13 +7,11 @@ use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result};
 use dnf_game::{
     character::player_skill_environment::PlayerSkillEnvironment,
-    skill::{
-        CNRDSkill, SkillDataTables, SkillModifierChain, SkillOwner, SkillType, integer_level_table,
-    },
+    skill::{CNRDSkill, SkillDataTables, SkillModifierChain, SkillOwner, SkillType},
 };
 use dnf_pvf::{
     appearance::numbered_paths,
-    skill::{MODE_TAGS, SkillDocument, SkillProperty, SkillValue},
+    skill::{MODE_TAGS, SkillDocument, SkillProperty},
 };
 use serde::Serialize;
 
@@ -48,29 +46,15 @@ impl SkillInfoReport {
         let data = SkillDataTables::from_document(doc, owner.modifier.job as usize, self.mode)?;
         let mut skill = CNRDSkill::new(self.skill, data);
         skill.level = self.levels.level;
-        let mut maximum = 0;
-        let mut texts = std::collections::BTreeMap::new();
-        let mut properties = std::collections::BTreeMap::new();
-        let mut start = [0.0; 2];
-        for declaration in doc.declarations_for_mode(self.mode)? {
-            let tag = declaration.tag.as_str();
-            match &declaration.value {
-                SkillValue::Text(value) => {
-                    texts.insert(tag, assets.script_text(value)?);
-                }
-                SkillValue::Integers(v) if tag == "[maximum level]" => maximum = v[0],
-                SkillValue::Integers(v) if tag == "[start cool time]" => {
-                    start = [v[0] as f32, v[1] as f32]
-                }
-                SkillValue::Property(p)
-                    if (p.level_range[0]..=p.level_range[1]).contains(&self.levels.level) =>
-                {
-                    properties.entry(tag).or_insert(p);
-                }
-                _ => {}
-            }
-        }
-        let text = |tag: &str| texts.get(tag).map(String::as_str).unwrap_or_default();
+        let maximum = skill.data.maximum_level;
+        let description = &skill.data.description;
+        let text = |value: &Option<dnf_pvf::character::TextValue>| -> Result<String> {
+            Ok(value
+                .as_ref()
+                .map(|v| assets.script_text(v))
+                .transpose()?
+                .unwrap_or_default())
+        };
         let strings = &assets.strings;
         let category = strings.getStr(match self.mode {
             4 => 0x1db6,
@@ -84,10 +68,14 @@ impl SkillInfoReport {
             0xffc8c8c8
         };
         self.page.line(
-            &format!("{} Lv {}{category}", text("[name]"), self.levels.level),
+            &format!(
+                "{} Lv {}{category}",
+                text(&description.name)?,
+                self.levels.level
+            ),
             title,
         );
-        self.page.line(text("[name2]"), title);
+        self.page.line(&text(&description.name2)?, title);
         self.page.rows += 1;
         let cast = skill.casting_time(&mut owner.modifier);
         let casting = if cast > 0 {
@@ -118,22 +106,16 @@ impl SkillInfoReport {
                 cost_color(cooldown, skill.cool_time(self.levels.level, None)?),
             );
         }
-        if start != [0.0; 2] {
-            let table = integer_level_table(start, maximum)?;
-            let ms = table
-                .get((self.levels.level - 1) as usize)
-                .copied()
-                .unwrap_or_default();
-            if ms > 0 {
-                self.page.line(&seconds(strings.getStr(0x1db0)?, ms), WHITE);
-            }
+        let ms = skill.start_cool_time_ms(-1);
+        if ms > 0 {
+            self.page.line(&seconds(strings.getStr(0x1db0)?, ms), WHITE);
         }
-        let explain = text("[command key explain]");
+        let explain = text(&description.command_key_explain)?;
         if !explain.is_empty() {
             if self.blocked {
                 self.page.line(strings.getStr(0x47e)?, RED);
             } else {
-                self.page.line(explain, WHITE);
+                self.page.line(&explain, WHITE);
             }
         }
         let advantage = [
@@ -147,10 +129,11 @@ impl SkillInfoReport {
             )?;
             self.page.line(&hint.replace("%%", "%"), HINT);
         }
-        let basic = text("[basic explain]");
-        let has_brief = !basic.is_empty() || properties.contains_key("[basic property]");
+        let basic = text(&description.basic_explain)?;
+        let basic_property = description.property(skill.level, true);
+        let has_brief = !basic.is_empty() || basic_property.is_some();
         if self.detailed || !has_brief {
-            if let Some(property) = properties.get("[level property]") {
+            if let Some(property) = description.property(skill.level, false) {
                 self.page.rows += 1;
                 self.page.wrap(
                     font,
@@ -158,15 +141,15 @@ impl SkillInfoReport {
                     WHITE,
                 )?;
             }
-            let explain = text("[explain]");
+            let explain = text(&description.explain)?;
             if !explain.is_empty() {
                 self.page.rows += 1;
-                self.page.wrap(font, explain, GRAY)?;
+                self.page.wrap(font, &explain, GRAY)?;
             }
         } else if !basic.is_empty() {
             self.page.rows += 1;
-            self.page.wrap(font, basic, GRAY)?;
-        } else if let Some(property) = properties.get("[basic property]") {
+            self.page.wrap(font, &basic, GRAY)?;
+        } else if let Some(property) = basic_property {
             self.page.rows += 1;
             self.page.wrap(
                 font,

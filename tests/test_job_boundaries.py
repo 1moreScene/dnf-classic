@@ -168,7 +168,10 @@ class JobBoundaries(unittest.TestCase):
         self.assertEqual(data['dend']['live'], 0)
         self.assertEqual([e['index'] for e in data['dend']['events']], [9905])
         self.assertTrue(data['rejected_skills'])
-        self.assertEqual(data['emitters'], [1, 1, 1, [[2000, True], [4000, True], [6000, False]]])
+        # 80 毫秒时已推进过一次，原指令按这一批的时间差从当前时间回推。
+        from reference_particle import OriginalParticle
+        ages = OriginalParticle().ages(3, 6000 - 80)
+        self.assertEqual(data['emitters'], [1, 1, 1, [[6000 - age, age > 0] for age in ages]])
         self.assertEqual(data['stop'], [[0, 0, 0]] * 2)
         self.assertEqual(data['slide'], [[300, 0, 0]] * 2)
 

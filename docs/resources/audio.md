@@ -2,6 +2,12 @@
 
 客户端以 `audio.xml` 中的 `AudioTagDatabase` 为入口。普通窗口创建一个 [AudioProcessor](../../crates/client/src/audio/mod.rs)，控件、角色、场景共用它。背景音乐独占一条流，界面音、动作音和环境音使用音效音量。窗口重绘、角色选择与创建之间切换、同一场景的控件重建都不会重启同一首音乐。
 
+## 物品移动
+
+`94F405` 在拾取时播放 ITEM_PICK，命令 19 成功后 `487221` 通过实例 +40 查移动声音。按 `8DD932` 和 `8D8C3F` 对应的 EQU 与 STK 注册脚本收集非空 `[move wav]`，在原始 audio.xml 中按 ID 取 FILE。当前样本共 47 个不同标签，其中 43 个有声明，5 个 WAV 已在装扮清单中。其余 38 个由维护脚本按引用合并到 `SoundPacks/item_move.npk`，逐条来源见 `item-drag-audio.json` 的 sources。SQUARESWD_TOUCH 对应 `sounds/char/swordman/weapon/sqrSwd_touch.wav`。
+
+原 XML 未定义 BONESWD_TOUCH、ROSARY_TOUCH、STONE_TOUCH、UI_MONEY_DROP。保留在清单的 missing_roots，并保留运行时未挂载诊断。使用 `tools/audio_resources.py` 更新本地清单与增量包，重启客户端后生效。
+
 ## 证据来源
 
 使用仓库 `raw-exe/DNF.exe`，映像基址 `0x00400000`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。下文地址均为该映像的虚拟地址。用 [audio_evidence.py](../../tools/audio_evidence.py) 从 PE 节表重读导入、虚表、宽字符串、设置表和代码区间摘要，生成 [audio-exe.json](evidence/audio-exe.json)。同版本的 Ghidra 静态分析记录如下。

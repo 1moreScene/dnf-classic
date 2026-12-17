@@ -197,6 +197,22 @@ class MasterControl(unittest.TestCase):
         payload = b''.join(v.to_bytes(2,'little') for v in fields[2:])
         self.assertEqual(u.receive_assignment(payload),22)
 
+    def test_confused_mob_credit(self):
+        """原 +22D8 初值和无主怪物的 +2BC 空返回。有效角色先命中过时不覆盖其编号。"""
+        u = OriginalMaster()
+        c = u.cpu
+        victim = 0x2068000
+        u.write(victim, u.table, 700, 100, 0x211, 0, 10002)
+        c.reg_write(UC_X86_REG_ESI, victim)
+        c.emu_start(0x4c1650, 0x4c165a, count=1)
+        self.assertEqual(u.read(victim + 0x22d8), 65535)
+        self.assertEqual(u.call(0x7ae9d0, u.obj), 0)
+        for previous in (65535, 11):
+            u.write(victim + 0x22d8, previous)
+            u.call(0x501600, victim, u.obj)
+            self.assertEqual(u.read(victim + 0x2434), u.obj)
+            self.assertEqual(u.read(victim + 0x22d8), previous)
+
     def test_summon_owner_and_master(self):
         """原 16 的召唤来源、06 的控制者和 2BC 追溯的角色可以不同，移除顺序各自生效。"""
         u = OriginalMaster()

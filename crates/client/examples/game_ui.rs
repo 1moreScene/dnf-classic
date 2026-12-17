@@ -109,7 +109,7 @@ fn build(
         assets,
     )?;
     ui.build(&mut scene, assets, font, character, None)?;
-    ui.options.build_menu(&mut scene, assets)?;
+    ui.options.build_menu(&mut scene, assets, false)?;
     scene.drain_events();
     Ok(scene)
 }

@@ -121,6 +121,26 @@ fn install_enum(destination: &mut i32, text: &str, values: &[&str]) {
     }
 }
 impl AttackInfo {
+    /// 4F941E 检查 +1C、+00 和 +08，完全无伤害的辅助碰撞不延长连击。
+    pub fn can_combo(&self) -> bool {
+        self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0
+    }
+
+    /// 4BE45B..4BE49D 在霸体和死亡分支之前排除无反应及人型护甲例外。
+    pub fn reacts_to_hit(&self, human_armor: bool) -> bool {
+        self.damage_reaction != 0 && !(self.damage_reaction == 3 && human_armor)
+    }
+
+    /// 4FB855..4FBA32 的受击音效选择，STUCK 时不播放本次 hit wav。
+    pub fn hit_sound(&self, stuck: bool) -> &str {
+        if !stuck {
+            &self.hit_wav
+        } else if self.blood {
+            "STUCK_BLADE"
+        } else {
+            "STUCK_BLUNT"
+        }
+    }
     /// 944324 在第一个空槽写入类型、概率和等级，保留该槽原有的时长与参数。
     pub fn add_active_status(
         &mut self,
@@ -137,7 +157,11 @@ impl AttackInfo {
         s.level = p.level.into();
         true
     }
-    /// 严格声明解析后，按原声明顺序安装全部 ATK 标签；重复标量覆盖，元素去重，状态参数追加。
+    /// 角色、怪物和被动对象共用原 8A19D0 的播放读取与安装顺序。
+    pub fn from_script(raw: &[u8]) -> Result<Self> {
+        Self::from_document(&AttackDocument::parse_for_playback(raw)?)
+    }
+    /// 按原声明顺序安装全部 ATK 标签；重复标量覆盖，元素去重，状态参数追加。
     pub fn from_document(document: &AttackDocument) -> Result<Self> {
         let mut result = Self::default();
         for declaration in &document.declarations {
@@ -172,10 +196,6 @@ impl AttackInfo {
                     } else {
                         result.elemental_properties.clear();
                     }
-                }
-                ("[active status]", AttackValue::Text(value)) if value == "[none]" => {
-                    let index = usize::from(result.active_status[0].status != 18);
-                    result.active_status[index].status = 18;
                 }
                 ("[active status]", AttackValue::ActiveStatus(value)) => {
                     // 原 8A19D0 根据第一个槽是否仍为 none 选择 0 或 1，并不会依声明次数依次占满三个槽。

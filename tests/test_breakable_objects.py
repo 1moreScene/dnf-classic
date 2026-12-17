@@ -1,0 +1,153 @@
+"""固定版本原指令对照及 Rust 正式 MAP、受击、发包和奖励测试。"""
+import hashlib
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_ESI, UC_X86_REG_ESP
+from reference_passive_action import PassiveActionMachine
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class BreakableTests(unittest.TestCase):
+    """复用对象映像，只隔离 getAttackInfo 的返回指针和判交函数。"""
+
+    def test_monster_ai_condition(self):
+        """保留实际 51CF90 行遍历与 50ED70 比较，只替换时钟、状态、HP、计数和发送接口。"""
+        for hp, nearby, expected in [(50, 0, (0, 0)), (51, 1, (2, 0)),
+                                     (51, 2, (2, 1)), (51, 3, (2, 2))]:
+            with self.subTest(hp=hp, nearby=nearby):
+                m = PassiveActionMachine()
+                manager = m.obj + 0x10000
+                m.write(manager + 0x90, m.slots, m.slots + 4)
+                m.write(m.slots, m.obj)
+                table = 0xE25994
+                m.write(m.obj, table)
+                m.write(m.obj + 0x261C, 0xFFFFFFFF, 0xFFFFFFFF)
+                m.write(0xD0128C, m.stop + 0x600)
+                m.stub(m.stop + 0x600, 0, result=1000)
+                for offset, count, result in [(0x2C, 1, 1), (0x23C, 0, 0),
+                                              (0x240, 0, hp), (0x244, 0, 101),
+                                              (0x40, 0, 0x211), (0x44, 0, 10000)]:
+                    address = m.stop + 0x700 + offset
+                    m.write(table + offset, address)
+                    m.stub(address, count, result=result)
+                m.stub(0x4A8E70, 0, result=1)
+                m.stub(0x50C3F0, 4, 4, result=nearby)
+                m.stub(0x571010, 1, 1, result=2)
+                for changed in (True, False):
+                    m.packet.clear()
+                    m.write(m.stack, m.stop)
+                    m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+                    m.cpu.reg_write(UC_X86_REG_ECX, manager)
+                    m.run(0x51CF90, m.stop)
+                    # 消息头先写，只有存在变化时才追加终止符并提交。
+                    self.assertEqual(m.packet, [0x22, 2, 0x211, 10000, *expected, 0xFFFF]
+                                     if changed else [0x22, 2])
+                    m.write(m.obj + 0x261C, *expected)
+
+    def test_ai_drop_offset(self):
+        """运行原工厂跳转表及 5118E3 到 5118FB，验证两个不同值的真实输入。"""
+        machine = PassiveActionMachine()
+        self.assertEqual(machine.read(0xDF48A4 + 0x674), 0x7AB9E0)
+        machine.write(machine.obj, 0xDF48A4)
+        setter = machine.stop + 0x400
+        machine.write(0xDF48A4 + 0x8C, setter)
+        machine.stub(setter, 3, 3)
+        for axis, value in enumerate((100, 180, 30)):
+            address = setter + 16 * (axis + 1)
+            machine.write(0xDF48A4 + 0x98 + 4 * axis, address)
+            machine.stub(address, 0, result=value)
+        for index, x, y in [(61704, 300, 150), (61456, 200, 0), (61811, 0, 0),
+                            (61812, 0, 0), (61813, 0, 0)]:
+            with self.subTest(index=index):
+                machine.cpu.reg_write(UC_X86_REG_ESI, index)
+                machine.run(0x7C2F90, 0x7C8952)
+                machine.cpu.reg_write(UC_X86_REG_ESI, machine.slots)
+                machine.cpu.reg_write(UC_X86_REG_EBX, machine.obj)
+                machine.write(machine.slots + 0x390, x, y)
+                machine.run(0x5118E3, 0x5118FB)
+                self.assertEqual(machine.read(machine.obj + 0x2FC4), x)
+                self.assertEqual(machine.read(machine.obj + 0x2FC8), x)
+                # 隔离物品分配，保留两次取坐标和真正传入选点前的位置改写。
+                machine.write(machine.stack, machine.stop, *([0] * 8))
+                machine.cpu.reg_write(UC_X86_REG_ESP, machine.stack)
+                machine.cpu.reg_write(UC_X86_REG_ECX, machine.obj)
+                machine.run(0x7AB9E0, 0x511230)
+                self.assertEqual(machine.log[-1], (setter, machine.obj, [100 + x, 180 + x, 30]))
+
+    def test_mechanism_resources(self):
+        """验证副本运行时挂载的资源包、IMG 切片和国服字符串文件。"""
+        root = ROOT / "dnf-client"
+        for name in ("dungeon-tombstone-resources", "tombstone-audio", "dungeon-vehicle-resources", "vehicle-audio", "dungeon-fairy-text",
+                     "dungeon-mechanism-resources", "mechanism-audio"):
+            manifest = json.loads((root / (name + ".json")).read_bytes())
+            for asset in manifest["packages"] + manifest.get("files", []):
+                path = root / (asset.get("output") or asset["path"])
+                with self.subTest(path=path):
+                    data = path.read_bytes()
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), asset["sha256"])
+                    for entry in asset.get("entries", []):
+                        if isinstance(entry, dict):
+                            offset = entry["offset"]
+                            raw = data[offset:offset + entry["bytes"]]
+                            self.assertEqual(hashlib.sha256(raw).hexdigest(), entry["sha256"])
+
+    def test_grass(self):
+        """原初始化写入限制位和次数，逐一核对有血、无血的跳转终点。"""
+        m = PassiveActionMachine()
+        base = m.obj
+        for gate in (0, 1, 2):
+            for motion in (0, m.action):
+                m.write(base + 0x898, 0)
+                m.write(base + 0x208, m.slots, m.slots + 8)
+                m.write(m.slots, 42, gate, motion)
+                m.write(base + 0xf4, m.slots + 8, m.slots + 12)
+                m.cpu.reg_write(UC_X86_REG_ESI, base)
+                m.cpu.reg_write(UC_X86_REG_EBX, 1)
+                m.run(0x61c4a2, 0x61c4ff)
+                self.assertEqual(m.read(base + 0x898), int(gate == 1))
+                self.assertEqual(m.read(base + 0x884), 2 if motion else 1)
+                m.run(0x61c278, 0x61c282 if gate == 1 else 0x61c296)
+                for blood in (0, 1):
+                    m.write(m.action + 0x17c, blood)
+                    m.cpu.reg_write(UC_X86_REG_EAX, m.action)
+                    m.run(0x61c28c, 0x61c296 if blood else 0x61c2f2)
+        m.write(base + 0x880, 0)
+        for hits in (1, 2):
+            m.cpu.reg_write(UC_X86_REG_ECX, base)
+            m.run(0x5ee150, 0x5ee156)
+            self.assertEqual(m.read(base + 0x880), hits)
+
+    def test_map_object(self):
+        """执行原七个整数槽的读取，最后一项停在传给两个 HP 接口前。"""
+        m = PassiveActionMachine()
+        m.write(m.obj + 0x208, m.slots, m.slots + 28)
+        m.write(m.slots, 1, 3, 7, 10, 20, 30, 500)
+        m.write(m.obj + 0x894, 0)
+        m.cpu.reg_write(UC_X86_REG_ESI, m.obj)
+        m.run(0x61f7c0, 0x61f819)
+        self.assertEqual([m.read(m.obj + k) for k in
+                          (0x88c, 0x890, 0x894, 0x87c, 0x880, 0x884)], [1, 3, 1, 10, 20, 30])
+        self.assertEqual(m.cpu.reg_read(UC_X86_REG_EAX), 500)
+
+    def test_mechanism_evidence(self):
+        """核对本次独立机关、精灵、掉落和怪物行动的指令范围指纹。"""
+        import sys
+        subprocess.run([sys.executable, "tools/mechanism_evidence.py", "--check"],
+                       cwd=ROOT, check=True)
+
+    def test_runtime(self):
+        """运行真实 PVF 上的客户端、游戏逻辑和服务端测试，无需操纵桌面。"""
+        subprocess.run(["cargo", "--config", "profile.dev.package.dnf-game.opt-level=0",
+                        "--config", "profile.dev.package.dnf-pvf.opt-level=0",
+                        "--config", "profile.dev.package.dnf-client.opt-level=0",
+                        "test", "--offline", "--locked", "-p", "dnf-game",
+                        "-p", "dnf-protocol", "-p", "dnf-server", "-p", "dnf-client", "--lib", "--bins",
+                        "--no-fail-fast", "breakable"], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

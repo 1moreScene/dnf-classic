@@ -22,6 +22,10 @@ pub trait HitCharacter {
     fn runtime_mut(&mut self) -> &mut CharacterRuntime;
     /// 原 +32C 的职业覆盖，公共基础响应仍由同一个防御对象计算。
     fn defense_response(&mut self, attacker: u32) -> Result<DefenseResponse>;
+    /// 防御职业需要看到原攻击方向和接触高度，普通角色保留公共响应。
+    fn before_defense(&mut self, _attack: &crate::attack::AttackInfo,
+        _direction: crate::character::movement::MovementDirection,
+        _contact: CollisionBox, _stuck: bool) {}
     /// 仅本体攻击成功后提供真实目标，物件和 STUCK 不触发抓取。
     fn contact(&mut self, _target: &mut dyn HitCharacter) -> Result<()> {
         Ok(())
@@ -33,12 +37,25 @@ pub trait HitCharacter {
 /// 单次接收的实际结果；通知顺序可观察，伤害与当前 HP 分别由各自公共所有者完成。
 pub struct CharacterHitResult {
     pub received: bool,
+    /// 4F93E9..4F946E 的攻击资料与防御响应门，保留状态变化之前的浮空标记。
+    pub combo_airborne: Option<bool>,
     pub back_attack: bool,
     pub counter_attack: bool,
     pub report: Option<HpDamagePacket>,
     pub effect: Option<super::hit_effect::HitEffect>,
     pub damage: Option<DamageCalculationResult>,
     pub callbacks: Vec<HitCallback>,
+}
+
+impl CharacterHitResult {
+    /// 对手为 APC 时仍使用受击之前取得的浮空、防御和方向信息。
+    pub fn scoring_hit(&self) -> crate::dungeon::score::ScoringHit {
+        crate::dungeon::score::ScoringHit {
+            airborne: self.combo_airborne,
+            back: self.back_attack,
+            counter: self.counter_attack,
+        }
+    }
 }
 
 /// 主体命中直接复用碰撞源接收入口。
@@ -104,6 +121,7 @@ fn receive_character_hit(
     {
         return Ok(CharacterHitResult {
             received: false,
+            combo_airborne: None,
             back_attack: false,
             counter_attack: false,
             report: None,
@@ -113,6 +131,7 @@ fn receive_character_hit(
         });
     }
     let mut pair = Pair {
+        combo_airborne: None,
         object,
         back_attack: false,
         counter_attack: false,
@@ -149,8 +168,12 @@ fn receive_character_hit(
             }
         }
     }
+    if let Some(report) = pair.report {
+        pair.target.runtime_mut().damage.reports.push(report);
+    }
     Ok(CharacterHitResult {
         received,
+        combo_airborne: pair.combo_airborne,
         back_attack: pair.back_attack,
         counter_attack: pair.counter_attack,
         effect: pair.effect,
@@ -164,6 +187,7 @@ struct Pair<'a, 'b> {
     counter_attack: bool,
     object: Option<&'a mut crate::passive_object::PassiveObject>,
     stop_object: bool,
+    combo_airborne: Option<bool>,
     enemy: bool,
     packet: &'a HitPacket,
     report: Option<HpDamagePacket>,
@@ -188,6 +212,10 @@ pub(crate) fn passive_attacker_hit(
             .resources
             .outputs
             .push(crate::character::runtime_resources::ActionOutput::GlobalSound(tag.clone()));
+    }
+    // 679D6A..67A000 普通枪弹的 STUCK 分支也会检查发射者，不影响装备生成物。
+    if object.gunner_bullet {
+        source.request_wear(9, -1);
     }
     if !source.controlling || object.piercing_power.is_none() {
         return Ok(false);
@@ -236,20 +264,26 @@ impl Pair<'_, '_> {
     }
     /// 目标主回调在所有前置通知后求值，不缓存入口前的防御、HP 或主体帧。
     fn target_hit(&mut self, stuck: bool, contact: CollisionBox) -> Result<()> {
+        let target = self.target.runtime();
+        let direction = self.object.as_deref().map_or_else(
+            || self.source().hit_direction_to(target),
+            |o| o.direction(target.position()[0]),
+        );
+        let attack = self.attack().clone();
+        self.target.before_defense(&attack, direction, contact, stuck);
         // 原 4FB830 在 STUCK 门之前也查询防御；普通命中在此安装目标的命中暂停。
         let feedback = self.target.defense_response(1)?;
+        self.target.runtime_mut().defense_wear(&attack, feedback, stuck);
+        if attack.can_combo() && feedback.kind != 3
+            && (feedback.kind != 2 || feedback.damage_percent > 0)
+        {
+            let target = self.target.runtime();
+            self.combo_airborne = Some(target.action.state == crate::character::state::CharacterState::Damage
+                && target.position()[2] > 0);
+        }
         // 4FB855..4FBA32：接收方按实际碰撞源取 ATK，STUCK 与成功命中互斥。
         if feedback.kind != 2 {
-            let sound = if stuck {
-                if self.attack().blood {
-                    "STUCK_BLADE"
-                } else {
-                    "STUCK_BLUNT"
-                }
-                .to_owned()
-            } else {
-                self.attack().hit_wav.clone()
-            };
+            let sound = self.attack().hit_sound(stuck).to_owned();
             self.target.runtime_mut().resources.play(&sound);
         }
         if !stuck && feedback.kind != 2 && self.target.runtime().hit_damage_type() != 2 {
@@ -268,11 +302,6 @@ impl Pair<'_, '_> {
         }
         let source = self.source();
         let target = self.target.runtime();
-        let attack = self.attack().clone();
-        let direction = self.object.as_deref().map_or_else(
-            || source.hit_direction_to(target),
-            |o| o.direction(target.position()[0]),
-        );
         if feedback.kind != 2
             && matches!(target.hit_damage_type(), 0 | 1)
             && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0)
@@ -340,11 +369,7 @@ impl Pair<'_, '_> {
                 let target = self.target.runtime();
                 let mut input = DamageCalculationInput {
                     attack: attack.clone(),
-                    attacker: AttackerDamageProperties::initial_character(
-                        &source.attributes,
-                        source.queue.object_flags,
-                        source.level,
-                    )?,
+                    attacker: AttackerDamageProperties::from_attack_source(source, self.object.as_deref())?,
                     defender: DefenderDamageProperties::against_character(
                         &source.attributes,
                         &target.attributes,
@@ -360,12 +385,32 @@ impl Pair<'_, '_> {
                     ),
                     rules: self.rules.clone(),
                 };
+                input.event.hp_damage_addition =
+                    attack.weakness_damage(target.resources.statuses.room_seed, target.hp.value, None);
+                target
+                    .resources
+                    .equipment_damage
+                    .defend(&mut input, target.hp.value, || {
+                        target.attributes.integer("[hp max]")
+                    })?;
+                if self.object.is_none() {
+                    source.apply_equipment_hit(&mut input, target.position());
+                }
                 if let Some(o) = self.object.as_deref() {
                     input.event.attacker_passive_template = o.definition.index as i32;
                     input.event.defender_has_appendage_6 = target.has_active_status(
                         crate::character::active_status::ActiveStatus::Lightning,
                     );
                 }
+                let source_id = self
+                    .source()
+                    .network_identity
+                    .unwrap_or(self.packet.attacker);
+                let r = self.target.runtime_mut();
+                input.event.additional_hit_bonus =
+                    r.damage
+                        .last_hit
+                        .record(r.resources.now_ms, source_id, true);
                 let mut environment = InitialEnvironment;
                 input.calculate(&mut environment)?
             } else {
@@ -378,7 +423,7 @@ impl Pair<'_, '_> {
             let before = self.target.runtime().hp.value;
             self.target
                 .runtime_mut()
-                .apply_direct_hit_damage(&attack, value.damage)?;
+                .apply_hit_damage(&attack, value.damage)?;
             let hp = self.target.runtime().hp.value;
             if has_damage {
                 self.report = Some(HpDamagePacket {
@@ -396,7 +441,7 @@ impl Pair<'_, '_> {
             }
             self.damage = Some(value);
         }
-        if attack.damage_reaction != 0 {
+        if attack.reacts_to_hit(true) {
             let response = self.target.defense_response(1)?;
             let rigidity = self.source().attributes.hit_stun.integer();
             self.target

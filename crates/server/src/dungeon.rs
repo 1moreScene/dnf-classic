@@ -7,7 +7,7 @@ use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
     Frame,
     dungeon::{
-        DungeonInfo, FinishLoading, MapCreateInfo, MapInfo, Notification, SelectDungeon,
+        DungeonInfo, FinishLoading, MapInfo, Notification, SelectDungeon,
         SelectDungeonReply, StartMap,
     },
     player::PlayerData,
@@ -17,8 +17,8 @@ pub(super) use play::Combat;
 use rand::{Rng, seq::IndexedRandom};
 
 pub(super) struct Instance {
-    entry: DungeonEntry,
-    combat: Combat,
+    pub(super) entry: DungeonEntry,
+    pub(super) combat: Combat,
     expected: LoadingValues,
 }
 
@@ -46,7 +46,7 @@ fn named_monster(id: u16) -> bool {
 
 impl Session {
     /// 单人和队伍都以当前地图的加载确认为准，选图和等待其他席位时不能消耗装备或材料。
-    fn room_ready(&self, store: &Store) -> bool {
+    pub(super) fn room_ready(&self, store: &Store) -> bool {
         let entry = match store.parties.run(self.actor_id) {
             Some(crate::party::Run::Dungeon { entry, .. }) => entry.as_ref(),
             Some(crate::party::Run::Selecting(_)) => return false,
@@ -86,11 +86,14 @@ impl Session {
             return Ok(denied);
         };
         for item in &rows {
-            if !matches!(item.id, 3187 | 3033..=3037) || !store.stackables.contains(&item.id) {
+            // InventoryHandlers.cs 238..243 的普通副本耗材范围。持有材料不等于可以任意删除。
+            let Some(stk) = store.equipment.1.stackables.get(&item.id) else {
                 return Ok(denied);
-            }
-            let dest = dnf_game::inventory::destination(&store.equipment, &store.archive, item.id)?;
-            if !dest.stackable || !dest.accepts(0, item.slot) {
+            };
+            if !matches!(item.id, 3187 | 3033..=3037)
+                || stk.kind != "[material]"
+                || !dnf_game::inventory::stackable_destination(stk)?.accepts(0, item.slot)
+            {
                 return Ok(denied);
             }
         }
@@ -102,16 +105,8 @@ impl Session {
         let mut inventory = data.inventory.clone();
         inventory.apply(&update.body, false)?;
         let tx = store.database.transaction()?;
-        for item in &rows {
-            let old = data.inventory.spaces[&0][&item.slot].additional;
-            let changed = if old == item.amount {
-                tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",rusqlite::params![row.id,item.slot,item.id,old])?
-            } else {
-                tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",rusqlite::params![row.id,item.slot,item.id,old,item.amount])?
-            };
-            if changed != 1 {
-                return Ok(denied);
-            }
+        if !consume_stacks(&tx, row.id, data, &rows)? {
+            return Ok(denied);
         }
         tx.commit()?;
         data.inventory = inventory;
@@ -273,12 +268,7 @@ impl Session {
             position,
             map_random_seed: random.random(),
             dungeon_flags: 0,
-            info: MapInfo::Create(MapCreateInfo {
-                map_index,
-                monsters: combat.spawn(&entry, maps, map_index, members, position)?,
-                items: Vec::new(),
-                hell_enabled: 0,
-            }),
+            info: MapInfo::Create(combat.prepare_room(&store.archive,&entry,maps,map_index,members,position)?),
         };
         let notifications = [
             Notification::DungeonInfo(info).frame()?,
@@ -288,6 +278,24 @@ impl Session {
             entry.notify(&store.archive, maps, frame)?;
         }
         combat.plan_hunts(&entry, maps, position)?;
+        // 先验证所有席位，再原子扣费。只有通过入场事务才发布挑战和首房。
+        if entry.script().uses_fatigue() {
+            let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
+            let mut recipients = [None; 4];
+            for (seat, actor) in seats.into_iter().enumerate() {
+                if let Some(actor) = actor {
+                    recipients[seat] = Some((actor, store.parties.participant(actor)?.0.id));
+                }
+            }
+            if let Some(seat) = crate::stamina::charge(&store.database, &recipients, true)? {
+                frames.push(Frame {
+                    kind: 1,
+                    opcode: dnf_protocol::town::START_GAME,
+                    body: vec![0, 0x16, seat],
+                });
+                return Ok(reject(0x16));
+            }
+        }
         // 全部验证通过后才注销街道可见性，拒绝不会把玩家移出城镇。
         if let Some(party) = party {
             store.parties.load(party, entry, combat, &notifications)?;
@@ -327,4 +335,25 @@ impl Session {
             .get_or_insert_with(std::time::Instant::now);
         instance.entry.release_loading()
     }
+}
+
+/// 材料消耗与附魔共用同一组带旧编号和旧数量的条件写入；任一槽冲突由外层回滚。
+pub(super) fn consume_stacks(
+    tx: &rusqlite::Transaction<'_>,
+    id: i64,
+    data: &PlayerData,
+    rows: &[dnf_protocol::inventory::Material],
+) -> Result<bool> {
+    for item in rows {
+        let old = data.inventory.spaces[&0][&item.slot].additional;
+        let changed = if old == item.amount {
+            tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",rusqlite::params![id,item.slot,item.id,old])?
+        } else {
+            tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",rusqlite::params![id,item.slot,item.id,old,item.amount])?
+        };
+        if changed != 1 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

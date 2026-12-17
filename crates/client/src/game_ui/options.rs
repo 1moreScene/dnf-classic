@@ -15,6 +15,18 @@ use dnf_pvf::ui::{
 };
 use serde::Serialize;
 
+// 956B75..956C1A，六行按钮占用的区域，不含外框。
+const MENU_ROWS: [i32; 4] = [264, 435 - 26 * 6, 108, 26 * 6];
+
+/// 9505DF → 950A02 → 950BBF。按模式同时限制按钮和命令分派。
+pub(crate) fn system_enabled(name: &str, in_dungeon: bool) -> bool {
+    match name {
+        "system:character" | "system:channel" | "system:exit" => !in_dungeon,
+        "system:town" => in_dungeon,
+        _ => true,
+    }
+}
+
 const WINDOW: WindowKind = WindowKind::Popup(60);
 const IMAGE: &str = "interface/newwindowui/newoptionwindow.img";
 const GROUPS: [usize; 10] = [0, 9, 20, 26, 32, 38, 44, 49, 61, KEY_COUNT];
@@ -326,6 +338,12 @@ impl GameUi {
             }
             if self.options.menu && click {
                 match e.name.as_str() {
+                    // A4E930 跳过禁用按钮。公共命中会穿过禁用行，不能让底层关闭按钮收走菜单。
+                    "system:dismiss"
+                        if scene.pointer.is_some_and(|p| crate::input::contains(MENU_ROWS, p)) =>
+                    {
+                        return Ok(false);
+                    }
                     "system:game" => self.change_options(Some(Page::Game))?,
                     "system:keyboard" => self.change_options(Some(Page::Keyboard))?,
                     _ => self.options.menu = false,
@@ -423,12 +441,17 @@ impl GameUi {
 
 impl CNRDOptionWindow {
     /// 956B75..956C1A 六行按原顺序自下向上定位菜单，整组使用公共九宫格。
-    pub fn build_menu(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+    pub fn build_menu(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        in_dungeon: bool,
+    ) -> Result<()> {
         if !self.menu {
             return Ok(());
         }
         scene.begin_modal();
-        let [x, y] = [264, 435 - 26 * 6];
+        let [x, y, width, height] = MENU_ROWS;
         let outside = scene.add_control(
             Control::new(
                 "system:dismiss",
@@ -445,7 +468,7 @@ impl CNRDOptionWindow {
             scene,
             assets,
             "system:panel",
-            [x - 11, y - 11, 108 + 22, 156 + 22],
+            [x - 11, y - 11, width + 22, height + 22],
             layout::COMMON,
             0,
         )?;
@@ -454,9 +477,11 @@ impl CNRDOptionWindow {
             .enumerate()
         {
             let first = row as i32 * 4;
+            let name = format!("system:{name}");
+            let disabled = !system_enabled(&name, in_dungeon);
             let id = scene.add_control(
                 Control::new(
-                    format!("system:{name}"),
+                    name,
                     [x, y + row as i32 * 26],
                     P::Button(Button {
                         path: "interface/globalnavigation/systemmenu.img".into(),
@@ -465,7 +490,7 @@ impl CNRDOptionWindow {
                 )?,
                 assets,
             )?;
-            scene.set_disabled(id, row == 4)?;
+            scene.set_disabled(id, disabled)?;
             if row < 2 {
                 let label = window::title(assets, 0x52ae, assets.key_name([12, 60][row])?)?;
                 scene.register_help_text(id, [0, 0, 108, 26], [120, 25], label)?;

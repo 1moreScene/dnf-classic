@@ -32,9 +32,65 @@ pub enum ActiveStatus {
 }
 use ActiveStatus::*;
 
+/// 45C53D..45C945 的三组逐槽加数和五个可改第一参数的槽。先在同一能力内覆盖，再按来源相加。
+#[derive(Default, Debug, Clone, Copy)]
+pub struct StatusControl {
+    pub probability: [i32; 18],
+    pub request: StatusRequestControl,
+}
+
+/// 4BFA57 只遍历 0..16，525215 的五项独立于该循环。随施加者取快照，不改变报文。
+#[derive(Default, Debug, Clone, Copy)]
+pub struct StatusRequestControl {
+    level: [i32; 17],
+    duration: [i32; 17],
+    power: [i32; 5],
+}
+
+impl ActiveStatus {
+    /// 8CFE40 的跳表次序，其他状态没有第一参数倍率。
+    fn power_index(self) -> Option<usize> {
+        [Poison, Lightning, Stone, Burn, Bleeding]
+            .iter()
+            .position(|&k| k == self)
+    }
+}
+
+impl StatusControl {
+    /// 8D7E66 的 all 只写三张表，any 不写。按原向量的反向顺序取各槽最后一次赋值。
+    pub(in crate::character) fn append(
+        &mut self,
+        rows: &[dnf_pvf::equipment::ActiveStatusControl],
+    ) {
+        if rows.is_empty() {
+            return;
+        }
+        for (i, kind) in ActiveStatus::ALL.into_iter().enumerate() {
+            if let Some(row) = rows.iter().rev().find(|r| r.status == i || r.status == 19) {
+                self.probability[i] = self.probability[i].wrapping_add(row.probability);
+                if i < self.request.level.len() {
+                    self.request.level[i] = self.request.level[i].wrapping_add(row.level);
+                    self.request.duration[i] = self.request.duration[i].wrapping_add(row.duration);
+                }
+            }
+            if let Some(index) = kind.power_index()
+                && let Some(power) = rows
+                    .iter()
+                    .rev()
+                    .find(|r| r.status == i)
+                    .and_then(|r| r.power)
+            {
+                self.request.power[index] = self.request.power[index].wrapping_add(power);
+            }
+        }
+    }
+}
+
 /// 525254..5252FA 的来源和归属可不同。来源离场后不保留对象指针。
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct ActiveStatusSource {
+    #[serde(skip)]
+    pub control: StatusRequestControl,
     pub identity: Option<[u16; 2]>,
     pub parent: Option<[u16; 2]>,
     pub level: i32,
@@ -45,12 +101,40 @@ impl ActiveStatusSource {
     /// 从伤害属性归属取得智力，独立攻击对象可以另传碰撞标识。
     pub fn character(actor: &CharacterRuntime) -> Result<Self> {
         Ok(Self {
+            control: actor.attributes.status_control.request,
             identity: actor.network_identity,
             parent: None,
             level: i32::from(actor.level),
             intelligence: actor.attributes.primary_stats()?[1],
             user: true,
         })
+    }
+
+    /// 4BFA57..4BFAB4 发生在概率判定之后、524430 之前。独立物件自身没有穿戴属性。
+    pub(crate) fn adjust_request(self, kind: ActiveStatus, slot: &mut AttackActiveStatus) {
+        let i = kind as usize;
+        if !self.user || self.parent.is_some() || i >= self.control.level.len() || slot.level <= 0 {
+            return;
+        }
+        slot.level = slot.level.wrapping_add(self.control.level[i]);
+        slot.duration = truncate_i32(
+            (100. + f64::from(self.control.duration[i]))
+                * f64::from(slot.duration)
+                * f64::from(0.01_f32),
+        );
+    }
+
+    /// 525189..525254 只改实例内的参数副本。0E 发送和接收均保留控制端的原参数。
+    pub(super) fn adjust_power(self, kind: ActiveStatus, parameters: &mut [i32]) {
+        if self.user
+            && self.parent.is_none()
+            && let Some(index) = kind.power_index()
+            && let Some(first) = parameters.first_mut()
+        {
+            let factor =
+                ((100. + f64::from(self.control.power[index])) * f64::from(0.01_f32)) as f32;
+            *first = truncate_i32(f64::from(*first) * f64::from(factor));
+        }
     }
 }
 impl ActiveStatus {
@@ -81,18 +165,29 @@ impl ActiveStatus {
             .copied()
             .context("unknown active status")
     }
+    /// 装备脚本在反引号中省略外层方括号，沿用 FECD90 的实际槽序。
+    pub fn from_equipment_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name().trim_matches(['[', ']']) == name)
+    }
     /// FECD90 的 PVF 名称，和中文编号表共享下标。
     pub fn name(self) -> &'static str {
         dnf_pvf::active_status::NAMES[self as usize]
     }
     /// 523C90 单独映射抗性表，跳过穿刺和回避两种非状态属性。
     pub fn resistance(self, attributes: &CharacterAttributes) -> Result<i32> {
+        self.resistance_tag()
+            .map_or(Ok(0), |tag| attributes.integer(tag))
+    }
+    /// 523C90 的属性表映射同时用于 MOB 声明。
+    pub(crate) fn resistance_tag(self) -> Option<&'static str> {
         let index = match self {
-            Haste | Bless | Element => return Ok(0),
+            Haste | Bless | Element => return None,
             Confuse | Hold | ArmorBreak => self as usize - 1,
             _ => self as usize,
         };
-        attributes.integer(ATTRIBUTE_TAGS[19 + index])
+        Some(ATTRIBUTE_TAGS[19 + index])
     }
     /// 938F70 的参数向量宽度，额外脚本参数仍在记录中保留。
     pub fn parameter_count(self) -> usize {
@@ -182,16 +277,30 @@ impl ActiveStatus {
         delta: i32,
         attrs: &CharacterAttributes,
     ) -> Result<f64> {
+        Ok(self.probability_for(
+            t,
+            base,
+            delta,
+            attrs.primary_stats()?[1],
+            self.resistance(attrs)?,
+        ))
+    }
+    /// 角色与怪物按相同的智力、等级差和对应抗性顺序换算。
+    pub(crate) fn probability_for(
+        self,
+        t: &ActiveStatusTable,
+        base: f32,
+        delta: i32,
+        intelligence: i32,
+        resistance: i32,
+    ) -> f64 {
         let mut chance = base;
         if !matches!(self, Haste | Bless) {
             chance = scaled(t, delta, chance);
-            chance = (f64::from(chance)
-                + f64::from(attrs.primary_stats()?[1]) * f64::from(0.01_f32))
-                as f32;
+            chance = (f64::from(chance) + f64::from(intelligence) * f64::from(0.01_f32)) as f32;
         }
-        let resistance = self.resistance(attrs)?;
         let reduced = (f64::from(chance) * (100. - f64::from(resistance))) as f32;
-        Ok(f64::from(reduced / 100.))
+        f64::from(reduced / 100.)
     }
     /// 52480C 只对指定类别的时长、前一项或前两项执行等级差换算。
     pub fn adjust(self, t: &ActiveStatusTable, delta: i32, status: &mut AttackActiveStatus) {

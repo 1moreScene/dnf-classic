@@ -10,7 +10,7 @@ pub struct TriggerScene {
     pub(crate) saved: HashMap<Key, BTreeMap<i32, Key>>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum TriggerAction {
     Current,
     Custom(usize),
@@ -174,5 +174,206 @@ impl State {
                 None => t.1 = 0,
             }
         }
+    }
+}
+
+/// AE3620 读取动作的触发器初值，AE3670 仅修改当前怪物的实例表。
+#[derive(Default)]
+pub(crate) struct FrameTriggers {
+    initial: Vec<bool>,
+    rules: Vec<(usize, Trigger, Vec<FrameWrite>)>,
+}
+
+enum FrameWrite {
+    Trigger(TriggerSlot, Option<bool>),
+    ByTarget(bool),
+    DirectionToMove(bool),
+    DamageCheck(i32),
+    Assign(String, Expression),
+}
+
+/// 动作间保留开关与变量。进入新动作只重启执行次数和计时。
+#[derive(Default)]
+pub(crate) struct TriggerOverrides {
+    switches: BTreeMap<(TriggerAction, usize), bool>,
+    vars: BTreeMap<String, i32>,
+    counters: BTreeMap<usize, (usize, i32)>,
+    start: i32,
+}
+
+impl FrameTriggers {
+    /// 复用公共触发器和表达式读取器。只投影自身命令，不能忽略不认识的前置条件。
+    pub(crate) fn read(doc: &ActionDocument) -> Result<Self> {
+        use selection::Check;
+        let mut out = Self::default();
+        for (index, fields) in doc.triggers.iter().enumerate() {
+            let mut enabled = true;
+            for (i, d) in fields.iter().enumerate() {
+                if d.tag == "[ENABLE]" {
+                    enabled = switch(fields.get(i + 1).context("missing trigger switch")?)?;
+                }
+            }
+            out.initial.push(enabled);
+            let Ok(t) = Trigger::parse(fields, Reader::Strict) else {
+                continue;
+            };
+            let mut writes = Vec::new();
+            let mut selected = false;
+            for step in &t.steps {
+                match step {
+                    Step::Filter(Check::Z(..) | Check::Speed(2, ..)) if !selected => continue,
+                    Step::Behavior(Selector::Me, slots) if slots.len() == 1 => {
+                        selected = true;
+                        if let Some(body) = doc.behaviors.get(slots[0]) {
+                            Self::commands(body, &mut writes)?;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            if !writes.is_empty() {
+                out.rules.push((index, t, writes));
+            }
+        }
+        Ok(out)
+    }
+
+    /// AF8831、AF8894 读取方向整数，AF106A 和 AF107D 分别启停累计窗口。
+    fn commands(body: &[Declaration], out: &mut Vec<FrameWrite>) -> Result<()> {
+        for (i, d) in body.iter().enumerate() {
+            let mut next = i + 1;
+            let command = match d.tag.as_str() {
+                "[SET DAMAGE CHECK]" => {
+                    FrameWrite::DamageCheck(if d.integer(0)? == 1 { d.integer(1)? } else { 0 })
+                }
+                "[CHANGE DIRECTION BY TARGET]" => FrameWrite::ByTarget(d.integer(0)? != 0),
+                "[IS DIRECTION TO MOVE]" => FrameWrite::DirectionToMove(d.integer(0)? != 0),
+                "[TRIGGER]" => {
+                    let Command::Trigger(dst, value) = TriggerSlot::command(d, body, &mut next)?
+                    else {
+                        continue;
+                    };
+                    FrameWrite::Trigger(dst, value)
+                }
+                "[DIM]" => {
+                    let Some(end) = body[i..].iter().position(|d| d.tag == "[/DIM]") else {
+                        continue;
+                    };
+                    let Ok(commands) = behavior(&body[i..=i + end], Reader::Strict) else {
+                        continue;
+                    };
+                    let Some(Command::Assign(name, value)) = commands.into_iter().next() else {
+                        continue;
+                    };
+                    FrameWrite::Assign(name, value)
+                }
+                _ => continue,
+            };
+            out.push(command);
+        }
+        Ok(())
+    }
+
+    /// 7A6B90 按原始动作下标寻址，AE3660 对越界触发器返回假。
+    pub(crate) fn enabled(
+        &self,
+        changes: &TriggerOverrides,
+        current: TriggerAction,
+        index: usize,
+    ) -> bool {
+        self.initial
+            .get(index)
+            .is_some_and(|v| *changes.switches.get(&(current, index)).unwrap_or(v))
+    }
+
+    /// 同帧前一个行为能改变下一触发器的开关，帧范围、次数和条件与 State::dispatch 共用语义。
+    pub(crate) fn dispatch(
+        &self,
+        changes: &mut TriggerOverrides,
+        facing: &mut dnf_pvf::monster::additional::Facing,
+        current: TriggerAction,
+        event: Event,
+        frame: i32,
+        now: i32,
+        z: i32,
+        vz: f32,
+    ) -> Option<i32> {
+        use selection::Check;
+        if event == Event::Enter {
+            changes.start = now;
+            changes.counters.clear();
+        }
+        let mut damage_check = None;
+        for (index, t, commands) in &self.rules {
+            let (count, last) = changes
+                .counters
+                .get(index)
+                .copied()
+                .unwrap_or((0, changes.start));
+            if !t.matches(event, frame)
+                || !self.enabled(changes, current, *index)
+                || t.limit.is_some_and(|n| n > 0 && n <= count)
+                || t.interval.is_some_and(|ms| now.wrapping_sub(last) < ms)
+                || !t.tests.iter().all(|v| v.matches(&changes.vars, now))
+                || !t
+                    .steps
+                    .iter()
+                    .take_while(|s| matches!(s, Step::Filter(_)))
+                    .all(|s| match s {
+                        Step::Filter(Check::Z(op, n)) => compare(z, op, *n),
+                        Step::Filter(Check::Speed(2, op, n)) => compare(vz, op, *n as f32),
+                        _ => false,
+                    })
+            {
+                continue;
+            }
+            changes.counters.insert(*index, (count + 1, now));
+            for command in commands {
+                match command {
+                    FrameWrite::Assign(name, expr) => {
+                        if let Some(v) = expr.value(&changes.vars, now) {
+                            changes.vars.insert(name.clone(), v);
+                        }
+                    }
+                    FrameWrite::DamageCheck(ms) => damage_check = Some(*ms),
+                    FrameWrite::ByTarget(v) => facing.by_target = *v,
+                    FrameWrite::DirectionToMove(v) => facing.movement = i32::from(*v),
+                    FrameWrite::Trigger(slot, value) => {
+                        let action = if slot.action == TriggerAction::Current {
+                            current
+                        } else {
+                            slot.action
+                        };
+                        if let Some(value) = value {
+                            changes.switches.insert((action, slot.index), *value);
+                        } else if action == current {
+                            changes.counters.entry(slot.index).or_default().0 = 0;
+                        }
+                    }
+                }
+            }
+        }
+        damage_check
+    }
+
+    /// 仅在测试中以单帧驱动不含时钟和高度条件的动作。
+    #[cfg(test)]
+    pub(crate) fn enter(
+        &self,
+        changes: &mut TriggerOverrides,
+        facing: &mut dnf_pvf::monster::additional::Facing,
+        current: TriggerAction,
+        frame: usize,
+    ) {
+        self.dispatch(
+            changes,
+            facing,
+            current,
+            Event::Frame(frame),
+            frame as i32,
+            0,
+            0,
+            0.,
+        );
     }
 }

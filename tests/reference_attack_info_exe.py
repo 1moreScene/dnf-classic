@@ -11,7 +11,7 @@ PROTECTED_FIELDS = [0,8,0x10,0x1c,0x24,0x2c,0x34,
 
 class OriginalAttackInfo(OriginalSkills):
     """本夹具覆盖重置及标量/文本安装；尚不把它称为原完整文件词法读取器。"""
-    def __init__(self):
+    def __init__(self, *, typed=False):
         """提供词元和无系统堆的临时字符串，原 ATK 对象与双保护池仍由机器码访问。"""
         super().__init__()
         self.attack=0x20b0000
@@ -26,10 +26,42 @@ class OriginalAttackInfo(OriginalSkills):
         self.cpu.mem_write(0x404350,b'\xc2\x04\x00')
         self.cpu.hook_add(UC_HOOK_CODE,self.construct_protected,begin=0x404350,end=0x404350)
         self.cpu.mem_write(0x4020f0,b'\xc3')
+        self.typed = typed
+        if typed:
+            # 保留四个原读取器，替换词元供应、编码转换、日志及其位置查询。
+            self.write_i(0x107f5ac, 0x20b2400)
+            for address in (0x899540, 0x899f70, 0xbc78a0, 0xbc78e0, 0x9301a0, 0x930220,
+                            0x930260, 0x9302a0, 0x9302e0, 0x930320, 0xb71070, 0x20b2400,
+                            0x9305e0, 0x930490, 0x9304b0):
+                code = {0x9302a0: b'\xd9\x05'+struct.pack('<I',0x20b2000)+b'\xc3',
+                        0x9305e0: b'\xc2\x04\x00'}.get(address, b'\xc3')
+                self.cpu.mem_write(address, code)
+                self.cpu.hook_add(UC_HOOK_CODE, self.provide_token, begin=address, end=address)
+            return
         for address in (0x899540,0x89adb0,0x899f70,0x899580,0x899610,0x89ace0):
             code=b'\xd9\x05'+struct.pack('<I',0x20b2000)+b'\xc3' if address==0x899610 else b'\xc3'
             self.cpu.mem_write(address,code)
             self.cpu.hook_add(UC_HOOK_CODE,self.read_token,begin=address,end=address)
+
+    def provide_token(self, cpu, address, size, data):
+        """提供 9301A0 的种类及负载，类型错误时由原读取器决定是否写入和继续。"""
+        if address == 0x899540:
+            cpu.reg_write(UC_X86_REG_EAX, 1)
+        elif address == 0x9301a0:
+            kind, self.token = self.tokens.pop(0) if self.tokens else (0, None)
+            cpu.reg_write(UC_X86_REG_EAX, kind)
+        elif address in (0x930220, 0x930260):
+            cpu.reg_write(UC_X86_REG_EAX, self.token & 0xffffffff)
+        elif address == 0x9302a0:
+            cpu.mem_write(0x20b2000, struct.pack('<f', self.token))
+        elif address in (0x9302e0, 0x930320, 0x930490):
+            text = self.token if address != 0x930490 else ''
+            buf = (text + '\0').encode('utf-16le')
+            pointer = self.allocate(len(buf))
+            cpu.mem_write(pointer, buf)
+            cpu.reg_write(UC_X86_REG_EAX, pointer)
+        elif address == 0xb71070:
+            cpu.reg_write(UC_X86_REG_EAX, self.read_i(cpu.reg_read(UC_X86_REG_ESP)+4))
 
     def allocate_node(self,cpu,address,size,data):
         """替换 operator new 的存储分配；原红黑树插入、去重、排序和向量扩容仍执行。"""
@@ -97,8 +129,24 @@ class OriginalAttackInfo(OriginalSkills):
         self.cpu.mem_write(self.sentinel,struct.pack('<4I',self.sentinel,self.sentinel,self.sentinel,0)+b'\0\1\0\0')
         self.write_string(self.attack+0x158,'')
         self.call(0x8a19d0,[self.attack,0])
-        if self.tokens:raise ValueError('tokens not consumed')
+        if self.tokens and not self.typed:raise ValueError('tokens not consumed')
         return {hex(field):self.call(0x402180,[],receiver=self.attack+field)&0xffffffff for field in PROTECTED_FIELDS}
+
+    def armor_rates(self, categories):
+        """执行 4FD290 中的原类别查询、4FB5B0 和三个标志写入。"""
+        from unicorn.x86_const import UC_X86_REG_EDI, UC_X86_REG_EBP, UC_X86_REG_EIP
+        self.reset()
+        frame, items = 0x200e000, 0x20b4000
+        for i, category in enumerate(categories):
+            self.write_i(items + 4*i, category)
+        self.write_i(self.actor + 0x1f8, items if categories else 0)
+        self.write_i(self.actor + 0x1fc, items + 4*len(categories) if categories else 0)
+        self.cpu.reg_write(UC_X86_REG_EDI, self.actor)
+        self.cpu.reg_write(UC_X86_REG_EBP, frame)
+        self.cpu.reg_write(UC_X86_REG_ESP, frame - 0x200)
+        self.cpu.emu_start(0x4fde4d, 0x4fdeb1, count=10000)
+        assert self.cpu.reg_read(UC_X86_REG_EIP) == 0x4fdeb1
+        return list(map(bool, self.cpu.mem_read(frame - 0x121, 3)))
 
     def snapshot(self):
         """读取原实际安装结果、红黑树和动态参数；期待值不由标签反向拼装。"""

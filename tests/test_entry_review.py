@@ -104,7 +104,7 @@ class EntryReview(unittest.TestCase):
             self.assertEqual(state['dungeon']['map_index'], 101)
 
     def test_member_leaves_room(self):
-        """队友返回选角后，城镇的保留队伍提问不能在副本中拦截 HUD。"""
+        """队友返回城镇后，城镇的保留队伍提问不能在副本中拦截 HUD。"""
         accounts, host, guest = self.clients_at_gate()
         sync = dict(type='wait_server')
         loading = [dict(type='wait_status', room=True), dict(type='tick', milliseconds=1000),
@@ -112,7 +112,7 @@ class EntryReview(unittest.TestCase):
         host += [dict(type='click', control='worldmap-start'), sync] + loading
         host += [dict(type='wait_status', party_size=1)] + drag((420, 452), (389, 416))
         host += [dict(type='checkpoint', name='alone')]
-        guest += loading + [dict(type='checkpoint', name='guest'), dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
+        guest += loading + [dict(type='checkpoint', name='guest'), dict(type='key', key='Escape'), dict(type='click', control='system:town'), sync]
         a, b = self.clients(accounts, [host, guest])
         self.assertEqual(a['alone']['dungeon']['others'], [])
         for checkpoint in (a['alone'], b['guest']):

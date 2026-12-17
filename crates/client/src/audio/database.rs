@@ -147,10 +147,17 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
     for name in [
         "combat-audio.json",
+        "use-feedback-audio.json",
+        "recovery-audio.json",
         "active-status-audio.json",
         "appendage-audio.json",
         "passive-object-audio.json",
+        "breakable-audio.json",
+        "mechanism-audio.json",
+        "vehicle-audio.json",
+        "tombstone-audio.json",
         "default-weapon-audio.json",
+        "equipment-weapon-audio.json",
         "initial-skill-audio.json",
         "throw-audio.json",
         "dungeon-audio.json",

@@ -12,6 +12,7 @@ use crate::{
 
 pub(super) struct Parameters {
     recovery: i32,
+    rigidity: i32,
     frames: DamageFrames,
     rule: HitRecoveryRule,
 }
@@ -51,9 +52,10 @@ impl Rules {
         &self,
         mob: &Doc,
         level: u8,
+        recovery: i32,
         down: Option<&Motion>,
     ) -> Result<Parameters> {
-        let frames = if let Some(row) = mob.get("[lie frame]") {
+        let frames = if let Some(row) = mob.last("[lie frame]") {
             row.numbers()?
         } else if let (Some(m), Some((timing, frames))) = (down, &self.example)
             && m.clip
@@ -76,7 +78,12 @@ impl Rules {
             recovery_start,
         ] = frames;
         Ok(Parameters {
-            recovery: mob.scaled("[hit recovery]", level.into())?,
+            recovery,
+            rigidity: mob
+                .get("[rigidity]")
+                .map(|_| mob.scaled("[rigidity]", level.into()))
+                .transpose()?
+                .unwrap_or_default(),
             frames: DamageFrames {
                 airborne_hold,
                 airborne_end,
@@ -95,6 +102,7 @@ pub(super) struct Reaction {
     pub(super) arguments: Vec<i32>,
     pub(super) axes: Option<[MotionAxis; 3]>,
     phase: DamagePhase,
+    bounced: bool,
     started: i32,
     paused_until: Option<i32>,
 }
@@ -107,6 +115,7 @@ impl Reaction {
             arguments: Vec::new(),
             axes: None,
             phase: DamagePhase::Impact,
+            bounced: false,
             started: 0,
             paused_until: None,
         }
@@ -121,6 +130,47 @@ impl Reaction {
 }
 
 impl Monster {
+    /// 77D4A0 只接受弹起后落地且处于首段的受击对象。
+    pub(super) fn landed_after_bounce(&self) -> bool {
+        self.state == State::Damage && self.reaction.bounced
+            && self.reaction.phase == DamagePhase::Impact
+            && !matches!(self.reaction.runtime.kind, 2 | 3)
+    }
+    /// 46E6A6..46E882 读取目标自己的 ATK 和朝向，固定传第六项 1，走原状态 3 的控制与同步。
+    pub fn equipment_knockback(
+        &mut self,
+        local: u16,
+        owner_knockback: bool,
+        now: i32,
+    ) -> Result<()> {
+        if self.master() != Some(local) || !self.active() || self.acknowledged || self.hp <= 0 {
+            return Ok(());
+        }
+        let index = match &self.data.damage {
+            [None, None] => return Ok(()),
+            [Some(_), None] => 0,
+            [None, Some(_)] => 1,
+            _ if owner_knockback => usize::from(self.state == State::Knockback(0)),
+            _ => (self.reaction.runtime.random_value() & 1) as usize,
+        };
+        let mut attack = match self.state {
+            State::Attack(i) => self.data.skills[i].attack.clone(),
+            _ => None,
+        }
+        .unwrap_or_default();
+        if attack.hit_attack_type == 2 {
+            attack.hit_attack_type = 3;
+        }
+        attack.knuck_back = 1;
+        let args = DamageRuntime::knockback_arguments(
+            &attack,
+            facing(self.right),
+            index as i32,
+            self.data.reaction.rigidity,
+        );
+        self.enter_reaction(State::Knockback(index), args, now)
+    }
+
     /// 4BE410 先检查反应和霸体，再由 4C1E82 决定受击动作。只有目标控制端抽取受击序号。
     pub(super) fn react(
         &mut self,
@@ -129,6 +179,9 @@ impl Monster {
         rigidity: i32,
         now: i32,
     ) -> Result<()> {
+        if !attack.reacts_to_hit(self.human_armor()) || self.statuses.as_ref().is_some_and(|s| s.frozen()) {
+            return Ok(());
+        }
         let armor = self.animation.current_frame().and_then(|f| f.damage_type) == Some(1);
         if armor && attack.ignore_super_armor == 0 {
             return Ok(());
@@ -186,6 +239,8 @@ impl Monster {
 
     /// 4CA481、4CA65E 复用角色的计时、重量和浮空计算。切换主体后按 4C9620 定位阶段帧。
     pub(super) fn enter_reaction(&mut self, next: State, args: Vec<i32>, now: i32) -> Result<()> {
+        // 每次受击从模板和仍有效的光环取硬直恢复，不能沿用上一次受击的值。
+        self.reaction.runtime.recovery = self.equipment_value(30, self.data.reaction.recovery);
         let mut direction = match args.first() {
             Some(0) => MovementDirection::Left,
             Some(1) => MovementDirection::Right,
@@ -227,6 +282,9 @@ impl Monster {
                     self.data.weight,
                     BASE_GRAVITY,
                 )?;
+                // 4CA73F 的 +1FE0 在弹起时设置，在连续落地分段间保留。
+                self.reaction.bounced = matches!(self.reaction.runtime.kind, 2 | 3)
+                    || (fall.landed && self.reaction.bounced);
                 self.reaction.phase = fall.phase;
                 direction = fall.direction;
                 if !fall.landed {

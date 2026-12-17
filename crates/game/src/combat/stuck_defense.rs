@@ -21,11 +21,16 @@ pub trait StuckDefenseEnvironment {
     fn monster_physical_stuck_bonus(&mut self, character_attacker: bool) -> Result<i32>;
 }
 
+/// 4BD0F4..4BD136 的点数与倍率，截断后的十分之一先写回单精度。
+pub(crate) fn base_modifier(points: i32, multiplier: f32) -> f32 {
+    let adjusted = truncate_i32(f64::from(points as f32) * f64::from(multiplier));
+    (f64::from(adjusted) * f64::from(0.1_f32)) as f32
+}
+
 /// 原完整计算顺序与精度：点数先转 f32，乘后截断，末尾怪物整数加成不再写回 f32。
 pub fn target_stuck_modifier(environment: &mut impl StuckDefenseEnvironment) -> Result<f64> {
     let (points, multiplier) = environment.base_stuck_attributes()?;
-    let adjusted = truncate_i32(f64::from(points as f32) * f64::from(multiplier));
-    let mut value = (f64::from(adjusted) * f64::from(0.1_f32)) as f32;
+    let mut value = base_modifier(points, multiplier);
     if let Some(bonus) = environment.character_damage_motion_bonus()? {
         value = (bonus + f64::from(value)) as f32;
     }

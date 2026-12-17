@@ -230,7 +230,8 @@ pub fn job_descriptions(raw: &[u8]) -> Result<BTreeMap<u32, StringReference>> {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct EquipmentAppearance {
-    pub variation: [u32; 2],
+    /// 没有图层的装备可以不声明变化参数，例如 glove_dummy.equ 和 club_dummy.equ。
+    pub variation: Option<[u32; 2]>,
     pub layers: Vec<EquipmentLayer>,
 }
 impl EquipmentAppearance {
@@ -305,9 +306,7 @@ impl EquipmentAppearance {
                 at += 1;
             }
         }
-        Ok(Self {
-            variation: variation.context("equipment variation missing")?,
-            layers,
-        })
+        ensure!(layers.is_empty() || variation.is_some(), "equipment variation missing");
+        Ok(Self { variation, layers })
     }
 }

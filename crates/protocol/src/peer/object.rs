@@ -5,6 +5,8 @@ use crate::nudp::PeerMessage;
 /// 50FF2E → 942E5A，房主分配单个对象的控制角色。
 pub const SET_MASTER: u16 = 6;
 pub const DESTROY_OBJECT: u16 = 0x17;
+/// 51FCD2 写入 MAP 对象网络号，第二字沿用未筛选的行序。
+pub const MAP_OBJECT_NETWORK: u16 = 0x21;
 
 /// 7A7E60 使用创建角色的原席位，成员退出不压缩其他人的网络域。
 pub fn passive_network(seat: u8) -> u16 {

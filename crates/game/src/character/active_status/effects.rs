@@ -143,7 +143,7 @@ impl ActiveStatuses {
                 v.streams.push(Stream {
                     owner,
                     source,
-                    clock: Emitter::new(at),
+                    clock: scene.emitter(at),
                     // 529290..5292B5 对本次散出的每个碎片另乘 1.5。
                     image_rate: if name == "freezeparticle.ptl" {
                         v.freeze_rate.map(|rate| rate.map(|axis| axis * 1.5))

@@ -2,6 +2,7 @@
 pub mod action_test;
 pub mod active_character;
 mod actor_hit;
+mod damage_number;
 mod actor_view;
 pub mod animation;
 pub mod appearance;
@@ -19,6 +20,7 @@ pub mod font;
 mod frame_profile;
 pub mod game_ui;
 pub mod help;
+mod hit_layers;
 mod hit_test;
 mod input;
 pub mod layout;

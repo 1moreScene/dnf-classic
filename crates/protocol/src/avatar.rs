@@ -45,6 +45,11 @@ pub enum Command {
     },
 }
 impl Command {
+    /// 副本开放的主背包操作不包含装扮、宠物空间和徽章镶嵌。
+    pub fn main_inventory(&self) -> bool {
+        matches!(self, Self::Equip { .. } | Self::Swap { space: 0, .. })
+    }
+
     /// 488A20 穿脱均先写背包，488560 同栏移动先写落点再写来源。
     fn endpoints(&self) -> Option<[(u8, Cell); 2]> {
         match *self {
@@ -73,7 +78,7 @@ impl Command {
                 match (a, b, count) {
                     (0, 3, 1) => {
                         ensure!(
-                            (9..41).contains(&first.slot)
+                            crate::inventory::equipment_bag_slot(first.slot)
                                 && (9..19).contains(&second.slot)
                                 && (first.id != 0 || second.id != 0),
                             "invalid equipment slots"
@@ -300,7 +305,14 @@ impl Client {
         reply.apply(&mut self.player_data.inventory)?;
         match command {
             Command::Equip { .. } | Command::Move { .. } => {
-                self.wait_matching(0, crate::USERINFO, |f| Ok(f.body.first() == Some(&1)))?;
+                // 同队换装可能先收到队友详情，只能用本人的穿戴通知完成请求。
+                let actor = self.player_data.actor_id;
+                self.wait_matching(0, crate::USERINFO, |f| {
+                    Ok(f.body.first() == Some(&1)
+                        && crate::player::CharacterDetails::parse(&f.body)?
+                            .iter()
+                            .any(|d| Some(d.actor_id) == actor))
+                })?;
             }
             Command::Swap {
                 space,

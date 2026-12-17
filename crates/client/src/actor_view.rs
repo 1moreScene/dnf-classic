@@ -101,6 +101,7 @@ enum Silhouette {
     Armor(ArmorFrame),
     Cancel(CancelFrame),
     Monochrome([u8; 4]),
+    Spectrum([u8; 4]),
 }
 
 /// 4A7170 → AD8760 按八个偏移分别画完整的当前外观，末参数零保留所有附加层。
@@ -175,6 +176,7 @@ fn draw_silhouette(
         ),
         Silhouette::Cancel(c) => ([c.brightness; 3], c.alpha, 2, false),
         Silhouette::Monochrome([r, g, b, a]) => ([r, g, b], a, 5, false),
+        Silhouette::Spectrum([r, g, b, a]) => ([r, g, b], a, 2, false),
     };
     let style = SpriteStyle {
         rgba: [255, 255, 255, alpha],
@@ -213,11 +215,29 @@ fn draw_silhouette(
 }
 
 pub(crate) struct ActorView {
+    spectrum: History,
     pub character: Character,
     pub(crate) balloon: crate::game_ui::MessageBalloon,
     appearances: BTreeMap<BodyMotion, AppearanceMotion>,
 }
 impl ActorView {
+    /// 保留角色座位、气泡和历史残影，只替换装备变化后用于绘制与碰撞的动作层。
+    pub(crate) fn refresh_appearance(
+        &mut self,
+        assets: &mut Assets,
+        actor: &mut PlayerCharacter,
+        character: &Character,
+    ) -> Result<()> {
+        if self.character.appearance != character.appearance {
+            let mut visual = self.character.clone();
+            visual.appearance.clone_from(&character.appearance);
+            let updated = Self::prepare(assets, actor, visual)?;
+            self.character = updated.character;
+            self.appearances = updated.appearances;
+        }
+        Ok(())
+    }
+
     /// 4C2A4A..4C2BB6 在投影后的角色中央绘制原图，只有第 1 帧受水平裁剪。
     fn draw_casting_gauge(
         &self,
@@ -293,6 +313,13 @@ impl ActorView {
             );
         }
         for (&motion, appearance) in &appearances {
+            if motion.action == ActionMotion::Extra && motion.index == 12 {
+                actor.install_driver_layers(appearance.weapon_layers.iter().zip(&appearance.weapon_priorities)
+                    .map(|(&i,&priority)| {
+                        let path=&appearance.layers[i];
+                        Ok((priority,path.clone(),assets.game_animation(path)?))
+                    }))?;
+            }
             let clips = appearance
                 .additional_layers()
                 .map(|path| assets.game_animation(path))
@@ -334,13 +361,37 @@ impl ActorView {
             .body
             .prepare(assets.armor_resources()?, height);
         Ok(Self {
+            spectrum: Default::default(),
             character,
             appearances,
             balloon: Default::default(),
         })
     }
-    /// 主体、装备、碰撞和职业特效都读取同一真实对象，不用独立绘制计时器制造受击动画。
+    /// 离屏绘制单个角色时没有地图排序循环，仍复用相同的显示粒子消费者。
+    #[cfg(test)]
     pub fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        world: &MapScene,
+        actor: &PlayerCharacter,
+        local: bool,
+    ) -> Result<()> {
+        self.draw_in_map(scene, assets, world, actor, local)?;
+        for (index, p) in actor.particles.particles.iter().enumerate() {
+            world.draw_particle(
+                scene,
+                assets,
+                format!("action-test-particle-{}-{index}", self.character.slot),
+                p,
+                p.layer()?,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// 地图场景按角色脚底插入主体和装备，粒子按各自的图层和位置单独排序。
+    pub fn draw_in_map(
         &self,
         scene: &mut Scene,
         assets: &mut Assets,
@@ -412,9 +463,49 @@ impl ActorView {
             }
             Ok(())
         };
+        // +104 的负层在角色背后，同层保持原挂接顺序。
+        let mut attached = actor.effects.animations.iter().enumerate()
+            .filter(|(_, effect)| effect.attached).collect::<Vec<_>>();
+        attached.sort_by_key(|(_, effect)| effect.layer);
+        let draw_attached = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+            for &(index, effect) in &attached {
+                if (effect.layer < 0) != back {
+                    continue;
+                }
+                let id = scene.add_control(
+                    Control::new(
+                        format!("action-test-effect-{}-{index}", character.slot),
+                        [
+                            screen[0]
+                                + if mirrored {
+                                    -effect.offset[0]
+                                } else {
+                                    effect.offset[0]
+                                },
+                            screen[1] + effect.offset[1],
+                        ],
+                        Parameters::Animation {
+                            path: effect.path.clone(),
+                        },
+                    )?,
+                    assets,
+                )?;
+                scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
+            }
+            Ok(())
+        };
         draw_status(scene, assets, true)?;
+        draw_attached(scene, assets, true)?;
         let first = scene.document().controls.len();
-        appearance.add(scene, assets, character, screen, false, false)?;
+        // 4A71FF、4A7213 只修正主体各层的提交坐标，不改变地图、碰撞或技能对象位置。
+        let body = [screen[0] + actor.skill_environment.failure_motion.x, screen[1]];
+        appearance.add(scene, assets, character, body, false, false)?;
+        // 5B7F80、5B78C0 仅对当前武器附加层写入首个有效覆盖，不替换已有动作着色。
+        let resources = &actor.runtime.resources;
+        let weapon_color = resources
+            .enchantments
+            .iter()
+            .find_map(|e| e.color(resources.now_ms));
         for number in 0..appearance.layers.len() {
             let id = ControlId(first + number);
             let color = actor
@@ -422,13 +513,28 @@ impl ActorView {
                 .action_color
                 .and_then(|v| v.sample(actor.skill_environment.now_ms));
             scene.sync_game_animation(id, clock, mirrored, color.map_or(1., |v| v.1))?;
+            if actor.runtime.skill_effects.priest_13 && appearance.weapon_layers.contains(&number) {
+                scene.set_visible(id, false)?;
+            }
             scene.states[id.index()].animation_color = color.map(|v| v.0);
+            if color.is_none() && appearance.weapon_layers.contains(&number) {
+                scene.states[id.index()].animation_overlay = weapon_color;
+            }
             if let Some(alpha) = actor.effects.equipment_alpha {
                 scene.set_alpha(id, alpha)?;
             }
             if local && number == appearance.body_layer {
                 scene.local_body = Some((id, actor.runtime.position()));
             }
+        }
+        let now = actor.runtime.elapsed_ms();
+        if !actor.runtime.skill_effects.priest_13
+            && let Some(mut trail) = Spectrum::new(appearance, first, actor.runtime.position(), None) {
+            trail.history = self.spectrum.clone();
+            trail.time = Some(now);
+            scene
+                .spectra
+                .insert(first + appearance.layers.len() - 1, trail);
         }
         draw_status(scene, assets, false)?;
         let effects = &actor.effects.body;
@@ -499,49 +605,11 @@ impl ActorView {
                 )?,
                 assets,
             )?;
-            scene.sync_game_animation(id, &effect.animation, !effect.right, 1.)?;
+            scene.sync_game_animation(id, &effect.animation, !effect.right, effect.scale)?;
         }
-        for (index, particle) in actor.particles.particles.iter().enumerate() {
-            use dnf_game::particle_scene::Visual;
-            use dnf_pvf::ui::parameters::{Image, SpriteRef};
-            let screen = world.screen_position(
-                particle
-                    .motion
-                    .position
-                    .map(dnf_game::physics::round_coordinate),
-                particle
-                    .document
-                    .layer
-                    .as_deref()
-                    .map(Layer::parse)
-                    .transpose()?
-                    .unwrap_or(Layer::Normal),
-            );
-            let params = match &particle.visual {
-                Visual::Image(path, frame) => Parameters::Image(Image {
-                    sprite: SpriteRef {
-                        path: path.clone(),
-                        frame: *frame,
-                    },
-                    effect: 0,
-                }),
-                Visual::Animation(path, _) => Parameters::Animation { path: path.clone() },
-            };
-            let id = scene.add_control(
-                Control::new(
-                    format!("action-test-particle-{}-{index}", character.slot),
-                    screen,
-                    params,
-                )?,
-                assets,
-            )?;
-            if let Visual::Animation(_, clock) = &particle.visual {
-                scene.sync_game_animation(id, clock, !particle.motion.right, 1.)?;
-            }
-            scene.set_alpha(
-                id,
-                (particle.motion.alpha.clamp(0., 1.) * 255.).round() as u8,
-            )?;
+        for (i,(position,animation)) in actor.objects.map_animations.iter().enumerate(){
+            let id=scene.add_control(Control::new(format!("object-effect-{}-{i}",character.slot),world.screen_position(*position,Layer::Normal),Parameters::Animation{path:animation.path.clone()})?,assets)?;
+            scene.sync_game_animation(id,&animation.clock,false,1.)?;
         }
         let mut objects = actor
             .objects
@@ -561,13 +629,8 @@ impl ActorView {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
-        objects.sort_by_key(|(o, layer)| {
-            (
-                layer.draw_order(),
-                o.definition.document.layer_level.unwrap_or_default(),
-                o.position()[1],
-            )
-        });
+        // 900679…901869 不安装 [layer level]。同层同 Y 保留创建顺序。
+        objects.sort_by_key(|(o, layer)| (layer.draw_order(), o.position()[1]));
         for (object, layer) in objects {
             let mut layers = object
                 .attached
@@ -580,7 +643,7 @@ impl ActorView {
             layers.sort_by_key(|(order, _, _, _)| *order);
             let start = scene.document().controls.len();
             let mut primary = None;
-            for (n, (_, path, clock, main)) in layers.into_iter().enumerate() {
+            for (n, (order, path, clock, main)) in layers.into_iter().enumerate() {
                 let id = scene.add_control(
                     Control::new(
                         format!("action-test-object-{}-{}-{n}", character.slot, object.id),
@@ -591,7 +654,26 @@ impl ActorView {
                     )?,
                     assets,
                 )?;
-                scene.sync_game_animation(id, clock, !object.motion.right, 1.)?;
+                let driver = object.driver_visual(path, actor.runtime.resources.now_ms);
+                if let Some((_, rgb, alpha)) = driver {
+                    scene.states[id.index()].animation_rgb = rgb;
+                    scene.states[id.index()].animation_alpha = alpha;
+                }
+                scene.sync_game_animation(
+                    id,
+                    clock,
+                    !object.motion.right,
+                    if let Some((scale, _, _)) = driver {
+                        scale
+                    } else if main {
+                        object.body_scale()
+                    } else {
+                        object.layer_scale(order)
+                    },
+                )?;
+                if object.particle.is_some() {
+                    scene.set_alpha(id, object.motion.opacity())?;
+                }
                 if main {
                     scene.states[id.index()].animation_color = object.action_color();
                 }
@@ -600,7 +682,14 @@ impl ActorView {
                 }
             }
             let definition = &object.definition;
-            if let Some(primary) = primary
+            if let Some(alpha) = world
+                .object_scene
+                .observer_alpha(definition.document.observer_alpha)
+            {
+                for layer in start..scene.document().controls.len() {
+                    scene.states[layer].animation_alpha = Some(alpha);
+                }
+            } else if let Some(primary) = primary
                 && dnf_game::passive_object::visibility::transparent_on_meet_player(
                     definition.index,
                     definition.document.transparent,
@@ -617,7 +706,8 @@ impl ActorView {
                 );
             }
         }
-        for (index, effect) in actor.effects.following.iter().enumerate() {
+        for (index, effect) in actor.effects.following.iter()
+            .chain(actor.effects.recovery.iter().map(|v| &v.effect)).enumerate() {
             let base = actor.runtime.position();
             let position = std::array::from_fn(|i| base[i] + effect.offset[i]);
             let id = scene.add_control(
@@ -636,35 +726,137 @@ impl ActorView {
             )?;
             scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
         }
-        for (index, effect) in actor
-            .effects
-            .animations
-            .iter()
-            .enumerate()
-            .filter(|(_, effect)| effect.attached)
-        {
-            let id = scene.add_control(
-                Control::new(
-                    format!("action-test-effect-{}-{index}", character.slot),
-                    [
-                        screen[0]
-                            + if mirrored {
-                                -effect.offset[0]
-                            } else {
-                                effect.offset[0]
-                            },
-                        screen[1] + effect.offset[1],
-                    ],
-                    Parameters::Animation {
-                        path: effect.path.clone(),
-                    },
-                )?,
-                assets,
-            )?;
-            scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
-        }
+        draw_attached(scene, assets, false)?;
+        appearance.draw_title(
+            scene,
+            assets,
+            &format!("actor-{}", character.slot),
+            screen,
+            actor.runtime.height,
+            Some(now),
+        )?;
         if let Some(width) = actor.runtime.casting_gauge_width() {
             self.draw_casting_gauge(scene, assets, screen, actor.runtime.height, width)?;
+        }
+        Ok(())
+    }
+}
+
+/// 4C9B40、4C9D80 只保留武器层当前帧，图片仍归公共资源缓存。
+struct WeaponFrame {
+    priority: i32,
+    number: usize,
+    visual: Frame,
+    position: [i32; 3],
+    mirrored: bool,
+    start: i32,
+    life: i32,
+    color: [u8; 4],
+}
+type History = std::sync::Arc<std::sync::Mutex<Vec<WeaponFrame>>>;
+pub(crate) struct Spectrum {
+    pub(crate) actor: Option<u16>,
+    history: History,
+    time: Option<i32>,
+    body: usize,
+    layers: Vec<(i32, usize)>,
+    position: [i32; 3],
+    color: [u8; 4],
+    life: i32,
+}
+impl Spectrum {
+    /// 4B6A4F、4C9FA9 的城镇和地下城共用同一层选择及帧去重逻辑。
+    pub(crate) fn new(
+        a: &AppearanceMotion,
+        first: usize,
+        position: [i32; 3],
+        actor: Option<u16>,
+    ) -> Option<Self> {
+        let (color, life) = a.spectrum?;
+        let layers = a
+            .weapon_priorities
+            .iter()
+            .copied()
+            .zip(a.weapon_layers.iter().map(|n| first + n))
+            .collect();
+        Some(Self {
+            actor,
+            history: Default::default(),
+            time: None,
+            body: first + a.body_layer,
+            layers,
+            position,
+            color,
+            life,
+        })
+    }
+    /// 地图控件重排时只继承同一城镇角色的历史，地下城由 ActorView 持有。
+    pub(crate) fn inherit(&mut self, old: &Scene) {
+        if self.actor.is_some()
+            && let Some(prev) = old.spectra.values().find(|s| s.actor == self.actor)
+        {
+            self.history = prev.history.clone();
+        }
+    }
+    /// 在最后一层之后先显示已有快照，再按实际主体帧决定是否记录。旧世界坐标使用当前相机。
+    pub(crate) fn draw(
+        &self,
+        scene: &Scene,
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+    ) -> Result<()> {
+        let now = self.time.unwrap_or(scene.elapsed_ms as i32);
+        let [x, y] = scene.states[self.body].position;
+        let [cx, cy, cz] = self.position;
+        let mut history = self.history.lock().expect("spectrum history");
+        history.retain(|s| (0..=s.life).contains(&now.wrapping_sub(s.start)));
+        for old in history.iter() {
+            let mut color = old.color;
+            let elapsed = now.wrapping_sub(old.start);
+            color[3] =
+                (f64::from(color[3]) * f64::from(old.life - elapsed) / f64::from(old.life)) as u8;
+            let [ox, oy, oz] = old.position;
+            draw_silhouette(
+                &old.visual,
+                assets,
+                canvas,
+                [x + ox - cx, y + oy - cy - oz + cz],
+                old.mirrored,
+                Silhouette::Spectrum(color),
+            )?;
+        }
+        let number = scene.players[self.body]
+            .as_ref()
+            .context("missing body")?
+            .state
+            .frame;
+        for &(priority, index) in &self.layers {
+            if history
+                .iter()
+                .rev()
+                .find(|v| v.priority == priority)
+                .is_some_and(|v| v.number == number)
+            {
+                continue;
+            }
+            let mut visual = scene.players[index]
+                .as_ref()
+                .context("missing weapon")?
+                .visual();
+            let mirrored = scene.mirrored_animations.contains(&index);
+            if mirrored {
+                visual.rotation = -visual.rotation;
+            }
+            history.push(WeaponFrame {
+                priority,
+                number,
+                visual,
+                position: self.position,
+                mirrored,
+                start: now,
+                life: self.life,
+                color: self.color,
+            });
         }
         Ok(())
     }
@@ -678,31 +870,6 @@ pub struct Impact {
     pub animation: dnf_game::animation::CNRDAnimation,
 }
 impl Impact {
-    /// 双角色验证与地下城共用接触框定位、动画时钟和结束回收。
-    pub(crate) fn advance(
-        impacts: &mut Vec<Self>,
-        pending: impl IntoIterator<Item = dnf_game::combat::hit_effect::HitEffect>,
-        assets: &mut Assets,
-        now: i32,
-    ) -> Result<()> {
-        for effect in pending {
-            for path in effect.paths {
-                let animation =
-                    dnf_game::animation::CNRDAnimation::new(assets.game_animation(&path)?, now)?;
-                impacts.push(Impact {
-                    path,
-                    position: effect.position,
-                    mirrored: effect.mirrored,
-                    animation,
-                });
-            }
-        }
-        for effect in impacts.iter_mut() {
-            effect.animation.advance(now)?;
-        }
-        impacts.retain(|e| !e.animation.finished);
-        Ok(())
-    }
     /// 接触点保持世界坐标，屏幕跟随摄像机移动。
     pub(crate) fn draw(
         &self,

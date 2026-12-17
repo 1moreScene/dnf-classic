@@ -146,6 +146,19 @@ pub struct DungeonMap {
 }
 
 impl DungeonMap {
+    /// 通知 29 中同一个行号在 APC 和 MOB 表中可以同时存在。
+    pub fn hostile_row(&self,index:u8,apc:bool)->bool{
+        if apc {self.ai_characters.get(usize::from(index)).is_some_and(|r|r.team=="[monster]")}
+        else {self.hostile(index)}
+    }
+
+    /// DungeonLoader 分别从两张表读取随机与指定掉落次数。
+    pub fn drop_counts(&self,index:u8,apc:bool)->Option<[i32;2]> {
+        if apc {return Some(self.ai_characters.get(usize::from(index))?.parameters)}
+        let m=self.placement(index)?;
+        Some([m.random_item_drop,m.specified_item_drop])
+    }
+
     /// DungeonAndTowerPackets 只把敌方阵营纳入房间和领主存活表。
     pub fn hostile(&self, index: u8) -> bool {
         self.monster_team

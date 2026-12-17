@@ -91,15 +91,23 @@ class AudioTests(unittest.TestCase):
         for item in [manifest['database'], *manifest['music']]:
             self.assertEqual(sha256(output / item['path']), sha256(source / item['path']))
         packages = list(manifest['packages'])
-        for name in ('combat', 'initial-skill', 'throw', 'quickslot', 'party', 'town-move'):
+        for name in ('combat', 'initial-skill', 'throw', 'quickslot', 'party', 'town-move', 'item-drag'):
             packages.extend(json.loads((output / f'{name}-audio.json').read_bytes())['packages'])
         for item in packages:
             packed = output / item['path']
             original = Path(item['path'])
-            name = original.name[original.name.index('sounds_'):]
-            before = dict(bodies(source / original.with_name(name)))
+            if 'sources' in item:
+                before = {}
+                for name in set(item['sources'].values()):
+                    before.update((path, raw) for path, raw in bodies(source / original.with_name(name))
+                                  if item['sources'].get(path) == name)
+                self.assertEqual(sorted(before), item['entries'])
+                self.assertGreater(len(set(item['sources'].values())), 1)
+            else:
+                name = original.name[original.name.index('sounds_'):]
+                before = dict(bodies(source / original.with_name(name)))
+                self.assertLess(len(item['entries']), len(before))
             after = dict(bodies(packed))
-            self.assertLess(len(after), len(before))
             self.assertEqual(sorted(after), item['entries'])
             self.assertEqual(after, {key: before[key] for key in after})
             rust = json.loads(subprocess.check_output([tool, 'list', packed]))

@@ -1,0 +1,805 @@
+//! 7AC930 的动作判定由控制者执行，返回的是脚本攻击序号，副本只接受状态包。
+use super::*;
+use dnf_pvf::monster::ai::{
+    Context as AiContext, Decision, Field, OperatingValues, Operation, Query,
+};
+
+/// 4CDCC7 与 7AB30B 共用 +8 平面距离及 D263B8 的倍率，等于边界时可见。
+pub(super) fn within_vision(from: [i32; 3], to: [i32; 3], vision: i32) -> bool {
+    // D263B8 的 binary64 还原为分数，避免先舍入为双精度再经 C5C294 截断。
+    // x87 的 10 和 500 分别得到 13 和 699，直接用 f64 运算会变成 14 和 700。
+    let limit = (i128::from(vision) * 3_152_519_739_159_347 / 2_251_799_813_685_248) as i32;
+    object_distance(from, to) <= limit
+}
+
+/// 546030、5462A0、545C32 的变量按本次回调隔离。
+#[derive(Clone, Copy)]
+pub(super) enum Event {
+    Hit(bool),
+    Attack(bool),
+    Cube(i32, bool),
+}
+
+pub(super) struct Action {
+    tree: Arc<Decision>,
+    event: Option<Arc<Decision>>,
+    destination: Option<Arc<Decision>>,
+    destination_term: i32,
+    keep_distance: i32,
+    keep_range: Option<[i32; 4]>,
+    vision: i32,
+    back_vision: i32,
+    term: i32,
+    probability: i32,
+}
+
+impl Action {
+    /// 548380 按难度取脚本，7AC9EE 调用槽 2。不把未支持的子树当成成功返回。
+    pub(super) fn load(
+        pvf: &Archive,
+        doc: &Doc,
+        owner: &str,
+        difficulty: u8,
+        values: &OperatingValues,
+    ) -> Result<Option<Self>> {
+        let pattern = doc.pattern(owner)?;
+        let term = pattern.think_term;
+        let [probability, _, _] = pattern.intelligence;
+        let scripts = pattern.scripts(difficulty)?;
+        let Some(Some(file)) = scripts.get(2) else {
+            return Ok(None);
+        };
+        let event = match scripts.first() {
+            Some(Some(path)) => Decision::load(pvf, values, owner, path)?,
+            _ => None,
+        };
+        let destination = match scripts.get(1) {
+            Some(Some(path)) => Decision::load(pvf, values, owner, path)?,
+            _ => None,
+        };
+        // 548465 忽略 53A0C3 的失败标志。542550 的两个结果槽仍为 -1，
+        // 53B2FA → 53B588 为假，542D4E 读到原值。缺文件时不改选其他攻击。
+        let tree = if pvf.find(file).is_err() {
+            Some(Arc::new(Decision::Return(-1)))
+        } else {
+            Decision::load(pvf, values, owner, file)?
+        };
+        let keep_range = doc
+            .last("[keep range distance with target]")
+            .map(|d| d.numbers())
+            .transpose()?;
+        Ok(tree.map(|tree| Self {
+            keep_range,
+            tree,
+            event,
+            destination,
+            destination_term: pattern.destination_term,
+            keep_distance: pattern.keep_distance,
+            vision: pattern.vision,
+            back_vision: pattern.back_vision,
+            term,
+            probability,
+        }))
+    }
+}
+
+impl Template {
+    /// 7ABBC0 检查原始攻击序号。装载时略过的空动作不能让其余下标前移。
+    pub(super) fn attack_slot(&self, index: usize) -> Option<usize> {
+        self.skills.binary_search_by_key(&index, |s| s.index).ok()
+    }
+}
+
+impl Monster {
+    /// 501ED0 还检查 +25FC 的近端距离。7AB290 独立读取脚本视野和后方开关。
+    pub(super) fn sees(&self, target: [i32; 3]) -> bool {
+        let Some(action) = &self.data.action else {
+            let Some(sight) = self.sight.filter(|&v| v != 0) else {
+                return true;
+            };
+            // 501F90 的直接成功分支，保持距离超过视野时同样允许选中。
+            let vision = self.data.keep_distance.map_or(sight, |v| v.max(sight));
+            return within_vision(self.position(), target, vision);
+        };
+        if action.vision == 0 {
+            return true;
+        }
+        let from = self.position();
+        if action.back_vision == -1 && from[0] != target[0] && self.right != (target[0] > from[0]) {
+            return false;
+        }
+        within_vision(from, target, action.vision)
+    }
+
+    /// 501DD4 与 4FB734 均从当前战斗对象的异常槽读取混乱，不使用创建时快照。
+    pub(super) fn confused(&self) -> bool {
+        self.statuses
+            .as_ref()
+            .is_some_and(|s| s.has(crate::character::active_status::ActiveStatus::Confuse))
+    }
+    /// 501967 → 50B660。状态零的旧式怪物先安排下一次检查，再筛选攻击候选。
+    pub(super) fn attack_check(&mut self, now: i32, random: impl FnOnce() -> u32) -> bool {
+        let Some(delay) = self.data.delay else {
+            return now.wrapping_sub(self.next_attack) >= 0;
+        };
+        if self.data.skills.is_empty() || now.wrapping_sub(self.next_attack) < 0 {
+            return false;
+        }
+        // 43E3F0 取队伍号。50B6DC 对 0..11 以外的队伍检查入场时间。
+        if !(0..=11).contains(&self.team()) && now.wrapping_sub(self.created) < 3000 {
+            return false;
+        }
+        let spread = crate::numeric::truncate_i32(f64::from(delay) * f64::from(0.2_f32));
+        // 原指令的 idiv 需要非零除数，零间隔声明不消耗随机数。
+        let offset = if spread == 0 {
+            0
+        } else {
+            (random() as i32).wrapping_rem(spread) - spread / 2
+        };
+        self.next_attack = now.wrapping_add(delay).wrapping_add(offset);
+        true
+    }
+
+    /// 545770 在每次进入根脚本时重新取值，导入子树沿用同一份变量。
+    fn ai_context(&self, target: [i32; 3], target_state: i32, random: u32) -> AiContext {
+        AiContext {
+            from: self.position(),
+            to: target,
+            right: self.right,
+            hp: [self.hp, self.max_hp()],
+            state: i32::from(self.state_packet().state),
+            target_state,
+            level: self.info.monster_level.into(),
+            random: random as i32 % 100,
+            command: self.order.as_ref().map_or(-1, |o| o.command),
+        }
+    }
+
+    /// 50E5BF…50E685 的计时器供事件、周期思考共用。
+    fn refresh_cooltimes(&mut self, now: i32) {
+        for (timer, skill) in self.attack_timers.iter_mut().zip(&self.data.skills) {
+            timer.ready(skill.cooltime, now);
+        }
+    }
+
+    /// 52B210 以脚本原下标检查开关，缺失的动作不视为可用。
+    fn cooling(&self, id: usize) -> bool {
+        self.data
+            .attack_slot(id)
+            .is_none_or(|i| !matches!(self.attack_timers[i], AttackTimer::Ready))
+    }
+
+    /// 7ACC70 与 7ACB80 共用事件树，按本次事件设置输入变量。
+    pub(super) fn actor_event(
+        &mut self,
+        p: &PlayerCharacter,
+        event: Event,
+        now: i32,
+    ) -> Result<()> {
+        let r = &p.runtime;
+        let mut clock = r.damage.clock;
+        self.hit_event(
+            r.position(),
+            r.action.state.native_code(),
+            event,
+            now,
+            || crate::random::next_time_random(None, &mut r.damage.random.borrow_mut(), &mut clock),
+            |id| r.resources.statuses.has(id),
+        )
+        .map(|_| ())
+    }
+
+    /// 7ACCE0…7ACDDF 先求事件，再决定是否请求状态 8。非负返回值独立阻止常规受击。
+    pub(super) fn hit_event(
+        &mut self,
+        target: [i32; 3],
+        target_state: i32,
+        event: Event,
+        now: i32,
+        mut random: impl FnMut() -> u32,
+        target_status: impl Fn(crate::character::active_status::ActiveStatus) -> bool,
+    ) -> Result<bool> {
+        use crate::character::active_status::ActiveStatus;
+        if matches!(event, Event::Attack(false)) {
+            self.action_trigger(crate::action::Event::AttackSuccess, now);
+        }
+        if self.hp <= 0 || self.data.action.as_ref().is_none_or(|a| a.event.is_none()) {
+            return Ok(false);
+        }
+        self.refresh_cooltimes(now);
+        let action = self.data.action.as_ref().unwrap();
+        let tree = action.event.as_ref().unwrap();
+        let env = self.ai_context(target, target_state, random());
+        let distance = || object_distance(self.position(), target);
+        let status = |id: i32| ActiveStatus::ALL.get(usize::try_from(id).ok()?).copied();
+        let mut window = self.ai_events.window;
+        let (cube, second) = if let Event::Cube(count, second) = event {
+            (count, second)
+        } else {
+            (0, false)
+        };
+        let index = tree.evaluate(
+            env,
+            &mut random,
+            |id| self.cooling(id),
+            |q| Some(self.query(q, target)),
+            |op| {
+                Some(match op {
+                    // 5453A0 和 545C8A 都发生在 7ACF14 的常规伤害之前。
+                    Operation::PreviousHp => self.hp as f32,
+                    Operation::Value(Field::Hit) => {
+                        i32::from(matches!(event, Event::Hit(false))) as f32
+                    }
+                    Operation::Value(Field::AttackSuccess) => {
+                        i32::from(matches!(event, Event::Attack(false))) as f32
+                    }
+                    // 546356 取 +22B4，不读动作序号 +20DC。4C1523 初始化为 -1。
+                    Operation::MyAttack(id) => i32::from(
+                        matches!(event, Event::Attack(_)) && self.ai_events.attack_skill == id,
+                    ) as f32,
+                    Operation::Value(Field::CubeItemNumber) => cube as f32,
+                    Operation::Value(Field::SecondType) => i32::from(second) as f32,
+                    Operation::DamageCheck(min) => i32::from(window.check(min, now)) as f32,
+                    Operation::Value(Field::Distance) => i32::from(distance() >= 150) as f32,
+                    Operation::MyActiveStatus(id) => {
+                        i32::from(self.statuses.as_ref()?.has(status(id)?)) as f32
+                    }
+                    Operation::TargetActiveStatus(id) => {
+                        i32::from(target_status(status(id)?)) as f32
+                    }
+                    _ => return None,
+                })
+            },
+        );
+        self.ai_events.window = window;
+        let Some(index) = index else { return Ok(false) };
+        let pass = random() as i32 % 100 < action.probability;
+        if pass
+            && now.wrapping_sub(self.created) >= 2000
+            && let Ok(id) = usize::try_from(index)
+            && let Some(slot) = self.data.attack_slot(id)
+            && self.state != State::Attack(slot)
+        {
+            self.switch(State::Attack(slot), now)?;
+        }
+        Ok(index >= 0)
+    }
+
+    /// 545A20 只在达到思考间隔后重置时钟。7AC9F7 在求出返回值后才取随机数。
+    pub(super) fn decide_attack(
+        &mut self,
+        target: [i32; 3],
+        target_state: i32,
+        now: i32,
+        mut random: impl FnMut() -> u32,
+        mut query: impl FnMut(&Monster, Query) -> i32,
+    ) -> Option<usize> {
+        let action = self.data.action.as_ref()?;
+        if now.wrapping_sub(self.next_think) < 0 {
+            return None;
+        }
+        self.next_think = now.wrapping_add(action.term);
+        let env = self.ai_context(target, target_state, random());
+        self.refresh_cooltimes(now);
+        let action = self.data.action.as_ref()?;
+        let index = action
+            .tree
+            .run(env, &mut random, |id| self.cooling(id), |q| query(self, q));
+        // 7AC430 以入场计时器 +302C 限制最早攻击。概率比较以有符号整数执行。
+        if random() as i32 % 100 < action.probability
+            && now.wrapping_sub(self.created) >= 2000
+            && let Ok(index) = usize::try_from(index)
+            && let Some(slot) = self.data.attack_slot(index)
+        {
+            return Some(slot);
+        }
+        // 7ACA3B…7ACA75 未出招时进入槽 1。负数和越界结果不改写目的地类型。
+        if let Some(tree) = &action.destination {
+            let env = self.ai_context(target, target_state, random());
+            let mut route = std::mem::take(&mut self.route);
+            route.reset();
+            if let Some(mode @ 0..=13) = tree.evaluate(
+                env,
+                &mut random,
+                |id| self.cooling(id),
+                |q| Some(query(self, q)),
+                |op| route.parameter(op).then_some(1.),
+            ) {
+                route.select(mode, random, action.keep_range);
+                self.destination_mode = Some(mode);
+            }
+            self.route = route;
+        }
+        None
+    }
+
+    /// 545A60 和 7ABC10 在下一次思考之前按独立间隔计算落点，移动期间不追着目标逐帧重算。
+    pub(super) fn destination(
+        &mut self,
+        target: [i32; 3],
+        width: i32,
+        right: bool,
+        map: &CNRDMap,
+        now: i32,
+        random: impl FnMut() -> u32,
+    ) -> [i32; 3] {
+        let Some(action) = &self.data.action else {
+            return target;
+        };
+        if now.wrapping_sub(self.next_destination) >= 0 {
+            self.next_destination = now.wrapping_add(action.destination_term);
+            let Some(mode) = self.destination_mode else {
+                return target;
+            };
+            let foot = self.footprint();
+            self.route.calculate(
+                mode,
+                foot,
+                self.right,
+                Some((target, width, right)),
+                self.source(),
+                &self.ai_events.scene,
+                map,
+                foot.position[2],
+                action.keep_distance,
+                action.keep_range,
+                now,
+                self.confused(),
+                &mut false,
+                random,
+            );
+        }
+        if self.destination_mode.is_none() {
+            target
+        } else {
+            self.route.destination(self.position())
+        }
+    }
+}
+
+/// 53BB92 所需的对象字段。将角色的只读字段与随机源分开借用。
+#[derive(Clone, Copy)]
+pub(super) struct Actor {
+    pub(super) position: [i32; 3],
+    pub(super) team: i32,
+    pub(super) kind: i32,
+    pub(super) index: i32,
+    pub(super) alive: bool,
+    pub(super) width: i32,
+    pub(super) right: bool,
+}
+impl Actor {
+    /// 53B384 与 53BB92 在怪物和角色上使用同一套选区、类型和敌我关系。
+    pub(super) fn accepts(
+        self,
+        query: Query,
+        from: [i32; 3],
+        right: bool,
+        attacker_team: i32,
+        confused: bool,
+        character: bool,
+        same: bool,
+    ) -> bool {
+        let (area, team, kind, index) = match query {
+            Query::Enemies(area) => (area, -1, 100, -1),
+            Query::Count {
+                area,
+                team,
+                kind,
+                index,
+            } => (area, team, kind, index),
+            _ => return false,
+        };
+        let a = self;
+        if matches!(query, Query::Enemies(_)) && (!a.alive || a.kind == 3) {
+            return false;
+        }
+        if kind != 100
+            && (kind != a.kind || index != -1 && index != a.index || kind == 3 && !a.alive)
+        {
+            return false;
+        }
+        if !area.contains(from, a.position, right) {
+            return false;
+        }
+        match team {
+            -1 => crate::combat::relation::EnemyRelationContext {
+                target_present: true,
+                attribute_source_present: true,
+                attribute_source_is_target: same,
+                attribute_source_confused: confused,
+                target_flags: if matches!(a.kind, 1 | 4) { 0x111 } else { 0 },
+                mode: 0,
+                attacker_character_present: character,
+                target_character_present: matches!(a.kind, 1 | 4),
+                mode6_relation_flag: false,
+                attacker_team,
+                target_team: a.team,
+            }
+            .is_enemy(|_| {}),
+            0 => a.team == 200,
+            1 => a.team == attacker_team,
+            100 => true,
+            _ => false,
+        }
+    }
+
+    /// 怪物事件与地图 APC 共用本帧只读快照。物件保留所属角色或怪物的队伍。
+    pub(super) fn snapshot(
+        player: &PlayerCharacter,
+        others: &[&PlayerCharacter],
+        monsters: &[Monster],
+        apcs: &[Apc],
+    ) -> Arc<[(Option<[u16; 2]>, Self)]> {
+        let mut out = Vec::new();
+        let mut include = |id, actor: Self, w: &ObjectWorld| {
+            out.push((id, actor));
+            for o in &w.instances {
+                out.push((
+                    Some(o.local_identity()),
+                    Self {
+                        position: o.position(),
+                        width: o.width.unwrap_or_default()[0],
+                        right: o.motion.right,
+                        team: o.team.unwrap_or(actor.team),
+                        kind: 3,
+                        index: o.definition.index as i32,
+                        alive: !o.dead,
+                    },
+                ));
+            }
+        };
+        for p in std::iter::once(player).chain(others.iter().copied()) {
+            include(p.runtime.network_identity, Self::player(p), &p.objects);
+        }
+        for m in monsters.iter().filter(|m| m.active() && !m.acknowledged) {
+            include(Some(m.identity()), Self::monster(m), &m.objects);
+        }
+        for a in apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()) {
+            include(
+                Some(a.identity()),
+                Self {
+                    team: a.team.into(),
+                    kind: 1,
+                    index: a.info.monster_index.into(),
+                    ..Self::player(&a.player)
+                },
+                &a.player.objects,
+            );
+        }
+        out.into()
+    }
+    /// 53BD30 角色下标由职业取得。
+    pub(super) fn player(p: &PlayerCharacter) -> Self {
+        Self {
+            position: p.runtime.position(),
+            width: p.runtime.footprint[0],
+            right: p.runtime.resources.facing == MovementDirection::Right,
+            team: 0,
+            kind: 4,
+            index: p.skill_environment.job,
+            alive: !p.runtime.hp.dead,
+        }
+    }
+    /// 53BCE8、53BD60 以 +2CF8 分开频道怪物和召唤物。
+    fn monster(m: &Monster) -> Self {
+        Self {
+            position: m.position(),
+            width: m.data.width[0],
+            right: m.right,
+            team: m.team().into(),
+            kind: if m.summon.is_some() { 5 } else { 2 },
+            index: m.info.monster_index.into(),
+            alive: m.hp > 0,
+        }
+    }
+}
+
+impl Monster {
+    /// 53B698…53B72E 事件与周期入口共用实例上的触发器开关。
+    fn trigger_enabled(&self, id: usize, index: usize) -> i32 {
+        i32::from(self.data.attack_slot(id).is_some_and(|slot| {
+            self.data.skills[slot].motion.triggers.enabled(
+                &self.trigger_overrides,
+                crate::action::TriggerAction::Attack(id),
+                index,
+            )
+        }))
+    }
+
+    /// 53B357、53B384 和 53BB92 共用本帧场景，只在求到对应分支时遍历。
+    pub(super) fn query(&self, query: Query, target: [i32; 3]) -> i32 {
+        match query {
+            Query::AttackEnabled(id, index) => self.trigger_enabled(id, index),
+            Query::TargetDistance => object_distance(self.position(), target),
+            Query::PartySize => self.ai_events.members as i32,
+            Query::Enemies(_) | Query::Count { .. } => {
+                let from = self.position();
+                let team = self.team().into();
+                let confused = self.confused();
+                let me = Some(self.identity());
+                self.ai_events
+                    .scene
+                    .iter()
+                    .filter(|(id, a)| {
+                        a.accepts(query, from, self.right, team, confused, false, *id == me)
+                    })
+                    .count() as i32
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 分别统计主体、完整编译和回放入口，防止把回放忽略的行为算作完整支持。
+    #[test]
+    fn act_archive() -> Result<()> {
+        use crate::action::{Motion, Program};
+        use dnf_pvf::action::ActionDocument;
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let mut counts = [[0usize; 4]; 2];
+        let mut failures = Vec::new();
+        let mut reasons = BTreeMap::new();
+        for e in pvf.entries().iter().filter(|e| e.path.ends_with(".act")) {
+            let row = &mut counts[usize::from(!e.path.starts_with("monster/"))];
+            let raw = pvf.read_entry(e)?;
+            let doc = ActionDocument::parse_for_playback(&raw)?;
+            row[0] += 1;
+            match Motion::playback(&doc) {
+                Ok(_) => row[1] += 1,
+                Err(err) => failures.push(format!("{} {err}", e.path)),
+            }
+            row[2] += usize::from(Program::compile(&ActionDocument::parse(&raw)?).is_ok());
+            match Program::compile_for_playback(&doc) {
+                Ok(_) => row[3] += 1,
+                Err(error) => {
+                    let message = error.to_string();
+                    let reason = message
+                        .split_once(": ")
+                        .map_or(message.as_str(), |(_, tail)| tail);
+                    *reasons.entry(reason.to_owned()).or_insert(0) += 1;
+                }
+            }
+        }
+        println!(
+            "ACT total, motion, strict, playback {counts:?} errors {:?}",
+            &failures[..failures.len().min(12)]
+        );
+        assert_eq!([counts[0][0], counts[1][0]], [4346, 3222]);
+        assert!(failures.is_empty());
+        println!("ACT playback diagnostics {reasons:?}");
+        for row in counts {
+            assert_eq!(row[0], row[1]);
+            assert!(row[3] >= row[2]);
+        }
+        Ok(())
+    }
+
+    /// 全归档检查实际引用的普通难度动作树，以及含攻击指令的怪物 ACT 及其 ATK 依赖。
+    #[test]
+    fn mob_action_archive() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let values = OperatingValues::load(&pvf)?;
+        let mut coverage = [[[0; 3]; 4]; 4];
+        let mut actions = 0;
+        let mut missing = 0;
+        let mut decisions = 0;
+        let mut messages = [0usize; 2];
+        let mut resets = 0;
+        let mut changes = 0;
+        for entry in pvf.entries() {
+            let p = &entry.path;
+            if p.ends_with(".mob") {
+                let doc = Doc::parse(&pvf.read_entry(entry)?)?;
+                let pattern = doc.pattern(p)?;
+                for (difficulty, slots) in coverage.iter_mut().enumerate() {
+                    for (slot, file) in pattern
+                        .scripts(difficulty as u8)?
+                        .iter()
+                        .take(4)
+                        .enumerate()
+                    {
+                        let Some(file) = file else { continue };
+                        let missing_entry = pvf.find(file).is_err();
+                        let compiled = Decision::load(&pvf, &values, p, file)?.is_some();
+                        slots[slot][0] += 1;
+                        slots[slot][1] += usize::from(missing_entry);
+                        slots[slot][2] += usize::from(compiled);
+                        if slot != 2 {
+                            continue;
+                        }
+                        if difficulty == 0 {
+                            actions += 1;
+                            missing += usize::from(missing_entry);
+                            decisions += usize::from(compiled);
+                        }
+                        let installed = Action::load(&pvf, &doc, p, difficulty as u8, &values)?;
+                        if missing_entry {
+                            assert!(
+                                matches!(
+                                    installed.as_ref().map(|a| a.tree.as_ref()),
+                                    Some(Decision::Return(-1))
+                                ),
+                                "{file}"
+                            );
+                        } else if !compiled {
+                            println!("unhandled {difficulty} {p} -> {file}");
+                        } else {
+                            assert!(installed.is_some(), "{file}");
+                        }
+                    }
+                }
+            } else if p.starts_with("monster/") && p.ends_with(".act") {
+                let raw = pvf.read_entry(entry)?;
+                let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&raw)
+                    .with_context(|| p.clone())?;
+                crate::action::FrameTriggers::read(&doc).with_context(|| p.clone())?;
+                if doc
+                    .behaviors
+                    .iter()
+                    .flatten()
+                    .any(|r| r.tag == "[ETC_COMMAND]")
+                {
+                    messages[0] += 1;
+                    messages[1] +=
+                        usize::from(crate::action::Program::monster_messages(&doc).is_some());
+                }
+                let frames =
+                    crate::action::Program::frame_attacks(&doc).with_context(|| p.clone())?;
+                resets += frames.resets.len();
+                changes += frames.files.len();
+                for name in frames.files.values() {
+                    let path = relative(p, name)?;
+                    AttackInfo::from_script(&pvf.read(&path)?).with_context(|| path)?;
+                }
+            }
+        }
+        println!(
+            "MOB AI {decisions}/{actions}, missing {missing}, ACT resets {resets}, ATK changes {changes}"
+        );
+        println!("MOB slots {coverage:?}, ACT ETC_COMMAND {messages:?}");
+        assert_eq!(coverage[0][2], [actions, missing, decisions]);
+        assert_eq!(missing, 10);
+        assert_eq!(messages[0], 40);
+        assert_eq!(messages[1], 40);
+        for slots in coverage {
+            assert_eq!(slots[0], [440, 10, 430]);
+            assert_eq!(slots[1], [440, 3, 437]);
+            assert_eq!(slots[2], [440, 10, 430]);
+            assert_eq!(slots[3], [440, 2, 438]);
+        }
+        assert_eq!(actions, 440);
+        assert!(decisions == 430 && resets >= 467 && changes >= 19);
+        Ok(())
+    }
+
+    /// 原始动作脚本的冷却、概率和计时均由实例处理，测试不依赖系统时钟。
+    #[test]
+    fn mob_ai_action() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let path = "monster/newmonsters/aganzo/pubman/gang3.mob";
+        let doc = Doc::parse(&pvf.read(path)?)?;
+        let action = Action::load(&pvf, &doc, path, 0, &OperatingValues::load(&pvf)?)?
+            .context("missing AI action")?;
+        assert_eq!((action.term, action.probability), (500, 50));
+        assert_eq!(
+            action.tree.run(
+                AiContext {
+                    from: [0; 3],
+                    to: [100, 0, 0],
+                    right: true,
+                    hp: [1, 1],
+                    state: 0,
+                    target_state: 0,
+                    level: 1,
+                    random: 0,
+                    command: -1
+                },
+                || panic!(),
+                |_| false,
+                |_| panic!()
+            ),
+            0
+        );
+        Ok(())
+    }
+
+    /// 逐一装载原档中写累计窗口的四个动作。LIMIT 1 不随动画回环重启。
+    #[test]
+    fn mob_damage_trigger_archive() -> Result<()> {
+        use crate::action::{Event, FrameTriggers, TriggerAction, TriggerOverrides};
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let mut facing = Doc::parse(b"[is direction to move] 0")?.facing()?;
+        for (file, enter, frame, repeat) in [
+            ("bwanga/action/move.act", None, Some(5000), Some(5000)),
+            ("bwanga/action/move2.act", None, Some(5000), Some(5000)),
+            (
+                "bantu/_buffalomalaga/action/move.act",
+                Some(2000),
+                None,
+                None,
+            ),
+            (
+                "goblinkingdom/golgo/action/nochair_stay.act",
+                None,
+                Some(3000),
+                None,
+            ),
+        ] {
+            let path = format!("monster/newmonsters/{file}");
+            let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&pvf.read(&path)?)?;
+            let triggers = FrameTriggers::read(&doc)?;
+            let mut flags = TriggerOverrides::default();
+            let mut dispatch = |event, now| {
+                triggers.dispatch(
+                    &mut flags,
+                    &mut facing,
+                    TriggerAction::Move,
+                    event,
+                    0,
+                    now,
+                    0,
+                    0.,
+                )
+            };
+            assert_eq!(dispatch(Event::Enter, 0), enter, "{file}");
+            assert_eq!(dispatch(Event::Frame(0), 0), frame, "{file}");
+            assert_eq!(dispatch(Event::Frame(0), 500), repeat, "{file}");
+            assert_eq!(dispatch(Event::Enter, 1000), enter, "{file}");
+            assert_eq!(dispatch(Event::Frame(0), 1000), frame, "{file}");
+        }
+        Ok(())
+    }
+
+    /// 同一 ACT 的两个实例分别持有开关。前一个实例关闭自身后，另一个仍可触发。
+    #[test]
+    fn mob_act_flags() -> Result<()> {
+        use crate::action::{FrameTriggers, TriggerAction, TriggerOverrides};
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let doc = dnf_pvf::action::ActionDocument::parse_for_playback(
+            &pvf.read("monster/newmonsters/snowman/frenken/action/howl.act")?,
+        )?;
+        let triggers = FrameTriggers::read(&doc)?;
+        let action = TriggerAction::Attack(5);
+        let mut facing = Doc::parse(b"[is direction to move] 0")?.facing()?;
+        let mut first = TriggerOverrides::default();
+        let second = TriggerOverrides::default();
+        assert!(triggers.enabled(&first, action, 0));
+        assert!(!triggers.enabled(&first, action, 1));
+        triggers.enter(&mut first, &mut facing, action, 0);
+        assert!(triggers.enabled(&first, action, 0));
+        triggers.enter(&mut first, &mut facing, action, 1);
+        assert!(!triggers.enabled(&first, action, 0));
+        assert!(triggers.enabled(&second, action, 0));
+        let doc = dnf_pvf::action::ActionDocument::parse_for_playback(
+            &pvf.read("monster/newmonsters/ranjerus/jeff/action/oder_comeon.act")?,
+        )?;
+        let triggers = FrameTriggers::read(&doc)?;
+        assert!(facing.by_target);
+        triggers.enter(&mut first, &mut facing, TriggerAction::Attack(0), 1);
+        assert!(!facing.by_target);
+        let mob = Doc::parse(&pvf.read("monster/newmonsters/slime/slime_firm/slime_firm.mob")?)?;
+        let dur = mob.durability()?;
+        assert_eq!(dur.initial(400), 5);
+        assert_eq!(dur.hit(100), 1);
+        Ok(())
+    }
+}

@@ -42,6 +42,7 @@ enum Stage {
 }
 pub struct Gunner {
     info: GunInfo,
+    defaults: [i32; 10],
     collision: Arc<CollisionAnimations>,
     slide: super::slide::SlideResources,
     lift_flashes: [EffectClip; 2],
@@ -55,6 +56,24 @@ pub struct Gunner {
     count: i32,
 }
 impl Gunner {
+    /// 706660 → 7057C5。只覆盖当前实例提供且不等于 -1 的列，同子类换装也从原 ETC 恢复。
+    pub(in crate::jobs) fn install_equipment(&mut self, values: &[i32]) {
+        let mut columns = self.defaults;
+        for (column, &value) in columns.iter_mut().zip(values) {
+            if value != -1 {
+                *column = value;
+            }
+        }
+        self.info.integers = columns;
+        for emitter in &mut self.emitters {
+            emitter.piercing_power = Some(columns[8]);
+        }
+    }
+
+    /// 返回当前射击实际读取的十列，供装备装卸和动作回归核对。
+    pub(in crate::jobs) fn columns(&self) -> &[i32; 10] {
+        &self.info.integers
+    }
     /// 原 705710 的三条发射路径与 702E90 的职业倍率。
     pub fn load(a: &Archive, job: BasicJob, kind: usize) -> Result<Self> {
         let info = GunInfo::load(a, kind)?;
@@ -118,6 +137,7 @@ impl Gunner {
                     "character/gunner/effect/animation/hiteffect/collisionwall.ani",
                 )?,
             }),
+            defaults: info.integers,
             info,
             emitters,
             female,
@@ -181,6 +201,8 @@ impl Gunner {
     fn rate(&self, r: &CharacterRuntime, draw: bool) -> i32 {
         let speed = (f64::from(r.resources.attributes.attack_speed) * f64::from(0.001_f32)) as f32;
         let (base, factor) = if draw {
+            // 7030C2..7030D6 仅手炮在拔枪阶段乘精通倍率，收招继续使用原速度。
+            let speed = speed * r.resources.weapon_mastery.draw_rate.unwrap_or(1.);
             (self.info.integers[9], speed * self.draw_rate)
         } else {
             (self.info.integers[5], speed)
@@ -495,10 +517,9 @@ impl Gunner {
             let offset = self.offset(mode, last, false, right);
             let position = r.position();
             let origin = std::array::from_fn(|i| (position[i] + offset[i]) as f32);
-            let mut rng = r.damage.random.borrow_mut();
             let start = world.instances.len();
             self.emitters[mode].emit(&mut Emitter::new(now), world, now, origin, right, || {
-                ((rng.next_value() >> 7) as f32) / 16777216.
+                r.damage.random_value()
             })?;
             // 67983B..679902、67716A..6771CF 直射与下射、跳射使用两套不同的命中 ANI。
             for object in &mut world.instances[start..] {
@@ -588,6 +609,7 @@ impl Gunner {
         }
         // 677CDC..677CF9 从 +33B4 复制到子弹的 +8A4。
         object.success_sound = Some(self.info.strings[5].clone());
+        object.gunner_bullet = true;
         object.collision = Some(self.collision.clone());
         object.hit_effect = Some(if mode == 0 {
             "character/gunner/effect/animation/hiteffect/updefault.ani"

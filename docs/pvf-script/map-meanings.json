@@ -1,0 +1,4 @@
+{
+  "[/special passive object]": "结束 special passive object 表",
+  "[special passive object]": "依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项"
+}

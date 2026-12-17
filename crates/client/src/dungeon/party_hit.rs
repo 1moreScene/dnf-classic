@@ -11,7 +11,247 @@ use dnf_protocol::{
     peer::{ActiveStatusPacket, HIT, HitPacket},
 };
 
+impl crate::actor_hit::Impacts {
+    /// 6BE9D0 的即时攻击已经发送 14，只消费这一次命中产生的数字，避免下一帧再次发送。
+    fn apc_status_hit(
+        &mut self,
+        pvf: &dnf_pvf::Archive,
+        rules: &dnf_game::combat::damage::DamageRules,
+        origin: Option<&mut dnf_game::jobs::player::PlayerCharacter>,
+        target: &mut dnf_game::dungeon::battle::Apc,
+        event: crate::actor_hit::StatusHit,
+        outgoing: &mut Vec<PeerMessage>,
+        world: &MapScene,
+        viewer: u16,
+        score: &mut dnf_game::dungeon::score::Score,
+    ) -> Result<()> {
+        let before = target.player.runtime.damage.reports.len();
+        let own = origin.as_ref().is_some_and(|p| p.runtime.network_identity == Some([0x111, viewer]));
+        if let Some((hit, stuck)) = self.status_hit(pvf, rules, origin, &mut target.player, event, outgoing)?
+            && own
+        {
+            score.attack(viewer, target.player.runtime.resources.now_ms, hit, stuck);
+        }
+        let r = &mut target.player.runtime;
+        let position = r.position();
+        while r.damage.reports.len() > before {
+            let report = r.damage.reports.pop().context("missing immediate report")?;
+            self.numbers.hit(
+                report,
+                position,
+                false,
+                Some([0x111, viewer]),
+                &mut r.damage,
+                world,
+                r.resources.now_ms,
+            );
+        }
+        Ok(())
+    }
+}
+
 impl DungeonScene {
+    /// 0x15 与 0x13 保留各自身份，目标由本机控制时在同一帧推送 0x14。
+    pub(super) fn immediate_attack(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+        p: dnf_protocol::peer::StatusObjectPacket,
+    ) -> Result<()> {
+        let battle = &mut self.combat.battle;
+        let Some((object, hit)) = battle.immediate_hit(pvf, &mut local.player, p, None, None)? else {
+            return Ok(());
+        };
+        let remote = !self.others.is_empty();
+        if remote && !hit.stuck {
+            self.impacts.numbers.remember(&object);
+        }
+        if remote {
+            self.outgoing.push(object.message());
+            self.outgoing.push(PeerMessage {
+                kind: 2,
+                opcode: HIT,
+                body: hit.encode_body(),
+            });
+        }
+        let r = &mut local.player.runtime;
+        if let Some(m) = battle
+            .monsters
+            .iter_mut()
+            .find(|m| m.identity() == object.target)
+        {
+            for report in m.take_damage_reports() {
+                self.impacts.numbers.hit(
+                    report,
+                    m.position(),
+                    crate::damage_number::Numbers::immediate_source(&object)
+                        .is_some_and(|id| Some(id) == r.network_identity),
+                    r.network_identity,
+                    &mut r.damage,
+                    &self.world,
+                    r.resources.now_ms,
+                );
+                if remote {
+                    self.outgoing.push(report.message());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 526D10 和 527C00 从异常槽取即时伤害；灼伤另选周围目标。
+    pub(super) fn monster_status_hits(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+    ) -> Result<()> {
+        use dnf_game::character::active_status::StatusAttack;
+        let mut pending = vec![];
+        let mut burns = vec![];
+        for m in &mut self.combat.battle.monsters {
+            if let Some(states) = &mut m.statuses {
+                let list = std::mem::take(&mut states.attacks);
+                for attack in list {
+                    match attack {
+                        StatusAttack::Lightning {
+                            damage,
+                            attacker,
+                            contact,
+                        } => {
+                            let mut p =
+                                m.immediate_packet(StatusAttack::LIGHTNING, damage, Some(attacker));
+                            for (dest, v) in p
+                                .contact
+                                .iter_mut()
+                                .zip(contact.origin.into_iter().chain(contact.size))
+                            {
+                                *dest = v as i32 as i16;
+                            }
+                            p.position.copy_from_slice(&p.contact[..3]);
+                            pending.push(p);
+                        }
+                        StatusAttack::Stone { damage, owner } => {
+                            pending.push(m.immediate_packet(StatusAttack::STONE, damage, owner))
+                        }
+                        StatusAttack::Burn {
+                            damage,
+                            filter_team,
+                        } => {
+                            burns.push((m.identity(), m.position(), m.team(), damage, filter_team))
+                        }
+                    }
+                }
+            }
+        }
+        let network = dnf_protocol::peer::passive_network(self.local_seat.unwrap_or_default());
+        let mut notifications = Vec::new();
+        // 527C00、526D10 的即时对象由目标控制端创建。灼伤复用怪物和角色的范围筛选。
+        for a in &mut self.combat.battle.apcs {
+            for attack in std::mem::take(&mut a.player.runtime.resources.statuses.attacks) {
+                if !a.player.runtime.controlling || a.acknowledged {
+                    continue;
+                }
+                if let StatusAttack::Burn {
+                    damage,
+                    filter_team,
+                } = attack
+                {
+                    burns.push((
+                        a.identity(),
+                        a.player.runtime.position(),
+                        a.team,
+                        damage,
+                        filter_team,
+                    ));
+                    continue;
+                }
+                let packet = attack.packet(&a.player.runtime)?;
+                let origin = std::iter::once(&mut local.player)
+                    .chain(self.others.iter_mut().map(|m| &mut m.active.player))
+                    .find(|s| s.runtime.network_identity == packet.owner);
+                self.impacts.apc_status_hit(
+                    pvf,
+                    &local.rules,
+                    origin,
+                    a,
+                    crate::actor_hit::StatusHit::Local(packet, network),
+                    &mut notifications,
+                    &self.world,
+                    local.actor_id,
+                    &mut self.combat.battle.score,
+                )?;
+            }
+        }
+        for (id, pos, team, damage, filter) in burns {
+            pending.extend(
+                self.combat
+                    .battle
+                    .monsters
+                    .iter()
+                    .filter(|m| m.burn_target(id, pos, team, filter))
+                    .map(|m| m.immediate_packet(StatusAttack::BURN, damage, None)),
+            );
+            let attack = StatusAttack::Burn {
+                damage,
+                filter_team: filter,
+            };
+            for target in &mut self.combat.battle.apcs {
+                let r = &target.player.runtime;
+                if !target.acknowledged
+                    && target.identity() != id
+                    && (!filter || target.team != team)
+                    && r.hit_enabled
+                    && !r.hp.dead
+                    && r.attributes.integer("[burn resistance]")? < 100
+                    && StatusAttack::in_burn_range(pos, r.position())
+                {
+                    let p = attack.packet(r)?;
+                    self.impacts.apc_status_hit(
+                        pvf,
+                        &local.rules,
+                        None,
+                        target,
+                        crate::actor_hit::StatusHit::Local(p, network),
+                        &mut notifications,
+                        &self.world,
+                        local.actor_id,
+                        &mut self.combat.battle.score,
+                    )?;
+                }
+            }
+            if filter && team == 0 {
+                continue;
+            }
+            for target in std::iter::once(&mut local.player)
+                .chain(self.others.iter_mut().map(|m| &mut m.active.player))
+            {
+                let r = &target.runtime;
+                if !r.hp.dead
+                    && r.hit_enabled
+                    && r.attributes.integer("[burn resistance]")? < 100
+                    && StatusAttack::in_burn_range(pos, r.position())
+                {
+                    let p = attack.packet(r)?;
+                    self.impacts.status_hit(
+                        pvf,
+                        &local.rules,
+                        None,
+                        target,
+                        crate::actor_hit::StatusHit::Local(p, network),
+                        &mut notifications,
+                    )?;
+                }
+            }
+        }
+        if !self.others.is_empty() {
+            self.outgoing.extend(notifications);
+        }
+        for p in pending {
+            self.immediate_attack(local, pvf, p)?;
+        }
+        Ok(())
+    }
+
     /// 单元测试以显式接触框模拟允许命中友方的攻击。收发双方使用相同输入，不能由网络提供伤害或 ATK。
     #[cfg(test)]
     pub(crate) fn fixture_hit(&mut self, local: &mut ActiveCharacter, send: bool) -> Result<()> {
@@ -87,6 +327,47 @@ impl DungeonScene {
         let Some(owner) = p.parent.or(p.source) else {
             return Ok(Default::default());
         };
+        if p.source == Some(owner)
+            && p.parent.is_none()
+            && let Some(m) = self
+                .combat
+                .battle
+                .monsters
+                .iter()
+                .find(|m| m.identity() == owner)
+        {
+            return Ok(m.status_source());
+        }
+        if let Some(a) = self
+            .combat
+            .battle
+            .apcs
+            .iter()
+            .find(|a| a.identity() == owner)
+        {
+            if let Some(source) = p.source
+                && source != owner
+            {
+                let seat = if a.master == Some(local.actor_id) {
+                    self.local_seat
+                } else {
+                    self.others
+                        .iter()
+                        .find(|m| Some(m.active.actor_id) == a.master)
+                        .map(|m| m.seat)
+                }
+                .context("unknown APC status seat")?;
+                ensure!(
+                    source[0] == dnf_protocol::peer::passive_network(seat),
+                    "APC status source ownership mismatch"
+                );
+            }
+            return Ok(ActiveStatusSource {
+                identity: p.source,
+                parent: p.parent,
+                ..ActiveStatusSource::character(&a.player.runtime)?
+            });
+        }
         let find = |a: &ActiveCharacter| a.player.runtime.network_identity == Some(owner);
         let active = std::iter::once(local)
             .chain(self.others.iter().map(|m| &m.active))
@@ -125,6 +406,49 @@ impl DungeonScene {
         let network = dnf_protocol::peer::passive_network(self.local_seat.unwrap_or_default());
         let mut events = vec![];
         for attack in std::mem::take(&mut local.player.runtime.resources.statuses.attacks) {
+            if let dnf_game::character::active_status::StatusAttack::Burn {
+                damage,
+                filter_team,
+            } = attack
+            {
+                let r = &local.player.runtime;
+                let owner = r.network_identity.context("missing burn source")?;
+                let pending = self
+                    .combat
+                    .battle
+                    .monsters
+                    .iter()
+                    .filter(|m| m.burn_target(owner, r.position(), 0, filter_team))
+                    .map(|m| {
+                        m.immediate_packet(
+                            dnf_game::character::active_status::StatusAttack::BURN,
+                            damage,
+                            None,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                for p in pending {
+                    self.immediate_attack(local, pvf, p)?;
+                }
+                for a in &mut self.combat.battle.apcs {
+                    if !a.acknowledged
+                        && attack.affects(&local.player.runtime, &a.player.runtime, a.team == 0)?
+                    {
+                        let packet = attack.packet(&a.player.runtime)?;
+                        self.impacts.apc_status_hit(
+                            pvf,
+                            &local.rules,
+                            Some(&mut local.player),
+                            a,
+                            crate::actor_hit::StatusHit::Local(packet, network),
+                            &mut events,
+                            &self.world,
+                            local.actor_id,
+                            &mut self.combat.battle.score,
+                        )?;
+                    }
+                }
+            }
             if attack.affects(&local.player.runtime, &local.player.runtime, true)? {
                 let packet = attack.packet(&local.player.runtime)?;
                 let source = self
@@ -167,17 +491,21 @@ impl DungeonScene {
         local: &mut ActiveCharacter,
         pvf: &dnf_pvf::Archive,
     ) -> Result<()> {
+        self.attack_fairies(local)?;
         let player = &mut local.player;
         let mut equipment_hits = Vec::new();
         let mut objects = std::mem::take(&mut player.objects.instances);
         let result = (|| -> Result<()> {
+            if self.combat.battle.is_host(){
+                self.attack_devices_objects(player,&mut objects,&local.rules)?;
+            }
             // 4FAF50 不重做动画框或敌我筛选。仅 ACT 实际选中的角色有这一条指令。
             for object in &mut objects {
                 for (id, contact) in object.take_append_hits() {
                     if object.dead || !object.attack_enabled {
                         break;
                     }
-                    let Some(attack) = object.attack.clone() else {
+                    let Some(_) = object.attack.as_ref() else {
                         break;
                     };
                     let now = player.runtime.resources.now_ms;
@@ -232,14 +560,7 @@ impl DungeonScene {
                                 self.outgoing.push(report.message());
                             }
                         }
-                        if !p.stuck {
-                            equipment_hits.push((
-                                p.target,
-                                attack,
-                                hit.counter_attack,
-                                hit.back_attack,
-                            ));
-                        }
+                        // 独立 ACT 物件的命中保留碰撞和报告，不派发角色本体事件 4、0。
                     }
                 }
                 object.finish_move_collision()?;
@@ -251,7 +572,7 @@ impl DungeonScene {
                     if let Some(o) = object.as_deref() {
                         if o.dead
                             || !o.attack_enabled
-                            || !o.attack.as_ref().is_some_and(|a| a.attack_friend)
+                            || !o.can_attack_team(0, 0)
                         {
                             continue;
                         }
@@ -287,7 +608,7 @@ impl DungeonScene {
                         });
                         self.impacts.pending.extend(hit.effect);
                         member.last_hit = Some(player.runtime.resources.now_ms);
-                        if !p.stuck {
+                        if !p.stuck && player.runtime.network_identity == Some(p.attacker) {
                             equipment_hits.push((
                                 p.target,
                                 attack,
@@ -311,12 +632,22 @@ impl DungeonScene {
                 continue;
             };
             let mut ctx = super::equipment::attack_context(&member.active, &attack);
+            ctx.record_character(
+                local.player.skill_environment.job,
+                local.player.runtime.action.current_attack_skill,
+            );
             ctx.counter = counter;
             ctx.back_attack = back;
             let now = local.player.runtime.resources.now_ms;
             use dnf_game::character::equipment_effects::EquipmentEvent;
-            self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx.clone(), now)?;
-            self.event(local, pvf, EquipmentEvent::EventAttackSuccess, ctx, now)?;
+            self.event(
+                local,
+                pvf,
+                EquipmentEvent::EventAttackSuccess,
+                ctx.clone(),
+                now,
+            )?;
+            self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx, now)?;
         }
         Ok(())
     }
@@ -337,6 +668,19 @@ impl DungeonScene {
         let Some(index) = self.others.iter().position(|m| m.active.actor_id == sender) else {
             return Ok(false);
         };
+        if sender==self.combat.battle.host_actor() && let Some(result)=self.receive_device_hit(local,index,&packet)?{
+            return Ok(result);
+        }
+        if let Some(i)=self.others[index].active.player.objects.instances.iter().position(|o|
+            o.local_identity()==packet.attacker && o.fairy().is_some()) {
+            if packet.stuck || !std::iter::once(&*local).chain(self.others.iter().map(|m|&m.active))
+                .any(|a|a.player.runtime.network_identity==Some(packet.target)){return Ok(false);}
+            let object=&mut self.others[index].active.player.objects.instances[i];
+            let Some(fairy)=object.absorb_fairy(local.player.runtime.resources.now_ms)? else{return Ok(true)};
+            let effect=fairy.effect(&object.definition.document.int_data)?;
+            self.grant_fairy(local,&packet,fairy.group,effect)?;
+            return Ok(true);
+        }
         let (before, tail) = self.others.split_at_mut(index);
         let (source, after) = tail.split_first_mut().context("missing hit source")?;
         let actor = &mut source.active;
@@ -351,7 +695,64 @@ impl DungeonScene {
                 .context("missing status attack")?;
             ensure!(p.target == packet.target, "mismatched immediate hit");
             let rules = &local.rules;
-            let (origin, target) = if actor.player.runtime.network_identity == Some(p.target) {
+            if let Some(a) = self
+                .combat
+                .battle
+                .apcs
+                .iter_mut()
+                .find(|a| a.identity() == p.target && !a.acknowledged)
+            {
+                if p.index != dnf_game::character::active_status::StatusAttack::BURN
+                    && a.master != Some(sender)
+                {
+                    return Ok(false);
+                }
+                let origin = std::iter::once(&mut local.player)
+                    .chain(std::iter::once(&mut actor.player))
+                    .chain(
+                        before
+                            .iter_mut()
+                            .chain(after.iter_mut())
+                            .map(|m| &mut m.active.player),
+                    )
+                    .find(|s| s.runtime.network_identity == p.owner);
+                let index = p.index;
+                self.impacts.apc_status_hit(
+                    pvf,
+                    rules,
+                    origin,
+                    a,
+                    crate::actor_hit::StatusHit::Received(p, packet),
+                    &mut self.outgoing,
+                    &self.world,
+                    local.actor_id,
+                    &mut self.combat.battle.score,
+                )?;
+                source.last_status_object = Some(index);
+                return Ok(true);
+            }
+            let (origin, target) = if p.index
+                == dnf_game::character::active_status::StatusAttack::BURN
+                && (self
+                    .combat
+                    .battle
+                    .monsters
+                    .iter()
+                    .any(|m| m.master() == Some(sender) && m.permits_burn(&p))
+                    || self.combat.battle.permits_apc_burn(sender, &p))
+            {
+                let target = std::iter::once(&mut local.player)
+                    .chain(std::iter::once(&mut actor.player))
+                    .chain(
+                        before
+                            .iter_mut()
+                            .chain(after.iter_mut())
+                            .map(|m| &mut m.active.player),
+                    )
+                    .find(|s| s.runtime.network_identity == Some(p.target))
+                    .context("missing burn target")?;
+                (None, target)
+            } else if actor.player.runtime.network_identity == Some(p.target) {
                 let origin = std::iter::once(&mut local.player)
                     .chain(
                         before
@@ -438,6 +839,13 @@ impl DungeonScene {
             .and_then(|o| o.attack.as_ref())
             .unwrap_or(&actor.player.runtime.resources.motions.attack);
         let mut ctx = super::equipment::attack_context(actor, attack);
+        if actor.player.runtime.network_identity == Some(packet.attacker) {
+            ctx.record_character(
+                actor.player.skill_environment.job,
+                actor.player.runtime.action.current_attack_skill,
+            );
+        }
+        let before_hit = target.player.runtime.hp.value;
         let controlled = target.player.runtime.controlling;
         let result = deliver(actor, target, &packet)?;
         ctx.counter = result.counter_attack;
@@ -449,11 +857,12 @@ impl DungeonScene {
             self.outgoing.push(report.message());
         }
         if controlled && result.received && !packet.stuck {
-            use dnf_game::character::equipment_effects::EquipmentEvent;
-            let now = local.player.runtime.resources.now_ms;
-            self.event(local, pvf, EquipmentEvent::Hit, ctx.clone(), now)?;
-            if ctx.damage > 0 {
-                self.event(local, pvf, EquipmentEvent::CheckDamage, ctx, now)?;
+            let r = &local.player.runtime;
+            let now = r.resources.now_ms;
+            for (event, snapshot) in
+                ctx.hit_events(before_hit, r.hp.value, r.attributes.integer("[hp max]")?)
+            {
+                self.event(local, pvf, event, snapshot, now)?;
             }
         }
         Ok(result.received)

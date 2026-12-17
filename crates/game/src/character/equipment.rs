@@ -11,11 +11,39 @@ use dnf_pvf::{
     equipment::{Ability, AmplifyItem, Catalog, ItemFields, JOBS, Upgrade},
 };
 
-/// 同一份 PVF 的实例抽取与强化表，随活动角色持有，刷新详情不重复解析。
+use super::item_cool_time::ItemCoolTime;
+pub(crate) mod wear;
+
+/// 4F7AB0、4D2CA9 按部位保存持续时间和截止时刻。背包换位和同部位的另一件装备共用记录。
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct EquipmentCoolTimes(std::collections::BTreeMap<u16, ItemCoolTime>);
+
+impl EquipmentCoolTimes {
+    /// 487849..48795D 只有成功穿入才计时。普通副本的部位十经 48793E 写零。
+    pub fn start(&mut self, slot: u16, duration: i32, now: i32) {
+        if slot == 10 || duration == 0 {
+            self.0.remove(&slot);
+        } else {
+            self.0.insert(slot, ItemCoolTime::start(duration, now));
+        }
+    }
+
+    /// 48BEE0 使用有符号时间差，结束动画仍需要已经越过零点的差值。
+    pub fn time(&self, slot: u16, now: i32) -> Option<[i32; 2]> {
+        Some(self.0.get(&slot)?.time(now))
+    }
+
+    /// 48BEC0、4D2080 严格大于零才拒绝，恰好到期即可再次穿脱。
+    pub fn cooling(&self, slot: u16, now: i32) -> bool {
+        self.time(slot, now).is_some_and(|[_, left]| left > 0)
+    }
+}
+
+/// 同一份 PVF 的实例抽取与强化表，角色和物品说明共享，实例种子仍逐件传入。
 pub struct EquipmentRules {
     pub variation: StatRandomVariation,
     upgrade: Upgrade,
-    amplification: Amplification,
+    pub amplification: Amplification,
 }
 
 /// 45FDF0 使用的两张表，穿戴属性和物品说明共用同一计算。
@@ -26,9 +54,15 @@ pub struct Amplification {
 
 #[derive(Default, Debug)]
 pub struct EquipmentBonuses {
+    mastery: super::mastery::EquipmentMastery,
+    job: u8,
     pub common: Bonuses,
     pub weapon_kind: usize,
     pub weapon_id: u32,
+    wear_slots: u32,
+    /// 4DC350 从实际穿戴部位的 +FC 取值，与损坏后的攻防替身分开。
+    axis_modifiers: [f32; 2],
+    skill_damage: Option<(i32, f32)>,
     pub ignore_attack: [i32; 2],
     pub ignore_defense: [i32; 2],
     pub flat_reduction: [f32; 2],
@@ -36,6 +70,7 @@ pub struct EquipmentBonuses {
     pub modifiers: [crate::skill::SkillModifierSlot; 23],
     pub attacks: Vec<EquipmentAttackAbility>,
     pub effects: Vec<super::equipment_effects::EffectSource>,
+    hp_changes: Vec<dnf_pvf::equipment::HpChange>,
 }
 
 impl EquipmentRules {
@@ -57,6 +92,8 @@ impl EquipmentRules {
         worn: &[EquippedItem],
     ) -> Result<EquipmentBonuses> {
         let mut result = EquipmentBonuses {
+            job,
+            axis_modifiers: [1.; 2],
             common: Bonuses::collect(catalog, job, worn)?,
             sets: super::equipment_sets::collect(catalog, worn)?,
             ..Default::default()
@@ -92,8 +129,19 @@ impl EquipmentRules {
             }
         }
         // 562450 的 +FC 直接读取实际穿戴物，不能复用攻防的损坏默认装备回退。
+        let mut axis_y = [0_f32; 23];
         for item in worn {
             let equipment = catalog.get(item.id)?;
+            if item.slot == 9
+                && let Some(p) = &equipment.parameters
+            {
+                result.skill_damage =
+                    super::equipment_effects::attack::AttackInstances::skill_damage(
+                        job,
+                        item.id,
+                        &p.int_data,
+                    );
+            }
             let ability = equipment
                 .parameters
                 .as_ref()
@@ -101,6 +149,11 @@ impl EquipmentRules {
                 .or_else(|| equipment.avatar.as_ref().map(|a| &a.ability))
                 .context("missing equipment ability")?;
             result.modifiers[usize::from(item.slot)].equipment = ability.skill_data_up.clone();
+            axis_y[usize::from(item.slot)] = ability.y_move_dash_speed.unwrap_or_default();
+        }
+        // 4DC394 按部位升序逐次写回单精度。步行、起跳、奔跑都调用同一个 +450。
+        for y in axis_y {
+            result.axis_modifiers[1] += y;
         }
         // 46EC40 的附加资料表独立于 46B8CC 的常驻属性生效标志。
         for source in super::equipment_sets::skill_data(catalog, worn)? {
@@ -124,21 +177,44 @@ impl EquipmentRules {
                 None if slot == 9 => default_weapon(job)?,
                 None => continue,
             };
+            if instance.is_some() && catalog.get(id)?.max_durability.unwrap_or_default() > 0 {
+                result.wear_slots |= 1 << slot;
+            }
             let mut fields = catalog.item_info(archive, id)?;
             if slot == 9 {
+                result.mastery.broken_weapon = item.is_some() && instance.is_none();
                 result.weapon_id = id;
                 result.weapon_kind = fields
                     .number("[sub type]")
                     .context("missing weapon sub type")?
                     .try_into()?;
             }
+            if (11..=15).contains(&slot) && let Some(piece) = instance {
+                let kind = usize::try_from(fields.number("[sub type]").context("missing armor type")?)?;
+                let grade = fields.number("[grade]").context("missing armor grade")?;
+                result.mastery.weights.get_mut(kind).context("invalid armor type")?
+                    .add(slot, grade, piece.attribute & 31);
+            }
             // 4DEC0E..4DEC20 默认实例的 additional 为零，不在背包生成虚构记录。
             self.variation
                 .apply(&mut fields, id, slot, instance.map_or(0, |i| i.additional))?;
             let ability = Ability::from_fields(&fields)?;
-            result
-                .attacks
-                .push(EquipmentAttackAbility::from_ability(slot, &ability));
+            let mut attack = EquipmentAttackAbility::from_ability(slot, &ability);
+            let equ = catalog.get(id)?;
+            if let Some(p) = &equ.parameters {
+                result.hp_changes.extend_from_slice(&p.hp_changes);
+            }
+            if let Some(name) = equ
+                .parameters
+                .as_ref()
+                .and_then(|p| p.attack_info.as_deref())
+            {
+                let path = dnf_pvf::passive_object::relative(&equ.path, name)?;
+                let info = crate::attack::AttackInfo::from_script(&archive.read(&path)?)
+                    .with_context(|| format!("equipment {id}: {path}"))?;
+                attack.weakness = Some(info.weakness);
+            }
+            result.attacks.push(attack);
             result.common.add_equipment(&ability)?;
             if let Some(item) = instance {
                 self.upgrade_item(archive, catalog, item, &fields, &mut result)?;
@@ -149,6 +225,13 @@ impl EquipmentRules {
                     .attacks
                     .push(EquipmentAttackAbility::from_ability(slot, ability));
                 result.common.add_equipment(ability)?;
+            }
+            // 46B743、46BA23、4F14D9 在本件及套装之后取实际可用实例的附魔。
+            if let Some(item) = instance
+                && let Some(card) = catalog.1.enchanter.resolve(slot, item.enchant)?
+            {
+                result.common.add_equipment(card)?;
+                result.attacks.push(EquipmentAttackAbility::from_ability(slot, card));
             }
         }
         result.effects =
@@ -320,9 +403,25 @@ impl Bonuses {
 }
 
 impl EquipmentBonuses {
+    /// 4E8584、4E858E 先结算技能，再查询当前装备对应的精通。返回是否需要重建基础属性。
+    pub fn refresh_mastery(&mut self, player: &mut crate::jobs::player::PlayerCharacter) -> Result<bool> {
+        self.mastery.refresh(
+            self.job,
+            self.weapon_kind,
+            &player.runtime.skills,
+            &mut player.skill_environment.modifier,
+        )
+    }
+
     /// 穿脱及耐久刷新替换后续攻击的来源；正在使用的攻击副本不累加新旧快照。
     pub fn install_attacks(&self, resources: &mut super::runtime_resources::CharacterResources) {
+        resources.attributes.axis_modifiers = self.axis_modifiers;
         resources.equipment_attacks.clone_from(&self.attacks);
+        resources.weapon_mastery = self.mastery.weapon;
+        let mut damage =
+            super::equipment_effects::damage::HitConditions::collect(&self.effects, self.job);
+        damage.skill_damage = self.skill_damage;
+        resources.equipment_damage = damage;
     }
 
     /// 穿脱仅替换装备来源，角色职业、当前模式及 AI 修正仍属于原所有者。
@@ -333,11 +432,48 @@ impl EquipmentBonuses {
     /// 45B8B5..45B964 的独立追加量不随四维二次放大。
     pub fn apply(&self, attributes: &mut CharacterAttributes) -> Result<()> {
         self.common.apply(attributes)?;
+        attributes.hp_changes = self.hp_changes.iter().cloned().map(|r| (r, 0.)).collect();
         for i in 0..2 {
             attributes.armor_ignore_attack[i] += self.ignore_attack[i];
             attributes.armor_ignore_defense[i] += self.ignore_defense[i];
             attributes.flat_reduction[i] += self.flat_reduction[i];
         }
-        Ok(())
+        self.mastery.apply(attributes)
     }
+}
+
+impl CharacterAttributes {
+    /// 5A9E10 先撤销原效果，再按当前 HP 重新计算。只保存独立增量，反复跨阈值不会累积误差。
+    pub(super) fn update_hp_changes(&mut self, hp: i32) -> bool {
+        if self.hp_changes.is_empty() {
+            return false;
+        }
+        let maximum = self.integer("[hp max]").expect("initialized HP attribute");
+        let mut changed = false;
+        for (rule, rate) in &mut self.hp_changes {
+            let next = hp_change_rate(hp, maximum, rule.points);
+            changed |= next != *rate;
+            *rate = next;
+        }
+        changed
+    }
+}
+
+/// 5A9F68 严格低于第一端点才挂接。45A2F0 单精度保存百分比和斜率，最后由 5B0D33 等乘百分之一。
+fn hp_change_rate(hp: i32, maximum: i32, [[x0, y0], [x1, y1]]: [[f32; 2]; 2]) -> f32 {
+    if maximum <= 0 || hp <= 0 || f64::from(hp as f32) / f64::from(maximum) * 100. >= f64::from(x0)
+    {
+        return 0.;
+    }
+    let x = (f64::from(hp) / f64::from(maximum) * 100.) as f32;
+    let value = if x0 <= x1 {
+        y0
+    } else if x < x1 {
+        y1
+    } else {
+        let slope = ((f64::from(y1) - f64::from(y0)) / (f64::from(x1) - f64::from(x0))) as f32;
+        ((f64::from(y0) - f64::from(slope) * f64::from(x0)) + f64::from(slope) * f64::from(x))
+            as f32
+    };
+    value * 0.01
 }

@@ -1,6 +1,6 @@
 # ATK 攻击信息声明
 
-被动对象播放时按令牌消费整数和浮点数。缺参、额外参数和字符串复用规则与严格诊断分别保留。参见[播放读取与源码地址](passive-playback.md)。
+角色、怪物、被动对象与 ACT 切换的攻击资料统一通过 `AttackInfo::from_script` 读取。严格检查和运行时安装各保留独立入口。参见[播放读取与源码地址](passive-playback.md)。
 
 固定 `raw-exe/DNF.exe` 的 SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。入口 `0x8A19D0`，缺省数据重置 `0x43B330`，公共整数读取 `0x899580`，浮点读取 `0x899610`。完整反编译及限制见 [character-runtime-rea.json](../resources/evidence/character-runtime-rea.json)。声明解析不代表命中或伤害结算已经完成。
 
@@ -15,7 +15,7 @@
 | `[attack type]` | 一个文本；原分支识别 physic、magic、ignore defense |
 | `[weapon damage apply]`、`[attack myself]`、`[attack friend]`、`[attack enemy]` | 各一个整数，原安装时转为非零布尔值 |
 | `[elemental property]` | 一个文本；`0x899A30` 识别 fire/water/dark/light element，其它返回无属性编号 4 |
-| `[active status]` | 状态文本、概率浮点、等级整数，再按下表读取。模板 61113 的 SpecialForce 两份 ATK 出现单独的 `[none]`。若下一项已经是新标签或文件末尾，仅保留该状态文本，安装时使用空状态 18，不吞后续字段。原版对该缺项的容错尚未确认 |
+| `[active status]` | 状态文本、概率浮点、等级整数，再按下表读取。34 份来源以单独的 `[none]` 结束。严格检查报告缺参，运行时依旧调用三个数值读取器，文件末尾返回零，错误类型消耗当前词元 |
 | `[damage reaction]` | 一个文本；识别 none、damage、down、damage except human |
 | `[push aside]`、`[lift up]` | 各一个整数 |
 | `[critical hit]`、`[stuck]` | 各一个浮点数 |
@@ -41,11 +41,29 @@
 | burn、bless、curse | 4 |
 | freeze、stun、sleep、hold 等无专有分支状态 | 0 |
 
-`pvf-tool atk` 输出单个文档，`atk-verify` 扫描全部 3016 个来源 ATK，输出成功声明的标签计数及逐文件诊断。来源 `[catch object]` 等主解析器没有的标签不能按另一版本补实现。原解析器报告未知标签后继续读；本项目严格入口返回错误，避免把未理解的文件带入战斗。
+`pvf-tool atk` 输出单个文档，`atk-verify` 扫描全部 3016 个来源 ATK，输出成功声明的标签计数及逐文件诊断。来源 `[catch object]` 等主解析器没有的标签不能按另一版本补实现。严格入口保留未知标签和参数错误，运行时按原入口已经完成的赋值继续。
 
-运行时 `AttackInfo::from_document` 对应原重置 `43B330` 和安装 `8A19D0`，由全部 2960 个有效来源 ATK、额外 100 个标量/枚举用例和 259 个状态/属性组合直接比较原入口。保留的 56 个来源诊断见 [atk-script-diagnostics.json](evidence/atk-script-diagnostics.json)，它们没有用补零或跳过标签改为成功。夹具替换文本词元提供、系统堆和保护存储构造，原重置、标签分派、数值写入、红黑树与向量操作仍执行；这不是原文件词法读取或完整战斗验收。
+### 读取边界
 
-本地双角色消费者已接入 `[damage reaction]`、`[push aside]`、`[lift up]`、`[bounce]`、`[ignore weight]`、`[knuck back]` 和 `[hit info]` 的存活、无防御及异常状态分支。`4DECC0` 对缺省命中资料从当前 CHR 武器行补齐安装副本，不修改来源 ATK；命中暂停和普通硬直倍率的来源及尚未接入的环节见[角色打击反馈](../resources/hit-feedback.md)。
+- `8A19D0 → 43B330` 重置，`8A1A46/8A2C22 → 89ADB0` 查找根标签。未知标签经 `8A2BED` 诊断后再次查找。遇到游离实参时 `89AE06` 清除成功标志，后面即使找到标签也不恢复，`89AF16 → 8A2C2C` 结束安装。未安装的后缀不能继续生效。
+- `899580/899610` 取走一个非数值词元后返回零。文本走 `89ACE0`，失败分支 `89AD92` 不修改目的串。枚举与 hit info 两个文本共用 `EBP-2C`，hit wav 在 `8A2879` 直接写攻击资料的 `+158`，独立保留上次的音效名。
+- [Python 比对](../../tests/test_character_attack_info.py) 的播放用例逐一读取全部 3016 份来源，包含[严格诊断清单](evidence/atk-script-diagnostics.json)中的文件。原入口保留查标签、整数、浮点和字符串四个读取器，比较每个安装字段、属性集合与状态向量。夹具提供词元、编码转换、日志、堆和保护存储构造，未执行原文件词法器或整场战斗。
+
+### 结算范围
+
+- `4BE45B..4BE49D` 在霸体与死亡判定之前检查受击反应。`[none]` 跳过受击反应，`[damage except human]` 对类别 18 的目标跳过受击反应。这个判断不取消伤害结算。
+- `4FDE4D..4FDEAB → 4FB5B0` 查询目标类别，`C3/C4` 独立标记人型、建筑护甲。仅当 18、19、20 三类护甲都不存在时才置 `C5`。因此只带神圣护甲的目标三项都不乘，混合人型与建筑护甲可同时乘两项。角色攻击、怪物互击和指定目标的即时攻击均使用目标 MOB 模板缓存的结果。模式满足 `441A70(-1)` 且目标含人型护甲时，`4C02C6..4C0372` 在请求异常之前缩放攻击副本。
+- 普通碰撞 `4FEF15..4FEF25` 与指定目标 `6BEA9D..6BEAA7` 开启 `4FAF50` 的 STUCK 检查。发送端按已安装的 `+108/+110`、计入本次后的历史数、最近攻击者、背击及双方修正计算。`43E50C` 在尚无命中记录时返回 1000000000。正概率才抽取随机数，随后生成 13 的命中种子。接收端 `944433` 沿用通知标记，STUCK 不提交成功事件及伤害。详见[公共命中分派](../resources/character-damage.md)。
+- MOB 的 `[stuckbonus on damage]` 从 `904B32..904BAE` 依次写 `+634/+63C/+644/+64C`。`50CC43..50CCDE → 92AC90` 按等级分别插值至 `+2550/+2554`。原型 `+5D8 → 7AE9B0` 返回 `+241C`，`4BD192..4BD1E1` 仅在物理攻击时按来源 `+1C4` 选择原型 `+134/+138`。普通实现 `43E3D0` 查询类型位 0x11。特殊对象覆盖、所有附加属性和跨模式恢复时钟尚未逐一验证。
+- `4C1CB4..4C1D58` 将 hit info 的 burn、mana burn 分别交给 `472690/472880`，以负伤害、1000 毫秒建立独立实例。`5AEEC6 → 5AEF65` 与 `5AFBE0 → 5AFC8D` 按插值的累计整数差调用 HP 或 MP 请求，角色走已有控制与同步入口。怪物与召唤物也使用对应资源。控制权变化、恢复余额和通知时限见[怪物 MP](../resources/monster-mp.md)。
+
+### 两个 drain 开关
+
+`8A2817/8A2851` 把非零整数安装为开关。原重置 `43B9C5..43BA30` 清零，构造复制 `4AFAF1..4AFB18`、赋值 `4B0644..4B06DF` 都保留这两项。来源的 9 条 HP 和 45 条 MP 声明中，MP 的原始数值包括 1、20、100、200。写入开关后已不能区分这些正值。
+
+`4FD290` 获得攻击资料后，在 `4FD5CF..4FD61C` 取忽略防御、绝对伤害、暴击、背击暴击和伤害倍率。这里从 `+100` 到 `+1B4/+1BC` 没有读取 `+1A4/+1AC`。在 `4C1CAA..4C1D60` 资源分派，[原指令测试](../../tests/test_monster_mp.py) 安装五种 hit info，各配两种 HP、三种 MP 参数，监视 `+1A4..+1B3`。30 组均未访问这两个字段，只有类型 2、4 进入分时处理。普通类型仍直接结算 HP。没有在这些路径附加吸血、吸蓝或额外报文。此结论限于已验证的分派与伤害路径，未证明所有特殊对象的虚函数均不使用这些字段。装备脚本入口 `8D7812..8D786B` 写入另一结构的 `+320/+321`，不能当作 ATK 消费证据。
+
+本地双角色消费者已接入 `[damage reaction]`、`[push aside]`、`[lift up]`、`[bounce]`、`[ignore weight]`、`[knuck back]` 和 `[hit info]` 的存活、无防御及异常状态分支。`4DECC0` 对缺省命中资料从当前 CHR 武器行补齐安装副本，不修改来源 ATK。命中暂停和普通硬直倍率的来源及尚未接入的环节见[角色打击反馈](../resources/hit-feedback.md)。
 
 原安装把 `[HP drain]`、`[MP drain]`、`[weapon damage apply]`、攻击对象开关、`[stuck prob increase]` 和 `[ignore defense]` 的整数转为非零布尔值，而 `[ignore super armor]`、`[ignore weight]`、`[bounce]`、`[knuck back]` 保留整数。`[human active status rate]` 乘原 f32 的 0.01，存为倍率。属性文本的无属性编号 4 会清空先前属性集合；有效属性由原红黑树去重并排序。
 

@@ -80,13 +80,7 @@ impl Reader {
     /// 读取有限的单精度数值，不允许 NaN、无穷或溢出进入角色状态。
     pub fn float(&mut self) -> Result<f32> {
         let atom = self.take(TokenKind::Atom)?;
-        let value = if atom.starts_with("0x") || atom.starts_with("0X") {
-            crate::script::integer_value(atom)? as f32
-        } else {
-            atom.parse::<f32>()?
-        };
-        ensure!(value.is_finite(), "non-finite script number");
-        Ok(value)
+        crate::script::float_value(atom)
     }
     /// 对应 899E60：按 10^(位数−1) 缩放，加 0.5 后经 CRT 向零截断，再还原为浮点。
     pub fn rounded_float(&mut self, precision: i32) -> Result<f32> {

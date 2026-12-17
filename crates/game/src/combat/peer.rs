@@ -14,7 +14,54 @@ use dnf_protocol::{nudp::PeerMessage, peer::*};
 impl ObjectWorld {
     /// 4FA610 把角色原座位分给新实例。只在控制端实际发送时登记一次。
     pub fn publish_creations(&mut self, seat: u8, out: &mut Vec<PeerMessage>) -> Result<()> {
-        for o in &mut self.instances {
+        let first = out.len();
+        let mut precedes_exit = false;
+        for i in 0..self.instances.len() {
+            let o = &self.instances[i];
+            let mut uid = o.id as u16;
+            // 物件已经进入动作表，改动本地编号会让待发命令找不到来源。只为冲突的网络号另行分配。
+            if (o.stationary_creation.is_some() || o.creation.is_some())
+                && (self.summon_ids.contains(&uid) || self.reserved_summons.contains(&uid)) {
+                uid = self.allocate_id()?;
+            }
+            let o = &mut self.instances[i];
+            if let Some(creation) = o.stationary_creation.take() {
+                use crate::passive_object::StationaryCreation;
+                let id = [passive_network(seat), uid];
+                ensure!(self.published.insert(id), "duplicate stationary object");
+                o.peer_id = Some(id);
+                o.action_requests.get_or_insert_with(Vec::new);
+                out.push(match *creation {
+                    StationaryCreation::WillDriver(mut p) => {
+                        // 一次更新跨过第 3、5 帧时，76281F 的创建仍须早于 767D3A 的退出。
+                        if p.data[0]==0 && let Some(msg)=out.last()
+                            && msg.opcode==SET_STATE && let Ok(s)=SetStatePacket::decode_body(&msg.body)
+                            && Some([s.network_id,s.object_id])==p.owner && s.state==0 {
+                            precedes_exit=true;
+                        }
+                        p.identity = id;
+                        p.message()
+                    }
+                    StationaryCreation::Empty(mut p, secondary) => {
+                        p.identity = id;
+                        p.message_with_secondary(secondary)
+                    }
+                    StationaryCreation::AshenFork(mut p) => {
+                        p.identity = id;
+                        p.message()
+                    }
+                    StationaryCreation::GuardWave(mut p) => {
+                        p.identity = id;
+                        p.message()
+                    }
+                    StationaryCreation::Target(mut p) => {
+                        p.identity = id;
+                        p.message()
+                    }
+                });
+            }
+            o.publish_dual_hits(out);
+            if let Some(p)=&mut o.creation {p.identity[1]=uid;}
             if let Some(p) = o.take_creation(passive_network(seat)) {
                 let id = p.identity;
                 let message = ObjectMessage::Create(p).message()?;
@@ -22,7 +69,11 @@ impl ObjectWorld {
                 out.push(message);
             }
         }
-        self.publish_actions(out)
+        self.publish_actions(out)?;
+        if precedes_exit && first>0 {
+            out[first-1..].rotate_left(1);
+        }
+        Ok(())
     }
 
     /// AEDA81 和 AE7A27 通过 +2A0、+2A4 请求 ACT 动作。控制者以对象自身的身份逐项转发。
@@ -79,7 +130,7 @@ impl ObjectWorld {
                 self.receive_destroy(id)?;
                 self.received_removals += 1;
             }
-            ObjectMessage::State(p) if p.arguments.is_empty() && p.state != 1 => {
+            ObjectMessage::State(p) if (p.arguments.is_empty() && p.state != 1) || (p.state == 1 && p.arguments.len() == 7) => {
                 self.receive_object_state(&p, now)?;
             }
             _ => return Ok(false),
@@ -96,6 +147,10 @@ impl PlayerCharacter {
     ) -> Result<Option<i32>> {
         let mut skill_mp = None;
         let identity = self.runtime.network_identity;
+        if let Some(effect)=self.will_driver.as_mut().and_then(|s|s.notification.take())
+            && let Some(queue)=out.as_deref_mut() {
+            queue.push(effect.message());
+        }
         for output in self.skill_environment.drain_outputs() {
             match output {
                 PlayerSkillOutput::Used(n) => {
@@ -116,6 +171,9 @@ impl PlayerCharacter {
                     skill_mp = Some(n.remaining_mp);
                     self.receive_skill_use(&n)?;
                 }
+                PlayerSkillOutput::Alert => self.runtime.resources.alert(),
+                PlayerSkillOutput::CoolTimeFailure => self.runtime.resources.cool_time_failure(),
+                PlayerSkillOutput::ResourceFailure => self.runtime.resources.resource_failure(),
                 PlayerSkillOutput::Mp(p) => {
                     if let Some(queue) = out.as_deref_mut() {
                         queue.push(ObjectMessage::Mp(p.clone()).message()?);
@@ -169,6 +227,13 @@ impl PlayerCharacter {
         map: &CNRDMap,
         motion: &mut Option<MotionPacket>,
     ) -> Result<bool> {
+        let owner=self.runtime.network_identity.context("missing remote identity")?;
+        self.receive_controlled(packet,seat,map,motion,owner)
+    }
+
+    /// 角色本体与地图 APC 共用投递入口，运动包的控制者由房间注册表指定。
+    pub(crate) fn receive_controlled(&mut self,packet:ObjectMessage,seat:u8,map:&CNRDMap,
+        motion:&mut Option<MotionPacket>, owner:[u16;2])->Result<bool>{
         if self.runtime.controlling {
             return Ok(false);
         }
@@ -197,7 +262,7 @@ impl PlayerCharacter {
         match packet {
             ObjectMessage::Motion(p) => {
                 ensure!(
-                    p.owner == identity && inside(p.position.map(crate::physics::round_coordinate)),
+                    p.owner == owner && inside(p.position.map(crate::physics::round_coordinate)),
                     "invalid character motion"
                 );
                 *motion = Some(p);

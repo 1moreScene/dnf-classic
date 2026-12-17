@@ -46,7 +46,8 @@ impl combat::RoomCombat {
             self.battle.effects.push(HitEffect {
                 position,
                 mirrored: false,
-                paths: vec![STRIKE.to_owned()],
+                element_mask: 0,
+                paths: [Some(STRIKE), None],
             });
         }
     }

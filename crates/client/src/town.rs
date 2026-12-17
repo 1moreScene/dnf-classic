@@ -4,6 +4,7 @@ mod effects;
 pub(crate) mod presence;
 use crate::{assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result, bail, ensure};
+use dnf_game::particle_scene::{Particle, ParticleScene, Visual};
 use dnf_game::{
     character::input::CharacterInputBindings,
     character::movement::MovementDirection,
@@ -115,16 +116,22 @@ impl std::ops::DerefMut for TownScene {
 /// 城镇和地下城都按 MAP 资源原点装入，不在地下城创建城镇虚拟角色。
 #[derive(Serialize)]
 pub struct MapScene {
+    #[serde(skip)]
+    pub(crate) traps: Option<crate::map_objects::MapTraps>,
+    #[serde(skip)]
+    pub object_scene: dnf_game::passive_object::visibility::ObjectScene,
     pub map_path: String,
     pub map: Map,
     pub tiles: Vec<Tile>,
     pub extended_tiles: Vec<Tile>,
     #[serde(skip)]
     particles: dnf_game::particle_scene::ParticleScene,
+    #[serde(skip)]
+    pub(crate) particle_start: Option<u64>,
     pub camera: [i32; 2],
     pub objects: Vec<crate::map_objects::MapObject>,
     #[serde(skip)]
-    collision_map: CNRDMap,
+    pub(crate) collision_map: CNRDMap,
     #[serde(skip)]
     pub(crate) actor_visibility:
         BTreeMap<(u16, u32), dnf_game::passive_object::visibility::Transparency>,
@@ -138,6 +145,17 @@ impl MapScene {
         extra: Vec<crate::map_objects::MapObject>,
         collision: Option<CNRDMap>,
     ) -> Result<Self> {
+        Self::load_in_scene(assets, map_path, map, extra, collision, Default::default())
+    }
+    /// 赛事、学校及观察者各自读取场景条件，切换地图时不沿用上张地图的透明度。
+    pub fn load_in_scene(
+        assets: &mut Assets,
+        map_path: String,
+        map: Map,
+        extra: Vec<crate::map_objects::MapObject>,
+        collision: Option<CNRDMap>,
+        object_scene: dnf_game::passive_object::visibility::ObjectScene,
+    ) -> Result<Self> {
         let load_tiles = |paths: &[String]| {
             paths
                 .iter()
@@ -146,32 +164,45 @@ impl MapScene {
         };
         let tiles = load_tiles(&map.tiles)?;
         let extended_tiles = load_tiles(&map.extended_tiles)?;
-        let mut objects = crate::map_objects::MapObject::load_area(assets, &map.passive_objects)?;
+        let mut objects = crate::map_objects::MapObject::load_in_scene(
+            assets,
+            &map.passive_objects,
+            object_scene,
+        )?;
         // 地下城在建房时已经登记了 MAP 物件。其他入口直接复用本次绘制加载的声明。
+        let refresh_events = collision.is_some() && object_scene.event.is_some();
         let mut collision_map = collision.unwrap_or_else(|| CNRDMap {
             tiles: tiles.iter().map(|t| t.pass_type.clone()).collect(),
             extended_tiles: extended_tiles.iter().map(|t| t.pass_type.clone()).collect(),
             virtual_movable_area: map.virtual_movable_area.clone(),
             passive_objects: objects.iter().filter_map(|o| o.collision).collect(),
         });
+        // 预建的通行表使用普通活动条件，切换活动时以当前筛选后的 MAP 行重新登记。
+        if refresh_events {
+            collision_map.passive_objects = objects.iter().filter_map(|o| o.collision).collect();
+        }
         collision_map
             .passive_objects
             .extend(extra.iter().filter_map(|o| o.collision));
         objects.extend(extra);
         let mut world = dnf_game::passive_object::ObjectWorld::default();
         let mut particles = dnf_game::particle_scene::ParticleScene::default();
-        for (index, object) in objects.iter().enumerate() {
+        particles.configure(
+            assets.effect_monitor.frame(assets.options.game.0[3]),
+            &assets.particle_random,
+        );
+        for object in &objects {
             for path in &object.particles {
-                world.outputs.push((
-                    index.try_into()?,
-                    object.position,
-                    true,
-                    dnf_game::action::Command::Particle(path.clone(), [0; 3]),
-                ));
+                particles.emit_map(&assets.pvf, path, object.position)?;
             }
         }
         particles.advance(&assets.pvf, &mut world, 0)?;
         Ok(Self {
+            traps: objects
+                .iter()
+                .any(|o| o.dynamic())
+                .then(Default::default),
+            object_scene,
             map_path,
             map,
             tiles,
@@ -180,6 +211,7 @@ impl MapScene {
             actor_visibility: Default::default(),
             particles,
             objects,
+            particle_start: None,
             camera: [0, 0],
         })
     }
@@ -516,11 +548,35 @@ impl MapScene {
         }
         Ok(())
     }
+    /// 93B513..93B577 复用绘制时的各层投影，所有发射器读取本帧相同的地图位置。
+    pub(crate) fn particle_frame(
+        &self,
+        assets: &Assets,
+        now: u64,
+    ) -> dnf_game::particle_quality::EffectFrame {
+        let mut frame = assets.effect_monitor.frame(assets.options.game.0[3]);
+        frame.origins = Some(
+            [
+                Layer::Normal,
+                Layer::Distantback,
+                Layer::Middleback,
+                Layer::Close,
+            ]
+            .map(|layer| self.screen_position([0; 3], layer)),
+        );
+        frame.room_start = self
+            .particle_start
+            .is_some_and(|at| now.saturating_sub(at) < 1000);
+        frame
+    }
+
     /// 场景 PTL 由公共粒子时钟推进；每次更新只保留当前区域的生成器和粒子。
     pub fn advance_particles(&mut self, assets: &Assets, now: u64) -> Result<bool> {
         if !self.objects.iter().any(|o| !o.particles.is_empty()) {
             return Ok(false);
         }
+        self.particles
+            .configure(self.particle_frame(assets, now), &assets.particle_random);
         let previous = !self.particles.particles.is_empty();
         self.particles
             .advance(&assets.pvf, &mut Default::default(), now as i32)?;
@@ -606,6 +662,51 @@ impl MapScene {
         &self,
         assets: &mut Assets,
         world_y: &[i32],
+        draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
+    ) -> Result<Scene> {
+        self.scene_with_particles(assets, world_y, [], draw)
+    }
+
+    /// ANI 和 IMG 共用粒子图层、世界坐标及透明度，替换图像只作用于当前 ANI。
+    pub(crate) fn draw_particle(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        name: String,
+        p: &Particle,
+        layer: Layer,
+    ) -> Result<()> {
+        let pos = self.screen_position(
+            p.motion.position.map(dnf_game::physics::round_coordinate),
+            layer,
+        );
+        let id = match &p.visual {
+            Visual::Empty => return Ok(()),
+            Visual::Image(path, frame) => layout::image(scene, assets, &name, path, *frame, pos)?,
+            Visual::Animation(path, clock) => {
+                let id = scene.add_control(
+                    Control::new(name, pos, Parameters::Animation { path: path.clone() })?,
+                    assets,
+                )?;
+                scene.sync_game_animation(id, clock, !p.motion.right, p.scale)?;
+                if p.image.is_some() {
+                    scene.players[id.0]
+                        .as_mut()
+                        .context("missing particle animation")?
+                        .image_override = p.image.clone();
+                }
+                id
+            }
+        };
+        scene.set_alpha(id, p.motion.opacity())
+    }
+
+    /// 统一排序三个来源的粒子，普通层按粒子本身的地面 Y 排序，其他层保留提交顺序。
+    pub(crate) fn scene_with_particles<'a>(
+        &'a self,
+        assets: &mut Assets,
+        world_y: &[i32],
+        groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
         let mut objects: Vec<_> = world_y.iter().copied().enumerate().collect();
@@ -629,19 +730,77 @@ impl MapScene {
                 .iter()
                 .flat_map(|object| object.animations.iter().cloned()),
         );
+        let first_trap = visuals.len();
+        let mut clocks = Vec::new();
+        if let Some(traps) = &self.traps {
+            for (position, animation) in &traps.world.map_animations {
+                visuals.push(dnf_pvf::town::MapAnimation { layer:Layer::Normal, position:*position, path:animation.path.clone() });
+                clocks.push((&animation.clock,false,1.,None));
+            }
+            for object in traps.world.instances.iter().filter(|o|!o.dead) {
+                let layer = object
+                    .definition
+                    .document
+                    .layer
+                    .as_deref()
+                    .map(Layer::parse)
+                    .transpose()?
+                    .unwrap_or(Layer::Normal);
+                let mut layers = object
+                    .attached
+                    .iter()
+                    .map(|s| (s.layer, s.path.as_str(), &s.clock))
+                    .collect::<Vec<_>>();
+                if let Some(clock) = &object.animation {
+                    layers.push((0, object.animation_path(), clock));
+                }
+                layers.sort_by_key(|s| s.0);
+                for (order, path, clock) in layers {
+                    visuals.push(dnf_pvf::town::MapAnimation {
+                        layer,
+                        position: object.map_layer_position(order),
+                        path: path.to_owned(),
+                    });
+                    let scale = if object.animation.as_ref().is_some_and(|a| std::ptr::eq(a,clock)) {
+                        object.body_scale()
+                    } else {
+                        object.layer_scale(order)
+                    };
+                    clocks.push((clock, !object.motion.right, scale,
+                        self.object_scene.observer_alpha(object.definition.document.observer_alpha)));
+                }
+            }
+        }
         scene.map_animations.resize(visuals.len(), None);
-        let mut animations: Vec<_> = visuals.iter().enumerate().collect();
-        animations.sort_by_key(|(index, a)| {
+        let mut animations: Vec<_> = visuals
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (a.layer, a.position[1], i, None))
+            .collect();
+        for (prefix, group) in std::iter::once(("town-particle".to_owned(), &self.particles))
+            .chain(
+                self.traps
+                    .iter()
+                    .map(|t| ("map-trap".to_owned(), &t.particles)),
+            )
+            .chain(groups)
+        {
+            for (i, p) in group.particles.iter().enumerate() {
+                animations.push((
+                    p.layer()?,
+                    dnf_game::physics::round_coordinate(p.motion.position[1]),
+                    i,
+                    Some((format!("{prefix}-{i}"), p)),
+                ));
+            }
+        }
+        animations.sort_by_key(|(layer, y, _, _)| {
             (
-                a.layer.draw_order(),
-                if a.layer == Layer::Normal {
-                    a.position[1]
-                } else {
-                    0
-                },
-                *index,
+                layer.draw_order(),
+                if *layer == Layer::Normal { *y } else { 0 },
             )
         });
+        let mut animations = animations.into_iter().peekable();
         for order in 0..7 {
             // 54EE64 在 bottom 结束、normal 开始之前提交第一层失明遮罩。
             if order == Layer::Normal.draw_order() {
@@ -684,18 +843,22 @@ impl MapScene {
                     }
                 }
             }
-            for (index, a) in animations
-                .iter()
-                .filter(|(_, a)| a.layer.draw_order() == order)
+            while let Some((layer, y, index, particle)) =
+                animations.next_if(|a| a.0.draw_order() == order)
             {
-                while a.layer == Layer::Normal
+                while layer == Layer::Normal
                     && objects
                         .get(next_object)
-                        .is_some_and(|&(_, y)| a.position[1] > y)
+                        .is_some_and(|&(_, depth)| y > depth)
                 {
                     draw(&mut scene, assets, objects[next_object].0)?;
                     next_object += 1;
                 }
+                if let Some((name, p)) = particle {
+                    self.draw_particle(&mut scene, assets, name, p, layer)?;
+                    continue;
+                }
+                let a = &visuals[index];
                 let path = a.path.clone();
                 let id = scene.add_control(
                     Control::new(
@@ -705,45 +868,20 @@ impl MapScene {
                     )?,
                     assets,
                 )?;
-                scene.map_animations[*index] = Some(id);
+                if index >= first_trap {
+                    let (clock, mirrored, scale, alpha) = clocks[index - first_trap];
+                    scene.sync_game_animation(id, clock, mirrored, scale)?;
+                    if let Some(alpha) = alpha {
+                        scene.states[id.index()].animation_alpha = Some(alpha);
+                    }
+                }
+                scene.map_animations[index] = Some(id);
             }
             if order == Layer::Normal.draw_order() {
                 while let Some(&(index, _)) = objects.get(next_object) {
                     draw(&mut scene, assets, index)?;
                     next_object += 1;
                 }
-            }
-            for (i, p) in self.particles.particles.iter().enumerate() {
-                use dnf_game::particle_scene::Visual;
-                let layer = p
-                    .document
-                    .layer
-                    .as_deref()
-                    .map(Layer::parse)
-                    .transpose()?
-                    .unwrap_or(Layer::Normal);
-                if layer.draw_order() != order {
-                    continue;
-                }
-                let pos = self.screen_position(
-                    p.motion.position.map(dnf_game::physics::round_coordinate),
-                    layer,
-                );
-                let name = format!("town-particle-{i}");
-                let id = match &p.visual {
-                    Visual::Image(path, frame) => {
-                        layout::image(&mut scene, assets, &name, path, *frame, pos)?
-                    }
-                    Visual::Animation(path, clock) => {
-                        let id = scene.add_control(
-                            Control::new(name, pos, Parameters::Animation { path: path.clone() })?,
-                            assets,
-                        )?;
-                        scene.sync_game_animation(id, clock, !p.motion.right, 1.)?;
-                        id
-                    }
-                };
-                scene.set_alpha(id, (p.motion.alpha.clamp(0., 1.) * 255.).round() as u8)?;
             }
             self.backgrounds(&mut scene, assets, order, false)?;
         }
@@ -820,6 +958,10 @@ impl TownScene {
                 motion.facing == MovementDirection::Left,
             )?;
             let body = scene.id(start + appearance.body_layer)?;
+            if let Some(trail) = crate::actor_view::Spectrum::new(appearance, start, [x, y, 0], Some(actor)) {
+                scene.spectra.insert(start + appearance.layers.len() - 1, trail);
+            }
+            appearance.draw_title(scene, assets, &prefix, position, height, None)?;
             scene.town_bodies.push(TownBody {
                 actor,
                 body,
@@ -834,76 +976,19 @@ impl TownScene {
             crate::appearance::add_rest(scene, assets, character, position)?
         };
         effects.draw(scene, assets, &prefix, position, false)?;
-        // 4B5653、4B5713、4B5724：整组居中，等级和姓名相隔 3，顶部位于脚底减身高再减 24。
-        let level = format!("Lv.{}", character.level);
-        // 4B58CC、56D680：第二种昵称类型显示决斗等级图，普通角色的帧号取当前段位。
-        let rank = if assets.show_rank {
-            Some(assets.sprite(
-                "interface/pvp_ranksmall.img",
-                i32::from(character.pvp_grade),
-            )?)
-        } else {
-            None
-        };
-        let level_width = if let Some(rank) = &rank {
-            rank.width as i32 + rank.trim[0]
-        } else {
-            font.width(&level)?
-        };
-        let width = level_width + 3 + font.width(&character.name)?;
-        let start = [position[0] - width / 2, position[1] - height - 24];
-        // 440150 仅在游戏模式 7 返回真；普通城镇走 4B5600，开启共享字形缓存描边。
-        let style = dnf_pvf::ui::TextStyle {
-            string_id: 0,
-            width: u16::MAX,
-            alignment: 0,
-            bold: false,
-            outline: true,
-            line_limit: 1,
-            rgba: if party.is_some() {
-                [255, 231, 0, 255]
-            } else {
-                [255; 4]
-            },
-        };
-        if rank.is_some() {
-            // 4B5BF4 与 4B5D84 共用基准，段位比姓名上移三像素。
-            let pos = [start[0], start[1] - 3];
-            layout::additive_image(
-                scene,
-                assets,
-                &format!("{prefix}-rank-glow"),
-                "interface/pvp_ranksmallglow.img",
-                i32::from(character.pvp_grade),
-                pos,
-            )?;
-            layout::image(
-                scene,
-                assets,
-                &format!("{prefix}-rank"),
-                "interface/pvp_ranksmall.img",
-                i32::from(character.pvp_grade),
-                pos,
-            )?;
-        } else {
-            layout::styled_text(
-                scene,
-                assets,
-                font,
-                &format!("{prefix}-level"),
-                &level,
-                start,
-                style,
-            )?;
-        }
-        layout::styled_text(
+        crate::appearance::draw_player_name(
             scene,
             assets,
             font,
-            &format!("{prefix}-name"),
+            &prefix,
+            [position[0], position[1] - height],
             &character.name,
-            [start[0] + level_width + 3, start[1]],
-            style,
+            if assets.show_rank {
+                crate::appearance::PlayerLabel::Rank(character.pvp_grade.into())
+            } else {
+                crate::appearance::PlayerLabel::Level(character.level.into())
+            },
+            party.is_some(),
         )?;
         // 4B65D9 虚拟角色带 0x12，539C0E 为姓名预留 14 像素。高度取休息动作首帧。
         let caption = appearances.map_or(height, |v| v[0].caption_height);

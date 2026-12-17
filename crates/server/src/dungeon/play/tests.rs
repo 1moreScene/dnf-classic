@@ -81,8 +81,8 @@ fn ordinary_rooms() -> Result<()> {
                             let data = &maps.maps[&map].map.dungeon;
                             let monsters = run.spawn(&entry, &maps, map, 1, room.position)?;
                             let required = run.hunts.get(&room.position).map_or(0, Vec::len);
-                            assert_eq!(monsters.len(), data.monsters.len() + required);
-                            if room.position == layout.info.boss_position && run.bosses.is_empty() {
+                            assert_eq!(monsters.len(), data.monsters.len() + required + data.ai_characters.len());
+                            if room.position == layout.info.boss_position && run.alive.values().any(|m|m.monster_type==8) {
                                 assert!(
                                     data.ai_characters
                                         .iter()
@@ -91,11 +91,13 @@ fn ordinary_rooms() -> Result<()> {
                                 apc_boss.insert(map);
                             }
                             for m in &monsters {
-                                let row = data.placement(m.list_index).unwrap();
-                                assert_eq!(row.index, i32::from(m.monster_index));
+                                let index=if m.is_apc(){data.ai_characters[usize::from(m.list_index)].index}
+                                  else{data.placement(m.list_index).unwrap().index};
+                                assert_eq!(index,i32::from(m.monster_index));
+                                if m.role()==3 && run.alive.contains_key(&m.monster_unique_id){assert!(run.bosses.contains_key(&m.monster_unique_id));}
                                 assert_eq!(
                                     run.alive.contains_key(&m.monster_unique_id),
-                                    data.hostile(m.list_index)
+                                    data.hostile_row(m.list_index,m.is_apc())
                                 );
                             }
                             if !checked.insert(map) {
@@ -103,8 +105,8 @@ fn ordinary_rooms() -> Result<()> {
                             }
                             let mut kills = [0; 4];
                             for m in run.alive.values() {
-                                let row = data.placement(m.list_index).unwrap();
-                                kills[usize::from(m.monster_type)] += 1;
+                                let row = data.drop_counts(m.list_index,m.is_apc()).unwrap();
+                                kills[usize::from(m.role())] += 1;
                                 rewards.experience(
                                     &entry,
                                     level,
@@ -116,7 +118,7 @@ fn ordinary_rooms() -> Result<()> {
                                 rewards.drops(
                                     &pvf,
                                     m,
-                                    entry.script().basis_level.unwrap(),
+                                    &entry,
                                     row,
                                     1,
                                     &mut run.next_drop,
@@ -147,7 +149,8 @@ fn pickup_stack() -> Result<()> {
     // 洛兰哥布林 [item] 中的材料。
     let index = 3015;
     assert!(rules.register(&pvf, index)?);
-    let (first, last, limit) = rules.slots[&index];
+    let dest = &rules.slots[&index].0;
+    let (first, last, limit) = (dest.slots.start, dest.slots.end - 1, dest.stack_limit);
     let mut run = Combat {
         rules: Some(rules),
         ..Default::default()
@@ -299,6 +302,7 @@ fn review_clear_bonuses() -> Result<()> {
         let mut settlement = super::super::rewards::Settlement {
             result: vec![],
             gold: 0,
+            paid_max: 0,
             reward: ClearReward {
                 base,
                 party: base / 2,
@@ -312,5 +316,160 @@ fn review_clear_bonuses() -> Result<()> {
             (avatar, channel, total)
         );
     }
+    Ok(())
+}
+
+/// 洛兰 108 的首行没有奖励，第二行绑道具，第三行绑怪，末行两个陷阱只留首个命中项。
+#[test]
+fn breakable_buildings() -> Result<()> {
+    use dnf_game::dungeon::buildings::Contents;
+    use rand::{SeedableRng, rngs::StdRng};
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let world = WorldMap::load(&pvf, 1)?;
+    let entry = DungeonEntry::select(
+        &pvf,
+        &world,
+        1,
+        SelectDungeon {
+            dungeon_index: 1,
+            dungeon_difficulty: 0,
+            mode: 0,
+        },
+    )?;
+    let (&index, m) = maps
+        .maps
+        .iter()
+        .find(|(_, m)| m.path.to_ascii_lowercase().ends_with("lorien/108.map"))
+        .unwrap();
+    let mut rules = RewardRules::load(&pvf)?;
+    let mut rng = StdRng::seed_from_u64(108);
+    let (mut uid, mut next) = (10000, 0);
+    let mut found = false;
+    for seed in 0..256 {
+        let mut data = MapCreateInfo {
+            map_index: index,
+            monsters: vec![],
+            items: vec![],
+            hell_enabled: 0,
+        };
+        rules.buildings(
+            &pvf,
+            &entry,
+            &m.map.dungeon,
+            &mut data,
+            &mut uid,
+            &mut next,
+            &mut rng,
+        )?;
+        let start = StartMap {
+            position: [0, 0],
+            map_random_seed: seed,
+            dungeon_flags: 0,
+            info: MapInfo::Create(data),
+        };
+        let decoded = StartMap::parse(&Notification::StartMap(start).frame()?.body)?;
+        let bound = Contents::bind(&m.map.dungeon.special_passive_objects, &decoded, seed)?;
+        assert!(bound[0].items.is_empty());
+        if bound[1].items.is_empty() || bound[2].monsters.is_empty() || bound[5].trap.is_none() {
+            continue;
+        }
+        assert!(
+            bound[1]
+                .items
+                .iter()
+                .all(|i| i.script_line_num == 0 && i.item_unique_id > 0)
+        );
+        assert_eq!(bound[2].monsters[0].monster_index, 10);
+        assert_eq!(bound[2].monsters[0].box_index, 2);
+        assert!(matches!(bound[5].trap, Some((2600 | 2010, 1))));
+        let item = bound[1].items[0].ground();
+        let db = rusqlite::Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
+        crate::player_store::schema(&db)?;
+        let mut run = Combat {
+            rules: Some(rules),
+            ..Default::default()
+        };
+        let hidden = bound[2].monsters[0].clone();
+        let monster_uid = hidden.monster_unique_id;
+        run.alive.insert(monster_uid, hidden);
+        run.switch_cleared_room([0, 0], [1, 0]);
+        assert!(run.alive.is_empty());
+        run.switch_cleared_room([1, 0], [0, 0]);
+        assert!(run.alive.remove(&monster_uid).is_some());
+        run.switch_cleared_room([0, 0], [1, 0]);
+        run.switch_cleared_room([1, 0], [0, 0]);
+        assert!(run.alive.is_empty());
+        let uid = item.uid;
+        run.ground.insert(uid, ([0, 0], item));
+        let seats = [Some((1, 1)), None, None, None];
+        let mut updates = Vec::new();
+        assert!(
+            run.pickup(uid, [0, 0], 1, &db, seats, &mut updates)?
+                .is_ok()
+        );
+        assert_eq!(updates.len(), 1);
+        assert!(
+            run.pickup(uid, [0, 0], 1, &db, seats, &mut updates)?
+                .is_err()
+        );
+        found = true;
+        break;
+    }
+    assert!(found);
+    Ok(())
+}
+
+/// 所有材料与任务物品的掉落登记、有效期、满堆分配、通知及容量失败回滚。
+#[test]
+fn material_items() -> Result<()> {
+    use dnf_protocol::inventory::ItemList;
+    let pvf = archive()?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
+    let mut rules = RewardRules::load(&pvf)?;
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
+    crate::player_store::schema(&db)?;
+    let mut totals = [0; 5];
+    for (&id, stk) in &catalog.1.stackables {
+        let Some(material) = &stk.material else { continue };
+        totals[0] += 1;
+        if let Some((cost, n)) = material.need_material {
+            assert!(catalog.1.stackables.contains_key(&cost) && n > 0);
+            totals[1] += 1;
+        }
+        if material.summon_apc.is_some() { totals[2] += 1; }
+        if catalog.1.enchanter.cards.contains_key(&id) { totals[3] += 1; }
+        let allowed = rules.register(&pvf, id)?;
+        assert_eq!(allowed, stk.expiration_date.is_none(), "{id}");
+        let tx = db.unchecked_transaction()?;
+        if !allowed {
+            totals[4] += 1;
+            assert!(grant_item(&tx, 1, &rules, id, 1)?.is_none());
+            continue;
+        }
+        let dest = &rules.slots[&id].0;
+        let limit = dest.stack_limit;
+        assert_eq!(limit, stk.stack_limit.unwrap_or(1_000_000) as u32);
+        let first = dest.slots.start;
+        let add = |slot: u16, n: u32| tx.execute(
+            "INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?1,?2,?3)",
+            rusqlite::params![slot,id,n],
+        );
+        add(3, 1)?;
+        add(first, limit - 1)?;
+        let (slot, frame) = grant_item(&tx, 1, &rules, id, limit + 2)?.unwrap();
+        assert_eq!(slot, first);
+        let updates = ItemList::parse(&frame.body, false)?;
+        let rows = updates.items.iter().map(|i| (i.slot, i.id, i.additional)).collect::<Vec<_>>();
+        assert_eq!(rows, [(first,id,limit),(first+1,id,limit),(first+2,id,1)]);
+        for slot in first + 3..dest.slots.end { add(slot, limit)?; }
+        assert!(grant_item(&tx, 1, &rules, id, limit)?.is_none());
+        let total: u32 = tx.query_row("SELECT SUM(additional) FROM character_items", [], |r| r.get(0))?;
+        assert_eq!(total, 31 * limit + 2);
+        tx.rollback()?;
+    }
+    assert_eq!(totals, [913, 28, 1, 97, 30]);
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! 4839E0 的格子命中与 42、119 号无焦点说明窗。格子不依赖图标控件存在。
 mod content;
-pub(super) use content::rarity;
+pub(crate) use content::{name_color, rarity};
 mod drag;
 mod icon;
 use super::{GameUi, PlayerStatus, info::InfoPage, quickslot::SIZE};
@@ -25,7 +25,16 @@ struct Viewer {
     level: u8,
     equipped: Vec<WornItem>,
     /// 9CC109 只比较生效等级是否大于零。无角色技能资料的离屏预览保留中性颜色。
-    positive_skills: Option<Vec<i32>>,
+    skill_levels: Option<Vec<(i32, i32)>>,
+}
+
+impl Viewer {
+    /// 技能表按编号排序。说明比较正等级，+45C 比较非零等级。
+    fn skill_level(&self, id: i32) -> Option<i32> {
+        let levels = self.skill_levels.as_ref()?;
+        let index = levels.binary_search_by_key(&id, |&(key, _)| key).ok()?;
+        Some(levels[index].1)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -36,8 +45,9 @@ struct WornItem {
 }
 #[derive(Debug, Default)]
 pub(crate) struct ItemLayer {
-    window: Option<ItemInfoWindow>,
-    viewer: Viewer,
+    pub(super) window: Option<ItemInfoWindow>,
+    viewer: Option<Viewer>,
+    pause: dnf_game::character::state::PauseKind,
     slots: Vec<Slot>,
     routes: Vec<drag::Route>,
     capture: Option<drag::Capture>,
@@ -46,6 +56,8 @@ pub(crate) struct ItemLayer {
 #[derive(Debug)]
 struct Slot {
     equip_slot: Option<u16>,
+    stackable: Option<dnf_pvf::equipment::StackableCoolTime>,
+    cool_time: Option<[i32; 2]>,
     jewel_mask: u16,
     socket: Option<super::emblem::SocketDisplay>,
     owner: usize,
@@ -116,6 +128,21 @@ impl GameUi {
     }
 }
 impl ItemLayer {
+    /// 483D06 经物品实例取总时长和剩余时间，快捷栏和背包读取同一截止点。
+    pub(crate) fn bind_item_cool_times(
+        &mut self,
+        equipment: Option<&dnf_game::character::equipment::EquipmentCoolTimes>,
+        stackables: &dnf_game::character::item_cool_time::StackableCoolTimes,
+        now: i32,
+    ) {
+        for slot in &mut self.slots {
+            slot.cool_time = match (&slot.hit.item, slot.stackable) {
+                (Some(item), Some(rule)) => stackables.time(item.id, rule, now),
+                _ => slot.equip_slot.and_then(|part| equipment?.time(part, now)),
+            };
+        }
+    }
+
     /// 当前角色属性及全身装备变化都可能改变需求颜色和套装显示。
     pub(super) fn bind(
         &mut self,
@@ -123,10 +150,9 @@ impl ItemLayer {
         character: &Character,
         status: Option<&PlayerStatus>,
     ) {
-        self.window = Some(ui.item_info.clone());
-        self.viewer = Viewer {
+        self.viewer = Some(Viewer {
             job: character.job,
-            positive_skills: None,
+            skill_levels: None,
             level: status
                 .map(|p| p.attributes.level as u8)
                 .or_else(|| ui.data.progress.as_ref().map(|p| p.level))
@@ -143,20 +169,19 @@ impl ItemLayer {
                     })
                 })
                 .collect(),
-        };
+        });
     }
 
-    /// 绑定本帧技能实例，包含未放在快捷栏的被动技能；技能变动使悬停缓存失效。
-    pub(super) fn bind_skills(&mut self, skills: &dnf_game::skill::SkillCollection) {
-        if self.window.is_some() {
-            self.viewer.positive_skills = Some(
-                skills
-                    .skills
-                    .iter()
-                    .filter_map(|(&id, skill)| (skill.levels().level > 0).then_some(id))
-                    .collect(),
-            );
-        }
+    /// 角色资格在没有悬停窗口时仍生效。复用技能列表，保留未放到快捷栏的被动技能。
+    pub(crate) fn bind_actor(&mut self, runtime: &dnf_game::character::runtime::CharacterRuntime) {
+        let Some(viewer) = &mut self.viewer else {
+            return;
+        };
+        self.pause = runtime.movement.pause_kind;
+        viewer.level = runtime.level as u8;
+        let levels = viewer.skill_levels.get_or_insert_with(Vec::new);
+        levels.clear();
+        levels.extend(runtime.skills.skills.iter().map(|(&id, skill)| (id, skill.levels().level)));
     }
 }
 
@@ -182,6 +207,13 @@ pub(super) fn worn(data: &PlayerData, slot: u8) -> Option<Item> {
 }
 
 impl Scene {
+    /// 模态窗口接管输入后停止悬停、命中与拖放，保留 483750 的图标装饰和冷却绘制所需的格子。
+    pub(crate) fn disable_item_input(&mut self) {
+        self.cancel_item_drag();
+        self.items.window = None;
+        self.items.routes.clear();
+    }
+
     /// 在对应图标后登记高亮绘制位置。相对父控件记录偏移，窗口拖动时无需重新取格。
     pub(super) fn item_slot(
         &mut self,
@@ -196,6 +228,8 @@ impl Scene {
         let offset = [position[0] - x, position[1] - y];
         self.items.slots.push(Slot {
             equip_slot: None,
+            stackable: None,
+            cool_time: None,
             jewel_mask: 0,
             socket: None,
             owner: owner.0,
@@ -279,7 +313,7 @@ impl Scene {
             return Ok(None);
         };
         let item = hit.item.as_ref().context("missing hovered item")?;
-        let viewer = &self.items.viewer;
+        let viewer = self.items.viewer.as_ref().context("missing item viewer")?;
         if w.current.as_ref().is_none_or(|(old, _, _)| {
             (old.context, old.space, old.slot, &old.item, old.pending)
                 != (hit.context, hit.space, hit.slot, &hit.item, hit.pending)
@@ -370,7 +404,7 @@ fn render_item_info_frame(
     let viewer = viewer.map_or_else(Viewer::default, |(character, equipped)| Viewer {
         job: character.job,
         level: character.level,
-        positive_skills: None,
+        skill_levels: None,
         equipped: equipped
             .iter()
             .map(|i| WornItem {
@@ -415,6 +449,132 @@ fn render_item_info_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 真实 EQU/STK 的职业、等级、技能、设计图、脚本禁用、宠物及暂停边界，含图层逐像素比较。
+    #[test]
+    #[ignore]
+    fn item_icon_eligibility() -> Result<()> {
+        use crate::canvas::SpriteStyle;
+        use dnf_game::character::state::PauseKind;
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+        let mut assets = Assets::open(root)?;
+        GameUi::mount(&mut assets)?;
+        let catalog = assets.equipment()?;
+        let mut scene = Scene::from_document(
+            "test",
+            dnf_pvf::ui::Document {
+                encoding: "UTF-8",
+                controls: vec![],
+            },
+            &mut assets,
+        )?;
+        let icon = catalog.icon(1004)?;
+        let owner = crate::layout::image(
+            &mut scene, &mut assets, "test", &icon.path, icon.frame, [0, 0],
+        )?;
+        let item = Item { id: 1004, slot: 3, additional: 123, ..Default::default() };
+        scene.item_slot(owner, [0, 0], 0, 0, 3, Some(&item));
+        scene.item_route(owner, 0, None, &catalog);
+        let mut normal = Canvas::new(28, 28)?;
+        normal.clear(0xffffff);
+        scene.draw_item_decorations(owner.0, &mut assets, &mut normal)?;
+        let mut player = dnf_game::jobs::player::PlayerCharacter::load_job(
+            &assets.pvf, 0, [0.; 3], 0, 0, 1, 0,
+        )?;
+        scene.items.viewer = Some(Viewer::default());
+        scene.disable_item_input();
+        let mut actual = Canvas::new(28, 28)?;
+        for pause in [PauseKind::Partial, PauseKind::Full, PauseKind::None] {
+            player.runtime.movement.pause_kind = pause;
+            scene.items.bind_actor(&player.runtime);
+            actual.clear(0xffffff);
+            scene.draw_item_decorations(owner.0, &mut assets, &mut actual)?;
+            if pause == PauseKind::Full {
+                let mut expected = Canvas::new(28, 28)?;
+                expected.pixels.copy_from_slice(&normal.pixels);
+                expected.sprite_styled(
+                    &assets.sprite("interface/iteminventorywindow.img", 4)?,
+                    [0, 0],
+                    SpriteStyle { rgba: [255, 255, 255, 77], ..Default::default() },
+                );
+                assert_ne!(expected.pixels, normal.pixels);
+                assert_eq!(actual.pixels, expected.pixels);
+                scene.items.slots[0].cool_time = Some([10000, 3000]);
+                actual.clear(0xffffff);
+                scene.draw_item_decorations(owner.0, &mut assets, &mut actual)?;
+                super::super::quickslot::draw_cool_time(
+                    &mut assets, &mut expected, [0, 0], [10000, 3000],
+                )?;
+                assert_eq!(actual.pixels, expected.pixels);
+                scene.items.slots[0].cool_time = None;
+            } else {
+                assert_eq!(actual.pixels, normal.pixels);
+            }
+        }
+        let allowed = |id, job, level, pet, skill| {
+            dnf_game::inventory::meets_item_requirements(
+                &catalog, id, job, level, PauseKind::None, pet, |index| {
+                    assert_eq!(index, 33);
+                    skill
+                },
+            )
+        };
+        for (id, job, level, expected) in [
+            (27044, 0, 4, false), (27044, 0, 5, true), (27044, 1, 60, false),
+            (4041, 0, 1, true), (4041, 1, 60, false), (5001, 0, 1, true),
+            (7377, 0, 60, false), (7429, 0, 60, false), (7440, 0, 60, false),
+            (3037, 0, 1, true),
+        ] {
+            assert_eq!(allowed(id, job, level, false, None)?, expected, "{id}");
+        }
+        for id in [24, 25] {
+            assert!(!allowed(id, 0, 60, false, None)?);
+            assert!(allowed(id, 0, 60, true, None)?);
+        }
+        for rank in [None, Some(0), Some(1), Some(-1)] {
+            assert_eq!(allowed(28200, 0, 18, false, rank)?, rank.is_some_and(|n| n != 0));
+        }
+        Ok(())
+    }
+
+    /// 按真实注册号逐件绘制说明，解析背包图标、角标以及地面实际使用帧。
+    #[test]
+    #[ignore]
+    fn material_items() -> Result<()> {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+        let mut a = Assets::open(root)?;
+        a.load_chinese_numbered_strings()?;
+        GameUi::mount(&mut a)?;
+        a.mount("dungeon-monsters-resources.json")?;
+        a.mount("dungeon-breakable-resources.json")?;
+        let mut font = Font::new(a.font()?)?;
+        let catalog = a.equipment()?;
+        let mut counts = [0; 3];
+        for (&id, stk) in &catalog.1.stackables {
+            let Some(material) = &stk.material else { continue };
+            let (group, first) = match stk.kind.as_str() {
+                "[material]" => (0, 73),
+                "[material expert job]" => (1, 137),
+                "[quest]" => (2, 105),
+                _ => panic!("unexpected material {id}"),
+            };
+            counts[group] += 1;
+            let dest = dnf_game::inventory::destination(&catalog, &a.pvf, id)?;
+            assert_eq!((dest.space, dest.slots), (0, first..first + 32));
+            assert!(stk.recovery.is_none() && !a.missing_item_icons.contains(&id), "{id}");
+            for image in [stk.icon.as_ref(), stk.field_image.as_ref(), material.icon_mark.as_ref()]
+                .into_iter().flatten()
+            {
+                a.sprite(&image.path, image.frame).with_context(|| format!("item {id}: {image:?}"))?;
+            }
+            let item = Item { id, slot: first, additional: dest.stack_limit, ..Default::default() };
+            render_item_info(&mut a, &mut font, &item, 0, None, false)
+                .with_context(|| format!("item description {id}"))?;
+        }
+        assert_eq!(counts, [376, 142, 395]);
+        Ok(())
+    }
+
     /// 用工作区原始客户端逐项构建说明，检查未翻译键、特殊格式与跨表引用。
     #[test]
     #[ignore]

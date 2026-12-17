@@ -43,6 +43,32 @@ const FIELDS: &[(usize, usize)] = &[
     (0x38, 2),
 ];
 
+/// 原映像测试以相同的 CHR 成长记录为输入，独立执行附加和倍率运算并逐字节比较。
+#[cfg(test)]
+#[test]
+fn ai_attribute_records() -> Result<()> {
+    use dnf_pvf::monster::ai::character::Character;
+    let pvf = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut count = 0;
+    let trace = std::env::var_os("DNF_TEST_AIC_ATTRIBUTES").is_some();
+    for entry in pvf.entries().iter().filter(|e| e.path.ends_with(".aic")) {
+        let p = Character::parse(&entry.path, &pvf.read_entry(entry)?)?.profile;
+        let (_, doc) = Document::for_job(&pvf, p.identity.job)?;
+        let level = p.identity.level.try_into()?;
+        let base = AttributeRecord::for_level(&doc, level, p.identity.growth)?.wire(100);
+        let result = AttributeRecord::for_apc(&doc, level, &p)?.wire(100);
+        if trace {
+            println!("AIC_RECORD {}", serde_json::to_string(&(&entry.path,base,result))?);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 214);
+    Ok(())
+}
+
 /// 与原 0x57 字节记录对应的属性字段；保持声明乘十后的整数，不能每级提前除十。
 pub struct AttributeRecord([u32; 36]);
 impl AttributeRecord {
@@ -102,6 +128,45 @@ impl AttributeRecord {
         Ok(record)
     }
 
+    /// 4D42F1 把 AIC +238 作为第三次成长加入一次，随后 4D445C…4D4EA5 逐字段乘倍率。
+    pub(super) fn for_apc(
+        document: &Document,
+        level: i8,
+        profile: &dnf_pvf::monster::ai::character::Profile,
+    ) -> Result<Self> {
+        let mut record = Self::for_level(document, level, profile.identity.growth)?;
+        // 89EFC3 的元素抗性在脚本第 16 项之后，第 15 项是记录末尾的字节。
+        let extra = Self(std::array::from_fn(|i| {
+            let column = match i {
+                0..=5 => i,
+                6..=9 => i + 10,
+                10..=18 => i - 4,
+                _ => i + 1,
+            };
+            profile.additional.get(column).copied().unwrap_or_default() as u32
+        }));
+        record.add_growth(&extra, 1);
+        // 89FCBB…89FF52 按段覆盖，短段没写到的异常抗性沿用先前记录。
+        for (i, v) in record.0.iter_mut().enumerate() {
+            let column = match i {
+                0..=5 | 10..=18 => i,
+                6..=9 => i + 14,
+                _ => i + 5,
+            };
+            let Some(&rate) = profile.rates.iter().rev().find_map(|row| row.get(column)) else {
+                continue;
+            };
+            let base = match i {
+                0..=5 | 13..=15 => f64::from(*v),
+                10 | 18 => f64::from(*v as i32),
+                _ => f64::from(*v as i16),
+            };
+            let scaled = crate::numeric::truncate_i32(base * f64::from(rate)) as u32;
+            *v = if FIELDS[i].1 == 2 { scaled & 0xffff } else { scaled };
+        }
+        Ok(record)
+    }
+
     /// USERINFO1 的八十三字节段与 CHR 紧凑记录共用前八十二字节数值布局；末字节单独传递体力。
     pub fn from_wire(raw: &[u8]) -> Result<Self> {
         ensure!(raw.len() == 83, "unsupported native attribute record size");
@@ -128,13 +193,13 @@ impl AttributeRecord {
         raw
     }
 
-    /// 原 4DD440→4DE3C0 的无装备、无异常、普通模式及体力百分比一百路径。
-    pub(super) fn base(&self, index: usize) -> i32 {
+    /// 原 4DE4E3..4DE665 仅四维先乘体力再除千，保留紧凑记录的十分位。
+    pub(super) fn base(&self, index: usize, stamina: u8) -> i32 {
         let stored = self.0[index];
         match index {
             0 => crate::numeric::truncate_i32(f64::from(stored as i32) * f64::from(0.1_f32)),
             1 | 13 => (stored / 10) as i32,
-            2..=5 => (stored as i32).wrapping_mul(100) / 1000,
+            2..=5 => (stored as i32).wrapping_mul(i32::from(stamina)) / 1000,
             14 | 15 => stored as i32 / 10,
             10 | 18 => stored as i32 / 10,
             12 => i32::from(stored as i16) / 10 / 5,

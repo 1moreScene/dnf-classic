@@ -4,6 +4,39 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 pub const SKILL_INFO: u16 = 19;
+/// 4EF0DC 的频道命令，独立于同号的决斗场通知和对等 0x19。
+pub const USE_SKILL: u16 = 0x29;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UseSkill {
+    pub skill: u8,
+    pub cool_time: u16,
+    pub random: u16,
+}
+
+impl UseSkill {
+    /// 4EF0E9..4EF138 写技能编号、冷却低字和 BD3C60 的返回值。
+    pub fn body(self) -> Vec<u8> {
+        let mut body = vec![self.skill];
+        body.extend(self.cool_time.to_le_bytes());
+        body.extend(self.random.to_le_bytes());
+        body
+    }
+
+    /// 只读取频道正文和原分组填充，不用低十六位重算技能实例的计时器。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let result = Self {
+            skill: r.u8()?,
+            cool_time: r.u16()?,
+            random: r.u16()?,
+        };
+        ensure!(result.random <= 0x7fff, "invalid skill random");
+        r.padding()?;
+        Ok(result)
+    }
+}
+
 pub const CHANGE_SKILLSLOT: u16 = 30;
 pub const SKILL_SLOT_COUNT: usize = 222;
 pub const QUICK_SLOTS: [u8; 12] = [0, 1, 2, 3, 4, 5, 216, 217, 218, 219, 220, 221];

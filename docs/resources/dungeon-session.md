@@ -4,7 +4,7 @@
 
 在已有城镇、角色动作和声音资源的环境中执行 `python tools/dungeon_resources.py`。该工具只读本地 Citris-60，通过已有 NPK 维护脚本选取 IMG，生成 `dungeon-resources.json` 和 `dungeon-audio.json`。已有旧版洛兰清单时执行 `python tools/dungeon_resources.py --refresh-manifests`，只更新派生清单和补齐缺少的文件。普通地下城增量见[地图资源](dungeon-maps.md)。其中原洛兰清单含 141 份脚本摘要，11 张插图和 MonoLayer 由[城镇清单](town-areas.md#入城过场)提供，剩余 4 个图像 NPK 含 34 个 IMG（含两份显式开启相遇透明度的 OBJ 所用图像），另有 1 个声音 NPK 含两个 WAV。地图音乐使用 `G_LORIEN` 和 `M_FOREST_01_NEW` 对应的声音资料。原脚本仍在 `dnf-client/Script.pvf`，原包不改写。
 
-从 VS Code 运行“DNF：客户端 + 服务端”。进入赛利亚房间，向下离开，在艾尔文防线沿街向右走进地下城门。选中洛兰后，可再次点击洛兰气泡、点击“前往地下城”或按空格。经过格兰之森加载画面后进入首房。详见[选图输入、声音与加载画面](dungeon-transition.md)。使用方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业技能。通过 Esc 打开系统菜单后可返回选角。单人过门与通关见[地下城战斗](dungeon-battle.md)。原版放弃地下城流程尚未接入。
+从 VS Code 运行“DNF：客户端 + 服务端”。进入赛利亚房间，向下离开，在艾尔文防线沿街向右走进地下城门。选中洛兰后，可再次点击洛兰气泡、点击“前往地下城”或按空格。经过格兰之森加载画面后进入首房。详见[选图输入、声音与加载画面](dungeon-transition.md)。使用方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业技能。通过 Esc 打开系统菜单，使用[返回城镇](return-town.md)回到进入副本前的街道。回城后才能从菜单选择角色、选择频道或退出游戏。单人过门与通关见[地下城战斗](dungeon-battle.md)。
 
 ## 会话与加载顺序
 
@@ -63,7 +63,7 @@ python tools/dungeon_evidence.py --check
 python -m unittest discover -s tests -p "test_dungeon*.py" -v
 ```
 
-`tests/test_dungeon_session.py` 通过正式客户端的离屏输入从赛利亚房间走到地下城门，分别确认三种进入操作、声音和加载画面，检查真实角色属性、移动、奔跑、普攻、起跳、跳攻、上挑的 MP 和冷却，最后返回选角。另以独立协议连接验证拒绝、加载顺序、街道离场和租约释放。脚本按本次抽到的地图保存 `artifacts/dungeon/session-*.json` 与 `room-*.png`，`lorien.png` 为移动后的场景。
+`tests/test_dungeon_session.py` 通过正式客户端的离屏输入从赛利亚房间走到地下城门，分别确认三种进入操作、声音和加载画面，检查真实角色属性、移动、奔跑、普攻、起跳、跳攻、上挑的 MP 和冷却，最后先回城再返回选角。另以独立协议连接验证拒绝、加载顺序、街道离场和租约释放。脚本按本次抽到的地图保存 `artifacts/dungeon/session-*.json` 与 `room-*.png`，`lorien.png` 为移动后的场景。
 
 `tests/reference_dungeon_exe.py` 在 Unicorn 私有映像执行取点、位置搜索与加载值辅助函数。测试提供足迹、地面通行回调、临时角色的货币和技能记录，未运行原版完整对象构造与渲染。另由独立 NPK 目录读取器对照来源正文和 Rust 工具目录。没有操作桌面窗口或连接原版游戏服务。
 
@@ -76,4 +76,4 @@ $env:PYTHONPATH = 'tests;tools'
 .\.venv\Scripts\python.exe -X utf8 -m unittest -v test_entry_review
 ```
 
-[回归脚本](../../tests/test_entry_review.py)在 Unicorn 中提供技能管理器和数值读取替身，执行原版查槽和累计循环，覆盖槽 0、1、173、174、215、216、221 及技能编号 224。临时服务按每个角色各自的槽表验证单人换位、队员不同布局、成长后换位及加载期间拒绝换位。另检查待处理邀请下的单人离场通知，并用两个离屏客户端回放取消选图、队友返回选角后拖动快捷栏与停止队友脚步声。声音仅核对播放命令。
+[回归脚本](../../tests/test_entry_review.py)在 Unicorn 中提供技能管理器和数值读取替身，执行原版查槽和累计循环，覆盖槽 0、1、173、174、215、216、221 及技能编号 224。临时服务按每个角色各自的槽表验证单人换位、队员不同布局、成长后换位及加载期间拒绝换位。另检查待处理邀请下的单人离场通知，并用两个离屏客户端回放取消选图、队友回城后拖动快捷栏与停止队友脚步声。声音仅核对播放命令。

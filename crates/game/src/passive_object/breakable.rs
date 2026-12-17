@@ -1,0 +1,1013 @@
+//! 610710 工厂、61C110 草地局部判交和 61EB00 地图物件分段耐久。
+use super::*;
+mod devices;
+pub use devices::gate_keeper;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Breakable {
+    CutableGrass,
+    Fairy,
+    MapObject,
+    TreasureBox,
+    BlueBallBox,
+    VilMarkBox,
+    CrystalPillar,
+    Fountain,
+    SkeletonPile,
+    Bell,
+    Bunker,
+    DragonHead,
+}
+
+/// 仅登记已核对构造器和耐久回调的派生类。ACT 物件继续使用自己的 HP 声明。
+pub fn breakable(index: u32) -> Option<Breakable> {
+    use Breakable::*;
+    Some(match index {
+        243..=250 => CutableGrass,
+        222 | 815 | 830 | 849 => TreasureBox,
+        816 | 831 => BlueBallBox,
+        834 => VilMarkBox,
+        1035 => CrystalPillar,
+        240 => Fountain,
+        818 => SkeletonPile,
+        1026 => Bell,
+        1015 | 8496 => Bunker,
+        1036..=1047 => DragonHead,
+        221
+        | 223..=231
+        | 235..=239
+        | 300
+        | 640..=654
+        | 770..=781
+        | 792
+        | 800
+        | 802
+        | 803
+        | 806..=809
+        | 826..=828
+        | 835..=836
+        | 844..=846
+        | 848
+        | 850..=856
+        | 859..=864
+        | 884..=888
+        | 1000
+        | 1021 => MapObject,
+        _ => return None,
+    })
+}
+
+pub(super) struct Definition {
+    kind: Breakable,
+    motions: Vec<Option<AttachedClip>>,
+    particles: [Option<String>; 3],
+    last: Option<AttachedClip>,
+    heart: Option<AttachedClip>,
+    transition: Option<String>,
+}
+
+impl Definition {
+    /// 61C380、61F6A0 按槽读取。空字符串不能挤掉后面的声音或动画。
+    pub(super) fn load(
+        a: &Archive,
+        id: u32,
+        path: &str,
+        d: &PassiveObjectDocument,
+    ) -> Result<Option<Self>> {
+        let Some(kind) =
+            breakable(id).or_else(|| fairy::Fairy::from_index(id).map(|_| Breakable::Fairy))
+        else {
+            return Ok(None);
+        };
+        let clip = |s: &String| -> Result<Option<AttachedClip>> {
+            if s.is_empty() || a.find(&relative(path, s)?).is_err() {
+                return Ok(None);
+            }
+            Ok(Some(AttachedClip::load(a, path, s, 0, 0)?))
+        };
+        let motions = d.motions.iter().map(clip).collect::<Result<_>>()?;
+        let mut particles = [None, None, None];
+        for (i, name) in d
+            .string_data
+            .iter()
+            .take(if kind == Breakable::CutableGrass {
+                1
+            } else {
+                3
+            })
+            .enumerate()
+        {
+            if !name.is_empty() {
+                let p = relative(path, name)?;
+                if a.find(&p).is_ok() {
+                    particles[i] = Some(p)
+                }
+            }
+        }
+        let last = if matches!(
+            kind,
+            Breakable::TreasureBox | Breakable::BlueBallBox | Breakable::Fairy
+        ) {
+            d.string_data.get(6).map(clip).transpose()?.flatten()
+        } else {
+            None
+        };
+        Ok(Some(Self {
+            kind,
+            transition: if matches!(kind, Breakable::Bunker | Breakable::Bell) {
+                d.string_data
+                    .get(6)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| relative(path, s))
+                    .transpose()?
+            } else {
+                None
+            },
+            motions,
+            particles,
+            last,
+            heart: if kind == Breakable::Fairy {
+                d.string_data.get(7).map(clip).transpose()?.flatten()
+            } else {
+                None
+            },
+        }))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Stage {
+    pub(super) hits: i32,
+    returning: bool,
+    damaged: bool,
+    device: devices::Device,
+    ringing: bool,
+    has_box_monsters: bool,
+    initial_height: i32,
+    pub(super) bell: bool,
+    bending: Option<(Key, bool)>,
+    trap: Option<(u32, i32, Option<AttachedClip>)>,
+    pub(super) warning_until: Option<i32>,
+    pub(super) warning: Option<([i32; 3], AttachedAnimation)>,
+    pub(super) expected: Option<crate::action::Create>,
+    pub(super) pending: bool,
+    pub(super) last: Option<AttachedAnimation>,
+    pub(super) heart: Option<AttachedAnimation>,
+    pub(super) looping: bool,
+    pub(super) fairy_hint: Option<i32>,
+}
+
+impl ObjectDefinition {
+    /// 61F816 同时写入当前值和上限，保持脚本原始 [hp max] 独立可查。
+    pub fn durability(&self) -> Option<i32> {
+        if self
+            .breakable
+            .as_ref()
+            .is_some_and(|d| matches!(d.kind, Breakable::DragonHead | Breakable::Bunker))
+        {
+            return self.document.int_data.get(7).copied();
+        }
+        if self
+            .breakable
+            .as_ref()
+            .is_some_and(|d| !matches!(d.kind, Breakable::CutableGrass | Breakable::Fairy))
+        {
+            self.document.int_data.get(6).copied()
+        } else {
+            self.document.hp_max
+        }
+    }
+}
+
+impl PassiveObject {
+    /// 61BDB0 用主体初始高度判交，62A19C 只在 +91C 有绑定怪物时追加惊叫声。
+    pub fn bind_map_geometry(
+        &mut self,
+        height: i32,
+        contents: Option<&crate::dungeon::buildings::Contents>,
+    ) {
+        self.stage.initial_height = height;
+        self.stage.has_box_monsters = contents.is_some_and(|c| !c.monsters.is_empty());
+    }
+
+    /// 61E876 直接产生精灵，其余使用 61FC86 取预警动画长度。
+    pub fn bind_trap(&mut self, pvf: &Archive, index: u32, level: i32) -> Result<()> {
+        let warning = if fairy::Fairy::from_index(index).is_some() {
+            None
+        } else {
+            Some(AttachedClip::load(
+                pvf,
+                "common/commoneffect/animation/trapexclamation.ani",
+                "trapexclamation.ani",
+                0,
+                0,
+            )?)
+        };
+        self.stage.trap = Some((index, level, warning));
+        Ok(())
+    }
+
+    /// 620520 的状态二只负责显示警告，已显示的警告不再重新计时。
+    pub(super) fn trap_warning(&mut self, now: i32) -> Result<()> {
+        if self.stage.warning_until.is_some() {
+            return Ok(());
+        }
+        let Some((_, _, Some(warning))) = &self.stage.trap else {
+            anyhow::bail!("unbound map warning")
+        };
+        let mut pos = self.position();
+        pos[2] += self
+            .damage_boxes()
+            .iter()
+            .map(|b| b[2] + b[5])
+            .max()
+            .unwrap_or_default();
+        self.stage.warning_until = Some(now.wrapping_add(warning.clip.duration_ms()));
+        self.stage.warning = Some((pos, warning.start(now, 0.)?));
+        self.damage_box_enabled = false;
+        Ok(())
+    }
+
+    /// 61E8AA 与 61FD66 的无 PTL 创建，副本只登记等待项，交给原席位的 15 收包表。
+    fn spawn_trap(&mut self) {
+        let Some((index, level, _)) = self.stage.trap.take() else {
+            return;
+        };
+        self.map_child(
+            index,
+            level,
+            self.position(),
+            String::new(),
+            dnf_protocol::peer::ObjectDirection::Neutral,
+        );
+    }
+
+    /// 4FA3A0 与移动创建共用父对象身份。副本只登记期待项，实际运动参数取自创建包。
+    fn map_child(
+        &mut self,
+        index: u32,
+        level: i32,
+        position: [i32; 3],
+        particle: String,
+        direction: dnf_protocol::peer::ObjectDirection,
+    ) {
+        let request = crate::action::Create {
+            parent: self.peer_id,
+            controller: self.peer_id,
+            master: Some(self.candidate().key),
+            target_team: false,
+            index,
+            level,
+            position,
+            coordinates: None,
+            particle,
+            base_position: false,
+            warning: None,
+            warning_parameters: None,
+            creator_right: self.motion.right,
+            no_effect: false,
+            choices: vec![],
+            object_z: false,
+            map_position: true,
+            my_direction: false,
+            direction: Some(direction),
+        };
+        if self.remote {
+            self.stage.expected = Some(request);
+        } else {
+            self.outputs.push((
+                self.id,
+                self.position(),
+                self.motion.right,
+                Command::Create(request),
+            ));
+        }
+    }
+
+    /// 61FD21 到达预警长度后释放陷阱、播放破坏反馈、移除宿主。
+    pub(super) fn advance_trap(&mut self, now: i32) -> Result<()> {
+        if let Some(at) = self.stage.fairy_hint
+            && now.wrapping_sub(at) >= 0
+        {
+            self.stage.fairy_hint = Some(now.wrapping_add(10000));
+        }
+        if self.stage.ringing && !self.dead && self.animation.as_ref().is_some_and(|a| a.finished) {
+            self.stage.ringing = false;
+            if self.stage.hits >= self.definition.document.int_data[7] {
+                self.transition_particle();
+                self.class_sound("BREAK_BELL");
+                self.switch_map_motion(Some(5), now)?;
+                self.damage_box_enabled = false;
+                self.stage.pending = true;
+            } else {
+                self.switch_map_motion(None, now)?;
+            }
+            self.attach_slots(now, &[(2, 0)])?;
+        }
+        if self.stage.returning && !self.dead && self.animation.as_ref().is_some_and(|a| a.finished)
+        {
+            if self.kind() == Some(Breakable::Bunker) {
+                self.bunker_motion(now, false)?;
+            } else {
+                self.switch_map_motion(None, now)?;
+            }
+        }
+        if !self.dead
+            && !self.remote
+            && self
+                .stage
+                .warning_until
+                .is_some_and(|t| now.wrapping_sub(t) >= 0)
+        {
+            self.spawn_trap();
+            self.destroy()?;
+        }
+        Ok(())
+    }
+    /// 61C498 对 PASS ALL 在更新期间临时打开受击框，使用来源自己的历史。
+    pub fn local_grass(&self) -> bool {
+        self.definition
+            .breakable
+            .as_ref()
+            .is_some_and(|d| d.kind == Breakable::CutableGrass)
+            && crate::world::PassType::from_script(self.pass_type.as_deref())
+                == crate::world::PassType::PassAll
+    }
+
+    /// 61BF10 与 61EAA0 使用同一预读动画，切换时只重置本实例时钟。
+    fn switch_map_motion(&mut self, slot: Option<usize>, now: i32) -> Result<()> {
+        let d = &self.definition;
+        let (path, clip) = if let Some(i) = slot {
+            let Some(Some(m)) = d.breakable.as_ref().and_then(|b| b.motions.get(i)) else {
+                return Ok(());
+            };
+            (m.path.clone(), Some(m.clip.clone()))
+        } else {
+            (d.basic.path.clone(), d.basic.clip.clone())
+        };
+        // 61FCB6 在临时受击动作结束后恢复基本动作，草的左右倾倒由接触者控制。
+        self.stage.returning = slot == Some(1) && !self.local_grass();
+        self.install_motion(path, clip, now)
+    }
+
+    /// 61BDB0 先保留相交中的原对象，再依房间次序取活动对象；横向速度为零时检查纵向。
+    pub(super) fn bend_grass(&mut self, now: i32, bodies: &[MovementBody]) -> Result<()> {
+        if !self.local_grass() || self.stage.hits != 0 || self.dead {
+            return Ok(());
+        }
+        let foot = self.footprint();
+        let height = self.stage.initial_height;
+        let direction = |body: &MovementBody| {
+            if body.pass.is_some() || body.foot.position[2] > height || !foot.overlaps(&body.foot) {
+                return None;
+            }
+            let actor = self.scene.iter().find(|c| c.key == body.key && c.alive)?;
+            let [x, y, _] = actor.velocity?;
+            (x != 0. || y != 0.).then_some((body.key, if x == 0. { actor.right } else { x > 0. }))
+        };
+        let next = self
+            .stage
+            .bending
+            .and_then(|(key, _)| bodies.iter().find(|b| b.key == key).and_then(direction))
+            .or_else(|| bodies.iter().find_map(direction));
+        if next.map(|v| v.1) != self.stage.bending.map(|v| v.1) {
+            self.switch_map_motion(next.map(|(_, right)| 1 + usize::from(right)), now)?;
+        }
+        self.stage.bending = next;
+        Ok(())
+    }
+
+    /// 5F1A20 在普通受击前追加物件声音，6257E0 移去水晶柱的发光附件。
+    pub(crate) fn map_contact(
+        &mut self,
+        stuck: bool,
+        positive: bool,
+        source_x: i32,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(d) = self.definition.breakable.as_ref() else {
+            return Ok(false);
+        };
+        match d.kind {
+            Breakable::Fountain => {
+                self.stage.hits += 1;
+                let data = &self.definition.document.int_data;
+                if self.stage.hits >= data[8] {
+                    self.switch_map_motion(Some(1), now)?;
+                    self.stage.returning = false;
+                    self.damage_box_enabled = false;
+                } else if self.stage.hits == data[7] {
+                    self.release_map(now)?;
+                    self.stop_object_loop();
+                    self.map_feedback(2);
+                    self.switch_map_motion(Some(0), now)?;
+                    self.attach_slots(now, &[(4, 300)])?;
+                }
+                if positive {
+                    self.map_feedback(1);
+                }
+                return Ok(true);
+            }
+            Breakable::SkeletonPile => {
+                if self.stage.hits < 5 {
+                    let [x, y, z] = self.position();
+                    self.map_child(
+                        30095,
+                        0,
+                        [x, y + 4, z + 40],
+                        "monster/ghoul/particle/ghoulthrowerskull.ptl".into(),
+                        (source_x <= x).into(),
+                    );
+                    self.stage.hits += 1;
+                    if self.stage.hits == 5 {
+                        self.attached.clear();
+                    }
+                } else if !self.remote {
+                    self.destroy()?;
+                }
+                return Ok(true);
+            }
+            Breakable::Bell => {
+                if positive
+                    && !self.stage.ringing
+                    && self.stage.hits < self.definition.document.int_data[7]
+                {
+                    self.stage.hits += 1;
+                    self.stage.ringing = true;
+                    self.stage.bell = true;
+                    self.switch_map_motion(Some(3), now)?;
+                    self.attach_slots(now, &[(2, 0), (4, 100)])?;
+                    self.class_sound("HIT_BELL");
+                }
+                return Ok(true);
+            }
+            Breakable::VilMarkBox if !stuck => self.class_sound("WASTE_BOX_HIT"),
+            Breakable::CrystalPillar => self.attached.clear(),
+            _ => {}
+        }
+        if positive {
+            self.map_feedback(1);
+        }
+        Ok(false)
+    }
+
+    /// 独立计次机关没有常规 HP 的下限门。
+    pub(crate) fn map_target(&self) -> bool {
+        self.damage_box_enabled
+            && (self.hp.is_some_and(|v| v > 0)
+                || matches!(self.kind(), Some(Breakable::SkeletonPile | Breakable::Bell)))
+    }
+
+    /// 派生回调只使用同一工厂安装的类型。
+    fn kind(&self) -> Option<Breakable> {
+        self.definition.breakable.as_ref().map(|d| d.kind)
+    }
+
+    /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
+    pub(super) fn max_durability(&self) -> Option<i32> {
+        if self.kind() == Some(Breakable::Bunker) {
+            let data = &self.definition.document.int_data;
+            return Some(crate::numeric::truncate_i32(
+                crate::random::interpolate_range(data[7] as f32, data[8] as f32, self.level, 99),
+            ));
+        }
+        self.definition.durability()
+    }
+
+    /// 62A010、623380 的独立切换粒子不占用基础破坏槽。
+    fn transition_particle(&mut self) {
+        if let Some(path) = self
+            .definition
+            .breakable
+            .as_ref()
+            .and_then(|d| d.transition.as_ref())
+        {
+            self.outputs.push((
+                self.id,
+                self.position(),
+                true,
+                Command::Particle(path.clone(), [0; 3]),
+            ));
+        }
+    }
+
+    /// 629E30 与 629D40 分别装配待机和受击动作。底层草地在两种状态下都保留。
+    fn bunker_motion(&mut self, now: i32, hit: bool) -> Result<()> {
+        let (body, door, flag) = match (self.stage.damaged, hit) {
+            (false, false) => (2, 7, 12),
+            (false, true) => (3, 8, 13),
+            (true, false) => (4, 10, 14),
+            (true, true) => (5, 11, 15),
+        };
+        self.switch_map_motion(Some(body), now)?;
+        self.stage.returning = hit;
+        self.attach_slots(
+            now,
+            &[
+                (door, 100),
+                (flag, 100),
+                (16 + usize::from(hit), 100),
+                (18, 200),
+            ],
+        )
+    }
+
+    /// 62F530 的偏移只作用于骨堆上的头骨层。
+    pub fn map_layer_position(&self, layer: i32) -> [i32; 3] {
+        let mut pos = self.position();
+        if self.kind() == Some(Breakable::SkeletonPile) && layer == 100 {
+            pos[0] -= 4;
+            pos[2] += 40;
+        }
+        pos
+    }
+
+    /// 6257B0 与 61E920 在创建时安装附加动画，主体和附件分别计时。
+    pub(super) fn start_map_attachments(&mut self, now: i32) -> Result<()> {
+        let Some(_) = &self.definition.breakable else {
+            return Ok(());
+        };
+        if let Some(fairy) = self.fairy() {
+            self.motion.position[2] =
+                self.definition.document.floating_height.unwrap_or_default() as f32;
+            self.damage_box_enabled = false;
+            self.attach_slots(
+                now,
+                if fairy.group {
+                    &[(0, 100), (1, 200)]
+                } else {
+                    &[(0, 100)]
+                },
+            )?;
+            self.stage.fairy_hint = Some(now.wrapping_add(1000));
+            self.start_object_loop("TINGKERBELL_FLOAT_LOOP");
+            return Ok(());
+        }
+        if matches!(
+            self.kind(),
+            Some(
+                Breakable::Bunker
+                    | Breakable::Bell
+                    | Breakable::SkeletonPile
+                    | Breakable::DragonHead
+                    | Breakable::Fairy
+            )
+        ) {
+            self.team = Some(100);
+        }
+        self.stage.device.last = now;
+        match self.kind() {
+            Some(Breakable::Bunker) => {
+                ensure!(
+                    self.definition.document.int_data.len() >= 11,
+                    "incomplete bunker data"
+                );
+                self.hp = self.max_durability();
+                return self.bunker_motion(now, false);
+            }
+            Some(Breakable::Fountain) => {
+                ensure!(
+                    self.definition.document.int_data.len() >= 9,
+                    "incomplete fountain data"
+                );
+                self.start_object_loop("FOUNTAIN_FLOW_LOOP");
+            }
+            Some(Breakable::Bell) => ensure!(
+                self.definition.document.int_data.len() >= 8,
+                "incomplete bell data"
+            ),
+            Some(Breakable::DragonHead) => {
+                let required = match self.definition.index {
+                    1039 | 1043 | 1047 => 14,
+                    1038 | 1042 | 1046 => 11,
+                    _ => 9,
+                };
+                ensure!(
+                    self.definition.document.int_data.len() >= required,
+                    "incomplete dragon data"
+                );
+                self.attack_enabled = false;
+                self.motion.right = !self
+                    .definition
+                    .document
+                    .string_data
+                    .get(6)
+                    .is_some_and(|s| s == "Left");
+            }
+            _ => {}
+        }
+        let slots: &[(usize, i32)] = match self.definition.index {
+            240 => &[(2, 100), (3, 200)],
+            818 => &[(0, 100)],
+            1026 => &[(2, 0)],
+            1035 => &[(1, 100)],
+            851 => &[(2, -1), (3, 1)],
+            _ => &[],
+        };
+        self.attach_slots(now, slots)
+    }
+
+    /// 636210、6392B0 的独立附件共用装载表，层次与槽号分别指定。
+    fn attach_slots(&mut self, now: i32, slots: &[(usize, i32)]) -> Result<()> {
+        let Some(d) = &self.definition.breakable else {
+            return Ok(());
+        };
+        for &(slot, layer) in slots {
+            if let Some(Some(clip)) = d.motions.get(slot) {
+                let mut animation = clip.start(now, 0.)?;
+                animation.layer = layer;
+                self.attached.push(animation);
+            }
+        }
+        Ok(())
+    }
+
+    /// 638590 在原对象销毁前把两层动画交给场景持有，重复收包不会再次消费。
+    pub fn absorb_fairy(&mut self, now: i32) -> Result<Option<fairy::Fairy>> {
+        let Some(fairy) = self.fairy().filter(|_| !self.dead && self.stage.hits == 0) else {
+            return Ok(None);
+        };
+        let d = self.definition.breakable.as_ref().unwrap();
+        self.stage.last = d.last.as_ref().map(|c| c.start(now, 0.)).transpose()?;
+        if fairy.group {
+            self.stage.heart = d.heart.as_ref().map(|c| c.start(now, 0.)).transpose()?;
+        }
+        self.stage.hits = 1;
+        self.stop_object_loop();
+        self.class_sound(fairy.sound());
+        self.destroy()?;
+        Ok(Some(fairy))
+    }
+
+    /// 6360E0 和 639220 的循环音绑定当前实例，切换动作不重新开始。
+    pub(super) fn start_object_loop(&mut self, name: &str) {
+        self.stage.looping = true;
+        self.class_sound(name);
+    }
+
+    /// 吸收、耗尽与直接销毁共用同一个停止标记。
+    pub(super) fn stop_object_loop(&mut self) {
+        if std::mem::take(&mut self.stage.looping) {
+            self.outputs.push((
+                self.id,
+                self.position(),
+                self.motion.right,
+                Command::StopSound,
+            ));
+        }
+    }
+
+    /// 61BF80、61EF80、61EE50 仅从当前 OBJ 的声明位置提交非空资源。
+    pub(crate) fn map_feedback(&mut self, slot: usize) {
+        let Some(d) = &self.definition.breakable else {
+            return;
+        };
+        let grass = d.kind == Breakable::CutableGrass;
+        if let Some(path) = &d.particles[slot] {
+            let data = &self.definition.document.int_data;
+            let offset = if grass {
+                [0, 0, data.first().copied().unwrap_or_default()]
+            } else if let Some(&[x, y, z]) = data.get(3..6) {
+                [x, y, z]
+            } else {
+                [0; 3]
+            };
+            self.outputs.push((
+                self.id,
+                self.position(),
+                true,
+                Command::Particle(path.clone(), offset),
+            ));
+        }
+        let sounds = if grass { 1..3 } else { 3 + slot..4 + slot };
+        for i in sounds {
+            if let Some(name) = self
+                .definition
+                .document
+                .string_data
+                .get(i)
+                .filter(|s| !s.is_empty())
+            {
+                self.outputs.push((
+                    self.id,
+                    self.position(),
+                    self.motion.right,
+                    Command::Sound(name.clone()),
+                ));
+            }
+        }
+    }
+
+    /// 61C28C 在查历史前读 ATK +17C。这里不产生普通受击包、停顿、贯穿或耐久数字。
+    pub(crate) fn can_cut(&self, blood: bool) -> bool {
+        !self.dead
+            && self.local_grass()
+            && (blood || self.definition.document.int_data.get(1) != Some(&1))
+    }
+
+    /// 5EE150 与 61BEF0 共享次数，首段只有存在残留动画时才会保留。
+    pub(crate) fn cut_grass(&mut self, now: i32) -> Result<()> {
+        self.stage.hits += 1;
+        self.stage.bending = None;
+        self.map_feedback(0);
+        if self.stage.hits == 1
+            && self
+                .definition
+                .breakable
+                .as_ref()
+                .is_some_and(|b| b.motions.first().is_some_and(Option::is_some))
+        {
+            self.switch_map_motion(Some(0), now)?;
+        } else {
+            self.stage.hits = 2;
+            self.destroy()?;
+        }
+        Ok(())
+    }
+
+    /// 61C710 在其他席位先移除时仅补一次碎片和声音。
+    pub(super) fn remove_grass(&mut self) {
+        // 61C80E 在实际移除时才消耗绑定，第一次割倒仍可保留残留动作。
+        if self.local_grass() {
+            self.stage.pending = true;
+        }
+        if self.local_grass() && self.stage.hits < 2 {
+            self.map_feedback(0);
+            self.stage.hits = 2;
+        }
+    }
+
+    /// 625750 水晶柱只在伤害参数为正时调用基类，额外声音来自第 5 槽。
+    pub(super) fn crystal_state(&mut self, value: i32) -> bool {
+        if !self
+            .definition
+            .breakable
+            .as_ref()
+            .is_some_and(|d| d.kind == Breakable::CrystalPillar)
+        {
+            return false;
+        }
+        if let Some(tag) = self
+            .definition
+            .document
+            .string_data
+            .get(5)
+            .filter(|s| !s.is_empty())
+        {
+            self.outputs.push((
+                self.id,
+                self.position(),
+                self.motion.right,
+                Command::Sound(tag.clone()),
+            ));
+        }
+        value <= 0
+    }
+
+    /// 6207B0 在同一段只提交一次绑定。返回真时宿主需等预警完毕再移除。
+    pub(super) fn release_map(&mut self, now: i32) -> Result<bool> {
+        self.stage.pending = true;
+        if !self.stage.trap.as_ref().is_some_and(|t| t.2.is_some()) {
+            self.spawn_trap();
+            return Ok(false);
+        }
+        if !self.remote
+            && let Some([network_id, object_id]) = self.peer_id
+        {
+            self.messages.push(
+                dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
+                    network_id,
+                    object_id,
+                    state: 2,
+                    arguments: vec![],
+                })
+                .message()?,
+            );
+        }
+        self.trap_warning(now)?;
+        if self.remote {
+            self.spawn_trap();
+        }
+        Ok(true)
+    }
+
+    /// 61EB00 每耗尽一段恢复 HP。掉落、动作切换和最终移除使用三个独立参数。
+    pub(super) fn map_damage_state(&mut self, hp: i32, max: i32, now: i32) -> Result<()> {
+        match self.kind() {
+            Some(Breakable::DragonHead) => {
+                if !self.stage.damaged && hp <= self.definition.document.int_data[8] {
+                    self.stage.damaged = true;
+                    self.attack_enabled = false;
+                    self.stage.device.active = false;
+                    self.switch_map_motion(Some(0), now)?;
+                    self.map_feedback(2);
+                }
+                if hp <= 0 {
+                    if !self.remote {
+                        self.map_feedback(2);
+                    }
+                    self.release_map(now)?;
+                    self.destroy()?;
+                }
+                return Ok(());
+            }
+            Some(Breakable::Bunker) => {
+                self.class_sound("BUNKER_HIT");
+                self.stage.device.active = false;
+                if hp <= 0 {
+                    self.class_sound("BUNKER_BREAK");
+                    if self.stage.has_box_monsters {
+                        self.class_sound("GBN_FRIGHT");
+                    }
+                    self.release_map(now)?;
+                    self.destroy()?;
+                } else {
+                    if !self.stage.damaged && hp < max / 2 {
+                        self.stage.damaged = true;
+                        self.transition_particle();
+                    }
+                    self.bunker_motion(now, true)?;
+                }
+                return Ok(());
+            }
+            Some(Breakable::Fountain | Breakable::SkeletonPile | Breakable::Bell) => return Ok(()),
+            _ => {}
+        }
+        let [release, limit, remove, ..] = self.definition.document.int_data[..] else {
+            return Ok(());
+        };
+        if hp <= 0 && self.stage.hits < limit {
+            self.stage.hits += 1;
+            self.hp = Some(max);
+            if self.stage.hits == release {
+                if self.release_map(now)? {
+                    return Ok(());
+                }
+                self.switch_map_motion(Some(0), now)?;
+            }
+        } else {
+            self.switch_map_motion(Some(1), now)?;
+        }
+        if self.stage.hits >= limit && remove != 0 {
+            if let Some(last) = &self.definition.breakable.as_ref().unwrap().last {
+                self.stage.last = Some(last.start(now, 0.)?);
+            }
+            self.map_feedback(2);
+            self.destroy()?;
+        }
+        Ok(())
+    }
+}
+
+impl ObjectWorld {
+    /// 623150 的广播与动画结束后的物品释放是两个不同时间点。
+    pub fn take_bells(&mut self) -> Vec<(i32, [i32; 3])> {
+        // take_map_releases 已收集同一批受击输出，不再逐物件扫描。
+        std::mem::take(&mut self.bells)
+    }
+
+    /// 收取达到释放阶段的 MAP 身份；宿主即使在当前帧移除也不能丢失绑定。
+    pub fn take_map_releases(&mut self) -> Vec<Identity> {
+        self.collect_outputs();
+        std::mem::take(&mut self.map_releases)
+    }
+}
+
+/// 校验原始模板表与延迟分支。在警告结束前不可二次消耗耐久或提前创建。
+#[test]
+fn breakable_warning() -> Result<()> {
+    use dnf_protocol::peer::{MAP_OBJECT_NETWORK, SET_STATE};
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut world = ObjectWorld::default();
+    let identity = (MAP_OBJECT_NETWORK, Some(9));
+    world.create_stationary(
+        ObjectDefinition::load(&pvf, 221)?.into(),
+        [180, 60, 0],
+        true,
+        0,
+        0,
+        identity,
+    )?;
+    let o = &mut world.instances[0];
+    o.bind_trap(&pvf, 40002, 1)?;
+    o.damage(1, true, 1)?;
+    let until = o.stage.warning_until.context("missing warning")?;
+    assert!(until > 1 && !o.dead && o.damage_boxes().is_empty());
+    o.damage(1, true, 1)?;
+    let states = world
+        .take_messages()
+        .into_iter()
+        .filter(|p| p.opcode == SET_STATE)
+        .map(|p| Ok(SetStatePacket::decode_body(&p.body)?.state))
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(states, [1, 2]);
+    assert_eq!(world.take_map_releases().len(), 1);
+    world.advance_on_map(until - 1, [0; 3], true, None)?;
+    assert_eq!(world.instances.len(), 1);
+    assert!(
+        !world
+            .outputs
+            .iter()
+            .any(|o| matches!(o.3, Command::Create(_)))
+    );
+    world.advance_on_map(until, [0; 3], true, None)?;
+    assert!(world.instances.is_empty());
+    assert!(world.take_map_releases().is_empty());
+    let mut actor = ObjectWorld::default();
+    actor.install_scene([0x111, 11], false, Arc::from([]));
+    world.route_map_children(0, &mut actor);
+    crate::particle_scene::ParticleScene::default().advance(&pvf, &mut actor, until)?;
+    assert_eq!(actor.instances.len(), 1);
+    assert_eq!(actor.instances[0].definition.index, 40002);
+    Ok(())
+}
+
+/// 固定同一时钟走计次、动作结束、破损、移除和投射物创建，使用原始 OBJ 和 PTL。
+#[test]
+fn breakable_mechanisms() -> Result<()> {
+    use dnf_protocol::peer::MAP_OBJECT_NETWORK;
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    for index in [
+        240, 818, 1026, 1015, 8496, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045,
+        1046, 1047,
+    ] {
+        let mut world = ObjectWorld::default();
+        let definition =
+            ObjectDefinition::load(&pvf, index).with_context(|| format!("object {index}"))?;
+        world.create_stationary(
+            definition.into(),
+            [300, 200, 0],
+            true,
+            6,
+            0,
+            (MAP_OBJECT_NETWORK, Some(9)),
+        )?;
+        let o = &mut world.instances[0];
+        assert!(!o.damage_boxes().is_empty(), "missing damage boxes {index}");
+        match index {
+            240 => {
+                for n in 1..=6 {
+                    assert!(o.map_contact(false, true, 200, n)?);
+                    assert_eq!(std::mem::take(&mut o.stage.pending), n == 3);
+                    assert_eq!(
+                        o.attached.len(),
+                        if n < 3 {
+                            2
+                        } else if n < 6 {
+                            1
+                        } else {
+                            0
+                        }
+                    );
+                }
+                assert!(!o.map_target() && !o.dead);
+            }
+            818 => {
+                for n in 1..=6 {
+                    o.map_contact(false, true, 200, n)?;
+                    assert_eq!(o.dead, n == 6);
+                }
+                let mut actor = ObjectWorld::default();
+                actor.install_scene([0x111, 11], false, Arc::from([]));
+                world.route_map_children(0, &mut actor);
+                crate::particle_scene::ParticleScene::default().advance(&pvf, &mut actor, 6)?;
+                assert_eq!(actor.instances.len(), 5);
+                assert!(
+                    actor
+                        .instances
+                        .iter()
+                        .all(|o| o.definition.index == 30095 && o.particle.is_some())
+                );
+            }
+            1026 => {
+                o.map_contact(false, false, 200, 0)?;
+                assert_eq!(o.stage.hits, 0);
+                for i in 1..=3 {
+                    let now = i * 10000;
+                    o.map_contact(false, true, 200, now)?;
+                    o.map_contact(false, true, 200, now)?;
+                    assert_eq!(o.stage.hits, i);
+                    o.animation.as_mut().unwrap().advance(now + 9999)?;
+                    o.advance_trap(now + 9999)?;
+                    assert_eq!(o.stage.pending, i == 3);
+                }
+                assert!(!o.map_target());
+            }
+            _ => {
+                let max = o.hp.unwrap();
+                assert!(max > 0);
+                o.damage(max * 3 / 4, true, 1)?;
+                assert!(!o.dead && o.stage.damaged, "{index}");
+                o.damage(max, true, 2)?;
+                assert!(o.dead && o.stage.pending, "{index}");
+            }
+        }
+    }
+    Ok(())
+}

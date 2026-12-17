@@ -13,16 +13,28 @@ pub struct CurrentCharacterInfo {
     pub job: u8,
     pub growth: u8,
     pub level: u8,
+    #[serde(default)]
+    pub expert_job: u8,
+    #[serde(default)]
+    pub expert_experience: u32,
 }
 impl CurrentCharacterInfo {
     /// 对照 BuildCurrentCharacterInfo 和 AdaptUserInfo 写出本版本城镇身份。
-    /// 当前角色没有公会、宠物、摆摊及副职业资料，保留原空字段和激活位。
+    /// 无副职业的身份仍沿用空字段。
     pub fn body(
         actor_id: u16,
         character: &crate::Character,
         appearance: &[crate::Appearance],
         stamina: u8,
         server_group: u8,
+    ) -> Result<Vec<u8>> {
+        Self::body_with_expert(actor_id, character, appearance, stamina, server_group, (0,0))
+    }
+
+    /// 424D13、424D1F 的副职业与熟练经验，位于变身字段之前。
+    pub fn body_with_expert(
+        actor_id: u16, character: &crate::Character, appearance: &[crate::Appearance],
+        stamina: u8, server_group: u8, expert: (u8, u32),
     ) -> Result<Vec<u8>> {
         let mut out = vec![0, 1, 0];
         out.extend(actor_id.to_le_bytes());
@@ -40,7 +52,10 @@ impl CurrentCharacterInfo {
         crate::put_string(&mut out, &[]);
         out.extend([0; 6 + 5]);
         crate::put_string(&mut out, &[]);
-        out.extend([0; 15]);
+        out.extend([0; 7]);
+        out.push(expert.0);
+        out.extend(expert.1.to_le_bytes());
+        out.extend([0; 3]);
         out.extend([1, 0, 0, 0, 0]);
         out.extend([stamina, 0, 0, server_group, 0, 0, 0]);
         Ok(out)
@@ -58,6 +73,12 @@ impl CurrentCharacterInfo {
     pub fn characters_with_stamina(
         body: &[u8],
     ) -> Result<std::collections::BTreeMap<u16, (crate::Character, u8)>> {
+        Self::read_users(body, |_,_,_| {})
+    }
+
+    /// 同一次有界读取中提取本机副职业，避免按报文尾偏移猜测多人行的边界。
+    fn read_users(body: &[u8], mut expert: impl FnMut(u16,u8,u32))
+        -> Result<std::collections::BTreeMap<u16, (crate::Character, u8)>> {
         let mut reader = Reader::new(body);
         ensure!(reader.u8()? == 0, "not current character info");
         let mut users = std::collections::BTreeMap::new();
@@ -74,7 +95,9 @@ impl CurrentCharacterInfo {
             reader.string(256)?;
             reader.take(6 + 5)?;
             reader.string(64)?;
-            reader.take(15 + 5)?;
+            reader.take(7)?;
+            expert(actor_id,reader.u8()?,reader.u32()?);
+            reader.take(3 + 5)?;
             let stamina = reader.u8()?;
             reader.take(6)?;
             ensure!(
@@ -102,9 +125,14 @@ impl CurrentCharacterInfo {
 
     /// 本机成长只接受完整 ActorId 匹配的行，其他用户不能覆盖本人的详情。
     fn local(body: &[u8], actor: Option<u16>) -> Result<Option<Self>> {
-        let users = Self::characters(body)?;
+        let mut job = (0,0);
+        let users = Self::read_users(body, |id, j, exp| {
+            if Some(id)==actor { job=(j,exp); }
+        })?;
         Ok(actor.and_then(|id| {
-            users.get(&id).map(|user| Self {
+            users.get(&id).map(|(user,_)| Self {
+                expert_job: job.0,
+                expert_experience: job.1,
                 actor_id: id,
                 job: user.job,
                 growth: user.growth,
@@ -290,6 +318,10 @@ impl CharacterDetails {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expert_recipes: Vec<u32>,
+    #[serde(default)]
+    pub fatigue: Option<crate::town::Fatigue>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub permissions: std::collections::BTreeMap<i32, u8>,
     #[serde(default)]
@@ -315,6 +347,40 @@ impl PlayerData {
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
+            crate::enchant::EXPERT_JOB_INFO => {
+                // 437D81 先读副职业与分支，再整体替换配方表。其余职业资料由各自的入口处理。
+                let mut r = Reader::new(body);
+                let job = r.u8()?;
+                if r.u8()? != 1 { return Ok(false); }
+                let mut recipes = Vec::new();
+                for _ in 0..r.u8()? {
+                    let id = r.u32()?;
+                    ensure!(id != 0 && !recipes.contains(&id), "invalid expert recipe");
+                    recipes.push(id);
+                }
+                r.finish()?;
+                if let Some(current) = &mut self.current { current.expert_job = job; }
+                self.expert_recipes = recipes;
+            }
+            crate::town::FATIGUE => self.fatigue = Some(crate::town::Fatigue::parse(body)?),
+            crate::town::CITRIS_NOTIFICATION_4 | crate::town::CITRIS_NOTIFICATION_33 => {
+                let &[value] = body else {
+                    anyhow::bail!("invalid stamina length")
+                };
+                ensure!(value <= 100, "invalid stamina");
+                let Some(details) = self
+                    .details
+                    .iter_mut()
+                    .find(|d| Some(d.actor_id) == self.actor_id)
+                else {
+                    return Ok(false);
+                };
+                *details
+                    .stats
+                    .raw
+                    .get_mut(82)
+                    .ok_or_else(|| anyhow::anyhow!("missing stamina"))? = value;
+            }
             crate::dungeon::DUNGEON_PERMISSIONS => {
                 let mut r = crate::Reader::new(body);
                 let mut permissions = self.permissions.clone();

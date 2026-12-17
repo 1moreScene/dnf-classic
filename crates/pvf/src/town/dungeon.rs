@@ -254,6 +254,32 @@ pub struct DungeonScript {
 }
 
 impl DungeonScript {
+    /// DungeonEntryRules 先按塔和祭坛类型判断，再应用活动副本标志。
+    pub fn uses_fatigue(&self) -> bool {
+        !self
+            .parameters
+            .iter()
+            .any(|(tag, value)| match (tag.as_str(), value) {
+                ("[dungeon type]", Parameter::Text(kind)) => kind == "tower of death",
+                ("[blood dungeon]", Parameter::Integer(1)) => true,
+                ("[event dungeon]", Parameter::Integer(flag)) => *flag != 0,
+                _ => false,
+            })
+    }
+
+    /// 古代和异界即使消耗疲劳仍免虚弱。教学、攻城由会话入口另行处理。
+    pub fn weakness_exempt(&self) -> bool {
+        !self.uses_fatigue()
+            || self
+                .parameters
+                .iter()
+                .any(|(tag, value)| match (tag.as_str(), value) {
+                    ("[ancient dungeon]", Parameter::Integer(flag)) => *flag != 0,
+                    ("[dimension dungeon]", Parameter::Integers(group)) => group[0] != 0,
+                    _ => false,
+                })
+    }
+
     /// 普通难度入口只接受具备独立迷宫、无需材料和特殊玩法的 DGN。任务迷宫由各自的任务条件控制。
     pub fn normal_entry(&self) -> bool {
         self.required_item.is_none()
@@ -409,6 +435,8 @@ impl Parameter {
             | "[boss exp const]"
             | "[battle spawn time]"
             | "[ancient dungeon]"
+            | "[event dungeon]"
+            | "[blood dungeon]"
             | "[powerwar dungeon]"
             | "[necessary party]"
             | "[seal door appear rate]"

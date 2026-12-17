@@ -17,6 +17,36 @@ from test_pvf import decode
 
 OUTPUT = ROOT/'docs/pvf-script/evidence/equipment-effects-exe.json'
 RANGES = {
+    'normal_equipment_pre_contact': (0x4FB1E2, 0x4FB219),
+    'normal_equipment_event4': (0x4BBBF0, 0x4BBC43),
+    'normal_equipment_skill_index': (0x4BBCA0, 0x4BBCE3),
+    'normal_equipment_skill_commit': (0x4E9D05, 0x4E9DD6),
+    'normal_equipment_mode': (0x89BB00, 0x89BD00),
+    'normal_equipment_pvp': (0x441A70, 0x441AB6),
+    'normal_equipment_stat_attach': (0x5B5FC0, 0x5B6005),
+    'normal_equipment_dispel_flag': (0x4712D0, 0x4712D4),
+    'normal_equipment_event1': (0x4C1B25, 0x4C1B5A),
+    'normal_equipment_event6': (0x4C2549, 0x4C257D),
+    'normal_equipment_target_names': (0x8D0BC0, 0x8D0CD8),
+    'normal_equipment_target_selection': (0x46C6EE, 0x46CDF3),
+    'normal_equipment_duration_init': (0x46C42F, 0x46C438),
+    'normal_equipment_duration': (0x46CDF3, 0x46CE17),
+    'normal_equipment_status': (0x46CE17, 0x46D16C),
+    'normal_equipment_dispel': (0x46D16C, 0x46D1B0),
+    'normal_equipment_dispel_check': (0x45FBB0, 0x45FC40),
+    'normal_equipment_appendage_flag': (0x579059, 0x5790A4),
+    'normal_equipment_absolute': (0x46D338, 0x46D4FF),
+    'normal_equipment_restore_hp': (0x5AEEC6, 0x5AEF65),
+    'normal_equipment_restore_mp': (0x5AFBE0, 0x5AFC93),
+    'normal_equipment_reflection': (0x46E489, 0x46E6A6),
+    'normal_equipment_knockback': (0x46E6A6, 0x46E8B1),
+    'normal_equipment_wear': (0x46E8B1, 0x46E979),
+    'normal_equipment_skill_change': (0x46EA38, 0x46EADB),
+    'normal_equipment_skill_list': (0x4E7980, 0x4E7A7D),
+    'normal_equipment_attack_change': (0x46EADB, 0x46EBD7),
+    'normal_equipment_damage_fields': (0x4FE374, 0x4FE45A),
+    'normal_equipment_defense_add': (0x46F2F0,0x46F370),
+    'normal_equipment_category': (0x470BD0,0x470C30),
     'stat_name': (0x8D01B0, 0x8D0680),
     'if': (0x8D35A3, 0x8D412D),
     'then': (0x8D412D, 0x8D5806),
@@ -59,7 +89,7 @@ RANGES = {
     'attack_success': (0x4BEAC0, 0x4BEB1C),
     'hit': (0x4C1B0C, 0x4C1B70),
     'use_skill': (0x4E9D40, 0x4E9D75),
-    'event_use_skill': (0x4EEFA0, 0x4EEFE0),
+    'event_use_skill': (0x4EEF55, 0x4EF0B6),
     'event_attack_success': (0x4BBC00, 0x4BBC40),
     'check_damage': (0x4C2525, 0x4C2580),
     'death': (0x4C41A0, 0x4C41E0),
@@ -98,6 +128,27 @@ RANGES = {
     'behavior_color': (0xAF20B8, 0xAF24B5),
     'parse_color': (0xAF9B56, 0xAF9D00),
     'color_time': (0x5AB910, 0x5ABA90),
+    'condition_element': (0x8D0AD0, 0x8D0BB5),
+    'attack_notification': (0x4DC770, 0x4DC7C7),
+    'duration': (0x46CDF3, 0x46CE17),
+    'elemental_weapon': (0x46E979, 0x46EA38),
+    'CNEnchantWeapon': (0x4773C0, 0x477466),
+    'enchant_initialize': (0x5B7A90, 0x5B7C64),
+    'enchant_random': (0x92B830, 0x92B8A0),
+    'enchant_attach': (0x578F40, 0x5790C9),
+    'enchant_update': (0x5B84F0, 0x5B85A0),
+    'enchant_lifetime': (0x578EA0, 0x578F36),
+    'appendage_active': (0x4712A0, 0x4712B4),
+    'attack_appendages': (0x4C5BD0, 0x4C5C41),
+    'enchant_attack': (0x5B7D80, 0x5B7DC8),
+    'enchant_layers': (0x5B7E00, 0x5B7FCD),
+    'enchant_color': (0x5B78C0, 0x5B7A22),
+    'enchant_phase': (0x4A2510, 0x4A2566),
+    'animation_override': (0xAD7F30, 0xAD8029),
+    'animation_overlay': (0xAD9598, 0xAD960E),
+    'animation_original_frame': (0xAD5C70, 0xAD5D9D),
+    'animation_monochrome': (0xAD5DA0, 0xAD5ED1),
+    'appendage_register': (0x57A020, 0x57A086),
 }
 
 
@@ -119,12 +170,19 @@ def machine():
                  if name == 'call' and op.startswith('0x')}
         ranges[key] = dict(start=hex(start), end_exclusive=hex(end), sha256=digest(code), calls=calls)
     tables = {}
-    for va, indexes in [(0xD29DFC, (0xEC, 0x18C, 0x190, *range(0x19C, 0x1DC, 4))),
+    for va, indexes in [(0xD20514, range(0,20,4)), (0xD29DFC, (0xEC, 0x18C, 0x190, *range(0x19C, 0x1DC, 4))),
                         (0xD4B4A4, range(4, 0x24, 4)), (0xD20144, (0xC, 0x50, 0x64, 0x98)),
                         (0xDF087C, (4, 8, 0x1D0, 0x2CC, 0x2D0, 0x2DC, 0x2E0, 0x2FC, 0x314, 0x400, 0x51C, 0x520)),
+                        (0xD201EC, (4, 8, 0x14, 0x50, 0x64, 0x68)),
+                        (0xFD63D8, (0,)),
                         (0x5B1668, range(0, 50*4, 4))]:
         tables[hex(va)] = {hex(i): hex(struct.unpack_from('<I', raw, offset(va+i))[0]) for i in indexes}
-    return dict(exe_sha256=EXE_HASH, ranges=ranges, tables=tables)
+    locator = struct.unpack_from('<I', raw, offset(0xD201EC - 4))[0]
+    descriptor = struct.unpack_from('<I', raw, offset(locator + 12))[0]
+    name = raw[offset(descriptor + 8):].split(b'\0', 1)[0].decode('ascii')
+    assert name == '.?AVCNEnchantWeapon@@'
+    return dict(exe_sha256=EXE_HASH, ranges=ranges, tables=tables,
+                enchant_rtti=dict(vtable='0xd201ec', descriptor=hex(descriptor), name=name))
 
 
 def inventory(archive):
@@ -157,7 +215,7 @@ def inventory(archive):
                 branch = ''
             elif branch and not key.startswith('[/'):
                 tags[branch][key] += 1
-            if key in effects or key in ('[item aura]', '[aura active]'):
+            if key in effects or key in ('[item aura]', '[aura active]', '[elemental weapon]'):
                 stop = n+1
                 while stop < len(tokens) and tokens[stop]['kind'] != 'tag':
                     stop += 1

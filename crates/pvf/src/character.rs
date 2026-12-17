@@ -95,7 +95,7 @@ impl TextValue {
     }
 
     /// 解析已经由脚本词法器识别的字符串表引用，MOB 与 CHR 共用校验。
-    pub(crate) fn reference(value: &str) -> Result<Self> {
+    pub fn reference(value: &str) -> Result<Self> {
         let reference = value
             .strip_prefix('<')
             .and_then(|v| v.strip_suffix('>'))
@@ -175,7 +175,7 @@ pub struct WeaponHitInfo {
     pub attack_type: TextValue,
     pub blood: TextValue,
     pub integer_parameter: i32,
-    /// 对应武器记录 +20、+28、+30；不在此层猜测三个数值的战斗消费者含义。
+    /// 对应武器记录 +20、+28、+30；后两项分别由 4E4200、4E4260 读取，修正物理、魔法技能耐久消耗率。
     pub float_parameters: [f64; 3],
 }
 

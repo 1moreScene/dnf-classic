@@ -76,7 +76,7 @@ fn landing(a: &Archive, path: &str) -> Result<Value> {
             at: 0,
             object: 0,
             position: [0., 0., 1.],
-            rate: 1.,
+            variation: Default::default(),
             rotation: [0.; 3],
         },
         true,

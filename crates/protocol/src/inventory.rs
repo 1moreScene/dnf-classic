@@ -4,11 +4,71 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod consume;
+mod stackable;
+pub use stackable::{USE_STACKABLE, UseStackable};
 pub use consume::{DELETE_ITEM, Material};
+
+/// 项目扩展，紧接注册和切换频道的保留编号。请求正文只有物品编号。
+pub const CLAIM_ITEM: u16 = u16::MAX - 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ClaimResult {
+    Rejected = 0,
+    Granted = 1,
+    Full = 2,
+}
+
+impl crate::Client {
+    /// 成功时等待本次领取的 NOTI14，库存仍由公共通知入口更新。
+    pub fn claim_item(&mut self, id: u32) -> Result<ClaimResult> {
+        self.send(CLAIM_ITEM, &id.to_le_bytes())?;
+        match self.wait(1, CLAIM_ITEM)?.body.as_slice() {
+            [0] => Ok(ClaimResult::Rejected),
+            [2] => Ok(ClaimResult::Full),
+            [1] => {
+                self.wait_matching(0, UPDATE_ITEM_LIST, |frame| {
+                    if !matches!(frame.body.first(), Some(0 | 1)) {
+                        return Ok(false);
+                    }
+                    Ok(ItemList::parse(&frame.body, false)?
+                        .items
+                        .iter()
+                        .any(|item| item.id == id))
+                })?;
+                Ok(ClaimResult::Granted)
+            }
+            _ => anyhow::bail!("invalid claim response"),
+        }
+    }
+}
 
 pub const ITEM_LIST: u16 = 13;
 pub const UPDATE_ITEM_LIST: u16 = 14;
 pub const PROGRESS: u16 = 37;
+pub const COOLTIME_ITEM_INFO: u16 = 185;
+pub const EFFECT_ITEM_INFO: u16 = 188;
+
+/// 437093 按物品编号恢复剩余秒数。完整读完再向调用方交付，避免半包修改共享组。
+pub fn cooltime_item_info(body: &[u8]) -> Result<Vec<(u32, i32)>> {
+    let mut reader = Reader::new(body);
+    let count = reader.u8()?;
+    let mut rows = Vec::with_capacity(count.into());
+    for _ in 0..count {
+        rows.push((reader.u32()?, reader.u32()? as i32));
+    }
+    reader.finish()?;
+    Ok(rows)
+}
+
+/// A51065、4D121C 将六个按键映射到主背包的实体格，前三格保留给货币。
+pub const QUICK_ITEM_SLOTS: std::ops::Range<u16> = 3..9;
+pub const EQUIPMENT_SLOTS: std::ops::Range<u16> = 9..41;
+
+/// 488A20 的普通装备穿脱允许从装备页或快捷物品格发起，实际类型另查物品实例。
+pub fn equipment_bag_slot(slot: u16) -> bool {
+    QUICK_ITEM_SLOTS.contains(&slot) || EQUIPMENT_SLOTS.contains(&slot)
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {

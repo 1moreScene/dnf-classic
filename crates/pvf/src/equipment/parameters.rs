@@ -1,8 +1,74 @@
 //! 8DC296 → 8D3360 的普通装备声明，复用装扮属性读取并保留尚未执行的作用域。
 use super::*;
 
+/// 8DE282..8DE359 的每条记录。脚本按两个 (HP 百分比，属性百分比) 端点排列。
+#[derive(Clone, Debug, Serialize)]
+pub struct HpChange {
+    pub attribute: String,
+    pub points: [[f32; 2]; 2],
+}
+
+/// 8D7E14..8D800D 的三组逐槽整数与五项独立参数修正。专有尾项按原读取宽度消费。
+#[derive(Clone, Debug, Serialize)]
+pub struct ActiveStatusControl {
+    pub status: usize,
+    pub probability: i32,
+    pub level: i32,
+    pub duration: i32,
+    pub power: Option<i32>,
+}
+
+impl ActiveStatusControl {
+    /// 8D1040 的 18、19 分别为 any、all。9 号槽读取三项，仅第一项写入 +564。
+    pub(super) fn read(r: &mut Reader) -> Result<Self> {
+        let name = r.string()?;
+        let status = match name.as_str() {
+            "any" => 18,
+            "all" => 19,
+            _ => crate::active_status::NAMES[..18]
+                .iter()
+                .position(|s| s.trim_matches(['[', ']']) == name)
+                .context("unknown [active status control info] status")?,
+        };
+        let [probability, level, duration] = r.integers()?;
+        let power = match status {
+            2 | 6 | 7 | 11 => Some(r.integer()?),
+            9 => Some(r.integers::<3>()?[0]),
+            0 | 5 => {
+                r.integers::<2>()?;
+                None
+            }
+            4 | 10 | 17 => {
+                r.integer()?;
+                None
+            }
+            _ => None,
+        };
+        Ok(Self {
+            status,
+            probability,
+            level,
+            duration,
+            power,
+        })
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct EquipmentParameters {
+    /// 8DDCE7 的专用整数向量。各类装备自行解释布局。
+    pub int_data: Vec<i32>,
+    /// 8DB8F3 和 8DD9C0 的有序文件名及声音名。
+    pub custom_animation: Vec<String>,
+    pub custom_wav: Vec<String>,
+    /// 8DB6CE 按脚本次序将前四项的低字节写至 +7EC，第五项完整写至 +7F0。
+    pub spectrum: Option<([u8; 4], i32)>,
+    /// 8DB5A2 只在装备本件保存 ATK 文件名，46A853 用该装备所在目录解析。
+    pub attack_info: Option<String>,
+    pub hp_changes: Vec<HpChange>,
+    /// 8DBAB6 读取穿戴冷却，运行目录释放说明字段后仍需按部位计时。
+    pub cool_time: Option<i32>,
+    pub hardcoding_cooltime: Option<i32>,
     /// 8CAC9A / 8DBAAB：-1 和缺省均无技能要求，零仍是技能编号。
     pub required_skill: Option<i32>,
     pub ability: Ability,
@@ -61,6 +127,10 @@ impl EquipmentParameters {
                     | "[then]"
                     | "[set ability]"
                     | "[piece set ability]"
+                    | "[change status on change hp]"
+                    | "[int data]"
+                    | "[custom animation]"
+                    | "[custom wav]"
                     | "[enchant]"
             ) {
                 ensure!(
@@ -99,6 +169,10 @@ impl Ability {
             || matches!(
                 tag,
                 "[equipment physical attack]"
+                    | "[push aside]"
+                    | "[lift up]"
+                    | "[active status control info]"
+                    | "[y move dash speed]"
                     | "[elemental property]"
                     | "[equipment magical attack]"
                     | "[equipment physical defense]"
@@ -126,7 +200,11 @@ impl Ability {
                 continue;
             }
             ensure!(
-                seen.insert(&field.tag) || field.tag == "[skill data up]",
+                seen.insert(&field.tag)
+                    || matches!(
+                        field.tag.as_str(),
+                        "[skill data up]" | "[active status control info]"
+                    ),
                 "line {}: duplicate {}",
                 field.line,
                 field.tag
@@ -181,6 +259,11 @@ impl Equipment {
         EquipmentParameters::validate_metadata(&fields)?;
         let (mut name, mut image, mut jobs, mut minimum_level) = (None, None, None, None);
         let mut required_skill = None;
+        let mut attack_info = None;
+        let mut hp_changes = Vec::new();
+        let mut hardcoding_cooltime = None;
+        let (mut int_data, mut custom_animation, mut custom_wav) = (vec![], vec![], vec![]);
+        let mut spectrum = None;
         let (mut max_durability, mut part_set_index, mut equipment_type) = (None, None, None);
         let mut seen = BTreeSet::new();
         for field in &fields.0 {
@@ -193,6 +276,13 @@ impl Equipment {
                     | "[usable job]"
                     | "[minimum level]"
                     | "[required skill]"
+                    | "[attack info]"
+                    | "[change status on change hp]"
+                    | "[hardcoding cooltime]"
+                    | "[int data]"
+                    | "[custom animation]"
+                    | "[custom wav]"
+                    | "[spectrum]"
                     | "[durability]"
                     | "[part set index]"
                     | "[grade]"
@@ -216,6 +306,36 @@ impl Equipment {
                     jobs = Some(list(&mut r, |r| job(r, "[all]"))?);
                 }
                 "[minimum level]" => minimum_level = Some(number(&mut r)?),
+                "[attack info]" => {
+                    let name = r.string()?;
+                    ensure!(!name.is_empty(), "empty [attack info]");
+                    attack_info = Some(name);
+                }
+                "[hardcoding cooltime]" => hardcoding_cooltime = Some(r.integer()?),
+                "[int data]" => int_data = list(&mut r, Reader::integer)?,
+                "[custom animation]" => custom_animation = list(&mut r, Reader::string)?,
+                "[custom wav]" => custom_wav = list(&mut r, Reader::string)?,
+                "[spectrum]" => {
+                    let bytes = r.integers::<4>()?.map(|value| value as u8);
+                    spectrum = Some((bytes, r.integer()?));
+                }
+                "[change status on change hp]" => {
+                    hp_changes = list(&mut r, |r| {
+                        let attribute = r.string()?;
+                        ensure!(
+                            matches!(
+                                attribute.as_str(),
+                                "[attack speed]" | "[move speed]" | "[cast speed]"
+                            ),
+                            "unsupported HP change attribute {attribute}"
+                        );
+                        let [a, b, c, d] = r.integers()?.map(|n| n as f32);
+                        Ok(HpChange {
+                            attribute,
+                            points: [[a, b], [c, d]],
+                        })
+                    })?;
+                }
                 "[required skill]" => {
                     let id = r.integer()?;
                     required_skill = (id != -1).then_some(id);
@@ -255,6 +375,14 @@ impl Equipment {
             part_set_index,
             avatar: None,
             parameters: Some(Box::new(EquipmentParameters {
+                int_data,
+                custom_animation,
+                custom_wav,
+                spectrum,
+                attack_info,
+                hp_changes,
+                cool_time: fields.number("[cool time]"),
+                hardcoding_cooltime,
                 required_skill,
                 ability,
                 fields,

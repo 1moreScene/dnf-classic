@@ -13,10 +13,16 @@ pub(crate) struct Combat {
     next_uid: Option<u16>,
     next_drop: u16,
     alive: BTreeMap<u16, MapMonster>,
+    /// DungeonWorldState 按房间保留当前仍未击杀的条件怪物，不能在相邻房间接收其死亡。
+    dormant: BTreeMap<[u8; 2], BTreeMap<u16, MapMonster>>,
     bosses: BTreeMap<u16, bool>,
     boss_clear: Option<Instant>,
     /// 只按本次房间的地图 UID 记录委派。未委派的对象属于当前房主。
     masters: BTreeMap<u16, u16>,
+    /// 50B9CF 的击杀角色可为装备召唤的 APC。仅保留本房间来源，绝不作为 06、42 或 127 的提交资格。
+    summoned_apcs: BTreeMap<u16, u16>,
+    /// 18h 使用成功后本房间允许一次对应的 2Eh，不能凭任意创建包取得击杀归属。
+    item_apcs: BTreeMap<u16, Vec<dnf_pvf::equipment::ItemSummon>>,
     ground: BTreeMap<u16, ([u8; 2], GroundItem)>,
     kills: [u32; 4],
     hunted: BTreeMap<u16, u32>,
@@ -25,15 +31,35 @@ pub(crate) struct Combat {
     clear: Option<(u32, usize)>,
     elapsed: u32,
     dead: std::collections::BTreeSet<u16>,
+    /// 每次挑战按使用者独立保存。换房、换格或其他成员使用同组道具不重置。
+    recovery: BTreeMap<u16, (Instant, dnf_game::character::item_cool_time::StackableCoolTimes)>,
     /// 进入当前房间时的角色身份。最后一击和角色离线可能由不同连接交错抵达。
     pub(crate) room_members: Option<[Option<u16>; 4]>,
-    cards: BTreeMap<u16, u32>,
-    claimed: BTreeMap<u16, (u8, u8)>,
+    cards: BTreeMap<u16, super::rewards::ClearCards>,
+    scrolled: std::collections::BTreeSet<u16>,
+    choosing: BTreeMap<u16,Instant>,
+    return_at:BTreeMap<u16,Instant>,
     marks: u8,
     rules: Option<RewardRules>,
 }
 
 impl Combat {
+    /// 只有本次挑战已经生成通知 31 才是通关。
+    pub(crate) fn cleared(&self) -> bool {
+        self.clear.is_some()
+    }
+
+    /// 结算领取已关闭或者双方均已选择后才允许 EPLP 切换；没有牌的会话不能跳过结算。
+    pub(crate) fn finished_cards(&self, actor: u16) -> bool {
+        self.cleared()
+            && self.cards.contains_key(&actor)
+            && (self.return_at.contains_key(&actor)
+                || self
+                    .choosing
+                    .get(&actor)
+                    .is_some_and(|at| Instant::now() >= *at))
+    }
+
     /// 505D99 只撤销已离开角色的控制权，保留其他席位的委派，包括已死但待 127 的领主。
     pub(crate) fn release_master(&mut self, actor: u16) {
         self.masters.retain(|_, owner| *owner != actor);
@@ -147,19 +173,78 @@ impl Combat {
         Self::promote(entry, &maps.maps[&map].map.dungeon, &mut monsters);
         self.next_uid = Some(uid);
         self.masters.clear();
+        self.summoned_apcs.clear(); self.item_apcs.clear();
         self.boss_clear = None;
         self.alive = monsters
             .iter()
-            .filter(|m| maps.maps[&map].map.dungeon.hostile(m.list_index))
+            .filter(|m| maps.maps[&map].map.dungeon.hostile_row(m.list_index,m.is_apc()))
             .map(|m| (m.monster_unique_id, m.clone()))
             .collect();
         self.bosses = self
             .alive
             .values()
-            .filter(|m| m.monster_type == 3)
+            .filter(|m| m.role() == 3)
             .map(|m| (m.monster_unique_id, false))
             .collect();
         Ok(monsters)
+    }
+
+    /// 建房完成普通怪物展开后追加建筑掉落和待触发怪物，折返时保留原地面 UID。
+    pub(super) fn prepare_room(
+        &mut self,
+        pvf: &dnf_pvf::Archive,
+        entry: &DungeonEntry,
+        maps: &MapCatalog,
+        map_index: u16,
+        members: usize,
+        pos: [u8; 2],
+    ) -> Result<MapCreateInfo> {
+        let mut data = MapCreateInfo {
+            map_index,
+            monsters: self.spawn(entry, maps, map_index, members, pos)?,
+            items: vec![],
+            hell_enabled: 0,
+        };
+        let rows = &maps.maps[&map_index].map.dungeon;
+        if !rows.special_passive_objects.is_empty() {
+            if self.rules.is_none() {
+                self.rules = Some(RewardRules::load(pvf)?)
+            }
+            self.rules.as_mut().unwrap().buildings(
+                pvf,
+                entry,
+                rows,
+                &mut data,
+                self.next_uid.as_mut().context("missing monster UID")?,
+                &mut self.next_drop,
+                &mut rand::rng(),
+            )?;
+            for item in &data.items {
+                self.ground
+                    .insert(item.item_unique_id, (pos, item.ground()));
+            }
+            for m in data.monsters.iter().filter(|m| m.is_box_monster != 0) {
+                self.alive.insert(m.monster_unique_id, m.clone());
+            }
+        }
+        Ok(data)
+    }
+
+    /// 参考服 conditionalMonsters 不把未触发的隐藏怪计入必杀列表。
+    fn has_required_monsters(&self) -> bool {
+        self.alive.values().any(|m| m.is_box_monster == 0)
+    }
+
+    /// 门校验通过后只剩条件怪物。交换两个房间的存活表，已经击杀的 UID 不再恢复。
+    fn switch_cleared_room(&mut self, from:[u8;2], to:[u8;2]) {
+        debug_assert!(!self.has_required_monsters());
+        let restored = self.dormant.remove(&to).unwrap_or_default();
+        let left = std::mem::replace(&mut self.alive, restored);
+        if !left.is_empty() {
+            self.dormant.insert(from, left);
+        }
+        self.masters.clear();
+        self.summoned_apcs.clear(); self.item_apcs.clear();
     }
 
     /// 在已锁定迷宫上验证相邻门、角色位置及领主入场条件。折返只发公共头。
@@ -172,7 +257,7 @@ impl Combat {
         party: usize,
         frames: &mut Vec<Frame>,
     ) -> Result<Option<Vec<u8>>> {
-        if !self.alive.is_empty() {
+        if self.has_required_monsters() {
             return Ok(Some(vec![0, 0x14]));
         }
         if self.clear.is_some() || !self.bosses.is_empty() {
@@ -206,6 +291,7 @@ impl Combat {
             }
         }
         let mut rng = rand::rng();
+        self.switch_cleared_room(room.start.position, pos);
         let info = if entry.visited(pos) {
             MapInfo::Reuse
         } else {
@@ -215,12 +301,7 @@ impl Combat {
                 .find(|r| r.position == pos)
                 .and_then(|r| r.maps.choose(&mut rng))
                 .context("missing MAP candidate")?;
-            MapInfo::Create(MapCreateInfo {
-                map_index,
-                monsters: self.spawn(entry, maps, map_index, party, pos)?,
-                items: vec![],
-                hell_enabled: 0,
-            })
+            MapInfo::Create(self.prepare_room(pvf,entry,maps,map_index,party,pos)?)
         };
         let frame = Notification::StartMap(StartMap {
             position: pos,
@@ -245,7 +326,7 @@ impl Combat {
     /// 领主检查与死亡通知允许两种到达顺序，只有所有检查和本房全部击杀满足才发送一次 31。
     fn finish(&mut self, entry: &DungeonEntry, frames: &mut Vec<Frame>, members: usize) {
         if self.clear.is_none()
-            && self.alive.is_empty()
+            && !self.has_required_monsters()
             && !self.bosses.is_empty()
             && self.bosses.values().all(|v| *v)
             && entry.layout().map(|l| l.info.boss_position)
@@ -325,6 +406,144 @@ enum PlayEvent<'a> {
 }
 
 impl Session {
+    /// 48915B 的副本主背包使用。服务器按真实槽选模板，成功提交后才登记冷却并发布余量。
+    pub(crate) fn use_stackable(
+        &mut self,
+        store: &mut Store,
+        body: &[u8],
+        updates: &mut Vec<Frame>,
+    ) -> Result<Vec<u8>> {
+        use dnf_protocol::inventory::{Material, UseStackable, UPDATE_ITEM_LIST};
+        let denied = vec![0, 19, 0];
+        let actor = self.actor_id;
+        let (Some(row), Some(data), Ok(req)) = (
+            &self.selected, &mut self.loading_data, UseStackable::parse(body)
+        ) else { return Ok(denied) };
+        let Some((entry, combat)) = (if let Some(party) = store.parties.find(actor) {
+            store.parties.battle(party)
+        } else {
+            self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
+        }) else { return Ok(denied) };
+        if entry.phase() != EntryPhase::Ready || combat.dead.contains(&actor)
+            || combat.return_at.contains_key(&actor) || !store.leases.contains(&row.id)
+            || self.loading_mask != Some(data.inventory_value()? ^ req.check)
+        {
+            return Ok(denied);
+        }
+        let Some(item) = data.inventory.item(0, req.slot) else { return Ok(denied) };
+        let id = item.id;
+        let Some(stk) = store.equipment.1.stackables.get(&id) else { return Ok(denied) };
+        let unix = crate::avatar::now()?;
+        if item.additional == 0
+            || !stk.usable_in_dungeon(id, row.character.level.into(), unix)
+            || !dnf_game::inventory::destination(&store.equipment, &store.archive, id)?.accepts(0, req.slot)
+        {
+            return Ok(denied);
+        }
+        let (origin, times) = combat.recovery.entry(actor)
+            .or_insert_with(|| (Instant::now(), Default::default()));
+        let now = origin.elapsed().as_millis() as i32;
+        if times.cooling(id, stk.cool_time, now) {
+            return Ok(denied);
+        }
+        let Some(costs) = dnf_game::inventory::use_costs(&data.inventory, req.slot, stk) else {return Ok(denied)};
+        // 实例期限可能来自获得时刻，不能只检查模板的绝对截止日期。
+        use rusqlite::OptionalExtension;
+        let Some((acquired, expires)) = store.database.query_row(
+            "SELECT acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",
+            rusqlite::params![row.id,req.slot,id,item.additional],
+            |r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()? else {return Ok(denied)};
+        let end=crate::avatar::stack_expiry(stk.consumable.as_ref().and_then(|c|c.period_days),acquired,expires)?;
+        if end>0 && end<=unix {
+            return Ok(denied);
+        }
+        let update = Frame {
+            kind: 0,
+            opcode: UPDATE_ITEM_LIST,
+            body: Material::remaining(&costs, &data.inventory)?.body(false)?,
+        };
+        let mut inventory = data.inventory.clone();
+        if !costs.is_empty() { inventory.apply(&update.body, false)?; }
+        let tx = store.database.transaction()?;
+        if !crate::timed_items::activate(&tx,row.id,id,stk,unix)?
+            || !super::consume_stacks(&tx, row.id, data, &costs)? {
+            return Ok(denied);
+        }
+        tx.commit()?;
+        data.inventory = inventory;
+        times.start(id, stk.cool_time, now, true, false);
+        if let Some(summon) = stk.consumable.as_ref().and_then(|v|v.summon).filter(|v|v.apc) {
+            combat.item_apcs.entry(actor).or_default().push(summon);
+        }
+        store.parties.slots_changed(actor, data);
+        if !costs.is_empty() { updates.push(update); }
+        Ok(req.success())
+    }
+
+    /// 94524C..945324 建立的角色可经 501600 写入 +22D8。以本席装备和原 2E 核对来源。
+    pub(crate) fn register_equipment_apc(
+        &mut self,
+        store: &mut Store,
+        packet: &dnf_protocol::nudp::PeerMessage,
+    ) -> Result<bool> {
+        use dnf_game::character::{equipment_effects::{EffectSource, timed_effects}, equipment_sets};
+        use dnf_protocol::peer::{APC_NETWORK, CREATE_APC, SummonActorPacket, SummonOptions};
+        use dnf_pvf::equipment::EquipmentEffect;
+        let actor = self.actor_id;
+        if (packet.kind, packet.opcode) != (2, CREATE_APC) {
+            return Ok(false);
+        }
+        let Ok(apc) = SummonActorPacket::decode(packet.opcode, &packet.body) else {
+            return Ok(false);
+        };
+        if apc.source != [APC_NETWORK, actor] || apc.team != 0
+            || apc.options != SummonOptions::equipment(apc.options.duration)
+        {
+            return Ok(false);
+        }
+        let (row, data) = store.parties.participant(actor)?;
+        let level = i32::from(row.character.level);
+        let Some(details) = data.local_details() else { return Ok(false) };
+        let worn = &details.equipment;
+        let sets = equipment_sets::collect(&store.equipment, worn)?;
+        let sources = EffectSource::collect(&store.equipment, worn, &sets)?;
+        let declared = sources.iter().flat_map(|s| &s.conditions).any(|condition| {
+            timed_effects(&condition.effects).any(|(effect, duration)| {
+                let EquipmentEffect::SummonApc(index, lv, _) = effect else { return false };
+                *index == u32::from(apc.index)
+                    && i32::from(apc.level) == if *lv == -1 { level } else { *lv }
+                    && duration == apc.options.duration
+            })
+        });
+        let party = store.parties.find(actor);
+        let Some((entry, state)) = (if let Some(p) = party {
+            store.parties.battle(p)
+        } else {
+            self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
+        }) else { return Ok(false) };
+        let Some(room) = entry.room() else { return Ok(false) };
+        let uid = apc.identity[1];
+        let seats = state.room_members.unwrap_or([Some(actor), None, None, None]);
+        if entry.phase() != EntryPhase::Ready || state.clear.is_some()
+            || !seats.contains(&Some(actor)) || seats.contains(&Some(uid))
+            || state.summoned_apcs.contains_key(&uid)
+            || matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
+                if data.monsters.iter().any(|m| m.is_apc() && m.monster_unique_id == uid))
+        {
+            return Ok(false);
+        }
+        if let Some(permits) = state.item_apcs.get_mut(&actor)
+            && let Some(i) = permits.iter().position(|s| {
+                let [low,high] = s.levels(level);
+                s.index==u32::from(apc.index) && (low..=high).contains(&i32::from(apc.level))
+                    && s.duration==apc.options.duration
+            }) {
+            permits.remove(i);
+        } else if !declared {return Ok(false)}
+        state.summoned_apcs.insert(uid, actor);
+        Ok(true)
+    }
+
     /// 项目 TLS 扩展只接受房主本人同步的原 06。与击杀、过图、断开共用同一把房间锁。
     pub(crate) fn register_master(
         &self,
@@ -360,7 +579,7 @@ impl Session {
         {
             return Ok(false);
         }
-        if domain != 0x211 {
+        if domain != 0x211 && domain != 0x111 {
             // 7A7E60 的席位域只允许对等控制，绝不写入地图 UID 的 42/127 授权表。
             return Ok(uid != u16::MAX
                 && seats
@@ -368,7 +587,7 @@ impl Session {
                     .enumerate()
                     .any(|(i, a)| a.is_some() && domain == passive_network(i as u8)));
         }
-        if !state.alive.contains_key(&uid) || state.bosses.get(&uid) == Some(&true) {
+        if !state.alive.get(&uid).is_some_and(|m|m.is_apc()==(domain==0x111)) || state.bosses.get(&uid) == Some(&true) {
             return Ok(false);
         }
         state.masters.insert(uid, actor);
@@ -383,6 +602,71 @@ impl Session {
         out: &mut Vec<Frame>,
     ) -> Result<Option<Vec<u8>>> {
         self.play_event(store, PlayEvent::Command(frame), out)
+    }
+
+    /// ServerSession.MainLoop 在无输入时也处理免费牌超时，随后由队长发起六十秒自动回城。
+    pub(crate) fn tick_settlement(
+        &mut self,
+        shared: &crate::Shared,
+        deadline: Instant,
+    ) -> Result<()> {
+        let mut store = shared
+            .store
+            .lock()
+            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let actor = self.actor_id;
+        let party = store.parties.find(actor);
+        let state = if let Some(p) = party {
+            let Some((_, combat)) = store.parties.battle(p) else {
+                return Ok(());
+            };
+            combat
+        } else if let Some(run) = self.dungeon.as_mut() {
+            &mut run.combat
+        } else {
+            return Ok(());
+        };
+        if let Some(&at) = state.return_at.get(&actor) {
+            if at == deadline {
+                self.eplp_command(&mut store, 1, 2)?;
+            }
+            return Ok(());
+        }
+        if state.choosing.get(&actor) != Some(&deadline) {
+            return Ok(());
+        }
+        let next = deadline + std::time::Duration::from_secs(60);
+        state.return_at.insert(actor, next);
+        let seat = party.and_then(|p| p.seat(actor)).unwrap_or(0);
+        let auto = (0..4).map(|i| (seat + i) % 4).find(|&card| {
+            !state
+                .cards
+                .values()
+                .any(|p| p.selected[0].is_some_and(|(_, c)| c == card))
+        });
+        let outbox = self.outbox.clone().context("missing settlement outbox")?;
+        outbox.schedule_settlement(next);
+        if state.cards[&actor].selected[0].is_none()
+            && let Some(card) = auto
+        {
+            let mut frames = Vec::new();
+            let request = Frame {
+                kind: 1,
+                opcode: SELECT_CARD,
+                body: vec![0, card],
+            };
+            if let Some(body) = self.play(&mut store, &request, &mut frames)? {
+                outbox.queue(&Frame {
+                    kind: 1,
+                    opcode: SELECT_CARD,
+                    body,
+                });
+            }
+            for frame in frames {
+                outbox.queue(&frame);
+            }
+        }
+        Ok(())
     }
 
     /// CombatHandler.tickBossClear 在当前房间确认全部领主后等一秒，补发尚未正常上报的死亡。
@@ -413,7 +697,7 @@ impl Session {
             return Ok(());
         }
         state.boss_clear = None;
-        let targets: Vec<_> = state.alive.keys().copied().collect();
+        let targets: Vec<_> = state.alive.values().filter(|m|m.is_box_monster==0).map(|m|m.monster_unique_id).collect();
         let mut out = vec![];
         for uid in targets {
             self.play_event(&mut store, PlayEvent::BossClear(uid), &mut out)?;
@@ -455,6 +739,7 @@ impl Session {
         let members = seats.iter().flatten().count();
         let host = party.map_or(actor, |p| p.host());
         let is_host = host == actor;
+        let mut rates = [0_f32;4];
         let mut levels = [None; 4];
         let mut recipients = [None; 4];
         let mut avatar = false;
@@ -462,6 +747,9 @@ impl Session {
             let Some(id) = id else { continue };
             let (member, _) = store.parties.participant(*id)?;
             levels[seat] = Some(member.character.level);
+            if opcode == SET_PLAY_RESULT && is_host {
+                rates[seat] = crate::timed_items::bonus(&store.database,&store.equipment,member.id,crate::avatar::now()?)?;
+            }
             recipients[seat] = Some((*id, member.id));
             // SettlementHandler.HasAvatar 查询仍在队内的角色，使用穿戴读取器排除到期装扮。
             if opcode == SET_PLAY_RESULT && is_host && !avatar {
@@ -503,8 +791,12 @@ impl Session {
                 if state.dead.contains(&actor) {
                     return Ok(Some(vec![0, 0x13]));
                 }
+                let charge = !entry.visited(cmd.position) && entry.script().uses_fatigue();
                 reply = state.travel(entry, pvf, maps, cmd, members, &mut frames)?;
                 if reply.is_none() {
+                    if charge {
+                        crate::stamina::charge(&store.database, &recipients, false)?;
+                    }
                     if let Some(p) = party {
                         store.parties.wait_room(p)?;
                     } else if let Some(i) = self.dungeon.as_mut() {
@@ -530,9 +822,23 @@ impl Session {
                 } else {
                     let cmd = DieMonster::parse(body)?;
                     let room_members = state.room_members.unwrap_or(seats);
+                    // 同一通知 29 内登记的友方 APC 可以成为击杀来源，频道命令仍由目标控制者提交。
+                    let friendly=matches!(&room.start.info,MapInfo::Create(data)|MapInfo::Recreate(data)
+                        if data.monsters.iter().any(|m|m.is_apc()&&m.monster_unique_id==cmd.killer&&
+                            maps.maps[&room.map_index].map.dungeon.ai_characters.get(usize::from(m.list_index)).is_some_and(|a|a.team=="[character]")));
+                    // 50165C 没有角色归属时保留 FFFF。只接受本房间另一只地图怪物的正伤害记录。
+                    let monster_damage = cmd.killer == u16::MAX && !cmd.contributions.is_empty()
+                        && cmd.contributions.len() <= 0xfe
+                        && cmd.contributions.iter().any(|&(net, id, damage, count)| {
+                            net == 0x211 && id != cmd.uid && (damage as i32) > 0 && count > 0
+                                && matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
+                                    if data.monsters.iter().any(|m| !m.is_apc() && m.monster_unique_id == id))
+                        });
                     if !state.controls(cmd.uid, actor, host)
                         || !room_members.contains(&Some(actor))
-                        || !(room_members.contains(&Some(cmd.killer))
+                        || !(friendly || room_members.contains(&Some(cmd.killer))
+                            || state.summoned_apcs.contains_key(&cmd.killer)
+                            || monster_damage
                             || cmd.killer == u16::MAX
                                 && state.boss_clear.is_some()
                                 && !state.bosses.contains_key(&cmd.uid))
@@ -544,20 +850,17 @@ impl Session {
                 let Some(monster) = state.alive.get(&uid) else {
                     return Ok(None);
                 };
-                let placement = maps.maps[&room.map_index]
+                let placement = if monster.is_box_monster!=0 {[1,1]}else{maps.maps[&room.map_index]
                     .map
                     .dungeon
-                    .placement(monster.list_index)
-                    .context("missing drop placement")?;
-                let kind = usize::from(monster.monster_type);
+                    .drop_counts(monster.list_index,monster.is_apc())
+                    .context("missing drop placement")?};
+                let kind = usize::from(monster.role());
                 let rules = state.rules.as_mut().unwrap();
                 let drops = rules.drops(
                     pvf,
                     monster,
-                    entry
-                        .script()
-                        .basis_level
-                        .context("missing dungeon level")?,
+                    entry,
                     placement,
                     members,
                     &mut state.next_drop,
@@ -687,8 +990,12 @@ impl Session {
                     let mut prize =
                         rules.settle(entry, level, count, score, elapsed, state.kills)?;
                     prize.apply_bonuses(level, percent, avatar, members);
-                    cards.insert(id, prize.gold);
-                    free[seat].push((0, prize.gold));
+                    if level < dnf_game::character::experience::CHARACTER_LEVEL_LIMIT {
+                        prize.reward.item = (f64::from(prize.reward.base)*f64::from(rates[seat])) as u32;
+                    }
+                    let rolled=rules.clear_cards(pvf,entry,&prize,&mut rand::rng())?;
+                    free[seat].clone_from(&rolled.rows[0]);
+                    cards.insert(id,rolled);
                     settlements.push((id, prize));
                 }
                 for (id, mut prize) in settlements {
@@ -703,43 +1010,99 @@ impl Session {
                     });
                 }
             }
+            SCORE_SCROLL_STATE if state.cards.contains_key(&actor) => {
+                reader.padding()?;
+                state.scrolled.insert(actor);
+                reply = Some(vec![1]);
+            }
+            CARD_SELECT_RIGHT_STATE if state.scrolled.contains(&actor) => {
+                reader.padding()?;
+                let deadline = state
+                    .choosing
+                    .values()
+                    .copied()
+                    .min()
+                    .unwrap_or_else(|| Instant::now() + std::time::Duration::from_secs(4));
+                if state.choosing.insert(actor, deadline).is_none() {
+                    self.outbox
+                        .as_ref()
+                        .context("missing settlement outbox")?
+                        .schedule_settlement(deadline);
+                }
+                let mut rights = vec![1];
+                for seat in recipients {
+                    let right = if let Some((_, id)) = seat {
+                        store.database.query_row("SELECT used_fatigue < max_fatigue FROM characters WHERE character_id=?1",[id],|r|r.get::<_,u16>(0))?
+                    } else {
+                        u16::MAX
+                    };
+                    rights.extend(right.to_le_bytes());
+                }
+                reply = Some(rights);
+            }
             SELECT_CARD => {
-                let kind = reader.u8()?;
+                let kind = usize::from(reader.u8()?);
                 let card = reader.u8()?;
                 reader.padding()?;
-                let Some(&gold) = state.cards.get(&actor) else {
+                let Some(prize) = state.cards.get(&actor) else {
                     return Ok(None);
                 };
-                if kind != 0 || card >= 4 {
+                let Some(&deadline) = state.choosing.get(&actor) else {
+                    return Ok(None);
+                };
+                if kind > 1 || card >= 4 {
                     return Ok(None);
                 }
-                if !state.claimed.contains_key(&actor)
-                    && !state.claimed.values().any(|&(_, c)| c == card)
-                {
-                    let tx = store.database.unchecked_transaction()?;
-                    if let Some((_, update)) =
-                        grant_item(&tx, row.id, state.rules.as_ref().unwrap(), 0, gold)?
-                    {
-                        tx.commit()?;
-                        updates.push(update);
-                        state.claimed.insert(
-                            actor,
-                            (party.and_then(|p| p.seat(actor)).unwrap_or(0), card),
-                        );
-                        changed_card = true;
-                    }
-                }
-                let mut body = vec![1];
-                for index in 0..4 {
-                    let seat = state
-                        .claimed
+                if (kind == 0 || Instant::now() < deadline)
+                    && prize.selected[kind].is_none()
+                    && !state
+                        .cards
                         .values()
-                        .find(|&&(_, c)| c == index)
-                        .map_or(255, |&(s, _)| s);
-                    body.extend([seat, 255, 0]);
+                        .any(|p| p.selected[kind].is_some_and(|(_, c)| c == card))
+                    && let Some(frames) =
+                        prize.claim(&store.database, row.id, state.rules.as_ref().unwrap(), kind)?
+                {
+                    updates.extend(frames);
+                    state.cards.get_mut(&actor).unwrap().selected[kind] =
+                        Some((party.and_then(|p| p.seat(actor)).unwrap_or(0), card));
+                    if state.cards[&actor].selected.iter().all(Option::is_some) {
+                        let next =
+                            Instant::now().min(deadline) + std::time::Duration::from_secs(60);
+                        state.return_at.insert(actor, next);
+                        self.outbox
+                            .as_ref()
+                            .context("missing settlement outbox")?
+                            .schedule_settlement(next);
+                    }
+                    changed_card = true;
+                }
+                // BuildCardSelection 按牌号写两排归属，只在付费牌入账后附加该席奖励。
+                let mut body = vec![1];
+                for i in 0..4 {
+                    let mut paid = None;
+                    for k in 0..2 {
+                        let owner = state.cards.values().find_map(|p| {
+                            let (seat, c) = p.selected[k]?;
+                            if c != i {
+                                return None;
+                            }
+                            if k == 1 {
+                                paid = Some(&p.rows[1]);
+                            }
+                            Some(seat)
+                        });
+                        body.push(owner.unwrap_or(255));
+                    }
+                    let items = paid.map_or(&[][..], Vec::as_slice);
+                    body.push(items.len().try_into()?);
+                    for &(id, value) in items {
+                        body.extend(id.to_le_bytes());
+                        body.extend(value.to_le_bytes());
+                    }
                 }
                 reply = Some(body);
             }
+            SCORE_SCROLL_STATE | CARD_SELECT_RIGHT_STATE => return Ok(None),
             _ => unreachable!(),
         }
         let mut paid = store.commit_grants(grants)?;
@@ -767,8 +1130,8 @@ impl Session {
                     state.ground.insert(item.uid, (pos, item));
                 }
                 state.marks = marks;
-                state.kills[usize::from(monster.monster_type)] += 1;
-                *state.hunted.entry(monster.monster_index).or_default() += 1;
+                state.kills[usize::from(monster.role())] += 1;
+                if !monster.is_apc(){*state.hunted.entry(monster.monster_index).or_default() += 1;}
                 state.finish(entry, &mut frames, members);
             }
             state.cards.append(&mut cards);

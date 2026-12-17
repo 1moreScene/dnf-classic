@@ -11,7 +11,7 @@ use anyhow::Result;
 use dnf_protocol::avatar::{Cell, Command};
 use dnf_pvf::ui::{
     Control, Parameters,
-    parameters::{Button, Scroll, SpriteRef},
+    parameters::Button,
 };
 
 // 969D56 和 969D67 按 EQU 部位读取两张坐标表。
@@ -238,36 +238,11 @@ impl GameUi {
         if pet {
             scene.item_route(frame.first, space, None, assets.equipped_catalog()?);
         }
-        let scroll = scene.add_control(
-            Control::new(
-                format!("inventory:{group}-scroll"),
-                [x + 231, y + scroll_y],
-                Parameters::VScroll(Scroll {
-                    up: Button {
-                        path: layout::COMMON.into(),
-                        frames: [16, 17, 18, 19],
-                    },
-                    down: Button {
-                        path: layout::COMMON.into(),
-                        frames: [22, 23, 24, 25],
-                    },
-                    track: SpriteRef {
-                        path: layout::COMMON.into(),
-                        frame: 28,
-                    },
-                    thumb_frame: 20,
-                    range_max: rows - 4,
-                }),
-            )?,
-            assets,
-        )?;
         // 96A6CC 的 114 只到下箭头的顶边。BC57A0 给轨道留 101 像素，
         // 公共 VScroll 的总高还包含下箭头，绘制、拖动和命中使用同一边界。
         let height = 114 + assets.sprite(layout::COMMON, 22)?.canvas[1];
-        scene.set_size(scroll, [9, height])?;
-        scene.set_value(scroll, row.try_into()?)?;
-        scene.set_scroll_thumb_hover(scroll, 21, assets)?;
-        scene.register_scroll_region(scroll, [-231, 0, 240, height])?;
+        layout::vertical_scroll(scene, assets, &format!("inventory:{group}-scroll"),
+            [x, y + scroll_y, 240, height], rows - 4, row)?;
         frame.finish(scene, w.handle.generation, self.manager.focused(w.handle))
     }
 

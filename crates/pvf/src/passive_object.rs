@@ -24,6 +24,12 @@ impl Declaration {
         }
         Ok(result)
     }
+    /// 899610 读速度和角度时保留小数，装入运动控制器时再按用途截断。
+    fn float(&self, index: usize) -> Result<f32> {
+        crate::script::float_value(self.values.get(index).with_context(|| {
+            format!("{} line {} parameter {index} missing", self.tag, self.line)
+        })?)
+    }
     /// 相对路径中的斜线只在解析引用时规范化。
     pub fn first(&self) -> Result<&str> {
         Ok(self.values.first().context("missing declaration value")?)
@@ -31,8 +37,17 @@ impl Declaration {
 }
 /// 词法层已区分反引号与标签，因此反引号内的 [on attack] 等仍是参数。
 pub fn declarations(raw: &[u8]) -> Result<Vec<Declaration>> {
+    declarations_with(raw, |_, _| {})
+}
+
+/// 在通用分组之前让专用脚本按原始类型辨认结构标记与字符串参数。
+pub(crate) fn declarations_with(
+    raw: &[u8],
+    mut classify: impl FnMut(Option<&mut Declaration>, &mut crate::script::Token),
+) -> Result<Vec<Declaration>> {
     let mut out: Vec<Declaration> = Vec::new();
-    for token in text_and_tokens(raw)?.2.tokens {
+    for mut token in text_and_tokens(raw)?.2.tokens {
+        classify(out.last_mut(), &mut token);
         if token.kind == TokenKind::Tag {
             out.push(Declaration {
                 tag: token.value,
@@ -82,18 +97,19 @@ pub fn relative(owner: &str, name: &str) -> Result<String> {
 }
 #[derive(Clone, Default, Debug, Serialize)]
 pub struct Homing {
+    pub sync_target_move: bool,
     pub enabled: bool,
     pub follow: String,
     pub index: Option<i32>,
-    pub velocity: [i32; 2],
+    pub velocity: [f32; 2],
     pub check_gap: Option<i32>,
     pub time: Option<i32>,
     pub keep_distance: Option<i32>,
     pub sync_rotation: bool,
-    pub z_axis: bool,
-    pub max_rotation: Option<i32>,
-    pub initial_rotation: Option<i32>,
-    pub diff_rotation: Option<i32>,
+    pub z_axis: i32,
+    pub max_rotation: Option<f32>,
+    pub initial_rotation: Option<f32>,
+    pub diff_rotation: Option<f32>,
 }
 #[derive(Clone, Default, Debug, Serialize)]
 pub struct Destroy {
@@ -149,12 +165,10 @@ pub struct PassiveObjectDocument {
     pub school: bool,
     /// 90DD53 未声明为 FF，90183C 仅在出现标签时写入 0 或 1。
     pub transparent: Option<bool>,
-    pub observer_alpha: Option<i32>,
+    pub observer_alpha: Option<i16>,
     pub can_beat_index: Option<i32>,
-    pub follow_parent: Option<[i32; 3]>,
     pub die_with_parent: bool,
     pub following_immortal: bool,
-    pub sync_target_move: bool,
     pub homing: Option<Homing>,
     pub destroy: Destroy,
     pub destroy_particle: Option<String>,
@@ -166,6 +180,8 @@ pub struct PassiveObjectDocument {
 }
 #[derive(Clone, Default, Debug, Serialize)]
 pub struct Particle {
+    /// 90140F 写到当前粒子记录，4ABEF5..4ABF19 对三个轴直接相加。
+    pub follow_parent: Option<[i32; 3]>,
     pub path: String,
     pub delay: i32,
     pub sound: Option<String>,
@@ -188,6 +204,7 @@ impl Destroy {
             match key.as_str() {
                 "[destroy condition]" => {
                     self.condition = v.clone();
+                    self.time_limit = None;
                     at += 1;
                     if v == "[time limite]" {
                         self.time_limit = Some(d.integer(at)?);
@@ -223,7 +240,76 @@ impl Destroy {
         Ok(())
     }
 }
+impl Homing {
+    /// 90151C 的追踪字段只在本区段内生效，不修改外层 OBJ。
+    fn apply(&mut self, d: &Declaration, key: &str) -> Result<()> {
+        let one = || d.integer(0);
+        let string = || d.first().map(str::to_owned);
+        match key {
+            "[homing use]" => self.enabled = one()? != 0,
+            "[homing follow]" => {
+                self.follow = string()?;
+                self.index = match self.follow.as_str() {
+                    "[CHARACTER]" | "[MONSTER]" => Some(d.integer(1)?),
+                    "[ME]" | "[ENEMY]" => None,
+                    _ => bail!("unknown homing target {}", self.follow),
+                };
+            }
+            "[homing velocity]" => self.velocity = [d.float(0)?, d.float(1)?],
+            "[homing check gap]" => self.check_gap = Some(one()?),
+            "[homing time]" => self.time = Some(one()?),
+            "[sync target move]" => self.sync_target_move = true,
+            "[homing z axis]" => self.z_axis = one()?,
+            "[homing keep distance]" => self.keep_distance = Some(one()?),
+            "[max rotation]" => self.max_rotation = Some(d.float(0)?),
+            "[init rotation]" => self.initial_rotation = Some(d.float(0)?),
+            "[diff rotation]" => self.diff_rotation = Some(d.float(0)?),
+            "[sync animation rotation]" => self.sync_rotation = one()? != 0,
+            _ => bail!("unknown homing field"),
+        }
+        Ok(())
+    }
+}
+impl Particle {
+    /// 901336..901435 的四项只写入当前记录，关闭后不能再修改上一条。
+    fn apply(&mut self, d: &Declaration, key: &str) -> Result<()> {
+        match key {
+            "[file]" => self.path = d.first()?.to_owned(),
+            "[create delay]" => self.delay = d.integer(0)?,
+            "[create sound]" => self.sound = Some(d.first()?.to_owned()),
+            "[follow parent]" => self.follow_parent = Some(d.numbers()?),
+            _ => bail!("unknown particle field"),
+        }
+        Ok(())
+    }
+}
+/// 900C43 的声明值。90DC89 的 −1 表示不覆盖实例初值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum QuestType {
+    None = 0,
+    MustBeDestroyed = 1,
+    ChaosObject = 2,
+}
+
 impl PassiveObjectDocument {
+    /// 4ACD9D 先安装声明，再由 4AD871 的陷阱标志覆盖对象 +518。
+    pub fn quest_type(&self) -> Option<QuestType> {
+        if self.trap {
+            return Some(QuestType::MustBeDestroyed);
+        }
+        match self.quest.as_deref()? {
+            "[none]" => Some(QuestType::None),
+            "[must be destroyed]" => Some(QuestType::MustBeDestroyed),
+            "[chaos object]" => Some(QuestType::ChaosObject),
+            _ => None,
+        }
+    }
+    /// 51FF59 登记房间状态和 51C3B0 检查清场使用同一条件。
+    pub fn must_be_destroyed(&self) -> bool {
+        self.quest_type() == Some(QuestType::MustBeDestroyed)
+    }
+
     /// 保存诊断与原声明；运行时装载单独要求没有语义错误。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         Self::read(raw, false)
@@ -236,11 +322,56 @@ impl PassiveObjectDocument {
     fn read(raw: &[u8], playback: bool) -> Result<Self> {
         let mut doc = Self::default();
         let fields = declarations(raw)?;
+        let mut particles = false;
+        let mut particle = None;
+        let mut homing = false;
         for d in &fields {
-            if let Err(error) = doc.apply(d, playback) {
+            let key = d.tag.to_ascii_lowercase();
+            let result = match key.as_str() {
+                "[add particles]" if !particles && !homing => {
+                    particles = true;
+                    Ok(())
+                }
+                "[particle]" if particles && particle.is_none() => {
+                    particle = Some(Particle::default());
+                    Ok(())
+                }
+                "[/particle]" if particle.is_some() => {
+                    let item = particle.take().unwrap();
+                    if item.path.is_empty() {
+                        doc.diagnostics
+                            .push(format!("{} missing particle file", d.line));
+                    }
+                    doc.particles.push(item);
+                    Ok(())
+                }
+                "[/add particles]" if particles && particle.is_none() => {
+                    particles = false;
+                    Ok(())
+                }
+                _ if particles => particle
+                    .as_mut()
+                    .context("outside particle")
+                    .and_then(|p| p.apply(d, &key)),
+                "[homing]" if !homing => {
+                    homing = true;
+                    doc.homing.get_or_insert_with(Homing::default);
+                    Ok(())
+                }
+                "[/homing]" if homing => {
+                    homing = false;
+                    Ok(())
+                }
+                _ if homing => doc.homing.as_mut().unwrap().apply(d, &key),
+                _ => doc.apply(d, playback, &key),
+            };
+            if let Err(error) = result {
                 doc.diagnostics
                     .push(format!("{} {} {error}", d.line, d.tag));
             }
+        }
+        if particles || homing {
+            doc.diagnostics.push("unterminated OBJ section".into());
         }
         doc.declarations = fields;
         Ok(doc)
@@ -266,11 +397,10 @@ impl PassiveObjectDocument {
         Ok((path, doc))
     }
     /// 0x900679..901847 主标签与分段子项；不同版本额外声明同样保留，证据范围见文档。
-    fn apply(&mut self, d: &Declaration, playback: bool) -> Result<()> {
+    fn apply(&mut self, d: &Declaration, playback: bool, key: &str) -> Result<()> {
         let one = || d.integer(0);
         let string = || d.first().map(str::to_owned);
-        let homing = &mut self.homing;
-        match d.tag.to_ascii_lowercase().as_str() {
+        match key {
             "[name]" => self.name = Some(string()?),
             "[width]" => self.width = Some(d.numbers()?),
             "[floating height]" => self.floating_height = Some(one()?),
@@ -285,10 +415,10 @@ impl PassiveObjectDocument {
             "[basic action]" => self.basic_action = Some(string()?),
             "[last action]" => self.last_action = Some(string()?),
             "[etc action]" => self.actions.extend(d.values.clone()),
-            "[under gravity]" => self.under_gravity = one()? != 0,
+            "[under gravity]" => self.under_gravity |= one()? == 1,
             "[vanish on move collision]" => self.vanish_on_collision = Some(one()? == 1),
-            "[trap]" => self.trap = one()? != 0,
-            "[allow friend hit]" => self.allow_friend_hit = one()? != 0,
+            "[trap]" => self.trap |= one()? == 1,
+            "[allow friend hit]" => self.allow_friend_hit |= one()? == 1,
             "[team]" => self.team = Some(one()?),
             "[destroy particle]" => self.destroy_particle = d.values.first().cloned(),
             "[attack info]" => self.attack = d.values.first().cloned(),
@@ -301,15 +431,18 @@ impl PassiveObjectDocument {
             "[string data]" => self.string_data.extend(d.values.clone()),
             "[quest type]" => self.quest = Some(string()?),
             "[hp max]" => self.hp_max = Some(one()?),
-            "[hp destroy]" => self.hp_destroy = one()? != 0,
+            "[hp destroy]" => self.hp_destroy = one()? == 1,
             "[hp gage]" => self.hp_gage = one()? != 0,
             "[is hp by difficulty]" => self.hp_by_difficulty = one()? != 0,
             "[object destroy condition]" => self.destroy.parse(d)?,
-            "[time limite]" => self.destroy.time_limit = Some(one()?),
+            // 900D81..900DEC 只在反引号子指令中设置计时条件。单独的标签保留在原声明。
+            "[time limite]" => {
+                d.integer(0)?;
+            }
             "[sound category]" | "[add object effect]" => {
                 let mut at = 0;
                 for _ in 0..counted(d, &mut at)? {
-                    let sound = d.tag == "[sound category]";
+                    let sound = d.tag.eq_ignore_ascii_case("[sound category]");
                     let event = if sound {
                         at += 1;
                         d.values.get(at - 1).context("sound event missing")?.clone()
@@ -349,7 +482,7 @@ impl PassiveObjectDocument {
                         self.effects.push((name, index));
                     }
                 }
-                if at < d.values.len() && d.tag == "[sound category]" {
+                if at < d.values.len() && d.tag.eq_ignore_ascii_case("[sound category]") {
                     let tail = &d.values[at..];
                     self.sounds
                         .last_mut()
@@ -360,90 +493,17 @@ impl PassiveObjectDocument {
                 }
                 ensure!(at == d.values.len(), "extra event parameters");
             }
-            "[add particles]" => {}
-            "[particle]" => self.particles.push(Particle::default()),
-            "[file]" => {
-                self.particles
-                    .last_mut()
-                    .context("file outside particle")?
-                    .path = string()?
-            }
-            "[create delay]" => {
-                self.particles
-                    .last_mut()
-                    .context("delay outside particle")?
-                    .delay = one()?
-            }
-            "[create sound]" => {
-                self.particles
-                    .last_mut()
-                    .context("sound outside particle")?
-                    .sound = Some(string()?)
-            }
-            "[follow parent]" => self.follow_parent = Some(d.numbers()?),
             "[die when parent die]" => self.die_with_parent = one()? != 0,
             "[following immortal]" => self.following_immortal = one()? != 0,
-            "[sync target move]" => self.sync_target_move = true,
             "[apply physics]" => self.physics = Some(one()?),
             "[is blocking obj]" => self.blocking = one()? != 0,
             "[can beat index]" => self.can_beat_index = Some(one()?),
-            "[homing]" => *homing = Some(Homing::default()),
-            "[homing use]" => {
-                homing.as_mut().context("homing section missing")?.enabled = one()? != 0
-            }
-            "[homing follow]" => {
-                let h = homing.as_mut().context("homing section missing")?;
-                h.follow = string()?;
-                if d.values.len() > 1 {
-                    h.index = Some(d.integer(1)?);
-                }
-            }
-            "[homing velocity]" => {
-                homing.as_mut().context("homing section missing")?.velocity = d.numbers()?
-            }
-            "[homing check gap]" => {
-                homing.as_mut().context("homing section missing")?.check_gap = Some(one()?)
-            }
-            "[homing time]" => {
-                homing.as_mut().context("homing section missing")?.time = Some(one()?)
-            }
-            "[homing z axis]" => {
-                homing.as_mut().context("homing section missing")?.z_axis = one()? != 0
-            }
-            "[homing keep distance]" => {
-                homing
-                    .as_mut()
-                    .context("homing section missing")?
-                    .keep_distance = Some(one()?)
-            }
-            "[max rotation]" => {
-                homing
-                    .as_mut()
-                    .context("homing section missing")?
-                    .max_rotation = Some(one()?)
-            }
-            "[init rotation]" => {
-                homing
-                    .as_mut()
-                    .context("homing section missing")?
-                    .initial_rotation = Some(one()?)
-            }
-            "[diff rotation]" => {
-                homing
-                    .as_mut()
-                    .context("homing section missing")?
-                    .diff_rotation = Some(one()?)
-            }
-            "[sync animation rotation]" => {
-                homing
-                    .as_mut()
-                    .context("homing section missing")?
-                    .sync_rotation = one()? != 0
-            }
             "[for tournament]" => self.tournament = one()? != 0,
             "[for school]" => self.school = one()? != 0,
             "[transparent on meet player]" => self.transparent = Some(one()? != 0),
-            "[pvp room transparent value for observer]" => self.observer_alpha = Some(one()?),
+            "[pvp room transparent value for observer]" => {
+                self.observer_alpha = Some(one()? as i16)
+            }
             "[/category]"
             | "[/etc motion]"
             | "[/etc action]"
@@ -454,10 +514,7 @@ impl PassiveObjectDocument {
             | "[/string data]"
             | "[/object destroy condition]"
             | "[/sound category]"
-            | "[/add object effect]"
-            | "[/particle]"
-            | "[/add particles]"
-            | "[/homing]" => {}
+            | "[/add object effect]" => {}
             _ => bail!("unrecognized OBJ tag"),
         }
         Ok(())

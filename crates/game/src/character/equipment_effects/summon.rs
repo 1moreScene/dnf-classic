@@ -16,6 +16,9 @@ use dnf_pvf::{
 
 mod peer;
 pub struct Summon {
+    /// 已登记的装备召唤在 16 之后只保留阵和数量占位。主体完全交给 Battle。
+    pub(crate) equipment: bool,
+    pub in_battle: bool,
     pub network: Option<[u16; 2]>,
     link: Option<peer::Link>,
     pending_commands: Vec<([u16; 2], dnf_protocol::peer::SummonCommand)>,
@@ -26,6 +29,8 @@ pub struct Summon {
     pub ai_target: Option<crate::action::Key>,
     pub team: i32,
     pub owner: [u16; 2],
+    /// 地图机关召唤时 owner 仅标记单人房间的有效期，不作为角色父对象。
+    pub map_source: bool,
     pub kind: Kind,
     pub index: u32,
     pub level: i32,
@@ -106,6 +111,8 @@ impl Summons {
         }
         self.1 = self.1.wrapping_add(1);
         let mut summon = Summon {
+            equipment: false,
+            in_battle: false,
             id: self.1,
             network: None,
             link: None,
@@ -116,6 +123,7 @@ impl Summons {
             ai_target: None,
             team,
             owner: req.owner,
+            map_source: false,
             kind: req.kind,
             index: req.index,
             level: req.level,
@@ -143,7 +151,7 @@ impl Summons {
     pub fn advance(&mut self, now: i32, owners: &[[u16; 2]]) -> Result<()> {
         self.advance_on_map(now, owners, None)
     }
-    /// 带场景推进时跳出也沿用普通角色的地图边界，所有者离开时清理整份实例。
+    /// 跳出沿用地图边界。已入战的装备召唤由战斗对象判断来源丢失和退场。
     pub fn advance_on_map(
         &mut self,
         now: i32,
@@ -151,9 +159,16 @@ impl Summons {
         map: Option<&crate::world::CNRDMap>,
     ) -> Result<()> {
         self.0.retain(|s| {
-            owners.contains(&s.owner) && s.expires.is_none_or(|end| now.wrapping_sub(end) < 0)
+            s.in_battle || (owners.contains(&s.owner)
+                && s.expires.is_none_or(|end| now.wrapping_sub(end) < 0))
         });
         for s in &mut self.0 {
+            if s.in_battle {
+                for (_, clock) in &mut s.circle {
+                    clock.advance(now)?;
+                }
+                continue;
+            }
             s.advance_motion(now, map)?;
             s.advance(now)?;
         }

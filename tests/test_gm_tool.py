@@ -256,6 +256,30 @@ class GmTool(unittest.TestCase):
         self.assertEqual(self.api('items', dict(kind='unknown'))['total'], 0)
         self.assertEqual(self.api('items', dict(kind=''))['total'], all_items['total'])
 
+    def test_material_expiration_and_split(self):
+        """逐页核对材料类型和发放资格，历史活动物品保留预览，实际发放拒绝过期编号。"""
+        self.player('管理材料甲', enter=False)
+        character = self.rows()[0]['id']
+        for kind, count, expired in [('[material]', 376, 30), ('[material expert job]', 142, 0),
+                                     ('[quest]', 395, 0)]:
+            first = self.api('items', dict(kind=kind))
+            self.assertEqual(first['total'], count)
+            rows = list(first['rows'])
+            for page in range(1, (count + first['page_size'] - 1) // first['page_size']):
+                rows.extend(self.api('items', dict(kind=kind, page=page))['rows'])
+            self.assertEqual(len({row['id'] for row in rows}), count)
+            self.assertEqual(sum(not row['grantable'] for row in rows), expired)
+        for name in ('icon', 'item-info'):
+            code, _, raw = self.http('/api/' + name, dict(id=7441, character_id=character))
+            self.assertEqual(code, 200)
+            self.assertTrue(raw.startswith(b'\x89PNG'))
+        self.award(character, 'item', id=7441, amount=1, status=400)
+        self.award(character, 'item', id=7454, amount=99)
+        self.award(character, 'item', id=7454, amount=3)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items ORDER BY slot')
+                             .fetchall(), [(73, 7454, 100), (74, 7454, 2)])
+
     def test_all_supported_inventory_groups(self):
         """逐项从真实 PVF 选取材料、任务、徽章、宠物消耗品及宠物装备核对分栏。"""
         self.player('管理分栏甲', enter=False)

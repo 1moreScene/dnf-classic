@@ -66,7 +66,8 @@ impl Scene {
         equipment: Option<(u8, [i32; 4])>,
         catalog: &dnf_pvf::equipment::Catalog,
     ) {
-        if equipment.is_some() {
+        // HUD 本身没有穿戴区，但从这里拾起的装备仍要能命中物品栏的对应部位。
+        if equipment.is_some() || grid == 0 {
             for slot in self.items.slots.iter_mut().filter(|s| s.owner == owner.0) {
                 slot.jewel_mask = slot
                     .hit
@@ -74,6 +75,12 @@ impl Scene {
                     .as_ref()
                     .and_then(|i| catalog.1.jewels.get(&i.id))
                     .map_or(0, |j| j.mask);
+                slot.stackable = slot
+                    .hit
+                    .item
+                    .as_ref()
+                    .and_then(|i| catalog.1.stackables.get(&i.id))
+                    .map(|s| s.cool_time);
                 slot.equip_slot = slot
                     .hit
                     .item

@@ -1,0 +1,423 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "ranges": {
+    "skill": [
+      "0x4ee9e0",
+      "0x4ef195",
+      "1ac1e499b0ac13f8414ec5c6369e4de476d56b0f43220b8c149e9373bccae1ae"
+    ],
+    "requirements": [
+      "0x5636d0",
+      "0x563860",
+      "e6a9298ebc92416ddc41ba5de93b5c134b942f78f8c38fe8b57909213c410cf3"
+    ],
+    "resolve": [
+      "0xb081a0",
+      "0xb081ee",
+      "75be678eb09659e296d7039e45b70825ecdd265f65d4e334597c1b2eb3505443"
+    ],
+    "first_slot": [
+      "0x486370",
+      "0x486422",
+      "da37b1c554e76a3f8cecf9334085b1ec9a03e42a24013d3170819d2b9b565279"
+    ],
+    "name": [
+      "0x483830",
+      "0x48388a",
+      "86ccec2c6e79b224a5ed0eb59be043fc44c421d6266676a5dd2e5de28a35b639"
+    ],
+    "delete": [
+      "0x487d50",
+      "0x487fb0",
+      "3b1872e2b945bf28565b9794bc3e27cac8b7d559d31050fa5be1e1bf29102abc"
+    ],
+    "receive_skill": [
+      "0x945b70",
+      "0x945ce0",
+      "86811566ebe41cdab029f49d2c49491b801c30fa5c72abe132cb6f4f84dba21b"
+    ],
+    "random": [
+      "0xbd3c60",
+      "0xbd3cae",
+      "600344109e2f134894c96e717f795729145a0113afec66e3494b24f5d6ee0837"
+    ],
+    "constants": [
+      "0xcfda20",
+      "0xcfda60",
+      "9fc81f297bbdd5976efd14179eaca43999b5cf54bcd10af58fc7552248838738"
+    ],
+    "chat": [
+      "0xa5bd20",
+      "0xa5bd90",
+      "6caff38fc0d949671880d6b347c2682d2997f30add8d44017d9e5b78571e4654"
+    ],
+    "failure": [
+      "0x4db130",
+      "0x4db16d",
+      "34a0586b87d77e15e05e0b4b378bdd5b009f2fc069f560bc884edb6effeed543"
+    ],
+    "update": [
+      "0x4ee742",
+      "0x4ee758",
+      "018b23a705634299ae28fc9056cfb6048f712e481bc41582823a5bb235a6803a"
+    ],
+    "offset": [
+      "0x4e2470",
+      "0x4e24e4",
+      "86aa1f21fc8738e511018d141a4e0fbd9841e3f54c5e483c71fa956cb3ae0f5f"
+    ],
+    "triangle": [
+      "0x4a2510",
+      "0x4a2566",
+      "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce"
+    ],
+    "linear": [
+      "0xbc7400",
+      "0xbc742a",
+      "51ee24d4d921514fa069d9033dc67943d38be9131d97a5ae2da2ac4bccffdd8d"
+    ],
+    "set": [
+      "0x4a6a60",
+      "0x4a6a79",
+      "7d2a0f73f2fc93ff34f898212afb7acb00c9e710a5be4df19e491e65572f4a66"
+    ],
+    "draw": [
+      "0x4a71f0",
+      "0x4a7236",
+      "dff0e7b1d0e15a1832094e92ba21b3d0793bf1269a7fe41ba09b1225bfb027d9"
+    ],
+    "reset_actor": [
+      "0x4f1e93",
+      "0x4f1eb2",
+      "945d0058503f0fbdd83e9546693f4676e343cd4ea21731a2d4698171162cfbae"
+    ],
+    "voices": [
+      "0x7a7f30",
+      "0x7a7fa2",
+      "1a7876e5c2dfca1a7986a1317f5eccc99c798698606bfe8635032739ea9fd7e4"
+    ],
+    "wizard": [
+      "0x7aa6f0",
+      "0x7aa786",
+      "8230b510915de6367ffa1914b871370ab1ee6068bf70a898d7a6d0fb45c44230"
+    ],
+    "wizard_gate": [
+      "0x72c270",
+      "0x72c28e",
+      "ee875b2c656f871f031b29dfe1597565ab63d533734fbb5a88dd4546c2240e72"
+    ],
+    "object_voice": [
+      "0x4a5f60",
+      "0x4a5fbb",
+      "09630f400f8a6652c0a36b3f4c4df0eb89231c8aa4f17c7ce70287b12416db10"
+    ],
+    "swordman": [
+      "0x784426",
+      "0x784462",
+      "f5fef2efeca5ca2f5b33fab1c0b91c05013c941280d47761af49786813f70619"
+    ],
+    "fighter": [
+      "0x6dd119",
+      "0x6dd155",
+      "66a7d4915b4f6c6648fef2312f43ff6af4080a4b5ac335b92c8eb28cdfaeb20c"
+    ],
+    "gunner": [
+      "0x707fc6",
+      "0x708016",
+      "7a255a65702e54aa86f5cfdbfe9fdf37f985bce1d3f5f6ae05090cbccc49bb01"
+    ],
+    "mage": [
+      "0x735e9e",
+      "0x735eda",
+      "4705239ae69186ca66294ac2c6ea0b22a81027974cb6f9171ab13219560f437d"
+    ],
+    "priest": [
+      "0x75d9ab",
+      "0x75d9e7",
+      "90cdc491997092645dca3c2bf765e5dcf9f414086f7a8f533eb2e88e7db3323b"
+    ],
+    "stk": [
+      "0x8d892a",
+      "0x8d89fd",
+      "cecf40adb4f3c277a5366043078b1723beb1b96532c406ac1507c20eacf6ed31"
+    ],
+    "instance": [
+      "0x480514",
+      "0x4807f1",
+      "53071d5c98b20032c80813d6cb6154796fc8661a740a75d7e538d54571f993c5"
+    ],
+    "dispatch": [
+      "0x48a720",
+      "0x48a78a",
+      "aec430af1f8b1badf4e1454ba0fc80e8bf2bcb90b85ac1f283efaab6b4eab68f"
+    ],
+    "item": [
+      "0x48a400",
+      "0x48a589",
+      "09ab7569fb8f54a758fb51a45e61471b6bd52ce58769f8fc25638d3f4da46b2b"
+    ],
+    "equip": [
+      "0x488bbe",
+      "0x488cb0",
+      "4bd9162b59aeee7331417dce068976b88d5011b833deaa2a8a065c2c900355f2"
+    ],
+    "item_use": [
+      "0x47f722",
+      "0x47f7e8",
+      "4415e8e7d248958732a8489e475e374d782048fef58126d7a4127361348d0fbd"
+    ],
+    "start": [
+      "0x483f30",
+      "0x483f6c",
+      "38981b4857b4cabc514bd60eb6ce5029c01969d10c55866d379654058b7056a7"
+    ],
+    "duration_end": [
+      "0x47e550",
+      "0x47e60a",
+      "9660efbf2025d5d548f6a399074d0c0572bce655914a0edf54cd06967f6fa69c"
+    ],
+    "write": [
+      "0x47fc20",
+      "0x47fddc",
+      "dc320ed5af22ec30e24ef425de101803f9c71ee27157c6c233e2d71e7ac17254"
+    ],
+    "defaults": [
+      "0x8e62d9",
+      "0x8e6358",
+      "9a1d79eff47d81507b5a6aee8d8cd40972776cb13a683a19196cc155e6fb4d14"
+    ],
+    "maintenance": [
+      "0x8e6e46",
+      "0x8e6e4f",
+      "eb735130e2e1d4d4fea00925f170105d071b8b8742013823b67d18f143865283"
+    ],
+    "notification185": [
+      "0x43871c",
+      "0x438720",
+      "a959bd2523d2645f9bc1832b53da4cf0a75cbcc7c9ef74713483d258757f9abd"
+    ],
+    "restore": [
+      "0x437093",
+      "0x437127",
+      "a1924d108bb9748f0508bb60f1e340e58c8eba501c254181668867c88724188f"
+    ],
+    "fast_equip": [
+      "0x77d3c0",
+      "0x77d442",
+      "ba95f5e50bb19ee872ba10fb3f61002597e91efe36c3a6eccde538fff0806e3a"
+    ],
+    "equip_start": [
+      "0x487849",
+      "0x48798b",
+      "59c02b4a038d3100ac12240dc1daede91a9fc08327f49655743d81136749ee95"
+    ],
+    "equip_write": [
+      "0x4f7ab0",
+      "0x4f7ae0",
+      "d594bcc27f1385dbc802f0434068612be1ef866dc196943a43246bce8c9f406d"
+    ],
+    "use_notification": [
+      "0x4e9ce0",
+      "0x4e9de0",
+      "48b7eec1358461528faa952afdc9aed6c8f6d6d1823bb9542343798cf295024d"
+    ],
+    "skill_cooling": [
+      "0x561440",
+      "0x561480",
+      "085fe88737195379d038dbae31d16ac76c3ce02751b801d1ea36fda94910a5c5"
+    ],
+    "skill_write": [
+      "0x563460",
+      "0x5636d0",
+      "75a8c99ff47e747bed33bdc8c6a783d4e38d03dd260676ca99b226904ffc741f"
+    ],
+    "skill_lock": [
+      "0x561f10",
+      "0x561f90",
+      "b713bb45721cb61df16b1d81294cf3c4883adb11d90a221d6cab217e3a2dd577"
+    ],
+    "skill_timer": [
+      "0x5613a0",
+      "0x561440",
+      "bb6c3bce88eb703d9288da1eb113538963da90b798a8e7fc4f9303985e4a45d1"
+    ],
+    "mode": [
+      "0x443f80",
+      "0x443ff5",
+      "9b8b178a4916637c6ad3ef3dbb4f51c449688d5fa7a78a4d7a4f72bb737cf1a4"
+    ],
+    "town": [
+      "0x4440cc",
+      "0x444231",
+      "7b3e7297cf8442de6fc3df8b5c524084b00b8644eaebcf59b378e7695bcf14ac"
+    ],
+    "select": [
+      "0x44432f",
+      "0x444397",
+      "42d5b9e058b2b6d6cbeaefa8944b9a5973595f1d81a8f0f865151f8f8c8edd63"
+    ],
+    "modes": [
+      "0x4446e8",
+      "0x444714",
+      "02957b57712f075223870bf8f7d42b6bca538c2bdb087fe43f8b34768fe77274"
+    ],
+    "reset_player": [
+      "0x77cfe0",
+      "0x77cff9",
+      "9f872f548f076d2d304924d157920bf74017ba423886ff9a31e39283e5686243"
+    ],
+    "reset_local": [
+      "0x4ec6b0",
+      "0x4ec7d5",
+      "7aeac69c28f46f29e09489dc37834b9407facf03fedd541259864e05e0b6c1e3"
+    ],
+    "death": [
+      "0x42b5cd",
+      "0x42b5dc",
+      "160990f90c2dfdb652bfc439bea304b68e6149503b2666988556064e24f1b084"
+    ],
+    "reset_skills": [
+      "0x4e31a0",
+      "0x4e3229",
+      "fd96d904d31b595410e4256a683d283f352129251837dcefdfb5b82ed6df6e74"
+    ],
+    "reset_skill": [
+      "0x4f33f0",
+      "0x4f3469",
+      "aa36b4793734d83c65b66590e5468e4d5fea599c7babae1a02eeebe234cfd123"
+    ],
+    "initial_skill": [
+      "0x4e0950",
+      "0x4e0b6f",
+      "305cd30367f892c5bd0d5152d0732f5447b6358a17282759642c756d33f9d57d"
+    ],
+    "random_data": [
+      "0xeeb4d8",
+      "0xeeb4e0",
+      "b75e05d53ca9dbfdf487e5006ad836624517bee20b493acd696aac535ff93805"
+    ],
+    "reset": [
+      "0x484cf0",
+      "0x484e49",
+      "72c0393bc5ff059d6b0cfcdecabfa4501cf7f97e73b3699692dca829935db7af"
+    ],
+    "remaining": [
+      "0x48bec0",
+      "0x48befb",
+      "ec68890b8bb51b0f903c1b95fdfcf04bbfd7b3f55a5d8da799c482bb0a0cd8ef"
+    ],
+    "mask": [
+      "0x483a20",
+      "0x483aec",
+      "b751c56284ece3f8a9829d26b2e2b8aeb863713a0a5c2230c29e9ddad3ba3b48"
+    ],
+    "item_icon": [
+      "0x483cfb",
+      "0x483d29",
+      "ff65e2c9b29ed6b2f96edbde24d46aef67ea8067b5526e4587faaab4151145bf"
+    ],
+    "skill_icon": [
+      "0x561b97",
+      "0x561dcb",
+      "26334f778cfc3850afb79e5a81d60e3d2a3a35dfc74bda142c32ed38c323648c"
+    ]
+  },
+  "vtables": {
+    "0xdf1844": {
+      "0x118": "0x4a5f60",
+      "0x35c": "0x77cfe0",
+      "0x5c8": "0x4e4620",
+      "0x688": "0x7a7f30",
+      "0x68c": "0x7a7f70",
+      "0x6b4": "0x77d3c0",
+      "0x750": "0x77e750",
+      "0x754": "0x4db590"
+    },
+    "0xdf1044": {
+      "0x118": "0x4a5f60",
+      "0x35c": "0x4ec6b0",
+      "0x5c8": "0x4e4620",
+      "0x688": "0x7a7f30",
+      "0x68c": "0x7a7f70",
+      "0x6b4": "0x5f0cd0",
+      "0x750": "0x4db550",
+      "0x754": "0x4db590"
+    },
+    "0xdf2044": {
+      "0x118": "0x4a5f60",
+      "0x35c": "0x6d8aa0",
+      "0x5c8": "0x4e4620",
+      "0x688": "0x7a7f30",
+      "0x68c": "0x7a7f70",
+      "0x6b4": "0x5f0cd0",
+      "0x750": "0x4db550",
+      "0x754": "0x4db590"
+    },
+    "0xdf2844": {
+      "0x118": "0x4a5f60",
+      "0x35c": "0x7012d0",
+      "0x5c8": "0x4e4620",
+      "0x688": "0x7a7f30",
+      "0x68c": "0x7a7f70",
+      "0x6b4": "0x5f0cd0",
+      "0x750": "0x4db550",
+      "0x754": "0x4db590"
+    },
+    "0xdf304c": {
+      "0x118": "0x4a5f60",
+      "0x35c": "0x72c4c0",
+      "0x5c8": "0x4e4620",
+      "0x688": "0x7aa6f0",
+      "0x68c": "0x7aa740",
+      "0x6b4": "0x5f0cd0",
+      "0x750": "0x72bca0",
+      "0x754": "0x4db590"
+    },
+    "0xdf389c": {
+      "0x118": "0x4a5f60",
+      "0x35c": "0x75e770",
+      "0x5c8": "0x4e4620",
+      "0x688": "0x7a7f30",
+      "0x68c": "0x7a7f70",
+      "0x6b4": "0x5f0cd0",
+      "0x750": "0x4db550",
+      "0x754": "0x4db590"
+    },
+    "0xd20d0c": {
+      "0x70": "0x483f30",
+      "0x74": "0x48bec0",
+      "0x84": "0x47fcf0",
+      "0x98": "0x47fc20",
+      "0x9c": "0x47e5b0",
+      "0xa0": "0x47e550",
+      "0xa4": "0x48bee0",
+      "0xc0": "0x47f700"
+    },
+    "0xd29dfc": {
+      "0x70": "0x483f30",
+      "0x74": "0x48bec0",
+      "0x84": "0x45b6c0",
+      "0x98": "0x4f7ab0",
+      "0x9c": "0x4f7b80",
+      "0xa0": "0x4f7b40",
+      "0xa4": "0x48bee0",
+      "0xc0": "0x45e1f0"
+    }
+  },
+  "strings": {
+    "0xd20bfc": "ALERT_1",
+    "0xdeb334": "SM_NOMANA",
+    "0xdcffd4": "FT_NOMANA",
+    "0xdd5da4": "R_FG_NOMANA",
+    "0xdd5d8c": "R_GN_NOMANA",
+    "0xdd5d70": "R_FG_COOLTIME",
+    "0xddd2a4": "WZ_NOMANA",
+    "0xde4c2c": "PR_NOMANA",
+    "0xde4c14": "PR_COOLTIME",
+    "0xe95338": "[cool time]",
+    "0xe95314": "[cooltime group]",
+    "0xe952f0": "[party cooltime]",
+    "0xe952c0": "[cooltime maintenance]"
+  }
+}

@@ -1,6 +1,6 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
 mod damage;
-mod metrics;
+pub(crate) mod metrics;
 #[cfg(windows)]
 mod popup;
 mod scheduling;
@@ -125,6 +125,11 @@ impl App {
             .duration_since(self.last_tick)
             .as_millis()
             .min(u128::from(u64::MAX)) as u64;
+        self.assets.effect_monitor.update(
+            self.assets.options.game.0[3],
+            dnf_game::character::damage::system_milliseconds,
+            crate::assets::effect_tick,
+        );
         self.scene.advance(elapsed);
         // 高帧率下保留不足一毫秒的真实余量，不能因每帧取整而冻结或放慢游戏时钟。
         self.last_tick += Duration::from_millis(elapsed);
@@ -423,8 +428,11 @@ impl ApplicationHandler for App {
                     {
                         return Ok(());
                     }
+                    // 编辑时数字键和方向键交给输入框，松键仍回送角色，避免移动状态滞留。
                     let physical =
-                        if let (Some(controller), winit::keyboard::PhysicalKey::Code(key)) =
+                        if event.state == ElementState::Pressed && self.scene.is_editing() {
+                            Some(false)
+                        } else if let (Some(controller), winit::keyboard::PhysicalKey::Code(key)) =
                             (&mut self.controller, event.physical_key)
                         {
                             controller.physical_key_state(

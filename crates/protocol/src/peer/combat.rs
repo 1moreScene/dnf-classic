@@ -4,9 +4,108 @@ use anyhow::{Result, ensure};
 use serde::Serialize;
 
 pub const SET_ACTIVE_STATUS: u16 = 0x0e;
+pub const CHANGE_ATTACK_BONUS_RATE: u16 = 0x11;
 pub const ADD_ATTACK_ACTIVE_STATUS: u16 = 0x12;
 pub const HP_DAMAGE: u16 = 0x14;
 pub const INPUT_SHAKE: u16 = 0x21;
+pub const CHANGE_SKILL_EFFECT: u16 = 0x1a;
+
+/// 4E2407、94427E。UDPPACKET_CHANGE_ATTACK_BONUS_RATE 只携带对象双标识和有符号增量。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeAttackBonusRatePacket {
+    pub identity: [u16; 2],
+    pub rate: i16,
+}
+
+impl ChangeAttackBonusRatePacket {
+    /// 4E2429、4E2438、4E2444 依次写入三个短整数。
+    pub fn message(self) -> PeerMessage {
+        let mut body = ids(&[self.identity]);
+        body.extend(self.rate.to_le_bytes());
+        PeerMessage { kind: 2, opcode: CHANGE_ATTACK_BONUS_RATE, body }
+    }
+
+    /// 9442F2 仅最后一项进行符号扩展。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        ensure!(body.len() == 6, "invalid attack bonus length");
+        let mut r = Reader::new(body);
+        Ok(Self { identity: identity(&mut r)?, rate: r.u16()? as i16 })
+    }
+}
+
+/// 5C37C0 → 4F8E50。角色技能使用自身双标识，技能号后为带长度的附加数据。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillEffectPacket<const N:usize> {
+    pub identity: [u16;2],
+    pub skill: u8,
+    pub data: [u8;N],
+}
+impl<const N:usize> SkillEffectPacket<N> {
+    /// 写入 1A，不将技能数据混入物件 15 的参数。
+    pub fn message(self)->PeerMessage {
+        let mut body=ids(&[self.identity]);
+        body.push(self.skill);
+        body.extend((N as u32).to_le_bytes());
+        body.extend(self.data);
+        PeerMessage{kind:2,opcode:CHANGE_SKILL_EFFECT,body}
+    }
+    /// 945CFC 先检查长度再交由指定角色的 +2AC 解读。
+    pub fn decode_body(body:&[u8])->Result<Self>{
+        let mut r=Reader::new(body);
+        let identity=identity(&mut r)?;
+        let skill=r.u8()?;
+        ensure!(r.u32()? as usize==N && body.len()==N+9, "invalid skill effect length");
+        Ok(Self{identity,skill,data:r.take(N)?.try_into()?})
+    }
+}
+
+/// 780FC0 使用的类别 0 的两种定长附加数据。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DualSwordHitPacket {
+    pub identity: [u16; 2],
+    pub target: [u16; 2],
+    pub center: [u16; 3],
+    pub delay: u16,
+    pub direction: u8,
+    pub follow_owner: bool,
+}
+impl DualSwordHitPacket {
+    /// 78131C 指定对象的完整标识。省略缺省的移动标志和异常参数。
+    pub fn message(self) -> PeerMessage {
+        let mut body = ids(&[self.identity]);
+        body.push(0);
+        body.extend((if self.follow_owner { 15u32 } else { 13 }).to_le_bytes());
+        body.extend(ids(&[self.target]));
+        body.extend(self.center.into_iter().flat_map(u16::to_le_bytes));
+        body.extend(self.delay.to_le_bytes());
+        body.push(self.direction);
+        if self.follow_owner {
+            body.extend([1, 1]);
+        }
+        PeerMessage { kind: 2, opcode: CHANGE_SKILL_EFFECT, body }
+    }
+    /// 945CFC → 63E080。未知长度、标志和方向不进入定时队列。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let id = identity(&mut r)?;
+        ensure!(r.u8()? == 0, "invalid dual sword hit type");
+        let length = r.u32()?;
+        ensure!(matches!(length, 13 | 15), "invalid dual sword hit payload");
+        let packet = Self {
+            identity: id, target: identity(&mut r)?,
+            center: [r.u16()?, r.u16()?, r.u16()?],
+            delay: r.u16()?, direction: r.u8()?, follow_owner: length == 15,
+        };
+        if packet.follow_owner {
+            ensure!(r.take(2)? == [1, 1] && packet.delay > 0 && packet.delay % 200 == 0, "invalid rapid move hit");
+        } else {
+            ensure!(packet.delay == 50, "invalid dual hit delay");
+        }
+        ensure!(packet.direction <= 2, "invalid dual sword hit");
+        r.finish()?;
+        Ok(packet)
+    }
+}
 
 /// 4C8AFA → 9460FD，挣脱通知只携带操作者的两个身份字。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -338,10 +437,14 @@ pub struct StationaryObjectPacket<const N: usize> {
 impl<const N: usize> StationaryObjectPacket<N> {
     /// 原空归属 FFFF、0 与 0E 的空标识约定不同。
     pub fn message(&self) -> PeerMessage {
+        self.message_with_secondary([u16::MAX, 0])
+    }
+    /// 4FA49B 的第二归属由创建者明确指定，突刺激光沿用当前角色。
+    pub fn message_with_secondary(&self, secondary: [u16; 2]) -> PeerMessage {
         let mut body = vec![0];
         body.extend(ids(&[
             self.owner.unwrap_or([u16::MAX, 0]),
-            [u16::MAX, 0],
+            secondary,
             [1, self.index],
         ]));
         body.extend(self.parameter.to_le_bytes());
@@ -359,6 +462,10 @@ impl<const N: usize> StationaryObjectPacket<N> {
     }
     /// 944CEE 按附加数据长度选择对象类型，限制方向、归属、数量与可选字段。
     pub fn decode_body(body: &[u8]) -> Result<Self> {
+        Self::decode_with_secondary(body, [u16::MAX, 0])
+    }
+    /// 已知对象检查两份归属，其他接收入口仍拒绝非空第二归属。
+    pub fn decode_with_secondary(body: &[u8], expected: [u16; 2]) -> Result<Self> {
         let mut r = Reader::new(body);
         let PassiveObjectHeader {
             owner,
@@ -369,13 +476,13 @@ impl<const N: usize> StationaryObjectPacket<N> {
             moving,
         } = PassiveObjectHeader::read(&mut r)?;
         ensure!(
-            !moving && secondary == [u16::MAX, 0],
+            !moving && secondary == expected,
             "invalid stationary object"
         );
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,
-            4 if N == 0 => ObjectDirection::Neutral,
+            4 if N == 0 || (index == 20059 && N == 4) => ObjectDirection::Neutral,
             5 if N == 0 => ObjectDirection::Random,
             _ => anyhow::bail!("invalid stationary direction"),
         };
@@ -465,6 +572,19 @@ impl StatusObjectPacket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 11h 的最后一个短整数有符号，正文不接受尾随字节。
+    #[test]
+    fn attack_bonus_body() -> Result<()> {
+        let packet = ChangeAttackBonusRatePacket { identity: [0xf001, 0x1234], rate: -20 };
+        let message = packet.message();
+        assert_eq!((message.kind, message.opcode), (2, 0x11));
+        assert_eq!(message.body, [1, 0xf0, 0x34, 0x12, 0xec, 0xff]);
+        assert_eq!(ChangeAttackBonusRatePacket::decode_body(&message.body)?, packet);
+        assert!(ChangeAttackBonusRatePacket::decode_body(&message.body[..5]).is_err());
+        assert!(ChangeAttackBonusRatePacket::decode_body(&[0; 7]).is_err());
+        Ok(())
+    }
 
     /// 固定字节检查读写双方不能同时把字段宽度或顺序改错。
     #[test]

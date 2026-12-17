@@ -24,6 +24,49 @@ pub(super) fn add_alpha(pixel: &mut u32, source: [u8; 4], opacity: u8) {
     );
 }
 
+/// 发光层预乘后与画布同为 BGR0。一次饱和相加四个像素，镜像仅颠倒像素顺序。
+pub(super) fn add_packed_row(output: &mut [u32], input: &[u32], mirror: bool) {
+    assert_eq!(output.len(), input.len());
+    #[cfg(target_arch = "x86_64")]
+    if input.len() >= 8 && wide_supported() {
+        // SAFETY: 已验证 AVX2 和等长切片，至少有一个完整的八像素块。
+        unsafe {
+            avx::add_packed(output, input, mirror);
+        }
+        return;
+    }
+    let mut remaining = input.len();
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::*;
+        for dst in output.chunks_exact_mut(4) {
+            let start = if mirror {
+                remaining - 4
+            } else {
+                input.len() - remaining
+            };
+            let src = &input[start..start + 4];
+            // SAFETY: x86-64 提供 SSE2，两个切片均为完整四像素，非对齐读写不越界。
+            unsafe {
+                let rgb = _mm_loadu_si128(src.as_ptr().cast());
+                let rgb = if mirror {
+                    _mm_shuffle_epi32::<0x1b>(rgb)
+                } else {
+                    rgb
+                };
+                let old = _mm_loadu_si128(dst.as_ptr().cast());
+                _mm_storeu_si128(dst.as_mut_ptr().cast(), _mm_adds_epu8(old, rgb));
+            }
+            remaining -= 4;
+        }
+    }
+    let start = input.len() - remaining;
+    for (i, dst) in output[start..].iter_mut().enumerate() {
+        let [b, g, r, _] = input[if mirror { remaining - 1 - i } else { start + i }].to_le_bytes();
+        super::add_rgb(dst, [r, g, b]);
+    }
+}
+
 /// x86-64 基线包含 SSE2，每次处理四像素；其他平台和行尾使用同一整数公式。
 pub(super) fn add_alpha_row(output: &mut [u32], input: &[[u8; 4]], opacity: u8) {
     compose_row::<true>(output, input, opacity);
@@ -181,6 +224,24 @@ unsafe fn divide_255(value: std::arch::x86_64::__m128i) -> std::arch::x86_64::__
 
 #[cfg(test)]
 mod tests {
+    /// 对照裁剪后每一种短行及非整块行尾，镜像仍以像素为单位。
+    #[test]
+    fn packed_additive_rows() {
+        for n in 0..=160usize {
+            let input: Vec<_> = (0..n).map(|i| (i as u32 * 0x12345) & 0xffffff).collect();
+            for mirror in [false, true] {
+                let mut actual: Vec<_> = (0..n).map(|i| (i as u32 * 0x28f59) & 0xffffff).collect();
+                let mut expected = actual.clone();
+                for (i, p) in expected.iter_mut().enumerate() {
+                    let [b, g, r, _] = input[if mirror { n - 1 - i } else { i }].to_le_bytes();
+                    super::super::add_rgb(p, [r, g, b]);
+                }
+                super::add_packed_row(&mut actual, &input, mirror);
+                assert_eq!(actual, expected, "{n} {mirror}");
+            }
+        }
+    }
+
     /// 穷举源 Alpha 和对象 Alpha，覆盖批量块、非整块行尾、饱和及通道顺序。
     #[test]
     fn additive_rows_preserve_both_rounding_steps() {

@@ -28,24 +28,77 @@ class CombatScriptTests(unittest.TestCase):
 
     def test_all_source_tags_are_consumed_or_explicitly_diagnosed(self):
         """对全职业及怪物、被动对象清点根标签，未知或畸形来源不得静默当作解析成功。"""
-        for extension in ('atk', 'skl'):
-            report = json.loads(call(f'{extension}-verify', self.pvf).stdout)
-            if extension == 'atk':
-                baseline = json.loads((ROOT / 'docs/pvf-script/evidence/atk-script-diagnostics.json').read_text(encoding='utf-8'))
-                self.assertEqual({key: report[key] for key in baseline}, baseline)
-            names = [name for name in self.archive.by_path if name.endswith('.' + extension)]
-            self.assertEqual(report['count'], len(names))
-            failed = {row['path'] for row in report['diagnostics']}
-            expected = collections.Counter()
-            for name in names:
-                if name in failed:
-                    continue
-                text = self.archive.read(name).decode('cp949')
-                tags = [m[0].lower() for m in TOKEN_RE.finditer(text) if m.lastgroup == 'tag']
-                expected.update(tag for tag in tags if not tag.startswith('[/') and tag not in ('[dungeon]', '[pvp]', '[death tower]', '[warroom]'))
-            self.assertEqual(report['tags'], expected)
-            self.assertEqual(report['declarations'], sum(expected.values()))
-            self.assertLess(len(failed), len(names) // 20)
+        self.check_archive('atk')
+
+    def test_atk_inventory_meanings(self):
+        """验证原始标签、未用倍率以及重新生成的释义，防止后续生成覆盖 ATK 文档。"""
+        docs = ROOT / 'docs/pvf-script'
+        meanings = json.loads((docs / 'atk-meanings.json').read_text(encoding='utf-8'))
+        committed = (docs / 'generated/types/atk.md').read_text(encoding='utf-8')
+        files = [(p, self.archive.read(p)) for p in self.archive.by_path if p.endswith('.atk')]
+        with tempfile.TemporaryDirectory(prefix='atk-inventory-') as tmp:
+            archive = Path(tmp) / 'attacks.pvf'
+            archive.write_bytes(fixture(files))
+            output = Path(tmp) / 'inventory'
+            call('inventory', archive, output)
+            generated = (output / 'types/atk.md').read_text(encoding='utf-8')
+            report = json.loads((output / 'inventory.json').read_text(encoding='utf-8'))
+        tags = set(report['types']['.atk']['tags'])
+        self.assertEqual(tags | {'[human active status rate]'}, set(meanings))
+        for document in (committed, generated):
+            self.assertIn('[human active status rate]', document)
+            for tag in tags:
+                row = next(line for line in document.splitlines() if line.startswith(f'| {tag} |'))
+                self.assertTrue(row.endswith(f'| {meanings[tag]} |'), row)
+
+    def test_all_skl_declarations_and_warnings(self):
+        """独立核对完整技能归档，避免其它格式的基线差异遮蔽 SKL 结果。"""
+        self.check_archive('skl')
+
+    def test_skl_inventory_meanings(self):
+        """从来源 SKL 生成小型清单，确保每个原始拼写的释义和生成文档一致。"""
+        docs = ROOT / 'docs/pvf-script'
+        meanings = json.loads((docs / 'skl-meanings.json').read_text(encoding='utf-8'))
+        committed = (docs / 'generated/types/skl.md').read_text(encoding='utf-8')
+        files = [(p, self.archive.read(p)) for p in self.archive.by_path if p.endswith('.skl')]
+        with tempfile.TemporaryDirectory(prefix='skl-inventory-') as tmp:
+            archive = Path(tmp) / 'skills.pvf'
+            archive.write_bytes(fixture(files))
+            output = Path(tmp) / 'inventory'
+            call('inventory', archive, output)
+            generated = (output / 'types/skl.md').read_text(encoding='utf-8')
+            report = json.loads((output / 'inventory.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(report['types']['.skl']['tags']), set(meanings))
+        for tag, meaning in meanings.items():
+            for document in (committed, generated):
+                row = next(line for line in document.splitlines() if line.startswith(f'| {tag} |'))
+                self.assertTrue(row.endswith(f'| {meaning} |'), row)
+
+    def check_archive(self, extension):
+        """将独立词法统计与语义结果逐项对照。"""
+        report = json.loads(call(f'{extension}-verify', self.pvf).stdout)
+        if extension == 'atk':
+            baseline = json.loads((ROOT / 'docs/pvf-script/evidence/atk-script-diagnostics.json').read_text(encoding='utf-8'))
+            self.assertEqual({key: report[key] for key in baseline}, baseline)
+        names = [name for name in self.archive.by_path if name.endswith('.' + extension)]
+        self.assertEqual(report['count'], len(names))
+        failed = {row['path'] for row in report['diagnostics']}
+        if extension == 'skl':
+            self.assertFalse(failed)
+            self.assertEqual({row['path']: len(row['warnings']) for row in report['warnings']},
+                             {'skill/fighter/dashpunch.skl': 1,
+                              'skill/mage/summonspiritwaterhigher.skl': 1,
+                              'sample/skillsample.skl': 3})
+        expected = collections.Counter()
+        for name in names:
+            if name in failed:
+                continue
+            text = self.archive.read(name).decode('cp949')
+            tags = [m[0].lower() for m in TOKEN_RE.finditer(text) if m.lastgroup == 'tag']
+            expected.update(tag for tag in tags if not tag.startswith('[/') and tag not in ('[dungeon]', '[pvp]', '[death tower]', '[warroom]'))
+        self.assertEqual(report['tags'], expected)
+        self.assertEqual(report['declarations'], sum(expected.values()))
+        self.assertLess(len(failed), len(names) // 20)
 
     def test_attack_main_tags_repeats_and_native_integer_conversion(self):
         """覆盖原主解析器全部字段；重复标签按顺序保留，整数转换沿用原公共辅助函数。"""
@@ -114,6 +167,16 @@ class CombatScriptTests(unittest.TestCase):
         self.assertEqual(doc['sections'], ['[dungeon]', '[pvp]'])
         self.assertIsNone(doc['declarations'][-1]['mode'])
         self.assertEqual(doc['declarations'][-3]['mode'], '[dungeon]')
+
+    def test_level_table_mode_boundary_and_spelling(self):
+        """缺少结束标签的完整行不能吞掉模式末尾，也不能接受大小写错误或错配。"""
+        doc = self.inspect('skl', '[pvp] [level info] 2 1 2 [/pvp] [name] `end`')
+        self.assertEqual(doc['declarations'][0]['value']['value']['rows'], [[1, 2]])
+        self.assertIsNone(doc['declarations'][1]['mode'])
+        self.assertEqual(len(doc['warnings']), 1)
+        for body in ('[pvp] [level info] 2 1 [/pvp]', '[pvp] [level info] 1 1 [/warroom]',
+                     '[level info] 1 1 [name] `end`', '[consume mp] 1 2', '[Name] `name`'):
+            self.inspect('skl', body, ok=False)
 
     def test_malformed_rows_modes_and_unknown_tags_fail(self):
         """不完整行、错误模式、未知标签与非有限值须返回诊断，不能补零或丢弃剩余参数。"""

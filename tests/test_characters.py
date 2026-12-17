@@ -371,7 +371,7 @@ class CharacterTests(unittest.TestCase):
             db.execute('DROP TABLE characters')
             db.execute(sql.replace('job BETWEEN 0 AND 5','job=0'))
             db.execute('UPDATE schema_version SET version=1')
-            db.execute("INSERT INTO characters SELECT 10,account_id,0,'old',0,1,0,0,0,1 FROM accounts LIMIT 1")
+            db.execute("INSERT INTO characters(character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at) SELECT 10,account_id,0,'old',0,1,0,0,0,1 FROM accounts LIMIT 1")
             db.execute('INSERT INTO character_area VALUES(10,1,2,3,4,0)')
             db.execute("UPDATE sqlite_sequence SET seq=20 WHERE name='characters'")
             db.commit()

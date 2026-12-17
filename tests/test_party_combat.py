@@ -79,7 +79,7 @@ class PartyCombat(unittest.TestCase):
                 mask = party.DungeonMachine().loading(*party.loading_data(self.root, '过门甲'), mask=0x5566)
                 host.send(40, mask)
                 self.read(host, 30)
-                for row in struct.iter_unpack('<HBHHBBBB', room[11:-2]):
+                for row in struct.iter_unpack('<HBHHBBBB', room[11:11+11*room[10]]):
                     host.send(42, struct.pack('<HH25x', row[2], host.actor))
                     self.read(host, 38)
                     self.read(host, 37)
@@ -113,7 +113,7 @@ class PartyCombat(unittest.TestCase):
         users, masks = self.loading(4)
         self.ready(users, masks)
         first, second, third, fourth = users
-        rows = list(struct.iter_unpack('<HBHHBBBB', self.first_map[1][11:-2]))
+        rows = list(struct.iter_unpack('<HBHHBBBB', self.first_map[1][11:11+11*self.first_map[1][10]]))
         first.close()
         self.update(users[1:], 2, party.seats(1, None, second, third, fourth))
         for p in users[1:]:
@@ -157,6 +157,80 @@ class PartyCombat(unittest.TestCase):
         """空地面物品查询作为同连接顺序屏障，之前的错误报告不得产生通知。"""
         p.send(46, bytes(16))
         self.assertEqual(p.receive(), (1, 46, b'\0\x15'))
+
+    def test_equipment_apc_credit(self):
+        """佩戴 26116 的队员召唤，地图目标由队长结算。无声明、错误来源和重复报告均不发经验。"""
+        from reference_nudp_exe import OriginalNudp
+        users, masks = self.loading(2, summon_title=26116)
+        self.ready(users, masks)
+        host, guest = users
+        uid = struct.unpack_from('<H', self.first_map[1], 14)[0]
+        apc = 0x4321
+        cmd = struct.pack('<HH25x', uid, apc)
+        original = OriginalNudp()
+
+        def register(peer, source, index):
+            """按 4F8420 的直接角色分支写入原包，并把包头拆成两次写入。"""
+            data = struct.pack('<HHBHhhhBBHH3xhBBBBi', index, 0, 55, apc, 280, 180, 0, 1, 0,
+                               0x111, source.actor, 120, 1, 1, 2, 0, 30000)
+            packet = original.message(2, 0x2e, data)
+            peer.sock.sendall(packet[:3])
+            peer.sock.sendall(packet[3:])
+            self.barrier(peer)
+
+        for p, owner, index in ((host, host, 20405), (guest, host, 20405), (guest, guest, 20406)):
+            register(p, owner, index)
+            host.send(42, cmd)
+            self.barrier(host)
+        register(guest, guest, 20405)
+        guest.send(42, cmd)
+        self.barrier(guest)
+        self.assertEqual([xp for xp, _ in self.progress()], [0, 0])
+        host.send(42, cmd)
+        for p in users:
+            self.assertEqual(self.read(p, 38)[:2], struct.pack('<H', uid))
+            # 55 级队员击杀洛兰低级怪物的经验被等级差修正至零，频道只向有收益者发送 37。
+            if p is host:
+                self.read(p, 37)
+            else:
+                self.barrier(p)
+        before = self.progress()
+        self.assertGreater(before[0][0], 0)
+        self.assertEqual(before[1][0], 0)
+        host.send(42, cmd)
+        self.barrier(host)
+        self.assertEqual(self.progress(), before)
+
+    def test_monster_confuse_credit(self):
+        """混乱互击保留 42 的 FFFF。无贡献、来源不符、非控制席或重复命令均不能结算。"""
+        users, masks = self.loading(2)
+        self.ready(users, masks)
+        host, guest = users
+        rows = list(struct.iter_unpack('<HBHHBBBB', self.first_map[1][11:11+11*self.first_map[1][10]]))
+        uid, source = rows[0][2], rows[1][2]
+
+        def report(net, other, damage, count):
+            """50BC70 写两项标识、有符号累计伤害和次数低字。"""
+            return struct.pack('<HH16xBHHIH8x', uid, 65535, 1, net, other, damage, count)
+
+        cmd = report(0x211, source, 1000, 2)
+        self.assign(host, uid, guest.actor)
+        host.send(42, cmd)
+        self.barrier(host)
+        guest.send(42, struct.pack('<HH25x', uid, 65535))
+        for bad in ((0x211, uid, 1, 1), (0x211, 65535, 1, 1), (0xf000, source, 1, 1),
+                    (0x211, source, 0, 1), (0x211, source, 1, 0), (0x211, source, 0xffffffff, 1)):
+            guest.send(42, report(*bad))
+        self.barrier(guest)
+        self.assertEqual([xp for xp, _ in self.progress()], [0, 0])
+        guest.send(42, cmd)
+        for user in users:
+            self.assertEqual(self.read(user, 38)[:2], struct.pack('<H', uid))
+            self.assertGreater(struct.unpack_from('<I', self.read(user, 37), 1)[0], 0)
+        after = self.progress()
+        guest.send(42, cmd)
+        self.barrier(guest)
+        self.assertEqual(self.progress(), after)
 
     def test_master_authorization(self):
         """同 UID 的召唤域、旧控制者、未入席角色和非房主都不能取得地图结算权。"""
@@ -223,7 +297,7 @@ class PartyCombat(unittest.TestCase):
         steps = ([(0, 0)] if room[0] else []) + [(0, 1), (0, 2)] + ([boss] if boss[0] else [])
         count = expected = 0
         while True:
-            rows = list(struct.iter_unpack('<HBHHBBBB', room[11:-2]))
+            rows = list(struct.iter_unpack('<HBHHBBBB', room[11:11+11*room[10]]))
             for _, _, uid, _, level, kind, *_ in rows:
                 self.assertEqual(level, 1)
                 cmd = struct.pack('<HH25x', uid, users[count % len(users)].actor)
@@ -283,22 +357,47 @@ class PartyCombat(unittest.TestCase):
             self.assertEqual(struct.unpack_from('<III', reward, 1), (base, extra, base-int(base/2.5)))
             self.assertEqual(struct.unpack_from('<I', reward, 13)[0], avatar)
             self.assertEqual(struct.unpack_from('<III', reward, 34), (channel, 0, 0))
-            self.assertEqual(len(reward), 47+4*9+16)
+            offset = 47
+            cards = []
+            for _ in range(4):
+                quantity, item, coins = struct.unpack_from('<BII', reward, offset)
+                self.assertIn(quantity, (1, 2))
+                self.assertEqual(item, 0)
+                cards.append((quantity, coins))
+                offset += 1 + 8 * quantity
+            self.assertEqual(len(reward), offset + 16)
             rewards.append(reward)
             p.send(49, bytes(28))
         self.assertEqual(len(set(rewards)), 1)
+        for p in users:
+            p.send(72)
+            self.assertEqual(p.receive(), (1, 72, bytes([1])))
+            p.send(73)
+            self.assertEqual(p.receive(), (1, 73, struct.pack('<B4H', 1, 1, 1, 1, 1)))
         for seat, p in enumerate(users):
             cmd = bytes([0, seat])
             p.send(74, cmd)
             table = b'\1'+b''.join(bytes([s if s<=seat else 255,255,0]) for s in range(4))
             for other in users:
                 self.assertEqual(other.receive(), (1, 74, table))
-            self.assertEqual(p.receive()[:2], (0,14))
+            for _ in range(cards[seat][0]):
+                self.assertEqual(p.receive()[:2], (0,14))
             p.send(74, cmd)
             self.assertEqual(p.receive(), (1,74,table))
         for i, (exp, gold) in enumerate(self.progress()):
             self.assertEqual(exp, total)
-            self.assertEqual(gold-original[i][1], struct.unpack_from('<I', rewards[i],52+9*i)[0])
+            self.assertEqual(gold-original[i][1], cards[i][1])
+        # 队员不能替队长确认，悬停只同步候选项。队长确认后每个人回到原门点。
+        time.sleep(4.1)
+        users[2].send(75, bytes([1, 2]))
+        leader.send(75, bytes([2, 1]))
+        for p in users:
+            self.assertEqual(p.receive(), (1, 75, bytes([1, 2, 1])))
+        leader.send(75, bytes([1, 2]))
+        for p in users:
+            self.assertEqual(p.receive(), (1, 75, bytes([1, 1, 2])))
+            self.read(p, 23)
+            self.read(p, 24)
 
     def test_rollback(self):
         """第二个成员入账出错时第一份经验也回滚，继任队长仍可确认原 UID。"""

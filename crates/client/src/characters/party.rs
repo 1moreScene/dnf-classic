@@ -22,7 +22,7 @@ enum Dropdown {
 pub(super) struct PartyUi {
     pub list: BTreeMap<u16, Party>,
     pub connected: bool,
-    keep: bool,
+    pub(super) keep: bool,
     #[serde(skip)]
     kicked: Option<u16>,
     pub own: Option<Party>,
@@ -241,13 +241,13 @@ impl PartyUi {
             return Ok(false);
         }
         match f.opcode {
-            town::CITRIS_NOTIFICATION_4 => {
+            town::CITRIS_NOTIFICATION_4 | town::CITRIS_NOTIFICATION_33 => {
                 // 4257B1 只更新本机体力。425816 在收到 100 时播放，与 SP 和等级提示分开。
                 let [stamina] = f.body.as_slice() else {
                     anyhow::bail!("invalid stamina notification");
                 };
                 self.stamina.insert(actor, u16::from(*stamina));
-                if *stamina == 100 {
+                if f.opcode == town::CITRIS_NOTIFICATION_4 && *stamina == 100 {
                     audio.play("STAMINA_RECOVER");
                 }
                 return Ok(self.visible || self.own.is_some());
@@ -1443,6 +1443,75 @@ impl CharacterFlow {
     ) -> Result<()> {
         for frame in frames {
             match frame.opcode {
+                dnf_protocol::inventory::COOLTIME_ITEM_INFO | dnf_protocol::inventory::EFFECT_ITEM_INFO if frame.kind == 0 => {
+                    let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
+                    self.game_ui.restore_item_cool_times(assets, &frame, now)?;
+                    self.dirty = true;
+                }
+                dnf_protocol::pvp::PVP_ROOMS | dnf_protocol::pvp::PVP_ROOM_STATE | dnf_protocol::pvp::PVP_SEATS => {
+                    use dnf_protocol::pvp::*;
+                    if let Some(local) = &self.active
+                        && let Some(world) = self.dungeon.as_mut().map(|r| &mut r.world)
+                            .or_else(|| self.town.as_mut().map(|t| &mut t.world))
+                    {
+                        let view = &mut world.object_scene;
+                        match frame.opcode {
+                            PVP_ROOMS => {
+                                let rooms = PvpRoomInfo::parse_list(&frame.body)?;
+                                self.dirty |= view.receive_rooms(local.actor_id, &rooms);
+                            }
+                            PVP_ROOM_STATE => {
+                                let state = PvpRoomState::parse(&frame.body)?;
+                                if view.room == Some(state.room) {
+                                    view.pvp = Some(state);
+                                    self.dirty = true;
+                                }
+                            }
+                            _ if view.room.is_some() => {
+                                let seats = PvpSeats::parse(&frame.body)?;
+                                self.dirty |= view.receive_seats(local.actor_id, &seats);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                town::START_GAME
+                    if frame.kind == 1
+                        && let [0, 0x16, seat @ 0..=3] = frame.body.as_slice() =>
+                {
+                    // 412103 至 41222A 按失败席位区分本人和队友，消息写入聊天栏。
+                    let member = self.party.own.and_then(|p| p.members[usize::from(*seat)]);
+                    let local = self.active.as_ref().map(|a| a.actor_id);
+                    let text = if member != local
+                        && let Some(who) = member.and_then(|id| self.party.characters.get(&id))
+                    {
+                        assets.strings.getStr(724)?.replacen("%s", &who.name, 1)
+                    } else {
+                        assets.strings.getStr(723)?.to_owned()
+                    };
+                    self.game_ui.chatting.system_notice(23, text);
+                    self.dirty = true;
+                }
+                dungeon::EPLP_COMMAND if frame.kind==1 => {
+                    if let [1,phase,action @ 0..=2]=frame.body[..] && let Some(room)=&mut self.dungeon {
+                        room.eplp_received(action);
+                        if phase==1 {
+                            self.eplp_action=Some(action);
+                            self.retry=if action==0&&!self.party_follower(){self.dungeon.as_ref().and_then(DungeonScene::retry_request)}else{None};
+                        }
+                        self.dirty=true;
+                    }
+                }
+                town::USER_AREA if self.eplp_action.is_some() && frame.kind==0 => {
+                    let entry=town::AreaState::parse(&frame.body)?;
+                    if Some(entry.actor_id)==self.game_ui.data.actor_id {
+                        self.restore_town(assets,scene,entry)?;
+                        let action=self.eplp_action.take().unwrap();
+                        if action!=2 && !self.party_follower(){
+                            self.send(Request::StartGame)?;
+                        }
+                    }
+                }
                 town::WORLD_MAP_NOTIFICATION => {
                     let town = self.town.as_mut().context("selection outside town")?;
                     let current = dnf_pvf::town::Town::load(&assets.pvf, town.entry.town)?;
@@ -1467,8 +1536,11 @@ impl CharacterFlow {
                     self.game_ui.advance_dialog(true)?;
                     // 214 只在城镇受理，进图时撤销本地预留和仍按下的装扮栏修饰键。
                     self.game_ui.close_emblem()?;
+                    self.game_ui.close_claim()?;
                     self.game_ui.inventory.shift = [false; 2];
                     self.state.modal = None;
+                    // 44432F 切入选图，保留第二个维持位生效的冷却。
+                    self.game_ui.stackable_cool_times.reset(2);
                     self.worldmap = Some(crate::worldmap::Selection::load(
                         assets,
                         id,
@@ -1476,6 +1548,12 @@ impl CharacterFlow {
                         scene.elapsed_ms,
                     )?);
                     scene.audio.play("MAP_APPEAR");
+                    if let Some(request)=self.retry.take() && let Some(map)=&mut self.worldmap
+                        && let Some(index)=map.dungeons.iter().position(|d|d.id==i32::from(request.dungeon_index))
+                        && (map.selected==Some(index)||map.select(index)) && map.request().is_some(){
+                        map.submitted=true;
+                        self.send(Request::SelectDungeon(request))?;
+                    }
                     self.dirty = true;
                 }
                 dungeon::DUNGEON_INFO => {
@@ -1496,6 +1574,7 @@ impl CharacterFlow {
                         self.maps.as_ref().context("missing maps")?,
                         &frame,
                         active,
+                        &mut self.game_ui.data,
                         now as i32,
                     )?;
                     if self.state.page == Page::Town {
@@ -1525,7 +1604,7 @@ impl CharacterFlow {
                         .battle_frame(assets, &frame, seat)?;
                     self.dirty = true;
                 }
-                dungeon::MOVE_MAP | dungeon::SELECT_CARD
+                dungeon::MOVE_MAP | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD
                     if self.dungeon.is_some() && frame.kind == 1 =>
                 {
                     let seat = self

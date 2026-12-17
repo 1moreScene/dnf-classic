@@ -109,7 +109,7 @@ pub trait SkillUseEnvironment: MpEnvironment {
     fn send_skill_use(&mut self, notification: SkillUseNotification) -> Result<()>;
     /// 原 563460(DAT_010DC134,-1)，频道请求使用本地控制角色的倍率。
     fn local_skill_cool_time(&mut self, skill: &CNRDSkill) -> Result<i32>;
-    /// 原 BD3C60 的频道时间，正文只保留低十六位。
+    /// 原 BD3C60 返回十五位随机数，频道正文写入两个字节。
     fn channel_time(&mut self) -> i32;
     /// 原频道 0x29，和对等通知是两条传输路径。
     fn send_channel_skill_use(&mut self, skill: u8, cool_time: u16, time: u16) -> Result<()>;

@@ -89,14 +89,10 @@ impl CharacterRuntime {
             9
         } else {
             // 93F9D0 使用房间随机基准加调用点给定编号的十倍。
-            let seed = status.room_seed.wrapping_add(0x14a6c9a * 10);
-            11 + (crate::random::SeededRandom { seed }.next_value() % 4) as u8
+            11 + crate::random::room_random(status.room_seed, 0x14a6c9a, 4) as u8
         };
-        let rate = status.wear_rates[usize::from(kind == ArmorBreak)];
         for _ in 0..count {
-            if ((self.damage.random_value() % 1000) as i32) < rate {
-                status.durability_requests.push(slot);
-            }
+            self.request_wear(slot, -1);
         }
     }
     /// 4C0150 消费当前碰撞源的已安装 ATK，火属性先解冻，再按三个槽顺序尝试附加。
@@ -161,7 +157,18 @@ impl CharacterRuntime {
         {
             return Ok(());
         }
-        let states = &mut self.resources.statuses;
+        self.resources.statuses.lightning_hit(attacker, contact);
+        Ok(())
+    }
+}
+impl ActiveStatuses {
+    /// 526D10 按每条感电的剩余次数合并本次即时攻击。
+    pub(crate) fn lightning_hit(
+        &mut self,
+        attacker: [u16; 2],
+        contact: crate::collision::CollisionBox,
+    ) {
+        let states = self;
         let mut damage = 0i32;
         let slot = &mut states.slots[Lightning as usize];
         for v in &mut slot.instances {
@@ -181,8 +188,9 @@ impl CharacterRuntime {
                 contact,
             });
         }
-        Ok(())
     }
+}
+impl CharacterRuntime {
     /// 529810 先消费本帧数值，再移除到期记录。持续伤害以累计值之差结算，帧率不改变总量。
     pub(crate) fn update_active_statuses(&mut self) -> Result<()> {
         if self.resources.statuses.active().next().is_none() {
@@ -198,8 +206,58 @@ impl CharacterRuntime {
         let poison = self.attributes.integer("[poison resistance]")?;
         let burn = self.attributes.integer("[burn resistance]")?;
         let states = &mut self.resources.statuses;
+        let StatusTick {
+            dirty,
+            damage,
+            immediate,
+            blood,
+            removed,
+            ..
+        } = states.advance_slots(now, moving, self.controlling, fire, poison, burn);
+        if blood {
+            states.visuals.bleed(now);
+            self.resources.play("BLOOD_DROP_LOOP");
+        }
+        for kind in removed {
+            self.end_status(kind);
+        }
+        if dirty {
+            self.refresh_active_statuses()?;
+        }
+        if damage > 0 && self.controlling {
+            self.request_hp(self.hp.value.saturating_sub(damage), immediate)?;
+        }
+        if self.hp.dead {
+            self.clear_active_statuses(false)?;
+        }
+        Ok(())
+    }
+}
+
+/// 角色请求 HP 与怪物死亡归属分别消费同一轮结算。
+pub(crate) struct StatusTick {
+    dirty: bool,
+    pub damage: i32,
+    pub owner: Option<[u16; 2]>,
+    immediate: bool,
+    blood: bool,
+    removed: Vec<ActiveStatus>,
+}
+impl ActiveStatuses {
+    /// 529810 的时间与分段伤害，非控制端也推进时间，绝不主动扣血。
+    pub(crate) fn advance_slots(
+        &mut self,
+        now: i32,
+        moving: bool,
+        controlling: bool,
+        fire: i32,
+        poison: i32,
+        burn: i32,
+    ) -> StatusTick {
+        let states = self;
         let mut dirty = false;
         let mut damage = 0i32;
+        let mut owner = None;
         let mut immediate = false;
         let mut blood = false;
         let mut removed = vec![];
@@ -209,12 +267,11 @@ impl CharacterRuntime {
                 continue;
             }
             let before = slot.instances.len();
+            let mut contributions = Vec::new();
             for v in &mut slot.instances {
                 let elapsed = now.wrapping_sub(v.started).max(0).saturating_add(v.shake);
                 v.elapsed = elapsed.max(v.elapsed);
-                if !self.controlling {
-                    continue;
-                }
+                let previous_damage = damage;
                 let scale = if v.source.user {
                     states.table.user_damage_rate
                 } else {
@@ -231,7 +288,8 @@ impl CharacterRuntime {
                             v.elapsed = v.duration;
                             continue;
                         }
-                        if kind == Burn
+                        if controlling
+                            && kind == Burn
                             && v.next_burn > 0
                             && v.elapsed.min(v.duration) >= v.next_burn
                         {
@@ -273,7 +331,7 @@ impl CharacterRuntime {
                             immediate = true;
                         }
                     }
-                    Stone if v.elapsed >= v.duration => {
+                    Stone if controlling && v.elapsed >= v.duration => {
                         states.attacks.push(StatusAttack::Stone {
                             damage: v.parameters[0],
                             owner: v.source.parent.or(v.source.identity),
@@ -281,6 +339,26 @@ impl CharacterRuntime {
                     }
                     _ => {}
                 }
+                if damage > previous_damage {
+                    let amount = damage - previous_damage;
+                    owner = v.source.parent.or(v.source.identity);
+                    contributions.push((v.source.identity, amount));
+                    slot.pending_number = slot.pending_number.saturating_add(amount);
+                }
+            }
+            // 52A27A、52A2D7 各槽独立计时。中毒含等号，灼伤严格越界，出血随实际跳数。
+            let elapsed = now.wrapping_sub(slot.next_number);
+            if match kind {
+                Poison => elapsed >= 0,
+                Burn => elapsed > 0,
+                Bleeding => !contributions.is_empty(),
+                _ => false,
+            } {
+                if slot.pending_number > 0 {
+                    states.numbers.push((slot.pending_number, contributions));
+                }
+                slot.pending_number = 0;
+                slot.next_number = now.wrapping_add(500);
             }
             if slot.instances.iter().all(|v| v.remaining() == 0) {
                 states.visuals.end(kind, now, slot.instances.first());
@@ -289,22 +367,14 @@ impl CharacterRuntime {
             slot.instances.retain(|v| v.remaining() > 0);
             dirty |= slot.instances.len() != before;
         }
-        if blood {
-            states.visuals.bleed(now);
-            self.resources.play("BLOOD_DROP_LOOP");
+
+        StatusTick {
+            dirty,
+            damage: if controlling { damage } else { 0 },
+            owner,
+            immediate,
+            blood,
+            removed,
         }
-        for kind in removed {
-            self.end_status(kind);
-        }
-        if dirty {
-            self.refresh_active_statuses()?;
-        }
-        if damage > 0 && self.controlling {
-            self.request_hp(self.hp.value.saturating_sub(damage), immediate)?;
-        }
-        if self.hp.dead {
-            self.clear_active_statuses(false)?;
-        }
-        Ok(())
     }
 }

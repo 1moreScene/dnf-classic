@@ -4,23 +4,138 @@ use super::*;
 #[derive(Debug, Serialize)]
 pub struct Stackable {
     pub path: String,
+    /// 与 EQU 一样保留原词条引用，目录检索无需逐次重读 STK。
+    #[serde(skip)]
+    pub name: Option<TextValue>,
     pub icon: Option<Icon>,
+    pub field_image: Option<Icon>,
+    pub kind: String,
+    pub type_parameter: i32,
+    /// 8D8347 的六个职业标记及 8D891F、8D9DA5 写入的公共使用条件。
+    pub usable_jobs: [bool; JOBS.len()],
+    pub minimum_level: i32,
+    pub disabled: bool,
+    pub stack_limit: Option<i32>,
+    pub move_wav: Option<String>,
+    pub expiration_date: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<Box<MaterialItem>>,
+    pub cool_time: StackableCoolTime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<Box<RecoveryItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consumable: Option<Box<Consumable>>,
+}
+
+/// 8D892A..8D89FD 的四个独立声明。条件效果 [cooltime] 不属于物品使用冷却。
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+pub struct StackableCoolTime {
+    pub duration_ms: i32,
+    pub group: Option<i32>,
+    pub party: bool,
+    pub maintenance: [bool; 3],
 }
 impl Stackable {
-    /// 注册时只投影图标；完整说明按当前悬停目标读取。
-    pub(super) fn parse(path: String, raw: &[u8]) -> Result<Self> {
-        let mut r = Reader::new(raw)?;
-        let icon = if let Some(i) = r
-            .values
-            .iter()
-            .position(|v| v.kind == TokenKind::Tag && v.value.eq_ignore_ascii_case("[icon]"))
-        {
-            r.at = i + 1;
-            Some(icon(&mut r)?)
+    /// 4C742B、4C760D..4C762F。设计图只跳过角色等级限制。
+    pub fn meets_level_and_enabled(&self, level: i32) -> bool {
+        !self.disabled && (level >= self.minimum_level || self.kind == "[recipe]")
+    }
+
+    /// 只读取顶层声明。附魔中的冷却或属性不能覆盖物品自身字段。
+    pub fn read(path: String, fields: &ItemFields) -> Result<Self> {
+        let declaration = fields
+            .field("[stackable type]")
+            .context("missing STK type")?;
+        let mut ty = declaration.reader();
+        let kind = ty.string()?;
+        let type_parameter = ty.integer()?;
+        ensure!(!ty.more() && !declaration.closed, "invalid STK type");
+        let mut cool_time = StackableCoolTime::default();
+        let mut image = None;
+        let mut field_image = None;
+        let mut stack_limit = None;
+        let mut move_wav = None;
+        let mut expiration_date = None;
+        let mut recovery = false;
+        let mut usable_jobs = [false; JOBS.len()];
+        let mut minimum_level = 0;
+        let mut disabled = false;
+        for field in &fields.0 {
+            let mut r = field.reader();
+            match field.tag.as_str() {
+                "[usable job]" => {
+                    ensure!(field.closed && r.more(), "missing usable jobs");
+                    while r.more() {
+                        let name = job(&mut r, "[all]")?;
+                        for (flag, tag) in usable_jobs.iter_mut().zip(JOBS) {
+                            *flag |= name == "[all]" || name == tag;
+                        }
+                    }
+                    continue;
+                }
+                "[minimum level]" => minimum_level = r.integer()?,
+                "[disable]" => disabled = true,
+                "[icon]" => image = Some(icon(&mut r)?),
+                "[field image]" => field_image = Some(icon(&mut r)?),
+                "[move wav]" => move_wav = Some(r.string()?),
+                "[stack limit]" => {
+                    let limit = r.integer()?;
+                    ensure!(limit > 0, "invalid stack limit");
+                    stack_limit = Some(limit);
+                }
+                "[expiration date]" => expiration_date = Some(r.integer()?),
+                "[cool time]" => cool_time.duration_ms = r.integer()?,
+                "[cooltime group]" => {
+                    let group = r.integer()?;
+                    cool_time.group = (group != -1).then_some(group);
+                }
+                "[party cooltime]" => cool_time.party = r.integer()? != 0,
+                "[cooltime maintenance]" => {
+                    cool_time.maintenance = r.integers::<3>()?.map(|v| v != 0)
+                }
+                "[hp recovery]" | "[mp recovery]" | "[active status recovery]" => {
+                    recovery = true;
+                    continue;
+                }
+                _ => continue,
+            }
+            ensure!(
+                !r.more() && !field.closed,
+                "invalid STK field {}",
+                field.tag
+            );
+        }
+        let material = if matches!(
+            kind.as_str(),
+            "[material]" | "[material expert job]" | "[quest]"
+        ) {
+            ensure!(image.is_some() && move_wav.is_some(), "incomplete material");
+            Some(Box::new(MaterialItem::read(fields)?))
         } else {
             None
         };
-        Ok(Self { path, icon })
+        Ok(Self {
+            path,
+            name: fields.field("[name]").and_then(|field| field.text.clone()),
+            icon: image,
+            field_image,
+            kind,
+            type_parameter,
+            usable_jobs,
+            minimum_level,
+            disabled,
+            stack_limit,
+            move_wav,
+            expiration_date,
+            material,
+            cool_time,
+            consumable: Consumable::read(fields)?,
+            recovery: if recovery {
+                RecoveryItem::parse(fields)?.map(Box::new)
+            } else {
+                None
+            },
+        })
     }
 }
 

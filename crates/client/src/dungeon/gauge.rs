@@ -1,6 +1,6 @@
 //! A4EBB0 记录最后命中的对象，A4F5A0 绘制地下城怪物生命条。
 use super::{Assets, DungeonScene, Scene, combat::RoomCombat};
-use crate::game_ui::GaugeValue;
+use crate::game_ui::{GaugeHistory, interpolate};
 use crate::{
     font::Font,
     layout::{image, styled_text},
@@ -8,11 +8,10 @@ use crate::{
 use anyhow::{Result, ensure};
 use dnf_game::dungeon::battle::Monster;
 use dnf_pvf::ui::TextStyle;
-use std::collections::VecDeque;
 
 const BASE: &str = "interface/base.img";
 const CATEGORY: &str = "common/etc/category.img";
-const COMBO: &str = "common/etc/combo.img";
+pub(super) const COMBO: &str = "common/etc/combo.img";
 const WIDTH: i32 = 475;
 
 /// A4F5F9 的底图和右端，以及 A4F5A0 后半段的分类图标原点。
@@ -54,15 +53,6 @@ fn extent(max_hp: i32, reference: i32) -> i32 {
     (i64::from(max_hp) * 160 / i64::from(reference)) as i32
 }
 
-/// 原版先转换成完整逻辑长度，裁剪只作用于绘制阶段。
-fn interpolate(last: i32, index: i32, count: i32) -> i32 {
-    GaugeValue {
-        current: index,
-        maximum: count,
-    }
-    .extent(last)
-}
-
 pub(super) struct MonsterGauge {
     id: [u16; 2],
     kind: u8,
@@ -72,12 +62,9 @@ pub(super) struct MonsterGauge {
     hp: i32,
     max_hp: i32,
     total: i32,
-    current: i32,
+    history: GaugeHistory,
     now: i32,
     dead: Option<i32>,
-    damage: VecDeque<(i32, i32)>,
-    // 逻辑区间及受击闪光透明度。最旧的区间在 500 毫秒后逐步回退。
-    trails: Vec<(i32, i32, u8)>,
 }
 
 impl RoomCombat {
@@ -177,11 +164,9 @@ impl MonsterGauge {
             hp: before,
             max_hp,
             total,
-            current: interpolate(total, before, max_hp),
+            history: GaugeHistory::new(interpolate(total, before, max_hp)),
             now,
             dead: None,
-            damage: VecDeque::new(),
-            trails: vec![],
         })
     }
 
@@ -195,51 +180,31 @@ impl MonsterGauge {
             self.dead = None;
         }
         let next = interpolate(self.total, hp, self.max_hp);
-        if next < self.current {
-            self.damage.push_front((self.current, now));
-        }
-        while self.damage.front().is_some_and(|&(end, _)| end <= next) {
-            self.damage.pop_front();
-        }
-        self.current = next;
-        self.trails.clear();
-        let mut left = next;
-        for &(end, time) in &self.damage {
-            let elapsed = now.wrapping_sub(time);
-            if elapsed >= 500 {
-                break;
-            }
-            self.trails
-                .push((left, end, interpolate(255, 500 - elapsed, 500) as u8));
-            left = end;
-        }
-        if self.damage.len() > self.trails.len()
-            && let Some(&(end, time)) = self.damage.back()
-        {
-            let elapsed = now.wrapping_sub(time) - 500;
-            let right =
-                end - interpolate(self.total, elapsed, self.total.saturating_mul(5).min(6000));
-            if right > left {
-                self.trails.push((left, right, 0));
-            } else {
-                self.damage.truncate(self.trails.len());
-            }
-        }
+        self.history.advance(
+            next,
+            now,
+            self.total,
+            self.total.saturating_mul(5).min(6000),
+        );
         self.dead
-            .is_none_or(|time| now.wrapping_sub(time) < 1000 || !self.damage.is_empty())
+            .is_none_or(|time| now.wrapping_sub(time) < 1000 || !self.history.trails.is_empty())
     }
 
     /// A417D0 当前最上层也计入剩余条数，整条恰好为 475 时不额外加一。
     fn layers(&self) -> i32 {
-        let end = self.trails.last().map_or(self.current, |v| v.1);
+        let end = self
+            .history
+            .trails
+            .last()
+            .map_or(self.history.current, |v| v.1);
         (end - 1).div_euclid(WIDTH) + 1
     }
 
     /// 离屏测试读取逻辑长度，不在正式画面上写调试文本。
     pub(super) fn inspect(&self) -> serde_json::Value {
         serde_json::json!({"identity":self.id,"kind":self.kind,"label":self.label,"face":self.face,"icons":self.icons,
-            "hp":self.hp,"max_hp":self.max_hp,"total":self.total,"width":self.total.min(WIDTH),"current":self.current,
-            "layers":self.layers(),"trails":self.trails,"dead":self.dead.is_some()})
+            "hp":self.hp,"max_hp":self.max_hp,"total":self.total,"width":self.total.min(WIDTH),"current":self.history.current,
+            "layers":self.layers(),"trails":self.history.trails,"dead":self.dead.is_some()})
     }
 
     /// 以原坐标先画底图、端盖和头像，再叠加血量、分类和原名称。
@@ -274,8 +239,8 @@ impl MonsterGauge {
             boss,
             offset: (self.now / 50).rem_euclid(38),
         };
-        fill.range(0, self.current, None)?;
-        for &(from, to, flash) in &self.trails {
+        fill.range(0, self.history.current, None)?;
+        for &(from, to, flash) in &self.history.trails {
             fill.range(from, to, Some(flash))?;
         }
         if self.layers() > 1 {
@@ -495,7 +460,7 @@ mod tests {
             assert!(g.face.is_some() && !g.icons.is_empty());
             assert!(g.advance(m.hp * 3 / 4, 0));
             assert!(g.advance(m.hp / 2, 150));
-            assert_eq!(g.trails.len(), 2);
+            assert_eq!(g.history.trails.len(), 2);
             if g.kind == 3 {
                 assert!(g.layers() > 1);
             }
@@ -518,7 +483,7 @@ mod tests {
                 }
             }
             assert!(g.advance(m.hp, 200));
-            assert!(g.trails.is_empty());
+            assert!(g.history.trails.is_empty());
             assert!(g.advance(0, 300));
             assert!(g.advance(0, 1299));
             assert!(!g.advance(0, 7000));

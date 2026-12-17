@@ -56,26 +56,44 @@ impl RegenerationState {
             .recovery_elapsed_ms()
             .wrapping_sub(self.previous_ms) as f32;
         self.previous_ms = environment.recovery_elapsed_ms();
-        // 原 FILD 整数恢复率与 f32 时间相乘，乘法中途保持 x87 的双精度，最后 FSTP f32。
-        let mut hp = amount(environment.hp_regeneration()?, elapsed, 0.01);
-        if environment.game_mode() != 4 {
-            hp = (environment.hp_scale()? * f64::from(hp)) as f32;
-        }
-        self.hp_fraction += hp;
-        if self.hp_fraction.abs() >= 1.0 {
-            let integer = truncate_i32(f64::from(self.hp_fraction));
+        let rate = environment.hp_regeneration()?;
+        let scale = if environment.game_mode() != 4 {
+            Some(environment.hp_scale()?)
+        } else {
+            None
+        };
+        if let Some(integer) = self.accumulate_hp(rate, elapsed, scale) {
             let requested = environment.hp().wrapping_add(integer);
             environment.request_hp(requested)?;
             self.hp_fraction -= integer as f32;
         }
-        self.mp_fraction += amount(environment.mp_regeneration()?, elapsed, 0.05);
-        if self.mp_fraction.abs() >= 1.0 {
-            let integer = truncate_i32(f64::from(self.mp_fraction));
+        if let Some(integer) = self.accumulate_mp(environment.mp_regeneration()?, elapsed) {
             let requested = environment.mp().wrapping_add(integer);
             environment.request_mp(requested)?;
             self.mp_fraction -= integer as f32;
         }
         Ok(())
+    }
+
+    /// 4BCA8B…4BCB2A 先将恢复量落单精度，再应用场景倍率。角色与怪物共享余额计算。
+    pub(crate) fn accumulate_hp(
+        &mut self,
+        rate: i32,
+        elapsed: f32,
+        scale: Option<f64>,
+    ) -> Option<i32> {
+        let mut hp = amount(rate, elapsed, 0.01);
+        if let Some(scale) = scale {
+            hp = (scale * f64::from(hp)) as f32;
+        }
+        self.hp_fraction += hp;
+        (self.hp_fraction.abs() >= 1.).then(|| truncate_i32(f64::from(self.hp_fraction)))
+    }
+
+    /// 4BCB99..4BCBDF 的小数余额，角色和怪物在实际请求前取相同的整数部分。
+    pub(crate) fn accumulate_mp(&mut self, rate: i32, elapsed: f32) -> Option<i32> {
+        self.mp_fraction += amount(rate, elapsed, 0.05);
+        (self.mp_fraction.abs() >= 1.).then(|| truncate_i32(f64::from(self.mp_fraction)))
     }
 }
 

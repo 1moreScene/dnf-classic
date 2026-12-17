@@ -4,7 +4,7 @@
 
 文件数：7568；解密后总字节数：4515621；带词法诊断文件：0。
 
-以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+下表区分动作声明、通用执行器和怪物实例的实际支持范围。详见 [AI 与 ACT 核对记录](../../ai-act.md)。
 
 内容分类 `empty`：1 个文件。示例：
 
@@ -22,7 +22,7 @@
 | [+] | 738 | 412 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:57 | 词法识别；语义待验证 |
 | [-] | 4 | 1 | passiveobject/actionobject/monster/tower_of_despair/action/reina04.act:17 | 词法识别；语义待验证 |
 | [/APPENDAGE] | 113 | 105 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:51 | 词法识别；语义待验证 |
-| [/BEHAVIOR] | 14176 | 4500 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:365 | 词法识别；语义待验证 |
+| [/BEHAVIOR] | 14176 | 4500 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:365 | 结束行为组。 |
 | [/BEHVIOR] | 1 | 1 | monster/newmonsters/golem/ricubaby/action/bomb.act:128 | 词法识别；语义待验证 |
 | [/CASTING EX] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:64 | 词法识别；语义待验证 |
 | [/CHECKUP] | 4694 | 1413 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:25 | 词法识别；语义待验证 |
@@ -38,26 +38,26 @@
 | [/IS NOT INDEX] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/block2.act:44 | 词法识别；语义待验证 |
 | [/IS OBJECT TYPE] | 184 | 112 | monster/newmonsters/goblin/guardianmaster/action/attack.act:49 | 词法识别；语义待验证 |
 | [/IS TEAM] | 28 | 14 | passiveobject/actionobject/spc/_cannontrap/action/bodyleft.act:28 | 词法识别；语义待验证 |
-| [/MOTION] | 7515 | 7514 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:9 | 词法识别；语义待验证 |
+| [/MOTION] | 7515 | 7514 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:9 | 结束动作演出声明。 |
 | [/PULL APPENDAGE EX] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:61 | 词法识别；语义待验证 |
 | [/RANDOM SELECT] | 543 | 265 | passiveobject/actionobject/spc/despair_tower/sjar/action/sjar_coin_fortune_appear.act:22 | 词法识别；语义待验证 |
 | [/RANDOM] | 2 | 1 | passiveobject/actionobject/monster/blood_an/action/move_back.act:24 | 词法识别；语义待验证 |
 | [/RHYTHM ACTION] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/frontfly_attack2.act:84 | 词法识别；语义待验证 |
 | [/SET POS FORCE] | 185 | 93 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:40 | 词法识别；语义待验证 |
 | [/SET SPEED] | 1329 | 682 | passiveobject/actionobject/monster/riding/action/drak_sword.act:42 | 词法识别；语义待验证 |
-| [/SOUND PROBABILITY] | 20 | 20 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:18 | 词法识别；语义待验证 |
-| [/SOUND] | 1552 | 1551 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:7 | 词法识别；语义待验证 |
-| [/SPEECH] | 500 | 496 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:29 | 词法识别；语义待验证 |
+| [/SOUND PROBABILITY] | 20 | 20 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:18 | 结束带权重的声音表。 |
+| [/SOUND] | 1552 | 1551 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:7 | 结束声音表。 |
+| [/SPEECH] | 500 | 496 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:29 | 结束台词表。 |
 | [/SUB ANI WITH XYZ] | 14 | 14 | passiveobject/actionobject/spc/laowu/action/buff.act:22 | 词法识别；语义待验证 |
-| [/SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:60 | 词法识别；语义待验证 |
-| [/SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:8 | 词法识别；语义待验证 |
+| [/SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:60 | 结束带二维偏移的附加动画表。 |
+| [/SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:8 | 结束附加动画表。 |
 | [/SUMMON APC] | 15 | 13 | passiveobject/actionobject/monster/giselle/action/joker.act:28 | 词法识别；语义待验证 |
 | [/SUMMON MONSETER] | 1 | 1 | passiveobject/actionobject/monster/gashengrigun/action/summon.act:50 | 词法识别；语义待验证 |
 | [/SUMMON MONSTER] | 382 | 252 | monster/newmonsters/realsky/mirkius/action/summon.act:26 | 词法识别；语义待验证 |
 | [/TEAM] | 9 | 6 | passiveobject/actionobject/common/action/goblin_fire_arrow.act:16 | 词法识别；语义待验证 |
 | [/TELEPORT] | 134 | 92 | monster/newmonsters/draconian/magneus/action/hallucination.act:42 | 词法识别；语义待验证 |
 | [/TIRGGER] | 2 | 1 | passiveobject/actionobject/breakableobject/action/scasaegg_fluid.act:48 | 词法识别；语义待验证 |
-| [/TRIGGER] | 14895 | 4461 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:51 | 词法识别；语义待验证 |
+| [/TRIGGER] | 14895 | 4461 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:51 | 结束触发器声明。 |
 | [/sound] | 3 | 3 | monster/newmonsters/aradman/grim_neuer/action/damage1.act:7 | 词法识别；语义待验证 |
 | [&lt;=] | 2372 | 1073 | passiveobject/actionobject/spc/laowu/action/buff.act:35 | 词法识别；语义待验证 |
 | [&lt;] | 1114 | 428 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:27 | 词法识别；语义待验证 |
@@ -78,13 +78,13 @@
 | [ALL] | 1 | 1 | monster/act8/mermanhook/action/fastmove.act:27 | 词法识别；语义待验证 |
 | [APPEND HIT] | 24 | 22 | passiveobject/actionobject/spc/despair_tower/action/sogno_hit.act:40 | 词法识别；语义待验证 |
 | [APPENDAGE] | 113 | 105 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:40 | 词法识别；语义待验证 |
-| [ATTACKRECT] | 373 | 306 | passiveobject/actionobject/common/action/junktree.act:38 | 词法识别；语义待验证 |
+| [ATTACKRECT] | 373 | 306 | passiveobject/actionobject/common/action/junktree.act:38 | 控制攻击判定开关或重置已命中记录。 |
 | [ATTACK] | 619 | 497 | monster/newmonsters/aradman/grim_kungfu_staff/action/jump.act:45 | 词法识别；语义待验证 |
 | [ATTACK_COMMAND] | 28 | 24 | passiveobject/actionobject/monster/action/darkattack2.act:23 | 词法识别；语义待验证 |
 | [AXIS INDEX] | 1 | 1 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/dash.act:68 | 词法识别；语义待验证 |
 | [BACKSIDE] | 1 | 1 | passiveobject/actionobject/monster/shonan/action/wave_mosis.act:32 | 词法识别；语义待验证 |
-| [BASE ANI] | 7511 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:2 | 词法识别；语义待验证 |
-| [BEHAVIOR] | 14215 | 4510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:346 | 词法识别；语义待验证 |
+| [BASE ANI] | 7511 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:2 | 相对 ACT 所在目录定位主体 ANI。无主体时保留空路径。 |
+| [BEHAVIOR] | 14215 | 4510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:346 | 按出现顺序登记一组行为，编号从零开始。 |
 | [BOUNCE FROM THE WALL] | 2 | 1 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:56 | 词法识别；语义待验证 |
 | [CAMOUFLAGE] | 5 | 5 | monster/newmonsters/lizardman/avengers/alecto/action/backroll.act:57 | 词法识别；语义待验证 |
 | [CASTING EX] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:58 | 词法识别；语义待验证 |
@@ -92,8 +92,8 @@
 | [CENTER MSG] | 11 | 1 | passiveobject/actionobject/spc/despair_tower/action/control_drop.act:337 | 词法识别；语义待验证 |
 | [CHANGE ACTION FILE] | 284 | 79 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:52 | 词法识别；语义待验证 |
 | [CHANGE ATTACK INFO] | 1 | 1 | monster/goblin/action_goblin/changeattackinfo.act:15 | 词法识别；语义待验证 |
-| [CHANGE ATTACKINFO] | 31 | 24 | passiveobject/actionobject/monster/shonan/action/kaizen_thunder.act:84 | 词法识别；语义待验证 |
-| [CHANGE DIRECTION BY TARGET] | 26 | 26 | monster/newmonsters/ranjerus/fireman/action/return_damage1.act:22 | 词法识别；语义待验证 |
+| [CHANGE ATTACKINFO] | 31 | 24 | passiveobject/actionobject/monster/shonan/action/kaizen_thunder.act:84 | 按相对路径切换攻击资料。怪物已接入无条件自身帧变更。 |
+| [CHANGE DIRECTION BY TARGET] | 26 | 26 | monster/newmonsters/ranjerus/fireman/action/return_damage1.act:22 | 非零开启按目标转向，零关闭。 |
 | [CHANGE DISGUISER] | 1 | 1 | passiveobject/actionobject/monster/action/quest_masa.act:16 | 词法识别；语义待验证 |
 | [CHANGE FLOATING HEIGHT] | 1 | 1 | monster/act8/chiefmong/action/proc.act:38 | 词法识别；语义待验证 |
 | [CHANGE GRAVITY] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/purple_autotile_gravity00.act:20 | 词法识别；语义待验证 |
@@ -115,21 +115,21 @@
 | [CHECKED NO] | 3603 | 800 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:26 | 词法识别；语义待验证 |
 | [CHECKUP OBJECT] | 1654 | 1007 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:14 | 词法识别；语义待验证 |
 | [CHECKUP] | 4713 | 1418 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:17 | 词法识别；语义待验证 |
-| [COLOR CHANGE EFFECT] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:54 | 词法识别；语义待验证 |
+| [COLOR CHANGE EFFECT] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:54 | AF20B8 / AF22AD 选取活动对象。5AB570、5AB790 设置通道与缩放的起止值，5AB919 检查寿命。装备召唤的自身帧效果随主体显示。 |
 | [COOLTIME RESET] | 1 | 1 | monster/newmonsters/goblin/action_sample/action/cooltimereset.act:11 | 词法识别；语义待验证 |
 | [CREATE OBJECT] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/proc.act:4 | 词法识别；语义待验证 |
-| [CREATE PASSIVEOBJECT] | 7414 | 1865 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:347 | 词法识别；语义待验证 |
+| [CREATE PASSIVEOBJECT] | 7414 | 1865 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:347 | AF5050 创建独立物件。AEB972 处理继承等级，AEB9B3 与 AEBB18 分别处理无 PTL 和带 PTL 的位置，4FA3A0 或 4FA610 发送 15。脚本怪物仅预编译固定自身帧创建，见 equipment-combat.md。 |
 | [CURSE APPENDAGE] | 1 | 1 | monster/goblin/action_goblin/curseappendage.act:16 | 词法识别；语义待验证 |
 | [CUSTOM] | 2581 | 932 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:40 | 词法识别；语义待验证 |
 | [DAMAGE HP] | 12 | 12 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:31 | 词法识别；语义待验证 |
 | [DAMAGE] | 58 | 30 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:62 | 词法识别；语义待验证 |
 | [DARKSCALP APPENDAGE] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/bakal/nagor/action/darkscalp.act:41 | 词法识别；语义待验证 |
 | [DEFAULT ATTACK INFO] | 3 | 3 | monster/newmonsters/gbl/webcannon/action/buster.act:13 | 词法识别；语义待验证 |
-| [DEFAULT ATTACKINFO] | 7 | 7 | passiveobject/actionobject/spc/_avengers/overkill2/action/loop.act:16 | 词法识别；语义待验证 |
+| [DEFAULT ATTACKINFO] | 7 | 7 | passiveobject/actionobject/spc/_avengers/overkill2/action/loop.act:16 | 声明动作默认攻击资料的文件名。 |
 | [DEFAULT] | 26 | 26 | passiveobject/actionobject/monster/shonan/action/poison.act:158 | 词法识别；语义待验证 |
 | [DELETE APPENDAGE] | 21 | 19 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:201 | 词法识别；语义待验证 |
 | [DESTROY OBJECT] | 7 | 7 | monster/act8/dark_ghost/action/proc.act:4 | 词法识别；语义待验证 |
-| [DESTROY] | 1613 | 1517 | passiveobject/actionobject/spc/laowu/action/buff.act:42 | 词法识别；语义待验证 |
+| [DESTROY] | 1613 | 1517 | passiveobject/actionobject/spc/laowu/action/buff.act:42 | AF64D2 生成操作数 14。AECEB4 按目标类别分派，怪物经 +67C 退场，普通物件经 +170 请求销毁。未挂频道行的召唤怪物由控制者发 17。 |
 | [DIE_COMMAND] | 2 | 2 | monster/newmonsters/goblinkingdom/glig/glig/action/grow.act:52 | 词法识别；语义待验证 |
 | [DIM] | 765 | 445 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:20 | 词法识别；语义待验证 |
 | [DIRECT DO BEHAVIOR] | 49 | 42 | monster/newmonsters/direzie/action/backstep.act:57 | 词法识别；语义待验证 |
@@ -138,7 +138,7 @@
 | [DISPLAY TARGET] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:62 | 词法识别；语义待验证 |
 | [DISTANCE] | 1168 | 584 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:39 | 词法识别；语义待验证 |
 | [DISTROY] | 1 | 1 | passiveobject/actionobject/common/action/jeff_obliquemissile.act:30 | 词法识别；语义待验证 |
-| [DO BEHAVIOR] | 16159 | 4416 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:48 | 词法识别；语义待验证 |
+| [DO BEHAVIOR] | 16159 | 4416 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:48 | 按选择器和行为下标执行，选择结果为空时受触发器条件约束。 |
 | [DO ME] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:63 | 词法识别；语义待验证 |
 | [DO PROC BEHAVIOR] | 102 | 45 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:13 | 词法识别；语义待验证 |
 | [DOWN] | 69 | 62 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:59 | 词法识别；语义待验证 |
@@ -150,10 +150,10 @@
 | [EFFECT GREEN START] | 2 | 1 | passiveobject/actionobject/monster/wooden_doll/action/buttom_eff.act:32 | 词法识别；语义待验证 |
 | [EFFECT RED END] | 33 | 32 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:55 | 词法识别；语义待验证 |
 | [EFFECT RED START] | 2 | 1 | passiveobject/actionobject/monster/wooden_doll/action/buttom_eff.act:28 | 词法识别；语义待验证 |
-| [ENABLE] | 1635 | 625 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:11 | 词法识别；语义待验证 |
-| [END] | 170 | 165 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:55 | 词法识别；语义待验证 |
+| [ENABLE] | 1635 | 625 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:11 | 读取触发器的初始开关。运行中修改仅影响对应实例。 |
+| [END] | 170 | 165 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:55 | 作为 SET ACTION 参数时，AF6D99 对应操作数 12。AEB490 暂存下一状态与参数，在当前动作结束时提交。 |
 | [ENEMY TEAM] | 9 | 7 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/bloodsucking.act:78 | 词法识别；语义待验证 |
-| [ETC_COMMAND] | 41 | 41 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:31 | 词法识别；语义待验证 |
+| [ETC_COMMAND] | 41 | 41 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:31 | 读取命令、是否传目标和持续时间。控制端按 0x34 发送，接收端校验对象与控制权。 |
 | [FACE TO FACE] | 5 | 3 | monster/act8/dark_ghost/action/attack1_start_hero.act:47 | 词法识别；语义待验证 |
 | [FALL] | 12 | 12 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/fall_tile.act:26 | 词法识别；语义待验证 |
 | [FIX DIRECTION] | 463 | 91 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:358 | 词法识别；语义待验证 |
@@ -165,7 +165,7 @@
 | [FOLLOWING TARGET] | 27 | 21 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:97 | 词法识别；语义待验证 |
 | [FOLLOWING TYPE] | 2 | 2 | passiveobject/actionobject/monster/giselle/action/joker.act:46 | 词法识别；语义待验证 |
 | [FORCE] | 28 | 28 | passiveobject/actionobject/monster/shonan/action/poison.act:160 | 词法识别；语义待验证 |
-| [FRAME] | 11261 | 3665 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:10 | 词法识别；语义待验证 |
+| [FRAME] | 11261 | 3665 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:10 | 起止帧构成包含两端的触发区间。 |
 | [FRONTSIDE] | 8 | 4 | passiveobject/actionobject/monster/dimensiongate/bakal/gold/action/attack_shield.act:32 | 词法识别；语义待验证 |
 | [GET TARGET] | 126 | 92 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:46 | 词法识别；语义待验证 |
 | [GET TIME] | 1017 | 340 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:23 | 词法识别；语义待验证 |
@@ -183,7 +183,7 @@
 | [INDEX] | 7812 | 2070 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:348 | 词法识别；语义待验证 |
 | [INFECTION APPENDAGE] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/insent/action/basic2.act:52 | 词法识别；语义待验证 |
 | [IS BACKPOS] | 6 | 3 | passiveobject/actionobject/breakableobject/action/pub_table_overturn.act:30 | 词法识别；语义待验证 |
-| [IS DIRECTION TO MOVE] | 8 | 7 | monster/act8/zombie_marine/action/move.act:16 | 词法识别；语义待验证 |
+| [IS DIRECTION TO MOVE] | 8 | 7 | monster/act8/zombie_marine/action/move.act:16 | 将移动方向开关归一化后写入当前实例。 |
 | [IS END MAP VERTICALLY] | 1 | 1 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:49 | 词法识别；语义待验证 |
 | [IS END MAP] | 3 | 3 | passiveobject/actionobject/spc/_testcyclone/action/hurricaneofjudgement.act:64 | 词法识别；语义待验证 |
 | [IS FIRE DAMAGE] | 5 | 5 | passiveobject/actionobject/monster/direzie/action/divol_down.act:41 | 词法识别；语义待验证 |
@@ -215,15 +215,15 @@
 | [LEFT] | 101 | 51 | passiveobject/actionobject/monster/silverspoon/action/danger_prison_destory.act:59 | 词法识别；语义待验证 |
 | [LEVEL] | 7812 | 2070 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:352 | 词法识别；语义待验证 |
 | [LIFE TIME] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:61 | 词法识别；语义待验证 |
-| [LIMIT] | 966 | 610 | passiveobject/actionobject/spc/_snipescope/action/body.act:12 | 词法识别；语义待验证 |
+| [LIMIT] | 966 | 610 | passiveobject/actionobject/spc/_snipescope/action/body.act:12 | 正值限制触发次数。执行器按动作实例计数。 |
 | [LOAD TARGET] | 66 | 22 | monster/act8/botticelli/action/turn2.act:49 | 词法识别；语义待验证 |
 | [LOW] | 40 | 35 | passiveobject/actionobject/monster/gbl_breeding/action/worm_blood2.act:49 | 词法识别；语义待验证 |
 | [MAGIC CIRCLE] | 45 | 25 | monster/newmonsters/realsky/mirkius/action/summon.act:25 | 词法识别；语义待验证 |
-| [ME] | 15017 | 4220 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:49 | 词法识别；语义待验证 |
+| [ME] | 15017 | 4220 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:49 | 使用当前动作所属对象。 |
 | [MIND CONTROL APPENDAGE] | 4 | 4 | monster/newmonsters/ranjerus/maryjane/action/cast.act:40 | 词法识别；语义待验证 |
 | [MONSTER TEAM] | 18 | 10 | monster/newmonsters/heaven/captainshured/action/destroyyou.act:107 | 词法识别；语义待验证 |
 | [MONSTER] | 477 | 311 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:4 | 词法识别；语义待验证 |
-| [MOTION] | 7523 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:1 | 词法识别；语义待验证 |
+| [MOTION] | 7523 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:1 | 开始动作演出声明。 |
 | [MOVE ME] | 139 | 90 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:39 | 词法识别；语义待验证 |
 | [MOVE REDUCE] | 9 | 9 | monster/newmonsters/ranjerus/g3/action/stay1.act:996 | 词法识别；语义待验证 |
 | [MOVE TARGET] | 19 | 17 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/tell.act:25 | 词法识别；语义待验证 |
@@ -245,15 +245,15 @@
 | [NOW] | 1652 | 1332 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:669 | 词法识别；语义待验证 |
 | [OFF] | 3473 | 801 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:364 | 词法识别；语义待验证 |
 | [OFf] | 3 | 3 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/rad_ballb2.act:257 | 词法识别；语义待验证 |
-| [ON ATTACKSUCCESS] | 311 | 298 | passiveobject/actionobject/monster/riding/action/drak_sword.act:17 | 词法识别；语义待验证 |
+| [ON ATTACKSUCCESS] | 311 | 298 | passiveobject/actionobject/monster/riding/action/drak_sword.act:17 | 攻击成功时触发。不同对象的事件接入范围见执行说明。 |
 | [ON CREATE OBJECT] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/proc.act:2 | 词法识别；语义待验证 |
 | [ON DAMAGE] | 240 | 168 | monster/newmonsters/ancient/noir_dimension_gate/action/proc.act:2 | 词法识别；语义待验证 |
 | [ON DESTROY ME] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/sidefly.act:418 | 词法识别；语义待验证 |
 | [ON DESTROY OBJECT] | 14 | 13 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/aura.act:45 | 词法识别；语义待验证 |
-| [ON END ACTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/warningblock.act:71 | 词法识别；语义待验证 |
+| [ON END ACTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/warningblock.act:71 | 在退出动作时触发，区别于主体动画结束。 |
 | [ON END BEHAVIOR] | 5 | 5 | monster/act8/burnbotti/action/turn1.act:25 | 词法识别；语义待验证 |
 | [ON MOVE COLLISION] | 8 | 8 | passiveobject/actionobject/monster/riding/action/bullet_red.act:6 | 词法识别；语义待验证 |
-| [ON SET ACTION] | 473 | 462 | monster/newmonsters/realsky/mirkius/action/summon.act:6 | 词法识别；语义待验证 |
+| [ON SET ACTION] | 473 | 462 | monster/newmonsters/realsky/mirkius/action/summon.act:6 | 在安装动作时触发。 |
 | [ON] | 2605 | 671 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:12 | 词法识别；语义待验证 |
 | [OVERTURN] | 18 | 18 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:73 | 词法识别；语义待验证 |
 | [PARTICLE FILENAME] | 7412 | 1863 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:350 | 词法识别；语义待验证 |
@@ -285,10 +285,10 @@
 | [SAY SPEECH] | 172 | 117 | passiveobject/actionobject/monster/treasurenamed/action/runaway.act:14 | 词法识别；语义待验证 |
 | [SEND DO BEHAVIOR] | 61 | 60 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/red_success_07_tile.act:153 | 词法识别；语义待验证 |
 | [SEND MESSAGE] | 71 | 67 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:30 | 词法识别；语义待验证 |
-| [SET ACTION] | 1822 | 1479 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:666 | 词法识别；语义待验证 |
+| [SET ACTION] | 1822 | 1479 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:666 | AED61C 将 ATTACK 编为状态 8 和原攻击下标。NOW 立即请求，END 由当前动作保存至结束。不同接收对象使用各自的状态表。 |
 | [SET COLOR] | 4 | 4 | monster/goblin/action_goblin/die.act:26 | 词法识别；语义待验证 |
 | [SET DAMAGE BOX] | 19 | 15 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/jail_p.act:58 | 词法识别；语义待验证 |
-| [SET DAMAGE CHECK] | 4 | 4 | monster/newmonsters/bwanga/action/move2.act:33 | 词法识别；语义待验证 |
+| [SET DAMAGE CHECK] | 4 | 4 | monster/newmonsters/bwanga/action/move2.act:33 | 启用时按第二个参数设置累计伤害时长，禁用时停止统计。两者均重置累计值和计时。 |
 | [SET DIRECTION] | 225 | 204 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:66 | 词法识别；语义待验证 |
 | [SET FRAME] | 173 | 140 | passiveobject/actionobject/spc/_snipescope/action/body.act:29 | 词法识别；语义待验证 |
 | [SET GRABABLE] | 6 | 4 | monster/newmonsters/silverspoon/silverclown_crutches/action/a_rara.act:117 | 词法识别；语义待验证 |
@@ -301,7 +301,7 @@
 | [SET POS FORCE] | 185 | 93 | passiveobject/actionobject/monster/grim/priest_noirfera/action/counter1_4.act:32 | 词法识别；语义待验证 |
 | [SET RANDOM TARGET] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/changetarget.act:24 | 词法识别；语义待验证 |
 | [SET SAVED TARGET] | 4 | 4 | monster/act8/botticelli/action/turn2.act:112 | 词法识别；语义待验证 |
-| [SET SPEED] | 1333 | 685 | passiveobject/actionobject/monster/riding/action/drak_sword.act:36 | 词法识别；语义待验证 |
+| [SET SPEED] | 1333 | 685 | passiveobject/actionobject/monster/riding/action/drak_sword.act:36 | AF5E55 到 AF6012 读取指定各轴。AEC8C8 调用接收者 +CC，向左时将 X 取反，Y 不反向。脚本召唤怪物已接平面速度与碰撞，Z 轴仍须单独核对。 |
 | [SET TEAM] | 40 | 23 | passiveobject/actionobject/monster/at_5t_walker/action/rocketboom.act:49 | 词法识别；语义待验证 |
 | [SET USE HOMING] | 29 | 22 | passiveobject/actionobject/monster/action/blackhole_mine.act:23 | 词法识别；语义待验证 |
 | [SET VISIBLITY] | 11 | 6 | passiveobject/actionobject/monster/bloodbutterfly/action/cocoon_chr_start.act:42 | 词法识别；语义待验证 |
@@ -310,15 +310,15 @@
 | [SHAKE INPUT] | 1 | 1 | passiveobject/actionobject/monster/action/bubble_explosion.act:5 | 词法识别；语义待验证 |
 | [SHAKING] | 175 | 167 | passiveobject/actionobject/common/action/junktree.act:35 | 词法识别；语义待验证 |
 | [SIT] | 20 | 20 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:70 | 词法识别；语义待验证 |
-| [SOUND PROBABILITY] | 20 | 20 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:14 | 词法识别；语义待验证 |
-| [SOUND] | 1554 | 1552 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:4 | 词法识别；语义待验证 |
-| [SPEECH] | 500 | 496 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:25 | 词法识别；语义待验证 |
+| [SOUND PROBABILITY] | 20 | 20 | passiveobject/actionobject/monster/jeff/dummy_assaulter/action/shoot.act:14 | 每组为声音名、帧号和权重。抽样上界为总权重与 100 的较大者，剩余区间静音。 |
+| [SOUND] | 1554 | 1552 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:4 | 每组为声音名和帧号，权重 100。同帧多项共同抽取。 |
+| [SPEECH] | 500 | 496 | monster/newmonsters/goblin/madman_gonlin/action/buff1.act:25 | 每组为台词引用、帧号和概率。通用执行器产生台词事件，怪物显示未接入。 |
 | [SPEED] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:54 | 词法识别；语义待验证 |
 | [STAND] | 172 | 157 | monster/act8/botticelli/action/turn2.act:162 | 词法识别；语义待验证 |
 | [STAY] | 53 | 53 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:53 | 词法识别；语义待验证 |
 | [SUB ANI WITH XYZ] | 14 | 14 | passiveobject/actionobject/spc/laowu/action/buff.act:9 | 词法识别；语义待验证 |
-| [SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:39 | 词法识别；语义待验证 |
-| [SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:4 | 词法识别；语义待验证 |
+| [SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:39 | 每组在路径、帧和层次后增加 X、Y 偏移。翻面仅改变 X 偏移方向。 |
+| [SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:4 | 每组依次为 ANI 路径、主体触发帧和层次。负层位于主体后方。 |
 | [SUMMON APC] | 15 | 13 | passiveobject/actionobject/monster/giselle/action/joker.act:16 | 词法识别；语义待验证 |
 | [SUMMON MARK] | 4 | 4 | passiveobject/actionobject/spc/airsword/action/ssword00_1.act:38 | 词法识别；语义待验证 |
 | [SUMMON MASTER] | 76 | 57 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/aura.act:47 | 词法识别；语义待验证 |
@@ -334,7 +334,7 @@
 | [TO TARGET] | 95 | 89 | monster/newmonsters/screamingcave/kingnugol/action/laserspit.act:67 | 词法识别；语义待验证 |
 | [TRIGGER CHECK] | 1471 | 143 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:39 | 词法识别；语义待验证 |
 | [TRIGGER QUESTEVENT] | 4 | 4 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/action/success.act:51 | 词法识别；语义待验证 |
-| [TRIGGER] | 18024 | 4466 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:10 | 词法识别；语义待验证 |
+| [TRIGGER] | 18024 | 4466 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:10 | 外层按出现顺序登记触发器。在行为中按原动作与触发器下标控制开关。 |
 | [UP] | 48 | 26 | monster/newmonsters/heaven/captainshured/action/destroyyou.act:45 | 词法识别；语义待验证 |
 | [USE MAP POS] | 1408 | 291 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:360 | 词法识别；语义待验证 |
 | [USE MY BASEPOS] | 132 | 67 | passiveobject/actionobject/spc/airsword/action/ssword02.act:32 | 词法识别；语义待验证 |

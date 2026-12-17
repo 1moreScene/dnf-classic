@@ -123,6 +123,7 @@ fn run() -> Result<()> {
             let mut declarations = 0;
             let mut tags = BTreeMap::<String, usize>::new();
             let mut diagnostics = Vec::new();
+            let mut warnings = Vec::new();
             for entry in archive
                 .entries()
                 .iter()
@@ -139,6 +140,11 @@ fn run() -> Result<()> {
                     })
                 } else {
                     dnf_pvf::skill::SkillDocument::parse(&raw).map(|v| {
+                        if !v.warnings.is_empty() {
+                            warnings.push(
+                                serde_json::json!({"path": entry.path, "warnings": v.warnings}),
+                            );
+                        }
                         v.declarations
                             .into_iter()
                             .map(|v| v.tag)
@@ -157,9 +163,14 @@ fn run() -> Result<()> {
                     ),
                 }
             }
-            json(
-                &serde_json::json!({"count": count, "declarations": declarations, "tags": tags, "diagnostics": diagnostics}),
-            )
+            let mut report = serde_json::json!({
+                "count": count, "declarations": declarations,
+                "tags": tags, "diagnostics": diagnostics
+            });
+            if !attack {
+                report["warnings"] = warnings.into();
+            }
+            json(&report)
         }
         "dungeon-verify" => verify_dungeons(&archive),
         "town-verify" => {
@@ -617,6 +628,35 @@ fn type_file(ext: &str) -> PathBuf {
 
 /// 按实测统计生成类型索引及标签位置文档。
 fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
+    let atk: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/atk-meanings.json"))?;
+    let exj: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/exj-meanings.json"))?;
+    let stk: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/stk-meanings.json"))?;
+    let skl: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/skl-meanings.json"))?;
+    // 只采用带普通装备字段或条件证据的分类型释义，避免将同名的 STK 或旧样例解释写进 EQU。
+    let meanings: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/items/meanings.json"))?;
+    let ptl: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/ptl-meanings.json"))?;
+    let obj: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/obj-meanings.json"))?;
+    let map_meanings: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/map-meanings.json"))?;
+    let dgn_meanings: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/dgn-meanings.json"))?;
+    let mob: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/mob-meanings.json"))?;
+    let ai: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/ai-meanings.json"))?;
+    let act: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/act-meanings.json"))?;
+    let aic: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/aic-meanings.json"))?;
+    let key: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/key-meanings.json"))?;
     let mut index = format!(
         "# PVF 文件类型与文本标签清单\n\n本目录由 `pvf-tool inventory` 生成。\n\n\
 来源 SHA-256：`{}`。目录及全部 {} 个条目均通过 Classic CRC32 校验。\n\n\
@@ -657,7 +697,31 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             group.files,
             group.decrypted_bytes,
             group.files_with_lexical_errors,
-            if ext == ".ui" {
+            if ext == ".mob" {
+                "下表区分声明读取、实际消费及待核对的标签。版本、原始地址、支持范围和缺口见 [MOB 核对记录](../../mob.md)。"
+            } else if ext == ".ai" {
+                "下表区分脚本读取与场景执行。角色按键表、怪物动作槽及尚未接入的事件见 [AI 与 ACT 核对记录](../../ai-act.md)。"
+            } else if ext == ".act" {
+                "下表区分动作声明、通用执行器和怪物实例的实际支持范围。详见 [AI 与 ACT 核对记录](../../ai-act.md)。"
+            } else if ext == ".key" {
+                "按键流的控制转移、创建指令及异常源文件见 [AI 与 ACT 核对记录](../../ai-act.md)。"
+            } else if ext == ".aic" {
+                "下表区分模板读取与实际消费。角色入场、控制端和未覆盖的场景见 [AI 与 ACT 核对记录](../../ai-act.md)。"
+            } else if ext == ".atk" {
+                "下表按原始拼写统计。声明安装、运行时消费和严格诊断的范围见 [ATK 攻击信息](../../atk.md)。数值类型、大小写与失败读取规则按同版本 8A19D0。"
+            } else if ext == ".skl" {
+                "表中区分声明、按模式装载和实际消费。原程序地址、源文件警告及未接入的前置功能见 [SKL 技能声明](../../skl.md)。"
+            } else if ext == ".ptl" {
+                "本表列出 PTL 的参数与消费位置。旧韩文拼写按归档配对，原版执行证据与资源缺口见 [PTL 核对记录](../../ptl.md)。"
+            } else if ext == ".obj" {
+                "本表区分声明读取、运行时消费与仅保留原文的字段。原版入口和未覆盖的场景见 [OBJ 核对记录](../../obj.md)。"
+            } else if ext == ".equ" {
+                "次数涵盖所有 EQU 文件。标为普通装备条件的释义限于 [if] 和 [then] 及套装对应区段，不能外推到同名根标签。依据和验证边界见[普通装备条件](../../equipment-conditions.md)和[普通装备字段](../../equipment-fields.md)。"
+            } else if ext == ".stk" {
+                "本表的附魔释义限于[怪物卡片、徽章和附魔配方](../../enchant.md)。冷却字段的解析、判定、维持和绘制见[物品与技能使用反馈](../../../resources/use-feedback.md)。其他标签的统计不代表已实现对应行为。"
+            } else if ext == ".exj" {
+                "本表的释义限于[附魔师](../../enchant.md)，其他副职业未核对。"
+            } else if ext == ".ui" {
                 "本表统计标签拼写与位置。UI 的完整计数记录、15 种控件参数和格式验证已实现，见 [UI 格式与证据](../../ui.md)。控件运行时消费者的覆盖范围另行列明。"
             } else if ext == ".ani" {
                 "本表统计文本标签拼写与位置。两种 ANI 的字段、参数与验证范围见 [ANI 格式与证据](../../ani.md)。"
@@ -678,6 +742,16 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
         doc.push_str("| 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |\n| --- | ---: | ---: | --- | --- |\n");
         for (name, tag) in &group.tags {
             let sample = &tag.samples[0];
+            let explanation = (ext == ".equ").then(|| &meanings["equ"][name]).and_then(|row| {
+                let label = row["sources"].as_array()?.iter().find_map(|s| match s.as_str()? {
+                    "docs/pvf-script/equipment-conditions.md" => Some("普通装备条件"),
+                    "docs/pvf-script/equipment-fields.md" => Some("普通装备"),
+                    "docs/pvf-script/item-info.md" => Some("物品说明"),
+                    "docs/pvf-script/mastery.md" => Some("职业精通"),
+                    _ => None,
+                })?;
+                Some(format!("{label} · {}", markdown(row["meaning"].as_str()?)))
+            });
             doc.push_str(&format!(
                 "| {} | {} | {} | {}:{} | {} |\n",
                 markdown(name),
@@ -685,7 +759,45 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                 tag.files,
                 markdown(&sample.path),
                 sample.line,
-                if ext == ".ui" {
+                if let Some(text) = explanation.as_deref() {
+                    text
+                } else if ext == ".map" {
+                    map_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".dgn" {
+                    dgn_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".atk" {
+                    atk.get(name).map(String::as_str).unwrap_or("未核对的新标签")
+                } else if ext == ".mob" {
+                    mob.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".ai" {
+                    ai.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".act" {
+                    act.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".key" {
+                    key.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".aic" {
+                    aic.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".stk" {
+                    stk.get(&name.to_ascii_lowercase()).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".exj" {
+                    exj.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".etc" && name == "[durability decrease rate]" {
+                    "普通武器、非武器装备、神枪手武器的耐久消耗基础千分率，依次为三个整数。"
+                } else if ext == ".etc" && name == "[skill durability decrease rate]" {
+                    "技能耐久消耗的浮点系数，乘 SKL 的耐久度减少率。"
+                } else if ext == ".chr" && name == "[weapon hit info]" {
+                    "按武器位置保存命中资料。三个数值中的第二、第三项分别修正物理、魔法类型技能的耐久消耗率。"
+                } else if ext == ".chr" && name == "[/weapon hit info]" {
+                    "结束按武器位置排列的命中资料。"
+                } else if ext == ".skl" {
+                    skl.get(name).map(String::as_str).unwrap_or("未核对的新标签")
+                } else if ext == ".ptl" {
+                    ptl.get(name).map(String::as_str).unwrap_or("未核对的新标签")
+                } else if ext == ".obj" {
+                    obj.get(name).map(String::as_str).unwrap_or("未核对的新标签")
+                } else if ext == ".exj" {
+                "本表的释义限于[附魔师](../../enchant.md)，其他副职业未核对。"
+            } else if ext == ".ui" {
                     "完整控件记录解析"
                 } else if ext == ".ani" {
                     "见文本 ANI 结构统计"
@@ -693,6 +805,9 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     "词法识别；语义待验证"
                 }
             ));
+        }
+        if ext == ".atk" && !group.tags.contains_key("[human active status rate]") {
+            doc.push_str("\n原入口还识别来源中未出现的 `[human active status rate]`。单精度百分比乘 0.01f 存入 +E4，在模式允许且目标含 human armor 时缩放异常概率、时长及对应参数。\n");
         }
         if ext == ".ani" {
             let text = &report.text_ani;

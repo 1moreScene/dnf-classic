@@ -1,0 +1,256 @@
+{
+ "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+ "version": 50325,
+ "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+ "common": [
+  187,
+  185,
+  172,
+  173,
+  174
+ ],
+ "ranges": {
+  "equip": [
+   "0x4e8500",
+   "0x4e85a0",
+   "c23be9e04f8ea2205057af403e86382fa313a1aaf639afda8f31dd17b12160bb"
+  ],
+  "remove": [
+   "0x4e8720",
+   "0x4e87c0",
+   "33cdb77724380db7b9286f258c76be7c68fc5594e87a46760a5e7d3699a61ccf"
+  ],
+  "skills": [
+   "0x4e3e10",
+   "0x4e3e78",
+   "9c200457ef33a4d80cbd4025662f609079115411cf34ea94232fe309a30ee5af"
+  ],
+  "swordman": [
+   "0x792700",
+   "0x792900",
+   "35fcdb046d53e73399e965ae26a2fdc1481c70af4508d4cb916457e77bd92e5b"
+  ],
+  "armor_select": [
+   "0x4e24f0",
+   "0x4e29b6",
+   "0279c2c334c332dbeae52e93fa275bfd0d064938715434a72153db4b2ab450df"
+  ],
+  "armor_grade": [
+   "0x45a8c0",
+   "0x45a950",
+   "e7ea4c5f12fefab7e408eb5caa9d8db6b98beb6f996342438a41e6371d64250c"
+  ],
+  "armor_equipped": [
+   "0x5bc2c0",
+   "0x5bc760",
+   "b749d1f1c58d230a1746a4702e1e3c6c34aa13f7280610e947351a0bc9686a28"
+  ],
+  "armor_reset": [
+   "0x5bc760",
+   "0x5bcd60",
+   "c005e4234ef7199ad880c34d1e5984851e7742e54c0d5688b6a5b4fcc95640ce"
+  ],
+  "armor_weights": [
+   "0x5bcd60",
+   "0x5bcf30",
+   "89c084145d8f19853a1d0ad2b618321f1f56e72b1014c498fb2ac1c8f1e6ceeb"
+  ],
+  "armor_static": [
+   "0x5bcf30",
+   "0x5bde50",
+   "172da96baf7c44864532c17b17f8338f945afbfbf27a0226b8552b6b966bcfdf"
+  ],
+  "armor_unlearned": [
+   "0x5bde50",
+   "0x5be160",
+   "49009f7632191c1fc22485145a06e7fe2408237041a0e66a304e1b7cb530fafa"
+  ],
+  "armor_apply": [
+   "0x5be160",
+   "0x5be693",
+   "9c9cb0c2db3194386e39ad513033bda7140078238283f3d8333548a5a0d4c842"
+  ],
+  "weapon_equipped": [
+   "0x4dcbd0",
+   "0x4dcbf2",
+   "08de10e36ffb840ce2df49ffd1a8a23a35f7445eade2cd39ee53367cae99e03e"
+  ],
+  "weapon_constructor": [
+   "0x6fc160",
+   "0x6fc250",
+   "987b658e89db28aa875c4694c5bb6b4f294f4531d7fe5f01b1dd696a4d10ee62"
+  ],
+  "weapon_tables": [
+   "0x5c13f0",
+   "0x5c1bcd",
+   "5b11c6419dbe2aaaa496eb25b0548831b4245ba0c10dce150e9ad6a27f079efc"
+  ],
+  "weapon_attributes": [
+   "0x5c10b0",
+   "0x5c11d0",
+   "dd73afaac821cdf769dfcf5c407d8ce7f59083e4330b14a5916205d135bef462"
+  ],
+  "weapon_attack": [
+   "0x5c11d0",
+   "0x5c13e3",
+   "423eff94f51384ec5282952c3384c76038656f22d1c579ca8f7bde61aecbe9ff"
+  ],
+  "parameters": [
+   "0x43a310",
+   "0x43a360",
+   "92aae4ca3895849dc838d445d353d95ba2a27a1b6d949ad6b60a7e34fb20130a"
+  ],
+  "gunner": [
+   "0x70b0a0",
+   "0x70b1a0",
+   "a136e204e2ee817e1e1bfd987d9c9a386b86d6eaa23b01d3683d35d9834b0381"
+  ],
+  "draw": [
+   "0x7030b0",
+   "0x7030f0",
+   "e37c84cd8320f5aa86b008d59a238b4a30ef9f7e9afc8ce275d5ec50362e584c"
+  ]
+ },
+ "skills": {
+  "0": {
+   "4": "skill/swordman/lightswordmastery.skl",
+   "12": "skill/swordman/shortswordmastery.skl",
+   "13": "skill/swordman/blademastery.skl",
+   "14": "skill/swordman/heavyswordmastery.skl",
+   "15": "skill/swordman/bluntmastery.skl",
+   "27": "skill/swordman/weaponmasteryup.skl",
+   "35": "skill/swordman/ghostpowerup.skl",
+   "56": "skill/swordman/armormasteryheavybk.skl",
+   "61": "skill/swordman/armormasteryplatewave.skl",
+   "90": "skill/swordman/bleedingmastery.skl",
+   "93": "skill/swordman/armormasteryclothsb.skl",
+   "94": "skill/swordman/armormasterylightwm.skl",
+   "172": "skill/swordman/armormasterylight.skl",
+   "173": "skill/swordman/armormasteryheavy.skl",
+   "174": "skill/swordman/armormasteryplate.skl",
+   "177": "skill/swordman/throwmastery.skl",
+   "185": "skill/swordman/armormasteryleather.skl",
+   "187": "skill/swordman/armormasterycloth.skl"
+  },
+  "1": {
+   "45": "skill/fighter/clawmastery.skl",
+   "56": "skill/fighter/armormasterylightsk.skl",
+   "57": "skill/fighter/armormasterylightgp.skl",
+   "65": "skill/fighter/poisonmastery.skl",
+   "66": "skill/fighter/grabmastery.skl",
+   "73": "skill/fighter/armormasteryheavysp.skl",
+   "97": "skill/fighter/armormasteryclothnm.skl",
+   "172": "skill/fighter/armormasterylight.skl",
+   "173": "skill/fighter/armormasteryheavy.skl",
+   "174": "skill/fighter/armormasteryplate.skl",
+   "177": "skill/fighter/throwmastery.skl",
+   "185": "skill/fighter/armormasteryleather.skl",
+   "187": "skill/fighter/armormasterycloth.skl"
+  },
+  "2": {
+   "21": "skill/gunner/subweaponmastery.skl",
+   "52": "skill/gunner/handcannonmastery.skl",
+   "55": "skill/gunner/armormasteryleatherrg.skl",
+   "61": "skill/gunner/armormasteryleathersp.skl",
+   "91": "skill/gunner/armormasteryclothmn.skl",
+   "92": "skill/gunner/armormasteryheavyru.skl",
+   "172": "skill/gunner/armormasterylight.skl",
+   "173": "skill/gunner/armormasteryheavy.skl",
+   "174": "skill/gunner/armormasteryplate.skl",
+   "177": "skill/gunner/throwmastery.skl",
+   "185": "skill/gunner/armormasteryleather.skl",
+   "187": "skill/gunner/armormasterycloth.skl"
+  },
+  "3": {
+   "35": "skill/mage/spearmastery.skl",
+   "36": "skill/mage/polemastery.skl",
+   "60": "skill/mage/aurashieldmastery.skl",
+   "61": "skill/mage/fireelementmastery.skl",
+   "62": "skill/mage/waterelementmastery.skl",
+   "63": "skill/mage/darkelementmastery.skl",
+   "64": "skill/mage/lightelementmastery.skl",
+   "67": "skill/mage/fightleathermastery.skl",
+   "84": "skill/mage/combomastery.skl",
+   "102": "skill/mage/armormasteryleatherwc.skl",
+   "107": "skill/mage/armormasteryclothem.skl",
+   "108": "skill/mage/armormasteryclothsm.skl",
+   "172": "skill/mage/armormasterylight.skl",
+   "173": "skill/mage/armormasteryheavy.skl",
+   "174": "skill/mage/armormasteryplate.skl",
+   "177": "skill/mage/throwmastery.skl",
+   "185": "skill/mage/armormasteryleather.skl",
+   "187": "skill/mage/armormasterycloth.skl"
+  },
+  "4": {
+   "14": "skill/priest/technicalmastery.skl",
+   "15": "skill/priest/battleauramastery.skl",
+   "16": "skill/priest/corkscrewmastery.skl",
+   "17": "skill/priest/combinationmastery.skl",
+   "18": "skill/priest/hardpunchmastery.skl",
+   "34": "skill/priest/armormasteryplatecs.skl",
+   "68": "skill/priest/armormasteryclothec.skl",
+   "82": "skill/priest/scythemastery.skl",
+   "83": "skill/priest/battleaxemastery.skl",
+   "91": "skill/priest/armormasterylightif.skl",
+   "92": "skill/priest/armormasteryplateec.skl",
+   "96": "skill/priest/armormasteryheavyec.skl",
+   "172": "skill/priest/armormasterylight.skl",
+   "173": "skill/priest/armormasteryheavy.skl",
+   "174": "skill/priest/armormasteryplate.skl",
+   "177": "skill/priest/throwmastery.skl",
+   "185": "skill/priest/armormasteryleather.skl",
+   "187": "skill/priest/armormasterycloth.skl"
+  },
+  "5": {
+   "21": "skill/atgunner/subweaponmastery.skl",
+   "52": "skill/atgunner/handcannonmastery.skl",
+   "55": "skill/atgunner/armormasteryleatherrg.skl",
+   "61": "skill/atgunner/armormasteryleathersp.skl",
+   "91": "skill/atgunner/armormasteryclothmn.skl",
+   "92": "skill/atgunner/armormasteryheavyru.skl",
+   "172": "skill/atgunner/armormasterylight.skl",
+   "173": "skill/atgunner/armormasteryheavy.skl",
+   "174": "skill/atgunner/armormasteryplate.skl",
+   "177": "skill/atgunner/throwmastery.skl",
+   "185": "skill/atgunner/armormasteryleather.skl",
+   "187": "skill/atgunner/armormasterycloth.skl"
+  }
+ },
+ "armor": {
+  "[coat]": [
+   327,
+   238,
+   244,
+   233,
+   144
+  ],
+  "[shoulder]": [
+   309,
+   225,
+   233,
+   222,
+   141
+  ],
+  "[pants]": [
+   325,
+   235,
+   238,
+   232,
+   143
+  ],
+  "[shoes]": [
+   309,
+   234,
+   236,
+   224,
+   144
+  ],
+  "[waist]": [
+   301,
+   224,
+   227,
+   217,
+   136
+  ]
+ }
+}

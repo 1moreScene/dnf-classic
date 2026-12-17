@@ -1,0 +1,458 @@
+//! 543F23、544474 从当前按键流读取对象声明，沿用角色席位的实例号和创建消息。
+use super::*;
+use crate::{
+    action::{Candidate, Key, Kind, Number},
+    passive_object::{ObjectDefinition, ObjectSpawn, load_motion},
+};
+use dnf_protocol::peer::{
+    ParticleMovement, PassiveObjectPacket, StationaryObjectPacket, SummonMonster, SummonPacket,
+    passive_network,
+};
+use dnf_pvf::monster::ai::key::{Coordinate, Creation, Spawn};
+
+impl Apc {
+    /// 角色本体和已经登记的物件都通过实际双标识定位。
+    pub fn owns(&self, id: [u16; 2]) -> bool {
+        self.identity() == id
+            || self
+                .player
+                .objects
+                .instances
+                .iter()
+                .any(|o| o.peer_id == Some(id))
+    }
+    /// ACT 选择器通过同一角色键访问自身和物件的直接来源。
+    pub fn candidate(&self) -> Result<Candidate> {
+        let r = &self.player.runtime;
+        Ok(Candidate {
+            key: Key::Character(self.identity()),
+            network: Some(self.identity()),
+            kind: Kind::Apc,
+            team: Some(self.team.into()),
+            position: r.position(),
+            right: r.resources.facing == MovementDirection::Right,
+            level: r.level.into(),
+            hp: Some(r.hp.value),
+            max: Some(r.attributes.integer("[hp max]")?),
+            mp: Some(self.player.usage.mp.value),
+            alive: !r.hp.dead && !self.acknowledged && !self.unsummoning(),
+            confused: r.has_active_status(ActiveStatus::Confuse),
+            master: self.summoned.map(|(p, _)| Key::Character(p.source)),
+            ai_target: None,
+            attack: Some((&r.resources.motions.attack).into()),
+            velocity: Some(r.physics.axes.map(|x| x.velocity)),
+        })
+    }
+    /// 5440A6 的等级 -1 取目标等级，5442A2 的水平偏移按基准角色的方向镜像。
+    fn resolve(&self, s: &Spawn, t: Target<'_>) -> ([i32; 3], bool, i32) {
+        let me = &self.player.runtime;
+        let base = if s.my_base {
+            Target::Actor(&self.player)
+        } else {
+            t
+        };
+        let right = if s.my_direction {
+            me.resources.facing == MovementDirection::Right
+        } else {
+            t.right()
+        };
+        let mut rng = me.damage.random.borrow_mut();
+        let [x, y, z] = s.position.each_ref().map(|v| match v {
+            Coordinate::Fixed(n) => *n,
+            Coordinate::Range(l, h) => Number::Range(*l, *h).draw(&mut rng),
+            Coordinate::Select(a) => Number::Choice(a.clone()).draw(&mut rng),
+        });
+        let level = if s.level == -1 { t.level() } else { s.level };
+        let [bx, by, bz] = base.position();
+        let [_, ty, _] = t.position();
+        let summon = matches!(s.kind, Creation::Monster { .. });
+        let sign = if summon { right } else { base.right() };
+        let x = bx.wrapping_add(if sign { x } else { x.wrapping_neg() });
+        let pos = if summon {
+            [x, ty.wrapping_add(y), z]
+        } else {
+            [x, by.wrapping_add(y), bz.wrapping_add(z)]
+        };
+        (pos, right, level)
+    }
+    /// 按 544758 选择出场方式，召唤记录仍经普通 16 工厂创建。
+    fn summon_row(
+        &self,
+        s: &Spawn,
+        position: [i32; 3],
+        right: bool,
+        level: i32,
+    ) -> Result<SummonMonster> {
+        let [x, y, z] = position;
+        Ok(SummonMonster {
+            index: s.index.try_into()?,
+            level: level.try_into()?,
+            identity: [u16::MAX; 2],
+            direction: right.into(),
+            position: [x.try_into()?, y.try_into()?, z.try_into()?],
+            action: if matches!(s.kind, Creation::Monster { circle: true }) {
+                8
+            } else {
+                0
+            },
+            data: vec![],
+            parameters: None,
+            factory_argument: 0,
+            field_2d50: 0,
+        })
+    }
+    /// 收包时校验控制席位、队伍、怪物号、等级和附加数据。
+    pub(in crate::dungeon::battle) fn permits_summon(&self, sender: u16, p: &SummonPacket) -> bool {
+        self.master == Some(sender)
+            && !self.acknowledged
+            && !self.player.runtime.hp.dead
+            && self.team == p.team
+            && p.inherited == 0
+            && p.monsters.len() == 1
+            && self.ai.scripts.creations().any(|s| {
+                let row = &p.monsters[0];
+                if !matches!(s.kind, Creation::Monster { .. }) {
+                    return false;
+                }
+                let Ok(mut expected) =
+                    self.summon_row(s, row.position.map(i32::from), row.direction == 1, s.level)
+                else {
+                    return false;
+                };
+                expected.identity = row.identity;
+                expected == *row
+            })
+    }
+    /// 4FA3A0 走静止对象，带 PTL 的创建走公共运动编码。
+    fn spawn_key(
+        &mut self,
+        pvf: &Archive,
+        net: u16,
+        now: i32,
+        s: &Spawn,
+        t: Target<'_>,
+    ) -> Result<Option<SummonPacket>> {
+        let (position, right, level) = self.resolve(s, t);
+        let owner = self.identity();
+        let Creation::PassiveObject(path) = &s.kind else {
+            return Ok(Some(SummonPacket {
+                source: owner,
+                team: self.team,
+                inherited: 0,
+                channel: false,
+                monsters: vec![self.summon_row(s, position, right, level)?],
+            }));
+        };
+        let path = if path.is_empty() {
+            String::new()
+        } else {
+            relative(&self.ai.scripts.path, path)?
+        };
+        self.create_object(pvf, net, now, s.index, level, &path, position, right)?;
+        Ok(None)
+    }
+    /// 4E2382 → 4FA8F0 按角色朝向修正 X，放置物的高度偏移为零。
+    fn projectile(
+        &mut self,
+        pvf: &Archive,
+        net: u16,
+        now: i32,
+        projectile: items::Projectile,
+    ) -> Result<()> {
+        let [index, level, ..] = projectile.values;
+        let (dx, dz, _) = if projectile.style == 0 {
+            (0, 0, 0)
+        } else {
+            items::throw_origin(self.player.skill_environment.job)
+        };
+        let right = self.player.runtime.resources.facing == MovementDirection::Right;
+        let [x, y, z] = self.player.runtime.position();
+        let position = [
+            x + if right { dx } else { -dx },
+            y,
+            z + if projectile.style == 2 { 0 } else { dz },
+        ];
+        self.create_object(
+            pvf,
+            net,
+            now,
+            index.try_into()?,
+            level,
+            &projectile.particle,
+            position,
+            right,
+        )
+    }
+
+    /// KEY 和 STK 共用所属角色、OBJ 装载、运动编码和发布记录。
+    fn create_object(
+        &mut self,
+        pvf: &Archive,
+        net: u16,
+        now: i32,
+        index: u32,
+        level: i32,
+        path: &str,
+        position: [i32; 3],
+        right: bool,
+    ) -> Result<()> {
+        if !self.ai.scripts.character.profile.permits_object(index) {
+            return Ok(());
+        }
+        let owner = self.identity();
+        let spawn = ObjectSpawn {
+            definition: ObjectDefinition::load(pvf, index)?.into(),
+            level,
+            master: Some(Key::Character(owner)),
+        };
+        let world = &mut self.player.objects;
+        let id = if path.is_empty() {
+            world.send_child(owner, net, spawn, position, right.into(), now)?
+        } else {
+            world.create_moving(
+                spawn,
+                load_motion(pvf, path)?,
+                position,
+                right,
+                now,
+                Some((owner, net)),
+            )?
+        };
+        world.published.insert([net, id as u16]);
+        Ok(())
+    }
+}
+
+impl Battle {
+    /// 先与同席位的角色和召唤物同步占用表，再执行控制端本帧产生的创建请求。
+    pub fn create_apc_objects(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
+        others: &[&PlayerCharacter],
+        now: i32,
+    ) -> Result<()> {
+        if self.apcs.is_empty() {
+            return Ok(());
+        }
+        let seat = self
+            .roster
+            .members
+            .iter()
+            .position(|a| *a == Some(self.roster.local))
+            .context("missing APC seat")? as u8;
+        let net = passive_network(seat);
+        let mut summons = vec![];
+        for index in 0..self.apcs.len() {
+            let (before, rest) = self.apcs.split_at_mut(index);
+            let (a, after) = rest.split_first_mut().unwrap();
+            if a.unsummoning() { continue; }
+            if !a.acknowledged {
+                a.party.items.advance(&mut a.player, a.team, pvf, now)?;
+            }
+            let pending = std::mem::take(&mut a.ai.creations);
+            if a.acknowledged || !a.player.runtime.controlling || a.player.runtime.hp.dead {
+                continue;
+            }
+            let projectile = a.party.items.take_projectile();
+            // 技能创建记录与 15h 共用同一筛选。在对象参与碰撞、分配网络号之前丢弃受限记录。
+            let profile = &a.ai.scripts.character.profile;
+            if !profile.limited_objects.is_empty() {
+                a.player.objects.instances.retain(|o| {
+                    (o.creation.is_none() && o.stationary_creation.is_none())
+                        || profile.permits_object(o.definition.index)
+                });
+            }
+            let skill = a.player.objects.instances.iter().any(|o|o.stationary_creation.is_some() || o.creation.is_some());
+            if !pending.is_empty() || projectile.is_some() || skill {
+                a.player
+                    .objects
+                    .summon_ids
+                    .clone_from(&player.objects.summon_ids);
+                a.player.objects.summon_ids.extend(
+                    player
+                        .objects
+                        .instances
+                        .iter()
+                        .map(|o| o.local_identity()[1]),
+                );
+                a.player
+                    .objects
+                    .reserved_summons
+                    .clone_from(&player.objects.reserved_summons);
+                if skill {
+                    if others.is_empty() {
+                        a.player.objects.publish_creations(seat,&mut Vec::new())?;
+                    } else {
+                        a.player.objects.publish_creations(seat,&mut a.outgoing)?;
+                    }
+                }
+                if let Some(throw) = projectile {
+                    a.projectile(pvf, net, now, throw)?;
+                }
+                if !pending.is_empty()
+                    && let Some(t) = a.target(
+                        player,
+                        others,
+                        &self.monsters,
+                        before.iter().chain(after.iter()),
+                        now,
+                    )?
+                {
+                    for s in pending {
+                        if let Some(packet) = a.spawn_key(pvf, net, now, &s, t)? {
+                            summons.push(packet);
+                        }
+                    }
+                }
+                if !others.is_empty() {
+                    self.summons.shots.extend(a.player.objects.published.iter().filter(|id|id[0]==net).copied());
+                    player.objects.summon_ids.extend(
+                        a.player
+                            .objects
+                            .published
+                            .iter()
+                            .filter(|id| id[0] == net)
+                            .map(|id| id[1]),
+                    );
+                }
+            }
+            let messages = a.player.objects.take_messages();
+            if !others.is_empty() {
+                a.outgoing.extend(messages);
+            } else {
+                a.player.objects.published.clear();
+            }
+        }
+        for p in summons {
+            self.summon(pvf, map, player, p, now)?;
+        }
+        Ok(())
+    }
+
+    /// 职业动作、KEY 和 STK 使用同一席位空间。换主后旧席位不得继续发布新物件。
+    pub(in crate::dungeon::battle) fn permits_apc_creation(&self, sender: u16, owner: [u16;2], id: [u16;2], index: u16) -> bool {
+        sender != self.roster.local
+            && id[1] != u16::MAX
+            && self.roster.members.iter().position(|s| *s == Some(sender))
+                .is_some_and(|seat| id[0] == passive_network(seat as u8))
+            && !self.has_object(id)
+            && !self.summons.retired.contains(&id)
+            && self.apcs.iter().any(|a| {
+                a.identity() == owner && a.master == Some(sender) && !a.acknowledged
+                    && !a.unsummoning() && !a.player.runtime.controlling && !a.player.runtime.hp.dead
+                    && a.ai.scripts.character.profile.permits_object(index.into())
+            })
+    }
+
+    /// 15h 无粒子运动的职业物件以原始消息交给职业校验，保留各自的附加数据和参数检查。
+    pub fn receive_apc_mastery(&mut self, sender: u16, body: &[u8], now: i32) -> Result<bool> {
+        let header = dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
+        let Some(owner) = header.owner else { return Ok(false) };
+        if header.moving || !self.permits_apc_creation(sender, owner, header.identity, header.index) {
+            return Ok(false);
+        }
+        let Some(seat) = self.roster.members.iter().position(|s| *s == Some(sender)) else {return Ok(false)};
+        let Some(a) = self.remote_apc(sender, owner) else { return Ok(false) };
+        a.player.receive_mastery_object(body, seat as u8, now)
+    }
+
+    /// 1Ah 追加斩击以已存在的物件定位职业实例，仍需校验本体登记的目标和延时。
+    pub fn receive_apc_dual(&mut self, sender: u16, p: dnf_protocol::peer::DualSwordHitPacket) -> bool {
+        let Some(owner) = self.apcs.iter().find(|a| a.owns(p.identity)).map(Apc::identity) else { return false };
+        self.remote_apc(sender, owner).is_some_and(|a| !a.unsummoning() && a.player.receive_dual_hit(p))
+    }
+
+    /// 15 技能物件先核对 APC 的控制者，再交由本人已学习的技能解析。
+    pub fn receive_apc_skill_object(&mut self,sender:u16,now:i32,p:StationaryObjectPacket<6>)->Result<bool>{
+        let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
+        let Some(owner)=p.owner else{return Ok(false)};
+        if !self.permits_apc_creation(sender,owner,p.identity,p.index) {return Ok(false);}
+        let Some(a)=self.remote_apc(sender,owner) else{return Ok(false)};
+        a.player.receive_skill_object(p,seat as u8,now)
+    }
+
+    /// 15 的归属和发送端要同时匹配。只接受 AIC 已登记的 OBJ、等级和 PTL 运动。
+    pub fn receive_apc_object(
+        &mut self,
+        pvf: &Archive,
+        sender: u16,
+        now: i32,
+        moving: Option<&PassiveObjectPacket<ParticleMovement>>,
+        stationary: Option<&StationaryObjectPacket<0>>,
+    ) -> Result<bool> {
+        let (owner, id, index, level) = match (moving, stationary) {
+            (Some(p), None) if p.data.is_empty() && p.secondary == [u16::MAX, 0] => {
+                (p.owner, p.identity, p.index, p.parameter)
+            }
+            (None, Some(p)) if p.owner.is_some() && p.direction.horizontal() => {
+                (p.owner.unwrap(), p.identity, p.index, p.parameter)
+            }
+            _ => return Ok(false),
+        };
+        if !self.permits_apc_creation(sender, owner, id, index) {
+            return Ok(false);
+        }
+        let Some(a) = self.remote_apc(sender, owner) else { return Ok(false) };
+        // 18h 通知只放行已使用 STK 的一个对应对象。参数与运动路径均取接收端自己的模板。
+        if let Some(throw) = &a.party.items.released
+            && i32::from(index) == throw.values[0]
+            && level == throw.values[1]
+            && throw.particle.is_empty() == stationary.is_some()
+        {
+            let world = &mut a.player.objects;
+            if let Some(p) = moving {
+                if !world.accept_moving(
+                    pvf,
+                    p,
+                    &throw.particle,
+                    Some(Key::Character(owner)),
+                    now,
+                )? {
+                    return Ok(false);
+                }
+            } else if let Some(p) = stationary {
+                world.create_stationary(
+                    ObjectDefinition::load(pvf, index.into())?.into(),
+                    p.position.map(i32::from),
+                    p.direction.initial_right(),
+                    level,
+                    now,
+                    (id[0], Some(id[1])),
+                )?;
+            }
+            a.party.items.take_projectile();
+            return Ok(true);
+        }
+        for s in a.ai.scripts.creations() {
+            let Creation::PassiveObject(name) = &s.kind else {
+                continue;
+            };
+            if s.index != u32::from(index)
+                || s.level != level
+                || name.is_empty() != stationary.is_some()
+            {
+                continue;
+            }
+            let world = &mut a.player.objects;
+            if let Some(p) = moving {
+                let path = relative(&a.ai.scripts.path, name)?;
+                if world.accept_moving(pvf, p, &path, Some(Key::Character(owner)), now)? {
+                    return Ok(true);
+                }
+            } else if let Some(p) = stationary {
+                world.create_stationary(
+                    ObjectDefinition::load(pvf, s.index)?.into(),
+                    p.position.map(i32::from),
+                    p.direction.initial_right(),
+                    level,
+                    now,
+                    (id[0], Some(id[1])),
+                )?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

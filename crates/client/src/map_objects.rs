@@ -6,15 +6,14 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_game::{
-    action::Motion,
-    passive_object::visibility::{FrameBounds, Transparency, transparent_on_meet_player},
+    passive_object::ObjectAction,
+    passive_object::visibility::{
+        FrameBounds, ObjectScene, Transparency, transparent_on_meet_player,
+    },
     world::PassiveObjectCollision,
 };
+use dnf_pvf::passive_object::{PassiveObjectDocument, relative};
 use dnf_pvf::town::{Layer, MapAnimation, ObjectVisuals, resolve};
-use dnf_pvf::{
-    action::ActionDocument,
-    passive_object::{PassiveObjectDocument, relative},
-};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
@@ -29,6 +28,18 @@ pub struct MapObject {
     pub(crate) collision: Option<PassiveObjectCollision>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) visibility: Option<ObjectVisibility>,
+    #[serde(skip)]
+    pub(crate) observer_alpha: Option<i16>,
+    #[serde(skip)]
+    pub(crate) trap: bool,
+    #[serde(skip)]
+    pub(crate) map_row: Option<u16>,
+    #[serde(skip)]
+    pub(crate) damageable: bool,
+    #[serde(skip)]
+    pub(crate) initial_height: i32,
+    #[serde(skip)]
+    pub(crate) must_be_destroyed: bool,
 }
 
 /// 状态属于物件实例，不能随每帧重建的控件或共享的 ANI 资源重置。
@@ -39,36 +50,56 @@ pub(crate) struct ObjectVisibility {
     transparency: Transparency,
 }
 impl MapObject {
+    /// 按 MAP 登记的可受击对象和机关交给房间时钟，通道等额外附件没有原始行号。
+    pub(crate) fn dynamic(&self) -> bool {
+        self.map_row.is_some()
+            && (self.trap || self.damageable || dnf_game::passive_object::breakable::gate_keeper(self.id))
+    }
     /// 区域内全部对象共用一份 passiveobject.lst，地图中没有对象时无需解析。
     pub fn load_area(assets: &mut Assets, rows: &[[i32; 4]]) -> Result<Vec<Self>> {
+        Self::load_in_scene(assets, rows, ObjectScene::default())
+    }
+    /// 4AC73C 在加载动画、攻击信息和通行属性前判定活动限制。
+    pub(crate) fn load_in_scene(
+        assets: &mut Assets,
+        rows: &[[i32; 4]],
+        scene: ObjectScene,
+    ) -> Result<Vec<Self>> {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
         let paths = dnf_pvf::appearance::numbered_paths(
             &assets.pvf.read("passiveobject/passiveobject.lst")?,
         )?;
-        rows.iter()
-            .map(|&row| {
-                let id = row[0].try_into()?;
-                let (path, doc) = PassiveObjectDocument::load_indexed(&assets.pvf, id, &paths)?;
-                // 610BA5…610BC7 对这两段编号均跳转至 6123D8，调用 5EEBB0。
-                if matches!(id, 0x169..=0x1f4 | 0x259..=0x278) {
-                    return crate::dungeon::pathgate_object(
-                        assets,
-                        id,
-                        path,
-                        doc,
-                        [row[1], row[2], row[3]],
-                        None,
-                    );
-                }
-                Self::create(assets, id, path, doc, row).with_context(|| format!("map object {id}"))
-            })
-            .collect()
+        let mut objects = Vec::with_capacity(rows.len());
+        for (ordinal, &row) in rows.iter().enumerate() {
+            let id = row[0].try_into()?;
+            let (path, doc) = PassiveObjectDocument::load_indexed(&assets.pvf, id, &paths)?;
+            if !scene.admits(&doc) {
+                continue;
+            }
+            // 610BA5…610BC7 对这两段编号均跳转至 6123D8，调用 5EEBB0。
+            let mut object = if matches!(id, 0x169..=0x1f4 | 0x259..=0x278) {
+                crate::dungeon::pathgate_object(
+                    assets,
+                    id,
+                    path,
+                    doc,
+                    [row[1], row[2], row[3]],
+                    None,
+                )?
+            } else {
+                Self::create(assets, id, path, doc, row)
+                    .with_context(|| format!("map object {id}"))?
+            };
+            object.map_row = Some(ordinal.try_into()?);
+            objects.push(object);
+        }
+        Ok(objects)
     }
     /// 5EF130 → 622030 的粒子生成器、普通 OBJ 和 ACT 按对象声明初始化。
     pub(crate) fn create(
-        assets: &Assets,
+        assets: &mut Assets,
         id: u32,
         path: String,
         doc: PassiveObjectDocument,
@@ -115,39 +146,19 @@ impl MapObject {
                     });
                 }
             }
-        } else if let Some(motion) = &doc.basic_motion {
-            primary = Some(0);
-            animations.push(MapAnimation {
-                path: relative(&path, motion)?,
-                layer,
-                position,
-            });
-        } else if let Some(action) = &doc.basic_action {
-            let act = relative(&path, action)?;
-            let motion = ActionDocument::parse(&assets.pvf.read(&act)?)?;
-            let program = Motion::parse(&motion)?;
-            let base = motion
-                .base_animation()
-                .context("missing scene ACT animation")?;
-            let mut attachments = vec![(0, relative(&act, base)?)];
-            for sub in program.sub {
-                ensure!(
-                    sub.frame == 0,
-                    "delayed map attachment requires ACT playback"
-                );
-                attachments.push((sub.layer, relative(&act, &sub.path)?));
-            }
-            attachments.sort_by_key(|a| a.0);
-            // 主体先入列，稳定排序保证它在零层的所有附加动画之前。
-            primary = Some(attachments.partition_point(|(layer, _)| *layer < 0));
-            for (_, path) in attachments {
+        } else if doc.basic_action.as_ref().is_some_and(|s| !s.is_empty())
+            || doc.basic_motion.as_ref().is_some_and(|s| !s.is_empty())
+        {
+            let (main, attachments) = ObjectAction::map_layers(&assets.pvf, &path, &doc)?;
+            primary = main;
+            for path in attachments {
                 animations.push(MapAnimation {
                     path,
                     layer,
                     position,
                 });
             }
-        } else {
+        } else if dnf_game::passive_object::breakable::breakable(id).is_none() {
             ensure!(
                 // 仅有整数参数的对象不声明初始图像。保留其参数，不生成替代动画。
                 !doc.string_data.is_empty() || !doc.int_data.is_empty(),
@@ -161,7 +172,23 @@ impl MapObject {
                 particles.push(relative(&path, p)?);
             }
         }
+        // 4ACBBA、AE31C0 都取主体第零帧，经 AD61F0 读取裁剪上沿。
+        let initial_height = if let Some(i) = primary.filter(|_| {
+            dnf_game::passive_object::breakable::breakable(id).is_some()
+                || doc.hp_max.is_some_and(|v| v > 0)
+        }) {
+            assets
+                .animation(&animations[i].path)?
+                .frames
+                .first()
+                .context("missing object frame")?
+                .bounds(assets, 1.)?
+                .top
+        } else {
+            0
+        };
         let collision = PassiveObjectCollision::from_document(position, &doc);
+        let must_be_destroyed = doc.must_be_destroyed();
         let declaration = ObjectVisuals {
             layer,
             basic_motion: doc.basic_motion,
@@ -177,6 +204,13 @@ impl MapObject {
             animations,
             particles,
             collision,
+            observer_alpha: doc.observer_alpha,
+            trap: doc.trap,
+            map_row: None,
+            initial_height,
+            damageable: doc.hp_max.is_some_and(|max| max > 0)
+                || dnf_game::passive_object::breakable::breakable(id).is_some(),
+            must_be_destroyed,
             visibility: primary
                 .filter(|_| transparent_on_meet_player(id, doc.transparent))
                 .map(|primary| ObjectVisibility {
@@ -209,6 +243,19 @@ impl MapScene {
         scene: &mut Scene,
         assets: &mut Assets,
     ) -> Result<()> {
+        // 观察者可以没有可见的本地角色。先对声明覆盖的整组 ANI 应用低字节。
+        if self.object_scene.observer {
+            let mut offset = self.map.animations.len();
+            for object in &self.objects {
+                let end = offset + object.animations.len();
+                if let Some(alpha) = self.object_scene.observer_alpha(object.observer_alpha) {
+                    for id in scene.map_animations[offset..end].iter().flatten() {
+                        scene.states[id.index()].animation_alpha = Some(alpha);
+                    }
+                }
+                offset = end;
+            }
+        }
         let Some((body, position)) = scene.local_body else {
             return Ok(());
         };
@@ -235,6 +282,13 @@ impl MapScene {
         for object in &mut self.objects {
             let range = offset..offset + object.animations.len();
             offset = range.end;
+            if self
+                .object_scene
+                .observer_alpha(object.observer_alpha)
+                .is_some()
+            {
+                continue;
+            }
             let Some(visibility) = &mut object.visibility else {
                 continue;
             };
@@ -260,5 +314,105 @@ impl MapScene {
             }
         }
         Ok(())
+    }
+}
+
+/// 51FF4C 从 MAP 行识别机关。实例和颗粒随房间一起释放，不带入下一张图。
+#[derive(Default)]
+pub(crate) struct MapTraps {
+    pub bound:bool,
+    pub minimum_required_level: Option<i32>,
+    pub contents: std::collections::BTreeMap<u16,dnf_game::dungeon::buildings::Contents>,
+    pub world: dnf_game::passive_object::ObjectWorld,
+    pub particles: dnf_game::particle_scene::ParticleScene,
+    static_collisions: Option<usize>,
+}
+
+impl MapScene {
+    /// 首份活动对象表建立后启动机关。更新通行表时去掉已经回收的机关。
+    pub(crate) fn advance_traps(
+        &mut self,
+        pvf: &dnf_pvf::Archive,
+        now: i32,
+        scene: std::sync::Arc<[dnf_game::action::Candidate]>,
+        remote: bool,
+        controller: Option<(u8, &mut dnf_game::passive_object::ObjectWorld)>,
+    ) -> Result<()> {
+        use dnf_game::passive_object::ObjectDefinition;
+        let Some(traps) = &mut self.traps else {
+            return Ok(());
+        };
+        traps.world.install_map_control(scene, remote);
+        if traps.static_collisions.is_none() {
+            let mut definitions = std::collections::BTreeMap::new();
+            for o in self.objects.iter().filter(|o| o.dynamic()) {
+                let d = match definitions.entry(o.id) {
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        e.insert(std::sync::Arc::new(ObjectDefinition::load(pvf, o.id)?))
+                    }
+                };
+                let row = o.map_row.context("missing MAP object ordinal")?;
+                traps.world.create_stationary(
+                    d.clone(),
+                    o.position,
+                    true,
+                    if dnf_game::passive_object::breakable::breakable(o.id)
+                        == Some(dnf_game::passive_object::breakable::Breakable::Bunker)
+                    {
+                        traps.minimum_required_level.context("missing dungeon minimum level for bunker")?
+                    } else {
+                        0
+                    },
+                    now,
+                    (dnf_protocol::peer::MAP_OBJECT_NETWORK, Some(row)),
+                )?;
+                let instance = traps
+                    .world
+                    .instances
+                    .last_mut()
+                    .context("missing MAP instance")?;
+                instance.bind_map_geometry(o.initial_height, traps.contents.get(&row));
+                if let Some(binding) = traps.contents.get_mut(&row) {
+                    binding.height = o.initial_height;
+                    if let Some((index, level)) = binding.trap {
+                        instance.bind_trap(pvf, index, level)?;
+                    }
+                }
+            }
+            self.objects.retain(|o| !o.dynamic());
+            // 稳定的地图物件只登记一次，后续只替换末尾的动态足迹。
+            self.collision_map.passive_objects.clear();
+            self.collision_map
+                .passive_objects
+                .extend(self.objects.iter().filter_map(|o| o.collision));
+            traps.static_collisions = Some(self.collision_map.passive_objects.len());
+        }
+        traps
+            .world
+            .advance_on_map(now, [0; 3], true, Some(&self.collision_map))?;
+        if let Some((seat, actor)) = controller {
+            traps.world.update_devices(pvf, seat, actor, now)?;
+            traps.world.route_map_children(seat, actor);
+        }
+        traps.particles.advance(pvf, &mut traps.world, now)?;
+        self.refresh_map_collision();
+        Ok(())
+    }
+    /// 破坏及折返时立即重建动态足迹，避免客户端继续被已移除的木桶阻挡。
+    pub(crate) fn refresh_map_collision(&mut self) {
+        let Some(traps) = &self.traps else { return };
+        if let Some(count) = traps.static_collisions {
+            self.collision_map.passive_objects.truncate(count);
+        } else {
+            return;
+        }
+        self.collision_map.passive_objects.extend(
+            traps
+                .world
+                .instances
+                .iter()
+                .filter_map(PassiveObjectCollision::from_instance),
+        );
     }
 }

@@ -71,6 +71,20 @@ def resolve(xml, roots, *, missing_children=None):
     return result
 
 
+def item_move_tags(output):
+    """487221 从实际移动实例取 +40，按 EQU 和 STK 注册表收集非空的 [move wav]。"""
+    from item_script_research import decode, registry
+    archive = Archive.open(output / 'Script.pvf')
+    tags = set()
+    for folder in ('equipment', 'stackable'):
+        rows = registry(archive, f'{folder}/{folder}.lst')
+        for path in {row['path'] for row in rows}:
+            text = decode(archive.read(path))[1]
+            text = re.sub(r'//[^\n]*|/\*.*?\*/', '', text, flags=re.S)
+            tags.update(re.findall(r'\[move wav\]\s+`([^`]+)`', text, re.I))
+    return tags
+
+
 def monster_hit_tags(output):
     """沿地图和召唤模板的 MOB、投掷 OBJ 追踪攻击资料，读取实际的非空命中声音。"""
     archive = Archive.open(output / 'Script.pvf')
@@ -89,7 +103,7 @@ def monster_hit_tags(output):
             for tag in re.findall(rb'\[hit wav\]\s+\x60([^\x60]+)\x60', archive.read(path))}
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, finale=False, active_status=None, appendage=None, passive_object=False):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable'):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -112,17 +126,33 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     drag_tags = {'ICON_PICK', 'ICON_DROP'}
     seal_tags = {'SEAL_ON', 'SEAL_OFF'}
     missing_roots = set()
-    if finale:
+    if breakables is not None:
+        declared = {node.attrib['ID'] for node in ET.fromstring(xml)}
+        roots, missing_roots = breakables & declared, breakables - declared
+        prefix, manifest = breakable_group + '_', breakable_group + '-audio.json'
+    elif use_feedback:
+        # 4EEAFB、488C8E、48A4EE 和六职业 +688/+68C 构造登记。
+        from use_feedback_evidence import evidence
+        roots = {s for s in evidence()['strings'].values() if not s.startswith('[')}
+        prefix, manifest = 'use_feedback_', 'use-feedback-audio.json'
+    elif equipment_weapon is not None:
+        roots, prefix, manifest = set(equipment_weapon), 'equipment_weapon_', 'equipment-weapon-audio.json'
+    elif finale:
         # 4C3F 领主最后一击走独立的随机音效组。
         roots = {"R_STAGE_FINALE", "RESULT_CHARACTER", "RESULT_SCORE_UP_LOOP", "RESULT_RANK1",
                  "RESULT_RANK2", "REWARD_BOX_GLITTER", "REWARD_DIVIDE"}
         prefix, manifest = "finale_", "dungeon-finale-audio.json"
-    elif monster_hits:
-        requested = monster_hit_tags(output)
+    elif monster_hits or item_drag:
+        requested = monster_hit_tags(output) if monster_hits else item_move_tags(output)
         declared = {node.attrib['ID'] for node in ET.fromstring(xml)}
         missing_roots = requested - declared
         roots = requested & declared
-        prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
+        if monster_hits:
+            prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
+        else:
+            # 94F405 的拾取声独立于移动成功后读取的脚本标签。
+            roots.add('ITEM_PICK')
+            prefix, manifest = 'item_drag_', 'item-drag-audio.json'
     elif dungeon_maps is not None:
         roots, prefix, manifest = dungeon_maps, 'dungeon_maps_', 'dungeon-maps-audio.json'
     elif passive_object:
@@ -141,10 +171,6 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     elif default_weapon is not None:
         roots = set(default_weapon)
         prefix, manifest = 'default_weapon_', 'default-weapon-audio.json'
-    elif item_drag:
-        # 94F405 在物品捕获成功时播放。
-        roots = {'ITEM_PICK'}
-        prefix, manifest = 'item_drag_', 'item-drag-audio.json'
     elif emblem == 'window':
         # A2AB4D 打开镶嵌窗，A2AEA8 成功放入临时格；保留旧的应答声音包。
         roots = {'CLICK_BUTTON1', 'NAVATA_EMBLEM_MOVE'}
@@ -214,7 +240,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     if dungeon_maps is not None:
         for dependency in (base, common):
             files.difference_update(name for p in dependency['packages'] for name in p['entries'])
-    if avatar is not None or default_weapon is not None or monster_hits or finale or active_status is not None or appendage is not None or passive_object:
+    if avatar is not None or default_weapon is not None or monster_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
         for existing in output.glob('*audio*.json'):
             if existing.name == manifest:
                 continue
@@ -223,12 +249,19 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     if combat:
         files.difference_update(name for p in base['packages'] for name in p['entries'])
     packages = []
+    pick = npk.normalize(tags['ITEM_PICK'].attrib['FILE']) if item_drag else None
+    move_sources = []
     seal_files = {npk.normalize(tags[name].attrib['FILE']) for name in seal_tags} if quickslot else set()
     split = False
     for path in sorted((client / 'SoundPacks').glob('sounds_*.npk')):
         raw = npk.read_bytes(path)
         entries, _ = npk.parse(raw, key)
         selected = files.intersection(npk.normalize(e['path']) for e in entries)
+        # 称号原包只有一条，按移动事件把各来源实际引用的 WAV 合为一个增量包。
+        if item_drag and (moving := selected - {pick}):
+            move_sources.append((path, moving))
+            files.difference_update(moving)
+            selected.difference_update(moving)
         if not selected:
             continue
         if len(selected) == len(entries):
@@ -248,8 +281,21 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
             record.update(source_sha256=plan['before']['sha256'], entries=sorted(group))
             packages.append(record)
         files.difference_update(selected)
+    if files and breakables is not None:
+        # 记录 XML 有声明但原包缺 WAV 的项。保留其他样本，不以近似名称替换。
+        absent = {name for name, t in tags.items() if 'FILE' in t.attrib and npk.normalize(t.attrib['FILE']) in files}
+        missing_roots.update(absent)
+        roots.difference_update(absent)
+        for name in absent:
+            files.discard(npk.normalize(tags.pop(name).attrib['FILE']))
     if files:
         raise ValueError(f'missing audio: {sorted(files)}')
+    if move_sources:
+        packed, entries = npk.combine_selected(move_sources, key)
+        record = install('SoundPacks/item_move.npk', packed)
+        record['sources'] = {npk.normalize(e['path']): e['source'] for e in entries}
+        record['entries'] = sorted(record['sources'])
+        packages.append(record)
     music = []
     for name, tag in sorted(tags.items()):
         if tag.tag == 'MUSIC':
@@ -260,11 +306,17 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
                   roots=sorted(roots), tags=sorted(tags), sample_overrides=overrides)
     if missing_roots:
         result['missing_roots'] = sorted(missing_roots)
-        print('原始 audio.xml 未定义的怪物命中标签', result['missing_roots'])
+        print(manifest, '原始声明或样本缺失的标签', result['missing_roots'])
     if missing_children:
         result['missing_children'] = sorted(missing_children)
         print('原始 audio.xml 未定义的子项', result['missing_children'])
     previous = None
+    if item_drag:
+        # 仅允许从逐字节重建的单一 ITEM_PICK 清单升级，拒绝覆盖其他本地差异。
+        old = dict(result, roots=['ITEM_PICK'], tags=['ITEM_PICK'],
+                   packages=[p for p in packages if p['path'].startswith('SoundPacks/item_drag_')])
+        old.pop('missing_roots', None)
+        previous = (json.dumps(old, indent=2) + '\n').encode()
     if split:
         old = dict(result, roots=sorted(drag_tags), tags=sorted(drag_tags),
                    packages=[p for p in packages if p['path'].startswith('SoundPacks/quickslot_')])
@@ -279,7 +331,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}]
+    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
     if all((ROOT / 'dnf-client' / f'dungeon-{group}-resources.json').is_file() for group in ('monsters', 'summons')):
         options_list.extend([{'monster_hits': True}, {'finale': True}])
     for options in options_list:

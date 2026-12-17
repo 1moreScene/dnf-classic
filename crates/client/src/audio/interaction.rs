@@ -135,6 +135,29 @@ impl SceneAudio {
         }
     }
 
+    /// 831F92 和 832A55 用对象自己的 16 组播放，按双字身份区分各台载具。
+    pub(crate) fn vehicle(&mut self,identity:[u16;2],x:i32,sound:Option<&str>){
+        let group=Group::Object((u32::from(identity[0])<<16)|u32::from(identity[1]),16);
+        self.commands.push(match sound{
+            Some(tag)=>Command::Play{tag:tag.into(),group,x:Some(x)},
+            None=>Command::Stop(group)
+        });
+    }
+
+    /// 639220 的水声必须随同一 MAP 行的停止命令结束，不能进入界面音效组。
+    pub(crate) fn map_object(&mut self, object: u32, x: i32, command: dnf_game::action::Command) {
+        let group = Group::Object(object, 0x1e83);
+        match command {
+            dnf_game::action::Command::Sound(tag) => self.commands.push(Command::Play {
+                tag,
+                group,
+                x: Some(x),
+            }),
+            dnf_game::action::Command::StopSound => self.commands.push(Command::Stop(group)),
+            _ => {}
+        }
+    }
+
     /// 对应无世界坐标的 4498C0 入口，空标签不产生声音。
     pub fn play(&mut self, tag: &str) {
         if !tag.is_empty() {

@@ -31,12 +31,15 @@ pub(super) fn deadline(
             .checked_add(i64::from(days) * 86400)
             .context("invalid avatar period")?;
     }
-    if let Some(&limit) = values.get("[expiration date]")
-        && (end == 0 || i64::from(limit) < end)
-    {
-        end = i64::from(limit);
+    Ok(absolute_deadline(values.get("[expiration date]").copied(), end))
+}
+
+/// 绝对截止秒与实例期限取较早者，无截止日期的物品保持实例期限。
+pub(super) fn absolute_deadline(limit: Option<i32>, end: i64) -> i64 {
+    match limit.map(i64::from) {
+        Some(t) if t > 0 && (end == 0 || t < end) => t,
+        _ => end,
     }
-    Ok(end)
 }
 
 /// 只发送有变化的物品槽，空槽使用客户端已识别的删除编号。
@@ -53,6 +56,16 @@ fn changed(space: u8, items: Vec<Item>) -> Result<Frame> {
     })
 }
 
+/// 物品获得时刻起算使用期限，同时受模板日期和已有实例期限约束。
+pub(super) fn stack_expiry(days:Option<i32>,start:i64,mut end:i64)->Result<i64>{
+    ensure!(start>=0 && end>=0,"negative item timestamp");
+    if let Some(days)=days {
+        let limit=start.checked_add(i64::from(days)*86400).context("invalid STK period")?;
+        if end==0 || limit<end {end=limit;}
+    }
+    Ok(end)
+}
+
 /// 统一验证坐标和客户端最后看到的编号，拒绝过时请求。
 fn matches_cell(items: &[(u8, Item, u32)], space: u8, cell: Cell) -> bool {
     items
@@ -63,6 +76,18 @@ fn matches_cell(items: &[(u8, Item, u32)], space: u8, cell: Cell) -> bool {
 }
 
 impl Store {
+    /// 物品栏、登录快照和管理发放共用 STK 期限，数量字段始终保存实际件数。
+    pub(super) fn stack_deadline(&self, id: u32, start: i64, end: i64) -> Result<i64> {
+        let rules = &self.equipment.1;
+        if let Some(jewel) = rules.jewels.get(&id) {
+            return deadline(&jewel.numbers, start, end);
+        }
+        if let Some(item) = rules.stackables.get(&id).filter(|s| s.material.is_some() || s.consumable.is_some()) {
+            return stack_expiry(item.consumable.as_ref().and_then(|s|s.period_days),start,absolute_deadline(item.expiration_date, end));
+        }
+        Ok(0)
+    }
+
     /// 到期行退出库存并释放槽位，返回下次必须刷新的时间。
     pub(super) fn expire(&self, db: &Connection, id: i64) -> Result<(i64, [Vec<Item>; 2], bool)> {
         let time = now()?;
@@ -72,18 +97,14 @@ impl Store {
         let mut removed: [Vec<Item>; 2] = Default::default();
         let mut worn = false;
         for (key, space, slot, item, start, end) in rows {
-            let values = if space == 0 {
-                let Some(j) = self.equipment.1.jewels.get(&item) else {
-                    continue;
-                };
-                &j.numbers
+            let end = if space == 0 {
+                self.stack_deadline(item, start, end)?
             } else {
                 let Some(a) = self.equipment.get(item)?.avatar.as_ref() else {
                     continue;
                 };
-                &a.integers
+                deadline(&a.integers, start, end)?
             };
-            let end = deadline(values, start, end)?;
             if end == 0 {
                 continue;
             }
@@ -123,6 +144,16 @@ impl Store {
         if !matches_cell(items, space, bag) || !matches_cell(items, 3, equipped) {
             return Ok(false);
         }
+        // 快捷格可以存放 STK。穿戴请求必须先证明是对应部位的 EQU，再取外观和资格。
+        if bag.id != 0
+            && !self
+                .equipment
+                .0
+                .get(&bag.id)
+                .is_some_and(|e| u16::from(e.slot) == equipped.slot)
+        {
+            return Ok(false);
+        }
         let look = if bag.id != 0
             && equipped.id != 0
             && self.equipment.get(bag.id)?.clear_avatar()
@@ -145,7 +176,7 @@ impl Store {
                 return Ok(false);
             }
             // 只查即将穿入的实例。4E2F70 不给未学技能加级，已学技能逐条限制为至少一级。
-            // 城镇事务内用本角色的学习记录判断是否非零，拒绝后不会换位或解封。
+            // 事务内用本角色的学习记录判断是否非零，拒绝后不会换位或解封。
             if space == 0 {
                 let equipment = self.equipment.get(item.id)?;
                 let learned = |id| {
@@ -266,7 +297,7 @@ impl Store {
     }
 
     /// 只重建身份与属性记录，不重复发送经验或技能通知。
-    fn worn_frames(
+    pub(super) fn worn_frames(
         &self,
         tx: &rusqlite::Transaction<'_>,
         row: &Stored,
@@ -321,7 +352,7 @@ impl Session {
         Ok(())
     }
 
-    /// 只允许已选角色在城镇移动物品、穿脱或镶嵌，失败不提交部分更新。
+    /// 主背包换位及普通穿脱在城镇和就绪房间共用事务，装扮与镶嵌仍限城镇。
     pub(super) fn avatar(
         &mut self,
         store: &mut Store,
@@ -343,11 +374,12 @@ impl Session {
         else {
             return Ok(failure);
         };
-        if self.area.is_none()
-            || self.selecting_dungeon.is_some()
-            || self.dungeon.is_some()
-            || store.parties.run(self.actor_id).is_some()
-            || !store.leases.contains(&row.id)
+        let town = self.area.is_some()
+            && self.selecting_dungeon.is_none()
+            && self.dungeon.is_none()
+            && store.parties.run(self.actor_id).is_none();
+        if !store.leases.contains(&row.id)
+            || !(town || (cmd.main_inventory() && self.room_ready(store)))
         {
             return Ok(failure);
         }
@@ -464,6 +496,18 @@ impl Session {
         }
         self.loading_mask = mask;
         self.publish_avatar(store, updates)?;
+        // 复用入场时同队已共享的 USERINFO1，不转发 NOTI 14 私人背包。
+        if !town
+            && matches!(cmd, Command::Equip { .. })
+            && let Some(party) = store.parties.find(self.actor_id)
+            && let Some(details) = updates
+                .iter()
+                .find(|f| f.opcode == wire::USERINFO && f.body.first() == Some(&1))
+        {
+            for peer in party.actors().filter(|&id| id != self.actor_id) {
+                store.parties.whisper(peer, details);
+            }
+        }
         Ok(body)
     }
 }

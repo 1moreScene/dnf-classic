@@ -2,7 +2,7 @@
 use crate::game_ui::PlayerStatus;
 use anyhow::{Context, Result, ensure};
 use dnf_game::{
-    character::{attributes::CharacterAttributes, hp::initial_hp},
+    character::{attributes::CharacterAttributes, equipment::EquipmentRules, hp::initial_hp},
     combat::{damage::DamageRules, mp::MpState},
     jobs::player::PlayerCharacter,
 };
@@ -10,16 +10,18 @@ use dnf_protocol::{
     Character, peer,
     player::{CharacterDetails, PlayerData},
 };
+use std::sync::Arc;
 
 /// 职业装载边界独立于 HUD；后续职业复用同一状态投影和正式会话生命周期。
 pub struct ActiveCharacter {
     pub actor_id: u16,
     pub player: PlayerCharacter,
     pub(crate) rules: DamageRules,
-    catalog: std::sync::Arc<dnf_pvf::equipment::Catalog>,
-    equipment_rules: dnf_game::character::equipment::EquipmentRules,
+    pub(crate) catalog: Arc<dnf_pvf::equipment::Catalog>,
+    pub(crate) equipment_rules: Arc<EquipmentRules>,
     bonuses: dnf_game::character::equipment::EquipmentBonuses,
     pub(crate) effects: dnf_game::character::equipment_effects::EquipmentEffects,
+    pub attack_instances: dnf_game::character::equipment_effects::attack::AttackInstances,
     pub(crate) projection: dnf_game::character::equipment_effects::StatusProjection,
     /// 42C69D 的升级标记。绑定目标等级，避免后续资料校正误用旧通知。
     pending_level_up: Option<u8>,
@@ -40,14 +42,14 @@ impl ActiveCharacter {
         }
         self.player.runtime.defense.protected = false;
         self.player.effects.equipment_alpha = None;
+        self.player.effects.recovery.clear();
         self.player.runtime.clear_object_effects()?;
         self.effects.enter(seed, now, &self.bonuses.effects);
         Ok(())
     }
     /// 区域确认前可能已经收到多次成长。旧详情只提供技能，不能覆盖更晚的等级或转职。
     pub fn enter_session(
-        catalog: std::sync::Arc<dnf_pvf::equipment::Catalog>,
-        archive: &dnf_pvf::Archive,
+        assets: &mut crate::assets::Assets,
         character: &mut Character,
         data: &PlayerData,
         now_ms: i32,
@@ -56,14 +58,8 @@ impl ActiveCharacter {
         let details = data
             .local_details()
             .context("local character details missing on town entry")?;
-        let mut active = Self::load(
-            catalog,
-            archive,
-            character,
-            details,
-            data.stats_outdated,
-            now_ms,
-        )?;
+        let mut active =
+            Self::from_assets(assets, character, details, data.stats_outdated, now_ms)?;
         let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
         if details.skills.len() == info.skills.len()
             && info
@@ -73,7 +69,7 @@ impl ActiveCharacter {
         {
             active.player.runtime.skill_input.install_slots(info)?;
         } else {
-            active.install_skill_info(archive, info)?;
+            active.install_skill_info(&assets.pvf, info, character, data, false)?;
         }
         Ok(active)
     }
@@ -83,6 +79,9 @@ impl ActiveCharacter {
         &mut self,
         archive: &dnf_pvf::Archive,
         info: &dnf_protocol::skill::SkillInfo,
+        character: &Character,
+        data: &PlayerData,
+        in_dungeon: bool,
     ) -> Result<()> {
         let levels: Vec<_> = info
             .skills
@@ -91,30 +90,68 @@ impl ActiveCharacter {
             .collect();
         self.player
             .install_skills_with_equipment(archive, &levels, &self.bonuses.common.skills)?;
-        self.player.runtime.skill_input.install_slots(info)
+        self.player.runtime.skill_input.install_slots(info)?;
+        if self.bonuses.refresh_mastery(&mut self.player)? {
+            let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
+            let details = data.local_details().context("missing mastery details")?;
+            let mut attributes = Self::base_attributes(&doc, character, details, data.stats_outdated)?;
+            self.bonuses.apply(&mut attributes)?;
+            self.bonuses.install_attacks(&mut self.player.runtime.resources);
+            self.projection.rebase(&mut attributes)?;
+            self.player.runtime.attributes = attributes;
+            self.player.on_attributes_changed(in_dungeon, false)?;
+        }
+        Ok(())
     }
 
-    /// 首次安装网络属性后初始化当前 HP/MP；后续通知必须走 install_details。
+    /// 本机角色和队员共享同一资源根的装备表，各自保留穿戴实例与生效属性。
+    pub(crate) fn from_assets(
+        assets: &mut crate::assets::Assets,
+        character: &Character,
+        details: &CharacterDetails,
+        stats_outdated: bool,
+        now_ms: i32,
+    ) -> Result<Self> {
+        Self::load(
+            assets.equipment()?,
+            assets.equipment_rules()?,
+            &assets.pvf,
+            character,
+            details,
+            stats_outdated,
+            now_ms,
+        )
+    }
+
+    /// 独立验证入口仅持有归档和注册表，自行装载相同的装备规则。
     pub fn enter(
-        catalog: std::sync::Arc<dnf_pvf::equipment::Catalog>,
+        catalog: Arc<dnf_pvf::equipment::Catalog>,
         archive: &dnf_pvf::Archive,
         character: &Character,
         details: &CharacterDetails,
         now_ms: i32,
     ) -> Result<Self> {
-        Self::load(catalog, archive, character, details, false, now_ms)
+        Self::load(
+            catalog,
+            Arc::new(EquipmentRules::load(archive)?),
+            archive,
+            character,
+            details,
+            false,
+            now_ms,
+        )
     }
 
     /// 所有入场路径都在确定最后一份有效属性后才初始化当前 HP 和 MP。
     fn load(
-        catalog: std::sync::Arc<dnf_pvf::equipment::Catalog>,
+        catalog: Arc<dnf_pvf::equipment::Catalog>,
+        equipment_rules: Arc<EquipmentRules>,
         archive: &dnf_pvf::Archive,
         character: &Character,
         details: &CharacterDetails,
         stats_outdated: bool,
         now_ms: i32,
     ) -> Result<Self> {
-        let equipment_rules = dnf_game::character::equipment::EquipmentRules::load(archive)?;
         let bonuses =
             equipment_rules.collect(archive, &catalog, character.job, &details.equipment)?;
         let mut result = Self {
@@ -132,31 +169,15 @@ impl ActiveCharacter {
             rules: DamageRules::load(archive)?,
             equipment_rules,
             effects: Default::default(),
+            attack_instances: Default::default(),
             projection: Default::default(),
             bonuses,
             catalog,
         };
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
-        if stats_outdated {
-            ensure!(
-                details.stats.raw.get(82) == Some(&100),
-                "unsupported stamina modifier"
-            );
-        } else {
-            result.player.runtime.attributes = CharacterAttributes::from_wire(
-                &doc,
-                character.level.try_into()?,
-                character.grow_type(),
-                &details.stats.raw,
-            )?;
-        }
+        result.player.runtime.attributes =
+            Self::base_attributes(&doc, character, details, stats_outdated)?;
         result.install_effect(archive, details, &doc)?;
-        result
-            .bonuses
-            .install_attacks(&mut result.player.runtime.resources);
-        result
-            .bonuses
-            .apply(&mut result.player.runtime.attributes)?;
         result
             .bonuses
             .install_modifiers(&mut result.player.skill_environment.modifier);
@@ -165,6 +186,14 @@ impl ActiveCharacter {
             &details.skills,
             &result.bonuses.common.skills,
         )?;
+        result.bonuses.refresh_mastery(&mut result.player)?;
+        result.bonuses.install_wear(&mut result.player.runtime, &doc)?;
+        result
+            .bonuses
+            .install_attacks(&mut result.player.runtime.resources);
+        result
+            .bonuses
+            .apply(&mut result.player.runtime.attributes)?;
         result.player.on_attributes_changed(false, false)?;
         // 原 51F090 安装对象类型与 UID；4DF48B..4DF4A2 使用 0x111，频道角色 UID 沿用详细通知身份。
         result.player.runtime.network_identity = Some([0x111, details.actor_id]);
@@ -172,8 +201,46 @@ impl ActiveCharacter {
         result.player.runtime.hp = initial_hp(&result.player.runtime.attributes)?;
         result.player.usage.mp =
             MpState::initialized(result.player.runtime.attributes.integer("[mp max]")?);
+        if result.player.runtime.attributes.stamina < 100 {
+            result.player.apply_stamina(true, true)?;
+        }
         Ok(result)
     }
+
+    /// 旧详情只保留体力，等级和转职取最新进度；普通情况以完整网络记录为准。
+    fn base_attributes(
+        doc: &dnf_pvf::character::Document,
+        character: &Character,
+        details: &CharacterDetails,
+        stats_outdated: bool,
+    ) -> Result<CharacterAttributes> {
+        let level = character.level.try_into()?;
+        let growth = character.grow_type();
+        if stats_outdated {
+            let stamina = *details.stats.raw.get(82).context("missing stamina")?;
+            CharacterAttributes::from_level_with_stamina(doc, level, growth, stamina)
+        } else {
+            CharacterAttributes::from_wire(doc, level, growth, &details.stats.raw)
+        }
+    }
+
+    /// 通知 33、4 从紧凑记录重新计算，装备与临时效果只追加一次，不能逐次缩放旧面板。
+    pub(crate) fn install_stamina(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        character: &Character,
+        data: &PlayerData,
+    ) -> Result<()> {
+        let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
+        let details = data.local_details().context("missing stamina details")?;
+        let mut attributes = Self::base_attributes(&doc, character, details, data.stats_outdated)?;
+        self.bonuses.apply(&mut attributes)?;
+        self.projection.rebase(&mut attributes)?;
+        self.player.runtime.attributes = attributes;
+        self.player.on_attributes_changed(false, false)?;
+        self.player.apply_stamina(true, true)
+    }
+
     /// 在当前穿戴中查询实际显示的展开动画来源，卸下时清除上一件的声音和触发记录。
     fn install_effect(
         &mut self,
@@ -182,6 +249,8 @@ impl ActiveCharacter {
         doc: &dnf_pvf::character::Document,
     ) -> Result<()> {
         let mut source = None;
+        self.attack_instances
+            .install(&self.catalog, &details.equipment)?;
         let mut best = 0;
         for item in &details.equipment {
             if item.slot >= 9 {
@@ -197,9 +266,23 @@ impl ActiveCharacter {
                 source = Some(a);
             }
         }
+        // +1DD4 指向已穿戴武器。+F8 的声表和 +18 的整数表不通过攻击伤害回退路径。
+        let weapon = details
+            .equipment
+            .iter()
+            .find(|v| v.slot == 9)
+            .map(|v| self.catalog.get(v.id))
+            .transpose()?
+            .and_then(|equ| equ.parameters.as_deref());
         self.player
-            .avatar_effect
-            .install(archive, &mut self.player.runtime, source, doc)
+            .install_weapon_data(weapon.map_or(&[], |p| p.int_data.as_slice()));
+        self.player.avatar_effect.install_with_weapon(
+            archive,
+            &mut self.player.runtime,
+            source,
+            doc,
+            weapon.map_or(&[], |p| p.custom_wav.as_slice()),
+        )
     }
     /// USERINFO1 合并全部来源后统一提交属性；不重建执行器、恢复计时器或死亡标记。
     pub fn install_details(
@@ -220,23 +303,25 @@ impl ActiveCharacter {
             character.grow_type(),
             &details.stats.raw,
         )?;
-        let bonuses = self.equipment_rules.collect(
+        let mut bonuses = self.equipment_rules.collect(
             archive,
             &self.catalog,
             character.job,
             &details.equipment,
         )?;
-        bonuses.apply(&mut attributes)?;
         bonuses.install_modifiers(&mut self.player.skill_environment.modifier);
         self.player.install_skills_with_equipment(
             archive,
             &details.skills,
             &bonuses.common.skills,
         )?;
+        bonuses.refresh_mastery(&mut self.player)?;
+        bonuses.apply(&mut attributes)?;
         self.player
             .change_weapon(archive, &document, bonuses.weapon_kind)?;
         self.install_effect(archive, details, &document)?;
         bonuses.install_attacks(&mut self.player.runtime.resources);
+        bonuses.install_wear(&mut self.player.runtime, &document)?;
         self.projection.rebase(&mut attributes)?;
         self.effects.install(&bonuses.effects);
         self.bonuses = bonuses;

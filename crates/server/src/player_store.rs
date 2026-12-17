@@ -27,6 +27,16 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         enchant INTEGER NOT NULL DEFAULT 0,enhance_type INTEGER NOT NULL DEFAULT 0,enhance_value INTEGER NOT NULL DEFAULT 0,
         avatar_sockets BLOB NOT NULL DEFAULT X'',look INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(character_id,space,slot));
+        CREATE TABLE IF NOT EXISTS character_timed_items(
+        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL,kind INTEGER NOT NULL,group_id INTEGER NOT NULL,expires_at INTEGER NOT NULL,
+        PRIMARY KEY(character_id,item_id,kind));
+        CREATE TABLE IF NOT EXISTS character_expert_jobs(
+        character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
+        job INTEGER NOT NULL,experience INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS character_expert_recipes(
+        character_id INTEGER NOT NULL REFERENCES character_expert_jobs(character_id) ON DELETE CASCADE,
+        recipe INTEGER NOT NULL,PRIMARY KEY(character_id,recipe));
         CREATE TABLE IF NOT EXISTS character_skills(
         character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
         skill_id INTEGER NOT NULL,level INTEGER NOT NULL,PRIMARY KEY(character_id,skill_id));
@@ -65,6 +75,22 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         UPDATE character_items SET acquired_at=unixepoch() WHERE rowid=NEW.rowid; END;
         UPDATE character_items SET acquired_at=unixepoch() WHERE acquired_at=0;")?;
     Ok(())
+}
+
+/// 入场校验和拾取合堆使用相同的库存行投影，保留全部实例字段。
+pub(super) fn inventory_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
+    Ok(Item {
+        slot: row.get(1)?,
+        id: row.get(2)?,
+        additional: row.get(3)?,
+        attribute: row.get(4)?,
+        durability: row.get(5)?,
+        sealed: row.get(6)?,
+        enchant: row.get(7)?,
+        enhance_type: row.get(8)?,
+        enhance_value: row.get(9)?,
+        avatar_sockets: row.get(10)?,
+    })
 }
 
 impl Store {
@@ -117,7 +143,7 @@ impl Store {
         entering: bool,
     ) -> Result<Vec<(u8, Item, u32)>> {
         let inventory=db.prepare("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND (?2 OR space=3) ORDER BY space,slot")?
-            .query_map(params![stored.id,entering],|row|Ok((row.get::<_,u8>(0)?,Item{slot:row.get(1)?,id:row.get(2)?,additional:row.get(3)?,attribute:row.get(4)?,durability:row.get(5)?,sealed:row.get(6)?,enchant:row.get(7)?,enhance_type:row.get(8)?,enhance_value:row.get(9)?,avatar_sockets:row.get(10)?},row.get::<_,u32>(11)?,row.get::<_,i64>(12)?,row.get::<_,i64>(13)?)))?
+            .query_map(params![stored.id,entering],|row|Ok((row.get::<_,u8>(0)?,inventory_item(row)?,row.get::<_,u32>(11)?,row.get::<_,i64>(12)?,row.get::<_,i64>(13)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let now = crate::avatar::now()?;
@@ -139,20 +165,9 @@ impl Store {
                     (end - now).min(i64::from(i32::MAX)) as u32
                 };
             }
-            if let Some(jewel) = self.equipment.1.jewels.get(&item.id) {
-                let end = crate::avatar::deadline(&jewel.numbers, acquired, expires)?;
-                if end != 0 && end <= now {
-                    continue;
-                }
-                ensure!(
-                    (space == 2 || (space == 0 && (169..232).contains(&item.slot)))
-                        && item.additional > 0
-                        && item.additional
-                            <= dnf_game::inventory::stack_limit(
-                                jewel.numbers.get("[stack limit]").copied()
-                            )?,
-                    "invalid avatar jewel stack"
-                );
+            let end = self.stack_deadline(item.id, acquired, expires)?;
+            if end != 0 && end <= now {
+                continue;
             }
             self.check_item(&stored.character, space, &item, look)
                 .with_context(|| {
@@ -186,6 +201,15 @@ impl Store {
                     && item.avatar_sockets.is_empty(),
                 "unregistered or misplaced item"
             );
+            let stk = self.equipment.1.stackables.get(&item.id).context("missing STK")?;
+            if stk.material.is_some() || self.equipment.1.jewels.contains_key(&item.id) {
+                let dest = dnf_game::inventory::stackable_destination(stk)?;
+                ensure!(
+                    (space == 2 || dest.accepts(space, item.slot))
+                        && (1..=dest.stack_limit).contains(&item.additional),
+                    "invalid inventory stack"
+                );
+            }
             return Ok(());
         };
         ensure!(
@@ -193,6 +217,7 @@ impl Store {
                 || (equ.avatar.is_some() && item.avatar_sockets.len() == 30),
             "invalid avatar sockets"
         );
+        self.equipment.1.enchanter.resolve(equ.slot, item.enchant)?;
         if let Some(a) = &equ.avatar {
             self.equipment
                 .1
@@ -231,7 +256,7 @@ impl Store {
         &mut self,
         stored: &mut Stored,
         actor_id: u16,
-    ) -> Result<(Vec<Frame>, u32, i64)> {
+    ) -> Result<(Vec<Frame>, u32, i64, crate::stamina::Status)> {
         // 频道持有同一份 PVF。按职业首次选角解析一次，升级时只重算等级对应的属性。
         let job = stored.character.job;
         if let std::collections::btree_map::Entry::Vacant(entry) =
@@ -248,7 +273,16 @@ impl Store {
         Self::initialize_progress(&transaction, stored, document)?;
         Self::read_growth(&transaction, stored)?;
         self.progression.add_experience(&transaction, stored, 0)?;
+        let status = crate::stamina::update(
+            &transaction,
+            stored.id,
+            crate::stamina::Phase::Login,
+            crate::avatar::now()?,
+        )?;
         let mut frames = self.character_frames(&transaction, stored, actor_id, document, true)?;
+        if crate::enchant::expert(&transaction, stored.id)?.0 == 1 {
+            frames.push(crate::enchant::recipes(&transaction, stored.id)?);
+        }
         let info = self.skill_info(&transaction, stored, document)?;
         frames.push(Frame {
             kind: 0,
@@ -256,11 +290,11 @@ impl Store {
             body: info.body()?,
         });
         transaction.commit()?;
-        Ok((frames, cera, next_expiry))
+        Ok((frames, cera, next_expiry, status))
     }
 
     /// 新旧角色都只为缺少槽号的已学技能分配位置。重进时不能用 CHR 覆盖已经移动的技能。
-    fn skill_info(
+    pub(super) fn skill_info(
         &self,
         tx: &rusqlite::Transaction<'_>,
         stored: &Stored,
@@ -319,7 +353,11 @@ impl Store {
                 let source = dnf_pvf::skill::SkillDocument::parse(
                     &self.archive.read(&format!("skill/{path}"))?,
                 )?;
-                let data = dnf_game::skill::SkillDataTables::from_document(&source, 0, 0)?;
+                let data = dnf_game::skill::SkillDataTables::from_document(
+                    &source,
+                    usize::from(stored.character.job),
+                    0,
+                )?;
                 let slot = dnf_game::skill::slots::allocate_slot(id, &data, &occupied)?;
                 occupied[usize::from(slot)] = true;
                 tx.execute("INSERT INTO character_skill_slots(character_id,skill_id,slot_index) VALUES(?1,?2,?3)",
@@ -509,12 +547,13 @@ impl Store {
         frames.push(Frame {
             kind: 0,
             opcode: wire::USERINFO,
-            body: CurrentCharacterInfo::body(
+            body: CurrentCharacterInfo::body_with_expert(
                 actor_id,
                 &stored.character,
                 &appearance,
                 stamina,
                 crate::SERVER_GROUP,
+                crate::enchant::expert(transaction, stored.id)?,
             )?,
         });
         let progress = Progress::new(stored.character.level, experience, skill_points, win_points);

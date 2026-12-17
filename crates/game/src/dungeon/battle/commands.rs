@@ -1,0 +1,252 @@
+//! 0x34 第三种消息的发起者是 AI 怪物，接收实例与控制角色通过原对象号查找。
+use super::*;
+use crate::action::{self, Command, Event, Key, Message, Subject};
+use dnf_protocol::peer::{SummonCommand, SummonCommandPacket};
+
+pub(super) struct Order {
+    pub command: i32,
+    focus: Option<[u16; 2]>,
+    end: Option<i32>,
+}
+impl Order {
+    /// 544DC0 正时长才启动计时，546CA7 在达到时长时一并撤销命令与指定目标。
+    fn new(command: i32, duration: i32, focus: Option<[u16; 2]>, now: i32) -> Self {
+        Self {
+            command,
+            focus,
+            end: (duration > 0).then(|| now.wrapping_add(duration)),
+        }
+    }
+    /// BC3B90 的时差使用带符号整数。
+    fn expired(&self, now: i32) -> bool {
+        self.end.is_some_and(|end| now.wrapping_sub(end) >= 0)
+    }
+}
+pub(super) struct Execution {
+    state: action::State,
+    events: Vec<Event>,
+    vars: BTreeMap<String, i32>,
+}
+impl Monster {
+    /// 切换动作时重置次数和执行时间，仅为带消息的动作分配执行状态。
+    pub(super) fn start_commands(&mut self, now: i32) {
+        self.commands = self
+            .data
+            .motion(self.state)
+            .messages
+            .as_ref()
+            .map(|program| {
+                Box::new(Execution {
+                    state: action::State::new(program, now),
+                    events: vec![Event::Enter],
+                    vars: Default::default(),
+                })
+            });
+    }
+    /// 帧跳过时仍按经过的全部帧派发，禁止反复派发正在显示的帧。
+    pub(super) fn command_frames(&mut self, frames: &[usize]) {
+        if let Some(exec) = &mut self.commands {
+            exec.events.extend(frames.iter().copied().map(Event::Frame));
+        }
+    }
+    /// 4CD570 优先取 +308，指定对象已经离场时重新使用普通选敌。
+    pub(super) fn command_focus(&mut self, now: i32) -> Option<[u16; 2]> {
+        if self.order.as_ref().is_some_and(|o| o.expired(now)) {
+            self.order = None;
+        }
+        self.order.as_ref()?.focus
+    }
+    /// AEDDDF 将三个操作数按 1、3、2 的顺序交给 7AB880。
+    fn issue(
+        &mut self,
+        objects: &[action::Candidate],
+        now: i32,
+        random: &mut crate::random::SeededRandom,
+        out: &mut Vec<([u16; 2], SummonCommand)>,
+    ) {
+        let Some(me) = self.object_candidate() else {
+            return;
+        };
+        let Some(program) = &self.data.motion(self.state).messages else {
+            return;
+        };
+        let master = self.source().map(|id| {
+            if id[0] == 0x111 {
+                Key::Character(id)
+            } else {
+                Key::Monster(id)
+            }
+        });
+        let Some(exec) = &mut self.commands else {
+            return;
+        };
+        let current = self.animation.frame.unwrap_or_default();
+        let mut s = Subject {
+            frame: current as i32,
+            me,
+            objects,
+            master,
+            hit: None,
+            attacker: None,
+            removed: None,
+        };
+        for event in exec.events.drain(..).chain([Event::Tick]) {
+            s.frame = if let Event::Frame(n) = event {
+                n as i32
+            } else {
+                current as i32
+            };
+            for cmd in exec
+                .state
+                .dispatch(program, event, now, &mut exec.vars, random, &s)
+            {
+                let (target, command) = match cmd {
+                    Command::Directed(target, cmd) => (target, *cmd),
+                    cmd => (me, cmd),
+                };
+                let (
+                    Some(identity),
+                    Command::Message(Message::Etc([command, use_target, duration])),
+                ) = (target.network, command)
+                else {
+                    continue;
+                };
+                let focus = if use_target == 1 {
+                    self.control.target.and_then(|key| match key {
+                        Key::Monster(id) | Key::Character(id) => Some(id),
+                        _ => None,
+                    })
+                } else {
+                    None
+                };
+                out.push((
+                    identity,
+                    SummonCommand::Etc {
+                        command,
+                        duration,
+                        focus,
+                    },
+                ));
+            }
+        }
+    }
+}
+impl Battle {
+    /// 只有消息发送者的控制端执行选择器。无需消息时不建立房间快照。
+    pub(super) fn dispatch_commands(&mut self, player: &mut PlayerCharacter, now: i32) {
+        let local = self.local_actor();
+        // 副本只播放动作。清除本地积压事件，避免换控制者后补发旧帧命令。
+        let mut pending = false;
+        for m in &mut self.monsters {
+            let controlled = m.master() == Some(local) && m.active() && m.hp > 0 && !m.acknowledged;
+            if let Some(exec) = &mut m.commands {
+                if controlled {
+                    pending = true;
+                } else {
+                    exec.events.clear();
+                }
+            }
+        }
+        if !pending {
+            return;
+        }
+        let objects: Vec<_> = self
+            .monsters
+            .iter()
+            .filter_map(Monster::object_candidate)
+            .collect();
+        let mut out = vec![];
+        for m in &mut self.monsters {
+            if m.master() == Some(local) && m.commands.is_some() {
+                m.issue(
+                    &objects,
+                    now,
+                    &mut player.runtime.damage.random.borrow_mut(),
+                    &mut out,
+                );
+            }
+        }
+        for (target, command) in out {
+            let Some(controller) = self
+                .monsters
+                .iter()
+                .find(|m| m.identity() == target)
+                .and_then(Monster::master)
+            else {
+                continue;
+            };
+            let packet = SummonCommandPacket {
+                target,
+                controller,
+                command,
+            };
+            if self.apply_ai_command(packet, now) {
+                self.summons.created.push(packet.message());
+            }
+        }
+    }
+    /// 943177、4F90D0 先按完整实例标识查找，再核对目标控制者。跳过已退场对象。
+    fn apply_ai_command(&mut self, p: SummonCommandPacket, now: i32) -> bool {
+        let SummonCommand::Etc {
+            command,
+            duration,
+            focus,
+        } = p.command
+        else {
+            return false;
+        };
+        let Some(m) = self.monsters.iter_mut().find(|m| {
+            m.identity() == p.target
+                && m.master() == Some(p.controller)
+                && m.active()
+                && m.hp > 0
+                && !m.acknowledged
+        }) else {
+            return false;
+        };
+        m.order = Some(Order::new(command, duration, focus, now));
+        true
+    }
+    /// 只接受本房间其他控制者从带有同一命令的已登记 ACT 发来的请求。
+    pub fn receive_ai_command(&mut self, sender: u16, p: SummonCommandPacket, now: i32) -> bool {
+        let SummonCommand::Etc {
+            command,
+            duration,
+            focus,
+        } = p.command
+        else {
+            return false;
+        };
+        if sender == self.local_actor()
+            || !self.roster.members.contains(&Some(sender))
+            || !self.monsters.iter().any(|m| {
+                m.master() == Some(sender)
+                    && m.active()
+                    && !m.acknowledged
+                    && m.data
+                        .motion(m.state)
+                        .messages
+                        .as_ref()
+                        .is_some_and(|program| {
+                            program.has_order(command, duration, focus.is_some())
+                        })
+            })
+        {
+            return false;
+        }
+        self.apply_ai_command(p, now)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// 正时长跨越时钟回绕，非正时长保留至下一次改写。
+    #[test]
+    fn mob_command_time() {
+        let now = i32::MAX - 2;
+        let o = Order::new(3, 5, Some([0x111, 7]), now);
+        assert!(!o.expired(now.wrapping_add(4)));
+        assert!(o.expired(now.wrapping_add(5)));
+        assert!(!Order::new(3, 0, None, 0).expired(5000));
+    }
+}

@@ -15,7 +15,7 @@ def build_monster_hud(refresh_manifest=False):
     root = ROOT / "dnf-client"
     images = {"sprite/monster/monsterface.img", "sprite/common/etc/category.img", "sprite/common/etc/combo.img"}
     return build(load_sources()["client"], root, images, "dungeon-monster-hud.json",
-                 prefix="monster_hud", string_tables=["monster.txt"], refresh_manifest=refresh_manifest)
+                 prefix="monster_hud", string_tables=["monster.txt", "aicharacter.txt"], refresh_manifest=refresh_manifest)
 
 
 def build_finale(refresh_manifest=False):

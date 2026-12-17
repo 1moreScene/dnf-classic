@@ -12,6 +12,7 @@ pub(super) enum Operation {
     Vignette([i32; 2], [i32; 2]),
     Rect(Rect, [u8; 4]),
     Tile(Sprite, Rect),
+    Hit(Arc<super::HitRaster>, [i32; 2], bool),
     Sprite {
         sprite: Sprite,
         position: [i32; 2],
@@ -34,6 +35,9 @@ impl PartialEq for Operation {
     /// 使用精确参数比较，不以可能碰撞的哈希决定像素是否需要重绘。
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Hit(a, ap, am), Self::Hit(b, bp, bm)) => {
+                ap == bp && am == bm && Arc::ptr_eq(a, b)
+            }
             (Self::Clear(a), Self::Clear(b)) => a == b,
             (Self::Vignette(a, ar), Self::Vignette(b, br)) => a == b && ar == br,
             (Self::Rect(a, ac), Self::Rect(b, bc)) => a == b && ac == bc,
@@ -86,6 +90,7 @@ impl Operation {
         match self {
             Self::Clear(_) | Self::Vignette(..) => screen,
             Self::Rect(rect, _) => *rect,
+            Self::Hit(image, pos, mirror) => image.bounds(*pos, *mirror),
             Self::Tile(sprite, rect) => {
                 if sprite.canvas[0] > 0 && sprite.canvas[1] > 0 && !sprite.pixels.is_empty() {
                     *rect
@@ -205,7 +210,7 @@ impl Operation {
     fn opaque(&self, region: Rect) -> bool {
         match self {
             Self::Clear(_) => true,
-            Self::Vignette(..) => false,
+            Self::Vignette(..) | Self::Hit(..) => false,
             Self::Rect(_, color) => color[3] == 255,
             Self::Tile(sprite, _) => {
                 sprite.trim == [0; 2]
@@ -262,6 +267,7 @@ impl Operation {
         let start = canvas.profile_start();
         match self {
             Self::Clear(color) => canvas.clear(*color),
+            Self::Hit(image, pos, mirror) => image.draw(canvas, *pos, *mirror),
             Self::Vignette(center, radii) => canvas.vignette(*center, *radii),
             Self::Rect([x, y, w, h], color) => canvas.rect(*x, *y, *w, *h, *color),
             Self::Tile(sprite, rect) => canvas.tile(sprite, *rect),
@@ -282,6 +288,7 @@ impl Operation {
         if start.is_some() {
             let name = match self {
                 Self::Clear(_) => "raster:clear".into(),
+                Self::Hit(..) => "raster:hit".into(),
                 Self::Vignette(..) => "raster:vignette".into(),
                 Self::Rect(_, color) => format!("raster:rect:{color:?}"),
                 Self::Tile(sprite, _) => format!("raster:tile:{}x{}", sprite.width, sprite.height),
@@ -459,6 +466,7 @@ impl Frame {
             self.regions.len(),
         ];
         self.used.resize(self.current.len(), false);
+        let mut hits = Vec::new();
         for &region in &self.regions {
             self.used.fill(false);
             for y in region[1] as usize / TILE..((region[1] + region[3]) as usize).div_ceil(TILE) {
@@ -478,6 +486,17 @@ impl Frame {
                 if bounds[2] == 0 || bounds[3] == 0 {
                     continue;
                 }
+                // 只并行合成相邻的命中层。遇到任意其他指令先完成此前所有落点，保持遮挡次序。
+                if let Operation::Hit(image, pos, mirror) = &command.operation {
+                    hits.push(super::hit_raster::HitBlit {
+                        image,
+                        pos: *pos,
+                        mirror: *mirror,
+                        bounds,
+                    });
+                    continue;
+                }
+                super::hit_raster::draw_hits(canvas, &mut hits, TILE);
                 let outline = matches!(command.operation, Operation::Sprite { outline: true, .. });
                 let source_region = if outline {
                     [region[0] - 1, region[1] - 1, region[2] + 2, region[3] + 2]
@@ -500,6 +519,7 @@ impl Frame {
                 };
                 command.operation.draw(canvas);
             }
+            super::hit_raster::draw_hits(canvas, &mut hits, TILE);
         }
         canvas.clip(original_clip);
         canvas.outline_clip = None;

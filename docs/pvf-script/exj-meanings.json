@@ -1,0 +1,14 @@
+{
+  "[clear quests]": "任务编号序列，附魔师为 2701、2702。",
+  "[/clear quests]": "结束 [clear quests] 段。",
+  "[giveup cost]": "放弃副职业的费用序列。尚未接入放弃操作。",
+  "[/giveup cost]": "结束 [giveup cost] 段。",
+  "[compound rate]": "每行四个整数。按配方等级减熟练等级查上界，第二列为百分率。后两列的原服用途未证实。",
+  "[/compound rate]": "结束 [compound rate] 段。",
+  "[expertness exp]": "每行是经验上界、整数和文本。取首个大于等于当前经验的上界，超过末档仍为最高级。",
+  "[/expertness exp]": "结束 [expertness exp] 段。",
+  "[items]": "每行四个整数，依次保存序号、配方编号、对应物品编号和配方等级。制作类不参与装备附魔。",
+  "[/items]": "结束 [items] 段。",
+  "[skill]": "副职业技能编号和等级的二元组。",
+  "[/skill]": "结束 [skill] 段。"
+}

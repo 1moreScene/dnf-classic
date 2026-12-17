@@ -191,6 +191,7 @@ impl ActionTest {
                 .collect::<std::collections::BTreeMap<_, _>>()
         );
         result["attack_data"] = attack_data(&base.resources.motions.attack);
+        result["failure_offset_x"] = Value::from(self.actor.skill_environment.failure_motion.x);
         result["cooldowns"] = Value::Object(
             base.skills
                 .skills
@@ -204,7 +205,8 @@ impl ActionTest {
     /// 同一采样时刻读取已绘制的槽位，避免重新跑输入或更新冷却。
     fn checkpoint(&self, scene: &Scene) -> Value {
         let mut result = self.snapshot();
-        if self.hit.is_some() {
+        if let Some(hit) = &self.hit {
+            result["last_line"] = json!(hit.ui.chatting.last_line());
             result["skill_slots"] = json!(scene.skill_slots.values().collect::<Vec<_>>());
             // 记录实际提交的两次投影和播放器最终帧，供离屏回放对照原绘制入口。
             result["blind_projection"] = json!(
@@ -242,27 +244,40 @@ impl ActionTest {
         if let Some(hit) = &self.hit {
             ys.push(hit.target.runtime.position()[1]);
         }
-        let mut scene = self
-            .world
-            .scene_with_objects(assets, &ys, |scene, assets, index| {
-                let (actor, appearance) = if index == 0 {
-                    (&self.actor, &self.appearance)
-                } else {
-                    let hit = self.hit.as_ref().context("hit target missing")?;
-                    (&hit.target, &hit.appearance)
-                };
-                appearance.draw(scene, assets, &self.world, actor, index == 0)
-            })?;
+        let groups = std::iter::once((&self.appearance, &self.actor))
+            .chain(self.hit.iter().map(|hit| (&hit.appearance, &hit.target)))
+            .map(|(view, actor)| {
+                (
+                    format!("action-test-particle-{}", view.character.slot),
+                    &actor.particles,
+                )
+            });
+        let mut scene =
+            self.world
+                .scene_with_particles(assets, &ys, groups, |scene, assets, index| {
+                    let (actor, appearance) = if index == 0 {
+                        (&self.actor, &self.appearance)
+                    } else {
+                        let hit = self.hit.as_ref().context("hit target missing")?;
+                        (&hit.target, &hit.appearance)
+                    };
+                    appearance.draw_in_map(scene, assets, &self.world, actor, index == 0)
+                })?;
         if let Some(hit) = &self.hit {
             hit.impacts.draw(&mut scene, assets, &self.world)?;
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);
         self.world.update_object_alpha(&mut scene, assets)?;
-        if let Some(hit) = &self.hit {
+        if let Some(hit) = &mut self.hit {
             hit.status_hud
                 .draw(&mut scene, assets, &self.world, &self.actor.runtime)?;
             let character = &self.appearance.character;
             let status = PlayerStatus::from_player(character.slot, &self.actor, &hit.rules);
+            hit.ui.hud.update_gauges(
+                self.actor.runtime.resources.now_ms,
+                status.gauges()?,
+                None,
+            )?;
             hit.ui
                 .build(&mut scene, assets, font, character, Some(&status))?;
             scene.update_skill_slots(&mut self.actor)?;
@@ -340,11 +355,25 @@ impl Controller for ActionTest {
             .set_aim_targets(self.hit.iter().map(|h| &h.target.runtime));
         self.actor
             .update(now, &held, Some(self.world.collision_map()))?;
+        if let Some(hit) = &mut self.hit {
+            hit.ui.skill_notices(assets, &self.actor)?;
+            hit.ui.chatting.update(font, scene.elapsed_ms, true, false)?;
+        }
         self.actor.apply_local_notifications()?;
         if let Some(hit) = &mut self.hit {
             hit.update(now, self.world.collision_map())?;
             hit.check_attack(&mut self.actor, self.world.collision_map())?;
             hit.status_attacks(&mut self.actor, &assets.pvf)?;
+            let local = self
+                .actor
+                .runtime
+                .network_identity
+                .context("missing test actor")?;
+            for player in [&mut self.actor, &mut hit.target] {
+                hit.impacts
+                    .numbers
+                    .actor(&mut player.runtime, local, None, &self.world, now);
+            }
             hit.advance_effects(assets, now)?;
             // 此配置没有频道和正式角色，禁止把测试效果写入账号。
             for player in [&mut self.actor, &mut hit.target] {

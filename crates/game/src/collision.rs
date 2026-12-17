@@ -7,6 +7,12 @@ pub struct CollisionBox {
     pub size: [f32; 3],
 }
 impl CollisionBox {
+    /// 4FF050、4FF080、4FF0B0 将半宽存回单精度，再加起点并向零截断。
+    pub fn center(&self) -> [i32; 3] {
+        std::array::from_fn(|i| crate::numeric::truncate_i32(
+            f64::from(self.origin[i]) + f64::from(self.size[i] * 0.5)
+        ))
+    }
     /// ANI 六整数依次为起点三轴、尺寸三轴；转为原浮点存储精度。
     pub fn from_bounds(bounds: [i32; 6]) -> Self {
         Self {

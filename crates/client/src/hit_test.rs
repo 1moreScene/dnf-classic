@@ -383,7 +383,7 @@ impl HitTest {
             "stats":base.attributes.primary_stats().ok(),"fire":base.attributes.integer("[fire resistance]").ok(),
             "frozen":base.resources.statuses.frozen(),"hp":base.hp,"maximum_hp":base.attributes.integer("[hp max]").ok(),"callbacks":self.callbacks,
             "damage":self.last_damage.map(|value|json!({"damage":value.damage,"critical":value.critical})),"death_outputs":base.death_outputs,
-            "impacts":self.impacts.impacts.iter().map(|e|json!({"path":e.path,"position":e.position,"frame":e.animation.frame,"mirrored":e.mirrored})).collect::<Vec<_>>(),
+            "impacts":self.impacts.impacts.inspect(),
             "particles":self.target.particles.particles.len(),"speed":base.resources.animation_percent,
             "hits":self.notifications,"last_hit_ms":self.last_hit_ms,"object_hit":self.last_object_hit})
     }

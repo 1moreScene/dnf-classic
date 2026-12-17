@@ -25,7 +25,8 @@
 | [equipment physical attack]、[equipment physical defense]、[equipment magical attack]、[equipment magical defense] | 两个数值。当前城镇展示使用第一项，保留第二项 |
 | [physical attack]、[physical defense]、[magical attack]、[magical defense] | 力量、体力、智力、精神，均为整数 |
 | [HP MAX]、[MP MAX]、[MP MAX rate]、[HP regen speed]、[MP regen speed] | 上限、上限变动率、恢复速度。每分钟恢复量按 HP、MP 各自的系数换算 |
-| [attack speed]、[move speed]、[cast speed]、[stuck resistance]、[inventory limit] | 速度和回避以千分值输入，负重从克转千克 |
+| [attack speed] | 千分值。武器基础攻速只显示[攻速档位](../resources/item-hover.md)，其他部位的非零基础攻速显示百分比 |
+| [move speed]、[cast speed]、[stuck resistance]、[inventory limit] | 速度和回避以千分值输入，负重从克转千克 |
 | [anti evil]、[hit recovery]、[rigidity]、[jump power]、[physical critical hit]、[magical critical hit]、[stuck] | 独立数值。命中率按原 Miss 方向变号 |
 | [elemental property]、四种元素的 attack、resistance 及 [all elemental resistance] | 元素攻击、属性强化、单项或总抗性。具体字段和词条顺序见[属性消费者](../../crates/client/src/game_ui/item_info/content/attributes.rs) |
 | 各异常的 resistance、[all activestatus resistance]、[piercing resistance] | 异常抗性与药剂效果共用状态名称，原始整数保留正负号 |

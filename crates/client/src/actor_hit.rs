@@ -41,12 +41,16 @@ pub(crate) fn attempt_player_hit(
     }: HitTiming<'_>,
 ) -> Result<Option<HitPacket>> {
     let source = &mut attacker.runtime;
+    if let (Some(o),Some(id)) = (object.as_deref(),target.runtime.network_identity)
+        && o.excludes_target(id) {
+        return Ok(None);
+    }
     if object.is_none() && !source.attack_enabled {
         return Ok(None);
     }
 
     let now = source.resources.now_ms;
-    let target_id = if same_team {
+    let target_id = if same_team || target.skill_environment.modifier.ai.is_some() || attacker.skill_environment.modifier.ai.is_some() {
         dnf_game::combat::hit_history::HitHistory::party_target(
             target.runtime.network_identity.context("target missing")?,
         )
@@ -205,7 +209,7 @@ impl HitEnvironment for Environment<'_> {
             attacker_character_present: true,
             target_character_present: true,
             mode6_relation_flag: false,
-            attacker_team: 0,
+            attacker_team: self.object.and_then(|o| o.candidate().team).unwrap_or(0),
             target_team: i32::from(!self.same_team),
         }
         .is_enemy(|_| {}))
@@ -280,11 +284,7 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
     /// 463902 已在攻击安装时逐来源追加；被动对象使用自己的 ATK，不再借来源角色二次叠加。
     fn stuck_attack_values(&mut self, _attacker: u32) -> Result<StuckAttackValues> {
-        let a = self.attack();
-        Ok(StuckAttackValues {
-            rate: a.stuck,
-            increase_by_hits: a.stuck_prob_increase,
-        })
+        Ok(self.attack().into())
     }
     /// 本次命中资格已经向同一本体历史记入目标。
     fn hit_history_count(&mut self, _attacker: u32) -> Result<i32> {
@@ -292,7 +292,8 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
     /// 未发生命中时不触发最近五十毫秒的另一攻击者修正。
     fn since_target_hit_ms(&mut self, _target: u32) -> Result<i32> {
-        Ok(self.last_hit.map_or(-1, |last| self.now.wrapping_sub(last)))
+        // 43E50C 对未命中目标返回 3B9ACA00，不能用 -1 进入小于 50 的分支。
+        Ok(self.last_hit.map_or(0x3b9aca00, |last| self.now.wrapping_sub(last)))
     }
     /// 本场景只有一个攻击者。
     fn same_previous_attacker(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
@@ -394,11 +395,12 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
 }
 
-use crate::actor_view::Impact;
+use crate::hit_layers::HitLayers;
 
 #[derive(Default)]
 pub(crate) struct Impacts {
-    pub impacts: Vec<Impact>,
+    pub numbers: crate::damage_number::Numbers,
+    pub impacts: HitLayers,
     pub pending: Vec<dnf_game::combat::hit_effect::HitEffect>,
     pub last_status_object: Option<dnf_protocol::peer::StatusObjectPacket>,
 }
@@ -418,7 +420,7 @@ impl Impacts {
         target: &mut PlayerCharacter,
         event: StatusHit,
         outgoing: &mut Vec<dnf_protocol::nudp::PeerMessage>,
-    ) -> Result<()> {
+    ) -> Result<Option<(dnf_game::dungeon::score::ScoringHit, bool)>> {
         use dnf_game::{
             character::active_status::StatusAttack,
             combat::character_hit::{HitCharacter, receive_status_hit},
@@ -462,7 +464,7 @@ impl Impacts {
                 true,
                 true,
             )?;
-            let Some(p) = env.packet else { return Ok(()) };
+            let Some(p) = env.packet else { return Ok(None) };
             outgoing.push(packet.message());
             outgoing.push(PeerMessage {
                 kind: 2,
@@ -478,17 +480,22 @@ impl Impacts {
             rules,
             &mut object,
         )?;
+        let scoring = result.received.then(|| (result.scoring_hit(), hit.stuck));
         self.pending.extend(result.effect);
         if let Some(report) = result.report {
             outgoing.push(report.message());
         }
+        if result.received && !hit.stuck {
+            self.numbers.remember(&packet);
+        }
         self.last_status_object = Some(packet);
         object.destroy()?;
-        Ok(())
+        Ok(scoring)
     }
     /// 真实命中特效按场景时钟推进，物件销毁不影响已经发出的 ANI。
     pub fn advance(&mut self, assets: &mut crate::assets::Assets, now: i32) -> Result<()> {
-        Impact::advance(&mut self.impacts, self.pending.drain(..), assets, now)
+        self.numbers.advance(assets, now)?;
+        self.impacts.advance(self.pending.drain(..), assets, now)
     }
     /// 测试与组队共用相同投影和动画绘制。
     pub fn draw(
@@ -497,9 +504,7 @@ impl Impacts {
         assets: &mut crate::assets::Assets,
         world: &crate::town::MapScene,
     ) -> Result<()> {
-        for (i, impact) in self.impacts.iter().enumerate() {
-            impact.draw(scene, assets, world, format!("action-test-hit-{i}"))?;
-        }
-        Ok(())
+        self.impacts.draw(scene, world);
+        self.numbers.draw(scene, assets, world)
     }
 }
