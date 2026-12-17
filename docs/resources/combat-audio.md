@@ -48,10 +48,18 @@
 - `tools/job_verification.py` 的 static_evidence 和 verify_assets 可复核地址、分发表、文件和脚本摘要。输出位于 artifacts/jobs。测试使用 tests/test_combat_audio.py、tests/test_gunner_motion.py、tests/test_audio.py 和客户端 audio::tests::combat_audio，覆盖动作命令、声源、混音、图像、寿命和墙后目标。
 - 滑行对照在隔离 x86 中执行 70D215、71C6D9、71C72F 各段和 4DAFB0、520B50。起招速度取回放的跑步状态，时长和参数由独立 PVF 读取器提供，朝向及属性接口由测试提供。没有运行完整原客户端做同步录音或录像对照。其他武器覆盖、特殊弹药、装备属性加成、非初始技能、决斗场、联机结算和实际声卡输出不在这组验证内。
 
+## 换装后的武器声音
+
+`python tools/equipment_visual_resources.py` 从 `character/character.lst` 逐职业收集全部 `[weapon wav]` 行，合并 EQU 的 `[custom wav]` 和 `etc/gunnerdefaultguninfo.etc` 中射击及命中实际读取的字符串。按 `audio.xml` 展开随机组，并复用已有清单中的 WAV。生成的 `equipment-weapon-audio.json` 由客户端音频数据库挂载。
+
+例如鬼剑士 CHR 中下标为 1 的武器行依次给出 `R_KATANAA`、`KATANAB`、`R_KATANAA_HIT`、`KATANAB_HIT`。其中 `R_KATANAA` 的三个分支由原 XML 选择。`tests/test_combat_resources.py` 检查归档目录，`audio::tests::combat_audio` 对清单中的每个根标签执行播放与混音。
+
 ## 怪物命中音
 
 普通怪物和投掷物沿 `[attack info]` 读 ATK 的 `[hit wav]`。例如 `monster/goblin/attackinfo/attack1.atk` 选用 `STAFF_HIT`，本地 Citris-60 的 `audio.xml` 第 1736 行直接指向 `sounds/effect/staff_hit.wav`。原先只有角色战斗和场景音频清单，哥布林击中角色时请求该标签会在 `AudioProcessor::play` 失败。
 
-`python tools/monster_resources.py` 收集普通地图和召唤物清单内的 MOB 及 OBJ 引用。已有两张清单时，`python tools/audio_resources.py` 也会重新检查这组声音。当前共 417 份 ATK、85 个非空根标签，其中 81 个在原始音频表中有定义。递归解析得到 129 个标签，复用其他包已有样本后，从 16 个来源包重新打包 83 个 WAV，运行时挂载 `monster-hit-audio.json`。原 XML 未登记的 `BURN_HIT`、`HIT_SOUND`、`R_KATANA_HIT`、`R_STICK_HIT` 记录在 `missing_roots`，不自造替代音。若这些声明被触发，音频处理器仍会报告未挂载。
+`python tools/monster_resources.py` 收集普通地图和召唤物清单内的 MOB 及 OBJ 引用。已有两张清单时，`python tools/audio_resources.py` 也会重新检查这组声音。当前共 417 份 ATK、85 个非空根标签，其中 81 个在原始音频表中有定义。递归解析得到 129 个标签，复用其他包已有样本后，从 16 个来源包重新打包 83 个 WAV，运行时挂载 `monster-hit-audio.json`。原 XML 未登记的 `BURN_HIT`、`HIT_SOUND`、`R_KATANA_HIT`、`R_STICK_HIT` 记录在 `missing_roots`。`monster/dog/attackinfo/attack.atk` 引用的 `R_KATANA_HIT` 按[查表失败分支](audio.md)返回，不借用武器的 `R_KATANAA_HIT`。
+
+装备和专用被动对象同样沿 OBJ 的 `[attack info]` 读取 ATK 的 `[hit wav]`。`tools/equipment_effect_resources.py` 生成对象清单后，调用公共收集器生成 `passive-hit-audio.json`，也可用 `tools/audio_resources.py --check` 核对。`passiveobject/common/attackinfo/shootingstaritem.atk` 和同目录的 `shootingstaritemhit.atk` 均引用 `SSTAR_DMG`，对应原 XML 的 `sounds/effect/magic/sstar_dmg.wav`。落下、爆炸和命中分别由不同事件触发。
 
 `cargo test -p dnf-client --lib monster_hit_audio` 从真实哥布林的 MOB 找到攻击资料，走音效组播放与混音，校验输出含非静音样本，并逐个提交其余有效入口。Python 的 `test_dungeon_maps.OrdinaryMaps.test_packages` 对照原始 NPK 逐项校验重包内容。

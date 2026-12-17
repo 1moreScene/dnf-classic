@@ -67,7 +67,7 @@ impl Scene {
         catalog: &dnf_pvf::equipment::Catalog,
     ) {
         // HUD 本身没有穿戴区，但从这里拾起的装备仍要能命中物品栏的对应部位。
-        if equipment.is_some() || grid == 0 {
+        if equipment.is_some() || matches!(grid, 0 | 2) {
             for slot in self.items.slots.iter_mut().filter(|s| s.owner == owner.0) {
                 slot.jewel_mask = slot
                     .hit
@@ -96,17 +96,52 @@ impl Scene {
         });
     }
 
+    /// 拾取和操作光标共用命中的实际控件，区分个人信息、临时预览和可操作的物品栏。
+    fn item_hit_slot(&self, hit: &ItemHover) -> Option<&Slot> {
+        self.items
+            .slots
+            .iter()
+            .find(|s| s.hit.after == hit.after && s.hit.address() == hit.address())
+    }
+
+    /// Alt 只作用于可拾取的装备。等待解锁期间的下一次操作是重新锁定。
+    pub(crate) fn item_lock_cursor(
+        &self,
+        hit: Option<&ItemHover>,
+    ) -> Option<crate::cursor::CursorAction> {
+        use crate::cursor::CursorAction;
+        if !self.items.lock_selection || self.items.capture.is_some() {
+            return None;
+        }
+        let hit = hit?;
+        let slot = self.item_hit_slot(hit)?;
+        slot.equip_slot?;
+        if !self
+            .items
+            .routes
+            .iter()
+            .any(|r| r.owner == slot.owner && r.grid != TEMP_SPACE)
+        {
+            return None;
+        }
+        let locked = self
+            .items
+            .locks
+            .iter()
+            .any(|l| l.space == hit.space && l.slot == hit.slot && l.state == 1);
+        Some(if locked {
+            CursorAction::Unlock
+        } else {
+            CursorAction::Lock
+        })
+    }
+
     /// 94F3A0 只接受可见非空格。用窗口本体捕获，滚动后仍保留真实源槽。
     pub(crate) fn pick_item(&mut self, control: usize) -> bool {
         let Some(hit) = self.hovered_item() else {
             return false;
         };
-        let Some(slot) = self
-            .items
-            .slots
-            .iter()
-            .find(|s| s.hit.address() == hit.address() && s.hit.after == hit.after)
-        else {
+        let Some(slot) = self.item_hit_slot(&hit) else {
             return false;
         };
         let owner = slot.owner;
@@ -129,6 +164,10 @@ impl Scene {
             return false;
         };
         let source = hit.address();
+        if source.space == TEMP_SPACE {
+            self.emit(owner, EventKind::Clicked);
+            return true;
+        }
         if source.id == 0
             || (source.space != route.grid
                 && route.equipment.is_none_or(|(s, _)| s != source.space))
@@ -180,8 +219,11 @@ impl Scene {
             // A29AA0 的拖放框比图标大；不匹配仍交给释放分支显示原错误词条。
             if route.grid == TEMP_SPACE {
                 return slots.find_map(|s| {
-                    let socket = s.socket?;
                     let [x, y] = s.position(self);
+                    // 9BD7B0 的物品箱接受 55×55 区域，实际图标偏移为 (15,15)。
+                    let Some(socket) = s.socket else {
+                        return contains([x - 15, y - 15, 55, 55], p).then(|| s.current(self));
+                    };
                     (jewel_mask != 0
                         && (release || socket.mask & jewel_mask != 0)
                         && contains([x - 18, y - 32, 67, 87], p))
@@ -235,6 +277,13 @@ impl Scene {
         let click = self
             .item_target(false)
             .filter(|h| h.address() == capture.source);
+        // 953540 只有有效捕获释放到场景空白处才进入丢弃流程。
+        let discard = capture.source.space == 0 && capture.source.slot >= 3
+            && self.pressed == Some((capture.owner, 0)) && self.window_focused
+            && self.states[capture.owner].alive && self.states[capture.owner].visible
+            && self.modal_start == 0 && self.open_combo.is_none()
+            && !self.pointer_over_window() && self.hit().is_none()
+            && self.pointer.is_some_and(|p| contains([0, 0, 640, 409], p));
         self.cancel_item_drag();
         if let Some(target) = target {
             self.emit(
@@ -244,6 +293,8 @@ impl Scene {
                     destination: target.address(),
                 },
             );
+        } else if discard {
+            self.emit(capture.owner, EventKind::ItemDiscarded(capture.source));
         } else if let Some(hit) = click
             && self.hit().is_some_and(|(i, _)| i == hit.after)
         {

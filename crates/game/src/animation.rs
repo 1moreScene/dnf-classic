@@ -131,6 +131,8 @@ pub struct CNRDAnimation {
     start_ms: i32,
     last_ms: i32,
     paused: bool,
+    /// 受击的物理阶段帧上限。暂停恢复的时间定位也遵守当前上限。
+    pub(crate) phase_end: Option<usize>,
 }
 impl CNRDAnimation {
     /// 查询原实例的暂停状态，命中暂停结束后恢复进入暂停前的状态。
@@ -159,6 +161,7 @@ impl CNRDAnimation {
             start_ms: now_ms,
             last_ms: now_ms,
             paused: false,
+            phase_end: None,
         })
     }
     /// 设置新实例的初始速度，零改为 1；运行中的速度变化使用 change_speed 保持原时钟与重复数。
@@ -308,7 +311,7 @@ impl CNRDAnimation {
         };
         let since_end = elapsed.wrapping_sub(self.frame_end_ms);
         let mut entered = Vec::new();
-        if scaled_duration > 0 && since_end > scaled_duration {
+        if self.phase_end.is_none() && scaled_duration > 0 && since_end > scaled_duration {
             if !self.clip.looping && self.loop_remaining == -1 {
                 self.frame_end_ms = elapsed;
                 let last = self.clip.frames.len() - 1;
@@ -323,6 +326,9 @@ impl CNRDAnimation {
         }
         let mut non_advancing_states = BTreeSet::new();
         while elapsed >= self.frame_end_ms {
+            if self.phase_end.is_some() && self.frame == self.phase_end {
+                break;
+            }
             let next = if let Some(index) = self.frame {
                 let frame = &self.clip.frames[index];
                 if let Some(target) = frame.loop_target.filter(|_| self.loop_remaining > 0) {

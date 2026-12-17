@@ -88,18 +88,20 @@ class MonsterSpeeds(unittest.TestCase):
             self.assertEqual(results, expected)
 
     def test_direction_clock(self):
-        """隔离状态 4 已选方向后的原指令，检查独立的移动时间和分轴舍弃条件。"""
-        for x, y, draw, deadline, final_y in (
-                (4, 4, 0, 3300, 4), (4, 4, 2999, 6299, 4),
-                (1, 3, 29, 4029, 4), (1, 3, 30, 4030, 3), (1, 3, 999, 4999, 3)):
+        """隔离状态 4、5 已选方向后的原指令，检查独立的移动时间和分轴舍弃条件。"""
+        for mode, x, y, draw, deadline, final_y in (
+                (4, 4, 4, 0, 3300, 4), (4, 4, 4, 2999, 6299, 4),
+                (4, 1, 3, 29, 4029, 4), (4, 1, 3, 30, 4030, 3), (4, 1, 3, 999, 4999, 3),
+                (5, 4, 4, 0, 4000, 4), (5, 4, 4, 999, 4999, 4),
+                (5, 1, 3, 0, 3400, 3), (5, 1, 3, 199, 3599, 3), (5, 1, 3, 200, 3400, 3)):
             u = OriginalHealth()
             self.assertEqual(u.read(0xdfce74 + 0x6b8), 0x501c80)
             self.assertEqual(u.read(0xdfce74 + 0x658), 0x5086c0)
             self.assertEqual(u.read(0x509714 + 3 * 4), 0x508eb8)
             base = u.stack + 0x800
-            u.write(u.obj + 0x22dc, 4)
+            u.write(u.obj + 0x22dc, mode)
             u.write(u.obj + 0x2624, 3000)
-            u.write(u.obj + 0x2934 + 4*4, u.read(0xd2a948 + 4*4))
+            u.write(u.obj + 0x2934 + mode * 4, u.read(0xd2a948 + mode * 4))
             u.write(base - 8, x, y)
             u.cpu.mem_write(0x92b830, b'\xb8' + struct.pack('<I', draw) + b'\xc3')
             u.cpu.reg_write(UC_X86_REG_ESI, u.obj)

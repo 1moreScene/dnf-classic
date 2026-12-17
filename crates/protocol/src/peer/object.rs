@@ -5,6 +5,16 @@ use crate::nudp::PeerMessage;
 /// 50FF2E → 942E5A，房主分配单个对象的控制角色。
 pub const SET_MASTER: u16 = 6;
 pub const DESTROY_OBJECT: u16 = 0x17;
+
+impl PeerMessage {
+    /// 17h 的双标识只有角色域可用于清除频道 APC 击杀归属。
+    pub fn destroyed_apc(&self) -> Option<u16> {
+        let [a, b, lo, hi] = *self.body.as_slice() else { return None };
+        ((self.kind, self.opcode) == (2, DESTROY_OBJECT)
+            && u16::from_le_bytes([a, b]) == super::APC_NETWORK)
+            .then_some(u16::from_le_bytes([lo, hi]))
+    }
+}
 /// 51FCD2 写入 MAP 对象网络号，第二字沿用未筛选的行序。
 pub const MAP_OBJECT_NETWORK: u16 = 0x21;
 

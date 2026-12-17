@@ -21,11 +21,36 @@ pub(super) struct CNRDConfigFile {
 impl CNRDConfigFile {
     /// B2DAB0、B2C5A0 将编号 1..29 的配置从 ID 段读写，同账号角色共用。
     pub(super) fn for_account(root: &Path, account: &str) -> Self {
+        Self::in_section(root, format!("[ID {account}]"))
+    }
+
+    /// 本机、账号与角色配置共用同一目录和文件锁。
+    fn in_section(root: &Path, section: String) -> Self {
         let dir = std::env::var_os("DNF_CONFIG_DIR").map(PathBuf::from);
         Self {
             path: dir.as_deref().unwrap_or(root).join("DNF.cfg"),
-            section: format!("[ID {account}]"),
+            section,
         }
+    }
+
+    /// 项目本机扩展，登录前即可读取，不放入账号配置或网络选项。
+    pub(super) fn for_window(root: &Path) -> Self {
+        Self::in_section(root, "[LOCAL WINDOW]".into())
+    }
+
+    /// 按物理像素保存外框左上角，副屏可以使用负坐标。
+    pub(super) fn save_position(&self, [x, y]: [i32; 2]) -> Result<()> {
+        self.save_entries(&[format!("X={x}"), format!("Y={y}")])
+    }
+
+    /// 缺少任一坐标或数值越界时由桌面决定初始位置。
+    pub(super) fn load_position(&self) -> Result<Option<[i32; 2]>> {
+        let text = self.read()?;
+        let lines: Vec<_> = text.lines().collect();
+        Ok(self
+            .integer(&lines, "X")
+            .zip(self.integer(&lines, "Y"))
+            .map(|(x, y)| [x, y]))
     }
 
     /// 425471、B2DB10 以角色名的宽字符数作为 B3C7F0 的字节数，替换方括号只影响段名。
@@ -85,17 +110,20 @@ impl CNRDConfigFile {
         )
     }
 
+    /// 从指定配置段读取带符号整数，不能越过下一段。
+    fn integer(&self, lines: &[&str], name: &str) -> Option<i32> {
+        let (key, v) = lines.get(self.find(lines, name)?)?.split_once('=')?;
+        key.trim()
+            .eq_ignore_ascii_case(name)
+            .then(|| v.trim().parse().ok())
+            .flatten()
+    }
+
     /// 从当前账号段恢复大区、页号与选中位置。统一列表不按原 SELECT CHANNEL TYPE 筛选。
     pub(super) fn load_channel(&self, group: u8, per_page: usize) -> Result<Option<i32>> {
         let text = self.read()?;
         let lines: Vec<_> = text.lines().collect();
-        let value = |name: &str| -> Option<i32> {
-            let (key, v) = lines.get(self.find(&lines, name)?)?.split_once('=')?;
-            key.trim()
-                .eq_ignore_ascii_case(name)
-                .then(|| v.trim().parse().ok())
-                .flatten()
-        };
+        let value = |name: &str| self.integer(&lines, name);
         if value("SELECT SERVER") != Some(i32::from(group)) {
             return Ok(None);
         }

@@ -87,7 +87,7 @@ impl Contents {
 }
 
 /// 620570 按 MAP 身份分配方位，4A1D80 对每件物品只推进一次俯仰随机数。
-pub struct DropMotion(crate::particle::ParticleMotion);
+pub struct DropMotion(crate::particle::ParticleMotion, bool);
 impl DropMotion {
     /// 620645 在同一物件内使用整数角步长，空表不计算除数。
     pub fn scatter(contents: &Contents, row: u16, now: i32) -> impl Iterator<Item = Self> + use<> {
@@ -144,17 +144,38 @@ impl DropMotion {
         now: i32,
     ) -> Self {
         let pitch = 65 + rng.next_value() % 20;
-        Self(crate::particle::ParticleMotion::new(
-            crate::particle::Spawn {
-                object: 0,
-                at: now,
-                position,
-                rotation: [angle as f32, pitch as f32, 0.],
-                variation: Default::default(),
-            },
+        Self(
+            crate::particle::ParticleMotion::new(
+                crate::particle::Spawn {
+                    object: 0,
+                    at: now,
+                    position,
+                    rotation: [angle as f32, pitch as f32, 0.],
+                    variation: Default::default(),
+                },
+                true,
+            ),
             true,
-        ))
+        )
     }
+
+    /// 42E045 的随机数指针为空，4A1EC6 跳过抛射。42E067 设置高度 60，42E08D 设置重力。
+    pub fn discard([x, y]: [i32; 2], now: i32) -> Self {
+        Self(
+            crate::particle::ParticleMotion::new(
+                crate::particle::Spawn {
+                    object: 0,
+                    at: now,
+                    position: [x as f32, y as f32, 60.],
+                    rotation: [0.; 3],
+                    variation: Default::default(),
+                },
+                true,
+            ),
+            false,
+        )
+    }
+
     /// 4A1F60 在空中按年龄旋转，93D2D2 落地后冻结三轴。
     pub fn advance(&mut self, now: i32) -> Result<([i32; 3], f32)> {
         use dnf_pvf::particle::{Axis, ParticleDocument};
@@ -173,10 +194,16 @@ impl DropMotion {
                 landing: "[stop]".into(),
                 ..Default::default()
             });
-        self.0.advance(&PATH, now)?;
+        static FALL: std::sync::LazyLock<ParticleDocument> =
+            std::sync::LazyLock::new(|| ParticleDocument {
+                gravity: 1500,
+                landing: "[stop]".into(),
+                ..Default::default()
+            });
+        self.0.advance(if self.1 { &PATH } else { &FALL }, now)?;
         let pos = self.0.position.map(|v| v as i32);
         let angle = self.0.spawn.rotation[0];
-        let spin = if pos[2] == 0 {
+        let spin = if !self.1 || pos[2] == 0 {
             0.
         } else {
             now.wrapping_sub(self.0.spawn.at) as f32

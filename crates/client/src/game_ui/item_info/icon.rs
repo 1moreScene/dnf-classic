@@ -136,7 +136,7 @@ impl Scene {
             .items
             .slots
             .iter()
-            .filter(|slot| slot.hit.after == index)
+            .filter(|slot| slot.hit.after == index && slot.hit.context != super::PACKAGE_ITEM)
         {
             let Some(item) = &slot.hit.item else {
                 continue;
@@ -189,12 +189,16 @@ impl Scene {
             let position = slot.position(self);
             // 483C97 → 483660 在边框之前画数量。装备的 additional 是品质种子。
             // 969F92 的徽章页传入的是扣除暂放数后的实例，窗口内单枚副本没有数量角标。
-            if (slot.stackable.is_some() && slot.hit.context <= 1)
+            if (slot.stackable.is_some() && (slot.hit.context <= 1 || slot.hit.space == 2))
                 || (slot.hit.context == 2 && slot.hit.space == 0)
             {
                 decoration.draw_count(assets, canvas, position, item.additional)?;
             }
             decoration.draw(assets, canvas, position, item.sealed)?;
+            if self.items.locks.iter().any(|l| l.space == slot.hit.space && l.slot == slot.hit.slot) {
+                // 沿用本版 Base.img 的锁标，锁的生效和移除只看 270。
+                canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, position[0], position[1]);
+            }
             // 483CB5..483CF6 以本机角色的 +45C 判定，覆盖数量、边框和标记，冷却仍在上层。
             if let Some(viewer) = &self.items.viewer
                 && !dnf_game::inventory::meets_item_requirements(
@@ -215,6 +219,15 @@ impl Scene {
                         ..Default::default()
                     },
                 );
+            }
+            // 9BDF0F 将经过的毫秒减半后交给 483A20 的冷却结束帧。
+            if slot.hit.space == crate::game_ui::emblem::TEMP_SPACE
+                && let Some(start) = self.items.box_started
+            {
+                crate::game_ui::quickslot::draw_cool_time(
+                    assets, canvas, [position[0] - 1, position[1] - 1],
+                    [1, -((self.elapsed_ms.saturating_sub(start).min(1000) / 2) as i32)],
+                )?;
             }
             if let Some(time) = slot.cool_time {
                 crate::game_ui::quickslot::draw_cool_time(assets, canvas, position, time)?;

@@ -1108,6 +1108,28 @@ impl Assets {
 mod cache_tests {
     use super::*;
 
+    /// 按树木受击粒子实际选用的动画解码每一帧，覆盖空字符串之后的 PTL 引用。
+    #[test]
+    fn breakable_tree_particles() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        assets.mount("dungeon-breakable-resources.json")?;
+        for area in ["grakkarak", "lorien", "mirkwood", "sunderland"] {
+            for index in 1..=2 {
+                let path = format!(
+                    "passiveobject/mapobject/breakableobject/animation/actiontree/{area}/actiontreeparticle{index}.ani"
+                );
+                let clip = assets.animation(&path)?;
+                let mut images = clip.frames.iter().filter_map(|frame| frame.image.as_ref()).peekable();
+                assert!(images.peek().is_some(), "{path}");
+                for (image, frame) in images {
+                    assets.sprite(image, *frame)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// 入场后第一次绘制装备和消耗品时，不再装入新的物品词条表或重建装备规则。
     #[test]
     fn first_item_description_reuses_session_tables() -> Result<()> {

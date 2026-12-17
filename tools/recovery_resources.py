@@ -25,6 +25,9 @@ def prepare(check):
             npk.write_new(dest, content)
     audio = build(client, output, check, breakables={'HP_RECOVERED', 'MP_RECOVERED'}, breakable_group='recovery')
     assert not audio.get('missing_roots')
+    # 5BBBC7 由 CNSuperArmor 启动，独立增量包不覆盖既有恢复音频。
+    armor = build(client, output, check, breakables={'SUPERARMOR'}, breakable_group='superarmor')
+    assert not armor.get('missing_roots')
 
 
 if __name__ == '__main__':

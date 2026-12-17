@@ -10,6 +10,8 @@ use serde::Serialize;
 pub mod dungeon;
 pub mod dungeon_map;
 pub mod tutorial;
+mod storage;
+pub use storage::StorageNpc;
 mod worldmap;
 pub use worldmap::{Dungeon, WorldMap};
 

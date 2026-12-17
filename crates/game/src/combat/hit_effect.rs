@@ -49,6 +49,42 @@ pub struct HitEffect {
     pub paths: [Option<&'static str>; 2],
 }
 impl HitEffect {
+    const STUCK: &str = "common/hiteffect/animation/stuck.ani";
+    const SPARK: &str = "character/swordman/effect/animation/guard/spark.ani";
+
+    /// 4FE923、4FBFA4 共用接触框的 X/Z 中心与目标脚下的 Y。
+    fn center(contact: CollisionBox, y: i32) -> [i32; 3] {
+        let center = |axis: usize| {
+            truncate_i32(f64::from(contact.origin[axis]) + f64::from(contact.size[axis] * 0.5))
+        };
+        [center(0), y, center(2)]
+    }
+
+    /// 4FE900 在 STUCK 回调中依次创建火花和文字，不附带元素、血花或普通打击。
+    pub fn stuck(contact: CollisionBox, y: i32, direction: MovementDirection) -> Self {
+        Self {
+            position: Self::center(contact, y),
+            mirrored: direction == MovementDirection::Right,
+            element_mask: 0,
+            paths: [Some(Self::SPARK), Some(Self::STUCK)],
+        }
+    }
+
+    /// 4FEAC9 文字在火花上方 30 像素，只有火花继承打击方向。
+    pub fn placement(&self, path: &str) -> ([i32; 3], bool) {
+        let [x, y, z] = self.position;
+        if path == Self::STUCK {
+            ([x, y, z.wrapping_add(30)], false)
+        } else {
+            (self.position, self.mirrored)
+        }
+    }
+
+    /// 客户端按需挂载两层 ANI 对应的 IMG。
+    pub fn is_stuck(&self) -> bool {
+        self.paths[1] == Some(Self::STUCK)
+    }
+
     /// 预载与实际击中共用一份原版路径表，空属性魔法也包含在内。
     pub fn elemental_animations() -> impl Iterator<Item = &'static str> {
         ELEMENT_LAYERS
@@ -89,10 +125,7 @@ impl HitEffect {
         custom: Option<&'static str>,
         large: bool,
     ) -> Self {
-        let center = |axis: usize| {
-            truncate_i32(f64::from(contact.origin[axis]) + f64::from(contact.size[axis] * 0.5))
-        };
-        let position = [center(0), y, center(2)];
+        let position = Self::center(contact, y);
         let primary = match (attack.hit_attack_type, large, attack.attack_direction) {
             (0, true, _) => Some("common/hiteffect/animation/knocklarge.ani"),
             (0, false, _) => Some("common/hiteffect/animation/knocksmall.ani"),

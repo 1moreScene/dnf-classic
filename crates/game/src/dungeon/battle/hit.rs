@@ -354,7 +354,8 @@ impl HitReceiveEnvironment for Collision<'_> {
             }
             HitCallback::Target if stuck => {
                 self.monster.native.barrier=self.monster.native.barrier.saturating_sub(1);
-                let (attack, _) = self.source(*contact)?;
+                let (attack, hit) = self.source(*contact)?;
+                self.effects.push(HitEffect::stuck(*contact, self.monster.position()[1], hit.direction));
                 self.player.runtime.resources.play(attack.hit_sound(true));
             }
             HitCallback::Target => {
@@ -874,6 +875,7 @@ impl MonsterCollision<'_> {
     fn apply_target(&mut self, contact: &mut CollisionBox, stuck: bool) -> Result<()> {
         self.target.native.barrier=self.target.native.barrier.saturating_sub(1);
         if stuck {
+            self.effects.push(HitEffect::stuck(*contact, self.target.position()[1], self.direction));
             self.player.runtime.resources.play(self.attack.hit_sound(true));
             return Ok(());
         }

@@ -61,6 +61,8 @@ class OrdinaryMaps(unittest.TestCase):
         mazes, layouts, rooms, starts = set(), set(), set(), set()
         for d in ordinary:
             entry = self.catalog['dungeons'][str(d)]
+            image = re.search(r'\[minimap image\]\s+\x60([^\x60]+)\x60', dungeons[d])[1]
+            self.assertEqual(entry['minimap_image'], image)
             self.assertIn([d, -1], rows[str(entry['world'])])
             self.assertEqual([entry['level']], numbers(dungeons[d], 'minimum required level', 1))
             declarations = dungeons[d].split('[maze info]')[1:]

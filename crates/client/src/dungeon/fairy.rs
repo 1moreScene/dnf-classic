@@ -41,7 +41,11 @@ impl DungeonScene {
     }
 
     /// 636E40 至 6373E0 由精灵的控制端查本帧碰撞，同一只精灵只接受首个有效角色。
-    pub(super) fn attack_fairies(&mut self, local: &mut ActiveCharacter) -> Result<()> {
+    pub(super) fn attack_fairies(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+    ) -> Result<()> {
         if !local
             .player
             .objects
@@ -86,6 +90,7 @@ impl DungeonScene {
                     }
                     self.grant_fairy(
                         local,
+                        pvf,
                         &p,
                         fairy.group,
                         fairy.effect(&o.definition.document.int_data)?,
@@ -102,6 +107,7 @@ impl DungeonScene {
     pub(super) fn grant_fairy(
         &mut self,
         local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
         p: &HitPacket,
         group: bool,
         effect: Effect,
@@ -116,29 +122,28 @@ impl DungeonScene {
             match effect {
                 Effect::Restore { hp, mp, divisor } => {
                     let max_hp = r.attributes.integer("[hp max]")?;
-                    for (enabled, key, current, max) in [
-                        (hp, "hp", r.hp.value, max_hp),
+                    for (enabled, is_hp, current, max) in [
+                        (hp, true, r.hp.value, max_hp),
                         (
                             mp,
-                            "mp",
+                            false,
                             a.player.usage.mp.value,
                             a.player.skill_environment.maximum_mp,
                         ),
                     ] {
                         if enabled && current < max {
-                            a.effects.restore(
-                                key,
-                                "",
-                                (max - current).min(max / divisor),
-                                1000,
-                                now,
-                                &a.player,
-                            )?;
+                            let amount = dnf_pvf::equipment::RecoveryAmount {
+                                percent: false,
+                                value: (max - current).min(max / divisor),
+                                duration_ms: 1000,
+                            };
+                            a.effects.recover(&mut a.player, is_hp, amount, pvf, now)?;
                         }
                     }
                 }
                 Effect::Buff(key, duration) => {
-                    a.effects.buffs.apply(key, now.wrapping_add(duration))
+                    a.effects.buffs.apply(key, now.wrapping_add(duration));
+                    a.effects.buffs.sync(&mut a.player, pvf, now)?;
                 }
                 Effect::Status(kind, level) => {
                     let slot =

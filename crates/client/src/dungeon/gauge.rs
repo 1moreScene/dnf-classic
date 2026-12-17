@@ -32,7 +32,7 @@ impl Frame {
                 cap: [53, 107],
                 icons: [36, 37],
             },
-            3 => Self {
+            3 | 8 => Self {
                 x: 35,
                 back: [2, 37, 135],
                 cap: [37, 136],
@@ -77,24 +77,30 @@ impl RoomCombat {
         else {
             return Ok(());
         };
-        let target = self
-            .battle
-            .monsters
-            .iter()
-            .find(|m| m.hostile && m.identity() == id);
-        if let (Some(m), Some((_, before))) = (target, hit)
-            && self.gauge.as_ref().is_none_or(|g| g.id != id)
-        {
-            self.gauge = Some(MonsterGauge::new(
-                assets,
-                m,
-                before,
-                self.battle.gauge_reference_hp,
-                now,
-            )?);
-        }
+        let selected = self.gauge.as_ref().is_some_and(|g| g.id == id);
+        let reference = self.battle.gauge_reference_hp;
+        let hp = if id[0] == 0x111 {
+            let Some((i, a)) = self.battle.apcs.iter().enumerate()
+                .find(|(_, a)| a.hostile() && a.identity() == id) else {
+                self.gauge = None;
+                return Ok(());
+            };
+            let r = &a.player.runtime;
+            if let Some((_, before)) = hit && !selected {
+                let name = &self.apc_views[i].character.name;
+                self.gauge = Some(MonsterGauge::for_target(
+                    id, &a.info, name, before, r.attributes.integer("[hp max]")?, reference, now,
+                )?);
+            }
+            r.hp.value
+        } else {
+            let target = self.battle.monsters.iter().find(|m| m.hostile && m.identity() == id);
+            if let (Some(m), Some((_, before))) = (target, hit) && !selected {
+                self.gauge = Some(MonsterGauge::new(assets, m, before, reference, now)?);
+            }
+            target.map_or(0, |m| m.hp)
+        };
         if let Some(g) = &mut self.gauge {
-            let hp = target.map_or(0, |m| m.hp);
             if !g.advance(hp, now) {
                 self.gauge = None;
             }
@@ -112,7 +118,12 @@ impl DungeonScene {
         font: &mut Font,
     ) -> Result<()> {
         if let Some(g) = &self.combat.gauge {
-            g.draw(scene, assets, font)?;
+            let view = if g.id[0] == 0x111 {
+                self.combat.battle.apcs.iter().zip(&self.combat.apc_views)
+                    .find(|(a, _)| a.identity() == g.id && !a.acknowledged)
+                    .map(|(_, view)| view)
+            } else { None };
+            g.draw(scene, assets, font, view)?;
         }
         Ok(())
     }
@@ -121,27 +132,8 @@ impl DungeonScene {
 impl MonsterGauge {
     /// 保存 A4EBB0 复制的显示属性，使对象注销后还能播放死亡闪烁。
     fn new(assets: &Assets, m: &Monster, before: i32, reference: i32, now: i32) -> Result<Self> {
-        ensure!(reference > 0, "invalid monster gauge basis HP");
-        let kind = m.info.monster_type;
         let display = m.display();
-        let name = assets.script_text(&display.name)?;
-        let name = if kind == 3 {
-            assets.strings.getStr(873)?.replacen("%s", &name, 1)
-        } else if let Some(element) = display.element {
-            let prefix = if kind == 2 {
-                assets.strings.getStr(1605)?
-            } else {
-                ""
-            };
-            format!(
-                "{}{}{}",
-                prefix,
-                assets.strings.getStr(1600 + element as i32)?,
-                name
-            )
-        } else {
-            name
-        };
+        let name = super::monster_name::display_name(assets, m)?;
         let mut icons: Vec<_> = display
             .categories
             .iter()
@@ -153,14 +145,32 @@ impl MonsterGauge {
             })
             .collect();
         icons.sort_unstable_by(|a, b| b.cmp(a));
-        let max_hp = m.max_hp();
+        let mut result = Self::for_target(
+            m.identity(), &m.info, &name, before, m.max_hp(), reference, now,
+        )?;
+        result.face = display.face.clone();
+        result.icons = icons;
+        Ok(result)
+    }
+
+    /// A4EBF8..A4EC5F 区分角色域和怪物域，A4EE44 之后共用长度、拖尾和死亡闪烁。
+    fn for_target(
+        id: [u16; 2],
+        info: &dnf_protocol::dungeon::MapMonster,
+        name: &str,
+        before: i32,
+        max_hp: i32,
+        reference: i32,
+        now: i32,
+    ) -> Result<Self> {
+        ensure!(reference > 0, "invalid monster gauge basis HP");
         let total = extent(max_hp, reference);
         Ok(Self {
-            id: m.identity(),
-            kind,
-            label: format!("Lv{} {name}", m.info.monster_level),
-            face: display.face.clone(),
-            icons,
+            id,
+            kind: info.monster_type,
+            label: format!("Lv{} {name}", info.monster_level),
+            face: None,
+            icons: Vec::new(),
             hp: before,
             max_hp,
             total,
@@ -208,7 +218,13 @@ impl MonsterGauge {
     }
 
     /// 以原坐标先画底图、端盖和头像，再叠加血量、分类和原名称。
-    fn draw(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
+    fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        apc: Option<&crate::actor_view::ActorView>,
+    ) -> Result<()> {
         let f = Frame::for_type(self.kind);
         let [bx, by, bg] = f.back;
         let right = f.x + self.total.min(WIDTH);
@@ -224,6 +240,8 @@ impl MonsterGauge {
         )?;
         if let Some((face, index)) = &self.face {
             image(scene, assets, "monster_hp_face", face, *index, [6, 41])?;
+        } else if let Some(view) = apc {
+            view.draw_apc_face(scene, assets)?;
         }
         if self
             .dead
@@ -231,7 +249,7 @@ impl MonsterGauge {
         {
             image(scene, assets, "monster_hp_dead", BASE, 91, [6, 41])?;
         }
-        let boss = self.kind == 3;
+        let boss = matches!(self.kind, 3 | 8);
         let mut fill = Fill {
             scene,
             assets,
@@ -374,7 +392,7 @@ mod tests {
     use dnf_game::{
         dungeon::{
             MapCatalog, Room,
-            battle::{Battle, MonsterDifficulty},
+            battle::MonsterDifficulty,
         },
         world::CNRDMap,
     };
@@ -423,7 +441,7 @@ mod tests {
         let maps = MapCatalog::load(&assets.pvf)?;
         let map_index = 3;
         let entry = &maps.maps[&map_index];
-        let room = Room {
+        let mut room = Room {
             monster_difficulty: MonsterDifficulty::new(&DungeonScript::load(&assets.pvf, 1)?, 0)?,
             map_index,
             gates: vec![],
@@ -452,9 +470,11 @@ mod tests {
                 }),
             },
         };
-        let battle = Battle::load(&assets.pvf, &maps, &room, false, 0)?;
+        let mut world = crate::town::MapScene::load_dungeon(&mut assets, &maps, &mut room)?;
+        let combat = RoomCombat::load(&mut assets, &maps, &room, false, 0)?;
+        let battle = &combat.battle;
         let mut labels = std::collections::BTreeSet::new();
-        for m in &battle.monsters {
+        for (index, m) in battle.monsters.iter().enumerate() {
             let mut g = MonsterGauge::new(&assets, m, m.hp, battle.gauge_reference_hp, 0)?;
             assert!(labels.insert(g.label.clone()));
             assert!(g.face.is_some() && !g.icons.is_empty());
@@ -472,9 +492,30 @@ mod tests {
                 },
                 &mut assets,
             )?;
-            g.draw(&mut scene, &mut assets, &mut font)?;
+            // 同一 MOB 的四个实例在首次命中之前就按通知类型决定头顶姓名。
+            let [x, y] = world.screen_position(m.position(), dnf_pvf::town::Layer::Normal);
+            world.camera[0] += x - 320;
+            world.camera[1] += y - 320;
+            combat.draw(&mut scene, &mut assets, &world, &mut font, index)?;
+            let [kind, uid] = m.identity();
+            let names = scene.find_all(&format!("mob-{kind}-{uid}-name"));
+            assert_eq!(names.len(), usize::from(g.kind == 3));
+            if let Some(&id) = names.first() {
+                let state = scene.state(id)?;
+                let height = assets.animation(m.idle_body())?.frames[0].bounds(&mut assets, 1.)?.top;
+                assert_eq!(state.position, [245, 290 - height]);
+                let name = state.text.as_deref().unwrap();
+                assert_eq!(name, assets.strings.getStr(873)?.replace("%s", &assets.script_text(&m.display().name)?));
+                assert_eq!(g.label, format!("Lv{} {name}", m.info.monster_level));
+            }
+            g.draw(&mut scene, &mut assets, &mut font, None)?;
             let mut canvas = crate::canvas::Canvas::new(640, 480)?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
+            if let Some(&id) = names.first() {
+                let [x, y] = scene.state(id)?.position.map(|n| n as usize);
+                assert!(canvas.pixels.chunks_exact(640).skip(y).take(font.height as usize)
+                    .any(|row| row[x..x + 180].contains(&0xff00f0)));
+            }
             assert_ne!(canvas.pixels[57 * 640 + 50], canvas.pixels[0]);
             if let Some(output) = std::env::var_os("DNF_MONSTER_HUD_OUTPUT") {
                 let path = Path::new(&output).join(format!("gauge-{}.png", g.kind));

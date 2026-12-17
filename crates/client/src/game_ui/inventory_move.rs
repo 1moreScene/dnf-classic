@@ -19,6 +19,8 @@ pub(super) const ITEM_ACTIONS: std::ops::Range<usize> = 32..38;
 pub(crate) enum InventoryCommand {
     Move(Command),
     Use(Cell),
+    Booster(Cell),
+    Discard(dnf_protocol::inventory::Material, inventory::DiscardKind),
 }
 
 impl GameUi {
@@ -41,6 +43,7 @@ impl GameUi {
 
     /// 失焦和改键不保留上一次设备的按住状态或尚未消费的按下沿。
     pub(crate) fn clear_item_keys(&mut self) {
+        self.inventory.alt.fill(false);
         self.inventory.item_keys.fill(false);
         self.inventory.quick_use = None;
     }
@@ -74,6 +77,13 @@ impl GameUi {
         dungeon: Option<&dnf_game::character::equipment::EquipmentCoolTimes>,
         now: i32,
     ) -> Result<Option<InventoryCommand>> {
+        // 同栏手动换位不得把锁定物品挤到另一格。穿脱时锁随实例迁移。
+        if events.iter().any(|e| matches!(e.kind, EventKind::ItemDropped { source, destination }
+            if source.space == destination.space && [source, destination].iter()
+                .any(|s| self.data.item_lock(s.space, s.slot).is_some())))
+        {
+            return Ok(None);
+        }
         if self.inventory.inlay.is_some() {
             return Ok(self.emblem_events(assets, scene, events, modal)?.map(InventoryCommand::Move));
         }
@@ -81,6 +91,40 @@ impl GameUi {
         let command =
             self.inventory_command(assets, scene, events, quick_use, dungeon.is_none(), now)?;
         if let Some(InventoryCommand::Use(cell)) = &command {
+            let catalog = assets.equipped_catalog()?;
+            if let Some(stk) = catalog.1.stackables.get(&cell.id)
+                && stk.booster.is_some()
+            {
+                let Some(character) = self.data.current.as_ref() else {return Ok(None)};
+                if dungeon.is_some() || player.runtime.hp.dead
+                    || !stk.meets_level_and_enabled(player.runtime.level.into())
+                    || stk.usable_jobs.get(character.job as usize) != Some(&true)
+                    || inventory::booster_info(catalog, &assets.pvf, cell.id, inventory::unix_seconds()).is_err()
+                {
+                    return Ok(None);
+                }
+                if !inventory::InventoryWeight::calculate(catalog, &self.data, &player.runtime.attributes)?.can_open() {
+                    self.chatting.system_notice(20, assets.strings.getStr(0x4b3)?.to_owned());
+                    scene.audio.play("RECIPE_NOTICE");
+                    return Ok(None);
+                }
+                // 58A574 以编号重查主背包首格，快捷栏与右键走同一条路径。
+                let first = self.data.inventory.spaces.get(&0)
+                    .and_then(|bag| bag.values().find(|i| i.id == cell.id && i.additional > 0));
+                if let Some(item) = first && self.data.item_lock(0, item.slot).is_none() {
+                    scene.audio.play("GIFT_OPEN");
+                    return Ok(Some(InventoryCommand::Booster(Cell {slot:item.slot,id:item.id})));
+                }
+                return Ok(None);
+            }
+            if inventory::is_kaleido(assets.equipped_catalog()?, cell.id) {
+                if dungeon.is_some() {
+                    self.inventory_notice(assets, 0x4b1)?;
+                } else {
+                    self.open_item_box()?;
+                }
+                return Ok(None);
+            }
             if dungeon.is_none() || player.runtime.hp.dead
                 || !assets.equipped_catalog()?.1.stackables.get(&cell.id)
                     .is_some_and(|s| s.usable_in_dungeon(cell.id, player.runtime.level.into(), dnf_game::inventory::unix_seconds()))
@@ -169,6 +213,9 @@ impl GameUi {
         town: bool,
         now: i32,
     ) -> Result<Option<InventoryCommand>> {
+        if self.confirming_discard() || events.iter().any(|e| matches!(e.kind, EventKind::ItemDiscarded(_))) {
+            return self.discard_events(assets, scene, events, !town);
+        }
         if let Some(handle) = self.manager.find(WindowKind::Popup(40)) {
             for event in events.iter().filter(|event| {
                 event.window_generation == Some(handle.generation)
@@ -197,6 +244,47 @@ impl GameUi {
             return Ok(None);
         }
         self.inventory.seal_remove = None;
+        if events.iter().any(|e| e.name == "inventory:sort" && matches!(e.kind, EventKind::Clicked)) {
+            return Ok(Some(InventoryCommand::Move(Command::Sort { space: 0 })));
+        }
+        if town && self.storage_open() && quick_use.is_none() {
+            for event in events {
+                let (from, to) = match event.kind {
+                    EventKind::Clicked if event.name == "storage:sort" => {
+                        return Ok(Some(InventoryCommand::Move(Command::Sort { space: 2 })));
+                    }
+                    EventKind::ItemPicked(source)
+                        if matches!(
+                            (self.inventory.storage_action, source.space),
+                            (Some(14), 0 | 7) | (Some(15), 2)
+                        ) =>
+                    {
+                        scene.cancel_item_drag();
+                        (source, None)
+                    }
+                    EventKind::ItemRightClicked(source) if matches!(source.space, 0 | 2 | 7) => {
+                        (source, None)
+                    }
+                    EventKind::ItemDropped {
+                        source,
+                        destination,
+                    } if source.space == 2 || destination.space == 2 => (source, Some(destination)),
+                    _ => continue,
+                };
+                if let Some(generation) = event.window_generation
+                    && !self.manager.visible().any(|w| {
+                        w.handle.generation == generation
+                            && matches!(w.kind, WindowKind::Popup(24) | WindowKind::Resident(_))
+                    })
+                {
+                    continue;
+                }
+                self.inventory.storage_action = None;
+                return Ok(self
+                    .storage_move(assets, from, to, scene.pointer.unwrap_or_default(), None)?
+                    .map(InventoryCommand::Move));
+            }
+        }
         if let Some(slot) = quick_use {
             return self.use_item(
                 assets, scene, now,
@@ -302,8 +390,8 @@ impl GameUi {
         }
     }
 
-    /// 9A9C00、9A9DB0 复用公共十四列消息框、454 正文和 5398/5399 按钮。
-    pub(super) fn seal_window(
+    /// 9A8B10、9A9C00 复用十四列消息框和 5398/5399 按钮，分别读取丢弃或解封正文。
+    pub(super) fn inventory_confirmation(
         &self,
         scene: &mut crate::scene::Scene,
         assets: &mut Assets,
@@ -312,24 +400,28 @@ impl GameUi {
     ) -> Result<()> {
         use crate::{dialog, layout};
         use anyhow::Context;
-        let item = self
-            .inventory
-            .seal_remove
-            .context("missing sealed equipment")?;
-        let fields = assets.equipped_catalog()?.item_info(&assets.pvf, item.id)?;
+        let (prefix, id, string, amount, offset) = if window.kind == WindowKind::Popup(36) {
+            let row = self.inventory.discard.as_ref().context("missing discard")?;
+            let stack = assets.equipped_catalog()?.1.stackables.contains_key(&row.id);
+            ("discard", row.id, if stack { 0x3bd } else { 0x3bc }, row.amount, 110)
+        } else {
+            let item = self.inventory.seal_remove.context("missing sealed equipment")?;
+            ("seal", item.id, 0x454, 1, 55)
+        };
+        let fields = assets.equipped_catalog()?.item_info(&assets.pvf, id)?;
         let name = assets.script_text(
             fields
                 .field("[name]")
                 .and_then(|f| f.text.as_ref())
                 .context("missing equipment name")?,
         )?;
-        let message = assets.strings.getStr(0x454)?.replacen("%s", &name, 1);
+        let message = assets.strings.getStr(string)?.replacen("%s", &name, 1).replacen("%d", &amount.to_string(), 1);
         let lines = layout::lines(font, &message, 144)?;
         let rows = i32::try_from(lines.len())? + 4;
         let height = rows * 13;
         let [px, py] = window.position;
         let position = [
-            (px - 55).clamp(0, 640 - 14 * 12),
+            (px - offset).clamp(0, 640 - 14 * 12),
             (py + 15 - height).clamp(0, (480 - height).max(0)),
         ];
         scene.begin_modal();
@@ -341,25 +433,25 @@ impl GameUi {
             &title,
             [14, rows],
             position,
-            "seal:close",
+            &format!("{prefix}:close"),
         )?;
         for (i, line) in lines.iter().enumerate() {
             layout::text(
                 scene,
                 assets,
                 font,
-                &format!("seal:message:{i}"),
+                &format!("{prefix}:message:{i}"),
                 line,
                 [x + 10, y + 18 + i as i32 * 13, 144, 13],
                 [255; 4],
             )?;
         }
-        for (name, string, dx) in [("seal:accept", 0x5398, 25), ("seal:cancel", 0x5399, 86)] {
+        for (name, string, dx) in [("accept", 0x5398, 25), ("cancel", 0x5399, 86)] {
             layout::numbered_button(
                 scene,
                 assets,
                 font,
-                name,
+                &format!("{prefix}:{name}"),
                 string,
                 [x + dx, y + height - 23],
                 12,
@@ -408,7 +500,8 @@ impl GameUi {
                 self.chatting
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
-            } else if (stk.recovery.is_some() || stk.consumable.is_some())
+            } else if (stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
+                || inventory::is_kaleido(assets.equipped_catalog()?, cell.id))
                 && self.data.inventory.item(0, cell.slot).is_some_and(|item| item.additional > 0)
                 && inventory::destination(assets.equipped_catalog()?, &assets.pvf, cell.id)?.accepts(0, cell.slot)
             {

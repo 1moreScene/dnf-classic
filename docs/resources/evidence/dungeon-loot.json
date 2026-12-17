@@ -1,0 +1,287 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "pvf_version": 50325,
+  "ranges": [
+    {
+      "start": "0x42cf43",
+      "end_exclusive": "0x42d04f",
+      "consumer": "死亡通知和物品创建",
+      "sha256": "ad1ad2ffb02ee7beaf4566f7fb2756eae7a11698582f045b354ab2b8e2fc9405"
+    },
+    {
+      "start": "0x511230",
+      "end_exclusive": "0x511410",
+      "consumer": "逐项计算方位及抛落",
+      "sha256": "c5ca9c10a73c5b58bdfd25d7b1357426d8811052497df542b54e4429824e9996"
+    },
+    {
+      "start": "0x4a1ab0",
+      "end_exclusive": "0x4a1bb3",
+      "consumer": "地面图和画布中心",
+      "sha256": "811dc1b4087e501132cc9e09adbe3850a4156acb53a4607835881cdaffb8b20e"
+    },
+    {
+      "start": "0x44ee77",
+      "end_exclusive": "0x44eea8",
+      "consumer": "FieldItemParticle.ptl 注册",
+      "sha256": "c5158d98f6262c199c509becae741d31d9dbfdd995116c0e43152dce1c7e4042"
+    },
+    {
+      "start": "0x4a1d80",
+      "end_exclusive": "0x4a20f4",
+      "consumer": "抛落、声音、粒子坐标和计时",
+      "sha256": "c30769bec1b2ac84b08d702cd27e17215700645bfe40b78a4b5086fa747016e7"
+    },
+    {
+      "start": "0xcf81c0",
+      "end_exclusive": "0xcf820a",
+      "consumer": "拾取区间初值",
+      "sha256": "e6d35058ca917dc3a464bf4bca9cb9ae32186bcbc4e928414925dd4e4fb218bc"
+    },
+    {
+      "start": "0x51c0d0",
+      "end_exclusive": "0x51c1ad",
+      "consumer": "平面范围",
+      "sha256": "e6768f311eb64229e0d01b10fcfdad3b6fa08f136f995fda03270a39193ab681"
+    },
+    {
+      "start": "0x51c9f0",
+      "end_exclusive": "0x51caa0",
+      "consumer": "候选、距离与最小值",
+      "sha256": "b393addbdaf5317ca50b2c9bc9eef7e624048710301feb14f078b0de15dfd745"
+    },
+    {
+      "start": "0x4da6b0",
+      "end_exclusive": "0x4da719",
+      "consumer": "候选更新",
+      "sha256": "29dc5acae49da1c41d9a4467414945aca54c0e512047b5560f83f7b5eea2d4eb"
+    },
+    {
+      "start": "0x4edd81",
+      "end_exclusive": "0x4eddd1",
+      "consumer": "普通攻击请求状态 13",
+      "sha256": "04ab1e4db4e9c3aef81e2f8ff21d923c334cb5f504c19316c7e00dc357fecf53"
+    },
+    {
+      "start": "0x4e91ed",
+      "end_exclusive": "0x4e92cc",
+      "consumer": "角色动作和控制端提交",
+      "sha256": "4596dda9af6352e308423ea22b57b6c61946f3a14d27504d1d48f49d81cffcea"
+    },
+    {
+      "start": "0x4eda8c",
+      "end_exclusive": "0x4edab1",
+      "consumer": "动作结束请求站立",
+      "sha256": "2a6fefb2aa337b515b84bbe50851ac752e2ab15b7ee9700335b55c9d6c5c6a10"
+    },
+    {
+      "start": "0x488210",
+      "end_exclusive": "0x48853d",
+      "consumer": "稀有度、分配窗口和命令 46",
+      "sha256": "cb0dedc203d32565f89ccc497b9311ffb30778c284e3698700ad3ba3c77753c8"
+    },
+    {
+      "start": "0x9d0b70",
+      "end_exclusive": "0x9d1245",
+      "consumer": "CNRDItemRoutingConfirmWindow 创建、绘制、三个按钮和提交",
+      "sha256": "a968e1915488a815b5cfbe4865e76729d1ea3cbcc8ee0b57e1261945147f64c9"
+    },
+    {
+      "start": "0x42d4a5",
+      "end_exclusive": "0x42deb6",
+      "consumer": "通知 39 分账与骰子",
+      "sha256": "d51a43475cdba7339a0a179641b2cf6316112b878f0ec84108f52bf001ad4b7c"
+    },
+    {
+      "start": "0x4ef8a0",
+      "end_exclusive": "0x4efcb8",
+      "consumer": "骰子两层 ANI 和本地声音",
+      "sha256": "0fa4fc9bd1f167ee89e125c76e92499772f19967113e54a3f06a73c2d012d099"
+    },
+    {
+      "start": "0x44b8a0",
+      "end_exclusive": "0x44bcb0",
+      "consumer": "金币与物品词条及角色动画分派",
+      "sha256": "66d6b36d7b98a793e4746bd681efd3d94417bca89949c8ee4eeb2e9fa4389355"
+    },
+    {
+      "start": "0x4efcc0",
+      "end_exclusive": "0x4f0490",
+      "consumer": "金币数值拼图、居中、跟随及位移",
+      "sha256": "83883d8c58695ce481d329d6c6a1b62300686d69a0b7988881d63a5ef5c67b17"
+    },
+    {
+      "start": "0x4f0800",
+      "end_exclusive": "0x4f09ed",
+      "consumer": "拾取图标、延时、插值、跟随及音效",
+      "sha256": "b3a5e20d3b8ba71cc0a288fac10bc5c5ca4733337851904204d92843403c1305"
+    },
+    {
+      "start": "0x4087e0",
+      "end_exclusive": "0x408820",
+      "consumer": "描边参数写入",
+      "sha256": "d9216acddcb3f8ba3f78c40b2290b32145f84d35d583747f4e3cfbbc2347393c"
+    },
+    {
+      "start": "0x59de80",
+      "end_exclusive": "0x59deb8",
+      "consumer": "物品创建入口",
+      "sha256": "23801814da3acf3822390e8e4309a40abdc1c60129e0f8c81cc4d5086b7c3fe4"
+    },
+    {
+      "start": "0x5956a0",
+      "end_exclusive": "0x5957db",
+      "consumer": "物品编号 0 和金币构造",
+      "sha256": "e106e18b5cda0bd823dac2e84736825680bbf6310ee54c71ec2191f400630fa5"
+    },
+    {
+      "start": "0x596cf0",
+      "end_exclusive": "0x596d29",
+      "consumer": "物品构造跳转表",
+      "sha256": "a1a0384c8302d4ca4ae0424e5db91d07f94ac8ac581d6eb7d2856bab56381e30"
+    },
+    {
+      "start": "0x48cb90",
+      "end_exclusive": "0x48cbe6",
+      "consumer": "金币实例和虚表 D20DDC",
+      "sha256": "80f3f8e87cd82b6f9aaedca9ff6920f66adcafcb17a858218a740eb82cf0d7c2"
+    },
+    {
+      "start": "0xd20ddc",
+      "end_exclusive": "0xd20e20",
+      "consumer": "金币实例虚函数表",
+      "sha256": "e893f9560b0a7a40b59c8913504e863b347583b0be292dce4081c83fc89b0c2e"
+    },
+    {
+      "start": "0x47cfb0",
+      "end_exclusive": "0x47d0da",
+      "consumer": "金额分段选择落地帧和音效",
+      "sha256": "64b585f798adb0584b3a9ca062071e73e3be7c4e8153d3b6f021f569d4636078"
+    },
+    {
+      "start": "0x48be20",
+      "end_exclusive": "0x48bf3b",
+      "consumer": "图像记录、声音及数量访问",
+      "sha256": "be3e4305d24c1c7bfe25c7ecfe4565dceb52e9ddb6e0a1507da4ce9687fb5fae"
+    },
+    {
+      "start": "0x405010",
+      "end_exclusive": "0x405065",
+      "consumer": "对象初始普通层",
+      "sha256": "844c9a8d25d2e8eaa6d08ef00633fe007d1117d11e7d0ef5727053b7ca27817b"
+    },
+    {
+      "start": "0x408490",
+      "end_exclusive": "0x4084c3",
+      "consumer": "普通层深度键",
+      "sha256": "b7f98e50bc7f25f21c8844d04b7c7f4e027b7e17df8df83d2b99622b94edf9ed"
+    },
+    {
+      "start": "0x4a1690",
+      "end_exclusive": "0x4a17e8",
+      "consumer": "拾取动画实例",
+      "sha256": "30b49f550f607d4ac942ddc6592b16afc43bae25b0195935894c453406febe22"
+    },
+    {
+      "start": "0x51e5e0",
+      "end_exclusive": "0x51e6ca",
+      "consumer": "重新登记所属层",
+      "sha256": "c0b589a39c3ee77106878d9d528630b5d2d30a58027a34608ea00ea7b403666d"
+    },
+    {
+      "start": "0x51f090",
+      "end_exclusive": "0x51f1fb",
+      "consumer": "普通插入和跟随对象相对插入",
+      "sha256": "a812fa3c02d5b104e8b9db643a0a4e860baff6fa7b44916b09de4a88d35c6b16"
+    },
+    {
+      "start": "0x51c210",
+      "end_exclusive": "0x51c2ef",
+      "consumer": "普通层深度排序",
+      "sha256": "70e91b74ce298503d72ec17517ec60ca3a3ff2e67e3029bf1c3c2d8973c816f0"
+    },
+    {
+      "start": "0x51c590",
+      "end_exclusive": "0x51c63a",
+      "consumer": "逐层绘制",
+      "sha256": "0f393e642c5d808191150a4abc58b7f4cd237f9b4d1f8ca2dd7de87b64b8f005"
+    },
+    {
+      "start": "0x54ecf0",
+      "end_exclusive": "0x54ef75",
+      "consumer": "底层、普通层及覆盖层顺序",
+      "sha256": "c6ff27ebb73a1800c82ec85d6415486b06e1e52d32c9b6d313694566adf8ac5f"
+    },
+    {
+      "start": "0xa53ab0",
+      "end_exclusive": "0xa53b05",
+      "consumer": "界面名称框绘制入口",
+      "sha256": "507cf6674b8b59bff479660ffe68b2451e6857b1ce4b727bb36714dd6e272225"
+    },
+    {
+      "start": "0x4a7067",
+      "end_exclusive": "0x4a71e1",
+      "consumer": "轮廓八方向偏移",
+      "sha256": "4f9be87ebeb4329e0c659b9b714eac2d85c39b9186c48a588946f4d02c54309e"
+    },
+    {
+      "start": "0xa52780",
+      "end_exclusive": "0xa529ae",
+      "consumer": "场景物品名称、金币和数量格式",
+      "sha256": "f59a1474a0c179c4941f4423d82457231b90a20f0f35d57d103a3121d9d58683"
+    },
+    {
+      "start": "0xa52420",
+      "end_exclusive": "0xa5277a",
+      "consumer": "文字测量与对齐",
+      "sha256": "f2954577623ce35d49c20b1dc83c9dc28dcc96bfa9034f74e32634c58a320a88"
+    },
+    {
+      "start": "0xa41240",
+      "end_exclusive": "0xa41430",
+      "consumer": "Popup 的普通及选中边框",
+      "sha256": "0bc3978aae07d35df00420a7539c2a6e2a38e558443bbe4a4d7ebbf6513faa8a"
+    },
+    {
+      "start": "0x4a1bc0",
+      "end_exclusive": "0x4a1bf4",
+      "consumer": "地面物品类型与选中位",
+      "sha256": "a5828a32527dd644289ae1d176cd1b46df54bc037bf49c9be4213b5389efa55e"
+    },
+    {
+      "start": "0x4a20f4",
+      "end_exclusive": "0x4a228d",
+      "consumer": "落地后时钟与重定位",
+      "sha256": "b79c13892b549cde1e59b422fc79fe335fecb7609b81d88e15709c0c2bd1a11d"
+    },
+    {
+      "start": "0x54f252",
+      "end_exclusive": "0x54f706",
+      "consumer": "方向、角色及物品位置与过门时钟",
+      "sha256": "4005e04a71aa7ff254de3b743fae3f745765da9f933756a9feabe98920aa79d6"
+    },
+    {
+      "start": "0x54f994",
+      "end_exclusive": "0x54f9a8",
+      "consumer": "过门状态跳转表",
+      "sha256": "f52b69c8983f9fc0440fdaf102ef4beb9d5785589a6b9aac370b8a2d0705392b"
+    },
+    {
+      "start": "0x48fe10",
+      "end_exclusive": "0x48ff45",
+      "consumer": "过门方向与命令 48",
+      "sha256": "886593457d92104a3e9303c1786190c5c35bdf75c83342fdad42c9b7d90304f6"
+    }
+  ],
+  "server_sha256": {
+    "Rules/Dungeon/DropAndLootRules.cs": "91473ca247bd6de6c69f36069d44dc36a3274d1b0154398c558d1a3e6e6f5dc0",
+    "Handlers/Dungeon/CombatHandler.cs": "6882bb99b602a27f74a5520c4b8cc529909ee621038ddd41d16738cf1266130c",
+    "Handlers/Dungeon/DungeonRoomsHandler.cs": "620628696078ab8d048f4c127f1aab8c7ca79fc30675718f01d8b6aecab1f9d1",
+    "Services/GameServices.cs": "f22056cc097a4f234f909f0ebeeea737d83c3d5c13ddb40e900c9dfd90733220",
+    "Handlers/PartyPvp/PartyPickupHandlers.cs": "f23a931a210448aebfdbeb631ee09c846eb05a7a93d11796d653b58385a22d37",
+    "Handlers/Items/InventoryHandlers.cs": "9bb33fd28ec50c51d15a8d9437e846502c2bf74e9c938898ea92aa023eee99e8",
+    "Data/Dungeon/CharacterStore.PartyAndPvp.cs": "3f3d55c54f4c86c47ebbb4dad392c6a2fecebc55e4d3cf2ef1887df91f8f5015",
+    "Session/Core/SessionContracts.cs": "2baf685c7e20ee0cb45b5b94a918abc952487c0d890642e0aebb1682af344d6b"
+  }
+}

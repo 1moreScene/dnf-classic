@@ -43,6 +43,32 @@ fn effect(world: &MapScene, xy: [i32; 2], mask: u8, mirror: bool) -> HitEffect {
     hit
 }
 
+/// 从真实 PVF 和 NPK 解析双方落空动画，火花随方向翻转，文字独立播放到末帧。
+#[test]
+fn stuck_hit_layers() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut layers = HitLayers::default();
+    let contact = CollisionBox::from_bounds([98, 0, 0, 5, 3, 21]);
+    let pair = [MovementDirection::Left, MovementDirection::Right]
+        .map(|dir| HitEffect::stuck(contact, 160, dir));
+    layers.advance(pair, &mut assets, 0)?;
+    let b = &layers.batches[0];
+    assert_eq!(b.placements.len(), 4);
+    assert!(b.tracks.iter().all(|t| t.visual.is_some()));
+    for (i, pair) in b.placements.chunks_exact(2).enumerate() {
+        assert_eq!(pair[0].position, [100, 160, 10]);
+        assert_eq!(pair[0].mirrored, i == 1);
+        assert_eq!(pair[1].position, [100, 160, 40]);
+        assert!(!pair[1].mirrored);
+    }
+    layers.advance([], &mut assets, 250)?;
+    assert_eq!(layers.len(), 2);
+    layers.advance([], &mut assets, 600)?;
+    assert_eq!(layers.len(), 0);
+    Ok(())
+}
+
 /// 全部多元素组合、单元素分区、同点叠加和过期回收。性能回归按实际实例数检查，不依赖机器频率。
 #[test]
 fn elemental_hit_layers() -> Result<()> {

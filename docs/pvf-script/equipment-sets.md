@@ -14,6 +14,21 @@
 
 部位表有键零时，`46A5E8` 指定 ETC 第一条部位承担整套；没有键零时，每个相应实例独立查询计件档位。ETC 原顺序不会按部位编号重新排序。
 
+## Citris 50325 新旧装备的引用修正
+
+这是项目对原数据的修正。原 EXE 的编号比较不识别同名替代件。项目保留原 PVF 和原始 `ItemFields`，仅在注册普通装备时调整 `EquipmentSet` 的双向引用。客户端说明、玩家属性和服务端的套装选择共用此表。适用范围为版本 50325 且 `equipment/equipment.lst` 条目 CRC32 为 2077935065 的注册表。
+
+地灵绝魂胸甲 10917 的原清单与旧胸甲 10889 相同。绑腿 12912 等四件也仍指向 10889。把这组原值交给 `4669D0` 和 `46B8CC` 的隔离测试，穿齐新版仍未选出键零。下表保持脚本成员顺序。
+
+| 主件及成员 | 胸甲 | 绑腿 | 护肩 | 长靴 | 腰带 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 旧版 | 10889 | 12889 | 14880 | 18886 | 16879 |
+| 新版 | 10917 | 12912 | 14907 | 18910 | 16902 |
+
+共核对 24 份不含自身的整套声明。新旧主件均须声明整套且清单完全相同，逐件核对同目录带与不带 `n_` 前缀的登记路径、装备类型和参数、图标路径和帧、原主件引用。整组通过才改写新版的 24 份清单和 66 条从件引用。测试另用英文名、图标、装备类型和能力段独立复核。杰诺的诅咒头盔 14897 虽指向 10890，不能代替黑檀木护肩。古拉德两份清单原有同一个称号 26027，保留共用编号。悬停称号时，穿戴新版主件则展示该套，否则沿用原主件。
+
+地灵的 `[attack speed]`、`[move speed]`、`[stuck resistance]` 均为 20，`[stuck]` 为 −2，分别提供 2% 攻速、2% 移速、2 个百分点回避和 2 个百分点命中。绑腿单件 `[stuck]` 为 1，会抵消 1 个百分点命中。受击条件 `[add absolute defense]` 的 `all % 10` 经过 [受击防御分派](equipment-conditions.md)，物理和魔法各在本击防御公式中增加 0.10 的减伤项。该项与防御率一起扣除，不能把最终伤害直接乘 0.9。单件的自身和金库重量由 [CNEquipmentGravity](../resources/storage.md) 单独结算，计入无视防御的物理攻击力。
+
 ## 计件及生效
 
 `4F7A10` 的损坏条件为最大耐久非零且当前耐久为零；无最大耐久的装备不因当前值为零而损坏。
@@ -77,7 +92,11 @@
 
 ## 自动验证
 
+[原指令与注册表测试](../../tests/test_equipment_sets.py)对照地灵原始清单与修正清单，包含新旧五部位的 32 种组合、逐件损坏和换装。另对 413 个普通装备定义的 50,096 个成员组合核对实际选中的来源。[`gravity_set_damage`](../../crates/game/src/character/equipment_sets.rs)使用实际角色属性、ATK 安装和本击防御，在相同攻击和防御输入下分别核对物理与魔法伤害。未逐套执行所有条件效果，也未在原客户端实机联机对战。
+
 ```powershell
+.venv/Scripts/python.exe -X utf8 -m unittest discover -s tests -p test_item_sets.py -v
+cargo test --offline -p dnf-game --lib gravity_set_damage
 .venv/Scripts/python.exe -X utf8 tools/equipment_sets_evidence.py --check
 .venv/Scripts/python.exe -X utf8 -m unittest discover -s tests -p test_equipment_sets.py -v
 .venv/Scripts/python.exe -X utf8 -m unittest discover -s tests -p test_equipment_parser.py -v

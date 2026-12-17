@@ -214,12 +214,17 @@ impl ActionTest {
                     .blind
                     .map(|passes| passes.map(|mask| (mask.origin, mask.factor.to_bits())))
             );
+            result["actor_screen"] = json!(
+                self.world
+                    .screen_position(self.actor.runtime.position(), dnf_pvf::town::Layer::Normal)
+            );
             let mut animations = Vec::new();
             for (index, spec) in scene.specs.iter().enumerate() {
                 let dnf_pvf::ui::Parameters::Animation { path } = spec else {
                     continue;
                 };
                 if !path.starts_with("common/activestatus/")
+                    && !path.starts_with("common/commoneffect/animation/status_effect/")
                     && !path.starts_with("common/etc/animation/shake")
                 {
                     continue;
@@ -270,7 +275,7 @@ impl ActionTest {
         self.world.update_object_alpha(&mut scene, assets)?;
         if let Some(hit) = &mut self.hit {
             hit.status_hud
-                .draw(&mut scene, assets, &self.world, &self.actor.runtime)?;
+                .draw(&mut scene, assets, &self.world, &self.actor.runtime, std::iter::empty())?;
             let character = &self.appearance.character;
             let status = PlayerStatus::from_player(character.slot, &self.actor, &hit.rules);
             hit.ui.hud.update_gauges(

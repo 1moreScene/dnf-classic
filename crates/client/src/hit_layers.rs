@@ -18,6 +18,7 @@ use std::sync::Arc;
 pub(crate) struct HitLayers {
     batches: Vec<Batch>,
     mounted: bool,
+    stuck_mounted: bool,
 }
 
 #[derive(Default)]
@@ -85,6 +86,11 @@ impl HitLayers {
         let mut batch = Batch::default();
         let mut index = std::collections::HashMap::new();
         for effect in pending {
+            if effect.is_stuck() && !self.stuck_mounted {
+                assets.mount("masteryguard-resources.json")?;
+                assets.mount("stuck-resources.json")?;
+                self.stuck_mounted = true;
+            }
             if effect.element_mask != 0 && !self.mounted {
                 assets.mount("elemental-hit-resources.json")?;
                 self.mounted = true;
@@ -105,9 +111,10 @@ impl HitLayers {
                     }
                 };
                 batch.tracks[track].uses += 1;
+                let (position, mirrored) = effect.placement(path);
                 batch.placements.push(Placement {
-                    position: effect.position,
-                    mirrored: effect.mirrored,
+                    position,
+                    mirrored,
                     track,
                 });
             }

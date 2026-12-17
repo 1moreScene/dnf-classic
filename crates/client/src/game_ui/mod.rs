@@ -7,6 +7,9 @@ mod catalog;
 mod chatting;
 pub(crate) mod emblem;
 mod enchant;
+mod item_attr;
+mod trade_result;
+mod loot;
 mod hud;
 pub(crate) use active_status::{ActiveStatusHud, BlindMask};
 mod info;
@@ -16,6 +19,7 @@ pub(crate) use inventory_move::InventoryCommand;
 mod use_feedback;
 pub(crate) mod item_info;
 mod item_inventory;
+mod avatar_ability;
 mod item_claim;
 mod npc_dialog;
 pub(crate) mod options;
@@ -24,6 +28,10 @@ pub(crate) mod quickslot;
 pub(crate) mod skill_info;
 mod skill_level;
 mod status;
+mod stack_number;
+mod discard;
+mod stamina;
+pub(crate) mod storage;
 mod window;
 use crate::{
     assets::Assets,
@@ -63,6 +71,10 @@ pub struct PlayerView<'a> {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GameUi {
+    #[serde(skip)]
+    pub(crate) minimap_value: u32,
+    #[serde(skip)]
+    pub(crate) reopen_dungeon_map: bool,
     pub options: options::CNRDOptionWindow,
     /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
     #[serde(skip)]
@@ -80,11 +92,22 @@ pub struct GameUi {
     pub inventory: CNRDItemInventoryWindow,
     #[serde(skip)]
     item_claim: item_claim::ItemClaim,
+    #[serde(skip)]
+    avatar_ability: Option<avatar_ability::CNRDAvatarAbilitySettingPopupWindow>,
     pub personal: CNRDNewMyInfoPopUpWindow,
     pub hud: CNRDBaseInterface,
+    #[serde(skip)]
+    stamina: Option<stamina::CNRDStaminaRecoverConfirmWindow>,
     pub data: PlayerData,
 }
 impl GameUi {
+    /// 只使用原版词条。错误时不预测材料及装备变化。
+    pub(crate) fn inventory_notice(&mut self, assets: &Assets, id: i32) -> Result<()> {
+        self.chatting
+            .system_notice(16, assets.strings.getStr(id)?.to_owned());
+        Ok(())
+    }
+
     /// 按明确功能清单挂载当前消费者素材；Base 和公共控件继续复用既有挂载。
     pub fn mount(assets: &mut Assets) -> Result<()> {
         crate::cursor::CNRDCursor::mount(assets)?;
@@ -92,6 +115,8 @@ impl GameUi {
         assets.mount("appearance-resources.json")?;
         assets.mount("game-ui-resources.json")?;
         assets.mount("emblem-window-resources.json")?;
+        assets.mount("item-box-resources.json")?;
+        assets.mount("storage-resources.json")?;
         assets.mount("item-info-resources.json")?;
         assets.mount("item-icon-resources.json")?;
         assets.mount("item-count-resources.json")?;
@@ -119,6 +144,19 @@ impl GameUi {
         character: &Character,
         status: Option<&PlayerStatus<'_>>,
     ) -> Result<()> {
+        self.build_with_dungeon(scene, assets, font, character, status, None)
+    }
+
+    /// 副本窗口按管理器层级读取本次房间，不在界面对象中另存一份迷宫。
+    pub(crate) fn build_with_dungeon(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &Character,
+        status: Option<&PlayerStatus<'_>>,
+        dungeon: Option<&crate::dungeon::DungeonScene>,
+    ) -> Result<()> {
         scene.set_cursor(crate::cursor::CNRDCursor::new(
             self.manager
                 .visible()
@@ -139,6 +177,17 @@ impl GameUi {
         }
         for window in self.manager.visible() {
             match window.kind {
+                WindowKind::Popup(24) => self.storage_window(scene, assets, font, window)?,
+                WindowKind::Popup(92) => {
+                    if let Some(room) = dungeon {
+                        room.draw_dungeon_map(
+                            scene, assets, self.minimap_value, window,
+                            self.manager.focused(window.handle),
+                        )?;
+                    }
+                }
+                WindowKind::Popup(63) => self.stamina_window(scene,assets,font,window)?,
+                WindowKind::Popup(130) => self.avatar_ability_window(scene, assets, font, window)?,
                 WindowKind::ItemClaim => self.item_claim.build(
                     scene, assets, font, window, self.manager.focused(window.handle),
                 )?,
@@ -150,7 +199,9 @@ impl GameUi {
                     self.manager.focused(window.handle),
                 )?,
                 WindowKind::Popup(141 | 142) => self.enchant_window(scene, assets, font, window)?,
-                WindowKind::Popup(40) => self.seal_window(scene, assets, font, window)?,
+                WindowKind::Popup(23 | 43 | 82) => self.item_attr_window(scene, assets, font, window)?,
+                WindowKind::Popup(48) => self.trade_result_window(scene, assets, font, window)?,
+                WindowKind::Popup(36 | 40) => self.inventory_confirmation(scene, assets, font, window)?,
                 WindowKind::Resident(0) => self.inventory.build(
                     scene,
                     assets,
@@ -158,9 +209,10 @@ impl GameUi {
                     window,
                     self.manager.focused(window.handle),
                     &self.data,
+                    status,
                 )?,
                 WindowKind::Resident(1 | 2) => {
-                    self.scroll_inventory_window(scene, assets, font, window, character)?
+                    self.scroll_inventory_window(scene, assets, font, window, character, status)?
                 }
                 WindowKind::Popup(157 | 158) => self.emblem_window(scene, assets, font, window)?,
                 WindowKind::Popup(27) => self.personal.build(
@@ -183,6 +235,9 @@ impl GameUi {
                 _ => ensure!(false, "window has no business renderer: {:?}", window.kind),
             }
         }
+        if let Some(pending)=&self.inventory.stack_number {
+            pending.build(scene,assets,font)?;
+        }
         Ok(())
     }
     /// 三个同侧常驻窗口互斥，事件以当前真实代际为准。
@@ -198,6 +253,13 @@ impl GameUi {
             if matches!(key, "Escape" | "Enter" | "Space") {
                 self.advance_dialog(key == "Escape")?;
             }
+            return Ok(true);
+        }
+        if matches!(key, "Escape" | "Enter") && self.manager.find(WindowKind::Popup(48)).is_some() {
+            self.close_trade_result()?;
+            return Ok(true);
+        }
+        if self.stamina_key(key)? || self.item_attr_key(key)? {
             return Ok(true);
         }
         if self.inventory.enchant.is_some() && key == "Escape" {
@@ -222,6 +284,10 @@ impl GameUi {
             _ => return Ok(false),
         };
         if let Some(handle) = self.manager.find(kind) {
+            if kind == self.inventory_kind() && self.storage_open() {
+                self.close_storage()?;
+                return Ok(true);
+            }
             if kind == WindowKind::Resident(1) {
                 self.close_emblem()?;
             }
@@ -254,12 +320,34 @@ impl GameUi {
         }
         for event in events {
             changed |= self.chatting.event(event)?;
+            if self.storage_open()
+                && matches!(
+                    event.kind,
+                    EventKind::ItemPicked(_)
+                        | EventKind::ItemRightClicked(_)
+                        | EventKind::ItemDropped { .. }
+                )
+            {
+                changed = true;
+            }
             changed |= self.inventory.inlay.is_some()
                 && matches!(
                     event.kind,
                     EventKind::ItemDropped { .. } | EventKind::EmblemRemoved(_)
                 );
-            let kind = if event.name.starts_with("game-window:inventory:")
+            let kind = if event.name.starts_with("game-window:storage:")
+                || event.name.starts_with("storage:")
+            {
+                Some(WindowKind::Popup(24))
+            } else if event.name.starts_with("stamina:") {
+                Some(WindowKind::Popup(63))
+            } else if event.name.starts_with("game-window:dungeon-map:") {
+                Some(WindowKind::Popup(92))
+            } else if event.name.starts_with("ability:")
+                || event.name.starts_with("game-window:ability:")
+            {
+                Some(WindowKind::Popup(130))
+            } else if event.name.starts_with("game-window:inventory:")
                 || event.name.starts_with("inventory:")
             {
                 Some(self.inventory_kind())
@@ -273,9 +361,25 @@ impl GameUi {
                 || event.name.starts_with("game-window:jewel:")
             {
                 Some(WindowKind::Popup(157))
+            } else if event.name.starts_with("trade-result:") {
+                Some(WindowKind::Popup(48))
+            } else if event.name.starts_with("item-lock:") {
+                Some(WindowKind::Popup(43))
+            } else if event.name.starts_with("item-confirm:") {
+                Some(WindowKind::Popup(82))
+            } else if event.name.starts_with("item-box:") {
+                Some(WindowKind::Popup(23))
             } else if event.name.starts_with("enchant:") {
                 changed = true;
-                Some(WindowKind::Popup(if self.manager.find(WindowKind::Popup(142)).is_some() {142} else {141}))
+                Some(WindowKind::Popup(
+                    if self.manager.find(WindowKind::Popup(142)).is_some() {
+                        142
+                    } else {
+                        141
+                    },
+                ))
+            } else if event.name.starts_with("discard:") {
+                Some(WindowKind::Popup(36))
             } else if event.name.starts_with("seal:") {
                 Some(WindowKind::Popup(40))
             } else if event.name.starts_with("game-window:personal:")
@@ -287,6 +391,9 @@ impl GameUi {
             } else {
                 None
             };
+            if self.choosing_avatar() && kind != Some(WindowKind::Popup(130)) {
+                continue;
+            }
             if let Some(generation) = event.window_generation {
                 let current = kind.and_then(|kind| self.manager.find(kind));
                 if current.is_none_or(|handle| handle.generation != generation) {
@@ -327,6 +434,16 @@ impl GameUi {
                         changed = true;
                         continue;
                     }
+                    EventKind::ValueChanged(value) if event.name == "storage:scroll" => {
+                        self.inventory.storage_scroll = value.try_into()?;
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::ValueChanged(value) if event.name == "trade-result:scroll" => {
+                        self.inventory.trade_result.scroll = value.try_into()?;
+                        changed = true;
+                        continue;
+                    }
                     EventKind::ValueChanged(value) if event.name == "inventory:creature-scroll" => {
                         self.inventory.creature_scroll[self.inventory.creature_page] =
                             value.try_into()?;
@@ -347,6 +464,10 @@ impl GameUi {
                     _ => {}
                 }
             }
+            if kind == Some(WindowKind::Popup(130)) {
+                changed |= self.avatar_ability_event(event)?;
+                continue;
+            }
             if kind == Some(WindowKind::ItemClaim) {
                 changed |= self.claim_event(event, scene, assets)?;
                 continue;
@@ -354,8 +475,29 @@ impl GameUi {
             if !matches!(event.kind, EventKind::Clicked) {
                 continue;
             }
-            if event.name == "game-window:inventory:close" {
+            if matches!(
+                event.name.as_str(),
+                "trade-result:accept" | "trade-result:close"
+            ) {
+                self.close_trade_result()?;
+                changed = true;
+            } else if event.name == "storage:deposit" || event.name == "storage:withdraw" {
+                self.inventory.storage_action = Some(if event.name == "storage:deposit" {
+                    14
+                } else {
+                    15
+                });
+                changed = true;
+            } else if event.name == "game-window:storage:close" {
+                self.close_storage()?;
+                changed = true;
+            } else if event.name == "game-window:dungeon-map:close" {
+                self.close_dungeon_map()?;
+                changed = true;
+            } else if event.name == "game-window:inventory:close" {
                 self.close_emblem()?;
+                self.close_storage()?;
+                changed=true;
                 if let Some(handle) = kind.and_then(|k| self.manager.find(k)) {
                     self.manager.close(handle)?;
                     changed = true;

@@ -1,4 +1,5 @@
 //! 4DEBA0、46BC10、46B7D0 的职业默认装备、实例属性和穿戴追加。
+mod gravity;
 use super::{
     attributes::CharacterAttributes, avatar::Bonuses, equipment_attack::EquipmentAttackAbility,
 };
@@ -54,6 +55,8 @@ pub struct Amplification {
 
 #[derive(Default, Debug)]
 pub struct EquipmentBonuses {
+    /// 5A5590 的实时无视物理攻击已计入 ignore_attack，库存变更时只应用差值。
+    gravity_attack: i32,
     mastery: super::mastery::EquipmentMastery,
     job: u8,
     pub common: Bonuses,

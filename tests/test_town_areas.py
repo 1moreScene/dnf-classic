@@ -209,6 +209,88 @@ class Travel(unittest.TestCase):
     peer = characters.CharacterTests.peer
     ui = characters.CharacterTests.ui
 
+    def select_gate(self, peer, slot, saved, town, area, permissions=False):
+        """分别核对选角应答的存档城镇、首次位置确认和区域成员表。"""
+        peer.send(4, bytes([slot]))
+        kind, opcode, body = peer.receive()
+        self.assertEqual((kind, opcode, body[0]), (1, 4, 1))
+        actor = struct.unpack_from('<H', body, 9)[0]
+        # 临时角色没有会员与任务分组，尾部只有教学模块 30。
+        self.assertEqual(body[-9:], bytes([0, saved, 0, 1, 30, 0, 0, 0, 0]))
+        peer.read_player_sync()
+        if permissions:
+            self.assertEqual(peer.receive()[:2], (0, 5))
+        peer.send(37, struct.pack('<HHBH', 474, 234, 5, 0))
+        self.assertEqual(peer.receive()[:2], (0, 3))
+        self.assertEqual(peer.receive(), characters.WELCOME_FRAME)
+        row = struct.pack('<HBBHHBB', actor, town, area, 474, 234, 5, 3)
+        self.assertEqual(peer.receive(), (0, 23, row))
+        self.assertEqual(peer.receive(), (0, 24, bytes([town, area, 1, 0]) + row[:2] + row[4:]))
+
+    def test_reselect_after_crossing_town(self):
+        """实际出门跨城，换角色后重选，再重启服务检查正式客户端进入的地图。"""
+        peer = self.peer()
+        peer.roster()
+        for name in ('跨城测试', '留在防线'):
+            self.assertEqual(peer.create(name)[0], b'\1')
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            with db:
+                db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters WHERE slot_index=0')
+            self.select_gate(peer, 0, 1, 1, 1, True)
+            for x, y, direction, town, area, target_x, target_y in (
+                    (474, 326, 2, 1, 0, 785, 158), (13, 252, 4, 2, 1, 3787, 277)):
+                peer.send(37, struct.pack('<HHBH', x, y, direction, 100))
+                peer.send(38, struct.pack('<BBHHB', town, area, target_x, target_y, 5))
+                self.assertEqual(peer.receive(), (1, 38, bytes(2)))
+                self.assertEqual([peer.receive()[1] for _ in range(2)], [23, 24])
+            peer.send(7)
+            self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
+            query = ('SELECT town,area,x,y FROM character_area JOIN characters USING(character_id) '
+                     'ORDER BY slot_index')
+            self.assertEqual(db.execute(query).fetchall(), [(2, 1, 3787, 277)])
+            # 尚未发送首个位置包就返回选角，不能提前覆盖街道存档。
+            peer.send(4, bytes([0]))
+            self.assertEqual(peer.receive()[2][-8], 2)
+            peer.read_player_sync()
+            self.assertEqual(peer.receive()[:2], (0, 5))
+            peer.send(7)
+            self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
+            self.assertEqual(db.execute(query).fetchall(), [(2, 1, 3787, 277)])
+            for slot, town, area in [(1, 1, 1), (0, 2, 5)]:
+                self.select_gate(peer, slot, town, town, area, True)
+                peer.send(7)
+                self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
+            self.assertEqual(db.execute(query).fetchall(), [(2, 5, 474, 234), (1, 1, 474, 234)])
+        peer.close()
+        self.stop()
+        self.start()
+        data, _ = self.ui([dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')])
+        self.assertEqual(data['ui']['path'], 'map/hendonmyre/gate_hendon.map')
+        self.assertEqual(data['town']['entry']['area'], 5)
+
+    def test_saved_town_gates(self):
+        """从各城镇的旧记录重选，势力战与公会基地保留应答原值并进入赫顿玛尔。"""
+        peer = self.peer()
+        peer.roster()
+        self.assertEqual(peer.create('城镇入口')[0], b'\1')
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            for saved, town, area in [(3, 3, 2), (4, 4, 1), (5, 5, 1), (6, 6, 4), (7, 2, 5), (8, 2, 5)]:
+                with self.subTest(saved=saved):
+                    with db:
+                        db.execute('INSERT OR REPLACE INTO character_area '
+                                   'SELECT character_id,?,0,100,200,4 FROM characters', (saved,))
+                    self.select_gate(peer, 0, saved, town, area)
+                    peer.send(7)
+                    self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
+                    self.assertEqual(db.execute('SELECT town,area,x,y,direction FROM character_area').fetchone(),
+                                     (town, area, 474, 234, 5))
+            with db:
+                db.execute('UPDATE character_area SET town=7,area=0')
+        peer.close()
+        data, _ = self.ui([dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')])
+        self.assertEqual(data['ui']['path'], 'map/hendonmyre/gate_hendon.map')
+        self.assertEqual(data['town']['entry']['town'], 2)
+
     def test_held_direction_across_areas(self):
         """每个方向只按一次，持续经过插图、同城双向门，核对新区域首帧和相反方向的优先级。"""
         peer = self.peer()

@@ -5,6 +5,7 @@ mod items;
 pub(super) mod movement;
 mod path;
 mod reaction;
+mod room;
 mod speech;
 mod targeting;
 use crate::ai_character::{Controller, Environment, Scripts};
@@ -359,9 +360,22 @@ mod tests {
             }
         }
         let mut deaths = vec![];
-        for now in [32, 48] {
+        let mut landed = false;
+        for now in (32..5000).step_by(16) {
             peer.advance_apcs(&target, &[], &room.collision, now, &mut deaths)?;
+            let a = &peer.apcs[0];
+            if a.player.runtime.action.state == crate::character::state::CharacterState::Dead {
+                landed = true;
+                let delay = a.death_delay.context("missing APC death clock")?;
+                let elapsed = now - a.player.runtime.resources.state_started_ms;
+                assert_eq!(deaths.len(), usize::from(elapsed >= delay));
+                if elapsed >= delay + 16 { break; }
+            } else {
+                assert!(deaths.is_empty());
+            }
         }
+        assert!(landed);
+        assert_eq!(peer.apcs[0].player.runtime.death_outputs.len(), 3);
         assert_eq!(deaths.len(), 1);
         assert_eq!(deaths[0].1, 22);
         assert!(!peer.open());
@@ -1014,11 +1028,18 @@ impl Apc {
     /// 4D0F75..4D104E 检查来源消失与 7A8A30 的有符号时长，普通攻击期间延后退场。
     pub(super) fn summon_finished(&self, source_present: bool, now: i32) -> bool {
         use crate::character::state::CharacterState::*;
-        let Some((p, born)) = self.summoned else { return false };
+        let Some((p, _)) = self.summoned else { return false };
         let state = self.player.runtime.action.state;
         (!source_present && p.options.flags[1] == 2)
-            || (p.options.duration != 0 && now.wrapping_sub(born) >= p.options.duration
+            || (self.expired(now)
                 && matches!(state, Standing | SittingMotion | SittingHold | Knockback | Down))
+    }
+
+    /// 4D0FDA 以首次创建为起点，换图和重新安装外观均不重启时钟。
+    fn expired(&self, now: i32) -> bool {
+        self.summoned.is_some_and(|(p, born)| {
+            p.options.duration != 0 && now.wrapping_sub(born) >= p.options.duration
+        })
     }
 
     /// 角色域和普通地图怪物域必须分开。
@@ -1584,9 +1605,10 @@ impl Battle {
             a.advance(target, map, now, !others.is_empty())?;
             if a.hostile()
                 && a.player.runtime.controlling
-                && a.player.runtime.hp.dead
                 && !a.reported
                 && let Some(killer) = a.killer
+                // 4D128A → 4D24C0 → 4D25F9，倒地和状态 5 的计时完成后才提交 42。
+                && a.death_finished(now)?
             {
                 deaths.push((a.info.clone(), killer));
                 a.reported = true;

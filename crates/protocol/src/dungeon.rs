@@ -269,11 +269,7 @@ impl MapItem {
     pub fn ground(&self) -> GroundItem {
         GroundItem {
             uid: self.item_unique_id,
-            index: if self.item_index == 1199 {
-                0
-            } else {
-                self.item_index
-            },
+            index: self.item_index,
             additional: self.data,
             durability: self.durability,
             enhance: self.amplify_type,

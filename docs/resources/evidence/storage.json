@@ -1,0 +1,318 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "npc": "8adfb2233c2ddb08131e82271b1436dc1af2b8d08ad0fa3493396c0ac397ca6a",
+  "ranges": {
+    "008FA924..008FA943": "30e2a0f27a94111324a1b43681dff46c0c0c16664340d50d394f30ee9bc4d9ae",
+    "004A2FC7..004A3000": "b9d9bdb1e732fd3ad4b640fdc2c7dc3d8fa4a29cc3839816abdd869884428321",
+    "004A3AB6..004A3B75": "876b22b4c5c55390849f5a1b74d3b04e5e42fbe26967140390143a440dcdb875",
+    "00A6BC30..00A6BFD0": "d0437d77c7b35e1e2b29f8abe52b6ba302e87ab80de95acf5fb970328d7f7fdc",
+    "00992B14..00992B58": "8ac84b14f4c77c0f3114d9bb6685d5ea20b729879ae444c694a84fddd69088ad",
+    "00A26730..00A28CEF": "f98b237ad7eb380eac9f924ed041b4e34a83123f4293a6fdeb1a1f63b9a698d5",
+    "00CFC750..00CFC990": "52e9f3a89a41241fb8f486e37b2a573fd13c1f9803827dd2f858ce216a1a0264",
+    "00A749D0..00A75C40": "6951d9509ca004d1ab7f9f805c1b13b7b21ac6d2efa7cf4e03f97dcebf354f61",
+    "004277D7..00427820": "55803a88e653673b8e91a7e37b82a6f9547ffb1c9716dc9586c432e514515838",
+    "00430A8D..00430AD1": "25bfbc196e889976b94cadf21da252236e39d2e586f2ac67145b89c8ec423ee3",
+    "00488560..00488A20": "d67aa7706e2c2992b04581fda1b645d2ac79a69f804f50d4f05ba93af606f68c",
+    "00489260..0048936E": "c538c95d7aa05ea5ab23eb4c3a64b5dde36f53383d167eb97c1877e2d5c1a2d0",
+    "00412A5D..00413070": "1cd9684180267abc9a5037f249bbd729f2872deab2d8f33c75707a87af3c6278",
+    "0044E936..0044EA2C": "cdc1d1283c8a0ef60f06e2a9a05900acb08fec540b7ca68fb8dcf76dc21b65e3",
+    "00486980..00486CAA": "1252923cdd616dcb59b627c51524518e0977874dad562746fd532ff26ca8fc88",
+    "004C6E10..004C6E5A": "d480701db30ff1b02b3108283bf7ffdf425499a7dcaf75daf8a71f3c4f086220",
+    "00597059..0059C2C0": "9240512221c3155a3784cca70b199928c8dc2cae77c3e8ce53c6c0fdf286f3b6",
+    "005A5560..005A58AD": "950d66262ec860286e7efaf23f1a564bd47e0a6197b15fdf9c0ef5b7724922cc",
+    "00D3E974..00D3EB64": "5617a08e7ed47591e8753c01ad0a97894a216da0f390da0fea181021b04499e3",
+    "0043FBB0..0043FBE0": "a1199b7f906248dc530c30cb60f259097fee610e91a702cebfa6e62eed117f34",
+    "0045B8FD..0045B90B": "88a1fb3700a577667500922022379198fed8e1f0a0099d3d32b769faa96ac06a"
+  },
+  "images": {
+    "ImagePacks2/storage_sprite_interface_newwindowui.npk": "c84d41903fcffaaac74a6dddaee10c7fa28b4d71ba8aee16284d8ba5ec4ba4ff",
+    "ImagePacks2/storage_sprite_map.npk": "7776d36e41e5d8f6d93c6544c163fbabd38784e1c39e40809a877fce6aaab5e4"
+  },
+  "audio": {
+    "SoundPacks/storage_sounds_ui.npk": "c8cfa88714c4c913fd84106893d51e9f152307123e8b8c359dd3e1191af3827c"
+  },
+  "gravity": [
+    10889,
+    10917,
+    12889,
+    12912,
+    14880,
+    14907,
+    16879,
+    16902,
+    18886,
+    18910,
+    27549,
+    27569,
+    29095,
+    29117,
+    32291,
+    32310,
+    33058,
+    33078,
+    35654,
+    35673
+  ],
+  "rewards": {
+    "7331": [
+      {
+        "item": 39573,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 40792,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 41190,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 41964,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 1,
+        "cumulative": 1000,
+        "count": 20,
+        "avatar": null
+      },
+      {
+        "item": 110,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": null
+      }
+    ],
+    "7332": [
+      {
+        "item": 43577,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 44803,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 45199,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 45978,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 1,
+        "cumulative": 1000,
+        "count": 20,
+        "avatar": null
+      },
+      {
+        "item": 110,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": null
+      }
+    ],
+    "7333": [
+      {
+        "item": 47571,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 48791,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 49188,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 49965,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 1,
+        "cumulative": 1000,
+        "count": 20,
+        "avatar": null
+      },
+      {
+        "item": 110,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": null
+      }
+    ],
+    "7334": [
+      {
+        "item": 51533,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 52754,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 53151,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 53943,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 1,
+        "cumulative": 1000,
+        "count": 20,
+        "avatar": null
+      },
+      {
+        "item": 110,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": null
+      }
+    ],
+    "7335": [
+      {
+        "item": 55465,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 56680,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 57077,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 57873,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": [
+          0,
+          0
+        ]
+      },
+      {
+        "item": 1,
+        "cumulative": 1000,
+        "count": 20,
+        "avatar": null
+      },
+      {
+        "item": 110,
+        "cumulative": 1000,
+        "count": 1,
+        "avatar": null
+      }
+    ]
+  },
+  "Citris60-Server": {
+    "Pvf/PvfScriptHelpers.cs": "4cd6a43dc16a71fb68499f3c067567d86833836c4b2a6ce57f8c16cd74acae45",
+    "Handlers/Items/CargoHandlers.cs": "e969a339a42a096b008d661a4e7f24c95432f016d633686a24016316c2d8a014",
+    "Handlers/Items/InventoryHandlers.cs": "9bb33fd28ec50c51d15a8d9437e846502c2bf74e9c938898ea92aa023eee99e8",
+    "Data/Inventory/CharacterStore.Cargo.cs": "7a8e96cc6e0793ab3adcf27ab1cab6b26fc5bfc5cafc8e8172012feaef5f5bee",
+    "Data/Inventory/CharacterStore.Inventory.cs": "0fa3baefd5fd119fa3d8dbfa51fb604132bf70fa0e724be5f7346f0627ed73de",
+    "Rules/Items/ItemRewardAndSpecialGrants.cs": "240f69eafb9fccd6e608ce0d8924f624238ef1efa24afe84f282a57fcea5c856",
+    "Rules/Items/CashShopAndPackageRules.cs": "f4b3709e4d6b29f63024cefca107ebdef7878db26c4906858c0ee65f636083c5"
+  }
+}

@@ -72,7 +72,12 @@ impl Store {
             .inventory(tx, row, true)?
             .into_iter()
             .filter(|(s, i, _)| *s == space && plan.iter().any(|p| p.slot == i.slot))
-            .map(|(_, i, _)| i)
+            .map(|(_, mut i, _)| {
+                if space == 1 && i.avatar_sockets.is_empty() {
+                    i.avatar_sockets.resize(30, 0);
+                }
+                i
+            })
             .collect();
         Ok(Some(notification(
             UPDATE_ITEM_LIST,
@@ -109,13 +114,9 @@ impl Session {
     }
 
     /// 只向已进入城镇的本会话角色发放一件。选图和入图期间保留冻结的库存。
-    fn claim_transaction(
-        &self,
-        store: &Store,
-        mut reader: Reader<'_>,
-    ) -> Result<Option<(i64, Frame)>> {
-        let id = reader.u32()?;
-        reader.padding()?;
+    fn claim_transaction(&self, store: &Store, reader: Reader<'_>) -> Result<Option<(i64, Frame)>> {
+        let dnf_protocol::inventory::ClaimItem { id, selection } =
+            dnf_protocol::inventory::ClaimItem::read(reader)?;
         let row = self.selected.as_ref().context("未选中角色")?;
         ensure!(
             self.account.is_some()
@@ -130,12 +131,21 @@ impl Session {
         dnf_game::inventory::destination(&store.equipment, &store.archive, id)?
             .claim_category(id)
             .context("该分栏不支持自助领取")?;
+        // 属性来源仅为当前物品的 EQU。具体下标由 template 共用的装扮校验再核对。
+        let choices = store
+            .equipment
+            .0
+            .get(&id)
+            .and_then(|equ| equ.avatar.as_ref())
+            .is_some_and(|avatar| !avatar.select_ability.is_empty());
+        ensure!(choices == selection.is_some(), "装扮选择与物品不匹配");
         let tx = store.database.unchecked_transaction()?;
         ensure!(
             !Store::read_growth(&tx, &mut row.clone())?,
             "角色资料正在变更"
         );
-        let Some(frame) = store.store_item(&tx, row, id, 1, 0, 0)? else {
+        let Some(frame) = store.store_item(&tx, row, id, 1, 0, selection.unwrap_or_default())?
+        else {
             return Ok(None);
         };
         tx.commit()?;

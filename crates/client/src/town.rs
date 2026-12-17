@@ -38,7 +38,22 @@ pub(crate) struct TownBody {
     end: usize,
 }
 
-impl TownBody {
+/// 城镇悬停对象的图层范围。NPC 直接使用自己的 ANI，不参与玩家名单和组队。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TownTarget {
+    Player(TownBody),
+    Npc(crate::scene::ControlId),
+}
+
+impl TownTarget {
+    /// 4A7055 在第一个可见外观层之前绘制整组单色轮廓。
+    pub(crate) fn first(self) -> usize {
+        match self {
+            Self::Player(user) => user.first,
+            Self::Npc(id) => id.index(),
+        }
+    }
+
     /// B20A56 使用城镇时钟，BC6012 将低字节 9B 送到红通道。切换目标不重启周期。
     pub(crate) fn draw_hover(
         self,
@@ -48,10 +63,14 @@ impl TownBody {
     ) -> Result<()> {
         let phase = crate::animation::triangle_phase(scene.elapsed_ms, 500)?;
         let alpha = 100 + (255 - 100) * phase / 500;
-        let opacity = scene.states[self.body.index()].alpha;
+        let (body, end) = match self {
+            Self::Player(user) => (user.body, user.end),
+            Self::Npc(id) => (id, id.index() + 1),
+        };
+        let opacity = scene.states[body.index()].alpha;
         crate::actor_view::draw_body_outline(
             scene,
-            self.first..self.end,
+            self.first()..end,
             assets,
             canvas,
             [155, 255, 0, (alpha * u64::from(opacity) / 255) as u8],
@@ -70,6 +89,8 @@ pub struct TownScene {
     pub world: MapScene,
     #[serde(skip)]
     last_gate: Option<usize>,
+    #[serde(skip)]
+    storage: Option<dnf_pvf::town::StorageNpc>,
     pub player: CNRDVirtualCharacter,
     pub motion: TownMotionState,
     #[serde(skip)]
@@ -220,22 +241,7 @@ impl MapScene {
 impl TownScene {
     /// 从当前 PVF 的 gate 区域装入地图和图块，预先验证本次场景消费者的边界。
     pub fn load(assets: &mut Assets, town_id: u8, actor_id: u16) -> Result<Self> {
-        let town = Town::load(&assets.pvf, town_id)?;
-        let area = town.login_area()?;
-        ensure!(
-            area.parameters.len() == 2,
-            "town gate has no login position pair"
-        );
-        let entry = AreaState {
-            actor_id,
-            town: town_id,
-            area: area.id,
-            position: [
-                area.parameters[0].try_into()?,
-                area.parameters[1].try_into()?,
-            ],
-            direction: 5,
-        };
+        let entry = dnf_game::town::login_entry(&assets.pvf, town_id, actor_id)?;
         Self::enter(assets, entry)
     }
     /// 登录和 AREA_USERS 确认后的过门共用实例安装，网络坐标与通行修正后的角色坐标分开。
@@ -257,6 +263,7 @@ impl TownScene {
         let position = collision_map.town_entry_position(entry.position.map(i32::from));
         let last_gate = dnf_game::town::gate_at(map, position);
         let mut result = Self {
+            storage: dnf_pvf::town::StorageNpc::find(&assets.pvf, map)?,
             entered_town: previous.is_some_and(|old| old.entered_town),
             cutscene: cutscene::TownCutscene::on_entry(
                 previous,
@@ -595,6 +602,17 @@ impl TownScene {
         font: &mut Font,
         character: &dnf_protocol::Character,
     ) -> Result<Scene> {
+        self.scene_with_inventory(assets, font, character, None)
+    }
+
+    /// 金库与玩家使用相同的普通层纵坐标排序和镜头投影。只在收到本人仓库列表后显示。
+    pub(crate) fn scene_with_inventory(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &dnf_protocol::Character,
+        capacity: Option<u16>,
+    ) -> Result<Scene> {
         let others: Vec<_> = self.players.values().collect();
         let mut world_y: Vec<_> = others
             .iter()
@@ -608,7 +626,68 @@ impl TownScene {
         if marker.is_some() {
             world_y.push(y);
         }
+        let storage = self.storage.as_ref().zip(capacity);
+        let storage_index = world_y.len();
+        if let Some((npc, _)) = storage {
+            world_y.push(npc.position[1]);
+        }
         let mut scene = self.scene_with_objects(assets, &world_y, |scene, assets, index| {
+            if index == storage_index
+                && let Some((npc, capacity)) = storage
+            {
+                let tier = dnf_game::inventory::cargo_tier(capacity).unwrap_or(0);
+                let path = if tier == 7 { &npc.diamond } else { &npc.normal };
+                let [x, y] = self.screen_position(npc.position, Layer::Normal);
+                let clip = assets.animation(path)?;
+                let number = if tier == 7 { 0 } else { usize::from(tier) };
+                let bounds = clip
+                    .frames
+                    .get(number)
+                    .context("missing storage frame")?
+                    .bounds(assets, 1.)?;
+                let id = scene.add_control(
+                    Control::new(
+                        format!("town:storage:{tier}"),
+                        [x, y],
+                        Parameters::Animation { path: path.clone() },
+                    )?,
+                    assets,
+                )?;
+                if tier != 7 {
+                    scene.seek_animation(id, number)?;
+                    scene.play_animation(id, false, false)?;
+                }
+                scene.mirrored_animations.insert(id.index());
+                scene.town_npc = Some((
+                    id,
+                    [
+                        x - bounds.right,
+                        y - bounds.top,
+                        bounds.left + bounds.right,
+                        bounds.top + bounds.bottom,
+                    ],
+                ));
+                let label = crate::game_ui::storage::name(assets, tier)?.to_owned();
+                let width = font.width(&label)?;
+                crate::layout::styled_text(
+                    scene,
+                    assets,
+                    font,
+                    "town:storage-name",
+                    &label,
+                    [x - width / 2, y - bounds.top - 15],
+                    dnf_pvf::ui::TextStyle {
+                        string_id: 0,
+                        width: width.try_into()?,
+                        alignment: 1,
+                        bold: false,
+                        outline: true,
+                        line_limit: 1,
+                        rgba: [230, 200, 155, 255],
+                    },
+                )?;
+                return Ok(());
+            }
             if index == mark_index
                 && let Some(mark) = marker
             {
@@ -707,10 +786,25 @@ impl MapScene {
         assets: &mut Assets,
         world_y: &[i32],
         groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
+        draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
+    ) -> Result<Scene> {
+        self.scene_with_layers(assets, world_y, |_| Layer::Normal, groups, draw)
+    }
+
+    /// 51E5E0 按实例当前层归队。51C210 仅在普通层按脚底 Y 稳定排序，其他层保留提交顺序。
+    pub(crate) fn scene_with_layers<'a>(
+        &'a self,
+        assets: &mut Assets,
+        world_y: &[i32],
+        layer_for: impl Fn(usize) -> Layer,
+        groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        let mut objects: Vec<_> = world_y.iter().copied().enumerate().collect();
-        objects.sort_by_key(|&(index, y)| (y, index));
+        let mut objects: Vec<_> = world_y.iter().enumerate().map(|(index, &y)| {
+            let layer = layer_for(index);
+            (index, layer.draw_order(), if layer == Layer::Normal { y } else { 0 })
+        }).collect();
+        objects.sort_by_key(|&(_, order, depth)| (order, depth));
         let mut next_object = 0;
         let mut scene = Scene::from_document(
             &self.map_path,
@@ -849,7 +943,7 @@ impl MapScene {
                 while layer == Layer::Normal
                     && objects
                         .get(next_object)
-                        .is_some_and(|&(_, depth)| y > depth)
+                        .is_some_and(|&(_, current, depth)| current == order && y > depth)
                 {
                     draw(&mut scene, assets, objects[next_object].0)?;
                     next_object += 1;
@@ -877,11 +971,12 @@ impl MapScene {
                 }
                 scene.map_animations[index] = Some(id);
             }
-            if order == Layer::Normal.draw_order() {
-                while let Some(&(index, _)) = objects.get(next_object) {
-                    draw(&mut scene, assets, index)?;
-                    next_object += 1;
+            while let Some(&(index, current, _)) = objects.get(next_object) {
+                if current != order {
+                    break;
                 }
+                draw(&mut scene, assets, index)?;
+                next_object += 1;
             }
             self.backgrounds(&mut scene, assets, order, false)?;
         }
@@ -1074,7 +1169,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         )?
     } else {
         ensure!(position.is_none(), "--position requires --area");
-        TownScene::load(&mut assets, town, 1)?
+        let entry = dnf_game::town::gate_entry(&assets.pvf, town, 1)?;
+        TownScene::enter(&mut assets, entry)?
     };
     world.advance_particles(&assets, elapsed)?;
     let mut scene = world.scene(&mut assets)?;

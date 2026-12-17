@@ -1,6 +1,7 @@
 //! 4839E0 的格子命中与 42、119 号无焦点说明窗。格子不依赖图标控件存在。
 mod content;
-pub(crate) use content::{name_color, rarity};
+pub(super) use content::{armor_type, part, weapon_type};
+pub(crate) use content::{instance_name, name_color, rarity, skill_name};
 mod drag;
 mod icon;
 use super::{GameUi, PlayerStatus, info::InfoPage, quickslot::SIZE};
@@ -18,6 +19,12 @@ use serde::Serialize;
 use std::{cell::RefCell, rc::Rc};
 
 pub(crate) type ItemInfoWindow = Rc<RefCell<CNRDItemInfoWindow>>;
+
+/// A07275 传给 42 号说明窗口的个人信息上下文。
+pub(super) const PERSONAL_INFO: u8 = 19;
+
+/// 586260 的礼盒物品行向 42 号说明窗口传递的上下文。
+pub(super) const PACKAGE_ITEM: u8 = 24;
 
 #[derive(Debug, Default, PartialEq, Eq, Clone)]
 struct Viewer {
@@ -50,6 +57,10 @@ pub(crate) struct ItemLayer {
     pause: dnf_game::character::state::PauseKind,
     slots: Vec<Slot>,
     routes: Vec<drag::Route>,
+    locks: Vec<dnf_protocol::item_attr::ItemLockState>,
+    pub(super) box_started: Option<u64>,
+    pub(crate) lock_selection: bool,
+    pub(crate) storage_action: Option<u8>,
     capture: Option<drag::Capture>,
 }
 
@@ -68,7 +79,7 @@ struct Slot {
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct ItemHover {
     #[serde(skip)]
-    pub(crate) after: usize,
+    after: usize,
     #[serde(skip)]
     pending: bool,
     pub(crate) position: [i32; 2],
@@ -76,6 +87,13 @@ pub struct ItemHover {
     space: u8,
     slot: u16,
     item: Option<Item>,
+}
+
+impl ItemHover {
+    /// 个人信息和礼盒列表各自绘制槽位或行边框，均不叠加背包的 4839E0 高亮。
+    pub(crate) fn highlight_after(&self, index: usize) -> bool {
+        self.after == index && !matches!(self.context, PERSONAL_INFO | PACKAGE_ITEM)
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -150,6 +168,8 @@ impl ItemLayer {
         character: &Character,
         status: Option<&PlayerStatus>,
     ) {
+        self.locks.clone_from(&ui.data.item_locks);
+        self.storage_action = ui.inventory.storage_action.filter(|_| ui.storage_open());
         self.viewer = Some(Viewer {
             job: character.job,
             skill_levels: None,
@@ -227,7 +247,8 @@ impl Scene {
         let [x, y] = self.states[owner.0].position;
         let offset = [position[0] - x, position[1] - y];
         self.items.slots.push(Slot {
-            equip_slot: None,
+            // 穿戴空间的槽号就是部位，没有拖放路由的窗口也要读取同一装备冷却。
+            equip_slot: (space == 3 && item.is_some()).then_some(slot),
             stackable: None,
             cool_time: None,
             jewel_mask: 0,
@@ -280,7 +301,11 @@ impl Scene {
         self.items.slots.iter().rev().find_map(|s| {
             let state = &self.states[s.owner];
             let [x, y] = s.position(self);
-            let pad = if s.hit.context == 23 { 2 } else { 0 };
+            let pad = if s.hit.space == 2 || matches!(s.hit.context, 23 | PACKAGE_ITEM) {
+                2
+            } else {
+                0
+            };
             if s.owner < self.modal_start
                 || !state.alive
                 || !state.visible

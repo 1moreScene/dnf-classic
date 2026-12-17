@@ -4,7 +4,43 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
 pub const CITRIS_COMMAND_142: u16 = 142;
+pub const RECOVER_STAMINA: u16 = 9;
 pub const START_GAME: u16 = 15;
+
+/// 4118AE 的应答仅携带金币余额，原槽位与物品编号保持不变。
+impl crate::inventory::CNRDInventory {
+    /// 4118E1..4118F7 更新主背包中零号货币槽。
+    pub fn set_gold(&mut self, balance: u32) -> Result<()> {
+        let Some(gold) = self
+            .spaces
+            .get_mut(&0)
+            .and_then(|s| s.get_mut(&0))
+            .filter(|i| i.id == 0)
+        else {
+            anyhow::bail!("missing gold slot");
+        };
+        gold.additional = balance;
+        Ok(())
+    }
+}
+
+impl crate::Client {
+    /// 9B2868 无正文。收到成功应答后等本人恢复通知，复用现有属性与音效处理。
+    pub fn recover_stamina(&mut self) -> Result<Result<u32, u8>> {
+        self.send(RECOVER_STAMINA, &[])?;
+        let frame = self.wait(1, RECOVER_STAMINA)?;
+        match frame.body.as_slice() {
+            [0, code @ (18 | 19 | 22)] => Ok(Err(*code)),
+            [1, a, b, c, d] => {
+                let balance = u32::from_le_bytes([*a, *b, *c, *d]);
+                self.player_data.inventory.set_gold(balance)?;
+                self.wait_matching(0, CITRIS_NOTIFICATION_4, |f| Ok(f.body == [100]))?;
+                Ok(Ok(balance))
+            }
+            _ => anyhow::bail!("invalid RECOVER_STAMINA reply"),
+        }
+    }
+}
 pub const SET_USER_AREA: u16 = 38;
 /// 42368A 通知表第 27 项，42991B 进入选图，参考端没有为它命名。
 pub const WORLD_MAP_NOTIFICATION: u16 = 27;

@@ -6,7 +6,8 @@ use dnf_protocol::peer::WarningData;
 use dnf_protocol::peer::{SummonCircleData, SummonOptions};
 
 /// 72BAC0 在 DDBD48..DDBD84 逐项比较技能号，不能用技能名判断。
-pub(crate) const SUMMON_SKILLS: [i32; 15] = [21, 22, 23, 24, 25, 44, 45, 46, 47, 76, 77, 78, 79, 80, 82];
+pub(crate) const SUMMON_SKILLS: [i32; 15] =
+    [21, 22, 23, 24, 25, 44, 45, 46, 47, 76, 77, 78, 79, 80, 82];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Class {
@@ -15,6 +16,7 @@ enum Class {
     ThunderBolt,
     CoreOfMadness,
     HoleOfMecaTaus,
+    SoulChaser,
 }
 impl Class {
     /// 5997B6 跳转表、59D446 构造分支分别安装 D41F1C 和 D4291C 的 +D0。
@@ -25,13 +27,67 @@ impl Class {
             36266 => Some(Self::ThunderBolt),
             20134 => Some(Self::CoreOfMadness),
             20132 => Some(Self::HoleOfMecaTaus),
+            // 599544 → 59926E → 5A3EC0，虚表 D3DF74。
+            20143 => Some(Self::SoulChaser),
+            _ => None,
+        }
+    }
+
+    /// 591F30 创建两条 CNChangeStatus，5A404A 和 5A4086 提供耗材和时限。
+    fn timed_status(self) -> Option<&'static TimedStatus> {
+        match self {
+            Self::SoulChaser => Some(&TimedStatus {
+                material: 3187,
+                amount: 1,
+                duration: 60_000,
+                interval: 1_000,
+                changes: &[
+                    ChangeStatus {
+                        kind: 4,
+                        percent: true,
+                        value: 20.,
+                    },
+                    ChangeStatus {
+                        kind: 31,
+                        percent: true,
+                        value: 20.,
+                    },
+                ],
+            }),
             _ => None,
         }
     }
 }
+
+/// 由装备实例持有的耗材和限时属性，独立于 EQU 条件的概率与冷却。
+struct TimedStatus {
+    material: u32,
+    amount: u32,
+    duration: i32,
+    interval: i32,
+    changes: &'static [ChangeStatus],
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StatusClock {
+    checked: i32,
+    started: Option<i32>,
+    pending: Option<Payment>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Payment {
+    /// 单人沿用 5A40C0 的先挂接后消耗。
+    Provisional,
+    /// 组队按频道确认时刻统一启用，不能让队友重放被拒绝的效果。
+    AwaitingConfirmation,
+}
 #[derive(Debug)]
 struct Instance {
     class: Class,
+    item: u32,
+    slot: u8,
+    clock: StatusClock,
     data: Vec<i32>,
     cooltime: i32,
     last: i32,
@@ -97,7 +153,7 @@ impl AttackInstances {
         }
     }
     /// 重复快照保留 +898，新建实例时 465628 将其初始化为 -1。
-    pub fn install(&mut self, catalog: &Catalog, worn: &[EquippedItem]) -> Result<()> {
+    pub fn install(&mut self, catalog: &Catalog, worn: &[EquippedItem], now: i32) -> Result<()> {
         let mut next = Vec::new();
         let mut ordered = worn.iter().collect::<Vec<_>>();
         ordered.sort_by_key(|item| item.slot);
@@ -108,20 +164,139 @@ impl AttackInstances {
             let Some(p) = &catalog.get(item.id)?.parameters else {
                 continue;
             };
-            let last = self
+            let previous = self
                 .0
                 .iter()
-                .find(|o| o.class == class)
-                .map_or(-1, |o| o.last);
+                .find(|o| o.class == class && o.slot == item.slot);
             next.push(Instance {
                 class,
-                last,
+                item: item.id,
+                slot: item.slot,
+                last: previous.map_or(-1, |o| o.last),
+                clock: previous.map_or(
+                    StatusClock {
+                        checked: now,
+                        started: None,
+                        pending: None,
+                    },
+                    |o| o.clock,
+                ),
                 data: p.int_data.clone(),
                 cooltime: p.hardcoding_cooltime.unwrap_or(-1),
             });
         }
         self.0 = next;
         Ok(())
+    }
+
+    /// 5A3FE0 仅在控制端攻击回调启动。组队将挂接与广播放在同一次频道确认内。
+    pub fn start_status(
+        &mut self,
+        now: i32,
+        party: bool,
+        mut reserve: impl FnMut(u32, u32, i32) -> Result<bool>,
+    ) -> Result<bool> {
+        let mut changed = false;
+        for item in &mut self.0 {
+            let Some(status) = item.class.timed_status() else {
+                continue;
+            };
+            let clock = &mut item.clock;
+            if clock.started.is_none()
+                && clock.pending.is_none()
+                && reserve(status.material, status.amount, status.duration)?
+            {
+                if party {
+                    clock.pending = Some(Payment::AwaitingConfirmation);
+                } else {
+                    clock.started = Some(now);
+                    clock.pending = Some(Payment::Provisional);
+                    changed = true;
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// 4EE737 → 459DF0 按穿戴者时钟轮询，5A3F80 到期只关闭属性，不自行续费。
+    pub fn advance_status(&mut self, now: i32) -> bool {
+        let mut changed = false;
+        for item in &mut self.0 {
+            let Some(status) = item.class.timed_status() else {
+                continue;
+            };
+            let clock = &mut item.clock;
+            if now.wrapping_sub(clock.checked) >= status.interval {
+                clock.checked = now;
+                if clock
+                    .started
+                    .is_some_and(|start| now.wrapping_sub(start) >= status.duration)
+                {
+                    clock.started = None;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// 频道串行确认同一批耗材。拒绝时撤销预挂接，卸下再穿的实例不继承旧回执。
+    pub fn settle_status(&mut self, ok: bool, now: i32) -> bool {
+        let mut changed = false;
+        for item in &mut self.0 {
+            match (item.clock.pending.take(), ok) {
+                (Some(Payment::Provisional), false) => {
+                    changed |= item.clock.started.take().is_some();
+                }
+                (Some(Payment::AwaitingConfirmation), true) => {
+                    item.clock.started = Some(now);
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        changed
+    }
+
+    /// 路由恢复和换房时重发当前剩余量，不把已消耗的时间重新赠给副本。
+    pub fn timed_states(&self, now: i32) -> impl Iterator<Item = (u8, u32, u32)> + '_ {
+        self.0.iter().filter_map(move |item| {
+            let status = item.class.timed_status()?;
+            let remaining = item.clock.started.map_or(0, |start| {
+                (status.duration - now.wrapping_sub(start).max(0)).max(0) as u32
+            });
+            Some((item.slot, item.item, remaining))
+        })
+    }
+
+    /// 接收端只恢复现有装备的时钟。重复快照可以缩短剩余时间，不能叠加或延长。
+    pub fn receive_status(&mut self, slot: u8, id: u32, remaining: u32, now: i32) -> bool {
+        let Some(item) = self.0.iter_mut().find(|i| i.slot == slot && i.item == id) else {
+            return false;
+        };
+        let Some(status) = item.class.timed_status() else { return false };
+        if remaining > status.duration as u32 || item.clock.pending.is_some() {
+            return false;
+        }
+        if remaining == 0 {
+            return item.clock.started.take().is_some();
+        }
+        let elapsed = status.duration - remaining as i32;
+        if item.clock.started.is_some_and(|old| now.wrapping_sub(old) >= elapsed) {
+            return false;
+        }
+        item.clock.started = Some(now.wrapping_sub(elapsed));
+        true
+    }
+
+    /// 只在穿脱、启动或失效时收集，交给角色共用的属性投影。
+    pub fn status_changes(&self) -> Vec<ChangeStatus> {
+        self.0
+            .iter()
+            .filter(|item| item.clock.started.is_some())
+            .filter_map(|item| item.class.timed_status())
+            .flat_map(|status| status.changes.iter().cloned())
+            .collect()
     }
     /// 5A89B0 查询 571010 的实际人数，再由 5A8B90 分别安装施放和攻击速度。
     pub fn party_changes(&self, count: usize, changes: &mut Vec<ChangeStatus>) {

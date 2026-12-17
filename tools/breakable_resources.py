@@ -31,7 +31,8 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
                     images.add('sprite/'+img['text'].lower().replace('\\','/'))
             return
         text = raw.decode('cp949','replace')
-        for name in re.findall(r'`([^`]*)`' if mechanisms or vehicles or tombstone else r'`([^`]+)`',text):
+        # 空字符串也占一对反引号，不能从右引号开始匹配后一个资源名。
+        for name in re.findall(r'`([^`]*)`', text):
             if name.lower().endswith(('.ani','.ptl','.act')):
                 visit(posixpath.join(posixpath.dirname(path),name))
             elif name.lower().endswith('.img'):
@@ -43,7 +44,7 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
                 tags.update(re.findall(r'`([A-Z_0-9]+)`',block))
 
     visit('common/commoneffect/animation/trapexclamation.ani')
-    # 同时筛选特殊行中实际引用的普通 ACT 对象。
+    # 普通行和特殊行共用同一组可破坏 ACT 对象。
     factories = json.loads((ROOT/'docs/pvf-script/evidence/passive-lifecycle-exe.json').read_bytes())
     actions = {i for i in factories['allocated_constructors']['0x5edff0']
                if i in objects and objects[i] in pvf.by_path and b'[hp destroy]' in pvf.read(objects[i])}
@@ -90,6 +91,11 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
         for file in ("FastThrowStone", "IceMissile", "FireMissile", "AimingBomb"):
             visit(f"passiveobject/mapobject/trap/goblinbunker/particle/{file}.ptl")
         tags = set("TINGKERBELL_FLOAT_LOOP TINGKERBELL_HP_ABSORB TINGKERBELL_MP_ABSORB TINGKERBELL_ALL_ABSORB FOUNTAIN_FLOW_LOOP BUNKER_BREAK BUNKER_OPEN BUNKER_HIT GBN_FRIGHT HIT_BELL BREAK_BELL".split())
+    else:
+        # 地图清单已沿 [passive object] 解析到 OBJ，但只收集初始外观。
+        # 让这些对象与特殊行一起经过 visit，补齐后续动作和销毁粒子。
+        map_scripts = json.loads((root / 'dungeon-maps-resources.json').read_bytes())['scripts']
+        ids.update(i for i in actions if objects[i] in map_scripts)
     for path in (() if mechanisms or vehicles or tombstone else pvf.by_path):
         if path.endswith('.map'):
             for block in re.findall(rb'\[special passive object\](.*?)\[/special passive object\]',pvf.read(path),re.S):
@@ -114,8 +120,10 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
                 images.difference_update(data.get('image_candidates',{}))
     print(len(scripts),len(images),tags)
     if images or not vehicles:
-        collect_maps(client,root,images,scripts,group)
-    audio(client,root,False,breakables=tags, breakable_group=group)
+        # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
+        collect_maps(client, root, images, scripts, group, refresh_manifest=group == 'breakable',
+                     package_name='dungeon_breakable_v3' if group == 'breakable' else None)
+    audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group == 'breakable')
 
 
 if __name__ == '__main__':

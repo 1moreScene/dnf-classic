@@ -29,6 +29,7 @@ pub struct Item {
 }
 #[derive(Clone, Copy, Debug, Serialize)]
 pub(crate) enum TextLayout {
+    Popup { selected: bool },
     TextBoxBorder { rgba: [u8; 4] },
     DialogTitle,
     DialogBody { line_gap: i32 },
@@ -108,6 +109,7 @@ pub struct Hit {
 pub enum EventKind {
     ItemRightClicked(crate::game_ui::item_info::ItemAddress),
     ItemPicked(crate::game_ui::item_info::ItemAddress),
+    ItemDiscarded(crate::game_ui::item_info::ItemAddress),
     EmblemRemoved(u8),
     ItemDropped {
         source: crate::game_ui::item_info::ItemAddress,
@@ -176,6 +178,7 @@ pub struct Scene {
     pub pointer: Option<[i32; 2]>,
     pub(crate) town_bodies: Vec<crate::town::TownBody>,
     pub(crate) spectra: std::collections::BTreeMap<usize, crate::actor_view::Spectrum>,
+    pub(crate) town_npc: Option<(ControlId, [i32; 4])>,
     pub(crate) town_pressed: bool,
     pub(crate) right_pressed: bool,
     pub(crate) town_click: Option<(u16, [i32; 2])>,
@@ -226,6 +229,7 @@ pub struct Scene {
     pub(crate) map_animations: Vec<Option<ControlId>>,
     pub(crate) actor_objects:
         std::collections::BTreeMap<(u16, u32), crate::map_objects::ActorObjectView>,
+    pub(crate) sprite_outlines: std::collections::BTreeMap<usize, [u8; 3]>,
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
@@ -412,6 +416,7 @@ impl Scene {
             pointer: None,
             town_bodies: Vec::new(),
             spectra: Default::default(),
+            town_npc: None,
             town_pressed: false,
             right_pressed: false,
             town_click: None,
@@ -447,6 +452,7 @@ impl Scene {
             map_animations: vec![],
             actor_objects: Default::default(),
             sprite_styles: Default::default(),
+            sprite_outlines: Default::default(),
             hit_draws: Vec::new(),
             actor_effects: Default::default(),
             game_players: Default::default(),
@@ -703,6 +709,7 @@ impl Scene {
                     self.specs[id.0],
                     Parameters::Text(_)
                         | Parameters::BasicButton { .. }
+                        | Parameters::BasicComboBox(_)
                         | Parameters::TextButton { .. }
                 ),
                 "control has no text"

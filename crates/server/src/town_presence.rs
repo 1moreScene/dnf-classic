@@ -23,6 +23,7 @@ struct Queued {
 
 #[derive(Default)]
 struct Pending {
+    pickup_expiry: Option<i64>,
     boss_clear: Option<Instant>,
     settlement: Option<Instant>,
     experience: Option<crate::experience::Request>,
@@ -35,6 +36,18 @@ struct Pending {
 pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
+    /// 同一轮有多件限时物品时只需传递最早的绝对截止时间。
+    pub(super) fn schedule_pickup_expiry(&self, end: i64) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.pickup_expiry = Some(pending.pickup_expiry.map_or(end, |old| old.min(end)));
+        }
+    }
+
+    /// 期限交接后由角色库存统一处理，先释放队列锁再访问角色库。
+    pub(super) fn take_pickup_expiry(&self) -> Option<i64> {
+        self.0.lock().ok()?.pickup_expiry.take()
+    }
+
     /// 结算到期和领主清场使用不同唤醒时间，队友的等待不能覆盖本席。
     pub(super) fn schedule_settlement(&self, at: Instant) {
         if let Ok(mut pending) = self.0.lock() {
@@ -163,13 +176,16 @@ impl Outbox {
         &self,
         stream: &mut tls::Channel,
         mut award: impl FnMut(Option<crate::experience::Request>) -> io::Result<()>,
-    ) -> Result<(Frame, u16)> {
+    ) -> Result<Option<(Frame, u16)>> {
         let mut reader = TownReader {
             stream,
             outbox: self,
             award: &mut award,
         };
-        wire::read_play_command(&mut reader)
+        let Some(kind) = tls::next_kind(&mut reader)? else {
+            return Ok(None);
+        };
+        wire::read_play_command(&mut kind.as_slice().chain(reader)).map(Some)
     }
 }
 

@@ -565,7 +565,7 @@ impl Scene {
         font: &mut Font,
         canvas: &mut Canvas,
         cursor_visible: bool,
-        hover: Option<crate::town::TownBody>,
+        hover: Option<crate::town::TownTarget>,
     ) -> Result<(usize, Option<crate::help::HelpReport>)> {
         canvas.clip(None);
         canvas.clear(if self.fullscreen_cutscene {
@@ -617,8 +617,8 @@ impl Scene {
                     .or(help);
             }
             self.add_window_hits(index);
-            if let Some(user) = hover.filter(|user| user.first == index) {
-                user.draw_hover(self, assets, canvas)?;
+            if let Some(target) = hover.filter(|target| target.first() == index) {
+                target.draw_hover(self, assets, canvas)?;
             }
             if !self.states[index].alive || !self.states[index].visible {
                 continue;
@@ -649,6 +649,13 @@ impl Scene {
                             y,
                             style,
                         )?,
+                        Some(TextLayout::Popup { selected }) => {
+                            let popup = crate::help::PopupText::measure(
+                                font, text.context("popup text missing")?, selected,
+                            )?;
+                            let [w, h] = popup.size();
+                            popup.draw(assets, font, canvas, [x - w / 2, y - h], style.rgba)?;
+                        }
                         Some(TextLayout::TextBoxBorder { rgba }) => {
                             let text = text.context("text box line missing")?;
                             font.draw_text_box_border(canvas, text, [x, y], style, rgba)?;
@@ -677,8 +684,20 @@ impl Scene {
                     }
                     let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);
                     let sprite = assets.sprite(&image_ref.path, image_ref.frame)?;
+                    if let Some(&color) = self.sprite_outlines.get(&index) {
+                        let ([ax, ay], scale) = self.states[index].image_transform.unwrap_or(([0; 2], [1.; 2]));
+                        let style = self.sprite_styles.get(&index).copied()
+                            .unwrap_or(SpriteStyle { scale, ..Default::default() });
+                        canvas.sprite_outline(&sprite, [x + ax, y + ay], [-ax, -ay], SpriteStyle {
+                            effect: 2, effect_rgb: Some(color), ..style
+                        });
+                    }
                     if let Some(&style)=self.sprite_styles.get(&index) {
-                        canvas.sprite_styled(&sprite,[x,y],style);
+                        if let Some(([ax,ay],_)) = self.states[index].image_transform {
+                            canvas.sprite_anchored(&sprite,[x+ax,y+ay],[-ax,-ay],style);
+                        } else {
+                            canvas.sprite_styled(&sprite,[x,y],style);
+                        }
                     } else if self.tiled_images.contains(&index) {
                         let [w, h] = self.states[index].size.expect("tile size");
                         canvas.tile(&sprite, [x, y, w, h]);
@@ -992,6 +1011,7 @@ impl Scene {
                             .items
                             .get(self.states[index].selection as usize)
                             .map(|i| i.text.as_str())
+                            .or(self.states[index].text.as_deref())
                             .unwrap_or("");
                         font.draw(
                             canvas,
@@ -1038,7 +1058,7 @@ impl Scene {
             self.draw_item_decorations(index, assets, canvas)?;
             self.item_slot_hits(index);
             if let Some(hit) = &item_hover
-                && hit.after == index
+                && hit.highlight_after(index)
             {
                 crate::game_ui::quickslot::draw_slot_highlight(assets, canvas, hit.position)?;
             }
@@ -1148,12 +1168,19 @@ impl Scene {
         }
         self.draw_window_banner(canvas);
         let cursor = self.cursor.as_ref().map(|cursor| {
-            cursor.report(
-                self.window_focused,
-                cursor_visible,
-                self.elapsed_ms,
-                target.is_some(),
-            )
+            use crate::{cursor::CursorAction, town::TownTarget};
+            let action = self
+                .item_lock_cursor(item_hover.as_ref())
+                .unwrap_or_else(|| match self.items.storage_action {
+                    Some(14) => CursorAction::Deposit,
+                    Some(15) => CursorAction::Withdraw,
+                    _ => match target {
+                        Some(TownTarget::Player(_)) => CursorAction::Player,
+                        Some(TownTarget::Npc(_)) => CursorAction::Npc,
+                        None => CursorAction::Normal,
+                    },
+                });
+            cursor.report(self.window_focused, cursor_visible, self.elapsed_ms, action)
         });
         if let Some(report) = &cursor {
             report.render(

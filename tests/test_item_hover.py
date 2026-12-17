@@ -141,6 +141,72 @@ class ItemHover(unittest.TestCase):
         self.assertNotIn('item_hover', points['blur'])
         self.assertEqual(result['ui']['item_hover']['slot'], 4)
 
+    def test_personal_worn_items(self):
+        """比较两个窗口的绑定边框、实际穿戴实例、原版命中和换页后的装扮预览。"""
+        from reference_characters import region
+        from reference_item_move_exe import OriginalItemMove
+
+        sockets = struct.pack('<HIHI', 1, 2050, 1, 0) + bytes(18)
+        self.seed([(3, 9, 27044, 123, 23, b'', 0), (3, 0, 39000, 0, 1, sockets, 0)]).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=5')
+        screen = self.root/'personal.png'
+        empty = self.root/'personal-empty.png'
+        events = OPEN + [
+            dict(type='key', key='M'), dict(type='pointer_leave'),
+            dict(type='checkpoint', name='both', screenshot=str(screen)),
+            pointer(509, 118), checkpoint('inventory'),
+            pointer(246, 163), checkpoint('weapon'),
+            key('F6', True), checkpoint('detail'), key('F6', False),
+            pointer(273, 190), checkpoint('edge'), pointer(274, 190), checkpoint('gap'),
+            pointer(72, 160), dict(type='checkpoint', name='empty', screenshot=str(empty)),
+            click('personal:page:1'), checkpoint('avatar'),
+            dict(type='tick', milliseconds=800), pointer(233, 158), checkpoint('head'),
+            pointer(261, 158), checkpoint('outside'),
+            pointer(160, 78), dict(type='mouse', down=True), pointer(220, 110),
+            dict(type='mouse', down=False), pointer(293, 190), checkpoint('moved'),
+            click('personal:page:0'), pointer(293, 190), checkpoint('back'),
+            dict(type='key', key='M'), checkpoint('closed')]
+        report, _ = self.ui(events, 'personal-items')
+        points = report['checkpoints']
+        ui = {k: p['ui'] for k, p in points.items()}
+        native = OriginalItemMove()
+        for name, page, x, y in [('weapon', 0, 246, 163), ('edge', 0, 273, 190),
+                                 ('gap', 0, 274, 190), ('empty', 0, 72, 160),
+                                 ('head', 1, 233, 158), ('outside', 1, 261, 158)]:
+            slot = native.personal_hit(page, (42, 88), x, y)
+            hit = ui[name].get('item_hover')
+            if slot == 23:
+                self.assertIsNone(hit, name)
+            else:
+                self.assertEqual((hit['context'], hit['space'], hit['slot']), (19, 3, slot), name)
+        self.assertEqual(ui['weapon']['item_info']['entries'], ui['inventory']['item_info']['entries'])
+        self.assertEqual(ui['weapon']['item_info']['id'], 27044)
+        self.assertTrue(ui['detail']['item_info']['detailed'])
+        pixels = b''.join(png(screen)[2])
+        # 指针在空位右下角，左上区域不应出现物品栏的蓝色高亮。
+        corner = (45, 133, 20, 20)
+        self.assertEqual(region(pixels, corner), region(b''.join(png(empty)[2]), corner))
+        # AttachIcon 四角透明，两个窗口底图不同。其余像素包含四条完整的实色边。
+        for dx, dy, width, height in [(1, 0, 26, 1), (0, 1, 28, 26), (1, 27, 26, 1)]:
+            self.assertEqual(region(pixels, (246+dx, 163+dy, width, height)),
+                             region(pixels, (509+dx, 118+dy, width, height)))
+        for name in ('gap', 'empty', 'avatar', 'outside', 'back', 'closed'):
+            self.assertNotIn('item_info', ui[name], name)
+        for name, frame in [('avatar', 0), ('head', 2)]:
+            states = dict(zip(points[name]['control_names'], ui[name]['states']))
+            self.assertNotIn('personal:equipment:9', states)
+            self.assertEqual(states['personal:avatar:0']['position'], [233, 158])
+            self.assertEqual(states['personal:circle']['position'], [42, 237])
+            preview = states['personal:preview:0-0']
+            self.assertEqual(preview['position'], [102, 268])
+            self.assertEqual(preview['animation']['frame'], frame)
+        for name, position in [('head', [233, 158]), ('moved', [293, 190])]:
+            self.assertEqual(ui[name]['item_hover']['position'], position)
+            self.assertEqual(ui[name]['item_info']['id'], 39000)
+            self.assertIn('HP MAX +100', texts(ui[name]['item_info']))
+        self.assertNotIn('personal:avatar:0', points['back']['control_names'])
+
     def test_set_windows(self):
         """穿戴整套和三件首饰，分别悬停主件、从件、同编号背包副本与计件装备。"""
         worn = [(11, 10073), (13, 12072), (12, 14067), (14, 18059), (15, 16058),

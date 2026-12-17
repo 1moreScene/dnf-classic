@@ -29,6 +29,7 @@ impl Battle {
                 origin: m.position(),
                 entered,
             });
+            m.native.movement = None;
         }
     }
 }
@@ -89,7 +90,7 @@ pub(super) struct Instance {
     pub fragments: bool,
     pub damage: bool,
     pub trail_emitted: bool,
-    pub movement: Option<u8>,
+    pub movement: Option<(u8, [i32; 3])>,
 }
 /// 834100、834419。05 的参数保持网络域与对象号分离。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,22 +313,64 @@ impl Monster {
             }
             return Ok(());
         }
+        let point = self.native_destination(map, target, now, roll);
+        self.move_to(map, point, dt, now)
+    }
+
+    /// 501948…50195D 仅在超过 +2440 后重新选方向。攻击检查与走停抽取各有自己的时钟。
+    pub(super) fn native_destination(
+        &mut self,
+        map: &CNRDMap,
+        target: [i32; 3],
+        now: i32,
+        mut roll: impl FnMut() -> u32,
+    ) -> [i32; 3] {
+        if let Some((_, point)) = self.native.movement
+            && now.wrapping_sub(self.next_destination) <= 0
+        {
+            return point;
+        }
         // 8311B0、832CD0 在发现目标后进入 4，随后以各派生类的概率切换 4 和 5。
-        self.native.movement = Some(match self.native.movement {
-            Some(4) if roll() % 100 < 10 => 5,
-            Some(5) if roll() % 100 >= if vehicle::vehicle(id) { 2 } else { 1 } => 5,
+        let id = self.info.monster_index;
+        let mode = match self.native.movement {
+            Some((4, _)) if roll() % 100 < 10 => 5,
+            Some((5, _)) if roll() % 100 >= if vehicle::vehicle(id) { 2 } else { 1 } => 5,
             _ => 4,
-        });
+        };
+        let mut point = self.native_point(map, target, mode, &mut roll);
+        let origin = self.position();
+        // 501D15…501DD1 先按原始方向取 D2A768 的间隔，再按 D2A948 的两列阈值舍弃方向。
+        let stopped = point[..2] == origin[..2];
+        let (base, span, thresholds) = match (mode, stopped) {
+            (4, false) => (1000, 1000, [0, 30]),
+            (4, true) => (300, 3000, [0, 30]),
+            (_, false) => (400, 200, [0, 0]),
+            (_, true) => (1000, 1000, [0, 0]),
+        };
+        self.next_destination = now.wrapping_add(base + (roll() % span) as i32);
+        for (axis, threshold) in thresholds.into_iter().enumerate() {
+            if roll() % 100 < threshold {
+                point[axis] = origin[axis];
+            }
+        }
+        self.native.movement = Some((mode, point));
+        point
+    }
+
+    /// 选取本次方向对应的落点，保持原先靠近边界和攻击范围时的停轴规则。
+    fn native_point(
+        &self, map: &CNRDMap, target: [i32; 3], mode: u8, mut roll: impl FnMut() -> u32,
+    ) -> [i32; 3] {
         let [x, y, _] = self.position();
         let mut point = target;
-        if self.native.movement == Some(4) {
+        if mode == 4 {
             if roll() % 100 >= 80 {
-                return self.move_to(map, self.position(), dt, now);
+                return self.position();
             }
             // 501A10 在地图两侧优先往内移动。
             let edge = map.columns() as i32 * 16 - 80;
             if x < 80 || x > edge {
-                return self.move_to(map, [x.clamp(80, edge.max(80)), y, 0], dt, now);
+                return [x.clamp(80, edge.max(80)), y, 0];
             }
         }
         // 505E20 先用原表首行的 +28、+48、+58 乘 D2B018，再分别计算两轴。
@@ -340,7 +383,7 @@ impl Monster {
                 point[1] = y;
             }
         }
-        self.move_to(map, point, dt, now)
+        point
     }
 }
 impl Battle {

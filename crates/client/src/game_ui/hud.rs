@@ -303,6 +303,7 @@ impl CNRDBaseInterface {
                 format_numbers(&text, &[])?,
             )?;
         }
+        super::stamina::draw_stamina(scene, assets, data)?;
         if let Some(fatigue) = &data.fatigue
             && fatigue.maximum > 0
         {

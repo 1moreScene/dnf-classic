@@ -3,7 +3,8 @@ import struct
 import unittest
 
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP
+from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EDI,
+                               UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
 from test_dungeon import Archive, PVF
 from test_hit_reaction import OriginalHitReaction
 from town_area_resources import parse
@@ -32,6 +33,60 @@ class NativeMonsterReaction(unittest.TestCase):
             u.cpu.reg_write(register, value)
         u.cpu.emu_start(start, end, count=5000)
         self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), end)
+
+    def test_immediate_damage_reaction(self):
+        """执行 6BE920 的标志写入、6BE9D0 的实例覆盖、ATK 复制和怪物受击分支。"""
+        u = self.u
+        for offset, entry in ((0x374, 0x6be9d0), (0x1a4, 0x4fd250), (0x1a8, 0x43e3b0)):
+            self.assertEqual(u.read(0xd56f7c + offset), entry)
+        # 追加伤害、感电、灼伤、石化破碎、反伤，分别核对传参及调用目标。
+        for push, call, flag in ((0x46d469, 0x46d484, 0), (0x5270f2, 0x527104, 0),
+                                 (0x52773f, 0x527751, 0), (0x527dd4, 0x527de4, 1),
+                                 (0x46e52b, 0x46e53d, 1)):
+            self.assertEqual(u.cpu.mem_read(push, 2), bytes([0x6a, flag]))
+            self.assertEqual(u.cpu.mem_read(call, 5), struct.pack('<Bi', 0xe8, 0x6be920 - call - 5))
+        for flag in (1, 0):
+            u.write(u.stack + 8, u.arr)
+            u.write(u.stack + 0x14, flag)
+            self.execute(0x6be9af, 0x6be9c6)
+            self.assertEqual(u.read(u.arr), 18)
+            self.assertEqual(u.cpu.mem_read(0x10dd490 + 16, 1), bytes([flag]))
+            u.cpu.reg_write(UC_X86_REG_EBX, 0x10dd490)
+            u.cpu.reg_write(UC_X86_REG_EDI, 18)
+            u.write(u.obj + 0x5d8 + 0xec, 3)
+            self.execute(0x6be9fd, 0x6bea45)
+            u.cpu.reg_write(UC_X86_REG_EDI, u.obj + 0x5d8)
+            self.execute(0x4b00d3, 0x4b00ed)
+            self.assertEqual(u.read(u.obj + 0xec), 3 if flag else 0)
+            u.cpu.reg_write(UC_X86_REG_EAX, u.obj)
+            self.execute(0x4be45b, 0x4be4a3 if flag else 0x4be758)
+
+    def test_monster_position_search(self):
+        """核对怪物控制端的解困参数，并执行方向 5 落入失败返回的原分支。"""
+        u = self.u
+        self.assertEqual(u.read(0xdfce74 + 0x17c), 0x506f50)
+        self.assertEqual(u.read(0xdfce74 + 0xbc), 0x4a61a0)
+        self.assertEqual(u.cpu.mem_read(0x506fbb, 9), struct.pack('<BBBBBi', 0x6a, 3, 0x6a, 5, 0x68, 300))
+        self.assertEqual(u.cpu.mem_read(0x506fe4, 6), bytes.fromhex('ff97bc000000'))
+        u.cpu.reg_write(UC_X86_REG_EAX, 5)
+        self.execute(0x4a646a, 0x4a6386)
+
+    def test_stuck_layers(self):
+        """核对 STUCK 虚表入口、两个资源、文字的高度偏移和 PVF 时长。"""
+        u = self.u
+        pvf = Archive.open(PVF)
+        self.assertEqual(u.read(0xdfce74 + 0x328), 0x4fe900)
+        for push, name, duration in (
+            (0x4fe9a1, 'Character/Swordman/Effect/Animation/Guard/Spark.ani', 250),
+            (0x4fea4f, 'Common/HitEffect/Animation/Stuck.ani', 600),
+        ):
+            self.assertEqual(u.cpu.mem_read(push, 1), b'\x68')
+            string = (name + '\0').encode('utf-16le')
+            self.assertEqual(u.cpu.mem_read(u.read(push + 1), len(string)), string)
+            clip = parse(pvf.read(name.lower()))
+            self.assertEqual(sum(p['value']['value'] for f in clip['frames']
+                                 for p in f['parameters'] if p['tag'] == '[DELAY]'), duration)
+        self.assertEqual(u.cpu.mem_read(0x4feac9, 3), bytes.fromhex('83c11e'))
 
     def test_goblin_hit_frames(self):
         """核对两套受击动作的保留帧和受击框，防止把 10000 毫秒作为硬直时间。"""

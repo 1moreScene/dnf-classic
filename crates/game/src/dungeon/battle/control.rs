@@ -12,6 +12,7 @@ pub(super) struct Master {
     pub(super) target: Option<crate::action::Key>,
     pub(super) attacker: Option<u16>,
     pub(super) changed: bool,
+    pub(super) check_position: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -45,6 +46,8 @@ impl Monster {
             return;
         }
         self.control.actor = master;
+        self.control.check_position = true;
+        self.native.movement = None;
         self.publish_condition = self.condition.is_some();
         self.sync.reset();
         self.sync.resuming = self.last.is_some();

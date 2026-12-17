@@ -93,6 +93,26 @@
    "0x41e651",
    "4b597f63431ee092d183e190c199e4b1ec1f4077a5aae79e0ccf7d23759b9a62"
   ],
+  "tooltip_enchant": [
+   "0x9ca1e0",
+   "0x9ca26c",
+   "ffc8d4e7b7d7ae7ac5525270ef1461e399e82686405f238e74dc7b377bd7f46c"
+  ],
+  "tooltip_color": [
+   "0x9c3e70",
+   "0x9c3ee6",
+   "27904adb995edd8648b2689c310dfa23600141e814d1e9313a719da763db0c0e"
+  ],
+  "tooltip_strength": [
+   "0x9c46e1",
+   "0x9c471a",
+   "b81ea5f748c36a15aec34ec3dade3d129399075fb079c251aa9a8203cee0faa5"
+  ],
+  "tooltip_element": [
+   "0x9c6690",
+   "0x9c6726",
+   "eef3ea4ddd0fd9dc6f53f683819d0069c858de4951a4aaf7161f7da24c5bda0f"
+  ],
   "attack": [
    "0x46b550",
    "0x46b7b8",

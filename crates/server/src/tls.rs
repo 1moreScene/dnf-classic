@@ -15,6 +15,19 @@ pub type Channel = StreamOwned<ServerConnection, Socket>;
 pub type Relay = StreamOwned<ServerConnection, TcpStream>;
 pub const CHANNEL_IDLE: Duration = Duration::from_secs(120);
 
+/// 仅在两条命令之间接受 TLS 正常关闭。缺少关闭通知或读到半帧仍由读取器报错。
+pub fn next_kind(reader: &mut impl Read) -> io::Result<Option<[u8; 1]>> {
+    let mut kind = [0];
+    loop {
+        match reader.read(&mut kind) {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(kind)),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// 开发文件只能新建，拒绝覆盖、自动修复或替换已有信任材料。
 fn create(path: &std::path::Path, data: &[u8]) -> Result<()> {
     let mut options = fs::OpenOptions::new();

@@ -285,18 +285,9 @@ fn elemental_hit_meteor() -> Result<()> {
     Ok(())
 }
 
-/// 实际普攻动作的武器框与怪物相交，由控制端接收分派事件四和零，不直接写入装备事件。
-#[test]
-fn elemental_hit_contact() -> Result<()> {
+/// 以真实普攻第一段的攻击框对齐受击位置，供怪物和 APC 共用。
+pub(super) fn place_attack(assets: &Assets, active: &mut ActiveCharacter, [x, y]: [i32; 2]) -> Result<()> {
     use dnf_game::character::{action_entry::ActionMotion, movement::MovementDirection};
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
-    let mut assets = Assets::open(&root)?;
-    let (mut scene, mut active) = setup(&mut assets, 1)?;
-    let m = &scene.combat.battle.monsters[0];
-    let [x, y, _] = m.position();
-    scene.world.follow_world([x, y]);
-    let id = m.identity();
-    let before = m.hp;
     let r = &mut active.player.runtime;
     let resources = &mut r.resources;
     resources.facing = MovementDirection::Right;
@@ -321,6 +312,21 @@ fn elemental_hit_contact() -> Result<()> {
     }
     assert!(placed);
     r.attack_enabled = true;
+    Ok(())
+}
+
+/// 实际普攻动作的武器框与怪物相交，由控制端接收分派事件四和零，不直接写入装备事件。
+#[test]
+fn elemental_hit_contact() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 1)?;
+    let m = &scene.combat.battle.monsters[0];
+    let [x, y, _] = m.position();
+    scene.world.follow_world([x, y]);
+    let id = m.identity();
+    let before = m.hp;
+    place_attack(&assets, &mut active, [x, y])?;
     let battle = &mut scene.combat.battle;
     battle.update(&mut active.player, scene.world.collision_map(), 0, &[])?;
     let events = std::mem::take(&mut battle.equipment_hits);

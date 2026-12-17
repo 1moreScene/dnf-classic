@@ -92,17 +92,32 @@ class OriginalItemMove(DungeonMachine):
             blocked.append(call(0x48bec0)&255)
         return total, blocked
 
+    def pointer(self, x, y):
+        """两类窗口共用原鼠标读取入口，坐标存入可重复更新的数据区。"""
+        self.write_i(self.vector, x)
+        self.write_i(self.vector + 4, y)
+        for index, address in enumerate((0xBCF120, 0xBCF130)):
+            self.cpu.mem_write(address, b'\xa1' + struct.pack('<I', self.vector + index * 4) + b'\xc3')
+
     def hit(self, x, y, strict=True, equipment=False):
         """提供窗口坐标和指针，执行完整原命中函数。"""
         self.write_i(self.owner + 4, self.table)
         self.write_i(self.table + 0x14, 334)
         self.write_i(self.table + 0x18, 40)
-        self.write_i(self.vector, x)
-        self.write_i(self.vector + 4, y)
-        for index, address in enumerate((0xBCF120, 0xBCF130)):
-            self.cpu.mem_write(address, b'\xa1' + struct.pack('<I', self.vector + index * 4) + b'\xc3')
+        self.pointer(x, y)
         self.cpu.reg_write(UC_X86_REG_ECX, self.owner)
         return self.integer(0x974C30) if equipment else self.integer(0x974920, int(strict))
+
+    def personal_hit(self, page, origin, x, y):
+        """执行 A05B60 的两页部位判定，只提供窗口、选中页和鼠标坐标。"""
+        self.write_i(self.owner + 8, self.table)
+        self.write_i(self.table + 0x14, origin[0])
+        self.write_i(self.table + 0x18, origin[1])
+        self.write_i(self.owner + 0x104, self.obj)
+        self.write_i(self.obj + 0x70, page)
+        self.pointer(x, y)
+        self.cpu.reg_write(UC_X86_REG_ECX, self.owner)
+        return self.integer(0xA05B60)
 
     def decoration(self, attach, sealed, price, mark=True):
         """只拦截图像、混合状态提交，原所有分支保持完整。"""

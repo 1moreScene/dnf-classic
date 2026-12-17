@@ -82,7 +82,7 @@ impl Monster {
                 }),
             )?;
             self.position[axis] = motion.position;
-            footprint.position[axis] = motion.position as i32;
+            footprint.position[axis] = crate::physics::round_coordinate(motion.position);
             if result == AxisMotionState::Blocked {
                 *v = 0.;
             }

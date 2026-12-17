@@ -16,7 +16,7 @@ struct Group {
     source: String,
     title: String,
     members: Vec<(u8, String, Vec<Gear>)>,
-    effects: Vec<(usize, String, String, String, bool, String)>,
+    effects: Vec<(usize, String, String, String, bool, String, usize)>,
     targets: Vec<Gear>,
 }
 
@@ -95,7 +95,9 @@ impl Group {
             }
             ensure!(actual == expected, "expected {expected}, found {actual}");
         }
-        for (i, (n, label, brief, detail, blank, extra)) in self.effects.iter().enumerate() {
+        for (i, (n, label, brief, detail, blank, extra, negative)) in
+            self.effects.iter().enumerate()
+        {
             let active = if *n == 0 {
                 worn && visible == (1 << self.members.len()) - 1
             } else {
@@ -111,6 +113,7 @@ impl Group {
             let color = if active { 0xffedd568 } else { 0xff808080 };
             let mut body = String::new();
             let mut hints = 0;
+            let mut penalties = 0;
             while let Some(&(line, rgb)) = rows.peek() {
                 if self.effects.get(i + 1).is_some_and(|next| next.1 == line) {
                     break;
@@ -120,12 +123,21 @@ impl Group {
                     hints += 1;
                     continue;
                 }
-                ensure!(
-                    rgb == color,
-                    "tier {n}, {line}: {rgb:x}, expected {color:x}"
-                );
+                if rgb == 0xffac8faf {
+                    ensure!(line.contains('-'), "tier {n}: {line}");
+                    penalties += 1;
+                } else {
+                    ensure!(
+                        rgb == color,
+                        "tier {n}, {line}: {rgb:x}, expected {color:x}"
+                    );
+                }
                 body.push_str(&compact(line));
             }
+            ensure!(
+                penalties == *negative,
+                "tier {n}: {penalties} negative rows, expected {negative}"
+            );
             ensure!(body.is_empty() == *blank, "tier {n} body: {body:?}");
             ensure!(
                 body.contains(&compact(extra)),
@@ -185,6 +197,16 @@ fn verify_set_windows() -> Result<()> {
             let hit = target.hover(false);
             let item = hit.item.as_ref().unwrap();
             let report = populate(&mut a, &mut font, item, &hit, &viewer, false)?;
+            // 地灵绑腿单件 [stuck] 为正，显示负命中，整套的负 [stuck] 则使用激活色。
+            if matches!(target.0, 12912 | 12889) {
+                let penalty = number(a.strings.getStr(0x44b)?, -1.)?;
+                ensure!(
+                    report
+                        .page
+                        .lines()
+                        .any(|(s, c)| s == penalty && c == 0xffac8faf)
+                );
+            }
             g.check(
                 report.set.as_ref().context("missing set window")?,
                 0,
@@ -246,6 +268,18 @@ fn verify_set_windows() -> Result<()> {
                     let equipped = index.is_some_and(|i| mask & (1 << i) != 0);
                     verify(&viewer, mask, mask.count_ones() as usize, equipped, false)?;
                     masks += 1;
+                }
+                // 共享称号在穿戴新主件时也应列出实际激活的一套。
+                if g.source == "EQU 11316" {
+                    viewer.equipped = gear.iter().map(|g| g.worn()).collect();
+                    let title = gear
+                        .iter()
+                        .find(|e| e.0 == 26027)
+                        .context("missing title")?;
+                    let f = c.item_info(&a.pvf, title.0)?;
+                    let page = build(&a, &mut font, &c, &f, &title.hover(true), &viewer, false)?
+                        .context("missing shared title set")?;
+                    g.check(&page, all, size, true, false)?;
                 }
             }
         }

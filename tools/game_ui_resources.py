@@ -35,6 +35,14 @@ def dependencies(root: Path) -> tuple[set, list]:
     return images, scripts
 
 
+def avatar_ability_resources(root, refresh_manifest=False):
+    """9EAC78 / 9EAC8E 从商城包读取属性窗内衬和单件行底图。"""
+    return build(load_sources()['client'], root, {
+        'sprite/interface/cashshop/cs_setavataedit.img',
+        'sprite/interface/cashshop/cs_buywindow.img',
+    }, 'avatar-ability-resources.json', [], prefix='avatar_ability', refresh_manifest=refresh_manifest)
+
+
 def main() -> None:
     """使用技能重打包并保存来源摘要；不覆盖原客户端或完整 PVF。"""
     root = ROOT / 'dnf-client'
@@ -47,7 +55,8 @@ def main() -> None:
     }, 'game-ui-profile-resources.json', [], prefix='game_ui_profile')
     (ROOT / 'docs/resources/game-ui-assets.json').write_text(
         json.dumps(dict(main=report, profile=current), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    print(json.dumps(dict(images=len(images)+3, packages=len(report['packages'])+len(current['packages']))))
+    ability = avatar_ability_resources(root)
+    print(json.dumps(dict(images=len(images)+5, packages=sum(len(r['packages']) for r in (report, current, ability)))))
 
 
 if __name__ == '__main__':

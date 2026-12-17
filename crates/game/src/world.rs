@@ -7,6 +7,8 @@ use dnf_pvf::{
 use serde::{Deserialize, Serialize};
 
 mod passive;
+mod reachable;
+pub use reachable::WalkableArea;
 pub use passive::{PassType, PassiveObjectCollision};
 
 /// 原碰撞对象虚函数所提供的整数坐标、地面足迹和通行属性。
@@ -62,6 +64,22 @@ impl CNRDMap {
     /// 入场保留服务器原坐标作为搜索失败时的落点，右键移动则放弃本次请求。
     pub fn town_entry_position(&self, point: [i32; 2]) -> [i32; 2] {
         self.town_movable_position(point).unwrap_or(point)
+    }
+
+    /// 48F7EE 和 94535D 共用 +BC 的 200、-1、3，按角色足迹在地面检查图块和物件。
+    pub fn character_spawn_position(
+        &self,
+        actor: CollisionFootprint,
+        height: i32,
+    ) -> Option<[i32; 2]> {
+        let [x, y, _] = actor.position;
+        Self::find_position([x, y], 200, |x, y| {
+            self.can_place_character(
+                &CollisionFootprint { position: [x, y, 0], ..actor },
+                height,
+                &[],
+            )
+        })
     }
 
     /// 4A61A0 在方向为 -1 且步长为三时共用轮廓顺序，通行条件取决于实际对象。

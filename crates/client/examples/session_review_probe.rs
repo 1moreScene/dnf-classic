@@ -255,7 +255,12 @@ fn main() -> Result<()> {
         };
         let accepted = actor.receive(SET_HP, &packet.encode_body())?;
         let after = actor.player.runtime.hp;
-        actor.update(actor.player.runtime.resources.now_ms.wrapping_add(1001))?;
+        // 模拟战斗状态帧，验证接收 HP 后的延迟同步。
+        actor.player.runtime.update_status(
+            actor.player.runtime.resources.now_ms.wrapping_add(1001),
+            &mut actor.player.usage.mp,
+            &mut actor.player.skill_environment,
+        )?;
         hp.push(
             json!({"max":max,"before":before,"after":after,"accepted":accepted,
             "packet":packet,"sent":actor.drain_notifications()}),

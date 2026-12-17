@@ -20,36 +20,62 @@ pub(super) struct Parameters {
 /// 地图怪物与召唤物共用同一份 ETC 规则和同版本 PVF 的倒地动作范例。
 pub(in crate::dungeon) struct Rules {
     rule: HitRecoveryRule,
-    example: Option<(Vec<i32>, [i32; 5])>,
+    examples: Vec<DownExample>,
+}
+
+struct DownExample {
+    timing: Vec<i32>,
+    images: Vec<Option<i32>>,
+    frames: [i32; 5],
 }
 
 impl Rules {
-    /// 每份目录只解析一次。范例仅用于时序完全相同且未声明阶段的动作，不覆盖 MOB 自身的声明。
+    /// 每份目录只解析一次同版有明确阶段声明的倒地范例。
     pub(in crate::dungeon) fn load(pvf: &Archive) -> Result<Self> {
-        let source = "monster/goblin/sample.mob";
-        let example = if pvf.find(source).is_ok() {
+        let mut examples = Vec::new();
+        for source in [
+            "monster/goblin/sample.mob",
+            "monster/newmonsters/bantu/wolfpatriarch/turmanbash.mob",
+        ] {
+            if pvf.find(source).is_err() {
+                continue;
+            }
             let doc = Doc::parse(&pvf.read(source)?)?;
-            let path = doc
-                .resource(source, "[down motion]", 0)?
-                .context("missing sample down motion")?;
+            let path = doc.resource(source, "[down motion]", 0)?.context("missing sample down motion")?;
             let animation = Animation::parse(&pvf.read(&path)?)?;
             let clip = AnimationClip::from_animation(&animation)?;
-            Some((
-                clip.frames.iter().map(|f| f.delay_ms).collect(),
-                doc.field("[lie frame]")?.numbers()?,
-            ))
-        } else {
-            None
-        };
-        Ok(Self {
-            rule: HitRecoveryRule::load(pvf, false)?,
-            example,
-        })
+            examples.push(DownExample {
+                timing: clip.frames.iter().map(|f| f.delay_ms).collect(),
+                images: animation.frames.iter().map(|f| f.image_frame).collect(),
+                frames: doc.field("[lie frame]")?.numbers()?,
+            });
+        }
+        Ok(Self { rule: HitRecoveryRule::load(pvf, false)?, examples })
+    }
+
+    /// 同版素材对照仅用于缺省声明。起手时间不同时，还要求所有图像帧号和后续延迟一致。
+    fn inferred_frames(&self, pvf: &Archive, down: &Motion) -> Result<Option<[i32; 5]>> {
+        for example in &self.examples {
+            let frames = &down.clip.frames;
+            if frames.len() != example.timing.len()
+                || !frames.iter().skip(1).map(|f| f.delay_ms).eq(example.timing.iter().copied().skip(1))
+            {
+                continue;
+            }
+            if frames[0].delay_ms == example.timing[0]
+                || Animation::parse(&pvf.read(&down.body)?)?.frames.iter()
+                    .map(|f| f.image_frame).eq(example.images.iter().copied())
+            {
+                return Ok(Some(example.frames));
+            }
+        }
+        Ok(None)
     }
 
     /// 904556 读硬直恢复上下限。907018、514AD8 依次安装浮空、落地、恢复五个阶段帧。
     pub(super) fn parameters(
         &self,
+        pvf: &Archive,
         mob: &Doc,
         level: u8,
         recovery: i32,
@@ -57,15 +83,8 @@ impl Rules {
     ) -> Result<Parameters> {
         let frames = if let Some(row) = mob.last("[lie frame]") {
             row.numbers()?
-        } else if let (Some(m), Some((timing, frames))) = (down, &self.example)
-            && m.clip
-                .frames
-                .iter()
-                .map(|f| f.delay_ms)
-                .eq(timing.iter().copied())
-        {
-            // 这是同版资源对照，尚未证实 EXE 对缺省声明的全部处理。
-            *frames
+        } else if let Some(m) = down {
+            self.inferred_frames(pvf, m)?.unwrap_or_default()
         } else {
             // 55A11F…55A13F 初始化未声明的五个值。
             [0; 5]
@@ -182,7 +201,7 @@ impl Monster {
         if !attack.reacts_to_hit(self.human_armor()) || self.statuses.as_ref().is_some_and(|s| s.frozen()) {
             return Ok(());
         }
-        let armor = self.animation.current_frame().and_then(|f| f.damage_type) == Some(1);
+        let armor = self.super_armor();
         if armor && attack.ignore_super_armor == 0 {
             return Ok(());
         }
@@ -309,17 +328,13 @@ impl Monster {
         if let Some(s) = &mut self.summon {
             s.launch = None;
         }
-        self.switch(next, now)?;
+        self.switch_at(next, now, seek)?;
         self.awake = true;
         // 05 可能早于本房第一帧，暂停和击退均从接收时刻起算。
         self.last.get_or_insert(now);
         self.reaction.started = now;
         self.reaction.arguments = args;
         self.reaction.axes = Some(physics.axes);
-        if let Some(frame) = seek {
-            self.animation.seek_to_frame(frame, now)?;
-            self.animation.advance(now)?;
-        }
         self.pause_reaction(0, now)
     }
 
@@ -392,31 +407,34 @@ impl Monster {
         Ok(())
     }
 
-    /// 原 4CC670 的下降段由两端的动画共同消费，接收端用 04 同步的轴方向切帧，不产生新的状态请求。
-    pub(super) fn advance_reaction_frame(&mut self, now: i32) -> Result<()> {
+    /// 4CC670、4CCA05 由垂直速度决定何时离开上升帧。远端用 04 同步的速度，不请求新状态。
+    pub(super) fn advance_body(&mut self, now: i32) -> Result<Vec<usize>> {
         let Some(axes) = self.reaction.axes else {
-            return Ok(());
+            return self.animation.advance(now);
         };
-        let phase = self.reaction.phase;
-        if self.state != State::Damage
-            || phase == DamagePhase::Recovery
-            || self.reaction.paused_until.is_some()
-            || axes[2].velocity > 0.
-            || axes[2].position <= 0.
-        {
-            return Ok(());
+        if self.state != State::Damage || self.reaction.phase == DamagePhase::Recovery {
+            return self.animation.advance(now);
         }
         let frames = self.reaction.runtime.frames;
-        let (hold, end) = if phase == DamagePhase::Impact {
+        let (hold, end) = if self.reaction.phase == DamagePhase::Impact {
             (frames.airborne_hold, frames.airborne_end)
         } else {
             (frames.landing_start, frames.landing_end)
         };
-        if hold != end && self.animation.frame == usize::try_from(hold).ok() {
-            self.animation.seek_to_frame(hold + 1, now)?;
-            self.animation.advance(now)?;
+        if (hold == end && end == frames.recovery_start) || hold < 0 || end < hold
+            || end as usize >= self.animation.clip.frames.len()
+        {
+            return self.animation.advance(now);
         }
-        Ok(())
+        let descending = axes[2].velocity <= 0. && self.reaction.paused_until.is_none();
+        self.animation.phase_end = Some(if descending { end } else { hold } as usize);
+        let mut entered = self.animation.advance(now)?;
+        if descending && hold < end && self.animation.frame == Some(hold as usize) {
+            self.animation.seek_to_frame(hold + 1, now)?;
+            let next = self.animation.advance(now)?;
+            entered.extend(next.into_iter().filter(|&i| i > hold as usize));
+        }
+        Ok(entered)
     }
 
     /// 4CC623 的状态 3 看硬直时钟，4CC670 的状态 4 看落地与恢复帧。只有控制端请求新状态。

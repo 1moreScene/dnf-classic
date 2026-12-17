@@ -73,6 +73,19 @@ pub fn frame(
     style: FrameStyle<'_>,
     focused: bool,
 ) -> Result<WindowFrame> {
+    frame_with_decoration(scene, assets, font, window, style, focused, None)
+}
+
+/// A26C90 在标题文字下叠加按档位选择的标题条。
+pub(super) fn frame_with_decoration(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    window: &IRDWindow,
+    style: FrameStyle<'_>,
+    focused: bool,
+    decoration: Option<(&str, i32)>,
+) -> Result<WindowFrame> {
     let FrameStyle {
         name,
         cells,
@@ -95,7 +108,7 @@ pub fn frame(
         0,
     )?;
     for (suffix, base, effect) in [("title", 9, false), ("focus", 109, true)] {
-        if effect && !focused {
+        if effect && (!focused || decoration.is_some()) {
             continue;
         }
         let add = if effect {
@@ -148,6 +161,16 @@ pub fn frame(
         accessory,
         [x - 19, y - 23],
     )?;
+    if let Some((path, index)) = decoration {
+        layout::image(
+            scene,
+            assets,
+            &format!("{name}:decoration"),
+            path,
+            index,
+            [x - 19, y - 23],
+        )?;
+    }
     layout::styled_text(
         scene,
         assets,

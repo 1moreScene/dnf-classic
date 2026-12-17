@@ -214,7 +214,7 @@ fn drag_stops_on_scene_change() -> Result<()> {
             .cursor
             .as_ref()
             .unwrap()
-            .report(true, true, 0, false)
+            .report(true, true, 0, crate::cursor::CursorAction::Normal)
             .frame,
         62
     );

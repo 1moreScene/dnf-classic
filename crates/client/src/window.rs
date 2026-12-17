@@ -13,7 +13,7 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::PhysicalSize,
+    dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, ModifiersState},
@@ -59,6 +59,16 @@ pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
 
 /// 页面控制器在同一窗口事件循环消费业务通知，不复制平台输入和绘制实现。
 pub trait Controller {
+    /// 仅正式客户端提供本机窗口配置，预览和测试控制器不读写。
+    fn load_window_position(&self, _assets: &Assets) -> Result<Option<[i32; 2]>> {
+        Ok(None)
+    }
+
+    /// 保存最近一次普通窗口的物理坐标。
+    fn save_window_position(&self, _assets: &Assets, _position: [i32; 2]) -> Result<()> {
+        Ok(())
+    }
+
     /// 处理输入与异步响应；返回 true 请求关闭窗口。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool>;
     /// 读取网络线程最近一次取得的频道往返时间，离线窗口没有样本。
@@ -109,12 +119,61 @@ struct App {
     surface_size: Option<[u32; 2]>,
     surface_invalidated: bool,
     display_mode: u32,
+    window_position: Option<[i32; 2]>,
     #[cfg(windows)]
     window_drag: popup::Drag,
     presentation: damage::Presentation,
 }
 
+/// 允许窗口跨屏，只要顶部仍有可拖动的部分位于某块显示器上。
+fn reachable(
+    [x, y]: [i32; 2],
+    width: u32,
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> bool {
+    let (left, top) = (i64::from(origin.x), i64::from(origin.y));
+    let (x, y) = (i64::from(x), i64::from(y));
+    x < left + i64::from(size.width)
+        && x + i64::from(width) > left
+        && (top..top + i64::from(size.height)).contains(&y)
+}
+
 impl App {
+    /// 移动时只更新内存。最小化、最大化及全屏坐标不能覆盖普通窗口位置。
+    fn remember_position(&mut self) {
+        if !self.smoke
+            && self.display_mode == 0
+            && let Some(window) = &self.window
+            && window.is_minimized() != Some(true)
+            && !window.is_maximized()
+            && window.fullscreen().is_none()
+            && let Ok(p) = window.outer_position()
+        {
+            self.window_position = Some([p.x, p.y]);
+        }
+    }
+
+    /// 切换显示器后忽略不可达的位置，保留系统默认放置策略。
+    fn initial_position(&self, event_loop: &ActiveEventLoop) -> Option<PhysicalPosition<i32>> {
+        if self.smoke {
+            return None;
+        }
+        let point = self.window_position.or_else(|| {
+            self.controller
+                .as_ref()?
+                .load_window_position(&self.assets)
+                .unwrap_or_else(|err| {
+                    eprintln!("读取窗口位置失败 {err:#}");
+                    None
+                })
+        })?;
+        event_loop
+            .available_monitors()
+            .any(|m| reachable(point, self.canvas.width as u32, m.position(), m.size()))
+            .then(|| PhysicalPosition::from(point))
+    }
+
     /// 更新一帧像素并提交窗口；最小化时不创建零尺寸表面。
     fn redraw(&mut self) -> Result<()> {
         if self.close_requested {
@@ -139,6 +198,9 @@ impl App {
         }
         // 保持 640×480 游戏坐标和同一套指针换算，切换时只改变平台窗口。
         let mode = self.assets.options.game.0[18];
+        if mode != self.display_mode && self.display_mode == 0 {
+            self.remember_position();
+        }
         if mode != self.display_mode
             && let Some(window) = &self.window
         {
@@ -318,9 +380,14 @@ impl App {
         if self.window.is_some() {
             return Ok(());
         }
+        let position = self.initial_position(event_loop);
+        let mut attributes = Window::default_attributes();
+        if let Some(point) = position {
+            attributes = attributes.with_position(point);
+        }
         let window = Arc::new(
             event_loop.create_window(
-                Window::default_attributes()
+                attributes
                     .with_title(if self.controller.is_some() {
                         "地下城与勇士".to_owned()
                     } else {
@@ -342,6 +409,11 @@ impl App {
         );
         #[cfg(windows)]
         popup::install(&window)?;
+        // macOS 创建参数使用客户区原点，创建后按外框位置校正标题栏偏移。
+        #[cfg(target_os = "macos")]
+        if let Some(point) = position {
+            window.set_outer_position(point);
+        }
         let context =
             softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let surface = softbuffer::Surface::new(&context, window.clone())
@@ -394,6 +466,7 @@ impl ApplicationHandler for App {
         let result: Result<()> = (|| {
             match event {
                 WindowEvent::CloseRequested => event_loop.exit(),
+                WindowEvent::Moved(_) => self.remember_position(),
                 WindowEvent::ModifiersChanged(value) => self.modifiers = value.state(),
                 WindowEvent::Focused(value) => {
                     // 激活和失活都重新提交整个客户区，不能沿用焦点切换前的局部提交缓存。
@@ -672,8 +745,19 @@ impl ApplicationHandler for App {
         }
     }
 
+    /// 系统关闭和游戏内退出统一在事件循环结束前写回一次。
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.remember_position();
+        if let (Some(controller), Some(point)) = (&self.controller, self.window_position)
+            && let Err(err) = controller.save_window_position(&self.assets, point)
+        {
+            eprintln!("保存窗口位置失败 {err:#}");
+        }
+    }
+
     /// 释放暂停期间的平台表面和窗口，让恢复事件重新创建。
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.remember_position();
         self.scene.window_focus(false);
         #[cfg(windows)]
         self.window_drag.cancel(&mut self.scene);
@@ -787,6 +871,7 @@ fn run_window(
         surface_size: None,
         surface_invalidated: true,
         display_mode: 0,
+        window_position: None,
         #[cfg(windows)]
         window_drag: popup::Drag::default(),
         presentation: damage::Presentation::new(),

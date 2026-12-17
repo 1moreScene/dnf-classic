@@ -80,7 +80,8 @@ class ActiveStatus(unittest.TestCase):
                     duration, params = original.generate(i, level)
                     if name == 'element':
                         self.assertEqual(duration, 0)
-                        duration = 3000  # 只有测试入口显式提供该观察时间。
+                        # 只有测试入口显式提供该观察时间，仍经过角色请求换算。
+                        duration = original.request_duration(i, level, 3000)
                     entry = states[name]['target']['statuses']['['+name+']'][0]
                     self.assertEqual((entry['level'], entry['duration'], entry['parameters']),
                                      (level, duration, params))

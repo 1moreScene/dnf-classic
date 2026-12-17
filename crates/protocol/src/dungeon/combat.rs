@@ -38,6 +38,20 @@ pub struct GetItem {
     pub item_position: [u16; 2],
 }
 impl GetItem {
+    /// 9D0F64 的选择字节位于 UID 后，原普通拾取路径写零。
+    pub fn choice_body(&self, roll: bool) -> Vec<u8> {
+        let mut body = self.body();
+        body[2] = u8::from(roll);
+        body
+    }
+    /// 频道同时接受普通拾取与窗口 72h 的两个选项。
+    pub fn parse_choice(b: &[u8]) -> Result<(Self, bool)> {
+        let mut bytes: [u8; 16] = b.try_into()?;
+        let choice = std::mem::take(&mut bytes[2]);
+        ensure!(choice <= 1, "invalid loot choice");
+        Ok((Self::parse(&bytes)?, choice == 1))
+    }
+
     /// 角色和物品的坐标均为世界平面坐标低字。
     pub fn body(&self) -> Vec<u8> {
         let mut b = self.uid.to_le_bytes().to_vec();
@@ -181,6 +195,12 @@ pub struct GroundItem {
     pub value: u16,
     pub owner: u16,
 }
+impl GroundItem {
+    /// 地面金币与金币袋共用分账，通知 29、38 保留各自的图像编号。
+    pub fn is_gold(&self) -> bool {
+        matches!(self.index, 0 | 1199)
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonsterDied {
     pub uid: u16,
@@ -323,5 +343,53 @@ impl ClearReward {
             free,
             cost,
         })
+    }
+}
+
+pub const DROP_ITEM: u16 = 40;
+impl GroundItem {
+    /// 42DEC0 角色丢弃的通知，第四个短整型是丢弃者，不代表拾取归属。
+    pub fn dropped(&self, actor: u16, [x, y]: [i16; 2]) -> Vec<u8> {
+        let mut b = self.uid.to_le_bytes().to_vec();
+        b.extend(x.to_le_bytes());
+        b.extend(y.to_le_bytes());
+        b.extend(actor.to_le_bytes());
+        b.extend(self.index.to_le_bytes());
+        b.push(0);
+        b.extend(self.additional.to_le_bytes());
+        b.extend(self.durability.to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+        b.push(self.enhance);
+        b.extend(self.value.to_le_bytes());
+        b
+    }
+
+    /// 地面实例对当前房间开放，详细属性由频道留存到拾取。
+    pub fn read_drop(b: &[u8]) -> Result<(u16, [i32; 2], Self)> {
+        let mut r = Reader::new(b);
+        let uid = r.u16()?;
+        let xy = [r.u16()? as i16 as i32, r.u16()? as i16 as i32];
+        let actor = r.u16()?;
+        let index = r.u32()?;
+        let _ = r.u8()?;
+        let additional = r.u32()?;
+        let durability = r.u16()?;
+        let _ = r.u32()?;
+        let enhance = r.u8()?;
+        let value = r.u16()?;
+        r.finish()?;
+        Ok((
+            actor,
+            xy,
+            Self {
+                uid,
+                index,
+                additional,
+                durability,
+                enhance,
+                value,
+                owner: u16::MAX,
+            },
+        ))
     }
 }

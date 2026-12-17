@@ -491,7 +491,7 @@ impl DungeonScene {
         local: &mut ActiveCharacter,
         pvf: &dnf_pvf::Archive,
     ) -> Result<()> {
-        self.attack_fairies(local)?;
+        self.attack_fairies(local, pvf)?;
         let player = &mut local.player;
         let mut equipment_hits = Vec::new();
         let mut objects = std::mem::take(&mut player.objects.instances);
@@ -678,7 +678,7 @@ impl DungeonScene {
             let object=&mut self.others[index].active.player.objects.instances[i];
             let Some(fairy)=object.absorb_fairy(local.player.runtime.resources.now_ms)? else{return Ok(true)};
             let effect=fairy.effect(&object.definition.document.int_data)?;
-            self.grant_fairy(local,&packet,fairy.group,effect)?;
+            self.grant_fairy(local,pvf,&packet,fairy.group,effect)?;
             return Ok(true);
         }
         let (before, tail) = self.others.split_at_mut(index);

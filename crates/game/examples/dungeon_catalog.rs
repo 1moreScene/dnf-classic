@@ -169,7 +169,7 @@ fn main() -> Result<()> {
             }
             entries.insert(
                 dungeon_index,
-                json!({"world":id, "level":level, "layouts":layouts}),
+                json!({"world":id, "level":level, "layouts":layouts, "minimap_image":script.minimap_image}),
             );
         }
         worlds.insert(id, world.dungeons);

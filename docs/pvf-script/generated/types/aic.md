@@ -6,6 +6,8 @@
 
 下表区分模板读取与实际消费。角色入场、控制端和未覆盖的场景见 [AI 与 ACT 核对记录](../../ai-act.md)。
 
+[overhead gauge type] 由 8A016C 写入模板 +B44，读取一个整数。普通地下城中同队 APC 默认显示头顶 HP、MP 条，值为 1 时允许非同队 APC 显示。该版本 214 个 AIC 没有使用此标签，故不计入下表。见[召唤与换房](../../item-summons.md)。
+
 内容分类 `text_lexed`：214 个文件。示例：
 
 - aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic

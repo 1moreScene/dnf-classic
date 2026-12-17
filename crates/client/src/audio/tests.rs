@@ -1,5 +1,6 @@
 //! 原始音频、实际 UI 输入和混音时间线的离线回归。
 use super::*;
+use anyhow::Context;
 use crate::{
     assets::Assets,
     canvas::Canvas,
@@ -382,16 +383,18 @@ fn dungeon_selection_audio() -> Result<()> {
 fn combat_audio() -> Result<()> {
     let mut audio = AudioProcessor::open(root())?;
     audio.random = AudioRandom(1);
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root().join("combat-audio.json"))?)?;
     let owner = Group::Object(1, -1);
-    let tags: Vec<String> = serde_json::from_value(manifest["roots"].clone())?;
-    assert!(!tags.is_empty());
-    for tag in tags {
-        audio.play(&tag, owner, None)?;
-        let data = samples(&mut audio, RATE as usize)?;
-        assert!(data.iter().flatten().any(|v| v.abs() > 0.001), "{tag}");
-        audio.stop(owner);
+    for name in ["combat-audio.json", "equipment-weapon-audio.json"] {
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root().join(name))?)?;
+        let tags: Vec<String> = serde_json::from_value(manifest["roots"].clone())?;
+        assert!(!tags.is_empty());
+        for tag in tags {
+            audio.play(&tag, owner, None)?;
+            let data = samples(&mut audio, RATE as usize)?;
+            assert!(data.iter().flatten().any(|v| v.abs() > 0.001), "{tag}");
+            audio.stop(owner);
+        }
     }
     Ok(())
 }
@@ -707,6 +710,44 @@ fn silent_device() -> Result<()> {
         drop(output);
         assert!(device::SIGNAL.load(Ordering::Relaxed), "{tag}");
     }
+    Ok(())
+}
+
+/// 陨石消耗真实命中样本，犬类原脚本未定义的标签不产生声音，也不替换为太刀音效。
+#[test]
+fn attack_hit_audio() -> Result<()> {
+    use dnf_game::attack::AttackInfo;
+    use dnf_pvf::attack::AttackDocument;
+    let assets = Assets::open(root())?;
+    let mut audio = AudioProcessor::open(root())?;
+    let owner = Group::Object(1, -1);
+    for (path, expected, audible) in [
+        ("monster/dog/attackinfo/attack.atk", "R_KATANA_HIT", false),
+        (
+            "passiveobject/common/attackinfo/shootingstaritem.atk",
+            "SSTAR_DMG",
+            true,
+        ),
+        (
+            "passiveobject/common/attackinfo/shootingstaritemhit.atk",
+            "SSTAR_DMG",
+            true,
+        ),
+    ] {
+        let attack = AttackInfo::from_document(&AttackDocument::parse(&assets.pvf.read(path)?)?)?;
+        assert_eq!(attack.hit_wav, expected);
+        audio.play(&attack.hit_wav, owner, None)?;
+        let pcm = samples(&mut audio, RATE as usize)?;
+        assert_eq!(
+            pcm.iter().flatten().any(|s| s.abs() > 0.001),
+            audible,
+            "{path}"
+        );
+        audio.stop(owner);
+    }
+    // XML 已有声明但原包缺样本，以及未登记的调用错误，均不能被静默吞掉。
+    assert!(audio.play("HEXA_BREAK", owner, None).is_err());
+    assert!(audio.play("missing", owner, None).is_err());
     Ok(())
 }
 

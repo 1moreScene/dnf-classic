@@ -19,6 +19,8 @@ const HINT: u32 = 0xfffab65e;
 const RED: u32 = 0xff3232ff;
 const GRAY: u32 = 0xff808080;
 const GREEN: u32 = 0xff1eff78;
+// 9CA251 仅在装备实例查到附魔能力时传给 9C3E70，按小端 RGBA 绘制。
+const ENCHANT: u32 = 0xffa1ed68;
 
 /// 483960 的颜色表和 483AF0 的装扮、宠物分支。颜色按 COLORREF 提交。
 pub(crate) fn rarity(value: i32, special: bool) -> u32 {
@@ -44,6 +46,16 @@ pub(crate) fn name_color(fields: &ItemFields, slot: Option<u8>) -> u32 {
     )
 }
 
+/// 460B61..460BB3 从装备实例读取强化等级，D20128 为原始名称模板。
+pub(crate) fn instance_name(a: &Assets, f: &ItemFields, slot: Option<u8>, attribute: u8) -> Result<String> {
+    let name = text(a, f, "[name]")?;
+    let upgrade = attribute & 31;
+    if matches!(slot, Some(9..=18)) && upgrade > 0 {
+        return Ok(format!("+{upgrade} {name}"));
+    }
+    Ok(name)
+}
+
 /// 语言表中副名等可选条目允许不存在，未挂载整张表则报错。
 fn text(assets: &Assets, fields: &ItemFields, tag: &str) -> Result<String> {
     match fields.field(tag).and_then(|f| f.text.as_ref()) {
@@ -62,7 +74,7 @@ fn number(template: &str, value: f32) -> Result<String> {
 }
 
 /// 技能名沿职业 LST 回查技能脚本，避免使用物品说明中的描述猜技能。
-fn skill_name(assets: &Assets, job: u8, id: i32) -> Result<Option<String>> {
+pub(crate) fn skill_name(assets: &Assets, job: u8, id: i32) -> Result<Option<String>> {
     if let Some(raw) = skill_script(assets, u32::from(job), id)?
         && let Some(name) = SkillDocument::name(&raw)?
     {
@@ -136,13 +148,23 @@ fn weight_and_price(
 }
 
 /// 1160DA0 按穿戴部位索引查名称。
-fn part(slot: u8) -> i32 {
+pub(in crate::game_ui) fn part(slot: u8) -> i32 {
     match slot {
         0..=7 => 0x3da + i32::from(slot),
         8 => 0xdac,
         9..=18 => 0x3e2 + i32::from(slot - 9),
         _ => 0xc4e + i32::from(slot - 19),
     }
+}
+
+/// 9CB124 的职业武器名称表，男女神枪手共用同组武器。
+pub(in crate::game_ui) fn weapon_type(job: usize, sub: i32) -> i32 {
+    [0x3ec, 0x3f2, 0x3f8, 0x3fd, 0xdfc, 0x3f8][job] + sub
+}
+
+/// 9CB124 按 EQU 子类取防具材质名称。
+pub(in crate::game_ui) fn armor_type(sub: i32) -> i32 {
+    0x402 + sub
 }
 
 /// 9CB124 和 9BEF00 按实际职业和子类取武器、护甲、攻击速度及当前耐久。
@@ -160,8 +182,7 @@ fn equipment(
     if slot == 9
         && let Some(job) = job
     {
-        let base = [0x3ec, 0x3f2, 0x3f8, 0x3fd, 0xdfc, 0x3f8][job];
-        page.add(s.getStr(base + sub)?, WHITE, 0);
+        page.add(s.getStr(weapon_type(job, sub))?, WHITE, 0);
         page.add(s.getStr(part(slot))?, WHITE, 2);
         page.rows += 1;
         let mut rate = f.number("[attack speed]").unwrap_or_default();
@@ -203,7 +224,7 @@ fn equipment(
             }
         }
     } else if (11..=15).contains(&slot) {
-        page.add(s.getStr(0x402 + sub)?, WHITE, 0);
+        page.add(s.getStr(armor_type(sub))?, WHITE, 0);
         page.add(s.getStr(part(slot))?, WHITE, 2);
         page.rows += 1;
     } else if (20..=22).contains(&slot) {
@@ -381,11 +402,15 @@ fn avatar(
     catalog: &Catalog,
     item: &Item,
     viewer: &Viewer,
+    preview: bool,
 ) -> Result<()> {
     let Some(avatar) = catalog.get(item.id)?.avatar.as_ref() else {
         return Ok(());
     };
-    if let Some(choice) = avatar.select_ability.get(usize::from(item.durability)) {
+    if preview && !avatar.select_ability.is_empty() {
+        // 领取确认前尚无实例，序号零本身是有效选项。
+        page.line(a.strings.getStr(378)?, HINT);
+    } else if let Some(choice) = avatar.select_ability.get(usize::from(item.durability)) {
         page.line(a.strings.getStr(0x420)?, HINT);
         match choice {
             SelectAbility::Status {
@@ -401,7 +426,29 @@ fn avatar(
     } else if avatar.select_ability.is_empty() {
         page.line(a.strings.getStr(0x41f)?, HINT);
     }
-    let remaining = match item.additional {
+    // 预览显示领取时的期限，已入包物品仍使用频道下发的剩余秒数。
+    let remaining = if preview {
+        let days = avatar
+            .integers
+            .get("[usable period]")
+            .map(|&d| i64::from(d) * 86400);
+        let limit = avatar.integers.get("[expiration date]").filter(|&&t| t > 0);
+        let seconds = if let Some(&end) = limit {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs();
+            Some(days.unwrap_or(i64::MAX).min(i64::from(end) - now as i64))
+        } else {
+            days
+        };
+        if seconds.is_some_and(|s| s <= 0) {
+            return Ok(());
+        }
+        seconds.unwrap_or(0).try_into()?
+    } else {
+        item.additional
+    };
+    let remaining = match remaining {
         0 => a.strings.getStr(0x423)?.to_owned(),
         n if n >= 86400 => number(a.strings.getStr(0x421)?, (n / 86400) as f32)?,
         n => number(a.strings.getStr(0x422)?, (n / 3600) as f32)?,
@@ -487,12 +534,7 @@ pub(super) fn populate(
     } else {
         None
     };
-    let mut name = text(a, &f, "[name]")?;
-    // 460B61..460BB3 从装备实例读取强化等级，D20128 为原始名称模板。
-    let upgrade = item.attribute & 31;
-    if matches!(slot, Some(9..=18)) && upgrade > 0 {
-        name = format!("+{upgrade} {name}");
-    }
+    let name = instance_name(a, &f, slot, item.attribute)?;
     let mut page = InfoPage::default();
     let color = name_color(&f, slot);
     header(&mut page, font, &name, &text(a, &f, "[name2]")?, color)?;
@@ -535,13 +577,20 @@ pub(super) fn populate(
                 &mut page,
                 &enchant.children,
                 viewer,
-                GREEN,
+                ENCHANT,
                 attributes::Section::Extra,
             )?;
         }
     }
     if matches!(slot, Some(0..=8)) {
-        avatar(a, &mut page, &catalog, item, viewer)?;
+        avatar(
+            a,
+            &mut page,
+            &catalog,
+            item,
+            viewer,
+            hit.context == PACKAGE_ITEM,
+        )?;
     }
     if matches!(slot, Some(19..=22)) {
         creature::lines(a, font, &mut page, &f, viewer)?;

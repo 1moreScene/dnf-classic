@@ -2,6 +2,7 @@
 from pathlib import Path
 import struct
 import re
+from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP
 from reference_attack_info_exe import OriginalAttackInfo
 from reference_pvf import Archive
 
@@ -30,17 +31,34 @@ class OriginalActiveStatus(OriginalAttackInfo):
         # 普通场景，来源和目标均为 1 级。外部对象查询和临时内存释放不替换状态计算。
         self.write_i(0x108bdd8, 0x20b7000)
         self.protect(0x20b7018, 0)
+        for offset in range(0x4b8, 0x540, 8):
+            self.protect(self.attributes + offset - 0x90, 0)
+            self.protect(self.attributes + offset, 0)
         self.write_i(self.actor_table+0x1dc, self.code+0x3500)
         self.cpu.mem_write(self.code+0x3500, bytes.fromhex('b801000000 c3'))
         self.cpu.mem_write(0xbd4970, bytes.fromhex('c20400'))
         self.cpu.mem_write(0xbd4fc0, bytes.fromhex('c3'))
         self.cpu.mem_write(0xc5abe3, bytes.fromhex('c3'))
 
+    def request_duration(self, kind, level, duration):
+        """普通角色 +368(3) 提供零装备加值，原循环决定哪些槽在等级差换算前调整。"""
+        frame = 0x200e000
+        self.cpu.reg_write(UC_X86_REG_EBP, frame)
+        self.cpu.reg_write(UC_X86_REG_ESP, frame - 0x300)
+        self.cpu.reg_write(UC_X86_REG_ESI, self.actor)
+        self.write_i(frame + 8, kind)
+        self.write_i(frame + 0xc, level)
+        self.write_i(frame + 0x18, duration)
+        self.cpu.emu_start(0x4bfa50, 0x4bfac6, count=2000)
+        assert self.cpu.reg_read(UC_X86_REG_EIP) == 0x4bfac6
+        return self.read_i(frame + 0x18)
+
     def generate(self, kind, level):
         """按普通角色的对象标记调用时长和专有参数函数。"""
         vec = self.allocate(16)
         duration = self.call(0x938670, [kind, level, 0x111, 1, 1])
         self.call(0x9388c0, [kind, level, 0, vec, 0])
+        duration = self.request_duration(kind, level, duration)
         out = self.allocate(16)
         pair = self.allocate(8)
         self.write_i(pair, level)

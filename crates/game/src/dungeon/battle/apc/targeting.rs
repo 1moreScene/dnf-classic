@@ -156,10 +156,7 @@ impl Apc {
                 }
                 18 if match t {
                     Target::Actor(p) => p.runtime.resources.motions.damage_type() == 1,
-                    Target::Monster(m) => m
-                        .animation
-                        .current_frame()
-                        .is_some_and(|f| f.damage_type == Some(1)),
+                    Target::Monster(m) => m.super_armor(),
                 } =>
                 {
                     weight

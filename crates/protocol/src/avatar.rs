@@ -3,6 +3,7 @@ use crate::{Client, Reader};
 use anyhow::{Result, ensure};
 
 pub const MOVE_ITEMSPACE: u16 = 19;
+pub const SORT_ITEM: u16 = 20;
 pub const USE_AVATAR_EMBLEM: u16 = 214;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,16 @@ pub enum Command {
         destination: Cell,
         source: Cell,
     },
+    Sort {
+        space: u8,
+    },
+    Cargo {
+        from: u8,
+        source: Cell,
+        to: u8,
+        destination: Cell,
+        amount: u32,
+    },
     Inlay {
         avatar: Cell,
         jewels: Vec<(Cell, u8)>,
@@ -47,7 +58,7 @@ pub enum Command {
 impl Command {
     /// 副本开放的主背包操作不包含装扮、宠物空间和徽章镶嵌。
     pub fn main_inventory(&self) -> bool {
-        matches!(self, Self::Equip { .. } | Self::Swap { space: 0, .. })
+        matches!(self, Self::Equip { .. } | Self::Swap { space: 0, .. } | Self::Sort { space: 0 })
     }
 
     /// 488A20 穿脱均先写背包，488560 同栏移动先写落点再写来源。
@@ -60,7 +71,14 @@ impl Command {
                 destination,
                 source,
             } => Some([(space, destination), (space, source)]),
-            Self::Inlay { .. } => None,
+            Self::Cargo {
+                from,
+                source,
+                to,
+                destination,
+                ..
+            } => Some([(from, source), (to, destination)]),
+            Self::Inlay { .. } | Self::Sort { .. } => None,
         }
     }
     /// 末尾四字节是当前连接的背包校验值，独立于槽位与移动数量。
@@ -68,6 +86,11 @@ impl Command {
         let mut check = None;
         let mut r = Reader::new(body);
         let cmd = match opcode {
+            SORT_ITEM => {
+                let space = r.u8()?;
+                ensure!(matches!(space, 0 | 2), "unsupported sort space");
+                Self::Sort { space }
+            }
             MOVE_ITEMSPACE => {
                 let a = r.u8()?;
                 let first = Cell::read(&mut r)?;
@@ -76,6 +99,19 @@ impl Command {
                 let second = Cell::read(&mut r)?;
                 check = Some(r.u32()?);
                 match (a, b, count) {
+                    (0 | 7, 2, 1..) | (2, 0 | 7, 1..) | (2, 2, _) => {
+                        ensure!(
+                            first.id != 0 && (a != b || first.slot != second.slot),
+                            "invalid storage move"
+                        );
+                        Self::Cargo {
+                            from: a,
+                            source: first,
+                            to: b,
+                            destination: second,
+                            amount: count,
+                        }
+                    }
                     (0, 3, 1) => {
                         ensure!(
                             crate::inventory::equipment_bag_slot(first.slot)
@@ -151,15 +187,27 @@ impl Command {
         r.padding()?;
         Ok((cmd, check))
     }
+    /// 488820 的跨空间数量来自实例，仓库内部也允许显式合堆数量。
+    fn amount(&self) -> u32 {
+        match self {
+            Self::Cargo { amount, .. } => *amount,
+            Self::Equip { .. } | Self::Move { .. } => 1,
+            _ => 0,
+        }
+    }
     /// 生成命令正文，复用接收端的范围检查。
     pub fn packet(&self, check: u32) -> Result<(u16, Vec<u8>)> {
         let mut b = Vec::new();
         let opcode = match self {
-            Self::Equip { .. } | Self::Move { .. } | Self::Swap { .. } => {
+            Self::Sort { space } => {
+                b.push(*space);
+                SORT_ITEM
+            }
+            Self::Equip { .. } | Self::Move { .. } | Self::Swap { .. } | Self::Cargo { .. } => {
                 let [(a, first), (z, second)] = self.endpoints().unwrap();
                 b.push(a);
                 first.write(&mut b);
-                b.extend(u32::from(a != z).to_le_bytes());
+                b.extend(self.amount().to_le_bytes());
                 b.push(z);
                 second.write(&mut b);
                 b.extend(check.to_le_bytes());
@@ -185,11 +233,12 @@ impl Command {
     pub fn success(&self, remaining: &[(u16, u32)]) -> Vec<u8> {
         let mut b = vec![1];
         match self {
-            Self::Equip { .. } | Self::Move { .. } | Self::Swap { .. } => {
+            Self::Sort { space } => b.push(*space),
+            Self::Equip { .. } | Self::Move { .. } | Self::Swap { .. } | Self::Cargo { .. } => {
                 let [(a, first), (z, second)] = self.endpoints().unwrap();
                 b.push(a);
                 b.extend(first.slot.to_le_bytes());
-                b.extend(u32::from(a != z).to_le_bytes());
+                b.extend(self.amount().to_le_bytes());
                 b.push(z);
                 b.extend(second.slot.to_le_bytes());
             }
@@ -215,6 +264,7 @@ pub struct EmblemStack {
 /// 414F38 的应答包含每个实际消耗槽的最终数量。失败错误码保留给界面选择原词条。
 #[derive(Debug, Clone)]
 pub enum Reply {
+    Cargo(u16),
     Applied(Vec<EmblemStack>),
     Rejected(u8),
 }
@@ -228,6 +278,29 @@ impl Reply {
                 "trailing emblem failure bytes"
             );
             return Ok(Self::Rejected(*error));
+        }
+        if let Command::Cargo {
+            from: 2,
+            source,
+            to: 0,
+            amount,
+            ..
+        } = command
+        {
+            // 取出后可能补入背包已有堆。核对源、数量和目标空间，只允许实际落点变化。
+            let mut reader = Reader::new(body);
+            ensure!(
+                reader.u8()? == 1
+                    && reader.u8()? == 2
+                    && reader.u16()? == source.slot
+                    && reader.u32()? == *amount
+                    && reader.u8()? == 0,
+                "unexpected cargo response"
+            );
+            let slot = reader.u16()?;
+            reader.finish()?;
+            ensure!((3..232).contains(&slot), "invalid cargo destination");
+            return Ok(Self::Cargo(slot));
         }
         let Command::Inlay { jewels, .. } = command else {
             ensure!(body == command.success(&[]), "unexpected move response");
@@ -313,6 +386,45 @@ impl Client {
                             .iter()
                             .any(|d| Some(d.actor_id) == actor))
                 })?;
+            }
+            Command::Sort { space } => {
+                self.wait_matching(0, crate::inventory::ITEM_LIST, |f| {
+                    Ok(f.body.first() == Some(space))
+                })?;
+                self.wait(0, crate::item_attr::ITEM_LOCK_LIST)?;
+            }
+            Command::Cargo {
+                from,
+                source,
+                to,
+                destination,
+                ..
+            } => {
+                // 两端各发一次最终值。同空间变更合在一个列表中。
+                let actual = match &reply {
+                    Reply::Cargo(slot) => *slot,
+                    _ => destination.slot,
+                };
+                for (space, slot) in [(*from, source.slot), (*to, actual)] {
+                    self.wait_matching(0, crate::inventory::UPDATE_ITEM_LIST, |f| {
+                        if f.body.first() != Some(&space) {
+                            return Ok(false);
+                        }
+                        let list = crate::inventory::ItemList::parse(&f.body, false)?;
+                        let has = |index| list.items.iter().any(|i| i.slot == index);
+                        Ok(has(slot) && (from != to || has(destination.slot)))
+                    })?;
+                    if from == to {
+                        break;
+                    }
+                }
+                // 锁定装备跨空间移动还会收到 270。源槽仍带锁时，两条 14 并未完成本次操作。
+                if from != to && self.player_data.item_lock(*from, source.slot).is_some() {
+                    self.wait_matching(0, crate::item_attr::ITEM_LOCK_LIST, |frame| {
+                        let locks = crate::item_attr::ItemLockState::parse(&frame.body)?;
+                        Ok(!locks.iter().any(|lock| lock.space == *from && lock.slot == source.slot))
+                    })?;
+                }
             }
             Command::Swap {
                 space,

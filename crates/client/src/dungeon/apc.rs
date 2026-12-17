@@ -10,6 +10,48 @@ use dnf_game::{
 };
 use dnf_protocol::peer::HitPacket;
 
+impl ActorView {
+    /// 普通地下城的 +594 决定是否画双槽，4E6D63 同时为双槽让出姓名位置。
+    pub(super) fn draw_apc_status(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut crate::font::Font,
+        apc: &Apc,
+        [x, head]: [i32; 2],
+    ) -> Result<()> {
+        use crate::{appearance, game_ui::GaugeValue, layout};
+        const IMAGE: &str = "interface/apcgage.img";
+        let player = &apc.player;
+        let r = &player.runtime;
+        let prefix = format!("apc-{}", apc.identity()[1]);
+        let show = apc.team == 0 || apc.ai.scripts.character.profile.overhead_gauge_type == Some(1);
+        if show {
+            // 4DA140 以底图宽度居中。填充帧自身有一像素裁边，只裁剪右边界。
+            for (frame, top, current, maximum) in [
+                (0, head - 22, r.hp.value, "[hp max]"),
+                (2, head - 18, player.usage.mp.value, "[mp max]"),
+            ] {
+                let base = assets.sprite(IMAGE, frame)?;
+                let position = [x - base.width as i32 / 2, top];
+                let height = base.height as i32;
+                let value = GaugeValue { current, maximum: r.attributes.integer(maximum)? };
+                for index in [frame, frame + 1] {
+                    let id = layout::image(scene, assets, &format!("{prefix}-gauge-{index}"),
+                        IMAGE, index, position)?;
+                    if index != frame {
+                        scene.set_image_clip(id, Some([0, 0, 1 + value.extent(69), height]))?;
+                    }
+                }
+            }
+        }
+        appearance::draw_player_name(
+            scene, assets, font, &prefix, [x, head - if show { 9 } else { 0 }],
+            &self.character.name, appearance::PlayerLabel::Apc(r.level.into()), false,
+        )
+    }
+}
+
 /// 主体和已生成的独立攻击物件均由所属角色的控制端发起。接收包只匹配已有对象。
 fn contacts(
     mut score: Option<&mut dnf_game::dungeon::score::Score>,
@@ -176,6 +218,7 @@ impl DungeonScene {
             apcs,
             hits,
             score,
+            target_hit,
             effects,
             ..
         } = &mut self.combat.battle;
@@ -191,6 +234,7 @@ impl DungeonScene {
                     hits.extend(ba);
                 }
             }
+            let previous = a.player.runtime.hp.value;
             let packets = exchange(
                 Some(score),
                 a,
@@ -202,6 +246,10 @@ impl DungeonScene {
                 now,
                 effects,
             )?;
+            // 4F9511 只允许本机角色及其攻击物件选中目标，排除同次交换中的反击。
+            if packets.iter().any(|p| p.target == a.identity() && !p.stuck) {
+                *target_hit = Some((a.identity(), previous));
+            }
             if !self.others.is_empty() {
                 hits.extend(packets);
             }

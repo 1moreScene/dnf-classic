@@ -334,6 +334,68 @@ impl Session {
         Ok(())
     }
 
+    /// Handle_RECOVER_STAMINA 只允许当前城镇角色。先算自然恢复，再原子扣金币和补满体力。
+    pub(super) fn buy_stamina(
+        &mut self,
+        store: &mut Store,
+        body: &[u8],
+        frames: &mut Vec<Frame>,
+    ) -> Result<Vec<u8>> {
+        let denied = vec![0, 19];
+        let Some(id) = self.selected.as_ref().map(|row| row.id) else {
+            return Ok(denied);
+        };
+        if !body.is_empty()
+            || !store.leases.contains(&id)
+            || self.area.is_none()
+            || self.dungeon.is_some()
+            || self.selecting_dungeon.is_some()
+            || store.parties.run(self.actor_id).is_some()
+            || self
+                .loading_data
+                .as_ref()
+                .and_then(|d| d.inventory.currency(0))
+                .is_none()
+        {
+            return Ok(denied);
+        }
+        let time = now()?;
+        let tx = store.database.unchecked_transaction()?;
+        let mut status = update(&tx, id, Phase::Town, time)?;
+        let mut reply = vec![0, 18];
+        if status.stamina < 100 {
+            let (level, gold, stamp): (u8, u32, i64) = tx.query_row(
+                "SELECT level,gold,stamina_updated_at FROM characters JOIN character_progress USING(character_id) WHERE character_id=?1",
+                [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+            let cost = dnf_pvf::stamina::StaminaRecoveryCost::load(&store.archive)?
+                .cost(level, status.stamina)?;
+            reply = vec![0, 22];
+            if let Some(balance) = gold.checked_sub(cost)
+                && tx.execute(
+                    "UPDATE character_progress SET gold=?2,stamina=100,stamina_updated_at=?3
+                    WHERE character_id=?1 AND gold=?4 AND stamina=?5 AND stamina_updated_at=?6",
+                    params![id, balance, time.max(stamp), gold, status.stamina, stamp],
+                )? == 1
+            {
+                status = update(&tx, id, Phase::Town, time)?;
+                status.changed = true;
+                reply = vec![1];
+                reply.extend(balance.to_le_bytes());
+            }
+        }
+        tx.commit()?;
+        if let [1, a, b, c, d] = reply.as_slice() {
+            self.loading_data
+                .as_mut()
+                .context("missing player")?
+                .inventory
+                .set_gold(u32::from_le_bytes([*a, *b, *c, *d]))?;
+        }
+        self.next_status = status.next;
+        frames.extend(self.status_frames(store, status, false)?);
+        Ok(reply)
+    }
+
     /// 空闲轮询只比较下一个完整恢复周期、黑钻失效和游戏日边界，未到期不访问数据库。
     pub(super) fn tick_status(&mut self, shared: &Shared) -> Result<()> {
         if self.next_status == 0 || now()? < self.next_status {

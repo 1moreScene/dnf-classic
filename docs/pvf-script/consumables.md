@@ -4,6 +4,8 @@
 
 普通地下城现开放 168 个编号。恢复类 109 个，新增召唤 47 个、经验加成 12 个。见[使用特效、召唤和通关经验](item-summons.md)。以下分组保留首次清点的恢复标签口径。
 
+背包开启的礼包另见[开包、负重与发放](../resources/booster.md)和[逐编号清单](items/boosters.tsv)。
+
 ## 清点口径
 
 从本机 Citris-60 与项目的 `stackable/stackable.lst` 逐行读取 5,690 个注册项，按 `[stackable type]` 分成 [24 类](items/types.md)。两份 PVF 均为版本 50325，注册项一致。本页统计 `[waste]` 365 个和 `[unlimited waste]` 12 个，逐项正文与中文名称表一致。投掷、设置、配方、礼包、城镇专业药剂等各有独立类型。其余类型均未见下面四种恢复标签。另有 10 份未注册的消耗品正文，其中 test1、test2、test3、test7 带恢复标签。生成的标签表按正文计数，未注册脚本只保留在证据文件的 `unregistered` 中。

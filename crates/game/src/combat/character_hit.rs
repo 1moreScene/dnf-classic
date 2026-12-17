@@ -291,6 +291,11 @@ impl Pair<'_, '_> {
             self.target.runtime_mut().pause_for_hit(duration)?;
         }
         if stuck {
+            if feedback.kind != 2 {
+                self.effect = Some(super::hit_effect::HitEffect::stuck(
+                    contact, self.target.runtime().position()[1], direction,
+                ));
+            }
             let attack = self.attack().clone();
             return self.target.runtime_mut().on_status_hit(
                 &attack,

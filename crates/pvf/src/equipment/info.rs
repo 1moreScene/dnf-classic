@@ -3,6 +3,9 @@ use super::*;
 
 #[derive(Debug, Serialize)]
 pub struct Stackable {
+    pub weight: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub booster: Option<Box<BoosterInfo>>,
     pub path: String,
     /// 与 EQU 一样保留原词条引用，目录检索无需逐次重读 STK。
     #[serde(skip)]
@@ -60,6 +63,7 @@ impl Stackable {
         let mut usable_jobs = [false; JOBS.len()];
         let mut minimum_level = 0;
         let mut disabled = false;
+        let mut weight = 0;
         for field in &fields.0 {
             let mut r = field.reader();
             match field.tag.as_str() {
@@ -75,6 +79,7 @@ impl Stackable {
                 }
                 "[minimum level]" => minimum_level = r.integer()?,
                 "[disable]" => disabled = true,
+                "[weight]" => weight = r.integer()?,
                 "[icon]" => image = Some(icon(&mut r)?),
                 "[field image]" => field_image = Some(icon(&mut r)?),
                 "[move wav]" => move_wav = Some(r.string()?),
@@ -116,6 +121,8 @@ impl Stackable {
         };
         Ok(Self {
             path,
+            weight,
+            booster: BoosterInfo::read(fields)?.map(Box::new),
             name: fields.field("[name]").and_then(|field| field.text.clone()),
             icon: image,
             field_image,
@@ -153,6 +160,11 @@ pub struct ItemField {
     pub children: ItemFields,
 }
 impl ItemFields {
+    /// 488370 对应窗口 72h 的条件，装备和堆叠物品使用同一判定。
+    pub fn loot_choice(&self) -> bool {
+        matches!(self.number("[rarity]"), Some(4 | 5)) || self.number("[epic routing]") == Some(1)
+    }
+
     /// 按实际结束标签划分作用域，保留同名段顺序及未投影的全部参数。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         Self::read(Reader::new(raw)?)

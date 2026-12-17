@@ -61,6 +61,7 @@ pub fn add_rest(
 /// 4B52D9、4B58CC 的两种昵称显示方式。
 #[derive(Clone, Copy)]
 pub(crate) enum PlayerLabel {
+    Apc(i32),
     Level(i32),
     Rank(i32),
 }
@@ -79,7 +80,7 @@ pub(crate) fn draw_player_name(
     use crate::layout;
 
     let (level, rank) = match label {
-        PlayerLabel::Level(value) => (format!("Lv.{value}"), None),
+        PlayerLabel::Level(value) | PlayerLabel::Apc(value) => (format!("Lv.{value}"), None),
         PlayerLabel::Rank(grade) => (
             String::new(),
             Some(assets.sprite("interface/pvp_ranksmall.img", grade)?),
@@ -100,7 +101,10 @@ pub(crate) fn draw_player_name(
         bold: false,
         outline: true,
         line_limit: 1,
-        rgba: if in_party {
+        // 4B5385 普通 APC 默认文字颜色，角色队伍标志与 APC 的同队判断独立。
+        rgba: if matches!(label, PlayerLabel::Apc(_)) {
+            [179, 179, 179, 255]
+        } else if in_party {
             [255, 231, 0, 255]
         } else {
             [255; 4]
@@ -239,6 +243,26 @@ impl AppearanceMotion {
             .enumerate()
             .filter_map(|(i, path)| (i != self.body_layer).then_some(path))
     }
+    /// 装扮栏和个人信息按各自脚点绘制同一套 Rest 外观，各窗口独立持有播放实例。
+    pub(crate) fn add_rest_preview(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        character: &Character,
+        name: &str,
+        position: [i32; 2],
+    ) -> Result<()> {
+        let rest = Self::load(assets, character, "[rest motion]")?;
+        rest.add_named(
+            scene,
+            assets,
+            &format!("{name}:{}", character.slot),
+            position,
+            true,
+            false,
+        )?;
+        Ok(())
+    }
+
     /// 原 4B13E0→AD89C0 的窗口预览固定绘制 Waiting 第零帧，使用职业原偏移与公共裁剪。
     pub fn add_preview_rect(
         scene: &mut Scene,
@@ -253,16 +277,29 @@ impl AppearanceMotion {
         let offset = OFFSETS
             .get(usize::from(character.job))
             .context("preview job outside native offset table")?;
+        let motion = Self::load(assets, character, "[waiting motion]")?;
+        motion.draw_preview_rect(scene, assets, character.slot, name, rect, *offset)
+    }
+
+    /// 角色预览和 4CE250 使用各自的职业偏移，复用首帧绘制和矩形裁剪。
+    pub(crate) fn draw_preview_rect(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        slot: u16,
+        name: &str,
+        rect: [i32; 4],
+        offset: [i32; 2],
+    ) -> Result<()> {
         let position = [
             rect[0] + rect[2] / 2 + offset[0],
             rect[1] + rect[3] / 2 + offset[1],
         ];
-        let motion = Self::load(assets, character, "[waiting motion]")?;
         let first = scene.document().controls.len();
-        motion.add_named(
+        self.add_named(
             scene,
             assets,
-            &format!("{name}:{}", character.slot),
+            &format!("{name}:{slot}"),
             position,
             false,
             false,

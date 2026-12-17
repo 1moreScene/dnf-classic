@@ -6,6 +6,8 @@ mod combat;
 mod equipment;
 mod finale;
 mod gauge;
+mod monster_name;
+pub(crate) mod minimap;
 mod score;
 #[cfg(test)]
 mod meteor_test;
@@ -204,6 +206,7 @@ impl MapScene {
     ) -> Result<Self> {
         assets.mount("dungeon-resources.json")?;
         assets.mount("minimap-resources.json")?;
+        assets.mount("dungeon-minimap-resources.json")?;
         assets.mount("dungeon-maps-resources.json")?;
         assets.mount("dungeon-breakable-resources.json")?;
         assets.mount("dungeon-mechanism-resources.json")?;
@@ -472,6 +475,25 @@ impl DungeonScene {
         self.devices.primary.focus(focused);
     }
 
+    /// 战斗待机和小地图出口提示共用世界 +12C 的敌对目标判断。
+    fn room_clear(&self, active: &ActiveCharacter) -> bool {
+        // 51C2F9 检查敌对对象，51F2A0 在新敌人进入时恢复战斗站姿。门仍由频道确认。
+        !self
+            .combat
+            .battle
+            .monsters
+            .iter()
+            .any(|m| m.hostile && m.hp > 0)
+            && !self.combat.battle.apcs.iter().any(|a|a.hostile()&&!a.acknowledged&&!a.player.runtime.hp.dead)
+            && !self.world.objects.iter().any(|o| o.must_be_destroyed)
+            // 51C3A3…51C3C3 检查仍在场的被动对象。末动作使用独立的空声明。
+            && !std::iter::once(&active.player.objects)
+                .chain(self.others.iter().map(|member| &member.active.player.objects))
+                .chain(self.world.traps.iter().map(|traps| &traps.world))
+                .flat_map(|world| &world.instances)
+                .any(|o| !o.dead && o.definition.document.must_be_destroyed())
+    }
+
     /// 每帧从真实角色读取物理、状态、ANI、技能和资源，公共角色更新中已经包含 HP/MP 更新。
     pub fn update(
         &mut self,
@@ -513,12 +535,15 @@ impl DungeonScene {
             },
             random,
         );
+        let pickup = self.combat.before_input(&mut actor.runtime, self.world.collision_map(), now)?;
+        let input = input && !self.choosing_loot();
         let held =
             actor
                 .skill_environment
                 .bindings
                 .sample(&mut self.devices, &mut actor.runtime, input);
         actor.update(now, &held, Some(self.world.collision_map()))?;
+        actor.runtime.pickup_target = None;
         self.materials.reserve_skill(&mut actor.skill_environment.inventory)?;
         ui.skill_notices(assets, actor)?;
         for output in &actor.skill_environment.outputs {
@@ -534,6 +559,12 @@ impl DungeonScene {
             .apply_notifications(remote.then_some(&mut self.outgoing))?
         {
             self.skill_mp = Some(value);
+        }
+        // 公共指令先入队，只有 apply_notifications 成功安装拾取主体后才发 46。
+        if let Some(uid) = pickup
+            && active.player.runtime.action.state == dnf_game::character::state::CharacterState::PickUp
+        {
+            self.combat.begin_pickup(uid, active.player.runtime.position(), &mut self.commands)?;
         }
         self.collect_objects(active)?;
         self.collect_motion(active, now)?;
@@ -630,25 +661,17 @@ impl DungeonScene {
             }
         }
         self.monster_status_hits(active, &assets.pvf)?;
+        self.materials.notify_missing(ui, assets)?;
         self.impacts.advance(assets, now)?;
+        self.pickup_notices(assets, active.actor_id, ui)?;
+        for tag in self.combat.loot.sounds.drain(..) {
+            audio.play(tag);
+        }
         if std::mem::take(&mut self.combat.finale.sound) {
             audio.play("R_STAGE_FINALE");
         }
-        // 51C2F9 检查敌对对象，51F2A0 在新敌人进入时恢复战斗站姿。门仍由频道确认。
-        let clear = !self
-            .combat
-            .battle
-            .monsters
-            .iter()
-            .any(|m| m.hostile && m.hp > 0)
-            && !self.combat.battle.apcs.iter().any(|a|a.hostile()&&!a.acknowledged&&!a.player.runtime.hp.dead)
-            && !self.world.objects.iter().any(|o| o.must_be_destroyed)
-            // 51C3A3…51C3C3 检查仍在场的被动对象。末动作使用独立的空声明。
-            && !std::iter::once(&active.player.objects)
-                .chain(self.others.iter().map(|member| &member.active.player.objects))
-                .chain(self.world.traps.iter().map(|traps| &traps.world))
-                .flat_map(|world| &world.instances)
-                .any(|o| !o.dead && o.definition.document.must_be_destroyed());
+        let clear = self.room_clear(active);
+        self.combat.room_clear = Some(clear);
         for actor in std::iter::once(&mut active.player)
             .chain(self.others.iter_mut().map(|m| &mut m.active.player))
         {
@@ -732,7 +755,8 @@ impl DungeonScene {
         ys.push(y);
         ys.extend(self.summons.0.iter().map(|s| s.position[1]));
         ys.extend(self.npcs.iter().map(|n| n.position[1]));
-        self.combat.add_depths(&mut ys);
+        let ground = self.combat.add_depths(&mut ys);
+        let ground_start = ys.len() - ground.len();
         let groups = self
             .others
             .iter()
@@ -750,7 +774,16 @@ impl DungeonScene {
             )));
         let mut scene =
             self.world
-                .scene_with_particles(assets, &ys, groups, |scene, assets, index| {
+                .scene_with_layers(assets, &ys, |index| {
+                    if index >= ground_start {
+                        ground[index - ground_start].layer()
+                    } else {
+                        Layer::Normal
+                    }
+                }, groups, |scene, assets, index| {
+                    if index >= ground_start {
+                        return ground[index - ground_start].draw(scene, assets, &self.world, self.combat.loot.selected);
+                    }
                     if index > self.others.len() {
                         let index = index - self.others.len() - 1;
                         if index < self.summons.0.len() {
@@ -795,10 +828,15 @@ impl DungeonScene {
                         crate::appearance::PlayerLabel::Level(runtime.level.into()),
                         self.local_seat.is_some(),
                     )?;
-                    view.balloon.draw(scene, assets, font, owner.actor_id, head)
+                    view.balloon.draw(scene, assets, font, owner.actor_id, head)?;
+                    let seat = self.others.get(index).map(|m| m.seat)
+                        .or(self.local_seat).unwrap_or_default();
+                    self.draw_pickups(scene, assets, owner, seat)
                 })?;
+        self.draw_dice(&mut scene,assets,active)?;
         self.combat.impacts.draw(&mut scene, &self.world);
         self.impacts.draw(&mut scene, assets, &self.world)?;
+        self.draw_drop_names(&mut scene, assets, font)?;
         // 地图和角色共用屏幕偏移，HUD 与地图通行、角色坐标保持原值。
         let [dx, dy] = self.shake.offset;
         for batch in &mut scene.hit_draws {
@@ -808,8 +846,10 @@ impl DungeonScene {
             state.position[0] = state.position[0].wrapping_add(dx);
             state.position[1] = state.position[1].wrapping_add(dy);
         }
-        self.status_hud
-            .draw(&mut scene, assets, &self.world, &actor.runtime)?;
+        let changes = active.effects.changes.iter()
+            .filter(|(_, end)| actor.runtime.resources.now_ms.wrapping_sub(*end) < 0)
+            .map(|(change, _)| change);
+        self.status_hud.draw(&mut scene, assets, &self.world, &actor.runtime, changes)?;
         scene.audio.listener = x;
         Ok(scene)
     }

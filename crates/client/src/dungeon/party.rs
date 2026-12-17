@@ -40,6 +40,7 @@ impl Member {
 /// 本机与队友共用原首房的种子、角色足迹、三轴位置和动作时钟。
 pub(super) fn spawn(room: &Room, active: &mut ActiveCharacter, now: i32) -> Result<[i32; 2]> {
     let point = room.spawn(active.actor_id, active.player.runtime.footprint)?;
+    active.enter_equipment(room.start.map_random_seed, now)?;
     place(room, active, now, point)?;
     Ok(point)
 }
@@ -51,33 +52,22 @@ pub(super) fn place(
     now: i32,
     point: [i32; 2],
 ) -> Result<()> {
-    active.enter_equipment(room.start.map_random_seed, now)?;
-    let actor = &mut active.player;
-    actor.runtime.resources.statuses.room_seed = room.start.map_random_seed;
-    actor.objects = Default::default();
-    actor.refresh_object_source()?;
-    actor.objects.install_scene(
-        actor
-            .runtime
-            .network_identity
-            .context("missing object owner")?,
-        !actor.runtime.controlling,
-        std::sync::Arc::from([]),
-    );
-    for (axis, coordinate) in actor
-        .runtime
-        .physics
-        .axes
-        .iter_mut()
-        .zip([point[0], point[1], 0])
-    {
-        axis.position = coordinate as f32;
-    }
-    actor.runtime.resources.motions.advance(now)?;
-    Ok(())
+    active.player.place_in_room(room, now, point)
 }
 
 impl DungeonScene {
+    /// 51F313 → +10 → 4E5CFB → 4BDB60。首房接管时以各自的 +80 时钟为基准，不改当前 HP/MP。
+    pub(crate) fn start_actor_clocks(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
+        for actor in std::iter::once(local).chain(self.others.iter_mut().map(|m| &mut m.active)) {
+            let runtime = &mut actor.player.runtime;
+            let elapsed = runtime.regeneration_clock.advance(now)?;
+            runtime.regeneration.reset(elapsed);
+            // 首帧的物理积分也不能使用停留在城镇及插图期间的时间差。
+            runtime.resources.now_ms = now;
+        }
+        Ok(())
+    }
+
     /// 仅接受已入场队友本人的穿戴详情，保留其动作、位置、生命和对等身份。
     pub(crate) fn member_equipment(
         &mut self,
@@ -307,6 +297,7 @@ impl DungeonScene {
         if self.previous.is_some() || self.others.is_empty() {
             return Ok(());
         }
+        self.publish_timed_equipment(active, active.player.runtime.resources.now_ms)?;
         let player = &active.player;
         let identity = player
             .runtime
@@ -602,6 +593,13 @@ impl DungeonScene {
                 return Ok(accepted);
             }
             return self.receive_hit(sender, &message.body, local, pvf);
+        }
+        if (message.kind, message.opcode) == (2, TIMED_EQUIPMENT) {
+            return self.receive_timed_equipment(
+                sender,
+                TimedEquipmentPacket::decode_body(&message.body)?,
+                local,
+            );
         }
         if (message.kind, message.opcode) == (2, EQUIPMENT_EFFECT) {
             return self.receive_equipment(
@@ -1087,8 +1085,10 @@ impl DungeonScene {
                 let p = StatusObjectPacket::decode_body(&message.body)?;
                 use dnf_game::character::active_status::StatusAttack;
                 ensure!(
-                    p.identity[0] == passive_network(member.seat) && p.parameter >= 0,
-                    "invalid status object identity"
+                    p.identity[0] == passive_network(member.seat)
+                        && p.parameter >= 0
+                        && p.keep_damage_reaction == StatusAttack::keep_damage_reaction(p.index),
+                    "invalid status object parameters"
                 );
                 match p.index {
                     id if id == StatusAttack::ABSOLUTE || StatusAttack::THORN.contains(&id) => {

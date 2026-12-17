@@ -42,12 +42,12 @@ class OriginalGameCursor(OriginalGameWindows):
         self.call(0xA6BAA0,self.object)
         return bool(self.cpu.mem_read(self.object+0x40,1)[0])
 
-    def draw(self,left_state,position=(123,234),alpha=255):
+    def draw(self,left_state,position=(123,234),alpha=255,cursor_type=0):
         """执行完整基础绘图入口，记录真实帧、原点、缩放和颜色。"""
         self.frames.clear();self.draws.clear();self.mode=1
         self.write(0x12907cc,left_state)
         self.write(self.object+0x50,alpha)
-        self.call(0xA6BB70,self.object,*position,0)
+        self.call(0xA6BB70,self.object,*position,cursor_type)
         return self.frames[0][0],self.draws[0]
 
     def town_pick(self, point, actors, local):

@@ -170,3 +170,62 @@ fn ai_map_views() -> Result<()> {
     );
     Ok(())
 }
+
+/// 实际本机普攻选中敌方 APC，校验角色域身份、血量、头像与死亡闪烁。
+#[test]
+#[ignore]
+fn consumable_summons_enemy_gauge() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    scene.entry.release_loading()?;
+    let paths = dnf_pvf::appearance::numbered_paths(&assets.pvf.read("aicharacter/aicharacter.lst")?)?;
+    let index = maps.maps.values().flat_map(|e| &e.map.dungeon.ai_characters)
+        .find(|a| a.team == "[monster]" && paths.contains_key(&(a.index as u32)))
+        .context("no hostile APC")?.index;
+    scene.fixture_apc(&mut assets, &maps, index, 0)?;
+    let [x, y, _] = active.player.runtime.position();
+    let a = &mut scene.combat.battle.apcs[0];
+    assert!(a.hostile() && a.player.runtime.controlling);
+    let id = a.identity();
+    let r = &mut a.player.runtime;
+    r.physics.axes[0].position = (x + 60) as f32;
+    r.physics.axes[1].position = y as f32;
+    r.damage.clock = || 0;
+    r.resources.motions.advance(0)?;
+    let before = r.hp.value;
+    assert!(r.hit_enabled && r.damage_box_enabled);
+    assert!(!r.resources.motions.current_frame().unwrap().damage_boxes.is_empty());
+    meteor_test::place_attack(&assets, &mut active, [x + 60, y])?;
+    // 本例验证成功命中，固定消除随机 STUCK，保留真实 ANI 相交、13 和扣血。
+    active.player.runtime.resources.motions.attack.stuck = -100.;
+    scene.attack_apcs(&mut active, 0)?;
+    assert_eq!(scene.combat.battle.target_hit, Some((id, before)));
+    scene.combat.update_gauge(&assets, 0)?;
+    let hp = scene.combat.battle.apcs[0].player.runtime.hp.value;
+    assert!(hp < before);
+    let gauge = scene.combat.gauge.as_ref().unwrap().inspect();
+    assert_eq!(gauge["hp"], hp);
+    assert!(gauge["label"].as_str().unwrap().contains(&scene.combat.apc_views[0].character.name));
+    let mut font = crate::font::Font::new(assets.font()?)?;
+    let mut draw = scene.scene(&mut assets, &mut font, &active)?;
+    scene.draw_monster_hp(&mut draw, &mut assets, &mut font)?;
+    draw.find("monster_hp_name")?;
+    draw.find("monster_hp_back")?;
+    let slot = scene.combat.apc_views[0].character.slot;
+    draw.find(&format!("monster_hp_face:{slot}-0"))?;
+    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    draw.render(&mut assets, &mut font, &mut canvas)?;
+    // 头像中部应出现实际装扮像素，不能只有底图和边缘。
+    let center = (47..59).flat_map(|y| (12..24).map(move |x| y * 640 + x))
+        .map(|i| canvas.pixels[i]).collect::<BTreeSet<_>>();
+    assert!(center.len() > 1, "empty APC portrait");
+    if let Some(path) = std::env::var_os("DNF_APC_OUTPUT") {
+        canvas.save(&std::path::Path::new(&path).join("enemy.png"))?;
+    }
+    scene.combat.battle.apcs[0].player.runtime.assign_hp(0, true);
+    scene.combat.update_gauge(&assets, 100)?;
+    assert_eq!(scene.combat.gauge.as_ref().unwrap().inspect()["dead"], true);
+    Ok(())
+}

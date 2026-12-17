@@ -4,7 +4,7 @@ import re
 import struct
 import unittest
 
-from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP,
+from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ECX,
                                UC_X86_REG_EDI, UC_X86_REG_EIP,
                                UC_X86_REG_ESI, UC_X86_REG_ESP, UC_X86_REG_FPCW)
 from test_monster_control import DATA, OriginalMaster
@@ -223,6 +223,37 @@ def samples():
 
 class MonsterHealth(unittest.TestCase):
     """共享样本反复通过同版本原指令，Rust 则直接从 PVF 生成结果。"""
+
+    def test_boss_name(self):
+        """保留怪物虚表、身高、类型分支及绘制实参，仅替代字符串格式化和图形后端。"""
+        s = OriginalHealth()
+        cpu = s.cpu
+        s.write(s.obj, 0xdfc77c)
+        s.field(s.obj + 0x2134, 0)
+        s.write(s.obj + 0x15c, 64)
+        s.write(s.obj + 0x2268, 3)
+        cpu.reg_write(UC_X86_REG_EBX, s.obj)
+        s.execute(0x51142a, 0x511481)
+        self.assertEqual(cpu.mem_read(s.obj + 0x2410, 8), bytes.fromhex('00 01 b400 0100 01 00'))
+        entry = s.read(s.read(s.obj) + 0x574)
+        self.assertEqual(entry, 0x503ef0)
+        cpu.reg_write(UC_X86_REG_ECX, s.obj)
+        s.execute(entry, 0x503fcb, 320, 320)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_ECX), s.obj + 0x1dc)
+        # 跳过取名与 %s 格式化，以非空字符串进入原版样式和文字调用。
+        self.assertEqual(cpu.mem_read(0xd0b7b8, 6), '%s\0'.encode('utf-16le'))
+        buf = cpu.reg_read(UC_X86_REG_EBP) - 0xe4
+        s.write(buf, 1)
+        s.write(0x116a524, s.tmp)
+        s.write(s.tmp, s.tmp + 0x100)
+        cpu.emu_start(0x503fea, 0x5040dc, count=32)
+        sp = cpu.reg_read(UC_X86_REG_ESP)
+        self.assertEqual(s.read(sp), s.obj + 0x2410)
+        cpu.reg_write(UC_X86_REG_ESP, sp + 4)
+        cpu.emu_start(0x5040df, 0x5040f7, count=32)
+        sp = cpu.reg_read(UC_X86_REG_ESP)
+        self.assertEqual(struct.unpack('<ii4sI', cpu.mem_read(sp, 16)),
+                         (245, 226, bytes.fromhex('ff00f0ff'), buf))
 
     def test_original(self):
         """核实基础表、修正顺序、组队写入和血条几何参数。"""

@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 mod account;
 mod admission;
 mod avatar;
+mod cargo;
 mod channel;
 mod console;
 mod dev_seed;
@@ -13,6 +14,8 @@ mod experience;
 mod enchant;
 #[cfg(feature = "gm-api")]
 mod gm;
+mod item_attr;
+mod booster;
 mod item_grant;
 mod options;
 mod party;
@@ -36,6 +39,9 @@ use std::{
 /// CHANNELINFO 与本机 USERINFO0 共用当前频道的大区索引。
 const SERVER_GROUP: u8 = 0;
 
+/// Citris60 CharacterRecord.Town 与 characters.town_id 的初始值。
+const INITIAL_TOWN: u8 = 1;
+
 struct Store {
     channels: channel::Channels,
     dev_seed: Option<dev_seed::DevSeed>,
@@ -43,13 +49,13 @@ struct Store {
     character_documents: std::collections::BTreeMap<u8, dnf_pvf::character::Document>,
     archive: dnf_pvf::Archive,
     equipment: dnf_pvf::equipment::Catalog,
+    equipment_rules: dnf_game::character::equipment::EquipmentRules,
     equipment_types: Arc<std::collections::BTreeMap<u32, bool>>,
     stackables: BTreeSet<u32>,
     maps: Option<dnf_game::dungeon::MapCatalog>,
     database: Connection,
     leases: BTreeSet<i64>,
     names: dnf_pvf::names::NameRules,
-    login_area: wire::town::AreaState,
     town: town_presence::TownPresence,
     parties: party::PartyRegistry,
     actor_ids: BTreeSet<u16>,
@@ -63,6 +69,7 @@ struct Stored {
 struct Session {
     channel: u8,
     next_expiry: i64,
+    next_lock_sync: i64,
     next_status: i64,
     actor_id: u16,
     account: Option<i64>,
@@ -70,6 +77,7 @@ struct Session {
     selected: Option<Stored>,
     sequence: u16,
     handshake: bool,
+    pending_entry: Option<wire::town::AreaState>,
     area: Option<wire::town::AreaState>,
     town_identity: Option<Frame>,
     outbox: Option<town_presence::Outbox>,
@@ -89,6 +97,19 @@ struct Shared {
 }
 
 impl Store {
+    /// 每次选角读该角色最后保存的城镇。街道和坐标只在本次城镇会话内延续。
+    fn character_town(&self, id: i64) -> Result<u8> {
+        Ok(self
+            .database
+            .query_row(
+                "SELECT town FROM character_area WHERE character_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(INITIAL_TOWN))
+    }
+
     /// 位置更新延续会话当前区域，避免过门后的第一步把持久化区域改回初始房间。
     fn save_area(&self, id: i64, state: &wire::town::AreaState) -> Result<()> {
         self.database.execute(
@@ -122,23 +143,8 @@ impl Store {
             &archive.read("etc/invalidname.etc")?,
             &archive.read("etc/slangname.etc")?,
         )?;
-        // 参考服务端 CharacterRecord 的初始 Town=1；具体房间和坐标仍读取当前 TWN。
-        let town = dnf_pvf::town::Town::load(&archive, 1)?;
-        let gate = town.login_area()?;
-        ensure!(
-            gate.parameters.len() == 2,
-            "town gate needs login coordinates"
-        );
-        let login_area = wire::town::AreaState {
-            actor_id: 0,
-            town: 1,
-            area: gate.id,
-            position: [
-                gate.parameters[0].try_into()?,
-                gate.parameters[1].try_into()?,
-            ],
-            direction: 5,
-        };
+        // 启动时仍检查新角色入口，登录时按所选角色单独解析。
+        dnf_game::town::login_entry(&archive, INITIAL_TOWN, 0)?;
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
@@ -190,6 +196,7 @@ impl Store {
             dev_seed: None,
             progression: experience::Progression::load(&archive)?,
             character_documents: Default::default(),
+            equipment_rules: dnf_game::character::equipment::EquipmentRules::load(&archive)?,
             archive,
             equipment_types: Arc::new(
                 equipment
@@ -204,7 +211,6 @@ impl Store {
             maps: None,
             leases: BTreeSet::new(),
             names,
-            login_area,
             town: Default::default(),
             parties: Default::default(),
             actor_ids: BTreeSet::new(),
@@ -295,6 +301,9 @@ impl Session {
         let private = dnf_pvf::town::Town::load(&store.archive, state.town)?
             .area(state.area)?
             .is_gate();
+        if self.area.is_none() {
+            self.sync_item_locks(store, frames, false)?;
+        }
         let identity = self
             .town_identity
             .as_ref()
@@ -501,6 +510,8 @@ impl Session {
                             send_roster = true;
                         }
                     } else {
+                        let town = store.character_town(row.id)?;
+                        let entry = dnf_game::town::login_entry(&store.archive, town, self.actor_id)?;
                         let (mut notifications, cera, next_expiry, status) =
                             store.player_frames(&mut row, self.actor_id)?;
                         let permissions = store
@@ -552,7 +563,8 @@ impl Session {
                             body.extend_from_slice(&[255, 255, 255, 255, 0, 0]);
                         }
                         // 本阶段按用户要求直接进入城镇；模块 30 作为已跳过的教学入口。
-                        body.extend_from_slice(&[0, store.login_area.town, 0, 1, 30, 0, 0, 0, 0]);
+                        body.extend_from_slice(&[0, town, 0, 1, 30, 0, 0, 0, 0]);
+                        self.pending_entry = Some(entry);
                         self.selected = Some(row);
                         reply = Some(body);
                     }
@@ -560,7 +572,19 @@ impl Session {
                     reply = Some(vec![0, 21]);
                 }
             }
-            wire::avatar::MOVE_ITEMSPACE | wire::avatar::USE_AVATAR_EMBLEM => {
+            wire::booster::USE_BOOSTER_ITEM => {
+                reply = Some(self.use_booster(&mut store, &frame.body, &mut selected_frames)?);
+            }
+            wire::town::RECOVER_STAMINA => {
+                reply = Some(self.buy_stamina(&mut store, &frame.body, &mut selected_frames)?);
+            }
+            wire::item_attr::MOD_ITEM_ATTR => {
+                reply = Some(self.modify_item_attr(&mut store, &frame, &mut selected_frames)?);
+            }
+            wire::item_attr::REQUEST_ITEM_LOCK..=wire::item_attr::REQUEST_ITEM_UNLOCK_CANCEL => {
+                reply = Some(self.change_item_lock(&mut store, &frame, &mut selected_frames)?);
+            }
+            wire::avatar::MOVE_ITEMSPACE | wire::avatar::SORT_ITEM | wire::avatar::USE_AVATAR_EMBLEM => {
                 reply = Some(self.avatar(&mut store, &frame, &mut selected_frames)?);
             }
             wire::inventory::USE_STACKABLE if self.dungeon.is_some() || store.parties.run(self.actor_id).is_some() => {
@@ -568,6 +592,12 @@ impl Session {
             }
             wire::enchant::USE_STACKABLE | wire::enchant::TRY_ENCHANT => {
                 reply = Some(self.enchant(&mut store, &frame, &mut selected_frames)?);
+            }
+            wire::inventory::DROP_ITEM => {
+                reply = Some(self.discard(&mut store, &frame, &mut selected_frames)?);
+            }
+            wire::inventory::DELETE_ITEM if frame.body.get(2..4) == Some(&1u16.to_le_bytes()) => {
+                reply = Some(self.discard(&mut store, &frame, &mut selected_frames)?);
             }
             wire::inventory::DELETE_ITEM => {
                 reply =
@@ -721,13 +751,8 @@ impl Session {
                     self.account.is_some() && store.leases.contains(&row.id),
                     "missing character lease"
                 );
-                let mut state = self
-                    .area
-                    .clone()
-                    .unwrap_or_else(|| store.login_area.clone());
-                state.actor_id = self.actor_id;
-                state.position = [reader.u16()?, reader.u16()?];
-                state.direction = reader.u8()?;
+                let position = [reader.u16()?, reader.u16()?];
+                let direction = reader.u8()?;
                 let speed = reader.u16()?;
                 reader.padding()?;
                 // 单人选图期间冻结城镇位置，关闭后仍从触发门恢复。
@@ -737,6 +762,14 @@ impl Session {
                 {
                     return Ok(());
                 }
+                // 首包只提供坐标和方向，城镇与区域沿用此次选角解析的入口。
+                let mut state = self
+                    .area
+                    .clone()
+                    .or_else(|| self.pending_entry.take())
+                    .context("missing selected town entry")?;
+                state.position = position;
+                state.direction = direction;
                 if self.area.is_none() {
                     selected_frames.push(town_presence::user_state(self.actor_id));
                     self.enter_area(&mut store, state, &mut selected_frames)?;
@@ -763,6 +796,8 @@ impl Session {
                 self.town_identity = None;
                 self.dungeon = None;
                 self.loading_data = None;
+                self.next_lock_sync = 0;
+                self.pending_entry = None;
                 self.area = None;
                 self.selecting_dungeon = None;
                 reply = Some(vec![1, 0]);
@@ -822,8 +857,10 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         selected: None,
         sequence: 0,
         handshake: false,
+        pending_entry: None,
         area: None,
         next_expiry: 0,
+        next_lock_sync: 0,
         next_status: 0,
         town_identity: None,
         outbox: None,
@@ -855,10 +892,8 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         loop {
             let pending = session.account.is_none();
             let public = session.outbox.is_some();
-            let (frame, sequence) = if pending {
-                wire::read_account_command(&mut stream)?
-            } else if let Some(outbox) = session.outbox.clone() {
-                outbox.read_command(&mut stream, |request| {
+            let (frame, sequence) = if !pending && let Some(outbox) = session.outbox.clone() {
+                let Some(command) = outbox.read_command(&mut stream, |request| {
                     if let Some(request) = request {
                         request.complete(&mut session, &shared);
                     }
@@ -874,15 +909,22 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                         .tick_status(&shared)
                         .map_err(std::io::Error::other)?;
                     session.check_expiry(&shared).map_err(std::io::Error::other)
-                })?
+                })? else {
+                    return Ok(());
+                };
+                command
             } else {
-                let mut kind = [0; 1];
-                stream.read_exact(&mut kind)?;
-                if kind[0] == 0 {
+                let Some(kind) = tls::next_kind(&mut stream)? else {
+                    return Ok(());
+                };
+                if pending {
+                    wire::read_account_command(&mut kind.as_slice().chain(&mut stream))?
+                } else if kind[0] == 0 {
                     session.directory(&shared, &mut stream)?;
                     continue;
+                } else {
+                    wire::read_command(&mut kind.as_slice().chain(&mut stream))?
                 }
-                wire::read_command(&mut kind.as_slice().chain(&mut stream))?
             };
             if frame.kind == 2 {
                 session.check_expiry(&shared)?;
@@ -896,7 +938,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                         .store
                         .lock()
                         .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
-                    if packet.opcode == wire::peer::CREATE_APC {
+                    if matches!(packet.opcode, wire::peer::CREATE_APC | wire::peer::DESTROY_OBJECT) {
                         session.register_equipment_apc(&mut store, &packet)?;
                         false
                     } else {
@@ -953,6 +995,10 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
             }
         }
     })();
+    if result.is_ok() {
+        stream.conn.send_close_notify();
+        let _ = stream.flush();
+    }
     drop(session.peer_lease.take());
     if let Ok(mut store) = shared.store.lock() {
         store.parties.sync_progress(&mut session);

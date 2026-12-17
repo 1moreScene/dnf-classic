@@ -2,13 +2,26 @@
 use super::*;
 use dnf_game::dungeon::battle::death::DeathScene;
 use dnf_game::{character::input::LogicalKey, dungeon::Direction};
-use dnf_game::{character::movement::MovementDirection, dungeon::battle::Battle};
+use dnf_game::dungeon::battle::Battle;
 use dnf_protocol::{Reader, dungeon::*};
 use dnf_pvf::ui::{Control, Parameters};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// 47D066 按金币实例的实际金额一并设置地面图与落地声，1199 仍由 STK 提供。
+fn gold_field(amount: u32) -> (i32, &'static str) {
+    match amount {
+        0..100 => (26, "GOLD_DROP1"),
+        100..500 => (27, "GOLD_DROP2"),
+        _ => (25, "GOLD_DROP2"),
+    }
+}
+
 /// 掉落使用已注册物品的落地图像。未声明时沿用图标，避免每次落地重新遍历两张 LST。
-fn item_image(assets: &Assets, index: u32) -> Result<(String, i32)> {
+fn item_image(assets: &Assets, item: GroundItem) -> Result<(String, i32)> {
+    let index = item.index;
+    if index == 0 {
+        return Ok(("item/fieldimage.img".to_owned(), gold_field(item.additional).0));
+    }
     let catalog = assets.equipped_catalog()?;
     if let Some(item) = catalog.1.stackables.get(&index) {
         let image = item.field_image.as_ref().or(item.icon.as_ref()).context("missing STK image")?;
@@ -37,6 +50,11 @@ pub(super) struct Drop {
     motion: Option<dnf_game::dungeon::buildings::DropMotion>,
     rotation: f32,
     check_at: Option<i32>,
+    sparkle_at: i32,
+    label: String,
+    color: [u8; 4],
+    choice: bool,
+    rarity: u8,
     item: GroundItem,
     position: [i32; 3],
     image: String,
@@ -47,6 +65,7 @@ pub(super) struct RoomCombat {
     pub(super) battle: Battle,
     pub(super) apc_views:Vec<crate::actor_view::ActorView>,
     pub(super) gauge: Option<super::gauge::MonsterGauge>,
+    overhead_names: BTreeMap<[u16; 2], monster_name::OverheadName>,
     pub(super) deaths: DeathScene,
     pub(super) finale: finale::Finale,
     boss_checks: BTreeSet<u16>,
@@ -56,26 +75,67 @@ pub(super) struct RoomCombat {
     ground_time: i32,
     locked: bool,
     moving: bool,
-    attack_held: bool,
+    pub(super) loot: loot::Loot,
     pub(super) window: Option<result::ResultWindow>,
     pub(super) cleared: bool,
+    /// 本房世界 +12C 的逐帧判断，首帧尚未更新动作时由小地图按需读取。
+    pub(super) room_clear: Option<bool>,
     result: Option<[u8; 7]>,
     pub(super) reward: Option<(u32, u32, u32)>,
     owners: Option<[u8; 4]>,
     claimed: bool,
 }
 
+mod loot;
+mod feedback;
+
 impl Drop {
-    /// 4A2164 每次失败后等待一秒。只在被卡住时遍历外围，找到可用位置后停表。
-    fn check_ground(&mut self, map: &dnf_game::world::CNRDMap, now: i32) {
-        if self.check_at.is_some_and(|at| now.wrapping_sub(at) >= 0) {
+    /// 4A1F96、4A2027 根据离地高度换层，选中只改变描边和名称框。
+    pub(super) fn layer(&self) -> Layer {
+        if self.position[2] > 0 { Layer::Normal } else { Layer::Bottom }
+    }
+
+    /// 物品直接按深度表的引用绘制，避免每件物品重新遍历怪物和地面表。
+    pub(super) fn draw(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        world: &MapScene,
+        selected: Option<u16>,
+    ) -> Result<()> {
+        // 4A1B63 以图像画布中心为旋转原点，保留裁剪偏移。
+        let [x, y] = world.screen_position(self.position, self.layer());
+        let [ax, ay] = assets
+            .sprite(&self.image, self.frame)?
+            .canvas
+            .map(|v| v / 2);
+        let id = crate::layout::image(
+            scene,
+            assets,
+            &format!("drop-{}", self.item.uid),
+            &self.image,
+            self.frame,
+            [x - ax, y - ay],
+        )?;
+        if selected == Some(self.item.uid) {
+            scene.sprite_outlines.insert(id.index(), [255, 240, 0]);
+        }
+        if self.rotation != 0. {
+            scene.set_image_scale(id, [ax, ay], [1.; 2])?;
+            scene.sprite_styles.entry(id.index()).or_default().rotation = self.rotation;
+        }
+        Ok(())
+    }
+
+    /// 首次触地立即校正。当前没有可站立的起点时，沿用 4A2164 的一秒重试时钟。
+    fn check_ground(&mut self, area: Option<&dnf_game::world::WalkableArea>, now: i32) {
+        if let Some(area) = area {
             let [x, y, _] = self.position;
-            if let Some([a, b]) = map.drop_position([x, y], true) {
-                self.position = [a, b, 0];
-                self.check_at = None;
-            } else {
-                self.check_at = Some(now.wrapping_add(1000));
-            }
+            let [a, b] = area.landing([x, y]);
+            self.position = [a, b, 0];
+            self.check_at = None;
+        } else {
+            self.check_at = Some(now.wrapping_add(1000));
         }
     }
 
@@ -85,7 +145,7 @@ impl Drop {
             (self.position, self.rotation) = motion.advance(now)?;
             if self.position[2] == 0 {
                 self.motion = None;
-                self.check_at = Some(now.wrapping_add(1000));
+                self.check_at = Some(now);
             }
         }
         Ok(())
@@ -93,6 +153,54 @@ impl Drop {
 }
 
 impl RoomCombat {
+    /// 54F2B2、54F41F 分别核对角色和物品位置，通过后才创建 48FE10 的换房请求。
+    fn gate_request(
+        &mut self,
+        gates: &[dnf_game::dungeon::PathGate],
+        [x, y]: [i32; 2],
+        held: &BTreeSet<i32>,
+    ) -> Option<MoveMap> {
+        let gate = gates
+            .iter()
+            .find(|g| g.destination.is_some() && g.contains([x, y]));
+        if gate.is_none() {
+            self.locked = false;
+        }
+        // 角色落在入口矩形时不会因房间已清空立刻折返。
+        if self.battle.open()
+            && !self.cleared
+            && !self.locked
+            && !self.moving
+            && !self
+                .battle
+                .monsters
+                .iter()
+                .any(|m| m.is_map_monster() && m.hostile && m.info.monster_type == 3)
+            && !self.battle.apcs.iter().any(|a|a.hostile()&&a.info.monster_type==8)
+            && let Some(dest) = gate.filter(|g| !self.drop_in_gate(g)).and_then(|g| {
+                let key = match g.direction {
+                    Direction::Left => LogicalKey::Left,
+                    Direction::Right => LogicalKey::Right,
+                    Direction::Up => LogicalKey::Up,
+                    Direction::Down => LogicalKey::Down,
+                };
+                g.destination.filter(|_| held.contains(&(key as i32)))
+            })
+        {
+            let cmd = MoveMap {
+                position: dest.map(|v| v as u8),
+                actor_position: [x as u32, y as u32],
+                value_490033: 0,
+                values_54: Default::default(),
+                values_6c: Default::default(),
+                random: rand::random(),
+            };
+            self.moving = true;
+            return Some(cmd);
+        }
+        None
+    }
+
     /// 6206C9 使用已分配的实际物品实例。拾取确认和怪物掉落共用 ground。
     fn place_drop(
         &mut self,
@@ -101,8 +209,15 @@ impl RoomCombat {
         motion: dnf_game::dungeon::buildings::DropMotion,
         now: i32,
     ) -> Result<()> {
-        let (image, frame) = item_image(assets, item.index)?;
+        let (image, frame) = item_image(assets, item)?;
+        let fields = assets.equipped_catalog()?.item_info(&assets.pvf, item.index)?;
+        let (label, color) = feedback::field_label(assets, &fields, item)?;
         let mut drop = Drop {
+            label,
+            color,
+            sparkle_at: loot::next_sparkle(now),
+            choice: fields.loot_choice(),
+            rarity: fields.number("[rarity]").unwrap_or_default().try_into()?,
             motion: Some(motion),
             rotation: 0.,
             check_at: None,
@@ -112,9 +227,20 @@ impl RoomCombat {
             frame,
         };
         drop.advance(now)?;
+        if drop.position[2] > 0 {
+            self.loot.sounds.push("ITEM_DROP");
+        }
         self.ground.insert(drop.item.uid, drop);
         Ok(())
     }
+    /// 地图行在前，2E 追加或随行的对象仅在缺少外观时装载。
+    pub(super) fn prepare_apc_views(&mut self, assets: &mut Assets) -> Result<()> {
+        for a in self.battle.apcs.iter_mut().skip(self.apc_views.len()) {
+            self.apc_views.push(prepare_apc(assets, a)?);
+        }
+        Ok(())
+    }
+
     /// 从房间记录准备动画素材及动作实例，不在地图滑动时重建对象。
     pub(super) fn load(
         assets: &mut Assets,
@@ -123,10 +249,13 @@ impl RoomCombat {
         reuse: bool,
         now: i32,
     ) -> Result<Self> {
+        assets.mount("dungeon-loot.json")?;
+        assets.mount("loot-feedback.json")?;
         assets.mount("dungeon-monsters-resources.json")?;
         assets.mount("dungeon-monster-hud.json")?;
         assets.mount("dungeon-summons-resources.json")?;
         assets.mount("equipment-apc-resources.json")?;
+        assets.mount("apc-gauge-resources.json")?;
         assets.mount("dungeon-deaths-resources.json")?;
         assets.mount("dungeon-finale-resources.json")?;
         let catalog_items = assets.equipment()?;
@@ -135,8 +264,14 @@ impl RoomCombat {
         }else{None};
         let mut battle=Battle::load_with_equipment(&assets.pvf,catalog,room,reuse,now,equipment.as_deref())?;
         let apc_views = battle.apcs.iter_mut().map(|a| prepare_apc(assets, a)).collect::<Result<_>>()?;
+        // 503FB5 读取实例类型，房间位置和怪物模板均不决定是否显示领主名。
+        let mut overhead_names = BTreeMap::new();
+        for m in battle.monsters.iter().filter(|m| m.info.monster_type == 3) {
+            overhead_names.insert(m.identity(), monster_name::OverheadName::load(assets, m)?);
+        }
         Ok(Self {
             pending_damage: vec![],
+            overhead_names,
             gauge: None,
             finale: Default::default(),
             boss_checks: Default::default(),
@@ -148,9 +283,10 @@ impl RoomCombat {
             ground_time: now,
             locked: false,
             moving: false,
-            attack_held: false,
+            loot: loot::Loot::load(assets)?,
             window: None,
             cleared: false,
+            room_clear: None,
             result: None,
             reward: None,
             owners: None,
@@ -158,7 +294,7 @@ impl RoomCombat {
         })
     }
     /// 计算脚底深度，投射物使用自身当前位置。
-    pub(super) fn add_depths(&self, ys: &mut Vec<i32>) {
+    pub(super) fn add_depths(&self, ys: &mut Vec<i32>) -> Vec<&Drop> {
         ys.extend(self.battle.monsters.iter().map(|m| m.position()[1]));
         ys.extend(
             self.battle
@@ -168,7 +304,9 @@ impl RoomCombat {
                 .map(|o| o.position()[1]),
         );
         ys.extend(self.battle.apcs.iter().map(|a|a.player.runtime.position()[1]));
-        ys.extend(self.ground.values().map(|d| d.position[1]));
+        let ground: Vec<_> = self.ground.values().collect();
+        ys.extend(ground.iter().map(|d| d.position[1]));
+        ground
     }
     /// 复用游戏帧时钟，主体、装备和投掷对象都由同一张地图投影。
     pub(super) fn draw(
@@ -185,7 +323,7 @@ impl RoomCombat {
                         right: bool,
                         clock: &dnf_game::animation::CNRDAnimation,
                         alpha: u8|
-         -> Result<()> {
+         -> Result<usize> {
             let screen = world.screen_position(pos, Layer::Normal);
             let id = scene.add_control(
                 Control::new(
@@ -198,17 +336,20 @@ impl RoomCombat {
                 assets,
             )?;
             scene.set_alpha(id, alpha)?;
-            let color = self.battle.monsters.get(index)
-                .filter(|m| std::ptr::eq(clock, &m.animation)).and_then(|m| m.action_color());
+            let monster = self.battle.monsters.get(index)
+                .filter(|m| std::ptr::eq(clock, &m.animation));
+            let color = monster.and_then(|m| m.action_color());
             scene.states[id.index()].animation_color = color.map(|v| v.0);
-            scene.sync_game_animation(id, clock, !right, color.map_or(1., |v| v.1))
+            scene.sync_game_animation(id, clock, !right, color.map_or(1., |v| v.1))?;
+            Ok(id.index())
         };
         if let Some(m) = self.battle.monsters.get(index) {
             if m.visible() {
+                let mut first = None;
                 for back in [true, false] {
                     if !back {
                         for (n, path) in m.layers().iter().enumerate() {
-                            draw(
+                            let id = draw(
                                 format!("mob-{}-{}-{n}", m.identity()[0], m.identity()[1]),
                                 path,
                                 m.position(),
@@ -216,6 +357,7 @@ impl RoomCombat {
                                 &m.animation,
                                 m.alpha(),
                             )?;
+                            first.get_or_insert(id);
                         }
                     }
                     // AE3AC0…AE3B73 负层在主体后面。翻面只对 X 偏移取反。
@@ -253,6 +395,16 @@ impl RoomCombat {
                             )?;
                         }
                     }
+                }
+                if let (Some(first), Some(armor)) = (first, m.armor) {
+                    scene.actor_effects.insert(
+                        first,
+                        crate::actor_view::BodyEffects::monster(armor, m.layers().len(), m.body_layer()),
+                    );
+                }
+                // 505739 在怪物的前景层绘制之后调用 +574，随主体一起退出场景。
+                if let Some(name) = self.overhead_names.get(&m.identity()) {
+                    name.draw(scene, assets, font, world.screen_position(m.position(), Layer::Normal))?;
                 }
             }
             return Ok(());
@@ -328,24 +480,11 @@ impl RoomCombat {
                     scene.sync_game_animation(id, clock, false, 1.)?;
                 }
                 let [x, y] = world.screen_position(r.position(), Layer::Normal);
-                view.balloon
-                    .draw(scene, assets, font, a.identity()[1], [x, y - r.height])?;
+                let head = [x, y - r.height];
+                view.draw_apc_status(scene, assets, font, a, head)?;
+                view.balloon.draw(scene, assets, font, a.identity()[1], head)?;
             }
             return Ok(());
-        }
-        i -= self.battle.apcs.len();
-        if let Some(d) = self.ground.values().nth(i) {
-            let id = crate::layout::image(
-                scene,
-                assets,
-                &format!("drop-{}", d.item.uid),
-                &d.image,
-                d.frame,
-                world.screen_position(d.position, Layer::Normal),
-            )?;
-            if d.rotation != 0. {
-                scene.sprite_styles.entry(id.index()).or_default().rotation = d.rotation;
-            }
         }
         Ok(())
     }
@@ -368,6 +507,9 @@ impl RoomCombat {
         "gauge":self.gauge.as_ref().map(super::gauge::MonsterGauge::inspect),
         "finale_ms":self.finale.elapsed,"death_particles":self.deaths.scene.particles.len(),
         "pieces":self.deaths.scene.particles.iter().filter_map(|p|p.image.as_ref().map(|(path,frame)| (path,frame,p.motion.position))).collect::<Vec<_>>(),
+        "loot_choice":self.loot.choice.as_ref().map(|v|v.uid),
+        "loot_dice":self.loot.dice.iter().map(|d|(&d.points,d.winner)).collect::<Vec<_>>(),
+        "ground_images":self.ground.values().map(|d|(&d.image,d.frame,d.rotation)).collect::<Vec<_>>(),
         "ground":self.ground.values().map(|d|(&d.item,d.position)).collect::<Vec<_>>(),
         "monsters":monsters})
     }
@@ -499,33 +641,36 @@ impl DungeonScene {
             .iter()
             .find(|g| g.destination == Some(old.map(i32::from)))
             .context("missing return gate")?;
-        let departed: Vec<_> = std::iter::once(&*active)
+        let mut members = [None; 4];
+        members[usize::from(self.local_seat.unwrap_or_default())] = Some(active.actor_id);
+        for m in &self.others {
+            members[usize::from(m.seat)] = Some(m.active.actor_id);
+        }
+        let living: Vec<_> = std::iter::once(&*active)
             .chain(self.others.iter().map(|m| &m.active))
-            .flat_map(|a| {
-                a.player
-                    .objects
-                    .instances
-                    .iter()
-                    .map(|o| o.local_identity())
-            })
-            .chain(self.summons.0.iter().filter_map(|s| s.network))
+            .filter(|a| !a.player.runtime.hp.dead)
+            .filter_map(|a| a.player.runtime.network_identity)
             .collect();
+        let old_ids = self.combat.battle.apcs.iter().map(|a| a.identity()[1]).collect::<Vec<_>>();
+        let apcs = combat.battle.transfer_apcs(
+            &mut self.combat.battle, &mut self.summons, room, gate, &living, now,
+        )?;
+        // 继续使用已装载的职业、装扮和装备层。上一帧刚创建且还未绘制的对象在末尾补齐。
+        combat.apc_views.extend(old_ids.into_iter().zip(self.combat.apc_views.drain(..))
+            .filter_map(|(uid, view)| apcs.contains_key(&uid).then_some(view)));
+        combat.prepare_apc_views(assets)?;
+        if self.others.is_empty() {
+            combat.battle.drain_solo_removals(&mut self.outgoing);
+        }
         let place = |a: &mut ActiveCharacter| -> Result<[i32; 2]> {
             let point = room.spawn_at(a.actor_id, a.player.runtime.footprint, gate.area())?;
-            let statuses = &mut a.player.runtime.resources.statuses;
-            for &id in &departed {
-                statuses.forget(id);
-            }
-            statuses.attacks.clear();
+            a.player.runtime.resources.statuses.transfer_sources(&members, &apcs);
+            a.player.runtime.leave_room_objects(now)?;
+            a.effects.change_room(room.start.map_random_seed, now);
             for axis in &mut a.player.runtime.physics.axes {
                 axis.velocity = 0.;
             }
-            a.player.runtime.resources.facing =
-                if gate.direction == dnf_game::dungeon::Direction::Left {
-                    MovementDirection::Right
-                } else {
-                    MovementDirection::Left
-                };
+            a.player.runtime.resources.facing = gate.entry_facing();
             party::place(room, a, now, point)?;
             Ok(point)
         };
@@ -536,16 +681,18 @@ impl DungeonScene {
         }
         self.impacts = Default::default();
         self.shake = Default::default();
-        self.summons = Default::default();
         self.npcs.clear();
         self.equipment_state = None;
         self.equipment_dead = active.player.runtime.hp.dead;
         self.last_object_hit = None;
         self.last_object_stuck = -1;
-        self.materials.change_room();
+        self.materials.change_room(active)?;
         self.ground
             .insert(old, std::mem::take(&mut self.combat.ground));
         combat.ground = self.ground.remove(&combat.position).unwrap_or_default();
+        for drop in combat.ground.values_mut() {
+            drop.check_at = Some(now);
+        }
         combat.battle.score = std::mem::take(&mut self.combat.battle.score);
         combat.battle.score.spawn(combat.battle.monsters.len()+combat.battle.apcs.iter().filter(|a|a.hostile()).count());
         self.combat = combat;
@@ -621,9 +768,7 @@ impl DungeonScene {
         self.attack_apcs(active,now)?;
         let c = &mut self.combat;
         let id = active.actor_id;
-        for a in c.battle.apcs.iter_mut().skip(c.apc_views.len()) {
-            c.apc_views.push(prepare_apc(assets, a)?);
-        }
+        c.prepare_apc_views(assets)?;
         let player = &mut active.player;
         let targets = self
             .others
@@ -723,14 +868,7 @@ impl DungeonScene {
         }
         c.update_gauge(assets, now)?;
         for effect in &c.battle.death_effects {
-            // 4CBE14 → AD61F0 从主体首帧的 ANI 偏移、IMG 裁剪与缩放求上沿。
-            let body = assets.animation(&effect.body)?;
-            let height = body
-                .frames
-                .first()
-                .context("monster waiting frame missing")?
-                .bounds(assets, 1.)?
-                .top;
+            let height = monster_name::body_height(assets, &effect.body)?;
             c.deaths.emit(effect, height)?;
         }
         c.deaths.advance(now, player.particles.quality)?;
@@ -767,11 +905,6 @@ impl DungeonScene {
                 Self::report_boss(&mut self.commands, id, uid);
             }
         }
-        c.ground_time = now;
-        for d in c.ground.values_mut() {
-            d.advance(now)?;
-            d.check_ground(self.world.collision_map(), now);
-        }
         c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
         let [x, y, _] = player.runtime.position();
         if player.runtime.hp.dead {
@@ -783,69 +916,11 @@ impl DungeonScene {
             }
             return Ok(());
         }
-        let attack = held.contains(&(LogicalKey::Attack as i32));
-        if !std::mem::replace(&mut c.attack_held, attack) && attack {
-            let [w, h] = player.runtime.footprint;
-            if let Some(d) = c
-                .ground
-                .values()
-                .find(|d| {
-                    d.motion.is_none()
-                        && (d.position[0] - x).abs() <= w
-                        && (d.position[1] - y).abs() <= h
-                })
-            {
-                let request = GetItem {
-                    uid: d.item.uid,
-                    kind: 0,
-                    actor_position: [x as u16, y as u16],
-                    item_position: [d.position[0] as u16, d.position[1] as u16],
-                    random: rand::random(),
-                };
-                self.commands.push((GET_ITEM, request.body()));
-            }
-        }
         let Some(room) = self.entry.room() else {
             return Ok(());
         };
-        let gate = room
-            .gates
-            .iter()
-            .find(|g| g.destination.is_some() && g.contains([x, y]));
-        if gate.is_none() {
-            c.locked = false;
-        }
-        // 角色落在入口矩形时不会因房间已清空立刻折返。
-        if c.battle.open()
-            && !c.cleared
-            && !c.locked
-            && !c.moving
-            && !c
-                .battle
-                .monsters
-                .iter()
-                .any(|m| m.is_map_monster() && m.hostile && m.info.monster_type == 3)
-            && !c.battle.apcs.iter().any(|a|a.hostile()&&a.info.monster_type==8)
-            && let Some(dest) = gate.and_then(|g| {
-                let key = match g.direction {
-                    Direction::Left => LogicalKey::Left,
-                    Direction::Right => LogicalKey::Right,
-                    Direction::Up => LogicalKey::Up,
-                    Direction::Down => LogicalKey::Down,
-                };
-                g.destination.filter(|_| held.contains(&(key as i32)))
-            })
-        {
-            let cmd = MoveMap {
-                position: dest.map(|v| v as u8),
-                actor_position: [x as u32, y as u32],
-                value_490033: 0,
-                values_54: Default::default(),
-                values_6c: Default::default(),
-                random: rand::random(),
-            };
+        if let Some(cmd) = c.gate_request(&room.gates, [x, y], held) {
             self.commands.push((MOVE_MAP, cmd.body()));
-            c.moving = true;
         }
         Ok(())
     }
@@ -897,8 +972,13 @@ impl DungeonScene {
                     self.open_gates(assets)?;
                 }
             }
+            DROP_ITEM => {
+                let (_, position, item) = GroundItem::read_drop(&frame.body)?;
+                let motion = dnf_game::dungeon::buildings::DropMotion::discard(position, c.ground_time);
+                c.place_drop(assets, item, motion, c.ground_time)?;
+            }
             ITEM_PICKED => {
-                c.ground.remove(&r.u16()?);
+                c.confirm_pickup(&mut r, seat, assets)?;
             }
             BOSS_CHECK => {
                 ensure!(r.u8()? == 1, "boss check rejected");
@@ -968,4 +1048,33 @@ impl DungeonScene {
         }
         Ok(())
     }
+}
+
+/// 真实怪物主体和装备同步后，左右朝向各绘制一次，对照关闭霸体的同帧像素。
+#[cfg(test)]
+#[test]
+fn monster_armor_pixels() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font};
+    use dnf_game::character::action_effects::ArmorFrame;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut dungeon, mut active) = super::meteor_test::setup(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    for right in [true, false] {
+        let m = &mut dungeon.combat.battle.monsters[0];
+        m.animation.advance(0)?;
+        m.right = right;
+        m.armor = Some(ArmorFrame { scale_delta: 0., color: [255, 0, 0], hit_offset: None });
+        let [x, y, _] = m.position();
+        dungeon.world.follow_world([x, y]);
+        let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+        assert_eq!(scene.actor_effects.len(), 1);
+        let mut with = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut with)?;
+        scene.actor_effects.clear();
+        let mut without = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut without)?;
+        assert!(with.pixels.iter().zip(&without.pixels).any(|(a, b)| a != b));
+    }
+    Ok(())
 }

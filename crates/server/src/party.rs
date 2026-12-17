@@ -245,6 +245,11 @@ impl PartyRegistry {
         }
     }
 
+    /// 掷骰胜者可能不是发起命令的连接，空闲时也要唤醒期限检查。
+    pub(super) fn schedule_pickup_expiry(&self, actor: u16, end: i64) {
+        self.online[&actor].out.schedule_pickup_expiry(end);
+    }
+
     /// 同一房间的清场期限写入所有仍在线的席位，实际结算只执行一次。
     pub(super) fn schedule_boss_clear(&self, actor: u16, deadline: std::time::Instant) {
         self.online[&actor].out.schedule_boss_clear(deadline);

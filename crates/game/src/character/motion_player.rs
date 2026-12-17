@@ -40,7 +40,7 @@ pub struct CharacterMotionPlayer {
     selected: Option<BodyMotion>,
     /// 原 +49E/+4A0，运行时覆盖不修改帧声明，也不属于一次性防御响应。
     damage_type_override: Option<i16>,
-    equipment_super_armor: bool,
+    pub(super) equipment_super_armor: Option<i32>,
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
     additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
     pub attack: AttackInfo,
@@ -56,6 +56,7 @@ impl CharacterMotionPlayer {
             (ActionMotion::Waiting, "[waiting motion]"),
             (ActionMotion::Rest, "[rest motion]"),
             (ActionMotion::Moving, "[move motion]"),
+            (ActionMotion::GetItem, "[getitem motion]"),
             (ActionMotion::Sitting, "[sit motion]"),
             (ActionMotion::Jump, "[jump motion]"),
             (ActionMotion::JumpAttack, "[jumpattack motion]"),
@@ -99,7 +100,7 @@ impl CharacterMotionPlayer {
             bodies,
             selected: None,
             damage_type_override: None,
-            equipment_super_armor: false,
+            equipment_super_armor: None,
             attack_resources: BTreeMap::new(),
             additional_bodies: BTreeMap::new(),
             attack: AttackInfo::default(),
@@ -282,20 +283,27 @@ impl CharacterMotionPlayer {
     /// 4C1B7B、4BE4A3、4FB866 都先检查对象覆盖，再查询当前主体。
     pub fn damage_type(&self) -> i16 {
         self.damage_type_override
-            .or_else(|| self.equipment_super_armor.then_some(1))
+            .or_else(|| self.equipment_super_armor.map(|_| 1))
             .unwrap_or_else(|| self.frame_damage_type())
     }
     /// 5BB7EB 的装备霸体与技能各自持有覆盖，撤销一方不会取消另一方。
     pub fn set_equipment_super_armor(&mut self, enabled: bool, now_ms: i32) -> Result<()> {
-        if self.equipment_super_armor && !enabled && self.damage_type_override.is_none() {
+        if self.equipment_super_armor.is_some() && !enabled && self.damage_type_override.is_none() {
             self.restore_frame_time(now_ms)?;
         }
-        self.equipment_super_armor = enabled;
+        if enabled {
+            self.equipment_super_armor.get_or_insert(now_ms);
+        } else {
+            self.equipment_super_armor = None;
+        }
         Ok(())
     }
     /// 4F8D60 关闭已启用的覆盖时按当前已用时间重新定位，不重复投递帧声音。
     pub fn set_damage_type_override(&mut self, kind: Option<i16>, now_ms: i32) -> Result<()> {
-        if self.damage_type_override.is_some() && kind.is_none() && !self.equipment_super_armor {
+        if self.damage_type_override.is_some()
+            && kind.is_none()
+            && self.equipment_super_armor.is_none()
+        {
             self.restore_frame_time(now_ms)?;
         }
         self.damage_type_override = kind;

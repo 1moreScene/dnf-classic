@@ -34,6 +34,11 @@ pub(crate) struct BodyEffects {
     body: usize,
 }
 impl BodyEffects {
+    /// 怪物的主体和装备沿用与角色相同的八向剪影绘制。
+    pub(crate) fn monster(armor: ArmorFrame, layers: usize, body: usize) -> Self {
+        Self { armor: Some(armor), cancel: None, layers, body }
+    }
+
     /// 原 AD8760 从负层遍历到主体、非负层。开启过滤时负层首帧为 LINEARDODGE
     /// 会停止余下负层，非负层则只跳过相应的附加动画。
     pub(crate) fn draw(
@@ -238,6 +243,19 @@ impl ActorView {
         Ok(())
     }
 
+    /// A4F785 → 4CE250 按 4D5B41..4D5BDC 的职业偏移裁剪 APC 休息动作头像。
+    pub(crate) fn draw_apc_face(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+        const OFFSETS: [[i32; 2]; 6] =
+            [[0, 100], [-2, 94], [0, 120], [2, 78], [4, 115], [0, 109]];
+        let offset = OFFSETS.get(usize::from(self.character.job)).context("unknown APC job")?;
+        // 4EAE65、4F1CB6 的 +2490 关联 CHR 的 [rest motion]。
+        let rest = self.appearances.get(&BodyMotion { action: ActionMotion::Rest, index: 0 })
+            .context("missing APC rest motion")?;
+        rest.draw_preview_rect(
+            scene, assets, self.character.slot, "monster_hp_face", [6, 41, 24, 24], *offset,
+        )
+    }
+
     /// 4C2A4A..4C2BB6 在投影后的角色中央绘制原图，只有第 1 帧受水平裁剪。
     fn draw_casting_gauge(
         &self,
@@ -287,6 +305,7 @@ impl ActorView {
                 ActionMotion::Waiting => "[waiting motion]",
                 ActionMotion::Rest => "[rest motion]",
                 ActionMotion::Moving => "[move motion]",
+                ActionMotion::GetItem => "[getitem motion]",
                 ActionMotion::Sitting => "[sit motion]",
                 ActionMotion::Jump => "[jump motion]",
                 ActionMotion::JumpAttack => "[jumpattack motion]",

@@ -255,6 +255,8 @@ pub struct Monster {
     act_movement: Option<Box<act::Movement>>,
     act_color: Option<crate::action::ColorEffect>,
     next_attack: i32,
+    outline: crate::character::action_effects::ArmorOutline,
+    pub armor: Option<crate::character::action_effects::ArmorFrame>,
     created: i32,
     next_think: i32,
     next_destination: i32,
@@ -639,6 +641,7 @@ impl Template {
         }
         let down = motion("[down motion]", 0)?;
         let reaction = rules.parameters(
+            pvf,
             &mob,
             level,
             rates.recovery,
@@ -879,6 +882,13 @@ impl Battle {
         self.death_effects.clear();
         self.retire_summons(player, others);
         self.distribute(player, others, now);
+        // 门的 TIL 和场景物件已安装，先校正控制对象，再让 AI、碰撞和 04 使用同一位置。
+        for m in &mut self.monsters {
+            if m.active() && m.master() == Some(self.roster.local) && m.control.check_position {
+                m.control.check_position = false;
+                m.resolve_blocked_position(map);
+            }
+        }
         self.prepare_ai_events(player, others, now)?;
         self.advance_dual_hit(player, now, !others.is_empty())?;
         let player_object_count = player.objects.instances.len();
@@ -957,6 +967,7 @@ impl Battle {
         let mut deaths = vec![];
         for m in &mut self.monsters {
             m.advance_death(now, &mut self.death_effects);
+            m.update_armor(now);
             if let Some(killer) = m.overkill.take()
                 && m.is_map_monster()
             {
@@ -1070,6 +1081,8 @@ impl Monster {
             act_movement: None,
             act_color: None,
             next_attack: now,
+            outline: Default::default(),
+            armor: None,
             created: now,
             next_think: now,
             next_destination: now,
@@ -1104,6 +1117,11 @@ impl Monster {
         &self.data.display
     }
 
+    /// 4CBE14 取待机主体首帧测量身高，不随当前动作和装备图层变化。
+    pub fn idle_body(&self) -> &str {
+        &self.data.idle.body
+    }
+
     /// 4AB050 与 4AB130 读取活动对象和怪物表，按战斗身份保留地图怪物与已登记召唤物。
     pub fn object_candidate(&self) -> Option<crate::action::Candidate> {
         use crate::action::{Candidate, Key, Kind};
@@ -1134,15 +1152,35 @@ impl Monster {
             attack: None,
         })
     }
-    /// 物理坐标截断规则与角色一致。
+    /// 地面坐标与 520B50 的通行检查、角色和绘制共用 449F70，浮空高度保留受击判定的截断。
     pub fn position(&self) -> [i32; 3] {
-        self.position.map(|v| v as i32)
+        let [x, y, z] = self.position;
+        [crate::physics::round_coordinate(x), crate::physics::round_coordinate(y), z as i32]
     }
     /// 7AB9E0 临时平移后调用 511230 再还原。只计算物品起点，怪物和门的坐标保持不变。
     pub fn drop_origin(&self) -> [i32; 3] {
         let [x, y, z] = self.position();
         let offset = self.data.drop_offset;
         [x.wrapping_add(offset), y.wrapping_add(offset), z]
+    }
+    /// 受击判定与描边读取同一个主体 ANI 帧。
+    fn super_armor(&self) -> bool {
+        self.animation.current_frame().and_then(|f| f.damage_type) == Some(1)
+    }
+    /// 控制端和同步端在推进动作后各采样一次，受击与倒地动作不显示持续描边。
+    fn update_armor(&mut self, now: i32) {
+        if self.hp <= 0 || matches!(self.state, State::Knockback(_) | State::Damage | State::Down) {
+            self.outline = Default::default();
+            self.armor = None;
+            return;
+        }
+        let declared = self.super_armor();
+        self.armor = self.outline.sample(declared, declared, now.wrapping_sub(self.created), 0.);
+    }
+    /// 装备可能有负图层，缩放只能作用于主体所在层。
+    pub fn body_layer(&self) -> usize {
+        let motion = self.data.motion(self.state);
+        motion.layers.iter().position(|p| p == &motion.body).expect("monster body")
     }
     /// 按图层序返回主体和装备动画。
     pub fn layers(&self) -> &[String] {
@@ -1198,6 +1236,11 @@ impl Monster {
 
     /// 同一次移动不重复重置时钟，受击和攻击重新进入时重置命中闩锁。
     fn switch(&mut self, state: State, now: i32) -> Result<()> {
+        self.switch_at(state, now, None)
+    }
+
+    /// 阶段切换先定位主体再触发事件，避免反弹、躺地时重复触发首帧。
+    fn switch_at(&mut self, state: State, now: i32, seek: Option<i32>) -> Result<()> {
         if state != self.state
             || matches!(
                 state,
@@ -1221,6 +1264,12 @@ impl Monster {
                 self.animation.set_speed(speed)?;
             }
             let previous = std::mem::replace(&mut self.state, state);
+            if state != State::Moving {
+                self.walking_velocity = [0.; 2];
+            }
+            if !matches!(state, State::Moving | State::Waiting) {
+                self.native.movement = None;
+            }
             if self.data.native.is_some() { self.enter_native(previous,now)?; }
             self.start_commands(now);
             self.state_changed = true;
@@ -1234,7 +1283,12 @@ impl Monster {
                 self.thrown.resize(skill.throws.len() + skill.motion.creations.len(), false);
                 self.attack_timers[i].start(self.data.skills[i].cooltime, now);
             }
-            let frames = self.animation.advance(now)?;
+            let frames = if let Some(first) = seek {
+                self.animation.seek_to_frame(first, now)?;
+                self.animation.advance(now)?.into_iter().filter(|&i| i as i32 >= first).collect()
+            } else {
+                self.animation.advance(now)?
+            };
             if let Some(exec) = &mut self.act_movement {
                 exec.initial.extend(frames.iter().copied());
             }
@@ -1309,51 +1363,97 @@ impl Monster {
     /// 原 4CA1AF、4C8C80 使用状态 0 的直行和斜行参数，移动属性为千分比。04 发送同一速度。
     fn follow(&mut self, map: &CNRDMap, target: [i32; 3], dt: i32) -> Result<bool> {
         use crate::character::movement::walking_parameters;
-        use crate::physics::{AxisMotionState, MotionAxis};
-        // 同一毫秒内重复更新没有新的物理步，保留上一次碰撞、速度和动画的结果。
-        if dt == 0 {
-            return Ok(self.state == State::Moving);
-        }
+        use crate::physics::{AxisMotionState, MotionAxis, round_coordinate};
         let rate = self.movement_rate();
-        let start = self.position;
-        let diagonal = (0..2).all(|i| start[i] != target[i] as f32);
+        let parameters = walking_parameters([1.; 2])?;
         let mut footprint = self.footprint();
-        for (axis, params) in walking_parameters([1.; 2])?.into_iter().enumerate() {
-            let delta = target[axis] as f32 - start[axis];
-            self.walking_velocity[axis] = 0.;
-            if delta == 0. {
-                continue;
+        let mut remaining = dt;
+        // 只细分匀速位移。按游戏时钟的整毫秒交错推进两轴，拐角和斜转直不会等到下次绘制。
+        loop {
+            let mut directions = [MovementDirection::Stopped; 2];
+            for axis in 0..2 {
+                let to = target[axis];
+                let from = footprint.position[axis];
+                let delta = to as f32 - self.position[axis];
+                let previous = self.walking_velocity[axis];
+                if delta == 0. || (to == from && previous * delta <= 0.) {
+                    continue;
+                }
+                let positive = delta > 0.;
+                // 从静止起步或反向时先检查相邻整数。否则贴墙时不足半像素的步长会被反复当成起步。
+                if previous == 0. || (previous > 0.) != positive {
+                    let mut next = footprint;
+                    next.position[axis] += if positive { 1 } else { -1 };
+                    if !map.can_place_character(&next, next.position[2], &[]) {
+                        continue;
+                    }
+                }
+                directions[axis] = match (axis, positive) {
+                    (0, true) => MovementDirection::Right,
+                    (0, false) => MovementDirection::Left,
+                    (_, true) => MovementDirection::Down,
+                    (_, false) => MovementDirection::Up,
+                };
             }
-            let direction = match (axis, delta > 0.) {
-                (0, true) => MovementDirection::Right,
-                (0, false) => MovementDirection::Left,
-                (_, true) => MovementDirection::Down,
-                (_, false) => MovementDirection::Up,
-            };
-            let mut motion = MotionAxis {
-                position: start[axis],
-                velocity: params.resolve(direction, diagonal, rate).velocity,
-                acceleration: 0,
-                acceleration_remaining_ms: 0,
-            };
-            let result = motion.advance(
-                dt,
-                Some(&mut |value| {
+            let diagonal = !directions.contains(&MovementDirection::Stopped);
+            self.walking_velocity = std::array::from_fn(|i| {
+                parameters[i].resolve(directions[i], diagonal, rate).velocity
+            });
+            if remaining <= 0 || self.walking_velocity == [0.; 2] {
+                break;
+            }
+            for (axis, velocity) in self.walking_velocity.iter_mut().enumerate() {
+                if *velocity == 0. {
+                    continue;
+                }
+                let mut motion = MotionAxis {
+                    position: self.position[axis],
+                    velocity: *velocity,
+                    acceleration: 0,
+                    acceleration_remaining_ms: 0,
+                };
+                let result = motion.advance(1, Some(&mut |value| {
                     footprint.position[axis] = value;
                     map.can_place_character(&footprint, footprint.position[2], &[])
-                }),
-            )?;
-            if result != AxisMotionState::Blocked {
-                self.walking_velocity[axis] = motion.velocity;
+                }))?;
+                if result == AxisMotionState::Blocked {
+                    *velocity = 0.;
+                }
+                let goal = target[axis] as f32;
+                self.position[axis] = if *velocity > 0. {
+                    motion.position.min(goal)
+                } else if *velocity < 0. {
+                    motion.position.max(goal)
+                } else {
+                    motion.position
+                };
+                footprint.position[axis] = round_coordinate(self.position[axis]);
             }
-            if (motion.position - start[axis]).abs() >= delta.abs() {
-                self.position[axis] = target[axis] as f32;
-            } else {
-                self.position[axis] = motion.position;
-            }
-            footprint.position[axis] = self.position[axis] as i32;
+            remaining -= 1;
         }
         Ok(State::ground(self.walking_velocity) == State::Moving)
+    }
+
+    /// 506F77…507016 校验控制端怪物足迹，保留 Z。原方向 5 会失败，改走 4A61A0 的全方向搜索。
+    fn resolve_blocked_position(&mut self, map: &CNRDMap) {
+        if self.hp <= 0 || !matches!(self.state, State::Waiting | State::Moving)
+            || self.data.walk.is_none() || self.summon.as_ref().is_some_and(|s| s.launch.is_some())
+        {
+            return;
+        }
+        let foot = self.footprint();
+        let [x, y, z] = foot.position;
+        let valid = |u, v| {
+            let candidate = CollisionFootprint { position: [u, v, z], ..foot };
+            map.can_place_character(&candidate, z, &[])
+        };
+        if !valid(x, y)
+            && let Some([a, b]) = CNRDMap::find_position([x, y], 300, valid)
+        {
+            self.position[..2].copy_from_slice(&[a as f32, b as f32]);
+            self.walking_velocity = [0.; 2];
+            self.native.movement = None;
+        }
     }
 
     /// 追击与受击使用相同的地图通行、队伍与怪物脚底宽深。
@@ -1734,6 +1834,7 @@ impl Monster {
         let r = &mut player.runtime;
         if stuck {
             if response.kind != 2 {
+                effects.push(HitEffect::stuck(hit.bounds, r.position()[1], hit.direction));
                 r.resources.play(attack.hit_sound(true));
             }
             r.on_status_hit(attack, true, true, hit.bounds, identity)?;
@@ -1867,14 +1968,13 @@ impl Monster {
         }
         self.ai_events.window.tick(now);
         self.advance_reaction(map, now, dt, party.controller)?;
-        let entered = self.animation.advance(now)?;
+        let entered = self.advance_body(now)?;
         for (sub, _) in &mut self.attached {
             sub.clock.advance(now)?;
         }
         self.attached.retain(|(sub, _)| !sub.clock.finished);
         self.enter_triggers(&entered, now, false)?;
         self.action_trigger(crate::action::Event::Tick,now);
-        self.advance_reaction_frame(now)?;
         if self.data.native.is_some() {
             if party.controller
                 && self.info.monster_index == 272

@@ -354,7 +354,8 @@ class DungeonSession(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
-    def loading_peer(self, inventory=False, channel=None, avatar=False, materials=(), level=None, last_point=False):
+    def loading_peer(self, inventory=False, channel=None, avatar=False, materials=(), level=None, last_point=False,
+                     belt=False):
         """独立发包到达首房，使用与 Rust 分离的原指令计算确认值。"""
         p = self.peer()
         if channel is not None:
@@ -377,6 +378,10 @@ class DungeonSession(unittest.TestCase):
                     'SELECT character_id,?,?,?,?,?,?,? FROM characters WHERE name="加载校验"',
                     [(3,9,27000,876,229,17,3639), (0,3,27000,554,66,13,3600), (0,231,2050,3,0,0,1000000),
                      (0,169,2051,1,0,0,0), (1,1,39000,1,0,0,0), (0,232,27000,1,1,1,0)])
+        if belt:
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
+                           'SELECT character_id,3,15,16000,2 FROM characters WHERE name=?', ('加载校验',))
         if materials:
             with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
                 db.executemany(
@@ -435,6 +440,8 @@ class DungeonSession(unittest.TestCase):
         values = DungeonMachine().loading(currency, skills, 0x5566)
         if inventory or materials:
             worn = [(9, 27000, 1, 5, 17)] if inventory else []
+            if belt:
+                worn.append((15, 16000, 1, 0, 2))
             main = [(3, 27000, 1, 2, 13), (231, 2050, 3, None, 1000000),
                     (169, 2051, 1, None, 0), (232, 27000, 1, 1, 1)] if inventory else []
             main.extend((*row, None, 0) for row in materials)
@@ -452,7 +459,11 @@ class DungeonSession(unittest.TestCase):
                 'SELECT character_id,?,?,?,?,? FROM characters WHERE name="洛兰验证"',
                 [(3, 12, 14897, 0, 1), (0, 73, 3033, 20, 0),
                  (3, 16, 20125, 0, 0), (0, 74, 3037, 1, 0)])
-        events = gate_events() + [
+        events = gate_events()
+        # 在城镇跨过项链的一轮计时，站立和计时都不能触发装备，也不能预扣首房的材料。
+        events[3:3] = [dict(type='tick', milliseconds=61000), dict(type='wait_server'),
+                       dict(type='checkpoint', name='town')]
+        events += [
             dict(type='click', control='worldmap-dungeon-0'), dict(type='wait_server'),
             dict(type='tick', milliseconds=1000), dict(type='wait_server'),
             dict(type='tick', milliseconds=2400), dict(type='tick', milliseconds=16),
@@ -463,6 +474,9 @@ class DungeonSession(unittest.TestCase):
             dict(type='tick', milliseconds=30000), dict(type='checkpoint', name='restored')]
         data, _ = self.ui(events, 'equipment-summon')
         checks = data['checkpoints']
+        town_bag = checks['town']['game_ui']['data']['inventory']['spaces']['0']
+        self.assertEqual([town_bag[s]['additional'] for s in ('73', '74')], [20, 1])
+        self.assertEqual(checks['circle']['game_ui']['data']['inventory']['spaces']['0']['74']['additional'], 1)
         self.assertFalse(checks['circle']['dungeon']['summons'][0]['waiting'])
         summons = checks['summoned']['dungeon']['summons']
         self.assertEqual([(s['index'], s['level'], s['waiting']) for s in summons], [(1000, 50, True)])
@@ -519,7 +533,7 @@ class DungeonSession(unittest.TestCase):
 
     def test_status_durability(self):
         """只用临时库，校验加载门、部位、扣至零和背包隔离。"""
-        peer, body = self.loading_peer(inventory=True)
+        peer, body = self.loading_peer(inventory=True, belt=True)
 
         def wear(slot, success):
             """命令仅携带部位，成功应答回显同一部位。"""
@@ -530,12 +544,17 @@ class DungeonSession(unittest.TestCase):
         wear(9, False)
         peer.send(40, body)
         self.assertEqual(peer.receive(), (0, 30, b''))
-        for slot in (3, 10, 11, 15):
+        for slot in (3, 10, 11, 19, 255):
             wear(slot, False)
+        wear(15, True)
+        wear(15, True)
+        wear(15, False)
         for _ in range(17):
             wear(9, True)
         wear(9, False)
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT durability FROM character_items WHERE space=3 AND slot=15')
+                             .fetchone(), (0,))
             rows = db.execute('SELECT space, slot, durability FROM character_items '
                               'WHERE item_id=27000 AND (slot=9 OR slot=3)').fetchall()
         self.assertIn((3, 9, 0), rows)

@@ -25,6 +25,12 @@ pub struct CNRDAuraModule {
 }
 
 impl CNRDAuraModule {
+    /// 旧房间的对象编号可以复用，新房首帧必须重新计算范围。
+    pub(super) fn reset_members(&mut self) {
+        self.members.clear();
+        self.last_scan = None;
+    }
+
     /// 45DD00 生成的常驻对象由穿戴部位持有，46D4FF 临时对象按结束时刻释放。
     pub fn new(aura: ItemAura, owner: Option<(u8, u8, u32)>, expires: Option<i32>) -> Self {
         Self {
@@ -91,16 +97,17 @@ impl EquipmentEffects {
 pub struct StatusProjection {
     baseline: Option<CharacterAttributes>,
     installed: Vec<ChangeStatus>,
+    timed: Vec<ChangeStatus>,
 }
 
 impl StatusProjection {
     /// 换装或成长替换基础资料时先重放仍生效的变化，避免临时裸值提前钳制当前 HP、MP。
     pub fn rebase(&mut self, attributes: &mut CharacterAttributes) -> Result<()> {
-        if self.installed.is_empty() {
+        if self.installed.is_empty() && self.timed.is_empty() {
             return Ok(());
         }
         let mut next = attributes.clone();
-        for change in &self.installed {
+        for change in self.installed.iter().chain(&self.timed) {
             apply_status(&mut next, change)?;
         }
         self.baseline = Some(std::mem::replace(attributes, next));
@@ -116,15 +123,33 @@ impl StatusProjection {
         if self.installed == changes {
             return Ok(false);
         }
+        self.installed = changes;
+        self.rebuild(attributes)
+    }
+
+    /// 攻击触发时只替换装备实例持有的变化，保留当前光环且不再次推进场景。
+    pub fn sync_timed(
+        &mut self,
+        attributes: &mut CharacterAttributes,
+        changes: Vec<ChangeStatus>,
+    ) -> Result<bool> {
+        if self.timed == changes {
+            return Ok(false);
+        }
+        self.timed = changes;
+        self.rebuild(attributes)
+    }
+
+    /// 两类变化都从同一份裸值重新计算，撤销任意一类均不影响另一类。
+    fn rebuild(&mut self, attributes: &mut CharacterAttributes) -> Result<bool> {
         let base = self.baseline.get_or_insert_with(|| attributes.clone());
         let mut next = base.clone();
         next.status_modifiers = attributes.status_modifiers.clone();
-        for change in &changes {
+        for change in self.installed.iter().chain(&self.timed) {
             apply_status(&mut next, change)?;
         }
         *attributes = next;
-        self.installed = changes;
-        if self.installed.is_empty() {
+        if self.installed.is_empty() && self.timed.is_empty() {
             self.baseline = None;
         }
         Ok(true)

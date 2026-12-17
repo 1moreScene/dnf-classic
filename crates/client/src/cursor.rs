@@ -8,6 +8,18 @@ use serde::Serialize;
 
 const BASE: &str = "sprite/interface/base.img";
 
+/// A6BB70 的非零类型优先于场景查找。10 为锁定，11 为解除。
+#[derive(Clone, Copy)]
+pub(crate) enum CursorAction {
+    Normal,
+    Player,
+    Npc,
+    Deposit,
+    Withdraw,
+    Lock,
+    Unlock,
+}
+
 #[derive(Clone, Debug)]
 pub struct CNRDCursor {
     left_down: bool,
@@ -31,7 +43,10 @@ impl CNRDCursor {
         assets.mount("town-player-resources.json")?;
         assets.sprite(BASE, 62)?;
         assets.sprite(BASE, 63)?;
-        for frame in 124..=127 {
+        for frame in 120..=127 {
+            assets.sprite(BASE, frame)?;
+        }
+        for frame in (157..=164).chain(193..=200) {
             assets.sprite(BASE, frame)?;
         }
         Ok(())
@@ -73,13 +88,31 @@ impl CNRDCursor {
         self.last_activity_ms = now;
     }
     /// A6BBD3、A6BD2B 对 0x12 使用同一指针时钟，悬停期间优先于基础按键帧。
-    fn frame(&self, player: bool, now: u64) -> i32 {
-        if player {
-            124 + ((now / 180) % 4) as i32
-        } else if self.left_down {
-            63
+    fn frame(&self, action: CursorAction, now: u64) -> i32 {
+        match action {
+            CursorAction::Normal => {
+                if self.left_down {
+                    63
+                } else {
+                    62
+                }
+            }
+            CursorAction::Npc => 120 + ((now / 180) % 4) as i32,
+            CursorAction::Deposit => self.action_frame(196, now),
+            CursorAction::Withdraw => self.action_frame(200, now),
+            CursorAction::Player => 124 + ((now / 180) % 4) as i32,
+            CursorAction::Lock => self.action_frame(160, now),
+            CursorAction::Unlock => self.action_frame(164, now),
+        }
+    }
+
+    /// A6BF62 按下时固定到末帧，松开时按 EBE9B0 的十个有符号偏移循环。
+    fn action_frame(&self, last: i32, now: u64) -> i32 {
+        const OFFSETS: [i32; 10] = [-3, -3, -3, -3, -3, -2, -1, 0, -1, -2];
+        if self.left_down {
+            last
         } else {
-            62
+            last + OFFSETS[((now / 100) % OFFSETS.len() as u64) as usize]
         }
     }
     /// A6BAA0 的可见门供鼠标与 A52420 的提示框共同消费，绘制顺序不各自维护计时。
@@ -96,11 +129,11 @@ impl CNRDCursor {
         focused: bool,
         visible: bool,
         now: u64,
-        player: bool,
+        action: CursorAction,
     ) -> CursorReport {
         CursorReport {
             position: self.previous_position,
-            frame: self.frame(player, now),
+            frame: self.frame(action, now),
             visible,
             owns_pointer: focused && self.previous_position.is_some(),
         }

@@ -197,7 +197,9 @@ class Options(unittest.TestCase):
                    dict(type='window_focus', value=False), save('focus'), dict(type='window_focus', value=True),
                    click('option:cancel'), save('cancel')]
         events += drag((420, 451), (390, 415)) + [tap('KeyO'), click('option:check:14'), save('occupied'),
-                 click('dialog-ok'), click('option:save'), tap('Tab'), save('hidden'), tap('Tab')]
+                 click('dialog-ok'), click('option:save'), tap('Tab'), save('tab'),
+                 tap('Period'), save('hidden'), tap('．'), save('wide'), tap('。'), save('cn'),
+                 tap('.'), save('ascii')]
         result, _ = self.ui(events)
         cp = result['checkpoints']
         for i, (a, b) in enumerate(zip(groups, groups[1:])):
@@ -210,7 +212,13 @@ class Options(unittest.TestCase):
         self.assertEqual(cp['last']['town']['player']['axes'], cp['0']['town']['player']['axes'])
         self.assertEqual(options(cp['cancel'])['current'], options(cp['0'])['current'])
         self.assertEqual(options(cp['occupied'])['prompt'], 21266)
-        self.assertNotIn('hud:background', cp['hidden']['control_names'])
+        self.assertEqual(options(cp['0'])['current']['keys'][39], 28)
+        labels = dict(zip(cp['5']['control_names'], cp['5']['ui']['states']))
+        self.assertEqual(labels['option:label:39']['text'], '.')
+        for name in ('hidden', 'cn'):
+            self.assertNotIn('hud:background', cp[name]['control_names'])
+        for name in ('tab', 'wide', 'ascii'):
+            self.assertIn('hud:background', cp[name]['control_names'])
         self.assertEqual(len(result['game_ui']['hud']['skill_slots']), 12)
 
     def test_wire(self):

@@ -183,8 +183,8 @@
 | [/skill] | 367 | 2 | character/expertjob.etc:95 | 词法识别；语义待验证 |
 | [/special items] | 1 | 1 | etc/chaosfpshop.etc:143 | 词法识别；语义待验证 |
 | [/speciality class] | 1 | 1 | character/expertjob.etc:88 | 词法识别；语义待验证 |
-| [/stamina recover dialog] | 1 | 1 | etc/tutorialinfo.etc:242 | 词法识别；语义待验证 |
-| [/stamina recovery cost] | 1 | 1 | etc/serverparameter.etc:207 | 词法识别；语义待验证 |
+| [/stamina recover dialog] | 1 | 1 | etc/tutorialinfo.etc:242 | 结束虚弱恢复对话序列。 |
+| [/stamina recovery cost] | 1 | 1 | etc/serverparameter.etc:207 | 结束等级费用表，不计入价格项。 |
 | [/stat random variation] | 2 | 2 | etc/etcparameter.etc:4476 | 词法识别；语义待验证 |
 | [/stat weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2575 | 词法识别；语义待验证 |
 | [/string] | 5 | 1 | etc/gunnerdefaultguninfo.etc:23 | 词法识别；语义待验证 |
@@ -272,7 +272,7 @@
 | [basic powerwar point] | 1 | 1 | etc/power.etc:69 | 词法识别；语义待验证 |
 | [basis of equipment rarity dicision] | 1 | 1 | etc/serverparameter.etc:82 | 词法识别；语义待验证 |
 | [basis of item dicision] | 1 | 1 | etc/serverparameter.etc:80 | 词法识别；语义待验证 |
-| [basis of rarity dicision] | 4 | 4 | etc/itemdropinfo_clearreward.etc:96 | 词法识别；语义待验证 |
+| [basis of rarity dicision] | 4 | 4 | etc/itemdropinfo_clearreward.etc:96 | 普通怪物表按四种非金币类别各读取六个累计阈值，首个不小于随机值的列为稀有度。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [basis of stackable rarity dicision] | 1 | 1 | etc/serverparameter.etc:87 | 词法识别；语义待验证 |
 | [belt avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1137 | 词法识别；语义待验证 |
 | [bonus item info] | 1 | 1 | etc/newcashshop.etc:163270 | 词法识别；语义待验证 |
@@ -346,8 +346,8 @@
 | [drop kind prob] | 1 | 1 | etc/itemdropinfo_clearreward.etc:83 | 词法识别；语义待验证 |
 | [drop prob count] | 4 | 4 | etc/itemdropinfo_clearreward.etc:1 | 词法识别；语义待验证 |
 | [drop prob number] | 1 | 1 | etc/serverparameter.etc:28 | 词法识别；语义待验证 |
-| [drop prob] | 4 | 4 | etc/itemdropinfo_clearreward.etc:3 | 词法识别；语义待验证 |
-| [dungeon difficulty drop bonusrate] | 4 | 4 | etc/itemdropinfo_clearreward.etc:91 | 词法识别；语义待验证 |
+| [drop prob] | 4 | 4 | etc/itemdropinfo_clearreward.etc:3 | 普通怪物及物件表每行是起止等级、金币、堆叠、装备、配方、宠物装备五项概率。通关表另读。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
+| [dungeon difficulty drop bonusrate] | 4 | 4 | etc/itemdropinfo_clearreward.etc:91 | 普通怪物表按五个掉落类别分别读取四档难度倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [dungeon difficulty drop prob] | 1 | 1 | etc/itemdropinfo_monster_hell.etc:3 | 词法识别；语义待验证 |
 | [dungeon difficulty exp bonusrate] | 1 | 1 | etc/serverparameter.etc:17 | 词法识别；语义待验证 |
 | [dungeon difficulty gold drop bonusrate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:108 | 词法识别；语义待验证 |
@@ -392,7 +392,7 @@
 | [gold card blank item] | 1 | 1 | etc/itemdropinfo_clearreward.etc:327 | 词法识别；语义待验证 |
 | [gold card cost table] | 1 | 1 | etc/itemdropinfo_clearreward.etc:125 | 词法识别；语义待验证 |
 | [gold card create rate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:325 | 词法识别；语义待验证 |
-| [gold drop ref table] | 1 | 1 | etc/itemdropinfo_common.etc:1 | 词法识别；语义待验证 |
+| [gold drop ref table] | 1 | 1 | etc/itemdropinfo_common.etc:1 | 按实际等级取金币基数和上下浮动百分比，金币袋另按基数计算。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [gold limit from level] | 1 | 1 | etc/goldlimitbylevel.etc:1 | 词法识别；语义待验证 |
 | [gold reward table] | 1 | 1 | quest/questparameter.etc:131 | 词法识别；语义待验证 |
 | [good] | 11 | 1 | etc/npcrelationevent.etc:3 | 词法识别；语义待验证 |
@@ -433,7 +433,7 @@
 | [integer] | 5 | 1 | etc/gunnerdefaultguninfo.etc:3 | 词法识别；语义待验证 |
 | [inventory limit] | 3 | 1 | etc/premiumlist.etc:163 | 词法识别；语义待验证 |
 | [invest option] | 1 | 1 | etc/amplifyitem.etc:51 | 词法识别；语义待验证 |
-| [item drop ref table] | 4 | 4 | etc/itemdropinfo_clearreward.etc:367 | 词法识别；语义待验证 |
+| [item drop ref table] | 4 | 4 | etc/itemdropinfo_clearreward.etc:367 | 普通怪物表按实际等级查下减、上加值，生成等级区间左闭右开。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [item initial cooltime] | 1 | 1 | etc/power.etc:41 | 词法识别；语义待验证 |
 | [item] | 19 | 4 | etc/ori_newcashshop.etc:16220 | 词法识别；语义待验证 |
 | [items] | 7 | 1 | etc/premiumlist.etc:36 | 词法识别；语义待验证 |
@@ -478,7 +478,7 @@
 | [monster exp bonusrate] | 1 | 1 | etc/serverparameter.etc:10 | 词法识别；语义待验证 |
 | [monster exp weight] | 1 | 1 | etc/deathtower.etc:211 | 词法识别；语义待验证 |
 | [monster image index pair] | 1 | 1 | etc/dialogwindowimageindex.etc:137 | 词法识别；语义待验证 |
-| [monster type drop bonusrate] | 2 | 2 | etc/itemdropinfo_monseter.etc:100 | 词法识别；语义待验证 |
+| [monster type drop bonusrate] | 2 | 2 | etc/itemdropinfo_monseter.etc:100 | 普通怪物表按五个类别分别读取普通、两类精英和领主倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [move speed] | 1 | 1 | etc/cleanpadbuff.etc:21 | 词法识别；语义待验证 |
 | [name] | 28 | 1 | etc/premiumlist.etc:224 | 词法识别；语义待验证 |
 | [nation code] | 3 | 3 | etc/etcparameter.etc:1 | 词法识别；语义待验证 |
@@ -503,7 +503,7 @@
 | [ozma] | 1 | 1 | etc/gmlist.etc:28 | 词法识别；语义待验证 |
 | [package] | 1 | 1 | etc/newcashshop.etc:162813 | 词法识别；语义待验证 |
 | [pants avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:952 | 词法识别；语义待验证 |
-| [party member drop bonusrate] | 2 | 2 | etc/itemdropinfo_clearreward.etc:103 | 词法识别；语义待验证 |
+| [party member drop bonusrate] | 2 | 2 | etc/itemdropinfo_clearreward.etc:103 | 普通怪物表按五个类别分别读取一至四人倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [party rates] | 1 | 1 | etc/hellparty.etc:11 | 词法识别；语义待验证 |
 | [party user number drop bonusrate] | 1 | 1 | etc/serverparameter.etc:48 | 词法识别；语义待验证 |
 | [party user number exp bonusrate] | 1 | 1 | etc/serverparameter.etc:12 | 词法识别；语义待验证 |
@@ -603,8 +603,8 @@
 | [special items] | 1 | 1 | etc/chaosfpshop.etc:115 | 词法识别；语义待验证 |
 | [speciality bonus] | 1 | 1 | character/expertjob.etc:89 | 词法识别；语义待验证 |
 | [speciality class] | 1 | 1 | character/expertjob.etc:77 | 词法识别；语义待验证 |
-| [stamina recover dialog] | 1 | 1 | etc/tutorialinfo.etc:239 | 词法识别；语义待验证 |
-| [stamina recovery cost] | 1 | 1 | etc/serverparameter.etc:107 | 词法识别；语义待验证 |
+| [stamina recover dialog] | 1 | 1 | etc/tutorialinfo.etc:239 | 按顺序登记虚弱恢复窗口的对话字符串引用，通过 string.lst 解析。 |
+| [stamina recovery cost] | 1 | 1 | etc/serverparameter.etc:107 | 从等级 1 起逐级给出体力 10 恢复到 100 的金币基数。超出表尾取最后一项。实际费用为基数乘以缺少的体力再整除 90。见[虚弱恢复](../../../resources/stamina-recovery.md)。 |
 | [stand up invincible time] | 2 | 2 | etc/etcparameter.etc:73 | 词法识别；语义待验证 |
 | [stat random variation] | 2 | 2 | etc/etcparameter.etc:4445 | 词法识别；语义待验证 |
 | [stat weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2568 | 词法识别；语义待验证 |
@@ -645,7 +645,7 @@
 | [water resistance] | 1 | 1 | etc/cleanpadbuff.etc:32 | 词法识别；语义待验证 |
 | [white ip] | 1 | 1 | etc/whiteipportlist.etc:1 | 词法识别；语义待验证 |
 | [white port] | 1 | 1 | etc/whiteipportlist.etc:393 | 词法识别；语义待验证 |
-| [world drop] | 4 | 4 | etc/worlddropwararea.etc:1 | 词法识别；语义待验证 |
+| [world drop] | 4 | 4 | etc/worlddropwararea.etc:1 | 普通 worlddrop.etc 按怪物等级读取第二列和物品、权重对，以 -1 结束。参考服用有效权重和覆盖第二列，先判概率再抽物品。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [내용] | 2 | 1 | sample/tutorialtipsample.etc:9 | 词法识别；语义待验证 |
 | [이미지경로] | 2 | 1 | sample/tutorialtipsample.etc:14 | 词法识别；语义待验证 |
 | [일련번호] | 2 | 1 | sample/tutorialtipsample.etc:4 | 词法识别；语义待验证 |

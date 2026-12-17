@@ -28,6 +28,12 @@
 
 [原指令与摘要](evidence/game-cursor-exe.json)、[指令正文](evidence/game-cursor-exe.txt)、[REA 反编译证据](evidence/game-cursor-rea.json)可复核上述链路，生成工具为 `tools/game_cursor_evidence.py`。
 
+## 锁定与解除指针
+
+`A6C0B6..A6C1D9` 将管理器的光标类型作为第三个参数交给 `A6BB70`。类型非零时先分派操作，`A6BE70..A6BE8D` 的 10 和 11 分别以 Base.img 第 160 和 164 帧为末帧。原图自带“锁定”和“解除”文字。`A6BF62..A6BF95` 左键状态为 1 时直接取末帧，其余时间以同一时钟毫秒数除以 100 取整、模 10，按 `EBE9B0` 的有符号偏移 -3、-3、-3、-3、-3、-2、-1、0、-1、-2 取帧。始终用原有指针热点、透明度和最终绘制顺序。
+
+`tests/test_game_cursor.py` 隔离执行这两个类型的原分支，覆盖每一步开始和末尾。物品锁操作与类型的对应由 [物品锁](item-box.md) 的下一步操作选择，未在这版 EXE 中证实物品锁专用输入分支。实测左右 Alt、空格、松键、失焦、永久锁和申请解锁中均使用真实离屏输入。
+
 ## 层级、输入和生命周期
 
 用户授权的官方进程只读观察见 [game-cursor-runtime.json](evidence/game-cursor-runtime.json)：模式为 1，鼠标控件是其共同父容器最后一个子项，高于业务窗口容器。这次观察不包含内存写入或桌面输入，不将单次快照推广为所有模块的运行验收。

@@ -1,0 +1,190 @@
+//! CNRDStackNumberSet 的物品移动和丢弃模式。窗口暂存端点，不修改物品实例。
+use super::InventoryCommand;
+use super::{GameUi, item_info::ItemAddress};
+use crate::{
+    assets::Assets,
+    font::Font,
+    layout,
+    scene::{EventKind, Scene, UiEvent},
+};
+use anyhow::{Context, Result};
+use dnf_game::inventory::DiscardKind;
+use dnf_pvf::ui::{
+    Control, Parameters,
+    parameters::{Button, EditBox},
+};
+
+#[derive(Debug, Clone)]
+pub(super) struct CNRDStackNumberSet {
+    pub discard: Option<DiscardKind>,
+    pub source: ItemAddress,
+    pub destination: Option<ItemAddress>,
+    pub pointer: [i32; 2],
+    pub maximum: u32,
+    pub text: String,
+}
+
+impl CNRDStackNumberSet {
+    /// A75030 的 Popup 50～62、原编辑区与四个步进按钮。A74F81 按鼠标位置限制在屏幕内。
+    pub(super) fn build(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+    ) -> Result<()> {
+        let path = "interface/popup.img";
+        let [w, h] = assets.sprite(path, 50)?.canvas;
+        let x = (self.pointer[0] - 51).clamp(0, 640 - w);
+        let y = (self.pointer[1] - 53).clamp(0, 480 - h);
+        scene.begin_modal();
+        layout::image(scene, assets, "stack-number:panel", path, 50, [x, y])?;
+        let edit = scene.add_control(
+            Control::new(
+                "stack-number:input",
+                [x + 38, y + 17],
+                Parameters::EditBox(EditBox {
+                    background: None,
+                    size: [70, font.height],
+                    max_units: 10,
+                    text_width_limit: 70,
+                    string_id: 0,
+                }),
+            )?,
+            assets,
+        )?;
+        scene.set_edit_color(edit, [255, 227, 171, 255])?;
+        scene.set_text(edit, &self.text, font)?;
+        scene.focus(Some(edit))?;
+        let editor = scene.states[edit.index()]
+            .editor
+            .as_mut()
+            .context("missing stack number edit")?;
+        editor.digits_only = true;
+        editor.anchor = 0;
+        for (name, dx, dy, base) in [
+            ("plus", 115, 15, 51),
+            ("minus", 115, 23, 54),
+            ("plus-ten", 130, 8, 57),
+            ("minus-ten", 130, 22, 60),
+        ] {
+            scene.add_control(
+                Control::new(
+                    format!("stack-number:{name}"),
+                    [x + dx, y + dy],
+                    Parameters::Button(Button {
+                        path: path.into(),
+                        frames: [base, base + 1, base + 2, base],
+                    }),
+                )?,
+                assets,
+            )?;
+        }
+        layout::numbered_button(
+            scene,
+            assets,
+            font,
+            "stack-number:ok",
+            0x5398,
+            [x + 25, y + 41],
+            12,
+        )?;
+        layout::numbered_button(
+            scene,
+            assets,
+            font,
+            "stack-number:cancel",
+            0x5399,
+            [x + 86, y + 41],
+            12,
+        )?;
+        scene.register_window(scene.id(scene.modal_start)?, 0, [x, y, w, h], [0; 4], true)
+    }
+}
+
+impl GameUi {
+    /// 物品数量输入独占键鼠，确认时重新校验槽位，外层窗口关闭时丢弃本次输入。
+    pub(crate) fn setting_stack_number(&self) -> bool {
+        self.inventory.stack_number.is_some()
+    }
+
+    /// A749D0 取消时不向频道提交命令。
+    pub(crate) fn cancel_stack_number(&mut self) {
+        self.inventory.stack_number = None;
+    }
+
+    /// A758F0 按一或十改变数字。A75390 重新检查来源后才交给 488820。
+    pub(crate) fn stack_number_events(
+        &mut self,
+        assets: &Assets,
+        events: &[UiEvent],
+    ) -> Result<(bool, Option<InventoryCommand>)> {
+        let Some(pending) = self.inventory.stack_number.as_mut() else {
+            return Ok((false, None));
+        };
+        for event in events {
+            let Some(name) = event.name.strip_prefix("stack-number:") else {
+                continue;
+            };
+            match &event.kind {
+                EventKind::TextChanged(text) if name == "input" => {
+                    if text
+                        .parse::<u64>()
+                        .is_ok_and(|n| n > u64::from(pending.maximum))
+                    {
+                        pending.text = pending.maximum.to_string();
+                        return Ok((true, None));
+                    }
+                    pending.text.clone_from(text);
+                    continue;
+                }
+                EventKind::Submitted(text) if name == "input" => pending.text.clone_from(text),
+                EventKind::Clicked if name == "cancel" => {
+                    self.cancel_stack_number();
+                    return Ok((true, None));
+                }
+                EventKind::Clicked if name == "ok" => {}
+                EventKind::Clicked => {
+                    let delta = match name {
+                        "plus" => 1,
+                        "minus" => -1,
+                        "plus-ten" => 10,
+                        "minus-ten" => -10,
+                        _ => continue,
+                    };
+                    let next = pending
+                        .text
+                        .parse::<u32>()
+                        .unwrap_or(0)
+                        .saturating_add_signed(delta);
+                    pending.text = next.min(pending.maximum).to_string();
+                    return Ok((true, None));
+                }
+                _ => continue,
+            }
+            let amount = pending.text.parse::<u32>().unwrap_or(0);
+            if amount == 0 || amount > pending.maximum {
+                self.cancel_stack_number();
+                return Ok((true, None));
+            }
+            let request = self.inventory.stack_number.take().unwrap();
+            if let Some(kind) = request.discard {
+                let command =
+                    self.select_discard(assets, request.source, request.pointer, kind, amount)?;
+                return Ok((true, command));
+            }
+            let command = if self.storage_open() {
+                self.storage_move(
+                    assets,
+                    request.source,
+                    request.destination,
+                    request.pointer,
+                    Some(amount),
+                )?
+            } else {
+                None
+            };
+            return Ok((true, command.map(InventoryCommand::Move)));
+        }
+        Ok((false, None))
+    }
+}

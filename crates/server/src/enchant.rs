@@ -196,6 +196,9 @@ impl Session {
                 if !card.slots.contains(&equ.slot) {
                     return Ok(vec![0, 0x17]);
                 }
+                if crate::item_attr::locked(&tx, id, 0, slot)? {
+                    return Ok(vec![0, 0x17]);
+                }
                 let Some(plan) =
                     EnchantPlan::prepare(&store.equipment, &data.inventory, recipe, slot, exp)
                 else {

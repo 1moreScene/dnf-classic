@@ -159,7 +159,7 @@ impl Direction {
     }
 
     /// 迷宫位置以格子为单位，不与 MAP 的像素坐标混用。
-    fn neighbor(self, [x, y]: [i32; 2]) -> [i32; 2] {
+    pub fn neighbor(self, [x, y]: [i32; 2]) -> [i32; 2] {
         match self {
             Self::Left => [x - 1, y],
             Self::Right => [x + 1, y],
@@ -255,6 +255,12 @@ impl DungeonEntry {
     /// 判断是否可以沿通知 29 的复用分支恢复。
     pub fn visited(&self, position: [u8; 2]) -> bool {
         self.visited.contains_key(&position)
+    }
+
+    /// 108E53C 只包含已经建立的地图，当前房和回访缓存共同构成这张表。
+    pub fn loaded_room(&self, position: [u8; 2]) -> Option<&Room> {
+        self.room.as_ref().filter(|room| room.start.position == position)
+            .or_else(|| self.visited.get(&position))
     }
 
     /// 从选图门复查无任务条件、最低等级及普通难度，不默许材料、任务或地狱条件。

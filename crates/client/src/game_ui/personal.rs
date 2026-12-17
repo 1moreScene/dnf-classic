@@ -3,10 +3,56 @@ use super::catalog::{
     PERSONAL_ATTRIBUTE_STRINGS, PERSONAL_ATTRIBUTE_X, PERSONAL_ATTRIBUTE_Y, PERSONAL_EQUIPMENT_X,
     PERSONAL_EQUIPMENT_Y,
 };
-use super::{IRDWindow, PlayerView, window};
-use crate::{assets::Assets, font::Font, layout, scene::Scene, tabs::Tab};
+use super::{IRDWindow, PlayerView, item_info, item_inventory, window};
+use crate::{
+    appearance::AppearanceMotion,
+    assets::Assets,
+    font::Font,
+    layout,
+    scene::{ControlId, Scene},
+    tabs::Tab,
+};
 use anyhow::{Result, ensure};
+use dnf_protocol::player::PlayerData;
 use serde::Serialize;
+
+/// A05B60 的命中与两页绘制共用部位坐标。A07275 以 19 打开 42 号说明窗，不登记背包拖放。
+fn worn_slots(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    owner: ControlId,
+    [x, y]: [i32; 2],
+    data: &PlayerData,
+    group: &str,
+    slots: std::ops::Range<u8>,
+) -> Result<()> {
+    for slot in slots {
+        let index = usize::from(slot);
+        let position = [
+            x + PERSONAL_EQUIPMENT_X[index],
+            y + PERSONAL_EQUIPMENT_Y[index],
+        ];
+        let item = item_info::worn(data, slot);
+        if let Some(item) = &item {
+            item_inventory::item_icon(
+                scene,
+                assets,
+                &format!("personal:{group}:{slot}"),
+                item.id,
+                position,
+            )?;
+        }
+        scene.item_slot(
+            owner,
+            position,
+            item_info::PERSONAL_INFO,
+            3,
+            slot.into(),
+            item.as_ref(),
+        );
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDNewMyInfoPopUpWindow {
@@ -83,7 +129,7 @@ impl CNRDNewMyInfoPopUpWindow {
                 0,
                 [x - 1, y + 41],
             )?;
-            crate::appearance::AppearanceMotion::add_preview_rect(
+            AppearanceMotion::add_preview_rect(
                 scene,
                 assets,
                 character,
@@ -98,6 +144,8 @@ impl CNRDNewMyInfoPopUpWindow {
                 14,
                 [x + 1, y + 43],
             )?;
+            // A0A964 在头像前景之后、属性底图之前绘制十个穿戴部位。
+            worn_slots(scene, assets, frame.first, [x, y], data, "equipment", 9..19)?;
             layout::image(
                 scene,
                 assets,
@@ -219,25 +267,6 @@ impl CNRDNewMyInfoPopUpWindow {
             scene.set_value(scroll, self.attribute_scroll.try_into()?)?;
             scene.set_scroll_thumb_hover(scroll, 21, assets)?;
             scene.register_scroll_region(scroll, [-254, 0, 263, 144])?;
-            if let Some(details) = data.local_details() {
-                for item in details
-                    .equipment
-                    .iter()
-                    .filter(|item| (9..19).contains(&item.slot))
-                {
-                    let slot = usize::from(item.slot);
-                    super::item_inventory::item_icon(
-                        scene,
-                        assets,
-                        &format!("personal:equipment:{slot}"),
-                        item.id,
-                        [
-                            x + PERSONAL_EQUIPMENT_X[slot],
-                            y + PERSONAL_EQUIPMENT_Y[slot],
-                        ],
-                    )?;
-                }
-            }
         } else if self.page == 1 {
             layout::image(
                 scene,
@@ -247,6 +276,20 @@ impl CNRDNewMyInfoPopUpWindow {
                 5,
                 [x - 1, y + 41],
             )?;
+            // A0C1D7..A0C237 以加法混合绘制脚下光环，再从 +1A0 取休息动作。
+            layout::additive_image(scene, assets, "personal:circle", IMAGE, 12, [x, y + 149])?;
+            AppearanceMotion::add_rest_preview(
+                scene,
+                assets,
+                character,
+                "personal:preview",
+                [x + 60, y + 180],
+            )?;
+            worn_slots(scene, assets, frame.first, [x, y], data, "avatar", 0..9)?;
+            // A0C280 先取宠物本体，存在时才由 A0AE80 绘制本体和三件宠物装备。
+            if item_info::worn(data, 19).is_some() {
+                worn_slots(scene, assets, frame.first, [x, y], data, "creature", 19..23)?;
+            }
         }
         frame.finish(scene, window.handle.generation, focused)?;
         Ok(())

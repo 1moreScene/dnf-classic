@@ -3,6 +3,50 @@ use super::{Reader, Result, decode_state_arguments, encode_state_arguments};
 
 pub const EQUIPMENT_EFFECT: u16 = 0x2d;
 
+/// 项目可靠对等扩展。独立编号，不修改原 13、14、2D 的正文或事件含义。
+pub const TIMED_EQUIPMENT: u16 = u16::MAX;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimedEquipmentPacket {
+    pub owner: [u16; 2],
+    pub position: [u8; 2],
+    pub seed: u32,
+    pub slot: u8,
+    pub item: u32,
+    pub remaining_ms: u32,
+}
+
+impl TimedEquipmentPacket {
+    /// 只发送穿戴来源与剩余时间，属性、倍率和最大时长由接收端自行查询。
+    pub fn message(self) -> crate::nudp::PeerMessage {
+        let mut body = Vec::with_capacity(19);
+        for id in self.owner {
+            body.extend(id.to_le_bytes());
+        }
+        body.extend(self.position);
+        body.extend(self.seed.to_le_bytes());
+        body.push(self.slot);
+        body.extend(self.item.to_le_bytes());
+        body.extend(self.remaining_ms.to_le_bytes());
+        crate::nudp::PeerMessage { kind: 2, opcode: TIMED_EQUIPMENT, body }
+    }
+
+    /// 严格消费固定长度正文，零剩余时间表示撤销。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let packet = Self {
+            owner: [r.u16()?, r.u16()?],
+            position: [r.u8()?, r.u8()?],
+            seed: r.u32()?,
+            slot: r.u8()?,
+            item: r.u32()?,
+            remaining_ms: r.u32()?,
+        };
+        r.finish()?;
+        Ok(packet)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EquipmentEffectPacket {
     pub owner: [u16; 2],

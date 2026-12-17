@@ -15,6 +15,31 @@ pub enum Destination {
     RequiresClear { town: u8, dungeon: i32 },
 }
 
+/// 选角响应 411637..411686 将势力战和公会基地转到赫顿玛尔，再查找登录区域。
+pub fn login_entry(archive: &Archive, town: u8, actor_id: u16) -> Result<AreaState> {
+    let town = match town {
+        7 | 8 => 2,
+        id => id,
+    };
+    gate_entry(archive, town, actor_id)
+}
+
+/// 从指定城镇的 TWN 取首个 [gate] 及出生点；离线地图检查也可直接指定城镇。
+pub fn gate_entry(archive: &Archive, town: u8, actor_id: u16) -> Result<AreaState> {
+    let declaration = Town::load(archive, town)?;
+    let gate = declaration.login_area()?;
+    let [x, y] = gate.parameters.as_slice() else {
+        anyhow::bail!("town {town} gate needs login coordinates");
+    };
+    Ok(AreaState {
+        actor_id,
+        town,
+        area: gate.id,
+        position: [(*x).try_into()?, (*y).try_into()?],
+        direction: 5,
+    })
+}
+
 /// 48FDA0 按声明顺序取第一个包含角色原点的半开矩形，停留时以记录序号去重。
 pub fn gate_at(map: &Map, [x, y]: [i32; 2]) -> Option<usize> {
     map.town_movable_area

@@ -77,6 +77,8 @@ pub struct CharacterRuntime {
     pub horizontal_motion: AxisMotionState,
     pub vertical_motion: AxisMotionState,
     pub controlling: bool,
+    /// 4DA6B0 选出的地面对象仅对本轮本机指令有效。
+    pub pickup_target: Option<u16>,
 }
 /// 所属职业/对象构造器提供的初始资料，公共执行器不内置某职业的参数。
 pub struct RuntimeDefinition<'a> {
@@ -233,14 +235,22 @@ impl CharacterRuntime {
         Ok(())
     }
 
-    /// 房间对象集合被替换时，来源身份和受体时钟一起失效。
+    /// 新副本重置角色效果，房间之间的移动只处理地图对象关系。
     pub fn clear_object_effects(&mut self) -> Result<()> {
-        if self.appendages.has_mind_control() {
-            self.resources.stop_sound_group(0);
-        }
+        self.leave_room_objects(self.resources.now_ms)?;
         self.appendages = Default::default();
         self.skill_effects.clear();
         self.resources.enchantments.clear();
+        Ok(())
+    }
+
+    /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
+    pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        if self.appendages.has_mind_control() {
+            self.resources.stop_sound_group(0);
+        }
+        self.appendages.change_room(now);
+        self.resources.advance_enchantments(now);
         self.damage_box_enabled = true;
         self.held_by_object = false;
         self.release_forced_position()
@@ -381,6 +391,7 @@ impl CharacterRuntime {
             horizontal_motion: AxisMotionState::Stopped,
             vertical_motion: AxisMotionState::Stopped,
             controlling: true,
+            pickup_target: None,
         };
         result.refresh_base_attributes()?;
         result.enter_common_action(ActionEntryRequest {
@@ -895,7 +906,8 @@ impl CharacterRuntime {
                 .resources
                 .motion_handle(ActionMotion::NormalAttack, 0)
                 .is_some(),
-            pick_up_instead_of_attack: false,
+            pick_up_instead_of_attack: self.pickup_target.is_some()
+                && self.resources.motion_handle(ActionMotion::GetItem, 0).is_some(),
             jump_phase: self.action.jump_phase,
             jump_attack_limit: self.action.jump_attack_limit,
             jump_attack_count: self.action.jump_attack_count,

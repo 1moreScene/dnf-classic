@@ -89,6 +89,59 @@ fn breakable_grass() -> Result<()> {
     Ok(())
 }
 
+/// 冰宫入口的冰柱来自普通行，打碎后沿 OBJ、PTL、ANI 实际绘制碎片。
+#[test]
+fn breakable_ice_column() -> Result<()> {
+    use dnf_game::particle_scene::{ParticleRandom, Visual};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, _) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let (&index, m) = maps
+        .maps
+        .iter()
+        .find(|(_, m)| {
+            m.path
+                .to_ascii_lowercase()
+                .ends_with("icepalace/(2,1)icepalacestart.map")
+        })
+        .context("missing IcePalace start map")?;
+    let room = scene.entry.loading_room()?;
+    room.map_index = index;
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &m.path, &m.map)?;
+    let mut world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    world.advance_traps(&assets.pvf, 0, std::sync::Arc::from([]), false, None)?;
+    let traps = world.traps.as_mut().context("missing MAP objects")?;
+    // 固定随机时钟和显示档位，避免碎片随机生成在地面以下，首帧就被回收。
+    let random = ParticleRandom {
+        clock: || 0,
+        ..Default::default()
+    };
+    traps.particles.configure(Default::default(), &random);
+    traps.particles.set_effect_rate(2);
+    let column = traps
+        .world
+        .instances
+        .iter_mut()
+        .find(|o| o.definition.index == 8152)
+        .context("missing IceColumn")?;
+    let [x, y, _] = column.position();
+    column.damage(column.definition.document.hp_max.unwrap(), true, 10)?;
+    assert!(column.dead);
+    world.advance_traps(&assets.pvf, 10, std::sync::Arc::from([]), false, None)?;
+    let particles = &world.traps.as_ref().unwrap().particles.particles;
+    assert!(particles.iter().any(|p| {
+        matches!(&p.visual, Visual::Animation(path, _) if path.to_ascii_lowercase().contains("icecolumnparticle"))
+    }));
+    world.follow_world([x, y]);
+    let mut font = Font::new(assets.font()?)?;
+    world
+        .scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
+        .render(&mut assets, &mut font, &mut Canvas::new(640, 480)?)?;
+    Ok(())
+}
+
 /// 用洛兰 108 的实际特殊物件排布验证通知绑定、破坏、粒子、通行和隐藏怪的绘制。
 #[test]
 fn breakable_room() -> Result<()> {
@@ -603,7 +656,7 @@ fn breakable_fairy() -> Result<()> {
     assert_eq!(o.position()[2], 50);
     assert_eq!(o.attached.len(), 2);
     assert!(o.attack.is_some() && !o.attack_boxes().is_empty());
-    scene.attack_fairies(&mut active)?;
+    scene.attack_fairies(&mut active, &assets.pvf)?;
     let o = &mut active.player.objects.instances[0];
     assert!(
         o.dead,
@@ -663,17 +716,35 @@ fn breakable_fairy_effects() -> Result<()> {
             a.player.runtime.hp.value = 1;
             a.player.usage.mp.value = 0;
             let now = a.player.runtime.resources.now_ms;
-            scene.grant_fairy(a, &p, false, effect)?;
+            let animations = a.player.effects.recovery.len();
+            scene.grant_fairy(a, &assets.pvf, &p, false, effect)?;
             a.effects.advance_restores(&mut a.player, now + 1000)?;
             a.effects.buffs.sync(&mut a.player, &assets.pvf, now)?;
             let r = &a.player.runtime;
             match kind {
                 20..=22 => {
+                    let paths: Vec<_> = a.player.effects.recovery[animations..]
+                        .iter()
+                        .map(|v| v.effect.path.as_str())
+                        .collect();
+                    let heal = "common/commoneffect/animation/heal.ani";
+                    let mp_up = "common/commoneffect/animation/mpup.ani";
+                    assert_eq!(
+                        paths,
+                        match kind {
+                            20 => vec![heal],
+                            21 => vec![mp_up],
+                            _ => vec![heal, mp_up],
+                        }
+                    );
                     assert_eq!(r.hp.value, if kind == 21 { 1 } else { hp });
                     assert_eq!(a.player.usage.mp.value, if kind == 20 { 0 } else { mp });
                 }
                 23 => assert_eq!(r.resources.motions.damage_type(), 1),
-                24 => assert!(r.defense.protected),
+                24 => {
+                    assert!(r.defense.protected);
+                    assert_eq!(a.player.effects.equipment_alpha, Some(0x64));
+                }
                 25 => assert!(r.has_active_status(ActiveStatus::Bless)),
                 26 => assert!(r.has_active_status(ActiveStatus::Haste)),
                 _ => unreachable!(),
@@ -684,6 +755,154 @@ fn breakable_fairy_effects() -> Result<()> {
             assert!(!a.player.runtime.defense.protected);
         }
     }
+    Ok(())
+}
+
+/// 洛兰通知 29 通过实际门切换地图，角色效果保留原期限，旧房的物件和范围不续用。
+#[test]
+fn breakable_fairy_change_room() -> Result<()> {
+    use dnf_game::character::active_status::ActiveStatus;
+    use dnf_game::passive_object::{ObjectDefinition, fairy::Fairy};
+    use dnf_protocol::dungeon::{MapCreateInfo, Notification, StartMap};
+    use dnf_pvf::equipment::{ChangeStatus, EquipmentEffect};
+    use dnf_pvf::ui::Parameters;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    scene.entry.release_loading()?;
+    let target = active.player.runtime.network_identity.unwrap();
+    let packet = dnf_protocol::peer::HitPacket {
+        attacker: [0xf000, 7],
+        target,
+        contact_x_bits: 0,
+        contact_remaining: [0; 5],
+        random_seed: 0,
+        stuck: false,
+    };
+    active.player.runtime.hp.value = 1;
+    for id in [2002, 2300, 2400, 2500, 2600] {
+        let f = Fairy::from_index(id).unwrap();
+        let def = ObjectDefinition::load(&assets.pvf, id)?;
+        scene.grant_fairy(
+            &mut active,
+            &assets.pvf,
+            &packet,
+            f.group,
+            f.effect(&def.document.int_data)?,
+        )?;
+    }
+    let initial = active
+        .player
+        .runtime
+        .attributes
+        .integer("[physical attack]")?;
+    for (kind, value, duration) in [(0, 10., 1000), (4, 20., 2000), (10, -10., 2000)] {
+        let effect = EquipmentEffect::Stat(ChangeStatus {
+            kind,
+            percent: false,
+            value,
+        });
+        active.effects.apply_change(&effect, duration, 0);
+    }
+    scene.update_auras(&mut active, &assets.pvf, 0)?;
+    active.player.advance_particles(&assets.pvf)?;
+    let before = scene.scene(&mut assets, &mut font, &active)?;
+    assert!(before.find("hud:status:0:moving").is_ok());
+    assert!(before.find("hud:status:1:moving").is_ok());
+    assert!(before.find("hud:status:2:moving").is_err());
+    let layout = scene.entry.layout().unwrap();
+    let old = scene.combat.position;
+    let next = layout
+        .rooms
+        .iter()
+        .find(|r| r.exits.contains(&old))
+        .unwrap();
+    let start = StartMap {
+        position: next.position,
+        map_random_seed: 1,
+        dungeon_flags: 0,
+        info: MapInfo::Create(MapCreateInfo {
+            map_index: next.maps[0],
+            monsters: vec![],
+            items: vec![],
+            hell_enabled: 0,
+        }),
+    };
+    scene.change_room(
+        &mut assets,
+        &maps,
+        &Notification::StartMap(start).frame()?,
+        &mut active,
+        &mut Default::default(),
+        500,
+    )?;
+    assert_ne!(old, scene.combat.position);
+    active.player.runtime.resources.now_ms = 500;
+    scene.update_auras(&mut active, &assets.pvf, 500)?;
+    active.player.advance_particles(&assets.pvf)?;
+    let r = &active.player.runtime;
+    assert!(r.hp.value > 1);
+    assert_eq!(r.attributes.integer("[physical attack]")?, initial + 10);
+    assert!(r.defense.protected);
+    assert_eq!(r.resources.motions.damage_type(), 1);
+    for kind in [ActiveStatus::Bless, ActiveStatus::Haste] {
+        let instance = &r.resources.statuses.get(kind).instances[0];
+        assert_eq!(instance.started, 0);
+        assert!(instance.source.identity.is_none());
+    }
+    assert!(
+        r.resources
+            .statuses
+            .layers()
+            .any(|l| l.owner == Some(ActiveStatus::Haste))
+    );
+    let mut after = scene.scene(&mut assets, &mut font, &active)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    for (index, expected) in [1, 0x3c].into_iter().enumerate() {
+        let id = after.find(&format!("hud:status:{index}:1"))?;
+        let Parameters::Image(img) = after.parameters(id)? else {
+            panic!()
+        };
+        assert_eq!(img.sprite.frame, expected);
+        after.pointer = Some(after.state(id)?.position);
+        let help = after
+            .render_help(&mut assets, &mut font, &mut canvas, true, None)?
+            .unwrap();
+        assert_eq!(help.control, id);
+        let text = if index == 0 {
+            format!(
+                "{} : +10\n{} : +20",
+                assets.strings.getStr(0x151)?,
+                assets.strings.getStr(0x155)?
+            )
+        } else {
+            format!("{} : -10", assets.strings.getStr(0x174)?)
+        };
+        assert_eq!(help.text, text);
+    }
+    for now in [1000, 2000, 2250, 6999, 7000] {
+        active.player.runtime.resources.now_ms = now;
+        scene.update_auras(&mut active, &assets.pvf, now)?;
+        let view = scene.scene(&mut assets, &mut font, &active)?;
+        assert_eq!(view.find("hud:status:0:1").is_ok(), now < 2000);
+        assert_eq!(view.find("hud:status:0:moving").is_ok(), now == 2000);
+        assert_eq!(active.player.runtime.defense.protected, now < 7000);
+        assert_eq!(
+            active.player.runtime.resources.motions.damage_type() == 1,
+            now < 7000
+        );
+    }
+    assert!(active.player.effects.equipment_alpha.is_none());
+    assert!(
+        active
+            .player
+            .particles
+            .particles
+            .iter()
+            .any(|p| p.document.max_count == 16)
+    );
     Ok(())
 }
 

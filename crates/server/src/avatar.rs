@@ -43,7 +43,7 @@ pub(super) fn absolute_deadline(limit: Option<i32>, end: i64) -> i64 {
 }
 
 /// 只发送有变化的物品槽，空槽使用客户端已识别的删除编号。
-fn changed(space: u8, items: Vec<Item>) -> Result<Frame> {
+pub(super) fn changed(space: u8, items: Vec<Item>) -> Result<Frame> {
     Ok(Frame {
         kind: 0,
         opcode: UPDATE_ITEM_LIST,
@@ -82,22 +82,23 @@ impl Store {
         if let Some(jewel) = rules.jewels.get(&id) {
             return deadline(&jewel.numbers, start, end);
         }
-        if let Some(item) = rules.stackables.get(&id).filter(|s| s.material.is_some() || s.consumable.is_some()) {
+        if let Some(item) = rules.stackables.get(&id).filter(|s| s.material.is_some() || s.consumable.is_some() || s.booster.is_some()) {
             return stack_expiry(item.consumable.as_ref().and_then(|s|s.period_days),start,absolute_deadline(item.expiration_date, end));
         }
-        Ok(0)
+        // 未指定脚本使用天数的物品也必须遵守实例本身的截止时间。
+        Ok(end)
     }
 
     /// 到期行退出库存并释放槽位，返回下次必须刷新的时间。
-    pub(super) fn expire(&self, db: &Connection, id: i64) -> Result<(i64, [Vec<Item>; 2], bool)> {
+    pub(super) fn expire(&self, db: &Connection, id: i64) -> Result<(i64, [Vec<Item>; 8], bool)> {
         let time = now()?;
-        let rows=db.prepare("SELECT rowid,space,slot,item_id,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space IN (0,1,3)")?
+        let rows=db.prepare("SELECT rowid,space,slot,item_id,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space IN (0,1,2,3,7)")?
             .query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?,r.get::<_,u32>(3)?,r.get(4)?,r.get(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut next = 0;
-        let mut removed: [Vec<Item>; 2] = Default::default();
+        let mut removed: [Vec<Item>; 8] = Default::default();
         let mut worn = false;
         for (key, space, slot, item, start, end) in rows {
-            let end = if space == 0 {
+            let end = if matches!(space, 0 | 2 | 7) {
                 self.stack_deadline(item, start, end)?
             } else {
                 let Some(a) = self.equipment.get(item)?.avatar.as_ref() else {
@@ -114,11 +115,14 @@ impl Store {
                 }
                 continue;
             }
+            // PVF 的绝对到期日可能早于库中时间，已到期的行连同锁一起回收。
+            db.execute("DELETE FROM character_item_locks WHERE character_id=?1 AND item_space=?2 AND slot_index=?3",
+                       params![id, space, slot])?;
             db.execute(
                 "DELETE FROM character_items WHERE rowid=?1 AND character_id=?2",
                 params![key, id],
             )?;
-            if space < 2 {
+            if space != 3 {
                 removed[usize::from(space)].push(Item {
                     slot,
                     id: u32::MAX,
@@ -217,7 +221,7 @@ impl Store {
     }
 
     /// 唯一键不允许直接对调，负槽只在事务内存在。仅跨穿戴栏时重算透明装扮外观。
-    fn relocate(
+    pub(super) fn relocate(
         db: &Connection,
         id: i64,
         [(a, first), (b, second)]: [(u8, Cell); 2],
@@ -319,6 +323,12 @@ impl Session {
 
     /// 在空闲读循环及命令前检查到期时间，避免对半包重复解码。
     pub(super) fn check_expiry(&mut self, shared: &Shared) -> Result<()> {
+        self.tick_item_locks(shared)?;
+        if let Some(end) = self.outbox.as_ref().and_then(|out| out.take_pickup_expiry())
+            && (self.next_expiry == 0 || end < self.next_expiry)
+        {
+            self.next_expiry = end;
+        }
         if self.next_expiry == 0 || self.next_expiry > now()? {
             return Ok(());
         }
@@ -344,6 +354,7 @@ impl Session {
         tx.commit()?;
         self.next_expiry = next;
         self.publish_avatar(&mut store, &frames)?;
+        self.sync_item_locks(&mut store, &mut frames, false)?;
         if let Some(q) = &self.outbox {
             for f in frames {
                 ensure!(q.queue(&f), "expiry queue full");
@@ -359,7 +370,9 @@ impl Session {
         frame: &Frame,
         updates: &mut Vec<Frame>,
     ) -> Result<Vec<u8>> {
-        let failure = if frame.opcode == MOVE_ITEMSPACE {
+        let failure = if frame.opcode == wire::avatar::SORT_ITEM {
+            vec![0, 18, frame.body.first().copied().unwrap_or(u8::MAX)]
+        } else if frame.opcode == MOVE_ITEMSPACE {
             vec![
                 0,
                 0x15,
@@ -369,7 +382,7 @@ impl Session {
         } else {
             vec![0, 17]
         };
-        let (Some(row), Ok((cmd, check))) =
+        let (Some(row), Ok((mut cmd, check))) =
             (&self.selected, Command::parse(frame.opcode, &frame.body))
         else {
             return Ok(failure);
@@ -400,7 +413,55 @@ impl Session {
         let tx = store.database.unchecked_transaction()?;
         let items = store.inventory(&tx, row, true)?;
         let mut remaining = Vec::new();
+        if matches!(cmd, Command::Sort { space: 2 } | Command::Cargo { .. }) {
+            let Some(area) = &self.area else {
+                return Ok(failure);
+            };
+            let town = dnf_pvf::town::Town::load(&store.archive, area.town)?;
+            let (_, map) = dnf_pvf::town::Map::load(&store.archive, town.area(area.area)?)?;
+            if dnf_pvf::town::StorageNpc::find(&store.archive, &map)?.is_none() {
+                return Ok(failure);
+            }
+        }
+        let mut other = None;
         let (space, cells) = match &cmd {
+            Command::Sort { space } => {
+                let list = store.compact_inventory(&tx, row.id, &items, *space)?;
+                updates.push(Frame {
+                    kind: 0,
+                    opcode: wire::inventory::ITEM_LIST,
+                    body: list.body(true)?,
+                });
+                tx.commit()?;
+                self.publish_avatar(store, updates)?;
+                self.sync_item_locks(store, updates, true)?;
+                return Ok(vec![1, *space]);
+            }
+            Command::Cargo {
+                from,
+                source,
+                to,
+                destination,
+                amount,
+            } => {
+                let Some(slots) = store.move_cargo(
+                    &tx,
+                    row.id,
+                    &items,
+                    (*from, *source),
+                    (*to, *destination),
+                    *amount,
+                )?
+                else {
+                    return Ok(failure);
+                };
+                if from == to {
+                    (*from, vec![source.slot, destination.slot])
+                } else {
+                    other = Some((*to, slots));
+                    (*from, vec![source.slot])
+                }
+            }
             Command::Equip { bag, equipped } => {
                 if !store.exchange(&tx, row, 0, *bag, *equipped, &items)? {
                     return Ok(failure);
@@ -419,7 +480,8 @@ impl Session {
                 source,
             } => {
                 for &(cell, target) in &[(source, destination), (destination, source)] {
-                    if !matches_cell(&items, *space, *cell)
+                    if crate::item_attr::locked(&tx, row.id, *space, cell.slot)?
+                        || !matches_cell(&items, *space, *cell)
                         || (cell.id != 0
                             && !dnf_game::inventory::destination(
                                 &store.equipment,
@@ -440,6 +502,9 @@ impl Session {
                 (*space, vec![destination.slot, source.slot])
             }
             Command::Inlay { avatar, jewels } => {
+                if crate::item_attr::locked(&tx, row.id, 1, avatar.slot)? {
+                    return Ok(failure);
+                }
                 if !store.inlay(&tx, row, *avatar, jewels, &items, &mut remaining)? {
                     return Ok(failure);
                 }
@@ -473,6 +538,16 @@ impl Session {
                 })
                 .collect(),
         )?);
+        if let Some((target, slots)) = other {
+            // 命令 19 返回实际写入的首槽，可能与请求中的空格不同。
+            if let Command::Cargo { destination, .. } = &mut cmd {
+                destination.slot = slots[0];
+            }
+            updates.push(changed(
+                target,
+                slots.into_iter().map(|slot| lookup(target, slot)).collect(),
+            )?);
+        }
         if matches!(cmd, Command::Equip { .. } | Command::Move { .. }) {
             updates.extend(store.worn_frames(&tx, row, self.actor_id)?);
         }
@@ -496,6 +571,7 @@ impl Session {
         }
         self.loading_mask = mask;
         self.publish_avatar(store, updates)?;
+        self.sync_item_locks(store, updates, false)?;
         // 复用入场时同队已共享的 USERINFO1，不转发 NOTI 14 私人背包。
         if !town
             && matches!(cmd, Command::Equip { .. })

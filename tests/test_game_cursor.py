@@ -15,6 +15,16 @@ class GameCursor(unittest.TestCase):
             self.assertEqual(frame,expected)
             self.assertEqual(draw,(0xfffffffd,479,0x2030000,0x3f800000,0x3f800000,0,0xadffffff,0x4f800000,0x4f800000))
 
+    def test_native_lock_cursor(self):
+        """类型 10 和 11 共享 EBE9B0 的十步动画，左键按下直接显示末帧。"""
+        original = OriginalGameCursor()
+        for kind, last in ((10, 160), (11, 164)):
+            for step, delta in enumerate((-3, -3, -3, -3, -3, -2, -1, 0, -1, -2, -3)):
+                for time in (step * 100, step * 100 + 99):
+                    original.proc(time, cursor_type=kind)
+                    self.assertEqual(original.draw(0, cursor_type=kind)[0], last + delta)
+                    self.assertEqual(original.draw(1, cursor_type=kind)[0], last)
+
     def test_native_town_character_and_cursor(self):
         """同一脚点按原顺序选中其他玩家，按下不覆盖悬停帧，离开后回到基础帧。"""
         original = OriginalGameCursor()

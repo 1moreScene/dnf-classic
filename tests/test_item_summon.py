@@ -49,6 +49,45 @@ class Channel(unittest.TestCase):
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT item_id FROM character_timed_items WHERE kind=1').fetchall(),[(7559,)])
 
+    def test_apc_room_credit(self):
+        """真实频道按原 2E 记录人偶，换图后认可击杀，17 退场后拒绝继续使用同一身份。"""
+        from reference_nudp_exe import OriginalNudp
+        peer, values = self.loading_peer(materials=[(3, 7302, 1)])
+        peer.send(40, values)
+        self.assertEqual(peer.receive(), (0, 30, b''))
+        peer.send(47, struct.pack('<HB', 3, 0) + values[:4])
+        self.assertEqual(peer.receive(), (1, 47, bytes([1, 3, 0, 0])))
+        self.assertEqual(peer.receive()[:2], (0, 14))
+        native = OriginalNudp()
+        apc = 0x4321
+        body = struct.pack('<HHBHhhhBBHH3xhBBBBi', 15401, 0, 1, apc, 280, 180, 0, 1, 0,
+                           0x111, self.dungeon_actor, 120, 1, 1, 2, 0, 300000)
+        peer.sock.sendall(native.message(2, 0x2e, body))
+        room, rows, _, _ = self.first_room
+
+        def kill(uid):
+            """以 APC 为击杀者，实际提交人为地图控制席位。"""
+            peer.send(42, struct.pack('<HH25x', uid, apc))
+            kind, opcode, packet = peer.receive()
+            self.assertEqual((kind, opcode, struct.unpack_from('<H', packet)[0]), (0, 38, uid))
+            self.assertEqual(peer.receive()[:2], (0, 37))
+
+        for row in rows:
+            kill(row[2])
+        other, gate = ((1, 0), (1070, 216)) if room == 3 else ((0, 0), (48, 233))
+        peer.send(48, struct.pack('<BBII28x', *other, *gate))
+        kind, opcode, body = peer.receive()
+        self.assertEqual((kind, opcode, tuple(body[:2])), (0, 29, other))
+        rows = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
+        currency, skills = loading_data(self.root, '加载校验')
+        peer.send(40, DungeonMachine().loading(currency, skills, 0x5566))
+        self.assertEqual(peer.receive(), (0, 30, b''))
+        kill(rows[0][2])
+        peer.sock.sendall(native.message(2, 0x17, struct.pack('<HH', 0x111, apc)))
+        peer.send(42, struct.pack('<HH25x', rows[1][2], apc))
+        peer.send(48, struct.pack('<BBII28x', 0, 0, 0, 0))
+        self.assertEqual(peer.receive(), (1, 48, bytes([0, 0x14])))
+
     def test_resume(self):
         """使用同一角色两次登录，确认剩余药效经过城镇进入房间，截止时不再恢复。"""
         self.create()
@@ -153,11 +192,97 @@ class Channel(unittest.TestCase):
 class Templates(unittest.TestCase):
     """启动实际角色和战斗对象，独立检查资源包。"""
     def test_runtime(self):
-        """确认全部未禁用且未过期的模板均能安装到房间。"""
+        """检查召唤模板、受阻落点、组队过门和敌方 APC 受击血条。"""
         subprocess.run(['cargo','--config','profile.dev.package.dnf-game.opt-level=0',
                         '--config','profile.dev.package.dnf-client.opt-level=0','test','--offline',
                         '-p','dnf-client','--lib','consumable_summons','--','--ignored','--nocapture'],
                        cwd=ROOT,check=True)
+
+    def test_apc_position_exe(self):
+        """执行 2Eh 收包落点和 4A61A0 的原轮廓搜索，分别检查有效、受阻和无解分支。"""
+        from unicorn.x86_const import UC_X86_REG_ESP
+        machine = DungeonMachine()
+        cpu = machine.cpu
+        code = machine.code + 0x600
+        machine.write_i(machine.obj, machine.table)
+        machine.write_i(machine.owner, machine.owner_table)
+        machine.write_i(machine.table + 0xb8, code)
+        machine.write_i(machine.owner_table + 0x98, code + 32)
+        machine.write_i(machine.owner_table + 0x9c, code + 48)
+        machine.write_i(0x107f5ac, code + 64)
+        for offset, v in [(32, 249), (48, 402)]:
+            cpu.mem_write(code + offset, bytes([0xb8]) + struct.pack('<I', v) + bytes([0xc3]))
+        cpu.mem_write(code + 64, bytes.fromhex('c3'))
+        cpu.mem_write(code + 80, bytes.fromhex('31c0 c21c00'))
+        # +B8 只让 X 为 321 的候选通过。无解用例在 +BC 直接返回失败。
+        cpu.mem_write(code, bytes.fromhex('817c2404 41010000 0f94c0 c20c00'))
+        for x, source, search, expected in [
+            (321, machine.owner, True, 321), (324, machine.owner, True, 321),
+            (324, machine.owner, False, 249), (324, 0, False, 324),
+        ]:
+            machine.write_i(machine.table + 0xbc, machine.read_i(0xdf1844 + 0xbc) if search else code + 80)
+            for offset, value in [(0x1c, x), (0x2c, 402), (0x58, 12), (0x28, source)]:
+                machine.write_i(machine.bp - offset, value)
+            machine.run(0x945329, 0x9453ab, edi=machine.obj)
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            self.assertEqual(struct.unpack('<iii', cpu.mem_read(sp, 12)), (expected, 402, 12))
+
+    def test_apc_gauge_exe(self):
+        """执行原 4DA140 和 4CE3D0，用固定角色、投影和图像接口记录帧号与裁剪右界。"""
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_ESP
+        machine = DungeonMachine()
+        cpu = machine.cpu
+        machine.write_i(machine.obj, machine.table)
+        machine.write_i(machine.obj + 0x3114, machine.vector)
+        machine.write_i(0x10dc134, machine.owner)
+        machine.write_i(machine.owner, machine.owner_table)
+        machine.write_i(machine.table + 0x594, machine.read_i(0xdf1844 + 0x594))
+        self.assertEqual(machine.read_i(0xdf1844 + 0x598), 0x4da140)
+        # +240 与 +244 相隔四字节，函数桩分开存放。
+        for i, (slot, value) in enumerate([(0x34, 1), (0x1d0, 0), (0xf0, 100), (0x244, 100),
+                                           (0x240, 50), (0x420, 90), (0x41c, 30)]):
+            addr = machine.code + 0x400 + i * 16
+            machine.write_i(machine.table + slot, addr)
+            cpu.mem_write(addr, bytes([0xb8]) + struct.pack('<I', value) + bytes([0xc3]))
+        machine.write_i(machine.owner_table + 0x1d0, machine.read_i(machine.table + 0x1d0))
+        cpu.mem_write(0x440150, bytes.fromhex('31c0 c3'))
+        cpu.mem_write(0x548f70, bytes([0xc3]))
+        cpu.mem_write(0xbb1b10, bytes.fromhex('c20400'))
+        cpu.mem_write(0xbac6e0, bytes([0xb8])+struct.pack('<I', machine.vector)+bytes.fromhex('c20400'))
+        machine.write_i(machine.vector + 0x1c, 71)
+        cpu.mem_write(0xbcbbe0, bytes.fromhex('c22400'))
+        cpu.mem_write(0xbcbaf0, bytes.fromhex('c20c00'))
+        cpu.mem_write(0x401280, bytes([0xc3]))
+        cpu.mem_write(0x4012d0, bytes([0xc3]))
+        calls = []
+
+        def record(cpu, address, size, data):
+            """保留原参数顺序，截获资源管理器、底图、前景与裁剪栈。"""
+            stack = cpu.reg_read(UC_X86_REG_ESP)
+            calls.append((address, machine.read_i(stack+4), machine.read_i(stack+8),
+                          machine.read_i(stack+12)))
+
+        for addr in (0xbb1b10, 0xbac6e0, 0xbcbbe0, 0xbcbaf0, 0x401280):
+            cpu.hook_add(UC_HOOK_CODE, record, begin=addr, end=addr)
+        for team, override, show in [(0, 0, True), (100, 0, False), (100, 1, True)]:
+            machine.write_i(machine.vector + 0xb44, override)
+            addr = machine.code + 0x500 + team
+            cpu.mem_write(addr, bytes([0xb8]) + struct.pack('<I', team) + bytes([0xc3]))
+            machine.write_i(machine.table + 0x1d0, addr)
+            calls.clear()
+            sp = machine.bp - 0x2000
+            machine.write_i(sp+4, 320)
+            machine.write_i(sp+8, 250)
+            cpu.reg_write(UC_X86_REG_ECX, machine.obj)
+            machine.run(0x4da140, 0x4da345)
+            if not show:
+                self.assertEqual(calls, [])
+                continue
+            self.assertEqual([x for a,x,_,_ in calls if a == 0xbb1b10], [67]*6)
+            self.assertEqual([x for a,x,_,_ in calls if a == 0xbac6e0], [0,0,1,2,2,3])
+            self.assertEqual([(x,y) for a,x,y,_ in calls if a == 0xbcbaf0], [(285,128),(285,132)])
+            self.assertEqual([z for a,_,_,z in calls if a == 0x401280], [320,309])
 
     def test_images(self):
         """从原目录独立核对重封条目和 Rust 图像读取器的解码结果。"""
@@ -167,7 +292,9 @@ class Templates(unittest.TestCase):
         key=filename_key(ROOT/'raw-exe/DNF.exe')
         tool=ROOT/'target/debug'/('npk-tool.exe' if os.name=='nt' else 'npk-tool')
         report=json.loads((root/'item-summon-resources.json').read_bytes())
-        for pkg in report['packages']:
+        gauges=json.loads((root/'apc-gauge-resources.json').read_bytes())
+        self.assertEqual(list(gauges['image_candidates']), ['sprite/interface/apcgage.img'])
+        for pkg in report['packages'] + gauges['packages']:
             output=root/pkg['output']
             source=load_sources()['client']/pkg['source']
             with source.open('rb') as original,output.open('rb') as packed:
@@ -186,4 +313,5 @@ class Templates(unittest.TestCase):
                         if pixels:
                             result=json.loads(subprocess.check_output([tool,'frame',output,row['path'],str(i)]))
                             self.assertEqual(hashlib.sha256(pixels).hexdigest(),result['pixel_sha256'])
-                            break
+                            if row['path'] != 'sprite/interface/apcgage.img':
+                                break

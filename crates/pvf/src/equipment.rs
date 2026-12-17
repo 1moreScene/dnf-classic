@@ -10,6 +10,8 @@ pub use effects::*;
 mod info;
 mod material;
 pub use material::MaterialItem;
+mod booster;
+pub use booster::*;
 mod consumable;
 pub use consumable::*;
 mod recovery;
@@ -88,6 +90,7 @@ pub struct Icon {
 
 #[derive(Debug, Serialize)]
 pub struct Equipment {
+    pub weight: i32,
     pub path: String,
     pub slot: u8,
     pub type_parameter: i32,
@@ -478,6 +481,7 @@ impl Avatar {
                 self.strings.insert(t.into(), r.string()?);
             }
             "[grade]"
+            | "[weight]"
             | "[price]"
             | "[rarity]"
             | "[cash]"
@@ -754,6 +758,7 @@ impl Equipment {
             jobs: jobs.unwrap_or_default(),
             minimum_level,
             max_durability,
+            weight: avatar.as_ref().and_then(|a| a.integers.get("[weight]").copied()).unwrap_or_default(),
             part_set_index: avatar
                 .as_ref()
                 .and_then(|a| a.integers.get("[part set index]").copied())
@@ -884,8 +889,14 @@ impl Catalog {
                 }
             }
         }
-        let catalog = Self(entries, rules);
+        let mut catalog = Self(entries, rules);
         catalog.validate_equipment_sets()?;
+        // 仅对已核对的 Citris 装备编号表修正引用，原始 EQU 字段和归档保持不变。
+        if archive.header.version == 50325
+            && archive.find("equipment/equipment.lst")?.crc32 == 2_077_935_065
+        {
+            catalog.separate_equipment_sets();
+        }
         Ok(catalog)
     }
     /// 4B8B0E 先检查透明装扮标志，外观编号只能引用同一部位的装扮。

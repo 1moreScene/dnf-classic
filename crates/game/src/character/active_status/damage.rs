@@ -51,6 +51,20 @@ impl StatusAttack {
     pub const LIGHTNING: u16 = 0xb3b2;
     pub const STONE: u16 = 0xbb8b;
     pub const BURN: u16 = 0xbba7;
+    /// 6BE920 第四参。石化破碎和反伤传 1，追加伤害、感电和灼伤传 0。
+    pub fn keep_damage_reaction(index: u16) -> bool {
+        index == Self::STONE || Self::THORN.contains(&index)
+    }
+    /// 6BE8C0 写入攻击力，6BEA3F 按本次创建参数清除反应。只修改实例的 ATK。
+    pub(crate) fn configure_attack(
+        packet: &StatusObjectPacket,
+        attack: &mut crate::attack::AttackInfo,
+    ) {
+        attack.damage = packet.parameter as f32;
+        if !packet.keep_damage_reaction {
+            attack.damage_reaction = 0;
+        }
+    }
     /// 灼伤按第 3 参数排除同队，距离 200 和抗性 100 为开区间上界。
     pub fn affects(
         self,
@@ -102,6 +116,7 @@ impl StatusAttack {
             [0; 3]
         };
         Ok(StatusObjectPacket {
+            keep_damage_reaction: Self::keep_damage_reaction(index),
             index,
             parameter,
             owner,
@@ -132,10 +147,8 @@ impl StatusAttack {
             packet.identity = [network, id as u16];
         }
         obj.peer_id = Some(packet.identity);
-        obj.attack
-            .as_mut()
-            .context("status attack without ATK")?
-            .damage = packet.parameter as f32;
+        let attack = obj.attack.as_mut().context("status attack without ATK")?;
+        Self::configure_attack(packet, attack);
         Ok(obj)
     }
 }

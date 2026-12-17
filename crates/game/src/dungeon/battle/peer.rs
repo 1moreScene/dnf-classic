@@ -589,19 +589,26 @@ mod tests {
 
     /// 从洛兰实际地图生成一只怪物和固定席位，测试走正式的对象注册和帧更新。
     fn fixture() -> Result<(Archive, Room, Battle, dnf_protocol::party::Party)> {
+        map_fixture(3, 1)
+    }
+
+    /// 按地图第一条怪物配置创建房间，保留原出生点和碰撞地图。
+    fn map_fixture(
+        map_index: u16,
+        level: u8,
+    ) -> Result<(Archive, Room, Battle, dnf_protocol::party::Party)> {
         let pvf = Archive::open(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
             &dnf_pvf::KeyMaterial::default(),
         )?;
         let maps = MapCatalog::load(&pvf)?;
-        let map_index = 3;
         let entry = &maps.maps[&map_index];
         let m = MapMonster {
             prefix: 0,
             list_index: 0,
             monster_unique_id: 10000,
             monster_index: entry.map.dungeon.placement(0).unwrap().index.try_into()?,
-            monster_level: 1,
+            monster_level: level,
             monster_type: 0,
             is_box_monster: 0,
             box_index: 0,
@@ -609,7 +616,7 @@ mod tests {
         let room = Room {
             monster_difficulty: MonsterDifficulty::new(
                 &dnf_pvf::town::dungeon::DungeonScript {
-                    basis_level: Some(1),
+                    basis_level: Some(level.into()),
                     ..Default::default()
                 },
                 0,
@@ -639,6 +646,137 @@ mod tests {
             leader: 0,
         };
         Ok((pvf, room, battle, group))
+    }
+
+    /// 真实右门 TIL 覆盖第二只战士脚底。只有控制端选点，普通合法点不变。
+    #[test]
+    fn ridge_gate_position() -> Result<()> {
+        let (pvf, mut room, mut battle, party) = map_fixture(5601, 43)?;
+        let map = &mut room.collision;
+        let tile = dnf_pvf::town::Tile::parse(
+            &pvf.read("passiveobject/mapobject/pathgate/act5/tile/rightdoor.til")?,
+        )?;
+        let m = &mut battle.monsters[0];
+        m.position = [759., 374., 0.];
+        assert!(map.can_place_character(&m.footprint(), 0, &[]));
+        map.apply_pathgate(crate::dungeon::Direction::Right, [865, 399], [12, 12], &tile)?;
+        assert!(!map.can_place_character(&m.footprint(), 0, &[]));
+        let mut player = actor(&pvf, 22, [590, 470, 0])?;
+        battle.install_control(22, Some(party), 0);
+        battle.update(&mut player, map, 0, &[])?;
+        assert_eq!(battle.monsters[0].position(), [759, 374, 0]);
+        battle.install_control(22, None, 1);
+        battle.update(&mut player, map, 1, &[])?;
+        let m = &mut battle.monsters[0];
+        assert_eq!(m.position(), [747, 374, 0]);
+        assert!(map.can_place_character(&m.footprint(), 0, &[]));
+        m.resolve_blocked_position(map);
+        assert_eq!(m.position(), [747, 374, 0]);
+        m.move_to(map, player.runtime.position(), 100, 101)?;
+        assert!(m.position()[0] < 747 && m.position()[1] > 374);
+        Ok(())
+    }
+
+    /// 用原版带霸体的 ANI 验证怪物受击门和主体描边读取同一帧。
+    #[test]
+    fn monster_armor_outline() -> Result<()> {
+        let (pvf, _, mut battle, _) = fixture()?;
+        let m = &mut battle.monsters[0];
+        let ani = Animation::parse(&pvf.read("monster/lotus/lotusani/leg2attacklongdummy.ani")?)?;
+        m.animation = CNRDAnimation::new(Arc::new(AnimationClip::from_animation(&ani)?), 0)?;
+        m.animation.advance(0)?;
+        m.update_armor(1);
+        assert!(m.super_armor());
+        assert!(m.armor.unwrap().scale_delta > 0.);
+        m.update_armor(750);
+        let frame = m.armor.unwrap();
+        assert_eq!(frame.scale_delta, 0.);
+        assert_eq!(frame.color, [255, 200, 0]);
+        assert_eq!(m.layers()[m.body_layer()], m.data.motion(m.state).body);
+        m.animation = CNRDAnimation::new(m.data.idle.clip.clone(), 751)?;
+        m.animation.advance(751)?;
+        m.update_armor(751);
+        assert!(m.armor.is_none());
+        Ok(())
+    }
+
+    /// 长时间滞空后再次命中，暂停与恢复会在内部重新选帧，也不得跳到躺地段。
+    #[test]
+    fn ridge_airborne_pause() -> Result<()> {
+        let (_, _, mut battle, _) = map_fixture(5601, 43)?;
+        let m = &mut battle.monsters[0];
+        m.enter_reaction(State::Damage, vec![4, 0, 0, 0, 100], 0)?;
+        m.advance_body(500)?;
+        assert_eq!(m.animation.frame, Some(0));
+        m.animation.set_paused(true, 501)?;
+        assert_eq!(m.animation.frame, Some(0));
+        m.animation.set_paused(false, 701)?;
+        assert_eq!(m.animation.frame, Some(0));
+        m.reaction.axes.as_mut().unwrap()[2].velocity = -1.;
+        m.advance_body(702)?;
+        m.advance_body(1702)?;
+        assert_eq!(m.animation.frame, Some(1));
+        assert!(!m.animation.finished);
+        Ok(())
+    }
+
+    /// 山脊首房上挑命中后同帧追加伤害，班图战士须再次扣血并保留原浮空速度。
+    #[test]
+    fn ridge_upper_slash_with_additional_damage() -> Result<()> {
+        use crate::character::{StateRequest, active_status::StatusAttack};
+        use crate::jobs::swordman::state::{SwordmanAttackState, SwordmanState};
+        let (pvf, room, mut battle, _) = map_fixture(5601, 43)?;
+        battle.install_control(11, None, 0);
+        let [x, y, z] = battle.monsters[0].position();
+        let mut player = actor(&pvf, 11, [x - 40, y, z])?;
+        player.receive_state(&StateRequest {
+            state: CharacterState::for_job(SwordmanState::NormalAttackSkill),
+            arguments: SwordmanAttackState::UpperSlash.arguments(2),
+            priority: 1,
+            sent: true,
+        })?;
+        let before = battle.monsters[0].hp;
+        let mut added = false;
+        let mut peak = 0;
+        let mut phases = Vec::new();
+        for now in (0..2000).step_by(16) {
+            player.update(now, &Default::default(), Some(&room.collision))?;
+            player.apply_local_notifications()?;
+            battle.update(&mut player, &room.collision, now, &[])?;
+            let m = &battle.monsters[0];
+            if !added && m.hp < before {
+                let hp = m.hp;
+                let args = m.reaction.arguments.clone();
+                let velocity = m.reaction.axes.as_ref().unwrap()[2].velocity;
+                assert_eq!(m.state, State::Damage);
+                assert!(velocity > 0.);
+                let p = m.immediate_packet(StatusAttack::ABSOLUTE, 12, player.runtime.network_identity);
+                let (_, hit) = battle
+                    .immediate_hit(&pvf, &mut player, p, None, None)?
+                    .context("missing additional damage")?;
+                assert!(!hit.stuck);
+                let m = &battle.monsters[0];
+                assert!(m.hp > 0 && m.hp < hp);
+                assert_eq!(m.state, State::Damage);
+                assert_eq!(m.reaction.arguments, args);
+                assert_eq!(m.reaction.axes.as_ref().unwrap()[2].velocity, velocity);
+                assert_eq!(battle.immediate_attacks[&StatusAttack::ABSOLUTE].damage_reaction, 3);
+                added = true;
+            }
+            let m = &battle.monsters[0];
+            peak = peak.max(m.position()[2]);
+            if m.state == State::Damage {
+                let sample = (m.reaction.arguments[1], m.animation.frame.unwrap());
+                if phases.last() != Some(&sample) {
+                    phases.push(sample);
+                }
+            }
+        }
+        assert_eq!(phases, [(0, 0), (0, 1), (1, 0), (1, 1), (2, 2), (2, 3)]);
+        assert!(added);
+        assert!(peak > 0);
+        assert_eq!(battle.monsters[0].position()[2], 0);
+        Ok(())
     }
 
     /// 51CF90 实际筛选、编码、控制端校验和半血边界。只有站立时才能重新采样。
@@ -1882,10 +2020,28 @@ mod tests {
             origin: [0.; 3], size: [1.; 3],
         }, stuck);
         assert!(packet.stuck);
+        let effects = battle.effects.len();
         player.runtime.resources.install_attack(Some(&attack));
         let hp = m.hp;
         assert!(m.receive_attack(&mut player, &packet, true, &battle.rules, &mut battle.effects, None)?);
         assert!(!m.receive_attack(&mut player, &packet, true, &battle.rules, &mut battle.effects, None)?);
+        assert_eq!(battle.effects.len(), effects + 1);
+        assert!(battle.effects[effects].is_stuck());
+        // 反向由怪物攻击角色，走真实防御查询和落空回调。
+        let player_hp = player.runtime.hp.value;
+        let hit = Contact {
+            bounds: CollisionBox::from_bounds([180, 60, 0, 5, 3, 21]),
+            direction: facing(true),
+            facing: facing(true),
+            custom: None,
+        };
+        assert!(Monster::strike(
+            &m.data, &m.data.attacker, m.identity(), m.position(), &mut vec![],
+            &mut player, &battle.rules, &attack, 1, hit, &mut battle.effects,
+        )?);
+        assert_eq!(player.runtime.hp.value, player_hp);
+        assert_eq!(battle.effects.len(), effects + 2);
+        assert!(battle.effects[effects + 1].is_stuck());
         assert_eq!(m.hp, hp);
         assert!(m.take_damage_reports().is_empty());
         Ok(())
@@ -2670,7 +2826,7 @@ mod tests {
         equipped.install(&catalog, &[EquippedItem {
             slot: 0, id: 20132, additional: 0, attribute: 0, durability: 1,
             look: 0, enchant: 0, enhance_type: 0, enhance_value: 0, avatar_sockets: vec![],
-        }])?;
+        }], 0)?;
         let mut pending = Summons::default();
         let mut remote = Summons::default();
         for id in SUMMON_SKILLS {
@@ -2707,7 +2863,7 @@ mod tests {
                 }
             }
             for (battle, list, player) in [(&mut host, &mut pending, &mut local), (&mut peer, &mut remote, &mut other)] {
-                battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, list, player, now)?;
+                battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, list, &[], player, now)?;
             }
         }
         assert_eq!(remote.0.len(), SUMMON_SKILLS.len());
@@ -2773,7 +2929,7 @@ mod tests {
                 }
             }
             for (battle, list, player) in [(&mut host, &mut pending, &mut local), (&mut peer, &mut remote, &mut other)] {
-                battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, list, player, now)?;
+                battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, list, &[], player, now)?;
             }
         }
         for battle in [&host, &peer] {
@@ -2798,13 +2954,13 @@ mod tests {
         // 远端时钟越过持续时间也不能自行销毁 APC。由控制端发起 05，再等待 17。
         remote.advance(30000, &[owner])?;
         peer.install_equipment_summons(
-            &pvf, &room.collision, &room, &catalog, &rules, &mut remote, &mut other, 30000,
+            &pvf, &room.collision, &room, &catalog, &rules, &mut remote, &[], &mut other, 30000,
         )?;
         assert!(!peer.retired_equipment_apc(0));
         assert!(!peer.apcs[0].unsummoning());
         host.apcs[0].player.runtime.action.state = CharacterState::Standing;
         host.install_equipment_summons(
-            &pvf, &room.collision, &room, &catalog, &rules, &mut pending, &mut local, 30000,
+            &pvf, &room.collision, &room, &catalog, &rules, &mut pending, &[], &mut local, 30000,
         )?;
         let id = peer.apcs[0].identity();
         let state = host.apcs[0].outgoing.iter().find(|p| p.opcode == SET_STATE
@@ -2818,13 +2974,13 @@ mod tests {
         assert!(!peer.apcs[0].player.runtime.hit_enabled);
         for (time, alpha) in [(30299, 255), (30575, 127), (30849, 0)] {
             host.install_equipment_summons(
-                &pvf, &room.collision, &room, &catalog, &rules, &mut pending, &mut local, time,
+                &pvf, &room.collision, &room, &catalog, &rules, &mut pending, &[], &mut local, time,
             )?;
             assert_eq!(host.apcs[0].player.effects.equipment_alpha, Some(alpha));
             assert!(!host.retired_equipment_apc(0));
         }
         host.install_equipment_summons(
-            &pvf, &room.collision, &room, &catalog, &rules, &mut pending, &mut local, 30850,
+            &pvf, &room.collision, &room, &catalog, &rules, &mut pending, &[], &mut local, 30850,
         )?;
         assert!(host.retired_equipment_apc(0));
         let remove = host.summons.removed.last().context("missing APC destruction")?;
@@ -2833,7 +2989,7 @@ mod tests {
         assert!(peer.receive_object(11, ObjectMessage::Destroy(id), &room.collision)?);
         assert!(!peer.receive_object(11, ObjectMessage::Destroy(id), &room.collision)?);
         peer.install_equipment_summons(
-            &pvf, &room.collision, &room, &catalog, &rules, &mut remote, &mut other, 30850,
+            &pvf, &room.collision, &room, &catalog, &rules, &mut remote, &[], &mut other, 30850,
         )?;
         assert!(peer.retired_equipment_apc(0));
         assert_eq!(remote.0.len(), 1);
@@ -2850,7 +3006,7 @@ mod tests {
         list.0[0].bind_equipment(0xf000, false, SummonOptions::equipment(60000), [130, 120])?;
         list.advance(5000, &[owner])?;
         list.publish(&mut solo_owner.objects, &[owner], 5000)?;
-        solo.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, &mut list, &mut solo_owner, 5000)?;
+        solo.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, &mut list, &[], &mut solo_owner, 5000)?;
         solo.monsters[0].position = [540., 180., 0.];
         solo.monsters[0].hp = 1;
         let mut kills = Vec::new();
@@ -3137,7 +3293,7 @@ mod tests {
         let end = start + super::super::death::duration(a.player.runtime.attributes.integer("[hp max]")?, packet.identity[1]);
         let mut list = crate::character::equipment_effects::summon::Summons::default();
         for time in [end - 1, end, end + 1] {
-            battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, &mut list, &mut owner, time)?;
+            battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, &mut list, &[], &mut owner, time)?;
             assert_eq!(battle.retired_equipment_apc(0), time >= end);
             assert_eq!(battle.summons.removed.len(), usize::from(time >= end));
         }
@@ -4242,6 +4398,87 @@ mod tests {
         Ok(())
     }
 
+    /// 用真实怪物和地图的虚拟通行区制造左墙。受阻后不能因下一次位移不足半像素反复起步。
+    #[test]
+    fn monster_walk_wall() -> Result<()> {
+        let (_, mut room, mut battle, _) = fixture()?;
+        let m = &mut battle.monsters[0];
+        let [x, y, _] = m.position();
+        room.collision.virtual_movable_area = vec![[x, y - 20, 100, 80]];
+        let mut switches = 0;
+        let mut retreats = 0;
+        for now in 1..=1000 {
+            let before = m.state;
+            m.move_to(&room.collision, [x - 30, y, 0], 1, now)?;
+            switches += usize::from(m.state != before);
+            retreats += usize::from(m.position()[0] != x);
+        }
+        assert_eq!((switches, retreats), (0, 0));
+        assert_eq!(m.walking_velocity, [0.; 2]);
+        // 斜向沿墙行走时仅保留可通行轴，转身离开墙面应立即恢复水平速度。
+        for now in 1001..=1500 {
+            m.move_to(&room.collision, [x - 30, y + 40, 0], 1, now)?;
+            assert_eq!((m.position()[0], m.walking_velocity[0], m.state), (x, 0., State::Moving));
+        }
+        assert!(m.position()[1] > y);
+        m.move_to(&room.collision, [x + 30, y, 0], 100, 1600)?;
+        assert!(m.position()[0] > x);
+        Ok(())
+    }
+
+    /// 信徒状态 4 选择停步后冻结方向，到期后切到 5。中间更新不得重复抽取随机数。
+    #[test]
+    fn monster_walk_direction_clock() -> Result<()> {
+        let (pvf, room, mut battle, _) = fixture()?;
+        let mut info = battle.monsters[0].info.clone();
+        info.monster_index = 260;
+        info.monster_level = 29;
+        info.monster_unique_id += 1;
+        info.is_box_monster = 1;
+        let origin = [300, 180, 0];
+        battle.release_box_monster(&pvf, &room, info, origin, 0)?;
+        let m = battle.monsters.last_mut().unwrap();
+        let map = &room.collision;
+        let target = [600, 280, 0];
+        let mut draws = [80, 0, 0, 0].into_iter();
+        assert_eq!(m.native_destination(map, target, 0, || draws.next().unwrap()), origin);
+        assert_eq!(m.next_destination, 300);
+        for now in 0..=300 {
+            assert_eq!(m.native_destination(map, target, now, || panic!()), origin);
+        }
+        assert_eq!(m.native_destination(map, target, 301, || 0), target);
+        assert_eq!(m.next_destination, 701);
+        assert_eq!(m.native_destination(map, origin, 701, || panic!()), target);
+        Ok(())
+    }
+
+    /// 同样的经过时间切成不同长度，检查斜走转直行、停步和动画帧，包括同毫秒多次重绘。
+    #[test]
+    fn monster_walk_cadence() -> Result<()> {
+        let (_, room, battle, _) = fixture()?;
+        let base = &battle.monsters[0];
+        let [x, y, _] = base.position();
+        let mut reference = None;
+        for fps in [1000, 30, 60, 144, 600, 2000] {
+            let mut m = Monster::spawn(base.data.clone(), base.info.clone(), base.position(), true, 0)?;
+            let mut samples = Vec::new();
+            let mut previous = 0;
+            for n in 0..=fps * 3 {
+                let now = n * 1000 / fps;
+                m.animation.advance(now)?;
+                m.move_to(&room.collision, [x + 100, y + 13, 0], now - previous, now)?;
+                previous = now;
+                if n % (fps / 2) == 0 {
+                    samples.push((m.position(), m.state, m.animation.frame, m.walking_velocity));
+                }
+            }
+            assert_eq!(m.position(), [x + 100, y + 13, 0]);
+            assert_eq!(m.state, State::Waiting);
+            assert_eq!(&samples, reference.get_or_insert_with(|| samples.clone()), "fps={fps}");
+        }
+        Ok(())
+    }
+
     /// 洛兰移动 ANI 的 100 毫秒帧按 30% 播放。模拟一毫秒更新两次，检查位置与帧进度。
     #[test]
     fn goblin_same_millisecond_walk() -> Result<()> {
@@ -4274,7 +4511,7 @@ mod tests {
         assert_eq!(m.animation.speed_percent, 30.);
         assert_eq!(frames, [0, 1, 2, 3, 4, 5, 0].map(Some));
         assert!((m.walking_velocity[0] - 42.9).abs() < 0.001);
-        assert_eq!(m.position()[0], x + 85);
+        assert_eq!(m.position()[0], x + crate::physics::round_coordinate(42.9 * 1.999));
         Ok(())
     }
 

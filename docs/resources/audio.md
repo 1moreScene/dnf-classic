@@ -6,7 +6,7 @@
 
 `94F405` 在拾取时播放 ITEM_PICK，命令 19 成功后 `487221` 通过实例 +40 查移动声音。按 `8DD932` 和 `8D8C3F` 对应的 EQU 与 STK 注册脚本收集非空 `[move wav]`，在原始 audio.xml 中按 ID 取 FILE。当前样本共 47 个不同标签，其中 43 个有声明，5 个 WAV 已在装扮清单中。其余 38 个由维护脚本按引用合并到 `SoundPacks/item_move.npk`，逐条来源见 `item-drag-audio.json` 的 sources。SQUARESWD_TOUCH 对应 `sounds/char/swordman/weapon/sqrSwd_touch.wav`。
 
-原 XML 未定义 BONESWD_TOUCH、ROSARY_TOUCH、STONE_TOUCH、UI_MONEY_DROP。保留在清单的 missing_roots，并保留运行时未挂载诊断。使用 `tools/audio_resources.py` 更新本地清单与增量包，重启客户端后生效。
+原 XML 未定义 BONESWD_TOUCH、ROSARY_TOUCH、STONE_TOUCH、UI_MONEY_DROP。这四项保留在清单的 `missing_roots` 中，播放时按下文的查表失败分支返回。使用 `tools/audio_resources.py` 更新本地清单与增量包，重启客户端后生效。
 
 ## 证据来源
 
@@ -29,6 +29,7 @@
 | 设备和资源 | `44DBD0 → BE82A0` 调用 `FSOUND_Init(44100, 32, 0)`，随后查询 `FSOUND_GetNumHWChannels`，音乐槽数为 1。`44DC58 → BE9AB0` 解析 `audio.xml`，`44DCC4 → B81F80` 打开 SoundPacks 资源。 |
 | 标签 | `BEB710` 读取优先级、音量修正、循环次数和间隔。音量修正乘 100，时间由秒转毫秒。`BEC410 / BEC690 / BECB70` 对应 EFFECT、AMBIENT、MUSIC。`BECDD0 / BED010` 读取 RANDOM、GROUP 的 ITEM 引用。 |
 | 入口 | `4498C0` 过滤空名称，无对象用 `0xffff`。`4A5F60` 携带对象、组与坐标。`BEA100 → BEA420` 查标签，静音时过滤非音乐，按延迟排队或由 `BEA000` 调用虚表偏移 `+8`。 |
+| 查表失败 | `BEA139` 调用 `BEA420`，`BEA13E..BEA140` 在返回值为空时跳至 `BEA1C7..BEA1CB` 返回，未进入播放或延迟队列。项目仅对清单 `missing_roots` 中经原 XML 核对确无声明的名称采用此分支。已声明但样本缺失、未挂载或未登记的请求仍报告错误。 |
 | 音效 | `BEBE50 / BEC090 → BE8A90`，在 `BE8C77` 调用 `FSOUND_PlaySoundEx`。环境声位置见 `BEB4C0`，听者横坐标见 `55023C`。`BE90D0` 按横向距离调整音量及声像。 |
 | 背景音乐 | `BEBF10 → BE9080` 检查现有流，`BEC01F` 使用 `0x80002` 打开流，`BE8670` 管理旧流和新流，调用 `FSOUND_Stream_PlayEx` 并设置时间与优先级。 |
 | 组合和循环 | `BEB950` 从 1 到 100 按声明顺序累加概率，`BEBA70` 展开组合及 ITEM 延迟。`BEB600` 处理下一次播放。未指定循环间隔时值为 -1，0 表示无等待，有限次数包含首次。 |

@@ -249,6 +249,17 @@ mod tests {
             std::mem::take(&mut p.runtime.resources.statuses.durability_requests),
             [11]
         );
+        // 普通受击也会磨损破甲异常范围以外的腰带，频道和对等端必须接受同一槽。
+        let belt = item(16000, 15);
+        rules
+            .collect(&pvf, &catalog, 0, &[belt])?
+            .install_wear(&mut p.runtime, &doc)?;
+        p.runtime.damage.random.borrow_mut().seed = seed_for(19);
+        p.runtime.defense_wear(&attack, response, false);
+        let slots = std::mem::take(&mut p.runtime.resources.statuses.durability_requests);
+        assert_eq!(slots, [15]);
+        assert!(slots.into_iter().all(dnf_protocol::inventory::equipment_wear_slot));
+        bonuses.install_wear(&mut p.runtime, &doc)?;
         p.runtime.damage.random.borrow_mut().seed = seed_for(11);
         p.runtime.skill_wear(20, WeaponEffectType::None);
         assert_eq!(

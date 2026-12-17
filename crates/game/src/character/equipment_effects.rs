@@ -643,7 +643,7 @@ impl EquipmentEffects {
         let n = room_random(self.room_seed, index, 16) as usize;
         super::active_status::ActiveStatus::ALL[if n > 11 { n + 2 } else { n }]
     }
-    /// 45FC40 入房时重置序号和冷却标志，撤销上一个场景的全部作用对象。
+    /// 新副本从当前穿戴建立效果表，不继承上一次副本的作用对象。
     pub fn enter(&mut self, room_seed: u32, now: i32, sources: &[EffectSource]) {
         *self = Self {
             room_seed,
@@ -651,6 +651,21 @@ impl EquipmentEffects {
             ..Self::default()
         };
         self.install(sources);
+    }
+
+    /// 45FC40 重置房间抽取和触发记录。角色的限时效果仍使用原时钟，光环重新判定成员。
+    pub fn change_room(&mut self, room_seed: u32, now: i32) {
+        self.room_seed = room_seed;
+        self.random_index = 0;
+        self.now = now;
+        for state in &mut self.sources {
+            state.deadlines.fill(None);
+            state.timer = Some(now);
+        }
+        self.expire_changes(now);
+        for aura in &mut self.auras {
+            aura.reset_members();
+        }
     }
 
     /// 同一物品和套装档位收到重复通知时保留计时，撤换来源仅移除其持有的常驻光环。
@@ -873,12 +888,17 @@ impl EquipmentEffects {
         }
     }
 
-    /// 撤销到期对象后再进行本轮距离扫描，已离开房间的对象立即移除。
-    pub fn advance(&mut self, now: i32, source: AuraActor, actors: &[AuraActor]) {
-        self.now = now;
+    /// 逐帧扫描与切房共用原截止时刻，过门不会重建限时属性或临时光环。
+    fn expire_changes(&mut self, now: i32) {
         self.auras
             .retain(|a| a.expires.is_none_or(|end| now.wrapping_sub(end) < 0));
         self.changes.retain(|(_, end)| now.wrapping_sub(*end) < 0);
+    }
+
+    /// 撤销到期对象后再进行本轮距离扫描，已离开房间的对象立即移除。
+    pub fn advance(&mut self, now: i32, source: AuraActor, actors: &[AuraActor]) {
+        self.now = now;
+        self.expire_changes(now);
         for a in &mut self.auras {
             a.advance(now, source, actors);
         }

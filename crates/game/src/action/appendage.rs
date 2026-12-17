@@ -131,7 +131,7 @@ impl Appendage {
 }
 
 struct Modifier {
-    source: Key,
+    source: Option<Key>,
     change: ChangeStatus,
     start: i32,
     duration: i32,
@@ -202,7 +202,7 @@ impl Appendages {
                 for change in changes {
                     self.modifiers.retain(|m| m.change != change);
                     self.modifiers.push(Modifier {
-                        source: source.key,
+                        source: Some(source.key),
                         change,
                         start: now,
                         duration,
@@ -212,7 +212,7 @@ impl Appendages {
             // AF0C32 先核对 +34 的来源，再逐个比较能力、百分号和数值。声明的时间不参与匹配。
             Appendage::Delete { changes, .. } => {
                 self.modifiers
-                    .retain(|m| m.source != source.key || !changes.contains(&m.change));
+                    .retain(|m| m.source != Some(source.key) || !changes.contains(&m.change));
             }
             Appendage::Pull { duration, speed } => {
                 self.pulls.retain(|p| p.source != source.key);
@@ -295,6 +295,23 @@ impl Appendages {
     /// 与装备光环一起投影，每次都从稳定的基础属性重算。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
         self.modifiers.iter().map(|m| &m.change)
+    }
+    /// 5B6054 检查期限。普通 ACT 附加属性没有额外的 +5C 分类。
+    pub fn timed_changes(&self) -> impl Iterator<Item = &ChangeStatus> {
+        self.modifiers.iter().filter(|m| m.duration != 0).map(|m| &m.change)
+    }
+    /// 过门只保留自身计时的能力变化，旧地图的牵引、传染和控制关系解除。
+    pub(crate) fn change_room(&mut self, now: i32) {
+        self.modifiers.retain(|m| m.duration > 0 && now.wrapping_sub(m.start) < m.duration);
+        // 579780 → 578DA0 清除已离场来源，避免新房复用编号后误删旧效果。
+        for modifier in &mut self.modifiers {
+            if !matches!(modifier.source, Some(Key::Character(_))) {
+                modifier.source = None;
+            }
+        }
+        self.pulls.clear();
+        self.mind.clear();
+        self.diseases.clear();
     }
     /// 578EA0 的非零期限取大于等于。5BBED0 只在牵引源消失时立即撤销。
     pub fn advance(

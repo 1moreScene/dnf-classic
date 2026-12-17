@@ -1,0 +1,122 @@
+//! 486980、A6C950 的背包总重及 58A490 的开包资格，频道与本机共用。
+use super::*;
+use crate::character::attributes::CharacterAttributes;
+use dnf_protocol::player::PlayerData;
+use dnf_pvf::equipment::BoosterInfo;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InventoryWeight {
+    pub current: i32,
+    pub maximum: i32,
+}
+
+impl InventoryWeight {
+    /// 只统计 44EA1B、44EA27 登记的两个空间。穿戴从角色详情取一次，忽略仓库和未穿戴装扮。
+    pub fn calculate(
+        catalog: &Catalog,
+        data: &PlayerData,
+        attributes: &CharacterAttributes,
+    ) -> Result<Self> {
+        let mut current = 0i32;
+        for space in [0, 7] {
+            if let Some(bag) = data.inventory.spaces.get(&space) {
+                for item in bag.values() {
+                    if space == 0 && item.slot < QUICK_ITEM_SLOTS.start {
+                        continue;
+                    }
+                    let grams = item_grams(catalog, item.id, item.additional)?;
+                    current = current.wrapping_add(grams);
+                }
+            }
+        }
+        // 4C6E10 经 +44C 排除默认占位。详情只含实际穿戴，不以损坏与否筛选。
+        for item in &data
+            .local_details()
+            .context("missing worn equipment")?
+            .equipment
+        {
+            current = current.wrapping_add(catalog.get(item.id)?.weight);
+        }
+        Ok(Self {
+            current,
+            maximum: attributes.integer("[inventory limit]")?,
+        })
+    }
+
+    /// 58A4C4 用有符号严格小于；按开启之前的总重判定。
+    pub fn can_open(self) -> bool {
+        self.current < self.maximum
+    }
+}
+
+/// 根据 Citris60-Server SpecialRewardGrantRules 与 PremiumRules.Bindings 分离非普通发奖。
+pub fn booster_info<'a>(
+    catalog: &'a Catalog,
+    archive: &Archive,
+    id: u32,
+    now: i64,
+) -> Result<&'a BoosterInfo> {
+    let stk = catalog.1.stackables.get(&id).context("未注册的礼包")?;
+    ensure!(
+        matches!(stk.kind.as_str(), "[booster]" | "[booster random]"),
+        "非背包开启类型"
+    );
+    ensure!(!stk.disabled && !expired(stk, now), "脚本禁用或已过期");
+    let info = stk
+        .booster
+        .as_deref()
+        .context("缺少完整的 [booster info]")?;
+    ensure!(!info.groups.is_empty(), "无奖励组");
+    let mut draws = 0;
+    for group in &info.groups {
+        ensure!(
+            group.draws > 0 && group.draws <= 100 - draws && group.total > 0,
+            "抽取次数或权重无效"
+        );
+        draws += group.draws;
+        for choice in &group.choices {
+            ensure!(choice.item > 0 && choice.count > 0, "无效奖励编号或数量");
+            let id = choice.item;
+            match id {
+                1 => continue, // 复活币写进度余额，不进入普通槽
+                _ if cargo_reward_capacity(id).is_some() => continue,
+                30..=35 | 43..=47 | 137 | 193 | 194 | 196..=198 | 720 | 741..=744 => {
+                    bail!("账号权益 {id}")
+                }
+                _ => {}
+            }
+            if choice.avatar.is_some() || catalog.0.get(&id).is_some_and(|v| v.avatar.is_some()) {
+                // 仅处理原表两个附加字段均为零、无需选择属性的固定装扮。
+                let avatar = catalog.0.get(&id).and_then(|v| v.avatar.as_deref());
+                ensure!(
+                    group.tag == "[avatar]"
+                        && choice.avatar == Some((0, 0))
+                        && avatar.is_some_and(|a| a.select_ability.is_empty()),
+                    "装扮发放 {id}"
+                );
+                template(catalog, archive, id, 0, 0)?;
+                continue;
+            }
+            ensure!(
+                !catalog.0.get(&id).is_some_and(|v| v.slot == 19),
+                "宠物实例 {id}"
+            );
+            ensure!(
+                !catalog
+                    .1
+                    .stackables
+                    .get(&id)
+                    .is_some_and(|s| expired(s, now)),
+                "奖励已过期 {id}"
+            );
+            destination(catalog, archive, id).with_context(|| format!("奖励分栏 {id}"))?;
+        }
+    }
+    Ok(info)
+}
+
+/// 脚本绝对期限为 Unix 秒，实例剩余期限另由库存事务校验。
+fn expired(stk: &Stackable, now: i64) -> bool {
+    stk.expiration_date
+        .is_some_and(|t| t > 0 && i64::from(t) <= now)
+}

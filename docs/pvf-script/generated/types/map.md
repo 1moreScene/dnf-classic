@@ -66,7 +66,7 @@
 | [chaos zone] | 1 | 1 | map/chaostest/chaos_20.map:194 | 词法识别；语义待验证 |
 | [dungeon start area] | 166 | 166 | map/groznyoutside/grozny01.map:46 | 词法识别；语义待验证 |
 | [dungeon] | 1712 | 1712 | map/sunderlandpoison/b801.map:17 | 词法识别；语义待验证 |
-| [elemental property] | 1 | 1 | sample/mapsample.map:72 | 词法识别；语义待验证 |
+| [elemental property] | 1 | 1 | sample/mapsample.map:72 | 一个属性字符串，8EE720 通过 899A30 转换为火、水、暗、光或无属性。[小地图](../../../resources/dungeon-minimap.md)在 A4B846 按属性选择图标。 |
 | [event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:487 | 词法识别；语义待验证 |
 | [extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:26 | 词法识别；语义待验证 |
 | [far sight scroll] | 1624 | 1624 | map/hendonmyre/hendon_auction.map:30 | 词法识别；语义待验证 |

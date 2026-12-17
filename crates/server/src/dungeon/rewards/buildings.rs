@@ -3,7 +3,7 @@ use super::*;
 use dnf_protocol::dungeon::{MapCreateInfo, MapItem};
 use dnf_pvf::{equipment::ItemFields, town::dungeon_map::SpecialObjectContent};
 
-type EquipmentPool = std::sync::Arc<[(u32, i32, i32, u32)]>;
+type EquipmentPool = std::sync::Arc<[loot::Candidate]>;
 type PoolKey = (String, u32, u32);
 
 #[derive(Default)]
@@ -26,6 +26,13 @@ impl RewardRules {
             .number("[durability]")
             .unwrap_or_default()
             .try_into()?;
+        let space = if dnf_pvf::equipment::TYPES[20..].contains(&fields.value("[equipment type]")) {
+            7
+        } else {
+            0
+        };
+        self.routing
+            .insert(index, loot::Routing::read(&fields, false, space));
         self.buildings.selected.insert(
             index,
             (
@@ -47,6 +54,19 @@ impl RewardRules {
         range: [i32; 2],
         rng: &mut impl Rng,
     ) -> Result<Option<u32>> {
+        self.generated(pvf, level, rarity, range, loot::Category::Character, rng)
+    }
+
+    /// 普通怪物、破坏物和翻牌共用生成权重。只有翻牌必须排除宠物装备。
+    pub(super) fn generated(
+        &mut self,
+        pvf: &Archive,
+        level: i32,
+        rarity: i32,
+        range: [i32; 2],
+        category: loot::Category,
+        rng: &mut impl Rng,
+    ) -> Result<Option<u32>> {
         if self.buildings.pool.is_none() {
             // 使用 PVF 树标识隔离版本，掉落实例、UID 与随机数仍归各次挑战所有。
             static POOLS: std::sync::LazyLock<std::sync::Mutex<BTreeMap<PoolKey, EquipmentPool>>> =
@@ -63,28 +83,22 @@ impl RewardRules {
                 self.buildings.pool = Some(rows.clone());
             } else {
                 let mut rows = Vec::new();
-                for (&id, name) in &self.buildings.equipment {
-                    let path = relative("equipment/equipment.lst", name)?;
-                    let raw = pvf.read(&path)?;
-                    if !raw
-                        .windows(b"[creation rate]".len())
-                        .any(|v| v == b"[creation rate]")
-                    {
-                        continue;
-                    }
-                    let fields = ItemFields::parse(&raw)?;
-                    let weight = fields.number("[creation rate]").unwrap_or_default();
-                    // DropRules.CharacterEquipment 只允许角色装备栏，排除装扮、宠物及宠物装备。
-                    if weight > 0
-                        && dnf_pvf::equipment::TYPES[9..19]
-                            .contains(&fields.value("[equipment type]"))
-                    {
-                        rows.push((
-                            id,
-                            fields.number("[grade]").unwrap_or_default(),
-                            fields.number("[rarity]").unwrap_or_default(),
-                            weight as u32,
-                        ));
+                for (list, paths, stack) in [
+                    ("stackable/stackable.lst", &self.items, true),
+                    ("equipment/equipment.lst", &self.buildings.equipment, false),
+                ] {
+                    for (&id, name) in paths {
+                        let raw = pvf.read(&relative(list, name)?)?;
+                        if !raw
+                            .windows(b"[creation rate]".len())
+                            .any(|v| v == b"[creation rate]")
+                        {
+                            continue;
+                        }
+                        let fields = ItemFields::parse(&raw)?;
+                        if let Some(row) = loot::Candidate::read(id, stack, &fields) {
+                            rows.push(row);
+                        }
                     }
                 }
                 let rows: EquipmentPool = rows.into();
@@ -92,25 +106,27 @@ impl RewardRules {
                 self.buildings.pool = Some(rows);
             }
         }
+        let now = crate::avatar::now()?;
         let choices = self
             .buildings
             .pool
             .as_deref()
             .unwrap_or_default()
             .iter()
-            .filter(|&&(_, g, r, _)| {
-                rarity == r && (level - range[0]..level + range[1]).contains(&g)
+            .filter(|row| {
+                (row.end == 0 || row.end > now)
+                    && row.matches(category, rarity, level - range[0]..level + range[1])
             });
-        let total: u64 = choices.clone().map(|r| u64::from(r.3)).sum();
+        let total: u64 = choices.clone().map(|r| r.weight).sum();
         if total == 0 {
             return Ok(None);
         }
         let mut roll = rng.random_range(0..=total);
-        for &(id, _, _, weight) in choices {
-            if roll <= u64::from(weight) {
-                return Ok(Some(id));
+        for row in choices {
+            if roll <= row.weight {
+                return Ok(Some(row.id));
             }
-            roll -= u64::from(weight);
+            roll -= row.weight;
         }
         Ok(None)
     }
@@ -160,8 +176,15 @@ impl RewardRules {
                 let rarity = table.field("[basis of rarity dicision]")?;
                 for n in 0..6 {
                     if roll <= rarity.integer(6 + n)? {
-                        if let Some(id) = self.object_equipment(pvf, level, n as i32, range, rng)? {
-                            out.push((id, rng.random_range(0..=i32::MAX as u32)));
+                        if let Some(id) = self.generated(
+                            pvf,
+                            level,
+                            n as i32,
+                            range,
+                            loot::Category::Equipment,
+                            rng,
+                        )? {
+                            out.push((id, crate::item_attr::new_equipment_quality_seed(rng)));
                         }
                         break;
                     }
@@ -242,7 +265,7 @@ impl RewardRules {
                                     .clamp(50, i64::from(i32::MAX))
                                     as u32
                             } else if self.buildings.equipment.contains_key(&id) {
-                                rng.random_range(0..=i32::MAX as u32)
+                                crate::item_attr::new_equipment_quality_seed(rng)
                             } else {
                                 1
                             };

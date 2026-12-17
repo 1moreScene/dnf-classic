@@ -10,10 +10,12 @@ use dnf_game::{
 };
 use dnf_protocol::{
     inventory::{CNRDInventory, Material},
-    peer::EquipmentEffectPacket,
+    peer::{EquipmentEffectPacket, TimedEquipmentPacket},
 };
 use dnf_pvf::equipment::EquipmentEffect as Effect;
 use std::collections::BTreeMap;
+#[cfg(test)]
+mod tests;
 
 #[derive(Default)]
 pub(crate) struct Materials {
@@ -22,6 +24,8 @@ pub(crate) struct Materials {
     request: Option<Vec<Material>>,
     in_flight: bool,
     pending: Vec<Activation>,
+    missing_since: BTreeMap<u32, i32>,
+    notices: Vec<u32>,
 }
 impl Materials {
     /// 离屏回放等待频道确认，正常游戏仍可在响应前继续处理输入与移动。
@@ -37,11 +41,17 @@ impl Materials {
     }
 
     /// 换房只放弃旧效果。已发送的扣料仍要等回执，避免拿它确认新房间里的触发。
-    pub(super) fn change_room(&mut self) {
+    pub(super) fn change_room(&mut self, local: &mut ActiveCharacter) -> Result<()> {
         self.pending.clear();
-        self.request = None;
+        if self.request.take().is_some()
+            && local.attack_instances.settle_status(false, local.player.runtime.resources.now_ms)
+        {
+            local.sync_attack_status()?;
+        }
         self.available.clear();
         self.slots.clear();
+        self.notices.clear();
+        Ok(())
     }
 
     /// 464242 按实际堆叠检查数量，不把多个不足的格子伪装成一个整堆。
@@ -74,24 +84,56 @@ impl Materials {
         Ok(())
     }
 
+    /// 487D50 同帧的技能与装备共用槽位请求，余量由各自的触发检查预留。
+    fn queue_cost(&mut self, id: u32, amount: u32) -> Result<()> {
+        let slot = *self.slots.get(&id).context("missing material slot")?;
+        let rows = self.request.get_or_insert_with(Vec::new);
+        if let Some(row) = rows.iter_mut().find(|r| r.slot == slot) {
+            row.amount = row.amount.checked_add(amount).context("material overflow")?;
+        } else {
+            rows.push(Material { slot, id, amount });
+        }
+        Ok(())
+    }
+
+    /// 只在实际尝试挂接时提示缺料。同一材料按效果时长限制提示，不限制补料后重试。
+    fn reserve_status(&mut self, id: u32, amount: u32, now: i32, duration: i32) -> Result<bool> {
+        if self.in_flight {
+            return Ok(false);
+        }
+        let available = self.available.get(&id).copied().unwrap_or_default();
+        if available < amount {
+            if self.missing_since.get(&id)
+                .is_none_or(|&last| now.wrapping_sub(last) >= duration)
+            {
+                self.notices.push(id);
+                self.missing_since.insert(id, now);
+            }
+            return Ok(false);
+        }
+        self.queue_cost(id, amount)?;
+        self.available.insert(id, available - amount);
+        self.missing_since.remove(&id);
+        Ok(true)
+    }
+
+    /// 对等命中也可能在帧更新之前到达，统一在本机地下城界面交付。
+    pub(super) fn notify_missing(
+        &mut self,
+        ui: &mut crate::game_ui::GameUi,
+        assets: &Assets,
+    ) -> Result<()> {
+        for id in self.notices.drain(..) {
+            ui.missing_item_notice(assets, id)?;
+        }
+        Ok(())
+    }
+
     /// 同帧多个来源可以使用同一堆，按槽合并为一次频道请求，未确认前不创建需付费的对象。
     fn defer(&mut self, activation: Activation) -> Result<()> {
-        let rows = self.request.get_or_insert_with(Vec::new);
         for effect in &activation.effects {
             if let Effect::ConsumeItem(id, n) = effect {
-                let slot = *self.slots.get(id).context("missing material slot")?;
-                if let Some(row) = rows.iter_mut().find(|r| r.slot == slot) {
-                    row.amount = row
-                        .amount
-                        .checked_add((*n).try_into()?)
-                        .context("material overflow")?;
-                } else {
-                    rows.push(Material {
-                        slot,
-                        id: *id,
-                        amount: (*n).try_into()?,
-                    });
-                }
+                self.queue_cost(*id, (*n).try_into()?)?;
             }
         }
         self.pending.push(activation);
@@ -134,6 +176,54 @@ pub(super) fn attack_context(other: &ActiveCharacter, attack: &AttackInfo) -> Ev
 }
 
 impl DungeonScene {
+    /// 项目扩展随可靠命中队列分发，不依赖怪物目标、房主或当前控制者。
+    pub(super) fn publish_timed_equipment(&mut self, local: &ActiveCharacter, now: i32) -> Result<()> {
+        if self.others.is_empty() || !local.player.runtime.controlling {
+            return Ok(());
+        }
+        let owner = local.player.runtime.network_identity.context("missing equipment owner")?;
+        for (slot, item, remaining_ms) in local.attack_instances.timed_states(now) {
+            self.outgoing.push(TimedEquipmentPacket {
+                owner,
+                position: self.combat.position,
+                seed: local.player.runtime.resources.statuses.room_seed,
+                slot,
+                item,
+                remaining_ms,
+            }.message());
+        }
+        Ok(())
+    }
+
+    /// 只修改本房间发送者的穿戴副本。这里不重走本机触发、库存或缺料消息。
+    pub(super) fn receive_timed_equipment(
+        &mut self,
+        sender: u16,
+        packet: TimedEquipmentPacket,
+        local: &ActiveCharacter,
+    ) -> Result<bool> {
+        let r = &local.player.runtime;
+        if sender == local.actor_id || packet.position != self.combat.position
+            || packet.seed != r.resources.statuses.room_seed
+        {
+            return Ok(false);
+        }
+        let Some(member) = self.others.iter_mut().find(|m| m.active.actor_id == sender) else {
+            return Ok(false);
+        };
+        let actor = &mut member.active;
+        if actor.player.runtime.controlling
+            || actor.player.runtime.network_identity != Some(packet.owner)
+            || !actor.attack_instances.receive_status(
+                packet.slot, packet.item, packet.remaining_ms, r.resources.now_ms,
+            )
+        {
+            return Ok(false);
+        }
+        actor.sync_attack_status()?;
+        Ok(true)
+    }
+
     /// 先统一扫描，再一次性替换每个角色的能力，队伍遍历顺序不影响其他人的距离判断。
     pub(super) fn update_auras(
         &mut self,
@@ -142,6 +232,16 @@ impl DungeonScene {
         now: i32,
     ) -> Result<()> {
         use dnf_game::action::{Candidate, Key, Kind};
+        if local.attack_instances.advance_status(now) {
+            local.sync_attack_status()?;
+            self.publish_timed_equipment(local, now)?;
+        }
+        // 撤销包即使因离线丢失，副本也会按本地时钟到期。
+        for member in &mut self.others {
+            if member.active.attack_instances.advance_status(now) {
+                member.active.sync_attack_status()?;
+            }
+        }
         let seats = std::iter::once(self.local_seat.unwrap_or_default())
             .chain(self.others.iter().map(|m| m.seat))
             .collect::<Vec<_>>();
@@ -169,7 +269,7 @@ impl DungeonScene {
                 let room = self.entry.room().context("missing equipment summon room")?;
                 self.combat.battle.install_equipment_summons(
                     pvf, self.world.collision_map(), room, &active.catalog, &active.equipment_rules,
-                    &mut self.summons, &mut active.player, now,
+                    &mut self.summons, &actors, &mut active.player, now,
                 )?;
                 for i in (0..self.combat.battle.apcs.len()).rev() {
                     if self.combat.battle.retired_equipment_apc(i) {
@@ -183,6 +283,7 @@ impl DungeonScene {
             if members.len() > 1 {
                 self.outgoing.extend(messages);
             } else {
+                self.combat.battle.drain_solo_removals(&mut self.outgoing);
                 // 单人频道也需在 42 前登记装备召唤的角色域编号。
                 self.outgoing.extend(messages.into_iter().filter(|p| p.opcode == dnf_protocol::peer::CREATE_APC));
             }
@@ -569,6 +670,14 @@ impl DungeonScene {
             return Ok(());
         }
         let owner = r.network_identity.context("equipment owner missing")?;
+        // 4BEB34 → 5A3FE0 只检查持有者和耗材，不依赖目标的坐标或预警对象。
+        if matches!(event, EquipmentEvent::AttackSuccess)
+            && local.attack_instances.start_status(now, !self.others.is_empty(), |id, amount, duration| {
+                self.materials.reserve_status(id, amount, now, duration)
+            })?
+        {
+            local.sync_attack_status()?;
+        }
         if matches!(event, EquipmentEvent::AttackSuccess)
             && local.attack_instances.has_attack()
             && let Some(target) = ctx.target
@@ -666,6 +775,11 @@ impl DungeonScene {
         ok: bool,
     ) -> Result<()> {
         self.materials.in_flight = false;
+        let now = local.player.runtime.resources.now_ms;
+        if local.attack_instances.settle_status(ok, now) {
+            local.sync_attack_status()?;
+            self.publish_timed_equipment(local, now)?;
+        }
         for activation in std::mem::take(&mut self.materials.pending) {
             if ok
                 && Some(activation.packet.owner) == local.player.runtime.network_identity

@@ -375,13 +375,29 @@ impl ActiveStatuses {
     }
     /// 销毁来源时解除引用，不保留指向已离房对象的身份。
     pub fn forget(&mut self, identity: [u16; 2]) {
+        self.retain_sources(|id| id != identity);
+    }
+
+    /// 换房只保留随行角色来源，APC 改号时一并迁移状态归属，不让地图行继承旧身份。
+    pub fn transfer_sources(&mut self, members: &[Option<u16>; 4], apcs: &std::collections::BTreeMap<u16, u16>) {
+        self.map_sources(|[net, uid]| {
+            if net != dnf_protocol::peer::APC_NETWORK { return None; }
+            if members.contains(&Some(uid)) { return Some([net, uid]); }
+            apcs.get(&uid).map(|&new| [net, new])
+        });
+        self.attacks.clear();
+    }
+
+    /// 5243C0 的来源与归属分别失效，单次遍历保留所有状态实例和原计时。
+    pub fn retain_sources(&mut self, keep: impl Fn([u16; 2]) -> bool) {
+        self.map_sources(|id| keep(id).then_some(id));
+    }
+
+    /// 状态施加者与父对象共用同一身份映射，保留实例和计时器。
+    fn map_sources(&mut self, map: impl Fn([u16; 2]) -> Option<[u16; 2]>) {
         for v in self.slots.iter_mut().flat_map(|s| &mut s.instances) {
-            if v.source.identity == Some(identity) {
-                v.source.identity = None;
-            }
-            if v.source.parent == Some(identity) {
-                v.source.parent = None;
-            }
+            v.source.identity = v.source.identity.and_then(&map);
+            v.source.parent = v.source.parent.and_then(&map);
         }
     }
 }

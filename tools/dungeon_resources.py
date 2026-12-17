@@ -14,7 +14,7 @@ from ui_resources import ROOT, EXE_HASH, write_exact
 from version_manifest import load_sources
 
 
-def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=False):
+def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=False, *, package_name=None):
     """按实际引用合并跨来源 IMG，避免将只含通道或单个场景图集的整个原包带入目录。"""
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
     candidates = defaultdict(list)
@@ -40,7 +40,7 @@ def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=F
         entries = [dict(item["after"], source=source.name) for item in plan["retained"]]
     else:
         packed, entries = npk.combine_selected(groups.items(), key)
-    target = f'ImagePacks2/dungeon_{group}.npk'
+    target = 'ImagePacks2/' + (package_name or f'dungeon_{group}') + '.npk'
     report = dict(schema_version=1, exe_sha256=EXE_HASH, files=[], scripts=scripts,
                   image_candidates=candidates, packages=[dict(output=target, sha256=npk.digest(packed),
                                                                entries=entries)])
@@ -48,12 +48,19 @@ def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=F
     manifest = root / f'dungeon-{group}-resources.json'
     raw = (json.dumps(report, indent=2, sort_keys=True) + '\n').encode()
     if refresh_manifest and manifest.exists() and manifest.read_bytes() != raw:
-        # 先校验合包正文相同，再原子刷新派生的脚本摘要。
+        # 新包已写入或与现有包逐字节一致，再原子刷新派生清单。
         with tempfile.NamedTemporaryFile(dir=root, prefix=manifest.name+'.', delete=False) as tmp:
             tmp.write(raw)
         os.replace(tmp.name, manifest)
     else:
         write_exact(manifest, raw)
+
+
+def collect_minimaps(client, root, catalog):
+    """只收集可进入的普通地下城通过 [minimap image] 指定的图集。"""
+    images = {npk.normalize('sprite/' + row['minimap_image'])
+              for row in catalog['dungeons'].values() if row['minimap_image']}
+    return build(client, root, images, 'dungeon-minimap-resources.json', prefix='dungeon_minimap')
 
 
 def main():
@@ -73,6 +80,7 @@ def main():
     catalog = json.loads(subprocess.check_output(
         ['cargo', 'run', '--locked', '--offline', '-q', '-p', 'dnf-game', '--example', 'dungeon_catalog', '--', pvf],
         cwd=ROOT))
+    collect_minimaps(client, root, catalog)
     images, scripts, sounds = dependencies(pvf, catalog=catalog)
     for group in ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'dungeon'):
         images.difference_update(json.loads((root / (group + '-resources.json')).read_bytes())['image_candidates'])

@@ -8,7 +8,14 @@ use serde::Serialize;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDItemInventoryWindow {
+    #[serde(skip)]
+    pub(super) trade_result: super::trade_result::CNRDItemTradeResultWindow,
     pub page: usize,
+    pub storage_scroll: usize,
+    #[serde(skip)]
+    pub(super) storage_action: Option<u8>,
+    #[serde(skip)]
+    pub(super) stack_number: Option<super::stack_number::CNRDStackNumberSet>,
     pub creature_page: usize,
     pub creature_scroll: [usize; 3],
     pub avatar_page: usize,
@@ -16,9 +23,17 @@ pub struct CNRDItemInventoryWindow {
     #[serde(skip)]
     pub(crate) shift: [bool; 2],
     #[serde(skip)]
+    pub(crate) alt: [bool; 2],
+    #[serde(skip)]
+    pub(super) lock: Option<super::item_attr::LockConfirm>,
+    #[serde(skip)]
+    pub(super) item_box: Option<super::item_attr::CNRDItemBoxWindow>,
+    #[serde(skip)]
     pub(super) enchant: Option<super::enchant::PersonalEnchant>,
     #[serde(skip)]
     pub(super) inlay: Option<super::emblem::CNRDUseEmblemWindow>,
+    #[serde(skip)]
+    pub(super) discard: Option<dnf_protocol::inventory::Material>,
     #[serde(skip)]
     pub seal_remove: Option<dnf_protocol::avatar::Cell>,
     #[serde(skip)]
@@ -44,6 +59,7 @@ impl CNRDItemInventoryWindow {
         window: &IRDWindow,
         focused: bool,
         data: &PlayerData,
+        status: Option<&super::PlayerStatus<'_>>,
     ) -> Result<()> {
         let [x, y] = window.position;
         let frame = window::frame(
@@ -147,7 +163,8 @@ impl CNRDItemInventoryWindow {
             Some((3, [0; 4])),
             assets.equipped_catalog()?,
         );
-        currencies(scene, assets, font, [x, y], data)?;
+        layout::numbered_button(scene, assets, font, "inventory:sort", 0x5264, [x + 184, y + 288], 12)?;
+        currencies(scene, assets, font, [x, y], data, status)?;
         frame.finish(scene, window.handle.generation, focused)?;
         Ok(())
     }
@@ -160,7 +177,24 @@ pub(super) fn currencies(
     font: &mut Font,
     [x, y]: [i32; 2],
     data: &PlayerData,
+    status: Option<&super::PlayerStatus<'_>>,
 ) -> Result<()> {
+    if let Some(status) = status && data.local_details().is_some() {
+        // 977653、975D7C 共用整条命中区域，即使当前重量为零也能查看上限。
+        let weight = dnf_game::inventory::InventoryWeight::calculate(
+            assets.equipped_catalog()?, data, status.attributes,
+        )?;
+        let image = "interface/newiteminventory.img";
+        let pos = [x + 29, y + 295];
+        let height = assets.sprite(image, 1)?.height.try_into()?;
+        let bar = layout::image(scene, assets, "inventory:weight-track", image, 2, pos)?;
+        let fill = layout::image(scene, assets, "inventory:weight", image, 1, pos)?;
+        let gauge = super::hud::GaugeValue { current: weight.current, maximum: weight.maximum };
+        scene.set_image_clip(fill, Some([0, 0, gauge.extent(151), height]))?;
+        let values = [weight.current, weight.maximum].map(|g| f64::from(g) * f64::from(0.001_f32));
+        scene.register_help_text(bar, [0, 0, 151, height], [61, 0],
+            crate::help::format_numbers(assets.strings.getStr(0xd4)?, &values)?)?;
+    }
     let weight_label = assets
         .strings
         .get(&0x5265)

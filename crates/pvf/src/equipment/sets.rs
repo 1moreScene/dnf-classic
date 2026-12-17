@@ -4,6 +4,9 @@ use super::*;
 #[derive(Debug, Default, Serialize)]
 pub struct EquipmentSet {
     pub master: Option<u32>,
+    /// 新旧两套共用同一件装备时，说明可跟随实际穿戴的新主件。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_master: Option<u32>,
     pub members: Vec<u32>,
     /// 原 map 的键零为整套，其余键为计件档位；不提前累计或把主件表复制给成员。
     pub abilities: BTreeMap<usize, SetAbility>,
@@ -94,6 +97,107 @@ impl EquipmentSet {
 }
 
 impl Catalog {
+    /// 配对同目录的完整两套 EQU。必须同时满足原清单、主件引用、部位和图标，
+    /// 不允许用同部位的其他物品补缺。此为项目数据修正，不是原 EXE 计件规则。
+    fn paired_members(
+        &self,
+        paths: &BTreeMap<&str, u32>,
+        master: u32,
+        members: &[u32],
+    ) -> Option<Vec<u32>> {
+        let (&old_master, _) = members.split_first()?;
+        let original = &self.0.get(&old_master)?.parameters.as_ref()?.set;
+        if original.members != members || !original.abilities.contains_key(&0) {
+            return None;
+        }
+        let mut paired = Vec::with_capacity(members.len());
+        for &id in members {
+            let old = self.0.get(&id)?;
+            let (dir, name) = old.path.rsplit_once('/')?;
+            let Some(name) = name.strip_prefix("n_") else {
+                // 两份古拉德清单只有一个称号，保留原编号和原说明入口。
+                if old.slot != 10 || old.parameters.as_ref()?.set.master != Some(old_master) {
+                    return None;
+                }
+                paired.push(id);
+                continue;
+            };
+            let &other = paths.get(format!("{dir}/{name}").as_str())?;
+            let new = self.0.get(&other)?;
+            let (a, b) = (old.icon.as_ref()?, new.icon.as_ref()?);
+            if old.slot != new.slot
+                || old.type_parameter != new.type_parameter
+                || a.path != b.path
+                || a.frame != b.frame
+            {
+                return None;
+            }
+            if id == old_master {
+                if other != master {
+                    return None;
+                }
+            } else if old.parameters.as_ref()?.set.master != Some(old_master)
+                || new.parameters.as_ref()?.set.master != Some(old_master)
+            {
+                return None;
+            }
+            paired.push(other);
+        }
+        Some(paired)
+    }
+
+    /// 先在未经修正的注册表上核对整组，再一次性改写运行时的双向引用。
+    pub(super) fn separate_equipment_sets(&mut self) {
+        let paths = self
+            .0
+            .iter()
+            .filter_map(|(&id, e)| {
+                e.parameters
+                    .as_ref()?
+                    .set
+                    .is_member()
+                    .then_some((e.path.as_str(), id))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let pairs = self
+            .0
+            .iter()
+            .filter_map(|(&id, e)| {
+                let set = &e.parameters.as_ref()?.set;
+                if !set.abilities.contains_key(&0) || set.members.contains(&id) {
+                    return None;
+                }
+                Some((id, self.paired_members(&paths, id, &set.members)?))
+            })
+            .collect::<Vec<_>>();
+        for (master, members) in pairs {
+            let set = &mut self
+                .0
+                .get_mut(&master)
+                .unwrap()
+                .parameters
+                .as_mut()
+                .unwrap()
+                .set;
+            let old = std::mem::replace(&mut set.members, members.clone());
+            for (before, id) in old.into_iter().zip(members).skip(1) {
+                let member = &mut self
+                    .0
+                    .get_mut(&id)
+                    .unwrap()
+                    .parameters
+                    .as_mut()
+                    .unwrap()
+                    .set;
+                if before == id {
+                    member.shared_master = Some(master);
+                } else {
+                    member.master = Some(master);
+                }
+            }
+        }
+    }
+
     /// 校验普通装备主件和 ETC 引用，原实例数值表仍属于本件，不能沿说明引用重复安装。
     pub(super) fn validate_equipment_sets(&self) -> Result<()> {
         for (&id, equipment) in &self.0 {

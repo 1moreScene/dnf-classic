@@ -37,6 +37,10 @@ class ItemClaimTests(unittest.TestCase):
         for invalid in (0, 1, 2, 3072, 7361, 0xffffffff):
             self.command(peer, opcode, struct.pack("<I", invalid), b"\0")
         self.command(peer, opcode, item + struct.pack("<I", 2), b"\0")
+        # 有选项的装扮缺少选择、选项越界、普通装备附带选择都拒绝。
+        for invalid in (struct.pack("<I", 39000), struct.pack("<IH", 39000, 6),
+                        struct.pack("<IH", 27900, 1), struct.pack("<IH", 39064, 1)):
+            self.command(peer, opcode, invalid, b"\0")
         for slot in range(9, 41):
             self.command(peer, opcode, item)
             update = self.read(peer, 14)
@@ -50,6 +54,81 @@ class ItemClaimTests(unittest.TestCase):
             self.assertEqual(db.execute(
                 "SELECT name,item_id,count(*) FROM character_items JOIN characters USING(character_id) "
                 "GROUP BY name,item_id").fetchall(), [("领取乙", 27900, 32)])
+
+    def test_claim_icon_hover_and_equipment_types(self):
+        """在真实列表中检验礼盒命中、下拉层遮挡、联动分类和检索后生成的说明。"""
+        from test_skill_info import checkpoint, texts
+        from test_skill_quickslot import ENTER, key, pointer
+
+        peer = self.peer()
+        peer.roster()
+        peer.create("筛选甲")
+        peer.close()
+
+        def click(name):
+            """使用领取窗口的公共控件名。"""
+            return dict(type="click", control="claim:" + name)
+
+        def choose(level, index):
+            """通过实际下拉行点击，覆盖选择事件和窗口重建。"""
+            return [click(("category", "kind", "subtype")[level]),
+                    pointer((163, 236, 312)[level], 105 + index * 16),
+                    dict(type="mouse", down=True), dict(type="mouse", down=False)]
+
+        def search(value):
+            """替换当前搜索词。"""
+            return [click("search"), dict(type="key", key="SelectAll"),
+                    dict(type="commit", text=value) if value else dict(type="key", key="Backspace")]
+
+        icon = pointer(164, 123)
+        events = ENTER + [click("open"), pointer(148, 107), checkpoint("corner"),
+                          pointer(180, 123), checkpoint("edge"), pointer(164, 139), checkpoint("gap"),
+                          icon, dict(type="wheel", lines=-3), checkpoint("scroll"),
+                          click("category"), icon, checkpoint("overlay"),
+                          dict(type="mouse", down=True), dict(type="mouse", down=False),
+                          checkpoint("weapon"), *choose(1, 1), checkpoint("sword"),
+                          *choose(2, 1), icon, checkpoint("short_sword"),
+                          *search("10000"), icon, checkpoint("mismatch"), *search(""),
+                          *choose(0, 2), *choose(1, 1), *choose(2, 1), icon, checkpoint("cloth"),
+                          *search("10000"), icon, checkpoint("match"),
+                          *search(""), *choose(0, 3), *choose(1, 3), icon, checkpoint("ring"),
+                          *choose(0, 4), icon, checkpoint("title"),
+                          *choose(0, 0), *search("27900"), icon, checkpoint("normal"),
+                          key("F6", True), checkpoint("details"), key("F6", False)]
+        for tab, item in enumerate((1110, 2000, 3227, 39000), 1):
+            events += [click(f"tab:{tab}"), *search(str(item)), icon, checkpoint(str(item))]
+        events += [click("take:39000"), icon, checkpoint("modal")]
+        report, _ = self.ui(events, "claim-types")
+        points = report["checkpoints"]
+        ui = {name: cp["ui"] for name, cp in points.items()}
+
+        def state(name, control):
+            """查找该检查点重建后的控件。"""
+            return ui[name]["states"][points[name]["control_names"].index("claim:" + control)]
+
+        def options(name, control):
+            """读取实际挂载的中文菜单。"""
+            return [v["text"] for v in state(name, control)["items"]]
+
+        self.assertEqual(ui["corner"]["item_hover"]["context"], 24)
+        self.assertEqual(ui["corner"]["item_hover"]["position"], [150, 109])
+        self.assertEqual(ui["corner"]["item_info"]["id"], 10000)
+        for name in ("edge", "gap", "overlay", "mismatch", "modal"):
+            self.assertNotIn("item_info", ui[name], name)
+        self.assertEqual(ui["scroll"]["item_info"]["id"], state("corner", "list")["items"][3]["value"])
+        self.assertEqual(options("weapon", "category"), ["全部", "武器", "防具", "首饰", "称号"])
+        self.assertEqual(options("weapon", "kind"), ["全部", "鬼剑士", "格斗家", "神枪手", "魔法师", "圣职者"])
+        self.assertIn("光剑", options("sword", "subtype"))
+        self.assertEqual(state("mismatch", "list")["items"], [])
+        for name, expected in (("short_sword", "短剑"), ("cloth", "布甲"), ("cloth", "上衣"),
+                               ("ring", "戒指"), ("title", "称号"), ("39000", "未选择属性")):
+            self.assertIn(expected, texts(ui[name]["item_info"]), name)
+        self.assertEqual(ui["match"]["item_info"]["id"], 10000)
+        self.assertEqual(ui["normal"]["item_info"]["id"], 27900)
+        self.assertTrue(ui["details"]["item_info"]["detailed"])
+        for item in (1110, 2000, 3227, 39000):
+            self.assertNotIn("claim:category", points[str(item)]["control_names"])
+            self.assertEqual(ui[str(item)]["item_info"]["id"], item)
 
     def test_town_search_and_inventory(self):
         """点击五栏真实物品，验证输入法、跨页搜索、滚轮、堆叠和重建后的背包。"""
@@ -87,7 +166,12 @@ class ItemClaimTests(unittest.TestCase):
                   click("tab:2"), *search("7361"), point("expired"), *search(""),
                   point("materials"), click("take:2000"), wait,
                   click("tab:3"), click("take:3227"), wait,
-                  click("tab:4"), click("take:39000"), wait, point("avatar"),
+                  click("tab:4"), click("take:39000"), point("unselected"),
+                  dict(type="click", control="ability:cancel"), point("cancelled"),
+                  click("take:39000"), dict(type="click", control="ability:choice"),
+                  dict(type="pointer", x=290, y=169), dict(type="mouse", down=True),
+                  dict(type="mouse", down=False), point("selected"),
+                  dict(type="click", control="ability:accept"), wait, point("avatar"),
                   *search("帽子"), dict(type="pointer", x=500, y=405),
                   dict(type="checkpoint", name="caps", screenshot=str(self.root / "caps.png")),
                   dict(type="click", control="game-window:claim:close"), dict(type="key", key="I")]
@@ -154,6 +238,13 @@ class ItemClaimTests(unittest.TestCase):
 
         verify_names("colors", "rarity.png", 9, [(28200, 0), (28201, 1), (28207, 2)])
         verify_names("caps", "caps.png", 0, [(42600, 0), (42601, 2)])
+        self.assertEqual(states("unselected")["game-window:ability:title"]["text"], "装扮套装属性设置窗")
+        self.assertEqual(states("unselected")["ability:choice"]["selection"], -1)
+        self.assertTrue(states("unselected")["ability:accept"]["disabled"])
+        self.assertNotIn("ability:choice", states("cancelled"))
+        self.assertEqual(states("selected")["ability:choice"]["selection"], 3)
+        self.assertFalse(states("selected")["ability:accept"]["disabled"])
+        self.assertNotIn("ability:choice", states("avatar"))
         self.assertEqual(states("weapon")["claim:list"]["items"][0]["value"], 27900)
         self.assertIn("claim:icon:27900", states("weapon"))
         self.assertEqual(states("empty")["claim:list"]["items"], [])
@@ -168,10 +259,70 @@ class ItemClaimTests(unittest.TestCase):
         for space, slot, item in [(0, 9, 27900), (0, 41, 1110), (0, 73, 2000), (0, 137, 3227), (1, 0, 39000)]:
             self.assertEqual(spaces[str(space)][str(slot)]["id"], item)
         self.assertEqual(spaces["0"]["41"]["additional"], 2)
+        self.assertEqual(spaces["1"]["0"]["durability"], 3)
         with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
             self.assertEqual(db.execute(
                 "SELECT name,count(*) FROM character_items JOIN characters USING(character_id) "
                 "GROUP BY name").fetchall(), [("测试自助甲", 5)])
+            self.assertEqual(db.execute(
+                "SELECT item_id,durability FROM character_items WHERE space=1").fetchall(), [(39000, 3)])
+
+    def test_avatar_ability_popup(self):
+        """核对空属性、关闭和取消、长列表滚动及技能下标沿通知和数据库往返。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create("选择装扮")
+        peer.close()
+
+        def click(name):
+            """通过控件的实际命中区触发事件。"""
+            return dict(type="click", control=name)
+
+        def find(item):
+            """在当前装扮页按精确编号重新检索。"""
+            return [click("claim:search"), dict(type="key", key="SelectAll"),
+                    dict(type="commit", text=str(item)), click(f"claim:take:{item}")]
+
+        def point(name):
+            """保存公共控件的选择与输入状态。"""
+            return dict(type="checkpoint", name=name)
+
+        wait = dict(type="wait_server")
+        escape = dict(type="key", key="Escape")
+        events = [wait, dict(type="key", key="Enter"), wait, click("claim:open"), click("claim:tab:4"),
+                  *find(39064), point("none"), click("ability:accept"), wait,
+                  *find(42201), click("ability:choice"), point("skin"), escape, point("collapsed"),
+                  escape, point("dismissed"), *find(42601), click("game-window:ability:close"),
+                  *find(40601), click("ability:choice"), dict(type="wheel", lines=-7), point("scrolled"),
+                  dict(type="pointer", x=290, y=169), dict(type="mouse", down=True),
+                  dict(type="mouse", down=False), point("skill"), click("ability:accept"), wait]
+        report, _ = self.ui(events, "avatar-ability")
+
+        def states(name):
+            """按弹窗内的真实控件名称读取回放状态。"""
+            cp = report["checkpoints"][name]
+            return dict(zip(cp["control_names"], cp["ui"]["states"]))
+
+        self.assertTrue(states("none")["ability:choice"]["disabled"])
+        self.assertEqual(states("none")["ability:choice"]["text"], "无附加属性")
+        self.assertFalse(states("none")["ability:accept"]["disabled"])
+        self.assertEqual(len(states("skin")["ability:choice"]["items"]), 2)
+        self.assertIn("物理伤害追加减少", states("skin")["ability:choice"]["items"][0]["text"])
+        self.assertIn("ability:choice", states("collapsed"))
+        self.assertNotIn("ability:choice", states("dismissed"))
+        options = states("scrolled")["ability:choice"]
+        self.assertEqual(options["scroll"], 7)
+        self.assertIn("鬼斩", options["items"][0]["text"])
+        self.assertNotIn("无技能", options["items"][5]["text"])
+        self.assertEqual(states("skill")["ability:choice"]["selection"], 10)
+        self.assertNotIn("ability:choice", report["control_names"])
+        self.assertIn("claim:list", report["control_names"])
+        bag = report["game_ui"]["data"]["inventory"]["spaces"]["1"]
+        self.assertEqual(bag["1"]["durability"], 10)
+        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+            self.assertEqual(db.execute(
+                "SELECT item_id,durability FROM character_items WHERE space=1 ORDER BY slot"
+            ).fetchall(), [(39064, 0), (40601, 10)])
 
     def test_hidden_in_dungeon(self):
         """带着领取窗口走到洛兰，选图和进图时隐藏入口，回城后重新显示入口。"""

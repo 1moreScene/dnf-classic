@@ -61,7 +61,7 @@ impl RewardRules {
             return Ok(None);
         };
         self.register_equipment(pvf, id, self.buildings.equipment[&id].clone())?;
-        Ok(Some((id, rng.random_range(0..=i32::MAX as u32))))
+        Ok(Some((id, crate::item_attr::new_equipment_quality_seed(rng))))
     }
 
     /// GenerateClearCards 的通关房间比例仅作用于免费牌。当前领主房尚未移入 visited。

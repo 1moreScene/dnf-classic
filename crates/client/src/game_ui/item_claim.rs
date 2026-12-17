@@ -1,5 +1,5 @@
 //! 项目城镇自助领取窗。目录来自当前客户端的 EQU/STK，正式库存只接收频道通知。
-use super::{GameUi, IRDWindow, WindowKind, item_inventory, window};
+use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory, window};
 use crate::{
     assets::Assets,
     controls::package_item_list as list,
@@ -12,12 +12,15 @@ use crate::{
     window::metrics,
 };
 use anyhow::{Context, Result};
-use dnf_game::inventory::{ClaimCategory, destination};
+use dnf_game::inventory::{ClaimCategory, destination, template};
+use dnf_protocol::inventory::ClaimItem;
+use dnf_pvf::equipment::{Equipment, JOBS};
 use dnf_pvf::ui::{
     Control, Parameters,
-    parameters::{EditBox, ListBox},
+    parameters::{ComboBox, EditBox, ListBox},
 };
 use std::{
+    collections::BTreeSet,
     sync::{Arc, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -36,26 +39,70 @@ const WIDTH: i32 = CELLS[0] * 12;
 const LIST_TOP: i32 = 66;
 const ROWS: usize = list::rows_in(CELLS[1] * 13 - LIST_TOP);
 
+// 中文编号表的「全部」既是各级的首项，也表示该级不限制。
+const ALL: i32 = 60064;
+const WEAPON: i32 = 6281;
+const ARMOR: i32 = 6282;
+const ACCESSORY: i32 = 6283;
+const FILTERS: [&str; 3] = ["claim:category", "claim:kind", "claim:subtype"];
+
+/// 用装备说明同一套部位、职业和子类词条建立索引。分类只决定展示，不改变发放类型。
+fn equipment_types(equ: &Equipment) -> [i32; 3] {
+    let sub = equ
+        .parameters
+        .as_ref()
+        .and_then(|p| p.sub_type)
+        .unwrap_or_default();
+    match equ.slot {
+        9 => {
+            let job = JOBS
+                .iter()
+                .position(|&j| equ.jobs.first().is_some_and(|s| s == j));
+            if let Some(job) = job {
+                // 两种神枪手的武器表相同，归入同一职业。
+                let family = if job == 5 { 2 } else { job };
+                [WEAPON, 5165 + family as i32, item_info::weapon_type(job, sub)]
+            } else {
+                [WEAPON, ALL, ALL]
+            }
+        }
+        11..=15 => [ARMOR, item_info::armor_type(sub), item_info::part(equ.slot)],
+        16..=18 => [ACCESSORY, item_info::part(equ.slot), ALL],
+        _ => [item_info::part(equ.slot), ALL, ALL],
+    }
+}
+
+#[derive(Debug)]
+struct Preview {
+    color: [u8; 4],
+    space: u8,
+    item: dnf_protocol::inventory::Item,
+}
+
 #[derive(Debug)]
 struct Entry {
     id: u32,
     name: String,
     search: String,
     deadline: Option<i32>,
-    color: OnceLock<[u8; 4]>,
+    types: [i32; 3],
+    preview: OnceLock<Box<Preview>>,
 }
 
 impl Entry {
-    /// 只为首次进入可见区的物品读取说明字段，换页和输入搜索词时沿用已解析的品级色。
-    fn color(&self, assets: &Assets) -> Result<[u8; 4]> {
-        if let Some(&color) = self.color.get() {
-            return Ok(color);
+    /// 可见行按发放所用的模板生成只读预览，滚动返回时复用初始耐久、封装和品级色。
+    fn preview(&self, assets: &Assets) -> Result<&Preview> {
+        if let Some(preview) = self.preview.get() {
+            return Ok(preview);
         }
         let catalog = assets.equipped_catalog()?;
         let fields = catalog.item_info(&assets.pvf, self.id)?;
         let slot = catalog.0.get(&self.id).map(|equ| equ.slot);
-        let rgba = super::item_info::name_color(&fields, slot).to_le_bytes();
-        Ok(*self.color.get_or_init(|| rgba))
+        let color = item_info::name_color(&fields, slot).to_le_bytes();
+        let (space, item) = template(catalog, &assets.pvf, self.id, 0, 0)?;
+        Ok(self
+            .preview
+            .get_or_init(|| Box::new(Preview { color, space, item })))
     }
 }
 
@@ -65,8 +112,10 @@ pub(super) struct ItemClaim {
     scroll: [usize; TABS.len()],
     directory: Option<Arc<[Vec<Entry>; TABS.len()]>>,
     query: String,
+    selected: [Option<i32>; 3],
+    choices: [Vec<i32>; 3],
     matches: Vec<usize>,
-    request: Option<u32>,
+    pub(super) request: Option<ClaimItem>,
 }
 
 impl ItemClaim {
@@ -98,7 +147,7 @@ impl ItemClaim {
                 let stk = &catalog.1.stackables[&id];
                 (
                     stk.name.as_ref(),
-                    stk.material.as_ref().and(stk.expiration_date),
+                    (stk.material.is_some() || stk.booster.is_some()).then_some(stk.expiration_date).flatten(),
                 )
             };
             let name = name
@@ -113,12 +162,49 @@ impl ItemClaim {
                 name,
                 search,
                 deadline,
-                color: OnceLock::new(),
+                types: if category == ClaimCategory::Equipment {
+                    equipment_types(&catalog.0[&id])
+                } else {
+                    [ALL; 3]
+                },
+                preview: OnceLock::new(),
             });
         }
         self.directory = Some(Arc::new(pages));
+        self.update_choices();
         self.filter();
         Ok(())
+    }
+
+    /// 下拉选项只随上级分类变化，输入搜索词或切到其他页不会丢失分类。
+    fn update_choices(&mut self) {
+        let Some(directory) = &self.directory else {
+            return;
+        };
+        let mut options = [const { BTreeSet::new() }; 3];
+        for entry in &directory[0] {
+            for (level, &value) in entry.types.iter().enumerate() {
+                if value != ALL {
+                    options[level].insert(value);
+                }
+                if self.selected[level].is_some_and(|v| v != value) {
+                    break;
+                }
+            }
+        }
+        // 按武器、防具、首饰、称号排序。选定职业后再展开该职业的武器表。
+        self.choices[0] = [WEAPON, ARMOR, ACCESSORY, item_info::part(10)]
+            .into_iter()
+            .filter(|v| options[0].contains(v))
+            .collect();
+        self.choices[1].clear();
+        self.choices[2].clear();
+        if let Some(category) = self.selected[0] {
+            self.choices[1].extend(&options[1]);
+            if category != WEAPON || self.selected[1].is_some() {
+                self.choices[2].extend(&options[2]);
+            }
+        }
     }
 
     /// 按已提交的输入匹配整个分栏，完整编号优先，其余保持 PVF 注册次序。
@@ -130,6 +216,15 @@ impl ItemClaim {
         let exact = query.parse::<u32>().ok();
         self.matches.clear();
         for (i, entry) in directory[self.page].iter().enumerate() {
+            if TABS[self.page].0 == ClaimCategory::Equipment
+                && self
+                    .selected
+                    .iter()
+                    .zip(entry.types)
+                    .any(|(selected, value)| selected.is_some_and(|v| v != value))
+            {
+                continue;
+            }
             if exact == Some(entry.id) {
                 self.matches.insert(0, i);
             } else if query.is_empty() || entry.search.contains(&query) {
@@ -146,6 +241,51 @@ impl ItemClaim {
         font: &mut Font,
         [left, y]: [i32; 2],
     ) -> Result<()> {
+        let mut offset = 0;
+        if TABS[self.page].0 == ClaimCategory::Equipment {
+            for (level, name) in FILTERS.iter().enumerate() {
+                let width = [58, 68, 80][level];
+                let options = &self.choices[level];
+                let selected = self.selected[level].unwrap_or(ALL);
+                let items = std::iter::once(ALL)
+                    .chain(options.iter().copied())
+                    .map(|id| {
+                        Ok(Item {
+                            text: assets.strings.getStr(id)?.trim().to_owned(),
+                            value: i64::from(id),
+                            enabled: true,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let selection = items
+                    .iter()
+                    .position(|i| i.value == i64::from(selected))
+                    .context("装备分类不在选项中")?;
+                let combo = scene.add_control(
+                    Control::new(
+                        *name,
+                        // ComboBox 从控件原点绘制，编辑框的边缘在文字基线上方。
+                        [left + offset, y - 5],
+                        Parameters::BasicComboBox(ComboBox {
+                            list: ListBox {
+                                width,
+                                rows: items.len().try_into()?,
+                                alignment: 0,
+                                scroll_bar: false,
+                                selection: selection.try_into()?,
+                            },
+                            editable: false,
+                            max_units: width,
+                        }),
+                    )?,
+                    assets,
+                )?;
+                scene.set_items(combo, items)?;
+                scene.set_disabled(combo, options.is_empty())?;
+                offset += width + 3;
+            }
+        }
+        let left = left + offset;
         let label = assets.strings.getStr(60065)?.to_owned();
         layout::text(
             scene,
@@ -156,7 +296,7 @@ impl ItemClaim {
             [left + 4, y, 32, font.height],
             [249, 233, 190, 255],
         )?;
-        let width = WIDTH - 54;
+        let width = WIDTH - 54 - offset;
         let edit = scene.add_control(
             Control::new(
                 "claim:search",
@@ -234,9 +374,10 @@ impl ItemClaim {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let mut items = Vec::with_capacity(ROWS);
         let mut colors = Vec::with_capacity(ROWS);
-        for &i in self.matches.iter().skip(start).take(ROWS) {
+        let visible = &self.matches[start..self.matches.len().min(start + ROWS)];
+        for &i in visible {
             let entry = &directory[self.page][i];
-            colors.push(entry.color(assets)?);
+            colors.push(entry.preview(assets)?.color);
             items.push(Item {
                 text: entry.name.clone(),
                 value: i64::from(entry.id),
@@ -265,16 +406,22 @@ impl ItemClaim {
             right: bw + 2 * list::ICON,
             colors,
         }));
-        for row in 0..scene.state(list)?.items.len() {
-            let id = scene.state(list)?.items[row].value as u32;
+        for (row, &i) in visible.iter().enumerate() {
+            let entry = &directory[self.page][i];
+            let id = entry.id;
             let line = top + list::offset(row);
-            item_inventory::item_icon(
-                scene,
-                assets,
-                &format!("claim:icon:{id}"),
-                id,
-                [left + list::ICON, line + list::ICON],
-            )?;
+            let position = [left + list::ICON, line + list::ICON];
+            item_inventory::item_icon(scene, assets, &format!("claim:icon:{id}"), id, position)?;
+            // 586260 只向说明窗提供物品，不为列表注册任何背包操作。
+            let preview = entry.preview(assets)?;
+            scene.item_slot(
+                list,
+                position,
+                item_info::PACKAGE_ITEM,
+                preview.space,
+                row.try_into()?,
+                Some(&preview.item),
+            );
             let button = layout::button(
                 scene,
                 assets,
@@ -330,6 +477,7 @@ impl GameUi {
 
     /// 离开城镇或关闭窗口时撤销尚未发送的操作。
     pub(crate) fn close_claim(&mut self) -> Result<()> {
+        self.cancel_avatar_ability()?;
         self.item_claim.request = None;
         if let Some(handle) = self.manager.find(WindowKind::ItemClaim) {
             self.manager.close(handle)?;
@@ -339,7 +487,7 @@ impl GameUi {
     }
 
     /// 一次点击只交付一个真实物品编号，交由角色线程发送。
-    pub(crate) fn take_claim(&mut self) -> Option<u32> {
+    pub(crate) fn take_claim(&mut self) -> Option<ClaimItem> {
         self.item_claim.request.take()
     }
 
@@ -350,6 +498,26 @@ impl GameUi {
         scene: &Scene,
         assets: &Assets,
     ) -> Result<bool> {
+        if let EventKind::Selection(index) = event.kind
+            && let Some(level) = FILTERS.iter().position(|&name| name == event.name)
+            && let Some(item) = scene
+                .state(scene.find(&event.name)?)?
+                .items
+                .get(index as usize)
+        {
+            let value = i32::try_from(item.value)?;
+            let next = (value != ALL).then_some(value);
+            let claim = &mut self.item_claim;
+            if claim.selected[level] == next {
+                return Ok(false);
+            }
+            claim.selected[level] = next;
+            claim.selected[level + 1..].fill(None);
+            claim.scroll[claim.page] = 0;
+            claim.update_choices();
+            claim.filter();
+            return Ok(true);
+        }
         if let EventKind::TextChanged(text) = &event.kind
             && event.name == "claim:search"
         {
@@ -386,11 +554,23 @@ impl GameUi {
         } else if let Some(value) = event.name.strip_prefix("claim:take:") {
             let id = value.parse::<u32>()?;
             let rows = &scene.state(scene.find("claim:list")?)?.items;
-            if rows
+            if let Some(row) = rows
                 .iter()
-                .any(|row| row.enabled && row.value == i64::from(id))
+                .find(|row| row.enabled && row.value == i64::from(id))
             {
-                self.item_claim.request.get_or_insert(id);
+                if let Some(avatar) = assets
+                    .equipped_catalog()?
+                    .0
+                    .get(&id)
+                    .and_then(|e| e.avatar.as_ref())
+                {
+                    self.open_avatar_ability(assets, id, &row.text, avatar)?;
+                } else {
+                    self.item_claim.request.get_or_insert(ClaimItem {
+                        id,
+                        selection: None,
+                    });
+                }
             }
         } else {
             return Ok(false);

@@ -1513,6 +1513,8 @@ impl CharacterFlow {
                     }
                 }
                 town::WORLD_MAP_NOTIFICATION => {
+                    // 429965 将通知 27 的首个整数写入 108C9B8，单人时绘制入口会清零。
+                    self.game_ui.minimap_value = dnf_protocol::Reader::new(&frame.body).u32()?;
                     let town = self.town.as_mut().context("selection outside town")?;
                     let current = dnf_pvf::town::Town::load(&assets.pvf, town.entry.town)?;
                     let area = current.area(town.entry.area)?;
@@ -1578,7 +1580,7 @@ impl CharacterFlow {
                         now as i32,
                     )?;
                     if self.state.page == Page::Town {
-                        self.enter_dungeon(now);
+                        self.enter_dungeon(now)?;
                     } else if room.world.map_path != scene.path {
                         self.session_elapsed = now;
                     }
@@ -1588,6 +1590,7 @@ impl CharacterFlow {
                 | dungeon::MONSTER_DIED
                 | dungeon::BOSS_CHECK
                 | dungeon::DUNGEON_CLEAR
+                | dungeon::DROP_ITEM
                 | dungeon::ITEM_PICKED
                 | dungeon::PLAY_RESULT
                 | dungeon::CLEAR_REWARD
@@ -1602,6 +1605,9 @@ impl CharacterFlow {
                         .as_mut()
                         .context("missing dungeon")?
                         .battle_frame(assets, &frame, seat)?;
+                    if frame.opcode == dungeon::CLEAR_REWARD {
+                        self.game_ui.close_dungeon_map()?;
+                    }
                     self.dirty = true;
                 }
                 dungeon::MOVE_MAP | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD

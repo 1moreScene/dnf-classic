@@ -1,4 +1,4 @@
-"""从固定来源按项目维护技能提取 CriticalHit，校验现有 Combo 与新增的单条归档。"""
+"""从固定来源按项目维护技能提取 CriticalHit 与 Stuck，分别校验单条归档。"""
 import hashlib
 import json
 import subprocess
@@ -25,16 +25,24 @@ def prepare(source):
     assert maintain("inspect", source / SOURCE)["sha256"] == SOURCE_HASH
     hud = DEST / "ImagePacks2/monster_hud_sprite_common_etc.npk"
     assert maintain("inspect", hud)["sha256"] == "17f5b0c26a1688d93600c36d8f04c6ffb93740390e6034aac67abd5f31ed8e83"
-    out = DEST / OUTPUT
+    prepare_image(source, OUTPUT, "criticalhit", PACK_HASH, "damage-resources.json")
+    prepare_image(source, "ImagePacks2/hit_stuck.npk", "stuck",
+                  "a27b355d42aaa019a67f3f9041a88f6f63c1c55077c545baf7a02bfa77e6e75e",
+                  "stuck-resources.json")
+
+
+def prepare_image(source, output, name, expected, manifest_name):
+    """只重打包指定 IMG，已有归档与清单只读校验。"""
+    out = DEST / output
     if not out.exists():
-        maintain("repack", source / SOURCE, out, "--include", "sprite/common/hiteffect/criticalhit.img",
+        maintain("repack", source / SOURCE, out, "--include", f"sprite/common/hiteffect/{name}.img",
                  "--expect-sha256", SOURCE_HASH)
     pack = maintain("inspect", out)
-    assert pack["sha256"] == PACK_HASH
+    assert pack["sha256"] == expected
     data = dict(schema_version=1, exe_sha256=hashlib.sha256(EXE.read_bytes()).hexdigest(),
-                packages=[dict(source=SOURCE, output=OUTPUT, source_sha256=SOURCE_HASH,
-                               sha256=PACK_HASH, entries=pack["entries"])], files=[])
-    manifest = DEST / "damage-resources.json"
+                packages=[dict(source=SOURCE, output=output, source_sha256=SOURCE_HASH,
+                               sha256=expected, entries=pack["entries"])], files=[])
+    manifest = DEST / manifest_name
     if manifest.exists():
         assert json.loads(manifest.read_text("utf8")) == data
     else:

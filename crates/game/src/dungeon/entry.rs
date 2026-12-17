@@ -75,7 +75,40 @@ fn review_boss_skill_snapshot() -> Result<()> {
     Ok(())
 }
 
+impl crate::jobs::player::PlayerCharacter {
+    /// 跨房间的玩家和 APC 重新绑定物件世界、地图种子和动作时钟。
+    pub fn place_in_room(&mut self, room: &Room, now: i32, point: [i32; 2]) -> Result<()> {
+        self.runtime.resources.statuses.room_seed = room.start.map_random_seed;
+        self.objects = Default::default();
+        self.refresh_object_source()?;
+        self.objects.install_scene(
+            self
+                .runtime
+                .network_identity
+                .context("missing object owner")?,
+            !self.runtime.controlling,
+            std::sync::Arc::from([]),
+        );
+        for (axis, coordinate) in self
+            .runtime
+            .physics
+            .axes
+            .iter_mut()
+            .zip([point[0], point[1], 0])
+        {
+            axis.position = coordinate as f32;
+        }
+        self.runtime.resources.motions.advance(now)?;
+        Ok(())
+    }
+}
+
 impl super::PathGate {
+    /// 从左门进入面向右方，其余方向沿用角色原来的进门朝向规则。
+    pub fn entry_facing(&self) -> crate::character::movement::MovementDirection {
+        use crate::character::movement::MovementDirection;
+        if self.direction == Direction::Left { MovementDirection::Right } else { MovementDirection::Left }
+    }
     /// 491601 为左右与上下通道分别创建 92ACD0 的矩形。
     pub fn area(&self) -> [i32; 4] {
         let [x, y] = self.position;
@@ -128,21 +161,16 @@ impl Room {
                 .all(|&v| (i32::MIN + 200..=i32::MAX - 200).contains(&v)),
             "invalid start area"
         );
-        let can_place = |x, y| {
-            self.collision.can_place_character(
-                &CollisionFootprint {
-                    position: [x, y, 0],
-                    width: footprint[0],
-                    depth: footprint[1],
-                    team: 0,
-                    bounded_by_map: true,
-                },
-                0,
-                &[],
-            )
-        };
-        // 48F7EE 对 +BC 即 4A61A0 传入 200、-1、3。
-        CNRDMap::find_position(position, 200, can_place).context("no passable dungeon start point")
+        self.collision.character_spawn_position(
+            CollisionFootprint {
+                position: [position[0], position[1], 0],
+                width: footprint[0],
+                depth: footprint[1],
+                team: 0,
+                bounded_by_map: true,
+            },
+            0,
+        ).context("no passable dungeon start point")
     }
 }
 

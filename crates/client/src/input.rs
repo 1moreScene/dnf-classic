@@ -169,10 +169,11 @@ impl Scene {
         }
         Ok(())
     }
-    /// 51C6E0 逆序拾取并跳过本人。4B1250 以投影脚点做半开矩形测试，与当前动作贴图尺寸无关。
-    pub(crate) fn town_target(&self) -> Option<crate::town::TownBody> {
+    /// 51C6E0 按渲染次序逆查，角色与 NPC 共用遮挡条件，点击、光标及描边使用同一目标。
+    pub(crate) fn town_target(&self) -> Option<crate::town::TownTarget> {
+        use crate::town::TownTarget;
         let point = self.pointer?;
-        if self.town_bodies.is_empty()
+        if (self.town_bodies.is_empty() && self.town_npc.is_none())
             || !self.window_focused
             || self.modal_start != 0
             || self.hit().is_some()
@@ -181,7 +182,7 @@ impl Scene {
         {
             return None;
         }
-        self.town_bodies.iter().rev().copied().find(|user| {
+        let player = self.town_bodies.iter().rev().copied().find(|user| {
             let body = &self.states[user.body.index()];
             if self.local_body.is_some_and(|(local, _)| local == user.body)
                 || !body.alive
@@ -189,9 +190,19 @@ impl Scene {
             {
                 return false;
             }
+            // 4B1250 使用角色投影脚点，范围不随动作或装备变化。
             let [x, y] = body.position;
             contains([x - 30, y - 100, 60, 110], point)
-        })
+        });
+        if let Some((id, rect)) = self.town_npc
+            && player.is_none_or(|user| user.first < id.index())
+            && self.states[id.index()].alive
+            && self.states[id.index()].visible
+            && contains(rect, point)
+        {
+            return Some(TownTarget::Npc(id));
+        }
+        player.map(TownTarget::Player)
     }
     /// A6F00E 只检查操作行，左右键在菜单标题或菜单外按下都关闭弹窗。
     fn popup_press(&self, hit: Option<&Hit>) -> bool {
@@ -247,7 +258,7 @@ impl Scene {
                 && self.window_focused
                 && self.pointer.is_some()
                 && self.modal_start == 0
-                && !self.town_bodies.is_empty();
+                && (!self.town_bodies.is_empty() || self.town_npc.is_some());
             if self
                 .open_combo
                 .is_some_and(|i| hit.as_ref().is_none_or(|h| h.control != i))
@@ -342,7 +353,15 @@ impl Scene {
         self.edit_drag = false;
         // BC9B1C 在左键释放时提交点击编号。弹窗外的按下只关闭弹窗，不得穿透到角色。
         if std::mem::take(&mut self.town_pressed) {
-            self.town_click = self.town_target().map(|user| user.actor).zip(self.pointer);
+            use crate::town::TownTarget;
+            self.town_click = match self.town_target() {
+                Some(TownTarget::Player(user)) => Some(user.actor).zip(self.pointer),
+                Some(TownTarget::Npc(id)) => {
+                    self.emit(id.index(), EventKind::Clicked);
+                    None
+                }
+                None => None,
+            };
         }
         if self.release_item() {
             return Ok(None);

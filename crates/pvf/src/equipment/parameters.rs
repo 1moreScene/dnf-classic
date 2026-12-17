@@ -56,6 +56,8 @@ impl ActiveStatusControl {
 
 #[derive(Debug, Serialize)]
 pub struct EquipmentParameters {
+    /// 保留根作用域的武器或防具子类，运行目录释放正文后仍可与部位、职业一起查询。
+    pub sub_type: Option<i32>,
     /// 8DDCE7 的专用整数向量。各类装备自行解释布局。
     pub int_data: Vec<i32>,
     /// 8DB8F3 和 8DD9C0 的有序文件名及声音名。
@@ -373,8 +375,10 @@ impl Equipment {
             minimum_level,
             max_durability,
             part_set_index,
+            weight: fields.number("[weight]").unwrap_or_default(),
             avatar: None,
             parameters: Some(Box::new(EquipmentParameters {
+                sub_type: fields.number("[sub type]"),
                 int_data,
                 custom_animation,
                 custom_wav,

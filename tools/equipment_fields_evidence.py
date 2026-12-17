@@ -57,6 +57,17 @@ RANGES = {
     'wave_factory': (0x6192b7, 0x6193b5), 'wave_table': (0x61b440, 0x61b47c),
     'wave_constructor': (0x5f1630, 0x5f16f3), 'wave_vtable': (0xd59370, 0xd59708),
     'wave_update': (0x6bf5c0, 0x6bfec6), 'wave_reset': (0x43e6f0, 0x43e70a),
+    'soul_chaser_factory': (0x599544, 0x599555), 'soul_chaser_new': (0x59926e, 0x5992c6),
+    'soul_chaser_vtable': (0xd3df70, 0xd3e16c), 'soul_chaser_init': (0x591f30, 0x59209c),
+    'soul_chaser_instance': (0x5a3ec0, 0x5a41fe), 'equipment_attack': (0x4beac0, 0x4beb50),
+    'equipment_attach': (0x4c84af, 0x4c84c0), 'equipment_detach': (0x4c86e8, 0x4c86fe),
+    'equipment_tick': (0x4ee726, 0x4ee742), 'equipment_tick_gate': (0x459df0, 0x459e3f),
+    'equipment_tick_reset': (0x459c90, 0x459cc9), 'equipment_control': (0x4a8e70, 0x4a8e8f),
+    'material_lookup': (0x4862a0, 0x486422), 'material_request': (0x487d50, 0x487f98),
+    'status_constructor': (0x477160, 0x477208), 'status_records': (0x5b01d0, 0x5b0331),
+    'status_attach': (0x578f40, 0x5790ba), 'status_display': (0x5b5fc0, 0x5b6061),
+    'status_disable': (0x4712a0, 0x4712b4), 'weapon_rates': (0x5b0ae7, 0x5b0ba6),
+    'weapon_getters': (0x4c45e0, 0x4c4728),
 }
 
 
@@ -104,6 +115,15 @@ def build():
     assert word(0x61b440+4*(48080-0xbbc9)) == 0x61937b
     assert [word(t+0xd0) for t in (0xd41f1c, 0xd4271c, 0xd4291c)] == [0x5a8670,0x5a9780,0x5a98c0]
     assert word(0xd42b1c+0xd8) == 0x5a9a90 and word(0xd59374+0x194) == 0x6bf8a0
+    for table, name, entries in [
+            (0xd3df74, b'CNEquipmentSoulChaser', {0xd0: 0x5a3fe0, 0xdc: 0x5a3fd0, 0xe0: 0x5a3f30, 0x1e4: 0x5a3f80}),
+            (0xd20144, b'CNChangeStatus', {0x50: 0x5b5fc0, 0x64: 0x4712a0})]:
+        start = offset(word(word(table-4)+12)+8)
+        assert raw.startswith(b'.?AV'+name+b'@@\0', start)
+        assert all(word(table+slot) == handler for slot, handler in entries.items())
+    assert word(0x599545) == 20143 and word(0x5a404b) == word(0x5a405b) == 3187
+    assert word(0x5a4087) == 60000 and word(0x591f78) == 1000
+    assert [word(0x5b1668+i*4) for i in (4, 31)] == [0x5b0ae7, 0x5b0b4e]
     assert [word(i) for i in range(0xddbd48,0xddbd84,4)] == [21,22,23,24,25,44,45,46,47,76,77,78,79,80,82]
     pvf = Archive.open(ROOT / 'dnf-client/Script.pvf')
     group_table = pvf.read('etc/itemgroupname.tbl')

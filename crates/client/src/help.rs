@@ -137,19 +137,8 @@ impl Scene {
         });
         let Some(help) = help else { return Ok(None) };
         let [x, y] = self.states[help.owner.index()].position;
-        let lines: Vec<_> = help.text.split('\n').collect();
-        let width = lines
-            .iter()
-            .map(|line| font.width(line))
-            .collect::<Result<Vec<_>>>()?
-            .into_iter()
-            .max()
-            .unwrap_or(0);
-        // A52420 使用向上取整的十二像素单元，五像素边，十三像素行；模式二为锚点上方居中。
-        // A52593..A525BB 在乘法后直接写 f64 再向上取整；提前写回 f32 会少一格。
-        let columns = (f64::from(width) * f64::from(1.0_f32 / 12.0)).ceil() as i32;
-        let box_width = columns * 12 + 10;
-        let box_height = lines.len() as i32 * 13 + 10;
+        let popup = PopupText::measure(font, &help.text, false)?;
+        let [box_width, box_height] = popup.size();
         let (left, bottom) = match help.anchor {
             HelpAnchor::ActiveStatus => {
                 let clip = canvas.clip(None);
@@ -176,14 +165,75 @@ impl Scene {
         };
         let top = bottom - box_height;
         let previous_clip = canvas.clip(None);
+        let result = popup.draw(assets, font, canvas, [left, top], [255; 4]);
+        canvas.clip(previous_clip);
+        result?;
+        Ok(Some(HelpReport {
+            control: help.owner,
+            rect: [left, top, box_width, box_height],
+            text: help.text.clone(),
+        }))
+    }
+}
+
+/// A52420 和 A41240 共用字体度量、九宫格和行距。选中样式同时改变帧组及四边宽度。
+pub(crate) struct PopupText<'a> {
+    lines: Vec<&'a str>,
+    width: i32,
+    selected: bool,
+}
+
+impl<'a> PopupText<'a> {
+    /// A52593 将字体测量结果乘单精度常量后按双精度向上取整。
+    pub(crate) fn measure(font: &mut Font, text: &'a str, selected: bool) -> Result<Self> {
+        let lines: Vec<_> = text.split('\n').collect();
+        let mut width = 0;
+        for line in &lines {
+            width = width.max(font.width(line)?);
+        }
+        Ok(Self {
+            lines,
+            width,
+            selected,
+        })
+    }
+
+    /// A525C0 普通边五像素，选中边六像素。
+    fn edge(&self) -> i32 {
+        if self.selected { 6 } else { 5 }
+    }
+
+    /// 每列十二像素，每行十三像素。
+    pub(crate) fn size(&self) -> [i32; 2] {
+        let columns = (f64::from(self.width) * f64::from(1.0_f32 / 12.0)).ceil() as i32;
+        [
+            columns * 12 + self.edge() * 2,
+            self.lines.len() as i32 * 13 + self.edge() * 2,
+        ]
+    }
+
+    /// 在调用者的剪裁范围内绘制提示底图及居中文字。
+    pub(crate) fn draw(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+        [left, top]: [i32; 2],
+        rgba: [u8; 4],
+    ) -> Result<()> {
+        let [box_width, box_height] = self.size();
+        let edge = self.edge();
+        let first = if self.selected { 93 } else { 63 };
+        let lines = &self.lines;
+        let width = self.width;
         for row in 0..3 {
             for column in 0..3 {
-                let xx = [left, left + 5, left + box_width - 5][column];
-                let yy = [top, top + 5, top + box_height - 5][row];
-                let w = [5, box_width - 10, 5][column];
-                let h = [5, box_height - 10, 5][row];
+                let xx = [left, left + edge, left + box_width - edge][column];
+                let yy = [top, top + edge, top + box_height - edge][row];
+                let w = [edge, box_width - 2 * edge, edge][column];
+                let h = [edge, box_height - 2 * edge, edge][row];
                 canvas.tile(
-                    &assets.sprite("interface/popup.img", 63 + (row * 3 + column) as i32)?,
+                    &assets.sprite("interface/popup.img", first + (row * 3 + column) as i32)?,
                     [xx, yy, w, h],
                 );
             }
@@ -203,16 +253,11 @@ impl Scene {
                     bold: false,
                     outline: false,
                     line_limit: 1,
-                    rgba: [255; 4],
+                    rgba,
                 },
             )?;
         }
-        canvas.clip(previous_clip);
-        Ok(Some(HelpReport {
-            control: help.owner,
-            rect: [left, top, box_width, box_height],
-            text: help.text.clone(),
-        }))
+        Ok(())
     }
 }
 

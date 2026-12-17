@@ -85,7 +85,7 @@
 | [control index] | 1 | 1 | sample/equipmentsample.equ:106 | 词法识别；语义待验证 |
 | [cool time] | 11690 | 11690 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:39 | 普通装备 · 副本穿入后按部位计时的冷却毫秒数，到期即可穿脱。鬼剑士武器按疾影手的等级数据修正 |
 | [cooltime] | 932 | 794 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:56 | 词法识别；语义待验证 |
-| [creation rate] | 2881 | 2881 | equipment/creature/artifact_green/tiara_wind.equ:9 | 词法识别；语义待验证 |
+| [creation rate] | 2881 | 2881 | equipment/creature/artifact_green/tiara_wind.equ:9 | 符合物品类型、等级区间及稀有度的生成池内权重。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [creature experience amount rate] | 3 | 3 | equipment/creature/artifact_blue/artifact_blue.equ:43 | 词法识别；语义待验证 |
 | [creature experience amount] | 1 | 1 | sample/creaturesample.equ:28 | 词法识别；语义待验证 |
 | [creature magical attack] | 27 | 27 | equipment/creature/artifact_blue/artifact_blue.equ:35 | 词法识别；语义待验证 |
@@ -120,7 +120,7 @@
 | [element] | 16 | 16 | equipment/character/common/amulet/neck_mecataubrplate.equ:47 | 词法识别；语义待验证 |
 | [elemental property] | 339 | 339 | equipment/character/fighter/weapon/claw/claw_light.equ:49 | 普通装备 · 攻击元素属性。启用武器伤害时，部位 9 将火、冰、暗或光加入 ATK。命中逐元素附加动画，属性强化不赋予攻击属性 |
 | [elemental weapon] | 2 | 2 | equipment/character/common/wrist/amlet_mithrilprotec.equ:63 | 词法识别；语义待验证 |
-| [epic routing] | 55 | 55 | equipment/character/swordman/avatar/face/aface_39954.equ:58 | 词法识别；语义待验证 |
+| [epic routing] | 55 | 55 | equipment/character/swordman/avatar/face/aface_39954.equ:58 | 值为 1 或稀有度为 4、5 时进入 CNRDItemRoutingConfirmWindow。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [equipment magical attack] | 3503 | 3503 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:50 | 词法识别；语义待验证 |
 | [equipment magical defense] | 2392 | 2390 | equipment/character/common/amulet/neck_2choro557.equ:37 | 词法识别；语义待验证 |
 | [equipment physical attack] | 3514 | 3514 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:47 | 词法识别；语义待验证 |
@@ -134,7 +134,7 @@
 | [expiration date] | 11 | 11 | equipment/character/fighter/avatar/cap/ahat_hallowpk.equ:50 | 词法识别；语义待验证 |
 | [explain] | 1426 | 1426 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:5 | 词法识别；语义待验证 |
 | [extra icon] | 192 | 96 | equipment/character/gunner/avatar/belt/awaist_rareclonegn.equ:23 | 词法识别；语义待验证 |
-| [field image] | 13402 | 13402 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:25 | 词法识别；语义待验证 |
+| [field image] | 13402 | 13402 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:25 | 地面图像 IMG 路径和帧号，抛落时按画布中心旋转。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [finish point price] | 1 | 1 | sample/equipmentsample.equ:138 | 词法识别；语义待验证 |
 | [fire attack] | 6 | 6 | equipment/character/mage/weapon/staff/staff_elementalharmony.equ:75 | 词法识别；语义待验证 |
 | [fire resistance] | 113 | 106 | equipment/character/common/wrist/brac_ceavebeauty.equ:44 | 词法识别；语义待验证 |
@@ -144,7 +144,7 @@
 | [fullset basic explain] | 120 | 120 | equipment/character/common/amulet/n_neck_waveamp.equ:76 | 词法识别；语义待验证 |
 | [fullset detail explain] | 43 | 43 | equipment/character/common/jacket/cloth/n_sht_araclotho.equ:158 | 词法识别；语义待验证 |
 | [fullset explain] | 23 | 23 | equipment/character/swordman/avatar/coat/acoat_40841.equ:108 | 词法识别；语义待验证 |
-| [getitem motion] | 29 | 17 | equipment/character/gunner/avatar/pants/apants_blbyhembelt.equ:74 | 词法识别；语义待验证 |
+| [getitem motion] | 29 | 17 | equipment/character/gunner/avatar/pants/apants_blbyhembelt.equ:74 | 角色拾取状态 13 的装备图层动作声明。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [grade] | 26460 | 26460 | equipment/character/priest/avatar/shoes/108540488.equ:2 | 职业精通 · 脚本等级。强化读取此值，防具精通按部位加权使用此值与强化等级整除三之和。穿戴等级另读 minimum level |
 | [hardcoding cooltime] | 2 | 2 | equipment/character/priest/weapon/axe/axe_mecatau.equ:68 | 普通装备 · 装备实例的专用冷却毫秒数，截止时刻仍在冷却内。冰波按尝试计时，霸体落雷按成功计时 |
 | [hatch item id] | 1 | 1 | sample/creaturesample.equ:39 | 词法识别；语义待验证 |
@@ -162,7 +162,7 @@
 | [increase critical damage] | 2 | 2 | equipment/character/gunner/weapon/musket/musk_deathbymusket.equ:95 | 普通装备条件 · 百分数转为一加百分比，作为本击暴击伤害倍率 |
 | [increase damage] | 15 | 15 | equipment/character/mage/weapon/spear/spr_nugol.equ:97 | 普通装备条件 · 本击的最终百分比或固定加数，同字段按来源顺序写入 |
 | [int data] | 1721 | 1721 | stackable/recipe/nrcp_coat_lt_2choro64.equ:29 | 普通装备 · 按序保存专用整数。枪械按列覆盖射击表，−1 保留原列。派生装备按各自布局读取技能、队伍速度、召唤或预警参数 |
-| [inventory limit] | 1269 | 1269 | equipment/character/common/belt/larmor/belt_la_2choro107.equ:44 | 词法识别；语义待验证 |
+| [inventory limit] | 1269 | 1269 | equipment/character/common/belt/larmor/belt_la_2choro107.equ:44 | 穿戴后经公共属性计算增加的负重上限（克）。 |
 | [item aura] | 53 | 53 | equipment/character/gunner/weapon/revolver/rev_coltpmaker.equ:50 | 词法识别；语义待验证 |
 | [item group name] | 11496 | 11496 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:11 | 普通装备 · 物品组名。原装备按 ItemGroupName.tbl 查编号写入 +814，NPC 喜恶查同表。已核对分组编号，未接入喜好结算 |
 | [jump motion] | 35 | 25 | equipment/character/gunner/avatar/pants/apants_blbyhembelt.equ:52 | 词法识别；语义待验证 |
@@ -272,5 +272,5 @@
 | [waiting motion] | 313 | 301 | equipment/monster/headlessknight/headlessknight.equ:8 | 词法识别；语义待验证 |
 | [water attack] | 4 | 4 | equipment/character/mage/weapon/staff/staff_elementalharmony.equ:77 | 词法识别；语义待验证 |
 | [water resistance] | 83 | 78 | equipment/character/mage/weapon/broom/sweeper_bantusnow.equ:53 | 词法识别；语义待验证 |
-| [weight] | 13475 | 13475 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:17 | 词法识别；语义待验证 |
+| [weight] | 13475 | 13475 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:17 | 每件装备重量（克）。在主背包、宠物栏或实际穿戴时计一次，装备品质种子不参与重量计算。 |
 | [y move dash speed] | 1 | 1 | equipment/character/swordman/weapon/ssword/sswd_gwavewind.equ:85 | 普通装备 · 实际穿戴能力 +1C8 的单精度增量。按部位累加到 Y 轴倍率，供步行、奔跑和跳跃使用 |

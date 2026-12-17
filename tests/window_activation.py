@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import tempfile
 
 
 class Startup(c.Structure):
@@ -33,6 +34,8 @@ user.EnumDesktopWindows.argtypes = [w.HANDLE, callback, w.LPARAM]
 user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
 user.GetWindowLongW.argtypes = [w.HWND, c.c_int]
 user.GetClientRect.argtypes = [w.HWND, c.POINTER(w.RECT)]
+user.GetWindowRect.argtypes = [w.HWND, c.POINTER(w.RECT)]
+user.SetWindowPos.argtypes = [w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT]
 user.GetWindowDC.argtypes = [w.HWND]
 user.GetWindowDC.restype = w.HDC
 user.ReleaseDC.argtypes = [w.HWND, w.HDC]
@@ -56,7 +59,7 @@ def wait_for(predicate):
     raise AssertionError(f'timeout: {predicate.__name__}')
 
 
-def verify(desktop, process):
+def verify(desktop, process, expected):
     """从窗口 DC 读取静态登录页顶部，覆盖 WM_NCACTIVATE 在画布提交之后绘制的系统标题。"""
     found = []
 
@@ -114,6 +117,20 @@ def verify(desktop, process):
 
     send(0)  # WM_NULL 等待创建窗口的事件线程处理完初始化。
     wait_for(stable_login)
+    def position():
+        """读取桌面物理坐标，检查下一次启动时外框原点没有偏移。"""
+        rect = w.RECT()
+        if not user.GetWindowRect(hwnd, c.byref(rect)):
+            raise c.WinError(c.get_last_error())
+        return rect.left, rect.top
+
+    if expected is not None:
+        assert position() == expected, (position(), expected)
+        user.ShowWindowAsync(hwnd, 6)
+        wait_for(lambda: user.IsIconic(hwnd))
+        send(0x10)
+        return expected
+
     for cycle in range(2):
         send(0x86, 1)  # WM_NCACTIVATE
         send(7)        # WM_SETFOCUS
@@ -129,7 +146,12 @@ def verify(desktop, process):
             user.ShowWindowAsync(hwnd, 9)
             wait_for(lambda: not user.IsIconic(hwnd) and pixels() == before)
             check_frame('restored')
+    target = (87, 61) if position() != (87, 61) else (43, 29)
+    if not user.SetWindowPos(hwnd, None, *target, 0, 0, 0x15):
+        raise c.WinError(c.get_last_error())
+    wait_for(lambda: position() == target)
     send(0x10)  # WM_CLOSE
+    return target
 
 
 def main():
@@ -139,6 +161,19 @@ def main():
     desktop = user.CreateDesktopW(name, None, None, 0, 0x1ff, None)
     if not desktop or not user.SetThreadDesktop(desktop):
         raise c.WinError(c.get_last_error())
+    with tempfile.TemporaryDirectory() as config:
+        os.environ['DNF_CONFIG_DIR'] = config
+        path = Path(config) / 'DNF.cfg'
+        path.write_text('[ID test]\nSCREEN MODE=0\n[LOCAL WINDOW]\nX=invalid\nY=0\n', encoding='utf-16')
+        target = run_client(desktop, name, None)
+        run_client(desktop, name, target)
+        saved = path.read_text(encoding='utf-16')
+        assert '[ID test]\nSCREEN MODE=0' in saved, saved
+        assert f'[LOCAL WINDOW]\nX={target[0]}\nY={target[1]}' in saved, saved
+
+
+def run_client(desktop, name, expected):
+    """每轮均等待客户端正常退出，确保位置已经写回。"""
     startup, process = Startup(), Process()
     startup.cb, startup.lpDesktop = c.sizeof(startup), name
     cmd = c.create_unicode_buffer(subprocess.list2cmdline([str(Path(sys.argv[1]).resolve()), '--characters']))
@@ -146,7 +181,9 @@ def main():
                                  c.byref(startup), c.byref(process)):
         raise c.WinError(c.get_last_error())
     try:
-        verify(desktop, process)
+        target = verify(desktop, process, expected)
+        assert kernel.WaitForSingleObject(process.process, 10000) == 0
+        return target
     finally:
         if kernel.WaitForSingleObject(process.process, 3000) == 258:
             kernel.TerminateProcess(process.process, 1)

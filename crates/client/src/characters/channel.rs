@@ -174,16 +174,10 @@ impl CharacterFlow {
     ) -> Result<()> {
         let (name, title, x, width, alignment, outline, rgba) =
             if let Some(room) = self.dungeon.as_ref() {
-                // A4B547 取第 24 个槽的 2 号图。这里只显示顶部标题，裁剪边界同 A49908。
-                let background = layout::image(
-                    scene,
-                    assets,
-                    "dungeon-title",
-                    "interface/minimap.img",
-                    2,
-                    [438, 0],
-                )?;
-                scene.set_image_clip(background, Some([0, 0, 202, 24]))?;
+                // A4AFC0 先绘制房间与完整外框，再压上标题。
+                if let Some(active) = &self.active {
+                    room.draw_minimap(scene, assets, active, self.game_ui.minimap_value)?;
+                }
                 (
                     "current-dungeon",
                     room.title(assets)?,

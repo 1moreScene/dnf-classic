@@ -4,6 +4,7 @@ use crate::{
     animation::{AnimationClip, CNRDAnimation},
     jobs::player::{FollowingEffect, PlayerCharacter},
     numeric::truncate_i32,
+    particle_scene::GraphicSource,
     random::interpolate_range,
 };
 use anyhow::Result;
@@ -89,9 +90,27 @@ impl EquipmentBuffs {
     pub fn sync(&mut self, player: &mut PlayerCharacter, pvf: &Archive, now: i32) -> Result<()> {
         let r = &mut player.runtime;
         let path = self.advance(now, r.action.state);
+        let was_armored = r.resources.motions.equipment_super_armor.is_some();
         r.resources
             .motions
             .set_equipment_super_armor(self.super_armor.is_some(), now)?;
+        if !was_armored && self.super_armor.is_some() {
+            r.resources.play("SUPERARMOR");
+        } else if was_armored && self.super_armor.is_none() && !r.hp.dead {
+            // 5BBBA0、5BBAF4..5BBB73 以半身高为原点，破碎粒子保留角色跟随。
+            let source = GraphicSource::load(
+                pvf,
+                "common/commoneffect/particle/superarmor_damage_break.ptl",
+            )?;
+            let position = r.position();
+            let mut anchor = position;
+            anchor[2] += r.height / 2;
+            let parent = r.resources.statuses.particle_parent(position);
+            let mut clock = player.particles.emitter(now);
+            player
+                .particles
+                .emit_attached(&source, &mut clock, anchor, now, parent)?;
+        }
         r.defense.protected = self.protected();
         player.effects.camouflaged = self.visible_since.is_some();
         player.effects.equipment_alpha = self.alpha(now, true);

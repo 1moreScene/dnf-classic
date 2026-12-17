@@ -319,6 +319,8 @@ impl CharacterDetails {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub item_locks: Vec<crate::item_attr::ItemLockState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expert_recipes: Vec<u32>,
     #[serde(default)]
     pub fatigue: Option<crate::town::Fatigue>,
@@ -347,6 +349,9 @@ impl PlayerData {
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
+            crate::item_attr::ITEM_LOCK_LIST => {
+                self.item_locks = crate::item_attr::ItemLockState::parse(body)?;
+            }
             crate::enchant::EXPERT_JOB_INFO => {
                 // 437D81 先读副职业与分支，再整体替换配方表。其余职业资料由各自的入口处理。
                 let mut r = Reader::new(body);
@@ -395,6 +400,21 @@ impl PlayerData {
             }
             crate::skill::SKILL_INFO => {
                 self.skill_info = Some(crate::skill::SkillInfo::parse(body)?)
+            }
+            crate::inventory::PREMIUM => {
+                let mut reader = Reader::new(body);
+                if reader.u16()? != 7 {
+                    return Ok(false);
+                }
+                let capacity = reader.u16()?;
+                reader.finish()?;
+                if self
+                    .inventory
+                    .cargo_capacity
+                    .is_none_or(|old| capacity > old)
+                {
+                    self.inventory.cargo_capacity = Some(capacity);
+                }
             }
             crate::inventory::ITEM_LIST => self.inventory.apply(body, true)?,
             crate::inventory::UPDATE_ITEM_LIST => self.inventory.apply(body, false)?,

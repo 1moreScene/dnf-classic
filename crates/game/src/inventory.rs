@@ -40,6 +40,31 @@ pub fn use_costs(
     Some(rows)
 }
 
+/// 9BD830 的调级材料编号。
+pub const KALEIDO: u32 = 15;
+
+/// 58B8CB 和 9BDA96 使用 15。再核对实际注册路径，避免把同名礼盒当作调整箱。
+pub fn is_kaleido(catalog: &Catalog, id: u32) -> bool {
+    id == KALEIDO && catalog.1.stackables.get(&id).is_some_and(|s|
+        s.path.eq_ignore_ascii_case("stackable/cash/box_kaleido.stk"))
+}
+
+/// 9BE0BB..9BE13D 检查主背包装备与满耐久。只有重封装模式才另查封装次数。
+pub fn item_box_target(catalog: &Catalog, target: &Item) -> Result<(), i32> {
+    if !dnf_protocol::inventory::equipment_bag_slot(target.slot) {
+        return Err(0x69a);
+    }
+    let equ = catalog.0.get(&target.id).filter(|e| (9..=18).contains(&e.slot)).ok_or(0x69a)?;
+    if equ.max_durability.unwrap_or_default() != i32::from(target.durability) {
+        return Err(0x69b);
+    }
+    Ok(())
+}
+
+mod cargo;
+pub use cargo::*;
+mod booster;
+pub use booster::*;
 mod enchant;
 pub use enchant::EnchantPlan;
 
@@ -385,4 +410,38 @@ pub fn try_plan(
         remaining -= count;
     }
     Ok((remaining == 0).then_some(result))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscardKind {
+    Destroy,
+    Drop,
+}
+
+/// 953540 先检查交易与封装状态。参考服拒绝的落地不能转成一次销毁。
+pub fn discard_kind(
+    catalog: &Catalog,
+    archive: &Archive,
+    item: &Item,
+    dungeon: bool,
+) -> Option<DiscardKind> {
+    let dest = destination(catalog, archive, item.id).ok()?;
+    if !dest.accepts(0, item.slot) || matches!(item.id, 0 | 1199) {
+        return None;
+    }
+    let info = catalog.item_info(archive, item.id).ok()?;
+    // ReadItemCommerce 对未声明附着类型的材料使用 free。
+    let attach = match info.value("[attach type]") {
+        "" => "[free]",
+        value => value,
+    };
+    let transfer = matches!(attach, "[free]" | "[sealing trade]")
+        || (attach == "[sealing]" && item.sealed != 0);
+    if dungeon && transfer {
+        let allowed = info.number("[rarity]").unwrap_or_default() <= 2
+            && info.value("[equipment type]") != "[title name]";
+        return allowed.then_some(DiscardKind::Drop);
+    }
+    matches!(attach, "[free]" | "[trade]" | "[sealing]" | "[sealing trade]")
+        .then_some(DiscardKind::Destroy)
 }

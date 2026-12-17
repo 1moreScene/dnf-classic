@@ -27,6 +27,8 @@ pub struct EditBuffer {
     #[serde(skip)]
     pub(crate) exact_utf8: bool,
     #[serde(skip)]
+    pub(crate) digits_only: bool,
+    #[serde(skip)]
     pub(crate) rejection: Option<EditRejection>,
     pub pixel_limit: u32,
     pub color: Option<[u8; 4]>,
@@ -65,6 +67,11 @@ impl EditBuffer {
         input: &str,
         mut supported: impl FnMut(char) -> bool,
     ) -> bool {
+        if self.digits_only && !input.bytes().all(|v| v.is_ascii_digit()) {
+            self.preedit.clear();
+            self.preedit_cursor=None;
+            return false;
+        }
         if !self.exact_utf8 {
             return true;
         }

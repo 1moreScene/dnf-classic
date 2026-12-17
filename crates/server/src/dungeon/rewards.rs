@@ -1,6 +1,7 @@
 //! 复用 Citris60-Server 的怪物经验参考表、经验倍率、普通金币表和免费翻牌的金币计算。
 mod buildings;
 mod cards;
+pub(super) mod loot;
 pub(super) use cards::ClearCards;
 use super::*;
 use dnf_protocol::{
@@ -10,7 +11,7 @@ use dnf_protocol::{
 use dnf_pvf::{
     Archive, appearance::numbered_paths, monster::MonsterDocument as Doc, passive_object::relative,
 };
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
 use dnf_pvf::monster::drops::{DropChoices, MonsterDrops};
 
@@ -96,6 +97,9 @@ const EXPERIENCE: [u32; 99] = [
 pub(super) struct RewardRules {
     server: Doc,
     monster: Doc,
+    world: Doc,
+    world_rows: BTreeMap<u8, DropChoices>,
+    pub(super) routing: BTreeMap<u32, loot::Routing>,
     object: Doc,
     buildings: buildings::Buildings,
     common: Doc,
@@ -198,6 +202,9 @@ impl RewardRules {
         let read = |p: &str| Doc::parse(&pvf.read(p)?).with_context(|| p.to_string());
         Ok(Self {
             server: read("etc/serverparameter.etc")?,
+            world: read("etc/worlddrop.etc")?,
+            world_rows: BTreeMap::new(),
+            routing: BTreeMap::new(),
             monster: read("etc/itemdropinfo_monseter.etc")?,
             object: read("etc/itemdropinfo_object.etc")?,
             buildings: buildings::Buildings {equipment:numbered_paths(&pvf.read("equipment/equipment.lst")?)?,..Default::default()},
@@ -274,7 +281,7 @@ impl RewardRules {
         }
         anyhow::bail!("no gold level {level}")
     }
-    /// PvfScriptHelpers.ItemDefinition 的普通背包分类，仅允许已登记可堆叠物品。
+    /// 读取 STK 的库存空间、期限、堆叠限制和分配规则。
     pub(super) fn register(&mut self, pvf: &Archive, index: u32) -> Result<bool> {
         if let Some((_, end, _)) = self.slots.get(&index) {
             return Ok(*end == 0 || *end > crate::avatar::now()?);
@@ -286,24 +293,30 @@ impl RewardRules {
         let fields = dnf_pvf::equipment::ItemFields::parse(&pvf.read(&path)?)?;
         let item = dnf_pvf::equipment::Stackable::read(path, &fields)?;
         let mut dest = dnf_game::inventory::stackable_destination(&item)?;
-        if dest.space != 0 {
-            return Ok(false);
-        }
+        self.routing
+            .insert(index, loot::Routing::read(&fields, true, dest.space));
         // PartyLootRules.IsQuickConsumableSlotRule 只允许消耗品补快捷堆。
         if dest.slots.start != 41 {
             dest.extra_stacks = None;
         }
         let end = crate::avatar::absolute_deadline(item.expiration_date, 0);
-        self.slots.insert(index, (dest, end, item.consumable.as_ref().and_then(|c|c.period_days)));
+        self.slots.insert(
+            index,
+            (
+                dest,
+                end,
+                item.consumable.as_ref().and_then(|c| c.period_days),
+            ),
+        );
         Ok(end == 0 || end > crate::avatar::now()?)
     }
-    /// 普通地图金币和 MOB 独立、指定及类型掉落共用一次地面 UID 分配。
+    /// 普通表、MOB 独立表、指定表、类型和世界掉落共用地面 UID 与实例登记。
     pub fn drops(
         &mut self,
         pvf: &Archive,
         m: &MapMonster,
         entry: &DungeonEntry,
-        [random,specific]: [i32;2],
+        [random, specific]: [i32; 2],
         members: usize,
         next: &mut u16,
     ) -> Result<Vec<GroundItem>> {
@@ -315,56 +328,29 @@ impl RewardRules {
         ensure!((1..=4).contains(&members), "invalid party size");
         let mut rng = rand::rng();
         let mut out = Vec::new();
-        let mut add = |index, additional| -> Result<()> {
-            *next = next
-                .checked_add(1)
-                .filter(|&v| v < u16::MAX)
-                .context("ground UID overflow")?;
-            out.push(GroundItem {
-                uid: *next,
-                index,
-                additional,
-                durability: 0,
-                enhance: 0,
-                value: 0,
-                owner: u16::MAX,
-            });
-            Ok(())
-        };
-        let prob = self.monster.field("[drop prob]")?;
-        // DropRules.Chance 以地下城基准等级选择概率段，金币金额才使用实际怪物等级。
-        for i in (0..prob.values.len()).step_by(7) {
-            if (prob.integer(i)?..=prob.integer(i + 1)?).contains(&dungeon_level) {
-                let chance = f64::from(prob.integer(i + 2)?)
-                    * rate(
-                        &self.monster,
-                        "[monster type drop bonusrate]",
-                        m.role().into(),
-                    )?
-                    * rate(&self.monster, "[party member drop bonusrate]", members - 1)?
-                    * rate(
-                        &self.monster,
-                        "[dungeon difficulty drop bonusrate]",
-                        difficulty.into(),
-                    )?;
-                let (base, spread) = self.gold(m.monster_level)?;
-                for _ in 0..random {
-                    if f64::from(rng.random_range(0..=10000)) < chance {
-                        add(
-                            0,
-                            (base + base * rng.random_range(-spread..=spread) / 100).max(1) as u32,
-                        )?;
-                    }
-                }
-                break;
-            }
+        for _ in 0..random {
+            self.random_drops(
+                pvf,
+                m,
+                dungeon_level,
+                difficulty,
+                members,
+                &mut rng,
+                &mut out,
+            )?;
         }
-        let (path, doc) = if m.is_apc(){
-            let path=dnf_pvf::passive_object::relative("aicharacter/aicharacter.lst",
-                self.apcs.get(&u32::from(m.monster_index)).context("unregistered APC")?)?;
-            let doc=Doc::parse(&pvf.read(&path)?)?;
-            (path,doc)
-        }else{Doc::load(pvf, &self.mobs, m.monster_index)?};
+        let (path, doc) = if m.is_apc() {
+            let path = dnf_pvf::passive_object::relative(
+                "aicharacter/aicharacter.lst",
+                self.apcs
+                    .get(&u32::from(m.monster_index))
+                    .context("unregistered APC")?,
+            )?;
+            let doc = Doc::parse(&pvf.read(&path)?)?;
+            (path, doc)
+        } else {
+            Doc::load(pvf, &self.mobs, m.monster_index)?
+        };
         monster_drops(
             &doc.drops().with_context(|| path)?,
             difficulty,
@@ -373,13 +359,14 @@ impl RewardRules {
             m.role(),
             &mut rng,
             |id, amount| {
-                if id == 0 || self.register(pvf, id)? {
-                    add(id, amount)?;
-                }
+                out.push((id, amount));
                 Ok(())
             },
         )?;
-        Ok(out)
+        if let Some(id) = self.world_drop(pvf, m.monster_level, &mut rng)? {
+            out.push((id, 1));
+        }
+        self.instantiate(pvf, m.monster_level, out, next, &mut rng)
     }
     /// BuildPlayResult、CalculateCitrisBaseClearExp 及 BuildClearReward，空席位没有翻牌内容。
     pub fn settle(
@@ -445,24 +432,30 @@ impl RewardRules {
     }
 }
 
-/// 在调用者的事务中写入金额或可堆叠物品，供组队拾取一次提交所有席位。
+/// 在调用者的事务或容量试写保存点内写入金币、装备或堆叠物品。
 pub(super) fn grant_item(
-    tx: &Transaction<'_>,
+    tx: &rusqlite::Connection,
     id: i64,
     rules: &RewardRules,
     index: u32,
     quantity: u32,
 ) -> Result<Option<(u16, Frame)>> {
     // 预分配装备的 additional 是品级种子，不能当成堆叠数量。
-    if let Some(&(durability,sealed))=rules.buildings.selected.get(&index) {
-        for slot in 9u16..=40 {
-            if tx.execute("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional,durability,sealed) VALUES(?1,0,?2,?3,?4,?5,?6)",
-                params![id,slot,index,quantity,durability,sealed])?==1 {
-                let body=ItemList{space:0,cargo_capacity:None,items:vec![Item{slot,id:index,additional:quantity,durability,sealed:u8::from(sealed),..Default::default()}]}.body(false)?;
+    if let Some(&(durability, sealed)) = rules.buildings.selected.get(&index) {
+        let space = rules.routing[&index].space;
+        let slots = if space == 7 {
+            140u16..189
+        } else {
+            dnf_protocol::inventory::EQUIPMENT_SLOTS
+        };
+        for slot in slots {
+            if tx.execute("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional,durability,sealed) VALUES(?1,?7,?2,?3,?4,?5,?6)",
+                params![id,slot,index,quantity,durability,sealed,space])?==1 {
+                let body=ItemList{space,cargo_capacity:None,items:vec![Item{slot,id:index,additional:quantity,durability,sealed:u8::from(sealed),..Default::default()}]}.body(false)?;
                 return Ok(Some((slot,crate::town_presence::notification(UPDATE_ITEM_LIST,body))));
             }
         }
-        return Ok(None)
+        return Ok(None);
     }
     let items = if index == 0 {
         // CharacterStore.AddPartyGold 使用有符号上限。任何席位无法存入都保留地面金币。
@@ -473,11 +466,16 @@ pub(super) fn grant_item(
         ).optional()? else {
             return Ok(None);
         };
-        vec![Item { slot: 0, id: index, additional: after, ..Default::default() }]
+        vec![Item {
+            slot: 0,
+            id: index,
+            additional: after,
+            ..Default::default()
+        }]
     } else {
         let (dest, absolute, days) = rules.slots.get(&index).context("item not registered")?;
-        let acquired=crate::avatar::now()?;
-        let end=&crate::avatar::stack_expiry(*days,acquired,*absolute)?;
+        let acquired = crate::avatar::now()?;
+        let end = &crate::avatar::stack_expiry(*days, acquired, *absolute)?;
         if quantity == 0 || (*end != 0 && *end <= crate::avatar::now()?) {
             return Ok(None);
         }
@@ -485,33 +483,54 @@ pub(super) fn grant_item(
         let mut query = tx.prepare(
             "SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,
                     enhance_value,avatar_sockets,look,expires_at FROM character_items
-             WHERE character_id=?1 AND space=0 AND ((slot>=?2 AND slot<?3) OR (slot>=?4 AND slot<?5))"
+             WHERE character_id=?1 AND space=?6 AND ((slot>=?2 AND slot<?3) OR (slot>=?4 AND slot<?5))"
         )?;
         let extra = dest.extra_stacks.clone().unwrap_or(0..0);
-        let current = query.query_map(
-            params![id, dest.slots.start, dest.slots.end, extra.start, extra.end],
-            |row| {
-                let mut item = crate::player_store::inventory_item(row)?;
-                if row.get::<_,u32>(11)? != 0 || row.get::<_,i64>(12)? != *end {
-                    item.id = u32::MAX;
-                }
-                Ok((item.slot, item))
-            },
-        )?.collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
-        let template = Item { id: index, ..Default::default() };
+        let current = query
+            .query_map(
+                params![
+                    id,
+                    dest.slots.start,
+                    dest.slots.end,
+                    extra.start,
+                    extra.end,
+                    dest.space
+                ],
+                |row| {
+                    let mut item = crate::player_store::inventory_item(row)?;
+                    if row.get::<_, u32>(11)? != 0 || row.get::<_, i64>(12)? != *end {
+                        item.id = u32::MAX;
+                    }
+                    Ok((item.slot, item))
+                },
+            )?
+            .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+        let template = Item {
+            id: index,
+            ..Default::default()
+        };
         let Some(plan) = dnf_game::inventory::try_plan(dest, &template, quantity, &current)? else {
             return Ok(None);
         };
         for item in &plan {
             tx.execute(
-                "INSERT INTO character_items(character_id,space,slot,item_id,additional,expires_at,acquired_at) VALUES(?1,0,?2,?3,?4,?5,?6)
+                "INSERT INTO character_items(character_id,space,slot,item_id,additional,expires_at,acquired_at) VALUES(?1,?7,?2,?3,?4,?5,?6)
                  ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional",
-                params![id, item.slot, index, item.additional, end, acquired],
+                params![id, item.slot, index, item.additional, end, acquired, dest.space],
             )?;
         }
         plan
     };
     let slot = items[0].slot;
-    let body = ItemList { space: 0, cargo_capacity: None, items }.body(false)?;
-    Ok(Some((slot, crate::town_presence::notification(UPDATE_ITEM_LIST, body))))
+    let space = rules.routing.get(&index).map_or(0, |r| r.space);
+    let body = ItemList {
+        space,
+        cargo_capacity: None,
+        items,
+    }
+    .body(false)?;
+    Ok(Some((
+        slot,
+        crate::town_presence::notification(UPDATE_ITEM_LIST, body),
+    )))
 }

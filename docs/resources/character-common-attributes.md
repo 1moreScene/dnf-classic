@@ -35,7 +35,7 @@ REA 是静态观察。Python 比较只在隔离 x86 中执行选定原函数或�
 | `[move speed]`、`[attack speed]`、`[cast speed]` | 公共移动和动画倍率；跳跃攻击继续使用原攻击速度来源，逐帧公共刷新读取新值 |
 | `[hit recovery]` | 现有普通受击和恢复消费者 |
 | `[jump power]`、`[weight]` | 现有跳跃、浮空和重力消费者；独立 `[jump speed]` 仍取 CHR 根字段，不随成长段叠加 |
-| `[inventory limit]` | 全部计算和查询已支持；背包负重消费者尚缺 |
+| `[inventory limit]` | [背包负重显示与开包检查](booster.md)共用成长和装备修正后的整数值 |
 | `[hp regen speed]`、`[mp regen speed]` | 全部计算和查询已支持；后续已接入[公共自动恢复、MP 通知编解码、接收与延迟同步](character-regeneration.md)。六职业 MP 恢复保留原安装入口额外除五 |
 | 十七种异常抗性 | 全部计算和查询已支持；其中 `[stuck resistance]` 已接入现有 STUCK 消费者，其余等待异常状态容器 |
 

@@ -1,0 +1,138 @@
+编号	中文名	类型	状态	首个阻断原因	组数	抽取次数	路径	正文 SHA-256
+160	随机扭蛋	[booster]	禁用	宠物实例 63006	1	1	stackable/cash/package_randomcreature.stk	e2af532bfd70f6149f0a497cc0ef8e931f9a3490e2fdaa5ab45e402f78af316b
+189	梦幻格斗会徽盒	[booster]	开放		6	6	stackable/cash/box_dreamfighteremblem.stk	60f98378d133cb4534813bfc347bf7a43a7f618e1e45e84b74f91fd34ef6e1de
+718	新年祝福盒	[booster]	禁用	脚本禁用或已过期	3	3	stackable/cash/box_08sealed.stk	ba9bee97bee66417725c8e314fc03daaa93703a840e661c78c0c18fcd43b6eea
+719	09年DNF福袋	[booster random]	禁用	脚本禁用或已过期	2	3	stackable/cash/luckybag_09.stk	4adcd15186b1fbad0a72077fd6925738013febc1a74833ebb508462ee7fac437
+758	5月的伴郎箱	[booster]	开放		1	1	stackable/cash/box_bestmanmay.stk	aa0cde4ebcbd86876f3b3841a26903cc1e9f45babe148a859eabbc0f0033eb8f
+759	风振诚挚的礼物	[booster]	开放		3	4	stackable/cash/thoughtfulgift_danjin.stk	a33e2ee663b06d746b1304c1e69ae60d7a928a3085f89a484b6daa00dc00649b
+760	罗莉安精心准备的礼物	[booster]	禁用	账号权益 193	3	3	stackable/cash/thoughtfulgift_lorian.stk	833288de664c649f8eaec12e4c0fb5d2c63b8b2c93f8b5bd315dd94b51ffa1b3
+761	赛利亚的礼物	[booster]	开放		2	2	stackable/cash/thoughtfulgift_seria.stk	d327c3f45f61c2733c16ad2bbcf2b0a4532d5753e5599565361dfef128249292
+762	索西雅充满真诚的礼物	[booster]	禁用	账号权益 33	2	2	stackable/cash/thoughtfulgift_shusia.stk	6dc127a3d3c9ee58275955779e7cb7a892b8ab46116369425a6d37d2d6c2de61
+763	艾丽丝真诚的礼物	[booster]	开放		2	2	stackable/cash/thoughtfulgift_iris.stk	8e7de95f82057be973c4cc6d233f1a3871700f20b91d349b3a79bdda0e8f8b0d
+764	卡坤的精心礼物	[booster]	禁用	账号权益 33	2	2	stackable/cash/thoughtfulgift_kagon.stk	80337f483fcbb33eb8c15d59164c6c62a262c75c9cca97c84f1630b1a21935a0
+792	宠物限定礼包	[booster]	禁用	宠物实例 63006	5	5	stackable/cash/limit/limitpackage_creature1.stk	9999acab3603f4eae18ae888fa543185e5d2e3024c659af19c3a5e9f2f9aaa6b
+1128	活动用，不使用	[booster]	开放		1	1	stackable/present_lightknowledge.stk	719fcd5267a50f8d29bd60f1f3f2a8b50ab93487ec0006edcd56b1d8ce66f2ae
+1129	活动用，不使用	[booster]	开放		1	1	stackable/present_commonknowledge.stk	4aa631a6c094902a02ee9d8d49e13ec9bf795ae6f826da56f4bdad9f69afc321
+1130	活动用，不使用	[booster]	开放		1	1	stackable/present_wideknowledge.stk	3b0680b094d48e6d2ea3e6ea7f2b4719e8a446d206103b44188b81e99779cbda
+1131	活动用，不使用	[booster]	开放		1	1	stackable/present_profoundknowledge.stk	b8e1f984fbbd1812721e1b7e0a8c32572cec2bacc2e2d280928e00b0665782aa
+1132	活动用，不使用	[booster]	开放		1	1	stackable/present_greatknowledge.stk	7088f8ae691fb8c3b4a6b1cbd66a2ac277779aeb8add3b79362ed3debd8db6a2
+2058	随机扭蛋	[booster]	开放		2	2	stackable/emblem/booster/emblem_booster.stk	da672bda8dae759bfd17bd3902000fc4782d285ba2541e687003c07026f1946a
+7268	歌兰蒂斯的大礼包	[booster]	开放		7	7	stackable/event/chuseok/giftset_grandis.stk	212afd4d59d55130b13352bc9952c57bec4f006992d761fe769c4edca674191a
+7269	中秋大礼包	[booster]	开放		2	2	stackable/event/chuseok/giftset_chuseok.stk	2b2f6b1fa10e87c146c6e28ae076edd0b111f731d143cfa15c9773e7a797a585
+7280	活动用，不使用	[booster]	禁用	装扮发放 40784	4	4	stackable/event/winter/gift_roxysm.stk	d5ae88465e4e72580857a6aa709fe94a2889a1594f5d5a4342ebbde77330ac0e
+7281	活动用，不使用	[booster]	禁用	装扮发放 44795	4	4	stackable/event/winter/gift_roxyft.stk	0bab2da6fcf65bae7b18511e008af094df703b68704899eafa74249d21ce3c91
+7282	活动用，不使用	[booster]	禁用	装扮发放 48783	4	4	stackable/event/winter/gift_roxygn.stk	da79b626d6922257a0dc933c784cfe434076919d5cbb71d83eac6e8c800a075e
+7283	活动用，不使用	[booster]	禁用	装扮发放 52745	4	4	stackable/event/winter/gift_roxymg.stk	ba893d445c2aad2416cfafb42bceaa490646e46ae971672efb1f5e82f34432a1
+7284	活动用，不使用	[booster]	禁用	装扮发放 56670	4	4	stackable/event/winter/gift_roxypr.stk	5950e79f0721048c0cebf5fcb9feadfe1ea4f377ef8f98fe58d36e011daef1c9
+7304	活动用，不使用	[booster]	开放		2	2	stackable/event/newyear/lucky_bag2008.stk	3e46af0f9151ad8aa942a70f2f4e9b2f67d50ce992459ff0f81c0d48d46553b7
+7305	活动用，不使用	[booster]	开放		3	3	stackable/event/challenge/present_unlimited10.stk	54055c7f6abf9cfb2a1ae120edf09522a3648bdbff04b534cb8fcd2af43db242
+7306	活动用，不使用	[booster]	开放		3	3	stackable/event/challenge/present_unlimited20.stk	d1b640d1defdd45b093a4f25e7d9abc95db5a49027e8995d04f2f55ec3561f99
+7307	活动用，不使用	[booster]	开放		3	3	stackable/event/challenge/present_unlimited30.stk	54fcd9f45d2218d9d37703bd87f774e83a10832147fd6484e360514517e594e9
+7308	活动用，不使用	[booster]	开放		3	3	stackable/event/challenge/present_unlimited40.stk	6e9aaebd5d2f362c1620e7053a4f8d46f9e8515509a2a37e0ec916e3093c37e8
+7309	活动用，不使用	[booster]	开放		2	2	stackable/event/challenge/present_unlimited45.stk	bbfb96ef8432ee6bd62079fdba981a99fd0077d5b131bb56bc8be192bad44562
+7331	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportsm.stk	d5c9e518e0752dbe54f16c3f6b0a7a6271c60e0195ae08921f9b4cb674adc88e
+7332	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportft.stk	1a9b453a45c309fda3ffa8a5399ea6451bd16e58d88b55553fa900da12bc76a9
+7333	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportgn.stk	7df8f140759fb5123dbc2c6722ed88c1e8c0acdd39800068fd6b484028dbfa44
+7334	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportmg.stk	d84aad6ef5318f3647bbc454ab1870a9eb11d17bfd78b5b5904d80ae331621a1
+7335	活动用，不使用	[booster]	开放		6	6	stackable/event/unlimited/gift_unlimitedsupportpr.stk	57b431960584f109f62b6b5cea1798cac20bb320ed33877eb190108807ac547b
+7339	活动用，不使用	[booster]	禁用	宠物实例 63007	3	3	stackable/event/pandorabox/pandorabox_witch.stk	7f81f2c5d3e7499ae018c2c7380370e2fc141e1014d140cc1745bf58ed5cf6ad
+7373	哥布林的礼物	[booster]	开放		1	1	stackable/event/goblinpad/present_goblin.stk	b73571deb724ac019067050e4946e2e02784c6822ff45c52a0b30f9a3c405c46
+7376	大象的潘多拉盒	[booster]	禁用	脚本禁用或已过期	3	3	stackable/event/pandorabox/pandorabox_greatmerchant.stk	f6d71a60c83b819920fa97af0aa28c434ebfd728d975ebcfba58b15e05994ec2
+7385	10级成就礼包	[booster]	禁用	装扮发放 39587	2	2	stackable/event/challenge/package_10successsm.stk	f1baab915a1ae0448d6bd9cac64bf543d9b20782b8daffa4bc26c9f8bc5089d0
+7386	10级成就礼包	[booster]	禁用	装扮发放 43590	2	2	stackable/event/challenge/package_10successft.stk	72053fc26b511cdbe30685c56203b7d5400fb5431df901ef976fc109e6a55713
+7387	10级成就礼包	[booster]	禁用	装扮发放 47585	2	2	stackable/event/challenge/package_10successgn.stk	7b5448e8ae8cd6e28d494389c135b254e2e6266ef9a9f6c0f18897718a6d0b2c
+7388	10级成就礼包	[booster]	禁用	装扮发放 51546	2	2	stackable/event/challenge/package_10successmg.stk	1e89c774ad55e39e3d84e8bd5dd0e2306cd2156c539658d424dcb24630fdf526
+7389	10级成就礼包	[booster]	禁用	装扮发放 55478	2	2	stackable/event/challenge/package_10successpr.stk	7e30d538886747fac9bcb707f345b6309d98043daf3c39faabb4f076fa21668c
+7390	30级成就礼包	[booster]	禁用	账号权益 31	3	3	stackable/event/challenge/package_30success.stk	31c8f294a694c19ace801ea033ec014b800dc68f45c8b11881427b6484352d5c
+7420	恶魔的潘多拉盒	[booster]	开放		3	3	stackable/event/pandorabox/pandorabox_hellmonster.stk	505922c9da96c3c3690e84686f372ee74e53e176ca896f85841415cf2ebaa7c4
+7426	畅销礼品	[booster]	开放		1	1	stackable/event/chuseok/giftset_bigwin.stk	6824ac07f44014904bb6bca0386e2f25d605afad7b201b43fe4259e3a55b9476
+7427	摸珍的特制壶	[booster]	开放		6	6	stackable/event/chuseok/regacy_specialmanjin.stk	b50de9a779b2c0f206ff2baad0e8cbbdde1519fb089485004f718484574032f6
+7438	丰盛的小吃套餐	[booster]	开放		4	4	stackable/event/halloween/foodset_plentiful.stk	d882e01a747cd0eccae0e62a57ab14a34e90c7370cae0c914b2f9fd7676d1b6b
+7439	非常丰盛的小吃套餐	[booster]	开放		6	6	stackable/event/halloween/foodset_mostplentiful.stk	428c1c5e9d360d12bcebeb2dfa7600c02258af0fc42fdbaf87c267c7229f0e47
+7492	圣诞老人袜子包	[booster]	开放		1	2	stackable/event/christmas/pack_santasocks.stk	b23b8bc9d8b35d3bd33e454991af64ccc8bce473f0cb0e6fe12368749d501494
+7493	来历不明的圣诞老人的包袱	[booster]	开放		1	3	stackable/event/christmas/pack_unknownsanta.stk	f4aebf5f9c259c0cbd06dc326c25bb7523cadb92c49fac07226816d02ddf4201
+7499	生物强化箱	[booster]	开放		2	2	stackable/event/christmas/box_creaturebooster.stk	2e136c068067117dafaa32b93d2d1bbb0ca19b2b3defb8818d68fd149a32587f
+7523	回头客礼盒	[booster]	禁用	宠物实例 63006	1	2	stackable/event/comeback/box_returneepresent.stk	f73ac5372d6c79c68cfc7c43d363482e66d004e3ff6bec9d6ad8de95326b6c8e
+7528	TCG随机魔盒	[booster random]	禁用	宠物实例 63006	2	3	stackable/event/tcg/box_randomtcg.stk	00106a9ed2cd89ef1953aad32f986463feacb6600e755d91dea17efdd30719fd
+7553	凯莉的感恩礼物	[booster]	开放		3	3	stackable/event/npcrelation/present_kirigratitude.stk	4b6a4e19129abf393d136ca6d5d9d8dd674dc0064472d376e8382b715f364bd9
+7554	风振的感恩礼品	[booster]	开放		3	3	stackable/event/npcrelation/present_poongjingratitude.stk	594f10e2dcda1065f43c24b089808a7ec8e51f8292c07cae843b3e66aaa24ab1
+7555	歌兰蒂斯送的一份感谢礼物	[booster]	开放		3	3	stackable/event/npcrelation/present_grandisgratitude.stk	5e31e3b39c40ff4c35e2ee281ecc0d972a83301ed79748863fc62a718618b772
+7556	莎兰感恩赠礼	[booster]	开放		3	3	stackable/event/npcrelation/present_sharangratitude.stk	d8971f9fbfbe8725aa1081177e9739df927d121b2f9b38de48f68fb56b73ed22
+7557	G.S.D赠送的谢礼	[booster]	开放		3	3	stackable/event/npcrelation/present_gsdgratitude.stk	c97bf8269bdbdcc8414bad0b7790e1bc75dd0a1b14c96eeb31d0a83170b7f7c3
+7558	契约礼包（测试用）	[booster]	禁用	账号权益 741	3	3	stackable/temp/test_contract.stk	9bbb16e5d00217a30f7d0ff51d2238467d8becf23a7dac7767f115f296605090
+7572	少女们的礼物	[booster]	开放		2	2	stackable/event/girls/girls_present.stk	fd2d2f38968f6b607bf7b936d71b42e36c228f66a2e2fe77c983e2df2696cc0e
+7574	一套婚礼用具	[booster]	开放		3	3	stackable/event/childrenday/set_weddingutensil.stk	44f9669443f539fa36b358e0b3d9f24018a2b41c138c362068f231c07c865e34
+7599	挑战随机箱	[booster]	开放		1	1	stackable/event/common/box_randomchallenge.stk	d2b559e9f0819e3f8ed8c761237d10ecb88c0a2b3dbb0bad7c23c52a354c9c68
+80008	中秋大礼包	[booster]	开放		2	2	stackable/extention/test_giftset_chuseok.stk	2b2f6b1fa10e87c146c6e28ae076edd0b111f731d143cfa15c9773e7a797a585
+2559000	普通徽章盒 (红色)	[booster]	开放		2	2	stackable/emblem/booster/emblem_boosterred1.stk	269d5af24fe822502e079c7acb09e87c3ea332a862c6b08e2f428a7eab806ca0
+2559001	高级徽章盒 (红色)	[booster]	开放		2	3	stackable/emblem/booster/emblem_boosterred2.stk	0de37cfc370c35e9fbd5454eb44a51cabe2682690a1115f55b12790ac17d663f
+2559002	稀有徽章盒 (红色)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterred3.stk	6a19b6513f57cb7b067097149fa89ee20e9af9f63c9544efafaa487274b4acc6
+2559003	普通徽章盒 (黄色)	[booster]	开放		2	2	stackable/emblem/booster/emblem_boosteryellow1.stk	b11f27b86f7f5d68f016fdefee74d6f1690d9c71fa379ea201471fe8df0c437d
+2559004	高级徽章盒 (黄色)	[booster]	开放		2	3	stackable/emblem/booster/emblem_boosteryellow2.stk	5c66446abcce083b1d2e3e580c4e2b5b1727b89da9d59082a197e32f7bc0f37c
+2559005	稀有徽章盒 (黄色)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosteryellow3.stk	86690837bd43aad406fe828945c182b55758646a75344c83ba3c877b3c7860dc
+2559006	普通徽章盒 (绿色)	[booster]	开放		2	2	stackable/emblem/booster/emblem_boostergreen1.stk	621bbdc96083b8194ddae0f6d18d4c21d80377219c5f6f68bc6cbfb476c19726
+2559007	高级徽章盒 (绿色)	[booster]	开放		2	3	stackable/emblem/booster/emblem_boostergreen2.stk	929375da747e8e095b06db8e1843abdcca3c30eb11cc9471250c309ecb89c22d
+2559008	稀有徽章盒 (绿色)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boostergreen3.stk	925b69282a975a928f1e74d38e04d7fa111ed3dfe96dd7b961ac59dd41ee9597
+2559009	普通徽章盒 (蓝色)	[booster]	开放		2	2	stackable/emblem/booster/emblem_boosterblue1.stk	0217c1b5cacf987b40e906af07985ed5631de999ccff5658234cb7eaa1bd4d3b
+2559010	高级徽章盒 (蓝色)	[booster]	开放		2	3	stackable/emblem/booster/emblem_boosterblue2.stk	91f8c2529099645e1192334d01d8381efe047256c512b5e888497ea38d186c6c
+2559011	稀有徽章盒 (蓝色)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterblue3.stk	82d06b35cdcea881a0f30812c98a0a1e1e42b8ad19d1853933f3ff53f38d9dd3
+2559012	鬼剑士的徽章盒 (白金可镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplsmsocket.stk	499c4e86054afe280d511562a97055f23afb9a9805cfc56afa95e38f99c1caef
+2559013	鬼剑士的徽章盒 (白金无镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplsmsocketno.stk	c72a97932d7aa203aeb9cb7a49b9e23db2eaadfd4b8dbcab462901a39a33f126
+2559014	格斗家的徽章盒 (白金可镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplftsocket.stk	bfc6b72dce1763fa1be888b982f3ab7e6d70598aef644633fb762eef2df16dc6
+2559015	格斗家的徽章盒 (白金无镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplftsocketno.stk	309a0f551920be350ca8129915d4178ee2185acb56b1e3c9080561bf5517124c
+2559016	神枪手的徽章盒 (白金可镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplgnsocket.stk	b3cb527c1e7ed4ab7bbe13ae6d51f620a2b613260d6bce3ab9d63a5986e17b3d
+2559017	神枪手的徽章盒 (白金无镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplgnsocketno.stk	dec9c5e2679cf968bc1565afea1bf9390a590f5d77d1da7bac6bf03c44a4483f
+2559018	魔法师的徽章盒 (白金可镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplmgsocket.stk	6aed4f3a2220f1cf016a672fa6d6bcf3ab50e102e2f2bdebf4ac2de98ee23a49
+2559019	魔法师的徽章盒 (白金无镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplmgsocketno.stk	a81f32f9b2c5d8cace3cb8bafe48f68a2917ed5a9b9df744953117effad97200
+2559020	圣职者的徽章盒 (白金可镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplprsocket.stk	23bf93d44ec96cd14ec739512c9d5164e17b0ebad50f9c4bd612c9f35a9268fb
+2559021	圣职者的徽章盒 (白金无镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplprsocketno.stk	38788103763675586c7e21ad20e47e632543ec83c69e5e3b5d54e52e99a0a97f
+2559022	女枪手的徽章盒 (白金可镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplatgnsocket.stk	8e265f60b0e3dd75a1ae64b01ac467bffb46bd900632045e61fd713c96fcdce6
+2559023	女枪手的徽章盒 (白金无镶嵌)	[booster]	开放		3	3	stackable/emblem/booster/emblem_boosterplatgnsocketno.stk	4cae8c139cfc982a6ed233d6a9e56cde1372fea14a943e0101add476ca585e85
+2559024	徽章盒 (皮肤)	[booster]	开放		1	2	stackable/emblem/booster/emblem_boosterskin.stk	7251a7aa36d54f3465d8ea7319e9012565f912bd17e37e9670cdba804ace1519
+100000000	装备品级调整箱礼盒	[booster]	开放		1	1	stackable/cash/booster_kaleido.stk	0da8b641e329712f77ecff31052eba790d81f6fb0a0c1f4716bf6ccacc8224ed
+100000002	随机称号礼盒	[booster]	开放		1	1	stackable/cash/booster_titlebox.stk	cf8fa7e4ff6a8eccf752c2144aabd408a9f64ef7ced46f5910533f448bc12c27
+100000003	随机宠物礼盒	[booster]	禁用	宠物实例 63035	1	1	stackable/cash/booster_creature.stk	5d4148f40ab290aad980f14d3d78a014fbe30f3248781aa4fc04fc4172efa578
+100000004	燃烧恶魔的邀请函随机礼盒	[booster]	开放		1	1	stackable/event/common/challenge1_randombox.stk	1133706143f4b0e22163c487af2076d4691c64d09c33b4599044057ffc22a6f4
+100000005	Miasma's Invitation Random Box	[booster]	开放		1	1	stackable/event/common/challenge2_randombox.stk	ca608de605ac3965d9d5c9e94ae7c4f0813a21a430259e8f5890bd84b228d366
+100000006	Nightshade's Invitation Random Box	[booster]	开放		1	1	stackable/event/common/challenge3_randombox.stk	cc2c8d38bbe4835acd460e666d30468dac0e4f24dca12857b0e91cee82ccb047
+100000007	Darksteel's Invitation Random Box	[booster]	开放		1	1	stackable/event/common/challenge4_randombox.stk	5e51e9690785d4801015b62ecf3b427a30d6ce3d6beda6c31ee365f31e8290ba
+100000008	Fallen Demon's Invitation Random Box	[booster]	开放		1	1	stackable/event/common/challenge5_randombox.stk	0791291d94ed32296e819f11838487d380b1f09e8bf044703f823b299f7a9e6e
+100000009	Apology reward item	[booster]	禁用	账号权益 33	1	1	stackable/event/common/challenge6_randombox.stk	828694b1a5384580efa2a02666e8e8532e38b95f007624cf905b52597f9b6036
+100000010	Apology reward item2	[booster]	禁用	账号权益 743	1	1	stackable/event/common/challenge7_randombox.stk	291dec96848cc0237aa767a88f3343f2f26604b3506b49a9351eebdc8299d6bd
+100000011	狂乱恶魔的挑战书随机礼盒	[booster]	开放		1	1	stackable/event/common/challenge8_randombox.stk	c01943d246c87856779a38d9a348e7931385a2ec79c779a77561109e861bf12b
+100000012	强韧恶魔的挑战书随机礼盒	[booster]	开放		1	1	stackable/event/common/challenge9_randombox.stk	6ee6189825c22ef50f17c13315db6afae1f3ccc342ee02e66e97fa060ce723a9
+100000013	威严恶魔的挑战书随机礼盒	[booster]	开放		1	1	stackable/event/common/challenge10_randombox.stk	44fb4e767955d94623c3d66200ca9206054cd85d6070eb4aaa5bc415c332a728
+100000014	矛盾的结晶体随机礼盒	[booster]	开放		1	1	stackable/event/common/contradictory_crystal_randombox.stk	99cfbeb1120bd17281fcf45fd3c23014491e047068e23de8b3fea9f519151824
+100000015	Contract of Monarch box	[booster]	禁用	账号权益 34	1	1	stackable/event/common/apology_box.stk	48f176e25be7b4e72b7696ff8b1f52f2b48339440047876082a9e3ac946e76a6
+100000016	Contract of Expert box	[booster]	禁用	账号权益 46	1	1	stackable/event/common/conqueror_box.stk	1a6810fea769e8d2f12b6cc75f9e4a072de29cdb0539600a208236fb9cc147a9
+100000017	Arad Restaurant Avatar Set [F gunner]	[booster]	禁用	装扮发放 105551462	1	6	stackable/event/common/avatar_atgunner.stk	cc50ae1e5fee3bf438118493caa0e6b6f3d4855c4c1a434a42dafb266f6f4cd2
+100000018	Arad Restaurant Avatar Set [Fighter]	[booster]	禁用	装扮发放 102561696	1	6	stackable/event/common/avatar_fighter.stk	4682cdcc6e9d0ffe35eb5ea5e44349a186aad27110a72a18dd7fcda0e72b994e
+100000019	Arad Restaurant Avatar Set [Gunner]	[booster]	禁用	装扮发放 104551532	1	6	stackable/event/common/avatar_gunner.stk	5b7ae34b6a56a46ba6f598d25590aa1fade7e8ba531f8c53d4208b9cc1c20b5c
+100000020	Arad Restaurant Avatar Set [Mage]	[booster]	禁用	装扮发放 106551549	1	6	stackable/event/common/avatar_mage.stk	28c975fb7214b70ecb1fa278c89cf737cfbb75140534aa1d59106ac0e9549b9f
+100000021	Arad Restaurant Avatar Set [Prist]	[booster]	禁用	装扮发放 108551621	1	6	stackable/event/common/avatar_prist.stk	5282777ea900a7d5db86bee36e68e5a8981d8d2f28cf5dc67474b5bd9a7866b7
+100000022	Arad Restaurant Avatar Set [Swordman]	[booster]	禁用	装扮发放 101551596	1	6	stackable/event/common/avatar_sword.stk	49fa2db89ee3d1ff86966d95b19056b4a34880716531b35dccc077b79bbb0c17
+100000023	The awakened avatar set [Metalheart]	[booster]	禁用	装扮发放 200000102	1	8	stackable/event/common/avatar_mecha.stk	3264b8dcc273bec5e0e30be576709f59062afd7da6823526eca2f9a61faedac5
+100000024	The awakened avatar set [Bloodia]	[booster]	禁用	装扮发放 200000101	1	8	stackable/event/common/avatar_ranger.stk	aad1f4bd3f13672b217e90cb4a4aae47c59adbc63911be73f6c212300db179b2
+100000025	The awakened avatar set [Heavy barrel]	[booster]	禁用	装扮发放 200000103	1	8	stackable/event/common/avatar_runcher.stk	513469cb05974e68f9af9b4bfc127b27f0115209edc7a8edb723cd8178a8cb34
+100000026	The awakened avatar set [Valkyrie]	[booster]	禁用	装扮发放 200000100	1	8	stackable/event/common/avatar_spit.stk	dbaaf6203feb7c9c65970598376dc923779216d799a7f973561cfdf2e7149ca3
+100000027	The awakened avatar set [Champion]	[booster]	禁用	装扮发放 200000003	1	8	stackable/event/common/avatar_cham.stk	4554077bced253bcf693b38fea37514edab47f952b2093e7f7f44e9717b581ca
+100000028	The awakened avatar set [Tornado]	[booster]	禁用	装扮发放 200000004	1	8	stackable/event/common/avatar_grap.stk	7e82851b449ea8b77a37b5859e74fbbcbffe798fb65fa73652c0864d357cb33b
+100000029	The awakened avatar set [Blazing Flower]	[booster]	禁用	装扮发放 200000002	1	8	stackable/event/common/avatar_nen.stk	73867e38db3ebdd54130ec072ba9aec95cc9a04f176d32c7a0de82ca6dfac1b9
+100000030	The awakened avatar set [Hellcat]	[booster]	禁用	装扮发放 200000001	1	8	stackable/event/common/avatar_poisn.stk	90649c571689423c2ab078258ee28f329358f90195e677916f6285389c66189a
+100000031	The awakened avatar set [Machinist]	[booster]	禁用	装扮发放 200000201	1	8	stackable/event/common/avatar_mmecha.stk	fb566ad67ba7372a0e155de36fa1711d802e23483f081d3f5987d4f0b2caeb37
+100000032	The awakened avatar set [Desperado]	[booster]	禁用	装扮发放 200000200	1	8	stackable/event/common/avatar_mranger.stk	785b256f8f90b012a9e283ad5cb3bc13bc144828067a9be363a1cf9ba02c529e
+100000033	The awakened avatar set [Blaster]	[booster]	禁用	装扮发放 200000202	1	8	stackable/event/common/avatar_mruncher.stk	5ab7497a5e2669397ea4db9c94531ece2354163a59a4dd1f8a240d5e190a5ae2
+100000034	The awakened avatar set [General]	[booster]	禁用	装扮发放 200000203	1	8	stackable/event/common/avatar_mspit.stk	e0b114e8f6fb67aa4bda09cf39c05474bad82698deb50dfc1cb21c40dd207ad9
+100000035	The awakened avatar set [Archmage]	[booster]	禁用	装扮发放 200000302	1	8	stackable/event/common/avatar_arc.stk	13cb203d8e795a72453f78a1d0f187a1c4e6459fa74a22d971590bab1c5befad
+100000036	The awakened avatar set [Bellatrix]	[booster]	禁用	装扮发放 200000301	1	8	stackable/event/common/avatar_battle.stk	a7825fdbbe5df70d03eaed4a9882ffe93d12246023fb49a1abaeb890c725ee86
+100000037	The awakened avatar set [Moon empress]	[booster]	禁用	装扮发放 200000300	1	8	stackable/event/common/avatar_moon.stk	d9de66a8e40613008e9b1718289bf046440bceee2b3ddd8ae7b0f34b1a710cd8
+100000038	The awakened avatar set [Trickster]	[booster]	禁用	装扮发放 200000303	1	8	stackable/event/common/avatar_witch.stk	fe9408d03bd38d4d8f649429370b0d147023be5fbd47e1ba890b7a499655116c
+100000039	The awakened avatar set [Hyperion]	[booster]	禁用	装扮发放 200000401	1	8	stackable/event/common/avatar_avan.stk	ff0d943df20fbd1f4f50e69d5ec4f1821721afcc1fa22b8fdf38bf3976cc1484
+100000040	The awakened avatar set [Godhand]	[booster]	禁用	装扮发放 200000400	1	8	stackable/event/common/avatar_infa.stk	4296d149e388d420df2127534de1018580b0ef04cdef434978ecd7c37f9eb02f
+100000041	The awakened avatar set [Holyorder]	[booster]	禁用	装扮发放 200000402	1	8	stackable/event/common/avatar_kuru.stk	8a2d2f92ca3ebdf4386540935217dda1ebab0afae442a6e9063dd542917c22bb
+100000042	The awakened avatar set [Silent Eye]	[booster]	禁用	装扮发放 200000501	1	8	stackable/event/common/avatar_asura.stk	e4f54587fa650aee86c08914484912e7be1054d89bb2d017d4c8aa2210591d15
+100000043	The awakened avatar set [Hell Bringer]	[booster]	禁用	装扮发放 200000503	1	8	stackable/event/common/avatar_berserk.stk	72852a715dcaf82a33d0414d1813148a2417ae632c0061432dd506e85de2d17a
+100000044	The awakened avatar set [Soul Reaper]	[booster]	禁用	装扮发放 200000502	1	8	stackable/event/common/avatar_soul.stk	8e4e3f028c93b5e731a3824ccf304737add87d6a57aaadea68464ff6d8fbe956
+100000045	The awakened avatar set [Grand Master]	[booster]	禁用	装扮发放 200000500	1	8	stackable/event/common/avatar_weapon.stk	c9bf22c5c2694b52144f20078dce038ab3f653371b044677244706c6a599454c
+8050	装备强化保护券	[booster]	禁用	缺少完整的 [booster info]	0	0	stackable/event/common/event_8050.stk	454b87cb3d9046489eaae3ba90ab2e9133cfe6ea936c557368721ff65dc660a3
+10014791	装备增幅保护券	[booster]	禁用	缺少完整的 [booster info]	0	0	stackable/10014001/10014791.stk	8ccf34826b4a931e5510f78da397e7646ed6e122de70579476a3a9e71513830e

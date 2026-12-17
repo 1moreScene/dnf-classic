@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 mod consume;
 mod stackable;
 pub use stackable::{USE_STACKABLE, UseStackable};
-pub use consume::{DELETE_ITEM, Material};
+pub use consume::{DELETE_ITEM, DROP_ITEM, Discard, Material};
 
-/// 项目扩展，紧接注册和切换频道的保留编号。请求正文只有物品编号。
+/// 项目扩展，紧接注册和切换频道的保留编号。装扮在编号后携带从 1 起算的选项，零留给没有选项的物品。
 pub const CLAIM_ITEM: u16 = u16::MAX - 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,10 +19,44 @@ pub enum ClaimResult {
     Full = 2,
 }
 
+/// 自助领取只发送物品和属性选择，不携带角色或库存位置。
+#[derive(Clone, Copy, Debug)]
+pub struct ClaimItem {
+    pub id: u32,
+    pub selection: Option<u16>,
+}
+
+impl ClaimItem {
+    /// 预留零值，旧客户端的 AES 尾部填充不能被误认为选择了第一项。
+    pub fn read(mut reader: Reader<'_>) -> Result<Self> {
+        let id = reader.u32()?;
+        let selection = if reader.finish().is_ok() {
+            None
+        } else {
+            reader.u16()?.checked_sub(1)
+        };
+        reader.padding()?;
+        Ok(Self { id, selection })
+    }
+
+    /// 普通物品保留原请求长度，有属性的装扮附加选项。
+    fn body(self) -> Result<Vec<u8>> {
+        let mut body = self.id.to_le_bytes().to_vec();
+        if let Some(index) = self.selection {
+            let value = index
+                .checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("invalid avatar option"))?;
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        Ok(body)
+    }
+}
+
 impl crate::Client {
     /// 成功时等待本次领取的 NOTI14，库存仍由公共通知入口更新。
-    pub fn claim_item(&mut self, id: u32) -> Result<ClaimResult> {
-        self.send(CLAIM_ITEM, &id.to_le_bytes())?;
+    pub fn claim_item(&mut self, request: ClaimItem) -> Result<ClaimResult> {
+        let id = request.id;
+        self.send(CLAIM_ITEM, &request.body()?)?;
         match self.wait(1, CLAIM_ITEM)?.body.as_slice() {
             [0] => Ok(ClaimResult::Rejected),
             [2] => Ok(ClaimResult::Full),
@@ -41,6 +75,12 @@ impl crate::Client {
             _ => anyhow::bail!("invalid claim response"),
         }
     }
+}
+
+pub const PREMIUM: u16 = 66;
+/// PREMIUM 类型 7 只携带总容量，扩容不重置已有物品列表。
+pub fn cargo_upgrade(capacity: u16) -> Vec<u8> {
+    [7u16.to_le_bytes(), capacity.to_le_bytes()].concat()
 }
 
 pub const ITEM_LIST: u16 = 13;
@@ -240,7 +280,7 @@ impl crate::player::PlayerData {
         for e in details
             .equipment
             .iter()
-            .filter(|e| (9..19).contains(&e.slot))
+            .filter(|e| equipment_wear_slot(e.slot))
         {
             sum = sum.wrapping_add(equipment(e.slot.into(), e.id, e.attribute, e.durability));
         }
@@ -365,15 +405,16 @@ impl Progress {
 /// 45CA0E 至 4180CE 的频道命令。仅包含一个已穿戴槽，不能指定角色或扣减数量。
 pub const DECREASE_DURABILITY: u16 = 0x33;
 
-/// 52AA0E 固定武器槽，52AB83 按房间种子选择四个防具槽之一。
-pub fn status_wear_slot(slot: u8) -> bool {
-    matches!(slot, 9 | 11..=14)
+/// 4EF228..4EF24A 普通受击遍历非武器装备。52AB83 的四个防具槽只约束破甲异常。
+/// 和角色实际装载的普通穿戴栏一致，耐久上限与是否耗尽另按实例判断。
+pub fn equipment_wear_slot(slot: u8) -> bool {
+    (9..=18).contains(&slot)
 }
 
 impl crate::player::CharacterDetails {
     /// 45AC50 每份成功应答扣一点，返回是否刚好损坏。
     pub fn decrease_durability(&mut self, slot: u8) -> Option<bool> {
-        if !status_wear_slot(slot) {
+        if !equipment_wear_slot(slot) {
             return None;
         }
         let item = self.equipment.iter_mut().find(|item| item.slot == slot)?;
@@ -406,7 +447,10 @@ impl crate::player::PlayerData {
 impl crate::Client {
     /// 收齐成功标记和槽号后才更新连接持有的角色资料。
     pub fn decrease_durability(&mut self, slot: u8) -> Result<bool> {
-        ensure!(status_wear_slot(slot), "unexpected wear slot");
+        // 本地不适用的部位按未扣减处理，不进入传输错误的断线分支。
+        if !equipment_wear_slot(slot) {
+            return Ok(false);
+        }
         self.send(DECREASE_DURABILITY, &[slot])?;
         let response = self.wait(1, DECREASE_DURABILITY)?;
         match response.body.as_slice() {

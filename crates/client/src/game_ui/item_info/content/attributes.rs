@@ -1,6 +1,9 @@
 //! 9C3E70 的基础属性、选择属性、镶嵌和套装共用同一输出顺序。
 use super::*;
 
+/// 9C49C2..9C6E79、9D46CF..9D5979 的负向属性颜色，按原窗口的 ABGR 顺序保存。
+pub(super) const NEGATIVE: u32 = 0xffac8faf;
+
 const STATS: &[(&str, i32, f32)] = &[
     ("[equipment physical attack]", 0x42a, 1.),
     ("[equipment magical attack]", 0x42c, 1.),
@@ -96,7 +99,29 @@ pub(super) fn stat(a: &Assets, page: &mut InfoPage, tag: &str, v: f32, color: u3
     } else {
         return Ok(());
     };
-    page.line(&line, color);
+    // 9C6E25 与 9D592F 对 [stuck] 正值取负后使用负向色。基础攻防、四维、
+    // 抗魔和负重走各自的颜色分支，不根据格式化结果中的减号决定颜色。
+    let negative = match tag {
+        "[stuck]" => v > 0.,
+        "[hp max]"
+        | "[mp max]"
+        | "[hp regen speed]"
+        | "[mp regen speed]"
+        | "[attack speed]"
+        | "[move speed]"
+        | "[cast speed]"
+        | "[fire attack]"
+        | "[water attack]"
+        | "[light attack]"
+        | "[dark attack]"
+        | "[hit recovery]"
+        | "[rigidity]"
+        | "[jump power]"
+        | "[physical critical hit]"
+        | "[magical critical hit]" => v < 0.,
+        _ => tag.ends_with(" resistance]") && v < 0.,
+    };
+    page.line(&line, if negative { NEGATIVE } else { color });
     Ok(())
 }
 

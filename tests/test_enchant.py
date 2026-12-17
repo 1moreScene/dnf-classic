@@ -5,11 +5,11 @@ import struct
 import subprocess
 import sys
 import unittest
-from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EAX
+from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EAX, UC_X86_REG_EBP
 import test_equipment as equipment
 import test_system_messages as system
 from test_pvf import ROOT
-from test_skill_quickslot import ENTER
+from test_skill_quickslot import ENTER, pointer
 from test_skill_info import checkpoint
 from test_item_hover import click
 from reference_dungeon_exe import DungeonMachine
@@ -17,6 +17,17 @@ from reference_dungeon_exe import DungeonMachine
 
 class EnchantSources(unittest.TestCase):
     """原指令与 Rust 运行时分别核对版本、来源和数值。"""
+
+    def test_enchant_color(self):
+        """从已查到的卡片能力开始，执行原装备详情传参和公共属性颜色选择。"""
+        m = DungeonMachine()
+        m.cpu.reg_write(UC_X86_REG_EAX, m.vector)
+        m.run(0x9CA22E, 0x9C3EE6)
+        frame = m.cpu.reg_read(UC_X86_REG_EBP)
+        self.assertEqual(m.read_i(frame + 0xC), m.vector)
+        self.assertEqual(m.read_i(frame + 0x1C), 0x17)
+        for offset in (0x10, -0x24):
+            self.assertEqual(bytes(m.cpu.mem_read(frame + offset, 4)), bytes.fromhex('68 ed a1 ff'))
 
     def test_archive(self):
         """独立重放脚本扫描、范围指纹及 179 跳表。"""
@@ -179,6 +190,23 @@ class EnchantSession(unittest.TestCase):
         self.assertNotIn('enchant:accept', report['checkpoints']['short']['control_names'])
         self.assertEqual(self.bag()[0], (9, 27000, 123, 3600))
         self.assertEqual(len(self.bag()), 6)
+
+    def test_enchant_tooltip(self):
+        """同名武器分别检查背包、穿戴、无附魔及独立卡片，避免改到共用颜色。"""
+        self.seed([(0, 9, 27000, 123, 25, b'', 0), (0, 10, 27000, 123, 25, b'', 0),
+                   (3, 9, 27000, 123, 25, b'', 0), (0, 137, 3639, 1, 0, b'', 0)]).close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE character_items SET enchant=CASE space WHEN 0 THEN 3639 ELSE 3600 END WHERE slot=9')
+        report, _ = self.ui(ENTER + [dict(type='key', key='I'),
+            pointer(334, 206), checkpoint('bag'), pointer(364, 206), checkpoint('plain'),
+            pointer(509, 118), checkpoint('worn'), click('inventory:page:3'),
+            pointer(334, 206), checkpoint('card')], 'enchant-color')
+        entries = {k: v['ui']['item_info']['entries'] for k, v in report['checkpoints'].items()}
+        tinted = {k: [r['text'] for r in rows if r['color'] == 0xffa1ed68] for k, rows in entries.items()}
+        self.assertEqual(tinted['bag'], ['力量 +5'])
+        self.assertEqual(tinted['plain'], [])
+        self.assertEqual(tinted['card'], [])
+        self.assertEqual(tinted['worn'], ['光属性攻击'])
 
 
 class EnchantConsole(unittest.TestCase):

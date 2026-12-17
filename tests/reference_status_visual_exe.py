@@ -2,7 +2,7 @@
 import struct
 
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 from reference_skill_exe import OriginalSkills
 
 
@@ -53,6 +53,27 @@ class OriginalStatusVisual(OriginalSkills):
         """提供原世界坐标，51BE10 和 51BE50 自行处理投影和离地高度。"""
         for slot, value in zip([0x98, 0x9c, 0xa0], [x, y, z]):
             self.constant(slot, value)
+
+    def particle_position(self, start, point, current, gravity, age):
+        """执行原相对位置登记、父坐标更新、运动块回写和重力位移。省略自主移动与碰撞。"""
+        movement = self.allocate(0x140)
+        motion = self.allocate(0xb4)
+        self.write_i(movement + 8, self.table)
+        self.write_i(movement + 0x78, motion)
+        self.write_i(movement + 0x7c, 1)
+        self.write_i(motion, 0xd22d94)
+        self.write_i(motion + 0x4c, gravity)
+        self.write_i(0x20c7020, age)
+        self.cpu.mem_write(self.vector, struct.pack('<3f', *point))
+        self.position(*start)
+        self.call(0x521b70, [self.actor], receiver=movement)
+        self.position(*current)
+        self.cpu.reg_write(UC_X86_REG_ECX, movement)
+        self.cpu.reg_write(UC_X86_REG_ESP, 0x200f000)
+        for begin, end in [(0x522d60, 0x522dfa), (0x5231bc, 0x523228)]:
+            self.cpu.emu_start(begin, end, count=2000)
+            assert self.cpu.reg_read(UC_X86_REG_EIP) == end
+        return struct.unpack('<3i', self.cpu.mem_read(motion + 0xa0, 12))
 
     def install_frame(self, animation, frame):
         """填入原单帧向量，供 AD8030、AD7B20 遍历。"""

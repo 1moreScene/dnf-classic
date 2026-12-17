@@ -6,12 +6,17 @@ use dnf_game::dungeon::EntryPhase;
 use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
+mod discard;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod loot_tests;
 #[derive(Default)]
 pub(crate) struct Combat {
     next_uid: Option<u16>,
     next_drop: u16,
+    /// PartyDungeonRun.LastLootSlot 在房间之间保持，只在物品分配提交后推进。
+    last_loot_slot: usize,
     alive: BTreeMap<u16, MapMonster>,
     /// DungeonWorldState 按房间保留当前仍未击杀的条件怪物，不能在相邻房间接收其死亡。
     dormant: BTreeMap<[u8; 2], BTreeMap<u16, MapMonster>>,
@@ -19,10 +24,11 @@ pub(crate) struct Combat {
     boss_clear: Option<Instant>,
     /// 只按本次房间的地图 UID 记录委派。未委派的对象属于当前房主。
     masters: BTreeMap<u16, u16>,
-    /// 50B9CF 的击杀角色可为装备召唤的 APC。仅保留本房间来源，绝不作为 06、42 或 127 的提交资格。
+    /// 50B9CF 的击杀角色可为装备召唤的 APC。随召唤者过门，绝不作为 06、42 或 127 的提交资格。
     summoned_apcs: BTreeMap<u16, u16>,
     /// 18h 使用成功后本房间允许一次对应的 2Eh，不能凭任意创建包取得击杀归属。
     item_apcs: BTreeMap<u16, Vec<dnf_pvf::equipment::ItemSummon>>,
+    transferred: BTreeMap<u16, discard::Instance>,
     ground: BTreeMap<u16, ([u8; 2], GroundItem)>,
     kills: [u32; 4],
     hunted: BTreeMap<u16, u32>,
@@ -63,6 +69,8 @@ impl Combat {
     /// 505D99 只撤销已离开角色的控制权，保留其他席位的委派，包括已死但待 127 的领主。
     pub(crate) fn release_master(&mut self, actor: u16) {
         self.masters.retain(|_, owner| *owner != actor);
+        self.item_apcs.remove(&actor);
+        self.summoned_apcs.retain(|_, owner| *owner != actor);
     }
 
     /// 地图行由 495634 的初始房主控制，已确认的 06 委派优先。
@@ -173,7 +181,7 @@ impl Combat {
         Self::promote(entry, &maps.maps[&map].map.dungeon, &mut monsters);
         self.next_uid = Some(uid);
         self.masters.clear();
-        self.summoned_apcs.clear(); self.item_apcs.clear();
+        self.item_apcs.clear();
         self.boss_clear = None;
         self.alive = monsters
             .iter()
@@ -244,7 +252,7 @@ impl Combat {
             self.dormant.insert(from, left);
         }
         self.masters.clear();
-        self.summoned_apcs.clear(); self.item_apcs.clear();
+        self.item_apcs.clear();
     }
 
     /// 在已锁定迷宫上验证相邻门、角色位置及领主入场条件。折返只发公共头。
@@ -254,7 +262,7 @@ impl Combat {
         pvf: &dnf_pvf::Archive,
         maps: &MapCatalog,
         cmd: MoveMap,
-        party: usize,
+        seats: [Option<u16>; 4],
         frames: &mut Vec<Frame>,
     ) -> Result<Option<Vec<u8>>> {
         if self.has_required_monsters() {
@@ -301,8 +309,18 @@ impl Combat {
                 .find(|r| r.position == pos)
                 .and_then(|r| r.maps.choose(&mut rng))
                 .context("missing MAP candidate")?;
-            MapInfo::Create(self.prepare_room(pvf,entry,maps,map_index,party,pos)?)
+            MapInfo::Create(self.prepare_room(pvf,entry,maps,map_index,seats.iter().flatten().count(),pos)?)
         };
+        // 550997 随行的只有已通过 2E 校验的实例。未用的物品声明不能带过门。
+        let rows = match &info {
+            MapInfo::Create(data) | MapInfo::Recreate(data) => data.monsters.as_slice(),
+            MapInfo::Reuse => &[],
+        };
+        self.summoned_apcs.retain(|_, owner| !self.dead.contains(owner));
+        let ids = dnf_game::dungeon::battle::Battle::apc_room_ids(
+            seats, rows.iter().filter(|m| m.is_apc()).map(|m| m.monster_unique_id), &self.summoned_apcs,
+        )?;
+        self.summoned_apcs = ids.into_iter().map(|(old, new)| (new, self.summoned_apcs[&old])).collect();
         let frame = Notification::StartMap(StartMap {
             position: pos,
             map_random_seed: rng.random(),
@@ -338,7 +356,8 @@ impl Combat {
             frames.push(notification(DUNGEON_CLEAR, vec![]));
         }
     }
-    /// pickupPartyItem 按原席位平分金币，余数归拾取者。普通堆叠物品只更新实际收取者。
+    #[cfg(test)]
+    /// 单人拾取和无选择的金币回放共用正式结算入口。
     fn pickup(
         &mut self,
         uid: u16,
@@ -348,20 +367,34 @@ impl Combat {
         seats: [Option<(u16, i64)>; 4],
         updates: &mut Vec<(u16, Frame)>,
     ) -> Result<Result<Frame, u8>> {
+        self.distribute(uid, position, actor, store, seats, updates, None, false)
+    }
+
+    /// pickupPartyItem 保留四个席位的原顺序。金币含死亡成员，物品只分给存活且可完整入包者。
+    fn distribute(
+        &mut self,
+        uid: u16,
+        position: [u8; 2],
+        actor: u16,
+        store: &rusqlite::Connection,
+        seats: [Option<(u16, i64)>; 4],
+        updates: &mut Vec<(u16, Frame)>,
+        party: Option<(&dnf_pvf::equipment::Catalog, [u8; 4])>,
+        requested: bool,
+    ) -> Result<Result<Frame, u8>> {
         let Some((_, item)) = self.ground.get(&uid).filter(|(p, _)| *p == position) else {
             return Ok(Err(0x15));
         };
         let rules = self.rules.as_ref().context("missing reward rules")?;
-        let &(_, picker) = seats
-            .iter()
-            .flatten()
-            .find(|(a, _)| *a == actor)
-            .context("missing picker")?;
-        let tx = store.unchecked_transaction()?;
+        if self.dead.contains(&actor) || !seats.iter().flatten().any(|s| s.0 == actor) {
+            return Ok(Err(0x15));
+        }
+        let mut tx = store.unchecked_transaction()?;
+        let mut ordinal = self.last_loot_slot;
         let mut staged = Vec::new();
         let mut b = uid.to_le_bytes().to_vec();
         b.extend(actor.to_le_bytes());
-        if item.index == 0 {
+        if item.is_gold() {
             let count = seats.iter().flatten().count() as u32;
             for seat in seats {
                 let Some((recipient, id)) = seat else {
@@ -381,22 +414,94 @@ impl Combat {
                 b.push(0);
             }
         } else {
-            let Some((slot, update)) = grant_item(&tx, picker, rules, item.index, item.additional)?
+            let instance = self.transferred.get(&uid);
+            let rule = instance.map(|i| &i.routing).or_else(|| rules.routing.get(&item.index))
+                .context("missing loot rules")?;
+            let grant = |db: &rusqlite::Connection, id| match instance {
+                Some(row) => row.grant(db, id),
+                None => grant_item(db, id, rules, item.index, item.additional),
+            };
+            let roll = party.is_some() && rule.roll(requested);
+            let mut eligible = [false; 4];
+            let mut preferred = [false; 4];
+            for (i, seat) in seats.iter().enumerate() {
+                let Some((member, id)) = *seat else { continue };
+                if self.dead.contains(&member) || (!roll && member != actor) {
+                    continue;
+                }
+                if roll {
+                    // StorePartyDropCore 用相同入包函数试写，回滚后只给胜者正式写入。
+                    let mut probe = tx.savepoint()?;
+                    eligible[i] =
+                        grant(&probe, id)?.is_some();
+                    probe.rollback()?;
+                    probe.commit()?;
+                    if let Some((catalog, jobs)) = party {
+                        preferred[i] = catalog
+                            .0
+                            .get(&item.index)
+                            .is_some_and(|e| e.slot == 9 && e.allows_job(jobs[i]));
+                    }
+                } else {
+                    eligible[i] = true;
+                }
+            }
+            let Some((winner, dice, next)) =
+                roll_winner(eligible, preferred, roll, ordinal, &mut rand::rng())
             else {
                 return Ok(Err(4));
             };
-            staged.push((actor, update));
-            b.extend([0; 4]);
-            b.extend(actor.to_le_bytes());
+            let (recipient, id) = seats[winner].context("empty loot seat")?;
+            let Some((slot, update)) = grant(&tx, id)?
+            else {
+                return Ok(Err(4));
+            };
+            ordinal = next;
+            staged.push((recipient, update));
+            b.extend(dice);
+            b.extend(recipient.to_le_bytes());
             b.extend(slot.to_le_bytes());
-            b.push(0);
+            b.push(rule.space);
         }
         b.extend([0; 4]);
         tx.commit()?;
+        self.last_loot_slot = ordinal;
         updates.extend(staged);
         self.ground.remove(&uid);
+        self.transferred.remove(&uid);
         Ok(Ok(notification(ITEM_PICKED, b)))
     }
+}
+
+/// PartyLootRules.RollPartyWinner 在合资格成员中轮转顺位，同点时后掷者减一。
+fn roll_winner(
+    eligible: [bool; 4],
+    preferred: [bool; 4],
+    roll: bool,
+    previous: usize,
+    rng: &mut impl Rng,
+) -> Option<(usize, [u8; 4], usize)> {
+    let count = eligible.iter().filter(|&&ok| ok).count();
+    if count == 0 {
+        return None;
+    }
+    let next = (previous + 1) % count;
+    let mut dice = [0; 4];
+    let mut winner = None;
+    let mut best = 0;
+    for (ordinal, i) in (0..4).filter(|&i| eligible[i]).enumerate() {
+        if !roll {
+            return Some((i, dice, next));
+        }
+        let min = 1 + 40 * u8::from(ordinal == next) + 30 * u8::from(preferred[i]);
+        let value = rng.random_range(min..=99);
+        dice[i] = value - u8::from(value == best);
+        if dice[i] > best {
+            best = dice[i];
+            winner = Some(i);
+        }
+    }
+    Some((winner?, dice, next))
 }
 
 /// 网络命令和已在频道确认的逾期死亡互斥，客户端正文无法指定内部来源。
@@ -490,6 +595,19 @@ impl Session {
         use dnf_protocol::peer::{APC_NETWORK, CREATE_APC, SummonActorPacket, SummonOptions};
         use dnf_pvf::equipment::EquipmentEffect;
         let actor = self.actor_id;
+        // 消费同一个 17h，只有原召唤者可撤销自己的角色域登记。
+        if (packet.kind, packet.opcode) == (2, dnf_protocol::peer::DESTROY_OBJECT) {
+            let Some(uid) = packet.destroyed_apc() else { return Ok(false) };
+            let state = if let Some(p) = store.parties.find(actor) {
+                store.parties.battle(p).map(|(_, state)| state)
+            } else {
+                self.dungeon.as_mut().map(|i| &mut i.combat)
+            };
+            let Some(state) = state else { return Ok(false) };
+            if state.summoned_apcs.get(&uid) != Some(&actor) { return Ok(false); }
+            state.summoned_apcs.remove(&uid);
+            return Ok(true);
+        }
         if (packet.kind, packet.opcode) != (2, CREATE_APC) {
             return Ok(false);
         }
@@ -742,11 +860,13 @@ impl Session {
         let mut rates = [0_f32;4];
         let mut levels = [None; 4];
         let mut recipients = [None; 4];
+        let mut jobs = [0;4];
         let mut avatar = false;
         for (seat, id) in seats.iter().enumerate() {
             let Some(id) = id else { continue };
             let (member, _) = store.parties.participant(*id)?;
             levels[seat] = Some(member.character.level);
+            jobs[seat]=member.character.job;
             if opcode == SET_PLAY_RESULT && is_host {
                 rates[seat] = crate::timed_items::bonus(&store.database,&store.equipment,member.id,crate::avatar::now()?)?;
             }
@@ -762,6 +882,7 @@ impl Session {
         let mut frames = vec![];
         let mut updates = vec![];
         let mut pickups = vec![];
+        let mut pickup_expiry = None;
         let mut grants = Vec::new();
         let mut death = None;
         let mut cards = BTreeMap::new();
@@ -792,7 +913,7 @@ impl Session {
                     return Ok(Some(vec![0, 0x13]));
                 }
                 let charge = !entry.visited(cmd.position) && entry.script().uses_fatigue();
-                reply = state.travel(entry, pvf, maps, cmd, members, &mut frames)?;
+                reply = state.travel(entry, pvf, maps, cmd, seats, &mut frames)?;
                 if reply.is_none() {
                     if charge {
                         crate::stamina::charge(&store.database, &recipients, false)?;
@@ -942,18 +1063,22 @@ impl Session {
                 }
             }
             GET_ITEM => {
-                let uid = GetItem::parse(body)?.uid;
+                let (request, requested) = GetItem::parse_choice(body)?;
                 if state.dead.contains(&actor) {
                     return Ok(Some(vec![0, 0x15]));
                 }
+                pickup_expiry = state.transferred.get(&request.uid)
+                    .map(|instance| instance.expires).filter(|&end| end > 0);
                 reply = Some(
-                    match state.pickup(
-                        uid,
+                    match state.distribute(
+                        request.uid,
                         pos,
                         actor,
                         &store.database,
                         recipients,
                         &mut pickups,
+                        party.map(|_| (&store.equipment, jobs)),
+                        requested,
                     )? {
                         Ok(picked) => {
                             frames.push(picked);
@@ -1108,6 +1233,13 @@ impl Session {
         let mut paid = store.commit_grants(grants)?;
         // 39 对全房公开，14 仅发各自余额；在其他席位能发起过门前更新全部加载校验。
         for (recipient, update) in pickups {
+            if let Some(end) = pickup_expiry {
+                if party.is_some() {
+                    store.parties.schedule_pickup_expiry(recipient, end);
+                } else if self.next_expiry == 0 || end < self.next_expiry {
+                    self.next_expiry = end;
+                }
+            }
             let (member, data) = store.parties.participant(recipient)?;
             let mut data = data.clone();
             data.receive(update.opcode, &update.body)?;

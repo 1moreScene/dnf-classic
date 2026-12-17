@@ -173,6 +173,24 @@ impl EquipmentEffects {
         Ok(())
     }
 
+    /// 636440、6364F0 和 47F8CE 共用普通恢复表现，数值仅由受体控制端提交。
+    pub fn recover(
+        &mut self,
+        player: &mut PlayerCharacter,
+        hp: bool,
+        amount: dnf_pvf::equipment::RecoveryAmount,
+        pvf: &Archive,
+        now: i32,
+    ) -> Result<()> {
+        if player.runtime.controlling {
+            self.restore_item(hp, amount, now, player)?;
+        }
+        if amount.value > 0 {
+            RecoveryVisual::start(pvf, player, hp, now)?;
+        }
+        Ok(())
+    }
+
     /// 47F8CE 依次安装 HP、MP 及异常解除。远端只回放动画，数值由 0C、0D 同步。
     pub fn use_recovery(
         &mut self,
@@ -183,12 +201,7 @@ impl EquipmentEffects {
     ) -> Result<()> {
         for (hp, amount) in [(true, item.hp), (false, item.mp)] {
             let Some(amount) = amount else { continue };
-            if player.runtime.controlling {
-                self.restore_item(hp, amount, now, player)?;
-            }
-            if amount.value > 0 {
-                RecoveryVisual::start(pvf, player, hp, now)?;
-            }
+            self.recover(player, hp, amount, pvf, now)?;
         }
         if let Some(rule) = item.cure {
             cure(player, rule, pvf, now)?;

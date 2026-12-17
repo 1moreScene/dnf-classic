@@ -59,7 +59,7 @@
 | [etc motion] | 7 | 7 | character/gunner/gunner.chr:544 | 词法识别；语义待验证 |
 | [fire resistance] | 6 | 1 | sample/charactersample.chr:16 | 词法识别；语义待验证 |
 | [freeze resistance] | 6 | 1 | sample/charactersample.chr:23 | 词法识别；语义待验证 |
-| [getitem motion] | 7 | 7 | character/gunner/gunner.chr:526 | 词法识别；语义待验证 |
+| [getitem motion] | 7 | 7 | character/gunner/gunner.chr:526 | 状态 13 的角色拾取主体 ANI，动作结束请求站立。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [ghost motion] | 6 | 6 | character/gunner/gunner.chr:540 | 词法识别；语义待验证 |
 | [growtype 1] | 7 | 7 | character/gunner/gunner.chr:68 | 词法识别；语义待验证 |
 | [growtype 2] | 7 | 7 | character/gunner/gunner.chr:92 | 词法识别；语义待验证 |
@@ -70,7 +70,7 @@
 | [hit recovery] | 90 | 7 | character/gunner/gunner.chr:35 | 词法识别；语义待验证 |
 | [hold resistance] | 1 | 1 | sample/charactersample.chr:37 | 词法识别；语义待验证 |
 | [initial value] | 7 | 7 | character/gunner/gunner.chr:12 | 词法识别；语义待验证 |
-| [inventory limit] | 90 | 7 | character/gunner/gunner.chr:25 | 词法识别；语义待验证 |
+| [inventory limit] | 90 | 7 | character/gunner/gunner.chr:25 | 角色负重上限（克）。基础值及成长与穿戴修正通过整数属性接口求值，供背包显示和开包前比较。 |
 | [job] | 7 | 7 | character/gunner/gunner.chr:1 | 词法识别；语义待验证 |
 | [jump motion] | 7 | 7 | character/gunner/gunner.chr:500 | 词法识别；语义待验证 |
 | [jump power] | 12 | 7 | character/gunner/gunner.chr:37 | 词法识别；语义待验证 |
@@ -113,5 +113,5 @@
 | [weapon hit info] | 7 | 7 | character/gunner/gunner.chr:640 | 按武器位置保存命中资料。三个数值中的第二、第三项分别修正物理、魔法类型技能的耐久消耗率。 |
 | [weapon skill info] | 7 | 7 | character/gunner/gunner.chr:678 | 词法识别；语义待验证 |
 | [weapon wav] | 39 | 7 | character/gunner/gunner.chr:628 | 词法识别；语义待验证 |
-| [weight] | 12 | 7 | character/gunner/gunner.chr:39 | 词法识别；语义待验证 |
+| [weight] | 12 | 7 | character/gunner/gunner.chr:39 | 角色受击、浮空等使用的自身重量。背包上限另取 [inventory limit]。 |
 | [width] | 7 | 7 | character/gunner/gunner.chr:9 | 词法识别；语义待验证 |

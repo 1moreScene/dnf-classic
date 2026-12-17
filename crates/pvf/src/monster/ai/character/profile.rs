@@ -93,6 +93,8 @@ pub struct Profile {
     /// 89FBFE 对百分数乘一百后截断，重复声明覆盖同一个字段。
     pub far_reaction_rate: i32,
     pub summon_rates: Vec<[f32; 2]>,
+    /// 8A016C 写入模板 +B44，1 允许不同队伍也显示量表。
+    pub overhead_gauge_type: Option<i32>,
     pub appearance_point: Option<i32>,
     pub pvp_win_point: Option<[i32; 2]>,
     pub rarity: Option<String>,
@@ -227,6 +229,7 @@ impl Profile {
                 | "[warlike]"
                 | "[vision]"
                 | "[back vision]"
+                | "[overhead gauge type]"
                 | "[appearance point]"
                 | "[attack damage rate]"
                 | "[default equipment]"
@@ -316,6 +319,7 @@ impl Profile {
                 .transpose()?
                 .map_or(0, |rate| (rate * 100.) as i32),
             summon_rates,
+            overhead_gauge_type: number("[overhead gauge type]")?,
             appearance_point: number("[appearance point]")?,
             pvp_win_point: doc
                 .last("[pvp win point]")

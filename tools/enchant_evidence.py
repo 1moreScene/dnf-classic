@@ -16,6 +16,8 @@ RANGES = {
     'rate': (0xa36900, 0xa3698c), 'rate_row': (0xa394b0, 0xa394f2),
     'confirm_self': (0x9bbd89, 0x9bbefc), 'request_self': (0x9baec0, 0x9baef1),
     'request179': (0xa356f0, 0xa357a0), 'reply179': (0x41e479, 0x41e651),
+    'tooltip_enchant': (0x9ca1e0, 0x9ca26c), 'tooltip_color': (0x9c3e70, 0x9c3ee6),
+    'tooltip_strength': (0x9c46e1, 0x9c471a), 'tooltip_element': (0x9c6690, 0x9c6726),
     'attack': (0x46b550, 0x46b7b8), 'attributes': (0x46b7d0, 0x46ba90),
     'skills': (0x4f1208, 0x4f159c), 'dispatch': (0x46c030, 0x46c267),
     'cooldown': (0x463cea, 0x463d16), 'send': (0x4645bb, 0x4646a4),

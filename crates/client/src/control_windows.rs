@@ -239,6 +239,16 @@ impl Scene {
             .and_then(|(id, rect, offset)| Some((capture(id)?, rect, offset)));
         self.pressed = pressed;
         self.open_combo = open_combo;
+        // 同代窗口在按下时会重建。下拉框必须连同首个可见项一起恢复，释放时才会命中同一行。
+        if let (Some(old), Some(new)) = (previous.open_combo, open_combo)
+            && self.list_config(new).is_some()
+            && self.states[new].items.iter().map(|item| item.value)
+                .eq(previous.states[old].items.iter().map(|item| item.value))
+        {
+            self.states[new].scroll = previous.states[old].scroll.min(
+                self.states[new].items.len().saturating_sub(self.visible_rows(new)),
+            );
+        }
         self.control_window_drag = previous.control_window_drag.and_then(|(group, offset)| {
             let (from, to) = owner?;
             (group == from).then_some((to, offset))

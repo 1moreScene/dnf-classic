@@ -357,6 +357,8 @@ impl Summons {
             if p != expected {
                 continue;
             }
+            // 战斗安装会从 Link 重建通知，须保留控制端送来的原始生成点。
+            s.link = Some(Link { start: p.position, ..l });
             s.position = p.position.map(i32::from);
             s.last = now;
             s.stand(now)?;

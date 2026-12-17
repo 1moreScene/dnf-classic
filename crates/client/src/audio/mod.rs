@@ -7,10 +7,10 @@ mod tests;
 pub(crate) use device::Output;
 pub use interaction::SceneAudio;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use database::{Database, Kind, Tag};
 use lewton::inside_ogg::OggStreamReader;
-use std::{io::Cursor, path::Path, sync::Arc};
+use std::{collections::HashSet, io::Cursor, path::Path, sync::Arc};
 
 /// BE82D1 的 FSOUND_Init 混音采样率，设备采样率由平台另行协商。
 pub const RATE: u32 = 44100;
@@ -243,6 +243,7 @@ impl Voice {
 /// 同一实例跨界面重建存在，保留音乐流位置、各对象的组和延迟队列。
 pub struct AudioProcessor {
     tags: Database,
+    undefined: HashSet<String>,
     stage: Vec<String>,
     music: Option<Music>,
     voices: Vec<Voice>,
@@ -256,8 +257,10 @@ pub struct AudioProcessor {
 impl AudioProcessor {
     /// 只读取 dnf-client 已核对的资源，不回查本机来源。
     pub fn open(root: &Path) -> Result<Self> {
+        let (tags, undefined) = database::load(root)?;
         Ok(Self {
-            tags: database::load(root)?,
+            tags,
+            undefined,
             stage: vec![],
             music: None,
             voices: Vec::with_capacity(CHANNELS),
@@ -332,11 +335,13 @@ impl AudioProcessor {
         if name.is_empty() {
             return Ok(());
         }
-        let tag = self
-            .tags
-            .get(name)
-            .with_context(|| format!("unmounted audio tag {name}"))?
-            .clone();
+        let Some(tag) = self.tags.get(name).cloned() else {
+            // BEA139..BEA140 查表失败直接返回。只对脚本已引用且原 XML 未定义的名称生效。
+            if self.undefined.contains(name) {
+                return Ok(());
+            }
+            anyhow::bail!("unmounted audio tag {name}");
+        };
         if self.volume.effects == 0 && !matches!(tag.kind, Kind::Music(_)) {
             return Ok(());
         }

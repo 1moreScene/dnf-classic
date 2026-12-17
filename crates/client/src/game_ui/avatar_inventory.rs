@@ -51,6 +51,7 @@ impl GameUi {
         font: &mut Font,
         w: &IRDWindow,
         character: &dnf_protocol::Character,
+        status: Option<&super::PlayerStatus<'_>>,
     ) -> Result<()> {
         let [x, y] = w.position;
         let pet = w.kind == WindowKind::Resident(2);
@@ -130,18 +131,15 @@ impl GameUi {
                 [x + 5, y + 148],
             )?;
             // 96A285..96A2B2 取 +1A0 的 Rest，推进 ANI 后以脚点绘制全部装备层。
-            let rest =
-                crate::appearance::AppearanceMotion::load(assets, character, "[rest motion]")?;
-            rest.add_named(
+            crate::appearance::AppearanceMotion::add_rest_preview(
                 scene,
                 assets,
-                &format!("inventory:preview:{}", character.slot),
+                character,
+                "inventory:preview",
                 [x + 65, y + 177],
-                true,
-                false,
             )?;
         } else {
-            super::item_inventory::currencies(scene, assets, font, [x, y + 41], &self.data)?;
+            super::item_inventory::currencies(scene, assets, font, [x, y + 41], &self.data, status)?;
         }
         // 972856..972939 宠物装备取独立词条，其余两页复用原物品页名称。
         let (page, labels, tab_y, grid_y, scroll_y) = if pet {

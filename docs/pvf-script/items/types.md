@@ -42,8 +42,8 @@
 | STK [upgradable legacy] | 12 | 136 | 136 | 136 | 独立随机物品类型，升级规则/结果结算待证 |
 | STK [cera package] | 13 | 589 | 588 | 588 | 商城礼包，发放/期限/价格结算待证 |
 | STK [cera booster] | 14 | 84 | 84 | 84 | 商城 booster，不能与普通 booster 无条件合并 |
-| STK [booster] | 15 | 135 | 135 | 135 | 独立 booster 类型，嵌套奖励选择/结算待证 |
-| STK [booster random] | 16 | 2 | 2 | 2 | 独立 booster random 类型，与 booster 的差异待证 |
+| STK [booster] | 15 | 135 | 135 | 135 | [背包开包](../../resources/booster.md)，按 [booster info] 中每组独立抽取 |
+| STK [booster random] | 16 | 2 | 2 | 2 | 与类型 15 共用客户端开包入口。两份现有脚本均整包禁用，见[清单](boosters.tsv) |
 | STK [unlimited waste] | 17 | 13 | 12 | 12 | 独立类型，不能仅按名称断言不消耗数量 |
 | STK [quest receive] | 18 | 1 | 1 | 1 | 任务相关可使用物品，任务接取链待证 |
 | STK [avatar jewel] | 19 | 511 | 507 | 507 | 装扮徽章，以 A/B/C/D/S 孔位掩码匹配 |

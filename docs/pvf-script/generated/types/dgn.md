@@ -85,7 +85,7 @@
 | [map specification] | 698 | 62 | dungeon/act6/astraythief.dgn:45 | 词法识别；语义待验证 |
 | [max monster] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:115 | 词法识别；语义待验证 |
 | [maze info] | 117 | 75 | dungeon/act1/lorien.dgn:34 | 词法识别；语义待验证 |
-| [minimap image] | 75 | 75 | dungeon/act1/lorien.dgn:6 | 词法识别；语义待验证 |
+| [minimap image] | 75 | 75 | dungeon/act1/lorien.dgn:6 | 一个 IMG 路径，指定[地下城小地图](../../../resources/dungeon-minimap.md)与 CNRDDungeonMap 共用的房间图集。8AB78C 读取，496166 保存图集。 |
 | [minimum required level] | 78 | 78 | dungeon/act1/lorien.dgn:14 | 8AB7F3 读取最低入场等级。495F6B 写入 +A4，629930 用它插值碉堡耐久。 |
 | [monster difficulty bonus] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:53 | 词法识别；语义待验证 |
 | [monster spawn base interval] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:111 | 词法识别；语义待验证 |

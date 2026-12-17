@@ -1,0 +1,159 @@
+//! 550997..550A1B 按直接来源移交随行 APC，地图静态行只属于当前房间。
+use super::*;
+use crate::character::{
+    action_entry::ActionEntryRequest, equipment_effects::summon::Summons, state::CharacterState,
+};
+use dnf_protocol::peer::APC_NETWORK;
+
+impl Battle {
+    /// 5509B6 同时避开目标地图和已移交的角色。客户端和频道按席位、原编号确定相同顺序。
+    pub fn apc_room_ids(
+        members: [Option<u16>; 4],
+        map_ids: impl Iterator<Item = u16>,
+        owners: &BTreeMap<u16, u16>,
+    ) -> Result<BTreeMap<u16, u16>> {
+        let mut occupied: BTreeSet<_> = map_ids.chain(members.into_iter().flatten()).collect();
+        let mut ids = BTreeMap::new();
+        for member in members.into_iter().flatten() {
+            for (&old, &owner) in owners {
+                if owner != member {
+                    continue;
+                }
+                let uid = (0..u32::from(u16::MAX))
+                    .map(|delta| ((u32::from(old) + delta) % u32::from(u16::MAX)) as u16)
+                    .find(|uid| occupied.insert(*uid))
+                    .context("APC id space exhausted")?;
+                ids.insert(old, uid);
+            }
+        }
+        Ok(ids)
+    }
+
+    /// 51DAA0 → 51F090 移交原对象。保留创建时刻、控制权、血蓝、装备和物品冷却。
+    pub fn transfer_apcs(
+        &mut self,
+        previous: &mut Battle,
+        summons: &mut Summons,
+        room: &Room,
+        gate: &crate::dungeon::PathGate,
+        living: &[[u16; 2]],
+        now: i32,
+    ) -> Result<BTreeMap<u16, u16>> {
+        let owners = previous
+            .apcs
+            .iter()
+            .filter_map(|a| {
+                let (packet, _) = a.summoned?;
+                (packet.options.flags[0] != 0 && living.contains(&packet.source) && !a.acknowledged)
+                    .then_some((a.identity()[1], packet.source[1]))
+            })
+            .collect();
+        let mut ids = Self::apc_room_ids(
+            self.roster.members,
+            self.apcs.iter().map(|a| a.identity()[1]),
+            &owners,
+        )?;
+        let mut positions = BTreeMap::new();
+        for a in &previous.apcs {
+            let old = a.identity()[1];
+            if let Some(&uid) = ids.get(&old) {
+                // 频道也已按目标地图避让编号。若死亡延迟或退场动画被过门截断，仍需注销该编号。
+                if a.player.runtime.hp.dead
+                    || a.player.runtime.hp.value <= 0
+                    || a.unsummoning()
+                    || a.expired(now)
+                {
+                    ids.remove(&old);
+                    if a.player.runtime.controlling {
+                        self.summons
+                            .removed
+                            .push(ObjectMessage::Destroy([APC_NETWORK, uid]).message()?);
+                    }
+                    continue;
+                }
+                positions.insert(
+                    old,
+                    room.spawn_at(uid, a.player.runtime.footprint, gate.area())?,
+                );
+            }
+        }
+        for mut a in previous.apcs.drain(..) {
+            let old = a.identity()[1];
+            let Some(&uid) = ids.get(&old) else { continue };
+            a.enter_room(uid, now)?;
+            a.player.runtime.resources.facing = gate.entry_facing();
+            a.player.place_in_room(room, now, positions[&old])?;
+            a.player
+                .runtime
+                .resources
+                .statuses
+                .transfer_sources(&self.roster.members, &ids);
+            self.apcs.push(a);
+        }
+        // 召唤登记继续参与数量上限和销毁判定，不能再发布 2E 或保留旧房间的阵。
+        summons.0.retain_mut(|s| {
+            let Some([APC_NETWORK, old]) = s.network else {
+                return false;
+            };
+            let Some(&uid) = ids.get(&old) else {
+                return false;
+            };
+            let [x, y] = positions[&old];
+            s.network = Some([APC_NETWORK, uid]);
+            s.position = [x, y, 0];
+            s.circle.clear();
+            s.in_battle
+        });
+        Ok(ids)
+    }
+}
+
+impl Apc {
+    /// 旧房目标、输入、被动对象和运动差分失效，保留当前 AIC 及独立计时器。
+    fn enter_room(&mut self, uid: u16, now: i32) -> Result<()> {
+        self.info.monster_unique_id = uid;
+        let id = self.identity();
+        self.summoned
+            .as_mut()
+            .context("missing APC source")?
+            .0
+            .identity = id;
+        self.sent = None;
+        self.received = None;
+        self.outgoing.clear();
+        self.last_attacker = None;
+        self.last_hit = None;
+        self.last_stuck = -1;
+        self.devices = Default::default();
+        self.reaction = Default::default();
+        self.speech.target = None;
+        self.ai.release_input();
+        self.ai.movement = None;
+        self.ai.destination = None;
+        self.party.items.change_master(false);
+        self.party = PartyView {
+            route: movement::Route::new(now),
+            items: std::mem::take(&mut self.party.items),
+            ..Default::default()
+        };
+        let r = &mut self.player.runtime;
+        r.network_identity = Some(id);
+        self.player.skill_environment.network_identity = Some(id);
+        r.resources.now_ms = now;
+        r.leave_room_objects(now)?;
+        r.resources.statuses.outgoing.clear();
+        r.resources.statuses.outgoing_shakes.clear();
+        r.enter_common_action(ActionEntryRequest {
+            state: CharacterState::Standing,
+            arguments: vec![],
+            reset_body_motion: true,
+            reset_state_timer: true,
+        })?;
+        for axis in &mut r.physics.axes {
+            axis.velocity = 0.;
+            axis.acceleration = 0;
+            axis.acceleration_remaining_ms = 0;
+        }
+        Ok(())
+    }
+}

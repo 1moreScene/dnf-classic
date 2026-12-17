@@ -437,6 +437,111 @@
       "0x43e6f0",
       "0x43e70a",
       "5194cfc6220b40e696331555efd992a794d6e3dcd44d6df392e7ca6b75f7d585"
+    ],
+    "soul_chaser_factory": [
+      "0x599544",
+      "0x599555",
+      "de016e3a2404e515bd3126a3f0eab42bead702e15e2ebbadbbc45bd47b8bf3b6"
+    ],
+    "soul_chaser_new": [
+      "0x59926e",
+      "0x5992c6",
+      "d878cdecb45469ddd79d8078d7eda407db4fccbec87cb3e1323cf05753176588"
+    ],
+    "soul_chaser_vtable": [
+      "0xd3df70",
+      "0xd3e16c",
+      "0dc24b1e93c6005f918bdd3e2173e118fa0f9788a7859d7cd78fd7b834956e50"
+    ],
+    "soul_chaser_init": [
+      "0x591f30",
+      "0x59209c",
+      "979b494a7bac8958e18fde21186af5d5730a23b3907d25675c1c172adce69ab6"
+    ],
+    "soul_chaser_instance": [
+      "0x5a3ec0",
+      "0x5a41fe",
+      "ced31c5e1d6b57991bd4bed5a221afdc27e90828c85270f8c3edda22010869fc"
+    ],
+    "equipment_attack": [
+      "0x4beac0",
+      "0x4beb50",
+      "ba8160c58bc07dd739253fbb27fca9ba641645996fe37f30b89da33f7060e2f6"
+    ],
+    "equipment_attach": [
+      "0x4c84af",
+      "0x4c84c0",
+      "8a7da01e779da5d618ce55c211d95b1e10dc0cce80d2590ca9cbabaa9c607ad9"
+    ],
+    "equipment_detach": [
+      "0x4c86e8",
+      "0x4c86fe",
+      "14a1760daee1f3ac2992c4292dea7abb3055e2e84bda4f9ea9f37a6ac9a6baa0"
+    ],
+    "equipment_tick": [
+      "0x4ee726",
+      "0x4ee742",
+      "15f1e7e34604d0f00af0b8bddc3e2ccff1528544f0deac51ca386d9b2c29b378"
+    ],
+    "equipment_tick_gate": [
+      "0x459df0",
+      "0x459e3f",
+      "4284bd5eb32c1d8e0c915f544a40b369f6c26ea75723492de97aec4670aca401"
+    ],
+    "equipment_tick_reset": [
+      "0x459c90",
+      "0x459cc9",
+      "2cdf2d36528f996e44401fcd48a7e457a7b55c5d69cea75ab235df6343ca0442"
+    ],
+    "equipment_control": [
+      "0x4a8e70",
+      "0x4a8e8f",
+      "f69d01b6e7ca2f782d7d3591ac1ef3c0e0a290be6662be8259e56ade42561433"
+    ],
+    "material_lookup": [
+      "0x4862a0",
+      "0x486422",
+      "5589f2a81d55ba3d4859ae2349824dd356cd12fca1dbd6f157f1e1207a9a6673"
+    ],
+    "material_request": [
+      "0x487d50",
+      "0x487f98",
+      "cb7145e9dd83cab1e7327d29067e1f74134aed7a60ec5fe35921e78910e0913c"
+    ],
+    "status_constructor": [
+      "0x477160",
+      "0x477208",
+      "3afde385854c5d0a2204f4c0c9cbc298f753d3cbf13215ad1bdf3dc082c23a14"
+    ],
+    "status_records": [
+      "0x5b01d0",
+      "0x5b0331",
+      "dd3323672eba6a136dee56a9c5cae25f580b206ec9bf774b11b9097f5a0558cf"
+    ],
+    "status_attach": [
+      "0x578f40",
+      "0x5790ba",
+      "e9895e25476b100102e059488d268e5360d14c2faebb3168fb6b453b2cc50855"
+    ],
+    "status_display": [
+      "0x5b5fc0",
+      "0x5b6061",
+      "7bea957bb34031f886b9a9d7073270a2db482b8f31b4311880732114a72473a9"
+    ],
+    "status_disable": [
+      "0x4712a0",
+      "0x4712b4",
+      "65616064d334f531f00c70a15c5eaf3e364a9fd7c414102139560c179d7e50d0"
+    ],
+    "weapon_rates": [
+      "0x5b0ae7",
+      "0x5b0ba6",
+      "2d5d2f990771b5bb51ee3524379cce633b5259c73215341d89dfa1aa1c1a4459"
+    ],
+    "weapon_getters": [
+      "0x4c45e0",
+      "0x4c4728",
+      "9b6ea94cab1965735d762fb0366ebbee760b66b42aa54242a3c79ca387e16aa2"
     ]
   },
   "item_group_table_sha256": "698d36a46d50d844770cbd9262d08b1c5017c5f120a4b2e36618936265268856",

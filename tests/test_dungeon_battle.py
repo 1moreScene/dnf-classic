@@ -323,35 +323,147 @@ class DungeonBattle(unittest.TestCase):
         self.play(1, walk_only=True)
 
     def check_goblin_walk(self, client):
-        """只用键盘接近普通哥布林，按同一对象的回读数据检查步行时钟。"""
+        """接近后交替长短帧与同毫秒重绘。核对同一只怪物每次采样的帧号和行走方向。"""
         uid = None
         frames = []
-        for tick in range(160):
-            for ms in (32, 0):
+        elapsed = 0
+        cadence = (1, 33, 2, 17, 7, 16, 1, 50)
+        for tick in range(300):
+            interval = 32 if uid is None else cadence[tick % len(cadence)]
+            # 完成第四帧时怪物已走入镜头，实际渲染两次以核对同一时刻的主体像素。
+            capture = elapsed < 4 * 333 <= elapsed + interval
+            for ms in (interval, 0):
                 step = dict(ms=ms, keys={'ArrowLeft': uid is None})
+                if capture:
+                    step['screenshot'] = str(self.root / f'walk-{ms}.png')
                 client.stdin.write(json.dumps(step) + '\n')
                 client.stdin.flush()
-                monsters = json.loads(client.stdout.readline())['battle']['monsters']
+                snapshot = json.loads(client.stdout.readline())
+                monsters = snapshot['battle']['monsters']
                 if uid is None and ms:
                     uid = next((m['uid'] for m in monsters
                                 if m['index'] == 1 and m['state'] == 'Moving'), None)
-                    start = tick
+                elif ms:
+                    elapsed += ms
                 if uid is None:
                     continue
                 m = next(m for m in monsters if m['uid'] == uid)
                 state = m['state'], m['frame'], m['position']
                 if ms:
+                    if elapsed:
+                        for old, new, goal in zip(first[2][:2], m['position'][:2], snapshot['position'][:2]):
+                            self.assertLessEqual(abs(new - goal), abs(old - goal))
                     first = state
                     continue
                 self.assertEqual(state, first)
                 self.assertEqual(m['state'], 'Moving')
+                self.assertEqual(m['frame'], elapsed // 333 % 6)
+                if capture:
+                    x, y, z = m['position']
+                    cx, cy = snapshot['camera']
+                    x, y = x - cx, y - z + 120 - cy
+                    width, height, before = session.png(self.root / f'walk-{interval}.png')
+                    _, _, after = session.png(self.root / 'walk-0.png')
+                    self.assertTrue(0 <= x < width and 0 <= y < height)
+                    left, right = max(0, x - 20) * 3, min(width, x + 20) * 3
+                    for row in range(max(0, y - 50), y):
+                        self.assertEqual(before[row][left:right], after[row][left:right])
                 if not frames or frames[-1] != m['frame']:
                     frames.append(m['frame'])
                 if len(frames) == 7:
                     self.assertEqual(frames, [0, 1, 2, 3, 4, 5, 0])
-                    self.assertLess(abs((tick - start) * 32 - 6 * 333), 32)
+                    self.assertLess(elapsed - 6 * 333, interval)
                     return
         self.fail(f'洛兰普通哥布林未完成步行循环，uid={uid}，帧序列={frames}')
+
+    def test_ridge_upper_slash(self):
+        """正式山脊首房装备无影剑，确认上挑和追加段同时命中后，存活的怪物离地再落地。"""
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60')
+            db.execute('INSERT OR REPLACE INTO character_area SELECT character_id,5,0,100,200,4 FROM characters')
+            db.execute('INSERT OR REPLACE INTO character_items(character_id,space,slot,item_id,durability) '
+                       'SELECT character_id,3,9,27098,35 FROM characters')
+        actions = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server'),
+                   *town.enter_street()]
+        for direction, ms in [('Down', 480), ('Left', 550), ('Up', 470), ('Left', 3930),
+                              ('Up', 600), ('Left', 1350), ('Left', 3900)]:
+            actions += [*town.walk(direction, ms), dict(type='tick', milliseconds=2100)]
+        actions += [dict(type='click', control='worldmap-dungeon-0'), dict(type='click', control='worldmap-start'),
+                    dict(type='wait_server'), dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                    dict(type='tick', milliseconds=2400), dict(type='stream_inputs')]
+        events = self.root / 'events.json'
+        events.write_text(json.dumps(actions), encoding='utf8')
+        command = [characters.CLIENT, '--characters', '--account', 'test', '--server',
+                   f'{self.address[0]}:{self.address[1]}', '--events', events, '--inspect']
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              encoding='utf8', cwd=characters.ROOT,
+                              env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD,
+                                       DNF_CONFIG_DIR=str(self.root))) as client:
+            try:
+                held, keys, peaks = [], {}, {}
+                gate_uid = None
+                gate_moved = False
+                rest = 0
+                for i in range(420):
+                    keys = {k: k in held for k in set(held) | set(keys)}
+                    client.stdin.write(json.dumps(dict(ms=32, keys=keys)) + '\n')
+                    client.stdin.flush()
+                    r = json.loads(client.stdout.readline())
+                    if not i:
+                        self.assertEqual(r['map_index'], 5601)
+                        self.assertIn(27098, [e['item'] for e in r['appearance']])
+                    held = []
+                    monsters = r['battle']['monsters']
+                    if not i and any(g['object'] in (604, 605) for g in r['gates']):
+                        # 实际门图块从 x=768 禁行，出生 x=759 的战士脚底半宽为 20。
+                        gate_uid = monsters[1]['uid']
+                        self.assertEqual(monsters[1]['position'], [747, 374, 0])
+                    if gate_uid is not None:
+                        gate_moved |= any(m['uid'] == gate_uid and m['position'][0] < 747 for m in monsters)
+                    if peaks:
+                        for m in monsters:
+                            uid, z = m['uid'], m['position'][2]
+                            if uid in peaks:
+                                self.assertGreater(m['hp'], 0)
+                                if m['state'] == 'Damage' and z:
+                                    self.assertIn(m['frame'], (0, 1))
+                                if peaks[uid] and not z and m['state'] == 'Damage' and m['frame'] == 3:
+                                    del peaks[uid]
+                                else:
+                                    peaks[uid] = max(z, peaks[uid])
+                        if not peaks:
+                            if gate_uid is not None:
+                                self.assertTrue(gate_moved)
+                            break
+                        continue
+                    struck = [m for m in monsters if 0 < m['hp'] < m['max_hp']]
+                    if struck:
+                        self.assertTrue(r['z_cooling'])
+                        self.assertGreater(r['combo'][0], len(struck))
+                        peaks = {m['uid']: m['position'][2] for m in struck}
+                        continue
+                    if r['phase'] != 'Ready':
+                        continue
+                    x, y, _ = r['position']
+                    target = min(monsters, key=lambda m: math.dist(m['position'][:2], (x, y)))
+                    tx, ty, _ = target['position']
+                    dx, dy = tx - x, ty - y
+                    if abs(dx) < 93 and abs(dy) < 16 and r['facing'] == ('Left' if dx < 0 else 'Right'):
+                        rest += 1
+                        if rest >= 12 and i % 2 == 0:
+                            held = ['KeyS']
+                    else:
+                        rest = 0
+                        held = walk(dx, dy)
+                else:
+                    self.fail(f'山脊上挑未完成浮空和落地，未落地目标及最高点 {peaks}')
+                client.communicate('null\n', timeout=30)
+                self.assertEqual(client.returncode, 0)
+            except BaseException:
+                client.kill()
+                client.wait(timeout=10)
+                raise
 
     def test_single_hit_recovery(self):
         """洛兰单击后松键，跟踪同一只存活的哥布林，直到它自主移动或反击。"""

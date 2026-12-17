@@ -55,20 +55,44 @@ pub(super) fn build(
         }
         &group.fields
     } else {
-        let root = if let Some(id) = f.number("[set item master]").filter(|&n| n != -1) {
-            source = c.item_info(&a.pvf, id.try_into()?)?;
+        // 普通装备与属性结算共用注册表中的成员和主件。重读原 EQU 只取标题及能力正文。
+        let Some(item) = hit.item.as_ref().and_then(|item| c.0.get(&item.id)) else {
+            return Ok(None);
+        };
+        let master = if let Some(p) = &item.parameters {
+            p.set
+                .shared_master
+                .filter(|id| viewer.equipped.iter().any(|w| w.id == *id))
+                .or(p.set.master)
+        } else {
+            item.avatar
+                .as_ref()
+                .and_then(|a| a.set_master)
+                .and_then(|id| id.try_into().ok())
+        };
+        let root_item = match master {
+            Some(id) => c.get(id)?,
+            None => item,
+        };
+        let ids = if let Some(p) = &root_item.parameters {
+            &p.set.members
+        } else if let Some(avatar) = &root_item.avatar {
+            &avatar.set_items
+        } else {
+            return Ok(None);
+        };
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        let root = if let Some(id) = master {
+            source = c.item_info(&a.pvf, id)?;
             &source
         } else {
             f
         };
-        let ids = root.args("[set item]");
-        if ids.is_empty() {
-            return Ok(None);
-        }
         // 9D3B44 只按编号计件；9D6EC5 和 466AC6 对成员和整套效果另做损坏检查。
         let mut matched = 0;
-        for value in ids {
-            let id = value.parse::<u32>()?;
+        for &id in ids {
             let name = c.get(id)?.name.as_ref().context("unnamed set item")?;
             let worn = viewer.equipped.iter().find(|w| w.id == id);
             matched += usize::from(worn.is_some());

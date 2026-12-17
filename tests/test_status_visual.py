@@ -30,6 +30,87 @@ def read_image(report, path):
 class StatusVisual(unittest.TestCase):
     """测试使用默认外观，角色动作与覆盖层都通过实际 UI 触发。"""
 
+    def test_bless_dash(self):
+        """持续跑动跨过多个发射周期，所有存活粒子的横向偏移都应在原创建区域内。"""
+        archive = Archive.open(CLIENT/'Script.pvf')
+        limits = {}
+        for name in ('pmattack', 'pmdefense', 'pattack', 'pdefense'):
+            raw = archive.read(f'common/commoneffect/particle/status_effect/{name}.ptl')
+            limits[name] = int(raw.split(b'[create area size]')[1].split()[0]) // 2
+        r = Replay()
+        select(r, 1, 345)
+        apply(r, 13)
+        r.key('ArrowLeft')
+        r.tick(32)
+        r.key('ArrowLeft', False)
+        r.tick(48)
+        r.key('ArrowLeft')
+        for i in range(48):
+            r.tick(16)
+            r.checkpoint(str(i))
+        states = play(0, r, True, 1)
+        self.assertTrue(any(s['state'] == 11 for s in states.values()))
+        self.assertGreater(max(len(s['status_draw']) for s in states.values()), len(limits))
+        for s in states.values():
+            for draw in s['status_draw']:
+                dx = draw['position'][0] - s['actor_screen'][0]
+                self.assertLessEqual(abs(dx), limits[Path(draw['path']).stem])
+
+    def test_bless_follow(self):
+        """在下一批发射前移动、起跳并解除祝福，逐帧比对首批四颗粒子的实际投影。"""
+        r = Replay()
+        select(r, 1, 345)
+        select(r, 13)
+        r.events.extend([dict(type='pointer', x=190, y=17), dict(type='mouse', down=True)])
+        r.tick(16)
+        r.events.extend([dict(type='mouse', down=False), dict(type='pointer_leave')])
+        r.checkpoint('birth')
+        r.key('ArrowLeft')
+        r.key('ArrowUp')
+        for i in range(14):
+            if i == 5:
+                tap(r, 'KeyC')
+            r.tick(16)
+            r.checkpoint(str(i))
+        click(r, 252, 17)
+        r.tick(128)
+        r.checkpoint('removed')
+        r.tick(820)
+        r.checkpoint('expired')
+        states = play(0, r, True, 1)
+        birth = states['birth']
+        self.assertFalse(states['removed']['statuses'])
+        self.assertGreater(states['removed']['position'][2], 0)
+        self.assertLess(states['removed']['position'][0], birth['position'][0])
+        self.assertLess(states['removed']['position'][1], birth['position'][1])
+        self.assertFalse(states['expired']['status_draw'])
+        archive = Archive.open(CLIENT/'Script.pvf')
+        exe = OriginalStatusVisual()
+        start = list(map(round, birth['position']))
+        initial = {}
+        for draw in birth['status_draw']:
+            name = Path(draw['path']).stem
+            raw = archive.read(f'common/commoneffect/particle/status_effect/{name}.ptl')
+            gravity = int(raw.split(b'[gravity]')[1].split()[0])
+            # 四份 PTL 均无轴向运动。初始屏幕纵差只反映 Y-Z，等价地将差值放到高度上。
+            x, y = draw['position']
+            ax, ay = birth['actor_screen']
+            initial[name] = ([start[0]+x-ax, start[1], start[2]+ay-y], gravity)
+        self.assertEqual(set(initial), {'pmattack', 'pmdefense', 'pattack', 'pdefense'})
+        for key, state in states.items():
+            if key == 'expired':
+                continue
+            current = list(map(round, state['position']))
+            ax, ay = state['actor_screen']
+            age = state['now_ms'] - birth['now_ms']
+            self.assertCountEqual([Path(d['path']).stem for d in state['status_draw']], initial.keys())
+            for draw in state['status_draw']:
+                name = Path(draw['path']).stem
+                point, gravity = initial[name]
+                x, y, z = exe.particle_position(start, point, current, gravity, age)
+                self.assertEqual(draw['position'], [ax+x-current[0], ay+y-current[1]-z+current[2]],
+                                 (key, name, age))
+
     def test_freeze_size(self):
         """从六个职业的受击首帧取裁剪尺寸，原 523D10、AD7B20 与三个实际播放器逐位对照。"""
         archive = Archive.open(CLIENT/'Script.pvf')
@@ -57,12 +138,15 @@ class StatusVisual(unittest.TestCase):
                 self.assertEqual([Path(a['path']).stem for a in ice], ['freeze1', 'freeze2', 'freeze3'])
                 self.assertEqual([a['scale'] for a in ice], [rate]*3)
                 broken = s['break']['status_draw']
-                self.assertTrue(broken[0]['path'].endswith('/freezedie.ani'))
-                self.assertEqual(broken[0]['scale'], rate)
+                # 普通层按地面 Y 排序，碎片可以落在解除动画的前后两侧。
+                die = [a for a in broken if a['path'].endswith('/freezedie.ani')]
+                self.assertEqual([a['scale'] for a in die], [rate])
+                pieces = [a for a in broken if '/freezeparticle' in a['path']]
+                self.assertEqual(len(pieces), len(broken)-1)
                 bits = [struct.unpack('<I', struct.pack('<f', f*1.5))[0]
                         for f in struct.unpack('<ff', struct.pack('<II', *rate))]
-                self.assertGreater(len(broken), 1)
-                self.assertTrue(all(a['scale'] == bits for a in broken[1:]))
+                self.assertTrue(pieces)
+                self.assertTrue(all(a['scale'] == bits for a in pieces))
 
     def test_shared_ice(self):
         """圣职者和魔法师共用同一冰层资源，先后冰冻及解除都要保留各自尺寸。"""

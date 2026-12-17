@@ -115,6 +115,7 @@ impl Battle {
         catalog: &dnf_pvf::equipment::Catalog,
         rules: &crate::character::equipment::EquipmentRules,
         summons: &mut crate::character::equipment_effects::summon::Summons,
+        actors: &[crate::character::equipment_effects::AuraActor],
         local: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
@@ -165,6 +166,18 @@ impl Battle {
                         continue;
                     }
                     let mut a = Apc::from_summon(pvf, catalog, rules, room, &s.document.path, packet, now)?;
+                    // 945336..9453AB 在两端按新角色的 +B8 检查地面，失败才回到直接来源。
+                    let r = &mut a.player.runtime;
+                    let mut foot = r.collision_footprint();
+                    foot.team = i32::from(a.team);
+                    if let Some([x, y]) = map.character_spawn_position(foot, r.floating_height)
+                        .or_else(|| actors.iter().find(|p| p.identity == packet.source)
+                            .map(|p| [p.position[0], p.position[1]]))
+                    {
+                        r.physics.axes[0].position = x as f32;
+                        r.physics.axes[1].position = y as f32;
+                    }
+                    s.position = r.position();
                     a.control(sender, self.local_actor());
                     self.apcs.push(a);
                 }
@@ -176,6 +189,11 @@ impl Battle {
         }
         summons.0.retain(|s| !s.equipment || !s.dead);
         Ok(())
+    }
+
+    /// 单人房不收集战斗广播，仍要把角色域的退场交给频道注销。
+    pub fn drain_solo_removals(&mut self, out: &mut Vec<PeerMessage>) {
+        out.extend(self.summons.removed.drain(..).filter(|p| p.destroyed_apc().is_some()));
     }
 
     /// 退场后同步移除客户端对应的角色外观，保留房间内已用编号。

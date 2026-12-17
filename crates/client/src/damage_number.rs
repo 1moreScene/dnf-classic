@@ -293,6 +293,7 @@ mod tests {
         let mut numbers = Numbers::default();
         let viewer = Some([0x111, 11]);
         let mut p = StatusObjectPacket {
+            keep_damage_reaction: false,
             owner: viewer,
             identity: [0xf000, 1],
             target: [0x211, 1],

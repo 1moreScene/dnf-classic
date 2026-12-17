@@ -30,8 +30,9 @@ R_FG_MROSE R_GN_JACKSPIKE JACKSPIKE_SWING JACKSPIKE_HIT FG_JUMP GN_JUMP FG_BSTEP
 WZ_JUMP_ATK WZ_JUMP WZ_BACKSTEP WZ_DASH_ATK R_WZ_ATK R_WZ_LAST_ATK R_SPEAR R_SPEAR_HIT WZ_PRE_HEAVENHIT HEAVEN_HIT_MOVE HEAVEN_HIT WZ_HEAVEN_HIT WZ_DASH_HIT WZ_DASH_FALL
 PR_JUMP PR_BSTEP PR_DATK PR_JATK_01 PR_ANTIAIR AUPPER_CRASH SUPPER_01 R_PR_ATK_01 R_PUNCH12 R_PR_ATK_02 PUNCH3 PR_3ATK DUPPER R_CROSS R_CROSS_HIT R_PUNCH12_HIT PUNCH3_HIT UPPER_HIT SUPPER_HIT_01
 STUCK_BLADE STUCK_BLUNT R_PR_DMG R_WZ_DMG R_SM_DMG R_FT_DMG R_GN_DMG R_FG_DMG DOWN_LIGHT DOWN_MIDDLE DOWN_HEAVY"""
-# 用户指定的同包替代文件。保留原 XML 及归档内名称，另在本地清单记录差异。
-SAMPLE_OVERRIDES = {'sounds/ui/letter_fade_in_01.wav': 'sounds/ui/letter_fade_in.wav'}
+# 保留原 XML 及归档内名称。信件音使用指定同包替代，开包音补齐归档中的扩展名。
+SAMPLE_OVERRIDES = {'sounds/ui/letter_fade_in_01.wav': 'sounds/ui/letter_fade_in.wav',
+                    'sounds/effect/gift_open': 'sounds/effect/gift_open.wav'}
 
 
 def town_tags(pvf):
@@ -85,14 +86,19 @@ def item_move_tags(output):
     return tags
 
 
-def monster_hit_tags(output):
-    """沿地图和召唤模板的 MOB、投掷 OBJ 追踪攻击资料，读取实际的非空命中声音。"""
+MONSTER_GROUPS = ('dungeon-monsters', 'dungeon-summons')
+PASSIVE_GROUPS = ('equipment-effect', 'equipment-warning', 'equipment-object',
+                  'equipment-attack', 'equipment-apc', 'passive-special')
+
+
+def attack_hit_tags(output, groups, suffixes):
+    """沿已挂载的 MOB 或 OBJ 清单追踪相对路径，收集 ATK 实际声明的命中声。"""
     archive = Archive.open(output / 'Script.pvf')
     attacks = set()
-    for group in ('monsters', 'summons'):
-        manifest = json.loads((output / f'dungeon-{group}-resources.json').read_bytes())
+    for group in groups:
+        manifest = json.loads((output / f'{group}-resources.json').read_bytes())
         for owner in manifest['scripts']:
-            if not owner.endswith(('.mob', '.obj')):
+            if not owner.endswith(suffixes):
                 continue
             text = archive.read(owner).decode('cp949', 'replace')
             for block in re.findall(r'(?ms)^\[attack info\](.*?)(?=^\[|\Z)', text):
@@ -103,7 +109,7 @@ def monster_hit_tags(output):
             for tag in re.findall(rb'\[hit wav\]\s+\x60([^\x60]+)\x60', archive.read(path))}
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable'):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, passive_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable'):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -142,17 +148,22 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
         roots = {"R_STAGE_FINALE", "RESULT_CHARACTER", "RESULT_SCORE_UP_LOOP", "RESULT_RANK1",
                  "RESULT_RANK2", "REWARD_BOX_GLITTER", "REWARD_DIVIDE"}
         prefix, manifest = "finale_", "dungeon-finale-audio.json"
-    elif monster_hits or item_drag:
-        requested = monster_hit_tags(output) if monster_hits else item_move_tags(output)
+    elif monster_hits or passive_hits or item_drag:
+        if monster_hits:
+            requested = attack_hit_tags(output, MONSTER_GROUPS, ('.mob', '.obj'))
+            prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
+        elif passive_hits:
+            requested = attack_hit_tags(output, PASSIVE_GROUPS, ('.obj',))
+            prefix, manifest = 'passive_hit_', 'passive-hit-audio.json'
+        else:
+            requested = item_move_tags(output)
+            prefix, manifest = 'item_drag_', 'item-drag-audio.json'
         declared = {node.attrib['ID'] for node in ET.fromstring(xml)}
         missing_roots = requested - declared
         roots = requested & declared
-        if monster_hits:
-            prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
-        else:
+        if item_drag:
             # 94F405 的拾取声独立于移动成功后读取的脚本标签。
             roots.add('ITEM_PICK')
-            prefix, manifest = 'item_drag_', 'item-drag-audio.json'
     elif dungeon_maps is not None:
         roots, prefix, manifest = dungeon_maps, 'dungeon_maps_', 'dungeon-maps-audio.json'
     elif passive_object:
@@ -240,7 +251,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     if dungeon_maps is not None:
         for dependency in (base, common):
             files.difference_update(name for p in dependency['packages'] for name in p['entries'])
-    if avatar is not None or default_weapon is not None or monster_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
+    if avatar is not None or default_weapon is not None or monster_hits or passive_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
         for existing in output.glob('*audio*.json'):
             if existing.name == manifest:
                 continue
@@ -332,8 +343,10 @@ def main():
     source = load_sources()['client']
     check = parser.parse_args().check
     options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
-    if all((ROOT / 'dnf-client' / f'dungeon-{group}-resources.json').is_file() for group in ('monsters', 'summons')):
+    if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in MONSTER_GROUPS):
         options_list.extend([{'monster_hits': True}, {'finale': True}])
+    if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in PASSIVE_GROUPS):
+        options_list.append({'passive_hits': True})
     for options in options_list:
         result = build(source, ROOT / 'dnf-client', check, **options)
         print({k: len(result[k]) for k in ('packages', 'music', 'tags')})

@@ -22,6 +22,16 @@ cargo run -p dnf-client
 
 参考服务端默认角色城镇为 1。当前 PVF 对应 `town/elvengard.twn` 的 gate 区域 1、`map/elvengard/gate.map`，入场位置 `(474,234)` 从 TWN 读取。该地图 NPC 2 对应 `npc/seria.npc`。`SeriaRoom_*.ani` 名称指向圣诞活动装饰，本地图没有引用，未凭文件名加入场景。
 
+### 重选角色时的城镇
+
+每次选角按角色编号读取 `character_area.town`，没有位置记录时使用初始城镇 1。切换区域和移动仍保存城镇、区域、坐标和方向。重选时只沿用城镇，角色进入该城镇的赛利亚房间。例如在赫顿玛尔街道（城镇 2、区域 1）退出，重选后进入 `map/hendonmyre/gate_hendon.map`（城镇 2、区域 5）。具体区域和坐标由 TWN 的 `[gate]` 决定。
+
+- 本机 Citris60-Server 的 `Data/Character/CharacterStore.DungeonState.cs` 中 `UpdateArea` 按角色编号更新位置。`CharacterStore.Records.cs` 读取这些字段，[BuildSelectCharacterOk](../../references/Citris60-Server/src/Citris60.Server/Proto/Core/RequestPackets.cs#L566) 在任务分组之后写入一字节 `character.Town`，随后才是教学标志与模块。
+- [原版选角指令](evidence/town-exe.txt#L11) 在 `0x411637..0x411641` 把 7（势力战）和 8（公会基地）改为 2（赫顿玛尔）。`0x411644..0x411686` 查找首个类型为 1 的区域并调用 `0xB213C0`。该转换仅用于登录，普通过门仍取目标地图的反向门。
+- [参考服务端](../../references/Citris60-Server/src/Citris60.Server/Handlers/Core/TownAndTutorialHandlers.cs#L19) 首次处理命令 37 时以 `TownLoginArea` 选取房间，坐标和方向来自客户端。该分支未见 7、8 的转换。Rust 选角应答保留原始编号，双方共用 [login_entry](../../crates/game/src/town.rs) 执行 EXE 的转换，使通知 23、24 与客户端场景一致。收到首个位置包才写入新位置，退回选角时清除尚未使用的入口。
+
+[Python 回归](../../tests/test_town_areas.py) 使用临时服务端和数据库，覆盖真实跨城、同账号切换角色、服务重启、全部八个城镇编号和离屏客户端的地图加载。特殊城镇通过预置位置记录验证登录，不涉及势力战或公会基地玩法。
+
 只检查场景可使用：
 
 ```text

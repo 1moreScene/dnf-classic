@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +12,8 @@ from pathlib import Path
 from reference_pvf import Archive
 from test_pvf import ROOT, decode, TOKEN_RE
 from reference_game_windows_exe import OriginalGameWindows
-from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EDI, UC_X86_REG_EBX, UC_X86_REG_ESP
+from unicorn.x86_const import (UC_X86_REG_EBP, UC_X86_REG_EDI, UC_X86_REG_EBX, UC_X86_REG_ESP,
+                               UC_X86_REG_ECX, UC_X86_REG_ESI, UC_X86_REG_EIP)
 
 CLIENT = ROOT / 'dnf-client'
 
@@ -94,7 +96,10 @@ def reference():
             if row.get('room list move speed rate'):
                 rate = float(value(row, 'room list move speed rate'))
                 extra = (numbered[str(0x4e36)] % (0, rate * 100)).replace('%%', '%')
-            effects.append([n, title, brief, detail, blank, extra])
+            # 此版整套与计件的负向数值均为抗性，按脚本计行，说明文字不参与。
+            negative = sum(k.endswith(' resistance') and float(v[0]) < 0
+                           for k, v in row.items() if len(v) == 1)
+            effects.append([n, title, brief, detail, blank, extra, negative])
         assert effects and len({b[0] for b in effects}) == len(effects)
         assert len(members) == len({m[0] for m in members})
         return dict(source=source, title=label(value(doc, 'set name')), members=members,
@@ -113,6 +118,37 @@ def reference():
         body = read('equipment/' + path)
         if re.search(r'\[(part set index|set item(?: master)?)\]', body, re.I):
             docs[int(number)] = parse(body)
+
+    # 用独立中文表中的英文名、图标和部位核对两代成员，不用生产代码的路径配对结果。
+    def identity(doc):
+        """同一套装内各代对应件必须具有相同的名称、图标和部位资料。"""
+        return label(value(doc, 'name2')), doc['icon'], doc['equipment type']
+
+    replacements = {}
+    for item, (doc, abilities) in docs.items():
+        ids = doc.get('set item')
+        if not ids or str(item) in ids:
+            continue
+        old, old_abilities = docs[int(ids[0])]
+        assert ids == old['set item'] and abilities == old_abilities
+        assert identity(doc) == identity(old)
+        paired = [str(item)]
+        for member in ids[1:]:
+            original = docs[int(member)][0]
+            assert value(original, 'set item master') == ids[0]
+            if value(original, 'equipment type') == '[title name]':
+                paired.append(member)
+                continue
+            candidate, = [n for n, (other, _) in docs.items()
+                          if str(n) not in ids and value(other, 'set item master') == ids[0]
+                          and identity(other) == identity(original)]
+            assert candidate not in replacements
+            replacements[candidate] = item
+            paired.append(str(candidate))
+        doc['set item'] = paired
+    assert len(replacements) == 66 and len(set(replacements.values())) == 24
+    for member, master in replacements.items():
+        docs[member][0]['set item master'] = [str(master)]
 
     def gear(item):
         """用脚本部位和最大耐久决定合法替代件，不按物品编号段推断。"""
@@ -226,3 +262,25 @@ class ItemSets(unittest.TestCase):
                 m.cpu.emu_start(0x9d696c, 0x9d6983, count=20)
                 self.assertEqual((m.read(m.stack-0x14), m.cpu.reg_read(UC_X86_REG_EBX)),
                                  (0xff1eff96, 0xffedd568) if equipped >= n else (0xff808080, 0xff808080))
+
+    def test_stuck_colors(self):
+        """从两处原始浮点比较执行至加行虚调用，仅代替属性读取、取词和格式化。"""
+        m = OriginalGameWindows()
+        m.cpu.mem_write(0x438b60, bytes.fromhex('d901 c3'))
+        for fn in (0x44a260, 0xb2eb90, 0xc5da93, 0xc5d40b):
+            m.cpu.mem_write(fn, b'\xc3')
+        for full, start in [(False, 0x9c6e1a), (True, 0x9d5924)]:
+            for normal in (0xffedd568, 0xff808080):
+                for value in (-2., 1.):
+                    m.write(m.manager, m.manager + 0x800)
+                    m.write(m.manager + 0x850, m.stop)
+                    m.write(m.stack + 8, m.manager, 0, normal)
+                    m.cpu.mem_write(m.manager + 0x2fc, struct.pack('<f', value))
+                    for reg, val in [(UC_X86_REG_EBP, m.stack), (UC_X86_REG_ESP, m.stack - 0x1000),
+                                     (UC_X86_REG_ESI, m.manager), (UC_X86_REG_EDI, m.manager),
+                                     (UC_X86_REG_ECX, m.manager), (UC_X86_REG_EBX, normal if full else m.manager)]:
+                        m.cpu.reg_write(reg, val)
+                    m.cpu.emu_start(start, m.stop, count=100)
+                    self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), m.stop)
+                    self.assertEqual(m.read(m.cpu.reg_read(UC_X86_REG_ESP) + 16),
+                                     0xffac8faf if value > 0 else normal)

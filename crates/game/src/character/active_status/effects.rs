@@ -6,7 +6,7 @@ use super::{
 use crate::{
     animation::{AnimationClip, CNRDAnimation},
     particle::Emitter,
-    particle_scene::{GraphicSource, ParticleScene},
+    particle_scene::{GraphicSource, ParticleParent, ParticleScene},
 };
 use anyhow::Result;
 use dnf_pvf::{Archive, ani::Animation};
@@ -28,6 +28,7 @@ struct Stream {
 }
 #[derive(Default)]
 pub(super) struct Visuals {
+    particle_parent: Option<ParticleParent>,
     freeze_rate: Option<[f32; 2]>,
     pending: Vec<(Option<ActiveStatus>, i32, &'static str)>,
     layers: Vec<StatusLayer>,
@@ -105,6 +106,16 @@ impl Visuals {
     }
 }
 impl ActiveStatuses {
+    /// 共用 +70 设置的角色跟随点。解除瞬间产生的粒子也要跟随到各自寿命结束。
+    pub(crate) fn particle_parent(&mut self, position: [i32; 3]) -> &ParticleParent {
+        let parent = self
+            .visuals
+            .particle_parent
+            .get_or_insert_with(|| ParticleParent::new(position.into()));
+        parent.set(position);
+        parent
+    }
+
     /// 523DCE..523E73 从第一受击动作首帧的裁剪宽高及 ANI 缩放计算冰层比例。
     pub fn set_freeze_frame(&mut self, size: [u16; 2], scale: [f32; 2]) {
         // D2BDF4、D29A18 存储单精度倒数，原指令在两次乘法完成后才写回单精度。
@@ -128,6 +139,10 @@ impl ActiveStatuses {
         now: i32,
     ) -> Result<()> {
         let v = &mut self.visuals;
+        // 状态结束只停发，已经交给场景的粒子仍要跟随宿主直到各自寿命结束。
+        if let Some(parent) = &v.particle_parent {
+            parent.set(position);
+        }
         let mut hold = [85, 55, 25].into_iter();
         for (owner, at, name) in v.pending.drain(..) {
             let common = matches!(owner, Some(Haste | Bless));
@@ -213,13 +228,21 @@ impl ActiveStatuses {
             } else {
                 stream.z
             };
-            let alive = scene.emit_following(
-                &stream.source,
-                &mut stream.clock,
-                anchor,
-                now,
-                stream.image_rate,
-            )?;
+            // 524F94、525057 额外调用 +70。中毒、石化及解除碎片只设置发射位置。
+            let alive = if matches!(stream.owner, Some(Bless | Curse | WeaponBreak | ArmorBreak)) {
+                let parent = v
+                    .particle_parent
+                    .get_or_insert_with(|| ParticleParent::new(position.into()));
+                scene.emit_attached(&stream.source, &mut stream.clock, anchor, now, parent)?
+            } else {
+                scene.emit_following(
+                    &stream.source,
+                    &mut stream.clock,
+                    anchor,
+                    now,
+                    stream.image_rate,
+                )?
+            };
             if alive {
                 i += 1;
             } else {

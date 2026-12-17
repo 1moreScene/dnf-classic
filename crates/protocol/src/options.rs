@@ -71,7 +71,7 @@ impl Serialize for KeyMap {
 }
 
 impl Default for KeyMap {
-    /// 44F4xx 和参考服的前 65 项。项目上排 QWERTY 优先，说明使用 F6/F7。
+    /// 44F4xx 和参考服的前 65 项。项目上排 QWERTY 优先，说明使用 F6/F7，界面隐藏与显示使用句点。
     fn default() -> Self {
         let mut map = Self([
             2, 0, 3, 1, 78, 57, 80, 13, 76, 67, 65, 63, 69, 71, 75, 74, 68, 79, 72, 77, 55, 73, 58,
@@ -83,6 +83,7 @@ impl Default for KeyMap {
             map.bind(26 + i, key);
         }
         map.bind(18, 86);
+        map.bind(39, 28);
         map
     }
 }

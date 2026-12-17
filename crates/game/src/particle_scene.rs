@@ -9,7 +9,11 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, ani::Animation, particle::ParticleDocument, passive_object::relative};
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
 #[derive(Clone)]
 pub struct ParticleRandom {
@@ -129,7 +133,16 @@ pub enum Visual {
     Image(String, i32),
     Animation(String, CNRDAnimation),
 }
+/// 456960 保存跟随对象。场景可共用，坐标只在同一宿主的粒子之间共享。
+pub(crate) type ParticleParent = Rc<Cell<[i32; 3]>>;
+
+struct Attachment {
+    parent: ParticleParent,
+    offset: [i32; 3],
+}
+
 pub struct Particle {
+    attachment: Option<Attachment>,
     pub image: Option<(String, i32)>,
     pub scale: f32,
     pub motion: ParticleMotion,
@@ -276,6 +289,7 @@ impl GraphicSource {
                 Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
             };
             particles.push(Particle {
+                attachment: None,
                 image: g
                     .image
                     .as_ref()
@@ -290,6 +304,29 @@ impl GraphicSource {
     }
 }
 impl ParticleScene {
+    /// 93C1E3 → 521B70 只给本批新粒子登记相对位置，保留创建区域的随机偏移。
+    pub(crate) fn emit_attached(
+        &mut self,
+        g: &Arc<GraphicSource>,
+        clock: &mut Emitter,
+        position: [i32; 3],
+        now: i32,
+        parent: &ParticleParent,
+    ) -> Result<bool> {
+        let first = self.particles.len();
+        let alive = self.emit_following(g, clock, position, now, None)?;
+        let origin = parent.get();
+        for p in &mut self.particles[first..] {
+            p.attachment = Some(Attachment {
+                parent: parent.clone(),
+                offset: std::array::from_fn(|i| {
+                    (p.motion.spawn.position[i] as i32).wrapping_sub(origin[i])
+                }),
+            });
+        }
+        Ok(alive)
+    }
+
     /// 角色持有连续发射时钟，已发出的粒子继续交给场景推进至自然消失。
     pub fn emit_following(
         &mut self,
@@ -364,6 +401,7 @@ impl ParticleScene {
             variation: Default::default(),
         };
         self.particles.push(Particle {
+            attachment: None,
             image: None,
             scale: 1.,
             motion: ParticleMotion::new(spawn, true),
@@ -700,6 +738,12 @@ impl Particle {
     /// 同一粒子的动画和运动使用同一帧时间。
     fn advance(&mut self, now: i32) -> Result<bool> {
         let p = self;
+        // 522D96、523217 每帧重设运动块的原点，再按原年龄计算 PTL 位移。
+        if let Some(binding) = &p.attachment {
+            let origin = binding.parent.get();
+            p.motion.spawn.position =
+                std::array::from_fn(|i| origin[i].wrapping_add(binding.offset[i]) as f32);
+        }
         let alive = p.motion.advance(&p.document, now)?;
         let done = if let Visual::Animation(_, clock) = &mut p.visual {
             clock.advance(now)?;

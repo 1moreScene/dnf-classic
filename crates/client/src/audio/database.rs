@@ -142,16 +142,19 @@ fn millis(node: &BytesStart<'_>, key: &str) -> Result<i32> {
 }
 
 /// 按需解码短样本。音乐仅保存压缩正文，同一个 FILE 可由多个标签引用。
-pub(super) fn load(root: &Path) -> Result<Database> {
+pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
+    let mut undefined = HashSet::new();
     for name in [
         "combat-audio.json",
         "use-feedback-audio.json",
         "recovery-audio.json",
+        "superarmor-audio.json",
         "active-status-audio.json",
         "appendage-audio.json",
         "passive-object-audio.json",
+        "passive-hit-audio.json",
         "breakable-audio.json",
         "mechanism-audio.json",
         "vehicle-audio.json",
@@ -164,6 +167,10 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         "dungeon-maps-audio.json",
         "monster-hit-audio.json",
         "dungeon-finale-audio.json",
+        "dungeon-loot-audio.json",
+        "loot-feedback-audio.json",
+        "gold-drop-audio.json",
+        "storage-audio.json",
         "quickslot-audio.json",
         "party-audio.json",
         "channel-audio.json",
@@ -173,6 +180,7 @@ pub(super) fn load(root: &Path) -> Result<Database> {
         "emblem-audio.json",
         "emblem-window-audio.json",
         "item-drag-audio.json",
+        "booster-audio.json",
         "town-move-audio.json",
     ] {
         let extra = root.join(name);
@@ -184,6 +192,17 @@ pub(super) fn load(root: &Path) -> Result<Database> {
             additional["database"] == manifest["database"],
             "audio database differs"
         );
+        // 增量清单也可能包含原 XML 省略扩展名的实际归档路径。
+        if let Some(paths) = additional["sample_overrides"].as_object() {
+            for (key, value) in paths {
+                let old = manifest["sample_overrides"].get(key);
+                ensure!(old.is_none_or(|v| v == value), "conflicting audio path");
+                manifest["sample_overrides"][key] = value.clone();
+            }
+        }
+        if let Some(names) = additional.get("missing_roots") {
+            undefined.extend(serde_json::from_value::<Vec<String>>(names.clone())?);
+        }
         for key in ["tags", "packages", "music"] {
             manifest[key]
                 .as_array_mut()
@@ -327,10 +346,13 @@ pub(super) fn load(root: &Path) -> Result<Database> {
     for id in tags.keys() {
         validate_children(id, &tags, &declared, &mut HashSet::new(), &mut checked)?;
     }
-    Ok(tags
+    // missing_roots 也可能记录已有 XML 声明却缺 WAV 的项，这类缺失仍需报告。
+    undefined.retain(|id| !declared.contains(id));
+    let mounted = tags
         .into_iter()
         .map(|(id, tag)| (id, Arc::new(tag)))
-        .collect())
+        .collect();
+    Ok((mounted, undefined))
 }
 
 /// 加载时检查整条 ITEM 链，避免带延迟的循环引用跨混音块反复进入队列。

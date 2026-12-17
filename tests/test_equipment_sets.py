@@ -37,8 +37,13 @@ def script(number, definition):
 
 def archive_fixture(definitions, parts):
     """构造可由正式 Catalog 装载的最小归档，不修改项目或来源 PVF。"""
+    # 注册表同时装载附魔师，沿用同一版本的副职业目录和 EXJ。
+    source = Archive.open(ROOT / 'dnf-client/Script.pvf')
+    jobs = source.read('character/expertjob.lst')
+    enchanter = 'character/' + dict(re.findall(r'(\d+)\s+\x60([^\x60]+)\x60', decode(jobs)[1]))['1'].lower().replace('\\', '/')
     entries = [('equipment/equipment.lst', '\n'.join(f'{n} `{n}.equ`' for n in definitions).encode()),
-               ('stackable/stackable.lst', b'\xef\xbb\xbf// fixture\n'), ('etc/equipmentpartset.etc', b'')]
+               ('character/expertjob.lst', jobs), (enchanter, source.read(enchanter)),
+               ('stackable/stackable.lst', b'\xef\xbb\xbf// fixture\n')]
     part_text = '// fixture\n'
     slots = json.loads((ROOT / 'docs/pvf-script/evidence/equipment-exe.json').read_text('utf8'))['slots']
     for key, part in parts.items():
@@ -50,7 +55,7 @@ def archive_fixture(definitions, parts):
             tag = 'piece set ability' if count else 'set ability'
             body += f'[{tag}] ' + (str(count) if count else '') + f' [HP MAX] 17 [/{tag}]\n'
         entries.append((f'equipment/part{key}.equ', body.encode()))
-    entries[2] = (entries[2][0], part_text.encode())
+    entries.append(('etc/equipmentpartset.etc', part_text.encode()))
     entries += [(f'equipment/{n}.equ', script(n, definition)) for n, definition in definitions.items()]
     return fixture(entries)
 
@@ -148,6 +153,35 @@ class EquipmentSets(unittest.TestCase):
             self.assertEqual(got, want, f'case {index}: {cases[index]}')
         self.assertGreater(checked, 300)
         print(f'普通套装 {checked} 个定义、{len(cases)} 个组合通过', flush=True)
+
+    def test_gravity_sets(self):
+        """复现原档的新版五件不生效，验证修正后两代分开计件及损坏撤销。"""
+        archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        paths = {int(n): 'equipment/' + p.lower().replace('\\', '/') for n, p in
+                 re.findall(r'(\d+)\s+\x60([^\x60]+)\x60', decode(archive.read('equipment/equipment.lst'))[1])}
+        pairs = [(10889, 10917), (14880, 14907), (12889, 12912), (18886, 18910), (16879, 16902)]
+        original = {}
+        for number in itertools.chain.from_iterable(pairs):
+            doc, abilities = parse(decode(archive.read(paths[number]))[1])
+            original[number] = dict(durability=int(doc['durability'][0]),
+                                    members=list(map(int, doc.get('set item', []))),
+                                    master=int(doc.get('set item master', [-1])[0]),
+                                    counts=[0 for a in abilities if 'set ability' in a])
+        cases = [[item(n, s) for s, n in enumerate(ids, 11)] for ids in itertools.product(*pairs)]
+        old, new = cases[0], cases[-1]
+        self.assertEqual(self.native.evaluate(original, new), [])
+        self.assertEqual(self.native.evaluate(original, old), [dict(item=10889, slot=11, part_set=None, count=0)])
+        for worn in (old, new):
+            for piece in worn:
+                cases.append([dict(w, durability=0) if w == piece else w for w in worn])
+        cases += [new, new[:-1], new, old]
+        corrected = {n: d.copy() for n, d in original.items()}
+        corrected[10917]['members'] = [w['id'] for w in new]
+        for w in new[1:]:
+            corrected[w['id']]['master'] = 10917
+        expected = [self.native.evaluate(corrected, case) for case in cases]
+        self.assertEqual([i for i, v in enumerate(expected) if v], [0, 31, 42, 44, 45])
+        self.assertEqual(self.probe(ROOT / 'dnf-client/Script.pvf', cases), expected)
 
     def test_malformed_sets(self):
         """新消费的表必须严格检查原词法种类、闭合和键，不能把错误输入当空效果。"""

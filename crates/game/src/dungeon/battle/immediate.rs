@@ -186,6 +186,7 @@ impl Monster {
     ) -> StatusObjectPacket {
         let [x, y, z] = self.position();
         StatusObjectPacket {
+            keep_damage_reaction: StatusAttack::keep_damage_reaction(index),
             index,
             parameter,
             owner,
@@ -328,7 +329,7 @@ impl Battle {
             e.insert(def.attack.context("missing immediate ATK")?);
         }
         let mut attack = self.immediate_attacks[&p.index].clone();
-        attack.damage = p.parameter as f32;
+        StatusAttack::configure_attack(&p, &mut attack);
         if received.is_none() {
             let seat = self
                 .roster

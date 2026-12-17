@@ -31,13 +31,6 @@ impl GameUi {
         Ok(())
     }
 
-    /// 只使用原版词条。错误时不预测材料及装备变化。
-    pub(crate) fn enchant_notice(&mut self, assets: &Assets, id: i32) -> Result<()> {
-        self.chatting
-            .system_notice(16, assets.strings.getStr(id)?.to_owned());
-        Ok(())
-    }
-
     /// 41E479 先区分请求是否受理，再看本次概率是否成功。
     pub(crate) fn enchant_reply(&mut self, assets: &Assets, reply: Reply) -> Result<()> {
         let id = match reply {
@@ -48,7 +41,7 @@ impl GameUi {
             Reply::Rejected(0x15) => 0x4a4e,
             Reply::Rejected(_) => 0x4a4f,
         };
-        self.enchant_notice(assets, id)
+        self.inventory_notice(assets, id)
     }
 
     /// 个人附魔入口使用背包的右键事件。选卡后按已学配方匹配背包装备，确认时重新检查整份计划。
@@ -150,11 +143,11 @@ impl GameUi {
             };
             if table.recipes.contains_key(&item.id) {
                 if !town {
-                    self.enchant_notice(assets, 0x4a41)?;
+                    self.inventory_notice(assets, 0x4a41)?;
                 } else if self.data.expert_recipes.contains(&item.id) {
-                    self.enchant_notice(assets, 0xac47)?;
+                    self.inventory_notice(assets, 0xac47)?;
                 } else if job != 1 || !table.can_learn(item.id, exp) {
-                    self.enchant_notice(assets, 0xac48)?;
+                    self.inventory_notice(assets, 0xac48)?;
                 } else {
                     return Ok((true, Some(Request::Learn { slot: cell.slot })));
                 }
@@ -162,11 +155,11 @@ impl GameUi {
             }
             if table.cards.contains_key(&item.id) {
                 if !town {
-                    self.enchant_notice(assets, 0x4a41)?;
+                    self.inventory_notice(assets, 0x4a41)?;
                     return Ok(handled);
                 }
                 if job != 1 {
-                    self.enchant_notice(assets, 0xac48)?;
+                    self.inventory_notice(assets, 0xac48)?;
                     return Ok(handled);
                 }
                 let Some(recipe) = self
@@ -176,7 +169,7 @@ impl GameUi {
                     .copied()
                     .find(|id| table.items.get(id).is_some_and(|row| row[1] == item.id))
                 else {
-                    self.enchant_notice(assets, 44130)?;
+                    self.inventory_notice(assets, 44130)?;
                     return Ok(handled);
                 };
                 self.close_enchant()?;
@@ -193,14 +186,14 @@ impl GameUi {
             {
                 let card = table.items[&w.recipe][1];
                 if !table.cards[&card].slots.contains(&equ.slot) {
-                    self.enchant_notice(assets, 0x4a4c)?;
+                    self.inventory_notice(assets, 0x4a4c)?;
                 } else if let Some(plan) =
                     EnchantPlan::prepare(catalog, &self.data.inventory, w.recipe, item.slot, exp)
                 {
                     w.pending = Some(plan);
                     self.manager.open(WindowKind::Popup(142), [42, 88])?;
                 } else {
-                    self.enchant_notice(assets, 44076)?;
+                    self.inventory_notice(assets, 44076)?;
                 }
                 return Ok(handled);
             }

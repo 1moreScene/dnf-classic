@@ -74,6 +74,13 @@ impl GameUi {
         Ok(())
     }
 
+    /// 装备缺料沿用技能的 0x357 模板、物品名查询及本地系统类别。
+    pub(crate) fn missing_item_notice(&mut self, assets: &Assets, item: u32) -> Result<()> {
+        let text = skill_message(assets, SkillUseFailure::MissingItem(item.try_into()?))?;
+        self.chatting.system_notice(16, text);
+        Ok(())
+    }
+
     /// 4EEAE0..4EEE5E 先通过原词条表取模板，缺料分支还要查 483830 的实际物品名。
     pub(crate) fn skill_notices(&mut self, assets: &Assets, actor: &PlayerCharacter) -> Result<()> {
         for event in &actor.skill_environment.outputs {

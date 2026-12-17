@@ -141,6 +141,7 @@ def apc_resources(dest, refresh_manifest=False):
 
 def run(refresh_manifest=False):
     """先复用普通怪物图集，再从原包按引用生成装备和专用对象增量。旧版 NPK 保持不变。"""
+    from audio_resources import build as build_audio
     dest = ROOT / 'dnf-client'
     incremental(dest, 'equipment-effect', 'equipment_effect_v2', dependencies(dest),
                 ('dungeon-monsters',), refresh_manifest)
@@ -154,6 +155,7 @@ def run(refresh_manifest=False):
     special_resources(dest, refresh_manifest)
     attack_resources(dest, refresh_manifest)
     apc_resources(dest, refresh_manifest)
+    build_audio(load_sources()['client'], dest, False, passive_hits=True, refresh_manifest=refresh_manifest)
 
 
 if __name__ == '__main__':

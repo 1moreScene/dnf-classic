@@ -69,6 +69,24 @@ pub struct CharacterAttributes {
     pub exorcism: i32,
 }
 impl CharacterAttributes {
+    /// 旧详情只保留体力，等级和转职取最新进度；普通情况以完整网络记录为准。
+    pub fn from_session(
+        doc: &dnf_pvf::character::Document,
+        character: &dnf_protocol::Character,
+        details: &dnf_protocol::player::CharacterDetails,
+        stats_outdated: bool,
+    ) -> Result<CharacterAttributes> {
+        let level = character.level.try_into()?;
+        let growth = character.grow_type();
+        if stats_outdated {
+            let stamina = *details.stats.raw.get(82).context("missing stamina")?;
+            CharacterAttributes::from_level_with_stamina(doc, level, growth, stamina)
+        } else {
+            CharacterAttributes::from_wire(doc, level, growth, &details.stats.raw)
+        }
+    }
+
+
     /// 公共整数能力追加使用同一回绕加法，不经过浮点暂存或读回面板。
     pub fn add_base(&mut self, tag: &str, value: i32) -> Result<()> {
         self.values

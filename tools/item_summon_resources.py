@@ -47,6 +47,8 @@ def prepare():
             images.difference_update(json.loads(file.read_bytes()).get('image_candidates',{}))
     assert 'sprite/map/npc/delilah.img' in images
     build(source,dest,images,'item-summon-resources.json',dict(sorted(scripts.items())),prefix='item_summon',refresh_manifest=True,string_tables=['npc.txt'])
+    # 440926、4DA1A1 共用的 APC 头顶血蓝图集，独立于地图和人偶编号。
+    build(source, dest, {'sprite/interface/apcgage.img'}, 'apc-gauge-resources.json', prefix='apc_gauge')
     print(len(images),len(scripts))
 
 

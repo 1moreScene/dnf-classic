@@ -27,7 +27,7 @@ pub struct ActiveCharacter {
     pending_level_up: Option<u8>,
 }
 impl ActiveCharacter {
-    /// 每次创建房间实例都使用当前已结算的穿戴清单，上一房间的范围变化先从角色撤回。
+    /// 首次进入副本使用当前穿戴清单，后续过门不再清空角色的效果表。
     pub(crate) fn enter_equipment(&mut self, seed: u32, now: i32) -> Result<()> {
         self.player
             .runtime
@@ -60,6 +60,7 @@ impl ActiveCharacter {
             .context("local character details missing on town entry")?;
         let mut active =
             Self::from_assets(assets, character, details, data.stats_outdated, now_ms)?;
+        active.sync_gravity(data)?;
         let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
         if details.skills.len() == info.skills.len()
             && info
@@ -94,7 +95,7 @@ impl ActiveCharacter {
         if self.bonuses.refresh_mastery(&mut self.player)? {
             let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
             let details = data.local_details().context("missing mastery details")?;
-            let mut attributes = Self::base_attributes(&doc, character, details, data.stats_outdated)?;
+            let mut attributes = CharacterAttributes::from_session(&doc, character, details, data.stats_outdated)?;
             self.bonuses.apply(&mut attributes)?;
             self.bonuses.install_attacks(&mut self.player.runtime.resources);
             self.projection.rebase(&mut attributes)?;
@@ -176,7 +177,7 @@ impl ActiveCharacter {
         };
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         result.player.runtime.attributes =
-            Self::base_attributes(&doc, character, details, stats_outdated)?;
+            CharacterAttributes::from_session(&doc, character, details, stats_outdated)?;
         result.install_effect(archive, details, &doc)?;
         result
             .bonuses
@@ -207,23 +208,6 @@ impl ActiveCharacter {
         Ok(result)
     }
 
-    /// 旧详情只保留体力，等级和转职取最新进度；普通情况以完整网络记录为准。
-    fn base_attributes(
-        doc: &dnf_pvf::character::Document,
-        character: &Character,
-        details: &CharacterDetails,
-        stats_outdated: bool,
-    ) -> Result<CharacterAttributes> {
-        let level = character.level.try_into()?;
-        let growth = character.grow_type();
-        if stats_outdated {
-            let stamina = *details.stats.raw.get(82).context("missing stamina")?;
-            CharacterAttributes::from_level_with_stamina(doc, level, growth, stamina)
-        } else {
-            CharacterAttributes::from_wire(doc, level, growth, &details.stats.raw)
-        }
-    }
-
     /// 通知 33、4 从紧凑记录重新计算，装备与临时效果只追加一次，不能逐次缩放旧面板。
     pub(crate) fn install_stamina(
         &mut self,
@@ -233,12 +217,30 @@ impl ActiveCharacter {
     ) -> Result<()> {
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         let details = data.local_details().context("missing stamina details")?;
-        let mut attributes = Self::base_attributes(&doc, character, details, data.stats_outdated)?;
+        let mut attributes = CharacterAttributes::from_session(&doc, character, details, data.stats_outdated)?;
         self.bonuses.apply(&mut attributes)?;
         self.projection.rebase(&mut attributes)?;
         self.player.runtime.attributes = attributes;
         self.player.on_attributes_changed(false, false)?;
         self.player.apply_stamina(true, true)
+    }
+
+    /// 同步本人两个物品空间，其他角色没有金库快照，不能套用本人的仓库重量。
+    pub(crate) fn sync_gravity(&mut self, data: &PlayerData) -> Result<()> {
+        let delta = self.bonuses.refresh_gravity(&self.catalog, data)?;
+        self.player.runtime.attributes.armor_ignore_attack[0] += delta;
+        Ok(())
+    }
+
+    /// 派生装备的挂接和撤销立即更新角色攻击资料，避免重复推进同帧的光环与召唤物。
+    pub(crate) fn sync_attack_status(&mut self) -> Result<()> {
+        if self.projection.sync_timed(
+            &mut self.player.runtime.attributes,
+            self.attack_instances.status_changes(),
+        )? {
+            self.player.on_attributes_changed(true, false)?;
+        }
+        Ok(())
     }
 
     /// 在当前穿戴中查询实际显示的展开动画来源，卸下时清除上一件的声音和触发记录。
@@ -250,7 +252,12 @@ impl ActiveCharacter {
     ) -> Result<()> {
         let mut source = None;
         self.attack_instances
-            .install(&self.catalog, &details.equipment)?;
+            .install(&self.catalog, &details.equipment, self.player.runtime.resources.now_ms)?;
+        // 4C86EC 卸下立即撤销。调用方稍后重建属性并统一通知角色。
+        self.projection.sync_timed(
+            &mut self.player.runtime.attributes,
+            self.attack_instances.status_changes(),
+        )?;
         let mut best = 0;
         for item in &details.equipment {
             if item.slot >= 9 {
@@ -377,16 +384,6 @@ impl ActiveCharacter {
     /// HUD、个人信息、检查点都借用职业执行器中的同一数值实例。
     pub fn status(&self) -> PlayerStatus<'_> {
         PlayerStatus::from_player(self.actor_id, &self.player, &self.rules)
-    }
-    /// 原公共状态帧独立于城镇虚拟角色的运动与绘制；仅数值变化要求重建界面。
-    pub fn update(&mut self, now_ms: i32) -> Result<bool> {
-        let before = (self.player.runtime.hp, self.player.usage.mp.value);
-        self.player.runtime.update_status(
-            now_ms,
-            &mut self.player.usage.mp,
-            &mut self.player.skill_environment,
-        )?;
-        Ok(before != (self.player.runtime.hp, self.player.usage.mp.value))
     }
     /// 对等通知按完整对象身份进入已有公共消费者；未知对象不污染本机数值。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {

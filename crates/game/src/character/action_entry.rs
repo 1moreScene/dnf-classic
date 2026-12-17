@@ -19,6 +19,7 @@ pub enum ActionMotion {
     Waiting,
     Moving,
     Sitting,
+    GetItem,
     Jump,
     JumpAttack,
     NormalAttack,
@@ -231,6 +232,7 @@ impl CommonActionState {
                 request.state,
                 CharacterState::Standing
                     | CharacterState::SittingMotion
+                    | CharacterState::PickUp
                     | CharacterState::Jump
                     | CharacterState::JumpAttack
                     | CharacterState::NormalAttack
@@ -306,6 +308,16 @@ impl CommonActionState {
                     physics.stop_acceleration_at_zero_velocity(2)?;
                 }
                 self.finish_ground_entry(old_state, environment);
+            }
+            CharacterState::PickUp => {
+                // 4E91ED 通过 +614 安装拾取动作，清除两轴速度和移动方向。
+                let body = environment.body_motion(ActionMotion::GetItem, 0);
+                ensure!(body.is_some(), "missing [getitem motion]");
+                environment.install_body_motion(body)?;
+                Self::zero_axes(movement, physics)?;
+                movement.set_rates([0, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
+                movement.set_directions([MovementDirection::Stopped; 2], false, physics, environment)?;
+                self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
             }
             CharacterState::SittingMotion => {
                 let body = environment.body_motion(ActionMotion::Sitting, 0);

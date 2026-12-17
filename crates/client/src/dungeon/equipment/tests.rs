@@ -1,0 +1,520 @@
+//! 用洛兰实景和原始穿戴快照验证派生装备、库存、聊天和攻击属性。
+use super::*;
+use crate::{font::Font, game_ui::GameUi};
+use dnf_game::character::action_entry::ActionEntryEnvironment;
+use dnf_game::character::attribute_record::AttributeRecord;
+use dnf_game::combat::damage::AttackerDamageProperties;
+use dnf_protocol::{
+    inventory::Item,
+    nudp::{FLUSH_MS, NUDPCore, PeerMessage},
+    peer::{HitPacket, ObjectMessage, TIMED_EQUIPMENT},
+    player::{CharacterDetails, CharacterStats, EquippedItem},
+};
+
+/// 从伤害消费者取得截断后的物理、魔法武器攻击。
+fn attack_values(actor: &ActiveCharacter) -> Result<[f32; 2]> {
+    let r = &actor.player.runtime;
+    Ok(AttackerDamageProperties::initial_character(&r.attributes, 0, r.level)?.weapon_attack)
+}
+
+/// NUDP 可靠队列重复投递相同数据报，验证状态与命中顺序以及去重。
+fn transfer(sender: u8, messages: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
+    let target = 1 - sender;
+    let mut from = NUDPCore::new(sender)?;
+    let mut to = NUDPCore::new(target)?;
+    from.register(target)?;
+    to.register(sender)?;
+    let mut packets = Vec::new();
+    for m in &messages {
+        packets.extend(from.send(target, &m.encode(), true, 0)?);
+    }
+    packets.extend(from.update(FLUSH_MS + 1)?.into_iter().map(|(_, p)| p));
+    for p in packets {
+        for _ in 0..2 {
+            let ack = to.receive(sender, &p)?;
+            from.receive(target, &ack)?;
+        }
+    }
+    let received = to
+        .drain()
+        .map(|(_, p)| PeerMessage::decode(&p))
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(received, messages);
+    Ok(received)
+}
+
+/// 两种控制归属分别结算一模一样的普通攻击，避免在同只怪物上叠加受击历史。
+fn party_room(assets: &mut Assets, id: u16, leader: u8) -> Result<(DungeonScene, ActiveCharacter)> {
+    use dnf_protocol::{dungeon::Notification, party::Party, player::PlayerData};
+    let (mut room, _) = super::super::meteor_test::setup(assets, 0)?;
+    let (role, details) = loadout(assets, id)?;
+    let mut actor = ActiveCharacter::from_assets(assets, &role, &details, false, 0)?;
+    actor.player.runtime.controlling = true;
+    super::super::party::spawn(room.entry.room().unwrap(), &mut actor, 0)?;
+    let party = Party {
+        id: 1,
+        title: 0,
+        capacity: 2,
+        members: [Some(9), Some(10), None, None],
+        leader,
+    };
+    let other = if id == 9 { 10 } else { 9 };
+    let (role, details) = loadout(assets, other)?;
+    room.install_party(
+        assets,
+        Some(party),
+        id,
+        &BTreeMap::from([(other, role)]),
+        &PlayerData {
+            details: vec![details],
+            ..Default::default()
+        },
+        0,
+    )?;
+    room.await_finish()?;
+    room.confirm(
+        assets,
+        &MapCatalog::load(&assets.pvf)?,
+        &Notification::FinishLoading.frame()?,
+        0,
+    )?;
+    for a in [&mut actor, &mut room.others[0].active] {
+        let r = &mut a.player.runtime;
+        let h = r.resources.load_attack(
+            &assets.pvf,
+            dnf_game::character::motion_player::AttackSelection::Normal(0),
+        )?;
+        r.resources.install_attack_info(h)?;
+        r.resources.now_ms = 100;
+    }
+    assert_eq!(room.combat.battle.monsters[0].master(), Some(party.host()));
+    Ok((room, actor))
+}
+
+/// 对照未激活、佩戴者结算和队友结算的实际扣血与 14 号报告。
+#[test]
+fn soul_chaser_party() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut source, mut owner) = party_room(&mut assets, 9, 1)?;
+    let (mut peer, mut other) = party_room(&mut assets, 10, 1)?;
+    let (mut plain, mut base) = party_room(&mut assets, 9, 0)?;
+    let (mut reference, _) = party_room(&mut assets, 9, 0)?;
+    let pvf = &assets.pvf;
+    let baseline = attack_values(&owner)?;
+    let target = source.combat.battle.monsters[0].identity();
+    let hit = HitPacket {
+        attacker: owner.player.runtime.network_identity.unwrap(),
+        target,
+        contact_x_bits: 200f32.to_bits(),
+        contact_remaining: [180, 0, 10, 10, 10],
+        stuck: false,
+        random_seed: 128,
+    };
+    let mut bag = CNRDInventory::default();
+    bag.spaces.entry(0).or_default().insert(
+        73,
+        Item {
+            id: 3187,
+            slot: 73,
+            additional: 2,
+            ..Default::default()
+        },
+    );
+    for ok in [false, true] {
+        source
+            .materials
+            .refresh(&bag, &mut owner.player.skill_environment.inventory);
+        for _ in 0..2 {
+            source.event(
+                &mut owner,
+                pvf,
+                EquipmentEvent::AttackSuccess,
+                EventContext {
+                    target: Some(target),
+                    ..Default::default()
+                },
+                100,
+            )?;
+        }
+        assert!(source.outgoing.is_empty());
+        assert_eq!(attack_values(&owner)?, baseline);
+        assert_eq!(
+            source.materials.take_request(),
+            Some(vec![Material {
+                slot: 73,
+                id: 3187,
+                amount: 1
+            }])
+        );
+        source.material_result(&mut owner, pvf, ok)?;
+        assert_eq!(source.outgoing.len(), usize::from(ok));
+    }
+    let active = attack_values(&owner)?;
+    assert_ne!(active, baseline);
+    assert_eq!(attack_values(&peer.others[0].active)?, baseline);
+    let packet = TimedEquipmentPacket::decode_body(&source.outgoing[0].body)?;
+    assert_eq!(packet.remaining_ms, 60_000);
+    for bad in [
+        TimedEquipmentPacket {
+            owner: [0x111, 10],
+            ..packet
+        },
+        TimedEquipmentPacket {
+            seed: packet.seed ^ 1,
+            ..packet
+        },
+        TimedEquipmentPacket { slot: 9, ..packet },
+        TimedEquipmentPacket {
+            item: 20110,
+            ..packet
+        },
+        TimedEquipmentPacket {
+            remaining_ms: 60_001,
+            ..packet
+        },
+    ] {
+        assert!(!peer.receive(9, bad.message(), &mut other, pvf)?);
+    }
+    assert!(!peer.receive(10, packet.message(), &mut other, pvf)?);
+    assert!(TimedEquipmentPacket::decode_body(&packet.message().body[..18]).is_err());
+    assert_eq!(attack_values(&peer.others[0].active)?, baseline);
+    source
+        .outgoing
+        .push(ObjectMessage::Hit(hit.clone()).message()?);
+    let before = peer.combat.battle.monsters[0].hp;
+    for message in transfer(0, std::mem::take(&mut source.outgoing))? {
+        assert!(peer.receive(9, message, &mut other, pvf)?);
+    }
+    assert!(!peer.receive(9, packet.message(), &mut other, pvf)?);
+    assert_eq!(attack_values(&peer.others[0].active)?, active);
+    assert_eq!(attack_values(&other)?, baseline);
+    assert!(!peer.materials.pending() && peer.materials.notices.is_empty());
+    assert!(
+        plain
+            .combat
+            .battle
+            .receive_hit(&mut base.player, hit.clone())?
+    );
+    assert!(
+        reference
+            .combat
+            .battle
+            .receive_hit(&mut owner.player, hit)?
+    );
+    let report = |scene: &mut DungeonScene| {
+        let m = &mut scene.combat.battle.monsters[0];
+        let reports = m.take_damage_reports();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(before - m.hp, reports[0].applied);
+        reports[0]
+    };
+    let normal = report(&mut plain);
+    let local = report(&mut reference);
+    let remote = report(&mut peer);
+    eprintln!(
+        "灵魂猎者实际扣血 未激活 {} 本机 {} 队友 {}",
+        normal.applied, local.applied, remote.applied
+    );
+    assert!(local.damage > normal.damage && local.applied > normal.applied);
+    assert_eq!(
+        (local.damage, local.applied),
+        (remote.damage, remote.applied)
+    );
+    source.combat.pending_damage.push(EventContext {
+        target: Some(target),
+        ..Default::default()
+    });
+    for message in transfer(1, vec![remote.message()])? {
+        assert!(source.receive(10, message, &mut owner, pvf)?);
+    }
+    assert_eq!(
+        source.combat.battle.monsters[0].hp,
+        peer.combat.battle.monsters[0].hp
+    );
+    assert!(source.combat.pending_damage.is_empty() && !source.materials.pending());
+
+    owner.player.runtime.resources.now_ms = 20_100;
+    source.refresh_peer_state();
+    source.collect_status(&owner)?;
+    let snapshot = source
+        .outgoing
+        .drain(..)
+        .find(|m| m.opcode == TIMED_EQUIPMENT)
+        .unwrap();
+    assert_eq!(
+        TimedEquipmentPacket::decode_body(&snapshot.body)?.remaining_ms,
+        40_000
+    );
+    // 另一名接收者在离线后重建基准，不再收到撤销，也必须按剩余量自行到期。
+    other.player.runtime.resources.now_ms = 20_100;
+    assert!(
+        source.receive(
+            10,
+            TimedEquipmentPacket {
+                owner: other.player.runtime.network_identity.unwrap(),
+                ..TimedEquipmentPacket::decode_body(&snapshot.body)?
+            }
+            .message(),
+            &mut owner,
+            pvf
+        )?
+    );
+    assert_eq!(attack_values(&source.others[0].active)?, active);
+    source.update_auras(&mut owner, pvf, 60_100)?;
+    assert_eq!(attack_values(&source.others[0].active)?, baseline);
+    let stop = source
+        .outgoing
+        .drain(..)
+        .find(|m| m.opcode == TIMED_EQUIPMENT)
+        .unwrap();
+    assert!(peer.receive(9, stop, &mut other, pvf)?);
+    assert_eq!(attack_values(&peer.others[0].active)?, baseline);
+    Ok(())
+}
+
+/// 两端从同一份等级、武器和项链资料重建角色。
+fn loadout(assets: &Assets, actor_id: u16) -> Result<(Character, CharacterDetails)> {
+    let character = Character {
+        slot: 0,
+        name: String::new(),
+        job: 0,
+        growth: 0,
+        level: 60,
+        pvp_grade: 0,
+        appearance: vec![dnf_protocol::Appearance {
+            slot: 9,
+            item: 27708,
+            attribute: 0,
+            look: 0,
+            enchant: 0,
+        }],
+    };
+    let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, 0)?;
+    let item = |slot, id| EquippedItem {
+        slot,
+        id,
+        durability: 35,
+        attribute: 0,
+        look: 0,
+        enchant: 0,
+        additional: 0,
+        enhance_type: 0,
+        enhance_value: 0,
+        avatar_sockets: vec![],
+    };
+    let details = CharacterDetails {
+        actor_id,
+        experience: 0,
+        stats: CharacterStats::new(AttributeRecord::for_level(&doc, 60, 0)?.wire(100))?,
+        equipment: vec![item(9, 27708), item(16, 20143)],
+        skills: vec![],
+        creature_level: 0,
+        extensions: [0; 3],
+    };
+    Ok((character, details))
+}
+
+/// 装备事件与时间事件分别输入，验证缺料通知、补料、真实扣料正文、回执与穿脱。
+#[test]
+fn soul_chaser() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.load_chinese_numbered_strings()?;
+    let (mut scene, mut actor) = super::super::meteor_test::setup(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut ui = GameUi::default();
+    let (character, mut details) = loadout(&assets, actor.actor_id)?;
+    actor.install_details(&assets.pvf, &character, &details, true)?;
+    let baseline = attack_values(&actor)?;
+    let expected = actor.player.runtime.attributes.weapon_attack.map(|mut v| {
+        v.multiplier += 0.2;
+        v.integer() as f32
+    });
+    assert!(expected[0] > baseline[0] && expected[1] > baseline[1]);
+    let target = scene.combat.battle.monsters[0].identity();
+    let fire = |s: &mut DungeonScene, a: &mut ActiveCharacter, assets: &Assets, event, now| {
+        s.event(
+            a,
+            &assets.pvf,
+            event,
+            EventContext {
+                target: Some(target),
+                damage_known: true,
+                ..Default::default()
+            },
+            now,
+        )
+    };
+    let hit = EquipmentEvent::AttackSuccess;
+    let mut bag = CNRDInventory::default();
+    scene
+        .materials
+        .refresh(&bag, &mut actor.player.skill_environment.inventory);
+    for event in [
+        EquipmentEvent::Timer,
+        EquipmentEvent::Hit,
+        EquipmentEvent::EventAttackSuccess,
+    ] {
+        fire(&mut scene, &mut actor, &assets, event, 0)?;
+    }
+    actor.player.runtime.controlling = false;
+    fire(&mut scene, &mut actor, &assets, hit, 0)?;
+    actor.player.runtime.controlling = true;
+    assert!(scene.materials.notices.is_empty());
+    for now in [0, 0, 1, 59_999] {
+        fire(&mut scene, &mut actor, &assets, hit, now)?;
+    }
+    assert_eq!(scene.materials.notices, [3187]);
+    assert!(!scene.materials.pending());
+    assert_eq!(attack_values(&actor)?, baseline);
+    scene.materials.notify_missing(&mut ui, &assets)?;
+    ui.chatting.update(&mut font, 59_999, true, false)?;
+    assert_eq!(ui.chatting.last_line(), Some("缺少[灵魂晶石]物品"));
+    let mut hud = Scene::from_document(
+        "test",
+        dnf_pvf::ui::Document {
+            encoding: "UTF-8",
+            controls: vec![],
+        },
+        &mut assets,
+    )?;
+    ui.chatting.build(&mut hud, &mut assets, &mut font)?;
+    let line = hud.state(hud.find("chat:line:0")?)?;
+    assert_eq!(line.position, [21, 61]);
+    assert!(line.visible);
+    fire(&mut scene, &mut actor, &assets, hit, 60_000)?;
+    assert_eq!(scene.materials.notices, [3187]);
+    scene.materials.notify_missing(&mut ui, &assets)?;
+
+    bag.spaces.entry(0).or_default().insert(
+        73,
+        Item {
+            id: 3187,
+            slot: 73,
+            additional: 2,
+            ..Default::default()
+        },
+    );
+    scene
+        .materials
+        .refresh(&bag, &mut actor.player.skill_environment.inventory);
+    scene.update_auras(&mut actor, &assets.pvf, 61_000)?;
+    assert!(!scene.materials.pending());
+    for _ in 0..2 {
+        fire(&mut scene, &mut actor, &assets, hit, 61_000)?;
+    }
+    assert_eq!(attack_values(&actor)?, expected);
+    let rows = scene.materials.take_request().unwrap();
+    assert_eq!(
+        rows,
+        [Material {
+            slot: 73,
+            id: 3187,
+            amount: 1
+        }]
+    );
+    assert_eq!(Material::parse(&Material::body(&rows, 0)?)?.0, rows);
+    let update = Material::remaining(&rows, &bag)?;
+    bag.apply(&update.body(false)?, false)?;
+    assert_eq!(bag.spaces[&0][&73].additional, 1);
+    scene.material_result(&mut actor, &assets.pvf, true)?;
+    actor.install_details(&assets.pvf, &character, &details, true)?;
+    scene.materials.change_room(&mut actor)?;
+    actor.enter_equipment(1, 62_000)?;
+    assert_eq!(attack_values(&actor)?, expected);
+    scene
+        .materials
+        .refresh(&bag, &mut actor.player.skill_environment.inventory);
+    scene.update_auras(&mut actor, &assets.pvf, 120_000)?;
+    fire(&mut scene, &mut actor, &assets, hit, 120_999)?;
+    assert_eq!(attack_values(&actor)?, expected);
+    scene.update_auras(&mut actor, &assets.pvf, 121_000)?;
+    fire(
+        &mut scene,
+        &mut actor,
+        &assets,
+        EquipmentEvent::Timer,
+        121_000,
+    )?;
+    assert!(!scene.materials.pending());
+    assert!(scene.materials.notices.is_empty());
+    assert_eq!(attack_values(&actor)?, baseline);
+    fire(&mut scene, &mut actor, &assets, hit, 121_001)?;
+    assert_eq!(scene.materials.take_request(), Some(rows.clone()));
+    scene.material_result(&mut actor, &assets.pvf, false)?;
+    assert_eq!(attack_values(&actor)?, baseline);
+    scene
+        .materials
+        .refresh(&bag, &mut actor.player.skill_environment.inventory);
+    fire(&mut scene, &mut actor, &assets, hit, 121_002)?;
+    scene.materials.change_room(&mut actor)?;
+    assert!(!scene.materials.pending());
+    assert_eq!(attack_values(&actor)?, baseline);
+    scene
+        .materials
+        .refresh(&bag, &mut actor.player.skill_environment.inventory);
+    fire(&mut scene, &mut actor, &assets, hit, 121_003)?;
+    assert_eq!(scene.materials.take_request(), Some(rows));
+    assert_eq!(attack_values(&actor)?, expected);
+    details.equipment.pop();
+    actor.install_details(&assets.pvf, &character, &details, true)?;
+    scene.material_result(&mut actor, &assets.pvf, true)?;
+    assert_eq!(attack_values(&actor)?, baseline);
+    fire(&mut scene, &mut actor, &assets, hit, 121_004)?;
+    assert!(scene.materials.notices.is_empty() && !scene.materials.pending());
+    Ok(())
+}
+
+/// 两份独立房间回放队员的人偶，验证过门不重发 2E，首个运动包仍由召唤者发出。
+#[test]
+#[ignore]
+fn consumable_summons_party() -> Result<()> {
+    use dnf_protocol::dungeon::{MapCreateInfo, MapInfo, Notification, StartMap};
+    use dnf_protocol::peer::{CREATE_APC, MOTION, USE_ITEM};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let (mut source, mut owner) = party_room(&mut assets, 9, 1)?;
+    let (mut peer, mut other) = party_room(&mut assets, 10, 1)?;
+    source.used_stackable(&mut owner, &assets.pvf, 2600034, 100, &mut Default::default())?;
+    source.update_auras(&mut owner, &assets.pvf, 100)?;
+    source.update_auras(&mut owner, &assets.pvf, 1600)?;
+    let msgs = transfer(0, std::mem::take(&mut source.outgoing))?;
+    // 18h 到达时队友的位置可能尚未同步，2Eh 的生成点才是双方选点的依据。
+    peer.others[0].active.player.runtime.physics.axes[0].position += 36.0;
+    for opcode in [USE_ITEM, CREATE_APC] {
+        let msg = msgs.iter().find(|p| p.opcode == opcode).context("missing APC packet")?;
+        assert!(peer.receive(9, msg.clone(), &mut other, &assets.pvf)?);
+    }
+    peer.update_auras(&mut other, &assets.pvf, 1600)?;
+    assert_eq!(source.combat.battle.apcs[0].player.runtime.position(),
+               peer.combat.battle.apcs[0].player.runtime.position());
+    let id = source.combat.battle.apcs[0].identity();
+    let first = source.combat.position;
+    let next = source.entry.layout().unwrap().rooms.iter()
+        .find(|r| r.exits.contains(&first)).unwrap();
+    let start = Notification::StartMap(StartMap {
+        position: next.position, map_random_seed: 2000, dungeon_flags: 0,
+        info: MapInfo::Create(MapCreateInfo {
+            map_index: next.maps[0], monsters: vec![], items: vec![], hell_enabled: 0,
+        }),
+    }).frame()?;
+    for (room, active, controlling) in [(&mut source, &mut owner, true), (&mut peer, &mut other, false)] {
+        room.change_room(&mut assets, &maps, &start, active, &mut Default::default(), 2000)?;
+        room.await_finish()?;
+        room.confirm(&assets, &maps, &Notification::FinishLoading.frame()?, 2000)?;
+        room.update_auras(active, &assets.pvf, 2000)?;
+        assert!(!room.outgoing.iter().any(|p| p.opcode == CREATE_APC));
+        assert_eq!(room.combat.battle.apcs.len(), 1);
+        let a = &room.combat.battle.apcs[0];
+        assert_eq!((a.identity(), a.master, a.player.runtime.controlling), (id, Some(9), controlling));
+    }
+    let mut messages = Vec::new();
+    source.combat.battle.collect_peer([0x111,9], source.combat.position, 2000, &mut messages)?;
+    let motion = messages.into_iter().find(|m| m.opcode == MOTION).context("missing APC motion")?;
+    assert!(peer.receive(9, motion, &mut other, &assets.pvf)?);
+    assert_eq!(source.combat.battle.apcs[0].player.runtime.position(),
+               peer.combat.battle.apcs[0].player.runtime.position());
+    Ok(())
+}

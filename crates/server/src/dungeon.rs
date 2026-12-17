@@ -121,7 +121,7 @@ impl Session {
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
             return Ok(false);
         };
-        if !dnf_protocol::inventory::status_wear_slot(slot)
+        if !dnf_protocol::inventory::equipment_wear_slot(slot)
             || !store.leases.contains(&row.id)
             || !ready
         {
@@ -138,7 +138,7 @@ impl Session {
                 .equipment
                 .0
                 .get(&item.id)
-                .is_some_and(|equ| equ.max_durability.unwrap_or_default() > 0)
+                .is_some_and(|equ| equ.slot == slot && equ.max_durability.unwrap_or_default() > 0)
         {
             return Ok(false);
         }

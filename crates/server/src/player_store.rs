@@ -44,6 +44,7 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         character_id INTEGER NOT NULL,skill_id INTEGER NOT NULL,slot_index INTEGER NOT NULL,
         PRIMARY KEY(character_id,skill_id),UNIQUE(character_id,slot_index),
         FOREIGN KEY(character_id,skill_id) REFERENCES character_skills(character_id,skill_id) ON DELETE CASCADE);")?;
+    crate::item_attr::schema(database)?;
     // 旧库只有可用余额，不能从余额反推已发等级。保留现有等级，选角时再补齐遗漏区间。
     if !database
         .prepare(

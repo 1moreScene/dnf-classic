@@ -85,11 +85,7 @@ impl SpeechState {
     }
     /// 4D1762 分派新状态；4D188D 的站立事件只从状态一返回时触发。
     pub(super) fn update(&mut self, c: &Character, p: &PlayerCharacter) {
-        let state = if p.runtime.hp.dead {
-            5
-        } else {
-            p.runtime.action.state.native_code()
-        };
+        let state = p.runtime.action.state.native_code();
         let previous = std::mem::replace(&mut self.state, state);
         if state == previous {
             return;

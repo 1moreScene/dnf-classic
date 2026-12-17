@@ -375,7 +375,7 @@ impl DurabilityPacket {
         };
         r.finish()?;
         ensure!(
-            crate::inventory::status_wear_slot(packet.slot),
+            crate::inventory::equipment_wear_slot(packet.slot),
             "invalid durability slot"
         );
         Ok(packet)
@@ -385,6 +385,8 @@ impl DurabilityPacket {
 /// 4FA3A0 的无 PTL 单物件分支，+374 正文由 6BE920 填充，接收入口 6BE9D0。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusObjectPacket {
+    /// 6BE920 在附加数据 +10h 写入此标志，为零时 6BE9D0 清除物件 ATK 的受击反应。
+    pub keep_damage_reaction: bool,
     pub owner: Option<[u16; 2]>,
     pub identity: [u16; 2],
     pub index: u16,
@@ -511,6 +513,7 @@ impl StatusObjectPacket {
     pub fn message(&self) -> PeerMessage {
         let mut data = [0; 18];
         data[..4].copy_from_slice(&ids(&[self.target]));
+        data[16] = u8::from(self.keep_damage_reaction);
         for (v, dest) in self
             .contact
             .into_iter()
@@ -554,10 +557,12 @@ impl StatusObjectPacket {
         for v in &mut contact {
             *v = r.u16()? as i16;
         }
-        ensure!(r.u8()? == 0, "unexpected object flags");
+        let flag = r.u8()?;
+        ensure!(flag <= 1, "unexpected object flags");
         r.u8()?;
         r.finish()?;
         Ok(Self {
+            keep_damage_reaction: flag != 0,
             identity: id,
             index,
             parameter,
@@ -654,7 +659,10 @@ mod tests {
         };
         assert_eq!(wear.message().body, [17, 1, 2, 0, 9]);
         assert_eq!(DurabilityPacket::decode_body(&wear.message().body)?, wear);
-        assert!(DurabilityPacket::decode_body(&[17, 1, 2, 0, 2]).is_err());
+        for slot in 0..=u8::MAX {
+            let decoded = DurabilityPacket::decode_body(&[17, 1, 2, 0, slot]);
+            assert_eq!(decoded.is_ok(), (9..=18).contains(&slot));
+        }
         let damage = HpDamagePacket {
             attacker: [0xf001, 8],
             target: [0x111, 9],
@@ -670,7 +678,8 @@ mod tests {
         let m = damage.message();
         assert_eq!((m.kind, m.opcode, m.body.len()), (2, 20, 40));
         assert_eq!(HpDamagePacket::decode_body(&m.body)?, damage);
-        let packet = StatusObjectPacket {
+        let mut packet = StatusObjectPacket {
+            keep_damage_reaction: false,
             owner: None,
             identity: damage.attacker,
             target: damage.target,
@@ -682,7 +691,16 @@ mod tests {
         let object = packet.message();
         assert_eq!((object.kind, object.opcode, object.body.len()), (2, 21, 54));
         assert!(StatusObjectPacket::stationary(&object.body));
+        // 33 字节创建头后是 18 字节附加数据，末尾另有三个选项字节。
+        let flag = 33 + 16;
+        assert_eq!(&object.body[flag..], &[0, 0, 0, 0, 0]);
         assert_eq!(StatusObjectPacket::decode_body(&object.body)?, packet);
+        packet.keep_damage_reaction = true;
+        let mut body = packet.message().body;
+        assert_eq!(&body[flag..], &[1, 0, 0, 0, 0]);
+        assert_eq!(StatusObjectPacket::decode_body(&body)?, packet);
+        body[flag] = 2;
+        assert!(StatusObjectPacket::decode_body(&body).is_err());
         Ok(())
     }
 }

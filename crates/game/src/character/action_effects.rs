@@ -61,8 +61,7 @@ pub struct ArmorFrame {
 pub struct ActionEffects {
     cancel: Option<CancelEffect>,
     cancel_draw_started: Option<i32>,
-    previous_armor: bool,
-    armor_entry: Option<i32>,
+    outline: ArmorOutline,
     damage_started: Option<i32>,
     pending_damage: Option<(i32, [i32; 3])>,
     resources: Option<Arc<ArmorResources>>,
@@ -197,25 +196,19 @@ impl ActionEffects {
         Ok(())
     }
 
-    /// 4BC3A0。只有 ANI 类别从非一变成一才放大，运行时覆盖只参与持续显示门。
+    /// 4BC3A0 使用当前描边倍率，主体帧与 CNSuperArmor 分别维护起始时刻。
     fn armor_frame(&mut self, actor: &mut CharacterRuntime, now: i32) -> Option<ArmorFrame> {
         let declared = actor.resources.motions.frame_damage_type() == 1;
-        if declared && !self.previous_armor && self.armor_entry.is_none() && now != 0 {
-            self.armor_entry = Some(now);
-        }
-        self.previous_armor = declared;
-        if self.armor_entry.is_none() && !actor.shows_super_armor() {
-            return None;
-        }
-        let mut scale_delta = 0.;
-        if let Some(start) = self.armor_entry {
-            let age = now.wrapping_sub(start);
-            scale_delta = interpolate_range(1.5, 1., age, ARMOR_ENTRY_MS) as f32 - 1.;
-            if age > ARMOR_ENTRY_MS {
-                self.armor_entry = None;
-            }
-        }
-        let (color, hit_offset) = if self.damage_started.is_some() {
+        // 5BB804..5BB84D 写 +21D4，4BC546 使用大于一的部分。主体帧有自己的覆盖。
+        let scale_delta = actor
+            .resources
+            .motions
+            .equipment_super_armor
+            .map(|start| actor.resources.now_ms.wrapping_sub(start))
+            .filter(|age| (0..150).contains(age))
+            .map_or(0., |age| interpolate_range(1.5, 1., age, 150) as f32 - 1.);
+        let mut frame = self.outline.sample(declared, actor.shows_super_armor(), now, scale_delta)?;
+        if self.damage_started.is_some() {
             // 4BC66B 两次取样，水平居中时竖直方向只能取两端。
             let x = (actor.damage.random_value() % 3) as i32 - 1;
             let next = actor.damage.random_value();
@@ -229,8 +222,44 @@ impl ActionEffects {
             } else {
                 [255, 0, 0]
             };
-            (color, Some([5 * x, 5 * y]))
-        } else {
+            frame.color = color;
+            frame.hit_offset = Some([5 * x, 5 * y]);
+        }
+        Some(frame)
+    }
+}
+
+/// 角色和怪物共用主体帧的霸体进入时间，装备倍率与受击偏移由调用者提供。
+#[derive(Default)]
+pub(crate) struct ArmorOutline {
+    previous_armor: bool,
+    armor_entry: Option<i32>,
+}
+
+impl ArmorOutline {
+    /// 4BC3A0 的入场缩放和常驻描边使用对象时钟，绘制次数不改变相位。
+    pub(crate) fn sample(
+        &mut self,
+        declared: bool,
+        visible: bool,
+        now: i32,
+        mut scale_delta: f32,
+    ) -> Option<ArmorFrame> {
+        if declared && !self.previous_armor && self.armor_entry.is_none() && now != 0 {
+            self.armor_entry = Some(now);
+        }
+        self.previous_armor = declared;
+        if self.armor_entry.is_none() && !visible {
+            return None;
+        }
+        if let Some(start) = self.armor_entry {
+            let age = now.wrapping_sub(start);
+            scale_delta = interpolate_range(1.5, 1., age, ARMOR_ENTRY_MS) as f32 - 1.;
+            if age > ARMOR_ENTRY_MS {
+                self.armor_entry = None;
+            }
+        }
+        let color = {
             // 4A2510 在两个半周期上分别插值，4BC78C 将负绿色分量钳至零。
             let phase = now % 500;
             let green = if phase < 250 {
@@ -238,12 +267,12 @@ impl ActionEffects {
             } else {
                 interpolate_range(200., -100., phase - 250, 250)
             };
-            ([255, truncate_i32(green).max(0) as u8, 0], None)
+            [255, truncate_i32(green).max(0) as u8, 0]
         };
         Some(ArmorFrame {
             scale_delta,
             color,
-            hit_offset,
+            hit_offset: None,
         })
     }
 }

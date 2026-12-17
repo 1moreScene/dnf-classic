@@ -1,6 +1,8 @@
 //! A41B46、A422E0 与 A4F9B0 使用本机操控角色，和目标头顶的状态特效各自计时。
+mod change;
 use crate::{assets::Assets, layout, scene::Scene, town::MapScene};
 use anyhow::{Context, Result};
+use change::Changes;
 use dnf_game::{
     animation::CNRDAnimation,
     character::{active_status::ActiveStatus, runtime::CharacterRuntime},
@@ -67,6 +69,7 @@ impl ChangeStatusIconInfo {
         index: usize,
         now: i32,
         experience: Option<i32>,
+        changes: &Changes,
     ) -> Result<()> {
         const IMAGE: &str = "interface/status_icon.img";
         if let Some(t) = &self.transition {
@@ -100,7 +103,9 @@ impl ChangeStatusIconInfo {
                 if layer == 1 && 85 + 22 * (index as i32) < 0x131 {
                     let Some(kind) = self.kind else {
                         // 9E89A0 由两次格式化将四个百分号还原为一个。
-                        if let Some(percent) = experience {
+                        if self.frame == 0x5d
+                            && let Some(percent) = experience
+                        {
                             let text = assets
                                 .strings
                                 .getStr(0xa46b)?
@@ -112,6 +117,16 @@ impl ChangeStatusIconInfo {
                                 crate::help::HelpAnchor::ActiveStatus,
                                 text,
                             )?;
+                        } else {
+                            let text = changes.help(self.frame, assets)?;
+                            if !text.is_empty() {
+                                scene.register_help_at(
+                                    id,
+                                    [0, 0, 22, 22],
+                                    crate::help::HelpAnchor::ActiveStatus,
+                                    text,
+                                )?;
+                            }
                         }
                         continue;
                     };
@@ -187,6 +202,38 @@ impl Shake {
     }
 }
 
+/// 对照 Python 执行原 A42BD0、A42AF0 得到的完整分派，包括越界和无图标分支。
+#[test]
+fn breakable_fairy_icon_table() {
+    let Ok(rows) = std::env::var("DNF_FAIRY_FRAMES") else {
+        return;
+    };
+    assert_eq!(rows.lines().count(), 52 * 3 + 19);
+    for line in rows.lines() {
+        let row = line
+            .split_whitespace()
+            .map(|x| x.parse::<i32>().unwrap())
+            .collect::<Vec<_>>();
+        match row.as_slice() {
+            &[kind, amount, expected] => assert_eq!(
+                change::frame(kind, amount).unwrap_or(0x74),
+                expected,
+                "{line}"
+            ),
+            &[kind, expected] => assert_eq!(
+                ActiveStatus::ALL
+                    .get(kind as usize)
+                    .copied()
+                    .and_then(icon)
+                    .unwrap_or(0x74),
+                expected,
+                "{line}"
+            ),
+            _ => panic!("{line}"),
+        }
+    }
+}
+
 /// A42AF0 的 74h 是无图标哨兵，不作为 IMG 帧号绘制。
 fn icon(kind: ActiveStatus) -> Option<i32> {
     use ActiveStatus::*;
@@ -209,6 +256,43 @@ fn icon(kind: ActiveStatus) -> Option<i32> {
 }
 
 impl ActiveStatusHud {
+    /// A44790、A4BD00 按帧号共用一格，最后一个来源解除才移出。重入沿用原槽。
+    fn sync_icons(
+        icons: &mut Vec<ChangeStatusIconInfo>,
+        frames: impl Iterator<Item = (i32, Option<ActiveStatus>)>,
+        now: i32,
+    ) {
+        // 74h 以下的帧号可以共用一个位集。维护原有插入顺序，不按帧号排序。
+        let mut present = 0u128;
+        let mut existing = 0u128;
+        for entry in icons.iter() {
+            existing |= 1u128 << entry.frame;
+        }
+        let mut added = Vec::new();
+        for (frame, kind) in frames {
+            let bit = 1u128 << frame;
+            if (existing | present) & bit == 0 {
+                added.push((frame, kind));
+            }
+            present |= bit;
+        }
+        let mut index = 0;
+        icons.retain_mut(|entry| {
+            let active = present & (1u128 << entry.frame) != 0;
+            let keep = entry.update(active, now, index);
+            index += usize::from(keep);
+            keep
+        });
+        for (frame, kind) in added {
+            let transition = Some(ChangeStatusIconInfo::transition(true, now, icons.len()));
+            icons.push(ChangeStatusIconInfo {
+                kind,
+                frame,
+                transition,
+            });
+        }
+    }
+
     /// 重新进入城镇后从角色的剩余效果恢复常驻图标。
     pub(crate) fn town_experience(
         scene: &mut Scene,
@@ -221,16 +305,17 @@ impl ActiveStatusHud {
             frame: 0x5d,
             transition: None,
         }
-        .draw(scene, assets, 0, 0, Some(percent))
+        .draw(scene, assets, 0, 0, Some(percent), &Changes::default())
     }
 
     /// 先截止失明遮罩的世界范围，再绘制物品栏上方图标和两层挣脱提示。
-    pub(crate) fn draw(
+    pub(crate) fn draw<'a>(
         &self,
         scene: &mut Scene,
         assets: &mut Assets,
         world: &MapScene,
-        actor: &CharacterRuntime,
+        actor: &'a CharacterRuntime,
+        effects: impl Iterator<Item = &'a dnf_pvf::equipment::ChangeStatus>,
     ) -> Result<()> {
         let states = &actor.resources.statuses;
         let now = actor.resources.now_ms;
@@ -243,42 +328,16 @@ impl ActiveStatusHud {
             let ground = world.screen_position([wx, wy, 0], Layer::Normal);
             scene.blind = Some([BlindMask::new(ground, power), BlindMask::new([x, y], power)]);
         }
-        // A44790 对同类状态只保留一项，最后一个实例消失后移除。
+        let changes = Changes::collect(actor, effects)?;
+        let frames = states
+            .active()
+            .filter_map(|(k, _)| icon(k).map(|frame| (frame, Some(k))))
+            .chain(changes.frames.iter().copied().map(|frame| (frame, None)))
+            .chain(self.experience.map(|_| (0x5d, None)));
         let mut icons = self.icons.borrow_mut();
-        let mut index = 0;
-        icons.retain_mut(|entry| {
-            let keep = entry.update(
-                entry
-                    .kind
-                    .map_or(self.experience.is_some(), |k| states.has(k)),
-                now,
-                index,
-            );
-            index += usize::from(keep);
-            keep
-        });
-        for (kind, _) in states.active() {
-            if let Some(frame) = icon(kind)
-                && !icons.iter().any(|entry| entry.kind == Some(kind))
-            {
-                let transition = Some(ChangeStatusIconInfo::transition(true, now, icons.len()));
-                icons.push(ChangeStatusIconInfo {
-                    kind: Some(kind),
-                    frame,
-                    transition,
-                });
-            }
-        }
-        if self.experience.is_some() && !icons.iter().any(|entry| entry.kind.is_none()) {
-            let transition = Some(ChangeStatusIconInfo::transition(true, now, icons.len()));
-            icons.push(ChangeStatusIconInfo {
-                kind: None,
-                frame: 0x5d,
-                transition,
-            });
-        }
+        Self::sync_icons(&mut icons, frames, now);
         for (index, entry) in icons.iter().enumerate() {
-            entry.draw(scene, assets, index, now, self.experience)?;
+            entry.draw(scene, assets, index, now, self.experience, &changes)?;
         }
         let mut shake = self.shake.borrow_mut();
         if !states.immobilized() {

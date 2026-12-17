@@ -118,6 +118,7 @@ impl CharacterActionState {
                 request.state,
                 CharacterState::Standing
                     | CharacterState::SittingMotion
+                    | CharacterState::PickUp
                     | CharacterState::Jump
                     | CharacterState::JumpAttack
                     | CharacterState::NormalAttack
@@ -131,6 +132,7 @@ impl CharacterActionState {
                     | CharacterState::Down
                     | CharacterState::Knockback
                     | CharacterState::SittingMotion
+                    | CharacterState::PickUp
                     | CharacterState::Damage
                     | CharacterState::Jump
                     | CharacterState::JumpAttack

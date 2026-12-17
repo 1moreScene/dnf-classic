@@ -20,6 +20,7 @@ mod reader;
 pub mod script;
 pub mod sd;
 pub mod skill;
+pub mod stamina;
 pub mod summon;
 pub mod town;
 pub mod ui;

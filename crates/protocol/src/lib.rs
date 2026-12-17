@@ -13,6 +13,8 @@ pub mod chat;
 pub mod dungeon;
 pub mod enchant;
 pub mod inventory;
+pub mod item_attr;
+pub mod booster;
 pub mod nudp;
 pub mod options;
 pub mod party;
@@ -259,6 +261,7 @@ pub fn read_play_command(reader: &mut impl Read) -> Result<(Frame, u16)> {
     let size = match u16::from_le_bytes([header[1], header[2]]) {
         peer::SET_MASTER => 6,
         peer::CREATE_APC => peer::EQUIPMENT_APC_BODY,
+        peer::DESTROY_OBJECT => 4,
         _ => bail!("unexpected channel peer message"),
     };
     let mut raw = [0; 7 + peer::EQUIPMENT_APC_BODY];
@@ -471,6 +474,15 @@ pub struct Client {
     notifications: std::collections::VecDeque<Frame>,
     masters: peer::Assignments,
 }
+
+impl Drop for Client {
+    /// 退出或替换频道连接时先发送 TLS 关闭通知，连接已经中断时保留原始错误。
+    fn drop(&mut self) {
+        self.stream.conn.send_close_notify();
+        let _ = self.stream.flush();
+    }
+}
+
 impl Client {
     /// 注册和登录共享连接、频道通知与初始命令序号。
     fn handshake(address: &str) -> Result<(Self, Frame, tls::RelayAccess)> {
@@ -535,6 +547,9 @@ impl Client {
             if actor.options == peer::SummonOptions::equipment(actor.options.duration) {
                 self.stream.write_all(&p.encode())?;
             }
+        }
+        if p.destroyed_apc().is_some() {
+            self.stream.write_all(&p.encode())?;
         }
         if (p.kind, p.opcode) != (2, peer::SET_MASTER) {
             return Ok(self.masters.outbound(p));
