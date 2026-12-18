@@ -24,15 +24,15 @@
 | `[difficulty]`、`[gold multiple]` | questparameter.etc 中的经验权重名、金币百分比 |
 | `[reward type]`、`[reward int data]` | 物品为编号数量对。转职、觉醒、地狱挑战、宠物进化、副职业各读一个整数。类型分别为 0、1、2、3、10、20 |
 | `[reward selection int data]`、`[collision reward int data]` | 可选物品对。替代奖励先读任务号至 −1，再读 and 或 or 和物品对 |
-| `[mail time]`、`[mail title]`、`[mail contents]`、`[mail enclose]` | 邮件时间、标题、正文、附件物品对。附件在文件末尾可无关闭标签 |
+| `[mail time]`、`[mail sender]`、`[mail title]`、`[mail contents]`、`[mail enclose]` | 邮件时间、发件人、标题、正文、附件物品对。附件在文件末尾可无关闭标签 |
 | `[account quest]`、`[character quest]`、`[only payed account]`、`[required account var]` | Citris 活动文件中的账号、角色、付费标记与账号变量键值。这四项只验证数据形态 |
 
 | 目标 | int data |
 | --- | --- |
 | `[seeking]` | 物品编号、数量对。编号 0 和 2 分别取金币和胜点 |
-| `[condition under clear]` | 地下城、难度，按子类型追加秒数、受击数、技术百分比、操作百分比、队伍人数或评分。子类型 4 和 6 无第三列 |
+| `[condition under clear]` | 地下城、难度，按子类型追加秒数、受击数、技术百分比、操作百分比、队伍人数或评分。子类型 4 检查本次全队未复活，和子类型 6 一样无第三列 |
 | `[hunt monster]`、`[hunt enemy]` | 地下城、难度、敌人编号、可选敌人类型、剩余数量。每组占进度字的九位 |
-| `[clear map]` | 地图编号。子类型 0 另读护送对象编号 |
+| `[clear map]` | 地图编号。子类型 0 另读护送 APC 模板编号，在目标地图核实存活数量 |
 | `[meet npc]`、`[pvp rank]` | 拜访对象编号或要求的决斗等级 |
 
 ## 副职业任务的已验证字段
@@ -101,8 +101,8 @@
 | [collision reward int data] | 192 | 192 | quest/epic/skycastle4.qst:41 | 词法识别；语义待验证 |
 | [complete npc index] | 2101 | 2101 | quest/epic/1-6.qst:5 | 词法识别；语义待验证 |
 | [condition message] | 2100 | 2100 | quest/epic/1-6.qst:38 | 词法识别；语义待验证 |
-| [creature kind] | 12 | 12 | quest/creature/evol_raum.qst:18 | 词法识别；语义待验证 |
-| [creature level] | 12 | 12 | quest/creature/evol_raum.qst:20 | 词法识别；语义待验证 |
+| [creature kind] | 12 | 12 | quest/creature/evol_raum.qst:18 | 出战宠物对应 EQU 的 creature species。 |
+| [creature level] | 12 | 12 | quest/creature/evol_raum.qst:20 | 接取、推进和交付时出战宠物的最低等级。 |
 | [delete npc index] | 38 | 38 | quest/creature/evol_raum.qst:7 | 词法识别；语义待验证 |
 | [depend give item] | 96 | 96 | quest/cchange/as3.qst:28 | 词法识别；语义待验证 |
 | [depend message] | 2100 | 2100 | quest/epic/1-6.qst:36 | 词法识别；语义待验证 |
@@ -131,11 +131,11 @@
 | [light exposed by npc] | 1 | 1 | sample/questsample.qst:164 | 词法识别；语义待验证 |
 | [light int data] | 1 | 1 | sample/questsample.qst:165 | 词法识别；语义待验证 |
 | [light level] | 1 | 1 | sample/questsample.qst:163 | 词法识别；语义待验证 |
-| [mail contents] | 6 | 6 | quest/dummy/mail_grozni_1.qst:35 | 词法识别；语义待验证 |
-| [mail enclose] | 5 | 5 | quest/dummy/mail_grozni_1.qst:37 | 词法识别；语义待验证 |
-| [mail sender] | 1 | 1 | sample/questsample.qst:198 | 词法识别；语义待验证 |
-| [mail time] | 7 | 7 | quest/dummy/mail_grozni_1.qst:31 | 词法识别；语义待验证 |
-| [mail title] | 6 | 6 | quest/dummy/mail_grozni_1.qst:33 | 词法识别；语义待验证 |
+| [mail contents] | 6 | 6 | quest/dummy/mail_grozni_1.qst:35 | 任务邮件正文。 |
+| [mail enclose] | 5 | 5 | quest/dummy/mail_grozni_1.qst:37 | 附件物品编号与数量。 |
+| [mail sender] | 1 | 1 | sample/questsample.qst:198 | 任务邮件的发件人文本或语言表引用。 |
+| [mail time] | 7 | 7 | quest/dummy/mail_grozni_1.qst:31 | 本版可接任务中的值 1 表示交付时寄信。 |
+| [mail title] | 6 | 6 | quest/dummy/mail_grozni_1.qst:33 | 任务邮件标题。 |
 | [map index] | 1 | 1 | sample/questsample.qst:231 | 词法识别；语义待验证 |
 | [monster reward item] | 276 | 276 | quest/kagon/3-1-1_s.qst:21 | 词法识别；语义待验证 |
 | [name] | 2097 | 2097 | quest/epic/1-6.qst:34 | 词法识别；语义待验证 |

@@ -272,11 +272,11 @@ impl DungeonEntry {
     ) -> Result<Self> {
         let id = i32::from(selection.dungeon_index);
         ensure!(
-            world.dungeons.contains(&[id, -1]),
+            world.dungeons.iter().any(|row| row[0] == id),
             "dungeon unavailable at this gate"
         );
         ensure!(
-            selection.dungeon_difficulty == 0 && selection.mode == 0,
+            selection.dungeon_difficulty <= 3 && selection.mode == 0,
             "unsupported difficulty or mode"
         );
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;

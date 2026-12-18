@@ -149,6 +149,8 @@ impl GameUi {
             let i = match g.category {
                 Category::Avatar if catalog.0.get(&g.item).is_some_and(|e| e.allows_job(job)) => 0,
                 Category::Coin => 1,
+                // 98C694 通过类别 5、物品 194 跳转。限时服务尚无发放消费者，只可预览。
+                Category::Premium if g.item == 194 => 1,
                 Category::Item if inventory::cargo_reward_capacity(g.item).is_some() => 1,
                 Category::Item | Category::Creature
                     if g.item != 821
@@ -172,6 +174,24 @@ impl GameUi {
             current: 0,
             busy: false,
         });
+        Ok(())
+    }
+
+    /// 98C663..98C6AB 用物品编号 194 定位契约，商品编号、价格与页码从当前商城表取。
+    pub(super) fn open_skill_contract(&mut self, assets: &Assets, job: u8) -> Result<()> {
+        self.open_cash_shop(assets, job)?;
+        let shop = self.npc.cash.as_mut().context("missing cash shop")?;
+        for (tab, ids) in shop.tabs.iter().enumerate() {
+            if let Some(i) = ids.iter().position(|id| {
+                let g = &shop.rules.goods[id];
+                g.category == Category::Premium && g.item == 194
+            }) {
+                shop.tab = tab;
+                shop.page = i / PAGE;
+                return Ok(());
+            }
+        }
+        self.npc.cash = None;
         Ok(())
     }
 
@@ -259,6 +279,9 @@ impl GameUi {
                 "all" | "send" => w.review(w.basket.clone(), op == "send", true),
                 "add" | "buy" | "give" if n < PAGE => {
                     if let Some(&id) = w.tabs[w.tab].get(w.page * PAGE + n) {
+                        if w.rules.goods[&id].category == Category::Premium {
+                            continue;
+                        }
                         let selection = w.selection(assets, id)?;
                         if op != "add" {
                             w.review(vec![selection], op == "give", false)
@@ -423,7 +446,7 @@ impl GameUi {
                     [x + 90, y + offset],
                     SHOP,
                     n,
-                    off,
+                    off || g.category == Category::Premium,
                 )?;
             }
         }

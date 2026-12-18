@@ -117,7 +117,7 @@ impl Store {
         actor: u16,
         delta: u32,
         party_bonus: u32,
-        clear: Option<u16>,
+        clear: Option<(u16, u8)>,
     ) -> Result<(Award, Vec<Frame>)> {
         ensure!(self.leases.contains(&row.id), "角色租约失效");
         ensure!(
@@ -144,14 +144,14 @@ impl Store {
                     .filter(|f| f.opcode != PROGRESS),
             );
         }
-        if let Some(index) = clear && tx.execute(
-            "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,1)
-             ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=1 WHERE difficulty<1",
-            params![row.id,index],
+        if let Some((index,difficulty)) = clear && difficulty>0 && tx.execute(
+            "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,?3)
+             ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=?3 WHERE difficulty<?3",
+            params![row.id,index,difficulty],
         )? != 0 {
             frames.push(notification(
                 dnf_protocol::dungeon::DUNGEON_PERMISSIONS,
-                dnf_protocol::dungeon::permissions_body(&[(index,1)])?,
+                dnf_protocol::dungeon::permissions_body(&[(index,difficulty)])?,
             ));
         }
         Ok((award, frames))

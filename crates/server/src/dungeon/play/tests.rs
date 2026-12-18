@@ -138,6 +138,114 @@ fn ordinary_rooms() -> Result<()> {
     Ok(())
 }
 
+/// 四条不复活任务只接受实际采集且为零的共享次数，不能用未知值通过。
+#[test]
+fn clear_without_revival() -> Result<()> {
+    use dnf_pvf::quest::{ClearCondition, ClearResult, Objective, Quest};
+    let quests = Quest::catalog(&archive()?)?;
+    let mut checked = Vec::new();
+    for (key, q) in quests {
+        let Objective::ConditionUnderClear {
+            dungeon,
+            difficulty,
+            condition: ClearCondition::NoRevival,
+        } = q.objective else {
+            continue;
+        };
+        let mut result = ClearResult {
+            dungeon: dungeon.try_into()?,
+            difficulty: difficulty.max(0).try_into()?,
+            elapsed_ms: 0,
+            revivals: None,
+            members: 1,
+            hits: None,
+            technique: None,
+            style: None,
+            rank: None,
+        };
+        assert!(!q.objective.cleared(result));
+        let mut combat = Combat::default();
+        result.revivals = Some(combat.revivals);
+        assert!(q.objective.cleared(result));
+        combat.dead.insert(2);
+        combat.revive(1, 2);
+        assert_eq!(combat.coins_by_actor.get(&1), Some(&1));
+        assert!(!combat.dead.contains(&2));
+        result.revivals = Some(combat.revivals);
+        assert!(!q.objective.cleared(result));
+        checked.push(key);
+    }
+    assert_eq!(checked, [414, 920, 1001, 4423]);
+    Ok(())
+}
+
+/// 逐个展开护送迷宫，验证起始地图中的角色阵营与终点地图均可达，且生成编号保留模板。
+#[test]
+fn escort_mazes() -> Result<()> {
+    use dnf_pvf::quest::{Objective, Quest};
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let quests = Quest::catalog(&pvf)?;
+    let mut checked = BTreeSet::new();
+    for id in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
+        let world = WorldMap::load(&pvf, id.try_into()?)?;
+        for d in world.visible_dungeons(&pvf, |_| true)? {
+            let script = dnf_pvf::town::dungeon::DungeonScript::load(&pvf, d.id.try_into()?)?;
+            for (i, maze) in script.mazes.iter().enumerate() {
+                let Some((0, key, Some(min))) = maze.quest_connection else {
+                    continue;
+                };
+                let Some(q) = quests.get(&u16::try_from(key)?) else {
+                    continue;
+                };
+                let Objective::ClearMap {
+                    map,
+                    escort: Some(template),
+                } = q.objective
+                else {
+                    continue;
+                };
+                let request = SelectDungeon {
+                    dungeon_index: d.id.try_into()?,
+                    dungeon_difficulty: min.max(0).try_into()?,
+                    mode: 0,
+                };
+                for &[x, y] in &maze.boss_map {
+                    let mut entry = DungeonEntry::select(&pvf, &world, 60, request.clone())
+                        .with_context(|| format!("quest {key} dungeon {}", d.id))?;
+                    let info = DungeonInfo {
+                        dungeon_index: request.dungeon_index,
+                        dungeon_difficulty: request.dungeon_difficulty,
+                        maze_index: i.try_into()?,
+                        boss_position: [x.try_into()?, y.try_into()?],
+                        seal_door_position: [0; 2],
+                    };
+                    entry.notify(&pvf, &maps, &Notification::DungeonInfo(info).frame()?)?;
+                    let layout = entry.layout().unwrap();
+                    let mut run = Combat::default();
+                    let mut target = false;
+                    for room in &layout.rooms {
+                        for &index in &room.maps {
+                            target |= u32::from(index) == map;
+                            run.spawn(&entry, &maps, index, 1, room.position)?;
+                        }
+                    }
+                    assert!(target, "missing target {key}");
+                    assert!(
+                        run.companions
+                            .iter()
+                            .any(|uid| u32::from(run.map_apcs[uid]) == template),
+                        "missing escort {key}"
+                    );
+                    checked.insert(key);
+                }
+            }
+        }
+    }
+    assert_eq!(checked.len(), 10, "{checked:?}");
+    Ok(())
+}
+
 /// 使用真实 STK 分类和槽上限验证同一物品累计、满栏拒收和地面记录保留。
 #[test]
 fn pickup_stack() -> Result<()> {
@@ -300,6 +408,7 @@ fn review_clear_bonuses() -> Result<()> {
         ),
     ] {
         let mut settlement = super::super::rewards::Settlement {
+            unlocked: 0,
             result: vec![],
             gold: 0,
             paid_max: 0,

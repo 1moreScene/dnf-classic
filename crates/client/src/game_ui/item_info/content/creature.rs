@@ -9,13 +9,14 @@ fn value(info: &CreatureSkillInfo, owner: i32, level: i32, [lo, hi]: [i32; 2]) -
     f64::from(lo + (hi - lo) * n / total)
 }
 
-/// 当前 USERINFO 没有宠物成长快照，按 9C7E31 的空对象分支读取 CRE 初始等级。
+/// 出战宠物使用本人 USERINFO 等级，缺少实例时按 9C7E31 取 CRE 初始等级。
 pub(super) fn lines(
     a: &Assets,
     font: &mut Font,
     page: &mut InfoPage,
     f: &ItemFields,
     viewer: &Viewer,
+    level: Option<u8>,
 ) -> Result<()> {
     let s = &a.strings;
     if let Some(level) = f.number("[creature minimum level]").filter(|&n| n > 1) {
@@ -45,6 +46,7 @@ pub(super) fn lines(
     let Some(info) = CreatureSkillInfo::load(&a.pvf, id as u32)? else {
         return Ok(());
     };
+    let level = level.map(i32::from).unwrap_or(info.start);
     for (i, pair) in info.strings.chunks_exact(2).enumerate() {
         let Some(name) = a.optional_script_text(&pair[0])? else {
             continue;
@@ -64,7 +66,7 @@ pub(super) fn lines(
         if i == 1 && info.learn > 0 {
             page.line(
                 &number(s.getStr(0x8c1)?, info.learn as f32)?,
-                if info.start < info.learn { RED } else { WHITE },
+                if level < info.learn { RED } else { WHITE },
             );
         }
         if !info.passive[i] && info.recovery[i] > 0 {
@@ -79,7 +81,7 @@ pub(super) fn lines(
         if let Some(template) = a.optional_script_text(&pair[1])? {
             let args: Vec<_> = info.levels[i]
                 .iter()
-                .map(|&p| value(&info, viewer.level.into(), info.start, p))
+                .map(|&p| value(&info, viewer.level.into(), level, p))
                 .collect();
             let count = template.matches("%d").count();
             if let Some(params) = args.get(..count) {

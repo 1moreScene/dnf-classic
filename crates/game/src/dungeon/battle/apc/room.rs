@@ -1,4 +1,4 @@
-//! 550997..550A1B 按直接来源移交随行 APC，地图静态行只属于当前房间。
+//! 550997..550A1B 按直接来源移交随行 APC，区分地图友军与装备召唤。
 use super::*;
 use crate::character::{
     action_entry::ActionEntryRequest, equipment_effects::summon::Summons, state::CharacterState,
@@ -48,11 +48,22 @@ impl Battle {
                     .then_some((a.identity()[1], packet.source[1]))
             })
             .collect();
+        // [ai character] 的 [character] 阵营在任务迷宫中由频道分配唯一编号，过门不生成 2E。
+        let companions: Vec<_> = previous
+            .apcs
+            .iter()
+            .filter(|a| a.summoned.is_none() && a.team == 0 && !a.acknowledged)
+            .map(|a| a.identity()[1])
+            .collect();
         let mut ids = Self::apc_room_ids(
             self.roster.members,
-            self.apcs.iter().map(|a| a.identity()[1]),
+            self.apcs
+                .iter()
+                .map(|a| a.identity()[1])
+                .chain(companions.iter().copied()),
             &owners,
         )?;
+        ids.extend(companions.into_iter().map(|uid| (uid, uid)));
         let mut positions = BTreeMap::new();
         for a in &previous.apcs {
             let old = a.identity()[1];
@@ -64,7 +75,7 @@ impl Battle {
                     || a.expired(now)
                 {
                     ids.remove(&old);
-                    if a.player.runtime.controlling {
+                    if a.summoned.is_some() && a.player.runtime.controlling {
                         self.summons
                             .removed
                             .push(ObjectMessage::Destroy([APC_NETWORK, uid]).message()?);
@@ -113,11 +124,9 @@ impl Apc {
     fn enter_room(&mut self, uid: u16, now: i32) -> Result<()> {
         self.info.monster_unique_id = uid;
         let id = self.identity();
-        self.summoned
-            .as_mut()
-            .context("missing APC source")?
-            .0
-            .identity = id;
+        if let Some((packet, _)) = &mut self.summoned {
+            packet.identity = id;
+        }
         self.sent = None;
         self.received = None;
         self.outgoing.clear();

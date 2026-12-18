@@ -63,3 +63,39 @@ impl CreatureSkillInfo {
         Ok(Some(info))
     }
 }
+
+/// CreatureRules.ReadCreatureExperience 的首项为一级零经验，表内数值均为累计阈值。
+pub struct CreatureGrowth {
+    pub thresholds: Vec<u32>,
+    pub maximum_fill: u8,
+}
+impl CreatureGrowth {
+    /// 共用 CRE 的饱食度上限与按等级递增的经验表。
+    pub fn load(a: &Archive) -> Result<Self> {
+        let mut r = Reader::new(&a.read("creature/exptable.tbl")?)?;
+        let mut thresholds = vec![0];
+        while r.more() {
+            let next = u32::try_from(r.integer()?)?;
+            ensure!(
+                next > thresholds[thresholds.len() - 1],
+                "invalid creature exp"
+            );
+            thresholds.push(next);
+        }
+        let mut r = Reader::new(&a.read("creature/common/creaturecommon.cre")?)?;
+        while r.more() {
+            if r.tag()? == "[max fill point]" {
+                let maximum_fill = u8::try_from(r.integer()?)?;
+                ensure!(maximum_fill > 0, "invalid creature stomach");
+                return Ok(Self {
+                    thresholds,
+                    maximum_fill,
+                });
+            }
+            while r.peek().is_some_and(|t| t.kind != TokenKind::Tag) {
+                r.at += 1;
+            }
+        }
+        anyhow::bail!("missing creature stomach")
+    }
+}

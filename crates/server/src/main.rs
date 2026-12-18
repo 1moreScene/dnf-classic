@@ -9,6 +9,7 @@ mod cargo;
 mod cash_shop;
 mod channel;
 mod console;
+mod creature;
 mod dev_seed;
 mod dungeon;
 mod experience;
@@ -57,6 +58,8 @@ const INITIAL_TOWN: u8 = 1;
 
 struct Store {
     disjoint_shops:std::collections::BTreeMap<u16,disjoint::Shop>,
+    creature_growth: dnf_pvf::equipment::CreatureGrowth,
+    quest_letters: std::collections::BTreeMap<String, String>,
     quests: std::collections::BTreeMap<u16, dnf_pvf::quest::Quest>,
     guild_invites: std::collections::BTreeMap<i64,guild::Invitation>,
     guild_rates:guild::ExperienceRates,
@@ -222,10 +225,15 @@ impl Store {
         player_store::schema(&db)?;
         guild::schema(&db)?;
         quest::schema(&db)?;
+        creature::schema(&db)?;
         stamina::schema(&db)?;
         mail::schema(&db)?;
         npc::schema(&db)?;
         Ok(Self {
+            creature_growth: dnf_pvf::equipment::CreatureGrowth::load(&archive)?,
+            quest_letters: dnf_pvf::channel::strings(&std::fs::read(
+                pvf.with_file_name("Strings").join("quest.txt"),
+            )?)?,
             quests: dnf_pvf::quest::Quest::catalog(&archive)?,
             guild_invites:Default::default(),
             disjoint_shops:Default::default(),
@@ -760,6 +768,7 @@ impl Session {
             | wire::dungeon::CARD_SELECT_RIGHT_STATE
             | wire::dungeon::SELECT_CARD
             | wire::dungeon::MOVE_MAP
+            | wire::dungeon::USE_COIN
             | wire::dungeon::DIE_CHARACTER
             | wire::dungeon::DIE_MONSTER
             | wire::dungeon::BOSS_CHECK

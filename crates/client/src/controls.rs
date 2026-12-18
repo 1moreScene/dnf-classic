@@ -89,6 +89,20 @@ impl Scene {
                     ..Default::default()
                 },
             );
+            // 98A214..98A26B 学习列表悬停时在底图上叠加发光帧。
+            if matches!(state, 1 | 2)
+                && self.window_focused
+                && self.learning_previews.contains_key(&index)
+            {
+                canvas.sprite_styled(
+                    &assets.sprite(&button.path, 27)?,
+                    position,
+                    SpriteStyle {
+                        effect: 2,
+                        ..Default::default()
+                    },
+                );
+            }
         }
         self.add_hit(
             index,

@@ -16,6 +16,7 @@ mod reward;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct QuestWindow {
     pub(crate) pvp_grade: u8,
+    creature: Option<(i32, u8)>,
     table: Arc<BTreeMap<u16, Quest>>,
     pub(crate) owner: Option<u32>,
     selected: Option<u16>,
@@ -67,7 +68,11 @@ impl QuestWindow {
         Ok(requests)
     }
     /// 554736..554765 普通地图清场发送 35，护送另需 553C10 确认目标存活。
-    pub(crate) fn map_requests(&mut self, assets: &Assets, map: u32) -> Result<Vec<Request>> {
+    pub(crate) fn map_requests(
+        &mut self,
+        assets: &Assets,
+        (map, living): (u32, Vec<u32>),
+    ) -> Result<Vec<Request>> {
         if self.active.is_empty() {
             return Ok(Vec::new());
         }
@@ -80,7 +85,7 @@ impl QuestWindow {
             .filter_map(|(&id, &remaining)| {
                 (remaining != 0
                     && matches!(self.table.get(&id)?.objective,
-              Objective::ClearMap { map: target, escort: None } if target == map))
+              Objective::ClearMap { map: target, escort } if target == map && escort.is_none_or(|id|living.iter().filter(|&&a|a==id).count()==1)))
                 .then_some(Request::Trigger(id, true))
             })
             .collect())
@@ -377,6 +382,7 @@ impl GameUi {
             growth: c.growth,
             expert: c.expert_job,
             pvp_grade: self.quest.pvp_grade,
+            creature: self.quest.creature,
         };
         q.available(actor, &self.completed_quests, |id| {
             self.quest.active.contains_key(&id)
@@ -411,7 +417,24 @@ impl GameUi {
         if self.quest.table.is_empty() {
             self.quest.table = Arc::new(Quest::catalog(&assets.pvf)?);
         }
+        self.refresh_quest_creature(assets)?;
         Ok(!self.quest_rows(npc).is_empty())
+    }
+
+    /// 本人 USERINFO 更新后按新装备与等级重算任务资格，包括在同一 NPC 处连续进化。
+    pub(crate) fn refresh_quest_creature(&mut self, assets: &Assets) -> Result<()> {
+        self.quest.creature = if let Some(details) = self.data.local_details()
+            && let Some(item) = details.equipment.iter().find(|e| e.slot == 19)
+        {
+            assets
+                .equipped_catalog()?
+                .item_info(&assets.pvf, item.id)?
+                .number("[creature species]")
+                .map(|kind| (kind, details.creature_level))
+        } else {
+            None
+        };
+        Ok(())
     }
     /// A71190 调用 553610 遍历进行中任务。先向频道报告拜访，交付人可以是另一位 NPC。
     pub(super) fn visit_quest_npc(&mut self, npc: u32) {
@@ -475,7 +498,7 @@ impl GameUi {
 
     /// 拜访目标与收集条件在显示和提交时各检查一次，最终扣除由频道执行。
     fn can_finish(&self, q: &Quest) -> bool {
-        if self.quest.owner != Some(q.complete) {
+        if self.quest.owner != Some(q.complete) || !q.creature_matches(self.quest.creature) {
             return false;
         }
         match &q.objective {

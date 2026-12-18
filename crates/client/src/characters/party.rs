@@ -1554,7 +1554,16 @@ impl CharacterFlow {
                         id,
                         self.selected_level()?,
                         scene.elapsed_ms,
+                        |id| {
+                            u16::try_from(id).is_ok_and(|id| {
+                                self.game_ui.quest.active.contains_key(&id)
+                                    || self.game_ui.completed_quests.contains(&id)
+                            })
+                        },
                     )?);
+                    if let Some(map) = &mut self.worldmap {
+                        map.permissions.clone_from(&self.game_ui.data.permissions);
+                    }
                     scene.audio.play("MAP_APPEAR");
                     if let Some(request)=self.retry.take() && let Some(map)=&mut self.worldmap
                         && let Some(index)=map.dungeons.iter().position(|d|d.id==i32::from(request.dungeon_index))
@@ -1610,7 +1619,13 @@ impl CharacterFlow {
                     if let Some(event)=self.dungeon
                         .as_mut()
                         .context("missing dungeon")?
-                        .battle_frame(assets, &frame, seat)?{
+                        .battle_frame(
+                            assets,
+                            &frame,
+                            seat,
+                            self.active.as_mut().context("missing active player")?,
+                        )?
+                    {
                         for request in self.game_ui.quest.advance(assets, event)? {
                             self.send(Request::Quest(request))?;
                         }
@@ -1620,7 +1635,10 @@ impl CharacterFlow {
                     }
                     self.dirty = true;
                 }
-                dungeon::MOVE_MAP | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD
+                dungeon::USE_COIN
+                | dungeon::MOVE_MAP
+                | dungeon::CARD_SELECT_RIGHT_STATE
+                | dungeon::SELECT_CARD
                     if self.dungeon.is_some() && frame.kind == 1 =>
                 {
                     let seat = self
@@ -1631,7 +1649,12 @@ impl CharacterFlow {
                     self.dungeon
                         .as_mut()
                         .context("missing dungeon")?
-                        .battle_frame(assets, &frame, seat)?;
+                        .battle_frame(
+                            assets,
+                            &frame,
+                            seat,
+                            self.active.as_mut().context("missing active player")?,
+                        )?;
                     self.dirty = true;
                 }
                 dungeon::START_MAP => {
@@ -1652,6 +1675,7 @@ impl CharacterFlow {
                         .position(|d| d.id == i32::from(info.dungeon_index))
                         .context("unknown dungeon")?;
                     selection.select(index);
+                    selection.difficulty = info.dungeon_difficulty;
                     let request = selection.request().context("unavailable dungeon")?;
                     selection.submitted = true;
                     self.load_room(assets, scene, request, None, vec![first, frame])?;

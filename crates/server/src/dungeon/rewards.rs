@@ -112,6 +112,7 @@ pub(super) struct RewardRules {
     pub(super) slots: BTreeMap<u32, (dnf_game::inventory::Destination, i64, Option<i32>)>,
 }
 pub(super) struct Settlement {
+    pub unlocked: u8,
     pub result: Vec<u8>,
     pub reward: dnf_protocol::dungeon::ClearReward,
     pub gold: u32,
@@ -387,12 +388,19 @@ impl RewardRules {
             .try_into()?;
         let grades = self.rank.field("[rank grade]")?;
         let mut rank = 0;
+        let mut unlocked = u8::from(entry.difficulty() == 0);
         let mut bonus = 0.;
         // 此版 rank_system.etc 的四行时间加分全部为零。
         for i in 0..grades.values.len() {
             let grade = grades.integer(i)? as u8;
             if score >= grade {
                 rank = grade;
+                // DungeonPermissionRules.UnlockedDungeonDifficulty 的 B、S 分档复用经验表索引。
+                match entry.difficulty() {
+                    1 if i <= 4 => unlocked = 2,
+                    2 if i <= 2 => unlocked = 3,
+                    _ => {}
+                }
                 if i < 5 {
                     bonus = rate(&self.server, "[clear rank exp bonusrate]", 4 - i)?;
                 }
@@ -426,6 +434,7 @@ impl RewardRules {
             ..Default::default()
         };
         Ok(Settlement {
+            unlocked,
             result,
             reward,
             gold,

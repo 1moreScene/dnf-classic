@@ -236,7 +236,8 @@ impl GameUi {
         self.hud.build(scene, assets, font, &self.data, status)?;
         self.chatting.build(scene, assets, font)?;
         scene.items.bind(self, character, status);
-        if self.npc_dialog.is_none() && !self.options.modal() {
+        if self.npc_dialog.is_none() && !self.options.modal() && self.learning.pending.is_none() {
+            self.skill_info.borrow_mut().inventory(&self.data);
             scene.skill_info = Some(self.skill_info.clone());
             scene.items.window = Some(self.item_info.clone());
         } else {
@@ -280,8 +281,12 @@ impl GameUi {
                 }
                 WindowKind::Resident(20) => self.expert_window(scene,assets,font,window)?,
                 WindowKind::Resident(19) => self.vending_window(scene, assets, font, window)?,
-                WindowKind::Resident(4) => self.learning_window(scene, assets, font, window, character)?,
-                WindowKind::Resident(5) => self.skill_inventory(scene, assets, font, window, character)?,
+                WindowKind::Resident(4) => {
+                    self.learning_window(scene, assets, font, window, character)?
+                }
+                WindowKind::Resident(5) => {
+                    self.skill_inventory(scene, assets, font, window, character, dungeon.is_none())?
+                }
                 WindowKind::Resident(11) => self.upgrade_window(scene, assets, font, window)?,
                 WindowKind::Popup(85) => self.upgrade_result_window(scene,assets,font,window)?,
                 WindowKind::Popup(84) => {
@@ -402,7 +407,7 @@ impl GameUi {
             let position = match kind {
                 WindowKind::Resident(5) => {
                     self.command_mode = None;
-                    [342, 80]
+                    Self::SKILL_POSITION
                 }
                 WindowKind::Resident(_) => [334, 40],
                 WindowKind::Popup(_) | WindowKind::ItemClaim => [42, 88],
@@ -454,7 +459,11 @@ impl GameUi {
                     Some(WindowKind::Resident(7))
                 } else if event.name.starts_with("game-window:skills:") || event.name.starts_with("skills:") {
                     Some(WindowKind::Resident(5))
-                } else if event.name.starts_with("game-window:learn:") || event.name.starts_with("learn:skill:") {
+                } else if event.name.starts_with("game-window:learn:")
+                    || event.name.starts_with("learn:skill:")
+                    || event.name.starts_with("learn:page:")
+                    || event.name == "learn:scroll"
+                {
                     Some(WindowKind::Resident(4))
                 } else if event.name.starts_with("game-window:storage:")
                     || event.name.starts_with("storage:")
@@ -620,6 +629,10 @@ impl GameUi {
                 ensure!(page < 5, "invalid skill page");
                 self.skill_page = page;
                 changed = true;
+            } else if event.name == "skills:contract" {
+                self.command_mode = None;
+                self.open_skill_contract(assets, scene.npc_job)?;
+                return Ok(true);
             } else if matches!(event.name.as_str(), "skills:seal" | "skills:unseal") {
                 self.command_mode = Some(event.name == "skills:seal");
                 changed = true;

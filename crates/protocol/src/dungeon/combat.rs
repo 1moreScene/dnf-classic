@@ -14,6 +14,7 @@ pub fn permissions_body(rows: &[(u16, u8)]) -> Result<Vec<u8>> {
 }
 pub const DIE_MONSTER: u16 = 42;
 pub const DIE_CHARACTER: u16 = 43;
+pub const USE_COIN: u16 = 44;
 pub const CHANGE_CHARAC_LIVE: u16 = 32;
 pub const MONSTER_DIED: u16 = 38;
 pub const BOSS_CHECK: u16 = 127;

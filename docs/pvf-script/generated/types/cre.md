@@ -26,7 +26,7 @@
 | [/skill string index] | 1 | 1 | creature/creaturesample.cre:88 | 词法识别；语义待验证 |
 | [/skill string] | 38 | 38 | creature/bronzepig/bronzepig.cre:80 | 词法识别；语义待验证 |
 | [/string data] | 41 | 41 | creature/bronzepig/bronzepig.cre:106 | 词法识别；语义待验证 |
-| [MAX fill point] | 1 | 1 | creature/common/creaturecommon.cre:9 | 词法识别；语义待验证 |
+| [MAX fill point] | 1 | 1 | creature/common/creaturecommon.cre:9 | 共用 CRE 的饱食度上限，新建宠物实例时初始化。 |
 | [additional animation] | 24 | 6 | creature/dragon/blue.cre:42 | 词法识别；语义待验证 |
 | [ambient in main game] | 1 | 1 | creature/common/creaturecommon.cre:24 | 词法识别；语义待验证 |
 | [ambient in pvp] | 1 | 1 | creature/common/creaturecommon.cre:27 | 词法识别；语义待验证 |
@@ -55,7 +55,7 @@
 | [layer] | 41 | 41 | creature/bronzepig/bronzepig.cre:8 | 词法识别；语义待验证 |
 | [learn overskill level] | 38 | 38 | creature/bronzepig/bronzepig.cre:37 | 词法识别；语义待验证 |
 | [mana] | 1 | 1 | creature/common/creaturecommon.cre:39 | 词法识别；语义待验证 |
-| [max level] | 41 | 41 | creature/bronzepig/bronzepig.cre:28 | 词法识别；语义待验证 |
+| [max level] | 41 | 41 | creature/bronzepig/bronzepig.cre:28 | 当前形态的等级上限。 |
 | [move speed] | 41 | 41 | creature/bronzepig/bronzepig.cre:16 | 词法识别；语义待验证 |
 | [name] | 41 | 41 | creature/bronzepig/bronzepig.cre:1 | 词法识别；语义待验证 |
 | [over skill MP] | 38 | 38 | creature/bronzepig/bronzepig.cre:41 | 词法识别；语义待验证 |
@@ -65,7 +65,7 @@
 | [over skill recovery time] | 39 | 39 | creature/bronzepig/bronzepig.cre:12 | 词法识别；语义待验证 |
 | [over skill type] | 17 | 17 | creature/petit_alex/petit_alex.cre:66 | 词法识别；语义待验证 |
 | [over skill under effect] | 5 | 5 | creature/nazarl/nazarl.cre:66 | 词法识别；语义待验证 |
-| [parent max level] | 41 | 41 | creature/bronzepig/bronzepig.cre:30 | 词法识别；语义待验证 |
+| [parent max level] | 41 | 41 | creature/bronzepig/bronzepig.cre:30 | 技能说明数值插值时采用的主人等级上限。 |
 | [permission level] | 41 | 41 | creature/bronzepig/bronzepig.cre:26 | 词法识别；语义待验证 |
 | [piercing] | 25 | 25 | creature/bronzepig/bronzepig.cre:69 | 词法识别；语义待验证 |
 | [response delay] | 1 | 1 | creature/common/creaturecommon.cre:3 | 词法识别；语义待验证 |
@@ -94,7 +94,7 @@
 | [special over effect] | 1 | 1 | creature/belz/belz.cre:64 | 词法识别；语义待验证 |
 | [special over motion] | 1 | 1 | creature/creaturesample.cre:53 | 词法识别；语义待验证 |
 | [special under motion] | 1 | 1 | creature/creaturesample.cre:45 | 词法识别；语义待验证 |
-| [start level] | 41 | 41 | creature/bronzepig/bronzepig.cre:24 | 词法识别；语义待验证 |
+| [start level] | 41 | 41 | creature/bronzepig/bronzepig.cre:24 | 出战实例的初始等级，用于查经验表起始值。 |
 | [string data] | 41 | 41 | creature/bronzepig/bronzepig.cre:103 | 词法识别；语义待验证 |
 | [walk motion] | 36 | 36 | creature/bronzepig/bronzepig.cre:45 | 词法识别；语义待验证 |
 | [walk over effect] | 4 | 4 | creature/silverpig/silverpig.cre:57 | 词法识别；语义待验证 |

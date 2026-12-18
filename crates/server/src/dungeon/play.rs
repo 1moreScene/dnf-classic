@@ -7,6 +7,7 @@ use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
+mod revival;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -26,6 +27,10 @@ pub(crate) struct Combat {
     masters: BTreeMap<u16, u16>,
     /// 50B9CF 的击杀角色可为装备召唤的 APC。随召唤者过门，绝不作为 06、42 或 127 的提交资格。
     summoned_apcs: BTreeMap<u16, u16>,
+    /// DungeonWorldState 在换房时保留地图 APC 的运行编号和模板。
+    pub(crate) map_apcs: BTreeMap<u16, u16>,
+    companions: std::collections::BTreeSet<u16>,
+    creature_exp: bool,
     /// 18h 使用成功后本房间允许一次对应的 2Eh，不能凭任意创建包取得击杀归属。
     item_apcs: BTreeMap<u16, Vec<dnf_pvf::equipment::ItemSummon>>,
     transferred: BTreeMap<u16, discard::Instance>,
@@ -38,6 +43,9 @@ pub(crate) struct Combat {
     /// SettlementHandler 在本次挑战结算成功后保存通知 34 的最后两个分数字节之和。
     pub(crate) quest_score: Option<u16>,
     elapsed: u32,
+    revivals: u32,
+    coins_by_actor: BTreeMap<u16, u32>,
+    revival_deadline: Option<Instant>,
     dead: std::collections::BTreeSet<u16>,
     /// 每次挑战按使用者独立保存。换房、换格或其他成员使用同组道具不重置。
     recovery: BTreeMap<u16, (Instant, dnf_game::character::item_cool_time::StackableCoolTimes)>,
@@ -185,6 +193,27 @@ impl Combat {
         self.masters.clear();
         self.item_apcs.clear();
         self.boss_clear = None;
+        self.creature_exp = entry.script().uses_fatigue();
+        self.companions.extend(
+            monsters
+                .iter()
+                .filter(|m| {
+                    m.is_apc()
+                        && maps.maps[&map]
+                            .map
+                            .dungeon
+                            .ai_characters
+                            .get(usize::from(m.list_index))
+                            .is_some_and(|r| r.team == "[character]")
+                })
+                .map(|m| m.monster_unique_id),
+        );
+        self.map_apcs.extend(
+            monsters
+                .iter()
+                .filter(|m| m.is_apc())
+                .map(|m| (m.monster_unique_id, m.monster_index)),
+        );
         self.alive = monsters
             .iter()
             .filter(|m| maps.maps[&map].map.dungeon.hostile_row(m.list_index,m.is_apc()))
@@ -313,14 +342,12 @@ impl Combat {
                 .context("missing MAP candidate")?;
             MapInfo::Create(self.prepare_room(pvf,entry,maps,map_index,seats.iter().flatten().count(),pos)?)
         };
-        // 550997 随行的只有已通过 2E 校验的实例。未用的物品声明不能带过门。
-        let rows = match &info {
-            MapInfo::Create(data) | MapInfo::Recreate(data) => data.monsters.as_slice(),
-            MapInfo::Reuse => &[],
-        };
+        // 地图 APC 使用频道分配的唯一编号，召唤 APC 过门时避开这些编号。
         self.summoned_apcs.retain(|_, owner| !self.dead.contains(owner));
         let ids = dnf_game::dungeon::battle::Battle::apc_room_ids(
-            seats, rows.iter().filter(|m| m.is_apc()).map(|m| m.monster_unique_id), &self.summoned_apcs,
+            seats,
+            self.map_apcs.keys().copied(),
+            &self.summoned_apcs,
         )?;
         self.summoned_apcs = ids.into_iter().map(|(old, new)| (new, self.summoned_apcs[&old])).collect();
         let frame = Notification::StartMap(StartMap {
@@ -943,9 +970,36 @@ impl Session {
                 reader.padding()?;
                 if state.clear.is_none() && state.dead.insert(actor) {
                     let mut body = actor.to_le_bytes().to_vec();
+                    state.death_timeout(entry, seats);
                     body.push(0);
                     frames.push(notification(CHANGE_CHARAC_LIVE, body));
                 }
+            }
+            USE_COIN => {
+                let target = reader.u16()?;
+                reader.padding()?;
+                if !state.allowed(entry, actor) {
+                    return Ok(Some(vec![0, 22]));
+                }
+                if state.clear.is_some()
+                    || !state.dead.contains(&target)
+                    || !seats.contains(&Some(target))
+                    || state
+                        .revival_deadline
+                        .is_some_and(|deadline| Instant::now() >= deadline)
+                {
+                    return Ok(Some(vec![0, 19]));
+                }
+                let Some(balance) = revival::consume(&store.database, row.id)? else {
+                    return Ok(Some(vec![0, 19]));
+                };
+                state.revive(actor, target);
+                let mut notice = target.to_le_bytes().to_vec();
+                notice.push(1);
+                frames.push(notification(CHANGE_CHARAC_LIVE, notice));
+                let [lo, hi] = target.to_le_bytes();
+                reply = Some(vec![1, lo, hi]);
+                updates.push(balance);
             }
             DIE_MONSTER => {
                 // 50B9C2 由控制者确认死亡。清场时 51D46B 触发的是无攻击者死亡。
@@ -954,10 +1008,8 @@ impl Session {
                 } else {
                     let cmd = DieMonster::parse(body)?;
                     let room_members = state.room_members.unwrap_or(seats);
-                    // 同一通知 29 内登记的友方 APC 可以成为击杀来源，频道命令仍由目标控制者提交。
-                    let friendly=matches!(&room.start.info,MapInfo::Create(data)|MapInfo::Recreate(data)
-                        if data.monsters.iter().any(|m|m.is_apc()&&m.monster_unique_id==cmd.killer&&
-                            maps.maps[&room.map_index].map.dungeon.ai_characters.get(usize::from(m.list_index)).is_some_and(|a|a.team=="[character]")));
+                    // 过门后地图友军仍可成为击杀来源，命令仍由目标控制者提交。
+                    let friendly = state.companions.contains(&cmd.killer);
                     // 50165C 没有角色归属时保留 FFFF。只接受本房间另一只地图怪物的正伤害记录。
                     let monster_damage = cmd.killer == u16::MAX && !cmd.contributions.is_empty()
                         && cmd.contributions.len() <= 0xfe
@@ -997,6 +1049,11 @@ impl Session {
                     members,
                     &mut state.next_drop,
                 )?;
+                let grow = state.creature_exp
+                    && state
+                        .alive
+                        .values()
+                        .all(|m| m.monster_unique_id == uid || m.is_box_monster != 0);
                 for (member, level) in recipients.into_iter().zip(levels) {
                     let (Some((id,character_id)), Some(level)) = (member, level) else {
                         continue;
@@ -1012,9 +1069,10 @@ impl Session {
                         Some(monster),
                         1,
                     )?;
-                    if exp > 0 || crate::quest::has_active(&store.database,character_id)? {
+                    if grow || exp > 0 || crate::quest::has_active(&store.database, character_id)? {
                         grants.push(Grant {
                             actor: id,
+                            grow,
                             quest:Some(dnf_pvf::quest::QuestEvent::Killed{
                                 dungeon:entry.layout().context("missing dungeon layout")?.info.dungeon_index,
                                 difficulty:entry.difficulty(),enemy:u32::from(monster.monster_index),
@@ -1150,11 +1208,21 @@ impl Session {
                         guild_base: prize.reward.base,
                         exp: prize.reward.total()?,
                         bonus: 0,
-                        clear: Some(index),
-                        quest:Some(dnf_pvf::quest::QuestEvent::Cleared(dnf_pvf::quest::ClearResult{
-                            dungeon:index,difficulty:entry.difficulty(),members:count.try_into()?,
-                            elapsed_ms:elapsed.into(),revivals:None,hits:None,technique:None,style:None,rank:None,
-                        })),
+                        grow: false,
+                        clear: Some((index, prize.unlocked)),
+                        quest: Some(dnf_pvf::quest::QuestEvent::Cleared(
+                            dnf_pvf::quest::ClearResult {
+                                dungeon: index,
+                                difficulty: entry.difficulty(),
+                                members: count.try_into()?,
+                                elapsed_ms: elapsed.into(),
+                                revivals: Some(state.revivals),
+                                hits: None,
+                                technique: None,
+                                style: None,
+                                rank: None,
+                            },
+                        )),
                         guild_eligible: eligible,
                         result: Some(prize.result),
                         reward: Some(prize.reward.body()?),
@@ -1284,6 +1352,10 @@ impl Session {
                     .alive
                     .remove(&died.uid)
                     .context("missing live monster")?;
+                if !state.has_required_monsters() {
+                    state.creature_exp = false;
+                }
+                state.map_apcs.remove(&died.uid);
                 for item in died.drops {
                     state.ground.insert(item.uid, (pos, item));
                 }
@@ -1301,12 +1373,12 @@ impl Session {
             for f in &frames {
                 store.parties.broadcast(p, f);
             }
-            if opcode == SELECT_CARD
+            if matches!(opcode, SELECT_CARD | USE_COIN)
                 && let Some(body) = reply.take()
             {
                 let response = Frame {
                     kind: 1,
-                    opcode: SELECT_CARD,
+                    opcode,
                     body,
                 };
                 // 归属表可能同时更新，命令应答也必须与其他席位的广播共用保序队列。
@@ -1321,6 +1393,15 @@ impl Session {
             }
         } else {
             out.extend(frames);
+            if opcode == USE_COIN
+                && let Some(body) = reply.take()
+            {
+                out.push(Frame {
+                    kind: 1,
+                    opcode,
+                    body,
+                });
+            }
         }
         let mut guild_updates = std::collections::BTreeMap::new();
         for (id, stored, data, private) in paid {
@@ -1355,7 +1436,7 @@ impl Session {
             store.publish_guild(member, Some(member), false)?;
         }
         self.install_updates(store, &updates)?;
-        if party.is_none() || opcode != SELECT_CARD {
+        if party.is_none() || !matches!(opcode, SELECT_CARD | USE_COIN) {
             out.extend(updates);
         }
         Ok(reply)
@@ -1365,13 +1446,14 @@ impl Session {
 /// 本轮击杀或通关对应的个人增量，计算期间不能把结果广播给其他席位。
 #[derive(Default)]
 struct Grant {
+    grow: bool,
     quest:Option<dnf_pvf::quest::QuestEvent>,
     guild_base: u32,
     guild_eligible: bool,
     actor: u16,
     exp: u32,
     bonus: u32,
-    clear: Option<u16>,
+    clear: Option<(u16, u8)>,
     result: Option<Vec<u8>>,
     reward: Option<Vec<u8>>,
 }
@@ -1398,6 +1480,15 @@ impl Store {
             }
             if exp>0||grant.clear.is_some(){
                 packets.extend(self.stage_experience(&tx, &mut row, id, exp, grant.bonus, grant.clear)?.1);
+            }
+            if grant.grow && self.grow_creature(&tx, row.id)? {
+                packets.extend(self.worn_frames(&tx, &row, id)?);
+                packets.push(crate::quest::available(
+                    self,
+                    &tx,
+                    row.id,
+                    row.character.level,
+                )?);
             }
             if grant.clear.is_some() {
                 packets.extend(crate::guild::settle(&tx,&self.guild_rules,row.id,grant.guild_eligible)?);

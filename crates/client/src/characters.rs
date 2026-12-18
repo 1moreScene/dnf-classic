@@ -2410,6 +2410,8 @@ impl CharacterFlow {
                 }
                 if event.name == "worldmap-start" {
                     self.confirm_selection(scene)?;
+                } else if matches!(event.name.as_str(), "worldmap-prev" | "worldmap-next") {
+                    self.dirty |= selection.change_difficulty(event.name == "worldmap-next");
                 } else if event.name == "worldmap-back" {
                     self.close_worldmap()?;
                     scene.audio.play("MAP_DISAPPEAR");
@@ -2793,6 +2795,9 @@ impl CharacterFlow {
         if !local {
             return Ok(());
         }
+        if frame.opcode == dnf_protocol::USERINFO && frame.body.first() == Some(&1) {
+            self.game_ui.refresh_quest_creature(assets)?;
+        }
         if matches!(
             frame.opcode,
             dnf_protocol::inventory::ITEM_LIST | dnf_protocol::inventory::UPDATE_ITEM_LIST
@@ -2989,7 +2994,8 @@ impl Controller for CharacterFlow {
                 return false;
             }
             return self.active.as_ref().is_some_and(|active| {
-                dungeon.key_state(&active.player.skill_environment.bindings, key, down)
+                (down && dungeon.coin_key(active, key))
+                    || dungeon.key_state(&active.player.skill_environment.bindings, key, down)
             });
         }
         if self.state.page != Page::Town {

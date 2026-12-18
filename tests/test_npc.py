@@ -101,9 +101,9 @@ class NpcSession(unittest.TestCase):
         from test_pvf import ROOT
         self.student().close()
         events = ENTER + enter_street() + click(30,235)
-        events += [dict(type='click',control=k) for k in ('npc:learn','learn:skill:5','learn:accept')]
+        events += [dict(type='click',control=k) for k in ('npc:learn','learn:page:3','learn:skill:5','learn:accept')]
         toggle = [dict(type='key', key='K')]
-        events += [dict(type='wait_server')] + toggle
+        events += [dict(type='wait_server')]
         events += [dict(type='click',control='skills:page:4'),dict(type='checkpoint', name='common'),
                    dict(type='click',control='skills:page:3')]
         events += drag((390,453),(365,135)) + [dict(type='checkpoint',name='moved')]
@@ -121,16 +121,30 @@ class NpcSession(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute('SELECT skill_id,slot_index FROM character_skill_slots').fetchall(),[(5,132)])
 
+    def test_skill_contract(self):
+        """K 窗口打开商城后仅定位契约，退出时保留原页签且不创建订单。"""
+        self.student().close()
+        events=ENTER+enter_street()+[dict(type='key',key='K'),dict(type='click',control='skills:page:4'),
+            dict(type='click',control='skills:contract'),dict(type='checkpoint',name='shop'),
+            dict(type='click',control='cash:exit'),dict(type='checkpoint',name='back')]
+        checkpoints=self.ui(events,'skill-contract')[0]['checkpoints']
+        self.assertIn('cash:slots',checkpoints['shop']['control_names'])
+        self.assertNotIn('skills:contract',checkpoints['shop']['control_names'])
+        self.assertIn('skills:contract',checkpoints['back']['control_names'])
+        self.assertEqual([s['slot'] for s in checkpoints['back']['game_ui']['skill_inventory']],list(range(174,216)))
+
     def test_teacher(self):
         """点击林纳斯学习技能，取消后再学习，核对角色 SP 和槽位。"""
         self.student().close()
         def press(k):
             """通过真实控件发送一次按下和释放。"""
             return [dict(type='click',control=k)]
-        events=ENTER+enter_street()+click(30,235)+press('npc:learn')
-        events+=[pointer(137,205),dict(type='checkpoint',name='offers')]+press('learn:skill:5')+press('learn:cancel')+press('learn:skill:5')
+        events=ENTER+enter_street()+click(30,235)+press('npc:learn')+[dict(type='checkpoint',name='first')]+press('learn:page:3')
+        events+=[pointer(137,162),dict(type='checkpoint',name='offers')]+press('learn:skill:5')+press('learn:cancel')+press('learn:skill:5')
         events+=press('learn:accept')+[dict(type='wait_server'),dict(type='checkpoint',name='learned')]
         checkpoints=self.ui(events,'learner')[0]['checkpoints']
+        self.assertNotIn('learn:skill:5',checkpoints['first']['control_names'])
+        self.assertIn('skills:contract',checkpoints['first']['control_names'])
         self.assertIn('learn:skill:28:prerequisite',checkpoints['offers']['control_names'])
         tip = checkpoints['offers']['ui']['skill_info']
         self.assertEqual((tip['skill'],tip['learned_level'],tip['level']),(5,0,1))

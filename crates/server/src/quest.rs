@@ -7,6 +7,7 @@ use dnf_protocol::{
     quest::*,
 };
 mod career;
+mod letters;
 use dnf_pvf::quest::{Grade, Objective, QuestCharacter};
 use dnf_pvf::quest::{QuestEvent, RewardType};
 use rand::Rng;
@@ -36,6 +37,14 @@ impl Store {
             let Some(q) = self.quests.get(&id) else {
                 continue;
             };
+            if q.definition.creature_kind.is_some() {
+                let Some(pet) = self.creature(tx, row.id)? else {
+                    continue;
+                };
+                if !q.creature_matches(Some((pet.kind, pet.level))) || !pet.bound(tx, row.id, id)? {
+                    continue;
+                }
+            }
             let mut drops = event.drops(&q.definition);
             let clear = matches!(event, QuestEvent::Cleared(_));
             while !drops.is_empty() {
@@ -96,6 +105,9 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS character_quests(
     character_id INTEGER NOT NULL REFERENCES characters ON DELETE CASCADE,
     quest_id INTEGER NOT NULL,progress INTEGER NOT NULL,PRIMARY KEY(character_id,quest_id));
+    CREATE TABLE IF NOT EXISTS quest_letters(
+    mail_id INTEGER PRIMARY KEY REFERENCES character_mail(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,title TEXT NOT NULL,attachment INTEGER NOT NULL,amount INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS character_daily_refresh(
     character_id INTEGER PRIMARY KEY REFERENCES characters ON DELETE CASCADE,quest_day INTEGER NOT NULL);",
     )?;
@@ -156,8 +168,14 @@ fn completed(db: &Connection, id: i64) -> Result<BTreeSet<u16>> {
 }
 
 /// 通知和命令均读取同一事务内的职业、成长、决斗等级与活动任务。
-fn context(db: &Connection, id: i64, level: u8) -> Result<(QuestCharacter, BTreeSet<u16>)> {
+fn context(
+    store: &Store,
+    db: &Connection,
+    id: i64,
+    level: u8,
+) -> Result<(QuestCharacter, BTreeSet<u16>)> {
     let expert = crate::enchant::expert(db, id)?.0;
+    let creature = store.creature(db, id)?.map(|p| (p.kind, p.level));
     let actor = db.query_row(
         "SELECT job,grow_type,pvp_grade FROM characters WHERE character_id=?1",
         [id],
@@ -168,6 +186,7 @@ fn context(db: &Connection, id: i64, level: u8) -> Result<(QuestCharacter, BTree
                 job: row.get(0)?,
                 growth: row.get(1)?,
                 pvp_grade: row.get(2)?,
+                creature,
             })
         },
     )?;
@@ -181,7 +200,7 @@ fn context(db: &Connection, id: i64, level: u8) -> Result<(QuestCharacter, BTree
 /// WorldAndPvpPackets.BuildAcceptableQuests 使用一字节等级、两字节数量和编号。
 pub(super) fn available(store: &Store, db: &Connection, id: i64, level: u8) -> Result<Frame> {
     let done = completed(db, id)?;
-    let (actor, active) = context(db, id, level)?;
+    let (actor, active) = context(store, db, id, level)?;
     let keys = store
         .quests
         .values()
@@ -254,8 +273,15 @@ impl Session {
             return Ok((store.database.execute("UPDATE character_quests SET progress=?1 WHERE character_id=?2 AND quest_id=?3 AND progress=?4",params![next,row.id,key,progress])?==1).then_some(next));
         }
         match *objective {
-            Objective::ClearMap { map, escort: None } => {
-                if combat.has_required_monsters()
+            Objective::ClearMap { map, escort } => {
+                if escort.is_some_and(|template| {
+                    combat
+                        .map_apcs
+                        .values()
+                        .filter(|&&n| u32::from(n) == template)
+                        .count()
+                        != 1
+                }) || combat.has_required_monsters()
                     || entry.room().is_none_or(|r| u32::from(r.map_index) != map)
                 {
                     return Ok(None);
@@ -346,7 +372,7 @@ impl Session {
         let mut body = vec![1];
         body.extend(key.to_le_bytes());
         let mut frames = Vec::new();
-        let (actor, active) = context(&tx, id, row.character.level)?;
+        let (actor, active) = context(store, &tx, id, row.character.level)?;
         let done = completed(&tx, id)?;
         if matches!(request, Request::GiveUp(_)) {
             if q.definition.cant_giveup == Some(true) || progress == Some(0) {
@@ -376,6 +402,15 @@ impl Session {
                     "INSERT INTO character_quests VALUES(?1,?2,?3)",
                     params![id, key, initial],
                 )?;
+                if q.definition.creature_kind.is_some() {
+                    let Some(pet) = store.creature(&tx, id)? else {
+                        return Ok(deny);
+                    };
+                    tx.execute(
+                        "INSERT INTO creature_quests VALUES(?1,?2,?3)",
+                        params![id, key, pet.uid],
+                    )?;
+                }
                 body.extend(initial.to_le_bytes());
                 // CharacterStore.AcceptQuest 逐种补足缺口，放弃重接不重复赠送。
                 let mut supplies = std::collections::BTreeMap::<u32, u32>::new();
@@ -425,8 +460,22 @@ impl Session {
             let Some(progress) = progress else {
                 return Ok(deny);
             };
+            let creature = if q.definition.creature_kind.is_some() {
+                let Some(pet) = store.creature(&tx, id)? else {
+                    return Ok(deny);
+                };
+                if !q.creature_matches(actor.creature) || !pet.bound(&tx, id, key)? {
+                    return Ok(deny);
+                }
+                Some(pet)
+            } else {
+                None
+            };
             let (choice, times) = match request {
                 Request::Finish(_, choice, times) => {
+                    if creature.is_some() && times != 1 {
+                        return Ok(deny);
+                    }
                     if times != 1
                         && (q.definition.grade != Some(Grade::NormalyRepeat)
                             || !matches!(q.objective, Objective::Seeking(_)))
@@ -598,6 +647,13 @@ impl Session {
                 body.extend(payload);
                 progress_frames.retain(|f| f.opcode == dnf_protocol::town::CITRIS_NOTIFICATION_4);
                 progress_frames.extend(updates);
+            } else if q.definition.reward_type == RewardType::CreatureEvolution {
+                let Some(pet) = creature else { return Ok(deny) };
+                if !store.evolve(&tx, id, pet, q.definition.reward_data[0])? {
+                    return Ok(deny);
+                }
+                body.push(10);
+                progress_frames.extend(store.worn_frames(&tx, &row, self.actor_id)?);
             } else if let Some(job) = q.profession {
                 store.assign_expert(&tx, &row, job)?;
                 let doc = store
@@ -679,6 +735,7 @@ impl Session {
                     body.extend(item.enhance_value.to_le_bytes());
                 }
             }
+            store.post_quest_mail(&tx, id, &q.definition)?;
             tx.execute(
                 "DELETE FROM character_quests WHERE character_id=?1 AND quest_id=?2",
                 params![id, key],

@@ -237,7 +237,9 @@ impl Scene {
     /// 每次场景重建从同一技能实例取得当前帧数据。拖动、换位和重绘均不重启冷却。
     pub(crate) fn update_skill_slots(&mut self, player: &mut PlayerCharacter) -> Result<()> {
         if let Some(window) = &self.skill_info {
-            window.borrow_mut().bind(&player.skill_environment);
+            window
+                .borrow_mut()
+                .bind(&player.skill_environment, &player.usage.use_counts);
         }
         let runtime = &player.runtime;
         self.items.bind_actor(runtime);

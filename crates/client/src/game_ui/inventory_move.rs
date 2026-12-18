@@ -318,6 +318,29 @@ impl GameUi {
                     if from.id == 0 || from.id != source.id || to.id != destination.id {
                         continue;
                     }
+                    if town
+                        && ((source.space == 7
+                            && from.slot < 140
+                            && destination.space == 3
+                            && to.slot == 19)
+                            || (source.space == 3
+                                && from.slot == 19
+                                && destination.space == 7
+                                && to.slot < 140))
+                    {
+                        let (bag, equipped) = if source.space == 7 {
+                            (from, to)
+                        } else {
+                            (to, from)
+                        };
+                        return Ok(Some(InventoryCommand::Move(Command::Move {
+                            bag,
+                            equipped,
+                        })));
+                    }
+                    if source.space == 7 && from.slot < 140 {
+                        continue;
+                    }
                     if source.space == destination.space && from.slot != to.slot {
                         let catalog = assets.equipped_catalog()?;
                         let accepts = |cell: Cell, slot| -> Result<bool> {
@@ -373,6 +396,34 @@ impl GameUi {
                             bag: to,
                             equipped: from,
                         })));
+                    }
+                }
+                EventKind::ItemRightClicked(source)
+                    if town
+                        && ((source.space == 7 && source.slot < 140)
+                            || (source.space == 3 && source.slot == 19)) =>
+                {
+                    let equipped = self.avatar_cell(3, 19);
+                    let slot = if source.space == 7 {
+                        Some(source.slot)
+                    } else {
+                        (0..140).find(|&slot| self.data.inventory.item(7, slot).is_none())
+                    };
+                    if let Some(slot) = slot {
+                        let bag = self.avatar_cell(7, slot);
+                        if source.id != 0
+                            && source.id
+                                == if source.space == 7 {
+                                    bag.id
+                                } else {
+                                    equipped.id
+                                }
+                        {
+                            return Ok(Some(InventoryCommand::Move(Command::Move {
+                                bag,
+                                equipped,
+                            })));
+                        }
                     }
                 }
                 EventKind::ItemRightClicked(source) => {

@@ -67,6 +67,8 @@ impl SkillInfoReport {
         font: &mut Font,
         doc: &SkillDocument,
         owner: &mut PreviewOwner,
+        counts: &std::collections::BTreeMap<i32, i32>,
+        materials: &[(u32, u32)],
     ) -> Result<()> {
         let data = SkillDataTables::from_document(doc, owner.modifier.job as usize, self.mode)?;
         let mut skill = CNRDSkill::new(self.skill, data);
@@ -130,8 +132,18 @@ impl SkillInfoReport {
         self.page.add(&casting, WHITE, 0);
         let mp = skill.mp_cost(self.levels.level, Some(&mut owner.owner()))?;
         if mp > 0 {
+            // 9D999B..9D9A12 只有首次扣蓝为正时才追加每秒持续消耗。
+            let per_second = skill.maintain_mp(self.levels.level, Some(&mut owner.owner()))?;
+            let cost = if per_second == 0.0 {
+                format!("MP {mp}")
+            } else {
+                strings
+                    .getStr(0xe06)?
+                    .replacen("%d", &mp.to_string(), 1)
+                    .replace("%.*f", &decimal(per_second, 1))
+            };
             self.page.add(
-                &format!("MP {mp}"),
+                &cost,
                 cost_color(mp, skill.mp_cost(self.levels.level, None)?),
                 2,
             );
@@ -166,6 +178,50 @@ impl SkillInfoReport {
                 &advantage.map(|v| f64::from(v) * 0.1),
             )?;
             self.page.line(&hint.replace("%%", "%"), HINT);
+        }
+        // 9D9C7D..9D9E44 学习时按完整次数预览，持有技能扣除当局已使用次数。
+        let limit = skill.limit_count(self.levels.level)?;
+        let items = if skill.data.consume_items.is_empty() || maximum <= 1 {
+            Vec::new()
+        } else {
+            skill.consume_items(self.levels.level, maximum, Some(&mut owner.modifier))?
+        };
+        if limit != 0 || !items.is_empty() {
+            self.page.rows += 1;
+        }
+        if limit != 0 {
+            let used = if matches!(self.context, 0 | 1) {
+                counts.get(&self.skill).copied().unwrap_or_default()
+            } else {
+                0
+            };
+            let remaining = (limit - used).max(0);
+            let line = crate::help::format_numbers(
+                strings.getStr(0xe0e)?,
+                &[f64::from(remaining), f64::from(limit)],
+            )?;
+            self.page
+                .line(&line, if remaining > 0 { HINT } else { RED });
+        }
+        for (id, n) in items {
+            let key = u32::try_from(id)?;
+            let name = super::GameUi::item_definition_name(assets, key)?;
+            let line = strings
+                .getStr(0x47f)?
+                .replace("%d", &n.to_string())
+                .replace("%s", &name);
+            self.page.line(
+                &line,
+                if materials
+                    .iter()
+                    .find(|(id, _)| *id == key)
+                    .is_some_and(|&(_, v)| i64::from(v) >= i64::from(n))
+                {
+                    HINT
+                } else {
+                    RED
+                },
+            );
         }
         if matches!(self.context, 2 | 3) {
             for &[index, level] in &skill.data.learning.pre_required_skill {
@@ -345,23 +401,50 @@ pub(crate) struct CNRDSkillInfoWindow {
     detailed: bool,
     mode: Option<usize>,
     pressed: [bool; 2],
+    counts: std::collections::BTreeMap<i32, i32>,
+    materials: Vec<(u32, u32)>,
 }
 
 impl CNRDSkillInfoWindow {
+    /// 486370 查询主背包最小槽号的第一堆。相同物品的后续堆叠不改变提示颜色。
+    pub(super) fn inventory(&mut self, data: &dnf_protocol::player::PlayerData) {
+        let items = data
+            .inventory
+            .spaces
+            .get(&0)
+            .into_iter()
+            .flat_map(|bag| bag.values())
+            .map(|item| (item.id, item.additional));
+        if !items.clone().eq(self.materials.iter().copied()) {
+            self.materials.clear();
+            self.materials.extend(items);
+            self.current = None;
+        }
+    }
     /// 9DAA60 的预览对象与实战对象分离，逐帧重建的 HUD 只在所有者数值改变时失效。
-    pub(super) fn bind(&mut self, player: &PlayerSkillEnvironment) {
+    pub(super) fn bind(
+        &mut self,
+        player: &PlayerSkillEnvironment,
+        counts: &std::collections::BTreeMap<i32, i32>,
+    ) {
         if let Some(old) = &self.owner {
             if old.modifier.job != player.job {
-                *self = Self::default();
+                let materials = std::mem::take(&mut self.materials);
+                *self = Self {
+                    materials,
+                    ..Default::default()
+                };
             } else if old.weapon == player.weapon_multipliers
                 && old.mp == player.skill_mp_multiplier
                 && old.cooldown == player.cool_time_multiplier
+                && self.counts == *counts
                 && old.modifier == player.modifier
             {
                 return;
             }
         }
         self.current = None;
+        self.counts.clone_from(counts);
         self.mode.get_or_insert(player.modifier.mode as usize);
         self.owner = Some(PreviewOwner {
             modifier: player.modifier.clone(),
@@ -455,7 +538,7 @@ impl CNRDSkillInfoWindow {
                 blocked,
                 ..Default::default()
             };
-            report.populate(assets, font, doc, owner)?;
+            report.populate(assets, font, doc, owner, &self.counts, &self.materials)?;
             self.current = Some(report);
         }
         let report = self.current.as_mut().context("skill description missing")?;

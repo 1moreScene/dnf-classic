@@ -118,3 +118,7 @@ python -X utf8 -m unittest -v test_monster_death test_party_combat test_dungeon_
 运行 `python tools/monster_resources.py` 会按 ANI 的 IMG 引用、Reward.img 及 audio.xml 构建 `dungeon-finale-resources.json` 和 `dungeon-finale-audio.json` 对应的增量包。资源只在本地生成。可用 `python tools/dungeon_evidence.py --check`、`test_monster_control.MasterControl.test_installed_ranges` 和 `test_dungeon_maps.OrdinaryMaps.test_packages` 复查。
 
 `test_dungeon_battle` 在洛兰点击第三张牌，在洛兰深处等待超时。另用 `test_final_boss_timeout` 留下领主房普通怪，核对提前、有效、迟到三种报告和空闲时的死亡、经验、通关顺序。Rust 的 `last_boss_sweep` 使用实际地图模板和召唤报文构造双领主房，区分被委派、未委派、友方及已死对象。窗口的 `competing_cards` 覆盖抢同一张、重复点击和计时回绕。
+
+## 任务相关的房间与挑战状态
+
+[复活币](quest.md#不使用复活币)的付款次数和整队复活次数按挑战保存，换房不归零。[护送](quest.md#护送)的地图友军保留运行编号，客户端在目标房间检查模板与存活状态，频道检查地图、清场和登记。房间清场还会为符合条件的[出战宠物](quest.md#出战宠物与进化)结算经验。

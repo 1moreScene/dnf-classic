@@ -51,7 +51,7 @@
 | [champion] | 75 | 75 | dungeon/act1/lorien.dgn:18 | 词法识别；语义待验证 |
 | [clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:136 | 词法识别；语义待验证 |
 | [clear map] | 1 | 1 | dungeon/village/moonlightpub/aganzo.dgn:42 | 词法识别；语义待验证 |
-| [coin limit] | 14 | 14 | dungeon/warroom/grenselos20-30.dgn:12 | 词法识别；语义待验证 |
+| [coin limit] | 14 | 14 | dungeon/warroom/grenselos20-30.dgn:12 | 本次地下城全队成功使用复活币的上限。负数或缺省不限，重名取最后值。 |
 | [common champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:146 | 词法识别；语义待验证 |
 | [common champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:141 | 词法识别；语义待验证 |
 | [common champion item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:125 | 词法识别；语义待验证 |
@@ -84,7 +84,7 @@
 | [kill count const] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:117 | 词法识别；语义待验证 |
 | [map specification] | 698 | 62 | dungeon/act6/astraythief.dgn:45 | 词法识别；语义待验证 |
 | [max monster] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:115 | 词法识别；语义待验证 |
-| [maze info] | 117 | 75 | dungeon/act1/lorien.dgn:34 | 词法识别；语义待验证 |
+| [maze info] | 117 | 75 | dungeon/act1/lorien.dgn:34 | 迷宫及其房间、首领、地图和关联任务声明。选择次序见[任务迷宫](../../../resources/quest.md#任务迷宫难度和入场物品)。 |
 | [minimap image] | 75 | 75 | dungeon/act1/lorien.dgn:6 | 一个 IMG 路径，指定[地下城小地图](../../../resources/dungeon-minimap.md)与 CNRDDungeonMap 共用的房间图集。8AB78C 读取，496166 保存图集。 |
 | [minimum required level] | 78 | 78 | dungeon/act1/lorien.dgn:14 | 8AB7F3 读取最低入场等级。495F6B 写入 +A4，629930 用它插值碉堡耐久。 |
 | [monster difficulty bonus] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:53 | 词法识别；语义待验证 |
@@ -100,7 +100,7 @@
 | [powerwar dungeon] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:117 | 词法识别；语义待验证 |
 | [quest connection] | 39 | 16 | dungeon/act4/magmacave.dgn:141 | 词法识别；语义待验证 |
 | [recommended level] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:123 | 词法识别；语义待验证 |
-| [required item] | 11 | 11 | dungeon/chaos/mazeofmillenium20-30.dgn:16 | 词法识别；语义待验证 |
+| [required item] | 11 | 11 | dungeon/chaos/mazeofmillenium20-30.dgn:16 | 物品编号、数量、是否消耗。远古地下城入场按队员核对。 |
 | [revision table] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:119 | 词法识别；语义待验证 |
 | [seal door appear rate] | 47 | 46 | dungeon/act6/astraythief.dgn:116 | 词法识别；语义待验证 |
 | [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 词法识别；语义待验证 |

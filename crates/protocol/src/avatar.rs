@@ -65,7 +65,10 @@ impl Command {
     fn endpoints(&self) -> Option<[(u8, Cell); 2]> {
         match *self {
             Self::Equip { bag, equipped } => Some([(0, bag), (3, equipped)]),
-            Self::Move { bag, equipped } => Some([(1, bag), (3, equipped)]),
+            Self::Move { bag, equipped } => Some([
+                (if equipped.slot == 19 { 7 } else { 1 }, bag),
+                (3, equipped),
+            ]),
             Self::Swap {
                 space,
                 destination,
@@ -120,6 +123,18 @@ impl Command {
                             "invalid equipment slots"
                         );
                         Self::Equip {
+                            bag: first,
+                            equipped: second,
+                        }
+                    }
+                    (7, 3, 1) => {
+                        ensure!(
+                            first.slot < 140
+                                && second.slot == 19
+                                && (first.id != 0 || second.id != 0),
+                            "invalid creature slot"
+                        );
+                        Self::Move {
                             bag: first,
                             equipped: second,
                         }

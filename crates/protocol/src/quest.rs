@@ -162,6 +162,8 @@ impl Client {
                         }
                         reply = Reply::Reward(Reward { experience, items });
                     }
+                    // 41718B..4171A4 进化分支只清除已装备宠物的标记。
+                    10 => {}
                     1 | 2 | 20 => {
                         r.u8()?;
                         for _ in 0..2 {

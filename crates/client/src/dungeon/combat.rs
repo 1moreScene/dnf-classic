@@ -930,6 +930,7 @@ impl DungeonScene {
         assets: &mut Assets,
         frame: &Frame,
         seat: u8,
+        local: &mut ActiveCharacter,
     ) -> Result<Option<dnf_pvf::quest::QuestEvent>> {
         use dnf_pvf::quest::{QuestEvent,ClearResult};
         let mut quest=None;
@@ -940,11 +941,46 @@ impl DungeonScene {
                 let actor = r.u16()?;
                 let alive = r.u8()?;
                 r.finish()?;
-                if alive == 0
-                    && let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == actor)
+                let target = if actor == local.actor_id {
+                    self.death_sent = alive == 0;
+                    &mut local.player
+                } else if let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == actor)
                 {
-                    m.active.player.runtime.assign_hp(0, true);
+                    &mut m.active.player
+                } else {
+                    return Ok(None);
+                };
+                let runtime = &mut target.runtime;
+                if alive == 0 {
+                    runtime.assign_hp(0, true);
+                } else {
+                    // 42B5E8..42B651 的 2 为三分之一恢复，币复活为 1。
+                    ensure!(alive <= 2, "invalid character life state");
+                    if alive == 1 {
+                        self.revivals = self.revivals.saturating_add(1);
+                    }
+                    let divisor = if alive == 2 { 3 } else { 1 };
+                    runtime.hp.dead = false;
+                    runtime.assign_hp(runtime.attributes.integer("[hp max]")? / divisor, true);
+                    target.usage.mp.value = target.skill_environment.maximum_mp / divisor;
+                    runtime.enter_common_action(
+                        dnf_game::character::action_entry::ActionEntryRequest {
+                            state: dnf_game::character::state::CharacterState::Standing,
+                            arguments: vec![],
+                            reset_state_timer: true,
+                            reset_body_motion: true,
+                        },
+                    )?;
                 }
+            }
+            USE_COIN if frame.kind == 1 => {
+                self.coin_pending = false;
+                if r.u8()? == 1 {
+                    r.u16()?;
+                } else {
+                    r.u8()?;
+                }
+                r.padding()?;
             }
             MONSTER_DIED => {
                 let death = MonsterDied::parse(&frame.body)?;
@@ -1014,11 +1050,20 @@ impl DungeonScene {
                 r.finish()?;
                 if c.result.is_none(){
                     let [hits, style, technique] = c.battle.score.quest_metrics();
-                    quest=Some(QuestEvent::Cleared(ClearResult{
-                        dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
-                        difficulty:self.entry.difficulty(),members:(self.others.len()+1).try_into()?,
-                        elapsed_ms:u32::from_le_bytes(bytes[1..5].try_into()?).into(),
-                        revivals: None, hits: Some(hits), style: Some(style), technique: Some(technique),
+                    quest = Some(QuestEvent::Cleared(ClearResult {
+                        dungeon: self
+                            .entry
+                            .layout()
+                            .context("missing dungeon layout")?
+                            .info
+                            .dungeon_index,
+                        difficulty: self.entry.difficulty(),
+                        members: (self.others.len() + 1).try_into()?,
+                        elapsed_ms: u32::from_le_bytes(bytes[1..5].try_into()?).into(),
+                        revivals: Some(self.revivals),
+                        hits: Some(hits),
+                        style: Some(style),
+                        technique: Some(technique),
                         rank: Some(self.report.grade.into()),
                     }));
                 }

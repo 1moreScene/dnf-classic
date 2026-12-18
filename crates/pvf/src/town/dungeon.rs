@@ -282,9 +282,12 @@ impl DungeonScript {
                 })
     }
 
-    /// 普通难度入口只接受具备独立迷宫、无需材料和特殊玩法的 DGN。任务迷宫由各自的任务条件控制。
+    /// 普通模式与远古地下城共用入场逻辑，门票由频道原子扣除。任务迷宫由各自的任务条件控制。
     pub fn normal_entry(&self) -> bool {
-        self.required_item.is_none()
+        (self.required_item.is_none()
+            || self.parameters.iter().any(|(key, value)| {
+                key == "[ancient dungeon]" && matches!(value, Parameter::Integer(1))
+            }))
             && self.tower_maps.is_empty()
             && self.pathgate_object.is_some()
             && self.cutscene_image.is_some()
@@ -296,7 +299,6 @@ impl DungeonScript {
                 matches!(
                     tag.as_str(),
                     "[dungeon type]"
-                        | "[ancient dungeon]"
                         | "[dimension dungeon]"
                         | "[powerwar dungeon]"
                         | "[necessary party]"
@@ -415,6 +417,7 @@ impl Parameter {
     fn read(tag: &str, r: &mut Reader) -> Result<Self> {
         Ok(match tag {
             "[coin limit]"
+            | "[character coin limit]"
             | "[hell dungeon]"
             | "[hell coin limit]"
             | "[ai character appear rate]"

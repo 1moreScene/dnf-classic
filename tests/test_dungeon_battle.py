@@ -1,6 +1,8 @@
 """在独立进程按正常选角、进图和键盘输入通关，不向游戏写入坐标、怪物状态或伤害。"""
 from collections import Counter, deque
 from contextlib import closing
+from functools import cache
+import re
 import json
 import math
 import os
@@ -13,6 +15,13 @@ import unittest
 import test_characters as characters
 import test_dungeon_session as session
 import test_town_presence as town
+
+
+@cache
+def equipment_ids():
+    """任务通关可能拾到装备，按本版 EQU 注册表区分装备品质种子与堆叠数量。"""
+    paths = session.Archive.open(session.PVF).read('equipment/equipment.lst')
+    return frozenset(map(int, re.findall(rb'(?m)^\s*(\d+)\s+`', paths)))
 
 
 def walk(dx, dy):
@@ -240,7 +249,12 @@ class DungeonBattle(unittest.TestCase):
             rows = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
             pos = dest
             with closing(sqlite3.connect(db_path)) as db:
-                bag = db.execute('SELECT slot,item_id,additional,NULL,0 FROM character_items WHERE space=0').fetchall()
+                # 46B3E9、45B0EB 以装备数量一、属性和耐久计算，材料采用堆数和有效天数。
+                main = db.execute('SELECT slot,item_id,additional,attribute,durability,enchant '
+                                  'FROM character_items WHERE space=0 ORDER BY slot')
+                bag = [(slot,key,1,attribute,durability) if key in equipment_ids()
+                       else (slot,key,count,None,max(0,days))
+                       for slot,key,count,attribute,durability,days in main]
             currency[0] = original_gold + items[0]
             checksum = session.DungeonMachine().inventory(currency, [], bag, 0x5566)
             p.send(40, struct.pack('<I', checksum) + values[4:])

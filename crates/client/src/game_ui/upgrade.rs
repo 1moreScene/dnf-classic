@@ -196,7 +196,7 @@ impl GameUi {
         actor: &str,
         notice: dnf_protocol::upgrade::UpgradeNotice,
     ) -> Result<()> {
-        let item = Self::upgrade_item_name(assets, notice.item)?;
+        let item = Self::item_definition_name(assets, notice.item)?;
         let level = u16::from(notice.level) + u16::from(!notice.success);
         let text = assets
             .strings
@@ -209,7 +209,7 @@ impl GameUi {
     }
 
     /// 483830 查找正在操作的物品名，频道广播不要求本机持有装备。
-    fn upgrade_item_name(assets: &Assets, id: u32) -> Result<String> {
+    pub(super) fn item_definition_name(assets: &Assets, id: u32) -> Result<String> {
         let f = assets.equipped_catalog()?.item_info(&assets.pvf, id)?;
         assets.script_text(
             f.field("[name]")
@@ -672,7 +672,7 @@ impl GameUi {
             .as_ref()
             .context("missing upgrade quote")?;
         let text = |n| assets.strings.getStr(n);
-        let name = |id| Self::upgrade_item_name(assets, id);
+        let name = |id| Self::item_definition_name(assets, id);
         let message = match q.operation {
             Operation::Upgrade(amp) => {
                 if q.ticket.is_some() {

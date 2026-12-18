@@ -30,6 +30,7 @@ pub(super) const PACKAGE_ITEM: u8 = 24;
 struct Viewer {
     job: u8,
     level: u8,
+    creature_level: Option<u8>,
     equipped: Vec<WornItem>,
     /// 9CC109 只比较生效等级是否大于零。无角色技能资料的离屏预览保留中性颜色。
     skill_levels: Option<Vec<(i32, i32)>>,
@@ -183,6 +184,11 @@ impl ItemLayer {
                 .map(|p| p.attributes.level as u8)
                 .or_else(|| ui.data.progress.as_ref().map(|p| p.level))
                 .unwrap_or(character.level),
+            creature_level: ui
+                .data
+                .local_details()
+                .map(|d| d.creature_level)
+                .filter(|&n| n > 0),
             equipped: ui
                 .data
                 .local_details()
@@ -436,6 +442,7 @@ fn render_item_info_frame(
         job: character.job,
         level: character.level,
         skill_levels: None,
+        creature_level: None,
         equipped: equipped
             .iter()
             .map(|i| WornItem {

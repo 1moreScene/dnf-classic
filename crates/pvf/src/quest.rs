@@ -126,6 +126,7 @@ pub struct QuestCharacter {
     pub growth: u8,
     pub expert: u8,
     pub pvp_grade: u8,
+    pub creature: Option<(i32, u8)>,
 }
 #[derive(Debug)]
 struct BasicReward {
@@ -137,6 +138,14 @@ struct BasicReward {
     grey: u32,
 }
 impl Quest {
+    /// 915798 的种类与等级条件同时作用于出战宠物，背包中的其他实例不能替代。
+    pub fn creature_matches(&self, pet: Option<(i32, u8)>) -> bool {
+        let q = &self.definition;
+        q.creature_kind
+            .is_none_or(|kind| pet.is_some_and(|p| p.0 == kind))
+            && q.creature_level
+                .is_none_or(|level| pet.is_some_and(|p| i32::from(p.1) >= level))
+    }
     /// 逐项校验运行时所需字段。未接通的外部条件或奖励不开放领取，避免创建无法交付的任务。
     pub fn catalog(a: &Archive) -> Result<BTreeMap<u16, Self>> {
         let params = Parameters::load(a)?;
@@ -187,14 +196,13 @@ impl Quest {
             || q.character == Some(true)
             || q.only_payed_account == Some(true)
             || q.account_var.is_some()
-            || q.creature_kind.is_some()
-            || q.creature_level.is_some()
-            || q.mail_time.is_some()
+            || q.mail_time.is_some_and(|t| t != 1)
             || q.exposed == Some(false)
             || !matches!(
                 q.reward_type,
                 RewardType::Item
                     | RewardType::HellChallenge
+                    | RewardType::CreatureEvolution
                     | RewardType::ExpertJob
                     | RewardType::GrowType
                     | RewardType::AwakeningType
@@ -205,10 +213,11 @@ impl Quest {
                 Objective::Seeking(_)
                     | Objective::Meet(_)
                     | Objective::PvpRank(_)
-                    | Objective::ClearMap { escort: None, .. }
+                    | Objective::ClearMap { .. }
                     | Objective::Hunt(_)
                     | Objective::ConditionUnderClear {
                         condition: ClearCondition::Seconds(_)
+                            | ClearCondition::NoRevival
                             | ClearCondition::Hits(_)
                             | ClearCondition::Technique(_)
                             | ClearCondition::Style(_)
@@ -281,6 +290,7 @@ impl Quest {
         let legacy = (q.targets.is_empty() || q.job.is_some() || q.grow.is_some_and(|g| g != -1))
             && matches(q.job, q.grow.unwrap_or(-1), q.awakening.unwrap_or(-1));
         (self.levels[0]..=self.levels[1]).contains(&c.level)
+            && self.creature_matches(c.creature)
             && (q.job_change != Some(20) || c.expert == 0)
             && (q.job_change != Some(1) || c.growth & 15 == 0)
             && (q.job_change != Some(2) || (c.growth & 15 != 0 && c.growth >> 4 == 0))

@@ -29,7 +29,7 @@ impl MapCatalog {
             .mazes
             .get(usize::from(info.maze_index))
             .context("unknown maze")?;
-        ensure!(maze.quest_connection.is_none(), "quest state required");
+        // 任务和组队条件由频道选取 maze_index 前统一校验，客户端只展开已确认的迷宫。
         let boss = info.boss_position.map(i32::from);
         ensure!(maze.boss_map.contains(&boss), "invalid boss position");
         let first = *maze.start_map.first().context("missing start")?;

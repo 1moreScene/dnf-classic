@@ -1,4 +1,5 @@
 //! 单人和队伍首次进图。只在当前连接持有选图资格时建立会话，不接受客户端指定的房间和落点。
+mod maze;
 mod play;
 mod rewards;
 use crate::{Session, Store};
@@ -216,13 +217,23 @@ impl Session {
             return Ok(reject(0x13));
         }
         let world = WorldMap::load(&store.archive, world_id)?;
-        if !world
-            .dungeons
-            .contains(&[i32::from(request.dungeon_index), -1])
-        {
+        // B23FD4..B2401C 按 WDM 中同一地下城的任一条件解锁。
+        let mut visible = false;
+        for &[dungeon, key] in &world.dungeons {
+            if dungeon==i32::from(request.dungeon_index) && (key == -1 ||
+                store.database.prepare_cached("SELECT 1 FROM character_quests WHERE character_id=?1 AND quest_id=?2
+                    UNION ALL SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2")?
+                    .exists(rusqlite::params![row.id,key])?){
+                visible=true;
+                break;
+            }
+        }
+        if !visible {
             return Ok(reject(0x15));
         }
-        if request.dungeon_difficulty != 0 {
+        if request.dungeon_difficulty > 3 || request.dungeon_difficulty > store.database.query_row(
+            "SELECT coalesce(max(difficulty),0) FROM dungeon_permissions JOIN characters USING(character_id)
+             WHERE account_id=?1 AND dungeon_id=?2",rusqlite::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
             return Ok(reject(8));
         }
         if request.mode != 0 {
@@ -233,7 +244,7 @@ impl Session {
         else {
             return Ok(reject(0x15));
         };
-        let Some(expected) = self
+        let Some(mut expected) = self
             .loading_data
             .as_ref()
             .and_then(|data| LoadingValues::from_player(data).ok())
@@ -246,14 +257,12 @@ impl Session {
         let maps = store.maps.as_ref().context("missing map catalog")?;
         // 本地服务在脚本允许的候选中等概率选择。未取得原始服务端的随机分布。
         let mut random = rand::rng();
-        let eligible: Vec<_> = entry
-            .script()
-            .mazes
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.quest_connection.is_none())
-            .collect();
-        let &(index, maze) = eligible.choose(&mut random).context("no eligible maze")?;
+        let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
+        let eligible = maze::candidates(store, &entry, seats)?;
+        let Some(&index) = eligible.choose(&mut random) else {
+            return Ok(reject(0x15));
+        };
+        let maze = &entry.script().mazes[index];
         let boss = *maze.boss_map.choose(&mut random).context("missing boss")?;
         let start = *maze
             .start_map
@@ -297,13 +306,84 @@ impl Session {
                     recipients[seat] = Some((actor, store.parties.participant(actor)?.0.id));
                 }
             }
-            if let Some(seat) = crate::stamina::charge(&store.database, &store.guild_rules, &recipients, true)? {
+            let tx = store.database.unchecked_transaction()?;
+            let mut tickets = Vec::new();
+            if let Some([item, count, consume]) = entry.script().required_item {
+                use dnf_protocol::inventory::Material;
+                let key = u32::try_from(item)?;
+                ensure!(
+                    key > 0 && count > 0 && matches!(consume, 0 | 1),
+                    "invalid entry requirement"
+                );
+                for (seat, recipient) in recipients.iter().enumerate() {
+                    let Some((actor, id)) = *recipient else {
+                        continue;
+                    };
+                    let (member, data) = store.parties.participant(actor)?;
+                    let mut need = count as u32;
+                    let mut costs = Vec::new();
+                    for stack in data
+                        .inventory
+                        .spaces
+                        .get(&0)
+                        .into_iter()
+                        .flat_map(|bag| bag.values())
+                        .filter(|v| v.id == key)
+                    {
+                        let amount = need.min(stack.additional);
+                        costs.push(Material {
+                            slot: stack.slot,
+                            id: key,
+                            amount,
+                        });
+                        need -= amount;
+                        if need == 0 {
+                            break;
+                        }
+                    }
+                    if need != 0 || (consume == 1 && !consume_stacks(&tx, id, data, &costs)?) {
+                        return Ok(SelectDungeonReply::Rejected {
+                            code: 0x11,
+                            detail: Some(seat.try_into()?),
+                        });
+                    }
+                    if consume == 1 {
+                        let list = Material::remaining(&costs, &data.inventory)?;
+                        let frame = crate::avatar::changed(0, list.items)?;
+                        let mut updated = data.clone();
+                        updated.receive(frame.opcode, &frame.body)?;
+                        let check = LoadingValues::from_player(&updated)?;
+                        if actor == self.actor_id {
+                            expected = check;
+                        }
+                        tickets.push((actor, member.clone(), updated, frame));
+                    }
+                }
+            }
+            if let Some(seat) =
+                crate::stamina::charge_in(&tx, &store.guild_rules, &recipients, true)?
+            {
                 frames.push(Frame {
                     kind: 1,
                     opcode: dnf_protocol::town::START_GAME,
                     body: vec![0, 0x16, seat],
                 });
                 return Ok(reject(0x16));
+            }
+            tx.commit()?;
+            for (actor, member, data, frame) in tickets {
+                if party.is_some() {
+                    store
+                        .parties
+                        .publish_progress(actor, member, data, &[frame], &mut store.town);
+                } else {
+                    store.parties.slots_changed(actor, &data);
+                    self.loading_data = Some(data);
+                    frames.push(frame);
+                }
+            }
+            if party.is_some() {
+                store.parties.sync_progress(self);
             }
         }
         // 全部验证通过后才注销街道可见性，拒绝不会把玩家移出城镇。

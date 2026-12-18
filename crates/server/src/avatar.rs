@@ -198,7 +198,16 @@ impl Store {
                 }
             }
         }
-        if equipped.id != 0
+        if space == 7 && bag.id != 0 {
+            let fields = self.equipment.item_info(&self.archive, bag.id)?;
+            if fields.number("[sub type]") != Some(0)
+                || fields.number("[creature species]").is_none()
+            {
+                return Ok(false);
+            }
+        }
+        if space != 7
+            && equipped.id != 0
             && !dnf_game::inventory::destination(&self.equipment, &self.archive, equipped.id)?
                 .accepts(space, bag.slot)
         {
@@ -469,10 +478,11 @@ impl Session {
                 (0, vec![bag.slot])
             }
             Command::Move { bag, equipped, .. } => {
-                if !store.exchange(&tx, row, 1, *bag, *equipped, &items)? {
+                let space = if equipped.slot == 19 { 7 } else { 1 };
+                if !store.exchange(&tx, row, space, *bag, *equipped, &items)? {
                     return Ok(failure);
                 }
-                (1, vec![bag.slot])
+                (space, vec![bag.slot])
             }
             Command::Swap {
                 space,
@@ -550,6 +560,14 @@ impl Session {
         }
         if matches!(cmd, Command::Equip { .. } | Command::Move { .. }) {
             updates.extend(store.worn_frames(&tx, row, self.actor_id)?);
+            if space == 7 {
+                updates.push(crate::quest::available(
+                    store,
+                    &tx,
+                    row.id,
+                    row.character.level,
+                )?);
+            }
         }
         let body = cmd.success(&remaining);
         // 214 的堆栈余量只随应答发送。提交前先在快照副本上验证，避免旧校验值进入下次移动或进图。

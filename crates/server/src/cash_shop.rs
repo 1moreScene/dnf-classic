@@ -11,7 +11,7 @@ use rand::Rng;
 use rusqlite::{OptionalExtension, Transaction, params};
 
 /// 复活币与金币都占用主背包的固定槽，不能按普通 STK 发放。
-fn currency(slot: u16, value: u32) -> Result<Frame> {
+pub(crate) fn currency(slot: u16, value: u32) -> Result<Frame> {
     avatar::changed(
         0,
         vec![Item {

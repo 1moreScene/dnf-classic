@@ -156,6 +156,9 @@ pub struct Selection {
     pub level: u8,
     pub opened_ms: u64,
     pub submitted: bool,
+    pub difficulty: u8,
+    #[serde(skip)]
+    pub permissions: std::collections::BTreeMap<i32, u8>,
     #[serde(skip)]
     space_down: bool,
     #[serde(skip)]
@@ -194,9 +197,15 @@ fn button(
 }
 impl Selection {
     /// B23F40 先按任务条件建立列表，再选中第一个满足等级的项目。
-    pub fn load(assets: &Assets, id: i32, level: u8, opened_ms: u64) -> Result<Self> {
+    pub fn load(
+        assets: &Assets,
+        id: i32,
+        level: u8,
+        opened_ms: u64,
+        quest: impl FnMut(i32) -> bool,
+    ) -> Result<Self> {
         let map = WorldMap::load(&assets.pvf, id)?;
-        let dungeons = map.visible_dungeons(&assets.pvf, |_| false)?;
+        let dungeons = map.visible_dungeons(&assets.pvf, quest)?;
         let selected = dungeons
             .iter()
             .position(|d| d.minimum_required_level <= i32::from(level));
@@ -208,6 +217,8 @@ impl Selection {
             level,
             opened_ms,
             submitted: false,
+            difficulty: 0,
+            permissions: Default::default(),
             space_down: false,
             space_pressed: false,
             last_second: None,
@@ -255,23 +266,43 @@ impl Selection {
                 .get(index)
                 .is_some_and(|d| d.minimum_required_level <= i32::from(self.level))
         {
+            self.difficulty = 0;
             self.selected = Some(index);
             return true;
         }
         false
     }
+    /// B23060 在账号已开放的难度范围内切换，服端再次校验。
+    pub(crate) fn change_difficulty(&mut self, next: bool) -> bool {
+        let Some(d) = self.selected.and_then(|i| self.dungeons.get(i)) else {
+            return false;
+        };
+        let max = self
+            .permissions
+            .get(&d.id)
+            .copied()
+            .unwrap_or_default()
+            .min(3);
+        let old = self.difficulty;
+        self.difficulty = if next {
+            old.saturating_add(1).min(max)
+        } else {
+            old.saturating_sub(1)
+        };
+        old != self.difficulty
+    }
+
     /// 开放登记表内已准备好首房资源的普通地下城，保留等级和材料限制。
     pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         let dungeon = self.dungeons.get(self.selected?)?;
         let id = u16::try_from(dungeon.id).ok()?;
-        (dungeon.normal_entry
-            && self.map.dungeons.contains(&[dungeon.id, -1])
-            && dungeon.minimum_required_level <= i32::from(self.level))
-        .then_some(dnf_protocol::dungeon::SelectDungeon {
-            dungeon_index: id,
-            dungeon_difficulty: 0,
-            mode: 0,
-        })
+        (dungeon.normal_entry && dungeon.minimum_required_level <= i32::from(self.level)).then_some(
+            dnf_protocol::dungeon::SelectDungeon {
+                dungeon_index: id,
+                dungeon_difficulty: self.difficulty,
+                mode: 0,
+            },
+        )
     }
 
     /// B24750 按普通、悬停、不可选和选中分别取地下城图集的帧。
@@ -360,8 +391,15 @@ impl Selection {
                 [0, 0],
             )?;
             layout::image(scene, assets, "worldmap-selected", &d.image, 0, [0, 0])?;
-            layout::image(scene, assets, "worldmap-heading", WARNING, 0, [x, y - 12])?;
-            // B07940 排除塔。当前无通关记录，B23060 的难度上下限相等。
+            layout::image(
+                scene,
+                assets,
+                "worldmap-heading",
+                WARNING,
+                i32::from(self.difficulty),
+                [x, y - 12],
+            )?;
+            // B07940 排除塔。B23060 只启用未到边界的按钮。
             if !(11000..=11999).contains(&d.id) {
                 button(
                     scene,
@@ -369,7 +407,7 @@ impl Selection {
                     "worldmap-prev",
                     [x + 61, y + 65],
                     [10, 11, 12, 23],
-                    true,
+                    self.difficulty == 0,
                 )?;
                 button(
                     scene,
@@ -377,7 +415,13 @@ impl Selection {
                     "worldmap-next",
                     [x + 84, y + 65],
                     [13, 14, 15, 24],
-                    true,
+                    self.difficulty
+                        >= self
+                            .permissions
+                            .get(&d.id)
+                            .copied()
+                            .unwrap_or_default()
+                            .min(3),
                 )?;
             }
         }

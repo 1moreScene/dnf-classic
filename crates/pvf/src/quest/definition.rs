@@ -96,6 +96,7 @@ pub struct QuestDefinition {
     pub dialogs: Vec<([i32; 7], TextValue)>,
     pub mail_time: Option<i32>,
     pub mail_title: Option<TextValue>,
+    pub mail_sender: Option<TextValue>,
     pub mail_contents: Option<TextValue>,
     pub mail_enclose: Vec<[u32; 2]>,
     pub account: Option<bool>,
@@ -284,6 +285,7 @@ impl QuestDefinition {
                 }
                 "[mail time]" => q.mail_time = Some(r.integer()?),
                 "[mail title]" => q.mail_title = Some(r.text()?),
+                "[mail sender]" => q.mail_sender = Some(r.text()?),
                 "[mail contents]" => q.mail_contents = Some(r.text()?),
                 "[mail enclose]" => {
                     // 916364..91639F 持续读取整数直到失败，允许正文恰好在最后一对整数结束。

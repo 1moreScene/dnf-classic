@@ -64,12 +64,42 @@ class QuestSources(unittest.TestCase):
         for va,mask in [(0x5529cf,64),(0x5529d3,32),(0x5529d7,16)]:
             self.assertEqual(data[offset(va):offset(va)+2],bytes([0xb3,mask]))
 
+    def test_evolution_targets(self):
+        """逐份按物品表解析出战形态和输出形态，检查六个任务的目标种类。"""
+        archive = Archive((ROOT / 'dnf-client/Script.pvf').read_bytes())
+        def scripts(kind):
+            """从登记路径读取脚本，保留原编号。"""
+            rows = archive.read(f'{kind}/{kind}.lst')
+            for key,path in re.findall(rb'(?m)^\s*(\d+)\s+`([^`]+)`',rows):
+                path = path.decode('cp949').lower()
+                if kind == 'equipment' and not path.startswith('creature/'):
+                    continue
+                yield int(key), archive.read(kind+'/'+path).decode('cp949')
+        items = {key:dict(re.findall(r'\[([^\]]+)\]\s+(-?\d+)',src))
+                 for key,src in scripts('equipment')}
+        covered = set()
+        for key,src in scripts('quest'):
+            if '`[creature evolution]`' not in src:
+                continue
+            fields = {tag:data.split() for tag,data in re.findall(r'(?ms)^\[([^/\]\r\n][^\]\r\n]*)\](.*?)(?=^\[|\Z)',src)}
+            if fields.get('exposed by npc') == ['0'] or fields.get('event') == ['1']:
+                continue
+            sources = [row for row in items.values() if row.get('sub type') == '0'
+                       and row.get('creature species') == fields['creature kind'][0]]
+            self.assertTrue(sources,key)
+            for row in sources:
+                target = items[int(row['output index'])]
+                self.assertEqual(target['sub type'],'0',key)
+                self.assertEqual(target['creature species'],fields['reward int data'][0],key)
+            covered.add(key)
+        self.assertEqual(covered,{2102,2104,2105,2108,2111,2112})
+
     def test_runtime_gates(self):
         """独立统计不可见声明和缺前置机制的任务，防止目录误把尚未结算的脚本标作可交付。"""
         archive = Archive((ROOT / 'dnf-client/Script.pvf').read_bytes())
         paths = re.findall(rb'(?m)^\s*(\d+)\s+\x60([^\x60]+)\x60', archive.read('quest/quest.lst'))
         excluded=set()
-        unsupported=set()
+        covered=set()
         for key,raw in paths:
             src=archive.read('quest/'+raw.decode('cp949').lower()).decode('cp949')
             fields={tag:data.split() for tag,data in re.findall(r'(?ms)^\[([^/\]\r\n][^\]\r\n]*)\](.*?)(?=^\[|\Z)',src)}
@@ -78,11 +108,12 @@ class QuestSources(unittest.TestCase):
             elif ('creature kind' in fields or 'mail time' in fields
                     or fields.get('sub type')==['4'] and '[condition under clear]' in src
                     or '[clear map]' in src and len(fields.get('int data',[]))==2):
-                unsupported.add(int(key))
+                covered.add(int(key))
+        self.assertEqual((len(covered),len(excluded)),(24,537))
         result=subprocess.run(['cargo','run','--offline','--quiet','-p','dnf-pvf','--example','quest_catalog','--','--missing'],
                               cwd=ROOT,check=True,capture_output=True,text=True)
-        self.assertEqual({int(line.split()[0]) for line in result.stdout.splitlines()},unsupported)
-        self.assertIn(f'NPC {len(paths)-len(excluded)-len(unsupported)}',result.stderr)
+        self.assertEqual(result.stdout.strip(),'')
+        self.assertIn(f'NPC {len(paths)-len(excluded)}',result.stderr)
 
 
 class QuestSession(unittest.TestCase):
@@ -104,6 +135,124 @@ class QuestSession(unittest.TestCase):
         test_dungeon_battle.DungeonBattle.settlement(self,None,10)
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests ORDER BY quest_id').fetchall(),[(102,0),(103,12)])
+
+    def test_coin(self):
+        """检查实际死亡、余额不足、成功顺序和重复请求。"""
+        p,values=self.loading_peer(inventory=True)
+        p.send(40,values)
+        self.assertEqual(p.receive(),(0,30,b''))
+        target=struct.pack('<H',self.dungeon_actor)
+        p.send(44,target)
+        self.assertEqual(p.receive(),(1,44,bytes([0,19])))
+        p.send(43,bytes(4))
+        self.assertEqual(p.receive(),(0,32,target+b'\0'))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+            db.execute('UPDATE character_progress SET revival_coins=0')
+        p.send(44,target)
+        self.assertEqual(p.receive(),(1,44,bytes([0,19])))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+            db.execute('UPDATE character_progress SET revival_coins=2')
+        p.send(44,target)
+        self.assertEqual(p.receive(),(0,32,target+b'\1'))
+        self.assertEqual(p.receive(),(1,44,b'\1'+target))
+        self.assertEqual(p.receive()[:2],(0,14))
+        p.send(44,target)
+        self.assertEqual(p.receive(),(1,44,bytes([0,19])))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT revival_coins FROM character_progress').fetchone(),(1,))
+
+    def test_letters(self):
+        """同一任务二次交付不重复寄信，检查原始附件记录与正文。"""
+        self.seed([]).close()
+        path=self.root/'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE characters SET level=60')
+            db.executemany('INSERT INTO character_quests SELECT character_id,?,0 FROM characters',[(3917,),(4106,)])
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+        for q in [3917,4106]:
+            for expected in [1,0]:
+                p.send(36,struct.pack('<HHH',q,0,1))
+                kind,op,body=p.receive()
+                self.assertEqual((kind,op,body[0]),(1,36,expected))
+                if expected:
+                    for _ in range(20):
+                        if p.receive()[:2]==(0,21):
+                            break
+                    else:
+                        self.fail('缺少通知 21')
+        with closing(sqlite3.connect(path)) as db:
+            letters=db.execute('SELECT quest_id,attachment,amount,sender,title,body FROM quest_letters JOIN character_mail ON mail_id=id ORDER BY quest_id').fetchall()
+        strings=dict(line.split('>',1) for line in (ROOT/'dnf-client/Strings/quest.txt').read_text(encoding='gbk').splitlines() if '>' in line)
+        self.assertEqual(letters,[(q,item,n,*(strings[f'mail_{field}_{group}'] for field in ['sender','title','contents'])) for q,item,n,group in [(3917,4395,1,4),(4106,0,0,5)]])
+
+    def test_creature_switch(self):
+        """从宠物背包穿脱同种宠物，确认实例与绑定任务不会随装备槽转移。"""
+        p=self.seed([(7,0,63003,1,0,b'',0),(7,1,63003,1,0,b'',0),(0,105,4105,10,0,b'',0)])
+        test_town_presence.TownPresence.select(self,p,0)
+        path=self.root/'characters.sqlite'
+        from reference_dungeon_exe import DungeonMachine, loading_data
+        currency,_=loading_data(self.root,'装扮甲')
+        check=DungeonMachine().inventory(currency,[],[(105,4105,10,None,0)],0x2345)
+        def equip(slot,old):
+            """交换第 19 槽，消费背包、角色资料与可接任务通知。"""
+            p.send(19,struct.pack('<BHIIBHII',7,slot,63003,1,3,19,old,check))
+            self.assertEqual(p.receive(),(1,19,struct.pack('<BBHIBH',1,7,slot,1,3,19)))
+            for op in (14,2,2,21):
+                self.assertEqual(p.receive()[:2],(0,op))
+            with closing(sqlite3.connect(path)) as db:
+                return db.execute('SELECT creature_uid FROM character_items WHERE space=3 AND slot=19').fetchone()[0]
+        first=equip(0,0)
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE character_creatures SET level=15,experience=171')
+        key=struct.pack('<H',2105)
+        p.send(33,key)
+        self.assertEqual(p.receive()[2][:3],b'\1'+key)
+        second=equip(1,63003)
+        self.assertNotEqual(first,second)
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE character_creatures SET level=15,experience=171')
+            self.assertEqual(db.execute('SELECT creature_uid FROM creature_quests').fetchall(),[(first,)])
+        p.send(35,key+b'\0')
+        denied=p.receive()
+        self.assertEqual((denied[:2],denied[2][0]),((1,35),0))
+        self.assertEqual(equip(1,63003),first)
+        p.send(35,key+b'\0')
+        self.assertEqual(p.receive(),(1,35,b'\1'+key+bytes(4)))
+
+    def test_evolution(self):
+        """验证未达等级、实例绑定、交付回包和进化材料的原子扣除。"""
+        self.seed([(3,19,63003,1,0,b'',0),(0,105,4105,10,0,b'',0)]).close()
+        path=self.root/'characters.sqlite'
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+        key=struct.pack('<H',2105)
+        p.send(33,key)
+        self.assertEqual(p.receive()[:2],(1,33))
+        with closing(sqlite3.connect(path)) as db,db:
+            self.assertEqual(db.execute('SELECT item_key,level FROM character_creatures').fetchone(),(63003,1))
+            self.assertEqual(db.execute('SELECT count(*) FROM character_quests').fetchone(),(0,))
+            db.execute('UPDATE character_creatures SET level=15,experience=171')
+        p.send(33,key)
+        self.assertEqual(p.receive()[2][:3],b'\1'+key)
+        p.send(35,key+b'\0')
+        self.assertEqual(p.receive(),(1,35,b'\1'+key+bytes(4)))
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE character_creatures SET level=14')
+        p.send(36,key+struct.pack('<HH',0,1))
+        self.assertEqual(p.receive(),(1,36,bytes([0,22])))
+        with closing(sqlite3.connect(path)) as db,db:
+            self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=4105').fetchone(),(10,))
+            db.execute('UPDATE character_creatures SET level=15')
+        p.send(36,key+struct.pack('<HH',0,1))
+        kind,op,body=p.receive()
+        self.assertEqual((kind,op,body[:3],body[-1]),(1,36,b'\1'+key,10))
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT item_key,level,item_id FROM character_creatures JOIN character_items USING(creature_uid)').fetchall(),[(63004,15,63004)])
+            self.assertFalse(db.execute('SELECT * FROM creature_quests').fetchall())
+            self.assertFalse(db.execute('SELECT * FROM character_items WHERE item_id=4105').fetchall())
 
     def test_daily(self):
         """前一游戏日的日常完成位应清除，非日常和已接的剩余数量应保留。"""

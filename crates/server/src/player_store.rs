@@ -66,7 +66,7 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         )?;
         tx.commit()?;
     }
-    for column in ["acquired_at", "expires_at"] {
+    for column in ["acquired_at", "expires_at", "creature_uid"] {
         let exists: bool = database.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('character_items') WHERE name=?1)",
             [column],
@@ -596,7 +596,9 @@ impl Store {
             stats: CharacterStats::new(record.wire(stamina))?,
             equipment,
             skills,
-            creature_level: 0,
+            creature_level: self
+                .creature(transaction, stored.id)?
+                .map_or(0, |pet| pet.level),
             extensions: [0; 3],
         };
         frames.push(Frame {

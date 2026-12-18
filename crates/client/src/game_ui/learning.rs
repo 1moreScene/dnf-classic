@@ -21,6 +21,7 @@ const CONFIRM: WindowKind = WindowKind::Popup(32);
 #[derive(Clone, Debug, Default)]
 pub(super) struct SkillShop {
     rows: Vec<(u8, String, SkillDataTables)>,
+    page: usize,
     start: usize,
     pub(super) pending: Option<Learned>,
 }
@@ -32,19 +33,24 @@ fn preview(
     actor: &Character,
     info: &dnf_protocol::skill::SkillInfo,
     guild: Option<&dnf_protocol::guild::GuildInfo>,
-) -> Result<Learned, i32> {
+    gold: u32,
+) -> Result<Learned, (i32, u32)> {
     if !(200..=211).contains(&id) {
-        return prepare(table, id, actor, info);
+        return prepare(table, id, actor, info).map_err(|code| (code, 0));
     }
-    let g = guild.ok_or(1250)?;
+    let g = guild.ok_or((1250, 0))?;
     let old = info
         .skills
         .iter()
         .find(|row| row[1] == id)
         .map_or(0, |v| v[2]);
-    let (need, points, _) = guild_price(table, actor, old).ok_or(1250)?;
+    let (need, points, fee) = guild_price(table, actor, old).ok_or((1250, 0))?;
+    // 98A86A..98A8A5 显示所需金币总额。
+    if gold < fee {
+        return Err((7003, fee));
+    }
     if i64::from(g.level) + 1 < need || points > g.skill_points {
-        return Err(1250);
+        return Err((1250, 0));
     }
     Ok(Learned {
         sp: info.sp,
@@ -88,9 +94,29 @@ impl GameUi {
                 rows.push((id, name, table));
             }
         }
-        if !rows.is_empty() {
-            self.learning.rows = rows;
+        // 98B804..98B961 按技能所属系列分组，当前页没有候选时选择第一张非空页。
+        rows.retain(|(_, _, t)| matches!(t.skill_class, Some(0..=4)));
+        if let Some(first) = rows.iter().filter_map(|r| r.2.skill_class).min() {
+            let page = if rows
+                .iter()
+                .any(|r| r.2.skill_class.map(usize::from) == Some(self.learning.page))
+            {
+                self.learning.page
+            } else {
+                usize::from(first)
+            };
+            self.learning = SkillShop {
+                rows,
+                page,
+                ..Default::default()
+            };
             self.manager.open(WINDOW, [78, 106])?;
+            // 98ADD6..98ADDD 调用 953440(5,0)，已打开的技能栏保持原位置和选页。
+            if self.manager.find(WindowKind::Resident(5)).is_none() {
+                self.command_mode = None;
+                self.manager
+                    .open(WindowKind::Resident(5), Self::SKILL_POSITION)?;
+            }
         }
         Ok(())
     }
@@ -138,7 +164,14 @@ impl GameUi {
                     if e.name == "learn:accept"
                         && self.learning.rows.iter().any(|(id, _, t)| {
                             *id == old.id
-                                && preview(t, *id, actor, info, self.data.guild.as_ref()) == Ok(old)
+                                && preview(
+                                    t,
+                                    *id,
+                                    actor,
+                                    info,
+                                    self.data.guild.as_ref(),
+                                    self.data.inventory.currency(0).unwrap_or_default(),
+                                ) == Ok(old)
                         })
                     {
                         return Ok(Some(old.id));
@@ -162,24 +195,45 @@ impl GameUi {
                     return Ok(None);
                 }
                 (key, EventKind::Clicked) => {
+                    if let Some(page) = key
+                        .strip_prefix("learn:page:")
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .filter(|&v| v < 5)
+                    {
+                        self.learning.page = page;
+                        self.learning.start = 0;
+                        return Ok(None);
+                    }
                     let Some(id) = key
                         .strip_prefix("learn:skill:")
                         .and_then(|s| s.parse::<u8>().ok())
                     else {
                         continue;
                     };
-                    let Some((_, _, table)) = self.learning.rows.iter().find(|r| r.0 == id) else {
+                    let Some((_, _, table)) = self.learning.rows.iter().find(|r| {
+                        r.0 == id && r.2.skill_class.map(usize::from) == Some(self.learning.page)
+                    }) else {
                         continue;
                     };
-                    match preview(table, id, actor, info, self.data.guild.as_ref()) {
+                    match preview(
+                        table,
+                        id,
+                        actor,
+                        info,
+                        self.data.guild.as_ref(),
+                        self.data.inventory.currency(0).unwrap_or_default(),
+                    ) {
                         Ok(plan) => {
                             self.manager
                                 .open(CONFIRM, scene.pointer.unwrap_or_default())?;
                             self.learning.pending = Some(plan);
                         }
-                        Err(code) => {
+                        Err((code, amount)) => {
                             *modal = Some(Modal::Notice {
-                                message: assets.strings.getStr(code)?.to_owned(),
+                                message: assets
+                                    .strings
+                                    .getStr(code)?
+                                    .replace("%d", &amount.to_string()),
                             })
                         }
                     }
@@ -256,37 +310,35 @@ impl GameUi {
             .skill_info
             .as_ref()
             .context("missing skill information")?;
-        let sp = if guild {
-            assets.strings.getStr(6206)?.replace(
-                "%d",
-                &self
-                    .data
-                    .guild
-                    .as_ref()
-                    .map_or(0, |g| g.skill_points)
-                    .to_string(),
-            )
-        } else {
-            assets
-                .strings
-                .getStr(194)?
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .replace("%d", &info.sp.to_string())
-        };
-        layout::text(
+        Self::skill_tabs(
             scene,
             assets,
             font,
-            "learn:sp",
-            &sp,
-            [x + 5, y + 23, 216, 14],
-            [255; 4],
+            [x, y],
+            actor.job,
+            "learn",
+            self.learning.page,
         )?;
-        let max = self.learning.rows.len().saturating_sub(5);
+        let rows = self
+            .learning
+            .rows
+            .iter()
+            .filter(|r| r.2.skill_class.map(usize::from) == Some(self.learning.page));
+        let count = rows.clone().count();
+        let max = count.saturating_sub(5);
+        // 98A214..98A26B 空位也绘制列表底图，但不注册点击区。
+        for i in count..5 {
+            layout::image(
+                scene,
+                assets,
+                &format!("learn:empty:{i}"),
+                layout::COMMON,
+                26,
+                [x, y + 46 + i as i32 * 43],
+            )?;
+        }
         let start = self.learning.start.min(max);
-        for (i, (id, name, table)) in self.learning.rows.iter().skip(start).take(5).enumerate() {
+        for (i, (id, name, table)) in rows.skip(start).take(5).enumerate() {
             let key = format!("learn:skill:{id}");
             let top = y + 46 + i as i32 * 43;
             let row = scene.add_control(
@@ -300,7 +352,14 @@ impl GameUi {
                 )?,
                 assets,
             )?;
-            let plan = preview(table, *id, actor, info, self.data.guild.as_ref());
+            let plan = preview(
+                table,
+                *id,
+                actor,
+                info,
+                self.data.guild.as_ref(),
+                self.data.inventory.currency(0).unwrap_or_default(),
+            );
             if let Some(icons) = &table.icons {
                 let (path, n) = &icons[usize::from(plan.is_err())];
                 if assets.sprite(path, *n).is_ok() {

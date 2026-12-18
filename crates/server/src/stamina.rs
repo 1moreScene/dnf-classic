@@ -97,6 +97,20 @@ pub(super) fn charge(
     entry: bool,
 ) -> Result<Option<u8>> {
     let tx = db.unchecked_transaction()?;
+    let failed = charge_in(&tx, rules, members, entry)?;
+    if failed.is_none() {
+        tx.commit()?;
+    }
+    Ok(failed)
+}
+
+/// 首次入场与门票共用调用方事务，换房由 charge 单独提交。
+pub(super) fn charge_in(
+    tx: &Connection,
+    rules: &dnf_pvf::guild::GuildRules,
+    members: &[Option<(u16, i64)>; 4],
+    entry: bool,
+) -> Result<Option<u8>> {
     let time = now()?;
     for (slot, member) in members.iter().enumerate() {
         let Some((_, id)) = member else { continue };
@@ -115,9 +129,8 @@ pub(super) fn charge(
         {
             return Ok(Some(slot as u8));
         }
-        crate::guild::charge(&tx, rules, *id, entry)?;
+        crate::guild::charge(tx, rules, *id, entry)?;
     }
-    tx.commit()?;
     Ok(None)
 }
 

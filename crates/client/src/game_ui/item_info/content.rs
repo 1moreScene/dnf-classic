@@ -593,7 +593,12 @@ pub(super) fn populate(
         )?;
     }
     if matches!(slot, Some(19..=22)) {
-        creature::lines(a, font, &mut page, &f, viewer)?;
+        let level = if hit.space == 3 && hit.slot == 19 && hit.context != PERSONAL_INFO {
+            viewer.creature_level
+        } else {
+            None
+        };
+        creature::lines(a, font, &mut page, &f, viewer, level)?;
     }
     effects::usage(a, font, &mut page, &f)?;
     if slot == Some(19) && f.number("[sub type]") == Some(1) {

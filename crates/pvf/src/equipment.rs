@@ -7,7 +7,7 @@ mod expert;
 pub use expert::*;
 mod enchant;
 pub use enchant::*;
-pub use creature::CreatureSkillInfo;
+pub use creature::{CreatureGrowth, CreatureSkillInfo};
 pub use effects::*;
 mod info;
 mod material;

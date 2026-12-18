@@ -67,6 +67,8 @@ pub(crate) struct DungeonScene {
     last_object_stuck: i32,
     local_seat: Option<u8>,
     death_sent: bool,
+    revivals: u32,
+    coin_pending: bool,
     /// 保留实际通知 19 的扣蓝值，离屏检查时与随后触发的自然恢复分开。
     skill_mp: Option<i32>,
     report: dnf_protocol::dungeon::PlayResult,
@@ -357,6 +359,8 @@ impl DungeonScene {
             summons: Default::default(),
             local_seat: None,
             death_sent: false,
+            revivals: 0,
+            coin_pending: false,
             skill_mp: None,
             report: Default::default(),
             others: Vec::new(),
@@ -427,9 +431,25 @@ impl DungeonScene {
     }
 
     /// 554736 读取本房间的地图编号。清场只依据已确认的存活表，不能用地下城编号代替。
-    pub(crate) fn cleared_map(&self) -> Option<u32> {
-        if !self.ready() || !self.combat.battle.open() { return None; }
-        Some(self.entry.room()?.map_index.into())
+    pub(crate) fn cleared_map(&self) -> Option<(u32, Vec<u32>)> {
+        if !self.ready() || !self.combat.battle.open() {
+            return None;
+        }
+        // 553C10..553D42 只计算状态码 0..11 且当前 HP 为正的模板。
+        let living = self
+            .combat
+            .battle
+            .apcs
+            .iter()
+            .filter(|a| {
+                let r = &a.player.runtime;
+                !a.acknowledged
+                    && r.hp.value > 0
+                    && (0..=11).contains(&r.action.state.native_code())
+            })
+            .map(|a| u32::from(a.info.monster_index))
+            .collect();
+        Some((self.entry.room()?.map_index.into(), living))
     }
 
     /// 房间存续期间沿用原角色执行器，穿脱只刷新外观与附加碰撞层。
@@ -459,6 +479,40 @@ impl DungeonScene {
         self.confirmed_at = Some(now);
         self.world.particle_start = Some(now);
         Ok(())
+    }
+
+    /// 952A10 查设置项 4，44F826 初始化四个队友键。只由通知 32 改变生死状态。
+    pub(crate) fn coin_key(&mut self, active: &ActiveCharacter, key: &str) -> bool {
+        let Some(index) = dnf_game::input::keyboard_setting(key).map(i32::from) else {
+            return false;
+        };
+        let actor = if self.death_sent
+            && active
+                .player
+                .skill_environment
+                .bindings
+                .keys
+                .get(&5)
+                .is_some_and(|k| k.kind == 0 && k.key == index)
+        {
+            active.actor_id
+        } else if let Some(m) = self
+            .others
+            .iter()
+            .find(|m| index == 0x59 + i32::from(m.seat) && m.active.player.runtime.hp.dead)
+        {
+            m.active.actor_id
+        } else {
+            return false;
+        };
+        if self.ready() && !self.combat.cleared && !self.coin_pending {
+            self.commands.push((
+                dnf_protocol::dungeon::USE_COIN,
+                actor.to_le_bytes().to_vec(),
+            ));
+            self.coin_pending = true;
+        }
+        true
     }
 
     /// 与角色公共指令历史共享扫描码映射，松键即使在打开面板时也会处理。
