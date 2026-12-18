@@ -86,13 +86,36 @@ pub(super) fn frame_with_decoration(
     focused: bool,
     decoration: Option<(&str, i32)>,
 ) -> Result<WindowFrame> {
+    frame_at(
+        scene,
+        assets,
+        font,
+        window.position,
+        matches!(window.kind, WindowKind::Resident(_)),
+        style,
+        focused,
+        decoration,
+    )
+}
+
+/// 绑定到 NPC 的成对窗口沿用常驻窗标题、焦点和关闭按钮。
+pub(super) fn frame_at(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    position: [i32; 2],
+    resident: bool,
+    style: FrameStyle<'_>,
+    focused: bool,
+    decoration: Option<(&str, i32)>,
+) -> Result<WindowFrame> {
     let FrameStyle {
         name,
         cells,
         accessory,
         title,
     } = style;
-    let position = window.position;
+
     let first = ControlId(scene.document().controls.len());
     let [x, y] = position;
     let [columns, rows] = cells;
@@ -188,9 +211,10 @@ pub(super) fn frame_with_decoration(
             rgba: [255; 4],
         },
     )?;
-    let close = match window.kind {
-        WindowKind::Resident(_) => [x + width - 12, y - 5],
-        WindowKind::Popup(_) | WindowKind::ItemClaim => [x + width - 10, y - 6],
+    let close = if resident {
+        [x + width - 12, y - 5]
+    } else {
+        [x + width - 10, y - 6]
     };
     scene.add_control(
         Control::new(
@@ -208,6 +232,137 @@ pub(super) fn frame_with_decoration(
         position,
         size: [width, height],
     })
+}
+
+/// 透明命中面只负责鼠标状态，保留底图并在文字下方相加绘制悬停光。
+pub(super) fn hover_hit(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    key: &str,
+    rect: [i32; 4],
+    path: &str,
+    frame: i32,
+) -> Result<()> {
+    use dnf_pvf::ui::parameters::{Image, SpriteRef};
+    let id = layout::text(scene, assets, font, key, "", rect, [255; 4])?;
+    scene.activation_rects.insert(id.index(), rect);
+    scene.activation_hover.insert(
+        id.index(),
+        Image {
+            sprite: SpriteRef {
+                path: path.into(),
+                frame,
+            },
+            effect: 2,
+        },
+    );
+    Ok(())
+}
+
+/// AD3530、AD3550 共用 216×21 的行，三像素间隙不参与点击。
+pub(super) fn list_row(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    key: &str,
+    [x, y]: [i32; 2],
+    i: usize,
+) -> Result<[i32; 2]> {
+    let top = y + 24 * i32::try_from(i)?;
+    layout::image(
+        scene,
+        assets,
+        &format!("{key}:base"),
+        layout::COMMON,
+        46,
+        [x, top],
+    )?;
+    hover_hit(
+        scene,
+        assets,
+        font,
+        key,
+        [x, top, 216, 21],
+        layout::COMMON,
+        47,
+    )?;
+    Ok([x, top])
+}
+
+/// 990FC0 按可见按钮数计算首个按钮的位置，后续控件以 56 像素为步长。
+pub(super) fn popup_buttons(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    [x, y, w, h]: [i32; 4],
+    buttons: &[(&str, i32)],
+) -> Result<()> {
+    let left = x + (w - 57 * i32::try_from(buttons.len())? + 1) / 2;
+    for (index, &(key, label)) in buttons.iter().enumerate() {
+        layout::numbered_button(
+            scene,
+            assets,
+            font,
+            key,
+            label,
+            [left + 56 * index as i32, y + h - 23],
+            12,
+        )?;
+    }
+    Ok(())
+}
+
+/// 与公共询问框共用换行、标题和坐标，保留各业务自己的确认键。
+pub(super) fn question(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+    prefix: &str,
+    buttons: &[(&str, i32)],
+) -> Result<()> {
+    scene.begin_modal();
+    let title = assets.strings.getStr(21080)?.to_owned();
+    let lines = layout::lines(font, message, 144)?;
+    let rect = crate::dialog::frame(
+        scene,
+        assets,
+        font,
+        &title,
+        [14, i32::try_from(lines.len())? + 4],
+        &format!("{prefix}:close"),
+    )?;
+    let [x, y, _, _] = rect;
+    for (i, line) in lines.iter().enumerate() {
+        layout::text(
+            scene,
+            assets,
+            font,
+            &format!("{prefix}:line:{i}"),
+            line,
+            [x + 10, y + 18 + i as i32 * 13, 144, 13],
+            [255; 4],
+        )?;
+    }
+    popup_buttons(scene, assets, font, rect, buttons)?;
+    scene.register_window(scene.id(scene.modal_start)?, 0, rect, [0; 4], true)
+}
+
+/// 自动化回放可选导出完整逻辑画布，正常单测也经过实际的字体和 IMG 消费者。
+#[cfg(test)]
+pub(super) fn snapshot(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    name: &str,
+) -> Result<Vec<u32>> {
+    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    scene.render(assets, font, &mut canvas)?;
+    if let Some(directory) = std::env::var_os("DNF_WINDOW_FRAMES") {
+        canvas.save(&std::path::Path::new(&directory).join(format!("{name}.png")))?;
+    }
+    Ok(canvas.pixels)
 }
 
 /// 只替换来源标题模板中的一个字符串参数；未知格式明确失败，不改写官方词条。

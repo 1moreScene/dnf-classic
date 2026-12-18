@@ -318,10 +318,26 @@ impl CharacterDetails {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub acceptable_quests:Vec<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guild: Option<crate::guild::GuildInfo>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub guild_grade:Option<u8>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub guild_invitation:Option<(String,String)>,
+    #[serde(default,skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub npc_favor:std::collections::BTreeMap<u16,u16>,
+    #[serde(default,skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub npc_mood:std::collections::BTreeMap<u16,u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub item_locks: Vec<crate::item_attr::ItemLockState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expert_recipes: Vec<u32>,
+    #[serde(default)]
+    pub expert_giveups: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expert_machine: Option<[u32; 2]>,
     #[serde(default)]
     pub fatigue: Option<crate::town::Fatigue>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -349,22 +365,46 @@ impl PlayerData {
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
+            crate::npc::NPC_FAVOR => {
+                let mut r=Reader::new(body);
+                let mut values=std::collections::BTreeMap::new();
+                for _ in 0..r.u16()?{
+                    ensure!(values.insert(r.u16()?,r.u16()?).is_none(),"duplicate NPC favor");
+                }
+                r.finish()?;
+                self.npc_favor=values;
+            }
+            crate::npc::NPC_MOOD => {
+                let mut r=Reader::new(body);
+                let mut changes=std::collections::BTreeMap::new();
+                for _ in 0..r.u16()?{
+                    let (npc,value)=(r.u16()?,r.u8()?);
+                    ensure!(value<=2 && changes.insert(npc,value).is_none(),"invalid NPC mood");
+                }
+                r.finish()?;
+                self.npc_mood.extend(changes);
+            }
             crate::item_attr::ITEM_LOCK_LIST => {
                 self.item_locks = crate::item_attr::ItemLockState::parse(body)?;
             }
             crate::enchant::EXPERT_JOB_INFO => {
-                // 437D81 先读副职业与分支，再整体替换配方表。其余职业资料由各自的入口处理。
+                // 437D81..437DF4 先读放弃次数和副职业，分解师携带机器等级和耐久。
                 let mut r = Reader::new(body);
+                let giveups = r.u8()?;
                 let job = r.u8()?;
-                if r.u8()? != 1 { return Ok(false); }
+                ensure!(job <= 4, "unknown expert job");
+                let machine = if job == 3 { Some([r.u32()?, r.u32()?]) } else { None };
                 let mut recipes = Vec::new();
-                for _ in 0..r.u8()? {
+                let count = if matches!(job, 0|3) { 0 } else { r.u8()? };
+                for _ in 0..count {
                     let id = r.u32()?;
                     ensure!(id != 0 && !recipes.contains(&id), "invalid expert recipe");
                     recipes.push(id);
                 }
                 r.finish()?;
                 if let Some(current) = &mut self.current { current.expert_job = job; }
+                self.expert_giveups = giveups;
+                self.expert_machine = machine;
                 self.expert_recipes = recipes;
             }
             crate::town::FATIGUE => self.fatigue = Some(crate::town::Fatigue::parse(body)?),
@@ -398,8 +438,65 @@ impl PlayerData {
                 r.finish()?;
                 self.permissions = permissions;
             }
+            crate::quest::ACCEPTABLE_QUEST_LIST => {
+                let mut r=Reader::new(body);
+                let _level=r.u8()?;
+                let mut ids=Vec::new();
+                for _ in 0..r.u16()? {ids.push(r.u16()?);}
+                r.finish()?;
+                self.acceptable_quests=ids;
+            }
+            crate::guild::GUILD_MEMBER_GRADE=>{
+                let mut r=Reader::new(body);
+                let grade=r.u8()?;r.finish()?;
+                ensure!(grade<=5,"invalid guild grade");
+                self.guild_grade=(grade!=5).then_some(grade);
+                if grade==5 {
+                    self.guild=None;
+                    if let Some(info)=&mut self.skill_info{info.skills.retain(|v|!(200..=211).contains(&v[1]));}
+                    if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){local.skills.retain(|v|!(200..=211).contains(&v[0]));}
+                }
+            }
+            crate::guild::GUILD_INVITATION=>{
+                let mut r=Reader::new(body);
+                self.guild_invitation=Some((r.string(49)?,r.string(30)?));r.finish()?;
+            }
+            crate::guild::GUILD_INVITATION_RESULT=>{
+                let mut r=Reader::new(body);
+                if r.u8()?<=1{r.string(30)?;}
+                r.finish()?;
+            }
+            crate::guild::CALL_GUILD_CREATE_RIGHT => {
+                let mut r=Reader::new(body);
+                let _identity=(r.u32()?,r.string(64)?);
+                r.finish()?;
+            }
+            crate::guild::GUILD_AGIT_CREATED|crate::guild::GUILD_AGIT_DELETED=>{
+                ensure!(body.is_empty(),"invalid guild agit notification");
+                if let Some(info)=&mut self.guild {info.agit=opcode==crate::guild::GUILD_AGIT_CREATED;}
+            }
+            crate::guild::GUILD_INFO => {
+                let guild=crate::guild::GuildInfo::parse(body)?;
+                if let Some(info)=&mut self.skill_info{
+                    info.skills.retain(|row| !(200..=211).contains(&row[1]));
+                    info.skills.extend(guild.skills.iter().map(|&[id,n]|[204+(id-200),id,n]));
+                    info.validate()?;
+                }
+                if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){
+                    local.skills.retain(|row| !(200..=211).contains(&row[0]));
+                    local.skills.extend_from_slice(&guild.skills);
+                }
+                self.guild=Some(guild);
+            }
             crate::skill::SKILL_INFO => {
                 self.skill_info = Some(crate::skill::SkillInfo::parse(body)?)
+            }
+            crate::cash_shop::CERA => {
+                let mut r = Reader::new(body);
+                let kind = r.u8()?;
+                let amount = r.u32()?;
+                r.finish()?;
+                if kind == 1 { self.cera = Some(amount); }
             }
             crate::inventory::PREMIUM => {
                 let mut reader = Reader::new(body);

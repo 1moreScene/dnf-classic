@@ -115,7 +115,7 @@ class EnchantSession(unittest.TestCase):
         peer.receive = consume
         TownPresence.select(self, peer, 0)
         peer.receive = receive
-        self.assertEqual(seen, [bytes([1, 1, 0])] if expert else [])
+        self.assertEqual(seen, [bytes([0, 1, 0])] if expert else [])
         return peer
 
     def learn_body(self):
@@ -147,7 +147,7 @@ class EnchantSession(unittest.TestCase):
         self.assertEqual(peer.receive(), (1, 179, bytes([0, 17])))
         peer.send(47, self.learn_body())
         self.assertEqual(peer.receive(), (1, 47, struct.pack('<BHB', 1, 41, 0)))
-        self.assertEqual(peer.receive(), (0, 219, struct.pack('<BBBI', 1, 1, 1, 2600157)))
+        self.assertEqual(peer.receive(), (0, 219, struct.pack('<BBBI', 0, 1, 1, 2600157)))
         self.assertEqual(peer.receive()[:2], (0, 14))
         peer.send(47, self.learn_body())
         self.assertEqual(peer.receive(), (1, 47, bytes([0, 17, 0])))

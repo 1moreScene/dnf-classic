@@ -7,6 +7,19 @@ use dnf_protocol::skill::{SKILL_SLOT_COUNT, SkillInfo};
 /// 44F4EB..44F593 设置项 20..31。下排 ASDFGH，按项目要求将上排改为 QWERTY。
 pub const SHORTCUT_KEYS: [i32; 12] = [55, 73, 58, 60, 61, 62, 71, 77, 59, 72, 74, 79];
 
+/// 98C0CC..98C10A 校验目标页与技能分类，56AF6E..56B001 双向禁止被动技能进入快捷栏。
+pub fn accepts_skill(slot: u8, id: u8, data: &SkillDataTables) -> bool {
+    use dnf_protocol::skill::{QUICK_SLOTS, movable_slot};
+    movable_slot(slot)
+        && id < 200
+        && if QUICK_SLOTS.contains(&slot) {
+            data.skill_type == SkillType::Active
+        } else {
+            usize::from((slot - 6) / 42)
+                == usize::from(data.skill_class.unwrap_or(if id >= 170 { 4 } else { 0 }))
+        }
+}
+
 /// 按 CHR 顺序为尚未分配的技能找空位。扩展栏只接受显式移动。
 pub fn allocate_slot(
     id: u8,

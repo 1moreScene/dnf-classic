@@ -171,6 +171,16 @@ impl Session {
             return Ok(false);
         }
         let info = data.skill_info.as_mut().context("missing SKILL_INFO")?;
+        for [from, to] in [slots, [slots[1], slots[0]]] {
+            if let Some(&[_, id, _]) = info.skills.iter().find(|v| v[0] == from) {
+                let Ok(table) = dnf_game::skill::learning::load(&store.archive, row.character.job, id) else {
+                    return Ok(false);
+                };
+                if !dnf_game::skill::slots::accepts_skill(to, id, &table) {
+                    return Ok(false);
+                }
+            }
+        }
         if !store.move_skill_slot(row.id, slots)? {
             return Ok(false);
         }
@@ -287,7 +297,7 @@ impl Session {
                     recipients[seat] = Some((actor, store.parties.participant(actor)?.0.id));
                 }
             }
-            if let Some(seat) = crate::stamina::charge(&store.database, &recipients, true)? {
+            if let Some(seat) = crate::stamina::charge(&store.database, &store.guild_rules, &recipients, true)? {
                 frames.push(Frame {
                     kind: 1,
                     opcode: dnf_protocol::town::START_GAME,
@@ -298,10 +308,13 @@ impl Session {
         }
         // 全部验证通过后才注销街道可见性，拒绝不会把玩家移出城镇。
         if let Some(party) = party {
+            let seats=party.members;
             store.parties.load(party, entry, combat, &notifications)?;
+            for actor in seats.into_iter().flatten(){store.close_shop(actor);}
             return Ok(SelectDungeonReply::Accepted);
         }
         // 先通知异区申请者，再撤销街道视野。频道名册和跨区域队列必须保留到返回选角。
+        store.close_shop(self.actor_id);
         store.parties.leave_town(self.actor_id, &store.town, false);
         store.town.leave(self.actor_id, None);
         self.area = None;

@@ -163,7 +163,7 @@ impl Apc {
         let (dx, dz, _) = if projectile.style == 0 {
             (0, 0, 0)
         } else {
-            items::throw_origin(self.player.skill_environment.job)
+            crate::jobs::common::throw_origin(self.player.skill_environment.job)
         };
         let right = self.player.runtime.resources.facing == MovementDirection::Right;
         let [x, y, z] = self.player.runtime.position();
@@ -224,6 +224,15 @@ impl Apc {
 }
 
 impl Battle {
+    /// 94427E 只处理本席位控制的已验证投掷物，一次创建只能接受一次增量。
+    pub fn receive_throw_mastery(&mut self,sender:u16,p:dnf_protocol::peer::ThrowMasteryPacket)->Result<bool>{
+        let Some(owner)=self.apcs.iter().find(|a|a.party.items.mastery_target==Some(p.identity)).map(Apc::identity) else{return Ok(false);};
+        let Some(a)=self.remote_apc(sender,owner) else{return Ok(false);};
+        if a.player.throw_mastery(p.identity,Some(p.bonus))?.is_none(){return Ok(false);}
+        a.party.items.mastery_target=None;
+        Ok(true)
+    }
+
     /// 先与同席位的角色和召唤物同步占用表，再执行控制端本帧产生的创建请求。
     pub fn create_apc_objects(
         &mut self,
@@ -289,7 +298,16 @@ impl Battle {
                     }
                 }
                 if let Some(throw) = projectile {
+                    let count=a.player.objects.instances.len();
+                    let casting=throw.style!=0;
                     a.projectile(pvf, net, now, throw)?;
+                    if casting && let Some(o)=a.player.objects.instances.get(count) {
+                        let identity=o.local_identity();
+                        if let Some(packet)=a.player.throw_mastery(identity,None)? && !others.is_empty() {
+                            a.outgoing.extend(a.player.objects.take_messages());
+                            a.outgoing.push(packet.message());
+                        }
+                    }
                 }
                 if !pending.is_empty()
                     && let Some(t) = a.target(
@@ -422,6 +440,7 @@ impl Battle {
                     (id[0], Some(id[1])),
                 )?;
             }
+            a.party.items.mastery_target=(throw.style!=0).then_some(id);
             a.party.items.take_projectile();
             return Ok(true);
         }

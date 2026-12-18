@@ -1,5 +1,6 @@
 //! 城镇的门、回程落点和准入。客户端与服务端均以源区域实际登记的门为准。
 use anyhow::{Context, Result, ensure};
+pub mod travel;
 use dnf_protocol::town::AreaState;
 use dnf_pvf::{
     Archive,
@@ -59,14 +60,97 @@ pub fn arrival(map: &Map, from: [u8; 2]) -> Result<Option<[u16; 2]>> {
     else {
         return Ok(None);
     };
-    Ok(Some([
+    Ok(Some(gate_center([x, y, w, h])?))
+}
+
+/// 49030F 对矩形宽高做有符号整数除法，传送点必须能装入协议坐标。
+fn gate_center([x, y, w, h]: [i32; 4]) -> Result<[u16; 2]> {
+    Ok([
         x.checked_add(w / 2)
             .context("gate x overflow")?
             .try_into()?,
         y.checked_add(h / 2)
             .context("gate y overflow")?
             .try_into()?,
-    ]))
+    ])
+}
+
+/// B20648 将进入公会基地前的城镇和区域保存在会话中，基地内换层不覆盖。
+pub fn agit_origin(
+    previous: Option<&AreaState>,
+    saved: Option<[u8; 2]>,
+    next: u8,
+) -> Option<[u8; 2]> {
+    let old = previous?;
+    if next != 8 {
+        return None;
+    }
+    if old.town == 8 {
+        saved
+    } else {
+        Some([old.town, old.area])
+    }
+}
+
+/// B205C0 依基地阶段选择地图，离开时只允许返回原区域。删除基地后仍允许出门。
+pub fn agit_destination(
+    archive: &Archive,
+    source: &AreaState,
+    stage: Option<u8>,
+    origin: Option<[u8; 2]>,
+) -> Result<Option<AreaState>> {
+    let [town, area] = if source.town == 8 {
+        let Some(previous) = origin else {
+            return Ok(None);
+        };
+        previous
+    } else {
+        let area = match stage {
+            None | Some(0) => return Ok(None),
+            Some(1) => 0,
+            Some(2..=3) => 1,
+            Some(_) => 2,
+        };
+        [8, area]
+    };
+    let (_, map) = Map::load(archive, Town::load(archive, town)?.area(area)?)?;
+    let position = if let Some(pos) = arrival(&map, [source.town, source.area])? {
+        pos
+    } else if source.town == 8
+        && let Some(&[x, y, w, h, _, _]) = map.town_movable_area.iter().find(|r| r[4..] == [-2, -2])
+    {
+        // Elvengard/Gate.map 缺少独立返回记录，使用原入口矩形中心，避免读取未初始化坐标。
+        gate_center([x, y, w, h])?
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(AreaState {
+        actor_id: source.actor_id,
+        town,
+        area,
+        position,
+        direction: 5,
+    }))
+}
+
+/// 437A41 调用 B20410 强制离开已删除的基地，取原图首个通路中心而非公会门。
+pub fn deleted_agit_exit(
+    archive: &Archive, source: &AreaState, origin: Option<[u8; 2]>,
+) -> Result<Option<AreaState>> {
+    let Some([town, area]) = origin.filter(|_| source.town == 8) else {
+        return Ok(None);
+    };
+    let (_, map) = Map::load(archive, Town::load(archive, town)?.area(area)?)?;
+    let Some(&[x, y, w, h, _, _]) = map.town_movable_area.first() else {
+        return Ok(None);
+    };
+    Ok(Some(AreaState {
+        actor_id: source.actor_id,
+        town,
+        area,
+        position: gate_center([x, y, w, h])?,
+        direction: 5,
+    }))
 }
 
 /// B20920 分派普通门、公会入口及地下城门；缺少通关记录时不开放受限城镇。

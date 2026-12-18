@@ -28,7 +28,7 @@ pub(super) struct CNRDAvatarAbilitySettingPopupWindow {
 }
 
 /// 45F450 接收装备的选择属性记录，按 0FD2 起的原类型表、增减模板与单位生成组合框正文。
-fn option_name(assets: &Assets, option: &SelectAbility, current_job: u8) -> Result<String> {
+pub(super) fn option_name(assets: &Assets, option: &SelectAbility, current_job: u8) -> Result<String> {
     let s = &assets.strings;
     let (attribute, value) = match option {
         SelectAbility::SkillLevel { job, skill, level } => {

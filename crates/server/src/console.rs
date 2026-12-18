@@ -12,6 +12,7 @@ use std::{
 pub const HELP: &str = "--console 启用本地频道命令，每行一条
   exp <城镇在线角色名> <经验增量>
   enchanter <离线角色名>
+  expert <副职业编号> <离线角色名>
   player <角色名> <正文>
   party <队伍编号> <正文>
   party-of <队员名> <正文>
@@ -29,9 +30,13 @@ fn split(input: &str) -> Result<(&str, &str)> {
 /// 解析本地管理参数，在线状态、队伍关系和消息编码均交由正式频道处理。
 fn send(shared: &Shared, line: &str) -> Result<String> {
     let (command, rest) = split(line)?;
-    if command == "enchanter" {
+    if matches!(command, "enchanter" | "expert") {
         let store = shared.store.lock().map_err(|_| anyhow::anyhow!("频道状态不可用"))?;
-        return store.grant_enchanter(rest.trim_end());
+        let (job, name) = if command == "expert" {
+            let (kind, name) = split(rest)?;
+            (kind.parse()?, name)
+        } else { (1,rest) };
+        return store.grant_expert(name.trim_end(),job);
     }
     if command == "exp" {
         let (name, amount) = split(rest)?;

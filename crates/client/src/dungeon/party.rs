@@ -431,13 +431,27 @@ impl DungeonScene {
             return Ok(self.combat.battle.receive_monster_ai_condition(sender,&rows));
         }
         if (message.kind, message.opcode) == (2, SUMMON_NPC) {
-            let packet=SummonNpcPacket::decode(&message.body)?;
-            let Some(m)=self.others.iter_mut().find(|m|m.active.actor_id==sender) else { return Ok(false) };
-            let Some((id,duration))=m.expected_npc else {return Ok(false)};
-            if id != u32::from(packet.index) || self.npcs.iter().any(|n|n.uid==packet.uid) { return Ok(false); }
-            m.expected_npc=None;
+            let packet = SummonNpcPacket::decode(&message.body)?;
+            let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == sender) else {
+                return Ok(false);
+            };
+            let Some((id, duration)) = m.expected_npc else {
+                return Ok(false);
+            };
+            if id != u32::from(packet.index)
+                || self.npcs.iter().any(|n| !n.from_map && n.uid == packet.uid)
+            {
+                return Ok(false);
+            }
+            m.expected_npc = None;
             self.place_npc(pvf, packet, duration, now)?;
             return Ok(true);
+        }
+        if (message.kind, message.opcode) == (2, dnf_protocol::peer::THROW_MASTERY) {
+            let p=dnf_protocol::peer::ThrowMasteryPacket::decode_body(&message.body)?;
+            if let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender)
+                && member.active.player.receive_throw_bonus(p)? {return Ok(true);}
+            return self.combat.battle.receive_throw_mastery(sender,p);
         }
         if (message.kind, message.opcode) == (2, dnf_protocol::peer::USE_ITEM) {
             let packet = dnf_protocol::peer::UseItemPacket::decode_body(&message.body)?;
@@ -688,6 +702,8 @@ impl DungeonScene {
             {
                 return Ok(false);
             }
+            if let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender)
+                && member.active.player.receive_throw(pvf,&message.body,member.seat,now)? {return Ok(true);}
             // 69B030 的发送端是目标控制者，15 的归属仍可指向另一个队员。
             if !header.moving && let Ok(p) = StationaryObjectPacket::<4>::decode_body(&message.body)
                 && let Some(owner) = p.owner

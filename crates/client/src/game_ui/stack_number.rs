@@ -32,10 +32,22 @@ impl CNRDStackNumberSet {
         assets: &mut Assets,
         font: &mut Font,
     ) -> Result<()> {
+        Self::amount_dialog(scene, assets, font, self.pointer, &self.text, 0)
+    }
+
+    /// 物品移动与副职业制作共用一套数量控件，弹窗代号由调用者提供。
+    pub(super) fn amount_dialog(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        pointer: [i32; 2],
+        text: &str,
+        generation: u64,
+    ) -> Result<()> {
         let path = "interface/popup.img";
         let [w, h] = assets.sprite(path, 50)?.canvas;
-        let x = (self.pointer[0] - 51).clamp(0, 640 - w);
-        let y = (self.pointer[1] - 53).clamp(0, 480 - h);
+        let x = (pointer[0] - 51).clamp(0, 640 - w);
+        let y = (pointer[1] - 53).clamp(0, 480 - h);
         scene.begin_modal();
         layout::image(scene, assets, "stack-number:panel", path, 50, [x, y])?;
         let edit = scene.add_control(
@@ -53,7 +65,7 @@ impl CNRDStackNumberSet {
             assets,
         )?;
         scene.set_edit_color(edit, [255, 227, 171, 255])?;
-        scene.set_text(edit, &self.text, font)?;
+        scene.set_text(edit, text, font)?;
         scene.focus(Some(edit))?;
         let editor = scene.states[edit.index()]
             .editor
@@ -97,7 +109,13 @@ impl CNRDStackNumberSet {
             [x + 86, y + 41],
             12,
         )?;
-        scene.register_window(scene.id(scene.modal_start)?, 0, [x, y, w, h], [0; 4], true)
+        scene.register_window(
+            scene.id(scene.modal_start)?,
+            generation,
+            [x, y, w, h],
+            [0; 4],
+            true,
+        )
     }
 }
 
@@ -167,6 +185,14 @@ impl GameUi {
                 return Ok((true, None));
             }
             let request = self.inventory.stack_number.take().unwrap();
+            if self.mail_choosing() {
+                self.attach_mail(request.source, amount);
+                return Ok((true, None));
+            }
+            if self.gift_active() {
+                self.select_gift(request.source, request.pointer, amount)?;
+                return Ok((true, None));
+            }
             if let Some(kind) = request.discard {
                 let command =
                     self.select_discard(assets, request.source, request.pointer, kind, amount)?;

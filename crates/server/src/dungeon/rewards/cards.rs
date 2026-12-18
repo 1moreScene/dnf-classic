@@ -4,6 +4,8 @@ use super::*;
 #[derive(Default)]
 pub(in crate::dungeon) struct ClearCards {
     pub cost: u32,
+    /// 每排至多一件装备。创建卡片时决定，领取失败或重试不能重抽。
+    pub amplify: [u8; 2],
     pub rows: [Vec<(u32, u32)>; 2],
     pub selected: [Option<(u8, u8)>; 2],
 }
@@ -61,7 +63,10 @@ impl RewardRules {
             return Ok(None);
         };
         self.register_equipment(pvf, id, self.buildings.equipment[&id].clone())?;
-        Ok(Some((id, crate::item_attr::new_equipment_quality_seed(rng))))
+        Ok(Some((
+            id,
+            crate::item_attr::new_equipment_quality_seed(rng),
+        )))
     }
 
     /// GenerateClearCards 的通关房间比例仅作用于免费牌。当前领主房尚未移入 visited。
@@ -98,19 +103,23 @@ impl RewardRules {
             ],
             ..Default::default()
         };
-        for (row, (group, scale)) in result
+        for (kind, (row, (group, scale))) in result
             .rows
             .iter_mut()
             .zip([("default", ratio), ("event", paid)])
+            .enumerate()
         {
-            row.extend(self.clear_equipment(pvf, level, difficulty, group, scale, rng)?);
+            if let Some(item) = self.clear_equipment(pvf, level, difficulty, group, scale, rng)? {
+                result.amplify[kind] = self.drop_option(item.0, rng);
+                row.push(item);
+            }
         }
         Ok(result)
     }
 }
 
 impl ClearCards {
-    /// 先检查原余额。背包满、余额不足或溢出均回滚，归属只在事务提交后改变。
+    /// 先检查原余额。满栏装备转入邮箱，余额不足或溢出均回滚，归属只在事务提交后改变。
     pub(in crate::dungeon) fn claim(
         &self,
         db: &rusqlite::Connection,
@@ -129,8 +138,27 @@ impl ClearCards {
         }
         let mut updates = Vec::new();
         for &(index, value) in &self.rows[kind] {
-            let Some((_, frame)) = grant_item(&tx, id, rules, index, value)? else {
-                return Ok(None);
+            let option = if index == 0 { 0 } else { self.amplify[kind] };
+            let Some((_, frame)) = grant_instance(&tx, id, rules, index, value, option, 0)? else {
+                let Some(&(durability, sealed)) = rules.buildings.selected.get(&index) else {
+                    return Ok(None);
+                };
+                crate::mail::post(
+                    &tx,
+                    id,
+                    "Dungeon",
+                    "Dungeon reward",
+                    0,
+                    &dnf_protocol::inventory::Item {
+                        id: index,
+                        additional: value,
+                        durability,
+                        sealed: u8::from(sealed),
+                        enhance_type: option,
+                        ..Default::default()
+                    },
+                )?;
+                continue;
             };
             updates.push(frame);
         }
@@ -139,7 +167,7 @@ impl ClearCards {
     }
 }
 
-/// 以实际 PVF 装备和背包表检查原余额门槛、满栏回滚、扣款及种子落库。
+/// 以实际 PVF 装备和背包表检查原余额门槛、满栏转寄、扣款及种子落库。
 #[cfg(test)]
 #[test]
 fn paid_card_atomic() -> Result<()> {
@@ -157,6 +185,7 @@ fn paid_card_atomic() -> Result<()> {
     let db = rusqlite::Connection::open_in_memory()?;
     db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
     crate::player_store::schema(&db)?;
+    crate::mail::schema(&db)?;
     db.execute_batch("INSERT INTO character_progress(character_id,gold) VALUES(1,99)")?;
     let p = ClearCards {
         cost: 100,
@@ -168,13 +197,22 @@ fn paid_card_atomic() -> Result<()> {
     for slot in 9..=40 {
         db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?1,?2,0)",params![slot,index])?;
     }
-    assert!(p.claim(&db, 1, &rules, 1)?.is_none());
+    assert_eq!(p.claim(&db, 1, &rules, 1)?.unwrap().len(), 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT item_id, additional FROM character_mail",
+            [],
+            |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u32>(1)?))
+        )?,
+        (index, seed)
+    );
     let gold = || {
         db.query_row("SELECT gold FROM character_progress", [], |r| {
             r.get::<_, u32>(0)
         })
     };
-    assert_eq!(gold()?, 100);
+    assert_eq!(gold()?, 50);
+    db.execute_batch("UPDATE character_progress SET gold=100;")?;
     db.execute_batch("DELETE FROM character_items WHERE slot=40")?;
     assert_eq!(p.claim(&db, 1, &rules, 1)?.unwrap().len(), 2);
     assert_eq!(gold()?, 50);
@@ -185,6 +223,49 @@ fn paid_card_atomic() -> Result<()> {
             |r| r.get::<_, u32>(0)
         )?,
         seed
+    );
+    // 第二次领取预先抽定的未净化装备，付费失败后不应重抽标记或品质。
+    rules.register_equipment(&pvf, 27106, rules.buildings.equipment[&27106].clone())?;
+    let marked = ClearCards {
+        cost: 100,
+        rows: [vec![], vec![(27106, seed)]],
+        amplify: [0, dnf_game::inventory::UNPURIFIED],
+        ..Default::default()
+    };
+    assert!(marked.claim(&db, 1, &rules, 1)?.is_none());
+    db.execute_batch("UPDATE character_progress SET gold=100;")?;
+    assert!(marked.claim(&db, 1, &rules, 1)?.unwrap().is_empty());
+    assert_eq!(
+        db.query_row(
+            "SELECT enhance_type FROM character_mail WHERE item_id=27106 ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get::<_, u8>(0)
+        )?,
+        128
+    );
+    db.execute_batch(
+        "DELETE FROM character_items WHERE slot=40; UPDATE character_progress SET gold=100;",
+    )?;
+    let frames = marked
+        .claim(&db, 1, &rules, 1)?
+        .context("missing marked equipment")?;
+    assert!(frames.iter().any(|f| {
+        dnf_protocol::inventory::ItemList::parse(&f.body, false).is_ok_and(|list| {
+            list.items.iter().any(|i| {
+                i.id == 27106
+                    && i.enhance_type == 128
+                    && i.enhance_value == 0
+                    && i.additional == seed
+            })
+        })
+    }));
+    assert_eq!(
+        db.query_row(
+            "SELECT enhance_type,enhance_value FROM character_items WHERE slot=40",
+            [],
+            |r| Ok((r.get::<_, u8>(0)?, r.get::<_, u16>(1)?))
+        )?,
+        (128, 0)
     );
     Ok(())
 }

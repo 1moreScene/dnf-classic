@@ -28,7 +28,53 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod skill_on;
 
+/// 4BE380 对象事件表的受击框和霸体命令。
+#[derive(Clone, Copy)]
+pub(crate) enum DefenseEvent {
+    DisableDamageBox = 0,
+    SuperArmor = 2,
+}
+
+impl CharacterRuntime {
+    /// B48BA0 立即分派开启事件，B48B70 另排一次相同命令的关闭事件。
+    pub(crate) fn start_defense_event(&mut self, event: DefenseEvent, duration: i32) -> Result<()> {
+        self.dispatch_defense_event(event, true)?;
+        self.defense_events.push((self.resources.now_ms, duration, event));
+        Ok(())
+    }
+
+    /// 4BE24D 取反后调用 +2F4。4BE2DA 仅在 +300、+304 与目标状态不同时写 +2FC。
+    fn dispatch_defense_event(&mut self, event: DefenseEvent, enable: bool) -> Result<()> {
+        match event {
+            DefenseEvent::DisableDamageBox => self.damage_box_enabled = !enable,
+            DefenseEvent::SuperArmor => {
+                let motions = &mut self.resources.motions;
+                if (motions.object_damage_type() == Some(1)) != enable {
+                    motions.set_damage_type_override(enable.then_some(1), self.resources.now_ms)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// B48E50 驱动延时回调。按入队顺序处理同时到期的命令，新副本撤销剩余项。
+    pub(crate) fn advance_defense_events(&mut self, reset: bool) -> Result<()> {
+        let mut i = 0;
+        while let Some(&(start, duration, event)) = self.defense_events.get(i) {
+            if reset || self.resources.now_ms.wrapping_sub(start) >= duration {
+                self.defense_events.remove(i);
+                self.dispatch_defense_event(event, false)?;
+            } else {
+                i += 1;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct CharacterRuntime {
+    defense_events: Vec<(i32, i32, DefenseEvent)>,
+    pub common_skills: crate::jobs::common::CommonSkills,
     pub skill_effects: skill_on::SkillEffects,
     pub level: i8,
     pub hit_enabled: bool,
@@ -240,6 +286,8 @@ impl CharacterRuntime {
         self.leave_room_objects(self.resources.now_ms)?;
         self.appendages = Default::default();
         self.skill_effects.clear();
+        self.advance_defense_events(true)?;
+        self.common_skills.clear();
         self.resources.enchantments.clear();
         Ok(())
     }
@@ -250,6 +298,9 @@ impl CharacterRuntime {
             self.resources.stop_sound_group(0);
         }
         self.appendages.change_room(now);
+        self.common_skills.preparing_item=None;
+        self.common_skills.released_item=None;
+        self.common_skills.mastery_target=None;
         self.resources.advance_enchantments(now);
         self.damage_box_enabled = true;
         self.held_by_object = false;
@@ -295,8 +346,10 @@ impl CharacterRuntime {
         let mut result = Self {
             level: definition.level,
             hit_enabled: true,
+            defense_events: Vec::new(),
             damage_box_enabled: true,
             appendages: Default::default(),
+            common_skills: Default::default(),
             skill_effects: Default::default(),
             force_position: false,
             held_by_object: false,
@@ -681,6 +734,7 @@ impl CharacterRuntime {
                 modifier: None,
             },
         )?;
+        self.common_skills.cancel_requested = availability.cancel_requested;
         self.resources.availability_changed = false;
         Ok(())
     }

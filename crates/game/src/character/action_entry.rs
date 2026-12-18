@@ -29,6 +29,7 @@ pub enum ActionMotion {
     Damage2,
     DamageDown,
     Overturn,
+    Buff,
     ThrowPrepare,
     ThrowRelease,
     Extra,

@@ -4,6 +4,8 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod consume;
+mod repair;
+pub use repair::{REPAIR_EQUIPMENT, RepairChange, RepairTarget};
 mod stackable;
 pub use stackable::{USE_STACKABLE, UseStackable};
 pub use consume::{DELETE_ITEM, DROP_ITEM, Discard, Material};
@@ -126,7 +128,7 @@ pub struct Item {
 }
 impl Item {
     /// 严格读取公共二十一字节行及装扮空间的独立长度字段，保留全部镶嵌正文。
-    fn read(
+    pub(super) fn read(
         reader: &mut Reader<'_>,
         space: u8,
         avatar_item: &mut impl FnMut(u32) -> Result<bool>,

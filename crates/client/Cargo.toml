@@ -11,6 +11,7 @@ dnf-npk = { path = "../npk" }
 dnf-protocol = { path = "../protocol" }
 dnf-game = { path = "../game" }
 encoding_rs.workspace = true
+time = "=0.3.55"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

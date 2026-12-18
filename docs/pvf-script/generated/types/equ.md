@@ -218,7 +218,7 @@
 | [reduce probability at pvp module] | 12 | 12 | equipment/character/common/jacket/cloth/n_tunic_iseal.equ:71 | 普通装备条件 · 模式 4 的全体概率降低百分比。概率共用一次抽取 |
 | [reduce probability to human armor at pvp module] | 46 | 46 | equipment/character/fighter/weapon/gauntlet/arm_madeinheaven.equ:70 | 普通装备条件 · 模式 4 的人型护甲概率降低百分比。概率共用一次抽取 |
 | [reduction] | 8 | 8 | equipment/character/swordman/weapon/hsword/lswd_extremeone.equ:80 | 普通装备条件 · 对来源武器的耐久消耗请求，需匹配部位和当前穿戴 |
-| [repair price] | 6392 | 6392 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:35 | 词法识别；语义待验证 |
+| [repair price] | 6392 | 6392 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:35 | 装备修理基价整数。与品级、损失耐久比例和强化倍率共同用于 459C30 的单件报价，缺省策略见 [NPC](../../npc.md)。 |
 | [required full set for chatting emoticon] | 22 | 22 | equipment/character/swordman/avatar/coat/acoat_40841.equ:81 | 词法识别；语义待验证 |
 | [required skill] | 319 | 319 | equipment/character/swordman/weapon/beamsword/beamswd_2choro27.equ:20 | 词法识别；语义待验证 |
 | [rest motion] | 27 | 17 | equipment/character/gunner/avatar/pants/apants_blbyhembelt.equ:56 | 词法识别；语义待验证 |

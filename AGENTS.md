@@ -35,7 +35,6 @@
 - 项目形成的文档，不得自造/简化名词
 - 脚本标签正确实现后，在 `docs\pvf-script\generated\types` 补齐标签含义
 
-
 ## 验证
 
 - 使用Python创建自动化脚本测试，而不是使用computer-use操作用户电脑，若确有必要，先询问用户

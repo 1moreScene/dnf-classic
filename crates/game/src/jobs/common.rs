@@ -1,0 +1,800 @@
+//! 4EE23D..4EE5F0 的公共技能输入、状态 14/15 和附加对象。
+use super::{basic, player::PlayerCharacter};
+use crate::{
+    animation::CNRDAnimation,
+    character::{
+        StateRequest, StateRequestQueue,
+        action_entry::{
+            ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState,
+        },
+        actions::CommonActionControl,
+        casting::Casting,
+        movement::MovementDirection,
+        player_skill_environment::PlayerSkillEnvironment,
+        runtime::CharacterRuntime,
+        skill_control::PlayerSkillControl,
+        state::{CharacterState, PauseKind},
+    },
+    input::KeyBinding,
+    passive_object::EffectClip,
+};
+use anyhow::{Context, Result, ensure};
+use dnf_pvf::{Archive, equipment::ChangeStatus};
+use std::collections::BTreeSet;
+
+// FCD974 的实际查询顺序，受身蹲伏由倒地状态另行查询。
+const BUFFS: [i32; 3] = [176, 175, 180];
+const QUICK: i32 = 190;
+const ICON_SPACING: i32 = 30;
+
+pub struct Visual {
+    pub path: &'static str,
+    pub animation: CNRDAnimation,
+    pub icon: Option<i32>,
+    pub offset: [i32; 3],
+}
+
+struct TimedEffect {
+    skill: i32,
+    start: i32,
+    duration: i32,
+    icon: i32,
+    slot: Option<i32>,
+    ending: bool,
+    change: Option<ChangeStatus>,
+    armor_percent: f32,
+}
+
+#[derive(Default)]
+pub struct CommonSkills {
+    clips: Vec<EffectClip>,
+    active: Vec<TimedEffect>,
+    visuals: Vec<Visual>,
+    attached: Option<Visual>,
+    preparing: Option<i32>,
+    pub(crate) gauge_ms: Option<i32>,
+    pub(crate) cancel_requested: bool,
+    pub(crate) preparing_item: Option<dnf_protocol::avatar::Cell>,
+    pub(crate) released_item: Option<dnf_pvf::equipment::ThrowItem>,
+    pub(crate) mastery_target: Option<[u16; 2]>,
+    pub(crate) armor_hits: Vec<(i32, [i32; 3], bool, i32)>,
+    keys: Vec<KeyBinding>,
+    hold: [i32; 2],
+
+}
+
+/// 784317、6DD00A、707E66、735D85、75D898 依次写 +2D40、+2D44、+2D48。
+pub(crate) fn throw_origin(job: i32) -> (i32, i32, usize) {
+    match job {
+        1 => (65, 50, 1),
+        2 => (44, 65, 2),
+        5 => (60, 50, 2),
+        3 | 4 => (43, 60, 1),
+        _ => (44, 65, 1),
+    }
+}
+
+impl PlayerCharacter {
+    /// 58B66A 请求准备动作。缺失 OBJ 或 PTL 的物品不扣库存。
+    pub fn prepare_throw(
+        &mut self,
+        pvf: &Archive,
+        cell: dnf_protocol::avatar::Cell,
+        item: &dnf_pvf::equipment::ThrowItem,
+    ) -> Result<bool> {
+        if !self.can_throw_item()
+            || !self.runtime.controlling
+            || self.runtime.hp.dead
+            || self.runtime.common_skills.preparing_item.is_some()
+        {
+            return Ok(false);
+        }
+        let [index, _, prepare, release, _, percent] = item.values;
+        if index != 0
+            && crate::passive_object::ObjectDefinition::load(pvf, index.try_into()?).is_err()
+            || (!item.particle.is_empty()
+                && crate::passive_object::load_motion(pvf, &item.particle).is_err())
+        {
+            return Ok(false);
+        }
+        let rate = self
+            .runtime
+            .attributes
+            .action_speed("[attack speed]")?
+            .wrapping_mul(percent)
+            / 100;
+        if rate <= 0
+            || !self.runtime.queue.request(
+                CharacterState::Casting,
+                vec![
+                    0,
+                    item.style,
+                    cell.id as i32,
+                    prepare,
+                    release,
+                    0,
+                    0,
+                    0,
+                    rate,
+                    rate,
+                ],
+                0,
+                true,
+                false,
+            )
+        {
+            return Ok(false);
+        }
+        self.runtime.common_skills.preparing_item = Some(cell);
+        Ok(true)
+    }
+
+    /// 4E231B 出手帧只允许一次频道使用，受击取消时撤销等待。
+    pub fn release_throw(&mut self) -> Option<dnf_protocol::avatar::Cell> {
+        use crate::character::state::CastingPhase;
+        let r = &mut self.runtime;
+        let cell = r.common_skills.preparing_item?;
+        if let Some(cast) = r.casting.filter(|cast| {
+            r.action.state == CharacterState::Casting && cast.skill == cell.id as i32 && !r.hp.dead
+        }) {
+            let (_, _, threshold) = throw_origin(self.skill_environment.job);
+            if cast.phase == CastingPhase::Preparing
+                || (cast.item_style == 1
+                    && r.resources
+                        .motions
+                        .current()
+                        .and_then(|(_, a)| a.frame)
+                        .is_none_or(|i| i < threshold))
+            {
+                return None;
+            }
+            return r.common_skills.preparing_item.take();
+        }
+        r.common_skills.preparing_item = None;
+        None
+    }
+
+    /// 4E2382 频道确认后按创建顺序提交 18h、15h、11h。远端仅登记一次 STK 许可。
+    pub fn use_throw(
+        &mut self,
+        pvf: &Archive,
+        item: &dnf_pvf::equipment::ThrowItem,
+        seat: u8,
+        now: i32,
+        remote: bool,
+    ) -> Result<()> {
+        use crate::passive_object::{ObjectDefinition, ObjectSpawn, load_motion};
+        if item.values[0] == 0 {
+            return Ok(());
+        }
+        if remote {
+            self.runtime.common_skills.released_item = Some(item.clone());
+            return Ok(());
+        }
+        let owner = self
+            .runtime
+            .network_identity
+            .context("missing throw owner")?;
+        let net = dnf_protocol::peer::passive_network(seat);
+        let [index, level, ..] = item.values;
+        let (dx, dz, _) = throw_origin(self.skill_environment.job);
+        let right = self.runtime.resources.facing == MovementDirection::Right;
+        let [x, y, z] = self.runtime.position();
+        let pos = [
+            x + if right { dx } else { -dx },
+            y,
+            z + if item.style == 2 { 0 } else { dz },
+        ];
+        let spawn = ObjectSpawn {
+            definition: ObjectDefinition::load(pvf, index.try_into()?)?.into(),
+            level,
+            master: Some(crate::action::Key::Character(owner)),
+        };
+        let id = if item.particle.is_empty() {
+            self.objects
+                .send_child(owner, net, spawn, pos, right.into(), now)?
+        } else {
+            self.objects.create_moving(
+                spawn,
+                load_motion(pvf, &item.particle)?,
+                pos,
+                right,
+                now,
+                Some((owner, net)),
+            )?
+        };
+        let identity = [net, id as u16];
+        self.objects.published.insert(identity);
+        if let Some(p) = self.throw_mastery(identity, None)? {
+            self.objects.queue_throw_mastery(p);
+        }
+        Ok(())
+    }
+
+    /// 944F0D 用本地 STK 校验编号、等级、轨迹和所属者后才实例化。
+    pub fn receive_throw(
+        &mut self,
+        pvf: &Archive,
+        body: &[u8],
+        seat: u8,
+        now: i32,
+    ) -> Result<bool> {
+        use dnf_protocol::peer::{
+            ParticleMovement, PassiveObjectPacket, StationaryObjectPacket, passive_network,
+        };
+        let Some(item) = &self.runtime.common_skills.released_item else {
+            return Ok(false);
+        };
+        let owner = self
+            .runtime
+            .network_identity
+            .context("missing throw owner")?;
+        let [index, level, ..] = item.values;
+        let valid = |id: [u16; 2], n: u16, l: i32| {
+            id[0] == passive_network(seat) && index == i32::from(n) && l == level
+        };
+        let target = if item.particle.is_empty() {
+            let Ok(p) = StationaryObjectPacket::<0>::decode_body(body) else {
+                return Ok(false);
+            };
+            if p.owner != Some(owner)
+                || !p.direction.horizontal()
+                || !valid(p.identity, p.index, p.parameter)
+                || self
+                    .objects
+                    .instances
+                    .iter()
+                    .any(|o| o.local_identity() == p.identity)
+            {
+                return Ok(false);
+            }
+            self.objects.create_stationary(
+                crate::passive_object::ObjectDefinition::load(pvf, index.try_into()?)?.into(),
+                p.position.map(i32::from),
+                p.direction.initial_right(),
+                level,
+                now,
+                (p.identity[0], Some(p.identity[1])),
+            )?;
+            p.identity
+        } else {
+            let Ok(p) = PassiveObjectPacket::<ParticleMovement>::decode_particle(body) else {
+                return Ok(false);
+            };
+            if p.owner != owner
+                || !p.data.is_empty()
+                || p.secondary != [u16::MAX, 0]
+                || !valid(p.identity, p.index, p.parameter)
+                || !self.objects.accept_moving(
+                    pvf,
+                    &p,
+                    &item.particle,
+                    Some(crate::action::Key::Character(owner)),
+                    now,
+                )?
+            {
+                return Ok(false);
+            }
+            p.identity
+        };
+        self.runtime.common_skills.released_item = None;
+        self.runtime.common_skills.mastery_target = Some(target);
+        Ok(true)
+    }
+
+    /// 只允许刚收到的本人投掷物叠加一次 11h。
+    pub fn receive_throw_bonus(
+        &mut self,
+        p: dnf_protocol::peer::ThrowMasteryPacket,
+    ) -> Result<bool> {
+        if self.runtime.common_skills.mastery_target != Some(p.identity)
+            || self.throw_mastery(p.identity, Some(p.bonus))?.is_none()
+        {
+            return Ok(false);
+        }
+        self.runtime.common_skills.mastery_target = None;
+        Ok(true)
+    }
+
+    /// 4DC7D0 的状态门。普攻中必须同时开放取消且持有 171。
+    pub fn can_throw_item(&self) -> bool {
+        let r = &self.runtime;
+        matches!(
+            r.action.state,
+            CharacterState::Standing | CharacterState::Running
+        ) || (r.action.state == CharacterState::NormalAttack
+            && r.common_skills.cancel_requested
+            && r.skills.skills.get(&171).is_some_and(|s| s.level > 0))
+    }
+
+    /// 4E238A..4E23F6 对本次生成的实例使用投掷精通，远端只核对等级列，不再扣费。
+    pub(crate) fn throw_mastery(
+        &mut self,
+        identity: [u16; 2],
+        received: Option<i16>,
+    ) -> Result<Option<dnf_protocol::peer::ThrowMasteryPacket>> {
+        let Some(attack) = self
+            .objects
+            .instances
+            .iter_mut()
+            .find(|o| o.local_identity() == identity && !o.dead)
+            .and_then(|o| o.attack.as_mut())
+        else {
+            return Ok(None);
+        };
+        let Some(skill) = self.runtime.skills.skills.get(&177).filter(|s| s.level > 0) else {
+            return Ok(None);
+        };
+        if received.is_none()
+            && !self.usage.try_use_skill(
+                177,
+                Some(skill),
+                crate::character::skill_use::SkillUseOptions {
+                    show_alerts: true,
+                    consume_mp: true,
+                    consume_items: true,
+                },
+                &mut self.skill_environment,
+            )?
+        {
+            return Ok(None);
+        }
+        let bonus = skill.level_data(0, skill.level, Some(&mut self.skill_environment)) as i16;
+        if received.is_some_and(|v| v != bonus) {
+            return Ok(None);
+        }
+        attack.damage_bonus = attack.damage_bonus.wrapping_add(i32::from(bonus));
+        Ok(Some(dnf_protocol::peer::ThrowMasteryPacket {
+            identity,
+            bonus,
+        }))
+    }
+}
+
+/// 公共施法资源只预载一次，每次开始时单独建立时钟。
+pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
+    Casting::load(a, r)?;
+    r.common_skills.clips = [
+        "common/commoneffect/animation/selfbuff_start.ani",
+        "common/commoneffect/animation/selfbuff_loop.ani",
+        "common/commoneffect/animation/buffstarticon.ani",
+        "common/commoneffect/animation/buffstarticonglow.ani",
+        "common/commoneffect/animation/selfbuff_end.ani",
+        "common/commoneffect/animation/buffendicon.ani",
+        "common/commoneffect/animation/buffendiconglow.ani",
+        "common/commoneffect/animation/quickstandingeffect.ani",
+        "common/commoneffect/animation/superarmoreffect.ani",
+    ]
+    .into_iter()
+    .map(|path| EffectClip::load(a, path))
+    .collect::<Result<_>>()?;
+    Ok(())
+}
+
+impl CommonSkills {
+    /// 只在新副本清空效果，跨房继续按原起点计时。
+    pub(crate) fn clear(&mut self) {
+        *self = Self {
+            clips: std::mem::take(&mut self.clips),
+            ..Default::default()
+        };
+    }
+
+    /// 5B0470 与 5B6005 共用同一份能力变化，普通附加对象没有属性行。
+    pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
+        self.active.iter().filter_map(|v| v.change.as_ref())
+    }
+
+    /// 主体附加层被打断时撤下，独立场景动画继续播放。
+    pub fn visuals(&self) -> impl Iterator<Item = &Visual> {
+        self.attached.iter().chain(&self.visuals)
+    }
+
+    /// 4DAAA0 按受击次数判定，4DAB25 保留类别 3，霸体只对本次受击生效。
+    pub(crate) fn resist(&self, seed: u32) -> bool {
+        self.active.iter().any(|v| {
+            v.armor_percent > 0.
+                && v.armor_percent * 100.
+                    > crate::random::room_random(seed, 0x53a8c8a, 10000) as f32
+        })
+    }
+
+    /// 使用原 ANI 的播放参数，仅替换原来由附加对象写入的图像。
+    fn visual(&self, index: usize, now: i32, z: i32, icon: Option<i32>) -> Result<Visual> {
+        let clip = &self.clips[index];
+        Ok(Visual {
+            path: clip.path,
+            animation: clip.start(now)?,
+            icon,
+            offset: [0, 0, z],
+        })
+    }
+
+    /// 5790D0 选最小空闲位置，579160/579400 分别创建三层和两层动画。
+    fn icon(&mut self, index: usize, now: i32, height: i32, ending: bool) -> Result<()> {
+        let mut slot = 0;
+        while self.active.iter().any(|v| v.slot == Some(slot)) {
+            slot += 1;
+        }
+        let z = height + (slot + 1) * ICON_SPACING;
+        self.active[index].slot = Some(slot);
+        self.active[index].ending = ending;
+        let icon = self.active[index].icon;
+        let range = if ending { 5..7 } else { 2..5 };
+        for layer in range {
+            self.visuals.push(self.visual(
+                layer,
+                now,
+                z,
+                matches!(layer, 2 | 5).then_some(icon),
+            )?);
+        }
+        Ok(())
+    }
+
+    /// 578EA0 在剩余 1200 毫秒开始退出动画，能力仍保留到实际期限。
+    fn tick(&mut self, now: i32, height: i32, dead: bool) -> Result<()> {
+        for v in &mut self.visuals {
+            v.animation.advance(now)?;
+        }
+        self.visuals.retain(|v| !v.animation.finished);
+        if dead {
+            self.active.clear();
+        }
+        for i in 0..self.active.len() {
+            let v = &mut self.active[i];
+            let age = now.wrapping_sub(v.start);
+            if age >= 1000 && !v.ending {
+                v.slot = None;
+            }
+            if age >= v.duration - 1200 && age < v.duration && v.slot.is_none() && !v.ending {
+                self.icon(i, now, height, true)?;
+            }
+        }
+        self.active
+            .retain(|v| now.wrapping_sub(v.start) < v.duration);
+        Ok(())
+    }
+}
+
+/// 56B360 保留受身蹲伏实际命中的键组，普通指令和两排快捷栏走同一条使用路径。
+pub(super) fn process(
+    control: &CommonActionControl,
+    input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
+    queue: &mut StateRequestQueue,
+    common: &mut CommonSkills,
+) -> Result<()> {
+    if !control.controlling || control.pause_kind == PauseKind::Full {
+        return Ok(());
+    }
+    if control.state == CharacterState::Damage {
+        let mut keys = vec![];
+        if input
+            .input
+            .match_skill(
+                QUICK,
+                input.skills,
+                input.checker,
+                Some(&mut keys),
+                input.environment,
+            )?
+            .is_some()
+            && basic::request_matched_skill(
+                input,
+                queue,
+                QUICK,
+                CharacterState::QuickStanding,
+                &[QUICK],
+            )?
+        {
+            common.keys = keys;
+        }
+    } else if matches!(
+        control.state,
+        CharacterState::Standing | CharacterState::Running
+    ) {
+        for id in BUFFS {
+            if basic::request_skill(input, queue, id, CharacterState::Buff, &[id])? {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 4E937E 和 4E940B 在接收端验证技能与等级，再切换主体并安装动作速率。
+pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Result<()> {
+    let &[id] = request.arguments.as_slice() else {
+        anyhow::bail!("invalid common skill state")
+    };
+    let buff = request.state == CharacterState::Buff;
+    ensure!(
+        if buff {
+            BUFFS.contains(&id)
+        } else {
+            id == QUICK
+        },
+        "invalid common skill"
+    );
+    let r = &mut player.runtime;
+    let s = r
+        .skills
+        .skills
+        .get(&id)
+        .filter(|s| s.level > 0)
+        .context("unlearned common skill")?;
+    let env = &mut player.skill_environment;
+    let res = &mut r.resources;
+    let now = res.now_ms;
+    let action = if buff {
+        ActionMotion::Buff
+    } else {
+        ActionMotion::Sitting
+    };
+    let body = res
+        .motions
+        .body_motion(action, 0)
+        .context("missing common skill motion")?;
+    r.character.begin_common_entry(r.action.state, res);
+    r.action.begin_common_entry(res);
+    res.install_attack_info(None)?;
+    res.motions.select_body(Some(body))?;
+    let c = &mut r.common_skills;
+    if buff {
+        let ms = s.casting_time(env);
+        ensure!(ms > 0, "invalid buff casting time");
+        let duration = res
+            .motions
+            .current()
+            .context("missing buff animation")?
+            .1
+            .clip
+            .duration_ms();
+        CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
+        r.movement
+            .set_directions([MovementDirection::Stopped; 2], false, &mut r.physics, res)?;
+        r.movement.set_rates(
+            [0, 4],
+            [1000; 2],
+            [1., duration as f32 / ms as f32],
+            &mut r.physics,
+            res,
+        )?;
+        c.gauge_ms = Some(duration);
+        c.preparing = Some(id);
+        c.attached = Some(c.visual(0, now, r.height + ICON_SPACING, None)?);
+        res.play("MOON_CURTAIN_LIGHT");
+    } else {
+        c.hold = [
+            s.static_data(0, Some(env)),
+            s.level_data(0, s.level, Some(env)),
+        ];
+        r.damage_box_enabled = false;
+        c.attached = Some(c.visual(7, now, ICON_SPACING, None)?);
+        c.attached.as_mut().unwrap().offset[0] = -ICON_SPACING;
+    }
+    basic::finish_motion(
+        r,
+        ActionEntryRequest {
+            state: request.state,
+            arguments: request.arguments.clone(),
+            reset_state_timer: true,
+            reset_body_motion: true,
+        },
+    )
+}
+
+/// 4E8976 只有切回站立才结算，4E7290 重新取实际等级和各列修正。
+pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result<()> {
+    let r = &mut player.runtime;
+    let env = &mut player.skill_environment;
+    let now = r.resources.now_ms;
+    if r.action.state == CharacterState::QuickStanding {
+        r.damage_box_enabled = true;
+        r.common_skills.keys.clear();
+        r.common_skills.attached = None;
+        if let Some(s) = r.skills.skills.get(&QUICK) {
+            use crate::character::runtime::DefenseEvent;
+            let event = if s.static_data(1, Some(env)) == 1 {
+                DefenseEvent::DisableDamageBox
+            } else {
+                DefenseEvent::SuperArmor
+            };
+            let duration = s.level_data(1, s.level, Some(env));
+            r.start_defense_event(event, duration)?;
+        }
+    }
+    let c = &mut r.common_skills;
+    if r.action.state != CharacterState::Buff {
+        return Ok(());
+    }
+    c.attached = None;
+    c.gauge_ms = None;
+    let Some(id) = c.preparing.take() else {
+        return Ok(());
+    };
+    if next != CharacterState::Standing || r.hp.dead {
+        return Ok(());
+    }
+    let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        return Ok(());
+    };
+    let duration = s.level_data(i32::from(id == 180), s.level, Some(env));
+    let mut effect = TimedEffect {
+        skill: id,
+        duration,
+        start: now,
+        icon: 0,
+        slot: None,
+        ending: false,
+        change: None,
+        armor_percent: 0.,
+    };
+    match id {
+        175 | 176 => {
+            let (kind, value, frame, sound) = if id == 175 {
+                (8, s.static_data(0, Some(env)), 4, "BUFF_LEAP")
+            } else {
+                (1, s.level_data(1, s.level, Some(env)), 5, "BUFF_INTUP")
+            };
+            effect.change = Some(ChangeStatus {
+                kind,
+                value: value as f32,
+                percent: false,
+            });
+            effect.icon = frame;
+            r.resources.play(sound);
+        }
+        180 => {
+            effect.armor_percent = s.level_data(0, s.level, Some(env)) as f32 * 0.1;
+            effect.icon = 0x15;
+        }
+        _ => unreachable!(),
+    }
+    c.active.retain(|v| v.skill != id);
+    c.active.push(effect);
+    c.icon(c.active.len() - 1, now, r.height, false)?;
+    r.resources.play("BUFF_ICON_SET");
+    Ok(())
+}
+
+/// 4EDAB1 按主体结束位请求站立，4EE3C5 先检查最短时间，再检查按键与最长时间。
+pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Result<()> {
+    let r = &mut player.runtime;
+    r.advance_defense_events(false)?;
+    let c = &mut r.common_skills;
+    let now = r.resources.now_ms;
+    c.tick(now, r.height, r.hp.dead)?;
+    // 4EF2A4..4EF3A6 与头顶附加动画不同，霸体光效创建后留在命中地点。
+    for (start, position, right, height) in c.armor_hits.drain(..) {
+        let mut effect = c.clips[8].place(start, position, right)?;
+        effect.scale = height as f32 * f32::from_bits(0x3bea0ea1);
+        player.objects.effects.push(effect);
+    }
+    if let Some(v) = &mut c.attached {
+        v.animation.advance(now)?;
+        if v.animation.finished {
+            c.attached = if c.preparing.is_some() {
+                Some(c.visual(1, now, r.height + ICON_SPACING, None)?)
+            } else {
+                None
+            };
+        }
+    }
+    if !r.controlling || r.movement.pause_kind == PauseKind::Full {
+        return Ok(());
+    }
+    let done = match r.action.state {
+        CharacterState::Buff => r
+            .resources
+            .motions
+            .motion_snapshot()
+            .is_some_and(|m| m.finished),
+        CharacterState::QuickStanding => {
+            let age = now.wrapping_sub(r.resources.state_started_ms);
+            age >= c.hold[0]
+                && (age >= c.hold[1]
+                    || !player.skill_environment.bindings.all_down(
+                        &c.keys,
+                        held,
+                        &r.resources.shortcut_down,
+                    ))
+        }
+        _ => false,
+    };
+    if done {
+        r.queue
+            .request(CharacterState::Standing, vec![], 0, true, false);
+    }
+    Ok(())
+}
+
+/// 对照 4E6EC1、4E238A 与 94427E 核对被动重算、投掷出手、复制和一次性加成。
+#[test]
+fn common_skill_passives_and_throw() -> Result<()> {
+    use crate::character::{casting::Casting, equipment::EquipmentBonuses};
+    use dnf_protocol::{avatar::Cell, peer::*};
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let cell = Cell { slot: 3, id: 6001 };
+    let item = catalog.1.stackables[&cell.id]
+        .projectile
+        .as_deref()
+        .context("missing disk")?;
+    let mut p = PlayerCharacter::load_initial(&a, [300., 200., 0.], 0, 0)?;
+    let mut copy = PlayerCharacter::load_initial(&a, [300., 200., 0.], 0, 0)?;
+    for player in [&mut p, &mut copy] {
+        player.runtime.level = 60;
+        player.runtime.network_identity = Some([0x111, 10000]);
+        player.install_skills(
+            &a,
+            &[
+                [171, 1],
+                [177, 1],
+                [178, 1],
+                [186, 1],
+                [188, 1],
+                [189, 1],
+                [200, 1],
+            ],
+        )?;
+    }
+    p.runtime.controlling = true;
+    p.skill_environment.controlling = true;
+    copy.runtime.controlling = false;
+    copy.objects.remote = true;
+    let mut bonuses = EquipmentBonuses::default();
+    assert!(bonuses.refresh_mastery(&mut p)?);
+    assert!(!bonuses.refresh_mastery(&mut p)?);
+    let stats = &mut p.runtime.attributes;
+    let old = stats.critical_hit;
+    let power = stats.integer("[physical attack]")?;
+    bonuses.apply(stats)?;
+    assert_eq!(stats.critical_hit, old.map(|n| n + 1.));
+    assert_eq!(stats.back_critical_hit, [1.5; 2]);
+    assert_eq!(stats.integer("[physical attack]")?, power + 4);
+    p.runtime.action.state = CharacterState::NormalAttack;
+    assert!(!p.can_throw_item());
+    p.runtime.common_skills.cancel_requested = true;
+    assert!(p.can_throw_item());
+    assert!(p.prepare_throw(&a, cell, item)?);
+    p.apply_local_notifications()?;
+    assert!(p.release_throw().is_none());
+    p.runtime.resources.now_ms = 70;
+    Casting::update(&mut p.runtime);
+    p.apply_local_notifications()?;
+    p.runtime.resources.motions.advance(400)?;
+    assert_eq!(p.release_throw(), Some(cell));
+    assert!(p.release_throw().is_none());
+    let before = p.usage.mp.value;
+    p.use_throw(&a, item, 0, 400, false)?;
+    assert!(p.usage.mp.value < before);
+    let messages = p.objects.take_messages();
+    let create = messages
+        .iter()
+        .find(|m| m.opcode == CREATE_PASSIVE_OBJECT)
+        .context("missing throw")?;
+    let increase = messages
+        .iter()
+        .find(|m| m.opcode == THROW_MASTERY)
+        .context("missing mastery")?;
+    let bonus = ThrowMasteryPacket::decode_body(&increase.body)?;
+    assert_eq!(bonus.bonus, 10);
+    assert!(!copy.receive_throw(&a, &create.body, 0, 400)?);
+    copy.use_throw(&a, item, 0, 400, true)?;
+    assert!(copy.receive_throw(&a, &create.body, 0, 400)?);
+    assert!(copy.receive_throw_bonus(bonus)?);
+    assert!(!copy.receive_throw_bonus(bonus)?);
+    assert_eq!(
+        p.objects.instances[0].attack.as_ref().unwrap().damage_bonus,
+        copy.objects.instances[0]
+            .attack
+            .as_ref()
+            .unwrap()
+            .damage_bonus
+    );
+    Ok(())
+}

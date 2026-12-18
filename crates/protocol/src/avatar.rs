@@ -462,3 +462,35 @@ impl Client {
         Ok(reply)
     }
 }
+
+pub const DISJOINT_AVATAR: u16 = 215;
+/// 489615 的单装扮转换。目标固定在装扮空间。
+pub fn disjoint_avatar_cell(body: &[u8]) -> Result<Cell> {
+    let mut r = Reader::new(body);
+    let cell = Cell::read(&mut r)?;
+    r.padding()?;
+    Ok(cell)
+}
+
+/// 4150EF 的奖励格，数量是堆叠后的总数。
+pub type Converted = Vec<(u8, u32, u32)>;
+impl Client {
+    /// 校验原槽和每个奖励格。库存变更由频道统一下发。
+    pub fn disjoint_avatar(&mut self, cell: Cell) -> Result<Result<Converted,u8>> {
+        let mut b = vec![];
+        cell.write(&mut b);
+        self.send(DISJOINT_AVATAR, &b)?;
+        let f = self.wait(1, DISJOINT_AVATAR)?;
+        if let [0, e] = f.body.as_slice() {
+            return Ok(Err(*e));
+        }
+        let mut r = Reader::new(&f.body);
+        ensure!(r.u8()? == 1 && r.u16()? == cell.slot, "avatar slot mismatch");
+        let mut rows = vec![];
+        for _ in 0..r.u16()? {
+            rows.push((r.u8()?, r.u32()?, r.u32()?));
+        }
+        r.finish()?;
+        Ok(Ok(rows))
+    }
+}

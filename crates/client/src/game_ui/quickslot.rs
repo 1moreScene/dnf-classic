@@ -127,6 +127,49 @@ impl super::GameUi {
 }
 
 impl Scene {
+    /// 98C255..98C2AD 的两种指令光标指定最终状态，重复点击同一状态不能翻转。
+    pub(crate) fn apply_command_mode(&mut self, index: usize, blocked: bool) {
+        if let Some(s) = self.skill_slots.get(&index)
+            && let Some(icon) = &s.icon
+            && icon.command_blocked != blocked
+        {
+            self.emit(
+                index,
+                crate::scene::EventKind::SkillCommandToggled {
+                    slot: s.slot,
+                    skill: icon.id,
+                },
+            );
+        }
+    }
+
+    /// 98BC20、98C8C9 的图标命中面不显示键帽。透明控件只为 Scene 保存原点与所属窗口。
+    pub(super) fn panel_skill_slot(
+        &mut self,
+        assets: &mut Assets,
+        slot: u8,
+        position: [i32; 2],
+    ) -> Result<()> {
+        let id = layout::image(
+            self,
+            assets,
+            &format!("skills:slot:{slot}"),
+            layout::COMMON,
+            57,
+            position,
+        )?;
+        self.set_alpha(id, 0)?;
+        self.skill_slots.insert(
+            id.index(),
+            SkillSlot {
+                slot,
+                key: -1,
+                icon: None,
+            },
+        );
+        Ok(())
+    }
+
     /// 封印只影响技能指令。配置写入由有账号的会话处理。
     pub(crate) fn toggle_skill_command(
         &mut self,
@@ -214,12 +257,12 @@ impl Scene {
                 .skills
                 .get(&id)
                 .context("skill slot without skill")?;
-            let [normal, disabled] = skill
-                .data
-                .icons
-                .as_ref()
-                .context("shortcut missing SKL icon")?;
-            let cost = player.skill_environment.mp_cost(skill)?;
+            let Some([normal, disabled]) = skill.data.icons.as_ref() else {
+                slot.icon = None;
+                continue;
+            };
+            let insufficient = QUICK_SLOTS.contains(&slot.slot)
+                && player.usage.mp.value < player.skill_environment.mp_cost(skill)?;
             let sprite = |(path, frame): &(String, i32)| SpriteRef {
                 path: path.clone(),
                 frame: *frame,
@@ -230,7 +273,7 @@ impl Scene {
                 kind: skill.data.skill_type,
                 has_command: !skill.command_bindings.commands.is_empty(),
                 normal: sprite(normal),
-                disabled: (player.usage.mp.value < cost).then(|| sprite(disabled)),
+                disabled: insufficient.then(|| sprite(disabled)),
                 command_blocked: skill.command_blocked,
                 duration_ms: skill.cool_time_duration_ms,
                 remaining_ms: skill.remaining_cool_time(runtime.resources.now_ms),
@@ -253,7 +296,7 @@ impl Scene {
             canvas.sprite(&assets.sprite(EXTENDED, 0)?, x, y);
         }
         if let Some(icon) = &slot.icon
-            && self.pressed != Some((index, 0))
+            && (self.command_mode.is_some() || self.pressed != Some((index, 0)))
         {
             icon.draw(assets, canvas, position)?;
         }
@@ -272,6 +315,9 @@ impl Scene {
 
     /// A6C1A5 用普通帧的逻辑画布中心跟随鼠标，图标只在捕获期间出现在窗口之上。
     pub(crate) fn draw_dragged_icon(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
+        if self.command_mode.is_some() {
+            return Ok(());
+        }
         if let Some((index, _)) = self.pressed
             && let Some([x, y]) = self.pointer
         {

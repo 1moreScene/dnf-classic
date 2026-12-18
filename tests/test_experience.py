@@ -72,9 +72,9 @@ class Experience(unittest.TestCase):
         street = town.position(474, 326, 2)
         aa = self.cross(a, street, 0, 785, 158)
         bb = self.cross(b, street, 0, 785, 158, [(a, aa)])
-        self.grant('经验甲', 999, 999, 1, 0, 999, 0)
-        self.progress(a, 1, 999, 0)
-        self.grant('经验甲', 1, 1000, 2, 30, 1, 30)
+        self.grant('经验甲', 999, 999, 1, 29, 999, 29)
+        self.progress(a, 1, 999, 29)
+        self.grant('经验甲', 1, 1000, 2, 30, 1, 1)
         self.progress(a, 2, 1000, 30, True)
         for other in (b, c):
             self.assertEqual(other.receive(), (0, 2, a.identity))
@@ -97,10 +97,11 @@ class Experience(unittest.TestCase):
         for level in range(2, 61):
             end = int(thresholds[level-2])
             gain = end - 1 - total
-            self.grant('逐级甲', gain, end-1, level-1, balance, gain, 0)
-            self.progress(peer, level-1, end-1, balance)
+            partial = gain * points[level] // (end-total)
+            self.grant('逐级甲', gain, end-1, level-1, balance+partial, gain, partial)
+            self.progress(peer, level-1, end-1, balance+partial)
             total, balance = end, balance + points[level]
-            self.grant('逐级甲', 1, total, level, balance, 1, points[level])
+            self.grant('逐级甲', 1, total, level, balance, 1, points[level]-partial)
             self.progress(peer, level, total, balance, True)
         self.assertEqual((total, balance), (211790101, 3481))
 
@@ -179,8 +180,8 @@ class Experience(unittest.TestCase):
         a, b = [self.player('选图' + name) for name in '甲乙']
         self.invite(a, b)
         self.update((a, b), 0, bytes([0, 4]) + parties.seats(0, a, b))
-        self.grant('选图乙', 500, 500, 1, 0, 500, 0)
-        self.progress(b, 1, 500, 0)
+        self.grant('选图乙', 500, 500, 1, 15, 500, 15)
+        self.progress(b, 1, 500, 15)
         self.gate(a)
         self.gate(b)
         self.command(b, 15, expect=bytes([0, 8]))
@@ -217,8 +218,8 @@ class Experience(unittest.TestCase):
         with patch.dict(os.environ, DNF_CONFIG_DIR=str(self.root)), ThreadPoolExecutor(1) as pool:
             future = pool.submit(self.ui, events, 'experience')
             self.wait_screen(ready, future)
-            self.grant('升级甲', 500, 500, 1, 0, 500, 0)
-            self.grant('升级甲', 2200, 2700, 3, 61, 2200, 61)
+            self.grant('升级甲', 500, 500, 1, 15, 500, 15)
+            self.grant('升级甲', 2200, 2700, 3, 61, 2200, 46)
             report, _ = future.result()
         ui = report['game_ui']
         self.assertEqual(ui['data']['skill_info']['sp'], 61)
@@ -248,9 +249,9 @@ class Experience(unittest.TestCase):
         states = dict(zip(report['control_names'], report['ui']['states']))
         for label in ('hud:level', 'town-player-level'):
             self.assertEqual(states[label]['text'], 'Lv.3')
-        self.assertEqual(lines(report)[-4:], ['获得500点经验值。', '获得2200点经验值。', '获得SP点数', '[升级甲]已达到Lv3'])
+        self.assertEqual(lines(report)[-5:], ['获得500点经验值。', '获得SP点数', '获得2200点经验值。', '获得SP点数', '[升级甲]已达到Lv3'])
         tags = [c['Play']['tag'] for c in report['audio']['commands'] if 'Play' in c]
-        self.assertEqual(tags.count('SP_GET'), 1)
+        self.assertEqual(tags.count('SP_GET'), 2)
         self.assertNotIn('STAMINA_RECOVER', tags)
         self.assert_effect(report['checkpoints']['ready'], 0)
         self.assert_effect(report['checkpoints']['shine'], 3)
@@ -282,13 +283,13 @@ class Experience(unittest.TestCase):
             # 在离屏角色已上线后模拟体力不足，走真实通知 4 和后续两份 USERINFO。
             with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
                 db.execute('UPDATE character_progress SET stamina=10')
-            self.grant('123', 10000, 10000, 4, 93, 10000, 93)
+            self.grant('123', 10000, 10000, 4, 122, 10000, 122)
             report, _ = future.result()
         tags = [c['Play']['tag'] for c in report['audio']['commands'] if 'Play' in c]
         self.assertEqual(tags.count('STAMINA_RECOVER'), 1)
         points = report['checkpoints']
         self.assertEqual(points['ready']['ui']['help']['text'], '经验值 : 0/1000(0.00%)')
-        for name, value, frame in [('ready', 0, 25), ('flash', 93, 72), ('bar', 93, 25)]:
+        for name, value, frame in [('ready', 0, 25), ('flash', 122, 72), ('bar', 122, 25)]:
             point = points[name]
             index = point['control_names'].index('hud:sp')
             self.assertEqual(point['ui']['states'][index]['value'], value)
@@ -311,7 +312,7 @@ class Experience(unittest.TestCase):
             left, top, width, height = hint['rect']
             self.assertEqual((left if name == 'hp' else left + width, top + height),
                              (0 if name == 'hp' else 640, 402))
-        self.assertEqual(points['sp']['ui']['help']['text'], 'SP : 93\n(升级时获得)')
+        self.assertEqual(points['sp']['ui']['help']['text'], 'SP : 122\n(获得经验值时获得)')
         for name in ('off', 'outside', 'away'):
             self.assertNotIn('help', points[name]['ui'])
         # 原截图入口只允许新建文件。验证通过后再归档，重复运行不与旧截图冲突。

@@ -41,6 +41,9 @@ class Result(unittest.TestCase):
         db_path = self.root / 'characters.sqlite'
         with closing(sqlite3.connect(db_path)) as db, db:
             db.execute("UPDATE character_progress SET gold=100000")
+            if action == 2:
+                db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) "
+                           "SELECT character_id,0,3,27001,911,10 FROM characters")
         actions = session.gate_events() + [
             dict(type='click', control='worldmap-start'), dict(type='wait_server'),
             dict(type='tick', milliseconds=1000), dict(type='wait_server'),
@@ -132,11 +135,34 @@ class Result(unittest.TestCase):
         for _ in range(100):
             if frame(dict(ms=160))['battle']['result_stage'] == 'finished':
                 break
-        frame(dict(ms=32, screenshot=str(folder/'result-eplp.png')))
+        state = frame(dict(ms=32, screenshot=str(folder/'result-eplp.png')))
+        self.assertEqual(len(state['field_npcs']), 1)
+        if action == 2:
+            # 按当前镜头和真实角色位置点击德利拉，经过菜单、全修和确认再回城。
+            _, (x, y, z), _ = state['field_npcs'][0]
+            x -= state['camera'][0]
+            y += 120 - z - state['camera'][1] - 40
+            before = gold()
+            for name, point in [('menu', [x,y]), ('shop', [min(548,x)+45,min(438,y)+30]),
+                                ('repair', [277,400]), ('accept', [275,402])]:
+                frame(dict(ms=32, click=point))
+                frame(dict(ms=32, screenshot=str(folder/f'result-{name}.png')))
+            for _ in range(100):
+                time.sleep(.02)
+                frame(dict(ms=32))
+                if gold() != before:
+                    break
+            frame(dict(ms=32, click=[300,154]))
+            frame(dict(ms=32, screenshot=str(folder/'result-close.png')))
         target = ROOT / 'artifacts/dungeon'
         target.mkdir(parents=True, exist_ok=True)
         for path in folder.glob('result-*.png'):
             (target / path.name).write_bytes(path.read_bytes())
+        if action == 2:
+            self.assertEqual(gold(), before-96)
+            with closing(sqlite3.connect(db_path)) as db:
+                row = db.execute('SELECT additional,durability FROM character_items WHERE space=0 AND slot=3').fetchone()
+                self.assertEqual(row, (911, 35))
         frame(dict(ms=32, click=[485, 86+30*action]))
         for _ in range(160):
             time.sleep(.02)

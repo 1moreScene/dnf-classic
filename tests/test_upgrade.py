@@ -1,0 +1,497 @@
+"""真实临时频道验证 83、217 和 218，直接核对原字段顺序和 SQLite 装备实例。"""
+from contextlib import closing
+import sqlite3
+import struct
+import unittest
+
+import test_equipment
+import test_town_presence
+
+
+class UpgradeSession(unittest.TestCase):
+    """只使用本地 PVF 已登记的 55 级稀有短剑、卷轴和材料。"""
+    setUp, tearDown = test_equipment.EquipmentSession.setUp, test_equipment.EquipmentSession.tearDown
+    start, stop = test_equipment.EquipmentSession.start, test_equipment.EquipmentSession.stop
+    peer, seed, ui = test_equipment.EquipmentSession.peer, test_equipment.EquipmentSession.seed, test_equipment.EquipmentSession.ui
+
+    def prepare(self, gold=900000):
+        """三个独立目标分别用于净化、赋予和强化。"""
+        self.db = self.root/'characters.sqlite'
+        rows = [(0, n, 27106, 717+n, 35, b'', 0) for n in (9,10,11)]
+        rows += [(0, n, k, 3, 0, b'', 0) for n,k in [(41,1183),(42,1184),(43,1190),(44,7273),(73,3171),(74,3242)]]
+        p = self.seed(rows)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,? FROM characters',(gold,))
+            db.execute('UPDATE character_items SET enhance_type=128 WHERE slot=9')
+        return p
+
+    def state(self):
+        """同时查询主背包数量、强化等级和异次元选项。"""
+        with closing(sqlite3.connect(self.db)) as db:
+            return db.execute('SELECT gold FROM character_progress').fetchone()[0], {
+                n:(qty,a,t,v) for n,qty,a,t,v in db.execute(
+                    'SELECT slot,additional,attribute,enhance_type,enhance_value FROM character_items WHERE space=0')}
+
+    def test_all_options(self):
+        """四类属性依次赋予、换成下一类并增幅，检查品质种子和高位标志始终保留。"""
+        self.db=self.root/'characters.sqlite'
+        kinds=[(1186,1190,300),(1187,1191,300),(1184,1188,5),(1185,1189,5)]
+        rows=[(0,9+i,27106,711+i,35,b'',0) for i in range(4)]
+        for i,(invest,change,_) in enumerate(kinds):
+            rows.extend([(0,41+i,invest,1,0,b'',0),(0,45+i,change,1,0,b'',0)])
+        rows.append((0,73,3242,4,0,b'',0))
+        p=self.seed(rows)
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('INSERT INTO character_progress(character_id,gold) VALUES(1,900000)')
+            db.execute('UPDATE character_items SET attribute=32 WHERE item_id=27106')
+        test_town_presence.TownPresence.select(self,p,0)
+        for i,(invest,_,value) in enumerate(kinds):
+            other=(i+1)%4
+            for mode,material,book,kind,base in [(0,41+i,invest,i+1,value),
+                (1,45+other,kinds[other][1],other+1,kinds[other][2])]:
+                p.send(218,struct.pack('<BHIHI',mode,9+i,27106,material,book))
+                self.assertEqual(p.receive(),(1,218,struct.pack('<BBHIHBH',1,mode,material,0,9+i,kind,base)))
+                self.assertEqual(p.receive()[:2],(0,14))
+            p.send(83,struct.pack('<BHIH',1,9+i,27106,73))
+            self.assertEqual(p.receive(),(1,83,struct.pack('<BBHIBBBBH',1,1,73,3-i,0,0,0,1,9+i)))
+            self.assertEqual(p.receive()[:2],(0,14))
+        p.close()
+        money,items=self.state()
+        self.assertEqual(money,900000-4*99900)
+        self.assertEqual(items,{9+i:(711+i,33,(i+1)%4+1,kinds[(i+1)%4][2]) for i in range(4)})
+
+    def test_purify_ineligible(self):
+        """低等级装备即使带有未净化标记也不能扣除净化书。"""
+        p = self.prepare()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE character_items SET item_id=27000 WHERE slot=9 AND space=0')
+        test_town_presence.TownPresence.select(self,p,0)
+        before = self.state()
+        p.send(217,struct.pack('<HIHI',9,27000,41,1183))
+        self.assertEqual(p.receive(),(1,217,bytes([0,8])))
+        self.assertEqual(self.state(),before)
+
+    def test_sequence(self):
+        """未净化不可强化，净化、赋予、扭转、增幅及强化独立结算。"""
+        p = self.prepare()
+        test_town_presence.TownPresence.select(self,p,0)
+
+        def send(cmd, body, error=None):
+            """每次成功同时检查实际更新的库存通知。"""
+            p.send(cmd,body)
+            kind, code, result = p.receive()
+            self.assertEqual((kind,code),(1,cmd))
+            if error is not None:
+                self.assertEqual(result,bytes([0,error]))
+            else:
+                self.assertEqual(result[0],1,result)
+                self.assertEqual(p.receive()[:2],(0,14))
+            return result
+
+        def level(mode,slot,material):
+            """命令 83 的九字节正文。"""
+            return struct.pack('<BHIH',mode,slot,27106,material)
+
+        def invest(mode,slot,material,key):
+            """命令 218 用双编号校验所用卷轴。"""
+            return struct.pack('<BHIHI',mode,slot,27106,material,key)
+
+        initial = self.state()
+        send(83,level(0,9,73),23)
+        send(83,level(1,10,74),23)
+        send(218,invest(1,10,43,1190),21)
+        send(218,invest(0,10,42,1187),17)
+        self.assertEqual(self.state(),initial)
+        body = struct.pack('<HIHI',9,27106,41,1183)
+        result = send(217,body)
+        self.assertIn(result[9],range(1,5))
+        self.assertEqual(result,struct.pack('<BHIHBH',1,41,2,9,result[9],300 if result[9]<=2 else 5))
+        send(217,body,17)
+        self.assertEqual(send(218,invest(0,10,42,1184)),struct.pack('<BBHIHBH',1,0,42,2,10,3,5))
+        self.assertEqual(send(218,invest(1,10,43,1190)),struct.pack('<BBHIHBH',1,1,43,2,10,1,300))
+        send(218,invest(1,10,43,1190),23)
+        self.assertEqual(send(83,level(1,10,74)),struct.pack('<BBHIBBBBH',1,1,74,2,0,0,0,1,10))
+        send(218,invest(1,10,43,1190),18)
+        self.assertEqual(send(83,level(0,11,73)),struct.pack('<BBHIBBBBH',1,0,73,2,0,0,0,1,11))
+        self.assertEqual(send(83,level(0,11,44)),struct.pack('<BBHIBBBBH',1,0,44,2,1,1,0,7,11))
+        money, bag = self.state()
+        self.assertEqual(money,900000-33300*3-39960*3)
+        self.assertEqual(bag[10],(727,1,1,300))
+        self.assertEqual(bag[11],(728,7,0,0))
+        self.assertEqual([bag[i][0] for i in (41,42,43,44,73,74)],[2]*6)
+
+        # 重启临时频道后直接解码主背包 21 字节行，排除内存快照掩盖持久化错误。
+        p.close()
+        self.stop()
+        self.start()
+        p=self.peer()
+        p.roster()
+        p.send(4,b'\x00')
+        self.assertEqual(p.receive()[:2],(1,4))
+        raw=p.read_player_sync()[0][1]
+        stored={r[0]:(r[2],r[3],r[-2],r[-1]) for r in struct.iter_unpack('<HIIBHBIBH',raw[3:])}
+        self.assertEqual([stored[i] for i in (9,10,11)],[bag[i] for i in (9,10,11)])
+
+    def test_purify_amplify_wear(self):
+        """同一把短剑从未净化拒绝穿戴，到净化、增幅、穿戴并保存原实例。"""
+        from reference_dungeon_exe import DungeonMachine, loading_data
+        self.db=self.root/'characters.sqlite'
+        peer=self.seed([(0,9,27106,711,35,b'',0),(0,41,1183,1,0,b'',0),(0,73,3242,1,0,b'',0)])
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute("UPDATE characters SET level=55")
+            db.execute("INSERT INTO character_progress(character_id,gold,sp_awarded_level) SELECT character_id,200000,55 FROM characters")
+            db.execute("UPDATE character_items SET enhance_type=128 WHERE slot=9")
+        test_town_presence.TownPresence.select(self,peer,0)
+        machine=DungeonMachine()
+        def equip(level,materials):
+            """用同版 936050 生成当前真实背包的校验值。"""
+            currency,_=loading_data(self.root,'装扮甲')
+            check=machine.inventory(currency,[],[(9,27106,1,level,35)]+materials,7)
+            peer.send(19,struct.pack('<BHIIBHII',0,9,27106,1,3,9,0,check))
+            return peer.receive()
+        self.assertEqual(equip(0,[(41,1183,1,None,0),(73,3242,1,None,0)]),(1,19,bytes([0,21,0,3])))
+        peer.send(217,struct.pack('<HIHI',9,27106,41,1183))
+        k,op,body=peer.receive()
+        self.assertEqual((k,op,body[0]),(1,217,1))
+        opt,base=struct.unpack_from('<BH',body,9)
+        self.assertIn(opt,range(1,5))
+        self.assertEqual(peer.receive()[:2],(0,14))
+        peer.send(83,struct.pack('<BHIH',1,9,27106,73))
+        self.assertEqual(peer.receive(),(1,83,struct.pack('<BBHIBBBBH',1,1,73,0,0,0,0,1,9)))
+        self.assertEqual(peer.receive()[:2],(0,14))
+        k,op,body=equip(1,[])
+        self.assertEqual((k,op,body[0]),(1,19,1),body)
+        self.assertEqual(peer.receive()[:2],(0,14))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT space,slot,item_id,additional,attribute,durability,enhance_type,enhance_value FROM character_items').fetchall(),
+                             [(3,9,27106,711,1,35,opt,base)])
+
+    def test_mail_to_equipped_amplification(self):
+        """同一件邮件附件经领取、净化、扭转、增幅后，在正式客户端穿戴和重登。"""
+        from test_npc import ENTER
+        self.db=self.root/'characters.sqlite'
+        peer=self.seed([(0,41,1183,1,0,b'',0),(0,42,1190,1,0,b'',0),
+                        (0,43,1191,1,0,b'',0),(0,73,3242,1,0,b'',0)])
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute("UPDATE characters SET level=55")
+            db.execute("INSERT INTO character_progress(character_id,gold,sp_awarded_level) VALUES(1,200000,55)")
+            db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,"
+                       "attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) "
+                       "VALUES(1,'乙方','短剑',0,27106,711,0,35,0,0,128,0,X'')")
+        test_town_presence.TownPresence.select(self,peer,0)
+        key=struct.pack('<I',1)
+        peer.send(98,key)
+        self.assertEqual(peer.receive()[:2],(0,14))
+        self.assertEqual(peer.receive(),(1,98,b'\x01'+key))
+        self.assertEqual(self.state()[1][9],(711,0,128,0))
+        def operate(op,fmt,*args):
+            """成功必须同时返回应答和库存增量。"""
+            peer.send(op,struct.pack(fmt,*args))
+            k,n,b=peer.receive()
+            self.assertEqual((k,n,b[0]),(1,op,1),b)
+            self.assertEqual(peer.receive()[:2],(0,14))
+            return b
+        purify=operate(217,'<HIHI',9,27106,41,1183)
+        self.assertIn(purify[9],range(1,5))
+        # 依净化结果选择不同属性，不修改服务器随机源。
+        kind=2 if purify[9]==1 else 1
+        twist=operate(218,'<BHIHI',1,9,27106,41+kind,1189+kind)
+        self.assertEqual(struct.unpack_from('<BH',twist,10),(kind,300))
+        operate(83,'<BHIH',1,9,27106,73)
+        self.assertEqual(self.state()[1][9],(711,1,kind,300))
+        peer.close()
+        events=ENTER+[dict(type='key',key='I'),dict(type='checkpoint',name='before')]
+        report=self.ui(events+test_equipment.right_click(348,220),'mailamp')[0]
+        def base(r):
+            """读取角色实际属性，排除界面文字格式差异。"""
+            tag='[hp max]' if kind==1 else '[mp max]'
+            return r['game_ui']['status']['attributes']['values'][tag]['base']
+        self.assertGreaterEqual(base(report)-base(report['checkpoints']['before']),300)
+        again=self.ui(ENTER,'mailagain')[0]
+        self.assertEqual(base(again),base(report))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT space,slot,additional,attribute,enhance_type,enhance_value "
+                                        "FROM character_items WHERE item_id=27106").fetchall(),[(3,9,711,1,kind,300)])
+            self.assertEqual(db.execute("SELECT claimed FROM character_mail WHERE item_id=27106").fetchall(),[(1,)])
+
+    def test_scroll_ui(self):
+        """在真实物品栏右键净化、赋予、扭转和强化券，先取消再确认。"""
+        from test_npc import ENTER, click
+        self.prepare().close()
+        events = ENTER + [dict(type='key',key='I')]
+        for n,target in enumerate([0,0,1,1,2]):
+            scroll=max(0,n-1)
+            events += [dict(type='click',control='inventory:page:1')]
+            events += test_equipment.right_click(348+scroll*30,220)[:-1]
+            events += click(348+target*30,220)
+            events += [dict(type='checkpoint',name=f'confirm{n}')]
+            events += [dict(type='click',control='upgrade:cancel' if not n else 'upgrade:accept')]
+            if n:
+                events.append(dict(type='wait_server'))
+        points = self.ui(events,'upgrades')[0]['checkpoints']
+        for point in points.values():
+            self.assertIn('upgrade:accept',point['control_names'])
+        money,bag=self.state()
+        self.assertEqual((money,bag[10],bag[11]),(900000,(727,0,1,300),(728,7,0,0)))
+        self.assertIn(bag[9][2],range(1,5))
+        self.assertEqual([bag[i][0] for i in [41,42,43,44]],[2]*4)
+
+    def test_expired_amp_stack(self):
+        """增幅选择指定首堆，跨堆时跳过刚到期的中间材料，过期首堆拒绝且不扣款。"""
+        self.db=self.root/'characters.sqlite'
+        p=self.seed([(0,9,27106,123,35,b'',0),(0,73,3242,1,0,b'',0),
+                     (0,74,3242,16,0,b'',0),(0,75,3242,16,0,b'',0),(0,41,10014791,1,0,b'',0)])
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('INSERT INTO character_progress(character_id,gold) VALUES(1,200000)')
+            db.execute('UPDATE character_items SET attribute=16,enhance_type=1,enhance_value=300 WHERE slot=9')
+        test_town_presence.TownPresence.select(self,p,0)
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('UPDATE character_items SET expires_at=1 WHERE slot=74')
+        old=self.state()
+        p.send(83,struct.pack('<BHIH',1,9,27106,74))
+        self.assertEqual(p.receive(),(1,83,bytes([0,22])))
+        self.assertEqual(self.state(),old)
+        p.send(83,struct.pack('<BHIH',1,9,27106,73))
+        k,n,b=p.receive()
+        self.assertEqual((k,n,b[0]),(1,83,1))
+        self.assertEqual(p.receive()[:2],(0,14))
+        self.assertEqual(p.receive(),(0,86,struct.pack('<BBHIB',1,b[10]==0,p.actor,27106,17 if b[10]==0 else 16)))
+        money,bag=self.state()
+        self.assertEqual((money,bag[74][0],bag[9][2:]),(100100,16,(1,300)))
+        self.assertNotIn(73,bag)
+        self.assertNotIn(75,bag)
+
+    def test_high_grade(self):
+        """保留真实概率，每次核对强化或粉碎、保护券和跨堆扣料，不依赖指定抽签结果。"""
+        self.high_grade(0,3171,8050,39960*3,24)
+
+    def test_high_amplification(self):
+        """增幅失败时检查红字保留、增幅保护券、额外奖励和独立费用。"""
+        self.high_grade(1,3242,10014791,33300*3,17)
+
+    def high_grade(self,mode,material,ticket,price,count):
+        """两个模式在同一品级上独立验证每次请求的响应与实际入库结果。"""
+        self.db=self.root/'characters.sqlite'
+        p=self.seed([(0,i,27106,123,35,b'',0) for i in range(9,17)]+[
+            (0,73,material,1,0,b'',0),(0,74,material,300,0,b'',0),(0,41,ticket,1,0,b'',0)])
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,2000000 FROM characters')
+            db.execute('UPDATE character_items SET attribute=16,enhance_type=?,enhance_value=? WHERE slot BETWEEN 9 AND 16',(mode,300*mode))
+        test_town_presence.TownPresence.select(self,p,0)
+        protected=True
+        for i in range(9,17):
+            p.send(83,struct.pack('<BHIH',mode,i,27106,73 if i==9 else 74))
+            kind,opcode,row=p.receive()
+            self.assertEqual((kind,opcode,row[0]),(1,83,1),row)
+            self.assertEqual(p.receive()[:2],(0,14))
+            self.assertEqual(p.receive(),(0,86,struct.pack('<BBHIB',1,row[10]==0,p.actor,27106,17 if row[10]==0 else 16)))
+            money,bag=self.state()
+            self.assertEqual(money,2000000-(i-8)*price)
+            self.assertEqual(bag[74][0],301-(i-8)*count)
+            if row[10]==0:
+                self.assertEqual(bag[i],(123,17,mode,300*mode))
+            elif protected:
+                self.assertEqual(row[10],2)
+                self.assertNotIn(41,bag)
+                self.assertEqual(bag[i],(123,0,mode,300*mode))
+                protected=False
+            else:
+                self.assertEqual(row[10],3)
+                self.assertNotIn(i,bag)
+                self.assertGreaterEqual(row[14],3)
+                rewards={key for _,key,_ in struct.iter_unpack('<HII',row[15:])}
+                self.assertIn(3243,rewards)
+                if mode:
+                    self.assertIn(3244,rewards)
+
+    def test_reject(self):
+        """缺钱、伪造编号及无效尾部不能扣料。"""
+        p=self.prepare(1)
+        test_town_presence.TownPresence.select(self,p,0)
+        old=self.state()
+        for body,code in [(struct.pack('<BHIH',0,11,27106,73),10),
+                          (struct.pack('<BHIH',0,11,27107,73),17),(bytes(15)+b'x',17)]:
+            p.send(83,body)
+            self.assertEqual(p.receive(),(1,83,bytes((0,code))))
+            self.assertEqual(self.state(),old)
+
+    def machine(self, town, route, point, command, target):
+        """经街道地图点击店主和装备，再通过原按钮发包，检查扣费与模态。"""
+        from test_npc import ENTER, click
+        from test_town_presence import enter_street
+        self.prepare().close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('INSERT INTO character_area SELECT character_id,?,0,474,234,5 FROM characters',(town,))
+            db.executemany("INSERT INTO dungeon_permissions SELECT character_id,?,1 FROM characters",[(2,),(26,)])
+            db.execute("UPDATE character_items SET enhance_type=1,enhance_value=300 WHERE slot=10")
+            if command=='npc:amplify':
+                # 材料栏首堆在登录前锁定，客户端应从后续可用堆发起请求。
+                db.execute('UPDATE character_items SET item_id=3242 WHERE slot=73')
+                db.execute('INSERT INTO character_item_locks VALUES(1,0,73,0)')
+        events = ENTER + enter_street() + route + click(*point)
+        events += [dict(type='click',control=command)] + click(target,220)
+        events += [dict(type='click',control='upgrade:start'),dict(type='checkpoint',name='modal'),
+                   dict(type='click',control='upgrade:accept'),dict(type='tick',milliseconds=1500),
+                   dict(type='checkpoint',name='rising'),dict(type='tick',milliseconds=4400),
+                   dict(type='checkpoint',name='running'),dict(type='tick',milliseconds=1),dict(type='wait_server'),
+                   dict(type='checkpoint',name='done'),dict(type='click',control='upgrade-result:confirm'),
+                   dict(type='checkpoint',name='closed')]
+        pts = self.ui(events,command.split(':')[1])[0]['checkpoints']
+        self.assertNotIn('upgrade-result:confirm',pts['closed']['control_names'])
+        self.assertIn('upgrade:accept',pts['modal']['control_names'])
+        self.assertIn('upgrade:target',pts['running']['control_names'])
+        self.assertNotIn('upgrade:accept',pts['done']['control_names'])
+        if command=='npc:amplify':
+            for point in ['rising','running']:
+                self.assertIn('upgrade:energy',pts[point]['control_names'])
+            self.assertNotIn('upgrade:flash',pts['running']['control_names'])
+            self.assertNotIn('upgrade:energy',pts['done']['control_names'])
+        self.assertIn('upgrade-result:confirm',pts['done']['control_names'])
+        self.assertIn('upgrade-result:item:0',pts['done']['control_names'])
+        return self.state()
+
+    def test_kiri(self):
+        """赫顿玛尔凯丽的普通强化。"""
+        from test_town_presence import walk
+        route = walk('Down',550)+walk('Left',1300)+walk('Down',640)+[dict(type='tick',milliseconds=6000)]
+        route += walk('Down',650)+walk('Right',9220)
+        money,bag = self.machine(2,route,(475,260),'npc:upgrade',408)
+        self.assertEqual((money,bag[11],bag[73][0]),(780120,(728,1,0,0),2))
+
+    def test_klonter(self):
+        """阿法利亚克伦特的装备增幅。"""
+        from test_town_presence import walk
+        money,bag = self.machine(4,walk('Down',550)+walk('Right',6070),(448,218),'npc:amplify',378)
+        self.assertEqual((money,bag[10],bag[73][0],bag[74][0]),(800100,(727,1,1,300),3,2))
+
+    def recipe_fixture(self, full=False):
+        """按 5092 七项材料建临时角色，额外准备罗杰第一张配方所需的材料。"""
+        self.db=self.root/'characters.sqlite'
+        materials=[(3245,10),(3042,3),(3166,140),(3040,3),(3041,3),(3038,3),(3039,3),(3030,1)]
+        rows=[(0,9,27106,720,35,b'',0),(0,10,27001,221,35,b'',0)]
+        rows.extend((0,73+n,k,v,0,b'',0) for n,(k,v) in enumerate(materials))
+        if full:
+            rows.extend((0,n,3175,1,0,b'',0) for n in range(81,105))
+            rows.extend((0,n,1183,1,0,b'',0) for n in range(41,73))
+        peer=self.seed(rows)
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,200000 FROM characters')
+            db.execute('UPDATE character_items SET enhance_type=128 WHERE slot=9')
+        return peer
+
+    def test_production(self):
+        """消耗设计图与七项材料，检查不能越过图纸、重复制作或消耗错误的材料。"""
+        p=self.recipe_fixture()
+        test_town_presence.TownPresence.select(self,p,0)
+
+        def run(cmd,body,ok=True):
+            """逐笔验证响应和最终通知。"""
+            before=self.state()
+            p.send(cmd,body)
+            k,op,row=p.receive()
+            self.assertEqual((k,op,row[0]),(1,cmd,int(ok)),row)
+            if ok:
+                self.assertEqual(p.receive()[:2],(0,14))
+            else:
+                self.assertEqual(before,self.state())
+            return row
+
+        run(27,struct.pack('<IBH',5092,1,1),False)
+        run(21,struct.pack('<III',5092,1,35))
+        run(27,struct.pack('<IBH',41,0,2),False)
+        result=run(27,struct.pack('<IBHB',41,0,1,1))
+        self.assertEqual(result[1],8)
+        self.assertEqual(struct.unpack_from('<BHI',result,2+8*7),(1,41,1183))
+        run(27,struct.pack('<IBH',41,0,1),False)
+        run(217,struct.pack('<HIHI',9,27106,41,1183))
+        self.assertIn(self.state()[1][9][2],range(1,5))
+        run(27,struct.pack('<IBH',5057,1,1))
+        self.assertEqual(self.state()[0],49950)
+        run(27,struct.pack('<IBH',5057,1,1),False)
+        result=run(28,struct.pack('<HB',10,0))
+        self.assertGreater(result[4],0)
+        self.assertNotIn(10,self.state()[1])
+        run(28,struct.pack('<HB',10,0),False)
+
+    def test_all_recipes(self):
+        """从原 PVF 独立读取九份图纸，逐个制作并检查消耗及产物。"""
+        import re
+        from collections import Counter
+        from pathlib import Path
+        from reference_pvf import Archive
+        archive=Archive.open(Path('dnf-client/Script.pvf'))
+        index={int(k):v.decode('ascii') for k,v in re.findall(rb'(\d+)\s+`([^`]+)`',archive.read('stackable/stackable.lst')) if 5092<=int(k)<=5100}
+        rows=[]
+        costs=Counter()
+        for slot,key in enumerate(range(5092,5101),41):
+            script=archive.read('stackable/'+index[key].lower())
+            data=list(map(int,script.split(b'[int data]')[1].split(b'[/int data]')[0].split()))
+            self.assertEqual((data[0],data[15:]),(7,[1,1183+key-5092,1,0]))
+            rows.append((0,slot,key,1,0,b'',0))
+            costs.update(dict(zip(data[1:15:2],data[2:15:2])))
+        rows.extend((0,n,k,v,0,b'',0) for n,(k,v) in enumerate(costs.items(),73))
+        self.db=self.root/'characters.sqlite'
+        rows.extend((0,slot,27106,700+slot,35,b'',0) for slot in range(9,14))
+        peer=self.seed(rows)
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('UPDATE character_items SET enhance_type=128 WHERE space=0 AND slot=9')
+        test_town_presence.TownPresence.select(self,peer,0)
+        for slot in range(41,50):
+            peer.send(27,struct.pack('<IBHB',slot,0,1,1))
+            k,op,row=peer.receive()
+            self.assertEqual((k,op,row[:2]),(1,27,b'\x01\x08'),row)
+            self.assertEqual(struct.unpack_from('<BHI',row,2+8*7),(1,slot,1183+slot-41))
+            self.assertEqual(peer.receive()[:2],(0,14))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot>=41 ORDER BY slot').fetchall(),
+                             [(slot,1183+slot-41,1) for slot in range(41,50)])
+        # 沿用本次制作的全部九件道具。四个目标轮转一位，确保没有同属性扭转。
+        peer.send(217,struct.pack('<HIHI',9,27106,41,1183))
+        kind,cmd,b=peer.receive()
+        self.assertEqual((kind,cmd,b[0]),(1,217,1))
+        self.assertIn(b[9],range(1,5))
+        self.assertEqual(peer.receive()[:2],(0,14))
+        for mode in [0,1]:
+            for i,option in enumerate([3,4,1,2]):
+                slot=10+(i+mode)%4
+                material=42+i+4*mode
+                peer.send(218,struct.pack('<BHIHI',mode,slot,27106,material,1184+i+4*mode))
+                value=300 if option<=2 else 5
+                self.assertEqual(peer.receive(),(1,218,struct.pack('<BBHIHBH',1,mode,material,0,slot,option,value)))
+                self.assertEqual(peer.receive()[:2],(0,14))
+                self.assertEqual(self.state()[1][slot],(700+slot,0,option,value))
+        self.assertEqual(sorted(self.state()[1]),list(range(9,14)))
+
+    def test_full(self):
+        """背包已满时确认购买和分解不会扣钱或销毁原物品。"""
+        p=self.recipe_fixture(True)
+        test_town_presence.TownPresence.select(self,p,0)
+        before=self.state()
+        for cmd,body in [(21,struct.pack('<III',5092,1,35)),(28,struct.pack('<HB',10,0))]:
+            p.send(cmd,body)
+            self.assertEqual(p.receive(),(1,cmd,bytes([0,4])))
+            self.assertEqual(self.state(),before)
+
+    def test_klonter_recipe(self):
+        """从克伦特购买、右键制作、在同一格使用净化书，无需重登。"""
+        from test_npc import ENTER,click
+        from test_town_presence import enter_street,walk
+        self.recipe_fixture().close()
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('INSERT INTO character_area SELECT character_id,4,0,474,234,5 FROM characters')
+            db.executemany('INSERT INTO dungeon_permissions SELECT character_id,?,1 FROM characters',[(2,),(26,)])
+        def button(k):
+            """通过控件命中区域点击。"""
+            return [dict(type='click',control=k)]
+        wait=[dict(type='wait_server')]
+        events=ENTER+enter_street()+walk('Down',550)+walk('Right',6070)+click(448,218)
+        events+=button('npc:shop')+button('shop:buy')+click(93,184)+button('trade:accept')+wait
+        events+=[dict(type='key',key='Escape'),dict(type='key',key='I')]+button('inventory:page:1')
+        events+=test_equipment.right_click(348,220)[:-1]+button('production:accept')+wait
+        events+=test_equipment.right_click(348,220)[:-1]+click(348,220)+button('upgrade:accept')+wait
+        self.ui(events,'recipe')
+        money,bag=self.state()
+        self.assertEqual(money,50000)
+        self.assertIn(bag[9][2],range(1,5))
+        self.assertNotIn(41,bag)
+        self.assertTrue(set(range(73,80)).isdisjoint(bag))

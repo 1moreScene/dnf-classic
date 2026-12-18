@@ -306,6 +306,7 @@ impl ActorView {
                 ActionMotion::Rest => "[rest motion]",
                 ActionMotion::Moving => "[move motion]",
                 ActionMotion::GetItem => "[getitem motion]",
+                ActionMotion::Buff => "[buff motion]",
                 ActionMotion::Sitting => "[sit motion]",
                 ActionMotion::Jump => "[jump motion]",
                 ActionMotion::JumpAttack => "[jumpattack motion]",
@@ -744,6 +745,24 @@ impl ActorView {
                 assets,
             )?;
             scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
+        }
+        // 579249 只替换图标本身，光晕和结束光效保留各自 ANI 的原图。
+        for (index, effect) in actor.runtime.common_skills.visuals().enumerate() {
+            let base = actor.runtime.position();
+            let pos = std::array::from_fn(|i| base[i] + effect.offset[i]);
+            let id = scene.add_control(
+                Control::new(
+                    format!("common-skill-{}-{index}", character.slot),
+                    world.screen_position(pos, Layer::Normal),
+                    Parameters::Animation { path: effect.path.into() },
+                )?,
+                assets,
+            )?;
+            scene.sync_game_animation(id, &effect.animation, false, 1.)?;
+            if let Some(frame) = effect.icon {
+                scene.players[id.0].as_mut().context("missing buff animation")?
+                    .image_override = Some(("Common/CommonEffect/BuffIcon.img".into(), frame));
+            }
         }
         draw_attached(scene, assets, false)?;
         appearance.draw_title(

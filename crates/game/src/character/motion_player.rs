@@ -57,6 +57,7 @@ impl CharacterMotionPlayer {
             (ActionMotion::Rest, "[rest motion]"),
             (ActionMotion::Moving, "[move motion]"),
             (ActionMotion::GetItem, "[getitem motion]"),
+            (ActionMotion::Buff, "[buff motion]"),
             (ActionMotion::Sitting, "[sit motion]"),
             (ActionMotion::Jump, "[jump motion]"),
             (ActionMotion::JumpAttack, "[jumpattack motion]"),
@@ -282,9 +283,11 @@ impl CharacterMotionPlayer {
     }
     /// 4C1B7B、4BE4A3、4FB866 都先检查对象覆盖，再查询当前主体。
     pub fn damage_type(&self) -> i16 {
-        self.damage_type_override
-            .or_else(|| self.equipment_super_armor.map(|_| 1))
-            .unwrap_or_else(|| self.frame_damage_type())
+        self.object_damage_type().unwrap_or_else(|| self.frame_damage_type())
+    }
+    /// 43E4C0、43E4D0 检查当前对象覆盖，不能用主体动画声明代替。
+    pub(crate) fn object_damage_type(&self) -> Option<i16> {
+        self.damage_type_override.or_else(|| self.equipment_super_armor.map(|_| 1))
     }
     /// 5BB7EB 的装备霸体与技能各自持有覆盖，撤销一方不会取消另一方。
     pub fn set_equipment_super_armor(&mut self, enabled: bool, now_ms: i32) -> Result<()> {

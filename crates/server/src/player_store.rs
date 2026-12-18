@@ -31,9 +31,15 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
         item_id INTEGER NOT NULL,kind INTEGER NOT NULL,group_id INTEGER NOT NULL,expires_at INTEGER NOT NULL,
         PRIMARY KEY(character_id,item_id,kind));
+        CREATE TABLE IF NOT EXISTS character_expert_giveups(
+        character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
+        count INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS character_expert_jobs(
         character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
         job INTEGER NOT NULL,experience INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS character_disjoint_machines(
+        character_id INTEGER PRIMARY KEY REFERENCES character_expert_jobs(character_id) ON DELETE CASCADE,
+        level INTEGER NOT NULL, endurance INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS character_expert_recipes(
         character_id INTEGER NOT NULL REFERENCES character_expert_jobs(character_id) ON DELETE CASCADE,
         recipe INTEGER NOT NULL,PRIMARY KEY(character_id,recipe));
@@ -281,8 +287,10 @@ impl Store {
             crate::avatar::now()?,
         )?;
         let mut frames = self.character_frames(&transaction, stored, actor_id, document, true)?;
-        if crate::enchant::expert(&transaction, stored.id)?.0 == 1 {
-            frames.push(crate::enchant::recipes(&transaction, stored.id)?);
+        match crate::enchant::expert(&transaction, stored.id)?.0 {
+            0 => {}
+            3 => frames.push(crate::production::machine_info(&transaction,stored.id)?),
+            _ => frames.push(crate::enchant::recipes(&transaction,stored.id)?),
         }
         let info = self.skill_info(&transaction, stored, document)?;
         frames.push(Frame {
@@ -290,6 +298,13 @@ impl Store {
             opcode: wire::skill::SKILL_INFO,
             body: info.body()?,
         });
+        if let Some(guild)=crate::guild::notice(&transaction,stored.id)? {
+            frames.push(crate::guild::grade_notice(&transaction,stored.id)?);
+            frames.push(guild);
+        }
+        if stored.character.level >= self.favor.settings.begin {
+            frames.extend(crate::npc::initial(&transaction,stored.id,&self.favor)?);
+        }
         transaction.commit()?;
         Ok((frames, cera, next_expiry, status))
     }
@@ -366,16 +381,21 @@ impl Store {
                 info.skills.push([slot, id, level]);
             }
         }
+        for [id,n] in crate::guild::skills(tx,stored.id)? {
+            anyhow::ensure!((200..=211).contains(&id),"invalid guild skill");
+            info.skills.push([204+(id-200),id,n]);
+        }
+        info.validate()?;
         info.skills.sort_by_key(|row| row[0]);
         Ok(info)
     }
 
-    /// 对应 MoveSkillSlot 的事务交换。只接受当前选中角色的两排技能栏，禁止操作面板及公会槽。
+    /// 对应 MoveSkillSlot 的事务交换，面板与快捷栏共用唯一槽号，公会保留区不参与。
     pub fn move_skill_slot(&mut self, id: i64, [from, to]: [u8; 2]) -> Result<bool> {
         if !self.leases.contains(&id)
             || ![from, to]
                 .iter()
-                .all(|v| wire::skill::QUICK_SLOTS.contains(v))
+                .all(|v| wire::skill::movable_slot(*v))
         {
             return Ok(false);
         }
@@ -424,7 +444,8 @@ impl Store {
                 Ok((row.get::<_, u8>(0)?, row.get::<_, u8>(1)?))
             })?;
         ensure!(
-            (1..=127).contains(&level) && growth < 5,
+            (1..=127).contains(&level) && growth & 15 < 5 && growth >> 4 <= 2
+                && (growth >> 4 == 0 || growth & 15 != 0),
             "invalid stored character growth"
         );
         let character = &mut stored.character;
@@ -475,8 +496,9 @@ impl Store {
             "SELECT experience,gold,revival_coins,win_points,skill_points,stamina,cargo_capacity FROM character_progress WHERE character_id=?1",[stored.id],
             |row|Ok((row.get::<_,u32>(0)?,row.get::<_,u32>(1)?,row.get::<_,u32>(2)?,row.get::<_,u32>(3)?,row.get::<_,u16>(4)?,row.get::<_,u8>(5)?,row.get::<_,u16>(6)?)))?;
         let inventory = self.inventory(transaction, stored, entering)?;
-        let skills=transaction.prepare("SELECT skill_id,level FROM character_skills WHERE character_id=?1 ORDER BY skill_id")?
+        let mut skills=transaction.prepare("SELECT skill_id,level FROM character_skills WHERE character_id=?1 ORDER BY skill_id")?
             .query_map([stored.id],|row|Ok([row.get::<_,u8>(0)?,row.get::<_,u8>(1)?]))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        skills.extend(crate::guild::skills(transaction,stored.id)?);
         let mut frames = Vec::new();
         for &space in if entering { &[0, 1, 2, 7][..] } else { &[] } {
             let mut items = Vec::new();

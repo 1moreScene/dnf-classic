@@ -26,7 +26,7 @@
 | [/etc] | 133 | 90 | stackable/event/dnfradio/box_radio2ndaniiversary.stk:42 | 结束 [booster info] 中本次其他物品组。 |
 | [/if] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:42 | 结束附魔条件。 |
 | [/int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:47 | 结束当前物品的整数资料。 |
-| [/package data] | 590 | 590 | stackable/10148001/10148559.stk:22 | 词法识别；语义待验证 |
+| [/package data] | 590 | 590 | stackable/10148001/10148559.stk:22 | 结束 [package data] 的奖励列表。 |
 | [/skill levelup] | 109 | 109 | stackable/emblem/platinum/emblem_platinumftskill1.stk:46 | 结束附魔属性中的技能等级声明。 |
 | [/special avatar] | 64 | 19 | stackable/cash/wildavatar_cat.stk:188 | 结束 [booster info] 中本次特殊装扮组。 |
 | [/stackable] | 84 | 32 | stackable/emblem/booster/emblem_boosteryellow3.stk:67 | 结束 [booster info] 中本次可堆叠物品组。 |
@@ -109,7 +109,7 @@
 | [icon] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:20 | 背包与快捷栏图标的 IMG 路径及帧号。 |
 | [if] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:37 | 附魔段中的条件开始，与随后 [then] 配对。 |
 | [ignore defense] | 1 | 1 | sample/stackablesample-monster_card.stk:116 | 词法识别；语义待验证 |
-| [int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:31 | 附魔配方按顺序读取材料、产物、技能的计数与编号数量对，末尾可带整数标志。本版 97 张怪物卡片各保留两个有序整数。 |
+| [int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:31 | [普通设计图与 NPC 生产](../../npc.md)按材料、产物、技能依次读取数量及编号、用量对。材料零号累计金币，普通格式末尾可有零，副职业和附魔另行解析。附魔配方按顺序读取材料、产物、技能的计数与编号数量对，末尾可带整数标志。本版 97 张怪物卡片各保留两个有序整数。投掷与放置物为 OBJ 编号、等级、准备时长、出手时长、本版零值和速度百分数。副职业制作允许末尾标志 1、2，必须在 EXJ 中登记。 |
 | [inventory limit] | 15 | 15 | stackable/emblem/multi/brightemblem2_multiinventory.stk:37 | 负重上限修正（克）。须经对应属性消费者生效，持有物品本身不增加上限。 |
 | [item group name] | 328 | 328 | stackable/plant_lamihwaleaf.stk:29 | 物品组名字符串，保留脚本原值，不参与分栏。 |
 | [jump power] | 17 | 17 | stackable/emblem/blue/brightemblem2_bluejumppower.stk:34 | 在 [enchant] 段中沿共用属性入口处理跳跃力。 |
@@ -137,7 +137,7 @@
 | [need material] | 48 | 48 | stackable/event/girls/box_heartfulsh.stk:30 | 兑换所需物品编号及数量。保留原值，不能据此追加 [consume item] 的使用扣料。 |
 | [npc gift disallowance] | 683 | 683 | stackable/10148001/10148559.stk:26 | 词法识别；语义待验证 |
 | [packagable] | 1 | 1 | sample/stackablesample.stk:3 | 词法识别；语义待验证 |
-| [package data] | 590 | 590 | stackable/10148001/10148559.stk:12 | 词法识别；语义待验证 |
+| [package data] | 590 | 590 | stackable/10148001/10148559.stk:12 | [cera package] 内按物品编号、数量成对声明奖励，子礼包递归展开。见[商城结算](../../cash-shop.md)。 |
 | [party cooltime] | 1 | 1 | sample/stackablesample.stk:39 | 允许同队其他成员的已成立使用结果启动本机冷却。本版本仅样例声明。 |
 | [physical absolute damage] | 1 | 1 | sample/stackablesample-monster_card.stk:47 | 词法识别；语义待验证 |
 | [physical absolute defense] | 1 | 1 | sample/stackablesample-monster_card.stk:49 | 词法识别；语义待验证 |

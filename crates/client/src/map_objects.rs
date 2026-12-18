@@ -19,6 +19,8 @@ use serde::Serialize;
 #[derive(Clone, Debug, Serialize)]
 pub struct MapObject {
     pub id: u32,
+    #[serde(skip)]
+    pub(crate) agit_open: bool,
     pub path: String,
     pub position: [i32; 3],
     pub declaration: ObjectVisuals,
@@ -50,6 +52,23 @@ pub(crate) struct ObjectVisibility {
     transparency: Transparency,
 }
 impl MapObject {
+    /// 61DC80 只在公会基地状态改变时替换门扇，模式 0 的底图始终保留。
+    pub(crate) fn sync_agit_gate(&mut self, open: bool) -> Result<()> {
+        if self.id != 690 { return Ok(()); }
+        let mode = if open { 2 } else { 1 };
+        let visible = self.declaration.string_data.iter()
+            .zip(self.declaration.int_data.as_chunks::<2>().0)
+            .filter(|(_, row)| row[0] == 0 || row[0] == mode);
+        if self.agit_open == open { return Ok(()); }
+        self.animations = visible.map(|(motion,_)| Ok(MapAnimation {
+            path: resolve(&self.path, motion)?,
+            layer: self.declaration.layer,
+            position: self.position,
+        })).collect::<Result<_>>()?;
+        self.agit_open = open;
+        Ok(())
+    }
+
     /// 按 MAP 登记的可受击对象和机关交给房间时钟，通道等额外附件没有原始行号。
     pub(crate) fn dynamic(&self) -> bool {
         self.map_row.is_some()
@@ -201,6 +220,7 @@ impl MapObject {
             path,
             position,
             declaration,
+            agit_open: false,
             animations,
             particles,
             collision,

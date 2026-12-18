@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::script::{self, Token, TokenKind};
 
 pub mod parameters;
+pub mod changeable;
 pub use parameters::Parameters;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

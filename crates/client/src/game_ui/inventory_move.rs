@@ -400,22 +400,93 @@ impl GameUi {
     ) -> Result<()> {
         use crate::{dialog, layout};
         use anyhow::Context;
-        let (prefix, id, string, amount, offset) = if window.kind == WindowKind::Popup(36) {
-            let row = self.inventory.discard.as_ref().context("missing discard")?;
-            let stack = assets.equipped_catalog()?.1.stackables.contains_key(&row.id);
-            ("discard", row.id, if stack { 0x3bd } else { 0x3bc }, row.amount, 110)
+        if window.kind==WindowKind::Popup(49){
+            if matches!(&self.npc.recipe,Some((dnf_protocol::production::Production::Expert{..}|dnf_protocol::production::Production::Compound{..},_))){
+                self.compound_window(scene,assets,font,window)?;
+                if self.npc.amount.is_none(){return Ok(())}
+            }
+            if let Some(text)=&self.npc.amount{
+                return super::stack_number::CNRDStackNumberSet::amount_dialog(scene,assets,font,window.position,text,window.handle.generation);
+            }
+        }else if window.kind==WindowKind::Popup(188){
+            let (_,ms)=self.npc.making.context("missing production clock")?;
+            return self.expert_progress(scene,assets,font,window,ms);
+        }
+        let (prefix, message, offset) = if window.kind == WindowKind::Popup(32) {
+            ("learn", self.learn_message(assets)?, 55)
+        } else if window.kind == WindowKind::Popup(142) {
+            ("travel", assets.strings.getStr(19054)?.to_owned(), 55)
+        } else if window.kind == WindowKind::Popup(100) {
+            ("vending",self.vending_message(assets)?,55)
+        } else if window.kind == WindowKind::Popup(155) {
+            ("convert", assets.strings.getStr(42051)?.to_owned(), 55)
+        } else if window.kind == WindowKind::Popup(41) {
+            ("gift", self.gift_message(assets)?, 55)
+        } else if window.kind == WindowKind::Popup(84) {
+            ("upgrade", self.upgrade_message(assets)?, 55)
+        } else if window.kind == WindowKind::Popup(49) {
+            ("production", self.production_message(assets)?, 55)
+        } else if window.kind == WindowKind::Popup(37) && self.npc.trade.is_some() {
+            ("trade", self.trade_message(assets)?, 55)
+        } else if window.kind == WindowKind::Popup(37) {
+            // 9A9AF4 / 9A9B19 单件带装备名，全修带实际变化数，9A9B82 横向偏移 55。
+            let quote = self.npc.repair.as_ref().context("missing repair quote")?;
+            let message = if quote.target.slot == u16::MAX {
+                assets
+                    .strings
+                    .getStr(1105)?
+                    .replacen("%d", &quote.changes.len().to_string(), 1)
+            } else {
+                let id = quote.changes.first().context("missing repair item")?.id;
+                let name = assets.script_text(
+                    assets.equipped_catalog()?.0[&id]
+                        .name
+                        .as_ref()
+                        .context("missing equipment name")?,
+                )?;
+                assets.strings.getStr(1104)?.replacen("%s", &name, 1)
+            };
+            (
+                "repair",
+                message.replacen("%d", &quote.cost.to_string(), 1),
+                55,
+            )
         } else {
-            let item = self.inventory.seal_remove.context("missing sealed equipment")?;
-            ("seal", item.id, 0x454, 1, 55)
+            let (prefix, id, string, amount, offset) = if window.kind == WindowKind::Popup(36) {
+                let row = self.inventory.discard.as_ref().context("missing discard")?;
+                let stack = assets
+                    .equipped_catalog()?
+                    .1
+                    .stackables
+                    .contains_key(&row.id);
+                (
+                    "discard",
+                    row.id,
+                    if stack { 0x3bd } else { 0x3bc },
+                    row.amount,
+                    110,
+                )
+            } else {
+                let item = self
+                    .inventory
+                    .seal_remove
+                    .context("missing sealed equipment")?;
+                ("seal", item.id, 0x454, 1, 55)
+            };
+            let fields = assets.equipped_catalog()?.item_info(&assets.pvf, id)?;
+            let name = assets.script_text(
+                fields
+                    .field("[name]")
+                    .and_then(|f| f.text.as_ref())
+                    .context("missing equipment name")?,
+            )?;
+            let message = assets
+                .strings
+                .getStr(string)?
+                .replacen("%s", &name, 1)
+                .replacen("%d", &amount.to_string(), 1);
+            (prefix, message, offset)
         };
-        let fields = assets.equipped_catalog()?.item_info(&assets.pvf, id)?;
-        let name = assets.script_text(
-            fields
-                .field("[name]")
-                .and_then(|f| f.text.as_ref())
-                .context("missing equipment name")?,
-        )?;
-        let message = assets.strings.getStr(string)?.replacen("%s", &name, 1).replacen("%d", &amount.to_string(), 1);
         let lines = layout::lines(font, &message, 144)?;
         let rows = i32::try_from(lines.len())? + 4;
         let height = rows * 13;
@@ -500,7 +571,7 @@ impl GameUi {
                 self.chatting
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
-            } else if (stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
+            } else if (stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
                 || inventory::is_kaleido(assets.equipped_catalog()?, cell.id))
                 && self.data.inventory.item(0, cell.slot).is_some_and(|item| item.additional > 0)
                 && inventory::destination(assets.equipped_catalog()?, &assets.pvf, cell.id)?.accepts(0, cell.slot)

@@ -71,7 +71,7 @@
 | [normal index swordman] | 2 | 2 | etc/materialitemwithnpc.tbl:89 | 词法识别；语义待验证 |
 | [normal] | 1 | 1 | monster/monsterapcdifficultybonus.tbl:105 | 词法识别；语义待验证 |
 | [npc] | 2 | 2 | etc/materialitemwithnpc.tbl:1 | 词法识别；语义待验证 |
-| [quest mapping table] | 1 | 1 | quest/questmappingtable.tbl:1 | 词法识别；语义待验证 |
+| [quest mapping table] | 1 | 1 | quest/questmappingtable.tbl:1 | 每项为任务编号、引号内箭头与完成位索引。按分组起点定位选角完成记录中的位，详见[马琳·基希卡与摩伽陀](../../npc.md)。 |
 | [repeat index] | 2 | 2 | etc/materialitemwithnpc.tbl:3156 | 词法识别；语义待验证 |
 | [slave hp equalization] | 2 | 2 | etc/chaosequalize.tbl:3577 | 词法识别；语义待验证 |
 | [비율] | 1 | 1 | equipment/pricetable.tbl:1 | 词法识别；语义待验证 |

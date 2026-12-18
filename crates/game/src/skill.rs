@@ -4,6 +4,7 @@ mod declarations;
 use declarations::extend_levels;
 pub use declarations::{SkillDescription, SkillLearning};
 pub mod input;
+pub mod learning;
 pub mod slots;
 use crate::{character::character_entry::SkillLevelAdjustment, numeric::truncate_i32};
 use anyhow::{Result, bail, ensure};

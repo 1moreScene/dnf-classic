@@ -19,11 +19,13 @@ pub const GAUGE_HEIGHT_OFFSET: i32 = 10;
 impl CharacterRuntime {
     /// 4BC220、7A6B30、4BAD20。普通施法的进度和准备动作一起开始、一起暂停。
     pub fn casting_gauge_width(&self) -> Option<i32> {
-        let cast = self.casting.as_ref()?;
-        if self.action.state != CharacterState::Casting {
-            return None;
-        }
-        let duration = cast.gauge_ms?;
+        let duration = match self.action.state {
+            CharacterState::Casting => self.casting.as_ref()?.gauge_ms?,
+            // 4BC249 对登记为速率换算的动作每次取当前播放倍率。
+            CharacterState::Buff => self.common_skills.gauge_ms?.wrapping_mul(1000)
+                .checked_div(self.movement.animation_rate)?,
+            _ => return None,
+        };
         let elapsed = self
             .resources
             .now_ms
@@ -49,15 +51,18 @@ pub struct Casting {
     gauge_ms: Option<i32>,
 }
 impl Casting {
+    /// 普通施法和增益共用完成动画，增益不依赖投掷动作。
+    pub(crate) fn load_gauge(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
+        if r.resources.end_of_casting.is_none() {
+            r.resources.end_of_casting = Some(EffectClip::load(
+                archive, "common/etc/animation/endofcasting.ani",
+            )?);
+        }
+        Ok(())
+    }
     /// 根据 CHR 的投掷动作编号装载准备和出手，两个动作各自保留装备图层。
     pub fn load(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
-        if r.resources.end_of_casting.is_some() {
-            return Ok(());
-        }
-        r.resources.end_of_casting = Some(EffectClip::load(
-            archive,
-            "common/etc/animation/endofcasting.ani",
-        )?);
+        Self::load_gauge(archive, r)?;
         for (action, tag) in [
             (ActionMotion::ThrowPrepare, "[throw motion 1-1]"),
             (ActionMotion::ThrowRelease, "[throw motion 1-2]"),
@@ -163,9 +168,7 @@ impl Casting {
         r: &mut CharacterRuntime,
         following: &mut Vec<FollowingEffect>,
     ) -> Result<()> {
-        if r.casting_gauge_width() == Some(GAUGE_WIDTH)
-            && let Some(cast) = &mut r.casting
-        {
+        if r.casting_gauge_width() == Some(GAUGE_WIDTH) {
             let clip = r
                 .resources
                 .end_of_casting
@@ -178,7 +181,11 @@ impl Casting {
                 mirrored: false,
                 offset: [0, 1, r.height + GAUGE_HEIGHT_OFFSET],
             });
-            cast.gauge_ms = None;
+            if r.action.state == CharacterState::Buff {
+                r.common_skills.gauge_ms = None;
+            } else if let Some(cast) = &mut r.casting {
+                cast.gauge_ms = None;
+            }
         }
         Ok(())
     }

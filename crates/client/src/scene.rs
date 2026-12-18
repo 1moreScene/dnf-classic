@@ -108,6 +108,7 @@ pub struct Hit {
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum EventKind {
     ItemRightClicked(crate::game_ui::item_info::ItemAddress),
+    ShopItem(u16, u32),
     ItemPicked(crate::game_ui::item_info::ItemAddress),
     ItemDiscarded(crate::game_ui::item_info::ItemAddress),
     EmblemRemoved(u8),
@@ -178,7 +179,8 @@ pub struct Scene {
     pub pointer: Option<[i32; 2]>,
     pub(crate) town_bodies: Vec<crate::town::TownBody>,
     pub(crate) spectra: std::collections::BTreeMap<usize, crate::actor_view::Spectrum>,
-    pub(crate) town_npc: Option<(ControlId, [i32; 4])>,
+    pub(crate) town_npcs: Vec<crate::town::NpcTarget>,
+    pub(crate) npc_job: u8,
     pub(crate) town_pressed: bool,
     pub(crate) right_pressed: bool,
     pub(crate) town_click: Option<(u16, [i32; 2])>,
@@ -200,6 +202,8 @@ pub struct Scene {
         std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) skill_slots: std::collections::BTreeMap<usize, crate::game_ui::quickslot::SkillSlot>,
+    pub(crate) command_mode: Option<bool>,
+    pub(crate) learning_previews: std::collections::BTreeMap<usize, crate::game_ui::skill_info::Preview>,
     pub(crate) items: crate::game_ui::item_info::ItemLayer,
     pub(crate) skill_info: Option<crate::game_ui::skill_info::SkillInfoWindow>,
     pub(crate) hits: Vec<Hit>,
@@ -230,6 +234,10 @@ pub struct Scene {
     pub(crate) actor_objects:
         std::collections::BTreeMap<(u16, u32), crate::map_objects::ActorObjectView>,
     pub(crate) sprite_outlines: std::collections::BTreeMap<usize, [u8; 3]>,
+    /// BC3060 给正文控件登记按行匹配的文字与颜色。
+    pub(crate) dialog_colors: std::collections::BTreeMap<usize, Vec<(String,[u8;4])>>,
+    /// 9F80A1 的绘制时偏移只作用于图像，不修改布局或命中区。
+    pub(crate) jitter_images: std::collections::BTreeSet<usize>,
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
@@ -237,6 +245,8 @@ pub struct Scene {
     pub(crate) tiled_images: std::collections::BTreeSet<usize>,
     /// 文本行的业务点击区域独立于字形宽度，由窗口在原命中矩形注册。
     pub(crate) activation_rects: std::collections::BTreeMap<usize, [i32; 4]>,
+    /// 可点击行的悬停图像随鼠标逐帧判定，受所在窗口和模态范围限制。
+    pub(crate) activation_hover: std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::Image>,
     pub(crate) visual_clips: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) modal_start: usize,
     pub(crate) control_windows: Vec<crate::control_windows::ControlWindow>,
@@ -416,7 +426,8 @@ impl Scene {
             pointer: None,
             town_bodies: Vec::new(),
             spectra: Default::default(),
-            town_npc: None,
+            town_npcs: Vec::new(),
+            npc_job: u8::MAX,
             town_pressed: false,
             right_pressed: false,
             town_click: None,
@@ -433,6 +444,8 @@ impl Scene {
             scroll_thumb_hover: Default::default(),
             pressed: None,
             skill_slots: Default::default(),
+            command_mode: None,
+            learning_previews: Default::default(),
             items: Default::default(),
             skill_info: None,
             hits: Vec::new(),
@@ -451,6 +464,8 @@ impl Scene {
             blind: None,
             map_animations: vec![],
             actor_objects: Default::default(),
+            dialog_colors: Default::default(),
+            jitter_images: Default::default(),
             sprite_styles: Default::default(),
             sprite_outlines: Default::default(),
             hit_draws: Vec::new(),
@@ -462,6 +477,7 @@ impl Scene {
             tab_groups: Vec::new(),
             tiled_images: Default::default(),
             activation_rects: Default::default(),
+            activation_hover: Default::default(),
             visual_clips: Default::default(),
             modal_start: 0,
             control_windows: Vec::new(),

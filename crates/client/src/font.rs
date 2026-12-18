@@ -798,10 +798,22 @@ impl Font {
         style: TextStyle,
         gap: i32,
     ) -> Result<()> {
+        self.draw_dialog_colors(canvas,text,[x,y],style,gap,&[])
+    }
+
+    /// BC2163..BC221D 对每行逐个查找第一个完整子串，先画底文，再从前缀像素宽度处叠字。
+    pub(crate) fn draw_dialog_colors(&mut self, canvas:&mut Canvas,text:&str,[x,y]:[i32;2],style:TextStyle,gap:i32,colors:&[(String,[u8;4])])->Result<()> {
         let lines = self.dialog_lines(text, i32::from(style.width))?;
         let start = lines.len().saturating_sub(usize::from(style.line_limit));
         for (row, line) in lines[start..].iter().enumerate() {
-            self.line(canvas, line, x, y + row as i32 * (self.height + gap), style)?;
+            let top=y + row as i32 * (self.height + gap);
+            self.line(canvas,line,x,top,style)?;
+            for (word,rgba) in colors {
+                if !word.is_empty() && let Some(start)=line.find(word.as_str()) {
+                    let left=x+self.width(&line[..start])?;
+                    self.line(canvas,word,left,top,TextStyle{rgba:*rgba,..style})?;
+                }
+            }
         }
         Ok(())
     }

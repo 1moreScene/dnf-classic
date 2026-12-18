@@ -19,7 +19,7 @@
 | [LAYER] | 6 | 6 | equipment/character/priest.lay:1 | 词法识别；语义待验证 |
 | [attack motion] | 6 | 6 | equipment/character/priest.lay:49 | 词法识别；语义待验证 |
 | [back motion] | 6 | 6 | equipment/character/priest.lay:47 | 词法识别；语义待验证 |
-| [buff motion] | 6 | 6 | equipment/character/priest.lay:45 | 词法识别；语义待验证 |
+| [buff motion] | 6 | 6 | equipment/character/priest.lay:45 | 角色公共状态 14 使用的增益施放动作。CHR 为角色本体，LAY 为对应的穿戴图层。 |
 | [damage motion 1] | 6 | 6 | equipment/character/priest.lay:9 | 词法识别；语义待验证 |
 | [damage motion 2] | 6 | 6 | equipment/character/priest.lay:11 | 词法识别；语义待验证 |
 | [dash motion] | 6 | 6 | equipment/character/priest.lay:39 | 词法识别；语义待验证 |

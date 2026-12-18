@@ -231,6 +231,27 @@ impl RewardRules {
         self.register_equipment(pvf, id, name.clone())?;
         Ok(true)
     }
+    /// 项目掉落规则。非空选项的合计权重对应未净化，具体属性留到命令 217 才抽。
+    /// 同版参考服务端只写零，原版的初次生成概率尚未证实。
+    pub(super) fn drop_option(&self, index: u32, rng: &mut impl Rng) -> u8 {
+        if !self.buildings.eligible.contains(&index) {
+            return 0;
+        }
+        let total = self.amplify.options.iter().map(|row| row.1).sum::<u32>();
+        let mut draw = rng.random_range(0..total);
+        for &(kind, weight, _) in &self.amplify.options {
+            if draw < weight {
+                return if kind == 0 {
+                    0
+                } else {
+                    dnf_game::inventory::UNPURIFIED
+                };
+            }
+            draw -= weight;
+        }
+        unreachable!("validated amplifyitem.etc weights")
+    }
+
     /// 品级种子、金币袋金额及耐久在通知 38 前确定，拾取不重抽。
     pub(in crate::dungeon) fn instantiate(
         &mut self,
@@ -272,13 +293,49 @@ impl RewardRules {
                 index,
                 additional,
                 durability,
-                enhance: 0,
+                enhance: self.drop_option(index, rng),
                 value: 0,
                 owner: u16::MAX,
             });
         }
         Ok(result)
     }
+}
+
+/// 同一地面装备经入包及库存通知后保留未净化标记或已赋予属性。
+#[test]
+fn ground_amplification() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let mut rules = RewardRules::load(&pvf)?;
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
+    crate::player_store::schema(&db)?;
+    assert!(rules.available(&pvf, 27106)?);
+    use rand::{SeedableRng, rngs::StdRng};
+    let mut rng = StdRng::seed_from_u64(217);
+    let mut next = 0;
+    let batch = rules.instantiate(&pvf, 55, vec![(27106, 1); 128], &mut next, &mut rng)?;
+    assert!(batch.iter().all(|i| i.durability == 35 && i.value == 0 && matches!(i.enhance, 0 | 128)));
+    assert!(batch.iter().any(|i| i.enhance == 128));
+    assert!(batch.iter().any(|i| i.enhance == 0));
+    let low = rules.instantiate(&pvf, 55, vec![(27000, 1); 128], &mut next, &mut rng)?;
+    assert!(low.iter().all(|i| i.enhance == 0));
+    for (kind, value) in [(128u8, 0u16), (1, 300)] {
+        let (slot, frame) =
+            super::grant_instance(&db, 1, &rules, 27106, 721, kind, value)?.unwrap();
+        let saved=db.query_row("SELECT enhance_type,enhance_value FROM character_items WHERE character_id=1 AND space=0 AND slot=?1",[slot],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        assert_eq!(saved, (kind, value));
+        let list = dnf_protocol::inventory::ItemList::parse(&frame.body, false)?;
+        let item = &list.items[0];
+        assert_eq!(
+            (item.slot, item.enhance_type, item.enhance_value),
+            (slot, kind, value)
+        );
+    }
+    Ok(())
 }
 
 /// 同版五列普通表、世界表和指定 EQU 在同一套物品登记与 UID 分配上汇合。

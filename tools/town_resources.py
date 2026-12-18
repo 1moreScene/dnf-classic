@@ -85,6 +85,7 @@ def main():
     report=build(load_sources()['client'],args.output,images,'town-resources.json',scripts,prefix='town')
     object_images,object_scripts=object_dependencies(args.output/'Script.pvf',entry['map_path'])
     objects=build(load_sources()['client'],args.output,object_images,'town-object-resources.json',object_scripts,prefix='town_object')
+    guild_entrance(load_sources()['client'],args.output,entry['map_path'])
     # 440526 预载表的索引 3 是 Base.img；4B298F 取第 101 帧绘制自身脚底光圈。
     player_images={'sprite/interface/base.img'}
     player=build(load_sources()['client'],args.output,player_images,'town-player-resources.json',[],prefix='town_player')
@@ -100,8 +101,15 @@ def main():
     print(json.dumps(dict(images=len(all_images), packages=len(packages), scripts=len(all_scripts), entry=entry)))
 
 
-def object_dependencies(pvf,map_path):
-    """按 610710 的对象类型和 61DCD0 初始附件模式收集场景外观，不打包未启用的开门状态。"""
+def guild_entrance(client,output,map_path):
+    """仅重打包 61DC80 切到模式 2 时追加的 IMG，共用附件仍由原场景包提供。"""
+    closed,_=object_dependencies(output/'Script.pvf',map_path)
+    opened,scripts=object_dependencies(output/'Script.pvf',map_path,mode=2)
+    return build(client,output,opened-closed,'town-agit-resources.json',scripts,prefix='town_agit')
+
+
+def object_dependencies(pvf,map_path,mode=1):
+    """按 610710 的对象类型和 61DCD0 附件模式收集场景外观。"""
     archive=Archive.open(pvf);scripts={};images=set()
     def read(path):
         """核对对象编号清单、OBJ 和 ANI 的实际正文。"""
@@ -118,7 +126,7 @@ def object_dependencies(pvf,map_path):
         integers=list(map(int,re.findall(r'-?\d+',re.search(r'\[int data\](.*?)\[/int data\]',obj,re.S)[1])))
         if len(integers)!=2*len(strings):raise ValueError('incomplete object animation parameters')
         for i,relative in enumerate(strings):
-            if integers[2*i] not in [0,1]:continue
+            if integers[2*i] not in [0,mode]:continue
             clip=parse(read(path.rsplit('/',1)[0]+'/'+relative.lower()))
             for image in clip['image_paths']:
                 name=image['text'].replace('\\','/').lower();images.add(name if name.startswith('sprite/') else 'sprite/'+name)

@@ -54,6 +54,16 @@ impl IconDecoration {
         })
     }
 
+    /// 483600 和 4836C8 共用两套右对齐数字，任务槽未提供堆叠上限时用普通颜色。
+    pub(crate) fn count_spec(count:u32, limit:Option<u32>)->Result<NumberSet> {
+        let (path,first_frame)=if limit.is_some_and(|n|n!=0 && count>=n) {
+            ("interface/mininumberset.img",-1)
+        }else{
+            ("interface/skillbuywindow.img",13)
+        };
+        Ok(NumberSet {path:path.into(),first_frame,digits:7,spacing:0,alignment:2,value:count.try_into()?,zero_pad:false})
+    }
+
     /// 4836C8 按堆栈上限选择数字组，484B97 的位数在 BB6956 限为七位，右对齐。
     fn draw_count(
         &self,
@@ -66,21 +76,8 @@ impl IconDecoration {
             return Ok(());
         }
         let limit = dnf_game::inventory::stack_limit(self.stack_limit)?;
-        let (path, first_frame) = if count >= limit {
-            ("interface/mininumberset.img", -1)
-        } else {
-            ("interface/skillbuywindow.img", 13)
-        };
-        let value = i32::try_from(count)?;
-        let spec = NumberSet {
-            path: path.into(),
-            first_frame,
-            digits: 7,
-            spacing: 0,
-            alignment: 2,
-            value,
-            zero_pad: false,
-        };
+        let spec = Self::count_spec(count, Some(limit))?;
+        let value = spec.value;
         Scene::draw_numbers(assets, canvas, &spec, value, [x + 27, y + 1], 255)?;
         Ok(())
     }

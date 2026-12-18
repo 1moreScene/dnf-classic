@@ -3,6 +3,8 @@ mod upgrade;
 pub use upgrade::{AmplifyItem, Upgrade};
 mod creature;
 mod effects;
+mod expert;
+pub use expert::*;
 mod enchant;
 pub use enchant::*;
 pub use creature::CreatureSkillInfo;

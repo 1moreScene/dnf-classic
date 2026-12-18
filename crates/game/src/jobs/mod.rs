@@ -1,6 +1,7 @@
 //! 职业机制接口；公共角色只消费职业提供的帧与连段，不按职业编号内联分支。
 pub mod at_gunner;
 mod basic;
+pub mod common;
 pub mod fighter;
 pub mod gunner;
 pub mod mage;

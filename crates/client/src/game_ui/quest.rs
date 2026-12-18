@@ -1,0 +1,1719 @@
+//! NPC 的任务菜单、任务文本和提交。内容与服务端共用同一个 QST 索引。
+use super::GameUi;
+use crate::{
+    assets::Assets,
+    font::Font,
+    layout,
+    scene::{EventKind, Scene, UiEvent},
+};
+use anyhow::{Context, Result};
+use dnf_protocol::quest::Request;
+use dnf_pvf::quest::{Grade, Objective, Quest, QuestCharacter, RewardType};
+use std::{collections::BTreeMap, sync::Arc};
+mod repeat;
+mod reward;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct QuestWindow {
+    pub(crate) pvp_grade: u8,
+    table: Arc<BTreeMap<u16, Quest>>,
+    pub(crate) owner: Option<u32>,
+    selected: Option<u16>,
+    choice: Option<u16>,
+    repeat: Option<repeat::Repeat>,
+    reward: Option<(u16, dnf_protocol::quest::Reward)>,
+    hunt_names: BTreeMap<(u8, u32), String>,
+    start: usize,
+    list_start: usize,
+    pub(super) dialog: Option<QuestDialog>,
+    show_all: bool,
+    pub(crate) active: BTreeMap<u16, u32>,
+    pub(crate) visits: Vec<Request>,
+    pending: bool,
+}
+impl QuestWindow {
+    /// 5532F0 按在途目标剩余量匹配销毁的物件，同帧按行去掉超过需求的事件。正式进度等命令 35 结果。
+    pub(crate) fn building_requests(
+        &mut self,
+        assets: &Assets,
+        dungeon: u16,
+        difficulty: u8,
+        objects: &[u32],
+    ) -> Result<Vec<Request>> {
+        let mut requests = Vec::new();
+        if self.active.is_empty() {
+            return Ok(requests);
+        }
+        if self.table.is_empty() {
+            self.table = Arc::new(Quest::catalog(&assets.pvf)?)
+        }
+        for (&id, &progress) in &self.active {
+            let Some(q) = self.table.get(&id) else {
+                continue;
+            };
+            let mut remaining = progress;
+            for &object in objects {
+                for bit in q
+                    .objective
+                    .building_triggers(remaining, dungeon, difficulty, object)
+                {
+                    requests.push(Request::Building(id, bit));
+                    remaining = q
+                        .objective
+                        .building_progress(remaining, dungeon, difficulty, bit);
+                }
+            }
+        }
+        Ok(requests)
+    }
+    /// 554736..554765 普通地图清场发送 35，护送另需 553C10 确认目标存活。
+    pub(crate) fn map_requests(&mut self, assets: &Assets, map: u32) -> Result<Vec<Request>> {
+        if self.active.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.table.is_empty() {
+            self.table = Arc::new(Quest::catalog(&assets.pvf)?);
+        }
+        Ok(self
+            .active
+            .iter()
+            .filter_map(|(&id, &remaining)| {
+                (remaining != 0
+                    && matches!(self.table.get(&id)?.objective,
+              Objective::ClearMap { map: target, escort: None } if target == map))
+                .then_some(Request::Trigger(id, true))
+            })
+            .collect())
+    }
+
+    /// 与频道共用目标计算，只有选角已接和新领取的任务参与死亡与通关更新。
+    pub(crate) fn advance(
+        &mut self,
+        assets: &Assets,
+        event: dnf_pvf::quest::QuestEvent,
+    ) -> Result<Vec<Request>> {
+        let mut requests = Vec::new();
+        if self.active.is_empty() {
+            return Ok(requests);
+        }
+        if self.table.is_empty() {
+            self.table = Arc::new(Quest::catalog(&assets.pvf)?);
+        }
+        for (id, progress) in &mut self.active {
+            if let Some(q) = self.table.get(id) {
+                let next = event.advance(&q.objective, *progress);
+                if next != *progress && q.objective.client_metric() {
+                    requests.push(Request::Trigger(*id, true));
+                } else {
+                    *progress = next;
+                }
+            }
+        }
+        Ok(requests)
+    }
+}
+/// 107 号窗保存进入时的任务、交付方向和奖励页标记，与详情页的滚动位置分离。
+#[derive(Clone, Copy, Debug)]
+pub(super) struct QuestDialog {
+    id: u16,
+    finish: bool,
+    pub(super) reward: bool,
+}
+
+/// 4835E0 在金币图标右上角以普通数字组绘制数量。委托窗和对白的外框位置不同。
+fn gold_reward(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    key: &str,
+    [x, y]: [i32; 2],
+    gold: u32,
+) -> Result<()> {
+    layout::image(
+        scene,
+        assets,
+        &format!("{key}:gold"),
+        "interface/clearreward.img",
+        10,
+        [x, y],
+    )?;
+    reward_count(scene, assets, key, [x, y], gold)
+}
+
+/// 483600..483637 的数量绘制用于金币和固定物品奖励。
+fn reward_count(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    key: &str,
+    [x, y]: [i32; 2],
+    gold: u32,
+) -> Result<()> {
+    if gold > 1 {
+        let spec = super::item_info::IconDecoration::count_spec(gold, None)?;
+        scene.add_control(
+            dnf_pvf::ui::Control::new(
+                format!("{key}:count"),
+                [x + 27, y + 1],
+                dnf_pvf::ui::Parameters::NumberSet(spec),
+            )?,
+            assets,
+        )?;
+    }
+    Ok(())
+}
+
+/// 98680D 的详情栏步长为 35，A0F299 的对白栏步长为 38。两者都使用物品表图标。
+fn draw_rewards(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    prefix: &str,
+    dialog: bool,
+    [x, y]: [i32; 2],
+    items: &[[u32; 2]],
+) -> Result<()> {
+    for (index, &[item, count]) in items.iter().enumerate() {
+        let key = if index == 0 {
+            prefix.to_owned()
+        } else {
+            format!("{prefix}:{index}")
+        };
+        let left = x + i32::try_from(index)? * if dialog { 38 } else { 35 };
+        let (path, frame, d) = if dialog {
+            ("interface/questwindow.img", 26, 3)
+        } else {
+            (layout::COMMON, 57, 1)
+        };
+        layout::image(
+            scene,
+            assets,
+            &format!("{key}:slot"),
+            path,
+            frame,
+            [left - d, y - d],
+        )?;
+        if item == 0 {
+            gold_reward(scene, assets, &key, [left, y], count)?
+        } else {
+            super::item_inventory::item_icon(
+                scene,
+                assets,
+                &format!("{key}:item"),
+                item,
+                [left, y],
+            )?;
+            reward_count(scene, assets, &key, [left, y], count)?;
+        }
+    }
+    Ok(())
+}
+
+impl GameUi {
+    /// 987D77..987FDD、A0F94A..A0FC11。转职使用目标，觉醒使用当前职业和成长。
+    fn career_frame(&self, q: &Quest) -> Result<Option<i32>> {
+        let Some(&target) = q.definition.reward_data.first() else {
+            return Ok(None);
+        };
+        let c = self.data.current.as_ref().context("missing quest actor")?;
+        let job = i32::from(c.job);
+        let grow = i32::from(c.growth & 15);
+        Ok(Some(match q.definition.reward_type {
+            RewardType::GrowType if job == 5 => target + 7,
+            RewardType::GrowType => job * 4 + target - 1,
+            RewardType::AwakeningType => match (job, grow) {
+                (3, 4) => 49,
+                (4, _) => grow + 41,
+                (5, 1) => 48,
+                (5, 2..=4) => grow + 43,
+                // 410917、987EC8 读取 LOGIN_OK 中继端口和后续 DWORD 后的首字节。本频道下发零。
+                _ => match job * 4 + grow + 20 {
+                    27 => 38,
+                    28 => 39,
+                    frame => frame,
+                },
+            },
+            RewardType::ExpertJob => *[41, 50, 51, 52]
+                .get(usize::try_from(target - 1)?)
+                .context("invalid expert reward")?,
+            _ => return Ok(None),
+        }))
+    }
+}
+
+/// 986836..986985 和 A0F424..A0F4D8 的可选物品行。点击只记录下标，确认时频道再校验。
+fn choices(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    dialog: bool,
+    [x, y]: [i32; 2],
+    q: &Quest,
+    selected: Option<u16>,
+) -> Result<()> {
+    let items = &q.definition.choices;
+    if items.is_empty() {
+        return Ok(());
+    }
+    let prefix = if dialog {
+        "npc-dialog:choice"
+    } else {
+        "quest:choice"
+    };
+    let (left, top, step) = if dialog {
+        (x + 216, y + 88, 38)
+    } else {
+        (x + 9, y + 199, 35)
+    };
+    let label = assets
+        .strings
+        .getStr(if dialog { 5401 } else { 3107 })?
+        .to_owned();
+    let rect = if dialog {
+        [left + step * i32::try_from(items.len())?, top + 5, 216, 24]
+    } else {
+        [x + 4, y + 184, 216, 14]
+    };
+    let control = layout::text(
+        scene,
+        assets,
+        font,
+        &format!("{prefix}:label"),
+        &label,
+        rect,
+        if dialog {
+            super::npc_dialog::COLOR
+        } else {
+            0xff8dc5ddu32.to_le_bytes()
+        },
+    )?;
+    if dialog {
+        scene.set_text_layout(control, crate::scene::TextLayout::DialogTitle)?;
+    }
+    draw_rewards(scene, assets, prefix, dialog, [left, top], items)?;
+    for i in 0..items.len() {
+        let at = left + step * i32::try_from(i)?;
+        let rect = [at, top, 34, 34];
+        let key = format!("{prefix}:pick:{i}");
+        if selected == Some(u16::try_from(i)?) {
+            layout::image(
+                scene,
+                assets,
+                &format!("{prefix}:selected"),
+                "interface/itemselect.img",
+                1,
+                [at - 3, top - 3],
+            )?;
+        }
+        super::window::hover_hit(
+            scene,
+            assets,
+            font,
+            &key,
+            rect,
+            "interface/itemselect.img",
+            0,
+        )?;
+    }
+    Ok(())
+}
+
+impl GameUi {
+    /// 失效控件不能替当前任务指定选项，未选择时禁止提交带可选奖励的任务。
+    fn choose_reward(&mut self, id: u16, name: &str, dialog: bool) -> bool {
+        let Some(index) = name
+            .strip_prefix(if dialog {
+                "npc-dialog:choice:pick:"
+            } else {
+                "quest:choice:pick:"
+            })
+            .and_then(|v| v.parse::<u16>().ok())
+        else {
+            return false;
+        };
+        if self
+            .quest
+            .table
+            .get(&id)
+            .is_some_and(|q| usize::from(index) < q.definition.choices.len())
+        {
+            self.quest.choice = Some(index);
+        }
+        true
+    }
+    /// 552A20 的选择编号以零开始，无可选项时发送零。
+    fn finish_order(&self, id: u16) -> Option<Request> {
+        let q = self.quest.table.get(&id)?;
+        let choice = if q.definition.choices.is_empty() {
+            0
+        } else {
+            self.quest.choice?
+        };
+        Some(Request::Finish(id, choice, 1))
+    }
+    /// 频道结算与奖励预览共用角色等级、完成记录和金币取整。
+    fn quest_rewards(&self, q: &Quest) -> Result<Vec<[u32; 2]>> {
+        let mut items = q.items(&self.completed_quests);
+        let level = self
+            .data
+            .current
+            .as_ref()
+            .context("missing quest actor")?
+            .level;
+        let (_, gold) = q.basic_reward(level, &items)?;
+        for row in &mut items {
+            if row[0] == 0 {
+                row[1] = gold;
+            }
+        }
+        items.retain(|r| r[1] != 0);
+        Ok(items)
+    }
+    /// 按选角身份与当前 USERINFO 还原接取条件。
+    fn quest_eligible(&self, q: &Quest) -> bool {
+        let Some(c) = &self.data.current else {
+            return false;
+        };
+        let actor = QuestCharacter {
+            level: c.level,
+            job: c.job,
+            growth: c.growth,
+            expert: c.expert_job,
+            pvp_grade: self.quest.pvp_grade,
+        };
+        q.available(actor, &self.completed_quests, |id| {
+            self.quest.active.contains_key(&id)
+        })
+    }
+    /// 按发放者、交付者以及选角恢复的进度展示，失效任务保留放弃入口。
+    fn quest_rows(&self, npc: u32) -> Vec<&Quest> {
+        let Some(c) = self.data.current.as_ref() else {
+            return Vec::new();
+        };
+        self.quest
+            .table
+            .values()
+            .filter(|q| {
+                if self.quest.active.contains_key(&q.id) {
+                    q.npc == npc || q.complete == npc
+                } else {
+                    // 9815E6..981630 只隐藏超过推荐等级十级的普通任务。
+                    q.npc == npc
+                        && (self.quest.show_all
+                            || q.definition.grade == Some(Grade::Epic)
+                            || q.definition.event == Some(true)
+                            || c.level <= q.levels[0].saturating_add(10))
+                        && self.quest_eligible(q)
+                }
+            })
+            .collect()
+    }
+
+    /// 玩家首次点开 NPC 时解析任务索引，窗口重绘不再读取 PVF。
+    pub(super) fn has_quests(&mut self, assets: &Assets, npc: u32) -> Result<bool> {
+        if self.quest.table.is_empty() {
+            self.quest.table = Arc::new(Quest::catalog(&assets.pvf)?);
+        }
+        Ok(!self.quest_rows(npc).is_empty())
+    }
+    /// A71190 调用 553610 遍历进行中任务。先向频道报告拜访，交付人可以是另一位 NPC。
+    pub(super) fn visit_quest_npc(&mut self, npc: u32) {
+        for (&id, &remaining) in &self.quest.active {
+            if remaining != 0
+                && self
+                    .quest
+                    .table
+                    .get(&id)
+                    .is_some_and(|q| matches!(q.objective,Objective::Meet(target) if target==npc))
+            {
+                self.quest.visits.push(Request::Trigger(id, true));
+            }
+        }
+    }
+
+    /// 只关闭当前详情与目录，不丢失已经领取的任务。
+    pub(super) fn close_quests(&mut self) {
+        self.quest.repeat = None;
+        self.quest.owner = None;
+        self.quest.dialog = None;
+        self.quest.list_start = 0;
+        self.quest.start = 0;
+        self.quest.selected = None;
+    }
+
+    /// 先合上当前委托内容，再退出 NPC 委托列表。
+    pub(super) fn escape_quest(&mut self) {
+        if !self.quest.pending && self.quest.selected.take().is_none() {
+            self.close_quests()
+        }
+    }
+
+    /// 金币与胜点按币种槽读取，普通收集物只统计未锁定的背包堆叠。
+    fn quest_held(&self, id: u32) -> u64 {
+        if matches!(id, 0 | 2) {
+            return self
+                .data
+                .inventory
+                .currency(id as u16)
+                .unwrap_or_default()
+                .into();
+        }
+        self.data
+            .inventory
+            .spaces
+            .get(&0)
+            .into_iter()
+            .flat_map(|bag| bag.values())
+            .filter(|m| {
+                m.id == id
+                    && !self
+                        .data
+                        .item_locks
+                        .iter()
+                        .any(|l| l.space == 0 && l.slot == m.slot && l.state != 0)
+            })
+            .map(|m| u64::from(m.additional))
+            .sum()
+    }
+
+    /// 拜访目标与收集条件在显示和提交时各检查一次，最终扣除由频道执行。
+    fn can_finish(&self, q: &Quest) -> bool {
+        if self.quest.owner != Some(q.complete) {
+            return false;
+        }
+        match &q.objective {
+            Objective::PvpRank(rank) => self.quest.pvp_grade >= *rank,
+            Objective::Hunt(_)
+            | Objective::ClearMap { .. }
+            | Objective::ConditionUnderClear { .. } => self.quest.active.get(&q.id) == Some(&0),
+            Objective::Meet(target) => {
+                *target == q.complete || self.quest.active.get(&q.id) == Some(&0)
+            }
+            Objective::Seeking(rows) => rows
+                .iter()
+                .all(|&(id, count)| self.quest_held(id) >= u64::from(count)),
+        }
+    }
+
+    /// 986E2A..986E90 的关闭、接受、放弃、完成互斥，等待回包期间禁止重复提交。
+    pub(crate) fn quest_events(
+        &mut self,
+        events: &[UiEvent],
+        assets: &Assets,
+        now: u64,
+    ) -> Result<Option<Request>> {
+        let Some(owner) = self.quest.owner else {
+            return Ok(None);
+        };
+        if self.quest.pending || self.npc_dialog.is_some() {
+            return Ok(None);
+        }
+        if self.quest.repeat.is_some() {
+            return self.repeat_events(events);
+        }
+        for e in events {
+            match (&*e.name, &e.kind) {
+                ("quest:list-scroll", EventKind::ValueChanged(n)) => {
+                    self.quest.list_start = *n as usize
+                }
+                ("quest:all", EventKind::Checked(all)) => {
+                    self.quest.show_all = *all;
+                    self.quest.list_start = 0;
+                    self.quest.selected = None;
+                }
+                ("quest:detail:close" | "quest:back", EventKind::Clicked) => {
+                    self.quest.selected = None;
+                    return Ok(None);
+                }
+                _ => {}
+            }
+            if e.name == "quest:scroll"
+                && let EventKind::ValueChanged(row) = e.kind
+            {
+                self.quest.start = row as usize;
+            }
+        }
+        for e in events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Clicked))
+        {
+            if e.name == "quest:close" {
+                self.close_quests();
+                return Ok(None);
+            }
+            if let Some(id) = e
+                .name
+                .strip_prefix("quest:row:")
+                .and_then(|s| s.parse().ok())
+            {
+                if self.quest_rows(owner).iter().any(|q| q.id == id) {
+                    self.quest.start = 0;
+                    self.quest.choice = None;
+                    self.open_quest_dialog(assets, id, now)?;
+                    self.quest.selected = Some(id);
+                }
+                return Ok(None);
+            }
+            let Some(id) = self.quest.selected else {
+                continue;
+            };
+            if self.choose_reward(id, &e.name, false) {
+                return Ok(None);
+            }
+            let Some(q) = self.quest_rows(owner).into_iter().find(|q| q.id == id) else {
+                continue;
+            };
+            let active = self.quest.active.contains_key(&id);
+            let req = match e.name.as_str() {
+                "quest:accept" if !active => Request::Accept(id),
+                "quest:giveup"
+                    if active
+                        && q.definition.cant_giveup != Some(true)
+                        && self.quest.active.get(&id) != Some(&0) =>
+                {
+                    Request::GiveUp(id)
+                }
+                "quest:finish" if active && self.can_finish(q) => match self.finish_order(id) {
+                    Some(req) => req,
+                    None => continue,
+                },
+                _ => continue,
+            };
+            if self.repeat_order(req) {
+                return Ok(None);
+            }
+            self.quest.pending = true;
+            return Ok(Some(req));
+        }
+        Ok(None)
+    }
+
+    /// 981AA8 → A18947 → A173A0。未领取显示委托，满足交付条件读完成文本，进行中只开详情。
+    fn open_quest_dialog(&mut self, assets: &Assets, id: u16, now: u64) -> Result<()> {
+        let q = self.quest.table.get(&id).context("missing quest")?;
+        if let Objective::Hunt(rows) = &q.objective {
+            use dnf_pvf::town::tutorial::DialogSpeaker::{Apc, Monster};
+            for t in rows {
+                let key = (t.enemy_type, t.enemy);
+                if self.quest.hunt_names.contains_key(&key) {
+                    continue;
+                }
+                if t.enemy_type == 3 {
+                    use dnf_pvf::{
+                        appearance::numbered_paths, character::TextValue,
+                        passive_object::PassiveObjectDocument,
+                    };
+                    let paths =
+                        numbered_paths(&assets.pvf.read("passiveobject/passiveobject.lst")?)?;
+                    if let Ok((_, obj)) =
+                        PassiveObjectDocument::load_indexed(&assets.pvf, t.enemy, &paths)
+                        && let Some(name) = obj.name
+                    {
+                        let label = if name.starts_with('<') {
+                            assets.optional_script_text(&TextValue::reference(&name)?)?
+                        } else {
+                            Some(name)
+                        };
+                        if let Some(label) = label {
+                            self.quest.hunt_names.insert(key, label);
+                        }
+                    }
+                    continue;
+                }
+                let enemy = t.enemy.try_into()?;
+                let speaker = if t.enemy_type == 1 {
+                    Monster(enemy)
+                } else {
+                    Apc(enemy)
+                };
+                if let Ok(name) = self.dialog_name(assets, speaker) {
+                    self.quest.hunt_names.insert(key, name);
+                }
+            }
+        }
+        let (npc, message) = if !self.quest.active.contains_key(&id) {
+            (q.npc, &q.depend)
+        } else if self.can_finish(q) {
+            (q.complete, &q.solve)
+        } else {
+            return Ok(());
+        };
+        let text = assets.script_text(message)?;
+        if self.open_dialog_lines(assets, &text, npc, now, None)? {
+            self.quest.dialog = Some(QuestDialog {
+                id,
+                finish: self.quest.active.contains_key(&id),
+                reward: false,
+            });
+        }
+        Ok(())
+    }
+
+    /// A122E0、A124F0、A12647 分派任务按钮。过期的条件不允许转为另一种请求。
+    pub(crate) fn quest_dialog_events(
+        &mut self,
+        events: &[UiEvent],
+    ) -> Result<(bool, Option<Request>)> {
+        if self.quest.repeat.is_some() {
+            return Ok((true, self.repeat_events(events)?));
+        }
+        let Some(talk) = self.quest.dialog.filter(|q| q.reward) else {
+            return Ok((false, None));
+        };
+        for e in events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Clicked))
+        {
+            if self.choose_reward(talk.id, &e.name, true) {
+                return Ok((true, None));
+            }
+            let req = match e.name.as_str() {
+                "npc-dialog:accept" if !talk.finish => Some(Request::Accept(talk.id)),
+                "npc-dialog:finish" if talk.finish => match self.finish_order(talk.id) {
+                    Some(r) => Some(r),
+                    None => continue,
+                },
+                "npc-dialog:decline" if !talk.finish => None,
+                _ => continue,
+            };
+            let valid = self.quest.owner.is_some_and(|npc| {
+                self.quest_rows(npc)
+                    .iter()
+                    .any(|q| q.id == talk.id && (!talk.finish || self.can_finish(q)))
+            }) && self.quest.active.contains_key(&talk.id) == talk.finish
+                && !self.quest.pending;
+            if valid && req.is_some_and(|r| self.repeat_order(r)) {
+                return Ok((true, None));
+            }
+            self.advance_dialog(true)?;
+            if valid && let Some(req) = req {
+                self.quest.pending = true;
+                return Ok((true, Some(req)));
+            }
+            return Ok((true, None));
+        }
+        Ok((false, None))
+    }
+
+    /// A10310、A1054A 在普通对白之上合成任务名和奖励页。A18A2D 将任务正文限制为四行。
+    pub(super) fn quest_dialog_layer(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        [x, y]: [i32; 2],
+    ) -> Result<()> {
+        use crate::scene::TextLayout;
+        let Some(talk) = self.quest.dialog else {
+            return Ok(());
+        };
+        let q = self
+            .quest
+            .table
+            .get(&talk.id)
+            .context("missing displayed quest")?;
+        let dialog = self.npc_dialog.as_ref().context("missing dialog window")?;
+        let right = dialog.right();
+        let offset = assets.dialog_fonts()?.title.width(&dialog.title)?;
+        let title = format!("/ {}", assets.script_text(&q.name)?);
+        let height = assets.dialog_fonts()?.title.height;
+        let subtitle = layout::text(
+            scene,
+            assets,
+            font,
+            "npc-dialog:quest",
+            &title,
+            [
+                x + (if right { 26 } else { 186 }) + offset,
+                y + 16,
+                800,
+                height,
+            ],
+            super::npc_dialog::COLOR,
+        )?;
+        scene.set_text_layout(subtitle, TextLayout::DialogTitle)?;
+        let body = scene.find("npc-dialog:body")?;
+        if let dnf_pvf::ui::Parameters::Text(spec) = &mut scene.specs[body.index()] {
+            spec.line_limit = 4;
+        }
+        if !talk.reward {
+            return Ok(());
+        }
+        scene.set_visible(body, false)?;
+        const UI: &str = "interface/npc_dialog_ui.img";
+        layout::image(
+            scene,
+            assets,
+            "npc-dialog:divider",
+            UI,
+            4,
+            [x + if right { 147 } else { 166 }, y + 124],
+        )?;
+        layout::image(scene, assets, "npc-dialog:reward", UI, 3, [x + 176, y + 46])?;
+        if let Some(frame) = self.career_frame(q)? {
+            layout::image(
+                scene,
+                assets,
+                "npc-dialog:profession",
+                "interface/questreward.img",
+                frame,
+                [x + 230, y + 67],
+            )?;
+        } else if let items = self.quest_rewards(q)?
+            && !items.is_empty()
+        {
+            let top = if q.definition.choices.is_empty() {
+                y + 66
+            } else {
+                y + 49
+            };
+            draw_rewards(scene, assets, "npc-dialog", true, [x + 216, top], &items)?;
+            let label = assets.strings.getStr(5400)?.to_owned();
+            let text = layout::text(
+                scene,
+                assets,
+                font,
+                "npc-dialog:label",
+                &label,
+                [x + 216 + 38 * i32::try_from(items.len())?, top + 5, 320, 24],
+                super::npc_dialog::COLOR,
+            )?;
+            scene.set_text_layout(text, TextLayout::DialogTitle)?;
+        }
+        choices(scene, assets, font, true, [x, y], q, self.quest.choice)?;
+        let accept = if right { 402 } else { 495 };
+        let finish = if right { 456 } else { 549 };
+        let left = if talk.finish { finish } else { accept };
+        let question = assets
+            .strings
+            .getStr(if talk.finish { 5403 } else { 5402 })?
+            .to_owned();
+        let width = assets.dialog_fonts()?.title.width(&question)?;
+        let text = layout::text(
+            scene,
+            assets,
+            font,
+            "npc-dialog:question",
+            &question,
+            [x + left - 10 - width, y + 132, width, 24],
+            super::npc_dialog::COLOR,
+        )?;
+        scene.set_text_layout(text, TextLayout::DialogTitle)?;
+        if talk.finish {
+            layout::numbered_button(
+                scene,
+                assets,
+                font,
+                "npc-dialog:finish",
+                40006,
+                [x + finish, y + 130],
+                12,
+            )?;
+        } else {
+            layout::numbered_button(
+                scene,
+                assets,
+                font,
+                "npc-dialog:accept",
+                40004,
+                [x + accept, y + 130],
+                12,
+            )?;
+            layout::numbered_button(
+                scene,
+                assets,
+                font,
+                "npc-dialog:decline",
+                40005,
+                [x + finish, y + 130],
+                12,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// 只按确认成功的响应改变本地进度及已完成位，不预授予下一阶段。
+    pub(crate) fn quest_result(&mut self, req: Request, ok: bool) {
+        if let Request::Trigger(id, ready) = req {
+            if ok && let Some(p) = self.quest.active.get_mut(&id) {
+                *p = u32::from(!ready);
+            }
+            return;
+        }
+        self.quest.pending = false;
+        if !ok {
+            return;
+        }
+        let id = req.id();
+        match req {
+            Request::Accept(_) => {
+                if let Some(q) = self.quest.table.get(&id) {
+                    self.quest.active.insert(id, q.objective.initial_progress());
+                }
+            }
+            Request::GiveUp(_) => {
+                self.quest.active.remove(&id);
+            }
+            Request::Finish(..) => {
+                self.quest.active.remove(&id);
+                if self
+                    .quest
+                    .table
+                    .get(&id)
+                    .is_some_and(|q| q.definition.grade != Some(Grade::NormalyRepeat))
+                {
+                    self.completed_quests.insert(id);
+                }
+            }
+            Request::Trigger(..) | Request::Building(..) => unreachable!(),
+        }
+        self.quest.selected = None;
+        if self
+            .quest
+            .owner
+            .is_some_and(|k| self.quest_rows(k).is_empty())
+        {
+            self.close_quests()
+        }
+    }
+
+    /// 任务标题、描述、条件和完成对话均由原中文词条表解析。
+    pub(super) fn draw_quests(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+    ) -> Result<()> {
+        let Some(npc) = self.quest.owner else {
+            return Ok(());
+        };
+        let rows = self.quest_rows(npc);
+        scene.begin_modal();
+        use super::window;
+        let source = dnf_pvf::npc::Npc::load(&assets.pvf, npc)?;
+        let name = assets.script_text(source.name.as_ref().context("missing NPC name")?)?;
+        let title = window::title(assets, 461, &name)?;
+        let [x, y] = [78, 153];
+        let selected = rows.iter().find(|q| Some(q.id) == self.quest.selected);
+        window::frame_at(
+            scene,
+            assets,
+            font,
+            [x, y],
+            true,
+            window::FrameStyle {
+                name: "quest",
+                cells: [19, 20],
+                accessory: 0,
+                title: &title,
+            },
+            selected.is_none(),
+            None,
+        )?;
+        let level = self
+            .data
+            .current
+            .as_ref()
+            .context("missing character")?
+            .level;
+        const TAG: &str = "interface/quest/quest_tag.img";
+        let max = rows.len().saturating_sub(9);
+        let start = self.quest.list_start.min(max);
+        for (i, q) in rows.iter().skip(start).take(9).enumerate() {
+            let key = format!("quest:row:{}", q.id);
+            let [left, top] = window::list_row(scene, assets, font, &key, [x, y + 18], i)?;
+            layout::image(
+                scene,
+                assets,
+                &format!("{key}:grade"),
+                TAG,
+                q.tag_frame(),
+                [left + 3, top + 3],
+            )?;
+            let label = assets.script_text(&q.name)?;
+            let color = match level.saturating_sub(q.levels[0]) {
+                0..=2 => 0xff3232ffu32.to_le_bytes(),
+                3..=6 => 0xff03d5ffu32.to_le_bytes(),
+                7..=11 => 0xff02b53eu32.to_le_bytes(),
+                _ => [170, 170, 170, 255],
+            };
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("{key}:name"),
+                &label,
+                [left + 48, top + 6, 168, 14],
+                color,
+            )?;
+        }
+        if max > 0 {
+            layout::vertical_scroll(
+                scene,
+                assets,
+                "quest:list-scroll",
+                [x, y + 18, 228, 213],
+                max.try_into()?,
+                start,
+            )?;
+        }
+        let all = assets.strings.getStr(7634)?.to_owned();
+        layout::text(
+            scene,
+            assets,
+            font,
+            "quest:filter",
+            &all,
+            [x + 126, y + 243, 86, 14],
+            [255; 4],
+        )?;
+        scene.add_control(
+            dnf_pvf::ui::Control::new(
+                "quest:all",
+                [x + 212, y + 242],
+                dnf_pvf::ui::Parameters::BasicCheckBox {
+                    checked: self.quest.show_all,
+                },
+            )?,
+            assets,
+        )?;
+        if let Some(q) = selected {
+            let [x, y] = [334, 153];
+            let active = self.quest.active.contains_key(&q.id);
+            let finish = active && self.can_finish(q);
+            let name = assets.script_text(&q.name)?;
+            window::frame_at(
+                scene,
+                assets,
+                font,
+                [x, y],
+                true,
+                window::FrameStyle {
+                    name: "quest:detail",
+                    cells: [19, 20],
+                    accessory: 0,
+                    title: &name,
+                },
+                true,
+                None,
+            )?;
+            let offset = (60 - (228 - font.width(&name)?) / 2).max(0);
+            scene.set_position(scene.find("quest:detail:title")?, [x + offset, y - 7])?;
+            layout::image(
+                scene,
+                assets,
+                "quest:paper",
+                "interface/quest/reformquestwindow.img",
+                7,
+                [x - 1, y + 17],
+            )?;
+            layout::image(
+                scene,
+                assets,
+                "quest:grade",
+                TAG,
+                q.tag_frame(),
+                [x + 19, y - 9],
+            )?;
+            // 987205、987264：同一正文只读条件，已接取的收集任务再追加物品进度。
+            let mut condition = assets.script_text(&q.condition)?;
+            if active && let Objective::Seeking(materials) = &q.objective {
+                for &(key, count) in materials {
+                    let fields = assets.equipped_catalog()?.item_info(&assets.pvf, key)?;
+                    let item = assets.script_text(
+                        fields
+                            .field("[name]")
+                            .and_then(|v| v.text.as_ref())
+                            .context("quest item name")?,
+                    )?;
+                    let held = self.quest_held(key);
+                    condition.push_str(&format!("\n{item} : {held}/{count}"));
+                }
+            }
+            // 556F93、5570B8 在每个目标上独立换算已达成数量。
+            if let Some(&remaining) = self.quest.active.get(&q.id)
+                && let Objective::Hunt(rows) = &q.objective
+            {
+                for (i, t) in rows.iter().enumerate() {
+                    if let Some(name) = self.quest.hunt_names.get(&(t.enemy_type, t.enemy)) {
+                        let total = u32::from(t.count);
+                        let done = total.saturating_sub((remaining >> (9 * i)) & 0x1ff);
+                        condition.push_str(&format!("\n{name} : {done}/{total}"));
+                    }
+                }
+            }
+            let lines = layout::lines(font, &condition, 198)?;
+            // 987D16..987D43 固定奖励单列使用十行正文，987C20 的滚动条高 144。
+            let items = self.quest_rewards(q)?;
+            let both = !items.is_empty() && !q.definition.choices.is_empty();
+            let visible = if both { 6 } else { 10 };
+            let max = lines.len().saturating_sub(visible);
+            let start = self.quest.start.min(max);
+            if max > 0 {
+                layout::vertical_scroll(
+                    scene,
+                    assets,
+                    "quest:scroll",
+                    [x, y + 19, 227, if both { 89 } else { 144 }],
+                    max.try_into()?,
+                    start,
+                )?;
+            }
+            for (i, line) in lines.iter().skip(start).take(visible).enumerate() {
+                layout::text(
+                    scene,
+                    assets,
+                    font,
+                    &format!("quest:text:{i}"),
+                    line,
+                    [x + 6, y + 24 + i as i32 * 14, 198, 14],
+                    0xff8dc5ddu32.to_le_bytes(),
+                )?;
+            }
+            if let Some(frame) = self.career_frame(q)? {
+                layout::image(
+                    scene,
+                    assets,
+                    "quest:reward:profession",
+                    "interface/questreward.img",
+                    frame,
+                    [x + 8, y + 186],
+                )?;
+            } else if !items.is_empty() {
+                let reward_y = if both { y - 55 } else { y };
+                // 9866CE、9867C1、483D41：普通奖励单行，物品零使用 ClearReward 第十帧。
+                let reward = assets.strings.getStr(40001)?.to_owned();
+                layout::text(
+                    scene,
+                    assets,
+                    font,
+                    "quest:reward",
+                    &reward,
+                    [x + 4, reward_y + 184, 216, 14],
+                    0xff8dc5ddu32.to_le_bytes(),
+                )?;
+                draw_rewards(
+                    scene,
+                    assets,
+                    "quest:reward",
+                    false,
+                    [x + 9, reward_y + 199],
+                    &items,
+                )?;
+            }
+            choices(scene, assets, font, false, [x, y], q, self.quest.choice)?;
+            let (key, id) = if finish {
+                ("quest:finish", 40006)
+            } else if active {
+                ("quest:giveup", 40005)
+            } else {
+                ("quest:accept", 40004)
+            };
+            let action =
+                layout::numbered_button(scene, assets, font, key, id, [x + 57, y + 238], 12)?;
+            scene.set_disabled(
+                action,
+                self.quest.pending
+                    || (active
+                        && !finish
+                        && (q.definition.cant_giveup == Some(true)
+                            || self.quest.active.get(&q.id) == Some(&0))),
+            )?;
+            layout::numbered_button(
+                scene,
+                assets,
+                font,
+                "quest:back",
+                40003,
+                [x + 113, y + 238],
+                12,
+            )?;
+        }
+        scene.register_window(
+            scene.id(scene.modal_start)?,
+            npc.into(),
+            [x, y, if selected.is_some() { 484 } else { 228 }, 260],
+            [0; 4],
+            true,
+        )?;
+        Ok(())
+    }
+}
+
+/// 用真实任务表和中文词条构建全部副职业详情、开店、机器管理和公会窗口。
+#[test]
+fn common_skill_town_panels() -> Result<()> {
+    let mut assets =
+        Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
+    assets.load_chinese_numbered_strings()?;
+    GameUi::mount(&mut assets)?;
+    assets.equipment()?;
+    let mut font = Font::new(assets.font()?)?;
+    let empty = |a: &mut Assets| {
+        Scene::from_document(
+            "town",
+            dnf_pvf::ui::Document {
+                encoding: "utf-8-bom",
+                controls: vec![],
+            },
+            a,
+        )
+    };
+    let mut ui = GameUi::default();
+    ui.data.current = Some(dnf_protocol::player::CurrentCharacterInfo {
+        actor_id: 1,
+        job: 0,
+        growth: 0,
+        level: 60,
+        expert_job: 0,
+        expert_experience: 0,
+    });
+    let event = |name: &str, kind| UiEvent {
+        control: crate::scene::ControlId(0),
+        name: name.into(),
+        kind,
+        window_generation: None,
+    };
+    // 核对原始发言者表、名称来源、六职业头像和 -2 帧替代，不依赖后续任务刚好使用特定前缀。
+    use dnf_pvf::town::tutorial::{DialogSpeaker::*, DialogWindowImageIndex};
+    let faces = DialogWindowImageIndex::parse(&assets.pvf.read("etc/dialogwindowimageindex.etc")?)?;
+    for (line, speaker, frame) in [
+        ("<npc::1>", Npc(1), 0),
+        ("<apc::605>", Apc(605), 0),
+        ("<monster::22>", Monster(22), 0),
+        ("<npc::-1>", Npc(-1), 43),
+        ("<monster::-2>", Monster(-2), 48),
+        ("<apc::411>", Apc(411), 48),
+    ] {
+        assert_eq!(
+            DialogWindowImageIndex::speaker_line(line)?,
+            Some((speaker, ""))
+        );
+        let (path, actual) = faces.face(speaker, None)?;
+        assert_eq!(actual, frame);
+        assets.sprite(path, actual)?;
+        assert!(!ui.dialog_name(&assets, speaker)?.is_empty());
+    }
+    for (job, frame) in [51, 53, 55, 52, 54, 49].into_iter().enumerate() {
+        let (path, actual) = faces.face(Npc(0), Some(job.try_into()?))?;
+        assert_eq!(actual, frame);
+        assets.sprite(path, actual)?;
+    }
+    // 每段对白分别展开和推进，逐项核对本地化文本。最后一段后仅能进入确认页。
+    let replay = |ui: &mut GameUi,
+                  assets: &mut Assets,
+                  font: &mut Font,
+                  id: u16,
+                  text: &str,
+                  finish: bool|
+     -> Result<()> {
+        let handle = ui
+            .manager
+            .find(super::WindowKind::Popup(107))
+            .context("missing quest dialog")?;
+        for (i, line) in text.lines().filter(|line| !line.is_empty()).enumerate() {
+            let state = ui.quest.dialog.context("missing dialog state")?;
+            assert!(!state.reward && state.finish == finish);
+            assert_eq!(ui.npc_dialog.as_ref().unwrap().message, line);
+            ui.key("Enter")?;
+            let mut scene = empty(assets)?;
+            ui.draw_quests(&mut scene, assets, font)?;
+            let window = ui.manager.window(handle)?;
+            ui.npc_dialog
+                .as_ref()
+                .unwrap()
+                .build(&mut scene, assets, font, window)?;
+            ui.quest_dialog_layer(&mut scene, assets, font, window.position)?;
+            ui.update_dialog(&mut scene, font)?;
+            let key = if finish {
+                "quest:finish"
+            } else {
+                "quest:accept"
+            };
+            assert!(scene.find(key)?.index() < scene.modal_start);
+            assert!(scene.states[scene.find("npc-dialog:arrow")?.index()].visible);
+            let name = match (finish, i) {
+                (false, 0) => format!("dialog-{id}"),
+                (false, _) => format!("depend-{id}-{i}"),
+                (true, _) => format!("complete-{id}-{i}"),
+            };
+            super::window::snapshot(&mut scene, assets, font, &name)?;
+            ui.key("Enter")?;
+        }
+        assert!(ui.quest.dialog.unwrap().reward && ui.dialog_queue.is_empty());
+        Ok(())
+    };
+    // 真实命中框应高于推进对白的透明按钮，避免点击接受时只退出不发包。
+    let press = |scene: &mut Scene, font: &mut Font, action: &str| -> Result<Vec<UiEvent>> {
+        let x = if action == "npc-dialog:accept" {
+            495
+        } else {
+            549
+        };
+        scene.pointer_move(Some([13 + x + 20, 297 + 130 + 8]), font)?;
+        assert_eq!(scene.hit(), Some((scene.find(action)?.index(), 0)));
+        scene.mouse(true, font)?;
+        scene.mouse(false, font)?;
+        Ok(scene.drain_events())
+    };
+    let table = Quest::professions(&assets.pvf)?;
+    assert_eq!(table.len(), 8);
+    // 任务 38 同时有两个固定项和五个可选项，角色有前置完成位且已经拜访交付人。
+    ui.quest.table = Arc::new(Quest::catalog(&assets.pvf)?);
+    // 拆毁 818 的任务在 32 号地下城生效，错误物件、错误地下城和超过剩余量的销毁均不得重复扣减。
+    ui.quest.active.insert(4410, 1);
+    assert!(
+        ui.quest
+            .building_requests(&assets, 31, 0, &[818])?
+            .is_empty()
+    );
+    assert!(matches!(
+        ui.quest
+            .building_requests(&assets, 32, 0, &[815, 818, 818])?
+            .as_slice(),
+        [Request::Building(4410, 0x10)]
+    ));
+    assert_eq!(ui.quest.active.remove(&4410), Some(1));
+    // 26 必须先在 34 触发，再回到交付人 19。
+    ui.quest.owner = Some(19);
+    ui.quest.active.insert(26, 1);
+    ui.visit_quest_npc(19);
+    assert!(ui.quest.visits.is_empty() && !ui.can_finish(&ui.quest.table[&26]));
+    ui.visit_quest_npc(34);
+    assert!(matches!(
+        ui.quest.visits.as_slice(),
+        [Request::Trigger(26, true)]
+    ));
+    ui.quest_result(ui.quest.visits[0], true);
+    assert!(ui.can_finish(&ui.quest.table[&26]));
+    ui.quest.visits.clear();
+    ui.quest.active.remove(&26);
+    ui.quest.owner = None;
+    // 416EDA 的普通物品格式与资格横幅共用 55，关闭时必须释放模态。
+    for (id, items, experience) in [
+        (91, vec![[0, 100], [1065, 3], [1001, 3]], 20),
+        (2601, vec![], 0),
+    ] {
+        ui.open_quest_reward(id, dnf_protocol::quest::Reward { experience, items })?;
+        let mut scene = empty(&mut assets)?;
+        let w = ui
+            .manager
+            .visible()
+            .find(|w| w.kind == super::WindowKind::Popup(55))
+            .unwrap();
+        ui.draw_quest_reward(&mut scene, &mut assets, &mut font, w)?;
+        scene.find(if id == 91 {
+            "quest-result:exp"
+        } else {
+            "quest-result:hell"
+        })?;
+        super::window::snapshot(
+            &mut scene,
+            &mut assets,
+            &mut font,
+            &format!("quest-result-{id}"),
+        )?;
+        assert!(ui.reward_events(&[event("quest-result:accept", EventKind::Clicked)])?);
+        assert!(!ui.reward_events(&[])?);
+    }
+    ui.completed_quests.insert(37);
+    ui.quest.active.insert(38, 0);
+    ui.quest.owner = Some(12);
+    ui.quest.selected = Some(38);
+    let mut detail = empty(&mut assets)?;
+    ui.draw_quests(&mut detail, &mut assets, &mut font)?;
+    super::window::snapshot(&mut detail, &mut assets, &mut font, "quest-choice")?;
+    assert!(ui.finish_order(38).is_none());
+    let button = detail.find("quest:choice:pick:1")?;
+    let [x, y, _, _] = detail.activation_rects[&button.index()];
+    detail.pointer_move(Some([x + 5, y + 5]), &mut font)?;
+    assert_eq!(detail.hit(), Some((button.index(), 0)));
+    detail.mouse(true, &mut font)?;
+    detail.mouse(false, &mut font)?;
+    ui.quest_events(&detail.drain_events(), &assets, 0)?;
+    assert!(matches!(
+        ui.finish_order(38),
+        Some(Request::Finish(38, 1, 1))
+    ));
+    let mut chosen = empty(&mut assets)?;
+    ui.draw_quests(&mut chosen, &mut assets, &mut font)?;
+    chosen.find("quest:choice:selected")?;
+    super::window::snapshot(&mut chosen, &mut assets, &mut font, "quest-chosen")?;
+    // 任务 407 每份需要十个 3183。按两份打开 105，越界增加仍为两份，取消不应发命令。
+    ui.quest.owner = Some(18);
+    ui.quest.active.insert(407, 0);
+    ui.quest.selected = Some(407);
+    ui.data.inventory.spaces.entry(0).or_default().insert(
+        73,
+        dnf_protocol::inventory::Item {
+            id: 3183,
+            slot: 73,
+            additional: 20,
+            ..Default::default()
+        },
+    );
+    let finish = event("quest:finish", EventKind::Clicked);
+    assert!(
+        ui.quest_events(std::slice::from_ref(&finish), &assets, 0)?
+            .is_none()
+            && ui.repeating()
+    );
+    let mut repeat = empty(&mut assets)?;
+    ui.draw_quests(&mut repeat, &mut assets, &mut font)?;
+    ui.draw_repeat(&mut repeat, &mut assets, &mut font)?;
+    super::window::snapshot(&mut repeat, &mut assets, &mut font, "quest-repeat")?;
+    ui.key("Escape")?;
+    assert!(!ui.repeating() && ui.quest.selected == Some(407));
+    ui.quest_events(&[finish], &assets, 0)?;
+    ui.quest_events(
+        &[event("quest-repeat:plus-ten", EventKind::Clicked)],
+        &assets,
+        0,
+    )?;
+    assert!(matches!(
+        ui.quest_events(&[event("quest-repeat:ok", EventKind::Clicked)], &assets, 0)?,
+        Some(Request::Finish(407, 0, 2))
+    ));
+    ui.data.inventory.spaces.remove(&0);
+    ui.quest = QuestWindow::default();
+    ui.completed_quests.clear();
+    // 副职业专项快照只加载待测的八条，避免其他可接任务改变行号。
+    ui.quest.table = Arc::new(table);
+    let table = ui.quest.table.clone();
+    for (&id, q) in table.iter() {
+        ui.completed_quests = q
+            .definition
+            .prerequisites
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        assert!(ui.has_quests(&assets, q.npc)?);
+        ui.quest.owner = Some(q.npc);
+        let mut scene = empty(&mut assets)?;
+        ui.draw_quests(&mut scene, &mut assets, &mut font)?;
+        let row = scene.find(&format!("quest:row:{id}"))?;
+        let [x, y, _, _] = scene.activation_rects[&row.index()];
+        // 命中区域在绘制时生成，首帧与实际输入使用同一份场景。
+        super::window::snapshot(&mut scene, &mut assets, &mut font, &format!("list-{id}"))?;
+        scene.pointer_move(Some([x + 1, y + 21]), &mut font)?;
+        assert_ne!(scene.hit(), Some((row.index(), 0)));
+        scene.pointer_move(Some([x + 1, y + 1]), &mut font)?;
+        super::window::snapshot(&mut scene, &mut assets, &mut font, &format!("hover-{id}"))?;
+        assert_eq!(scene.hit(), Some((row.index(), 0)));
+        scene.mouse(true, &mut font)?;
+        scene.mouse(false, &mut font)?;
+        ui.quest_events(&scene.drain_events(), &assets, 0)?;
+        assert!(
+            ui.quest_events(&[event("quest:accept", EventKind::Clicked)], &assets, 1)?
+                .is_none()
+        );
+        let handle = ui.manager.find(super::WindowKind::Popup(107)).unwrap();
+        let depend = assets.script_text(&q.depend)?;
+        replay(&mut ui, &mut assets, &mut font, id, &depend, false)?;
+        let mut reward = empty(&mut assets)?;
+        ui.draw_quests(&mut reward, &mut assets, &mut font)?;
+        let window = ui.manager.window(handle)?;
+        ui.npc_dialog
+            .as_ref()
+            .unwrap()
+            .build(&mut reward, &mut assets, &mut font, window)?;
+        ui.quest_dialog_layer(&mut reward, &mut assets, &mut font, window.position)?;
+        ui.update_dialog(&mut reward, &mut font)?;
+        super::window::snapshot(&mut reward, &mut assets, &mut font, &format!("offer-{id}"))?;
+        reward.find("npc-dialog:accept")?;
+        reward.find("npc-dialog:decline")?;
+        assert!(reward.find("npc-dialog:finish").is_err());
+        assert!(!reward.states[reward.find("npc-dialog:body")?.index()].visible);
+        // 同一任务分别走退出、拒绝和接受，只有接受会进入等待频道回执的状态。
+        for action in ["Escape", "npc-dialog:decline", "npc-dialog:accept"] {
+            if action == "Escape" {
+                ui.key("Escape")?;
+            } else {
+                ui.open_quest_dialog(&assets, id, 0)?;
+                for _ in 0..2 * (ui.dialog_queue.len() + 1) {
+                    ui.key("Enter")?;
+                }
+                let clicks = press(&mut reward, &mut font, action)?;
+                let (consumed, req) = ui.quest_dialog_events(&clicks)?;
+                assert!(consumed);
+                assert!(ui.quest_dialog_events(&clicks)?.1.is_none());
+                if action == "npc-dialog:accept" {
+                    assert!(matches!(req, Some(Request::Accept(qid)) if qid == id));
+                    ui.quest_result(Request::Accept(id), false);
+                } else {
+                    assert!(req.is_none() && !ui.quest.pending);
+                }
+            }
+        }
+        assert!(
+            ui.npc_dialog.is_none() && ui.dialog_queue.is_empty() && ui.quest.selected == Some(id)
+        );
+        let mut scene = empty(&mut assets)?;
+        ui.draw_quests(&mut scene, &mut assets, &mut font)?;
+        scene.find("quest:accept")?;
+        scene.find(if q.profession.is_some() {
+            "quest:reward:profession"
+        } else {
+            "quest:reward:count"
+        })?;
+        scene.find(&format!("quest:row:{id}"))?;
+        super::window::snapshot(&mut scene, &mut assets, &mut font, &format!("quest-{id}"))?;
+        ui.escape_quest();
+        assert!(ui.quest.owner.is_some() && ui.quest.selected.is_none());
+        ui.quest.active.insert(id, 1);
+        ui.open_quest_dialog(&assets, id, 0)?;
+        assert!(ui.npc_dialog.is_none());
+        if let Objective::Seeking(items) = &q.objective {
+            let bag = ui.data.inventory.spaces.entry(0).or_default();
+            for (index, &(id, additional)) in items.iter().enumerate() {
+                let slot = (index + 10).try_into()?;
+                bag.insert(
+                    slot,
+                    dnf_protocol::inventory::Item {
+                        id,
+                        slot,
+                        additional,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        {
+            ui.quest.owner = Some(q.complete);
+            ui.open_quest_dialog(&assets, id, 0)?;
+            ui.quest.selected = Some(id);
+            let solve = assets.script_text(&q.solve)?;
+            replay(&mut ui, &mut assets, &mut font, id, &solve, true)?;
+            let mut reward = empty(&mut assets)?;
+            ui.draw_quests(&mut reward, &mut assets, &mut font)?;
+            let handle = ui.manager.find(super::WindowKind::Popup(107)).unwrap();
+            let window = ui.manager.window(handle)?;
+            ui.npc_dialog
+                .as_ref()
+                .unwrap()
+                .build(&mut reward, &mut assets, &mut font, window)?;
+            ui.quest_dialog_layer(&mut reward, &mut assets, &mut font, window.position)?;
+            ui.update_dialog(&mut reward, &mut font)?;
+            reward.find("npc-dialog:finish")?;
+            super::window::snapshot(&mut reward, &mut assets, &mut font, &format!("solve-{id}"))?;
+            let clicks = press(&mut reward, &mut font, "npc-dialog:finish")?;
+            assert!(
+                matches!(ui.quest_dialog_events(&clicks)?.1, Some(Request::Finish(qid,0,1)) if qid==id)
+            );
+            assert!(ui.quest_dialog_events(&clicks)?.1.is_none());
+            ui.quest_result(Request::Finish(id, 0, 1), false);
+        }
+        ui.data.inventory.spaces.remove(&0);
+        ui.quest.active.remove(&id);
+        ui.close_quests();
+    }
+    ui.open_guild()?;
+    use dnf_protocol::guild::Command;
+    let mut modal = None;
+    let mut scene = empty(&mut assets)?;
+    ui.draw_guild(&mut scene, &mut assets, &mut font)?;
+    super::window::snapshot(&mut scene, &mut assets, &mut font, "guild-intro")?;
+    assert!(matches!(
+        ui.guild_events(
+            &[event("guild:yes", EventKind::Clicked)],
+            0,
+            &mut modal,
+            &assets
+        ),
+        Some(Command::OpenRegistration)
+    ));
+    ui.guild_result(&assets, &Command::OpenRegistration, None, &mut modal)?;
+    let mut scene = empty(&mut assets)?;
+    ui.draw_guild(&mut scene, &mut assets, &mut font)?;
+    super::window::snapshot(&mut scene, &mut assets, &mut font, "guild-create")?;
+    for (i, key, value) in [(0, "name", "公会"), (1, "address", "guild60")] {
+        let cmd = ui
+            .guild_events(
+                &[
+                    event(
+                        &format!("guild:{key}"),
+                        EventKind::TextChanged(value.into()),
+                    ),
+                    event(&format!("guild:check-{key}"), EventKind::Clicked),
+                ],
+                100,
+                &mut modal,
+                &assets,
+            )
+            .context("missing duplicate check")?;
+        assert!(matches!(
+            (i, &cmd),
+            (0, Command::CheckName(_)) | (1, Command::CheckAddress(_))
+        ));
+        ui.guild_result(&assets, &cmd, None, &mut modal)?;
+    }
+    assert!(
+        ui.guild_events(
+            &[
+                event("guild:name", EventKind::TextChanged("公会二".into())),
+                event("guild:create", EventKind::Clicked)
+            ],
+            110,
+            &mut modal,
+            &assets
+        )
+        .is_none()
+    );
+    assert!(
+        ui.guild_events(
+            &[event("guild:check-name", EventKind::Clicked)],
+            3100,
+            &mut modal,
+            &assets
+        )
+        .is_none()
+    );
+    let cmd = ui
+        .guild_events(
+            &[event("guild:check-name", EventKind::Clicked)],
+            3101,
+            &mut modal,
+            &assets,
+        )
+        .context("check timeout")?;
+    ui.guild_result(&assets, &cmd, None, &mut modal)?;
+    assert!(matches!(
+        ui.guild_events(
+            &[event("guild:create", EventKind::Clicked)],
+            3200,
+            &mut modal,
+            &assets
+        ),
+        Some(Command::SubmitRegistration)
+    ));
+    ui.guild_result(&assets, &Command::SubmitRegistration, None, &mut modal)?;
+    ui.data.guild = Some(dnf_protocol::guild::GuildInfo {
+        name: "公会".into(),
+        master: true,
+        members: 10,
+        experience: 675,
+        ..Default::default()
+    });
+    let mut body = vec![1];
+    body.extend(42u32.to_le_bytes());
+    dnf_protocol::put_string(&mut body, b"guild60");
+    body.extend(0u32.to_le_bytes());
+    body.extend(10u16.to_le_bytes());
+    body.push(10);
+    for i in 0..10 {
+        dnf_protocol::put_string(&mut body, format!("Member{i}").as_bytes());
+        dnf_protocol::put_string(&mut body, b"");
+        body.extend(60u16.to_le_bytes());
+        body.extend([
+            0,
+            0,
+            if i == 0 { 255 } else { 1 },
+            0,
+            0,
+            if i == 1 { 2 } else { 3 },
+        ]);
+        body.extend(0u32.to_le_bytes());
+    }
+    ui.guild_page(true, &body)?;
+    let mut scene = empty(&mut assets)?;
+    ui.draw_guild(&mut scene, &mut assets, &mut font)?;
+    assert!(scene.find("guild:select:0").is_err());
+    let member = scene.find("guild:select:1")?;
+    let [x, y, _, _] = scene.activation_rects[&member.index()];
+    let idle = super::window::snapshot(&mut scene, &mut assets, &mut font, "guild-members")?;
+    scene.pointer_move(Some([x + 5, y + 5]), &mut font)?;
+    let hover = super::window::snapshot(&mut scene, &mut assets, &mut font, "guild-hover")?;
+    assert_ne!(idle, hover);
+    assert_eq!(scene.hit(), Some((member.index(), 0)));
+    scene.mouse(true, &mut font)?;
+    scene.mouse(false, &mut font)?;
+    let events = scene.drain_events();
+    ui.guild_input(&mut scene, &events, &mut modal, &assets);
+    let mut menu = empty(&mut assets)?;
+    ui.draw_guild(&mut menu, &mut assets, &mut font)?;
+    super::window::snapshot(&mut menu, &mut assets, &mut font, "guild-menu")?;
+    for (i, name) in [
+        "guild:menu",
+        "guild:kick",
+        "guild:delegate",
+        "guild:grade:0",
+        "guild:grade:4",
+        "guild:grade:3",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let control = menu.find(name)?;
+        assert_eq!(
+            menu.states[control.index()].position,
+            [x + 5, y + 5 + 21 * i as i32]
+        );
+    }
+    assert_eq!(layout::command_rect([638, 478], 5), [548, 354, 100, 126]);
+    assert!(menu.find("guild:select:1")?.index() < menu.modal_start);
+    ui.guild_events(
+        &[event("guild:delegate", EventKind::Clicked)],
+        4001,
+        &mut modal,
+        &assets,
+    );
+    let mut question = empty(&mut assets)?;
+    ui.draw_guild(&mut question, &mut assets, &mut font)?;
+    question.find("guild:yes")?;
+    assert!(question.find("guild:select:1").is_err());
+    ui.escape_guild();
+    assert!(ui.guild_window.open);
+    ui.guild_events(
+        &[event("guild:offline", EventKind::Checked(true))],
+        4002,
+        &mut modal,
+        &assets,
+    );
+    let mut scene = empty(&mut assets)?;
+    ui.draw_guild(&mut scene, &mut assets, &mut font)?;
+    assert!(scene.find("guild:select:0").is_err());
+    ui.guild_events(
+        &[event("guild:scroll", EventKind::ValueChanged(2))],
+        4002,
+        &mut modal,
+        &assets,
+    );
+    for (n, column) in [(2, "job"), (3, "memo")] {
+        ui.guild_events(
+            &[event("guild:next", EventKind::Clicked)],
+            4003,
+            &mut modal,
+            &assets,
+        );
+        let mut scene = empty(&mut assets)?;
+        ui.draw_guild(&mut scene, &mut assets, &mut font)?;
+        scene.find(&format!("guild:select:0:{column}"))?;
+        super::window::snapshot(
+            &mut scene,
+            &mut assets,
+            &mut font,
+            &format!("guild-page-{n}"),
+        )?;
+    }
+    ui.close_npc()?;
+    ui.data.current.as_mut().unwrap().expert_job = 3;
+    ui.data.expert_machine = Some([1, 299]);
+    ui.toggle_store(1)?;
+    let mut scene = empty(&mut assets)?;
+    ui.draw_store(&mut scene, &mut assets, &mut font)?;
+    super::window::snapshot(&mut scene, &mut assets, &mut font, "shop")?;
+    assert_eq!(scene.focus, Some(scene.find("disjoint:title")?));
+    assert!(ui.cycle_store(&mut scene)?);
+    assert_eq!(scene.focus, Some(scene.find("disjoint:fee")?));
+    assert!(ui.cycle_store(&mut scene)?);
+    assert_eq!(scene.focus, Some(scene.find("disjoint:title")?));
+    for op in [
+        dnf_protocol::production::REPAIR_DISJOINT_MACHINE,
+        dnf_protocol::production::UPGRADE_DISJOINT_MACHINE,
+        dnf_protocol::production::GIVEUP_EXPERT_JOB,
+    ] {
+        ui.open_manage(&assets, op)?;
+        let mut scene = empty(&mut assets)?;
+        ui.draw_store(&mut scene, &mut assets, &mut font)?;
+        scene.find("disjoint:ok")?;
+    }
+    Ok(())
+}

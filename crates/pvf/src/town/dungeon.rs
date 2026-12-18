@@ -238,6 +238,8 @@ pub struct DungeonScript {
     pub worldmap_info: Option<([[i32; 2]; 2], String)>,
     pub minimum_required_level: Option<i32>,
     pub basis_level: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub risk_dungeon: Option<i32>,
     pub recommended_level: Option<[i32; 2]>,
     pub required_item: Option<[i32; 3]>,
     pub experience_increasing_point: Option<f32>,
@@ -346,6 +348,7 @@ impl DungeonScript {
                 self.worldmap_info = Some(([r.integers()?, r.integers()?], r.string()?))
             }
             "[minimum required level]" => self.minimum_required_level = Some(r.integer()?),
+            "[risk dungeon]" => self.risk_dungeon = Some(r.integer()?),
             "[basis level]" => self.basis_level = Some(r.integer()?),
             "[recommended level]" => self.recommended_level = Some(r.integers()?),
             "[required item]" => self.required_item = Some(r.integers()?),

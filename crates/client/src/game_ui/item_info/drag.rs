@@ -153,6 +153,11 @@ impl Scene {
         {
             return false;
         }
+        if hit.context == 5 && self.items.trading == Some(4) {
+            let source = hit.address();
+            self.emit(owner, EventKind::ShopItem(source.slot, source.id));
+            return true;
+        }
         // BC9480 → +64 → A2AD50 取左键按下沿。只返还尚在临时容器的物品。
         if let Some(display) = slot.socket {
             if display.pending {
@@ -173,6 +178,10 @@ impl Scene {
                 && route.equipment.is_none_or(|(s, _)| s != source.space))
         {
             return false;
+        }
+        if self.items.repairing || self.items.upgrading || self.items.trading.is_some() {
+            self.emit(owner, EventKind::ItemPicked(source));
+            return true;
         }
         self.items.capture = Some(Capture {
             owner,

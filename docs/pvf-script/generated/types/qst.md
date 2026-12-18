@@ -1,10 +1,64 @@
 # .qst 文件与文本标签
 
+## quest.lst 的任务声明
+
+本地 PVF 50325 的 quest/quest.lst 登记 2016 条，全部由 QuestDefinition::catalog 读取。下方归档词法统计还包含未登记文件和 sample/questsample.qst。任务声明可解析不表示每个目标、奖励及入口已经可用。参见[任务读取与结算证据](../../../resources/quest.md)。
+
+| 声明 | 读取含义 |
+| --- | --- |
+| `[grade]` | normaly repeat、common unique、epic、achievement、daily 对应 0 至 4，保留原拼写 |
+| `[name]`、`[depend message]`、`[condition message]`、`[solve message]` | 任务标题、委托、条件、完成文本，可为字面量或语言表引用 |
+| `[first condition message]`、`[first int data]`、`[first exposed by npc]` | 独立的条件文本、目标整数表与 NPC 显示开关。915266、915BD6..915C25 写入单独的局部变量，未证实由首次交付次数选择。当前通用路径读取普通目标表 |
+| `[substitutive names]`、`[dialog]` | 替换文字列表、可重复的七个整数及一个对话文本。对白七列触发语义未全部验证 |
+| `[npc index]`、`[complete npc index]`、`[delete npc index]` | 发放人、完成时交付人、进行期间应隐藏的 NPC。交付人缺省或 −1 时使用发放人 |
+| `[exposed by npc]`、`[event]`、`[cant giveup]` | NPC 可见、活动任务、禁止放弃 |
+| `[effect after clear quest]`、`[searching information]` | 完成后影响标记与搜索信息标记，后续消费者未核完 |
+| `[job]`、`[grow type]`、`[target character]` | 旧职业、转职限制与可重复的职业、转职、觉醒三元组。−1 表示该项无限制 |
+| `[level]`、`[PVP RANK]`、`[creature kind]`、`[creature level]` | 等级区间、决斗等级下限、宠物种类及等级 |
+| `[job change quest]`、`[grow number]` | 任务分类中的转职、觉醒、宠物进化、副职业标志，以及成长编号 |
+| `[pre required quest]`、`[collision quest]`、`[relation quest]` | 前置组内全满足，组间任选一组。互斥项排除进行中或已完成任务。关联任务号独立保存 |
+| `[type]`、`[sub type]`、`[int data]` | 七类目标见下表。没有子类型时保留缺省状态 |
+| `[appear map]`、`[depend give item]` | 四个地图参数与接取时补足的物品编号、数量对 |
+| `[clear reward item]` | 地下城、难度、物品、试验次数、概率、持有上限 |
+| `[monster reward item]`、`[enemy reward item]` | 在通关奖励六列前增加怪物编号，或增加敌人编号和敌人类型 |
+| `[difficulty]`、`[gold multiple]` | questparameter.etc 中的经验权重名、金币百分比 |
+| `[reward type]`、`[reward int data]` | 物品为编号数量对。转职、觉醒、地狱挑战、宠物进化、副职业各读一个整数。类型分别为 0、1、2、3、10、20 |
+| `[reward selection int data]`、`[collision reward int data]` | 可选物品对。替代奖励先读任务号至 −1，再读 and 或 or 和物品对 |
+| `[mail time]`、`[mail title]`、`[mail contents]`、`[mail enclose]` | 邮件时间、标题、正文、附件物品对。附件在文件末尾可无关闭标签 |
+| `[account quest]`、`[character quest]`、`[only payed account]`、`[required account var]` | Citris 活动文件中的账号、角色、付费标记与账号变量键值。这四项只验证数据形态 |
+
+| 目标 | int data |
+| --- | --- |
+| `[seeking]` | 物品编号、数量对。编号 0 和 2 分别取金币和胜点 |
+| `[condition under clear]` | 地下城、难度，按子类型追加秒数、受击数、技术百分比、操作百分比、队伍人数或评分。子类型 4 和 6 无第三列 |
+| `[hunt monster]`、`[hunt enemy]` | 地下城、难度、敌人编号、可选敌人类型、剩余数量。每组占进度字的九位 |
+| `[clear map]` | 地图编号。子类型 0 另读护送对象编号 |
+| `[meet npc]`、`[pvp rank]` | 拜访对象编号或要求的决斗等级 |
+
+## 副职业任务的已验证字段
+
+四份 EXJ 引用八个任务，专项证据见[六职业通用技能](../../../resources/common-skills.md)。
+
+| 标签 | 读取和使用 |
+| --- | --- |
+| `[grade]`、`[difficulty]` | 这组任务使用 `[common unique]`，难度名从 questparameter.etc 查经验权重 |
+| `[job change quest]` | 20 对应副职业转职 |
+| `[npc index]`、`[complete npc index]` | 发放和交付 NPC 编号，交付为 -1 时沿用发放者 |
+| `[exposed by npc]`、`[first exposed by npc]` | NPC 显示开关及首次显示标志，本组分别为 1 和 0 |
+| `[job]`、`[grow type]`、`[sub type]`、`[level]` | 职业、转职和子类型限制，等级取闭区间两端 |
+| `[pre required quest]`、`[collision quest]`、`[relation quest]` | 前置完成编号表、互斥编号表、相关任务编号 |
+| `[type]`、`[int data]` | `[meet npc]` 后为目标 NPC，`[seeking]` 后为物品编号和数量对 |
+| `[reward type]`、`[reward int data]`、`[reward selection int data]` | `[expert job]` 是副职业号，`[item]` 的零号对应金币，本组无可选分支 |
+| `[gold multiple]` | 以任务最低等级查金币表后按百分比折算 |
+| `[name]`、`[depend message]`、`[condition message]`、`[solve message]` | 任务名、委托、条件、完成文本。保留原字符串引用 |
+
+## 原始标签索引
+
 来源：同目录上级 `inventory.json` 的归档 SHA-256。
 
 文件数：2103；解密后总字节数：1476624；带词法诊断文件：0。
 
-以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+以下是全归档词法扫描的原始结果，表中支持范围仅描述扫描器。索引任务的字段读取情况见上表。
 
 内容分类 `text_lexed`：2103 个文件。示例：
 

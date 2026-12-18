@@ -192,6 +192,8 @@ F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--cons
 
 单人和组队已接入[普通难度的首房加载](docs/resources/dungeon-maps.md)。艾尔文防线可进洛兰，队伍最低等级达到 2 级时可进洛兰深处。其他地区仍受城镇通关条件限制。准备好以上地图与音频资源后，首次执行 `python tools/dungeon_resources.py`，已有旧版洛兰清单时增加 `--refresh-manifests`。已安装普通地图的环境需运行 `python tools/monster_resources.py` 补充地图怪物、召唤物、[怪物血条](docs/resources/monster-health.md)、命中音、死亡效果和结算图集。已有怪物图集时使用 `python tools/monster_resources.py --refresh-manifests` 补齐[受击和起身动作](docs/resources/dungeon-battle.md#怪物受击与动作速度)脚本摘要。通过 VS Code 的“DNF：客户端 + 服务端”启动。在艾尔文防线选中地下城，再次点击已选气泡、点击“前往地下城”或按空格，经过[格兰之森加载画面](docs/resources/dungeon-transition.md)进入首房。方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业的初始指令技能，A、S、D 对应[初始快捷栏](docs/resources/initial-skills.md)的前三个技能槽。清房后站立的角色和队友进入休息动作，按对应方向键过门，靠近地面物品按 X 拾取。击杀最后一名领主后播放慢动作和最后一击，频道确认清场并发放通关经验。看完评分和经验明细后可点击一张免费牌，超时后自动选择空牌。按 Esc 打开系统菜单，再选择角色。单人已验证洛兰、洛兰深处，具体范围和限制见[普通地下城战斗](docs/resources/dungeon-battle.md)。
 
+准备好金库、游戏 UI 和物品召唤清单后，运行 `python tools/npc_resources.py` 重封场地、操作菜单、强化机和声音素材。城镇点击 NPC 打开菜单，结算翻牌淡出时可见修理商德利拉。导师支持普通技能学习。已有任务 4414 完成记录的角色可向马琳·基希卡申请区域移动。物品店支持买卖，武器商店中可修理单件或全部装备。凯丽可强化，克伦特可增幅和出售九张设计图。右键设计图制作后，右键卷轴再选背包装备。资料见[场地 NPC 和修理](docs/pvf-script/npc.md)、[强化、增幅和异界气息](docs/pvf-script/upgrade.md)。
+
 准备好频道、普通地下城地图和怪物资源后，运行 `python tools/emblem_resources.py` 和 `python tools/equipment_effect_resources.py`。镶嵌窗口复用频道按钮音，[装备与被动对象](docs/pvf-script/equipment-effects.md)复用地图和怪物图集。已有旧清单时，分别在这两条命令后加上 `--refresh-manifests`。脚本从本地 Citris-60 生成增量包，旧 NPK 保持不变。
 
 城镇联机时，同一频道、同一城镇区域的角色可以互相看到姓名、等级、外观和移动。赛利亚房间只显示自己。用两个客户端分别选择不同角色，向下出门即可在艾尔文防线相遇。详见[城镇内其他玩家的显示与移动](docs/resources/town-presence.md)。

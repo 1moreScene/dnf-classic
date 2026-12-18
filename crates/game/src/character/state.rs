@@ -37,7 +37,8 @@ pub enum CharacterState {
     Running,
     DashAttack,
     PickUp,
-    Throw,
+    Buff,
+    QuickStanding,
     /// 不属于公共状态的原值仅作为职业转换边界保存，公共业务不得数值匹配此载荷。
     JobSpecific(i32),
 }
@@ -59,7 +60,8 @@ impl CharacterState {
             11 => Self::Running,
             12 => Self::DashAttack,
             13 => Self::PickUp,
-            14 => Self::Throw,
+            14 => Self::Buff,
+            15 => Self::QuickStanding,
             value => Self::JobSpecific(value),
         }
     }
@@ -80,7 +82,8 @@ impl CharacterState {
             Self::Running => 11,
             Self::DashAttack => 12,
             Self::PickUp => 13,
-            Self::Throw => 14,
+            Self::Buff => 14,
+            Self::QuickStanding => 15,
             Self::JobSpecific(value) => value,
         }
     }

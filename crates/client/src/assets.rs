@@ -425,10 +425,13 @@ impl Assets {
     }
     /// 个人信息与组队请求按同一个成长和觉醒索引读取职业名称。
     pub fn job_title(&self, character: &dnf_protocol::Character) -> Result<String> {
-        let (_, declaration) = dnf_pvf::character::Document::for_job(&self.pvf, character.job)?;
-        // 4E4EA0 → 4E4BE0：职业名称分开读取转职和觉醒，数值成长仍只用转职。
-        let growth = character.grow_type();
-        let title = match character.awakening_type() {
+        self.growth_title(character.job, character.grow_type(), character.awakening_type())
+    }
+
+    /// 4E4EA0 → 4E4BE0 组队与公会成员共用转职、觉醒名称。
+    pub(crate) fn growth_title(&self, job: u8, growth: u8, awakening: u8) -> Result<String> {
+        let (_, declaration) = dnf_pvf::character::Document::for_job(&self.pvf, job)?;
+        let title = match awakening {
             0 => declaration.growtype_names.get(usize::from(growth)),
             1 => declaration
                 .growtypes
@@ -474,7 +477,7 @@ impl Assets {
             .next()
             .and_then(|file| file.strip_suffix(".kor.str"))
             .context("unsupported localized string table")?;
-        self.chinese_strings(&format!("Strings/{name}.txt"))
+        self.chinese_strings(&format!("Strings/{}.txt",name.to_ascii_lowercase()))
     }
 
     /// 角色入场和离屏说明共用当前 PVF 的装备规则。解析规则期间并行准备物品词条和回收价。

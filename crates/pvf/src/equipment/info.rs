@@ -28,6 +28,31 @@ pub struct Stackable {
     pub recovery: Option<Box<RecoveryItem>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub consumable: Option<Box<Consumable>>,
+    #[serde(skip)]
+    pub projectile: Option<Box<ThrowItem>>,
+}
+
+/// 58B66A 和 4E231B 使用的投掷与放置参数。
+#[derive(Clone, Debug)]
+pub struct ThrowItem {
+    pub style:i32,
+    pub values:[i32;6],
+    pub particle:String,
+}
+impl ThrowItem{
+    /// 仅接受以 OBJ 为产物的六列声明。编号为零的道具没有可创建对象。
+    fn read(fields:&ItemFields)->Result<Option<Box<Self>>>{
+        let style=match fields.value("[stackable type]"){
+            "[throw]"=>1,
+            "[set]"=>2,
+            _=>return Ok(None),
+        };
+        let values:[i32;6]=fields.args("[int data]").iter().map(|v|v.parse()).collect::<Result<Vec<_>,_>>()?
+            .try_into().map_err(|_|anyhow::anyhow!("invalid throw data"))?;
+        ensure!(values[0]>=0 && values[4]==0,"invalid throw object");
+        let particle=fields.value("[string data]").to_ascii_lowercase().replace('\\',"/");
+        Ok(Some(Box::new(Self{style,values,particle})))
+    }
 }
 
 /// 8D892A..8D89FD 的四个独立声明。条件效果 [cooltime] 不属于物品使用冷却。
@@ -137,6 +162,7 @@ impl Stackable {
             material,
             cool_time,
             consumable: Consumable::read(fields)?,
+            projectile: ThrowItem::read(fields)?,
             recovery: if recovery {
                 RecoveryItem::parse(fields)?.map(Box::new)
             } else {

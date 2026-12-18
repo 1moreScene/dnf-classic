@@ -143,6 +143,8 @@ impl Fatigue {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Selection {
+    pub active_quests: std::collections::BTreeMap<u16,u32>,
+    pub quest_bits: std::collections::BTreeMap<u8, Vec<u8>>,
     pub fatigue: Fatigue,
     pub character_id: u32,
     pub cera: u32,
@@ -150,7 +152,7 @@ pub struct Selection {
     pub town: u8,
 }
 impl Selection {
-    /// 完整越过可变会员、任务位组和教学模块，禁止把固定尾偏移当作城镇编号。
+    /// 完整读取任务位组，越过可变会员和教学模块，禁止把固定尾偏移当作城镇编号。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "selection rejected");
@@ -168,13 +170,24 @@ impl Selection {
             r.take(5)?;
         }
         r.u32()?;
-        r.take(60)?;
+        let mut active_quests=std::collections::BTreeMap::new();
+        for _ in 0..10 {
+            let id=r.u16()?;
+            let progress=r.u32()?;
+            if id != u16::MAX {
+                ensure!(active_quests.insert(id,progress).is_none(),"duplicate active quest");
+            }
+        }
         let groups = r.u8()?;
+        let mut quest_bits = std::collections::BTreeMap::new();
         for _ in 0..groups {
-            r.u8()?;
+            let key = r.u8()?;
             let length = r.u32()? as usize;
             ensure!(length <= 65536, "quest bit block too large");
-            r.take(length)?;
+            ensure!(
+                quest_bits.insert(key, r.take(length)?.to_vec()).is_none(),
+                "duplicate quest bit block"
+            );
         }
         let town = r.u8()?;
         r.u8()?;
@@ -187,6 +200,8 @@ impl Selection {
             "invalid town selection identity"
         );
         Ok(Self {
+            active_quests,
+            quest_bits,
             fatigue,
             character_id,
             cera,

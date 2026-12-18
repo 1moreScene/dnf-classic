@@ -76,6 +76,7 @@ impl ActionTest {
             "job-resources.json",
             "initial-skill-resources.json",
             "throw-resources.json",
+            "common-skill-resources.json",
             "town-resources.json",
             "town-object-resources.json",
             "town-player-resources.json",

@@ -13,6 +13,12 @@ pub mod chat;
 pub mod dungeon;
 pub mod enchant;
 pub mod inventory;
+pub mod commerce;
+pub mod mail;
+pub mod npc;
+pub mod production;
+pub mod upgrade;
+pub mod cash_shop;
 pub mod item_attr;
 pub mod booster;
 pub mod nudp;
@@ -23,6 +29,9 @@ mod peer_mtu;
 pub mod peer_network;
 pub mod player;
 pub mod pvp;
+pub mod guild;
+pub mod disjoint;
+pub mod quest;
 pub mod skill;
 pub mod tls;
 pub mod town;
@@ -600,7 +609,8 @@ impl Client {
             self.player_data.receive(frame.opcode, &frame.body)?;
             self.notifications.push_back(frame.clone());
         } else if frame.kind == 1
-            && (matches!(frame.opcode, dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP)
+            && (matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
+                || matches!(frame.opcode, dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP)
                 || (frame.opcode == town::START_GAME
                     && matches!(frame.body.as_slice(), [0, 0x16, 0..=3])))
         {

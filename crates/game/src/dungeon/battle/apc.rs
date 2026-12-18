@@ -882,9 +882,7 @@ impl Apc {
             .map(|(&i, s)| (i, s.data.cool_time.clone()))
             .collect();
         let items = items::QuickItems::load(pvf, catalog, &profile.quick_items)?;
-        if items.throws() {
-            crate::character::casting::Casting::load(pvf, &mut player.runtime)?;
-        }
+
         let mut actor = Self {
             summoned: None,
             exit_clip: None,

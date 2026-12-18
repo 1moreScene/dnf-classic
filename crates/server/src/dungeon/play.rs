@@ -35,6 +35,8 @@ pub(crate) struct Combat {
     hunts: BTreeMap<[u8; 2], Vec<i32>>,
     pub(crate) started: Option<Instant>,
     clear: Option<(u32, usize)>,
+    /// SettlementHandler 在本次挑战结算成功后保存通知 34 的最后两个分数字节之和。
+    pub(crate) quest_score: Option<u16>,
     elapsed: u32,
     dead: std::collections::BTreeSet<u16>,
     /// 每次挑战按使用者独立保存。换房、换格或其他成员使用同组道具不重置。
@@ -239,7 +241,7 @@ impl Combat {
     }
 
     /// 参考服 conditionalMonsters 不把未触发的隐藏怪计入必杀列表。
-    fn has_required_monsters(&self) -> bool {
+    pub(crate) fn has_required_monsters(&self) -> bool {
         self.alive.values().any(|m| m.is_box_monster == 0)
     }
 
@@ -419,7 +421,15 @@ impl Combat {
                 .context("missing loot rules")?;
             let grant = |db: &rusqlite::Connection, id| match instance {
                 Some(row) => row.grant(db, id),
-                None => grant_item(db, id, rules, item.index, item.additional),
+                None => super::rewards::grant_instance(
+                    db,
+                    id,
+                    rules,
+                    item.index,
+                    item.additional,
+                    item.enhance,
+                    item.value,
+                ),
             };
             let roll = party.is_some() && rule.roll(requested);
             let mut eligible = [false; 4];
@@ -884,6 +894,7 @@ impl Session {
         let mut pickups = vec![];
         let mut pickup_expiry = None;
         let mut grants = Vec::new();
+        let mut quest_score = None;
         let mut death = None;
         let mut cards = BTreeMap::new();
         let mut changed_card = false;
@@ -916,7 +927,7 @@ impl Session {
                 reply = state.travel(entry, pvf, maps, cmd, seats, &mut frames)?;
                 if reply.is_none() {
                     if charge {
-                        crate::stamina::charge(&store.database, &recipients, false)?;
+                        crate::stamina::charge(&store.database, &store.guild_rules, &recipients, false)?;
                     }
                     if let Some(p) = party {
                         store.parties.wait_room(p)?;
@@ -986,8 +997,8 @@ impl Session {
                     members,
                     &mut state.next_drop,
                 )?;
-                for (id, level) in seats.into_iter().zip(levels) {
-                    let (Some(id), Some(level)) = (id, level) else {
+                for (member, level) in recipients.into_iter().zip(levels) {
+                    let (Some((id,character_id)), Some(level)) = (member, level) else {
                         continue;
                     };
                     if state.dead.contains(&id) {
@@ -1001,10 +1012,16 @@ impl Session {
                         Some(monster),
                         1,
                     )?;
-                    if exp > 0 {
+                    if exp > 0 || crate::quest::has_active(&store.database,character_id)? {
                         grants.push(Grant {
                             actor: id,
+                            quest:Some(dnf_pvf::quest::QuestEvent::Killed{
+                                dungeon:entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                                difficulty:entry.difficulty(),enemy:u32::from(monster.monster_index),
+                                enemy_type:if monster.is_apc(){2}else{1},
+                            }),
                             exp,
+                            guild_base: exp,
                             bonus: rules.party_bonus(exp, members)?,
                             ..Default::default()
                         });
@@ -1098,6 +1115,7 @@ impl Session {
                 if !is_host || !state.cards.is_empty() {
                     return Ok(None);
                 }
+                quest_score = Some(u16::from(score));
                 let index = entry
                     .layout()
                     .context("missing clear layout")?
@@ -1121,15 +1139,23 @@ impl Session {
                     let rolled=rules.clear_cards(pvf,entry,&prize,&mut rand::rng())?;
                     free[seat].clone_from(&rolled.rows[0]);
                     cards.insert(id,rolled);
-                    settlements.push((id, prize));
+                    let eligible=entry.script().risk_dungeon.unwrap_or_default()!=0
+                        || super::rewards::penalty(level,entry.script().basis_level.context("missing level")?.try_into()?)>=1.;
+                    settlements.push((id, prize, eligible));
                 }
-                for (id, mut prize) in settlements {
+                for (id, mut prize, eligible) in settlements {
                     prize.reward.free.clone_from(&free);
                     grants.push(Grant {
                         actor: id,
+                        guild_base: prize.reward.base,
                         exp: prize.reward.total()?,
                         bonus: 0,
                         clear: Some(index),
+                        quest:Some(dnf_pvf::quest::QuestEvent::Cleared(dnf_pvf::quest::ClearResult{
+                            dungeon:index,difficulty:entry.difficulty(),members:count.try_into()?,
+                            elapsed_ms:elapsed.into(),revivals:None,hits:None,technique:None,style:None,rank:None,
+                        })),
+                        guild_eligible: eligible,
                         result: Some(prize.result),
                         reward: Some(prize.reward.body()?),
                     });
@@ -1266,6 +1292,9 @@ impl Session {
                 if !monster.is_apc(){*state.hunted.entry(monster.monster_index).or_default() += 1;}
                 state.finish(entry, &mut frames, members);
             }
+            if !cards.is_empty() {
+                state.quest_score = quest_score;
+            }
             state.cards.append(&mut cards);
         }
         if let Some(p) = party {
@@ -1293,7 +1322,14 @@ impl Session {
         } else {
             out.extend(frames);
         }
+        let mut guild_updates = std::collections::BTreeMap::new();
         for (id, stored, data, private) in paid {
+            // 同会席位只广播一次，最后结算的成员已持有最终进度。
+            if private.iter().any(|frame| frame.opcode == dnf_protocol::guild::GUILD_INFO)
+                && let Some((guild, _)) = crate::guild::membership(&store.database, stored.id)?
+            {
+                guild_updates.insert(guild, stored.id);
+            }
             // CharacterHandlers.sendUpdatedStats 只在城镇下发 USERINFO0。保留它更新返回城镇的快照。
             if party.is_some() {
                 store
@@ -1314,6 +1350,10 @@ impl Session {
                 );
             }
         }
+        // 先装入本次各席位快照，再发布事务结束时的公会进度，避免后写者覆盖。
+        for member in guild_updates.into_values() {
+            store.publish_guild(member, Some(member), false)?;
+        }
         self.install_updates(store, &updates)?;
         if party.is_none() || opcode != SELECT_CARD {
             out.extend(updates);
@@ -1325,6 +1365,9 @@ impl Session {
 /// 本轮击杀或通关对应的个人增量，计算期间不能把结果广播给其他席位。
 #[derive(Default)]
 struct Grant {
+    quest:Option<dnf_pvf::quest::QuestEvent>,
+    guild_base: u32,
+    guild_eligible: bool,
     actor: u16,
     exp: u32,
     bonus: u32,
@@ -1347,8 +1390,18 @@ impl Store {
             let id = grant.actor;
             let (row, data) = self.parties.participant(id)?;
             let (mut row, mut data) = (row.clone(), data.clone());
-            let (_, mut packets) =
-                self.stage_experience(&tx, &mut row, id, grant.exp, grant.bonus, grant.clear)?;
+            let bonus = self.guild_rates.bonus(&tx, row.id, row.character.job, grant.guild_base)?;
+            let exp = grant.exp.checked_add(bonus).context("guild skill experience overflow")?;
+            let mut packets=Vec::new();
+            if let Some(event)=grant.quest{
+                self.advance_quests(&tx,&row,event,&mut packets)?;
+            }
+            if exp>0||grant.clear.is_some(){
+                packets.extend(self.stage_experience(&tx, &mut row, id, exp, grant.bonus, grant.clear)?.1);
+            }
+            if grant.clear.is_some() {
+                packets.extend(crate::guild::settle(&tx,&self.guild_rules,row.id,grant.guild_eligible)?);
+            }
             for frame in &packets {
                 data.receive(frame.opcode, &frame.body)?;
             }

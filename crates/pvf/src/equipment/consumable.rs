@@ -155,7 +155,7 @@ impl Stackable {
         if !self.meets_level_and_enabled(level) {
             return false;
         }
-        if self.consumable.is_some() {
+        if self.consumable.is_some() || self.projectile.is_some() {
             return !(6500..7000).contains(&id);
         }
         self.recovery

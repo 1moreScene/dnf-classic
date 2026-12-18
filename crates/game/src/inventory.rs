@@ -62,6 +62,9 @@ pub fn item_box_target(catalog: &Catalog, target: &Item) -> Result<(), i32> {
 }
 
 mod cargo;
+pub mod commerce;
+pub mod cash_shop;
+pub mod convert;
 pub use cargo::*;
 mod booster;
 pub use booster::*;
@@ -146,9 +149,12 @@ pub fn check_worn(equipment: &Equipment, slot: u16, job: u8, level: u8) -> Resul
     Ok(())
 }
 
+/// 45E2B0 中尚未净化的装备实例标记。
+pub const UNPURIFIED: u8 = 0x80;
+
 /// 45E2B0 精确比较实例增幅选项，封装位、增幅基础值与强化等级不参与判断。
 pub fn is_unpurified(enhance_type: u8) -> bool {
-    enhance_type == 0x80
+    enhance_type == UNPURIFIED
 }
 
 /// 4C7530..4C757D 本机角色检查所需技能。缺失对象和零级均不满足条件。
@@ -418,6 +424,12 @@ pub enum DiscardKind {
     Drop,
 }
 
+/// 邮件和副本掉落共用附着类型及封装状态判定。
+pub fn transferable(info:&dnf_pvf::equipment::ItemFields,item:&Item)->bool {
+    matches!(info.value("[attach type]"), "" | "[free]" | "[sealing trade]")
+        || (info.value("[attach type]") == "[sealing]" && item.sealed != 0)
+}
+
 /// 953540 先检查交易与封装状态。参考服拒绝的落地不能转成一次销毁。
 pub fn discard_kind(
     catalog: &Catalog,
@@ -435,8 +447,7 @@ pub fn discard_kind(
         "" => "[free]",
         value => value,
     };
-    let transfer = matches!(attach, "[free]" | "[sealing trade]")
-        || (attach == "[sealing]" && item.sealed != 0);
+    let transfer = transferable(&info,item);
     if dungeon && transfer {
         let allowed = info.number("[rarity]").unwrap_or_default() <= 2
             && info.value("[equipment type]") != "[title name]";

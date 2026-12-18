@@ -719,6 +719,7 @@ impl PlayerCharacter {
             object_flags: 0x111,
         };
         let mut runtime = CharacterRuntime::load(archive, definition, position, now_ms)?;
+        super::common::load(archive, &mut runtime)?;
         // 所属职业构造器安装角色死亡声音，不由公共角色层按职业猜测名称。
         runtime.resources.death_sound = table.death.to_owned();
         runtime.action.attack_sound = table.sounds.attack.into();
@@ -1161,6 +1162,7 @@ impl PlayerCharacter {
         }
         Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
         Casting::update(&mut self.runtime);
+        super::common::advance(self, held)?;
         if let Some(s) = &mut self.smasher {
             s.update(&mut self.runtime)?;
         }
@@ -1186,6 +1188,7 @@ impl PlayerCharacter {
             usage: &mut self.usage,
             environment: &mut self.skill_environment,
         };
+        super::common::process(&control, &mut input, &mut self.runtime.queue, &mut self.runtime.common_skills)?;
         match &mut self.profession {
             Profession::Swordman(s) => {
                 if !s.techniques.process(
@@ -1402,6 +1405,7 @@ impl PlayerCharacter {
             self.runtime.casting = None;
             self.effects.clear_phase();
         }
+        super::common::exit(self, state)?;
         if let Some(s) = &mut self.smasher {
             s.exit(&self.runtime, state, &mut self.effects);
         }
@@ -1423,9 +1427,13 @@ impl PlayerCharacter {
                 effect.attached = false;
             }
         }
+        if matches!(state, CharacterState::Buff | CharacterState::QuickStanding) {
+            super::common::enter(self, request)?;
+            self.profession.refresh(&mut self.runtime)?;
+            return self.finish_state(state);
+        }
         // 4E8AED 在职业动作分派前处理投掷物。第二段只带阶段号，由首段决定施法种类。
         if state == CharacterState::Casting
-            && self.skill_environment.modifier.ai.is_some()
             && (matches!(request.arguments.as_slice(), [0, 1 | 2, ..])
                 || (request.arguments == [1]
                     && self.runtime.casting.is_some_and(|c| c.item_style != 0)))
@@ -1733,7 +1741,7 @@ impl PlayerCharacter {
             .motions
             .advance(self.runtime.resources.now_ms)?;
         // 首段状态可能在本帧更新后才收到。零时长登记在首次绘制前就已读满，动作仍按补时推进。
-        if state == CharacterState::Casting {
+        if matches!(state, CharacterState::Casting | CharacterState::Buff) {
             Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
         }
         Ok(())
@@ -1758,6 +1766,7 @@ fn disable_cancel(
     r: &mut CharacterRuntime,
     modifier: &mut SkillModifierChain,
 ) -> Result<()> {
+    r.common_skills.cancel_requested = false;
     let mut availability = r.availability_state();
     job.set_cancel_availability(
         &mut availability,

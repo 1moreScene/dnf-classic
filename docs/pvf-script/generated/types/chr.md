@@ -41,7 +41,7 @@
 | [bleeding resistance] | 6 | 1 | sample/charactersample.chr:33 | 词法识别；语义待验证 |
 | [blind resistance] | 6 | 1 | sample/charactersample.chr:27 | 词法识别；语义待验证 |
 | [body image path] | 6 | 6 | character/gunner/gunner.chr:718 | 词法识别；语义待验证 |
-| [buff motion] | 7 | 7 | character/gunner/gunner.chr:528 | 词法识别；语义待验证 |
+| [buff motion] | 7 | 7 | character/gunner/gunner.chr:528 | 角色公共状态 14 使用的增益施放动作。CHR 为角色本体，LAY 为对应的穿戴图层。 |
 | [cast speed] | 12 | 7 | character/gunner/gunner.chr:33 | 词法识别；语义待验证 |
 | [category] | 2 | 1 | sample/charactersample.chr:57 | 词法识别；语义待验证 |
 | [confuse resistance] | 1 | 1 | sample/charactersample.chr:36 | 词法识别；语义待验证 |

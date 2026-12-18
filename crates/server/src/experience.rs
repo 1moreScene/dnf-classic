@@ -20,13 +20,17 @@ pub(super) struct Progression {
 
 pub(super) struct Award {
     progress: Progress,
-    gained: u32,
+    pub(super) gained: u32,
     points: u16,
     recovered: bool,
     leveled: bool,
 }
 
 impl Progression {
+    /// 普通经验入账与转职重置必须共用同一条 SP 曲线。
+    pub(super) fn earned_sp(&self, total: u32) -> Result<u16> {
+        self.points.at_experience(&self.levels, total)
+    }
     /// 只把目标等级换算成原表经验，不直接覆盖角色等级或已发 SP 记录。
     #[cfg(feature = "gm-api")]
     pub(super) fn required_for_level(&self, level: u8, total: u32) -> Result<u32> {
@@ -57,10 +61,14 @@ impl Progression {
             r.get::<_, u8>(2)?, r.get::<_, u32>(3)?, r.get::<_, u8>(4)?)))?;
         let old = row.character.level;
         let (level, experience) = self.levels.add_experience(old, total, delta);
-        // 只补发从未结算过的等级。单独恢复等级或花费余额不撤销已发记录。
-        let skill_points = self
-            .points
-            .award(old.max(awarded).min(level), level, balance)?;
+        // CharacterStore.Experience 139 对累计值作差，避免多次小额奖励丢失取整余数。
+        // 旧库选角时只补发记录落后的整级，不能再次发放已领的点数。
+        let previous = self.levels.add_experience(old, total, 0).0;
+        let start = old.max(awarded).min(level);
+        let restored = self.points.award(start, previous.max(start), balance)?;
+        let skill_points = restored
+            .checked_add(self.earned_sp(experience)? - self.earned_sp(total)?)
+            .context("SP overflow")?;
         let recovered = level > old && stamina < 100;
         if experience != total || level > awarded || recovered {
             ensure!(tx.prepare_cached(

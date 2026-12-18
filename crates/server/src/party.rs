@@ -23,6 +23,7 @@ struct Member {
     stamina: u8,
     area: AreaState,
     private: bool,
+    scope: Option<i64>,
     identity: Frame,
     data: wire::player::PlayerData,
     expected: Option<LoadingValues>,
@@ -94,11 +95,12 @@ pub(super) struct PartyRegistry {
 
 impl PartyRegistry {
     /// 登记选角后的会话。换区不更换队伍、邀请或推送队列。
-    pub fn enter(&mut self, session: &Session, area: &AreaState, private: bool) -> Result<()> {
+    pub fn enter(&mut self, session: &Session, area: &AreaState, private: bool, scope: Option<i64>) -> Result<()> {
         let id = session.actor_id;
         if let Some(m) = self.online.get_mut(&id) {
             m.area = area.clone();
             m.private = private;
+            m.scope = scope;
             return Ok(());
         }
         let row = session
@@ -123,6 +125,7 @@ impl PartyRegistry {
                 chat_rate: Default::default(),
                 area: area.clone(),
                 private,
+                scope,
                 stamina,
                 address: session.address.clone(),
                 identity: session.town_identity.clone().context("missing identity")?,
@@ -227,7 +230,7 @@ impl PartyRegistry {
         m.growth_pending = true;
         for frame in frames
             .iter()
-            .filter(|f| !crate::town_presence::is_identity(f))
+            .filter(|f| town.contains(actor) || !crate::town_presence::is_identity(f))
         {
             m.out.queue(frame);
         }
@@ -253,6 +256,18 @@ impl PartyRegistry {
     /// 同一房间的清场期限写入所有仍在线的席位，实际结算只执行一次。
     pub(super) fn schedule_boss_clear(&self, actor: u16, deadline: std::time::Instant) {
         self.online[&actor].out.schedule_boss_clear(deadline);
+    }
+
+    /// 只有同频道同区域的公开角色才能互访分解商店，私人房间仅允许本人。
+    pub(super) fn same_street(&self,a:u16,b:u16)->bool{
+        self.online.get(&a).zip(self.online.get(&b)).is_some_and(|(x,y)|{
+            x.channel==y.channel&&x.scope==y.scope&&x.area.town==y.area.town&&x.area.area==y.area.area
+            &&(a==b||!x.private&&!y.private)&&self.available(a)&&self.available(b)
+        })
+    }
+    /// 公会和玩家商店使用频道在线租约，私人房间不依赖街道可见性。
+    pub(super) fn connected_character(&self,id:i64)->Option<(u16,u8)>{
+        self.online.iter().find(|(_,m)|m.row.id==id).map(|(&actor,m)|(actor,m.channel))
     }
 
     /// 本人的翻牌应答和背包更新与队伍通知使用相同的可靠队列。
@@ -313,6 +328,7 @@ impl PartyRegistry {
                 to.out.queue(&crate::town_presence::user_state(actor));
                 if !from.private
                     && !to.private
+                    && from.scope == to.scope
                     && self.run(id).is_none()
                     && (from.area.town, from.area.area) == (to.area.town, to.area.area)
                 {
@@ -373,7 +389,7 @@ impl PartyRegistry {
     }
 
     /// 频道覆盖所有已入场的在线角色，换区、选图和副本不改变连接归属。
-    fn broadcast_channel(&self, channel: u8, frame: &Frame) -> Delivery {
+    pub(super) fn broadcast_channel(&self, channel: u8, frame: &Frame) -> Delivery {
         Delivery::send(self.online.values().filter(|m| m.channel == channel), frame)
     }
 
@@ -766,6 +782,7 @@ impl PartyRegistry {
                 &m.area,
                 &m.identity,
                 m.private,
+                m.scope,
                 &mut frames,
                 &m.out,
             )?;
@@ -945,6 +962,7 @@ impl PartyRegistry {
             for (&id, peer) in &self.online {
                 let same_area = !m.private
                     && !peer.private
+                    && m.scope == peer.scope
                     && (m.area.town, m.area.area) == (peer.area.town, peer.area.area);
                 if id != actor
                     && m.channel == peer.channel

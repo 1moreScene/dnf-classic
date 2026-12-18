@@ -930,7 +930,9 @@ impl DungeonScene {
         assets: &mut Assets,
         frame: &Frame,
         seat: u8,
-    ) -> Result<()> {
+    ) -> Result<Option<dnf_pvf::quest::QuestEvent>> {
+        use dnf_pvf::quest::{QuestEvent,ClearResult};
+        let mut quest=None;
         let c = &mut self.combat;
         let mut r = Reader::new(&frame.body);
         match frame.opcode {
@@ -947,14 +949,26 @@ impl DungeonScene {
             MONSTER_DIED => {
                 let death = MonsterDied::parse(&frame.body)?;
                 let [x,y,_]=if let Some(a)=c.battle.apcs.iter_mut().find(|a|a.hostile()&&a.info.monster_unique_id==death.uid){
-                    if a.acknowledged{return Ok(())}
+                    if a.acknowledged{return Ok(None)}
+                    if !self.death_sent {
+                        quest=Some(QuestEvent::Killed{
+                            dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                            difficulty:self.entry.difficulty(),enemy:u32::from(a.info.monster_index),enemy_type:2,
+                        });
+                    }
                     a.acknowledged=true;
                     a.player.runtime.assign_hp(0,true);
                     a.player.runtime.position()
                 }else{
                     let m=c.battle.monsters.iter_mut().find(|m|m.is_map_monster()&&m.info.monster_unique_id==death.uid)
                         .context("unknown dead monster")?;
-                    if m.acknowledged{return Ok(())}
+                    if m.acknowledged{return Ok(None)}
+                    if !self.death_sent {
+                        quest=Some(QuestEvent::Killed{
+                            dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                            difficulty:self.entry.difficulty(),enemy:u32::from(m.info.monster_index),enemy_type:1,
+                        });
+                    }
                     m.confirm_death()?;
                     *self.gate_kills.entry(i32::from(m.info.monster_index)).or_default() += 1;
                     m.drop_origin()
@@ -996,8 +1010,19 @@ impl DungeonScene {
                 self.commands.push((SET_PLAY_RESULT, self.report.body()));
             }
             PLAY_RESULT => {
-                c.result = Some(r.take(7)?.try_into()?);
+                let bytes=r.take(7)?;
                 r.finish()?;
+                if c.result.is_none(){
+                    let [hits, style, technique] = c.battle.score.quest_metrics();
+                    quest=Some(QuestEvent::Cleared(ClearResult{
+                        dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                        difficulty:self.entry.difficulty(),members:(self.others.len()+1).try_into()?,
+                        elapsed_ms:u32::from_le_bytes(bytes[1..5].try_into()?).into(),
+                        revivals: None, hits: Some(hits), style: Some(style), technique: Some(technique),
+                        rank: Some(self.report.grade.into()),
+                    }));
+                }
+                c.result=Some(bytes.try_into()?);
             }
             CLEAR_REWARD if c.reward.is_none() => {
                 let reward = ClearReward::parse(&frame.body)?;
@@ -1046,7 +1071,7 @@ impl DungeonScene {
             }
             _ => {}
         }
-        Ok(())
+        Ok(quest)
     }
 }
 

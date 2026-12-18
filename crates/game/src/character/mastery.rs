@@ -348,6 +348,8 @@ pub(super) struct EquipmentMastery {
     pub weights: [ArmorWeight; 5],
     pub broken_weapon: bool,
     armor: Vec<ArmorChange>,
+    critical: [f32; 4],
+    guild: [i32; 4],
     pub weapon: WeaponMastery,
 }
 
@@ -371,7 +373,15 @@ impl EquipmentMastery {
         } else {
             WeaponMastery::read(job, kind, skills, modifier)
         };
-        let changed = weapon != self.weapon || armor != self.armor;
+        // 4E6EC1..4E7240。普通暴击与背击暴击分开保存，公会能力按原列序读出。
+        let mut level_data = |id, column| skills.skills.get(&id).filter(|s| s.level > 0)
+            .map_or(0, |s| s.level_data(column, s.level, Some(modifier)));
+        let critical = [186,188,178,189].map(|id| level_data(id,0) as f32 * 0.1);
+        let guild = [0,1,2,3].map(|column| level_data(200,column));
+        let changed = weapon != self.weapon || armor != self.armor
+            || self.critical != critical || self.guild != guild;
+        self.critical = critical;
+        self.guild = guild;
         self.weapon = weapon;
         self.armor = armor;
         Ok(changed)
@@ -384,6 +394,13 @@ impl EquipmentMastery {
         }
         if self.weapon.attack_speed != 0. {
             a.add_multiplier("[attack speed]", self.weapon.attack_speed, 1.)?;
+        }
+        for i in 0..2 {
+            a.critical_hit[i] += self.critical[i];
+            a.back_critical_hit[i] += self.critical[i + 2];
+        }
+        for (tag, n) in ["[physical attack]", "[physical defense]", "[magical attack]", "[magical defense]"].into_iter().zip(self.guild) {
+            if n != 0 { a.add_base(tag, n)?; }
         }
         for change in &self.armor {
             change.apply(a)?;

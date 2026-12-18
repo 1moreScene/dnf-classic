@@ -39,4 +39,4 @@
 
 ## 复核边界
 
-`tests/reference_equipment_stats_exe.py` 用独立 PVF 读取和内存夹具运行原默认查询、强化分支、倍率函数与增幅函数。虚表资料、保护浮点存储、文件装载及外部调用边界见脚本。`tests/test_equipment_stats.py` 比较原指令和 Rust 面板及战斗输入。`tests/test_growth_session.py` 与 `tests/test_equipment.py` 另测本项目实际会话。未动态运行完整原客户端，[职业精通](mastery.md)和[附魔](enchant.md)另有验证记录。未验证所有装备条件触发、其他模式和原服交易。强化操作、净化、费用与失败处理不在已有实例数值装载范围内。
+`tests/reference_equipment_stats_exe.py` 用独立 PVF 读取和内存夹具运行原默认查询、强化分支、倍率函数与增幅函数。虚表资料、保护浮点存储、文件装载及外部调用边界见脚本。`tests/test_equipment_stats.py` 比较原指令和 Rust 面板及战斗输入。`tests/test_growth_session.py` 与 `tests/test_equipment.py` 另测本项目实际会话。未动态运行完整原客户端，[职业精通](mastery.md)和[附魔](enchant.md)另有验证记录。未验证所有装备条件触发、其他模式和原服交易。强化操作、净化、费用与失败处理见[强化、增幅与异界气息](upgrade.md)。

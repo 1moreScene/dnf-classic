@@ -15,6 +15,30 @@ pub use object_action::*;
 pub const SET_STATE: u16 = 5;
 pub const USE_SKILL: u16 = 0x19;
 pub const USE_ITEM: u16 = 0x18;
+pub const THROW_MASTERY: u16 = 0x11;
+
+/// 4E2407 和 94427E 先读两个对象标识，再把第三个短整数符号扩展。
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ThrowMasteryPacket {
+    pub identity: [u16;2],
+    pub bonus: i16,
+}
+impl ThrowMasteryPacket {
+    /// 消息必须跟在对应投掷物的创建之后。
+    pub fn message(self) -> crate::nudp::PeerMessage {
+        let mut body=Vec::with_capacity(6);
+        for v in self.identity { body.extend(v.to_le_bytes()); }
+        body.extend(self.bonus.to_le_bytes());
+        crate::nudp::PeerMessage{kind:2,opcode:THROW_MASTERY,body}
+    }
+    /// 只接收一个对象的参数，不接受残包或尾随数据。
+    pub fn decode_body(body:&[u8])->Result<Self>{
+        let mut r=Reader::new(body);
+        let packet=Self{identity:[r.u16()?,r.u16()?], bonus:r.u16()? as i16};
+        r.finish()?;
+        Ok(packet)
+    }
+}
 
 /// 4C6BB0 和 945A97 共用对象身份、物品编号与发送时钟。没有格号和客户端提供的效果数值。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -179,6 +179,7 @@ pub(crate) fn pathgate_object(
         name: doc.name,
     };
     Ok(MapObject {
+        agit_open: false,
         id,
         path,
         position,
@@ -318,6 +319,7 @@ impl DungeonScene {
         assets.mount("equipment-effect-resources.json")?;
         assets.mount("recovery-resources.json")?;
         assets.mount("item-summon-resources.json")?;
+        assets.mount("npc-resources.json")?;
         assets.mount("equipment-warning-resources.json")?;
         assets.mount("equipment-attack-resources.json")?;
         assets.mount("equipment-buff-resources.json")?;
@@ -416,6 +418,20 @@ impl DungeonScene {
         self.entry.phase() == EntryPhase::Ready
     }
 
+    /// 945A54 在本房间取地图物件模板号、地下城编号及实际难度，控制端与接收端共用销毁入口。
+    pub(crate) fn destroyed_buildings(&mut self) -> Option<(u16,u8,Vec<u32>)> {
+        let objects=&mut self.world.traps.as_mut()?.world.destroyed_map_objects;
+        if objects.is_empty(){return None}
+        let objects=std::mem::take(objects);
+        Some((self.entry.layout()?.info.dungeon_index,self.entry.difficulty(),objects))
+    }
+
+    /// 554736 读取本房间的地图编号。清场只依据已确认的存活表，不能用地下城编号代替。
+    pub(crate) fn cleared_map(&self) -> Option<u32> {
+        if !self.ready() || !self.combat.battle.open() { return None; }
+        Some(self.entry.room()?.map_index.into())
+    }
+
     /// 房间存续期间沿用原角色执行器，穿脱只刷新外观与附加碰撞层。
     pub(crate) fn refresh_appearance(
         &mut self,
@@ -505,6 +521,7 @@ impl DungeonScene {
         audio: &mut crate::audio::SceneAudio,
         ui: &mut crate::game_ui::GameUi,
     ) -> Result<()> {
+        let mut result_npcs = None;
         if let Some(w) = &mut self.combat.window {
             let previous = w.elapsed;
             let automatic=w.update(now);
@@ -513,9 +530,16 @@ impl DungeonScene {
                 self.commands.push(cmd);
             }
             w.audio(previous, self.report.grade, audio);
+            // AA79EC 的第八项在淡出开始时执行一次。跨越整个淡出的大帧保留已过时间。
+            if previous < w.fade_at() && w.elapsed >= w.fade_at() {
+                result_npcs = Some(w.elapsed - w.fade_at());
+            }
         }
         let (now, delay) = self.combat.finale.update(now);
         let elapsed = elapsed.saturating_sub(delay);
+        if let Some(age) = result_npcs {
+            self.place_result_npcs(&assets.pvf, active, now.wrapping_sub(age))?;
+        }
         self.advance_npcs(now)?;
         self.collect_status(active)?;
         let frame = self.world.particle_frame(assets, elapsed);

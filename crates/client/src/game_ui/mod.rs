@@ -21,12 +21,26 @@ pub(crate) mod item_info;
 mod item_inventory;
 mod avatar_ability;
 mod item_claim;
+mod npc;
+mod learning;
+mod expert;
+mod quest;
+mod guild;
+mod power;
+mod cash_shop;
+mod disjoint;
 mod npc_dialog;
+mod convert;
+mod mail;
+mod gift;
+mod vending;
+mod upgrade;
 pub(crate) mod options;
 mod personal;
 pub(crate) mod quickslot;
 pub(crate) mod skill_info;
 mod skill_level;
+mod skill_inventory;
 mod status;
 mod stack_number;
 mod discard;
@@ -79,6 +93,9 @@ pub struct GameUi {
     /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
     #[serde(skip)]
     pub(crate) skill_info: skill_info::SkillInfoWindow,
+    pub skill_page: usize,
+    #[serde(skip)]
+    pub(crate) command_mode: Option<bool>,
     #[serde(skip)]
     pub(crate) item_info: item_info::ItemInfoWindow,
     pub chatting: chatting::CNRDChatting,
@@ -89,6 +106,38 @@ pub struct GameUi {
     pub stackable_cool_times: dnf_game::character::item_cool_time::StackableCoolTimes,
     pub manager: CNRDInterfaceManager,
     pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
+    #[serde(skip)]
+    dialog_queue: std::collections::VecDeque<CNRDNewNPCDialogWindow>,
+    #[serde(skip)]
+    dialog_clock: u64,
+    #[serde(skip)]
+    dialog_listener: Option<(WindowHandle, CNRDNewNPCDialogWindow)>,
+    #[serde(skip)]
+    dialog_sound: Option<&'static str>,
+    #[serde(skip)]
+    pub(crate) dialog_player: String,
+    #[serde(skip)]
+    npc: npc::NpcWindows,
+    #[serde(skip)]
+    gift: gift::GiftWindow,
+    #[serde(skip)]
+    mail: mail::CNRDMailWindow,
+    #[serde(skip)]
+    pub(crate) convert: convert::AvatarConvert,
+    #[serde(skip)]
+    vending: Option<vending::CNRDCoinVendingMachineWindow>,
+    #[serde(skip)]
+    pub(crate) guild_window:guild::GuildWindow,
+    #[serde(skip)]
+    pub(crate) disjoint:disjoint::Stores,
+    #[serde(skip)]
+    pub(crate) quest: quest::QuestWindow,
+    #[serde(skip)]
+    pub(crate) completed_quests: std::collections::BTreeSet<u16>,
+    #[serde(skip)]
+    learning: learning::SkillShop,
+    #[serde(skip)]
+    upgrade: upgrade::UpgradeWindow,
     pub inventory: CNRDItemInventoryWindow,
     #[serde(skip)]
     item_claim: item_claim::ItemClaim,
@@ -116,7 +165,21 @@ impl GameUi {
         assets.mount("game-ui-resources.json")?;
         assets.mount("emblem-window-resources.json")?;
         assets.mount("item-box-resources.json")?;
+        assets.mount("disjoint-shop-resources.json")?;
+        assets.mount("common-window-resources.json")?;
+        assets.mount("compound-resources.json")?;
+        assets.mount("upgrade-resources.json")?;
         assets.mount("storage-resources.json")?;
+        assets.mount("npc-resources.json")?;
+        assets.mount("npc-service-resources.json")?;
+        assets.mount("cash-shop-resources.json")?;
+        assets.mount("avatar-ability-resources.json")?;
+        assets.mount("mail-resources.json")?;
+        assets.mount("npc-skill-resources.json")?;
+        assets.mount("town-guide-resources.json")?;
+        assets.mount("quest-dialog-resources.json")?;
+        assets.mount("quest-slot-resources.json")?;
+        assets.mount("quest-selection-resources.json")?;
         assets.mount("item-info-resources.json")?;
         assets.mount("item-icon-resources.json")?;
         assets.mount("item-count-resources.json")?;
@@ -157,11 +220,15 @@ impl GameUi {
         status: Option<&PlayerStatus<'_>>,
         dungeon: Option<&crate::dungeon::DungeonScene>,
     ) -> Result<()> {
+        scene.npc_job = character.job;
         scene.set_cursor(crate::cursor::CNRDCursor::new(
             self.manager
                 .visible()
                 .any(|window| matches!(window.kind, WindowKind::Resident(_))),
         ));
+        if self.cash_open() {
+            return self.draw_cash_shop(scene, assets, font);
+        }
         if self.options.hidden {
             self.clear_info_input();
             return Ok(());
@@ -177,6 +244,7 @@ impl GameUi {
         }
         for window in self.manager.visible() {
             match window.kind {
+                WindowKind::Popup(21 | 22 | 115) => self.mail_window(scene,assets,font,window)?,
                 WindowKind::Popup(24) => self.storage_window(scene, assets, font, window)?,
                 WindowKind::Popup(92) => {
                     if let Some(room) = dungeon {
@@ -198,10 +266,28 @@ impl GameUi {
                     window,
                     self.manager.focused(window.handle),
                 )?,
+                WindowKind::Popup(142) if self.npc.travel.is_some() => {
+                    self.inventory_confirmation(scene, assets, font, window)?
+                }
                 WindowKind::Popup(141 | 142) => self.enchant_window(scene, assets, font, window)?,
                 WindowKind::Popup(23 | 43 | 82) => self.item_attr_window(scene, assets, font, window)?,
                 WindowKind::Popup(48) => self.trade_result_window(scene, assets, font, window)?,
-                WindowKind::Popup(36 | 40) => self.inventory_confirmation(scene, assets, font, window)?,
+                WindowKind::Popup(55) => {}
+                WindowKind::Popup(148|150|165..=167)=>self.power_dialog(scene,assets,font,window)?,
+                WindowKind::Popup(156) => self.converted(scene,assets,font,window)?,
+                WindowKind::Popup(32 | 36 | 37 | 40 | 41 | 49 | 100 | 155 | 188) => {
+                    self.inventory_confirmation(scene, assets, font, window)?
+                }
+                WindowKind::Resident(20) => self.expert_window(scene,assets,font,window)?,
+                WindowKind::Resident(19) => self.vending_window(scene, assets, font, window)?,
+                WindowKind::Resident(4) => self.learning_window(scene, assets, font, window, character)?,
+                WindowKind::Resident(5) => self.skill_inventory(scene, assets, font, window, character)?,
+                WindowKind::Resident(11) => self.upgrade_window(scene, assets, font, window)?,
+                WindowKind::Popup(85) => self.upgrade_result_window(scene,assets,font,window)?,
+                WindowKind::Popup(84) => {
+                    self.inventory_confirmation(scene, assets, font, window)?
+                }
+                WindowKind::Resident(7) => self.shop_window(scene, assets, font, window)?,
                 WindowKind::Resident(0) => self.inventory.build(
                     scene,
                     assets,
@@ -227,16 +313,20 @@ impl GameUi {
                         status,
                     },
                 )?,
-                WindowKind::Popup(107) => self
-                    .npc_dialog
-                    .as_ref()
-                    .ok_or_else(|| anyhow::anyhow!("missing NPC dialog"))?
-                    .build(scene, assets, font, window)?,
+                WindowKind::Popup(107) => {
+                    self.build_dialog_window(scene,assets,font,window)?;
+                }
                 _ => ensure!(false, "window has no business renderer: {:?}", window.kind),
             }
         }
-        if let Some(pending)=&self.inventory.stack_number {
-            pending.build(scene,assets,font)?;
+        self.npc_menu(scene, assets, font)?;
+        self.draw_repeat(scene, assets, font)?;
+        // 55 遮挡仍有其他委托的 NPC 目录，命中层与绘制顺序一致。
+        if let Some(w)=self.manager.visible().find(|w|w.kind==WindowKind::Popup(55)) {
+            self.draw_quest_reward(scene,assets,font,w)?;
+        }
+        if let Some(pending) = &self.inventory.stack_number {
+            pending.build(scene, assets, font)?;
         }
         Ok(())
     }
@@ -249,6 +339,17 @@ impl GameUi {
     }
     /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
     pub fn key(&mut self, key: &str) -> Result<bool> {
+        if self.manager.find(WindowKind::Popup(55)).is_some() {
+            if matches!(key,"Enter"|"Escape") { self.close_quest_reward()?; }
+            return Ok(true);
+        }
+        if self.repeating() {
+            if key == "Escape" { self.cancel_repeat(); }
+            return Ok(true);
+        }
+        if key == "Escape" && self.command_mode.take().is_some() {
+            return Ok(true);
+        }
         if self.npc_dialog.is_some() {
             if matches!(key, "Escape" | "Enter" | "Space") {
                 self.advance_dialog(key == "Escape")?;
@@ -257,6 +358,9 @@ impl GameUi {
         }
         if matches!(key, "Escape" | "Enter") && self.manager.find(WindowKind::Popup(48)).is_some() {
             self.close_trade_result()?;
+            return Ok(true);
+        }
+        if self.npc_key(key)? {
             return Ok(true);
         }
         if self.stamina_key(key)? || self.item_attr_key(key)? {
@@ -277,6 +381,7 @@ impl GameUi {
             return Ok(true);
         }
         let kind = match options::index(key).and_then(|k| self.options.current.keys.action(k)) {
+            Some(10) => WindowKind::Resident(5),
             Some(11) => self.inventory_kind(),
             Some(9) => WindowKind::Popup(27),
             Some(14) => WindowKind::Resident(1),
@@ -284,6 +389,7 @@ impl GameUi {
             _ => return Ok(false),
         };
         if let Some(handle) = self.manager.find(kind) {
+            if kind == WindowKind::Resident(5) { self.command_mode = None; }
             if kind == self.inventory_kind() && self.storage_open() {
                 self.close_storage()?;
                 return Ok(true);
@@ -294,17 +400,25 @@ impl GameUi {
             self.manager.close(handle)?;
         } else {
             let position = match kind {
+                WindowKind::Resident(5) => {
+                    self.command_mode = None;
+                    [342, 80]
+                }
                 WindowKind::Resident(_) => [334, 40],
                 WindowKind::Popup(_) | WindowKind::ItemClaim => [42, 88],
             };
             self.manager.open(kind, position)?;
         }
         self.manager.proc();
+        if self.manager.find(WindowKind::Resident(5)).is_none() {
+            self.command_mode = None;
+        }
         Ok(true)
     }
     /// 公共控件事件交给所属窗口；页签状态保存在窗口实例中，地图重建不会重置选择。
     pub fn events(&mut self, events: &[UiEvent], scene: &Scene, assets: &Assets) -> Result<bool> {
         if self.npc_dialog.is_some() {
+            if self.dialog_gift_events(events)? {return Ok(true);}
             let clicked = events
                 .iter()
                 .any(|e| e.name == "npc-dialog:advance" && matches!(e.kind, EventKind::Clicked));
@@ -335,62 +449,69 @@ impl GameUi {
                     event.kind,
                     EventKind::ItemDropped { .. } | EventKind::EmblemRemoved(_)
                 );
-            let kind = if event.name.starts_with("game-window:storage:")
-                || event.name.starts_with("storage:")
-            {
-                Some(WindowKind::Popup(24))
-            } else if event.name.starts_with("stamina:") {
-                Some(WindowKind::Popup(63))
-            } else if event.name.starts_with("game-window:dungeon-map:") {
-                Some(WindowKind::Popup(92))
-            } else if event.name.starts_with("ability:")
-                || event.name.starts_with("game-window:ability:")
-            {
-                Some(WindowKind::Popup(130))
-            } else if event.name.starts_with("game-window:inventory:")
-                || event.name.starts_with("inventory:")
-            {
-                Some(self.inventory_kind())
-            } else if event.name.starts_with("game-window:claim:")
-                || event.name.starts_with("claim:")
-            {
-                Some(WindowKind::ItemClaim)
-            } else if event.name.starts_with("jewel:confirm:") {
-                Some(WindowKind::Popup(158))
-            } else if event.name.starts_with("jewel:")
-                || event.name.starts_with("game-window:jewel:")
-            {
-                Some(WindowKind::Popup(157))
-            } else if event.name.starts_with("trade-result:") {
-                Some(WindowKind::Popup(48))
-            } else if event.name.starts_with("item-lock:") {
-                Some(WindowKind::Popup(43))
-            } else if event.name.starts_with("item-confirm:") {
-                Some(WindowKind::Popup(82))
-            } else if event.name.starts_with("item-box:") {
-                Some(WindowKind::Popup(23))
-            } else if event.name.starts_with("enchant:") {
-                changed = true;
-                Some(WindowKind::Popup(
-                    if self.manager.find(WindowKind::Popup(142)).is_some() {
-                        142
-                    } else {
-                        141
-                    },
-                ))
-            } else if event.name.starts_with("discard:") {
-                Some(WindowKind::Popup(36))
-            } else if event.name.starts_with("seal:") {
-                Some(WindowKind::Popup(40))
-            } else if event.name.starts_with("game-window:personal:")
-                || event.name.starts_with("personal:")
-            {
-                Some(WindowKind::Popup(27))
-            } else if event.name.starts_with("game-window:option:") {
-                Some(WindowKind::Popup(60))
-            } else {
-                None
-            };
+            let kind =
+                if event.name.starts_with("game-window:shop:") || event.name.starts_with("shop:") {
+                    Some(WindowKind::Resident(7))
+                } else if event.name.starts_with("game-window:skills:") || event.name.starts_with("skills:") {
+                    Some(WindowKind::Resident(5))
+                } else if event.name.starts_with("game-window:learn:") || event.name.starts_with("learn:skill:") {
+                    Some(WindowKind::Resident(4))
+                } else if event.name.starts_with("game-window:storage:")
+                    || event.name.starts_with("storage:")
+                {
+                    Some(WindowKind::Popup(24))
+                } else if event.name.starts_with("stamina:") {
+                    Some(WindowKind::Popup(63))
+                } else if event.name.starts_with("game-window:dungeon-map:") {
+                    Some(WindowKind::Popup(92))
+                } else if event.name.starts_with("ability:")
+                    || event.name.starts_with("game-window:ability:")
+                {
+                    Some(WindowKind::Popup(130))
+                } else if event.name.starts_with("game-window:inventory:")
+                    || event.name.starts_with("inventory:")
+                {
+                    Some(self.inventory_kind())
+                } else if event.name.starts_with("game-window:claim:")
+                    || event.name.starts_with("claim:")
+                {
+                    Some(WindowKind::ItemClaim)
+                } else if event.name.starts_with("jewel:confirm:") {
+                    Some(WindowKind::Popup(158))
+                } else if event.name.starts_with("jewel:")
+                    || event.name.starts_with("game-window:jewel:")
+                {
+                    Some(WindowKind::Popup(157))
+                } else if event.name.starts_with("trade-result:") {
+                    Some(WindowKind::Popup(48))
+                } else if event.name.starts_with("item-lock:") {
+                    Some(WindowKind::Popup(43))
+                } else if event.name.starts_with("item-confirm:") {
+                    Some(WindowKind::Popup(82))
+                } else if event.name.starts_with("item-box:") {
+                    Some(WindowKind::Popup(23))
+                } else if event.name.starts_with("enchant:") {
+                    changed = true;
+                    Some(WindowKind::Popup(
+                        if self.manager.find(WindowKind::Popup(142)).is_some() {
+                            142
+                        } else {
+                            141
+                        },
+                    ))
+                } else if event.name.starts_with("discard:") {
+                    Some(WindowKind::Popup(36))
+                } else if event.name.starts_with("seal:") {
+                    Some(WindowKind::Popup(40))
+                } else if event.name.starts_with("game-window:personal:")
+                    || event.name.starts_with("personal:")
+                {
+                    Some(WindowKind::Popup(27))
+                } else if event.name.starts_with("game-window:option:") {
+                    Some(WindowKind::Popup(60))
+                } else {
+                    None
+                };
             if self.choosing_avatar() && kind != Some(WindowKind::Popup(130)) {
                 continue;
             }
@@ -488,6 +609,20 @@ impl GameUi {
                     15
                 });
                 changed = true;
+            } else if event.name == "game-window:skills:close" {
+                self.command_mode = None;
+                if let Some(handle) = self.manager.find(WindowKind::Resident(5)) {
+                    self.manager.close(handle)?;
+                    changed = true;
+                }
+            } else if let Some(page) = event.name.strip_prefix("skills:page:") {
+                let page = page.parse::<usize>()?;
+                ensure!(page < 5, "invalid skill page");
+                self.skill_page = page;
+                changed = true;
+            } else if matches!(event.name.as_str(), "skills:seal" | "skills:unseal") {
+                self.command_mode = Some(event.name == "skills:seal");
+                changed = true;
             } else if event.name == "game-window:storage:close" {
                 self.close_storage()?;
                 changed = true;
@@ -496,6 +631,7 @@ impl GameUi {
                 changed = true;
             } else if event.name == "game-window:inventory:close" {
                 self.close_emblem()?;
+                self.close_npc()?;
                 self.close_storage()?;
                 changed=true;
                 if let Some(handle) = kind.and_then(|k| self.manager.find(k)) {

@@ -42,6 +42,7 @@ impl GameUi {
         if self.storage_open() {
             return Ok(());
         }
+        self.close_npc()?;
         self.inventory.storage_scroll = 0;
         self.inventory.storage_action = None;
         if self.manager.find(WindowKind::Resident(0)).is_none() {

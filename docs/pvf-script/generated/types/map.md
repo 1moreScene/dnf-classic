@@ -14,7 +14,7 @@
 
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
 | --- | ---: | ---: | --- | --- |
-| [/NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:249 | 词法识别；语义待验证 |
+| [/NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:249 | 结束 [NPC] 段。 |
 | [/ai character] | 109 | 109 | map/test_lorien/apcs101.map:173 | 词法识别；语义待验证 |
 | [/animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:232 | 词法识别；语义待验证 |
 | [/background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:43 | 词法识别；语义待验证 |
@@ -44,7 +44,7 @@
 | [Immune-Fire] | 1 | 1 | sample/mapsample.map:242 | 词法识别；语义待验证 |
 | [Immune-Light] | 1 | 1 | sample/mapsample.map:244 | 词法识别；语义待验证 |
 | [Immune-Water] | 1 | 1 | sample/mapsample.map:243 | 词法识别；语义待验证 |
-| [NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:233 | 词法识别；语义待验证 |
+| [NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:233 | 每行按 NPC 编号、朝向、X、Y、Z 读取。普通城镇按脚点排序，地下城结算位置见 [NPC](../../npc.md)。 |
 | [Speedup-Attack] | 1 | 1 | sample/mapsample.map:252 | 词法识别；语义待验证 |
 | [Speedup-Hitrecovery] | 1 | 1 | sample/mapsample.map:253 | 词法识别；语义待验证 |
 | [Speedup-Hpregen] | 1 | 1 | sample/mapsample.map:255 | 词法识别；语义待验证 |

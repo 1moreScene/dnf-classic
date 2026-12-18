@@ -9,58 +9,30 @@ pub struct StorageNpc {
 }
 
 impl StorageNpc {
-    /// 按登记表匹配地图上的实例，必须有 [role] 中的个人金库声明。
+    /// 频道验证个人金库使用地点时同样按 NPC 登记表和角色取实例。
     pub fn find(archive: &Archive, map: &Map) -> Result<Option<Self>> {
-        if map.npcs.is_empty() {
-            return Ok(None);
-        }
-        let paths = crate::appearance::numbered_paths(&archive.read("npc/npc.lst")?)?;
-        for npc in &map.npcs {
-            let Some(path) = paths.get(&(npc.id as u32)) else {
-                continue;
-            };
-            let owner = format!("npc/{path}");
-            let raw = archive.read(&owner)?;
-            if !raw
-                .windows(b"`[item storage]`".len())
-                .any(|b| b == b"`[item storage]`")
-            {
-                continue;
+        for row in &map.npcs {
+            let npc = crate::npc::Npc::load(archive, row.id.try_into()?)?;
+            if npc.role("[item storage]") == Some(0) {
+                return Self::from_npc(npc, row.position).map(Some);
             }
-            return Self::parse(&raw, &owner, npc.position).map(Some);
         }
         Ok(None)
     }
 
-    /// 8FA924 的角色 9。两个动画路径均相对 NPC 文件解析。
-    fn parse(raw: &[u8], owner: &str, position: [i32; 3]) -> Result<Self> {
-        let mut reader = Reader::new(raw)?;
-        let (mut normal, mut diamond, mut storage) = (None, None, false);
-        while reader.more() {
-            match reader.tag()?.as_str() {
-                "[name]" => {
-                    reader.text()?;
-                }
-                "[look around]" => {
-                    reader.integer()?;
-                }
-                "[field animation]" => normal = Some(resolve(owner, &reader.string()?)?),
-                "[field name]" => diamond = Some(resolve(owner, &reader.string()?)?),
-                "[role]" => {
-                    while !reader.ended("[/role]")? {
-                        let role = reader.string()?;
-                        let value = reader.integer()?;
-                        storage |= role == "[item storage]" && value == 0;
-                    }
-                }
-                tag => bail!("unknown storage NPC tag {tag}"),
-            }
-        }
-        ensure!(storage, "missing item storage role");
+    /// 8FA924 的角色 9。个人金库将 [field name] 用作钻石金库动画路径。
+    pub fn from_npc(npc: crate::npc::Npc, position: [i32; 3]) -> Result<Self> {
+        ensure!(
+            npc.role("[item storage]") == Some(0),
+            "missing item storage role"
+        );
+        let Some(crate::character::TextValue::Literal { text }) = npc.field_name else {
+            bail!("missing diamond animation");
+        };
         Ok(Self {
             position,
-            normal: normal.context("missing storage animation")?,
-            diamond: diamond.context("missing diamond animation")?,
+            normal: npc.animation,
+            diamond: resolve(&npc.path, &text)?,
         })
     }
 }

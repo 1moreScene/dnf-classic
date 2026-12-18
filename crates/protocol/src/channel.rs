@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, net::Ipv4Addr};
 /// 已认证连接切换频道的项目扩展。复用 TLS 会话，不在客户端保留登录密码。
 pub const CHANGE: u16 = u16::MAX - 1;
 pub const TOKEN: &[u8; 16] = b"KRDNF60-LOCAL123";
-const GROUPS: [&str; 12] = [
+pub const GROUPS: [&str; 12] = [
     "cain", "diregie", "siroco", "prey", "casillas", "hilder", "ruke", "seria", "anton", "roxy",
     "bakal", "ozma",
 ];

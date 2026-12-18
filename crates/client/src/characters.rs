@@ -96,6 +96,19 @@ enum Request {
     MoveTown(dnf_protocol::town::PositionUpdate),
     Chat(Vec<u8>),
     Wear(u8),
+    BuySkill(u8),
+    Vending(dnf_protocol::npc::Vending),
+    Convert(dnf_protocol::avatar::Cell),
+    Mail(dnf_protocol::mail::Request),
+    GiveGift(dnf_protocol::npc::Gift),
+    Disjoint(dnf_protocol::disjoint::Command),
+    Guild(dnf_protocol::guild::Command),
+    Quest(dnf_protocol::quest::Request),
+    Produce(dnf_protocol::production::Production),
+    Trade(dnf_protocol::commerce::Trade),
+    Cash(dnf_protocol::cash_shop::Purchase),
+    Upgrade(dnf_protocol::upgrade::Request),
+    Repair(dnf_game::character::equipment::RepairQuote),
     Discard(dnf_protocol::inventory::Discard),
     Consume(Vec<dnf_protocol::inventory::Material>),
     UseStackable(dnf_protocol::avatar::Cell, Vec<dnf_protocol::inventory::Material>),
@@ -155,6 +168,27 @@ enum Response {
     Claimed(dnf_protocol::inventory::ClaimResult, Vec<Frame>),
     Booster(Vec<dnf_protocol::booster::PackageReward>, Vec<Frame>),
     Worn(u8, bool, Vec<Frame>),
+    SkillBought(Result<dnf_protocol::skill::Learned,u8>,Vec<Frame>),
+    VendingResult(Result<[u32;2],u8>,Vec<Frame>),
+    Converted(Result<dnf_protocol::avatar::Converted,u8>,Vec<Frame>),
+    MailResult(dnf_protocol::mail::Request,Result<u16,u8>,Vec<Frame>),
+    GiftResult(dnf_protocol::npc::Gift,Result<dnf_protocol::npc::GiftReply,u8>,Vec<Frame>),
+    Disjoint(dnf_protocol::disjoint::Command,Result<Option<(u8,u32,u32)>,u8>,Vec<Frame>),
+    Guild(dnf_protocol::guild::Command, Option<u8>, Vec<Frame>),
+    Quest(dnf_protocol::quest::Request, dnf_protocol::quest::Reply, Vec<Frame>),
+    Produced(Result<Option<[u32;2]>,u8>, Vec<Frame>),
+    Traded(Option<u8>, Vec<Frame>),
+    Purchased(Vec<dnf_protocol::cash_shop::PurchaseReply>, Vec<Frame>),
+    Upgraded(
+        dnf_protocol::upgrade::Operation,
+        dnf_protocol::upgrade::Reply,
+        Vec<Frame>,
+    ),
+    Repaired(
+        dnf_game::character::equipment::RepairQuote,
+        Result<u32, u8>,
+        Vec<Frame>,
+    ),
     Discarded(Vec<Frame>),
     Consumed(bool, Vec<Frame>),
     UsedStackable(dnf_protocol::avatar::Cell, bool, Vec<Frame>),
@@ -417,6 +451,75 @@ impl Network {
                             Response::Consumed(ok, frames)
                         })
                     }
+                    Request::BuySkill(id)=>client.buy_skill(id).map(|result| {
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Response::SkillBought(result,frames)
+                    }),
+                    Request::Vending(request) => client.vending(request).map(|result| {
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Response::VendingResult(result,frames)
+                    }),
+                    Request::Convert(cell) => client.disjoint_avatar(cell).map(|result| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Converted(result, frames)
+                    }),
+                    Request::Mail(request) => client.mail(&request).map(|result| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::MailResult(request, result, frames)
+                    }),
+                    Request::GiveGift(request) => client.give_gift(request).map(|result| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::GiftResult(request,result, frames)
+                    }),
+                    Request::Disjoint(cmd)=>client.disjoint_shop(&cmd).map(|result|{
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Response::Disjoint(cmd,result,frames)
+                    }),
+                    Request::Guild(cmd)=>client.manage_guild(&cmd).map(|error|{
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Response::Guild(cmd,error,frames)
+                    }),
+                    Request::Quest(request) => (|| -> Result<Response> {
+                        use dnf_protocol::quest::Request as Q;
+                        if let Q::Finish(id,..)=request
+                            && let error@dnf_protocol::quest::Reply::Error(_)=client.quest(Q::Trigger(id,true))? {
+                            return Ok(Response::Quest(request,error,client.take_notifications()));
+                        }
+                        let reply=client.quest(request)?;
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Ok(Response::Quest(request,reply,frames))
+                    })(),
+                    Request::Produce(request) => client.produce(request).map(|result| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Produced(result, frames)
+                    }),
+                    Request::Trade(request) => client.trade(request).map(|result| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Traded(result, frames)
+                    }),
+                    Request::Cash(request) => client.buy_cash_items(&request).map(|result| {
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Response::Purchased(result,frames)
+                    }),
+                    Request::Upgrade(request) => client.upgrade_item(request).map(|result| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Upgraded(request.operation, result, frames)
+                    }),
+                    Request::Repair(quote) => client
+                        .repair_equipment(quote.target, &quote.changes)
+                        .map(|reply| Response::Repaired(quote, reply, client.take_notifications())),
                     Request::Wear(slot) => client.decrease_durability(slot).map(|ok| {
                         let frames = client.take_notifications();
                         Self::update_peers(&mut peers, &frames);
@@ -643,7 +746,7 @@ impl CharacterFlow {
             && self.worldmap.is_none()
             && self.state.modal.is_none()
             && !self.party.blocked()
-            && self.game_ui.npc_dialog.is_none()
+            && !self.game_ui.npc_active()
             && self.game_ui.manager.accepts_gameplay_input()
     }
 
@@ -735,6 +838,7 @@ impl CharacterFlow {
         assets.mount("job-resources.json")?;
         assets.mount("initial-skill-resources.json")?;
         assets.mount("throw-resources.json")?;
+        assets.mount("common-skill-resources.json")?;
         assets.mount("character-dialog-resources.json")?;
         assets.mount("character-effects-resources.json")?;
         assets.load_chinese_numbered_strings()?;
@@ -1248,7 +1352,15 @@ impl CharacterFlow {
                     self.active.as_ref().context("missing player")?,
                 )?
         } else if self.state.page == Page::Town {
-            let town = self.town.as_ref().context("town scene missing")?;
+            let town = self.town.as_mut().context("town scene missing")?;
+            let open = self.game_ui.data.guild.as_ref().is_some_and(|g| g.agit)
+                && self.game_ui.data.guild_grade.is_some_and(|grade| grade != 0);
+            if open && town.objects.iter().any(|o| o.id == 690) {
+                assets.mount("town-agit-resources.json")?;
+            }
+            for object in &mut town.objects {
+                object.sync_agit_gate(open)?;
+            }
             if let Some(scene) = town.cutscene_scene(assets)? {
                 self.game_ui.clear_info_input();
                 self.dirty = false;
@@ -1260,6 +1372,7 @@ impl CharacterFlow {
                 .and_then(|index| self.state.characters.get(index))
                 .context("selected town character missing")?;
             let mut scene = town.scene_with_inventory(assets, font, character, self.game_ui.data.inventory.cargo_capacity)?;
+            if self.worldmap.is_none() && !self.game_ui.options.hidden{self.game_ui.draw_shops(&mut scene,assets,font,town)?;}
             if let Some(percent) = experience && self.worldmap.is_none() && !self.game_ui.options.hidden {
                 crate::game_ui::ActiveStatusHud::town_experience(&mut scene, assets, percent)?;
             }
@@ -1304,11 +1417,24 @@ impl CharacterFlow {
                         }
                     }
                 }
+                if self.state.page == Page::Dungeon {
+                    self.game_ui.check_shop_owner(&scene)?;
+                }
+                if self.game_ui.dialog_player != character.name {
+                    self.game_ui.dialog_player.clone_from(&character.name);
+                }
+                if self.game_ui.guild_window.open {
+                    self.game_ui.guild_window.server_group = self.state.channel.as_ref().map_or(0, |c| c.group);
+                    self.game_ui.guild_window.update_presence(&character.name, self.party.characters.values());
+                }
                 self.game_ui.build_with_dungeon(
                     &mut scene, assets, font, character, status.as_ref(), self.dungeon.as_ref(),
                 )?;
                 if self.state.page == Page::Dungeon
                     && !self.game_ui.options.modal()
+                    && !self.game_ui.npc_modal()
+                    && !self.game_ui.shop_open()
+                    && self.game_ui.npc_dialog.is_none()
                     && let Some(room) = &self.dungeon
                 {
                     room.draw_reward(&mut scene, assets, font, character, &self.party.characters,
@@ -1521,9 +1647,11 @@ impl CharacterFlow {
         town.apply_keys(&self.saved_options.keys);
         self.session_elapsed = self.session_elapsed.wrapping_add(scene.elapsed_ms);
         self.game_ui.close_dungeon_map()?;
+        self.game_ui.close_npc()?;
         self.dungeon = None;
         self.end_selection();
         self.party.keep = false;
+        self.game_ui.disjoint=Default::default();
         self.town = Some(town);
         self.game_ui.stackable_cool_times.reset(2);
         self.install_town_player(assets, true)?;
@@ -1609,7 +1737,14 @@ impl CharacterFlow {
                     .replace("%s", &assets.script_text(&name)?);
                 self.state.modal = Some(Modal::Notice { message });
             }
-            Destination::GuildAgit | Destination::MissingReturnGate => return Ok(()),
+            Destination::GuildAgit => {
+                let stage = self.game_ui.data.guild.as_ref().filter(|g| g.agit).map(|_| 1);
+                let origin = self.town.as_ref().and_then(|t| t.agit_origin);
+                if let Some(entry) = dnf_game::town::agit_destination(&assets.pvf, current, stage, origin)? {
+                    self.send(Request::ChangeArea(entry))?;
+                }
+            }
+            Destination::MissingReturnGate => return Ok(()),
         }
         self.dirty = true;
         Ok(())
@@ -1645,6 +1780,7 @@ impl CharacterFlow {
         reply: Option<Frame>,
         frames: Vec<Frame>,
     ) -> Result<()> {
+        self.game_ui.close_npc()?;
         let (notifications, other): (Vec<_>, Vec<_>) = frames
             .into_iter()
             .partition(|f| matches!(f.opcode, dungeon::DUNGEON_INFO | dungeon::START_MAP));
@@ -1806,6 +1942,15 @@ impl CharacterFlow {
                     }
                 }
                 EventKind::SkillSlotMoved(slots) => {
+                    let Some(active) = &self.active else { continue };
+                    let runtime = &active.player.runtime;
+                    if [slots, [slots[1], slots[0]]].into_iter().any(|[from, to]| {
+                        runtime.skill_input.entries.get(usize::from(from)).copied().flatten().is_some_and(|id| {
+                            runtime.skills.skills.get(&id).is_none_or(|skill| {
+                                !u8::try_from(id).is_ok_and(|id| dnf_game::skill::slots::accepts_skill(to, id, &skill.data))
+                            })
+                        })
+                    }) { continue; }
                     let Some(network) = &self.network else {
                         continue;
                     };
@@ -1855,6 +2000,18 @@ impl CharacterFlow {
             let menu = self.game_ui.options.menu;
             let modal = self.game_ui.options.modal();
             let dialog = self.game_ui.npc_dialog.is_some();
+            if self.game_ui.reward_events(&events)? {
+                self.dirty |= !events.is_empty();
+                return Ok(());
+            }
+            if dialog && !modal {
+                let (handled,command)=self.game_ui.quest_dialog_events(&events)?;
+                if handled {
+                    self.dirty=true;
+                    if let Some(req)=command {self.send(Request::Quest(req))?;}
+                    return Ok(());
+                }
+            }
             let filter = self.game_ui.chatting.filter;
             let choosing = self.game_ui.choosing_avatar();
             if self.game_ui.setting_stack_number() {
@@ -1866,6 +2023,159 @@ impl CharacterFlow {
                     _ => {}
                 }
                 return Ok(());
+            }
+            if !modal
+                && !dialog
+                && !choosing
+                && !self.game_ui.options.hidden
+                && let Some(active) = &self.active
+            {
+                if self.state.page == Page::Town {
+                    let actor = self.town.as_ref().context("missing town")?.entry.actor_id;
+                    let (handled,req)=self.game_ui.store_events(assets,&events,active.player.runtime.position(),scene.elapsed_ms,&mut self.state.modal)?;
+                    if handled{
+                        if events.iter().any(|e|matches!(e.kind,EventKind::ItemPicked(_))){scene.cancel_item_drag();}
+                        if let Some(cmd)=req{self.send(Request::Disjoint(cmd))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.cash_open(){
+                        if let Some(req)=self.game_ui.cash_events(assets,&events)?{self.send(Request::Cash(req))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.service_open(){
+                        if let Some(req)=self.game_ui.service_events(assets,&events,&mut self.state.modal)?{self.send(Request::Guild(req))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.guild_window.open{
+                        if let Some(req)=self.game_ui.guild_input(scene,&events,&mut self.state.modal,assets){self.send(Request::Guild(req))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.quest.owner.is_some(){
+                        if let Some(req)=self.game_ui.quest_events(&events,assets,scene.elapsed_ms)?{self.send(Request::Quest(req))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.convert.active {
+                        if let Some(cell)=self.game_ui.convert_events(assets,scene,&events,&mut self.state.modal)?{
+                            self.send(Request::Convert(cell))?;
+                        }
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    let (handled,mail)=self.game_ui.mail_events(
+                        assets,scene,&events,&mut self.state.modal,self.state.channel.as_ref(),
+                    )?;
+                    if handled {
+                        if let Some(request)=mail {self.send(Request::Mail(request))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.vending_open(){
+                        if let Some(request)=self.game_ui.vending_events(assets,scene,&events,&mut self.state.modal)?{
+                            self.send(Request::Vending(request))?;
+                        }
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    let (handled,gift)=self.game_ui.gift_events(assets,scene,&events,&mut self.state.modal)?;
+                    if handled {
+                        if let Some(gift)=gift {self.send(Request::GiveGift(gift))?;}
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    let (travel, entry) = self.game_ui.travel_events(&events, actor)?;
+                    if travel {
+                        if let Some(entry) = entry {
+                            self.send(Request::ChangeArea(entry))?;
+                        }
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.learning_open(){
+                        let confirming = self.game_ui.npc_modal();
+                        let character=self.state.selected.and_then(|id|self.state.characters.get(id)).context("missing character")?;
+                        if let Some(skill)=self.game_ui.learning_events(assets,scene,&events,character,&mut self.state.modal)?{
+                            self.send(Request::BuySkill(skill))?;
+                            self.dirty = true;
+                            return Ok(());
+                        }
+                        self.dirty |= !events.is_empty();
+                        // 常驻 4 和 5 分居两侧。只有确认窗独占输入，学习目录不吞掉右窗页签或底栏拖动。
+                        if confirming || self.game_ui.npc_modal() || self.state.modal.is_some()
+                            || events.iter().any(|e| e.name.starts_with("learn:")) {
+                            return Ok(());
+                        }
+                    }
+                    let (handled, order) =
+                        self.game_ui.production_events(assets, scene, &events)?;
+                    if handled {
+                        if let Some(order) = order {
+                            self.send(Request::Produce(order))?;
+                        }
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                }
+                if self.state.page == Page::Town && !self.game_ui.shop_open() {
+                    let (handled, request) = self.game_ui.upgrade_events(
+                        assets,
+                        scene,
+                        &events,
+                        active,
+                        &mut self.state.modal,
+                    )?;
+                    if handled {
+                        if let Some(req) = request {
+                            self.send(Request::Upgrade(req))?;
+                        }
+                        self.dirty |= !events.is_empty();
+                        if let Some(town) = &mut self.town {
+                            town.clear_input();
+                        }
+                        return Ok(());
+                    }
+                }
+                if self.game_ui.shop_open() {
+                    let (handled, order) =
+                        self.game_ui
+                            .trade_events(assets, scene, &events, &mut self.state.modal)?;
+                    if handled {
+                        if let Some(order) = order {
+                            self.send(Request::Trade(order))?;
+                        }
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                }
+                let was_modal = self.game_ui.npc_modal();
+                let (handled, request) = self.game_ui.npc_events(
+                    assets,
+                    scene,
+                    &events,
+                    active,
+                    &mut self.state.modal,
+                )?;
+                for visit in std::mem::take(&mut self.game_ui.quest.visits) {
+                    self.send(Request::Quest(visit))?;
+                }
+                if self.game_ui.guild_window.open && self.game_ui.data.guild.is_some() && !self.game_ui.guild_window.pending {
+                    self.game_ui.guild_window.pending=true;
+                    self.send(Request::Guild(dnf_protocol::guild::Command::List(true)))?;
+                }
+                if let Some(q) = request {
+                    self.send(Request::Repair(q))?;
+                }
+                if handled || was_modal {
+                    self.dirty |= !events.is_empty();
+                    if let Some(town) = &mut self.town {
+                        town.clear_input();
+                    }
+                    return Ok(());
+                }
             }
             let storage_before = self.game_ui.storage_open();
             self.dirty |= self.game_ui.events(&events, scene, assets)?;
@@ -1970,7 +2280,12 @@ impl CharacterFlow {
                         InventoryCommand::Booster(cell) if town => self.send(Request::Booster(cell))?,
                         InventoryCommand::Use(cell) if !town => {
                             let stk = &active.catalog.1.stackables[&cell.id];
-                            if let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, stk) {
+                            if let Some(item)=&stk.projectile {
+                                if active.player.prepare_throw(&assets.pvf,cell,item)? {
+                                    let now=self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
+                                    self.game_ui.stackable_cool_times.start(cell.id,stk.cool_time,now,true,false);
+                                }
+                            } else if let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, stk) {
                                 self.send(Request::UseStackable(cell, costs))?;
                             }
                         }
@@ -2206,7 +2521,9 @@ impl CharacterFlow {
             crate::game_ui::CNRDBaseInterface::experience(assets, &self.game_ui.data),
         )?;
         ui["hud"]["skill_slots"] =
-            serde_json::to_value(scene.skill_slots.values().collect::<Vec<_>>())?;
+            serde_json::to_value(scene.skill_slots.values().filter(|s| dnf_protocol::skill::QUICK_SLOTS.contains(&s.slot)).collect::<Vec<_>>())?;
+        ui["skill_inventory"] = serde_json::to_value(scene.skill_slots.values()
+            .filter(|s| !dnf_protocol::skill::QUICK_SLOTS.contains(&s.slot)).collect::<Vec<_>>())?;
         ui["status"] = serde_json::to_value(self.active.as_ref().map(|active| active.status()))?;
         let active = self.active.as_ref().map(|active| {
             serde_json::json!({
@@ -2399,6 +2716,13 @@ impl CharacterFlow {
                 &mut self.state.modal,
             )?;
             self.receive_chat(frame, active.actor_id);
+            if frame.kind == 0 && frame.opcode == dnf_protocol::upgrade::ITEM_NOTICE
+                && let Some(notice) = dnf_protocol::upgrade::UpgradeNotice::read(&frame.body)?
+                && let Some(actor) = self.party.characters.get(&notice.actor)
+            {
+                self.game_ui.upgrade_notice(assets, &actor.name, notice)?;
+                self.dirty = true;
+            }
         }
         if let Some(town) = &mut self.town {
             town.party = self.party.own;
@@ -2415,7 +2739,46 @@ impl CharacterFlow {
         } else {
             None
         };
+        let previous_job=self.game_ui.data.current.as_ref().map_or(0,|c|c.expert_job);
         let local = self.game_ui.data.receive(frame.opcode, &frame.body)?;
+        if frame.opcode==dnf_protocol::quest::ACCEPTABLE_QUEST_LIST {
+            // 通知 21 重新开放的任务不能继续被旧选角完成位挡住。
+            for key in &self.game_ui.data.acceptable_quests{
+                self.game_ui.completed_quests.remove(key);
+            }
+        }
+        if previous_job!=0 && self.game_ui.data.current.as_ref().is_some_and(|c|c.expert_job==0)
+            && let Some(table)=assets.equipped_catalog()?.1.expert_job(previous_job){
+            for &id in &table.quests{
+                self.game_ui.completed_quests.remove(&u16::try_from(id)?);
+            }
+        }
+        // 437998 转 431A5F 打开提示，4379A3 只写入公会系统消息。
+        if frame.opcode == dnf_protocol::guild::GUILD_AGIT_CREATED {
+            self.state.modal = Some(Modal::Notice { message: assets.strings.getStr(21484)?.to_owned() });
+            self.dirty = true;
+        } else if frame.opcode == dnf_protocol::guild::GUILD_AGIT_DELETED {
+            self.game_ui.chatting.system_notice(31, assets.strings.getStr(21488)?.to_owned());
+            if let Some(town) = &self.town
+                && let Some(entry) = dnf_game::town::deleted_agit_exit(
+                    &assets.pvf, &town.entry, town.agit_origin,
+                )?
+            {
+                self.send(Request::ChangeArea(entry))?;
+            }
+            self.dirty = true;
+        }
+        if frame.opcode==dnf_protocol::guild::GUILD_INFO && self.game_ui.guild_window.open && self.game_ui.guild_window.invite.is_none(){
+            self.game_ui.refresh_guild_window();
+        }
+        if frame.opcode==dnf_protocol::guild::GUILD_INVITATION && self.state.page==Page::Town {
+            self.game_ui.open_guild()?;
+            self.game_ui.guild_window.invite=self.game_ui.data.guild_invitation.take();
+            self.dirty=true;
+        }
+        if frame.opcode==dnf_protocol::guild::GUILD_MEMBER_GRADE && frame.body==[5] {
+            self.game_ui.guild_window.open=false;
+        }
         if frame.opcode == dnf_protocol::item_attr::ITEM_LOCK_LIST {
             self.dirty = true;
             return Ok(());
@@ -2494,7 +2857,7 @@ impl CharacterFlow {
             ) if self.state.page == Page::Town => {
                 active.install_stamina(&assets.pvf, character, data)?;
             }
-            (dnf_protocol::skill::SKILL_INFO, _) => {
+            (dnf_protocol::skill::SKILL_INFO | dnf_protocol::guild::GUILD_INFO | dnf_protocol::guild::GUILD_MEMBER_GRADE, _) if data.skill_info.is_some() => {
                 active.install_skill_info(
                     &assets.pvf,
                     data.skill_info.as_ref().context("missing SKILL_INFO")?,
@@ -2598,6 +2961,9 @@ impl Controller for CharacterFlow {
         if self.game_ui.chatting.editing() && down {
             return false;
         }
+        if down && self.game_ui.npc_active() {
+            return false;
+        }
         if down && self.item_keyboard() && self.game_ui.item_key(key, true) {
             return true;
         }
@@ -2676,6 +3042,21 @@ impl Controller for CharacterFlow {
             if key == "Escape" {
                 self.dirty |= room.loot_click("loot:cancel");
             }
+            return Ok(true);
+        }
+        if self.game_ui.mail_open() && self.state.modal.is_none() && !self.game_ui.setting_stack_number() {
+            if scene.is_composing(){return Ok(false)}
+            if key=="Escape"{
+                self.game_ui.mail_escape()?;
+                self.dirty=true;
+                return Ok(true)
+            }
+            return Ok(!scene.is_editing())
+        }
+        if self.game_ui.npc_modal() && self.state.modal.is_none() && !self.party.asking() {
+            if key=="Tab" && !scene.is_composing() && self.game_ui.cycle_store(scene)? {return Ok(true)}
+            if self.game_ui.editing_npc() && (scene.is_composing() || (scene.is_editing() && key!="Escape")) {return Ok(false)}
+            self.dirty |= self.game_ui.key(key)?;
             return Ok(true);
         }
         if self.game_ui.confirming_discard() && self.state.modal.is_none() {
@@ -2836,6 +3217,11 @@ impl Controller for CharacterFlow {
             self.game_ui.item_key(key, false);
             return Ok(true);
         }
+        if self.state.page==Page::Town && self.state.modal.is_none() && !scene.is_editing()
+            && self.game_ui.expert_key(key)? {
+            self.dirty=true;
+            return Ok(true);
+        }
         if matches!(self.state.page, Page::Town | Page::Dungeon)
             && self.state.modal.is_none()
             && !scene.is_editing()
@@ -2934,6 +3320,11 @@ impl Controller for CharacterFlow {
     }
     /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
+        self.dirty |= self.game_ui.npc_pointer(scene);
+        if self.game_ui.npc_active() {
+            scene.town_destination = None;
+            scene.town_click = None;
+        }
         if let Some(selection) = &mut self.worldmap
             && self.state.modal.is_none()
         {
@@ -3144,6 +3535,162 @@ impl Controller for CharacterFlow {
                         dungeon.material_result(active, &assets.pvf, ok)?;
                     }
                 }
+                Response::SkillBought(result,frames)=>{
+                    self.channel_frames(assets,scene,frames)?;
+                    match result{
+                        Ok(learned)=>{
+                            let data=&mut self.game_ui.data;
+                            learned.install(data)?;
+                            let character=self.state.selected.and_then(|id|self.state.characters.get(id)).context("missing character")?;
+                            self.active.as_mut().context("missing actor")?.install_skill_info(
+                                &assets.pvf,data.skill_info.as_ref().context("missing skill info")?,character,data,false)?;
+                            self.game_ui.update_extension();
+                        }
+                        Err(code)=>self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(if code==0x16{770}else{1250})?.to_owned()})
+                    }
+                    self.dirty=true;
+                }
+                Response::VendingResult(result,frames) => {
+                    self.channel_frames(assets,scene,frames)?;
+                    self.game_ui.vending_result(assets,scene,result,&mut self.state.modal)?;
+                    self.dirty=true;
+                }
+                Response::Converted(result,frames) => {
+                    self.game_ui.convert_reply(assets,result,&mut self.state.modal)?;
+                    self.channel_frames(assets,scene,frames)?;
+                    self.dirty=true;
+                }
+                Response::MailResult(request,result,frames) => {
+                    self.game_ui.mail_result(assets,request,result,&frames,&mut self.state.modal)?;
+                    self.channel_frames(assets,scene,frames)?;
+                    self.dirty=true;
+                }
+                Response::GiftResult(request,result,frames) => {
+                    self.channel_frames(assets,scene,frames)?;
+                    self.game_ui.gift_result(assets,scene,request,result,&mut self.state.modal)?;
+                    self.dirty=true;
+                }
+                Response::Disjoint(cmd,result,frames)=>{
+                    self.channel_frames(assets,scene,frames)?;
+                    self.game_ui.store_result(assets,cmd,result,&mut self.state.modal)?;
+                    self.dirty=true;
+                }
+                Response::Guild(cmd,error,frames)=>{
+                    self.channel_frames(assets,scene,frames)?;
+                    self.game_ui.guild_result(assets,&cmd,error,&mut self.state.modal)?;
+                    if error.is_none() && matches!(cmd,dnf_protocol::guild::Command::Create(..)|dnf_protocol::guild::Command::SubmitRegistration|dnf_protocol::guild::Command::ChangeGrade(..)|dnf_protocol::guild::Command::Remove(..)|dnf_protocol::guild::Command::Delegate(..)) && self.game_ui.guild_window.open {
+                        self.game_ui.guild_window.pending=true;
+                        self.send(Request::Guild(dnf_protocol::guild::Command::List(true)))?;
+                    }
+                    self.dirty=true;
+                }
+                Response::Quest(request,reply,frames)=>{
+                    use dnf_protocol::quest::Reply;
+                    self.channel_frames(assets,scene,frames)?;
+                    if let dnf_protocol::quest::Request::Building(id,_) = request {
+                        if let Reply::Progress(remaining)=reply && let Some(current)=self.game_ui.quest.active.get_mut(&id) {
+                            *current=remaining;
+                        }
+                    } else {
+                        self.game_ui.quest_result(request,!matches!(reply,Reply::Error(_)));
+                    }
+                    if let Reply::Reward(reward)=reply {
+                        self.game_ui.open_quest_reward(request.id(),reward)?;
+                    } else if matches!(reply,Reply::Error(0x17)){
+                        self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(40002)?.replace("%d","10")});
+                    }
+                    self.dirty=true;
+                }
+                Response::Produced(result, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if let Ok(Some([ok,bad]))=result{
+                        self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(44096)?.replacen("%d",&ok.to_string(),1).replace("%d",&bad.to_string())});
+                    }
+                    if let Err(code) = result {
+                        let text = match code {
+                            10 => 751,
+                            23 => 1657,
+                            _ => 929,
+                        };
+                        self.state.modal = Some(Modal::Notice {
+                            message: assets.strings.getStr(text)?.to_owned(),
+                        });
+                    }
+                    self.dirty = true;
+                }
+                Response::Traded(error, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if let Some(code) = error {
+                        let text = match code {
+                            10 => 751,
+                            23 => 402,
+                            _ => 1657,
+                        };
+                        self.state.modal = Some(Modal::Notice {
+                            message: assets.strings.getStr(text)?.to_owned(),
+                        });
+                    }
+                    self.dirty = true;
+                }
+                Response::Purchased(result,frames) => {
+                    self.channel_frames(assets,scene,frames)?;
+                    self.game_ui.cash_result(assets,&result,&mut self.state.modal)?;
+                    self.dirty=true;
+                }
+                Response::Upgraded(operation, reply, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    self.game_ui.upgrade_result(
+                        assets,
+                        scene,
+                        operation,
+                        reply,
+                        &mut self.state.modal,
+                    )?;
+                    self.dirty = true;
+                }
+                Response::Repaired(quote, reply, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    match reply {
+                        Ok(balance) => {
+                            self.game_ui.data.apply_repair(&quote.changes, balance)?;
+                            if quote
+                                .changes
+                                .iter()
+                                .any(|c| c.target.space == 3 && c.before == 0)
+                            {
+                                let active =
+                                    self.active.as_mut().context("missing repair actor")?;
+                                let details = self
+                                    .game_ui
+                                    .data
+                                    .local_details()
+                                    .context("missing repair details")?;
+                                let character = self
+                                    .state
+                                    .selected
+                                    .and_then(|id| self.state.characters.get(id))
+                                    .context("missing repair character")?;
+                                active.install_details(
+                                    &assets.pvf,
+                                    character,
+                                    details,
+                                    self.state.page == Page::Dungeon,
+                                )?;
+                                active.sync_gravity(&self.game_ui.data)?;
+                            }
+                            scene.audio.play("ITEM_REPAIR");
+                        }
+                        Err(code) => {
+                            self.state.modal = Some(Modal::Notice {
+                                message: assets
+                                    .strings
+                                    .getStr(if code == 10 { 751 } else { 1106 })?
+                                    .to_owned(),
+                            })
+                        }
+                    }
+                    self.dirty = true;
+                }
                 Response::Worn(slot, changed, frames) => {
                     self.channel_frames(assets, scene, frames)?;
                     if changed {
@@ -3257,6 +3804,10 @@ impl Controller for CharacterFlow {
                 }
                 Response::Selected(body) => {
                     let selection = dnf_protocol::town::Selection::parse(&body)?;
+                    self.game_ui.quest.active=selection.active_quests.clone();
+                    self.game_ui.completed_quests = dnf_game::town::travel::read_completed(
+                        &assets.pvf, &selection.quest_bits,
+                    )?;
                     match CNRDConfigFile::for_account(&assets.root, &self.account).load_filter() {
                         Ok(Some(filter)) => self.game_ui.chatting.filter = filter,
                         Ok(None) => {}
@@ -3279,6 +3830,7 @@ impl Controller for CharacterFlow {
                         .selected
                         .and_then(|index| self.state.characters.get(index))
                         .context("selected character missing")?;
+                    self.game_ui.quest.pvp_grade=character.pvp_grade;
                     town.prepare_player(assets, character)?;
                     town.apply_keys(&self.saved_options.keys);
                     let entry = town.entry.clone();
@@ -3304,6 +3856,7 @@ impl Controller for CharacterFlow {
                 Response::ChangedArea(entry, frames) => {
                     let town = self.town.as_mut().context("town scene missing")?;
                     self.game_ui.close_storage()?;
+                    self.game_ui.close_npc()?;
                     town.change_area(assets, entry)?;
                     self.channel_frames(assets, scene, frames)?;
                     // 新地图 ANI 重新计时，城镇移动与界面仍用连续会话时钟。
@@ -3479,6 +4032,7 @@ impl Controller for CharacterFlow {
             && !self.state.pending
         {
             let input = self.state.modal.is_none()
+                && !self.game_ui.npc_active()
                 && !scene.is_editing()
                 && !self.game_ui.options.captures_keys()
                 && self.game_ui.manager.accepts_gameplay_input();
@@ -3498,6 +4052,13 @@ impl Controller for CharacterFlow {
                 &mut self.game_ui,
             )?;
             self.dirty = true;
+        }
+        if self.state.page==Page::Dungeon && !self.state.pending
+            && let Some(active)=&mut self.active
+            && let Some(cell)=active.player.release_throw()
+            && self.game_ui.data.inventory.item(0,cell.slot).is_some_and(|m|m.id==cell.id)
+            && let Some(costs)=dnf_game::inventory::use_costs(&self.game_ui.data.inventory,cell.slot,&active.catalog.1.stackables[&cell.id]){
+            self.send(Request::UseStackable(cell,costs))?;
         }
         let rolling = self.state.page == Page::Dungeon
             && self.dungeon.as_ref().is_some_and(|d| d.rolling_score());
@@ -3556,8 +4117,20 @@ impl Controller for CharacterFlow {
             }
             if let Some(dungeon) = &mut self.dungeon {
                 let network = self.network.as_ref().context("missing channel")?;
-                if !self.game_ui.options.modal() && self.active.as_ref().is_some_and(|a|self.party.can_select(a.actor_id)){
+                if !self.game_ui.options.modal()
+                    && !self.game_ui.shop_open()
+                    && !self.game_ui.npc_modal()
+                    && self
+                        .active
+                        .as_ref()
+                        .is_some_and(|a| self.party.can_select(a.actor_id))
+                {
                     dungeon.eplp_pointer(scene.pointer);
+                }
+                if let Some((index,difficulty,objects))=dungeon.destroyed_buildings() {
+                    for request in self.game_ui.quest.building_requests(assets,index,difficulty,&objects)? {
+                        network.requests.send(Request::Quest(request)).context("quest worker stopped")?;
+                    }
                 }
                 for (opcode, body) in dungeon.commands.drain(..) {
                     network
@@ -3585,6 +4158,7 @@ impl Controller for CharacterFlow {
                 && !self.party.blocked()
             {
                 let accepts_input = self.state.modal.is_none()
+                    && !self.game_ui.npc_active()
                     && !scene.is_editing()
                     && !self.game_ui.options.captures_keys()
                     && self.game_ui.manager.accepts_gameplay_input();
@@ -3680,11 +4254,40 @@ impl Controller for CharacterFlow {
                 && !self.game_ui.options.modal()
                 && !self.game_ui.options.hidden
                 && !scene.fullscreen_cutscene
+                && !self.game_ui.npc_modal()
                 && self.game_ui.npc_dialog.is_none()
                 && self.worldmap.is_none()
                 && !self.party.blocked();
             self.dirty |= self.game_ui.chatting.sync_input(scene, font, enabled)?;
             self.dirty |= self.game_ui.chatting.pointer(scene, enabled);
+        }
+        if self.state.page==Page::Town && self.game_ui.guild_window.open && self.game_ui.guild_window.refresh && !self.game_ui.guild_window.pending {
+            self.game_ui.guild_window.refresh=false;
+            self.game_ui.guild_window.pending=true;
+            self.send(Request::Guild(dnf_protocol::guild::Command::List(true)))?;
+        }
+        if self.state.page == Page::Town {
+            self.dirty |= self.game_ui.tick_store(scene.elapsed_ms);
+            if let Some(cmd) = self.game_ui.submit_store(assets, scene.elapsed_ms, &mut self.state.modal, &mut self.dirty)? {
+                self.send(Request::Disjoint(cmd))?;
+            }
+        }
+        if self.state.page == Page::Town
+            && let Some(order)=self.game_ui.tick_expert(scene.elapsed_ms,&mut self.dirty)?{
+            self.send(Request::Produce(order))?;
+        }
+        if self.state.page == Page::Town
+            && self.game_ui.vending_open() {
+            self.dirty |= self.game_ui.tick_vending(scene.elapsed_ms);
+        }
+        if self.state.page == Page::Town
+            && let Some(request) = self.game_ui.tick_upgrade(
+                scene,
+                !self.state.pending && self.state.modal.is_none() && self.worldmap.is_none(),
+                &mut self.dirty,
+            )
+        {
+            self.send(Request::Upgrade(request))?;
         }
         if self.game_ui.tick_stamina(scene.elapsed_ms,
             self.state.page == Page::Town && self.worldmap.is_none(),

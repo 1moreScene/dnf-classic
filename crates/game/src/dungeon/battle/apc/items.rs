@@ -18,16 +18,7 @@ pub(super) struct Projectile {
     pub(super) style: i32,
 }
 
-/// 784317、6DD00A、707E66、735D85、75D898 依次写 +2D40、+2D44、+2D48。
-pub(super) fn throw_origin(job: i32) -> (i32, i32, usize) {
-    match job {
-        1 => (65, 50, 1),
-        2 => (44, 65, 2),
-        5 => (60, 50, 2),
-        3 | 4 => (43, 60, 1),
-        _ => (44, 65, 1),
-    }
-}
+use crate::jobs::common::throw_origin;
 
 struct Stack {
     summon: Option<dnf_pvf::equipment::ItemSummon>,
@@ -77,6 +68,7 @@ pub(super) struct QuickItems {
     preparing: Option<usize>,
     summon: Option<dnf_pvf::equipment::ItemSummon>,
     pub(super) released: Option<Projectile>,
+    pub(super) mastery_target: Option<[u16;2]>,
 }
 
 impl QuickItems {
@@ -151,31 +143,8 @@ impl QuickItems {
                     values: [48001, 2, 0, 0, 0, 0],
                     particle: String::new(),
                 })
-            } else if matches!(kind, "[throw]" | "[set]") {
-                let data = doc.field("[int data]")?;
-                ensure!(
-                    data.values.len() == 6 && data.integer(4)? == 0,
-                    "unsupported APC throw {id}"
-                );
-                Some(Projectile {
-                    registered: false,
-                    style: if kind == "[set]" { 2 } else { 1 },
-                    values: [
-                        data.integer(0)?,
-                        data.integer(1)?,
-                        data.integer(2)?,
-                        data.integer(3)?,
-                        data.integer(4)?,
-                        data.integer(5)?,
-                    ],
-                    particle: doc
-                        .get("[string data]")
-                        .and_then(|r| r.values.first())
-                        .map(|p| p.to_ascii_lowercase())
-                        .unwrap_or_default(),
-                })
             } else {
-                None
+                stk.projectile.as_ref().map(|v|Projectile{registered:false,style:v.style,values:v.values,particle:v.particle.clone()})
             };
             if let Some(object) = &mut projectile {
                 // 610BCD 的通用工厂查询。每组快捷格只读一次 LST，缺号不生成创建许可。
@@ -293,10 +262,7 @@ impl QuickItems {
         let Some(projectile) = s.projectile.as_ref().filter(|o| o.style != 0) else {
             return self.commit(n, p, now);
         };
-        if !matches!(
-            p.runtime.action.state,
-            CharacterState::Standing | CharacterState::Running
-        ) || s.count == 0
+        if !p.can_throw_item() || s.count == 0
             || s.minimum > i32::from(p.runtime.level)
             || self.cooling(n as i32 + 1, now)
             || p.runtime.hp.dead
@@ -348,7 +314,8 @@ impl QuickItems {
     pub(super) fn take_projectile(&mut self) -> Option<Projectile> {
         self.released.take()
     }
-    /// 载入角色前判断是否需要登记投掷动作。
+    /// 核对 APC 表中确实含有投掷动作。
+    #[cfg(test)]
     pub(super) fn throws(&self) -> bool {
         self.slots.iter().flatten().any(|s| s.projectile.as_ref().is_some_and(|o| o.style != 0))
     }
@@ -440,6 +407,7 @@ impl QuickItems {
                 .iter()
                 .map(|(c, _)| c.clone())
                 .chain(self.aura_changes.iter().cloned())
+                .chain(p.runtime.common_skills.changes().cloned())
                 .collect(),
         )? {
             p.on_attributes_changed(true, false)?;

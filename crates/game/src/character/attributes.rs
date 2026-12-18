@@ -58,6 +58,8 @@ pub struct CharacterAttributes {
     pub armor_ignore_defense: [i32; 2],
     pub defense_bonus_percent: [i32; 2],
     pub flat_reduction: [f32; 2],
+    #[serde(skip)]
+    pub back_critical_hit: [f32; 2],
     pub critical_hit: [f32; 2],
     pub hit_rate: f32,
     /// +338 与 +340 分开，前者进入 STUCK 分派，后者是面板命中率。
@@ -186,6 +188,7 @@ impl CharacterAttributes {
             armor_ignore_defense: [0; 2],
             defense_bonus_percent: [0; 2],
             flat_reduction: [0.; 2],
+            back_critical_hit: [0.; 2],
             critical_hit: [0.; 2],
             hit_rate: 0.,
             stuck_on_attack: 0.,
@@ -358,6 +361,7 @@ impl CharacterAttributes {
         self.armor_ignore_defense = [0; 2];
         self.defense_bonus_percent = [0; 2];
         self.flat_reduction = [0.; 2];
+        self.back_critical_hit = [0.; 2];
         self.critical_hit = [0.; 2];
         self.hit_rate = 0.;
         self.stuck_on_attack = 0.;

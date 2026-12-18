@@ -14,6 +14,11 @@ pub(crate) enum CursorAction {
     Normal,
     Player,
     Npc,
+    SkillNpc,
+    Disjoint,
+    Buy,
+    Sell,
+    Repair,
     Deposit,
     Withdraw,
     Lock,
@@ -43,7 +48,7 @@ impl CNRDCursor {
         assets.mount("town-player-resources.json")?;
         assets.sprite(BASE, 62)?;
         assets.sprite(BASE, 63)?;
-        for frame in 120..=127 {
+        for frame in (120..=127).chain(220..=222).chain([9]) {
             assets.sprite(BASE, frame)?;
         }
         for frame in (157..=164).chain(193..=200) {
@@ -97,6 +102,13 @@ impl CNRDCursor {
                     62
                 }
             }
+            // A6BDC1 对应模式六。
+            CursorAction::Repair => 9,
+            CursorAction::Disjoint => self.action_frame(117, now),
+            CursorAction::Buy => self.action_frame(67, now),
+            CursorAction::Sell => self.action_frame(71, now),
+            // A6BC79、A6BD6E 的技能指针只有三帧。
+            CursorAction::SkillNpc => 220 + ((now / 180) % 3) as i32,
             CursorAction::Npc => 120 + ((now / 180) % 4) as i32,
             CursorAction::Deposit => self.action_frame(196, now),
             CursorAction::Withdraw => self.action_frame(200, now),

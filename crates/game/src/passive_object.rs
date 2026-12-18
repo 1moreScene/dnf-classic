@@ -1961,6 +1961,8 @@ pub struct ObjectWorld {
     pending_attacks: std::collections::HashMap<u32, crate::combat::character_damage::InheritedAttack>,
     pub(crate) landed: Vec<(Identity, Arc<ObjectDefinition>, i32, [i32; 3], Option<bool>)>,
     map_releases: Vec<Identity>,
+    /// 945A43..945A7F 只在地图实例实际销毁时产生一次任务事件，不以掉落释放代替销毁。
+    pub destroyed_map_objects: Vec<u32>,
     bells: Vec<(i32,[i32;3])>,
     pub map_animations: Vec<([i32; 3], AttachedAnimation)>,
     hp_numbers: Vec<damage::Number>,
@@ -2518,6 +2520,9 @@ impl ObjectWorld {
         }
         self.collect_outputs();
         for o in self.instances.iter_mut().filter(|o| o.dead) {
+            if o.destroying && o.peer_id.is_some_and(|id|id[0]==dnf_protocol::peer::MAP_OBJECT_NETWORK) {
+                self.destroyed_map_objects.push(o.definition.index);
+            }
             self.released_vines
                 .extend(o.vine_targets.drain(..).map(|mut v| {
                     v.ended = true;

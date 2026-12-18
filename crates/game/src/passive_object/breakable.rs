@@ -873,6 +873,33 @@ impl ObjectWorld {
     }
 }
 
+/// 使用原始建筑目标逐一验证控制端销毁和队员收到重复销毁包都只产生一次任务事件。
+#[test]
+fn quest_building_destroy() -> Result<()> {
+    use dnf_protocol::peer::MAP_OBJECT_NETWORK;
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    for index in [815,818,819,8333,8500,8824] {
+        let template=std::sync::Arc::new(ObjectDefinition::load(&pvf,index)
+            .with_context(||format!("quest object {index}"))?);
+        for remote in [false,true] {
+            let mut world=ObjectWorld::default();
+            world.create_stationary(template.clone(),[300,200,0],true,6,0,(MAP_OBJECT_NETWORK,Some(9)))?;
+            world.install_map_control(Vec::new().into(),remote);
+            let id=world.instances[0].peer_id.context("missing map instance")?;
+            for _ in 0..2 {
+                if remote {world.receive_destroy(id)?;} else {world.instances[0].destroy()?;}
+            }
+            world.advance_on_map(1,[0;3],true,None)?;
+            world.advance_on_map(2,[0;3],true,None)?;
+            assert_eq!(world.destroyed_map_objects,[index]);
+        }
+    }
+    Ok(())
+}
+
 /// 校验原始模板表与延迟分支。在警告结束前不可二次消耗耐久或提前创建。
 #[test]
 fn breakable_warning() -> Result<()> {

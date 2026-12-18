@@ -66,6 +66,85 @@ pub struct DialogImages {
     pub path: String,
     pub pairs: Vec<[i32; 2]>,
 }
+/// A11380 用发言者类型选择头像索引及名称来源，三个编号空间互相独立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogSpeaker {
+    Npc(i32),
+    Apc(i32),
+    Monster(i32),
+}
+
+impl DialogSpeaker {
+    /// A0CD50 以对应表内的编号比较相邻发言者，零号为当前角色。
+    pub fn number(self) -> i32 {
+        match self {
+            Self::Npc(n) | Self::Apc(n) | Self::Monster(n) => n,
+        }
+    }
+}
+
+/// A16120 的每段记录中，声音、颜色和速度分别为两项字符串组成的数组。
+#[derive(Debug, Default, Clone)]
+pub struct DialogEffects {
+    pub sounds: Vec<(String, String)>,
+    pub colors: Vec<(String, [u8; 4])>,
+    pub speeds: Vec<(i32, String)>,
+}
+impl DialogEffects {
+    /// A13CC0 先保存参数，再保存可选的关联文字。A0F4E0 按低字节在前组成 RGBA。
+    pub fn parse(line: &str) -> (String, Self) {
+        let mut effects = Self::default();
+        let mut body = String::new();
+        let mut rest = line;
+        while let Some((before, after)) = rest.split_once('<') {
+            let Some((tag, end)) = after.split_once('>') else {
+                break;
+            };
+            let Some((kind, args)) = tag.split_once("::") else {
+                body.push_str(before);
+                body.push('<');
+                rest = after;
+                continue;
+            };
+            let (value, target) = args.split_once("::").unwrap_or((args, ""));
+            body.push_str(before);
+            match kind {
+                "color" => {
+                    if let Some(rgb) = value.strip_prefix("RGB(").and_then(|s| s.strip_suffix(')'))
+                    {
+                        let mut parts = rgb.split(',');
+                        let mut byte = || parts.next()?.trim().parse::<i32>().ok().map(|v| v as u8);
+                        if let (Some(r), Some(g), Some(b)) = (byte(), byte(), byte()) {
+                            effects.colors.push((target.into(), [r, g, b, 255]));
+                        }
+                    }
+                }
+                "speed" => effects
+                    .speeds
+                    .push((value.trim().parse().unwrap_or(0), target.into())),
+                "sound" => effects.sounds.push((value.into(), target.into())),
+                _ => {
+                    body.push('<');
+                    body.push_str(tag);
+                    body.push('>');
+                }
+            }
+            rest = end;
+        }
+        body.push_str(rest);
+        (body, effects)
+    }
+
+    /// A11962..A11AAC 以 UTF-16 长度扣除指定文字，速度参数为该段的总毫秒数。
+    pub fn duration(&self, body: &str) -> u64 {
+        let units = body.encode_utf16().count() as i64;
+        let duration = self.speeds.iter().fold(units * 30, |sum, (ms, target)| {
+            sum + i64::from(*ms) - 30 * target.encode_utf16().count() as i64
+        });
+        duration.clamp(400, 80000) as u64
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct DialogWindowImageIndex {
     pub npc: Option<DialogImages>,
@@ -98,19 +177,67 @@ impl DialogWindowImageIndex {
     }
     /// A10F58 解析已本地化的 NPC 说话者，A11380 使用其编号查头像，前缀不属于显示文字。
     pub fn npc_line<'a>(&self, line: &'a str) -> Result<(&str, i32, &'a str)> {
-        let (number, text) = line
-            .trim_start()
-            .strip_prefix("<npc::")
-            .and_then(|s| s.split_once('>'))
-            .context("expected NPC dialog speaker")?;
-        let id = number.parse::<i32>()?;
-        let images = self.npc.as_ref().context("missing NPC image table")?;
+        let Some((speaker @ DialogSpeaker::Npc(_), text)) = Self::speaker_line(line)? else {
+            bail!("expected NPC dialog speaker")
+        };
+        let (path, frame) = self.face(speaker, None)?;
+        Ok((path, frame, text))
+    }
+    /// A10F58、A10FEA、A1107D 读有符号编号，未指定发言者的行沿用当前发言者。
+    pub fn speaker_line(line: &str) -> Result<Option<(DialogSpeaker, &str)>> {
+        for (prefix, kind) in [
+            ("<npc::", DialogSpeaker::Npc as fn(i32) -> DialogSpeaker),
+            ("<apc::", DialogSpeaker::Apc),
+            ("<monster::", DialogSpeaker::Monster),
+        ] {
+            if let Some(rest) = line.trim_start().strip_prefix(prefix) {
+                let (id, text) = rest
+                    .split_once('>')
+                    .context("unterminated dialog speaker")?;
+                return Ok(Some((kind(id.parse()?), text)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// A113E5..A11860 的零号为玩家，负号发言者与索引表内的负帧号分开处理。
+    pub fn face(&self, speaker: DialogSpeaker, job: Option<u8>) -> Result<(&str, i32)> {
+        use DialogSpeaker::*;
+        let npc_frame = |frame| {
+            Ok((
+                self.npc
+                    .as_ref()
+                    .context("missing NPC faces")?
+                    .path
+                    .as_str(),
+                frame,
+            ))
+        };
+        let (table, id) = match speaker {
+            Npc(0) | Apc(0) | Monster(0) => {
+                let job = job.context("missing dialog player")?;
+                return npc_frame(
+                    *[51, 53, 55, 52, 54, 49]
+                        .get(usize::from(job))
+                        .context("invalid dialog job")?,
+                );
+            }
+            Npc(-1) | Apc(-1) | Monster(-1) => return npc_frame(43),
+            Monster(-2) => return npc_frame(48),
+            Npc(id) => (&self.npc, id),
+            Apc(id) => (&self.apc, id),
+            Monster(id) => (&self.monster, id),
+        };
+        let images = table.as_ref().context("missing dialog image table")?;
         let [_, frame] = *images
             .pairs
             .iter()
             .find(|pair| pair[0] == id)
-            .context("missing NPC face")?;
-        ensure!(frame >= 0, "unsupported NPC face mode");
-        Ok((&images.path, frame, text))
+            .context("missing dialog face")?;
+        if frame == -2 {
+            return npc_frame(48);
+        }
+        ensure!(frame >= 0, "unknown dialog face mode");
+        Ok((&images.path, frame))
     }
 }

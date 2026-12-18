@@ -27,7 +27,7 @@ pub(super) struct CNRDStaminaRecoverConfirmWindow {
 }
 
 /// 4257B1 与 42BA89 都更新当前角色的紧凑记录。面板不另行推算恢复进度。
-fn current(data: &PlayerData) -> Option<u8> {
+pub(super) fn current(data: &PlayerData) -> Option<u8> {
     data.local_details()?
         .stats
         .raw
@@ -74,6 +74,24 @@ pub(super) fn draw_stamina(
 }
 
 impl GameUi {
+    /// 城镇 NPC 与 HUD 共用同一份虚弱状态、对白和恢复费用。
+    pub(super) fn open_recovery(&mut self, assets: &Assets) -> Result<()> {
+        if current(&self.data).is_none() || self.stamina.is_some() {
+            return Ok(());
+        }
+        let lines = recover_dialog(&assets.pvf)?;
+        let speech = assets.script_text(lines.first().context("missing recovery dialog")?)?;
+        let costs = StaminaRecoveryCost::load(&assets.pvf)?;
+        self.manager
+            .open(RECOVERY, [(640 - 18 * 12) / 2, (480 - 20 * 13) / 2])?;
+        self.stamina = Some(CNRDStaminaRecoverConfirmWindow {
+            costs,
+            speech,
+            started: None,
+        });
+        Ok(())
+    }
+
     /// 关闭时释放计时器和对话。自然恢复至满值也走此路径。
     fn close_stamina(&mut self) -> Result<()> {
         self.stamina = None;
@@ -109,17 +127,7 @@ impl GameUi {
             .filter(|e| matches!(e.kind, EventKind::Clicked))
         {
             if event.name == "hud:stamina" && self.stamina.is_none() {
-                let lines = recover_dialog(&assets.pvf)?;
-                let speech =
-                    assets.script_text(lines.first().context("missing recovery dialog")?)?;
-                let costs = StaminaRecoveryCost::load(&assets.pvf)?;
-                self.manager
-                    .open(RECOVERY, [(640 - 18 * 12) / 2, (480 - 20 * 13) / 2])?;
-                self.stamina = Some(CNRDStaminaRecoverConfirmWindow {
-                    costs,
-                    speech,
-                    started: None,
-                });
+                self.open_recovery(assets)?;
                 return Ok(true);
             }
             let Some(win) = &mut self.stamina else {

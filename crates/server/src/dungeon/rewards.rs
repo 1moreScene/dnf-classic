@@ -95,6 +95,7 @@ const EXPERIENCE: [u32; 99] = [
 ];
 
 pub(super) struct RewardRules {
+    amplify: dnf_pvf::equipment::AmplifyItem,
     server: Doc,
     monster: Doc,
     world: Doc,
@@ -182,7 +183,7 @@ fn mob_drop_trials() -> Result<()> {
 }
 
 /// 参考服的 A66BaseExperiencePenalty 以怪物减角色计算等级差。
-fn penalty(hero: u8, mob: u8) -> f64 {
+pub(super) fn penalty(hero: u8, mob: u8) -> f64 {
     let value: f32 = match i32::from(mob) - i32::from(hero) {
         ..=-7 | 10.. => 0.05,
         -6 => 0.2,
@@ -201,6 +202,7 @@ impl RewardRules {
     pub fn load(pvf: &Archive) -> Result<Self> {
         let read = |p: &str| Doc::parse(&pvf.read(p)?).with_context(|| p.to_string());
         Ok(Self {
+            amplify: dnf_pvf::equipment::AmplifyItem::load(pvf)?,
             server: read("etc/serverparameter.etc")?,
             world: read("etc/worlddrop.etc")?,
             world_rows: BTreeMap::new(),
@@ -440,6 +442,19 @@ pub(super) fn grant_item(
     index: u32,
     quantity: u32,
 ) -> Result<Option<(u16, Frame)>> {
+    grant_instance(tx, id, rules, index, quantity, 0, 0)
+}
+
+/// 地面物品通知已包含异次元类型和值，拾取及队伍试投时均不得重新抽取。
+pub(super) fn grant_instance(
+    tx: &rusqlite::Connection,
+    id: i64,
+    rules: &RewardRules,
+    index: u32,
+    quantity: u32,
+    enhance: u8,
+    value: u16,
+) -> Result<Option<(u16, Frame)>> {
     // 预分配装备的 additional 是品级种子，不能当成堆叠数量。
     if let Some(&(durability, sealed)) = rules.buildings.selected.get(&index) {
         let space = rules.routing[&index].space;
@@ -449,9 +464,9 @@ pub(super) fn grant_item(
             dnf_protocol::inventory::EQUIPMENT_SLOTS
         };
         for slot in slots {
-            if tx.execute("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional,durability,sealed) VALUES(?1,?7,?2,?3,?4,?5,?6)",
-                params![id,slot,index,quantity,durability,sealed,space])?==1 {
-                let body=ItemList{space,cargo_capacity:None,items:vec![Item{slot,id:index,additional:quantity,durability,sealed:u8::from(sealed),..Default::default()}]}.body(false)?;
+            if tx.execute("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,enhance_type,enhance_value) VALUES(?1,?7,?2,?3,?4,?5,?6,?8,?9)",
+                params![id,slot,index,quantity,durability,sealed,space,enhance,value])?==1 {
+                let body=ItemList{space,cargo_capacity:None,items:vec![Item{slot,id:index,additional:quantity,durability,sealed:u8::from(sealed),enhance_type:enhance,enhance_value:value,..Default::default()}]}.body(false)?;
                 return Ok(Some((slot,crate::town_presence::notification(UPDATE_ITEM_LIST,body))));
             }
         }

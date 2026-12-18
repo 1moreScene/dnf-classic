@@ -10,6 +10,7 @@ type PoolKey = (String, u32, u32);
 pub(super) struct Buildings {
     pub(super) equipment: BTreeMap<u32, String>,
     pub(super) pool: Option<EquipmentPool>,
+    pub(super) eligible: std::collections::BTreeSet<u32>,
     pub(super) selected: BTreeMap<u32, (u16, bool)>,
 }
 
@@ -33,6 +34,9 @@ impl RewardRules {
         };
         self.routing
             .insert(index, loot::Routing::read(&fields, false, space));
+        if self.amplify.eligible(&fields) {
+            self.buildings.eligible.insert(index);
+        }
         self.buildings.selected.insert(
             index,
             (
@@ -296,7 +300,7 @@ impl RewardRules {
                         item_index: index,
                         data: amount,
                         durability,
-                        amplify_type: 0,
+                        amplify_type: self.drop_option(index, rng),
                         amplify_value: 0,
                     });
                 }

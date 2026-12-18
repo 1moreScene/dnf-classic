@@ -147,6 +147,16 @@ impl Score {
 
     /// CF8350 和 CF84E0 初始化普通权重及各项乘数。人数只影响六个明细和受击修正。
     pub fn report(&self, members: usize) -> PlayResult {
+        self.scores(members).0
+    }
+
+    /// 552DCD..552E60 取受击次数的绝对值和未截断的操作、技巧分。52D252、52D268 的分母均为 70。
+    pub fn quest_metrics(&self) -> [u32; 3] {
+        self.scores(1).1
+    }
+
+    /// 52CEBF..52D11A 的原始分数同时供 49 的人均明细和任务条件使用。
+    fn scores(&self, members: usize) -> (PlayResult, [u32; 3]) {
         let weights = [0.3_f32, 0.5, 0.5, 1.5, 1., 1.];
         let factor = [30., 10., 30., 30., 20., 20.];
         let n = self.monsters.max(1) as f64;
@@ -174,14 +184,16 @@ impl Score {
             .find(|&n| total >= f32::from(n))
             .unwrap_or_default();
         let share = 1. / members.max(1) as f32;
-        PlayResult {
+        let hits = self.counts.values().fold(0u32, |n, row| n.saturating_add(row[6].unsigned_abs()));
+        let percent = |v: f32| (f64::from(v) / 70. * 100.) as u32;
+        (PlayResult {
             categories: points.map(|v| (v * share) as u16),
             hit_adjustment: (penalty * share) as i32,
             style: style as u16,
             technic: technic as u16,
             grade,
             ..Default::default()
-        }
+        }, [hits, percent(style), percent(technic)])
     }
 }
 
@@ -244,6 +256,8 @@ mod tests {
         score.add(7, 6, -1);
         score.add(4, 6, -1);
         let result = score.report(2);
+        // 两次受击，4.5 和 8.5 分分别换算成 6% 和 12%，不能用网络整数分数反推。
+        assert_eq!(score.quest_metrics(), [2, 6, 12]);
         assert_eq!(
             (result.style, result.technic, result.hit_adjustment),
             (4, 8, -1)

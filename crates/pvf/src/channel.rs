@@ -80,6 +80,18 @@ fn sections(raw: &[u8]) -> Result<Vec<crate::passive_object::Declaration>> {
     Ok(out)
 }
 
+/// 8BAF60 将 [first] 的名字读完后丢弃，其余大区段分别保存，供邮件发件人匹配。
+pub fn gm_senders(archive: &Archive, group: &str) -> Result<BTreeSet<String>> {
+    let tag = format!("[{group}]");
+    let mut senders = BTreeSet::new();
+    for section in sections(&archive.read("etc/gmlist.etc")?)? {
+        if section.tag != "[first]" && section.tag == tag {
+            senders.extend(section.values);
+        }
+    }
+    Ok(senders)
+}
+
 /// 地下城编号按两个表各自记录的集合保存，推荐表不能替代经验加成表。
 fn indices(values: &[String]) -> Result<BTreeSet<u16>> {
     values.iter().map(|s| Ok(s.parse()?)).collect()
@@ -265,6 +277,9 @@ mod tests {
         }
         let archive = Archive::open(root.join("Script.pvf"), &Default::default())?;
         let script = Script::load(&archive)?;
+        assert!(gm_senders(&archive, "first")?.is_empty());
+        assert!(gm_senders(&archive, "cain")?.is_empty());
+        assert_eq!(gm_senders(&archive, "seria")?.len(), 1);
         assert_eq!(script.servers.len(), 11);
         assert_eq!(script.dungeons.len(), 7);
         assert_eq!(script.recommendations.len(), 13);

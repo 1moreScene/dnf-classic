@@ -25,7 +25,9 @@ impl DungeonScene {
             .runtime
             .network_identity
             .context("missing item user")?;
-        times.start(item, stk.cool_time, session_now, true, false);
+        if stk.projectile.is_none(){
+            times.start(item, stk.cool_time, session_now, true, false);
+        }
         let packet = UseItemPacket {
             identity,
             item,
@@ -89,6 +91,7 @@ impl DungeonScene {
     ) -> Result<()> {
         let stk = &local.catalog.1.stackables[&packet.item];
         let rule = stk.recovery.as_deref().copied();
+        let projectile = stk.projectile.clone();
         let summon = stk.consumable.as_ref().and_then(|c| c.summon);
         let npc = stk.consumable.as_ref().and_then(|c| c.npc);
         let duration = stk.cool_time.duration_ms;
@@ -101,6 +104,10 @@ impl DungeonScene {
             Some(index) => &mut self.others[index].active,
             None => &mut *local,
         };
+        if let Some(projectile)=&projectile {
+            source.player.use_throw(pvf,projectile,seat,now,remote.is_some())?;
+            return Ok(());
+        }
         if let Some(s) = summon {
             self.summons.from_item(
                 pvf,

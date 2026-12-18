@@ -92,6 +92,15 @@ impl CharacterRuntime {
             return Ok(());
         }
         let mut reaction_type = self.hit_damage_type();
+        if reaction_type == 0 && self.casting_gauge_width().is_some()
+            && self.common_skills.resist(self.resources.statuses.room_seed)
+        {
+            self.common_skills.armor_hits.push((
+                self.resources.now_ms, self.position(),
+                self.resources.facing == MovementDirection::Right, self.height,
+            ));
+            reaction_type = 1;
+        }
         if reaction_type != 2 && matches!(response.kind, 1 | 2) {
             reaction_type = 1;
         }

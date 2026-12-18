@@ -33,7 +33,7 @@ impl Default for ParticleRandom {
 }
 impl ParticleRandom {
     /// 92B830 的空指针分支逐次读取系统毫秒，取值后立即释放共享借用。
-    fn next_value(&mut self) -> u32 {
+    pub fn next_value(&mut self) -> u32 {
         next_time_random(None, &mut self.state.borrow_mut(), &mut self.clock)
     }
 }

@@ -12,6 +12,12 @@ use dnf_pvf::ui::{
 
 pub const COMMON: &str = "interface/windowcommon.img";
 
+/// A7433C..A74391 以 92 像素限制横坐标，命中宽度保留原图的 100 像素；首行为标题。
+pub(crate) fn command_rect([x,y]:[i32;2], rows:usize)->[i32;4] {
+    let height=21*(1+rows as i32);
+    [x.clamp(0,640-92),y.clamp(0,(480-height).max(0)),100,height]
+}
+
 /// 注册一张原始 IMG 图像，保留逻辑画布和裁剪偏移。
 pub fn image(
     scene: &mut Scene,
@@ -35,6 +41,21 @@ pub fn image(
         )?,
         assets,
     )
+}
+
+/// CNUser 缺少完整装扮数据时，在指定范围居中裁切职业默认头像。
+pub(crate) fn default_face(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    job: u8,
+    key: &str,
+    [x, y, w, h]: [i32; 4],
+) -> Result<()> {
+    let path = "character/defaultfaces.img";
+    let [width, height] = assets.sprite(path, job.into())?.canvas;
+    let (dx, dy) = ((width - w) / 2, (height - h) / 2);
+    let image = image(scene, assets, key, path, job.into(), [x - dx, y - dy])?;
+    scene.set_clip(image, Some([dx, dy, w, h]))
 }
 
 /// 注册采用来源绘制状态的加法图片，使黑色背景保持原场景像素。

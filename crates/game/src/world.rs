@@ -92,7 +92,7 @@ impl CNRDMap {
     }
 
     /// 4A61A0 的方向 -1 分支，初始选点与落地后解困传入不同步长。
-    fn find_position_step(
+    pub fn find_position_step(
         [x, y]: [i32; 2],
         limit: i32,
         step: i32,

@@ -30,6 +30,7 @@ pub struct EquipmentPartSet {
 #[derive(Debug, Default)]
 pub struct AvatarRules {
     pub enchanter: Enchanter,
+    expert_jobs: BTreeMap<u32, ExpertJob>,
     pub stackables: BTreeMap<u32, Stackable>,
     pub part_sets: BTreeMap<i32, EquipmentPartSet>,
     pub sets: BTreeMap<i32, PartSet>,
@@ -161,6 +162,11 @@ impl Jewel {
 }
 
 impl AvatarRules {
+    /// 56EF50 按登记号返回本职业的配方、技能和熟练度。
+    pub fn expert_job(&self, id: u8) -> Option<&ExpertJob> {
+        if id == 1 { Some(&self.enchanter.job) } else { self.expert_jobs.get(&u32::from(id)) }
+    }
+
     /// 所有部位套装保留说明，只有装扮部位另读参与属性合并的 Ability。
     pub(super) fn load(archive: &Archive) -> Result<Self> {
         let mut rules = Self::default();
@@ -257,7 +263,9 @@ impl AvatarRules {
                     .with_context(|| format!("enchant {id} {path}"))?;
             }
         }
-        rules.enchanter.load_job(archive)?;
+        rules.expert_jobs = ExpertJob::load_all(archive)?;
+        rules.enchanter.job = rules.expert_jobs.remove(&1).context("missing enchanter")?;
+        rules.enchanter.check_job()?;
         Ok(rules)
     }
 

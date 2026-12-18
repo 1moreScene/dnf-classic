@@ -28,7 +28,7 @@
 | `[icon]`、`[field image]`、`[icon mark]`、`[extra icon]` | 字符串路径和整数帧号，重复 extra icon 保留顺序；声明校验不代表落地或覆盖绘制全部完成。 |
 | `[equipment type]`、`[usable job]`、`[minimum level]`、`[durability]`、`[part set index]`、`[grade]`、`[rarity]`、`[sub type]` | 从根作用域严格读取，嵌套段不能覆盖工厂字段；已有职业、部位、耐久回退、强化和武器子类消费者继续复用。 |
 | `[required skill]` | 根作用域单个有符号整数。缺省或 −1 无要求。其余编号保留到运行时目录，供[穿戴与物品说明](equipment-wear.md)查询。 |
-| `[weight]`、`[price]`、`[value]`、`[repair price]`、`[finish point price]`、`[cool time]`、`[creation rate]`、`[cash]`、`[medal]`、`[expiration date]`、`[usable period]` | 按原 `899580` 校验整数；已有说明、重量和售价继续读取。未因此执行掉落、交易、修理、冷却或到期处理。 |
+| `[weight]`、`[price]`、`[value]`、`[repair price]`、`[finish point price]`、`[cool time]`、`[creation rate]`、`[cash]`、`[medal]`、`[expiration date]`、`[usable period]` | 按原 `899580` 校验整数；已有说明、重量和售价继续读取。[修理](npc.md)与[强化及增幅](upgrade.md)另有独立的实例事务。 |
 | `[attach type]`、`[move wav]` | 字符串校验；不将附着类型简化为交易布尔值。 |
 | `[HP MAX]`、`[MP MAX]`、四维，以及速度、恢复、负重、跳跃、僵直等已有角色属性 | 整数读取，复用品质和角色属性入口。速度千分值等单位不在解析时提前换算；重量不追加为角色体重。 |
 | `[equipment physical attack]`、`[equipment magical attack]`、`[equipment physical defense]`、`[equipment magical defense]` | 严格保存两个整数；`466FB0` 对应的既有实例基础值及品质抽取继续使用首项，不用第二项另造随机过程。 |

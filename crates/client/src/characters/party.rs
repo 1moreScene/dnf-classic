@@ -516,9 +516,7 @@ impl PartyUi {
         let popup = "interface/popup.img";
         let rows = self.menu_rows(actor, target);
         // A730FB 和 A7433C 按 92 像素限制横坐标，标题图与行控件的逻辑宽度仍为 100。
-        let x = pos[0].clamp(0, 640 - 92);
-        let height = 21 * (rows.len() as i32 + 1);
-        let y = pos[1].clamp(0, 480 - height);
+        let [x,y,_,height]=layout::command_rect(pos,rows.len());
         scene.begin_modal();
         layout::image(scene, assets, "party-menu", popup, 103, [x, y])?;
         // A6D973、A6D9F0 在同一个 18×18 矩形内取头像，标题使用 A70DE6 的普通白字。
@@ -725,17 +723,7 @@ impl PartyUi {
             )
         } else {
             assets.mount("party-resources.json")?;
-            let [x, y, w, h] = rect;
-            let (dx, dy) = ((24 - w) / 2, (24 - h) / 2);
-            let image = layout::image(
-                scene,
-                assets,
-                key,
-                "character/defaultfaces.img",
-                i32::from(who.job),
-                [x - dx, y - dy],
-            )?;
-            scene.set_clip(image, Some([dx, dy, w, h]))
+            layout::default_face(scene, assets, who.job, key, rect)
         }
     }
 
@@ -1442,7 +1430,25 @@ impl CharacterFlow {
         frames: Vec<Frame>,
     ) -> Result<()> {
         for frame in frames {
-            match frame.opcode {
+            if frame.kind==0 && frame.opcode==dnf_protocol::disjoint::DISJOINT_STORE_RESULT
+                && let [0,code @ (10|188)]=frame.body.as_slice(){
+                let key=if *code==10{44099}else{44100};
+                self.state.modal=Some(crate::characters::Modal::Notice{message:assets.strings.getStr(key)?.replace("%s",&self.game_ui.disjoint.income().to_string())});
+                self.dirty=true;
+                continue;
+            }
+            if frame.kind==0 && self.game_ui.store_notice(frame.opcode,&frame.body)?{
+                self.dirty=true;
+                continue;
+            }
+            use dnf_protocol::guild::{CALL_GUILD_MEMBERS,CALL_GUILD_MEMBERS_NEXT,CALL_GUILD_ALL_MEMBERS,CALL_GUILD_ALL_MEMBERS_NEXT};
+            if frame.kind==1&&matches!(frame.opcode,CALL_GUILD_MEMBERS|CALL_GUILD_MEMBERS_NEXT|CALL_GUILD_ALL_MEMBERS|CALL_GUILD_ALL_MEMBERS_NEXT){
+                self.game_ui.guild_page(matches!(frame.opcode,CALL_GUILD_MEMBERS|CALL_GUILD_ALL_MEMBERS),&frame.body)?;
+                self.dirty=true;
+                continue;
+            }
+            let opcode = frame.opcode;
+            match opcode {
                 dnf_protocol::inventory::COOLTIME_ITEM_INFO | dnf_protocol::inventory::EFFECT_ITEM_INFO if frame.kind == 0 => {
                     let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
                     self.game_ui.restore_item_cool_times(assets, &frame, now)?;
@@ -1601,10 +1607,14 @@ impl CharacterFlow {
                         .own
                         .and_then(|p| p.seat(self.active.as_ref()?.actor_id))
                         .unwrap_or(0);
-                    self.dungeon
+                    if let Some(event)=self.dungeon
                         .as_mut()
                         .context("missing dungeon")?
-                        .battle_frame(assets, &frame, seat)?;
+                        .battle_frame(assets, &frame, seat)?{
+                        for request in self.game_ui.quest.advance(assets, event)? {
+                            self.send(Request::Quest(request))?;
+                        }
+                    }
                     if frame.opcode == dungeon::CLEAR_REWARD {
                         self.game_ui.close_dungeon_map()?;
                     }
@@ -1680,6 +1690,12 @@ impl CharacterFlow {
                             self.active.as_mut(),
                         );
                     }
+                }
+            }
+            if matches!(opcode, dungeon::FINISH_LOADING_NOTIFICATION | dungeon::MONSTER_DIED)
+                && let Some(map) = self.dungeon.as_ref().and_then(DungeonScene::cleared_map) {
+                for request in self.game_ui.quest.map_requests(assets, map)? {
+                    self.send(Request::Quest(request))?;
                 }
             }
         }

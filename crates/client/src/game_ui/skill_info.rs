@@ -21,8 +21,33 @@ const RED: u32 = 0xff3232ff;
 const BONUS: u32 = 0xffffcd53;
 const GRAY: u32 = 0xffdcdcdc;
 
+/// 104B940 区分技能栏和两种学习窗口。同一技能的下一级与当前等级不能共用详情缓存。
+#[derive(Clone, Copy)]
+pub(crate) struct Preview {
+    pub id: i32,
+    pub levels: dnf_game::skill::SkillLevels,
+    pub command_blocked: bool,
+    pub has_command: bool,
+    pub context: u8,
+}
+
+impl From<&SkillIcon> for Preview {
+    /// 已拥有技能预览实际生效等级。
+    fn from(icon: &SkillIcon) -> Self {
+        Self {
+            id: icon.id,
+            levels: icon.levels,
+            command_blocked: icon.command_blocked,
+            has_command: icon.has_command,
+            context: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SkillInfoReport {
+    #[serde(skip)]
+    context: u8,
     skill: i32,
     #[serde(flatten)]
     levels: dnf_game::skill::SkillLevels,
@@ -35,7 +60,7 @@ pub struct SkillInfoReport {
 }
 
 impl SkillInfoReport {
-    /// 9D9430 上下文零。等级、指令封印来自当前图标，重新构造所查看类别的数值表。
+    /// 9D9430 根据所属窗口决定等级和指令，重新构造所查看类别的数值表。
     fn populate(
         &mut self,
         assets: &Assets,
@@ -62,7 +87,7 @@ impl SkillInfoReport {
             10 => 0x1db8,
             _ => 0x1db5,
         })?;
-        let title = if self.levels.boosted() {
+        let title = if self.context == 0 && self.levels.boosted() {
             BONUS
         } else {
             0xffc8c8c8
@@ -76,6 +101,19 @@ impl SkillInfoReport {
             title,
         );
         self.page.line(&text(&description.name2)?, title);
+        if matches!(self.context, 2 | 3)
+            && let Some(need) = dnf_game::skill::learning::required_level(
+                &skill.data,
+                self.levels.learned_level.try_into()?,
+            )
+        {
+            self.page.line(
+                &strings
+                    .getStr(if self.context == 2 { 1144 } else { 1145 })?
+                    .replace("%d", &need.to_string()),
+                WHITE,
+            );
+        }
         self.page.rows += 1;
         let cast = skill.casting_time(&mut owner.modifier);
         let casting = if cast > 0 {
@@ -129,6 +167,35 @@ impl SkillInfoReport {
             )?;
             self.page.line(&hint.replace("%%", "%"), HINT);
         }
+        if matches!(self.context, 2 | 3) {
+            for &[index, level] in &skill.data.learning.pre_required_skill {
+                let Some(raw) = skill_script(assets, owner.modifier.job.try_into()?, index)? else {
+                    continue;
+                };
+                let table = SkillDataTables::from_document(
+                    &SkillDocument::parse(&raw)?,
+                    owner.modifier.job as usize,
+                    0,
+                )?;
+                let label = strings
+                    .getStr(1152)?
+                    .replace("%s", &text(&table.description.name)?)
+                    .replace("%d", &level.to_string());
+                self.page.line(&label, WHITE);
+            }
+            if let Some(cost) = skill
+                .data
+                .learning
+                .purchase_gold
+                .get(self.levels.learned_level as usize)
+                && *cost > 0
+            {
+                self.page.line(
+                    &strings.getStr(7004)?.replace("%d", &cost.to_string()),
+                    WHITE,
+                );
+            }
+        }
         let basic = text(&description.basic_explain)?;
         let basic_property = description.property(skill.level, true);
         let has_brief = !basic.is_empty() || basic_property.is_some();
@@ -156,6 +223,18 @@ impl SkillInfoReport {
                 &property_text(assets, &skill, maximum, property)?,
                 WHITE,
             )?;
+        }
+        if matches!(self.context, 2 | 3) && self.levels.learned_level > 0 {
+            skill.level = self.levels.learned_level;
+            if let Some(property) = description.property(skill.level, !self.detailed && has_brief) {
+                self.page.rows += 1;
+                self.page.line(strings.getStr(1153)?, WHITE);
+                self.page.wrap(
+                    font,
+                    &property_text(assets, &skill, maximum, property)?,
+                    WHITE,
+                )?;
+            }
         }
         if self.has_command {
             self.page.rows += 1;
@@ -334,7 +413,7 @@ impl CNRDSkillInfoWindow {
         &mut self,
         assets: &Assets,
         font: &mut Font,
-        (icon, point): (&SkillIcon, [i32; 2]),
+        (icon, point): (Preview, [i32; 2]),
     ) -> Result<&SkillInfoReport> {
         let (id, blocked) = (icon.id, icon.command_blocked);
         let owner = self.owner.as_mut().context("skill preview owner missing")?;
@@ -359,6 +438,7 @@ impl CNRDSkillInfoWindow {
         };
         if self.current.as_ref().is_none_or(|r| {
             r.skill != id
+                || r.context != icon.context
                 || r.levels != icon.levels
                 || r.has_command != icon.has_command
                 || r.mode != mode
@@ -366,6 +446,7 @@ impl CNRDSkillInfoWindow {
                 || r.blocked != blocked
         }) {
             let mut report = SkillInfoReport {
+                context: icon.context,
                 skill: id,
                 levels: icon.levels,
                 has_command: icon.has_command,
@@ -378,7 +459,11 @@ impl CNRDSkillInfoWindow {
             self.current = Some(report);
         }
         let report = self.current.as_mut().context("skill description missing")?;
-        report.page.anchor(point);
+        if matches!(icon.context, 2 | 3) {
+            report.page.anchor_size(point, 32);
+        } else {
+            report.page.anchor(point);
+        }
         Ok(report)
     }
 }
@@ -397,7 +482,18 @@ impl Scene {
         };
         let mut window = window.borrow_mut();
         let hovered = (cursor_visible && self.window_focused && self.pressed.is_none())
-            .then(|| self.hovered_skill())
+            .then(|| {
+                if let Some((icon, point)) = self.hovered_skill() {
+                    return Some((Preview::from(icon), point));
+                }
+                let (index, _) = self.hit()?;
+                let preview = *self.learning_previews.get(&index)?;
+                let point = self.states[index].position;
+                let cursor = self.pointer?;
+                (self.window_allows_hover(index, cursor)
+                    && crate::input::contains([point[0], point[1], 228, 38], cursor))
+                .then_some((preview, point))
+            })
             .flatten();
         let Some(skill) = hovered else {
             window.current = None;

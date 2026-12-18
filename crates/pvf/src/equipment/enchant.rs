@@ -22,12 +22,13 @@ pub struct EnchantRecipe {
 pub struct Enchanter {
     pub cards: BTreeMap<u32, MonsterCard>,
     pub recipes: BTreeMap<u32, EnchantRecipe>,
-    pub items: BTreeMap<u32, [u32; 3]>,
-    pub experience: Vec<(u32, u32, TextValue)>,
-    pub rates: Vec<[i32; 4]>,
-    pub skills: Vec<(u32, u32)>,
-    pub quests: Vec<u32>,
-    pub giveup_cost: Vec<u32>,
+    pub job: ExpertJob,
+}
+
+impl std::ops::Deref for Enchanter {
+    type Target = ExpertJob;
+    /// 附魔师沿用共同的 EXJ 声明，卡片与附魔配方仍由自身持有。
+    fn deref(&self) -> &Self::Target { &self.job }
 }
 
 /// 8D9ADF 的子段复用 8D3360，禁止遗漏未知标签或让 then 属性落到常驻表。
@@ -155,47 +156,8 @@ impl Enchanter {
         Ok(())
     }
 
-    /// 56EF50(1) 经职业注册表读取附魔师。保留制作类行，只有附魔型配方可执行附魔。
-    pub(super) fn load_job(&mut self, archive: &Archive) -> Result<()> {
-        let path = numbered_paths(&archive.read("character/expertjob.lst")?)?
-            .remove(&1)
-            .context("missing enchanter")?;
-        let mut r = Reader::new(&archive.read(&format!("character/{path}"))?)?;
-        let mut seen = BTreeSet::new();
-        while r.more() {
-            let tag = r.tag()?;
-            ensure!(seen.insert(tag.clone()), "duplicate EXJ field");
-            match tag.as_str() {
-                "[clear quests]" => self.quests = list(&mut r, number)?,
-                "[giveup cost]" => self.giveup_cost = list(&mut r, number)?,
-                "[expertness exp]" => {
-                    self.experience = list(&mut r, |r| Ok((number(r)?, number(r)?, r.text()?)))?
-                }
-                "[compound rate]" => self.rates = list(&mut r, |r| r.integers())?,
-                "[skill]" => self.skills = list(&mut r, |r| Ok((number(r)?, number(r)?)))?,
-                "[items]" => {
-                    for (index, recipe, item, level) in list(&mut r, |r| {
-                        Ok((number(r)?, number(r)?, number(r)?, number(r)?))
-                    })? {
-                        ensure!(
-                            self.items.insert(recipe, [index, item, level]).is_none(),
-                            "duplicate EXJ recipe"
-                        );
-                    }
-                }
-                _ => bail!("unknown enchanter field {tag}"),
-            }
-            expect(&mut r, &format!("[/{}", &tag[1..]))?;
-        }
-        ensure!(
-            !self.experience.is_empty()
-                && !self.rates.is_empty()
-                && !self.skills.is_empty()
-                && self.experience.windows(2).all(|p| p[0].0 < p[1].0)
-                && self.rates.windows(2).all(|p| p[0][0] < p[1][0])
-                && self.rates.iter().all(|v| (0..=100).contains(&v[1])),
-            "invalid enchanter table"
-        );
+    /// 将 EXJ 对应物品和卡片材料交叉校验，制作类行不进入附魔入口。
+    pub(super) fn check_job(&self) -> Result<()> {
         for (&id, recipe) in &self.recipes {
             let mut cards = recipe
                 .materials
@@ -223,11 +185,6 @@ impl Enchanter {
         Ok(Some(&card.ability))
     }
 
-    /// 56F3B0 在末档以上仍返回表长。
-    pub fn rank(&self, exp: u32) -> usize {
-        (self.experience.partition_point(|v| v.0 < exp) + 1).min(self.experience.len())
-    }
-
     /// 48A65F..48A66E 在学习前检查对应副职业和熟练度。
     pub fn can_learn(&self, recipe: u32, exp: u32) -> bool {
         self.recipes.contains_key(&recipe)
@@ -240,13 +197,6 @@ impl Enchanter {
     /// 56F3B0 使用包含上界的经验档，A36900、A394B0 按配方等级减熟练等级取首个足够大的键。
     pub fn rate(&self, recipe: u32, exp: u32) -> Result<&[i32; 4]> {
         ensure!(self.recipes.contains_key(&recipe), "not an enchant recipe");
-        let level = self.items.get(&recipe).context("recipe outside EXJ")?[2];
-        let rank = self.rank(exp);
-        let delta = i32::try_from(level)? - i32::try_from(rank)?;
-        self.rates
-            .iter()
-            .find(|v| delta <= v[0])
-            .or_else(|| self.rates.last())
-            .context("empty compound rate")
+        self.job.compound_rate(recipe, exp)
     }
 }

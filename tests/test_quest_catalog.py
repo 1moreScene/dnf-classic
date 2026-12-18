@@ -1,0 +1,286 @@
+"""按本机原版索引、原 EXE 代码和独立 TCP 客户端核对任务。"""
+from contextlib import closing
+import hashlib
+import re
+import sqlite3
+import struct
+import subprocess
+import unittest
+from reference_pvf import Archive
+from test_pvf import ROOT
+import test_equipment
+import test_town_presence
+import test_dungeon_battle
+
+
+class QuestSources(unittest.TestCase):
+    """独立拆分原始 QST 的条目长度和类型。"""
+
+    def test_catalog(self):
+        """核对每条索引、前置组、对白、掉落、奖励和目标的类型与长度。"""
+        archive = Archive((ROOT / 'dnf-client/Script.pvf').read_bytes())
+        paths = re.findall(rb'(?m)^\s*(\d+)\s+\x60([^\x60]+)\x60', archive.read('quest/quest.lst'))
+        result = subprocess.run(['cargo','run','--offline','--quiet','-p','dnf-pvf','--example','quest_catalog'],
+                                cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True)
+        rows = [list(map(int, line.split())) for line in result.stdout.splitlines()]
+        actual = {i:values for i,*values in rows}
+        self.assertEqual(len(paths), 2016)
+        self.assertEqual(len(paths), len(rows))
+        self.assertEqual(set(actual), {int(i) for i,_ in paths})
+        for key, raw in paths:
+            source = archive.read('quest/' + raw.decode('cp949').lower()).decode('cp949')
+            fields = re.findall(r'(?ms)^\[([^/\]\r\n][^\]\r\n]*)\](.*?)(?=^\[|\Z)', source)
+            single = {tag: re.findall(r'\x60[^\x60]*\x60|\S+', contents) for tag,contents in fields}
+            grade = ['normaly repeat','common unique','epic','achievement','daily'].index(single['grade'][0][2:-2])
+            objective = ['seeking','condition under clear','hunt monster','clear map','meet npc','pvp rank','hunt enemy'].index(single['type'][0][2:-2])
+            reward = {'item':0,'grow type':1,'awakening type':2,'hell challenge':3,'creature evolution':10,'expert job':20}[single.get('reward type',['`[item]`'])[0][2:-2]]
+            expected = [grade,objective,reward,len(single['int data']),len(single['reward int data']),
+                        len(single.get('reward selection int data',[]))//2,source.count('[pre required quest]'),source.count('[dialog]')]
+            for tag,width in [('monster reward item',7),('enemy reward item',8),('clear reward item',6),('depend give item',2),('target character',3)]:
+                size = len(single.get(tag,[]))
+                self.assertEqual(size % width,0,(key,tag))
+                expected.append(size//width)
+            self.assertEqual(actual[int(key)],expected,(key,raw))
+
+    def test_exe(self):
+        """检查 EXE 版本、QST 比较字串、进度位宽和分类表。"""
+        from exe_disasm import load_pe
+        data,_,_,offset = load_pe(ROOT/'raw-exe/DNF.exe')
+        self.assertEqual(hashlib.sha256(data).hexdigest(),'93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a')
+        for va,tag in [(0x915667,'pre required quest'),(0x91570d,'collision quest'),(0x915a37,'seeking'),
+                       (0x915a57,'condition under clear'),(0x915a7b,'hunt monster'),(0x915a9f,'clear map'),
+                       (0x915ac3,'meet npc'),(0x915ae7,'pvp rank'),(0x915b0b,'hunt enemy'),(0x915f49,'collision reward int data')]:
+            op,ptr = struct.unpack_from('<BI',data,offset(va))
+            self.assertEqual(op,0x68)
+            self.assertTrue(data.startswith(('['+tag+']\0').encode('utf-16le'),offset(ptr)))
+        self.assertEqual(struct.unpack_from('<8I',data,offset(0x55250c)),(0x5524bb,0x5524c2,0x5524c9,0x5524d0,0x5524d7,0x5524db,0x5524e2,0x5524e9))
+        for va in (0x55220b,0x55221d,0x552230):
+            self.assertIn(struct.pack('<I',511),data[offset(va):offset(va)+6])
+        # 945A7F 以物件模板号匹配建筑目标，5533FE 只发送行标志，不传入任意剩余量。
+        for va,target in [(0x945a7f,0x5532f0),(0x5533fe,0x552940),(0xa71190,0x553610),
+                          (0x416f16,0xa21fc0),(0x41714e,0xa225d0)]:
+            op,relative=struct.unpack_from('<Bi',data,offset(va))
+            self.assertEqual((op,va+5+relative),(0xe8,target))
+        for va,mask in [(0x5529cf,64),(0x5529d3,32),(0x5529d7,16)]:
+            self.assertEqual(data[offset(va):offset(va)+2],bytes([0xb3,mask]))
+
+    def test_runtime_gates(self):
+        """独立统计不可见声明和缺前置机制的任务，防止目录误把尚未结算的脚本标作可交付。"""
+        archive = Archive((ROOT / 'dnf-client/Script.pvf').read_bytes())
+        paths = re.findall(rb'(?m)^\s*(\d+)\s+\x60([^\x60]+)\x60', archive.read('quest/quest.lst'))
+        excluded=set()
+        unsupported=set()
+        for key,raw in paths:
+            src=archive.read('quest/'+raw.decode('cp949').lower()).decode('cp949')
+            fields={tag:data.split() for tag,data in re.findall(r'(?ms)^\[([^/\]\r\n][^\]\r\n]*)\](.*?)(?=^\[|\Z)',src)}
+            if fields.get('exposed by npc')==['0'] or fields.get('event')==['1']:
+                excluded.add(int(key))
+            elif ('creature kind' in fields or 'mail time' in fields
+                    or fields.get('sub type')==['4'] and '[condition under clear]' in src
+                    or '[clear map]' in src and len(fields.get('int data',[]))==2):
+                unsupported.add(int(key))
+        result=subprocess.run(['cargo','run','--offline','--quiet','-p','dnf-pvf','--example','quest_catalog','--','--missing'],
+                              cwd=ROOT,check=True,capture_output=True,text=True)
+        self.assertEqual({int(line.split()[0]) for line in result.stdout.splitlines()},unsupported)
+        self.assertIn(f'NPC {len(paths)-len(excluded)-len(unsupported)}',result.stderr)
+
+
+class QuestSession(unittest.TestCase):
+    """每个用例使用独占测试角色和数据库。"""
+    setUp,tearDown = test_equipment.EquipmentSession.setUp,test_equipment.EquipmentSession.tearDown
+    start,stop = test_equipment.EquipmentSession.start,test_equipment.EquipmentSession.stop
+    peer,seed = test_equipment.EquipmentSession.peer,test_equipment.EquipmentSession.seed
+    create = test_dungeon_battle.DungeonBattle.create
+
+    def loading_peer(self,**kwargs):
+        """从已接取 102 的记录进入洛兰，附带只在另一地下城计数的任务。"""
+        peer,values=test_dungeon_battle.DungeonBattle.loading_peer(self,**kwargs)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+            db.executemany("INSERT INTO character_quests SELECT character_id,?,? FROM characters WHERE name=?",[(102,1,'加载校验'),(103,12,'加载校验')])
+        return peer,values
+
+    def test_clear(self):
+        """复用完整过门、击杀、领主确认、重复结算回放，核对真实频道进度。"""
+        test_dungeon_battle.DungeonBattle.settlement(self,None,10)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests ORDER BY quest_id').fetchall(),[(102,0),(103,12)])
+
+    def test_daily(self):
+        """前一游戏日的日常完成位应清除，非日常和已接的剩余数量应保留。"""
+        self.seed([]).close()
+        path=self.root/'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('INSERT INTO character_daily_refresh SELECT character_id,0 FROM characters')
+            db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',[(3700,),(101,)])
+            db.execute('INSERT INTO character_quests SELECT character_id,103,9 FROM characters')
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(101,)])
+            self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests').fetchall(),[(103,9)])
+            self.assertGreater(db.execute('SELECT quest_day FROM character_daily_refresh').fetchone()[0],0)
+
+    def test_hell_challenge(self):
+        """资格横幅走普通物品格式，显示经验为零，实际经验和完成位经事务写入。"""
+        self.seed([]).close()
+        path=self.root/'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE characters SET level=27')
+            db.execute('INSERT INTO character_quests SELECT character_id,2601,0 FROM characters')
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+        p.send(36,struct.pack('<HHH',2601,0,1))
+        kind,op,body=p.receive()
+        self.assertEqual((kind,op,body[:3],body[4:]),(1,36,struct.pack('<BH',1,2601),bytes(6)))
+        progress=None
+        for _ in range(20):
+            kind,op,body=p.receive()
+            self.assertEqual(kind,0)
+            if op==37:
+                progress=struct.unpack_from('<I',body,1)[0]
+            if op==21:
+                self.assertIn(2604,[k for k, in struct.iter_unpack('<H',body[3:])])
+                break
+        else:
+            self.fail('缺少可接任务通知')
+        self.assertGreater(progress,0)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone(),(progress,))
+            self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(2601,)])
+        p.send(33,struct.pack('<H',2604))
+        self.assertEqual(p.receive()[2][:3],struct.pack('<BH',1,2604))
+        p.send(35,struct.pack('<HB',2604,0))
+        self.assertEqual(p.receive(),(1,35,bytes([0,0x16])))
+
+    def test_career(self):
+        """鬼剑士转职后重建技能，觉醒保留原槽并追加被动。"""
+        self.seed([]).close()
+        path=self.root/'characters.sqlite'
+        archive=Archive((ROOT/'dnf-client/Script.pvf').read_bytes())
+        thresholds=list(map(int,archive.read('character/exptable.tbl').split()))
+        points=dict(tuple(map(int,line.split())) for line in (ROOT/'config/sp_table.etc').read_text('utf8').splitlines() if line[:1].isdigit())
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE characters SET level=48')
+            db.execute('INSERT OR IGNORE INTO character_progress(character_id) SELECT character_id FROM characters')
+            self.assertEqual(db.execute('UPDATE character_progress SET experience=?,skill_points=3,sp_awarded_level=48',(thresholds[46],)).rowcount,1)
+            db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',[(802,),(983,)])
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+        for key,growth,award in [(803,2,b'\x01\x02'),(984,18,b'\x02\x01')]:
+            for op,tail in [(33,b''),(35,b'\0'),(36,struct.pack('<HH',0,1))]:
+                p.send(op,struct.pack('<H',key)+tail)
+                kind,code,body=p.receive()
+                self.assertEqual((kind,code,body[0]),(1,op,1),(key,body))
+            start=8 if key==984 else 16
+            self.assertEqual(body[start:start+2],award)
+            self.assertEqual(len(body),start+4+3*body[start+2])
+            codes=[]
+            for _ in range(20):
+                kind,code,msg=p.receive()
+                self.assertEqual(kind,0)
+                codes.append(code)
+                if code==21:
+                    break
+            self.assertTrue({2,19,21,37}<=set(codes),codes)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute('SELECT grow_type FROM characters').fetchone(),(growth,))
+                total,sp=db.execute('SELECT experience,skill_points FROM character_progress').fetchone()
+                self.assertGreaterEqual(total,thresholds[46])
+                expected=sum(points[n] for n in range(2,49))+(total-thresholds[46])*points[49]//(thresholds[47]-thresholds[46])
+                self.assertEqual(sp,expected)
+                skills=dict(db.execute('SELECT skill_id,slot_index FROM character_skill_slots'))
+                if key==803:
+                    self.assertEqual(sorted(skills),[5,8,20,25,29,35,46,48,65,93,169,170,173,179,181,182,184,187])
+                    original=skills
+                else:
+                    self.assertGreaterEqual(skills.pop(89),6)
+                    self.assertEqual(skills,original)
+                p.send(36,struct.pack('<HHH',key,0,1))
+                self.assertEqual(p.receive(),(1,36,bytes([0,0x16])))
+        p.send(7,b'')
+        self.assertEqual(p.receive(),(1,7,b'\1\0'))
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+
+    def test_supplies_choices_and_repeats(self):
+        """重接补差、可选物品越界回滚、多次提交扣料和进度校验。"""
+        self.seed([(0,73,3183,20,0,b'',0)]).close()
+        path=self.root/'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE characters SET level=60')
+            db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',[(37,),(354,),(406,),(102,)])
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+
+        def send(op,key,tail=b'',ok=True):
+            """要求成功提交和放弃后收到完整的通知 21。"""
+            p.send(op,struct.pack('<H',key)+tail)
+            kind,code,body=p.receive()
+            self.assertEqual((kind,code,body[0]),(1,op,int(ok)),(key,body))
+            if ok and op in (34,36):
+                for _ in range(20):
+                    kind,code,msg=p.receive()
+                    self.assertEqual(kind,0)
+                    if code==21:
+                        break
+                else:
+                    self.fail('缺少可接任务通知')
+            return body
+
+        self.assertEqual(send(33,355)[10:],struct.pack('<II',4069,1))
+        send(34,355)
+        self.assertEqual(send(33,355)[7:],bytes(1))
+        send(35,355,b'\x00')
+        send(36,355,struct.pack('<HH',0,1))
+        send(33,38)
+        send(35,38,b'\x00')
+        send(36,38,struct.pack('<HH',5,1),False)
+        send(36,38,struct.pack('<HH',1,2),False)
+        send(36,38,struct.pack('<HH',1,1))
+        send(33,407)
+        send(35,407,b'\x00')
+        send(36,407,struct.pack('<HH',0,3),False)
+        send(36,407,struct.pack('<HH',0,2))
+        self.assertEqual(send(33,103)[3:7],struct.pack('<I',12))
+        send(35,103,b'\x00',False)
+        send(35,103,b'\x01',False)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests').fetchall(),[(103,12)])
+            self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests WHERE quest_id IN(38,355,407) ORDER BY quest_id').fetchall(),[(38,),(355,)])
+            self.assertEqual(db.execute('SELECT item_id FROM character_items WHERE item_id IN(3183,4069,7586,14071,14459) ORDER BY item_id').fetchall(),[(7586,),(14459,)])
+            self.assertEqual(db.execute('SELECT SUM(additional) FROM character_items WHERE item_id=7038').fetchone(),(2,))
+
+    def test_meet_item(self):
+        """任务 91 的等级下限、拜访、发放两组固定物品和重复结算检查。"""
+        self.seed([]).close()
+        path = self.root/'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute('UPDATE characters SET level=5')
+        p=self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self,p,0)
+        for op,key,tail,ok in [(33,206,b'',0),(33,91,b'',1),(33,91,b'',0),(35,91,b'\x00',1),
+                               (36,91,struct.pack('<HH',0,1),1)]:
+            p.send(op,struct.pack('<H',key)+tail)
+            kind,code,body=p.receive()
+            self.assertEqual((kind,code,body[0]),(1,op,ok),(key,body))
+        self.assertEqual(body[3],4)
+        self.assertEqual(body[8:10],bytes([0,2]))
+        self.assertEqual({(key,count) for _,key,count,_,_ in struct.iter_unpack('<HIIBH',body[10:])},{(1065,3),(1001,3)})
+        for _ in range(16):
+            kind,code,body=p.receive()
+            self.assertEqual(kind,0)
+            if code==21:
+                self.assertNotIn(91,[v[0] for v in struct.iter_unpack('<H',body[3:])])
+                break
+        else:
+            self.fail('缺少通知 21')
+        p.send(36,struct.pack('<HHH',91,0,1))
+        self.assertEqual(p.receive(),(1,36,bytes([0,0x16])))
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(91,)])
+            self.assertEqual(db.execute('SELECT item_id,additional FROM character_items WHERE item_id IN(1001,1065) ORDER BY item_id').fetchall(),[(1001,3),(1065,3)])

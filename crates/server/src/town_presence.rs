@@ -219,6 +219,7 @@ impl Read for TownReader<'_> {
 
 struct Member {
     channel: u8,
+    scope: Option<i64>,
     state: AreaState,
     identity: Frame,
     outbox: Outbox,
@@ -260,9 +261,10 @@ impl TownPresence {
     }
 
     /// 区域可见性必须同时满足同频道、同城镇和同区域。私人 gate 不加入共享表，等价于按独占角色区分 PrivateOwner。
-    fn peers(&self, channel: u8, state: &AreaState) -> impl Iterator<Item = &Member> {
+    fn peers(&self, channel: u8, state: &AreaState, scope: Option<i64>) -> impl Iterator<Item = &Member> {
         self.members.values().filter(move |m| {
             m.channel == channel
+                && m.scope == scope
                 && m.state.actor_id != state.actor_id
                 && m.state.town == state.town
                 && m.state.area == state.area
@@ -273,7 +275,7 @@ impl TownPresence {
     pub(super) fn send_to_area(&self, actor: u16, frame: &Frame) {
         if let Some(sender) = self.members.get(&actor) {
             sender.outbox.queue_area(frame);
-            for peer in self.peers(sender.channel, &sender.state) {
+            for peer in self.peers(sender.channel, &sender.state, sender.scope) {
                 peer.outbox.queue_area(frame);
             }
         }
@@ -287,7 +289,7 @@ impl TownPresence {
                 Some(next) => notification(town::USER_AREA, next.body()),
                 None => notification(town::CITRIS_NOTIFICATION_6, actor_id.to_le_bytes().to_vec()),
             };
-            for peer in self.peers(old.channel, &old.state) {
+            for peer in self.peers(old.channel, &old.state, old.scope) {
                 if destination.is_some() {
                     peer.outbox.queue_area(&frame);
                 } else {
@@ -317,6 +319,7 @@ impl TownPresence {
         state: &AreaState,
         identity: &Frame,
         private: bool,
+        scope: Option<i64>,
         replies: &mut Vec<Frame>,
         outbox: &Outbox,
     ) -> Result<()> {
@@ -325,7 +328,7 @@ impl TownPresence {
         let mut rows = Vec::new();
         if !private {
             let activity = user_state(state.actor_id);
-            for peer in self.peers(channel, state) {
+            for peer in self.peers(channel, state, scope) {
                 rows.push(&peer.state);
                 replies.push(peer.identity.clone());
                 replies.push(user_state(peer.state.actor_id));
@@ -346,6 +349,7 @@ impl TownPresence {
             state.actor_id,
             Member {
                 channel,
+                scope,
                 state: state.clone(),
                 identity: identity.clone(),
                 outbox: outbox.clone(),
@@ -364,6 +368,7 @@ impl TownPresence {
             "town movement outside membership"
         );
         let channel = member.channel;
+        let scope = member.scope;
         member.state.clone_from(state);
         let movement = MoveNotification {
             actor_id: state.actor_id,
@@ -374,7 +379,7 @@ impl TownPresence {
             },
         };
         let frame = notification(town::USER_MOVE, movement.body());
-        for peer in self.peers(channel, state) {
+        for peer in self.peers(channel, state, scope) {
             peer.outbox.queue_area(&frame);
         }
         Ok(())

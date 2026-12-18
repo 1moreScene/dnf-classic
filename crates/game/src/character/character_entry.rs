@@ -128,6 +128,8 @@ impl CharacterActionState {
                 actor.state,
                 CharacterState::Standing
                     | CharacterState::JobSpecific(_)
+                    | CharacterState::Buff
+                    | CharacterState::QuickStanding
                     | CharacterState::Casting
                     | CharacterState::Down
                     | CharacterState::Knockback

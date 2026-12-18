@@ -546,6 +546,7 @@ impl DungeonScene {
         let mut changes = vec![vec![]; members.len()];
         for (i, m) in members.iter().enumerate() {
             changes[i].extend(m.player.runtime.appendages.changes().cloned());
+            changes[i].extend(m.player.runtime.common_skills.changes().cloned());
             changes[i].extend(m.effects.changes.iter().map(|(c, _)| c.clone()));
             changes[i].extend(field_changes.iter().filter(|(id,_)| *id==actors[i].identity).map(|(_,v)|v.clone()));
             m.attack_instances

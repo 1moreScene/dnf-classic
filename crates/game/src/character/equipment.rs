@@ -1,5 +1,8 @@
 //! 4DEBA0、46BC10、46B7D0 的职业默认装备、实例属性和穿戴追加。
 mod gravity;
+mod repair;
+pub use repair::RepairQuote;
+pub mod upgrade;
 use super::{
     attributes::CharacterAttributes, avatar::Bonuses, equipment_attack::EquipmentAttackAbility,
 };

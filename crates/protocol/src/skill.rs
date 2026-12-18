@@ -37,9 +37,88 @@ impl UseSkill {
     }
 }
 
+pub const BUY_SKILL: u16 = 31;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Learned {
+    pub sp: u16,
+    pub slot: u8,
+    pub id: u8,
+    pub level: u8,
+}
+
+impl Learned {
+    /// 415BA9..415BCD 将同一次学习同步到技能栏、SP 与本机角色详情。
+    pub fn install(self, data: &mut crate::player::PlayerData) -> Result<()> {
+        // 公会学习回应的 0xff 不是技能栏位置，实际栏位由 GUILD_INFO 同步。
+        if self.slot==u8::MAX && (200..=211).contains(&self.id) {
+            return Ok(());
+        }
+        let info = data.skill_info.as_mut().context("missing skill info")?;
+        ensure!(
+            self.sp <= info.sp && usize::from(self.slot) < SKILL_SLOT_COUNT,
+            "invalid skill result"
+        );
+        if let Some(old) = info.skills.iter_mut().find(|v| v[1] == self.id) {
+            ensure!(
+                old[0] == self.slot && old[2].checked_add(1) == Some(self.level),
+                "skill changed"
+            );
+            old[2] = self.level;
+        } else {
+            ensure!(
+                self.level == 1 && !info.skills.iter().any(|v| v[0] == self.slot),
+                "occupied skill slot"
+            );
+            info.skills.push([self.slot, self.id, self.level]);
+        }
+        info.sp = self.sp;
+        if let Some(progress) = &mut data.progress {
+            progress.skill_points = self.sp;
+        }
+        if let Some(local) = data
+            .details
+            .iter_mut()
+            .find(|row| Some(row.actor_id) == data.actor_id)
+        {
+            if let Some(old) = local.skills.iter_mut().find(|v| v[0] == self.id) {
+                old[1] = self.level;
+            } else {
+                local.skills.push([self.id, self.level]);
+            }
+        }
+        Ok(())
+    }
+}
+impl Client {
+    /// 5621EC 只发技能编号，Citris 单技能树不传树号。
+    pub fn buy_skill(&mut self, id: u8) -> Result<Result<Learned, u8>> {
+        self.send(BUY_SKILL, &[id])?;
+        let response = self.wait(1, BUY_SKILL)?;
+        if matches!(response.body.as_slice(),[1,_,_,u8::MAX,200..=211,_]) {
+            self.wait(0,crate::guild::GUILD_INFO)?;
+        }
+        match response.body.as_slice() {
+            [1, lo, hi, slot, key, level] if *key == id => Ok(Ok(Learned {
+                sp: u16::from_le_bytes([*lo, *hi]),
+                slot: *slot,
+                id,
+                level: *level,
+            })),
+            [0, code] => Ok(Err(*code)),
+            _ => anyhow::bail!("invalid skill result"),
+        }
+    }
+}
+
 pub const CHANGE_SKILLSLOT: u16 = 30;
 pub const SKILL_SLOT_COUNT: usize = 222;
 pub const QUICK_SLOTS: [u8; 12] = [0, 1, 2, 3, 4, 5, 216, 217, 218, 219, 220, 221];
+
+/// 56AFF5..56B001 排除公会技能保留区。槽号不是技能编号。
+pub fn movable_slot(slot: u8) -> bool {
+    usize::from(slot) < SKILL_SLOT_COUNT && !(204..=215).contains(&slot)
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInfo {
@@ -118,8 +197,8 @@ impl Client {
     /// 56AF40 发源和目标，4159D9 成功分支读回目标和源。失败释放捕获，保留旧槽位。
     pub fn change_skill_slot(&mut self, slots: [u8; 2]) -> Result<bool> {
         ensure!(
-            slots.iter().all(|slot| QUICK_SLOTS.contains(slot)),
-            "invalid shortcut"
+            slots.into_iter().all(movable_slot),
+            "invalid skill slot"
         );
         self.send(CHANGE_SKILLSLOT, &slots)?;
         let response = self.wait(1, CHANGE_SKILLSLOT)?;

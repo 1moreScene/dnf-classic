@@ -22,6 +22,12 @@ pub(super) fn expert(db: &Connection, id: i64) -> Result<(u8, u32)> {
         .unwrap_or_default())
 }
 
+/// 437D81 在职业号之前写入放弃次数，换副职业也保留。
+pub(super) fn giveups(db: &Connection, id: i64) -> Result<u8> {
+    Ok(db.query_row("SELECT count FROM character_expert_giveups WHERE character_id=?1",
+        [id], |r| r.get(0)).optional()?.unwrap_or_default())
+}
+
 /// 437DF4 的分支一整体替换本人已学习的配方表。
 pub(super) fn recipes(db: &Connection, id: i64) -> Result<Frame> {
     let learned = db
@@ -30,7 +36,7 @@ pub(super) fn recipes(db: &Connection, id: i64) -> Result<Frame> {
         )?
         .query_map([id], |r| r.get::<_, u32>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut body = vec![1, 1, learned.len().try_into()?];
+    let mut body = vec![giveups(db,id)?, expert(db, id)?.0, learned.len().try_into()?];
     for recipe in learned {
         body.extend(recipe.to_le_bytes());
     }
@@ -42,29 +48,18 @@ pub(super) fn recipes(db: &Connection, id: i64) -> Result<Frame> {
 }
 
 impl Store {
-    /// 仅供本地控制台建立副职业测试角色。验证各职业 SKL 的等级要求，再按 EXJ 授予技能。
-    pub(super) fn grant_enchanter(&self, name: &str) -> Result<String> {
+    /// QuestRewardType 20 与离线授予共用校验和初始化，任务扣料与授予必须同一事务完成。
+    pub(super) fn assign_expert(&self, tx:&rusqlite::Transaction<'_>,row:&crate::Stored,profession:u8)->Result<()> {
         use dnf_pvf::appearance::numbered_paths;
-        let account = self.database.query_row(
-            "SELECT account_id FROM characters WHERE name=?1",
-            [name],
-            |r| r.get::<_, i64>(0),
-        )?;
-        let row = self
-            .list(account)?
-            .into_iter()
-            .find(|r| r.character.name == name)
-            .context("角色不存在")?;
-        ensure!(!self.leases.contains(&row.id), "角色在线");
         let job = row.character.job;
         let doc = dnf_pvf::character::Document::for_job(&self.archive, job)?.1;
         let lists = numbered_paths(&self.archive.read("skill/skilllist.lst")?)?;
         let list = lists.get(&u32::from(job)).context("未知职业")?;
         let paths = numbered_paths(&self.archive.read(&format!("skill/{list}"))?)?;
-        let tx = self.database.unchecked_transaction()?;
-        ensure!(expert(&tx, row.id)?.0 == 0, "角色已有副职业");
-        Self::initialize_progress(&tx, &row, &doc)?;
-        for &(id, level) in &self.equipment.1.enchanter.skills {
+        ensure!(expert(tx, row.id)?.0 == 0, "角色已有副职业");
+        Self::initialize_progress(tx, row, &doc)?;
+        let table = self.equipment.1.expert_job(profession).context("未知副职业")?;
+        for &(id, level) in &table.skills {
             let path = paths.get(&id).context("缺少副职业技能")?;
             let skill = dnf_pvf::skill::SkillDocument::parse(
                 &self.archive.read(&format!("skill/{path}"))?,
@@ -83,12 +78,34 @@ impl Store {
             )?;
         }
         tx.execute(
-            "INSERT INTO character_expert_jobs(character_id,job,experience) VALUES(?1,1,0)",
-            [row.id],
+            "INSERT INTO character_expert_jobs(character_id,job,experience) VALUES(?1,?2,0)",
+            params![row.id,profession],
         )?;
-        self.skill_info(&tx, &row, &doc)?;
+        if profession == 3 {
+            tx.execute("INSERT INTO character_disjoint_machines(character_id,level,endurance) VALUES(?1,1,?2)",
+                params![row.id,table.machine.initial])?;
+        }
+        self.skill_info(tx, row, &doc)?;
+        Ok(())
+    }
+
+    /// 仅供本地控制台建立副职业测试角色。验证各职业 SKL 的等级要求，再按 EXJ 授予技能。
+    pub(super) fn grant_expert(&self, name: &str, profession: u8) -> Result<String> {
+        let account = self.database.query_row(
+            "SELECT account_id FROM characters WHERE name=?1",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )?;
+        let row = self
+            .list(account)?
+            .into_iter()
+            .find(|r| r.character.name == name)
+            .context("角色不存在")?;
+        ensure!(!self.leases.contains(&row.id), "角色在线");
+        let tx = self.database.unchecked_transaction()?;
+        self.assign_expert(&tx,&row,profession)?;
         tx.commit()?;
-        Ok(format!("enchanter={name}"))
+        Ok(if profession == 1 {format!("enchanter={name}")} else {format!("expert={profession},{name}")})
     }
 }
 

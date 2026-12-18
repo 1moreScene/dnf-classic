@@ -264,7 +264,7 @@ impl ResultWindow {
     }
 
     /// AA83B5 等待四秒或全员选完，随后保持五秒再淡出。
-    fn fade_at(&self) -> i32 {
+    pub(super) fn fade_at(&self) -> i32 {
         self.closed.unwrap_or(self.cards_at + CARD_WAIT) + CARD_SHOW
     }
 

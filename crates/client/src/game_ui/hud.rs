@@ -354,17 +354,13 @@ impl CNRDBaseInterface {
                 )?,
                 assets,
             )?;
-            // 沿用 194 的原始格式和括号，按本项目升级结算规则调整获取条件。
-            let template =
-                assets
-                    .strings
-                    .getStr(0xc2)?
-                    .replacen("获得经验值时获得", "升级时获得", 1);
+            // 与按累计经验差额结算的 SP 对齐，保留原版 194 的获取条件。
+            let template = assets.strings.getStr(0xc2)?;
             scene.register_help_at(
                 id,
                 [-13, -2, 26, 16],
                 HelpAnchor::AbovePointer([-20, -20]),
-                format_numbers(&template, &[f64::from(sp)])?,
+                format_numbers(template, &[f64::from(sp)])?,
             )?;
         }
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。

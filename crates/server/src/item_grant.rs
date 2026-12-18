@@ -19,17 +19,35 @@ impl Store {
         seed: u32,
         selection: u16,
     ) -> Result<Option<Frame>> {
+        self.store_item_until(tx, row, id, amount, seed, selection, 0)
+    }
+
+    /// 装扮和堆叠物品按各自的原始期限规则限制发放，指定购买天数也不能晚于绝对截止日。
+    pub(super) fn grant_deadline(&self, id: u32, start: i64, until: i64) -> Result<i64> {
+        if let Some(avatar) = self.equipment.0.get(&id).and_then(|e| e.avatar.as_ref()) {
+            crate::avatar::deadline(&avatar.integers, start, until)
+        } else {
+            self.stack_deadline(id, start, until)
+        }
+    }
+
+    /// 商城期限从支付时计算，普通发放仍沿用装备和 STK 的原始期限。
+    pub(super) fn store_item_until(
+        &self,
+        tx: &Transaction<'_>,
+        row: &Stored,
+        id: u32,
+        amount: u32,
+        seed: u32,
+        selection: u16,
+        until: i64,
+    ) -> Result<Option<Frame>> {
         let dest = dnf_game::inventory::destination(&self.equipment, &self.archive, id)?;
         let (space, template) =
             dnf_game::inventory::template(&self.equipment, &self.archive, id, seed, selection)?;
         ensure!(space == dest.space, "物品类型和库存空间不一致");
         let acquired = crate::avatar::now()?;
-        let expires =
-            if let Some(avatar) = self.equipment.0.get(&id).and_then(|e| e.avatar.as_ref()) {
-                crate::avatar::deadline(&avatar.integers, acquired, 0)?
-            } else {
-                self.stack_deadline(id, acquired, 0)?
-            };
+        let expires = self.grant_deadline(id, acquired, until)?;
         ensure!(
             expires == 0 || expires > acquired,
             "物品已超过原脚本截止日期"
@@ -57,7 +75,10 @@ impl Store {
             })
             .collect();
         for (s, item, _) in self.inventory(tx, row, true)? {
-            if s == space && rows.get(&item.slot) == Some(&expires) {
+            if s == space
+                && rows.get(&item.slot) == Some(&expires)
+                && !crate::item_attr::locked(tx, row.id, space, item.slot)?
+            {
                 current.insert(item.slot, item);
             }
         }

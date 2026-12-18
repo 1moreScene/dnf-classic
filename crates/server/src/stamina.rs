@@ -49,7 +49,7 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
 }
 
 /// GameDayAt 的 UTC+8 每日六点分界。
-fn day(time: i64) -> i64 {
+pub(super) fn day(time: i64) -> i64 {
     (time + 7200).div_euclid(86400)
 }
 
@@ -92,6 +92,7 @@ pub(super) fn fatigue(db: &Connection, id: i64) -> Result<Fatigue> {
 /// 首房全员都需有余额；新房允许最后一点用完后继续，累计量独立封顶。返回首个疲劳不足的席位。
 pub(super) fn charge(
     db: &Connection,
+    rules: &dnf_pvf::guild::GuildRules,
     members: &[Option<(u16, i64)>; 4],
     entry: bool,
 ) -> Result<Option<u8>> {
@@ -114,6 +115,7 @@ pub(super) fn charge(
         {
             return Ok(Some(slot as u8));
         }
+        crate::guild::charge(&tx, rules, *id, entry)?;
     }
     tx.commit()?;
     Ok(None)

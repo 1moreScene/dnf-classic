@@ -173,7 +173,7 @@ impl Scene {
     pub(crate) fn town_target(&self) -> Option<crate::town::TownTarget> {
         use crate::town::TownTarget;
         let point = self.pointer?;
-        if (self.town_bodies.is_empty() && self.town_npc.is_none())
+        if (self.town_bodies.is_empty() && self.town_npcs.is_empty())
             || !self.window_focused
             || self.modal_start != 0
             || self.hit().is_some()
@@ -194,13 +194,17 @@ impl Scene {
             let [x, y] = body.position;
             contains([x - 30, y - 100, 60, 110], point)
         });
-        if let Some((id, rect)) = self.town_npc
-            && player.is_none_or(|user| user.first < id.index())
-            && self.states[id.index()].alive
-            && self.states[id.index()].visible
-            && contains(rect, point)
-        {
-            return Some(TownTarget::Npc(id));
+        for npc in self.town_npcs.iter().rev() {
+            let id = npc.control;
+            if player.is_some_and(|user| user.first > id.index()) {
+                break;
+            }
+            if self.states[id.index()].alive
+                && self.states[id.index()].visible
+                && contains(npc.rect, point)
+            {
+                return Some(TownTarget::Npc(id, npc.teaches(self.npc_job, point[1])));
+            }
         }
         player.map(TownTarget::Player)
     }
@@ -258,7 +262,7 @@ impl Scene {
                 && self.window_focused
                 && self.pointer.is_some()
                 && self.modal_start == 0
-                && (!self.town_bodies.is_empty() || self.town_npc.is_some());
+                && (!self.town_bodies.is_empty() || !self.town_npcs.is_empty());
             if self
                 .open_combo
                 .is_some_and(|i| hit.as_ref().is_none_or(|h| h.control != i))
@@ -285,6 +289,10 @@ impl Scene {
             }
             if matches!(hit.action, Action::SkillSlot) {
                 self.set_focus(None);
+                if self.command_mode.is_some() {
+                    self.pressed = Some((i, 0));
+                    return Ok(None);
+                }
                 self.pressed = self
                     .skill_source(i)
                     .filter(|_| self.window_focused)
@@ -356,7 +364,7 @@ impl Scene {
             use crate::town::TownTarget;
             self.town_click = match self.town_target() {
                 Some(TownTarget::Player(user)) => Some(user.actor).zip(self.pointer),
-                Some(TownTarget::Npc(id)) => {
+                Some(TownTarget::Npc(id, _)) => {
                     self.emit(id.index(), EventKind::Clicked);
                     None
                 }
@@ -369,6 +377,12 @@ impl Scene {
         let Some(pressed) = self.pressed.take() else {
             return Ok(None);
         };
+        if let Some(mode) = self.command_mode && self.skill_slots.contains_key(&pressed.0) {
+            if let Some(hit) = self.hit_record() && hit.control == pressed.0 {
+                self.apply_command_mode(pressed.0, mode);
+            }
+            return Ok(None);
+        }
         if let Some((from, _)) = self.skill_source(pressed.0) {
             if let Some(hit) = self.hit_record()
                 && let Some(target) = self.skill_slots.get(&hit.control)

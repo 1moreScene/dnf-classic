@@ -577,3 +577,147 @@ fn armor_crowd() -> Result<()> {
     }
     Ok(())
 }
+
+/// 六职业按实际快捷键进入增益状态，逐帧提交蓝条、附加动画和生效后的替图。
+#[test]
+fn common_skill_effects() -> Result<()> {
+    use dnf_game::character::{equipment_effects::StatusProjection, state::CharacterState};
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let mut assets = Assets::open(root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    assets.mount("active-status-hud-resources.json")?;
+    assets.load_chinese_numbered_strings()?;
+    for job in 0..6 {
+        let mut t = ActionTest::load(&mut assets, job)?;
+        let mut scene = empty_scene(&mut assets)?;
+        let hud = crate::game_ui::ActiveStatusHud::default();
+        t.actor
+            .install_skills(&assets.pvf, &[[175, 1], [176, 1], [180, 1], [190, 1]])?;
+        let mut projection = StatusProjection::default();
+        for (id, frame, expected) in [
+            (175, 4, Some((8, 200))),
+            (176, 5, Some((1, 15))),
+            (180, 21, None),
+        ] {
+            let entries = &mut t.actor.runtime.skill_input.entries;
+            let slot = entries.iter().position(|entry| *entry == Some(id)).unwrap();
+            entries.swap(0, slot);
+            let before = t.actor.usage.mp.value;
+            t.physical_key_state("KeyA", true);
+            t.update(&mut scene, &mut assets, &mut font)?;
+            t.physical_key_state("KeyA", false);
+            assert_eq!(
+                t.actor.runtime.action.state,
+                CharacterState::Buff,
+                "job {job} skill {id}"
+            );
+            assert!(t.actor.usage.mp.value < before);
+            assert_eq!(t.actor.runtime.casting_gauge_width(), Some(0));
+            for step in 0..100 {
+                scene.advance(16);
+                t.update(&mut scene, &mut assets, &mut font)?;
+                if step == 5 || t.actor.runtime.action.state == CharacterState::Standing {
+                    let mut sample = empty_scene(&mut assets)?;
+                    t.appearance
+                        .draw(&mut sample, &mut assets, &t.world, &mut t.actor, false)?;
+                    sample.render(&mut assets, &mut font, &mut canvas)?;
+                    if step == 5 {
+                        assert!(!sample.visual_clips.is_empty());
+                    } else {
+                        break;
+                    }
+                }
+            }
+            assert_eq!(t.actor.runtime.action.state, CharacterState::Standing);
+            // 同一动画时刻分别改变三轴，三层跟随父对象，ANI 自身位移由动画播放器处理。
+            if id == 175 {
+                let original = t.actor.runtime.physics;
+                assert_eq!(t.actor.runtime.common_skills.visuals().count(), 3);
+                for axis in 0..3 {
+                    t.actor.runtime.physics = original;
+                    t.actor.runtime.physics.axes[axis].position += 17.0;
+                    let mut sample = empty_scene(&mut assets)?;
+                    t.appearance
+                        .draw(&mut sample, &mut assets, &t.world, &mut t.actor, false)?;
+                    for (i, v) in t.actor.runtime.common_skills.visuals().enumerate() {
+                        let name = format!("common-skill-{}-{i}", t.appearance.character.slot);
+                        let control = sample.find(&name)?;
+                        let actor = t.actor.runtime.position();
+                        let point = std::array::from_fn(|j| actor[j] + v.offset[j]);
+                        assert_eq!(
+                            sample.document().controls[control.0].position,
+                            t.world.screen_position(point, Layer::Normal)
+                        );
+                    }
+                }
+                t.actor.runtime.physics = original;
+            }
+            let r = &mut t.actor.runtime;
+            assert!(r.common_skills.visuals().any(|v| v.icon == Some(frame)));
+            let changes = r.common_skills.changes().cloned().collect::<Vec<_>>();
+            if let Some((kind, value)) = expected {
+                assert!(
+                    changes
+                        .iter()
+                        .any(|v| v.kind == kind && v.value == value as f32)
+                );
+            }
+            projection.sync(&mut r.attributes, changes)?;
+            t.actor.refresh_attributes()?;
+            scene.advance(16);
+            t.update(&mut scene, &mut assets, &mut font)?;
+        }
+        // 两个属性图标分别进入物品栏上方。不屈意志没有 CNChangeStatus 属性行。
+        for suffix in ["moving", "1"] {
+            let mut sample = empty_scene(&mut assets)?;
+            hud.draw(
+                &mut sample,
+                &mut assets,
+                &t.world,
+                &t.actor.runtime,
+                std::iter::empty(),
+            )?;
+            sample.find(&format!("hud:status:0:{suffix}"))?;
+            sample.find(&format!("hud:status:1:{suffix}"))?;
+            assert!(sample.find(&format!("hud:status:2:{suffix}")).is_err());
+            sample.render(&mut assets, &mut font, &mut canvas)?;
+            scene.advance(300);
+            t.update(&mut scene, &mut assets, &mut font)?;
+        }
+        t.actor
+            .runtime
+            .leave_room_objects(scene.elapsed_ms as i32)?;
+        assert_eq!(t.actor.runtime.common_skills.changes().count(), 2);
+        scene.advance(21000);
+        t.update(&mut scene, &mut assets, &mut font)?;
+        assert_eq!(t.actor.runtime.common_skills.changes().count(), 0);
+        // 对端施法被其他状态抢占，不应产生属性。受身蹲伏退出时恢复碰撞。
+        t.actor.runtime.controlling = false;
+        let request = |state, arguments| dnf_game::character::StateRequest {
+            state,
+            arguments,
+            priority: 1,
+            sent: true,
+        };
+        t.actor
+            .receive_state(&request(CharacterState::Buff, vec![175]))?;
+        t.actor
+            .receive_state(&request(CharacterState::QuickStanding, vec![190]))?;
+        assert_eq!(t.actor.runtime.common_skills.changes().count(), 0);
+        assert!(!t.actor.runtime.damage_box_enabled);
+        assert!(t.actor.runtime.casting_gauge_width().is_none());
+        t.actor
+            .receive_state(&request(CharacterState::Standing, vec![]))?;
+        assert!(t.actor.runtime.damage_box_enabled);
+        assert_eq!(t.actor.runtime.hit_damage_type(), 1);
+        assert!(t.actor.runtime.shows_super_armor());
+        scene.advance(299);
+        t.update(&mut scene, &mut assets, &mut font)?;
+        assert_eq!(t.actor.runtime.hit_damage_type(), 1);
+        scene.advance(1);
+        t.update(&mut scene, &mut assets, &mut font)?;
+        assert_eq!(t.actor.runtime.hit_damage_type(), 0);
+    }
+    Ok(())
+}

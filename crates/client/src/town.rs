@@ -38,11 +38,29 @@ pub(crate) struct TownBody {
     end: usize,
 }
 
+/// 4A2D10 使用脚点投影，避免 ANI 的负缩放或透明帧改变可点范围。
+#[derive(Clone, Copy)]
+pub(crate) struct NpcTarget {
+    pub control: crate::scene::ControlId,
+    pub index: Option<u32>,
+    pub rect: [i32; 4],
+    pub head: i32,
+    pub skills: u8,
+}
+
+impl NpcTarget {
+    /// 560890 将 8FACD5 的职业技能表转入 +108，A6BC69 只对头顶区域检查本职业。
+    pub fn teaches(self, job: u8, y: i32) -> bool {
+        // 4A2DE5 在上边界相等时保留命中，但仍按主体处理。
+        y > self.rect[1] && y < self.head && job < 7 && self.skills & (1 << job) != 0
+    }
+}
+
 /// 城镇悬停对象的图层范围。NPC 直接使用自己的 ANI，不参与玩家名单和组队。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TownTarget {
     Player(TownBody),
-    Npc(crate::scene::ControlId),
+    Npc(crate::scene::ControlId, bool),
 }
 
 impl TownTarget {
@@ -50,7 +68,7 @@ impl TownTarget {
     pub(crate) fn first(self) -> usize {
         match self {
             Self::Player(user) => user.first,
-            Self::Npc(id) => id.index(),
+            Self::Npc(id, _) => id.index(),
         }
     }
 
@@ -65,7 +83,7 @@ impl TownTarget {
         let alpha = 100 + (255 - 100) * phase / 500;
         let (body, end) = match self {
             Self::Player(user) => (user.body, user.end),
-            Self::Npc(id) => (id, id.index() + 1),
+            Self::Npc(id, _) => (id, id.index() + 1),
         };
         let opacity = scene.states[body.index()].alpha;
         crate::actor_view::draw_body_outline(
@@ -81,6 +99,7 @@ impl TownTarget {
 #[derive(Serialize)]
 pub struct TownScene {
     pub entry: AreaState,
+    pub(crate) agit_origin: Option<[u8; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cutscene: Option<cutscene::TownCutscene>,
     #[serde(skip)]
@@ -91,6 +110,8 @@ pub struct TownScene {
     last_gate: Option<usize>,
     #[serde(skip)]
     storage: Option<dnf_pvf::town::StorageNpc>,
+    #[serde(skip)]
+    residents: Vec<(usize, dnf_pvf::npc::Npc)>,
     pub player: CNRDVirtualCharacter,
     pub motion: TownMotionState,
     #[serde(skip)]
@@ -262,8 +283,26 @@ impl TownScene {
         let collision_map = &world.collision_map;
         let position = collision_map.town_entry_position(entry.position.map(i32::from));
         let last_gate = dnf_game::town::gate_at(map, position);
+        assets.mount("npc-resources.json")?;
+        let mut residents = Vec::new();
+        let mut storage = None;
+        for (index, placement) in map.npcs.iter().enumerate() {
+            let npc = dnf_pvf::npc::Npc::load(&assets.pvf, placement.id.try_into()?)?;
+            if npc.role("[item storage]") == Some(0) {
+                storage = Some(dnf_pvf::town::StorageNpc::from_npc(
+                    npc,
+                    placement.position,
+                )?);
+            } else {
+                residents.push((index, npc));
+            }
+        }
         let mut result = Self {
-            storage: dnf_pvf::town::StorageNpc::find(&assets.pvf, map)?,
+            agit_origin: dnf_game::town::agit_origin(
+                previous.map(|old| &old.entry), previous.and_then(|old| old.agit_origin), entry.town,
+            ),
+            residents,
+            storage,
             entered_town: previous.is_some_and(|old| old.entered_town),
             cutscene: cutscene::TownCutscene::on_entry(
                 previous,
@@ -631,7 +670,34 @@ impl TownScene {
         if let Some((npc, _)) = storage {
             world_y.push(npc.position[1]);
         }
+        let resident_start = world_y.len();
+        world_y.extend(
+            self.residents
+                .iter()
+                .map(|(i, _)| self.map.npcs[*i].position[1]),
+        );
         let mut scene = self.scene_with_objects(assets, &world_y, |scene, assets, index| {
+            if index >= resident_start {
+                let (i, npc) = &self.residents[index - resident_start];
+                let placement = &self.map.npcs[*i];
+                let position = self.screen_position(placement.position, Layer::Normal);
+                let name = format!("town:npc:{i}");
+                let id = scene.add_control(
+                    Control::new(
+                        &name,
+                        position,
+                        Parameters::Animation {
+                            path: npc.animation.clone(),
+                        },
+                    )?,
+                    assets,
+                )?;
+                let left = placement.direction == "[left]";
+                if left {
+                    scene.mirrored_animations.insert(id.index());
+                }
+                return scene.register_npc(assets, font, id, placement.id.try_into()?, npc, &name);
+            }
             if index == storage_index
                 && let Some((npc, capacity)) = storage
             {
@@ -658,15 +724,13 @@ impl TownScene {
                     scene.play_animation(id, false, false)?;
                 }
                 scene.mirrored_animations.insert(id.index());
-                scene.town_npc = Some((
-                    id,
-                    [
-                        x - bounds.right,
-                        y - bounds.top,
-                        bounds.left + bounds.right,
-                        bounds.top + bounds.bottom,
-                    ],
-                ));
+                scene.town_npcs.push(NpcTarget {
+                    control: id,
+                    index: None,
+                    rect: [x - 100, y - 100, 200, 110],
+                    head: y - bounds.top - 13,
+                    skills: 0,
+                });
                 let label = crate::game_ui::storage::name(assets, tier)?.to_owned();
                 let width = font.width(&label)?;
                 crate::layout::styled_text(

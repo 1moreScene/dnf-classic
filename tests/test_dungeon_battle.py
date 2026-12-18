@@ -128,6 +128,10 @@ class DungeonBattle(unittest.TestCase):
         """独立检查掉落拾取、加载值、领主校验、提前提交和重复翻牌。"""
         self.settlement(None, 10)
 
+    def test_common_skill_guild_settlement(self):
+        """在加载后切换公会技能等级，通关只按基础经验加成，频道经验保持独立。"""
+        self.settlement(None, 10, guild=True)
+
     def test_return_after_clear(self):
         """收到通关通知后立即退图，尚未翻牌也不得触发虚弱。"""
         self.settlement(None, 10, return_after_clear=True)
@@ -148,7 +152,7 @@ class DungeonBattle(unittest.TestCase):
         """结算后不提交选牌，频道只下发免费牌并在一分钟后自动返回城镇。"""
         self.settlement(None, 10, idle=True)
 
-    def settlement(self, channel, percent, boss_first=False, avatar=False, return_after_clear=False, idle=False, potion=False):
+    def settlement(self, channel, percent, boss_first=False, avatar=False, return_after_clear=False, idle=False, potion=False, guild=False):
         """通过同一实际通关路径核对通知 35 的频道经验与奖励席位。"""
         p, values = self.loading_peer(channel=channel, avatar=avatar, materials=[(3,7559,1)] if potion else (),
                                       level=18 if return_after_clear else None, last_point=return_after_clear)
@@ -180,6 +184,7 @@ class DungeonBattle(unittest.TestCase):
         p.send(46, bytes(16))
         self.assertEqual(receive(), (1, 46, b'\0\x15'))
         remaining = set()
+        previous_kill, normal_kills, checked = 0, {}, False
         while True:
             for row in rows:
                 uid = row[2]
@@ -187,12 +192,33 @@ class DungeonBattle(unittest.TestCase):
                     remaining.add(uid)
                     p.send(42, struct.pack('<HH25x', uid, 65535))
                     continue
+                # 对照同种、同级、同类型怪物，第二次击杀前加入公会，击杀后再退出。
+                key = row[3:6]
+                compare = guild and not checked and normal_kills.get(key, 0) >= 5
+                if compare:
+                    with closing(sqlite3.connect(db_path)) as db, db:
+                        db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
+                        db.execute("INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters")
+                        db.execute("INSERT INTO guild_members SELECT character_id,1,1 FROM characters")
+                        db.execute("INSERT INTO guild_skills VALUES(1,201,20)")
                 death = struct.pack('<HH25x', uid, self.dungeon_actor)
                 p.send(42, death)
                 kind, opcode, body = receive()
                 self.assertEqual((kind, opcode, struct.unpack_from('<H', body)[0]), (0, 38, uid))
                 if not return_after_clear:
-                    self.assertEqual(receive()[:2], (0, 37))
+                    progress = receive()
+                    self.assertEqual(progress[:2], (0, 37))
+                    if guild:
+                        current = struct.unpack_from('<I', progress[2], 1)[0]
+                        if compare:
+                            base = normal_kills[key]
+                            self.assertEqual(current - previous_kill, base + base * 20 // 100)
+                            with closing(sqlite3.connect(db_path)) as db, db:
+                                db.execute("PRAGMA foreign_keys=ON")
+                                db.execute("DELETE FROM guilds WHERE guild_id=1")
+                            checked = True
+                        normal_kills[key] = current - previous_kill
+                        previous_kill = current
                 for drop, item, amount, *_ in struct.iter_unpack('<HIIHBHH', body[3:-3]):
                     request = struct.pack('<H14x', drop)
                     p.send(46, request)
@@ -257,9 +283,16 @@ class DungeonBattle(unittest.TestCase):
         p.send(127, check)
         with closing(sqlite3.connect(db_path)) as db:
             previous = db.execute('SELECT experience FROM character_progress').fetchone()[0]
+        if guild:
+            self.assertTrue(checked)
+            with closing(sqlite3.connect(db_path)) as db, db:
+                db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
+                db.execute("INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters")
+                db.execute("INSERT INTO guild_members SELECT character_id,1,1 FROM characters")
+                db.execute("INSERT INTO guild_skills VALUES(1,201,10)")
         p.send(49, bytes(28))
         result, progress, permission = (p.receive() for _ in range(3))
-        if potion and progress[2][0]>1:
+        if (potion or guild) and progress[2][0]>1:
             # 地下城过滤街道身份帧，升级时单独发送详细属性。
             self.assertEqual((permission[:2],permission[2][0]),((0,2),1))
             permission=p.receive()
@@ -274,7 +307,7 @@ class DungeonBattle(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', reward, 13)[0], avatar_gain)
         item_gain = base if potion else 0
         self.assertEqual(struct.unpack_from('<I', reward, 22)[0], item_gain)
-        total = previous + base + channel_gain + avatar_gain + item_gain
+        total = previous + base + channel_gain + avatar_gain + item_gain + (base*10//100 if guild else 0)
         self.assertEqual(struct.unpack_from('<I', progress[2], 1)[0], total)
         with closing(sqlite3.connect(db_path)) as db:
             self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone()[0], total)

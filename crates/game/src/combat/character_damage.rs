@@ -92,6 +92,7 @@ impl AttackerDamageProperties {
             saved.weapon_attack,
         );
         result.critical_hit = attributes.critical_hit;
+        result.back_critical_hit = attributes.back_critical_hit;
         result.attack_bonus_percent = saved.attack_bonus_percent.map(|v| v as f32);
         result.armor_ignore_attack = saved.armor_ignore_attack;
         result

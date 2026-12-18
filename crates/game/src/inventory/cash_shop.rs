@@ -1,0 +1,123 @@
+//! 商城商品的客户端预览和服务器结算使用同一份 PVF 选择条件。
+use super::{Archive, Catalog};
+use anyhow::{Context, Result, ensure};
+use dnf_protocol::cash_shop::CashSelection;
+use dnf_pvf::{
+    cash_shop::{CashGoods, Category},
+    passive_object::declarations,
+};
+
+#[derive(Clone, Debug)]
+pub struct Quote {
+    pub gold: u32,
+    pub cera: u32,
+    pub days: u32,
+    pub options: usize,
+}
+
+/// AvatarShopRules.ReadAvatarPurchase 的期限从一开始，装扮的价格由 EQU 决定。
+pub fn quote(catalog: &Catalog, g: &CashGoods) -> Option<Quote> {
+    if let Some(period) = g.period {
+        let av = catalog.0.get(&g.item)?.avatar.as_ref()?;
+        let row = av.choices.get(usize::from(period.checked_sub(1)?))?;
+        let [gold, medal, cera] = row.prices;
+        if medal != 0 || !row.sockets.is_empty() || !(0..=365).contains(&row.days) {
+            return None;
+        }
+        return Some(Quote {
+            gold: gold.try_into().ok()?,
+            cera: cera.try_into().ok()?,
+            days: row.days as u32,
+            options: av.select_ability.len(),
+        });
+    }
+    let [gold, medal, cera] = g.price?;
+    (medal == 0).then_some(Quote {
+        gold,
+        cera,
+        days: 0,
+        options: 0,
+    })
+}
+
+impl Quote {
+    /// 选择属性只在购买带选项的装扮时出现，非礼包不允许夹带额外选择。
+    pub fn accepts(&self, g: &CashGoods, s: &CashSelection) -> bool {
+        if g.category != Category::Package && (!s.item_options.is_empty() || !s.choices.is_empty())
+        {
+            return false;
+        }
+        let option = if self.options == 0 {
+            s.option == u8::MAX
+        } else {
+            usize::from(s.option) < self.options
+        };
+        let duration = match g.period {
+            Some(period) => s.period == period,
+            None if g.category == Category::Coin => s.period == u8::MAX,
+            None => matches!(s.period, 0 | u8::MAX),
+        };
+        option && duration
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Grant {
+    pub id: u32,
+    pub count: u32,
+    pub days: u32,
+}
+
+/// PackageRewardRules.ReadPackageRewards 区分二元和带天数的三元组，任选组保留脚本顺序。
+pub fn package(pvf: &Archive, catalog: &Catalog, id: u32) -> Result<(Vec<Grant>, Vec<Vec<Grant>>)> {
+    let item = catalog
+        .1
+        .stackables
+        .get(&id)
+        .context("unregistered package")?;
+    ensure!(item.kind == "[cera package]", "not a CERA package");
+    let mut grants = vec![];
+    let mut groups = vec![];
+    let mut entries = declarations(&pvf.read(&item.path)?)?.into_iter();
+    while let Some(row) = entries.next() {
+        let tag = row.tag.as_str();
+        let stride = match tag {
+            "[package data]" | "[package data selection]" => 2,
+            "[package data include usable period]" => 3,
+            _ => continue,
+        };
+        let end = entries.next().context("missing package end")?;
+        ensure!(
+            end.tag == tag.replacen('[', "[/", 1)
+                && end.values.is_empty()
+                && row.values.len().is_multiple_of(stride),
+            "invalid package data"
+        );
+        let mut rewards = vec![];
+        for v in row.values.chunks_exact(stride) {
+            let reward = Grant {
+                id: v[0].parse()?,
+                count: v[1].parse()?,
+                days: if stride == 3 { v[2].parse()? } else { 0 },
+            };
+            ensure!(
+                reward.id != 0
+                    && reward.count > 0
+                    && reward.count <= i32::MAX as u32
+                    && reward.days <= 36500,
+                "invalid reward"
+            );
+            rewards.push(reward);
+        }
+        if tag == "[package data selection]" {
+            groups.push(rewards)
+        } else {
+            grants.extend(rewards)
+        }
+    }
+    ensure!(
+        !grants.is_empty() && grants.len() <= 100,
+        "invalid package length"
+    );
+    Ok((grants, groups))
+}

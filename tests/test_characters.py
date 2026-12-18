@@ -151,6 +151,14 @@ class Peer:
         kind,opcode,body=self.receive();assert (kind,opcode)==(0,19)
         assert len(body)==4+3*body[2]+3*body[3+3*body[2]]
         packets.append((opcode,body))
+        if packets[5][1][0] >= 20:
+            # 赠礼系统开放后先收完整好感度表，再收全局心情。
+            self.npc_favor, self.npc_mood = {}, {}
+            for code, fmt, target in [(208,'<HH',self.npc_favor),(209,'<HB',self.npc_mood)]:
+                kind,opcode,body=self.receive()
+                assert (kind,opcode)==(0,code)
+                target.update(struct.iter_unpack(fmt,body[2:]))
+                assert len(target)==struct.unpack_from('<H',body)[0]==38
         return packets
 
     def change_channel(self, number):
@@ -373,6 +381,9 @@ class CharacterTests(unittest.TestCase):
             db.execute('UPDATE schema_version SET version=1')
             db.execute("INSERT INTO characters(character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at) SELECT 10,account_id,0,'old',0,1,0,0,0,1 FROM accounts LIMIT 1")
             db.execute('INSERT INTO character_area VALUES(10,1,2,3,4,0)')
+            db.execute('INSERT INTO character_completed_quests VALUES(10,4414)')
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) VALUES(10,0,9,27000,721,35)')
+            db.execute('INSERT INTO character_item_locks VALUES(10,0,9,0)')
             db.execute("UPDATE sqlite_sequence SET seq=20 WHERE name='characters'")
             db.commit()
         self.start()
@@ -380,6 +391,13 @@ class CharacterTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT version FROM schema_version').fetchone(),(2,))
             self.assertEqual(db.execute('SELECT name,x,y FROM characters JOIN character_area USING(character_id)').fetchall(),[('old',3,4)])
             self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+            self.assertEqual(db.execute('SELECT * FROM character_completed_quests').fetchall(),[(10,4414)])
+            self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN "
+                                        "('protect_locked_item_delete','protect_locked_item_update')").fetchone(),(2,))
+            with self.assertRaisesRegex(sqlite3.IntegrityError, 'item is locked'):
+                db.execute('DELETE FROM character_items WHERE character_id=10 AND space=0 AND slot=9')
+            with self.assertRaisesRegex(sqlite3.IntegrityError, 'item is locked'):
+                db.execute('UPDATE character_items SET enhance_type=128 WHERE character_id=10 AND space=0 AND slot=9')
             db.execute("INSERT INTO characters(account_id,slot_index,name,job) SELECT account_id,1,'new',5 FROM accounts LIMIT 1")
             self.assertEqual(db.execute("SELECT character_id FROM characters WHERE name='new'").fetchone(),(21,))
             with self.assertRaises(sqlite3.IntegrityError):

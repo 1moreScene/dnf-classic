@@ -61,6 +61,9 @@ pub(crate) struct ItemLayer {
     pub(super) box_started: Option<u64>,
     pub(crate) lock_selection: bool,
     pub(crate) storage_action: Option<u8>,
+    pub(crate) trading: Option<u8>,
+    pub(crate) repairing: bool,
+    pub(crate) upgrading: bool,
     capture: Option<drag::Capture>,
 }
 
@@ -170,6 +173,9 @@ impl ItemLayer {
     ) {
         self.locks.clone_from(&ui.data.item_locks);
         self.storage_action = ui.inventory.storage_action.filter(|_| ui.storage_open());
+        self.trading = ui.shop_mode();
+        self.repairing = ui.repairing();
+        self.upgrading = ui.upgrade_active() || ui.gift_active() || ui.mail_choosing() || ui.convert.active;
         self.viewer = Some(Viewer {
             job: character.job,
             skill_levels: None,

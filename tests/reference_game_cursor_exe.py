@@ -67,6 +67,29 @@ class OriginalGameCursor(OriginalGameWindows):
         self.hovered = self.call(0x51C6E0, area, *point, 1)
         return self.hovered
 
+    def npc(self):
+        """以 D22F94 原虚表执行 4A2D10，固定投影、空角色表、无任务，并提供职业 0 的教学行。"""
+        actor=0x2050000
+        npc=0x2060000
+        area=0x2040000
+        self.write(actor,0xd22f94)
+        self.write(actor+0xb4,0x22)
+        self.write(actor+0xd4,area)
+        self.write(actor+0x15c,100)
+        self.write(0x108c6bc,0x2070000)
+        self.write(0x207002c,0x2071000)
+        self.write(0x2071014,0)
+        self.write(npc+0x10c,0x2072000,0x2072004)
+        self.cpu.mem_write(0x51BE10,b'\xb8'+struct.pack('<I',200)+b'\xc2\x08\x00')
+        self.cpu.mem_write(0x51BE50,b'\xb8'+struct.pack('<I',300)+b'\xc2\x10\x00')
+        self.cpu.mem_write(0x560590,b'\xb8'+struct.pack('<I',npc)+b'\xc3')
+        self.cpu.mem_write(0x4a4d40,b'\x31\xc0\xc2\x04\x00')
+        self.cpu.mem_write(0x554eb0,b'\x8b\x44\x24\x04\x31\xc9\x89\x48\x04\x89\x48\x08\xc2\x08\x00')
+        self.cpu.mem_write(0x557bf0,b'\xc3')
+        self.cpu.mem_write(self.read(0xd22f94+0x94),b'\x31\xc0\xc2\x04\x00')
+        self.hovered=actor
+        return actor
+
     def mouse_transition(self,down):
         """直接执行原 WM_LBUTTONDOWN/UP 分支，核实状态一确为按下。"""
         self.cpu.reg_write(UC_X86_REG_ESI,0x201 if down else 0x202)

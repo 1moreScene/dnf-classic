@@ -113,7 +113,7 @@ impl Changes {
         effects: impl Iterator<Item = &'a ChangeStatus>,
     ) -> Result<Self> {
         let mut out = Self::default();
-        for c in actor.appendages.timed_changes().chain(effects) {
+        for c in actor.appendages.timed_changes().chain(actor.common_skills.changes()).chain(effects) {
             let raw = truncate_i32(f64::from(c.value));
             let Some(id) = frame(c.kind, raw) else {
                 continue;

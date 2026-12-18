@@ -638,6 +638,15 @@ impl Scene {
                 Parameters::Text(style) => {
                     if let Some(&rect) = self.activation_rects.get(&index) {
                         self.add_hit(index, 0, rect, Action::Activate);
+                        if let Some(image) = self.activation_hover.get(&index)
+                            && matches!(self.button_state(index, 0, rect), 1 | 2)
+                        {
+                            let sprite = assets.sprite(&image.sprite.path, image.sprite.frame)?;
+                            canvas.sprite_styled(&sprite, [rect[0], rect[1]], SpriteStyle {
+                                effect: image.effect,
+                                ..Default::default()
+                            });
+                        }
                     }
                     let text = self.states[index].text.as_ref();
                     match self.states[index].text_layout {
@@ -668,17 +677,24 @@ impl Scene {
                             style,
                         )?,
                         Some(TextLayout::DialogBody { line_gap }) => {
-                            assets.dialog_fonts()?.body.draw_scrolling(
-                                canvas,
-                                text.context("dialog body missing")?,
-                                [x, y],
-                                style,
-                                line_gap,
-                            )?
+                            let body=&mut assets.dialog_fonts()?.body;
+                            let value=text.context("dialog body missing")?;
+                            if let Some(colors)=self.dialog_colors.get(&index) {
+                                body.draw_dialog_colors(canvas,value,[x,y],style,line_gap,colors)?
+                            } else {
+                                body.draw_scrolling(canvas,value,[x,y],style,line_gap)?
+                            }
                         }
                     }
                 }
                 Parameters::Image(image) => {
+                    // 9F80A1、9F80BB 分别取 92B830(0) 的最低位。与城镇场景共用时钟和种子。
+                    let [x, y] = if self.jitter_images.contains(&index) {
+                        let rng = &mut assets.particle_random;
+                        [x + (rng.next_value() & 1) as i32, y + (rng.next_value() & 1) as i32]
+                    } else {
+                        [x, y]
+                    };
                     if self.skill_slots.contains_key(&index) {
                         self.draw_skill_slot(index, assets, canvas)?;
                     }
@@ -1172,11 +1188,16 @@ impl Scene {
             let action = self
                 .item_lock_cursor(item_hover.as_ref())
                 .unwrap_or_else(|| match self.items.storage_action {
+                    _ if self.items.repairing => CursorAction::Repair,
+                    _ if self.items.trading == Some(7) => CursorAction::Disjoint,
+                    _ if self.items.trading == Some(4) => CursorAction::Buy,
+                    _ if self.items.trading == Some(5) => CursorAction::Sell,
                     Some(14) => CursorAction::Deposit,
                     Some(15) => CursorAction::Withdraw,
                     _ => match target {
                         Some(TownTarget::Player(_)) => CursorAction::Player,
-                        Some(TownTarget::Npc(_)) => CursorAction::Npc,
+                        Some(TownTarget::Npc(_, true)) => CursorAction::SkillNpc,
+                        Some(TownTarget::Npc(_, false)) => CursorAction::Npc,
                         None => CursorAction::Normal,
                     },
                 });

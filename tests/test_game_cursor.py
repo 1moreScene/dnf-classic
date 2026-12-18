@@ -42,6 +42,26 @@ class GameCursor(unittest.TestCase):
         original.town_pick((230, 300), actors, local)
         self.assertEqual(original.draw(0)[0], 62)
 
+    def test_native_npc(self):
+        """脚点 (200,300)、首帧高度 100。顶部第一像素仍是主体，随后才进入技能区。"""
+        original=OriginalGameCursor()
+        actor=original.npc()
+        for x,y,part in [(99,110,0),(100,110,2),(299,110,2),(300,110,0),(200,99,0),
+                         (200,100,1),(200,101,2),(200,186,2),(200,187,1),(200,309,1),(200,310,0)]:
+            self.assertEqual(original.call(0x4a2d10,actor,x,y),part,(x,y))
+            if part:
+                for now in [0,179,180,359,360,539,540,719,720]:
+                    original.proc(now)
+                    frame=120+now//180%4 if part==1 else 220+now//180%3
+                    self.assertEqual(original.draw(0,(x,y))[0],frame,(x,y,now))
+        original.write(0x2071014,1)
+        original.proc(0)
+        self.assertEqual(original.draw(0,(200,110))[0],120)
+        for mode,idle,down in [(4,64,67),(5,68,71),(6,9,9),(7,114,117)]:
+            original.proc(0,cursor_type=mode)
+            self.assertEqual(original.draw(0,cursor_type=mode)[0],idle)
+            self.assertEqual(original.draw(1,cursor_type=mode)[0],down)
+
     def test_native_idle_movement_buttons_and_resident_slots(self):
         """逐一覆盖两秒边界、移动、左右按下边沿与常驻窗口条件。"""
         original=OriginalGameCursor()

@@ -708,6 +708,10 @@ impl ObjectWorld {
             )
             .collect()
     }
+    /// 4E2407 精通通知排在同一对象的创建之后。
+    pub(crate) fn queue_throw_mastery(&mut self,p:dnf_protocol::peer::ThrowMasteryPacket){
+        self.messages.push(p.message());
+    }
     /// 取出尚未发送的请求，包含已在本帧被回收的实例。
     pub fn take_messages(&mut self) -> Vec<PeerMessage> {
         for o in &mut self.instances {

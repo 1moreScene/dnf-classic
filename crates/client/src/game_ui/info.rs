@@ -55,17 +55,22 @@ impl InfoPage {
 
     /// 9D9360 和 9C0CD0 按图标矩形定位，上方放不下时尝试下方，再回到屏幕上沿。
     pub(super) fn anchor(&mut self, [x, y]: [i32; 2]) {
+        self.anchor_size([x, y], SIZE);
+    }
+
+    /// 99FA70 通过窗口虚表传入悬停控件尺寸。学习列表使用 32，技能槽使用 28。
+    pub(super) fn anchor_size(&mut self, [x, y]: [i32; 2], size: i32) {
         let columns = (self.rows.max(1) + 35) / 36;
         let w = WIDTH * columns + 2 * BORDER;
         let h = self.rows.min(36) * ROW + 2 * BORDER;
         let top = if y >= h {
             y - h
-        } else if y + SIZE + h <= 480 {
-            y + SIZE
+        } else if y + size + h <= 480 {
+            y + size
         } else {
             0
         };
-        self.rect = [(x - (w - SIZE) / 2).clamp(0, (640 - w).max(0)), top, w, h];
+        self.rect = [(x - (w - size) / 2).clamp(0, (640 - w).max(0)), top, w, h];
     }
 
     /// 9902CE 类型一按 12×13 平铺，9904A6 在第 2 行叠加分隔线。文字由 9DAD83 逐行提交。
