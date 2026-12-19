@@ -745,7 +745,7 @@ impl Assets {
             .map(String::as_str)
             .context("missing keyboard name")
     }
-    /// 相同清单复用已校验资源；只在完整挂载成功后登记摘要，仍拒绝跨清单同名覆盖或运行时清单变化。
+    /// 完整校验后挂载清单。跨清单同名且正文相同的 IMG 复用首次登记的位置。
     pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
         let raw = fs::read(local_path(&self.root, manifest_name)?)?;
         let digest: [u8; 32] = Sha256::digest(&raw).into();
@@ -769,11 +769,15 @@ impl Assets {
         {
             let (file, archive, entries) = package_images(&self.root, pack)?;
             for (name, location) in entries {
+                let compatible = self.image_sources.get(&name).map_or_else(
+                    || {
+                        !self.images.contains_key(&name)
+                            && !self.loaded_avatar_images.contains(&name)
+                    },
+                    |existing| existing.sha256 == location.sha256,
+                );
                 ensure!(
-                    !self.images.contains_key(&name)
-                        && !self.image_sources.contains_key(&name)
-                        && !self.loaded_avatar_images.contains(&name)
-                        && !additions.contains_key(&name),
+                    compatible && !additions.contains_key(&name),
                     "ambiguous mounted IMG {name}"
                 );
                 additions.insert(name, location);
@@ -789,6 +793,7 @@ impl Assets {
                     .extend(serde_json::from_value::<Vec<u32>>(ids.clone())?);
             }
         }
+        additions.retain(|name, _| !self.image_sources.contains_key(name));
         self.image_sources.extend(additions);
         self.packages.extend(packages);
         self.mounted_manifests.insert(manifest_name.into(), digest);
