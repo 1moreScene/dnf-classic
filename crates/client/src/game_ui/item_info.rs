@@ -55,6 +55,7 @@ struct WornItem {
 pub(crate) struct ItemLayer {
     pub(super) window: Option<ItemInfoWindow>,
     viewer: Option<Viewer>,
+    another: Option<(usize, Viewer)>,
     pause: dnf_game::character::state::PauseKind,
     slots: Vec<Slot>,
     routes: Vec<drag::Route>,
@@ -84,6 +85,8 @@ struct Slot {
 pub struct ItemHover {
     #[serde(skip)]
     after: usize,
+    #[serde(skip)]
+    another: bool,
     #[serde(skip)]
     pending: bool,
     pub(crate) position: [i32; 2],
@@ -177,20 +180,34 @@ impl ItemLayer {
         self.trading = ui.shop_mode();
         self.repairing = ui.repairing();
         self.upgrading = ui.upgrade_active() || ui.gift_active() || ui.mail_choosing() || ui.convert.active;
-        self.viewer = Some(Viewer {
+        self.viewer = Some(Self::viewer(character, &ui.data, status));
+    }
+
+    /// 他人信息的穿戴、套装和等级独立于本机。只有本机 Viewer 会绑定本机被动技能。
+    pub(super) fn bind_another(
+        &mut self,
+        owner: ControlId,
+        character: &Character,
+        data: &PlayerData,
+        status: Option<&PlayerStatus>,
+    ) {
+        self.another = Some((owner.index(), Self::viewer(character, data, status)));
+    }
+
+    /// 按窗口所属角色建立说明窗需要的资格和装备列表。
+    fn viewer(character: &Character, data: &PlayerData, status: Option<&PlayerStatus>) -> Viewer {
+        Viewer {
             job: character.job,
             skill_levels: None,
             level: status
                 .map(|p| p.attributes.level as u8)
-                .or_else(|| ui.data.progress.as_ref().map(|p| p.level))
+                .or_else(|| data.progress.as_ref().map(|p| p.level))
                 .unwrap_or(character.level),
-            creature_level: ui
-                .data
+            creature_level: data
                 .local_details()
                 .map(|d| d.creature_level)
                 .filter(|&n| n > 0),
-            equipped: ui
-                .data
+            equipped: data
                 .local_details()
                 .into_iter()
                 .flat_map(|d| {
@@ -201,7 +218,7 @@ impl ItemLayer {
                     })
                 })
                 .collect(),
-        });
+        }
     }
 
     /// 角色资格在没有悬停窗口时仍生效。复用技能列表，保留未放到快捷栏的被动技能。
@@ -258,9 +275,10 @@ impl Scene {
     ) -> [i32; 2] {
         let [x, y] = self.states[owner.0].position;
         let offset = [position[0] - x, position[1] - y];
+        let another = self.items.another.as_ref().is_some_and(|(id, _)| *id == owner.0);
         self.items.slots.push(Slot {
             // 穿戴空间的槽号就是部位，没有拖放路由的窗口也要读取同一装备冷却。
-            equip_slot: (space == 3 && item.is_some()).then_some(slot),
+            equip_slot: (!another && space == 3 && item.is_some()).then_some(slot),
             stackable: None,
             cool_time: None,
             jewel_mask: 0,
@@ -269,6 +287,7 @@ impl Scene {
             offset,
             hit: ItemHover {
                 after: self.states.len() - 1,
+                another,
                 pending: false,
                 position,
                 context,
@@ -350,10 +369,14 @@ impl Scene {
             return Ok(None);
         };
         let item = hit.item.as_ref().context("missing hovered item")?;
-        let viewer = self.items.viewer.as_ref().context("missing item viewer")?;
+        let viewer = if hit.another {
+            self.items.another.as_ref().map(|(_, viewer)| viewer)
+        } else {
+            self.items.viewer.as_ref()
+        }.context("missing item viewer")?;
         if w.current.as_ref().is_none_or(|(old, _, _)| {
-            (old.context, old.space, old.slot, &old.item, old.pending)
-                != (hit.context, hit.space, hit.slot, &hit.item, hit.pending)
+            (old.another, old.context, old.space, old.slot, &old.item, old.pending)
+                != (hit.another, hit.context, hit.space, hit.slot, &hit.item, hit.pending)
         }) {
             w.current = None;
             w.detailed = false;
@@ -454,6 +477,7 @@ fn render_item_info_frame(
     });
     let hit = ItemHover {
         after: 0,
+        another: false,
         pending: false,
         position: [0; 2],
         context: 1,
@@ -639,6 +663,7 @@ mod tests {
                 slot: 9,
                 item: Some(item.clone()),
                 after: 0,
+                another: false,
                 pending: false,
                 position: [334, 206],
             };

@@ -89,6 +89,56 @@ class PartyTests(unittest.TestCase):
         for p in clients:
             self.assertEqual(self.read(p, 9), struct.pack('<HHB', 1, 1, mode) + data)
 
+    def test_inspection(self):
+        """查询允许同频道非队友，离线目标无应答，双方连接和各自 USERINFO 不串线。"""
+        a = self.player('查阅者')
+        b = self.player('被查阅者', avatar=True)
+        a.send(8, struct.pack('<HB', 0xffff, 3))
+        for viewer, target, avatar in [(a, b, True), (b, a, False)]:
+            viewer.send(8, struct.pack('<HB', target.actor, 3))
+            body = self.read(viewer, 2)
+            self.assertEqual(struct.unpack_from('<BHH', body), (3, 1, target.actor))
+            self.assertEqual(body[-33:], bytes(33))
+            pos = 13 + struct.unpack_from('<I', body, 9)[0]
+            count = body[pos]
+            pos += 1
+            items = {}
+            for _ in range(count):
+                slot, item = struct.unpack_from('<BI', body, pos)
+                items[slot] = item
+                pos += 23
+                if slot < 9:
+                    pos += 4 + struct.unpack_from('<I', body, pos)[0]
+            self.assertEqual(items.get(0), 39000 if avatar else None)
+            self.assertEqual(len(body), pos + 1 + 2 * body[pos] + 4 + 33)
+        self.invite(a, b)
+
+    def test_inspection_refresh_and_channel(self):
+        """跨频道不能查阅。换下装扮后重查，同频道返回值应逐字节匹配新穿戴。"""
+        a = self.player('查看装备')
+        b = self.player('变更装备', avatar=True)
+        c = self.peer()
+        c.change_channel(10)
+        c.roster()
+        self.assertEqual(c.create('异频道')[0], b'\1')
+        self.select(c, 0)
+        a.send(8, struct.pack('<HB', c.actor, 3))
+        a.send(8, struct.pack('<HB', b.actor, 3))
+        before = self.read(a, 2)
+        self.assertEqual(struct.unpack_from('<BHH', before), (3, 1, b.actor))
+        b.send(19, struct.pack('<BHIIBHII', 1, 4, 0, 1, 3, 0, 39000, 0))
+        self.assertEqual(b.receive(), (1, 19, struct.pack('<BBHIBH', 1, 1, 4, 1, 3, 0)))
+        self.assertEqual(b.receive()[:2], (0, 14))
+        self.assertEqual(b.receive()[2][0], 0)
+        details = b.receive()[2]
+        self.assertEqual(details[0], 1)
+        a.send(8, struct.pack('<HB', b.actor, 3))
+        after = self.read(a, 2)
+        if after[0] == 0:
+            after = self.read(a, 2)
+        self.assertNotEqual(after, before)
+        self.assertEqual(after, b'\3' + details[1:] + bytes(33))
+
     def test_members(self):
         """冒领、重复同意、队员邀请、调整人数、转交、踢人、离队及最后一人解散。"""
         users = a, b, c, d = [self.player('组队' + x) for x in '甲乙丙丁']
@@ -195,10 +245,10 @@ class PartyTests(unittest.TestCase):
         self.assertEqual(self.read(b, 26), bytes([1]))
         self.assertEqual(self.read(b, 30), b'')
 
-    def clients(self, accounts, scripts):
+    def clients(self, accounts, scripts, *, output='party'):
         """同时执行所有离屏客户端，再统一归档截图及读回各自状态。"""
-        folder = characters.ROOT/'artifacts/party'
-        folder.mkdir(exist_ok=True)
+        folder = characters.ROOT/'artifacts'/output
+        folder.mkdir(exist_ok=True, parents=True)
 
         def run(index, events):
             """独立账户使用同一临时端口，不调用操作系统窗口输入。"""
@@ -241,7 +291,8 @@ class PartyTests(unittest.TestCase):
             drawn.add(states[label]['text'])
             control = point['control_names'].index(label)
             rects = [h['rect'] for h in point['ui']['hits'] if h['control'] == control]
-            self.assertEqual(rects, [[x, 4, 92, 29]] if town else [])
+            other = actor != point['active_character']['status']['actor_id']
+            self.assertEqual(rects, [[x, 4, 92, 29]] if town or other else [])
         self.assertEqual(drawn, set(names))
 
     def test_town_stamina(self):
@@ -295,9 +346,21 @@ class PartyTests(unittest.TestCase):
         """队长施法时，队员通过创建通知收到同一颗魔法星弹，且没有重复施法扣蓝。"""
         self.run_clients(3)
 
-    def run_clients(self, host_job):
+    def test_awakened_clients(self):
+        """两个已觉醒角色核对组队名称、城镇与地下城双方实际动作层。"""
+        self.run_clients(0, awakened=True)
+
+    def run_clients(self, host_job, *, awakened=False):
         """复用两名真实角色的邀请、组队、首房装载和网络路由。"""
         accounts = [self.player('城镇队长', False, host_job), self.player('城镇队员', False)]
+        if awakened:
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                db.executemany('UPDATE characters SET level=50,grow_type=? WHERE name=?',
+                               [(17, '城镇队长'), (19, '城镇队员')])
+                db.execute("INSERT INTO character_items(character_id,space,slot,item_id,durability) "
+                           "SELECT character_id,3,15,16902,25 FROM characters WHERE name='城镇队员'")
+                db.execute("INSERT INTO character_expert_jobs SELECT character_id,1,225 "
+                           "FROM characters WHERE name='城镇队员'")
         folder = characters.ROOT/'artifacts/party'
         folder.mkdir(exist_ok=True)
 
@@ -334,7 +397,21 @@ class PartyTests(unittest.TestCase):
                             dict(type='click', control='party-title-toggle'), shot('preset'), dict(type='click', control='party-preset-4'),
                             dict(type='click', control='party-count-toggle'), dict(type='click', control='party-capacity-3'),
                             dict(type='click', control='party-save'), sync]
+        if awakened:
+            inspect = [dict(type='click', control='party-inspect'), wait(inspecting='城镇队员')]
+            at = host.index(dict(type='click', control='party-request'))
+            host[at:at] = inspect + [
+                shot('inspect-town'), dict(type='pointer', x=364, y=173), shot('inspect-belt'),
+                dict(type='pointer', x=345, y=223), dict(type='wheel', lines=-100), shot('inspect-scroll'),
+                dict(type='click', control='another:page:1'), shot('inspect-avatar'),
+                dict(type='click', control='game-window:another:close'), shot('inspect-close'),
+                dict(type='key', key='M'), dict(type='pointer', x=8, y=320),
+                dict(type='mouse', down=True), dict(type='mouse', down=False)]
         host += gate[-6:] + [dict(type='click', control='worldmap-start'), sync] + loading + [shot('host')]
+        if awakened:
+            host += [dict(type='pointer', x=102, y=5), dict(type='mouse', down=True),
+                     dict(type='mouse', down=False), shot('inspect-menu')] + inspect + [
+                     shot('inspect-dungeon'), dict(type='key', key='Escape'), shot('inspect-escape')]
         host += [dict(type='physical_key_state', key='ArrowRight', down=True), dict(type='tick', milliseconds=160),
                  shot('local-walk'), wait(member_moving=True), dict(type='physical_key_state', key='ArrowRight', down=False)]
         host += press('KeyX', 70) + [shot('local-attack'), wait(member_state='Jump', member_airborne=True),
@@ -354,7 +431,33 @@ class PartyTests(unittest.TestCase):
         skill_wait = wait(member_object=23007) if host_job == 3 else wait(member_skill=True)
         guest += press('KeyC', 224) + [shot('local-jump'), skill_wait, shot('remote-skill'),
                                        dict(type='key', key='Escape'), dict(type='click', control='system:town'), sync]
-        a, b = self.clients(accounts, [host, guest])
+        a, b = self.clients(accounts, [host, guest], output='career/party' if awakened else 'party')
+        if awakened:
+            for point in (a['inspect-town'], a['inspect-dungeon']):
+                states = dict(zip(point['control_names'], point['ui']['states']))
+                self.assertIn('城镇队长', states['personal:name']['text'])
+                self.assertIn('城镇队员', states['another:name']['text'])
+                self.assertEqual(states['personal:job']['text'], '[剑圣]')
+                self.assertEqual(states['another:job']['text'], '[狱血魔神]')
+                self.assertEqual(states['another:name']['position'][0] - states['personal:name']['position'][0], 280)
+                self.assertIn('another:attribute-value:2', states)
+                self.assertIn('225 / ', states['another:expert']['text'])
+                self.assertEqual(states['personal:expert']['text'], '无')
+                self.assertEqual(states['another:cof']['text'], '0.00%')
+                self.assertNotEqual(states['personal:attribute-value:7']['text'],
+                                    states['another:attribute-value:7']['text'])
+                self.assertNotIn('personal:equipment:15', states)
+                self.assertNotIn('another:page:2', states)
+            self.assertIn('another:attribute-value:29', a['inspect-scroll']['control_names'])
+            self.assertIn('personal:attribute-value:0', a['inspect-scroll']['control_names'])
+            self.assertEqual(a['inspect-belt']['ui']['item_info']['id'], 16902)
+            self.assertIn('another:avatar-background', a['inspect-avatar']['control_names'])
+            self.assertIn('personal:name', a['inspect-avatar']['control_names'])
+            self.assertNotIn('another:page:0', a['inspect-close']['control_names'])
+            self.assertIn('personal:name', a['inspect-close']['control_names'])
+            self.assertNotIn('party-kick', a['inspect-menu']['control_names'])
+            self.assertNotIn('another:name', a['inspect-escape']['control_names'])
+            return
         if host_job == 3:
             local = a['local-skill']['dungeon']
             remote = b['remote-skill']['dungeon']['others'][0]
@@ -696,6 +799,8 @@ class PartyTests(unittest.TestCase):
             dict(type='pointer', x=90, y=25), dict(type='mouse', down=True), dict(type='mouse', down=False),
             dict(type='checkpoint', name='own-menu'), dict(type='key', key='Escape'), roster,
             dict(type='checkpoint', name='members', screenshot=str(self.root/'private-members.png')),
+            click('seat-1'), click('inspect'), dict(type='wait_status', inspecting='名册乙'),
+            dict(type='checkpoint', name='inspect-member'), roster,
             click('seat-1'), click('host'), sync, dict(type='wait_status', party_size=0),
             dict(type='checkpoint', name='out')]
         b = start + [dict(type='wait_status', party_count=1), roster, click('details-1'),
@@ -706,6 +811,9 @@ class PartyTests(unittest.TestCase):
         host, guest = self.clients(accounts, [a, b])
         self.assert_bars(host['own-menu'], ['名册甲', '名册乙'], town=True)
         self.assertIn('party-menu-leave', host['own-menu']['control_names'])
+        self.assertNotIn('party-inspect', host['own-menu']['control_names'])
+        self.assertIn('another:name', host['inspect-member']['control_names'])
+        self.assertNotIn('another:name', host['out']['control_names'])
         self.assertIn('party-target-face', guest['private-menu']['control_names'])
         self.assertIn('party-menu-leave', guest['private-menu']['control_names'])
         self.assertIn('party-bar-1-face', host['own-menu']['control_names'])

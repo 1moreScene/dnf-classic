@@ -515,6 +515,14 @@ impl Session {
                 store.save_options(account, frame.opcode, reader)?;
                 return Ok(());
             }
+            wire::GET_USERINFO if self.selected.is_some() => {
+                let target = reader.u16()?;
+                ensure!(reader.u8()? == 3, "unsupported inspection subtype");
+                reader.padding()?;
+                if let Some(info) = store.parties.inspection(self.actor_id, target)? {
+                    selected_frames.push(info);
+                }
+            }
             wire::GET_USERINFO => {
                 ensure!(
                     self.account.is_some() && self.selected.is_none(),

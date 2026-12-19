@@ -700,6 +700,11 @@ impl Client {
         }
         Ok(f.body)
     }
+    /// 查看他人只发请求，目标离线时没有应答，不能阻塞战斗和心跳。
+    pub fn inspect_character(&mut self, actor: u16) -> Result<()> {
+        let [lo, hi] = actor.to_le_bytes();
+        self.send(GET_USERINFO, &[lo, hi, 3])
+    }
     /// 主动取得账号的当前角色列表。
     pub fn roster(&mut self) -> Result<Vec<Character>> {
         self.send(GET_USERINFO, &[0, 0, 2])?;

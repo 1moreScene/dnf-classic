@@ -10,6 +10,24 @@ use anyhow::{Context, Result};
 
 const WINDOW: WindowKind = WindowKind::Resident(20);
 
+/// A0AC26 和制作窗口同用 EXJ 的当前级上限、称号和词条 44046。
+pub(super) fn expert_title(assets: &Assets, job: u8, exp: u32) -> Result<String> {
+    if job == 0 {
+        return Ok(assets.strings.getStr(19017)?.to_owned());
+    }
+    let table = assets.equipped_catalog()?.1.expert_job(job).context("missing EXJ")?;
+    let rank = table.rank(exp);
+    let upper = table.experience.get(rank.saturating_sub(1)).context("missing EXJ rank")?;
+    Ok(format!(
+        "{}{} ({} / {}) | {}",
+        assets.strings.getStr(44046)?,
+        rank,
+        exp,
+        upper.0,
+        assets.script_text(&upper.2)?
+    ))
+}
+
 impl GameUi {
     /// 953CAC 仅炼金和控偶使用二十号常驻窗。
     pub(super) fn expert_open(&self) -> bool {
@@ -173,14 +191,7 @@ impl GameUi {
             .context("missing EXJ rank")?;
         let low = rank.checked_sub(2).map_or(0, |i| table.experience[i].0);
         let high = upper.0;
-        let title = format!(
-            "{}{} ({} / {}) | {}",
-            assets.strings.getStr(44046)?,
-            rank,
-            exp,
-            high,
-            assets.script_text(&upper.2)?
-        );
+        let title = expert_title(assets, job, exp)?;
         let skill = table.skills.first().context("missing EXJ skill")?.0;
         let icons = dnf_game::skill::learning::load(&assets.pvf, actor.job, skill.try_into()?)?
             .icons

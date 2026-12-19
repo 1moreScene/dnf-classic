@@ -144,6 +144,8 @@ pub struct GameUi {
     #[serde(skip)]
     avatar_ability: Option<avatar_ability::CNRDAvatarAbilitySettingPopupWindow>,
     pub personal: CNRDNewMyInfoPopUpWindow,
+    #[serde(skip)]
+    another: Option<Box<personal::CNRDAnotherUserPopUpWindow>>,
     pub hud: CNRDBaseInterface,
     #[serde(skip)]
     stamina: Option<stamina::CNRDStaminaRecoverConfirmWindow>,
@@ -306,6 +308,11 @@ impl GameUi {
                     self.scroll_inventory_window(scene, assets, font, window, character, status)?
                 }
                 WindowKind::Popup(157 | 158) => self.emblem_window(scene, assets, font, window)?,
+                WindowKind::Popup(26) => {
+                    if let Some(other) = &self.another {
+                        other.build(scene, assets, font, window, self.manager.focused(window.handle), dungeon)?;
+                    }
+                }
                 WindowKind::Popup(27) => self.personal.build(
                     scene,
                     assets,
@@ -512,6 +519,10 @@ impl GameUi {
                     Some(WindowKind::Popup(36))
                 } else if event.name.starts_with("seal:") {
                     Some(WindowKind::Popup(40))
+                } else if event.name.starts_with("game-window:another:")
+                    || event.name.starts_with("another:")
+                {
+                    Some(WindowKind::Popup(26))
                 } else if event.name.starts_with("game-window:personal:")
                     || event.name.starts_with("personal:")
                 {
@@ -586,6 +597,13 @@ impl GameUi {
                         changed = true;
                         continue;
                     }
+                    EventKind::ValueChanged(value) if event.name == "another:attribute-scroll" => {
+                        if let Some(other) = &mut self.another {
+                            other.panel.attribute_scroll = value.try_into()?;
+                            changed = true;
+                        }
+                        continue;
+                    }
                     EventKind::ValueChanged(value) if event.name == "personal:attribute-scroll" => {
                         self.personal.attribute_scroll = usize::try_from(value)?;
                         changed = true;
@@ -651,6 +669,8 @@ impl GameUi {
                     self.manager.close(handle)?;
                     changed = true;
                 }
+            } else if event.name == "game-window:another:close" {
+                changed |= self.close_inspection(None)?;
             } else if event.name == "game-window:personal:close" {
                 if let Some(handle) = self.manager.find(WindowKind::Popup(27)) {
                     self.manager.close(handle)?;
@@ -681,6 +701,11 @@ impl GameUi {
             } else if let Some(value) = event.name.strip_prefix("inventory:page:") {
                 self.inventory.select(value.parse()?)?;
                 changed = true;
+            } else if let Some(value) = event.name.strip_prefix("another:page:") {
+                if let Some(other) = &mut self.another {
+                    other.panel.select(value.parse()?)?;
+                    changed = true;
+                }
             } else if let Some(value) = event.name.strip_prefix("personal:page:") {
                 self.personal.select(value.parse()?)?;
                 changed = true;

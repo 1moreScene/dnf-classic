@@ -94,6 +94,28 @@ pub(super) struct PartyRegistry {
 }
 
 impl PartyRegistry {
+    /// Handle_GET_USERINFO 按频道或同队关系检查在线角色，城镇和地下城共用已提交的穿戴。
+    pub fn inspection(&self, actor: u16, target: u16) -> Result<Option<Frame>> {
+        let (Some(source), Some(user)) = (self.online.get(&actor), self.online.get(&target)) else {
+            return Ok(None);
+        };
+        if source.channel != user.channel && !(source.party.is_some() && source.party == user.party) {
+            return Ok(None);
+        }
+        let Some(details) = user.data.local_details() else {
+            return Ok(None);
+        };
+        let info = wire::player::CharacterInspection {
+            details: details.clone(),
+            grade: user.row.character.pvp_grade.into(),
+            // 当前角色表尚无胜负和 COF 记录，按参考服新角色初值发送。
+            wins: 0,
+            losses: 0,
+            cof: 0,
+        };
+        Ok(Some(notification(wire::USERINFO, info.body()?)))
+    }
+
     /// 登记选角后的会话。换区不更换队伍、邀请或推送队列。
     pub fn enter(&mut self, session: &Session, area: &AreaState, private: bool, scope: Option<i64>) -> Result<()> {
         let id = session.actor_id;

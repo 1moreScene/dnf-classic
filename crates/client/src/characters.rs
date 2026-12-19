@@ -122,6 +122,7 @@ enum Request {
     Enchant(dnf_protocol::enchant::Request),
     ChangeArea(dnf_protocol::town::AreaState),
     Party(dnf_protocol::party::Command),
+    Inspect(u16),
     StartGame,
     SelectDungeon(SelectDungeon),
     FinishLoading,
@@ -559,6 +560,14 @@ impl Network {
                         Self::update_peers(&mut peers, &frames);
                         Response::ChangedArea(entry, frames)
                     }),
+                    Request::Inspect(actor) => {
+                        if let Err(error) = client.inspect_character(actor) {
+                            eprintln!("查看他人信息请求发送失败：{error:#}");
+                            let _ = sender.send(Response::Disconnected(147));
+                            break;
+                        }
+                        continue;
+                    }
                     Request::Party(cmd) => {
                         let invite = matches!(cmd, dnf_protocol::party::Command::Invite(..));
                         client.party_command(cmd).map(|_| {
@@ -1458,11 +1467,11 @@ impl CharacterFlow {
                 if self.worldmap.is_none()
                     && (!self.game_ui.options.modal() && !self.game_ui.options.hidden
                         || self.party.asking())
-                    && self.state.page == Page::Town
+                    && (self.state.page == Page::Town || self.party.menu_open())
                     && let Some(active) = &self.active
                 {
                     self.party
-                        .build(&mut scene, assets, font, active.actor_id)?;
+                        .build(&mut scene, assets, font, active.actor_id, self.state.page == Page::Dungeon)?;
                 }
                 if let Some(selection) = &mut self.worldmap {
                     selection.build(&mut scene, assets, font)?;
@@ -1647,6 +1656,7 @@ impl CharacterFlow {
         town.apply_keys(&self.saved_options.keys);
         self.session_elapsed = self.session_elapsed.wrapping_add(scene.elapsed_ms);
         self.game_ui.close_dungeon_map()?;
+        self.clear_inspection()?;
         self.game_ui.close_npc()?;
         self.dungeon = None;
         self.end_selection();
@@ -2371,7 +2381,7 @@ impl CharacterFlow {
                 continue;
             }
             if self.worldmap.is_none()
-                && self.state.page == Page::Town
+                && matches!(self.state.page, Page::Town | Page::Dungeon)
                 && (event.name.starts_with("party-")
                     || event.name == "dialog-close" && self.party.asking())
             {
@@ -2588,6 +2598,9 @@ impl CharacterFlow {
                     && expected["stats_outdated"]
                         .as_bool()
                         .is_none_or(|value| self.game_ui.data.stats_outdated == value)
+                    && expected["inspecting"]
+                        .as_str()
+                        .is_none_or(|name| self.game_ui.inspected_name() == Some(name))
                     && expected["invitation"]
                         .as_bool()
                         .is_none_or(|v| v == self.party.invitation().is_some())
@@ -2708,6 +2721,23 @@ impl CharacterFlow {
         scene: &mut Scene,
         frame: &dnf_protocol::Frame,
     ) -> Result<()> {
+        // 4244F7 的子类型 3 只给 26 号窗口，不能覆盖 USERINFO1 或触发本人技能重装。
+        if frame.kind == 0 && frame.opcode == dnf_protocol::USERINFO && frame.body.first() == Some(&3) {
+            let info = dnf_protocol::player::CharacterInspection::parse(&frame.body)?;
+            let id = info.details.actor_id;
+            if let Some((_, name)) = self.party.inspecting.take_if(|(target, _)| *target == id)
+                && let Some(character) = self.party.characters.get(&id)
+                && character.name == name
+                && self.worldmap.is_none()
+                && (self.state.page == Page::Town || self.state.page == Page::Dungeon
+                    && self.party.own.is_some_and(|p| p.seat(id).is_some()))
+            {
+                let profile = self.party.profiles.get(&id).copied().unwrap_or_default();
+                self.game_ui.show_inspection(assets, character, profile, info)?;
+                self.dirty = true;
+            }
+            return Ok(());
+        }
         if let Some(active) = &self.active {
             self.dirty |= self.party.receive(
                 assets,
@@ -3166,7 +3196,7 @@ impl Controller for CharacterFlow {
                 return Ok(false);
             }
         }
-        if self.state.page == Page::Town
+        if (self.state.page == Page::Town || self.state.page == Page::Dungeon && self.party.menu_open())
             && self.state.modal.is_none()
             && self.worldmap.is_none()
             && (self.game_ui.npc_dialog.is_none() || self.party.asking())
@@ -3336,7 +3366,7 @@ impl Controller for CharacterFlow {
         {
             selection.update_hover(scene);
         }
-        if self.state.page == Page::Town
+        if (self.state.page == Page::Town || self.state.page == Page::Dungeon && self.party.menu_open())
             && !scene.fullscreen_cutscene
             && !self.game_ui.options.modal()
             && !self.game_ui.options.hidden
@@ -3860,6 +3890,7 @@ impl Controller for CharacterFlow {
                     self.channel_frames(assets, scene, frames)?;
                 }
                 Response::ChangedArea(entry, frames) => {
+                    self.clear_inspection()?;
                     let town = self.town.as_mut().context("town scene missing")?;
                     self.game_ui.close_storage()?;
                     self.game_ui.close_npc()?;

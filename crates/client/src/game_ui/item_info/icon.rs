@@ -192,7 +192,7 @@ impl Scene {
                 decoration.draw_count(assets, canvas, position, item.additional)?;
             }
             decoration.draw(assets, canvas, position, item.sealed)?;
-            if self.items.locks.iter().any(|l| l.space == slot.hit.space && l.slot == slot.hit.slot) {
+            if !slot.hit.another && self.items.locks.iter().any(|l| l.space == slot.hit.space && l.slot == slot.hit.slot) {
                 // 沿用本版 Base.img 的锁标，锁的生效和移除只看 270。
                 canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, position[0], position[1]);
             }

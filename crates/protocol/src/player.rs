@@ -6,6 +6,15 @@ use crate::{
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// USERINFO0 中随公开身份一起下发的角色页字段。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PublicProfile {
+    pub expert_job: u8,
+    pub expert_experience: u32,
+    pub blacklist_points: u32,
+    pub cof: u32,
+}
+
 /// USERINFO0 中的本机身份。成长字节保留原位模式，交给 Character 分离转职和觉醒。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CurrentCharacterInfo {
@@ -73,11 +82,11 @@ impl CurrentCharacterInfo {
     pub fn characters_with_stamina(
         body: &[u8],
     ) -> Result<std::collections::BTreeMap<u16, (crate::Character, u8)>> {
-        Self::read_users(body, |_,_,_| {})
+        Self::read_users(body, |_, _| {})
     }
 
-    /// 同一次有界读取中提取本机副职业，避免按报文尾偏移猜测多人行的边界。
-    fn read_users(body: &[u8], mut expert: impl FnMut(u16,u8,u32))
+    /// 同一次有界读取中提取副职业、无法倾向和 COF，避免按报文尾偏移猜测多人行的边界。
+    pub fn read_users(body: &[u8], mut profile: impl FnMut(u16, PublicProfile))
         -> Result<std::collections::BTreeMap<u16, (crate::Character, u8)>> {
         let mut reader = Reader::new(body);
         ensure!(reader.u8()? == 0, "not current character info");
@@ -93,11 +102,15 @@ impl CurrentCharacterInfo {
             let appearance = crate::read_appearance(&mut reader)?;
             reader.take(10)?;
             reader.string(256)?;
-            reader.take(6 + 5)?;
+            reader.take(6)?;
+            let blacklist_points = reader.u32()?;
+            reader.u8()?;
             reader.string(64)?;
             reader.take(7)?;
-            expert(actor_id,reader.u8()?,reader.u32()?);
-            reader.take(3 + 5)?;
+            let expert_job = reader.u8()?;
+            let expert_experience = reader.u32()?;
+            reader.take(3 + 1)?;
+            let cof = reader.u32()?;
             let stamina = reader.u8()?;
             reader.take(6)?;
             ensure!(
@@ -118,6 +131,12 @@ impl CurrentCharacterInfo {
                 users.insert(actor_id, (user, stamina)).is_none(),
                 "duplicate character info"
             );
+            profile(actor_id, PublicProfile {
+                expert_job,
+                expert_experience,
+                blacklist_points,
+                cof,
+            });
         }
         reader.finish()?;
         Ok(users)
@@ -126,8 +145,8 @@ impl CurrentCharacterInfo {
     /// 本机成长只接受完整 ActorId 匹配的行，其他用户不能覆盖本人的详情。
     fn local(body: &[u8], actor: Option<u16>) -> Result<Option<Self>> {
         let mut job = (0,0);
-        let users = Self::read_users(body, |id, j, exp| {
-            if Some(id)==actor { job=(j,exp); }
+        let users = Self::read_users(body, |id, p| {
+            if Some(id)==actor { job=(p.expert_job,p.expert_experience); }
         })?;
         Ok(actor.and_then(|id| {
             users.get(&id).map(|(user,_)| Self {
@@ -212,6 +231,12 @@ impl CharacterDetails {
     pub fn parse(body: &[u8]) -> Result<Vec<Self>> {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "not character details");
+        let result = Self::read_rows(&mut r)?;
+        r.finish()?;
+        Ok(result)
+    }
+    /// 子类型 1 与 3 共用变长穿戴、装扮插槽和单技能树，尾部由各消息自己消费。
+    fn read_rows(r: &mut Reader<'_>) -> Result<Vec<Self>> {
         let count = r.u16()?;
         let mut result = Vec::new();
         for _ in 0..count {
@@ -265,7 +290,6 @@ impl CharacterDetails {
                 extensions,
             });
         }
-        r.finish()?;
         Ok(result)
     }
     /// 写出同版本单角色快照；二十三字节穿戴行与背包行是不同布局。
@@ -313,6 +337,49 @@ impl CharacterDetails {
         b.push(self.creature_level);
         b.extend(self.extensions);
         Ok(b)
+    }
+}
+
+/// BuildCharacterInspection 的公开详情。子类型 3 不写入登录角色的属性缓存。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CharacterInspection {
+    pub details: CharacterDetails,
+    pub wins: u32,
+    pub losses: u32,
+    pub grade: u32,
+    pub cof: u32,
+}
+
+impl CharacterInspection {
+    /// CitrisCompat 已经去掉账号计数，保留技能树后的三个扩展字节。
+    pub fn body(&self) -> Result<Vec<u8>> {
+        let mut body = self.details.body()?;
+        body[0] = 3;
+        for value in [self.wins, self.losses, self.grade, 0, self.cof] {
+            body.extend(value.to_le_bytes());
+        }
+        // 参考服余下字段为 u16、u32、空签名和三个标志。
+        body.extend([0; 2 + 4 + 4 + 3]);
+        Ok(body)
+    }
+
+    /// 严格限定单一对象，完整读取统计和签名后才允许窗口替换目标。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        ensure!(r.u8()? == 3, "not character inspection");
+        let [details] = <[_; 1]>::try_from(CharacterDetails::read_rows(&mut r)?)
+            .map_err(|_| anyhow::anyhow!("invalid inspection count"))?;
+        let wins = r.u32()?;
+        let losses = r.u32()?;
+        let grade = r.u32()?;
+        r.take(4)?;
+        let cof = r.u32()?;
+        r.take(6)?;
+        let bytes = r.u32()? as usize;
+        r.take(bytes)?;
+        r.take(3)?;
+        r.finish()?;
+        Ok(Self { details, wins, losses, grade, cof })
     }
 }
 

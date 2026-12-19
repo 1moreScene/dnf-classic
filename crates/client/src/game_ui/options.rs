@@ -250,6 +250,7 @@ impl GameUi {
             Some(48) => {
                 if self.manager.visible().next().is_some() {
                     self.manager.close_all()?;
+                    self.another = None;
                     self.manager.proc();
                     self.options.menu = false;
                 } else {

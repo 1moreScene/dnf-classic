@@ -28,6 +28,10 @@ pub(super) struct PartyUi {
     pub own: Option<Party>,
     #[serde(skip)]
     pub characters: BTreeMap<u16, Character>,
+    #[serde(skip)]
+    pub(super) inspecting: Option<(u16, String)>,
+    #[serde(skip)]
+    pub(super) profiles: BTreeMap<u16, dnf_protocol::player::PublicProfile>,
     /// 频道身份与对等通知异步到达，按角色及新旧等级配对，只显示一次。
     #[serde(skip)]
     level_changes: BTreeMap<(u16, u8, u8), bool>,
@@ -58,6 +62,19 @@ fn title(assets: &Assets, kind: u8) -> Result<&str> {
     })
 }
 impl PartyUi {
+    /// 副本只显示队员命令菜单，不开放城镇的队伍编辑。
+    pub(super) fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// 离开可见范围或 ActorId 被另一个角色复用时，旧查询和已显示的资料一同失效。
+    fn forget_inspection(&mut self, ui: &mut crate::game_ui::GameUi, id: u16) -> Result<bool> {
+        if self.inspecting.as_ref().is_some_and(|(target, _)| *target == id) {
+            self.inspecting = None;
+        }
+        ui.close_inspection(Some(id))
+    }
+
     /// 9B697C 在首次点入预设标题时清空提示，输入后再次定位光标不删除正文。
     pub fn focus_name(&mut self, scene: &mut Scene) -> Result<()> {
         if self.edit.is_some() && self.draft.is_none() {
@@ -254,10 +271,21 @@ impl PartyUi {
             }
             dnf_protocol::USERINFO if f.body.first() == Some(&0) => {
                 let mut refresh = self.visible;
-                for (id, (user, stamina)) in CurrentCharacterInfo::characters_with_stamina(&f.body)?
-                {
+                let mut profiles = BTreeMap::new();
+                let users = CurrentCharacterInfo::read_users(&f.body, |id, profile| {
+                    profiles.insert(id, profile);
+                })?;
+                for (id, (user, stamina)) in users {
+                    if id == actor {
+                        ui.personal.profile = profiles[&id];
+                    } else {
+                        self.profiles.insert(id, profiles[&id]);
+                    }
                     refresh |= self.own.is_some_and(|p| p.seat(id).is_some());
                     let level = user.level;
+                    if self.characters.get(&id).is_some_and(|old| old.name != user.name) {
+                        refresh |= self.forget_inspection(ui, id)?;
+                    }
                     if let Some(old) = self.characters.insert(id, user)
                         && id != actor
                         && old.level != level
@@ -307,6 +335,13 @@ impl PartyUi {
                         kicked = self.kicked.take();
                     }
                     self.apply(actor, update)?;
+                }
+                if let Some(previous) = old {
+                    for id in previous.actors() {
+                        if self.own.is_none_or(|p| p.seat(id).is_none()) {
+                            self.forget_inspection(ui, id)?;
+                        }
+                    }
                 }
                 self.level_changes
                     .retain(|&(id, _, _), _| self.own.is_some_and(|p| p.seat(id).is_some()));
@@ -448,7 +483,11 @@ impl PartyUi {
                 }
                 if !self.list.values().any(|p| p.seat(gone).is_some()) {
                     self.characters.remove(&gone);
+                    self.profiles.remove(&gone);
                     self.stamina.remove(&gone);
+                }
+                if self.own.is_none_or(|party| party.seat(gone).is_none()) {
+                    self.forget_inspection(ui, gone)?;
                 }
             }
             _ => return Ok(false),
@@ -463,10 +502,14 @@ impl PartyUi {
         count != self.invitations.len()
     }
     /// A72FAD..A73515 的城镇菜单按本机、对象和队伍关系排列。A58A00 只检查四个实席。
-    fn menu_rows(&self, actor: u16, target: u16) -> Vec<(&'static str, &'static str, [i32; 4])> {
+    fn menu_rows(&self, actor: u16, target: u16, dungeon: bool) -> Vec<(&'static str, &'static str, [i32; 4])> {
         let popup = "interface/popup.img";
         let mut rows = Vec::new();
-        if self.own.is_some_and(|p| p.seat(target).is_some()) {
+        if dungeon {
+            if self.own.is_none_or(|p| p.seat(target).is_none()) {
+                return rows;
+            }
+        } else if self.own.is_some_and(|p| p.seat(target).is_some()) {
             // A7331D 先加入动作 2（本人退出），再由队长追加动作 3 和 13。
             rows.push(("party-menu-leave", popup, [38, 39, 40, 38]));
             if actor != target && self.can_select(actor) {
@@ -482,6 +525,9 @@ impl PartyUi {
                 rows.push(("party-request", popup, [33, 34, 35, 33]));
             }
         }
+        if target != actor {
+            rows.push(("party-inspect", "interface/popup02.img", [0, 1, 2, 0]));
+        }
         rows
     }
 
@@ -492,7 +538,7 @@ impl PartyUi {
             && !self.blocked()
             && !closed
             && self.characters.contains_key(&target)
-            && !self.menu_rows(actor, target).is_empty()
+            && !self.menu_rows(actor, target, false).is_empty()
         {
             self.menu = Some((target, pos));
             scene.audio.play("COMMAND_SHOW");
@@ -509,12 +555,13 @@ impl PartyUi {
         actor: u16,
         target: u16,
         pos: [i32; 2],
+        dungeon: bool,
     ) -> Result<()> {
         let Some(user) = self.characters.get(&target) else {
             return Ok(());
         };
         let popup = "interface/popup.img";
-        let rows = self.menu_rows(actor, target);
+        let rows = self.menu_rows(actor, target, dungeon);
         // A730FB 和 A7433C 按 92 像素限制横坐标，标题图与行控件的逻辑宽度仍为 100。
         let [x,y,_,height]=layout::command_rect(pos,rows.len());
         scene.begin_modal();
@@ -833,7 +880,7 @@ impl PartyUi {
                     rgba: [255; 4],
                 },
             )?;
-            if dungeon.is_none() {
+            if dungeon.is_none() || id != local.actor_id {
                 // A52167 的命中覆盖头像、文字和两槽。控件名称保留身份以防按住期间换人。
                 scene.activation_rects.insert(label.index(), [x, y, 92, 29]);
                 scene.set_button_audio(label, "COMMAND_SHOW", None)?;
@@ -1174,12 +1221,13 @@ impl PartyUi {
         assets: &mut Assets,
         font: &mut Font,
         actor: u16,
+        dungeon: bool,
     ) -> Result<()> {
         if self.visible && !self.asking() {
             self.list(scene, assets, font, actor)?;
         }
         if let Some((target, pos)) = self.menu {
-            self.menu(scene, assets, font, actor, target, pos)?;
+            self.menu(scene, assets, font, actor, target, pos, dungeon)?;
         }
         if self.keep {
             let who = self
@@ -1208,9 +1256,23 @@ impl PartyUi {
 }
 
 impl CharacterFlow {
+    /// 跨场景时撤销旧查询，避免选图前的返回包在新房间弹出已离场角色。
+    pub(super) fn clear_inspection(&mut self) -> Result<()> {
+        self.party.inspecting = None;
+        self.party.menu = None;
+        self.game_ui.close_inspection(None)?;
+        Ok(())
+    }
+
     /// 队伍信息快捷键和角色菜单共享退出顺序。拒绝和超时按 A23542 关闭类型零的请求。
     pub(super) fn party_key(&mut self, key: &str, editing: bool) -> Result<bool> {
         let ui = &mut self.party;
+        if self.state.page == Page::Dungeon {
+            if key == "Escape" {
+                self.dirty |= ui.menu.take().is_some();
+            }
+            return Ok(true);
+        }
         if ui.asking() {
             if key == "Enter" {
                 self.party_click("party-yes")?;
@@ -1303,6 +1365,9 @@ impl CharacterFlow {
             .own
             .and_then(|p| p.members.get(index).copied().flatten())
             && self.party.characters.contains_key(&target)
+            && self.active.as_ref().is_some_and(|a| {
+                !self.party.menu_rows(a.actor_id, target, self.state.page == Page::Dungeon).is_empty()
+            })
         {
             if self.party.visible {
                 scene.audio.play("COMMAND_SHOW");
@@ -1319,6 +1384,20 @@ impl CharacterFlow {
         let seat = target.and_then(|a| ui.own?.seat(a));
         let previous = ui.dropdown.take();
         let cmd = match name {
+            "party-inspect" => {
+                if let Some(id) = target
+                    && self.active.as_ref().is_some_and(|a| a.actor_id != id)
+                    && (self.state.page == Page::Town || seat.is_some())
+                    && let Some(user) = ui.characters.get(&id)
+                    && let Some(network) = &self.network
+                {
+                    network.requests.send(Request::Inspect(id)).context("inspection worker stopped")?;
+                    ui.inspecting = Some((id, user.name.clone()));
+                    ui.visible = false;
+                    ui.details = None;
+                }
+                None
+            }
             "party-title-toggle" | "party-count-toggle" => {
                 let choice = if name == "party-title-toggle" {
                     Dropdown::Title
@@ -1535,7 +1614,7 @@ impl CharacterFlow {
                     self.game_ui.options.menu = false;
                     self.party.keep = false;
                     self.party.visible = false;
-                    self.party.menu = None;
+                    self.clear_inspection()?;
                     self.party.edit = None;
                     self.party.details = None;
                     self.party.draft = None;

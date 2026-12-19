@@ -30,6 +30,7 @@ impl Gear {
         ItemHover {
             position: [334, 206],
             after: 0,
+            another: false,
             pending: false,
             context: 1,
             space: if equipped { 3 } else { 0 },
