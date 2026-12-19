@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Citris 60 · 任务核对表</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5f1;color:#182e3b;font:15px/1.62 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1280px;margin:auto;padding:28px 4%}h1{font-size:30px;margin:0 0 8px}p{margin:6px 0 14px}
+small,footer,th{font-size:13px;color:#536878}footer{word-break:break-all;margin-top:20px}
+.controls{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:20px 0 8px}
+input,select,button{background:white;padding:8px 10px;border:1px solid #c9d1d3;border-radius:5px;color:inherit;font:inherit}
+button,select{cursor:pointer}button:hover,button[aria-selected=true]{background:#215968;color:white}input{flex:1;min-width:185px}
+#levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(39px,1fr));gap:4px;margin:12px 0}
+#levels button{font-size:13px;padding:3px 0;line-height:1.4;font-variant-numeric:tabular-nums}
+#levels span{display:block;opacity:.77;font-size:11px}
+section{overflow:auto;border-radius:8px;background:white;border:1px solid #dde3e3}
+table{border-spacing:0;width:100%;min-width:750px;text-align:left}td,th{padding:10px 12px;border-bottom:1px solid #e5e9e7}th{background:#e7eeec}td{vertical-align:top}tr[data-id]{cursor:pointer}tr[data-id]:hover{background:#f4faf8}
+td button{border:0;background:none;padding:0;text-align:left;font-weight:600;color:#165764}
+.warn{color:#a04217}.ok{color:#167265}.detail{background:#f0f6f6;padding:16px 20px;max-width:78vw;overflow-wrap:anywhere}.detail p{margin:4px 0}.detail b{display:inline-block;min-width:110px}
+#stats{color:#215968;font-weight:600}#status{display:flex;align-items:center;justify-content:space-between;margin:14px 0}#next{padding:6px 24px}
+</style>
+<main>
+<small>CITRIS 60　 /　Script.pvf　 /　50325</small>
+<h1>任务核对表</h1>
+<p id="stats"></p>
+<p>每个等级下方是该级首次满足前置链的任务数。不同职业和互斥分支分别计入，宠物、决斗等级、材料及战斗进度按条件已满足测试。点击任务查看前置路线、窗口和奖励。</p>
+<div id="levels"></div>
+<div class="controls">
+<select id="view" aria-label="范围">
+<option value="new">该级首次可接</option><option value="visible">该级 NPC 按等级筛选</option>
+<option value="all">该级 NPC 勾选全部（默认）</option><option value="empty">该级无完成记录、未转职</option>
+<option value="marked">脚本标注等级</option><option value="blocked">前置受阻</option>
+<option value="missing">无完成位</option><option value="excluded">隐藏或活动</option>
+<option value="catalog">运行目录</option><option value="total">全部登记</option>
+</select>
+<select id="job" aria-label="职业"><option value="">所有职业</option></select>
+<select id="grade" aria-label="分类"><option value="">所有分类</option></select>
+<input id="search" type="search" placeholder="任务编号、名称或 NPC" aria-label="查找任务">
+<button id="reset">清除筛选</button>
+</div>
+<small>职业筛选依据目标任务的基础职业限制。取消勾选「查看所有任务」会过滤超过推荐等级 10 级的非主线、非活动委托。无记录模式假定没有出战宠物、决斗等级和副职业。按名称查找会自动切到全部登记。</small>
+<div id="status"><strong id="count"></strong><button id="next">再显示 100 条</button></div>
+<section><table>
+<thead><tr><th>编号</th><th>任务 / 分类</th><th>标注 / 最早</th><th>委托 → 交付</th><th>前置与接取</th><th>窗口与结算</th></tr></thead>
+<tbody id="body"></tbody>
+</table></section>
+<footer id="source"></footer>
+</main>
+<script>
+const [rows,items,summary]=/*DATA*/;
+const jobs=['鬼剑士','格斗家','神枪手（男）','魔法师','圣职者','神枪手（女）'];
+const grades={'normaly repeat':'重复','common unique':'普通',epic:'主线',achievement:'成就',daily:'每日'};
+const rewards={item:'物品','grow type':'转职','awakening type':'觉醒','hell challenge':'地狱挑战','creature evolution':'宠物进化','expert job':'副职业'};
+const kinds={seeking:'收集','condition under clear':'条件通关','hunt monster':'击杀怪物','hunt enemy':'消灭敌人','clear map':'地图','meet npc':'拜访','pvp rank':'决斗等级'};
+const index=new Map(rows.map(q=>[q.id,q]));
+let level=1, limit=100, matches=[];
+// 所有脚本文本均以纯文本插入。
+function el(id){return document.getElementById(id)}
+// 显示任务号和名称，便于追溯多条前置。
+function title(i){return i+' '+(index.get(i)?.name||'未提供中文名')}
+// 显示已解析的奖励物品名称和数量。
+function goods(list){return list.map(([i,n])=>i===0?'金币 × '+n:(items[i]||'物品')+' #'+i+' × '+n).join('、')||'无'}
+// 列出脚本允许的成长编号，不把测试编码当作已开放的职业。
+function careers(q){
+ return jobs.flatMap((name,i)=>{
+  const g=q.profiles.filter(p=>p[0]===i).map(p=>p[1]);
+  return g.length?[name+(g.length===9?'':'（成长 '+g.join('/')+'）')]:[]
+ }).join('、')
+}
+// 区分按脚本标注、满足前置和等级差过滤三种口径。
+function include(q){
+ const j=el('job').value,g=el('grade').value,t=el('search').value.trim().toLowerCase();
+ if(g&&q.grade!==g||j!==''&&!q.profiles?.some(p=>p[0]===+j))return false;
+ if(t&&!(String(q.id)===t||[q.name,q.npc_name,q.complete_name].some(s=>s?.toLowerCase().includes(t))))return false;
+ switch(el('view').value){
+ case 'new':return q.first===level;
+ case 'visible':case 'all':return q.first&&q.first<=level&&q[el('view').value].includes(level);
+ case 'empty':return q.all?.includes(level)&&(!q.pre.length||q.pre.some(a=>!a.length))&&!q.pet&&!q.rank&&q.profiles.some(([k,x])=>x===0&&(j===''||k===+j));
+ case 'marked':return q.profiles&&q.levels[0]===level;
+ case 'blocked':return q.state==='前置受阻';
+ case 'missing':return q.profiles&&!q.mapped;
+ case 'excluded':return !q.profiles;
+ case 'catalog':return q.profiles;
+ default:return true;
+ }
+}
+// 创建可折叠的任务明细。
+function toggle(tr,q){
+ if(tr.nextElementSibling?.className==='extra'){tr.nextElementSibling.remove();return}
+ const extra=document.createElement('tr');extra.className='extra';tr.after(extra);
+ const cell=extra.insertCell();cell.colSpan=6;cell.className='detail';
+ const lines=[
+ ['原始条件',q.condition?.trim()||'未回放'],
+ ['目标类型',kinds[q.kind]+'　'+q.data.join(' ')],
+ ['前置要求',q.pre.map(group=>group.map(title).join(' ＋ ')||'无要求').join('　或　')||'无'],
+ ['互斥任务',q.collision.map(title).join('、')||'无']];
+ if(q.profiles){
+  lines.push(['角色限制',careers(q)+(q.pet?'　宠物种类 '+q.pet+'，至少 '+q.pet_level+' 级':'')+(q.rank?'　决斗等级至少 '+q.rank:'')+(q.change===20?'　无副职业':'')],
+   ['前置路线',q.first?q.order.map(title).join(' → '):'当前目录无从空记录出发的路径。'+(q.missing.length?'未开放的直接前置 '+q.missing.join('、'):'请追溯上游前置。')],
+   ['NPC 显示','满足其他条件后按等级筛选 '+q.visible[0]+'–'+q.visible.at(-1)+' 级，勾选全部（默认） '+q.all[0]+'–'+q.all.at(-1)+' 级。委托地图 '+q.locations.join('、')],
+   ['窗口回放','列表、详情、进行中、委托 '+q.offer+' 段、交付 '+q.solve+' 段。'+(q.result?'结果窗 55 共 '+q.popups+' 次':'按专用类型处理，没有物品结果窗')],
+   ['接取物资',goods(q.supply)],['固定奖励',rewards[q.reward_type]+'　'+(q.reward_type==='item'?goods(q.preview):q.reward.join(' '))+'　实发经验 '+q.actual_exp+'（按标注等级，封顶限制已计入）'],
+   ['选择一件',goods(q.choices)],['交付测试',q.branches+' 个成功结算分支'+(q.mapped?'':'，缺少完成位，重登按通知 21 校正可接列表')]);
+  if(q.alt)lines.push(['替代奖励',q.alt[0].map(title).join(q.alt[1]?' 或 ':' ＋ ')+'　'+goods(q.alt[2].map(([i,n])=>[i,i?n:q.gold]))+(q.alt[0].some(i=>q.collision.includes(i))?'（与接取条件互斥，验证拒绝）':'')]);
+  if(q.letter)lines.push(['完成邮件',goods(q.mail)+(q.missing_attachments.length?'（附件未登记，无法领取）':'')]);
+  if(q.missing_npcs.length)lines.push(['城镇未找到',q.missing_npcs.join('、')]);
+ }else lines.push(['目录限制',[q.hidden?'NPC 隐藏':'',q.event?'活动限制':''].filter(Boolean).join('、')]);
+ if(q.issues.length)lines.push(['差异',q.issues.join('、')]);
+ for(const [name,value] of lines){
+  const p=document.createElement('p'),b=document.createElement('b');b.textContent=name;p.append(b,value);cell.append(p);
+ }
+}
+// 分页避免一次建立全部控件。
+function render(){
+ matches=rows.filter(include).sort((a,b)=>(a.first||100)-(b.first||100)||a.id-b.id);
+ el('count').textContent=(['new','visible','all','empty','marked'].includes(el('view').value)?'Lv.'+level+'　':'')+matches.length+' 条任务';
+ el('next').hidden=matches.length<=limit;
+ const body=el('body');body.replaceChildren();
+ for(const q of matches.slice(0,limit)){
+  const tr=body.insertRow();tr.dataset.id=q.id;
+  tr.insertCell().textContent=q.id;
+  const b=document.createElement('button');b.textContent=(q.name||'未提供中文名')+' · '+grades[q.grade];tr.insertCell().append(b);
+  tr.insertCell().textContent=(q.levels?.[0]||'—')+' / '+(q.first||'—');
+  tr.insertCell().textContent=(q.npc_name||q.npc||'—')+' → '+(q.complete_name||(q.complete===-1?q.npc:q.complete)||'—');
+  const state=tr.insertCell();state.textContent=q.state;state.className=q.first?'ok':'warn';
+  tr.insertCell().textContent=q.issues.length?'需复查':q.missing_attachments?.length?'附件未登记':q.profiles?'通过 · '+q.branches+' 组':'未开放';
+  tr.onclick=()=>toggle(tr,q);
+ }
+ for(const b of el('levels').children)b.setAttribute('aria-selected',String(+b.value===level));
+}
+// 等级和筛选切换后从第一页显示。
+function refresh(){limit=100;render()}
+el('stats').textContent=summary.total+' 条登记　 /　'+summary.catalog+' 条运行任务　 /　'+summary.paths+' 条有前置路径　 /　'+summary.blocked.length+' 条前置受阻';
+el('source').textContent='窗口测试覆盖控件、对白和确认命令。频道测试在内存库准备前置、材料和战斗进度，未逐条实战或与原版画面逐像素比较。成长编码 0 为未转职，1–4 为转职序号，17–20 为相应觉醒编码。　PVF SHA-256　'+summary.pvf;
+for(const [j,name] of jobs.entries())el('job').add(new Option(name,j));
+for(const [k,v] of Object.entries(grades))el('grade').add(new Option(v,k));
+for(const c of summary.counts){
+ const b=document.createElement('button'),n=document.createElement('span');b.value=c.level;b.textContent=c.level;n.textContent=c.new.length;b.append(n);el('levels').append(b);
+ b.onclick=()=>{level=c.level;el('search').value='';if(!['new','visible','all','empty','marked'].includes(el('view').value))el('view').value='new';refresh()};
+}
+for(const id of ['job','view','grade'])el(id).onchange=refresh;
+el('search').oninput=()=>{if(el('search').value)el('view').value='total';refresh()};
+el('reset').onclick=()=>{el('search').value=el('job').value=el('grade').value='';el('view').value='new';refresh()};
+el('next').onclick=()=>{limit+=100;render()};
+render();
+</script>
+</html>

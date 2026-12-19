@@ -3,12 +3,33 @@ import json
 import re
 from town_area_resources import Archive, ROOT, load_sources, parse, build, sha
 from audio_resources import build as build_audio
+from cash_shop_language import produce as cash_language
+
+
+def cash_resources(client, output):
+    """只重建商城界面、商品角标及本版中文词条，不改动其他场景清单。"""
+    build(client, output, {'sprite/interface/cashshop/newcashshop.img'},
+          'cash-shop-resources.json', [], prefix='cash_shop')
+    build(client, output, {'sprite/interface/cashshop/cs_eventtag.img'},
+          'cash-shop-tags.json', [], prefix='cash_tags')
+    build(client, output, {'sprite/interface/digit/small_nonstroke.img'},
+          'cash-shop-digit.json', [], prefix='cash_digit')
+    build(client, output, {'sprite/interface/cashshop/cashshopimg.img'},
+          'cash-shop-level.json', [], prefix='cash_level')
+    cash_language(client, output)
+
+
+def npc_overhead(client, output):
+    """4A2657、4406E6 只取任务标识与教学箭头，选中指示沿用已挂载的 Popup。"""
+    return build(client, output, {'sprite/common/etc/npcquest.img', 'sprite/interface/tutorial.img'},
+                 'npc-overhead-resources.json', prefix='npc_overhead')
 
 
 def collect():
     """按登记表和实际脚本闭合依赖，金库、教程和召唤已有资源由原清单持有。"""
     client = load_sources()['client']
     output = ROOT / 'dnf-client'
+    npc_overhead(client, output)
     archive = Archive.open(output / 'Script.pvf')
     scripts = {}
     images = set()
@@ -38,8 +59,7 @@ def collect():
           string_tables=['itemshop.txt'])
     build(client, output, {'sprite/interface/skillshop.img'}, 'npc-skill-resources.json',
           {'skill/skilllist.lst':sha(archive.read('skill/skilllist.lst'))}, prefix='npc_skill')
-    build(client, output, {'sprite/interface/cashshop/newcashshop.img'},
-          'cash-shop-resources.json', [], prefix='cash_shop')
+    cash_resources(client, output)
     build(client, output, {'sprite/interface/itemtoolwindow.img'}, 'upgrade-resources.json',
           {path:sha(archive.read(path)) for path in ['etc/upgrade.etc','etc/amplifyupgrade.etc','etc/amplifyitem.etc']},
           prefix='upgrade')

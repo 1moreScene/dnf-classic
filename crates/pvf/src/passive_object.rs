@@ -9,6 +9,19 @@ pub struct Declaration {
     pub line: usize,
     pub values: Vec<String>,
 }
+/// 保留原始参数顺序，不能跨过结束标签继续读取下一节。
+pub(crate) fn section(pvf: &crate::Archive, path: &str, name: &str) -> Result<Vec<String>> {
+    let mut rows = declarations(&pvf.read(path)?)?.into_iter();
+    let row = rows
+        .find(|r| r.tag == format!("[{name}]"))
+        .with_context(|| format!("{path}: missing {name}"))?;
+    ensure!(
+        rows.next().is_some_and(|r| r.tag == format!("[/{name}]")),
+        "unterminated {name}"
+    );
+    Ok(row.values)
+}
+
 impl Declaration {
     /// 原整数读取器保留十六进制位模式与小数截断。
     pub fn integer(&self, index: usize) -> Result<i32> {

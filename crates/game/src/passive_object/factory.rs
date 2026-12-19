@@ -2,14 +2,136 @@
 use super::*;
 use crate::character::active_status::ActiveStatus;
 use warning::Falling;
+
+impl PassiveObject {
+    /// 643EF0 在原剑阵上重新开放攻击，保留对象身份和所属角色。
+    pub(crate) fn hundred_hit(&mut self, damage:i32, now:i32) -> Result<()> {
+        ensure!(matches!(self.definition.class,Class::HundredSword(_)) && !self.class_emitted,"inactive sword field");
+        self.history.reset_for_attack();
+        self.attack.as_mut().context("missing hundred sword attack")?.damage=damage as f32;
+        self.attack_enabled=true;
+        self.last_class_reset=now;
+        Ok(())
+    }
+
+    /// 643DF1 主体与附层同时换成消失动作，在主体播放结束后才回收。
+    pub(crate) fn hundred_end(&mut self, now:i32) -> Result<()> {
+        let Class::HundredSword(clips) = &self.definition.class else { anyhow::bail!("not a sword field") };
+        if !self.class_emitted {
+            // 两段消失动画的首帧分别接续原层的末帧，沿用各层的实例设置。
+            // 643E15、643E3C 证实换动作，未见此处再次调用 4BA080，继承行为待实机复核。
+            let body_flip = self.animation.as_ref().and_then(|clock| clock.flip_type);
+            let mut layer = clips[2].start(now, 0.)?;
+            if let Some(flip) = self.attached.iter().find(|entry| entry.path == clips[0].path)
+                .and_then(|entry| entry.clock.flip_type)
+            {
+                layer.clock.set_flip_type(flip);
+            }
+            self.install_motion(clips[1].path.clone(), Some(clips[1].clip.clone()), now)?;
+            if let Some(flip) = body_flip {
+                self.animation.as_mut().context("missing sword field fade")?.set_flip_type(flip);
+            }
+            self.attached.push(layer);
+            self.attack_enabled=false;
+            self.class_emitted=true;
+        }
+        Ok(())
+    }
+
+    /// 6417A0 读两个独立的网络编号，直击仍由公共命中表去重。
+    pub(crate) fn install_blast_target(&mut self, [a,b,c,d]: [u8; 4]) {
+        self.blast_target = Some([u16::from_le_bytes([a,b]), u16::from_le_bytes([c,d])]);
+    }
+
+    /// 641720、641740 只在指定目标受击时临时将 +320 的倒地反应改成零。
+    pub(crate) fn blast_target(&self, id: Identity) -> bool {
+        self.blast_target == Some(id)
+    }
+
+    /// 641B90、641D60 在新建对象时安装第二层和两字节比例、间隔。
+    pub(crate) fn grand_wave(&mut self, size: i32, interval: i32, now: i32) -> Result<()> {
+        let Class::GrandWave(layer) = &self.definition.class else { anyhow::bail!("unexpected grand wave") };
+        ensure!(size > 0 && interval > 0, "invalid grand wave data");
+        self.attached.push(layer.start(now, 0.)?);
+        self.attack.as_mut().context("missing grand wave attack")?.damage = self.level as f32;
+        self.scale_motion(size as f32 * 0.01)?;
+        self.hit_reset = Some((now.wrapping_add(interval), interval, 0));
+        self.class_sound("AIR_SWORD");
+        Ok(())
+    }
+
+    /// 641AF0 末尾二百毫秒同时修改主体和附层透明度。
+    pub fn grand_wave_alpha(&self, now: i32) -> Option<u8> {
+        if !matches!(self.definition.class, Class::GrandWave(_)) { return None; }
+        let remaining = self.particle.as_ref()?.life? - now.wrapping_sub(self.motion.spawn.at);
+        Some(crate::numeric::truncate_i32(crate::random::interpolate_range(0., 255., remaining, 200)) as u8)
+    }
+
+    /// 645F00 是 D74FEC 的 +264，645F30 和 646080 经 +2B8 访问所有者装备。
+    pub(crate) fn illusion_contact(&self) -> bool {
+        matches!(self.definition.class, Class::IllusionMelee)
+    }
+
+    /// 944700 在攻击和受击回调前抽一次 92B830(0)，只改这份对象 ATK 的 +3A8。
+    pub(crate) fn before_contact(&mut self, random: impl FnOnce() -> u32) {
+        if self.illusion_contact() && let Some(attack) = &mut self.attack {
+            attack.attack_direction = (random() % 3) as i32;
+        }
+    }
+
+    /// 645EB0 将 15 的四字节动画速度恢复到主体，动作结束由 OBJ 销毁条件处理。
+    pub(crate) fn illusion_melee(&mut self, speed: f32, now: i32) -> Result<()> {
+        ensure!(matches!(self.definition.class, Class::IllusionMelee), "unexpected illusion object");
+        self.animation.as_mut().context("missing illusion clip")?.change_speed(speed, now)?;
+        Ok(())
+    }
+
+    /// 646200 用方向选择底层，646384 按粒子寿命整除命中次数定期重置攻击记录。
+    pub(crate) fn illusion_wave(&mut self, dir: u8, hits: u8, now: i32) -> Result<()> {
+        let Class::IllusionWave(layers,_) = &self.definition.class else { anyhow::bail!("unexpected wave") };
+        let life = self.particle.as_ref().and_then(|d| d.life).context("missing wave life")?;
+        let interval = life.checked_div(i32::from(hits)).filter(|n| *n > 0).context("invalid wave count")?;
+        self.attached.push(layers[usize::from(dir == 2)].start(now, 0.)?);
+        self.hit_reset = Some((now.wrapping_add(interval), interval, hits - 1));
+        // 646520 建立两个发射器。6463A0 按纵向输入选取前向距离，646400 分别偏离纵轴 30。
+        let path = relative(&self.definition.owner, "Particle/IllusionSlash.ptl")?;
+        let distances = match dir {
+            2 => [20, 70],
+            3 => [70, 20],
+            _ => [50, 50],
+        };
+        let right = self.motion.right;
+        for (forward, depth) in distances.into_iter().zip([-30, 30]) {
+            let offset = [if right { forward } else { -forward }, depth, 0];
+            self.outputs.push((
+                self.id,
+                self.position(),
+                right,
+                Command::FollowingParticle(path.clone(), offset),
+            ));
+        }
+        Ok(())
+    }
+}
 pub(super) enum Class {
     WillDriver(Vec<AttachedClip>),
+    Khazan(Vec<AttachedClip>),
     Generic,
     Blast(Vec<AttachedClip>),
     ChargeCrashSub,
     BluntMasterySub,
     AshenForkSub,
     GuardWave,
+    ReleaseWave,
+    GrabBlastBlood(Vec<AttachedClip>),
+    GrandWave(AttachedClip),
+    HundredSword(Box<[AttachedClip; 3]>),
+    HopSmashSub,
+    NormalWave,
+    VaneSlash(Box<(AttachedClip,AttackInfo)>),
+    GoreCross,
+    IllusionMelee,
+    IllusionWave([AttachedClip;2],EffectClip),
     DashAttackMultiHitSub,
     Laser(i32),
     TombStone(Box<crate::skill::CNRDSkill>),
@@ -83,6 +205,37 @@ impl Class {
             20059 => Self::BluntMasterySub,
             20016 => Self::AshenForkSub,
             20039 => Self::GuardWave,
+            20050 => Self::HopSmashSub,
+            20017 | 20049 => Self::GrabBlastBlood(d.motions.iter().enumerate()
+                .map(|(i, name)| AttachedClip::load(pvf, owner, name, 0, i as i32 + 1))
+                .collect::<Result<_>>()?),
+            20018 => Self::ReleaseWave,
+            20008 | 20019 => Self::GrandWave(AttachedClip::load(pvf, owner,
+                d.motions.first().context("missing grand wave layer")?, 0, 2)?),
+            20011 | 20013 => {
+                ensure!(d.motions.len()==6,"invalid khazan motions");
+                Self::Khazan(d.motions.iter().zip([2,1,1,2,2,2]).map(|(name,layer)|
+                    AttachedClip::load(pvf,owner,name,0,layer)).collect::<Result<_>>()?)
+            }
+            20022 => {
+                let name = d.attacks.first().context("missing vane final attack")?;
+                let attack = ResourceCheck::default().attack(pvf, &relative(owner, name)?)?
+                    .context("missing vane final ATK")?;
+                let clip = AttachedClip::load(pvf,owner,d.motions.first().context("missing vane layer")?,0,-1)?;
+                Self::VaneSlash(Box::new((clip,attack)))
+            }
+            20001 => Self::NormalWave,
+            20028 => Self::GoreCross,
+            20051 => Self::HundredSword(Box::new([
+                AttachedClip::load(pvf,owner,"Animation/HundredSwordHitLayer.ani",0,1)?,
+                AttachedClip::load(pvf,owner,"Animation/HundredSwordHitDisappear1.ani",0,1)?,
+                AttachedClip::load(pvf,owner,"Animation/HundredSwordHitDisappear2.ani",0,1)?,
+            ])),
+            20033..=20036 => Self::IllusionMelee,
+            20037 => Self::IllusionWave([
+                AttachedClip::load(pvf,owner,"Animation/IllusionSlashWaveBottom1.ani",0,1)?,
+                AttachedClip::load(pvf,owner,"Animation/IllusionSlashWaveBottom2.ani",0,1)?,
+            ], EffectClip::load(pvf, "passiveobject/character/swordman/animation/illusionslashwavehit.ani")?),
             // 605550、605590 在到地时产生一次子对象，不能把空中消失也当作着地。
             30035 => {
                 let paths = d.string_data.get(..2).context("missing bomb particles")?;
@@ -417,6 +570,17 @@ impl PassiveObject {
             Command::Sound(name.into()),
         ));
     }
+    /// 646610 非 STUCK 时在接触框的 X、Z 中点和目标 Y 上创建独立命中动画。
+    pub(crate) fn contact_effect(&mut self,contact:crate::collision::CollisionBox,y:i32,now:i32)->Result<()>{
+        if let Class::IllusionWave(_,clip)=&self.definition.class {
+            let [x,_,z]=contact.center();
+            let mut fx=clip.place(now,[x,y,z],self.motion.right)?;
+            let random=crate::random::next_time_random(None,&mut self.random,&mut ||now as u32);
+            fx.animation.rotation=crate::random::interpolate_range(-0.8,0.8,(random%100) as i32,99) as f32;
+            self.contact_effects.push(fx);
+        }
+        Ok(())
+    }
     /// 650FD0 在公共 4AA6D0 之前播放独立的命中效果。
     pub(super) fn class_hit(&mut self) -> Result<()> {
         match &self.definition.class {
@@ -510,18 +674,41 @@ impl PassiveObject {
                 self.class_sound("SHOUTING");
             }
             // 63D6B0、5ECCB0 只改实例的 ATK 副本。
-            Class::ChargeCrashSub | Class::BluntMasterySub | Class::AshenForkSub => {
+            Class::GrabBlastBlood(clips) => {
+                for clip in clips {
+                    self.attached.push(clip.start(self.motion.spawn.at, 0.)?);
+                }
+                self.attack.as_mut().context("missing blood blast attack")?.damage = self.level as f32;
+            }
+            Class::ReleaseWave | Class::ChargeCrashSub | Class::BluntMasterySub | Class::HopSmashSub | Class::AshenForkSub => {
                 // 602FF5 → 5EC9D0 也用创建参数写固定伤害。
                 self.attack
                     .as_mut()
                     .context("missing impact attack")?
                     .damage = self.level as f32;
             }
-            Class::DashAttackMultiHitSub | Class::GuardWave => {
+            Class::DashAttackMultiHitSub | Class::GuardWave | Class::GoreCross | Class::IllusionMelee | Class::IllusionWave(..) => {
                 self.attack
                     .as_mut()
                     .context("missing dash attack")?
                     .damage_bonus = self.level;
+            }
+            Class::VaneSlash(data) => {
+                self.attached.push(data.0.start(self.motion.spawn.at, 0.)?);
+                self.attack.as_mut().context("missing vane attack")?.damage_bonus=self.level;
+            }
+            // 643CB0 初次伤害为创建参数，初次攻击开放至主体第二帧后 50 毫秒。
+            Class::HundredSword(clips) => {
+                self.attack.as_mut().context("missing hundred sword attack")?.damage = self.level as f32;
+                let now = self.motion.spawn.at;
+                // 643D36、643D4B 分别设置基础动作与第零附层，不能修改共享 ANI。
+                let body = self.animation.as_mut().context("missing hundred sword clip")?;
+                body.set_flip_type(3);
+                let mut layer = clips[0].start(now, 0.)?;
+                layer.clock.set_flip_type(3);
+                self.attached.push(layer);
+                let start = body.frame_time_ms(1);
+                self.last_class_reset = now.wrapping_add(start);
             }
             Class::KagelBomb(_) => self.class_sound("BOMB_EXPLOSION"),
             Class::EarthFire(_) => {
@@ -794,6 +981,7 @@ impl PassiveObject {
         let finished = self.animation.as_ref().is_some_and(|a| a.finished);
         let controls = !self.remote || self.peer_id.is_none();
         match &self.definition.class {
+            Class::VaneSlash(_) => self.advance_vane(now)?,
             // 6B52C0、6B59D3。第一层注销后由控制端广播销毁，副本等待原 17h。
             Class::Blast(_) if self.level == 2 && controls
                 && !self.attached.iter().any(|layer| layer.layer == -1) =>
@@ -828,13 +1016,45 @@ impl PassiveObject {
                     self.destroy()?;
                 }
             }
-            Class::ChargeCrashSub | Class::Laser(_) | Class::KagelBomb(_) if finished => {
+            Class::ReleaseWave | Class::NormalWave | Class::ChargeCrashSub | Class::Laser(_) | Class::KagelBomb(_) if finished => {
                 self.destroy()?
             }
             Class::EarthFire(_) if now.wrapping_sub(self.last_class_reset) > 0 => self.destroy()?,
             Class::Laser(interval) if now.wrapping_sub(self.last_class_reset) > *interval => {
                 self.history.reset_for_attack();
                 self.last_class_reset = now;
+            }
+            Class::Khazan(_) => self.update_khazan(now)?,
+            Class::HundredSword(_) => {
+                if self.class_emitted && finished {
+                    self.destroy()?;
+                } else if now.wrapping_sub(self.last_class_reset) >= 50 {
+                    self.attack_enabled=false;
+                }
+            }
+            Class::GrabBlastBlood(_) if finished => self.destroy()?,
+            Class::GrandWave(_) => {
+                // 641C30 两个独立时钟，一个每百毫秒发尘，另一个按施法参数重置命中。
+                if let Some((next, interval, _)) = self.hit_reset.as_mut()
+                    && now.wrapping_sub(*next) >= 0 {
+                    self.history.reset_for_attack();
+                    *next = now.wrapping_add(*interval);
+                }
+                if now.wrapping_sub(self.last_class_reset) >= 100 {
+                    self.last_class_reset = now;
+                    let mut position = self.position();
+                    position[0] += if self.motion.right { -40 } else { 40 };
+                    self.outputs.push((self.id, position, !self.motion.right,
+                        Command::Particle("common/commoneffect/particle/dustmove.ptl".into(), [0; 3])));
+                }
+            }
+            Class::IllusionWave(..) => {
+                if let Some((next, interval, remaining)) = self.hit_reset.as_mut()
+                    && *remaining > 0 && now.wrapping_sub(*next)>=0 {
+                    self.history.reset_for_attack();
+                    *remaining-=1;
+                    *next=next.wrapping_add(*interval);
+                }
             }
             Class::EarthQuake if !self.class_emitted && frame.is_some_and(|n| n >= 1) => {
                 let amplitude = crate::numeric::truncate_i32(f64::from(self.level) * 7.5);

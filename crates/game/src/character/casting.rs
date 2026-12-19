@@ -22,7 +22,7 @@ impl CharacterRuntime {
         let duration = match self.action.state {
             CharacterState::Casting => self.casting.as_ref()?.gauge_ms?,
             // 4BC249 对登记为速率换算的动作每次取当前播放倍率。
-            CharacterState::Buff => self.common_skills.gauge_ms?.wrapping_mul(1000)
+            CharacterState::Buff | CharacterState::JobSpecific(_) => self.common_skills.gauge_ms?.wrapping_mul(1000)
                 .checked_div(self.movement.animation_rate)?,
             _ => return None,
         };
@@ -42,6 +42,7 @@ impl CharacterRuntime {
 #[derive(Clone, Copy, Debug)]
 pub struct Casting {
     pub skill: i32,
+    motion: usize,
     /// +2CF8 区分普通施法、投掷和放置，后两者的 +2CFC 是物品编号。
     pub item_style: i32,
     fixed: [i32; 2],
@@ -51,6 +52,11 @@ pub struct Casting {
     gauge_ms: Option<i32>,
 }
 impl Casting {
+    /// 7A6B10 在职业入口中撤掉即时技能的读条，保留公共状态计时。
+    pub(crate) fn hide_gauge(&mut self) {
+        self.gauge_ms = None;
+    }
+
     /// 普通施法和增益共用完成动画，增益不依赖投掷动作。
     pub(crate) fn load_gauge(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
         if r.resources.end_of_casting.is_none() {
@@ -62,14 +68,24 @@ impl Casting {
     }
     /// 根据 CHR 的投掷动作编号装载准备和出手，两个动作各自保留装备图层。
     pub fn load(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
+        Self::load_pair(archive, r, 0)
+    }
+
+    /// 4E8AED 按状态向量第六项选用 CHR 中的一对投掷动作。
+    pub(crate) fn load_pair(archive: &Archive, r: &mut CharacterRuntime, index: usize) -> Result<()> {
         Self::load_gauge(archive, r)?;
+        let [prepare, release] = match index {
+            0 => ["[throw motion 1-1]", "[throw motion 1-2]"],
+            1 => ["[throw motion 2-1]", "[throw motion 2-2]"],
+            _ => anyhow::bail!("invalid casting motion"),
+        };
         for (action, tag) in [
-            (ActionMotion::ThrowPrepare, "[throw motion 1-1]"),
-            (ActionMotion::ThrowRelease, "[throw motion 1-2]"),
+            (ActionMotion::ThrowPrepare, prepare),
+            (ActionMotion::ThrowRelease, release),
         ] {
             r.resources
                 .motions
-                .load_declared(archive, action, 0, tag, None, r.resources.now_ms)?;
+                .load_declared(archive, action, index, tag, None, r.resources.now_ms)?;
         }
         Ok(())
     }
@@ -79,14 +95,19 @@ impl Casting {
     }
     /// 完整的首段参数跨阶段保存，后续状态通知只需阶段编号。
     pub fn enter(r: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<Self> {
+        Self::enter_with_rate(r,request,4,0)
+    }
+    /// 4E8BC4 各职业允许的出手速度类型由调用方指定，不能让其他职业借用卡赞的参数。
+    pub(crate) fn enter_with_rate(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32, motion:i32)->Result<Self>{
         let mut cast = match request.arguments.as_slice() {
-            &[0, 0, skill, prepare, release, 0, 4, 4] if prepare >= 0 && release >= 0 => Self {
+            &[0, 0, skill, prepare, release, index, 4, rate] if index == motion && rate == release_rate && prepare >= 0 && release >= 0 => Self {
                 skill,
                 item_style: 0,
+                motion: motion as usize,
                 fixed: [1000; 2],
                 phase: CastingPhase::Preparing,
                 times: [prepare, release],
-                rates: [4, 4],
+                rates: [4, rate],
                 gauge_ms: None,
             },
             // 58B66A…58B754 的十项状态向量。4E8BA4 和 4E8BC4 读取两段各自的速度。
@@ -95,6 +116,7 @@ impl Casting {
             {
                 Self {
                     skill: item,
+                    motion: 0,
                     item_style: style,
                     phase: CastingPhase::Preparing,
                     times: [prepare, release],
@@ -123,7 +145,7 @@ impl Casting {
         let res = &mut r.resources;
         let body = res
             .motions
-            .body_motion(action, 0)
+            .body_motion(action, cast.motion)
             .context("throw motion missing")?;
         r.character.begin_common_entry(r.action.state, res);
         r.action.begin_common_entry(res);
@@ -181,7 +203,7 @@ impl Casting {
                 mirrored: false,
                 offset: [0, 1, r.height + GAUGE_HEIGHT_OFFSET],
             });
-            if r.action.state == CharacterState::Buff {
+            if matches!(r.action.state,CharacterState::Buff | CharacterState::JobSpecific(_)) {
                 r.common_skills.gauge_ms = None;
             } else if let Some(cast) = &mut r.casting {
                 cast.gauge_ms = None;

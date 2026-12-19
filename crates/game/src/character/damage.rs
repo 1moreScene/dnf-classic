@@ -28,9 +28,11 @@ pub struct DamageFrames {
     pub recovery_start: i32,
 }
 pub struct DamageRuntime {
+    pub labels: crate::combat::hit_effect::HitLabels,
     pub(crate) delayed: Vec<super::equipment_effects::Restore>,
     pub(crate) last_hit:crate::combat::damage_number::LastHit,
     pub reports: Vec<dnf_protocol::peer::HpDamagePacket>,
+    pub(crate) pauses: Vec<dnf_protocol::peer::PauseObjectPacket>,
     pub disease_numbers: Vec<i32>,
     pub frames: DamageFrames,
     pub rule: HitRecoveryRule,
@@ -67,7 +69,9 @@ impl DamageRuntime {
             max_height: 0,
             horizontal_speed: 0,
             last_hit:Default::default(),
+            labels: Default::default(),
             reports: vec![],
+            pauses: vec![],
             delayed: vec![],
             disease_numbers: vec![],
             impact_start_x: None,

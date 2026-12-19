@@ -78,9 +78,10 @@ class TownAreas(unittest.TestCase):
         source = load_sources()['client']
         output = ROOT / 'dnf-client'
         manifest = json.loads((output / 'town-area-resources.json').read_bytes())
-        guide = json.loads((output / 'town-guide-resources.json').read_bytes())
-        manifest['scripts'].update(guide['scripts'])
-        manifest['packages'].extend(guide['packages'])
+        for name in ('town-guide-resources.json', 'tutorial-arrow-resources.json'):
+            guide = json.loads((output / name).read_bytes())
+            manifest['scripts'].update(guide['scripts'])
+            manifest['packages'].extend(guide['packages'])
         key = filename_key(ROOT / 'raw-exe/DNF.exe')
         tool = CLIENT.with_name('npk-tool' + CLIENT.suffix)
         archive = Archive.open(output / 'Script.pvf')
@@ -312,8 +313,9 @@ class Travel(unittest.TestCase):
 
         wait = dict(type='wait_server')
         events = [wait, dict(type='key', key='Enter'), wait, key('Down', True), tick(630), wait,
-                  mark('picture'), tick(2100), mark('street'), tick(600), key('Down', False),
-                  key('Right', True), tick(3420), wait, mark('arrival'), tick(80), mark('first'),
+                  mark('picture'), tick(600), mark('held_down'), key('Down', False),
+                  key('Right', True), tick(1499), mark('turn'), tick(1), mark('street'),
+                  tick(1920), wait, mark('arrival'), tick(80), mark('first'),
                   tick(100), mark('held'), key('Left', True), tick(180), wait, mark('back'),
                   tick(80), mark('further'), key('Left', False), mark('older'),
                   key('Right', False), tick(100), mark('stop')]
@@ -323,9 +325,13 @@ class Travel(unittest.TestCase):
             """读取本地实际的浮点位置和轴速度，避免只验证入场通知。"""
             return states[label]['player']['axes'][index]
 
-        self.assertEqual(axis('picture', 1)['velocity'], 0)
-        self.assertEqual(axis('street', 1)['position'], axis('picture', 1)['position'])
-        self.assertGreater(axis('street', 1)['velocity'], 0)
+        self.assertGreater(axis('picture', 1)['velocity'], 0)
+        self.assertGreater(axis('held_down', 1)['position'], axis('picture', 1)['position'])
+        self.assertEqual(states['turn']['cutscene']['elapsed_ms'], 2099)
+        self.assertEqual(axis('turn', 1)['position'], axis('held_down', 1)['position'])
+        self.assertGreater(axis('turn')['position'], axis('held_down')['position'])
+        self.assertGreater(axis('street')['position'], axis('turn')['position'])
+        self.assertEqual(axis('street')['velocity'], axis('turn')['velocity'])
         for name, area, direction in [('arrival', 2, 'Right'), ('back', 0, 'Left')]:
             self.assertEqual(states[name]['entry']['area'], area)
             self.assertEqual(states[name]['motion'], dict(moving=True, facing=direction))
@@ -355,7 +361,9 @@ class Travel(unittest.TestCase):
             data, _ = self.ui(events, label)
             picture = data['checkpoints']['picture']['town']
             self.assertIn('cutscene', picture)
-            self.assertEqual(data['town']['player']['axes'], picture['player']['axes'], label)
+            for before, after in zip(picture['player']['axes'], data['town']['player']['axes']):
+                self.assertEqual(after['position'], before['position'], label)
+                self.assertEqual(after['velocity'], 0, label)
             self.assertFalse(data['town']['motion']['moving'], label)
 
     def test_round_trip(self):
@@ -390,6 +398,10 @@ class Travel(unittest.TestCase):
         walk('Down', 490, 'out')
         walk('Down', 600, 'again')
         walk('Left', 3460, 'restricted')
+        # dialog_Linus_20 的通关条件位于换行后的第二段，通道提示不登记技能引导。
+        events.extend([dict(type='tick', milliseconds=2000), dict(type='key', key='Enter'),
+                       dict(type='checkpoint', name='condition'), dict(type='key', key='Escape'),
+                       dict(type='checkpoint', name='dismissed')])
         data, _ = self.ui(events)
         states = data['checkpoints']
         self.assertEqual(states['street']['town']['entry']['position'], [785,158])
@@ -407,7 +419,12 @@ class Travel(unittest.TestCase):
         guide = states['restricted']['game_ui']['npc_dialog']
         self.assertEqual(guide['tutorial'], 19)
         self.assertEqual(guide['title'], '缺少赫顿玛尔地图')
-        self.assertIn('通关洛兰深处', guide['message'])
+        self.assertIn('你要去赫顿玛尔吗', guide['message'])
+        self.assertIn('通关洛兰深处', states['condition']['game_ui']['npc_dialog']['message'])
+        self.assertNotIn('npc-dialog:skip', states['condition']['control_names'])
+        self.assertIsNone(states['dismissed']['game_ui']['npc_dialog'])
+        self.assertEqual(states['dismissed']['game_ui']['completed_modules'],
+                         states['restricted']['game_ui']['completed_modules'])
         self.assertEqual(guide['face'], ['Interface/NPC_Dialog_Face.img', 0])
         self.assertNotIn('<npc::', guide['message'])
         self.assertIn('npc-dialog:body', states['restricted']['control_names'])

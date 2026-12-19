@@ -4,6 +4,9 @@ use super::*;
 /// 9C49C2..9C6E79、9D46CF..9D5979 的负向属性颜色，按原窗口的 ABGR 顺序保存。
 pub(super) const NEGATIVE: u32 = 0xffac8faf;
 
+const MP_RATE: &str = "MP MAX %+.*f%%%%";
+const HP_VALUE: &str = "HP MAX %+.*f";
+const MP_VALUE: &str = "MP MAX %+.*f";
 const STATS: &[(&str, i32, f32)] = &[
     ("[equipment physical attack]", 0x42a, 1.),
     ("[equipment magical attack]", 0x42c, 1.),
@@ -77,9 +80,9 @@ pub(super) fn stat(a: &Assets, page: &mut InfoPage, tag: &str, v: f32, color: u3
     }
     let line = if let Some(&(_, id, scale)) = STATS.iter().find(|&&(name, _, _)| name == tag) {
         match tag {
-            "[hp max]" => number("HP MAX %+.*f", v)?,
-            "[mp max rate]" => number("MP MAX %+.*f%%%%", v)?,
-            "[mp max]" => number("MP MAX %+.*f", v)?,
+            "[hp max]" => number(HP_VALUE, v)?,
+            "[mp max rate]" => number(MP_RATE, v)?,
+            "[mp max]" => number(MP_VALUE, v)?,
             "[anti evil]" => format!("{} {v:+}", a.strings.getStr(id)?),
             _ => number(a.strings.getStr(id)?, v * scale)?,
         }
@@ -122,6 +125,58 @@ pub(super) fn stat(a: &Assets, page: &mut InfoPage, tag: &str, v: f32, color: u3
         _ => tag.ends_with(" resistance]") && v < 0.,
     };
     page.line(&line, if negative { NEGATIVE } else { color });
+    Ok(())
+}
+
+/// 9C1750..9C21FF 单件按原顺序保留小数。未掌握重甲、板甲时整组使用惩罚色。
+pub(super) fn armor_mastery(
+    a: &Assets,
+    page: &mut InfoPage,
+    viewer: &Viewer,
+    fields: &ItemFields,
+    item: &Item,
+    slot: u8,
+) -> Result<()> {
+    use dnf_game::character::equipment::ArmorChange;
+    let Some((learned, bonus)) =
+        ArmorChange::for_item(&a.pvf, viewer.job, slot, fields, item.attribute, |id| {
+            viewer.skill_level(id).is_some_and(|level| level > 0)
+        })?
+    else {
+        return Ok(());
+    };
+    let (title, color) = if let Some(id) = learned {
+        let name = skill_name(a, viewer.job, id)?.context("missing armor mastery name")?;
+        (format!("[{name}]"), WHITE)
+    } else {
+        (a.strings.getStr(0xe07)?.to_owned(), NEGATIVE)
+    };
+    page.rows += 1;
+    page.line(&title, color);
+    // 9BEE40、9BEE80、9BEEC0 将速度千分数转换为百分数。命中直接用正向加成。
+    for (value, template) in [
+        (bonus.intelligence, a.strings.getStr(0x430)?),
+        (bonus.spirit, a.strings.getStr(0x3a9b)?),
+        (bonus.mp_rate, MP_RATE),
+        (bonus.mp_regen, a.strings.getStr(0x429)?),
+        (bonus.movement * 0.1, a.strings.getStr(0x434)?),
+        (bonus.cast * 0.1, a.strings.getStr(0x436)?),
+        (bonus.magic_critical, a.strings.getStr(0x83c)?),
+        (bonus.strength, a.strings.getStr(0x42e)?),
+        (bonus.attack * 0.1, a.strings.getStr(0x432)?),
+        (bonus.critical, a.strings.getStr(0x83b)?),
+        (bonus.defense, a.strings.getStr(0x42b)?),
+        (bonus.vitality, a.strings.getStr(0x42f)?),
+        (bonus.recovery, a.strings.getStr(0x442)?),
+        (bonus.mp, MP_VALUE),
+        (bonus.hp, HP_VALUE),
+        (bonus.stuck, a.strings.getStr(0x44b)?),
+    ] {
+        if value == 0. {
+            continue;
+        }
+        page.line(&format!("  {}", number(template, value)?), color);
+    }
     Ok(())
 }
 

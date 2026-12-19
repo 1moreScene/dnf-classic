@@ -294,9 +294,7 @@ impl GameUi {
         }
         if maximum > 1 && !swap && selected.is_none() {
             self.inventory.stack_number = Some(super::stack_number::CNRDStackNumberSet {
-                discard: None,
-                source: src,
-                destination,
+                action: super::stack_number::StackAction::Storage(src, destination),
                 pointer,
                 maximum,
                 text: maximum.to_string(),

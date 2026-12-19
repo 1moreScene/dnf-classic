@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{
     active_character::ActiveCharacter,
+    cursor::CursorAction,
     assets::Assets,
     characters::Modal,
     font::Font,
@@ -63,10 +64,9 @@ struct CNRDItemShopWindow {
     production: bool,
     owner: u32,
     id: u32,
-    mode: Option<u8>,
+    mode: CursorAction,
     script: ItemShop,
     scroll: usize,
-    repairing: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -119,6 +119,9 @@ impl Scene {
             rect: [x - 100, y - 200, 200, 210],
             head: y - b.top - 13,
             skills,
+            post_box: npc.role("[post box]").is_some(),
+            quest_cursor: false,
+            mark_rect: None,
         });
         if let Some(field) = &npc.field_name
             && let Some(label) = assets.optional_script_text(field)?
@@ -164,7 +167,10 @@ impl Menu {
         if self.agit[1]{rows.push(("npc:delete-agit",135));}
         if self.manage[0]{rows.push(("npc:repair-machine",138));}
         if self.manage[1]{rows.push(("npc:upgrade-machine",141));}
-        if self.giveup.is_some(){rows.push(("npc:giveup",144));}
+        // A70D8A..A70DBB 的 +158h 按钮从 145 开始，前一帧是礼物横幅。
+        if self.giveup.is_some() {
+            rows.push(("npc:giveup", 145));
+        }
         if let Some(member)=self.guild {rows.push(("npc:guild",if member{196}else{193}));}
         if self.product.is_some() {
             rows.push(("npc:production", 207));
@@ -326,6 +332,7 @@ impl Menu {
             .and_then(|v| v.checked_add(1));
         let sera=npc.role("[sera shop]").is_some();
         if !sera && machine.is_none()
+            && !ui.has_visit(index) && !ui.has_npc_quests(index)
             && shop.is_none()
             && skills.is_empty()
             && product.is_none()
@@ -376,18 +383,36 @@ impl Menu {
 }
 
 impl GameUi {
+    /// 554E5D 读取当前弹出菜单的场地对象，关闭后不再接受迟到的对白。
+    pub(super) fn selected_npc(&self) -> Option<u32> {
+        self.npc.menu.as_ref().map(|m|m.index)
+    }
+
     /// 在菜单、对话和店内消费移动与战斗输入，松键仍交还原持有者。
     pub(crate) fn npc_active(&self) -> bool {
+        self.navigation.map.is_some() || self.blocks_movement()
+    }
+    /// 城镇图只截获鼠标和窗口热键，继续按其他窗口的实际状态判定角色能否移动。
+    pub(crate) fn blocks_movement(&self) -> bool {
+        self.npc_dialog.is_some() || self.other_movement_blocked()
+    }
+    /// 只有开场教学的操作提示让出角色按键，普通对话和其他窗口继续拦截。
+    pub(crate) fn dungeon_input_blocked(&self, tutorial: bool) -> bool {
+        self.navigation.map.is_some()
+            || self.other_movement_blocked()
+            || (self.npc_dialog.is_some() && !(tutorial && self.tutorial_practice()))
+    }
+    /// 城镇和副本共用对话以外的窗口输入限制。
+    fn other_movement_blocked(&self) -> bool {
         self.convert.active
             || self.mail_open()
             || self.vending.is_some()
             || self.gift_active()
-            || self.npc_modal()
+            || self.npc_modal_without_map()
             || self.disjoint.visiting()
             || self.expert_open()
             || self.learning_open()
             || self.shop_open()
-            || self.npc_dialog.is_some()
             || self.upgrade_active()
     }
     /// 副职业、数量和公会编辑框需要处理原生文本与输入法事件。
@@ -396,8 +421,15 @@ impl GameUi {
     }
     /// NPC 菜单和装备修理弹窗阻断下层窗口操作。
     pub(crate) fn npc_modal(&self) -> bool {
-        self.convert_modal()
+        self.navigation.map.is_some() || self.npc_modal_without_map()
+    }
+    /// 角色输入与界面命中共同检查的业务弹窗。
+    fn npc_modal_without_map(&self) -> bool {
+        self.quest.confirm_giveup.is_some()
+            || self.convert_modal()
             || self.manager.find(WindowKind::Popup(55)).is_some()
+            || self.manager.find(WindowKind::Popup(58)).is_some()
+            || self.manager.find(WindowKind::Popup(179)).is_some()
             || self.mail_modal()
             || self.manager.find(WindowKind::Popup(100)).is_some()
             || self.gift.pending.is_some()
@@ -418,10 +450,6 @@ impl GameUi {
     pub(crate) fn shop_open(&self) -> bool {
         self.manager.find(SHOP).is_some()
     }
-    /// 模式六在单次命中后退出，右键取消不走普通物品右键。
-    pub(crate) fn repairing(&self) -> bool {
-        self.shop_open() && self.npc.shop.as_ref().is_some_and(|s| s.repairing)
-    }
     /// 确认框单独关闭，不回收当前物品店。
     pub(super) fn close_repair(&mut self) -> Result<()> {
         self.npc.material_scroll=0;
@@ -439,6 +467,7 @@ impl GameUi {
     /// 97AB63 在离开店铺时取消未提交的修理，切图不保留场地指针。
     pub(crate) fn close_npc(&mut self) -> Result<()> {
         self.disjoint.cancel();
+        self.navigation.map=None;
         self.npc.cash=None;
         self.close_service()?;
         self.guild_window.open=false;
@@ -535,7 +564,8 @@ impl GameUi {
             }
             return Ok(true);
         }
-        if self.learning_key(key)? || self.upgrade_key(key)? {
+        // 952EAA 的动作 48 统一关闭常驻窗，学习窗不单独拦截 Escape。
+        if (self.learning.pending.is_some() && key != "Escape") || self.upgrade_key(key)? {
             return Ok(true);
         }
         if self.npc.amount.is_some() && key=="Escape"{
@@ -559,11 +589,8 @@ impl GameUi {
                 || super::options::index(key).and_then(|k| self.options.current.keys.action(k))
                     == Some(11))
         {
-            if (self.repairing() || self.shop_mode().is_some()) && key == "Escape" {
-                if let Some(shop) = &mut self.npc.shop {
-                    shop.mode = None;
-                    shop.repairing = false;
-                }
+            if self.shop_cursor() != CursorAction::Normal && key == "Escape" {
+                self.clear_shop_action();
             } else {
                 self.close_npc()?;
             }
@@ -607,7 +634,8 @@ impl GameUi {
         else if choice == "npc:convert" {
             self.open_convert()?;
         } else if choice == "npc:learn" {
-            self.open_learning(assets, scene.npc_job, menu.skills)?;
+            self.open_learning(assets, scene.npc_job, menu.skills,
+                menu.index == dnf_game::skill::learning::STEAL_TEACHER)?;
         } else if matches!(choice, "npc:upgrade" | "npc:amplify") {
             self.open_upgrade(choice == "npc:amplify")?;
         } else if choice == "npc:stamina" {
@@ -630,14 +658,13 @@ impl GameUi {
                 production: choice == "npc:production",
                 owner: menu.index,
                 mode: match choice {
-                    "npc:production" => Some(4),
-                    "npc:disjoint" => Some(7),
-                    _ => None,
+                    "npc:production" => CursorAction::Produce,
+                    "npc:disjoint" => CursorAction::Disjoint,
+                    _ => CursorAction::Normal,
                 },
                 title: menu.title,
                 script,
                 scroll: 0,
-                repairing: false,
             });
         } else if let Some((_, _, raw)) = menu.dialog
             && self.open_dialog_lines(assets,&raw,menu.index,scene.elapsed_ms,None)? {
@@ -686,7 +713,7 @@ impl GameUi {
     /// 97ADF3 进入单件修理，97AE2C 进入全修。确认前重新核对装备，拒绝过期的报价。
     pub(crate) fn npc_events(
         &mut self,
-        assets: &Assets,
+        assets: &mut Assets,
         scene: &mut Scene,
         events: &[UiEvent],
         active: &ActiveCharacter,
@@ -767,13 +794,15 @@ impl GameUi {
                 && !self.shop_open()
                 && !self.gift_active()
                 && !self.upgrade_active()
-                && let Some(index) = scene
+                && let Some(target) = scene
                     .town_npcs
                     .iter()
                     .find(|n| n.control == e.control)
-                    .and_then(|n| n.index)
+                    .copied()
+                && let Some(index) = target.index
             {
                 let level = i32::from(active.player.runtime.level);
+                let quests=self.has_quests(assets,index)?;
                 if let Some(mut menu) = Menu::load(assets, index, point, level, scene, self)? {
                     let job=self.data.current.as_ref().map_or(0,|c|i32::from(c.expert_job));
                     if job!=3{menu.manage=[false;2];}
@@ -785,15 +814,45 @@ impl GameUi {
                         menu.power_manager=g.master||self.data.guild_grade==Some(2);
                         menu.power_state=g.power;
                     } else {menu.agit=[false;2];}
-                    menu.quests=self.has_quests(assets,index)?;
-                    self.visit_quest_npc(index);
+                    menu.quests=quests;
                     // A710CB..A710E4 阿尔伯特的技能指令依赖任务 355。
-                    if index == 27 && !self.completed_quests.contains(&355) {
+                    if index == dnf_game::skill::learning::STEAL_TEACHER
+                        && !self.completed_quests.contains(&dnf_game::skill::learning::STEAL_QUEST) {
                         menu.skills.clear();
                     }
-                    if let Some(machine) = menu.machine {
+                    // 4A3CC1 → A79470。教学在普通菜单前分派，使用同一学习窗、物品店和 107。
+                    if let Some(module) = self.npc_tutorial(index) {
+                        match module {
+                            dnf_protocol::town::LEARN_SKILL_TUTORIAL => self.select_npc(assets, scene, menu, "npc:learn")?,
+                            51 => self.select_npc(assets, scene, menu, "npc:shop")?,
+                            _ => unreachable!(),
+                        }
+                        self.open_tutorial(assets, i32::from(module), scene.elapsed_ms)?;
+                    } else if let Some(machine) = menu.machine {
                         self.open_vending(assets, machine)?;
                     } else {
+                        if target.overhead(point[1]) && !self.quest.in_dungeon
+                            && let Some(mark) = self.npc_mark(target)
+                        {
+                            use super::quest::overhead::Mark;
+                            if let Some(id) = mark.direct() {
+                                self.open_npc_quest_detail(assets, index, id, scene.elapsed_ms)?;
+                                return Ok((true, None));
+                            }
+                            if matches!(mark, Mark::Change | Mark::List) && quests {
+                                self.select_npc(assets, scene, menu, "npc:quest")?;
+                                // 4A4448..4A4453 在转职列表打开后尝试教学 64，沿用已读检查。
+                                if mark == Mark::Change {
+                                    self.open_tutorial(assets, i32::from(dnf_protocol::town::JOB_CHANGE_TUTORIAL), scene.elapsed_ms)?;
+                                }
+                                return Ok((true, None));
+                            }
+                            if mark == Mark::Teacher && !menu.skills.is_empty() {
+                                self.select_npc(assets, scene, menu, "npc:learn")?;
+                                return Ok((true, None));
+                            }
+                        }
+                        self.visit_quest_npc(index);
                         self.npc.menu = Some(menu);
                     }
                 }
@@ -805,10 +864,10 @@ impl GameUi {
             let Some(shop) = self.npc.shop.as_mut() else {
                 continue;
             };
-            if shop.repairing
+            if shop.mode == CursorAction::Repair
                 && let EventKind::ItemPicked(item) = e.kind
             {
-                shop.repairing = false;
+                shop.mode = CursorAction::Normal;
                 self.quote_repair(
                     assets,
                     active,
@@ -819,15 +878,6 @@ impl GameUi {
                     point,
                     modal,
                 )?;
-                return Ok((true, None));
-            }
-            if shop.repairing
-                && matches!(
-                    e.kind,
-                    EventKind::ItemRightClicked(_) | EventKind::RightClicked
-                )
-            {
-                shop.repairing = false;
                 return Ok((true, None));
             }
             if !self
@@ -843,12 +893,10 @@ impl GameUi {
                 }
                 ("game-window:shop:close", EventKind::Clicked) => self.close_npc()?,
                 ("shop:repair", EventKind::Clicked) if shop.script.kind == "[weapon shop]" => {
-                    shop.mode = None;
-                    shop.repairing = true
+                    shop.mode = CursorAction::Repair;
                 }
                 ("shop:all", EventKind::Clicked) if shop.script.kind == "[weapon shop]" => {
-                    shop.repairing = false;
-                    shop.mode = None;
+                    shop.mode = CursorAction::Normal;
                     self.quote_repair(assets, active, RepairTarget::ALL, point, modal)?;
                 }
                 _ => continue,
@@ -890,9 +938,16 @@ impl GameUi {
         Ok(())
     }
 
-    /// 97AD89、97ADBE 的模式号用于普通选择和 A6BE0D 指针动画。
-    pub(super) fn shop_mode(&self) -> Option<u8> {
-        self.npc.shop.as_ref()?.mode
+    /// 97AB63、953DED 结束商店操作，保留店铺和窗口的滚动位置。
+    pub(super) fn clear_shop_action(&mut self) {
+        if let Some(shop) = &mut self.npc.shop {
+            shop.mode = CursorAction::Normal;
+        }
+    }
+
+    /// 商店的操作、指针和取消共用同一个类型。
+    pub(super) fn shop_cursor(&self) -> CursorAction {
+        self.npc.shop.as_ref().map_or(CursorAction::Normal, |shop| shop.mode)
     }
 
     /// 9BB28C、9BB419 取技能和材料段，展示图纸对应的实际产物。
@@ -1044,7 +1099,7 @@ impl GameUi {
                         },
                     )
                 }
-                EventKind::ItemPicked(a) if self.shop_mode() == Some(7) => {
+                EventKind::ItemPicked(a) if self.shop_cursor() == CursorAction::Disjoint => {
                     let Some(m) = self.data.inventory.item(a.space, a.slot) else {
                         return Ok(handled);
                     };
@@ -1211,15 +1266,15 @@ impl GameUi {
                     .is_some_and(|h| Some(h.generation) == e.window_generation)
             {
                 match e.name.as_str() {
-                    "shop:buy" => shop.mode = Some(4),
-                    "shop:sell" if !shop.script.only_buy => shop.mode = Some(5),
+                    "shop:buy" if shop.production => shop.mode = CursorAction::Produce,
+                    "shop:buy" => shop.mode = CursorAction::Buy,
+                    "shop:sell" if !shop.script.only_buy => shop.mode = CursorAction::Sell,
                     _ => continue,
                 }
-                shop.repairing = false;
                 return Ok(handled);
             }
             let trade = match (shop.mode, &e.kind) {
-                (Some(4), EventKind::ShopItem(slot, id))
+                (CursorAction::Normal | CursorAction::Buy, EventKind::ShopItem(slot, id))
                     if shop.script.items.get(usize::from(*slot)) == Some(&(*id as i32)) =>
                 {
                     Trade::Buy {
@@ -1228,19 +1283,15 @@ impl GameUi {
                         count: 1,
                     }
                 }
-                (Some(5), EventKind::ItemPicked(a)) => Trade::Sell {
+                (CursorAction::Sell, EventKind::ItemPicked(a))
+                | (CursorAction::Normal, EventKind::ShopDrop(a)) if !shop.script.only_buy => Trade::Sell {
                     space: a.space,
                     slot: a.slot,
                     count: 1,
                 },
-                (Some(_), EventKind::ItemRightClicked(_) | EventKind::RightClicked) => {
-                    shop.mode = None;
-                    return Ok(handled);
-                }
-                (Some(_), EventKind::ItemPicked(_)) => return Ok(handled),
                 _ => continue,
             };
-            shop.mode = None;
+            shop.mode = CursorAction::Normal;
             match price(catalog, &assets.pvf, &self.data.inventory, trade) {
                 Ok(q) => {
                     self.manager
@@ -1322,7 +1373,7 @@ impl GameUi {
                     .try_into()?,
                 ..Default::default()
             };
-            scene.item_slot(frame.first, pos, 5, 0, item.slot, Some(&item));
+            scene.item_slot(frame.first, pos, super::item_info::SHOP_ITEM, 0, item.slot, Some(&item));
         }
         if max > 0 {
             layout::vertical_scroll(
@@ -1382,6 +1433,7 @@ fn registered_npc_windows() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let mut count = 0;
     let mut menus = Vec::new();
+    let mut giveup_menus = Vec::new();
     let favor = dnf_pvf::npc::favor::FavorSettings::load(&assets.pvf)?;
     let mut gifts = 0;
     let mut missing = std::collections::BTreeSet::new();
@@ -1457,6 +1509,24 @@ fn registered_npc_windows() -> Result<()> {
             }
             menu.draw(&mut scene, &mut assets, &mut font)
                 .with_context(|| path.clone())?;
+            // 直接检查建好的控件，覆盖登录角色不一定有资格显示的副职业和公会操作。
+            for (i, control) in scene.document().controls.iter().enumerate().skip(scene.modal_start) {
+                let Parameters::Button(button) = scene.parameters(scene.id(i)?)? else {
+                    continue;
+                };
+                for frame in button.frames {
+                    let sprite = assets.sprite(&button.path, frame)?;
+                    assert_eq!(
+                        (sprite.width, sprite.height), (100, 21),
+                        "{path} {} {} [{frame}]", control.name, button.path
+                    );
+                }
+                if control.name == "npc:giveup" {
+                    assert_eq!(button.path, "interface/popup02.img");
+                    assert_eq!(button.frames, [145, 146, 147, 145]);
+                    giveup_menus.push(index);
+                }
+            }
             menus.push(index);
             for key in [menu.shop, menu.product].into_iter().flatten() {
                 let shop = ItemShop::load(&assets.pvf, key.try_into()?)?;
@@ -1480,6 +1550,8 @@ fn registered_npc_windows() -> Result<()> {
     }
     assert!(missing.is_empty(), "missing items {missing:?}");
     assert_eq!(menus.len(), 51);
+    giveup_menus.sort_unstable();
+    assert_eq!(giveup_menus, [10, 12, 13, 28]);
     assert_eq!(count, 64);
     assert_eq!(gifts, favor.ids.len());
     assert!(menus.contains(&1000) && menus.contains(&1001) && menus.contains(&1005));

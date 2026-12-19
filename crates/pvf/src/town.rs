@@ -10,18 +10,19 @@ use serde::Serialize;
 pub mod dungeon;
 pub mod dungeon_map;
 pub mod tutorial;
+pub mod minimap;
 mod storage;
 pub use storage::StorageNpc;
 mod worldmap;
 pub use worldmap::{Dungeon, WorldMap};
 
-struct Reader {
+pub(crate) struct Reader {
     values: Vec<Token>,
     at: usize,
 }
 impl Reader {
     /// 严格解码脚本并保留原标签大小写，词法错误不进入场景消费者。
-    fn new(raw: &[u8]) -> Result<Self> {
+    pub(crate) fn new(raw: &[u8]) -> Result<Self> {
         Ok(Self {
             values: tokens(raw)?,
             at: 0,
@@ -34,19 +35,19 @@ impl Reader {
         Ok(value)
     }
     /// 读取标签，禁止把带反引号的区域类型误当成段落标签。
-    fn tag(&mut self) -> Result<String> {
+    pub(crate) fn tag(&mut self) -> Result<String> {
         let value = self.next()?;
         ensure!(value.kind == TokenKind::Tag, "expected world tag");
         Ok(value.value.clone())
     }
     /// 使用公共脚本整数转换，不接受带反引号的数字。
-    fn integer(&mut self) -> Result<i32> {
+    pub(crate) fn integer(&mut self) -> Result<i32> {
         let value = self.next()?;
         ensure!(value.kind == TokenKind::Atom, "expected world integer");
         crate::script::integer_value(&value.value)
     }
     /// 读取固定数量整数，避免不完整记录进入运行时。
-    fn integers<const N: usize>(&mut self) -> Result<[i32; N]> {
+    pub(crate) fn integers<const N: usize>(&mut self) -> Result<[i32; N]> {
         let mut result = [0; N];
         for item in &mut result {
             *item = self.integer()?;
@@ -54,7 +55,7 @@ impl Reader {
         Ok(result)
     }
     /// 读取反引号正文，空路径仍保留为空。
-    fn string(&mut self) -> Result<String> {
+    pub(crate) fn string(&mut self) -> Result<String> {
         let value = self.next()?;
         ensure!(value.kind == TokenKind::Quoted, "expected world string");
         Ok(value.value[1..value.value.len() - 1].to_owned())
@@ -81,7 +82,7 @@ impl Reader {
         Ok(true)
     }
     /// 判断脚本是否仍有未读取词元。
-    fn more(&self) -> bool {
+    pub(crate) fn more(&self) -> bool {
         self.at < self.values.len()
     }
 }

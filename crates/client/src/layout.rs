@@ -321,3 +321,23 @@ pub(crate) fn vertical_scroll(
     scene.set_scroll_thumb_hover(scroll, 21, assets)?;
     scene.register_scroll_region(scroll, [9 - width, 0, width, height])
 }
+
+/// ADE096 查找父 ANI 的同名 ALS。每个子动画使用单独的时钟，随控件一同销毁。
+pub(crate) fn layered_animation(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    path: &str,
+    position: [i32; 2],
+) -> Result<()> {
+    let script = dnf_pvf::als::AnimationLayerScript::parse(&assets.pvf.read(&format!("{path}.als"))?)?;
+    let mut layers = vec![(0, name.to_owned(), path.to_owned())];
+    for (layer, label, relative) in script.initial_layers()? {
+        layers.push((layer, format!("{name}:{label}"), dnf_pvf::town::resolve(path, relative)?));
+    }
+    layers.sort_by_key(|row| row.0);
+    for (_, id, path) in layers {
+        scene.add_control(Control::new(id, position, P::Animation { path })?, assets)?;
+    }
+    Ok(())
+}

@@ -1,4 +1,4 @@
-//! CNRDStackNumberSet 的物品移动和丢弃模式。窗口暂存端点，不修改物品实例。
+//! CNRDStackNumberSet 共用数量输入。窗口暂存打开时的操作，不修改物品实例。
 use super::InventoryCommand;
 use super::{GameUi, item_info::ItemAddress};
 use crate::{
@@ -15,10 +15,17 @@ use dnf_pvf::ui::{
 };
 
 #[derive(Debug, Clone)]
+pub(super) enum StackAction {
+    Storage(ItemAddress, Option<ItemAddress>),
+    Discard(ItemAddress, DiscardKind),
+    Mail(ItemAddress),
+    Gift(ItemAddress),
+    Claim(u32),
+}
+
+#[derive(Debug, Clone)]
 pub(super) struct CNRDStackNumberSet {
-    pub discard: Option<DiscardKind>,
-    pub source: ItemAddress,
-    pub destination: Option<ItemAddress>,
+    pub action: StackAction,
     pub pointer: [i32; 2],
     pub maximum: u32,
     pub text: String,
@@ -185,31 +192,28 @@ impl GameUi {
                 return Ok((true, None));
             }
             let request = self.inventory.stack_number.take().unwrap();
-            if self.mail_choosing() {
-                self.attach_mail(request.source, amount);
-                return Ok((true, None));
-            }
-            if self.gift_active() {
-                self.select_gift(request.source, request.pointer, amount)?;
-                return Ok((true, None));
-            }
-            if let Some(kind) = request.discard {
-                let command =
-                    self.select_discard(assets, request.source, request.pointer, kind, amount)?;
-                return Ok((true, command));
-            }
-            let command = if self.storage_open() {
-                self.storage_move(
-                    assets,
-                    request.source,
-                    request.destination,
-                    request.pointer,
-                    Some(amount),
-                )?
-            } else {
-                None
+            let command = match request.action {
+                StackAction::Claim(id) => {
+                    self.confirm_claim_amount(id, amount);
+                    None
+                }
+                StackAction::Mail(source) if self.mail_choosing() => {
+                    self.attach_mail(source, amount);
+                    None
+                }
+                StackAction::Gift(source) if self.gift_active() => {
+                    self.select_gift(source, request.pointer, amount)?;
+                    None
+                }
+                StackAction::Discard(source, kind) => {
+                    self.select_discard(assets, source, request.pointer, kind, amount)?
+                }
+                StackAction::Storage(source, destination) if self.storage_open() => self
+                    .storage_move(assets, source, destination, request.pointer, Some(amount))?
+                    .map(InventoryCommand::Move),
+                _ => None,
             };
-            return Ok((true, command.map(InventoryCommand::Move)));
+            return Ok((true, command));
         }
         Ok((false, None))
     }

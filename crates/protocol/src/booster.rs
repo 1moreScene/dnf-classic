@@ -16,11 +16,7 @@ pub struct PackageReward {
 
 /// 参考 Handle_USE_BOOSTER_ITEM，只接受槽号或补齐到十六字节的全零尾部。
 pub fn slot(body: &[u8]) -> Result<u16> {
-    ensure!(matches!(body.len(), 2 | 16), "invalid booster request size");
-    let mut reader = Reader::new(body);
-    let slot = reader.u16()?;
-    reader.padding()?;
-    Ok(slot)
+    crate::inventory::main_slot(body)
 }
 
 /// 保留每抽的原顺序，重复奖励也分别回显。实际合堆由通知 14 反映。

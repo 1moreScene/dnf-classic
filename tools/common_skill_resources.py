@@ -1,10 +1,12 @@
 """从六职业共用的附加对象动画闭合原图，使用原音频表登记的声音。"""
+import argparse
 import sys
 import re
 import posixpath
 from item_script_research import registry
 from character_resources import ROOT, build, load_sources, sha
-from audio_resources import build as audio
+from audio_resources import build as audio, hit_wav_tags
+from mastery_action_resources import animation_groups
 sys.path.insert(0, str(ROOT / 'tests'))
 from reference_pvf import Archive
 from reference_ani import parse
@@ -103,10 +105,67 @@ def prepare(client, output):
     build(client, output, images, 'common-skill-resources.json', scripts, 'common_skill', refresh_manifest=True)
     audio(client, output, False, breakables={'MOON_CURTAIN_LIGHT', 'BUFF_ICON_SET',
           'BUFF_LEAP', 'BUFF_INTUP'}, breakable_group='common-skill')
+    swordman_audio(client, output)
     # A18353、A1837A 首次创建与复用另一对白窗的不同翻页声音。
     audio(client, output, False, breakables={'OTHER_PAGE', 'NEXT_PAGE_BUTTON'}, breakable_group='npc-dialog')
     audio(client, output, False, breakables={'POTION_PRODUCTION','DOLL_PRODUCTION'}, breakable_group='expert-production')
 
 
+def character_paths(pvf, character, section, indices):
+    """按 CHR 的动作或攻击下标取路径，保留空槽位置，路径相对角色脚本解析。"""
+    text = pvf.read(character).decode('cp949')
+    block = text.split(f'[{section}]', 1)[1].split(f'[/{section}]', 1)[0]
+    slots = re.findall(r'`([^`]*)`', block)
+    folder = posixpath.dirname(character)
+    return {posixpath.normpath(posixpath.join(folder, slots[i].replace('\\', '/'))).lower()
+            for i in indices if slots[i]}
+
+
+def animation_sound_tags(pvf, paths):
+    """收集 ANI 帧声明的非空声音，播放时机仍由动画时间轴决定。"""
+    return {p['value']['value']['text'] for path in paths
+            for frame in parse(pvf.read(path))['frames'] for p in frame['parameters']
+            if p['tag'] == '[PLAY SOUND]' and p['value']['value']['text']}
+
+
+def swordman_audio(client, output):
+    """79FA46、7922D0、7924D6 由职业入口和施法完成回调分别播放。"""
+    pvf = Archive.open(output / 'Script.pvf')
+    character = 'character/swordman/swordman.chr'
+    # techniques.rs 装载的主体动作，包括满月斩追加动作和暴风式准备至终结。
+    motions = character_paths(pvf, character, 'etc motion',
+                              (*range(12), 14, 15, 16, *range(23, 46), *range(47, 56),
+                               61, 62, 65, *range(75, 87)))
+    for paths in animation_groups(pvf).values():
+        motions.update(paths)
+    sounds = animation_sound_tags(pvf, motions)
+    # 对应 techniques.rs 中沿用 ATK 命中声的三段斩、拔刀斩、裂波斩、上挑追击、
+    # 十字斩、破军升龙击、幻影剑舞和极鬼剑术终结斩。猛龙等用武器命中声的动作不在此列。
+    attacks = character_paths(pvf, character, 'etc attack info',
+                              (*range(2, 9), 17, 18, 19, 24, 42, 43, 47, 48, 62))
+    sounds.update(hit_wav_tags(pvf, attacks))
+    audio(client, output, False, refresh_manifest=True,
+          breakables=sounds | {'SM_OVERDRIVE', 'BUFF_OVERDRIVE', 'AUTO_GUARD', 'SM_HITBACK',
+                      'SKYRADE_SWING', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
+                      'SWD_GUARD', 'SM_GUARD', 'SWD_GUARDED', 'SM_UPPERSLASH_ADD',
+                      'SM_BAL_READY', 'SM_BAL_SHOT', 'SM_CHARGE_CRASH', 'SM_CHARGE_CRASH_UP',
+                      'SM_CHARGE_CRASH_DOWN', 'CCRASH_MOVING', 'CCRASH_GET', 'CCRASH_CRASH', 'JAKYEOL_SWING',
+                      'SM_MENGRYONG_START', 'SM_MENGRYONG_FIN', 'R_SM_MENGRYONG', 'MENGRYOUNG_ATK',
+                      'MOON_ATK_01', 'SM_MOON_ATK', 'MOON_ATK_02', 'SM_FULLMOON_ATK',
+                      'SM_HOANYOUNG_START', 'R_SM_HOANYOUNG', 'SM_HOANYOUNG_FIN',
+                      'HOANYOUNG_WAVE', 'HOANYOUNG_HIT', 'R_W_MOVING_ATK',
+                         'W_GET_SPIRITS', 'W_SPIRITS_FLASH', 'W_WEAPON_MOVING', 'SM_GORECROSS', 'R_TSLASH', 'R_GORECROSS_HIT',
+                         'HADOUKEN', 'FLAMES_HIT', 'SM_BOONGSAN',
+                         'GHOST_BREMEN', 'SM_GHOST_BREMEN', 'SM_GUE_CHARGE', 'AIR_SWORD_READY',
+                         'SM_SURA_JINGONG', 'SM_JINGONG', 'AIR_SWORD', 'BLOODR_GET', 'BLOOD_SUCK',
+                         'BLOODR_FIRE', 'FIRE_PILLAR_HIT', 'GHOSTSLASH_CHARGE_END',
+                         'GHOST_KAJAN', 'SM_GHOST_KAZHAN', 'SM_YEOLPA_UP', 'SM_YEOLPA_DOWN',
+                         'UPPER_SLASH01', 'UPPER_SLASH_02', 'YEOLPA_WIND', 'YEOLPA_WIND_HIT'},
+          breakable_group='swordman-skill')
+
+
 if __name__ == '__main__':
-    prepare(load_sources()['client'], ROOT / 'dnf-client')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--swordman', action='store_true', help='仅生成剑魂技能音频')
+    action = swordman_audio if parser.parse_args().swordman else prepare
+    action(load_sources()['client'], ROOT / 'dnf-client')

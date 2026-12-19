@@ -368,6 +368,7 @@ impl DungeonScene {
                 .chain(self.others.iter().map(|m| &m.active))
                 .flat_map(|a| a.player.objects.instances.iter())
                 .any(|o| o.holds(Key::Character(id)))
+                || self.combat.battle.monsters.iter().any(|m| m.biting(id))
         });
         if local.player.runtime.update_object_hold(held, stand, down) {
             let remote = !self.others.is_empty();

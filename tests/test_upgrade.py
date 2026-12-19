@@ -21,7 +21,7 @@ class UpgradeSession(unittest.TestCase):
         rows += [(0, n, k, 3, 0, b'', 0) for n,k in [(41,1183),(42,1184),(43,1190),(44,7273),(73,3171),(74,3242)]]
         p = self.seed(rows)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,? FROM characters',(gold,))
+            db.execute('UPDATE character_progress SET gold=?',(gold,))
             db.execute('UPDATE character_items SET enhance_type=128 WHERE slot=9')
         return p
 
@@ -42,7 +42,7 @@ class UpgradeSession(unittest.TestCase):
         rows.append((0,73,3242,4,0,b'',0))
         p=self.seed(rows)
         with closing(sqlite3.connect(self.db)) as db,db:
-            db.execute('INSERT INTO character_progress(character_id,gold) VALUES(1,900000)')
+            db.execute('UPDATE character_progress SET gold=900000 WHERE character_id=1')
             db.execute('UPDATE character_items SET attribute=32 WHERE item_id=27106')
         test_town_presence.TownPresence.select(self,p,0)
         for i,(invest,_,value) in enumerate(kinds):
@@ -139,7 +139,7 @@ class UpgradeSession(unittest.TestCase):
         peer=self.seed([(0,9,27106,711,35,b'',0),(0,41,1183,1,0,b'',0),(0,73,3242,1,0,b'',0)])
         with closing(sqlite3.connect(self.db)) as db,db:
             db.execute("UPDATE characters SET level=55")
-            db.execute("INSERT INTO character_progress(character_id,gold,sp_awarded_level) SELECT character_id,200000,55 FROM characters")
+            db.execute("UPDATE character_progress SET gold=200000,sp_awarded_level=55")
             db.execute("UPDATE character_items SET enhance_type=128 WHERE slot=9")
         test_town_presence.TownPresence.select(self,peer,0)
         machine=DungeonMachine()
@@ -174,7 +174,7 @@ class UpgradeSession(unittest.TestCase):
                         (0,43,1191,1,0,b'',0),(0,73,3242,1,0,b'',0)])
         with closing(sqlite3.connect(self.db)) as db,db:
             db.execute("UPDATE characters SET level=55")
-            db.execute("INSERT INTO character_progress(character_id,gold,sp_awarded_level) VALUES(1,200000,55)")
+            db.execute("UPDATE character_progress SET gold=200000,sp_awarded_level=55 WHERE character_id=1")
             db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,"
                        "attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) "
                        "VALUES(1,'乙方','短剑',0,27106,711,0,35,0,0,128,0,X'')")
@@ -223,14 +223,18 @@ class UpgradeSession(unittest.TestCase):
             scroll=max(0,n-1)
             events += [dict(type='click',control='inventory:page:1')]
             events += test_equipment.right_click(348+scroll*30,220)[:-1]
+            events += [dict(type='checkpoint',name=f'select{n}')]
             events += click(348+target*30,220)
             events += [dict(type='checkpoint',name=f'confirm{n}')]
             events += [dict(type='click',control='upgrade:cancel' if not n else 'upgrade:accept')]
             if n:
                 events.append(dict(type='wait_server'))
         points = self.ui(events,'upgrades')[0]['checkpoints']
-        for point in points.values():
+        for n, first in enumerate([271,271,283,279,205]):
+            self.assertIn(points[f'select{n}']['ui']['cursor']['frame'], range(first, first + 4))
+            point = points[f'confirm{n}']
             self.assertIn('upgrade:accept',point['control_names'])
+            self.assertEqual(point['ui']['cursor']['frame'], 62)
         money,bag=self.state()
         self.assertEqual((money,bag[10],bag[11]),(900000,(727,0,1,300),(728,7,0,0)))
         self.assertIn(bag[9][2],range(1,5))
@@ -242,7 +246,7 @@ class UpgradeSession(unittest.TestCase):
         p=self.seed([(0,9,27106,123,35,b'',0),(0,73,3242,1,0,b'',0),
                      (0,74,3242,16,0,b'',0),(0,75,3242,16,0,b'',0),(0,41,10014791,1,0,b'',0)])
         with closing(sqlite3.connect(self.db)) as db,db:
-            db.execute('INSERT INTO character_progress(character_id,gold) VALUES(1,200000)')
+            db.execute('UPDATE character_progress SET gold=200000 WHERE character_id=1')
             db.execute('UPDATE character_items SET attribute=16,enhance_type=1,enhance_value=300 WHERE slot=9')
         test_town_presence.TownPresence.select(self,p,0)
         with closing(sqlite3.connect(self.db)) as db,db:
@@ -275,7 +279,7 @@ class UpgradeSession(unittest.TestCase):
         p=self.seed([(0,i,27106,123,35,b'',0) for i in range(9,17)]+[
             (0,73,material,1,0,b'',0),(0,74,material,300,0,b'',0),(0,41,ticket,1,0,b'',0)])
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,2000000 FROM characters')
+            db.execute('UPDATE character_progress SET gold=2000000')
             db.execute('UPDATE character_items SET attribute=16,enhance_type=?,enhance_value=? WHERE slot BETWEEN 9 AND 16',(mode,300*mode))
         test_town_presence.TownPresence.select(self,p,0)
         protected=True
@@ -329,7 +333,8 @@ class UpgradeSession(unittest.TestCase):
                 db.execute('UPDATE character_items SET item_id=3242 WHERE slot=73')
                 db.execute('INSERT INTO character_item_locks VALUES(1,0,73,0)')
         events = ENTER + enter_street() + route + click(*point)
-        events += [dict(type='click',control=command)] + click(target,220)
+        events += [dict(type='click',control=command),dict(type='pointer',x=target,y=220),
+                   dict(type='checkpoint',name='selecting')] + click(target,220)
         events += [dict(type='click',control='upgrade:start'),dict(type='checkpoint',name='modal'),
                    dict(type='click',control='upgrade:accept'),dict(type='tick',milliseconds=1500),
                    dict(type='checkpoint',name='rising'),dict(type='tick',milliseconds=4400),
@@ -337,6 +342,9 @@ class UpgradeSession(unittest.TestCase):
                    dict(type='checkpoint',name='done'),dict(type='click',control='upgrade-result:confirm'),
                    dict(type='checkpoint',name='closed')]
         pts = self.ui(events,command.split(':')[1])[0]['checkpoints']
+        first = 275 if command == 'npc:amplify' else 205
+        self.assertIn(pts['selecting']['ui']['cursor']['frame'], range(first, first + 4))
+        self.assertEqual(pts['modal']['ui']['cursor']['frame'], 62)
         self.assertNotIn('upgrade-result:confirm',pts['closed']['control_names'])
         self.assertIn('upgrade:accept',pts['modal']['control_names'])
         self.assertIn('upgrade:target',pts['running']['control_names'])
@@ -375,7 +383,7 @@ class UpgradeSession(unittest.TestCase):
             rows.extend((0,n,1183,1,0,b'',0) for n in range(41,73))
         peer=self.seed(rows)
         with closing(sqlite3.connect(self.db)) as db,db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,200000 FROM characters')
+            db.execute('UPDATE character_progress SET gold=200000')
             db.execute('UPDATE character_items SET enhance_type=128 WHERE slot=9')
         return peer
 

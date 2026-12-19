@@ -123,6 +123,8 @@ pub struct CNRDAnimation {
     pub speed_percent: f32,
     /// AD7B20 对当前帧和全部后续帧写入同一横纵缩放，不能改写共享的 ANI。
     pub image_rate: Option<[f32; 2]>,
+    /// 4BA080 覆盖本实例所有帧的 FLIP TYPE，与角色朝向无关。
+    pub flip_type: Option<i16>,
     /// AD7AA0 的实例旋转增量，单位为弧度，独立于共享帧数据。
     pub rotation: f32,
     pub loop_remaining: i32,
@@ -135,6 +137,10 @@ pub struct CNRDAnimation {
     pub(crate) phase_end: Option<usize>,
 }
 impl CNRDAnimation {
+    /// 4BA080 同时写入当前帧和各帧的 +54。共享剪辑只读，通过实例覆盖实现。
+    pub fn set_flip_type(&mut self, flip: i16) {
+        self.flip_type = Some(flip);
+    }
     /// 查询原实例的暂停状态，命中暂停结束后恢复进入暂停前的状态。
     pub fn is_paused(&self) -> bool {
         self.paused
@@ -154,6 +160,7 @@ impl CNRDAnimation {
             finished: false,
             speed_percent: 100.0,
             image_rate: None,
+            flip_type: None,
             rotation: 0.,
             loop_remaining: -1,
             frame_start_ms: 0,
@@ -207,6 +214,15 @@ impl CNRDAnimation {
         entered.extend(self.advance(now_ms)?);
         Ok(entered)
     }
+    /// 结算已存在的附层在命中停顿内的时间，保留动作自身的暂停和局部循环。
+    pub(crate) fn advance_frozen(&mut self, from: i32, until: i32) -> Result<()> {
+        self.advance(from)?;
+        let paused = self.paused;
+        self.paused = true;
+        let result = self.advance(until);
+        self.paused = paused;
+        result.map(|_| ())
+    }
     /// 原 ADAF80：暂停前检查当前帧；恢复经过 ADB2A0 重建帧选择，保留局部循环计数。
     pub fn set_paused(&mut self, paused: bool, now_ms: i32) -> Result<Vec<usize>> {
         if paused == self.paused {
@@ -223,7 +239,9 @@ impl CNRDAnimation {
     /// 重建本实例的帧、局部重复与结束标记，保留共享声明和速度。
     pub fn restart(&mut self, now_ms: i32) -> Result<()> {
         let speed = self.speed_percent;
+        let flip_type = self.flip_type;
         *self = Self::new(self.clip.clone(), now_ms)?;
+        self.flip_type = flip_type;
         self.speed_percent = speed;
         Ok(())
     }

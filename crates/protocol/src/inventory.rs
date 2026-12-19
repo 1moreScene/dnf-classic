@@ -7,6 +7,8 @@ mod consume;
 mod repair;
 pub use repair::{REPAIR_EQUIPMENT, RepairChange, RepairTarget};
 mod stackable;
+mod permanent;
+pub use permanent::{INCREASE_STATUS, IncreaseStatus, main_slot};
 pub use stackable::{USE_STACKABLE, UseStackable};
 pub use consume::{DELETE_ITEM, DROP_ITEM, Discard, Material};
 
@@ -21,32 +23,56 @@ pub enum ClaimResult {
     Full = 2,
 }
 
-/// 自助领取只发送物品和属性选择，不携带角色或库存位置。
+/// 自助领取只发送物品、数量或属性选择，不携带角色或库存位置。
 #[derive(Clone, Copy, Debug)]
 pub struct ClaimItem {
     pub id: u32,
     pub selection: Option<u16>,
+    pub amount: u32,
 }
 
 impl ClaimItem {
-    /// 预留零值，旧客户端的 AES 尾部填充不能被误认为选择了第一项。
+    // 项目扩展用独立标记区分数量与装扮选项，保留旧单件请求的零填充。
+    const QUANTITY: u16 = u16::MAX;
+
+    /// 未附选项的旧请求默认为一件，数量标记仅用于多件领取。
     pub fn read(mut reader: Reader<'_>) -> Result<Self> {
         let id = reader.u32()?;
-        let selection = if reader.finish().is_ok() {
-            None
+        let option = if reader.finish().is_ok() {
+            0
         } else {
-            reader.u16()?.checked_sub(1)
+            reader.u16()?
+        };
+        let (selection, amount) = match option {
+            Self::QUANTITY => {
+                let amount = reader.u32()?;
+                ensure!(amount > 1, "invalid claim quantity");
+                (None, amount)
+            }
+            value => (value.checked_sub(1), 1),
         };
         reader.padding()?;
-        Ok(Self { id, selection })
+        Ok(Self {
+            id,
+            selection,
+            amount,
+        })
     }
 
-    /// 普通物品保留原请求长度，有属性的装扮附加选项。
+    /// 单件保留原请求，批量领取和装扮选项互斥。
     fn body(self) -> Result<Vec<u8>> {
         let mut body = self.id.to_le_bytes().to_vec();
-        if let Some(index) = self.selection {
+        if self.amount != 1 {
+            ensure!(
+                self.amount > 1 && self.selection.is_none(),
+                "invalid claim quantity"
+            );
+            body.extend_from_slice(&Self::QUANTITY.to_le_bytes());
+            body.extend_from_slice(&self.amount.to_le_bytes());
+        } else if let Some(index) = self.selection {
             let value = index
                 .checked_add(1)
+                .filter(|&value| value != Self::QUANTITY)
                 .ok_or_else(|| anyhow::anyhow!("invalid avatar option"))?;
             body.extend_from_slice(&value.to_le_bytes());
         }
@@ -339,6 +365,10 @@ impl CNRDInventory {
     /// 查询某空间中的真实槽位；缺失与数量为零仍保持区别。
     pub fn item(&self, space: u8, slot: u16) -> Option<&Item> {
         self.spaces.get(&space)?.get(&slot)
+    }
+    /// 486370 按主背包实体槽号查找第一堆，快捷栏和普通背包共用同一空间。
+    pub fn first_stack(&self, id: u32) -> Option<&Item> {
+        self.spaces.get(&0)?.values().find(|i| i.id == id && i.additional > 0)
     }
     /// 原货币占用空间零的前三个槽位，由服务端行决定当前余额。
     pub fn currency(&self, slot: u16) -> Option<u32> {

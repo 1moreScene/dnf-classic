@@ -1,6 +1,6 @@
 编号	中文名	范围	PVF 名称	类型及参数	最低等级	冷却毫秒	冷却组	其他声明	路径	SHA256
 0	金币	其他消耗品	Gold	[waste] 0	1				stackable/gold.stk	f9250d5ec820ce9eca54e2593f45748cac0480afac9c2d991a5eda88bd83ee3f
-8	雷米的援助	其他消耗品	Remy's Touch	[waste] 0	1	10000	2	[npc gift disallowance] 1	stackable/cash/hands_remy.stk	11d4fe67d674b593dd15d679f527690f420affcc0fb689c199223af2b9a15969
+8	雷米的援助	派生恢复	Remy's Touch	[waste] 0	1	10000	2	[npc gift disallowance] 1	stackable/cash/hands_remy.stk	11d4fe67d674b593dd15d679f527690f420affcc0fb689c199223af2b9a15969
 10	猫头鹰	其他消耗品	1x Owl Coupon	[waste] 0	1	10000		[npc gift disallowance] 1	stackable/cash/owl.stk	286072597f130f4aa029606ad43f9666592866bca03341434fad90fc6e7ac3dc
 36	服务器喇叭	其他消耗品	Echo Megaphone	[waste] 0	1			[cash] 700 [npc gift disallowance] 1	stackable/cash/megaphone_heartbeat.stk	e28a5d405a1202ab10f4e7a660034ddf5d7dc364c158046521b1d0e8746bfbc4
 37	频道喇叭	其他消耗品	Megaphone	[waste] 0	1			[cash] 300 [npc gift disallowance] 1	stackable/cash/megaphone_echo.stk	1c74744fbb022370c81d306391e3d049d069adeed18ef8fd47f54d3d84ebe1ce
@@ -84,7 +84,7 @@
 1082	暗黑倾向药剂	其他消耗品	Shadow Whisper Potion	[waste] 4	1	10000	10		stackable/ptn_dkwhisper.stk	c840d52c136330c98d9643cf730f7b4bac999ede1cd16f9e51b976cb0ef1126a
 1083	刚出炉的小甜饼	恢复	Freshly Baked Cookie	[waste] 1	1	10000	2	[hp recovery] % 15 1000 myself	stackable/cookie_fresh.stk	a77a51314a596d060763c5944ce07a208a1dd76541e43d9b63518d0308553470
 1084	妖精的气息	恢复	Fairy Breath	[waste] 1	1	10000	2	[mp recovery] % 15 1000 myself	stackable/breath_fairy.stk	b1f3db009133778d2285e12e8df79fc201287761b8bf16bf4a8ec4c0df9c5f48
-1085	魔力果汁	其他消耗品	Mana-Aid	[waste] 0	1				stackable/ade_mana.stk	d74fffee406b3831e65636ec2da1250a4faf7191d79bea92e61d1793b4f1afd2
+1085	魔力果汁	派生恢复	Mana-Aid	[waste] 0	1				stackable/ade_mana.stk	d74fffee406b3831e65636ec2da1250a4faf7191d79bea92e61d1793b4f1afd2
 1087	新鲜草莓	恢复	Fresh Strawberry	[waste] 1	1	10000	2	[hp recovery] % 30 1000 myself	stackable/strawberry_fresh.stk	b0531f1d047c1def496b7e02aca6ddefa43b72cce85d67cabe9bedb77b4cc69c
 1088	金苹果	恢复	Golden Apple	[waste] 1	1	10000	2	[hp recovery] % 50 1000 myself [mp recovery] % 50 1000 myself	stackable/apple_gold.stk	6f66332cb5a7a711fe7f8b98d699bb07b772e5a66648fc0bb657d313967f45e2
 1089	突变草莓	恢复	Mutant Strawberry	[waste] 1	45	10000	2	[hp recovery] + 680 1000 myself [active status recovery] bleeding -1 myself	stackable/strawberry_mutant.stk	9d1282756fa826714595fb9c916cf7e90284fb0e0abe852ed899c41dbcdc7e40
@@ -172,8 +172,8 @@
 1199	金币袋	其他消耗品	Gold Bundles	[waste] 0	1				stackable/bundle_gold.stk	916a7c4d45434efc4dfa604a3b397a69aa09c874b43e6ec3a07d099dabe61e75
 5536	春之精灵的助威  设计图	其他消耗品	Recipe: Black Day	[waste] 0	1			[int data] 7 3188 1 3189 1 3190 2 3191 1 3192 1 3193 1 3194 1 1 26028 1 0 [string data] [craftmanship]	stackable/recipe/rcp_blackday.stk	d3fc6235840c9bbf31049a66b86600ca6a8e7933a08b67bb497c72b70c46ce70
 5537	彩虹色希望  设计图	其他消耗品	Recipe: Bouquet of Rainbow-colored Balloons	[waste] 0	1			[int data] 7 3195 2 3196 2 3197 2 3198 2 3199 2 3200 2 3201 2 1 3202 1 0 [string data] [weaving]	stackable/recipe/rcp_rainbow_hope.stk	67dc786effc3bb24ccb0f3a295f58aaf783d7bbeab6c17285f447a13d47a43a4
-6500	生命药剂	其他消耗品	Life Potion	[waste] 1	1	10000	1	[finish point price] 30	stackable/fp/compptn_health.stk	247ca66955f18f220f1e1f0a238c82087abd34ab822cd5eff0a60a1c99733bed
-6501	魔力药剂	其他消耗品	Mana Potion	[waste] 1	1	10000	2	[finish point price] 20	stackable/fp/compptn_mana.stk	bca4790e21a4dd3ff3dd6540222c620cd7d012cf1ad2c3a0a3eb8dc09adb1df9
+6500	生命药剂	派生恢复 死亡之塔	Life Potion	[waste] 1	1	10000	1	[finish point price] 30	stackable/fp/compptn_health.stk	247ca66955f18f220f1e1f0a238c82087abd34ab822cd5eff0a60a1c99733bed
+6501	魔力药剂	派生恢复 死亡之塔	Mana Potion	[waste] 1	1	10000	2	[finish point price] 20	stackable/fp/compptn_mana.stk	bca4790e21a4dd3ff3dd6540222c620cd7d012cf1ad2c3a0a3eb8dc09adb1df9
 6502	迅捷药剂	其他消耗品	Speed Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compptn_haste.stk	3d24636389a4ad74c15690b859cd6defcd0d85f773e93e9075f762d7435176a8
 6503	圣护药剂	其他消耗品	Sacred Potion	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compptn_sacred.stk	f108bd099b8f4787930210393a88b928b675e32c88963e93b52fed2f095fffd5
 6504	守护圣经	其他消耗品	Protection Scroll	[waste] 1	1	10000	10	[finish point price] 20	stackable/fp/compbible_blue.stk	1aa61105e812da6e1235fa9cb52bdce9018ec9dff0549f84e982d25a9b9ad044

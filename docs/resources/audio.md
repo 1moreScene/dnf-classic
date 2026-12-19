@@ -2,6 +2,22 @@
 
 客户端以 `audio.xml` 中的 `AudioTagDatabase` 为入口。普通窗口创建一个 [AudioProcessor](../../crates/client/src/audio/mod.rs)，控件、角色、场景共用它。背景音乐独占一条流，界面音、动作音和环境音使用音效音量。窗口重绘、角色选择与创建之间切换、同一场景的控件重建都不会重启同一首音乐。
 
+## 鬼剑士技能
+
+银光落刃的 `SKYRADE_SWING` 对应 `sounds/effect/skyraid.wav`。三段斩的 `SM_TRIPLE1`、`SM_TRIPLE2`、`SM_TRIPLE3` 分别对应 `sounds/char/swordman/sm_triple1.wav` 至 `sm_triple3.wav`，另有挥砍音效组 `R_TSLASH`。运行 `python tools/common_skill_resources.py --swordman` 更新 `swordman-skill-audio.json` 和对应的增量包，重启客户端后挂载。扩充旧包前，脚本按旧清单从同版来源重建并比对正文。原包对照见 `tests/test_audio.py`，逐项混音见 `audio::tests::swordman_skill_audio`。
+
+命中声按 `character/swordman/swordman.chr` 的 `[etc attack info]` 下标查 ATK，再读取 `[hit wav]`。破军升龙击冲撞段（42，`ChargeCrashDash.atk`）引用 `CHASERP_HIT`，原表指向 `sounds/char/wizard/effect/cp_hit.wav`。拔刀斩（8，`MomentarySlash.atk`）和极 · 鬼剑术 (暴风式) 终结斩（62，`HundredSwordFinish.atk`）共用 `R_DRAWING_SWORD_HIT`。两个 ITEM 各占 50%，对应 `drawing_sword_hit_01.wav` 与 `drawing_sword_hit_02.wav`。`audio::tests::swordman_hit_audio` 从对象组发出请求，分别验证三个样本的选择和混音。
+
+动画帧声音从主体动作的 `[etc motion]` 和图像打包共用的特效、被动对象 ANI 中读取。极 · 鬼剑术 (暴风式) 的主体动作 86（`HundredSwordFinish.ani`）在帧下标 2 声明 `SM_BLOOD_RAVE_ATK`，角色动作时间轴进入该帧时提交声音。另有 `finishslash.ani` 的帧下标 0 声明 `W_MOVING_ATK_FIN`，`hundredswordhit.ani` 的帧下标 1 声明 `W_WEAPON_DRIVE`。打包只收集 `[PLAY SOUND]` 引用，不在技能入口补播。三处声明和挂载检查见 `tests/test_swordman.py` 的 `test_hundred_sword_frame_audio`。
+
+## 任务和奖励
+
+- 命令 33 成功后，`416759..41696E` 处理任务、物品和列表刷新，`416977..41697C` 通过 `4498C0` 播放 `QUEST_ACCEPT`。失败分支 `416989` 不播放。手册、任务详情和 NPC 对话统一在 [CharacterFlow](../../crates/client/src/characters.rs) 的频道应答处处理。
+- `9875A0` 打开 54 号确认框。确认时 `9B0140..9B0166` 检查在途任务并调用 `552790` 发命令 34，`9B0186..9B018B` 播放 `QUEST_ABANDON`，不等应答。取消时 `9B0126..9B012B` 仅有普通按键音。项目在 [answer_giveup](../../crates/client/src/game_ui/quest/handbook.rs) 合并鼠标和键盘确认，未发出放弃请求时不播放放弃音。
+- 同一[固定版本](npc-overhead.md)的 `416B88..416BE5` 在命令 35 成功后读编号及剩余量，经 `554D80` 更新后只在剩余量为零时播放 `QUEST_COMPLETE1`。触发和建筑进度共用此判断。选角恢复、剩余量回升、仅绘制 HUD 或打开详情均不触发。只由击杀、结算通知推进的进度不额外模拟命令 35。
+- `416C55..416D16` 在命令 36 成功后播放 `QUEST_COMPLETE2`，随后才读取奖励类型。普通物品响应在 `416F76..41714E` 依次处理各行，`417153..41716B` 将下标与数量减一比较，最后一行经虚表 +40 取声音。与教学奖励共用物品的 `[move wav]`。任务 101 的金币由 `stackable/gold.stk` 给出 `IRON_TOUCH`，任务 102 的金币后还有腰带 16400，只播放腰带的 `CLOTH_TOUCH`。
+- `audio.xml` 的四个任务标签分别引用 `sounds/ui/` 下的 `quest_accept.wav`、`qabandon.wav`、`qcomplete1.wav` 和 `qcomplete2.wav`。运行 `python tools/audio_resources.py` 从本机 Citris-60 的 `SoundPacks/sounds_ui.npk` 增量生成 `SoundPacks/quest_sounds_ui.npk` 与 `quest-audio.json`。升级前核对旧包正文和清单，客户端启动时挂载。原包对比见 `tests/test_audio.py`，离屏事件见 `tests/test_hud_navigation.py` 和 `tests/test_npc_overhead.py`，六项解码混音见 `audio::tests::quest_audio`。
+
 ## 物品移动
 
 `94F405` 在拾取时播放 ITEM_PICK，命令 19 成功后 `487221` 通过实例 +40 查移动声音。按 `8DD932` 和 `8D8C3F` 对应的 EQU 与 STK 注册脚本收集非空 `[move wav]`，在原始 audio.xml 中按 ID 取 FILE。当前样本共 47 个不同标签，其中 43 个有声明，5 个 WAV 已在装扮清单中。其余 38 个由维护脚本按引用合并到 `SoundPacks/item_move.npk`，逐条来源见 `item-drag-audio.json` 的 sources。SQUARESWD_TOUCH 对应 `sounds/char/swordman/weapon/sqrSwd_touch.wav`。

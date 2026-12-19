@@ -23,7 +23,7 @@ use dnf_pvf::{
     },
 };
 pub use entry::LoadingValues;
-pub use layout::DungeonLayout;
+pub use layout::{DungeonLayout, QuestRoomOverride};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -36,6 +36,8 @@ pub struct RegisteredMap {
 /// map.lst 的编号索引供各副本共用，不按目录前缀推断房间归属。
 pub struct MapCatalog {
     pub maps: BTreeMap<u16, RegisteredMap>,
+    /// 按地下城登记 QST 的任务号、指定地图和出现概率。队友任务也可能改变通知 29。
+    quest_maps: BTreeMap<u16, Vec<(u16, u16, u8)>>,
     pub(crate) apc_paths:BTreeMap<u32,String>,
     apc_levels:BTreeMap<i32,u8>,
     monster_tables: std::sync::Arc<dnf_pvf::monster::MonsterTables>,
@@ -69,8 +71,21 @@ impl MapCatalog {
                 slot.insert(level);
             }
         }
+        let mut quest_maps = BTreeMap::<_, Vec<_>>::new();
+        for (quest, definition) in dnf_pvf::quest::QuestDefinition::catalog(pvf)? {
+            // DungeonLoader.BuildQuestRoom 跳过全 -1 的空声明和第二列未支持的规则。
+            let Some([dungeon, -1, map, chance]) = definition.appear_map else { continue };
+            if [dungeon, map, chance] == [-1; 3] {
+                continue;
+            }
+            let map = u16::try_from(map)?;
+            ensure!(map != 0 && maps.contains_key(&map) && (0..=100).contains(&chance),
+                "invalid quest room for quest {quest}");
+            quest_maps.entry(u16::try_from(dungeon)?).or_default()
+                .push((quest, map, chance as u8));
+        }
         Ok(Self {
-            maps,apc_paths,apc_levels,
+            maps,quest_maps,apc_paths,apc_levels,
             monster_tables: std::sync::Arc::new(dnf_pvf::monster::MonsterTables::load(pvf)?),
             reaction_rules: std::sync::Arc::new(battle::ReactionRules::load(pvf)?),
         })
@@ -85,7 +100,7 @@ impl MapCatalog {
         pos: [i32; 2],
     ) -> Result<Vec<u16>> {
         let shape = maze.cell(pos)?;
-        let boss = pos == info.boss_position.map(i32::from);
+        let boss = !maze.boss_map.contains(&[-1, -1]) && pos == info.boss_position.map(i32::from);
         let kind = if boss { "[boss]" } else { "[normal]" };
         let accepts = |map: &Map| map.kind.as_deref() == Some(kind);
         let spec = maze.specified(pos, boss).filter(|v| !v.is_empty());
@@ -109,7 +124,7 @@ impl MapCatalog {
                 let data = &map.dungeon;
                 (accepts(map)
                     && data.dungeons.contains(&i32::from(info.dungeon_index))
-                    && (data.greed.is_empty() || data.greed.iter().any(|pair| pair[0] == shape)))
+                    && data.greed.iter().any(|pair| pair[0] == shape))
                 .then_some(id)
             })
             .collect())
@@ -263,7 +278,7 @@ impl DungeonEntry {
             .or_else(|| self.visited.get(&position))
     }
 
-    /// 从选图门复查无任务条件、最低等级及普通难度，不默许材料、任务或地狱条件。
+    /// 复查选图门归属和地下城声明。任务及账号难度由选图和频道准入分别校验。
     pub fn select(
         pvf: &Archive,
         world: &WorldMap,
@@ -275,18 +290,27 @@ impl DungeonEntry {
             world.dungeons.iter().any(|row| row[0] == id),
             "dungeon unavailable at this gate"
         );
+        Self::from_selection(pvf, level, selection)
+    }
+
+    /// 4353FF 直接选教学地下城，不经世界地图。资格由频道按选角进度验证。
+    pub fn tutorial(pvf: &Archive, level: u8) -> Result<Self> {
+        Self::from_selection(pvf, level, dungeon::TUTORIAL)
+    }
+
+    /// 只有经核准的教学入口可跳过疲劳与虚弱。
+    pub fn is_tutorial(&self) -> bool {
+        self.selection == dungeon::TUTORIAL
+    }
+
+    /// 所有入口共用 DGN 读取、等级和模式检查。
+    fn from_selection(pvf: &Archive, level: u8, selection: SelectDungeon) -> Result<Self> {
         ensure!(
             selection.dungeon_difficulty <= 3 && selection.mode == 0,
             "unsupported difficulty or mode"
         );
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;
-        ensure!(
-            i32::from(level)
-                >= script
-                    .minimum_required_level
-                    .context("missing minimum level")?,
-            "level too low"
-        );
+        ensure!(script.meets_level(level), "level too low");
         ensure!(script.normal_entry(), "unsupported entry requirements");
         Ok(Self {
             selection,
@@ -455,7 +479,8 @@ impl DungeonLayout {
         ensure!(
             self.rooms
                 .iter()
-                .any(|r| r.position == start.position && r.maps.contains(&map_index)),
+                .any(|r| r.position == start.position && r.maps.contains(&map_index))
+                || self.quest_rooms.iter().any(|r| r.position == start.position && r.map == map_index),
             "map outside maze candidates"
         );
         let maze = script

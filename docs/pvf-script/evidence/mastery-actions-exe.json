@@ -144,9 +144,34 @@
    "b3ee16d1113effdc1da9b5d645f3acd281fe876843a10ea7acd34f632a4b4bbc"
   ],
   "combo_upper_input": [
-   "0x78fd32",
+   "0x78fcb9",
    "0x78ff64",
-   "99e1171c1989908793838744dedbdeeabac73f40a3ff02cc37aee9bea772ad92"
+   "aea715b295dc7d8d50e9873d6a80440244c09792e23cc3fe2ba7ed4cf9c4bc31"
+  ],
+  "combo_window": [
+   "0x77ea80",
+   "0x77eae5",
+   "3261fd842bd5e7d3d49987aee6cc5b6481c216a2d17fa5cecee6231a38fc251d"
+  ],
+  "combo_command": [
+   "0x4ede2b",
+   "0x4edf1b",
+   "42a4d333a08e14ec6460b821a0c0638d7e1af1c7b51471ca1ec63340a2cd5745"
+  ],
+  "combo_index_reset": [
+   "0x79cff9",
+   "0x79d051",
+   "9855f031527e1d8a60a9d44f32031748cc4f32e7b57eaefe21ae72308d713b4d"
+  ],
+  "combo_normal": [
+   "0x79d6e5",
+   "0x79d708",
+   "2d7ae3730f40c9538cf5532539000b84ade8e0063c5de6773f3a7c3111e14024"
+  ],
+  "combo_init": [
+   "0x77cff9",
+   "0x77d010",
+   "dbc2a116f80b7e8758c4e0aebbbb524d90a2850ac7e7b2dfe33ff453f7d0aee4"
   ],
   "combo_layers": [
    "0x79d2ba",
@@ -167,6 +192,16 @@
    "0x79c78a",
    "0x79c7f0",
    "e9256093b9c77acb504df369b090761d9860dc1d91d8be711dc83f15caac1518"
+  ],
+  "upper_input": [
+   "0x78fe38",
+   "0x78ff63",
+   "b984ec05cb5670395f3b221bee72cc58761d0b1ac0bc62ced918715fba816ec0"
+  ],
+  "upper_cancel": [
+   "0x79d01c",
+   "0x79d039",
+   "b069249f1eeb187738e98f0d26af1924eee02a040a14808b27eeaea92bed8fdb"
   ],
   "upper": [
    "0x79addc",
@@ -192,6 +227,26 @@
    "0x7883fc",
    "0x78860b",
    "7d6b028ebbdcb529b02c1a24110dd7913e1e8b1f317e56822b8435583f6026d7"
+  ],
+  "draw_input": [
+   "0x78c7c9",
+   "0x78c982",
+   "d2bdcfcd930ec4fce5537f12b74a6d71dba8a5f3e60b1ea9b0469b620c03a010"
+  ],
+  "draw_enter": [
+   "0x795428",
+   "0x795a65",
+   "dda432be79ffa3bd6df0bc939edd7b23f52958f17a7033843bb92e9c913b16fb"
+  ],
+  "draw_enabled": [
+   "0x782751",
+   "0x782765",
+   "0ee82823265573bc10042f4a18dc889cdffe8e59198073f15832ffbb8e091a31"
+  ],
+  "back_step_cutter": [
+   "0x79022c",
+   "0x7902f0",
+   "6c926570c056aa56d7d242fa945ba11ff3daf8fd0ec0cb9e29cd24fe6a61fa12"
   ],
   "jump_dash_input": [
    "0x78e064",
@@ -304,6 +359,8 @@
   "0x2cc": "0x4fa8f0",
   "0x644": "0x4dcbd0",
   "0x670": "0x4de8e0",
+  "0x698": "0x77ea80",
+  "0x69c": "0x781950",
   "0x6a0": "0x4f26a0",
   "0x78c": "0x4d12b0"
  },
@@ -406,6 +463,7 @@
   0,
   2
  ],
+ "swordman_sd": "0d8db01375468eb97702d3e3ed496054be99e11c50ece569085ea4fe1a694ceb",
  "skills": {
   "1": [
    "skill/swordman/guard.skl",
@@ -458,6 +516,10 @@
   "46": [
    "skill/swordman/upperslash.skl",
    "b747a3a44e258769d68ae288dd30594bfd150d10172fef2b6efe221904dbf3a1"
+  ],
+  "49": [
+   "skill/swordman/backstepcutter.skl",
+   "9ca69cdaa13d2391e31cbba158837789f5f1b2c01315aefab42e90fd83a81639"
   ],
   "67": [
    "skill/swordman/weaponcombo.skl",

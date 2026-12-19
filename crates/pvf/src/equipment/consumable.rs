@@ -1,6 +1,11 @@
 //! STK 的使用声明。恢复、战斗召唤、场地 NPC 和经验药共享角色等级及背包资格。
 use super::*;
 
+/// 483BE0、PvfScriptHelpers.IsTowerTemporaryItem 对整个编号区间生效，包含材料 6515。
+pub fn is_tower_temporary_item(id: u32) -> bool {
+    (6500..7000).contains(&id)
+}
+
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct ItemSummon {
     pub apc: bool,
@@ -156,7 +161,7 @@ impl Stackable {
             return false;
         }
         if self.consumable.is_some() || self.projectile.is_some() {
-            return !(6500..7000).contains(&id);
+            return !is_tower_temporary_item(id);
         }
         self.recovery
             .as_ref()

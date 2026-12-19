@@ -63,7 +63,6 @@ impl GameUi {
         town: bool,
     ) -> Result<()> {
         let [x, y] = w.position;
-        scene.command_mode = self.command_mode;
         let focused = self.manager.focused(w.handle);
         let frame = window::frame(
             scene,
@@ -128,6 +127,26 @@ impl GameUi {
             [0, 0],
             assets.strings.getStr(42096)?.to_owned(),
         )?;
+        // 98CC9C..98CE5B 两个按钮始终创建。98C5BE..98C65F 读取遗忘之契约状态。
+        // 当前频道没有发放该契约，使用无契约的禁用状态和 98BE80..98BF60 的悬停提示。
+        let [bw, bh] = assets.sprite(layout::COMMON, 90)?.canvas;
+        let [left, top] = scene.state(frame.first)?.position;
+        for (name, label, dx, anchor) in [
+            ("skills:reset", 0xa46c, 48, 50),
+            ("skills:confirm", 0xa46d, 126, 0),
+        ] {
+            let at = [x + dx, y + 263];
+            let button = layout::numbered_button(scene, assets, font, name, label, at, 90)?;
+            scene.set_disabled(button, true)?;
+            // 原版直接检查禁用控件的矩形，提示挂到窗口上，不给按钮开放点击。
+            let [rx, ry] = [at[0] - left, at[1] - top];
+            scene.register_help_text(
+                frame.first,
+                [rx, ry, bw + 1, bh + 1],
+                [rx + anchor, ry],
+                assets.strings.getStr(0xa46e)?.to_owned(),
+            )?;
+        }
         for (name, label, dx) in [("seal", 0x523b, 37), ("unseal", 0x523c, 119)] {
             layout::numbered_button(
                 scene,

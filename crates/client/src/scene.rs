@@ -35,6 +35,16 @@ pub(crate) enum TextLayout {
     DialogBody { line_gap: i32 },
 }
 
+/// 带独立箭头的可编辑组合框。各偏移相对于编辑区，行高由行按钮原图决定。
+#[derive(Clone, Debug)]
+pub(crate) struct ComboSkin {
+    pub arrow: dnf_pvf::ui::parameters::Button,
+    pub arrow_offset: [i32; 2],
+    pub row: dnf_pvf::ui::parameters::Button,
+    pub list_offset: [i32; 2],
+    pub text_offset: [i32; 2],
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct State {
     pub alive: bool,
@@ -59,6 +69,9 @@ pub struct State {
     pub(crate) animation_rgb: Option<[u8;3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_color: Option<[u8; 4]>,
+    /// 5BA2FA 直接调制纹理颜色并使用 LINEARDODGE，保留源像素的明暗。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) animation_dodge: Option<[u8; 4]>,
     /// AD95AE 绘制原帧之后，AD95E5 再按 +12C 的效果和单色值绘制一遍。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_overlay: Option<(i16, [u8; 4])>,
@@ -75,6 +88,8 @@ pub struct State {
     pub image: Option<SpriteRef>,
     pub editor: Option<EditBuffer>,
     pub edit_skin: Option<EditSkin>,
+    #[serde(skip)]
+    pub(crate) combo_skin: Option<std::sync::Arc<ComboSkin>>,
     pub animation: Option<Playback>,
     pub time: [i32; 3],
 }
@@ -109,6 +124,7 @@ pub struct Hit {
 pub enum EventKind {
     ItemRightClicked(crate::game_ui::item_info::ItemAddress),
     ShopItem(u16, u32),
+    ShopDrop(crate::game_ui::item_info::ItemAddress),
     ItemPicked(crate::game_ui::item_info::ItemAddress),
     ItemDiscarded(crate::game_ui::item_info::ItemAddress),
     EmblemRemoved(u8),
@@ -202,8 +218,12 @@ pub struct Scene {
         std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) skill_slots: std::collections::BTreeMap<usize, crate::game_ui::quickslot::SkillSlot>,
-    pub(crate) command_mode: Option<bool>,
+    pub(crate) cursor_action: crate::cursor::CursorAction,
+    pub(crate) cancelled_action: Option<crate::cursor::CursorAction>,
+    pub(crate) store_position: Option<[i32; 2]>,
     pub(crate) learning_previews: std::collections::BTreeMap<usize, crate::game_ui::skill_info::Preview>,
+    /// 数字控件跟随所属按钮的悬停状态切换图集，不额外注册鼠标命中。
+    pub(crate) number_hover: std::collections::BTreeMap<usize, (ControlId, dnf_pvf::ui::parameters::NumberSet)>,
     pub(crate) items: crate::game_ui::item_info::ItemLayer,
     pub(crate) skill_info: Option<crate::game_ui::skill_info::SkillInfoWindow>,
     pub(crate) hits: Vec<Hit>,
@@ -222,10 +242,17 @@ pub struct Scene {
     pub(crate) events: Vec<UiEvent>,
     pub(crate) elapsed_ms: u64,
     pub(crate) screen_fade: u8,
+    /// 51F090 的地图层边界。屏幕特效和过图遮罩分别由各自的时钟驱动。
+    pub(crate) map_layer_end: [usize; 7],
+    pub(crate) flashes: Vec<(u8, i16, [u8; 4])>,
     /// 54ECF0 普通层开始到覆盖层结束的控件区间，前后各有一次失明绘制。
     pub(crate) foreground: std::ops::Range<usize>,
     pub(crate) blind: Option<[crate::game_ui::BlindMask; 2]>,
     pub(crate) screen_fade_before: Option<ControlId>,
+    /// 在指定控件之前覆盖全屏色，保留下层窗口供模态背景绘制。
+    pub(crate) modal_tint: Option<(ControlId, [u8; 4])>,
+    /// 按公共时钟更新的透明度，记录半周期及是否反向，不为亮度变化重建窗口。
+    pub(crate) alpha_cycles: Vec<(ControlId, u64, [u8; 2])>,
     pub(crate) fullscreen_cutscene: bool,
     // 当前画面本地玩家的主体控件及世界坐标，不能使用最后绘制的角色代替。
     pub(crate) local_body: Option<(ControlId, [i32; 3])>,
@@ -249,6 +276,8 @@ pub struct Scene {
     pub(crate) activation_hover: std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::Image>,
     pub(crate) visual_clips: std::collections::BTreeMap<usize, [i32; 4]>,
     pub(crate) modal_start: usize,
+    /// 引导窗口只遮挡覆盖处的技能格高亮，实际输入仍受 modal_start 限制。
+    pub(crate) tutorial_cover: Option<ControlId>,
     pub(crate) control_windows: Vec<crate::control_windows::ControlWindow>,
     pub(crate) control_window_focus: Option<usize>,
     pub(crate) control_window_drag: Option<(usize, [i32; 2])>,
@@ -294,6 +323,10 @@ impl Scene {
     pub fn begin_modal(&mut self) {
         self.cancel_item_drag();
         self.modal_start = self.document.controls.len();
+        self.cursor_action = Default::default();
+        self.cancelled_action = None;
+        self.store_position = None;
+        self.tutorial_cover = None;
         self.right_pressed = false;
         self.town_pressed = false;
         self.town_click = None;
@@ -444,8 +477,11 @@ impl Scene {
             scroll_thumb_hover: Default::default(),
             pressed: None,
             skill_slots: Default::default(),
-            command_mode: None,
+            cursor_action: Default::default(),
+            cancelled_action: None,
+            store_position: None,
             learning_previews: Default::default(),
+            number_hover: Default::default(),
             items: Default::default(),
             skill_info: None,
             hits: Vec::new(),
@@ -457,7 +493,11 @@ impl Scene {
             events: Vec::new(),
             elapsed_ms: 0,
             screen_fade: 0,
+            map_layer_end: [0; 7],
+            flashes: Vec::new(),
             screen_fade_before: None,
+            modal_tint: None,
+            alpha_cycles: Vec::new(),
             fullscreen_cutscene: false,
             local_body: None,
             foreground: 0..0,
@@ -480,6 +520,7 @@ impl Scene {
             activation_hover: Default::default(),
             visual_clips: Default::default(),
             modal_start: 0,
+            tutorial_cover: None,
             control_windows: Vec::new(),
             control_window_focus: None,
             control_window_drag: None,
@@ -508,6 +549,7 @@ impl Scene {
             animation_alpha: None,
             animation_rgb: None,
             animation_color: None,
+            animation_dodge: None,
             animation_overlay: None,
             value: 0,
             range_max: 0,
@@ -519,6 +561,7 @@ impl Scene {
             image: None,
             editor: None,
             edit_skin: None,
+            combo_skin: None,
             animation: None,
             time: [0; 3],
         };
@@ -965,6 +1008,13 @@ impl Scene {
         }
         self.advance_game_animations()
     }
+    /// ADE170 对一组角色图层设定同一播放速度，保留时间轴和局部循环状态。
+    pub(crate) fn set_game_speed(&mut self, id: ControlId, percent: f32) -> Result<()> {
+        let clock = self.game_players.get_mut(&id.0).context("missing game animation")?;
+        let entered = clock.change_speed(percent, self.elapsed_ms as i32)?;
+        self.apply_game_animation(id.0, entered, false)
+    }
+
     /// 绘制实际角色持有的时钟；不会另建一个会自行推进的 UI 动作实例。
     pub fn sync_game_animation(
         &mut self,

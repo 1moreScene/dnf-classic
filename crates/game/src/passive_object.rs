@@ -7,6 +7,8 @@ mod contact_creation;
 mod damage;
 mod factory;
 mod will_driver;
+mod khazan;
+mod vane;
 pub(crate) mod tombstone;
 pub mod fairy;
 mod homing;
@@ -729,7 +731,10 @@ pub(crate) enum StationaryCreation {
     WillDriver(dnf_protocol::peer::StationaryObjectPacket<6>),
     Empty(dnf_protocol::peer::StationaryObjectPacket<0>,[u16;2]),
     Target(dnf_protocol::peer::StationaryObjectPacket<4>),
+    Actor(dnf_protocol::peer::StationaryObjectPacket<4>, [u16; 2]),
     GuardWave(dnf_protocol::peer::StationaryObjectPacket<10>),
+    Vane(dnf_protocol::peer::StationaryObjectPacket<7>, [u16;2]),
+    Hop(dnf_protocol::peer::StationaryObjectPacket<16>),
     AshenFork(dnf_protocol::peer::StationaryObjectPacket<2>),
 }
 
@@ -737,6 +742,8 @@ pub(crate) enum StationaryCreation {
 const FIRST_CUSTOM_STATE: u8 = 2;
 
 pub struct PassiveObject {
+    vane: Option<vane::Wind>,
+    khazan:Option<Box<khazan::Field>>,
     pub(crate) will_driver: Option<Box<will_driver::Field>>,
     pub(crate) inherited_attack: Option<crate::combat::character_damage::InheritedAttack>,
     stage: breakable::Stage,
@@ -746,10 +753,12 @@ pub struct PassiveObject {
     falling: Option<warning::Falling>,
     snow_emitted: bool,
     class_emitted: bool,
+    contact_effects: Vec<WorldAnimation>,
     contact_created: bool,
     tombstone_dug: bool,
     rock_hit: bool,
     last_class_reset: i32,
+    hit_reset: Option<(i32,i32,u8)>,
     vehicle_emitter:Option<Box<crate::particle::Emitter>>,
     origin_height: i32,
     pub(crate) source_level: i32,
@@ -774,8 +783,10 @@ pub struct PassiveObject {
     bounded: bool,
     pub(crate) tail: Option<DrawTail>,
     pub body_target: Option<u32>,
+    blast_target: Option<Identity>,
     pub(crate) peer_id: Option<[u16; 2]>,
     pub(crate) creation: Option<dnf_protocol::peer::PassiveObjectPacket>,
+    pub(crate) particle_creation: Option<Box<dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>>>,
     pub(crate) stationary_creation: Option<Box<StationaryCreation>>,
     pub(crate) dual_hits: Option<Box<dual_sword::DualHits>>,
     /// 仅控制端在发布创建后持有待发送状态。带身份且无发送队列的是远端实例。
@@ -896,6 +907,10 @@ impl PassiveObject {
     }
     /// 使用碰撞对象的实际速度及朝向计算方向，包括发射后角色转身。
     pub fn direction(&self, target_x: i32) -> MovementDirection {
+        // 5F3890 从对象朝向调用 449870，方向与受击者坐标无关。
+        if matches!(self.definition.class, factory::Class::ReleaseWave) {
+            return if self.motion.right { MovementDirection::Left } else { MovementDirection::Right };
+        }
         HitDirectionContext {
             hit_direction: self.attack.as_ref().map_or(0, |a| a.hit_direction),
             attacker_flags: 0,
@@ -1819,7 +1834,10 @@ impl PassiveObject {
         {
             self.class_emitted = true;
         }
-        self.attached.retain(|sub| !sub.clock.finished);
+        // 643DF1 由收招显式卸下剑阵附层。在此之前与主层一起停留在第 1 帧。
+        if !matches!(self.definition.class, factory::Class::HundredSword(_)) || self.class_emitted {
+            self.attached.retain(|sub| !sub.clock.finished);
+        }
         let finished = self.animation.as_ref().is_some_and(|v| v.finished);
         let mut frames = std::mem::take(&mut self.pending_frames);
         if let Some(v) = &mut self.animation {
@@ -1992,6 +2010,10 @@ pub struct ObjectWorld {
     pub(crate) summon_ids: std::collections::BTreeSet<u16>,
 }
 impl ObjectWorld {
+    /// 怪物 ACT 的目标检查与物件触发器读取同一帧的场景，避免重新收集所有对象。
+    pub(crate) fn action_scene(&self) -> &[crate::action::Candidate] {
+        &self.scene
+    }
     /// 4AC169 沿直接来源读取等级。仅更新怪物自己的场景，不重写换主前已发射物件的控制标志。
     pub(crate) fn install_monster_source(&mut self, me: Candidate) {
         self.scene = Arc::from([me]);
@@ -2247,11 +2269,15 @@ impl ObjectWorld {
             snow_emitted: false,
             vine_targets: Vec::new(),
             class_emitted: false,
+            contact_effects: Vec::new(),
             contact_created: false,
             will_driver: None,
+            khazan:None,
             tombstone_dug: false,
             rock_hit: false,
             last_class_reset: now,
+            hit_reset: None,
+            vane: None,
             vehicle_emitter:None,
             origin_height: 0,
             scene: self.snapshot(),
@@ -2274,12 +2300,14 @@ impl ObjectWorld {
             hit_statuses: vec![],
             peer_id,
             creation: None,
+            particle_creation: None,
             stationary_creation: None,
             dual_hits: None,
             action_requests: None,
             bounded,
             tail: None,
             body_target: None,
+            blast_target: None,
             body_boxes: vec![],
             hit_effect: None,
             collision: None,
@@ -2422,6 +2450,7 @@ impl ObjectWorld {
         let scene = self.snapshot();
         let triggers = self.trigger_scene();
         for object in &mut self.instances {
+            self.effects.append(&mut object.contact_effects);
             object.state.flags.room = triggers.clone();
             object.scene = scene.clone();
             object.flush_behaviors(now)?;

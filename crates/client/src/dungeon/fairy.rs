@@ -133,8 +133,9 @@ impl DungeonScene {
                     ] {
                         if enabled && current < max {
                             let amount = dnf_pvf::equipment::RecoveryAmount {
-                                percent: false,
-                                value: (max - current).min(max / divisor),
+                                value: dnf_pvf::equipment::RecoveryValue::Fixed(
+                                    (max - current).min(max / divisor),
+                                ),
                                 duration_ms: 1000,
                             };
                             a.effects.recover(&mut a.player, is_hp, amount, pvf, now)?;

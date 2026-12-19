@@ -40,6 +40,22 @@ pub(super) fn locked(db: &Connection, id: i64, space: u8, slot: u16) -> Result<b
         .exists(params![id, space, slot])?)
 }
 
+/// 分解与任务上交都按完整装备实例删除。调用方先检查锁与槽段，事务内复核属性和期限。
+pub(super) fn remove_equipment(
+    db: &rusqlite::Transaction<'_>,
+    id: i64,
+    space: u8,
+    item: &dnf_protocol::inventory::Item,
+) -> Result<bool> {
+    Ok(db.execute(
+        "DELETE FROM character_items WHERE character_id=?1 AND space=?2 AND slot=?3
+         AND item_id=?4 AND additional=?5 AND durability=?6 AND attribute=?7 AND enhance_type=?8
+         AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>unixepoch())",
+        params![id, space, item.slot, item.id, item.additional, item.durability, item.attribute,
+            item.enhance_type, item.enhance_value, item.sealed, item.enchant],
+    )? == 1)
+}
+
 /// ItemQualityRules.NewEquipmentQualitySeed，掉落与调整共用完整非负 31 位区间。
 pub(crate) fn new_equipment_quality_seed(rng: &mut impl rand::Rng) -> u32 {
     rng.random_range(0..=i32::MAX as u32)

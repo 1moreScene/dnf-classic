@@ -122,7 +122,7 @@ class TownReference(Reference):
                 path='common' if i==2 else 'swordman/effect'
                 self.sprite(f'character/{path}/skillicon.img',[10,94,0][i],(x,441))
                 self.sprite('interface/skillbuywindow.img',60,(x+9,441))
-                self.sprite('interface/skillbuywindow.img',62,(x+23,441))
+                self.sprite('interface/skillbuywindow.img',62,(x+24,441))
             self.sprite('interface/option/shortcut.img',key,(x,441))
         for index in range(5):self.sprite('interface/mainhud.img',5+index*3,(280+index*17,449))
         label=f'Lv.{level}'

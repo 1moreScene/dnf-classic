@@ -111,6 +111,11 @@ impl PartyUi {
         Some(party)
     }
 
+    /// 403CD0 按频道传来的原席位查找角色，空席和越界席位均无对应角色。
+    pub(super) fn actor_at(&self, seat: u8) -> Option<u16> {
+        self.own?.members.get(usize::from(seat)).copied().flatten()
+    }
+
     /// 选图、键盘和鼠标使用同一队长判断。
     pub fn can_select(&self, actor: u16) -> bool {
         self.own.is_none_or(|p| p.host() == actor)
@@ -122,6 +127,14 @@ impl PartyUi {
     /// 模态窗口出现时阻止将操作继续传给地图。
     pub fn blocked(&self) -> bool {
         self.visible || self.asking() || self.menu.is_some()
+    }
+    /// 9542F2 与队伍信息键共用同一个列表和子窗口状态。
+    pub(super) fn toggle_list(&mut self) {
+        self.dropdown = None;
+        self.visible = !self.visible;
+        self.details = None;
+        self.menu = None;
+        self.edit = None;
     }
     /// 组队创建、成员增删、改名、解散分别处理，非本队的广播不切换本地网络座位。
     fn apply(&mut self, actor: u16, update: Update) -> Result<()> {
@@ -1288,11 +1301,7 @@ impl CharacterFlow {
             .and_then(|k| self.game_ui.options.current.keys.action(k))
             == Some(51)
         {
-            ui.dropdown = None;
-            ui.visible = !ui.visible;
-            ui.details = None;
-            ui.menu = None;
-            ui.edit = None;
+            ui.toggle_list();
         } else if key == "Escape" && ui.blocked() {
             if ui.dropdown.take().is_none()
                 && ui.menu.take().is_none()
@@ -1528,6 +1537,19 @@ impl CharacterFlow {
             }
             let opcode = frame.opcode;
             match opcode {
+                dnf_protocol::inventory::INCREASE_STATUS if frame.kind == 1 => {
+                    let data = &mut self.game_ui.data;
+                    let result = dnf_protocol::inventory::IncreaseStatus::parse(&frame.body, &data.inventory)?;
+                    result.consume(&mut data.inventory)?;
+                    // 415F93..416032 先显示实际增量并推进经验，再由通知 37 校正总量、等级和 SP。
+                    let progress = data.progress.as_mut().context("missing character progress")?;
+                    progress.experience = progress.experience.checked_add(result.gained).context("experience overflow")?;
+                    self.game_ui.chatting.system_notice(
+                        17, assets.strings.getStr(0x304)?.replacen("%d", &result.gained.to_string(), 1),
+                    );
+                    self.game_ui.quest.progress_dirty = true;
+                    self.dirty = true;
+                }
                 dnf_protocol::inventory::COOLTIME_ITEM_INFO | dnf_protocol::inventory::EFFECT_ITEM_INFO if frame.kind == 0 => {
                     let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
                     self.game_ui.restore_item_cool_times(assets, &frame, now)?;
@@ -1565,7 +1587,7 @@ impl CharacterFlow {
                         && let [0, 0x16, seat @ 0..=3] = frame.body.as_slice() =>
                 {
                     // 412103 至 41222A 按失败席位区分本人和队友，消息写入聊天栏。
-                    let member = self.party.own.and_then(|p| p.members[usize::from(*seat)]);
+                    let member = self.party.actor_at(*seat);
                     let local = self.active.as_ref().map(|a| a.actor_id);
                     let text = if member != local
                         && let Some(who) = member.and_then(|id| self.party.characters.get(&id))
@@ -1610,8 +1632,9 @@ impl CharacterFlow {
                     let id = *area.parameters.first().context("missing WDM")?;
                     town.clear_input();
                     // 队长可在队员改键期间打开选图，隐藏的按键行不再捕获下一次输入。
+                    self.game_ui.navigation.map = None;
                     self.game_ui.options.capture = None;
-                    self.game_ui.options.menu = false;
+                    self.game_ui.options.menu = None;
                     self.party.keep = false;
                     self.party.visible = false;
                     self.clear_inspection()?;
@@ -1621,7 +1644,10 @@ impl CharacterFlow {
                     self.party.dropdown = None;
                     self.party.invitations.clear();
                     self.game_ui.advance_dialog(true)?;
-                    // 214 只在城镇受理，进图时撤销本地预留和仍按下的装扮栏修饰键。
+                    // 214、219 只在城镇受理，进图时撤销物品选择、预留和装扮栏修饰键。
+                    if self.game_ui.drilling() {
+                        self.game_ui.close_convert(true)?;
+                    }
                     self.game_ui.close_emblem()?;
                     self.game_ui.close_claim()?;
                     self.game_ui.inventory.shift = [false; 2];

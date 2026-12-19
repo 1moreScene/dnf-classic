@@ -79,14 +79,9 @@ impl Store {
                     }
                 }
             }
-            let total = tx.query_row(
-                "SELECT experience FROM character_progress WHERE character_id=?1",
-                [id],
-                |r| r.get(0),
-            )?;
             tx.execute(
                 "UPDATE character_progress SET skill_points=?1 WHERE character_id=?2",
-                params![self.progression.earned_sp(total)?, id],
+                params![self.progression.earned_sp(c.level)?, id],
             )?;
             tx.execute("DELETE FROM character_skills WHERE character_id=?1", [id])?;
         } else {

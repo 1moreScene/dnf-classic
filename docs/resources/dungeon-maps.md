@@ -31,7 +31,7 @@
 ## 迷宫和房间
 
 1. [选图和通知 28](dungeon-entry.md)确定副本、难度、迷宫及首领坐标。`MapCatalog::layout` 从一个起点遍历可达区域，按 `0x48FB40` 的方向位检查相邻格返回位、所有起点和首领坐标。每个可达格都要存在 MAP 候选和通道坐标。首图还要求宽高为正的 `[dungeon start area]`。
-2. `0x8AC0F6` 与 `0x8AC149` 分别保存两类指定表。项目按当前首领位置选用 `[boss map specification]` 或 `[map specification]`，显式指定的编号必须已登记。没有对应指定时，按 MAP 归属、类型和 `[greed]` 每组第一列匹配。地下城 4 的 (0,0) 作为普通格时指定 415、413，作为首领格时另查首领候选。地下城 15 的 (1,3) 显式表包含标记为 `[boss]` 的 2411，按显式表保留。**指定表优先级和等概率抽取是本项目对脚本的处理，原服务端实际选图分布尚未证实。**
+2. `0x8AC0F6` 与 `0x8AC149` 分别保存两类指定表。项目按当前首领位置选用 `[boss map specification]` 或 `[map specification]`，显式指定的编号必须已登记。没有对应指定时，按 MAP 归属、类型和 `[greed]` 每组第一列匹配。没有有效通路声明的地图不作为任意格的候选。任务地图由 [QST 的指定规则](quest.md#任务迷宫难度和入场物品) 单独选择。地下城 4 的 (0,0) 作为普通格时指定 415、413，作为首领格时另查首领候选。地下城 15 的 (1,3) 显式表包含标记为 `[boss]` 的 2411，按显式表保留。**指定表优先级和等概率抽取是本项目对脚本的处理，原服务端实际选图分布尚未证实。**
 3. 单人和组队服务端都持有同一套 `DungeonEntry`。组队只生成一份地图和种子，每人按各自库存和技能快照提交命令 40。所有在线席位均确认后发布一次通知 30。成员离线只移除自己的待确认项。角色加载校验见[单人会话](dungeon-session.md)和[组队](party.md)。
 4. 副本内的通知 29 由 `0x42A34B` 转 `0xB18730`，保存坐标并进入加载状态。`0xB18C34` 调用 `0x494520`，`0x494579…0x4945BD` 按格子区分复用与重建。`0xB18C44` 调用 `0x5504B0`，随后写入加载值，通知 30 经 `0xB18EE0` 恢复。公共会话仅在上次加载完成后接受相邻通道目的格。状态 0 使用已缓存的 MAP、通行表与创建记录，更新种子和标志。状态 1 新建，2 重新装入。无效目标或异常报文不会清除原房间。单人已接入过门、换房位置和场景更新。队伍共享同一张图的加载确认，未验证整队通关。
 
@@ -52,7 +52,7 @@
 
 ### 怪物与通关条件
 
-`dungeon_catalog` 分别按 MAP 原顺序输出 `[monster]` 与 `[monster condition]` 两张表的编号。818 张地图有 6567 条常规声明，30 张有 96 条条件声明。通过 `monster/monster.lst` 复查了 227 个编号及其 MOB 原文件。另有 `--battle` 检查普通行和全部条件行的 MOB、基础动作、攻击资料及投掷声明装入。
+`dungeon_catalog` 分别按 MAP 原顺序输出 `[monster]` 与 `[monster condition]` 两张表的编号。816 张地图有 6551 条常规声明，30 张有 96 条条件声明。通过 `monster/monster.lst` 复查了 227 个编号及其 MOB 原文件。另有 `--battle` 检查普通行和全部条件行的 MOB、基础动作、攻击资料及投掷声明装入。
 
 71 张首图全部有 `[monster]` 记录。洛兰 MAP 3 和 4 各有四行，洛兰深处 MAP 101 有五行。`0x42A58E…0x42A694` 读取通知 29 的怪物行并交给 `0x404F60`，参考服务端 `CitrisCompat.AdaptCitrisStartMap` 将 placement 收窄为一字节。频道按摆放序号和人数展开实例。每次挑战共用一组递增 UID，已清空房间重访时使用状态 0。
 
@@ -60,7 +60,9 @@
 
 ## 场景与素材
 
-`python tools/dungeon_resources.py --refresh-manifests` 在已有城镇、角色及音频资源上生成[原首房素材](dungeon-session.md)与普通地下城增量。该工具用本地 Cargo 离线运行 `dungeon_catalog`，按实际候选引用 PVF。生成文件位于 `dnf-client`，不纳入 Git。生成地图后工具还会打包怪物和结算图集，详见[素材复查](dungeon-battle.md#复查)。`dungeon-maps-resources.json` 记录 3003 个脚本摘要，以及 `ImagePacks2/dungeon_maps.npk` 内的 695 个原 IMG 和来源。`dungeon-maps-audio.json` 新增 121 个标签、51 个 WAV 和 50 条音乐记录。原客户端与 PVF 不改写。
+`python tools/dungeon_resources.py --refresh-manifests` 在已有城镇、角色及音频资源上生成[原首房素材](dungeon-session.md)与普通地下城增量。该工具用本地 Cargo 离线运行 `dungeon_catalog`，按实际候选引用 PVF。生成文件位于 `dnf-client`，不纳入 Git。生成地图后工具还会打包怪物和结算图集，详见[素材复查](dungeon-battle.md#复查)。`dungeon-maps-resources.json` 记录 3137 个脚本摘要，以及 `ImagePacks2/dungeon_maps_v3.npk` 内的 726 个原 IMG 和来源。地图 OBJ 的 `[add object effect]` 附加动画也参与依赖收集。`dungeon-maps-audio.json` 包含 122 个标签、51 个 WAV 和 51 条音乐记录。原客户端与 PVF 不改写。
+
+生成资源时给 `dungeon_catalog` 传入格兰之森 WDM 的任务号 116、203，额外包含冰霜幽暗密林、暗黑雷鸣废墟和各普通迷宫的任务房间。共 42 个地下城、875 张 MAP、236 种怪物。未传任务号的普通地图回归仍只统计无需任务的入口和普通房间。离屏探针 `dungeon_maps_probe 116 203` 单独检查两张隐藏图的 47 张 MAP 和 107 种位置组合，包含两种领主坐标下的 2828 号房间。暗黑雷鸣废墟的 M_DARK_SUNDERLAND 在本版 audio.xml 指向 Music/secret.ogg。
 
 - 地图动画可经父目录引用同一归档中的 CommonAnimation 和 PassiveObject。`0x610BA5…0x610BC7 → 0x6123D8 → 0x5EEBB0 → 0x622650` 对应通道对象。MAP 直接摆放和迷宫通道共用附件初始化，迷宫通道另按 `0x6223F0` 合入 TIL。空路径占用原参数对，项目跳过该附件。ACT 初始外观共用 MOTION 解析，未执行地图机关的行为、延迟触发或整数参数控制的天气。
 - `icepalace_amb.wav` 与 `skasa_amb.wav` 为单声道 PCM16，播放按小端有符号采样点推进。`audio.xml` 的 `R_HORROR_AMB` 包含未定义的 `HORROR_AMB_10`。`0xBECDD0 → 0xBEB950` 按原权重选项，`0xBEA139 → 0xBEA420` 查不到记录时返回空。保留该项概率，抽中时不生成声音。已在 XML 声明却漏打包的子项仍报错。
@@ -90,4 +92,4 @@ $env:PYTHONPATH='tests;tools'
 python -X utf8 -m unittest -v test_dungeon test_dungeon_maps test_dungeon_session test_party test_entry_review test_town_areas
 ```
 
-`test_dungeon_maps` 独立从 PVF 还原选图、候选、双向通路与起点，核对源包偏移处的每个正文及 Rust 目录。40 个地下城含 43 个无任务迷宫，组合成 69 种迷宫与首领位置，共 915 格。对每种布局从一个起点逐格重放创建和回溯复用，对全部 823 张 MAP 的 2147 种坐标组合装入场景、绘制首帧并设置声音。155 种首图组合覆盖 71 张 MAP，分别检查六个职业声明的足迹与五个角色编号。离屏检查不包含实际怪物战斗和原客户端逐帧对照。
+`test_dungeon_maps` 独立从 PVF 还原选图、候选、双向通路与起点，核对源包偏移处的每个正文及 Rust 目录。40 个地下城含 43 个无任务迷宫，组合成 69 种迷宫与首领位置，共 915 格。对每种布局从一个起点逐格重放创建和回溯复用，对全部 821 张 MAP 的 2133 种坐标组合装入场景、绘制首帧并设置声音。155 种首图组合覆盖 71 张 MAP，分别检查六个职业声明的足迹与五个角色编号。离屏检查不包含实际怪物战斗和原客户端逐帧对照。

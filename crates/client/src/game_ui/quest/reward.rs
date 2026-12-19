@@ -4,6 +4,144 @@ use crate::game_ui::{IRDWindow, WindowKind, item_info, item_inventory::item_icon
 use dnf_protocol::quest::Reward;
 
 impl GameUi {
+    /// A3AD3D..A3AE12 和 A22090 复用同一槽位、品级色、金币图和物品数量格式。
+    fn draw_reward_rows(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        [x, y]: [i32; 2],
+        prefix: &str,
+        items: &[[u32; 2]],
+    ) -> Result<i32> {
+        let path = "interface/popup.img";
+        let mut top = y + 62;
+        for (i, &[key, count]) in items.iter().enumerate() {
+            let bg = layout::image(
+                scene,
+                assets,
+                &format!("{prefix}:slot:{i}"),
+                path,
+                90,
+                [x + 18, top],
+            )?;
+            scene.set_alpha(bg, 0x33)?;
+            let icon = format!("{prefix}:icon:{i}");
+            let at = [x + 19, top + 1];
+            let (name, color) = if key == 0 {
+                layout::image(scene, assets, &icon, "interface/clearreward.img", 10, at)?;
+                (
+                    assets
+                        .strings
+                        .getStr(0x471)?
+                        .replace("%d", &count.to_string()),
+                    [255; 4],
+                )
+            } else {
+                item_icon(scene, assets, &icon, key, at)?;
+                let catalog = assets.equipped_catalog()?;
+                let fields = catalog.item_info(&assets.pvf, key)?;
+                let part = catalog.0.get(&key).map(|e| e.slot);
+                let color = item_info::name_color(&fields, part).to_le_bytes();
+                let mut name = item_info::instance_name(assets, &fields, part, 0)?;
+                if part.is_none() && count > 1 {
+                    name.push_str(&format!(" x{count}"));
+                }
+                (name, color)
+            };
+            let left = x + 6 + (228 - font.width(&name)?).max(0) / 2;
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("{prefix}:name:{i}"),
+                &name,
+                [left, top + 10, 228, 13],
+                color,
+            )?;
+            top += 39;
+        }
+        Ok(top)
+    }
+
+    /// A3AFAB..A3AFDC 每个奖励占三行，教学没有额外的经验行。
+    fn tutorial_reward_cells(&self) -> [i32; 2] {
+        [20, 7 + 3 * self.tutorial_rewards.len() as i32]
+    }
+
+    /// 41F7CA → A77AF0。频道同步入库后才打开 179，确认按钮只负责关闭。
+    pub(crate) fn open_tutorial_reward(&mut self, rows: Vec<[u32; 2]>) -> Result<()> {
+        self.tutorial_rewards = rows;
+        let [cols, rows] = self.tutorial_reward_cells();
+        self.manager.open(
+            WindowKind::Popup(179),
+            [(640 - cols * 12) / 2, (480 - rows * 13) / 2],
+        )?;
+        Ok(())
+    }
+
+    /// A3ABE0、A3AC20 将关闭交回教学管理器。只销毁本次弹窗及显示行。
+    pub(in crate::game_ui) fn close_tutorial_reward(&mut self) -> Result<()> {
+        self.manager.close_popup_type(179)?;
+        self.manager.proc();
+        self.tutorial_rewards.clear();
+        Ok(())
+    }
+
+    /// 9943BE → 99E6F0 → A3AC30、A3ACD0。标题取 Popup02 第 131 帧，确认使用 21400。
+    pub(in crate::game_ui) fn draw_tutorial_reward(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        w: &IRDWindow,
+    ) -> Result<()> {
+        let focused = self.manager.focused(w.handle);
+        scene.begin_modal();
+        let first = crate::scene::ControlId(scene.document().controls.len());
+        let rect = crate::dialog::popup_frame(
+            scene,
+            assets,
+            font,
+            "",
+            self.tutorial_reward_cells(),
+            w.position,
+            "tutorial-result:close",
+            "tutorial-result:window",
+            focused,
+        )?;
+        let [x, y, width, _] = rect;
+        layout::image(
+            scene,
+            assets,
+            "tutorial-result:title",
+            "interface/popup02.img",
+            131,
+            [x + 13, y + 16],
+        )?;
+        Self::draw_reward_rows(
+            scene,
+            assets,
+            font,
+            [x, y],
+            "tutorial-result",
+            &self.tutorial_rewards,
+        )?;
+        window::popup_buttons(
+            scene,
+            assets,
+            font,
+            rect,
+            &[("tutorial-result:accept", 21400)],
+        )?;
+        scene.register_window(
+            first,
+            w.handle.generation,
+            rect,
+            [x, y - 25, width, 25],
+            focused,
+        )
+    }
+
     /// A22500、A21FC0 和 A226E8。每个物品及经验各占三行，地狱资格占用经验位置。
     fn reward_cells(reward: &Reward) -> [i32; 2] {
         [20, 7 + 3 * (1 + reward.items.len() as i32)]
@@ -30,6 +168,22 @@ impl GameUi {
 
     /// A21F80..A21FBB 使用当前按钮。弹窗打开期间事件不能进入下层任务和 NPC。
     pub(crate) fn reward_events(&mut self, events: &[UiEvent]) -> Result<bool> {
+        if self.class_change_events(events)? {
+            return Ok(true);
+        }
+        if let Some(handle) = self.manager.find(WindowKind::Popup(179)) {
+            if events.iter().any(|e| {
+                matches!(e.kind, EventKind::Clicked)
+                    && e.window_generation.is_none_or(|n| n == handle.generation)
+                    && matches!(
+                        e.name.as_str(),
+                        "tutorial-result:accept" | "tutorial-result:close"
+                    )
+            }) {
+                self.close_tutorial_reward()?;
+            }
+            return Ok(true);
+        }
         let Some(handle) = self.manager.find(WindowKind::Popup(55)) else {
             return Ok(false);
         };
@@ -79,52 +233,8 @@ impl GameUi {
             124,
             [x + 13, y + 16],
         )?;
-        let mut top = y + 62;
-        for (i, &[key, count]) in result.items.iter().enumerate() {
-            let bg = layout::image(
-                scene,
-                assets,
-                &format!("quest-result:slot:{i}"),
-                path,
-                90,
-                [x + 18, top],
-            )?;
-            scene.set_alpha(bg, 0x33)?;
-            let icon = format!("quest-result:icon:{i}");
-            let at = [x + 19, top + 1];
-            let (name, color) = if key == 0 {
-                layout::image(scene, assets, &icon, "interface/clearreward.img", 10, at)?;
-                (
-                    assets
-                        .strings
-                        .getStr(0x471)?
-                        .replace("%d", &count.to_string()),
-                    [255; 4],
-                )
-            } else {
-                item_icon(scene, assets, &icon, key, at)?;
-                let catalog = assets.equipped_catalog()?;
-                let fields = catalog.item_info(&assets.pvf, key)?;
-                let part = catalog.0.get(&key).map(|e| e.slot);
-                let color = item_info::name_color(&fields, part).to_le_bytes();
-                let mut name = item_info::instance_name(assets, &fields, part, 0)?;
-                if part.is_none() && count > 1 {
-                    name.push_str(&format!(" x{count}"));
-                }
-                (name, color)
-            };
-            let left = x + 6 + (228 - font.width(&name)?).max(0) / 2;
-            layout::text(
-                scene,
-                assets,
-                font,
-                &format!("quest-result:name:{i}"),
-                &name,
-                [left, top + 10, 228, 13],
-                color,
-            )?;
-            top += 39;
-        }
+        let top =
+            Self::draw_reward_rows(scene, assets, font, [x, y], "quest-result", &result.items)?;
         if result.experience != 0 {
             let bg = layout::image(
                 scene,

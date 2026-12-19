@@ -15,18 +15,6 @@ use dnf_pvf::ui::{
 };
 use serde::Serialize;
 
-// 956B75..956C1A，六行按钮占用的区域，不含外框。
-const MENU_ROWS: [i32; 4] = [264, 435 - 26 * 6, 108, 26 * 6];
-
-/// 9505DF → 950A02 → 950BBF。按模式同时限制按钮和命令分派。
-pub(crate) fn system_enabled(name: &str, in_dungeon: bool) -> bool {
-    match name {
-        "system:character" | "system:channel" | "system:exit" => !in_dungeon,
-        "system:town" => in_dungeon,
-        _ => true,
-    }
-}
-
 const WINDOW: WindowKind = WindowKind::Popup(60);
 const IMAGE: &str = "interface/newwindowui/newoptionwindow.img";
 const GROUPS: [usize; 10] = [0, 9, 20, 26, 32, 38, 44, 49, 61, KEY_COUNT];
@@ -57,7 +45,7 @@ pub(crate) enum Page {
 pub struct CNRDOptionWindow {
     pub current: GameOptions,
     pub draft: GameOptions,
-    pub menu: bool,
+    pub(crate) menu: Option<super::navigation::Menu>,
     pub(crate) page: Option<Page>,
     #[serde(skip)]
     next_page: Option<Page>,
@@ -89,7 +77,7 @@ impl CNRDOptionWindow {
     }
     /// 60 号普通窗口只占用自身命中区域。系统菜单和二次确认框单独捕获输入。
     pub fn modal(&self) -> bool {
-        self.menu || self.prompt.is_some()
+        self.menu.is_some() || self.prompt.is_some()
     }
     /// 键位行等待新按键时暂停角色输入，鼠标仍可交给其他窗口。
     pub fn captures_keys(&self) -> bool {
@@ -134,8 +122,8 @@ pub(crate) use dnf_game::input::keyboard_setting as index;
 
 impl GameUi {
     /// 底栏仍可打开系统菜单。重选当前页保留草稿，离开已修改的游戏设置先走关闭确认。
-    fn change_options(&mut self, next: Option<Page>) -> Result<()> {
-        self.options.menu = false;
+    pub(super) fn change_options(&mut self, next: Option<Page>) -> Result<()> {
+        self.options.menu = None;
         if self.options.page == next
             && let Some(handle) = self.manager.find(WINDOW)
         {
@@ -167,7 +155,7 @@ impl GameUi {
             self.manager.close(handle)?;
             self.manager.proc();
         }
-        self.options.menu = false;
+        self.options.menu = None;
         self.options.page = None;
         self.options.next_page = None;
         self.options.cooldown = None;
@@ -219,11 +207,11 @@ impl GameUi {
             return Ok(true);
         }
         let action = index(key).and_then(|k| self.options.current.keys.action(k));
-        if self.options.menu && (key == "Escape" || action == Some(48)) {
-            self.options.menu = false;
+        if self.options.menu.is_some() && (key == "Escape" || action == Some(48)) {
+            self.options.menu = None;
             return Ok(true);
         }
-        if let Some(page) = self.options.page.filter(|_| !self.options.menu) {
+        if let Some(page) = self.options.page.filter(|_| self.options.menu.is_none()) {
             if key == "Escape"
                 || action == Some(48)
                 || matches!(
@@ -248,20 +236,22 @@ impl GameUi {
             Some(12) => self.change_options(Some(Page::Game))?,
             Some(60) => self.change_options(Some(Page::Keyboard))?,
             Some(48) => {
-                if self.manager.visible().next().is_some() {
+                if self.manager.visible().any(|w|w.kind!=WindowKind::Popup(0)) {
                     self.manager.close_all()?;
                     self.another = None;
                     self.manager.proc();
-                    self.options.menu = false;
+                    self.learning = Default::default();
+                    self.command_mode = None;
+                    self.options.menu = None;
                 } else {
-                    self.options.menu = !self.options.menu;
+                    self.options.menu = Some(super::navigation::Menu::System);
                 }
             }
-            Some(40) if !self.options.menu && self.options.current.game.0[10] != 0 => {
+            Some(40) if self.options.menu.is_none() && self.options.current.game.0[10] != 0 => {
                 self.options.level_label = !self.options.level_label
             }
-            Some(39) if !self.options.menu => self.options.hidden = true,
-            _ if self.options.menu => {}
+            Some(39) if self.options.menu.is_none() => self.options.hidden = true,
+            _ if self.options.menu.is_some() => {}
             _ => return Ok(false),
         }
         Ok(true)
@@ -333,23 +323,12 @@ impl GameUi {
                 }
                 continue;
             }
-            if click && e.name == "hud:navigation:4" {
-                self.options.menu = !self.options.menu;
+            if click && let Some(menu) = super::navigation::Menu::button(&e.name) {
+                self.options.menu = (self.options.menu != Some(menu)).then_some(menu);
                 return Ok(true);
             }
-            if self.options.menu && click {
-                match e.name.as_str() {
-                    // A4E930 跳过禁用按钮。公共命中会穿过禁用行，不能让底层关闭按钮收走菜单。
-                    "system:dismiss"
-                        if scene.pointer.is_some_and(|p| crate::input::contains(MENU_ROWS, p)) =>
-                    {
-                        return Ok(false);
-                    }
-                    "system:game" => self.change_options(Some(Page::Game))?,
-                    "system:keyboard" => self.change_options(Some(Page::Keyboard))?,
-                    _ => self.options.menu = false,
-                }
-                return Ok(true);
+            if self.options.menu.is_some() {
+                continue;
             }
             if !e.name.starts_with("option:") && !e.name.starts_with("game-window:option:") {
                 continue;
@@ -441,65 +420,6 @@ impl GameUi {
 }
 
 impl CNRDOptionWindow {
-    /// 956B75..956C1A 六行按原顺序自下向上定位菜单，整组使用公共九宫格。
-    pub fn build_menu(
-        &self,
-        scene: &mut Scene,
-        assets: &mut Assets,
-        in_dungeon: bool,
-    ) -> Result<()> {
-        if !self.menu {
-            return Ok(());
-        }
-        scene.begin_modal();
-        let [x, y, width, height] = MENU_ROWS;
-        let outside = scene.add_control(
-            Control::new(
-                "system:dismiss",
-                [0, 0],
-                P::Button(Button {
-                    path: layout::COMMON.into(),
-                    frames: [-1; 4],
-                }),
-            )?,
-            assets,
-        )?;
-        scene.set_size(outside, [640, 480])?;
-        layout::panel(
-            scene,
-            assets,
-            "system:panel",
-            [x - 11, y - 11, width + 22, height + 22],
-            layout::COMMON,
-            0,
-        )?;
-        for (row, name) in ["game", "keyboard", "character", "channel", "town", "exit"]
-            .iter()
-            .enumerate()
-        {
-            let first = row as i32 * 4;
-            let name = format!("system:{name}");
-            let disabled = !system_enabled(&name, in_dungeon);
-            let id = scene.add_control(
-                Control::new(
-                    name,
-                    [x, y + row as i32 * 26],
-                    P::Button(Button {
-                        path: "interface/globalnavigation/systemmenu.img".into(),
-                        frames: [first, first + 1, first + 2, first + 3],
-                    }),
-                )?,
-                assets,
-            )?;
-            scene.set_disabled(id, disabled)?;
-            if row < 2 {
-                let label = window::title(assets, 0x52ae, assets.key_name([12, 60][row])?)?;
-                scene.register_help_text(id, [0, 0, 108, 26], [120, 25], label)?;
-            }
-        }
-        Ok(())
-    }
-
     /// 两种子页共用原 60 号窗口标题、焦点和关闭按钮。
     pub(crate) fn build(
         &self,

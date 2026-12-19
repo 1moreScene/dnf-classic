@@ -88,7 +88,7 @@
 | [equipment physical defense] | 15 | 15 | stackable/emblem/blue/glitteremblem_bluephysicaldefense.stk:29 | 词法识别；语义待验证 |
 | [equipment] | 28 | 28 | stackable/cash/package_challenger2008sm.stk:44 | [booster info] 内为装备组（类型 4）。按组内各行权重累加，发放方式还需核对奖励编号。 |
 | [etc] | 133 | 90 | stackable/event/dnfradio/box_radio2ndaniiversary.stk:31 | [booster info] 内为其他物品组（类型 6）。按组内各行权重累加，发放方式还需核对奖励编号。 |
-| [except status recovery] | 9 | 9 | stackable/ptn_nbmindcontrolrecovery.stk:36 | 特殊状态名、等级和目标。8D0F80 另查 silence、disease、mindcontrol，未开放这组物品。 |
+| [except status recovery] | 9 | 9 | stackable/ptn_nbmindcontrolrecovery.stk:36 | 特殊状态名、等级和目标。8D0F80 将 silence、mindcontrol、disease 分别映射到 1、2、3，独立于活动异常编号。玩家使用未开放。 |
 | [exp bonus rate] | 16 | 16 | stackable/event/burning/item_burningtest.stk:46 | 个人地下城通关基础经验的额外倍率，1 表示额外获得一份。时长取 [stat change duration] 的毫秒值。 |
 | [expiration date] | 59 | 59 | stackable/event/season2/s2_dnf2.stk:31 | 绝对截止时间，单位为 Unix 秒。材料按此限制发放、拾取和持有，堆叠数量不变为剩余秒数。 |
 | [explain] | 1251 | 1251 | stackable/temp/cubu_blue2.stk:3 | 物品说明正文，优先于简略和详细说明。 |
@@ -131,7 +131,7 @@
 | [move speed] | 40 | 40 | stackable/emblem/multi/splendidemblem_dualcastspeedmovespeed.stk:32 | 在 [enchant] 段中沿共用属性入口处理移动速度。 |
 | [move wav] | 4028 | 4028 | stackable/event/goldcard/sharpeye_kiri_real.stk:28 | 换格成功时查询的音效名。按原音效表查找。 |
 | [mp recovery] | 68 | 68 | stackable/plant_lamihwaleaf.stk:39 | MP 恢复。加法给定总量，百分比在使用时取 MP 上限乘比例并截断。后两项为持续毫秒和目标。与 HP 分开计时。 |
-| [my status] | 9 | 9 | stackable/food_shellfish.stk:51 | 词法识别；语义待验证 |
+| [my status] | 9 | 9 | stackable/food_shellfish.stk:51 | 使用者自身的异常名、触发概率、持续毫秒、等级及状态参数。47F55F 取余数与概率比较，47F687 请求设置状态。玩家复合消耗品未开放。 |
 | [name2] | 3504 | 3504 | stackable/event/goldcard/sharpeye_kiri_real.stk:3 | 物品副名，存在有效文本时排在主名下方。 |
 | [name] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:1 | 物品名。直接文本或语言表引用，按注册编号分别保存。 |
 | [need material] | 48 | 48 | stackable/event/girls/box_heartfulsh.stk:30 | 兑换所需物品编号及数量。保留原值，不能据此追加 [consume item] 的使用扣料。 |
@@ -179,8 +179,8 @@
 | [then] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:43 | 附魔段中条件成立后的效果序列。 |
 | [usable job] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:13 | 可用职业列表。[all] 开启六个职业标记，其余按职业登记名开启。角色职业不符时，物品图标叠加红色遮罩。 |
 | [usable period] | 86 | 86 | stackable/emblem/green/brightemblem_greenmpmax2.stk:35 | 使用期限天数。经验药自获得时刻起算，并受实例和模板的绝对截止时间约束。 |
-| [use item emoticon index] | 2 | 2 | stackable/event/girls/girls_footstep.stk:37 | 词法识别；语义待验证 |
-| [use wav] | 19 | 19 | stackable/stone_int.stk:35 | 词法识别；语义待验证 |
+| [use item emoticon index] | 2 | 2 | stackable/event/girls/girls_footstep.stk:37 | 使用道具的表情索引。8D9DCF 读入，4815F6 写入物品实例，显示与联机处理待核。 |
+| [use wav] | 19 | 19 | stackable/stone_int.stk:35 | 使用时播放的声音标签。角色经验书在城镇提交命令 32 前由使用者播放。 |
 | [value] | 88 | 88 | stackable/recipe/nrcp_crystallization_distoredmagicalpower.stk:27 | 单件价值，声明为 -1 时回退到 [price]，零值保留。 |
 | [water attack] | 4 | 4 | stackable/monstercard/mcard_queenrosi.stk:46 | 在 [enchant] 段中增加冰属性强化。 |
 | [water resistance] | 2 | 2 | sample/stackablesample-monster_card.stk:55 | 在 [enchant] 段中增加冰属性抗性。 |

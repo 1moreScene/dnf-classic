@@ -325,7 +325,8 @@ impl Objective {
             Style(n) => result.style.is_some_and(|v| v >= n),
             NoRevival => result.revivals == Some(0),
             Party(1) => result.members == 1,
-            Party(n) => u32::from(result.members) >= n,
+            // Citris60-Server QuestRules.cs 668..676 与本版任务说明均允许多人条件由单人完成。
+            Party(_) => result.members >= 1,
             Clear => true,
             Rank(n) => result.rank.is_some_and(|v| v >= n),
         }

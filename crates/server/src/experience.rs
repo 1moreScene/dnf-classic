@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_game::character::experience::{ExperienceLevels, SkillPointTable};
 use dnf_protocol::{
     Frame,
-    inventory::{PROGRESS, Progress},
+    inventory::{IncreaseStatus, Material, PROGRESS, Progress, main_slot},
     town::CITRIS_NOTIFICATION_4,
 };
 use rusqlite::{Transaction, params};
@@ -27,9 +27,9 @@ pub(super) struct Award {
 }
 
 impl Progression {
-    /// 普通经验入账与转职重置必须共用同一条 SP 曲线。
-    pub(super) fn earned_sp(&self, total: u32) -> Result<u16> {
-        self.points.at_experience(&self.levels, total)
+    /// 转职重置只累计已经达到的等级，与普通升级共用整级发放规则。
+    pub(super) fn earned_sp(&self, level: u8) -> Result<u16> {
+        self.points.award(1, level, 0)
     }
     /// 只把目标等级换算成原表经验，不直接覆盖角色等级或已发 SP 记录。
     #[cfg(feature = "gm-api")]
@@ -61,14 +61,10 @@ impl Progression {
             r.get::<_, u8>(2)?, r.get::<_, u32>(3)?, r.get::<_, u8>(4)?)))?;
         let old = row.character.level;
         let (level, experience) = self.levels.add_experience(old, total, delta);
-        // CharacterStore.Experience 139 对累计值作差，避免多次小额奖励丢失取整余数。
-        // 旧库选角时只补发记录落后的整级，不能再次发放已领的点数。
-        let previous = self.levels.add_experience(old, total, 0).0;
-        let start = old.max(awarded).min(level);
-        let restored = self.points.award(start, previous.max(start), balance)?;
-        let skill_points = restored
-            .checked_add(self.earned_sp(experience)? - self.earned_sp(total)?)
-            .context("SP overflow")?;
+        // 只发放新达到且未领过的整级 SP，回退等级或消费余额都不重置已发记录。
+        let skill_points = self
+            .points
+            .award(old.max(awarded).min(level), level, balance)?;
         let recovered = level > old && stamina < 100;
         if experience != total || level > awarded || recovered {
             ensure!(tx.prepare_cached(
@@ -119,31 +115,7 @@ impl Store {
         party_bonus: u32,
         clear: Option<(u16, u8)>,
     ) -> Result<(Award, Vec<Frame>)> {
-        ensure!(self.leases.contains(&row.id), "角色租约失效");
-        ensure!(
-            !Self::read_growth(tx, row)?,
-            "角色资料正在变更，请先完成同步"
-        );
-        let mut award = self.progression.add_experience(tx, row, delta)?;
-        award.progress.party_experience = party_bonus.min(award.gained);
-        let mut frames = Vec::new();
-        if award.gained != 0 || award.leveled {
-            frames.push(notification(PROGRESS, award.progress.body()));
-        }
-        if award.recovered {
-            frames.push(notification(CITRIS_NOTIFICATION_4, vec![100]));
-        }
-        if award.leveled {
-            let document = self
-                .character_documents
-                .get(&row.character.job)
-                .context("missing selected CHR")?;
-            frames.extend(
-                self.character_frames(tx, row, actor, document, false)?
-                    .into_iter()
-                    .filter(|f| f.opcode != PROGRESS),
-            );
-        }
+        let (award, mut frames) = self.stage_progress(tx, row, actor, delta, party_bonus, false)?;
         if let Some((index,difficulty)) = clear && difficulty>0 && tx.execute(
             "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,?3)
              ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=?3 WHERE difficulty<?3",
@@ -156,9 +128,100 @@ impl Store {
         }
         Ok((award, frames))
     }
+
+    /// 普通经验仅在升级时刷新属性，Handle_INCREASE_STATUS 每次成功都同步完整进度和属性。
+    fn stage_progress(
+        &self,
+        tx: &Transaction<'_>,
+        row: &mut Stored,
+        actor: u16,
+        delta: u32,
+        party_bonus: u32,
+        full: bool,
+    ) -> Result<(Award, Vec<Frame>)> {
+        ensure!(self.leases.contains(&row.id), "角色租约失效");
+        ensure!(
+            !Self::read_growth(tx, row)?,
+            "角色资料正在变更，请先完成同步"
+        );
+        let mut award = self.progression.add_experience(tx, row, delta)?;
+        award.progress.party_experience = party_bonus.min(award.gained);
+        let mut frames = Vec::new();
+        if full || award.gained != 0 || award.leveled {
+            frames.push(notification(PROGRESS, award.progress.body()));
+        }
+        if award.recovered {
+            frames.push(notification(CITRIS_NOTIFICATION_4, vec![100]));
+        }
+        if full || award.leveled {
+            let document = self
+                .character_documents
+                .get(&row.character.job)
+                .context("missing selected CHR")?;
+            frames.extend(
+                self.character_frames(tx, row, actor, document, false)?
+                    .into_iter()
+                    .filter(|f| f.opcode != PROGRESS),
+            );
+        }
+        Ok((award, frames))
+    }
 }
 
 impl Session {
+    /// 5AACD0 仅在城镇提交。提交前只修改事务和临时角色，失败不发布库存或成长快照。
+    pub(super) fn increase_status(
+        &mut self,
+        store: &mut Store,
+        body: &[u8],
+        updates: &mut Vec<Frame>,
+    ) -> Result<Vec<u8>> {
+        let (row, result, frames) = match self.consume_permanent_item(store, body) {
+            Ok(committed) => committed,
+            Err(error) => {
+                eprintln!("拒绝使用永久增长道具：{error:#}");
+                return Ok(vec![0, 19]);
+            }
+        };
+        let data = self.loading_data.as_mut().context("missing player data")?;
+        result.consume(&mut data.inventory)?;
+        self.selected = Some(row);
+        self.install_updates(store, &frames)?;
+        updates.extend(frames);
+        Ok(result.body())
+    }
+
+    /// ConsumePermanentItem 在同一事务内比对来源堆、扣除一本、结算成长并生成任务清单。
+    fn consume_permanent_item(
+        &self,
+        store: &Store,
+        body: &[u8],
+    ) -> Result<(Stored, IncreaseStatus, Vec<Frame>)> {
+        use dnf_game::inventory::{experience_book, permanent_item_source};
+        let owner = self.item_owner(store).context("not in town")?;
+        let slot = main_slot(body)?;
+        let data = self.loading_data.as_ref().context("missing player data")?;
+        let id = data.inventory.item(0, slot).context("empty slot")?.id;
+        let stk = store.equipment.1.stackables.get(&id).context("not a stackable")?;
+        let amount = experience_book(id, stk).context("unsupported permanent item")?;
+        let source = permanent_item_source(data, id, stk)
+            .filter(|cell| cell.slot == slot)
+            .context("invalid permanent item source")?;
+        let mut row = self.selected.clone().context("missing character")?;
+        let tx = store.database.unchecked_transaction()?;
+        let cost = Material { slot, id, amount: 1 };
+        ensure!(
+            !crate::item_attr::locked(&tx, owner, 0, slot)?
+                && crate::dungeon::consume_stacks(&tx, owner, data, &[cost])?,
+            "locked, expired or stale stack"
+        );
+        let (award, mut frames) = store.stage_progress(&tx, &mut row, self.actor_id, amount, 0, true)?;
+        frames.push(crate::quest::available(store, &tx, owner, row.character.level)?);
+        let result = IncreaseStatus { source, gained: award.gained };
+        tx.commit()?;
+        Ok((row, result, frames))
+    }
+
     /// 同步连接自身、街道和队伍的快照，供下一次入场和选图校验使用。
     pub(super) fn install_updates(&mut self, store: &mut Store, updates: &[Frame]) -> Result<()> {
         if updates.is_empty() {

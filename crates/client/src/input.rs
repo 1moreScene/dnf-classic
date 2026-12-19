@@ -25,6 +25,11 @@ impl Scene {
                     && self.states[h.control].alive
                     && self.states[h.control].visible
                     && !self.states[h.control].disabled
+                    // A69633 的 CNFrame 在本项目用按钮承载。只给实际标志画布让出背景命中，
+                    // 标签、滚动条、菜单和模态窗口仍按原有层级捕获。
+                    && !(self.document().controls[h.control].name == "chat:background"
+                        && self.town_npcs.iter().any(|n| n.mark_rect.is_some_and(|r| contains(r,p))
+                            && contains(n.rect,p) && n.overhead(p[1])))
             })
             .cloned()
     }
@@ -87,6 +92,8 @@ impl Scene {
             self.audio.hover(None);
             self.town_pressed = false;
             self.right_pressed = false;
+            self.cancelled_action = None;
+            self.store_position = None;
             self.town_click = None;
             self.town_destination = None;
             self.dismiss_popup = false;
@@ -119,9 +126,20 @@ impl Scene {
             editor.preedit.clear();
             editor.preedit_cursor = None;
             let text = editor.display();
-            let mut at = editor.scroll;
+            let (mut at, end) = if let Some((step, rows)) = editor.multiline {
+                let chars: Vec<_> = text.chars().collect();
+                let starts = crate::edit::EditBuffer::line_starts(&chars, font, rect[2])?;
+                let first = starts.partition_point(|&v| v <= editor.scroll) - 1;
+                let y = self.pointer.unwrap_or_default()[1];
+                let row = first + (((y - rect[1]).max(0) / step) as usize).min(rows - 1);
+                let start = starts.get(row).copied().unwrap_or(chars.len());
+                let end = starts.get(row + 1).copied().unwrap_or(chars.len());
+                (start, end)
+            } else {
+                (editor.scroll, text.chars().count())
+            };
             let mut pen = rect[0];
-            for ch in text.chars().skip(editor.scroll) {
+            for ch in text.chars().skip(at).take(end - at).take_while(|&c| c != '\n') {
                 let w = font.width(&ch.to_string())?;
                 if x < pen.saturating_add(w / 2) {
                     break;
@@ -173,6 +191,9 @@ impl Scene {
     pub(crate) fn town_target(&self) -> Option<crate::town::TownTarget> {
         use crate::town::TownTarget;
         let point = self.pointer?;
+        if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
+            return None;
+        }
         if (self.town_bodies.is_empty() && self.town_npcs.is_empty())
             || !self.window_focused
             || self.modal_start != 0
@@ -203,7 +224,15 @@ impl Scene {
                 && self.states[id.index()].visible
                 && contains(npc.rect, point)
             {
-                return Some(TownTarget::Npc(id, npc.teaches(self.npc_job, point[1])));
+                use crate::cursor::CursorHover;
+                let action = if npc.quest_cursor && npc.overhead(point[1]) {
+                    CursorHover::Quest
+                } else if npc.teaches(self.npc_job, point[1]) {
+                    CursorHover::Skill
+                } else {
+                    CursorHover::Npc
+                };
+                return Some(TownTarget::Npc(id, action));
             }
         }
         player.map(TownTarget::Player)
@@ -214,8 +243,38 @@ impl Scene {
             && self.pointer.is_some()
             && hit.is_none_or(|h| !matches!(h.action, Action::Activate))
     }
+    /// 等待时只入队，避免命中仍未收到回执的旧窗口。
+    fn defer_button(&mut self, left: bool, down: bool) -> bool {
+        if self.cursor_action == crate::cursor::CursorAction::Waiting
+            && let Some(cursor) = &mut self.cursor
+        {
+            cursor.queue_button(left, down);
+            return true;
+        }
+        false
+    }
+
+    /// 在新控件完成命中登记后，按 BCF950 用当前坐标重放左右键。
+    pub(crate) fn resume_buttons(&mut self, font: &mut Font) -> Result<()> {
+        if self.cursor_action != crate::cursor::CursorAction::Waiting
+            && let Some(cursor) = &mut self.cursor
+        {
+            for (left, down) in cursor.take_buttons() {
+                if left {
+                    self.mouse(down, font)?;
+                } else {
+                    self.right_mouse(down);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// 954D06、BC9C04 在右键释放沿取顶层控件，A46A20 在拖拽捕获期间不切换封印。
     pub fn right_mouse(&mut self, down: bool) {
+        if self.defer_button(false, down) {
+            return;
+        }
         if down {
             self.dismiss_popup = self.popup_press(self.hit_record().as_ref());
             self.right_pressed =
@@ -224,19 +283,25 @@ impl Scene {
             && self.pressed.is_none()
             && self.control_window_drag.is_none()
         {
-            if let Some(hit) = self.hit_record() {
+            // 98C9D5、A46A2A、968876：非零操作不触发普通技能封印和物品使用。
+            // 未消费的释放仍允许地图命中，拖拽由上面的捕获门保留。
+            let hit = self.hit_record();
+            if self.cursor_action != crate::cursor::CursorAction::Normal {
+                self.cancelled_action = Some(self.cursor_action);
+            } else if let Some(hit) = &hit {
                 if matches!(hit.action, Action::SkillSlot)
                     && let Some((slot, skill)) = self.skill_source(hit.control)
                 {
                     self.emit(hit.control, EventKind::SkillCommandToggled { slot, skill });
                 } else if matches!(hit.action, Action::ItemSlot) {
-                    if let Some(item) = self.hovered_item() {
+                    if let Some(item) = self.hovered_item().filter(|item| item.address().id != 0) {
                         self.emit(hit.control, EventKind::ItemRightClicked(item.address()));
                     }
                 } else if matches!(hit.action, Action::Activate) {
                     self.emit(hit.control, EventKind::RightClicked);
                 }
-            } else if !self.town_bodies.is_empty()
+            }
+            if hit.is_none() && !self.town_bodies.is_empty()
                 && !self.pointer_over_window()
                 && let Some(point) = self.pointer
                 && !contains(crate::game_ui::CNRDBaseInterface::CONTROL_RECT, point)
@@ -251,6 +316,9 @@ impl Scene {
     }
     /// 处理鼠标按下、捕获与释放，只在同一按钮内释放时触发动作。
     pub fn mouse(&mut self, down: bool, font: &mut Font) -> Result<Option<ControlId>> {
+        if self.defer_button(true, down) {
+            return Ok(None);
+        }
         if let Some(cursor) = &mut self.cursor {
             cursor.button(true, down, self.elapsed_ms);
         }
@@ -265,7 +333,7 @@ impl Scene {
                 && (!self.town_bodies.is_empty() || !self.town_npcs.is_empty());
             if self
                 .open_combo
-                .is_some_and(|i| hit.as_ref().is_none_or(|h| h.control != i))
+                .is_some_and(|i| hit.as_ref().is_none_or(|h| h.control != i || matches!(h.action, Action::Edit)))
             {
                 self.open_combo = None;
             }
@@ -289,7 +357,7 @@ impl Scene {
             }
             if matches!(hit.action, Action::SkillSlot) {
                 self.set_focus(None);
-                if self.command_mode.is_some() {
+                if self.cursor_action.command().is_some() {
                     self.pressed = Some((i, 0));
                     return Ok(None);
                 }
@@ -362,6 +430,14 @@ impl Scene {
         // BC9B1C 在左键释放时提交点击编号。弹窗外的按下只关闭弹窗，不得穿透到角色。
         if std::mem::take(&mut self.town_pressed) {
             use crate::town::TownTarget;
+            if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
+                if self.hit().is_none() && !self.pointer_over_window()
+                    && let Some(p) = self.pointer
+                    && !contains(crate::game_ui::CNRDBaseInterface::CONTROL_RECT, p) {
+                    self.store_position = Some(p);
+                }
+                return Ok(None);
+            }
             self.town_click = match self.town_target() {
                 Some(TownTarget::Player(user)) => Some(user.actor).zip(self.pointer),
                 Some(TownTarget::Npc(id, _)) => {
@@ -377,9 +453,9 @@ impl Scene {
         let Some(pressed) = self.pressed.take() else {
             return Ok(None);
         };
-        if let Some(mode) = self.command_mode && self.skill_slots.contains_key(&pressed.0) {
-            if let Some(hit) = self.hit_record() && hit.control == pressed.0 {
-                self.apply_command_mode(pressed.0, mode);
+        if let Some(mode) = self.cursor_action.command() && self.skill_slots.contains_key(&pressed.0) {
+            if let Some(hit) = self.hit_record() && matches!(hit.action, Action::SkillSlot) {
+                self.apply_command_mode(hit.control, mode);
             }
             return Ok(None);
         }
@@ -565,7 +641,7 @@ impl Scene {
                 if password {
                     !ch.is_control()
                 } else {
-                    font.accepts_input(*ch)
+                    editor.newline(*ch) || font.accepts_input(*ch)
                 }
             })
             .collect();
@@ -699,12 +775,13 @@ impl Scene {
                 "Escape" => Key::Escape,
                 _ => return Ok(()),
             };
+            let submit = name == "Enter" && editor.multiline.is_none();
             let changed = editor.key(key, shift, control);
             let text = editor.display();
             if changed {
                 self.emit(i, EventKind::TextChanged(text.clone()));
             }
-            if name == "Enter" {
+            if submit {
                 self.open_combo = None;
                 self.emit(i, EventKind::Submitted(text));
             }

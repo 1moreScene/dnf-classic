@@ -90,9 +90,14 @@ impl QuickItems {
             let doc = MonsterDocument::parse(&pvf.read(&stk.path)?)?;
             let kind = doc.field("[stackable type]")?.values[0].as_str();
             let mut restore = Vec::new();
-            for (hp, tag) in [(true, "[hp recovery]"), (false, "[mp recovery]")] {
-                if let Some(row) = doc.get(tag) {
-                    restore.push((hp, RecoveryAmount::read(&row.values)?));
+            if let Some(rule) = &stk.recovery {
+                restore.extend(rule.amounts());
+            } else {
+                // APC 另有带属性变化等效果的复合物品，仍按各自的声明安装。
+                for (hp, tag) in [(true, "[hp recovery]"), (false, "[mp recovery]")] {
+                    if let Some(row) = doc.get(tag) {
+                        restore.push((hp, RecoveryAmount::read(&row.values)?));
+                    }
                 }
             }
             let mut changes = Vec::new();
@@ -343,7 +348,6 @@ impl QuickItems {
         for &(hp, amount) in &item.restore {
             self.effects.restore_item(hp, amount, now, p)?;
         }
-        self.effects.restore_stackable(item.id, now, p)?;
         if let Some(summon) = item.summon {
             self.summon = Some(summon);
         }
@@ -548,7 +552,7 @@ impl Apc {
             profile,
         )?;
         let (_, doc) = dnf_pvf::character::Document::for_job(pvf, job)?;
-        p.change_weapon(pvf, &doc, bonuses.weapon_kind)?;
+        p.change_weapon(pvf, &doc, bonuses.weapon_index()?)?;
         bonuses.install_modifiers(&mut p.skill_environment.modifier);
         p.install_skills_with_equipment(pvf, &self.learned, &bonuses.common.skills)?;
         bonuses.refresh_mastery(p)?;

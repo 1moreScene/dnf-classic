@@ -61,6 +61,58 @@
       "0x54": "0x5f9c10",
       "0x58": "0x98fde0",
       "0x5c": "0x98fe10"
+    },
+    "0xeafaac": {
+      "0x0": "0x995af0",
+      "0x4": "0x9a0f40",
+      "0x8": "0x9a0ea0",
+      "0xc": "0x990be0",
+      "0x10": "0x9a0e50",
+      "0x14": "0x9a0e90",
+      "0x18": "0x9a1470",
+      "0x1c": "0x7b3ae0",
+      "0x20": "0x991360",
+      "0x24": "0x98fd80",
+      "0x28": "0x991b60",
+      "0x2c": "0x990c40",
+      "0x30": "0x98fe40",
+      "0x34": "0x991460",
+      "0x38": "0x991af0",
+      "0x3c": "0xbf1f40",
+      "0x40": "0x48be30",
+      "0x44": "0x990f10",
+      "0x48": "0x990750",
+      "0x4c": "0x5fabd0",
+      "0x50": "0x471260",
+      "0x54": "0x5f9c10",
+      "0x58": "0x98fde0",
+      "0x5c": "0x98fe10"
+    },
+    "0xeafb14": {
+      "0x0": "0x995c00",
+      "0x4": "0x9a1630",
+      "0x8": "0x9a15f0",
+      "0xc": "0x990be0",
+      "0x10": "0x9a1730",
+      "0x14": "0x9a1780",
+      "0x18": "0x99f200",
+      "0x1c": "0x7b3ae0",
+      "0x20": "0x991360",
+      "0x24": "0x98fd80",
+      "0x28": "0x991b60",
+      "0x2c": "0x990c40",
+      "0x30": "0x98fe40",
+      "0x34": "0x991460",
+      "0x38": "0x991af0",
+      "0x3c": "0xbf1f40",
+      "0x40": "0x48be30",
+      "0x44": "0x990f10",
+      "0x48": "0x990750",
+      "0x4c": "0x5fabd0",
+      "0x50": "0x471260",
+      "0x54": "0x5f9c10",
+      "0x58": "0x98fde0",
+      "0x5c": "0x98fe10"
     }
   },
   "scripts": {
@@ -135,6 +187,7 @@
   "audio": [
     "CLICK_BUTTON1",
     "NAVATA_EMBLEM_MOVE",
+    "NAVATA_EMBLEM_OK",
     "NAVATA_EMBLEM_OK"
   ],
   "ranges": {
@@ -287,6 +340,71 @@
       "0x414f38",
       "0x415056",
       "27340644543062ec4e673c6cb8dea3401ccef92c784d9509a22e1118c916ed81"
+    ],
+    "drill use": [
+      "0x58b87d",
+      "0x58bc8b",
+      "0143fc04164016244239241d9a3b62a016eb47a9902b577033dda46ada8fcaa9"
+    ],
+    "drill press": [
+      "0x9693bd",
+      "0x96949d",
+      "c79bd93cb56d354f58d312ee1511f3bb76c201fada8a6ca8d38b4a69b7a8c87d"
+    ],
+    "drill release": [
+      "0x969c32",
+      "0x969c94",
+      "9959e3af9a83224e5e48bc2af5c48468886f011bb8a9cb68cfebe378b7dca185"
+    ],
+    "drill target": [
+      "0x952980",
+      "0x952a0c",
+      "87193ada5506425efcb0705e62904f3081e9a37cea14d74db062db10a84be8dc"
+    ],
+    "drill grade": [
+      "0x8db65d",
+      "0x8db680",
+      "fa2d8bc6c9e85b6d5e0261aafc44fe67e9eb067ca4c35489ad2b4d2fe95f28df"
+    ],
+    "drill sockets": [
+      "0x45a3d0",
+      "0x45a409",
+      "1dd6d909fc0d2e9238b5d32fe6657de7995ff175dc9a25ba17d24997890fbcae"
+    ],
+    "drill find tool": [
+      "0x486370",
+      "0x48641f",
+      "627258bfa3d503ee1fc5c97ea6770b260ab6383cc41e5cda02c2ed596c9dad2d"
+    ],
+    "CNRDAddAvatarSocketConfirmWindow": [
+      "0x995a60",
+      "0x995ae2",
+      "d9a66cd61f577051ede34e148c70e19e4570acc197acbc770f38b5cbf11ed604"
+    ],
+    "CNRDAddAvatarSocketResultWindow": [
+      "0x995b70",
+      "0x995bf2",
+      "a9960a2609937a147dc8047313e5c6983ed17e8dc5f49c4df4130b68e0c2225a"
+    ],
+    "drill confirm": [
+      "0x9a0df0",
+      "0x9a1466",
+      "b174688956cf278db672ef5b1f6cc618fcc2a253e9950d14a63810fd794f9cc4"
+    ],
+    "ADD_AVATAR_SOCKET": [
+      "0x9a1470",
+      "0x9a15bc",
+      "256786256c2f2a930fde1f68c81f4b12ad75f1b5d28260d0bfce29c559f87533"
+    ],
+    "drill reply": [
+      "0x415313",
+      "0x41547e",
+      "728a9cd44333ab92e1035e4862597415f00c57b01bb6d216fae2afdfea3a97f0"
+    ],
+    "drill result": [
+      "0x9a15c0",
+      "0x9a18e0",
+      "3c256e4f1dd60ca8e24b9d1726e632b5e32775e738ab9c3ba87cce62b0f6e11a"
     ],
     "colors": [
       "0x9c0c00",

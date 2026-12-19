@@ -1,4 +1,5 @@
 //! 原上挑的攻击资料修改与帧生命周期；输入、MP、冷却和通用动画容器仍使用公共机制。
+use crate::character::weapon::SwordmanWeapon;
 use crate::{
     attack::AttackInfo,
     skill::{CNRDSkill, SkillValueModifier},
@@ -44,7 +45,7 @@ impl UpperSlashState {
     pub fn begin_pve(
         skill: &CNRDSkill,
         attack: &mut AttackInfo,
-        weapon_kind: i32,
+        weapon_kind: Option<SwordmanWeapon>,
         environment: &mut (impl UpperSlashEnvironment + SkillValueModifier),
     ) -> Result<Self> {
         ensure!(
@@ -57,9 +58,9 @@ impl UpperSlashState {
         super::super::basic::set_skill_damage(attack, percent, fixed)
             .context("native UpperSlash damage division fault")?;
         let scale = f32::from_bits(match weapon_kind {
-            3 => 0x3f800000,
-            0 => 0x3f4ccccd,
-            5 => 0x3f8ccccd,
+            Some(SwordmanWeapon::GreatSword) => 0x3f800000,
+            Some(SwordmanWeapon::ShortSword) => 0x3f4ccccd,
+            Some(SwordmanWeapon::LightSword) => 0x3f8ccccd,
             _ => 0x3f666666,
         });
         for animation in [UpperSlashAnimation::First, UpperSlashAnimation::Second] {
@@ -77,12 +78,12 @@ impl UpperSlashState {
     pub fn update(
         &mut self,
         frame: i32,
-        weapon_kind: i32,
+        weapon_kind: Option<SwordmanWeapon>,
         environment: &mut impl UpperSlashEnvironment,
     ) -> Result<()> {
         if self.effect == UpperSlashEffectState::Pending && frame >= 3 {
             self.effect = UpperSlashEffectState::Started;
-            environment.attach_first_effect(if weapon_kind == 0 { [5, -18] } else { [0, 0] })?;
+            environment.attach_first_effect(if weapon_kind == Some(SwordmanWeapon::ShortSword) { [5, -18] } else { [0, 0] })?;
         }
         if environment.first_effect_finished() {
             environment.remove_effect(UpperSlashAnimation::First)?;

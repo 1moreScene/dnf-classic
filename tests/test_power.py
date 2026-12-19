@@ -20,7 +20,7 @@ class GuildServices(unittest.TestCase):
         self.db=self.root/'characters.sqlite'
         p=self.seed([(0,73,3261,2000,0,b'',0),(0,74,3261,1500,0,b'',0)])
         with closing(sqlite3.connect(self.db)) as db,db:
-            db.execute("INSERT INTO character_progress(character_id,gold) VALUES(1,3000000)")
+            db.execute("UPDATE character_progress SET gold=3000000 WHERE character_id=1")
         test_town_presence.TownPresence.select(self,p,0)
         for op in [241,242]:
             p.send(op,b'')
@@ -171,7 +171,7 @@ class GuildServices(unittest.TestCase):
                 INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5);
                 INSERT INTO guild_members VALUES(1,1,1);
                 INSERT INTO guild_power(guild_id,points) VALUES(1,6001);
-                INSERT INTO character_progress(character_id,gold) VALUES(1,3000000);
+                UPDATE character_progress SET gold=3000000 WHERE character_id=1;
                 INSERT OR IGNORE INTO character_completed_quests(character_id,quest_id) VALUES(1,101);
             """)
             if base:

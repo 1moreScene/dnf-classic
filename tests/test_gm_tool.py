@@ -131,7 +131,10 @@ class GmTool(unittest.TestCase):
         """首次选角前发放不会吞掉 CHR 初始技能，Lv 仍走经验表与 SP 奖励。"""
         account = self.player('管理离线甲', enter=False)
         row, = self.rows()
-        self.award(row['id'], 'experience', amount=1000)
+        self.award(row['id'], 'experience', amount=999)
+        row, = self.rows()
+        self.assertEqual((row['level'], row['experience'], row['skill_points']), (1, 999, 0))
+        self.award(row['id'], 'experience', amount=1)
         self.award(row['id'], 'skill_points', amount=17)
         self.award(row['id'], 'level', level=3)
         row, = self.rows()

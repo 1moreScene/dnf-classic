@@ -1,5 +1,6 @@
 //! 原 CNSwordman 的职业机制组件；公共输入、物理、状态请求和命中消费者不放在此处。
 pub mod defense;
+pub(super) mod buff;
 pub(super) mod techniques;
 pub mod runtime;
 pub mod state;
@@ -15,7 +16,8 @@ use crate::character::{
     player_skill_environment::PlayerSkillEnvironment, skill_control::PlayerSkillControl,
     skill_control::PlayerSkillInput,
 };
-use anyhow::{Result, ensure};
+use anyhow::Result;
+use crate::character::weapon::SwordmanWeapon;
 #[cfg(feature = "probe")]
 use serde::{Deserialize, Serialize};
 use state::{
@@ -27,7 +29,7 @@ use state::{
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct SwordmanComboContext {
     pub attack_skill: SwordmanAttackState,
-    pub weapon_kind: usize,
+    pub weapon_kind: SwordmanWeapon,
     /// 原 +3924 切换另一套连段表；未证实其完整来源，不归入某个技能。
     pub alternate_combo: bool,
 }
@@ -36,7 +38,7 @@ pub struct SwordmanComboContext {
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct SwordmanInputState {
-    pub weapon_kind: i32,
+    pub weapon_kind: SwordmanWeapon,
     /// 原 781ED0 的查询结果：+3910 效果有效、状态 16 计数达到技能 62 静态列 14。
     pub skill_62_ready: bool,
     /// 原 77D710：+36D4 的附加效果存在且其虚接口 +68 为真。
@@ -152,11 +154,8 @@ impl CNSwordman {
         ];
         const SKILL_LENGTHS: [usize; 6] = [2, 3, 3, 1, 0, 2];
         if context.attack_skill == SwordmanAttackState::WeaponCombo {
-            ensure!(
-                context.weapon_kind < SKILL_FRAMES.len(),
-                "swordman weapon kind out of range"
-            );
-            Ok(&SKILL_FRAMES[context.weapon_kind][..SKILL_LENGTHS[context.weapon_kind]])
+            let index = context.weapon_kind.index();
+            Ok(&SKILL_FRAMES[index][..SKILL_LENGTHS[index]])
         } else if context.attack_skill == SwordmanAttackState::UpperSlash {
             Ok(&[])
         } else if context.alternate_combo {
@@ -242,7 +241,7 @@ impl CharacterJob for CNSwordman {
                 access.set_skill_enabled(16, true)?;
                 // 原此处读 +2044（已经攻击次数），并非 +204C（攻击次数上限）。
                 if state.jump_attack_count > 0 && state.jump_mode == JumpMode::Normal {
-                    let skip = if context.weapon_kind == 2 && access.skill_level(27)? > 0 {
+                    let skip = if context.weapon_kind == SwordmanWeapon::Blunt && access.skill_level(27)? > 0 {
                         access.skill_static_data(15, 2)? <= access.skill_level(15)?
                     } else {
                         false
@@ -282,12 +281,12 @@ impl CharacterJob for CNSwordman {
                 && access.skill_level(27)? > 0 =>
             {
                 let first = access.skill_static_data(14, 2)? <= access.skill_level(14)?
-                    && context.weapon_kind == 3;
+                    && context.weapon_kind == SwordmanWeapon::GreatSword;
                 let second = if first {
                     false
                 } else {
                     access.skill_static_data(15, 1)? <= access.skill_level(15)?
-                        && context.weapon_kind == 2
+                        && context.weapon_kind == SwordmanWeapon::Blunt
                 };
                 if first || second {
                     access.set_skill_enabled(68, true)?;

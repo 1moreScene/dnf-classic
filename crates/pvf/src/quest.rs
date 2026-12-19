@@ -6,6 +6,8 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 mod definition;
+mod episode;
+pub use episode::Episode;
 pub use definition::*;
 
 /// 4115A7..411611 选角完成位使用 QuestCompletionGroup 的十个分组，组七单独从 20480 起算。

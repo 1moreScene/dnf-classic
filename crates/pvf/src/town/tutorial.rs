@@ -4,6 +4,20 @@ use crate::character::TextValue;
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::BTreeMap;
 
+/// TownAndTutorialHandlers 按模块遍历 TutorialRewardEntry，同一模块可以连续发放多项。
+pub fn tutorial_rewards(pvf: &crate::Archive) -> Result<BTreeMap<u8, Vec<[u32; 2]>>> {
+    let rows = crate::passive_object::section(pvf, "etc/serverparameter.etc", "escalade tutorial reward")?;
+    let mut table = BTreeMap::<u8, Vec<[u32; 2]>>::new();
+    ensure!(rows.len() % 3 == 0, "incomplete tutorial reward");
+    for row in rows.chunks_exact(3) {
+        let module = row[0].parse::<u8>()?;
+        let count = row[2].parse::<u32>()?;
+        ensure!(module < 66 && (1..=i32::MAX as u32).contains(&count), "invalid tutorial reward");
+        table.entry(module).or_default().push([row[1].parse()?, count]);
+    }
+    Ok(table)
+}
+
 #[derive(Debug)]
 pub struct TutorialInfo {
     pub position: i32,
@@ -240,4 +254,17 @@ impl DialogWindowImageIndex {
         ensure!(frame >= 0, "unknown dialog face mode");
         Ok((&images.path, frame))
     }
+}
+
+/// 新手教程列表的标题与说明成对出现，按脚本顺序保留引用。
+pub fn book(raw: &[u8]) -> Result<Vec<(TextValue, TextValue)>> {
+    let mut r = Reader::new(raw)?;
+    let mut rows = Vec::new();
+    while r.more() {
+        ensure!(r.tag()? == "[title]", "missing tutorial title");
+        let title = TextValue::from_token(r.next()?)?;
+        ensure!(r.tag()? == "[explain]", "missing tutorial explanation");
+        rows.push((title, TextValue::from_token(r.next()?)?));
+    }
+    Ok(rows)
 }

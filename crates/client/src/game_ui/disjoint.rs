@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 pub(crate) struct Stores {
     shops: BTreeMap<u16, StoreInfo>,
     setup: bool,
+    placing: bool,
     fee_focus: bool,
     phase: i32,
     // 97DEF0 的状态 1 持有尚未提交的装备，状态 2 只保留计时直至回执。
@@ -40,6 +41,10 @@ impl Stores {
     pub(crate) fn income(&self) -> u32 {
         self.income
     }
+    /// A33104 设置类型 17 后关闭输入窗，由下一次地图左键释放提交落点。
+    pub(super) fn placing(&self) -> bool {
+        self.placing
+    }
     /// 访客选材期间允许背包命中，禁止城镇移动。
     pub(super) fn visiting(&self) -> bool {
         self.visit.is_some()
@@ -53,6 +58,7 @@ impl Stores {
         if !self.pending {
             self.work = None;
             self.setup = false;
+            self.placing = false;
             self.visit = None;
             self.selection = None;
             self.opened = None;
@@ -69,7 +75,7 @@ impl Stores {
             self.item = None;
             return true;
         }
-        if self.setup || self.visit.is_some() {
+        if self.setup || self.placing || self.visit.is_some() {
             self.cancel();
             return true;
         }
@@ -286,13 +292,24 @@ impl GameUi {
         &mut self,
         assets: &Assets,
         events: &[UiEvent],
-        p: [i32; 3],
+        position: Option<[i32; 2]>,
         now: u64,
         modal: &mut Option<Modal>,
     ) -> Result<(bool, Option<Command>)> {
         let s = &mut self.disjoint;
         if s.pending || s.work.is_some() {
             return Ok((true, None));
+        }
+        if s.placing {
+            let Some([x, y]) = position else { return Ok((true, None)) };
+            let cmd = Command::Create {
+                title: s.title.clone(),
+                fee: s.fee.parse()?,
+                position: [x.try_into()?, y.try_into()?],
+            };
+            s.placing = false;
+            s.pending = true;
+            return Ok((true, Some(cmd)));
         }
         for e in events {
             let key = e.name.as_str();
@@ -404,11 +421,9 @@ impl GameUi {
                     });
                     return Ok((true, None));
                 }
-                Command::Create {
-                    title: s.title.clone(),
-                    fee: fee.unwrap(),
-                    position: [p[0].try_into()?, p[1].try_into()?],
-                }
+                s.setup = false;
+                s.placing = true;
+                return Ok((true, None));
             } else if key == "disjoint:ok"
                 && let Some((cmd, _)) = s.confirm.take()
             {
@@ -937,7 +952,7 @@ fn common_skill_disjoint_booth() -> Result<()> {
             ui.store_events(
                 &assets,
                 std::slice::from_ref(&click),
-                [0; 3],
+                None,
                 now,
                 &mut modal
             )?

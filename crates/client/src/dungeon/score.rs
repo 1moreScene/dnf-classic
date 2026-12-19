@@ -59,11 +59,18 @@ impl DungeonScene {
             return Ok(());
         }
         let result = score.report(self.others.len() + 1);
+        // 54CD31 的标签列从 570 开始。Citris 的整幅标签图仍带负裁剪偏移，
+        // 按可见左边缘定位，抵消公共绘制器随后加上的横向偏移。
+        let panel_x = 570 - assets.sprite(COMBO, 153)?.trim[0];
+        // 54D106、54D160 给出普通和最宽评级的起点。中间宽度也不能越过最宽评级的右边界。
+        let grade_frame = 165 + Score::grade_index(result.grade);
+        let grade_right = 552 + assets.sprite(COMBO, 173)?.canvas[0];
+        let grade_x = 567.min(grade_right - assets.sprite(COMBO, grade_frame)?.canvas[0]);
         let mut sprite = |name: &str, frame, position| -> Result<()> {
             let id = image(scene, assets, name, COMBO, frame, position)?;
             scene.set_alpha(id, 0xa5)
         };
-        sprite("score-panel", 153, [570, 308])?;
+        sprite("score-panel", 153, [panel_x, 308])?;
         sprite("score-style-percent", 164, [567, 308])?;
         sprite("score-technic-percent", 164, [552, 324])?;
         // 52D252、52D268 上限均为 70。54D001 读取原始被击次数，独立于扣分。
@@ -88,11 +95,6 @@ impl DungeonScene {
                 index += 1;
             }
         }
-        let grade = Score::grade_index(result.grade);
-        sprite(
-            "score-grade",
-            165 + grade,
-            [if grade == 8 { 552 } else { 567 }, 356],
-        )
+        sprite("score-grade", grade_frame, [grade_x, 356])
     }
 }

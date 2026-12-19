@@ -12,6 +12,7 @@ use crate::character::equipment_effects::{AuraActor, EquipmentEffects};
 /// 578F40 为附加效果各自保存结束时间与 +52 可解除标志。
 pub(super) struct TimedChange {
     change: ChangeStatus,
+    appendage_kind: Option<i32>,
     end: i32,
     dispellable: bool,
 }
@@ -34,12 +35,15 @@ impl Battle {
         let mut result = Vec::new();
         let apcs = self.apcs.iter_mut().filter(|a|!a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead)
             .map(|a|(&mut a.player.objects, a.team));
+        let mut khazan=std::collections::BTreeMap::new();
         for (world, team) in players.map(|p|(p,0)).chain(apcs) {
             world.advance_object_auras(now, team, actors);
-            for field in world.object_auras() {
+            world.collect_khazan(&mut khazan);
+            for field in world.driver_auras() {
                 result.extend(field.members.iter().map(|&id|(id,field.aura.change.clone())));
             }
         }
+        for ((id,_),pair) in khazan{result.extend(pair.map(|v|(id,v)));}
         result
     }
 
@@ -227,11 +231,38 @@ impl Monster {
         if self.hp > 0 && duration > 0 && change.kind != 50 {
             self.changes.push(TimedChange {
                 change: change.clone(),
+                appendage_kind: None,
                 end: now.wrapping_add(duration),
                 dispellable,
             });
         }
     }
+    /// 578FAE..579059 只统计仍有效的同类附加对象。达到上限时按挂接顺序撤下第一份。
+    pub(super) fn critical_change(&mut self, source: &mut PlayerCharacter, now: i32) {
+        if self.hp <= 0 {
+            return;
+        }
+        let Some(effect) = source.critical_change().filter(|v| v.duration > 0) else {
+            return;
+        };
+        self.changes.retain(|v| v.end.wrapping_sub(now) > 0);
+        if effect.limit > 0 {
+            let mut indices = self.changes.iter().enumerate()
+                .filter(|(_, v)| v.appendage_kind == Some(effect.kind));
+            if let Some((first, _)) = indices.next()
+                && indices.count() + 1 >= effect.limit as usize
+            {
+                self.changes.remove(first);
+            }
+        }
+        self.changes.push(TimedChange {
+            change: effect.change,
+            appendage_kind: Some(effect.kind),
+            end: now.wrapping_add(effect.duration),
+            dispellable: effect.dispellable,
+        });
+    }
+
     /// 45FBB0 仅结束 +74 返回真的附加效果，不清空异常状态槽。
     pub fn disenchant(&mut self) {
         self.changes.retain(|c| !c.dispellable);

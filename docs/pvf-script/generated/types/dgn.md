@@ -37,7 +37,7 @@
 | [/tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2880 | 词法识别；语义待验证 |
 | [/tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1591 | 词法识别；语义待验证 |
 | [/tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:4169 | 词法识别；语义待验证 |
-| [/tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:95 | 词法识别；语义待验证 |
+| [/tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:95 | 结束本段塔内恢复区间。 |
 | [ai character appear rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:20 | 词法识别；语义待验证 |
 | [ancient dungeon] | 8 | 8 | dungeon/chaos/mazeofmillenium20-30.dgn:20 | 整数。Citris60-Server 对非零值豁免离图虚弱，本项不免疲劳。 |
 | [basis level] | 78 | 78 | dungeon/act1/lorien.dgn:16 | 8AB8C0 读取地下城基准等级，495F98 写入 +B8。 |
@@ -123,10 +123,10 @@
 | [tower fp cubepiece] | 3 | 3 | dungeon/towers/towerofillusion.dgn:87 | 词法识别；语义待验证 |
 | [tower high skill initial cool time rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:84 | 词法识别；语义待验证 |
 | [tower high skill initial cool time] | 3 | 3 | dungeon/towers/towerofillusion.dgn:81 | 词法识别；语义待验证 |
-| [tower item drop] | 1 | 1 | dungeon/towers/towerofillusion.dgn:101 | 词法识别；语义待验证 |
-| [tower limit of stackable item] | 3 | 3 | dungeon/towers/towerofillusion.dgn:89 | 词法识别；语义待验证 |
+| [tower item drop] | 1 | 1 | dungeon/towers/towerofillusion.dgn:101 | 塔内物品掉落开关。Citris60-Server 在缺省或 1 时读取 [death tower item]。迷妄之塔显式为 0。 |
+| [tower limit of stackable item] | 3 | 3 | dungeon/towers/towerofillusion.dgn:89 | 塔内道具使用限制。死亡之塔为 1，限制消耗品为塔内临时物品及编号 24。迷妄之塔为 0。 |
 | [tower max clear item num] | 3 | 3 | dungeon/towers/towerofillusion.dgn:26 | 词法识别；语义待验证 |
 | [tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2881 | 词法识别；语义待验证 |
-| [tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:91 | 词法识别；语义待验证 |
+| [tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:91 | 塔内恢复区间。8AD351 起读取两个楼层整数及浮点数，独立于 STK 恢复，具体结算时机待核。 |
 | [warroom map index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:55 | 词法识别；语义待验证 |
 | [worldmap info] | 78 | 78 | dungeon/act1/lorien.dgn:8 | 词法识别；语义待验证 |

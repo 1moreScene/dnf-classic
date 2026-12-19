@@ -133,8 +133,170 @@ fn ordinary_rooms() -> Result<()> {
             }
         }
     }
-    assert_eq!((layouts, checked.len()), (69, 823));
+    assert_eq!((layouts, checked.len()), (69, 821));
     assert_eq!(apc_boss, BTreeSet::from([7027, 7028, 7029, 7030, 16009]));
+    Ok(())
+}
+
+/// 枚举含隐藏图的全部脚本目标；实际开图、入场和难度另由 test_career_dungeons 走频道验证。
+#[test]
+fn career_targets() -> Result<()> {
+    use dnf_pvf::quest::{ClearCondition, ClearResult, Objective, Quest, QuestEvent};
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut enemies = BTreeSet::new();
+    let mut rooms = BTreeSet::new();
+    let mut dungeons = BTreeSet::new();
+    for id in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
+        let world = WorldMap::load(&pvf, id.try_into()?)?;
+        for d in world
+            .visible_dungeons(&pvf, |_| true)?
+            .into_iter()
+            .filter(|d| d.normal_entry)
+        {
+            let index = u16::try_from(d.id)?;
+            let level = u8::try_from(d.minimum_required_level)?;
+            if !dungeons.insert(index) {
+                continue;
+            }
+            let request = SelectDungeon {
+                dungeon_index: index,
+                dungeon_difficulty: 3,
+                mode: 0,
+            };
+            let select = || DungeonEntry::select(&pvf, &world, level, request.clone());
+            let template = select()?;
+            for (i, maze) in template.script().mazes.iter().enumerate() {
+                if maze.quest_connection.is_some() {
+                    continue;
+                }
+                for &[x, y] in &maze.boss_map {
+                    let mut entry = select()?;
+                    let info = DungeonInfo {
+                        dungeon_index: index,
+                        dungeon_difficulty: 3,
+                        maze_index: i.try_into()?,
+                        boss_position: [x.try_into()?, y.try_into()?],
+                        seal_door_position: [0; 2],
+                    };
+                    entry.notify(&pvf, &maps, &Notification::DungeonInfo(info).frame()?)?;
+                    let layout = entry.layout().unwrap();
+                    let mut run = Combat::default();
+                    run.plan_hunts(&entry, &maps, layout.starts[0].0)?;
+                    for rule in &layout.quest_rooms {
+                        assert_ne!(rule.position, layout.info.boss_position);
+                        assert!(layout.rooms.iter().all(|r| !r.maps.contains(&rule.map)));
+                        run.spawn(&entry, &maps, rule.map, 1, rule.position)?;
+                        rooms.insert((rule.quest, u32::from(rule.map)));
+                    }
+                    for room in &layout.rooms {
+                        for &map in &room.maps {
+                            run.spawn(&entry, &maps, map, 1, room.position)?;
+                            for m in run.alive.values() {
+                                enemies.insert((
+                                    index,
+                                    u32::from(m.monster_index),
+                                    if m.is_apc() { 2 } else { 1 },
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut counts = [0; 4];
+    let mut absent = BTreeSet::new();
+    for (key, q) in Quest::catalog(&pvf)? {
+        if !matches!(q.definition.job_change, Some(1 | 2)) {
+            continue;
+        }
+        let kills = || {
+            enemies
+                .iter()
+                .map(|&(dungeon, enemy, enemy_type)| QuestEvent::Killed {
+                    dungeon,
+                    difficulty: 3,
+                    enemy,
+                    enemy_type,
+                })
+        };
+        match &q.objective {
+            Objective::Hunt(rows) => {
+                counts[0] += 1;
+                let mut remaining = q.objective.initial_progress();
+                for event in kills() {
+                    loop {
+                        let next = event.advance(&q.objective, remaining);
+                        if next == remaining {
+                            break;
+                        }
+                        remaining = next;
+                    }
+                }
+                for (i, row) in rows.iter().enumerate() {
+                    if remaining >> (i * 9) & 511 != 0 {
+                        absent.insert((key, "hunt", row.enemy));
+                    }
+                }
+            }
+            Objective::ConditionUnderClear {
+                dungeon, condition, ..
+            } => {
+                counts[1] += 1;
+                let dungeon = u16::try_from(*dungeon)?;
+                let mut result = ClearResult {
+                    dungeon,
+                    difficulty: 3,
+                    elapsed_ms: 0,
+                    revivals: Some(0),
+                    members: 1,
+                    hits: Some(0),
+                    technique: None,
+                    style: None,
+                    rank: None,
+                };
+                match *condition {
+                    ClearCondition::Party(n) => {
+                        result.members = 0;
+                        assert!(!q.objective.cleared(result));
+                        result.members = 2;
+                        assert_eq!(q.objective.cleared(result), n != 1);
+                        result.members = 1;
+                    }
+                    ClearCondition::Rank(n) => result.rank = Some(n),
+                    ClearCondition::Technique(n) => result.technique = Some(n),
+                    ClearCondition::Style(n) => result.style = Some(n),
+                    _ => {}
+                }
+                if !dungeons.contains(&dungeon) || !q.objective.cleared(result) {
+                    absent.insert((key, "clear", dungeon.into()));
+                }
+            }
+            Objective::ClearMap { map, .. } => {
+                counts[2] += 1;
+                if !rooms.contains(&(key, *map)) {
+                    absent.insert((key, "map", *map));
+                }
+            }
+            _ => {}
+        }
+        if !q.definition.monster_items.is_empty() {
+            counts[3] += 1;
+            let supported: BTreeSet<_> = kills()
+                .flat_map(|event| event.drops(&q.definition))
+                .filter(|row| row[1] > 0 && row[2] > 0 && row[3] != 0)
+                .map(|row| row[0])
+                .collect();
+            for row in &q.definition.monster_items {
+                if !supported.contains(&row[3]) {
+                    absent.insert((key, "drop", row[3].try_into()?));
+                }
+            }
+        }
+    }
+    assert_eq!(counts, [40, 35, 1, 39]);
+    assert!(absent.is_empty(), "未匹配到怪物或地图 {absent:?}");
     Ok(())
 }
 

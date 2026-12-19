@@ -1,5 +1,6 @@
 //! 94F3A0 的物品捕获和释放。沿用说明窗登记的可见格，包含没有按钮的空格。
-use super::{ItemHover, SIZE, Slot};
+use super::{ItemHover, SHOP_ITEM, SIZE, Slot};
+use crate::cursor::CursorAction;
 use crate::game_ui::emblem::TEMP_SPACE;
 use crate::{
     input::contains,
@@ -104,12 +105,11 @@ impl Scene {
             .find(|s| s.hit.after == hit.after && s.hit.address() == hit.address())
     }
 
-    /// Alt 只作用于可拾取的装备。等待解锁期间的下一次操作是重新锁定。
-    pub(crate) fn item_lock_cursor(
+    /// A6C0B6 读取当前操作模式。转换指针不依赖悬停格，Alt 只作用于可拾取的装备。
+    pub(crate) fn item_action_cursor(
         &self,
         hit: Option<&ItemHover>,
     ) -> Option<crate::cursor::CursorAction> {
-        use crate::cursor::CursorAction;
         if !self.items.lock_selection || self.items.capture.is_some() {
             return None;
         }
@@ -153,9 +153,8 @@ impl Scene {
         {
             return false;
         }
-        if hit.context == 5 && self.items.trading == Some(4) {
-            let source = hit.address();
-            self.emit(owner, EventKind::ShopItem(source.slot, source.id));
+        if hit.context == SHOP_ITEM {
+            self.pressed = Some((owner, 0));
             return true;
         }
         // BC9480 → +64 → A2AD50 取左键按下沿。只返还尚在临时容器的物品。
@@ -179,8 +178,12 @@ impl Scene {
         {
             return false;
         }
-        if self.items.repairing || self.items.upgrading || self.items.trading.is_some() {
-            self.emit(owner, EventKind::ItemPicked(source));
+        // 9693CB、96942A 的 21h 模式拦截抓取，9694A0 等左键释放再选择目标。
+        if self.cursor_action.selects_item() {
+            self.pressed = Some((owner, 0));
+            return true;
+        }
+        if self.cursor_action != CursorAction::Normal {
             return true;
         }
         self.items.capture = Some(Capture {
@@ -229,6 +232,10 @@ impl Scene {
             if route.grid == TEMP_SPACE {
                 return slots.find_map(|s| {
                     let [x, y] = s.position(self);
+                    // 9FB260 的寄信槽只在图标四边各扩两像素。
+                    if s.hit.context == super::MAIL_ITEM {
+                        return contains([x - 2, y - 2, SIZE + 4, SIZE + 4], p).then(|| s.current(self));
+                    }
                     // 9BD7B0 的物品箱接受 55×55 区域，实际图标偏移为 (15,15)。
                     let Some(socket) = s.socket else {
                         return contains([x - 15, y - 15, 55, 55], p).then(|| s.current(self));
@@ -277,9 +284,43 @@ impl Scene {
 
     /// 只发送一次释放事件；原地释放仍保留普通按钮的单击。
     pub(crate) fn release_item(&mut self) -> bool {
+        // 97B37D、9694A0 取释放时的格子，按下后移出窗口不会提交。
+        if self.items.capture.is_none()
+            && let Some((owner, 0)) = self.pressed
+            && let Some(hit) = self.hovered_item()
+            && hit.item.is_some()
+            && self.item_hit_slot(&hit).is_some_and(|s| s.owner == owner)
+        {
+            let source = hit.address();
+            if hit.context == SHOP_ITEM {
+                if matches!(self.cursor_action, CursorAction::Normal | CursorAction::Buy | CursorAction::Produce) {
+                    self.emit(owner, EventKind::ShopItem(source.slot, source.id));
+                }
+            } else if self.cursor_action.selects_item()
+                && self.items.routes.iter().any(|r| r.owner == owner)
+            {
+                self.emit(owner, EventKind::ItemPicked(source));
+            } else {
+                return false;
+            }
+            self.pressed = None;
+            return true;
+        }
         let Some(capture) = self.items.capture else {
             return false;
         };
+        // 97B3A8..97B4AA 把拖至商店本体的装备交回同一报价入口。
+        if self.pressed == Some((capture.owner, 0))
+            && matches!(capture.source.space, 0 | 7)
+            && let Some((control, _)) = self.hit()
+            && let Some(index) = self.control_window(control)
+            && self.control_windows[index].first == control
+            && self.items.slots.iter().any(|s| s.owner == control && s.hit.context == SHOP_ITEM)
+        {
+            self.cancel_item_drag();
+            self.emit(control, EventKind::ShopDrop(capture.source));
+            return true;
+        }
         let target = self
             .item_target(true)
             .filter(|h| h.address() != capture.source);
@@ -391,7 +432,7 @@ impl Scene {
             })
             .map(|s| {
                 let [x, y] = s.position(self);
-                let pad = if s.socket.is_some() { 2 } else { 0 };
+                let pad = if s.socket.is_some() || s.hit.context == super::MAIL_ITEM { 2 } else { 0 };
                 [x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2]
             })
             .collect::<Vec<_>>();

@@ -1,0 +1,50 @@
+# 角色经验书与 INCREASE_STATUS
+
+## 范围
+
+消耗栏的四本角色经验书都是 `[stackable type]` 为 `[etc] 1`、最低等级 1、全职业、堆叠上限 1000 的物品。路径以 `stackable/` 为根，正文摘要见[原始清单](../pvf-script/items/files.tsv)。STK 未声明经验量。下表按参考服 PermanentItemRules 的效果 1 与中英文名称、说明交叉核对。决斗经验、公会经验、SP 书和经验加成药不使用这份面值表。
+
+| 编号 | STK | 角色经验 |
+| ---: | --- | ---: |
+| 1034 | book_exp1.stk | 100 |
+| 1035 | book_exp2.stk | 1000 |
+| 1036 | book_exp3.stk | 10000 |
+| 1037 | book_exp4.stk | 100000 |
+
+## 客户端证据
+
+本地 Citris-60，PVF 版本 50325，项目 Script.pvf SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。raw-exe/DNF.exe SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。下列为 PE32 静态地址，基址 00400000，按十六进制记录。
+
+1. 5956A0 工厂在 59595B 按编号减去 3FA，经 596D3C 和 596D2C 两表将四项分到 596BC7。596BE9 调 592240，派生实例虚表 D360F4 的 +C4 为 47D840，+C0 为 5AACD0。类型 11 返回 2。右键和快捷键经过[物品使用资格](use-feedback.md)汇合到 48A400，走 +C0。
+2. 5AAD0F 调 486370，按编号取主背包第一堆。5AAD28 读取模式，非城镇走 5AAD32，类别 16、词条 4B1、RECIPE_NOTICE。四项在城镇经 5AAD98 直接调用 5AAC90，无确认框。5AACAD 先调用 47F700，5AACBC 再调用 489890。这里只产生个人经验和使用反馈，没有临时增益、战斗对象、伤害或命中。
+3. 8D8C68..8D8C89 解析 [use wav] 至 +B8，4806D4 复制到实例 +70，虚表 +18 的 48BE20 返回实例 +8。47F7E8..47F804 按返回值 +68 取声音，经使用者 +118 播放。四项均为 EXPERIENCE_UP_ITEM。运行 `python tools/audio_resources.py` 生成独立声音增量包，RECIPE_NOTICE 复用组队包的 otherJoin.wav。
+4. 4898D6..4898F4 发送十进制命令 32，仅有槽号 u16。410800..410818 按命令减一查 4202B8 和 41FFF0，进入 415DFD。成功后 415E24..415E44 依次读取槽 u16、效果 u8、数值 u32、附加值 u16，普通堆叠经 415EBF 调 487010 减一。失败码 19 经 416696 走日志分支。
+5. 效果 1 经 415F93..415FDA 以实际增量填词条 304，类别 17。41602C..416032 将增量并入旧总量交给 +5D8。随后[通知 37 和身份详情](experience.md)更新绝对进度、等级、技能点、属性和升级反馈。窗口先记入已提示的经验，避免通知 37 再显示一次。416066 的负进度分支未在正常进度样本中验证。
+
+REA 静态记录按工厂、资格、分派、派生使用、公共使用排列。
+
+- `ev_e6c659ec27f8577c048dbe1338905b039d814ca06124abbac5a3f16eabca0bc6`
+- `ev_8de7dadb3e62815494db3b9f77d81f970f77bf10cd1411c7789d23d0f2f497e7`
+- `ev_d7a17beb51a7953458897d50a2d0599969b04e84970d5c7fdeb4b919e19a00e9`
+- `ev_cc7d15aab8a0aec494871f1afff78ef26767b91a23801f28b94a3c1fe918089e`
+- `ev_c7074ba9fe60e900e480ce9750ee9fb67978fe9c109d85627be4ef1edc2dac75`
+
+## 频道与事务
+
+对照本地 Citris60-Server-src-20261206，路径相对 src/Citris60.Server。该源码只作为参考服证据。
+
+| 路径 | SHA-256 |
+| --- | --- |
+| Proto/PacketIds.cs | abd1b69980df904446ffc1cc2e01e1343048a2ad819b6b370f9dada1e86f2448 |
+| Handlers/Items/PermanentItemHandlers.cs | 891ec23574f96b3a737bbdefde7b5b0daa05faefc31b54d7a2a4ac8e68aae2f2 |
+| Rules/Items/EquipmentAndConsumableRules.cs | 6883b5443f5de146a737b9cee47cf55d4422df2f28f2fb7f1164cc4d4e695cfc |
+| Data/Inventory/CharacterStore.ItemLocksAndTimed.cs | 4a54e21b1a13b160c154380b06b8d07e7a3ab004af6735790c0f679e2a91646d |
+| Data/Character/CharacterStore.Experience.cs | f707874429191922dcad88dc019a723c61710af3d259a432a0f19323a6ccafcc |
+
+Handle_INCREASE_STATUS 和 ConsumePermanentItem 从空间 0 的 3 至 8 或 41 至 72 槽取真实模板及数量。参考服检查加载、死亡和等级。项目频道额外按原客户端城镇限制及首堆选择复核，并检查租约、锁定、实例期限和数据库余量。扣一件和 [add_experience](../../crates/server/src/experience.rs) 共用事务。按项目规则只在升级时发整级 SP，跨级逐级累计。满级仍扣书，回包增量为 0，临近上限时只回报能增加的部分。
+
+拒绝返回 0、19。成功返回 1、槽号、效果 1、实际增量和附加值 0。自身依次收通知 37、必要时恢复体力的通知 4、USERINFO 0 与 1、可接任务通知 21。成功回复承担扣减，不另发通知 14。街道和队伍沿用原有身份同步，不广播私人经验或背包。没有新增对等发书或结算消息。
+
+## 验证边界
+
+[Python 回归](../../tests/test_experience_books.py)在隔离映像中检查工厂表、虚表、模式分派、命令写入和回复入口，模式读取由测试提供。另以临时数据库、回环频道及正式 Rust 离屏客户端验证。未启动原客户端进行联机对照。

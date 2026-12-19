@@ -14,6 +14,63 @@ use anyhow::Result;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
+/// 601090 只改实例的前三个 DELAY 和中间两帧透明度。屏幕层不跟随镜头平移。
+#[derive(Clone, Copy)]
+pub struct FlashScreen {
+    pub origin: [i32; 3],
+    pub start: i32,
+    pub spans: [i32; 3],
+    pub rgba: [u8; 4],
+    pub effect: i16,
+    pub layer: dnf_pvf::town::Layer,
+}
+impl FlashScreen {
+    /// 6011F0 在 ANI 结束时删除实例。中段允许零延迟，按两侧的插值帧过渡。
+    pub fn sample(&self, now: i32) -> Option<[u8; 4]> {
+        let [rise, hold, fall] = self.spans;
+        let age = now.wrapping_sub(self.start);
+        if age < 0 || age >= rise + hold + fall {
+            return None;
+        }
+        let mut color = self.rgba;
+        let alpha = i32::from(color[3]);
+        if age < rise {
+            color[3] = (alpha * age / rise) as u8;
+        } else if age >= rise + hold {
+            color[3] = (alpha * (rise + hold + fall - age) / fall) as u8;
+        }
+        Some(color)
+    }
+}
+
+/// 880430 的定帧残影独立持有坐标、朝向、图层和起止颜色。没有碰撞身份。
+pub struct Afterimage {
+    pub motion:BodyMotion,
+    pub clock:CNRDAnimation,
+    pub position:[i32;3],
+    pub mirrored:bool,
+    pub layers:Vec<(i32,String,[u32;2])>,
+    pub start:i32,
+    pub duration:i32,
+    pub rgb_ms:i32,
+    pub colors:[[u8;4];2],
+}
+impl Afterimage {
+    /// 5BA1D3 以 +8 插值 RGB，5BA286 对高字节单独使用 +0 的寿命，880545 到期销毁。
+    pub fn color(&self, now: i32) -> Option<[u8; 4]> {
+        let age = now.wrapping_sub(self.start);
+        if age >= self.duration {
+            return None;
+        }
+        let color: [u8; 4] = std::array::from_fn(|i| {
+            let span = if i == 3 { self.duration } else { self.rgb_ms };
+            truncate_i32(interpolate_range(
+                self.colors[0][i].into(), self.colors[1][i].into(), age, span,
+            )) as u8
+        });
+        (color[3] != 0).then_some(color)
+    }
+}
 pub const ARMOR_DAMAGE: &str = "common/commoneffect/animation/superarmordamage.ani";
 const ARMOR_PARTICLE: &str = "common/commoneffect/particle/superarmor_damage_particle.ptl";
 const CANCEL_MS: i32 = 600;
@@ -274,5 +331,59 @@ impl ArmorOutline {
             color,
             hit_offset: None,
         })
+    }
+}
+
+/// 63C860、87E660、87EDC0 的 CNDrawTail 距离模式。保存世界坐标，绘制时才投影。
+pub struct CNDrawTail {
+    path: std::collections::VecDeque<[i32; 3]>,
+    layers: Vec<(usize, u8)>,
+    step: i32,
+    forward: bool,
+}
+
+impl CNDrawTail {
+    /// 63C930 每个样本绑定一个动画槽和透明度。
+    pub fn new(layers: Vec<(usize, u8)>, step: i32, forward: bool) -> Self {
+        Self { path: Default::default(), layers, step, forward }
+    }
+
+    /// 87E160 先将 Z 从 Y 减去，按投影后两点的距离取样。
+    fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
+        let dx = f64::from(a[0] - b[0]);
+        let dy = f64::from((a[1] - a[2]) - (b[1] - b[2]));
+        truncate_i32(dx.hypot(dy))
+    }
+
+    /// 87E660 不将同一位置的多次绘制计入轨迹。
+    pub fn advance(&mut self, point: [i32; 3]) {
+        if self.path.front().is_none_or(|&p| Self::distance(p, point) >= self.step) {
+            self.path.push_front(point);
+            self.path.truncate(self.layers.len() + 1);
+        }
+    }
+
+    /// 87E7C0 从头部向后寻找足够远的历史点，87E210 按构造时指定的方向绘制。
+    pub fn samples(&self) -> impl Iterator<Item = (usize, u8, [i32; 3])> {
+        let mut points = Vec::with_capacity(self.layers.len());
+        if let Some(&start) = self.path.front() {
+            let mut head = start;
+            let mut next = 1;
+            for &(slot, alpha) in &self.layers {
+                points.push((slot, alpha, head));
+                while next < self.path.len() && Self::distance(head, self.path[next]) < self.step {
+                    next += 1;
+                }
+                let Some(&end) = self.path.get(next) else { break };
+                let distance = Self::distance(head, end);
+                head = std::array::from_fn(|i| {
+                    truncate_i32(interpolate_range(head[i] as f32, end[i] as f32, self.step, distance))
+                });
+            }
+        }
+        if !self.forward {
+            points.reverse();
+        }
+        points.into_iter()
     }
 }

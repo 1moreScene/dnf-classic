@@ -21,6 +21,8 @@ pub struct TownPlayer {
     #[serde(skip)]
     pub(super) effects: super::effects::AttachedAnimations,
     #[serde(skip)]
+    pub(super) career: crate::appearance::career::Effects,
+    #[serde(skip)]
     activity: u8,
 }
 
@@ -33,6 +35,99 @@ pub(super) fn load_motions(
         AppearanceMotion::load(assets, character, "[rest motion]")?,
         AppearanceMotion::load(assets, character, "[move motion]")?,
     ])
+}
+
+/// 相同身份、装备和坐标只切换成长字节，远端角色不经过离场即可替换转职外观。
+#[cfg(test)]
+#[test]
+fn career_remote() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for name in [
+        "character-resources.json",
+        "appearance-resources.json",
+        "job-resources.json",
+        "town-resources.json",
+        "town-player-resources.json",
+        "town-object-resources.json",
+    ] {
+        assets.mount(name)?;
+    }
+    let entry = AreaState {
+        actor_id: 1,
+        town: 1,
+        area: 0,
+        position: [785, 158],
+        direction: 5,
+    };
+    let mut scene = TownScene::enter(&mut assets, entry.clone())?;
+    let other = AreaState {
+        actor_id: 2,
+        ..entry
+    };
+    let mut display = crate::scene::Scene::from_document(
+        "town",
+        dnf_pvf::ui::Document { encoding: "utf-8-bom", controls: vec![] },
+        &mut assets,
+    )?;
+    for (growth, plays) in [(0,false),(1,true),(1,false),(17,true),(17,false),(3,true),(19,true),(0,false)] {
+        let c = Character {
+            slot: 2,
+            name: "队友".into(),
+            job: 0,
+            growth,
+            level: 48,
+            pvp_grade: 0,
+            appearance: vec![],
+        };
+        let body = CurrentCharacterInfo::body(2, &c, &[], 100, 0)?;
+        scene.receive(
+            &mut assets,
+            &Frame {
+                kind: 0,
+                opcode: USERINFO,
+                body: body.clone(),
+            },
+            display.elapsed_ms,
+        )?;
+        if scene.players.is_empty() {
+            scene.receive(
+                &mut assets,
+                &Frame {
+                    kind: 0,
+                    opcode: town::USER_AREA,
+                    body: other.body(),
+                },
+                0,
+            )?;
+        }
+        // 重播同一身份帧不能重置发射器或重复播放。队友的时钟不能提交本人的弹窗。
+        scene.advance_players(&mut display)?;
+        scene.receive(&mut assets, &Frame { kind: 0, opcode: USERINFO, body }, display.elapsed_ms)?;
+        display.elapsed_ms += 1300;
+        scene.advance_players(&mut display)?;
+        assert_eq!(display.audio.drain().iter().filter(|command| matches!(command,
+            crate::audio::Command::Play { tag, .. } if tag == "JOB_CONVERTER")).count(), usize::from(plays));
+        assert!(scene.take_class_change(display.elapsed_ms).is_none());
+        let player = &scene.players[&2];
+        assert_eq!(player.character.growth, growth);
+        for motion in &player.appearances {
+            let layers = motion
+                .layers
+                .iter()
+                .filter(|p| p.contains("/growtype/"))
+                .count();
+            assert_eq!(
+                layers,
+                match c.grow_type() {
+                    1 => 1,
+                    3 => 2,
+                    _ => 0,
+                }
+            );
+        }
+    }
+    Ok(())
 }
 
 /// 新建角色没有穿戴记录，沿用选角职业外观。已有穿戴行按槽覆盖，不改变背包。
@@ -65,6 +160,9 @@ impl TownScene {
                     self.effects
                         .level_up(assets, self.local_level, character.level, now_ms)?;
                 self.local_level = character.level;
+                if let Some(old) = self.local_growth.replace(character.growth) {
+                    changed |= self.effects.change(assets, old, &character, now_ms)?;
+                }
                 continue;
             }
             if self.private {
@@ -73,6 +171,7 @@ impl TownScene {
             town_appearance(&mut character)?;
             if let Some(existing) = self.players.get_mut(&id) {
                 if matches!(existing.activity, 0 | 7) {
+                    changed |= existing.effects.change(assets, existing.character.growth, &character, now_ms)?;
                     changed |= existing.effects.level_up(
                         assets,
                         existing.character.level,
@@ -81,9 +180,11 @@ impl TownScene {
                     )?;
                 }
                 if existing.character.job != character.job
+                    || existing.character.grow_type() != character.grow_type()
                     || existing.character.appearance != character.appearance
                 {
                     existing.appearances = load_motions(assets, &character)?;
+                    existing.career = crate::appearance::career::Effects::load(assets, existing.appearances[0].career)?;
                 }
                 changed |= existing.character != character;
                 existing.character = character;
@@ -127,6 +228,7 @@ impl TownScene {
             existing.motion = motion;
         } else if let Some(character) = self.identities.remove(&id) {
             let appearances = load_motions(assets, &character)?;
+            let career = crate::appearance::career::Effects::load(assets, appearances[0].career)?;
             self.players.insert(
                 id,
                 TownPlayer {
@@ -134,6 +236,7 @@ impl TownScene {
                     player,
                     motion,
                     appearances,
+                    career,
                     balloon: Default::default(),
                     effects: Default::default(),
                     activity: 0,
@@ -222,6 +325,8 @@ impl TownScene {
         let mut changed = self.effects.advance(scene)?;
         for user in self.players.values_mut() {
             changed |= user.effects.advance(scene)?;
+            // 4B778F 只有本人可以打开结果窗。其他角色只释放本次发射器。
+            user.effects.take_change(now_ms);
             let before = (user.player.position(), user.motion);
             user.motion = user
                 .player

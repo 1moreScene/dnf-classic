@@ -160,13 +160,8 @@ impl Samples {
                 .into_iter()
                 .max_by_key(|p| p.iter().filter(|&&m| m != 0).count())
                 .unwrap_or_default();
-            for mask in plan {
-                item.avatar_sockets.extend_from_slice(&mask.to_le_bytes());
-                item.avatar_sockets.extend_from_slice(&0u32.to_le_bytes());
-                if mask != 0 {
-                    sockets.push(mask);
-                }
-            }
+            item.avatar_sockets = dnf_pvf::equipment::empty_avatar_sockets(plan);
+            sockets.extend(plan.into_iter().filter(|&mask| mask != 0));
             catalog
                 .1
                 .validate(a, item.durability, &item.avatar_sockets)?;

@@ -104,8 +104,7 @@ class TownEquipment(unittest.TestCase):
         self.create()
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
             db.execute('UPDATE characters SET level=60')
-            db.execute('INSERT INTO character_progress(character_id,stamina) '
-                       'SELECT character_id,? FROM characters', (stamina,))
+            db.execute('UPDATE character_progress SET stamina=?', (stamina,))
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                            'SELECT character_id,3,?,?,? FROM characters', items)
 

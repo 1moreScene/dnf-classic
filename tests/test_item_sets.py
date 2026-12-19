@@ -113,6 +113,10 @@ def reference():
         assert index not in part and (len(row) - 2) % 4 == 0
         members = [[slots[row[i+1]], label(row[i]), []] for i in range(2, len(row), 4)]
         part[index] = definition(f'part {index}', members, parse(read('equipment/' + row[1])))
+        if all(slot < 9 for slot, _, _ in members):
+            # 同版 Strings/equipment.txt 保留装扮套装中文名，按 EQU 文件名独立核对。
+            key = row[1].split('/')[-1].split('.')[0] + '_set_name'
+            part[index]['title'] = labels.get(key, part[index]['title'])
     listing = re.findall(r'(\d+)\s+\x60([^\x60]+)\x60', read('equipment/equipment.lst'))
     for number, path in listing:
         body = read('equipment/' + path)

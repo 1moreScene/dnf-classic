@@ -44,7 +44,12 @@ impl CNRDAuraModule {
 
     /// 577E00、4A6CE0 的平面距离先修正纵轴并截断，纵深与高度分开。
     pub fn contains(&self, owner: AuraActor, target: AuraActor) -> bool {
-        if target.excluded || target.team != owner.team {
+        self.contains_relation(owner, target, false)
+    }
+
+    /// 6403D0 区分友方和敌方场地，距离和排除条件保持相同。
+    fn contains_relation(&self, owner: AuraActor, target: AuraActor, enemy: bool) -> bool {
+        if target.excluded || (target.team != owner.team) != enemy {
             return false;
         }
         let distance = object_distance(owner.position, target.position);
@@ -58,6 +63,11 @@ impl CNRDAuraModule {
 
     /// 578430 的扫描间隔由各自的构造调用点传入，成员的销毁不等下一次距离检查。
     pub(crate) fn scan(&mut self, now: i32, source: AuraActor, actors: &[AuraActor], interval: i32) {
+        self.scan_relation(now, source, actors, interval, false);
+    }
+
+    /// 同一个扫描器保留场地指定的阵营关系。
+    pub(crate) fn scan_relation(&mut self, now: i32, source: AuraActor, actors: &[AuraActor], interval: i32, enemy: bool) {
         if self.last_scan.is_some_and(|t| now.wrapping_sub(t) < interval) {
             self.members
                 .retain(|id| actors.iter().any(|a| a.identity == *id));
@@ -66,7 +76,7 @@ impl CNRDAuraModule {
         self.last_scan = Some(now);
         self.members = actors
             .iter()
-            .filter(|a| self.contains(source, **a))
+            .filter(|a| self.contains_relation(source, **a, enemy))
             .map(|a| a.identity)
             .collect();
     }

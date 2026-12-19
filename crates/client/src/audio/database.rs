@@ -38,6 +38,15 @@ pub(super) enum Pcm {
 }
 
 impl Pcm {
+    /// 只越过连续的数字静音，保留最弱的非零采样。全静音样本仍按原长度结束。
+    pub fn onset(&self) -> usize {
+        match self {
+            Self::Unsigned8(data) => data.iter().position(|&s| s != 128),
+            Self::Signed16(data) => data.chunks_exact(2).position(|s| s != [0, 0]),
+        }
+        .unwrap_or(0)
+    }
+
     /// 采样点数决定循环边界和父级声音组的完成时刻。
     pub fn len(&self) -> usize {
         match self {
@@ -60,6 +69,7 @@ impl Pcm {
 #[derive(Debug)]
 pub(super) struct Tag {
     pub kind: Kind,
+    pub weapon: bool,
     pub volume_adjust: i32,
     pub volume_range: i32,
     // BEB710 保存此值，BE8B96 选择满槽替换对象时读取的却是声源相对位置。
@@ -146,6 +156,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
     let mut undefined = HashSet::new();
+    let mut weapon_roots = HashSet::<String>::new();
     for name in [
         "combat-audio.json",
         "use-feedback-audio.json",
@@ -163,8 +174,12 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "equipment-weapon-audio.json",
         "initial-skill-audio.json",
         "common-skill-audio.json",
+        "swordman-skill-audio.json",
         "expert-production-audio.json",
         "npc-dialog-audio.json",
+        "quest-audio.json",
+        "class-change-audio.json",
+        "tutorial-audio.json",
         "throw-audio.json",
         "dungeon-audio.json",
         "dungeon-maps-audio.json",
@@ -180,6 +195,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "party-audio.json",
         "channel-audio.json",
         "experience-audio.json",
+        "experience-book-audio.json",
         "stamina-audio.json",
         "avatar-audio.json",
         "emblem-audio.json",
@@ -193,6 +209,10 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
             continue;
         }
         let additional: serde_json::Value = serde_json::from_slice(&fs::read(extra)?)?;
+        // 使用 CHR、EQU 和射击资料登记的入口，不能按 WAV 路径修改共享样本。
+        if name == "equipment-weapon-audio.json" {
+            weapon_roots = serde_json::from_value(additional["roots"].clone())?;
+        }
         ensure!(
             additional["database"] == manifest["database"],
             "audio database differs"
@@ -324,6 +344,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
                 };
                 let tag = Tag {
                     kind,
+                    weapon: weapon_roots.contains(&id),
                     volume_adjust: (number(&node, "VOLUME_ADJUST")? * 100.) as i32,
                     volume_range: (number(&node, "VOLUME_ADJUST_RANGE")? * 100.) as i32,
                     _priority: number(&node, "PRIORITY")? as i32,

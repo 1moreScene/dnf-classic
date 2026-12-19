@@ -54,6 +54,16 @@
 
 例如鬼剑士 CHR 中下标为 1 的武器行依次给出 `R_KATANAA`、`KATANAB`、`R_KATANAA_HIT`、`KATANAB_HIT`。其中 `R_KATANAA` 的三个分支由原 XML 选择。`tests/test_combat_resources.py` 检查归档目录，`audio::tests::combat_audio` 对清单中的每个根标签执行播放与混音。
 
+### 武器音效起播时间
+
+鬼剑士 CHR 的光剑行下标为 5。普通挥剑用 `R_BEAMSWDA`，命中才用 `R_BEAMSWDA_HIT`。本地 Citris-60 的 `audio.xml` 把两个命中分支都指向 `beamSwdA_hit_01.wav`，没有声明 ITEM 延迟。原包和项目包的这份 WAV 正文相同，开头有 3723 个连续的 PCM8 静音采样，按 44100 Hz 计算约为 84.42 毫秒。三个挥剑样本开头的静音均不足 1 毫秒。
+
+按项目本次选定的播放策略，`equipment-weapon-audio.json` 的 `roots` 触发的单次 EFFECT 在选定样本后跳过开头连续的纯静音。PCM8 的静音值是 128，PCM16 的静音值是 0。全静音样本保留原长度。其他入口共用的 WAV、循环、环境声、音乐和 XML 指定的延迟保持原样。该策略只改播放游标，未改资源或提前结算命中，未证实原版 FMOD 有相同处理。
+
+窗口在控制器更新结束后先提交动作声音，绘制期间新增的 ANI 声音仍在绘制后交付。设备每取一块才允许混音线程补一块，通常预混 10 毫秒，遇到更大的回调或欠载时增加一块。旧实现会在两块队列已满时先混出第三块，再等待入队。
+
+`python tests/test_audio.py AudioTests.test_light_sword_audio` 检查原包、空挥、命中和随机分支。`cargo test --locked -p dnf-client --lib weapon_device_latency -- --ignored --nocapture` 在本机测量从提交命令到检测到设备回调非零采样的时间，输出给扬声器的样本全部清零。该读数包含轮询等待，不能代表按键到扬声器的完整延迟。
+
 ## 怪物命中音
 
 普通怪物和投掷物沿 `[attack info]` 读 ATK 的 `[hit wav]`。例如 `monster/goblin/attackinfo/attack1.atk` 选用 `STAFF_HIT`，本地 Citris-60 的 `audio.xml` 第 1736 行直接指向 `sounds/effect/staff_hit.wav`。原先只有角色战斗和场景音频清单，哥布林击中角色时请求该标签会在 `AudioProcessor::play` 失败。

@@ -76,6 +76,33 @@ pub(crate) fn load_motion(pvf: &Archive, path: &str) -> Result<Arc<ParticleDocum
 }
 
 impl ObjectWorld {
+    /// 4FA8F0 技能的单次 PTL 副本，原始模板不能被某一击的寿命或角度污染。
+    pub(crate) fn skill_particle(&mut self,definition:Arc<ObjectDefinition>,doc:&ParticleDocument,
+        motion:&dnf_protocol::peer::StraightParticle,level:i32,now:i32,peer:Option<Identity>)->Result<&mut PassiveObject>{
+        let mut doc=doc.clone();
+        doc.life=Some(motion.life);
+        let m=ParticleMovement::from(motion);
+        doc.rotation=m.rotation.map(i32::from);
+        let id=self.spawn_registered(
+            ObjectSpawn{definition,level,master:self.owner.map(Key::Character)},
+            Some(Arc::new(doc)),initial_motion(&m,now),false,peer.map(|[net,id]|(net,Some(id))))?;
+        self.instances.iter_mut().find(|o|o.id==id).context("missing skill particle")
+    }
+
+    /// 4FA8F0 的完整运动块保留 PTL 的变速段。技能附加数据在控制端与接收端交给同一派生类。
+    pub(crate) fn skill_motion(&mut self, definition:Arc<ObjectDefinition>, doc:Arc<ParticleDocument>,
+        packet:Packet, now:i32, peer:bool) -> Result<()> {
+        ensure!(packet.index as u32==definition.index, "inconsistent object index");
+        let params=super::additional::Parameters::parse(&definition,&packet.data)?;
+        let id=self.spawn_registered(
+            ObjectSpawn{definition,level:packet.parameter,master:self.owner.map(Key::Character)},
+            Some(doc),initial_motion(&packet.motion,now),false,peer.then_some((packet.identity[0],Some(packet.identity[1]))))?;
+        let obj=self.instances.iter_mut().find(|o|o.id==id).context("missing skill particle")?;
+        obj.install_parameters(params)?;
+        if !peer && packet.owner!=[u16::MAX,0] {obj.particle_creation=Some(Box::new(packet));}
+        Ok(())
+    }
+
     /// 4FA848 在坐标和朝向被覆盖后写出参数。先入队创建，再发该对象的首帧消息。
     pub(crate) fn create_moving(
         &mut self,

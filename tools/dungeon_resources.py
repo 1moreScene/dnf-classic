@@ -63,6 +63,13 @@ def collect_minimaps(client, root, catalog):
     return build(client, root, images, 'dungeon-minimap-resources.json', prefix='dungeon_minimap')
 
 
+def resource_catalog(pvf):
+    """通过 WDM 的 116、203 展开冰霜幽暗密林、暗黑雷鸣废墟和各入口的指定任务房间。"""
+    return json.loads(subprocess.check_output(
+        ['cargo', 'run', '--locked', '--offline', '-q', '-p', 'dnf-game', '--example', 'dungeon_catalog',
+         '--', pvf, '116', '203'], cwd=ROOT))
+
+
 def main():
     """保留已有洛兰包，按正式建房规则从各地图收集增量，素材正文只读核对。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -77,14 +84,13 @@ def main():
     sound = audio(client, root, False, sounds, refresh_manifest=refresh)
     print(dict(packages=len(report['packages']), images=len(images), scripts=len(scripts), tags=sound['tags']))
     pvf = root / 'Script.pvf'
-    catalog = json.loads(subprocess.check_output(
-        ['cargo', 'run', '--locked', '--offline', '-q', '-p', 'dnf-game', '--example', 'dungeon_catalog', '--', pvf],
-        cwd=ROOT))
+    catalog = resource_catalog(pvf)
     collect_minimaps(client, root, catalog)
     images, scripts, sounds = dependencies(pvf, catalog=catalog)
     for group in ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'dungeon'):
         images.difference_update(json.loads((root / (group + '-resources.json')).read_bytes())['image_candidates'])
-    collect_maps(client, root, images, scripts, refresh_manifest=refresh)
+    # 附加动画补齐后的派生包使用新路径，旧清单引用的 NPK 保持可读。
+    collect_maps(client, root, images, scripts, refresh_manifest=refresh, package_name='dungeon_maps_v3')
     from monster_resources import build_monsters
     build_monsters(catalog, refresh)
     sound = audio(client, root, False, dungeon_maps=sounds, refresh_manifest=refresh)

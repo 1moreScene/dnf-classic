@@ -1,0 +1,103 @@
+//! 原 56B360 记录发动键，B47150 复查整组按键，BC3B90 读取状态计时器。
+//! 各技能自行决定达到上限时立即出手还是继续等待松键。
+use super::{
+    player_skill_environment::PlayerSkillEnvironment, runtime_resources::CharacterResources,
+    skill_control::PlayerSkillControl,
+};
+use crate::{
+    animation::CNRDAnimation, input::KeyBinding, numeric::truncate_i32, random::interpolate_range,
+};
+use anyhow::{Result, ensure};
+use std::{collections::BTreeSet, sync::Arc};
+
+/// 对应角色 +2EA0 的绑定组。每次匹配按本次的指令或快捷栏记录，不动态替换发动键。
+#[derive(Default)]
+pub(crate) struct ChargeInput {
+    keys: Vec<KeyBinding>,
+}
+
+impl ChargeInput {
+    /// 78F96C、7908DB 将绑定组交给同一个技能管理器，失败时不保留上次的键。
+    pub fn matched(
+        &mut self,
+        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
+        skill: i32,
+    ) -> Result<bool> {
+        self.keys.clear();
+        Ok(input
+            .input
+            .match_skill(
+                skill,
+                input.skills,
+                input.checker,
+                Some(&mut self.keys),
+                input.environment,
+            )?
+            .is_some())
+    }
+    /// 78FB11、78FC07、7909F9、790AAA 经 +75C、+38 读取实际发动键。
+    pub fn held(
+        &self,
+        input: &PlayerSkillControl<'_, PlayerSkillEnvironment>,
+        held: &BTreeSet<i32>,
+        res: &CharacterResources,
+    ) -> bool {
+        input
+            .environment
+            .bindings
+            .all_down(&self.keys, held, &res.shortcut_down)
+    }
+}
+
+/// 保留技能声明的原始时长和按速度修正的本次上限。原版未将两者同时用于帧延迟。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ChargeTime {
+    base_ms: i32,
+    limit_ms: i32,
+}
+
+impl ChargeTime {
+    /// 79A38D、79A420..79A436 使用 4C4570 的攻击速度整除，阶段内不随换装重算。
+    pub fn by_attack_speed(base_ms: i32, attack_speed: i32) -> Result<Self> {
+        ensure!(base_ms > 0 && attack_speed > 0, "invalid charge parameters");
+        let limit_ms = base_ms.wrapping_mul(1000) / attack_speed;
+        ensure!(limit_ms > 0, "invalid charge duration");
+        Ok(Self { base_ms, limit_ms })
+    }
+
+    /// 79A3A2..79A3EA 每帧写入基础时长整除帧数，保留动画自身的播放倍率。
+    pub fn prepare_effect(self, clock: &mut CNRDAnimation, now: i32) -> Result<()> {
+        let delay = self.base_ms / clock.clip.frames.len() as i32;
+        for frame in &mut Arc::make_mut(&mut clock.clip).frames {
+            frame.delay_ms = delay;
+        }
+        clock.restart(now)?;
+        clock.advance(now)?;
+        Ok(())
+    }
+
+    /// BC3B90 从状态计时器读取经过时间，命中停顿已经由角色公共入口扣除。
+    pub fn elapsed(res: &CharacterResources) -> i32 {
+        res.now_ms.wrapping_sub(res.state_started_ms).max(0)
+    }
+
+    /// 78FC0A..78FC66 松手或达到上限，发送实际时间，保留跨帧超出的部分。
+    pub fn release_at_limit(self, res: &CharacterResources, down: bool) -> Option<i32> {
+        let elapsed = Self::elapsed(res);
+        (!down || elapsed >= self.limit_ms).then_some(elapsed)
+    }
+
+    /// 79A5D2..79A5FE 由收包时间参数计算 43F720 插值及满蓄标志，副本不查询本机输入。
+    pub fn resolve(self, elapsed: i32, low: i32, high: i32) -> Result<(i32, bool)> {
+        ensure!(self.limit_ms > 0 && elapsed >= 0, "missing charge time");
+        Ok((
+            truncate_i32(interpolate_range(
+                low as f32,
+                high as f32,
+                elapsed,
+                self.limit_ms,
+            )),
+            elapsed >= self.limit_ms,
+        ))
+    }
+}

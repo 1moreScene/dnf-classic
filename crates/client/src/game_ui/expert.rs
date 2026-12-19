@@ -8,6 +8,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 
+const ENCHANTER: WindowKind = WindowKind::Resident(23);
 const WINDOW: WindowKind = WindowKind::Resident(20);
 
 /// A0AC26 和制作窗口同用 EXJ 的当前级上限、称号和词条 44046。
@@ -31,11 +32,16 @@ pub(super) fn expert_title(assets: &Assets, job: u8, exp: u32) -> Result<String>
 impl GameUi {
     /// 953CAC 仅炼金和控偶使用二十号常驻窗。
     pub(super) fn expert_open(&self) -> bool {
-        self.manager.find(WINDOW).is_some()
+        self.manager.find(WINDOW).is_some() || self.manager.find(ENCHANTER).is_some()
     }
 
     /// 场景切换或主动关闭时释放左侧常驻位。
     pub(super) fn close_expert(&mut self) -> Result<()> {
+        if let Some(h) = self.manager.find(ENCHANTER) {
+            self.close_enchant()?;
+            self.manager.close(h)?;
+            self.manager.proc();
+        }
         if let Some(h) = self.manager.find(WINDOW) {
             self.manager.close(h)?;
             self.manager.proc();
@@ -58,11 +64,19 @@ impl GameUi {
             return Ok(true);
         }
         if super::options::index(key).and_then(|k| self.options.current.keys.action(k)) != Some(64)
-            || !self
-                .data
-                .current
-                .as_ref()
-                .is_some_and(|c| matches!(c.expert_job, 2..=4))
+        {
+            return Ok(false);
+        }
+        self.toggle_expert()
+    }
+
+    /// 导航与动作 64 共用职业条件和开店分支。
+    pub(super) fn toggle_expert(&mut self) -> Result<bool> {
+        if !self
+            .data
+            .current
+            .as_ref()
+            .is_some_and(|c| matches!(c.expert_job, 1..=4))
         {
             return Ok(false);
         }
@@ -77,7 +91,18 @@ impl GameUi {
         } else {
             self.close_npc()?;
             self.close_storage()?;
-            self.manager.open(WINDOW, [78, 153])?;
+            // 953CB9 的附魔列表与普通背包配对。选卡后复用个人附魔的 141、142 号窗口。
+            if self.data.current.as_ref().is_some_and(|c| c.expert_job == 1) {
+                self.close_emblem()?;
+                self.close_enchant()?;
+                self.manager.open(ENCHANTER, [78, 153])?;
+                if self.manager.find(WindowKind::Resident(0)).is_none() {
+                    self.manager.open(WindowKind::Resident(0), [334, 40])?;
+                }
+                self.manager.open(WindowKind::Popup(141), [78, 21])?;
+            } else {
+                self.manager.open(WINDOW, [78, 153])?;
+            }
         }
         Ok(true)
     }
@@ -114,6 +139,7 @@ impl GameUi {
         if !self
             .manager
             .find(WINDOW)
+            .or_else(|| self.manager.find(ENCHANTER))
             .is_some_and(|h| Some(h.generation) == e.window_generation)
         {
             return Ok(None);
@@ -129,6 +155,12 @@ impl GameUi {
                     .and_then(|s| s.parse().ok())
                     && self.expert_rows(assets)?.iter().any(|v| v.1 == id)
                 {
+                    if self.manager.find(ENCHANTER).is_some() {
+                        if self.has_enchant_card(assets, id)? {
+                            self.select_enchant_card(id)?;
+                        }
+                        return Ok(Some(None));
+                    }
                     return Ok(Some(Some(id)));
                 }
                 return Ok(None);
@@ -155,6 +187,7 @@ impl GameUi {
         let title = assets
             .strings
             .getStr(match job {
+                1 => 44045,
                 2 => 44043,
                 4 => 44044,
                 _ => return Ok(()),
@@ -258,7 +291,12 @@ impl GameUi {
                     .and_then(|f| f.text.as_ref())
                     .context("missing product name")?,
             )?;
-            let label = format!("{} ({})", name, self.expert_max(assets, id)?);
+            let label = if job == 1 {
+                scene.set_disabled(scene.find(&key)?, !self.has_enchant_card(assets, id)?)?;
+                name
+            } else {
+                format!("{} ({})", name, self.expert_max(assets, id)?)
+            };
             layout::text(
                 scene,
                 assets,
@@ -495,7 +533,7 @@ impl GameUi {
         Ok(max as u8)
     }
     /// 只统计可作为材料消耗的背包槽，数量框和材料预览共用同一口径。
-    fn material_count(&self, assets: &Assets, key: u32) -> Result<u32> {
+    pub(super) fn material_count(&self, assets: &Assets, key: u32) -> Result<u32> {
         let route = dnf_game::inventory::destination(assets.equipped_catalog()?, &assets.pvf, key)?;
         Ok(self
             .data

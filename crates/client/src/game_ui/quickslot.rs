@@ -105,6 +105,15 @@ pub(super) fn draw_cool_time(
 }
 
 impl super::GameUi {
+    /// 用角色已安装的 SKL 和当前槽位执行与频道相同的拖放检查。
+    pub(crate) fn can_move_skill(&self, player: &PlayerCharacter, slots: [u8; 2]) -> bool {
+        self.data.skill_info.as_ref().is_some_and(|info| {
+            dnf_game::skill::slots::can_move_skill(info, slots, |id| {
+                player.runtime.skills.skills.get(&i32::from(id)).map(|skill| &skill.data)
+            })
+        })
+    }
+
     /// 正式服确认换位后和本地测试直接换位时，同步已学技能目录与输入引用。
     pub(crate) fn move_skill_slot(
         &mut self,
@@ -284,6 +293,28 @@ impl Scene {
         Ok(())
     }
 
+    /// 98C8E5..98C96A 教程外露出的技能栏仍可绘制空格高亮，点击和拖动由模态层拦截。
+    fn skill_slot_hover(&self, index: usize, slot: u8, rect: [i32; 4]) -> bool {
+        let Some(p) = self.pointer else { return false };
+        if !self.window_focused
+            || !crate::input::contains(rect, p)
+            || !self.window_allows_hover(index, p)
+        {
+            return false;
+        }
+        if index >= self.modal_start {
+            return true;
+        }
+        let Some(cover) = self.tutorial_cover.filter(|_| !QUICK_SLOTS.contains(&slot)) else {
+            return false;
+        };
+        let state = &self.states[cover.index()];
+        let [x, y] = state.position;
+        state
+            .size
+            .is_some_and(|[w, h]| !crate::input::contains([x, y, w, h], p))
+    }
+
     /// A53E8F..A54000 与 4839E0。源槽捕获时隐藏技能，悬停高亮仍受窗口和模态层遮挡。
     pub(crate) fn draw_skill_slot(
         &mut self,
@@ -298,17 +329,12 @@ impl Scene {
             canvas.sprite(&assets.sprite(EXTENDED, 0)?, x, y);
         }
         if let Some(icon) = &slot.icon
-            && (self.command_mode.is_some() || self.pressed != Some((index, 0)))
+            && (self.cursor_action.command().is_some() || self.pressed != Some((index, 0)))
         {
             icon.draw(assets, canvas, position)?;
         }
         let rect = [x, y, SIZE, SIZE];
-        if index >= self.modal_start
-            && self.window_focused
-            && self.pointer.is_some_and(|p| {
-                crate::input::contains(rect, p) && self.window_allows_hover(index, p)
-            })
-        {
+        if self.skill_slot_hover(index, slot.slot, rect) {
             draw_slot_highlight(assets, canvas, position)?;
         }
         self.add_hit(index, 0, rect, Action::SkillSlot);
@@ -317,7 +343,7 @@ impl Scene {
 
     /// A6C1A5 用普通帧的逻辑画布中心跟随鼠标，图标只在捕获期间出现在窗口之上。
     pub(crate) fn draw_dragged_icon(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
-        if self.command_mode.is_some() {
+        if self.cursor_action.command().is_some() {
             return Ok(());
         }
         if let Some((index, _)) = self.pressed

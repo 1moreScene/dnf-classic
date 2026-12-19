@@ -16,8 +16,9 @@ fn breakable_grass() -> Result<()> {
     let pvf = &assets.pvf;
     let (_, doc) = dnf_pvf::character::Document::for_job(pvf, 0)?;
     let player = &mut active.player;
-    for kind in [2, 0, 1, 3, 4] {
-        player.change_weapon(pvf, &doc, kind)?;
+    use dnf_game::character::weapon::SwordmanWeapon::*;
+    for kind in [Blunt, ShortSword, Katana, GreatSword, Sword] {
+        player.change_weapon(pvf, &doc, kind.index())?;
         let r = &mut player.runtime;
         r.network_identity = Some([0x111, 11]);
         r.controlling = true;
@@ -43,7 +44,7 @@ fn breakable_grass() -> Result<()> {
             .cloned()
             .unwrap();
         r.resources.install_attack(Some(&atk));
-        assert_eq!(r.resources.motions.attack.blood, kind != 2);
+        assert_eq!(r.resources.motions.attack.blood, kind != Blunt);
         let mut map = ObjectWorld::default();
         let [x, y, z] = r.position();
         let point = [x + b[0] + b[3] / 2, y + b[1] + b[4] / 2, z + b[2]];
@@ -64,17 +65,17 @@ fn breakable_grass() -> Result<()> {
         let history = &player.runtime.resources.motions.hit_history.objects;
         assert_eq!(
             history.len(),
-            if kind == 2 { 0 } else { 8 },
-            "kind={kind} box={b:?}"
+            if kind == Blunt { 0 } else { 8 },
+            "kind={kind:?} box={b:?}"
         );
         assert!(map.instances.iter().all(|o| !o.dead));
         assert!(map.take_messages().is_empty());
         player.runtime.resources.install_attack(Some(&atk));
         battle.attack_map_objects(player, &mut map, &mut hits)?;
-        assert!(map.instances.iter().all(|o| o.dead == (kind != 2)));
-        assert_eq!(map.take_messages().len(), if kind == 2 { 0 } else { 8 });
+        assert!(map.instances.iter().all(|o| o.dead == (kind != Blunt)));
+        assert_eq!(map.take_messages().len(), if kind == Blunt { 0 } else { 8 });
         assert!(hits.is_empty());
-        if kind == 2 {
+        if kind == Blunt {
             // 显式 hit info 覆盖 CHR，验证判据独立于职业和武器槽。
             let atk =
                 dnf_game::attack::AttackInfo::from_script(b"[hit info] `[cut]` `[blood]` 0 1")?;

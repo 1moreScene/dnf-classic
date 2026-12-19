@@ -249,6 +249,13 @@ class CharacterTests(unittest.TestCase):
         # setUp 抛错时 unittest 不会调用 tearDown，必须先释放服务端持有的数据库。
         try:
             self.start()
+            # 控制台和普通频道使用相同的城镇前置条件，开场用例保留正式建角默认值。
+            if not getattr(self, 'opening', False):
+                with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                    db.execute("""CREATE TRIGGER IF NOT EXISTS fixture_completed_tutorial
+                        AFTER INSERT ON characters BEGIN
+                        UPDATE characters SET tutorial_completed=1 WHERE character_id=NEW.character_id;
+                        END""")
             register_fixture(self.address)
         except BaseException:
             CharacterTests.tearDown(self)
@@ -325,6 +332,35 @@ class CharacterTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM characters').fetchone()[0],0)
             self.assertTrue(db.execute('SELECT password FROM accounts').fetchone()[0].startswith('$pbkdf2-sha256$'))
 
+    def test_initial_win_points(self):
+        """建角立即发放一次胜点和出生技能，重启、旧角色首次选角均不补发。"""
+        peer = self.peer()
+        peer.roster()
+        self.assertEqual(peer.create('新建角色')[0], b'\1')
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT win_points FROM character_progress').fetchall(), [(10000,)])
+            skills = dict(db.execute('SELECT skill_id,level FROM character_skills'))
+            self.assertTrue(skills)
+            with db:
+                db.execute("INSERT INTO characters(account_id,slot_index,name,job,tutorial_completed) "
+                           "SELECT account_id,1,'旧角色',job,1 FROM characters WHERE slot_index=0")
+            for slot, balance in [(0, 10000), (1, 0), (0, 9300)]:
+                if balance == 9300:
+                    with db:
+                        db.execute('UPDATE character_progress SET win_points=9300 WHERE win_points=10000')
+                    self.stop()
+                    self.start()
+                    peer = self.peer()
+                peer.roster()
+                peer.send(4, bytes([slot]))
+                self.assertEqual(peer.receive()[2][0], 1)
+                frames = peer.read_player_sync()
+                self.assertEqual(struct.unpack_from('<I', frames[5][1], 15)[0], balance)
+                self.assertEqual(dict(db.execute('SELECT skill_id,character_skills.level FROM character_skills '
+                                                'JOIN characters USING(character_id) WHERE slot_index=?', (slot,))), skills)
+                peer.send(7)
+                self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
+
     def test_sixteen_slots_and_reuse(self):
         """验证十六槽上限和删除后重新使用空槽，不覆盖已有角色。"""
         peer=self.peer()
@@ -388,7 +424,7 @@ class CharacterTests(unittest.TestCase):
             db.commit()
         self.start()
         with closing(sqlite3.connect(path)) as db:
-            self.assertEqual(db.execute('SELECT version FROM schema_version').fetchone(),(2,))
+            self.assertEqual(db.execute('SELECT version FROM schema_version').fetchone(),(3,))
             self.assertEqual(db.execute('SELECT name,x,y FROM characters JOIN character_area USING(character_id)').fetchall(),[('old',3,4)])
             self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
             self.assertEqual(db.execute('SELECT * FROM character_completed_quests').fetchall(),[(10,4414)])
@@ -555,6 +591,9 @@ class CharacterPixels(unittest.TestCase):
                 '--events',str(source),'--inspect'],cwd=ROOT,capture_output=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
         states=json.loads(result.stdout)['checkpoints']
+        modal=states['modal']
+        prompt=modal['ui']['states'][modal['control_names'].index('name-prompt')]
+        self.assertEqual(prompt['text'],'请输入名字')
         positions={name:check['flow']['description_scroll'] for name,check in states.items()}
         self.assertEqual(positions['wheel'],2)
         self.assertEqual(positions['outside'],2)

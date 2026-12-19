@@ -6,6 +6,38 @@ use serde::{Deserialize, Serialize};
 pub const CITRIS_COMMAND_142: u16 = 142;
 pub const RECOVER_STAMINA: u16 = 9;
 pub const START_GAME: u16 = 15;
+pub const CHANGE_TUTORIAL_FLAG: u16 = 153;
+pub const LEARN_SKILL_TUTORIAL: u8 = 17;
+pub const USE_SKILL_TUTORIAL: u8 = 45;
+pub const OPEN_SKILL_TUTORIAL: u8 = 46;
+pub const JOB_CHANGE_TUTORIAL: u8 = 64;
+
+/// A79B80 排除城镇提示 19、21、22，正常阅读和确认跳过都登记模块。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeTutorialFlag {
+    pub module: u8,
+    pub request_reward: bool,
+}
+
+impl ChangeTutorialFlag {
+    /// A79BC8..A79BE9 先写四字节模块号，再写一字节奖励请求。
+    pub fn body(self) -> [u8; 5] {
+        let mut body = [0; 5];
+        body[..4].copy_from_slice(&u32::from(self.module).to_le_bytes());
+        body[4] = u8::from(self.request_reward);
+        body
+    }
+
+    /// 只接收完整正文或末尾补零的一块密文对应的明文。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let module = r.u32()?;
+        let reward = r.u8()?;
+        r.padding()?;
+        ensure!(module < 66 && reward <= 1, "invalid tutorial flag");
+        Ok(Self { module: module as u8, request_reward: reward != 0 })
+    }
+}
 
 /// 4118AE 的应答仅携带金币余额，原槽位与物品编号保持不变。
 impl crate::inventory::CNRDInventory {
@@ -25,6 +57,49 @@ impl crate::inventory::CNRDInventory {
 }
 
 impl crate::Client {
+    /// 41F727..41F7A3 每项为槽、编号和数量。物品为更新后的持有量，金币为本次增量。
+    pub fn change_tutorial_flag(&mut self, flag: ChangeTutorialFlag) -> Result<Vec<[u32; 2]>> {
+        use crate::inventory::{Item, ItemList, UPDATE_ITEM_LIST};
+        self.send(CHANGE_TUTORIAL_FLAG, &flag.body())?;
+        if !flag.request_reward {
+            return Ok(Vec::new());
+        }
+        let reply = self.wait(1, CHANGE_TUTORIAL_FLAG)?;
+        let mut r = Reader::new(&reply.body);
+        ensure!(r.u8()? == 1, "tutorial flag rejected");
+        let mut rows = Vec::new();
+        let mut items = Vec::new();
+        for _ in 0..r.u8()? {
+            let slot = r.u16()?;
+            let id = r.u32()?;
+            let count = r.u32()?;
+            ensure!((id == 0 && slot == 0) || (id != 0 && slot >= 3), "invalid tutorial slot");
+            let mut item = self.player_data.inventory.item(0, slot).cloned().unwrap_or_default();
+            ensure!(item.id == 0 || item.id == id, "tutorial slot mismatch");
+            item = Item {
+                slot,
+                id,
+                additional: if id == 0 {
+                    item.additional.checked_add(count).ok_or_else(|| anyhow::anyhow!("tutorial gold overflow"))?
+                } else {
+                    count
+                },
+                ..item
+            };
+            items.push(item);
+            rows.push([id, count]);
+        }
+        r.finish()?;
+        if !items.is_empty() {
+            self.receive_notification(&crate::Frame {
+                kind: 0,
+                opcode: UPDATE_ITEM_LIST,
+                body: ItemList { space: 0, cargo_capacity: None, items }.body(false)?,
+            })?;
+        }
+        Ok(rows)
+    }
+
     /// 9B2868 无正文。收到成功应答后等本人恢复通知，复用现有属性与音效处理。
     pub fn recover_stamina(&mut self) -> Result<Result<u32, u8>> {
         self.send(RECOVER_STAMINA, &[])?;
@@ -143,7 +218,9 @@ impl Fatigue {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Selection {
+    pub completed_modules: std::collections::BTreeSet<u8>,
     pub active_quests: std::collections::BTreeMap<u16,u32>,
+    pub quest_order: Vec<u16>,
     pub quest_bits: std::collections::BTreeMap<u8, Vec<u8>>,
     pub fatigue: Fatigue,
     pub character_id: u32,
@@ -152,7 +229,7 @@ pub struct Selection {
     pub town: u8,
 }
 impl Selection {
-    /// 完整读取任务位组，越过可变会员和教学模块，禁止把固定尾偏移当作城镇编号。
+    /// 4116DC..41173D 按数量读取已完成的教学模块，城镇编号在任务位组之后。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "selection rejected");
@@ -171,11 +248,13 @@ impl Selection {
         }
         r.u32()?;
         let mut active_quests=std::collections::BTreeMap::new();
+        let mut quest_order=Vec::new();
         for _ in 0..10 {
             let id=r.u16()?;
             let progress=r.u32()?;
             if id != u16::MAX {
                 ensure!(active_quests.insert(id,progress).is_none(),"duplicate active quest");
+                quest_order.push(id);
             }
         }
         let groups = r.u8()?;
@@ -192,7 +271,7 @@ impl Selection {
         let town = r.u8()?;
         r.u8()?;
         let modules = r.u8()? as usize;
-        r.take(modules)?;
+        let completed_modules = r.take(modules)?.iter().copied().collect();
         r.take(4)?;
         r.finish()?;
         ensure!(
@@ -200,7 +279,9 @@ impl Selection {
             "invalid town selection identity"
         );
         Ok(Self {
+            completed_modules,
             active_quests,
+            quest_order,
             quest_bits,
             fatigue,
             character_id,

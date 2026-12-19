@@ -13,6 +13,7 @@ use dnf_protocol::avatar::{Cell, Converted};
 #[derive(Clone, Default, Debug)]
 pub(crate) struct AvatarConvert {
     pub active: bool,
+    pub(super) drill: Option<super::avatar_drill::Drill>,
     pub target: Option<Cell>,
     result: Converted,
 }
@@ -28,13 +29,15 @@ impl GameUi {
         Ok(())
     }
     /// 关闭当前确认或结果，退出时解除物品选择模式。
-    pub(super) fn close_convert(&mut self, exit: bool) -> Result<()> {
+    pub(crate) fn close_convert(&mut self, exit: bool) -> Result<()> {
         if self.convert.active {
+            self.manager.close_popup_type(159)?;
+            self.manager.close_popup_type(160)?;
             self.manager.close_popup_type(155)?;
             self.manager.close_popup_type(156)?;
             self.manager.proc();
             self.convert = AvatarConvert {
-                active: !exit,
+                active: !exit && self.convert.drill.is_none(),
                 ..Default::default()
             };
         }
@@ -43,6 +46,7 @@ impl GameUi {
     /// 确认和结果只允许操作最上层。
     pub(super) fn convert_modal(&self) -> bool {
         self.convert.target.is_some() || !self.convert.result.is_empty()
+            || self.convert.drill.is_some_and(|phase| phase.popup().is_some())
     }
     /// 选择时验证真实格子与转换表，确认时才提交命令。
     pub(crate) fn convert_events(

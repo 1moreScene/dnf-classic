@@ -20,6 +20,7 @@ pub(crate) enum InventoryCommand {
     Move(Command),
     Use(Cell),
     Booster(Cell),
+    IncreaseStatus(Cell),
     Discard(dnf_protocol::inventory::Material, inventory::DiscardKind),
 }
 
@@ -93,6 +94,26 @@ impl GameUi {
         if let Some(InventoryCommand::Use(cell)) = &command {
             let catalog = assets.equipped_catalog()?;
             if let Some(stk) = catalog.1.stackables.get(&cell.id)
+                && inventory::experience_book(cell.id, stk).is_some()
+            {
+                if player.runtime.hp.dead {
+                    return Ok(None);
+                }
+                let Some(source) = inventory::permanent_item_source(&self.data, cell.id, stk) else {
+                    return Ok(None);
+                };
+                if dungeon.is_some() {
+                    self.inventory_notice(assets, 0x4b1)?;
+                    scene.audio.play("RECIPE_NOTICE");
+                    return Ok(None);
+                }
+                // 5AAC90 先调 47F700 播放使用音，再以首堆槽号发送命令。
+                if let Some(tag) = &stk.use_wav {
+                    scene.audio.play(tag);
+                }
+                return Ok(Some(InventoryCommand::IncreaseStatus(source)));
+            }
+            if let Some(stk) = catalog.1.stackables.get(&cell.id)
                 && stk.booster.is_some()
             {
                 let Some(character) = self.data.current.as_ref() else {return Ok(None)};
@@ -109,11 +130,20 @@ impl GameUi {
                     return Ok(None);
                 }
                 // 58A574 以编号重查主背包首格，快捷栏与右键走同一条路径。
-                let first = self.data.inventory.spaces.get(&0)
-                    .and_then(|bag| bag.values().find(|i| i.id == cell.id && i.additional > 0));
+                let first = self.data.inventory.first_stack(cell.id);
                 if let Some(item) = first && self.data.item_lock(0, item.slot).is_none() {
                     scene.audio.play("GIFT_OPEN");
                     return Ok(Some(InventoryCommand::Booster(Cell {slot:item.slot,id:item.id})));
+                }
+                return Ok(None);
+            }
+            if cell.id == dnf_protocol::avatar::AVATAR_DRILL {
+                if dungeon.is_some() {
+                    self.inventory_notice(assets, 0x4b1)?;
+                } else if self.data.item_lock(0, cell.slot).is_none()
+                    && catalog.1.stackables[&cell.id].meets_level_and_enabled(player.runtime.level.into())
+                {
+                    self.open_drill()?;
                 }
                 return Ok(None);
             }
@@ -256,7 +286,8 @@ impl GameUi {
                     EventKind::ItemPicked(source)
                         if matches!(
                             (self.inventory.storage_action, source.space),
-                            (Some(14), 0 | 7) | (Some(15), 2)
+                            (Some(crate::cursor::CursorAction::Deposit), 0 | 7)
+                                | (Some(crate::cursor::CursorAction::Withdraw), 2)
                         ) =>
                     {
                         scene.cancel_item_drag();
@@ -623,6 +654,8 @@ impl GameUi {
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
             } else if (stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
+                || inventory::experience_book(cell.id, stk).is_some()
+                || cell.id == dnf_protocol::avatar::AVATAR_DRILL
                 || inventory::is_kaleido(assets.equipped_catalog()?, cell.id))
                 && self.data.inventory.item(0, cell.slot).is_some_and(|item| item.additional > 0)
                 && inventory::destination(assets.equipped_catalog()?, &assets.pvf, cell.id)?.accepts(0, cell.slot)

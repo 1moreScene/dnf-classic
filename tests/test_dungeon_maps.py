@@ -50,7 +50,8 @@ class OrdinaryMaps(unittest.TestCase):
             if not kind or '[dungeon]' not in source:
                 continue
             for d in map(int, block(source, 'dungeon').split()):
-                for shape in set(grid(source)[::2]) or range(16):
+                # 缺少通路声明的任务房间不参加普通抽取。
+                for shape in set(grid(source)[::2]):
                     candidates[d, kind[1] == 'boss', shape].append(i)
         rows = {str(w): [list(pair) for pair in pairs(block(s, 'dungeon'))] for w, s in worlds.items()}
         self.assertEqual(self.catalog['worlds'], rows)
@@ -109,7 +110,7 @@ class OrdinaryMaps(unittest.TestCase):
                              and min(numbers(maps[i], 'dungeon start area', 4)[2:]) > 0]
                     self.assertEqual(ids, valid)
                     starts.update(ids)
-        self.assertEqual((len(ordinary), len(mazes), len(layouts), len(rooms), len(starts)), (40, 43, 69, 823, 71))
+        self.assertEqual((len(ordinary), len(mazes), len(layouts), len(rooms), len(starts)), (40, 43, 69, 821, 71))
         self.assertEqual(sorted(rooms), self.catalog['maps'])
         self.assertEqual(sorted(starts), self.catalog['starts'])
         self.assertTrue(all('[monster]' in maps[i] and block(maps[i], 'monster').strip() for i in starts))
@@ -123,8 +124,13 @@ class OrdinaryMaps(unittest.TestCase):
         dungeons = self.sources('dungeon', '.dgn')
         maps = self.sources('map', '.map')
         self.assertEqual(set(map(int, result['spawns'])), set(self.catalog['maps']))
+        apc_registry = self.pvf.read('aicharacter/aicharacter.lst').decode('cp949', 'replace')
+        apc_paths = dict(re.findall(r'(\d+)\s+\x60([^\x60]+\.aic)\x60', apc_registry, re.I))
+        roles = ('normal', 'champion', 'super champion', 'boss')
         pattern = (r'(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(?:-?\d+\s+){5}'
                    r'\x60\[(fixed|ratio|half)\]\x60\s+\x60\[(normal|champion|super champion|boss)\]\x60')
+        apc_pattern = (r'(\d+)\s+(?:-?\d+\s+){3}\x60\[(?:character|monster)\]\x60\s+'
+                       r'\x60\[(normal|champion|super champion|boss)\]\x60')
         for key, (dungeon, parties) in result['spawns'].items():
             basis, = numbers(dungeons[dungeon], 'basis level', 1)
             source = maps[int(key)]
@@ -132,15 +138,23 @@ class OrdinaryMaps(unittest.TestCase):
             for tag in ('monster', 'monster condition'):
                 if f'[/{tag}]' in source:
                     rows.extend(re.findall(pattern, block(source, tag)))
+            # APC 使用独立 MAP 行号和 AIC 等级，每个摆放行与队伍人数无关。
+            apcs = []
+            if '[/ai character]' in source:
+                for line, (index, role) in enumerate(re.findall(apc_pattern, block(source, 'ai character'))):
+                    aic = self.pvf.read('aicharacter/' + apc_paths[index]).decode('cp949', 'replace')
+                    info = re.search(r'(?ms)^\[minimum info\]\s*(.*?)(?=^\[|\Z)', aic)[1]
+                    fields = re.findall(r'\x60[^\x60]*\x60|<[^>]+>|\S+', info)
+                    apcs.append([line, int(index), int(fields[5]), 5 + roles.index(role)])
             self.assertEqual(len(parties), 4)
             for members, actual in enumerate(parties, 1):
                 expected = []
                 for line, (index, relative, offset, copies, role) in enumerate(rows):
                     level = int(offset) + (basis if int(relative) else 0)
-                    kind = ['normal', 'champion', 'super champion', 'boss'].index(role)
+                    kind = roles.index(role)
                     count = {'fixed': 1, 'half': (members+1)//2, 'ratio': members}[copies]
                     expected.extend([[line, int(index), level, kind]] * count)
-                self.assertCountEqual(actual, expected, (key, members))
+                self.assertCountEqual(actual, expected + apcs, (key, members))
 
     def test_monster_sources(self):
         """按八个整数与复制类型定位 MAP 行，核对普通、条件列表顺序及每个登记的 MOB 来源。"""
@@ -160,7 +174,7 @@ class OrdinaryMaps(unittest.TestCase):
                 counts[k] += len(ids)
                 for number in ids:
                     paths[str(number)] = files[number]
-        self.assertEqual(counts, [6567, 96])
+        self.assertEqual(counts, [6551, 96])
         self.assertEqual(rows['sources'], paths)
         for path in paths.values():
             self.assertTrue(self.pvf.read(path), path)
@@ -199,13 +213,34 @@ class OrdinaryMaps(unittest.TestCase):
         expected = [(int(d), v['info']['maze_index'], tuple(v['info']['boss_position']), tuple(cell['position']), i)
                     for d, entry in self.catalog['dungeons'].items() for v in entry['layouts']
                     for cell in v['rooms'] for i in cell['maps']]
-        self.assertEqual(len(expected), 2147)
+        self.assertEqual(len(expected), 2133)
         self.assertCountEqual(actual, expected)
         starts = [(int(d), v['info']['maze_index'], tuple(v['info']['boss_position']), tuple(pos), i)
                     for d, entry in self.catalog['dungeons'].items() for v in entry['layouts']
                     for pos, ids in v['starts'] for i in ids]
         self.assertEqual(len(starts), 155)
         self.assertCountEqual([k for k, r in zip(actual, rows) if r['first']], starts)
+
+    def test_gran_floris(self):
+        """仅开放 116 和 203，检查隐藏图全部普通房间及召唤师的两个救援位置。"""
+        rows = json.loads(subprocess.check_output(
+            [PROBE.with_name('dungeon_maps_probe' + EXT), '116', '203'], cwd=ROOT, timeout=150))
+        self.assertFalse([r for r in rows if r['error']])
+        self.assertEqual({r['dungeon'] for r in rows}, {9, 1000})
+        self.assertEqual({r['dungeon'] for r in rows if r['first']}, {9, 1000})
+        rescue = [r for r in rows if r['map'] == 2828]
+        self.assertCountEqual([(r['boss'], r['position']) for r in rescue],
+                              [([2, 1], [3, 2]), ([3, 2], [2, 1])])
+        self.assertTrue(all(r['dungeon'] == 1000 and not r['first'] for r in rescue))
+        # 隐藏地图也要从正式候选表追踪怪物、图集和场景声音，不能仅检查选图气泡。
+        catalog = PROBE.with_name('dungeon_catalog' + EXT)
+        expanded = json.loads(subprocess.check_output([catalog, PVF, '116', '203'], timeout=90))
+        self.assertEqual(set(expanded['dungeons']) - set(self.catalog['dungeons']), {'9', '1000'})
+        self.assertTrue({r['map'] for r in rows} <= set(expanded['maps']))
+        sources = json.loads((PVF.parent / 'dungeon-monsters-resources.json').read_bytes())['scripts']
+        self.assertFalse(set(expanded['monsters']['sources'].values()) - sources.keys())
+        audio = json.loads((PVF.parent / 'dungeon-maps-audio.json').read_bytes())
+        self.assertIn('M_DARK_SUNDERLAND', audio['tags'])
 
     def test_packages(self):
         """所有增量脚本摘要、合包 IMG 和音效同时经过独立读取与 Rust 目录检查。"""

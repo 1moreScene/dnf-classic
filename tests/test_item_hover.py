@@ -141,6 +141,57 @@ class ItemHover(unittest.TestCase):
         self.assertNotIn('item_hover', points['blur'])
         self.assertEqual(result['ui']['item_hover']['slot'], 4)
 
+    def test_avatar_part_labels(self):
+        """从原图、物品栏格框和中文点阵独立重画两页，逐像素比较格缝、边框及部位名。"""
+        from reference_characters import region
+        from test_town import TownReference
+
+        self.seed([]).close()
+        lines = (ROOT/'dnf-client/native/ui-numbered-zh.str').read_text('gbk').splitlines()
+        strings = dict(line.split('>', 1) for line in lines if '>' in line)
+        # 每行从左至右的 EQU 槽号和短名编号，以及原格区左上角和格框边长。
+        parts = [(1, 23030), (0, 23031), (2, 23032),
+                 (6, 23033), (3, 23028), (8, 23036),
+                 (7, 23034), (4, 23029), (5, 23035)]
+        grids = [('personal', 'personal:avatar-background', 'newwindowui/profile', 5, 158, 30),
+                 ('inventory', 'inventory:decoration:11', 'newiteminventory', 11, 139, 32)]
+        before = self.root/'labels.png'
+        events = OPEN + [click('inventory:kind:1'), dict(type='key', key='M'),
+                         click('personal:page:1'), dict(type='pointer_leave'),
+                         dict(type='checkpoint', name='both', screenshot=str(before))]
+        for group, bg, *_ in grids:
+            controls = [f'{group}:avatar-worn-{kind}:{slot}' for slot, _ in parts
+                        for kind in ('label', 'slot')]
+            controls += [bg + suffix for suffix in (':grid:0', ':grid:1', ':grid:2', ':gap-left', ':gap-right')]
+            events.extend(dict(type='visible', control=k, value=False) for k in controls)
+        report, base = self.ui(events, 'no-slots')
+        both = report['checkpoints']['both']
+        states = dict(zip(both['control_names'], both['ui']['states']))
+        actual, bare = (b''.join(png(path)[2]) for path in (before, base))
+        ref = TownReference()
+        ref.canvas = bytearray(bare)
+        height = max(face.height for face in ref.fonts)
+        shade = bytes((v * 127 + 127) // 255 for v in range(256))
+        for group, bg, image, frame, dx, side in grids:
+            origin = states[bg]['position']
+            left, top = origin[0] + dx, origin[1] + 27
+            w, h = 66 + side, 68 + side
+            ref.sprite(f'interface/{image}.img', frame, origin, clip=(left, top, left+w, top+h))
+            for index, (slot, number) in enumerate(parts):
+                self.assertIsNone(states[f'{group}:avatar-worn-label:{slot}']['text'])
+                x, y = left + index % 3 * 33, top + index // 3 * 34
+                # 仅替换原格框范围，保留来自原图的每一个间隔像素。
+                for row in range(y, y + side):
+                    start = (row * 640 + x) * 3
+                    end = start + side * 3
+                    ref.canvas[start:end] = bare[start:end].translate(shade)
+                ref.sprite('interface/windowcommon.img', 57, (x + side//2 - 15, y + side//2 - 15))
+                label = strings[str(number)]
+                ref.text(label, (x + (side-ref.text_width(label))//2, y + (side-height)//2),
+                         (0x4d, 0x4b, 0x42))
+            area = (left, top, w, h)
+            self.assertTrue(region(ref.canvas, area) == region(actual, area), group)
+
     def test_personal_worn_items(self):
         """比较两个窗口的绑定边框、实际穿戴实例、原版命中和换页后的装扮预览。"""
         from reference_characters import region
@@ -197,6 +248,7 @@ class ItemHover(unittest.TestCase):
             states = dict(zip(points[name]['control_names'], ui[name]['states']))
             self.assertNotIn('personal:equipment:9', states)
             self.assertEqual(states['personal:avatar:0']['position'], [233, 158])
+            self.assertNotIn('personal:avatar-worn-label:0', states)
             self.assertEqual(states['personal:circle']['position'], [42, 237])
             preview = states['personal:preview:0-0']
             self.assertEqual(preview['position'], [102, 268])

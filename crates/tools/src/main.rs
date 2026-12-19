@@ -643,6 +643,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
         serde_json::from_str(include_str!("../../../docs/pvf-script/ptl-meanings.json"))?;
     let obj: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/obj-meanings.json"))?;
+    let mm_meanings: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/mm-meanings.json"))?;
     let map_meanings: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/map-meanings.json"))?;
     let dgn_meanings: BTreeMap<String, String> =
@@ -697,7 +699,11 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             group.files,
             group.decrypted_bytes,
             group.files_with_lexical_errors,
-            if ext == ".mob" {
+            if ext == ".als" {
+                "七份 ALS 均由 AnimationLayerScript 读取。首帧图层播放与其他命令的执行范围见[开场漫画与教学副本](../../../resources/opening.md)。"
+            } else if ext == ".mm" {
+                "四份 MM 由 MiniMap 读取。区域投影和名称查询的使用范围见[底栏菜单和窗口](../../../resources/hud-navigation.md)。"
+            } else if ext == ".mob" {
                 "下表区分声明读取、实际消费及待核对的标签。版本、原始地址、支持范围和缺口见 [MOB 核对记录](../../mob.md)。"
             } else if ext == ".ai" {
                 "下表区分脚本读取与场景执行。角色按键表、怪物动作槽及尚未接入的事件见 [AI 与 ACT 核对记录](../../ai-act.md)。"
@@ -724,7 +730,7 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             } else if ext == ".ui" {
                 "本表统计标签拼写与位置。UI 的完整计数记录、15 种控件参数和格式验证已实现，见 [UI 格式与证据](../../ui.md)。控件运行时消费者的覆盖范围另行列明。"
             } else if ext == ".ani" {
-                "本表统计文本标签拼写与位置。两种 ANI 的字段、参数与验证范围见 [ANI 格式与证据](../../ani.md)。"
+                "本表统计文本标签拼写与位置。`[FLIP TYPE]` 的 1、2、3 分别沿水平、垂直、双轴展开纹理，实例可在运行时覆盖。两种 ANI 的字段、参数与验证范围见 [ANI 格式与证据](../../ani.md)。"
             } else {
                 "以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。"
             }
@@ -761,6 +767,30 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                 sample.line,
                 if let Some(text) = explanation.as_deref() {
                     text
+                } else if ext == ".als" {
+                    match name.as_str() {
+                        "[add]" => "父帧号、图层、动画别名。教学窗口按层号挂接首帧子动画。",
+                        "[create draw only object]" => "父帧号、动画别名、三个有符号坐标偏移。保留命令，教学窗口不创建场景对象。",
+                        "[remove]" => "父帧号、图层、动画别名。移除对应的附加动画。",
+                        "[use animation]" => "相对 ANI 路径和别名。命令通过别名查找动画。",
+                        _ => "待验证",
+                    }
+                } else if ext == ".lst" && sample.path == "quest/epicquest.lst" {
+                    match name.as_str() {
+                        "[episode]" => "新章节，后接等级下限和上限。上限为零时标题仅显示下限。",
+                        "[episode_name]" => "章节标题文本，保留语言表引用。",
+                        "[epic_index]" => "按手册顺序排列的任务编号。章节进度从第一项起计数。",
+                        "[/epic_index]" => "结束本章任务编号列表。",
+                        "[complete_text]" => "整章任务完成后，事件页打开的章节故事文本。",
+                        "[/episode]" => "结束当前章节。",
+                        _ => "词法识别；语义待验证",
+                    }
+                } else if ext == ".mm" {
+                    mm_meanings.get(name).map(String::as_str).unwrap_or("未核对的新标签")
+                } else if ext == ".etc" && name == "[title]" {
+                    "etc/tutorialbook.etc 中每项的标题文本，按文件顺序排列。此处仅指教程目录。"
+                } else if ext == ".etc" && name == "[explain]" {
+                    "etc/tutorialbook.etc 中紧随标题的说明文本，由教程说明窗口显示。"
                 } else if ext == ".map" {
                     map_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".dgn" {

@@ -1078,6 +1078,39 @@ impl Program {
             }
         })
     }
+    /// 怪物的 ZPOS、ZSPEED 在同一帧内随物理变化。按更新重新检查，保留原 FRAME 上下界及 LIMIT。
+    pub(crate) fn monster_movement(doc: &ActionDocument) -> Result<Self> {
+        let mut program = Self::compile_for_playback(doc)?;
+        for t in &mut program.triggers {
+            if t.frames.is_some()
+                && t.event.is_none()
+                && t.steps.iter().any(|s| {
+                    matches!(
+                        s,
+                        Step::Filter(selection::Check::Z(..) | selection::Check::Speed(..))
+                    )
+                })
+            {
+                t.event = Some(Event::Tick);
+            }
+        }
+        Ok(program)
+    }
+
+    /// AEB490 允许以无 ATK 的动作收招。只保留本体能切到的攻击下标，忽略命令其他对象的切招。
+    pub(crate) fn attack_successor(&self, index: usize) -> bool {
+        self.triggers.iter().flat_map(|t| &t.steps).any(|step| {
+            let Step::Behavior(Selector::Me, choices) = step else {
+                return false;
+            };
+            choices
+                .iter()
+                .filter_map(|&i| self.behaviors.get(i))
+                .flatten()
+                .any(|c| matches!(c, Command::AttackAction(n, _) if n.contains(index as i32)))
+        })
+    }
+
     /// 检查所有列表下标，不能在错误跳转时执行另一项。
     pub fn compile(doc: &ActionDocument) -> Result<Self> {
         Self::read(doc, Reader::Strict)

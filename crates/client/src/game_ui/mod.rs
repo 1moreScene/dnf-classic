@@ -3,6 +3,7 @@ mod balloon;
 pub(crate) use balloon::MessageBalloon;
 mod active_status;
 mod avatar_inventory;
+mod avatar_drill;
 mod catalog;
 mod chatting;
 pub(crate) mod emblem;
@@ -11,6 +12,7 @@ mod item_attr;
 mod trade_result;
 mod loot;
 mod hud;
+pub(crate) mod navigation;
 pub(crate) use active_status::{ActiveStatusHud, BlindMask};
 mod info;
 pub(crate) use info::draw_active_status_popup;
@@ -24,13 +26,16 @@ mod item_claim;
 mod npc;
 mod learning;
 mod expert;
-mod quest;
+pub(crate) mod quest;
+mod class_change;
 mod guild;
 mod power;
 mod cash_shop;
 mod disjoint;
 mod npc_dialog;
+mod tutorial_keys;
 mod convert;
+mod cursor;
 mod mail;
 mod gift;
 mod vending;
@@ -86,10 +91,14 @@ pub struct PlayerView<'a> {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct GameUi {
     #[serde(skip)]
+    class_change: Option<class_change::CNRDClassChangeWindow>,
+    #[serde(skip)]
     pub(crate) minimap_value: u32,
     #[serde(skip)]
     pub(crate) reopen_dungeon_map: bool,
     pub options: options::CNRDOptionWindow,
+    #[serde(skip)]
+    pub(crate) navigation: navigation::Windows,
     /// 33 号无焦点提示由 HUD 跨帧持有，末次命中确定后绘制，不参与可操作窗口的捕获和音效。
     #[serde(skip)]
     pub(crate) skill_info: skill_info::SkillInfoWindow,
@@ -106,6 +115,10 @@ pub struct GameUi {
     pub stackable_cool_times: dnf_game::character::item_cool_time::StackableCoolTimes,
     pub manager: CNRDInterfaceManager,
     pub npc_dialog: Option<CNRDNewNPCDialogWindow>,
+    pub(crate) completed_modules: std::collections::BTreeSet<u8>,
+    #[serde(skip)]
+    pub(crate) tutorial_flag: Option<dnf_protocol::town::ChangeTutorialFlag>,
+    pub(crate) tutorial_rewards: Vec<[u32; 2]>,
     #[serde(skip)]
     dialog_queue: std::collections::VecDeque<CNRDNewNPCDialogWindow>,
     #[serde(skip)]
@@ -121,7 +134,7 @@ pub struct GameUi {
     #[serde(skip)]
     gift: gift::GiftWindow,
     #[serde(skip)]
-    mail: mail::CNRDMailWindow,
+    pub(crate) mail: mail::CNRDMailWindow,
     #[serde(skip)]
     pub(crate) convert: convert::AvatarConvert,
     #[serde(skip)]
@@ -163,9 +176,12 @@ impl GameUi {
     pub fn mount(assets: &mut Assets) -> Result<()> {
         crate::cursor::CNRDCursor::mount(assets)?;
         assets.mount_options()?;
+        assets.mount("navigation-resources.json")?;
+        assets.mount("town-map-resources.json")?;
         assets.mount("appearance-resources.json")?;
         assets.mount("game-ui-resources.json")?;
         assets.mount("emblem-window-resources.json")?;
+        assets.mount("avatar-iconslot-resources.json")?;
         assets.mount("item-box-resources.json")?;
         assets.mount("disjoint-shop-resources.json")?;
         assets.mount("common-window-resources.json")?;
@@ -173,8 +189,13 @@ impl GameUi {
         assets.mount("upgrade-resources.json")?;
         assets.mount("storage-resources.json")?;
         assets.mount("npc-resources.json")?;
+        assets.mount("npc-overhead-resources.json")?;
         assets.mount("npc-service-resources.json")?;
         assets.mount("cash-shop-resources.json")?;
+        assets.mount("cash-shop-tags.json")?;
+        assets.mount("cash-shop-digit.json")?;
+        assets.mount("cash-shop-level.json")?;
+        assets.mount("cash-shop-language.json")?;
         assets.mount("avatar-ability-resources.json")?;
         assets.mount("mail-resources.json")?;
         assets.mount("npc-skill-resources.json")?;
@@ -223,22 +244,37 @@ impl GameUi {
         dungeon: Option<&crate::dungeon::DungeonScene>,
     ) -> Result<()> {
         scene.npc_job = character.job;
+        self.draw_npc_marks(scene,assets)?;
+        scene.cursor_action = self.cursor_action();
         scene.set_cursor(crate::cursor::CNRDCursor::new(
             self.manager
                 .visible()
                 .any(|window| matches!(window.kind, WindowKind::Resident(_))),
         ));
         if self.cash_open() {
-            return self.draw_cash_shop(scene, assets, font);
+            scene.items.bind(self, character, status);
+            if !self.options.modal() {
+                scene.items.window = Some(self.item_info.clone());
+            }
+            return self.draw_cash_shop(scene, assets, font, character);
         }
         if self.options.hidden {
             self.clear_info_input();
             return Ok(());
         }
+        scene.items.reserved = self.reserved_mail_item(assets)?;
         self.hud.build(scene, assets, font, &self.data, status)?;
+        if self.options.menu.is_none() {
+            navigation::Menu::buttons(scene, assets, true)?;
+        }
+        // 553B10 逐个检查在途槽的剩余量，地下城也保留任务达成提示。
+        self.hud.draw_notices(scene, assets, dungeon.is_none() && self.mail_notice(),
+            self.quest.active.values().any(|&remaining| remaining == 0))?;
         self.chatting.build(scene, assets, font)?;
         scene.items.bind(self, character, status);
-        if self.npc_dialog.is_none() && !self.options.modal() && self.learning.pending.is_none() {
+        if self.npc_dialog.is_none() && !self.options.modal() && self.navigation.map.is_none()
+            && self.learning.pending.is_none()
+        {
             self.skill_info.borrow_mut().inventory(&self.data);
             scene.skill_info = Some(self.skill_info.clone());
             scene.items.window = Some(self.item_info.clone());
@@ -275,13 +311,14 @@ impl GameUi {
                 WindowKind::Popup(141 | 142) => self.enchant_window(scene, assets, font, window)?,
                 WindowKind::Popup(23 | 43 | 82) => self.item_attr_window(scene, assets, font, window)?,
                 WindowKind::Popup(48) => self.trade_result_window(scene, assets, font, window)?,
-                WindowKind::Popup(55) => {}
+                WindowKind::Popup(55 | 58 | 179) => {}
                 WindowKind::Popup(148|150|165..=167)=>self.power_dialog(scene,assets,font,window)?,
+                WindowKind::Popup(159 | 160) => self.drill_window(scene,assets,font,window)?,
                 WindowKind::Popup(156) => self.converted(scene,assets,font,window)?,
                 WindowKind::Popup(32 | 36 | 37 | 40 | 41 | 49 | 100 | 155 | 188) => {
                     self.inventory_confirmation(scene, assets, font, window)?
                 }
-                WindowKind::Resident(20) => self.expert_window(scene,assets,font,window)?,
+                WindowKind::Resident(20 | 23) => self.expert_window(scene,assets,font,window)?,
                 WindowKind::Resident(19) => self.vending_window(scene, assets, font, window)?,
                 WindowKind::Resident(4) => {
                     self.learning_window(scene, assets, font, window, character)?
@@ -328,17 +365,35 @@ impl GameUi {
                 WindowKind::Popup(107) => {
                     self.build_dialog_window(scene,assets,font,window)?;
                 }
+                WindowKind::Popup(129) => {
+                    self.tutorial_question(scene, assets, font, window)?;
+                }
+                // NPC 委托会在常驻窗口之后建立模态层，右栏随左栏一起绘制。
+                WindowKind::Resident(14) if self.quest.owner.is_some() => {}
+                kind if navigation::Windows::name(kind).is_some() => {
+                    self.draw_navigation_window(scene,assets,font,window)?;
+                }
                 _ => ensure!(false, "window has no business renderer: {:?}", window.kind),
             }
         }
         self.npc_menu(scene, assets, font)?;
         self.draw_repeat(scene, assets, font)?;
+        self.draw_giveup(scene, assets, font)?;
         // 55 遮挡仍有其他委托的 NPC 目录，命中层与绘制顺序一致。
         if let Some(w)=self.manager.visible().find(|w|w.kind==WindowKind::Popup(55)) {
             self.draw_quest_reward(scene,assets,font,w)?;
         }
+        if let Some(w)=self.manager.visible().find(|w|w.kind==WindowKind::Popup(58)) {
+            self.draw_class_change(scene,assets,font,w)?;
+        }
+        if let Some(menu) = self.options.menu {
+            menu.build(scene, assets, self, dungeon.is_some())?;
+        }
         if let Some(pending) = &self.inventory.stack_number {
             pending.build(scene, assets, font)?;
+        }
+        if let Some(w) = self.manager.visible().find(|w| w.kind == WindowKind::Popup(179)) {
+            self.draw_tutorial_reward(scene, assets, font, w)?;
         }
         Ok(())
     }
@@ -351,6 +406,16 @@ impl GameUi {
     }
     /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
     pub fn key(&mut self, key: &str) -> Result<bool> {
+        if self.manager.find(WindowKind::Popup(58)).is_some() {
+            if matches!(key, "Enter" | "Escape") { self.close_class_change()?; }
+            return Ok(true);
+        }
+        if self.manager.find(WindowKind::Popup(179)).is_some() {
+            if matches!(key, "Enter" | "Escape") {
+                self.close_tutorial_reward()?;
+            }
+            return Ok(true);
+        }
         if self.manager.find(WindowKind::Popup(55)).is_some() {
             if matches!(key,"Enter"|"Escape") { self.close_quest_reward()?; }
             return Ok(true);
@@ -359,11 +424,17 @@ impl GameUi {
             if key == "Escape" { self.cancel_repeat(); }
             return Ok(true);
         }
-        if key == "Escape" && self.command_mode.take().is_some() {
+        if key == "Escape" && self.command_mode.take().is_some() && !self.learning_open() {
             return Ok(true);
         }
         if self.npc_dialog.is_some() {
-            if matches!(key, "Escape" | "Enter" | "Space") {
+            if self.manager.find(WindowKind::Popup(129)).is_some() {
+                if matches!(key, "Escape" | "Enter") {
+                    self.answer_tutorial_skip(key == "Enter")?;
+                }
+            } else if key == "Escape" && self.can_skip_tutorial() {
+                self.ask_tutorial_skip()?;
+            } else if matches!(key, "Escape" | "Enter" | "Space") {
                 self.advance_dialog(key == "Escape")?;
             }
             return Ok(true);
@@ -392,7 +463,11 @@ impl GameUi {
         if self.option_key(key)? {
             return Ok(true);
         }
-        let kind = match options::index(key).and_then(|k| self.options.current.keys.action(k)) {
+        self.toggle_action(options::index(key).and_then(|k| self.options.current.keys.action(k)))
+    }
+    /// 键盘与导航共用实际窗口代际、同侧替换和仓库关闭处理。
+    fn toggle_action(&mut self, action: Option<usize>) -> Result<bool> {
+        let kind = match action {
             Some(10) => WindowKind::Resident(5),
             Some(11) => self.inventory_kind(),
             Some(9) => WindowKind::Popup(27),
@@ -430,6 +505,24 @@ impl GameUi {
     /// 公共控件事件交给所属窗口；页签状态保存在窗口实例中，地图重建不会重置选择。
     pub fn events(&mut self, events: &[UiEvent], scene: &Scene, assets: &Assets) -> Result<bool> {
         if self.npc_dialog.is_some() {
+            if let Some(handle) = self.manager.find(WindowKind::Popup(129)) {
+                for e in events {
+                    if matches!(e.kind, EventKind::Clicked)
+                        && e.window_generation == Some(handle.generation)
+                        && matches!(e.name.as_str(), "tutorial:accept" | "tutorial:cancel" | "tutorial:close")
+                    {
+                        self.answer_tutorial_skip(e.name == "tutorial:accept")?;
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
+            if self.can_skip_tutorial() && events.iter().any(|e| {
+                e.name == "npc-dialog:skip" && matches!(e.kind, EventKind::Clicked)
+            }) {
+                self.ask_tutorial_skip()?;
+                return Ok(true);
+            }
             if self.dialog_gift_events(events)? {return Ok(true);}
             let clicked = events
                 .iter()
@@ -445,6 +538,12 @@ impl GameUi {
             return Ok(changed);
         }
         for event in events {
+            // A50332 通知 0 与进行中的任务快捷键共用常驻窗口 14。
+            if event.name == "hud:quest-complete" && matches!(event.kind, EventKind::Clicked) {
+                self.open_navigation("myinfo:active", assets, scene.npc_job)?;
+                changed = true;
+                continue;
+            }
             changed |= self.chatting.event(event)?;
             if self.storage_open()
                 && matches!(
@@ -462,14 +561,20 @@ impl GameUi {
                     EventKind::ItemDropped { .. } | EventKind::EmblemRemoved(_)
                 );
             let kind =
-                if event.name.starts_with("game-window:shop:") || event.name.starts_with("shop:") {
+                if let Some(kind) = navigation::Windows::kind(&event.name) {
+                    Some(kind)
+                } else if event.name.starts_with("quest:choice:pick:") && self.manager.find(WindowKind::Resident(9)).is_some(){
+                    Some(WindowKind::Resident(9))
+                } else if event.name.starts_with("game-window:expert:") || event.name.starts_with("expert:") {
+                    Some(WindowKind::Resident(if self.manager.find(WindowKind::Resident(23)).is_some() { 23 } else { 20 }))
+                } else if event.name.starts_with("game-window:shop:") || event.name.starts_with("shop:") {
                     Some(WindowKind::Resident(7))
                 } else if event.name.starts_with("game-window:skills:") || event.name.starts_with("skills:") {
                     Some(WindowKind::Resident(5))
                 } else if event.name.starts_with("game-window:learn:")
                     || event.name.starts_with("learn:skill:")
                     || event.name.starts_with("learn:page:")
-                    || event.name == "learn:scroll"
+                    || matches!(&*event.name, "learn:scroll" | "learn:mode" | "learn:exit")
                 {
                     Some(WindowKind::Resident(4))
                 } else if event.name.starts_with("game-window:storage:")
@@ -597,6 +702,11 @@ impl GameUi {
                         changed = true;
                         continue;
                     }
+                    EventKind::ValueChanged(value) if event.name == "personal:favor-scroll" => {
+                        self.personal.favor_scroll = value.try_into()?;
+                        changed = true;
+                        continue;
+                    }
                     EventKind::ValueChanged(value) if event.name == "another:attribute-scroll" => {
                         if let Some(other) = &mut self.another {
                             other.panel.attribute_scroll = value.try_into()?;
@@ -611,6 +721,10 @@ impl GameUi {
                     }
                     _ => {}
                 }
+            }
+            if let Some(kind) = kind.filter(|&k| navigation::Windows::name(k).is_some()) {
+                changed |= self.navigation_window_event(kind,event,assets,scene.elapsed_ms)?;
+                continue;
             }
             if kind == Some(WindowKind::Popup(130)) {
                 changed |= self.avatar_ability_event(event)?;
@@ -631,9 +745,9 @@ impl GameUi {
                 changed = true;
             } else if event.name == "storage:deposit" || event.name == "storage:withdraw" {
                 self.inventory.storage_action = Some(if event.name == "storage:deposit" {
-                    14
+                    crate::cursor::CursorAction::Deposit
                 } else {
-                    15
+                    crate::cursor::CursorAction::Withdraw
                 });
                 changed = true;
             } else if event.name == "game-window:skills:close" {
@@ -652,6 +766,7 @@ impl GameUi {
                 self.open_skill_contract(assets, scene.npc_job)?;
                 return Ok(true);
             } else if matches!(event.name.as_str(), "skills:seal" | "skills:unseal") {
+                self.learning.learn_mode = false;
                 self.command_mode = Some(event.name == "skills:seal");
                 changed = true;
             } else if event.name == "game-window:storage:close" {

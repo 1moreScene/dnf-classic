@@ -153,16 +153,15 @@ fn main() -> Result<()> {
     let mut pointer = [590, 10];
     if let Some(id) = case.worldmap {
         let declaration = WorldMap::load(&assets.pvf, id)?;
-        // 与既有 town_area_probe 一致，完整条件集合仅用于原登记素材扫描。
-        let dungeons = declaration.visible_dungeons(&assets.pvf, |_| true)?;
-        let level = dungeons
+        // 扫描所有登记入口，用其中的最高入场等级创建性能测试场景。
+        let level = declaration
+            .visible_dungeons(&assets.pvf, |_| true)?
             .iter()
             .map(|d| d.minimum_required_level)
             .max()
             .context("worldmap empty")?
             .try_into()?;
-        let mut value = Selection::load(&assets, id, level, 0)?;
-        value.dungeons = dungeons;
+        let mut value = Selection::load(&assets, id, level, 0, |_| true)?;
         value.select(0);
         pointer = value.dungeons[0].worldmap_info[1];
         selection = Some(value);

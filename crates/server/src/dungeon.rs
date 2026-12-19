@@ -172,15 +172,10 @@ impl Session {
             return Ok(false);
         }
         let info = data.skill_info.as_mut().context("missing SKILL_INFO")?;
-        for [from, to] in [slots, [slots[1], slots[0]]] {
-            if let Some(&[_, id, _]) = info.skills.iter().find(|v| v[0] == from) {
-                let Ok(table) = dnf_game::skill::learning::load(&store.archive, row.character.job, id) else {
-                    return Ok(false);
-                };
-                if !dnf_game::skill::slots::accepts_skill(to, id, &table) {
-                    return Ok(false);
-                }
-            }
+        if !dnf_game::skill::slots::can_move_skill(info, slots, |id| {
+            dnf_game::skill::learning::load(&store.archive, row.character.job, id).ok()
+        }) {
+            return Ok(false);
         }
         if !store.move_skill_slot(row.id, slots)? {
             return Ok(false);
@@ -199,50 +194,73 @@ impl Session {
     ) -> Result<SelectDungeonReply> {
         let reject = |code| SelectDungeonReply::Rejected { code, detail: None };
         let party = store.parties.find(self.actor_id);
-        let selection = if let Some(p) = party {
-            if p.host() != self.actor_id {
+        let tutorial = request == dnf_protocol::dungeon::TUTORIAL;
+        let mut entry = if tutorial {
+            let (Some(area), Some(row)) = (self.pending_entry.as_ref(), self.selected.as_ref()) else {
+                return Ok(reject(0x13));
+            };
+            if party.is_some() || self.area.is_some() || self.dungeon.is_some()
+                || !store.leases.contains(&row.id) || !crate::tutorial::pending(&store.database, row.id)? {
+                return Ok(reject(0x13));
+            }
+            let entry = DungeonEntry::tutorial(&store.archive, row.character.level)?;
+            // 战斗需要角色快照和队列，教学结束前不发布街道位置。
+            self.outbox.get_or_insert_default();
+            store.parties.enter(self, area, true, None)?;
+            entry
+        } else {
+            let selection = if let Some(p) = party {
+                if p.host() != self.actor_id {
+                    return Ok(reject(8));
+                }
+                match store.parties.run(self.actor_id) {
+                    Some(crate::party::Run::Selecting(world)) => Some(*world),
+                    _ => None,
+                }
+            } else {
+                self.selecting_dungeon
+            };
+            let (Some(world_id), Some(row)) = (selection, self.selected.as_ref()) else {
+                return Ok(reject(0x13));
+            };
+            if self.area.is_none() || self.dungeon.is_some() || !store.leases.contains(&row.id) {
+                return Ok(reject(0x13));
+            }
+            let world = WorldMap::load(&store.archive, world_id)?;
+            // B23FD4..B2401C 按 WDM 中同一地下城的任一条件解锁。
+            let mut visible = false;
+            for &[dungeon, key] in &world.dungeons {
+                if dungeon==i32::from(request.dungeon_index) && (key == -1 ||
+                    store.database.prepare_cached("SELECT 1 FROM character_quests WHERE character_id=?1 AND quest_id=?2
+                        UNION ALL SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2")?
+                        .exists(rusqlite::params![row.id,key])?){
+                    visible=true;
+                    break;
+                }
+            }
+            if !visible {
+                return Ok(reject(0x15));
+            }
+            if request.dungeon_difficulty > 3 || request.dungeon_difficulty > store.database.query_row(
+                "SELECT coalesce(max(difficulty),0) FROM dungeon_permissions JOIN characters USING(character_id)
+                 WHERE account_id=?1 AND dungeon_id=?2",rusqlite::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
                 return Ok(reject(8));
             }
-            match store.parties.run(self.actor_id) {
-                Some(crate::party::Run::Selecting(world)) => Some(*world),
-                _ => None,
+            if request.mode != 0 {
+                return Ok(reject(0x13));
             }
-        } else {
-            self.selecting_dungeon
-        };
-        let (Some(world_id), Some(row)) = (selection, self.selected.as_ref()) else {
-            return Ok(reject(0x13));
-        };
-        if self.area.is_none() || self.dungeon.is_some() || !store.leases.contains(&row.id) {
-            return Ok(reject(0x13));
-        }
-        let world = WorldMap::load(&store.archive, world_id)?;
-        // B23FD4..B2401C 按 WDM 中同一地下城的任一条件解锁。
-        let mut visible = false;
-        for &[dungeon, key] in &world.dungeons {
-            if dungeon==i32::from(request.dungeon_index) && (key == -1 ||
-                store.database.prepare_cached("SELECT 1 FROM character_quests WHERE character_id=?1 AND quest_id=?2
-                    UNION ALL SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2")?
-                    .exists(rusqlite::params![row.id,key])?){
-                visible=true;
-                break;
+            let Ok(entry) = DungeonEntry::select(&store.archive, &world, row.character.level, request.clone())
+            else {
+                return Ok(reject(0x15));
+            };
+            // 4124D2..412513 在等级不足时读取一个席位。抽图和扣费前保留全队选图状态。
+            if let Some(seat) = party.and_then(|p| store.parties.underlevel_seat(p, &entry)) {
+                return Ok(SelectDungeonReply::Rejected {
+                    code: 0xab,
+                    detail: Some(seat),
+                });
             }
-        }
-        if !visible {
-            return Ok(reject(0x15));
-        }
-        if request.dungeon_difficulty > 3 || request.dungeon_difficulty > store.database.query_row(
-            "SELECT coalesce(max(difficulty),0) FROM dungeon_permissions JOIN characters USING(character_id)
-             WHERE account_id=?1 AND dungeon_id=?2",rusqlite::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
-            return Ok(reject(8));
-        }
-        if request.mode != 0 {
-            return Ok(reject(0x13));
-        }
-        let level = party.map_or(row.character.level, |p| store.parties.lowest(p));
-        let Ok(mut entry) = DungeonEntry::select(&store.archive, &world, level, request.clone())
-        else {
-            return Ok(reject(0x15));
+            entry
         };
         let Some(mut expected) = self
             .loading_data
@@ -259,7 +277,7 @@ impl Session {
         let mut random = rand::rng();
         let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
         let eligible = maze::candidates(store, &entry, seats)?;
-        let Some(&index) = eligible.choose(&mut random) else {
+        let Some(&index) = eligible.indices.choose(&mut random) else {
             return Ok(reject(0x15));
         };
         let maze = &entry.script().mazes[index];
@@ -272,7 +290,8 @@ impl Session {
             dungeon_index: request.dungeon_index,
             dungeon_difficulty: request.dungeon_difficulty,
             maze_index: index.try_into()?,
-            boss_position: [boss[0].try_into()?, boss[1].try_into()?],
+            boss_position: if tutorial && boss == [-1,-1] { Default::default() }
+                else { [boss[0].try_into()?, boss[1].try_into()?] },
             // 9F6872 先检查地狱状态，普通模式该坐标无消费者。
             seal_door_position: Default::default(),
         };
@@ -296,9 +315,14 @@ impl Session {
         for frame in &notifications {
             entry.notify(&store.archive, maps, frame)?;
         }
+        let layout = entry.layout().context("missing dungeon layout")?;
+        combat.quest_room = eligible.active.iter().find_map(|id| {
+            let room = layout.quest_rooms.iter().find(|r| r.quest == *id)?;
+            (random.random_range(0..100u8) <= room.chance).then_some(*room)
+        });
         combat.plan_hunts(&entry, maps, position)?;
         // 先验证所有席位，再原子扣费。只有通过入场事务才发布挑战和首房。
-        if entry.script().uses_fatigue() {
+        if !tutorial && entry.script().uses_fatigue() {
             let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
             let mut recipients = [None; 4];
             for (seat, actor) in seats.into_iter().enumerate() {
@@ -399,6 +423,7 @@ impl Session {
         store.town.leave(self.actor_id, None);
         self.area = None;
         self.selecting_dungeon = None;
+        self.pending_entry = None;
         self.dungeon = Some(Instance {
             entry,
             expected,

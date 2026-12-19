@@ -6,6 +6,36 @@ use dnf_pvf::{
     equipment::{Catalog, Equipment, Stackable},
 };
 use std::collections::BTreeMap;
+
+/// Citris60-Server PermanentItemRules 的 effect 1。STK 的第二个类型参数不是面值。
+pub fn experience_book(id: u32, item: &Stackable) -> Option<u32> {
+    if item.kind != "[etc]" {
+        return None;
+    }
+    match id {
+        1034 => Some(100),
+        1035 => Some(1_000),
+        1036 => Some(10_000),
+        1037 => Some(100_000),
+        _ => None,
+    }
+}
+
+/// 4C73F0 的公共限制和 486370 的主背包首堆查找。锁定首堆时不能跳到后一堆。
+pub fn permanent_item_source(
+    data: &dnf_protocol::player::PlayerData,
+    id: u32,
+    item: &Stackable,
+) -> Option<dnf_protocol::avatar::Cell> {
+    let actor = data.current.as_ref()?;
+    let source = data.inventory.first_stack(id)?;
+    (item.meets_level_and_enabled(actor.level.into())
+        && item.usable_jobs.get(actor.job as usize) == Some(&true)
+        && stackable_destination(item).ok()?.accepts(0, source.slot)
+        && data.item_lock(0, source.slot).is_none())
+        .then_some(dnf_protocol::avatar::Cell { slot: source.slot, id })
+}
+
 /// 绝对到期日与频道库存统一使用 Unix 秒。客户端仅预检，频道仍以自己的时钟为准。
 pub fn unix_seconds() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -79,6 +109,37 @@ pub struct EmblemPlan {
 }
 
 impl EmblemPlan {
+    /// 952980 与 219 共用目标判定。原版比较的是装扮等级，稀有克隆同样可用。
+    pub fn drill_sockets(catalog: &Catalog, target: &Item) -> Option<Vec<u8>> {
+        let equipment = catalog.0.get(&target.id)?;
+        let avatar = equipment.avatar.as_ref()?;
+        if target.slot >= 105 || equipment.slot >= 8 || avatar.integers.get("[grade]") != Some(&3)
+            || target.avatar_sockets.iter().any(|&v| v != 0)
+        {
+            return None;
+        }
+        let plan = avatar.socket_plans().ok()?.into_iter().next()?;
+        let sockets = dnf_pvf::equipment::empty_avatar_sockets(plan);
+        catalog.1.validate(avatar, target.durability, &sockets).ok()?;
+        Some(sockets)
+    }
+
+    /// 9A1470 使用主背包中一件生成器，不改变期限、选择属性和外观。
+    pub fn drill(catalog: &Catalog, target: &Item, tool: &Item) -> Option<Self> {
+        let stk = catalog.1.stackables.get(&tool.id)?;
+        if tool.id != dnf_protocol::avatar::AVATAR_DRILL
+            || !stackable_destination(stk).ok()?.accepts(0, tool.slot)
+            || tool.additional > stack_limit(stk.stack_limit).ok()?
+        {
+            return None;
+        }
+        Some(Self {
+            sockets: Self::drill_sockets(catalog, target)?,
+            remaining: vec![(tool.slot, tool.additional.checked_sub(1)?)],
+            overwrite: false,
+        })
+    }
+
     /// 157 号窗与频道事务共用真实装扮、STK 孔色、原孔号和同堆叠数量校验。
     pub fn prepare<'a>(
         catalog: &Catalog,
@@ -205,7 +266,7 @@ pub struct Destination {
     pub extra_stacks: Option<std::ops::Range<u16>>,
 }
 
-/// 自助领取目录和频道校验共用背包的五个分栏。
+/// 自助领取目录和频道校验共用页签分类，实际入库仍按原槽段分配。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimCategory {
     Equipment,
@@ -213,10 +274,18 @@ pub enum ClaimCategory {
     Material,
     ExpertMaterial,
     Avatar,
+    Emblem,
+}
+
+impl ClaimCategory {
+    /// 领取窗口和频道共用可输入数量的页签范围，副职材料仍逐件领取。
+    pub fn allows_quantity(self) -> bool {
+        matches!(self, Self::Consumable | Self::Material)
+    }
 }
 
 impl Destination {
-    /// 不把任务物品、徽章和宠物并入普通消耗品。
+    /// 徽章按装扮栏对应的独立槽段分类，任务物品和宠物不开放领取。
     pub fn claim_category(&self, id: u32) -> Option<ClaimCategory> {
         use ClaimCategory::*;
         // player_frames 中前三个编号对应金币、复活币和胜点，不能写入普通物品行。
@@ -227,6 +296,7 @@ impl Destination {
             (0, 9) => Some(Equipment),
             (0, 41) => Some(Consumable),
             (0, 73) => Some(Material),
+            (0, 169) => Some(Emblem),
             (0, 137) => Some(ExpertMaterial),
             (1, 0) => Some(Avatar),
             _ => None,
@@ -248,13 +318,32 @@ pub fn template(
     additional: u32,
     selection: u16,
 ) -> Result<(u8, Item)> {
+    template_with_sockets(catalog, archive, id, additional, selection, None)
+}
+
+/// 单件商品使用实际销售行，礼包与普通发放按永久方案创建。显式无孔与未指定方案分开。
+pub fn template_with_sockets(
+    catalog: &Catalog,
+    archive: &Archive,
+    id: u32,
+    additional: u32,
+    selection: u16,
+    sockets: Option<[u16; 5]>,
+) -> Result<(u8, Item)> {
     let mut item = Item {
         id,
         ..Default::default()
     };
     if let Some(equ) = catalog.0.get(&id) {
         if let Some(avatar) = &equ.avatar {
-            catalog.1.validate(avatar, selection, &[])?;
+            let plan = match sockets {
+                Some(plan) => plan,
+                None if avatar.integers.get("[usable period]").is_some()
+                    || avatar.integers.get("[expiration date]").is_some_and(|&v| v > 0) => [0; 5],
+                None => avatar.permanent_socket_plan()?,
+            };
+            item.avatar_sockets = dnf_pvf::equipment::empty_avatar_sockets(plan);
+            catalog.1.validate(avatar, selection, &item.avatar_sockets)?;
             item.durability = selection;
             return Ok((1, item));
         }

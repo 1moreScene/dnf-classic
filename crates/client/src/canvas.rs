@@ -365,6 +365,77 @@ mod tests {
         }
     }
 
+    /// 原图只覆盖左上角，逐像素检查两轴分别展开、一起展开及角色朝左时的结果。
+    #[test]
+    fn flip_type_pixels() -> anyhow::Result<()> {
+        let sprite = Sprite {
+            width: 2,
+            height: 2,
+            trim: [1, 1],
+            canvas: [3, 3],
+            pixels: std::sync::Arc::new((1..=4).map(|n| [n, n, n, 255]).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        for flip in 0..=3 {
+            for sx in [1., -1.] {
+                let mut canvas = Canvas::new(4, 4)?;
+                let style = SpriteStyle {
+                    flip,
+                    scale: [sx, 1.],
+                    ..Default::default()
+                };
+                canvas.sprite_anchored(&sprite, [2, 2], [-3, -3], style);
+                for (i, pixel) in canvas.pixels.iter().enumerate() {
+                    let x = if sx > 0. { i % 4 } else { 3 - i % 4 };
+                    let y = i / 4;
+                    let expected = if (x >= 2 && flip & 1 == 0) || (y >= 2 && flip & 2 == 0) {
+                        0
+                    } else {
+                        1 + x.min(3 - x) + 2 * y.min(3 - y)
+                    };
+                    assert_eq!(*pixel, expected as u32 * 0x010101, "{flip} {sx} {x} {y}");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 镜像一侧超出原始 IMG，局部重绘在移动、裁剪和移除后仍须与整帧相同。
+    #[test]
+    fn flip_type_replay() -> anyhow::Result<()> {
+        let sprite = Sprite {
+            width: 12,
+            height: 8,
+            trim: [3, 4],
+            canvas: [15, 12],
+            pixels: std::sync::Arc::new(vec![[100, 60, 220, 170]; 96]),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(160, 120)?;
+        let mut direct = Canvas::new(160, 120)?;
+        for x in [Some(45), Some(56), Some(75), None] {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut direct] {
+                canvas.clear(0x112233);
+                if let Some(x) = x {
+                    canvas.clip(Some([20, 30, 90, 46]));
+                    canvas.sprite_anchored(&sprite, [x, 64], [-15, -12], SpriteStyle {
+                        flip: 3,
+                        scale: [-2., 1.5],
+                        rotation: 0.25,
+                        ..Default::default()
+                    });
+                    canvas.clip(None);
+                }
+            }
+            cached.finish_frame();
+            assert!(cached.pixels == direct.pixels);
+        }
+        Ok(())
+    }
+
     /// 逐次平移绘制与一次采样的八邻域合成必须完全一致，包含镜像、画布边缘、旋转和帧裁剪。
     #[test]
     fn armor_outline_pixels() {
@@ -515,6 +586,16 @@ impl Default for SpriteStyle {
 }
 
 impl SpriteStyle {
+    /// AD5E07、BBC686..BBCA5B 以 ANI 锚点为拼接线。两轴同时展开时共用九个顶点。
+    /// 这里给出未旋转的外边界，整帧绘制和局部重绘须覆盖相同的区域。
+    fn local_corners(self, sprite: &Sprite, offset: [i32; 2]) -> [(f64, f64); 4] {
+        let left = f64::from(sprite.trim[0]) + f64::from(offset[0]);
+        let top = f64::from(sprite.trim[1]) + f64::from(offset[1]);
+        let right = if matches!(self.flip, 1 | 3) { -left } else { left + sprite.width as f64 };
+        let bottom = if matches!(self.flip, 2 | 3) { -top } else { top + sprite.height as f64 };
+        [(left, top), (right, top), (left, bottom), (right, bottom)]
+    }
+
     /// 纯加法无需每个对象分别调色或计算源 Alpha。
     fn plain_additive(self) -> bool {
         self.effect == 2 && self.effect_rgb.is_none() && self.rgba == [255; 4]
@@ -803,24 +884,7 @@ impl Canvas {
         let (sin, cos) = angle.sin_cos();
         let (flip_x, flip_y) = (matches!(style.flip, 1 | 3), matches!(style.flip, 2 | 3));
         let (l, t) = (f64::from(sprite.trim[0]), f64::from(sprite.trim[1]));
-        let corners = [
-            (l, t),
-            (l + sprite.width as f64, t),
-            (l, t + sprite.height as f64),
-            (l + sprite.width as f64, t + sprite.height as f64),
-        ]
-        .map(|(px, py)| {
-            let px = if flip_x {
-                f64::from(sprite.canvas[0]) - px
-            } else {
-                px
-            };
-            let py = if flip_y {
-                f64::from(sprite.canvas[1]) - py
-            } else {
-                py
-            };
-            let (px, py) = (px + ox, py + oy);
+        let corners = style.local_corners(sprite, offset).map(|(px, py)| {
             (
                 f64::from(x) + px * sx * cos - py * sy * sin,
                 f64::from(y) + px * sx * sin + py * sy * cos,
@@ -904,23 +968,26 @@ impl Canvas {
             }
             return;
         }
+        // BBC68F..BBC744 从裁剪起点到锚点铺满源图，另一侧反向取样。
+        // 对称轴上的两个半面共用同一条边，避免 LINEARDODGE 重复叠加。
+        let rx = (ox + l).abs();
+        let ry = (oy + t).abs();
+        if (flip_x && rx == 0.) || (flip_y && ry == 0.) {
+            return;
+        }
+        let ux = if flip_x { sprite.width as f64 / rx } else { 1. };
+        let uy = if flip_y { sprite.height as f64 / ry } else { 1. };
         for yy in top..bottom {
             for xx in left..right {
                 let (dx, dy) = (
                     xx as f64 + 0.5 - f64::from(x),
                     yy as f64 + 0.5 - f64::from(y),
                 );
-                let (mut px, mut py) = (
-                    (dx * cos + dy * sin) / sx - ox,
-                    (-dx * sin + dy * cos) / sy - oy,
-                );
-                if flip_x {
-                    px = f64::from(sprite.canvas[0]) - px;
-                }
-                if flip_y {
-                    py = f64::from(sprite.canvas[1]) - py;
-                }
-                let (px, py) = ((px - l).floor() as i64, (py - t).floor() as i64);
+                let px = (dx * cos + dy * sin) / sx;
+                let py = (-dx * sin + dy * cos) / sy;
+                let px = if flip_x { (rx - px.abs()) * ux } else { px - ox - l };
+                let py = if flip_y { (ry - py.abs()) * uy } else { py - oy - t };
+                let (px, py) = (px.floor() as i64, py.floor() as i64);
                 if px < 0 || py < 0 || px >= sprite.width as i64 || py >= sprite.height as i64 {
                     continue;
                 }

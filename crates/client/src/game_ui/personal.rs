@@ -118,6 +118,7 @@ impl CNRDAnotherUserPopUpWindow {
 fn worn_slots(
     scene: &mut Scene,
     assets: &mut Assets,
+    font: &Font,
     owner: ControlId,
     [x, y]: [i32; 2],
     data: &PlayerData,
@@ -132,6 +133,13 @@ fn worn_slots(
             y + PERSONAL_EQUIPMENT_Y[index],
         ];
         let item = item_info::worn(data, slot);
+        if slot < 9 {
+            // Profile 第 5 帧中的 30×30 格框相对穿戴命中区左移一像素、上移两像素。
+            super::avatar_inventory::worn_slot(
+                scene, assets, font, prefix, slot,
+                [position[0] - 1, position[1] - 2], item.is_none(),
+            )?;
+        }
         if let Some(item) = &item {
             item_inventory::item_icon(
                 scene,
@@ -161,6 +169,7 @@ pub struct CNRDNewMyInfoPopUpWindow {
     record: [u32; 2],
     pub page: usize,
     pub attribute_scroll: usize,
+    pub favor_scroll: usize,
 }
 impl CNRDNewMyInfoPopUpWindow {
     /// A0AACE..A0AE4C 的固定三行不随上方属性滚动。决斗记录为零时 A06780 直接返回。
@@ -318,7 +327,7 @@ impl CNRDNewMyInfoPopUpWindow {
                 [x + 1, y + 43],
             )?;
             // A0A964 在头像前景之后、属性底图之前绘制十个穿戴部位。
-            worn_slots(scene, assets, frame.first, [x, y], data, prefix, "equipment", 9..19)?;
+            worn_slots(scene, assets, font, frame.first, [x, y], data, prefix, "equipment", 9..19)?;
             layout::image(
                 scene,
                 assets,
@@ -442,13 +451,15 @@ impl CNRDNewMyInfoPopUpWindow {
             scene.set_scroll_thumb_hover(scroll, 21, assets)?;
             scene.register_scroll_region(scroll, [-254, 0, 263, 144])?;
         } else if self.page == 1 {
-            layout::image(
+            // Profile 第 5 帧中九个 30×30 格框的外接矩形。
+            super::avatar_inventory::background(
                 scene,
                 assets,
                 &format!("{prefix}:avatar-background"),
                 IMAGE,
                 5,
                 [x - 1, y + 41],
+                [158, 27, 30],
             )?;
             // A0C1D7..A0C237 以加法混合绘制脚下光环，再从 +1A0 取休息动作。
             layout::additive_image(scene, assets, &format!("{prefix}:circle"), IMAGE, 12, [x, y + 149])?;
@@ -459,13 +470,108 @@ impl CNRDNewMyInfoPopUpWindow {
                 &format!("{prefix}:preview"),
                 [x + 60, y + 180],
             )?;
-            worn_slots(scene, assets, frame.first, [x, y], data, prefix, "avatar", 0..9)?;
+            worn_slots(scene, assets, font, frame.first, [x, y], data, prefix, "avatar", 0..9)?;
             // A0C280 先取宠物本体，存在时才由 A0AE80 绘制本体和三件宠物装备。
             if item_info::worn(data, 19).is_some() {
-                worn_slots(scene, assets, frame.first, [x, y], data, prefix, "creature", 19..23)?;
+                worn_slots(scene, assets, font, frame.first, [x, y], data, prefix, "creature", 19..23)?;
             }
+        } else if self.page == 2 {
+            self.favor_list(scene, assets, font, window.position, data)?;
         }
         frame.finish(scene, window.handle.generation, focused)?;
+        Ok(())
+    }
+
+    /// A0B010 先展示首名 NPC，再按滚动值输出其余八行。只读取角色已同步的好感度。
+    fn favor_list(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        [x, y]: [i32; 2],
+        data: &PlayerData,
+    ) -> Result<()> {
+        const PROFILE: &str = "interface/newwindowui/profile.img";
+        layout::image(
+            scene,
+            assets,
+            "personal:favor-background",
+            PROFILE,
+            16,
+            [x - 1, y + 41],
+        )?;
+        let settings = dnf_pvf::npc::favor::FavorSettings::load(&assets.pvf)?;
+        let mut rows: Vec<_> = data
+            .npc_favor
+            .iter()
+            .filter(|(id, _)| settings.ids.contains(id))
+            .collect();
+        rows.sort_by_key(|(_, value)| std::cmp::Reverse(**value));
+        let max = rows.len().saturating_sub(9);
+        let start = self.favor_scroll.min(max);
+        if max > 0 {
+            layout::vertical_scroll(
+                scene,
+                assets,
+                "personal:favor-scroll",
+                [x, y + 146, 262, 187],
+                max.try_into()?,
+                start,
+            )?;
+        }
+        for (i, &(&id, &value)) in rows
+            .iter()
+            .take(1)
+            .chain(rows.iter().skip(start + 1).take(8))
+            .enumerate()
+        {
+            let npc = dnf_pvf::npc::Npc::load(&assets.pvf, u32::from(id))?;
+            let Some(name) = npc.name.as_ref() else {
+                continue;
+            };
+            let name = assets.script_text(name)?;
+            let key = format!("personal:favor:{id}");
+            if i == 0 {
+                layout::image(
+                    scene,
+                    assets,
+                    &format!("{key}:portrait"),
+                    "interface/newwindowui/favornpcface.img",
+                    i32::from(id) - 1,
+                    [x + 2, y + 44],
+                )?;
+            }
+            let top = y + 125 + 24 * i as i32;
+            let level = usize::from(settings.level(value)) - 1;
+            let lower = level.checked_sub(1).map_or(0, |n| settings.thresholds[n]);
+            let length = assets.sprite(PROFILE, 17)?.canvas;
+            let width = length[0] * i32::from(value.saturating_sub(lower))
+                / i32::from(settings.thresholds[level] - lower);
+            let pos = [x + 189, top + 2];
+            layout::image(scene, assets, &format!("{key}:track"), PROFILE, 18, pos)?;
+            let fill = layout::image(scene, assets, &format!("{key}:fill"), PROFILE, 17, pos)?;
+            scene.set_image_clip(fill, Some([0, 0, width.min(length[0]), length[1]]))?;
+            let text = assets.strings.getStr(46006 + level as i32)?.to_owned();
+            let color = [0xffedd568u32, 0xff1eff96, 0xff0092ff, 0xff00f2ff][level].to_le_bytes();
+            layout::text(
+                scene,
+                assets,
+                font,
+                &key,
+                &name,
+                [x + 33, top, 120, 14],
+                [221, 197, 147, 255],
+            )?;
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("{key}:level"),
+                &text,
+                [x + 155, top, 34, 14],
+                color,
+            )?;
+        }
         Ok(())
     }
 }

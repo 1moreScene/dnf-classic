@@ -201,6 +201,7 @@ impl GameUi {
                 self.item_claim.request = Some(ClaimItem {
                     id: w.id,
                     selection: w.selection,
+                    amount: 1,
                 });
                 self.cancel_avatar_ability()?;
             }

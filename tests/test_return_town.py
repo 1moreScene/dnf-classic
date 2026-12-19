@@ -80,7 +80,7 @@ class ReturnTown(unittest.TestCase):
         p.create('回城测试')
         with closing(self.db()) as db, db:
             db.execute('UPDATE characters SET level=?', (level,))
-            db.execute('INSERT INTO character_progress(character_id,stamina) SELECT character_id,? FROM characters', (stamina,))
+            db.execute('UPDATE character_progress SET stamina=?', (stamina,))
             if diamond:
                 db.execute('INSERT INTO account_premiums SELECT account_id,256,? FROM characters',
                            (int(time.time()) + diamond,))

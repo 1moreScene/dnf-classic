@@ -25,6 +25,19 @@ impl Default for GameSettings {
 }
 
 impl GameSettings {
+    // 账号配置 26（SHOW ALL QUEST）对应 84 字节游戏设置内偏移 44h。
+    const SHOW_ALL_QUEST: usize = 17;
+
+    /// 98153A 和 981775 读取委托列表勾选值，与头顶任务标志共用。
+    pub fn show_all_quests(&self) -> bool {
+        self.0[Self::SHOW_ALL_QUEST] != 0
+    }
+
+    /// NPC 窗口修改该项后沿用 SAVE_GAME_OPTION_1 和 DNF.cfg 账号段保存。
+    pub fn set_show_all_quests(&mut self, checked: bool) {
+        self.0[Self::SHOW_ALL_QUEST] = u32::from(checked);
+    }
+
     /// 配置表以关闭标记保存，勾选时不等待显示器刷新。
     pub const VERTICAL_SYNCHRONIZATION_OFF: usize = 19;
 

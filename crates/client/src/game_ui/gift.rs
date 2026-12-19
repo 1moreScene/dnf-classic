@@ -219,12 +219,10 @@ impl GameUi {
                 let maximum = item.additional;
                 if maximum > 1 {
                     self.inventory.stack_number = Some(CNRDStackNumberSet {
-                        source: a,
-                        destination: None,
+                        action: super::stack_number::StackAction::Gift(a),
                         pointer,
                         maximum,
                         text: maximum.to_string(),
-                        discard: None,
                     });
                 } else {
                     self.select_gift(a, pointer, 1)?;

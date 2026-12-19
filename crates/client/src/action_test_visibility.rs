@@ -10,6 +10,8 @@ fn setup() -> Result<(Assets, ActionTest, &'static str)> {
     let test = ActionTest::load(&mut assets, 0)?;
     assets.mount("town-area-resources.json")?;
     assets.mount("dungeon-resources.json")?;
+    // 与 DungeonScene 一样加载地图物件。8809 和 8104 的贴图来自此包。
+    assets.mount("dungeon-maps-resources.json")?;
     let path = "map/lorien/s3.map";
     Ok((assets, test, path))
 }
@@ -186,10 +188,18 @@ fn actor_and_map_objects() -> Result<()> {
         axis.position = value;
     }
     world.follow_world([669, 260]);
+    let render = |world: &MapScene, assets: &mut Assets, test: &ActionTest| {
+        world.scene_with_layers(
+            assets,
+            &[260],
+            |_| dnf_pvf::town::Layer::Normal,
+            [(&test.appearance, &test.actor)],
+            [],
+            |s, a, _| test.appearance.draw_in_map(s, a, world, &test.actor, true),
+        )
+    };
     for (now, expected) in [(0, 255), (200, 70)] {
-        let mut scene = world.scene_with_object(&mut assets, 260, |s, a| {
-            test.appearance.draw(s, a, &world, &test.actor, true)
-        })?;
+        let mut scene = render(&world, &mut assets, &test)?;
         scene.advance(now);
         world.update_object_alpha(&mut scene, &mut assets)?;
         let view = &scene.actor_objects[&key];
@@ -202,9 +212,7 @@ fn actor_and_map_objects() -> Result<()> {
         assert_eq!(scene.state(right)?.animation_alpha, Some(expected));
     }
     test.actor.objects.instances[0].destroy()?;
-    let mut scene = world.scene_with_object(&mut assets, 260, |s, a| {
-        test.appearance.draw(s, a, &world, &test.actor, true)
-    })?;
+    let mut scene = render(&world, &mut assets, &test)?;
     scene.advance(201);
     world.update_object_alpha(&mut scene, &mut assets)?;
     assert!(scene.actor_objects.is_empty() && world.actor_visibility.is_empty());

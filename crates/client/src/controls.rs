@@ -241,6 +241,9 @@ impl Scene {
         let [x, y, w, h] = rect;
         let h = h.min(font.height).max(0);
         let mut chars: Vec<_> = editor.display().chars().collect();
+        if !focused && chars.is_empty() && let Some(hint) = &editor.placeholder {
+            chars.extend(hint.chars());
+        }
         let selection = editor.selection();
         let composing = focused && !editor.preedit.is_empty();
         let mut caret = editor.cursor;
@@ -264,35 +267,29 @@ impl Scene {
             caret = selection.start + cursor_chars.min(inserted.len());
             chars.splice(selection.clone(), inserted);
         }
-        editor.scroll = editor.scroll.min(caret);
-        while font.width(&chars[editor.scroll..caret].iter().collect::<String>())?
-            > w.saturating_sub(2)
-            && editor.scroll < caret
-        {
-            editor.scroll += 1;
-        }
-        let old = canvas.clip(Some([x, y, w, h]));
-        let mut pen = x;
-        for (at, ch) in chars.iter().enumerate().skip(editor.scroll) {
-            let width = font.width(&ch.to_string())?;
-            if !composing && selection.contains(&at) {
-                canvas.rect(pen, y, width, h, [49, 67, 102, 255]);
+        // 单行横向滚动，多行按整行滚动。两者共用选区、输入法预编辑和光标绘制。
+        let wrapped;
+        let single;
+        let (starts, first, current, step, rows) = if let Some((step, rows)) = editor.multiline {
+            wrapped = EditBuffer::line_starts(&chars, font, w)?;
+            let current = wrapped.partition_point(|&v| v <= caret) - 1;
+            let first = (wrapped.partition_point(|&v| v <= editor.scroll) - 1)
+                .min(wrapped.len().saturating_sub(rows))
+                .min(current)
+                .max((current + 1).saturating_sub(rows));
+            editor.scroll = wrapped[first];
+            (wrapped.as_slice(), first, current, step, rows)
+        } else {
+            editor.scroll = editor.scroll.min(caret);
+            while font.width(&chars[editor.scroll..caret].iter().collect::<String>())?
+                > w.saturating_sub(2)
+                && editor.scroll < caret
+            {
+                editor.scroll += 1;
             }
-            if composing && composition.contains(&at) {
-                canvas.rect(
-                    pen,
-                    y.saturating_add(h).saturating_sub(1),
-                    width,
-                    1,
-                    [255; 4],
-                );
-            }
-            pen = pen.saturating_add(width);
-            if pen >= x.saturating_add(w) {
-                break;
-            }
-        }
-        let display: String = chars.iter().skip(editor.scroll).collect();
+            single = [editor.scroll];
+            (single.as_slice(), 0, 0, h, 1)
+        };
         let style = TextStyle {
             string_id: 0,
             width: u16::MAX,
@@ -306,16 +303,36 @@ impl Scene {
                 editor.color.unwrap_or([221, 197, 147, 255])
             },
         };
-        font.draw(canvas, &display, x, y, style)?;
-        let cursor_x =
-            x.saturating_add(font.width(&chars[editor.scroll..caret].iter().collect::<String>())?);
-        if focused && blink {
-            // BA33BE/BA3418：光标也是同一字体的竖线字形，位置为正文宽度减一。
-            // 起点前一像素仍在原 CNEdit 边框内部；只扩展光标裁剪，不扩大正文和选区。
-            canvas.clip(Some([x.saturating_sub(1), y, w.saturating_add(1), h]));
-            font.draw(canvas, "|", cursor_x.saturating_sub(1), y, style)?;
+        for (line, &start) in starts.iter().enumerate().skip(first).take(rows) {
+            let mut end = starts.get(line + 1).copied().unwrap_or(chars.len());
+            if end > start && chars[end - 1] == '\n' {
+                end -= 1;
+            }
+            let top = y + (line - first) as i32 * step;
+            let old = canvas.clip(Some([x, top, w, h]));
+            let mut pen = x;
+            for (at, ch) in chars.iter().enumerate().take(end).skip(start) {
+                let width = font.width(&ch.to_string())?;
+                if !composing && selection.contains(&at) {
+                    canvas.rect(pen, top, width, h, [49, 67, 102, 255]);
+                } else if composing && composition.contains(&at) {
+                    canvas.rect(pen, top + h - 1, width, 1, [255; 4]);
+                }
+                pen = pen.saturating_add(width);
+                if pen >= x.saturating_add(w) {
+                    break;
+                }
+            }
+            let display: String = chars[start..end].iter().collect();
+            font.draw(canvas, &display, x, top, style)?;
+            if focused && blink && line == current {
+                // BA33BE/BA3418 用正文宽度减一定位竖线，仅扩大光标裁剪范围。
+                let left = font.width(&chars[start..caret].iter().collect::<String>())?;
+                canvas.clip(Some([x.saturating_sub(1), top, w.saturating_add(1), h]));
+                font.draw(canvas, "|", x.saturating_add(left).saturating_sub(1), top, style)?;
+            }
+            canvas.clip(old);
         }
-        canvas.clip(old);
         Ok(())
     }
     /// 绘制列表公共条目，组合框弹出列表在最后绘制并最后命中。
@@ -529,7 +546,7 @@ impl Scene {
         self.add_hit(index, usize::MAX - 1, track, Action::Track);
         // BC5970：第一张图是逐行重复的轨道，第二张图是独立移动的滑块。
         canvas.tile(&track_image, track);
-        if track[3] > 0 {
+        if track[3] > 0 && (maximum > 0 || !self.states[index].disabled) {
             let thumb_rect = [x, track[1] + at, w, thumb_h];
             if let Some(thumb) = thumb {
                 let hover = self.pointer.is_some_and(|p| {
@@ -594,6 +611,19 @@ impl Scene {
         // 即使覆盖层后没有其他控件，也提交第二次绘制。
         let mut next_hit = 0;
         for index in 0..=self.states.len() {
+            // 6011F0 从屏幕原点提交 FlashScreen.ani，使用其实际贴图帧、位置和 IMAGE RATE。
+            for &(order, effect, rgba) in &self.flashes {
+                if self.map_layer_end[usize::from(order)] != index {
+                    continue;
+                }
+                let flash = assets.animation("common/commoneffect/animation/flashscreen.ani")?;
+                let frame = flash.frames.first().context("missing flash frame")?;
+                let (path, number) = frame.image.as_ref().context("missing flash image")?;
+                let mono = assets.sprite(path, *number)?;
+                canvas.sprite_anchored(&mono, [0, 0], frame.position, SpriteStyle {
+                    scale: frame.scale, rgba, effect, ..Default::default()
+                });
+            }
             // 在后续控件和前景遮罩之前提交同一位置登记的命中批次。
             while let Some(batch) = self.hit_draws.get(next_hit)
                 && batch.before == index
@@ -611,6 +641,9 @@ impl Scene {
             }
             if index == self.states.len() {
                 break;
+            }
+            if let Some((before, color)) = self.modal_tint && before == ControlId(index) {
+                canvas.rect(0, 0, canvas.width as i32, canvas.height as i32, color);
             }
             if self.screen_fade_before == Some(ControlId(index)) {
                 self.draw_screen_fade(assets, canvas)?;
@@ -656,7 +689,8 @@ impl Scene {
                             && matches!(self.button_state(index, 0, rect), 1 | 2)
                         {
                             let sprite = assets.sprite(&image.sprite.path, image.sprite.frame)?;
-                            canvas.sprite_styled(&sprite, [rect[0], rect[1]], SpriteStyle {
+                            // 命中矩形与加色帧原点独立，任务格在框内偏移两像素。
+                            canvas.sprite_styled(&sprite, [x, y], SpriteStyle {
                                 effect: image.effect,
                                 ..Default::default()
                             });
@@ -883,6 +917,11 @@ impl Scene {
                         frame.effect_rgb = Some([r, g, b]);
                         frame.rgba = [255, 255, 255, a];
                     }
+                    if let Some(rgba) = self.states[index].animation_dodge {
+                        frame.effect = 2;
+                        frame.effect_rgb = None;
+                        frame.rgba = rgba;
+                    }
                     if let Some(rgb)=self.states[index].animation_rgb {
                         frame.rgba[..3].copy_from_slice(&rgb);
                     }
@@ -929,10 +968,15 @@ impl Scene {
                     }
                 }
                 Parameters::NumberSet(spec) => {
+                    let numbers = self.number_hover.get(&index)
+                        .filter(|(owner, _)| self.window_focused
+                            && self.hit().is_some_and(|(i, _)| i == owner.index())
+                            && self.pointer.is_some_and(|p| self.window_allows_hover(owner.index(), p)))
+                        .map_or(&spec, |(_, hover)| hover);
                     Self::draw_numbers(
                         assets,
                         canvas,
-                        &spec,
+                        numbers,
                         self.states[index].value,
                         [x, y],
                         self.states[index].alpha,
@@ -1022,6 +1066,8 @@ impl Scene {
                         )?;
                         let focused = self.focus == Some(ControlId(index));
                         let disabled = self.states[index].disabled;
+                        let skin = self.states[index].combo_skin.clone();
+                        let edit_width = skin.as_ref().map_or(width, |s| s.arrow_offset[0].min(width));
                         Self::draw_editor(
                             font,
                             canvas,
@@ -1029,12 +1075,19 @@ impl Scene {
                                 .editor
                                 .as_mut()
                                 .expect("combo editor created"),
-                            [x, y, width, 14],
+                            [x, y, edit_width, 14],
                             focused,
                             self.elapsed_ms % 1000 < 500,
                             disabled,
                         )?;
-                        self.add_hit(index, 0, [x, y, width, 14], Action::Edit);
+                        self.add_hit(index, 0, [x, y, edit_width, 14], Action::Edit);
+                        if let Some(skin) = skin {
+                            let [dx, dy] = skin.arrow_offset;
+                            self.draw_button(
+                                assets, canvas, (index, usize::MAX), &skin.arrow,
+                                [x + dx, y + dy], Action::Combo,
+                            )?;
+                        }
                     } else {
                         Self::combo_border(assets, canvas, rect)?;
                         let text = self.states[index]
@@ -1090,7 +1143,7 @@ impl Scene {
             if let Some(hit) = &item_hover
                 && hit.highlight_after(index)
             {
-                crate::game_ui::quickslot::draw_slot_highlight(assets, canvas, hit.position)?;
+                hit.draw_highlight(assets, canvas)?;
             }
             if let Some(previous) = outer_clip {
                 canvas.clip(previous);
@@ -1119,6 +1172,26 @@ impl Scene {
         {
             let config = self.list_config(index).expect("combo config").clone();
             let [x, y] = self.states[index].position;
+            // 独立行按钮与默认列表共用展开、选择、滚动和顶层命中顺序。
+            if let Some(skin) = self.states[index].combo_skin.clone() {
+                let [dx, dy] = skin.list_offset;
+                let [tx, ty] = skin.text_offset;
+                let [width, height] = assets.sprite(&skin.row.path, skin.row.frames[0])?.canvas;
+                let first = self.states[index].scroll;
+                for row in 0..self.visible_rows(index) {
+                    let i = first + row;
+                    let Some(item) = self.states[index].items.get(i) else { break };
+                    let action = if item.enabled { Action::ListRow(i) } else { Action::Disabled };
+                    let pos = [x + dx, y + dy + row as i32 * height];
+                    self.draw_button(assets, canvas, (index, i), &skin.row, pos, action)?;
+                    font.draw(canvas, &self.states[index].items[i].text, pos[0] + tx, pos[1] + ty,
+                        TextStyle {
+                            string_id: 0, width: (width - 2 * tx).max(0) as u16, alignment: 0,
+                            bold: false, outline: false, line_limit: 1, rgba: [255; 4],
+                        })?;
+                }
+                return Ok((drawn, help));
+            }
             let offset = match &self.specs[index] {
                 Parameters::BasicComboBox(c) if c.editable => 16,
                 _ => assets.sprite(COMMON, 59)?.canvas[1],
@@ -1166,10 +1239,16 @@ impl Scene {
         canvas: &mut Canvas,
         snapshot: bool,
     ) -> Result<Report> {
+        self.update_hover_frames();
+        for &(id, half, [from, to]) in &self.alpha_cycles {
+            let phase = dnf_game::animation::triangle_phase(self.elapsed_ms, half)?;
+            self.states[id.0].alpha =
+                (((half - phase) * u64::from(from) + phase * u64::from(to)) / half) as u8;
+        }
         let cursor_visible = self
             .cursor
             .as_mut()
-            .map(|cursor| cursor.proc(self.pointer, self.window_focused, self.elapsed_ms))
+            .map(|cursor| cursor.proc(self.pointer, self.window_focused, self.elapsed_ms, self.cursor_action))
             .unwrap_or(true);
         let pick = |scene: &Scene| {
             if cursor_visible && scene.cursor.is_some() {
@@ -1184,6 +1263,7 @@ impl Scene {
         if target != hover {
             content = self.draw_content(assets, font, canvas, cursor_visible, target)?;
         }
+        self.resume_buttons(font)?;
         let (drawn, window_help) = content;
         let help = self
             .render_help(assets, font, canvas, cursor_visible, None)?
@@ -1192,32 +1272,28 @@ impl Scene {
         let item_info =
             self.draw_item_info(assets, font, canvas, cursor_visible, item_hover.as_ref())?;
         let skill_info = self.draw_skill_info(assets, font, canvas, cursor_visible)?;
-        self.draw_dragged_icon(assets, canvas)?;
         if self.screen_fade_before.is_none() {
             self.draw_screen_fade(assets, canvas)?;
         }
         self.draw_window_banner(canvas);
         let cursor = self.cursor.as_ref().map(|cursor| {
-            use crate::{cursor::CursorAction, town::TownTarget};
-            let action = self
-                .item_lock_cursor(item_hover.as_ref())
-                .unwrap_or_else(|| match self.items.storage_action {
-                    _ if self.items.repairing => CursorAction::Repair,
-                    _ if self.items.trading == Some(7) => CursorAction::Disjoint,
-                    _ if self.items.trading == Some(4) => CursorAction::Buy,
-                    _ if self.items.trading == Some(5) => CursorAction::Sell,
-                    Some(14) => CursorAction::Deposit,
-                    Some(15) => CursorAction::Withdraw,
-                    _ => match target {
-                        Some(TownTarget::Player(_)) => CursorAction::Player,
-                        Some(TownTarget::Npc(_, true)) => CursorAction::SkillNpc,
-                        Some(TownTarget::Npc(_, false)) => CursorAction::Npc,
-                        None => CursorAction::Normal,
-                    },
-                });
-            cursor.report(self.window_focused, cursor_visible, self.elapsed_ms, action)
+            use crate::{cursor::CursorHover, town::TownTarget};
+            let hover = match target {
+                Some(TownTarget::Player(_)) => Some(CursorHover::Player),
+                Some(TownTarget::Npc(_, action)) => Some(action),
+                None => None,
+            };
+            let action = self.effective_cursor(item_hover.as_ref());
+            cursor.report(self.window_focused, cursor_visible, self.elapsed_ms, action, hover)
         });
         if let Some(report) = &cursor {
+            // A6C080 的可见门同时覆盖附加图和最后的手形。
+            if report.visible {
+                self.draw_dragged_icon(assets, canvas)?;
+                if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
+                    report.render_store(assets, canvas, self.elapsed_ms)?;
+                }
+            }
             report.render(
                 assets,
                 canvas,

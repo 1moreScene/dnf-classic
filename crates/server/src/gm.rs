@@ -111,11 +111,7 @@ impl Store {
     /// 离线经验与等级共用原表和 SP 已发等级；初始化、变更及失败都在一个事务内。
     fn gm_offline(&mut self, row: &mut Stored, action: &Action) -> Result<String> {
         let job = row.character.job;
-        if let std::collections::btree_map::Entry::Vacant(entry) =
-            self.character_documents.entry(job)
-        {
-            entry.insert(dnf_pvf::character::Document::for_job(&self.archive, job)?.1);
-        }
+        self.load_character_document(job)?;
         let tx = self.database.unchecked_transaction()?;
         Self::initialize_progress(&tx, row, &self.character_documents[&job])?;
         match action {

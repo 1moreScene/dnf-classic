@@ -6,15 +6,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const REQUIRED_QUEST: u16 = 0x113e;
 
-/// 依原映射表生成选角任务块。映射表不存在的编号没有对应的同步位。
-pub fn write_completed(out: &mut Vec<u8>, archive: &Archive, ids: &[u16]) -> Result<()> {
+/// 依原映射表生成选角任务块，返回是否所有完成记录都有同步位。
+pub fn write_completed(out: &mut Vec<u8>, archive: &Archive, ids: &[u16]) -> Result<bool> {
     let mut blocks = BTreeMap::new();
+    let mut complete = true;
     if !ids.is_empty() {
         let map = dnf_pvf::quest::completion_mapping(archive)?;
         for id in ids {
             if let Some(&(group, bit)) = map.get(id) {
                 let block = blocks.entry(group).or_insert([0u8; 64]);
                 block[bit / 8] |= 1 << (bit % 8);
+            } else {
+                complete = false;
             }
         }
     }
@@ -24,7 +27,7 @@ pub fn write_completed(out: &mut Vec<u8>, archive: &Archive, ids: &[u16]) -> Res
         out.extend((block.len() as u32).to_le_bytes());
         out.extend(block);
     }
-    Ok(())
+    Ok(complete)
 }
 
 /// 4115A7..411611 在进入城镇前将各组完成位还原到任务编号。

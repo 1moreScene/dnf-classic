@@ -39,6 +39,7 @@ impl Member {
 
 /// 本机与队友共用原首房的种子、角色足迹、三轴位置和动作时钟。
 pub(super) fn spawn(room: &Room, active: &mut ActiveCharacter, now: i32) -> Result<[i32; 2]> {
+    active.player.runtime.damage.labels = Default::default();
     let point = room.spawn(active.actor_id, active.player.runtime.footprint)?;
     active.enter_equipment(room.start.map_random_seed, now)?;
     place(room, active, now, point)?;
@@ -495,16 +496,16 @@ impl DungeonScene {
             {
                 let position = m.position();
                 let (before_hit, maximum) = (m.hp, m.max_hp());
-                if !self
-                    .combat
-                    .battle
-                    .receive_damage(sender, p, self.world.collision_map())?
-                {
+                let now = local.player.runtime.resources.now_ms;
+                let players = std::iter::once(&mut local.player)
+                    .chain(self.others.iter_mut().map(|m| &mut m.active.player));
+                if !self.combat.battle.receive_monster_damage(
+                    sender, p, self.world.collision_map(), players, now,
+                )? {
                     return Ok(false);
                 }
                 let own = self.combat.battle.damage_owner(p.attacker, &local.player);
                 let r = &mut local.player.runtime;
-                let now = r.resources.now_ms;
                 self.impacts.numbers.hit(
                     p,
                     position,
@@ -784,6 +785,11 @@ impl DungeonScene {
             .context("missing remote identity")?;
         let owner = identity;
         match (message.kind, message.opcode) {
+            (2, PAUSE_OBJECT) => {
+                let packet = PauseObjectPacket::decode_body(&message.body)?;
+                let now = local.player.runtime.resources.now_ms;
+                return self.combat.battle.receive_pause(sender, player, &packet, now);
+            }
             (2, CHANGE_SKILL_EFFECT) => {
                 if let Ok(p)=SkillEffectPacket::<1>::decode_body(&message.body) {
                     if p.identity==identity {return player.receive_skill_effect(p);}
@@ -825,13 +831,15 @@ impl DungeonScene {
             }
             (2, HP_DAMAGE) => {
                 let packet = HpDamagePacket::decode_body(&message.body)?;
+                let maximum = player.runtime.attributes.integer("[hp max]")?;
                 ensure!(
                     packet.target == identity
                         && packet.hp >= 0
-                        && packet.hp <= player.runtime.attributes.integer("[hp max]")?,
+                        && packet.hp <= maximum,
                     "invalid damage target or HP"
                 );
                 player.runtime.assign_hp(packet.hp, true);
+                player.runtime.damage.labels.received_damage(now, &packet, maximum);
                 member.damage_report = Some(packet);
                 player.runtime.damage.reports.push(packet);
             }
@@ -916,6 +924,18 @@ impl DungeonScene {
                     .objects
                     .receive_warning_child(&packet, local.player.runtime.resources.now_ms);
             }
+            // 带 PTL 的职业对象不会进入定点对象分支，须在通用对象解析之前检查附加参数。
+            (2, CREATE_PASSIVE_OBJECT) if PassiveObjectHeader::decode(&message.body)
+                .is_ok_and(|h| h.moving && matches!(h.index,20008 | 20019 | 20028 | 20037)) => {
+                let h=PassiveObjectHeader::decode(&message.body)?;
+                if player.objects.instances.iter().any(|o| o.local_identity()==h.identity) {
+                    return Ok(false);
+                }
+                if h.owner==Some(identity) {
+                    return player.receive_mastery_object(&message.body,member.seat,now);
+                }
+                return self.combat.battle.receive_apc_mastery(sender,&message.body,now);
+            }
             (2, CREATE_PASSIVE_OBJECT) if StatusObjectPacket::stationary(&message.body) => {
                 let header = PassiveObjectHeader::decode(&message.body)?;
                 if header.index == 24002 {
@@ -929,7 +949,7 @@ impl DungeonScene {
                     }
                     return self.combat.battle.receive_apc_skill_object(sender,now,p);
                 }
-                if !header.moving && matches!(header.index, 20016 | 20020 | 20029 | 20030 | 20039 | 20059) {
+                if matches!(header.index, 20001 | 20011 | 20013 | 20016 | 20017 | 20018 | 20049 | 20020 | 20022 | 20029 | 20030 | 20033..=20036 | 20039 | 20050 | 20051 | 20059) {
                     if self.combat.battle.has_object(header.identity)
                         || player.objects.instances.iter().any(|o| o.local_identity() == header.identity)
                     {

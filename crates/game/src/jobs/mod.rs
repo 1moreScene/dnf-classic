@@ -11,6 +11,15 @@ pub mod priest;
 pub mod player;
 pub mod swordman;
 
+/// 578F40 按附加对象类别限制同一目标上的有效数量，各层有自己的期限。
+pub(crate) struct SkillStatusChange {
+    pub kind: i32,
+    pub limit: i32,
+    pub duration: i32,
+    pub dispellable: bool,
+    pub change: dnf_pvf::equipment::ChangeStatus,
+}
+
 use crate::character::skill_availability::{SkillAvailabilityAccess, SkillAvailabilityState};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};

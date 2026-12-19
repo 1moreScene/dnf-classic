@@ -11,7 +11,7 @@ from unicorn.x86_const import UC_X86_REG_ECX
 
 import test_equipment as equipment
 from reference_dungeon_exe import DungeonMachine
-from reference_npk import filename_key, read_index, parse_img
+from reference_npk import filename_key, read_index, parse_img, decode_pixels
 from test_dungeon_session import gate_events
 from test_item_hover import click
 from test_pvf import ROOT, BINARY
@@ -45,8 +45,73 @@ WAIT = dict(type='wait_server')
 FIRST, SECOND = (129, 292), (196, 292)
 
 
+def icon_layers(pairs, part=0):
+    """执行 460D10 和 45A410，替代字段读取和图像设备，返回原指令提交的坐标与帧号。"""
+    from unicorn import UC_HOOK_CODE
+    from unicorn.x86_const import UC_X86_REG_ESP
+    m = DungeonMachine()
+    m.write_i(m.owner, m.owner_table)
+    m.write_i(m.owner_table + 0xf8, m.code + 0x400)
+    m.cpu.mem_write(m.code + 0x400, b'\xb8' + struct.pack('<I', m.table) + b'\xc3')
+    m.write_i(m.table, part)
+    m.write_i(m.owner + 0x834, m.vector)
+    m.write_i(m.owner + 0x838, m.vector + len(pairs) * 24)
+    for i, (mask, jewel) in enumerate(pairs):
+        m.write_i(m.vector + i*24, mask)
+        m.write_i(m.vector + i*24 + 8, jewel)
+    m.cpu.mem_write(0x402180, bytes.fromhex('8b01 c3'))
+    m.cpu.mem_write(0xBB1B10, bytes.fromhex('8b442404 c20400'))
+    m.cpu.mem_write(0xBAC6E0, bytes.fromhex('8b442404 c20400'))
+    m.cpu.mem_write(0xBCBAF0, bytes.fromhex('c20c00'))
+    layers = []
+
+    def draw(cpu, address, size, data):
+        """记录绘图设备收到的三个参数。"""
+        layers.append(struct.unpack('<III', cpu.mem_read(cpu.reg_read(UC_X86_REG_ESP)+4, 12)))
+
+    m.cpu.hook_add(UC_HOOK_CODE, draw, begin=0xBCBAF0, end=0xBCBAF0)
+    m.cpu.reg_write(UC_X86_REG_ECX, m.owner)
+    m.integer(0x460D10, 0, 0)
+    return layers
+
+
+def check_icon_pixels(case, rows, position, pairs):
+    """按原指令顺序合成不透明孔位像素，包含 IMG 裁剪偏移和相邻边框重叠。"""
+    root = ROOT/'dnf-client'
+    pack, = json.loads((root/'avatar-iconslot-resources.json').read_bytes())['packages']
+    entry, = pack['entries']
+    raw = (root/pack['output']).read_bytes()[entry['offset']:][:entry['bytes']]
+    image = parse_img(raw)
+    expected = {}
+    for dx, dy, index in icon_layers(pairs):
+        frame = image['frames'][index]
+        case.assertEqual(frame['color'], 14)
+        pixels = decode_pixels(raw, image, index)[1]
+        for i, (p,) in enumerate(struct.iter_unpack('<H', pixels)):
+            if p & 0x8000:
+                v, u = divmod(i, frame['width'])
+                x = position[0] + dx + frame['trim_x'] + u
+                y = position[1] + dy + frame['trim_y'] + v
+                rgb = [(p >> shift) & 31 for shift in (10, 5, 0)]
+                expected[x, y] = bytes((n << 3) | (n >> 2) for n in rgb)
+    case.assertTrue(expected)
+    for (x, y), rgb in expected.items():
+        case.assertEqual(rows[y][3*x:3*x+3], rgb, (x, y, pairs))
+
+
 class NativeEmblem(unittest.TestCase):
     """在同版 EXE 私有映像执行命中、图像选择与请求序列化。"""
+
+    def test_icon_layers(self):
+        """核对五色空孔、填充叠层、无孔与普通装备不绘制的分支。"""
+        self.assertEqual(icon_layers([]), [])
+        self.assertEqual(icon_layers([(0, 0)]*5), [])
+        self.assertEqual(icon_layers([(1, 0)], 9), [])
+        for mask, base, fill in [(1, 3, 7), (2, 1, 5), (4, 2, 6), (8, 0, 4)]:
+            self.assertEqual(icon_layers([(mask, 0), (mask, 1)]),
+                             [(21, 21, base), (15, 21, base), (15, 21, fill)])
+        self.assertEqual(icon_layers([(16, 2054), (4, 2056), (4, 0)]),
+                         [(0, 20, 8), (0, 20, 9), (21, 21, 2), (21, 21, 6), (15, 21, 2)])
 
     def test_hit_and_images(self):
         """只替换鼠标读取，直接比较图标、宽拖放区域、间隙与三孔顺序。"""
@@ -151,7 +216,8 @@ class NativeEmblem(unittest.TestCase):
                 f.seek(entry['offset'])
                 return f.read(entry['bytes'])
 
-        for name in ('emblem-window-resources.json', 'item-count-resources.json', 'emblem-window-audio.json'):
+        for name in ('emblem-window-resources.json', 'avatar-iconslot-resources.json',
+                     'item-count-resources.json', 'emblem-window-audio.json'):
             manifest = json.loads((root / name).read_bytes())
             for pack in manifest['packages']:
                 target = root / (pack.get('output') or pack['path'])
@@ -167,7 +233,8 @@ class NativeEmblem(unittest.TestCase):
                     body = read(target, entry)
                     self.assertEqual(body, read(source, before[path]))
                     if path.endswith('.img'):
-                        expected = {'sprite/interface/avatar_inchant.img': 11, 'sprite/interface/mininumberset.img': 10}
+                        expected = {'sprite/interface/avatar_inchant.img': 11, 'sprite/interface/mininumberset.img': 10,
+                                    'sprite/interface/avatar_iconslot.img': 10}
                         self.assertEqual(len(parse_img(body)['frames']), expected[path])
 
 
@@ -180,6 +247,21 @@ class EmblemSession(unittest.TestCase):
     peer = equipment.EquipmentSession.peer
     ui = equipment.EquipmentSession.ui
     seed = equipment.EquipmentSession.seed
+
+    def test_icon_pixels(self):
+        """相同编号的空孔、半满孔和穿戴三孔各由自身实例决定，逐像素与 EXE 和 IMG 比较。"""
+        empty = [(1, 0), (1, 0)]
+        half = [(1, 0), (1, 2050)]
+        worn = [(16, 2054), (4, 2056), (4, 0)]
+        self.seed([(1, 0, 39000, 0, 0, sockets(*empty), 0),
+                   (1, 1, 39000, 0, 0, sockets(*half), 0),
+                   (3, 3, 40681, 0, 0, sockets(*worn), 0)]).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=30')
+        report, path = self.ui(OPEN + [pointer(310, 200)], 'icon-slots')
+        rows = equipment.png(path)[2]
+        for control, pairs in [('avatar-item:0', empty), ('avatar-item:1', half), ('worn:3', worn)]:
+            check_icon_pixels(self, rows, state(report, 'inventory:' + control)['position'], pairs)
 
     def test_overwrite(self):
         """临时替换、取回、二次确认取消和成功覆盖，原徽章不返还，重登保留同一实例。"""

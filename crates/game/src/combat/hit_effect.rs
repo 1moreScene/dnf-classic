@@ -3,6 +3,57 @@ use crate::{
     attack::AttackInfo, character::movement::MovementDirection, collision::CollisionBox,
     numeric::truncate_i32,
 };
+
+/// 54BDA0 的三项图片事件。按受击实例保存，计分、HP 和随机序列均不依赖显示。
+#[derive(Default, Debug)]
+pub struct HitLabels {
+    counter: Option<i32>,
+    back: Option<i32>,
+    overkill: Option<i32>,
+}
+
+impl HitLabels {
+    /// 4FA325..4FA394 的两个判断相互独立。只在非 STUCK 分支、受击反应前调用。
+    pub fn hit(&mut self, now: i32, back: bool, counter: bool) {
+        if back {
+            self.back = Some(now);
+        }
+        if counter {
+            self.counter = Some(now);
+        }
+    }
+
+    /// 4BE149 复用控制端钳制前的过量击杀判定，保留同一击产生的其他图片。
+    pub fn overkill(&mut self, now: i32) {
+        self.overkill = Some(now);
+    }
+
+    /// 远端只在 14 确认致死时恢复钳制前的请求，排除主击致死后的纯显示追加段。
+    pub fn received_damage(
+        &mut self,
+        now: i32,
+        p: &dnf_protocol::peer::HpDamagePacket,
+        maximum: i32,
+    ) {
+        if p.hp == 0
+            && p.applied > 0
+            && p.damage > p.applied
+            && crate::character::hp::fatal_overkill(p.applied, p.applied - p.damage, maximum)
+        {
+            self.overkill(now);
+        }
+    }
+
+    /// 54B540 按破招、背击、过量击杀的顺序消费三个独立计时器。
+    pub fn ages(&self, now: i32) -> [Option<i32>; 3] {
+        [self.counter, self.back, self.overkill].map(|start| {
+            start
+                .map(|t| now.wrapping_sub(t))
+                .filter(|age| (0..900).contains(age))
+        })
+    }
+}
+
 /// 4FBF64 与 4A0FCE 逐位判断。每行内部及行间顺序都是附加动画的安装顺序。
 const ELEMENT_LAYERS: [(u16, &[&str]); 5] = [
     (

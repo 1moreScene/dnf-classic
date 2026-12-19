@@ -162,7 +162,7 @@ impl ActiveCharacter {
                 archive,
                 character.job,
                 [0.; 3],
-                bonuses.weapon_kind,
+                bonuses.weapon_index()?,
                 now_ms,
                 character.level.try_into()?,
                 character.grow_type(),
@@ -325,7 +325,7 @@ impl ActiveCharacter {
         bonuses.refresh_mastery(&mut self.player)?;
         bonuses.apply(&mut attributes)?;
         self.player
-            .change_weapon(archive, &document, bonuses.weapon_kind)?;
+            .change_weapon(archive, &document, bonuses.weapon_index()?)?;
         self.install_effect(archive, details, &document)?;
         bonuses.install_attacks(&mut self.player.runtime.resources);
         bonuses.install_wear(&mut self.player.runtime, &document)?;

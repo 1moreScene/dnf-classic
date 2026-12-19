@@ -102,7 +102,7 @@
 | [damage sound] | 334 | 324 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:124 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
 | [dark attack] | 1 | 1 | sample/monstersample.mob:96 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
 | [dark resistance] | 367 | 366 | monster/magma/goliath.mob:35 | 两端属性抗性，按等级插值后写入受击方属性。 |
-| [dash attack] | 9 | 7 | monster/icetiger/shavante.mob:380 | 按子键读取函数和攻击编号、震动三项、起止速度、持续时间、准备时间、动画起始编号。 已解析，完整运行时效果待核对。 |
+| [dash attack] | 9 | 7 | monster/icetiger/shavante.mob:380 | 按子键读取函数和攻击编号、震动三项、起止速度、持续时间、准备时间、动画起始编号。准备、冲刺、碰壁读取连续三个附加动作，速度按等级插值。震动效果待核对。 |
 | [deadlystrike resistance] | 1 | 1 | sample/monstersample.mob:110 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [death tower item] | 38 | 38 | monster/dog/tower_dog.mob:93 | 已读取物品与权重对，死亡之塔结算待接入。 |
 | [deelement resistance] | 1 | 1 | sample/monstersample.mob:109 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
@@ -144,7 +144,7 @@
 | [is grabable] | 4 | 4 | monster/act8/chiefmong/chiefmong.mob:173 | 对象选择、切换目标或抓取的整数开关。 已解析，完整运行时效果待核对。 |
 | [is on the object] | 3 | 3 | monster/newmonsters/goblin/guardiantraper/guardiantraper1.mob:3 | 顺序读取两个整数。 已解析，完整运行时效果待核对。 |
 | [item] | 613 | 607 | monster/new_flydragon/summon_serimalion.mob:65 | 物品编号与权重对，普通掉落按地图指定次数抽取。 |
-| [jump attack] | 8 | 6 | monster/icetiger/shavante.mob:332 | 按子键读取攻击编号、帧范围、跳跃参数、碰撞动画、距离倍率与坐标限制。 已解析，完整运行时效果待核对。 |
+| [jump attack] | 8 | 6 | monster/icetiger/shavante.mob:332 | 按子键读取攻击编号、帧范围、跳跃参数、碰撞动画、距离倍率与坐标限制。类型 0 在起始帧按目标距离求起跳参数，落地后定位结束帧。其余类型待核对。 |
 | [jump motion] | 38 | 38 | monster/spider/spider.mob:130 | 对应的 ANI 引用，保留相对文件名。 已解析，完整运行时效果待核对。 |
 | [jump power] | 57 | 57 | monster/lugaru/lugaru.mob:39 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
 | [jump speed] | 44 | 44 | monster/lugaru/lugaru.mob:42 | 90628D 识别跳跃攻击内的同名子键，独立根声明保留原参数，未确认有独立消费者。 |

@@ -18,9 +18,9 @@
 
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
 | --- | ---: | ---: | --- | --- |
-| [/epic_index] | 106 | 1 | quest/epicquest.lst:17 | 词法识别；语义待验证 |
-| [/episode] | 106 | 1 | quest/epicquest.lst:20 | 词法识别；语义待验证 |
-| [complete_text] | 106 | 1 | quest/epicquest.lst:18 | 词法识别；语义待验证 |
-| [epic_index] | 106 | 1 | quest/epicquest.lst:6 | 词法识别；语义待验证 |
-| [episode] | 106 | 1 | quest/epicquest.lst:1 | 词法识别；语义待验证 |
-| [episode_name] | 106 | 1 | quest/epicquest.lst:4 | 词法识别；语义待验证 |
+| [/epic_index] | 106 | 1 | quest/epicquest.lst:17 | 结束本章任务编号列表。 |
+| [/episode] | 106 | 1 | quest/epicquest.lst:20 | 结束当前章节。 |
+| [complete_text] | 106 | 1 | quest/epicquest.lst:18 | 整章任务完成后，事件页打开的章节故事文本。 |
+| [epic_index] | 106 | 1 | quest/epicquest.lst:6 | 按手册顺序排列的任务编号。章节进度从第一项起计数。 |
+| [episode] | 106 | 1 | quest/epicquest.lst:1 | 新章节，后接等级下限和上限。上限为零时标题仅显示下限。 |
+| [episode_name] | 106 | 1 | quest/epicquest.lst:4 | 章节标题文本，保留语言表引用。 |

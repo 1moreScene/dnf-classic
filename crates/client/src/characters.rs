@@ -1,9 +1,11 @@
 //! 选择角色与创建角色页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
 mod account;
+mod opening;
 mod channel;
 mod config;
 mod deletion;
 mod party;
+mod navigation;
 #[cfg(test)]
 mod status_test;
 use crate::dungeon::DungeonScene;
@@ -17,7 +19,7 @@ use crate::{
     window::Controller,
 };
 use anyhow::{Context, Result, ensure};
-use config::CNRDConfigFile;
+pub(crate) use config::CNRDConfigFile;
 use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
     Character, Client, Frame,
@@ -97,6 +99,7 @@ enum Request {
     Chat(Vec<u8>),
     Wear(u8),
     BuySkill(u8),
+    ChangeTutorialFlag(dnf_protocol::town::ChangeTutorialFlag),
     Vending(dnf_protocol::npc::Vending),
     Convert(dnf_protocol::avatar::Cell),
     Mail(dnf_protocol::mail::Request),
@@ -114,6 +117,7 @@ enum Request {
     UseStackable(dnf_protocol::avatar::Cell, Vec<dnf_protocol::inventory::Material>),
     ClaimItem(dnf_protocol::inventory::ClaimItem),
     Booster(dnf_protocol::avatar::Cell),
+    IncreaseStatus(dnf_protocol::avatar::Cell),
     SaveOptions(u16, Vec<u8>),
     ChangeSkillSlot([u8; 2]),
     Avatar(dnf_protocol::avatar::Command),
@@ -129,6 +133,7 @@ enum Request {
     Battle(u16, Vec<u8>),
     CloseWorldMap,
     GiveupGame,
+    FinishTutorial,
     Peer(Vec<dnf_protocol::nudp::PeerMessage>),
     Return,
     Directory,
@@ -145,7 +150,7 @@ enum Response {
     ),
     Directory(dnf_protocol::channel::Directory),
     Roster(Vec<Character>, Option<&'static str>),
-    Selected(Vec<u8>),
+    Selected(Vec<u8>, Option<(dnf_protocol::player::PlayerData, Vec<Frame>)>),
     ChangedArea(dnf_protocol::town::AreaState, Vec<dnf_protocol::Frame>),
     Returned(dnf_protocol::town::AreaState, Vec<Frame>),
     OpenWorldMap(Vec<Frame>),
@@ -158,6 +163,7 @@ enum Response {
         Vec<Frame>,
     ),
     Notified(Vec<dnf_protocol::Frame>),
+    TutorialReward(Vec<[u32; 2]>, Vec<dnf_protocol::Frame>),
     AvatarChanged(
         dnf_protocol::avatar::Command,
         dnf_protocol::avatar::Reply,
@@ -191,6 +197,7 @@ enum Response {
         Vec<Frame>,
     ),
     Discarded(Vec<Frame>),
+    IncreasedStatus(Vec<Frame>),
     Consumed(bool, Vec<Frame>),
     UsedStackable(dnf_protocol::avatar::Cell, bool, Vec<Frame>),
     SkillSlotChanged([u8; 2], bool, Vec<Frame>),
@@ -242,10 +249,12 @@ pub struct CharacterFlow {
     town: Option<crate::town::TownScene>,
     party: party::PartyUi,
     town_assets_mounted: bool,
+    waiting_cursor: bool,
     worldmap: Option<crate::worldmap::Selection>,
     eplp_action: Option<u8>,
     retry: Option<SelectDungeon>,
     dungeon: Option<DungeonScene>,
+    comic: Option<opening::Comic>,
     maps: Option<MapCatalog>,
     session_elapsed: u64,
     game_ui: crate::game_ui::GameUi,
@@ -407,6 +416,11 @@ impl Network {
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
                 let result = match request {
+                    Request::IncreaseStatus(cell) => client.increase_status(cell).map(|()| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::IncreasedStatus(frames)
+                    }),
                     Request::Booster(cell) => client.use_booster_item(cell).map(|rewards| {
                         let frames = client.take_notifications();
                         Self::update_peers(&mut peers, &frames);
@@ -457,6 +471,11 @@ impl Network {
                         Self::update_peers(&mut peers,&frames);
                         Response::SkillBought(result,frames)
                     }),
+                    Request::ChangeTutorialFlag(flag) => client.change_tutorial_flag(flag).map(|rows| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::TutorialReward(rows, frames)
+                    }),
                     Request::Vending(request) => client.vending(request).map(|result| {
                         let frames=client.take_notifications();
                         Self::update_peers(&mut peers,&frames);
@@ -488,11 +507,6 @@ impl Network {
                         Response::Guild(cmd,error,frames)
                     }),
                     Request::Quest(request) => (|| -> Result<Response> {
-                        use dnf_protocol::quest::Request as Q;
-                        if let Q::Finish(id,..)=request
-                            && let error@dnf_protocol::quest::Reply::Error(_)=client.quest(Q::Trigger(id,true))? {
-                            return Ok(Response::Quest(request,error,client.take_notifications()));
-                        }
                         let reply=client.quest(request)?;
                         let frames=client.take_notifications();
                         Self::update_peers(&mut peers,&frames);
@@ -539,9 +553,29 @@ impl Network {
                     Request::Delete(index, name) => client
                         .delete(index, &name)
                         .map(|roster| Response::Roster(roster, Some("CHARACTER_DELETED"))),
-                    Request::Select(index) => client.select(index).map(|body| {
+                    Request::Select(index) => client.select(index).and_then(|body| {
                         peers.select(client.player_data.actor_id);
-                        Response::Selected(body)
+                        let tutorial = if dnf_protocol::town::Selection::parse(&body)?.completed_modules.contains(&30) {
+                            None
+                        } else {
+                            client.bootstrap_tutorial()?;
+                            let reply = client.select_dungeon(&dungeon::TUTORIAL)?;
+                            ensure!(reply.is_none(), "tutorial selection rejected");
+                            client.change_tutorial_flag(dnf_protocol::town::ChangeTutorialFlag {
+                                module: 30, request_reward: true,
+                            })?;
+                            let frames = client.take_notifications();
+                            Self::update_peers(&mut peers, &frames);
+                            Some((client.player_data.clone(), frames))
+                        };
+                        Ok(Response::Selected(body, tutorial))
+                    }),
+                    Request::FinishTutorial => client.change_tutorial_flag(dnf_protocol::town::ChangeTutorialFlag {
+                        module: 31, request_reward: true,
+                    }).and_then(|_| client.wait_return()).map(|entry| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Returned(entry, frames)
                     }),
                     Request::EnterTown(expected) => client.enter_town(&expected).map(|entry| {
                         // AREA_USERS 之前的属性已合并进快照，重新投递旧详情会再次钳制当前 HP。
@@ -749,6 +783,12 @@ impl Network {
 }
 
 impl CharacterFlow {
+    /// 只在副本的评分、经验展示和翻牌期间由结算接管界面输入。
+    fn fullscreen_result(&self) -> bool {
+        self.state.page == Page::Dungeon
+            && self.dungeon.as_ref().is_some_and(DungeonScene::fullscreen_result)
+    }
+
     /// 选图、组队编辑和确认窗口保留自己的物理键，不能提前吞掉改绑的物品键。
     fn item_keyboard(&self) -> bool {
         self.game_keyboard()
@@ -846,6 +886,7 @@ impl CharacterFlow {
         assets.mount("appearance-resources.json")?;
         assets.mount("job-resources.json")?;
         assets.mount("initial-skill-resources.json")?;
+        assets.mount_swordman()?;
         assets.mount("throw-resources.json")?;
         assets.mount("common-skill-resources.json")?;
         assets.mount("character-dialog-resources.json")?;
@@ -915,10 +956,12 @@ impl CharacterFlow {
             town: None,
             party: Default::default(),
             town_assets_mounted: false,
+            waiting_cursor: false,
             worldmap: None,
             eplp_action:None,
             retry:None,
             dungeon: None,
+            comic: None,
             maps: None,
             session_elapsed: 0,
             game_ui: Default::default(),
@@ -1098,14 +1141,7 @@ impl CharacterFlow {
                     [position[0], position[1] + 40],
                     name_style,
                 )?;
-                let (_, document) =
-                    dnf_pvf::character::Document::for_job(&assets.pvf, character.job)?;
-                let name = assets.script_text(
-                    document
-                        .growtype_names
-                        .get(usize::from(character.grow_type()))
-                        .context("job name missing")?,
-                )?;
+                let name = assets.job_title(character)?;
                 layout::styled_text(
                     scene,
                     assets,
@@ -1285,13 +1321,47 @@ impl CharacterFlow {
         scene.begin_modal();
         if matches!(modal, Modal::Name) {
             // 4404E8/440506 的预载 0/1 分别为 SelectCharacter/CreateCharacter；B16783 使用预载 1 的 21 帧。
-            layout::image(
+            // 第 21 帧韩文字形占 x=47..167、y=7..19。保留四周原像素，空白底色取自第 19..23 行。
+            let path = "interface/createcharacter.img";
+            let [width, height] = assets.sprite(path, 21)?.canvas;
+            let origin = [221, 295];
+            for (name, clip) in [
+                ("name-dialog", [0, 19, width, height - 19]),
+                ("name-dialog-top", [0, 0, width, 7]),
+                ("name-dialog-left", [0, 7, 47, 12]),
+                ("name-dialog-right", [167, 7, width - 167, 12]),
+            ] {
+                let part = layout::image(scene, assets, name, path, 21, origin)?;
+                scene.set_image_clip(part, Some(clip))?;
+            }
+            for row in (7..19).step_by(4) {
+                let strip = layout::image(
+                    scene,
+                    assets,
+                    &format!("name-dialog-strip-{row}"),
+                    path,
+                    21,
+                    [origin[0], origin[1] + row - 19],
+                )?;
+                scene.set_image_clip(strip, Some([47, 19, 167 - 47, 4]))?;
+            }
+            let prompt = assets.strings.getStr(142)?.to_owned();
+            layout::styled_text(
                 scene,
                 assets,
-                "name-dialog",
-                "interface/createcharacter.img",
-                21,
-                [221, 295],
+                font,
+                "name-prompt",
+                &prompt,
+                [origin[0], origin[1] + 7],
+                dnf_pvf::ui::TextStyle {
+                    string_id: 142,
+                    width: width.try_into()?,
+                    alignment: 1,
+                    bold: false,
+                    outline: true,
+                    line_limit: 1,
+                    rgba: YELLOW,
+                },
             )?;
             let id = scene.add_control(
                 Control::new(
@@ -1347,6 +1417,29 @@ impl CharacterFlow {
     }
     /// 重建页面时统一销毁旧焦点、输入法预编辑、命中和动画实例。
     pub fn rebuild(&mut self, assets: &mut Assets, font: &mut Font) -> Result<Scene> {
+        if self.comic.is_some() || self.loading_tutorial() {
+            let mut scene = Self::empty(assets)?;
+            if let Some(comic) = &self.comic {
+                scene.path = "character/comic".into();
+                comic.draw(&mut scene, assets, font)?;
+            } else if let Some(room) = &self.dungeon {
+                scene.path = "character/tutorial-loading".into();
+                scene.fullscreen_cutscene = true;
+                room.install_cutscene(&mut scene, assets)?;
+            }
+            self.dirty = false;
+            return Ok(scene);
+        }
+        self.game_ui.quest.in_dungeon=self.state.page==Page::Dungeon;
+        self.game_ui.sync_navigation_windows()?;
+        if std::mem::take(&mut self.game_ui.quest.tracking_changed)
+            && let Some(character)=self.state.selected.and_then(|i|self.state.characters.get(i))
+            && let Err(error)=CNRDConfigFile::for_character(&assets.root,&self.account,character)
+                .save_quest_guide(&self.game_ui.quest.tracked)
+        {
+            eprintln!("DNF.cfg: {error}");
+        }
+        let fullscreen_result = self.fullscreen_result();
         let experience = self.game_ui.experience_percent(assets)?;
         let mut scene = if self.state.page == Page::Dungeon {
             if let Some(room) = &mut self.dungeon {
@@ -1439,19 +1532,25 @@ impl CharacterFlow {
                 self.game_ui.build_with_dungeon(
                     &mut scene, assets, font, character, status.as_ref(), self.dungeon.as_ref(),
                 )?;
-                if self.state.page == Page::Dungeon
-                    && !self.game_ui.options.modal()
-                    && !self.game_ui.npc_modal()
-                    && !self.game_ui.shop_open()
-                    && self.game_ui.npc_dialog.is_none()
-                    && let Some(room) = &self.dungeon
-                {
-                    room.draw_reward(&mut scene, assets, font, character, &self.party.characters,
-                        self.game_ui.data.inventory.currency(0).unwrap_or_default(),!self.party_follower())?;
-                    self.game_ui.draw_loot_choice(&mut scene, assets, font, room)?;
+                if let Some(town) = &self.town {
+                    self.game_ui.draw_town_map(&mut scene, assets, font, town)?;
+                }
+                if self.state.page == Page::Dungeon && let Some(room) = &self.dungeon {
+                    let available = !self.game_ui.options.modal()
+                        && !self.game_ui.npc_modal()
+                        && !self.game_ui.shop_open()
+                        && self.game_ui.npc_dialog.is_none();
+                    if fullscreen_result || available {
+                        room.draw_reward(&mut scene, assets, font, character, &self.party.characters,
+                            self.game_ui.data.inventory.currency(0).unwrap_or_default(), !self.party_follower())?;
+                        if !fullscreen_result {
+                            self.game_ui.draw_loot_choice(&mut scene, assets, font, room)?;
+                        }
+                    }
                 }
                 if let Some(active) = &mut self.active {
-                    if self.worldmap.is_some() || self.party.blocked() || scene.skill_info.is_none()
+                    // 商城只挂载 42 号物品说明窗，不能以技能说明窗缺席判定物品输入被阻断。
+                    if fullscreen_result || self.worldmap.is_some() || self.party.blocked() || !scene.has_info_window()
                     {
                         self.game_ui.clear_info_input();
                         scene.skill_info = None;
@@ -1459,13 +1558,9 @@ impl CharacterFlow {
                     }
                     scene.update_skill_slots(&mut active.player)?;
                 }
-                self.game_ui.options.build_menu(
-                    &mut scene,
-                    assets,
-                    self.state.page == Page::Dungeon,
-                )?;
                 if self.worldmap.is_none()
                     && (!self.game_ui.options.modal() && !self.game_ui.options.hidden
+                        && self.game_ui.navigation.map.is_none()
                         || self.party.asking())
                     && (self.state.page == Page::Town || self.party.menu_open())
                     && let Some(active) = &self.active
@@ -1486,7 +1581,13 @@ impl CharacterFlow {
         }
         scene.windowed = cfg!(windows) && assets.options.game.0[18] == 0;
         scene.allow_window_drag = self.state.page != Page::Dungeon;
-        self.modal(&mut scene, assets, font)?;
+        // 暂存被结算遮住的提示，翻牌结束再交还焦点。
+        if !fullscreen_result {
+            self.modal(&mut scene, assets, font)?;
+        }
+        if self.waiting_cursor {
+            scene.cursor_action = crate::cursor::CursorAction::Waiting;
+        }
         self.lights(&mut scene)?;
         scene.drain_events();
         self.dirty = false;
@@ -1589,9 +1690,49 @@ impl CharacterFlow {
         self.send(Request::Discard(dnf_protocol::inventory::Discard { item, ground }))
     }
 
+    /// 读完或确认跳过后按角色会话顺序投递，无需阻塞下一次窗口输入。
+    fn send_tutorial_flag(&mut self, assets: &mut Assets, now: u64) -> Result<()> {
+        use dnf_protocol::town::{USE_SKILL_TUTORIAL, OPEN_SKILL_TUTORIAL};
+        if let Some(flag) = self.game_ui.tutorial_flag.take() {
+            self.network.as_ref().context("missing channel")?.requests
+                .send(Request::ChangeTutorialFlag(flag)).context("network worker stopped")?;
+            if self.dungeon.as_ref().is_some_and(DungeonScene::tutorial) {
+                if flag.module == 11 {
+                    return self.send(Request::FinishTutorial);
+                }
+                if flag.request_reward && let Some(next) = opening::next_dialog(flag.module) {
+                    self.dirty |= self.game_ui.open_tutorial(assets, next, now)?;
+                }
+            }
+            // A7A389..A7A39A 清除箭头后尝试下一条教程，也经过已读检查。
+            if flag.module == USE_SKILL_TUTORIAL {
+                self.dirty |= self.game_ui.open_tutorial(assets, i32::from(OPEN_SKILL_TUTORIAL), now)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 直接领取、装扮选项和数量框确认均只在当前城镇角色空闲时提交一次。
+    fn send_claim(&mut self) -> Result<()> {
+        if let Some(request) = self.game_ui.take_claim()
+            && self.state.page == Page::Town
+            && self.active.is_some()
+            && !self.state.pending
+        {
+            self.send(Request::ClaimItem(request))?;
+        }
+        Ok(())
+    }
+
     /// 请求只发送至认证会话，离线验证不会伪造创建成功。
     fn send(&mut self, request: Request) -> Result<()> {
         if let Some(network) = &self.network {
+            // 49E577、49E6BA、9FA3E7、9FA48F、9FF995 只对这些已接入的请求调用 setWaiting。
+            use dnf_protocol::{disjoint::Command, mail::Request as Mail};
+            self.waiting_cursor = matches!(&request,
+                Request::Disjoint(Command::Create { .. } | Command::Enter(_))
+                | Request::Mail(Mail::Send(_) | Mail::Change(_, 0 | 3))
+            );
             network
                 .requests
                 .send(request)
@@ -1618,17 +1759,23 @@ impl CharacterFlow {
         let town = self.town.as_mut().context("town scene missing")?;
         let data = &self.game_ui.data;
         let details = data.local_details().context("local details missing")?;
-        if apply_equipment(character, details)? || returning {
-            town.prepare_player(assets, character)?;
-        }
+        let previous = character.grow_type();
+        let changed = apply_equipment(character, details)?;
         let mut active = crate::active_character::ActiveCharacter::enter_session(
             assets,
             character,
             data,
             self.session_elapsed as i32,
         )?;
-        CNRDConfigFile::for_character(&assets.root, &self.account, character)
-            .restore(&mut active.player.runtime)?;
+        // 选角列表之后收到的 USERINFO0 可能晚于详情，按合并后的成长和穿戴一起建模。
+        if changed || returning || previous != character.grow_type() {
+            town.prepare_player(assets, character)?;
+        }
+        let config = CNRDConfigFile::for_character(&assets.root, &self.account, character);
+        config.restore(&mut active.player.runtime)?;
+        if !returning {
+            self.game_ui.restore_quest_guide(assets, config.load_quest_guide()?)?;
+        }
         active.player.skill_environment.bindings =
             dnf_game::character::input::CharacterInputBindings::configured(
                 &self.saved_options.keys,
@@ -1636,6 +1783,7 @@ impl CharacterFlow {
             );
         town.player.speed_multiplier = active.town_speed();
         town.local_level = character.level;
+        town.local_growth = Some(character.growth);
         self.party
             .characters
             .insert(town.entry.actor_id, character.clone());
@@ -1658,6 +1806,11 @@ impl CharacterFlow {
         self.game_ui.close_dungeon_map()?;
         self.clear_inspection()?;
         self.game_ui.close_npc()?;
+        if self.dungeon.as_ref().is_some_and(DungeonScene::tutorial) {
+            self.game_ui.completed_modules.extend([30, 31]);
+            self.game_ui.tutorial_flag = None;
+        }
+        self.comic = None;
         self.dungeon = None;
         self.end_selection();
         self.party.keep = false;
@@ -1732,6 +1885,7 @@ impl CharacterFlow {
                     .game_ui
                     .open_gate_tutorial(assets, town, self.selected_level()?, now)?
                 {
+                    self.game_ui.navigation.map = None;
                     self.town
                         .as_mut()
                         .context("town scene missing")?
@@ -1805,24 +1959,33 @@ impl CharacterFlow {
         {
             return Ok(());
         }
-        let selection = self
-            .worldmap
-            .as_ref()
-            .context("missing dungeon selection")?;
-        ensure!(
-            selection.request().as_ref() == Some(&request),
-            "selection changed"
-        );
-        let mut entry =
-            DungeonEntry::select(&assets.pvf, &selection.map, self.selected_level()?, request)?;
+        let mut entry = if request == dungeon::TUTORIAL {
+            DungeonEntry::tutorial(&assets.pvf, self.selected_level()?)?
+        } else {
+            let selection = self.worldmap.as_ref().context("missing dungeon selection")?;
+            ensure!(selection.request().as_ref() == Some(&request), "selection changed");
+            DungeonEntry::select(&assets.pvf, &selection.map, self.selected_level()?, request.clone())?
+        };
         if let Some(frame) = reply
-            && let SelectDungeonReply::Rejected { code, .. } = entry.reply(&frame)?
+            && let SelectDungeonReply::Rejected { code, detail } = entry.reply(&frame)?
         {
             if let Some(selection) = &mut self.worldmap {
                 selection.submitted = false;
             }
             // 疲劳不足由随后的 START_GAME 携带席位并输出原消息。
             if code == 0x16 {
+                return Ok(());
+            }
+            // 412513..412552 用失败席位的角色名格式化 27006。名册已变时沿用 412242 的通用提示。
+            if code == 0xab {
+                let member = detail
+                    .and_then(|seat| self.party.actor_at(seat))
+                    .and_then(|actor| self.party.characters.get(&actor));
+                let message = match member {
+                    Some(who) => assets.strings.getStr(27006)?.replacen("%s", &who.name, 1),
+                    None => assets.strings.getStr(6505)?.to_owned(),
+                };
+                self.state.modal = Some(Modal::Notice { message });
                 return Ok(());
             }
             // 4122D6、4122F3、412310 使用原语言表中的错误消息。
@@ -1851,9 +2014,13 @@ impl CharacterFlow {
         if self.party.own.is_some() {
             character.slot = active.actor_id;
         }
-        let elapsed = self.session_elapsed.wrapping_add(scene.elapsed_ms);
+        // 教学从选角直接进入，角色时钟不包含此前的选角停留时间。
+        let scene_time = if entry.is_tutorial() { 0 } else { scene.elapsed_ms };
+        let elapsed = self.session_elapsed.wrapping_add(scene_time);
         // B22880 接收 START_MAP。加载时选图场景继续拥有绘制和时钟。
-        scene.audio.play("CLICK_BUTTON2");
+        if !entry.is_tutorial() {
+            scene.audio.play("CLICK_BUTTON2");
+        }
         let mut room = DungeonScene::load(
             assets,
             entry,
@@ -1861,7 +2028,7 @@ impl CharacterFlow {
             active,
             character,
             elapsed as i32,
-            scene.elapsed_ms,
+            scene_time,
         )?;
         room.install_party(
             assets,
@@ -1894,7 +2061,7 @@ impl CharacterFlow {
     }
 
     /// 装入首房、服务端确认和插图结束分别推进，不阻塞窗口或网络线程。
-    fn advance_entry(&mut self, scene: &Scene) -> Result<()> {
+    fn advance_entry(&mut self, assets: &mut Assets, scene: &Scene) -> Result<()> {
         let Some(dungeon) = &mut self.dungeon else {
             return Ok(());
         };
@@ -1905,7 +2072,12 @@ impl CharacterFlow {
             dungeon.await_finish()?;
             self.send(Request::FinishLoading)?;
         } else if self.state.page == Page::Town && dungeon.cutscene_finished(scene.elapsed_ms) {
+            if dungeon.tutorial() {
+                let job = self.game_ui.data.current.as_ref().context("missing job")?.job;
+                self.comic = Some(opening::Comic::load(assets, job)?);
+            }
             self.enter_dungeon(self.session_elapsed.wrapping_add(scene.elapsed_ms))?;
+            self.dirty = true;
         }
         Ok(())
     }
@@ -1953,14 +2125,9 @@ impl CharacterFlow {
                 }
                 EventKind::SkillSlotMoved(slots) => {
                     let Some(active) = &self.active else { continue };
-                    let runtime = &active.player.runtime;
-                    if [slots, [slots[1], slots[0]]].into_iter().any(|[from, to]| {
-                        runtime.skill_input.entries.get(usize::from(from)).copied().flatten().is_some_and(|id| {
-                            runtime.skills.skills.get(&id).is_none_or(|skill| {
-                                !u8::try_from(id).is_ok_and(|id| dnf_game::skill::slots::accepts_skill(to, id, &skill.data))
-                            })
-                        })
-                    }) { continue; }
+                    if !self.game_ui.can_move_skill(&active.player, slots) {
+                        continue;
+                    }
                     let Some(network) = &self.network else {
                         continue;
                     };
@@ -1976,13 +2143,51 @@ impl CharacterFlow {
         Ok(())
     }
 
+    /// 手册、NPC 详情和对白共用任务提示，提示框关闭后回到原选择页。
+    fn show_quest_notice(&mut self, assets: &Assets) -> Result<bool> {
+        let Some(notice) = self.game_ui.quest.notice.take() else { return Ok(false) };
+        let mut message = assets.strings.getStr(notice)?.to_owned();
+        if notice == 42137 {
+            message = message.replace("%d", &crate::game_ui::quest::TRACK_LIMIT.to_string());
+        } else if notice == 40002 {
+            message = message.replace("%d", &crate::game_ui::quest::ACTIVE_LIMIT.to_string());
+        }
+        self.state.modal = Some(Modal::Notice { message });
+        self.dirty = true;
+        Ok(true)
+    }
+
     /// 在离屏与窗口模式共用的输入事件处理器中推进页面状态。
     fn events(
         &mut self,
         scene: &mut Scene,
-        assets: &Assets,
+        assets: &mut Assets,
         events: Vec<crate::scene::UiEvent>,
     ) -> Result<()> {
+        if let Some(comic) = &mut self.comic {
+            for event in events {
+                if matches!(event.kind, EventKind::Clicked) {
+                    comic.action(&event.name, scene)?;
+                    self.dirty = true;
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        // 结算与菜单同时存在时，卡牌事件不能被底层窗口的提前返回吞掉。
+        if self.fullscreen_result() && let Some(room) = &mut self.dungeon {
+            for event in events {
+                if self.state.pending || !matches!(event.kind, EventKind::Clicked) {
+                    continue;
+                }
+                if let Some(card) = event.name.strip_prefix("result-card-") {
+                    room.select_card(card.parse()?);
+                } else if let Some(card) = event.name.strip_prefix("result-paid-") {
+                    room.select_paid_card(card.parse()?);
+                }
+            }
+            return Ok(());
+        }
         if let Some(room) = &mut self.dungeon && room.choosing_loot() {
             for event in &events {
                 if matches!(event.kind,EventKind::Clicked) && room.loot_click(&event.name) {
@@ -1990,6 +2195,12 @@ impl CharacterFlow {
                     break;
                 }
             }
+            return Ok(());
+        }
+        if self.state.modal.is_none() && self.worldmap.is_none() && !self.party.asking()
+            && self.game_ui.navigation.map.is_some()
+        {
+            self.dirty |= self.game_ui.town_map_events(scene, &events)?;
             return Ok(());
         }
         let quick_use = self.game_ui.inventory.quick_use.take().filter(|_| {
@@ -2006,10 +2217,18 @@ impl CharacterFlow {
             && !self.party.blocked()
             && !self.state.pending
         {
+            self.dirty |= self.game_ui.cancel_cursor(scene)?;
             let before = self.game_ui.manager.visible().count();
             let menu = self.game_ui.options.menu;
             let modal = self.game_ui.options.modal();
             let dialog = self.game_ui.npc_dialog.is_some();
+            if self.game_ui.quest.confirm_giveup.is_some() {
+                if let Some(req) = self.game_ui.giveup_events(scene, &events) {
+                    self.send(Request::Quest(req))?;
+                }
+                self.dirty |= !events.is_empty();
+                return Ok(());
+            }
             if self.game_ui.reward_events(&events)? {
                 self.dirty |= !events.is_empty();
                 return Ok(());
@@ -2018,6 +2237,7 @@ impl CharacterFlow {
                 let (handled,command)=self.game_ui.quest_dialog_events(&events)?;
                 if handled {
                     self.dirty=true;
+                    self.show_quest_notice(assets)?;
                     if let Some(req)=command {self.send(Request::Quest(req))?;}
                     return Ok(());
                 }
@@ -2027,6 +2247,7 @@ impl CharacterFlow {
             if self.game_ui.setting_stack_number() {
                 let (updated, command) = self.game_ui.stack_number_events(assets, &events)?;
                 self.dirty |= updated;
+                self.send_claim()?;
                 match command {
                     Some(crate::game_ui::InventoryCommand::Move(cmd)) => self.send(Request::Avatar(cmd))?,
                     Some(crate::game_ui::InventoryCommand::Discard(item, kind)) => self.send_discard(item, kind)?,
@@ -2042,7 +2263,12 @@ impl CharacterFlow {
             {
                 if self.state.page == Page::Town {
                     let actor = self.town.as_ref().context("missing town")?.entry.actor_id;
-                    let (handled,req)=self.game_ui.store_events(assets,&events,active.player.runtime.position(),scene.elapsed_ms,&mut self.state.modal)?;
+                    // 49E410 复用右键移动的镜头换算和通行修正，失败时继续选择。
+                    let position = scene.store_position.take().and_then(|p| {
+                        let world = &self.town.as_ref()?.world;
+                        world.collision_map.town_movable_position(world.ground_position(p))
+                    });
+                    let (handled,req)=self.game_ui.store_events(assets,&events,position,scene.elapsed_ms,&mut self.state.modal)?;
                     if handled{
                         if events.iter().any(|e|matches!(e.kind,EventKind::ItemPicked(_))){scene.cancel_item_drag();}
                         if let Some(cmd)=req{self.send(Request::Disjoint(cmd))?;}
@@ -2050,7 +2276,9 @@ impl CharacterFlow {
                         return Ok(());
                     }
                     if self.game_ui.cash_open(){
-                        if let Some(req)=self.game_ui.cash_events(assets,&events)?{self.send(Request::Cash(req))?;}
+                        if let Some(req) = self.game_ui.cash_events(assets, &events, scene.elapsed_ms)? {
+                            self.send(Request::Cash(req))?;
+                        }
                         self.dirty |= !events.is_empty();
                         return Ok(());
                     }
@@ -2065,7 +2293,15 @@ impl CharacterFlow {
                         return Ok(());
                     }
                     if self.game_ui.quest.owner.is_some(){
-                        if let Some(req)=self.game_ui.quest_events(&events,assets,scene.elapsed_ms)?{self.send(Request::Quest(req))?;}
+                        if let Some(req)=self.game_ui.npc_quest_events(&events,scene,assets)?{self.send(Request::Quest(req))?;}
+                        self.show_quest_notice(assets)?;
+                        self.dirty |= !events.is_empty();
+                        return Ok(());
+                    }
+                    if self.game_ui.drilling() {
+                        if let Some(command) = self.game_ui.drill_events(assets, scene, &events, &mut self.state.modal)? {
+                            self.send(Request::Avatar(command))?;
+                        }
                         self.dirty |= !events.is_empty();
                         return Ok(());
                     }
@@ -2114,9 +2350,9 @@ impl CharacterFlow {
                             return Ok(());
                         }
                         self.dirty |= !events.is_empty();
-                        // 常驻 4 和 5 分居两侧。只有确认窗独占输入，学习目录不吞掉右窗页签或底栏拖动。
-                        if confirming || self.game_ui.npc_modal() || self.state.modal.is_some()
-                            || events.iter().any(|e| e.name.starts_with("learn:")) {
+                        // 学习栏与技能栏共用窗口焦点。按下时须让同批的窗口激活事件继续分发，
+                        // 否则场景重建会丢失鼠标捕获。只有模态窗口独占输入。
+                        if confirming || self.game_ui.npc_modal() || self.state.modal.is_some() {
                             return Ok(());
                         }
                     }
@@ -2189,6 +2425,13 @@ impl CharacterFlow {
             }
             let storage_before = self.game_ui.storage_open();
             self.dirty |= self.game_ui.events(&events, scene, assets)?;
+            if self.show_quest_notice(assets)? {
+                return Ok(());
+            }
+            if let Some(request) = self.game_ui.quest.manual_request.take() {
+                self.send(Request::Quest(request))?;
+                return Ok(());
+            }
             if !modal
                 && !dialog
                 && !choosing
@@ -2208,26 +2451,11 @@ impl CharacterFlow {
                 town.clear_input();
             }
             if modal || self.game_ui.options.modal() {
-                if menu {
-                    for event in &events {
-                        if matches!(event.kind, EventKind::Clicked)
-                            && crate::game_ui::options::system_enabled(
-                                &event.name,
-                                self.state.page == Page::Dungeon,
-                            )
-                        {
-                            match event.name.as_str() {
-                                "system:town" => self.send(Request::GiveupGame)?,
-                                "system:character" => self.send(Request::Return)?,
-                                "system:channel" => {
-                                    self.channels.open_after_roster = true;
-                                    self.send(Request::Return)?;
-                                }
-                                "system:exit" => self.state.close_requested = true,
-                                _ => {}
-                            }
-                        }
-                    }
+                if let Some(menu) = menu
+                    && self.game_ui.options.menu == Some(menu)
+                    && let Some(event) = events.iter().find(|e| matches!(e.kind, EventKind::Clicked))
+                {
+                    self.navigation_click(menu, event, scene, assets)?;
                 }
                 scene
                     .audio
@@ -2242,11 +2470,7 @@ impl CharacterFlow {
             }
             if !dialog {
                 let town = self.state.page == Page::Town;
-                if let Some(request) = self.game_ui.take_claim()
-                    && town && self.active.is_some() && !self.state.pending
-                {
-                    self.send(Request::ClaimItem(request))?;
-                }
+                self.send_claim()?;
                 if town && !self.state.pending && self.active.is_some() {
                     if self.game_ui.stamina_events(assets, &events, scene.elapsed_ms, &mut self.state.modal)? {
                         self.dirty |= !events.is_empty();
@@ -2287,6 +2511,7 @@ impl CharacterFlow {
                     match command {
                         InventoryCommand::Move(cmd) if town || cmd.main_inventory() => self.send(Request::Avatar(cmd))?,
                         InventoryCommand::Discard(item, kind) => self.send_discard(item, kind)?,
+                        InventoryCommand::IncreaseStatus(cell) if town => self.send(Request::IncreaseStatus(cell))?,
                         InventoryCommand::Booster(cell) if town => self.send(Request::Booster(cell))?,
                         InventoryCommand::Use(cell) if !town => {
                             let stk = &active.catalog.1.stackables[&cell.id];
@@ -2306,6 +2531,7 @@ impl CharacterFlow {
                 self.dirty |=
                     self.state.modal.is_some()
                         || self.game_ui.setting_stack_number()
+                        || (self.game_ui.drilling() && !events.is_empty())
                         || before != self.game_ui.manager.visible().count();
                 scene
                     .audio
@@ -2366,17 +2592,10 @@ impl CharacterFlow {
                 continue;
             }
             if self.state.page == Page::Dungeon
-                && (event.name.starts_with("result-card-")||event.name.starts_with("result-paid-")||event.name.starts_with("eplp-action-"))
+                && let Some(action) = event.name.strip_prefix("eplp-action-")
                 && let Some(room) = &mut self.dungeon
             {
-                if let Some(card)=event.name.strip_prefix("result-card-"){
-                    room.select_card(card.parse()?);
-                }else if let Some(card)=event.name.strip_prefix("result-paid-"){
-                    room.select_paid_card(card.parse()?);
-                }else if let Some(action)=event.name.strip_prefix("eplp-action-"){
-                    room.eplp(Some(action.parse()?),true);
-                }else{continue;}
-
+                room.eplp(Some(action.parse()?), true);
                 self.dirty = true;
                 continue;
             }
@@ -2551,7 +2770,7 @@ impl CharacterFlow {
             .zip(self.active.as_ref())
             .map(|(d, a)| d.inspect(a));
         Ok(
-            serde_json::json!({"flow":self.state,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
+            serde_json::json!({"flow":self.state,"comic":self.comic,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
         )
     }
     /// 自动化只等待真实网络资料达到指定数值，不通过测试事件修改活动角色。
@@ -2689,7 +2908,13 @@ impl CharacterFlow {
     }
 
     /// 4272C9、A62850 在收到通知时查找当前角色。历史按过滤表入队，气泡独立于当前页签。
-    fn receive_chat(&mut self, frame: &dnf_protocol::Frame, local: u16) {
+    fn receive_chat(&mut self, assets: &Assets, frame: &dnf_protocol::Frame, local: u16) -> Result<()> {
+        // 入城同步与后续异步通知都要消费 4342E7 的新邮件提示。
+        if frame.kind == 0 && frame.opcode == dnf_protocol::mail::MAILBOX_UNLOADED {
+            self.game_ui.mail_notification(assets, &frame.body)?;
+            self.dirty = true;
+            return Ok(());
+        }
         if let Some(chat) = self
             .game_ui
             .chatting
@@ -2712,6 +2937,7 @@ impl CharacterFlow {
                 balloon.show(&chat.text);
             }
         }
+        Ok(())
     }
 
     /// 场景先按 ActorId 分派视野通知。本人属性变更仍只由 PlayerData 的本机判断触发。
@@ -2747,7 +2973,7 @@ impl CharacterFlow {
                 &mut self.game_ui,
                 &mut self.state.modal,
             )?;
-            self.receive_chat(frame, active.actor_id);
+            self.receive_chat(assets, frame, active.actor_id)?;
             if frame.kind == 0 && frame.opcode == dnf_protocol::upgrade::ITEM_NOTICE
                 && let Some(notice) = dnf_protocol::upgrade::UpgradeNotice::read(&frame.body)?
                 && let Some(actor) = self.party.characters.get(&notice.actor)
@@ -2773,11 +2999,18 @@ impl CharacterFlow {
         };
         let previous_job=self.game_ui.data.current.as_ref().map_or(0,|c|c.expert_job);
         let local = self.game_ui.data.receive(frame.opcode, &frame.body)?;
+        if matches!(frame.opcode, dnf_protocol::item_attr::ITEM_LOCK_LIST |
+            dnf_protocol::inventory::ITEM_LIST | dnf_protocol::inventory::UPDATE_ITEM_LIST |
+            dnf_protocol::USERINFO) {
+            self.game_ui.quest.progress_dirty=true;
+        }
         if frame.opcode==dnf_protocol::quest::ACCEPTABLE_QUEST_LIST {
             // 通知 21 重新开放的任务不能继续被旧选角完成位挡住。
             for key in &self.game_ui.data.acceptable_quests{
                 self.game_ui.completed_quests.remove(key);
             }
+            self.game_ui.update_quest_offers();
+            self.dirty=true;
         }
         if previous_job!=0 && self.game_ui.data.current.as_ref().is_some_and(|c|c.expert_job==0)
             && let Some(table)=assets.equipped_catalog()?.1.expert_job(previous_job){
@@ -2928,7 +3161,14 @@ impl CharacterFlow {
                 }
             }
             (dnf_protocol::USERINFO, Some(0)) | (dnf_protocol::inventory::PROGRESS, _) => {
+                let previous = character.grow_type();
                 active.sync_growth(&assets.pvf, character, data, frame.opcode)?;
+                // 转职不一定改变穿戴，身份到达时就要替换动作。觉醒仍使用同一套转职层。
+                if character.grow_type() != previous
+                    && let Some(town) = &mut self.town
+                {
+                    town.prepare_player(assets, character)?;
+                }
             }
             _ => {}
         }
@@ -2937,6 +3177,11 @@ impl CharacterFlow {
 }
 
 impl Controller for CharacterFlow {
+    /// 商城覆盖城镇期间隐藏帧率和网络延迟，退出后沿用之前的采样。
+    fn show_metrics(&self) -> bool {
+        !self.game_ui.cash_open()
+    }
+
     /// 登录页与进入游戏后的窗口共用本机位置。
     fn load_window_position(&self, assets: &Assets) -> Result<Option<[i32; 2]>> {
         CNRDConfigFile::for_window(&assets.root).load_position()
@@ -2954,6 +3199,20 @@ impl Controller for CharacterFlow {
 
     /// 城镇和副本使用完整的按下和松开，选角页面继续消费单次命名键。
     fn key_state(&mut self, key: &str, down: bool) -> bool {
+        if self.comic.is_some() || self.loading_tutorial() {
+            return false;
+        }
+        if self.fullscreen_result()
+            && let (Some(room), Some(active)) = (&mut self.dungeon, &self.active)
+        {
+            // 保留战斗按键和松键，不把按下沿转交被遮挡的快捷栏、改键框或菜单。
+            if !down || (!self.state.pending && self.state.modal.is_none()
+                && self.game_ui.manager.accepts_gameplay_input())
+            {
+                room.key_state(&active.player.skill_environment.bindings, key, down);
+            }
+            return true;
+        }
         if down
             && (self.game_ui.choosing_avatar()
                 || self.game_ui.setting_stack_number()
@@ -2967,10 +3226,8 @@ impl Controller for CharacterFlow {
         if let Some(town) = &mut self.town
             && town.showing_cutscene()
         {
-            // 插图期间不接收新的移动指令，但过门前按住的键仍可松开。
-            if !down {
-                town.key_state(key, false);
-            }
+            // 全屏插图遮住窗口，仍把方向键的按下和松开交给城镇角色。
+            town.key_state(key, down);
             return true;
         }
         if self.worldmap.is_none() && self.game_ui.options.captures_keys() && down {
@@ -2996,8 +3253,21 @@ impl Controller for CharacterFlow {
         if self.game_ui.chatting.editing() && down {
             return false;
         }
+        if self.game_ui.navigation.map.is_some() {
+            // 与普通城镇共用改键以及松键路径，队伍邀请和确认期间只允许松开。
+            return (!down || (self.state.modal.is_none() && !self.party.blocked()
+                && !self.game_ui.blocks_movement()))
+                && self.town.as_mut().is_some_and(|town| town.key_state(key, down));
+        }
         if down && self.game_ui.npc_active() {
-            return false;
+            // 实操时按下沿只交给角色绑定，不打开物品、地图等窗口。松键仍走下方公共路径。
+            return !matches!(key, "Enter" | "Escape" | "Space" | " ")
+                && !self.state.pending && self.state.modal.is_none()
+                && self.game_ui.manager.accepts_gameplay_input()
+                && self.dungeon.as_mut().zip(self.active.as_ref()).is_some_and(|(room, active)| {
+                    !self.game_ui.dungeon_input_blocked(room.tutorial())
+                        && room.key_state(&active.player.skill_environment.bindings, key, down)
+                });
         }
         if down && self.item_keyboard() && self.game_ui.item_key(key, true) {
             return true;
@@ -3068,7 +3338,12 @@ impl Controller for CharacterFlow {
     }
     /// 页面方向键、回车和返回键与离屏回放使用同一入口。
     fn key(&mut self, key: &str, scene: &mut Scene, font: &mut Font) -> Result<bool> {
-        if scene.fullscreen_cutscene {
+        if let Some(comic) = &mut self.comic {
+            comic.action(key, scene)?;
+            self.dirty = true;
+            return Ok(true);
+        }
+        if scene.fullscreen_cutscene || self.fullscreen_result() {
             return Ok(true);
         }
         if self.state.pending {
@@ -3080,9 +3355,31 @@ impl Controller for CharacterFlow {
             }
             return Ok(true);
         }
+        if self.game_ui.quest.confirm_giveup.is_some() && self.state.modal.is_none() && !self.party.asking() {
+            if matches!(key, "Escape" | "Enter") {
+                if let Some(req) = self.game_ui.answer_giveup(scene, key == "Enter") {
+                    self.send(Request::Quest(req))?;
+                }
+                self.dirty = true;
+            }
+            return Ok(true);
+        }
+        if self.game_ui.navigation.map.is_some() && self.state.modal.is_none() && !self.party.asking() {
+            if scene.is_composing() { return Ok(false); }
+            if key=="Escape" || (!scene.is_editing() && crate::game_ui::options::index(key)
+                .and_then(|k|self.game_ui.options.current.keys.action(k))==Some(16)) {
+                self.game_ui.navigation.map=None;
+                self.dirty=true;
+                return Ok(true);
+            }
+            return Ok(!scene.is_editing());
+        }
         if self.game_ui.mail_open() && self.state.modal.is_none() && !self.game_ui.setting_stack_number() {
             if scene.is_composing(){return Ok(false)}
             if key=="Escape"{
+                if scene.open_combo.take().is_some() {
+                    return Ok(true);
+                }
                 self.game_ui.mail_escape()?;
                 self.dirty=true;
                 return Ok(true)
@@ -3174,6 +3471,7 @@ impl Controller for CharacterFlow {
                     }
                     if let Some(dungeon) = &mut self.dungeon {
                         dungeon.focus(false);
+                dungeon.focus(true);
                         dungeon.focus(scene.window_focused);
                     }
                 }
@@ -3199,7 +3497,7 @@ impl Controller for CharacterFlow {
         if (self.state.page == Page::Town || self.state.page == Page::Dungeon && self.party.menu_open())
             && self.state.modal.is_none()
             && self.worldmap.is_none()
-            && (self.game_ui.npc_dialog.is_none() || self.party.asking())
+            && ((self.game_ui.npc_dialog.is_none() && self.game_ui.navigation.map.is_none()) || self.party.asking())
             && self.party_key(key, scene.is_editing())?
         {
             return Ok(true);
@@ -3236,6 +3534,18 @@ impl Controller for CharacterFlow {
             self.game_ui.toggle_dungeon_map(room)?;
             scene.audio.play("CLICK_BUTTON1");
             self.dirty = true;
+            return Ok(true);
+        }
+        // 窗口构造需要 PVF，交给同帧 update 在场景重建前消费。
+        if matches!(self.state.page, Page::Town | Page::Dungeon)
+            && self.state.modal.is_none() && !scene.is_editing() && !self.party.blocked()
+            && !self.game_ui.options.hidden && !self.game_ui.options.modal() && !self.game_ui.npc_active()
+            && let Some((group, name)) = crate::game_ui::options::index(key)
+                .and_then(|k| self.game_ui.options.current.keys.action(k))
+                .and_then(crate::game_ui::navigation::Menu::shortcut)
+            && group.enabled(name, &self.game_ui, self.state.page == Page::Dungeon)
+        {
+            self.game_ui.navigation.shortcut = Some((group, name));
             return Ok(true);
         }
         // 54F02C..54F063：动作 61 切换 DUNGEON PROCESS INFO，复用账号设置的保存流程。
@@ -3356,7 +3666,17 @@ impl Controller for CharacterFlow {
     }
     /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
-        self.dirty |= self.game_ui.npc_pointer(scene);
+        if let Some((group, name)) = self.game_ui.navigation.shortcut.take()
+            && matches!(self.state.page, Page::Town | Page::Dungeon)
+            && group.enabled(name, &self.game_ui, self.state.page == Page::Dungeon)
+        {
+            self.navigation_command(name, scene, assets)?;
+        }
+        if self.fullscreen_result() {
+            self.game_ui.clear_item_keys();
+        } else {
+            self.dirty |= self.game_ui.npc_pointer(scene);
+        }
         if self.game_ui.npc_active() {
             scene.town_destination = None;
             scene.town_click = None;
@@ -3372,7 +3692,7 @@ impl Controller for CharacterFlow {
             && !self.game_ui.options.hidden
             && self.state.modal.is_none()
             && self.worldmap.is_none()
-            && (self.game_ui.npc_dialog.is_none() || self.party.asking())
+            && ((self.game_ui.npc_dialog.is_none() && self.game_ui.navigation.map.is_none()) || self.party.asking())
             && let Some(active) = &self.active
         {
             self.dirty |= self.party.pointer(scene, active.actor_id);
@@ -3385,6 +3705,12 @@ impl Controller for CharacterFlow {
         let events = scene.drain_events();
         if !scene.fullscreen_cutscene {
             self.events(scene, assets, events)?;
+            if self.comic.as_ref().is_some_and(|c| c.finished) {
+                self.comic = None;
+                self.dirty = true;
+                self.game_ui.open_tutorial(assets, 0, 0)?;
+            }
+            self.send_tutorial_flag(assets, scene.elapsed_ms)?;
             if matches!(self.state.page, Page::Town | Page::Dungeon) {
                 self.sync_options(assets, scene)?;
             }
@@ -3432,12 +3758,19 @@ impl Controller for CharacterFlow {
             if !matches!(
                 response,
                 Response::Notified(..)
+                    | Response::TutorialReward(..)
                     | Response::Peer(..)
                     | Response::PeerReady(..)
                     | Response::Ping(_)
                     | Response::SkillSlotChanged(..)
             ) {
                 self.state.pending = false;
+                self.waiting_cursor = false;
+            }
+            // 物品、货币和接取回包可能直接携带槽位变化，无变动的渲染帧不重扫背包。
+            if !matches!(response, Response::Peer(..) | Response::PeerReady(..) | Response::Ping(_) |
+                Response::Notified(..) | Response::Quest(dnf_protocol::quest::Request::Trigger(..),..)) {
+                self.game_ui.quest.progress_dirty=true;
             }
             match response {
                 Response::AvatarChanged(command, reply, frames) => {
@@ -3452,6 +3785,9 @@ impl Controller for CharacterFlow {
                         self.send(Request::Avatar(next))?;
                     }
                     if let Reply::Rejected(error) = reply {
+                        if matches!(command, Command::AddAvatarSocket { .. }) {
+                            self.game_ui.drill_error(assets, error, &mut self.state.modal)?;
+                        }
                         if matches!(command, Command::Inlay { .. }) && matches!(error, 17 | 4) {
                             let id = if error == 17 { 0xa454 } else { 0xa455 };
                             self.state.modal = Some(Modal::Notice {
@@ -3461,7 +3797,10 @@ impl Controller for CharacterFlow {
                         }
                     } else {
                         reply.apply(&mut self.game_ui.data.inventory)?;
-                        if matches!(command, Command::Inlay { .. })
+                        if let Command::AddAvatarSocket { avatar, .. } = &command {
+                            self.game_ui.drill_result(*avatar)?;
+                        }
+                        if matches!(command, Command::Inlay { .. } | Command::AddAvatarSocket { .. })
                             && let Some(active) = &mut self.active
                         {
                             active.sync_gravity(&self.game_ui.data)?;
@@ -3483,23 +3822,16 @@ impl Controller for CharacterFlow {
                             self.game_ui.inventory.avatar_page = 0;
                         }
                         // 487221 先取第二端点（拖动来源）的 +40，空槽再取另一端。
-                        let catalog = assets.equipped_catalog()?;
                         let id = match command {
                             Command::Sort { .. } => continue,
-                            Command::Inlay { .. } => None,
+                            Command::Inlay { .. } | Command::AddAvatarSocket { .. } => None,
                             Command::Swap { source, .. } | Command::Cargo { source, .. } => Some(source.id),
                             Command::Equip { bag, equipped } | Command::Move { bag, equipped } => {
                                 Some(if bag.id == 0 { equipped.id } else { bag.id })
                             }
                         };
                         let tag = if let Some(id) = id {
-                            if let Some(stk) = catalog.1.stackables.get(&id) {
-                                stk.move_wav.clone().filter(|v| !v.is_empty())
-                            } else {
-                                let fields = catalog.item_info(&assets.pvf, id)?;
-                                let wav = fields.value("[move wav]");
-                                (!wav.is_empty()).then(|| wav.to_owned())
-                            }
+                            assets.item_move_wav(id)?
                         } else {
                             Some("NAVATA_EMBLEM_OK".to_owned())
                         };
@@ -3561,7 +3893,7 @@ impl Controller for CharacterFlow {
                     }
                     self.dirty = true;
                 }
-                Response::Discarded(frames) => {
+                Response::Discarded(frames) | Response::IncreasedStatus(frames) => {
                     self.channel_frames(assets, scene, frames)?;
                     self.dirty = true;
                 }
@@ -3581,6 +3913,8 @@ impl Controller for CharacterFlow {
                             self.active.as_mut().context("missing actor")?.install_skill_info(
                                 &assets.pvf,data.skill_info.as_ref().context("missing skill info")?,character,data,false)?;
                             self.game_ui.update_extension();
+                            self.game_ui.refresh_learning()?;
+                            self.game_ui.open_tutorial(assets, i32::from(dnf_protocol::town::USE_SKILL_TUTORIAL), scene.elapsed_ms)?;
                         }
                         Err(code)=>self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(if code==0x16{770}else{1250})?.to_owned()})
                     }
@@ -3597,7 +3931,12 @@ impl Controller for CharacterFlow {
                     self.dirty=true;
                 }
                 Response::MailResult(request,result,frames) => {
+                    let sent = result.is_ok() && matches!(request, dnf_protocol::mail::Request::Send(_));
                     self.game_ui.mail_result(assets,request,result,&frames,&mut self.state.modal)?;
+                    if sent && let Err(error) = CNRDConfigFile::for_account(&assets.root, &self.account)
+                        .save_recipients(&self.game_ui.mail.recipients) {
+                        eprintln!("DNF.cfg: {error}");
+                    }
                     self.channel_frames(assets,scene,frames)?;
                     self.dirty=true;
                 }
@@ -3608,6 +3947,13 @@ impl Controller for CharacterFlow {
                 }
                 Response::Disjoint(cmd,result,frames)=>{
                     self.channel_frames(assets,scene,frames)?;
+                    // 953B2E → 4B1752 与右键共用城镇移动目标，摆摊不播放 CLICK_MOVE。
+                    if let dnf_protocol::disjoint::Command::Create { position, .. } = &cmd
+                        && result.is_ok()
+                        && let Some(town) = &mut self.town
+                    {
+                        town.player.move_to(position.map(i32::from))?;
+                    }
                     self.game_ui.store_result(assets,cmd,result,&mut self.state.modal)?;
                     self.dirty=true;
                 }
@@ -3623,17 +3969,42 @@ impl Controller for CharacterFlow {
                 Response::Quest(request,reply,frames)=>{
                     use dnf_protocol::quest::Reply;
                     self.channel_frames(assets,scene,frames)?;
+                    // 416BD0 和 416D0D 按成功回包分派。35 的两种请求共用零剩余量判定。
+                    use dnf_protocol::quest::Request as QuestRequest;
+                    match (&request, &reply) {
+                        (_, Reply::Error(_)) => {}
+                        (QuestRequest::Accept(_), _) => scene.audio.play("QUEST_ACCEPT"),
+                        (QuestRequest::Trigger(_, true), Reply::Done)
+                        | (QuestRequest::Building(..), Reply::Progress(0)) => scene.audio.play("QUEST_COMPLETE1"),
+                        (QuestRequest::Finish(..), _) => scene.audio.play("QUEST_COMPLETE2"),
+                        _ => {}
+                    }
                     if let dnf_protocol::quest::Request::Building(id,_) = request {
                         if let Reply::Progress(remaining)=reply && let Some(current)=self.game_ui.quest.active.get_mut(&id) {
                             *current=remaining;
                         }
+                    } else if let dnf_protocol::quest::Request::Trigger(id,ready)=request {
+                        if matches!(reply,Reply::Done) {
+                            let allow_dialog = self.state.modal.is_none() && !self.party.blocked()
+                                && !self.game_ui.options.modal() && self.worldmap.is_none();
+                            self.game_ui.quest_progress_reply(assets, id, ready, scene.elapsed_ms, allow_dialog)?;
+                        }
                     } else {
-                        self.game_ui.quest_result(request,!matches!(reply,Reply::Error(_)));
+                        let ok=!matches!(reply,Reply::Error(_));
+                        self.game_ui.quest_result(request,ok);
+                        if ok && matches!(request, QuestRequest::Accept(_)) {
+                            self.game_ui.load_quest_faces(assets)?;
+                        }
+                        if ok && matches!(request,dnf_protocol::quest::Request::Finish(..)|dnf_protocol::quest::Request::GiveUp(_)){
+                            self.game_ui.close_resolved_detail(request.id())?;
+                        }
                     }
                     if let Reply::Reward(reward)=reply {
+                        assets.play_reward_item(scene, &reward.items)?;
                         self.game_ui.open_quest_reward(request.id(),reward)?;
                     } else if matches!(reply,Reply::Error(0x17)){
-                        self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(40002)?.replace("%d","10")});
+                        self.game_ui.quest.notice = Some(40002);
+                        self.show_quest_notice(assets)?;
                     }
                     self.dirty=true;
                 }
@@ -3831,6 +4202,7 @@ impl Controller for CharacterFlow {
                     self.party = Default::default();
                     self.worldmap = None;
                     self.dungeon = None;
+                    self.comic = None;
                     self.game_ui = Default::default();
                     self.active = None;
                     if std::mem::take(&mut self.channels.open_after_roster) {
@@ -3838,13 +4210,20 @@ impl Controller for CharacterFlow {
                         self.send(Request::Directory)?;
                     }
                 }
-                Response::Selected(body) => {
+                Response::Selected(body, tutorial) => {
                     let selection = dnf_protocol::town::Selection::parse(&body)?;
+                    self.game_ui.completed_modules = selection.completed_modules.clone();
                     self.game_ui.quest.active=selection.active_quests.clone();
+                    self.game_ui.quest.order=selection.quest_order;
                     self.game_ui.completed_quests = dnf_game::town::travel::read_completed(
                         &assets.pvf, &selection.quest_bits,
                     )?;
-                    match CNRDConfigFile::for_account(&assets.root, &self.account).load_filter() {
+                    let account = CNRDConfigFile::for_account(&assets.root, &self.account);
+                    match account.load_recipients() {
+                        Ok(names) => self.game_ui.mail.recipients = names,
+                        Err(error) => eprintln!("DNF.cfg: {error}"),
+                    }
+                    match account.load_filter() {
                         Ok(Some(filter)) => self.game_ui.chatting.filter = filter,
                         Ok(None) => {}
                         Err(error) => eprintln!("DNF.cfg: {error}"),
@@ -3873,7 +4252,20 @@ impl Controller for CharacterFlow {
                     self.town = Some(town);
                     self.state.character_session = Some(body);
                     self.state.modal = None;
-                    self.send(Request::EnterTown(entry))?;
+                    if let Some((data, frames)) = tutorial {
+                        self.session_elapsed = 0;
+                        self.game_ui.bind(data);
+                        self.game_ui.completed_modules.insert(30);
+                        self.game_ui.install_quest_offers(assets)?;
+                        self.install_town_player(assets, false)?;
+                        for frame in &frames {
+                            self.game_ui.restore_item_cool_times(assets, frame, 0)?;
+                        }
+                        let room = frames.into_iter().filter(|f| matches!(f.opcode, dungeon::DUNGEON_INFO | dungeon::START_MAP)).collect();
+                        self.load_room(assets, scene, dungeon::TUTORIAL, None, room)?;
+                    } else {
+                        self.send(Request::EnterTown(entry))?;
+                    }
                 }
                 Response::Returned(entry, frames) => {
                     // 放弃与队友过门并发时，旧房间的加载通知不能再次建房。
@@ -3893,8 +4285,10 @@ impl Controller for CharacterFlow {
                     self.clear_inspection()?;
                     let town = self.town.as_mut().context("town scene missing")?;
                     self.game_ui.close_storage()?;
+                    let map = self.game_ui.navigation.map.take();
                     self.game_ui.close_npc()?;
                     town.change_area(assets, entry)?;
+                    self.game_ui.navigation.map = map;
                     self.channel_frames(assets, scene, frames)?;
                     // 新地图 ANI 重新计时，城镇移动与界面仍用连续会话时钟。
                     self.session_elapsed = self.session_elapsed.wrapping_add(scene.elapsed_ms);
@@ -3918,6 +4312,7 @@ impl Controller for CharacterFlow {
                         "unexpected town entry"
                     );
                     self.game_ui.bind(data);
+                    self.game_ui.install_quest_offers(assets)?;
                     self.install_town_player(assets, false)?;
                     // 首次区域确认前的名册与请求不属于 PlayerData，单独交给队伍窗口。
                     for frame in frames {
@@ -3930,9 +4325,19 @@ impl Controller for CharacterFlow {
                             &mut self.game_ui,
                             &mut self.state.modal,
                         )?;
-                        self.receive_chat(&frame, entry.actor_id);
+                        self.receive_chat(assets, &frame, entry.actor_id)?;
                     }
                     self.town.as_mut().unwrap().party = self.party.own;
+                }
+                Response::TutorialReward(rows, frames) => {
+                    if matches!(self.state.page, Page::Town | Page::Dungeon) {
+                        self.channel_frames(assets, scene, frames)?;
+                        if !rows.is_empty() {
+                            assets.play_reward_item(scene, &rows)?;
+                            self.game_ui.open_tutorial_reward(rows)?;
+                            self.dirty = true;
+                        }
+                    }
                 }
                 Response::Notified(frames) => {
                     if matches!(self.state.page, Page::Town | Page::Dungeon) {
@@ -3942,7 +4347,7 @@ impl Controller for CharacterFlow {
                         let local = town.entry.actor_id;
                         for frame in frames {
                             self.game_ui.restore_item_cool_times(assets, &frame, 0)?;
-                            self.receive_chat(&frame, local);
+                            self.receive_chat(assets, &frame, local)?;
                         }
                     }
                     continue;
@@ -4060,7 +4465,37 @@ impl Controller for CharacterFlow {
             });
             self.dirty = true;
         }
-        self.advance_entry(scene)?;
+        if let Some(comic) = &mut self.comic {
+            self.dirty |= comic.update(scene)?;
+        }
+        self.advance_entry(assets, scene)?;
+        if self.comic.is_some() || self.loading_tutorial() {
+            if self.dirty {
+                let mut next = self.rebuild(assets, font)?;
+                if next.path == scene.path {
+                    next.inherit_animations(scene)?;
+                    next.inherit_window_input(scene);
+                } else {
+                    // 从选角经加载画面进入漫画时，即使鼠标没有移动也保留位置与焦点。
+                    next.inherit_pointer_input(scene);
+                }
+                next.audio.inherit(&mut scene.audio);
+                *scene = next;
+            }
+            if let Some(comic) = &self.comic {
+                comic.animate(scene)?;
+            } else if let Some(room) = &self.dungeon {
+                room.update_cutscene(scene)?;
+            }
+            return Ok(false);
+        }
+        // 556590 只在城镇可处理物品变更时提交，交付请求本身不能代发进度。
+        if self.state.page == Page::Town && self.network.is_some() && !self.state.pending
+            && self.worldmap.is_none() && self.active.is_some()
+            && let Some(req)=self.game_ui.check_quest_progress()
+        {
+            self.send(Request::Quest(req))?;
+        }
         // 4A8B75 的 +194 在城镇走虚拟角色 4B6FF0，战斗状态帧仅由房间更新驱动。
         if self.state.page == Page::Dungeon
             && let (Some(dungeon), Some(active)) = (&mut self.dungeon, &mut self.active)
@@ -4069,7 +4504,7 @@ impl Controller for CharacterFlow {
             && !self.state.pending
         {
             let input = self.state.modal.is_none()
-                && !self.game_ui.npc_active()
+                && !self.game_ui.dungeon_input_blocked(dungeon.tutorial())
                 && !scene.is_editing()
                 && !self.game_ui.options.captures_keys()
                 && self.game_ui.manager.accepts_gameplay_input();
@@ -4088,6 +4523,10 @@ impl Controller for CharacterFlow {
                 &mut scene.audio,
                 &mut self.game_ui,
             )?;
+            if dungeon.tutorial_clear() && self.state.modal.is_none()
+                && !self.game_ui.npc_active() && !self.game_ui.options.modal() {
+                self.game_ui.open_tutorial(assets, 11, scene.elapsed_ms)?;
+            }
             self.dirty = true;
         }
         if self.state.page==Page::Dungeon && !self.state.pending
@@ -4185,37 +4624,58 @@ impl Controller for CharacterFlow {
         {
             if scene.path == town.map_path {
                 self.dirty |= town.advance_players(scene)?;
+                // 4B778F、9ED600 先开结果窗，转职时把 SP 重置通知置于其上。
+                if self.state.modal.is_none()
+                    && !self.state.pending
+                    && self.worldmap.is_none()
+                    && self.game_ui.npc_dialog.is_none()
+                    && !self.party.blocked()
+                    && !self.game_ui.options.captures_keys()
+                    && let Some((job, growth)) = town.take_class_change(scene.elapsed_ms)
+                {
+                    self.game_ui.open_class_change(assets, job, growth)?;
+                    if growth & 0x70 == 0 {
+                        self.state.modal = Some(Modal::Notice {
+                            message: assets.strings.getStr(3136)?.to_owned(),
+                        });
+                    }
+                    self.dirty = true;
+                }
                 self.dirty |= town.advance_destination_mark(scene.elapsed_ms)?;
                 self.dirty |= town.advance_cutscene(scene.elapsed_ms);
             }
-            if !town.showing_cutscene()
-                && !self.state.pending
+            if !self.state.pending
                 && self.worldmap.is_none()
                 && self.game_ui.npc_dialog.is_none()
                 && !self.party.blocked()
             {
                 let accepts_input = self.state.modal.is_none()
-                    && !self.game_ui.npc_active()
+                    && !self.game_ui.blocks_movement()
                     && !scene.is_editing()
                     && !self.game_ui.options.captures_keys()
                     && self.game_ui.manager.accepts_gameplay_input();
                 let changed_map = scene.path != town.map_path;
                 let now = if changed_map { 0 } else { scene.elapsed_ms };
                 let session_ms = self.session_elapsed.wrapping_add(now);
-                if changed_map || scene.fullscreen_cutscene {
-                    // 新地图的首帧和插图结束帧只采样按键，不积分上一张地图或过场的时间。
+                if changed_map {
+                    // 只在换图时重置积分起点，插图与街景共用新地图的时钟。
                     town.resume_movement(now, session_ms, accepts_input)?;
                 } else {
-                    self.dirty |= town.advance_particles(assets, now)?;
-                    if accepts_input
-                        && let Some(point) = destination
-                        && town.move_to_screen_point(point, assets, now)?
-                    {
-                        scene.audio.play("CLICK_MOVE");
-                        self.dirty = true;
+                    if !scene.fullscreen_cutscene {
+                        self.dirty |= town.advance_particles(assets, now)?;
+                        if accepts_input
+                            && self.game_ui.navigation.map.is_none()
+                            && let Some(point) = destination
+                            && town.move_to_screen_point(point, assets, now)?
+                        {
+                            scene.audio.play("CLICK_MOVE");
+                            self.dirty = true;
+                        }
                     }
-                    self.dirty |= town.advance_player(now, session_ms, accepts_input)?;
-                    if self.state.modal.is_none() {
+                    // 过场中照常推进碰撞、镜头和位置上报，无需为角色位移重建插图。
+                    let moved = town.advance_player(now, session_ms, accepts_input)?;
+                    self.dirty |= moved && !scene.fullscreen_cutscene;
+                    if self.state.modal.is_none() && !town.showing_cutscene() {
                         gate = town.entered_gate();
                     }
                 }
@@ -4288,6 +4748,7 @@ impl Controller for CharacterFlow {
                 self.party.own.is_some(),
             )?;
             let enabled = self.state.modal.is_none()
+                && !self.fullscreen_result()
                 && !self.game_ui.options.modal()
                 && !self.game_ui.options.hidden
                 && !scene.fullscreen_cutscene
@@ -4337,6 +4798,14 @@ impl Controller for CharacterFlow {
             !self.state.pending && self.state.modal.is_none(), &mut self.dirty,
         )? {
             self.send(Request::ItemAttr(request))?;
+        }
+        if self.game_ui.cash_open() {
+            self.dirty |= self.game_ui.cash_tick(scene, || {
+                let character = self.state.selected.and_then(|i| self.state.characters.get(i))
+                    .context("selected character missing")?;
+                Ok(CNRDConfigFile::for_character(&assets.root, &self.account, character))
+            })?;
+            self.dirty |= self.game_ui.cash_hover(scene);
         }
         if self.dirty {
             let mut next = self.rebuild(assets, font)?;

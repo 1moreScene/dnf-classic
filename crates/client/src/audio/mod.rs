@@ -200,6 +200,7 @@ impl Music {
 #[derive(Clone)]
 struct Request {
     tag: Arc<Tag>,
+    skip_silence: bool,
     group: Group,
     x: Option<i32>,
     played: u32,
@@ -347,6 +348,7 @@ impl AudioProcessor {
         }
         self.start(
             Request {
+                skip_silence: tag.weapon && tag.loop_delay < 0,
                 tag,
                 group,
                 x,
@@ -397,6 +399,7 @@ impl AudioProcessor {
                     };
                     let next = Request {
                         tag: child.clone(),
+                        skip_silence: r.skip_silence && child.loop_delay < 0,
                         group: r.group,
                         x: r.x,
                         parent: Some((r.tag.clone(), r.played)),
@@ -425,10 +428,16 @@ impl AudioProcessor {
                     }
                     _ => None,
                 };
+                // 武器的单次音效从第一个有效采样开始，不改变 ITEM 定时、环境声及循环周期。
+                let cursor = if r.skip_silence && matches!(r.tag.kind, Kind::Effect(_)) {
+                    pcm.onset()
+                } else {
+                    0
+                };
                 let mut voice = Voice {
                     pcm: pcm.clone(),
                     request: r,
-                    cursor: 0,
+                    cursor,
                     x,
                     base: 0,
                     slot: 0,

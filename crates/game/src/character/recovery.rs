@@ -10,7 +10,7 @@ use crate::{
 use anyhow::Result;
 use dnf_pvf::{
     Archive,
-    equipment::{RecoveryItem, StatusRecovery},
+    equipment::{RecoveryAmount, RecoveryItem, RecoveryValue, StatusRecovery},
 };
 
 /// 5AE965、5AF8F0 的动画时钟与恢复总时长独立，跳帧越过第四帧也只播放一次。
@@ -118,21 +118,25 @@ impl EquipmentEffects {
     pub fn restore_item(
         &mut self,
         hp: bool,
-        amount: dnf_pvf::equipment::RecoveryAmount,
+        amount: RecoveryAmount,
         now: i32,
         player: &PlayerCharacter,
     ) -> Result<()> {
-        let total = if amount.percent {
-            let maximum = if hp {
-                player.runtime.attributes.integer("[hp max]")?
+        let maximum = || {
+            if hp {
+                player.runtime.attributes.integer("[hp max]")
             } else {
-                player.skill_environment.maximum_mp
-            };
-            crate::numeric::truncate_i32(
-                f64::from(amount.value) * f64::from(0.01_f32) * f64::from(maximum),
-            )
-        } else {
-            amount.value
+                Ok(player.skill_environment.maximum_mp)
+            }
+        };
+        let total = match amount.value {
+            RecoveryValue::Fixed(value) => value,
+            RecoveryValue::Percent(value) => crate::numeric::truncate_i32(
+                f64::from(value) * f64::from(0.01_f32) * f64::from(maximum()?),
+            ),
+            RecoveryValue::Ratio(ratio) => {
+                crate::numeric::truncate_i32(f64::from(maximum()?) * f64::from(ratio))
+            }
         };
         self.restore(
             if hp { "hp" } else { "mp" },
@@ -144,48 +148,23 @@ impl EquipmentEffects {
         )
     }
 
-    /// 5956A0 的派生恢复类先调用通用 47F700，再按自身的构造参数追加独立的恢复实例。
-    pub(crate) fn restore_stackable(
-        &mut self,
-        id: u32,
-        now: i32,
-        player: &PlayerCharacter,
-    ) -> Result<()> {
-        match id {
-            // D366E4 + C0 → 592C10。这里直接乘 D20138，不能用 STK 的百分数换算代替。
-            8 => {
-                let hp = player.runtime.attributes.integer("[hp max]")?;
-                let mp = player.skill_environment.maximum_mp;
-                for (stat, maximum) in [("hp", hp), ("mp", mp)] {
-                    let total = crate::numeric::truncate_i32(f64::from(maximum) * f64::from(0.3_f32));
-                    self.restore(stat, "+", total, 1000, now, player)?;
-                }
-            }
-            // 595A58 → 592DD0。类别一取 MP，592F42 使用 D15FF4 的单精度 0.01。
-            1085 => self.restore_item(
-                false,
-                dnf_pvf::equipment::RecoveryAmount { percent: true, value: 30, duration_ms: 100 },
-                now,
-                player,
-            )?,
-            _ => {}
-        }
-        Ok(())
-    }
-
     /// 636440、6364F0 和 47F8CE 共用普通恢复表现，数值仅由受体控制端提交。
     pub fn recover(
         &mut self,
         player: &mut PlayerCharacter,
         hp: bool,
-        amount: dnf_pvf::equipment::RecoveryAmount,
+        amount: RecoveryAmount,
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
         if player.runtime.controlling {
             self.restore_item(hp, amount, now, player)?;
         }
-        if amount.value > 0 {
+        let positive = match amount.value {
+            RecoveryValue::Fixed(v) | RecoveryValue::Percent(v) => v > 0,
+            RecoveryValue::Ratio(v) => v > 0.0,
+        };
+        if positive {
             RecoveryVisual::start(pvf, player, hp, now)?;
         }
         Ok(())
@@ -199,8 +178,7 @@ impl EquipmentEffects {
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
-        for (hp, amount) in [(true, item.hp), (false, item.mp)] {
-            let Some(amount) = amount else { continue };
+        for (hp, amount) in item.amounts() {
             self.recover(player, hp, amount, pvf, now)?;
         }
         if let Some(rule) = item.cure {

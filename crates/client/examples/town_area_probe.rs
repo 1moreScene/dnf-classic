@@ -101,9 +101,8 @@ fn main() -> Result<()> {
                         .max()
                         .context("empty WDM")?
                         .try_into()?;
-                    let mut select = Selection::load(&assets, id, level, 0)?;
-                    // 只有此预览使用完整任务集合，正式会话按角色已有记录过滤。
-                    select.dungeons = all;
+                    // 预览所有登记入口，包括有任务条件的入口。
+                    let mut select = Selection::load(&assets, id, level, 0, |_| true)?;
                     for i in 0..select.dungeons.len() {
                         select.select(i);
                         let mut overlay = scene.scene(&mut assets)?;

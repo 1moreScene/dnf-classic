@@ -4,13 +4,17 @@
 
 这是本项目的本地管理入口。玩家聊天和频道请求不能指定经验或等级。控制台通过当前角色的连接队列投递，空闲时由原收包循环消费。退回选角释放队列，选图与地下城期间拒绝控制台发放。击杀和[任务奖励](quest.md)在各自的事务中使用相同的结算函数。
 
+## 角色经验书
+
+城镇右键和物品快捷键共用 [INCREASE_STATUS](experience-books.md)。服务端按槽内注册物品核定面值，扣书、升级、SP 和体力同事务提交。经验书不受通关经验倍率影响。即使达到等级上限，使用仍消耗一本并回报实际增量 0。
+
 ## 服务端结算
 
 对照用户磁盘的完整 Citris60-Server。下列源文件相对于 `src/Citris60.Server`，版本见[逐文件 SHA-256 与原地址](evidence/experience-exe.json)。参考服务端的规则与客户端原指令分开记录。
 
 1. `Services/GameServices.cs` 读取[两张表](../pvf-script/experience.md)。`Rules/World/ExperienceAndFatigueRules.cs` 的 `CappedExperienceGain` 限制增量，`ExperienceLevel` 计算已达到的阈值数量加一，至多 60 级。满级不再增长，旧存档的高等级或多余经验不被扣除。
 2. `Handlers/Core/CharacterHandlers.cs` 在选角时调用 `AddExperience(0)`。`Data/Character/CharacterStore.Experience.cs` 取原等级和累计经验所达等级的较大值。本项目在[入场事务](../../crates/server/src/player_store.rs)中完成校正。项目数据库新增的 `character_progress.sp_awarded_level` 与等级、余额一起提交。迁移时以角色现有等级为起点，之后只给出高于当前等级且超过历史已发等级的奖励。单独回退等级再选角不会重复发点。旧库迁移前如果已经发生回退，原记录没有足够信息还原此前的发点情况。
-3. `Rules/World/CharacterGrowthAndSkills.cs` 的 `SkillPointsAtExperience` 按本级经验比例向下取整，CharacterStore.Experience.cs 139..156 以两次累计值的差额发放。为使任务经验、导师消费和转职重置采用同一基数，[公共规则](../../crates/game/src/character/experience.rs)从原先只在升级时发点调整为按经验发点。1 级 500 经验获得 15 SP，到 3 级累计 61 SP，到 60 级累计 3481 SP。旧库缺少已消费明细，保留原余额，不追发升级规则切换前的本级部分经验点数。选角补齐漏记的整级奖励时仍使用已发等级去重。
+3. **本项目只在升级时整笔发放该级 SP。** 击杀、通关、任务和管理端增加经验都使用[同一结算函数](../../crates/server/src/experience.rs)。[SkillPointTable::award](../../crates/game/src/character/experience.rs) 逐级累加新达到且未发放的等级。1 级累计 999 经验时获得 0 SP，达到 1000 经验升至 2 级时一次获得 30 SP，升至 3 级累计获得 61 SP，升至 60 级累计获得 3481 SP。[转职重置](../../crates/server/src/quest/career.rs)按任务经验结算后的角色等级累计，未满一级的经验不计入 SP。普通升级保留已消费后的余额，旧存档缺少发放和消费明细，不追扣此前按比例发放的部分。参考服务端 `Rules/World/CharacterGrowthAndSkills.cs` 的 `SkillPointsAtExperience` 和 `CharacterStore.Experience.cs` 139..156 按经验比例取整后发放差额，本项目按上述升级规则执行。
 4. [在线事务](../../crates/server/src/experience.rs)写入累计经验、等级、SP、升级恢复的体力，并用同一事务和原职业 CHR 生成属性详情。SP 超出 16 位或构造资料失败均回滚。服务端下发成长后的属性记录，当前 HP、MP 由客户端在安装本人详情后更新。外部直接修改等级属于资料替换，仍走原身份优先的同步流程，不产生奖励。职业 CHR 在频道内按职业首次选角解析并复用。未升级时只更新队伍快照中的累计经验，进图详情在选图提交前统一编码。
 
 ## 频道与队伍
@@ -65,7 +69,7 @@
 
 `428A6F` 和 `42C9D4` 调用 `404710` 写入同一份可用 SP，HUD 与提示读取 `10DC0D8` 对应的余额。`440526`、`A4BDC1` 和 `A4C129..A4C1EB` 选用 Base.img 和两个四位数字组。公共 `BB69F0`、`BB6AC0`、`BB6D10` 将非负数字映射到起始帧加 1 至 10，按图片宽度累加。普通帧为 26 至 35，亮帧为 73 至 82。`A5420B` 在 x=588 起的 30 像素内居中，y=467。SP 增加时 `42C98F → 40FD00` 启动 1000 毫秒计时，`A54076..A5412C` 每 200 毫秒交替，载入已有余额不触发。
 
-词条 194 和聊天词条 652 保持原文。未接入决斗经验模式、`56D5E0` 条件成立时附加的成长祝福词条 42182，或独立标志 `1162890` 触发的高亮。
+本项目把词条 194 第二行的“获得经验值时获得”显示为“升级时获得”，原始语言文件和聊天词条 652 保持不变。未接入决斗经验模式、`56D5E0` 条件成立时附加的成长祝福词条 42182，或独立标志 `1162890` 触发的高亮。
 
 ## 城镇升级特效
 

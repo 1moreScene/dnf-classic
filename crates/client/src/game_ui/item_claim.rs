@@ -1,5 +1,6 @@
 //! 项目城镇自助领取窗。目录来自当前客户端的 EQU/STK，正式库存只接收频道通知。
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory, window};
+use super::stack_number::{CNRDStackNumberSet, StackAction};
 use crate::{
     assets::Assets,
     controls::package_item_list as list,
@@ -26,12 +27,13 @@ use std::{
 };
 
 const TITLE: &str = "物品自助领取";
-const TABS: [(ClaimCategory, &str); 5] = [
+const TABS: [(ClaimCategory, &str); 6] = [
     (ClaimCategory::Equipment, "装备"),
     (ClaimCategory::Consumable, "消耗品"),
     (ClaimCategory::Material, "材料"),
     (ClaimCategory::ExpertMaterial, "副职材料"),
     (ClaimCategory::Avatar, "装扮"),
+    (ClaimCategory::Emblem, "徽章"),
 ];
 const CELLS: [i32; 2] = [30, 28];
 const WIDTH: i32 = CELLS[0] * 12;
@@ -346,8 +348,10 @@ impl ItemClaim {
             },
             focused,
         )?;
-        let tab_width = assets.sprite(layout::COMMON, 86)?.canvas[0];
-        let left = x + (WIDTH - TABS.len() as i32 * tab_width) / 2;
+        // WindowCommon.img 的六个 60 像素页签恰好铺满内框，列表和搜索框沿用原边距。
+        let tab_frame = 29;
+        let tab_width = assets.sprite(layout::COMMON, tab_frame)?.canvas[0];
+        let tab_left = x + (WIDTH - TABS.len() as i32 * tab_width) / 2;
         let mut tabs = Vec::new();
         for (page, &(_, label)) in TABS.iter().enumerate() {
             let button = layout::button(
@@ -356,8 +360,8 @@ impl ItemClaim {
                 font,
                 &format!("claim:tab:{page}"),
                 label,
-                [left + page as i32 * tab_width, y + 15],
-                86,
+                [tab_left + page as i32 * tab_width, y + 15],
+                tab_frame,
             )?;
             tabs.push(Tab {
                 button,
@@ -367,6 +371,7 @@ impl ItemClaim {
         let group = scene.add_tab_group(tabs)?;
         scene.select_tab(group, self.page)?;
 
+        let left = x + list::ICON;
         self.search_box(scene, assets, font, [left, y + 44])?;
         let directory = self.directory.as_ref().context("物品目录未载入")?;
         let maximum = self.matches.len().saturating_sub(ROWS);
@@ -478,6 +483,12 @@ impl GameUi {
     /// 离开城镇或关闭窗口时撤销尚未发送的操作。
     pub(crate) fn close_claim(&mut self) -> Result<()> {
         self.cancel_avatar_ability()?;
+        if matches!(
+            self.inventory.stack_number.as_ref().map(|w| &w.action),
+            Some(StackAction::Claim(_))
+        ) {
+            self.cancel_stack_number();
+        }
         self.item_claim.request = None;
         if let Some(handle) = self.manager.find(WindowKind::ItemClaim) {
             self.manager.close(handle)?;
@@ -486,12 +497,23 @@ impl GameUi {
         Ok(())
     }
 
-    /// 一次点击只交付一个真实物品编号，交由角色线程发送。
+    /// 数量框绑定点击时的物品，关闭领取窗口后不再提交。
+    pub(super) fn confirm_claim_amount(&mut self, id: u32, amount: u32) {
+        if self.manager.find(WindowKind::ItemClaim).is_some() {
+            self.item_claim.request.get_or_insert(ClaimItem {
+                id,
+                selection: None,
+                amount,
+            });
+        }
+    }
+
+    /// 每次确认只交付一次领取请求，交由角色线程发送。
     pub(crate) fn take_claim(&mut self) -> Option<ClaimItem> {
         self.item_claim.request.take()
     }
 
-    /// 受理通过窗口代际检查的操作，保留五个分栏各自的滚动位置。
+    /// 受理通过窗口代际检查的操作，保留各分栏的滚动位置。
     pub(super) fn claim_event(
         &mut self,
         event: &UiEvent,
@@ -565,11 +587,16 @@ impl GameUi {
                     .and_then(|e| e.avatar.as_ref())
                 {
                     self.open_avatar_ability(assets, id, &row.text, avatar)?;
-                } else {
-                    self.item_claim.request.get_or_insert(ClaimItem {
-                        id,
-                        selection: None,
+                } else if TABS[self.item_claim.page].0.allows_quantity() {
+                    // 一笔可以分成多格，实际容量和各格上限由频道入库时统一核对。
+                    self.inventory.stack_number = Some(CNRDStackNumberSet {
+                        action: StackAction::Claim(id),
+                        pointer: scene.pointer.unwrap_or_default(),
+                        maximum: u32::MAX,
+                        text: 1.to_string(),
                     });
+                } else {
+                    self.confirm_claim_amount(id, 1);
                 }
             }
         } else {

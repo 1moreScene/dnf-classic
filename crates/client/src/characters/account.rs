@@ -262,6 +262,7 @@ impl CharacterFlow {
         self.party = Default::default();
         self.worldmap = None;
         self.dungeon = None;
+        self.comic = None;
         self.game_ui = Default::default();
         self.active = None;
         self.dirty = true;

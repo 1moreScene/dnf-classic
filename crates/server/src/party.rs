@@ -817,13 +817,12 @@ impl PartyRegistry {
         }
         Ok(())
     }
-    /// 全员共用同一份 DGN 最低等级检查。
-    pub fn lowest(&self, party: Party) -> u8 {
+    /// 按原席位找到首个等级不足的成员。队员离开产生的空席不改变应答中的编号。
+    pub fn underlevel_seat(&self, party: Party, entry: &DungeonEntry) -> Option<u8> {
         party
             .actors()
-            .map(|a| self.online[&a].row.character.level)
-            .min()
-            .expect("party leader")
+            .find(|a| !entry.script().meets_level(self.online[a].row.character.level))
+            .and_then(|actor| party.seat(actor))
     }
     /// 只抽取一次房间，地图和种子随通知 28、29 原样分发。
     pub fn load(

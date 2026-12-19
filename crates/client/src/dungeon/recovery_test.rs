@@ -85,6 +85,50 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
     Ok(())
 }
 
+/// 物品工厂直接乘 0.3 与乘 30 再乘 0.01 的取整不同，按原始指令的上限 1000 样本检查。
+fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
+    let (mut room, mut a) = meteor_test::setup(assets, 0)?;
+    let hp = a.player.runtime.attributes.integer("[hp max]")?;
+    a.player.skill_environment.maximum_mp = 1000;
+    let mut times = StackableCoolTimes::default();
+    for (id, duration, health, mana) in [(8, 1000, hp * 3 / 10, 300), (1085, 100, 0, 299)] {
+        let stk = &a.catalog.1.stackables[&id];
+        assert!(!stk.usable_in_dungeon(id, 0, 0));
+        assert!(stk.usable_in_dungeon(id, 1, 0));
+        a.player.runtime.assign_hp(1, true);
+        a.player.usage.mp.value = 1;
+        room.used_stackable(&mut a, &assets.pvf, id, 100, &mut times)?;
+        for now in [0, duration / 2, duration, duration + 1] {
+            a.effects.advance_restores(&mut a.player, now)?;
+            let expected = |total| 1 + total * now.min(duration) / duration;
+            assert_eq!(a.player.runtime.hp.value, expected(health), "{id} HP {now}");
+            assert_eq!(a.player.usage.mp.value, expected(mana), "{id} MP {now}");
+        }
+    }
+    let group = a.catalog.1.stackables[&1032].cool_time;
+    assert!(times.cooling(1032, group, 10099));
+    assert!(!times.cooling(1032, group, 10100));
+    // 6500/6501 与 6516/6517 同为 50%，前者来自工厂并且时长只有后者的十分之一。
+    for id in [6500, 6501, 6516, 6517, 6520, 6521, 6522, 6523, 6524, 6525] {
+        let stk = &a.catalog.1.stackables[&id];
+        assert!(!stk.usable_in_dungeon(id, 60, 0));
+        let rule = stk.recovery.as_deref().unwrap();
+        let (hp, amount) = rule.amounts().next().unwrap();
+        assert_eq!(hp, matches!(id, 6500 | 6516 | 6520..=6522));
+        assert_eq!(amount.duration_ms, if id < 6516 { 100 } else { 1000 });
+        let value = match id {
+            6520 | 6523 => 35,
+            6521 | 6524 => 25,
+            6522 | 6525 => 10,
+            _ => 50,
+        };
+        assert!(
+            matches!(amount.value, dnf_pvf::equipment::RecoveryValue::Percent(v) if v == value)
+        );
+    }
+    Ok(())
+}
+
 /// 独立清单与 Rust 注册集合按编号比较，测试结束帧、等级门、组队和重放。
 #[test]
 #[ignore]
@@ -99,7 +143,7 @@ fn consumable_recovery() -> Result<()> {
         .filter_map(|row| {
             let mut fields = row.split('\t');
             let id = fields.next()?.parse().ok()?;
-            (fields.nth(1)? == "恢复").then_some(id)
+            matches!(fields.nth(1)?, "恢复" | "派生恢复").then_some(id)
         })
         .collect();
     let actual = a
@@ -116,6 +160,7 @@ fn consumable_recovery() -> Result<()> {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(actual, expected);
     check_all_items(&mut assets, &tsv)?;
+    check_factory_recovery(&mut assets)?;
     let mut times = StackableCoolTimes::default();
     let pvf = &assets.pvf;
     a.player.runtime.assign_hp(1, true);
@@ -234,6 +279,25 @@ fn consumable_recovery() -> Result<()> {
     assert_eq!(
         room.outgoing.last().unwrap().opcode,
         dnf_protocol::peer::USE_ITEM
+    );
+    // 同伴使用雷米只回放 HP、MP 两份动画，重复包不追加，资源等 0C/0D 同步。
+    let remy = UseItemPacket {
+        identity,
+        item: 8,
+        time: 50101,
+    };
+    let remote = &mut room.others[0].active.player;
+    remote.runtime.assign_hp(1, false);
+    remote.usage.mp.value = 1;
+    let before = remote.effects.recovery.len();
+    assert!(room.receive(11, remy.message(), &mut a, pvf)?);
+    assert!(!room.receive(11, remy.message(), &mut a, pvf)?);
+    let remote = &mut room.others[0].active;
+    assert_eq!(remote.player.effects.recovery.len(), before + 2);
+    remote.effects.advance_restores(&mut remote.player, 1000)?;
+    assert_eq!(
+        (remote.player.runtime.hp.value, remote.player.usage.mp.value),
+        (1, 1)
     );
     // 39h 必须紧随同一席位已登记的物品，重复的创建不能生成第二名商人。
     let npc = dnf_protocol::peer::SummonNpcPacket {

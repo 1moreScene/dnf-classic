@@ -1,4 +1,8 @@
 {
   "[/special passive object item]": "结束 special passive object item 表",
-  "[special passive object item]": "每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数"
+  "[special passive object item]": "每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数",
+  "[tower limit of stackable item]": "塔内道具使用限制。死亡之塔为 1，限制消耗品为塔内临时物品及编号 24。迷妄之塔为 0。",
+  "[tower item drop]": "塔内物品掉落开关。Citris60-Server 在缺省或 1 时读取 [death tower item]。迷妄之塔显式为 0。",
+  "[tower recovery]": "塔内恢复区间。8AD351 起读取两个楼层整数及浮点数，独立于 STK 恢复，具体结算时机待核。",
+  "[/tower recovery]": "结束本段塔内恢复区间。"
 }

@@ -7,6 +7,7 @@ use crate::{
     scene::{Scene, TextLayout},
 };
 use anyhow::{Context, Result, ensure};
+use dnf_protocol::town::{ChangeTutorialFlag, USE_SKILL_TUTORIAL};
 use dnf_pvf::{
     town::tutorial::{DialogEffects, DialogSpeaker, DialogWindowImageIndex, TutorialTable},
     ui::{Control, Parameters, TextStyle, parameters::Button},
@@ -36,6 +37,17 @@ pub struct CNRDNewNPCDialogWindow {
     slide: Option<u64>,
 }
 impl CNRDNewNPCDialogWindow {
+    /// A79B80 排除城镇通道提示，普通 NPC 对话不参与教程记录。
+    fn module(&self) -> Option<u8> {
+        // 教学零号位于上方，普通 NPC 发言使用 (0, 2)。
+        if self.tutorial == 0 && self.dock == 0 {
+            return Some(0);
+        }
+        u8::try_from(self.tutorial)
+            .ok()
+            .filter(|id| matches!(id, 1..=18 | 20 | 23..=65))
+    }
+
     /// A1229A..A122C8 共用横坐标，位置 1、4 保留初始纵坐标零。
     fn origin(&self) -> [i32; 2] {
         [
@@ -205,6 +217,9 @@ impl CNRDNewNPCDialogWindow {
         if !active {
             return Ok(());
         }
+        if let Some(module) = self.module() {
+            super::tutorial_keys::draw(scene, assets, module, [x, y])?;
+        }
         let arrow = [x + arrow_x, y + 127];
         layout::additive_image(scene, assets, "npc-dialog:light", UI, 15, arrow)?;
         layout::image(scene, assets, "npc-dialog:arrow", UI, 16, arrow)?;
@@ -222,11 +237,49 @@ impl CNRDNewNPCDialogWindow {
         )?;
         // 正文上的透明命中区仅推进文字，不能套用普通按钮点击音。
         scene.set_button_audio(id, "", None)?;
-        scene.set_size(id, size)
+        scene.set_size(id, size)?;
+        if self.module().is_some() {
+            scene.tutorial_cover = Some(id);
+            // A14752..A14783 的四态同帧按钮及 A10370 的叠加光层。
+            let at = [x + 0x1d0, y + 127];
+            scene.add_control(
+                Control::new(
+                    "npc-dialog:skip",
+                    at,
+                    Parameters::Button(Button {
+                        path: UI.into(),
+                        frames: [19; 4],
+                    }),
+                )?,
+                assets,
+            )?;
+            layout::additive_image(scene, assets, "npc-dialog:skip-light", UI, 18, at)?;
+        }
+        Ok(())
     }
     /// 同一次提示重建控件时保留文字进度。显示完毕后再绘制原继续标志。
     pub fn update(&mut self, scene: &mut Scene, font: &mut Font) -> Result<()> {
         let elapsed = scene.elapsed_ms.saturating_sub(self.opened_ms);
+        if let Some(module) = self.module() {
+            super::tutorial_keys::update(scene, module, elapsed)?;
+        }
+        if self.module() == Some(USE_SKILL_TUTORIAL) {
+            // A77F05..A77F8F 使用全局毫秒时钟，翻页时不重置快捷栏闪光。
+            let degrees = (scene.elapsed_ms / 2 % 360) as f64;
+            let alpha = (191.0 + 64.0 * degrees.to_radians().sin()) as u8;
+            scene.set_alpha(scene.find("tutorial:skill-bar")?, alpha)?;
+        }
+        if self.module().is_some() {
+            let skip = scene.find("npc-dialog:skip")?;
+            let light = scene.find("npc-dialog:skip-light")?;
+            let phase = crate::animation::triangle_phase(elapsed, 400)?;
+            let alpha = if scene.focus == Some(skip) {
+                255
+            } else {
+                (70 + phase * 80 / 400) as u8
+            };
+            scene.set_alpha(light, alpha)?;
+        }
         let duration = self.duration();
         self.complete |= elapsed >= duration;
         // A11B29、A128DE：提前展开和自然显示完毕共用同一次停组与提示音。
@@ -267,6 +320,86 @@ impl CNRDNewNPCDialogWindow {
     }
 }
 impl GameUi {
+    /// 移动、冲刺、攻击、跳跃、技能和快捷栏教学可以实操。129 号跳过确认仍独占输入。
+    pub(super) fn tutorial_practice(&self) -> bool {
+        self.npc_dialog.as_ref()
+            .and_then(CNRDNewNPCDialogWindow::module)
+            .is_some_and(|module| matches!(module, 5..=9 | 33))
+            && self.manager.find(WindowKind::Popup(129)).is_none()
+    }
+
+    /// A0F0AE 同时处理跳过按钮与动作 48。
+    pub(super) fn can_skip_tutorial(&self) -> bool {
+        self.npc_dialog
+            .as_ref()
+            .and_then(CNRDNewNPCDialogWindow::module)
+            .is_some()
+    }
+
+    /// A0F11A 保留发言窗，在其上方独立创建 129 号确认窗。
+    pub(super) fn ask_tutorial_skip(&mut self) -> Result<()> {
+        self.manager.open(WindowKind::Popup(129), [0, 0])?;
+        Ok(())
+    }
+
+    /// 9B3329..9B3359 确认时标记跳过并关闭对话，取消只收回确认层。
+    pub(super) fn answer_tutorial_skip(&mut self, accept: bool) -> Result<()> {
+        self.manager.close_popup_type(129)?;
+        self.manager.proc();
+        if accept {
+            self.advance_dialog(true)?;
+        }
+        Ok(())
+    }
+
+    /// 9B3140..9B31C2 以正文行数加五行构造居中的公告窗口。
+    pub(super) fn tutorial_question(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        w: &IRDWindow,
+    ) -> Result<()> {
+        scene.begin_modal();
+        let message = assets.strings.getStr(0x3305)?;
+        let lines = layout::lines(font, message, 144)?;
+        let title = assets.strings.getStr(21080)?.to_owned();
+        let rect = crate::dialog::frame(
+            scene,
+            assets,
+            font,
+            &title,
+            [14, i32::try_from(lines.len())? + 5],
+            "tutorial:close",
+        )?;
+        let [x, y, _, _] = rect;
+        for (i, line) in lines.iter().enumerate() {
+            layout::text(
+                scene,
+                assets,
+                font,
+                &format!("tutorial:line:{i}"),
+                line,
+                [x + 10, y + 18 + i as i32 * 13, 144, 13],
+                [255; 4],
+            )?;
+        }
+        super::window::bottom_pair(
+            scene,
+            assets,
+            font,
+            rect,
+            [("tutorial:accept", 0x5398), ("tutorial:cancel", 0x5399)],
+        )?;
+        scene.register_window(
+            scene.id(scene.modal_start)?,
+            w.handle.generation,
+            rect,
+            [0; 4],
+            true,
+        )
+    }
+
     /// A11545、A116BA、A1182A 根据发言者类别读取名称，特殊负编号统一使用 NPC 1001。
     pub(super) fn dialog_name(
         &self,
@@ -390,6 +523,35 @@ impl GameUi {
             .context("missing NPC dialog")?
             .build(scene, assets, font, window)?;
         self.quest_dialog_layer(scene, assets, font, window.position)?;
+        // A0E31C 在首段登记坐标，A7A391 结束模块时清除。两段共用同一组箭头动画。
+        if self
+            .npc_dialog
+            .as_ref()
+            .and_then(CNRDNewNPCDialogWindow::module)
+            == Some(USE_SKILL_TUTORIAL)
+        {
+            // A77DB7 的 45 号分支取第 3 帧，640×480 画布已经包含快捷栏偏移。
+            layout::additive_image(
+                scene,
+                assets,
+                "tutorial:skill-bar",
+                "interface/tutorial_interface_guide.img",
+                3,
+                [0, 0],
+            )?;
+            for name in ["downarrow", "downarrowdodge"] {
+                scene.add_control(
+                    Control::new(
+                        format!("tutorial:{name}"),
+                        [448, 408],
+                        Parameters::Animation {
+                            path: format!("ui/tutorial/{name}.ani"),
+                        },
+                    )?,
+                    assets,
+                )?;
+            }
+        }
         if self.dialog_queue.is_empty() {
             self.gift_buttons(scene, assets, font, window)?;
         }
@@ -425,15 +587,29 @@ impl GameUi {
         let Some(tutorial) = dnf_game::town::gate_tutorial(town, level) else {
             return Ok(false);
         };
+        self.open_tutorial(assets, tutorial, now)
+    }
+
+    /// A785C0 检查当前发言和已完成模块，标题、停靠位置及对白均由 PVF 指定。
+    pub(crate) fn open_tutorial(
+        &mut self,
+        assets: &mut Assets,
+        tutorial: i32,
+        now: u64,
+    ) -> Result<bool> {
         if self.npc_dialog.is_some() {
             return Ok(true);
         }
+        let module = u8::try_from(tutorial)?;
+        if self.completed_modules.contains(&module) {
+            return Ok(false);
+        }
+        if module == USE_SKILL_TUTORIAL {
+            assets.mount("tutorial-arrow-resources.json")?;
+        }
         assets.mount("town-guide-resources.json")?;
         let table = TutorialTable::parse(&assets.pvf.read("etc/tutorialinfo.etc")?)?;
-        let row = table
-            .entries
-            .get(&tutorial)
-            .context("missing town tutorial")?;
+        let row = table.entries.get(&tutorial).context("missing tutorial")?;
         // A17754..A177FC 只接受单条和按职业排列的六条教程。
         ensure!(
             (0..=5).contains(&row.position) && matches!(row.dialogs.len(), 1 | 6),
@@ -507,10 +683,20 @@ impl GameUi {
                 talk.reward = true;
                 return Ok(());
             }
+            // A0FEE0、A7A130、A79B80 在最后一段或确认跳过时才写入已读列表。
+            if let Some(module) = dialog.module()
+                && self.completed_modules.insert(module)
+            {
+                self.tutorial_flag = Some(ChangeTutorialFlag {
+                    module,
+                    request_reward: !cancel,
+                });
+            }
             self.quest.dialog = None;
             self.dialog_queue.clear();
             self.dialog_listener = None;
             self.dialog_sound = None;
+            self.manager.close_popup_type(129)?;
             self.manager.close_popup_type(107)?;
             self.manager.proc();
             self.npc_dialog = None;

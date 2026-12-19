@@ -99,12 +99,17 @@ impl Client {
             self.wait(0,crate::guild::GUILD_INFO)?;
         }
         match response.body.as_slice() {
-            [1, lo, hi, slot, key, level] if *key == id => Ok(Ok(Learned {
-                sp: u16::from_le_bytes([*lo, *hi]),
-                slot: *slot,
-                id,
-                level: *level,
-            })),
+            [1, lo, hi, slot, key, level] if *key == id => {
+                let learned = Learned {
+                    sp: u16::from_le_bytes([*lo, *hi]),
+                    slot: *slot,
+                    id,
+                    level: *level,
+                };
+                // 网络线程用自己的角色快照确认进图和领主击杀，不能只更新界面副本。
+                learned.install(&mut self.player_data)?;
+                Ok(Ok(learned))
+            }
             [0, code] => Ok(Err(*code)),
             _ => anyhow::bail!("invalid skill result"),
         }

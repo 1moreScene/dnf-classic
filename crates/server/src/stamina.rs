@@ -231,18 +231,22 @@ impl Session {
         };
         Some(Phase::Finish {
             cleared: combat.cleared(),
-            exempt: entry.script().weakness_exempt(),
+            exempt: entry.is_tutorial() || entry.script().weakness_exempt(),
         })
     }
 
     /// 回城、退选角及连接析构共用同一结算，在释放队伍或单人挑战之前执行。
-    pub(super) fn finish_stamina(&mut self, store: &Store) -> Result<Option<Status>> {
+    pub(super) fn finish_stamina(&mut self, store: &Store, returning: bool) -> Result<Option<Status>> {
         let Some(row) = &self.selected else {
             return Ok(None);
         };
         ensure!(store.leases.contains(&row.id), "missing character lease");
         let phase = self.challenge(store).unwrap_or(Phase::Logout);
         let tx = store.database.unchecked_transaction()?;
+        // 断线时保留模块 30 的实际进度，由下次选角决定是否重进。
+        if returning && self.in_tutorial() {
+            crate::tutorial::finish(&tx, row.id)?;
+        }
         let status = update(&tx, row.id, phase, now()?)?;
         tx.commit()?;
         self.next_status = status.next;
@@ -332,7 +336,7 @@ impl Session {
         }
         let actor = self.actor_id;
         let area = store.parties.return_area(actor)?;
-        let status = self.finish_stamina(store)?.context("missing player")?;
+        let status = self.finish_stamina(store, true)?.context("missing player")?;
         store.parties.leave_challenge(actor, &mut store.town)?;
         self.dungeon = None;
         self.selecting_dungeon = None;

@@ -13,6 +13,7 @@ pub struct Quote {
     pub cera: u32,
     pub days: u32,
     pub options: usize,
+    pub sockets: [u16; 5],
 }
 
 /// AvatarShopRules.ReadAvatarPurchase 的期限从一开始，装扮的价格由 EQU 决定。
@@ -21,7 +22,7 @@ pub fn quote(catalog: &Catalog, g: &CashGoods) -> Option<Quote> {
         let av = catalog.0.get(&g.item)?.avatar.as_ref()?;
         let row = av.choices.get(usize::from(period.checked_sub(1)?))?;
         let [gold, medal, cera] = row.prices;
-        if medal != 0 || !row.sockets.is_empty() || !(0..=365).contains(&row.days) {
+        if medal != 0 || !(0..=365).contains(&row.days) {
             return None;
         }
         return Some(Quote {
@@ -29,6 +30,7 @@ pub fn quote(catalog: &Catalog, g: &CashGoods) -> Option<Quote> {
             cera: cera.try_into().ok()?,
             days: row.days as u32,
             options: av.select_ability.len(),
+            sockets: row.socket_plan().ok()?,
         });
     }
     let [gold, medal, cera] = g.price?;
@@ -37,6 +39,7 @@ pub fn quote(catalog: &Catalog, g: &CashGoods) -> Option<Quote> {
         cera,
         days: 0,
         options: 0,
+        sockets: [0; 5],
     })
 }
 
@@ -120,4 +123,52 @@ pub fn package(pvf: &Archive, catalog: &Catalog, id: u32) -> Result<(Vec<Grant>,
         "invalid package length"
     );
     Ok((grants, groups))
+}
+
+/// 递归展开子礼包。祖先只约束当前路径，每个自选组准确消费一条选择。
+pub fn expand_package(
+    archive: &Archive,
+    catalog: &Catalog,
+    entry: Grant,
+    ancestors: &mut Vec<u32>,
+    s: &mut CashSelection,
+    grants: &mut Vec<Grant>,
+) -> Result<()> {
+    ensure!(
+        grants.len() < 100 && ancestors.len() < 16 && entry.count <= i32::MAX as u32,
+        "invalid reward size"
+    );
+    if !catalog
+        .1
+        .stackables
+        .get(&entry.id)
+        .is_some_and(|it| it.kind == "[cera package]")
+    {
+        grants.push(entry);
+        return Ok(());
+    }
+    ensure!(
+        entry.days == 0 && !ancestors.contains(&entry.id),
+        "invalid nested package"
+    );
+    ancestors.push(entry.id);
+    let (mut items, groups) = package(archive, catalog, entry.id)?;
+    for (group, choices) in groups.iter().enumerate() {
+        let pos = s
+            .choices
+            .iter()
+            .position(|&(id, i, _)| id == entry.id && usize::from(i) == group)
+            .context("missing choice")?;
+        let idx = s.choices.remove(pos).2;
+        items.push(*choices.get(usize::from(idx)).context("wrong choice")?);
+    }
+    for mut it in items {
+        it.count = it
+            .count
+            .checked_mul(entry.count)
+            .context("package overflow")?;
+        expand_package(archive, catalog, it, ancestors, s, grants)?;
+    }
+    ancestors.pop();
+    Ok(())
 }

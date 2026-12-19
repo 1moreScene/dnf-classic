@@ -63,7 +63,7 @@ pub struct CNRDChatting {
     #[serde(skip)]
     pub(crate) filter: [u8; TABS * CATEGORIES],
     #[serde(skip)]
-    pending: VecDeque<(Chat, Option<String>)>,
+    pending: VecDeque<(Chat, Option<String>, [u8; 4])>,
     #[serde(skip)]
     lines: VecDeque<Rc<Line>>,
     #[serde(skip)]
@@ -127,8 +127,8 @@ impl CNRDChatting {
             // 公告弹窗、特殊喊话、宠物等有独立消费者。
             _ => return None,
         };
-        self.enqueue(chat, name);
-        self.pending.back().map(|(chat, _)| chat)
+        self.enqueue(chat, name, None);
+        self.pending.back().map(|(chat, _, _)| chat)
     }
 
     /// 425CA0、4268B8 的本地组队提示直接入系统类别 22，不经类型 2 发言或零类型公告。
@@ -197,6 +197,11 @@ impl CNRDChatting {
 
     /// 本地提示复用系统消息页的筛选和配色，不通过玩家发言协议发送。
     pub(crate) fn system_notice(&mut self, kind: u8, text: String) {
+        self.system_notice_color(kind, text, None);
+    }
+
+    /// A5BD20 接受调用处指定的颜色，未指定时沿用该消息类别的默认色。
+    pub(crate) fn system_notice_color(&mut self, kind: u8, text: String, rgba: Option<[u8; 4]>) {
         self.enqueue(
             Chat {
                 kind,
@@ -204,16 +209,18 @@ impl CNRDChatting {
                 text,
             },
             None,
+            rgba,
         );
     }
 
     /// A5BD20 共用排版队列，保留本地系统信息与频道通知的到达次序。
-    fn enqueue(&mut self, chat: Chat, name: Option<String>) {
+    fn enqueue(&mut self, chat: Chat, name: Option<String>, rgba: Option<[u8; 4]>) {
         // 每条非空正文至少占一行；同帧大量到达时也限制待排版队列。
         if self.pending.len() == CAPACITY {
             self.pending.pop_front();
         }
-        self.pending.push_back((chat, name));
+        let color = rgba.unwrap_or_else(|| Self::color(chat.kind));
+        self.pending.push_back((chat, name, color));
     }
 
     /// A5BB1E 的跳表决定普通消息分组，16..31 各占一行系统筛选值。
@@ -243,13 +250,13 @@ impl CNRDChatting {
     }
 
     /// A5B8F0 只在新行入队时读取过滤表；A5B770 淘汰最老记录及所有引用。
-    fn append(&mut self, kind: u8, text: String) {
+    fn append(&mut self, kind: u8, text: String, rgba: [u8; 4]) {
         let start = Self::category(kind) * TABS;
         let tabs = std::array::from_fn(|i| self.filter[start + i]);
         let line = Rc::new(Line {
             received_ms: self.now_ms,
             text,
-            rgba: Self::color(kind),
+            rgba,
             tabs,
         });
         for (page, flag) in self.pages.iter_mut().zip(tabs) {
@@ -281,7 +288,7 @@ impl CNRDChatting {
         }
         let limits = self.limits();
         let at_end = std::array::from_fn::<_, 2, _>(|i| self.scroll[i] == limits[i]);
-        while let Some((chat, name)) = self.pending.pop_front() {
+        while let Some((chat, name, rgba)) = self.pending.pop_front() {
             // 不让单条不可绘制的外部消息中断整个地图的刷新。
             if !chat
                 .text
@@ -297,7 +304,7 @@ impl CNRDChatting {
                 layout::lines(font, &chat.text, WIDTH)?
             };
             for line in rows {
-                self.append(chat.kind, line);
+                self.append(chat.kind, line, rgba);
             }
         }
         for (i, limit) in self.limits().into_iter().enumerate() {

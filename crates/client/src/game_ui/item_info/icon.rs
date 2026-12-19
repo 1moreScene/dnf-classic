@@ -19,6 +19,10 @@ pub(crate) struct IconDecoration {
 }
 
 impl IconDecoration {
+    /// 484B61 的 108E3EC 供 483CB5 物品条件和 561D74 技能等级不足共用。
+    pub(crate) const REQUIREMENT_MASK: (&'static str, i32, u8) =
+        ("interface/iteminventorywindow.img", 4, 0x4d);
+
     /// 附着类型与装备、材料及任务物品共用一张原编号表。
     fn attach(kind: &str) -> u8 {
         match kind {
@@ -79,6 +83,35 @@ impl IconDecoration {
         let spec = Self::count_spec(count, Some(limit))?;
         let value = spec.value;
         Scene::draw_numbers(assets, canvas, &spec, value, [x + 27, y + 1], 255)?;
+        Ok(())
+    }
+
+    /// 460D10 由装扮实例的首孔决定起点。45A410 先绘孔底，已镶嵌时再叠加同色徽章。
+    fn draw_avatar_sockets(
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        [x, y]: [i32; 2],
+        bytes: &[u8],
+    ) -> Result<()> {
+        const IMAGE: &str = "interface/avatar_iconslot.img";
+        const OFFSETS: [[i32; 2]; 5] = [[0, 20], [21, 21], [15, 21], [9, 21], [21, 15]];
+        let mut cells = dnf_pvf::equipment::avatar_sockets(bytes)?.peekable();
+        let start = usize::from(!cells.peek().is_some_and(|cell| cell.mask == 16));
+        for (cell, &[dx, dy]) in cells.zip(&OFFSETS[start..]) {
+            // 45A52C 的跳表按孔色选择两帧，白金孔有独立的底图和填充图。
+            let (base, filled) = match cell.mask {
+                1 => (3, 7),
+                2 => (1, 5),
+                4 => (2, 6),
+                8 => (0, 4),
+                16 => (8, 9),
+                _ => continue,
+            };
+            canvas.sprite(&assets.sprite(IMAGE, base)?, x + dx, y + dy);
+            if cell.jewel != 0 {
+                canvas.sprite(&assets.sprite(IMAGE, filled)?, x + dx, y + dy);
+            }
+        }
         Ok(())
     }
 
@@ -188,8 +221,15 @@ impl Scene {
             // 969F92 的徽章页传入的是扣除暂放数后的实例，窗口内单枚副本没有数量角标。
             if (slot.stackable.is_some() && (slot.hit.context <= 1 || slot.hit.space == 2))
                 || (slot.hit.context == 2 && slot.hit.space == 0)
+                || (slot.hit.context == super::MAIL_ITEM && assets.equipped_catalog()?.1.stackables.contains_key(&item.id))
             {
                 decoration.draw_count(assets, canvas, position, item.additional)?;
+            }
+            // 483741 在 483750 的边框和 483CB5 的条件遮罩之前调用装备虚表 +10。
+            if !item.avatar_sockets.is_empty()
+                && assets.equipped_catalog()?.0.get(&item.id).is_some_and(|e| e.slot <= 8)
+            {
+                IconDecoration::draw_avatar_sockets(assets, canvas, position, &item.avatar_sockets)?;
             }
             decoration.draw(assets, canvas, position, item.sealed)?;
             if !slot.hit.another && self.items.locks.iter().any(|l| l.space == slot.hit.space && l.slot == slot.hit.slot) {
@@ -208,11 +248,12 @@ impl Scene {
                     |id| viewer.skill_level(id),
                 )?
             {
+                let (path, frame, alpha) = IconDecoration::REQUIREMENT_MASK;
                 canvas.sprite_styled(
-                    &assets.sprite("interface/iteminventorywindow.img", 4)?,
+                    &assets.sprite(path, frame)?,
                     position,
                     SpriteStyle {
-                        rgba: [255, 255, 255, 0x4d],
+                        rgba: [255, 255, 255, alpha],
                         ..Default::default()
                     },
                 );

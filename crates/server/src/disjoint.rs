@@ -312,7 +312,9 @@ impl Session {
                 }
             }
         }
-        if tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=?2 AND slot=?3 AND item_id=?4 AND additional=?5 AND durability=?6 AND attribute=?7 AND enhance_type=?8 AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>unixepoch())",params![id,space,slot,item.id,item.additional,item.durability,item.attribute,item.enhance_type,item.enhance_value,item.sealed,item.enchant])?!=1{return fail(19)}
+        if !crate::item_attr::remove_equipment(&tx, id, space, item)? {
+            return fail(19);
+        }
         if tx.execute("UPDATE character_disjoint_machines SET endurance=?1 WHERE character_id=?2 AND level=?3 AND endurance=?4",params![left,seller,level,hp])?!=1{return fail(19)}
         if tx.execute("UPDATE character_expert_jobs SET experience=?1 WHERE character_id=?2 AND job=3 AND experience=?3",params![next,seller,exp])?!=1{return fail(19)}
         let leveled = table.rank(exp) != table.rank(next);

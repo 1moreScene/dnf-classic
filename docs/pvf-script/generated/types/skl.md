@@ -75,7 +75,7 @@
 | [skill under cooltime effect] | 14 | 14 | skill/mage/chaserfire.skl:47 | 一起开始计时或写入持续时间 -1 的技能编号列表，按原顺序处理。 |
 | [start cool time] | 126 | 126 | skill/gunner/nielsniping.skl:204 | 开场冷却毫秒数的首尾端点。按级插值后供详情读取，开场事件待接入。 |
 | [static data] | 674 | 574 | skill/fighter/cancelbackstep.skl:36 | 按零起始索引读取的静态整数表，供职业技能和说明参数使用。防具精通按职业和防具子类型选列，重甲和板甲另有未掌握时的惩罚列。 |
-| [steel learning skill] | 17 | 17 | skill/fighter/dashpunch.skl:16 | 偷学技能的四个整数。第一项仅 1 启用，后三项保留原值，未执行购买。 |
+| [steel learning skill] | 17 | 17 | skill/fighter/dashpunch.skl:16 | 偷学技能的四个整数。第一项仅 1 启用，第二项保存于 +28C，第三项是 SP 百分比，第四项为额外所需等级。由导师类型、职业适合度、转职上限及 NPC 名单共同筛选。 |
 | [type] | 757 | 757 | skill/atgunner/statusup.skl:22 | 主动或被动技能。影响面板槽位、使用流程及详情显示。 |
 | [warroom] | 233 | 233 | skill/swordman/hardattack.skl:121 | 模式 6、7 的战争地区声明。 |
 | [weapon effect type] | 147 | 147 | skill/swordman/hardattack.skl:29 | 选择无、物理或魔法武器的 MP 与冷却倍率。 |

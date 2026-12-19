@@ -256,6 +256,12 @@ pub struct DungeonScript {
 }
 
 impl DungeonScript {
+    /// 单人选图和队伍各席位均按 DGN 的最低入场等级判断。
+    pub fn meets_level(&self, level: u8) -> bool {
+        self.minimum_required_level
+            .is_some_and(|minimum| i32::from(level) >= minimum)
+    }
+
     /// DungeonEntryRules 先按塔和祭坛类型判断，再应用活动副本标志。
     pub fn uses_fatigue(&self) -> bool {
         !self

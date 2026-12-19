@@ -156,9 +156,19 @@ fn main() -> Result<()> {
         audio,
     };
     let mut records = Vec::new();
+    // 缺省保持普通地图清单。给出 WDM 任务号时，只检查这些任务开放的入口及其任务房间。
+    let quests = std::env::args().skip(1)
+        .map(|arg| arg.parse::<i32>())
+        .collect::<Result<BTreeSet<_>, _>>()?;
     for world in numbered_paths(&probe.assets.pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
-        let mut selection = Selection::load(&probe.assets, world.try_into()?, u8::MAX, 0)?;
+        let mut selection =
+            Selection::load(&probe.assets, world.try_into()?, u8::MAX, 0, |key| quests.contains(&key))?;
         for index in 0..selection.dungeons.len() {
+            if !quests.is_empty() && !selection.map.dungeons.iter().any(|&[d, key]| {
+                d == selection.dungeons[index].id && quests.contains(&key)
+            }) {
+                continue;
+            }
             selection.select(index);
             let Some(request) = selection.request() else {
                 continue;
@@ -213,7 +223,10 @@ fn main() -> Result<()> {
                         "unvisited room"
                     );
                     for row in &layout.rooms {
-                        for &map_index in &row.maps {
+                        let extra = layout.quest_rooms.iter()
+                            .filter(|q| !quests.is_empty() && q.position == row.position)
+                            .map(|q| &q.map);
+                        for &map_index in row.maps.iter().chain(extra) {
                             let first = layout
                                 .starts
                                 .iter()

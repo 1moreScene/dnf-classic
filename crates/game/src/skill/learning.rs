@@ -17,6 +17,68 @@ pub fn load(pvf: &Archive, job: u8, id: u8) -> Result<SkillDataTables> {
     SkillDataTables::from_document(&doc, usize::from(job), 0)
 }
 
+/// 98B55D..98B794 按适用转职选择上限。普通转职不匹配时才查觉醒表。
+pub fn teacher_limit(data: &SkillDataTables, growth: u8) -> Option<i32> {
+    let rules = &data.learning;
+    let grow = growth & 15;
+    let second = (growth >> 4) & 7;
+    if rules.skill_fitness_growtype.contains(&i32::from(grow)) {
+        return rules
+            .growtype_maximum_level?
+            .get(usize::from(grow))
+            .copied();
+    }
+    if rules
+        .skill_fitness_second_growtype
+        .contains(&i32::from(second))
+    {
+        return rules
+            .second_growtype_maximum_level?
+            .get(usize::from(grow))?
+            .get(usize::from(second.checked_sub(1)?))
+            .copied();
+    }
+    None
+}
+
+/// A710CB 阿尔伯特只在任务完成后提供技能，名单仍取 NPC 脚本。
+pub const STEAL_TEACHER: u32 = 27;
+pub const STEAL_QUEST: u16 = 355;
+
+/// 98B768..98B794 类型三只显示允许偷学且不属于本转职的技能，沿用该转职自己的上限。
+pub fn steal_limit(data: &SkillDataTables, growth: u8) -> Option<i32> {
+    let (enabled, _) = data.learning.steel_learning_skill?;
+    if !enabled || teacher_limit(data, growth).is_some() {
+        return None;
+    }
+    data.learning
+        .growtype_maximum_level?
+        .get(usize::from(growth & 15))
+        .copied()
+        .filter(|&n| n > 0)
+}
+
+/// 98A2FE、98A938 在正常等级公式之后加上第四个声明参数。
+pub fn student_level(data: &SkillDataTables, growth: u8, level: u8) -> Option<i64> {
+    let need = required_level(data, level)?;
+    if steal_limit(data, growth).is_some() {
+        return Some(need + i64::from(data.learning.steel_learning_skill?.1[2]));
+    }
+    Some(need)
+}
+
+/// 频道核对阿尔伯特实际列出的本职业技能。声明有偷学参数不代表本版 NPC 教授该技能。
+pub fn steal_offered(pvf: &Archive, job: u8, id: u8) -> Result<bool> {
+    let teacher = dnf_pvf::npc::Npc::load(pvf, STEAL_TEACHER)?;
+    let Some(job) = dnf_pvf::equipment::JOBS.get(usize::from(job)) else {
+        return Ok(false);
+    };
+    Ok(teacher
+        .skills
+        .iter()
+        .any(|(tag, ids)| tag.eq_ignore_ascii_case(job) && ids.contains(&i32::from(id))))
+}
+
 /// PrepareGuildSkill 用公会等级和公会点数，转职与觉醒上限仍取角色自己的 SKL。
 pub fn guild_price(data: &SkillDataTables, actor: &Character, old: u8) -> Option<(i64, u16, u32)> {
     if data.skill_class != Some(4) {
@@ -63,7 +125,7 @@ pub fn prepare(
     let level = old.map_or(0, |v| v[2]);
     if max <= i32::from(level)
         || max > 255
-        || i64::from(actor.level) < required_level(data, level).ok_or(1250)?
+        || i64::from(actor.level) < student_level(data, actor.growth, level).ok_or(1250)?
     {
         return Err(1250);
     }
@@ -122,5 +184,59 @@ pub fn price(data: &SkillDataTables, actor: &Character, level: u8) -> Option<u16
     if cost < 0 || !(0..=100).contains(&reduction) {
         return None;
     }
-    u16::try_from(i64::from(cost) * i64::from(100 - reduction) / 100).ok()
+    let cost = i64::from(cost) * i64::from(100 - reduction) / 100;
+    if steal_limit(data, actor.growth).is_some() {
+        // 91D180 先读 D15FF4 的单精度常量，乘法留在 x87 中，最后由 C5C294 截断。
+        let percent = data.learning.steel_learning_skill?.1[1];
+        let amount = f64::from(percent) * f64::from(0.01f32) * cost as f64;
+        return u16::try_from(crate::numeric::truncate_i32(amount.max(1.))).ok();
+    }
+    u16::try_from(cost).ok()
+}
+
+/// 98B768 普通导师与阿尔伯特按不同的适用转职筛选，同一技能的本职价格不受影响。
+#[test]
+fn swordman_steal_learning() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut c = Character {
+        slot: 0,
+        name: String::new(),
+        job: 0,
+        growth: 0x11,
+        level: 60,
+        pvp_grade: 0,
+        appearance: vec![],
+    };
+    let mut info = SkillInfo {
+        sp: 100,
+        ..Default::default()
+    };
+    for (id, cap, need, cost) in [
+        (31, 10, 24, 59),
+        (32, 5, 24, 59),
+        (41, 5, 24, 59),
+        (50, 10, 29, 49),
+    ] {
+        let data = load(&pvf, 0, id)?;
+        assert_eq!(steal_offered(&pvf, 0, id)?, id != 32);
+        assert_eq!(steal_limit(&data, c.growth), Some(cap));
+        assert_eq!(teacher_limit(&data, c.growth), None);
+        assert_eq!(student_level(&data, c.growth, 0), Some(need));
+        assert_eq!(price(&data, &c, 0), Some(cost));
+        c.level = need as u8 - 1;
+        assert_eq!(prepare(&data, id, &c, &info), Err(1250));
+        c.level += 1;
+        if id == 41 {
+            assert_eq!(prepare(&data, id, &c, &info), Err(13060));
+            info.skills.push([0, 25, 5]);
+        }
+        assert_eq!(prepare(&data, id, &c, &info).unwrap().sp, 100 - cost);
+    }
+    let native = load(&pvf, 0, 7)?;
+    assert_eq!(steal_limit(&native, 1), None);
+    assert_eq!(price(&native, &c, 0), Some(30));
+    Ok(())
 }

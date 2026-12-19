@@ -377,6 +377,13 @@ class ShadowMazeParty(unittest.TestCase):
                 proof.update(owners=b['owners'], rewards=[v['battle']['reward'] for v in states],
                              results=[v['battle']['result'] for v in states], final=bosses)
                 print('结算', proof['rewards'], flush=True)
+                # 各端独立推进翻牌时钟，系统菜单只能在全屏结算结束后打开。
+                for _ in range(250):
+                    if all(v['battle']['result_stage'] == 'finished' for v in states):
+                        break
+                    states = [c.step([], 160) for c in clients]
+                else:
+                    self.fail('翻牌结束后未进入 EPLP')
                 for c in clients:
                     c.finish()
                 return proof

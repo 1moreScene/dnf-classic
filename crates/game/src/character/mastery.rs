@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod tests;
 use super::attributes::CharacterAttributes;
+use super::weapon::{FighterWeapon, GunnerWeapon, MageWeapon, PriestWeapon, SwordmanWeapon, WeaponSubType};
 use crate::{
     attack::AttackInfo,
     numeric::truncate_i32,
@@ -55,60 +56,104 @@ fn candidates(job: u8, kind: usize) -> &'static [i32] {
     }
 }
 
-/// 5BE160 对每种防具各做一次截断，再将其合入角色。双列属性为固定量和品级系数。
-#[derive(Debug, Default, Clone, PartialEq)]
-struct ArmorChange {
-    mp_regen: f32,
-    cast: f32,
-    mp_rate: f32,
-    intelligence: i32,
-    spirit: i32,
-    magic_critical: f32,
-    movement: f32,
-    attack: f32,
-    critical: f32,
-    strength: i32,
-    recovery: i32,
-    defense: i32,
-    vitality: i32,
-    hp: i32,
-    stuck: f32,
-    mp: i32,
+/// 4E24F0 按技能实际等级选取，未掌握的重甲、板甲使用通用惩罚列。
+fn select_armor(job: u8, kind: usize, has: impl Fn(i32) -> bool) -> Option<(i32, bool)> {
+    let ids = candidates(job, kind);
+    if let Some(&id) = ids.iter().find(|&&id| has(id)) {
+        return Some((id, true));
+    }
+    (kind >= 3).then_some((*ids.last()?, false))
 }
 
-impl ArmorChange {
-    /// 5BCF30 先装入对应种类的公共列，再按职业与技能的组合补充列。
-    fn read(job: u8, kind: usize, w: ArmorWeight, skills: &SkillCollection) -> Result<Self> {
+/// 5BE160 按同类防具合计后截断点数，9C1750 则保留单件的小数。
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ArmorChange<T = i32> {
+    pub mp_regen: f32,
+    pub cast: f32,
+    pub mp_rate: f32,
+    pub intelligence: T,
+    pub spirit: T,
+    pub magic_critical: f32,
+    pub movement: f32,
+    pub attack: f32,
+    pub critical: f32,
+    pub strength: T,
+    pub recovery: T,
+    pub defense: T,
+    pub vitality: T,
+    pub hp: T,
+    pub stuck: f32,
+    pub mp: T,
+}
+
+impl ArmorChange<f32> {
+    /// 9CC204..9CC264 只传入悬停件的部位、子类型和强化后等级。倍率保持脚本单位。
+    pub fn for_item(
+        pvf: &dnf_pvf::Archive,
+        job: u8,
+        slot: u8,
+        fields: &dnf_pvf::equipment::ItemFields,
+        attribute: u8,
+        has: impl Fn(i32) -> bool,
+    ) -> Result<Option<(Option<i32>, Self)>> {
+        anyhow::ensure!((11..=15).contains(&slot), "invalid armor slot");
+        let kind = usize::try_from(fields.number("[sub type]").context("missing armor type")?)?;
+        let Some((id, active)) = select_armor(job, kind, has) else {
+            return Ok(None);
+        };
+        let table = crate::skill::learning::load(pvf, job, id.try_into()?)?;
+        let mut w = ArmorWeight::default();
+        w.add(
+            slot,
+            fields.number("[grade]").context("missing armor grade")?,
+            attribute & 31,
+        );
+        let learned = active.then_some(id);
+        Ok(Some((
+            learned,
+            Self::project(
+                job,
+                kind,
+                w,
+                learned,
+                &table.static_data,
+                |v| v as f32,
+                |v, _| v as f32,
+            ),
+        )))
+    }
+}
+
+impl<T: Default> ArmorChange<T> {
+    /// 5BCF30 和 5BDE50 共用静态列。单件说明和实际属性只在数值单位和取整时机上有区别。
+    fn project(
+        job: u8,
+        kind: usize,
+        w: ArmorWeight,
+        learned: Option<i32>,
+        data: &[i32],
+        points: impl Fn(f64) -> T,
+        scale: impl Fn(f64, f32) -> f32,
+    ) -> Self {
         let mut r = Self::default();
-        let ids = candidates(job, kind);
-        let skill = ids
-            .iter()
-            .filter_map(|id| skills.skills.get(id))
-            .find(|s| s.level > 0);
-        if skill.is_none() && kind < 3 {
-            return Ok(r);
-        }
-        let s = skill
-            .or_else(|| skills.skills.get(ids.last()?))
-            .context("missing armor skill")?;
-        let value = |i| s.static_data(i, None) as f32;
-        let rate =
-            |i, unit: f32| (f64::from(value(i)) * f64::from(w.weight) * f64::from(unit)) as f32;
-        let base = |i| truncate_i32(f64::from(value(i)) * f64::from(w.weight));
+        let value = |i: usize| data.get(i).copied().unwrap_or_default() as f32;
+        let weighted = |i| f64::from(value(i)) * f64::from(w.weight);
+        let rate = |i, unit| scale(weighted(i), unit);
+        let base = |i| points(weighted(i));
         let graded = |i| {
-            truncate_i32(
+            points(
                 f64::from(value(i) * w.weight) + f64::from(value(i + 1) / 10.) * f64::from(w.grade),
             )
         };
         let critical = |i| (value(i) / 10.) * w.weight;
-        if skill.is_none() {
+        let Some(index) = learned else {
             // 5BDE50：未掌握重甲或板甲时，仍从该职业的 SKL 取得三项惩罚。
             let i = if kind == 3 { 1 } else { 6 };
             r.mp_regen = rate(i, 0.01);
             r.cast = rate(i + 1, 0.001);
             r.attack = rate(i + 2, 0.001);
-            return Ok(r);
-        }
+            return r;
+        };
         match kind {
             0 => {
                 r.mp_regen = rate(0, 0.01);
@@ -126,7 +171,7 @@ impl ArmorChange {
                 r.recovery = base(2);
             }
             3 | 4 => {
-                r.defense = truncate_i32(f64::from(value(0) / 10.) * f64::from(w.grade));
+                r.defense = points(f64::from(value(0) / 10.) * f64::from(w.grade));
                 if kind == 4 {
                     r.vitality = graded(1);
                     r.mp_regen = rate(3, 0.01);
@@ -136,7 +181,7 @@ impl ArmorChange {
             }
             _ => unreachable!(),
         }
-        match (job, s.index) {
+        match (job, index) {
             (0, 56) => r.hp = graded(1),
             (0, 61) => {
                 r.intelligence = graded(6);
@@ -147,7 +192,7 @@ impl ArmorChange {
             (0, 94) | (4, 91) => r.vitality = graded(3),
             (1, 56) => r.critical = critical(3),
             (1, 57) => {
-                r.defense = truncate_i32(f64::from(value(3) / 10.) * f64::from(w.grade));
+                r.defense = points(f64::from(value(3) / 10.) * f64::from(w.grade));
                 r.vitality = graded(4);
                 r.spirit = graded(6);
             }
@@ -197,7 +242,28 @@ impl ArmorChange {
             }
             _ => {}
         }
-        Ok(r)
+        r
+    }
+}
+
+impl ArmorChange {
+    /// 5BE160 使用当前角色的静态技能表，按同类的累计权重和等级计算。
+    fn read(job: u8, kind: usize, w: ArmorWeight, skills: &SkillCollection) -> Result<Self> {
+        let Some((id, active)) = select_armor(job, kind, |id| {
+            skills.skills.get(&id).is_some_and(|s| s.level > 0)
+        }) else {
+            return Ok(Self::default());
+        };
+        let s = skills.skills.get(&id).context("missing armor skill")?;
+        Ok(Self::project(
+            job,
+            kind,
+            w,
+            active.then_some(id),
+            &s.data.static_data,
+            truncate_i32,
+            |v, unit| (v * f64::from(unit)) as f32,
+        ))
     }
 
     /// 基础、倍率和攻击时 STUCK 走原字段，临时增益在此结果之上投影。
@@ -245,37 +311,37 @@ pub(crate) struct WeaponMastery {
 }
 
 /// 鬼剑士的 +644 子类型与 5C13F0 对应的精通编号，职业攻击与属性共用。
-pub(crate) fn sword_skill(kind: usize) -> Option<i32> {
+pub(crate) fn sword_skill(kind: SwordmanWeapon) -> Option<i32> {
     match kind {
-        0 => Some(12),
-        1 => Some(13),
-        2 => Some(15),
-        3 => Some(14),
-        5 => Some(4),
-        _ => None,
+        SwordmanWeapon::ShortSword => Some(12),
+        SwordmanWeapon::Katana => Some(13),
+        SwordmanWeapon::Blunt => Some(15),
+        SwordmanWeapon::GreatSword => Some(14),
+        SwordmanWeapon::LightSword => Some(4),
+        SwordmanWeapon::Sword => None,
     }
 }
 
 impl WeaponMastery {
     /// 5C13F0 的类型向量和等级列。5C10B0、5C11D0 先拒绝损坏实例，再按实际子类型匹配。
     fn read(
-        job: u8,
-        kind: usize,
+        weapon: WeaponSubType,
         skills: &SkillCollection,
         modifier: &mut SkillModifierChain,
     ) -> Self {
+        use WeaponSubType::*;
         let mut r = Self::default();
-        let id = match (job, kind) {
-            (0, _) => match sword_skill(kind) {
+        let id = match weapon {
+            Swordman(kind) => match sword_skill(kind) {
                 Some(id) => id,
                 None => return r,
             },
-            (1, 2) => 45,
-            (2 | 5, 3) => 52,
-            (3, 0) => 35,
-            (3, 1) => 36,
-            (4, 3) => 82,
-            (4, 4) => 83,
+            Fighter(FighterWeapon::Claw) => 45,
+            Gunner(GunnerWeapon::HandCannon) => 52,
+            Mage(MageWeapon::Spear) => 35,
+            Mage(MageWeapon::Pole) => 36,
+            Priest(PriestWeapon::Scythe) => 82,
+            Priest(PriestWeapon::BattleAxe) => 83,
             _ => return r,
         };
         let Some(s) = skills.skills.get(&id).filter(|s| s.level > 0) else {
@@ -284,33 +350,32 @@ impl WeaponMastery {
         let v = |i| s.level_data(i, s.level, None);
         let rate = |i| v(i) as f32 * 0.001;
         let percent = |i| v(i) as f32 * 0.1;
-        match job {
-            0 => {
-                r.power = [rate(0), rate([8, 9, 9, 10, 0, 13][kind])];
+        match weapon {
+            Swordman(kind) => {
+                r.power = [rate(0), rate([8, 9, 9, 10, 0, 13][kind.index()])];
                 r.accuracy = percent(1);
             }
-            1 => {
+            Fighter(_) => {
                 r.power = [rate(2), rate(3)];
                 r.bleeding = Some([v(0), v(1), v(4), v(5)]);
             }
-            2 | 5 => {
+            Gunner(_) => {
                 r.power[0] = rate(1);
                 // 70B14F..70B183 拔枪另取有所有者的第零列，手炮攻击倍率仍按无所有者的原列。
                 let draw = s.level_data(0, s.level, Some(modifier));
                 r.draw_rate = Some((1. + f64::from(draw) * f64::from(0.001_f32)) as f32);
             }
-            3 => {
+            Mage(kind) => {
                 r.attack_speed = rate(0);
                 r.power[0] = rate(1);
-                if kind == 0 {
+                if kind == MageWeapon::Spear {
                     r.critical = percent(2);
                 } else {
                     r.accuracy = percent(2);
                 }
             }
-            4 if kind == 3 => r.critical = percent(1),
-            4 => r.accuracy = percent(1),
-            _ => unreachable!(),
+            Priest(PriestWeapon::Scythe) => r.critical = percent(1),
+            Priest(_) => r.accuracy = percent(1),
         }
         r
     }
@@ -358,7 +423,7 @@ impl EquipmentMastery {
     pub fn refresh(
         &mut self,
         job: u8,
-        kind: usize,
+        weapon: Option<WeaponSubType>,
         skills: &SkillCollection,
         modifier: &mut SkillModifierChain,
     ) -> Result<bool> {
@@ -368,11 +433,11 @@ impl EquipmentMastery {
                 armor.push(ArmorChange::read(job, i, w, skills)?);
             }
         }
-        let weapon = if self.broken_weapon {
-            WeaponMastery::default()
-        } else {
-            WeaponMastery::read(job, kind, skills, modifier)
-        };
+        // 5C110E..5C1126 的 -1 不匹配任何武器精通，其他被动仍须重算。
+        let weapon = weapon
+            .filter(|_| !self.broken_weapon)
+            .map(|w| WeaponMastery::read(w, skills, modifier))
+            .unwrap_or_default();
         // 4E6EC1..4E7240。普通暴击与背击暴击分开保存，公会能力按原列序读出。
         let mut level_data = |id, column| skills.skills.get(&id).filter(|s| s.level > 0)
             .map_or(0, |s| s.level_data(column, s.level, Some(modifier)));

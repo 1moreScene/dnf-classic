@@ -39,7 +39,7 @@ pub struct IRDPopupWindow {
 pub struct WindowFrame {
     pub(super) first: ControlId,
     position: [i32; 2],
-    size: [i32; 2],
+    pub(super) size: [i32; 2],
 }
 
 /// 原通用窗口构造所需的样式输入，实例位置与焦点仍由 IRDWindow 管理。
@@ -243,7 +243,7 @@ pub(super) fn hover_hit(
     rect: [i32; 4],
     path: &str,
     frame: i32,
-) -> Result<()> {
+) -> Result<ControlId> {
     use dnf_pvf::ui::parameters::{Image, SpriteRef};
     let id = layout::text(scene, assets, font, key, "", rect, [255; 4])?;
     scene.activation_rects.insert(id.index(), rect);
@@ -257,7 +257,7 @@ pub(super) fn hover_hit(
             effect: 2,
         },
     );
-    Ok(())
+    Ok(id)
 }
 
 /// AD3530、AD3550 共用 216×21 的行，三像素间隙不参与点击。
@@ -288,6 +288,23 @@ pub(super) fn list_row(
         47,
     )?;
     Ok([x, top])
+}
+
+/// 98B2C3..98B326 两个短按钮在底边分列中线两侧，相隔一个像素。
+pub(super) fn bottom_pair(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    [x, y, width, height]: [i32; 4],
+    buttons: [(&str, i32); 2],
+) -> Result<()> {
+    let [bw, bh] = assets.sprite(layout::COMMON, 12)?.canvas;
+    let middle = x + width / 2;
+    let top = y + height - bh;
+    for ((key, label), left) in buttons.into_iter().zip([middle - bw - 1, middle]) {
+        layout::numbered_button(scene, assets, font, key, label, [left, top], 12)?;
+    }
+    Ok(())
 }
 
 /// 990FC0 按可见按钮数计算首个按钮的位置，后续控件以 56 像素为步长。
@@ -432,14 +449,21 @@ impl CNRDInterfaceManager {
     }
     /// 按 951100 的同类容量复用池；常驻窗口按原构造参数占据两个互斥侧槽。
     pub fn open(&mut self, kind: WindowKind, position: [i32; 2]) -> Result<WindowHandle> {
+        let side = if let WindowKind::Resident(id) = kind {
+            RESIDENT_SIDES.get(id as usize).copied().flatten()
+                .context("resident side not established for this version")?
+        } else {
+            0
+        };
+        self.open_on_side(kind, position, side)
+    }
+
+    /// 98EA70 在调用 953440 前设置常驻侧。任务详情可从两侧的目录打开。
+    pub(super) fn open_on_side(&mut self, kind: WindowKind, position: [i32; 2], side: usize) -> Result<WindowHandle> {
+        ensure!(side < self.resident_sides.len(), "invalid resident side");
         let capacity = match kind {
             WindowKind::ItemClaim => 1,
-            WindowKind::Resident(id) => {
-                let side = RESIDENT_SIDES
-                    .get(id as usize)
-                    .copied()
-                    .flatten()
-                    .context("resident side not established for this version")?;
+            WindowKind::Resident(_) => {
                 if let Some(handle) = self.resident_sides[side] {
                     self.close_now(handle);
                 }
@@ -486,8 +510,8 @@ impl CNRDInterfaceManager {
         window.visible = true;
         let handle = window.handle;
         self.layers.entry(kind.layer()).or_default().push(handle);
-        if let WindowKind::Resident(id) = kind {
-            self.resident_sides[RESIDENT_SIDES[id as usize].unwrap()] = Some(handle);
+        if matches!(kind, WindowKind::Resident(_)) {
+            self.resident_sides[side] = Some(handle);
         }
         if kind.takes_focus_on_open() {
             self.focus(handle)?;
@@ -567,8 +591,8 @@ impl CNRDInterfaceManager {
             .retain(|other| *other != handle);
         self.pending_close.retain(|other| *other != handle);
         self.pool.entry(kind).or_default().push(handle.slot);
-        if let WindowKind::Resident(id) = kind {
-            self.resident_sides[RESIDENT_SIDES[id as usize].unwrap()] = None;
+        for slot in &mut self.resident_sides {
+            if *slot == Some(handle) { *slot = None; }
         }
         if self.focus == Some(handle)
             || (matches!(kind, WindowKind::Resident(_))

@@ -1,6 +1,18 @@
 //! 793EF9 的格挡分段、784D5D 的正面判定及 787C00 的反击。
 use super::*;
-use crate::{attack::AttackInfo, collision::CollisionBox, passive_object::StationaryCreation};
+use crate::character::skill_use::SkillUseState;
+use crate::jobs::swordman::buff::AUTO_GUARD;
+use crate::{combat::character_hit::DefenseHit, passive_object::StationaryCreation};
+use dnf_protocol::peer::{ObjectPause, PauseObjectPacket};
+
+/// 786170..786226 两项均为部分暂停，第一项是反击者，第二项是实际碰撞来源。
+pub(crate) fn hit_back_pauses(ids: [[u16; 2]; 2]) -> [ObjectPause; 2] {
+    ids.map(|identity| ObjectPause {
+        identity,
+        kind: 1,
+        duration: 200,
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Guard {
@@ -13,12 +25,88 @@ pub(super) struct Guard {
 }
 
 impl Techniques {
+    /// 785135..785259 在格挡失败后独立判定。43E3D0 查攻击者自身的 11h 标志。
+    pub(crate) fn hit_back(
+        &self,
+        r: &CharacterRuntime,
+        usage: &mut SkillUseState,
+        env: &mut PlayerSkillEnvironment,
+        hit: DefenseHit<'_>,
+    ) -> Result<bool> {
+        let Some(seed) = hit.seed else {
+            return Ok(false);
+        };
+        if !r.controlling
+            || r.network_identity.is_none()
+            || r.hp.dead
+            || !self.loaded.contains(&7)
+            || hit.direction == r.resources.facing
+            || hit.attacker_flags & 0x11 != 0x11
+            || r.position()[2] != 0
+            || matches!(r.action.state, Action::Damage | Action::Down)
+            || !hit.attack.can_combo()
+            || r.hit_damage_type() != 0
+        {
+            return Ok(false);
+        }
+        let Some(skill) = r.skills.skills.get(&7).filter(|s| s.level > 0) else {
+            return Ok(false);
+        };
+        env.now_ms = r.resources.now_ms;
+        env.controlling = r.controlling;
+        let chance = skill.level_data(0, skill.level, Some(env));
+        if crate::random::room_random(seed, 0x85b384, 10000) as i32 >= chance.wrapping_mul(100) {
+            return Ok(false);
+        }
+        usage.try_use_skill(
+            7,
+            Some(skill),
+            SkillUseOptions {
+                show_alerts: false,
+                consume_mp: true,
+                consume_items: true,
+            },
+            env,
+        )
+    }
+
+    /// 786134..786284 受击后的状态仍允许反击才提交 1B 和优先级二的状态请求。
+    pub(crate) fn request_hit_back(
+        &self,
+        r: &mut CharacterRuntime,
+        attacker: [u16; 2],
+    ) -> Result<Option<i32>> {
+        if !r.controlling
+            || r.hp.dead
+            || matches!(
+                r.action.state,
+                Action::Knockback | Action::Damage | Action::Dead
+            )
+        {
+            return Ok(None);
+        }
+        let Some(id) = r.network_identity else {
+            return Ok(None);
+        };
+        let pair = hit_back_pauses([id, attacker]);
+        r.pause_for_hit(pair[0].duration as i32)?;
+        r.damage.pauses.push(PauseObjectPacket(pair.to_vec()));
+        r.queue.request(
+            Action::for_job(State::HitBack),
+            vec![r.resources.facing.opposite() as i32],
+            2,
+            true,
+            false,
+        );
+        Ok(Some(pair[1].duration as i32))
+    }
+
     /// 787CA5..787DDD 的创建参数和十字节附加数据。短剑和巨剑各有列偏移。
-    pub(super) fn guard_data(kind: usize, v: &mut Values<'_>) -> Option<(i32, [u8; 10])> {
-        if v.rank(1) <= 0 || !v.unlocked(kind, &[(3, 0), (0, 1)]) {
+    pub(super) fn guard_data(kind: SwordmanWeapon, v: &mut Values<'_>) -> Option<(i32, [u8; 10])> {
+        if v.rank(1) <= 0 || !v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
             return None;
         }
-        let (skill, col) = if kind == 3 { (14, 3) } else { (12, 4) };
+        let (skill, col) = if kind == GreatSword { (14, 3) } else { (12, 4) };
         let mut data = [0; 10];
         data[..4].copy_from_slice(&(v.level(skill, col + 1) as f32 * 0.1).to_le_bytes());
         data[4..6].copy_from_slice(&(v.level(skill, col + 2) as u16).to_le_bytes());
@@ -26,35 +114,82 @@ impl Techniques {
         Some((v.level(skill, col) - 100, data))
     }
 
-    /// 784D5D..785122 在 STUCK 和背击门之后安装本次减伤。仅控制者发受击动作。
+    /// 784E37..784F65 只有控制者可以使用格挡，失败不提交技能通知。
+    fn automatic_guard(
+        r: &CharacterRuntime,
+        usage: &mut SkillUseState,
+        env: &mut PlayerSkillEnvironment,
+        seed: u32,
+    ) -> Result<bool> {
+        if !r.controlling
+            || !r.common_skills.active(AUTO_GUARD)
+            || r.hp.dead
+            || r.hit_damage_type() != 0
+            || r.position()[2] != 0
+            || matches!(r.action.state, Action::Damage | Action::Down)
+        {
+            return Ok(false);
+        }
+        let Some(skill) = r.skills.skills.get(&AUTO_GUARD).filter(|s| s.level > 0) else {
+            return Ok(false);
+        };
+        let probability = skill.level_data(0, skill.level, Some(env));
+        let roll = crate::random::room_random(seed, 0x14a6c9a, 10000);
+        if roll as i32 >= probability.wrapping_mul(100) {
+            return Ok(false);
+        }
+        env.now_ms = r.resources.now_ms;
+        env.controlling = r.controlling;
+        usage.try_use_skill(
+            1,
+            r.skills.skills.get(&1),
+            SkillUseOptions {
+                show_alerts: false,
+                consume_mp: true,
+                consume_items: true,
+            },
+            env,
+        )
+    }
+
+    /// 784D5D..785122 主动格挡先判正面，自动格挡可以转向。两者共用减伤及格挡动作。
     pub(crate) fn defend(
         &self,
         r: &mut CharacterRuntime,
-        modifier: &mut SkillModifierChain,
-        attack: &AttackInfo,
-        direction: Direction,
-        contact: CollisionBox,
-        stuck: bool,
-    ) -> Option<i32> {
+        usage: &mut SkillUseState,
+        env: &mut PlayerSkillEnvironment,
+        hit: DefenseHit<'_>,
+    ) -> Result<Option<i32>> {
+        let DefenseHit {
+            attack,
+            direction,
+            contact,
+            stuck,
+            seed,
+            ..
+        } = hit;
         if stuck
-            || r.action.state.job::<State>() != Some(State::Guard)
-            || direction != r.resources.facing
-            || !(attack.weapon_damage_apply
-                || attack.damage > 0.
-                || attack.absolute_damage > 0
-                || attack.damage_reaction != 0)
+            || (!attack.can_combo() && attack.damage_reaction == 0)
+            || r.skills.skills.get(&1).is_none_or(|s| s.level <= 0)
         {
-            return None;
+            return Ok(None);
         }
+        let manual =
+            r.action.state.job::<State>() == Some(State::Guard) && direction == r.resources.facing;
+        if !manual {
+            let Some(seed) = seed else { return Ok(None) };
+            if !Self::automatic_guard(r, usage, env, seed)? {
+                return Ok(None);
+            }
+        }
+        r.request_wear(9, -1);
         let mut v = Values {
             skills: &r.skills,
-            modifier,
+            modifier: &mut env.modifier,
         };
-        if v.rank(1) <= 0 {
-            return None;
-        }
         let now = r.resources.now_ms;
-        let counter = !self.guard.counter
+        let counter = manual
+            && !self.guard.counter
             && !self.guard.released
             && self
                 .guard
@@ -69,18 +204,18 @@ impl Techniques {
                 f64::from(contact.origin[2]) + f64::from(contact.size[2]) * 0.5,
             );
             r.queue.request(
-                r.action.state,
+                Action::for_job(State::Guard),
                 vec![1, height, if counter { 2 } else { 0 }, direction as i32],
                 0,
                 true,
                 false,
             );
         }
-        Some(match attack.attack_type {
+        Ok(Some(match attack.attack_type {
             0 => 100 - v.level(1, 2),
             1 => 100 - v.level(1, 3),
             _ => 100,
-        })
+        }))
     }
 
     /// 794098、787C3F 先退后进，用相同的速度和时间换算加速度。
@@ -96,7 +231,7 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
-        kind: usize,
+        kind: SwordmanWeapon,
         request: &StateRequest,
     ) -> Result<()> {
         let [phase, height, mode, dir] = request.arguments[..] else {
@@ -125,11 +260,12 @@ impl Techniques {
             r.resources.play("SM_GUARD");
             self.guard.counter = false;
             self.guard.released = false;
-            self.guard.until = if phase == 0 && v.unlocked(kind, &[(3, 0), (0, 1)]) {
-                Some(now.wrapping_add(v.fixed(1, 1)))
-            } else {
-                None
-            };
+            self.guard.until =
+                if phase == 0 && v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
+                    Some(now.wrapping_add(v.fixed(1, 1)))
+                } else {
+                    None
+                };
         }
         self.phase = phase;
         self.guard.duration = if phase == 1 {
@@ -182,7 +318,7 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
-        kind: usize,
+        kind: SwordmanWeapon,
         objects: &mut ObjectWorld,
     ) -> Result<()> {
         if r.action.state.job::<State>() != Some(State::Guard) || self.phase != 1 {

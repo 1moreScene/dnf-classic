@@ -294,6 +294,7 @@ impl CharacterRuntime {
 
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        self.damage.labels = Default::default();
         if self.appendages.has_mind_control() {
             self.resources.stop_sound_group(0);
         }
@@ -573,6 +574,18 @@ impl CharacterRuntime {
             grow_type,
         )
     }
+    /// 4F8320 从当前位置逐格前进，遇到墙体或阻挡物时保留上一个可通行坐标。
+    pub(crate) fn move_horizontal_to(&mut self,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision]){
+        let mut foot=self.collision_footprint();
+        let mut x=foot.position[0];
+        let step=target.cmp(&x) as i32;
+        while x!=target {
+            foot.position[0]=x+step;
+            if map.is_some_and(|m|!m.can_place_character(&foot,self.floating_height,objects)){break;}
+            x+=step;
+        }
+        self.physics.axes[0].position=x as f32;
+    }
     /// AEC3E1 先校验目标占地及高度，失败时以三像素间隔搜索半径二百的可通行位置。
     pub fn teleport(&mut self, map: &CNRDMap, [x, y, z]: [i32; 3]) -> bool {
         if z < 0 {
@@ -828,16 +841,13 @@ impl CharacterRuntime {
         }
         Ok(())
     }
-    /// 公共指令、步行方向及动画完成链使用同一对象时钟；职业技能在本分派之后仲裁。
-    pub fn update_common(
+    /// 先推进主体与受击状态，职业可以在指令仲裁前按当前帧更新允许表。
+    pub(crate) fn advance_common_frame(
         &mut self,
         now_ms: i32,
-        held: &BTreeSet<i32>,
-        combo_accept_frame: Option<i32>,
-        job_handles_jump_end: bool,
         mp: &mut crate::combat::mp::MpState,
         mp_environment: &mut super::player_skill_environment::PlayerSkillEnvironment,
-    ) -> Result<CommonActionControl> {
+    ) -> Result<()> {
         ensure!(
             now_ms.wrapping_sub(self.resources.now_ms) >= 0,
             "character runtime clock moved backwards"
@@ -845,7 +855,16 @@ impl CharacterRuntime {
         self.resources.now_ms = now_ms;
         self.resources.motions.advance(now_ms)?;
         self.update_status(now_ms, mp, mp_environment)?;
-        self.update_damage()?;
+        self.update_damage()
+    }
+    /// 公共指令、步行方向及动画完成链使用同一对象时钟，每帧只采样一次。
+    pub(crate) fn process_common_commands(
+        &mut self,
+        held: &BTreeSet<i32>,
+        combo_accept_frame: Option<i32>,
+        job_handles_jump_end: bool,
+    ) -> Result<CommonActionControl> {
+        let now_ms = self.resources.now_ms;
         self.checker.update(now_ms, held)?;
         use super::active_status::ActiveStatus;
         self.resources.input_directions = if self.resources.statuses.has(ActiveStatus::Hold) {

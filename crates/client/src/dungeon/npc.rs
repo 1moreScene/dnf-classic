@@ -162,7 +162,7 @@ impl DungeonScene {
 
 impl FieldNpc {
     /// 地图对象随房间回收。只有物品召唤携带单独的存活期限。
-    fn new(
+    pub(super) fn new(
         pvf: &Archive,
         index: u32,
         uid: u16,

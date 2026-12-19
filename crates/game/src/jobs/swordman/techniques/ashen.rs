@@ -17,7 +17,7 @@ impl Techniques {
         &mut self,
         r: &mut CharacterRuntime,
         modifier: &mut SkillModifierChain,
-        kind: usize,
+        kind: SwordmanWeapon,
         request: &StateRequest,
     ) -> Result<()> {
         ensure!(
@@ -57,7 +57,7 @@ impl Techniques {
             percent,
             ..Default::default()
         };
-        if v.unlocked(kind, &[(3, 1)]) {
+        if v.unlocked(kind, &[(GreatSword, 1)]) {
             self.armored = true;
             self.ashen.interval = v.fixed(14, 3);
             self.ashen.remaining = v.fixed(14, 4);

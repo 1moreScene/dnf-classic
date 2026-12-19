@@ -59,3 +59,26 @@ class OriginalMailRows(OriginalGameWindows):
         self.draws = []
         self.call(0x9FD350, row)
         return self.draws
+
+    def compose(self, x, y):
+        """执行 9FEE51 的坐标与行数设置，停在原字体高度查询之前。"""
+        page, edit, frame = self.manager, self.manager+0x400, self.stack+0x100
+        self.write(frame-0x10, y)
+        self.write(page+0x14, x, y)
+        self.call(0x9FB080,page)
+        self.cpu.mem_write(0xBB53E0,bytes.fromhex('c2 08 00'))
+        for reg,value in [(UC_X86_REG_EBX,x),(UC_X86_REG_EAX,edit),(UC_X86_REG_ESI,page),
+                          (UC_X86_REG_EBP,frame),(UC_X86_REG_ESP,self.stack)]:
+            self.cpu.reg_write(reg,value)
+        self.cpu.emu_start(0x9FEE51,0x9FEE64,count=40)
+        origin=[self.read(self.stack-8), self.read(self.stack-4)]
+        self.cpu.emu_start(0x9FEE64,0x9FEE94,count=40)
+        return origin, self.read(edit+0x11C), self.read(edit+0xFC)
+
+    def attachment_hit(self, x, y):
+        """仅代入两个鼠标坐标，执行 9FB260 读取初始化后的附件槽。"""
+        for addr,value in [(0xBCF120,x),(0xBCF130,y)]:
+            data = self.manager + 0x900 + (addr - 0xBCF120)
+            self.write(data,value)
+            self.cpu.mem_write(addr,b'\xa1'+data.to_bytes(4,'little')+b'\xc3')
+        return bool(self.call(0x9FB260,self.manager)&255)

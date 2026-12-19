@@ -43,7 +43,11 @@ impl CharacterRuntime {
             self.damage.delayed.push(row);
             return Ok(());
         }
+        let first = self.hp_outputs.len();
         self.request_hp(self.hp.value.wrapping_sub(damage), false)?;
+        if matches!(self.hp_outputs.get(first), Some(super::hp::HpOutput::FatalOverkill)) {
+            self.damage.labels.overkill(self.resources.now_ms);
+        }
         // 原 4C1D7C..4C1DBD 复位的是 +1E78 保护值，其索引位于 +1E7C。
         self.hp.synchronization_started_ms = -1;
         Ok(())

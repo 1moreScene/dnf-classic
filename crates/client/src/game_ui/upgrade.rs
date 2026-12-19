@@ -32,6 +32,7 @@ struct UpgradeResult {
 #[derive(Clone, Debug, Default)]
 pub(super) struct UpgradeWindow {
     operation: Option<Operation>,
+    selecting: bool,
     scroll: Option<ItemAddress>,
     selected: Option<(Item, Quote)>,
     pending: Option<Request>,
@@ -121,6 +122,29 @@ impl GameUi {
     pub(crate) fn upgrade_active(&self) -> bool {
         self.upgrade.operation.is_some()
     }
+    /// 97EEE8、97EF1D 和 58BB3C..58BCED，只有挑选目标阶段使用操作指针。
+    pub(super) fn upgrade_cursor(&self) -> Option<crate::cursor::CursorAction> {
+        use crate::cursor::CursorAction;
+        if !self.upgrade.selecting || self.upgrade_confirming() || self.upgrade.running.is_some() || self.upgrade.waiting {
+            return None;
+        }
+        Some(match self.upgrade.operation? {
+            Operation::Upgrade(false) => CursorAction::Upgrade,
+            Operation::Upgrade(true) => CursorAction::Amplify,
+            Operation::Purify => CursorAction::Purify,
+            Operation::Invest(true) => CursorAction::Twist,
+            Operation::Invest(false) => CursorAction::Invest,
+        })
+    }
+    /// 右键只解除装备选择，卷轴没有常驻机器，直接退出本次使用。
+    pub(super) fn cancel_upgrade_cursor(&mut self) -> Result<()> {
+        if self.upgrade.scroll.is_some() {
+            self.close_upgrade()?;
+        } else {
+            self.upgrade.selecting = false;
+        }
+        Ok(())
+    }
     /// 复用模态门，不能点穿确认窗。
     pub(super) fn upgrade_confirming(&self) -> bool {
         self.upgrade.result.is_some() || self.upgrade.pending.is_some()
@@ -187,6 +211,7 @@ impl GameUi {
         self.manager.open(WindowKind::Resident(0), [334, 40])?;
         self.inventory.select(0)?;
         self.upgrade.operation = Some(Operation::Upgrade(amp));
+        self.upgrade.selecting = true;
         Ok(())
     }
     /// 433110..4331BB 仅对已知角色显示原文，物品名与确认窗共用 EQU 解析。
@@ -349,6 +374,7 @@ impl GameUi {
                     self.manager.open(WindowKind::Resident(0), [334, 40])?;
                 }
                 self.upgrade.operation = Some(op);
+                self.upgrade.selecting = true;
                 self.upgrade.scroll = Some(a);
                 self.inventory.select(0)?;
                 return Ok(handled);
@@ -436,6 +462,7 @@ impl GameUi {
                     Err(code) => return notice(error(op, code)),
                 };
                 self.upgrade.selected = Some((target.clone(), q));
+                self.upgrade.selecting = false;
                 if self.upgrade.scroll.is_none() {
                     return Ok(handled);
                 }

@@ -30,6 +30,7 @@ mod npc;
 mod production;
 mod repair;
 mod learning;
+mod tutorial;
 mod guild;
 mod power;
 mod disjoint;
@@ -61,6 +62,7 @@ struct Store {
     creature_growth: dnf_pvf::equipment::CreatureGrowth,
     quest_letters: std::collections::BTreeMap<String, String>,
     quests: std::collections::BTreeMap<u16, dnf_pvf::quest::Quest>,
+    tutorial_rewards: std::collections::BTreeMap<u8, Vec<[u32; 2]>>,
     guild_invites: std::collections::BTreeMap<i64,guild::Invitation>,
     guild_rates:guild::ExperienceRates,
     guild_rules: dnf_pvf::guild::GuildRules,
@@ -217,9 +219,13 @@ impl Store {
                     "invalid character references"
                 );
             }
-            2 => {}
+            2 | 3 => {}
             _ => bail!("unsupported character database schema"),
         }
+        // 旧频道始终下发模块 30。只迁移一次，不能在重启时跳过刚创建的角色。
+        tx.execute_batch("UPDATE characters SET tutorial_completed=1
+                          WHERE (SELECT version FROM schema_version)=2;
+                          UPDATE schema_version SET version=3 WHERE version=2;")?;
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         player_store::schema(&db)?;
@@ -229,12 +235,14 @@ impl Store {
         stamina::schema(&db)?;
         mail::schema(&db)?;
         npc::schema(&db)?;
+        tutorial::schema(&db)?;
         Ok(Self {
             creature_growth: dnf_pvf::equipment::CreatureGrowth::load(&archive)?,
             quest_letters: dnf_pvf::channel::strings(&std::fs::read(
                 pvf.with_file_name("Strings").join("quest.txt"),
             )?)?,
             quests: dnf_pvf::quest::Quest::catalog(&archive)?,
+            tutorial_rewards: dnf_pvf::town::tutorial::tutorial_rewards(&archive)?,
             guild_invites:Default::default(),
             disjoint_shops:Default::default(),
             guild_rates:guild::ExperienceRates::load(&archive)?,
@@ -306,9 +314,12 @@ impl Store {
     }
     /// 在同一写事务中检查全服重名和十六槽容量，然后提交新角色。
     fn create(&mut self, account: i64, job: u8, name: &str) -> Result<Vec<u8>> {
+        // Citris60-Server 的 CharacterStore.Records.cs 在建角时一次性写入 InitialCharacterWinPoints。
+        const INITIAL_CHARACTER_WIN_POINTS: u32 = 10_000;
         if job > 5 || wire::name_bytes(name).is_err() || self.names.check(name).is_err() {
             return Ok(vec![0, 2]);
         }
+        self.load_character_document(job)?;
         let tx = self
             .database
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -333,8 +344,10 @@ impl Store {
             "INSERT INTO characters(account_id,slot_index,name,job) VALUES(?1,?2,?3,?4)",
             params![account, slot, name, job],
         )?;
+        let id = tx.last_insert_rowid();
+        Self::insert_progress(&tx, id, &self.character_documents[&job], INITIAL_CHARACTER_WIN_POINTS)?;
         if let Some(seed) = &self.dev_seed {
-            seed.grant(&tx, tx.last_insert_rowid(), job)?;
+            seed.grant(&tx, id, job)?;
         }
         tx.commit()?;
         Ok(vec![1])
@@ -376,6 +389,10 @@ impl Session {
         let out = self.outbox.get_or_insert_default();
         // 首次确认赛利亚房间时随入场快照发送一次。换区、回房和副本返回已有 area，此消息不受项目规范约束。
         if self.area.is_none() && private {
+            let count = mail::pending(&store.database, self.selected.as_ref().context("missing recipient")?.id)?;
+            if count > 0 {
+                frames.push(mail::notice(count));
+            }
             frames.push(town_presence::notification(
                 wire::chat::CHAT,
                 wire::chat::Chat::system_body(
@@ -434,6 +451,7 @@ impl Session {
         let mut send_roster = false;
         let mut before_reply = Vec::new();
         let mut selected_frames = Vec::new();
+        let changes = store.database.total_changes();
         match frame.opcode {
             0 => {
                 // 正式客户端登录后复用空命令保活，认证前仍只允许一次握手。
@@ -639,12 +657,20 @@ impl Session {
                             quest::selection(&tx, row.id, &mut body)?;
                             tx.commit()?;
                         }
-                        // 本阶段按用户要求直接进入城镇；模块 30 作为已跳过的教学入口。
                         let completed = store.database.prepare_cached(
                             "SELECT quest_id FROM character_completed_quests WHERE character_id=?1 ORDER BY quest_id"
                         )?.query_map([row.id], |r| r.get::<_, u16>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                        dnf_game::town::travel::write_completed(&mut body, &store.archive, &completed)?;
-                        body.extend_from_slice(&[town, 0, 1, 30, 0, 0, 0, 0]);
+                        // 未登记的完成位不能自行分配，补发与交付时相同的可接列表。
+                        if !dnf_game::town::travel::write_completed(&mut body, &store.archive, &completed)? {
+                            selected_frames.push(quest::available(&store, &store.database, row.id, row.character.level)?);
+                        }
+                        body.extend_from_slice(&[town, 0]);
+                        if tutorial::selection(&store.database, row.id, &mut body)? {
+                            selected_frames.push(town_presence::notification(
+                                wire::dungeon::TUTORIAL_NOTIFICATION, b"0000000".to_vec(),
+                            ));
+                        }
+                        body.extend_from_slice(&[0; 4]);
                         self.pending_entry = Some(entry);
                         self.loaded_mail.clear();
                         self.selected = Some(row);
@@ -657,6 +683,9 @@ impl Session {
             wire::quest::ACCEPT_QUEST..=wire::quest::FINISH_QUEST => {
                 reply = Some(self.quest(&mut store,&frame,&mut selected_frames)?);
             }
+            wire::inventory::INCREASE_STATUS => {
+                reply = Some(self.increase_status(&mut store, &frame.body, &mut selected_frames)?);
+            }
             wire::booster::USE_BOOSTER_ITEM => {
                 reply = Some(self.use_booster(&mut store, &frame.body, &mut selected_frames)?);
             }
@@ -668,6 +697,9 @@ impl Session {
             }
             wire::item_attr::REQUEST_ITEM_LOCK..=wire::item_attr::REQUEST_ITEM_UNLOCK_CANCEL => {
                 reply = Some(self.change_item_lock(&mut store, &frame, &mut selected_frames)?);
+            }
+            wire::avatar::ADD_AVATAR_SOCKET => {
+                reply = Some(self.avatar(&mut store, &frame, &mut before_reply)?);
             }
             wire::avatar::MOVE_ITEMSPACE | wire::avatar::SORT_ITEM | wire::avatar::USE_AVATAR_EMBLEM => {
                 reply = Some(self.avatar(&mut store, &frame, &mut selected_frames)?);
@@ -749,6 +781,9 @@ impl Session {
             | wire::guild::CALL_GUILD_LEVEL_UP => {
                 reply=self.guild_command(&mut store,&frame,&mut selected_frames)?;
             }
+            wire::town::CHANGE_TUTORIAL_FLAG => {
+                reply = self.change_tutorial_flag(&mut store, &frame.body)?;
+            }
             wire::skill::BUY_SKILL if matches!(frame.body.first(),Some(200..=211)) => {
                 reply=self.guild_command(&mut store,&frame,&mut selected_frames)?;
             }
@@ -767,10 +802,10 @@ impl Session {
             }
             wire::dungeon::SELECT_DUNGEON => {
                 let request = wire::dungeon::SelectDungeon::parse(&frame.body)?;
-                reply = Some(
-                    self.select_dungeon(&mut store, request, &mut selected_frames)?
-                        .body()?,
-                );
+                let result = self.select_dungeon(&mut store, request, &mut selected_frames)?;
+                if !matches!(result, wire::dungeon::SelectDungeonReply::Accepted) || !self.in_tutorial() {
+                    reply = Some(result.body()?);
+                }
             }
             wire::dungeon::SCORE_SCROLL_STATE
             | wire::dungeon::CARD_SELECT_RIGHT_STATE
@@ -794,7 +829,13 @@ impl Session {
                         .parties
                         .finish(self.actor_id, &frame.body, &mut self.loading_mask)?;
                 } else {
-                    selected_frames.push(self.finish_loading(&frame.body)?);
+                    let ready = self.finish_loading(&frame.body)?;
+                    if self.in_tutorial() {
+                        let id = self.selected.as_ref().context("missing character")?.id;
+                        selected_frames.push(town_presence::notification(wire::town::FATIGUE,
+                            stamina::fatigue(&store.database, id)?.body()));
+                    }
+                    selected_frames.push(ready);
                 }
             }
             wire::dungeon::EPLP_COMMAND => {
@@ -820,6 +861,10 @@ impl Session {
                     store.parties.solo(self.actor_id, false);
                     self.selecting_dungeon = None;
                 }
+            }
+            wire::town::START_GAME if self.pending_entry.is_some() => {
+                reader.padding()?;
+                reply = Some(vec![0, 0x15]);
             }
             wire::town::START_GAME | wire::town::SET_USER_AREA => {
                 use dnf_game::town::{Destination, destination, gate_at, minimum_level};
@@ -936,6 +981,9 @@ impl Session {
                 {
                     return Ok(());
                 }
+                if self.pending_entry.is_some() && tutorial::pending(&store.database, row.id)? {
+                    return Ok(());
+                }
                 // 首包只提供坐标和方向，城镇与区域沿用此次选角解析的入口。
                 let mut state = self
                     .area
@@ -958,7 +1006,13 @@ impl Session {
             wire::RETURN => {
                 ensure!(self.account.is_some(), "unauthenticated return");
                 reader.padding()?;
-                self.finish_stamina(&store)?;
+                if self.pending_entry.is_some()
+                    && let Some(row) = &self.selected
+                    && tutorial::pending(&store.database, row.id)?
+                {
+                    tutorial::complete(&store.database, row.id)?;
+                }
+                self.finish_stamina(&store, true)?;
                 self.next_status = 0;
                 if let Some(row) = self.selected.take() {
                     let Store { parties, town, .. } = &mut *store;
@@ -983,6 +1037,10 @@ impl Session {
             _ => {
                 reply = Some(vec![0, 2]);
             }
+        }
+        // 仅在写事务完成后消费收件人队列，移动和保活不查询邮箱。
+        if changes != store.database.total_changes() {
+            mail::deliver_notices(&store)?;
         }
         // 所有回复在同一份数据快照上生成，慢连接的写等待不能占住其它会话的数据库锁。
         let roster = send_roster
@@ -1188,7 +1246,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
     drop(session.peer_lease.take());
     if let Ok(mut store) = shared.store.lock() {
         store.parties.sync_progress(&mut session);
-        if let Err(error) = session.finish_stamina(&store) {
+        if let Err(error) = session.finish_stamina(&store, false) {
             eprintln!("体力结算失败：{error:#}");
         }
         let Store { parties, town, .. } = &mut *store;

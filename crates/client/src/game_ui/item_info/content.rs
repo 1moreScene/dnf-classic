@@ -5,7 +5,7 @@ use crate::{
     help::format_numbers,
 };
 use dnf_pvf::{
-    equipment::{Catalog, Equipment, ItemFields, JOBS, SelectAbility},
+    equipment::{Catalog, Equipment, ItemFields, JOBS},
     skill::SkillDocument,
 };
 mod attributes;
@@ -49,6 +49,9 @@ pub(crate) fn name_color(fields: &ItemFields, slot: Option<u8>) -> u32 {
 /// 460B61..460BB3 从装备实例读取强化等级，D20128 为原始名称模板。
 pub(crate) fn instance_name(a: &Assets, f: &ItemFields, slot: Option<u8>, attribute: u8) -> Result<String> {
     let name = text(a, f, "[name]")?;
+    if matches!(slot, Some(0..=8)) {
+        return Ok(a.shop_language()?.lookup(&name).unwrap_or(name));
+    }
     let upgrade = attribute & 31;
     if matches!(slot, Some(9..=18)) && upgrade > 0 {
         return Ok(format!("+{upgrade} {name}"));
@@ -341,6 +344,9 @@ fn requirements(
         }
     }
     if !names.is_empty() {
+        if let Some(slot @ 0..=8) = slot {
+            page.add(s.getStr(part(slot))?, WHITE, 2);
+        }
         page.wrap(
             font,
             &s.getStr(0x41c)?.replace("%s", &names.join(", ")),
@@ -412,17 +418,8 @@ fn avatar(
         page.line(a.strings.getStr(378)?, HINT);
     } else if let Some(choice) = avatar.select_ability.get(usize::from(item.durability)) {
         page.line(a.strings.getStr(0x420)?, HINT);
-        match choice {
-            SelectAbility::Status {
-                attribute, value, ..
-            } => {
-                let tag = dnf_game::character::avatar::attribute_key(attribute);
-                attributes::stat(a, page, &tag, *value, BLUE)?;
-            }
-            SelectAbility::SkillLevel { job, skill, level } => {
-                attributes::skill(a, page, viewer, job, *skill, *level, BLUE)?
-            }
-        }
+        let line = crate::game_ui::avatar_ability::option_name(a, choice, viewer.job)?;
+        page.line(&line, WHITE);
     } else if avatar.select_ability.is_empty() {
         page.line(a.strings.getStr(0x41f)?, HINT);
     }
@@ -453,6 +450,7 @@ fn avatar(
         n if n >= 86400 => number(a.strings.getStr(0x421)?, (n / 86400) as f32)?,
         n => number(a.strings.getStr(0x422)?, (n / 3600) as f32)?,
     };
+    page.rows += 1;
     page.line(&remaining, WHITE);
     Ok(())
 }
@@ -485,6 +483,7 @@ fn sockets(
         }
         let index = cell.mask.trailing_zeros();
         let name = a.strings.getStr(0xa449 + index as i32)?;
+        page.rows += 1;
         page.line(&format!("[{name}]"), COLORS[index as usize]);
         any = true;
         let id = cell.jewel;
@@ -505,6 +504,9 @@ fn sockets(
                 )?;
             }
         }
+    }
+    if any {
+        page.rows += 1;
     }
     if jewel_item.is_some() || (any && hit.context == 2) {
         for id in [0xa45e, 0xa45f] {
@@ -557,6 +559,18 @@ pub(super) fn populate(
     if let Some(slot @ 9..=18) = slot {
         amplification(a, font, &mut page, &f, item, slot)?;
     }
+    // 9CA509..9CA537 按穿戴实例判断。背包、商店或奖励预览中的同编号副本不算。
+    if let Some(slot @ 11..=15) = slot
+        && hit.space == 3
+        && hit.slot == u16::from(slot)
+        && viewer.skill_levels.is_some()
+        && viewer
+            .equipped
+            .iter()
+            .any(|w| w.slot == slot && w.id == item.id)
+    {
+        attributes::armor_mastery(a, &mut page, viewer, &f, item, slot)?;
+    }
     if let Some(enchant) = f.field("[enchant]") {
         attributes::lines(
             a,
@@ -583,13 +597,14 @@ pub(super) fn populate(
         }
     }
     if matches!(slot, Some(0..=8)) {
+        sockets(a, font, &mut page, &catalog, item, hit, viewer)?;
         avatar(
             a,
             &mut page,
             &catalog,
             item,
             viewer,
-            hit.context == PACKAGE_ITEM,
+            matches!(hit.context, PACKAGE_ITEM | CASH_TRIAL),
         )?;
     }
     if matches!(slot, Some(19..=22)) {
@@ -618,7 +633,9 @@ pub(super) fn populate(
             BLUE,
         )?;
     }
-    sockets(a, font, &mut page, &catalog, item, hit, viewer)?;
+    if !matches!(slot, Some(0..=8)) {
+        sockets(a, font, &mut page, &catalog, item, hit, viewer)?;
+    }
     let flavor = text(a, &f, "[flavor text]")?;
     if !flavor.is_empty() {
         page.rows += 1;
@@ -634,7 +651,7 @@ pub(super) fn populate(
         page.add(a.strings.getStr(0x424)?, HINT, 1);
         page.rows += 1;
     }
-    if hit.context == 23 && hit.pending {
+    if hit.context == MAIL_ITEM || (hit.context == 23 && hit.pending) {
         page.add(a.strings.getStr(0x807)?, HINT, 1);
     }
     let set = sets::build(a, font, &catalog, &f, hit, viewer, detailed)?;

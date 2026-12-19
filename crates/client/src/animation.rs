@@ -74,6 +74,7 @@ pub struct Player {
     pub(crate) visual_scale: f32,
     rotation: f32,
     image_rate: Option<[f32; 2]>,
+    flip_type: Option<i16>,
     /// 8818E7 每个实例共用自己的替换图，不能修改共享的 ANI。
     pub(crate) image_override: Option<(String, i32)>,
 }
@@ -187,6 +188,7 @@ impl Player {
         };
         self.started = true;
         self.image_rate = clock.image_rate;
+        self.flip_type = clock.flip_type;
         self.rotation = clock.rotation;
         self.state.frame = frame;
         self.state.finished = clock.finished;
@@ -200,6 +202,7 @@ impl Player {
             visual_scale: 1.,
             rotation: 0.,
             image_rate: None,
+            flip_type: None,
             image_override: None,
             clip,
             state: Playback {
@@ -305,6 +308,9 @@ impl Player {
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();
         current.rotation += self.rotation;
+        if let Some(flip) = self.flip_type {
+            current.flip = flip;
+        }
         if let Some(rate) = self.image_rate {
             current.scale = rate;
         }

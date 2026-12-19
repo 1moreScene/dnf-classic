@@ -463,7 +463,9 @@ impl Session {
                 let Ok(products) = crate::upgrade::disjoint(store, m, &mut rand::rng()) else {
                     return Ok(denied);
                 };
-                if tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=?2 AND slot=?3 AND item_id=?4 AND additional=?5 AND durability=?6 AND attribute=?7 AND enhance_type=?8 AND enhance_value=?9 AND sealed=?10 AND enchant=?11 AND (expires_at=0 OR expires_at>unixepoch())",params![id,space,slot,m.id,m.additional,m.durability,m.attribute,m.enhance_type,m.enhance_value,m.sealed,m.enchant])?!=1{return Ok(denied);}
+                if !crate::item_attr::remove_equipment(&tx, id, space, m)? {
+                    return Ok(denied);
+                }
                 let deleted = Item {
                     slot,
                     id: u32::MAX,

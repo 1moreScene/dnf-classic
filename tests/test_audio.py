@@ -1,4 +1,5 @@
 """用原音量指令、独立 NPK 目录、实际 PCM 及 Rust 角色会话检查音频处理器。"""
+import io
 import json
 import re
 import shutil
@@ -8,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from contextlib import closing
 
@@ -61,6 +64,43 @@ def original_levels():
 
 class AudioTests(unittest.TestCase):
     """验证实际音频而非只检查映射表中有名称。"""
+    def test_light_sword_audio(self):
+        """独立检查原包与增量包的静音长度，再回放 X 挥空、命中和各个随机分支。"""
+        key = filename_key(ROOT / 'raw-exe/DNF.exe')
+        tags = {node.get('ID'): node for node in ET.parse(ROOT / 'dnf-client/audio.xml').getroot()}
+        files = {Path(tags[item.attrib['TAG']].attrib['FILE'].replace('\\', '/')).name.lower()
+                 for group in ('R_BEAMSWDA', 'R_BEAMSWDA_HIT') for item in tags[group]}
+
+        def samples(path):
+            """直接读取原始 PCM8，核对音效时长和全部样本正文。"""
+            with path.open('rb') as stream:
+                for entry in read_index(stream, path.stat().st_size, key):
+                    name = Path(entry['path']).name.lower()
+                    if name not in files:
+                        continue
+                    stream.seek(entry['offset'])
+                    yield name, stream.read(entry['bytes'])
+
+        name = 'sounds_char_swordman_weapon.npk'
+        original = dict(samples(load_sources()['client'] / 'SoundPacks' / name))
+        packed = dict(samples(ROOT / 'dnf-client/SoundPacks' / ('equipment_weapon_' + name)))
+        self.assertEqual(set(packed), files)
+        self.assertEqual(original, packed)
+        onsets = {}
+        for name, raw in packed.items():
+            with wave.open(io.BytesIO(raw)) as wav:
+                self.assertEqual((wav.getframerate(), wav.getsampwidth(), wav.getnchannels()), (44100, 1, 1))
+                data = wav.readframes(wav.getnframes())
+                onsets[name] = next(i for i, value in enumerate(data) if value != 128)
+        self.assertEqual(onsets['beamswda_hit_01.wav'], 3723)
+        for i in (1, 2, 3):
+            self.assertLess(onsets[f'beamswda_{i:02}.wav'] * 1000, 44100)
+        run = subprocess.run(['cargo', 'test', '--locked', '-p', 'dnf-client', '--lib', 'light_sword_audio'],
+                             cwd=ROOT, capture_output=True, timeout=300)
+        self.assertEqual(run.returncode, 0, (run.stdout + run.stderr).decode('utf8', 'replace')[-2400:])
+        self.assertIn(b'action_test::light_sword_audio ... ok', run.stdout)
+        self.assertIn(b'audio::tests::light_sword_audio_samples ... ok', run.stdout)
+
     def test_mixer_and_original_levels(self):
         """调用生产解码与混音入口，并将两路整数音量与原机器码逐档比较。"""
         run = subprocess.run(['cargo', 'test', '--locked', '-p', 'dnf-client', '--lib', 'audio::',
@@ -91,7 +131,7 @@ class AudioTests(unittest.TestCase):
         for item in [manifest['database'], *manifest['music']]:
             self.assertEqual(sha256(output / item['path']), sha256(source / item['path']))
         packages = list(manifest['packages'])
-        for name in ('combat', 'initial-skill', 'throw', 'quickslot', 'party', 'town-move', 'item-drag'):
+        for name in ('combat', 'initial-skill', 'swordman-skill', 'throw', 'quickslot', 'party', 'town-move', 'quest', 'item-drag'):
             packages.extend(json.loads((output / f'{name}-audio.json').read_bytes())['packages'])
         for item in packages:
             packed = output / item['path']
@@ -112,6 +152,28 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(after, {key: before[key] for key in after})
             rust = json.loads(subprocess.check_output([tool, 'list', packed]))
             self.assertEqual([e['path'].lower() for e in rust], list(after))
+
+    def test_skill_audio_upgrade(self):
+        """扩充技能语音包时保留原有样本，拒绝覆盖内容不符的旧包。"""
+        import audio_resources as audio
+        source = load_sources()['client']
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            shutil.copyfile(ROOT/'dnf-client/audio-resources.json', output/'audio-resources.json')
+            options = dict(breakable_group='swordman-skill', refresh_manifest=True,
+                           breakables={'SM_HITBACK'})
+            old = audio.build(source, output, False, **options)
+            package = output/old['packages'][0]['path']
+            original = package.read_bytes()
+            options['breakables'].update({'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3'})
+            package.write_bytes(original + b'!')
+            with self.assertRaises(ValueError):
+                audio.build(source, output, False, **options)
+            self.assertEqual(package.read_bytes(), original + b'!')
+            package.write_bytes(original)
+            new = audio.build(source, output, False, **options)
+            self.assertEqual(len(new['packages'][0]['entries']), 4)
+            self.assertEqual(audio.build(source, output, True, **options), new)
 
     def test_quickslot_audio_upgrade(self):
         """从原包重建只有拖动音效的旧目录，检查增量、只读复核及不同内容保护。"""

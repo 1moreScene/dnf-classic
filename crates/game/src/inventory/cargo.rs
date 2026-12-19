@@ -23,7 +23,9 @@ pub fn cargo_tier(capacity: u16) -> Option<u16> {
 /// 存取仅允许普通物品和已支持的宠物物品，排除塔内临时道具。
 pub fn cargo_item(catalog: &Catalog, archive: &Archive, id: u32) -> Option<Destination> {
     let rule = destination(catalog, archive, id).ok()?;
-    (matches!(rule.space, 0 | 7) && rule.slots.start != 105 && !(6500..7000).contains(&id))
+    (matches!(rule.space, 0 | 7)
+        && rule.slots.start != 105
+        && !dnf_pvf::equipment::is_tower_temporary_item(id))
         .then_some(rule)
 }
 

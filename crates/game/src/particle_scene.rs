@@ -688,7 +688,7 @@ impl ParticleScene {
     }
 
     /// 93B340 在创建时抽取刷新间隔，不等到第一批运动块发射。
-    pub(crate) fn emitter(&mut self, now: i32) -> Emitter {
+    pub fn emitter(&mut self, now: i32) -> Emitter {
         Emitter::scene(now, self.random.next_value())
     }
 

@@ -88,13 +88,13 @@ fn equipment_mastery_tables() -> Result<()> {
                     }
                     m.refresh(
                         job,
-                        0,
+                        None,
                         &player.runtime.skills,
                         &mut player.skill_environment.modifier,
                     )?;
                     assert!(!m.refresh(
                         job,
-                        0,
+                        None,
                         &player.runtime.skills,
                         &mut player.skill_environment.modifier
                     )?);
@@ -108,21 +108,29 @@ fn equipment_mastery_tables() -> Result<()> {
                 }
             }
         }
-        let weapons: &[(usize, u8)] = match job {
-            0 => &[(0, 12), (1, 13), (2, 15), (3, 14), (5, 4)],
-            1 => &[(2, 45)],
-            2 | 5 => &[(3, 52)],
-            3 => &[(0, 35), (1, 36)],
-            4 => &[(3, 82), (4, 83)],
+        use WeaponSubType::*;
+        let weapons: &[(WeaponSubType, u8)] = match job {
+            0 => &[
+                (Swordman(SwordmanWeapon::ShortSword), 12),
+                (Swordman(SwordmanWeapon::Katana), 13),
+                (Swordman(SwordmanWeapon::Blunt), 15),
+                (Swordman(SwordmanWeapon::GreatSword), 14),
+                (Swordman(SwordmanWeapon::LightSword), 4),
+            ],
+            1 => &[(Fighter(FighterWeapon::Claw), 45)],
+            2 | 5 => &[(Gunner(GunnerWeapon::HandCannon), 52)],
+            3 => &[(Mage(MageWeapon::Spear), 35), (Mage(MageWeapon::Pole), 36)],
+            4 => &[(Priest(PriestWeapon::Scythe), 82), (Priest(PriestWeapon::BattleAxe), 83)],
             _ => unreachable!(),
         };
-        for &(kind, id) in weapons {
+        for &(weapon, id) in weapons {
+            let kind = weapon.native_code();
             for level in [1, 5] {
                 player.install_skills_with_equipment(&pvf, &[[id, level]], &[])?;
                 let mut m = EquipmentMastery::default();
                 m.refresh(
                     job,
-                    kind,
+                    Some(weapon),
                     &player.runtime.skills,
                     &mut player.skill_environment.modifier,
                 )?;
@@ -175,7 +183,7 @@ fn equipment_mastery_tables() -> Result<()> {
                         source: SkillDataSource::LevelInfo,
                         mode: 14,
                     });
-                    m.refresh(job, kind, &player.runtime.skills, modifier)?;
+                    m.refresh(job, Some(weapon), &player.runtime.skills, modifier)?;
                     assert!((m.weapon.draw_rate.unwrap() - rate - 0.1).abs() < f32::EPSILON);
                     assert_eq!(m.weapon.power, w.power);
                     modifier.slots[9].equipment.pop();
@@ -187,17 +195,19 @@ fn equipment_mastery_tables() -> Result<()> {
                     assert_eq!(a.active_status[0].probability, old.probability * 2.);
                     assert_eq!(a.active_status[0].parameters.len(), 1);
                 }
-                m.refresh(
-                    job,
-                    (kind + 1) % 6,
-                    &player.runtime.skills,
-                    &mut player.skill_environment.modifier,
-                )?;
-                assert_eq!(m.weapon, WeaponMastery::default());
+                for other in [None, WeaponSubType::from_native(job, kind + 1)] {
+                    m.refresh(
+                        job,
+                        other,
+                        &player.runtime.skills,
+                        &mut player.skill_environment.modifier,
+                    )?;
+                    assert_eq!(m.weapon, WeaponMastery::default());
+                }
                 m.broken_weapon = true;
                 m.refresh(
                     job,
-                    kind,
+                    Some(weapon),
                     &player.runtime.skills,
                     &mut player.skill_environment.modifier,
                 )?;

@@ -149,7 +149,7 @@ class ProductionSession(unittest.TestCase):
         '''准备职业、技能和个人分解机，检查选角时的完整职业消息。'''
         self.seed(items).close()
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,150000 FROM characters')
+            db.execute('UPDATE character_progress SET gold=150000')
             db.execute('INSERT INTO character_expert_jobs SELECT character_id,?,? FROM characters',
                        (job, {2: 224, 3: 225}.get(job, 0)))
             db.execute('INSERT INTO character_skills SELECT character_id,?,1 FROM characters', (skill,))
@@ -179,7 +179,7 @@ class ProductionSession(unittest.TestCase):
         """按原线序建会，模拟已完成的疲劳累积，验证升级、技能槽和余额。"""
         p = self.seed([])
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,700000 FROM characters')
+            db.execute('UPDATE character_progress SET gold=700000')
         test_town_presence.TownPresence.select(self, p, 0)
         p.send(168, b'')
         for op, text in [(166, b'Citris'), (167, b'citris60')]:
@@ -305,7 +305,7 @@ class ProductionSession(unittest.TestCase):
         b=self.peer()
         b.roster()
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,700000 FROM characters')
+            db.execute('UPDATE character_progress SET gold=700000')
         for i,peer in enumerate([a,b]):
             test_town_presence.TownPresence.select(self,peer,i)
 
@@ -389,7 +389,7 @@ class ProductionSession(unittest.TestCase):
         b=self.peer()
         b.roster()
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,5000 FROM characters')
+            db.execute('UPDATE character_progress SET gold=5000')
             db.execute("INSERT INTO character_expert_jobs SELECT character_id,3,0 FROM characters WHERE name='店主'")
             db.execute("INSERT INTO character_skills SELECT character_id,194,1 FROM characters WHERE name='店主'")
             db.execute("INSERT INTO character_disjoint_machines SELECT character_id,1,300 FROM characters WHERE name='店主'")

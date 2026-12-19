@@ -78,6 +78,9 @@ fn matches_cell(items: &[(u8, Item, u32)], space: u8, cell: Cell) -> bool {
 impl Store {
     /// 物品栏、登录快照和管理发放共用 STK 期限，数量字段始终保存实际件数。
     pub(super) fn stack_deadline(&self, id: u32, start: i64, end: i64) -> Result<i64> {
+        if id == wire::avatar::AVATAR_DRILL {
+            return Ok(0);
+        }
         let rules = &self.equipment.1;
         if let Some(jewel) = rules.jewels.get(&id) {
             return deadline(&jewel.numbers, start, end);
@@ -98,6 +101,11 @@ impl Store {
         let mut removed: [Vec<Item>; 8] = Default::default();
         let mut worn = false;
         for (key, space, slot, item, start, end) in rows {
+            // 旧库里已落盘的活动期限也须清除，否则同一永久堆栈无法继续合并。
+            if item == wire::avatar::AVATAR_DRILL && end != 0 && matches!(space, 0 | 2) {
+                db.execute("UPDATE character_items SET expires_at=0 WHERE rowid=?1 AND character_id=?2",
+                    params![key, id])?;
+            }
             let end = if matches!(space, 0 | 2 | 7) {
                 self.stack_deadline(item, start, end)?
             } else {
@@ -255,20 +263,20 @@ impl Store {
     }
 
     /// 同堆叠多次使用先汇总，全部孔位及数量通过后再写库。
-    fn inlay(
+    fn change_sockets(
         &self,
         db: &Connection,
         row: &Stored,
         avatar: Cell,
-        jewels: &[(Cell, u8)],
+        command: &Command,
         items: &[(u8, Item, u32)],
         remaining: &mut Vec<(u16, u32)>,
-    ) -> Result<bool> {
+    ) -> Result<std::result::Result<(), u8>> {
         let Some((_, item, _)) = items
             .iter()
             .find(|(s, i, _)| *s == 1 && i.slot == avatar.slot && i.id == avatar.id)
         else {
-            return Ok(false);
+            return Ok(Err(4));
         };
         let stack = |slot| {
             items
@@ -276,17 +284,39 @@ impl Store {
                 .find(|(s, i, _)| *s == 0 && i.slot == slot)
                 .map(|(_, i, _)| i)
         };
-        let Some(plan) =
-            dnf_game::inventory::EmblemPlan::prepare(&self.equipment, item, jewels, stack)
-        else {
-            return Ok(false);
+        use dnf_game::inventory::EmblemPlan;
+        let plan = match command {
+            Command::Inlay { jewels, .. } => EmblemPlan::prepare(&self.equipment, item, jewels, stack),
+            Command::AddAvatarSocket { tool_slot, .. } => {
+                let Some(tool) = stack(*tool_slot) else {
+                    return Ok(Err(22));
+                };
+                if item.avatar_sockets.iter().any(|&v| v != 0) {
+                    return Ok(Err(19));
+                }
+                if tool.id != wire::avatar::AVATAR_DRILL {
+                    return Ok(Err(4));
+                }
+                if crate::item_attr::locked(db, row.id, 0, *tool_slot)?
+                    || !self.equipment.1.stackables.get(&tool.id).is_some_and(|stk|
+                        stk.meets_level_and_enabled(row.character.level.into())
+                        && stk.usable_jobs.get(row.character.job as usize) == Some(&true))
+                {
+                    return Ok(Err(17));
+                }
+                EmblemPlan::drill(&self.equipment, item, tool)
+            }
+            _ => unreachable!(),
+        };
+        let Some(plan) = plan else {
+            return Ok(Err(17));
         };
         let written = db.execute(
             "UPDATE character_items SET avatar_sockets=?3 WHERE character_id=?1 AND space=1 AND slot=?2 AND item_id=?4 AND avatar_sockets=?5",
             params![row.id, avatar.slot, plan.sockets, avatar.id, item.avatar_sockets],
         )?;
         if written != 1 {
-            return Ok(false);
+            return Ok(Err(17));
         }
         for &(slot, count) in &plan.remaining {
             let original = stack(slot).context("missing emblem source")?;
@@ -302,11 +332,11 @@ impl Store {
                 )?
             };
             if written != 1 {
-                return Ok(false);
+                return Ok(Err(17));
             }
         }
         *remaining = plan.remaining;
-        Ok(true)
+        Ok(Ok(()))
     }
 
     /// 只重建身份与属性记录，不重复发送经验或技能通知。
@@ -511,12 +541,16 @@ impl Session {
                 )?;
                 (*space, vec![destination.slot, source.slot])
             }
-            Command::Inlay { avatar, jewels } => {
+            Command::Inlay { avatar, .. } | Command::AddAvatarSocket { avatar, .. } => {
                 if crate::item_attr::locked(&tx, row.id, 1, avatar.slot)? {
                     return Ok(failure);
                 }
-                if !store.inlay(&tx, row, *avatar, jewels, &items, &mut remaining)? {
-                    return Ok(failure);
+                if let Err(code) = store.change_sockets(&tx, row, *avatar, &cmd, &items, &mut remaining)? {
+                    return Ok(if matches!(cmd, Command::AddAvatarSocket { .. }) {
+                        vec![0, code]
+                    } else {
+                        failure
+                    });
                 }
                 (1, vec![avatar.slot])
             }
@@ -570,7 +604,7 @@ impl Session {
             }
         }
         let body = cmd.success(&remaining);
-        // 214 的堆栈余量只随应答发送。提交前先在快照副本上验证，避免旧校验值进入下次移动或进图。
+        // 214 回传余量，219 回传需扣一件的来源槽。提交前先在快照副本上验证，避免旧校验值进入下次移动或进图。
         let inventory = if !remaining.is_empty() {
             let mut inventory = self
                 .loading_data

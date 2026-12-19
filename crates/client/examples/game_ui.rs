@@ -69,6 +69,7 @@ fn main() -> Result<()> {
                 _ => anyhow::bail!("unknown replay action"),
             }
             let events = scene.drain_events();
+            changed |= ui.cancel_cursor(&mut scene)?;
             changed |= ui.events(&events, &scene, &assets)?;
             assets.options = ui.options.preview();
             if changed {
@@ -109,7 +110,6 @@ fn build(
         assets,
     )?;
     ui.build(&mut scene, assets, font, character, None)?;
-    ui.options.build_menu(&mut scene, assets, false)?;
     scene.drain_events();
     Ok(scene)
 }

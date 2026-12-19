@@ -449,6 +449,7 @@ class DungeonBattle(unittest.TestCase):
                                        DNF_CONFIG_DIR=str(self.root))) as client:
             try:
                 held, keys, peaks = [], {}, {}
+                down_frames = {}
                 gate_uid = None
                 gate_moved = False
                 rest = 0
@@ -473,9 +474,13 @@ class DungeonBattle(unittest.TestCase):
                             uid, z = m['uid'], m['position'][2]
                             if uid in peaks:
                                 self.assertGreater(m['hp'], 0)
-                                if m['state'] == 'Damage' and z:
-                                    self.assertIn(m['frame'], (0, 1))
+                                if m['state'] == 'Damage':
+                                    # 7BDBA4 → 866820 写入 2 2 2 3 3，反弹应从 2 进入 3。
+                                    frames = down_frames.setdefault(uid, [])
+                                    if not frames or frames[-1] != m['frame']:
+                                        frames.append(m['frame'])
                                 if peaks[uid] and not z and m['state'] == 'Damage' and m['frame'] == 3:
+                                    self.assertEqual(down_frames[uid], [0, 1, 2, 3])
                                     del peaks[uid]
                                 else:
                                     peaks[uid] = max(z, peaks[uid])
@@ -489,6 +494,7 @@ class DungeonBattle(unittest.TestCase):
                         self.assertTrue(r['z_cooling'])
                         self.assertGreater(r['combo'][0], len(struck))
                         peaks = {m['uid']: m['position'][2] for m in struck}
+                        down_frames = {m['uid']: [m['frame']] for m in struck if m['state'] == 'Damage'}
                         continue
                     if r['phase'] != 'Ready':
                         continue
@@ -554,6 +560,15 @@ class DungeonBattle(unittest.TestCase):
                     self.check_goblin_walk(client)
                 else:
                     self.fight(client, index, recovery_only=recovery_only)
+                    if not recovery_only:
+                        # 领取回执早于牌面淡出，等右上角操作面板出现再通过系统菜单回城。
+                        for _ in range(100):
+                            client.stdin.write(json.dumps(dict(ms=160)) + '\n')
+                            client.stdin.flush()
+                            if json.loads(client.stdout.readline())['battle']['result_stage'] == 'finished':
+                                break
+                        else:
+                            self.fail('翻牌结束后未进入 EPLP')
                 output, _ = client.communicate('null\n', timeout=15)
                 self.assertEqual(client.returncode, 0)
                 if recovery_only or walk_only:

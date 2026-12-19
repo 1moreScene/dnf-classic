@@ -1,10 +1,17 @@
 //! 8D91BC..8D93C7 读取恢复方式、数值、时间、目标。只对完整支持的物品开放使用。
 use super::*;
 
+/// 592C10 直接乘单精度比例，和 47E1A0 的整数百分数乘 0.01 有不同的取整结果。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum RecoveryValue {
+    Fixed(i32),
+    Percent(i32),
+    Ratio(f32),
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct RecoveryAmount {
-    pub percent: bool,
-    pub value: i32,
+    pub value: RecoveryValue,
     pub duration_ms: i32,
 }
 
@@ -34,15 +41,62 @@ impl RecoveryAmount {
             target == "myself" && matches!(unit.as_str(), "+" | "%"),
             "未知恢复方式或目标"
         );
+        let value = crate::script::integer_value(amount)?;
         Ok(Self {
-            percent: unit == "%",
-            value: crate::script::integer_value(amount)?,
+            value: if unit == "%" {
+                RecoveryValue::Percent(value)
+            } else {
+                RecoveryValue::Fixed(value)
+            },
             duration_ms: crate::script::integer_value(duration)?,
         })
     }
 }
 
 impl RecoveryItem {
+    /// 47F8CE 按 HP、MP 的顺序登记，每个已声明的恢复量只提交一次。
+    pub fn amounts(self) -> impl Iterator<Item = (bool, RecoveryAmount)> {
+        [(true, self.hp), (false, self.mp)]
+            .into_iter()
+            .filter_map(|(hp, amount)| Some((hp, amount?)))
+    }
+
+    /// 5956A0 按注册编号构造派生类。仍校验 STK，防止遗漏未支持的复合效果。
+    pub(super) fn from_factory(id: u32, fields: &ItemFields) -> Result<Option<Self>> {
+        let (hp, mp) = match id {
+            // 595754 → 592BF0，D366E4+C0 → 592C10，D20138 为单精度 0.3。
+            8 => {
+                let amount = RecoveryAmount {
+                    value: RecoveryValue::Ratio(0.3),
+                    duration_ms: 1000,
+                };
+                (Some(amount), Some(amount))
+            }
+            // 595A58、595C8F、595CE7 → 592DD0。塔内资格由使用环境单独判断。
+            1085 | 6500 | 6501 => {
+                let amount = RecoveryAmount {
+                    value: RecoveryValue::Percent(if id == 1085 { 30 } else { 50 }),
+                    duration_ms: 100,
+                };
+                (
+                    (id == 6500).then_some(amount),
+                    (id != 6500).then_some(amount),
+                )
+            }
+            _ => return Ok(None),
+        };
+        let Some(mut rule) = Self::parse(fields)? else {
+            return Ok(None);
+        };
+        ensure!(
+            rule.hp.is_none() && rule.mp.is_none(),
+            "重复的派生恢复声明 {id}"
+        );
+        rule.hp = hp;
+        rule.mp = mp;
+        Ok(Some(rule))
+    }
+
     /// 只有说明、背包元数据、冷却和已支持的恢复声明可以共存。出现其他效果时整件保留。
     pub(super) fn parse(fields: &ItemFields) -> Result<Option<Self>> {
         if fields.value("[stackable type]") != "[waste]"
@@ -71,6 +125,8 @@ impl RecoveryItem {
                             | "[flavor text]"
                             | "[explain]"
                             | "[move wav]"
+                            | "[npc gift disallowance]"
+                            | "[finish point price]"
                             | "[cool time]"
                             | "[cooltime group]"
                             | "[cooltime maintenance]"
@@ -126,6 +182,6 @@ impl RecoveryItem {
     }
     /// 483BE0 和 IsTowerTemporaryItem 的塔内物品只保留脚本，普通地下城不能使用。
     pub fn allowed_in_normal_dungeon(self, id: u32, level: i32) -> bool {
-        !(6500..7000).contains(&id) && self.minimum_level.is_none_or(|v| level >= v)
+        !is_tower_temporary_item(id) && self.minimum_level.is_none_or(|v| level >= v)
     }
 }

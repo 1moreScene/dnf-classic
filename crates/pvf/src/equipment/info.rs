@@ -20,6 +20,8 @@ pub struct Stackable {
     pub disabled: bool,
     pub stack_limit: Option<i32>,
     pub move_wav: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub use_wav: Option<String>,
     pub expiration_date: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<Box<MaterialItem>>,
@@ -63,6 +65,15 @@ pub struct StackableCoolTime {
     pub party: bool,
     pub maintenance: [bool; 3],
 }
+/// 项目指定取消镶孔生成器的活动截止日，原始 PVF 及通用标签解析保持原样。
+pub(super) fn catalog_fields(path: &str, raw: &[u8]) -> Result<ItemFields> {
+    let mut fields = ItemFields::parse(raw)?;
+    if path.eq_ignore_ascii_case("stackable/event/emblem/emblem_drill.stk") {
+        fields.0.retain(|f| f.tag != "[expiration date]");
+    }
+    Ok(fields)
+}
+
 impl Stackable {
     /// 4C742B、4C760D..4C762F。设计图只跳过角色等级限制。
     pub fn meets_level_and_enabled(&self, level: i32) -> bool {
@@ -83,6 +94,7 @@ impl Stackable {
         let mut field_image = None;
         let mut stack_limit = None;
         let mut move_wav = None;
+        let mut use_wav = None;
         let mut expiration_date = None;
         let mut recovery = false;
         let mut usable_jobs = [false; JOBS.len()];
@@ -108,6 +120,7 @@ impl Stackable {
                 "[icon]" => image = Some(icon(&mut r)?),
                 "[field image]" => field_image = Some(icon(&mut r)?),
                 "[move wav]" => move_wav = Some(r.string()?),
+                "[use wav]" => use_wav = Some(r.string()?),
                 "[stack limit]" => {
                     let limit = r.integer()?;
                     ensure!(limit > 0, "invalid stack limit");
@@ -158,6 +171,7 @@ impl Stackable {
             disabled,
             stack_limit,
             move_wav,
+            use_wav,
             expiration_date,
             material,
             cool_time,
@@ -328,7 +342,7 @@ impl Catalog {
             .map(|e| &e.path)
             .or_else(|| self.1.stackables.get(&id).map(|s| &s.path))
             .with_context(|| format!("unknown item {id}"))?;
-        ItemFields::parse(&archive.read(path)?).with_context(|| format!("item {id}: {path}"))
+        catalog_fields(path, &archive.read(path)?).with_context(|| format!("item {id}: {path}"))
     }
 }
 

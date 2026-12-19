@@ -1,5 +1,5 @@
 //! NPC 教授的普通技能。打开时读取 SKL，预览和频道采用相同的 SP 计算。
-use super::{GameUi, IRDWindow, WindowKind, window};
+use super::{GameUi, IRDWindow, WindowKind, item_info::IconDecoration, skill_level, window};
 use crate::{
     assets::Assets,
     characters::Modal,
@@ -10,19 +10,44 @@ use crate::{
 use anyhow::{Context, Result};
 use dnf_game::skill::{
     SkillDataTables,
-    learning::{guild_price, has_prereqs, load, prepare, price, required_level},
+    learning::{guild_price, has_prereqs, load, prepare, price, student_level, steal_limit, teacher_limit},
 };
 use dnf_protocol::{Character, skill::Learned};
-use dnf_pvf::ui::{Control, Parameters, parameters::Button};
+use dnf_pvf::ui::{
+    Control, Parameters,
+    parameters::{Button, NumberSet},
+};
 
 const WINDOW: WindowKind = WindowKind::Resident(4);
 const CONFIRM: WindowKind = WindowKind::Popup(32);
 
+/// 98B345..98B443 的普通、悬停、条件不足三套四位数字，BB6E80 起向右绘制。
+fn shop_numbers(value: i32, insufficient: bool, hover: bool) -> NumberSet {
+    let (path, first_frame) = if insufficient {
+        (skill_level::LEVEL, 39)
+    } else if hover {
+        (skill_level::LEVEL, 13)
+    } else {
+        ("interface/base.img", 25)
+    };
+    NumberSet {
+        path: path.into(),
+        first_frame,
+        digits: 4,
+        spacing: 0,
+        alignment: 0,
+        value,
+        zero_pad: false,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct SkillShop {
+    steal: bool,
     rows: Vec<(u8, String, SkillDataTables)>,
     page: usize,
     start: usize,
+    pub(super) learn_mode: bool,
     pub(super) pending: Option<Learned>,
 }
 
@@ -75,8 +100,50 @@ impl GameUi {
         self.learning = Default::default();
         Ok(())
     }
+    /// 98B4B0 初次打开和 415D50 学习成功共用筛选。只比较已学等级，不叠加装备加成。
+    pub(crate) fn refresh_learning(&mut self) -> Result<()> {
+        if self.learning.rows.is_empty() {
+            return Ok(());
+        }
+        let growth = self
+            .data
+            .current
+            .as_ref()
+            .context("missing student")?
+            .growth;
+        let info = self
+            .data
+            .skill_info
+            .as_ref()
+            .context("missing skill information")?;
+        let shop = &mut self.learning;
+        let limit = if shop.steal { steal_limit } else { teacher_limit };
+        shop.rows.retain(|(id, _, table)| {
+            let level = info
+                .skills
+                .iter()
+                .find(|s| s[1] == *id)
+                .map_or(0, |s| i32::from(s[2]));
+            matches!(table.skill_class, Some(0..=4))
+                && limit(table, growth).is_some_and(|limit| level < limit)
+        });
+        // 98B8C3..98B961 优先保留当前页，原页为空时选首个非空页。
+        let mut counts = [0usize; 5];
+        for page in shop.rows.iter().filter_map(|r| r.2.skill_class) {
+            counts[usize::from(page)] += 1;
+        }
+        if counts[shop.page] == 0
+            && let Some(first) = counts.iter().position(|&n| n > 0)
+        {
+            shop.page = first;
+            shop.start = 0;
+        }
+        shop.start = shop.start.min(counts[shop.page].saturating_sub(5));
+        Ok(())
+    }
+
     /// 98AF5F..98AF79 为 19×22 格的技能学习栏。一个技能在同一窗口只列一次。
-    pub(super) fn open_learning(&mut self, assets: &Assets, job: u8, ids: Vec<u8>) -> Result<()> {
+    pub(super) fn open_learning(&mut self, assets: &Assets, job: u8, ids: Vec<u8>, steal: bool) -> Result<()> {
         self.close_npc()?;
         self.close_storage()?;
         let mut rows = vec![];
@@ -94,22 +161,10 @@ impl GameUi {
                 rows.push((id, name, table));
             }
         }
-        // 98B804..98B961 按技能所属系列分组，当前页没有候选时选择第一张非空页。
-        rows.retain(|(_, _, t)| matches!(t.skill_class, Some(0..=4)));
-        if let Some(first) = rows.iter().filter_map(|r| r.2.skill_class).min() {
-            let page = if rows
-                .iter()
-                .any(|r| r.2.skill_class.map(usize::from) == Some(self.learning.page))
-            {
-                self.learning.page
-            } else {
-                usize::from(first)
-            };
-            self.learning = SkillShop {
-                rows,
-                page,
-                ..Default::default()
-            };
+        self.learning.steal = steal;
+        self.learning.rows = rows;
+        self.refresh_learning()?;
+        if !self.learning.rows.is_empty() {
             self.manager.open(WINDOW, [78, 106])?;
             // 98ADD6..98ADDD 调用 953440(5,0)，已打开的技能栏保持原位置和选页。
             if self.manager.find(WindowKind::Resident(5)).is_none() {
@@ -119,22 +174,6 @@ impl GameUi {
             }
         }
         Ok(())
-    }
-    /// Escape 只关闭最上层，防止学习确认落到快捷栏或系统菜单。
-    pub(super) fn learning_key(&mut self, key: &str) -> Result<bool> {
-        if !self.learning_open() {
-            return Ok(false);
-        }
-        if key == "Escape" {
-            if self.learning.pending.take().is_some() {
-                self.manager.close_popup_type(32)?;
-                self.manager.proc();
-            } else {
-                self.close_learning()?;
-            }
-            return Ok(true);
-        }
-        Ok(self.learning.pending.is_some())
     }
     /// 98A7F5 先检查技能，再通过 98A9FD 打开 32 号确认窗。确认时复查等级、前置和剩余 SP。
     pub(crate) fn learning_events(
@@ -176,6 +215,8 @@ impl GameUi {
                     {
                         return Ok(Some(old.id));
                     }
+                    // 9B2216 只在确认学习后恢复模式 3。
+                    self.learning.learn_mode = false;
                 }
                 continue;
             }
@@ -190,7 +231,12 @@ impl GameUi {
                 ("learn:scroll", EventKind::ValueChanged(value)) => {
                     self.learning.start = usize::try_from(*value)?
                 }
-                ("game-window:learn:close", EventKind::Clicked) => {
+                ("learn:mode", EventKind::Clicked) => {
+                    self.command_mode = None;
+                    self.learning.learn_mode = !self.learning.learn_mode;
+                    return Ok(None);
+                }
+                ("game-window:learn:close" | "learn:exit", EventKind::Clicked) => {
                     self.close_learning()?;
                     return Ok(None);
                 }
@@ -203,6 +249,9 @@ impl GameUi {
                         self.learning.page = page;
                         self.learning.start = 0;
                         return Ok(None);
+                    }
+                    if self.command_mode.is_some() {
+                        continue;
                     }
                     let Some(id) = key
                         .strip_prefix("learn:skill:")
@@ -352,25 +401,47 @@ impl GameUi {
                 )?,
                 assets,
             )?;
-            let plan = preview(
-                table,
-                *id,
-                actor,
-                info,
-                self.data.guild.as_ref(),
-                self.data.inventory.currency(0).unwrap_or_default(),
-            );
-            if let Some(icons) = &table.icons {
-                let (path, n) = &icons[usize::from(plan.is_err())];
-                if assets.sprite(path, *n).is_ok() {
-                    layout::image(
-                        scene,
-                        assets,
-                        &format!("{key}:icon"),
-                        path,
-                        *n,
-                        [x + 5, top + 4],
-                    )?;
+            let level = info.skills.iter().find(|v| v[1] == *id).map_or(0, |v| v[2]);
+            // 98A348..98A388 只比较等级，点数和前置技能各自影响对应的提示。
+            let owner_level = if guild {
+                self.data
+                    .guild
+                    .as_ref()
+                    .map_or(0, |g| i64::from(g.level) + 1)
+            } else {
+                i64::from(actor.level)
+            };
+            let missing_level = student_level(table, actor.growth, level).filter(|&need| need > owner_level);
+            let underlevel = missing_level.is_some();
+            // 561B6F 的状态 2 仍取正常图标，561D74 在下一级标记和数字之上覆盖红色。
+            if let Some([(path, n), _]) = &table.icons
+                && assets.sprite(path, *n).is_ok()
+            {
+                let pos = [x + 5, top + 4];
+                layout::image(scene, assets, &format!("{key}:icon"), path, *n, pos)?;
+                let next = (i32::from(level) + 1).min(table.maximum_level);
+                let digits = skill_level::level_numbers(table.skill_type, next);
+                layout::image(
+                    scene,
+                    assets,
+                    &format!("{key}:label"),
+                    &digits.path,
+                    digits.first_frame,
+                    [pos[0] + 9, pos[1]],
+                )?;
+                scene.add_control(
+                    Control::new(
+                        format!("{key}:level"),
+                        [pos[0] + 27, pos[1]],
+                        Parameters::NumberSet(digits),
+                    )?,
+                    assets,
+                )?;
+                if underlevel {
+                    let (path, frame, alpha) = IconDecoration::REQUIREMENT_MASK;
+                    let mask =
+                        layout::image(scene, assets, &format!("{key}:mask"), path, frame, pos)?;
+                    scene.set_alpha(mask, alpha)?;
                 }
             }
             layout::text(
@@ -380,9 +451,12 @@ impl GameUi {
                 &format!("{key}:name"),
                 name,
                 [x + 39, top + 6, 135, 14],
-                [255; 4],
+                if underlevel {
+                    0xff3232ffu32.to_le_bytes()
+                } else {
+                    [255; 4]
+                },
             )?;
-            let level = info.skills.iter().find(|v| v[1] == *id).map_or(0, |v| v[2]);
             // 98A0E5、9D9592 以已学习等级加一构造说明，超过技能表上限时不生成详情。
             if i32::from(level) < table.maximum_level && self.learning.pending.is_none() {
                 scene.learning_previews.insert(
@@ -399,52 +473,41 @@ impl GameUi {
                     },
                 );
             }
-            let lv = assets
-                .strings
-                .getStr(2200)?
-                .replace("%d", &level.to_string());
-            layout::text(
-                scene,
-                assets,
-                font,
-                &format!("{key}:level"),
-                &lv,
-                [x + 174, top + 6, 40, 14],
-                [255; 4],
-            )?;
             const SHOP: &str = "interface/skillshop.img";
-            if guild {
+            let points = if guild {
                 if let Some((_, cost, gold)) = guild_price(table, actor, level) {
-                    let points = assets
-                        .strings
-                        .getStr(6206)?
-                        .replace("%d", &cost.to_string());
-                    let fee = assets
-                        .strings
-                        .getStr(7004)?
-                        .replace("%d", &gold.to_string());
-                    layout::text(
+                    layout::image(
                         scene,
                         assets,
-                        font,
-                        &format!("{key}:cost"),
-                        &points,
-                        [x + 39, top + 23, 55, 14],
-                        [255; 4],
+                        &format!("{key}:sp"),
+                        skill_level::LEVEL,
+                        147,
+                        [x + 37, top + 21],
                     )?;
-                    layout::text(
-                        scene,
-                        assets,
-                        font,
-                        &format!("{key}:gold"),
-                        &fee,
-                        [x + 95, top + 23, 120, 14],
-                        [255; 4],
-                    )?;
+                    if !underlevel {
+                        let fee = assets
+                            .strings
+                            .getStr(7004)?
+                            .replace("%d", &gold.to_string());
+                        layout::text(
+                            scene,
+                            assets,
+                            font,
+                            &format!("{key}:gold"),
+                            &fee,
+                            [x + 95, top + 23, 120, 14],
+                            [255; 4],
+                        )?;
+                    }
+                    Some((
+                        cost,
+                        self.data.guild.as_ref().map_or(0, |g| g.skill_points),
+                        [x + 66, top + 24],
+                    ))
+                } else {
+                    None
                 }
-                continue;
-            }
-            if let Some(cost) = price(table, actor, level) {
+            } else if let Some(cost) = price(table, actor, level) {
                 layout::image(
                     scene,
                     assets,
@@ -453,19 +516,29 @@ impl GameUi {
                     0,
                     [x + 37, top + 19],
                 )?;
-                layout::text(
-                    scene,
+                Some((cost, info.sp, [x + 60, top + 23]))
+            } else {
+                None
+            };
+            if let Some((cost, available, pos)) = points {
+                // 98A571、98A63F 余额不足或等级不足时，悬停也保持红色数字。
+                let red = underlevel || cost > available;
+                let value = i32::from(cost);
+                let number = scene.add_control(
+                    Control::new(
+                        format!("{key}:cost"),
+                        pos,
+                        Parameters::NumberSet(shop_numbers(value, red, false)),
+                    )?,
                     assets,
-                    font,
-                    &format!("{key}:cost"),
-                    &cost.to_string(),
-                    [x + 60, top + 23, 16, 14],
-                    [255; 4],
                 )?;
+                if !red {
+                    scene
+                        .number_hover
+                        .insert(number.index(), (row, shop_numbers(value, false, true)));
+                }
             }
-            if let Some(need) = required_level(table, level)
-                && need > i64::from(actor.level)
-            {
+            if let Some(need) = missing_level {
                 layout::image(
                     scene,
                     assets,
@@ -474,14 +547,13 @@ impl GameUi {
                     1,
                     [x + 76, top + 19],
                 )?;
-                layout::text(
-                    scene,
+                scene.add_control(
+                    Control::new(
+                        format!("{key}:need"),
+                        [x + 114, top + 23],
+                        Parameters::NumberSet(shop_numbers(need.try_into()?, true, false)),
+                    )?,
                     assets,
-                    font,
-                    &format!("{key}:need"),
-                    &need.to_string(),
-                    [x + 114, top + 23, 28, 14],
-                    [255; 4],
                 )?;
             }
             if !has_prereqs(table, info) {
@@ -505,6 +577,15 @@ impl GameUi {
                 start,
             )?;
         }
+        // 98B154..98B326 按公共按钮的画布尺寸在底边居中排列。
+        let [width, height] = frame.size;
+        window::bottom_pair(
+            scene,
+            assets,
+            font,
+            [x, y, width, height],
+            [("learn:mode", 0x5244), ("learn:exit", 0x5245)],
+        )?;
         frame.finish(scene, w.handle.generation, focused)
     }
 }

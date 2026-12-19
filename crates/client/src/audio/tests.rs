@@ -253,6 +253,7 @@ fn review_parent_and_music() -> Result<()> {
     };
     alias = Arc::new(Tag {
         kind: Kind::Music(data.clone()),
+        weapon: false,
         volume_adjust: 0,
         volume_range: 0,
         _priority: 0,
@@ -315,11 +316,25 @@ fn samples(audio: &mut AudioProcessor, n: usize) -> Result<Vec<[f32; 2]>> {
     Ok(data)
 }
 
-/// 依照重封清单逐个解码失败提示和职业语音，含随机组。
+/// 任务音和用例 101、102 末项的物品音必须能独立解码并混出非静音样本。
 #[test]
-fn use_feedback_audio() -> Result<()> {
+fn quest_audio() -> Result<()> {
+    for tag in [
+        "QUEST_ACCEPT", "QUEST_ABANDON", "QUEST_COMPLETE1", "QUEST_COMPLETE2",
+        "IRON_TOUCH", "CLOTH_TOUCH",
+    ] {
+        let mut audio = AudioProcessor::open(root())?;
+        audio.play(tag, Group::Interface, None)?;
+        let pcm = samples(&mut audio, RATE as usize)?;
+        assert!(pcm.iter().flatten().any(|s| s.abs() > 0.001), "{tag}");
+    }
+    Ok(())
+}
+
+/// 逐个播放清单中已挂载的根标签，停止前一项以免残留样本影响下一项。
+fn check_manifest_audio(name: &str) -> Result<()> {
     let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root().join("use-feedback-audio.json"))?)?;
+        serde_json::from_slice(&std::fs::read(root().join(name))?)?;
     let mut audio = AudioProcessor::open(root())?;
     for tag in serde_json::from_value::<Vec<String>>(manifest["roots"].clone())? {
         audio.play(&tag, Group::Interface, None)?;
@@ -328,6 +343,41 @@ fn use_feedback_audio() -> Result<()> {
         audio.stop(Group::Interface);
     }
     Ok(())
+}
+
+/// 鬼剑士技能的语音、挥砍和随机组都必须产生非静音样本。
+#[test]
+fn swordman_skill_audio() -> Result<()> {
+    check_manifest_audio("swordman-skill-audio.json")
+}
+
+/// 破军冲撞、拔刀斩和觉醒终结斩的命中声。固定随机种子分别命中原表的两个半区。
+#[test]
+fn swordman_hit_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let owner = Group::Object(1, -1);
+    for (name, seed, expected) in [
+        ("CHASERP_HIT", 1, "CHASERP_HIT"),
+        ("R_DRAWING_SWORD_HIT", 1, "DRAWING_SWORD_HIT_01"),
+        ("R_DRAWING_SWORD_HIT", 4, "DRAWING_SWORD_HIT_02"),
+    ] {
+        audio.random = AudioRandom(seed);
+        audio.play(name, owner, Some(0))?;
+        assert_eq!(audio.voices.len(), 1);
+        let voice = &audio.voices[0];
+        assert!(Arc::ptr_eq(&voice.request.tag, &audio.tags[expected]));
+        let len = voice.pcm.len();
+        let mixed = samples(&mut audio, len)?;
+        assert!(mixed.iter().flatten().any(|s| s.abs() > 0.001), "{expected}");
+        audio.stop(owner);
+    }
+    Ok(())
+}
+
+/// 依照重封清单逐个解码失败提示和职业语音，含随机组。
+#[test]
+fn use_feedback_audio() -> Result<()> {
+    check_manifest_audio("use-feedback-audio.json")
 }
 
 /// 物品拾取和换位按场景实际命令播放，逐个验证已声明的 EQU、STK 声音能解码并混音。
@@ -375,6 +425,47 @@ fn dungeon_selection_audio() -> Result<()> {
         assert!(data.iter().any(|[l, r]| l == r && l.abs() > 0.01), "{tag}");
         assert!(audio.voices.is_empty(), "{tag}");
     }
+    Ok(())
+}
+
+/// 逐一验证光剑随机分支。共享 WAV 的非武器入口仍从原首帧开始。
+#[test]
+fn light_sword_audio_samples() -> Result<()> {
+    use database::Pcm;
+    assert_eq!(Pcm::Unsigned8(Arc::from([128, 128, 127])).onset(), 2);
+    assert_eq!(Pcm::Signed16(Arc::from([0, 0, 1, 0])).onset(), 1);
+    assert_eq!(Pcm::Unsigned8(Arc::from([128, 128])).onset(), 0);
+    let mut audio = AudioProcessor::open(root())?;
+    let owner = Group::Object(1, -1);
+    for name in ["R_BEAMSWDA", "R_BEAMSWDA_HIT", "BEAMSWDB", "BEAMSWDB_HIT"] {
+        let count = match &audio.tags[name].kind {
+            Kind::Random(items) => items.len(),
+            Kind::Effect(_) => 1,
+            _ => unreachable!(),
+        };
+        for index in 0..count {
+            // 在测试实例中逐项固定权重，使共享同一份 PCM 的两项也各执行一次。
+            let tag = Arc::get_mut(audio.tags.get_mut(name).unwrap()).unwrap();
+            if let Kind::Random(items) = &mut tag.kind {
+                for (i, item) in items.iter_mut().enumerate() {
+                    item.prob = if i == index { 100 } else { 0 };
+                }
+            }
+            audio.play(name, owner, None)?;
+            let voice = &audio.voices[0];
+            let pcm = voice.pcm.clone();
+            let first = (0..pcm.len()).find(|&i| pcm.sample(i) != 0.).unwrap();
+            assert_eq!(voice.cursor, first);
+            let mixed = samples(&mut audio, pcm.len() - first)?;
+            for (i, frame) in mixed.iter().enumerate() {
+                assert_eq!(*frame, [pcm.sample(i + first); 2]);
+            }
+            assert!(audio.voices.is_empty() && audio.pending.is_empty());
+        }
+    }
+    audio.play("BEAMSWDA_HIT_01", owner, None)?;
+    assert_eq!(audio.voices[0].cursor, 0);
+    assert_eq!(samples(&mut audio, 1)?, [[0.; 2]]);
     Ok(())
 }
 
@@ -459,7 +550,14 @@ fn mounted_music_and_effects() -> Result<()> {
                 assert!(data.iter().flatten().any(|s| s.abs() > 0.00001), "{id}");
             }
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
-                assert!((0..pcm.len()).any(|i| pcm.sample(i) != 0.), "{id}")
+                // Citris-60 的 sounds/npc/coke_button.wav 原件为 128 个无符号静音样本。
+                // WAV SHA-256 f543d5d2f406b08b9fc91a620ac8c69b4b4b0be4c93625dcf89312d66847e9b4。
+                if id == "COKE_BUTTON" {
+                    assert!(matches!(pcm, database::Pcm::Unsigned8(data) if data.as_ref() == [128; 128]));
+                    assert!((0..pcm.len()).all(|i| pcm.sample(i) == 0.));
+                } else {
+                    assert!((0..pcm.len()).any(|i| pcm.sample(i) != 0.), "{id}");
+                }
             }
             _ => {}
         }
@@ -670,11 +768,15 @@ fn control_changes_and_frame_sound() -> Result<()> {
     Ok(())
 }
 
+// 两个设备测试共用静音回调的信号，禁止同时采集。
+static DEVICE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// 用真实窗口提交入口验证音乐、点击和怪物命中音都能到达本机设备回调。采样后清零，不向扬声器播放。
 #[test]
 #[ignore]
 fn silent_device() -> Result<()> {
     use std::sync::atomic::Ordering;
+    let _guard = DEVICE_TEST.lock().unwrap();
     let mut assets = Assets::open(root())?;
     let mut scene = Scene::from_document(
         "audio",
@@ -709,6 +811,50 @@ fn silent_device() -> Result<()> {
         }
         drop(output);
         assert!(device::SIGNAL.load(Ordering::Relaxed), "{tag}");
+    }
+    Ok(())
+}
+
+/// 在已持续输出静音的设备上测量命令到达回调的耗时，保留设备本身的调度差异。
+#[test]
+#[ignore]
+fn weapon_device_latency() -> Result<()> {
+    use std::{
+        sync::atomic::Ordering,
+        thread::sleep,
+        time::{Duration, Instant},
+    };
+    let _guard = DEVICE_TEST.lock().unwrap();
+    let mut assets = Assets::open(root())?;
+    let mut scene = Scene::from_document(
+        "audio",
+        Document {
+            encoding: "utf-8-bom",
+            controls: vec![],
+        },
+        &mut assets,
+    )?;
+    let mut output = Output::open(root())?;
+    for tag in ["R_BEAMSWDA", "R_BEAMSWDA_HIT"] {
+        let mut elapsed = vec![];
+        for _ in 0..5 {
+            // 等待上个样本完全播完，不让尾音触发下一次测量。
+            sleep(Duration::from_millis(500));
+            device::SIGNAL.store(false, Ordering::Relaxed);
+            scene.audio.commands.push(Command::Play {
+                tag: tag.into(),
+                group: Group::Object(1, -1),
+                x: None,
+            });
+            let start = Instant::now();
+            output.submit(&mut scene);
+            while !device::SIGNAL.load(Ordering::Relaxed) {
+                ensure!(start.elapsed() < Duration::from_secs(5), "{tag}");
+                sleep(Duration::from_millis(1));
+            }
+            elapsed.push(start.elapsed().as_micros());
+        }
+        println!("{tag} callback_us={elapsed:?}");
     }
     Ok(())
 }

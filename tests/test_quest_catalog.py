@@ -182,6 +182,7 @@ class QuestSession(unittest.TestCase):
                             break
                     else:
                         self.fail('缺少通知 21')
+                    self.assertEqual(p.receive(),(0,99,struct.pack('<h',1)))
         with closing(sqlite3.connect(path)) as db:
             letters=db.execute('SELECT quest_id,attachment,amount,sender,title,body FROM quest_letters JOIN character_mail ON mail_id=id ORDER BY quest_id').fetchall()
         strings=dict(line.split('>',1) for line in (ROOT/'dnf-client/Strings/quest.txt').read_text(encoding='gbk').splitlines() if '>' in line)
@@ -304,7 +305,7 @@ class QuestSession(unittest.TestCase):
         self.assertEqual(p.receive(),(1,35,bytes([0,0x16])))
 
     def test_career(self):
-        """鬼剑士转职后重建技能，觉醒保留原槽并追加被动。"""
+        """转职只重置已达到等级的 SP，觉醒保留原槽并追加被动。"""
         self.seed([]).close()
         path=self.root/'characters.sqlite'
         archive=Archive((ROOT/'dnf-client/Script.pvf').read_bytes())
@@ -313,7 +314,9 @@ class QuestSession(unittest.TestCase):
         with closing(sqlite3.connect(path)) as db,db:
             db.execute('UPDATE characters SET level=48')
             db.execute('INSERT OR IGNORE INTO character_progress(character_id) SELECT character_id FROM characters')
-            self.assertEqual(db.execute('UPDATE character_progress SET experience=?,skill_points=3,sp_awarded_level=48',(thresholds[46],)).rowcount,1)
+            # 48 级经验过半，确保转职重置不会提前发放 49 级的部分 SP。
+            initial=(thresholds[46]+thresholds[47])//2
+            self.assertEqual(db.execute('UPDATE character_progress SET experience=?,skill_points=3,sp_awarded_level=48',(initial,)).rowcount,1)
             db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',[(802,),(983,)])
         p=self.peer()
         p.roster()
@@ -337,9 +340,9 @@ class QuestSession(unittest.TestCase):
             with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute('SELECT grow_type FROM characters').fetchone(),(growth,))
                 total,sp=db.execute('SELECT experience,skill_points FROM character_progress').fetchone()
-                self.assertGreaterEqual(total,thresholds[46])
-                expected=sum(points[n] for n in range(2,49))+(total-thresholds[46])*points[49]//(thresholds[47]-thresholds[46])
-                self.assertEqual(sp,expected)
+                self.assertGreaterEqual(total,initial)
+                self.assertLess(total,thresholds[47])
+                self.assertEqual(sp,sum(points[n] for n in range(2,49)))
                 skills=dict(db.execute('SELECT skill_id,slot_index FROM character_skill_slots'))
                 if key==803:
                     self.assertEqual(sorted(skills),[5,8,20,25,29,35,46,48,65,93,169,170,173,179,181,182,184,187])
@@ -402,6 +405,70 @@ class QuestSession(unittest.TestCase):
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests WHERE quest_id IN(38,355,407) ORDER BY quest_id').fetchall(),[(38,),(355,)])
             self.assertEqual(db.execute('SELECT item_id FROM character_items WHERE item_id IN(3183,4069,7586,14071,14459) ORDER BY item_id').fetchall(),[(7586,),(14459,)])
             self.assertEqual(db.execute('SELECT SUM(additional) FROM character_items WHERE item_id=7038').fetchone(),(2,))
+
+    def test_equipment_turn_in_and_pet_reward(self):
+        """锁定装备不能上交，解锁后按件移除，宠物装备通过通知 14 写入空间 7。"""
+        self.seed([(0, 9, 22005, 0, 0, b'', 0), (0, 73, 3015, 5, 0, b'', 0),
+                   (0, 74, 3012, 5, 0, b'', 0)]).close()
+        path = self.root / 'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute('UPDATE characters SET level=10')
+            db.execute('INSERT INTO character_completed_quests SELECT character_id,211 FROM characters')
+        p = self.peer()
+        p.roster()
+        test_town_presence.TownPresence.select(self, p, 0)
+        for key in (212, 2352):
+            index = struct.pack('<H', key)
+            p.send(33, index)
+            self.assertEqual(p.receive()[2][:3], b'\1' + index)
+            if key == 212:
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute('INSERT INTO character_item_locks SELECT character_id,0,9,0 FROM characters')
+                p.send(35, index + b'\0')
+                self.assertEqual(p.receive(), (1, 35, b'\0\x16'))
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute('DELETE FROM character_item_locks WHERE item_space=0 AND slot_index=9')
+            p.send(35, index + b'\0')
+            self.assertEqual(p.receive(), (1, 35, b'\1' + index + bytes(4)))
+            p.send(36, index + struct.pack('<HH', 0, 1))
+            kind, op, body = p.receive()
+            self.assertEqual((kind, op, body[:3]), (1, 36, b'\1' + index))
+            if key == 212:
+                self.assertEqual(struct.unpack_from('<BBHI', body, 8), (1, 0, 9, 1))
+            else:
+                self.assertEqual(struct.unpack_from('<BBHI', body, 23), (0, 1, 140, 63520))
+            spaces = []
+            for _ in range(20):
+                kind, op, body = p.receive()
+                self.assertEqual(kind, 0)
+                if op == 14:
+                    spaces.append(body[0])
+                if op == 21:
+                    break
+            self.assertEqual(op, 21)
+            self.assertIn(0, spaces)
+            if key == 2352:
+                self.assertIn(7, spaces)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT space,slot,item_id FROM character_items').fetchall(),
+                             [(7, 140, 63520)])
+
+    def test_unmapped_login(self):
+        """真实选角时未映射的勇者任务仍须开放两个分支，且不可再接前置。"""
+        self.seed([]).close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60,job=4,grow_type=1')
+            db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',
+                           [(5197,), (5271,)])
+        p = self.peer()
+        p.roster()
+        p.send(4, b'\0')
+        self.assertEqual(p.receive()[:2], (1, 4))
+        p.read_player_sync()
+        kind, op, body = p.receive()
+        self.assertEqual((kind, op, body[0]), (0, 21, 60))
+        ids = {k for k, in struct.iter_unpack('<H', body[3:])}
+        self.assertEqual(ids & set(range(5271, 5283)), {5272, 5273})
 
     def test_meet_item(self):
         """任务 91 的等级下限、拜访、发放两组固定物品和重复结算检查。"""

@@ -76,16 +76,46 @@ pub fn socket_type(name: &str) -> Result<u16> {
     Ok(1 << bit)
 }
 
+impl AvatarType {
+    /// 8DDFBD 的每一期独立声明孔数和孔色，不能把相邻期限的孔串起来。
+    pub fn socket_plan(&self) -> Result<[u16; 5]> {
+        ensure!(self.sockets.len() <= 5, "too many sockets");
+        let mut plan = [0; 5];
+        for (cell, name) in plan.iter_mut().zip(&self.sockets) {
+            *cell = socket_type(name)?;
+        }
+        Ok(plan)
+    }
+}
+
+/// 初始化五条实例记录。孔色来自 EQU，徽章编号为零，已获得的物品不能再初始化。
+pub fn empty_avatar_sockets(plan: [u16; 5]) -> Vec<u8> {
+    let mut bytes = vec![0; 30];
+    for (cell, mask) in bytes.chunks_exact_mut(6).zip(plan) {
+        cell[..2].copy_from_slice(&mask.to_le_bytes());
+    }
+    bytes
+}
+
 impl Avatar {
+    /// 礼包和普通发放没有单件货号，只取该装扮唯一的永久带孔方案。
+    pub fn permanent_socket_plan(&self) -> Result<[u16; 5]> {
+        let mut plan = [0; 5];
+        for row in &self.choices {
+            if row.days == 0 && !row.sockets.is_empty() {
+                let next = row.socket_plan()?;
+                ensure!(plan == [0; 5] || plan == next, "ambiguous avatar sockets");
+                plan = next;
+            }
+        }
+        Ok(plan)
+    }
+
     /// 对照完整的销售行检查孔位顺序，允许尚未打孔的旧物品。
     pub fn socket_plans(&self) -> Result<Vec<[u16; 5]>> {
         let mut plans = Vec::new();
         for choice in &self.choices {
-            ensure!(choice.sockets.len() <= 5, "too many sockets");
-            let mut plan = [0; 5];
-            for (cell, name) in plan.iter_mut().zip(&choice.sockets) {
-                *cell = socket_type(name)?;
-            }
+            let plan = choice.socket_plan()?;
             if plan != [0; 5] && !plans.contains(&plan) {
                 plans.push(plan);
             }
@@ -241,9 +271,13 @@ impl AvatarRules {
         for (id, path) in numbered_paths(&archive.read("stackable/stackable.lst")?)? {
             let path = format!("stackable/{path}");
             let raw = archive.read(&path)?;
-            let fields = ItemFields::parse(&raw).with_context(|| format!("STK {id}: {path}"))?;
+            let fields = super::info::catalog_fields(&path, &raw).with_context(|| format!("STK {id}: {path}"))?;
             let mut stackable = Stackable::read(path.clone(), &fields)
                 .with_context(|| format!("stackable {id}: {path}"))?;
+            // 客户端、频道与 APC 共用物品工厂的恢复参数，保留原始 STK 标签。
+            if let Some(rule) = RecoveryItem::from_factory(id, &fields)? {
+                stackable.recovery = Some(Box::new(rule));
+            }
             // 仅在无限召唤缺少扣料字段且原脚本完全匹配时，使用两种原文共同确认的材料。
             if stackable.kind == "[unlimited waste]"
                 && let Some(item) = &mut stackable.consumable

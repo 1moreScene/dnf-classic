@@ -28,7 +28,10 @@ const INBOX: WindowKind = WindowKind::Popup(21);
 const READ: WindowKind = WindowKind::Popup(22);
 const CONFIRM: WindowKind = WindowKind::Popup(115);
 #[derive(Default, Debug, Clone)]
-pub(super) struct CNRDMailWindow {
+pub(crate) struct CNRDMailWindow {
+    pub(crate) recipients: Vec<String>,
+    unloaded: u16,
+    editing_body: bool,
     rows: std::collections::BTreeMap<u32, Mail>,
     gm_senders: std::collections::BTreeSet<String>,
     tab: usize,
@@ -40,6 +43,11 @@ pub(super) struct CNRDMailWindow {
     line: usize,
 }
 impl CNRDMailWindow {
+    /// 4A3803..4A3863 按已加载、通知与待翻页的数量判断邮箱头顶图标。
+    pub(super) fn overhead_counts(&self) -> (usize, usize) {
+        (self.rows.len() + usize::from(self.unloaded), usize::from(self.remaining))
+    }
+
     /// 已保存的信件与收件箱分开，最近收到的排在上方。
     fn letters(&self) -> Vec<&Mail> {
         self.rows
@@ -48,6 +56,81 @@ impl CNRDMailWindow {
             .filter(|m| (m.state == 3) == (self.tab == 2))
             .collect()
     }
+    /// 9FE680 的取消会重置编辑区及暂存槽，保留邮箱窗口。
+    fn reset_draft(&mut self) {
+        self.clear_attachment();
+        self.draft = Draft::default();
+        self.gold.clear();
+        self.editing_body = false;
+    }
+
+    /// BB52C0 与 9FBCF1 都从同一缓冲区取当前正文。首次编辑前用 23016。
+    fn outgoing(&self, assets: &Assets) -> Result<Draft> {
+        let mut d = self.draft.clone();
+        if !self.editing_body && d.text.is_empty() {
+            d.text = assets.strings.getStr(23016)?.to_owned();
+        }
+        Ok(d)
+    }
+
+    /// 9FFE92 的公会项在 9FFD53 的十个历史项之前，全部交给可编辑组合框管理。
+    fn recipient_combo(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        [x, y]: [i32; 2],
+    ) -> Result<()> {
+        use dnf_pvf::ui::parameters::{Button, ComboBox, ListBox};
+        let id = scene.add_control(
+            Control::new(
+                "mail:to",
+                [x + 57, y + 46],
+                Parameters::BasicComboBox(ComboBox {
+                    list: ListBox {
+                        width: 170,
+                        rows: 11,
+                        alignment: 0,
+                        scroll_bar: false,
+                        selection: -1,
+                    },
+                    editable: true,
+                    max_units: 12,
+                }),
+            )?,
+            assets,
+        )?;
+        let guild = assets.strings.getStr(6586)?.to_owned();
+        scene.set_items(
+            id,
+            std::iter::once(guild)
+                .chain(self.recipients.iter().cloned())
+                .enumerate()
+                .map(|(index, text)| crate::scene::Item {
+                    text,
+                    value: index as i64,
+                    enabled: true,
+                })
+                .collect(),
+        )?;
+        // 9FF09D 箭头与 9FFE8C 首行使用同一个窗口原点，9FCAC1 文字向内偏移四像素。
+        scene.states[id.index()].combo_skin = Some(std::sync::Arc::new(crate::scene::ComboSkin {
+            arrow: Button {
+                path: layout::COMMON.into(),
+                frames: [59, 60, 61, 62],
+            },
+            arrow_offset: [170 - 16, 43 - 46],
+            row: Button {
+                path: IMG.into(),
+                frames: [27, 28, 28, 27],
+            },
+            list_offset: [53 - 57, 59 - 46],
+            text_offset: [4, 4],
+        }));
+        scene.set_edit_color(id, [255, 227, 171, 255])?;
+        scene.set_text(id, &self.draft.to, font)
+    }
+
     /// 解除附件选择不触及角色的真实物品栏。
     fn clear_attachment(&mut self) {
         self.draft.item = 0;
@@ -80,10 +163,19 @@ pub(super) fn editor(
         )?,
         assets,
     )?;
-    scene.set_edit_color(id, [255, 227, 171, 255])?;
     if name == "mail:text" {
+        // 9FEE8A 指定七行，9FEE7D 指定行间隔。按代码页计算容量，保留整字。
+        scene.set_edit_color(id, [255; 4])?;
         scene.set_edit_scrollable(id)?;
+        scene.set_size(id, [w, 7 * font.height + 6 * 3])?;
+        let edit = scene.states[id.index()]
+            .editor
+            .as_mut()
+            .context("mail text")?;
+        edit.multiline = Some((font.height + 3, 7));
+        edit.gbk_limit = Some(limit as usize);
     } else {
+        scene.set_edit_color(id, [255, 227, 171, 255])?;
         scene.set_edit_skin(
             id,
             Some(crate::edit::EditSkin {
@@ -161,6 +253,27 @@ fn contents(
     Ok(())
 }
 impl GameUi {
+    /// 4342E7 读取未加载的邮件数，正数另向聊天栏提交 2065。
+    pub(crate) fn mail_notification(&mut self, assets: &Assets, body: &[u8]) -> Result<()> {
+        let count = i16::from_le_bytes(body.try_into()?);
+        self.mail.unloaded = count.max(0) as u16;
+        if count > 0 {
+            self.chatting.system_notice_color(
+                31,
+                assets.strings.getStr(2065)?.to_owned(),
+                Some(0xff4e78ff_u32.to_le_bytes()),
+            );
+        }
+        Ok(())
+    }
+
+    /// A50B26 查询已加载邮件与未加载数，位置由公共提示栏决定。
+    pub(super) fn mail_notice(&self) -> bool {
+        self.mail.unloaded > 0
+            || self.mail.remaining > 0
+            || self.mail.rows.values().any(|m| m.state == 1 || m.attached())
+    }
+
     /// 邮件在角色选择时随 GameUi 重建，关窗时保留已同步页面。
     pub(crate) fn mail_open(&self) -> bool {
         self.manager.find(INBOX).is_some()
@@ -169,6 +282,33 @@ impl GameUi {
     pub(super) fn mail_choosing(&self) -> bool {
         self.mail_open() && self.mail.tab == 1
     }
+    /// 临时容器只占用当前实例。背包、宠物、装扮和快捷栏共用剩余数量。
+    pub(super) fn reserved_mail_item(&self, assets: &Assets) -> Result<Option<(ItemAddress, u32)>> {
+        let d = &self.mail.draft;
+        if !self.mail_choosing() || d.item == 0 {
+            return Ok(None);
+        }
+        let source = ItemAddress {
+            space: d.space,
+            slot: d.slot,
+            id: d.item,
+        };
+        let remaining = if assets
+            .equipped_catalog()?
+            .1
+            .stackables
+            .contains_key(&d.item)
+        {
+            self.data
+                .inventory
+                .item(d.space, d.slot)
+                .map_or(0, |i| i.additional.saturating_sub(d.count))
+        } else {
+            0
+        };
+        Ok(Some((source, remaining)))
+    }
+
     /// 阅读或寄信确认时禁止操作底层列表。
     pub(super) fn mail_modal(&self) -> bool {
         self.manager.find(READ).is_some() || self.manager.find(CONFIRM).is_some()
@@ -187,8 +327,7 @@ impl GameUi {
             self.close_letter()?;
             self.manager.close_popup_type(21)?;
             self.manager.proc();
-            self.mail.draft = Draft::default();
-            self.mail.gold.clear();
+            self.mail.reset_draft();
             self.mail.tab = 0;
             self.mail.scroll = 0;
         }
@@ -209,11 +348,26 @@ impl GameUi {
         self.mail.draft.item = a.id;
         self.mail.draft.count = count;
     }
+    /// 邮箱、未读提示和社区菜单共用大区与收件箱初始化。
+    pub(crate) fn open_mail(&mut self, assets: &Assets, channel: Option<&dnf_protocol::channel::ChannelInfo>) -> Result<()> {
+        // 42389F 保存 CHANNELINFO 大区字节，9FC7D0 对零及越界值使用首组。
+        let groups = &dnf_protocol::channel::GROUPS;
+        let number = channel.context("missing mailbox channel")?.group;
+        let group = groups
+            .get(usize::from(number.saturating_sub(1)))
+            .unwrap_or(&groups[0]);
+        self.mail.gm_senders = dnf_pvf::channel::gm_senders(&assets.pvf, group)?;
+        self.close_storage()?;
+        self.close_emblem()?;
+        self.close_npc()?;
+        self.manager.open(INBOX, [78, 153])?;
+        Ok(())
+    }
     /// 收件箱、寄信和保存页的事件。仓库与赠礼不能同时选取相同物品。
     pub(crate) fn mail_events(
         &mut self,
         assets: &Assets,
-        scene: &Scene,
+        scene: &mut Scene,
         events: &[UiEvent],
         modal: &mut Option<Modal>,
         channel: Option<&dnf_protocol::channel::ChannelInfo>,
@@ -228,29 +382,16 @@ impl GameUi {
                 && events
                     .iter()
                     .filter(|e| matches!(e.kind, EventKind::Clicked))
-                    .filter_map(|e| {
-                        scene
-                            .town_npcs
-                            .iter()
-                            .find(|n| n.control == e.control)?
-                            .index
-                    })
-                    .any(|id| {
-                        dnf_pvf::npc::Npc::load(&assets.pvf, id)
-                            .is_ok_and(|n| n.role("[post box]").is_some())
+                    .any(|e| {
+                        e.name == "hud:mail"
+                            || scene
+                                .town_npcs
+                                .iter()
+                                .find(|n| n.control == e.control)
+                                .is_some_and(|n| n.post_box)
                     })
             {
-                // 42389F 保存 CHANNELINFO 大区字节，9FC7D0 对零及越界值使用首组。
-                let groups = &dnf_protocol::channel::GROUPS;
-                let number = channel.context("missing mailbox channel")?.group;
-                let group = groups
-                    .get(usize::from(number.saturating_sub(1)))
-                    .unwrap_or(&groups[0]);
-                self.mail.gm_senders = dnf_pvf::channel::gm_senders(&assets.pvf, group)?;
-                self.close_storage()?;
-                self.close_emblem()?;
-                self.close_npc()?;
-                self.manager.open(INBOX, [78, 153])?;
+                self.open_mail(assets, channel)?;
                 return Ok((true, Some(Request::Open)));
             }
             return Ok((false, None));
@@ -266,7 +407,12 @@ impl GameUi {
         for e in events {
             if active == INBOX
                 && self.mail_choosing()
-                && let EventKind::ItemPicked(a) | EventKind::ItemRightClicked(a) = e.kind
+                && let EventKind::ItemDropped {
+                    source: a,
+                    destination,
+                } = e.kind
+                && destination.space == super::emblem::TEMP_SPACE
+                && a.id != 0
             {
                 let cat = assets.equipped_catalog()?;
                 if let Some(i) = self
@@ -282,12 +428,10 @@ impl GameUi {
                 {
                     if dst.stackable && i.additional > 1 {
                         self.inventory.stack_number = Some(CNRDStackNumberSet {
-                            source: a,
-                            destination: None,
+                            action: super::stack_number::StackAction::Mail(a),
                             pointer: scene.pointer.unwrap_or_default(),
                             maximum: i.additional,
                             text: i.additional.to_string(),
-                            discard: None,
                         });
                     } else {
                         self.attach_mail(a, 1)
@@ -302,6 +446,10 @@ impl GameUi {
             }
             let name = e.name.as_str();
             match &e.kind {
+                EventKind::Focus(true) if name == "mail:text" => {
+                    self.mail.editing_body = true;
+                    continue;
+                }
                 EventKind::TextChanged(t) => {
                     match name {
                         "mail:to" => self.mail.draft.to = t.clone(),
@@ -315,6 +463,27 @@ impl GameUi {
                         }
                         "mail:text" => self.mail.draft.text = t.clone(),
                         _ => {}
+                    }
+                    continue;
+                }
+                EventKind::Selection(index) if name == "mail:to" => {
+                    // 9FEA36 首行为全体公会成员，仅会长和副会长可选。
+                    if *index == 0 {
+                        if self.data.guild.as_ref().is_some_and(|g| {
+                            g.master || matches!(self.data.guild_grade, Some(1 | 2))
+                        }) {
+                            self.mail.clear_attachment();
+                            self.mail.draft.to = assets.strings.getStr(6586)?.to_owned();
+                        } else {
+                            let id = scene.find(name)?;
+                            if let Some(editor) = &mut scene.states[id.index()].editor {
+                                editor.replace(&self.mail.draft.to);
+                            }
+                            *modal = Some(notice(6585)?);
+                        }
+                    } else if let Some(recipient) = self.mail.recipients.get((*index - 1) as usize)
+                    {
+                        self.mail.draft.to.clone_from(recipient);
                     }
                     continue;
                 }
@@ -342,7 +511,8 @@ impl GameUi {
             }
             let mut request = None;
             match name {
-                "mail:close" | "mail:leave" => self.close_mail()?,
+                "mail:close" => self.close_mail()?,
+                "mail:leave" => self.mail.reset_draft(),
                 "mail:cancel" | "letter:close" | "confirm:close" => self.close_letter()?,
                 "mail:inbox" | "mail:saved" => {
                     self.mail.tab = if name == "mail:inbox" { 0 } else { 2 };
@@ -360,7 +530,11 @@ impl GameUi {
                 "mail:more" => self.mail.line += 1,
                 "mail:back" => self.mail.line = self.mail.line.saturating_sub(1),
                 "mail:submit" => {
-                    let d = &self.mail.draft;
+                    let d = self.mail.outgoing(assets)?;
+                    // 避免把公会选项当作同名的单个角色寄出。
+                    if d.to == assets.strings.getStr(6586)? {
+                        continue;
+                    }
                     if d.to.is_empty() {
                         *modal = Some(notice(2053)?)
                     } else if d.text.contains('%') {
@@ -375,7 +549,7 @@ impl GameUi {
                 }
                 "mail:accept" => {
                     self.close_letter()?;
-                    request = Some(Request::Send(self.mail.draft.clone()));
+                    request = Some(Request::Send(self.mail.outgoing(assets)?));
                 }
                 "mail:extract" | "mail:attachment" if active == INBOX => {
                     self.mail.clear_attachment()
@@ -459,6 +633,7 @@ impl GameUi {
                             (key, m)
                         }));
                     }
+                    self.mail.unloaded = 0;
                     self.mail.remaining = left;
                 }
                 Request::Extract(id) => {
@@ -481,9 +656,11 @@ impl GameUi {
                         self.close_letter()?
                     }
                 }
-                Request::Send(_) => {
-                    self.mail.draft = Draft::default();
-                    self.mail.gold.clear();
+                Request::Send(sent) => {
+                    self.mail.recipients.retain(|n| *n != sent.to);
+                    self.mail.recipients.insert(0, sent.to);
+                    self.mail.recipients.truncate(10);
+                    self.mail.reset_draft();
                     message = Some(2063);
                 }
             },
@@ -644,7 +821,7 @@ impl GameUi {
             window::FrameStyle {
                 name: "mail",
                 cells: [19, 20],
-                accessory: 0,
+                accessory: 5,
                 title: &title,
             },
             focused,
@@ -685,43 +862,41 @@ impl GameUi {
                     assets,
                     font,
                     &format!("mail:label:{key}"),
-                    &label,
+                    &label.replace(" :", ":"),
                     [x + dx, y + dy, 56, 15],
                     LABEL,
                 )?;
             }
-            editor(
-                scene,
-                assets,
-                font,
-                "mail:to",
-                &d.to,
-                [x + 57, y + 46, 170],
-                12,
-            )?;
+            b.recipient_combo(scene, assets, font, [x, y])?;
             editor(
                 scene,
                 assets,
                 font,
                 "mail:text",
                 &d.text,
-                [x + 4, y + 171, 217],
-                512,
+                [x + 8, y + 70, 207],
+                255,
             )?;
-            let mut lines = layout::lines(font, &d.text, 217)?;
-            // 当前正在编辑的那一行已有光标和文字，预览只显示此前折行。
-            lines.pop();
-            for (j, l) in lines.iter().skip(lines.len().saturating_sub(6)).enumerate() {
-                layout::text(
-                    scene,
-                    assets,
-                    font,
-                    &format!("mail:preview:{j}"),
-                    l,
-                    [x + 4, y + 69 + j as i32 * 15, 217, 15],
-                    [255, 227, 171, 255],
-                )?;
+            let body = scene.find("mail:text")?;
+            let outgoing = b.outgoing(assets)?;
+            let edit = scene.states[body.index()]
+                .editor
+                .as_mut()
+                .context("mail text")?;
+            if !b.editing_body && d.text.is_empty() {
+                edit.placeholder = Some(outgoing.text.clone());
             }
+            let count = encoding_rs::GBK.encode(&outgoing.text).0.len();
+            let counter = format!("({count}/255)");
+            layout::text(
+                scene,
+                assets,
+                font,
+                "mail:length",
+                &counter,
+                [x + 170, y + 174, 56, 14],
+                LABEL,
+            )?;
             editor(
                 scene,
                 assets,
@@ -736,47 +911,81 @@ impl GameUi {
                 .inventory
                 .currency(0)
                 .unwrap_or(0)
-                .saturating_sub(d.gold)
-                .saturating_sub(d.fee());
-            layout::text(
-                scene,
-                assets,
-                font,
-                "mail:balance",
-                &left.to_string(),
-                [x + 48, y + 216, 85, 15],
-                LABEL,
-            )?;
+                .checked_sub(d.gold)
+                .and_then(|gold| gold.checked_sub(d.fee()));
+            if let Some(left) = left {
+                layout::text(
+                    scene,
+                    assets,
+                    font,
+                    "mail:balance",
+                    &currency_number(left),
+                    [x + 29, y + 216, 104, 15],
+                    LABEL,
+                )?;
+            } else {
+                let message = assets.strings.getStr(2066)?.to_owned();
+                layout::text(
+                    scene,
+                    assets,
+                    font,
+                    "mail:balance",
+                    &message,
+                    [x + 53, y + 198, 130, 15],
+                    LABEL,
+                )?;
+            }
             layout::text(
                 scene,
                 assets,
                 font,
                 "mail:fee",
-                &d.fee().to_string(),
-                [x + 174, y + 216, 53, 15],
+                &currency_number(d.fee()),
+                [x + 162, y + 216, 65, 15],
                 LABEL,
             )?;
-            if d.item != 0 {
-                item_icon(scene, assets, "mail:item", d.item, [x + 195, y + 196])?;
-                layout::text(
-                    scene,
-                    assets,
-                    font,
-                    "mail:count",
-                    &d.count.to_string(),
-                    [x + 195, y + 210, 30, 14],
-                    [255; 4],
-                )?;
-            }
-            hit(
+            let pos = [x + 196, y + 197];
+            let slot = hit(
                 scene,
                 assets,
                 font,
                 "mail:extract",
                 "",
-                [x + 191, y + 191, 36, 36],
+                [pos[0] - 2, pos[1] - 2, 32, 32],
             )?;
-            layout::numbered_button(
+            let mut item = self
+                .data
+                .inventory
+                .item(d.space, d.slot)
+                .filter(|i| d.item != 0 && i.id == d.item)
+                .cloned();
+            if let Some(i) = &mut item {
+                item_icon(scene, assets, "mail:item", i.id, [x + 195, y + 196])?;
+                if assets.equipped_catalog()?.1.stackables.contains_key(&i.id) {
+                    i.additional = d.count;
+                }
+            }
+            scene.item_slot(
+                slot,
+                pos,
+                super::item_info::MAIL_ITEM,
+                super::emblem::TEMP_SPACE,
+                0,
+                item.as_ref(),
+            );
+            scene.item_route(
+                slot,
+                super::emblem::TEMP_SPACE,
+                None,
+                assets.equipped_catalog()?,
+            );
+            scene.register_help_at(
+                slot,
+                [0, 0, 32, 32],
+                crate::help::HelpAnchor::AboveLeft([2, 2]),
+                assets.strings.getStr(5494)?.to_owned(),
+            )?;
+            let submit = layout::numbered_button(
                 scene,
                 assets,
                 font,
@@ -784,6 +993,13 @@ impl GameUi {
                 21113,
                 [x + 59, y + 238],
                 12,
+            )?;
+            scene.set_disabled(
+                submit,
+                left.is_none()
+                    || d.to == assets.strings.getStr(6586)?
+                    || !outgoing.valid()
+                    || (d.item != 0 && item.is_none()),
             )?;
             layout::numbered_button(
                 scene,

@@ -766,6 +766,7 @@ dependencies = [
  "rcgen",
  "rusqlite",
  "rustls",
+ "serde_json",
 ]
 
 [[package]]

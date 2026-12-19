@@ -24,7 +24,46 @@
 
 编号清单中带孔的 `[avatar type select]` 销售行共有五种排列。AA 2,907 行，BB 2,537 行，CC 2,702 行，DD 2,758 行，SCC 385 行。这里按销售行统计，允许同一物品出现多次。原窗口保留单孔布局，本地注册销售行没有单孔样本。证据清单的 `socket_rows` 和 `target_types` 分别保留 EQU 孔顺序与 STK 原始目标色声明。
 
-A29850 选帧，9C0C00 选说明颜色，A2AE79 判定两边掩码的交集。混色徽章只占实际落点的一个孔。错误颜色使用 A47B 与表中词条。当前 STK 没有 `[add avatar socket]` 道具，命令 219 不在本功能内。
+A29850 选帧，9C0C00 选说明颜色，A2AE79 判定两边掩码的交集。混色徽章只占实际落点的一个孔。错误颜色使用 A47B 与表中词条。
+
+## 无孔装扮与镶孔生成器
+
+本版 `stackable/stackable.lst` 的 7421 指向 `stackable/event/emblem/emblem_drill.stk`。中文表 `Strings/stackable.txt` 的 name_7421 为「镶孔生成器」。它声明 `[stackable type]` 为 `[etc]`，没有 `[add avatar socket]` 动作标签。58BBCE 比对编号 0x1CFD，58BC64..58BC86 打开装扮页并进入模式 0x21。城镇中右键使用背包里的生成器，或按对应快捷键。左键选择一件未穿戴、没有徽章孔的稀有装扮或稀有克隆装扮。取消不消耗，确认成功扣一件。结果窗关闭后，可用 Shift + 右键继续镶嵌。
+
+### 选择和窗口
+
+- 选择时显示[装扮转换指针](../resources/game-cursor.md#镶孔生成器与装扮转换)。9693CB、96942A 在模式 21h 下跳过普通抓取，96887C 跳过右键穿脱。9694A0、969C32 在左键释放时检查穿戴区 968780，穿戴中显示 42080。装扮栏走 9686A0、968EC0、952980。
+- 952980..952A07 先检查类型位 2，再经装备虚表 D29DFC +CC 调用 45A3D0，检查 +120 返回的孔位向量是否为空。+18 取记录，402180 读 +1C，要求等于 3。8DB65D..8DB680、469DE5、48BE20 确认这里是 `[grade]`。例如 40681 和 42601 的 `[grade]` 为 3，`[rarity]` 为 2。无效目标显示 42081，有效目标清除选择模式并打开 159。
+- 995A60、9A11C0 初始化 CNRDAddAvatarSocketConfirmWindow。9A0E50 按 640 × 480 居中，内框 18 × 12 格。9A0F40 在 (6,15)、(6,94) 绘制 Popup.img 第 90 帧，透明度 0x33。装扮和媒介图标各偏移 (1,1)，媒介名用 0x677 格式。提示 42086 在 (9,60)，确认和取消 21400、21401 在 (49,137)、(112,137)。9A0EA0 处理按钮，取消关闭窗口。
+- 995B70、9A1730、9A1790 初始化居中的 160 号 CNRDAddAvatarSocketResultWindow，内框 18 × 8 格。9A1630 读取更新后的实例，(12,37) 绘行底，(13,38) 绘图标，(43,48) 绘名称。提示 42087 在 (9,14)，(88,78) 使用 Popup.img 9、10、11 帧。标题沿用 99131E 的 21080，42088 在 97F1C2 的 NPC 菜单路径。
+
+### ADD_AVATAR_SOCKET
+
+9A10E0、9A1123 直接用 7421 取图标和名称。9A1486..9A1566 查找装扮槽和道具槽，以命令 219 发送 u16 装扮槽、u32 装扮编号、u16 道具槽。参考服 AvatarCompoundHandlers.cs 的 Handle_ADD_AVATAR_SOCKET 也有 7421 分支，不能仅按动作标签检索。486430 按目标实例查槽，486370 从低槽向高槽查找道具，缺失时 9A1595 显示 0x67A。9A14BF 检查两个容器的待处理记录，9A14F8 占用后发送，415463 释放。项目由会话的待处理请求阻止重复提交。
+
+参考服 Handle_ADD_AVATAR_SOCKET 和 CharacterStore.Trade.cs 的 AddAvatarSockets 在事务内消费一件，再写入孔位。参考服另有装扮和媒介 `Grade` 相等的条件，但本版 7421 是等级 1。照搬会拒绝原 EXE 接受的等级 3，同时允许等级 1。项目按 9529AE 的等级 3 判定。使用本版 AvatarSocketRules.ReadAvatarSocketPlan 对应的首个非空 `[avatar type select]` 孔位方案，部位小于 8，保留装扮实例原属性和期限。开孔和 214 共用 EmblemPlan、实例校验、条件写入和堆栈事务，空字节旧记录和 30 个零字节均可开孔。角色租约、城镇状态、双方锁、真实格和数量由服务端复核。
+
+成功先发空间 1 的通知 14，再发 219 正文 `01 | u16 装扮槽 | u16 道具槽`。415313..4153E8 按道具槽扣一，末件移除，播放 NAVATA_EMBLEM_OK，按装扮槽打开 160。项目在连接、画面及服务端快照各自应用一次扣减。失败正文为 `00 | u8 错误码`，4153EA..415458 将 17、4、22、19 分别映射到 42082、42083、42084、42085。
+
+**项目指定的期限例外** 仅取消 7421 的过期时间。原始 STK 的 `[expiration date]` 为 1244473200，Script.pvf 保持不变。物品目录加载和说明读取跳过该字段，发放和库存判定使用永久期限，角色库存清理时对背包和仓库中仍存在的 7421 清零旧截止日。不会重建已经被清除的物品。当前 PVF 的 SHP、ETC、QST 未查到直接引用 7421，无法据此确认仍有常驻获取渠道。
+
+[开孔测试](../../tests/test_avatar_drill.py) 在隔离映像执行 952980、45A3D0、9A1470 和 415313。查槽、字段读取与外部对象使用桩，保留原条件分派、命令构造和回包游标。另用临时角色回放真实客户端和频道，覆盖自助领取、快捷栏末件、无孔旧装扮、克隆、拒绝及回滚、开孔后镶嵌和重登。
+
+## 装扮图标上的孔位
+
+483C40 经虚表 +AC 调用 483660。483741 在绘制图标后调用虚表 +10，装备虚表 D29DFC 对应 460D10。部位 0 至 8 使用实例 +830 的孔位向量，步长 0x18。460DF9、460E6A 均调用 45A410。孔位在 483750 的附着边框和 483CB5 的条件遮罩之前绘制。商城衣柜、背包和穿戴栏共用这一层。图像来自 4409B6 注册的第 0x4C 项 `Sprite/Interface/avatar_iconslot.img`，原 IMG SHA-256 为 `2d7592e3aaa8622d1ec5f4d72058759d108dc5e9c83b9bd9f391b05e90da73e4`。
+
+45A41A..45A44D 按十进制给出相对图标原点的五组偏移 (0,20)、(21,21)、(15,21)、(9,21)、(21,15)。白金首孔从第零项开始，其余从第一项开始。45A52C 和 45A514 选择底图帧。45A4DE 读取孔内徽章编号，大于零再叠加填充帧，保留 IMG 的裁剪偏移。无孔实例不绘制，不能按商品编号缓存整件装扮的孔位。
+
+| 孔色 | 底图帧 | 填充帧 |
+| --- | --- | --- |
+| 红 | 3 | 7 |
+| 黄 | 1 | 5 |
+| 绿 | 2 | 6 |
+| 蓝 | 0 | 4 |
+| 白金 | 8 | 9 |
+
+`tests/test_emblem.py` 在隔离映像执行 460D10、45A410，替代部位与字段读取、取图和设备提交，记录原坐标与帧序。test_icon_pixels 用这些记录及原 IMG 核验同款装扮的空孔、半满孔和穿戴三孔。商城 test_wardrobe 另核对男枪手忍者 B 款四种颜色的图标像素。
 
 ## 窗口和临时物品
 
@@ -80,7 +119,7 @@ $env:PYTHONPATH = 'tests'
 .venv/Scripts/python -X utf8 -m unittest -v test_emblem test_equipment.EquipmentSession.test_avatar_window test_equipment.EquipmentSession.test_inlay_move test_equipment.EquipmentScripts.test_effects
 ```
 
-[资源脚本](../../tools/emblem_resources.py)用本地源包选择性重打包 avatar_inchant.img、mininumberset.img 及 CLICK_BUTTON1、NAVATA_EMBLEM_MOVE 对应的声音，复用已有的 SkillBuyWindow.img 和 NAVATA_EMBLEM_OK。派生清单与包位于 `dnf-client`。
+[资源脚本](../../tools/emblem_resources.py)用本地源包选择性重打包 avatar_inchant.img、avatar_iconslot.img、mininumberset.img 及 CLICK_BUTTON1、NAVATA_EMBLEM_MOVE 对应的声音，复用已有的 SkillBuyWindow.img 和 NAVATA_EMBLEM_OK。派生清单与包位于 `dnf-client`。
 
 [Python 自动化](../../tests/test_emblem.py)有三类证据。
 

@@ -19,7 +19,9 @@ impl Store {
         seed: u32,
         selection: u16,
     ) -> Result<Option<Frame>> {
-        self.store_item_until(tx, row, id, amount, seed, selection, 0)
+        let (_, item) =
+            dnf_game::inventory::template(&self.equipment, &self.archive, id, seed, selection)?;
+        self.store_template_until(tx, row, item, amount, 0)
     }
 
     /// 装扮和堆叠物品按各自的原始期限规则限制发放，指定购买天数也不能晚于绝对截止日。
@@ -32,20 +34,17 @@ impl Store {
     }
 
     /// 商城期限从支付时计算，普通发放仍沿用装备和 STK 的原始期限。
-    pub(super) fn store_item_until(
+    pub(super) fn store_template_until(
         &self,
         tx: &Transaction<'_>,
         row: &Stored,
-        id: u32,
+        template: Item,
         amount: u32,
-        seed: u32,
-        selection: u16,
         until: i64,
     ) -> Result<Option<Frame>> {
+        let id = template.id;
         let dest = dnf_game::inventory::destination(&self.equipment, &self.archive, id)?;
-        let (space, template) =
-            dnf_game::inventory::template(&self.equipment, &self.archive, id, seed, selection)?;
-        ensure!(space == dest.space, "物品类型和库存空间不一致");
+        let space = dest.space;
         let acquired = crate::avatar::now()?;
         let expires = self.grant_deadline(id, acquired, until)?;
         ensure!(
@@ -134,9 +133,9 @@ impl Session {
         Ok(())
     }
 
-    /// 只向已进入城镇的本会话角色发放一件。选图和入图期间保留冻结的库存。
+    /// 只向已进入城镇的本会话角色发放，按脚本分栏验证数量，整笔入库。
     fn claim_transaction(&self, store: &Store, reader: Reader<'_>) -> Result<Option<(i64, Frame)>> {
-        let dnf_protocol::inventory::ClaimItem { id, selection } =
+        let dnf_protocol::inventory::ClaimItem { id, selection, amount } =
             dnf_protocol::inventory::ClaimItem::read(reader)?;
         let row = self.selected.as_ref().context("未选中角色")?;
         ensure!(
@@ -149,9 +148,10 @@ impl Session {
                 && store.parties.run(self.actor_id).is_none(),
             "角色不在城镇"
         );
-        dnf_game::inventory::destination(&store.equipment, &store.archive, id)?
+        let category = dnf_game::inventory::destination(&store.equipment, &store.archive, id)?
             .claim_category(id)
             .context("该分栏不支持自助领取")?;
+        ensure!(amount == 1 || category.allows_quantity(), "该分栏只能逐件领取");
         // 属性来源仅为当前物品的 EQU。具体下标由 template 共用的装扮校验再核对。
         let choices = store
             .equipment
@@ -165,7 +165,7 @@ impl Session {
             !Store::read_growth(&tx, &mut row.clone())?,
             "角色资料正在变更"
         );
-        let Some(frame) = store.store_item(&tx, row, id, 1, 0, selection.unwrap_or_default())?
+        let Some(frame) = store.store_item(&tx, row, id, amount, 0, selection.unwrap_or_default())?
         else {
             return Ok(None);
         };

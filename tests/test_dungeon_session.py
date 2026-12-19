@@ -117,6 +117,31 @@ class DungeonSession(unittest.TestCase):
         self.assertEqual(states['entry']['flow']['page'], 'dungeon')
         self.assertEqual(data['flow']['page'], 'select')
 
+    def test_learn_before_first_room(self):
+        """林纳斯处学习强制鬼斩后不重登，首房确认应使用刚学到的非零槽技能。"""
+        from test_npc import click
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=2')
+            db.execute('UPDATE character_progress SET skill_points=10, sp_awarded_level=2')
+            db.execute('INSERT INTO character_tutorial_modules SELECT character_id,45 FROM characters')
+        events = gate_events()
+        street = 3 + len(town.enter_street())
+        events[street:street] = click(30, 235) + [
+            dict(type='click', control=k)
+            for k in ('npc:learn', 'learn:page:3', 'learn:skill:28', 'learn:accept')
+        ] + [dict(type='wait_server'), dict(type='checkpoint', name='learned'),
+             dict(type='click', control='learn:exit')]
+        events += [dict(type='click', control='worldmap-start'), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=2400)]
+        data, _ = self.ui(events, 'learn-entry')
+        info = data['checkpoints']['learned']['game_ui']['data']['skill_info']
+        self.assertIn([132, 28, 1], info['skills'])
+        self.assertEqual(info['sp'], 0)
+        self.assertEqual(data['flow']['page'], 'dungeon')
+        self.assertEqual(data['dungeon']['phase'], 'Ready')
+
     def test_seeded_item_move(self):
         """开发种子角色在同一连接上移动徽章再进图，命令 19 与 40 共享掩码和新库存。"""
         self.stop()
@@ -215,6 +240,28 @@ class DungeonSession(unittest.TestCase):
             self.assertEqual((w, h), (640, 480))
             self.assertEqual(hashlib.sha256(b''.join(rows)).digest(), hashlib.sha256(expected).digest(), label)
 
+    def check_score_panel(self):
+        """在隐藏评分的同一帧独立叠加原图，核对标签、两行百分比、被击和评级的最终像素。"""
+        root = characters.ROOT / 'dnf-client'
+        name = 'sprite/common/etc/combo.img'
+        manifest = json.loads((root / 'dungeon-monster-hud.json').read_bytes())
+        package, entry = next((p, e) for p in manifest['packages'] for e in p['entries'] if e['path'] == name)
+        with (root / package['output']).open('rb') as stream:
+            stream.seek(entry['offset'])
+            raw = stream.read(entry['bytes'])
+        image = parse_img(raw)
+        reference = characters.Reference()
+        reference.images[name] = (raw, image)
+        reference.canvas = bytearray(b''.join(png(self.root / 'score-hidden.png')[2]))
+        panel = image['frames'][153]
+        for frame, x, y in [(153, 570 - panel['trim_x'], 308), (164, 567, 308), (164, 552, 324),
+                            (154, 553, 308), (154, 538, 324), (154, 583, 340), (165, 567, 356)]:
+            reference.sprite(name, frame, (x, y), alpha=165)
+        rows = png(self.root / 'score-restored.png')[2]
+        for y in range(308, 370):
+            start = y * 640 * 3
+            self.assertEqual(rows[y][538*3:628*3], reference.canvas[start+538*3:start+628*3], y)
+
     def test_play(self):
         """登录、进入洛兰、实际移动和动作，返回选角释放房间。"""
         self.create()
@@ -246,8 +293,8 @@ class DungeonSession(unittest.TestCase):
             events.extend(dict(type='tick', milliseconds=min(32, ms-at)) for at in range(0, ms, 32))
 
         for label in ('score-hidden', 'score-restored'):
-            events.extend([dict(type='key', key='End'), dict(type='tick', milliseconds=16),
-                           dict(type='checkpoint', name=label)])
+            events.extend([dict(type='key', key='End'),
+                           dict(type='checkpoint', name=label, screenshot=str(self.root / (label + '.png')))])
         hold('ArrowUp', 820, 'up')
         advance(96)
         hold('ArrowLeft', 420, 'move')
@@ -288,9 +335,10 @@ class DungeonSession(unittest.TestCase):
         self.check_entry_audio(entry, 3)
         self.assertEqual(entry['flow']['page'], 'dungeon')
         self.assertNotIn('score-panel', states['score-hidden']['control_names'])
+        self.check_score_panel()
         for point in (entry, states['score-restored']):
             labels = dict(zip(point['control_names'], point['ui']['states']))
-            for name, pos in [('panel', [570, 308]), ('style-0', [553, 308]),
+            for name, pos in [('panel', [585, 308]), ('style-0', [553, 308]),
                               ('technic-0', [538, 324]), ('hits-0', [583, 340]),
                               ('grade', [567, 356])]:
                 item = labels['score-' + name]

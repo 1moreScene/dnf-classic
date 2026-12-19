@@ -12,13 +12,15 @@
 | `[substitutive names]`、`[dialog]` | 替换文字列表、可重复的七个整数及一个对话文本。对白七列触发语义未全部验证 |
 | `[npc index]`、`[complete npc index]`、`[delete npc index]` | 发放人、完成时交付人、进行期间应隐藏的 NPC。交付人缺省或 −1 时使用发放人 |
 | `[exposed by npc]`、`[event]`、`[cant giveup]` | NPC 可见、活动任务、禁止放弃 |
-| `[effect after clear quest]`、`[searching information]` | 完成后影响标记与搜索信息标记，后续消费者未核完 |
+| `[effect after clear quest]` | 完成后影响标记，后续消费者未核完 |
+| `[searching information]` | 9163FB 写入任务 +241，9893E0 对值为零的任务隐藏追踪复选框。未声明时允许追踪。 |
 | `[job]`、`[grow type]`、`[target character]` | 旧职业、转职限制与可重复的职业、转职、觉醒三元组。−1 表示该项无限制 |
 | `[level]`、`[PVP RANK]`、`[creature kind]`、`[creature level]` | 等级区间、决斗等级下限、宠物种类及等级 |
 | `[job change quest]`、`[grow number]` | 任务分类中的转职、觉醒、宠物进化、副职业标志，以及成长编号 |
 | `[pre required quest]`、`[collision quest]`、`[relation quest]` | 前置组内全满足，组间任选一组。互斥项排除进行中或已完成任务。关联任务号独立保存 |
 | `[type]`、`[sub type]`、`[int data]` | 七类目标见下表。没有子类型时保留缺省状态 |
-| `[appear map]`、`[depend give item]` | 四个地图参数与接取时补足的物品编号、数量对 |
+| `[appear map]` | 地下城编号、第二列（本版有效声明均为 -1）、任务地图编号、出现概率。四列全为 -1 表示无规则。参考服将 0 至 99 的随机整数与末列作小于或等于比较，命中后替换一个未选为领主房的候选格。详见[任务迷宫](../../../resources/quest.md#任务迷宫难度和入场物品) |
+| `[depend give item]` | 接取时补足的物品编号、数量对 |
 | `[clear reward item]` | 地下城、难度、物品、试验次数、概率、持有上限 |
 | `[monster reward item]`、`[enemy reward item]` | 在通关奖励六列前增加怪物编号，或增加敌人编号和敌人类型 |
 | `[difficulty]`、`[gold multiple]` | questparameter.etc 中的经验权重名、金币百分比 |
@@ -91,7 +93,7 @@
 | [2] | 1 | 1 | sample/questsample.qst:89 | 词法识别；语义待验证 |
 | [PVP RANK] | 2 | 2 | quest/pvp/dan3.qst:19 | 词法识别；语义待验证 |
 | [account quest] | 12 | 12 | quest/event/citris_open.qst:47 | 词法识别；语义待验证 |
-| [appear map] | 76 | 76 | quest/epic/3-4(1).qst:46 | 词法识别；语义待验证 |
+| [appear map] | 76 | 76 | quest/epic/3-4(1).qst:46 | 任务房间声明，四列含义及有效值范围见上表 |
 | [auto display] | 1 | 1 | sample/questsample.qst:89 | 词法识别；语义待验证 |
 | [cant giveup] | 15 | 15 | quest/skycastle(new)/epic3-2(8).qst:19 | 词法识别；语义待验证 |
 | [character quest] | 8 | 8 | quest/event/citris_60lv.qst:41 | 词法识别；语义待验证 |
@@ -148,7 +150,7 @@
 | [reward int data] | 2103 | 2103 | quest/epic/1-6.qst:28 | 词法识别；语义待验证 |
 | [reward selection int data] | 2054 | 2054 | quest/epic/1-6.qst:32 | 词法识别；语义待验证 |
 | [reward type] | 2081 | 2081 | quest/epic/1-6.qst:26 | 词法识别；语义待验证 |
-| [searching information] | 9 | 9 | quest/epic/hon1.qst:9 | 词法识别；语义待验证 |
+| [searching information] | 9 | 9 | quest/epic/hon1.qst:9 | 是否允许追踪。为零时在进行中的任务中隐藏复选框。 |
 | [set team] | 1 | 1 | sample/questsample.qst:235 | 词法识别；语义待验证 |
 | [solve message] | 2100 | 2100 | quest/epic/1-6.qst:40 | 词法识别；语义待验证 |
 | [sub type] | 2100 | 2098 | quest/epic/1-6.qst:21 | 词法识别；语义待验证 |

@@ -36,6 +36,7 @@ class RecoveryChannel(unittest.TestCase):
     def test_server(self):
         """加载期间、等级、复合效果、空间、旧快照与共享冷却拒绝，尾件删除和数据库一致。"""
         rows = [(3, 1000, 2), (41, 1001, 3), (42, 1002, 1), (43, 1013, 2), (44, 1074, 2), (45, 6516, 2)]
+        rows.extend([(47, 8, 2), (48, 1032, 1), (49, 1085, 2)])
         peer, loading = self.loading_peer(materials=rows)
         currency, _ = loading_data(self.root, '加载校验')
         denied = (1, 47, bytes([0, 19, 0]))
@@ -63,15 +64,43 @@ class RecoveryChannel(unittest.TestCase):
         kind, op, body = peer.receive()
         self.assertEqual((kind, op, struct.unpack_from('<HI', body, 3)), (0, 14, (42, 0xffffffff)))
         rows.pop(2)
+        # 雷米与精灵啤酒共享组 2，魔力果汁则可以连续使用。
+        self.assertEqual(use(47), (1, 47, bytes([1, 47, 0, 0])))
+        kind, op, body = peer.receive()
+        self.assertEqual((kind, op, struct.unpack_from('<HII', body, 3)), (0, 14, (47, 8, 1)))
+        rows[-3] = (47, 8, 1)
+        self.assertEqual(use(47), denied)
+        self.assertEqual(use(48), denied)
+        for left in (1, 0):
+            self.assertEqual(use(49), (1, 47, bytes([1, 49, 0, 0])))
+            kind, op, body = peer.receive()
+            self.assertEqual((kind, op, struct.unpack_from('<HI', body, 3)),
+                             (0, 14, (49, 1085 if left else 0xffffffff)))
+            if left:
+                rows[-1] = (49, 1085, left)
+            else:
+                rows.pop()
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot>=3 ORDER BY slot').fetchall(), rows)
 
     def test_input(self):
         """城镇不扣道具，首房快捷键和右键都等成功回包，连续使用同组只扣一次。"""
+        self.check_input((1000, 1002, 1001), (1, 1))
+
+    def test_derived_input(self):
+        """快捷键使用雷米，右键尝试同组精灵啤酒，再右键使用魔力果汁。"""
+        self.check_input((8, 1085, 1032), (1, 2))
+
+    def test_remy_right_click(self):
+        """先用普通 HP 药并验证同组拦截，再右键使用最后一件雷米。"""
+        self.check_input((1000, 8, 1001), (2, 1))
+
+    def check_input(self, ids, sounds):
+        """按相同操作比较 STK 声明及物品工厂派生的恢复效果。"""
         self.create()
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
-                           'SELECT character_id,0,?,?,? FROM characters', [(3,1000,2), (4,1002,1), (5,1001,2)])
+                           'SELECT character_id,0,?,?,? FROM characters', [(3,ids[0],2), (4,ids[1],1), (5,ids[2],2)])
         first = [key('Digit1', True), key('Digit1', False), dict(type='wait_server')]
         events = dungeon.gate_events()
         events[3:3] = first + [dict(type='checkpoint', name='town')]
@@ -90,12 +119,80 @@ class RecoveryChannel(unittest.TestCase):
         self.assertNotIn('4', bag('used'))
         self.assertEqual(bag('used')['5']['additional'], 2)
         tags = [v['Play']['tag'] for v in states['used']['audio']['commands'] if 'Play' in v]
-        for tag in ('HP_RECOVERED','MP_RECOVERED','ALERT_1'):
-            self.assertEqual(tags.count(tag), 1, tags)
+        for tag, count in zip(('HP_RECOVERED','MP_RECOVERED','ALERT_1'), (*sounds, 1)):
+            self.assertEqual(tags.count(tag), count, tags)
 
 
 class RecoveryRules(unittest.TestCase):
     """从独立 PVF 清单对比 Rust 实际开放集合。"""
+
+    def test_tower_gate(self):
+        """原 4C746E 读取塔内使用限制，原 483BE0 判区间，核对物品 24 例外和上下界。"""
+        from test_monster_control import OriginalMaster
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_EDI, UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP
+        u = OriginalMaster()
+        scene, dungeon, item = 0x2060000, 0x2061000, 0x2062000
+        u.write(u.module + 0x100 + 0x8c, 0x2063000)
+        u.cpu.mem_write(0x2063000, struct.pack('<BIB', 0xb8, scene, 0xc3))
+        u.write(scene + 0x94, dungeon)
+        u.write(item, u.table)
+        u.write(u.table + 0x18, 0x2063100)
+        u.cpu.mem_write(0x2063100, bytes.fromhex('8bc1 c3'))
+        # 4C74B3 进入失败返回，4C74BD 继续其余资格检查。
+        u.cpu.hook_add(UC_HOOK_CODE, lambda cpu, *_: cpu.emu_stop(), begin=0x4c74b3, end=0x4c74b3)
+        for index in (8, 24, 6499, 6500, 6501, 6516, 6999, 7000):
+            u.write(item + 8, index)
+            for limited in (0, 1):
+                u.write(dungeon + 0x284, limited)
+                u.cpu.reg_write(UC_X86_REG_ESI, item)
+                u.cpu.reg_write(UC_X86_REG_EDI, u.obj)
+                u.cpu.reg_write(UC_X86_REG_ESP, u.stack)
+                u.cpu.emu_start(0x4c746e, 0x4c74bd, count=80)
+                expected = 0x4c74bd if not limited or index == 24 or 6500 <= index < 7000 else 0x4c74b3
+                self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), expected, (index, limited))
+
+    def test_factory(self):
+        """从 5956A0 按编号分派到实际虚表，截取恢复构造参数，使用者 HP、MP 上限均为 1000。"""
+        from test_monster_control import OriginalMaster
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_EBX, UC_X86_REG_ESP
+        u = OriginalMaster()
+        item, effect = 0x2061000, 0x2062000
+        u.write(effect, u.table)
+        u.write(u.table + 0x50, 0x2063000)
+        u.write(u.table + 0x244, 0x2063100)
+        u.write(u.table + 0x420, 0x2063100)
+        for address, code in [(0x58b240, '8bc1 c20400'), (0x47f700, 'c20c00'),
+                              (0x2063000, 'c21c00'), (0x2063100, 'b8e8030000 c3'),
+                              (0x472690, '8bc1 c21000'), (0x472880, '8bc1 c20c00')]:
+            u.cpu.mem_write(address, bytes.fromhex(code))
+        seen = []
+
+        def observe(cpu, address, size, user):
+            """区分 HP 的浮点参数和 MP 的整数参数，各自取紧随其后的持续毫秒。"""
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            hp = address == 0x472690
+            amount, duration = struct.unpack('<fI' if hp else '<iI', cpu.mem_read(sp + 4, 8))
+            seen.append(('hp' if hp else 'mp', amount, duration))
+
+        for address in (0x472690, 0x472880):
+            u.cpu.hook_add(UC_HOOK_CODE, observe, begin=address, end=address)
+        for index, expected in [
+            (8, [('hp', 300, 1000), ('mp', 300, 1000)]),
+            (1085, [('mp', 299, 100)]),
+            (6500, [('hp', 499, 100)]),
+            (6501, [('mp', 499, 100)]),
+            (7175, [('hp', 200, 1000), ('hp', 600, 300000)]),
+            (7176, [('mp', 200, 1000), ('mp', 600, 300000)]),
+        ]:
+            seen.clear()
+            u.cpu.mem_write(0x401e80, struct.pack('<BIB', 0xb8, item, 0xc3))
+            u.cpu.reg_write(UC_X86_REG_EBX, index)
+            self.assertEqual(u.call(0x5956a0, 0), item, index)
+            u.cpu.mem_write(0x401e80, struct.pack('<BIB', 0xb8, effect, 0xc3))
+            u.call(u.read(u.read(item) + 0xc0), item, u.obj, 0, 0)
+            self.assertEqual(seen, expected, index)
 
     def test_resources(self):
         """只读重建并核对两份资源包，独立解码每个 IMG 的全部帧。"""
@@ -147,6 +244,8 @@ class RecoveryRules(unittest.TestCase):
             rows = list(csv.DictReader(f, delimiter='\t'))
         self.assertEqual(len(rows), 377)
         self.assertEqual(sum(row['范围']=='恢复' for row in rows), 109)
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复'}, {8, 1085})
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复 死亡之塔'}, {6500, 6501})
         result = subprocess.run(['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
                                  '--config', 'profile.dev.package.dnf-client.opt-level=0',
                                  'test', '--offline', '-p', 'dnf-client', '--lib',

@@ -11,12 +11,12 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender},
+        mpsc::{self, Receiver, Sender, SyncSender},
     },
     thread,
 };
 
-// 本项目的设备缓冲策略，每块十毫秒；积压至两块后由混音线程等待，可随设备关闭退出。
+// 每块十毫秒。通常预混一块，大回调或欠载时启用第二块。先等空位再混音。
 type Block = [[f32; 2]; RATE as usize / 100];
 #[cfg(test)]
 pub(super) static SIGNAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -42,19 +42,22 @@ impl Output {
             .context("no audio output device")?;
         let config = device.default_output_config()?;
         let (blocks, rx) = mpsc::sync_channel(2);
+        let (refill, slots) = mpsc::sync_channel(2);
+        refill.try_send(())?;
+        let source = Resampler::new(rx, refill, u64::from(config.sample_rate().0));
         let failed = Arc::new(AtomicBool::new(false));
         let stream = match config.sample_format() {
-            SampleFormat::F32 => stream::<f32>(&device, &config.config(), rx, failed.clone())?,
-            SampleFormat::I16 => stream::<i16>(&device, &config.config(), rx, failed.clone())?,
-            SampleFormat::U16 => stream::<u16>(&device, &config.config(), rx, failed.clone())?,
-            SampleFormat::I32 => stream::<i32>(&device, &config.config(), rx, failed.clone())?,
-            SampleFormat::F64 => stream::<f64>(&device, &config.config(), rx, failed.clone())?,
+            SampleFormat::F32 => stream::<f32>(&device, &config.config(), source, failed.clone())?,
+            SampleFormat::I16 => stream::<i16>(&device, &config.config(), source, failed.clone())?,
+            SampleFormat::U16 => stream::<u16>(&device, &config.config(), source, failed.clone())?,
+            SampleFormat::I32 => stream::<i32>(&device, &config.config(), source, failed.clone())?,
+            SampleFormat::F64 => stream::<f64>(&device, &config.config(), source, failed.clone())?,
             other => bail!("unsupported audio output format {other}"),
         };
         let mut processor = AudioProcessor::open(root)?;
         let (tx, commands) = mpsc::channel();
         let worker = thread::Builder::new().name("audio".into()).spawn(move || {
-            loop {
+            while slots.recv().is_ok() {
                 for message in commands.try_iter() {
                     let result = match message {
                         Update::Scene(tags, listener) => processor.set_scene(&tags, listener),
@@ -117,6 +120,8 @@ impl Drop for Output {
 
 struct Resampler {
     rx: Receiver<Block>,
+    refill: SyncSender<()>,
+    reserve: bool,
     block: Block,
     index: usize,
     last: [f32; 2],
@@ -125,13 +130,38 @@ struct Resampler {
 }
 
 impl Resampler {
+    /// 首次读取先取已混好的音频，避免把初始空块播放给设备。
+    fn new(rx: Receiver<Block>, refill: SyncSender<()>, rate: u64) -> Self {
+        let block = [[0.; 2]; RATE as usize / 100];
+        Self {
+            rx,
+            refill,
+            reserve: false,
+            block,
+            index: block.len(),
+            last: [0.; 2],
+            next: [0.; 2],
+            phase: rate,
+        }
+    }
+
+    /// 回调一次需要多块或混音跟不上时，只额外申请一次，后续每取一块补一块。
+    fn enable_reserve(&mut self) {
+        if !self.reserve && self.refill.try_send(()).is_ok() {
+            self.reserve = true;
+        }
+    }
+
     /// 在设备时钟上做线性插值，跨回调保留相位；欠载时填静音，禁止等待生产者。
     fn read(&mut self, rate: u64) -> [f32; 2] {
         while self.phase >= rate {
             if self.index == self.block.len() {
                 let Ok(block) = self.rx.try_recv() else {
+                    self.enable_reserve();
                     return [0.; 2];
                 };
+                // 每取出一块只归还一个位置。设备回调不能等待混音线程。
+                let _ = self.refill.try_send(());
                 self.block = block;
                 self.index = 0;
             }
@@ -150,23 +180,19 @@ impl Resampler {
 fn stream<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    rx: Receiver<Block>,
+    mut source: Resampler,
     failed: Arc<AtomicBool>,
 ) -> Result<Stream> {
     let rate = u64::from(config.sample_rate.0);
     let channels = usize::from(config.channels);
-    let block = [[0.; 2]; RATE as usize / 100];
-    let mut source = Resampler {
-        rx,
-        block,
-        index: block.len(),
-        last: [0.; 2],
-        next: [0.; 2],
-        phase: rate,
-    };
     Ok(device.build_output_stream(
         config,
         move |samples: &mut [T], _| {
+            if (samples.len() / channels) as u64 * u64::from(RATE)
+                > source.block.len() as u64 * rate
+            {
+                source.enable_reserve();
+            }
             for frame in samples.chunks_exact_mut(channels) {
                 let [l, r] = source.read(rate);
                 // 本机设备测试在重采样后截取信号，只向真实设备交付静音。
@@ -194,4 +220,32 @@ fn stream<T: SizedSample + FromSample<f32>>(
         },
         None,
     )?)
+}
+
+/// 以 48 kHz 回调读完一块，检查预混数量、欠载恢复及关闭时的唤醒。
+#[test]
+fn refill_after_consumption() -> Result<()> {
+    let (blocks, rx) = mpsc::sync_channel(2);
+    let (refill, slots) = mpsc::sync_channel(2);
+    let rate = 48_000;
+    let mut source = Resampler::new(rx, refill, rate);
+    let block = [[1.; 2]; RATE as usize / 100];
+    blocks.send(block)?;
+    for i in 0..rate / 100 {
+        let sample = source.read(rate);
+        if i > 1 {
+            assert_eq!(sample, [1.; 2]);
+        }
+    }
+    assert_eq!(slots.try_iter().count(), 1);
+    for _ in 0..rate / 100 {
+        assert_eq!(source.read(rate), [0.; 2]);
+    }
+    assert_eq!(slots.try_iter().count(), 1);
+    blocks.send(block)?;
+    assert_eq!(source.read(rate), [1.; 2]);
+    assert_eq!(slots.try_iter().count(), 1);
+    drop(source);
+    assert_eq!(slots.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    Ok(())
 }

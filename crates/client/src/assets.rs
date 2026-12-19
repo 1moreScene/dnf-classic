@@ -173,6 +173,7 @@ pub struct Assets {
     checked_titles: std::collections::BTreeSet<String>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
+    shop_language: std::cell::OnceCell<ShopLanguage>,
     price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
     equipment_rules: Option<Arc<EquipmentRules>>,
     equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
@@ -180,7 +181,7 @@ pub struct Assets {
     pub(crate) item_icon_decorations: BTreeMap<u32, crate::game_ui::item_info::IconDecoration>,
     avatar_missing: std::collections::BTreeSet<String>,
     avatar_images: Option<BTreeMap<String, (PathBuf, String)>>,
-    // 正文淘汰不忘记已占用的虚拟路径，跨清单重名仍按原规则拒绝。
+    // 正文淘汰后仍保留装扮包已占用的虚拟路径。
     loaded_avatar_images: std::collections::BTreeSet<String>,
     localized_tables: std::cell::RefCell<BTreeMap<u32, BTreeMap<String, String>>>,
     mounted_manifests: BTreeMap<String, [u8; 32]>,
@@ -360,7 +361,62 @@ pub(crate) fn effect_tick() -> u32 {
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct ShopLanguage {
+    exact: BTreeMap<String, String>,
+    prefixes: BTreeMap<String, String>,
+    suffixes: BTreeMap<String, String>,
+}
+
+impl ShopLanguage {
+    /// 67108F54、6710D0D0 与 6710D19F 按完整键、带款式前缀的顺序查词条。
+    pub(crate) fn lookup(&self, key: &str) -> Option<String> {
+        if let Some(text) = self.exact.get(key) {
+            return Some(text.clone());
+        }
+        let (stem, suffix) = key.rsplit_once('[')?;
+        let translated = self
+            .prefixes
+            .get(stem.trim_end())
+            .or_else(|| self.exact.get(stem.trim_end()))?;
+        Some(format!(
+            "{}{}",
+            translated,
+            self.suffixes.get(&format!("[{suffix}"))?
+        ))
+    }
+}
 impl Assets {
+    /// 417153、A77C90 只播放回包末项的移动音。编号零同样由 gold.stk 决定。
+    pub(crate) fn play_reward_item(&self, scene: &mut crate::scene::Scene, rows: &[[u32; 2]]) -> Result<()> {
+        if let Some(&[id, _]) = rows.last()
+            && let Some(tag) = self.item_move_wav(id)?
+        {
+            scene.audio.play(&tag);
+        }
+        Ok(())
+    }
+
+    /// 487221 和 A77CA5 取物品虚表 +40。480605..48060F 把 STK 的 [move wav] 转到 +6C。
+    pub(crate) fn item_move_wav(&self, id: u32) -> Result<Option<String>> {
+        let catalog = self.equipped_catalog()?;
+        if let Some(stk) = catalog.1.stackables.get(&id) {
+            return Ok(stk.move_wav.clone().filter(|tag| !tag.is_empty()));
+        }
+        let fields = catalog.item_info(&self.pvf, id)?;
+        let wav = fields.value("[move wav]");
+        Ok((!wav.is_empty()).then(|| wav.to_owned()))
+    }
+
+    /// 商品、装扮实例和试穿共用 Citris.dll 的完整词条与款式前缀。
+    pub(crate) fn shop_language(&self) -> Result<&ShopLanguage> {
+        if self.shop_language.get().is_none() {
+            let raw = fs::read(self.root.join("native/cash-shop-zh.json"))?;
+            let _ = self.shop_language.set(serde_json::from_slice(&raw)?);
+        }
+        self.shop_language.get().context("missing shop language")
+    }
+
     /// 仅供诊断输出实际缓冲区容量及条目数，不把估算容器开销混入进程内存指标。
     pub fn cache_memory(&self) -> Value {
         let tables = self.localized_tables.borrow();
@@ -423,6 +479,21 @@ impl Assets {
             }
         }
     }
+    /// 角色选择和离屏回放使用相同的职业动作资源清单。
+    pub(crate) fn mount_swordman(&mut self)->Result<()> {
+        for name in ["mastery", "masteryimpact", "masteryblunt", "masteryguard", "masteryrush", "moonlight", "illusion", "hundredsword", "gorecross", "wavehop", "vanekhazan", "steal"] {
+            self.mount(&format!("{name}-resources.json"))?;
+        }
+        Ok(())
+    }
+    /// 一次会话中各动作共用同一份转职图包清单，避免逐动作重读清单并重复计算哈希。
+    pub(crate) fn mount_career(&mut self) -> Result<()> {
+        if !self.mounted_manifests.contains_key("career-resources.json") {
+            self.mount("career-resources.json")?;
+        }
+        Ok(())
+    }
+
     /// 个人信息与组队请求按同一个成长和觉醒索引读取职业名称。
     pub fn job_title(&self, character: &dnf_protocol::Character) -> Result<String> {
         self.growth_title(character.job, character.grow_type(), character.awakening_type())
@@ -897,6 +968,7 @@ impl Assets {
             checked_titles: Default::default(),
             game_animations: BTreeMap::new(),
             armor_resources: None,
+            shop_language: Default::default(),
             equipment_index: None,
             price_table: Default::default(),
             equipment_rules: None,
@@ -1017,6 +1089,11 @@ impl Assets {
     }
 
     /// 读取并校验原始 IMG，检查帧号时无需提前解压全部像素。
+    pub(crate) fn sprite_count(&mut self, path: &str) -> Result<i32> {
+        Ok(self.sprite_image(Self::sprite_path(path))?.frames().len().try_into()?)
+    }
+
+    /// 按规范化后的路径装入 IMG。
     fn sprite_image(&mut self, path: String) -> Result<Image<'_>> {
         if !self.images.contains_key(&path) {
             if let Some(location) = self.image_sources.get(&path) {

@@ -637,6 +637,11 @@ impl Monster {
         if summon && !party.controller {
             return Ok(());
         }
+        // 83832C 只比较当前帧，跨过第六帧不会补发。
+        let eye = self.info.monster_index == 211 && self.data.skills[i].index == 2;
+        if eye && frame != 6 {
+            return Ok(());
+        }
         // 8336A0 只在帧号等于 1 的首次回调抽取一次。833A50 低于 30 时追加两个角度。
         if zealot::believer(self.info.monster_index) && matches!(self.data.skills[i].index, 1 | 2) {
             if frame != 1 || self.thrown.first() == Some(&true) {
@@ -659,6 +664,7 @@ impl Monster {
                 continue;
             }
             let [x, y, z] = t.offset;
+            let x = if eye && self.right { 40 } else { x };
             let p = [
                 origin[0] + if self.right { x } else { -x },
                 origin[1] + y,
@@ -672,6 +678,9 @@ impl Monster {
                 t.life,
                 [i32::from(t.yaw), 0],
             )?;
+            if let Some(level)=self.data.attack_motion.eye_level.filter(|_|eye) {
+                o.level=level;
+            }
             o.inherit_monster(&attack);
             if summon {
                 let uid = allocate(player, &BTreeSet::new())?;

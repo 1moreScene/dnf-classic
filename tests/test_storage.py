@@ -147,12 +147,16 @@ class StorageSession(unittest.TestCase):
         """存取模式的单击、光标和初始容量，检查空格悬停高亮。"""
         self.seed([(0, 9, 27000, 123, 25, b'', 0)]).close()
         events = open_storage() + [dict(type='click', control='storage:deposit'), pointer(348,220),
-                                   snapshot('deposit'), dict(type='mouse', down=True), dict(type='mouse', down=False),
+                                   dict(type='right_mouse', down=True), dict(type='right_mouse', down=False),
+                                   snapshot('cancelled'), dict(type='click', control='storage:deposit'),
+                                   pointer(348,220), snapshot('deposit'), dict(type='mouse', down=True), dict(type='mouse', down=False),
                                    dict(type='wait_server'), snapshot('placed')]
         events += [dict(type='click', control='storage:withdraw'), pointer(70,302), snapshot('withdraw'),
                    dict(type='mouse', down=True), dict(type='mouse', down=False), dict(type='wait_server'),
                    pointer(206,309), snapshot('taken')]
         points = self.ui(events, 'actions')[0]['checkpoints']
+        self.assertEqual(points['cancelled']['ui']['cursor']['frame'], 62)
+        self.assertEqual(points['cancelled']['game_ui']['data']['inventory']['spaces']['0']['9']['id'], 27000)
         self.assertIn(points['deposit']['ui']['cursor']['frame'], range(193,197))
         self.assertIn(points['withdraw']['ui']['cursor']['frame'], range(197,201))
         self.assertEqual(points['withdraw']['ui']['item_info']['id'], 27000)
@@ -269,7 +273,7 @@ class StorageSession(unittest.TestCase):
         """末档滚动到第十五行，落点使用真实编号，Esc 关闭两窗。"""
         self.seed([(2, 119, 27000, 321, 25, b'', 0)]).close()
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.execute('INSERT INTO character_progress(character_id,cargo_capacity) SELECT character_id,120 FROM characters')
+            db.execute('UPDATE character_progress SET cargo_capacity=120')
         events = open_storage() + [pointer(120, 150), dict(type='wheel', lines=-7), snapshot('last')]
         events += right_click(276, 304) + [snapshot('back'), dict(type='key', key='Escape'), snapshot('closed')]
         points = self.ui(events, 'scroll')[0]['checkpoints']

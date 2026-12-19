@@ -58,6 +58,15 @@ impl Monster {
 
     /// 7AC4A0 先压入技能行号，再提交普通攻击状态。站立和步行共用状态零。
     pub(super) fn state_packet(&self) -> SetStatePacket {
+        if let Some((state, arguments)) = self.bite_packet() {
+            let [network_id, object_id] = self.identity();
+            return SetStatePacket {
+                network_id,
+                object_id,
+                state,
+                arguments,
+            };
+        }
         let (state, arguments) = match self.state {
             State::Ritual(r) => {
                 let [network_id, object_id] = self.identity();
@@ -121,11 +130,13 @@ impl Monster {
         if self.state == State::Moving {
             velocity[..2].copy_from_slice(&self.walking_velocity);
         } else if let Some(exec) = &self.act_movement {
-            velocity[..2].copy_from_slice(&exec.velocity);
+            velocity = exec.velocity;
         }
+        velocity[2] = self.act_vertical.unwrap_or_default();
         let axes = self
             .reaction
             .axes
+            .or(self.attack_motion.axes)
             .or_else(|| self.summon.as_ref().and_then(|s| s.launch));
         let motion = MotionPacket {
             object: self.identity(),
@@ -139,11 +150,14 @@ impl Monster {
         };
         // 先安装受击状态，再以 04 校正控制端实际抽出的速度和当前位置，交接时同样适用。
         let send_state = self.state_changed || last.is_none();
-        if send_state && self.reaction.axes.is_some() {
+        let state_first = self.reaction.axes.is_some()
+            || self.bite_packet().is_some()
+            || self.attack_motion.axes.is_some();
+        if send_state && state_first {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         motion.collect(&mut self.sync.motion, now, out);
-        if send_state && self.reaction.axes.is_none() {
+        if send_state && !state_first {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         self.state_changed = false;
@@ -156,6 +170,7 @@ impl Monster {
         }
         Ok(())
     }
+
     /// 切换远端动画不推进决策，生命达到零时等待频道确认后开门。
     fn receive(&mut self, map: &CNRDMap, message: ObjectMessage) -> Result<bool> {
         // 首次过帧前 ANI 的 frame_start_ms 仍为零，05 启动的恢复必须从实例创建时间算起。
@@ -168,6 +183,8 @@ impl Monster {
                         && (0.0..(map.rows() * 12) as f32).contains(&y)
                         && (z == self.position[2]
                             || ((self.state == State::Damage
+                                || self.act_vertical.is_some()
+                                || self.attack_can_fly()?
                                 || self.summon.as_ref().is_some_and(|s| s.launch.is_some()))
                                 && z >= 0.)),
                     "monster outside room"
@@ -193,10 +210,14 @@ impl Monster {
                     self.reaction.runtime.max_height =
                         self.reaction.runtime.max_height.max(z as i32);
                 }
+                self.receive_flight(&p)?;
+                if self.act_vertical.is_some() || self.act_movement.is_some() {
+                    self.act_vertical=(z>0. || p.velocity[2]>0.).then_some(p.velocity[2]);
+                }
                 self.position = p.position;
                 self.right = p.direction != 0;
                 if let Some(exec) = &mut self.act_movement {
-                    exec.velocity.copy_from_slice(&p.velocity[..2]);
+                    exec.velocity = p.velocity;
                 }
                 self.walking_velocity.copy_from_slice(&p.velocity[..2]);
                 self.sync.motion = Some((p, now));
@@ -205,6 +226,9 @@ impl Monster {
                 }
             }
             ObjectMessage::State(p) => {
+                if matches!(p.state,17|18) && self.hp>0 && self.receive_bite(p.state,&p.arguments,now)? {
+                    return Ok(true);
+                }
                 let next = if let Some(r) = self.ritual(p.state, &p.arguments) {
                     State::Ritual(r)
                 } else if p.state == summon::EXIT_STATE && !self.is_map_monster() {
@@ -252,7 +276,7 @@ impl Monster {
                         if let Some(exec) = &mut self.act_movement
                             && let Some((motion, _)) = self.sync.motion
                         {
-                            exec.velocity.copy_from_slice(&motion.velocity[..2]);
+                            exec.velocity = motion.velocity;
                         }
                     }
                 }
@@ -395,6 +419,63 @@ impl Battle {
         }).take(0xfe).collect()
     }
 
+    /// 945DA4..945E98 由反击方的控制者发布。先校验两项和身份，再暂停本地副本内的对象。
+    pub fn receive_pause(
+        &mut self,
+        sender: u16,
+        remote: &mut PlayerCharacter,
+        packet: &dnf_protocol::peer::PauseObjectPacket,
+        now: i32,
+    ) -> Result<bool> {
+        let Ok(pair) = <&[_; 2]>::try_from(packet.0.as_slice()) else { return Ok(false) };
+        if sender == self.roster.local || !self.roster.members.contains(&Some(sender))
+            || remote.runtime.network_identity != Some([0x111, sender])
+        {
+            return Ok(false);
+        }
+        let Some(index) = self.monsters.iter().position(|m| m.identity() == pair[1].identity
+            && m.active() && !m.acknowledged && m.hp > 0) else { return Ok(false) };
+        let actor = if Some(pair[0].identity) == remote.runtime.network_identity {
+            remote
+        } else if let Some(a) = self.remote_apc(sender, pair[0].identity) {
+            &mut a.player
+        } else {
+            return Ok(false);
+        };
+        if !actor.accepts_pause(pair) {
+            return Ok(false);
+        }
+        actor.runtime.pause_for_hit(pair[0].duration.try_into()?)?;
+        self.monsters[index].pause_object(pair[1].duration.try_into()?, now)?;
+        Ok(true)
+    }
+
+    /// 944AA0..944C42 根据攻击对象或其角色归属查找暴击来源，控制权核对失败不挂接效果。
+    pub fn receive_monster_damage<'a>(
+        &mut self,
+        sender: u16,
+        p: HpDamagePacket,
+        map: &CNRDMap,
+        mut players: impl Iterator<Item = &'a mut PlayerCharacter>,
+        now: i32,
+    ) -> Result<bool> {
+        if !self.receive_damage(sender, p, map)? {
+            return Ok(false);
+        }
+        if p.hp == 0 && p.applied > 0
+            && let Some(target) = self.monsters.iter_mut().find(|m| m.identity() == p.target)
+        {
+            target.reaction.runtime.labels.received_damage(now, &p, target.max_hp());
+        }
+        if p.critical && p.hp > 0
+            && let Some(source) = players.find(|actor| self.damage_owner(p.attacker, actor))
+            && let Some(target) = self.monsters.iter_mut().find(|m| m.identity() == p.target)
+        {
+            target.critical_change(source, now);
+        }
+        Ok(true)
+    }
+
     /// 944B2E 在非控制端同步生命。沿用 0C 的死亡交接，显示由调用者逐包消费。
     pub fn receive_damage(
         &mut self,
@@ -429,6 +510,12 @@ impl Battle {
             map,
         )?;
         // 944B43 先由目标控制端的结果写生命。仅实际下降的一次回执可以启动换装。
+        if applied && p.hp == 0 && before.is_some()
+            && let Some(a) = self.remote_apc(sender, p.target)
+        {
+            let r = &mut a.player.runtime;
+            r.damage.labels.received_damage(r.resources.now_ms, &p, r.attributes.integer("[hp max]")?);
+        }
         if applied && p.hp > 0 && p.applied > 0
             && let Some(previous) = before.filter(|&hp| hp > p.hp)
             && let Some(a) = self.remote_apc(sender, p.target)
@@ -531,6 +618,12 @@ impl Battle {
         }) else {
             return Ok(false);
         };
+        if let ObjectMessage::State(p) = &message
+            && p.state == 17 && m.data.attack_motion.can_bite()
+            && !matches!(p.arguments.as_slice(), [0x111,id] if u16::try_from(*id).is_ok_and(|id| self.roster.members.contains(&Some(id))))
+        {
+            return Ok(false);
+        }
         let accepted = m.receive(map, message)?;
         if accepted && let Some((id, start)) = m.native.repair.take() {
             let team = m.team();
@@ -587,6 +680,125 @@ mod tests {
     use super::*;
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
 
+    /// 用真实登记、04 与 05 消费验证暗黑雷鸣废墟的飞扑、抓住、松口与被打断。
+    #[test]
+    fn monster_attack_sync() -> Result<()> {
+        for (map_index, row, id, attack) in
+            [(2801, 0, 210, 1), (2812, 0, 50000, 3), (3003, 0, 250, 0)]
+        {
+            let (pvf, room, mut host, group) = placement_fixture(map_index, row, 18)?;
+            let (_, _, mut peer, _) = placement_fixture(map_index, row, 18)?;
+            host.install_control(11, Some(group), 0);
+            peer.install_control(22, Some(group), 0);
+            let mut local = actor(&pvf, 11, [180, 60, 0])?;
+            let mut remote = actor(&pvf, 22, [170, 60, 0])?;
+            let map = &room.collision;
+            let m = &mut host.monsters[0];
+            assert_eq!(m.info.monster_index, id);
+            let slot = m.data.attack_slot(attack).unwrap();
+            m.switch(State::Attack(slot), 0)?;
+            let mut packets = Vec::new();
+            let mut airborne = false;
+            let mut counts = 0;
+            let mut previous = None;
+            for now in (0..=20000).step_by(16) {
+                if now == 0 && id == 210 || now == 1600 && id != 210 {
+                    let m = &mut host.monsters[0];
+                    m.switch(State::Attack(slot), now)?;
+                    assert!(m.try_bite(map, &mut local, now)?, "MOB {id}");
+                }
+                host.update(&mut local, map, now, &[&remote])?;
+                peer.update(&mut remote, map, now, &[&local])?;
+                let mut out = Vec::new();
+                host.collect_peer([0x111, 11], [0; 2], now, &mut out)?;
+                for msg in transfer(0, out)? {
+                    if !matches!(msg.opcode, MOTION | SET_STATE | SET_HP) {
+                        continue;
+                    }
+                    let packet =
+                        ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |key| peer.motion(key))?
+                            .unwrap();
+                    if let ObjectMessage::State(p) = &packet {
+                        packets.push(p.state);
+                    }
+                    assert!(peer.receive_object(11, packet, map)?);
+                }
+                let (a, b) = (&host.monsters[0], &peer.monsters[0]);
+                airborne |= b.position()[2] > 0;
+                assert_eq!(
+                    a.biting([0x111, 11]),
+                    b.biting([0x111, 11]),
+                    "MOB {id} {now}"
+                );
+                if a.biting([0x111, 11]) {
+                    assert_eq!(a.layers(), b.layers());
+                    if previous.is_some_and(|f| f > a.animation.frame) {
+                        counts += 1;
+                    }
+                    previous = Some(a.animation.frame);
+                }
+                if packets.contains(&18) && !matches!(a.state, State::Attack(_)) {
+                    break;
+                }
+            }
+            let m = &mut host.monsters[0];
+            assert_eq!(counts, if id == 250 { 5 } else { 1 }, "MOB {id}");
+            assert!(matches!(m.state, State::Waiting | State::Moving));
+            assert!(
+                packets.contains(&17) && packets.contains(&18),
+                "MOB {id} {packets:?}"
+            );
+            assert!(id == 210 || airborne);
+            assert_eq!(m.position()[2], 0);
+            m.switch(State::Attack(slot), 21000)?;
+            assert!(m.receive_bite(17, &[0x111, 11], 21000)?);
+            m.switch(State::Knockback(0), 21016)?;
+            assert!(!m.biting([0x111, 11]));
+            assert!(!m.receive_bite(18, &[], 21032)?);
+        }
+        Ok(())
+    }
+
+    /// 通过地图普通更新验证投石、投眼球和同帧去重。
+    #[test]
+    fn monster_attack_throws() -> Result<()> {
+        for (map, row, id, index, frame) in [(2804, 1, 211, 2, 6), (2805, 3, 50004, 0, 3)] {
+            for right in [false, true] {
+                let (pvf, room, mut battle, group) = placement_fixture(map, row, 18)?;
+                battle.install_control(11, Some(group), 0);
+                let mut player = actor(&pvf, 11, [180, 60, 0])?;
+                let m = &mut battle.monsters[0];
+                assert_eq!(m.info.monster_index, id);
+                m.right = right;
+                m.switch(State::Attack(m.data.attack_slot(index).unwrap()), 0)?;
+                let mut fired = false;
+                for now in (0..=3000).step_by(16) {
+                    battle.update(&mut player, &room.collision, now, &[])?;
+                    let m = &battle.monsters[0];
+                    if m.objects.instances.is_empty() {
+                        continue;
+                    }
+                    assert_eq!(m.objects.instances.len(), 1);
+                    if fired {
+                        break;
+                    }
+                    assert_eq!(m.animation.frame, Some(frame));
+                    let dx = if id == 211 {
+                        if right { 40 } else { -30 }
+                    } else if right {
+                        20
+                    } else {
+                        -20
+                    };
+                    assert_eq!(m.objects.instances[0].position()[0] - m.position()[0], dx);
+                    fired = true;
+                }
+                assert!(fired, "MOB {id}");
+            }
+        }
+        Ok(())
+    }
+
     /// 从洛兰实际地图生成一只怪物和固定席位，测试走正式的对象注册和帧更新。
     fn fixture() -> Result<(Archive, Room, Battle, dnf_protocol::party::Party)> {
         map_fixture(3, 1)
@@ -597,6 +809,15 @@ mod tests {
         map_index: u16,
         level: u8,
     ) -> Result<(Archive, Room, Battle, dnf_protocol::party::Party)> {
+        placement_fixture(map_index, 0, level)
+    }
+
+    /// 保留指定摆放行的怪物编号和实际出生点，隔离同房其他怪物的干扰。
+    fn placement_fixture(
+        map_index: u16,
+        list_index: u8,
+        level: u8,
+    ) -> Result<(Archive, Room, Battle, dnf_protocol::party::Party)> {
         let pvf = Archive::open(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
             &dnf_pvf::KeyMaterial::default(),
@@ -605,9 +826,9 @@ mod tests {
         let entry = &maps.maps[&map_index];
         let m = MapMonster {
             prefix: 0,
-            list_index: 0,
+            list_index,
             monster_unique_id: 10000,
-            monster_index: entry.map.dungeon.placement(0).unwrap().index.try_into()?,
+            monster_index: entry.map.dungeon.placement(list_index).unwrap().index.try_into()?,
             monster_level: level,
             monster_type: 0,
             is_box_monster: 0,
@@ -700,22 +921,29 @@ mod tests {
         Ok(())
     }
 
-    /// 长时间滞空后再次命中，暂停与恢复会在内部重新选帧，也不得跳到躺地段。
+    /// 866820 给班图战士设置 2、2，另一个 MOB 的脚本明确声明 0、1，两者不可互相套用。
     #[test]
     fn ridge_airborne_pause() -> Result<()> {
         let (_, _, mut battle, _) = map_fixture(5601, 43)?;
-        let m = &mut battle.monsters[0];
+        check_airborne_pause(&mut battle.monsters[0], 2, 2)?;
+        let (_, _, mut scripted, _) = placement_fixture(9000, 3, 43)?;
+        assert_eq!(scripted.monsters[0].info.monster_index, 56707);
+        check_airborne_pause(&mut scripted.monsters[0], 0, 1)
+    }
+
+    /// 暂停和恢复会在内部重新选帧，长时间滞空也不得提前进入躺地段。
+    fn check_airborne_pause(m: &mut Monster, up: usize, down: usize) -> Result<()> {
         m.enter_reaction(State::Damage, vec![4, 0, 0, 0, 100], 0)?;
         m.advance_body(500)?;
-        assert_eq!(m.animation.frame, Some(0));
+        assert_eq!(m.animation.frame, Some(up));
         m.animation.set_paused(true, 501)?;
-        assert_eq!(m.animation.frame, Some(0));
+        assert_eq!(m.animation.frame, Some(up));
         m.animation.set_paused(false, 701)?;
-        assert_eq!(m.animation.frame, Some(0));
+        assert_eq!(m.animation.frame, Some(up));
         m.reaction.axes.as_mut().unwrap()[2].velocity = -1.;
         m.advance_body(702)?;
         m.advance_body(1702)?;
-        assert_eq!(m.animation.frame, Some(1));
+        assert_eq!(m.animation.frame, Some(down));
         assert!(!m.animation.finished);
         Ok(())
     }
@@ -772,7 +1000,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(phases, [(0, 0), (0, 1), (1, 0), (1, 1), (2, 2), (2, 3)]);
+        assert_eq!(phases, [(0, 0), (0, 1), (0, 2), (1, 2), (1, 3), (2, 3)]);
         assert!(added);
         assert!(peak > 0);
         assert_eq!(battle.monsters[0].position()[2], 0);
@@ -2036,14 +2264,139 @@ mod tests {
             custom: None,
         };
         assert!(Monster::strike(
-            &m.data, &m.data.attacker, m.identity(), m.position(), &mut vec![],
+            (&m.data, MONSTER), &m.data.attacker, m.identity(), m.position(), &mut vec![],
             &mut player, &battle.rules, &attack, 1, hit, &mut battle.effects,
-        )?);
+        )?.0);
         assert_eq!(player.runtime.hp.value, player_hp);
         assert_eq!(battle.effects.len(), effects + 2);
         assert!(battle.effects[effects + 1].is_stuck());
+        assert_eq!(m.hit_labels().ages(2000), [None; 3]);
+        assert_eq!(player.runtime.damage.labels.ages(2000), [None; 3]);
         assert_eq!(m.hp, hp);
         assert!(m.take_damage_reports().is_empty());
+        Ok(())
+    }
+
+    /// 洛兰双方互击，从 13 与怪物本体结算取受击前快照，不能因受击转身、倒地或重放改变。
+    #[test]
+    fn hit_labels_both_sides() -> Result<()> {
+        use crate::character::state::CharacterState;
+        let (pvf, _, mut battle, group) = fixture()?;
+        battle.install_control(11, Some(group), 0);
+        let mut player = actor(&pvf, 11, [180, 60, 0])?;
+        let owner = [0x111, 11];
+        player.runtime.controlling = true;
+        let m = &mut battle.monsters[0];
+        let attack = AttackInfo {
+            attack_enemy: true, absolute_damage: 1, stuck: -100., hit_direction: 2,
+            ..Default::default()
+        };
+        let bounds = CollisionBox::from_bounds([180, 60, 0, 5, 3, 21]);
+        player.runtime.resources.install_attack(Some(&attack));
+        player.runtime.resources.facing = facing(true);
+        m.right = false;
+        m.switch(State::Attack(0), 0)?;
+        let packet = hit::contact_packet(&mut player, owner, m.identity(), bounds, false);
+        assert!(m.receive_attack(&mut player, &packet, true, &battle.rules, &mut battle.effects, None)?);
+        assert_eq!(m.hit_labels().ages(100), [Some(100), Some(100), None]);
+        assert_eq!(player.runtime.damage.labels.ages(100), [None; 3]);
+        player.runtime.resources.now_ms = 100;
+        assert!(!m.receive_attack(&mut player, &packet, true, &battle.rules, &mut battle.effects, None)?);
+        assert_eq!(m.hit_labels().ages(100), [Some(100), Some(100), None]);
+        player.runtime.action.state = CharacterState::NormalAttack;
+        let contact = Contact {
+            bounds, direction: player.runtime.resources.facing.opposite(),
+            facing: player.runtime.resources.facing, custom: None,
+        };
+        let (stuck, _) = Monster::strike(
+            (&m.data, MONSTER), &m.data.attacker, m.identity(), m.position(), &mut vec![],
+            &mut player, &battle.rules, &attack, 1, contact, &mut battle.effects,
+        )?;
+        assert!(!stuck);
+        assert_eq!(player.runtime.damage.labels.ages(200), [Some(100), Some(100), None]);
+        assert_eq!(m.hit_labels().ages(900), [None; 3]);
+        assert_eq!(battle.score.combo_counts(), [0, 0]);
+        let r = &mut player.runtime;
+        r.apply_hit_damage(&attack, r.attributes.integer("[hp max]")? + 1)?;
+        assert_eq!(r.damage.labels.ages(100)[2], Some(0));
+        r.leave_room_objects(101)?;
+        assert_eq!(r.damage.labels.ages(101), [None; 3]);
+        Ok(())
+    }
+
+    /// 队员和 APC 的角色接收端即使没有扣血权，仍能区分正面、背后和动作反击。
+    #[test]
+    fn hit_labels_character() -> Result<()> {
+        use crate::character::state::CharacterState;
+        use crate::combat::character_hit::receive_party_hit;
+        let (pvf, _, battle, _) = fixture()?;
+        let mut source = actor(&pvf, 11, [180, 60, 0])?;
+        let mut target = actor(&pvf, 22, [190, 60, 0])?;
+        let hp = target.runtime.hp.value;
+        target.runtime.controlling = false;
+        source.runtime.resources.facing = facing(true);
+        source.runtime.resources.install_attack(Some(&AttackInfo {
+            absolute_damage: 1, hit_direction: 2, ..Default::default()
+        }));
+        for (now, back, counter, stuck, ages) in [
+            (0, false, false, false, [None, None, None]),
+            (10, true, false, false, [None, Some(0), None]),
+            (20, false, true, false, [Some(0), Some(10), None]),
+            (30, true, true, true, [Some(10), Some(20), None]),
+            (40, true, true, false, [Some(0), Some(0), None]),
+        ] {
+            target.runtime.resources.now_ms = now;
+            target.runtime.resources.facing = facing(!back);
+            target.runtime.action.state = if counter {
+                CharacterState::NormalAttack
+            } else {
+                CharacterState::Standing
+            };
+            let packet = hit::contact_packet(
+                &mut source, [0x111, 11], [0x111, 22],
+                CollisionBox::from_bounds([190, 60, 0, 5, 3, 21]), stuck,
+            );
+            let result = receive_party_hit(&packet, &mut source, &mut target, &battle.rules, None)?;
+            assert!(result.received && result.report.is_none());
+            assert_eq!(target.runtime.damage.labels.ages(now), ages);
+            assert_eq!(target.runtime.hp.value, hp);
+        }
+        Ok(())
+    }
+
+    /// 远端的 13 能产生两种方向和动作提示，14 只补过量击杀，不能续期或重复加分。
+    #[test]
+    fn hit_labels_remote() -> Result<()> {
+        let (pvf, room, mut battle, group) = fixture()?;
+        battle.install_control(22, Some(group), 0);
+        let mut source = actor(&pvf, 11, [180, 60, 0])?;
+        source.runtime.resources.facing = facing(true);
+        source.runtime.resources.install_attack(Some(&AttackInfo {
+            absolute_damage: 1, hit_direction: 2, ..Default::default()
+        }));
+        let m = &mut battle.monsters[0];
+        m.right = false;
+        m.switch(State::Attack(0), 0)?;
+        let target = m.identity();
+        let hp = m.hp;
+        let p = hit::contact_packet(&mut source, [0x111, 11], target,
+            CollisionBox::from_bounds([180, 60, 0, 5, 3, 21]), false);
+        assert!(battle.receive_hit(&mut source, HitPacket::decode_body(&p.encode_body())?)?);
+        assert_eq!(battle.monsters[0].hp, hp);
+        assert_eq!(battle.monsters[0].hit_labels().ages(50), [Some(50), Some(50), None]);
+        let mut report = HpDamagePacket {
+            attacker: p.attacker, target, contact_x_bits: p.contact_x_bits, contact_remaining: p.contact_remaining,
+            damage: hp + 1, applied: hp, hp: 0, critical: false, additional: 0, response: 0,
+        };
+        assert!(!battle.receive_monster_damage(22, report, &room.collision, std::iter::empty(), 50)?);
+        assert_eq!(battle.monsters[0].hit_labels().ages(50)[2], None);
+        assert!(battle.receive_monster_damage(11, report, &room.collision, std::iter::empty(), 50)?);
+        assert_eq!(battle.monsters[0].hit_labels().ages(80), [Some(80), Some(80), Some(30)]);
+        report.applied = 0;
+        assert!(battle.receive_monster_damage(11, report, &room.collision, std::iter::empty(), 100)?);
+        assert_eq!(battle.monsters[0].hit_labels().ages(900), [None, None, Some(850)]);
+        assert_eq!(battle.monsters[0].hit_labels().ages(950), [None; 3]);
+        assert!(battle.score.pending.is_empty());
         Ok(())
     }
 
@@ -2297,6 +2650,298 @@ mod tests {
             expected += i32::from(source == owner);
             assert_eq!(battle.score.combo_counts()[0], expected, "index {index}");
         }
+        Ok(())
+    }
+
+    /// 洛兰怪物直接攻击触发逆转反击，验证技能、暂停、状态的次序和换向后的伤害列。
+    #[test]
+    fn swordman_hit_back() -> Result<()> {
+        use crate::jobs::swordman::state::SwordmanState;
+        let (pvf, room, mut battle, group) = fixture()?;
+        battle.install_control(11, Some(group), 0);
+        let (_, _, mut replica, group) = fixture()?;
+        replica.install_control(22, Some(group), 0);
+        let make = || -> Result<PlayerCharacter> {
+            let mut p = PlayerCharacter::load_job(&pvf, 0, [180., 60., 0.], 0, 0, 60, 1)?;
+            p.runtime.network_identity = Some([0x111, 11]);
+            p.runtime.damage.clock = || 0;
+            p.install_skills(&pvf, &[[7, 10]])?;
+            Ok(p)
+        };
+        let mut p = make()?;
+        let mut remote = make()?;
+        remote.runtime.controlling = false;
+        let m = &mut battle.monsters[0];
+        let atk = AttackInfo { absolute_damage: 1, ..Default::default() };
+        let back = p.runtime.resources.facing.opposite();
+        let before = p.usage.mp.value;
+        for (flags, dir) in [(0x21, back), (MONSTER, p.runtime.resources.facing), (MONSTER, back)] {
+            for _ in 0..32 {
+                let contact = Contact {
+                    bounds: CollisionBox::from_bounds([10, 50, 12, 20, 10, 30]),
+                    direction: dir, facing: dir.opposite(), custom: None,
+                };
+                let (_, pause) = Monster::strike(
+                    (&m.data, flags), &m.data.attacker, m.identity(), m.position(), &mut vec![],
+                    &mut p, &battle.rules, &atk, 1, contact, &mut battle.effects,
+                )?;
+                if let Some(ms) = pause {
+                    assert_eq!((flags, dir, ms), (MONSTER, back, 200));
+                    m.pause_object(ms, 0)?;
+                    break;
+                }
+                assert_eq!(before, p.usage.mp.value);
+                // 每次抽样独立，从同一站立状态受击。之前失败的普通受击请求不能覆盖下一组。
+                p.runtime.queue.pending = None;
+            }
+        }
+        assert!(p.usage.mp.value < before);
+        let mut out = vec![];
+        p.apply_notifications(Some(&mut out))?;
+        let offset = out.iter().position(|msg| msg.opcode == PAUSE_OBJECT).unwrap();
+        assert_eq!(out[offset-1].opcode, USE_SKILL);
+        assert_eq!(out[offset+1].opcode, SET_STATE);
+        for msg in out {
+            if msg.opcode == PAUSE_OBJECT {
+                assert_eq!(msg.body.len(), 20);
+                assert!(PauseObjectPacket::decode_body(&msg.body[..19]).is_err());
+                let mut packet = PauseObjectPacket::decode_body(&msg.body)?;
+                assert!(!replica.receive_pause(22, &mut remote, &packet, 0)?);
+                packet.0[1].duration += 1;
+                assert!(!replica.receive_pause(11, &mut remote, &packet, 0)?);
+                assert!(!replica.monsters[0].animation.is_paused());
+                packet.0[1].duration -= 1;
+                assert!(replica.receive_pause(11, &mut remote, &packet, 0)?);
+            } else {
+                let packet = ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |_| None)?.unwrap();
+                assert!(remote.receive_object(packet, 0, &room.collision, &mut None)?);
+            }
+        }
+        for mob in [m, &mut replica.monsters[0]] {
+            assert!(mob.animation.is_paused());
+            mob.pause_object(50, 100)?;
+            assert_eq!(mob.object_elapsed(199, 99)?, (0, true));
+            assert_eq!(mob.object_elapsed(211, 12)?, (11, false));
+            assert!(!mob.animation.is_paused());
+        }
+        for actor in [&mut p, &mut remote] {
+            assert_eq!(actor.runtime.action.state.job::<SwordmanState>(), Some(SwordmanState::HitBack),
+                "{:?}", actor.runtime.action.state);
+            assert_eq!(actor.runtime.resources.facing, back);
+            assert_eq!(actor.runtime.resources.motions.attack.damage_bonus, 150);
+            assert_eq!(actor.defense_response(1)?.kind, 1);
+        }
+        Ok(())
+    }
+
+    /// 洛兰控制端的裂波斩。通过普通 13 接触确认唯一抓取目标并验证 15 和解抓。
+    #[test]
+    fn swordman_vane_target() -> Result<()> {
+        use crate::character::{StateRequest, state::CharacterState};
+        use dnf_protocol::peer::CREATE_PASSIVE_OBJECT;
+        for abort in [true, false] {
+            let (pvf, room, mut battle, group) = fixture()?;
+            battle.install_control(11, Some(group), 0);
+            let mut source = actor(&pvf, 11, [180, 60, 0])?;
+            let mut peer = actor(&pvf, 11, [180, 60, 0])?;
+            peer.objects.remote = true;
+            let m = &mut battle.monsters[0];
+            m.position = [230., 60., 0.];
+            m.hp = 100000;
+            m.animation.advance(0)?;
+            assert!(
+                m.eligible_for_grab(),
+                "down={} hit={} frame={:?}",
+                m.data.down.is_some(),
+                m.data.damage[0].is_some(),
+                m.animation.current_frame().map(|f| f.damage_type)
+            );
+            let mut args = vec![];
+            for (p, local) in [(&mut source, true), (&mut peer, false)] {
+                p.runtime.controlling = local;
+                p.install_skills(&pvf, &[[58, 1]])?;
+                let id = p.runtime.network_identity.unwrap();
+                let state = CharacterState::JobSpecific(32);
+                p.receive_state(&StateRequest {
+                    state,
+                    arguments: vec![0],
+                    priority: 0,
+                    sent: true,
+                })?;
+                let packet = hit::contact_packet(
+                    p,
+                    id,
+                    m.identity(),
+                    CollisionBox {
+                        origin: [220., 60., 40.],
+                        size: [4.; 3],
+                    },
+                    false,
+                );
+                assert!(m.receive_attack(
+                    p,
+                    &packet,
+                    local,
+                    &battle.rules,
+                    &mut battle.effects,
+                    None
+                )?);
+                if local {
+                    args = p
+                        .runtime
+                        .pending_request()
+                        .context("missing grab request")?
+                        .arguments
+                        .clone();
+                    assert_eq!(args[3..], [222, 42]);
+                }
+                if local {
+                    p.apply_local_notifications()?;
+                } else {
+                    p.receive_state(&StateRequest {
+                        state,
+                        arguments: args.clone(),
+                        priority: 4,
+                        sent: true,
+                    })?;
+                }
+                assert!(!p.runtime.hit_enabled && !p.runtime.attack_enabled);
+                let duplicate = StateRequest {
+                    state,
+                    arguments: args.clone(),
+                    priority: 4,
+                    sent: true,
+                };
+                assert!(p.receive_state(&duplicate).is_err());
+                assert!(!p.runtime.hit_enabled && !p.runtime.attack_enabled);
+            }
+            let mut created = 0;
+            let mut released = false;
+            for now in (10..4500).step_by(10) {
+                source.update(now, &Default::default(), None)?;
+                peer.update(now, &Default::default(), None)?;
+                if abort && now == 20 {
+                    source.leave_room_objects(now)?;
+                    assert_eq!(source.runtime.action.state, CharacterState::Standing);
+                    assert_eq!(source.grab_target(), None);
+                    source.place_in_room(&room, now, [180, 60])?;
+                }
+                source.apply_local_notifications()?;
+                let mut out = vec![];
+                source.objects.publish_creations(1, &mut out)?;
+                for msg in out.iter().filter(|m| m.opcode == CREATE_PASSIVE_OBJECT) {
+                    assert!(peer.receive_mastery_object(&msg.body, 1, now)?);
+                    assert!(!peer.receive_mastery_object(&msg.body, 1, now)?);
+                    let o = peer.objects.instances.last().unwrap();
+                    let atk = o.attack.as_ref().unwrap();
+                    assert_eq!(
+                        (o.definition.index, atk.damage_bonus, atk.damage),
+                        (20022, -23, 14.)
+                    );
+                    created += 1;
+                }
+                battle.update(&mut source, &room.collision, now, &[])?;
+                let m = &battle.monsters[0];
+                if now == 10 {
+                    assert!(m.held.is_some());
+                }
+                if !released && m.held.is_none() {
+                    assert_eq!(m.state, State::Damage);
+                    assert_eq!(m.reaction.arguments[1..], [0, 1, 500, 200]);
+                    released = true;
+                }
+            }
+            assert!(
+                released && source.runtime.hit_enabled && source.runtime.attack_enabled,
+                "abort={abort} released={released} state={:?} motion={:?} created={created} hit={} atk={}",
+                source.runtime.action.state,
+                source.runtime.resources.current_motion().map(|(b, a)| (
+                    b.index,
+                    a.frame,
+                    a.finished,
+                    a.frame_start_ms
+                )),
+                source.runtime.hit_enabled,
+                source.runtime.attack_enabled
+            );
+            assert_eq!(created, i32::from(!abort));
+            assert!(source.objects.instances.iter().all(|o| o.dead));
+        }
+        Ok(())
+    }
+
+    /// 13 的伤害预估不触发斩铁式，控制端和收到 14 的副本依次减少同一怪物的物理防御。
+    #[test]
+    fn swordman_critical_defense() -> Result<()> {
+        let (pvf, room, mut battle, group) = fixture()?;
+        battle.install_control(11, Some(group), 0);
+        let (_, _, mut replica, group) = fixture()?;
+        replica.install_control(22, Some(group), 0);
+        let mut source = actor(&pvf, 11, [180, 60, 0])?;
+        let mut remote = actor(&pvf, 11, [180, 60, 0])?;
+        let atk = AttackInfo {
+            damage: 1.,
+            critical_hit: 100.,
+            ..Default::default()
+        };
+        for p in [&mut source, &mut remote] {
+            p.install_skills(&pvf, &[[91, 1]])?;
+            p.runtime.resources.install_attack(Some(&atk));
+        }
+        let m = &mut battle.monsters[0];
+        let base = m.defense_values().defense;
+        let id = source.runtime.network_identity.unwrap();
+        let packet = hit::contact_packet(
+            &mut source,
+            id,
+            m.identity(),
+            CollisionBox {
+                origin: [0.; 3],
+                size: [1.; 3],
+            },
+            false,
+        );
+        assert!(m.receive_attack(
+            &mut source,
+            &packet,
+            true,
+            &battle.rules,
+            &mut battle.effects,
+            None
+        )?);
+        let report = HpDamagePacket::decode_body(&m.take_damage_reports()[0].message().body)?;
+        assert!(report.critical && report.hp > 0);
+        assert_eq!(m.defense_values().defense, [base[0] - 200, base[1]]);
+        assert!(!replica.receive_monster_damage(
+            22,
+            report,
+            &room.collision,
+            std::iter::once(&mut remote),
+            0
+        )?);
+        assert_eq!(replica.monsters[0].defense_values().defense, base);
+        assert!(replica.receive_monster_damage(
+            11,
+            report,
+            &room.collision,
+            std::iter::once(&mut remote),
+            0
+        )?);
+        assert_eq!(
+            replica.monsters[0].defense_values().defense,
+            m.defense_values().defense
+        );
+        // 第二位剑圣的等级不同。第六次只替换最早的一层，之后按各自起点到期。
+        let mut second = actor(&pvf, 22, [180, 60, 0])?;
+        second.install_skills(&pvf, &[[91, 2]])?;
+        for i in 1..=5 {
+            m.critical_change(&mut second, 100 * i);
+        }
+        assert_eq!(m.defense_values().defense, [base[0] - 1500, base[1]]);
+        m.advance_equipment(10100, true)?;
+        assert_eq!(m.defense_values().defense, [base[0] - 1200, base[1]]);
+        m.disenchant();
+        assert_eq!(m.defense_values().defense, base);
         Ok(())
     }
 
@@ -4954,7 +5599,7 @@ mod tests {
         for controlling in [false, true] {
             player.runtime.controlling = controlling;
             Monster::strike(
-                &m.data,
+                (&m.data, MONSTER),
                 &m.attack_values(),
                 id,
                 m.position(),
@@ -5220,8 +5865,31 @@ mod tests {
     /// 双端从真实洛兰地图加载。经过可靠报文的重复投递，站立受击、浮空、着地、起身都由原控制端推进。
     #[test]
     fn goblin_reaction_sync() -> Result<()> {
-        let (pvf, room, mut host, group) = fixture()?;
-        let (_, _, mut peer, _) = fixture()?;
+        check_reaction_sync(3, 0, 1, 1, &[0, 1, 2, 2, 3, 4])
+    }
+
+    /// 丛林僵尸、饥饿僵尸、骨狱息和卡尔扎克共用 838A60，反弹和躺地都要跳过前段。
+    #[test]
+    fn zombie_reaction_sync() -> Result<()> {
+        for (map, row, index) in [(2801, 0, 210), (2811, 0, 211), (2826, 3, 212), (2811, 4, 50001)] {
+            check_reaction_sync(map, row, 18, index, &[0, 1, 2, 2, 3, 4])?;
+        }
+        Ok(())
+    }
+
+    /// 龙人、教徒和人偶师的反弹入口不同，尤其 7FC3C0 的 3、2 仍应按 4CCA45 前进一帧。
+    #[test]
+    fn dungeon_reaction_sync() -> Result<()> {
+        check_reaction_sync(1601, 4, 18, 70, &[0, 1, 2, 2, 3, 4])?;
+        check_reaction_sync(3001, 0, 28, 260, &[0, 1, 2, 1, 2, 3])?;
+        check_reaction_sync(1802, 4, 20, 37, &[0, 1, 2, 3, 4, 4])
+    }
+
+    /// 控制端和接收端使用同一份地图，检查 05 到达时两端实际选中的阶段起始帧。
+    fn check_reaction_sync(map_index: u16, row: u8, level: u8, index: u16, frames: &[usize; 6]) -> Result<()> {
+        let (pvf, room, mut host, group) = placement_fixture(map_index, row, level)?;
+        let (_, _, mut peer, _) = placement_fixture(map_index, row, level)?;
+        assert_eq!(host.monsters[0].info.monster_index, index);
         host.install_control(11, Some(group), 0);
         peer.install_control(22, Some(group), 0);
         let mut local = actor(&pvf, 11, [180, 60, 0])?;
@@ -5229,6 +5897,7 @@ mod tests {
         let map = &room.collision;
         let mut airborne = false;
         let mut states = vec![];
+        let mut sequences = [Vec::new(), Vec::new()];
         for now in (0..=4000).step_by(16) {
             if now == 0 || now == 400 {
                 let attack = AttackInfo {
@@ -5266,10 +5935,22 @@ mod tests {
                     }
                 }
                 assert!(peer.receive_object(11, packet, map)?);
+                if msg.opcode == SET_STATE {
+                    assert_eq!(host.monsters[0].animation.frame, peer.monsters[0].animation.frame);
+                }
             }
             let (a, b) = (&host.monsters[0], &peer.monsters[0]);
             assert_eq!(a.state, b.state, "{now}");
             assert_eq!(a.reaction.arguments, b.reaction.arguments);
+            // 04 在本轮 update 后到达，接收端在下一轮按新速度选下降帧。
+            for (m, sequence) in [a, b].into_iter().zip(&mut sequences) {
+                if m.state == State::Damage {
+                    let sample = (m.reaction.arguments[1], m.animation.frame.unwrap());
+                    if sequence.last() != Some(&sample) {
+                        sequence.push(sample);
+                    }
+                }
+            }
             assert_eq!(a.hp, b.hp);
             airborne |= b.position()[2] > 0;
             if now > 400 && matches!(a.state, State::Waiting | State::Moving) {
@@ -5278,6 +5959,10 @@ mod tests {
             }
         }
         assert!(airborne);
+        for sequence in sequences {
+            let expected: Vec<_> = [0, 0, 0, 1, 1, 2].into_iter().zip(frames.iter().copied()).collect();
+            assert_eq!(sequence, expected, "MOB {index}");
+        }
         assert!(states.starts_with(&[3, 0, 4]), "{states:?}");
         assert!(states.ends_with(&[1, 0]), "{states:?}");
         Ok(())

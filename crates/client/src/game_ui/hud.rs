@@ -11,7 +11,7 @@ use anyhow::{Result, ensure};
 use dnf_protocol::player::PlayerData;
 use dnf_pvf::ui::{
     Control, Parameters,
-    parameters::{Button, NumberSet},
+    parameters::NumberSet,
 };
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -125,8 +125,56 @@ pub struct CNRDBaseInterface {
     sp_bright: bool,
     #[serde(skip)]
     gauges: [GaugeHistory; 2],
+    #[serde(skip)]
+    notices: std::cell::RefCell<Vec<Notice>>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Notice {
+    Quest = 0,
+    Mail = 7,
+}
+
 impl CNRDBaseInterface {
+    /// A50B26、A50D77 按出现先后入列，移除后由 A4F520 每五个图标向上换行。
+    pub(super) fn draw_notices(&self, scene: &mut Scene, assets: &mut Assets, mail: bool, quest: bool) -> Result<()> {
+        use Notice::*;
+        let mut notices = self.notices.borrow_mut();
+        for (kind, show) in [(Mail, mail), (Quest, quest)] {
+            if !show {
+                notices.retain(|&entry| entry != kind);
+            } else if !notices.contains(&kind) {
+                notices.push(kind);
+            }
+        }
+        for (i, &kind) in notices.iter().enumerate() {
+            // A4D083、A4D484、A53A47 按同一序号取四态图和提示词条。
+            let index = kind as i32;
+            let frame = 37 + 2 * index;
+            let name = match kind {
+                Quest => "hud:quest-complete",
+                Mail => "hud:mail",
+            };
+            let i = i as i32;
+            let icon = scene.add_control(
+                Control::new(
+                    name,
+                    [271 + 20 * (i % 5), 411 - 20 * (i / 5)],
+                    Parameters::Button(dnf_pvf::ui::parameters::Button {
+                        path: IMAGE.into(),
+                        frames: [frame, frame, frame + 1, frame],
+                    }),
+                )?,
+                assets,
+            )?;
+            scene.register_help_at(
+                icon, [0, 0, 20, 20], HelpAnchor::AboveLeft([-20, -10]),
+                assets.strings.getStr(21120 + index)?.to_owned(),
+            )?;
+        }
+        Ok(())
+    }
+
     /// A53B1B、A53B24 共用会话时钟。只有填充变化才需重建数值与帮助，缓动帧原地改裁剪。
     pub(crate) fn update_gauges(
         &mut self,
@@ -354,13 +402,17 @@ impl CNRDBaseInterface {
                 )?,
                 assets,
             )?;
-            // 与按累计经验差额结算的 SP 对齐，保留原版 194 的获取条件。
-            let template = assets.strings.getStr(0xc2)?;
+            // 沿用 194 的原始格式和括号，按本项目升级结算规则调整获取条件。
+            let template =
+                assets
+                    .strings
+                    .getStr(0xc2)?
+                    .replacen("获得经验值时获得", "升级时获得", 1);
             scene.register_help_at(
                 id,
                 [-13, -2, 26, 16],
                 HelpAnchor::AbovePointer([-20, -20]),
-                format_numbers(template, &[f64::from(sp)])?,
+                format_numbers(&template, &[f64::from(sp)])?,
             )?;
         }
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
@@ -370,35 +422,11 @@ impl CNRDBaseInterface {
         if data.skill_info.is_some() {
             scene.build_skill_slots(assets, self.extended_skill_slots)?;
         }
-        // A4BD90 的五个按钮原四态；其余窗口消费者尚未接入时保持原禁用帧。
-        for index in 0..5 {
-            let first = 5 + index * 3;
-            let id = scene.add_control(
-                Control::new(
-                    format!("hud:navigation:{index}"),
-                    [280 + index * 17, 449],
-                    Parameters::Button(Button {
-                        path: IMAGE.into(),
-                        frames: [first, first + 1, first + 2, first],
-                    }),
-                )?,
-                assets,
-            )?;
-            // A53650 从 +58 遍历，词条 21140..21144。系统菜单在 +68。
-            scene.set_disabled(id, index != 4)?;
-            if index == 4 {
-                scene.register_help_text(
-                    id,
-                    [0, 0, 17, 17],
-                    [-20, -30],
-                    assets.strings.getStr(21144)?.to_owned(),
-                )?;
-            }
-        }
         // 快捷物品仍使用空间零的三至八号槽位，不把穿戴或整个背包数组当作快捷栏。
         for (slot, number) in dnf_protocol::inventory::QUICK_ITEM_SLOTS.enumerate() {
             let position = [84 + slot as i32 * 30, 441];
-            let item = data.inventory.item(0, number);
+            let visible = scene.items.visible_item(data, 0, number);
+            let item = visible.as_deref();
             if let Some(item) = item {
                 super::item_inventory::item_icon(
                     scene,

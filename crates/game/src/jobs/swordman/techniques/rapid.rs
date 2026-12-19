@@ -8,7 +8,7 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
-        kind: usize,
+        kind: SwordmanWeapon,
         request: &StateRequest,
     ) -> Result<()> {
         let [phase, dir] = request.arguments[..] else {
@@ -25,10 +25,10 @@ impl Techniques {
                 && (0..=4).contains(&dir),
             "invalid rapid move"
         );
-        let light = v.unlocked(kind, &[(5, 2)]);
+        let light = v.unlocked(kind, &[(LightSword, 2)]);
         let start = r.action.state != request.state;
         if phase == 0 {
-            self.limit = v.fixed(72, 0) + i32::from(v.unlocked(kind, &[(0, 0)]));
+            self.limit = v.fixed(72, 0) + i32::from(v.unlocked(kind, &[(ShortSword, 0)]));
             self.rapid_index = if start { 0 } else { self.rapid_index + 1 };
         }
         ensure!(
@@ -110,8 +110,8 @@ impl Techniques {
             self.attach(res, fx, "rapidmoveslash/move2", 6, [0; 2])?;
             let name = format!("rapidmoveslash/slash{}", n + 1);
             fx.animations[self.layers[&name]].scale = match kind {
-                3 => 1.,
-                0 => [0.85, 0.77][n],
+                GreatSword => 1.,
+                ShortSword => [0.85, 0.77][n],
                 _ => [0.9, 0.83][n],
             };
             self.attach(res, fx, &name, 5, [0; 2])?;

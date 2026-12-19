@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 pub const SEND_MAIL: u16 = 97;
 pub const MAILBOX_EXTRACT_ITEM: u16 = 98;
 pub const MAILBOX_OPEN: u16 = 99;
+/// 通知 99 与命令 99 分属不同方向，4342E7 只读取一个有符号短整数。
+pub const MAILBOX_UNLOADED: u16 = 99;
 pub const CHANGE_LETTER_STAT: u16 = 144;
 pub const MAILBOX_LIST: u16 = 97;
 pub const PAGE_SIZE: usize = 20;
@@ -48,9 +50,9 @@ pub fn content(s: &str) -> Result<Vec<u8>> {
     Ok(bytes.into_owned())
 }
 impl Draft {
-    /// RequestPackets 的普通邮费、物品邮费和金币手续费。
+    /// 9FB0B7、9FC294..9FC2EC 在基础邮费上加物品差额和封顶的金币手续费。
     pub fn fee(&self) -> u32 {
-        100 + u32::from(self.item != 0) * 1000 + (self.gold / 20).min(10000)
+        100 + u32::from(self.item != 0) * 900 + (self.gold / 20).min(10000)
     }
     /// 同步校验空附件和空白邮件，避免空槽携带数量。
     pub fn valid(&self) -> bool {

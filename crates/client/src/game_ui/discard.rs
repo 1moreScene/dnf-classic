@@ -135,12 +135,10 @@ impl GameUi {
                 maximum
             };
             self.inventory.stack_number = Some(CNRDStackNumberSet {
-                source,
-                destination: None,
+                action: super::stack_number::StackAction::Discard(source, kind),
                 pointer,
                 maximum,
                 text: initial.to_string(),
-                discard: Some(kind),
             });
             return Ok(None);
         }

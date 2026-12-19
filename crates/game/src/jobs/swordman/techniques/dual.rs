@@ -15,16 +15,16 @@ impl Techniques {
         &mut self,
         r: &CharacterRuntime,
         objects: &mut ObjectWorld,
-        kind: usize,
+        kind: SwordmanWeapon,
         target: [u16; 2],
         point: [i32; 3],
         contact: CollisionBox,
     ) -> Result<()> {
         let direction = match (r.action.state, r.action.current_attack_skill, kind) {
-            (Action::NormalAttack, 67, 5) => *[1, 2, 1]
+            (Action::NormalAttack, 67, LightSword) => *[1, 2, 1]
                 .get(r.action.attack_index as usize)
                 .context("invalid dual combo")?,
-            (Action::JumpAttack, 17, 1) if self.katana => u8::from(self.airborne != Some(1)),
+            (Action::JumpAttack, 17, Katana) if self.katana => u8::from(self.airborne != Some(1)),
             (state, 72, _)
                 if state.job::<State>() == Some(State::RapidMoveSlash) && self.phase == 1 =>
             {

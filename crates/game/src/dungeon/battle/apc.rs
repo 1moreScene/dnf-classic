@@ -829,7 +829,7 @@ impl Apc {
             pvf,
             id.job,
             position.map(|v| v as f32),
-            equipment.weapon_kind,
+            equipment.weapon_index()?,
             now,
             info.monster_level.try_into()?,
             id.growth,

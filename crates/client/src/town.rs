@@ -2,7 +2,7 @@
 mod cutscene;
 mod effects;
 pub(crate) mod presence;
-use crate::{assets::Assets, font::Font, layout, scene::Scene};
+use crate::{actor_view::ActorView, assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result, bail, ensure};
 use dnf_game::particle_scene::{Particle, ParticleScene, Visual};
 use dnf_game::{
@@ -10,6 +10,8 @@ use dnf_game::{
     character::movement::MovementDirection,
     command::CNCommandChecker,
     input::BindingInputContext,
+    jobs::player::PlayerCharacter,
+    passive_object::PassiveObject,
     virtual_character::{CNRDVirtualCharacter, TownMotionState, encode_direction},
     world::CNRDMap,
 };
@@ -46,13 +48,21 @@ pub(crate) struct NpcTarget {
     pub rect: [i32; 4],
     pub head: i32,
     pub skills: u8,
+    pub post_box: bool,
+    pub quest_cursor: bool,
+    pub mark_rect: Option<[i32; 4]>,
 }
 
 impl NpcTarget {
     /// 560890 将 8FACD5 的职业技能表转入 +108，A6BC69 只对头顶区域检查本职业。
     pub fn teaches(self, job: u8, y: i32) -> bool {
         // 4A2DE5 在上边界相等时保留命中，但仍按主体处理。
-        y > self.rect[1] && y < self.head && job < 7 && self.skills & (1 << job) != 0
+        self.overhead(y) && job < 7 && self.skills & (1 << job) != 0
+    }
+
+    /// 953A28、953A44 分开头顶快捷入口和主体菜单。
+    pub fn overhead(self, y: i32) -> bool {
+        y > self.rect[1] && y < self.head
     }
 }
 
@@ -60,7 +70,7 @@ impl NpcTarget {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TownTarget {
     Player(TownBody),
-    Npc(crate::scene::ControlId, bool),
+    Npc(crate::scene::ControlId, crate::cursor::CursorHover),
 }
 
 impl TownTarget {
@@ -119,7 +129,11 @@ pub struct TownScene {
     #[serde(skip)]
     pub(crate) local_level: u8,
     #[serde(skip)]
+    pub(crate) local_growth: Option<u8>,
+    #[serde(skip)]
     effects: effects::AttachedAnimations,
+    #[serde(skip)]
+    career: crate::appearance::career::Effects,
     pub players: BTreeMap<u16, TownPlayer>,
     #[serde(skip)]
     pub(crate) balloon: crate::game_ui::MessageBalloon,
@@ -315,7 +329,9 @@ impl TownScene {
             player: CNRDVirtualCharacter::entered(position, MovementDirection::Right)?,
             destination_mark: None,
             local_level: 0,
+            local_growth: None,
             effects: Default::default(),
+            career: Default::default(),
             motion: TownMotionState {
                 facing: MovementDirection::Right,
                 moving: false,
@@ -362,7 +378,11 @@ impl TownScene {
         let mut new = Self::install_area(assets, entry, Some(self))?;
         new.party = self.party;
         new.local_level = self.local_level;
+        new.local_growth = self.local_growth;
         new.appearances = self.appearances.take();
+        if let Some(motions) = &new.appearances {
+            new.career = crate::appearance::career::Effects::load(assets, motions[0].career)?;
+        }
         new.player.speed_multiplier = self.player.speed_multiplier;
         new.player.facing = self.player.facing;
         new.motion.facing = self.player.facing;
@@ -375,7 +395,9 @@ impl TownScene {
         assets: &mut Assets,
         character: &dnf_protocol::Character,
     ) -> Result<()> {
-        self.appearances = Some(presence::load_motions(assets, character)?);
+        let motions = presence::load_motions(assets, character)?;
+        self.career = crate::appearance::career::Effects::load(assets, motions[0].career)?;
+        self.appearances = Some(motions);
         Ok(())
     }
     /// 角色移动读取同一账号设置中的四个方向，换键时清掉旧扫描码。
@@ -618,7 +640,7 @@ impl MapScene {
 
     /// 场景 PTL 由公共粒子时钟推进；每次更新只保留当前区域的生成器和粒子。
     pub fn advance_particles(&mut self, assets: &Assets, now: u64) -> Result<bool> {
-        if !self.objects.iter().any(|o| !o.particles.is_empty()) {
+        if self.particles.particles.is_empty() && !self.objects.iter().any(|o| !o.particles.is_empty()) {
             return Ok(false);
         }
         self.particles
@@ -634,6 +656,29 @@ impl MapScene {
     }
 }
 impl TownScene {
+    /// 城镇每个可见角色持有自己的发射时钟，离开视野时释放，已生成的粒子由地图回收。
+    pub fn advance_particles(&mut self, assets: &Assets, now: u64) -> Result<bool> {
+        let frame = self.world.particle_frame(assets, now);
+        let particles = &mut self.world.particles;
+        particles.configure(frame, &assets.particle_random);
+        let mut changed = false;
+        for (effect, attached, player, motion) in std::iter::once((&mut self.career, &mut self.effects, &self.player, self.motion))
+            .chain(self.players.values_mut().map(|p| (&mut p.career, &mut p.effects, &p.player, p.motion)))
+        {
+            let [x, y] = player.position();
+            changed |= attached.emit_change(particles, now, [x, y, 0])?;
+            changed |= effect.advance(
+                particles,
+                now as i32,
+                [x, y, 0],
+                motion.facing == MovementDirection::Left,
+                !motion.moving,
+                player.directions[0],
+            )?;
+        }
+        Ok(self.world.advance_particles(assets, now)? || changed)
+    }
+
     /// 将服务端所选角色加入普通物件层；角色与地图对象共用世界坐标和纵坐标排序。
     pub fn scene_with_character(
         &self,
@@ -730,6 +775,9 @@ impl TownScene {
                     rect: [x - 100, y - 100, 200, 110],
                     head: y - bounds.top - 13,
                     skills: 0,
+                    post_box: false,
+                    quest_cursor: false,
+                    mark_rect: None,
                 });
                 let label = crate::game_ui::storage::name(assets, tier)?.to_owned();
                 let width = font.width(&label)?;
@@ -807,7 +855,7 @@ impl MapScene {
         world_y: &[i32],
         draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        self.scene_with_particles(assets, world_y, [], draw)
+        self.scene_with_layers(assets, world_y, |_| Layer::Normal, [], [], draw)
     }
 
     /// ANI 和 IMG 共用粒子图层、世界坐标及透明度，替换图像只作用于当前 ANI。
@@ -844,30 +892,43 @@ impl MapScene {
         scene.set_alpha(id, p.motion.opacity())
     }
 
-    /// 统一排序三个来源的粒子，普通层按粒子本身的地面 Y 排序，其他层保留提交顺序。
-    pub(crate) fn scene_with_particles<'a>(
-        &'a self,
-        assets: &mut Assets,
-        world_y: &[i32],
-        groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
-        draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
-    ) -> Result<Scene> {
-        self.scene_with_layers(assets, world_y, |_| Layer::Normal, groups, draw)
-    }
-
     /// 51E5E0 按实例当前层归队。51C210 仅在普通层按脚底 Y 稳定排序，其他层保留提交顺序。
     pub(crate) fn scene_with_layers<'a>(
         &'a self,
         assets: &mut Assets,
         world_y: &[i32],
         layer_for: impl Fn(usize) -> Layer,
+        actors: impl IntoIterator<Item = (&'a ActorView, &'a PlayerCharacter)>,
         groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        let mut objects: Vec<_> = world_y.iter().enumerate().map(|(index, &y)| {
-            let layer = layer_for(index);
-            (index, layer.draw_order(), if layer == Layer::Normal { y } else { 0 })
-        }).collect();
+        let object_layer = |object: &PassiveObject| {
+            object.definition.document.layer.as_deref().map_or(Ok(Layer::Normal), Layer::parse)
+        };
+        let mut objects = Vec::with_capacity(world_y.len());
+        let mut submit = |index, layer: Layer, y| {
+            let depth = if layer == Layer::Normal { y } else { 0 };
+            objects.push((index, layer.draw_order(), depth));
+        };
+        for (index, &y) in world_y.iter().enumerate() {
+            submit(index, layer_for(index), y);
+        }
+        // 角色生成的 OBJ 有独立的地图层和脚底坐标，主体及附层作为一个实例提交。
+        let mut passive = Vec::new();
+        for (view, actor) in actors {
+            for object in actor.objects.instances.iter().filter(|o| !o.dead) {
+                let layer = object_layer(object)?;
+                submit(world_y.len() + passive.len(), layer, object.position()[1]);
+                passive.push((view, actor, object, layer));
+            }
+        }
+        let mut draw = |scene: &mut Scene, assets: &mut Assets, index: usize| {
+            if index < world_y.len() {
+                return draw(scene, assets, index);
+            }
+            let (view, actor, object, layer) = passive[index - world_y.len()];
+            view.draw_object(scene, assets, self, actor, object, layer)
+        };
         objects.sort_by_key(|&(_, order, depth)| (order, depth));
         let mut next_object = 0;
         let mut scene = Scene::from_document(
@@ -896,14 +957,7 @@ impl MapScene {
                 clocks.push((&animation.clock,false,1.,None));
             }
             for object in traps.world.instances.iter().filter(|o|!o.dead) {
-                let layer = object
-                    .definition
-                    .document
-                    .layer
-                    .as_deref()
-                    .map(Layer::parse)
-                    .transpose()?
-                    .unwrap_or(Layer::Normal);
+                let layer = object_layer(object)?;
                 let mut layers = object
                     .attached
                     .iter()
@@ -1043,6 +1097,7 @@ impl MapScene {
                 next_object += 1;
             }
             self.backgrounds(&mut scene, assets, order, false)?;
+            scene.map_layer_end[usize::from(order)] = scene.states.len();
         }
         // 54EF74 在 cover 的上方背景画完后提交第二层。
         scene.foreground.end = scene.states.len();
@@ -1105,6 +1160,9 @@ impl TownScene {
             )?;
             scene.set_alpha(circle, 150)?;
         }
+        let career = other.map_or(&self.career, |user| &user.career);
+        let left = motion.facing == MovementDirection::Left;
+        career.draw(scene, assets, &prefix, position, left, true)?;
         let height = if let Some(appearances) = appearances {
             let appearance = &appearances[usize::from(motion.moving)];
             let start = scene.document().controls.len();
@@ -1134,6 +1192,7 @@ impl TownScene {
         } else {
             crate::appearance::add_rest(scene, assets, character, position)?
         };
+        career.draw(scene, assets, &prefix, position, left, false)?;
         effects.draw(scene, assets, &prefix, position, false)?;
         crate::appearance::draw_player_name(
             scene,

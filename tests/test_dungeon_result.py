@@ -10,6 +10,7 @@ import test_dungeon_battle as battle
 import test_dungeon_session as session
 import test_characters as characters
 from reference_physics_exe import ROOT
+from test_ui_runtime import png
 
 
 class Result(unittest.TestCase):
@@ -105,6 +106,10 @@ class Result(unittest.TestCase):
 
         with self.assertRaises(Cleared):
             self.base.fight(self, client, 1, pair=drive)
+        if action == 1:
+            # 在评分出现前打开系统菜单，黄金牌第二列会盖住菜单的“返回城镇”。
+            state = frame(dict(ms=32, click=[356, 457], screenshot=str(folder/'result-menu-open.png')))
+            self.assertEqual(state['battle']['result_stage'], 'waiting')
         before = gold()
         stages = set()
         for _ in range(240):
@@ -120,11 +125,18 @@ class Result(unittest.TestCase):
         else:
             self.fail(b['result_stage'])
         self.assertIn('experience', stages)
-        frame(dict(ms=32, click=[396, 150]))
-        frame(dict(ms=32, click=[240, 390]))
+        if action == 1:
+            # 先点重叠区，再选免费牌，避免先在菜单外点击将其收起。
+            frame(dict(ms=32, click=[290, 390]))
+            frame(dict(ms=32, click=[396, 150]))
+        else:
+            frame(dict(ms=32, click=[396, 150]))
+            frame(dict(ms=32, click=[240, 390]))
         for _ in range(100):
             time.sleep(.02)
-            b = frame(dict(ms=16))['battle']
+            state = frame(dict(ms=16))
+            self.assertIsNotNone(state, '选牌点击穿透到系统菜单，提前离开副本')
+            b = state['battle']
             if b['claimed'] and b['paid_owners'][1] == 0:
                 break
         self.assertEqual(b['owners'], [255, 255, 0, 255])
@@ -137,6 +149,15 @@ class Result(unittest.TestCase):
                 break
         state = frame(dict(ms=32, screenshot=str(folder/'result-eplp.png')))
         self.assertEqual(len(state['field_npcs']), 1)
+        if action == 1:
+            # 全屏结算结束后底栏重新接收点击，收起原来的菜单。
+            frame(dict(ms=32, click=[356, 457]))
+            # EC06E4 每列相隔 158。重叠点的牌面应与第一列相同，不能仍显示菜单文字。
+            menu = png(folder/'result-menu-open.png')[2][390]
+            cards = png(folder/'result-cards.png')[2][390]
+            overlap = slice(285 * 3, 295 * 3)
+            self.assertNotEqual(cards[overlap], menu[overlap])
+            self.assertEqual(cards[overlap], cards[(285 - 158) * 3:(295 - 158) * 3])
         if action == 2:
             # 按当前镜头和真实角色位置点击德利拉，经过菜单、全修和确认再回城。
             _, (x, y, z), _ = state['field_npcs'][0]
@@ -158,6 +179,8 @@ class Result(unittest.TestCase):
         target.mkdir(parents=True, exist_ok=True)
         for path in folder.glob('result-*.png'):
             (target / path.name).write_bytes(path.read_bytes())
+        if action == 1:
+            (target / 'result-menu-cards.png').write_bytes((folder / 'result-cards.png').read_bytes())
         if action == 2:
             self.assertEqual(gold(), before-96)
             with closing(sqlite3.connect(db_path)) as db:

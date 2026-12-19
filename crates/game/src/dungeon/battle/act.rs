@@ -15,12 +15,54 @@ use dnf_pvf::particle::ParticleDocument;
 
 use crate::action::{ActionTarget, Command, Event, Program, Subject};
 
+/// 只为存在运动或换招指令的 ACT 建立第二份执行状态。保留原槽位和条件，不能把不支持的抓取检查当成通过。
+pub(super) fn movement(
+    doc: &dnf_pvf::action::ActionDocument,
+    summon: bool,
+    map: bool,
+) -> Result<Option<Box<Program>>> {
+    if !doc.behaviors.iter().flatten().any(|d| {
+        matches!(
+            d.tag.as_str(),
+            "[SET SPEED]" | "[SET ACTION]" | "[SET FRAME]"
+        )
+    }) {
+        return Ok(None);
+    }
+    if summon {
+        return Ok(Some(Box::new(Program::compile(doc)?)));
+    }
+    if !map
+        || doc
+            .triggers
+            .iter()
+            .flatten()
+            .any(|d| d.tag == "[IS GRABABLE]")
+        || doc.behaviors.iter().any(|group| {
+            group
+                .windows(2)
+                .any(|p| p[0].tag == "[SET ACTION]" && p[1].tag == "[DAMAGE]")
+        })
+    {
+        return Ok(None);
+    }
+    // 风力作用于选中的其他对象，不能影响施放者的计时和下一攻击下标。留空行为，不改变编号。
+    let mut controls = doc.clone();
+    for group in &mut controls.behaviors {
+        group.retain(|d| d.tag != "[WIND APPENDAGE]");
+    }
+    controls.motion.clear();
+    Ok(Some(Box::new(Program::monster_movement(&controls)?)))
+}
+
 pub(super) struct Movement {
     state: crate::action::State,
     vars: BTreeMap<String, i32>,
     start: i32,
     pub(super) initial: Vec<usize>,
-    pub(super) velocity: [f32; 2],
+    pub(super) velocity: [f32; 3],
+    entering: bool,
+    pub(super) success: bool,
     next: Option<State>,
     /// 远端已经越过触发点但还在等待 05 时，接管后只提交一次。
     pending: Option<State>,
@@ -34,7 +76,9 @@ impl Movement {
             vars: BTreeMap::new(),
             start,
             initial: Vec::new(),
-            velocity: [0.; 2],
+            velocity: [0.; 3],
+            entering: true,
+            success: false,
             next: None,
             pending: None,
         }
@@ -42,18 +86,38 @@ impl Movement {
 }
 
 impl Monster {
+    /// Z 速度属于物理对象。切招和主体播完时仍可离地，直到落地或受击接管。
+    pub(super) fn advance_act_height(&mut self, dt: i32, controller: bool) -> Result<()> {
+        let Some(velocity) = self.act_vertical else {
+            return Ok(());
+        };
+        if controller && dt > 0 {
+            let mut z = crate::physics::MotionAxis {
+                position: self.position[2],
+                velocity,
+                acceleration: crate::physics::BASE_GRAVITY,
+                acceleration_remaining_ms: -1,
+            };
+            z.advance(dt, None)?;
+            self.position[2] = z.position.max(0.);
+            self.act_vertical = (z.position > 0.).then_some(z.velocity);
+        }
+        Ok(())
+    }
+
     /// AEC8C8 按接收者的方向写 X，Y 不取反。04 持续校正副本，05 负责动作切换。
     pub(super) fn advance_act_movement(
         &mut self,
         map: &CNRDMap,
         now: i32,
         dt: i32,
-        entered: &[usize],
+        entered: &mut Vec<usize>,
         controller: bool,
+        scene: &[Candidate],
         random: &mut crate::random::SeededRandom,
     ) -> Result<bool> {
         use crate::physics::{AxisMotionState, MotionAxis};
-        let Some(me) = self.object_candidate() else {
+        let Some(mut me) = self.object_candidate() else {
             return Ok(false);
         };
         let mut footprint = self.footprint();
@@ -64,7 +128,8 @@ impl Monster {
             return Ok(false);
         };
         // 先走完上一帧的速度，再处理本次刚进入的帧，不把新速度追溯到前一段时间。
-        for (axis, v) in exec.velocity.iter_mut().enumerate() {
+        exec.velocity[2] = self.act_vertical.unwrap_or_default();
+        for (axis, v) in exec.velocity[..2].iter_mut().enumerate() {
             if *v == 0. || dt == 0 {
                 continue;
             }
@@ -89,13 +154,22 @@ impl Monster {
         }
         // 06 不重启动作。副本同样需要第零帧的 DIM 和触发开关，但不能推进控制端的随机序列。
         let mut replica_random = *random;
-        let random = if controller { random } else { &mut replica_random };
+        let random = if controller {
+            random
+        } else {
+            &mut replica_random
+        };
         let mut next = exec.pending.take();
         let start = exec.start;
-        let frames = exec
-            .initial
-            .drain(..)
-            .map(|f| (Event::Frame(f), start))
+        me.position = footprint.position;
+        me.position[2] = self.position[2] as i32;
+        me.velocity = Some(exec.velocity);
+        let mut seek = None;
+        let frames = std::mem::take(&mut exec.entering)
+            .then_some((Event::Enter, start))
+            .into_iter()
+            .chain(exec.initial.drain(..).map(|f| (Event::Frame(f), start)))
+            .chain(std::mem::take(&mut exec.success).then_some((Event::AttackSuccess, now)))
             .chain(entered.iter().map(|&f| (Event::Frame(f), now)))
             .chain([(Event::Tick, now)]);
         for (event, time) in frames {
@@ -108,7 +182,7 @@ impl Monster {
                 hit: None,
                 attacker: None,
                 removed: None,
-                objects: &[],
+                objects: scene,
                 frame: match event {
                     Event::Frame(f) => f as i32,
                     _ => self.animation.frame.map_or(-1, |f| f as i32),
@@ -120,7 +194,7 @@ impl Monster {
             {
                 match command {
                     Command::Speed(values, _) if controller => {
-                        for (axis, n) in values.iter().take(2).enumerate() {
+                        for (axis, n) in values.iter().enumerate() {
                             if let Some(n) = n {
                                 let speed = n.draw(random);
                                 exec.velocity[axis] = if axis == 0 && !me.right {
@@ -128,9 +202,13 @@ impl Monster {
                                 } else {
                                     speed
                                 } as f32;
+                                if axis == 2 {
+                                    self.act_vertical = Some(exec.velocity[axis]);
+                                }
                             }
                         }
                     }
+                    Command::Frame(frame) if frame >= 0 => seek = Some(frame),
                     Command::AttackAction(n, end) => {
                         if let Ok(index) = usize::try_from(n.draw(random))
                             && let Some(slot) = self.data.attack_slot(index)
@@ -161,7 +239,42 @@ impl Monster {
             self.switch(state, now)?;
             return Ok(true);
         }
+        if let Some(frame) = seek
+            && self.animation.frame != Some(frame as usize)
+        {
+            self.seek_attack_frame(frame, now, entered)?;
+        }
         Ok(false)
+    }
+
+    /// 4C9620 定位后仅提交目的帧，跳过的攻击框、声音和物件不得重复触发。
+    pub(super) fn seek_attack_frame(
+        &mut self,
+        frame: i32,
+        now: i32,
+        entered: &mut Vec<usize>,
+    ) -> Result<()> {
+        if let State::Attack(i) = self.state
+            && let Some(from) = self.animation.frame
+        {
+            let skill = &self.data.skills[i];
+            for (item, used) in skill
+                .motion
+                .creations
+                .iter()
+                .zip(&mut self.thrown[skill.throws.len()..])
+            {
+                if from < item.frame && (item.frame as i32) < frame {
+                    *used = true;
+                }
+            }
+        }
+        self.animation.seek_to_frame(frame, now)?;
+        let mut frames = self.animation.advance(now)?;
+        frames.retain(|&f| f >= frame as usize);
+        self.enter_triggers(&frames, now, false)?;
+        *entered = frames;
+        Ok(())
     }
 }
 

@@ -11,6 +11,7 @@ pub(super) struct Parameters {
     previous: Option<i32>,
     bonus: Option<i32>,
     power: Option<i32>,
+    fixed: Option<u32>,
     status: Option<AttackActiveStatus>,
     stuck: Option<f32>,
 }
@@ -36,6 +37,19 @@ impl Parameters {
             // 639C50 主体和两个附层共用百分比。
             Class::AshenForkSub => p.scale = Some(f32::from(r.u16()?) * 0.01),
             // 5FD490 的眩晕参数按 float、WORD、DWORD 顺序写入第一个槽。
+            // 5FC2ED、5FC3B3 首字段已在 789523 除过百分比，不能再走 Void 的换算。
+            Class::GoreCross | Class::HopSmashSub => {
+                if matches!(def.class,Class::GoreCross){p.fixed=Some(r.u32()?);}
+                let probability=f32::from_bits(r.u32()?);
+                ensure!(probability.is_finite(), "invalid bleeding probability");
+                p.status=Some(AttackActiveStatus{
+                    status:11,probability,level:i32::from(r.u16()?),duration:r.u32()? as i32,
+                    parameters:vec![r.u32()? as i32],
+                });
+                if matches!(def.class,Class::HopSmashSub){
+                    p.scale=Some(f32::from(r.u16()?)*(1./292.));
+                }
+            }
             Class::GuardWave => {
                 let probability = f32::from_bits(r.u32()?);
                 ensure!(probability.is_finite(), "invalid guard wave probability");
@@ -145,7 +159,7 @@ impl PassiveObject {
     /// 5F5358 对第一附层同步应用倍率，其他类仍取独立的附层倍率。
     pub fn layer_scale(&self, layer: i32) -> f32 {
         if layer == 100 && self.fairy().is_some()
-            || matches!(self.definition.class, Class::AshenForkSub)
+            || matches!(self.definition.class, Class::AshenForkSub | Class::HopSmashSub | Class::GrandWave(_))
             || layer == 1 && matches!(self.definition.class, Class::Void)
         {
             self.body_scale()
@@ -164,8 +178,16 @@ impl PassiveObject {
         self.install_parameters(Parameters::parse(&self.definition, data)?)
     }
 
+    /// AD7B20 和 AD7C00 的实例倍率同步应用到显示及两类碰撞框。
+    pub(crate) fn scale_motion(&mut self,scale:f32)->Result<()>{
+        self.install_parameters(Parameters{scale:Some(scale),..Default::default()})
+    }
+
     /// 5F5398 先用已安装的伤害加成反算攻击力。ADDBEB、ADDC08 同时缩放两类框。
     pub(super) fn install_parameters(&mut self, mut p: Parameters) -> Result<()> {
+        if let Some(fixed)=p.fixed {
+            self.attack.get_or_insert_with(Default::default).damage=fixed as f32;
+        }
         if let Some(power) = p.power {
             let divisor = 100i32.wrapping_add(self.attack.as_ref().map_or(0, |a| a.damage_bonus));
             let value = power

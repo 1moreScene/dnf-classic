@@ -20,7 +20,7 @@ impl ObjectWorld {
             let o = &self.instances[i];
             let mut uid = o.id as u16;
             // 物件已经进入动作表，改动本地编号会让待发命令找不到来源。只为冲突的网络号另行分配。
-            if (o.stationary_creation.is_some() || o.creation.is_some())
+            if (o.stationary_creation.is_some() || o.creation.is_some() || o.particle_creation.is_some())
                 && (self.summon_ids.contains(&uid) || self.reserved_summons.contains(&uid)) {
                 uid = self.allocate_id()?;
             }
@@ -46,6 +46,14 @@ impl ObjectWorld {
                         p.identity = id;
                         p.message_with_secondary(secondary)
                     }
+                    StationaryCreation::Vane(mut p, owner) => {
+                        p.identity = id;
+                        p.message_with_secondary(owner)
+                    }
+                    StationaryCreation::Hop(mut p) => {
+                        p.identity=id;
+                        p.message()
+                    }
                     StationaryCreation::AshenFork(mut p) => {
                         p.identity = id;
                         p.message()
@@ -54,6 +62,10 @@ impl ObjectWorld {
                         p.identity = id;
                         p.message()
                     }
+                    StationaryCreation::Actor(mut p, owner) => {
+                        p.identity = id;
+                        p.message_with_secondary(owner)
+                    }
                     StationaryCreation::Target(mut p) => {
                         p.identity = id;
                         p.message()
@@ -61,6 +73,13 @@ impl ObjectWorld {
                 });
             }
             o.publish_dual_hits(out);
+            if let Some(mut p)=o.particle_creation.take(){
+                p.identity=[passive_network(seat),uid];
+                ensure!(self.published.insert(p.identity),"duplicate moving object");
+                o.peer_id=Some(p.identity);
+                o.action_requests.get_or_insert_with(Vec::new);
+                out.push(PeerMessage{kind:2,opcode:CREATE_PASSIVE_OBJECT,body:p.encode_particle()?});
+            }
             if let Some(p)=&mut o.creation {p.identity[1]=uid;}
             if let Some(p) = o.take_creation(passive_network(seat)) {
                 let id = p.identity;
@@ -147,6 +166,11 @@ impl PlayerCharacter {
     ) -> Result<Option<i32>> {
         let mut skill_mp = None;
         let identity = self.runtime.network_identity;
+        if let Some(p) = self.take_swordman_effect()
+            && let Some(queue) = out.as_deref_mut()
+        {
+            queue.push(p.message());
+        }
         if let Some(effect)=self.will_driver.as_mut().and_then(|s|s.notification.take())
             && let Some(queue)=out.as_deref_mut() {
             queue.push(effect.message());
@@ -181,6 +205,12 @@ impl PlayerCharacter {
                     self.receive_mp(&p)?;
                 }
                 _ => {}
+            }
+        }
+        // 786170..78626F 暂停通知在使用技能之后、反击状态之前发送。
+        for packet in self.runtime.damage.pauses.drain(..) {
+            if let Some(queue) = out.as_deref_mut() {
+                queue.push(packet.message()?);
             }
         }
         if let Some(request) = self.runtime.pending_request().cloned() {

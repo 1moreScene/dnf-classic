@@ -2,22 +2,50 @@
 use super::{SkillDataTables, SkillType, input::SkillInputCollection};
 use crate::input::KeyboardState;
 use anyhow::{Context, Result};
-use dnf_protocol::skill::{SKILL_SLOT_COUNT, SkillInfo};
+use dnf_protocol::skill::{QUICK_SLOTS, SKILL_SLOT_COUNT, SkillInfo, movable_slot};
+use std::borrow::Borrow;
 
 /// 44F4EB..44F593 设置项 20..31。下排 ASDFGH，按项目要求将上排改为 QWERTY。
 pub const SHORTCUT_KEYS: [i32; 12] = [55, 73, 58, 60, 61, 62, 71, 77, 59, 72, 74, 79];
 
-/// 98C0CC..98C10A 校验目标页与技能分类，56AF6E..56B001 双向禁止被动技能进入快捷栏。
-pub fn accepts_skill(slot: u8, id: u8, data: &SkillDataTables) -> bool {
-    use dnf_protocol::skill::{QUICK_SLOTS, movable_slot};
-    movable_slot(slot)
-        && id < 200
-        && if QUICK_SLOTS.contains(&slot) {
-            data.skill_type == SkillType::Active
-        } else {
-            usize::from((slot - 6) / 42)
-                == usize::from(data.skill_class.unwrap_or(if id >= 170 { 4 } else { 0 }))
+/// 98C0CC 只校验鼠标放入的面板页。A4606A 放入快捷栏时直接调用 56AF40，
+/// 56AB70 将原技能换回源格，只有进入快捷栏的技能才需要双向检查主动类型。
+pub fn can_move_skill<T: Borrow<SkillDataTables>>(
+    info: &SkillInfo,
+    [from, to]: [u8; 2],
+    mut lookup: impl FnMut(u8) -> Option<T>,
+) -> bool {
+    if !movable_slot(from) || !movable_slot(to) {
+        return false;
+    }
+    let at = |slot| {
+        info.skills
+            .iter()
+            .find(|row| row[0] == slot)
+            .map(|row| row[1])
+    };
+    // 频道允许空端在前，单个技能仍需按实际落点校验。
+    let (source, target) = (at(from), at(to));
+    for (id, slot, direct) in [(source, to, true), (target, from, source.is_none())] {
+        let Some(id) = id else { continue };
+        let Some(table) = lookup(id) else {
+            return false;
+        };
+        let data = table.borrow();
+        if id >= 200 {
+            return false;
         }
+        if QUICK_SLOTS.contains(&slot) {
+            if data.skill_type != SkillType::Active {
+                return false;
+            }
+        } else if direct
+            && (slot - 6) / 42 != data.skill_class.unwrap_or(if id >= 170 { 4 } else { 0 })
+        {
+            return false;
+        }
+    }
+    source.is_some() || target.is_some()
 }
 
 /// 按 CHR 顺序为尚未分配的技能找空位。扩展栏只接受显式移动。

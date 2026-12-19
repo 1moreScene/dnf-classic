@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::Character;
+pub(crate) mod career;
 use dnf_pvf::{
     appearance::{self, EquipmentAppearance, LayerDocument},
     ui::{Control, Parameters},
@@ -152,15 +153,26 @@ pub(crate) fn draw_player_name(
     Ok(())
 }
 
+/// 同一角色的武器和转职装备各自保留颜色、持续时间与去重键。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpectrumLayer {
+    pub slot: u8,
+    pub priority: i32,
+    pub index: usize,
+    pub color: [u8; 4],
+    pub life: i32,
+}
+
 /// 已解析的有序装备动作；位置、朝向与播放实例由每个角色对象分别持有。
 #[derive(Clone, Debug)]
 pub struct AppearanceMotion {
+    pub(crate) career: Option<(u8, u8)>,
     pub caption_height: i32,
     pub layers: Vec<String>,
     pub(crate) body_layer: usize,
     pub(crate) weapon_layers: Vec<usize>,
     pub(crate) weapon_priorities: Vec<i32>,
-    pub(crate) spectrum: Option<([u8; 4], i32)>,
+    pub(crate) spectra: Vec<SpectrumLayer>,
     title: Option<(String, [i32; 2])>,
     // 保留不含皮肤变化参数的主体动作路径，换装时仍能找到同一个动作。
     timing_path: String,
@@ -376,7 +388,12 @@ impl AppearanceMotion {
             .context("missing skin variation")?;
         // 4B43B0 对部位和层号取交集，只删除目标部位登记过的层。
         let mut hidden = std::collections::BTreeSet::new();
+        let mut career = (character.grow_type() != 0).then_some((character.job, character.grow_type()));
         for avatar in equipped.values().filter_map(|v| v.avatar.as_ref()) {
+            // 4B35D0、4B9FA1 将显隐判断应用到转职外观，职业名称和已学技能仍保留。
+            if avatar.hide_growtype_avatar.contains(&i32::from(character.grow_type())) {
+                career = None;
+            }
             for slot in &avatar.hide_equipment {
                 for priority in &avatar.hide_layer {
                     hidden.insert((*slot, *priority));
@@ -401,7 +418,32 @@ impl AppearanceMotion {
         );
         ensure!(frame.image.is_some(), "rest body first image missing");
         let height = frame.bounds(assets, 1.)?.top;
-        let mut layers = vec![(0, timing_path.clone(), skin_variation, false)];
+        let mut layers = vec![(0, timing_path.clone(), skin_variation, 8)];
+        let mut career_spectrum = None;
+        if let Some((job, grow)) = career {
+            assets.mount_career()?;
+            if let Some(path) = career::avatar(job, grow) {
+                let avatar = dnf_pvf::equipment::Equipment::unregistered_avatar(
+                    path.into(), &assets.pvf.read(path)?,
+                )?.and_then(|item| item.avatar).context("missing growtype avatar")?;
+                // 4B6A63..4B6A84 仅剑魂调用转职层残影，蓝拳 EQU 也有 spectrum，不能仅按字段存在启用。
+                if (job, grow) == (0, 1)
+                    && let Some([r, g, b, a, life]) = avatar.spectrum
+                {
+                    career_spectrum = Some(([r as u8, g as u8, b as u8, a as u8], life));
+                }
+                let declared = avatar.animation_jobs.get(dnf_pvf::equipment::JOBS[usize::from(job)])
+                    .unwrap_or(&avatar.layers);
+                ensure!(!declared.is_empty(), "empty growtype avatar {path}");
+                let folder = path.rsplit_once('/').context("missing growtype directory")?.0;
+                for layer in declared {
+                    let lay = LayerDocument::parse(&assets.pvf.read(&layer.include)?)?;
+                    let motion = lay.motion_at(motion_tag, &layer.folder, index)?;
+                    // 转职 ANI 直接指定 IMG，无需普通时装的图号与调色板占位符。
+                    layers.push((layer.priority, normalize(&format!("{folder}/{motion}")), [0; 2], 0x17));
+                }
+            }
+        }
         // 4B12F0 以已占用部位的 0 或空槽的 -1 起算，只有严格更高优先级才覆盖。
         let mut replacements = std::collections::BTreeMap::new();
         for item in equipped.values() {
@@ -492,7 +534,7 @@ impl AppearanceMotion {
                 if is_avatar && assets.missing_avatar_layer(&path, variation)? {
                     continue;
                 }
-                layers.push((priority, path, variation, slot == 9));
+                layers.push((priority, path, variation, slot));
             }
         }
         layers.sort_by_key(|layer| layer.0);
@@ -501,21 +543,31 @@ impl AppearanceMotion {
         let mut paths = Vec::new();
         let mut weapon_layers = Vec::new();
         let mut weapon_priorities = Vec::new();
-        for (priority, path, variation, weapon) in layers {
-            if weapon {
+        let mut spectra = Vec::new();
+        for (priority, path, variation, slot) in layers {
+            if slot == 9 {
                 weapon_priorities.push(priority);
                 weapon_layers.push(paths.len());
+            }
+            let effect = match slot {
+                9 => spectrum,
+                0x17 => career_spectrum,
+                _ => None,
+            };
+            if let Some((color, life)) = effect.filter(|(_, life)| *life > 0) {
+                spectra.push(SpectrumLayer { slot, priority, index: paths.len(), color, life });
             }
             let path = assets.varied_animation(&normalize(&path), variation, &timing_path)?;
             paths.push(path);
         }
         Ok(Self {
+            career,
             caption_height: height,
             body_layer,
             weapon_layers,
             weapon_priorities,
             title,
-            spectrum,
+            spectra,
             layers: paths,
             timing_path,
         })
@@ -662,7 +714,8 @@ fn equipment_title_spectrum() -> Result<()> {
     };
     let a = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
     assert!(a.title.is_some());
-    assert_eq!(a.spectrum, Some(([50, 20, 200, 200], 500)));
+    assert_eq!(a.spectra[0].color, [50, 20, 200, 200]);
+    assert_eq!(a.spectra[0].life, 500);
     assert!(!a.weapon_layers.is_empty());
     let mut scene = Scene::from_document(
         "equipment",

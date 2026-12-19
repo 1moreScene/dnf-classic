@@ -105,11 +105,16 @@ def attack_hit_tags(output, groups, suffixes):
                 for name in re.findall(r'\x60([^\x60]+\.atk)\x60', block, re.I):
                     path = posixpath.join(posixpath.dirname(owner), name.replace('\\', '/'))
                     attacks.add(posixpath.normpath(path).lower())
+    return hit_wav_tags(archive, attacks)
+
+
+def hit_wav_tags(archive, attacks):
+    """角色、怪物和被动对象共用 ATK 声明的命中声，空标签不发声。"""
     return {tag.decode('ascii') for path in attacks
             for tag in re.findall(rb'\[hit wav\]\s+\x60([^\x60]+)\x60', archive.read(path))}
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, passive_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable'):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, experience_book=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, passive_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable', quest=False, tutorial=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -197,10 +202,22 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
         # 425816..42582C 在通知 4 的体力值为 100 时播放。
         roots = {'STAMINA_RECOVER'}
         prefix, manifest = 'stamina_', 'stamina-audio.json'
+    elif experience_book:
+        # 5AACD0 城镇限制和四本经验书的 [use wav]。RECIPE_NOTICE 复用组队包样本。
+        roots = {'EXPERIENCE_UP_ITEM', 'RECIPE_NOTICE'}
+        prefix, manifest = 'experience_book_', 'experience-book-audio.json'
     elif experience:
         # 原 42C9BB..42C9C4 在 SP 余额增加时播放一次。
         roots = {'SP_GET'}
         prefix, manifest = 'experience_', 'experience-audio.json'
+    elif tutorial:
+        # 9EF093 漫画翻页，9EF267 播放开场音乐。
+        roots = {'TUTORIAL', 'M_TUTORIAL'}
+        prefix, manifest = 'tutorial_', 'tutorial-audio.json'
+    elif quest:
+        # 41697C 接取、9B018B 放弃、416BE5 达成和 416D16 交付共用 4498C0。
+        roots = {'QUEST_ACCEPT', 'QUEST_ABANDON', 'QUEST_COMPLETE1', 'QUEST_COMPLETE2'}
+        prefix, manifest = 'quest_', 'quest-audio.json'
     elif town_move:
         # 953F05 在地图落点通过检查后播放一次。
         roots = {'CLICK_MOVE'}
@@ -251,7 +268,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     if dungeon_maps is not None:
         for dependency in (base, common):
             files.difference_update(name for p in dependency['packages'] for name in p['entries'])
-    if avatar is not None or default_weapon is not None or monster_hits or passive_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
+    if experience_book or avatar is not None or default_weapon is not None or monster_hits or passive_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
         for existing in output.glob('*audio*.json'):
             if existing.name == manifest:
                 continue
@@ -259,11 +276,17 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
             files.difference_update(name for p in other.get('packages', []) for name in p.get('entries', []))
     if combat:
         files.difference_update(name for p in base['packages'] for name in p['entries'])
+    # 刷新增量清单时只允许扩充原有目录。旧包必须能从同版来源逐字节重建。
+    old_packages = {}
+    if refresh_manifest and breakables is not None and (output / manifest).is_file():
+        old_packages = {p['path']: p for p in json.loads((output / manifest).read_bytes())['packages']}
     packages = []
     pick = npk.normalize(tags['ITEM_PICK'].attrib['FILE']) if item_drag else None
     move_sources = []
     seal_files = {npk.normalize(tags[name].attrib['FILE']) for name in seal_tags} if quickslot else set()
     split = False
+    old_quest = None
+    old_quest_tags = ['QUEST_ABANDON', 'QUEST_ACCEPT']
     for path in sorted((client / 'SoundPacks').glob('sounds_*.npk')):
         raw = npk.read_bytes(path)
         entries, _ = npk.parse(raw, key)
@@ -288,7 +311,20 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
                 split = True
         for name, group in parts:
             packed, plan = npk.rebuild(raw, key, include=group)
-            record = install(name, packed)
+            previous = None
+            old = old_packages.get(name)
+            if old and set(old['entries']) < group and old['source_sha256'] == plan['before']['sha256']:
+                previous, _ = npk.rebuild(raw, key, include=old['entries'])
+                if npk.digest(previous) != old['sha256']:
+                    raise ValueError(f'audio package manifest mismatch: {name}')
+            if quest:
+                # 只更新与原包重建结果逐字节一致的接取、放弃旧包及清单。
+                paths = {npk.normalize(tags[t].attrib['FILE']) for t in old_quest_tags}
+                if paths < group:
+                    previous, _ = npk.rebuild(raw, key, include=paths)
+                    old_quest = dict(path=name, sha256=npk.digest(previous),
+                                     source_sha256=plan['before']['sha256'], entries=sorted(paths))
+            record = install(name, packed, previous=previous)
             record.update(source_sha256=plan['before']['sha256'], entries=sorted(group))
             packages.append(record)
         files.difference_update(selected)
@@ -322,6 +358,9 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
         result['missing_children'] = sorted(missing_children)
         print('原始 audio.xml 未定义的子项', result['missing_children'])
     previous = None
+    if old_quest:
+        old = dict(result, roots=old_quest_tags, tags=old_quest_tags, packages=[old_quest])
+        previous = (json.dumps(old, indent=2) + '\n').encode()
     if item_drag:
         # 仅允许从逐字节重建的单一 ITEM_PICK 清单升级，拒绝覆盖其他本地差异。
         old = dict(result, roots=['ITEM_PICK'], tags=['ITEM_PICK'],
@@ -342,7 +381,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'experience': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
+    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'quest': True}, {'experience': True}, {'experience_book': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
     if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in MONSTER_GROUPS):
         options_list.extend([{'monster_hits': True}, {'finale': True}])
     if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in PASSIVE_GROUPS):

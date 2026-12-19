@@ -81,7 +81,7 @@
 | [/emoticon animation info] | 1 | 1 | etc/emoticontypetags.etc:273 | 词法识别；语义待验证 |
 | [/equipment part set] | 68 | 1 | etc/equipmentpartset.etc:36 | 词法识别；语义待验证 |
 | [/equipment rarity] | 1 | 1 | character/expertjob.etc:102 | 词法识别；语义待验证 |
-| [/escalade tutorial reward] | 1 | 1 | etc/serverparameter.etc:848 | 词法识别；语义待验证 |
+| [/escalade tutorial reward] | 1 | 1 | etc/serverparameter.etc:848 | 结束教学奖励三元组列表。 |
 | [/event] | 1 | 1 | etc/servereventinfo.etc:4 | 词法识别；语义待验证 |
 | [/expertness increase] | 1 | 1 | character/expertjob.etc:76 | 词法识别；语义待验证 |
 | [/extended rarity weight] | 1 | 1 | etc/reseal.etc:23 | 词法识别；语义待验证 |
@@ -363,7 +363,7 @@
 | [equipment part set] | 68 | 1 | etc/equipmentpartset.etc:1 | 词法识别；语义待验证 |
 | [equipment rarity] | 1 | 1 | character/expertjob.etc:96 | 词法识别；语义待验证 |
 | [equipment weight constant] | 2 | 2 | etc/etcparameter.etc:27 | 词法识别；语义待验证 |
-| [escalade tutorial reward] | 1 | 1 | etc/serverparameter.etc:814 | 词法识别；语义待验证 |
+| [escalade tutorial reward] | 1 | 1 | etc/serverparameter.etc:814 | 按教学模块号、物品编号、数量逐组三整数读取。物品 0 为金币。同一模块可有多项。命令 153 首次正常读完时入账。 |
 | [event point per fatigue] | 1 | 1 | etc/serverparameter.etc:681 | 词法识别；语义待验证 |
 | [event] | 1 | 1 | etc/servereventinfo.etc:1 | 词法识别；语义待验证 |
 | [exp reward table] | 1 | 1 | quest/questparameter.etc:31 | 词法识别；语义待验证 |
@@ -372,7 +372,7 @@
 | [expertness exp] | 2 | 1 | character/expertjob.etc:31 | 词法识别；语义待验证 |
 | [expertness increase] | 1 | 1 | character/expertjob.etc:47 | 词法识别；语义待验证 |
 | [expire time] | 1 | 1 | etc/premiumlist.etc:271 | 词法识别；语义待验证 |
-| [explain] | 22 | 1 | etc/tutorialbook.etc:3 | 词法识别；语义待验证 |
+| [explain] | 22 | 1 | etc/tutorialbook.etc:3 | etc/tutorialbook.etc 中紧随标题的说明文本，由教程说明窗口显示。 |
 | [extended rarity weight] | 1 | 1 | etc/reseal.etc:16 | 词法识别；语义待验证 |
 | [face avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:413 | 词法识别；语义待验证 |
 | [fairy items] | 1 | 1 | etc/chaosfpshop.etc:57 | 词法识别；语义待验证 |
@@ -623,7 +623,7 @@
 | [time] | 1 | 1 | etc/tutorialdungeontip.etc:5 | 词法识别；语义待验证 |
 | [tip] | 1 | 1 | etc/tutorialdungeontip.etc:7 | 词法识别；语义待验证 |
 | [title balloon info] | 1 | 1 | etc/titleballooninfo.etc:1 | 词法识别；语义待验证 |
-| [title] | 47 | 2 | etc/tutorialtip.etc:7 | 词法识别；语义待验证 |
+| [title] | 47 | 2 | etc/tutorialtip.etc:7 | etc/tutorialbook.etc 中每项的标题文本，按文件顺序排列。此处仅指教程目录。 |
 | [tournament mp rate] | 2 | 2 | etc/etcparameter.etc:4423 | 词法识别；语义待验证 |
 | [tutorial info] | 66 | 1 | etc/tutorialinfo.etc:1 | 依次为教程编号、停靠位置、对白条数、标题与对白引用。107 号窗按一条共用或六职业分别取用。 |
 | [tutorial message] | 2 | 2 | etc/etcparameter.etc:2665 | 词法识别；语义待验证 |

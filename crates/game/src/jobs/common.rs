@@ -34,14 +34,15 @@ pub struct Visual {
     pub offset: [i32; 3],
 }
 
-struct TimedEffect {
+pub(super) struct TimedEffect {
     skill: i32,
     start: i32,
-    duration: i32,
-    icon: i32,
+    pub(super) duration: i32,
+    pub(super) icon: i32,
     slot: Option<i32>,
     ending: bool,
-    change: Option<ChangeStatus>,
+    pub(super) changes: Vec<ChangeStatus>,
+    pub(super) weapon_wear_percent: Option<i32>,
     armor_percent: f32,
 }
 
@@ -372,6 +373,15 @@ pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
 }
 
 impl CommonSkills {
+    /// 78AF1A、4770B0 直接附加一个限时能力变化，不经过施法准备和头顶图标。
+    pub(crate) fn timed_change(&mut self, skill: i32, now: i32, duration: i32, change: ChangeStatus) {
+        self.active.retain(|effect| effect.skill != skill);
+        self.active.push(TimedEffect {
+            skill, start: now, duration, changes: vec![change],
+            slot: None, icon: 0, ending: true, armor_percent: 0., weapon_wear_percent: None,
+        });
+    }
+
     /// 只在新副本清空效果，跨房继续按原起点计时。
     pub(crate) fn clear(&mut self) {
         *self = Self {
@@ -382,7 +392,17 @@ impl CommonSkills {
 
     /// 5B0470 与 5B6005 共用同一份能力变化，普通附加对象没有属性行。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.active.iter().filter_map(|v| v.change.as_ref())
+        self.active.iter().flat_map(|v| &v.changes)
+    }
+
+    /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。
+    pub(crate) fn active(&self, skill: i32) -> bool {
+        self.active.iter().any(|effect| effect.skill == skill)
+    }
+
+    /// 780F04 只在附加对象有效时应用普通武器磨损倍率。
+    pub(crate) fn weapon_wear_percent(&self) -> Option<i32> {
+        self.active.iter().find_map(|v| v.weapon_wear_percent)
     }
 
     /// 主体附加层被打断时撤下，独立场景动画继续播放。
@@ -510,7 +530,8 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
     let buff = request.state == CharacterState::Buff;
     ensure!(
         if buff {
-            BUFFS.contains(&id)
+            BUFFS.contains(&id) || (player.skill_environment.job == 0
+                && super::swordman::buff::accepts(id))
         } else {
             id == QUICK
         },
@@ -564,6 +585,9 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         c.preparing = Some(id);
         c.attached = Some(c.visual(0, now, r.height + ICON_SPACING, None)?);
         res.play("MOON_CURTAIN_LIGHT");
+        if env.job == 0 {
+            super::swordman::buff::start(id, res);
+        }
     } else {
         c.hold = [
             s.static_data(0, Some(env)),
@@ -619,25 +643,26 @@ pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result
     let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
         return Ok(());
     };
-    let duration = s.level_data(i32::from(id == 180), s.level, Some(env));
     let mut effect = TimedEffect {
         skill: id,
-        duration,
+        duration: 0,
         start: now,
         icon: 0,
         slot: None,
         ending: false,
-        change: None,
+        changes: Vec::new(),
+        weapon_wear_percent: None,
         armor_percent: 0.,
     };
     match id {
         175 | 176 => {
+            effect.duration = s.level_data(0, s.level, Some(env));
             let (kind, value, frame, sound) = if id == 175 {
                 (8, s.static_data(0, Some(env)), 4, "BUFF_LEAP")
             } else {
                 (1, s.level_data(1, s.level, Some(env)), 5, "BUFF_INTUP")
             };
-            effect.change = Some(ChangeStatus {
+            effect.changes.push(ChangeStatus {
                 kind,
                 value: value as f32,
                 percent: false,
@@ -646,10 +671,12 @@ pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result
             r.resources.play(sound);
         }
         180 => {
+            effect.duration = s.level_data(1, s.level, Some(env));
             effect.armor_percent = s.level_data(0, s.level, Some(env)) as f32 * 0.1;
             effect.icon = 0x15;
         }
-        _ => unreachable!(),
+        _ if env.job == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
+        _ => anyhow::bail!("unknown buff skill"),
     }
     c.active.retain(|v| v.skill != id);
     c.active.push(effect);

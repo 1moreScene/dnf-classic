@@ -3,10 +3,9 @@ import argparse
 import json
 import posixpath
 import re
-import subprocess
 
 from character_resources import build
-from dungeon_resources import collect_maps
+from dungeon_resources import collect_maps, resource_catalog
 from town_area_resources import Archive, ROOT, load_sources, parse, sha
 
 
@@ -30,9 +29,31 @@ def build_finale(refresh_manifest=False):
     build_audio(client, root, False, finale=True, refresh_manifest=refresh_manifest)
 
 
+def build_attack_objects(refresh_manifest=False):
+    """837B58 的眼球投掷物从 30004 的基本动作追到图集，保留原图像正文。"""
+    root = ROOT / "dnf-client"
+    pvf = Archive.open(root / "Script.pvf")
+    scripts = {}
+
+    def read(path):
+        """按实际读取的脚本生成可复核的摘要。"""
+        raw = pvf.read(path)
+        scripts[path] = sha(raw)
+        return raw
+
+    registry = read("passiveobject/passiveobject.lst").decode("cp949")
+    owner = "passiveobject/" + re.search(r"(?m)^30004\s+`([^`]+)`", registry)[1].lower()
+    body = re.search(r"\[basic motion\]\s+`([^`]+)`", read(owner).decode("cp949"))[1]
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(owner), body)).lower()
+    images = {"sprite/" + p["text"].lower() for p in parse(read(path))["image_paths"] if p["text"]}
+    read("monster/zombie/particle/zombieeye.ptl")
+    collect_maps(load_sources()["client"], root, images, scripts, "monster-attacks", refresh_manifest)
+
+
 def build_monsters(catalog, refresh_manifest=False):
     """按 monster.lst 和 passiveobject.lst 追踪相对引用，单独组合跨原包的动画图集。"""
     build_monster_hud(refresh_manifest)
+    build_attack_objects(refresh_manifest)
     build_finale(refresh_manifest)
     root = ROOT / "dnf-client"
     archive = Archive.open(root / "Script.pvf")
@@ -98,16 +119,12 @@ def build_monsters(catalog, refresh_manifest=False):
         tag = "field image" if "[field image]" in source else "icon"
         name = re.search(r"\[" + tag + r"\]\s+`([^`]+)`", source)[1]
         images.add("sprite/" + name.lower())
-    # 仅核对未声明阶段时用于比较时序的 PVF 范例，不把范例的图片打入客户端。
-    example = "monster/goblin/sample.mob"
-    if example in archive.by_path:
-        down = re.search(rb"\[down motion\]\s+\x60([^\x60]+)\x60", read(example))[1]
-        read(posixpath.join(posixpath.dirname(example), down.decode("cp949").lower()))
     read("data/ui/newresult.sd")
     images.add("sprite/interface/newresult/result.img")
     for group in ("town", "town-area", "town-object", "town-player", "game-ui", "ui", "dungeon", "dungeon-maps", "job"):
         images.difference_update(json.loads((root / (group + "-resources.json")).read_bytes())["image_candidates"])
-    collect_maps(load_sources()["client"], root, images, scripts, "monsters", refresh_manifest)
+    collect_maps(load_sources()["client"], root, images, scripts, "monsters", refresh_manifest,
+                 package_name="dungeon_monsters_v2")
     print(dict(monster_scripts=len(scripts), monster_images=len(images)))
 
     # 9041F3 登记召唤技能的属性行。复用 MOB 动作扫描，仅补齐普通地图清单里没有的图。
@@ -159,6 +176,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--refresh-manifests', action='store_true', help='仅刷新派生清单，不覆盖不同的素材正文')
     args = parser.parse_args()
-    build_monsters(json.loads(subprocess.check_output(
-        ["cargo", "run", "--locked", "--offline", "-q", "-p", "dnf-game", "--example", "dungeon_catalog",
-         "--", ROOT / "dnf-client/Script.pvf"], cwd=ROOT)), args.refresh_manifests)
+    build_monsters(resource_catalog(ROOT / "dnf-client/Script.pvf"), args.refresh_manifests)

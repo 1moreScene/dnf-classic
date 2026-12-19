@@ -2,16 +2,22 @@
 use super::*;
 use std::collections::BTreeSet;
 
+pub(super) struct Candidates {
+    pub indices: Vec<usize>,
+    /// BuildQuestRoom 按队伍席位及每个角色的接取顺序检查，不能按任务号排序。
+    pub active: Vec<u16>,
+}
+
 /// 正在执行的任务优先于已完成任务，均不匹配才选普通迷宫。
 pub(super) fn candidates(
     store: &Store,
     entry: &DungeonEntry,
     seats: [Option<u16>; 4],
-) -> Result<Vec<usize>> {
-    let mut active = BTreeSet::new();
+) -> Result<Candidates> {
+    let mut active = Vec::new();
     let mut done = BTreeSet::new();
     let mut quests = store.database.prepare_cached(
-        "SELECT quest_id FROM character_quests WHERE character_id=?1 AND progress<>0",
+        "SELECT quest_id FROM character_quests WHERE character_id=?1 AND progress<>0 ORDER BY rowid",
     )?;
     let mut completed = store
         .database
@@ -20,7 +26,7 @@ pub(super) fn candidates(
     for actor in seats.into_iter().flatten() {
         let (member, _) = store.parties.participant(actor)?;
         for q in quests.query_map([member.id], |r| r.get::<_, u16>(0))? {
-            active.insert(q?);
+            active.push(q?);
         }
         for q in completed.query_map([member.id], |r| r.get::<_, u16>(0))? {
             done.insert(q?);
@@ -52,8 +58,9 @@ pub(super) fn candidates(
             _ => {}
         }
     }
-    Ok(groups
+    let indices = groups
         .into_iter()
         .find(|g| !g.is_empty())
-        .unwrap_or_default())
+        .unwrap_or_default();
+    Ok(Candidates { indices, active })
 }

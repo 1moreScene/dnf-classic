@@ -2,6 +2,7 @@
 mod gravity;
 mod repair;
 pub use repair::RepairQuote;
+pub use super::mastery::ArmorChange;
 pub mod upgrade;
 use super::{
     attributes::CharacterAttributes, avatar::Bonuses, equipment_attack::EquipmentAttackAbility,
@@ -16,7 +17,10 @@ use dnf_pvf::{
 };
 
 use super::item_cool_time::ItemCoolTime;
+use super::weapon::WeaponSubType;
 pub(crate) mod wear;
+#[cfg(test)]
+mod weapon_tests;
 
 /// 4F7AB0、4D2CA9 按部位保存持续时间和截止时刻。背包换位和同部位的另一件装备共用记录。
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -63,6 +67,9 @@ pub struct EquipmentBonuses {
     mastery: super::mastery::EquipmentMastery,
     job: u8,
     pub common: Bonuses,
+    /// 4DCBD0 读当前槽位。尚未装入任何实例时保留空值，子类型零是有效值。
+    current_weapon_sub_type: Option<i32>,
+    /// 46B7D0 属性计算使用的武器及其子类型。动作和技能请调用 weapon。
     pub weapon_kind: usize,
     pub weapon_id: u32,
     wear_slots: u32,
@@ -141,6 +148,9 @@ impl EquipmentRules {
             if item.slot == 9
                 && let Some(p) = &equipment.parameters
             {
+                // 4DCBD0 读 +1DD4 指向的原件。46B821 的损坏回退不替换这个槽位。
+                result.current_weapon_sub_type =
+                    Some(p.sub_type.context("missing worn weapon sub type")?);
                 result.skill_damage =
                     super::equipment_effects::attack::AttackInstances::skill_damage(
                         job,
@@ -183,17 +193,22 @@ impl EquipmentRules {
                 None if slot == 9 => default_weapon(job)?,
                 None => continue,
             };
-            if instance.is_some() && catalog.get(id)?.max_durability.unwrap_or_default() > 0 {
+            let equ = catalog.get(id)?;
+            if instance.is_some() && equ.max_durability.unwrap_or_default() > 0 {
                 result.wear_slots |= 1 << slot;
             }
             let mut fields = catalog.item_info(archive, id)?;
             if slot == 9 {
                 result.mastery.broken_weapon = item.is_some() && instance.is_none();
                 result.weapon_id = id;
-                result.weapon_kind = fields
-                    .number("[sub type]")
-                    .context("missing weapon sub type")?
-                    .try_into()?;
+                let kind = equ
+                    .parameters
+                    .as_ref()
+                    .and_then(|p| p.sub_type)
+                    .context("missing weapon sub type")?;
+                result.weapon_kind = kind.try_into()?;
+                // 4DC3D0 只给空槽装入职业默认件。
+                result.current_weapon_sub_type.get_or_insert(kind);
             }
             if (11..=15).contains(&slot) && let Some(piece) = instance {
                 let kind = usize::try_from(fields.number("[sub type]").context("missing armor type")?)?;
@@ -206,7 +221,6 @@ impl EquipmentRules {
                 .apply(&mut fields, id, slot, instance.map_or(0, |i| i.additional))?;
             let ability = Ability::from_fields(&fields)?;
             let mut attack = EquipmentAttackAbility::from_ability(slot, &ability);
-            let equ = catalog.get(id)?;
             if let Some(p) = &equ.parameters {
                 result.hp_changes.extend_from_slice(&p.hp_changes);
             }
@@ -409,11 +423,26 @@ impl Bonuses {
 }
 
 impl EquipmentBonuses {
+    /// IRDCharacter 虚表 +644 → 4DCBD0。只读当前武器，空指针返回 -1。
+    pub fn weapon_sub_type(&self) -> i32 {
+        self.current_weapon_sub_type.unwrap_or(-1)
+    }
+
+    /// 按角色职业解释当前子类型，空槽和未定义编号均不匹配已知武器。
+    pub fn weapon(&self) -> Option<WeaponSubType> {
+        WeaponSubType::from_native(self.job, self.weapon_sub_type())
+    }
+
+    /// 只有该职业已定义的子类型能用于选择职业表。
+    pub fn weapon_index(&self) -> Result<usize> {
+        Ok(self.weapon().context("invalid weapon sub type")?.native_code() as usize)
+    }
+
     /// 4E8584、4E858E 先结算技能，再查询当前装备对应的精通。返回是否需要重建基础属性。
     pub fn refresh_mastery(&mut self, player: &mut crate::jobs::player::PlayerCharacter) -> Result<bool> {
         self.mastery.refresh(
             self.job,
-            self.weapon_kind,
+            self.weapon(),
             &player.runtime.skills,
             &mut player.skill_environment.modifier,
         )

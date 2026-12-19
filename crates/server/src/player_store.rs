@@ -8,7 +8,7 @@ use dnf_protocol::{
 };
 use rusqlite::params;
 
-/// 建立角色所有的持久化数据；初值来自参考 CharacterRecord，不赠送测试物品或测试货币。
+/// 建立持久化表。旧角色补建进度时胜点仍为零，新角色只在建角事务中领取初始胜点。
 pub fn schema(database: &rusqlite::Connection) -> Result<()> {
     database.execute_batch("CREATE TABLE IF NOT EXISTS character_progress(
         character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
@@ -101,15 +101,36 @@ pub(super) fn inventory_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> 
 }
 
 impl Store {
-    /// 角色首次选中与离线管理共用出生技能初始化；不能先插入进度再跳过初始技能。
+    /// 建角和首次选角共用频道缓存的 CHR，避免重复解析出生技能。
+    pub(super) fn load_character_document(&mut self, job: u8) -> Result<()> {
+        if let std::collections::btree_map::Entry::Vacant(entry) =
+            self.character_documents.entry(job)
+        {
+            entry.insert(dnf_pvf::character::Document::for_job(&self.archive, job)?.1);
+        }
+        Ok(())
+    }
+
+    /// 旧角色首次选中与离线管理只补建缺失的进度和出生技能，不补发建角胜点。
     pub(super) fn initialize_progress(
         tx: &rusqlite::Transaction<'_>,
         stored: &Stored,
         document: &dnf_pvf::character::Document,
     ) -> Result<()> {
+        Self::insert_progress(tx, stored.id, document, 0)
+    }
+
+    /// 进度与出生技能在同一事务中初始化一次，重进不会覆盖已消费的胜点或已学技能。
+    pub(super) fn insert_progress(
+        tx: &rusqlite::Transaction<'_>,
+        id: i64,
+        document: &dnf_pvf::character::Document,
+        win_points: u32,
+    ) -> Result<()> {
         let created = tx.execute(
-            "INSERT OR IGNORE INTO character_progress(character_id) VALUES(?1)",
-            [stored.id],
+            "INSERT INTO character_progress(character_id,win_points) VALUES(?1,?2)
+             ON CONFLICT(character_id) DO NOTHING",
+            params![id, win_points],
         )?;
         if created != 0
             && let Some(skills) = document
@@ -121,7 +142,7 @@ impl Store {
                 tx.execute(
                     "INSERT INTO character_skills(character_id,skill_id,level) VALUES(?1,?2,?3)",
                     params![
-                        stored.id,
+                        id,
                         u8::try_from(skill.skill)?,
                         u8::try_from(skill.level)?
                     ],
@@ -264,13 +285,8 @@ impl Store {
         stored: &mut Stored,
         actor_id: u16,
     ) -> Result<(Vec<Frame>, u32, i64, crate::stamina::Status)> {
-        // 频道持有同一份 PVF。按职业首次选角解析一次，升级时只重算等级对应的属性。
         let job = stored.character.job;
-        if let std::collections::btree_map::Entry::Vacant(entry) =
-            self.character_documents.entry(job)
-        {
-            entry.insert(dnf_pvf::character::Document::for_job(&self.archive, job)?.1);
-        }
+        self.load_character_document(job)?;
         let document = &self.character_documents[&job];
         let transaction = self.database.unchecked_transaction()?;
         // 清除到期物品与生成首次穿戴、属性和库存快照共同提交。

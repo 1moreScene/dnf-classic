@@ -1,0 +1,2662 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "version": 50325,
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "skills": {
+    "3": {
+      "name": "自动格挡",
+      "path": "skill/swordman/autoguard.skl",
+      "sha256": "d87d76a831a46ce733621dd4a5da482e62f8716dda974d21341462bfd90d0ce9",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        1,
+        5
+      ],
+      "steal": []
+    },
+    "4": {
+      "name": "光剑精通",
+      "path": "skill/swordman/lightswordmastery.skl",
+      "sha256": "310de4c21c48443d17f94847dd848697d4b39ae271eb8e347cab159d54c05e6a",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "7": {
+      "name": "逆转反击",
+      "path": "skill/swordman/hitback.skl",
+      "sha256": "8da0b6e211949b6d6eec78bd8b96a430d71fb49361c8eb017041c809b68b5f22",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        5,
+        5,
+        5
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    "9": {
+      "name": "拔刀斩",
+      "path": "skill/swordman/momentaryslash.skl",
+      "sha256": "804cafb4d1f4fa10fc371e7a3cb795866f9a45c76ab8876ffb1170b03daa46f0",
+      "growth": 1,
+      "limit": 20,
+      "limits": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        8,
+        5,
+        67,
+        1
+      ],
+      "steal": []
+    },
+    "27": {
+      "name": "武器奥义",
+      "path": "skill/swordman/weaponmasteryup.skl",
+      "sha256": "127af03ffa95a143ff5dcf2c111abbaed16e7ac70c776643f95ea325ec45f5b7",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "33": {
+      "name": "光剑掌握",
+      "path": "skill/swordman/equiplightsword.skl",
+      "sha256": "65b8c0b96cd99cc15074051026632601c0b7e58158bda4b32ef56fa83a384a85",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "37": {
+      "name": "疾影手",
+      "path": "skill/swordman/fastequip.skl",
+      "sha256": "b7d26cd118d1672d4c7914323236d17286d5f24f288fef5a650fe14b25f4a018",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "38": {
+      "name": "破极兵刃",
+      "path": "skill/swordman/overdrive.skl",
+      "sha256": "7249434b431a94631c33684c23c4416d97c6abcbbae0254b6cc5f0637c5fab4b",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "39": {
+      "name": "武器节制",
+      "path": "skill/swordman/durabilityup.skl",
+      "sha256": "760e62564d8b5d6bc6d45548a6eb326cb3068f7782d20ddb6099dbac7cd34920",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "49": {
+      "name": "后跳斩",
+      "path": "skill/swordman/backstepcutter.skl",
+      "sha256": "9ca69cdaa13d2391e31cbba158837789f5f1b2c01315aefab42e90fd83a81639",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        169,
+        1
+      ],
+      "steal": []
+    },
+    "67": {
+      "name": "里 · 鬼剑术",
+      "path": "skill/swordman/weaponcombo.skl",
+      "sha256": "37517682f97a87f2a2929143cba8f12bd047739faeb2c008b427cbc70b04d34e",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "68": {
+      "name": "破军升龙击",
+      "path": "skill/swordman/chargecrash.skl",
+      "sha256": "5407a58fdc2399dcfadaebb232377b3aca518d188b29f68a1050f8683b74298b",
+      "growth": 1,
+      "limit": 20,
+      "limits": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        46,
+        5
+      ],
+      "steal": []
+    },
+    "69": {
+      "name": "强制 - 破军升龙击",
+      "path": "skill/swordman/cancelchargecrash.skl",
+      "sha256": "d942d77be7c6eb82d94fdd9008e113233fcbe0216e2ec283541e57f8315ad495",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        68,
+        5
+      ],
+      "steal": []
+    },
+    "72": {
+      "name": "猛龙断空斩",
+      "path": "skill/swordman/rapidmoveslash.skl",
+      "sha256": "2f955d39f295347536cd875133cb6f0ab9406a00bd99455fd30a560fde5087ab",
+      "growth": 1,
+      "limit": 20,
+      "limits": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        8,
+        5,
+        68,
+        3
+      ],
+      "steal": []
+    },
+    "73": {
+      "name": "幻影剑舞",
+      "path": "skill/swordman/illusionslash.skl",
+      "sha256": "7d8959cd82372d3c82a6d6eb09e7b8e259dc9e6717a1bf8a633b708fb5ce73ca",
+      "growth": 1,
+      "limit": 20,
+      "limits": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [
+        38,
+        5,
+        9,
+        5
+      ],
+      "steal": []
+    },
+    "86": {
+      "name": "极 · 鬼剑术 (暴风式)",
+      "path": "skill/swordman/hundredsword.skl",
+      "sha256": "b03d902da1e395563d77502b7bcf819d852367f1a4258f5caa28bb8b36b86e48",
+      "growth": 17,
+      "limit": 20,
+      "limits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [
+        0,
+        0,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "requires": [
+        17,
+        1,
+        67,
+        1,
+        72,
+        5
+      ],
+      "steal": []
+    },
+    "91": {
+      "name": "极 · 鬼剑术 (斩铁式)",
+      "path": "skill/swordman/defensedownoncritical.skl",
+      "sha256": "5e13410fa39b127e648059499a724bceafa3f5899ed325b644f2a08302015bf4",
+      "growth": 17,
+      "limit": 10,
+      "limits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [
+        0,
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "requires": [],
+      "steal": []
+    },
+    "94": {
+      "name": "剑魂轻甲专精",
+      "path": "skill/swordman/armormasterylightwm.skl",
+      "sha256": "6a3f8cf67b64202d5f428d85348a456fb85b533ba02e2e2d2e0befa58d75a24c",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        1
+      ],
+      "requires": [],
+      "steal": []
+    }
+  },
+  "base": {
+    "1": {
+      "name": "格挡",
+      "path": "skill/swordman/guard.skl",
+      "sha256": "c55e6a35293044f92ecfc359850c4b5cea353f4c89ab8b3c2e279308475d7c16",
+      "growth": 0,
+      "limit": 5,
+      "limits": [
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "5": {
+      "name": "鬼斩",
+      "path": "skill/swordman/hardattack.skl",
+      "sha256": "330fbfb763562fa20ef8ddc07feb3b29ec99f692667c82a6005648e199027ca7",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "8": {
+      "name": "三段斩",
+      "path": "skill/swordman/tripleslash.skl",
+      "sha256": "f5dbe46dd98cbfa59b0e4fb75e45406790d0a034de409ff8ec77e27079172c90",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "11": {
+      "name": "连突刺",
+      "path": "skill/swordman/dashattackmultihit.skl",
+      "sha256": "70ffc34f4c30cb13cefae97594978dce8b1bfe27c20ef0428dae93ebef90c55a",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "12": {
+      "name": "短剑精通",
+      "path": "skill/swordman/shortswordmastery.skl",
+      "sha256": "516af35566f95f03b3d37f5ab25f2de6849a99db0b02116ba785355a231d8026",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "13": {
+      "name": "太刀精通",
+      "path": "skill/swordman/blademastery.skl",
+      "sha256": "a600a49dc94b0cfb3b4b792b6d2282238d34a61b9fb649e444590aec0be7e2ac",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "14": {
+      "name": "巨剑精通",
+      "path": "skill/swordman/heavyswordmastery.skl",
+      "sha256": "d29beb0f6c3cbb042c6ca1e7de0abfae763b2b1c2cf940a653d598340423e5e5",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "15": {
+      "name": "钝器精通",
+      "path": "skill/swordman/bluntmastery.skl",
+      "sha256": "b8538de97d444d0f6d78b2de9b1f3c4e82f9241f3dace280467a94f240180c51",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "16": {
+      "name": "银光落刃",
+      "path": "skill/swordman/ashenfork.skl",
+      "sha256": "d3523011f8299bb90586f34f0aa6a527af305bb8054d018a89902f4bd38c481c",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "17": {
+      "name": "空中连斩",
+      "path": "skill/swordman/jumpattackmulti.skl",
+      "sha256": "3aca99a6803677a6d593ed84be1cf9d82a02bc376fdb5736433cdea34dbd8681",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        16,
+        1
+      ],
+      "steal": []
+    },
+    "20": {
+      "name": "地裂 · 波动剑",
+      "path": "skill/swordman/normalwave.skl",
+      "sha256": "5e0a63ea3669607b477e6bbc0e8038beb9b5648d88d1cbbf9448247348ca983b",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "25": {
+      "name": "刀魂之卡赞",
+      "path": "skill/swordman/khazan.skl",
+      "sha256": "6aca01f61e689b328cbcb2a079cfbd339f93f6ac073e84552f8f38cd509668d5",
+      "growth": 0,
+      "limit": 5,
+      "limits": [
+        5,
+        5,
+        10,
+        5,
+        5
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "26": {
+      "name": "强制 - 三段斩",
+      "path": "skill/swordman/canceltripleslash.skl",
+      "sha256": "16ec602c92a20c634304e94fe8e1bb648ae50a1151c146c98a7f169abdc478b6",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        8,
+        5
+      ],
+      "steal": []
+    },
+    "28": {
+      "name": "强制 - 鬼斩",
+      "path": "skill/swordman/cancelhardattack.skl",
+      "sha256": "ee7b3ee04790c0e329b077998e37acc9b4180dfa14b7458281b37dc29880c45d",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        5,
+        1
+      ],
+      "steal": []
+    },
+    "45": {
+      "name": "强制 - 格挡",
+      "path": "skill/swordman/cancelguard.skl",
+      "sha256": "f5fa641a0caf17a0d1ee564b8e7ba9ebc7b50fdfb7c5cc132d581b46424321c7",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        1,
+        3
+      ],
+      "steal": []
+    },
+    "46": {
+      "name": "上挑",
+      "path": "skill/swordman/upperslash.skl",
+      "sha256": "b747a3a44e258769d68ae288dd30594bfd150d10172fef2b6efe221904dbf3a1",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "48": {
+      "name": "强制 - 上挑",
+      "path": "skill/swordman/cancelupperslash.skl",
+      "sha256": "d9af0d5be0b6ec8e1d5cc4347449331fb8ac3946c8680f82c29b3b7cab6ea029",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        46,
+        1
+      ],
+      "steal": []
+    },
+    "58": {
+      "name": "裂波斩",
+      "path": "skill/swordman/vaneslash.skl",
+      "sha256": "65fcf98d3c76b8c8293fb68bf62d401425efe11a2a2254b2ada667997d3a628f",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "59": {
+      "name": "强制 - 裂波斩",
+      "path": "skill/swordman/cancelvaneslash.skl",
+      "sha256": "01bee4c1c0c5f131617a04683e8fc062bc9e4a5b92d2d120c3df1bca967d2ab6",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        58,
+        5
+      ],
+      "steal": []
+    },
+    "64": {
+      "name": "十字斩",
+      "path": "skill/swordman/gorecross.skl",
+      "sha256": "135a0d4f1d8c2f692490703cb5f1caf54701d05aa6ac01417082cb685a5e98cb",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "65": {
+      "name": "崩山击",
+      "path": "skill/swordman/hopsmash.skl",
+      "sha256": "682924dbd133d6a6a4bd5681783a2b00aeb5408d88c0a0d9738fa4008ec821f4",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "77": {
+      "name": "月光斩",
+      "path": "skill/swordman/moonlightslash.skl",
+      "sha256": "6cd2198ed43e2218c57427298fdeea5ba24df156f18bb093d4debf0736559f34",
+      "growth": 0,
+      "limit": 20,
+      "limits": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "169": {
+      "name": "后跳",
+      "path": "skill/swordman/backstep.skl",
+      "sha256": "89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "170": {
+      "name": "强制 - 后跳",
+      "path": "skill/swordman/cancelbackstep.skl",
+      "sha256": "861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [
+        169,
+        1
+      ],
+      "steal": []
+    },
+    "171": {
+      "name": "强制 - 投掷",
+      "path": "skill/swordman/cancelthrowitem.skl",
+      "sha256": "5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "173": {
+      "name": "重甲精通",
+      "path": "skill/swordman/armormasteryheavy.skl",
+      "sha256": "e5032fafc81e4b2c4f5f2445bdaa9b286ca8608b81e3e38950cf1f92e2b73fc8",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        3
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "175": {
+      "name": "跃翔",
+      "path": "skill/swordman/jumppowerup.skl",
+      "sha256": "ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "176": {
+      "name": "远古记忆",
+      "path": "skill/swordman/magicalattackup.skl",
+      "sha256": "1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "177": {
+      "name": "投掷精通",
+      "path": "skill/swordman/throwmastery.skl",
+      "sha256": "6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "178": {
+      "name": "物理背击",
+      "path": "skill/swordman/physicalbackattackcritical.skl",
+      "sha256": "4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "179": {
+      "name": "物品分解",
+      "path": "skill/swordman/disjointitem.skl",
+      "sha256": "c796514226faffbd2394c5f14cf81d6c1d6b1a5176db8e46f70840fa88ac9d69",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "180": {
+      "name": "不屈意志",
+      "path": "skill/swordman/superarmoroncast.skl",
+      "sha256": "f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "181": {
+      "name": "精工",
+      "path": "skill/swordman/compoundcraft.skl",
+      "sha256": "46e15be77b40765e7c9d8f6e270f535ada38d040ac9078a71c0d0fbcf2b18d3a",
+      "growth": 0,
+      "limit": 2,
+      "limits": [
+        2,
+        4,
+        4,
+        2,
+        2
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "182": {
+      "name": "纺织",
+      "path": "skill/swordman/compoundweaving.skl",
+      "sha256": "8ee1c56c5a80ab64191aae03140750ae0680241c03f2422e5f393569638ff7f5",
+      "growth": 0,
+      "limit": 2,
+      "limits": [
+        2,
+        4,
+        4,
+        2,
+        2
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "184": {
+      "name": "炼金",
+      "path": "skill/swordman/compoundchemistry.skl",
+      "sha256": "c27d450fdb9f867de87ecc360cf959f6eeb174f1a93f691a56a3adfcbaa79adf",
+      "growth": 0,
+      "limit": 2,
+      "limits": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "186": {
+      "name": "物理暴击",
+      "path": "skill/swordman/physicalcriticalhitup.skl",
+      "sha256": "562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "188": {
+      "name": "魔法暴击",
+      "path": "skill/swordman/magicalcriticalhitup.skl",
+      "sha256": "07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "189": {
+      "name": "魔法背击",
+      "path": "skill/swordman/magicalbackattackcritical.skl",
+      "sha256": "ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "190": {
+      "name": "受身蹲伏",
+      "path": "skill/swordman/quickstanding.skl",
+      "sha256": "4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2",
+      "growth": 0,
+      "limit": 1,
+      "limits": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "200": {
+      "name": "公会 : 增加角色属性",
+      "path": "skill/swordman/statusup.skl",
+      "sha256": "2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847",
+      "growth": 0,
+      "limit": 8,
+      "limits": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "201": {
+      "name": "公会 : 极速成长",
+      "path": "skill/swordman/experienceup.skl",
+      "sha256": "e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d",
+      "growth": 0,
+      "limit": 8,
+      "limits": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "191": {
+      "name": "附魔",
+      "path": "skill/swordman/enchant.skl",
+      "sha256": "19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "192": {
+      "name": "制作召唤人偶",
+      "path": "skill/swordman/dollmaking.skl",
+      "sha256": "92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "193": {
+      "name": "炼金术",
+      "path": "skill/swordman/alchemy.skl",
+      "sha256": "10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    },
+    "194": {
+      "name": "开启分解商店",
+      "path": "skill/swordman/opendisjointshop.skl",
+      "sha256": "40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6",
+      "growth": 0,
+      "limit": 10,
+      "limits": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    }
+  },
+  "shared": {
+    "172": {
+      "name": "轻甲精通",
+      "path": "skill/swordman/armormasterylight.skl",
+      "sha256": "7b4231b2300572feb07329b3b9a7cb587df73cacd6ef911c837070c85ca32e0a",
+      "growth": 1,
+      "limit": 1,
+      "limits": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "requires": [],
+      "steal": []
+    }
+  },
+  "steal": {
+    "31": {
+      "name": "嗜魂之手",
+      "path": "skill/swordman/grabblastblood.skl",
+      "sha256": "6b79ba3ef21e9baf9025c321e240929a5916b9a1ee8d12f812bd9354fce7fd8b",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        10,
+        20,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        3
+      ],
+      "requires": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    "32": {
+      "name": "波动爆发",
+      "path": "skill/swordman/releasewave.skl",
+      "sha256": "b05faf34cdbe3311ed9206d9d7a5a5aede0fa77cd968ce1ca3602daab872deb0",
+      "growth": 1,
+      "limit": 5,
+      "limits": [
+        0,
+        5,
+        5,
+        5,
+        10
+      ],
+      "second_limits": [],
+      "fitness": [
+        4
+      ],
+      "requires": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    "41": {
+      "name": "侵蚀之普戾蒙",
+      "path": "skill/swordman/bremen.skl",
+      "sha256": "251e4fe7dc89e00238857045ce79c54bd69d92780aeab05c92e36b841b4dc087",
+      "growth": 1,
+      "limit": 5,
+      "limits": [
+        0,
+        5,
+        10,
+        5,
+        5
+      ],
+      "second_limits": [],
+      "fitness": [
+        2
+      ],
+      "requires": [
+        25,
+        5
+      ],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    "50": {
+      "name": "邪光斩",
+      "path": "skill/swordman/grandwave.skl",
+      "sha256": "7ee105c601f19fde450347a58428957b494a45f3d7c0105c08ba4103daf2b49e",
+      "growth": 1,
+      "limit": 10,
+      "limits": [
+        0,
+        10,
+        10,
+        10,
+        20
+      ],
+      "second_limits": [],
+      "fitness": [
+        4
+      ],
+      "requires": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ]
+    }
+  },
+  "overdrive": 38,
+  "tables": {
+    "0xdea100": [
+      51,
+      53,
+      52,
+      54,
+      53,
+      51,
+      54,
+      52
+    ],
+    "0xdea130": [
+      3,
+      0,
+      2,
+      3,
+      5,
+      2,
+      0,
+      1,
+      5,
+      3,
+      0,
+      2,
+      1,
+      5,
+      1,
+      0,
+      3,
+      5,
+      0,
+      1,
+      2,
+      5,
+      2,
+      1
+    ],
+    "0xdea190": [
+      13,
+      6,
+      23,
+      9,
+      2,
+      17,
+      12,
+      0,
+      7,
+      19,
+      20,
+      14,
+      21,
+      16,
+      15,
+      10,
+      3,
+      22,
+      11,
+      8,
+      5,
+      1,
+      4,
+      18
+    ],
+    "0xdea1f0": [
+      0,
+      1,
+      2,
+      3,
+      0,
+      4
+    ],
+    "0xdea208": [
+      2,
+      2,
+      2,
+      2,
+      0,
+      4
+    ],
+    "0xdea220": [
+      2155,
+      655,
+      4294967295,
+      4294967295,
+      2155,
+      655,
+      4294967295,
+      4294967295,
+      2155,
+      655,
+      4294967295,
+      4294967295,
+      2155,
+      655,
+      4294967295,
+      4294967295,
+      4294967295,
+      4294967295,
+      4294967295,
+      4294967295,
+      2607,
+      657,
+      2606,
+      656
+    ],
+    "0xdea280": [
+      302,
+      12,
+      267,
+      35,
+      232,
+      30,
+      214,
+      63,
+      152,
+      83,
+      105,
+      72,
+      82,
+      95
+    ],
+    "0xdea2b8": [
+      20,
+      25,
+      35,
+      45,
+      50,
+      60,
+      80
+    ]
+  },
+  "virtual": {
+    "0x128": "0x4a7960",
+    "0x1c4": "0x43e3d0",
+    "0x270": "0x784bb0",
+    "0x274": "0x786080",
+    "0x278": "0x77d030",
+    "0x27c": "0x783f90",
+    "0x650": "0x780ed0",
+    "0x784": "0x7919b0",
+    "0x7b4": "0x792110"
+  },
+  "hitback_end": 7898601,
+  "states": {
+    "19": "0x793ef9",
+    "20": "0x79447e",
+    "21": "0x794e05",
+    "22": "0x794f4f",
+    "23": "0x795428",
+    "24": "0x795a65",
+    "25": "0x795ee0",
+    "26": "0x796170",
+    "27": "0x799b0d",
+    "28": "0x79c78a",
+    "29": "0x79aa8c",
+    "30": "0x79addc",
+    "31": "0x796480",
+    "32": "0x79740a",
+    "33": "0x79684c",
+    "34": "0x796e05",
+    "35": "0x7978fd",
+    "36": "0x797ede",
+    "37": "0x799ecd",
+    "38": "0x79afc1",
+    "39": "0x798304",
+    "40": "0x798d2d",
+    "41": "0x799a83",
+    "42": "0x79a609",
+    "43": "0x798f7f",
+    "44": "0x79950d",
+    "45": "0x797ae3",
+    "46": "0x79b184",
+    "47": "0x79b393",
+    "48": "0x79b5c3",
+    "49": "0x79ba6a",
+    "50": "0x79bf08",
+    "51": "0x79c1ea",
+    "52": "0x79c4cc"
+  },
+  "update": {
+    "19": "0x787aad",
+    "20": "0x787eae",
+    "21": "0x7885e9",
+    "22": "0x788302",
+    "23": "0x7883fc",
+    "24": "0x788610",
+    "25": "0x78aa0a",
+    "26": "0x78ab89",
+    "27": "0x78af7f",
+    "28": "0x78c221",
+    "29": "0x78b5d4",
+    "30": "0x78c221",
+    "31": "0x788a17",
+    "32": "0x7890b6",
+    "33": "0x788aac",
+    "34": "0x788da3",
+    "35": "0x7893ee",
+    "36": "0x789a5d",
+    "37": "0x78b202",
+    "38": "0x78b6f4",
+    "39": "0x78c221",
+    "40": "0x789ea4",
+    "41": "0x788962",
+    "42": "0x78b572",
+    "43": "0x78a12e",
+    "44": "0x78a2f0",
+    "45": "0x78969a",
+    "46": "0x78be6b",
+    "47": "0x78ba5c",
+    "48": "0x78c221",
+    "49": "0x78bc45",
+    "50": "0x78c221",
+    "51": "0x78c221",
+    "52": "0x78c07c"
+  },
+  "ranges": {
+    "field_fade": [
+      "0x643d60",
+      "0x643eec",
+      "a66c702da97b4bfd25a6ae319eea766f47ee828a00d40c8028b97f88b62f644d"
+    ],
+    "flip_frame_at": [
+      "0xad8030",
+      "0xad8079",
+      "9c74fb21346c725262cee37b9e9e173da54b89de75caaa3d24031a20ee6c570d"
+    ],
+    "flip_frames": [
+      "0x4ba080",
+      "0x4ba0d7",
+      "0963d9fac4c711d400497026723b90edc91a5bf31349769c201d5c05966279a9"
+    ],
+    "field_flip": [
+      "0x643cb0",
+      "0x643d56",
+      "db868a409e7e67cebdc1f0828629efed9581564f64a980915994092ea307ddce"
+    ],
+    "flip_draw": [
+      "0xad5da0",
+      "0xad5ed1",
+      "fc21e3ce6f94c74a8330aca97ace8e14be33f85ea724d74fd9ccb01a976f6083"
+    ],
+    "flip_dispatch": [
+      "0x54a6c0",
+      "0x54aab4",
+      "5785e948f7cac359a59a1fe2a04b14fafbaefa1cb1480383aed90eb07f3334a1"
+    ],
+    "flip_texture": [
+      "0xbcbd10",
+      "0xbcbd6f",
+      "492ef9b6ec0a8ce20f78b58c65fb02c1983a883aa523f94dce52dec181dfbc5e"
+    ],
+    "texture_geometry": [
+      "0xb96ef0",
+      "0xb97130",
+      "90c923fe34ab55f4319900d61b873d080f92ecabd706a90cb939a746d5e70e21"
+    ],
+    "mirror_vertices": [
+      "0xbbc420",
+      "0xbbca5b",
+      "db94ab20469bddb199e62bbe6bb7228d534bb0eb331a2ed573bc267852f455fc"
+    ],
+    "charge_input": [
+      "0x78f96c",
+      "0x78fcb9",
+      "1435609566109dbd641fcd3d9af7359e697e49447341a411f00821938d3fbbc9"
+    ],
+    "charge_start": [
+      "0x79a36a",
+      "0x79a604",
+      "d5f8fbf5979f0f6bd4f16c8c9e942aa37d7ee2b3cbbb34d36c30b109043bd9fb"
+    ],
+    "charge_key_group": [
+      "0xb47150",
+      "0xb47189",
+      "0783237f63bc72ad0d87338c5c40ba69e9b99b7b5413d236b4cc039a32b48419"
+    ],
+    "charge_speed": [
+      "0x4c4570",
+      "0x4c45d6",
+      "621f3c8fefc41c408e7af6bf548f4b3f6063e8a2dd6a9bf0a201a3958ce6b374"
+    ],
+    "charge_blast": [
+      "0x78b304",
+      "0x78b4c8",
+      "886a08799bda679c15f77cd8b4580965972c7aaa672cea0c9d05abf50ea89bcb"
+    ],
+    "charge_match": [
+      "0x56b360",
+      "0x56b4c0",
+      "b5d48381a23cabe017288916b98480aed3480dbb676e19f3bfae8cb21f859370"
+    ],
+    "charge_clock": [
+      "0xbc3b90",
+      "0xbc3bf0",
+      "804375fccf7ec4473dfe31fcc526fde734ce2e840899ad360a946070e661fbc3"
+    ],
+    "charge_percent": [
+      "0x43f720",
+      "0x43f749",
+      "4fb8a9b3673798e0073489442f0b38cf64f0c9209ccfbe0dfd2b652364cef12c"
+    ],
+    "charge_interpolate": [
+      "0xbc7400",
+      "0xbc742a",
+      "51ee24d4d921514fa069d9033dc67943d38be9131d97a5ae2da2ac4bccffdd8d"
+    ],
+    "grand_wave_input": [
+      "0x7908db",
+      "0x790ab0",
+      "e7d0819c235705a9ccc75611a980c1a333f0ef46e492aed28616dc7c879cbc35"
+    ],
+    "skill_steel": [
+      "0x91dc26",
+      "0x91dc77",
+      "cd80ac40a2820454c2b754561190d99ceead3400a0ac2e5f2d7f60952b84e93d"
+    ],
+    "steel_load": [
+      "0x565720",
+      "0x56576a",
+      "4912582482997d798d43eb80322250dbfc3e9473af37a9281f70575ce4485683"
+    ],
+    "steel_teacher": [
+      "0x98b4b0",
+      "0x98b8c3",
+      "b2385c74d48a4d6efad4d17c75bc978cb131295198f3c24093f4a8eada82a687"
+    ],
+    "steel_sp": [
+      "0x91d180",
+      "0x91d1bd",
+      "2a1c8ac791279a3c43d37e6dac8251f40fbed2388b8e01fac43fb3fb29534a10"
+    ],
+    "steel_list": [
+      "0x98a2b0",
+      "0x98a348",
+      "69d58448c17815c7668beffcf73f2965c3c4a66d8d0c0a6ec174aeff44ea3576"
+    ],
+    "steel_buy": [
+      "0x98a8e7",
+      "0x98a9cc",
+      "80e27ae3b8e2c69c788ac9fbfde99f7287df6dee9f2c47c0a49cd35edba69b9b"
+    ],
+    "steel_quest": [
+      "0xa710cb",
+      "0xa710e4",
+      "f82c61344e9f605a87ed7b992dd45e9ae1e297e78809935a58a87f68bebf17b5"
+    ],
+    "swordman_cancel": [
+      "0x77d0d0",
+      "0x77d3c0",
+      "db0ba9fbfba200b2cdc37349b520ad33acf32b2aca6aa8af4a95226d04533e71"
+    ],
+    "swordman_equip": [
+      "0x77d3c0",
+      "0x77d4a0",
+      "e332b124e5b066aeb19dde5275b7da294698adc66563d42aa1db230bcff84adf"
+    ],
+    "weapon_required": [
+      "0x4c74f4",
+      "0x4c75cc",
+      "f476cd75799bf94c04388364e0f5f9edfaa4c45aa98c705dda7eaf4e7b53cf03"
+    ],
+    "weapon_passive": [
+      "0x792700",
+      "0x7928b0",
+      "d02213dad0efaa81c1d656e2e0ab8571ba0fe9cadd0194181e984e56e4a618d9"
+    ],
+    "weapon_mastery": [
+      "0x7919b0",
+      "0x791c61",
+      "8a79eae49096d012cc6c7cf0edab9f3c4d41c74729d0042a19964cabb54c7fb6"
+    ],
+    "armor_mastery": [
+      "0x4e298f",
+      "0x4e29b5",
+      "b6b9bb0cc41ffad0cd00e7d35cd370bd890e5868ee26877b6b2ea8e5059a9bea"
+    ],
+    "hard_input": [
+      "0x78c38d",
+      "0x78c554",
+      "fe4cbbda9e0a367e26abb6f191ae69a80cb0aba0e11ebe5d637137191b8b0498"
+    ],
+    "hard_enter": [
+      "0x79447e",
+      "0x794e05",
+      "65ad56318aa56f5bfd34a96e909727e4105f6c5319739f83dc22688c359e8792"
+    ],
+    "hard_step": [
+      "0x7881bc",
+      "0x78829e",
+      "99188b3124c3d3593c48b2c2faf48c22f4a3886bae6e7a816ed7cc018f735b37"
+    ],
+    "flash": [
+      "0x600f60",
+      "0x601250",
+      "ff88d28ada4958381dddea0fb62d8609f396dcf8b6034f45dacff727c7eea6cc"
+    ],
+    "tail": [
+      "0x63c860",
+      "0x63c970",
+      "72391e12ea2b3d2e9072d96777f3f278e0442db1947ac8ca4560ed6a221ddba2"
+    ],
+    "tail_draw": [
+      "0x87e090",
+      "0x87e310",
+      "6a9df5e2071d9e1903f7e558285057d4ec451e58a1be463a1c6cde9b358f9d84"
+    ],
+    "tail_path": [
+      "0x87e660",
+      "0x87f0b0",
+      "600b100dccc84e227125288d60afaed83391068446b8fc1b86ba0e433b53c95b"
+    ],
+    "finish_draw": [
+      "0x77e0c6",
+      "0x77e230",
+      "1d83037a0655243d939979e294fb9d6da78f4be784117c65270256d1fb0d65c3"
+    ],
+    "field_cleanup": [
+      "0x643df1",
+      "0x643ef0",
+      "e9b9470c594071cfd168d32124b0b4793858a0ccf2636d80e4d4aea4c411cf22"
+    ],
+    "casting": [
+      "0x4e8aed",
+      "0x4e8d10",
+      "1bcd29ff4d48fe7ff528dfd791161db3f933102c3a64c43bd6e76cbe4d297499"
+    ],
+    "release_input": [
+      "0x78ce73",
+      "0x78cfb9",
+      "40d3b1a9444caf992aa39cbaff04642914e380ce97de4340700ef6250cedfd14"
+    ],
+    "release_cast": [
+      "0x79e78b",
+      "0x79e921",
+      "b1c1590a81627f1913079236bf4aa3cf33a54402a9dc75bce97651f5dd7e6188"
+    ],
+    "release_end": [
+      "0x5f4280",
+      "0x5f42b6",
+      "8b11ef29fcdd201fb27031ec49a6e2ef412e552fb6cff5900c455f2a754654cd"
+    ],
+    "release_exit": [
+      "0x793196",
+      "0x7931dc",
+      "0b077535083b6bb7d56959c36437d8a8f54ae6c5e31afc6dd6e6033328d7eae8"
+    ],
+    "upper_enter": [
+      "0x79d14a",
+      "0x79d2ae",
+      "0634af81c9d3d8dade60bd8e50cfb61caca5d6adbceb0941fde9a2f426351652"
+    ],
+    "attack_event": [
+      "0x4deb40",
+      "0x4deb90",
+      "024e6fcea6adedd71da083c9fc4a2d3ef6f2c32ef7f2cdc26fd95dee6fe235f0"
+    ],
+    "attack_success": [
+      "0x4beac0",
+      "0x4beb48",
+      "43ce34db656ee5b0b753c1772dd40fa4a8a3ba14951fb9b22b548c7a08b07029"
+    ],
+    "release_direction": [
+      "0x5f3890",
+      "0x5f38a4",
+      "ca49d5e7e90e29def8b71baafd6f9e88e894e400e75ac97c99c5a9b4a54b3d04"
+    ],
+    "bremen_cast": [
+      "0x79e5a7",
+      "0x79e631",
+      "1fb2e7fdbdfd131623146be5f5be8f753d95da878784a2f430a9f8d5baf8a83a"
+    ],
+    "bremen_status": [
+      "0x5c1d30",
+      "0x5c20ba",
+      "ffcc8f6ab17a87d80c263471b4ebeac8f7ef8e860c6fb2ee5702f2b4997cd845"
+    ],
+    "bremen_scan": [
+      "0x6403d0",
+      "0x640d15",
+      "def80a0a4a4ff4325c113da6b59c19e55d7adec402590cb292f319cac4109d70"
+    ],
+    "blood_input": [
+      "0x7900eb",
+      "0x79022c",
+      "c833d7fb12f50a9d59ff2b1c0845e184b45a1dd6717dc76d9708728d2501eca4"
+    ],
+    "blood_enter": [
+      "0x796170",
+      "0x796480",
+      "502295162588d937d108bc9a35283f051c6545089fc664d1c8c1ef96e51a067a"
+    ],
+    "blood_contact": [
+      "0x785647",
+      "0x78572b",
+      "476e98fe86c42e6f01fdb0b892a3a95fd9ac9f550a81f49c08d92886e326a1e2"
+    ],
+    "blood_follow": [
+      "0x5c4e40",
+      "0x5c5070",
+      "6cbb497f8768a5a519211bec99386eaa9bc87630d8731e36c99712d2ea727335"
+    ],
+    "blood_release": [
+      "0x785280",
+      "0x785410",
+      "5c2c9072c0424de1fc0c6c59edcfa8da43a82f9fed8e4afc6570fe7ca381425d"
+    ],
+    "blood_hit": [
+      "0x78ab89",
+      "0x78af7f",
+      "21560ae3b968eef0de775e211f15de1a51bce0563fc3d50e9eb318d2e1896ad8"
+    ],
+    "blood_rate": [
+      "0x79fc50",
+      "0x79fca1",
+      "5d4bc15ae71825f632942e5807c8cfb5e679ce698a7c61dc5887cd4f735cabc6"
+    ],
+    "blood_blast": [
+      "0x641720",
+      "0x641ad0",
+      "5ffdc932981cac8fcf0e3b60d8a062eca43db72bcf7326405f28f46e92da5fde"
+    ],
+    "grand_input": [
+      "0x7908d9",
+      "0x790db7",
+      "87cd8dec1d661c04ed9328ad5e939172e9b51156e0cede5dc362c1ea1f726c65"
+    ],
+    "grand_enter": [
+      "0x799b0d",
+      "0x799ecd",
+      "351b75edd25cfa4b053530e9b00c087c095a2ad263c4508037dac67d647ef47b"
+    ],
+    "grand_charge": [
+      "0x78af7f",
+      "0x78b202",
+      "b156ce6382fa455abc4f0e481aa58614f172a11758df36210b804d9c067deed0"
+    ],
+    "grand_exit": [
+      "0x793a7d",
+      "0x793b46",
+      "d7931aaddc1ba867c6ab8249d98b1e6c69e03d1e855f0b9e7812a2bc1fa611b1"
+    ],
+    "grand_wave": [
+      "0x641af0",
+      "0x641e20",
+      "d3023f3782c2b7e95dc23a40c96512441891191e0faff6fe0e3c73768a389d22"
+    ],
+    "grand_dust": [
+      "0x44ed59",
+      "0x44ed82",
+      "18dee9d4c4b3edf6ef344a3c1acdefeb62b6366389b65f95550ae34c5e8cab4f"
+    ],
+    "auto_input": [
+      "0x78c554",
+      "0x78c5fe",
+      "a0e8c57fcac04ccc9cbb6f6903240cea279accdbb3a8693676c51e87634b3a84"
+    ],
+    "overdrive_input": [
+      "0x78de3d",
+      "0x78df17",
+      "6473eb3a64cd6ec7cbc4d2bf47ad21e3b4c6e27f87bb0ac4573689340e855852"
+    ],
+    "buff_entry": [
+      "0x4e940b",
+      "0x4e9588",
+      "c499e26de89b6c97613802f7d42c856fc6a28869cf7fd4a50efaa1c4d9fe0082"
+    ],
+    "buff_exit": [
+      "0x4e8976",
+      "0x4e89fb",
+      "8ab88e4cc82040302fa489fab74165fb4e92dbce142e150326ce7cfc4b70cdb4"
+    ],
+    "buff_sound": [
+      "0x79f9fc",
+      "0x79fa7c",
+      "537b85ce3401a4c0705cabb3dec1fe814b600bf2701974932c647b3179ae2994"
+    ],
+    "overdrive": [
+      "0x792110",
+      "0x7922f6",
+      "971a1ff0ad4ce226a9f85e6a8668bbf2ed9c7dee4f5a11b6e827f67facac0f07"
+    ],
+    "auto_guard": [
+      "0x7923c9",
+      "0x7924f6",
+      "ea4e0bd2773ce60ada276f08a5a2ac9b7621e2c906dc4f834c9d71d9923754e3"
+    ],
+    "guard": [
+      "0x784d5d",
+      "0x785135",
+      "373d030ef3b889722ac1a483a2e76a25f07981271a3eed656687717166c4fb6d"
+    ],
+    "hit_seed": [
+      "0x944608",
+      "0x944653",
+      "c64bcd146c3ae8fb18b9a1c2986bfdf9423d16b4a95cdcedb83971f9bb94e006"
+    ],
+    "hit_random": [
+      "0x93f9d0",
+      "0x93fa14",
+      "b597ed1a9b57461fea05ea878e15f1848dce142b3971220bcacf3fc495308f3b"
+    ],
+    "defense": [
+      "0x77d030",
+      "0x77d0ca",
+      "b0e87a9e0c611257b2027fb669b6acaf6c7d633b470dbf5f9051efc15d97a041"
+    ],
+    "durability_up": [
+      "0x791c61",
+      "0x791cc0",
+      "5103d75c36a349de4f188592a3ceb19f4f9ebf69ab8903991e05c887459a0650"
+    ],
+    "wear": [
+      "0x780ed0",
+      "0x780f53",
+      "22274cbc9aad70e4df153c7d4386333be502a736302ece2cee32a7bcdbe1d71a"
+    ],
+    "draw": [
+      "0x45c950",
+      "0x45caa6",
+      "5c3bd0a799f25ac1fa888695ebad3cb49a6b48719b3d3264a5cb62f9db2bd865"
+    ],
+    "critical_report": [
+      "0x944890",
+      "0x944cc7",
+      "c7c0d39cd6c6cacfb7da1b848f83267c1b4e9c616fd59b44f08676838b204b6b"
+    ],
+    "critical": [
+      "0x783f90",
+      "0x7840b4",
+      "8ef7a422623fad7915e2fbd12da870bff790f565835035b9ca3e78c1d013ceed"
+    ],
+    "status": [
+      "0x4770b0",
+      "0x477149",
+      "e052cd94a481ebd5e7ba179e98b160529ed8a8e308ff4d31e3ac29496cc3f1b3"
+    ],
+    "status_attach": [
+      "0x5b5fc0",
+      "0x5b6005",
+      "630addd262b13f92623487804076dd74207edbe5e89457af75da158e21eff7e1"
+    ],
+    "limit": [
+      "0x578f40",
+      "0x5790c6",
+      "d6352b70565a70b5ebd37a10d94f87d4b3d8c53878b4e3ff4a74ce6405b11f13"
+    ],
+    "expire": [
+      "0x579630",
+      "0x57964e",
+      "679fe4c319b1f0ae1f5e7c280fea2d15835e284d80a6c11e73a10b3532a708ef"
+    ],
+    "hitback_roll": [
+      "0x785135",
+      "0x785259",
+      "c11810e53c8ffa2d74726b43d864f17cc0b72ddb561b176d2fab7f95ff1d1fbd"
+    ],
+    "hitback_request": [
+      "0x786134",
+      "0x786284",
+      "9594fc809fb0b6a324a45a4203fff3eee6cf32a61bfb912dd6011e67948bf0fa"
+    ],
+    "hitback": [
+      "0x794e05",
+      "0x794f4f",
+      "1d0edc54db13701d35f8757ef1c2d5f3a609cd32ecadf71754cd009d124c7944"
+    ],
+    "pause_receive": [
+      "0x945da4",
+      "0x945e98",
+      "fb576f3b67638679db40c2ff07900c0de8246fb0c190072daf5ddd7713cb3d5a"
+    ],
+    "hitback_end": [
+      "0x7885e9",
+      "0x788610",
+      "cb4f3b71120b0c3df76920582b3c0ebcd86a122d51fff06e84fe113fbbf9af9f"
+    ],
+    "hitback_skill": [
+      "0x4d9b00",
+      "0x4d9b21",
+      "dea0362bdbe894b8b6bbd661c18d058462e873cded750a6d2fb17e6dcec7ac13"
+    ],
+    "pause_send": [
+      "0x40fa20",
+      "0x40fa3c",
+      "c161eb733f64140165b14af4da5f2a71b9c9311317513503521057ece2840c74"
+    ],
+    "pause": [
+      "0x4a7960",
+      "0x4a7c50",
+      "0e5ff9d84e255c08532106469422f963aec5fd112b21136fcf3daa7bed4a04e2"
+    ],
+    "state_pause": [
+      "0x942d75",
+      "0x942e00",
+      "33b21353bdfa4f0923e882cdd3f6ec9b88f520eed7a9dbafba911b93a8695882"
+    ],
+    "active_source": [
+      "0x43e3d0",
+      "0x43e3d8",
+      "a9b4e2d922d7ef5fb45ad7f5f78bb91be753fb46b701007db2c85e6b16e5f6d6"
+    ],
+    "illusion_input": [
+      "0x78ef8f",
+      "0x78f21c",
+      "bd528537cd03c48f99812cfb5040cf8e4c66022ac6f5f437e679ca9f830c8e3a"
+    ],
+    "illusion": [
+      "0x798d2d",
+      "0x798f7f",
+      "e99c691e7fcae4c4f5e36c08f52ca793d24122149d507139f6a19f23b3ee5342"
+    ],
+    "illusion_effect": [
+      "0x77e580",
+      "0x77e6f0",
+      "2525eb9668b3d3b5b9b2e9d9505823a49010440a28a23abde0cfd654c6fc60c3"
+    ],
+    "illusion_wave": [
+      "0x789ea4",
+      "0x78a12e",
+      "c829f069f16f8edc9bfe1b187155f984d1283387bb86b80f0c41fd7a2dcc2d69"
+    ],
+    "hundred_input": [
+      "0x7910b3",
+      "0x791215",
+      "27d4f1d538f5455436aea879ab9dbc3538cbc78259729b4b7a8497aaf642fbd7"
+    ],
+    "hundred": [
+      "0x79b393",
+      "0x79bf08",
+      "07ce2a2550a6368458cdc026c42a3d85eb6d50d6f5d0183509e182e66459409e"
+    ],
+    "illusion_1a": [
+      "0x78686f",
+      "0x786910",
+      "605dbf8563a214f42d755d8d83c5c02a5041d0ae7f82ef17af5db4c10a19d87a"
+    ],
+    "illusion_input_rate": [
+      "0x4e4970",
+      "0x4e4a80",
+      "aa46258f94f3a11a5b82a0d8a5c9d516a1d1fe84a45253ce32adade154ba1e96"
+    ],
+    "illusion_object": [
+      "0x645eb0",
+      "0x646750",
+      "e974d7672d8a21611b31967a93c63632a398d32991b1ed4bc2871f6cd6d975e3"
+    ],
+    "illusion_ctor": [
+      "0x5fcb70",
+      "0x5fccd0",
+      "5ec2162160bfd9a207d313dd311cc8e60b159feab2b04f44f753c8c4ae06773e"
+    ],
+    "illusion_send": [
+      "0x6fb680",
+      "0x6fb720",
+      "e07275502628240efe5526fc2ff0ca777b9c7221a187c889a4a15bdd6b872628"
+    ],
+    "effect_receive": [
+      "0x945cfc",
+      "0x945da4",
+      "01386d6bd1038f2b19fa2bb0a3af68441f000a59801a929ccf6b690d1a33ff21"
+    ],
+    "hundred_hit": [
+      "0x78ba5c",
+      "0x78be6b",
+      "d3d766d881f7b8568b7faf16ace28c1edfd3910c351949c93c269e5b0d38ca5a"
+    ],
+    "hundred_position": [
+      "0x77d820",
+      "0x77d8b2",
+      "f1696d52417748d0fb7e5a0137614a8a538661bf8a53a3db5f8834f38d0bc5ff"
+    ],
+    "hundred_group": [
+      "0x787290",
+      "0x787780",
+      "8d8e154767a9168b569f2fd7fbd9f6b3fd3df2c48473baab54eff02d796dc1a4"
+    ],
+    "hundred_slash": [
+      "0x7928b0",
+      "0x792d20",
+      "b0d1aae662db5d43385273350d22e8333ecec32f4396b2d959e5bf6a3323cc5b"
+    ],
+    "hundred_ground_draw": [
+      "0x643ba0",
+      "0x643caa",
+      "5e465e5fa6ccf8548e0611e179492ee7cd157db4ca932c4fae7ab4eac9a8278c"
+    ],
+    "hundred_object": [
+      "0x643cb0",
+      "0x644086",
+      "cbdf5c7c2e1d15952667bd89448bc9e07ab1c1a55b42b192103f351f587f4d52"
+    ],
+    "hundred_sword": [
+      "0x644570",
+      "0x64543c",
+      "7dc8648b6011ddc2d916fd760481084619ffb8e8f27f5cd189cee348b39ae912"
+    ],
+    "afterimage_layers": [
+      "0xad8bd0",
+      "0xad8d80",
+      "49663ee9ce08f9b1303f7ab618b7f1a5cec97781a6767b15e56c674048fc7f7b"
+    ],
+    "afterimage_setup": [
+      "0x8803d0",
+      "0x880559",
+      "a84d13b23ec7b44ed4359b01165c996fd159fccf0c5757d762b0971dccfd88ae"
+    ],
+    "afterimage_draw": [
+      "0x5ba150",
+      "0x5ba37e",
+      "32b66acb4a2f43ce216b74f448567b7a9bd271ecd8e7bd51d25ffd486d5b8817"
+    ],
+    "hundred_dash": [
+      "0x644370",
+      "0x6444b6",
+      "fb5fb7625813831b8f061d5b73d82951dbe83aed1dcd8e16d41568b0033c8140"
+    ],
+    "illusion_wave_hit": [
+      "0x646610",
+      "0x6467af",
+      "6611564e1eacc56225e27c625616fc983a7e67acd8afc230cfbae20626983a2b"
+    ],
+    "hundred_point": [
+      "0x6438f0",
+      "0x643993",
+      "2166818edd06e34ae3912944a8d28caea42d4966451e8deb7959139129a81339"
+    ],
+    "hundred_ctor": [
+      "0x5fe590",
+      "0x5fe600",
+      "da6ab686e9ef5e26d24479181a5c05826f038757fa7b2c818cdad93b28fb7024"
+    ],
+    "moonlight_input": [
+      "0x7903e9",
+      "0x790684",
+      "0aa82d32bd3eb6942c5b01d6a787a06f1b763fee9ce56a92552ecc1b70200b87"
+    ],
+    "moonlight": [
+      "0x79a609",
+      "0x79aa8c",
+      "dd949d9af29a246b94096fd0e07118a7c0a21964041a3fa05570e71464f14e7e"
+    ],
+    "moonlight_layers": [
+      "0x78b572",
+      "0x78b5d4",
+      "1337eba6c3000b3da0f568aa256a45e9f46ce037512db3456c7d579c2acddc05"
+    ],
+    "moonlight_leave": [
+      "0x793bad",
+      "0x793bd9",
+      "a20e5c75c4dba9f2bae2ab25112eed38e6e3b5bcf219b646bfc42bedfd38d5b9"
+    ],
+    "gore_cost": [
+      "0x78e99c",
+      "0x78eacc",
+      "444ece76dd2b2e4dd8f5bcd102c0d93e27e6554c362782c60d90460930402198"
+    ],
+    "gore_object": [
+      "0x7893ee",
+      "0x78969a",
+      "cc14a2e08e8797050d249fe469ec95df2df1f9186b73cfc3181fc5f1e6c09efa"
+    ],
+    "object_factory": [
+      "0x6127e0",
+      "0x6131b2",
+      "43c8f1438ec58bd6384b7963b0ff5d43407ced274054c01267057959f25f3221"
+    ],
+    "normal_wave": [
+      "0x5f20b0",
+      "0x5f22d0",
+      "0a8a93f2a73b6edffb09c5b030094706cd542755be9b62decf0cdc7f1a252e65"
+    ],
+    "vane_object": [
+      "0x7890b6",
+      "0x7893ee",
+      "6ad40595951c8e81813cc0a391f00c05baaa6ef216ef8aa51a61810861eba610"
+    ],
+    "hop_object": [
+      "0x789a5d",
+      "0x789ea4",
+      "9f8f999c5218d6a82ada41d8aec2cf91bdff6b1f64630252e95d83addb94e3e2"
+    ],
+    "normal_wave_input": [
+      "0x78c9a0",
+      "0x78cae3",
+      "a23b5e0c533d57f9ad868eb619415dad544aa1153127dc5492bff6a1d3044451"
+    ],
+    "normal_wave_entry": [
+      "0x795a65",
+      "0x795edb",
+      "b574d71e0e4d71b609d6464990a04a67dce60d2024950ff1582f5ec9904ed17d"
+    ],
+    "normal_wave_cast": [
+      "0x788610",
+      "0x788736",
+      "3ff23d43844bf25d41fa6e46293e0d07705c91907cccc390f7cea6e584a9cd94"
+    ],
+    "khazan_input": [
+      "0x78dcdf",
+      "0x78de3d",
+      "8eedbb2499d3748bba6cbabf4c47ef1986a20be400349a8924655b7ce0ce2185"
+    ],
+    "khazan_cast": [
+      "0x79e493",
+      "0x79e51d",
+      "00f0a5092be5b320644b0b355418e350e9739898aeddc01ca790194db9c0c721"
+    ],
+    "khazan_ctor": [
+      "0x5f3080",
+      "0x5f3100",
+      "9b3a14e7a72977c4b913850efe68adc00481e82e544038f09aaea3f1f83fc181"
+    ],
+    "khazan_area": [
+      "0x640640",
+      "0x640d10",
+      "4862de36247899135050ecc5fe9723c074d7bf143c225d8ec6ce8ebfd40bbbaa"
+    ],
+    "khazan_motion": [
+      "0x641160",
+      "0x641590",
+      "e334b7d9aaac673d2c10c1508db88dc43372a44930b0b9d0c6ab37b46b1ccd4d"
+    ],
+    "vane_input": [
+      "0x78e860",
+      "0x78e989",
+      "a0eac134942460ff94316401db947c11609a017f990f0cdbf619743c7020a8ed"
+    ],
+    "vane_entry": [
+      "0x79740a",
+      "0x7978fd",
+      "488f9397de823f9da651ad438b781f2cf7bce1b571c0f030fdeff809519ec545"
+    ],
+    "vane_contact": [
+      "0x78572b",
+      "0x78584e",
+      "919aed1aac4cd28bafa4eca11e0e4a49fa7bb8924d53854c25d2644bfcf5741d"
+    ],
+    "vane_release": [
+      "0x785410",
+      "0x785582",
+      "bf401dbfa6fa07ce21e5630ff821972d7c969ad9da538f8830807fb957b64c2a"
+    ],
+    "vane_follow": [
+      "0x5c5170",
+      "0x5c55a0",
+      "939b7afc4f9535da8dcfd574a164aa044dc000a19a287798e1633646f55c5508"
+    ],
+    "vane_wind": [
+      "0x6494a0",
+      "0x649850",
+      "bd53b32a2599952909d2fb0d1360eb910791e547f3f2e7786f0637dd8e732e9d"
+    ],
+    "vane_ctor": [
+      "0x5fbf40",
+      "0x5fbfa0",
+      "4172fb5a9235bc7ec8f503f31ec8cf463d0414fcdcc0734e9bf0a4ec7c06e448"
+    ],
+    "vane_bind": [
+      "0x7a0590",
+      "0x7a0670",
+      "71379e043e54edeefc1466b0df3fbc18e4f562015af33a8d2e24fd5f81cc3f92"
+    ],
+    "gore_entry": [
+      "0x7978fd",
+      "0x797ae3",
+      "72d5d577de5ee90f14dc994998676ffeb6336241933b55a491ebb6e4c0af60c7"
+    ],
+    "gore_rate": [
+      "0x79fd10",
+      "0x79fd90",
+      "e278de98dd82d7b1086d836c4fb17bacf2a30cf9ae1740b8443a23d8982670e9"
+    ],
+    "gore_bleed": [
+      "0x77da20",
+      "0x77db00",
+      "c56f411a46efda1f83cdae5b83d6cc7c2955a2795cd3d995772eaea9f32a410a"
+    ],
+    "hop_entry": [
+      "0x797ede",
+      "0x798304",
+      "67f872cfb32fbb676012d83fd73d52087e08a251ed87f543a26b0eaf47910e84"
+    ],
+    "hop_input": [
+      "0x78eafc",
+      "0x78ecea",
+      "cd0d31991b3cd604276134bc7a14daa9db2b539149d13db0dde0eed91b189f9b"
+    ],
+    "hop_parameters": [
+      "0x5fc5b0",
+      "0x5fca40",
+      "e8a1558e058146bbdcc6161ff65007deba568f994b42804301932ed6bb1e9adb"
+    ],
+    "move_horizontal": [
+      "0x4f8320",
+      "0x4f8450",
+      "3d5ac8031164bec198cc1d8fa0322b74f28a187549802ab9dfcce2895dfdc65d"
+    ],
+    "timer": [
+      "0xb2fa40",
+      "0xb2fb10",
+      "301e7815552fa74424978f1754d63d75fc0e9a1023ce3ab0be6a8ea8847ffc0c"
+    ],
+    "gore_parameters": [
+      "0x5fc2b0",
+      "0x5fc570",
+      "fc74e8760cee37e92d21dc2da3b8f49b03347a0556e1201becaa7646d7aae751"
+    ]
+  }
+}

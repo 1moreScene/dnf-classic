@@ -129,6 +129,14 @@ class GrowthSession(unittest.TestCase):
         title = (self.doc['growtypes'][str(grow_type+1)]['awakening_names'][0] if awakened
                  else self.doc['growtype_names'][grow_type])
         self.assertEqual(states['personal:job']['text'], f"[{self.names[title['key']]}]")
+        # 同一张地图只变成长，城镇动作和开着的 M 窗口都必须立即重建对应转职层。
+        paths = dict(zip(point['control_names'], point['ui']['parameters']))
+        layers = {0: [], 1: ['weaponmaster'], 2: [], 3: ['berserker_eye', 'berserker'], 4: ['asura']}
+        for prefix in ('appearance-', 'personal:appearance:'):
+            actual = [p['parameters']['path'].split('/growtype/')[1].split('/')[0]
+                      for name, p in paths.items() if name.startswith(prefix)
+                      and '/growtype/' in p['parameters'].get('path', '')]
+            self.assertEqual(actual, layers[grow_type], prefix)
         for index, tag in enumerate(['hp max', 'mp max', 'physical attack', 'magical attack',
                                      'physical defense', 'magical defense']):
             text = str(expected[f'[{tag}]'])
@@ -217,6 +225,7 @@ class GrowthSession(unittest.TestCase):
         peer.send(37, struct.pack('<HHBH', 474, 234, 5, 0))
         self.assertEqual([peer.receive()[1] for _ in range(4)], [3, 12, 23, 24])
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            favor_loaded = False
             for level, growth in [(18, 0), (19, 2), (60, 4), (60, 3), (1, 0)]:
                 with db:
                     db.execute('UPDATE characters SET level=?,grow_type=?', (level, growth))
@@ -231,6 +240,13 @@ class GrowthSession(unittest.TestCase):
                 self.assertEqual((kind, opcode, details[0], struct.unpack_from('<H', details, 3)[0]), (0, 2, 1, actor))
                 self.assertEqual(self.original.initial({}, raw=details[13:96]+bytes(4)),
                                  self.original.growth(self.doc, level, growth))
+                # 首次跨越赠礼等级时会在详情后下发两张表，后续同级转职不能重复初始化。
+                if level >= 20 and not favor_loaded:
+                    for code, fmt in ((208, '<HH'), (209, '<HB')):
+                        kind, opcode, body = peer.receive()
+                        self.assertEqual((kind, opcode, struct.unpack_from('<H', body)[0]), (0, code, 38))
+                        self.assertEqual(len(dict(struct.iter_unpack(fmt, body[2:]))), 38)
+                    favor_loaded = True
                 peer.send(0)
         peer.send(7)
         self.assertEqual(peer.receive(), (1, 7, b'\1\0'))

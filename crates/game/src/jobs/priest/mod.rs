@@ -75,16 +75,14 @@ pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
 pub(super) fn swing(
     r: &CharacterRuntime,
     effects: &mut super::player::PlayerEffects,
-    weapon: usize,
+    weapon: crate::character::weapon::PriestWeapon,
     frame: i32,
 ) -> Result<bool> {
     use anyhow::Context;
     if frame < 3 {
         return Ok(false);
     }
-    let scale = *[0.84, 0.74, 0.85, 0.89, 0.86]
-        .get(weapon)
-        .context("priest weapon type")?;
+    let scale = [0.84, 0.74, 0.85, 0.89, 0.86][weapon.index()];
     let (_, body) = r
         .resources
         .motions

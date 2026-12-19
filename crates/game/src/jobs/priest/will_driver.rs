@@ -3,6 +3,7 @@ use super::PriestState;
 use crate::{
     character::{
         StateRequestQueue,
+        weapon::PriestWeapon,
         action_entry::{ActionEntryRequest, CommonActionState},
         actions::CommonActionControl,
         movement::MovementDirection,
@@ -142,11 +143,11 @@ impl WillDriver {
         &self,
         r: &CharacterRuntime,
         modifier: &mut SkillModifierChain,
-        kind: usize,
+        kind: PriestWeapon,
     ) -> Result<(i32, [u8; 6])> {
         let skill = r.skills.skills.get(&SKILL).context("missing WillDriver")?;
-        ensure!(skill.level > 0 && kind < 5, "invalid WillDriver source");
-        let value = skill.level_data(kind as i32, skill.level, Some(modifier)) as u16;
+        ensure!(skill.level > 0, "invalid WillDriver source");
+        let value = skill.level_data(i32::from(kind), skill.level, Some(modifier)) as u16;
         let diameter = skill.static_data(4, Some(modifier)) as u16;
         let mut data = [self.phase, kind as u8, 0, 0, 0, 0];
         data[2..4].copy_from_slice(&value.to_le_bytes());
@@ -160,7 +161,7 @@ impl WillDriver {
         r: &mut CharacterRuntime,
         world: &mut ObjectWorld,
         env: &mut PlayerSkillEnvironment,
-        kind: usize,
+        kind: PriestWeapon,
         held: &std::collections::BTreeSet<i32>,
     ) -> Result<()> {
         if r.action.state != state() || r.movement.pause_kind == PauseKind::Full {
@@ -273,7 +274,7 @@ impl WillDriver {
         r: &CharacterRuntime,
         world: &mut ObjectWorld,
         modifier: &mut SkillModifierChain,
-        kind: usize,
+        kind: PriestWeapon,
         now: i32,
         p: StationaryObjectPacket<6>,
     ) -> Result<bool> {

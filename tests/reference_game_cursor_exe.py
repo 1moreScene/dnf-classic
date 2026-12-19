@@ -25,6 +25,8 @@ class OriginalGameCursor(OriginalGameWindows):
         if address==0xBC3B90:cpu.reg_write(UC_X86_REG_EAX,self.now)
         elif address==0x402180:cpu.reg_write(UC_X86_REG_EAX,self.mode)
         elif address==0xB1E520:cpu.reg_write(UC_X86_REG_EAX,self.hovered)
+        elif address == 0xBCBAF0:
+            self.draws.append(struct.unpack('<3I',cpu.mem_read(cpu.reg_read(UC_X86_REG_ESP)+4,12)))
         elif address in (0xBAC6E0,0xBCBBE0):
             stack=cpu.reg_read(UC_X86_REG_ESP)
             count=1 if address==0xBAC6E0 else 9
@@ -49,6 +51,21 @@ class OriginalGameCursor(OriginalGameWindows):
         self.write(self.object+0x50,alpha)
         self.call(0xA6BB70,self.object,*position,cursor_type)
         return self.frames[0][0],self.draws[0]
+
+    def skill_button(self, clicked):
+        """模拟两个已启用的技能栏按钮，执行原点击分派和管理器写入，读取实际指针类型。"""
+        from unicorn.x86_const import UC_X86_REG_EDI
+        window, lock, unlock = 0x2040000, 0x2050000, 0x2060000
+        self.write(window + 8, self.manager)
+        self.write(window + 0xD4, lock, unlock)
+        for index, button in enumerate((lock, unlock), 1):
+            self.write(button + 0xC, index)
+            self.cpu.mem_write(button + 0x11, b'\x01')
+        self.write(0x107F0A0, clicked)
+        self.cpu.reg_write(UC_X86_REG_EDI, clicked)
+        self.cpu.reg_write(UC_X86_REG_ESI, window)
+        self.cpu.emu_start(0x98C580, 0x98C5BE, count=80)
+        return self.read(self.manager + 0x19A0)
 
     def town_pick(self, point, actors, local):
         """固定投影脚点 (200,300)，执行 51C6E0 的倒序、本机过滤、真实虚表和 4B1250 命中。"""
@@ -90,9 +107,65 @@ class OriginalGameCursor(OriginalGameWindows):
         self.hovered=actor
         return actor
 
-    def mouse_transition(self,down):
-        """直接执行原 WM_LBUTTONDOWN/UP 分支，核实状态一确为按下。"""
-        self.cpu.reg_write(UC_X86_REG_ESI,0x201 if down else 0x202)
+    def mouse_transition(self,down,right=False):
+        """分别执行 WM_LBUTTON 和 WM_RBUTTON 按下、释放分支，读取状态码和持续按键位。"""
+        self.cpu.reg_write(UC_X86_REG_ESI,(0x204 if right else 0x201) + int(not down))
         self.cpu.reg_write(UC_X86_REG_EBX,1)
         self.cpu.emu_start(0xBCF795,0xBCF8CC,count=100)
-        return self.read(0x12907cc),self.cpu.mem_read(0x12907d8,1)[0]
+        return self.read(0x12907cc+4*right),self.cpu.mem_read(0x12907d8+2*right,1)[0]
+
+    def direct_input(self, left, right):
+        """提供设备的两个按键高位，保留原前值比较、双键同时变化与保持路径。"""
+        device = 0x2040000
+        self.write(0x12907E8, device)
+        self.cpu.mem_write(device + 0x18, bytes([left << 7, right << 7]))
+        self.cpu.reg_write(UC_X86_REG_EBX, 1)
+        self.cpu.emu_start(0xBCF6D3, 0xBCF8CC, count=100)
+        return (self.read(0x12907CC), self.read(0x12907D0),
+                tuple(self.cpu.mem_read(0x12907D8, 4)))
+
+    def render_control(self, kind, now, held=0, visible=True, same=True, mode=1):
+        """从 BC9810 通过真实虚表执行两层绘制。仅模拟图像查找、设备和窗口环境。"""
+        self.now, self.mode = now, mode
+        self.frames.clear()
+        self.draws.clear()
+        control, images, table = 0x2050000, 0x2051000, 0x2052000
+        self.write(0x12907C4, 100, 200)
+        self.write(self.object, 0xEACA60, control if same else 0)
+        self.write(control + 0x44, self.object)
+        self.cpu.mem_write(self.object + 0x40, bytes([visible]))
+        self.write(self.manager + 0x19A0, kind)
+        self.write(self.manager + 0x19B0, held)
+        if held:
+            self.write(held + 0x24, 31 | (21 << 16))
+        self.write(0x108C65C, images)
+        self.write(images, table)
+        self.write(table + 0x10, 0x2053000)
+        self.cpu.mem_write(0x2053000, b'\xc2\x04\x00')
+        self.write(0x203001C, 31 | (21 << 16))
+        self.cpu.mem_write(0xBCBAF0, b'\xc2\x0c\x00')
+        self.cpu.reg_write(UC_X86_REG_ESI, control)
+        self.cpu.reg_write(UC_X86_REG_ESP, self.stack)
+        self.cpu.emu_start(0xBC9810, 0xBC981F, count=2000)
+        return [frame[0] for frame in self.frames], list(self.draws)
+
+    def release_over_skills(self, kind):
+        """启用技能窗与 HUD，执行右键分派至地图门前。替换角色查询及声音出口。"""
+        from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP
+        window, control, hud = 0x2050000, 0x2051000, 0x2052000
+        self.write(self.manager + 0x70 + 5 * 4, window)
+        self.cpu.mem_write(self.manager + 0xD8 + 5, b'\x01')
+        self.write(window, 0xEACF34, control, self.manager)
+        self.write(control + 0xC, 123)
+        self.cpu.mem_write(control + 0x11, b'\x01')
+        self.write(0x107F0A4, 123)
+        self.write(self.manager + 0x44, hud)
+        self.write(hud + 4, self.manager)
+        self.write(self.manager + 0x19A0, kind)
+        self.cpu.mem_write(0x449AA0, b'\xb8\x01\x00\x00\x00\xc3')
+        self.cpu.mem_write(0x4498C0, b'\xc3')
+        self.cpu.reg_write(UC_X86_REG_ECX, self.manager)
+        self.cpu.reg_write(UC_X86_REG_ESP, self.stack)
+        self.cpu.emu_start(0x953D70, 0x953DFF, count=2000)
+        assert self.cpu.reg_read(UC_X86_REG_EIP) == 0x953DFF
+        return self.read(self.manager + 0x19A0)

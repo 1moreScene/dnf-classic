@@ -30,6 +30,13 @@ pub struct EditBuffer {
     pub(crate) digits_only: bool,
     #[serde(skip)]
     pub(crate) rejection: Option<EditRejection>,
+    /// 多行编辑框的实际行距和可见行数，滚动时 scroll 指向首个可见字符。
+    #[serde(skip)]
+    pub(crate) multiline: Option<(i32, usize)>,
+    #[serde(skip)]
+    pub(crate) gbk_limit: Option<usize>,
+    #[serde(skip)]
+    pub(crate) placeholder: Option<String>,
     pub pixel_limit: u32,
     pub color: Option<[u8; 4]>,
 }
@@ -69,7 +76,7 @@ impl EditBuffer {
     ) -> bool {
         if self.digits_only && !input.bytes().all(|v| v.is_ascii_digit()) {
             self.preedit.clear();
-            self.preedit_cursor=None;
+            self.preedit_cursor = None;
             return false;
         }
         if !self.exact_utf8 {
@@ -95,6 +102,35 @@ impl EditBuffer {
         }
         true
     }
+    /// 多行正文允许显式换行，其余编辑框保持原来的控制字符过滤。
+    pub(crate) fn newline(&self, c: char) -> bool {
+        self.multiline.is_some() && c == '\n'
+    }
+
+    /// 以公共字形宽度确定每行起点，绘制和鼠标定位共用字符序号。
+    pub(crate) fn line_starts(
+        chars: &[char],
+        font: &mut crate::font::Font,
+        width: i32,
+    ) -> anyhow::Result<Vec<usize>> {
+        let mut starts = vec![0];
+        let mut pen = 0;
+        for (i, &ch) in chars.iter().enumerate() {
+            if ch == '\n' {
+                starts.push(i + 1);
+                pen = 0;
+                continue;
+            }
+            let w = font.width(&ch.to_string())?;
+            if pen > 0 && pen + w > width {
+                starts.push(i);
+                pen = 0;
+            }
+            pen += w;
+        }
+        Ok(starts)
+    }
+
     /// 取得所选文字；密码框不向剪贴板暴露正文。
     pub fn selected(&self) -> String {
         if self.password {
@@ -130,12 +166,33 @@ impl EditBuffer {
             .saturating_sub(prefix.encode_utf16().count() + suffix.encode_utf16().count());
         let mut inserted = String::new();
         let mut count = 0;
-        for ch in input.chars().filter(|c| !c.is_control()) {
+        let mut remaining = self.gbk_limit.map(|limit| {
+            limit.saturating_sub(
+                encoding_rs::GBK.encode(&prefix).0.len() + encoding_rs::GBK.encode(&suffix).0.len(),
+            )
+        });
+        for ch in input
+            .chars()
+            .filter(|c| !c.is_control() || self.newline(*c))
+        {
+            if let Some(left) = &mut remaining {
+                let mut buf = [0; 4];
+                let (encoded, _, bad) = encoding_rs::GBK.encode(ch.encode_utf8(&mut buf));
+                if bad || encoded.len() > *left {
+                    break;
+                }
+                *left -= encoded.len();
+            }
             if count + ch.len_utf16() > available {
                 break;
             }
             count += ch.len_utf16();
             inserted.push(ch);
+        }
+        if !input.is_empty() && inserted.is_empty() && self.gbk_limit.is_some() {
+            self.preedit.clear();
+            self.preedit_cursor = None;
+            return false;
         }
         let next = format!("{prefix}{inserted}{suffix}");
         // 整框替换或清空后才解除拒绝，后续零散按键不能把旧前缀变成有效凭据。
@@ -212,6 +269,9 @@ impl EditBuffer {
                     }
                 }
                 self.insert("");
+            }
+            Key::Enter if self.multiline.is_some() => {
+                self.insert("\n");
             }
             Key::Escape => {
                 self.preedit.clear();

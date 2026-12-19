@@ -34,7 +34,7 @@ impl TestAppearance {
             &[],
         )?;
         let mut actor =
-            PlayerCharacter::load_job(&assets.pvf, job, position, bonuses.weapon_kind, now, 1, 0)?;
+            PlayerCharacter::load_job(&assets.pvf, job, position, bonuses.weapon_index()?, now, 1, 0)?;
         bonuses.apply(&mut actor.runtime.attributes)?;
         bonuses.install_attacks(&mut actor.runtime.resources);
         actor.refresh_attributes()?;
@@ -83,6 +83,12 @@ impl ActionTest {
             "character-action-resources.json",
         ] {
             assets.mount(manifest)?;
+        }
+        if job==0 {
+            assets.mount_swordman()?;
+            // 十字斩的第二层与地下城装备效果共享同一 IMG。
+            assets.mount("equipment-effect-resources.json")?;
+            assets.mount("town-area-resources.json")?;
         }
         let world = TownScene::load(assets, 1, 1)?;
         let position = [
@@ -250,25 +256,30 @@ impl ActionTest {
         if let Some(hit) = &self.hit {
             ys.push(hit.target.runtime.position()[1]);
         }
-        let groups = std::iter::once((&self.appearance, &self.actor))
-            .chain(self.hit.iter().map(|hit| (&hit.appearance, &hit.target)))
-            .map(|(view, actor)| {
-                (
-                    format!("action-test-particle-{}", view.character.slot),
-                    &actor.particles,
-                )
-            });
-        let mut scene =
-            self.world
-                .scene_with_particles(assets, &ys, groups, |scene, assets, index| {
-                    let (actor, appearance) = if index == 0 {
-                        (&self.actor, &self.appearance)
-                    } else {
-                        let hit = self.hit.as_ref().context("hit target missing")?;
-                        (&hit.target, &hit.appearance)
-                    };
-                    appearance.draw_in_map(scene, assets, &self.world, actor, index == 0)
-                })?;
+        let actors = std::iter::once((&self.appearance, &self.actor))
+            .chain(self.hit.iter().map(|hit| (&hit.appearance, &hit.target)));
+        let groups = actors.clone().map(|(view, actor)| {
+            (
+                format!("action-test-particle-{}", view.character.slot),
+                &actor.particles,
+            )
+        });
+        let mut scene = self.world.scene_with_layers(
+            assets,
+            &ys,
+            |_| dnf_pvf::town::Layer::Normal,
+            actors,
+            groups,
+            |scene, assets, index| {
+                let (actor, appearance) = if index == 0 {
+                    (&self.actor, &self.appearance)
+                } else {
+                    let hit = self.hit.as_ref().context("hit target missing")?;
+                    (&hit.target, &hit.appearance)
+                };
+                appearance.draw_in_map(scene, assets, &self.world, actor, index == 0)
+            },
+        )?;
         if let Some(hit) = &self.hit {
             hit.impacts.draw(&mut scene, assets, &self.world)?;
         }
@@ -347,7 +358,7 @@ impl Controller for ActionTest {
                     EventKind::SkillCommandToggled { slot, skill } => {
                         scene.toggle_skill_command(&mut self.actor, slot, skill)?;
                     }
-                    EventKind::SkillSlotMoved(slots) => {
+                    EventKind::SkillSlotMoved(slots) if hit.ui.can_move_skill(&self.actor, slots) => {
                         hit.ui.move_skill_slot(&mut self.actor, slots)?
                     }
                     _ => {}
@@ -605,3 +616,203 @@ mod visibility;
 #[cfg(test)]
 #[path = "action_effects_test.rs"]
 mod action_effects_test;
+
+/// 用实际 X 输入、当前攻击框和目标回调分别检查挥剑声与命中声的首个非静音采样。
+#[test]
+fn light_sword_audio() -> Result<()> {
+    use crate::audio::{AudioProcessor, Command};
+    use dnf_game::character::weapon::SwordmanWeapon;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut game = ActionTest::load(&mut assets, 0)?;
+    assets.load_chinese_numbered_strings()?;
+    GameUi::mount(&mut assets)?;
+    let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, 0)?;
+    game.actor
+        .change_weapon(&assets.pvf, &doc, SwordmanWeapon::LightSword.index())?;
+    let mut scene = game.scene(&mut assets, &mut font)?;
+    let mut mixer = AudioProcessor::open(&root)?;
+    for hit in [false, true] {
+        if hit {
+            game.enable_hit_target(&mut assets, scene.elapsed_ms() as i32, true, 0)?;
+        }
+        let mut events = vec![];
+        game.physical_key_state("KeyX", true);
+        for tick in 0..60 {
+            game.update(&mut scene, &mut assets, &mut font)?;
+            game.physical_key_state("KeyX", false);
+            for command in scene.audio.drain() {
+                let Command::Play { tag, group, .. } = &command else {
+                    continue;
+                };
+                match tag.as_str() {
+                    "R_BEAMSWDA" => assert_eq!(tick, 0),
+                    "R_BEAMSWDA_HIT" => assert_eq!(
+                        game.hit.as_ref().unwrap().last_hit_ms,
+                        Some(scene.elapsed_ms() as i32)
+                    ),
+                    _ => continue,
+                }
+                let group = *group;
+                events.push(tag.clone());
+                mixer.apply(command)?;
+                let mut first = [[0.; 2]];
+                mixer.mix(&mut first)?;
+                assert_ne!(first[0], [0.; 2]);
+                mixer.stop(group);
+            }
+            scene.advance(16);
+        }
+        if hit {
+            assert_eq!(events, ["R_BEAMSWDA", "R_BEAMSWDA_HIT"]);
+        } else {
+            assert_eq!(events, ["R_BEAMSWDA"]);
+        }
+    }
+    Ok(())
+}
+
+
+/// 离屏加载完整鬼剑士动作表，按正常帧推进施放和武器变体。只在指定目录时保存抽帧。
+#[test]
+fn swordman_render() -> Result<()> {
+    use dnf_game::character::{StateRequest, state::CharacterState};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut game = ActionTest::load(&mut assets, 0)?;
+    let mut c = game.appearance.character.clone();
+    c.level = 60;
+    c.growth = 0x11;
+    let pos = game.actor.runtime.position().map(|x| x as f32);
+    game.actor = PlayerCharacter::load_job(&assets.pvf, 0, pos, 0, 0, 60, c.grow_type())?;
+    game.actor.runtime.network_identity = Some([0x111, 23]);
+    let rows = [
+        1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 20, 25, 26, 27, 28, 31, 32, 41, 50, 33, 37, 38, 39, 45,
+        46, 48, 49, 58, 59, 64, 65, 67, 68, 69, 72, 73, 77, 86, 91, 94,
+    ]
+    .map(|id| [id, 1]);
+    game.actor.install_skills(&assets.pvf, &rows)?;
+    game.actor.particles.quality = 2;
+    game.appearance = TestAppearance::prepare(&mut assets, &mut game.actor, c)?;
+    let mut now = 0;
+    let mut frames = 0;
+    for (state, args) in [
+        (47, vec![0]),
+        (40, vec![0]),
+        (35, vec![]),
+        (36, vec![0]),
+        (32, vec![0]),
+        (24, vec![20]),
+        (27, vec![0, 0]),
+        (26, vec![0, 31]),
+        (10, vec![0, 0, 25, 300, 500, 0, 4, 0]),
+        (10, vec![0, 0, 41, 400, 550, 0, 4, 0]),
+        (10, vec![0, 0, 32, 0, 600, 1, 4, 4]),
+    ] {
+        let capture = if state == 10 { args[2] } else { state };
+        let state_code = if state == 10 {
+            CharacterState::Casting
+        } else {
+            CharacterState::JobSpecific(state)
+        };
+        game.actor.receive_state(&StateRequest {
+            state: state_code,
+            arguments: args,
+            priority: 1,
+            sent: true,
+        })?;
+        let mut phase = 0;
+        for tick in 0..1000 {
+            now += 20;
+            game.actor.update(now, &Default::default(), None)?;
+            let change = game.actor.runtime.pending_request().is_some();
+            game.actor.apply_local_notifications()?;
+            game.actor.advance_particles(&assets.pvf)?;
+            if tick % 5 == 0 || change {
+                let mut scene = game.scene(&mut assets, &mut font)?;
+                scene
+                    .render(&mut assets, &mut font, &mut canvas)
+                    .with_context(|| format!("state {state} tick {tick}"))?;
+                if state == 47 {
+                    match tick {
+                        40 => assert_eq!(game.actor.effects.tails.len(), 8),
+                        372 | 480 => {
+                            let field = game.actor.objects.instances.iter().find(|o|
+                                o.definition.index == 20051 && !o.dead).unwrap();
+                            let attached = &field.attached[0];
+                            let mut circle = Canvas::new(640, 480)?;
+                            for (path, clock) in [
+                                (field.animation_path(), field.animation.as_ref().unwrap()),
+                                (attached.path.as_str(), &attached.clock),
+                            ] {
+                                let mut layer = crate::animation::Player::new(assets.animation(path)?);
+                                assert_eq!(layer.visual().flip, 0);
+                                layer.apply_game_frame(clock)?;
+                                let f = layer.visual();
+                                assert_eq!(f.flip, 3);
+                                let (image, index) = f.image.unwrap();
+                                circle.sprite_anchored(
+                                    &assets.sprite(&image, index)?, [320, 240], f.position,
+                                    crate::canvas::SpriteStyle {
+                                        scale: f.scale, rgba: f.rgba, flip: f.flip, effect: f.effect,
+                                        ..Default::default()
+                                    },
+                                );
+                            }
+                            assert!(circle.pixels.iter().any(|&pixel| pixel != 0));
+                            for row in circle.pixels.chunks_exact(640) {
+                                assert!(row.iter().eq(row.iter().rev()));
+                            }
+                            assert!(circle.pixels.iter().eq(circle.pixels.iter().rev()));
+                            if let Some(dir) = std::env::var_os("DNF_SWORDMAN_FRAMES") {
+                                circle.save(&PathBuf::from(dir).join(format!("20051-{tick}.png")))?;
+                            }
+                            if tick == 372 {
+                                assert!(game.actor.effects.afterimages.iter().any(|trail|
+                                    now - trail.start > 100 && trail.color(now).is_some()));
+                            } else {
+                                assert!(field.animation_path().ends_with("disappear1.ani"));
+                            }
+                        }
+                        375 => assert!(!scene.flashes.is_empty()),
+                        475 => {
+                            assert_eq!(game.actor.effects.tails.len(), 7);
+                            assert_eq!(game.actor.particles.particles.len(), 15);
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(dir) = std::env::var_os("DNF_SWORDMAN_FRAMES")
+                    && (state == 47 && matches!(tick, 40 | 95 | 120 | 165 | 375 | 450 | 455 | 460 | 465 | 470 | 475 | 480 | 485 | 490)
+                        || state == 47 && change && matches!(phase, 0 | 1 | 6 | 12 | 23 | 24)
+                        || state == 40 && tick == 10
+                        || state == 10 && (tick == 45 || capture == 32 && tick == 0))
+                {
+                    canvas.save(&PathBuf::from(dir).join(format!("{capture}-{phase}-{tick}.png")))?;
+                }
+                frames += 1;
+            }
+            if change {
+                phase += 1;
+            }
+            if game.actor.runtime.action.state == CharacterState::Standing
+                && (state != 10 || tick >= 50)
+            {
+                break;
+            }
+        }
+        assert_eq!(
+            game.actor.runtime.action.state,
+            CharacterState::Standing,
+            "state {state}"
+        );
+        if state == 47 {
+            assert_eq!(phase, 26);
+        }
+    }
+    assert!(frames > 24);
+    Ok(())
+}

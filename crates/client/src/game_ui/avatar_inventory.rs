@@ -18,6 +18,86 @@ use dnf_pvf::ui::{
 const X: [i32; 9] = [172, 139, 205, 172, 172, 205, 139, 139, 205];
 const Y: [i32; 9] = [70, 70, 70, 104, 138, 138, 104, 138, 104];
 
+/// 两张原底图均为三列三行，旧格框内含韩文。保留外围及列间的原图，包括下沿穿过格缝的纹样。
+pub(super) fn background(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    path: &str,
+    frame: i32,
+    [x, y]: [i32; 2],
+    [left, top, side]: [i32; 3],
+) -> Result<()> {
+    let [width, height] = assets.sprite(path, frame)?.canvas;
+    let step = X[0] - X[1];
+    let h = Y[4] - Y[0] + side;
+    let right = left + step * 2 + side;
+    let bottom = top + h;
+    for (suffix, clip) in [
+        ("", [0, 0, width, top]),
+        (":left", [0, top, left, h]),
+        (":gap-left", [left + side, top, step - side, h]),
+        (":gap-right", [left + step + side, top, step - side, h]),
+        (":right", [right, top, width - right, h]),
+        (":bottom", [0, bottom, width, height - bottom]),
+    ] {
+        let id = layout::image(scene, assets, &format!("{name}{suffix}"), path, frame, [x, y])?;
+        scene.set_image_clip(id, Some(clip))?;
+    }
+    // 两帧行间的每个像素都是 0x80000000，按列统一绘制，避免重复混合格缝。
+    for column in 0..3 {
+        let base = layout::image(
+            scene,
+            assets,
+            &format!("{name}:grid:{column}"),
+            layout::COMMON,
+            129,
+            [x + left + column * step, y + top],
+        )?;
+        scene.set_image_clip(base, Some([0, 0, side, h]))?;
+        scene.set_alpha(base, 0x80)?;
+    }
+    Ok(())
+}
+
+/// 按原格框中心放置物品栏格底，只为空位绘制编号文字。图标与鼠标命中仍用各窗口原坐标。
+pub(super) fn worn_slot(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &Font,
+    group: &str,
+    slot: u8,
+    [x, y]: [i32; 2],
+    empty: bool,
+) -> Result<()> {
+    super::item_inventory::slot_background(
+        scene,
+        assets,
+        &format!("{group}:avatar-worn-slot:{slot}"),
+        [x, y],
+    )?;
+    if empty {
+        scene.add_control(
+            Control::new(
+                format!("{group}:avatar-worn-label:{slot}"),
+                [x, y + (30 - font.height) / 2],
+                Parameters::Text(dnf_pvf::ui::TextStyle {
+                    string_id: super::cash_shop::part_string_id(slot)?,
+                    width: 30,
+                    alignment: 1,
+                    bold: false,
+                    outline: false,
+                    line_limit: 1,
+                    // 两张原底图的部位文字均为 ARGB FF4D4B42。
+                    rgba: [0x4d, 0x4b, 0x42, 0xff],
+                }),
+            )?,
+            assets,
+        )?;
+    }
+    Ok(())
+}
+
 /// 与普通图标共享资源解析，按钮的四态保留原图标帧。
 fn button(
     scene: &mut Scene,
@@ -77,16 +157,22 @@ impl GameUi {
             },
             self.manager.focused(w.handle),
         )?;
-        for (i, dx, dy) in [
-            (if pet { 12 } else { 11 }, -3, 40),
-            (14, -4, 35),
-            (13, -4, 356),
-        ] {
+        const IMAGE: &str = "interface/newiteminventory.img";
+        if pet {
+            layout::image(scene, assets, "inventory:decoration:12", IMAGE, 12, [x - 3, y + 40])?;
+        } else {
+            // NewItemInventory 第 11 帧中九个 32×32 格框的外接矩形。
+            background(
+                scene, assets, "inventory:decoration:11", IMAGE, 11,
+                [x - 3, y + 40], [139, 27, 32],
+            )?;
+        }
+        for (i, dx, dy) in [(14, -4, 35), (13, -4, 356)] {
             layout::image(
                 scene,
                 assets,
                 &format!("inventory:decoration:{i}"),
-                "interface/newiteminventory.img",
+                IMAGE,
                 i,
                 [x + dx, y + dy],
             )?;
@@ -103,6 +189,13 @@ impl GameUi {
                 [x + X[slot], y + Y[slot]]
             };
             let item = super::item_info::worn(&self.data, slot as u8);
+            if !pet {
+                // 旧框从图标左上偏移 (-3,-3) 开始，32×32 缩至 30×30 时四边各收一像素。
+                worn_slot(
+                    scene, assets, font, "inventory", slot as u8,
+                    [position[0] - 2, position[1] - 2], item.is_none(),
+                )?;
+            }
             if let Some(i) = &item {
                 let name = format!("inventory:worn:{slot}");
                 if pet {
@@ -126,7 +219,7 @@ impl GameUi {
                 scene,
                 assets,
                 "inventory:circle",
-                "interface/newiteminventory.img",
+                IMAGE,
                 18,
                 [x + 5, y + 148],
             )?;
@@ -195,15 +288,13 @@ impl GameUi {
                 x + 10 + (i % 7) as i32 * 30,
                 y + grid_y + (i / 7) as i32 * 30,
             ];
-            layout::image(
+            super::item_inventory::slot_background(
                 scene,
                 assets,
                 &format!("inventory:{group}-slot:{slot}"),
-                layout::COMMON,
-                57,
                 [position[0] - 1, position[1] - i32::from(pet)],
             )?;
-            let mut item = self.data.inventory.item(space, slot).cloned();
+            let mut item = scene.items.visible_item(&self.data, space, slot).map(|i| i.into_owned());
             if !pet
                 && space == 0
                 && let Some(window) = &self.inventory.inlay

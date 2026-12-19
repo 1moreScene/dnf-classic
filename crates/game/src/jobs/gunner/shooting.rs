@@ -16,6 +16,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, particle::GunInfo, passive_object::declarations};
+use crate::character::weapon::GunnerWeapon;
 use std::sync::Arc;
 
 struct Shot {
@@ -75,8 +76,8 @@ impl Gunner {
         &self.info.integers
     }
     /// 原 705710 的三条发射路径与 702E90 的职业倍率。
-    pub fn load(a: &Archive, job: BasicJob, kind: usize) -> Result<Self> {
-        let info = GunInfo::load(a, kind)?;
+    pub fn load(a: &Archive, job: BasicJob, kind: GunnerWeapon) -> Result<Self> {
+        let info = GunInfo::load(a, kind.index())?;
         let female = job == BasicJob::AtGunner;
         let (delay_rate, draw_rate) = if female {
             let fields = declarations(&a.read("data/skill/gunner.sd")?)?;

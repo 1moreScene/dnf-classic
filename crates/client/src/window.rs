@@ -59,6 +59,9 @@ pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
 
 /// 页面控制器在同一窗口事件循环消费业务通知，不复制平台输入和绘制实现。
 pub trait Controller {
+    /// 全屏页面可在保留采样的同时隐藏顶层性能文字。
+    fn show_metrics(&self) -> bool { true }
+
     /// 仅正式客户端提供本机窗口配置，预览和测试控制器不读写。
     fn load_window_position(&self, _assets: &Assets) -> Result<Option<[i32; 2]>> {
         Ok(None)
@@ -196,6 +199,10 @@ impl App {
             self.close_requested =
                 controller.update(&mut self.scene, &mut self.assets, &mut self.font)?;
         }
+        // 战斗事件已经确定，无需等整帧绘制。绘制时新进入的 ANI 帧仍在下方提交。
+        if let Some(audio) = &mut self.audio {
+            audio.submit(&mut self.scene);
+        }
         // 保持 640×480 游戏坐标和同一套指针换算，切换时只改变平台窗口。
         let mode = self.assets.options.game.0[18];
         if mode != self.display_mode && self.display_mode == 0 {
@@ -239,7 +246,7 @@ impl App {
             decorate(&self.scene, &mut self.font, &mut self.canvas)?;
         }
         // 场景、弹窗、转场遮罩和光标均已绘完。顶层文字不参与控件命中。
-        if let Some(metrics) = &mut self.metrics {
+        if let Some(metrics) = &mut self.metrics && self.controller.as_ref().is_none_or(|c| c.show_metrics()) {
             let ping = self
                 .controller
                 .as_ref()

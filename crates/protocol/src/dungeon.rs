@@ -13,15 +13,37 @@ pub const FINISH_LOADING: u16 = 40;
 pub const MOVE_MAP: u16 = 48;
 pub const FINISH_LOADING_NOTIFICATION: u16 = 30;
 
+/// Citris 2009 选角末通知及 4353FF 的自动选择。
+pub const TUTORIAL_NOTIFICATION: u16 = 136;
+pub const TUTORIAL: SelectDungeon = SelectDungeon {
+    dungeon_index: 10000,
+    dungeon_difficulty: 0,
+    mode: 0,
+};
+
 impl crate::Client {
+    /// 新手副本没有选图通知 27。等待 136 时一并接收选角后的属性和背包。
+    pub fn bootstrap_tutorial(&mut self) -> Result<()> {
+        let notice = self.wait(0, TUTORIAL_NOTIFICATION)?;
+        ensure!(notice.body == b"0000000", "invalid tutorial notification");
+        self.send(crate::town::START_GAME, &[])?;
+        ensure!(self.wait(1, crate::town::START_GAME)?.body == [0, 0x15], "unexpected tutorial start");
+        Ok(())
+    }
+
     /// 9546AF 发送无正文 GIVEUP_GAME。本人区域、街道名单及状态零共同确认回城。
     pub fn giveup_game(&mut self) -> Result<crate::town::AreaState> {
+        self.send(GIVEUP_GAME, &[])?;
+        self.wait_return()
+    }
+
+    /// 模块 31 和命令 45 均等待本人区域、名单与状态，不重复发送放弃。
+    pub fn wait_return(&mut self) -> Result<crate::town::AreaState> {
         use crate::town;
         let actor = self
             .player_data
             .actor_id
             .ok_or_else(|| anyhow::anyhow!("no selected actor"))?;
-        self.send(GIVEUP_GAME, &[])?;
         let own = self.wait_matching(0, town::USER_AREA, |frame| {
             Ok(town::AreaState::parse(&frame.body)?.actor_id == actor)
         })?;

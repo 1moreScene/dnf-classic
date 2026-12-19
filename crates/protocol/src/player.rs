@@ -387,6 +387,9 @@ impl CharacterInspection {
 pub struct PlayerData {
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub acceptable_quests:Vec<u16>,
+    /// 通知 21 自带角色等级，区分未收到、空表和升级前的旧列表。
+    #[serde(skip)]
+    pub acceptable_quest_level: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guild: Option<crate::guild::GuildInfo>,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -507,10 +510,11 @@ impl PlayerData {
             }
             crate::quest::ACCEPTABLE_QUEST_LIST => {
                 let mut r=Reader::new(body);
-                let _level=r.u8()?;
+                let level=r.u8()?;
                 let mut ids=Vec::new();
                 for _ in 0..r.u16()? {ids.push(r.u16()?);}
                 r.finish()?;
+                self.acceptable_quest_level=Some(level);
                 self.acceptable_quests=ids;
             }
             crate::guild::GUILD_MEMBER_GRADE=>{

@@ -142,26 +142,7 @@ impl Operation {
                 }
                 let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
                 let [sx, sy] = style.scale.map(f64::from);
-                let [ox, oy] = offset.map(f64::from);
-                let [l, t] = sprite.trim.map(f64::from);
-                let corners = [
-                    (l, t),
-                    (l + sprite.width as f64, t),
-                    (l, t + sprite.height as f64),
-                    (l + sprite.width as f64, t + sprite.height as f64),
-                ]
-                .map(|(x, y)| {
-                    let x = if matches!(style.flip, 1 | 3) {
-                        f64::from(sprite.canvas[0]) - x
-                    } else {
-                        x
-                    };
-                    let y = if matches!(style.flip, 2 | 3) {
-                        f64::from(sprite.canvas[1]) - y
-                    } else {
-                        y
-                    };
-                    let (x, y) = (x + ox, y + oy);
+                let corners = style.local_corners(sprite, *offset).map(|(x, y)| {
                     (
                         f64::from(position[0]) + x * sx * cos - y * sy * sin,
                         f64::from(position[1]) + x * sx * sin + y * sy * cos,

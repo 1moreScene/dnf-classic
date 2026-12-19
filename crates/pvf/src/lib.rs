@@ -3,6 +3,7 @@
 
 pub mod action;
 pub mod active_status;
+pub mod als;
 pub mod ani;
 pub mod appearance;
 mod archive;

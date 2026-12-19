@@ -13,7 +13,7 @@ pub struct CNRDItemInventoryWindow {
     pub page: usize,
     pub storage_scroll: usize,
     #[serde(skip)]
-    pub(super) storage_action: Option<u8>,
+    pub(super) storage_action: Option<crate::cursor::CursorAction>,
     #[serde(skip)]
     pub(super) stack_number: Option<super::stack_number::CNRDStackNumberSet>,
     pub creature_page: usize,
@@ -112,16 +112,15 @@ impl CNRDItemInventoryWindow {
         let first = [9, 41, 73, 137, 105][self.page];
         for index in 0..32 {
             let position = [x + (index % 8) * 30, y + 166 + (index / 8) * 30];
-            layout::image(
+            slot_background(
                 scene,
                 assets,
                 &format!("inventory:slot:{index}"),
-                layout::COMMON,
-                57,
                 [position[0] - 1, position[1] - 1],
             )?;
             let slot = (first + index) as u16;
-            let item = data.inventory.item(0, slot);
+            let visible = scene.items.visible_item(data, 0, slot);
+            let item = visible.as_deref();
             if let Some(item) = item {
                 item_icon(
                     scene,
@@ -168,6 +167,17 @@ impl CNRDItemInventoryWindow {
         frame.finish(scene, window.handle.generation, focused)?;
         Ok(())
     }
+}
+
+/// 物品栏与装扮穿戴区共用 WindowCommon 的 30×30 格底，位置为外框左上角。
+pub(super) fn slot_background(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    name: &str,
+    position: [i32; 2],
+) -> Result<()> {
+    layout::image(scene, assets, name, layout::COMMON, 57, position)?;
+    Ok(())
 }
 
 /// 977040、971F1C 的负重与货币区相对位置一致，传入各自原点。

@@ -6,11 +6,14 @@ mod combat;
 mod equipment;
 mod finale;
 mod gauge;
+mod hit_labels;
 mod monster_name;
 pub(crate) mod minimap;
 mod score;
 #[cfg(test)]
 mod meteor_test;
+#[cfg(test)]
+mod skill_render_test;
 mod objects;
 mod party;
 mod recovery;
@@ -286,7 +289,7 @@ fn localized_dungeon_titles() {
 impl DungeonScene {
     /// 42A451..42A464 → 56D750。普通新房本地推进显示，回城通知 36 再覆盖快照。
     pub(crate) fn consume_room_fatigue(&self, data: &mut dnf_protocol::player::PlayerData) {
-        if self.entry.script().uses_fatigue()
+        if !self.entry.is_tutorial() && self.entry.script().uses_fatigue()
             && let Some(fatigue) = &mut data.fatigue
         {
             fatigue.used = fatigue.used.saturating_add(1).min(fatigue.maximum);
@@ -335,6 +338,16 @@ impl DungeonScene {
         combat.battle.install_control(active.actor_id, None, now);
         world.follow_world(party::spawn(room, active, now)?);
         let view = ActorView::prepare(assets, &mut active.player, character)?;
+        // 教学场地的 [NPC] 使用地图原坐标，无需等待首领结算安排位置。
+        let mut npcs = Vec::new();
+        if entry.is_tutorial() {
+            for (uid, row) in world.map.npcs.iter().enumerate() {
+                npcs.push(npc::FieldNpc::new(
+                    &assets.pvf, row.id.try_into()?, uid.try_into()?, row.position,
+                    row.direction == "[right]", now, None,
+                )?);
+            }
+        }
         Ok(Self {
             entry,
             combat,
@@ -355,7 +368,7 @@ impl DungeonScene {
             equipment_cool_times: Default::default(),
             equipment_state: None,
             equipment_dead: false,
-            npcs: Vec::new(),
+            npcs,
             summons: Default::default(),
             local_seat: None,
             death_sent: false,
@@ -545,6 +558,16 @@ impl DungeonScene {
         self.devices.primary.focus(focused);
     }
 
+    /// 教学房在战斗清场后继续对话，不发普通首领结算。
+    pub(crate) fn tutorial(&self) -> bool {
+        self.entry.is_tutorial()
+    }
+
+    /// 54FD76 检查 211h 对象，等待频道确认最后一次击杀后再切换到救援对话。
+    pub(crate) fn tutorial_clear(&self) -> bool {
+        self.tutorial() && self.combat.battle.monsters.iter().all(|m| !m.hostile || m.acknowledged)
+    }
+
     /// 战斗待机和小地图出口提示共用世界 +12C 的敌对目标判断。
     fn room_clear(&self, active: &ActiveCharacter) -> bool {
         // 51C2F9 检查敌对对象，51F2A0 在新敌人进入时恢复战斗站姿。门仍由频道确认。
@@ -651,6 +674,7 @@ impl DungeonScene {
             player.runtime.damage.random = random.state.clone();
             player.particles.configure(frame, random);
             player.update(now, &Default::default(), Some(self.world.collision_map()))?;
+            member.view.advance_career(player, now)?;
             player.advance_particles(&assets.pvf)?;
         }
         self.apply_object_actions(active, &assets.pvf, now)?;
@@ -696,7 +720,10 @@ impl DungeonScene {
                 .actor(&mut player.runtime, local_id, net, &self.world, now);
         }
         let start = self.outgoing.len();
-        self.advance_battle(active, now, &held, assets)?;
+        // 教学窗口显示期间继续更新角色、技能和场景，关闭教学后再驱动敌人和双方命中。
+        if !(self.tutorial() && ui.npc_dialog.is_some()) {
+            self.advance_battle(active, now, &held, assets)?;
+        }
         let r = &mut active.player.runtime;
         if remote {
             self.outgoing
@@ -757,6 +784,7 @@ impl DungeonScene {
         }
         let actor = &mut active.player;
         actor.objects.publish_removals(&mut self.outgoing)?;
+        self.view.advance_career(actor, now)?;
         actor.advance_particles(&assets.pvf)?;
         self.shake.consume(&mut actor.objects.outputs, now);
         for member in &mut self.others {
@@ -835,6 +863,11 @@ impl DungeonScene {
         ys.extend(self.npcs.iter().map(|n| n.position[1]));
         let ground = self.combat.add_depths(&mut ys);
         let ground_start = ys.len() - ground.len();
+        let actors = self.others.iter().map(|m| (&m.view, &m.active.player))
+            .chain(std::iter::once((&self.view, actor)))
+            .chain(self.combat.apc_views.iter().zip(&self.combat.battle.apcs)
+                .filter(|(_, a)| !a.acknowledged)
+                .map(|(view, a)| (view, &a.player)));
         let groups = self
             .others
             .iter()
@@ -858,7 +891,7 @@ impl DungeonScene {
                     } else {
                         Layer::Normal
                     }
-                }, groups, |scene, assets, index| {
+                }, actors, groups, |scene, assets, index| {
                     if index >= ground_start {
                         return ground[index - ground_start].draw(scene, assets, &self.world, self.combat.loot.selected);
                     }
@@ -914,6 +947,7 @@ impl DungeonScene {
         self.draw_dice(&mut scene,assets,active)?;
         self.combat.impacts.draw(&mut scene, &self.world);
         self.impacts.draw(&mut scene, assets, &self.world)?;
+        self.draw_hit_labels(&mut scene, assets, active)?;
         self.draw_drop_names(&mut scene, assets, font)?;
         // 地图和角色共用屏幕偏移，HUD 与地图通行、角色坐标保持原值。
         let [dx, dy] = self.shake.offset;

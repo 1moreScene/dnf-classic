@@ -405,7 +405,8 @@ class EquipmentSession(unittest.TestCase):
             from reference_npk import resolve
             digit = label + 1 + value
             width = resolve(ref.images['sprite/interface/skillbuywindow.img'][1], digit)[1]['canvas_width']
-            ref.sprite('interface/skillbuywindow.img', digit, (435-width, 441))
+            # BB6FA5 右对齐先减去宽度和 -1 间距，再绘制最右位。
+            ref.sprite('interface/skillbuywindow.img', digit, (435 - (width - 1), 441))
             ref.sprite('interface/option/shortcut.img', slot['key'], (408, 441))
             actual = b''.join(png(self.root/(name+'.png'))[2])
             for y in range(441, 450):

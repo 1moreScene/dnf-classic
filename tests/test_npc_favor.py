@@ -19,7 +19,7 @@ class Gifts(unittest.TestCase):
         p=self.seed([(0,73,3171,count,0,b'',0)])
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute('UPDATE characters SET level=?',(level,))
-            db.execute('INSERT INTO character_progress(character_id,sp_awarded_level) SELECT character_id,? FROM characters',(level,))
+            db.execute('UPDATE character_progress SET sp_awarded_level=?',(level,))
         return p
 
     def test_daily(self):
@@ -84,11 +84,14 @@ class Gifts(unittest.TestCase):
         choose=click(348,220)
         events=ENTER+enter_street()+click(30,235)+press("npc:talk")
         events+=press("npc-dialog:gift")+press("inventory:page:2")
+        events+=[dict(type='checkpoint',name='choosing')]
         events+=choose+press("stack-number:cancel")+choose+press("stack-number:ok")
         events+=[dict(type='checkpoint',name='confirm')]+press("gift:cancel")
         events+=choose+press("stack-number:ok")+press("gift:accept")
         events+=[dict(type='wait_server'),dict(type='checkpoint',name='result')]
         points=self.ui(events,'gifts')[0]['checkpoints']
+        self.assertIn(points["choosing"]["ui"]["cursor"]["frame"],range(287,291))
+        self.assertEqual(points["confirm"]["ui"]["cursor"]["frame"],62)
         self.assertIn("gift:accept",points["confirm"]["control_names"])
         self.assertIn("npc-dialog:gift",points["result"]["control_names"])
         self.assertIn("npc-dialog:progress",points["result"]["control_names"])
@@ -99,10 +102,7 @@ class Gifts(unittest.TestCase):
     def tokens(self, count):
         """赫顿玛尔的地图实例使用 7454 号材料。"""
         self.db=self.root/'characters.sqlite'
-        p=self.seed([(0,73,7454,count,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("INSERT INTO character_progress(character_id) SELECT character_id FROM characters")
-        return p
+        return self.seed([(0,73,7454,count,0,b'',0)])
 
     def test_vending(self):
         """核对原十字节投币与内嵌更新，不接受错误机器、分组、槽位或耗尽的硬币。"""

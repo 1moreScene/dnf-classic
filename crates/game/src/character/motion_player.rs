@@ -155,6 +155,25 @@ impl CharacterMotionPlayer {
         let key = BodyMotion { action, index };
         self.bodies.contains_key(&key).then_some(key)
     }
+    /// 880430 创建指定动作帧的独立时钟，不切换角色当前动作、触发声音或安装攻击。
+    pub(crate) fn snapshot_frame(&self, motion:BodyMotion, frame:usize, now:i32)->Result<CNRDAnimation>{
+        let body=self.bodies.get(&motion).context("snapshot motion missing")?;
+        let mut a=CNRDAnimation::new(body.animation.clip.clone(),now)?;
+        a.set_frame(frame)?;
+        Ok(a)
+    }
+    /// 79B8C5 实例旋转只改变显示，不修改共享动作的三轴判定框。
+    pub(crate) fn set_rotation(&mut self, radians:f32) {
+        if let Some(a)=self.current_mut(){a.rotation=radians;}
+    }
+    /// 7977D4 按命中时记录的毫秒定位角色主体，工具层一并重建帧事件。
+    pub(crate) fn seek_elapsed(&mut self, elapsed: i32, now: i32) -> Result<Vec<usize>> {
+        self.enter_frames(|animation| animation.seek_elapsed(elapsed, now))
+    }
+    /// 789277 读取原始 ANI 总时长，用于独立对象的寿命参数。
+    pub(crate) fn body_duration(&self, action: ActionMotion, index: usize) -> Result<i32> {
+        Ok(self.bodies.get(&BodyMotion { action, index }).context("body motion missing")?.animation.clip.duration_ms())
+    }
     /// 70D210 读取切换前的目标实例，不能套用稍后公共入口才设置的攻速。
     pub(crate) fn body_frame_time(
         &self,

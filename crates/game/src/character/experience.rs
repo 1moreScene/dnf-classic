@@ -56,27 +56,6 @@ impl ExperienceLevels {
 pub struct SkillPointTable(Vec<u16>);
 
 impl SkillPointTable {
-    /// CharacterGrowthAndSkillRules.SkillPointsAtExperience 逐段按已获得经验取整，上限为 60 级。
-    pub fn at_experience(&self, levels: &ExperienceLevels, total: u32) -> Result<u16> {
-        let mut lower = 0;
-        let mut earned = 0u64;
-        for (&upper, &points) in levels
-            .0
-            .iter()
-            .zip(self.0.iter().skip(1))
-            .take(usize::from(CHARACTER_LEVEL_LIMIT - 1))
-        {
-            ensure!(upper > lower, "invalid SP experience threshold");
-            let progress = total.min(upper) - lower;
-            earned += u64::from(progress) * u64::from(points) / u64::from(upper - lower);
-            if total <= upper {
-                break;
-            }
-            lower = upper;
-        }
-        Ok(earned.try_into()?)
-    }
-
     /// 逐级累计，避免经验分摊、舍入或领取次数改变升级所得。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let points = dnf_pvf::experience::skill_point_table(raw)?;

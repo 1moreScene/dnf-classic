@@ -49,7 +49,7 @@ class RecoverySession(unittest.TestCase):
         p.create('虚弱测试')
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE characters SET level=18')
-            db.execute('INSERT INTO character_progress(character_id,gold,stamina) SELECT character_id,?,? FROM characters',
+            db.execute('UPDATE character_progress SET gold=?,stamina=?',
                        (gold,stamina))
         return p
 

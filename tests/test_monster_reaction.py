@@ -1,4 +1,6 @@
-"""执行原版状态 3 的选择与退出分支，核对洛兰哥布林的硬直和动作速度。"""
+"""核对怪物受击、硬直、动作速度以及原版派生构造器的倒地阶段。"""
+import posixpath
+import re
 import struct
 import unittest
 
@@ -13,6 +15,43 @@ from test_monster_control import OriginalMaster
 
 class NativeMonsterReaction(unittest.TestCase):
     """对象、字段包装和外部请求接口由夹具提供，执行映像中原有的算术和分支。"""
+
+    def test_all_constructor_frames(self):
+        """按整份 monster.lst 重放工厂和双写指令，核对 Rust 实际使用的完整分派表。"""
+        from monster_reaction_evidence import OUTPUT, generate
+        self.assertEqual(OUTPUT.read_text('utf8'), generate())
+
+    def test_down_animation_catalog(self):
+        """独立展开全部 MOB 的 ANI 和 ACT，保证恢复段无需再播放浮空的长帧。"""
+        from monster_reaction_evidence import Constructors
+        pvf = Archive.open(PVF)
+        registry = pvf.read('monster/monster.lst').decode('cp949')
+        paths = {int(i): 'monster/' + name.lower()
+                 for i, name in re.findall(r'(\d+)\s+\x60([^\x60]+)\x60', registry)}
+        machine = Constructors()
+        frames = {i: machine.frames(entry)[2] for entry, ids in machine.collect(paths).items() for i in ids}
+        motions = actions = long_clips = 0
+        for index, path in paths.items():
+            mob = pvf.read(path)
+            match = re.search(rb'\[down (motion|action)\]\s+\x60([^\x60]+)\x60', mob)
+            if not match:
+                continue
+            name = match[2].decode('cp949').lower().replace('\\', '/')
+            ani = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
+            if match[1] == b'action':
+                actions += 1
+                body = re.search(rb'\[BASE ANI\]\s+\x60([^\x60]+)\x60', pvf.read(ani))[1]
+                ani = posixpath.normpath(posixpath.join(posixpath.dirname(ani), body.decode('cp949').lower()))
+            else:
+                motions += 1
+            declared = re.findall(rb'\[lie frame\]((?:\s+-?\d+){5})', mob)
+            fallback = tuple(map(int, declared[-1].split())) if declared else (0,) * 5
+            first = frames.get(index, fallback)[4]
+            delays = [next((p['value']['value'] for p in f['parameters'] if p['tag'] == '[DELAY]'), 0)
+                      for f in parse(pvf.read(ani))['frames']]
+            long_clips += max(delays) >= 10000
+            self.assertFalse(any(ms >= 10000 for ms in delays[first:]), (index, ani, first, delays))
+        self.assertEqual((len(paths), len(frames), motions, actions, long_clips), (656, 260, 336, 184, 306))
 
     def setUp(self):
         """核对怪物虚表中的受击和攻速入口，另记录状态请求。"""
@@ -33,6 +72,53 @@ class NativeMonsterReaction(unittest.TestCase):
             u.cpu.reg_write(register, value)
         u.cpu.emu_start(start, end, count=5000)
         self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), end)
+
+    def test_bounce_descent(self):
+        """人偶师的两项反弹帧为 3、2，下降分支按前一项加一定位，同值则不定位。"""
+        u = self.u
+        u.write(u.table + 0x110, u.table + 0x1400)
+        u.cpu.mem_write(u.table + 0x1400, bytes.fromhex('31c0 c3'))
+        for start, end in ((3, 2), (2, 3), (2, 2)):
+            u.write(u.obj + 0x1fa8, start)
+            u.write(u.obj + 0x1fb0, end)
+            u.cpu.reg_write(UC_X86_REG_EBX, start)
+            self.execute(0x4cca05, 0x4cca6e if start == end else 0x4cca65)
+            if start != end:
+                self.assertEqual(u.read(u.cpu.reg_read(UC_X86_REG_ESP)), start + 1)
+
+    def test_down_constructor_frames(self):
+        """执行 7C22C0 的编号分派和派生构造，逐一核对两份阶段帧，停在后续字符串调用前。"""
+        u = self.u
+        # 只替换分配、已完成的基类构造、随机数和各自的非动作初始化。
+        u.cpu.mem_write(0x401e80, b'\xb8' + struct.pack('<I', u.obj) + b'\xc3')
+        u.cpu.mem_write(0x7ae530, bytes.fromhex('c20800'))
+        u.cpu.mem_write(0x92b830, bytes.fromhex('31c0 c3'))
+        for entry in (0x837920, 0x8473c0, 0x83ea00, 0x85b4c0, 0x853330, 0x85ca50):
+            u.cpu.mem_write(entry, b'\xc3')
+        u.write(0x1298bc8, u.world, 0)
+        copies = (u.arr, u.arr + 0x100)
+        u.write(u.world + 0x44, *copies)
+        for i in range(5):
+            u.write(u.obj + 0x1f9c + i * 8, i)
+        for end, indices in (
+            (0x838bb2, (210, 211, 212, 50001, 50033, 50501, 55003, 55011, 60114)),
+            (0x848106, (6, 40003, 41003, 50004)),
+            (0x83f166, (12, 908)),
+            (0x85c59d, (5001, 50000)),
+            (0x854392, (5002,)),
+            (0x85e2b6, (5004,)),
+        ):
+            for index in indices:
+                with self.subTest(index=index):
+                    for base in copies:
+                        u.cpu.mem_write(base, bytes(20))
+                    u.write(u.stack, u.stop, index, 18, 0, 0)
+                    u.cpu.reg_write(UC_X86_REG_ESP, u.stack)
+                    u.cpu.emu_start(0x7c22c0, end, count=1000)
+                    self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), end)
+                    for base in copies:
+                        frames = [u.read(addr) ^ addr for addr in range(base, base + 20, 4)]
+                        self.assertEqual(frames, [2, 2, 2, 3, 4])
 
     def test_immediate_damage_reaction(self):
         """执行 6BE920 的标志写入、6BE9D0 的实例覆盖、ATK 复制和怪物受击分支。"""

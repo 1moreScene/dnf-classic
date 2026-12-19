@@ -8,6 +8,8 @@ use dnf_protocol::{
 };
 mod career;
 mod letters;
+#[cfg(test)]
+mod audit;
 use dnf_pvf::quest::{Grade, Objective, QuestCharacter};
 use dnf_pvf::quest::{QuestEvent, RewardType};
 use rand::Rng;
@@ -487,6 +489,7 @@ impl Session {
                 _ => (0, 1),
             };
             let mut costs = vec![];
+            let mut equipment_costs = Vec::new();
             let mut currency_costs = Vec::new();
             let mut ready = match &q.objective {
                 // 5536B3 另行比较交付人，命令 35 本身不携带 NPC 编号。
@@ -522,7 +525,22 @@ impl Session {
                         });
                         continue;
                     }
-                    if let Some(rows) = store.material_costs(&tx, id, item, count, bag.values())? {
+                    // 416DFD..416E96 对装备移除整个槽，只有堆叠物品按数量扣减。
+                    if store.equipment.0.contains_key(&item) {
+                        let route = dnf_game::inventory::destination(&store.equipment, &store.archive, item)?;
+                        let mut left = count;
+                        for m in bag.values().filter(|m| m.id == item && route.accepts(0, m.slot)) {
+                            if crate::item_attr::locked(&tx, id, 0, m.slot)? {
+                                continue;
+                            }
+                            equipment_costs.push(m);
+                            left -= 1;
+                            if left == 0 {
+                                break;
+                            }
+                        }
+                        ready &= left == 0;
+                    } else if let Some(rows) = store.material_costs(&tx, id, item, count, bag.values())? {
                         costs.extend(rows);
                     } else {
                         ready = false;
@@ -581,6 +599,13 @@ impl Session {
                 return Ok(deny);
             }
             let mut changed = Material::remaining(&costs, &data.inventory)?.items;
+            for m in equipment_costs {
+                if !crate::item_attr::remove_equipment(&tx, id, 0, m)? {
+                    return Ok(deny);
+                }
+                costs.push(Material { slot: m.slot, id: m.id, amount: 1 });
+                changed.push(Item { slot: m.slot, id: u32::MAX, ..Default::default() });
+            }
             if gold != 0 || !currency_costs.is_empty() {
                 let (Some(old_gold), Some(old_win)) =
                     (data.inventory.currency(0), data.inventory.currency(2))
@@ -705,9 +730,7 @@ impl Session {
                     else {
                         return Ok(deny);
                     };
-                    if route.space != 0 {
-                        return Ok(deny);
-                    }
+                    // 416FE5 通过 483B40 从物品类型取空间，宠物装备走空间 7。
                     let seed = if route.stackable {
                         0
                     } else {
@@ -716,8 +739,9 @@ impl Session {
                     let Some(update) = store.store_item(&tx, &row, key, count, seed, 0)? else {
                         return Ok(deny);
                     };
-                    for item in ItemList::parse(&update.body, false)?.items {
-                        grants.insert(item.slot, item);
+                    let list = ItemList::parse(&update.body, false)?;
+                    for item in list.items {
+                        grants.insert((list.space, item.slot), item);
                     }
                     frames.push(update);
                 }

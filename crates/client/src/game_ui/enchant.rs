@@ -20,13 +20,27 @@ pub(super) struct PersonalEnchant {
 impl GameUi {
     /// 关闭 141 与 142，离开库存或更换角色后不得复用上一次选中的装备。
     pub(crate) fn close_enchant(&mut self) -> Result<()> {
-        if self.inventory.enchant.take().is_some() {
+        if self.inventory.enchant.take().is_some()
+            || self.manager.find(WindowKind::Popup(141)).is_some()
+        {
             for id in [142, 141] {
                 if let Some(handle) = self.manager.find(WindowKind::Popup(id)) {
                     self.manager.close(handle)?;
                 }
             }
             self.manager.proc();
+        }
+        Ok(())
+    }
+
+    /// 常驻侧被替换时，回收无法再选卡或选装备的窗口。
+    pub(crate) fn sync_enchant_windows(&mut self) -> Result<()> {
+        if self.manager.find(WindowKind::Popup(141)).is_some()
+            && (self.manager.find(WindowKind::Resident(0)).is_none()
+                || (self.inventory.enchant.is_none()
+                    && self.manager.find(WindowKind::Resident(23)).is_none()))
+        {
+            self.close_enchant()?;
         }
         Ok(())
     }
@@ -44,6 +58,29 @@ impl GameUi {
         self.inventory_notice(assets, id)
     }
 
+    /// 仅已学配方且背包中有对应卡片时允许从附魔列表进入装备选择。
+    pub(super) fn has_enchant_card(&self, assets: &Assets, recipe: u32) -> Result<bool> {
+        let table = &assets.equipped_catalog()?.1.enchanter;
+        let Some(&[_, card, _]) = table.items.get(&recipe) else {
+            return Ok(false);
+        };
+        Ok(self.data.expert_recipes.contains(&recipe)
+            && table.cards.contains_key(&card)
+            && self.material_count(assets, card)? > 0)
+    }
+
+    /// 右键背包卡片与附魔列表复用选卡流程，确认前不提交。
+    pub(super) fn select_enchant_card(&mut self, recipe: u32) -> Result<()> {
+        self.close_enchant()?;
+        self.manager.open(WindowKind::Popup(141), [42, 88])?;
+        self.inventory.enchant = Some(PersonalEnchant {
+            recipe,
+            pending: None,
+        });
+        self.inventory.page = 0;
+        Ok(())
+    }
+
     /// 个人附魔入口使用背包的右键事件。选卡后按已学配方匹配背包装备，确认时重新检查整份计划。
     pub(crate) fn enchant_events(
         &mut self,
@@ -58,6 +95,17 @@ impl GameUi {
         }
         if self.inventory.enchant.is_some()
             && (!town || self.manager.find(WindowKind::Resident(0)).is_none())
+        {
+            self.close_enchant()?;
+            return Ok(handled);
+        }
+        if self.inventory.enchant.is_none()
+            && let Some(h) = self.manager.find(WindowKind::Popup(141))
+            && events.iter().any(|e| {
+                e.name == "enchant:close"
+                    && matches!(e.kind, EventKind::Clicked)
+                    && e.window_generation == Some(h.generation)
+            })
         {
             self.close_enchant()?;
             return Ok(handled);
@@ -172,13 +220,7 @@ impl GameUi {
                     self.inventory_notice(assets, 44130)?;
                     return Ok(handled);
                 };
-                self.close_enchant()?;
-                self.manager.open(WindowKind::Popup(141), [42, 88])?;
-                self.inventory.enchant = Some(PersonalEnchant {
-                    recipe,
-                    pending: None,
-                });
-                self.inventory.page = 0;
+                self.select_enchant_card(recipe)?;
                 return Ok(handled);
             }
             if let Some(w) = &mut self.inventory.enchant
@@ -210,7 +252,48 @@ impl GameUi {
         window: &IRDWindow,
     ) -> Result<()> {
         let Some(w) = &self.inventory.enchant else {
-            return Ok(());
+            // A385A0。尚未选卡时保留装备槽和说明，两段就绪动画都不启动。
+            let title = assets.strings.getStr(21295)?.to_owned();
+            let focused = self.manager.focused(window.handle);
+            let frame = super::window::frame(
+                scene,
+                assets,
+                font,
+                window,
+                super::window::FrameStyle {
+                    name: "enchant",
+                    cells: [19, 9],
+                    accessory: 0,
+                    title: &title,
+                },
+                focused,
+            )?;
+            let [x, y] = window.position;
+            layout::image(
+                scene,
+                assets,
+                "enchant:base",
+                "interface/newwindowui/new2enchantwindow.img",
+                8,
+                [x, y],
+            )?;
+            let document = dnf_pvf::ui::Document::parse(
+                &assets.pvf.read("ui/expertjob/new2enchanttoolforself.ui")?,
+            )?;
+            for mut control in document.controls {
+                if !matches!(control.name.as_str(), "equipment slot" | "equipment text") {
+                    continue;
+                }
+                let slot = control.name == "equipment slot";
+                control.name = format!("enchant:{}", control.name);
+                control.position[0] += x;
+                control.position[1] += y;
+                let id = scene.add_control(control, assets)?;
+                if slot {
+                    scene.set_disabled(id, true)?;
+                }
+            }
+            return frame.finish(scene, window.handle.generation, focused);
         };
         let confirm = window.kind == WindowKind::Popup(142);
         if confirm != w.pending.is_some() {

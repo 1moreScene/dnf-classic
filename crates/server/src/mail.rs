@@ -24,9 +24,54 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
     account_id INTEGER NOT NULL REFERENCES accounts ON DELETE CASCADE,limit_group INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(account_id,limit_group));
  CREATE TABLE IF NOT EXISTS cash_gifts(
-    mail_id INTEGER PRIMARY KEY REFERENCES character_mail ON DELETE CASCADE,expires_at INTEGER NOT NULL);")?;
+    mail_id INTEGER PRIMARY KEY REFERENCES character_mail ON DELETE CASCADE,expires_at INTEGER NOT NULL);
+ CREATE TEMP TABLE IF NOT EXISTS mail_delivery(character_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+ CREATE TEMP TRIGGER IF NOT EXISTS enqueue_mail AFTER INSERT ON main.character_mail BEGIN
+    INSERT INTO mail_delivery VALUES(new.character_id,1)
+    ON CONFLICT(character_id) DO UPDATE SET amount=amount+1;
+ END;")?;
     Ok(())
 }
+/// 首次入城只统计有效的未读信件和未领取附件，排除过期的商城礼物。
+pub(super) fn pending(db: &Connection, id: i64) -> Result<i64> {
+    let time = now()?;
+    Ok(db
+        .prepare_cached(
+            "SELECT COUNT(*) FROM character_mail m
+        LEFT JOIN cash_gifts g ON g.mail_id=m.id
+        WHERE m.character_id=?1 AND m.created_at>?2 AND m.kept=0 AND
+        ((m.is_read=0 AND m.body<>'') OR (m.claimed=0 AND (m.gold<>0 OR m.item_id<>0)
+        AND (g.expires_at IS NULL OR g.expires_at=0 OR g.expires_at>?3)))",
+        )?
+        .query_row(params![id, time - i64::from(RETENTION), time], |row| {
+            row.get(0)
+        })?)
+}
+
+/// 4342E7 的通知和开箱命令使用相同编号，包方向和正文不同。
+pub(super) fn notice(count: i64) -> Frame {
+    crate::town_presence::notification(
+        MAILBOX_UNLOADED,
+        (count.min(i64::from(i16::MAX)) as i16)
+            .to_le_bytes()
+            .to_vec(),
+    )
+}
+
+/// 临时表随投递事务回滚。同一次操作给一个角色的多封信只入队一次，离线角色在入城时查询。
+pub(super) fn deliver_notices(store: &Store) -> Result<()> {
+    let mut statement = store
+        .database
+        .prepare_cached("DELETE FROM mail_delivery RETURNING character_id,amount")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some((actor, _)) = store.parties.connected_character(row.get(0)?) {
+            store.parties.whisper(actor, &notice(row.get(1)?));
+        }
+    }
+    Ok(())
+}
+
 /// 翻牌、损毁和玩家发送在各自的扣款事务内创建同一格式的记录。
 pub(super) fn post(
     tx: &Connection,
@@ -53,8 +98,11 @@ fn list(
         params![id, time - i64::from(RETENTION)],
     )?;
     // 商城期限从购买日开始。已过期的附件不再可领，正文仍可阅读和删除。
-    tx.execute("UPDATE character_mail SET claimed=1 WHERE character_id=?1 AND claimed=0
-        AND id IN (SELECT mail_id FROM cash_gifts WHERE expires_at>0 AND expires_at<=?2)",params![id,time])?;
+    tx.execute(
+        "UPDATE character_mail SET claimed=1 WHERE character_id=?1 AND claimed=0
+        AND id IN (SELECT mail_id FROM cash_gifts WHERE expires_at>0 AND expires_at<=?2)",
+        params![id, time],
+    )?;
     let mut stmt=tx.prepare("SELECT 0,0,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,
  id,sender,body,gold,claimed,is_read,kept,created_at FROM character_mail
  WHERE character_id=?1 AND (?2 IS NULL OR id=?2) AND (body<>'' OR (claimed=0 AND (gold<>0 OR item_id<>0))) ORDER BY id")?;
@@ -233,10 +281,18 @@ impl Session {
                 };
                 gold = total;
                 let i = m.item;
-                let gift_end = tx.query_row("SELECT expires_at FROM cash_gifts WHERE mail_id=?1",[key],|r|r.get::<_,i64>(0)).optional()?;
+                let gift_end = tx
+                    .query_row(
+                        "SELECT expires_at FROM cash_gifts WHERE mail_id=?1",
+                        [key],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .optional()?;
                 if let Some(end) = gift_end {
                     let row = self.selected.as_ref().context("missing recipient")?;
-                    let Some(notice) = store.receive_gift(&tx,row,&i,end)? else { return Ok(vec![0,4]) };
+                    let Some(notice) = store.receive_gift(&tx, row, &i, end)? else {
+                        return Ok(vec![0, 4]);
+                    };
                     updates.push(notice);
                 } else if i.id != 0 {
                     let dst = destination(&store.equipment, &store.archive, i.id)?;

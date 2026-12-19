@@ -368,7 +368,7 @@ impl Battle {
     pub fn receive_apc_mastery(&mut self, sender: u16, body: &[u8], now: i32) -> Result<bool> {
         let header = dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
         let Some(owner) = header.owner else { return Ok(false) };
-        if header.moving || !self.permits_apc_creation(sender, owner, header.identity, header.index) {
+        if header.moving != matches!(header.index, 20008 | 20019 | 20028 | 20037) || !self.permits_apc_creation(sender, owner, header.identity, header.index) {
             return Ok(false);
         }
         let Some(seat) = self.roster.members.iter().position(|s| *s == Some(sender)) else {return Ok(false)};

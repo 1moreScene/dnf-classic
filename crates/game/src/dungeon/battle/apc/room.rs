@@ -145,11 +145,11 @@ impl Apc {
             items: std::mem::take(&mut self.party.items),
             ..Default::default()
         };
-        let r = &mut self.player.runtime;
-        r.network_identity = Some(id);
+        self.player.runtime.network_identity = Some(id);
         self.player.skill_environment.network_identity = Some(id);
-        r.resources.now_ms = now;
-        r.leave_room_objects(now)?;
+        self.player.runtime.resources.now_ms = now;
+        self.player.leave_room_objects(now)?;
+        let r = &mut self.player.runtime;
         r.resources.statuses.outgoing.clear();
         r.resources.statuses.outgoing_shakes.clear();
         r.enter_common_action(ActionEntryRequest {

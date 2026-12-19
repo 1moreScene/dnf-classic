@@ -14,6 +14,16 @@ OTHER = ("[stat change]", "[my status]", "[monster summons]", "[consume item]", 
 DESCRIPTIVE = set(re.findall(r'\[.*?\]', '[name][name2][grade][rarity][weight][attach type][usable job][/usable job][icon][icon mark][field image][price][value][medal][flavor text][explain][item group name][stack limit][move wav][minimum level][cool time][cooltime group][stackable type]'))
 RANGES = {
     "factory": (0x5956A0, 0x595A39), "factory_jump": (0x596D2C, 0x596D5C),
+    "factory_recovery": (0x595A39, 0x596CF0), "factory_tables": (0x596CF0, 0x596F14),
+    "remy": (0x592BF0, 0x592D81), "potion": (0x592DD0, 0x593120),
+    "tower_cure": (0x5AAEF0, 0x5AB03E), "event_restore": (0x594350, 0x5948C9),
+    "event_attach": (0x589B10, 0x589C93), "event_zero": (0x5AA900, 0x5AAB5F),
+    "compound_parse": (0x8D946A, 0x8D995E), "compound_install": (0x480AC0, 0x481618),
+    "my_status": (0x47F51B, 0x47F700), "emoticon": (0x8D9DB1, 0x8D9DD7),
+    "change_status": (0x47DDF0, 0x47E1A0),
+    "change_apply": (0x47E92D, 0x47EBB0), "tower_rules": (0x8AD2E2, 0x8AD41E),
+    "tower_drop": (0x8AD5DB, 0x8AD61B),
+    "except_status": (0x8D0F80, 0x8D1038),
     "particle_init": (0x456850, 0x45696F), "particle_load": (0x93B340, 0x93B390),
     "particle_release": (0x48037F, 0x480396), "remove_branch": (0x47F25A, 0x47F266),
     "summon_parse": (0x8D995E, 0x8D9A53), "summon_use": (0x47FA0F, 0x47FADC),
@@ -61,17 +71,18 @@ def references(raw, offset):
     """直接核对代码使用的宽字符串和单精度常量，保留地址便于与指令操作数互查。"""
     data = {}
     for va in (0xD43198, 0xD43458, 0xD1E788, 0xD20770, 0xD366B0, 0xD433D0,
-               0xE925C4, 0xE9271C, 0xE8FFC0):
+               0xE925C4, 0xE9271C, 0xE8FFC0, 0xE9270C, 0xE926FC, 0xE926E4,
+               0xE94C9C, 0xE8D128, 0xE8D104, 0xE8CF70):
         start = offset(va)
         end = start
         while raw[end:end+2] != b'\0\0':
             end += 2
             assert end < len(raw)
         data[hex(va)] = raw[start:end].decode('utf-16le')
-    for va in (0xD15FF4, 0xD2AE74):
+    for va in (0xD15FF4, 0xD2AE74, 0xD20138, 0xD0A520, 0xD372E8, 0xD2AE78):
         data[hex(va)] = struct.unpack_from('<f', raw, offset(va))[0]
     for va in (0xD11A50, 0xD1CC10, 0xD1CC14, 0xD1CC6C, 0xD1CC7C, 0x946AF4+4*0x39,
-               0x438438+4*188, 0xD20D94):
+               0x438438+4*188, 0xD20D94, 0xD366E4+0xC0, 0xD367B4+0xC0, 0xD36C64+0xC0):
         data[hex(va)] = hex(struct.unpack_from('<I',raw,offset(va))[0])
     data['0x9e8cb8+0x5d-1'] = hex(struct.unpack_from('<I',raw,offset(
         0x9e8bfc+4*raw[offset(0x9e8cb8+0x5d-1)]))[0])
@@ -94,15 +105,58 @@ def described_costs(archive, entries, missing, local):
         assert len(ids)==1, ids
         costs.append((item, zlib.crc32(raw), ids[0], int(en[1])))
     path = ROOT/'crates/pvf/src/equipment/described_costs.rs'
-    path.write_text('// 由 tools/consumable_research.py 根据两份原文生成。编号、正文 CRC32、材料编号、数量。\n&[\n'
+    content = ('// 由 tools/consumable_research.py 根据两份原文生成。编号、正文 CRC32、材料编号、数量。\n&[\n'
                     + ''.join(f'    ({i}, 0x{crc:08x}, {material}, {count}),\n' for i,crc,material,count in costs)
-                    + ']\n', encoding='utf-8')
+                    + ']\n')
+    if not path.exists() or path.read_text(encoding='utf-8') != content:
+        path.write_text(content, encoding='utf-8', newline='\n')
     return costs
 
 
-def research():
+def tower_records(archive):
+    """仅统计注册的塔地下城和注册 MOB、AIC 的临时掉落表，区分空表、缺省与显式零。"""
+    towers = {}
+    for entry in registry(archive, 'dungeon/dungeon.lst'):
+        if not entry['path'].startswith('dungeon/towers/'):
+            continue
+        raw = archive.read(entry['path'])
+        fields = declarations(raw)
+        towers[entry['id']] = dict(path=entry['path'], sha256=digest(raw),
+            floors=int(fields['[death tower map indexes]'][0]),
+            rules={k: fields.get(k) for k in ('[tower fp cubepiece]', '[tower limit of stackable item]',
+                                             '[tower item drop]', '[tower recovery]')})
+    drops = {}
+    for table in ('monster/monster.lst', 'aicharacter/aicharacter.lst'):
+        entries = registry(archive, table)
+        counts = collections.Counter()
+        present = empty = 0
+        for entry in entries:
+            raw = archive.read(entry['path'])
+            if b'[death tower item]' not in raw.lower():
+                continue
+            present += 1
+            values = declarations(raw)['[death tower item]']
+            assert len(values) % 2 == 0
+            empty += not values
+            counts.update(int(item) for item in values[::2])
+        drops[table] = dict(present=present, empty=empty, entries=dict(sorted(counts.items())))
+    return dict(dungeons=towers, drops=drops)
+
+
+def research(server_root=None):
     """对照注册路径及每份消耗品正文，分开输出编号、原名、类型、参数和未开放原因。"""
-    root = load_sources()['client']
+    sources = load_sources()
+    root = sources['client']
+    server = (server_root or sources['server'])/'src/Citris60.Server'
+    # 仓库的引用子集没有塔处理器。仅在同级原版源码唯一时自动选用。
+    if server_root is None and not (server/'Handlers/Dungeon/TowerHandler.cs').is_file():
+        candidates = [root.parent.parent/'Citris60-Server']
+        candidates.extend(root.parent.parent.glob('Citris60-Server-src-*/Citris60-Server'))
+        complete = [p/'src/Citris60.Server' for p in candidates
+                    if (p/'src/Citris60.Server/Handlers/Dungeon/TowerHandler.cs').is_file()]
+        if len(complete) != 1:
+            raise FileNotFoundError('请用 --server 指定完整 Citris60-Server 源码目录')
+        server = complete[0]
     original = Archive((root / 'Script.pvf').read_bytes())
     project = Archive((ROOT / 'dnf-client/Script.pvf').read_bytes())
     entries = registry(original, REGISTRIES['stk'])
@@ -126,6 +180,9 @@ def research():
         tags.update(d.keys())
         blocked = [t for t in OTHER if t in d]
         scope = '其他消耗品'
+        if i in (8, 1085, 6500, 6501):
+            assert not set(RECOVERY).intersection(d)
+            scope = '派生恢复' if i in (8, 1085) else '派生恢复 死亡之塔'
         if set(RECOVERY).intersection(d):
             if 6500 <= i < 7000:
                 blocked.append('死亡之塔')
@@ -166,19 +223,27 @@ def research():
             assert body == project.read(path)
             unregistered[path] = dict(sha256=digest(body), type=fields['[stackable type]'],
                                       recovery={k: fields[k] for k in RECOVERY if k in fields})
-    server = root.parent.parent/'Citris60-Server/src/Citris60.Server'
     files = ['Data/Inventory/CharacterStore.ItemLocksAndTimed.cs','Session/Town/ServerSession.CofTimedAndPremium.cs',
              'Rules/World/ExperienceAndFatigueRules.cs','Handlers/Dungeon/SettlementHandler.cs',
-             'Rules/Dungeon/DropAndLootRules.cs']
+             'Rules/Dungeon/DropAndLootRules.cs', 'Rules/Dungeon/DungeonAdmissionAndMonsters.cs',
+             'Handlers/Items/InventoryHandlers.cs', 'Handlers/Dungeon/TowerHandler.cs', 'Handlers/Dungeon/CombatHandler.cs',
+             'Handlers/Dungeon/TowerSettlementHandler.cs', 'Data/Inventory/CharacterStore.Inventory.cs',
+             'Handlers/Dungeon/DungeonEntryHandler.cs', 'Handlers/Core/CharacterHandlers.cs',
+             'Handlers/Core/TownAndTutorialHandlers.cs', 'Handlers/Items/CargoHandlers.cs',
+             'Pvf/PvfScriptHelpers.cs', 'Services/GameServices.cs', 'Rules/World/QuestRules.cs']
     evidence = dict(server={f:digest((server/f).read_bytes()) for f in files},
                     described_costs=described_costs(original,entries,missing,local),exe=digest(raw), base=hex(base), original=digest(original.data), project=digest(project.data),
                     strings=digest(local), version=[original.version, project.version], types=counts, tags=tags,
-                    constants=references(raw, offset), unregistered=unregistered,
+                    constants=references(raw, offset), unregistered=unregistered, tower=tower_records(original),
                     scope=collections.Counter(row[2] for row in rows),
                     ranges={k: [hex(a), hex(b), digest(raw[offset(a):offset(b)])] for k, (a, b) in RANGES.items()})
-    (DOC / 'evidence/consumables.json').write_text(json.dumps(evidence, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
+    (DOC / 'evidence/consumables.json').write_text(json.dumps(evidence, indent=2, ensure_ascii=False)+'\n', encoding='utf-8', newline='\n')
     print(evidence['scope'])
 
 
 if __name__ == '__main__':
-    research()
+    import argparse
+    from pathlib import Path
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--server', type=Path, help='完整 Citris60-Server 源码目录')
+    research(parser.parse_args().server)

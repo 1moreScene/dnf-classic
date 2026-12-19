@@ -8,6 +8,16 @@ pub struct DungeonLayout {
     pub info: DungeonInfo,
     pub starts: Vec<([u8; 2], Vec<u16>)>,
     pub rooms: Vec<RoomChoice>,
+    /// 仅供校验通知 29。普通抽取和首房均不使用此表。
+    pub quest_rooms: Vec<QuestRoomOverride>,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct QuestRoomOverride {
+    pub quest: u16,
+    pub map: u16,
+    pub position: [u8; 2],
+    pub chance: u8,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -31,7 +41,9 @@ impl MapCatalog {
             .context("unknown maze")?;
         // 任务和组队条件由频道选取 maze_index 前统一校验，客户端只展开已确认的迷宫。
         let boss = info.boss_position.map(i32::from);
-        ensure!(maze.boss_map.contains(&boss), "invalid boss position");
+        // LoadTutorialDungeon 保留 BossX/Y 的零初值，脚本 [-1,-1] 表示没有首领。
+        let no_boss = maze.boss_map.as_slice() == [[-1, -1]] && boss == [0, 0];
+        ensure!(no_boss || maze.boss_map.contains(&boss), "invalid boss position");
         let first = *maze.start_map.first().context("missing start")?;
         let mut pending = VecDeque::from([first]);
         let mut rooms = BTreeMap::new();
@@ -69,7 +81,7 @@ impl MapCatalog {
                 },
             );
         }
-        ensure!(rooms.contains_key(&boss), "unreachable boss");
+        ensure!(no_boss || rooms.contains_key(&boss), "unreachable boss");
         let mut starts = Vec::new();
         for &pos in &maze.start_map {
             ensure!(rooms.contains_key(&pos), "disconnected start");
@@ -77,10 +89,25 @@ impl MapCatalog {
             ensure!(!maps.is_empty(), "no initial MAP at {pos:?}");
             starts.push((coordinate(pos)?, maps));
         }
+        let mut quest_rooms = Vec::new();
+        if let Some(rules) = self.quest_maps.get(&info.dungeon_index)
+            && let Some(i) = maze.boss_map.iter().position(|&p| p == boss)
+            && maze.boss_map.len() > 1
+        {
+            // BuildQuestRoom 依声明顺序取下一候选，末项才回退一格。只有一个首领格时不替换。
+            let cell = maze.boss_map.get(i + 1).unwrap_or_else(|| &maze.boss_map[i - 1]);
+            if *cell != boss && rooms.contains_key(cell) {
+                let position = coordinate(*cell)?;
+                for &(quest, map, chance) in rules {
+                    quest_rooms.push(QuestRoomOverride { quest, map, position, chance });
+                }
+            }
+        }
         Ok(DungeonLayout {
             info,
             starts,
             rooms: rooms.into_values().collect(),
+            quest_rooms,
         })
     }
 }

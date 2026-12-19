@@ -70,6 +70,31 @@
    "0x5be693",
    "9c9cb0c2db3194386e39ad513033bda7140078238283f3d8333548a5a0d4c842"
   ],
+  "hover_instance": [
+   "0x9ca509",
+   "0x9ca53b",
+   "4c07c3d7f6f725497f4b5dc35304cf425227348a7ef77a4b88d5499b29a019e8"
+  ],
+  "hover_armor": [
+   "0x9cc204",
+   "0x9cc269",
+   "50fb63f4fa7ec7e46beb4136f2cfb0a1602607116877d1304d5fdd9116bee2b0"
+  ],
+  "hover_slot": [
+   "0x5bc260",
+   "0x5bc2b3",
+   "6b0afce292aa401024a33f176e5ac2227142623097c41b368c0776f189bdacec"
+  ],
+  "hover_lines": [
+   "0x9c1750",
+   "0x9c2208",
+   "d268d547f25049c38ee366686596f6d3ceec0f621612ecfa1e4f8620be211a33"
+  ],
+  "hover_speed": [
+   "0x9bee40",
+   "0x9bef00",
+   "e902a773d5b7fc910089c8b1f7412dabc0fe2ecc4251f88d8002bc79237ae920"
+  ],
   "weapon_equipped": [
    "0x4dcbd0",
    "0x4dcbf2",

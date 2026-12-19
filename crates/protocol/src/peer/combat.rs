@@ -9,6 +9,49 @@ pub const ADD_ATTACK_ACTIVE_STATUS: u16 = 0x12;
 pub const HP_DAMAGE: u16 = 0x14;
 pub const INPUT_SHAKE: u16 = 0x21;
 pub const CHANGE_SKILL_EFFECT: u16 = 0x1a;
+pub const PAUSE_OBJECT: u16 = 0x1b;
+
+/// 945DD6..945E0E 按对象逐个读双标识、暂停类别和毫秒数。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectPause {
+    pub identity: [u16; 2],
+    pub kind: u8,
+    pub duration: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PauseObjectPacket(pub Vec<ObjectPause>);
+
+impl PauseObjectPacket {
+    /// 786170..786229 写入可靠通知，长度以对象数表示。
+    pub fn message(&self) -> Result<PeerMessage> {
+        let mut body = u16::try_from(self.0.len())?.to_le_bytes().to_vec();
+        for row in &self.0 {
+            for id in row.identity {
+                body.extend(id.to_le_bytes());
+            }
+            body.push(row.kind);
+            body.extend(row.duration.to_le_bytes());
+        }
+        Ok(PeerMessage { kind: 2, opcode: PAUSE_OBJECT, body })
+    }
+
+    /// 945DA4 先核对完整长度，避免截短的消息引起部分对象暂停。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let count = usize::from(r.u16()?);
+        ensure!(body.len() == 2 + count * 9, "invalid pause object length");
+        let mut rows = Vec::with_capacity(count);
+        for _ in 0..count {
+            rows.push(ObjectPause {
+                identity: identity(&mut r)?,
+                kind: r.u8()?,
+                duration: r.u32()?,
+            });
+        }
+        Ok(Self(rows))
+    }
+}
 
 /// 4E2407、94427E。UDPPACKET_CHANGE_ATTACK_BONUS_RATE 只携带对象双标识和有符号增量。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

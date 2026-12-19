@@ -6,7 +6,9 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_ESI
+from unicorn import UC_HOOK_CODE
+from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_ECX, UC_X86_REG_EDI,
+                               UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
 from reference_physics_exe import OriginalPhysics
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,31 @@ def native_column(machine, stage, count):
     return machine.read_i(base-0x18)
 
 
+def native_alternate(machine, sequence):
+    """按输入顺序执行原版段号读写片段，跳过外部状态分派和素材挂接。"""
+    cpu = machine.cpu
+    cpu.reg_write(UC_X86_REG_ESI, machine.obj)
+    cpu.reg_write(UC_X86_REG_EBP, machine.vector)
+    cpu.emu_start(0x77cff9, 0x77d010, count=10)
+    for step, skill in enumerate(sequence):
+        if skill == 67:
+            cpu.emu_start(0x78fdbf, 0x78fdc9, count=5)
+            index = cpu.reg_read(UC_X86_REG_EAX)
+        elif step:
+            # 交替序列中普攻的上一击必为里鬼，4EDEEF 直接提交 EAX 指向的覆盖值。
+            cpu.emu_start(0x4edec2, 0x4edeef, count=6)
+            index = machine.read_i(cpu.reg_read(UC_X86_REG_EAX))
+        else:
+            index = 0
+        cpu.emu_start(0x79d039, 0x79d043, count=2)
+        cpu.reg_write(UC_X86_REG_EAX, index)
+        if skill == 67:
+            cpu.emu_start(0x79d2d0, 0x79d2e3, count=6)
+        else:
+            cpu.emu_start(0x79d702, 0x79d708, count=2)
+        yield index, machine.read_i(machine.obj + 0x2ce8)
+
+
 def entries(path, key):
     """用独立索引读回每张 IMG 并按载荷计算摘要。"""
     result = {}
@@ -41,6 +68,54 @@ def entries(path, key):
 class MasteryActions(unittest.TestCase):
     """对比实际安装的动作、攻击列，另测完整输入、对象生命周期与收包。"""
 
+    def test_draw_weapon_gate(self):
+        """隔离执行 78C7F8 到拔刀追击输入或退出。夹具仅供给外部技能、武器和动作字段。"""
+        m = OriginalPhysics()
+        cpu = m.cpu
+        pvf = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        skills = json.loads(OUT.read_bytes())['skills']
+        columns = {}
+        for skill in (4, 13, 14):
+            text = decode(pvf.read(skills[str(skill)][0]))[1]
+            columns[skill] = list(map(int, text.split('[static data]', 1)[1].split('[/static data]', 1)[0].split()))
+        m.write_i(m.obj, m.table)
+        m.write_i(m.obj + 0xd8, m.owner)
+        # 6A0 以编号代替技能指针，562570 按该编号取同版静态列。
+        for method, pop in [(0x644, 0), (0x670, 4), (0x6a0, 4)]:
+            m.write_i(m.table + method, m.code + method)
+            cpu.mem_write(m.code + method, bytes([0xc2, pop, 0]))
+        cpu.mem_write(0x562570, bytes([0xc2, 8, 0]))
+
+        def supply(cpu, address, size, data):
+            """保留全部原比较与分支，外部读取仅返回测试给定的属性。"""
+            if address == 0x78c8ad:
+                cpu.emu_stop()
+                return
+            arg = m.read_i(cpu.reg_read(UC_X86_REG_ESP) + 4)
+            if address == m.code + 0x644:
+                value = weapon
+            elif address == m.code + 0x670:
+                value = passive if arg == 27 else rank
+            elif address == m.code + 0x6a0:
+                value = arg
+            else:
+                value = columns[cpu.reg_read(UC_X86_REG_ECX)][arg]
+            cpu.reg_write(UC_X86_REG_EAX, value)
+
+        for address in (0x78c8ad, m.code + 0x644, m.code + 0x670, m.code + 0x6a0, 0x562570):
+            cpu.hook_add(UC_HOOK_CODE, supply, begin=address, end=address)
+        for weapon in (0, 1, 2, 3, 5):
+            for phase, frame, passive, rank in [(0, 7, 1, 7), (0, 8, 0, 7), (0, 8, 1, 6),
+                                                (0, 8, 1, 7), (0, 9, 1, 10), (1, 8, 1, 7)]:
+                m.write_i(m.obj + 0x3804, phase)
+                m.write_i(m.owner + 0xf8, frame)
+                cpu.reg_write(UC_X86_REG_ESI, m.obj)
+                cpu.reg_write(UC_X86_REG_EDI, 0)
+                cpu.reg_write(UC_X86_REG_ESP, m.vector)
+                cpu.emu_start(0x78c7f8, 0x78c982, count=150)
+                accepts = weapon in (1, 5) and phase == 0 and frame >= 8 and passive and rank >= 7
+                self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), 0x78c8ad if accepts else 0x78c982)
+
     def test_actions(self):
         """五种武器逐段执行，包含阈值两侧和重用同一主体的段。"""
         report = build()
@@ -52,6 +127,20 @@ class MasteryActions(unittest.TestCase):
             cwd=ROOT, env=dict(os.environ, DNF_MASTERY_COMPARE='1'),
             stdout=subprocess.PIPE, text=True, encoding='utf8', check=True)
         actual = [json.loads(x) for x in re.findall(r'combo (\[.*?\])', result.stdout)]
+        alternating = [json.loads(x) for x in re.findall(r'alternate (\[.*?\])', result.stdout)]
+        for name in ('mastery_actions_alternate', 'mastery_actions_upper_input',
+                     'mastery_actions_upper_gate', 'mastery_actions_great_sword_draw'):
+            self.assertIn(name + ' ...', result.stdout)
+        for weapon in (0, 1, 2, 3, 5):
+            for first in (0, 1):
+                rows = [(skill, n, override) for w, f, skill, n, override in alternating
+                        if (w, f) == (weapon, first)]
+                sequence = []
+                while sequence.count(-1) < 3 and sequence.count(67) <= report['lengths'][weapon]:
+                    sequence.append(67 if (len(sequence) + first) % 2 else -1)
+                self.assertEqual([s for s, _, _ in rows], sequence)
+                self.assertEqual([(n, override) for _, n, override in rows],
+                                 list(native_alternate(machine, sequence)))
         tables = report['combo']
         expected = [[i//4, i % 4, m, tables['0xdea028'][i]]
                     for i, m in enumerate(tables['0xde9fc8']) if m >= 0]
@@ -83,7 +172,7 @@ class MasteryActions(unittest.TestCase):
         key = filename_key(ROOT/'raw-exe/DNF.exe')
         output = ROOT/'dnf-client'
         source = load_sources()['client']
-        for prefix in ('mastery', 'masteryimpact', 'masteryblunt', 'masteryguard', 'masteryrush'):
+        for prefix in ('mastery', 'masteryimpact', 'masteryblunt', 'masteryguard', 'masteryrush', 'moonlight', 'illusion', 'hundredsword', 'gorecross', 'wavehop', 'vanekhazan', 'steal'):
             manifest = json.loads((output/(prefix+'-resources.json')).read_bytes())
             needed, paths = collect(prefix)
             self.assertEqual(paths, manifest['scripts'])

@@ -155,7 +155,7 @@ class TownSession(unittest.TestCase):
     ui = presence.TownPresence.ui
 
     def test_first_exit(self):
-        """通过真实按键和区域应答进入街道，插图时点击和方向键不会在过场结束后补执行。"""
+        """插图期间新按下的方向键立即生效，松键后停步，鼠标和窗口快捷键不会补执行。"""
         peer = self.peer()
         peer.roster()
         self.assertEqual(peer.create('入城过场')[0], b'\1')
@@ -164,17 +164,19 @@ class TownSession(unittest.TestCase):
         wait = dict(type='wait_server')
         events = [wait, dict(type='key', key='Enter'), wait, dict(type='checkpoint', name='room')]
         events += presence.walk('Down', 630)
+        down = dict(type='physical_key_state', key='ArrowDown', down=True)
         events += [dict(type='pointer', x=310, y=314), dict(type='right_mouse', down=True),
-                   dict(type='physical_key_state', key='ArrowLeft', down=True), dict(type='key', key='I')]
+                   down, dict(type='key', key='I')]
         previous = 0
-        for ms in (0, 300, 1800, 1950, 2099, 2100, 2400, 2550, 2700, 4800, 4950, 5100):
+        for ms in (0, 300, 600, 1800, 1950, 2099, 2100, 2400, 2550, 2700, 4800, 4950, 5100):
             events += [dict(type='tick', milliseconds=ms - previous),
                        dict(type='checkpoint', name=str(ms), screenshot=str(self.root / f'{ms}.png'))]
+            if ms == 600:
+                events.append(dict(down, down=False))
             if ms == 2100:
                 events += [dict(type='right_mouse', down=False), dict(type='pointer_leave')]
             previous = ms
-        events += [dict(type='physical_key_state', key='ArrowLeft', down=False)]
-        events += presence.walk('Down', 600) + presence.walk('Up', 630)
+        events += presence.walk('Up', 630)
         events += [dict(type='checkpoint', name='returned')]
         events += presence.walk('Up', 520) + presence.walk('Down', 490)
         states = self.ui(events + [dict(type='checkpoint', name='again')])[0]['checkpoints']
@@ -182,8 +184,13 @@ class TownSession(unittest.TestCase):
             self.assertNotIn('cutscene', states[label]['town'])
         self.assertEqual(states['returned']['town']['entry']['position'], [474, 336])
         self.assertEqual(states['again']['town']['entry']['area'], 0)
-        for ms in (0, 300, 1800):
+        for ms in (0, 300, 600, 1800):
             self.assertEqual(digest(self.root / f'{ms}.png'), ELVENGARD)
+        start, moving, stopped = (states[str(ms)]['town']['player']['previous_position']
+                                  for ms in (0, 300, 600))
+        self.assertEqual(start, [785, 158])
+        self.assertGreater(moving[1], start[1])
+        self.assertGreater(stopped[1], moving[1])
         full = pixels(self.root / '0.png')
         for ms, alpha in [(1950, 127), (2099, 254)]:
             darken = bytes((v * (255 - alpha) + 127) // 255 for v in range(256))
@@ -205,7 +212,8 @@ class TownSession(unittest.TestCase):
                           (2400, 229), (2700, 204), (4800, 25), (5100, 0)]:
             point = states[str(ms)]
             self.assertEqual(point['screen_fade'], alpha, ms)
-            self.assertEqual(point['town']['player']['previous_position'], [785, 158])
+            if ms >= 600:
+                self.assertEqual(point['town']['player']['previous_position'], stopped)
             self.assertEqual('town-player-circle' in point['control_names'], ms >= 2100)
             if ms < 2100:
                 self.assertFalse(point['ui']['hits'])

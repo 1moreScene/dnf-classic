@@ -22,6 +22,20 @@ pub(crate) type ItemInfoWindow = Rc<RefCell<CNRDItemInfoWindow>>;
 
 /// A07275 传给 42 号说明窗口的个人信息上下文。
 pub(super) const PERSONAL_INFO: u8 = 19;
+/// 97B370 的商店商品格，按释放目标取商品。
+pub(super) const SHOP_ITEM: u8 = 5;
+
+/// A8762C 商城右侧物品栏和衣柜使用同一个物品实例上下文。
+pub(super) const CASH_INVENTORY: u8 = 21;
+
+/// A95348 试穿部位显示商品预览，不能取穿戴实例的已选属性。
+pub(super) const CASH_TRIAL: u8 = 6;
+
+/// 9FC4CD 为寄信页临时槽传给物品说明窗的上下文。
+pub(super) const MAIL_ITEM: u8 = 13;
+
+/// 986017 任务详情中的固定与可选奖励共用上下文 17。
+pub(super) const QUEST_ITEM: u8 = 17;
 
 /// 586260 的礼盒物品行向 42 号说明窗口传递的上下文。
 pub(super) const PACKAGE_ITEM: u8 = 24;
@@ -62,15 +76,13 @@ pub(crate) struct ItemLayer {
     locks: Vec<dnf_protocol::item_attr::ItemLockState>,
     pub(super) box_started: Option<u64>,
     pub(crate) lock_selection: bool,
-    pub(crate) storage_action: Option<u8>,
-    pub(crate) trading: Option<u8>,
-    pub(crate) repairing: bool,
-    pub(crate) upgrading: bool,
+    pub(super) reserved: Option<(ItemAddress, u32)>,
     capture: Option<drag::Capture>,
 }
 
 #[derive(Debug)]
 struct Slot {
+    hover_rect: Option<[i32; 4]>,
     equip_slot: Option<u16>,
     stackable: Option<dnf_pvf::equipment::StackableCoolTime>,
     cool_time: Option<[i32; 2]>,
@@ -97,9 +109,22 @@ pub struct ItemHover {
 }
 
 impl ItemHover {
-    /// 个人信息和礼盒列表各自绘制槽位或行边框，均不叠加背包的 4839E0 高亮。
+    /// A89574 商城物品格使用专用的第 80 帧高亮。
+    pub(crate) fn draw_highlight(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
+        if !matches!(self.context, CASH_INVENTORY | CASH_TRIAL) {
+            return super::quickslot::draw_slot_highlight(assets, canvas, self.position);
+        }
+        canvas.sprite_styled(
+            &assets.sprite(super::cash_shop::SHOP, 80)?,
+            self.position,
+            crate::canvas::SpriteStyle { effect: 2, ..Default::default() },
+        );
+        Ok(())
+    }
+
+    /// 个人信息、礼盒和任务奖励各自绘制边框，不叠加背包的 4839E0 高亮。
     pub(crate) fn highlight_after(&self, index: usize) -> bool {
-        self.after == index && !matches!(self.context, PERSONAL_INFO | PACKAGE_ITEM)
+        self.after == index && !matches!(self.context, PERSONAL_INFO | PACKAGE_ITEM | QUEST_ITEM)
     }
 }
 
@@ -168,6 +193,26 @@ impl ItemLayer {
         }
     }
 
+    /// 临时槽位不改写协议库存，只为拆分后的源堆分配副本。
+    pub(super) fn visible_item<'a>(
+        &self,
+        data: &'a PlayerData,
+        space: u8,
+        slot: u16,
+    ) -> Option<std::borrow::Cow<'a, Item>> {
+        use std::borrow::Cow;
+        let item = data.inventory.item(space, slot)?;
+        if let Some((source, remaining)) = self.reserved
+            && (source.space, source.slot, source.id) == (space, slot, item.id)
+        {
+            return (remaining > 0).then(|| Cow::Owned(Item {
+                additional: remaining,
+                ..item.clone()
+            }));
+        }
+        Some(Cow::Borrowed(item))
+    }
+
     /// 当前角色属性及全身装备变化都可能改变需求颜色和套装显示。
     pub(super) fn bind(
         &mut self,
@@ -176,10 +221,6 @@ impl ItemLayer {
         status: Option<&PlayerStatus>,
     ) {
         self.locks.clone_from(&ui.data.item_locks);
-        self.storage_action = ui.inventory.storage_action.filter(|_| ui.storage_open());
-        self.trading = ui.shop_mode();
-        self.repairing = ui.repairing();
-        self.upgrading = ui.upgrade_active() || ui.gift_active() || ui.mail_choosing() || ui.convert.active;
         self.viewer = Some(Self::viewer(character, &ui.data, status));
     }
 
@@ -256,6 +297,11 @@ pub(super) fn worn(data: &PlayerData, slot: u8) -> Option<Item> {
 }
 
 impl Scene {
+    /// 物品和技能说明窗可以分别启用，模态窗口仍以所属控件范围截断命中。
+    pub(crate) fn has_info_window(&self) -> bool {
+        self.skill_info.is_some() || self.items.window.is_some()
+    }
+
     /// 模态窗口接管输入后停止悬停、命中与拖放，保留 483750 的图标装饰和冷却绘制所需的格子。
     pub(crate) fn disable_item_input(&mut self) {
         self.cancel_item_drag();
@@ -277,6 +323,7 @@ impl Scene {
         let offset = [position[0] - x, position[1] - y];
         let another = self.items.another.as_ref().is_some_and(|(id, _)| *id == owner.0);
         self.items.slots.push(Slot {
+            hover_rect: None,
             // 穿戴空间的槽号就是部位，没有拖放路由的窗口也要读取同一装备冷却。
             equip_slot: (!another && space == 3 && item.is_some()).then_some(slot),
             stackable: None,
@@ -297,6 +344,13 @@ impl Scene {
             },
         });
         offset
+    }
+
+    /// 98628E、A0F424 分别以槽框和图标为命中起点，显示尺寸均为 34，格距分别为 35 和 38。
+    pub(super) fn quest_item_slot(&mut self, owner: ControlId, at: [i32; 2], item: &Item, dialog: bool) {
+        self.item_slot(owner, at, QUEST_ITEM, 0, item.slot, Some(item));
+        let d = if dialog { 0 } else { -1 };
+        self.items.slots.last_mut().unwrap().hover_rect = Some([d, d, 34, 34]);
     }
 
     /// A2A740 的说明上下文是 23，临时容器 10 不属于角色正式背包。
@@ -332,15 +386,16 @@ impl Scene {
         self.items.slots.iter().rev().find_map(|s| {
             let state = &self.states[s.owner];
             let [x, y] = s.position(self);
-            let pad = if s.hit.space == 2 || matches!(s.hit.context, 23 | PACKAGE_ITEM) {
-                2
+            let rect = if let Some([dx, dy, w, h]) = s.hover_rect {
+                [x + dx, y + dy, w, h]
             } else {
-                0
+                let pad = if s.hit.space == 2 || matches!(s.hit.context, 23 | PACKAGE_ITEM | MAIL_ITEM) { 2 } else { 0 };
+                [x - pad, y - pad, SIZE + 2 * pad, SIZE + 2 * pad]
             };
             if s.owner < self.modal_start
                 || !state.alive
                 || !state.visible
-                || !crate::input::contains([x - pad, y - pad, SIZE + 2 * pad, SIZE + 2 * pad], p)
+                || !crate::input::contains(rect, p)
                 || !self.window_allows_hover(s.owner, p)
             {
                 return None;
@@ -415,7 +470,9 @@ impl ItemInfoReport {
                 self.page.rect[0] = (640 - w - sw - 3).max(0);
                 set.rect[0] = self.page.rect[0] + w + 3;
             }
-            set.rect[1] = (y + 10).min((480 - sh).max(0));
+            // 9C0DED..9C0E71 先移动主窗让整组放得下，再把套装窗放在主窗下移 10 像素处。
+            self.page.rect[1] = y.min(480 - 10 - sh);
+            set.rect[1] = self.page.rect[1] + 10;
         }
         let [x, y, w, h] = self.page.rect;
         self.cursor_alpha = if x < px && px < x + w && y < py + 30 && py + 30 < y + h {

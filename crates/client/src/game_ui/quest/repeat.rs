@@ -104,11 +104,9 @@ impl GameUi {
                 || n > p.maximum
                 || self.quest.pending
                 || !self.quest.active.contains_key(&p.quest)
-                || !self
-                    .quest
-                    .table
-                    .get(&p.quest)
-                    .is_some_and(|q| self.can_finish(q))
+                || !self.quest.table.get(&p.quest).is_some_and(|q| {
+                    self.can_finish(q) || (self.quest.owner.is_none() && self.manual_can_finish(q))
+                })
             {
                 return Ok(None);
             }

@@ -1,10 +1,13 @@
-//! MOVE_ITEMSPACE 与 USE_AVATAR_EMBLEM。双方均核对空间、槽号及物品编号。
+//! MOVE_ITEMSPACE、USE_AVATAR_EMBLEM 与 ADD_AVATAR_SOCKET。双方均核对空间、槽号及物品编号。
 use crate::{Client, Reader};
 use anyhow::{Result, ensure};
 
 pub const MOVE_ITEMSPACE: u16 = 19;
 pub const SORT_ITEM: u16 = 20;
 pub const USE_AVATAR_EMBLEM: u16 = 214;
+pub const ADD_AVATAR_SOCKET: u16 = 219;
+/// 9A1491 按此编号定位媒介，219 正文只发送其槽号。
+pub const AVATAR_DRILL: u32 = 7421;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
@@ -50,6 +53,10 @@ pub enum Command {
         destination: Cell,
         amount: u32,
     },
+    AddAvatarSocket {
+        avatar: Cell,
+        tool_slot: u16,
+    },
     Inlay {
         avatar: Cell,
         jewels: Vec<(Cell, u8)>,
@@ -81,7 +88,7 @@ impl Command {
                 destination,
                 ..
             } => Some([(from, source), (to, destination)]),
-            Self::Inlay { .. } | Self::Sort { .. } => None,
+            Self::Inlay { .. } | Self::AddAvatarSocket { .. } | Self::Sort { .. } => None,
         }
     }
     /// 末尾四字节是当前连接的背包校验值，独立于槽位与移动数量。
@@ -173,6 +180,13 @@ impl Command {
                     _ => anyhow::bail!("invalid move spaces or count"),
                 }
             }
+            ADD_AVATAR_SOCKET => {
+                let avatar = Cell::read(&mut r)?;
+                let tool_slot = r.u16()?;
+                ensure!(avatar.slot < 105 && avatar.id != 0 && (3..232).contains(&tool_slot),
+                    "invalid avatar drill slots");
+                Self::AddAvatarSocket { avatar, tool_slot }
+            }
             USE_AVATAR_EMBLEM => {
                 let avatar = Cell::read(&mut r)?;
                 let count = r.u8()?;
@@ -228,6 +242,11 @@ impl Command {
                 b.extend(check.to_le_bytes());
                 MOVE_ITEMSPACE
             }
+            Self::AddAvatarSocket { avatar, tool_slot } => {
+                avatar.write(&mut b);
+                b.extend(tool_slot.to_le_bytes());
+                ADD_AVATAR_SOCKET
+            }
             Self::Inlay { avatar, jewels } => {
                 avatar.write(&mut b);
                 b.push(jewels.len().try_into()?);
@@ -257,6 +276,10 @@ impl Command {
                 b.push(z);
                 b.extend(second.slot.to_le_bytes());
             }
+            Self::AddAvatarSocket { avatar, tool_slot } => {
+                b.extend(avatar.slot.to_le_bytes());
+                b.extend(tool_slot.to_le_bytes());
+            }
             Self::Inlay { .. } => {
                 b.push(remaining.len() as u8);
                 for (slot, count) in remaining {
@@ -281,6 +304,7 @@ pub struct EmblemStack {
 pub enum Reply {
     Cargo(u16),
     Applied(Vec<EmblemStack>),
+    SocketAdded(u16),
     Rejected(u8),
 }
 
@@ -289,7 +313,7 @@ impl Reply {
     pub fn read(command: &Command, body: &[u8]) -> Result<Self> {
         if let [0, error, rest @ ..] = body {
             ensure!(
-                !matches!(command, Command::Inlay { .. }) || rest.is_empty(),
+                !matches!(command, Command::Inlay { .. } | Command::AddAvatarSocket { .. }) || rest.is_empty(),
                 "trailing emblem failure bytes"
             );
             return Ok(Self::Rejected(*error));
@@ -319,6 +343,9 @@ impl Reply {
         }
         let Command::Inlay { jewels, .. } = command else {
             ensure!(body == command.success(&[]), "unexpected move response");
+            if let Command::AddAvatarSocket { tool_slot, .. } = command {
+                return Ok(Self::SocketAdded(*tool_slot));
+            }
             return Ok(Self::Applied(vec![]));
         };
         let mut reader = Reader::new(body);
@@ -345,6 +372,17 @@ impl Reply {
 
     /// 414FB3 调用 SetCount，零余量移除整堆。频道快照、网络线程与画面使用同一入口。
     pub fn apply(&self, inventory: &mut crate::inventory::CNRDInventory) -> Result<()> {
+        // 415344..4153AD 的成功应答没有余量，按回传槽扣一件，末件移除。
+        if let Self::SocketAdded(slot) = self {
+            let bag = inventory.spaces.get_mut(&0).ok_or_else(|| anyhow::anyhow!("missing main bag"))?;
+            let tool = bag.get_mut(slot).filter(|i| i.id == AVATAR_DRILL && i.additional > 0)
+                .ok_or_else(|| anyhow::anyhow!("stale avatar drill response"))?;
+            tool.additional -= 1;
+            if tool.additional == 0 {
+                bag.remove(slot);
+            }
+            return Ok(());
+        }
         let Self::Applied(remaining) = self else {
             return Ok(());
         };
@@ -455,6 +493,13 @@ impl Client {
                         .iter()
                         .all(|cell| list.items.iter().any(|i| i.slot == cell.slot)))
                 })?;
+            }
+            Command::AddAvatarSocket { avatar, .. } => {
+                // 4153CB 直接从已更新的装扮栏取结果，通知 14 在 219 应答之前到达。
+                ensure!(self.player_data.inventory.item(1, avatar.slot).is_some_and(|i|
+                    i.id == avatar.id && i.avatar_sockets.len() == 30
+                    && i.avatar_sockets.chunks_exact(6).any(|s| s[..2] != [0, 0])),
+                    "missing avatar socket update");
             }
             Command::Inlay { avatar, jewels } => {
                 self.wait_matching(0, crate::inventory::UPDATE_ITEM_LIST, |f| {

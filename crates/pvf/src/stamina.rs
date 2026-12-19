@@ -1,19 +1,6 @@
 //! 9B2D60 的等级费用表及 9B2B50 的索西雅对话。两者均为 ETC 中的成对声明。
-use crate::{Archive, character::TextValue, passive_object::declarations};
-use anyhow::{Context, Result, ensure};
-
-/// 保留原始参数顺序，不能跨过结束标签继续读取下一节。
-fn section(pvf: &Archive, path: &str, name: &str) -> Result<Vec<String>> {
-    let mut rows = declarations(&pvf.read(path)?)?.into_iter();
-    let row = rows
-        .find(|r| r.tag == format!("[{name}]"))
-        .with_context(|| format!("{path}: missing {name}"))?;
-    ensure!(
-        rows.next().is_some_and(|r| r.tag == format!("[/{name}]")),
-        "unterminated {name}"
-    );
-    Ok(row.values)
-}
+use crate::{Archive, character::TextValue, passive_object::section};
+use anyhow::{Result, ensure};
 
 /// 保留 tutorialinfo.etc 的原始对话顺序，由客户端按 string.lst 解析词条。
 pub fn recover_dialog(pvf: &Archive) -> Result<Vec<TextValue>> {

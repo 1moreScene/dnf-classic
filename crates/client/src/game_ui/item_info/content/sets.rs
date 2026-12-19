@@ -34,6 +34,7 @@ pub(super) fn build(
     let mut members = vec![];
     let source;
     let count;
+    let mut localized_title = None;
     let set = if let Some(key) = f.number("[part set index]").filter(|&n| n != -1) {
         let group =
             c.1.part_sets
@@ -45,6 +46,16 @@ pub(super) fn build(
                 .is_some_and(|e| e.part_set_index == Some(key))
         };
         count = viewer.equipped.iter().filter(matching).count();
+        // 装扮套装的 EQU 标题是英文常量，中文表在同组 *_name_cap 等键旁保留 *_set_name。
+        if c.1.sets.contains_key(&key)
+            && let Some((_, dnf_pvf::character::TextValue::Reference { table, key })) = group.slots.first()
+            && let Some((prefix, _)) = key.rsplit_once("_name_")
+        {
+            localized_title = a.optional_script_text(&dnf_pvf::character::TextValue::Reference {
+                table: *table,
+                key: format!("{prefix}_set_name"),
+            })?;
+        }
         for (slot, name) in &group.slots {
             let worn = viewer
                 .equipped
@@ -101,7 +112,10 @@ pub(super) fn build(
         count = matched;
         root
     };
-    let title = text(a, set, "[set name]")?;
+    let title = match localized_title {
+        Some(name) => name,
+        None => text(a, set, "[set name]")?,
+    };
     header(&mut page, font, &title, "", GREEN)?;
     for (name, worn) in &members {
         page.wrap(font, name, if *worn { GREEN } else { GRAY })?;

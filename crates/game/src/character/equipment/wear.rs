@@ -14,6 +14,7 @@ pub(crate) struct Wear {
     slots: u32,
     gunner: bool,
     adjustment: [f32; 2],
+    pub(crate) weapon_reduction: i32,
 }
 
 impl Wear {
@@ -65,6 +66,18 @@ impl Wear {
         truncate_i32(f64::from(base as f32) * (1. + f64::from(change)))
     }
 
+    /// 780ED0 先用破极兵刃倍率截断，再按武器节制的剩余百分比截断。
+    pub(crate) fn ordinary_rate(self, slot: u8, multiplier: Option<i32>) -> i32 {
+        let mut rate = self.rate(slot);
+        if slot == 9 {
+            if let Some(percent) = multiplier {
+                rate = rate.wrapping_mul(percent) / 100;
+            }
+            rate = rate.wrapping_mul(100i32.wrapping_sub(self.weapon_reduction)) / 100;
+        }
+        rate
+    }
+
     /// 79FDD0、79FE00、7A9AF0 区分普通武器、非武器和枪手武器。
     fn rate(self, slot: u8) -> i32 {
         self.rates[if slot != 9 {
@@ -83,10 +96,11 @@ impl EquipmentBonuses {
     /// 只为频道玩家安装可磨损部位，普通换装和损坏回执均重新生成。APC 不持有背包。
     pub fn install_wear(&self, runtime: &mut CharacterRuntime, doc: &Document) -> Result<()> {
         let wear = &mut runtime.resources.statuses.wear;
+        let index = self.weapon_index()?;
         let hit = doc
             .weapon_hit_info
             .as_ref()
-            .and_then(|v| v.get(self.weapon_kind))
+            .and_then(|v| v.get(index))
             .context("weapon hit information missing")?;
         wear.adjustment = [
             hit.float_parameters[1] as f32,
@@ -105,7 +119,11 @@ impl CharacterRuntime {
         if !self.controlling || s.wear.slots & (1 << slot) == 0 {
             return;
         }
-        let rate = if rate == -1 { s.wear.rate(slot) } else { rate };
+        let rate = if rate == -1 {
+            s.wear.ordinary_rate(slot, self.common_skills.weapon_wear_percent())
+        } else {
+            rate
+        };
         if ((self.damage.random_value() % 1000) as i32) < rate {
             s.durability_requests.push(slot);
         }
@@ -183,7 +201,7 @@ mod tests {
         };
         let mut items = [item(27675, 9), item(10442, 11)];
         let bonuses = rules.collect(&pvf, &catalog, 0, &items)?;
-        let mut p = PlayerCharacter::load_job(&pvf, 0, [0.; 3], bonuses.weapon_kind, 0, 1, 0)?;
+        let mut p = PlayerCharacter::load_job(&pvf, 0, [0.; 3], bonuses.weapon_index()?, 0, 1, 0)?;
         bonuses.install_wear(&mut p.runtime, &doc)?;
         let mut table = p.runtime.resources.statuses.wear;
         assert_eq!(table.slots, (1 << 9) | (1 << 11));

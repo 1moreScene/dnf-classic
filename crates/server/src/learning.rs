@@ -25,6 +25,17 @@ impl Session {
         else {
             return Ok(denied);
         };
+        // BUY_SKILL 只携带技能号。由频道根据转职、NPC 声明和任务完成记录复核偷学资格。
+        if dnf_game::skill::learning::steal_limit(&table, stored.character.growth).is_some() {
+            use dnf_game::skill::learning::{STEAL_QUEST, steal_offered};
+            if !steal_offered(&store.archive, stored.character.job, skill)?
+                || !store.database.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2)",
+                    params![id, STEAL_QUEST], |row| row.get::<_, bool>(0),
+                )? {
+                return Ok(denied);
+            }
+        }
         let learned =
             match dnf_game::skill::learning::prepare(&table, skill, &stored.character, info) {
                 Ok(value) => value,

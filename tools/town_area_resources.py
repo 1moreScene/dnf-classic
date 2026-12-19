@@ -91,6 +91,13 @@ def dependencies(pvf, dungeon=None, *, catalog=None):
                     image(name)
         for name in paths:
             visit(posixpath.join(posixpath.dirname(path), name))
+        if path.endswith(".obj"):
+            # 与 ObjectDefinition 一样解析 OBJ 的附加动画，跳过原归档中缺失的引用。
+            for block in re.findall(r"\[add object effect\](.*?)\[/add object effect\]", source, re.S):
+                for name in re.findall(r"`([^`]+)`", block):
+                    effect = posixpath.normpath(posixpath.join(posixpath.dirname(path), name.replace("\\", "/"))).lower()
+                    if effect in archive.by_path:
+                        visit(effect)
         for name in re.findall(r"\[IMAGE\]\s+`([^`]+)`", source):
             image(name)
         for block in re.findall(r"\[passive object\](.*?)\[/passive object\]", source, re.S):
@@ -183,6 +190,17 @@ def tutorial_dialog(pvf, client, output):
                  {path: sha(raw) for path, raw in scripts.items()}, prefix="town_guide")
 
 
+def tutorial_arrow(pvf, client, output):
+    """AD3DA7、AD3DEC 的箭头与发光层共享 ANI 声明的图集。"""
+    archive = Archive.open(pvf)
+    scripts = {path: archive.read(path) for path in
+               ("ui/tutorial/downarrow.ani", "ui/tutorial/downarrowdodge.ani")}
+    images = {"sprite/" + entry["text"].lower() for raw in scripts.values()
+              for entry in parse(raw)["image_paths"]}
+    return build(client, output, images, "tutorial-arrow-resources.json",
+                 {path: sha(raw) for path, raw in scripts.items()}, prefix="tutorial_arrow")
+
+
 def party_faces(client, output):
     """CNUser 没有城镇角色对象时，56E06B 按职业读取 defaultfaces.img。"""
     return build(client, output, {"sprite/character/defaultfaces.img"}, "party-resources.json", prefix="party")
@@ -200,10 +218,11 @@ def main():
     result = build(client, output, images, manifest, scripts, prefix="town_area", refresh_manifest=True,
                    string_tables=["worldmap.txt", "dungeon.txt", "town.txt", "stackable.txt"])
     guide = tutorial_dialog(output / "Script.pvf", client, output)
+    arrow = tutorial_arrow(output / "Script.pvf", client, output)
     party = party_faces(client, output)
-    print(json.dumps(dict(packages=len(result["packages"]) + len(guide["packages"]) + len(party["packages"]),
-                          images=len(images) + len(guide["image_candidates"]) + len(party["image_candidates"]),
-                          scripts=len(scripts) + len(guide["scripts"]))))
+    print(json.dumps(dict(packages=sum(len(m["packages"]) for m in (result, guide, arrow, party)),
+                          images=sum(len(m["image_candidates"]) for m in (result, guide, arrow, party)),
+                          scripts=sum(len(m["scripts"]) for m in (result, guide, arrow)))))
 
 
 if __name__ == "__main__":

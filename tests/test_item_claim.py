@@ -37,6 +37,12 @@ class ItemClaimTests(unittest.TestCase):
         for invalid in (0, 1, 2, 3072, 7361, 0xffffffff):
             self.command(peer, opcode, struct.pack("<I", invalid), b"\0")
         self.command(peer, opcode, item + struct.pack("<I", 2), b"\0")
+        # 数量标记只用于多件，不能用批量领取绕过页签、装扮属性和尾部校验。
+        for invalid in (struct.pack("<IHI", 1110, 0xffff, 0),
+                        struct.pack("<IHI", 1110, 0xffff, 1),
+                        struct.pack("<IHI", 1110, 0xffff, 2) + b"\1",
+                        *(struct.pack("<IHI", i, 0xffff, 2) for i in (27900, 3227, 39000, 39064, 2050))):
+            self.command(peer, opcode, invalid, b"\0")
         # 有选项的装扮缺少选择、选项越界、普通装备附带选择都拒绝。
         for invalid in (struct.pack("<I", 39000), struct.pack("<IH", 39000, 6),
                         struct.pack("<IH", 27900, 1), struct.pack("<IH", 39064, 1)):
@@ -54,6 +60,44 @@ class ItemClaimTests(unittest.TestCase):
             self.assertEqual(db.execute(
                 "SELECT name,item_id,count(*) FROM character_items JOIN characters USING(character_id) "
                 "GROUP BY name,item_id").fetchall(), [("领取乙", 27900, 32)])
+
+    def test_claim_quantity(self):
+        """数量框绑定物品，取消和零不发放，确认后由一次频道事务合堆、分格或整笔拒绝。"""
+        from test_item_hover import click
+        from test_skill_info import checkpoint
+        from test_skill_quickslot import ENTER
+
+        peer = self.peer()
+        peer.roster()
+        peer.create("数量测试")
+        peer.close()
+        wait = dict(type="wait_server")
+        potion = click("claim:take:1110")
+        ok = click("stack-number:ok")
+        events = ENTER + [
+            click("claim:open"), click("claim:tab:1"), click("claim:search"),
+            dict(type="commit", text="1110"), potion, checkpoint("initial"),
+            dict(type="text", text="25"), click("stack-number:cancel"),
+            potion, dict(type="key", key="Escape"), potion, dict(type="text", text="0"), ok, checkpoint("empty"),
+            potion, dict(type="text", text="995"), dict(type="key", key="Enter"), wait,
+            potion, click("stack-number:plus-ten"), ok, wait, checkpoint("split"),
+            potion, dict(type="text", text="32000"), ok, wait, checkpoint("full"),
+        ]
+        report, _ = self.ui(events, "claim-quantity")
+        points = report["checkpoints"]
+        first = points["initial"]
+        editor = first["ui"]["states"][first["control_names"].index("stack-number:input")]["editor"]
+        self.assertEqual(editor["text"], "1")
+        self.assertNotIn("stack-number:input", points["empty"]["control_names"])
+        self.assertNotIn("41", points["empty"]["game_ui"]["data"]["inventory"]["spaces"]["0"])
+        self.assertEqual(points["full"]["flow"]["modal"], {"type": "notice", "message": "物品栏空间不足"})
+        for name in ("split", "full"):
+            bag = points[name]["game_ui"]["data"]["inventory"]["spaces"]["0"]
+            self.assertEqual([(i["id"], i["additional"]) for i in bag.values() if i["id"] == 1110],
+                             [(1110, 1000), (1110, 6)])
+        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT slot,additional FROM character_items ORDER BY slot").fetchall(),
+                             [(41, 1000), (42, 6)])
 
     def test_claim_icon_hover_and_equipment_types(self):
         """在真实列表中检验礼盒命中、下拉层遮挡、联动分类和检索后生成的说明。"""
@@ -162,9 +206,11 @@ class ItemClaimTests(unittest.TestCase):
                   click("tab:1"), point("empty"), click("search"), dict(type="key", key="SelectAll"),
                   dict(type="preedit", text="诺顿"), point("preedit"),
                   dict(type="commit", text="诺顿"), dict(type="commit", text="的专家"),
-                  point("potion"), click("take:1110"), wait, click("take:1110"), wait,
+                  point("potion"), click("take:1110"), dict(type="key", key="Enter"), wait,
+                  click("take:1110"), dict(type="click", control="stack-number:ok"), wait,
                   click("tab:2"), *search("7361"), point("expired"), *search(""),
-                  point("materials"), click("take:2000"), wait,
+                  point("materials"), click("take:2000"), dict(type="text", text="23"),
+                  dict(type="click", control="stack-number:ok"), wait,
                   click("tab:3"), click("take:3227"), wait,
                   click("tab:4"), click("take:39000"), point("unselected"),
                   dict(type="click", control="ability:cancel"), point("cancelled"),
@@ -190,8 +236,8 @@ class ItemClaimTests(unittest.TestCase):
         rect = next(hit["rect"] for hit in cp["ui"]["hits"] if hit["control"] == entry)
         self.assertEqual(rect[0] + rect[2], 630)
         self.assertEqual(opened["game-window:claim:title"]["text"], "物品自助领取")
-        self.assertEqual([opened[f"claim:tab:{i}"]["text"] for i in range(5)],
-                         ["装备", "消耗品", "材料", "副职材料", "装扮"])
+        self.assertEqual([opened[f"claim:tab:{i}"]["text"] for i in range(6)],
+                         ["装备", "消耗品", "材料", "副职材料", "装扮", "徽章"])
         self.assertEqual(states("scroll")["claim:list"]["items"][0]["value"],
                          opened["claim:list"]["items"][3]["value"])
         # 隔离执行原版 CNRDEquipment 虚表 +20，直接对照控件颜色和最终文字像素。
@@ -259,6 +305,7 @@ class ItemClaimTests(unittest.TestCase):
         for space, slot, item in [(0, 9, 27900), (0, 41, 1110), (0, 73, 2000), (0, 137, 3227), (1, 0, 39000)]:
             self.assertEqual(spaces[str(space)][str(slot)]["id"], item)
         self.assertEqual(spaces["0"]["41"]["additional"], 2)
+        self.assertEqual(spaces["0"]["73"]["additional"], 23)
         self.assertEqual(spaces["1"]["0"]["durability"], 3)
         with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
             self.assertEqual(db.execute(
@@ -266,6 +313,50 @@ class ItemClaimTests(unittest.TestCase):
                 "GROUP BY name").fetchall(), [("测试自助甲", 5)])
             self.assertEqual(db.execute(
                 "SELECT item_id,durability FROM character_items WHERE space=1").fetchall(), [(39000, 3)])
+
+    def test_claim_emblem(self):
+        """徽章独立检索、预览、按脚本分格和合堆，重登仍在装扮栏的徽章页。"""
+        from test_item_hover import click
+        from test_skill_info import checkpoint, texts
+        from test_skill_quickslot import ENTER, pointer
+
+        peer = self.peer()
+        peer.roster()
+        peer.create("领取徽章甲")
+        peer.close()
+        wait = dict(type="wait_server")
+        events = ENTER + [click("claim:open"), click("claim:tab:5"), checkpoint("all"),
+                          click("claim:search"), dict(type="commit", text="闪耀的红色徽章"),
+                          pointer(160, 120), checkpoint("name"), click("claim:tab:2"), checkpoint("materials"),
+                          click("claim:tab:5"), click("claim:search"), dict(type="key", key="SelectAll"),
+                          dict(type="commit", text="2500005"), pointer(160, 120), checkpoint("exact"),
+                          click("claim:take:2500005"), wait, click("claim:take:2500005"), wait,
+                          click("claim:search"), dict(type="key", key="SelectAll"), dict(type="commit", text="2050"),
+                          click("claim:take:2050"), wait, click("claim:take:2050"), wait,
+                          click("game-window:claim:close")]
+        report, _ = self.ui(events, "claim-emblem")
+        points = report["checkpoints"]
+
+        def state(point, name):
+            """取指定页签里实际建立的列表或滚动控件。"""
+            cp = points[point]
+            return cp["ui"]["states"][cp["control_names"].index("claim:" + name)]
+
+        self.assertEqual(state("all", "scroll")["range_max"] + len(state("all", "list")["items"]), 507)
+        self.assertEqual(state("materials", "list")["items"], [])
+        self.assertIn("claim:take:2500005", points["name"]["control_names"])
+        self.assertEqual(state("exact", "list")["items"][0]["value"], 2500005)
+        self.assertEqual(points["exact"]["ui"]["item_info"]["id"], 2500005)
+        self.assertIn("力量", "".join(texts(points["exact"]["ui"]["item_info"])))
+        reopened, _ = self.ui(ENTER + [dict(type="key", key="I"), click("inventory:kind:1"),
+                                       click("inventory:avatar-page:1")], "emblem-relogin")
+        self.assertIn("inventory:avatar-item:169", reopened["control_names"])
+        for snapshot in (report, reopened):
+            bag = snapshot["game_ui"]["data"]["inventory"]["spaces"]["0"]
+            # 2500005 声明 [stack limit] 1，两枚分别占格。2050 使用默认上限。
+            self.assertEqual([(bag[i]["id"], bag[i]["additional"]) for i in ("169", "170", "171")],
+                             [(2500005, 1), (2500005, 1), (2050, 2)])
+            self.assertNotIn("73", bag)
 
     def test_avatar_ability_popup(self):
         """核对空属性、关闭和取消、长列表滚动及技能下标沿通知和数据库往返。"""

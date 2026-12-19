@@ -42,6 +42,8 @@ AA7805 遍历 22h 域。靠近右边 300 范围时向左 100，靠近左边 300 
 
 ## 菜单和物品店
 
+- 放弃副职业由 NPC 的 `[job change]` 声明。A7214A..A721CF 检查角色 20h，并将其参数与玩家 +228h 的副职业比较。A72205..A72232 定位并显示 +158h 按钮，登记命令 3Fh。A70D8A..A70DBB 调用 5847C0，使用 +180h 的 Popup02.img，普通、悬停、按下、禁用依次为 145、146、147、145，均为 100×21。144 是独立的 214×29 礼物横幅。当前登记表中使用此按钮的是莎兰（附魔师）、罗莉安（炼金术师）、诺顿（分解师）和艾丽丝（控偶师）。`registered_npc_windows` 检查菜单各按钮的帧尺寸，`test_sharan_giveup_button` 离屏核对三态像素和确认框。
+
 - A71043 查角色 0，A711D1、A711E6 检查发言条件。A6FFF8 和 A7003A 分别用 Popup.img 的 47..49 和 44..46。A6FB66 行高为 21，A6F00E 处理菜单外点击。普通对白沿用 A10F58、A11380 的发言方解析和 107 号窗口，当前按等级筛选无附加条件的台词。台词抽取顺序、任务和好感度条件尚未还原。
 - 97C20F..97C22C 查店主与类型，97A7A0 按类型启用修理。常驻 7 号 CNRDItemShopWindow 在 97BA0A 建 19×20 单元并移至 (78,153)。97AA51、97B01C 从 (3,19) 起按 30 像素网格画 7×7 个位置，97BB8B 安装滚动条。商品按原下标保留 -1 空格。97BC50、97BD54、97BE5B、97BF61 取 21070..21073 号文字，后两项相对 X 为 114、171，Y 为窗口高减 23。当前接入商品查看、买卖和修理。凯丽和克伦特另有[强化与增幅](upgrade.md)入口。赠礼采用下文的关系表和回礼流程。转职、任务和其余专有服务仍有缺口。
 - 97ADF3 进入模式 6，A6BDC1 取 Base 第 9 帧。97AE2C 选择全修。9521C0..95234D 检查装备和余额，9A9AF4、9A9B19 取 1104、1105 号文字，9A9B82 定位 37 号确认窗，9A9625、9A963C 创建按钮。97AB63 关闭店铺。在菜单或确认窗打开时下层不接受点击。店铺与物品栏同时打开，关闭后恢复 EPLP 操作。
@@ -72,7 +74,7 @@ AA7805 遍历 22h 域。靠近右边 300 范围时向左 100，靠近左边 300 
 
 - A7007C 使用 Popup 128..130。8FACD5 的分职业表见[指针](../resources/game-cursor.md)。项目向本职业及 [common] 中的普通技能提供学习入口。A710CB 至 A710E4 检查 27 号 NPC 的任务 355 完成位，未完成时不显示技能入口。955AE4 → 95AD30 → 98ADF0 在接口管理器 +80h 登记窗口。98AF22、98AF2A 取 SkillShop.img 和文字 21062，98AF5F、98AF61、98AF75、98AF77 设 19×22 格及位置 (78,106)。989EA0 与 98A20E..98A74A 从相对 Y 46 起，以 43 为行距，显示 5 行。98A215、98A24F 取 WindowCommon 26、27，98A4CB 经 561AB0 绘图标，98A594..98A59A 在 (37,19) 取 SkillShop 第 0 帧并显示 SP 消耗。98A6C2 在 (76,19) 取第 1 帧并提示未达到的等级。98A6FE 调用 561660 查前置技能，条件不满足才在 (142,19) 取第 2 帧。当前等级以文字显示，未复现图标上的数字叠加。
 - 98A7F5 与 5621C6 共同调用 562000。98AA15 失败分支分别取 1250、770、13060。98A9FD 显示 32 号确认，9B21FF → 5621B0 → 5621EC..562211 发 31，单字节技能编号。参考端 CitrisCompat 在命令前插树号 0，响应删除该树号。415BA9..415BCD 读取剩余 SP u16 和槽位、技能、等级各 u8，415C94..415CD6 经 56AC90 和 5612A0 处理技能，415CE9 后刷新。
-- 共用 SkillDataTables 的 [required level]、[required level range]、[growtype maximum level]、[second growtype maximum level]、[purchase cost]、[growtype fitness]、[pre required skill]。新主动技能优先分配 0..5，面板槽按 [skill class] 分配。扣 SP、写技能等级和首次分配槽号同一事务完成。成功后用原有 install_skill_info 重建技能与装备加成。列表目前按声明顺序显示，职业分组筛选、技能学习提示全页、公会技能、偷学专有条件、达人契约额外等级与双树未接入。
+- 共用 SkillDataTables 的 [required level]、[required level range]、[growtype maximum level]、[second growtype maximum level]、[purchase cost]、[growtype fitness]、[pre required skill]。新主动技能优先分配 0..5，面板槽按 [skill class] 分配。扣 SP、写技能等级和首次分配槽号同一事务完成。成功后用原有 install_skill_info 重建技能与装备加成。列表目前按声明顺序显示，职业分组筛选、技能学习提示全页、公会技能、达人契约额外等级与双树未接入。阿尔伯特的任务、名单、职业筛选及价格见[偷学和施放](swordman.md#偷学和施放)。
 
 ## 买卖、分解与生产
 
@@ -149,15 +151,25 @@ python -m unittest -v test_npc test_upgrade test_dungeon_result
 | RequestPackets.cs | 83EEA2EC8562DCA4A6EFB1D6C53B16C954C2DB2DBDC07CBB841288898EBCC3EF |
 | CitrisCompat.cs | 72FB2C65DFCB1940FC649F17DF28E7D6289A3B16E3D42A6539E77812E0472EE3 |
 
-ServerSession.Mail.cs 第 144 至 239 行按会话分页，每次 20 封，先通知再回复。CharacterStore.Mail.cs 第 285 至 295、847 至 870 行给出 15 天期限以及有未领附件时禁止保存或删除的条件。ItemAndEconomyPackets.cs 第 286 至 384 行给出正文与附件分段。RequestPackets.cs 第 389 行给出邮费。UpgradeHandlers.cs 第 398 至 432 行在背包满时改寄整批损毁结晶。CharacterStore.Mail.cs 第 58 至 81 行将未能入包的翻牌奖励转寄。以上服务端规则来自本地参考实现，客户端 EXE 无法独立证实。
+ServerSession.Mail.cs 第 144 至 239 行按会话分页，每次 20 封，先通知再回复。CharacterStore.Mail.cs 第 285 至 295、847 至 870 行给出 15 天期限以及有未领附件时禁止保存或删除的条件。ItemAndEconomyPackets.cs 第 286 至 384 行给出正文与附件分段。RequestPackets.cs 第 389 行的物品邮费与本版 EXE 有差异，见下文。UpgradeHandlers.cs 第 398 至 432 行在背包满时改寄整批损毁结晶。CharacterStore.Mail.cs 第 58 至 81 行将未能入包的翻牌奖励转寄。以上服务端规则来自本地参考实现，客户端 EXE 无法独立证实。
 
-9FFA58 至 9FFAA9 虽取得 MailWindow2.img 的第 0 帧，同时用 21114 设置窗口名。9FFAB0 至 9FFAD4 设置 19 × 20 格、(78,153) 及样式 5。9FFB52 至 9FFC2A 在 (2,17) 以 70 为步长，用 WindowCommon.img 86 至 89 和 21110 至 21112 设置三个原生页签。9FCB8E 在第一页签的 (-4,18) 画 NewWindowUI/MailWindow.img 第 2 帧，9FD109 在寄信页的 (-1,63) 画第 0 帧，9FA4FC 在阅读窗的 (-1,4) 画第 1 帧。9FEC1F、9FEC72 使用公共编辑皮肤 63 至 65。9FEF3E、9FF004 设置 21113 和 21401 两个按钮。9FFD50 至 9FFE1D 的十行属于寄信页候选人下拉框，9FC98D 取 +D8 的第二项，9FCAA6 从该页 +80 读人名。该候选框、群发和自动未读提示尚未接入。
+9FFA58 至 9FFAA9 虽取得 MailWindow2.img 的第 0 帧，同时用 21114 设置窗口名。9FFAB0 至 9FFAD4 设置 19 × 20 格、(78,153) 及样式 5。9FFB52 至 9FFC2A 在 (2,17) 以 70 为步长，用 WindowCommon.img 86 至 89 和 21110 至 21112 设置三个原生页签。9FCB8E 在第一页签的 (-4,18) 画 NewWindowUI/MailWindow.img 第 2 帧，9FD109 在寄信页的 (-1,63) 画第 0 帧，9FA4FC 在阅读窗的 (-1,4) 画第 1 帧。9FEC1F、9FEC72 使用公共编辑皮肤 63 至 65。9FEF3E、9FF004 设置 21113 和 21401 两个按钮。9FFD50 至 9FFE1D 的十行属于寄信页候选人下拉框，9FC98D 取 +D8 的第二项，9FCAA6 从该页 +80 读人名。群发未接入。
+
+9FF09D 至 9FF0E0 在收件人编辑框右侧放 WindowCommon.img 第 59 至 62 帧。9FFE8C 在 (53,59) 放置 +104 的首项，9FCA58 读取 6586。9FFD50 在 (53,75) 开始放最近联系人，均使用 MailWindow2.img 第 27、28 帧。9FEA36 至 9FEADE 检查公会等级 1 或 2，权限不足提示 6585。项目共用可编辑 BasicComboBox 和原图行按钮，不通过个人寄信命令发送公会群发。9FF9BD 经 9FD830、9FD750、B2C5A0 取账号配置第 22 项，01076C48 指向 ECC4B8 的 LATEST SEND TO NAME。9FE0A0 至 9FE261 去重并经 B2DD30 写回。每行 32 个 UTF-16 码元，共 640 字节，复用 DNF.cfg 原有校验。
+
+9FEE35 至 9FEEBB 创建宽 207 的多行正文区，起点为窗口坐标加 (8,70)，七行，行间距 3。9FEEC3 写入 23016，9FB160 处理首次点击。9FBCF1 和 9FF771、9FF957 经 BB52C0 读取同一份正文，未编辑时保留默认内容。9FBD1E、9FBD5D 用 B71110 的字节长度和 255 在 (170,174) 显示计数。构造参数另有 0xFE，编辑区以显示上限为准，GBK 按完整字符截断。未用原版实测边界输入。
+
+9FB080 定位附件，9FB260 检查 32 × 32 的落点。9FF5EE 至 9FF635 检查拖动状态，9FF290 处理来源和可交易条件，A74BA0 模式 6 选数量，9FF180 放入，9FE590 取回。9FC480 使用物品说明上下文 13，9CE7FD 与 9CE828 取 2055，9FB359 取帮助 5494。9FB0B7 设置基础邮费 100，9FC294 至 9FC2EC 按金币数的 5% 收费，最多 10000，带物品另加 900。项目两端按此计费，与所附官方截图中零金币附件的 1000 一致。参考端 RequestPackets.cs 第 392 行另加 1000。
+
+通知 99 MAILBOX_UNLOADED 在 4385C4 分派至 4342E7，由 BC8250 读取有符号短整数。正数经 A5BD20 输出系统类 31、ABGR 0xff4e78ff 的 2065。9FAF80、423170 更新状态，A50A70 至 A50B9D 读取未加载数和 9FB6D0 的列表长度，A4F566 排列城镇 HUD 提示。用户提供的原版画面可见 MainHUD.img 第 51 帧，位置 (271,411)。词条 21127 说明点击可开启邮箱，复用城镇邮箱的开箱请求。项目首次入城统计有效未读信与未领附件，在线投递随事务提交推送，开箱后按剩余页、未读和未领状态显示。服务端推送时机、已加载信件的完整过滤条件和图标动画尚未用原版联机验证。
+
+以上寄信和提示路径的 REA 反编译记录为 ev_4bfae0b1f9106f073d4de42513ebeb4c663e4c5e3c567623af884ab1600a6cb8，另对照同一映像反汇编。
 
 9FFC63、9FFCC9 分别构造收件和保管页，9FFCEC 将两者定位到 (0,46)。9FDBF1 读取 WindowCommon.img，9FDCCC 设置轨道高度 186，9FDD09 的滚动条横向偏移 219。9FDD50 至 9FDDB3 建五个邮件格，行距 43。9FD5E9 至 9FD62C 以滚动值加行号查找邮件，空行也保留。9FADCB 至 9FADDD 取 MailWindow2.img，格子宽 216 高 40。9FD5CB 转入 9FD350，以 WindowCommon.img 第 26 帧为行底，(5,5) 画第 57 帧。A00278 设置图标坐标 (6,6)，9FAE30 按物品指针画附件或第 29 帧信封，纯金币邮件保留信封，在第二行画第 15 帧和金额。9FCCA0 至 9FCE84 的普通发件人起点 (42,6)，第二行起点 (41,24)，宽 130，正文为空时显示物品名或金币。9FB760 至 9FBA6D 显示剩余时间或保存日期，日期以本地测试环境的东八区换算。9FB73D 叠加公共第 27 帧。9FBB10 至 9FBBF7 对悬停附件用上下文 12。9FC1D7 至 9FC226 标为已读并开启 22 号窗口。
 
 44DDC5 至 44DDCF 把 Etc/GMList.etc 交给 8BAF60。8BB0C4 至 8BB0D2 仅消费 [first] 中的名字，8BB150 至 8BBB66 向十二个独立的大区列表追加名字。42389F 至 4238B2 保存 CHANNELINFO 的大区字节。9FC7D0 至 9FC8DD 查找发件人时，大区值减一，负值或超出十二组都取首组，9FFF50 比较名字。9FCD07 至 9FCD52 为匹配的名字画 MailWindow2.img 的第 31 帧，标识起点 (42,6)，文字起点 (108,9)。此标识只参与显示。
 
-tests/reference_mail_exe.py 在固定哈希的私有映像中执行 9FDD50 至 9FDDB5、9FD350、9FAE30、9FB6F0。控件分配、绘图接口及文字等子调用由测试替代。tests/test_mail.py 用原指令产生的五组位置和帧号检查布局，另以客户端实际截图的同一区域检查指针进入、离开后的高亮变化。此验证未对原客户端的完整窗口做逐像素比对。
+tests/reference_mail_exe.py 在固定哈希的私有映像中执行 9FDD50 至 9FDDB5、9FD350、9FAE30、9FB6F0，以及 9FB080、9FB260 和 9FEE51 至 9FEE94 的定位与命中指令。控件分配、绘图接口及文字等子调用由测试替代。tests/test_mail.py 用原指令产生的五组位置和帧号检查布局，另以客户端实际截图的同一区域检查指针进入、离开后的高亮变化。此验证未对原客户端的完整窗口做逐像素比对。
 
 ## 达芙妮的装扮转换
 

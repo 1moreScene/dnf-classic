@@ -284,6 +284,13 @@ impl ResultWindow {
 }
 
 impl DungeonScene {
+    /// AA2A99、AA7B9E 的评分和翻牌占满画面。AA79B1 的第九阶段只占右上角。
+    pub(crate) fn fullscreen_result(&self) -> bool {
+        self.combat.window.as_ref().is_some_and(|w| {
+            (OPEN..w.fade_at() + CARD_FADE).contains(&w.elapsed)
+        })
+    }
+
     /// 组队成员只消费频道同步的动作，避免向频道回发同一命令。
     pub(crate) fn eplp_received(&mut self, action: u8) {
         if let Some(w) = &mut self.combat.window {
@@ -355,7 +362,7 @@ impl DungeonScene {
         }
     }
 
-    /// 通关覆盖层放在 HUD 之后，仍使用原来的输入、图集及数字控件。
+    /// 评分和翻牌使用同一全屏命中范围，EPLP 保留面板以外的交互。
     pub(crate) fn draw_reward(
         &self,
         scene: &mut Scene,
@@ -371,6 +378,9 @@ impl DungeonScene {
         };
         if w.elapsed < OPEN {
             return Ok(());
+        }
+        if self.fullscreen_result() {
+            scene.begin_modal();
         }
         let mut panel = Panel {
             scene,

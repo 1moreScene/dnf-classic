@@ -1,4 +1,8 @@
 //! 50F83C 与 50DEEA 分别进入公共状态入口和更新。怪物由控制端决定下一状态，其他端接收 05。
+mod constructor;
+#[cfg(test)]
+mod tests;
+
 use super::*;
 use crate::{
     character::{
@@ -17,77 +21,31 @@ pub(super) struct Parameters {
     rule: HitRecoveryRule,
 }
 
-/// 地图怪物与召唤物共用同一份 ETC 规则和同版本 PVF 的倒地动作范例。
+/// 地图怪物与召唤物共用同一份 ETC 规则。
 pub(in crate::dungeon) struct Rules {
     rule: HitRecoveryRule,
-    examples: Vec<DownExample>,
-}
-
-struct DownExample {
-    timing: Vec<i32>,
-    images: Vec<Option<i32>>,
-    frames: [i32; 5],
 }
 
 impl Rules {
-    /// 每份目录只解析一次同版有明确阶段声明的倒地范例。
+    /// 904556 的硬直恢复上下限每份目录只解析一次。
     pub(in crate::dungeon) fn load(pvf: &Archive) -> Result<Self> {
-        let mut examples = Vec::new();
-        for source in [
-            "monster/goblin/sample.mob",
-            "monster/newmonsters/bantu/wolfpatriarch/turmanbash.mob",
-        ] {
-            if pvf.find(source).is_err() {
-                continue;
-            }
-            let doc = Doc::parse(&pvf.read(source)?)?;
-            let path = doc.resource(source, "[down motion]", 0)?.context("missing sample down motion")?;
-            let animation = Animation::parse(&pvf.read(&path)?)?;
-            let clip = AnimationClip::from_animation(&animation)?;
-            examples.push(DownExample {
-                timing: clip.frames.iter().map(|f| f.delay_ms).collect(),
-                images: animation.frames.iter().map(|f| f.image_frame).collect(),
-                frames: doc.field("[lie frame]")?.numbers()?,
-            });
-        }
-        Ok(Self { rule: HitRecoveryRule::load(pvf, false)?, examples })
+        Ok(Self { rule: HitRecoveryRule::load(pvf, false)? })
     }
 
-    /// 同版素材对照仅用于缺省声明。起手时间不同时，还要求所有图像帧号和后续延迟一致。
-    fn inferred_frames(&self, pvf: &Archive, down: &Motion) -> Result<Option<[i32; 5]>> {
-        for example in &self.examples {
-            let frames = &down.clip.frames;
-            if frames.len() != example.timing.len()
-                || !frames.iter().skip(1).map(|f| f.delay_ms).eq(example.timing.iter().copied().skip(1))
-            {
-                continue;
-            }
-            if frames[0].delay_ms == example.timing[0]
-                || Animation::parse(&pvf.read(&down.body)?)?.frames.iter()
-                    .map(|f| f.image_frame).eq(example.images.iter().copied())
-            {
-                return Ok(Some(example.frames));
-            }
-        }
-        Ok(None)
-    }
-
-    /// 904556 读硬直恢复上下限。907018、514AD8 依次安装浮空、落地、恢复五个阶段帧。
+    /// 55A11F 清零，907018、514AD8 安装 MOB 声明，7C22C0 选择的派生构造器最后赋值。
     pub(super) fn parameters(
         &self,
-        pvf: &Archive,
         mob: &Doc,
-        level: u8,
+        info: &MapMonster,
         recovery: i32,
-        down: Option<&Motion>,
     ) -> Result<Parameters> {
-        let frames = if let Some(row) = mob.last("[lie frame]") {
-            row.numbers()?
-        } else if let Some(m) = down {
-            self.inferred_frames(pvf, m)?.unwrap_or_default()
-        } else {
-            // 55A11F…55A13F 初始化未声明的五个值。
-            [0; 5]
+        let frames = match constructor::frames(info.monster_index) {
+            Some(frames) => frames,
+            None => mob
+                .last("[lie frame]")
+                .map(|row| row.numbers())
+                .transpose()?
+                .unwrap_or_default(),
         };
         let [
             airborne_hold,
@@ -100,7 +58,7 @@ impl Rules {
             recovery,
             rigidity: mob
                 .get("[rigidity]")
-                .map(|_| mob.scaled("[rigidity]", level.into()))
+                .map(|_| mob.scaled("[rigidity]", info.monster_level.into()))
                 .transpose()?
                 .unwrap_or_default(),
             frames: DamageFrames {
@@ -198,7 +156,7 @@ impl Monster {
         rigidity: i32,
         now: i32,
     ) -> Result<()> {
-        if !attack.reacts_to_hit(self.human_armor()) || self.statuses.as_ref().is_some_and(|s| s.frozen()) {
+        if self.held.is_some() || !attack.reacts_to_hit(self.human_armor()) || self.statuses.as_ref().is_some_and(|s| s.frozen()) {
             return Ok(());
         }
         let armor = self.super_armor();
@@ -233,6 +191,32 @@ impl Monster {
         };
         self.enter_reaction(next, args, now)?;
         self.pause_reaction(attack.hit_integer, now)
+    }
+
+    /// 945E2F..945E6C 同类暂停只允许延长。4A7960 暂停当前主体，受击运动沿用同一截止时间。
+    pub(super) fn pause_object(&mut self, ms: i32, now: i32) -> Result<()> {
+        if ms <= 0 || (self.animation.is_paused() && self.reaction.paused_until.is_none()) {
+            return Ok(());
+        }
+        self.pause_reaction(ms, now)?;
+        self.animation.set_paused(true, now)?;
+        Ok(())
+    }
+
+    /// 主动动作没有受击轴。跨过截止帧时仅推进本帧未暂停的部分，受击轴由 advance_reaction 推进。
+    pub(super) fn object_elapsed(&mut self, now: i32, dt: i32) -> Result<(i32, bool)> {
+        if self.reaction.axes.is_none() && self.animation.is_paused()
+            && let Some(end) = self.reaction.paused_until
+        {
+            let elapsed = now.wrapping_sub(end);
+            if elapsed < 0 {
+                return Ok((0, true));
+            }
+            self.reaction.paused_until = None;
+            self.animation.set_paused(false, end)?;
+            return Ok((elapsed.min(dt), false));
+        }
+        Ok((dt, false))
     }
 
     /// 4FB830 的命中暂停同时冻结受击主体、硬直计时和击退，不妨碍下一次真实命中。
@@ -421,15 +405,20 @@ impl Monster {
         } else {
             (frames.landing_start, frames.landing_end)
         };
-        if (hold == end && end == frames.recovery_start) || hold < 0 || end < hold
-            || end as usize >= self.animation.clip.frames.len()
+        if (hold == end && end == frames.recovery_start) || hold < 0 || end < 0
+            || hold as usize >= self.animation.clip.frames.len()
         {
             return self.animation.advance(now);
         }
         let descending = axes[2].velocity <= 0. && self.reaction.paused_until.is_none();
-        self.animation.phase_end = Some(if descending { end } else { hold } as usize);
+        // 4CC712 和 4CCA2A 只判断两项是否相等。人偶师的反弹值为 3、2，
+        // 下落时仍从当前帧前进一步。超出 ANI 的定位交给 AD6F00 的累计时间处理。
+        let limit = if descending && hold != end { end.max(hold + 1) } else { hold };
+        self.animation.phase_end = Some(limit as usize);
         let mut entered = self.animation.advance(now)?;
-        if descending && hold < end && self.animation.frame == Some(hold as usize) {
+        if descending && hold != end && !self.animation.finished
+            && self.animation.frame == Some(hold as usize)
+        {
             self.animation.seek_to_frame(hold + 1, now)?;
             let next = self.animation.advance(now)?;
             entered.extend(next.into_iter().filter(|&i| i > hold as usize));

@@ -35,7 +35,7 @@
 | [attack speed] | 12 | 7 | character/gunner/gunner.chr:31 | 词法识别；语义待验证 |
 | [awakening 1] | 24 | 6 | character/gunner/gunner.chr:137 | 词法识别；语义待验证 |
 | [awakening 2] | 24 | 6 | character/gunner/gunner.chr:165 | 词法识别；语义待验证 |
-| [awakening name] | 24 | 6 | character/gunner/gunner.chr:134 | 词法识别；语义待验证 |
+| [awakening name] | 24 | 6 | character/gunner/gunner.chr:134 | 在当前转职的成长组中按觉醒次数从一开始选择名称 |
 | [awakening skill] | 48 | 6 | character/gunner/gunner.chr:156 | 词法识别；语义待验证 |
 | [back motion] | 6 | 6 | character/gunner/gunner.chr:534 | 词法识别；语义待验证 |
 | [bleeding resistance] | 6 | 1 | sample/charactersample.chr:33 | 词法识别；语义待验证 |
@@ -66,7 +66,7 @@
 | [growtype 3] | 7 | 7 | character/gunner/gunner.chr:191 | 词法识别；语义待验证 |
 | [growtype 4] | 7 | 7 | character/gunner/gunner.chr:290 | 词法识别；语义待验证 |
 | [growtype 5] | 7 | 7 | character/gunner/gunner.chr:389 | 词法识别；语义待验证 |
-| [growtype name] | 7 | 7 | character/gunner/gunner.chr:3 | 词法识别；语义待验证 |
+| [growtype name] | 7 | 7 | character/gunner/gunner.chr:3 | 按转职编号选择职业名，编号零取基础职业名称 |
 | [hit recovery] | 90 | 7 | character/gunner/gunner.chr:35 | 词法识别；语义待验证 |
 | [hold resistance] | 1 | 1 | sample/charactersample.chr:37 | 词法识别；语义待验证 |
 | [initial value] | 7 | 7 | character/gunner/gunner.chr:12 | 词法识别；语义待验证 |

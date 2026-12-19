@@ -1,9 +1,9 @@
 //! CashShopHandlers 逐件提交购物车。货号、套餐内容、价格和期限始终由服务端重读。
 use crate::{Session, Store, Stored, avatar, mail, town_presence::notification};
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use dnf_game::inventory::{
     self,
-    cash_shop::{Grant, package, quote},
+    cash_shop::{Grant, expand_package, quote},
 };
 use dnf_protocol::{Frame, cash_shop::*, inventory::Item};
 use dnf_pvf::cash_shop::Category;
@@ -24,54 +24,6 @@ pub(crate) fn currency(slot: u16, value: u32) -> Result<Frame> {
 }
 
 impl Store {
-    /// 递归展开子礼包。祖先只约束当前路径，每个自选组准确消费一条选择。
-    fn expand_package(
-        &self,
-        entry: Grant,
-        ancestors: &mut Vec<u32>,
-        s: &mut CashSelection,
-        grants: &mut Vec<Grant>,
-    ) -> Result<()> {
-        ensure!(
-            grants.len() < 100 && ancestors.len() < 16 && entry.count <= i32::MAX as u32,
-            "invalid reward size"
-        );
-        if !self
-            .equipment
-            .1
-            .stackables
-            .get(&entry.id)
-            .is_some_and(|it| it.kind == "[cera package]")
-        {
-            grants.push(entry);
-            return Ok(());
-        }
-        ensure!(
-            entry.days == 0 && !ancestors.contains(&entry.id),
-            "invalid nested package"
-        );
-        ancestors.push(entry.id);
-        let (mut items, groups) = package(&self.archive, &self.equipment, entry.id)?;
-        for (group, choices) in groups.iter().enumerate() {
-            let pos = s
-                .choices
-                .iter()
-                .position(|&(id, i, _)| id == entry.id && usize::from(i) == group)
-                .context("missing choice")?;
-            let idx = s.choices.remove(pos).2;
-            items.push(*choices.get(usize::from(idx)).context("wrong choice")?);
-        }
-        for mut it in items {
-            it.count = it
-                .count
-                .checked_mul(entry.count)
-                .context("package overflow")?;
-            self.expand_package(it, ancestors, s, grants)?;
-        }
-        ancestors.pop();
-        Ok(())
-    }
-
     /// 商城直接发放和邮件领取共用同一入库路径，邮件转交时不重置期限。
     pub(super) fn receive_gift(
         &self,
@@ -90,20 +42,14 @@ impl Store {
         if let Some(capacity) = inventory::cargo_reward_capacity(item.id) {
             return Ok(Some(Self::upgrade_cargo(tx, row.id, capacity)?));
         }
-        let equ = self.equipment.0.get(&item.id);
-        self.store_item_until(
-            tx,
-            row,
-            item.id,
-            if equ.is_some() { 1 } else { item.additional },
-            0,
-            if equ.is_some_and(|e| e.avatar.is_some()) {
-                item.durability
-            } else {
-                0
-            },
-            end,
-        )
+        // 邮件附件已保存购买时的孔位和属性，领取时不能按物品编号重新生成。
+        let mut template = item.clone();
+        let amount = if self.equipment.0.contains_key(&item.id) {
+            1
+        } else {
+            std::mem::replace(&mut template.additional, 1)
+        };
+        self.store_template_until(tx, row, template, amount, end)
     }
 
     /// 每个商品完全校验后再提交。提前返回时依靠 Transaction 回滚扣费、限购和先前的奖励行。
@@ -181,7 +127,14 @@ impl Store {
             days: price.days,
         };
         if g.category == Category::Package {
-            self.expand_package(base, &mut vec![], &mut extras, &mut grants)?;
+            expand_package(
+                &self.archive,
+                &self.equipment,
+                base,
+                &mut vec![],
+                &mut extras,
+                &mut grants,
+            )?;
             if !extras.choices.is_empty() || target.is_some() && grants.len() > 36 {
                 return Ok(vec![]);
             }
@@ -248,16 +201,19 @@ impl Store {
                         ..Default::default()
                     }
                 } else {
-                    inventory::template(&self.equipment, &self.archive, id, 0, selection)?.1
+                    let sockets = if g.category == Category::Avatar {
+                        Some(price.sockets)
+                    } else {
+                        (end != 0).then_some([0; 5])
+                    };
+                    inventory::template_with_sockets(
+                        &self.equipment, &self.archive, id, 0, selection, sockets,
+                    )?.1
                 };
                 if equ.is_none() {
                     item.additional = grant.count
                 }
                 if let Some(to) = target {
-                    // 邮件 97 的装扮字段固定三十字节，未镶嵌时也必须写出空孔。
-                    if av.is_some() && item.avatar_sockets.is_empty() {
-                        item.avatar_sockets.resize(30, 0);
-                    }
                     mail::post(
                         &tx,
                         to,

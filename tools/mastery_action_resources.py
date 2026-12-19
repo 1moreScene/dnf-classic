@@ -65,23 +65,65 @@ def rush_scripts():
                 yield f'{root}{stem}{n}-{i}.ani'
 
 
-def collect(prefix='mastery'):
-    """从本地 PVF 逐份解析动作表，并用独立目录读取器排除已安装的图像。"""
-    output = ROOT / 'dnf-client'
-    pvf = Archive.open(output / 'Script.pvf')
-    needed, sources = set(), []
-    paths = {
+def illusion_scripts():
+    """798E52、798E96 的角色前景及 20033 至 20037 的主体、附加动画与命中粒子。"""
+    for suffix in ('upper', 'smash'):
+        yield f'character/swordman/effect/animation/illusionslash/{suffix}.ani'
+    for suffix in ('melee1', 'melee2', 'melee3', 'melee4', 'wave', 'wavebottom1',
+                   'wavebottom2', 'waveparticle', 'wavehit'):
+        yield f'passiveobject/character/swordman/animation/illusionslash{suffix}.ani'
+
+
+def animation_groups(pvf):
+    """图像和声音共用鬼剑士技能的特效及被动对象 ANI 清单。"""
+    return {
         'mastery': (f'character/swordman/effect/animation/{s}.ani' for s in scripts()),
         'masteryimpact': impact_scripts(),
         'masteryblunt': blunt_scripts(),
         'masteryguard': guard_scripts(),
         'masteryrush': rush_scripts(),
-    }[prefix]
-    for path in paths:
+        'hundredsword': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                               (p.startswith('character/swordman/effect/animation/hundredsword/')
+                                or p.startswith('passiveobject/character/swordman/animation/hundredsword'))),
+        'gorecross': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                            (p.startswith('character/swordman/effect/animation/gorecross/')
+                             or p.startswith('passiveobject/character/swordman/animation/gorecross'))),
+        'steal': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                        p.startswith(tuple(root + name for root in (
+                            'character/swordman/effect/animation/',
+                            'passiveobject/character/swordman/animation/')
+                            for name in ('grandwave', 'releasewave', 'bremen', 'grabblastblood')))),
+        'vanekhazan': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                              p.startswith(('character/swordman/effect/animation/vaneslash/',
+                                            'passiveobject/character/swordman/animation/khazan',
+                                            'passiveobject/character/swordman/animation/vaneslash'))),
+        'wavehop': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                           (p.startswith('character/swordman/effect/animation/hopsmash/')
+                            or p=='character/swordman/effect/animation/normalwaveslash.ani'
+                            or p=='passiveobject/character/swordman/animation/normalwavefire.ani'
+                            or p.startswith('passiveobject/character/swordman/animation/hopsmash'))),
+        'illusion': illusion_scripts(),
+        'moonlight': (f'character/swordman/effect/animation/moonlightslash{s}.ani'
+                      for s in ('1', '2', 'full')),
+    }
+
+
+def collect(prefix='mastery'):
+    """从本地 PVF 逐份解析动作表，并用独立目录读取器排除已安装的图像。"""
+    output = ROOT / 'dnf-client'
+    pvf = Archive.open(output / 'Script.pvf')
+    needed, sources = set(), []
+    for path in animation_groups(pvf)[prefix]:
         raw = pvf.read(path)
         sources.append(dict(path=path, sha256=sha(raw), bytes=len(raw)))
         for image in parse(raw)['image_paths']:
             name = image['text'].replace(chr(92), '/').lower()
+            if prefix == 'hundredsword' and '%02d' in name:
+                # DEA130 是五类剑，DEA208 决定每种武器附带的动画数。
+                variants = (0, 1, 2, 3, 5) if name.endswith('/sword%02d.img') else (
+                    range(4) if name.endswith('/weapon05%02d.img') else range(2))
+                needed.update('sprite/' + name % n for n in variants)
+                continue
             if name:
                 needed.add(name if name.startswith('sprite/') else 'sprite/' + name)
     key = filename_key(ROOT / 'raw-exe/DNF.exe')
@@ -94,7 +136,7 @@ def collect(prefix='mastery'):
 
 
 if __name__ == '__main__':
-    prefix = {'--blunt': 'masteryblunt', '--impacts': 'masteryimpact',
+    prefix = {'--steal': 'steal', '--vanekhazan': 'vanekhazan', '--wavehop':'wavehop','--gorecross':'gorecross','--hundredsword': 'hundredsword', '--illusion': 'illusion', '--moonlight': 'moonlight', '--blunt': 'masteryblunt', '--impacts': 'masteryimpact',
               '--rush': 'masteryrush', '--guard': 'masteryguard'}.get(sys.argv[1] if len(sys.argv) > 1 else '', 'mastery')
     images, paths = collect(prefix)
     print(sorted(images))

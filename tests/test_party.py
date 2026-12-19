@@ -304,8 +304,8 @@ class PartyTests(unittest.TestCase):
         # 只改临时库。取不能整除 100 的百分比，检查截断方向和座位顺序。
         stamina = 37
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as database, database:
-            database.execute('INSERT INTO character_progress(character_id, stamina) '
-                             'SELECT character_id, ? FROM characters WHERE name=?', (stamina, '虚弱队长'))
+            database.execute('UPDATE character_progress SET stamina=? WHERE character_id IN ('
+                             'SELECT character_id FROM characters WHERE name=?)', (stamina, '虚弱队长'))
         self.select(host, 0)
         self.command(host, 12, bytes([1, 4]))
         self.update([host], 0, bytes([1, 4])+seats(0, host))
@@ -337,6 +337,34 @@ class PartyTests(unittest.TestCase):
                 for row in range(y, y+height):
                     off = (row*640+x+29)*3
                     self.assertEqual(actual[off:off+59*3], reference.canvas[off:off+59*3], (name, index, row))
+
+    def test_dungeon_member_level(self):
+        """队长能选洛兰深处，队员等级不足时点名提示，关闭后两人仍能进入洛兰。"""
+        accounts = [self.player(n, False) for n in ('选图队长', '见习队员')]
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute("UPDATE characters SET level=2 WHERE name='选图队长'")
+        gate = gate_events()
+        start = gate[:-6] + [dict(type='wait_status', town_players=1)]
+        sync = dict(type='wait_server')
+        ready = dict(type='wait_status', party_size=2, connected=True)
+        load = [dict(type='wait_status', room=True), dict(type='tick', milliseconds=1000), sync,
+                dict(type='tick', milliseconds=2400), dict(type='checkpoint', name='room')]
+        leader = start + [dict(type='key', key=']'), dict(type='click', control='party-edit'),
+                          dict(type='click', control='party-save'), sync, dict(type='wait_status', invitation=True),
+                          dict(type='key', key='Enter'), sync, ready] + gate[-6:] + [
+            dict(type='click', control='worldmap-dungeon-1'), dict(type='click', control='worldmap-start'), sync,
+            dict(type='checkpoint', name='blocked', screenshot=str(self.root/'member-level.png')),
+            dict(type='click', control='dialog-ok'), dict(type='click', control='worldmap-dungeon-0'),
+            dict(type='click', control='worldmap-start'), sync] + load
+        guest = start + [dict(type='wait_status', party_count=1), dict(type='key', key=']'),
+                         dict(type='click', control='party-details-1'), dict(type='click', control='party-join-1'),
+                         sync, ready] + load
+        a, b = self.clients(accounts, [leader, guest])
+        self.assertEqual(a['blocked']['flow']['modal']['message'], '因[见习队员]的Lv不足， 无法进入该地下城。')
+        for point in (a['room'], b['room']):
+            self.assertEqual(point['dungeon']['phase'], 'Ready')
+            self.assertIsNone(point['flow']['modal'])
+        self.assertEqual(a['room']['dungeon']['start'], b['room']['dungeon']['start'])
 
     def test_clients(self):
         """角色悬停、左键释放、同意、队伍标志、队长选图、共用首房、双向动作和断线移除。"""
@@ -457,6 +485,15 @@ class PartyTests(unittest.TestCase):
             self.assertIn('personal:name', a['inspect-close']['control_names'])
             self.assertNotIn('party-kick', a['inspect-menu']['control_names'])
             self.assertNotIn('another:name', a['inspect-escape']['control_names'])
+            info = dict(zip(a['list']['control_names'], a['list']['ui']['states']))
+            self.assertCountEqual([state['text'] for name, state in info.items()
+                                   if re.fullmatch('party-(info-)?job-[0-3]', name)], ['剑圣', '狱血魔神'])
+            for point in (a['party'], b['member'], a['host'], b['guest'], b['remote-attack'], a['remote-jump']):
+                paths = [(n, p['parameters'].get('path', '')) for n, p in
+                         zip(point['control_names'], point['ui']['parameters']) if n.startswith('appearance-')]
+                for name, expected in [('城镇队长', ['weaponmaster']), ('城镇队员', ['berserker_eye', 'berserker'])]:
+                    self.assertCountEqual([p.split('/growtype/')[1].split('/')[0] for n, p in paths
+                                           if name in n and '/growtype/' in p], expected)
             return
         if host_job == 3:
             local = a['local-skill']['dungeon']

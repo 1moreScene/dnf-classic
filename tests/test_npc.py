@@ -22,6 +22,51 @@ def cost(machine, base, grade, current, maximum=35, rate=1.0):
     return machine.call(0x459c30, [base, current, maximum, grade, 0, bits])
 
 
+class NativeSkillRules(unittest.TestCase):
+    """隔离执行原技能管理器和学习栏，输入为同版本的鬼剑士技能。"""
+
+    def test_skill_swap(self):
+        """只替换网络写入，原 56AF40 校验通过后再由 56AB70 交换两端指针。"""
+        m = OriginalSkills()
+        manager, wave = m.allocate(0x80), m.allocate(0x400)
+        slots = [0] * 222
+        slots[72], slots[2] = m.skill, wave
+        m.write_i(manager, len(slots))
+        m.write_vector(manager + 4, slots, 4, m.write_i)
+        for skill, category in [(m.skill, 1), (wave, 0)]:
+            m.protect(skill + 0x68, 0)
+            m.protect(skill + 0x70, category)
+        for addr, pop in [(0xb3ca20, 4), (0xb3cb00, 8), (0xb3db10, 0)]:
+            m.cpu.mem_write(addr, b'\xc2' + struct.pack('<H', pop))
+        m.protect(0x10873b8, 0)
+        self.assertEqual(m.call(0x56af40, [72, 2, 1], manager) & 255, 1)
+        self.assertEqual(m.call(0x56ab70, [2, 72], manager) & 255, 1)
+        self.assertEqual(m.call(0x56ab50, [2], manager), m.skill)
+        self.assertEqual(m.call(0x56ab50, [72], manager), wave)
+        m.protect(wave + 0x68, 1)
+        for pair in [(72, 2), (2, 72)]:
+            self.assertEqual(m.call(0x56af40, [*pair, 1], manager) & 255, 0)
+
+    def test_skill_prerequisite(self):
+        """原 561660 比较学习等级，98A3F2 则给图标传下一等级，均不取装备加成。"""
+        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ESI, UC_X86_REG_ESP, UC_X86_REG_EIP
+        m = OriginalSkills()
+        for level in (4, 5, 6):
+            self.assertEqual(m.equipped_level(level, 20, [(0, 68, 1)], index=68), (level, level + 1))
+            m.write_i(0x108c6bc, m.actor)
+            m.write_i(m.actor + 0x2c, m.actor)
+            m.write_i(0x10dc134, m.actor)
+            target = m.allocate(0x400)
+            m.write_vector(target + 0x48, [68], 8, m.protect)
+            m.write_vector(target + 0x58, [5], 8, m.protect)
+            self.assertEqual(m.call(0x561660, [], target) & 255, int(level >= 5))
+            m.cpu.reg_write(UC_X86_REG_ESI, m.skill)
+            m.cpu.reg_write(UC_X86_REG_ESP, 0x200f000)
+            m.cpu.emu_start(0x98a3f2, 0x98a4b4, count=300)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), 0x98a4b4)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EAX), level + 1)
+
+
 class NpcSession(unittest.TestCase):
     """每个用例单独建角，物品只预置于临时数据库。"""
     setUp, tearDown = test_equipment.EquipmentSession.setUp, test_equipment.EquipmentSession.tearDown
@@ -34,7 +79,7 @@ class NpcSession(unittest.TestCase):
         peer = self.seed([(3, 9, 27000, 789, 1, b'', 0), (0, 3, 27001, 911, 10, b'', 0),
                           (0, 9, 27004, 123, 0, b'', 0)])
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute('INSERT INTO character_progress(character_id,gold) SELECT character_id,? FROM characters', (gold,))
+            db.execute('UPDATE character_progress SET gold=?', (gold,))
         return peer
 
     def state(self):
@@ -47,6 +92,9 @@ class NpcSession(unittest.TestCase):
         """从空技能栏、已给定 SP 的角色开始，排除 CHR 初始技能的影响。"""
         peer=self.prepare(10000)
         with closing(sqlite3.connect(self.db)) as db, db:
+            # 这里只操作本用例的临时数据库。清掉建角时随 CHR 发放的鬼斩等技能。
+            db.execute("DELETE FROM character_skill_slots")
+            db.execute("DELETE FROM character_skills")
             db.execute("UPDATE characters SET level=?",(level,))
             db.execute("UPDATE character_progress SET skill_points=35,sp_awarded_level=?",(level,))
         return peer
@@ -79,6 +127,41 @@ class NpcSession(unittest.TestCase):
         self.assertEqual(msg[:3],bytes((0,0,2)))
         self.assertEqual(set(struct.iter_unpack('<BBB',msg[3:-1])),{(0,5,1),(132,28,1)})
 
+    def test_swordman_steal(self):
+        """在临时频道检查任务门槛、技能名单、卡赞前置和实际扣点，重登核对技能栏。"""
+        p = self.student(60)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE characters SET grow_type=17")
+            db.execute("UPDATE character_progress SET skill_points=200")
+            db.execute("INSERT INTO character_skills SELECT character_id,25,5 FROM characters")
+            db.execute("INSERT INTO character_skill_slots SELECT character_id,25,0 FROM characters")
+        test_town_presence.TownPresence.select(self, p, 0)
+
+        def learn(skill):
+            """与普通导师共用 BUY_SKILL，频道自行判断资格。"""
+            p.send(31, bytes([skill]))
+            kind, code, body = p.receive()
+            self.assertEqual((kind, code), (1, 31))
+            return body
+
+        self.assertEqual(learn(31), bytes([0, 0x15]))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO character_completed_quests SELECT character_id,355 FROM characters")
+        self.assertEqual(learn(32), bytes([0, 0x15]))
+        for slot, skill, sp in [(1, 31, 141), (2, 41, 82), (3, 50, 33)]:
+            self.assertEqual(learn(skill), bytes([1, sp, 0, slot, skill, 1]))
+        p.close()
+        self.stop()
+        self.start()
+        p = self.peer()
+        p.roster()
+        p.send(4, bytes(1))
+        self.assertEqual(p.receive()[:2], (1, 4))
+        msg = p.read_player_sync()[-1][1]
+        self.assertEqual(msg[:3], bytes([33, 0, 4]))
+        self.assertEqual(set(struct.iter_unpack('<BBB', msg[3:-1])),
+                         {(0, 25, 5), (1, 31, 1), (2, 41, 1), (3, 50, 1)})
+
     def test_panel_slot_rules(self):
         """命令 30 在技能页与技能栏之间互换，拒绝错页、被动技能进入快捷栏和公会保留槽。"""
         peer = self.student(2)
@@ -94,6 +177,130 @@ class NpcSession(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots ORDER BY skill_id").fetchall(),[(5,216),(28,132)])
 
+    def test_swordman_level_five(self):
+        """剑魂和通用鬼剑士技能的五级前置，按学习顺序逐项通过实际频道补齐。"""
+        peer = self.student(60)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE characters SET grow_type=17")
+            db.execute("UPDATE character_progress SET skill_points=2000")
+            for skill, level in [(1, 4), (8, 4), (17, 1), (38, 4), (46, 4),
+                                 (58, 4), (67, 1), (68, 4), (9, 4), (72, 4)]:
+                db.execute("INSERT INTO character_skills SELECT character_id,?,? FROM characters", (skill, level))
+        test_town_presence.TownPresence.select(self, peer, 0)
+
+        def learn(skill):
+            """读取单树 BUY_SKILL 的完成结果。"""
+            peer.send(31, bytes([skill]))
+            kind, code, reply = peer.receive()
+            self.assertEqual((kind, code), (1, 31))
+            return reply
+
+        for skill in (3, 9, 26, 59, 68, 69, 72, 73, 86):
+            self.assertEqual(learn(skill), bytes([0, 0x12]), skill)
+        for skill in (1, 8, 38, 46, 58, 68, 9, 72):
+            # 幻影剑舞需要破极兵刃和拔刀斩同时达到五级。
+            if skill == 9:
+                self.assertEqual(learn(73), bytes([0, 0x12]))
+            reply = learn(skill)
+            self.assertEqual((reply[0], reply[-2:]), (1, bytes([skill, 5])), skill)
+        for skill in (3, 26, 59, 69, 73, 86):
+            reply = learn(skill)
+            self.assertEqual((reply[0], reply[-2:]), (1, bytes([skill, 1])), skill)
+        peer.close()
+
+    def test_swordman_skill_drop_and_prerequisite(self):
+        """在 G.S.D 窗口核对破军的学习预览、五级前置及猛龙与异页快捷技能的换位。"""
+        from test_skill_quickslot import bar, drag
+        self.student(60).close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE characters SET grow_type=17")
+            db.execute("UPDATE character_progress SET skill_points=1200")
+            db.execute("INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters")
+            db.execute("INSERT INTO character_area SELECT character_id,2,2,846,271,5 FROM characters")
+            for module in (45, 46):
+                db.execute("INSERT INTO character_tutorial_modules SELECT character_id,? FROM characters", (module,))
+            for slot, skill, level in [(72, 72, 5), (2, 20, 2), (218, 73, 1),
+                                       (3, 68, 4), (4, 46, 5), (1, 8, 5)]:
+                db.execute("INSERT INTO character_skills SELECT character_id,?,? FROM characters", (skill, level))
+                db.execute("INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters", (skill, slot))
+
+        def buy(skill):
+            """由学习栏和确认窗各点一次，等待频道回包。"""
+            return [dict(type='click', control=f'learn:skill:{skill}'),
+                    dict(type='click', control='learn:accept'), dict(type='wait_server')]
+
+        walk = test_town_presence.walk
+        events = ENTER + enter_street() + walk('Down', 550) + walk('Right', 2700)
+        events += [dict(type='tick', milliseconds=300)] + click(440, 286)
+        events += [dict(type='click', control=k) for k in ('npc:learn', 'learn:page:1', 'skills:page:1')]
+        events += [pointer(190, 272), dict(type='wheel', lines=-100), dict(type='wheel', lines=1),
+                   pointer(145, 165), dict(type='checkpoint', name='before')]
+        events += buy(68) + [pointer(145, 165), dict(type='checkpoint', name='after')]
+        events += buy(69) + [dict(type='checkpoint', name='cancel-skill')]
+        events += drag((370, 258), (450, 451), [dict(type='tick', milliseconds=80)])
+        events += [dict(type='checkpoint', name='lower')]
+        events += drag((370, 258), (450, 418)) + [dict(type='checkpoint', name='upper')]
+        states = self.ui(events, 'swordman-skill')[0]['checkpoints']
+        for name, level in [('before', 4), ('after', 5)]:
+            state = states[name]
+            preview = state['ui']['skill_info']
+            self.assertEqual((preview['skill'], preview['learned_level'], preview['level']), (68, level, level + 1))
+            self.assertEqual(state['game_ui']['hud']['skill_slots'][3]['icon']['level'], level)
+            self.assertEqual('learn:skill:69:prerequisite' in state['control_names'], level < 5)
+        learned = states['cancel-skill']['game_ui']['data']['skill_info']
+        self.assertEqual(learned['sp'], 1115)
+        self.assertIn([3, 68, 5], learned['skills'])
+        self.assertIn([48, 69, 1], learned['skills'])
+        for name, lower, upper, panel in [('lower', 72, 73, 20), ('upper', 72, 20, 73)]:
+            state = states[name]
+            self.assertEqual((bar(state)[2], bar(state)[218]), (lower, upper))
+            self.assertEqual(state['game_ui']['skill_inventory'][24]['icon']['id'], panel)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT level FROM character_skills WHERE skill_id=68").fetchone(), (5,))
+            self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots "
+                                        "WHERE skill_id IN (20,72,73) ORDER BY skill_id").fetchall(),
+                             [(20, 218), (72, 2), (73, 72)])
+
+    def test_learning_buttons(self):
+        """底部学习切换光标，关闭只收回左窗，Esc 则一次关闭两个常驻窗。"""
+        self.student().close()
+        def snap(name):
+            """记录指针和窗口状态。"""
+            return [dict(type='checkpoint', name=name)]
+        open_shop = click(30, 235) + [dict(type='click', control='npc:learn')]
+        events = ENTER + enter_street() + open_shop + snap('both')
+        events += click(160, 380) + snap('on') + click(160, 380) + snap('off')
+        events += click(160, 380) + test_equipment.right_click(160, 175) + snap('cancel-mode')
+        events += click(220, 380) + snap('right')
+        esc = dict(type='key', key='Escape')
+        events += open_shop + click(160, 380) + [esc] + snap('closed')
+        events += open_shop + [dict(type='click', control='learn:page:3')] + click(160, 380)
+        events += [dict(type='click', control='learn:skill:5')] + snap('confirm')
+        events += [dict(type='click', control='learn:cancel')] + snap('cancel')
+        events += [dict(type='click', control='learn:skill:5'), esc] + snap('cancel_all')
+        states = self.ui(events, 'learning-buttons')[0]['checkpoints']
+        self.assertIn('learn:mode', states['both']['control_names'])
+        self.assertIn('learn:exit', states['both']['control_names'])
+        self.assertIn(states['on']['ui']['cursor']['frame'], range(64, 68))
+        self.assertNotIn(states['off']['ui']['cursor']['frame'], range(64, 68))
+        self.assertEqual(states['cancel-mode']['ui']['cursor']['frame'], 62)
+        self.assertIn('learn:mode', states['cancel-mode']['control_names'])
+        self.assertNotIn('learn:accept', states['cancel-mode']['control_names'])
+        self.assertNotIn('learn:mode', states['right']['control_names'])
+        self.assertIn('skills:page:4', states['right']['control_names'])
+        self.assertNotIn('learn:mode', states['closed']['control_names'])
+        self.assertNotIn('skills:page:4', states['closed']['control_names'])
+        self.assertNotIn(states['closed']['ui']['cursor']['frame'], range(64, 68))
+        self.assertFalse(states['closed']['game_ui']['options']['menu'])
+        self.assertIn('learn:accept', states['confirm']['control_names'])
+        self.assertNotIn(states['confirm']['ui']['cursor']['frame'], range(64, 68))
+        self.assertNotIn(states['cancel']['ui']['cursor']['frame'], range(64, 68))
+        self.assertIn('learn:mode', states['cancel']['control_names'])
+        self.assertFalse({'learn:mode', 'learn:accept', 'skills:page:4'} &
+                         set(states['cancel_all']['control_names']))
+        self.assertEqual(states['cancel_all']['game_ui']['data']['skill_info']['sp'], 35)
+        self.assertIsNone(states['cancel_all']['game_ui']['npc_dialog'])
+
     def test_skill_inventory(self):
         """学习鬼斩后打开技能窗口，在两个真实窗口共存时换页和拖动，核对回包与落库。"""
         from test_skill_quickslot import drag, bar
@@ -103,7 +310,14 @@ class NpcSession(unittest.TestCase):
         events = ENTER + enter_street() + click(30,235)
         events += [dict(type='click',control=k) for k in ('npc:learn','learn:page:3','learn:skill:5','learn:accept')]
         toggle = [dict(type='key', key='K')]
-        events += [dict(type='wait_server')]
+        esc = dict(type='key', key='Escape')
+        events += [dict(type='wait_server'), dict(type='tick', milliseconds=2700),
+                   dict(type='checkpoint', name='guide')]
+        events += click(510, 180) + [dict(type='checkpoint', name='skip')]
+        events += click(345, 265) + [dict(type='checkpoint', name='resume'), esc,
+                                    dict(type='checkpoint', name='again')]
+        events += click(288, 265) + [dict(type='checkpoint', name='next'), esc,
+                                     dict(type='key', key='Enter'), dict(type='checkpoint', name='done')]
         events += [dict(type='click',control='skills:page:4'),dict(type='checkpoint', name='common'),
                    dict(type='click',control='skills:page:3')]
         events += drag((390,453),(365,135)) + [dict(type='checkpoint',name='moved')]
@@ -113,25 +327,180 @@ class NpcSession(unittest.TestCase):
         folder.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(output,folder/'skill-inventory.png')
         states = result['checkpoints']
+        guide = states['guide']['game_ui']['npc_dialog']
+        self.assertEqual((guide['tutorial'], guide['title']), (45, '技能的使用'))
+        self.assertIn('快捷栏', guide['message'])
+        self.assertIn('tutorial:downarrow', states['guide']['control_names'])
+        for name in ('skip', 'again'):
+            self.assertIn('tutorial:accept', states[name]['control_names'])
+            self.assertIn('tutorial:cancel', states[name]['control_names'])
+            self.assertIn('npc-dialog:skip', states[name]['control_names'])
+        self.assertEqual(states['resume']['game_ui']['npc_dialog'], guide)
+        self.assertNotIn('tutorial:accept', states['resume']['control_names'])
+        self.assertNotIn(45, states['resume']['game_ui']['completed_modules'])
+        self.assertEqual(states['next']['game_ui']['npc_dialog']['tutorial'], 46)
+        self.assertNotIn('tutorial:downarrow', states['next']['control_names'])
+        self.assertIsNone(states['done']['game_ui']['npc_dialog'])
+        self.assertIn(45, states['done']['game_ui']['completed_modules'])
+        self.assertIn(46, states['done']['game_ui']['completed_modules'])
+        self.assertNotIn('tutorial:downarrow', states['done']['control_names'])
         self.assertEqual([s['slot'] for s in states['common']['game_ui']['skill_inventory']],list(range(174,216)))
         self.assertIn('learn:skill:5',states['common']['control_names'])
         self.assertNotIn(0,bar(states['moved']))
         self.assertEqual(states['moved']['game_ui']['skill_inventory'][0]['icon']['id'],5)
         self.assertFalse(states['closed']['game_ui']['skill_inventory'])
         with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT module FROM character_tutorial_modules ORDER BY module').fetchall(), [(45,), (46,)])
             self.assertEqual(db.execute('SELECT skill_id,slot_index FROM character_skill_slots').fetchall(),[(5,132)])
+
+    def test_tutorial_flag(self):
+        """153 号命令按角色幂等，拒绝越界编号和无效标志，跳过没有额外应答。"""
+        peer = self.student()
+        peer.create('另一角色')
+        test_town_presence.TownPresence.select(self, peer, 0)
+        for module, reward in [(45, 2), (301, 0), (66, 1), (45, 0), (45, 1)]:
+            peer.send(153, struct.pack('<IB', module, reward))
+        self.assertEqual(peer.receive(), (1, 153, bytes([1, 0])))
+        peer.close()
+        self.stop()
+        self.start()
+        for slot, modules in [(0, [30, 45]), (1, [30])]:
+            peer = self.peer()
+            peer.roster()
+            peer.send(4, bytes([slot]))
+            kind, opcode, selection = peer.receive()
+            self.assertEqual((kind, opcode), (1, 4))
+            self.assertTrue(selection.endswith(bytes([len(modules), *modules, 0, 0, 0, 0])))
+            peer.read_player_sync()
+            peer.close()
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT module FROM character_tutorial_modules').fetchall(), [(45,)])
+
+    def test_skill_tutorial_relogin(self):
+        """正常读完两段后重启频道，再学另一技能不重复显示，跳过和读完共用同一条记录。"""
+        self.student(2).close()
+        def buy(skill):
+            """从城镇经 NPC 正常购买。"""
+            return ENTER + enter_street() + click(30,235) + [
+                dict(type='click', control=k)
+                for k in ('npc:learn','learn:page:3',f'learn:skill:{skill}','learn:accept')
+            ] + [dict(type='wait_server')]
+        page = [dict(type='tick', milliseconds=5000), dict(type='key', key='Enter')]
+        events = buy(5) + page + [dict(type='checkpoint', name='second')] + page
+        events += [dict(type='checkpoint', name='next')] + page
+        events += [dict(type='key', key='Escape'), dict(type='checkpoint', name='closed')]
+        states = self.ui(events, 'learning-read')[0]['checkpoints']
+        self.assertIn('字母', states['second']['game_ui']['npc_dialog']['message'])
+        self.assertIn('tutorial:downarrow', states['second']['control_names'])
+        self.assertEqual(states['next']['game_ui']['npc_dialog']['title'], '查看技能')
+        self.assertNotIn('tutorial:downarrow', states['next']['control_names'])
+        self.assertIsNone(states['closed']['game_ui']['npc_dialog'])
+        self.assertNotIn('skills:page:4', states['closed']['control_names'])
+        self.stop()
+        self.start()
+        result = self.ui(buy(28), 'learning-repeat')[0]
+        self.assertIn(45, result['game_ui']['completed_modules'])
+        self.assertIn(46, result['game_ui']['completed_modules'])
+        self.assertIsNone(result['game_ui']['npc_dialog'])
+        self.assertEqual(result['game_ui']['data']['skill_info']['sp'], 0)
 
     def test_skill_contract(self):
         """K 窗口打开商城后仅定位契约，退出时保留原页签且不创建订单。"""
         self.student().close()
         events=ENTER+enter_street()+[dict(type='key',key='K'),dict(type='click',control='skills:page:4'),
+            pointer(424,354),dict(type='checkpoint',name='reset'),
+            pointer(504,354),dict(type='checkpoint',name='confirm'),
             dict(type='click',control='skills:contract'),dict(type='checkpoint',name='shop'),
             dict(type='click',control='cash:exit'),dict(type='checkpoint',name='back')]
         checkpoints=self.ui(events,'skill-contract')[0]['checkpoints']
+        for button in ('reset', 'confirm'):
+            self.assertIn('skills:' + button, checkpoints[button]['control_names'])
+            self.assertIn('遗忘之契约', checkpoints[button]['ui']['help']['text'])
         self.assertIn('cash:slots',checkpoints['shop']['control_names'])
         self.assertNotIn('skills:contract',checkpoints['shop']['control_names'])
         self.assertIn('skills:contract',checkpoints['back']['control_names'])
         self.assertEqual([s['slot'] for s in checkpoints['back']['game_ui']['skill_inventory']],list(range(174,216)))
+
+    def test_learning_colors(self):
+        """等级不足覆盖图标和名称；仅 SP 不足时，受身蹲伏仍用彩色图标和白字。"""
+        from test_ui_runtime import png
+        self.student(2).close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE character_progress SET skill_points=0')
+        events = ENTER + click(373, 202) + [
+            dict(type='click', control='npc:learn'), pointer(190, 272),
+            dict(type='wheel', lines=-100), pointer(320, 250),
+        ]
+        result, path = self.ui(events, 'learning-colors')
+        pixels = png(path)[2]
+
+        def colors(x, y, width, height):
+            """按实际 RGB 像素读取，避免跨相邻像素误认颜色。"""
+            return {line[i:i+3] for line in pixels[y:y+height]
+                    for i in range(3*x, 3*(x+width), 3)}
+
+        red, digits = bytes.fromhex('ff3232'), bytes.fromhex('ff3131')
+        self.assertIn('learn:skill:186:mask', result['control_names'])
+        self.assertIn('learn:skill:178:mask', result['control_names'])
+        self.assertNotIn('learn:skill:183', result['control_names'])
+        self.assertIn(red, colors(117, 158, 100, 14))
+        self.assertIn(digits, colors(138, 175, 14, 10))
+        self.assertIn(digits, colors(192, 175, 14, 10))
+        self.assertNotIn('learn:skill:190:mask', result['control_names'])
+        self.assertIn(bytes.fromhex('ffffff'), colors(117, 330, 100, 14))
+        self.assertNotIn(red, colors(117, 330, 100, 14))
+        self.assertIn(digits, colors(138, 347, 14, 10))
+
+    def test_common_skill_mouse(self):
+        """右侧技能栏持有焦点时，跨帧点击赛丽亚教授的受身蹲伏，核对确认、扣点和落库。"""
+        from test_ui_runtime import png
+        peer = self.peer()
+        peer.roster()
+        peer.create('通用技能')
+        test_town_presence.TownPresence.select(self, peer, 0)
+        peer.close()
+        path = self.root / 'characters.sqlite'
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute('UPDATE characters SET level=2')
+            db.execute('UPDATE character_progress SET skill_points=30,sp_awarded_level=2')
+
+        events = ENTER + click(373, 202) + [
+            dict(type='click', control='npc:learn'), dict(type='click', control='skills:page:4'),
+            pointer(190, 272), dict(type='wheel', lines=-100), pointer(198, 340),
+            dict(type='checkpoint', name='hover'),
+            # 按下和释放之间重建场景，避免同一帧内完成的 click 掩盖焦点丢失。
+            dict(type='mouse', down=True), dict(type='tick', milliseconds=80),
+            dict(type='mouse', down=False), dict(type='checkpoint', name='confirm'),
+        ]
+        still = self.root / 'before-hover.png'
+        events += click(198, 340) + [dict(type='wait_server'), dict(type='tick', milliseconds=2600),
+            pointer(320, 250), dict(type='checkpoint', name='first', screenshot=str(still))]
+        events += click(364, 245)
+        result, output = self.ui(events, 'common-skill')
+        hover = result['checkpoints']['hover']
+        confirm = result['checkpoints']['confirm']
+        first = result['checkpoints']['first']
+        self.assertNotIn('learn:skill:183', hover['control_names'])
+        self.assertNotIn('learn:skill:190', first['control_names'])
+        self.assertEqual([s for s in first['control_names'] if s.startswith('learn:skill:') and s.count(':') == 2],
+                         [f'learn:skill:{v}' for v in (180, 186, 178, 188, 189)])
+        self.assertEqual(first['game_ui']['npc_dialog']['tutorial'], 45)
+        self.assertIn('tutorial:skill-bar', first['control_names'])
+        self.assertNotIn('tutorial:accept', first['control_names'])
+        self.assertEqual(result['game_ui']['npc_dialog'], first['game_ui']['npc_dialog'])
+        # 只看光标左侧的蓝色边缘，避免将鼠标自身当成技能格的悬停光。
+        before, after = png(still)[2], png(output)[2]
+        self.assertGreater(sum(after[y][359*3+2] - before[y][359*3+2] for y in range(246,272)), 0)
+        self.assertEqual(hover['ui']['skill_info']['skill'], 190)
+        self.assertIn('learn:accept', confirm['control_names'])
+        self.assertEqual(confirm['game_ui']['data']['skill_info']['sp'], 30)
+        self.assertNotIn('learn:accept', result['control_names'])
+        learned = result['game_ui']['data']['skill_info']
+        self.assertEqual(learned['sp'], 20)
+        self.assertIn([3, 190, 1], learned['skills'])
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT skill_points FROM character_progress').fetchone(), (20,))
+            self.assertEqual(db.execute('SELECT level FROM character_skills WHERE skill_id=190').fetchone(), (1,))
 
     def test_teacher(self):
         """点击林纳斯学习技能，取消后再学习，核对角色 SP 和槽位。"""
@@ -262,11 +631,23 @@ class NpcSession(unittest.TestCase):
             """点击按钮声明的原命中区。"""
             return [dict(type='click',control=name)]
         actions=ENTER+enter_street()+click(30,235)+button('npc:shop')
+        # 普通手形和购买模式都由释放格决定，按下移出不提交。
+        actions+=click(93,214)[:2]+[dict(type='checkpoint',name='held'),pointer(320,260),
+                                    dict(type='mouse',down=False),dict(type='checkpoint',name='outside')]
+        actions+=click(93,214)+button('trade:cancel')
         actions+=button('shop:buy')+[dict(type='checkpoint',name='buy')]+click(93,214)+button('trade:cancel')
         actions+=button('shop:buy')+click(93,214)+button('trade:accept')+[dict(type='wait_server')]
+        actions+=button('shop:sell')+test_equipment.right_click(378,220)+[dict(type='checkpoint',name='cancelled')]
+        actions+=click(378,220)[:2]+[pointer(93,214),dict(type='mouse',down=False),
+                                    dict(type='checkpoint',name='dropped')]+button('trade:cancel')
         actions+=button('shop:sell')+[dict(type='checkpoint',name='sell')]+click(378,220)+button('trade:accept')
         actions+=[dict(type='wait_server')]
         points=self.ui(actions,'trade')[0]['checkpoints']
+        for name in ('held','outside','cancelled'):
+            self.assertNotIn('trade:accept', points[name]['control_names'])
+        self.assertEqual(points['cancelled']['ui']['cursor']['frame'],62)
+        self.assertIn('inventory:item:10',points['cancelled']['control_names'])
+        self.assertIn('trade:accept',points['dropped']['control_names'])
         self.assertIn(points['buy']['ui']['cursor']['frame'],range(64,68))
         self.assertIn(points['sell']['ui']['cursor']['frame'],range(68,72))
         self.assertEqual(len(self.state()[1]),3)
@@ -291,6 +672,51 @@ class NpcSession(unittest.TestCase):
         p.send(25, struct.pack('<BH', 0, 9))
         self.assertEqual(p.receive(), (1, 25, struct.pack('<BIBH', 1, gold, 0, 9)))
         self.assertEqual(self.state(), (gold, [(911, 35), (123, 35), (789, 35)]))
+
+    def test_sharan_giveup_button(self):
+        """附魔师点击莎兰，逐态核对放弃副职业的实际像素，确认后只取消。"""
+        import json
+        from reference_npk import ROOT, parse_img, decode_pixels
+        from test_ui_runtime import png
+        from test_town_presence import walk
+
+        self.seed([]).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60')
+            db.execute('INSERT INTO character_area SELECT character_id,3,2,474,234,5 FROM characters')
+            db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
+            db.execute('INSERT INTO character_expert_jobs SELECT character_id,1,0 FROM characters')
+
+        def capture(name):
+            """在当前指针状态下保存菜单像素和控件位置。"""
+            return dict(type='checkpoint', name=name, screenshot=str(self.root/f'{name}.png'))
+
+        events = ENTER + enter_street() + walk('Down', 630) + walk('Left', 1460) + walk('Up', 940)
+        events += [dict(type='tick', milliseconds=6000)] + walk('Up', 580) + walk('Right', 2480)
+        events += click(400, 242) + [capture('normal'), pointer(495, 315), capture('hover'),
+                  dict(type='mouse', down=True), capture('pressed'), dict(type='mouse', down=False),
+                  dict(type='checkpoint', name='confirm'), dict(type='click', control='disjoint:cancel')]
+        cp = self.ui(events, 'sharan')[0]['checkpoints']
+        self.assertIn('disjoint:ok', cp['confirm']['control_names'])
+        root = ROOT/'dnf-client'
+        packages = json.loads((root/'ui-resources.json').read_bytes())['packages']
+        pack, entry = next((p, e) for p in packages for e in p['entries']
+                           if e['path'] == 'sprite/interface/popup02.img')
+        raw = (root/pack['output']).read_bytes()[entry['offset']:][:entry['bytes']]
+        img = parse_img(raw)
+        for name, frame in [('normal', 145), ('hover', 146), ('pressed', 147)]:
+            state = cp[name]
+            i = state['control_names'].index('npc:giveup')
+            x, y = state['ui']['states'][i]['position']
+            _, _, rows = png(self.root/f'{name}.png')
+            _, pixels = decode_pixels(raw, img, frame)
+            # 只比不透明像素，排除最右侧指针覆盖区域及透过按钮的场景动画。
+            samples = [(j % 100, j // 100, bytes((r, g, b)))
+                       for j, (b, g, r, a) in enumerate(struct.iter_unpack('4B', pixels))
+                       if a == 255 and j % 100 < 90]
+            self.assertTrue(samples)
+            self.assertEqual(b''.join(rows[y+dy][3*(x+dx):3*(x+dx+1)] for dx, dy, _ in samples),
+                             b''.join(rgb for _, _, rgb in samples), name)
 
     def test_town_windows(self):
         """镜像赛丽亚和铁匠共用 NPC 指针，菜单遮挡、对话、单件和全部修理均经过公共窗口。"""
@@ -407,7 +833,7 @@ class NpcMaterials(unittest.TestCase):
         root = ROOT / 'dnf-client'
         source = load_sources()['client']
         key = filename_key(ROOT / 'raw-exe/DNF.exe')
-        for manifest in ['npc-resources.json', 'npc-skill-resources.json', 'npc-service-resources.json', 'cash-shop-resources.json', 'mail-resources.json', 'npc-audio.json', 'upgrade-resources.json', 'upgrade-audio.json', 'town-agit-resources.json']:
+        for manifest in ['npc-resources.json', 'npc-skill-resources.json', 'npc-service-resources.json', 'cash-shop-resources.json', 'cash-shop-tags.json', 'cash-shop-digit.json', 'cash-shop-level.json', 'mail-resources.json', 'npc-audio.json', 'upgrade-resources.json', 'upgrade-audio.json', 'town-agit-resources.json']:
             for package in json.loads((root/manifest).read_bytes())['packages']:
                 name = package.get('output') or package['path']
                 target = root / name

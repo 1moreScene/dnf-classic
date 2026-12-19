@@ -43,6 +43,19 @@ RANGES = {
     'close and create': (0xA2AF80, 0xA2B1C8),
     'confirm': (0x9B40D0, 0x9B4360),
     'reply': (0x414F38, 0x415056),
+    'drill use': (0x58B87D, 0x58BC8B),
+    'drill press': (0x9693BD, 0x96949D),
+    'drill release': (0x969C32, 0x969C94),
+    'drill target': (0x952980, 0x952A0C),
+    'drill grade': (0x8DB65D, 0x8DB680),
+    'drill sockets': (0x45A3D0, 0x45A409),
+    'drill find tool': (0x486370, 0x48641F),
+    'CNRDAddAvatarSocketConfirmWindow': (0x995A60, 0x995AE2),
+    'CNRDAddAvatarSocketResultWindow': (0x995B70, 0x995BF2),
+    'drill confirm': (0x9A0DF0, 0x9A1466),
+    'ADD_AVATAR_SOCKET': (0x9A1470, 0x9A15BC),
+    'drill reply': (0x415313, 0x41547E),
+    'drill result': (0x9A15C0, 0x9A18E0),
     'colors': (0x9C0C00, 0x9C0C6C),
     'socket names': (0x9C1420, 0x9C16FC),
     'avatar info': (0x9CA2CF, 0x9CA42C),
@@ -110,7 +123,7 @@ def scripts():
 
 
 def report(server):
-    """按原地址展开窗口虚表、两张孔色跳转表、214 读写入口和素材来源。"""
+    """按原地址展开窗口虚表、两张孔色跳转表、214、219 读写入口和素材来源。"""
     raw, _, _, offset = load_pe(ROOT / 'raw-exe/DNF.exe')
     assert hashlib.sha256(raw).hexdigest() == EXE_HASH
 
@@ -138,6 +151,10 @@ def report(server):
         branches[mask] = dict(frame=word(frame + 1), string=hex(word(text + 1)), color=hex(word(color + 1)))
     assert case(0x4202B8, 0x41FFF0, 214) == 0x414F38
     assert word(0xA29EBC) == 214
+    assert case(0x4202B8, 0x41FFF0, 219) == 0x415313
+    assert word(0x9A1513) == 219
+    assert word(0xD29DFC + 0xCC) == 0x45A3D0
+    assert all(word(addr + 1) == 7421 for addr in (0x9A10E0, 0x9A10F1, 0x9A1123, 0x9A1491))
     assert wide(word(0x4409A7)).lower() == 'sprite/interface/avatar_inchant.img'
     source = server / 'src/Citris60.Server'
     paths = ('Handlers/Items/AvatarCompoundHandlers.cs', 'Data/Inventory/CharacterStore.Trade.cs',
@@ -145,10 +162,11 @@ def report(server):
     return dict(exe=EXE_HASH, pvf=sha256(ROOT / 'dnf-client/Script.pvf'),
                 language=sha256(ROOT / 'dnf-client/native/ui-numbered-zh.str'),
                 reference_server={p: sha256(source / p) for p in paths},
-                vtables={'0xeaf9d4': table(0xEAF9D4, 0x68), '0xeafa44': table(0xEAFA44, 0x60)},
+                vtables={'0xeaf9d4': table(0xEAF9D4, 0x68), '0xeafa44': table(0xEAFA44, 0x60),
+                         '0xeafaac': table(0xEAFAAC, 0x60), '0xeafb14': table(0xEAFB14, 0x60)},
                 scripts=scripts(), sockets=branches, image=wide(word(0x4409A7)),
                 count_images=[wide(word(a+1)) for a in (0x4405B6, 0x484BEE)],
-                audio=[wide(word(a+1)) for a in (0xA2AB4D, 0xA2AEA8, 0x414FDF)],
+                audio=[wide(word(a+1)) for a in (0xA2AB4D, 0xA2AEA8, 0x414FDF, 0x4153C1)],
                 ranges={k: [hex(a), hex(z), hashlib.sha256(raw[offset(a):offset(z)]).hexdigest()]
                         for k, (a, z) in RANGES.items()})
 

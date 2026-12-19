@@ -376,7 +376,7 @@ impl LaunchPhase {
         &mut self,
         r: &mut CharacterRuntime,
         effects: &mut super::player::PlayerEffects,
-        weapon: usize,
+        weapon: crate::character::weapon::WeaponSubType,
     ) -> Result<()> {
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
@@ -389,7 +389,14 @@ impl LaunchPhase {
             Self::LiftUpper if fighter::swing(r, elapsed)? => {}
             Self::AerialKnee if gunner::kick(r, body.frame)? => {}
             Self::UpperSwing(vertical) if mage::swing(r, vertical, body.frame)? => {}
-            Self::AntiairUpper if priest::swing(r, effects, weapon, body.frame)? => {}
+            Self::AntiairUpper => {
+                let crate::character::weapon::WeaponSubType::Priest(kind) = weapon else {
+                    anyhow::bail!("invalid antiair upper weapon");
+                };
+                if !priest::swing(r, effects, kind, body.frame)? {
+                    return Ok(());
+                }
+            }
             _ => return Ok(()),
         }
         *self = Self::Complete;

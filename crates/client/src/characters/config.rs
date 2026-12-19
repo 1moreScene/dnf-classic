@@ -8,12 +8,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const RECIPIENTS: &str = "LATEST SEND TO NAME";
 const FILTER: &str = "CHATTING FILTER";
+const QUEST_GUIDE: [&str; crate::game_ui::quest::TRACK_LIMIT] = [
+    "ESCALADE QUEST GUIDE 1",
+    "ESCALADE QUEST GUIDE 2",
+    "ESCALADE QUEST GUIDE 3",
+];
 const KEY: &str = "SKILL COMMAND SEAL";
 // B2DDC0 遍历技能编号，数量与快捷栏槽数无关。
 const COUNT: usize = 0xde;
 
-pub(super) struct CNRDConfigFile {
+#[derive(Clone, Debug)]
+pub(crate) struct CNRDConfigFile {
     path: PathBuf,
     section: String,
 }
@@ -119,6 +126,26 @@ impl CNRDConfigFile {
             .flatten()
     }
 
+    /// 555FBC 对应角色配置 36..38，负值为空位。
+    pub(super) fn load_quest_guide(&self) -> Result<Vec<u16>> {
+        let text = self.read()?;
+        let lines: Vec<_> = text.lines().collect();
+        Ok(QUEST_GUIDE
+            .iter()
+            .filter_map(|key| self.integer(&lines, key)?.try_into().ok())
+            .collect())
+    }
+
+    /// 553110 保持追踪次序，取消的槽必须覆盖为 -1。
+    pub(super) fn save_quest_guide(&self, ids: &[u16]) -> Result<()> {
+        let entries: Vec<_> = QUEST_GUIDE
+            .iter()
+            .enumerate()
+            .map(|(i, key)| format!("{key}={}", ids.get(i).copied().map_or(-1, i32::from)))
+            .collect();
+        self.save_entries(&entries)
+    }
+
     /// 从当前账号段恢复大区、页号与选中位置。统一列表不按原 SELECT CHANNEL TYPE 筛选。
     pub(super) fn load_channel(&self, group: u8, per_page: usize) -> Result<Option<i32>> {
         let text = self.read()?;
@@ -161,7 +188,7 @@ impl CNRDConfigFile {
     }
 
     /// B2C610 经 GetPrivateProfileStructW 读取定长字节和末尾累加校验，校验失败不套用。
-    fn load_flags<const N: usize>(&self, name: &str) -> Result<Option<[u8; N]>> {
+    fn load_struct<const N: usize>(&self, name: &str) -> Result<Option<[u8; N]>> {
         let text = self.read()?;
         let lines: Vec<_> = text.lines().collect();
         let Some((_, value)) = self
@@ -180,13 +207,76 @@ impl CNRDConfigFile {
         let mut flags = [0; N];
         for (index, flag) in flags.iter_mut().enumerate() {
             *flag = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)?;
-            ensure!(*flag <= 1, "invalid {name} flag");
         }
         ensure!(
             checksum(&flags) == u8::from_str_radix(&value[N * 2..], 16)?,
             "invalid {name} checksum"
         );
         Ok(Some(flags))
+    }
+
+    /// A93F6E 从角色段读取四个 AVATAR_CODY 结构。首字节是使用标记，随后有三个对齐字节。
+    pub(crate) fn load_avatar_cody(&self, index: usize) -> Result<Option<[u32; 9]>> {
+        ensure!(index < 4, "invalid AVATAR_CODY index");
+        let Some(raw) = self.load_struct::<40>(&format!("AVATAR_CODY_{}", index + 1))? else {
+            return Ok(None);
+        };
+        let mut slots = [u32::MAX; 9];
+        for (id, bytes) in slots.iter_mut().zip(raw[4..].chunks_exact(4)) {
+            *id = u32::from_le_bytes(bytes.try_into()?);
+        }
+        Ok((raw[0] == 1).then_some(slots))
+    }
+
+    /// A88780..A8883D 向键号 30..33 保存九个装扮编号，空部位写 -1。
+    pub(crate) fn save_avatar_cody(&self, index: usize, slots: &[u32; 9]) -> Result<()> {
+        ensure!(index < 4, "invalid AVATAR_CODY index");
+        let mut raw = [0; 40];
+        raw[0] = 1;
+        for (bytes, id) in raw[4..].chunks_exact_mut(4).zip(slots) {
+            bytes.copy_from_slice(&id.to_le_bytes());
+        }
+        self.save_struct(&format!("AVATAR_CODY_{}", index + 1), &raw)
+    }
+
+    /// 聊天筛选和技能封印的每一字节只能取 0 或 1。
+    fn load_flags<const N: usize>(&self, name: &str) -> Result<Option<[u8; N]>> {
+        let value = self.load_struct::<N>(name)?;
+        ensure!(
+            value.as_ref().is_none_or(|v| v.iter().all(|&b| b <= 1)),
+            "invalid {name} flag"
+        );
+        Ok(value)
+    }
+
+    /// 9FD78E 读账号键 22，十个 32 宽字符的槽，空槽不进入候选框。
+    pub(super) fn load_recipients(&self) -> Result<Vec<String>> {
+        let Some(bytes) = self.load_struct::<0x280>(RECIPIENTS)? else {
+            return Ok(Vec::new());
+        };
+        let mut names = Vec::new();
+        for row in bytes.chunks_exact(0x40) {
+            let wide: Vec<_> = row
+                .chunks_exact(2)
+                .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                .take_while(|&u| u != 0)
+                .collect();
+            if !wide.is_empty() {
+                names.push(String::from_utf16(&wide)?);
+            }
+        }
+        Ok(names)
+    }
+
+    /// 9FE1E1..9FE261 清空整个结构后依次写回宽字符姓名，保留行尾零。
+    pub(super) fn save_recipients(&self, names: &[String]) -> Result<()> {
+        let mut bytes = [0; 0x280];
+        for (row, name) in bytes.chunks_exact_mut(0x40).zip(names) {
+            for (pair, unit) in row.chunks_exact_mut(2).zip(name.encode_utf16().take(31)) {
+                pair.copy_from_slice(&unit.to_le_bytes());
+            }
+        }
+        self.save_struct(RECIPIENTS, &bytes)
     }
 
     /// A66E90 从账号段读取按消息类别排列的六列筛选值。
@@ -196,7 +286,7 @@ impl CNRDConfigFile {
 
     /// A67010 将六列筛选值作为同一份定长结构保存。
     pub(super) fn save_filter(&self, flags: &[u8; 126]) -> Result<()> {
-        self.save_flags(FILTER, flags)
+        self.save_struct(FILTER, flags)
     }
 
     /// 428CF8 在技能安装后静默恢复，沿用 561DE0 的空指令与重复值检查。
@@ -228,11 +318,11 @@ impl CNRDConfigFile {
                     .is_some_and(|skill| skill.command_blocked),
             )
         });
-        self.save_flags(KEY, &seals)
+        self.save_struct(KEY, &seals)
     }
 
-    /// 两个配置段共用原有校验、文件锁和原子写回流程。
-    fn save_flags(&self, name: &str, flags: &[u8]) -> Result<()> {
+    /// 定长结构共用原有校验、文件锁和原子写回流程。
+    fn save_struct(&self, name: &str, flags: &[u8]) -> Result<()> {
         let mut entry = format!("{name}=");
         for byte in flags.iter().copied().chain([checksum(flags)]) {
             std::fmt::Write::write_fmt(&mut entry, format_args!("{byte:02X}"))?;

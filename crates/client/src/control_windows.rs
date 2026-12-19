@@ -13,6 +13,9 @@ pub struct ControlWindow {
     pub generation: u64,
     pub rect: [i32; 4],
     pub title_rect: [i32; 4],
+    /// 只随悬停显示的边框和标题，后续任务行保持可见。
+    #[serde(skip)]
+    pub(crate) hover_frame_end: Option<usize>,
 }
 
 impl Scene {
@@ -43,12 +46,30 @@ impl Scene {
             generation,
             rect,
             title_rect,
+            hover_frame_end: None,
         });
         if focused {
             self.control_window_focus = Some(index);
         }
         Ok(())
     }
+    /// A21350、A214B0 在样式 0 和 6 间切换。窗口拖动期间即使指针短暂离开仍显示标题。
+    pub(crate) fn update_hover_frames(&mut self) {
+        for (index, window) in self.control_windows.iter().enumerate() {
+            let Some(end) = window.hover_frame_end else { continue };
+            let visible = self.window_focused && window.first >= self.modal_start
+                && (self.control_window_drag.is_some_and(|(w, _)| w == index)
+                    || self.pressed.is_some_and(|(control, _)| (window.first..window.end).contains(&control))
+                    || self.pointer.is_some_and(|p| {
+                        (contains(window.rect, p) || contains(window.title_rect, p))
+                            && self.window_allows_hover(window.first, p)
+                    }));
+            for state in &mut self.states[window.first..end] {
+                state.visible = visible;
+            }
+        }
+    }
+
     /// 按子控件所有权查找窗口，不依赖业务控件命名或坐标重叠推断。
     pub(crate) fn control_window(&self, control: usize) -> Option<usize> {
         self.control_windows
@@ -118,6 +139,10 @@ impl Scene {
             state.position[0] += delta[0];
             state.position[1] += delta[1];
         }
+        for (_, rect) in self.activation_rects.range_mut(window.first..window.end) {
+            rect[0] += delta[0];
+            rect[1] += delta[1];
+        }
         window.rect[0] = next[0];
         window.rect[1] = next[1];
         window.title_rect[0] += delta[0];
@@ -145,7 +170,8 @@ impl Scene {
         self.control_windows
             .iter()
             .rposition(|window| {
-                contains(window.rect, pointer) || contains(window.title_rect, pointer)
+                window.end > self.modal_start
+                    && (contains(window.rect, pointer) || contains(window.title_rect, pointer))
             })
             .is_none_or(|top| self.control_window(control) == Some(top))
     }
@@ -176,6 +202,7 @@ impl Scene {
                     || matches!(
                         previous.specs[id],
                         dnf_pvf::ui::Parameters::Button(_)
+                            | dnf_pvf::ui::Parameters::TextButton { .. }
                             | dnf_pvf::ui::Parameters::BasicButton { .. }
                             | dnf_pvf::ui::Parameters::BasicComboBox(_)
                             | dnf_pvf::ui::Parameters::EditBox(_)

@@ -23,7 +23,7 @@
 | [/etc motion] | 168 | 158 | equipment/monster/headlessknight/headlessknight.equ:37 | 词法识别；语义待验证 |
 | [/expand ani] | 25 | 25 | equipment/character/priest/avatar/belt/aweapon_beastearl.equ:74 | 词法识别；语义待验证 |
 | [/hide equipment] | 265 | 265 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:50 | 词法识别；语义待验证 |
-| [/hide growtype avatar] | 3 | 3 | equipment/character/mage/avatar/coat/acoat_52783.equ:60 | 词法识别；语义待验证 |
+| [/hide growtype avatar] | 3 | 3 | equipment/character/mage/avatar/coat/acoat_52783.equ:60 | 结束隐藏转职外观的编号列表 |
 | [/hide layer] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:57 | 词法识别；语义待验证 |
 | [/if] | 1322 | 1030 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:60 | 词法识别；语义待验证 |
 | [/int data] | 1721 | 1721 | stackable/recipe/nrcp_coat_lt_2choro64.equ:47 | 词法识别；语义待验证 |
@@ -149,7 +149,7 @@
 | [hardcoding cooltime] | 2 | 2 | equipment/character/priest/weapon/axe/axe_mecatau.equ:68 | 普通装备 · 装备实例的专用冷却毫秒数，截止时刻仍在冷却内。冰波按尝试计时，霸体落雷按成功计时 |
 | [hatch item id] | 1 | 1 | sample/creaturesample.equ:39 | 词法识别；语义待验证 |
 | [hide equipment] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:48 | 词法识别；语义待验证 |
-| [hide growtype avatar] | 3 | 3 | equipment/character/mage/avatar/coat/acoat_52783.equ:56 | 词法识别；语义待验证 |
+| [hide growtype avatar] | 3 | 3 | equipment/character/mage/avatar/coat/acoat_52783.equ:56 | 隐藏转职外观的编号列表，按成长字节低四位与当前穿戴逐项匹配 |
 | [hide layer] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:51 | 词法识别；语义待验证 |
 | [hit recovery] | 3375 | 3374 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:58 | 词法识别；语义待验证 |
 | [hit] | 191 | 170 | equipment/character/common/title/tcg_guarder30.equ:52 | 普通装备条件 · 被击事件 1，使用实际碰撞源与本次扣血前的生命值 |

@@ -143,42 +143,58 @@ impl Client {
                 ensure!(progress < 1 << 27, "invalid building progress");
                 reply = Reply::Progress(progress);
             }
-            Request::Finish(..) => {
-                let kind = r.u8()?;
-                let experience = r.u32()?;
-                if kind == 0 {
-                    let n = r.u8()?;
-                    r.take(usize::from(n) * 7)?;
-                } else {
-                    ensure!((1..=6).contains(&kind), "unexpected quest type");
-                }
-                match r.u8()? {
-                    0 => {
-                        let mut items = Vec::new();
-                        for _ in 0..r.u8()? {
-                            r.u16()?;
-                            items.push([r.u32()?, r.u32()?]);
-                            r.take(3)?;
-                        }
-                        reply = Reply::Reward(Reward { experience, items });
-                    }
-                    // 41718B..4171A4 进化分支只清除已装备宠物的标记。
-                    10 => {}
-                    1 | 2 | 20 => {
-                        r.u8()?;
-                        for _ in 0..2 {
-                            let n = r.u8()?;
-                            r.take(usize::from(n) * 3)?;
-                        }
-                    }
-                    _ => anyhow::bail!("unexpected quest reward"),
-                }
-            }
+            Request::Finish(..) => reply = Reply::finish_payload(&mut r)?,
             Request::GiveUp(_) => {}
         }
         r.finish()?;
         if matches!(request, Request::GiveUp(_) | Request::Finish(..)) {
             self.wait(0, ACCEPTABLE_QUEST_LIST)?;
+        }
+        Ok(reply)
+    }
+}
+
+impl Reply {
+    /// 从命令 36 的完整成功回包还原奖励，供离线回放复用在线解析。
+    pub fn finish_response(id: u16, body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        ensure!(r.u8()? == 1 && r.u16()? == id, "unexpected quest response");
+        let reply = Self::finish_payload(&mut r)?;
+        r.finish()?;
+        Ok(reply)
+    }
+
+    /// 416D31..417220 根据任务种类读取扣料行，再依据奖励类型读取物品、进化或职业。
+    fn finish_payload(r: &mut Reader<'_>) -> Result<Self> {
+        let mut reply = Reply::Done;
+        let kind = r.u8()?;
+        let experience = r.u32()?;
+        if kind == 0 {
+            let n = r.u8()?;
+            r.take(usize::from(n) * 7)?;
+        } else {
+            ensure!((1..=6).contains(&kind), "unexpected quest type");
+        }
+        match r.u8()? {
+            0 => {
+                let mut items = Vec::new();
+                for _ in 0..r.u8()? {
+                    r.u16()?;
+                    items.push([r.u32()?, r.u32()?]);
+                    r.take(3)?;
+                }
+                reply = Reply::Reward(Reward { experience, items });
+            }
+            // 41718B..4171A4 进化分支只清除已装备宠物的标记。
+            10 => {}
+            1 | 2 | 20 => {
+                r.u8()?;
+                for _ in 0..2 {
+                    let n = r.u8()?;
+                    r.take(usize::from(n) * 3)?;
+                }
+            }
+            _ => anyhow::bail!("unexpected quest reward"),
         }
         Ok(reply)
     }

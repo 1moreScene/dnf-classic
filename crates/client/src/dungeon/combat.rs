@@ -252,6 +252,7 @@ impl RoomCombat {
         assets.mount("dungeon-loot.json")?;
         assets.mount("loot-feedback.json")?;
         assets.mount("dungeon-monsters-resources.json")?;
+        assets.mount("dungeon-monster-attacks-resources.json")?;
         assets.mount("dungeon-monster-hud.json")?;
         assets.mount("dungeon-summons-resources.json")?;
         assets.mount("equipment-apc-resources.json")?;
@@ -665,7 +666,7 @@ impl DungeonScene {
         let place = |a: &mut ActiveCharacter| -> Result<[i32; 2]> {
             let point = room.spawn_at(a.actor_id, a.player.runtime.footprint, gate.area())?;
             a.player.runtime.resources.statuses.transfer_sources(&members, &apcs);
-            a.player.runtime.leave_room_objects(now)?;
+            a.player.leave_room_objects(now)?;
             a.effects.change_room(room.start.map_random_seed, now);
             for axis in &mut a.player.runtime.physics.axes {
                 axis.velocity = 0.;

@@ -1,11 +1,12 @@
 //! 6B4480 的创建附加数据和 6B37A0 的状态变化。范围只在状态 3 存在。
 use super::*;
+use crate::character::weapon::PriestWeapon;
 use crate::character::equipment_effects::{AuraActor, CNRDAuraModule, object_distance};
 use dnf_pvf::equipment::{ChangeStatus, ItemAura};
 
 pub(crate) struct Field {
     phase: u8,
-    weapon: usize,
+    weapon: PriestWeapon,
     impact: i32,
     aura: CNRDAuraModule,
     removed: Option<i32>,
@@ -70,7 +71,7 @@ impl PassiveObject {
             _ => None,
         }
         .map(|i| {
-            let [_, r, g, b] = COLORS[field.weapon][i].to_be_bytes();
+            let [_, r, g, b] = COLORS[field.weapon.index()][i].to_be_bytes();
             [r, g, b]
         });
         let alpha = field
@@ -82,19 +83,18 @@ impl PassiveObject {
 
     /// 6B3D80 的能力是等级列的原数值，只有暴击与最后一类按十分之一换算。
     pub(crate) fn install_driver(&mut self, data: [u8; 6]) -> Result<()> {
-        let weapon = usize::from(data[1]);
+        let weapon = PriestWeapon::try_from(i32::from(data[1])).map_err(anyhow::Error::msg)?;
         ensure!(
-            weapon < 5
-                && data[0] <= 1
+            data[0] <= 1
                 && matches!(self.definition.class, factory::Class::WillDriver(_)),
             "invalid WillDriver payload"
         );
         let value = f32::from(u16::from_le_bytes([data[2], data[3]]));
         let impact = i32::from(u16::from_le_bytes([data[4], data[5]])) / 2;
         let change = ChangeStatus {
-            kind: [15, 0, 10, 11, 33][weapon],
+            kind: [15, 0, 10, 11, 33][weapon.index()],
             percent: false,
-            value: value * [0.1, 1., 1., 1., -0.1][weapon],
+            value: value * [0.1, 1., 1., 1., -0.1][weapon.index()],
         };
         self.will_driver = Some(Box::new(Field {
             phase: data[0],
@@ -144,7 +144,7 @@ impl PassiveObject {
                 }
                 self.class_sound("WD_CRASH");
                 self.class_sound(
-                    ["WD_CROSS", "WD_ROSANY", "WD_CROSS", "WD_SCYTHE", "WD_AXE"][weapon],
+                    ["WD_CROSS", "WD_ROSANY", "WD_CROSS", "WD_SCYTHE", "WD_AXE"][weapon.index()],
                 );
             }
             (Some(2 | 3), 4) => {
@@ -225,6 +225,7 @@ impl ObjectWorld {
     /// 原物件以自己的位置做 250 毫秒扫描，角色移动不拖动范围中心。
     pub fn advance_object_auras(&mut self, now: i32, team: u16, actors: &[AuraActor]) {
         for o in &mut self.instances {
+            if !o.dead && o.khazan.is_some(){o.scan_khazan(now,team,actors);}
             if o.dead || o.received_state != Some(3) || o.will_driver.is_none() {
                 continue;
             }
@@ -242,6 +243,11 @@ impl ObjectWorld {
 
     /// 将存活的范围模块交给与装备共用的属性投影。
     pub fn object_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
+        self.driver_auras().chain(self.instances.iter().filter(|o|!o.dead)
+            .filter_map(|o|Some(&o.khazan.as_ref()?.aura)))
+    }
+    /// 武器祝福与需要按组比较属性的场地分别结算。
+    pub(crate) fn driver_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
         self.instances
             .iter()
             .filter(|o| !o.dead && o.received_state == Some(3))

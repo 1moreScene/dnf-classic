@@ -96,6 +96,59 @@ class SkillSlots(unittest.TestCase):
         for pair in (saved, restored):
             self.assertEqual([sealed(result['read']) for result in pair], [{5}, {46}])
 
+    def test_command_mode_cursor(self):
+        """点击技能栏底部按钮后，指针在空格和快捷栏保持对应动画，退出模式后恢复。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('技能光标')
+        peer.close()
+        down, up = [dict(type='mouse', down=value) for value in (True, False)]
+        events = ENTER + [dict(type='key', key='K'), pointer(410, 379),
+                          dict(type='checkpoint', name='normal')]
+        for x, name in ((410, 'lock'), (490, 'unlock')):
+            events += [pointer(x, 379), down, up, dict(type='checkpoint', name=name+'-button'),
+                       pointer(365, 255), dict(type='checkpoint', name=name),
+                       pointer(420, 451), down, dict(type='checkpoint', name=name+'-down'),
+                       up, dict(type='checkpoint', name=name+'-up')]
+        events += [dict(type='key', key='Escape'), pointer(365, 255),
+                   dict(type='checkpoint', name='reset')]
+        result, _ = self.ui(events)
+        points = result['checkpoints']
+        frames = {name: state['ui']['cursor']['frame'] for name, state in points.items()}
+        self.assertEqual((frames['normal'], frames['reset']), (62, 62))
+        for name, last in (('lock', 160), ('unlock', 164)):
+            for suffix in ('-button', '', '-up'):
+                self.assertIn(frames[name+suffix], range(last-3, last+1))
+            self.assertEqual(frames[name+'-down'], last)
+        self.assertEqual(sealed(points['lock-up']), {46})
+        self.assertEqual(sealed(points['unlock-up']), set())
+
+    def test_cancel_command_cursor(self):
+        """右键在快捷栏、K 窗口和地图取消模式，取消后下一次右键才切换封印。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('取消封印')
+        peer.close()
+        down, up = [dict(type='mouse', down=value) for value in (True, False)]
+        events = ENTER + [dict(type='key', key='K')]
+        for name, x, y in [('bar', 420, 451), ('panel', 367, 138), ('map', 170, 274)]:
+            events += [pointer(410, 379), down, up, dict(type='checkpoint', name=name+'-armed')]
+            events += right(x, y) + [pointer(365, 255), dict(type='checkpoint', name=name)]
+        events += right(420, 451) + [dict(type='checkpoint', name='normal')]
+        # 从另一个槽按下，解除命中释放格。重复解除不能反向封印。
+        events += [pointer(490, 379), down, up, pointer(390, 451), down, pointer(420, 451), up,
+                   dict(type='checkpoint', name='cross'), down, up, dict(type='checkpoint', name='repeat')]
+        points = self.ui(events)[0]['checkpoints']
+        for name in ('bar', 'panel', 'map'):
+            self.assertIn(points[name+'-armed']['ui']['cursor']['frame'], range(157, 161))
+            self.assertEqual(points[name]['ui']['cursor']['frame'], 62)
+            self.assertFalse(sealed(points[name]))
+            self.assertFalse(seals_played(points[name]))
+        self.assertEqual(sealed(points['normal']), {46})
+        for name in ('cross', 'repeat'):
+            self.assertFalse(sealed(points[name]))
+            self.assertIn(points[name]['ui']['cursor']['frame'], range(161, 165))
+
     def test_command_seal_persistence(self):
         """封印按技能号保存，跨客户端进程和换位仍有效，不污染同职业的其他角色。"""
         peer = self.peer()
@@ -372,7 +425,7 @@ class SkillSlots(unittest.TestCase):
                     ref.sprite('interface/exskillquickslot.img', 0, (x, y))
                 ref.sprite('character/swordman/effect/skillicon.img', 94, (x, y))
                 ref.sprite('interface/skillbuywindow.img', 60, (x+9, y))
-                ref.sprite('interface/skillbuywindow.img', 62, (x+23, y))
+                ref.sprite('interface/skillbuywindow.img', 62, (x+24, y))
                 ref.sprite('interface/base.img', 0x9c, (x, y))
                 if mask is not None:
                     ref.sprite('interface/base.img', 84, (x, y), alpha=alpha, clip=(x, y, x+28, y+mask))

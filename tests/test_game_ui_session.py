@@ -72,7 +72,7 @@ class GameUiSession(unittest.TestCase):
                 ids=[row[0] for row in database.execute("SELECT character_id FROM characters ORDER BY slot_index")]
                 database.execute("INSERT INTO account_currency(account_id,cera) SELECT account_id,987654 FROM characters WHERE character_id=?",(ids[0],))
                 for identity,gold,experience in [(ids[0],1234567,500),(ids[1],654,750)]:
-                    database.execute("INSERT INTO character_progress(character_id,gold,revival_coins,win_points,experience,skill_points,cargo_capacity) VALUES(?,?,4,17,?,9,16)",(identity,gold,experience))
+                    database.execute("UPDATE character_progress SET gold=?,revival_coins=4,win_points=17,experience=?,skill_points=9,cargo_capacity=16 WHERE character_id=?",(gold,experience,identity))
                 database.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(?,0,9,27000,123)",(ids[0],))
                 database.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(?,3,9,27000,123)",(ids[0],))
         return ids
@@ -187,20 +187,23 @@ class GameUiSession(unittest.TestCase):
         self.prepare()
         point=lambda name:dict(type='checkpoint',name=name)
         events=[dict(type='wait_server'),dict(type='pointer',x=10,y=10),dict(type='key',key='Enter'),dict(type='wait_server'),point('entry'),
-            dict(type='pointer',x=620,y=160),point('normal'),dict(type='mouse',down=True),point('world-down'),
+            # 右侧 (620,160) 已能点到邮箱，这里只测空白地图的基础指针。
+            dict(type='pointer',x=10,y=160),point('normal'),dict(type='mouse',down=True),point('world-down'),
             dict(type='key',key='I'),dict(type='key',key='M'),point('rebuilt-down'),dict(type='tick',milliseconds=2100),point('resident'),
             dict(type='key',key='I'),dict(type='mouse',down=False),dict(type='tick',milliseconds=1999),point('before-idle'),
-            dict(type='tick',milliseconds=1),point('idle'),dict(type='right_mouse',down=True),point('right-wake'),dict(type='right_mouse',down=False),
-            dict(type='tick',milliseconds=2000),point('idle-again'),dict(type='pointer',x=621,y=160),point('moved'),dict(type='mouse',down=True),
+            dict(type='tick',milliseconds=1),point('idle'),dict(type='right_mouse',down=True),point('right-wake'),
+            dict(type='tick',milliseconds=2100),point('right-held'),dict(type='right_mouse',down=False),
+            dict(type='tick',milliseconds=2000),point('idle-again'),dict(type='pointer',x=11,y=160),point('moved'),dict(type='mouse',down=True),
+            dict(type='tick',milliseconds=2100),point('left-held'),
             dict(type='window_focus',value=False),point('lost'),dict(type='window_focus',value=True),point('gained'),dict(type='pointer_leave'),point('outside'),
-            dict(type='pointer',x=621,y=160),point('returned'),dict(type='key',key='Escape'),dict(type='key',key='Escape'), dict(type='click', control='system:character'),dict(type='wait_server'),dict(type='pointer',x=621,y=160),point('roster'),
+            dict(type='pointer',x=11,y=160),point('returned'),dict(type='key',key='Escape'),dict(type='key',key='Escape'), dict(type='click', control='system:character'),dict(type='wait_server'),dict(type='pointer',x=11,y=160),point('roster'),
             dict(type='key',key='Enter'),dict(type='wait_server'),point('reentered')]
         report,_=self.ui(events,'cursor-lifecycle');points=report['checkpoints']
         cursor=lambda name:points[name]['ui']['cursor']
         self.assertEqual(cursor('entry')['position'],[10,10])
-        for name in ['normal','right-wake','moved','gained','returned','reentered']:
+        for name in ['normal','right-wake','right-held','moved','gained','returned','reentered']:
             self.assertEqual((cursor(name)['frame'],cursor(name)['visible'],cursor(name)['owns_pointer']),(62,True,True),name)
-        for name in ['world-down','rebuilt-down','resident']:
+        for name in ['world-down','rebuilt-down','resident','left-held']:
             self.assertEqual((cursor(name)['frame'],cursor(name)['visible']),(63,True),name)
         self.assertTrue(cursor('before-idle')['visible'])
         for name in ['idle','idle-again']:
@@ -209,7 +212,7 @@ class GameUiSession(unittest.TestCase):
         for name in ['lost','outside']:
             self.assertFalse(cursor(name)['visible']);self.assertFalse(cursor(name)['owns_pointer'])
         self.assertEqual(cursor('lost')['frame'],62)
-        self.assertEqual(cursor('reentered')['position'],[621,160])
+        self.assertEqual(cursor('reentered')['position'],[11,160])
         self.assertEqual((cursor('roster')['frame'],cursor('roster')['visible']), (62, True))
         self.assertEqual(len(self.visible(points['before-idle'])),1)
         self.assertEqual(self.visible(points['before-idle'])[0]['kind'],dict(Popup=27))

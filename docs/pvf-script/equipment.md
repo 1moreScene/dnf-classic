@@ -45,7 +45,7 @@
 | [layer variation] | 有符号层号和目录。20,789 次带 `<include>` 和 LAY 路径，含展开动画。另 13 次是皮肤的 `pinkghosthand` 声明，无 include，单独保存，未恢复专用消费者。 |
 | [hide equipment] … [/hide equipment]、[hide layer] … [/hide layer] | 装备类型列表和整数层号列表。仅移除指定部位中匹配的层。 |
 | [clear avatar] | 一整数。等于 1 时使用同槽 look，未指定时使用职业默认外观。 |
-| [hide growtype avatar] … [/hide growtype avatar] | 转职编号列表。保存，未接转职效果显隐。 |
+| [hide growtype avatar] … [/hide growtype avatar] | 穿戴时隐藏列表内转职编号对应的外观层，卸下后恢复。名称和技能不变。 |
 | [avatar type select] … [/avatar type select] | 每行五整数，随后按第五项读取插槽字符串。当前出现 A、B、C、D、S。`0x8DDF6C` 起有五次整数读取，读取前还有默认项构造。按显式行核验孔位类型和排列。未开孔允许全零。商城购买和价格处理暂缓。 |
 | [avatar select ability] … [/avatar select ability] | `0x8D7973` 起读取选择项。属性名、操作符和有限浮点值，或 `[SKILL_LEVEL]`、职业、技能编号及等级。允许混排，保留绝对防御的 3.5。按装扮实例的 durability 零基下标消费，技能追加只作用于本职业或公共已学技能。 |
 | [avatar func filter]、[part set index]、[special ability]、[chat emoticon index]、[required full set for chatting emoticon] | 各一个整数。part set index 用于计件套装。筛选、表情和 special ability 的旗标语义待查。 |

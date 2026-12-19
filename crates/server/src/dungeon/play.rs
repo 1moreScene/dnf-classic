@@ -14,6 +14,8 @@ mod tests;
 mod loot_tests;
 #[derive(Default)]
 pub(crate) struct Combat {
+    /// DungeonWorldState.questRoom 在本次挑战建房时确定，所有席位共用，折返复用已加载房间。
+    pub(super) quest_room: Option<dnf_game::dungeon::QuestRoomOverride>,
     next_uid: Option<u16>,
     next_drop: u16,
     /// PartyDungeonRun.LastLootSlot 在房间之间保持，只在物品分配提交后推进。
@@ -193,7 +195,7 @@ impl Combat {
         self.masters.clear();
         self.item_apcs.clear();
         self.boss_clear = None;
-        self.creature_exp = entry.script().uses_fatigue();
+        self.creature_exp = !entry.is_tutorial() && entry.script().uses_fatigue();
         self.companions.extend(
             monsters
                 .iter()
@@ -334,12 +336,16 @@ impl Combat {
         let info = if entry.visited(pos) {
             MapInfo::Reuse
         } else {
-            let map_index = *layout
-                .rooms
-                .iter()
-                .find(|r| r.position == pos)
-                .and_then(|r| r.maps.choose(&mut rng))
-                .context("missing MAP candidate")?;
+            let map_index = if let Some(room) = self.quest_room.filter(|r| r.position == pos) {
+                room.map
+            } else {
+                *layout
+                    .rooms
+                    .iter()
+                    .find(|r| r.position == pos)
+                    .and_then(|r| r.maps.choose(&mut rng))
+                    .context("missing MAP candidate")?
+            };
             MapInfo::Create(self.prepare_room(pvf,entry,maps,map_index,seats.iter().flatten().count(),pos)?)
         };
         // 地图 APC 使用频道分配的唯一编号，召唤 APC 过门时避开这些编号。
