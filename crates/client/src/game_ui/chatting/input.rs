@@ -22,9 +22,29 @@ pub(super) struct ChatInput {
     hover: Option<i32>,
     draft: String,
     rate: ChatRate,
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    rescue_items: Option<bool>,
 }
 
 impl ChatInput {
+    /// A5D170、401AD0、A5C130 按空格分词并完整匹配首词。ping 是项目的本机调试命令。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    fn run_command(&mut self, text: &str) -> bool {
+        let mut words = text.split(' ').filter(|word| !word.is_empty());
+        match (words.next(), words.next(), words.next()) {
+            (Some("//ping"), Some(ms), None) => crate::characters::pvp_delay::set_from_text(ms),
+            (Some("//itemeffecttest"), None, None) => {
+                dnf_game::character::equipment_effects::toggle_item_effect_test();
+                true
+            }
+            (Some(name @ ("//角色卡住" | "//装备卡住")), None, None) => {
+                self.rescue_items = Some(name == "//装备卡住");
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// A5CB0F..A5D034 的六组频道前缀。未处理的指令不能随普通正文发到当前频道。
     fn has_channel_prefix(text: &str) -> bool {
         text.trim_start_matches('\u{feff}')
@@ -138,6 +158,12 @@ impl ChatInput {
 }
 
 impl CNRDChatting {
+    /// 交回当前角色所在场景立即执行，不能把脱困请求带入下一张地图。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(crate) fn take_rescue(&mut self) -> Option<bool> {
+        self.input.rescue_items.take()
+    }
+
     /// 让场景按键分派在收到按下时就能屏蔽移动、攻击和窗口快捷键。
     pub(crate) fn editing(&self) -> bool {
         self.input.open
@@ -201,6 +227,7 @@ impl CNRDChatting {
         scene: &mut Scene,
         font: &mut Font,
         actor: u16,
+        in_pvp: bool,
     ) -> Result<Option<Vec<u8>>> {
         if !self.input.open {
             self.input.open = true;
@@ -222,13 +249,31 @@ impl CNRDChatting {
                     input.close();
                     return Ok(None);
                 }
+                // A63B6C 在发言和计时前分派。未支持或输入错误的命令留在编辑框，不能广播。
+                if dnf_protocol::chat::is_command(&text) {
+                    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                    {
+                        if input.run_command(&text) {
+                            input.close();
+                        } else if dnf_protocol::chat::gm::parse(&text).is_some()
+                            && let Ok(body) = Channel::Nearby.command(actor, &text)
+                        {
+                            input.close();
+                            return Ok(Some(body));
+                        }
+                    }
+                    return Ok(None);
+                }
                 if (input.party && !self.party_enabled) || ChatInput::has_channel_prefix(&text) {
                     return Ok(None);
                 }
-                let channel = if input.party || self.dungeon {
-                    Channel::Party
-                } else {
-                    Channel::Nearby
+                // A63A84…A63AF2 场景 4 的战斗与待机共用房间页，不强制转成地下城队伍。
+                let channel = match (in_pvp, input.party) {
+                    (true, true) => Channel::PvpTeam,
+                    (true, false) => Channel::PvpRoom,
+                    (false, true) => Channel::Party,
+                    (false, false) if self.dungeon => Channel::Party,
+                    _ => Channel::Nearby,
                 };
                 if let Ok(body) = channel.command(actor, &text) {
                     input.close();

@@ -21,6 +21,11 @@ pub(super) struct Selection {
     last_click: Option<(u8, u64)>,
 }
 impl Selection {
+    /// 440150 比较已连接频道的类型，频道编号和大区编号均不能代替它。
+    pub(super) fn on_air(&self, info: Option<&ChannelInfo>) -> bool {
+        info.is_some_and(|c| self.script.channel(c.group, c.number).is_ok_and(|row| row.kind == 7))
+    }
+
     /// 账号直连先采用本机 PVF，交互入口只在完整下载并解析后替换。
     pub(super) fn new(assets: &Assets) -> Result<Self> {
         Ok(Self {

@@ -151,6 +151,10 @@ impl Session {
             )? {
                 q.failure = (f64::from(q.failure)*0.95 - 5000.).max(0.) as u32;
             }
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
+            if q.ticket.is_none() && let Some(success) = crate::chat_gm::take_upgrade(&tx,id,amp)? {
+                q.failure = if success { 0 } else { 100000 };
+            }
             let before = item.attribute & 31;
             let roll = rng.random_range(0..100000);
             let mut outcome = q.outcome(before, roll, false);

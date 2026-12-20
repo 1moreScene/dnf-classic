@@ -77,8 +77,8 @@ impl MeleeMotion {
         );
         basic::begin_motion(r, self.motion, self.attack)?;
         let skill = r.skills.skills.get(&id).context("melee skill missing")?;
-        let percent = skill.level_data(damage_column, skill.level, Some(modifier));
-        let fixed = skill.level_data(damage_column + 1, skill.level, Some(modifier));
+        let percent = skill.attack_percent(damage_column, Some(modifier));
+        let fixed = skill.fixed_damage(damage_column + 1, Some(modifier));
         let info = &mut r.resources.motions.attack;
         basic::set_skill_damage(info, percent, fixed)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;

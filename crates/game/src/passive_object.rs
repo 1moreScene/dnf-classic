@@ -6,6 +6,8 @@ mod contact;
 mod contact_creation;
 mod damage;
 mod factory;
+mod eruption;
+mod hellbenter;
 mod will_driver;
 mod khazan;
 mod vane;
@@ -55,6 +57,8 @@ pub(crate) struct AttachedClip {
     layer: i32,
 }
 pub struct AttachedAnimation {
+    /// 4A8C30 写入节点 +19，普通层物件在主体绘制之前统一绘制地面附层。
+    pub ground: bool,
     pub path: String,
     pub clock: CNRDAnimation,
     pub layer: i32,
@@ -65,7 +69,7 @@ impl AttachedClip {
         let mut clock = CNRDAnimation::new(self.clip.clone(), now)?;
         clock.rotation = rotation;
         clock.advance(now)?;
-        Ok(AttachedAnimation { path: self.path.clone(), clock, layer: self.layer })
+        Ok(AttachedAnimation { ground: false, path: self.path.clone(), clock, layer: self.layer })
     }
 
     /// 所属 ACT 的相对路径只在装载时解析。缺失的附件不撤销主体。
@@ -485,6 +489,8 @@ impl ObjectEmitter {
 }
 /// 4BA680 创建的独立 ANI，原对象销毁后仍由场景推进。
 pub struct WorldAnimation {
+    /// 51F090 独立注册的动画按自身脚底 Y 排序，其余仍跟随创建者绘制。
+    pub independent: bool,
     pub scale: f32,
     pub path: &'static str,
     pub position: [i32; 3],
@@ -513,6 +519,7 @@ impl EffectClip {
     /// 51F090 按创建瞬间的方向、坐标加入场景，不随发射者移动。
     pub fn place(&self, now: i32, position: [i32; 3], right: bool) -> Result<WorldAnimation> {
         Ok(WorldAnimation {
+            independent: false,
             scale: 1.,
             path: self.path,
             position,
@@ -732,6 +739,9 @@ pub(crate) enum StationaryCreation {
     Empty(dnf_protocol::peer::StationaryObjectPacket<0>,[u16;2]),
     Target(dnf_protocol::peer::StationaryObjectPacket<4>),
     Actor(dnf_protocol::peer::StationaryObjectPacket<4>, [u16; 2]),
+    OutRageFloor(dnf_protocol::peer::StationaryObjectPacket<5>),
+    OutRageBlood(dnf_protocol::peer::StationaryObjectPacket<1>),
+    Hellbenter(dnf_protocol::peer::StationaryObjectPacket<12>),
     GuardWave(dnf_protocol::peer::StationaryObjectPacket<10>),
     Vane(dnf_protocol::peer::StationaryObjectPacket<7>, [u16;2]),
     Hop(dnf_protocol::peer::StationaryObjectPacket<16>),
@@ -742,6 +752,10 @@ pub(crate) enum StationaryCreation {
 const FIRST_CUSTOM_STATE: u8 = 2;
 
 pub struct PassiveObject {
+    column: Option<hellbenter::Column>,
+    pub(crate) pending_flash:Option<crate::character::action_effects::FlashScreen>,
+    motion_sound_group: Option<i32>,
+    pub(crate) motion_emitters:Vec<crate::particle_scene::MotionEmitter>,
     vane: Option<vane::Wind>,
     khazan:Option<Box<khazan::Field>>,
     pub(crate) will_driver: Option<Box<will_driver::Field>>,
@@ -758,6 +772,8 @@ pub struct PassiveObject {
     tombstone_dug: bool,
     rock_hit: bool,
     last_class_reset: i32,
+    visual_index: usize,
+    next_visual: Option<i32>,
     hit_reset: Option<(i32,i32,u8)>,
     vehicle_emitter:Option<Box<crate::particle::Emitter>>,
     origin_height: i32,
@@ -972,6 +988,22 @@ impl PassiveObject {
         )?;
         self.install_motion(motion.path, motion.clip, now)
     }
+    /// 将循环声绑定到当前动作，换动作和提前销毁都由原物件释放。
+    fn play_motion_sound(&mut self, group: i32, tag: &str) {
+        self.stop_motion_sound();
+        self.motion_sound_group = Some(group);
+        self.outputs.push((self.id, self.position(), self.motion.right,
+            Command::MotionSound(group, Some(tag.into()))));
+    }
+
+    /// 643250..643257 退出循环即停止。取走组号后不再重复停止。
+    fn stop_motion_sound(&mut self) {
+        if let Some(group) = self.motion_sound_group.take() {
+            self.outputs.push((self.id, self.position(), self.motion.right,
+                Command::MotionSound(group, None)));
+        }
+    }
+
     /// 4A9E60 重新安装主体 ANI。直接切换与已经预读的派生类动作使用同一时钟和首帧事件。
     fn install_motion(
         &mut self,
@@ -979,6 +1011,8 @@ impl PassiveObject {
         clip: Option<Arc<AnimationClip>>,
         now: i32,
     ) -> Result<()> {
+        self.stop_motion_sound();
+        self.motion_emitters.clear();
         self.failed_animation = !path.is_empty() && clip.is_none();
         let mut clock = clip.map(|clip| CNRDAnimation::new(clip, now)).transpose()?;
         self.pending_frames = clock
@@ -1133,6 +1167,7 @@ impl PassiveObject {
             self.messages.push(DestroyObjectPacket(id).message());
         }
         self.dead = true;
+        self.stop_motion_sound();
         if matches!(self.definition.class, factory::Class::DangerousGas { .. })
             || (self.class_emitted && matches!(self.definition.class, factory::Class::RedRock))
         {
@@ -1639,6 +1674,7 @@ impl PassiveObject {
                 | Command::AttachedParticle(_)
                 | Command::GasParticle(_)
                 | Command::StopSound
+                | Command::MotionSound(..)
                 | Command::Speech(_)
                 | Command::Flash(_)
                 | Command::Sound(_)
@@ -1982,7 +2018,7 @@ pub struct ObjectWorld {
     /// 945A43..945A7F 只在地图实例实际销毁时产生一次任务事件，不以掉落释放代替销毁。
     pub destroyed_map_objects: Vec<u32>,
     bells: Vec<(i32,[i32;3])>,
-    pub map_animations: Vec<([i32; 3], AttachedAnimation)>,
+    pub map_animations: Vec<([i32; 3], AttachedAnimation, Option<[u8; 4]>)>,
     hp_numbers: Vec<damage::Number>,
     pub(crate) reserved_summons: std::collections::HashSet<u16>,
     summon_random: Option<SeededRandom>,
@@ -2010,6 +2046,18 @@ pub struct ObjectWorld {
     pub(crate) summon_ids: std::collections::BTreeSet<u16>,
 }
 impl ObjectWorld {
+    /// 换房时物件不会逐个走销毁事件。只把旧物件的停声命令留在新房首次收音之前。
+    pub(crate) fn reset_for_room(&mut self) {
+        let mut previous = std::mem::take(self);
+        for object in &mut previous.instances {
+            object.stop_motion_sound();
+            previous.outputs.append(&mut object.outputs);
+        }
+        self.outputs.extend(previous.outputs.into_iter().filter(|(_, _, _, cmd)| {
+            matches!(cmd, Command::MotionSound(_, None))
+        }));
+    }
+
     /// 怪物 ACT 的目标检查与物件触发器读取同一帧的场景，避免重新收集所有对象。
     pub(crate) fn action_scene(&self) -> &[crate::action::Candidate] {
         &self.scene
@@ -2268,6 +2316,10 @@ impl ObjectWorld {
             ice_wave: None,
             snow_emitted: false,
             vine_targets: Vec::new(),
+            column: None,
+            pending_flash:None,
+            motion_sound_group: None,
+            motion_emitters:Vec::new(),
             class_emitted: false,
             contact_effects: Vec::new(),
             contact_created: false,
@@ -2276,6 +2328,8 @@ impl ObjectWorld {
             tombstone_dug: false,
             rock_hit: false,
             last_class_reset: now,
+            visual_index: 0,
+            next_visual: None,
             hit_reset: None,
             vane: None,
             vehicle_emitter:None,
@@ -2381,7 +2435,7 @@ impl ObjectWorld {
     pub(crate) fn collect_outputs(&mut self) {
         for object in &mut self.instances {
             if let Some(warning) = object.stage.warning.take() {
-                self.map_animations.push(warning);
+                self.map_animations.push((warning.0, warning.1, None));
             }
             if let Some(c) = object.stage.expected.take()
                 && let Some(id) = object.peer_id
@@ -2399,10 +2453,19 @@ impl ObjectWorld {
                 self.map_releases.push(id);
             }
             if let Some(heart) = object.stage.heart.take() {
-                self.map_animations.push((object.position(), heart));
+                let mut pos = object.position();
+                if object.fairy().is_some_and(|f| f.deathmatch()) { pos[2] = 0; }
+                self.map_animations.push((pos, heart, None));
             }
             if let Some(last) = object.stage.last.take() {
-                self.map_animations.push((object.position(), last));
+                let mut pos = object.position();
+                // 638810 只给上方的消失动画传入三色，地面动画保留帧本色。
+                let color = object.fairy().filter(|f| f.deathmatch()).map(|_| {
+                    pos[2] -= 5;
+                    let d = &object.definition.document.int_data;
+                    [d[9] as u8, d[10] as u8, d[11] as u8, 255]
+                });
+                self.map_animations.push((pos, last, color));
             }
             self.messages.append(&mut object.messages);
             self.hp_numbers.append(&mut object.hp_numbers);
@@ -2436,10 +2499,10 @@ impl ObjectWorld {
         alive: bool,
         map: Option<&crate::world::CNRDMap>,
     ) -> Result<()> {
-        for (_, animation) in &mut self.map_animations {
+        for (_, animation, _) in &mut self.map_animations {
             animation.clock.advance(now)?;
         }
-        self.map_animations.retain(|(_, a)| !a.clock.finished);
+        self.map_animations.retain(|(_, a, _)| !a.clock.finished);
         for effect in &mut self.effects {
             effect.animation.advance(now)?;
         }

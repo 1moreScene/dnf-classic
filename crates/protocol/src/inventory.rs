@@ -8,7 +8,7 @@ mod repair;
 pub use repair::{REPAIR_EQUIPMENT, RepairChange, RepairTarget};
 mod stackable;
 mod permanent;
-pub use permanent::{INCREASE_STATUS, IncreaseStatus, main_slot};
+pub use permanent::{INCREASE_STATUS, IncreaseEffect, IncreaseStatus, main_slot};
 pub use stackable::{USE_STACKABLE, UseStackable};
 pub use consume::{DELETE_ITEM, DROP_ITEM, Discard, Material};
 

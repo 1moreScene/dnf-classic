@@ -44,6 +44,7 @@ class PartyLoss:
         self.transfers = []
         self.confirmed = set()
         self.results_received = threading.Event()
+        self.closing_clients = threading.Event()
         self.count = 0
 
     def addresses(self, data, stack):
@@ -111,18 +112,20 @@ class PartyLoss:
                 try:
                     with ExitStack() as stack:
                         pairs, buffers = {}, {}
-                        for _ in range(2):
-                            client, server = characters.tls_proxy(listener, upstream)
-                            stack.enter_context(client)
-                            stack.enter_context(server)
-                            pairs[client], pairs[server] = server, client
-                            buffers[server] = bytearray()
+                        # 决斗房间的加入者需要等房主建房。接受后一条连接前继续转发前一条。
                         while not stopped.is_set():
-                            sockets = list(pairs)
+                            sockets = [listener, *pairs]
                             # 双端均已收到结算后仍需输送 TLS，先退出的一方会关闭本机 UDP 端口。
                             if not self.results_received.is_set():
                                 sockets.extend(s for _, s in self.routes.values())
                             for sock in select.select(sockets, [], [], .03)[0]:
+                                if sock is listener:
+                                    client, server = characters.tls_proxy(listener, upstream)
+                                    stack.enter_context(client)
+                                    stack.enter_context(server)
+                                    pairs[client], pairs[server] = server, client
+                                    buffers[server] = bytearray()
+                                    continue
                                 if sock not in pairs:
                                     if sock.type == socket.SOCK_DGRAM and not self.results_received.is_set():
                                         self.forward(sock)
@@ -156,6 +159,9 @@ class PartyLoss:
                                         packet = self.addresses(packet, stack)
                                     pairs[sock].sendall(packet)
                 except Exception as exc:
+                    # 主动结束离屏进程后，Windows 可能在代理收到 EOF 前报告连接重置。
+                    if self.closing_clients.is_set() and isinstance(exc, ConnectionError):
+                        return
                     if not stopped.is_set():
                         errors.append(exc)
 

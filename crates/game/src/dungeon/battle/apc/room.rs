@@ -7,8 +7,8 @@ use dnf_protocol::peer::APC_NETWORK;
 
 impl Battle {
     /// 5509B6 同时避开目标地图和已移交的角色。客户端和频道按席位、原编号确定相同顺序。
-    pub fn apc_room_ids(
-        members: [Option<u16>; 4],
+    pub fn apc_room_ids<const N: usize>(
+        members: [Option<u16>; N],
         map_ids: impl Iterator<Item = u16>,
         owners: &BTreeMap<u16, u16>,
     ) -> Result<BTreeMap<u16, u16>> {

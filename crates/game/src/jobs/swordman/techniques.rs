@@ -1,6 +1,12 @@
 //! CNSwordman 的职业攻击。仅在技能安装时装载对应 CHR 和 ANI，动作阶段由原状态参数驱动。
 mod ashen;
+pub(crate) mod berserker;
 mod dual;
+mod hellbenter;
+mod blood_ball;
+mod outrage;
+mod rave;
+mod sacrifice;
 mod guard;
 mod illusion;
 mod hundred;
@@ -74,6 +80,14 @@ impl Values<'_> {
         let s = &self.skills.skills[&id];
         s.level_data(column, s.level, Some(self.modifier))
     }
+    /// 4D9B00 末参 13，发送和接收用同一个角色的百分比伤害列。
+    fn percent(&mut self, id: i32, column: i32) -> i32 {
+        self.skills.skills[&id].attack_percent(column, Some(self.modifier))
+    }
+    /// 4D9B00 末参 0，读取固定伤害。
+    fn damage(&mut self, id: i32, column: i32) -> i32 {
+        self.skills.skills[&id].fixed_damage(column, Some(self.modifier))
+    }
     /// 原 562570 的职业参数从本人的 SKL 获取。
     fn fixed(&mut self, id: i32, column: i32) -> i32 {
         self.skills.skills[&id].static_data(column, Some(self.modifier))
@@ -117,6 +131,8 @@ impl WeaponCombo {
 
 #[derive(Default)]
 pub(crate) struct Techniques {
+    /// 793EDE 进入普通攻击时锁定，792F15 退出时撤销。
+    pub(crate) frenzy_combo:bool,
     combo: WeaponCombo,
     loaded: BTreeSet<i32>,
     attacks: BTreeMap<usize, u32>,
@@ -133,6 +149,13 @@ pub(crate) struct Techniques {
     wave:wave::Wave,
     pub(crate) grand: grand_wave::GrandWave,
     cast_received:bool,
+    blast: berserker::BloodBlast,
+    pub(crate) hell: hellbenter::Hellbenter,
+    pub(crate) balls: blood_ball::BloodBalls,
+    outrage: outrage::OutRage,
+    rave_hit: Option<crate::passive_object::EffectClip>,
+    typhoon: rave::Typhoon,
+    pub(crate) rave: rave::BloodyRave,
     hop:hop::HopSmash,
     pub(crate) illusion: illusion::Illusion,
     dual: dual::Dual,
@@ -207,6 +230,10 @@ impl Techniques {
             (25,0..0,0..0),
             (31,10..11,12..14),
             (32,0..0,0..0),
+            (23,0..0,0..0),
+            (24,0..0,0..0),
+            (34,0..0,0..0),
+            (76,57..61,49..53),
             (41,0..0,0..0),
             (50,1..2,0..0),
             (65, 26..28, 25..27),
@@ -217,12 +244,15 @@ impl Techniques {
             (72, 47..51, 45..47),
             (73, 51..56, 47..49),
             (77, 61..63, 54..56),
+            (79,63..65,53..54),
+            (81,66..68,57..58),
+            (85,74..75,61..62),
             (86, 75..87, 62..63),
         ] {
             if self.loaded.contains(&id) || r.skills.skills.get(&id).is_none_or(|s| s.level <= 0) {
                 continue;
             }
-            if matches!(id, 17 | 67 | 72) && !self.objects.contains_key(&20029) {
+            if matches!(id, 17 | 67 | 72 | 76) && !self.objects.contains_key(&20029) {
                 self.objects
                     .insert(20029, ObjectDefinition::load(a, 20029)?.into());
             }
@@ -258,6 +288,30 @@ impl Techniques {
                     }
                     names.extend(["grandwave", "grandwaveoncharge1", "grandwaveoncharge2"].map(str::to_owned));
                 }
+                23 => {
+                    crate::character::casting::Casting::load_pair(a,r,0)?;
+                    names.extend(["givebloodcharge1","givebloodcharge2","givebloodshoot1","givebloodshoot2"].map(str::to_owned));
+                }
+                24 => {
+                    crate::character::casting::Casting::load_pair(a, r, 1)?;
+                    for index in [20010,20009,20031] {
+                        self.objects.insert(index,ObjectDefinition::load(a,index.into())?.into());
+                    }
+                }
+                34 | 76 => {
+                    crate::character::casting::Casting::load_pair(a, r, usize::from(id == 34))?;
+                    if id==76 {
+                        names.extend(["frenzy/buff","frenzy/ball","frenzy/balllayer","frenzy/createball"].map(str::to_owned));
+                        for n in 1..=4 {
+                            names.extend((1..=4).map(|i|format!("frenzy/sword{n}-{i}")));
+                        }
+                    }
+                    names.extend(if id == 34 {
+                        ["pinchhpregen1", "pinchhpregen2"]
+                    } else {
+                        ["frenzy/cast", "frenzy/blast"]
+                    }.map(str::to_owned));
+                }
                 25 | 32 | 41 => {
                     let index = match id {
                         32 => {
@@ -289,6 +343,33 @@ impl Techniques {
                     self.objects.insert(20028,ObjectDefinition::load(a,20028)?.into());
                     self.gore.particle=Some(crate::passive_object::moving::load_motion(a,"character/swordman/particle/gorecross.ptl")?);
                     names.extend(gore::LAYERS.map(String::from));
+                }
+                79 => {
+                    self.objects.insert(20041,ObjectDefinition::load(a,20041)?.into());
+                    self.typhoon = rave::Typhoon::load(a)?;
+                    self.rave_hit=Some(crate::passive_object::EffectClip::load(a,
+                        "character/swordman/effect/animation/bloodyrave/hit.ani")?);
+                    names.extend(rave::layers());
+                }
+                81 => {
+                    for index in [20043,20044] {
+                        self.objects.insert(index,ObjectDefinition::load(a,index.into())?.into());
+                    }
+                    names.extend(outrage::LAYERS.map(str::to_owned));
+                }
+                85 => {
+                    crate::character::casting::Casting::load_pair(a,r,1)?;
+                    // 5C5D43..5C5D72 仅对施法的两个动画实例应用 4BA080(3)。
+                    for i in 1..=2 {
+                        let name = format!("hellbenter/cast{i}");
+                        self.load_layer(a, r, fx, name.clone())?;
+                        fx.animations[self.layers[&name]].animation.set_flip_type(3);
+                    }
+                    names.extend(hellbenter::layers());
+                    names.push("hellbenter/ballhead".to_string());
+                    self.objects.insert(20052,ObjectDefinition::load(a,20052)?.into());
+                    self.hell.offset=dnf_pvf::sd::Document::parse(&a.read("data/skill/swordman.sd")?)?.int("hbt x offset")?;
+                    names.extend((1..=3).map(|n|format!("hellbenter/finish{n}")));
                 }
                 86 => {
                     self.objects.insert(20051, ObjectDefinition::load(a, 20051)?.into());
@@ -414,33 +495,33 @@ impl Techniques {
     fn blunt(kind: SwordmanWeapon, v: &mut Values<'_>, back_step: bool) -> Option<(i32,i32,i32)> {
         if back_step {
             (v.rank(49)>0 && v.unlocked(kind,&[(Blunt, 0)]))
-                .then(|| (v.level(15,3),v.level(15,2),v.fixed(49,0)))
+                .then(|| (v.damage(15,3),v.level(15,2),v.fixed(49,0)))
         } else {
             v.unlocked(kind,&[(Blunt, 2)])
-                .then(|| (v.level(15,8),v.level(15,7),v.fixed(15,3)))
+                .then(|| (v.damage(15,8),v.level(15,7),v.fixed(15,3)))
         }
     }
     /// 79AD15、78B3B1 共用同一份技能前置与创建参数，接收端也从角色技能复核。
     fn parameter(index: u16, kind: SwordmanWeapon, v: &mut Values<'_>) -> Option<i32> {
         match index {
             20013 if v.rank(41)>0 => Some(v.rank(41)),
-            20018 if v.rank(32)>0 => Some(v.level(32,0)),
+            20018 if v.rank(32)>0 => Some(v.damage(32,0)),
             20011 if v.rank(25)>0 => Some(v.rank(25)),
             20001 if v.rank(20)>0 => Some(v.rank(20)),
-            20016 if v.rank(16) > 0 => Some(v.level(16, 1)),
+            20016 if v.rank(16) > 0 => Some(v.damage(16, 1)),
             20029
-                if v.rank(72) > 0
+                if v.rank(72) > 0 || v.rank(76)>0
                     || kind == LightSword && v.rank(67) > 0
                     || v.rank(17) > 0 && v.unlocked(kind, &[(Katana, 1)]) =>
             {
                 Some(0)
             }
             20039 => Self::guard_data(kind, v).map(|w| w.0),
-            20020 if v.rank(11) > 0 && v.unlocked(kind, &[(LightSword, 0)]) => Some(v.level(4, 2) - 100),
+            20020 if v.rank(11) > 0 && v.unlocked(kind, &[(LightSword, 0)]) => Some(v.percent(4, 2) - 100),
             20030 if v.rank(68) > 0 && v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) => Some(if kind == GreatSword {
-                v.level(14, 2)
+                v.damage(14, 2)
             } else {
-                v.level(15, 4)
+                v.damage(15, 4)
             }),
             _ => None,
         }
@@ -453,6 +534,13 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         kind: SwordmanWeapon,
     ) -> Result<()> {
+        if r.controlling && r.action.state.job::<State>()==Some(State::HellbenterFinish)
+            && r.resources.motions.motion_snapshot().is_some_and(|m|m.frame>=3) && !self.hell.emitted {
+            self.create_column(r,objects,None,r.resources.now_ms)?;
+        }
+        if r.controlling && self.blast.pending {
+            self.emit_blast(r,objects,modifier)?;
+        }
         if r.controlling && self.illusion.pending.is_some() {
             self.illusion.emit(r, objects, &self.objects, modifier)?;
         }
@@ -549,6 +637,16 @@ impl Techniques {
             return Ok(false);
         };
         let header = PassiveObjectHeader::decode(body)?;
+        if header.index==20041 {return self.receive_rave(r,objects,modifier,body,seat,now);}
+        if matches!(header.index,20043|20044) {
+            return self.receive_outrage(r,objects,body,seat,now,header.index);
+        }
+        if header.index==20052 {
+            return self.receive_column(r,objects,body,seat,now);
+        }
+        if matches!(header.index, 20009 | 20010 | 20031) {
+            return self.receive_blast(r,objects,modifier,body,seat,now);
+        }
         if matches!(header.index, 20011 | 20013 | 20018) {
             use crate::character::state::CastingPhase::*;
             let expected = match header.index {
@@ -709,6 +807,9 @@ impl Techniques {
     /// 解除旧地图的组合身份、绝对坐标和独立剑阵，保留角色自身的定时增益。
     pub(crate) fn forget_room(&mut self, fx: &mut PlayerEffects) {
         self.grab.reset();
+        self.balls=Default::default();
+        self.hell.marked.clear();
+        fx.flying.clear();
         self.hundred = Default::default();
         fx.tails.clear();
         fx.stationary.clear();
@@ -729,6 +830,14 @@ impl Techniques {
         {
             r.resources.motions.set_paused(false, r.resources.now_ms)?;
         }
+        if r.action.state.job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
+            r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StopSoundGroup(0x19));
+        }
+        if r.action.state.job::<State>()==Some(State::HellbenterFinish) {
+            self.hell.finish=None;
+            r.common_skills.meter=None;
+        }
+        fx.repeated.clear();
         fx.motion_color = None;
         if matches!(r.action.state.job::<State>(), Some(State::VaneSlash | State::BloodLust)) {
             self.grab.leave(r);
@@ -755,10 +864,14 @@ impl Techniques {
         let mut v = Values { skills: &r.skills, modifier };
         let args = request.arguments.as_slice();
         let id = match args {
-            [1] => r.casting.context("missing swordman preparation")?.skill,
+            [1]|[1,_]|[2] => r.casting.context("missing swordman preparation")?.skill,
             [0,0,skill,..] => *skill,
             _ => anyhow::bail!("invalid swordman cast"),
         };
+        if id==23 {return self.enter_sacrifice(r,fx,modifier,request);}
+        if matches!(id, 24 | 34 | 76 | 85) {
+            return self.enter_blood_cast(r,fx,modifier,request,id);
+        }
         ensure!(matches!(id, 25 | 32 | 41) && self.loaded.contains(&id) && v.rank(id) > 0,
             "unavailable swordman cast");
         let (motion, rate, prepare) = if id == 32 {
@@ -806,6 +919,13 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         let res = &mut r.resources;
+        self.frenzy_combo = state == Action::NormalAttack && matches!(args, [_] | [_, -1])
+            && r.common_skills.active(76) && self.loaded.contains(&76);
+        if self.frenzy_combo {
+            let n = usize::try_from(args[0])?;
+            ensure!(n < 4, "invalid frenzy attack index");
+            res.attack_motion = Some((ActionMotion::NormalAttack, 57+n, Some(self.attacks[&(49+n)])));
+        }
         if state == Action::NormalAttack
             && let [n, 67] = args
         {
@@ -883,7 +1003,15 @@ impl Techniques {
                 e.scale = scale;
             }
         }
-        if r.action.state == Action::NormalAttack
+        if r.action.state == Action::NormalAttack && self.frenzy_combo {
+            let n=r.action.attack_index+1;
+            for (i,layer) in [-2,-1,1,2].into_iter().enumerate() {
+                self.attach(res,fx,&format!("frenzy/sword{n}-{}",i+1),layer,[0;2])?;
+            }
+            let info=&mut res.motions.attack;
+            info.damage_bonus=(info.damage_bonus+100)*v.fixed(76,2)/100-100;
+            info.damage*=v.fixed(76,3) as f32*0.01;
+        } else if r.action.state == Action::NormalAttack
             && let [n, 67] = request.arguments.as_slice()
         {
             r.action.current_attack_skill = 67;
@@ -918,9 +1046,9 @@ impl Techniques {
             && let [17, n] = request.arguments.as_slice()
         {
             r.action.current_attack_skill = 17;
-            res.motions.attack.damage_bonus = v.level(17, 0) - 100;
+            res.motions.attack.damage_bonus = v.percent(17, 0) - 100;
             if self.katana {
-                res.motions.attack.damage_bonus += v.level(13, 3) - 100;
+                res.motions.attack.damage_bonus += v.percent(13, 3) - 100;
                 for (suffix, layer) in [("under", -1), ("upper", 1)] {
                     self.attach(
                         res,
@@ -950,6 +1078,9 @@ impl Techniques {
                     | State::VaneSlash
                     | State::GoreCross
                     | State::HitBack
+                    | State::BloodyRave
+                    | State::OutRageBreak
+                    | State::HellbenterFinish
                     | State::HundredSwordReady | State::HundredSwordMove | State::HundredSwordFinish
                     | State::IllusionSlash
                     | State::MoonlightSlash
@@ -977,6 +1108,13 @@ impl Techniques {
             .state
             .job::<State>()
             .context("missing swordman state")?;
+        if state==State::BloodyRave {return self.enter_rave(r,fx,modifier,request);}
+        if state==State::OutRageBreak {
+            return self.enter_outrage(r,fx,modifier,request);
+        }
+        if state==State::HellbenterFinish {
+            return self.enter_hell(r,fx,modifier,request);
+        }
         if state == State::AshenFork {
             return self.enter_ashen(r, modifier, kind, request);
         }
@@ -1092,7 +1230,7 @@ impl Techniques {
             // 794E05..794F4A 反击只取一个朝向参数，命中音沿用当前武器。
             State::HitBack => {
                 r.resources.facing = if phase == 0 { Direction::Left } else { Direction::Right };
-                info.damage_bonus = v.level(7, 1) - 100;
+                info.damage_bonus = v.percent(7, 1) - 100;
                 r.resources.play("SM_HITBACK");
                 r.resources.weapon_attack(0, 2);
             }
@@ -1107,7 +1245,7 @@ impl Techniques {
                 } else {
                     [0, 0, 0, 1, 2][phase as usize]
                 };
-                basic::set_skill_damage(info, v.level(8, column), v.level(8, column + 3))?;
+                basic::set_skill_damage(info, v.percent(8, column), v.damage(8, column + 3))?;
                 if phase == 4 {
                     info.lift_up = if kind == LightSword {
                         v.level(4, 3)
@@ -1128,10 +1266,10 @@ impl Techniques {
             State::MomentarySlash => {
                 speed = 0;
                 sounds.push("SM_BAL_READY");
-                info.damage_bonus = v.level(9, 0) - 100;
+                info.damage_bonus = v.percent(9, 0) - 100;
                 if phase == 1 {
                     let (skill, first, status) = if kind == Katana { (13, 4, 11) } else { (4, 8, 6) };
-                    info.damage_bonus = v.level(skill, first) - 100;
+                    info.damage_bonus = v.percent(skill, first) - 100;
                     info.damage_reaction = 2;
                     info.active_status[0] = crate::attack::AttackActiveStatus {
                         status,
@@ -1143,7 +1281,7 @@ impl Techniques {
                 }
             }
             State::DashAttackMultiHit => {
-                basic::set_skill_damage(info, v.level(11, 0), v.level(11, 2))?;
+                basic::set_skill_damage(info, v.percent(11, 0), v.damage(11, 2))?;
                 info.stuck -= v.level(11, 1) as f32 * 0.1;
                 dash = match r.resources.input_directions[0] {
                     Direction::Stopped => Some([v.fixed(11, 0), v.fixed(11, 1)]),
@@ -1155,7 +1293,7 @@ impl Techniques {
             }
             State::UpperSlashAfter => {
                 sounds.extend(["UPPER_SLASH_02", "SM_UPPERSLASH_ADD"]);
-                info.damage_bonus = v.level(12, 2) - 100;
+                info.damage_bonus = v.percent(12, 2) - 100;
                 info.lift_up = v.level(12, 3);
                 // 79AE28..79AF09 仅控制端读取横向输入，按上挑静态表决定前移和减速。
                 dash = Some(if !r.controlling {
@@ -1174,12 +1312,12 @@ impl Techniques {
             State::ChargeCrash => match phase {
                 0 => {
                     sounds.extend(["SM_CHARGE_CRASH", "CCRASH_MOVING"]);
-                    info.damage_bonus = v.level(68, 0) - 100;
+                    info.damage_bonus = v.percent(68, 0) - 100;
                     dash = Some([v.fixed(68, 0), v.fixed(68, 1)]);
                 }
                 1 => {
                     sounds.push("SM_CHARGE_CRASH_UP");
-                    info.damage_bonus = v.level(68, 1) - 100;
+                    info.damage_bonus = v.percent(68, 1) - 100;
                 }
                 2 => {
                     sounds.push("CCRASH_GET");
@@ -1190,8 +1328,8 @@ impl Techniques {
                 _ => {
                     sounds.extend(["SM_CHARGE_CRASH_DOWN", "JAKYEOL_SWING"]);
                     let (skill, col) = if kind == GreatSword { (14, 8) } else { (15, 5) };
-                    let lo = v.level(skill, col);
-                    let hi = v.level(skill, col + 1);
+                    let lo = v.percent(skill, col);
+                    let hi = v.percent(skill, col + 1);
                     let (damage, full) = self.charge_time.resolve(args[1], lo, hi)?;
                     self.full_charge = full;
                     info.damage_bonus = damage - 100;
@@ -1299,6 +1437,13 @@ impl Techniques {
         kind: SwordmanWeapon,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
+        if r.controlling && self.loaded.contains(&34) {
+            let available = matches!(r.action.state, Action::Standing | Action::Running)
+                && berserker::can_recover(r, modifier)?;
+            if let Some(skill) = r.skills.skills.get_mut(&34) {
+                skill.set_enabled_for_state(available, &mut r.checker)?;
+            }
+        }
         // 上挑首段已关闭普通取消表。必须在指令仲裁前重新开放 46 的末键，
         // 仅临时改技能允许位会导致快捷键可用而第二次 Z 无法命中。
         if r.controlling && r.action.state == Action::NormalAttack
@@ -1490,7 +1635,7 @@ impl Techniques {
         res: &mut CharacterResources,
         fx: &mut PlayerEffects,
         attack_pressed: bool,
-        hp:i32, hp_scale:f64,
+        hp:i32, hp_scale:f64, max_hp:i32, common:&crate::jobs::common::CommonSkills,
     ) -> Result<bool> {
         self.advance(c, kind, res, fx)?;
         if c.state.job::<State>() == Some(State::Wave) {
@@ -1511,6 +1656,18 @@ impl Techniques {
                         let next = self.hundred.next(state);
                         queue.request(next, vec![], 0, true, false);
                     }
+                    return Ok(true);
+                }
+                State::BloodyRave if self.phase==0 => {
+                    let down=self.charge_input.held(input,held,res);
+                    let age=rave::inhale_time(res);
+                    if hp<=1 || age>=self.rave.maximum || (!down && age>=self.rave.minimum) {
+                        queue.request(state,vec![1],0,true,false);
+                    }
+                    return Ok(true);
+                }
+                State::OutRageBreak if self.phase==0 => {
+                    if finished {queue.request(state,vec![1],0,true,false);}
                     return Ok(true);
                 }
                 State::GrandWave => {
@@ -1657,6 +1814,9 @@ impl Techniques {
         {
             return Ok(true);
         }
+        if self.loaded.contains(&24) && self.request_blood_cast(24,input,queue,common,res.now_ms,hp)? {
+            return Ok(true);
+        }
         if self.loaded.contains(&20) && basic::request_skill(input,queue,20,Action::for_job(State::Wave),&[20])?{
             return Ok(true);
         }
@@ -1671,6 +1831,16 @@ impl Techniques {
             return Ok(true);
         }
         if can_buff {
+            if self.loaded.contains(&23) && input.match_skill(23)?.is_some(){
+                let mut v=Values{skills:input.skills,modifier:&mut input.environment.modifier};
+                let args=sacrifice::args(&mut v);
+                if hp>max_hp*v.fixed(23,0)/100 && basic::request_matched_skill(input,queue,23,Action::Casting,&args)? {return Ok(true);}
+            }
+            for id in [34,76] {
+                if self.loaded.contains(&id) && self.request_blood_cast(id,input,queue,common,res.now_ms,hp)? {
+                    return Ok(true);
+                }
+            }
             for id in [32, 25, 41] {
                 if self.loaded.contains(&id) && input.match_skill(id)?.is_some() {
                     let skill = &input.skills.skills[&id];
@@ -1688,9 +1858,10 @@ impl Techniques {
             }
         }
         // 78DE5E 的 FE8958 表首项为破极兵刃。
-        let overdrive = super::buff::OVERDRIVE;
-        if can_buff && basic::request_skill(input, queue, overdrive, Action::Buff, &[overdrive])? {
-            return Ok(true);
+        for id in [super::buff::OVERDRIVE, super::buff::RECKLESS] {
+            if can_buff && basic::request_skill(input, queue, id, Action::Buff, &[id])? {
+                return Ok(true);
+            }
         }
         if self.loaded.contains(&58) && basic::request_skill(input,queue,58,Action::for_job(State::VaneSlash),&[0])?{
             return Ok(true);
@@ -1747,6 +1918,21 @@ impl Techniques {
             {
                 return Ok(true);
             }
+        }
+        if can_buff && common.active(76) && hp>1 && self.loaded.contains(&79)
+            && self.charge_input.matched(input,79)?
+            && basic::request_matched_skill(input,queue,79,Action::for_job(State::BloodyRave),&[0])? {return Ok(true);}
+        if can_buff && common.active(76) && self.loaded.contains(&81) && input.match_skill(81)?.is_some() {
+            let mut v=Values{skills:input.skills,modifier:&mut input.environment.modifier};
+            if hp>v.level(81,3) && basic::request_matched_skill(input,queue,81,Action::for_job(State::OutRageBreak),&[0])? {return Ok(true);}
+        }
+        if can_buff && self.loaded.contains(&85) {
+            if let Some(m)=common.meter.as_ref().filter(|m|m.skill==85) {
+                if res.now_ms.wrapping_sub(m.start)>=m.duration || input.match_skill(85)?.is_some() {
+                    queue.request(Action::for_job(State::HellbenterFinish),vec![],0,true,false);
+                    return Ok(true);
+                }
+            } else if self.request_blood_cast(85,input,queue,common,res.now_ms,hp)? {return Ok(true);}
         }
         if can_buff && self.loaded.contains(&86)
             && basic::request_skill(input, queue, 86, Action::for_job(State::HundredSwordReady), &[res.facing as i32])? {

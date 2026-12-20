@@ -42,6 +42,10 @@ pub struct CharacterAttributes {
     pub level: i8,
     pub stamina: u8,
     pub grow_type: u8,
+    #[serde(skip)]
+    pub(crate) pvp: Option<[f32; 13]>,
+    #[serde(skip)]
+    reference_scales: [f32; 2],
     values: BTreeMap<String, AttributeValue>,
     #[serde(skip)]
     pub(super) status_modifiers: super::active_status::StatusModifiers,
@@ -71,6 +75,43 @@ pub struct CharacterAttributes {
     pub exorcism: i32,
 }
 impl CharacterAttributes {
+    /// B1BB24 登记本人等级，4DE3C0 用满体力重算，4BDF40 在装备和附加状态之前修正四维。
+    pub fn from_pvp(
+        doc: &Document,
+        level: i8,
+        growth: u8,
+        raw: Option<&[u8]>,
+        table: &dnf_pvf::parameter::PvpEqualization,
+    ) -> Result<Self> {
+        use super::attribute_record::AttributeRecord;
+        let record = match raw {
+            Some(bytes) => AttributeRecord::from_wire(bytes)?,
+            None => AttributeRecord::for_level(doc, level, growth)?,
+        };
+        let mut result = Self::from_record(doc, level, growth, &record, 100)?;
+        let row = table.row(level.into());
+        result.set_base("[hp max]", record.scaled_hp(row[2]))?;
+        for (&tag, &scale) in ATTRIBUTE_TAGS[2..6].iter().zip(&row[3..7]) {
+            let base = result.get(tag)?.base;
+            result.set_base(tag, truncate_i32(f64::from(base as f32) * f64::from(scale)))?;
+        }
+        result.pvp = Some(row);
+        let reference = table.row(table.reference_level);
+        result.reference_scales = [reference[2], reference[12]];
+        Ok(result)
+    }
+
+    /// 45B7EE、45E94E 和 5B0EBC、5B0F97 的固定上限追加使用基准等级，百分比另行累加。
+    pub(super) fn add_flat_maximum(&mut self, tag: &str, value: f64) -> Result<()> {
+        let scale = self.reference_scales[usize::from(tag == "[mp max]")];
+        self.add_base(tag, truncate_i32(value * f64::from(scale)))
+    }
+
+    /// 44ABC0 未登记决斗等级的对象沿用单位倍率。
+    pub fn scaling(&self, column: usize) -> f64 {
+        self.pvp.as_ref().map_or(1., |row| f64::from(row[column]))
+    }
+
     /// 旧详情只保留体力，等级和转职取最新进度；普通情况以完整网络记录为准。
     pub fn from_session(
         doc: &dnf_pvf::character::Document,
@@ -172,6 +213,8 @@ impl CharacterAttributes {
             .collect();
         Ok(Self {
             declarations,
+            pvp: None,
+            reference_scales: [1.; 2],
             stamina,
             status_modifiers: Default::default(),
             hp_changes: Vec::new(),
@@ -255,7 +298,7 @@ impl CharacterAttributes {
         ensure!(kind < 2, "defense kind outside native pair");
         Ok(crate::combat::defense::DefenseContext {
             attack_type: kind as i32,
-            mode: 0,
+            mode: if self.pvp.is_some() { 4 } else { 0 },
             defender_level: self.level,
             mode6_level: 0,
             mode7_level: 0,
@@ -268,7 +311,7 @@ impl CharacterAttributes {
             physical_level_coefficient: rules.physical_defense_level_coefficient,
             magical_level_coefficient: rules.magical_defense_level_coefficient,
             double_level_term: false,
-            defense_scaling: 1.0,
+            defense_scaling: self.scaling(1),
         }
         .resolve())
     }
@@ -300,7 +343,7 @@ impl CharacterAttributes {
         let stats = self.primary_stats()?;
         Ok(crate::combat::attack_power::AttackPowerContext {
             attack_type,
-            mode: 0,
+            mode: if self.pvp.is_some() { 4 } else { 0 },
             base_attack: base_attack.max(-1500),
             primary_stat: if attack_type == 0 { stats[0] } else { stats[1] },
             stat_divisor: if attack_type == 0 {
@@ -312,7 +355,7 @@ impl CharacterAttributes {
             // 原 CF6C70 把公共百分比除数 +108C9A8 初始化为单精度 100。
             bonus_divisor: 100.0,
             stat_scaling: 1.0,
-            base_scaling: 1.0,
+            base_scaling: self.scaling(0),
         }
         .resolve())
     }

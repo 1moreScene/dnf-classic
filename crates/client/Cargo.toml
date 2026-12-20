@@ -20,6 +20,9 @@ skrifa = "=0.44.0"
 png = "=0.18.1"
 winit = "=0.30.13"
 softbuffer = "=0.4.8"
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
+pollster = "=0.4.0"
+bytemuck = "=1.25.2"
 arboard = { version = "=3.7.0", default-features = false }
 cpal = "=0.15.3"
 lewton = "=0.10.2"
@@ -28,6 +31,7 @@ rayon = "1.12"
 quick-xml = "=0.41.0"
 
 [features]
+packaged = ["dnf-protocol/packaged"]
 # 无窗口 Python 原 EXE 对照探针使用公共资料的序列化，不改变正式会话数值。
 probe = ["dnf-game/probe"]
 

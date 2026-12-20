@@ -4,6 +4,7 @@ pub mod active_character;
 mod actor_hit;
 mod damage_number;
 mod actor_view;
+mod shadow;
 pub mod animation;
 pub mod appearance;
 pub mod assets;

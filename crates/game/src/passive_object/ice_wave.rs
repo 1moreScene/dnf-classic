@@ -157,6 +157,7 @@ impl PassiveObject {
                 let mut clock = CNRDAnimation::new(clip.clip.clone(), now)?;
                 clock.advance(now)?;
                 self.attached.push(AttachedAnimation {
+                    ground: false,
                     path: clip.path.clone(),
                     clock,
                     layer,

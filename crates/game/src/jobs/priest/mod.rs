@@ -60,8 +60,8 @@ use super::basic::{LaunchPhase, directions};
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
 
 /// 76C87C..76C935 空斩打使用原攻击速度。
-pub(super) fn parameters(v: &mut impl FnMut(i32) -> i32) -> (i32, i32, i32, f32) {
-    (v(0), v(2), v(1), 1.)
+pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i32, f32) {
+    (v.percent(0), v.damage(2), v.level(1), 1.)
 }
 /// 76C858..76CA50 入口停止移动，只预备两条缓存动画。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {

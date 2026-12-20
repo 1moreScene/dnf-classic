@@ -230,7 +230,7 @@ impl GameUi {
         character: &Character,
         status: Option<&PlayerStatus<'_>>,
     ) -> Result<()> {
-        self.build_with_dungeon(scene, assets, font, character, status, None)
+        self.build_with_dungeon(scene, assets, font, character, status, None, |_, _, _| Ok(()))
     }
 
     /// 副本窗口按管理器层级读取本次房间，不在界面对象中另存一份迷宫。
@@ -242,6 +242,7 @@ impl GameUi {
         character: &Character,
         status: Option<&PlayerStatus<'_>>,
         dungeon: Option<&crate::dungeon::DungeonScene>,
+        resident: impl FnOnce(&mut Scene, &mut Assets, &mut Font) -> Result<()>,
     ) -> Result<()> {
         scene.npc_job = character.job;
         self.draw_npc_marks(scene,assets)?;
@@ -251,7 +252,9 @@ impl GameUi {
                 .visible()
                 .any(|window| matches!(window.kind, WindowKind::Resident(_))),
         ));
-        if self.cash_open() {
+        // 成绩表和个人结果覆盖其他窗口，底部 HUD 和五个导航按钮仍由同一条路径绘制。
+        let result = dungeon.is_some_and(|d| d.pvp_result_room().is_some());
+        if !result && self.cash_open() {
             scene.items.bind(self, character, status);
             if !self.options.modal() {
                 scene.items.window = Some(self.item_info.clone());
@@ -262,14 +265,25 @@ impl GameUi {
             self.clear_info_input();
             return Ok(());
         }
-        scene.items.reserved = self.reserved_mail_item(assets)?;
+        if !result {
+            scene.items.reserved = self.reserved_mail_item(assets)?;
+        }
         self.hud.build(scene, assets, font, &self.data, status)?;
-        if self.options.menu.is_none() {
-            navigation::Menu::buttons(scene, assets, true)?;
+        if result || self.options.menu.is_none() {
+            navigation::Menu::buttons(scene, assets, !result)?;
+        }
+        if result {
+            self.clear_info_input();
+            return Ok(());
         }
         // 553B10 逐个检查在途槽的剩余量，地下城也保留任务达成提示。
         self.hud.draw_notices(scene, assets, dungeon.is_none() && self.mail_notice(),
             self.quest.active.values().any(|&remaining| remaining == 0))?;
+        // 常驻场景面板在快捷栏上方，聊天、可移动窗口和模态对话框继续按原次序接收输入。
+        resident(scene, assets, font)?;
+        if let Some(battle) = dungeon {
+            battle.draw_skill_cutscene(scene, assets)?;
+        }
         self.chatting.build(scene, assets, font)?;
         scene.items.bind(self, character, status);
         if self.npc_dialog.is_none() && !self.options.modal() && self.navigation.map.is_none()
@@ -315,7 +329,7 @@ impl GameUi {
                 WindowKind::Popup(148|150|165..=167)=>self.power_dialog(scene,assets,font,window)?,
                 WindowKind::Popup(159 | 160) => self.drill_window(scene,assets,font,window)?,
                 WindowKind::Popup(156) => self.converted(scene,assets,font,window)?,
-                WindowKind::Popup(32 | 36 | 37 | 40 | 41 | 49 | 100 | 155 | 188) => {
+                WindowKind::Popup(32 | 34 | 35 | 36 | 37 | 40 | 41 | 49 | 100 | 155 | 188) => {
                     self.inventory_confirmation(scene, assets, font, window)?
                 }
                 WindowKind::Resident(20 | 23) => self.expert_window(scene,assets,font,window)?,
@@ -538,6 +552,12 @@ impl GameUi {
             return Ok(changed);
         }
         for event in events {
+            // A52354 只有按钮完成一次点击才切换，不影响头顶的等级显示选项。
+            if event.name == "hud:level-toggle" && matches!(event.kind, EventKind::Clicked) {
+                self.hud.duel_level = !self.hud.duel_level;
+                changed = true;
+                continue;
+            }
             // A50332 通知 0 与进行中的任务快捷键共用常驻窗口 14。
             if event.name == "hud:quest-complete" && matches!(event.kind, EventKind::Clicked) {
                 self.open_navigation("myinfo:active", assets, scene.npc_job)?;
@@ -759,7 +779,7 @@ impl GameUi {
             } else if let Some(page) = event.name.strip_prefix("skills:page:") {
                 let page = page.parse::<usize>()?;
                 ensure!(page < 5, "invalid skill page");
-                self.skill_page = page;
+                self.select_skill_page(page);
                 changed = true;
             } else if event.name == "skills:contract" {
                 self.command_mode = None;

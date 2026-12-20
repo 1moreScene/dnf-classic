@@ -589,6 +589,42 @@ impl Scene {
         )?;
         Ok(())
     }
+    /// AD9425 与 AD9630 用同一 ANI 的时钟，沿四个方向再次提交当前帧，前后层分开绘制。
+    fn draw_auras(
+        effect: &dnf_pvf::parameter::UpgradeEffect,
+        elapsed: u64,
+        front: bool,
+        mut submit: impl FnMut(i32, i32, [u8; 3], u8),
+    ) {
+        let half = u64::from(effect.half_period);
+        for aura in &effect.auras {
+            if aura.front != front {
+                continue;
+            }
+            let [r, g, b, alpha] = aura.rgba;
+            let alpha = if half == 0 {
+                alpha
+            } else {
+                // AD9467、AD9668 在第二段交换起止点，BC7400 线性插值后 C5C294 向零截断。
+                let phase = elapsed % (2 * half);
+                let (from, to) = if phase < half {
+                    (aura.low, aura.high)
+                } else {
+                    (aura.high, aura.low)
+                };
+                dnf_game::numeric::truncate_i32(dnf_game::random::interpolate_range(
+                    from as f32, to as f32, (phase % half) as i32, half as i32,
+                )) as u8
+            };
+            if alpha != 0 {
+                let d = aura.offset;
+                for (dx, dy) in [(d, 0), (-d, 0), (0, d), (0, -d)] {
+                    submit(dx, dy, [r, g, b], alpha);
+                }
+            }
+        }
+    }
+
     /// 穷尽处理全部十五种工厂控件，不以 pending 或占位文本代替消费者。
     fn draw_content(
         &mut self,
@@ -608,8 +644,13 @@ impl Scene {
         let mut help = None;
         let mut drawn = 0;
         let item_hover = self.hovered_item();
+        // AD93DB 使用与投影和粒子相同的当前特效档位。
+        let show_auras = assets.effect_monitor.frame(assets.options.game.0[3]).grade > 0;
+        // 同帧相邻物件常引用同一 IMG 帧。只借用已解码像素，各实例仍独立计算变换、颜色和裁剪。
+        let mut last_image: Option<((String, i32), crate::assets::Sprite)> = None;
         // 即使覆盖层后没有其他控件，也提交第二次绘制。
         let mut next_hit = 0;
+        let mut bars = 0;
         for index in 0..=self.states.len() {
             // 6011F0 从屏幕原点提交 FlashScreen.ani，使用其实际贴图帧、位置和 IMAGE RATE。
             for &(order, effect, rgba) in &self.flashes {
@@ -624,6 +665,7 @@ impl Scene {
                     scale: frame.scale, rgba, effect, ..Default::default()
                 });
             }
+            self.shadows.draw(index, self, assets, canvas)?;
             // 在后续控件和前景遮罩之前提交同一位置登记的命中批次。
             while let Some(batch) = self.hit_draws.get(next_hit)
                 && batch.before == index
@@ -667,10 +709,19 @@ impl Scene {
             if let Some(target) = hover.filter(|target| target.first() == index) {
                 target.draw_hover(self, assets, canvas)?;
             }
+            let [x, y] = self.states[index].position;
+            // 跟随姓名的最终坐标，复用窗口的裁剪和局部重绘，不登记鼠标命中。
+            if let Some(row) = self.protection_bars.get(bars)
+                && row.before == index
+            {
+                if self.states[index].alive && self.states[index].visible {
+                    row.draw(canvas, [x, y]);
+                }
+                bars += 1;
+            }
             if !self.states[index].alive || !self.states[index].visible {
                 continue;
             }
-            let [x, y] = self.states[index].position;
             let profile_start = canvas.profile_start();
             let spec = self.specs[index].clone();
             let outer_clip = self.visual_clips.get(&index).map(|rect| {
@@ -931,39 +982,80 @@ impl Scene {
                     frame.rgba[3] =
                         ((u32::from(frame.rgba[3]) * u32::from(self.states[index].alpha) + 127)
                             / 255) as u8;
-                    if let Some((path, number)) = &frame.image {
-                        let sprite = assets.sprite(path, *number)?;
-                        let old = if let Some(c) = frame.clip {
-                            canvas.intersect_clip([
-                                x.saturating_add(i32::from(c[0])),
-                                y.saturating_add(i32::from(c[1])),
-                                i32::from(c[2]),
-                                i32::from(c[3]),
-                            ])
-                        } else {
-                            None
-                        };
-                        let mut style = SpriteStyle {
-                            rgba: frame.rgba,
-                            scale: frame.scale,
-                            rotation: frame.rotation,
-                            flip: frame.flip,
-                            effect: frame.effect,
-                            effect_rgb: frame.effect_rgb,
-                            alpha_ref: self.states[index].alpha_ref,
-                        };
-                        canvas.sprite_anchored(&sprite, [x, y], frame.position, style);
-                        // AD95AE → AD95E5 共用同一帧位置、翻转及裁剪，第二次绘制单独使用对象透明度。
-                        if let Some((mode, [r, g, b, a])) = self.states[index].animation_overlay {
-                            style.effect = mode;
-                            style.effect_rgb = Some([r, g, b]);
-                            let alpha =
-                                (u32::from(a) * u32::from(self.states[index].alpha) + 127) / 255;
-                            style.rgba = [255, 255, 255, alpha as u8];
-                            canvas.sprite_anchored(&sprite, [x, y], frame.position, style);
+                    if let Some(image) = frame.image {
+                        if last_image.as_ref().is_none_or(|(key, _)| key != &image) {
+                            let sprite = assets.sprite(&image.0, image.1)?;
+                            last_image = Some((image, sprite));
                         }
-                        if frame.clip.is_some() {
-                            canvas.clip(old);
+                        let sprite = &last_image.as_ref().expect("animation sprite").1;
+                        let aura = match self.states[index].weapon_attribute {
+                            Some(value) if show_auras => assets.weapon_effect(value)?,
+                            _ => None,
+                        };
+                        let elapsed = self.players[index].as_ref().expect("animation created").state.elapsed_ms;
+                        // 每列共用本帧的图像、颜色和时间，裁剪区域仍跟随各自的锚点。
+                        let mut draw_at = |x: i32| {
+                            let old = if let Some(c) = frame.clip {
+                                canvas.intersect_clip([
+                                    x.saturating_add(i32::from(c[0])),
+                                    y.saturating_add(i32::from(c[1])),
+                                    i32::from(c[2]),
+                                    i32::from(c[3]),
+                                ])
+                            } else {
+                                None
+                            };
+                            let style = SpriteStyle {
+                                rgba: frame.rgba,
+                                scale: frame.scale,
+                                rotation: frame.rotation,
+                                flip: frame.flip,
+                                effect: frame.effect,
+                                effect_rgb: frame.effect_rgb,
+                                alpha_ref: self.states[index].alpha_ref,
+                            };
+                            let draw_aura = |canvas: &mut Canvas, front| {
+                                if let Some(effect) = aura {
+                                    Self::draw_auras(effect, elapsed, front, |dx, dy, rgb, alpha| {
+                                        canvas.sprite_anchored(sprite, [x + dx, y + dy], frame.position, SpriteStyle {
+                                            effect: 2,
+                                            effect_rgb: Some(rgb),
+                                            rgba: [255, 255, 255, alpha],
+                                            ..style
+                                        });
+                                    });
+                                }
+                            };
+                            draw_aura(canvas, false);
+                            canvas.sprite_anchored(sprite, [x, y], frame.position, style);
+                            // AD95AE → AD95E5 共用同一帧位置、翻转及裁剪，第二次绘制单独使用对象透明度。
+                            if let Some((mode, [r, g, b, a])) = self.states[index].animation_overlay {
+                                let mut style = style;
+                                style.effect = mode;
+                                style.effect_rgb = Some([r, g, b]);
+                                let alpha =
+                                    (u32::from(a) * u32::from(self.states[index].alpha) + 127) / 255;
+                                style.rgba = [255, 255, 255, alpha as u8];
+                                canvas.sprite_anchored(sprite, [x, y], frame.position, style);
+                            }
+                            draw_aura(canvas, true);
+                            if frame.clip.is_some() {
+                                canvas.clip(old);
+                            }
+                        };
+                        if let Some(&width) = self.background_periods.get(&index) {
+                            // 48FD1B..48FD70 在 ADABE0 更新插值后，用当前位移乘缩放判断左右边界。
+                            let offset = (frame.position[0] as f32 * frame.scale[0]) as i32;
+                            let mut anchor = x % width;
+                            while anchor + offset > 0 {
+                                anchor -= width;
+                            }
+                            while anchor + offset < crate::town::VIEW_WIDTH {
+                                draw_at(anchor);
+                                anchor += width;
+                            }
+                        } else {
+                            draw_at(x);
                         }
                     }
                 }
@@ -1056,14 +1148,10 @@ impl Scene {
                         .clamp(0, 4096);
                     let rect = [x, y, width, 20];
                     if config.editable {
-                        Self::edit_border(
-                            assets,
-                            canvas,
-                            COMMON,
-                            [63, 64, 65],
-                            [x, y, width, 14],
-                            font.height,
-                        )?;
+                        if self.states[index].combo_skin.as_ref().is_none_or(|skin| skin.edit_border) {
+                            Self::edit_border(assets, canvas, COMMON, [63, 64, 65],
+                                [x, y, width, 14], font.height)?;
+                        }
                         let focused = self.focus == Some(ControlId(index));
                         let disabled = self.states[index].disabled;
                         let skin = self.states[index].combo_skin.clone();

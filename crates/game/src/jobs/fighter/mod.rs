@@ -55,8 +55,8 @@ use super::basic::{LaunchPhase, directions};
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
 
 /// 6F02CB..6F03F6 按等级列装入攻击力、浮空力与速度。
-pub(super) fn parameters(v: &mut impl FnMut(i32) -> i32) -> (i32, i32, i32, f32) {
-    (v(1), v(3), v(2), 1. + v(0) as f32 * 0.01)
+pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i32, f32) {
+    (v.percent(1), v.damage(3), v.level(2), 1. + v.level(0) as f32 * 0.01)
 }
 /// 6F0406 保留面向，蓄势阶段轴参数为零。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {

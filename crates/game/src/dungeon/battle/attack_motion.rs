@@ -318,7 +318,7 @@ impl Monster {
                 let (power, speed) = self.data.attack_motion.jump.unwrap();
                 jump.gravity = BASE_GRAVITY * speed / 100;
                 jump.vertical =
-                    crate::physics::compute_lift_velocity(power, self.data.weight, speed)?;
+                    crate::physics::compute_lift_velocity(self.equipment_value(8, power), self.data.weight, speed)?;
                 jump.horizontal = [delta[0].signum() * 114., delta[1].signum() * 57.];
                 jump.landing = Landing::Jump;
             }

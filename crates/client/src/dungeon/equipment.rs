@@ -15,7 +15,7 @@ use dnf_protocol::{
 use dnf_pvf::equipment::EquipmentEffect as Effect;
 use std::collections::BTreeMap;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Default)]
 pub(crate) struct Materials {
@@ -251,7 +251,14 @@ impl DungeonScene {
         // 4954EE 的地下城玩家队伍为 0，与召唤物沿用相同的队伍域。
         let mut actors = members
             .iter()
-            .map(|m| actor(m, 0))
+            .map(|m| {
+                let mut a = actor(m, 0)?;
+                if let Some(p) = &self.pvp {
+                    a.team = p.team(m.actor_id)?;
+                    a.excluded |= !p.live(m.actor_id);
+                }
+                Ok(a)
+            })
             .collect::<Result<Vec<_>>>()?;
         let mut identities: Vec<_> = actors.iter().map(|a| a.identity).collect();
         self.summons.advance_on_map(now, &identities, Some(self.world.collision_map()))?;
@@ -295,14 +302,14 @@ impl DungeonScene {
                 key: Key::Character(point.identity),
                 network: Some(point.identity),
                 kind: Kind::Character(seat),
-                team: Some(0),
+                team: Some(i32::from(point.team)),
                 position: point.position,
                 right: r.resources.facing == MovementDirection::Right,
                 level: i32::from(r.level),
                 hp: Some(r.hp.value),
                 max: Some(r.attributes.integer("[hp max]")?),
                 mp: Some(m.player.usage.mp.value),
-                alive: !r.hp.dead,
+                alive: !point.excluded,
                 confused: r
                     .has_active_status(dnf_game::character::active_status::ActiveStatus::Confuse),
                 master: None,
@@ -319,7 +326,7 @@ impl DungeonScene {
                     .map(|o| {
                         let mut c = o.candidate();
                         c.key = Key::Passive(Some(point.identity), o.id);
-                        c.team = c.team.or(Some(0));
+                        c.team = c.team.or(Some(i32::from(point.team)));
                         c
                     }),
             );
@@ -538,21 +545,68 @@ impl DungeonScene {
         for m in &mut members {
             m.player.objects.install_trigger_scene(triggers.clone());
         }
-        let field_changes = if fields {
+        let mut field_changes = if fields {
             self.combat.battle.object_aura_changes(now, &actors,
                 members.iter_mut().map(|m| &mut m.player.objects))
         } else {Vec::new()};
+        if let (Some(pvp), Some(traps)) = (&self.pvp, &self.world.traps) {
+            self.combat.battle.advance_summon_fields(
+                &traps.world, self.world.collision_map(), &mut members[0].player,
+                &mut field_changes, traps.field_movement, !pvp.finished, now,
+            )?;
+        }
         self.combat.battle.sync_equipment_auras(members.iter().map(|m| &m.effects), &field_changes)?;
+        // 4E7CC0 依据席位排列，接收端和控制端使用同一套在场成员，排除召唤物和 APC。
+        let mut party=members.iter().zip(&seats).zip(&actors).filter_map(|((m,seat),actor)| {
+            let r=&m.player.runtime;
+            (!r.hp.dead && !actor.excluded).then_some((*seat,r.network_identity?,r.position(),actor.team,m.player.absorbing_blood()))
+        }).collect::<Vec<_>>();
+        party.sort_by_key(|row|row.0);
+        let casters=party.iter().filter(|row|row.4).map(|row|(row.1,row.2)).collect::<Vec<_>>();
+        for i in 0..members.len(){
+            let r=&mut members[i].player.runtime;
+            r.set_party_targets(party.iter().filter(|row|row.3==actors[i].team).map(|row|(row.1,row.2)));
+            if let Some(effect)=r.take_party_effect()
+                && let Some(target)=members.iter_mut().find(|m|m.player.runtime.network_identity==Some(effect.target)) {
+                target.player.runtime.apply_party_effect(effect,now);
+            }
+        }
+        // 787800 在职业状态分派前扫描。多个角色在同一帧查询同类异常只遍历一次房间。
+        let mut affected = Vec::new();
+        let mut scanned = None;
+        for i in 0..members.len() {
+            if let Some(kind) = members[i].player.status_scan_due(now) {
+                if scanned != Some(kind) {
+                    affected.clear();
+                    affected.extend(members.iter().map(|m| &m.player.runtime)
+                        .filter(|r| !r.hp.dead && r.resources.statuses.has(kind)).map(|r| r.position()));
+                    affected.extend(self.combat.battle.affected_positions(kind));
+                    scanned = Some(kind);
+                }
+            }
+            members[i].player.observe_bleeding_enemies(now,self.combat.battle.bleeding_enemies().map(|(id,_)|id));
+            members[i].player.advance_bleeding_absorption(now,&casters,self.combat.battle.bleeding_enemies());
+            members[i].player.refresh_scene_passives(now, &affected)?;
+        }
         let mut changes = vec![vec![]; members.len()];
         for (i, m) in members.iter().enumerate() {
             changes[i].extend(m.player.runtime.appendages.changes().cloned());
             changes[i].extend(m.player.runtime.common_skills.changes().cloned());
-            changes[i].extend(m.effects.changes.iter().map(|(c, _)| c.clone()));
+            changes[i].extend(m.effects.changes.iter().chain(&m.effects.fairy_changes).map(|(c, _)| c.clone()));
             changes[i].extend(field_changes.iter().filter(|(id,_)| *id==actors[i].identity).map(|(_,v)|v.clone()));
             m.attack_instances
                 .party_changes(members.len(), &mut changes[i]);
             for (a, out) in actors.iter().zip(&mut changes) {
                 m.effects.append_changes(a.identity, out);
+            }
+        }
+        if let (Some(p), Some(traps)) = (&mut self.pvp, &self.world.traps)
+            && traps.field_movement
+        {
+            for ((actor, seat), out) in members.iter_mut().zip(&seats).zip(&mut changes) {
+                let eligible = p.hittable(actor.actor_id, now);
+                p.field[usize::from(*seat)].advance(&traps.world, &mut actor.player.runtime,
+                    self.world.collision_map(), out, eligible, now)?;
             }
         }
         for (m, changes) in members.into_iter().zip(changes) {
@@ -594,7 +648,8 @@ impl DungeonScene {
                         .attack_instances
                         .extra_summon(&mut active.player, Some(id), None)
             {
-                if self.summons.create_at(pvf, req, now, 0, true)? {
+                let team = self.pvp.as_ref().map(|p| p.team(active.actor_id)).transpose()?.unwrap_or(0);
+                if self.summons.create_at(pvf, req, now, team.into(), true)? {
                     let seat = self.local_seat.unwrap_or_default();
                     let stats = active.player.runtime.attributes.primary_stats()?;
                     self.summons
@@ -1127,7 +1182,8 @@ impl DungeonScene {
                     use dnf_pvf::summon::Kind;
                     for (_, position) in &targets {
                         let summon_duration = timing.resolve(duration, false);
-                        let created = self.summons.create(
+                        let team = self.pvp.as_ref().map(|p| p.team(packet.owner[1])).transpose()?.unwrap_or(0);
+                        let created = self.summons.create_at(
                             pvf,
                             summon::SummonRequest {
                                 owner: packet.owner,
@@ -1143,7 +1199,7 @@ impl DungeonScene {
                                 limit: *limit,
                                 duration: summon_duration,
                             },
-                            now,
+                            now, team.into(), true,
                         )?;
                         if created && let Some(seat) = summon_seat {
                             let summon = self
@@ -1367,7 +1423,9 @@ impl DungeonScene {
             }
         }
         if !s.in_battle && let Some(clock) = &s.waiting {
-            if let Some(ai) = &s.document.apc {
+            // 只登记已经出现的召唤主体。进入战斗后交还怪物或 APC，法阵不重复投影。
+            let first = scene.states.len();
+            let body_layer = if let Some(ai) = &s.document.apc {
                 let catalog = assets.equipment()?;
                 let mut appearance = Vec::new();
                 for &[item, _, _] in &ai.equipment {
@@ -1398,9 +1456,12 @@ impl DungeonScene {
                 for (i, path) in motion.layers.iter().enumerate() {
                     draw(scene, assets, i + s.circle.len(), path, clock)?;
                 }
+                motion.body_layer
             } else {
                 draw(scene, assets, s.circle.len(), s.animation_path(), clock)?;
-            }
+                0
+            };
+            scene.shadows.register(first..scene.states.len(), body_layer, position, s.position);
         }
         if let Some((path, clock)) = s.circle.get(2)
             && !clock.finished

@@ -63,6 +63,53 @@ class Review(unittest.TestCase):
                            dict(type='key_state', key=key, down=False), wait])
         return events
 
+    def test_town_steps(self):
+        """普通街景持续走、转向、停止，重绘期间同一角色只启停一次第零组。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('城镇脚步')
+        peer.close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=2')
+        wait = dict(type='wait_server')
+        events = [wait, dict(type='key', key='Enter'), wait] + enter_street()
+        down = dict(type='key_state', key='ArrowRight', down=True)
+        result, _ = self.ui(events + [checkpoint('idle'), down, *([tick(40)]*4),
+            dict(down, key='ArrowDown'), tick(40), checkpoint('moving'),
+            dict(down, down=False), dict(down, key='ArrowDown', down=False), *([tick(40)]*6)])
+        points = result['checkpoints']
+        group = {'Object': [result['town']['entry']['actor_id'], 0]}
+        start = len(points['idle']['audio']['commands'])
+        steps = points['moving']['audio']['commands'][start:]
+        self.assertEqual([c['Play']['tag'] for c in steps if c.get('Play',{}).get('group') == group],
+                         ['WALK_STONE_LOOP'])
+        self.assertNotIn({'Stop': group}, steps)
+        self.assertEqual(result['audio']['commands'][start:].count({'Stop': group}), 1)
+
+    def test_stormpass_steps(self):
+        """魔法师实际离开斯顿雪域的房间，同一个虚拟角色跨区域从石地切为雪地。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create('雪域脚步', 3)
+        peer.close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=50')
+            db.execute('INSERT OR REPLACE INTO character_area SELECT character_id,5,0,100,200,4 FROM characters')
+        wait = dict(type='wait_server')
+        down = dict(type='key_state', key='ArrowDown', down=True)
+        events = [wait, dict(type='key', key='Enter'), wait, down, tick(40), tick(40), checkpoint('gate'),
+                  tick(550), dict(down, down=False), wait, tick(6000), tick(40), checkpoint('street'),
+                  down, tick(40), tick(40), dict(down, down=False), tick(40), tick(40)]
+        result, _ = self.ui(events)
+        for point, area, tag in [(result['checkpoints']['gate'], 1, 'WALK_STONE_LOOP'),
+                                  (result, 0, 'R_WALK_SNOW_LOOP')]:
+            entry = point['town']['entry']
+            self.assertEqual((entry['town'], entry['area']), (5, area))
+            group = {'Object': [entry['actor_id'], 0]}
+            self.assertEqual([c['Play']['tag'] for c in point['audio']['commands']
+                              if c.get('Play',{}).get('group') == group], [tag])
+        self.assertIn({'Stop': group}, result['audio']['commands'])
+
     def test_stationary_map(self):
         """开场期间尝试点击，之后保持指针静止跨过原版的时间门槛。"""
         click = dict(type='click', control='worldmap-dungeon-1')
@@ -96,10 +143,11 @@ class Review(unittest.TestCase):
         points = result['checkpoints']
         self.assertFalse(points['partial']['game_ui']['npc_dialog']['complete'])
         self.assertTrue(points['expanded']['game_ui']['npc_dialog']['complete'])
-        self.assertEqual(sounds(points['partial'])[-1], 'WRITE_CHAR_LOOP')
+        stopped = {'Stop': {'Object': [result['town']['entry']['actor_id'], 0]}}
+        self.assertEqual(sounds(points['partial'])[-2:], ['WRITE_CHAR_LOOP', stopped])
         self.assertEqual(sounds(result), sounds(points['expanded']))
-        self.assertEqual(sounds(result)[-3:], ['WRITE_CHAR_LOOP', {'Stop': {'Object': [65535, 5]}},
-                                               'LETTER_FADE_IN_01'])
+        self.assertEqual(sounds(result)[-4:], ['WRITE_CHAR_LOOP', stopped,
+                                              {'Stop': {'Object': [65535, 5]}}, 'LETTER_FADE_IN_01'])
 
     def test_locked_map(self):
         """等级不足时仍进入选图处理函数，点击声音随尝试产生，实际选择保持不变。"""
@@ -112,7 +160,8 @@ class Review(unittest.TestCase):
         """尚在逐字显示就关闭时，只停组。"""
         result, _ = self.ui(self.route(False) + [tick(50), dict(type='key', key='Escape'), tick(5000)])
         self.assertIsNone(result['game_ui']['npc_dialog'])
-        self.assertEqual(sounds(result)[-2:], ['WRITE_CHAR_LOOP', {'Stop': {'Object': [65535, 5]}}])
+        stopped = {'Stop': {'Object': [result['town']['entry']['actor_id'], 0]}}
+        self.assertEqual(sounds(result)[-3:], ['WRITE_CHAR_LOOP', stopped, {'Stop': {'Object': [65535, 5]}}])
 
 
 class Resources(unittest.TestCase):
@@ -156,6 +205,40 @@ class Resources(unittest.TestCase):
         self.assertEqual(len(checks), 180)
         OUTPUT.mkdir(parents=True, exist_ok=True)
         (OUTPUT / 'spatial.json').write_text(json.dumps(checks), encoding='utf8')
+
+    def test_native_footsteps(self):
+        """执行 4B338E 的区域分支到 +118，并对照 93F950 对各画质和阴影的处理。"""
+        vm = OriginalPhysics()
+        cpu = vm.cpu
+        stack = 0x20f0000
+        vm.write_i(vm.obj, vm.table)
+        vm.write_i(vm.table + 0x118, vm.stop)
+        vm.write_i(0x108bdd8, vm.owner)
+        vm.write_i(vm.owner + 0x24, vm.vector)
+        vm.write_i(vm.vector + 0x80, vm.owner_table)
+        for town in range(1, 9):
+            for area in (0, 1, 2):
+                vm.write_i(vm.vector + 0x7c, town)
+                vm.write_i(vm.owner_table, area)
+                cpu.reg_write(UC_X86_REG_ESI, vm.obj)
+                cpu.reg_write(UC_X86_REG_ESP, stack)
+                cpu.emu_start(0x4b338e, vm.stop, count=40)
+                self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), vm.stop)
+                address, group, delay, flags = struct.unpack('<4I', cpu.mem_read(stack - 16, 16))
+                tag = bytes(cpu.mem_read(address, 48)).decode('utf-16le').split(chr(0))[0]
+                expected = 'R_WALK_SNOW_LOOP' if town == 5 and area != 1 else 'WALK_STONE_LOOP'
+                self.assertEqual((tag, group, delay, flags), (expected, 0, 0, 0))
+        vm.write_i(vm.vector + 0x40, vm.table)
+        for grade in range(4):
+            for shadow in range(3):
+                vm.write_i(0x114f90c, grade)
+                vm.write_i(vm.table + 0x210, shadow)
+                cpu.reg_write(UC_X86_REG_ECX, vm.obj - 0x10a060)
+                cpu.mem_write(stack, struct.pack('<II', vm.stop, vm.vector))
+                cpu.reg_write(UC_X86_REG_ESP, stack)
+                cpu.emu_start(0x93f950, vm.stop, count=40)
+                self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), vm.stop)
+                self.assertEqual(vm.read_i(0x1163498), 0 if shadow == 1 and grade != 2 else shadow)
 
     def test_run(self):
         """实际双击右键进入奔跑，按职业构造值核对第 16 组。"""

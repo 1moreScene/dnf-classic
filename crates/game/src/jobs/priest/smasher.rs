@@ -79,7 +79,7 @@ impl Smasher {
             release: None,
         })
     }
-    /// 75E7C0 仅第一次成功命中可抓取的角色时，用优先级四覆盖普通完成请求。
+    /// 75E7C0 试探阶段首次成功命中可抓取的角色时，以优先级四申请确认。
     pub fn contact(
         &mut self,
         r: &mut CharacterRuntime,
@@ -89,8 +89,7 @@ impl Smasher {
         if r.action.state == state()
             && self.phase == Phase::Try
             && self.target.is_none()
-            && r.controlling
-            && Grab::can_grab(target, 1)?
+            && Grab::can_confirm(r, target, 1)?
             && r.queue.request(state(), vec![1, id as i32], 4, true, false)
         {
             self.target = Some(id);
@@ -117,7 +116,13 @@ impl Smasher {
         let history = &mut r.resources.motions.hit_history;
         history.reset_for_attack();
         if let Some(id) = self.target {
-            history.objects.insert(id);
+            // +48 的组合身份用作状态参数。命中历史必须和角色碰撞入口使用同一归属键。
+            let key = if r.regeneration_scene.pvp_elapsed_ms.is_some() {
+                crate::combat::hit_history::HitHistory::party_target([(id >> 16) as u16, id as u16])
+            } else {
+                id
+            };
+            history.objects.insert(key);
         }
     }
     /// 76D9DB 按收到的参数选择阶段和攻击，不在切换阶段时重新扣蓝。
@@ -143,8 +148,11 @@ impl Smasher {
         let bonus = entry.arguments.get(1) == Some(&1);
         let skill = r.skills.skills.get(&SMASHER).context("missing smasher")?;
         self.data = std::array::from_fn(|i| skill.static_data(i as i32, Some(modifier)));
-        let level: [i32; 6] =
-            std::array::from_fn(|i| skill.level_data(i as i32, skill.level, Some(modifier)));
+        let level: [i32; 6] = std::array::from_fn(|i| if i % 2 == 0 {
+            skill.fixed_damage(i as i32, Some(modifier))
+        } else {
+            skill.attack_percent(i as i32, Some(modifier))
+        });
         self.phase = phase;
         let now = r.resources.now_ms;
         let facing = r.resources.facing;
@@ -183,6 +191,7 @@ impl Smasher {
                 if bonus {
                     attack.damage_bonus = level[1] * (100 + self.data[8]) / 100 - 100;
                 }
+                self.reset_hits(r);
                 self.body_damage = [level[5], level[4]];
                 self.release = Some(true);
                 let right = facing == MovementDirection::Right;
@@ -319,30 +328,26 @@ impl Smasher {
         target: &mut crate::jobs::player::PlayerCharacter,
         id: u32,
         map: &crate::world::CNRDMap,
+        mut out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<Option<crate::collision::CollisionBox>> {
-        let t = &mut target.runtime;
-        if self.phase == Phase::Catch
+        if matches!(self.phase, Phase::Catch | Phase::Dash)
             && self.target == Some(id)
-            && self.held.is_none()
+            && self.release.is_none()
             && r.action.state == state()
         {
-            self.held = Some(Grab {
-                target: id,
-                origin: t.position(),
-            });
-            t.queue
-                .request(CharacterState::Down, vec![], 3, r.controlling, false);
-            target.apply_local_notifications()?;
+            Grab::maintain(&mut self.held, target, id, out.as_deref_mut())?;
         }
         if !self.held.is_some_and(|g| g.target == id) {
             return Ok(None);
         }
         let t = &mut target.runtime;
-        if t.hp.dead || t.action.state != CharacterState::Down {
-            t.resources
-                .motions
-                .set_damage_type_override(None, t.resources.now_ms)?;
-            self.held = None;
+        if t.hp.dead || (t.controlling && t.action.state != CharacterState::Down) {
+            // 被抓期间由其它伤害致死时也解除状态九，不再产生投掷物和第二次直击。
+            let grab = self.held.take().context("missing grab")?;
+            grab.release(map, r, t, self.data[5], self.data[6])?;
+            if t.controlling && t.action.state == CharacterState::Down {
+                target.apply_state_notification(out)?;
+            }
             self.target = None;
             self.release = None;
             if r.action.state == state() {
@@ -351,15 +356,18 @@ impl Smasher {
             }
             return Ok(None);
         }
-        if self.release != Some(false) {
+        if self.release != Some(false) && t.action.state == CharacterState::Down {
             Grab::follow(r, t, self.offset(r, t.height))?;
         }
         if let Some(thrown) = self.release.take() {
             let grab = self.held.take().context("missing grab")?;
             self.target = None;
             grab.release(map, r, t, self.data[5], self.data[6])?;
-            target.apply_local_notifications()?;
-            if thrown && r.controlling {
+            if t.controlling {
+                target.apply_state_notification(out)?;
+            }
+            // 75DB6E 对 +347C 的被抛者检查控制权，状态四在 75DD1C 的直击前发送。
+            if thrown && target.runtime.controlling {
                 let t = &target.runtime;
                 let right = r.resources.facing == MovementDirection::Right;
                 world.create(

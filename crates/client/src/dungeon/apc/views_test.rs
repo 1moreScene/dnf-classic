@@ -47,6 +47,7 @@ impl DungeonScene {
             box_index: 0,
         };
         let room = Room {
+            shadow_type: Default::default(),
             map_index,
             gates: vec![],
             start_area: None,
@@ -133,6 +134,7 @@ fn ai_map_views() -> Result<()> {
         }
         let count = monsters.len();
         let room = Room {
+            shadow_type: Default::default(),
             map_index,
             gates: vec![],
             start_area: None,

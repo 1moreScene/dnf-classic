@@ -94,8 +94,8 @@ impl Techniques {
     ) -> Result<()> {
         let s = &r.skills.skills[&20];
         let scale = s.level_data(1, rank, None) as f32 * 0.01;
-        let percent = s.level_data(2, rank, None);
-        let fixed = s.level_data(0, rank, None);
+        let percent = s.damage_data(2, rank, false, None);
+        let fixed = s.damage_data(0, rank, true, None);
         basic::set_skill_damage(
             o.attack.as_mut().context("missing wave attack")?,
             percent,

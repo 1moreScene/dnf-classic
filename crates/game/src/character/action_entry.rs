@@ -69,13 +69,14 @@ pub struct CommonActionState {
     pub current_attack_skill: i32,
     pub attack_sound: String,
     pub gravity_mode: GravityMode,
-    /// 原 +1F0C/+1F10，伤害引起的重力调整累计值；这里只执行进入跳跃的原清零条件。
+    /// 原 +1F0C/+1F10，伤害引起的重力调整累计值。
     pub gravity_damage_tracking: bool,
     pub gravity_damage_total: i32,
-    /// 原 +1F19/+1F1A/+1F1C/+1F20，离开受击/倒地状态后的跟踪复位。
+    /// 原 +1F19/+1F1A/+1F1C/+1F20，首次进入恢复阶段后独立累计受伤量。
     pub damage_state_tracking: bool,
     pub damage_state_marked: bool,
-    pub damage_state_elapsed_ms: i32,
+    #[cfg_attr(feature = "probe", serde(rename = "damage_state_elapsed_ms"))]
+    pub down_damage_total: i32,
     pub damage_state_started_ms: i32,
     pub damage_phase: DamagePhase,
     pub damage_recovery_effect_enabled: bool,
@@ -583,7 +584,7 @@ impl CommonActionState {
             environment.has_status(3);
         }
     }
-    /// 原 4CBC26 后的状态写入、二十三槽事件及倒地计时标记，所有公共入口共用。
+    /// 原 4CBC26 后的状态写入、二十三槽事件及倒地标记，所有公共入口共用。
     pub(crate) fn finish_common_entry(
         &mut self,
         request: ActionEntryRequest,
@@ -604,14 +605,14 @@ impl CommonActionState {
                 && self.damage_phase == DamagePhase::Recovery
                 && !self.damage_state_marked
             {
-                self.damage_state_elapsed_ms = 0;
+                self.down_damage_total = 0;
                 self.damage_state_started_ms = -1;
                 self.damage_state_marked = true;
             }
             if !matches!(self.state, CharacterState::Damage | CharacterState::Down)
                 && self.damage_state_marked
             {
-                self.damage_state_elapsed_ms = 0;
+                self.down_damage_total = 0;
                 self.damage_state_started_ms = -1;
                 self.damage_state_marked = false;
             }

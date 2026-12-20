@@ -101,6 +101,8 @@ fn rise(image: (String, i32), [x, y]: [i32; 2], delay: u64) -> Player {
     ]
     .into_iter()
     .map(|(delay, image, y, interpolate)| Frame {
+        shadow: false,
+        centered: false,
         image,
         position: [x, y],
         delay,
@@ -120,6 +122,7 @@ fn rise(image: (String, i32), [x, y]: [i32; 2], delay: u64) -> Player {
     })
     .collect();
     let mut player = Player::new(Arc::new(Clip {
+        global_shadow: false,
         frames,
         looping: false,
     }));

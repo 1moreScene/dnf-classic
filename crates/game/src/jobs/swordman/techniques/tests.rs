@@ -1,5 +1,8 @@
 //! 沿已装入真实资料的角色入口驱动职业状态，测试输入和收包共同结果。
 use super::*;
+
+#[path="berserker_tests.rs"]
+mod berserker_tests;
 use crate::jobs::player::PlayerCharacter;
 use dnf_pvf::KeyMaterial;
 
@@ -522,7 +525,7 @@ fn swordman_illusion() -> Result<()> {
             assert_eq!(wave.attached.len(), 1);
             wave.contact_effect(
                 crate::collision::CollisionBox::from_bounds([10, 20, 30, 20, 10, 14]),
-                25,
+                [0,25,0],
                 now,
             )?;
             wave.history.objects.insert(10);
@@ -1673,6 +1676,16 @@ fn mastery_actions_rapid() -> Result<()> {
 /// 银光落刃从空中经过停顿、下落、巨剑重置和实际 Z 轴阻挡进入落地。
 #[test]
 fn mastery_actions_ashen() -> Result<()> {
+    use crate::action::Command;
+    use crate::character::runtime_resources::ActionOutput;
+
+    // 639D40 写入对象的声音在首次更新时播放，命中声音不应随空挥发出。
+    let sounds = |p: &PlayerCharacter| {
+        p.objects.outputs.iter().filter_map(|(id, _, _, command)| match command {
+            Command::Sound(tag) => Some((*id, tag.clone())),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
     let a = Archive::open(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
         &KeyMaterial::default(),
@@ -1682,6 +1695,15 @@ fn mastery_actions_ashen() -> Result<()> {
         p.runtime.network_identity = Some([0x111, 23]);
         p.runtime.physics.axes[2].position = height;
         enter(&mut p, Action::for_job(State::AshenFork), &[])?;
+        let res = &p.runtime.resources;
+        let swing = res.weapon_sound(1);
+        assert!(!swing.is_empty());
+        assert_eq!(res.motions.attack.hit_wav, res.weapon_sound(3));
+        let tags: Vec<_> = res.outputs.iter().filter_map(|output| match output {
+            ActionOutput::SoundResource(tag) => Some(tag.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(tags, [swing.as_str(), "SKYRADE_SWING"]);
         p.update(190, &BTreeSet::new(), None)?;
         assert_eq!(p.runtime.physics.axes[2].velocity, 0.);
         p.update(200, &BTreeSet::new(), None)?;
@@ -1703,11 +1725,31 @@ fn mastery_actions_ashen() -> Result<()> {
             let o = &p.objects.instances[0];
             assert_eq!(o.definition.index, 20016);
             assert!(o.attack.as_ref().unwrap().damage > 0.);
+            assert_eq!(o.attack.as_ref().unwrap().hit_wav, "R_SHOCKWAVE_HIT");
             assert_eq!(o.attached.len(), 2);
+            let mut messages = vec![];
+            p.objects.publish_creations(1, &mut messages)?;
+            assert_eq!(messages.len(), 1);
+            let mut peer = player(&a, kind, 7)?;
+            peer.runtime.network_identity = p.runtime.network_identity;
+            peer.runtime.controlling = false;
+            peer.objects.remote = true;
+            assert!(peer.receive_mastery_object(&messages[0].body, 1, 850)?);
+            assert!(!peer.receive_mastery_object(&messages[0].body, 1, 850)?);
+            for actor in [&mut p, &mut peer] {
+                actor.objects.advance(870, [0; 3], true)?;
+                let wave = &actor.objects.instances[0];
+                assert_eq!(sounds(actor), [(wave.id, "SAJAHU_SPREAD".into())]);
+                actor.objects.outputs.clear();
+                actor.objects.advance(890, [0; 3], true)?;
+                assert!(sounds(actor).is_empty());
+            }
             p.objects.advance_on_map(5000, [0; 3], true, None)?;
             assert!(p.objects.instances.iter().all(|o| o.dead));
+            assert!(sounds(&p).is_empty());
         } else {
             assert!(p.objects.instances.is_empty());
+            assert!(sounds(&p).is_empty());
         }
     }
     Ok(())

@@ -30,9 +30,9 @@ impl Summon {
         Ok(())
     }
 
-    /// 6BE180 通过召唤阵只创建一次。远端先经 receive_creation 逐项核对装备声明。
-    pub(crate) fn equipment_creation(&self) -> Result<Option<SummonActorPacket>> {
-        if !self.equipment || self.in_battle || self.waiting.is_none() {
+    /// 6BE180 和 ACT 共用已交付的 16、2E。远端先经 receive_creation 核对直接来源和原始参数。
+    pub(crate) fn battle_creation(&self) -> Result<Option<SummonActorPacket>> {
+        if self.in_battle || self.waiting.is_none() {
             return Ok(None);
         }
         match (self.link, self.network) {
@@ -257,7 +257,7 @@ impl Summons {
     /// 5A9B20 的额外召唤和普通职业召唤共用 4FAB70。先验证整条 15，再加入等待 16 的队列。
     pub fn receive_skill_circle(
         &mut self, pvf: &Archive, mut req: SummonRequest, options: SummonOptions,
-        stats: [i32; 2], p: &StationaryObjectPacket<17>, data: SummonCircleData, now: i32,
+        stats: [i32; 2], p: &StationaryObjectPacket<17>, data: SummonCircleData, team: u16, now: i32,
     ) -> Result<bool> {
         let owner = req.owner;
         if p.owner != Some(owner) || self.occupied(p.identity) || !p.direction.horizontal() {
@@ -266,7 +266,7 @@ impl Summons {
         req.target = p.position.map(i32::from);
         req.right = p.direction.initial_right();
         let mut pending = Self::default();
-        if !pending.create_at(pvf, req, now, 0, true)? {
+        if !pending.create_at(pvf, req, now, team.into(), true)? {
             return Ok(false);
         }
         pending.0[0].bind_equipment(p.identity[0], true, options, stats)?;

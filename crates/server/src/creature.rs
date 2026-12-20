@@ -22,8 +22,8 @@ pub(super) struct Creature {
     pub kind: i32,
     pub level: u8,
     item: u32,
-    exp: u32,
-    maximum: u8,
+    pub(super) exp: u32,
+    pub(super) maximum: u8,
     fed: bool,
 }
 impl Creature {
@@ -73,10 +73,13 @@ impl Store {
         for key in db.prepare_cached("SELECT item_id FROM character_items WHERE character_id=?1 AND space=3 AND slot BETWEEN 19 AND 22 AND (expires_at=0 OR expires_at>unixepoch())")?.query_map([id],|r|r.get::<_,u32>(0))? {
             bonus+=self.equipment.item_info(&self.archive,key?)?.number("[creature experience amount rate]").unwrap_or_default();
         }
-        let exp = pet
-            .exp
-            .checked_add(1 + u32::try_from(bonus)? / 100)
+        let exp = pet.exp.checked_add(1 + u32::try_from(bonus)? / 100)
             .context("creature exp overflow")?;
+        self.set_creature_exp(db, pet, exp)
+    }
+
+    /// 按当前出战实例的 CRE 等级上限和经验表结算总经验。
+    pub(super) fn set_creature_exp(&self, db: &Connection, pet: Creature, exp: u32) -> Result<bool> {
         let level = u8::try_from(
             self.creature_growth
                 .thresholds

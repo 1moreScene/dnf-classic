@@ -62,7 +62,7 @@
 | [hp gage] | 33 | 33 | passiveobject/actionobject/map/gentdefence/alaram.obj:20 | 生命槽声明。该版 OBJ 分派未安装，保留原文 |
 | [hp max] | 634 | 623 | passiveobject/actionobject/map/haze/drum_map1.obj:14 | 对象初始生命上限。正上限参与受击计算，控制端发送状态 1 的绝对剩余生命 |
 | [init rotation] | 68 | 68 | passiveobject/actionobject/spc/airsword/airsword00.obj:37 | 初始角度，左向增加 180 度 |
-| [int data] | 837 | 837 | passiveobject/common/freezegasvertical.obj:9 | 派生对象按序号或等级读取的整数表。CNCutableGrass 的 0 为碎片高度，1 等于 1 时要求本次 ATK 有 blood 标志。CNMapObject 的 0 至 6 依次为释放段、段数、最终移除开关、XYZ 偏移和每段 HP。喷泉 7、8 为释放和停止受击次数，钟 7 为破损次数。碉堡 7、8 为耐久插值端点，9、10 为冰、火投射物等级。龙头 7、8 为耐久和破损阈值。祝福与加速精灵 9 至 11 为三档异常等级。30036、48029 的 0 为重置命中历史的毫秒间隔。30046 的 1、2 是伤害端点，3、4 是持续时间端点。 |
+| [int data] | 837 | 837 | passiveobject/common/freezegasvertical.obj:9 | 派生对象按序号或等级读取的整数表。CNCutableGrass 的 0 为碎片高度，1 等于 1 时要求本次 ATK 有 blood 标志。CNMapObject 的 0 至 6 依次为释放段、段数、最终移除开关、XYZ 偏移和每段 HP。喷泉 7、8 为释放和停止受击次数，钟 7 为破损次数。碉堡 7、8 为耐久插值端点，9、10 为冰、火投射物等级。龙头 7、8 为耐久和破损阈值。祝福与加速精灵 9 至 11 为三档异常等级。4600、4613 的 0 是间隔毫秒，4650 至 4652 的 0、1 后跟候选表与首次立即生成开关。2950 至 2959 的 7、8 为浮动周期和振幅，9 至 11 为消失颜色，12 起为能力参数。沼泽 7、8 为异常编号和等级，风扇 0 至 3 为宝石耐久、平面两轴推力与朝向。落雪管理器 0 至 3 为检查间隔、万分率、累计上限和每轮数量。详见[决斗场地图物件](../../pvp-objects.md)。30036、48029 的 0 为重置命中历史的毫秒间隔。30046 的 1、2 是伤害端点，3、4 是持续时间端点。 |
 | [is blocking obj] | 4 | 4 | passiveobject/actionobject/monster/at_5t_walker/barr.obj:18 | 阻挡标记。该版 OBJ 分派未安装，保留原文 |
 | [is hp by difficulty] | 29 | 29 | passiveobject/actionobject/map/gentdefence/alaram.obj:18 | 难度与生命值关联声明。该版 OBJ 分派未安装，保留原文 |
 | [last action] | 70 | 66 | passiveobject/actionobject/monster/bubble.obj:24 | 从场景移除后独立播放的末动作 ACT |
@@ -78,7 +78,7 @@
 | [pvp room transparent value for observer] | 3 | 3 | sample/passiveobjectsample.obj:94 | 决斗场观察者透明度。席位类型 3、4 且场景模式为 4、6、7、9 时检查低 16 位，FFFF 不覆盖，其余使用低 8 位 |
 | [quest type] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/micha.obj:11 | none、must be destroyed、chaos object。必须破坏的物件参与清场检查，陷阱会覆盖该值 |
 | [sound category] | 183 | 183 | passiveobject/actionobject/common/junkladder.obj:40 | 记录数、事件、名称和索引，帧事件另读阈值。索引 −2 禁用 |
-| [string data] | 685 | 685 | passiveobject/common/freezegasvertical.obj:14 | 派生对象使用的有序字符串表，保留空槽。CNCutableGrass 的 0 为 PTL，1 和 2 为声音。CNMapObject 的 0 至 2 为 PTL，3 至 5 为声音，宝箱另取 6 为移除动画。精灵 6、7 为吸收动画。钟与碉堡 6 为阶段转换 PTL，龙头 6 用于朝向比较。精灵的 8 至 10 是三档周期提示，可引用表 9。30035 的 0、1 为爆炸粒子路径。 |
+| [string data] | 685 | 685 | passiveobject/common/freezegasvertical.obj:14 | 派生对象使用的有序字符串表，保留空槽。CNCutableGrass 的 0 为 PTL，1 和 2 为声音。CNMapObject 的 0 至 2 为 PTL，3 至 5 为声音，宝箱另取 6 为移除动画。普通精灵 6、7 为吸收动画。2950 至 2959 的 6 为提示。4650 至 4652 的 0 至 2 依次为预告、声音与生成消息。钟与碉堡 6 为阶段转换 PTL，龙头 6 用于朝向比较。精灵的 8 至 10 是三档周期提示，可引用表 9。30035 的 0、1 为爆炸粒子路径。 |
 | [sync animation rotation] | 93 | 93 | passiveobject/actionobject/spc/airsword/airsword00.obj:33 | 非零时把运动角度换算为动画旋转，否则按目标 X 定朝向 |
 | [sync target move] | 1 | 1 | passiveobject/actionobject/monster/haze/nils_scope.obj:41 | 目标移动同步标记。该版 OBJ 分派未安装，保留原文 |
 | [team] | 893 | 893 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:10 | 显式队伍，−1 不覆盖创建者队伍 |

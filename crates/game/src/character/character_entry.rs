@@ -34,12 +34,40 @@ pub struct CharacterActionState {
     pub attack_forward_motion: [i32; 2],
     pub temporary_skill_levels: Vec<SkillLevelAdjustment>,
 }
-#[derive(Clone, Copy, Debug)]
+
+/// 8EE374 读取 MAP 的 [shadow type]，491379 将其安装到 CNRDMap +210。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
+pub enum ShadowType {
+    #[default]
+    Normal,
+    Mirror,
+    MoreDarker,
+}
+
+impl ShadowType {
+    /// 54A070 在当前场景内替换地图时直接使用 CNRDMap +210。
+    pub fn from_map(map: &dnf_pvf::town::Map) -> Self {
+        match map.shadow_type.as_deref() {
+            Some("[mirror]") => Self::Mirror,
+            Some("[more darker]") => Self::MoreDarker,
+            _ => Self::Normal,
+        }
+    }
+
+    /// 93F950 切入场景时仅在画质二保留倒影，另一种阴影不受此开关影响。
+    pub fn activate(self, grade: usize) -> Self {
+        if self == Self::Mirror && grade != 2 { Self::Normal } else { self }
+    }
+}
+
+/// 4CC440、4E8F9C 分别读取当前地下城和地图的编号，城镇虚拟角色另走 4B2A10。
+#[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct MovementSurface {
-    pub terrain_kind: i32,
-    pub area_kind: i32,
-    pub special_floor: bool,
+    pub dungeon_index: i32,
+    pub map_index: i32,
+    pub shadow_type: ShadowType,
 }
 pub trait CharacterEntryEnvironment: ActionEntryEnvironment {
     /// 原全局本地角色比较，不能用控制端标志替代。
@@ -141,7 +169,7 @@ impl CharacterActionState {
                     | CharacterState::NormalAttack
                     | CharacterState::Running
                     | CharacterState::DashAttack
-            ),
+            ) || (actor.state == CharacterState::Dead && request.state == CharacterState::Standing),
             "state outside implemented character action entry"
         );
         let old_state = actor.state;
@@ -150,11 +178,11 @@ impl CharacterActionState {
         if requested == CharacterState::Running {
             if self.running_loop_enabled {
                 let surface = environment.running_surface()?;
-                let resource = if surface.terrain_kind == 40 || surface.area_kind == 50019 {
+                let resource = if surface.dungeon_index == 40 || surface.map_index == 50019 {
                     "R_RUN_SNOW_LOOP"
                 } else {
                     let weight = environment.weight();
-                    if surface.special_floor {
+                    if surface.shadow_type != ShadowType::Normal {
                         "G_RUN_FLOOR_LOOP"
                     } else if weight < 60000 {
                         "RUN_STONE_LOOP"

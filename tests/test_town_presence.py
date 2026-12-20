@@ -283,11 +283,16 @@ class TownPresence(unittest.TestCase):
         self.assertEqual(sa['alone']['town']['player'], sa['both']['town']['player'])
         self.assertEqual(next(iter(sb['snapshot']['town']['players'].values()))['player']['target'], [651, 247])
         for state in (sa['moving'], sb['moving']):
-            remote = next(iter(state['town']['players'].values()))
+            actor, remote = next(iter(state['town']['players'].items()))
             self.assertTrue(remote['motion']['moving'])
+            group = {'Object': [int(actor), 0]}
+            self.assertEqual([c['Play']['tag'] for c in state['audio']['commands']
+                              if c.get('Play',{}).get('group') == group], ['WALK_STONE_LOOP'])
             self.assertNotEqual(remote['player']['previous_position'], remote['player']['target'])
         stopped = next(iter(sa['both']['town']['players'].values()))
         self.assertFalse(stopped['motion']['moving'])
+        remote_id = int(next(iter(sa['both']['town']['players'])))
+        self.assertIn({'Stop': {'Object': [remote_id, 0]}}, sa['both']['audio']['commands'])
         self.assertEqual(stopped['player']['previous_position'], [785, 247])
         if folder := os.environ.get('DNF_TOWN_CAPTURE'):
             output = Path(folder)

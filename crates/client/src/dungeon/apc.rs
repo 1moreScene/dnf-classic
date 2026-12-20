@@ -20,33 +20,24 @@ impl ActorView {
         apc: &Apc,
         [x, head]: [i32; 2],
     ) -> Result<()> {
-        use crate::{appearance, game_ui::GaugeValue, layout};
-        const IMAGE: &str = "interface/apcgage.img";
+        use crate::{appearance, game_ui::GaugeValue};
         let player = &apc.player;
         let r = &player.runtime;
         let prefix = format!("apc-{}", apc.identity()[1]);
         let show = apc.team == 0 || apc.ai.scripts.character.profile.overhead_gauge_type == Some(1);
-        if show {
-            // 4DA140 以底图宽度居中。填充帧自身有一像素裁边，只裁剪右边界。
-            for (frame, top, current, maximum) in [
-                (0, head - 22, r.hp.value, "[hp max]"),
-                (2, head - 18, player.usage.mp.value, "[mp max]"),
-            ] {
-                let base = assets.sprite(IMAGE, frame)?;
-                let position = [x - base.width as i32 / 2, top];
-                let height = base.height as i32;
-                let value = GaugeValue { current, maximum: r.attributes.integer(maximum)? };
-                for index in [frame, frame + 1] {
-                    let id = layout::image(scene, assets, &format!("{prefix}-gauge-{index}"),
-                        IMAGE, index, position)?;
-                    if index != frame {
-                        scene.set_image_clip(id, Some([0, 0, 1 + value.extent(69), height]))?;
-                    }
-                }
-            }
-        }
+        let anchor = if show {
+            let gauges = [
+                GaugeValue { current: r.hp.value, maximum: r.attributes.integer("[hp max]")? },
+                GaugeValue { current: player.usage.mp.value, maximum: r.attributes.integer("[mp max]")? },
+            ];
+            appearance::draw_head_gauges(scene, assets, &prefix, [x, head], |i, width| {
+                gauges[i].extent(width)
+            })?
+        } else {
+            [x, head]
+        };
         appearance::draw_player_name(
-            scene, assets, font, &prefix, [x, head - if show { 9 } else { 0 }],
+            scene, assets, font, &prefix, anchor,
             &self.character.name, appearance::PlayerLabel::Apc(r.level.into()), false,
         )
     }
@@ -74,7 +65,7 @@ fn contacts(
             }
             if object
                 .as_ref()
-                .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none())
+                .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none() || o.device_attack() || o.fairy().is_some())
             {
                 continue;
             }
@@ -93,7 +84,7 @@ fn contacts(
                     target,
                     object.as_deref_mut(),
                     None,
-                    false,
+                    [0, 1],
                     HitTiming {
                         last_hit: *last,
                         last_stuck: stuck,
@@ -136,7 +127,10 @@ fn exchange(
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
-    if !a.hostile() || a.acknowledged || a.unsummoning() || a.player.runtime.hp.dead {
+    let enemy = if actor.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
+        actor.runtime.pvp_group.is_some_and(|group| a.team != group)
+    } else { a.hostile() };
+    if !enemy || a.acknowledged || a.unsummoning() || a.player.runtime.hp.dead {
         return Ok(vec![]);
     }
     let mut hits = vec![];
@@ -310,7 +304,7 @@ impl DungeonScene {
         }) else {
             return Ok(None);
         };
-        if a.team == 0 && monsters.iter().any(|m| m.identity() == p.target) {
+        if (a.team == 0 || self.pvp.is_some()) && monsters.iter().any(|m| m.identity() == p.target) {
             return Ok(None);
         }
         if !f32::from_bits(p.contact_x_bits).is_finite()

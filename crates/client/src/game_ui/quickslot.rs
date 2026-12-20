@@ -3,7 +3,7 @@ use crate::{
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
     layout,
-    scene::{Action, Scene},
+    scene::{Action, EventKind, Scene},
 };
 use anyhow::{Context, Result};
 use dnf_game::{
@@ -32,6 +32,8 @@ pub(super) struct SkillIcon {
     pub(super) levels: SkillLevels,
     #[serde(skip)]
     kind: SkillType,
+    #[serde(skip)]
+    page: u8,
     #[serde(skip)]
     pub(super) has_command: bool,
     normal: SpriteRef,
@@ -105,12 +107,20 @@ pub(super) fn draw_cool_time(
 }
 
 impl super::GameUi {
-    /// 用角色已安装的 SKL 和当前槽位执行与频道相同的拖放检查。
-    pub(crate) fn can_move_skill(&self, player: &PlayerCharacter, slots: [u8; 2]) -> bool {
-        self.data.skill_info.as_ref().is_some_and(|info| {
-            dnf_game::skill::slots::can_move_skill(info, slots, |id| {
-                player.runtime.skills.skills.get(&i32::from(id)).map(|skill| &skill.data)
-            })
+    /// 正式会话与离屏回放都从已安装的 SKL 和当前槽位生成换位顺序。
+    pub(crate) fn skill_moves(
+        &self,
+        player: &PlayerCharacter,
+        from: u8,
+        to: Option<u8>,
+    ) -> Option<Vec<[u8; 2]>> {
+        dnf_game::skill::slots::skill_moves(self.data.skill_info.as_ref()?, from, to, |id| {
+            player
+                .runtime
+                .skills
+                .skills
+                .get(&i32::from(id))
+                .map(|skill| &skill.data)
         })
     }
 
@@ -282,6 +292,7 @@ impl Scene {
                 id,
                 levels: skill.levels(),
                 kind: skill.data.skill_type,
+                page: dnf_game::skill::slots::panel_class(u8::try_from(id)?, &skill.data),
                 has_command: !skill.command_bindings.commands.is_empty(),
                 normal: sprite(normal),
                 disabled: insufficient.then(|| sprite(disabled)),
@@ -367,6 +378,57 @@ impl Scene {
     pub(crate) fn skill_source(&self, index: usize) -> Option<(u8, i32)> {
         let slot = self.skill_slots.get(&index)?;
         Some((slot.slot, slot.icon.as_ref()?.id))
+    }
+
+    /// 98C2C0 按当前命中的窗口与快捷栏捕获决定切页，遮挡或封印光标不触发。
+    fn shortcut_over_panel(&self, source: usize) -> Option<(u8, usize)> {
+        if !self.window_focused
+            || self.cursor_action.command().is_some()
+            || source < self.modal_start
+        {
+            return None;
+        }
+        let slot = self.skill_slots.get(&source)?;
+        if !QUICK_SLOTS.contains(&slot.slot) {
+            return None;
+        }
+        let window = &self.control_windows[self.control_window(self.hit()?.0)?];
+        let (&first, panel) = self.skill_slots.range(window.first..window.end).next()?;
+        if QUICK_SLOTS.contains(&panel.slot) || !self.window_allows_hover(first, self.pointer?) {
+            return None;
+        }
+        Some((slot.icon.as_ref()?.page, first))
+    }
+
+    /// 98C337..98C354 在悬停时就切到快捷技能所属页，重建后仍按槽号和技能号续接捕获。
+    pub(crate) fn dragged_skill_page(&self) -> Option<usize> {
+        let (page, _) = self.shortcut_over_panel(self.pressed?.0)?;
+        Some(usize::from(page))
+    }
+
+    /// 98C1B8 调 98BC20(0)，按格序将图标左上各扩四像素，命中宽高为 37。
+    fn panel_drop_slot(&self, page: u8, first: usize) -> Option<u8> {
+        let pointer = self.pointer?;
+        if dnf_game::skill::slots::panel_page(self.skill_slots[&first].slot) != Some(page) {
+            return None;
+        }
+        self.skill_slots
+            .range(first..)
+            .take(42)
+            .find_map(|(&index, slot)| {
+                let [x, y] = self.states[index].position;
+                crate::input::contains([x - 4, y - 4, 37, 37], pointer).then_some(slot.slot)
+            })
+    }
+
+    /// 仅从快捷栏放回技能窗口时允许未命中格子，由技能管理器寻找所属页的空位。
+    pub(crate) fn skill_drop(&self, source: usize, from: u8) -> Option<EventKind> {
+        let to = if let Some((page, first)) = self.shortcut_over_panel(source) {
+            self.panel_drop_slot(page, first)
+        } else {
+            Some(self.skill_slots.get(&self.hit()?.0)?.slot)
+        };
+        (to != Some(from)).then_some(EventKind::SkillSlotMoved { from, to })
     }
 
     /// 与图标共用当前槽的等级及封印快照，换位期间不按旧索引查找技能。

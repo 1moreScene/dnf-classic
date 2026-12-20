@@ -178,7 +178,7 @@
 | [target] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:44 | 白金徽章效果的目标选择。 |
 | [then] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:43 | 附魔段中条件成立后的效果序列。 |
 | [usable job] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:13 | 可用职业列表。[all] 开启六个职业标记，其余按职业登记名开启。角色职业不符时，物品图标叠加红色遮罩。 |
-| [usable period] | 86 | 86 | stackable/emblem/green/brightemblem_greenmpmax2.stk:35 | 使用期限天数。经验药自获得时刻起算，并受实例和模板的绝对截止时间约束。 |
+| [usable period] | 86 | 86 | stackable/emblem/green/brightemblem_greenmpmax2.stk:35 | 使用期限天数。经验药和[疲劳恢复剂](../../fatigue-potions.md)自获得时刻起算，并受实例和模板的绝对截止时间约束。 |
 | [use item emoticon index] | 2 | 2 | stackable/event/girls/girls_footstep.stk:37 | 使用道具的表情索引。8D9DCF 读入，4815F6 写入物品实例，显示与联机处理待核。 |
 | [use wav] | 19 | 19 | stackable/stone_int.stk:35 | 使用时播放的声音标签。角色经验书在城镇提交命令 32 前由使用者播放。 |
 | [value] | 88 | 88 | stackable/recipe/nrcp_crystallization_distoredmagicalpower.stk:27 | 单件价值，声明为 -1 时回退到 [price]，零值保留。 |

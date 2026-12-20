@@ -46,10 +46,39 @@ pub(super) struct TimedEffect {
     armor_percent: f32,
 }
 
+/// 原 5C39D0 以每秒消耗和上次结算时间累计不足一整点的余数。
+struct Sustain {
+    skill: i32,
+    start: i32,
+    last: i32,
+    per_second: f32,
+    fraction: f32,
+    changes: Vec<ChangeStatus>,
+}
+
+/// 按命中积累的小数只留在控制端，双方通过技能效果消息推进整数值。
+pub(crate) struct SkillMeter {
+    pub(crate) skill:i32,
+    pub(crate) start:i32,
+    pub(crate) duration:i32,
+    pub(crate) limit:i32,
+    pub(crate) amount:i32,
+    pub(crate) fraction:f32,
+    pub(crate) changes:Vec<ChangeStatus>,
+}
+
 #[derive(Default)]
 pub struct CommonSkills {
     clips: Vec<EffectClip>,
     active: Vec<TimedEffect>,
+    /// 场景内自动生效的被动能力，刷新时和限时效果分别重建。
+    pub(crate) passive: Vec<ChangeStatus>,
+    pub(crate) status_scan: Option<(i32, usize)>,
+    pub(crate) party_targets:Vec<([u16;2],[i32;3])>,
+    pub(crate) cast_targets: [Option<[u16;2]>;4],
+    pub(crate) party_effect:Option<PartyEffect>,
+    sustain: Option<Sustain>,
+    pub(crate) meter: Option<SkillMeter>,
     visuals: Vec<Visual>,
     attached: Option<Visual>,
     preparing: Option<i32>,
@@ -340,7 +369,7 @@ impl PlayerCharacter {
         {
             return Ok(None);
         }
-        let bonus = skill.level_data(0, skill.level, Some(&mut self.skill_environment)) as i16;
+        let bonus = skill.attack_percent(0, None) as i16;
         if received.is_some_and(|v| v != bonus) {
             return Ok(None);
         }
@@ -372,14 +401,44 @@ pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
     Ok(())
 }
 
+/// 5C393F 把关闭请求交还角色的公共冷却入口，保留武器和装备修正。
+pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironment, id:i32) -> Result<()> {
+    if r.common_skills.stop_sustain(id) && r.skills.skills.get(&id).is_some_and(|s| s.level>0) {
+        r.skills.start_cool_time(id, crate::skill::CoolTimeRequest {
+            level:-1, multiplier:1., duration_override_ms:None, now_ms:r.resources.now_ms,
+        }, Some(&mut env.owner()))?;
+    }
+    Ok(())
+}
+
 impl CommonSkills {
     /// 78AF1A、4770B0 直接附加一个限时能力变化，不经过施法准备和头顶图标。
     pub(crate) fn timed_change(&mut self, skill: i32, now: i32, duration: i32, change: ChangeStatus) {
+        self.timed_changes(skill, now, duration, vec![change]);
+    }
+
+    /// 同一附加对象的多个属性同时安装或替换。
+    pub(crate) fn timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
         self.active.retain(|effect| effect.skill != skill);
         self.active.push(TimedEffect {
-            skill, start: now, duration, changes: vec![change],
+            skill, start: now, duration, changes,
             slot: None, icon: 0, ending: true, armor_percent: 0., weapon_wear_percent: None,
         });
+    }
+
+    /// 79FF10 保存施放时的消耗和能力值，跨房仍以原起点计时。
+    pub(crate) fn sustain(&mut self, skill:i32, now:i32, per_second:f32, changes:Vec<ChangeStatus>) {
+        self.sustain = Some(Sustain {skill, start:now, last:now, per_second, fraction:0., changes});
+    }
+
+    /// 791853 从效果实际生效时刻计算再次使用门槛。
+    pub(crate) fn sustained_for(&self, skill:i32, now:i32) -> Option<i32> {
+        self.sustain.as_ref().filter(|s| s.skill == skill).map(|s| now.wrapping_sub(s.start))
+    }
+
+    /// 5C3900 解除后再对实际技能启动冷却，重复解除不覆盖原冷却。
+    pub(crate) fn stop_sustain(&mut self, skill:i32) -> bool {
+        self.sustain.take_if(|s| s.skill == skill).is_some()
     }
 
     /// 只在新副本清空效果，跨房继续按原起点计时。
@@ -392,12 +451,14 @@ impl CommonSkills {
 
     /// 5B0470 与 5B6005 共用同一份能力变化，普通附加对象没有属性行。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.active.iter().flat_map(|v| &v.changes)
+        self.active.iter().flat_map(|v| &v.changes).chain(&self.passive).chain(self.meter.iter().flat_map(|m|&m.changes))
+            .chain(self.sustain.iter().flat_map(|s| &s.changes))
     }
 
     /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。
     pub(crate) fn active(&self, skill: i32) -> bool {
         self.active.iter().any(|effect| effect.skill == skill)
+            || self.sustain.as_ref().is_some_and(|s| s.skill == skill)
     }
 
     /// 780F04 只在附加对象有效时应用普通武器磨损倍率。
@@ -459,6 +520,7 @@ impl CommonSkills {
         }
         self.visuals.retain(|v| !v.animation.finished);
         if dead {
+            self.meter=None;
             self.active.clear();
         }
         for i in 0..self.active.len() {
@@ -678,7 +740,7 @@ pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result
         _ if env.job == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
         _ => anyhow::bail!("unknown buff skill"),
     }
-    c.active.retain(|v| v.skill != id);
+    c.active.retain(|v| v.skill != id && !(id==super::swordman::buff::RECKLESS && v.skill==23));
     c.active.push(effect);
     c.icon(c.active.len() - 1, now, r.height, false)?;
     r.resources.play("BUFF_ICON_SET");
@@ -689,6 +751,23 @@ pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result
 pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Result<()> {
     let r = &mut player.runtime;
     r.advance_defense_events(false)?;
+    if let Some(s) = &mut r.common_skills.sustain {
+        let now = r.resources.now_ms;
+        let elapsed = now.wrapping_sub(s.last).max(0);
+        s.last = now;
+        let total = f64::from(s.fraction)
+            + f64::from(s.per_second) * f64::from(elapsed) * f64::from(0.001f32);
+        let cost = crate::numeric::truncate_i32(total);
+        s.fraction = (total - f64::from(cost)) as f32;
+        let skill = s.skill;
+        let end = r.hp.dead || r.hp.value <= cost;
+        if r.controlling && !r.hp.dead && cost > 0 {
+            r.request_hp((r.hp.value - cost).max(1), end)?;
+        }
+        if end {
+            stop_sustain(r, &mut player.skill_environment, skill)?;
+        }
+    }
     let c = &mut r.common_skills;
     let now = r.resources.now_ms;
     c.tick(now, r.height, r.hp.dead)?;
@@ -823,5 +902,97 @@ fn common_skill_passives_and_throw() -> Result<()> {
             .unwrap()
             .damage_bonus
     );
+    Ok(())
+}
+
+/// 4E7CC0 的候选表由所在房间提供，角色间只传目标身份及本次施放的效果。
+pub struct PartyEffect {
+    pub target:[u16;2],
+    pub(crate) skill:i32,
+    pub(crate) changes:Vec<ChangeStatus>,
+    pub(crate) duration:i32,
+    pub(crate) restore:Option<crate::character::equipment_effects::Restore>,
+    pub(crate) sound:&'static str,
+    pub(crate) excludes:Option<i32>,
+}
+
+impl CharacterRuntime {
+    /// 4DBD00 筛选未死亡的友方，按席位顺序登记，排除离场玩家。
+    pub fn set_party_targets(&mut self,targets:impl IntoIterator<Item=([u16;2],[i32;3])>){
+        let list=&mut self.common_skills.party_targets;
+        list.clear();
+        list.extend(targets.into_iter().take(4));
+    }
+
+    /// 目标释放阶段提交一次，场景负责分派到本地控制者或其队伍副本。
+    pub fn take_party_effect(&mut self)->Option<PartyEffect>{
+        self.common_skills.party_effect.take()
+    }
+
+    /// 由目标自身的能力链和回血队列结算，死亡及已离场角色不承接效果。
+    pub fn apply_party_effect(&mut self,mut effect:PartyEffect,now:i32)->bool{
+        if self.hp.dead || self.network_identity!=Some(effect.target){return false;}
+        let c=&mut self.common_skills;
+        c.active.retain(|e|Some(e.skill)!=effect.excludes);
+        c.timed_changes(effect.skill,now,effect.duration,effect.changes);
+        if let Some(restore)=effect.restore.take(){self.damage.delayed.push(restore);}
+        self.resources.play(effect.sound);
+        true
+    }
+}
+
+/// 4E0560 与 4ED7B0 使用同一份目标快照。方向顺序为左、右、上、下。
+pub struct PersonalCast {
+    pub skill: i32,
+    pub targets: [Option<([u16; 2], i32)>; 4],
+    pub range: i32,
+}
+
+impl CharacterRuntime {
+    /// 4E8F24 进入选择时固定方向，期间离场的席位不再分配给其他角色。
+    pub(crate) fn begin_personal_cast(&mut self) {
+        let c = &mut self.common_skills;
+        c.cast_targets = [None; 4];
+        for (direction, &(id, _)) in [2, 1, 3, 0].into_iter().zip(&c.party_targets) {
+            c.cast_targets[direction] = Some(id);
+        }
+    }
+
+    /// 4E070D 按角色当前位置核算距离，界面和输入各自使用原指令的边界条件。
+    pub fn personal_cast(&self) -> Option<PersonalCast> {
+        use crate::character::{equipment_effects::object_distance, state::CastingPhase};
+        let cast = self.casting?;
+        if self.hp.dead || self.action.state != CharacterState::Casting || cast.phase != CastingPhase::Recovery {
+            return None;
+        }
+        let range = cast.target_range?;
+        let targets = self.common_skills.cast_targets.map(|target| {
+            let id = target?;
+            let (_, pos) = self.common_skills.party_targets.iter().find(|(owner, _)| *owner == id)?;
+            Some((id, object_distance(self.position(), *pos)))
+        });
+        Some(PersonalCast {skill: cast.skill, targets, range})
+    }
+}
+
+/// 4ED7DB 查询本次按下，4ED814 要求严格小于范围。攻击、增益及再次发动技能对自身释放。
+pub(super) fn select_party_target(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironment) -> Result<()> {
+    let Some(cast) = r.personal_cast() else { return Ok(()) };
+    if !r.controlling || r.movement.pause_kind == PauseKind::Full {return Ok(());}
+    for (key, target) in [2, 3, 0, 1].into_iter().zip(cast.targets) {
+        if let Some((id, distance)) = target && r.checker.key_down(key, true) {
+            if distance < cast.range {
+                r.queue.request(CharacterState::Casting,vec![1,i32::from(id[1])],0,true,false);
+                return Ok(());
+            }
+            // 4ED835 只提示本次按下对应的队员，选择阶段仍继续计时。
+            env.outputs.push(crate::character::player_skill_environment::PlayerSkillOutput::OutOfRange(id));
+            break;
+        }
+    }
+    if [r.bindings.attack, r.bindings.buff].into_iter().any(|i|r.checker.commands[i].matched())
+        || r.skill_input.match_skill(cast.skill,&mut r.skills,&r.checker,None,env)?.is_some() {
+        r.queue.request(CharacterState::Casting,vec![1],0,true,false);
+    }
     Ok(())
 }

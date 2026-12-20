@@ -121,6 +121,7 @@ pub struct FileBytes {
 #[derive(Debug)]
 enum FileStorage {
     Owned(Vec<u8>),
+    Static(&'static [u8]),
     #[cfg(windows)]
     Mapped {
         mapping: memmap2::Mmap,
@@ -191,10 +192,11 @@ impl FileBytes {
 impl std::ops::Deref for FileBytes {
     type Target = [u8];
 
-    /// 两种存储共用原格式解析和 CRC 校验，映射本身不产生第二份归档正文。
+    /// 不同存储共用原格式解析和 CRC 校验，映射与内嵌数据均不复制归档正文。
     fn deref(&self) -> &[u8] {
         match &self.storage {
             FileStorage::Owned(bytes) => bytes,
+            FileStorage::Static(bytes) => bytes,
             #[cfg(windows)]
             FileStorage::Mapped { mapping, .. } => mapping,
         }
@@ -270,6 +272,12 @@ impl Archive {
     /// 解密并校验 PVF 头部、目录、路径和条目范围。
     pub fn from_bytes(bytes: Vec<u8>, key: &KeyMaterial) -> Result<Self> {
         Self::from_storage(FileBytes::from(bytes), key)
+    }
+
+    /// 直接读取程序内嵌的只读归档，避免启动时再分配一份完整 PVF。
+    pub fn from_static(bytes: &'static [u8], key: &KeyMaterial) -> Result<Self> {
+        let storage = FileStorage::Static(bytes);
+        Self::from_storage(FileBytes { storage }, key)
     }
 
     /// 内存输入与只读文件映射必须经过完全相同的目录、范围与 CRC 校验。

@@ -309,6 +309,16 @@ impl Scene {
         let Some(capture) = self.items.capture else {
             return false;
         };
+        // 97DCA7..97DDE0 只接收机器本体的释放。标题、按钮和遮挡窗口沿用顶层命中。
+        if self.pressed == Some((capture.owner, 0))
+            && capture.source.space == 0
+            && let Some(body) = self.items.upgrade_drop
+            && self.hit() == Some((body.index(), usize::MAX))
+        {
+            self.cancel_item_drag();
+            self.emit(body.index(), EventKind::UpgradeDrop(capture.source));
+            return true;
+        }
         // 97B3A8..97B4AA 把拖至商店本体的装备交回同一报价入口。
         if self.pressed == Some((capture.owner, 0))
             && matches!(capture.source.space, 0 | 7)

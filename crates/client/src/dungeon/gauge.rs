@@ -442,6 +442,7 @@ mod tests {
         let map_index = 3;
         let entry = &maps.maps[&map_index];
         let mut room = Room {
+            shadow_type: Default::default(),
             monster_difficulty: MonsterDifficulty::new(&DungeonScript::load(&assets.pvf, 1)?, 0)?,
             map_index,
             gates: vec![],

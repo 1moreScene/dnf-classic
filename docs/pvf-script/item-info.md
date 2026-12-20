@@ -16,6 +16,7 @@
 | [price]、[value] | 单件价格和价值。出售单价优先取 [value]，未设置或为 −1 时取 [price]，再应用价格表首个倍率与当前耐久。堆叠数量不参与计算 |
 | [rarity]、[attach type]、[minimum level]、[usable job] | 稀有度整数、附着类型字符串、等级整数、职业列表。封装位、职业和角色等级来自实例和会话 |
 | [required skill] | EQU 根技能编号。城镇按本职业技能生效等级决定 041D 颜色，异职业按首个允许职业查询技能名并标红。详见[普通装备穿戴条件与说明](equipment-wear.md) |
+| 武器实例 attribute 低五位 | 9CC1E0..9CC1E7 传入 FFEDD568。9C3FA8..9C4033、9C4098..9C412F 在对应的基础攻击后读 +B0、+C8，非零时分别用 2041、2042 显示无视防御的物理、魔法攻击力。正值沿用传入颜色，负值用 FFAC8FAF。强化和增幅共用[装备属性](equipment-stats.md)中的 469016 分支，异次元选项另列。440210 在管理器 +4E8 为 7～10 时跳过这两行，这些特殊模式未在本次验证范围内 |
 | 实例 enhance_type、enhance_value | 9CC1FF 在基础属性之后调用 9C9E50。128 显示 5339 的异界气息说明，1～4 按 533A～533D 显示[增幅结果](equipment-stats.md) |
 | [equipment type]、[sub type]、[durability] | 穿戴类型及类型参数、子类、耐久上限。装扮实例的耐久字段是选择项序号 |
 | [stackable type]、[stack limit]、[cool time] | 类型和参数、持有上限、毫秒数。职业材料和普通材料使用同一说明词条 |

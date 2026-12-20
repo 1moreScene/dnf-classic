@@ -10,9 +10,9 @@ fn power(v: &mut Values<'_>, active: bool, column: i32, bleeding: bool) -> i32 {
     } else {
         100
     };
-    let mut value = v.level(ID, column);
+    let mut value = v.damage(ID, column);
     if bleeding {
-        value += v.level(ID, 4);
+        value += v.damage(ID, 4);
     }
     value * rate / 100
 }

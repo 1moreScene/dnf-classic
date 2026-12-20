@@ -167,11 +167,7 @@ impl CharacterResources {
             state_started_ms: now_ms,
             shortcut_down: [false;12],
             animation_percent: 100.0,
-            surface: MovementSurface {
-                terrain_kind: 0,
-                area_kind: 0,
-                special_floor: false,
-            },
+            surface: MovementSurface::default(),
             scene_present: false,
             outputs: Vec::new(),
             availability_changed: false,

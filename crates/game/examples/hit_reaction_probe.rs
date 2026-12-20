@@ -71,7 +71,7 @@ fn main() -> Result<()> {
                 actor.action.state=old_state;actor.action.damage_phase=old_phase;actor.damage.kind=old_kind;
                 actor.action.damage_state_tracking=tracking;actor.action.damage_state_marked=marked;
                 actor.action.current_attack_skill=current_attack_skill.unwrap_or(-1);
-                actor.action.damage_state_elapsed_ms=123;actor.action.damage_state_started_ms=456;
+                actor.action.down_damage_total=123;actor.action.damage_state_started_ms=456;
                 actor.character.temporary_skill_levels=temporary_skill_levels;
                 actor.resources.outputs.clear();
                 actor.damage.random.borrow_mut().seed=seed;actor.damage.clock=||0;
@@ -81,7 +81,7 @@ fn main() -> Result<()> {
                     "duration_ms":actor.damage.knockback_duration_ms,"velocity":actor.physics.axes.map(|a|a.velocity),"acceleration":actor.physics.axes.map(|a|a.acceleration),
                     "remaining":actor.physics.axes.map(|a|a.acceleration_remaining_ms),"seed":actor.damage.random.borrow().seed,
                     "current_attack_skill":actor.action.current_attack_skill,"marked":actor.action.damage_state_marked,
-                    "tracking_elapsed_ms":actor.action.damage_state_elapsed_ms,"tracking_started_ms":actor.action.damage_state_started_ms,
+                    "tracking_elapsed_ms":actor.action.down_damage_total,"tracking_started_ms":actor.action.damage_state_started_ms,
                     "temporary_skill_count":actor.character.temporary_skill_levels.len(),
                     "stopped_sound_groups":actor.resources.outputs.iter().filter_map(|output|match output {
                         dnf_game::character::runtime_resources::ActionOutput::StopSoundGroup(group)=>Some(*group),_=>None

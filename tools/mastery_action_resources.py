@@ -97,6 +97,18 @@ def animation_groups(pvf):
                               p.startswith(('character/swordman/effect/animation/vaneslash/',
                                             'passiveobject/character/swordman/animation/khazan',
                                             'passiveobject/character/swordman/animation/vaneslash'))),
+        'bloodball': [f'character/swordman/effect/animation/frenzy/{name}.ani'
+                      for name in ('ball','balllayer','createball','balltail1','balltail2','balltail3','balltail4','buff')],
+        'giveblood': [f'character/swordman/effect/animation/giveblood{stage}{n}.ani'
+                      for stage in ('charge','shoot') for n in (1,2)],
+        'bloodskills': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+            (p.startswith(('character/swordman/effect/', 'passiveobject/character/swordman/')) and any(k in p for k in ('hellbenter', 'bloodyrave', 'outragebreak'))) and '(tn)' not in p),
+        'bloodblast': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                             p.startswith('passiveobject/character/swordman/animation/blastblood')),
+        'frenzy': [f'character/swordman/effect/animation/frenzy/sword{n}-{i}.ani'
+                   for n in range(1,5) for i in range(1,5)],
+        'berserker': ['character/swordman/effect/animation/' + name + '.ani'
+                      for name in ('pinchhpregen1', 'pinchhpregen2', 'frenzy/cast', 'frenzy/blast')],
         'wavehop': sorted(p for p in pvf.by_path if p.endswith('.ani') and
                            (p.startswith('character/swordman/effect/animation/hopsmash/')
                             or p=='character/swordman/effect/animation/normalwaveslash.ani'
@@ -113,7 +125,17 @@ def collect(prefix='mastery'):
     output = ROOT / 'dnf-client'
     pvf = Archive.open(output / 'Script.pvf')
     needed, sources = set(), []
-    for path in animation_groups(pvf)[prefix]:
+    # 4E3870..4E38D4 直接从角色公共目录取四个方向框、按键和底图，没有绑定 ANI。
+    if prefix == 'personalcast':
+        needed.update('sprite/character/common/personalcast/' + name + '.img'
+                      for name in ('00','01','02','03','keyboard','back'))
+    if prefix == 'bloodcolumn':
+        # 64285A、6428CC 在主 ANI 和附 ANI 的第零帧替换图集。
+        needed.update('sprite/character/swordman/effect/hellbenter/particle-' + k + '.img' for k in ('n','d'))
+        paths = [f'passiveobject/common/animation/noneexplosionparticle{n}.ani' for n in range(1,5)]
+    else:
+        paths = () if prefix == 'personalcast' else animation_groups(pvf)[prefix]
+    for path in paths:
         raw = pvf.read(path)
         sources.append(dict(path=path, sha256=sha(raw), bytes=len(raw)))
         for image in parse(raw)['image_paths']:
@@ -136,7 +158,7 @@ def collect(prefix='mastery'):
 
 
 if __name__ == '__main__':
-    prefix = {'--steal': 'steal', '--vanekhazan': 'vanekhazan', '--wavehop':'wavehop','--gorecross':'gorecross','--hundredsword': 'hundredsword', '--illusion': 'illusion', '--moonlight': 'moonlight', '--blunt': 'masteryblunt', '--impacts': 'masteryimpact',
+    prefix = {'--bloodcolumn':'bloodcolumn','--personalcast':'personalcast','--bloodball':'bloodball','--giveblood':'giveblood','--bloodskills':'bloodskills','--bloodblast':'bloodblast','--frenzy':'frenzy', '--berserker':'berserker', '--steal': 'steal', '--vanekhazan': 'vanekhazan', '--wavehop':'wavehop','--gorecross':'gorecross','--hundredsword': 'hundredsword', '--illusion': 'illusion', '--moonlight': 'moonlight', '--blunt': 'masteryblunt', '--impacts': 'masteryimpact',
               '--rush': 'masteryrush', '--guard': 'masteryguard'}.get(sys.argv[1] if len(sys.argv) > 1 else '', 'mastery')
     images, paths = collect(prefix)
     print(sorted(images))

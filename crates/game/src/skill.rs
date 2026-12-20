@@ -5,6 +5,7 @@ use declarations::extend_levels;
 pub use declarations::{SkillDescription, SkillLearning};
 pub mod input;
 pub mod learning;
+mod equalization;
 pub mod slots;
 use crate::{character::character_entry::SkillLevelAdjustment, numeric::truncate_i32};
 use anyhow::{Result, bail, ensure};
@@ -449,6 +450,8 @@ impl SkillLevels {
 #[derive(Clone, Debug)]
 pub struct CNRDSkill {
     pub index: i32,
+    /// 实际施放者登记的等级和场景表，不改变学习等级或技能说明的原表。
+    pvp: Option<(i32, std::sync::Arc<dnf_pvf::parameter::PvpEqualization>)>,
     learned_level: i32,
     equipment_level: i32,
     /// +31C，技能参数、消耗、命令与绘制的当前生效等级。
@@ -633,6 +636,7 @@ impl CNRDSkill {
     pub fn new(index: i32, data: SkillDataTables) -> Self {
         Self {
             index,
+            pvp: None,
             learned_level: 0,
             equipment_level: 0,
             level: 0,

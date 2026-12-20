@@ -44,6 +44,9 @@ impl CharacterFlow {
             town.clear_input();
         }
         match name {
+            "contents:pvp" => self.send_pvp(dnf_protocol::pvp::Command::Channels)?,
+            "system:town" if self.pvp.in_battle() => self.pvp_action("close")?,
+            "myinfo:map" if self.pvp.in_battle() => {}
             "system:town" => self.send(Request::GiveupGame)?,
             "system:character" => self.send(Request::Return)?,
             "system:channel" => {

@@ -73,6 +73,7 @@ mod tests {
             box_index: 0,
         };
         let room = Room {
+            shadow_type: Default::default(),
             map_index,
             gates: vec![],
             start_area: None,
@@ -775,6 +776,7 @@ pub struct Apc {
     last_attacker: Option<[u16; 2]>,
     pub info: MapMonster,
     pub player: PlayerCharacter,
+    pub field: crate::passive_object::breakable::FieldContact,
     pub ai: Controller,
     pub team: u16,
     pub acknowledged: bool,
@@ -885,6 +887,7 @@ impl Apc {
 
         let mut actor = Self {
             summoned: None,
+            field: Default::default(),
             exit_clip: None,
             exit: None,
             death_delay: None,
@@ -933,6 +936,7 @@ impl Apc {
         };
         let mut actor = Self::from_scripts(pvf, catalog, rules, scripts, info,
             packet.position.map(i32::from), packet.team, now)?;
+        actor.player.runtime.resources.surface = room.movement_surface();
         actor.player.runtime.resources.statuses.room_seed = room.start.map_random_seed;
         actor.player.runtime.resources.facing = if packet.right {
             MovementDirection::Right
@@ -1172,7 +1176,9 @@ impl Apc {
         let mut score = -1;
         let candidates = std::iter::once(player)
             .chain(others.iter().copied())
-            .filter(|p| self.hostile() && !p.runtime.hp.dead)
+            .filter(|p| !p.runtime.hp.dead && if p.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
+                p.runtime.pvp_group.is_some_and(|id| id != self.team)
+            } else { self.hostile() })
             .map(Target::Actor)
             .chain(
                 monsters
@@ -1583,8 +1589,8 @@ impl Battle {
                 );
             }
             a.party.others.clear();
-            if a.team == 0 {
-                for id in self.roster.members.iter().flatten() {
+            if a.team == 0 || self.roster.groups.is_some() {
+                for id in self.roster.members.iter().flatten().filter(|&&id| self.roster.group(id)==Some(a.team)) {
                     if let Some(p) = std::iter::once(player)
                         .chain(others.iter().copied())
                         .find(|p| p.runtime.network_identity == Some([0x111, *id]))

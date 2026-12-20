@@ -54,6 +54,7 @@ enum Graphic {
 pub struct GraphicSource {
     /// 原 881831…88191F 将本次抽到的同一张图写入粒子的每一帧。
     image: Option<(String, i32)>,
+    overlay: Option<(String,Arc<AnimationClip>,String)>,
     scale: f32,
     document: Arc<ParticleDocument>,
     graphics: Vec<Graphic>,
@@ -79,6 +80,13 @@ impl GraphicSource {
     pub(crate) fn replace_images(&mut self, image: String, count: i32, scale: f32) {
         self.image = Some((image, count));
         self.scale = scale;
+    }
+
+    /// 6428A0 将附层和主图绑定到同一粒子、同一张随机下标，保留独立的 ANI 时钟。
+    pub(crate) fn image_layer(&mut self, a:&Archive, path:&str, image:&str)->Result<()> {
+        let clip=AnimationClip::from_animation(&Animation::parse_for_playback(&a.read(path)?)?)?;
+        self.overlay=Some((path.into(),Arc::new(clip),image.into()));
+        Ok(())
     }
 
     /// 预载重复使用的图像粒子，物理和动画时钟仍按每个实例独立创建。
@@ -122,6 +130,7 @@ impl GraphicSource {
         }
         Ok(Arc::new(Self {
             image: None,
+            overlay: None,
             scale: 1.,
             document: Arc::new(d),
             graphics,
@@ -144,6 +153,7 @@ struct Attachment {
 pub struct Particle {
     attachment: Option<Attachment>,
     pub image: Option<(String, i32)>,
+    pub overlay: Option<Box<(String,CNRDAnimation,String)>>,
     pub scale: f32,
     pub motion: ParticleMotion,
     pub visual: Visual,
@@ -294,6 +304,10 @@ impl GraphicSource {
                     .image
                     .as_ref()
                     .map(|(name, count)| (name.clone(), (rng.next_value() % *count as u32) as i32)),
+                overlay:match &g.overlay {
+                    Some((path,clip,img))=>Some(Box::new((path.clone(),CNRDAnimation::new(clip.clone(),spawn.at)?,img.clone()))),
+                    None=>None,
+                },
                 scale: g.scale,
                 motion: ParticleMotion::new(spawn, right),
                 visual,
@@ -365,6 +379,22 @@ impl ParticleScene {
         Ok(!clock.complete())
     }
 }
+/// 520160 按动作拥有发射器。换动作时对象放弃时钟，已经发射的粒子继续由场景回收。
+pub(crate) struct MotionEmitter {
+    pub source:Arc<GraphicSource>,
+    pub point:[i32;3],
+    pub scale:f32,
+    pub start:i32,
+    clock: Option<Emitter>,
+}
+
+impl MotionEmitter {
+    /// 同一份 PTL 在不同原点使用独立发射时钟，共享不可变资源。
+    pub(crate) fn new(source:&Arc<GraphicSource>,point:[i32;3],scale:f32,start:i32)->Self {
+        Self {source:source.clone(),point,scale,start,clock:None}
+    }
+}
+
 pub struct ParticleScene {
     generators: Vec<Generator>,
     pub particles: Vec<Particle>,
@@ -403,6 +433,7 @@ impl ParticleScene {
         self.particles.push(Particle {
             attachment: None,
             image: None,
+            overlay: None,
             scale: 1.,
             motion: ParticleMotion::new(spawn, true),
             visual: Visual::Animation(path.to_owned(), CNRDAnimation::new(clip.clone(), at)?),
@@ -519,6 +550,17 @@ impl ParticleScene {
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
         world.resolve_directed(now)?;
+        for obj in world.instances.iter_mut().filter(|obj|!obj.dead && !obj.motion_emitters.is_empty()) {
+            for stream in &mut obj.motion_emitters {
+                let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
+                let first=self.particles.len();
+                self.emit_directed(&stream.source,clock,stream.point,obj.motion.right,now,None)?;
+                for particle in &mut self.particles[first..] {
+                    particle.scale*=stream.scale;
+                }
+            }
+            obj.motion_emitters.retain(|e|e.clock.as_ref().is_none_or(|c|!c.complete()));
+        }
         world.collect_outputs();
         let commands = std::mem::take(&mut world.outputs);
         for (owner, pos, right, cmd) in commands {
@@ -680,7 +722,7 @@ impl ParticleScene {
     }
 
     /// 同一帧中的跟随粒子与场景发射使用完全相同的分档。
-    fn frame(&self) -> EffectFrame {
+    pub fn frame(&self) -> EffectFrame {
         EffectFrame {
             grade: self.quality,
             ..self.settings
@@ -745,6 +787,9 @@ impl Particle {
                 std::array::from_fn(|i| origin[i].wrapping_add(binding.offset[i]) as f32);
         }
         let alive = p.motion.advance(&p.document, now)?;
+        if let Some(layer)=p.overlay.as_mut() {
+            layer.1.advance(now)?;
+        }
         let done = if let Visual::Animation(_, clock) = &mut p.visual {
             clock.advance(now)?;
             clock.finished && p.document.life.unwrap_or_default() == 0

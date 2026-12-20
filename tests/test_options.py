@@ -95,6 +95,23 @@ class Options(unittest.TestCase):
         user.roster()
         self.assertEqual(user.options, struct.pack('<22I', 84, *expected) + self.defaults[88:])
 
+    def test_name_shortcut_override(self):
+        """3601 由覆盖表提供模板，设置窗口显示重绑后的按键。"""
+        user = self.peer()
+        user.roster()
+        keys = bytearray(user.options[88:])
+        struct.pack_into('<H', keys, 4 + 2*40, 88)
+        user.send(211, bytes(keys))
+        user.roster()
+        self.assertEqual(user.options[88:], keys)
+        user.close()
+        report, _ = self.ui(ENTER + [click('hud:navigation:4'), click('system:game'),
+                                     click('option:check:10'), save('nickname')])
+        point = report['checkpoints']['nickname']
+        lines = [s['text'] for k, s in zip(point['control_names'], point['ui']['states'])
+                 if k.startswith('option:name:3601:')]
+        self.assertIn('〈F8〉', ''.join(lines))
+
     def test_game_window_input(self):
         """设置页内不穿透，页外可以移动、封印技能和操作物品栏，确认框独占输入。"""
         from test_town_move import mark

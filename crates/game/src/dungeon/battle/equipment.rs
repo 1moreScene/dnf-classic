@@ -18,6 +18,25 @@ pub(super) struct TimedChange {
 }
 
 impl Battle {
+    /// 保留目标身份供出血死亡回调核对，避免同名或同坐标单位串用。
+    pub fn bleeding_enemies(&self)->impl Iterator<Item=([u16;2],[i32;3])> + '_{
+        self.monsters.iter().filter(|m|m.hostile && m.active() && !m.acknowledged && m.hp>0 &&
+            m.statuses.as_ref().is_some_and(|s|s.has(ActiveStatus::Bleeding))).map(|m|{
+                let mut pos=m.position();
+                pos[2]+=m.hit_height()/2;
+                (m.identity(),pos)
+            })
+    }
+
+    /// 范围被动只遍历在场的活动对象，角色由调用方补入，双方共用异常状态槽。
+    pub fn affected_positions(&self, kind: ActiveStatus) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.monsters.iter().filter(move |m| m.active() && !m.acknowledged && m.hp > 0
+            && m.statuses.as_ref().is_some_and(|s| s.has(kind))).map(Monster::position)
+            .chain(self.apcs.iter().filter(move |a| !a.acknowledged && !a.unsummoning()
+                && !a.player.runtime.hp.dead && a.player.runtime.resources.statuses.has(kind))
+                .map(|a| a.player.runtime.position()))
+    }
+
     /// 5783A8 对 IRDActiveObject 做动态转换。只取实际战斗实例，忽略召唤阵和已回收的对象。
     pub fn append_aura_actors(&self, actors: &mut Vec<AuraActor>) {
         actors.extend(self.monsters.iter().filter(|m| m.active() && !m.acknowledged).map(|m| AuraActor {

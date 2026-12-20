@@ -145,6 +145,9 @@ impl PassiveObject {
             max > 0 && hp <= max && u16::try_from(network).is_ok() && u16::try_from(object).is_ok(),
             "invalid passive object HP or attacker"
         );
+        if self.wind_damage(amount, [x, args[3], z], now)? {
+            return Ok(());
+        }
         if self.crystal_state(amount) {
             return Ok(());
         }

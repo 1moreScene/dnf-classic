@@ -16,11 +16,20 @@ impl Techniques {
         r: &CharacterRuntime,
         objects: &mut ObjectWorld,
         kind: SwordmanWeapon,
+        modifier: &mut SkillModifierChain,
         target: [u16; 2],
         point: [i32; 3],
         contact: CollisionBox,
     ) -> Result<()> {
+        // 78592D 只在状态八的普通子状态使用，不影响里鬼和上挑。
+        let bleeding = if self.frenzy_combo && r.action.state == Action::NormalAttack {
+            let mut v = Values { skills:&r.skills, modifier };
+            let level = v.level(76,6) + if v.rank(90)>0 {v.level(90,0)} else {0};
+            Some(((v.level(76,5) as f32 * 0.1).to_bits(),level as u16,v.level(76,7),v.level(76,8)))
+        } else {None};
         let direction = match (r.action.state, r.action.current_attack_skill, kind) {
+            (Action::NormalAttack, _, _) if bleeding.is_some() => *[1,1,2,1]
+                .get(r.action.attack_index as usize).context("invalid frenzy combo")?,
             (Action::NormalAttack, 67, LightSword) => *[1, 2, 1]
                 .get(r.action.attack_index as usize)
                 .context("invalid dual combo")?,
@@ -36,7 +45,8 @@ impl Techniques {
             identity: [0; 2],
             target,
             direction,
-            delay: if r.action.current_attack_skill == 72 {
+            bleeding,
+            delay: if bleeding.is_some() {70} else if r.action.current_attack_skill == 72 {
                 200
             } else {
                 50

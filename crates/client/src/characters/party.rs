@@ -9,6 +9,9 @@ use dnf_protocol::{
 };
 use std::collections::{BTreeSet, VecDeque};
 
+mod player_bar;
+pub(super) use player_bar::{BASE, PlayerBar};
+
 const COMMUNITY: &str = "interface/community.img";
 const PAGE_SIZE: usize = 7;
 
@@ -42,7 +45,7 @@ pub(super) struct PartyUi {
     dropdown: Option<Dropdown>,
     edit: Option<(u8, u8)>,
     pub draft: Option<String>,
-    busy: BTreeSet<u16>,
+    pub(super) busy: BTreeSet<u16>,
     page: usize,
     details: Option<u16>,
     #[serde(skip)]
@@ -261,6 +264,7 @@ impl PartyUi {
     pub fn receive(
         &mut self,
         assets: &Assets,
+        lobby: &pvp::Lobby,
         actor: u16,
         f: &Frame,
         audio: &mut crate::audio::SceneAudio,
@@ -318,10 +322,17 @@ impl PartyUi {
             }
             REQUEST => {
                 let invite = Invitation::parse(&f.body)?;
-                if assets.options.game.0[6] != 0 {
+                if assets.options.game.0[if invite.pvp { 7 } else { 6 }] != 0 {
                     return Ok(true);
                 }
-                self.stamina.insert(invite.source, invite.stamina);
+                if invite.pvp {
+                    if lobby.inviting_room(invite.source).is_none() || !self.characters.contains_key(&invite.source) {
+                        return Ok(false);
+                    }
+                    audio.play("POP_UP");
+                } else {
+                    self.stamina.insert(invite.source, invite.stamina);
+                }
                 self.menu = None;
                 self.invitations.retain(|(i, _)| i.source != invite.source);
                 self.invitations.push_back((invite, Instant::now()));
@@ -329,11 +340,16 @@ impl PartyUi {
             ACCEPTED => {
                 let mut r = dnf_protocol::Reader::new(&f.body);
                 let peer = r.u16()?;
+                let kind = r.u8()?;
                 ensure!(
-                    r.u8()? == 0 && r.u32()? == u32::from(actor),
+                    matches!(kind, 0 | 2) && r.u32()? == u32::from(actor),
                     "unexpected party response"
                 );
                 r.finish()?;
+                // 425F4F 类型 2 直接返回，入席由房间通知更新。
+                if kind == 2 {
+                    return Ok(false);
+                }
                 if let Some(who) = self.characters.get(&peer) {
                     ui.chatting
                         .party_notice(assets.strings.getStr(0x270)?.replace("%s", &who.name));
@@ -440,29 +456,34 @@ impl PartyUi {
                 let &[seat, reason] = f.body.as_slice() else {
                     anyhow::bail!("invalid walkout")
                 };
-                if let Some(member) = self
-                    .own
-                    .and_then(|p| p.members.get(usize::from(seat)).copied().flatten())
-                {
-                    // 426C4C：原因 0/1 对本人弹出确认窗口，其他成员仅收到类别 22。
-                    if reason <= 1 {
-                        self.kicked = Some(member);
-                        if member == actor {
-                            *modal = Some(Modal::Notice {
-                                message: assets
-                                    .strings
-                                    .getStr(0x277 + i32::from(reason))?
-                                    .to_owned(),
-                            });
-                        } else if let Some(who) = self.characters.get(&member) {
-                            ui.chatting.party_notice(
-                                assets
-                                    .strings
-                                    .getStr(0x279 + i32::from(reason))?
-                                    .replace("%s", &who.name),
-                            );
-                        }
+                // 426C4C、426D1E 按原因选择变更前的名册，本人用窗口 43，其他成员收到带姓名的系统消息。
+                let index = usize::from(seat);
+                let (member, key, category) = match reason {
+                    0 | 1 => {
+                        let Some(id) = self.own.and_then(|p| p.members.get(index).copied().flatten())
+                        else {
+                            return Ok(false);
+                        };
+                        self.kicked = Some(id);
+                        (id, 631 + i32::from(reason), 22)
                     }
+                    WALKOUT_PVP_KICK | WALKOUT_PVP_NETWORK => {
+                        let Some(s) = lobby.current().and_then(|room| room.seats.changes.get(index))
+                            .filter(|s| s.actor != dnf_protocol::pvp::EMPTY)
+                        else {
+                            return Ok(false);
+                        };
+                        (s.actor, if reason == WALKOUT_PVP_KICK { 635 } else { 636 }, 23)
+                    }
+                    _ => return Ok(false),
+                };
+                if member == actor {
+                    *modal = Some(Modal::Notice {
+                        message: assets.strings.getStr(key)?.to_owned(),
+                    });
+                } else if let Some(who) = self.characters.get(&member) {
+                    let line = assets.strings.getStr(key + 2)?.replacen("%s", &who.name, 1);
+                    ui.chatting.system_notice(category, line);
                 }
             }
             town::USER_AREA => {
@@ -569,12 +590,16 @@ impl PartyUi {
         target: u16,
         pos: [i32; 2],
         dungeon: bool,
+        waiting: bool,
     ) -> Result<()> {
         let Some(user) = self.characters.get(&target) else {
             return Ok(());
         };
         let popup = "interface/popup.img";
-        let rows = self.menu_rows(actor, target, dungeon);
+        let mut rows = self.menu_rows(actor, target, dungeon);
+        if waiting {
+            rows.retain(|row| row.0 != "party-request");
+        }
         // A730FB 和 A7433C 按 92 像素限制横坐标，标题图与行控件的逻辑宽度仍为 100。
         let [x,y,_,height]=layout::command_rect(pos,rows.len());
         scene.begin_modal();
@@ -620,12 +645,22 @@ impl PartyUi {
             true,
         )
     }
+    /// 邀请人离房、开战或本人已入房时撤销尚未答复的邀请。
+    pub(super) fn sync_pvp_invites(&mut self, lobby: &pvp::Lobby) {
+        self.invitations.retain(|(i, _)| !i.pvp || lobby.inviting_room(i.source).is_some());
+    }
+
     /// 根据请求来源的职业、成长名称、复活币、疲劳和虚弱值填入原版带参数词条。
-    fn prompt(&self, assets: &Assets, inv: Invitation) -> Result<String> {
+    fn prompt(&self, assets: &Assets, inv: Invitation, lobby: &pvp::Lobby) -> Result<String> {
         let who = self
             .characters
             .get(&inv.source)
             .context("missing party applicant")?;
+        if inv.pvp {
+            let room = lobby.inviting_room(inv.source).context("missing invitation room")?;
+            return Ok(assets.strings.getStr(1141)?.replacen("%s", &who.name, 1)
+                .replacen("%s", &pvp::room_title(room, assets)?, 1));
+        }
         let job = assets.job_title(who)?;
         let dest = self.list.values().find(|p| p.seat(inv.source).is_some());
         let name = dest
@@ -767,7 +802,7 @@ impl PartyUi {
         scene.register_window(scene.id(scene.modal_start)?, 8, [x, y, w, h], [0; 4], true)
     }
     /// CNUser 虚表 +4 在角色可用时裁剪 Waiting 第零帧，否则居中绘制职业默认头像。
-    fn face(
+    pub(super) fn face(
         scene: &mut Scene,
         assets: &mut Assets,
         who: &Character,
@@ -796,7 +831,6 @@ impl PartyUi {
         local: &PlayerStatus<'_>,
         dungeon: Option<&DungeonScene>,
     ) -> Result<()> {
-        const BASE: &str = "interface/base.img";
         let Some(party) = self.own else { return Ok(()) };
         if dungeon.is_some() && party.actors().count() == 1 {
             return Ok(());
@@ -826,78 +860,51 @@ impl PartyUi {
             };
 
             let [x, y] = [4 + 95 * seat as i32, 4];
-            let key = format!("party-bar-{seat}");
-            let bg = layout::image(
-                scene,
-                assets,
-                &format!("{key}-background"),
-                BASE,
-                173,
-                [x, y],
-            )?;
-            scene.set_image_clip(bg, Some([0, 0, 88, 29]))?;
+            Self::player_bar(scene, assets, font, who, id, [x,y], [hp,mp], seat,
+                dungeon.is_some(), party.host() == id, dungeon.is_none() || id != local.actor_id)?;
+        }
+        Ok(())
+    }
+
+    /// A43BF0 和 A46EE0 的队伍条保留原来的头像交互和队长皇冠。
+    #[allow(clippy::too_many_arguments)]
+    fn player_bar(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        who: &Character,
+        id: u16,
+        [x, y]: [i32; 2],
+        values: [GaugeValue; 2],
+        seat: usize,
+        dungeon: bool,
+        leader: bool,
+        interactive: bool,
+    ) -> Result<()> {
+        let bar = PlayerBar::new(seat, [x, y], 59);
+        bar.background(scene, assets)?;
+        bar.face(
+            scene,
+            assets,
+            who,
+            dungeon || scene.town_bodies.iter().any(|user| user.actor == id),
+        )?;
+        if leader {
             layout::image(
                 scene,
                 assets,
-                &format!("{key}-end"),
+                &format!("{}-leader", bar.key),
                 BASE,
-                174,
-                [x + 88, y + 13],
+                192,
+                [x + 1, y + 1],
             )?;
-            Self::face(
-                scene,
-                assets,
-                who,
-                &format!("{key}-face"),
-                [x + 2, y + 2, 24, 24],
-                dungeon.is_some() || scene.town_bodies.iter().any(|user| user.actor == id),
-            )?;
-            if party.host() == id {
-                layout::image(
-                    scene,
-                    assets,
-                    &format!("{key}-leader"),
-                    BASE,
-                    192,
-                    [x + 1, y + 1],
-                )?;
-            }
-            for (name, frame, offset, height, value) in
-                [("hp", 176, 15, 5, hp), ("mp", 177, 23, 3, mp)]
-            {
-                let gauge = layout::image(
-                    scene,
-                    assets,
-                    &format!("{key}-{name}"),
-                    BASE,
-                    frame,
-                    [x + 29, y + offset],
-                )?;
-                scene.set_image_clip(gauge, Some([0, 0, value.extent(59), height]))?;
-            }
-            // A4C25E 初始化 +9C 的文字样式，A4C2A1 开启公共字形描边。
-            let label = layout::styled_text(
-                scene,
-                assets,
-                font,
-                &format!("{key}-name-{id}"),
-                &who.name,
-                [x + 31, y],
-                dnf_pvf::ui::TextStyle {
-                    string_id: 0,
-                    width: u16::MAX,
-                    alignment: 0,
-                    bold: false,
-                    outline: true,
-                    line_limit: 1,
-                    rgba: [255; 4],
-                },
-            )?;
-            if dungeon.is_none() || id != local.actor_id {
-                // A52167 的命中覆盖头像、文字和两槽。控件名称保留身份以防按住期间换人。
-                scene.activation_rects.insert(label.index(), [x, y, 92, 29]);
-                scene.set_button_audio(label, "COMMAND_SHOW", None)?;
-            }
+        }
+        bar.gauges(scene, assets, values)?;
+        let label = bar.name(scene, assets, font, who, id, 31, u16::MAX, 0)?;
+        if interactive {
+            // A52167 的命中覆盖头像、文字和两槽。控件名称保留身份以防按住期间换人。
+            scene.activation_rects.insert(label.index(), [x, y, 92, 29]);
+            scene.set_button_audio(label, "COMMAND_SHOW", None)?;
         }
         Ok(())
     }
@@ -1235,12 +1242,13 @@ impl PartyUi {
         font: &mut Font,
         actor: u16,
         dungeon: bool,
+        lobby: &pvp::Lobby,
     ) -> Result<()> {
         if self.visible && !self.asking() {
             self.list(scene, assets, font, actor)?;
         }
         if let Some((target, pos)) = self.menu {
-            self.menu(scene, assets, font, actor, target, pos, dungeon)?;
+            self.menu(scene, assets, font, actor, target, pos, dungeon, lobby.waiting())?;
         }
         if self.keep {
             let who = self
@@ -1260,7 +1268,7 @@ impl PartyUi {
                 scene,
                 assets,
                 font,
-                &self.prompt(assets, inv)?,
+                &self.prompt(assets, inv, lobby)?,
                 u64::from(inv.source),
             )?;
         }
@@ -1424,7 +1432,7 @@ impl CharacterFlow {
                 .invitations
                 .pop_front()
                 .filter(|(_, at)| at.elapsed() < INVITATION_DURATION)
-                .map(|v| Command::Accept(v.0.source)),
+                .map(|(i, _)| if i.pvp { Command::AcceptPvp(i.source) } else { Command::Accept(i.source) }),
             "party-no" | "dialog-close" => {
                 ui.invitations.pop_front();
                 None
@@ -1518,6 +1526,26 @@ impl CharacterFlow {
         frames: Vec<Frame>,
     ) -> Result<()> {
         for frame in frames {
+            if self.pvp_frame(assets, scene, &frame)? { continue; }
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
+            if frame.kind==1 && matches!(frame.opcode,dnf_protocol::quest::FINISH_QUEST|dnf_protocol::quest::SET_QUEST_TRIGGER) {
+                use dnf_protocol::quest::{Reply,Request,FINISH_QUEST};
+                let mut r=dnf_protocol::Reader::new(&frame.body);
+                ensure!(r.u8()?==1,"invalid quest reply");
+                let key=r.u16()?;
+                if frame.opcode==FINISH_QUEST {
+                    let reply=Reply::finish_response(key,&frame.body)?;
+                    self.game_ui.quest_result(Request::Finish(key,0,1),true);
+                    self.game_ui.close_resolved_detail(key)?;
+                    if let Reply::Reward(reward)=reply {self.game_ui.open_quest_reward(key,reward)?;}
+                    scene.audio.play("QUEST_COMPLETE2");
+                } else if let Some(progress)=self.game_ui.quest.active.get_mut(&key) {
+                    *progress=r.u32()?;
+                    r.finish()?;
+                }
+                self.dirty=true;
+                continue;
+            }
             if frame.kind==0 && frame.opcode==dnf_protocol::disjoint::DISJOINT_STORE_RESULT
                 && let [0,code @ (10|188)]=frame.body.as_slice(){
                 let key=if *code==10{44099}else{44100};
@@ -1541,46 +1569,24 @@ impl CharacterFlow {
                     let data = &mut self.game_ui.data;
                     let result = dnf_protocol::inventory::IncreaseStatus::parse(&frame.body, &data.inventory)?;
                     result.consume(&mut data.inventory)?;
+                    self.game_ui.quest.progress_dirty = true;
+                    self.dirty = true;
+                    if result.effect == dnf_protocol::inventory::IncreaseEffect::Fatigue {
+                        // 4162D9 的成功音。0xBDA 是公会分数，疲劳条只由通知 36 校准。
+                        scene.audio.play("GET_ITEM");
+                        continue;
+                    }
                     // 415F93..416032 先显示实际增量并推进经验，再由通知 37 校正总量、等级和 SP。
                     let progress = data.progress.as_mut().context("missing character progress")?;
                     progress.experience = progress.experience.checked_add(result.gained).context("experience overflow")?;
                     self.game_ui.chatting.system_notice(
                         17, assets.strings.getStr(0x304)?.replacen("%d", &result.gained.to_string(), 1),
                     );
-                    self.game_ui.quest.progress_dirty = true;
-                    self.dirty = true;
                 }
                 dnf_protocol::inventory::COOLTIME_ITEM_INFO | dnf_protocol::inventory::EFFECT_ITEM_INFO if frame.kind == 0 => {
                     let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
                     self.game_ui.restore_item_cool_times(assets, &frame, now)?;
                     self.dirty = true;
-                }
-                dnf_protocol::pvp::PVP_ROOMS | dnf_protocol::pvp::PVP_ROOM_STATE | dnf_protocol::pvp::PVP_SEATS => {
-                    use dnf_protocol::pvp::*;
-                    if let Some(local) = &self.active
-                        && let Some(world) = self.dungeon.as_mut().map(|r| &mut r.world)
-                            .or_else(|| self.town.as_mut().map(|t| &mut t.world))
-                    {
-                        let view = &mut world.object_scene;
-                        match frame.opcode {
-                            PVP_ROOMS => {
-                                let rooms = PvpRoomInfo::parse_list(&frame.body)?;
-                                self.dirty |= view.receive_rooms(local.actor_id, &rooms);
-                            }
-                            PVP_ROOM_STATE => {
-                                let state = PvpRoomState::parse(&frame.body)?;
-                                if view.room == Some(state.room) {
-                                    view.pvp = Some(state);
-                                    self.dirty = true;
-                                }
-                            }
-                            _ if view.room.is_some() => {
-                                let seats = PvpSeats::parse(&frame.body)?;
-                                self.dirty |= view.receive_seats(local.actor_id, &seats);
-                            }
-                            _ => {}
-                        }
-                    }
                 }
                 town::START_GAME
                     if frame.kind == 1
@@ -1618,6 +1624,18 @@ impl CharacterFlow {
                             self.send(Request::StartGame)?;
                         }
                     }
+                }
+                #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                town::USER_AREA if frame.kind==0 && self.town.is_some()
+                    && let entry=town::AreaState::parse(&frame.body)?
+                    && Some(entry.actor_id)==self.game_ui.data.actor_id
+                    && self.town.as_ref().is_some_and(|t| t.entry!=entry) => {
+                    self.clear_inspection()?;
+                    self.game_ui.close_storage()?;
+                    self.game_ui.close_npc()?;
+                    self.town.as_mut().context("missing town")?.change_area(assets,entry)?;
+                    self.session_elapsed=self.session_elapsed.wrapping_add(scene.elapsed_ms);
+                    self.dirty=true;
                 }
                 town::WORLD_MAP_NOTIFICATION => {
                     // 429965 将通知 27 的首个整数写入 108C9B8，单人时绘制入口会清零。
@@ -1688,22 +1706,8 @@ impl CharacterFlow {
                 dungeon::START_MAP if self.dungeon.is_some() => {
                     // 通知 30 已放行全队时，队友可能在本机首房插图结束前过门。
                     // 此后的 29 仍交给已有入口校验阶段和相邻格，不再消费一次通知 28。
-                    let active = self.active.as_mut().context("missing actor")?;
-                    let now = self.session_elapsed.wrapping_add(scene.elapsed_ms);
                     let room = self.dungeon.as_mut().context("missing dungeon")?;
-                    room.change_room(
-                        assets,
-                        self.maps.as_ref().context("missing maps")?,
-                        &frame,
-                        active,
-                        &mut self.game_ui.data,
-                        now as i32,
-                    )?;
-                    if self.state.page == Page::Town {
-                        self.enter_dungeon(now)?;
-                    } else if room.world.map_path != scene.path {
-                        self.session_elapsed = now;
-                    }
+                    room.begin_room_change(frame, scene.elapsed_ms, self.state.page == Page::Town)?;
                     self.dirty = true;
                 }
                 dungeon::CHANGE_CHARAC_LIVE
@@ -1742,6 +1746,7 @@ impl CharacterFlow {
                 }
                 dungeon::USE_COIN
                 | dungeon::MOVE_MAP
+                | dungeon::SCORE_SCROLL_STATE
                 | dungeon::CARD_SELECT_RIGHT_STATE
                 | dungeon::SELECT_CARD
                     if self.dungeon.is_some() && frame.kind == 1 =>
@@ -1808,7 +1813,7 @@ impl CharacterFlow {
                         scene.audio.play("MAP_DISAPPEAR");
                     }
                     self.receive_frame(assets, scene, &frame)?;
-                    if matches!(frame.opcode, PARTY_INFO | HOST_INFO)
+                    if matches!(frame.opcode, PARTY_INFO | HOST_INFO) && !self.pvp.in_battle()
                         && let Some(room) = &mut self.dungeon
                     {
                         // 保留队伍问答只在城镇可操作，首房掉线不能留下拦截 HUD 的隐藏窗口。

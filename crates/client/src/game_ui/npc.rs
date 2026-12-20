@@ -1,6 +1,7 @@
 //! MAP 与同伴召唤共用 NPC 拾取、原菜单和物品店。只在确认后提交耐久事务。
 use super::{
-    GameUi, IRDWindow, WindowKind, item_inventory::item_icon, window,
+    GameUi, IRDWindow, WindowKind, item_info::ItemAddress, item_inventory::item_icon,
+    stack_number::{CNRDStackNumberSet, StackAction}, window,
 };
 use crate::{
     active_character::ActiveCharacter,
@@ -27,6 +28,14 @@ use dnf_pvf::{
 
 const SHOP: WindowKind = WindowKind::Resident(7);
 const REPAIR: WindowKind = WindowKind::Popup(37);
+
+/// A75773、A75808 分别打开购买与出售确认，两者使用相同的按钮和文字布局。
+fn trade_window(trade: Trade) -> WindowKind {
+    match trade {
+        Trade::Buy { .. } => WindowKind::Popup(34),
+        Trade::Sell { .. } => WindowKind::Popup(35),
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Menu {
@@ -458,6 +467,8 @@ impl GameUi {
         self.npc.making=None;
         self.npc.recipe = None;
         self.manager.close_popup_type(188)?;
+        self.manager.close_popup_type(34)?;
+        self.manager.close_popup_type(35)?;
         self.npc.trade = None;
         self.npc.repair = None;
         self.manager.close_popup_type(37)?;
@@ -486,6 +497,9 @@ impl GameUi {
         self.close_travel()?;
         self.close_repair()?;
         self.npc.shop = None;
+        if matches!(self.inventory.stack_number.as_ref().map(|n| &n.action), Some(StackAction::Sell(..))) {
+            self.cancel_stack_number();
+        }
         if let Some(h) = self.manager.find(SHOP) {
             self.manager.close(h)?;
             if let Some(h) = self.manager.find(self.inventory_kind()) {
@@ -1177,7 +1191,35 @@ impl GameUi {
         Ok((self.npc.recipe.is_some(), None))
     }
 
-    /// 9A7E4F..9A7F7D 的购买确认，出售取 1110 号文字。
+    /// A75390、A757ED 复核物品与店铺后，以选定的件数重新计价，尚不发包。
+    pub(super) fn confirm_sale_amount(
+        &mut self,
+        assets: &Assets,
+        source: ItemAddress,
+        shop: window::WindowHandle,
+        amount: u32,
+        pointer: [i32; 2],
+    ) -> Result<()> {
+        if self.manager.find(SHOP) != Some(shop)
+            || !self.npc.shop.as_ref().is_some_and(|s| !s.script.only_buy)
+        {
+            return Ok(());
+        }
+        let trade = Trade::Sell {
+            space: source.space,
+            slot: source.slot,
+            count: amount.try_into()?,
+        };
+        if let Ok(q) = price(assets.equipped_catalog()?, &assets.pvf, &self.data.inventory, trade)
+            && q.item.id == source.id
+        {
+            self.manager.open(trade_window(trade), pointer)?;
+            self.npc.trade = Some(q);
+        }
+        Ok(())
+    }
+
+    /// 9A7E4F..9A7F7D 的购买确认。9AA0BD、9AA0E9 按物品种类选择出售模板。
     pub(super) fn trade_message(&self, assets: &Assets) -> Result<String> {
         let q = self.npc.trade.as_ref().context("no trade")?;
         let name = |id| -> Result<String> {
@@ -1191,6 +1233,12 @@ impl GameUi {
         let text = |n| assets.strings.getStr(n);
         let target = name(q.item.id)?;
         Ok(match q.trade {
+            Trade::Sell { count, .. } if assets.equipped_catalog()?.1.stackables.contains_key(&q.item.id) => {
+                text(1111)?
+                    .replacen("%d", &count.to_string(), 1)
+                    .replacen("%d", &q.gold.to_string(), 1)
+                    .replace("%s", &target)
+            }
             Trade::Sell { .. } => text(1110)?
                 .replace("%s", &target)
                 .replace("%d", &q.gold.to_string()),
@@ -1238,7 +1286,7 @@ impl GameUi {
                 if clicked
                     && self
                         .manager
-                        .find(REPAIR)
+                        .find(trade_window(q.trade))
                         .is_some_and(|h| Some(h.generation) == e.window_generation)
                 {
                     if e.name == "trade:accept" {
@@ -1284,19 +1332,38 @@ impl GameUi {
                     }
                 }
                 (CursorAction::Sell, EventKind::ItemPicked(a))
-                | (CursorAction::Normal, EventKind::ShopDrop(a)) if !shop.script.only_buy => Trade::Sell {
-                    space: a.space,
-                    slot: a.slot,
-                    count: 1,
-                },
+                | (CursorAction::Normal, EventKind::ShopDrop(a)) if !shop.script.only_buy => {
+                    if !self.data.inventory.item(a.space, a.slot).is_some_and(|i| i.id == a.id) {
+                        return Ok(handled);
+                    }
+                    Trade::Sell { space: a.space, slot: a.slot, count: 1 }
+                }
                 _ => continue,
             };
             shop.mode = CursorAction::Normal;
             match price(catalog, &assets.pvf, &self.data.inventory, trade) {
                 Ok(q) => {
-                    self.manager
-                        .open(REPAIR, scene.pointer.unwrap_or_default())?;
-                    self.npc.trade = Some(q);
+                    let pointer = scene.pointer.unwrap_or_default();
+                    // 9520A4..952160 仅堆叠数大于一时打开模式 3，A74F07 默认全选。
+                    if let Trade::Sell { space, slot, .. } = trade
+                        && catalog.1.stackables.contains_key(&q.item.id)
+                        && q.item.additional > 1
+                    {
+                        let Some(handle) = self.manager.find(SHOP) else {
+                            return Ok(handled);
+                        };
+                        let source = ItemAddress { space, slot, id: q.item.id };
+                        let maximum = q.item.additional.min(u32::from(u16::MAX));
+                        self.inventory.stack_number = Some(CNRDStackNumberSet {
+                            action: StackAction::Sell(source, handle),
+                            pointer,
+                            maximum,
+                            text: maximum.to_string(),
+                        });
+                    } else {
+                        self.manager.open(trade_window(trade), pointer)?;
+                        self.npc.trade = Some(q);
+                    }
                 }
                 Err(_) => {
                     *modal = Some(Modal::Notice {

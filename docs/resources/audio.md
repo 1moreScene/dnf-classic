@@ -4,7 +4,12 @@
 
 ## 鬼剑士技能
 
-银光落刃的 `SKYRADE_SWING` 对应 `sounds/effect/skyraid.wav`。三段斩的 `SM_TRIPLE1`、`SM_TRIPLE2`、`SM_TRIPLE3` 分别对应 `sounds/char/swordman/sm_triple1.wav` 至 `sm_triple3.wav`，另有挥砍音效组 `R_TSLASH`。运行 `python tools/common_skill_resources.py --swordman` 更新 `swordman-skill-audio.json` 和对应的增量包，重启客户端后挂载。扩充旧包前，脚本按旧清单从同版来源重建并比对正文。原包对照见 `tests/test_audio.py`，逐项混音见 `audio::tests::swordman_skill_audio`。
+银光落刃使用[同版动作和对象](../pvf-script/mastery-actions.md)的两组声音。
+
+- 起手时 `7960F1..79611D` 通过 +6B8 取武器槽 1 播放，槽 3 留作本击命中声。`796166 → 79C780` 另播 `SKYRADE_SWING`（`sounds/effect/skyraid.wav`）。
+- `78DF89..78E04E` 在着地且起始高度达到技能静态列 3 时创建冲击波 20016。`639DF3..639E0C` 将 `SAJAHU_SPREAD`（`sounds/effect/magic/sjh.wav`）写入对象 +7C8。`639CF3 → 4AAE9F..4AAED8` 首次更新经 +118 播放并置位 +7E4。控制端和接收端都在创建对象时调用 `class_sound`，空挥也播放一次。命中时另读 `AshenForkSub.atk` 的 `R_SHOCKWAVE_HIT`。原指令的播放分支见 `tests/test_mastery_actions.py`，左右朝向的落地帧混音见 `swordman_render_ashen_fork`。
+
+三段斩的 `SM_TRIPLE1`、`SM_TRIPLE2`、`SM_TRIPLE3` 分别对应 `sounds/char/swordman/sm_triple1.wav` 至 `sm_triple3.wav`，另有挥砍音效组 `R_TSLASH`。运行 `python tools/common_skill_resources.py --swordman` 更新 `swordman-skill-audio.json` 和对应的增量包，重启客户端后挂载。扩充旧包前，脚本按旧清单从同版来源重建并比对正文。原包对照见 `tests/test_audio.py`，逐项混音见 `audio::tests::swordman_skill_audio`。
 
 命中声按 `character/swordman/swordman.chr` 的 `[etc attack info]` 下标查 ATK，再读取 `[hit wav]`。破军升龙击冲撞段（42，`ChargeCrashDash.atk`）引用 `CHASERP_HIT`，原表指向 `sounds/char/wizard/effect/cp_hit.wav`。拔刀斩（8，`MomentarySlash.atk`）和极 · 鬼剑术 (暴风式) 终结斩（62，`HundredSwordFinish.atk`）共用 `R_DRAWING_SWORD_HIT`。两个 ITEM 各占 50%，对应 `drawing_sword_hit_01.wav` 与 `drawing_sword_hit_02.wav`。`audio::tests::swordman_hit_audio` 从对象组发出请求，分别验证三个样本的选择和混音。
 
@@ -37,6 +42,7 @@
 | 选图分派、逐字音、文件名比较与环境坐标 | `ev_4fc3282e7e9cf8d1dd49963150ca1664c7e3ae8cc725f5de9d2b890fdd2b45b6` |
 | 随机数、标签属性、字体测量和窗口回收 | `ev_acd5a7ae08655372ee622273e100e7342de322f075754660dba15b0f88223077` |
 | 跑步开关、选图条件和无对象组 | `ev_e3fa7defa265177f99b486adeb72335a896d993897c1d13adcbfe9531761ff0e` |
+| 虚拟角色移动、地图切换、场景激活、对象播放 | `ev_de042750acea6ff4b66d3d5bf989564566960e858eb9518448c624e34353c305` |
 
 ## 静态调用与数据流
 
@@ -63,7 +69,21 @@
 - `BE8D70` 在开始播放时扣除 `2.5 × |初始横向距离|`，截断并限制到 −10000 至 0 后写入槽基值。修改音效音量走 `BE8390`，此时按当前距离的 3 倍重算。更新循环 `BEA29A → BE90D0` 传入槽首地址，`BE9178` 读取同一基值，另扣 `2.5 × |当前横向距离|`。加 10000 后乘地址 `EF18E4` 的单精度系数，再截断到设备音量。声像见 `BE91C7`。无坐标音效沿用起播音量。
 - `BE8AB1–BE8C09` 先找第一个空槽。满槽时以新声源的绝对距离为下限，扫描旧槽的**有符号**位置差，取最大值，平局时取最后一个。没有候选就丢弃新声源。替换不触发旧样本的完成回调。XML 的 `PRIORITY` 存在于标签中，这段比较取自槽位置字段。另有 `BE8D30` 设置 FMOD 通道优先级。
 - `C5D24C` 返回 15 位随机数。标签音量浮动、延迟、概率和环境横坐标分别见 `BEB3C0 / BEB600 / BEBA70 / BEB950 / BEB4C0`。取余前只有 0 至 32767，因而 `RIVER_LOOP` 的 `X=700`、`XRANGE=700` 得到约 0 至 32.767 的坐标。`LAUGH` 的下一次等待区间为 0 至 27767 毫秒。项目用独立的音频随机状态，未同步原进程其他系统的随机数消耗。
-- `BE9080` 比较当前音乐文件。指向同一文件的不同标签保留解码位置。`BEB600` 的有限循环包含首次播放，父标签重新分派时保留已播次数。加载时沿 ITEM 检查缺失子项与循环引用，包括带延迟的边。
+- `BEB600` 的有限循环包含首次播放，父标签重新分派时保留已播次数。加载时沿 ITEM 检查缺失子项与循环引用，包括带延迟的边。
+
+### 城镇过门与背景音乐
+
+`584970 → 449910 → BE94A0` 按组回收旧地图的短音效和延迟任务，保留独立音乐流。`584ADF` 依次提交新地图的声音标签。`BEBFB1 → BE9080` 检查当前音乐流和活动标志，经 `544B80` 比较两个标签的文件名。相同文件走 `BEBFBA` 返回，跳过关闭与打开流。不同文件走 `BEBFDA`，已有流时在 `BEBFF2` 关闭，随后在 `BEC01F` 打开新流。
+
+`tests/test_audio.py::AudioTests.test_original_map_music` 在隔离的 x86 内存中执行停组和文件比较分支，替换 `FSOUND_StopSound`，未执行实际设备播放。Rust 的 `hendonmyre_gate_music` 按赫顿玛尔 TWN 和 MAP 的门从区域 5 经 2、0、1 折返 0，再进入 4。街道共用 `M_HENDONMYRE`，过门后逐样本对照连续播放结果。酒馆使用 `M_TAVERN_01`，改与这首曲子的开头对照。
+
+### 地下城换房与随机音乐
+
+通知 29 的[普通房间切换](dungeon-transition.md#普通房间之间的切换)经 `B18C34 → 494520` 装入地图，`B18C44 → 5504B0 → 550591 → 54A070` 安装当前地图。`BE93E0` 停止短音效、清理延迟队列，`BEAF70` 经 `CA2F36` 调用 `FSOUND_Sample_Free`。音乐槽独立保留。`54A0A2` 清除 +44 标志，`550254…550299` 在满足场景条件后对编号 10 调用 `584D80` 和 `584CD0`，再置位 +44。编号 10 生效时 `584D5B → 584930` 走 `584A65` 的 MAP 声音列表分支。没有声音声明时不提交新曲目。
+
+`BEA090` 调用标签虚表 +8。`RANDOM` 的 `EF1AB8 → BEB950` 按概率选取 ITEM，经 `BEBA60 → BEA100` 重新查表。`MUSIC` 的 `EF19F4 → BEBF10` 按上述文件比较决定是否换流。幽暗密林的 `RM_FOREST` 只有一个权重 100 的 `M_FOREST_01`，领主房直接声明 `M_FOREST_02`。暗精灵墓地的 `R_DARKELF_AMB` 也只有一个音乐子项 `DARKELF_AMB`。
+
+`test_dungeon_random_music` 在隔离内存中替换线程局部存储和标签查表，核对原随机选择、子项名称指针与两次虚表分派。`test_original_map_music` 另核对 `BE93E0` 后同文件与不同文件的分支。Rust 的 `dungeon_room_music` 回放幽暗密林通知 28、29 和 30，按迷宫格检查建房、折返复用以及相邻格共用 `210.map`，静音音效后逐样本比较普通房和领主房音乐。`dungeon_music_without_new_file` 单独检查同文件不同标签、没有声音声明的 `mirkwoodfrost/h1407.map` 和退出到空界面。以上未测原客户端联网时的实际扬声器输出。
 
 ## 控件和角色
 
@@ -89,6 +109,22 @@
 界面 ANI 的声音与原业务事件分别交付。客户端通过已有的服务端响应确认角色变更和地图切换，播放和音量仅在本地处理。当前登录与注册页未指定 BGM。选择和创建页播放 `M_CHARACTER_SELECT`，赛丽亚房间读取 `M_GATE_NEW`，艾尔文防线读取 `M_FOREST_TOWN` 与 `G_ELVENGARD`。
 
 [城镇组队](party.md)的角色菜单使用 `COMMAND_SHOW`、`COMMAND_SELECT`，名册增减使用 `PARTY_JOIN`、`PARTY_LEAVE`。这四个标签共用三个 WAV，随音频脚本生成的 `party-audio.json` 和 `SoundPacks/party_sounds_ui.npk` 装入。菜单重绘和移交队长不重放成员进出声。
+
+## 城镇、地下城和决斗场的脚步声
+
+* 城镇使用 CNRDVirtualCharacter。4B711E 经虚表 +1D4 进入 4B2A10，4B3037 读 +25C 和 +260 两轴方向。普通移动切到 +1F0 时才调用 +118，回到 +1EC 时经 +11C 停第 0 组。4B338E 从当前城镇场景 +7C 取城镇编号，从 +80 所指对象首字段取区域编号，写入点见 B21408 和 B2148C。`town/town.lst` 的 5 是斯顿雪域，`town/stormpass.twn` 的 1 是门内区域。5 号城镇除区域 1 外使用 R_WALK_SNOW_LOOP，其他普通区域使用 WALK_STONE_LOOP。两端各自依据虚拟角色的实际动作播放，转向和重绘不会重启。
+* 战斗角色走 4CC414 和 4E8F9C。对象 +60 返回的环境经 +114 找到场景，+94 → +78 为地下城编号，+40 → +50 为地图编号。首房、换房、复活、队友、地图 APC 和召唤 APC 均从当前房间取值。决斗战场没有地下城编号，待机酒馆直接加载 MAP。对端沿用已有动作与位置同步，不另发音效报文。
+* 8EE374、8EE392、8EE3B2 把 MAP 的 `[shadow type]` 写入 +1E0，491379 将其传给 CNRDMap +210。新场景激活时 44463D → 444651 → 93F950 写 1163498，只有画质 2 保留 `[mirror]`，`[more darker]` 不受该条件影响。原版选项 9 见 B2D92A，自动画质见 BB7E30。场景内换图则经 54A070 直接取 +210，见 B1CE79、B1D82A 和回房的 B1C082。项目复用同一帧的画质档位。
+* 对象 +118 经 4A5F60 → BEA100 播放，+11C 经 4A5FC0 → BE94A0 停止。项目按角色身份和声音组回收正在播放与延迟中的子项。同图退席、转观察和 APC 消失也结束对应脚步声。
+
+| 入口 | 按原版先后顺序选择 |
+| --- | --- |
+| 步行，第 1 组 | 4CC428 先判断倒影值 1，使用 G_WALK_FLOOR_LOOP。地图 50019 或地下城 40、41 使用 R_WALK_SNOW_LOOP。地下城 11 至 26、31 至 35、50、51 使用 WALK_STONE_LOOP。其余使用 WALK_SOIL_LOOP。 |
+| 奔跑，第 16 组 | 4E8F9C 先检查 +2D90。地下城 40 或地图 50019 使用 R_RUN_SNOW_LOOP。其余读取当前重量，阴影值非零使用 G_RUN_FLOOR_LOOP。普通地面按小于 60000、小于 100000、其余依次使用 RUN_STONE_LOOP、RUN_SOIL_LOOP、RUN_GRASS_LOOP。 |
+
+4E563B 的公共角色构造启用奔跑循环，735DA3 的 CNMage 构造清零。魔法师的普通 Dash.ani 未见独立脚步帧音，保留城镇移动和战斗步行，奔跑时不强行播放第 16 组。原 `audio.xml` 中 RUN_STONE_LOOP、RUN_SOIL_LOOP 和 RUN_GRASS_LOOP 都指向 `pub_run_01.wav`，标签不同也可能听起来相同。
+
+`test_audio_review.py` 对照原城镇和阴影指令、六职业动作及九个标签的离线混音。`test_character_entry.py` 和 `test_character_ground_motion.py` 对照原动作入口和优先级。`test_town_presence.py`、`test_dungeon_session.py`、`test_pvp.py` 分别覆盖街道双客户端、洛兰、待机酒馆、九张对战地图和雪地对端启停。未做原客户端联机录音比对。
 
 ## 素材与复核
 

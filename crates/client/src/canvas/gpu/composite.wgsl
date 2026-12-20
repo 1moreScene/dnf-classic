@@ -1,0 +1,115 @@
+// 每个工作线程独占一个目标像素，所有半透明层在寄存器中按原顺序逐层取整。
+struct Command {
+    bounds: vec4i,
+    image: vec4u,
+    origin: vec4i,
+    transform: vec4u,
+    style: vec4u,
+    clip: vec4i,
+}
+@group(0) @binding(0) var<storage, read> atlas: array<u32>;
+@group(0) @binding(1) var<storage, read> commands: array<Command>;
+@group(0) @binding(2) var<storage, read> tiles: array<u32>;
+@group(0) @binding(3) var<storage, read_write> output_pixels: array<u32>;
+
+// 解包 IMG 源像素和纹理调制色。
+fn unpack(c:u32)->vec4u {
+    return (vec4u(c) >> vec4u(0,8,16,24)) & vec4u(255);
+}
+
+// 按直通透明度、源目标因子或加法混合，保留软件合成器的两次舍入。
+fn blend(dst:vec3u, rgba:vec4u, mode:u32)->vec3u {
+    let a=rgba.a;
+    let rgb=rgba.rgb;
+    if a==0u {return dst;}
+    switch mode {
+        case 0u,5u: {return (rgb*a+dst*(255u-a)+vec3u(127))/255u;}
+        case 1u: {return min((rgb*dst+dst*a+vec3u(127))/255u,vec3u(255));}
+        case 2u: {return min(dst+(rgb*a+vec3u(127))/255u,vec3u(255));}
+        case 3u: {return min((rgb*(vec3u(255)-rgb)+dst*(255u-a)+vec3u(127))/255u,vec3u(255));}
+        case 4u: {return (rgb*(vec3u(255)-dst)+vec3u(127))/255u;}
+        default: {return rgb;}
+    }
+}
+
+// 从像素中心逆变换到源纹理。按 ANI 锚点展开时对两侧共用同一张图。
+fn sample_sprite(c:Command,p:vec2i)->vec4u {
+    var uv:vec2i;
+    if c.image.x==2u {
+        uv=vec2i(vec2u(p-c.origin.xy)%c.transform.xy)-c.origin.zw;
+    } else if c.image.x>=5u {
+        let index=c.transform.xy+vec2u(p-c.bounds.xy+vec2i(1));
+        uv=vec2i(i32(tiles[index.x]),i32(tiles[index.y]));
+    } else {
+        let tr=bitcast<vec4f>(c.transform);
+        let d=vec2f(p-c.origin.xy)+vec2f(0.5);
+        let xy=vec2f(d.x*tr.w+d.y*tr.z,-d.x*tr.z+d.y*tr.w)/tr.xy;
+        let offset=vec2f(c.origin.zw);
+        var src=xy-offset;
+        let flip=c.style.w>>8u;
+        if (flip & 1u)!=0u {
+            let r=abs(offset.x);
+            if r==0.0 {return vec4u(0);}
+            src.x=(r-abs(xy.x))*(f32(c.image.z)/r);
+        }
+        if (flip & 2u)!=0u {
+            let r=abs(offset.y);
+            if r==0.0 {return vec4u(0);}
+            src.y=(r-abs(xy.y))*(f32(c.image.w)/r);
+        }
+        uv=vec2i(floor(src));
+    }
+    if any(vec2u(uv)>=c.image.zw) {return vec4u(0);}
+    let pixel=unpack(atlas[c.image.y+u32(uv.y)*c.image.z+u32(uv.x)]);
+    let color=(pixel*unpack(c.style.x)+vec4u(127))/255u;
+    if color.a<=(c.style.w & 255u) {return vec4u(0);}
+    return vec4u(select(color.rgb,unpack(c.style.y).rgb,c.style.y!=0u),color.a);
+}
+
+// 裁剪作用于描边的源中心。八个方向各自取整后相加。
+fn outline(c:Command,p:vec2i,dst:vec3u)->vec3u {
+    var rgb=dst;
+    for(var y=-1;y<=1;y++){
+        for(var x=-1;x<=1;x++){
+            let q=p+vec2i(x,y);
+            if (x!=0 || y!=0) && all(q>=c.clip.xy) && all(q<c.clip.zw) {
+                rgb=blend(rgb,sample_sprite(c,q),2u);
+            }
+        }
+    }
+    return rgb;
+}
+
+// 沿用软件路径的内外半径及八位定点衰减。
+fn vignette(c:Command,p:vec2i,dst:vec3u)->vec3u {
+    let d=vec2f(p-c.origin.xy)+vec2f(0.5);
+    let r=vec2f(c.origin.zw);
+    let dist=dot(d,d);
+    if dist>=r.y*r.y {return vec3u(0);}
+    if dist<=r.x*r.x {return dst;}
+    let t=(r.y-sqrt(dist))*(1.0/(r.y-r.x));
+    let light=u32(t*t*(3.0-2.0*t)*256.0+0.5);
+    return (dst*light+vec3u(128))>>vec3u(8);
+}
+
+// Z 维索引对应一个变化块，XY 维覆盖块内的像素。未变化区域保留在显存。
+@compute @workgroup_size(8,8,1)
+fn composite(@builtin(global_invocation_id) id:vec3u){
+    let head=4u+id.z*4u;
+    let pos=id.xy+vec2u(tiles[head+2u],tiles[head+3u]);
+    if pos.x>=tiles[0] || pos.y>=tiles[1] {return;}
+    let p=vec2i(pos);
+    let address=pos.y*tiles[0]+pos.x;
+    var rgb=unpack(output_pixels[address]).bgr;
+    for(var i=tiles[head];i<tiles[head+1u];i++){
+        let c=commands[tiles[i]];
+        if any(p<c.bounds.xy) || any(p>=c.bounds.zw){continue;}
+        switch c.image.x {
+            case 0u: {rgb=blend(rgb,unpack(c.style.x),0u);}
+            case 1u: {rgb=vignette(c,p,rgb);}
+            case 4u,6u: {rgb=outline(c,p,rgb);}
+            default: {rgb=blend(rgb,sample_sprite(c,p),c.style.z);}
+        }
+    }
+    output_pixels[address]=(rgb.r<<16u)|(rgb.g<<8u)|rgb.b;
+}

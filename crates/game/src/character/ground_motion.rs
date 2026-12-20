@@ -1,7 +1,7 @@
 //! 原 4CC235..4CC4C2 的等待/步行切换；步行不创建额外角色状态。
 use super::{
     action_entry::{ActionMotion, CommonActionState},
-    character_entry::{CharacterEntryEnvironment, MovementSurface},
+    character_entry::{CharacterEntryEnvironment, MovementSurface, ShadowType},
     movement::MovementDirection,
     movement_control::MovementControlState,
     state::{CharacterState, PauseKind},
@@ -103,11 +103,11 @@ impl CommonActionState {
         }
         if self.object_flags & 0x111 == 0x111 {
             let surface = environment.walking_surface()?;
-            let resource = if surface.special_floor {
+            let resource = if surface.shadow_type == ShadowType::Mirror {
                 "G_WALK_FLOOR_LOOP"
-            } else if surface.area_kind == 50019 || matches!(surface.terrain_kind, 40 | 41) {
+            } else if surface.map_index == 50019 || matches!(surface.dungeon_index, 40 | 41) {
                 "R_WALK_SNOW_LOOP"
-            } else if matches!(surface.terrain_kind,11..=26|31..=35|50|51) {
+            } else if matches!(surface.dungeon_index, 11..=26 | 31..=35 | 50 | 51) {
                 "WALK_STONE_LOOP"
             } else {
                 "WALK_SOIL_LOOP"

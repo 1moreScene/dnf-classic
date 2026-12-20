@@ -2,15 +2,20 @@
 use super::{Command, Group, Volume};
 use crate::scene::{ControlId, Scene};
 use anyhow::Result;
+use dnf_game::character::runtime_resources::ActionOutput;
 use std::collections::BTreeMap;
 
-// 公共站立和奔跑入口分别用组 1 和 16 管理循环，离场时不会再经过动作切换。
+// 城镇虚拟角色、战斗角色步行与奔跑分别使用 0、1、16 组。
+const TOWN_GROUP: i32 = 0;
 const WALK_GROUP: i32 = 1;
 const RUN_GROUP: i32 = 16;
 
 #[derive(Default, serde::Serialize)]
 pub struct SceneAudio {
     pub stage: Vec<String>,
+    /// 不同 MAP 可以使用完全相同的随机音乐集合，重绘同图则保留播放位置。
+    #[serde(skip)]
+    pub(crate) map: super::AudioMap,
     pub listener: i32,
     pub(super) commands: Vec<Command>,
     #[serde(skip)]
@@ -21,6 +26,10 @@ pub struct SceneAudio {
     last_hover: Option<usize>,
     #[serde(skip)]
     interface_loops: BTreeMap<i32, &'static str>,
+    #[serde(skip)]
+    town_steps: BTreeMap<u32, (&'static str, i32)>,
+    #[serde(skip)]
+    fighters: std::collections::BTreeSet<u32>,
 }
 
 impl SceneAudio {
@@ -29,13 +38,56 @@ impl SceneAudio {
         std::mem::take(&mut self.commands)
     }
 
+    /// 离屏回放只读战斗角色脚步命令，不提前消费设备队列。
+    pub(crate) fn inspect_steps(&self) -> Vec<&Command> {
+        self.commands.iter().filter(|command| matches!(command,
+            Command::Play { group: Group::Object(_, WALK_GROUP | RUN_GROUP), .. }
+            | Command::Stop(Group::Object(_, WALK_GROUP | RUN_GROUP))
+        )).collect()
+    }
+
     /// 页面切换时保留尚未交付的点击和帧通知，旧的场景声明不带入新页。
     pub(crate) fn inherit(&mut self, old: &mut Self) {
         self.interface_loops = std::mem::take(&mut old.interface_loops);
+        if self.map != old.map {
+            // 重建发生在设备提交之前，不让旧地图最后一帧的脚步、物件循环在新图重新启动。
+            old.commands.retain(|command| !matches!(command, Command::Play { group, .. } if !group.is_interface()));
+        } else {
+            for (&owner, &(tag, _)) in &old.town_steps {
+                if !self.town_steps.get(&owner).is_some_and(|step| step.0 == tag) {
+                    self.commands.push(Command::Stop(Group::Object(owner, TOWN_GROUP)));
+                }
+            }
+            // 同图退席、转为观察者或 APC 消失时，不会再有下一帧动作切换来停组。
+            for owner in old.fighters.difference(&self.fighters) {
+                for group in [WALK_GROUP, RUN_GROUP] {
+                    self.commands.push(Command::Stop(Group::Object(*owner, group)));
+                }
+            }
+        }
+        for (&owner, &(tag, x)) in &self.town_steps {
+            if self.map != old.map || !old.town_steps.get(&owner).is_some_and(|step| step.0 == tag) {
+                self.commands.push(Command::Play {
+                    tag: tag.into(),
+                    group: Group::Object(owner, TOWN_GROUP),
+                    x: (x != self.listener).then_some(x),
+                });
+            }
+        }
         if !old.commands.is_empty() {
             old.commands.append(&mut self.commands);
             self.commands = old.drain();
         }
+    }
+
+    /// 4B3037、4B3368 仅在虚拟角色切换移动动画时启停第零组，重绘和转向不重播。
+    pub(crate) fn town_step(&mut self, id: u16, tag: &'static str, x: i32) {
+        self.town_steps.insert(id.into(), (tag, x));
+    }
+
+    /// 登记会在同一张地图上独立创建、移除的战斗角色。
+    pub(crate) fn fighter(&mut self, owner: u32) {
+        self.fighters.insert(owner);
     }
 
     /// 4498C0 / 449910 的无对象组。只在声明改变时启停，控件重建不会重启循环。
@@ -70,7 +122,8 @@ impl SceneAudio {
 
     /// 同一地图只移除一名队员时，停止该角色正在播放或等待中的两组脚步声。
     pub(crate) fn stop_actor_loops(&mut self, owner: u32) {
-        for group in [WALK_GROUP, RUN_GROUP].into_iter().chain(
+        self.commands.push(Command::StopPassive(owner));
+        for group in [WALK_GROUP, RUN_GROUP, 0x19].into_iter().chain(
             dnf_game::character::active_status::ActiveStatus::ALL
                 .into_iter()
                 .filter_map(|s| s.sound_group().map(|(_, g)| g)),
@@ -95,9 +148,46 @@ impl SceneAudio {
         owner: u32,
         actor: &mut dnf_game::jobs::player::PlayerCharacter,
     ) {
-        use dnf_game::character::runtime_resources::ActionOutput;
-        let x = actor.runtime.position()[0];
-        for output in actor.runtime.resources.outputs.drain(..) {
+        self.actor_outputs(owner, actor.runtime.position()[0], actor.runtime.resources.outputs.drain(..));
+        for (object, position, _, command) in actor.objects.outputs.drain(..) {
+            if let dnf_game::action::Command::MotionSound(id, tag) = command {
+                let group = Group::Passive(owner, object, id);
+                self.commands.push(match tag {
+                    Some(tag) => Command::Play { tag, group, x: Some(position[0]) },
+                    None => Command::Stop(group),
+                });
+            } else if matches!(command, dnf_game::action::Command::StopSound) {
+                self.commands.push(Command::Stop(Group::Object(object, -1)));
+            } else if let dnf_game::action::Command::Sound(tag) = command {
+                self.commands.push(Command::Play {
+                    tag,
+                    group: Group::Object(object, -1),
+                    x: Some(position[0]),
+                });
+            }
+        }
+    }
+
+    /// APC 使用角色域和对象号组成的身份，不能与同号玩家共用声音组。
+    pub(crate) fn apc_owner([domain, id]: [u16; 2]) -> u32 {
+        (u32::from(domain) << 16) | u32::from(id)
+    }
+
+    /// 地图角色和召唤 APC 复用玩家的移动声音，保留其它动作通知给各自的消费者。
+    pub(crate) fn apc_steps(&mut self, apc: &mut dnf_game::dungeon::battle::Apc) {
+        let owner = Self::apc_owner(apc.identity());
+        let actor = &mut apc.player.runtime;
+        let x = actor.position()[0];
+        let steps = actor.resources.outputs.extract_if(.., |output| matches!(output,
+            ActionOutput::WalkingLoop(_) | ActionOutput::RunningLoop(_)
+                | ActionOutput::StopSoundGroup(WALK_GROUP | RUN_GROUP)
+        ));
+        self.actor_outputs(owner, x, steps);
+    }
+
+    /// 消费角色通知的原顺序，确保同一帧内先停旧组再启新组。
+    fn actor_outputs(&mut self, owner: u32, x: i32, outputs: impl Iterator<Item = ActionOutput>) {
+        for output in outputs {
             let (tag, group) = match output {
                 ActionOutput::WalkingLoop(tag) => (tag, WALK_GROUP),
                 ActionOutput::RunningLoop(tag) => (tag, RUN_GROUP),
@@ -119,17 +209,6 @@ impl SceneAudio {
                     tag,
                     group: Group::Object(owner, group),
                     x: (x != self.listener).then_some(x),
-                });
-            }
-        }
-        for (object, position, _, command) in actor.objects.outputs.drain(..) {
-            if matches!(command, dnf_game::action::Command::StopSound) {
-                self.commands.push(Command::Stop(Group::Object(object, -1)));
-            } else if let dnf_game::action::Command::Sound(tag) = command {
-                self.commands.push(Command::Play {
-                    tag,
-                    group: Group::Object(object, -1),
-                    x: Some(position[0]),
                 });
             }
         }

@@ -73,7 +73,9 @@ pub fn movement_contact(
 impl PassiveObject {
     /// 43EC39 构造 +51C 的数据，43D895 默认写一。4AD85A 只在 OBJ 出现该标签时覆盖。
     pub(super) fn vanish_on_collision(&self) -> bool {
-        self.definition.document.vanish_on_collision.unwrap_or(true)
+        // 6BCA70 在安装 OBJ 后清掉 +538，4AB360 读取同一字节。越过地面仍须交给 6BC930。
+        !matches!(self.definition.class, super::factory::Class::SnowFall)
+            && self.definition.document.vanish_on_collision.unwrap_or(true)
     }
     /// 4F81E0 先检测场景足迹，再检查地图。返回被阻挡时的对象，其余情况只有墙或地面。
     pub(super) fn can_move_to<'a>(

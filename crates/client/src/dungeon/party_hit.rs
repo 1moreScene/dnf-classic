@@ -1,9 +1,9 @@
-//! 组队的碰撞由攻击对象控制端发出，HP、异常与耐久只由各自目标的控制端提交。
+//! 组队、决斗共用角色命中回调。决斗普通碰撞由受击端发出，指定直击由各自的动作入口发出。
 use super::*;
 use crate::actor_hit::{attempt_player_hit, checked_object_hit};
 use dnf_game::{
     character::active_status::ActiveStatusSource,
-    combat::character_hit::{CharacterHitResult, receive_party_hit, receive_status_hit},
+    combat::character_hit::{CharacterHitResult, receive_attack_hit, receive_party_hit, receive_status_hit},
     passive_object::PassiveObject,
 };
 use dnf_protocol::{
@@ -92,7 +92,7 @@ impl DungeonScene {
                     r.resources.now_ms,
                 );
                 if remote {
-                    self.outgoing.push(report.message());
+                    m.publish_damage_report(report, &mut self.outgoing);
                 }
             }
         }
@@ -290,7 +290,7 @@ impl DungeonScene {
                 &mut target.player,
                 None,
                 Some(contact),
-                true,
+                [0, 0],
                 crate::actor_hit::HitTiming {
                     last_hit: None,
                     last_stuck: &mut member.last_stuck,
@@ -327,6 +327,18 @@ impl DungeonScene {
         let Some(owner) = p.parent.or(p.source) else {
             return Ok(Default::default());
         };
+        if self.pvp.is_some() && p.parent.is_none() {
+            let swamp = self.world.traps.as_ref().is_some_and(|t| t.world.instances.iter().any(|o|
+                !o.dead && o.local_identity() == owner && matches!(o.definition.index, 1008..=1013)
+                    && o.definition.document.int_data[7] == i32::from(p.status)));
+            let snow = std::iter::once(local).chain(self.others.iter().map(|m| &m.active))
+                .find(|a| a.actor_id == self.combat.battle.host_actor())
+                .is_some_and(|a| a.player.objects.instances.iter().any(|o|
+                    o.local_identity() == owner && o.definition.index == 48045));
+            if swamp || snow {
+                return Ok(ActiveStatusSource { identity: Some(owner), ..Default::default() });
+            }
+        }
         if p.source == Some(owner)
             && p.parent.is_none()
             && let Some(m) = self
@@ -491,12 +503,16 @@ impl DungeonScene {
         local: &mut ActiveCharacter,
         pvf: &dnf_pvf::Archive,
     ) -> Result<()> {
-        self.attack_fairies(local, pvf)?;
+        if self.pvp.is_some() {
+            self.attack_field(local, pvf)?;
+        } else {
+            self.attack_fairies(local, pvf)?;
+        }
         let player = &mut local.player;
         let mut equipment_hits = Vec::new();
         let mut objects = std::mem::take(&mut player.objects.instances);
         let result = (|| -> Result<()> {
-            if self.combat.battle.is_host(){
+            if self.pvp.is_none() && self.combat.battle.is_host(){
                 self.attack_devices_objects(player,&mut objects,&local.rules)?;
             }
             // 4FAF50 不重做动画框或敌我筛选。仅 ACT 实际选中的角色有这一条指令。
@@ -565,6 +581,9 @@ impl DungeonScene {
                 }
                 object.finish_move_collision()?;
             }
+            if self.pvp.is_some() {
+                return Ok(());
+            }
             let mut clock = player.runtime.damage.clock;
             for member in &mut self.others {
                 let target = &mut member.active.player;
@@ -584,7 +603,7 @@ impl DungeonScene {
                         target,
                         object.as_deref_mut(),
                         None,
-                        true,
+                        [0, 0],
                         crate::actor_hit::HitTiming {
                             last_hit: member.last_hit,
                             last_stuck: &mut member.last_stuck,
@@ -623,6 +642,9 @@ impl DungeonScene {
         })();
         player.objects.instances = objects;
         result?;
+        if self.pvp.is_some() {
+            return self.pvp_collisions(local, pvf);
+        }
         for (id, attack, counter, back) in equipment_hits {
             let Some(member) = self
                 .others
@@ -652,7 +674,7 @@ impl DungeonScene {
         Ok(())
     }
 
-    /// 只认发送席位的主体或仍存活的物件。第三方队员仅回放，拒绝代扣或自发回声。
+    /// 决斗场普通碰撞检查受击席位，直击和指定对象按各自的控制端校验。第三方只回放。
     pub(super) fn receive_hit(
         &mut self,
         sender: u16,
@@ -668,10 +690,14 @@ impl DungeonScene {
         let Some(index) = self.others.iter().position(|m| m.active.actor_id == sender) else {
             return Ok(false);
         };
-        if sender==self.combat.battle.host_actor() && let Some(result)=self.receive_device_hit(local,index,&packet)?{
+        if self.pvp.is_some() {
+            if let Some(result) = self.receive_field_hit(local, index, &packet, pvf)? {
+                return Ok(result);
+            }
+        } else if sender==self.combat.battle.host_actor() && let Some(result)=self.receive_device_hit(local,index,&packet)?{
             return Ok(result);
         }
-        if let Some(i)=self.others[index].active.player.objects.instances.iter().position(|o|
+        if self.pvp.is_none() && let Some(i)=self.others[index].active.player.objects.instances.iter().position(|o|
             o.local_identity()==packet.attacker && o.fairy().is_some()) {
             if packet.stuck || !std::iter::once(&*local).chain(self.others.iter().map(|m|&m.active))
                 .any(|a|a.player.runtime.network_identity==Some(packet.target)){return Ok(false);}
@@ -680,6 +706,13 @@ impl DungeonScene {
             let effect=fairy.effect(&object.definition.document.int_data)?;
             self.grant_fairy(local,pvf,&packet,fairy.group,effect)?;
             return Ok(true);
+        }
+        // 51D914 的普通 13 按目标席位投递。异常造成的即时对象和对自身的 ACT 仍由下方处理。
+        let member = &self.others[index];
+        if self.pvp.is_some() && member.active.player.runtime.network_identity == Some(packet.target)
+            && packet.attacker[0] != dnf_protocol::peer::passive_network(member.seat)
+        {
+            return self.pvp_hit_reply(index, local, &packet, pvf);
         }
         let (before, tail) = self.others.split_at_mut(index);
         let (source, after) = tail.split_first_mut().context("missing hit source")?;
@@ -847,7 +880,20 @@ impl DungeonScene {
         }
         let before_hit = target.player.runtime.hp.value;
         let controlled = target.player.runtime.controlling;
-        let result = deliver(actor, target, &packet)?;
+        if self.pvp.as_ref().is_some_and(|p| target.player.runtime.hp.dead || !p.live(sender)
+            || !p.hittable(target.actor_id, target.player.runtime.resources.now_ms))
+        {
+            return Ok(false);
+        }
+        let enemy=self.pvp.as_ref().is_some_and(|p|p.info.enemies(sender,target.actor_id));
+        if enemy && actor.player.runtime.network_identity == Some(packet.attacker)
+            && !actor.player.receive_direct(packet.target) {
+            return Ok(false);
+        }
+        let result = deliver(actor, target, &packet, enemy, self.pvp.is_some())?;
+        if controlled && result.received && !packet.stuck && let Some(p) = &mut self.pvp {
+            p.last_attacker = if enemy { sender } else { dnf_protocol::pvp::EMPTY };
+        }
         ctx.counter = result.counter_attack;
         ctx.back_attack = result.back_attack;
         self.impacts.pending.extend(result.effect);
@@ -874,6 +920,8 @@ fn deliver(
     source: &mut ActiveCharacter,
     target: &mut ActiveCharacter,
     p: &HitPacket,
+    enemy: bool,
+    duel: bool,
 ) -> Result<CharacterHitResult> {
     let player = &mut source.player;
     let mut objects = std::mem::take(&mut player.objects.instances);
@@ -881,9 +929,9 @@ fn deliver(
         let object: Option<&mut PassiveObject> =
             if player.runtime.network_identity == Some(p.attacker) {
                 ensure!(
-                    player.runtime.attack_enabled
+                    enemy || (!duel && player.runtime.attack_enabled
                         && target.player.runtime.damage_box_enabled
-                        && player.runtime.resources.motions.attack.attack_friend,
+                        && player.runtime.resources.motions.attack.attack_friend),
                     "party hit not allowed"
                 );
                 None
@@ -894,14 +942,15 @@ fn deliver(
                     .context("missing allied attack object")?;
                 ensure!(
                     object.accept_append_hit(p)
-                        || (target.player.runtime.damage_box_enabled
-                            && object.attack.as_ref().is_some_and(|a| a.attack_friend)),
+                        || (!duel && target.player.runtime.damage_box_enabled
+                            && object.attack.as_ref().is_some_and(|a| enemy || a.attack_friend)),
                     "party hit not allowed"
                 );
                 Some(object)
             };
         ensure!(target.player.runtime.hit_enabled, "target not hittable");
-        receive_party_hit(p, player, &mut target.player, &source.rules, object)
+        let receive = if enemy { receive_attack_hit } else { receive_party_hit };
+        receive(p, player, &mut target.player, &source.rules, object)
     })();
     player.objects.instances = objects;
     result

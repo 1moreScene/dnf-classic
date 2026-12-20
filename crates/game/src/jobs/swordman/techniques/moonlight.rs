@@ -109,8 +109,8 @@ impl Techniques {
                 acceleration = 0;
             }
         }
-        let percent = v.level(77, phase);
-        let fixed = v.level(77, phase + 3);
+        let percent = v.percent(77, phase);
+        let fixed = v.damage(77, phase + 3);
         let i = phase as usize;
         let handle = *self
             .attacks

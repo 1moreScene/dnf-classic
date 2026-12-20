@@ -16,8 +16,8 @@
 | --- | ---: | ---: | --- | --- |
 | [/NPC] | 289 | 284 | map/hendonmyre/hendon_auction.map:249 | 结束 [NPC] 段。 |
 | [/ai character] | 109 | 109 | map/test_lorien/apcs101.map:173 | 词法识别；语义待验证 |
-| [/animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:232 | 词法识别；语义待验证 |
-| [/background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:43 | 词法识别；语义待验证 |
+| [/animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:232 | 结束独立地图动画列表。 |
+| [/background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:43 | 结束平铺背景动画列表。 |
 | [/dungeon] | 1712 | 1712 | map/sunderlandpoison/b801.map:19 | 词法识别；语义待验证 |
 | [/event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:500 | 词法识别；语义待验证 |
 | [/extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:48 | 词法识别；语义待验证 |
@@ -52,10 +52,10 @@
 | [Speedup-Wakeup] | 1 | 1 | sample/mapsample.map:254 | 词法识别；语义待验证 |
 | [&#96;[Enchant-Fire] | 1 | 1 | sample/mapsample.map:247 | 词法识别；语义待验证 |
 | [ai character] | 109 | 109 | map/test_lorien/apcs101.map:164 | 词法识别；语义待验证 |
-| [animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:91 | 词法识别；语义待验证 |
+| [animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:91 | 每行包含 ANI 路径、图层、世界坐标 X、Y、Z，逐行创建独立动画。 |
 | [apc random point] | 17 | 17 | map/deadtower/035f.map:140 | 词法识别；语义待验证 |
 | [auto revive interval] | 2 | 2 | map/chaostest/46000.map:1251 | 词法识别；语义待验证 |
-| [background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:36 | 词法识别；语义待验证 |
+| [background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:36 | 每行指定 ANI 路径、图层及上下位置。按首帧画布宽和缩放确定周期，使用当前帧位移横向平铺。 |
 | [champion] | 10 | 10 | map/sunderlanddark/h2807.map:344 | 词法识别；语义待验证 |
 | [chaos final gate index] | 3 | 3 | map/chaostest/chaos_temp.map:246 | 词法识别；语义待验证 |
 | [chaos gate bonus fp] | 1 | 1 | map/chaostest/46000.map:1257 | 词法识别；语义待验证 |
@@ -69,19 +69,19 @@
 | [elemental property] | 1 | 1 | sample/mapsample.map:72 | 一个属性字符串，8EE720 通过 899A30 转换为火、水、暗、光或无属性。[小地图](../../../resources/dungeon-minimap.md)在 A4B846 按属性选择图标。 |
 | [event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:487 | 词法识别；语义待验证 |
 | [extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:26 | 词法识别；语义待验证 |
-| [far sight scroll] | 1624 | 1624 | map/hendonmyre/hendon_auction.map:30 | 词法识别；语义待验证 |
+| [far sight scroll] | 1624 | 1624 | map/hendonmyre/hendon_auction.map:30 | [distantback] 远景横向滚动百分比，缺省 100。 |
 | [greed] | 1773 | 1773 | map/sunderlandpoison/b801.map:22 | 词法识别；语义待验证 |
 | [guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:135 | 词法识别；语义待验证 |
 | [item] | 2 | 2 | map/floatingcastle/sample.map:68 | 词法识别；语义待验证 |
 | [map loading image path] | 24 | 24 | map/deadtower/028f.map:131 | 词法识别；语义待验证 |
 | [map name] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:250 | 词法识别；语义待验证 |
-| [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | 词法识别；语义待验证 |
+| [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | [middleback] 中景横向滚动百分比，缺省 100。 |
 | [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 词法识别；语义待验证 |
 | [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 词法识别；语义待验证 |
 | [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 词法识别；语义待验证 |
 | [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
 | [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 词法识别；语义待验证 |
-| [near sight scroll] | 1622 | 1622 | map/hendonmyre/hendon_auction.map:34 | 词法识别；语义待验证 |
+| [near sight scroll] | 1622 | 1622 | map/hendonmyre/hendon_auction.map:34 | [close] 近景横向滚动百分比，缺省 100。 |
 | [onAttack-bleeding] | 1 | 1 | sample/mapsample.map:259 | 词法识别；语义待验证 |
 | [onAttack-blind] | 1 | 1 | sample/mapsample.map:264 | 词法识别；语义待验证 |
 | [onAttack-confuse] | 1 | 1 | sample/mapsample.map:260 | 词法识别；语义待验证 |
@@ -92,9 +92,9 @@
 | [passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:110 | 词法识别；语义待验证 |
 | [pathgate pos] | 1856 | 1856 | map/sunderlandpoison/b801.map:50 | 词法识别；语义待验证 |
 | [player number] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:1 | 词法识别；语义待验证 |
-| [pvp practice start area] | 24 | 24 | map/hendonmyre/west_ura.map:17 | 词法识别；语义待验证 |
-| [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 词法识别；语义待验证 |
-| [shadow type] | 6 | 5 | map/hendonmyre/hendon_pub_pvp v2.map:26 | 词法识别；语义待验证 |
+| [pvp practice start area] | 24 | 24 | map/hendonmyre/west_ura.map:17 | 练习时的两组出生区域，读取两个四整数矩形。练习对手的选点顺序待验证。 |
+| [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 个人战、红队、蓝队出生区域，按此顺序读取三个四整数矩形，结合角色足迹选择落点。 |
+| [shadow type] | 6 | 5 | map/hendonmyre/hendon_pub_pvp v2.map:26 | 地图阴影类型，未指定为普通黑影。[mirror] 在高档绘制倒影，[more darker] 使用全黑投影。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)及[脚步选音](../../../resources/audio.md#城镇地下城和决斗场的脚步声)。 |
 | [sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:44 | 词法识别；语义待验证 |
 | [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项 |
 | [tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:19 | 词法识别；语义待验证 |

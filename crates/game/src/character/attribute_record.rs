@@ -72,6 +72,11 @@ fn ai_attribute_records() -> Result<()> {
 /// 与原 0x57 字节记录对应的属性字段；保持声明乘十后的整数，不能每级提前除十。
 pub struct AttributeRecord([u32; 36]);
 impl AttributeRecord {
+    /// 4DE46D…4DE49E 先把倍率除十写回单精度，不能先把基础 HP 截为整数。
+    pub(super) fn scaled_hp(&self, scale: f32) -> i32 {
+        crate::numeric::truncate_i32(f64::from(self.0[0] as i32) * f64::from(scale / 10.))
+    }
+
     /// 原职业记录重置后逐标签写入；二字节字段的溢出在写入时发生。
     fn from_declarations(declarations: &Attributes) -> Self {
         Self(std::array::from_fn(|index| {
@@ -197,7 +202,7 @@ impl AttributeRecord {
     pub(super) fn base(&self, index: usize, stamina: u8) -> i32 {
         let stored = self.0[index];
         match index {
-            0 => crate::numeric::truncate_i32(f64::from(stored as i32) * f64::from(0.1_f32)),
+            0 => self.scaled_hp(1.),
             1 | 13 => (stored / 10) as i32,
             2..=5 => (stored as i32).wrapping_mul(i32::from(stamina)) / 1000,
             14 | 15 => stored as i32 / 10,

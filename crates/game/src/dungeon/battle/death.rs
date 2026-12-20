@@ -4,6 +4,7 @@ use crate::random::{SeededRandom, interpolate_range};
 
 /// 51AE50 的创建参数，拆离怪物后仍能完成整段显示，不再参与碰撞或选敌。
 pub struct DeathEffect {
+    pub identity: [u16; 2],
     pub at: i32,
     pub position: [i32; 3],
     pub body: String,
@@ -143,6 +144,7 @@ impl Monster {
                 image,
                 flags: !disabled,
                 action: d.action,
+                identity: self.identity(),
             });
         }
     }
@@ -277,10 +279,11 @@ mod tests {
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
             &dnf_pvf::KeyMaterial::default(),
         )?;
-        for row in samples["pieces"].as_array().unwrap() {
+        for (i, row) in samples["pieces"].as_array().unwrap().iter().enumerate() {
             let [action, weight, speed, tilt, count, area, spread, scale]: [i32; 8] =
                 serde_json::from_value(row.clone())?;
             let event = DeathEffect {
+                identity: [0; 2],
                 at: 0,
                 position: [500, 180, 0],
                 body: String::new(),
@@ -310,6 +313,24 @@ mod tests {
             let life = effects.scene.particles[0].document.life.unwrap();
             effects.advance(life, 2)?;
             assert!(effects.scene.particles.is_empty());
+            // 首行是洛兰哥布林，按与原映像相同的评分逐批核对实际替换图像的数量。
+            if i == 0 {
+                for sample in samples["piece_bursts"].as_array().unwrap() {
+                    let (grade, score, expected): (usize, f32, usize) =
+                        serde_json::from_value(sample.clone())?;
+                    let mut effects = DeathScene::load(&pvf)?;
+                    let frame = crate::particle_quality::EffectFrame {
+                        grade,
+                        score,
+                        origins: Some([[0; 2]; 4]),
+                        ..Default::default()
+                    };
+                    effects.scene.configure(frame, &Default::default());
+                    effects.emit(&event, 60)?;
+                    effects.advance(0, grade)?;
+                    assert_eq!(effects.scene.particles.iter().filter(|p| p.image.is_some()).count(), expected);
+                }
+            }
         }
         Ok(())
     }

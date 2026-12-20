@@ -38,7 +38,7 @@ impl Parameters {
             Class::AshenForkSub => p.scale = Some(f32::from(r.u16()?) * 0.01),
             // 5FD490 的眩晕参数按 float、WORD、DWORD 顺序写入第一个槽。
             // 5FC2ED、5FC3B3 首字段已在 789523 除过百分比，不能再走 Void 的换算。
-            Class::GoreCross | Class::HopSmashSub => {
+            Class::GoreCross | Class::HopSmashSub(_) => {
                 if matches!(def.class,Class::GoreCross){p.fixed=Some(r.u32()?);}
                 let probability=f32::from_bits(r.u32()?);
                 ensure!(probability.is_finite(), "invalid bleeding probability");
@@ -46,7 +46,7 @@ impl Parameters {
                     status:11,probability,level:i32::from(r.u16()?),duration:r.u32()? as i32,
                     parameters:vec![r.u32()? as i32],
                 });
-                if matches!(def.class,Class::HopSmashSub){
+                if matches!(def.class,Class::HopSmashSub(_)){
                     p.scale=Some(f32::from(r.u16()?)*(1./292.));
                 }
             }
@@ -151,6 +151,12 @@ impl Parameters {
 impl PassiveObject {
     /// ADDAC0 改单个实例的帧，不影响共用定义的其他物件。
     pub fn body_scale(&self) -> f32 {
+        // 63EDC5..63EDF1 同时缩放罗刹的出现主体和动作 0..2，鬼神两层保持原尺寸。
+        if let Class::CNEpidemicRasaCreater(_) = &self.definition.class
+            && let Some(scale) = self.field_scale()
+        {
+            return scale;
+        }
         self.additional
             .scale
             .unwrap_or_else(|| self.fairy().map_or(1., |f| f.scale()))
@@ -159,7 +165,7 @@ impl PassiveObject {
     /// 5F5358 对第一附层同步应用倍率，其他类仍取独立的附层倍率。
     pub fn layer_scale(&self, layer: i32) -> f32 {
         if layer == 100 && self.fairy().is_some()
-            || matches!(self.definition.class, Class::AshenForkSub | Class::HopSmashSub | Class::GrandWave(_))
+            || matches!(self.definition.class, Class::AshenForkSub | Class::HopSmashSub(_) | Class::GrandWave(_) | Class::Hellbenter(..))
             || layer == 1 && matches!(self.definition.class, Class::Void)
         {
             self.body_scale()

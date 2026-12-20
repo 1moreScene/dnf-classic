@@ -31,6 +31,40 @@ class ItemHover(unittest.TestCase):
     ui = equipment.EquipmentSession.ui
     seed = equipment.EquipmentSession.seed
 
+    def test_weapon_upgrade(self):
+        """同编号不同实例，按原版强化、增幅指令复核背包及穿戴说明的数值和顺序。"""
+        from reference_equipment_stats_exe import OriginalEquipment
+        from reference_pvf import Archive
+        from test_equipment_stats import item
+        native = OriginalEquipment(Archive.open(ROOT / 'dnf-client/Script.pvf'))
+        self.seed([(0, 9, 27040, 0, 17, b'', 0), (0, 10, 27040, 0, 17, b'', 0),
+                   (3, 9, 27040, 0, 17, b'', 0)]).close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60')
+            db.execute('UPDATE character_items SET attribute=32 WHERE space=0 AND slot=9')
+            db.execute('UPDATE character_items SET attribute=44 WHERE space=0 AND slot=10')
+            db.execute('UPDATE character_items SET attribute=12,enhance_type=3,enhance_value=17 WHERE space=3')
+        events = OPEN + [pointer(334, 206), checkpoint('plain'), pointer(364, 206), checkpoint('up'),
+                         pointer(509, 118), checkpoint('amp'), dict(type='key', key='M'),
+                         pointer(246, 163), checkpoint('personal'), key('F6', True), checkpoint('detail')]
+        points = self.ui(events, 'weapon-upgrade')[0]['checkpoints']
+        for name, level, option in [('plain', 32, 0), ('up', 44, 0), ('amp', 12, 3),
+                                   ('personal', 12, 3), ('detail', 12, 3)]:
+            page = points[name]['ui']['item_info']
+            lines = texts(page)
+            ignore, _, addition = native.evaluate(item(27040, 9, level, option))
+            expected = []
+            for label, value in zip(('物理攻击力', '魔法攻击力'), ignore):
+                if value:
+                    bonus = f' 无视防御的{label} +{value}'
+                    expected.append(bonus)
+                    index = lines.index(bonus)
+                    self.assertTrue(lines[index - 1].startswith(label), lines)
+                    self.assertEqual(page['entries'][index]['color'], 0xffedd568)
+            self.assertEqual([line for line in lines if '无视防御' in line], expected)
+            self.assertEqual([line for line in lines if '异次元力量' in line],
+                             [f'增幅 : 异次元力量 + {addition}'] if option else [])
+
     def test_weapon_attack_speed(self):
         """巨剑和太刀只显示攻速档位，保留施放速度和戒指的攻速百分比。"""
         self.seed([(0, 9, 27540, 0, 50, b'', 0), (0, 10, 27685, 0, 50, b'', 0),

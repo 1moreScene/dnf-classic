@@ -375,6 +375,8 @@ pub struct EquipmentEffects {
     now: i32,
     pub auras: Vec<CNRDAuraModule>,
     pub changes: Vec<(ChangeStatus, i32)>,
+    /// 生存战的 +5C 分类有独立的叠加上限。
+    pub fairy_changes: Vec<(ChangeStatus, i32)>,
     pub buffs: buff::EquipmentBuffs,
     restores: Vec<Restore>,
 }
@@ -561,6 +563,17 @@ impl Restore {
         self.delivered = value;
         delta
     }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static ITEM_EFFECT_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A5C6FE 在当前客户端切换概率覆盖，第二次输入恢复 EQU 概率。
+#[cfg(debug_assertions)]
+pub fn toggle_item_effect_test() {
+    ITEM_EFFECT_TEST.set(!ITEM_EFFECT_TEST.get());
 }
 
 impl EquipmentEffects {
@@ -775,6 +788,13 @@ impl EquipmentEffects {
                         _ => {}
                     }
                 }
+                // 4641BB 直接跳到 464377，跳过概率修正。触发条件、材料和冷却继续校验。
+                #[cfg(debug_assertions)]
+                if ITEM_EFFECT_TEST.get() {
+                    probability = 100;
+                    reduction = 0;
+                    human_reduction = 0;
+                }
                 // 464428..4645A4 同一次抽取决定整条效果和人型护甲过滤位。
                 let Some(exclude_human) =
                     probability_filter(draw, probability, reduction, human_reduction)
@@ -893,6 +913,7 @@ impl EquipmentEffects {
         self.auras
             .retain(|a| a.expires.is_none_or(|end| now.wrapping_sub(end) < 0));
         self.changes.retain(|(_, end)| now.wrapping_sub(*end) < 0);
+        self.fairy_changes.retain(|(_, end)| now.wrapping_sub(*end) < 0);
     }
 
     /// 撤销到期对象后再进行本轮距离扫描，已离开房间的对象立即移除。

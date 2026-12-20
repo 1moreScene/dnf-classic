@@ -30,6 +30,15 @@ impl PassiveObject {
         attack.attack_direction = i32::from(packet.direction);
         attack.hit_attack_type = 1;
         attack.blood = true;
+        // 63E24F 在延迟副本的首个空槽安装，首击和后续普攻不继承本次出血。
+        if let Some((chance, level, duration, damage)) = packet.bleeding
+            && let Some(slot) = attack.active_status.iter_mut().find(|slot| slot.status == 18)
+        {
+            *slot = crate::attack::AttackActiveStatus {
+                status:11, probability:f32::from_bits(chance), level:i32::from(level),
+                duration, parameters:vec![damage],
+            };
+        }
         let q=&mut self.dual_hits.get_or_insert_with(Default::default).pending;
         let due=now.wrapping_add(i32::from(packet.delay));
         let index=q.partition_point(|v|v.due.wrapping_sub(due)<=0);

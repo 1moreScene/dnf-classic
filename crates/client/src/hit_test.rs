@@ -278,7 +278,7 @@ impl HitTest {
             &mut self.target,
             object.as_deref_mut(),
             direct,
-            false,
+            [0, 1],
             crate::actor_hit::HitTiming {
                 last_hit: self.last_hit_ms,
                 last_stuck: &mut self.last_stuck_ms,

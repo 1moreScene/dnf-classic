@@ -74,7 +74,7 @@ class OriginalCharacterEntry(OriginalActionEntry):
         self.write_i(0x20b7110,int(case['physics']['locally_controlled']))
         self.write_i(0x20ba414,0x20bb000);self.write_i(0x20bb094,0x20bb100);self.write_i(0x20bb040,0x20bb200)
         self.protect(0x20ba42c,env['scene_kind'])
-        self.write_i(0x20bb178,env['surface']['terrain_kind']);self.write_i(0x20bb250,env['surface']['area_kind']);self.write_i(0x1163498,int(env['surface']['special_floor']))
+        self.write_i(0x20bb178,env['surface']['dungeon_index']);self.write_i(0x20bb250,env['surface']['map_index']);self.write_i(0x1163498,('Normal','Mirror','MoreDarker').index(env['surface']['shadow_type']))
 
     def snapshot_additional(self,case,snapshot):
         """从原清理后的容器指针读取记录是否仍存活。"""

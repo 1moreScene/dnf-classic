@@ -1,6 +1,8 @@
 //! 610710 工厂、61C110 草地局部判交和 61EB00 地图物件分段耐久。
 use super::*;
 mod devices;
+mod field;
+pub use field::{FieldContact, field_object};
 pub use devices::gate_keeper;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17,6 +19,7 @@ pub enum Breakable {
     Bell,
     Bunker,
     DragonHead,
+    WindShaker,
 }
 
 /// 仅登记已核对构造器和耐久回调的派生类。ACT 物件继续使用自己的 HP 声明。
@@ -29,6 +32,7 @@ pub fn breakable(index: u32) -> Option<Breakable> {
         834 => VilMarkBox,
         1035 => CrystalPillar,
         240 => Fountain,
+        269 | 1020 => WindShaker,
         818 => SkeletonPile,
         1026 => Bell,
         1015 | 8496 => Bunker,
@@ -108,7 +112,11 @@ impl Definition {
             kind,
             Breakable::TreasureBox | Breakable::BlueBallBox | Breakable::Fairy
         ) {
-            d.string_data.get(6).map(clip).transpose()?.flatten()
+            if fairy::Fairy::from_index(id).is_some_and(|f| f.deathmatch()) {
+                Some(AttachedClip::load(a, path, "animation/dm_vanish.ani", 0, 0)?)
+            } else {
+                d.string_data.get(6).map(clip).transpose()?.flatten()
+            }
         } else {
             None
         };
@@ -126,7 +134,9 @@ impl Definition {
             motions,
             particles,
             last,
-            heart: if kind == Breakable::Fairy {
+            heart: if fairy::Fairy::from_index(id).is_some_and(|f| f.deathmatch()) {
+                Some(AttachedClip::load(a, path, "animation/dm_floor_vanish.ani", 0, 0)?)
+            } else if kind == Breakable::Fairy {
                 d.string_data.get(7).map(clip).transpose()?.flatten()
             } else {
                 None
@@ -155,11 +165,15 @@ pub(super) struct Stage {
     pub(super) heart: Option<AttachedAnimation>,
     pub(super) looping: bool,
     pub(super) fairy_hint: Option<i32>,
+    field: field::FieldState,
 }
 
 impl ObjectDefinition {
     /// 61F816 同时写入当前值和上限，保持脚本原始 [hp max] 独立可查。
     pub fn durability(&self) -> Option<i32> {
+        if self.breakable.as_ref().is_some_and(|d| d.kind == Breakable::WindShaker) {
+            return Some(999_999_999);
+        }
         if self
             .breakable
             .as_ref()
@@ -251,7 +265,17 @@ impl PassiveObject {
         particle: String,
         direction: dnf_protocol::peer::ObjectDirection,
     ) {
-        let request = crate::action::Create {
+        let request = self.map_request(index, level, position, particle, direction);
+        if self.remote {
+            self.stage.expected = Some(request);
+        } else {
+            self.outputs.push((self.id, self.position(), self.motion.right, Command::Create(request)));
+        }
+    }
+
+    /// 普通创建和预警创建共享 MAP 来源、位置和控制席位的登记。
+    fn map_request(&self, index:u32, level:i32, position:[i32;3], particle:String, direction:dnf_protocol::peer::ObjectDirection) -> crate::action::Create {
+        crate::action::Create {
             parent: self.peer_id,
             controller: self.peer_id,
             master: Some(self.candidate().key),
@@ -271,21 +295,16 @@ impl PassiveObject {
             map_position: true,
             my_direction: false,
             direction: Some(direction),
-        };
-        if self.remote {
-            self.stage.expected = Some(request);
-        } else {
-            self.outputs.push((
-                self.id,
-                self.position(),
-                self.motion.right,
-                Command::Create(request),
-            ));
         }
     }
 
     /// 61FD21 到达预警长度后释放陷阱、播放破坏反馈、移除宿主。
     pub(super) fn advance_trap(&mut self, now: i32) -> Result<()> {
+        if !self.dead && self.fairy().is_some_and(|f| f.deathmatch()) {
+            let data = &self.definition.document.int_data;
+            let phase = now.wrapping_sub(self.motion.spawn.at) as f32 * std::f32::consts::TAU / data[7] as f32;
+            self.motion.position[2] = self.motion.spawn.position[2] + (phase.sin() * data[8] as f32).trunc();
+        }
         if let Some(at) = self.stage.fairy_hint
             && now.wrapping_sub(at) >= 0
         {
@@ -524,10 +543,17 @@ impl PassiveObject {
 
     /// 6257B0 与 61E920 在创建时安装附加动画，主体和附件分别计时。
     pub(super) fn start_map_attachments(&mut self, now: i32) -> Result<()> {
+        self.start_field(now)?;
         let Some(_) = &self.definition.breakable else {
             return Ok(());
         };
         if let Some(fairy) = self.fairy() {
+            if fairy.deathmatch() {
+                self.damage_box_enabled = false;
+                self.attach_slots(now, &[(0, 1)])?;
+                self.stage.fairy_hint = Some(now);
+                return Ok(());
+            }
             self.motion.position[2] =
                 self.definition.document.floating_height.unwrap_or_default() as f32;
             self.damage_box_enabled = false;
@@ -629,10 +655,11 @@ impl PassiveObject {
         };
         let d = self.definition.breakable.as_ref().unwrap();
         self.stage.last = d.last.as_ref().map(|c| c.start(now, 0.)).transpose()?;
-        if fairy.group {
+        if fairy.group || fairy.deathmatch() {
             self.stage.heart = d.heart.as_ref().map(|c| c.start(now, 0.)).transpose()?;
         }
         self.stage.hits = 1;
+        self.attack_enabled = false;
         self.stop_object_loop();
         self.class_sound(fairy.sound());
         self.destroy()?;

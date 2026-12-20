@@ -51,12 +51,12 @@ def setup(action, job, sign=1):
     return r
 
 
-def samples(r, count, combo=False):
-    """只在测试输入层重复按键，不强制连段、命中、位移或取消。"""
+def samples(r, count, combo_frames=0):
+    """只在指定帧数内重复按键，避免收招后又开始下一轮普攻。"""
     for i in range(count):
         if i:
             r.tick(16)
-            if combo and i<100 and i%3==0:
+            if i<combo_frames and i%3==0:
                 tap(r,'KeyX')
         r.checkpoint(f'{i:03d}')
     r.tick(2200)
@@ -70,7 +70,7 @@ def report(name, data):
 
 
 class FeedbackReview(unittest.TestCase):
-    """使用初装及未附加装备属性的普通角色，固定测试时钟。"""
+    """使用实际空栏武器与初始职业属性，固定测试时钟。"""
 
     def contacts(self, frames, sign):
         """每个新通知必须与伤害、特效、暂停和回调相符，物体独立于父角色。"""
@@ -89,17 +89,29 @@ class FeedbackReview(unittest.TestCase):
             self.assertEqual(last_hp-t['hp']['value'],t['damage']['damage'])
             last_hp=t['hp']['value']
             self.assertGreater(t['damage']['damage'],0)
-            self.assertGreater(t['velocity'][0]*sign,0)
+            projectile=t['hits'][-1]['attacker'][0]==1
+            # 4F8B90 的本体自动方向看接触时的位置。初装天击前移后会越过目标。
+            direction=sign
+            if not projectile and (t['position'][0]-frame['position'][0])*sign < 0:
+                direction=-sign
+            if projectile and t['state']==4:
+                # BulletAutomatic.atk 有 [lift up] 150，没有 [push aside]。追击空中目标时走状态四。
+                self.assertEqual(t['velocity'][0],0)
+                self.assertGreater(t['velocity'][2],0)
+            else:
+                self.assertGreater(t['velocity'][0]*direction,0)
             self.assertTrue(t['impacts'])
-            self.assertEqual(t['impacts'][-1]['mirrored'],sign<0)
+            self.assertEqual(t['impacts'][-1]['mirrored'],direction<0)
             self.assertEqual(t['last_hit_ms'],frame['now_ms'])
             self.assertTrue(t['paused'])
-            projectile=t['hits'][-1]['attacker'][0]==1
             if projectile:
                 self.assertFalse(frame['paused'])
                 self.assertEqual(t['hits'][-1]['attacker'][1],t['object_hit']['id'])
-                self.assertTrue(t['object_hit']['destroyed'])
-                self.assertEqual(t['pause_until']-frame['now_ms'],50)
+                self.assertEqual(t['object_hit']['hits'],[2])
+                if len(frames[-1]['target']['hits'])==1:
+                    self.assertTrue(t['object_hit']['destroyed'])
+                # 31300 子类 1 的 BulletAutomatic 和 JumpBulletAutomatic 的 [hit info] 均为 10。
+                self.assertEqual(t['pause_until']-frame['now_ms'],10)
             else:
                 self.assertEqual(frame['pause_until'],t['pause_until'])
             for later in frames[i+1:]:
@@ -110,10 +122,13 @@ class FeedbackReview(unittest.TestCase):
                 if not projectile:
                     self.assertEqual(later['position'],frame['position'])
                     self.assertEqual(later['frame'],frame['frame'])
+            # 普通弹先安装本次射击光效，随后还有溅血。多段追击时过滤上一击残留的本体光效。
+            impact=next((v for v in reversed(t['impacts']) if v['path'].endswith('default.ani')),
+                        t['impacts'][0]) if projectile else t['impacts'][0]
             events.append(dict(at=frame['now_ms'],state=t['state'],phase=t['damage_phase'],
                                motion=t['motion'],attack_index=frame['attack_index'],
                                damage=t['damage']['damage'],source=t['hits'][-1]['attacker'],
-                               pause=t['pause_until']-frame['now_ms'],impact=t['impacts'][0]['path']))
+                               pause=t['pause_until']-frame['now_ms'],impact=impact['path']))
         self.assertEqual(frames[-1]['target']['state'],0)
         self.assertFalse(frames[-1]['target']['impacts'])
         self.assertFalse(frames[-1]['target']['paused'])
@@ -130,7 +145,9 @@ class FeedbackReview(unittest.TestCase):
                     frames=list(play(job,r,True,target).values())
                     events=self.contacts(frames,1)
                     self.assertEqual(len(events),1)
-                    self.assertEqual(events[0]['pause'],[90,110,150,80,90,150][job])
+                    # 4DABF0 的 27900 和 33300 分别取 CHR [weapon hit info] 子类 2 和 1。
+                    self.assertEqual(events[0]['pause'],[100,110,150,100,90,150][job])
+                    self.assertGreater(max(v['target']['position'][2] for v in frames),0)
                     self.assertEqual(frames[0]['target']['job'],target)
                     changes=[k for k,_ in groupby((v['target']['state'],v['target']['damage_phase'])
                                                   for v in frames)]
@@ -152,11 +169,15 @@ class FeedbackReview(unittest.TestCase):
                     sides=[]
                     for sign in (1,-1):
                         r=setup(action,job,sign)
-                        samples(r,105 if action=='combo' else 65,action=='combo')
+                        combo_frames=60 if job in (0,1) else 100
+                        samples(r,105 if action=='combo' else 65,combo_frames if action=='combo' else 0)
                         events=self.contacts(list(play(job,r,True).values()),sign)
                         if action=='combo':
-                            self.assertEqual([v['attack_index'] for v in events],
+                            self.assertEqual([v['attack_index'] for v in events if v['source'][0]==0],
                                              list(range([3,4,2,3,4,2][job])))
+                            # 女枪在此距离拔枪和六枚普通弹均命中，分别核对实例和连段。
+                            self.assertEqual([v['source'][1] for v in events if v['source'][0]==1],
+                                             list(range(1,7)) if job==5 else [])
                         else:
                             self.assertEqual(len(events),1)
                         if job in (2,5) and action in ('shot','jump','down'):

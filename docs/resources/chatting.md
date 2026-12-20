@@ -26,7 +26,11 @@
 
 [CitrisCompat.cs](../../references/Citris60-Server/src/Citris60.Server/Proto/Core/CitrisCompat.cs) 的 AdaptLegacyChatNotification 移除旧版线上正文中多余的 serverGroup。对应文件 SHA-256 为 72fb2c65dfcb1940fc649f17df28e7d6289a3b16e3d42a6539e77812e0472ee3。另核对本地 Citris60-Server/src/Citris60.Server 下的 Handlers/Core/SocialAndMegaphoneHandlers.cs 的 sendChat 和 Core/ClientText.cs 的 EncodeClientText。文件 SHA-256 分别为 e04fb61286b75a2594ab5b00852bf74ae7e9055424b2132bf2ac910fcf5ceb97 和 81aa0494504f0e906c7bb7245ec2dd89639f663a4bad45e151d1f80512926f63。聊天正文优先中文代码页，部分 GBK 字节也能通过 UTF-8 校验。Rust 在 CHAT 收发路径使用对应顺序，不改变账号认证编码。
 
+[决斗房间](../pvf-script/pvp.md#房间发言)使用命令 17 的房间类型 5 和队内类型 11，沿用通知 12、发言计时器、附近与队伍筛选及头顶气泡。进房后不按原城镇位置投递。
+
 ## 聊天输入框
+
+在开发版普通客户端按 Enter，输入 `//ping 40` 再按 Enter，给本机决斗对战的入站数据报增加 40 毫秒延迟。输入 `//ping 0` 关闭。命令不发到频道，不产生气泡，也不占用发言计时。错误参数和未支持的命令留在输入框中，可以直接改正或按 Esc 取消。开发版服务端命令和场景限制见[GM 命令使用手册](../gm-commands-guide.md)，原版分派地址见[聊天框命令及作用](gm-commands.md)。
 
 在城镇或副本按 Enter 打开[输入框](../../crates/client/src/game_ui/chatting/input.rs)，输入后按 Enter 发送，Esc 取消。中文输入法预编辑期间的回车留给输入法。编辑时暂停移动、技能和窗口快捷键。左侧按钮打开原菜单，当前接入附近和队伍。组队后可用 Tab 在两者之间切换，也可输入 `/a ` 或 `/p ` 加正文，大小写均可。未组队时，城镇不能发送队伍消息。退出队伍时取消仍在编辑的队伍草稿。
 

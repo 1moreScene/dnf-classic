@@ -5,14 +5,14 @@ use dnf_protocol::{
     Frame, Reader,
     inventory::{ClaimResult, Item, ItemList, UPDATE_ITEM_LIST},
 };
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, params};
 use std::collections::BTreeMap;
 
 impl Store {
     /// 按原库存空间、截止时间和堆叠上限制定完整计划，容量不足时不写入任何一行。
     pub(super) fn store_item(
         &self,
-        tx: &Transaction<'_>,
+        tx: &Connection,
         row: &Stored,
         id: u32,
         amount: u32,
@@ -36,7 +36,7 @@ impl Store {
     /// 商城期限从支付时计算，普通发放仍沿用装备和 STK 的原始期限。
     pub(super) fn store_template_until(
         &self,
-        tx: &Transaction<'_>,
+        tx: &Connection,
         row: &Stored,
         template: Item,
         amount: u32,

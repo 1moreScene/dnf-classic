@@ -113,6 +113,26 @@ class ChatInput(unittest.TestCase):
             self.assertNotIn('party-notice', state['team']['control_names'])
             self.assertEqual(lines(state['team'])[-2:], ['发言甲 : 队内甲', '发言乙 : 队内乙'])
 
+    def test_room_chat(self):
+        """两个账号从私人房间进入同一酒馆，逐端检查普通发言历史与头顶气泡。"""
+        from test_options import click as button
+        from test_pvp import shot
+        accounts = [self.player(name, False) for name in ('比武甲', '比武乙')]
+        wait = lambda control: dict(type='wait_status', control=control)
+        entry = ENTER + [button('hud:navigation:2'), button('contents:pvp'),
+                         wait('game-window:pvp:channel:51'), button('game-window:pvp:channel:51')]
+        first = dict(type='wait_status', chat_last='比武乙 : 房间发言')
+        reply = dict(type='wait_status', chat_last='比武甲 : 收到了')
+        host = entry + [wait('pvp:create'), button('pvp:create'), button('pvp:confirm'),
+                        wait('pvp:map'), first, key(), text('//ping'), key('Space'), text(' 40'), key(),
+                        key(), text('收到了'), key(), reply, shot('chat-host')]
+        guest = entry + [wait('pvp:join:1'), button('pvp:join:1'), button('pvp:accept'),
+                         wait('pvp:ready'), key(), text('房间发言'), key(), first, reply, shot('chat-guest')]
+        results = parties.PartyTests.clients(self, accounts, [host, guest], output='pvp')
+        for report, name in zip(results, ('chat-host', 'chat-guest')):
+            self.assertEqual(lines(report[name])[-2:], ['比武乙 : 房间发言', '比武甲 : 收到了'])
+            self.assertEqual(balloons(report[name]), sorted(['房间发言', '收到了']))
+
     def test_party_filter(self):
         """同一条组队系统信息按页过滤。私人房间收得到队友正文，但不能生成队友气泡。"""
         accounts = [self.player(name, False) for name in ('分类甲', '分类乙')]
@@ -246,7 +266,8 @@ class ChatInput(unittest.TestCase):
     def test_unavailable_shortcuts(self):
         """未支持的频道、无队伍和粘贴的多重频道前缀都不得自动改发附近。"""
         self.create()
-        drafts = ['/w 发言乙 单独', '/R 回复', '/g 公会', '/M 师徒', '/p 队内', '/a /w 发言乙 私聊']
+        drafts = ['/w 发言乙 单独', '/R 回复', '/g 公会', '/M 师徒', '/p 队内', '/a /w 发言乙 私聊',
+                  '//unknown 40', '//ping 40 50', '//ping -1', '//ping 601']
         events = ENTER + [key()]
         for i, draft in enumerate(drafts):
             events += [key('SelectAll'), text(draft), key(), checkpoint(str(i))]
@@ -261,6 +282,19 @@ class ChatInput(unittest.TestCase):
         self.assertEqual(''.join(history[:-1]), characters.WELCOME)
         self.assertEqual(history[-1], '发言甲 : 公开')
         self.assertEqual(balloons(report), ['公开'])
+
+    def test_local_command(self):
+        """按键输入命令后立即正常发言，正文中间的双斜线不触发命令。"""
+        self.create()
+        message = '测试 //ping 0'
+        events = ENTER + [key(), text('//ping'), key('Space'), text(' 40'), key(),
+                          checkpoint('closed'), key(), text(message), key(), wait_echo(message)]
+        report, _ = self.ui(events, 'local-command')
+        closed = report['checkpoints']['closed']
+        self.assertNotIn('chat:input:edit', closed['control_names'])
+        self.assertEqual(balloons(closed), [])
+        self.assertEqual(lines(report), lines(closed) + ['发言甲 : ' + message])
+        self.assertEqual(balloons(report), [message])
 
     def test_scope(self):
         """三个角色跨私人房间和公共区域，核验收件范围及无法冒用系统类型。"""

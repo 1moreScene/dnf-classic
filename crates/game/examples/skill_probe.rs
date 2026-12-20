@@ -11,6 +11,15 @@ use std::io::{self, Read};
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Case {
+    PvpAttributes {
+        raw: Vec<u8>,
+        levels: Vec<i8>,
+    },
+    Pvp {
+        raw: Vec<u8>,
+        job: usize,
+        reads: Vec<[i32; 3]>,
+    },
     Reset {
         data: SkillDataTables,
         existing: Vec<i32>,
@@ -78,6 +87,34 @@ fn main() -> Result<()> {
     let mut output = Vec::new();
     for case in cases {
         output.push(match case {
+            Case::PvpAttributes { raw, levels } => {
+                use dnf_game::character::attributes::CharacterAttributes;
+                let archive = dnf_pvf::Archive::open("dnf-client/Script.pvf", &Default::default())?;
+                let etc = dnf_pvf::parameter::EtcParameterDocument::parse(&archive.read("etc/etcparameter.etc")?)?;
+                let table = etc.pvp_equalization()?;
+                let (_, doc) = dnf_pvf::character::Document::for_job(&archive, 0)?;
+                let mut rows = Vec::new();
+                for level in levels {
+                    let a = CharacterAttributes::from_pvp(&doc, level, 0, Some(&raw), &table)?;
+                    rows.push(dnf_pvf::character::ATTRIBUTE_TAGS[..6].iter()
+                        .map(|tag| a.integer(tag)).collect::<Result<Vec<_>>>()?);
+                }
+                json!(rows)
+            }
+            Case::Pvp {raw, job, reads} => {
+                let archive = dnf_pvf::Archive::open("dnf-client/Script.pvf", &Default::default())?;
+                let etc = dnf_pvf::parameter::EtcParameterDocument::parse(&archive.read("etc/etcparameter.etc")?)?;
+                let table = std::sync::Arc::new(etc.pvp_equalization()?);
+                let doc = dnf_pvf::skill::SkillDocument::parse(&raw)?;
+                let mut skill = CNRDSkill::new(46, SkillDataTables::from_document(&doc, job, 4)?);
+                let values = reads.into_iter().map(|[level, rank, column]| {
+                    skill.register_pvp(level, &table);
+                    skill.level = rank;
+                    [skill.level_data(column, rank, None), skill.attack_percent(column, None),
+                     skill.fixed_damage(column, None), skill.start_cool_time_ms(-1)]
+                }).collect::<Vec<_>>();
+                json!({"reference": table.reference_level, "values": values})
+            }
             Case::Reset {data,existing,clocks}=>{
                 let mut skills=SkillCollection::default();
                 for index in existing {let mut skill=CNRDSkill::new(index,data.clone());skill.set_cool_time(123,456);skills.skills.insert(index,skill);}

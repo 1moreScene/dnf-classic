@@ -16,6 +16,11 @@ pub struct MonsterDifficulty {
 }
 
 impl MonsterDifficulty {
+    /// 无地下城和怪物生成表的战斗地图不提供难度加成。
+    pub(crate) fn without_dungeon()->Self{
+        Self{dungeon_index:None,basis:0,difficulty:0,bonus:None}
+    }
+
     /// 50CB00 和 9289E0 先查 DGN 的十三行，缺省时才按怪物实际等级取难度附表。
     pub fn new(script: &DungeonScript, difficulty: u8) -> Result<Self> {
         ensure!(difficulty < 4, "invalid difficulty");

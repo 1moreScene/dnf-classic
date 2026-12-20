@@ -284,6 +284,7 @@ impl Store {
         &mut self,
         stored: &mut Stored,
         actor_id: u16,
+        phase:crate::stamina::Phase,
     ) -> Result<(Vec<Frame>, u32, i64, crate::stamina::Status)> {
         let job = stored.character.job;
         self.load_character_document(job)?;
@@ -299,7 +300,7 @@ impl Store {
         let status = crate::stamina::update(
             &transaction,
             stored.id,
-            crate::stamina::Phase::Login,
+            phase,
             crate::avatar::now()?,
         )?;
         let mut frames = self.character_frames(&transaction, stored, actor_id, document, true)?;
@@ -308,7 +309,7 @@ impl Store {
             3 => frames.push(crate::production::machine_info(&transaction,stored.id)?),
             _ => frames.push(crate::enchant::recipes(&transaction,stored.id)?),
         }
-        let info = self.skill_info(&transaction, stored, document)?;
+        let info = self.load_skill_info(&transaction, stored, document, true)?;
         frames.push(Frame {
             kind: 0,
             opcode: wire::skill::SKILL_INFO,
@@ -325,14 +326,26 @@ impl Store {
         Ok((frames, cera, next_expiry, status))
     }
 
-    /// 新旧角色都只为缺少槽号的已学技能分配位置。重进时不能用 CHR 覆盖已经移动的技能。
+    /// 在线重算沿用已有槽号，只补齐没有位置的技能。
     pub(super) fn skill_info(
         &self,
         tx: &rusqlite::Transaction<'_>,
         stored: &Stored,
         document: &dnf_pvf::character::Document,
     ) -> Result<wire::skill::SkillInfo> {
+        self.load_skill_info(tx, stored, document, false)
+    }
+
+    /// 选角时修复旧版跨分类交换遗留的错页主动技能，保留快捷键和同页的自定义排序。
+    fn load_skill_info(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        stored: &Stored,
+        document: &dnf_pvf::character::Document,
+        repair_pages: bool,
+    ) -> Result<wire::skill::SkillInfo> {
         use anyhow::Context;
+        use dnf_game::skill::{SkillDataTables, SkillType, slots};
         use dnf_pvf::appearance::numbered_paths;
         let mut info = wire::skill::SkillInfo {
             sp: tx.query_row(
@@ -363,7 +376,9 @@ impl Store {
                 missing.push((id, level));
             }
         }
-        if !missing.is_empty() {
+        if !missing.is_empty()
+            || repair_pages && info.skills.iter().any(|r| slots::panel_page(r[0]).is_some())
+        {
             let initial = document
                 .initial
                 .as_ref()
@@ -380,17 +395,34 @@ impl Store {
                 .get(&u32::from(stored.character.job))
                 .context("job skill list missing")?;
             let paths = numbered_paths(&self.archive.read(&format!("skill/{list}"))?)?;
-            for (id, level) in missing {
+            let load = |id: u8| -> Result<SkillDataTables> {
                 let path = paths.get(&u32::from(id)).context("unknown learned skill")?;
                 let source = dnf_pvf::skill::SkillDocument::parse(
                     &self.archive.read(&format!("skill/{path}"))?,
                 )?;
-                let data = dnf_game::skill::SkillDataTables::from_document(
-                    &source,
-                    usize::from(stored.character.job),
-                    0,
-                )?;
-                let slot = dnf_game::skill::slots::allocate_slot(id, &data, &occupied)?;
+                SkillDataTables::from_document(&source, usize::from(stored.character.job), 0)
+            };
+            if repair_pages {
+                for [slot, id, _] in &mut info.skills {
+                    let Some(page) = slots::panel_page(*slot) else { continue };
+                    if *id >= 200 { continue; }
+                    let data = load(*id)?;
+                    if data.skill_type != SkillType::Active || slots::panel_class(*id, &data) == page {
+                        continue;
+                    }
+                    // 满页时保留原位置，不能覆盖其他技能或阻断选角。
+                    let Ok(next) = slots::allocate_panel_slot(*id, &data, &occupied) else {
+                        continue;
+                    };
+                    tx.execute("UPDATE character_skill_slots SET slot_index=?1 WHERE character_id=?2 AND skill_id=?3",
+                        params![next, stored.id, *id])?;
+                    occupied[usize::from(*slot)] = false;
+                    occupied[usize::from(next)] = true;
+                    *slot = next;
+                }
+            }
+            for (id, level) in missing {
+                let slot = slots::allocate_slot(id, &load(id)?, &occupied)?;
                 occupied[usize::from(slot)] = true;
                 tx.execute("INSERT INTO character_skill_slots(character_id,skill_id,slot_index) VALUES(?1,?2,?3)",
                     params![stored.id,id,slot])?;
@@ -511,6 +543,10 @@ impl Store {
         let (experience,gold,coins,win_points,skill_points,stamina,cargo_capacity)=transaction.query_row(
             "SELECT experience,gold,revival_coins,win_points,skill_points,stamina,cargo_capacity FROM character_progress WHERE character_id=?1",[stored.id],
             |row|Ok((row.get::<_,u32>(0)?,row.get::<_,u32>(1)?,row.get::<_,u32>(2)?,row.get::<_,u32>(3)?,row.get::<_,u16>(4)?,row.get::<_,u8>(5)?,row.get::<_,u16>(6)?)))?;
+        // 所有身份快照（包括换装和升级后的刷新）在决斗频道使用满体力，不修改数据库。
+        let stamina=if self.channels.connected.get(&actor_id).is_some_and(|&number|self.channels.pvp(number)){
+            100
+        }else{stamina};
         let inventory = self.inventory(transaction, stored, entering)?;
         let mut skills=transaction.prepare("SELECT skill_id,level FROM character_skills WHERE character_id=?1 ORDER BY skill_id")?
             .query_map([stored.id],|row|Ok([row.get::<_,u8>(0)?,row.get::<_,u8>(1)?]))?.collect::<rusqlite::Result<Vec<_>>>()?;

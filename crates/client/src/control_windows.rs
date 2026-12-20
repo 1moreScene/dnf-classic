@@ -11,6 +11,9 @@ pub struct ControlWindow {
     pub first: usize,
     pub end: usize,
     pub generation: u64,
+    /// 固定面板不向窗口管理器申请键盘焦点，按钮仍可跨帧保持按下。
+    #[serde(skip)]
+    fixed_panel: bool,
     pub rect: [i32; 4],
     pub title_rect: [i32; 4],
     /// 只随悬停显示的边框和标题，后续任务行保持可见。
@@ -44,6 +47,7 @@ impl Scene {
             first: first.0,
             end: self.states.len(),
             generation,
+            fixed_panel: false,
             rect,
             title_rect,
             hover_frame_end: None,
@@ -53,6 +57,19 @@ impl Scene {
         }
         Ok(())
     }
+    /// 由地图绘制的常驻面板保留本体命中与子按钮，不参与弹窗焦点和标题拖动。
+    pub(crate) fn register_fixed_panel(
+        &mut self,
+        first: ControlId,
+        generation: u64,
+        rect: [i32; 4],
+    ) -> Result<()> {
+        let index = self.control_windows.len();
+        self.register_window(first, generation, rect, [0; 4], false)?;
+        self.control_windows[index].fixed_panel = true;
+        Ok(())
+    }
+
     /// A21350、A214B0 在样式 0 和 6 间切换。窗口拖动期间即使指针短暂离开仍显示标题。
     pub(crate) fn update_hover_frames(&mut self) {
         for (index, window) in self.control_windows.iter().enumerate() {
@@ -175,6 +192,35 @@ impl Scene {
             })
             .is_none_or(|top| self.control_window(control) == Some(top))
     }
+    /// 只续接同地图同代固定面板的同一按钮。弹窗、禁用、身份或按钮用途变动时取消旧按压。
+    fn fixed_panel_button(&self, previous: &Self, id: usize) -> Option<usize> {
+        use dnf_pvf::ui::Parameters::Button;
+        let old = &previous.control_windows[previous.control_window(id)?];
+        if !old.fixed_panel
+            || previous.path != self.path
+            || !previous.window_focused
+            || !self.window_focused
+            || previous.modal_start != 0
+            || self.modal_start != 0
+        {
+            return None;
+        }
+        let Button(before) = &previous.specs[id] else {
+            return None;
+        };
+        let panel = self.control_windows.iter().find(|w| {
+            w.fixed_panel
+                && w.generation == old.generation
+                && self.document.controls[w.first].name == previous.document.controls[old.first].name
+        })?;
+        (panel.first..panel.end).find(|&i| {
+            let state = &self.states[i];
+            state.alive && state.visible && !state.disabled
+                && self.document.controls[i].name == previous.document.controls[id].name
+                && matches!(&self.specs[i], Button(now) if now.path == before.path && now.frames == before.frames)
+        })
+    }
+
     /// 地图重建后按窗口代际和控件名称续接输入；已关闭或重新打开的窗口不继承旧捕获。
     pub fn inherit_window_input(&mut self, previous: &Self) {
         self.inherit_pointer_input(previous);
@@ -243,9 +289,10 @@ impl Scene {
                 .or_else(|| hud(id))
                 .or_else(|| self.item_drag_owner(previous, id))
         };
-        let pressed = previous
-            .pressed
-            .and_then(|(id, part)| Some((capture(id)?, part)));
+        let pressed = previous.pressed.and_then(|(id, part)| {
+            let button = capture(id).or_else(|| self.fixed_panel_button(previous, id))?;
+            Some((button, part))
+        });
         // 独立 HUD 编辑框在同一张地图重建时也要保留输入法候选、选区和光标。
         let inherited_focus = previous
             .focus

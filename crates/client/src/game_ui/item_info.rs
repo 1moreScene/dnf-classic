@@ -78,6 +78,7 @@ pub(crate) struct ItemLayer {
     pub(crate) lock_selection: bool,
     pub(super) reserved: Option<(ItemAddress, u32)>,
     capture: Option<drag::Capture>,
+    pub(super) upgrade_drop: Option<ControlId>,
 }
 
 #[derive(Debug)]

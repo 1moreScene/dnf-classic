@@ -64,6 +64,98 @@ def original_levels():
 
 class AudioTests(unittest.TestCase):
     """验证实际音频而非只检查映射表中有名称。"""
+    def test_original_map_music(self):
+        """隔离执行旧地图停组和 MUSIC 文件比较，只替换 FSOUND_StopSound 导入。"""
+        from unicorn.x86_const import UC_X86_REG_EBX
+
+        vm = OriginalPhysics()
+        cpu, manager = vm.cpu, vm.obj
+        vm.write_i(0x12c4934, manager)
+        vm.write_i(manager, 1)
+        vm.write_i(manager + 0x20, 1)
+        vm.write_i(manager + 0x3c, 0xffff)
+        vm.write_i(manager + 0x40, 0x316e67)
+        vm.write_i(manager + 0x1a94, vm.vector)
+        vm.write_i(vm.vector, vm.vector)
+        vm.write_i(manager + 0x181c, vm.owner)
+        vm.write_i(manager + 0x1820, 1)
+        vm.write_i(manager + 0x1838, 1)
+        vm.write_i(vm.read_i(0xca2eca + 2), vm.code + 0x300)
+        cpu.mem_write(vm.code + 0x300, bytes.fromhex('c20400'))
+        stack = 0x200f000
+        cpu.mem_write(stack, struct.pack('<II', vm.stop, 0x316e67))
+        cpu.reg_write(UC_X86_REG_ESP, stack)
+        cpu.emu_start(0x449910, vm.stop, count=1000)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), vm.stop)
+        self.assertEqual(vm.read_i(manager + 0x20), 0)
+
+        # 54A070 安装下一房前还会调用 BE93E0。给出空的样本缓存，保留独立的音乐槽。
+        vm.write_i(manager + 0x1a9c, 1)
+        vm.write_i(manager + 0x20, 1)
+        vm.write_i(0x12c4940, vm.vector + 0x100)
+        cpu.reg_write(UC_X86_REG_ECX, manager)
+        cpu.reg_write(UC_X86_REG_ESP, stack)
+        cpu.emu_start(0xbe93e0, vm.stop, count=1000)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), vm.stop)
+        self.assertEqual(vm.read_i(manager + 0x20), 0)
+
+        files = {n.get('ID'): n.get('FILE') for n in ET.parse(ROOT / 'dnf-client/audio.xml').getroot()
+                 if n.tag == 'MUSIC'}
+
+        def set_file(tag, name):
+            """按原标签 +28 的宽字符串布局设置独立文件名。"""
+            path = files[name]
+            vm.write_i(tag + 0x2c, tag + 0x100)
+            vm.write_i(tag + 0x3c, len(path))
+            vm.write_i(tag + 0x40, len(path))
+            cpu.mem_write(tag + 0x100, (path + '\0').encode('utf-16le'))
+
+        for current, other in [('M_HENDONMYRE', 'M_TAVERN_01'), ('M_FOREST_01', 'M_FOREST_02')]:
+            set_file(vm.owner, current)
+            for name, branch in [(current, 0xbebfba), (other, 0xbebfda)]:
+                set_file(vm.owner_table, name)
+                cpu.reg_write(UC_X86_REG_EBX, vm.owner_table)
+                cpu.reg_write(UC_X86_REG_ESP, stack)
+                cpu.emu_start(0xbebfa7, branch, count=1000)
+                self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), branch)
+
+    def test_dungeon_random_music(self):
+        """原 RANDOM 从 XML 的权重表选子项，经 BEA100 再次分派至 MUSIC 虚函数。"""
+        vm = OriginalPhysics()
+        cpu, manager, parent, item = vm.cpu, vm.obj, vm.owner, vm.vector
+        group = ET.parse(ROOT / 'dnf-client/audio.xml').find("RANDOM[@ID='RM_FOREST']")
+        self.assertEqual(len(group), 1)
+        child = group[0].attrib
+        self.assertEqual(child, {'TAG': 'M_FOREST_01', 'PROB': '100'})
+        vm.write_i(0x12c4934, manager)
+        vm.write_i(manager + 0x1a9c, 1)
+        vm.write_i(parent, 0xef1ab8)
+        vm.write_i(parent + 0x2c, item)
+        vm.write_i(parent + 0x30, item + 0x1c)
+        vm.write_i(parent + 0x3c, item + 0x40)
+        vm.write_i(parent + 0x40, item + 0x44)
+        vm.write_i(item + 0x40, int(child['PROB']))
+        vm.write_i(item + 4, item + 0x80)
+        vm.write_i(item + 0x14, len(child['TAG']))
+        vm.write_i(item + 0x18, len(child['TAG']))
+        cpu.mem_write(item + 0x80, (child['TAG'] + '\0').encode('utf-16le'))
+        # 替换线程局部存储和标签表查找，保留原取随机数、权重比较及两次虚表调用。
+        cpu.mem_write(0xc65751, b'\xb8' + struct.pack('<I', vm.table + 0x100) + b'\xc3')
+        vm.write_i(item + 0x110, item + 0x120)
+        vm.write_i(item + 0x120, vm.owner_table)
+        vm.write_i(vm.owner_table, 0xef19f4)
+        cpu.mem_write(0xbea420, b'\xb8' + struct.pack('<I', item + 0x100) + bytes.fromhex('c20400'))
+        stack = 0x200f000
+        cpu.mem_write(stack, struct.pack('<9I', vm.stop, parent, 0, 0, 0, 0, 0xffff, 0x316e68, 0))
+        cpu.reg_write(UC_X86_REG_ESP, stack)
+        cpu.reg_write(UC_X86_REG_ECX, manager)
+        cpu.emu_start(0xbea000, 0xbea100, count=1000)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), 0xbea100)
+        self.assertEqual(vm.read_i(cpu.reg_read(UC_X86_REG_ESP) + 4), item + 0x80)
+        cpu.emu_start(0xbea100, 0xbebf10, count=1000)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), 0xbebf10)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_ECX), vm.owner_table)
+
     def test_light_sword_audio(self):
         """独立检查原包与增量包的静音长度，再回放 X 挥空、命中和各个随机分支。"""
         key = filename_key(ROOT / 'raw-exe/DNF.exe')
@@ -271,7 +363,14 @@ class SessionAudioTests(unittest.TestCase):
         result, _ = self.ui(events)
         self.assertEqual(result['audio']['stage'], ['M_FOREST_TOWN', 'G_ELVENGARD'])
         tags = [c['Play']['tag'] for c in result['audio']['commands'] if 'Play' in c]
-        self.assertEqual(tags, ['CLICK_BUTTON4', 'MAP_APPEAR', 'MOUSE_OVER', 'MAP_MOUSEOVER', 'MAP_DISAPPEAR'])
+        self.assertEqual(tags, ['CLICK_BUTTON4', 'WALK_STONE_LOOP', 'MAP_APPEAR', 'MOUSE_OVER',
+                                'MAP_MOUSEOVER', 'MAP_DISAPPEAR'])
+        group = {'Object': [result['town']['entry']['actor_id'], 0]}
+        # 换区会清理上一张图尚未提交的播放命令。只核对这次停步及关闭选图后的状态。
+        commands = result['audio']['commands']
+        start = next(i for i,c in enumerate(commands) if c.get('Play',{}).get('group') == group)
+        self.assertEqual(commands[start+1:].count({'Stop': group}), 1)
+        self.assertFalse(result['town']['motion']['moving'])
 
     def test_controls_and_stage(self):
         """覆盖真实成功回执、遮罩、重建、切页、入城、页签与窗口关闭。"""

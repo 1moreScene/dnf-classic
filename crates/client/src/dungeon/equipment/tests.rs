@@ -18,7 +18,7 @@ fn attack_values(actor: &ActiveCharacter) -> Result<[f32; 2]> {
 }
 
 /// NUDP 可靠队列重复投递相同数据报，验证状态与命中顺序以及去重。
-fn transfer(sender: u8, messages: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
+pub(in crate::dungeon) fn transfer(sender: u8, messages: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
     let target = 1 - sender;
     let mut from = NUDPCore::new(sender)?;
     let mut to = NUDPCore::new(target)?;
@@ -44,7 +44,7 @@ fn transfer(sender: u8, messages: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> 
 }
 
 /// 两种控制归属分别结算一模一样的普通攻击，避免在同只怪物上叠加受击历史。
-fn party_room(assets: &mut Assets, id: u16, leader: u8) -> Result<(DungeonScene, ActiveCharacter)> {
+pub(in crate::dungeon) fn party_room(assets: &mut Assets, id: u16, leader: u8) -> Result<(DungeonScene, ActiveCharacter)> {
     use dnf_protocol::{dungeon::Notification, party::Party, player::PlayerData};
     let (mut room, _) = super::super::meteor_test::setup(assets, 0)?;
     let (role, details) = loadout(assets, id)?;

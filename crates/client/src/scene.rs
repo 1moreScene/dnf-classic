@@ -38,6 +38,10 @@ pub(crate) enum TextLayout {
 /// 带独立箭头的可编辑组合框。各偏移相对于编辑区，行高由行按钮原图决定。
 #[derive(Clone, Debug)]
 pub(crate) struct ComboSkin {
+    /// 独立底图已经包含编辑区时，不再叠加 WindowCommon 编辑框。
+    pub edit_border: bool,
+    /// 允许列表预填文本在首次点入编辑区时清空。
+    pub clear_on_click: bool,
     pub arrow: dnf_pvf::ui::parameters::Button,
     pub arrow_offset: [i32; 2],
     pub row: dnf_pvf::ui::parameters::Button,
@@ -75,6 +79,9 @@ pub struct State {
     /// AD95AE 绘制原帧之后，AD95E5 再按 +12C 的效果和单色值绘制一遍。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_overlay: Option<(i16, [u8; 4])>,
+    /// 424A53 的紧凑外观字节，仅在有等级的武器层登记。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) weapon_attribute: Option<u8>,
     pub value: i32,
     pub range_max: u32,
     pub scroll: usize,
@@ -125,6 +132,7 @@ pub enum EventKind {
     ItemRightClicked(crate::game_ui::item_info::ItemAddress),
     ShopItem(u16, u32),
     ShopDrop(crate::game_ui::item_info::ItemAddress),
+    UpgradeDrop(crate::game_ui::item_info::ItemAddress),
     ItemPicked(crate::game_ui::item_info::ItemAddress),
     ItemDiscarded(crate::game_ui::item_info::ItemAddress),
     EmblemRemoved(u8),
@@ -132,7 +140,7 @@ pub enum EventKind {
         source: crate::game_ui::item_info::ItemAddress,
         destination: crate::game_ui::item_info::ItemAddress,
     },
-    SkillSlotMoved([u8; 2]),
+    SkillSlotMoved { from: u8, to: Option<u8> },
     SkillCommandToggled {
         slot: u8,
         skill: i32,
@@ -253,11 +261,15 @@ pub struct Scene {
     pub(crate) modal_tint: Option<(ControlId, [u8; 4])>,
     /// 按公共时钟更新的透明度，记录半周期及是否反向，不为亮度变化重建窗口。
     pub(crate) alpha_cycles: Vec<(ControlId, u64, [u8; 2])>,
+    /// 强化机的四个加色控件只在本次场景内有效，换帧后按新窗口重新登记。
+    pub(crate) upgrade_lights: Option<[ControlId; 4]>,
     pub(crate) fullscreen_cutscene: bool,
     // 当前画面本地玩家的主体控件及世界坐标，不能使用最后绘制的角色代替。
     pub(crate) local_body: Option<(ControlId, [i32; 3])>,
     // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
     pub(crate) map_animations: Vec<Option<ControlId>>,
+    /// 4911EC 每条地图背景动画只登记一份时钟和一个固定的横向平铺周期。
+    pub(crate) background_periods: std::collections::BTreeMap<usize, i32>,
     pub(crate) actor_objects:
         std::collections::BTreeMap<(u16, u32), crate::map_objects::ActorObjectView>,
     pub(crate) sprite_outlines: std::collections::BTreeMap<usize, [u8; 3]>,
@@ -267,6 +279,9 @@ pub struct Scene {
     pub(crate) jitter_images: std::collections::BTreeSet<usize>,
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
+    /// 按姓名绘制顺序登记的决斗场保护条，仅在有受击额度时分配。
+    pub(crate) protection_bars: Vec<crate::dungeon::pvp::ProtectionBars>,
+    pub(crate) shadows: crate::shadow::GroundShadows,
     pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
     pub(crate) tiled_images: std::collections::BTreeSet<usize>,
@@ -498,6 +513,7 @@ impl Scene {
             screen_fade_before: None,
             modal_tint: None,
             alpha_cycles: Vec::new(),
+            upgrade_lights: None,
             fullscreen_cutscene: false,
             local_body: None,
             foreground: 0..0,
@@ -509,6 +525,8 @@ impl Scene {
             sprite_styles: Default::default(),
             sprite_outlines: Default::default(),
             hit_draws: Vec::new(),
+            protection_bars: Vec::new(),
+            shadows: Default::default(),
             actor_effects: Default::default(),
             game_players: Default::default(),
             appearance_groups: Default::default(),
@@ -516,6 +534,7 @@ impl Scene {
             mirrored_animations: Default::default(),
             tab_groups: Vec::new(),
             tiled_images: Default::default(),
+            background_periods: Default::default(),
             activation_rects: Default::default(),
             activation_hover: Default::default(),
             visual_clips: Default::default(),
@@ -551,6 +570,7 @@ impl Scene {
             animation_color: None,
             animation_dodge: None,
             animation_overlay: None,
+            weapon_attribute: None,
             value: 0,
             range_max: 0,
             scroll: 0,
@@ -670,6 +690,7 @@ impl Scene {
         self.synced_animations.remove(&id.0);
         self.mirrored_animations.remove(&id.0);
         self.tiled_images.remove(&id.0);
+        self.background_periods.remove(&id.0);
         self.visual_clips.remove(&id.0);
         Ok(())
     }
@@ -1008,6 +1029,11 @@ impl Scene {
         }
         self.advance_game_animations()
     }
+    /// 城镇的穿戴层有自己的游戏时钟，外部同步的装备层共用主体时刻。
+    pub(crate) fn has_game_clock(&self, index: usize) -> bool {
+        self.game_players.contains_key(&index)
+    }
+
     /// ADE170 对一组角色图层设定同一播放速度，保留时间轴和局部循环状态。
     pub(crate) fn set_game_speed(&mut self, id: ControlId, percent: f32) -> Result<()> {
         let clock = self.game_players.get_mut(&id.0).context("missing game animation")?;
@@ -1169,37 +1195,39 @@ impl Scene {
             trail.inherit(previous);
         }
         self.elapsed_ms = previous.elapsed_ms;
-        let mut inherited = std::collections::BTreeSet::new();
+        // 旧动画按绘制顺序消费。地图层通常同序，逆序存放后每次只需匹配并弹出末项。
+        // 重排时仍从最早的可用实例开始，重复名称、重复路径都不能复用同一个时钟。
+        let mut available: Vec<_> = previous
+            .players
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(|(i, player)| {
+                (player.is_some()
+                    && previous.states[i].alive
+                    && !previous.synced_animations.contains(&i))
+                .then_some(i)
+            })
+            .collect();
         for index in 0..self.states.len() {
-            if !self.states[index].alive || self.synced_animations.contains(&index) {
-                continue;
-            }
             let Parameters::Animation { path } = &self.specs[index] else {
                 continue;
             };
+            if !self.states[index].alive || self.synced_animations.contains(&index) {
+                continue;
+            }
             let name = &self.document.controls[index].name;
-            let old = previous
-                .document
-                .controls
-                .iter()
-                .enumerate()
-                .find_map(|(at, control)| {
-                    let same_path = matches!(
+            let game_clock = self.game_players.contains_key(&index);
+            let old = available.iter().rposition(|&at| {
+                previous.document.controls[at].name == *name
+                    && matches!(
                         &previous.specs[at],
                         Parameters::Animation { path: old_path } if old_path == path
-                    );
-                    // 同名同路径也可能有多个独立实例；旧实例只可继承一次，且须保持新场景要求的时钟类型。
-                    (control.name == *name
-                        && previous.states[at].alive
-                        && same_path
-                        && !previous.synced_animations.contains(&at)
-                        && !inherited.contains(&at)
-                        && previous.game_players.contains_key(&at)
-                            == self.game_players.contains_key(&index))
-                    .then_some(at)
-                });
-            if let Some(old) = old {
-                inherited.insert(old);
+                    )
+                    && previous.game_players.contains_key(&at) == game_clock
+            });
+            if let Some(slot) = old {
+                let old = available.remove(slot);
                 self.players[index] = previous.players[old].clone();
                 self.states[index].animation = previous.states[old].animation.clone();
                 if let Some(clock) = previous.game_players.get(&old) {
@@ -1292,4 +1320,46 @@ impl Scene {
         self.advance_game_animations()?;
         self.draw_controls(assets, font, canvas, false)
     }
+}
+
+/// 地图与 HUD 重排时，同名同路径的多份动画按原次序分别继承，外部同步和已销毁实例不参与。
+#[cfg(test)]
+#[test]
+fn inherit_reordered_animation_instances() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let path = crate::dungeon::pvp::COUNT_PATH;
+    let build = |assets: &mut Assets, names: &[&str]| -> Result<Scene> {
+        let controls = names
+            .iter()
+            .map(|&name| Control::new(name, [0, 0], Parameters::Animation { path: path.into() }))
+            .collect::<Result<Vec<_>>>()?;
+        Scene::from_document(
+            "test",
+            Document {
+                encoding: "utf-8-bom",
+                controls,
+            },
+            assets,
+        )
+    };
+    let mut old = build(&mut assets, &["a", "a", "b", "a", "a", "a"])?;
+    for i in 0..6 {
+        old.seek_animation(ControlId(i), i + 1)?;
+    }
+    old.destroy(ControlId(0))?;
+    old.use_game_animation(ControlId(1), &mut assets, false)?;
+    let clock = dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?, 0)?;
+    old.sync_game_animation(ControlId(4), &clock, false, 1.)?;
+    let mut next = build(&mut assets, &["b", "a", "a", "a", "a"])?;
+    next.sync_game_animation(ControlId(1), &clock, false, 1.)?;
+    next.inherit_animations(&old)?;
+    let frames: Vec<_> = next
+        .players
+        .iter()
+        .flatten()
+        .map(|p| p.state.frame)
+        .collect();
+    assert_eq!(frames, [3, 0, 4, 6, 0]);
+    Ok(())
 }

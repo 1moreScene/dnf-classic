@@ -196,7 +196,7 @@ impl GrandWave {
             .as_ref()
             .clone();
         let life = v.level(50, 0);
-        let mut damage = v.level(50, 1);
+        let mut damage = v.damage(50, 1);
         let mut size = 100;
         let mut interval = v.fixed(50, 0);
         let mut index = 20019;

@@ -66,6 +66,7 @@ pub struct DamageMotionContext {
     pub mode_override: i32,
 }
 impl DamageMotionContext {
+    pub(crate) const PVP: Self = Self { mode: Some(4), mode_override: 0 };
     /// 原三个入口均使用相同的短路门，普通上下文只在模式四启用。
     pub fn enabled(self) -> bool {
         self.mode_override != 0 || self.mode.is_none_or(|mode| mode == 4)

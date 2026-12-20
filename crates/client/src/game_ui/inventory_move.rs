@@ -20,7 +20,7 @@ pub(crate) enum InventoryCommand {
     Move(Command),
     Use(Cell),
     Booster(Cell),
-    IncreaseStatus(Cell),
+    IncreaseStatus(Cell, bool),
     Discard(dnf_protocol::inventory::Material, inventory::DiscardKind),
 }
 
@@ -94,7 +94,7 @@ impl GameUi {
         if let Some(InventoryCommand::Use(cell)) = &command {
             let catalog = assets.equipped_catalog()?;
             if let Some(stk) = catalog.1.stackables.get(&cell.id)
-                && inventory::experience_book(cell.id, stk).is_some()
+                && inventory::permanent_item(cell.id, stk)
             {
                 if player.runtime.hp.dead {
                     return Ok(None);
@@ -102,7 +102,12 @@ impl GameUi {
                 let Some(source) = inventory::permanent_item_source(&self.data, cell.id, stk) else {
                     return Ok(None);
                 };
+                let town_potion = stk.kind == "[expert town potion]";
                 if dungeon.is_some() {
+                    // 47D96E 非城镇返回 0，类型 11 才进入 5AAD32 的提示。
+                    if town_potion {
+                        return Ok(None);
+                    }
                     self.inventory_notice(assets, 0x4b1)?;
                     scene.audio.play("RECIPE_NOTICE");
                     return Ok(None);
@@ -111,7 +116,7 @@ impl GameUi {
                 if let Some(tag) = &stk.use_wav {
                     scene.audio.play(tag);
                 }
-                return Ok(Some(InventoryCommand::IncreaseStatus(source)));
+                return Ok(Some(InventoryCommand::IncreaseStatus(source, town_potion)));
             }
             if let Some(stk) = catalog.1.stackables.get(&cell.id)
                 && stk.booster.is_some()
@@ -508,7 +513,7 @@ impl GameUi {
             ("upgrade", self.upgrade_message(assets)?, 55)
         } else if window.kind == WindowKind::Popup(49) {
             ("production", self.production_message(assets)?, 55)
-        } else if window.kind == WindowKind::Popup(37) && self.npc.trade.is_some() {
+        } else if matches!(window.kind, WindowKind::Popup(34 | 35)) {
             ("trade", self.trade_message(assets)?, 55)
         } else if window.kind == WindowKind::Popup(37) {
             // 9A9AF4 / 9A9B19 单件带装备名，全修带实际变化数，9A9B82 横向偏移 55。
@@ -654,7 +659,7 @@ impl GameUi {
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
             } else if (stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
-                || inventory::experience_book(cell.id, stk).is_some()
+                || inventory::permanent_item(cell.id, stk)
                 || cell.id == dnf_protocol::avatar::AVATAR_DRILL
                 || inventory::is_kaleido(assets.equipped_catalog()?, cell.id))
                 && self.data.inventory.item(0, cell.slot).is_some_and(|item| item.additional > 0)

@@ -24,7 +24,14 @@ pub struct Sprite {
     pub trim: [i32; 2],
     pub pixels: Arc<Vec<[u8; 4]>>,
     pub(crate) additive: Arc<OnceLock<Vec<u32>>>,
-    pub(crate) raster: Arc<OnceLock<SpriteRaster>>,
+    pub(crate) raster: Arc<SpriteCache>,
+}
+
+/// 遮挡剔除只需要透明度。软件绘制首次使用时才生成 RGB 和行区段。
+#[derive(Default)]
+pub(crate) struct SpriteCache {
+    nonopaque: OnceLock<Vec<u64>>,
+    software: OnceLock<SpriteRaster>,
 }
 
 pub(crate) struct SpriteSpan {
@@ -40,7 +47,6 @@ pub(crate) struct SpriteRaster {
     pub spans: Vec<SpriteSpan>,
     pub opaque: bool,
     pub uniform: Option<[u8; 4]>,
-    nonopaque: Vec<u64>,
 }
 
 impl Sprite {
@@ -48,17 +54,41 @@ impl Sprite {
     fn cached_bytes(&self) -> usize {
         self.pixels.capacity() * 4
             + self.additive.get().map_or(0, |v| v.capacity() * 4)
-            + self.raster.get().map_or(0, |r| {
+            + self.raster.nonopaque.get().map_or(0, |v| v.capacity() * 8)
+            + self.raster.software.get().map_or(0, |r| {
                 r.rgb.capacity() * 4
-                    + r.nonopaque.capacity() * 8
                     + r.rows.capacity() * std::mem::size_of::<std::ops::Range<usize>>()
                     + r.spans.capacity() * std::mem::size_of::<SpriteSpan>()
             })
     }
+    /// 每行按 64 位分组，不透明原图使用空表。
+    fn nonopaque(&self) -> &[u64] {
+        self.raster.nonopaque.get_or_init(|| {
+            if self.pixels.iter().all(|p| p[3] == 255) {
+                return Vec::new();
+            }
+            self.pixels
+                .chunks_exact(self.width)
+                .flat_map(|row| {
+                    row.chunks(64).map(|chunk| {
+                        chunk
+                            .iter()
+                            .enumerate()
+                            .fold(0, |bits, (i, p)| bits | (u64::from(p[3] != 255) << i))
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// 共享透明度查询，避免 GPU 录制指令时触发软件光栅化缓存。
+    pub(crate) fn opaque(&self) -> bool {
+        self.nonopaque().is_empty()
+    }
+
     /// IMG 解码后按行缓存非透明区段和窗口 RGB 排列；完全不透明区段可直接复制。
     pub(crate) fn raster(&self) -> &SpriteRaster {
-        self.raster.get_or_init(|| {
-            let opaque = self.pixels.iter().all(|p| p[3] == 255);
+        self.raster.software.get_or_init(|| {
             let mut raster = SpriteRaster {
                 rgb: self
                     .pixels
@@ -67,22 +97,7 @@ impl Sprite {
                     .collect(),
                 rows: Vec::with_capacity(self.height),
                 spans: Vec::new(),
-                opaque,
-                nonopaque: if opaque {
-                    Vec::new()
-                } else {
-                    self.pixels
-                        .chunks_exact(self.width)
-                        .flat_map(|row| {
-                            row.chunks(64).map(|chunk| {
-                                chunk
-                                    .iter()
-                                    .enumerate()
-                                    .fold(0, |bits, (i, p)| bits | (u64::from(p[3] != 255) << i))
-                            })
-                        })
-                        .collect()
-                },
+                opaque: self.opaque(),
                 uniform: self
                     .pixels
                     .first()
@@ -120,8 +135,8 @@ impl Sprite {
 
     /// 每个源像素只存一位非不透明标志，区域遮挡查询不再反复遍历字形或背景的所有区段。
     pub(crate) fn opaque_region(&self, [left, top, width, height]: [usize; 4]) -> bool {
-        let raster = self.raster();
-        if raster.opaque || width == 0 || height == 0 {
+        let nonopaque = self.nonopaque();
+        if nonopaque.is_empty() || width == 0 || height == 0 {
             return true;
         }
         debug_assert!(left + width <= self.width && top + height <= self.height);
@@ -131,7 +146,7 @@ impl Sprite {
         let head = u64::MAX << (left % 64);
         let tail = u64::MAX >> (63 - (left + width - 1) % 64);
         for y in top..top + height {
-            let row = &raster.nonopaque[y * pitch..(y + 1) * pitch];
+            let row = &nonopaque[y * pitch..(y + 1) * pitch];
             if first == last {
                 if row[first] & head & tail != 0 {
                     return false;
@@ -169,12 +184,14 @@ pub struct Assets {
     packages: BTreeMap<PathBuf, PackageArchive>,
     sprites: BTreeMap<(String, usize), CachedSprite>,
     sprite_frame: u64,
+    portraits: Vec<Portrait>,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
     checked_titles: std::collections::BTreeSet<String>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
     shop_language: std::cell::OnceCell<ShopLanguage>,
     price_table: std::cell::OnceCell<dnf_pvf::equipment::PriceTable>,
+    upgrade_effects: std::cell::OnceCell<dnf_pvf::parameter::UpgradeEffects>,
     equipment_rules: Option<Arc<EquipmentRules>>,
     equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
     pub(crate) missing_item_icons: std::collections::BTreeSet<u32>,
@@ -187,6 +204,7 @@ pub struct Assets {
     mounted_manifests: BTreeMap<String, [u8; 32]>,
     pub pvf: dnf_pvf::Archive,
     pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
+    pub(crate) pvp_rules: Arc<dnf_pvf::pvp::Rules>,
     pub strings: crate::strings::CStringManager,
     pub options: dnf_protocol::options::GameOptions,
     pub(crate) effect_monitor: dnf_game::particle_quality::EffectMonitor,
@@ -194,6 +212,14 @@ pub struct Assets {
     pub(crate) show_rank: bool,
     pub(crate) keyboard_names: Vec<String>,
     pub(crate) option_sd: dnf_pvf::sd::Document,
+}
+
+/// 只保留已解析的 Waiting 分层。角色身份、位置、裁剪和播放实例由各窗口独立持有。
+struct Portrait {
+    job: u8,
+    growth: u8,
+    appearance: Vec<dnf_protocol::Appearance>,
+    motion: Arc<crate::appearance::AppearanceMotion>,
 }
 
 struct CachedSprite {
@@ -214,7 +240,9 @@ struct ImageLocation {
 
 /// 只折叠素材虚拟路径的 ASCII 大小写和斜杠。
 pub fn normalize(path: &str) -> String {
-    path.replace('\\', "/").to_ascii_lowercase()
+    let mut result = path.replace('\\', "/");
+    result.make_ascii_lowercase();
+    result
 }
 
 /// 检查清单相对路径，防止绝对路径、盘符和父目录逃逸。
@@ -386,6 +414,15 @@ impl ShopLanguage {
         ))
     }
 }
+/// 47D066 按金币实例的实际金额一并设置地面图与落地声，1199 仍由 STK 提供。
+pub(crate) fn gold_field(amount: u32) -> (i32, &'static str) {
+    match amount {
+        0..100 => (26, "GOLD_DROP1"),
+        100..500 => (27, "GOLD_DROP2"),
+        _ => (25, "GOLD_DROP2"),
+    }
+}
+
 impl Assets {
     /// 417153、A77C90 只播放回包末项的移动音。编号零同样由 gold.stk 决定。
     pub(crate) fn play_reward_item(&self, scene: &mut crate::scene::Scene, rows: &[[u32; 2]]) -> Result<()> {
@@ -479,9 +516,42 @@ impl Assets {
             }
         }
     }
+    /// 同一套外观不随 HUD 重建反复解析 CHR、EQU 和 LAY。按最近使用顺序保留一场满员对局。
+    pub(crate) fn portrait_motion(
+        &mut self,
+        character: &dnf_protocol::Character,
+    ) -> Result<Arc<crate::appearance::AppearanceMotion>> {
+        let growth = character.grow_type();
+        if let Some(index) = self.portraits.iter().position(|entry| {
+            entry.job == character.job
+                && entry.growth == growth
+                && entry.appearance == character.appearance
+        }) {
+            self.portraits[..=index].rotate_right(1);
+            return Ok(self.portraits[0].motion.clone());
+        }
+        let motion = Arc::new(crate::appearance::AppearanceMotion::load(
+            self,
+            character,
+            "[waiting motion]",
+        )?);
+        self.portraits.insert(
+            0,
+            Portrait {
+                job: character.job,
+                growth,
+                appearance: character.appearance.clone(),
+                motion: motion.clone(),
+            },
+        );
+        self.portraits.truncate(dnf_protocol::nudp::PEER_COUNT);
+        Ok(motion)
+    }
+
     /// 角色选择和离屏回放使用相同的职业动作资源清单。
     pub(crate) fn mount_swordman(&mut self)->Result<()> {
-        for name in ["mastery", "masteryimpact", "masteryblunt", "masteryguard", "masteryrush", "moonlight", "illusion", "hundredsword", "gorecross", "wavehop", "vanekhazan", "steal"] {
+        for name in ["mastery", "masteryimpact", "masteryblunt", "masteryguard", "masteryrush", "moonlight", "illusion", "hundredsword", "gorecross", "wavehop", "vanekhazan", "steal",
+            "berserker", "frenzy", "bloodblast", "bloodskills", "giveblood", "bloodball", "personalcast", "bloodcolumn"] {
             self.mount(&format!("{name}-resources.json"))?;
         }
         Ok(())
@@ -582,6 +652,16 @@ impl Assets {
         let rules = Arc::new(rules);
         self.equipment_rules = Some(rules.clone());
         Ok(rules)
+    }
+
+    /// 同一 PVF 只解析一次两张光晕表。424A53 右移一位取得等级，最低位决定是否增幅。
+    pub(crate) fn weapon_effect(&self, attribute: u8) -> Result<Option<&dnf_pvf::parameter::UpgradeEffect>> {
+        if self.upgrade_effects.get().is_none() {
+            let doc = dnf_pvf::parameter::EtcParameterDocument::parse(&self.pvf.read("etc/etcparameter.etc")?)?;
+            let _ = self.upgrade_effects.set(doc.upgrade_effects()?);
+        }
+        let effects = self.upgrade_effects.get().context("missing upgrade effects")?;
+        Ok(effects.get(attribute >> 1, attribute & 1 != 0))
     }
 
     /// 单独预览消耗品时只需要价格表，不必建立角色的装备规则。
@@ -884,26 +964,28 @@ impl Assets {
         let text = encoding_rs::GBK
             .decode_without_bom_handling_and_without_replacement(&raw)
             .context("invalid Chinese numbered strings")?;
-        for line in text.lines() {
-            if let Some((id, value)) = line.split_once('>')
-                && !id.is_empty()
-                && id.bytes().all(|b| b.is_ascii_digit())
-            {
-                self.strings
-                    .insert(id.parse()?, value.replace("\\n", "\n").replace("\\r", "\r"));
-            }
-        }
-        Ok(())
+        self.strings.install_numbered(&text)?;
+        // 覆盖表随 Git 分发，原版两张表仍独立接受来源清单校验。
+        let path = self.root.join("native/ui-numbered-override.str");
+        let overrides = fs::read_to_string(&path)
+            .with_context(|| format!("无法读取 UTF-8 词条覆盖表 {}", path.display()))?;
+        self.strings.install_overrides(&overrides)
+            .with_context(|| format!("词条覆盖表无效 {}", path.display()))
     }
 
     /// 从当前 PVF 加载动画并缓存不可变帧，各控件持有各自播放实例。
     pub fn animation(&mut self, path: &str) -> Result<Arc<crate::animation::Clip>> {
-        let path = normalize(path);
-        if !self.animations.contains_key(&path) {
-            let clip = crate::animation::Clip::parse(&self.pvf.read(&path)?)?;
-            self.animations.insert(path.clone(), Arc::new(clip));
+        // 地图和外观已持有规范路径，重建控件时直接借用键，不再逐层分配临时字符串。
+        if let Some(clip) = self.animations.get(path) {
+            return Ok(clip.clone());
         }
-        Ok(self.animations[&path].clone())
+        let path = normalize(path);
+        if let Some(clip) = self.animations.get(&path) {
+            return Ok(clip.clone());
+        }
+        let clip = Arc::new(crate::animation::Clip::parse(&self.pvf.read(&path)?)?);
+        self.animations.insert(path, clip.clone());
+        Ok(clip)
     }
     /// 按明确清单挂载选取后的 NPK，拒绝任何跨包重复虚拟名称。
     pub fn open(root: &Path) -> Result<Self> {
@@ -946,15 +1028,8 @@ impl Assets {
         let text = encoding_rs::EUC_KR
             .decode_without_bom_handling_and_without_replacement(&raw)
             .context("invalid CP949 numbered strings")?;
-        let mut strings = BTreeMap::new();
-        for line in text.lines() {
-            if let Some((id, value)) = line.split_once('>')
-                && !id.is_empty()
-                && id.bytes().all(|b| b.is_ascii_digit())
-            {
-                strings.insert(id.parse()?, value.replace("\\n", "\n").replace("\\r", "\r"));
-            }
-        }
+        let mut strings = crate::strings::CStringManager::default();
+        strings.install_numbered(&text)?;
         Ok(Self {
             root: root.to_owned(),
             font_profile,
@@ -964,6 +1039,7 @@ impl Assets {
             packages,
             sprites: BTreeMap::new(),
             sprite_frame: 0,
+            portraits: Default::default(),
             animations: BTreeMap::new(),
             checked_titles: Default::default(),
             game_animations: BTreeMap::new(),
@@ -971,6 +1047,7 @@ impl Assets {
             shop_language: Default::default(),
             equipment_index: None,
             price_table: Default::default(),
+            upgrade_effects: Default::default(),
             equipment_rules: None,
             missing_item_icons: Default::default(),
             item_icon_decorations: Default::default(),
@@ -984,8 +1061,9 @@ impl Assets {
             )]
             .into(),
             experience_levels: dnf_game::character::experience::ExperienceLevels::load(&pvf)?,
+            pvp_rules: Arc::new(dnf_pvf::pvp::Rules::load(&pvf)?),
             pvf,
-            strings: strings.into(),
+            strings,
             options: Default::default(),
             effect_monitor: dnf_game::particle_quality::EffectMonitor::new(effect_tick()),
             particle_random: Default::default(),
@@ -1128,21 +1206,24 @@ impl Assets {
     pub fn sprite(&mut self, path: &str, index: i32) -> Result<Sprite> {
         ensure!(index >= 0, "negative IMG frame index");
         let path = Self::sprite_path(path);
-        let key = (path.clone(), index as usize);
         if let Some(image) = self.images.get_mut(&path) {
             image.used_frame = self.sprite_frame;
         }
+        let key = (path, index as usize);
         if let Some(entry) = self.sprites.get_mut(&key) {
             entry.used_frame = self.sprite_frame;
             return Ok(entry.sprite.clone());
         }
+        let path = &key.0;
         let image = self.sprite_image(path.clone())?;
         let (_, frame) = image
             .resolve(index as usize)
             .with_context(|| format!("IMG {path} frame {index}"))?;
         let mut pixels = Vec::new();
         if let Some(raw) = image.decode_frame(index as usize)? {
-            for chunk in raw.chunks_exact(if frame.color == 16 { 4 } else { 2 }) {
+            let chunks = raw.chunks_exact(if frame.color == 16 { 4 } else { 2 });
+            pixels.reserve_exact(chunks.len());
+            for chunk in chunks {
                 let rgba = match frame.color {
                     14 => {
                         let p = u16::from_le_bytes(chunk.try_into()?);
@@ -1192,6 +1273,57 @@ impl Assets {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
+
+    /// 头像复用只取决于外观。更换职业、转职或穿戴必须重新组合，轮换名册不能无限保留旧角色。
+    #[test]
+    fn portrait_motion_follows_appearance() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        for manifest in [
+            "character-resources.json",
+            "appearance-resources.json",
+            "job-resources.json",
+        ] {
+            assets.mount(manifest)?;
+        }
+        let mut actor = dnf_protocol::Character {
+            slot: 0,
+            name: String::new(),
+            job: 0,
+            growth: 0,
+            level: 60,
+            pvp_grade: 0,
+            appearance: Vec::new(),
+        };
+        let base = assets.portrait_motion(&actor)?;
+        actor.slot = 1;
+        actor.name.push('乙');
+        assert!(Arc::ptr_eq(&base, &assets.portrait_motion(&actor)?));
+        actor.job = 1;
+        assert_ne!(assets.portrait_motion(&actor)?.layers, base.layers);
+        actor.job = 0;
+        actor.growth = 17;
+        let career = assets.portrait_motion(&actor)?;
+        assert_eq!(career.career, Some((0, 1)));
+        actor.appearance.push(dnf_protocol::Appearance {
+            slot: 9,
+            item: 27082,
+            look: 0,
+            attribute: 0,
+            enchant: 0,
+        });
+        let equipped = assets.portrait_motion(&actor)?;
+        assert_ne!(equipped.layers, career.layers);
+        for n in 1..=dnf_protocol::nudp::PEER_COUNT {
+            actor.appearance[0].enchant = n as u32;
+            assets.portrait_motion(&actor)?;
+            actor.appearance[0].enchant = 0;
+            assert!(Arc::ptr_eq(&equipped, &assets.portrait_motion(&actor)?));
+        }
+        assert_eq!(assets.portraits.len(), dnf_protocol::nudp::PEER_COUNT);
+        assert_eq!(Arc::strong_count(&base), 1);
+        Ok(())
+    }
 
     /// 按树木受击粒子实际选用的动画解码每一帧，覆盖空字符串之后的 PTL 引用。
     #[test]
@@ -1272,6 +1404,7 @@ mod cache_tests {
                 additive: Default::default(),
                 raster: Default::default(),
             };
+            assert_eq!(sprite.opaque(), mode == 0);
             for left in 0..193 {
                 for right in left + 1..=193 {
                     for top in 0..7 {
@@ -1290,6 +1423,8 @@ mod cache_tests {
                     }
                 }
             }
+            assert!(sprite.raster.software.get().is_none());
+            assert_eq!(sprite.raster().opaque, mode == 0);
         }
     }
 

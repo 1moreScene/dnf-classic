@@ -1,4 +1,4 @@
-//! 489890 / 415DFD。永久增长道具在成功回复扣减，不另等通知 14。
+//! 489890 / 415DFD。永久增长道具在成功回复扣减，城镇药剂另由通知 14 校准。
 use super::*;
 use crate::avatar::Cell;
 pub const INCREASE_STATUS: u16 = 32;
@@ -12,31 +12,41 @@ pub fn main_slot(body: &[u8]) -> Result<u16> {
     Ok(slot)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum IncreaseEffect {
+    Experience = 1,
+    Fatigue = 11,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct IncreaseStatus {
     pub source: Cell,
+    pub effect: IncreaseEffect,
     pub gained: u32,
 }
 
 impl IncreaseStatus {
-    const EXPERIENCE: u8 = 1;
-
     /// 415E24..415E44 读取槽号、效果、实际增加量和附加值。
     pub fn body(self) -> Vec<u8> {
         let mut body = vec![1];
         body.extend(self.source.slot.to_le_bytes());
-        body.push(Self::EXPERIENCE);
+        body.push(self.effect as u8);
         body.extend(self.gained.to_le_bytes());
         body.extend(0u16.to_le_bytes());
         body
     }
 
-    /// 只接受经验书回复。客户端从回显槽恢复物品编号，服务端不会发送模板或剩余数量。
+    /// 从回显槽恢复物品编号，保留效果以区分后续的经验和疲劳通知。
     pub fn parse(body: &[u8], inventory: &CNRDInventory) -> Result<Self> {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "not an increase status success");
         let slot = r.u16()?;
-        ensure!(r.u8()? == Self::EXPERIENCE, "unexpected effect");
+        let effect = match r.u8()? {
+            1 => IncreaseEffect::Experience,
+            11 => IncreaseEffect::Fatigue,
+            _ => anyhow::bail!("unexpected effect"),
+        };
         let gained = r.u32()?;
         ensure!(r.u16()? == 0, "unexpected extra reward");
         r.finish()?;
@@ -45,6 +55,7 @@ impl IncreaseStatus {
             .ok_or_else(|| anyhow::anyhow!("missing source"))?;
         Ok(Self {
             source: Cell { slot, id: item.id },
+            effect,
             gained,
         })
     }
@@ -71,8 +82,8 @@ impl IncreaseStatus {
 }
 
 impl crate::Client {
-    /// 本地先核对槽快照。成功后直接更新库存，后续通知 37 仍按顺序安装绝对进度。
-    pub fn increase_status(&mut self, source: Cell) -> Result<()> {
+    /// 类型 23 先请求 47，频道已结算疲劳并保留原槽，随后与类型 11 共用命令 32。
+    pub fn increase_status(&mut self, source: Cell, town_potion_mask: Option<u16>) -> Result<()> {
         if self
             .player_data
             .inventory
@@ -82,6 +93,12 @@ impl crate::Client {
         {
             return Ok(());
         }
+        if let Some(mask) = town_potion_mask {
+            if !self.use_stackable(source.slot, source.id, &[], mask)? {
+                return Ok(());
+            }
+            self.wait(0, crate::town::FATIGUE)?;
+        }
         self.send(INCREASE_STATUS, &source.slot.to_le_bytes())?;
         let frame = self.wait(1, INCREASE_STATUS)?;
         if matches!(frame.body.as_slice(), [0, _]) {
@@ -90,10 +107,22 @@ impl crate::Client {
         let result = IncreaseStatus::parse(&frame.body, &self.player_data.inventory)?;
         ensure!(result.source == source, "unexpected increase status source");
         result.consume(&mut self.player_data.inventory)?;
-        // 让窗口按实际顺序处理回复和成长资料，任务清单是本次操作的最后一帧。
         self.notifications.push_back(frame);
-        self.wait(0, PROGRESS)?;
-        self.wait(0, crate::quest::ACCEPTABLE_QUEST_LIST)?;
+        match result.effect {
+            IncreaseEffect::Experience => {
+                self.wait(0, PROGRESS)?;
+                self.wait(0, crate::quest::ACCEPTABLE_QUEST_LIST)?;
+            }
+            IncreaseEffect::Fatigue if town_potion_mask.is_some() => {
+                self.wait_matching(0, UPDATE_ITEM_LIST, |f| {
+                    let list = ItemList::parse(&f.body, false)?;
+                    Ok(list.space == 0 && list.items.iter().any(|v| v.slot == source.slot))
+                })?;
+            }
+            IncreaseEffect::Fatigue => {
+                self.wait(0, crate::town::FATIGUE)?;
+            }
+        }
         Ok(())
     }
 }

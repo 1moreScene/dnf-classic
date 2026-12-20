@@ -1,0 +1,3346 @@
+{
+  "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "host_notice": 1607,
+  "walkout_notices": [
+    635,
+    636,
+    637,
+    638
+  ],
+  "death_update": "0x4ed210",
+  "pub_maps": {
+    "0xecb158": "HendonMyre/Hendon_Pub_PVP.map",
+    "0xec8200": "HendonMyre/Hendon_Pub_PVP V2.map"
+  },
+  "room_form": {
+    "0xd1a584": "Sprite/Interface/Community.img",
+    "0xeb6590": "Interface/InputRoomPassword/InputRoomPassword.img",
+    "0xd13b08": "%"
+  },
+  "room_titles": [
+    516,
+    517,
+    518,
+    519,
+    520,
+    521,
+    522,
+    523,
+    524,
+    525,
+    526,
+    527,
+    528,
+    529,
+    530,
+    531
+  ],
+  "ready_handler": "0x4186ac",
+  "side_frames": [
+    12,
+    8,
+    8,
+    13,
+    9,
+    9,
+    15,
+    11,
+    11,
+    76,
+    77,
+    77,
+    15,
+    11,
+    11
+  ],
+  "observer_frame": 11,
+  "commands": {
+    "10": "ENUM_CMDPACKET_REQUEST_PEER",
+    "11": "ENUM_CMDPACKET_RESPONSE_PEER",
+    "53": "ENUM_CMDPACKET_MAKE_PVP_ROOM",
+    "54": "ENUM_CMDPACKET_ENTER_PVP_ROOM",
+    "55": "ENUM_CMDPACKET_SET_PVP_SEAT_STATE",
+    "56": "ENUM_CMDPACKET_SET_PVP_READY_STATE",
+    "57": "ENUM_CMDPACKET_SET_PVP_TEAM_MODE",
+    "58": "ENUM_CMDPACKET_DIE_PVP_CHARACTER",
+    "59": "ENUM_CMDPACKET_PVP_TIME_OUT",
+    "60": "ENUM_CMDPACKET_END_PVP_RESULT",
+    "61": "ENUM_CMDPACKET_RES_PVP_RANK",
+    "62": "ENUM_CMDPACKET_SET_PVP_MAP_INDEX",
+    "101": "ENUM_CMDPACKET_QUICK_JOIN_ROOM",
+    "120": "ENUM_CMDPACKET_PVP_HEART_BEAT",
+    "122": "ENUM_CMDPACKET_PVP_REQUEST_FIGHT",
+    "208": "ENUM_CMDPACKET_PVP_CHANNEL_INFO",
+    "209": "ENUM_CMDPACKET_REQUEST_MATCH"
+  },
+  "notifications": {
+    "7": "00425A24",
+    "8": "00425BCC",
+    "10": "00426C02",
+    "41": "0042E0BF",
+    "42": "0042E6C5",
+    "43": "0042E899",
+    "44": "0042ECD4",
+    "45": "0042ED38",
+    "46": "0042F64D",
+    "47": "0042F6D9",
+    "48": "0042FDE8",
+    "49": "0042FFAF",
+    "124": "00434EF1",
+    "125": "00435037",
+    "132": "00434BC0"
+  },
+  "lives": {
+    "0xb1dfa0": [
+      "0xb1dc9d",
+      "0xb1dcb7",
+      "0xb1dca4",
+      "0xb1dcb7",
+      "0xb1dcab",
+      "0xb1dcb7",
+      "0xb1dcb2"
+    ],
+    "0xb1dfbc": [
+      "0xb1dcee",
+      "0xb1dcee",
+      "0xb1dcf5",
+      "0xb1dcfc",
+      "0xb1dd03",
+      "0xb1dd0a",
+      "0xb1dd11"
+    ]
+  },
+  "channel_frames": [
+    [
+      0,
+      0,
+      9,
+      0
+    ],
+    [
+      1,
+      1,
+      10,
+      1
+    ],
+    [
+      2,
+      2,
+      11,
+      2
+    ],
+    [
+      2,
+      2,
+      11,
+      2
+    ],
+    [
+      4,
+      4,
+      13,
+      4
+    ],
+    [
+      4,
+      4,
+      13,
+      4
+    ],
+    [
+      5,
+      5,
+      14,
+      5
+    ],
+    [
+      6,
+      6,
+      15,
+      6
+    ],
+    [
+      3,
+      3,
+      12,
+      3
+    ],
+    [
+      3,
+      3,
+      12,
+      3
+    ]
+  ],
+  "seat_origin_step": [
+    386,
+    141,
+    22
+  ],
+  "result_y": [
+    0,
+    187,
+    165,
+    143,
+    121,
+    110,
+    99,
+    77,
+    55
+  ],
+  "audio": {
+    "0xeb5684": "POP_UP",
+    "0xeba7b0": "HK1_COUNT_3",
+    "0xeba798": "HK1_COUNT_2",
+    "0xeba780": "HK1_COUNT_1",
+    "0xeba76c": "HK1_FIGHT",
+    "0xebabb0": "MAP_COUNTDOWN"
+  },
+  "ranges": [
+    {
+      "start": "00A9BA19",
+      "end_exclusive": "00A9BB79",
+      "meaning": "邀请按钮、房主和准备状态、候选检查及打开窗口 59",
+      "sha256": "8922907b9e3214c1774b99b0aa0384e1c01c6e7924ffccb079ae0fce6782aacf",
+      "calls": {
+        "00A9BA28": "0x4401d0",
+        "00A9BA43": "0x404470",
+        "00A9BABC": "0x56c290",
+        "00A9BAE4": "0x951100",
+        "00A9BB2E": "0x56c290",
+        "00A9BB69": "0xb2eb90",
+        "00A9BB74": "0xa5bd20"
+      }
+    },
+    {
+      "start": "009927DF",
+      "end_exclusive": "00992809",
+      "meaning": "窗口 59 的构造分支",
+      "sha256": "5249828bcea5d9e6be7bd24de11659f174db0c8f49f560346bd74212111b12ef",
+      "calls": {
+        "00992804": "0x996f30"
+      }
+    },
+    {
+      "start": "00996F30",
+      "end_exclusive": "00997010",
+      "meaning": "邀请窗口虚表和控件初始化",
+      "sha256": "4d73b6f85f89084ae19f58f616df4ee4519c0b57eb22cf1b467045d20f46d701",
+      "calls": {
+        "00996FF8": "0xa2de50"
+      }
+    },
+    {
+      "start": "00A2DE50",
+      "end_exclusive": "00A2E17F",
+      "meaning": "关闭、逐行邀请按钮和滚动条",
+      "sha256": "d52ad10867c65d05a27e37e726db4880ca88f965ce8fb0560edbc1574749a278",
+      "calls": {
+        "00A2DE7D": "0xbb1b10",
+        "00A2DEB8": "0x5847c0",
+        "00A2DEDA": "0xbc9630",
+        "00A2DF3C": "0x5847c0",
+        "00A2DF56": "0xbc9630",
+        "00A2DFA5": "0xbb1b10",
+        "00A2DFAD": "0x5847c0",
+        "00A2DFF3": "0xbb1b10",
+        "00A2DFFB": "0x5847c0",
+        "00A2E0B8": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A2E180",
+      "end_exclusive": "00A2E5BC",
+      "meaning": "按角色编号筛选、段位差排序和滚动范围",
+      "sha256": "6ec4d3730581668d6dfd57e8f30a88cc539478b84a2f7c2df756e39214a2ef25",
+      "calls": {
+        "00A2E1AA": "0xbc9630",
+        "00A2E1EE": "0x56e250",
+        "00A2E2A6": "0x4401d0",
+        "00A2E2EC": "0x56e250"
+      }
+    },
+    {
+      "start": "00A2D730",
+      "end_exclusive": "00A2DB8D",
+      "meaning": "候选头像、段位、名称、职业及已邀请状态",
+      "sha256": "4ec380276565e56e7814cb268bd5ef743540eeb285f1250b02bd12cc76c24926",
+      "calls": {
+        "00A2D749": "0xbac6e0",
+        "00A2D75D": "0xbcbaf0",
+        "00A2D7D5": "0x56e250",
+        "00A2D809": "0x43fe10",
+        "00A2D816": "0xba9e40",
+        "00A2D820": "0x56d6d0",
+        "00A2D834": "0xbcbaf0",
+        "00A2D83B": "0xba9eb0",
+        "00A2D845": "0x56d680",
+        "00A2D859": "0xbcbaf0",
+        "00A2D873": "0x4401d0",
+        "00A2D89C": "0xb30c10",
+        "00A2D8C6": "0x4401d0",
+        "00A2D92D": "0x56e250",
+        "00A2D994": "0xb30c10",
+        "00A2D9FF": "0xb30c10",
+        "00A2DA46": "0xb30c10",
+        "00A2DAD0": "0x4e4be0",
+        "00A2DB34": "0xbac6e0",
+        "00A2DB45": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00A2DD70",
+      "end_exclusive": "00A2DE17",
+      "meaning": "滚动位置加行号，已邀请行不重复发送",
+      "sha256": "77635c1defb540c3b84b05d2a2be96b3f460abf659e46b327836e1b08aad824b",
+      "calls": {
+        "00A2DDC0": "0xa2db90",
+        "00A2DDD0": "0x4498c0",
+        "00A2DE0B": "0x4498c0"
+      }
+    },
+    {
+      "start": "00A2DB90",
+      "end_exclusive": "00A2DCAD",
+      "meaning": "命令 10，场景 4 写入类型 2",
+      "sha256": "c78a73e55e22dfac712040683eccba60d49862cd5a69def5867c0decb045b843",
+      "calls": {
+        "00A2DC0E": "0xb3ca20",
+        "00A2DC22": "0xb3cb00",
+        "00A2DC88": "0xb3cb00",
+        "00A2DCA0": "0xb3cb00",
+        "00A2DCA5": "0xb3db10"
+      }
+    },
+    {
+      "start": "00425A24",
+      "end_exclusive": "00425BB1",
+      "meaning": "通知 7，类型零才读取疲劳及体力，打开窗口 45",
+      "sha256": "44423100a4cb8896a9a52771ef5df8addfe62030808c04ffb36c373fbf09036e",
+      "calls": {
+        "00425A3A": "0xbc8250",
+        "00425A45": "0xbc8210",
+        "00425A51": "0xbc82a0",
+        "00425A85": "0x56e250",
+        "00425ABA": "0xbc8250",
+        "00425AC6": "0xbc8250",
+        "00425B2A": "0xbc82a0",
+        "00425B7C": "0xb30c10",
+        "00425BAC": "0x951100"
+      }
+    },
+    {
+      "start": "00A23C71",
+      "end_exclusive": "00A23D39",
+      "meaning": "遍历房间的席位查找邀请人，读取标题及词条 1141",
+      "sha256": "69bca544c37af2a3bd5b72e4bfae1bfb8a70d16369edd886588aa8ba20d52d36",
+      "calls": {
+        "00A23CD5": "0x4498c0",
+        "00A23CFF": "0xb30c10",
+        "00A23D0A": "0xb2eb90",
+        "00A23D29": "0x56d680"
+      }
+    },
+    {
+      "start": "00A233D4",
+      "end_exclusive": "00A23491",
+      "meaning": "同意决斗邀请写命令 11 与类型 2",
+      "sha256": "2a05f9bad09efda6d9cfb9ef7eacdda4ce021989a226f53904d88cda7a048274",
+      "calls": {
+        "00A23436": "0xb3ca20",
+        "00A23453": "0xb3cb00",
+        "00A2346D": "0xb3cb00",
+        "00A23481": "0xb3cb00",
+        "00A23486": "0xb3db10"
+      }
+    },
+    {
+      "start": "00A23532",
+      "end_exclusive": "00A23573",
+      "meaning": "拒绝类型 2 关闭窗口，不发送 11",
+      "sha256": "77a0e5cdbfea75682d7266bb89d0677cf8e7865ae2b40ead74a44dd7fe80f1cf",
+      "calls": {
+        "00A2353D": "0x4498c0"
+      }
+    },
+    {
+      "start": "00425BCC",
+      "end_exclusive": "00425C78",
+      "meaning": "通知 8 读取应答者、类型和参数",
+      "sha256": "e60bde8f55ad427c2f8e147feb91bef23a7c435bded20a0033f483126f4ddbf5",
+      "calls": {
+        "00425BE5": "0xbc8250",
+        "00425BF3": "0xbc8210",
+        "00425BFF": "0xbc82a0",
+        "00425C36": "0x56e250",
+        "00425C6D": "0xb30c10"
+      }
+    },
+    {
+      "start": "00425F4F",
+      "end_exclusive": "00425F5B",
+      "meaning": "应答类型 2 返回，不显示组队提示",
+      "sha256": "4dac3ddd8134d718fd3611a63cc6f44dc1acc2e21168b8786b00deea9b42c6b1",
+      "calls": {}
+    },
+    {
+      "start": "00411616",
+      "end_exclusive": "0041168B",
+      "meaning": "选角读取城镇，查找区域类型 1 的登录门",
+      "sha256": "4109b1eedeb59bb254cda0a9acf06ea35307d3e855b5a4d18e7cfd1a649e1ac3",
+      "calls": {
+        "0041161C": "0xbc8210",
+        "00411686": "0xb213c0"
+      }
+    },
+    {
+      "start": "0042945B",
+      "end_exclusive": "004295B0",
+      "meaning": "通知 24 读取城镇和区域，进入场景 1 并安装地图",
+      "sha256": "a66ecf77be2550bd801b9ef97d675d0bb17519c4658aa089c43e105248370dff",
+      "calls": {
+        "00429476": "0xbc8210",
+        "00429484": "0xbc8210",
+        "00429490": "0xbc8250",
+        "00429521": "0x951100",
+        "00429593": "0x445410",
+        "004295AB": "0xb213c0"
+      }
+    },
+    {
+      "start": "00B213C0",
+      "end_exclusive": "00B214A0",
+      "meaning": "城镇和区域索引查表，安装城镇地图",
+      "sha256": "ec53c88d83e0e1bb9cc3fb87ea513302909e97bbc73556cfb6d3220c5f2890ac",
+      "calls": {
+        "00B21492": "0xb1f630",
+        "00B2149B": "0x54a070"
+      }
+    },
+    {
+      "start": "00B1F630",
+      "end_exclusive": "00B1F74D",
+      "meaning": "按区域脚本路径加载地图",
+      "sha256": "870183d81521202aee9900a18386da3d609130d232d7669ab80861569d9a1455",
+      "calls": {
+        "00B1F71F": "0xb03c90",
+        "00B1F730": "0xb03c90"
+      }
+    },
+    {
+      "start": "00443F80",
+      "end_exclusive": "00443F9B",
+      "meaning": "场景变化分派表",
+      "sha256": "17c625c901979ebc40d0341ec34a30cdcd5976ffc99915cbd92acf0a9cec17d1",
+      "calls": {}
+    },
+    {
+      "start": "00443FF5",
+      "end_exclusive": "00444079",
+      "meaning": "城镇场景绑定地图，决斗频道打开窗口 3",
+      "sha256": "c822639b52e07a78821a0cb53533c4c1a95847fb653473b25b374ee774ab66c6",
+      "calls": {
+        "0044405F": "0x43fde0",
+        "00444074": "0x951100"
+      }
+    },
+    {
+      "start": "0043FDE0",
+      "end_exclusive": "0043FE10",
+      "meaning": "频道类型判断",
+      "sha256": "8293e6db25b2f201696bb3d37fa03c9327859a003fa5f14bc5148b952bbda07d",
+      "calls": {}
+    },
+    {
+      "start": "00991E10",
+      "end_exclusive": "00991EAD",
+      "meaning": "窗口 3 的构造分支",
+      "sha256": "69055de1893b4578d51dd8e3af30e24b2a82b5d7b6dbcbabc012e9919e54d9bc",
+      "calls": {
+        "00991E9A": "0x9a0bf0"
+      }
+    },
+    {
+      "start": "009A0BF0",
+      "end_exclusive": "009A0CFD",
+      "meaning": "房间列表构造与子控件初始化",
+      "sha256": "8a10ca5dd5f4a84f9b379ace680e800c7e723cb86481629fac0da4accaeda45e",
+      "calls": {
+        "009A0CE5": "0xa2fa10"
+      }
+    },
+    {
+      "start": "0042E0BF",
+      "end_exclusive": "0042E0F7",
+      "meaning": "空名册直接跳到房间列表刷新",
+      "sha256": "add35263d68aeefbc50952489256b7e90c2ad34d67dd9792425f4f93be218cde",
+      "calls": {
+        "0042E0CC": "0xbc8250"
+      }
+    },
+    {
+      "start": "0042E23A",
+      "end_exclusive": "0042E260",
+      "meaning": "通知 41 写入房主和比赛模式",
+      "sha256": "4227b99b2571b95efefc2944a31cf90f8b74e7fb3c5019d438f86b39a55da1e9",
+      "calls": {
+        "0042E23A": "0x56c0b0"
+      }
+    },
+    {
+      "start": "0042E260",
+      "end_exclusive": "0042E2F4",
+      "meaning": "通知 41 比较本机编号，分别处理入房及离房",
+      "sha256": "e1bac6afd2cd79ebbb454551eb121a2820a95af49e91aeea24266ec4a1f2337d",
+      "calls": {
+        "0042E275": "0xbc8210",
+        "0042E281": "0xbc8250",
+        "0042E2CA": "0x56bdb0",
+        "0042E2EC": "0x56c470"
+      }
+    },
+    {
+      "start": "0042E348",
+      "end_exclusive": "0042E362",
+      "meaning": "通知 41 刷新列表窗口",
+      "sha256": "bbfb662599ce03592ff6e4fb810a09d7f3e233e7f5ff4705c822cb4f7e046c3b",
+      "calls": {
+        "0042E358": "0xa30030"
+      }
+    },
+    {
+      "start": "0042EA32",
+      "end_exclusive": "0042EA48",
+      "meaning": "通知 43 更新本人房间",
+      "sha256": "889838b87aa178cbf1061ba223086f602fe8d82c264e3467e454f24fd303f173",
+      "calls": {
+        "0042EA40": "0x56c470"
+      }
+    },
+    {
+      "start": "0056C470",
+      "end_exclusive": "0056C51D",
+      "meaning": "CNPvpRoom::setMyRoom 仅非空房间切换场景 4",
+      "sha256": "38a75ac1166e64da640b602208208e116ef3b8438fe4bef7ba83eaf68dc2a0c7",
+      "calls": {
+        "0056C4F4": "0xa97b20",
+        "0056C518": "0x445410"
+      }
+    },
+    {
+      "start": "00951741",
+      "end_exclusive": "00951753",
+      "meaning": "场景 4 显示房内面板",
+      "sha256": "6ef22661d75d9ca2f798e0ab3086aef1164aefdd351457356d38c02a29486f69",
+      "calls": {
+        "0095174E": "0xa99ad0"
+      }
+    },
+    {
+      "start": "00B1BEC0",
+      "end_exclusive": "00B1BFC8",
+      "meaning": "决斗模块加载专用待机地图",
+      "sha256": "5bbc0b91cf020939b5e8fb87924edfa81cf559e194badac68c7e563828e9e1e5",
+      "calls": {
+        "00B1BFAF": "0xb03c90"
+      }
+    },
+    {
+      "start": "0056C54B",
+      "end_exclusive": "0056C601",
+      "meaning": "按房间席位登记待机角色",
+      "sha256": "ac35b96290d07d0309cc8bb3dacfdfcfbdfa897c989d305a68bf9e91b8854dd8",
+      "calls": {
+        "0056C585": "0xb1b9c0",
+        "0056C5F1": "0x4df210"
+      }
+    },
+    {
+      "start": "00B1B9C0",
+      "end_exclusive": "00B1BB16",
+      "meaning": "进房时角色编号乘席位，虚表 +700 保存席位",
+      "sha256": "377c09982e443f50a4d7582c4c70f34794ca21b72b233c742f51093831b52ea2",
+      "calls": {
+        "00B1B9F7": "0x56e250",
+        "00B1BA8D": "0x51f090",
+        "00B1BAB2": "0x48f720"
+      }
+    },
+    {
+      "start": "007A7E40",
+      "end_exclusive": "007A7E57",
+      "meaning": "角色虚表 +700 和 +704 存取 +2BA4",
+      "sha256": "2b267088846372fd4fea4db97ad34557d006f442b1a6173f32370ee747219c2b",
+      "calls": {}
+    },
+    {
+      "start": "00B1C070",
+      "end_exclusive": "00B1C1DF",
+      "meaning": "重新绑定酒馆，按席位恢复角色及位置",
+      "sha256": "8f1e77db4795e9501dde611f886e83d1567d3421751cc3ee5f14d8cdbeacd30b",
+      "calls": {
+        "00B1C082": "0x54a070",
+        "00B1C0E7": "0x56bc80",
+        "00B1C153": "0x51f090",
+        "00B1C183": "0x48f720"
+      }
+    },
+    {
+      "start": "0048F720",
+      "end_exclusive": "0048F75C",
+      "meaning": "根据通道索引选择出生矩形",
+      "sha256": "fbd29c84aa025fab17c0aca95b5ae454ec4b442b3c048d1553446a528df00bdb",
+      "calls": {
+        "0048F74A": "0x48f550"
+      }
+    },
+    {
+      "start": "0048F550",
+      "end_exclusive": "0048F720",
+      "meaning": "随机落点与角色碰撞修正",
+      "sha256": "ec170c3b062cb2018443be152f12da15c6e05342fd3323c56c353cf9f9e230dd",
+      "calls": {
+        "0048F59E": "0x92b830",
+        "0048F5D7": "0x92b830",
+        "0048F627": "0x92b830",
+        "0048F63D": "0x92b830"
+      }
+    },
+    {
+      "start": "00B1C2A0",
+      "end_exclusive": "00B1C417",
+      "meaning": "阶段零打开房间、清除结果窗并复位两个标记",
+      "sha256": "068ff8cb67eb4a1bf78288af63c762e1639f522680c620d7418af99320f0e978",
+      "calls": {
+        "00B1C2CC": "0xbc3c70",
+        "00B1C2F7": "0x5497d0",
+        "00B1C3A4": "0xa99ad0",
+        "00B1C3DB": "0xa9eef0",
+        "00B1C3EE": "0xb1c070"
+      }
+    },
+    {
+      "start": "00A99AD0",
+      "end_exclusive": "00A99C10",
+      "meaning": "设置房间子控件的可见性与坐标",
+      "sha256": "f93d084a82d6dec1b080b50eb85b21ccf0958c5e0fadb105693f31435b17d3bf",
+      "calls": {
+        "00A99AFF": "0xbc9630",
+        "00A99B72": "0xa97b20",
+        "00A99B79": "0xa97c80",
+        "00A99B7E": "0x56c290",
+        "00A99B90": "0xbc9630",
+        "00A99BA2": "0xbc9630",
+        "00A99BBD": "0xbc9630",
+        "00A99BD8": "0xbc9630",
+        "00A99BE3": "0x4401d0"
+      }
+    },
+    {
+      "start": "0042E824",
+      "end_exclusive": "0042E850",
+      "meaning": "通知 42 先写入房主，再核对当前房间和回房标志",
+      "sha256": "0256725951d51d5b75d057ded1395d8dc72052c76a70bc690d92be6175c4d082",
+      "calls": {
+        "0042E824": "0x56c0b0"
+      }
+    },
+    {
+      "start": "0042E850",
+      "end_exclusive": "0042E87E",
+      "meaning": "通知 42 返回待机或登记提前到达",
+      "sha256": "731b79534afe6a2ae5eb39906310a0c790e0f9846e8815fecd21d3b3315ba398",
+      "calls": {
+        "0042E867": "0xb1c2a0",
+        "0042E874": "0x422c00"
+      }
+    },
+    {
+      "start": "00422C00",
+      "end_exclusive": "00422C15",
+      "meaning": "阶段 4 和 5 暂存房间确认",
+      "sha256": "3ee6186aefa074349c2a6cdb13fcbd68a69d0dea3a10dae677d497d088fb4c10",
+      "calls": {}
+    },
+    {
+      "start": "00B1DEA9",
+      "end_exclusive": "00B1DECA",
+      "meaning": "检查 +E4 和 +E5 后返回阶段零",
+      "sha256": "3415d99dfd25142f28a615a78de9fb28da577b39acd9e83f10a7c3a0ee3249f7",
+      "calls": {
+        "00B1DEC3": "0xb1c2a0"
+      }
+    },
+    {
+      "start": "00A2B790",
+      "end_exclusive": "00A2BC50",
+      "meaning": "频道分类帧、列距及换行",
+      "sha256": "b985159891c306fa614c5d643dea6624d01bc4a9199ace955573590e976fd197",
+      "calls": {
+        "00A2B903": "0x56e250",
+        "00A2B946": "0x56e250",
+        "00A2B9CC": "0xb90910",
+        "00A2B9DB": "0xbc9630",
+        "00A2BAE7": "0x56e250",
+        "00A2BB14": "0x404470",
+        "00A2BB9B": "0xb90910",
+        "00A2BBAA": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A2BE08",
+      "end_exclusive": "00A2C340",
+      "meaning": "频道标题、等级区间和拥挤度",
+      "sha256": "b33ad8eb2c7dae5c9477edc6202a81a290aab97c29c0680f3b9d6980d77e959a",
+      "calls": {
+        "00A2BE0F": "0x990880",
+        "00A2BE27": "0xbac6e0",
+        "00A2BE3B": "0xbcbaf0",
+        "00A2BEE1": "0xba9e40",
+        "00A2BF04": "0xbac6e0",
+        "00A2BF18": "0xbcbaf0",
+        "00A2BF1F": "0xba9eb0",
+        "00A2C06D": "0xb2eb90",
+        "00A2C0DF": "0xb2eb90",
+        "00A2C1C3": "0xb2eb90",
+        "00A2C223": "0xb2eb90",
+        "00A2C25C": "0xb2eb90",
+        "00A2C295": "0xb2eb90",
+        "00A2C2CB": "0xb2eb90",
+        "00A2C301": "0xb2eb90"
+      }
+    },
+    {
+      "start": "00A49D81",
+      "end_exclusive": "00A49DBA",
+      "meaning": "个人生存战信息窗口按键",
+      "sha256": "11bc0fabd782415d991e5fd76c9b8545a4a665b44b9a4293afd0e8e24171b1b5",
+      "calls": {
+        "00A49DB5": "0xa416f0"
+      }
+    },
+    {
+      "start": "00A416F0",
+      "end_exclusive": "00A41780",
+      "meaning": "展开和收起生存战信息窗口",
+      "sha256": "b56b313853759971d8f9db452d3aa100c5377c90ff41faab4a6b6d76061027f4",
+      "calls": {
+        "00A41719": "0xbc3c70",
+        "00A41736": "0xbc9630",
+        "00A4175D": "0xbc3c70",
+        "00A4177A": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A2D3E0",
+      "end_exclusive": "00A2D630",
+      "meaning": "决斗场频道分类、表头和频道按钮",
+      "sha256": "e58604cfa6ba9a27b50f8ca7f0f30815414b8e07d72d6765b02e19863b4077e5",
+      "calls": {
+        "00A2D40E": "0xb2eb90",
+        "00A2D47E": "0xbb1b10",
+        "00A2D500": "0xb2eb90",
+        "00A2D542": "0xbc9630",
+        "00A2D5A0": "0x5847c0",
+        "00A2D5B8": "0xbc9630"
+      }
+    },
+    {
+      "start": "009970E0",
+      "end_exclusive": "00997132",
+      "meaning": "窗口 5 的构造和控件初始化",
+      "sha256": "df08feb0e1e77a69b3a47f1e1aed919c109259d42baf60eac602362f06601bbc",
+      "calls": {
+        "00997120": "0xa2ed10"
+      }
+    },
+    {
+      "start": "00A2E710",
+      "end_exclusive": "00A2E833",
+      "meaning": "创建房间的标题、密码和候选列表绘制",
+      "sha256": "53f7cca0bcd8cef2091ef169f475bd87443b10782c9d3b3ce8847be22be23eb8",
+      "calls": {
+        "00A2E71C": "0x990880",
+        "00A2E751": "0xbac6e0",
+        "00A2E762": "0xbcbaf0",
+        "00A2E76F": "0xbac6e0",
+        "00A2E780": "0xbcbaf0",
+        "00A2E7FB": "0xba9e40",
+        "00A2E811": "0xbac6e0",
+        "00A2E81F": "0xbcbaf0",
+        "00A2E826": "0xba9eb0"
+      }
+    },
+    {
+      "start": "00A2E840",
+      "end_exclusive": "00A2E9DC",
+      "meaning": "标题点击清空、校验与预设编号",
+      "sha256": "76d0bce41e9394b78a26fd72bfb882a6247a4739d346dbb0ef8935ec22bb6741",
+      "calls": {
+        "00A2E8DF": "0x981ed0",
+        "00A2E97C": "0xb2eb90",
+        "00A2E98A": "0x951100",
+        "00A2E99A": "0xc5b58a",
+        "00A2E9BD": "0xc5bbed"
+      }
+    },
+    {
+      "start": "00A2EAC6",
+      "end_exclusive": "00A2EBD4",
+      "meaning": "展开列表和候选选择",
+      "sha256": "9790f401b6561c552d0dcb6755e3bb92909827e433eb49aaec1fc3cebaeba767",
+      "calls": {
+        "00A2EAE9": "0x4498c0",
+        "00A2EB41": "0x4498c0",
+        "00A2EBC1": "0x4498c0"
+      }
+    },
+    {
+      "start": "00A2EC20",
+      "end_exclusive": "00A2ED06",
+      "meaning": "鼠标定位、初始预设标题和焦点",
+      "sha256": "a5f8b98c069a546a18141d1648f2e2be502735033fe29c2d7d52ba4643812b3d",
+      "calls": {
+        "00A2EC7E": "0xbc9630",
+        "00A2EC92": "0x92b830"
+      }
+    },
+    {
+      "start": "00A2ED10",
+      "end_exclusive": "00A2EF99",
+      "meaning": "创建决斗房间的尺寸和编辑控件",
+      "sha256": "848c11e644f89a08d61f7a6099c5a9a207979dd1c78cb33f0e2df2ae7dc9a5e9",
+      "calls": {
+        "00A2ED38": "0xbb1b10",
+        "00A2ED7D": "0x985320",
+        "00A2EDA8": "0xbc9630",
+        "00A2EDDD": "0x985320",
+        "00A2EE03": "0xbc9630",
+        "00A2EE0F": "0xb2eb90",
+        "00A2EE3E": "0xbc9630",
+        "00A2EE70": "0x5847c0",
+        "00A2EE8B": "0xbc9630",
+        "00A2EF10": "0xbc9630",
+        "00A2EF47": "0xb2eb90"
+      }
+    },
+    {
+      "start": "00CF8B10",
+      "end_exclusive": "00CF8C04",
+      "meaning": "预设房名表的初始化",
+      "sha256": "4054662034af96dec692cdf9aa8b324f633b78496febca1dd25f9d28652ce2ab",
+      "calls": {
+        "00CF8B15": "0xb2eb90",
+        "00CF8B24": "0xb2eb90",
+        "00CF8B33": "0xb2eb90",
+        "00CF8B42": "0xb2eb90",
+        "00CF8B51": "0xb2eb90",
+        "00CF8B60": "0xb2eb90",
+        "00CF8B6F": "0xb2eb90",
+        "00CF8B7E": "0xb2eb90",
+        "00CF8B8D": "0xb2eb90",
+        "00CF8B9C": "0xb2eb90",
+        "00CF8BAB": "0xb2eb90",
+        "00CF8BBA": "0xb2eb90",
+        "00CF8BC9": "0xb2eb90",
+        "00CF8BD8": "0xb2eb90",
+        "00CF8BE7": "0xb2eb90",
+        "00CF8BF6": "0xb2eb90"
+      }
+    },
+    {
+      "start": "00A2F970",
+      "end_exclusive": "00A2F9B7",
+      "meaning": "房间列表鼠标命中",
+      "sha256": "8f19e850250880efd82db18761fb0a75cc99d3529dca892096f9a70ed0bfe9fd",
+      "calls": {}
+    },
+    {
+      "start": "00A2FA10",
+      "end_exclusive": "00A2FF80",
+      "meaning": "房间列表资源、底部按钮和翻页",
+      "sha256": "7f26c2745c940b40c42d8b89525d922c3ec0beb4009943fa3cfbd10abd320a59",
+      "calls": {
+        "00A2FA38": "0xbb1b10",
+        "00A2FA98": "0xbc9630",
+        "00A2FAD7": "0x5847c0",
+        "00A2FB19": "0xb2eb90",
+        "00A2FB67": "0xbc9630",
+        "00A2FBA6": "0x5847c0",
+        "00A2FBE8": "0xb2eb90",
+        "00A2FC36": "0xbc9630",
+        "00A2FC75": "0x5847c0",
+        "00A2FCB7": "0xb2eb90",
+        "00A2FD05": "0xbc9630",
+        "00A2FD44": "0x5847c0",
+        "00A2FD86": "0xb2eb90",
+        "00A2FDD4": "0xbc9630",
+        "00A2FE13": "0x5847c0",
+        "00A2FE34": "0xbc9630",
+        "00A2FE73": "0x5847c0",
+        "00A2FE91": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A307B0",
+      "end_exclusive": "00A31020",
+      "meaning": "列表分段背景、房间状态与页码",
+      "sha256": "a585c15ed8eb44ec309e15abd9ae8b575d988c1fe272ca7d2c267ce13c08e83d",
+      "calls": {
+        "00A307CB": "0xa30030",
+        "00A307E4": "0xbac6e0",
+        "00A307F2": "0xbcbaf0",
+        "00A307FF": "0xbac6e0",
+        "00A30810": "0x4401d0",
+        "00A3083A": "0xb2eb90",
+        "00A3085A": "0xb2eb90",
+        "00A308AA": "0xbac6e0",
+        "00A308B8": "0xbcbaf0",
+        "00A308C5": "0xbac6e0",
+        "00A30976": "0xbac6e0",
+        "00A30A9F": "0xbac6e0",
+        "00A30AB4": "0xbcbaf0",
+        "00A30B25": "0xbac6e0",
+        "00A30B37": "0xbcbaf0",
+        "00A30B4F": "0x4401d0",
+        "00A30B6A": "0x404470",
+        "00A30CCC": "0x404470",
+        "00A30CE8": "0x404470",
+        "00A30D74": "0xbac6e0",
+        "00A30D89": "0xbcbaf0",
+        "00A30DFA": "0xbac6e0",
+        "00A30E0C": "0xbcbaf0",
+        "00A30E24": "0x4401d0",
+        "00A30E3F": "0x404470",
+        "00A30F4E": "0xba9e40",
+        "00A30F5E": "0xbac6e0",
+        "00A30F73": "0xbcbaf0",
+        "00A30F7A": "0xba9eb0",
+        "00A31003": "0xbac6e0",
+        "00A31011": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00A98156",
+      "end_exclusive": "00A985FC",
+      "meaning": "房名、预览、八席、队别与准备状态",
+      "sha256": "680afa4792ef6dcbd11c86184e91ede8f7d8a8f0a590d3fac532ea0a11b71988",
+      "calls": {
+        "00A9818D": "0xbac6e0",
+        "00A981A0": "0xbcbaf0",
+        "00A981C7": "0x404470",
+        "00A9824B": "0x4401d0",
+        "00A98280": "0xbac6e0",
+        "00A98294": "0x56bc80",
+        "00A982C0": "0x4401d0",
+        "00A9830C": "0xbcbaf0",
+        "00A98317": "0x43fe10",
+        "00A98324": "0xba9e40",
+        "00A9832F": "0x56d6d0",
+        "00A98343": "0xbcbaf0",
+        "00A9834A": "0xba9eb0",
+        "00A98355": "0x56d680",
+        "00A98369": "0xbcbaf0",
+        "00A98395": "0x4401d0",
+        "00A983AF": "0xb30c10",
+        "00A983DC": "0xb30c10",
+        "00A98409": "0xb30c10",
+        "00A98489": "0xa2efd0",
+        "00A984A5": "0xbac6e0",
+        "00A984E7": "0xbac6e0",
+        "00A98504": "0xbac6e0",
+        "00A9851B": "0xbcbaf0",
+        "00A9853B": "0xbac6e0",
+        "00A98569": "0xbac6e0",
+        "00A9858A": "0xba9e40",
+        "00A9859A": "0xbac6e0",
+        "00A985AF": "0xbcbaf0",
+        "00A985B6": "0xba9eb0",
+        "00A985C6": "0xbac6e0",
+        "00A985E1": "0xbac6e0",
+        "00A985F5": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00A98662",
+      "end_exclusive": "00A9881C",
+      "meaning": "战场选择层与模式选中帧",
+      "sha256": "6d40b22745b4c9ee796e9cd0474d5063cf05fc764967cfb1e4370e58429dac20",
+      "calls": {
+        "00A98664": "0xbac6e0",
+        "00A98677": "0xbcbaf0",
+        "00A98690": "0xbac6e0",
+        "00A9869E": "0xbcbaf0",
+        "00A986F9": "0xc5c294",
+        "00A9876F": "0xbac6e0",
+        "00A9877D": "0xbcbaf0",
+        "00A987B1": "0xbac6e0",
+        "00A987BF": "0xbcbaf0",
+        "00A987DE": "0xbac6e0",
+        "00A987EC": "0xbcbaf0",
+        "00A98809": "0xbac6e0",
+        "00A98817": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00A99FD0",
+      "end_exclusive": "00A9A333",
+      "meaning": "房间底图与模式控件重排",
+      "sha256": "1d1c8f844cd258fdc0aaceee1623f021f150aa123d5ebcea1ea43f074befc28a",
+      "calls": {
+        "00A9A00E": "0xbb1b10",
+        "00A9A039": "0x9852c0",
+        "00A9A0CF": "0x9852c0",
+        "00A9A14A": "0x5847c0",
+        "00A9A162": "0xbc9630",
+        "00A9A1A1": "0x5847c0",
+        "00A9A1BC": "0xbc9630",
+        "00A9A1FB": "0x5847c0",
+        "00A9A216": "0xbc9630",
+        "00A9A25B": "0x5847c0",
+        "00A9A273": "0xbc9630",
+        "00A9A2BE": "0x5847c0",
+        "00A9A2D6": "0xbc9630",
+        "00A9A303": "0xbc9630",
+        "00A9A312": "0xbc9630",
+        "00A9A324": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A9A95D",
+      "end_exclusive": "00A9ADE0",
+      "meaning": "战场分页、四个选项和确认",
+      "sha256": "8ea9e169ee3e14a147c0ab9be6845f9aa205986a0c8635508651398268b9ef24",
+      "calls": {
+        "00A9A95D": "0xbc9630",
+        "00A9A9DC": "0xb90810",
+        "00A9A9FE": "0xbc9630",
+        "00A9AA86": "0xb90810",
+        "00A9AAA5": "0xbc9630",
+        "00A9AB24": "0xb90810",
+        "00A9AB46": "0xbc9630",
+        "00A9AC28": "0xb90810",
+        "00A9AC69": "0xbc9630",
+        "00A9ACE2": "0xb90810",
+        "00A9AD13": "0xbc9630",
+        "00A9ADA3": "0xb90810",
+        "00A9ADC2": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A9AF0A",
+      "end_exclusive": "00A9B396",
+      "meaning": "更换战场、准备、开始和关闭",
+      "sha256": "3aac345ef772df13eb27bdb9f15162a6fc888875a143c756bf1e78ac86776a9c",
+      "calls": {
+        "00A9AF0A": "0xbc9630",
+        "00A9AF83": "0xb90810",
+        "00A9AFA2": "0xbc9630",
+        "00A9B02D": "0xbc9630",
+        "00A9B0C5": "0xbc9630",
+        "00A9B0FB": "0x440150",
+        "00A9B16F": "0xb90810",
+        "00A9B18E": "0xbc9630",
+        "00A9B207": "0xb90810",
+        "00A9B222": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A4C94E",
+      "end_exclusive": "00A4C9B0",
+      "meaning": "创建开场动画",
+      "sha256": "58e26c2423e91970eb332c8411040b2cf4ded3b8b03395bd604d80b018695100",
+      "calls": {
+        "00A4C955": "0xade260"
+      }
+    },
+    {
+      "start": "00A54C12",
+      "end_exclusive": "00A54C60",
+      "meaning": "决斗 HUD 分派",
+      "sha256": "8fab6becd437ed6878b764d64d63ef555f1893d8844200eba18372ef83b0c9e9",
+      "calls": {
+        "00A54C2A": "0xa48c60"
+      }
+    },
+    {
+      "start": "00A5442B",
+      "end_exclusive": "00A54438",
+      "meaning": "场景 4 调用决斗场血条绘制",
+      "sha256": "1fb58735aafa627bcf8e8a5fa89927d696707f256f5dbed768267d71ab3dc31b",
+      "calls": {
+        "00A54433": "0xa529b0"
+      }
+    },
+    {
+      "start": "00A4BDC1",
+      "end_exclusive": "00A4BDCB",
+      "meaning": "Base.img 缓存于 +78",
+      "sha256": "2420e53fe402e1037a94421369227a3087be7892ee437a61d82fd417b58d4455",
+      "calls": {
+        "00A4BDC3": "0xbb1b10"
+      }
+    },
+    {
+      "start": "00A4C54F",
+      "end_exclusive": "00A4C5A8",
+      "meaning": "+55C 的姓名单行样式，宽 88，居中并描边",
+      "sha256": "2f2d46c30a124e7e7e7c614a3565f564453284409307015e3ecd837408305769",
+      "calls": {}
+    },
+    {
+      "start": "00A529B0",
+      "end_exclusive": "00A52A17",
+      "meaning": "检查本机角色和决斗房间，区分特殊频道类型 7",
+      "sha256": "5cbbd86260773964d622ef2f80fdcbe6e3320adeaed0ca5fc4ce40e5ddff0157",
+      "calls": {
+        "00A529F7": "0x440150",
+        "00A52A0A": "0x56bf90"
+      }
+    },
+    {
+      "start": "00A52D4C",
+      "end_exclusive": "00A52EBA",
+      "meaning": "按有效角色排两行，分队按观察状态或组号选择上下行",
+      "sha256": "ce1400e2ee1b96ffc7841ed80c8368c6bd80d881d1ada75edffb06fb8bd0ccf3",
+      "calls": {
+        "00A52DFA": "0x56bc80",
+        "00A52E4F": "0x56bf90"
+      }
+    },
+    {
+      "start": "00A52EBA",
+      "end_exclusive": "00A53064",
+      "meaning": "登记下一位，绘制阵营外框、底图、头像框与 24 像素头像",
+      "sha256": "88e3f468959ba2413fafb832f4d6de291019cf53a4ea74d84ce797a32c711885",
+      "calls": {
+        "00A52ED6": "0xb1ad30",
+        "00A52F03": "0x56bf90",
+        "00A52F3B": "0xbb1b10",
+        "00A52F42": "0xbac6e0",
+        "00A52F7C": "0xbb1b10",
+        "00A52F83": "0xbac6e0",
+        "00A52FC2": "0xbac6e0",
+        "00A52FD0": "0xbcbaf0",
+        "00A52FE5": "0xbac6e0",
+        "00A52FF9": "0xbcbaf0",
+        "00A53004": "0x56bf90",
+        "00A5302B": "0xbac6e0",
+        "00A5303F": "0xbcbaf0",
+        "00A5305F": "0xa41f20"
+      }
+    },
+    {
+      "start": "00A53127",
+      "end_exclusive": "00A53268",
+      "meaning": "镜头目标、死亡、擂台上场和高亮",
+      "sha256": "2c2794e93ea3e3fb9e94b4661629012155e26507b4e97c0ccdf47a9b437d5f6a",
+      "calls": {
+        "00A53151": "0xba9e40",
+        "00A53164": "0xbac6e0",
+        "00A53178": "0xbcbaf0",
+        "00A5317F": "0xba9eb0",
+        "00A5319D": "0xbac6e0",
+        "00A531B1": "0xbcbaf0",
+        "00A531C3": "0xb1a5e0",
+        "00A531DA": "0xbb1b10",
+        "00A531E1": "0xbac6e0",
+        "00A531F5": "0xbcbaf0",
+        "00A531FE": "0xba9e40",
+        "00A53217": "0xbb1b10",
+        "00A5321E": "0xbac6e0",
+        "00A5323E": "0xbb1b10",
+        "00A53245": "0xbac6e0",
+        "00A53259": "0xbcbaf0",
+        "00A53260": "0xba9eb0"
+      }
+    },
+    {
+      "start": "00A53268",
+      "end_exclusive": "00A5334F",
+      "meaning": "以 HP MP 与各自上限裁切 121 像素槽",
+      "sha256": "e9cd15519f17c222d7f80f294a721911a044fdc350245265fae89acc1c012e6d",
+      "calls": {
+        "00A5328B": "0xbc7400",
+        "00A53293": "0xc5c294",
+        "00A532BE": "0xbc7400",
+        "00A532C3": "0xc5c294",
+        "00A532EF": "0xbac6e0",
+        "00A53303": "0xbcbaf0",
+        "00A53331": "0xbac6e0",
+        "00A53345": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00A5334F",
+      "end_exclusive": "00A5347F",
+      "meaning": "出战申请闪烁、观察席编号与姓名",
+      "sha256": "6a84c1ac640fffec735c3456acaea3245f9835b23132b27deab6139e1349b3f1",
+      "calls": {
+        "00A53394": "0x4a2510",
+        "00A533BF": "0xbb1b10",
+        "00A533C6": "0xbac6e0",
+        "00A53402": "0xbb1b10",
+        "00A53418": "0xbac6e0",
+        "00A5342C": "0xbcbaf0",
+        "00A53456": "0xb30c10"
+      }
+    },
+    {
+      "start": "00A5347F",
+      "end_exclusive": "00A53587",
+      "meaning": "普通频道等级图和姓名",
+      "sha256": "bcbe216d3697d003f7a904bc15b4f4843bdcdd89f7a66f3fd409ecaab52a1b75",
+      "calls": {
+        "00A53498": "0x4401d0",
+        "00A534AB": "0x43fe10",
+        "00A534D9": "0x56d680",
+        "00A534E8": "0x56d680",
+        "00A53505": "0xbcbaf0",
+        "00A5350D": "0x56d6d0",
+        "00A5351C": "0x56d6d0",
+        "00A53539": "0xbcbaf0",
+        "00A53563": "0xb30c10"
+      }
+    },
+    {
+      "start": "00A53587",
+      "end_exclusive": "00A53638",
+      "meaning": "网络状态另行绘制，擂台无人报名时显示下一位",
+      "sha256": "b8199134afe72ab618d1a3778e12140b9eddc764283acc1edde7058438a4a357",
+      "calls": {
+        "00A53590": "0xa42510",
+        "00A535A2": "0xa426d0",
+        "00A535DC": "0xb1a110",
+        "00A5360C": "0xbb1b10",
+        "00A53613": "0xbac6e0",
+        "00A53628": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00B1C600",
+      "end_exclusive": "00B1C650",
+      "meaning": "按席号向两队的 +198 队列添加非观察席",
+      "sha256": "e5461ef11b680062ab82800e04eff044826dd7439192410b779bcfd0343fed62",
+      "calls": {
+        "00B1C607": "0x56bc80",
+        "00B1C621": "0xa2efd0",
+        "00B1C642": "0x407070"
+      }
+    },
+    {
+      "start": "00B1A110",
+      "end_exclusive": "00B1A135",
+      "meaning": "允许绘制擂台下一位的比赛阶段",
+      "sha256": "1ef9a4233c3c77b032ba14dedaae3ab73d16e4a4642b37fd4c4d2c26911fd147",
+      "calls": {}
+    },
+    {
+      "start": "0054A2BA",
+      "end_exclusive": "0054A3D1",
+      "meaning": "原观察目标退出，先查同组再查其他在场存活角色",
+      "sha256": "f90e2823fe196f591c3f949abf0fdc137e5cdbd9ae8e5103cb32a5f76511c207",
+      "calls": {}
+    },
+    {
+      "start": "00B1A5E0",
+      "end_exclusive": "00B1A686",
+      "meaning": "读取双方当前出战席",
+      "sha256": "1c378ede74b73ee1a4e55ca8f9bb74dbc18901cbf1b1bad9a32219e42c8d957d",
+      "calls": {}
+    },
+    {
+      "start": "00B1ACC0",
+      "end_exclusive": "00B1AD2D",
+      "meaning": "通知 124 写出战席",
+      "sha256": "318f9d4b77d0948f0fe0700b0c905d83a4c390e352f0f95db9a7d18252aee1c6",
+      "calls": {}
+    },
+    {
+      "start": "00B1AD30",
+      "end_exclusive": "00B1AD69",
+      "meaning": "读取本组队列首席",
+      "sha256": "4882004c42b737bec3e427bbed52f311d72a0669e248e9a1a52af706b8b78ac7",
+      "calls": {}
+    },
+    {
+      "start": "00B1CF00",
+      "end_exclusive": "00B1CF2A",
+      "meaning": "新轮次清空 +108 的全部八个申请",
+      "sha256": "451621c2a26d95cc5a5927dacb7e5394d6f9c2115ef361865552138987aeb239",
+      "calls": {
+        "00B1CF24": "0xb1c2a0"
+      }
+    },
+    {
+      "start": "00B1D0E4",
+      "end_exclusive": "00B1D1B1",
+      "meaning": "出战者退出观察并从本组待战队列移除",
+      "sha256": "f22f4442d4c82369655b61cd6260fbc16133534fe7165a247868a09bc6c44ad2",
+      "calls": {
+        "00B1D0E7": "0xb1a5e0",
+        "00B1D141": "0x4df210",
+        "00B1D1A9": "0x520290"
+      }
+    },
+    {
+      "start": "00B1D288",
+      "end_exclusive": "00B1D2B3",
+      "meaning": "仍活着的替补进入观察状态",
+      "sha256": "387594b43bd12d3d37133bfa16539de66e4841b4e163c4aeda3237da26a2fd55",
+      "calls": {
+        "00B1D2AE": "0x4df210"
+      }
+    },
+    {
+      "start": "004A2510",
+      "end_exclusive": "004A2566",
+      "meaning": "按半周期往返插值",
+      "sha256": "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce",
+      "calls": {
+        "004A2537": "0xbc7400",
+        "004A2558": "0xbc7400"
+      }
+    },
+    {
+      "start": "00BC7400",
+      "end_exclusive": "00BC742A",
+      "meaning": "最小和最大端点钳制，区间内插值",
+      "sha256": "51ee24d4d921514fa069d9033dc67943d38be9131d97a5ae2da2ac4bccffdd8d",
+      "calls": {}
+    },
+    {
+      "start": "00A477A0",
+      "end_exclusive": "00A478D2",
+      "meaning": "开场动画更新、绘制和四次语音",
+      "sha256": "a2f0fd107c7717cfc436064f05bd1b3c2f1346586f2be12d41765e75a3fbbe87",
+      "calls": {
+        "00A477FD": "0xadabe0",
+        "00A4781B": "0xad9230",
+        "00A47848": "0x4498c0",
+        "00A47870": "0x4498c0",
+        "00A47898": "0x4498c0",
+        "00A478C0": "0x4498c0"
+      }
+    },
+    {
+      "start": "00A48C60",
+      "end_exclusive": "00A48F1A",
+      "meaning": "比赛分秒、百分之一秒和复活提示",
+      "sha256": "91fb36749c4e9f36ea696099e0b17b7e73e0c87c8326aa1784390eb6d7a81d49",
+      "calls": {
+        "00A48C97": "0xbb1b10",
+        "00A48CA2": "0xbac6e0",
+        "00A48CB2": "0xbcbaf0",
+        "00A48D0A": "0xbac6e0",
+        "00A48D20": "0xbcbaf0",
+        "00A48D32": "0xbac6e0",
+        "00A48D48": "0xbcbaf0",
+        "00A48D51": "0xbac6e0",
+        "00A48D67": "0xbcbaf0",
+        "00A48D8B": "0xbac6e0",
+        "00A48DA1": "0xbcbaf0",
+        "00A48DB3": "0xbac6e0",
+        "00A48DC9": "0xbcbaf0",
+        "00A48DD2": "0xbac6e0",
+        "00A48DE8": "0xbcbaf0",
+        "00A48E04": "0xbac6e0",
+        "00A48E1A": "0xbcbaf0",
+        "00A48E3B": "0xbac6e0",
+        "00A48E51": "0xbcbaf0",
+        "00A48EAA": "0xbc3c70",
+        "00A48EB1": "0xa477a0",
+        "00A48ED6": "0x4498c0",
+        "00A48EF9": "0xbb1b10",
+        "00A48F00": "0xbac6e0",
+        "00A48F13": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00A4BE04",
+      "end_exclusive": "00A4BE1A",
+      "meaning": "生存战图集登记",
+      "sha256": "b2e070b403ef46e0987b59ec46cc8e518cc9d72a5b0c6b801a8a598c36459992",
+      "calls": {}
+    },
+    {
+      "start": "00A439B0",
+      "end_exclusive": "00A43A2C",
+      "meaning": "生存战状态和模式分派",
+      "sha256": "ffdeacdbc218d8bd84049b613b937f0f4eb7c296e079739ec77100e066aa532e",
+      "calls": {
+        "00A439E4": "0xbac6e0",
+        "00A439F7": "0xbcbaf0",
+        "00A43A00": "0xa41430",
+        "00A43A09": "0xa41430",
+        "00A43A1B": "0xa414c0"
+      }
+    },
+    {
+      "start": "00A41430",
+      "end_exclusive": "00A41780",
+      "meaning": "双方剩余次数和个人生存战面板",
+      "sha256": "122b8deb447df98febdb7374e626b50f4a0365257e16b327141f618bb008545b",
+      "calls": {
+        "00A4147B": "0xbac6e0",
+        "00A41488": "0xbac6e0",
+        "00A41497": "0xbcbaf0",
+        "00A414E4": "0xbc9630",
+        "00A41525": "0xc5c294",
+        "00A4153E": "0xbac6e0",
+        "00A4154D": "0xbcbaf0",
+        "00A41583": "0xb2eb90",
+        "00A415DB": "0x56bc80",
+        "00A41623": "0xb30c10",
+        "00A41659": "0xb2eb90",
+        "00A4169D": "0xb2eb90",
+        "00A41719": "0xbc3c70",
+        "00A41736": "0xbc9630",
+        "00A4175D": "0xbc3c70",
+        "00A4177A": "0xbc9630"
+      }
+    },
+    {
+      "start": "00B1C2A0",
+      "end_exclusive": "00B1C310",
+      "meaning": "比赛阶段写入和时钟重置",
+      "sha256": "054c9f1d43e51d3a3d2bdd601ac4bb56027168fc72a9b4d125c7c5da0df7cb6b",
+      "calls": {
+        "00B1C2CC": "0xbc3c70",
+        "00B1C2F7": "0x5497d0"
+      }
+    },
+    {
+      "start": "00B1C69D",
+      "end_exclusive": "00B1C71F",
+      "meaning": "阶段二设置开场时长及比赛时限",
+      "sha256": "7fe8f7747116a2c3fc18e86f9fdb3472a2ac3c576e6186ae6cc533c5b9c72a97",
+      "calls": {}
+    },
+    {
+      "start": "00B1CC12",
+      "end_exclusive": "00B1CCB2",
+      "meaning": "进入战场和地图就绪条件",
+      "sha256": "eda5d3fb87df062a5e67d47487ff7255568bdaaa0f4c1c2309566dc55c614211",
+      "calls": {
+        "00B1CC3A": "0xbc7400",
+        "00B1CC42": "0xc5c294",
+        "00B1CC96": "0xb1c2a0",
+        "00B1CCAD": "0xb1c2a0"
+      }
+    },
+    {
+      "start": "00B1CEB0",
+      "end_exclusive": "00B1CEE4",
+      "meaning": "进入战场解除遮罩",
+      "sha256": "d2c50d26463fbceeb61ab4cbe8f2334f4bf7b927dbd6e0485d20db352f272eaf",
+      "calls": {
+        "00B1CEC9": "0xbc7400",
+        "00B1CED1": "0xc5c294"
+      }
+    },
+    {
+      "start": "00B1CF30",
+      "end_exclusive": "00B1CFFC",
+      "meaning": "擂台换人遮罩和开场",
+      "sha256": "9c9a069c3378c226e209315debdcfa62eab5843f50f00a6bb801f6d9de1612b0",
+      "calls": {}
+    },
+    {
+      "start": "00B1DBBD",
+      "end_exclusive": "00B1DC4A",
+      "meaning": "开场结束与比赛时钟扣减",
+      "sha256": "70840a31ebf56c4a908c75bc164166a9304ccbb6246fea090e9161f65c1dc34b",
+      "calls": {
+        "00B1DBE5": "0xb1c2a0"
+      }
+    },
+    {
+      "start": "00A9D2F0",
+      "end_exclusive": "00A9D3DB",
+      "meaning": "结果图集与计分数字",
+      "sha256": "2fc55ff77db83f7715f3bd57024aafc2ff9d72b79bfdc1efe51811fcb43d7933",
+      "calls": {
+        "00A9D2F2": "0xbb1b10",
+        "00A9D3A5": "0xbb1b10"
+      }
+    },
+    {
+      "start": "00A9C7D0",
+      "end_exclusive": "00A9D096",
+      "meaning": "按模式绘制胜负及光效",
+      "sha256": "57c891d2c6e4bf0daa15766ee864e2e5a92fad76ed153e03bd920148b4f08333",
+      "calls": {
+        "00A9C856": "0xbac6e0",
+        "00A9C885": "0xc5c294",
+        "00A9C8B7": "0xbac6e0",
+        "00A9C8F9": "0xbac6e0",
+        "00A9C92D": "0xc5c294",
+        "00A9C950": "0xbac6e0",
+        "00A9C992": "0xbac6e0",
+        "00A9C9C5": "0xbac6e0",
+        "00A9CA23": "0x56bf90",
+        "00A9CA64": "0xbc7400",
+        "00A9CA69": "0xc5c294",
+        "00A9CA80": "0xbc7400",
+        "00A9CAB7": "0xbc7400",
+        "00A9CACC": "0xbc7400",
+        "00A9CAD1": "0xc5c294",
+        "00A9CAE3": "0xbc7400",
+        "00A9CAEB": "0xc5c294",
+        "00A9CB0A": "0x43f720",
+        "00A9CB29": "0xc5c294",
+        "00A9CB37": "0xc5c294",
+        "00A9CB76": "0xbac6e0",
+        "00A9CBA6": "0xbac6e0",
+        "00A9CBD1": "0xba9e40",
+        "00A9CC05": "0xbac6e0",
+        "00A9CC41": "0xbac6e0",
+        "00A9CC5C": "0xba9eb0",
+        "00A9CC8D": "0xbac6e0",
+        "00A9CCBF": "0xbac6e0",
+        "00A9CCED": "0xba9e40",
+        "00A9CD26": "0xbac6e0",
+        "00A9CD65": "0xbac6e0",
+        "00A9CD80": "0xba9eb0",
+        "00A9CDD4": "0xbac6e0",
+        "00A9CDF3": "0xba9e40",
+        "00A9CE17": "0xbac6e0",
+        "00A9CE79": "0xbac6e0",
+        "00A9CEFB": "0xbac6e0",
+        "00A9CF48": "0xbac6e0",
+        "00A9CF7F": "0xbac6e0",
+        "00A9CFCE": "0xbac6e0",
+        "00A9D00C": "0xc5c294",
+        "00A9D03C": "0xbac6e0",
+        "00A9D07E": "0xbac6e0"
+      }
+    },
+    {
+      "start": "00A9D740",
+      "end_exclusive": "00A9E274",
+      "meaning": "按人数定位成绩表和击杀、死亡字段",
+      "sha256": "1a8163fed95d7b5f122c58cb113a0c43640394c083b04fdf51abce91ba975bb6",
+      "calls": {
+        "00A9D7A0": "0xbb1b10",
+        "00A9D7A7": "0xbac6e0",
+        "00A9D7F8": "0xbac6e0",
+        "00A9D898": "0xbac6e0",
+        "00A9D93F": "0xba9e40",
+        "00A9D97B": "0xbac6e0",
+        "00A9D997": "0xba9eb0",
+        "00A9D9BB": "0xbac6e0",
+        "00A9D9E5": "0x56e250",
+        "00A9DA1E": "0x56bf90",
+        "00A9DA52": "0xbac6e0",
+        "00A9DA89": "0xbac6e0",
+        "00A9DA97": "0xbac6e0",
+        "00A9DAE7": "0x56d680",
+        "00A9DB1A": "0x56d6d0",
+        "00A9DB50": "0xb30c10",
+        "00A9DB9D": "0x56e250",
+        "00A9DBB4": "0xba9e40",
+        "00A9DBC1": "0xbac6e0",
+        "00A9DBD6": "0xbcbaf0",
+        "00A9DBDD": "0xba9eb0",
+        "00A9DC43": "0xbac6e0",
+        "00A9DC9C": "0xbac6e0",
+        "00A9DCEB": "0xbac6e0",
+        "00A9DD40": "0xbac6e0",
+        "00A9DD69": "0xba9e40",
+        "00A9DDA7": "0xbac6e0",
+        "00A9DDBD": "0xba9eb0",
+        "00A9DDE6": "0xbac6e0",
+        "00A9DE1D": "0x56e250",
+        "00A9DE56": "0x56bf90",
+        "00A9DEA1": "0xbac6e0",
+        "00A9DEB4": "0xbac6e0",
+        "00A9DEEB": "0xbac6e0",
+        "00A9DEF9": "0xbac6e0",
+        "00A9DF21": "0xbac6e0",
+        "00A9DF71": "0x56d680",
+        "00A9DFA4": "0x56d6d0",
+        "00A9DFDA": "0xb30c10",
+        "00A9E022": "0x56e250",
+        "00A9E034": "0xba9e40",
+        "00A9E041": "0xbac6e0",
+        "00A9E056": "0xbcbaf0",
+        "00A9E05D": "0xba9eb0",
+        "00A9E0C3": "0xbac6e0",
+        "00A9E11F": "0xbac6e0",
+        "00A9E17E": "0xbac6e0",
+        "00A9E1DB": "0xbac6e0"
+      }
+    },
+    {
+      "start": "0042FC2E",
+      "end_exclusive": "0042FC41",
+      "meaning": "结果通知进入阶段一",
+      "sha256": "68b2f58f02e9a72abc311f5025715bb3c1c41a56383b61dabfdeca9133b38559",
+      "calls": {
+        "0042FC3C": "0xa9eef0"
+      }
+    },
+    {
+      "start": "00A9EEF0",
+      "end_exclusive": "00A9F546",
+      "meaning": "结果窗口分阶段计时与关闭",
+      "sha256": "af8be842256aec820c1cbc6b63ba5fafdb029e249cfcb8b427950c2c43e3d5e4",
+      "calls": {
+        "00A9EF0C": "0xbc3c70",
+        "00A9EF50": "0x56c290",
+        "00A9EFB7": "0x4498c0",
+        "00A9EFDC": "0x4498c0",
+        "00A9EFFA": "0x4498c0",
+        "00A9F076": "0xa9eef0",
+        "00A9F0B3": "0xa9eef0",
+        "00A9F0FA": "0xbc7400",
+        "00A9F102": "0xc5c294",
+        "00A9F10C": "0xa9c7d0",
+        "00A9F12C": "0xa9eef0",
+        "00A9F14C": "0xa9c7d0",
+        "00A9F16C": "0xa9eef0",
+        "00A9F19B": "0xbc7400",
+        "00A9F1A3": "0xc5c294",
+        "00A9F1AD": "0xa9c7d0",
+        "00A9F20D": "0x43f720",
+        "00A9F249": "0xa9eef0",
+        "00A9F257": "0xa9eef0",
+        "00A9F286": "0xbc7400",
+        "00A9F28E": "0xc5c294",
+        "00A9F296": "0xa9d740",
+        "00A9F2B5": "0xa9eef0",
+        "00A9F2D4": "0xa9d740",
+        "00A9F304": "0x4498c0",
+        "00A9F313": "0xa9eef0",
+        "00A9F336": "0xa9d740",
+        "00A9F362": "0xa2efd0",
+        "00A9F397": "0xa2efd0",
+        "00A9F3AB": "0xa9eef0",
+        "00A9F3D4": "0x43f720",
+        "00A9F3E1": "0xa9d740",
+        "00A9F409": "0xa9eef0",
+        "00A9F43C": "0x43f720",
+        "00A9F447": "0xa9e6d0",
+        "00A9F466": "0xa9eef0",
+        "00A9F48A": "0x4498c0",
+        "00A9F49D": "0x4498c0",
+        "00A9F4BD": "0x4498c0",
+        "00A9F4DF": "0xa9e6d0",
+        "00A9F519": "0x43f720",
+        "00A9F524": "0xa9e6d0",
+        "00A9F541": "0xa9eef0"
+      }
+    },
+    {
+      "start": "00A2EFD0",
+      "end_exclusive": "00A2EFF3",
+      "meaning": "观察席跳过个人结果",
+      "sha256": "20116c843fe9f38838ce0bd5df3a568b5c65462f331701d03936010cf234b963",
+      "calls": {}
+    },
+    {
+      "start": "00A9E6D0",
+      "end_exclusive": "00A9EC00",
+      "meaning": "个人结果窗口、胜点和经验词条",
+      "sha256": "b4bb4d536a17ae874e6b1a5a12607980323fa4764e1047b15b9a756da4e5a6b1",
+      "calls": {
+        "00A9E717": "0xbac6e0",
+        "00A9E756": "0xbac6e0",
+        "00A9E787": "0xbac6e0",
+        "00A9E7BE": "0xbac6e0",
+        "00A9E7F4": "0xb2eb90",
+        "00A9E864": "0xbac6e0",
+        "00A9E89B": "0xbac6e0",
+        "00A9E8C2": "0xb2eb90",
+        "00A9E94D": "0xbac6e0",
+        "00A9E974": "0xb2eb90",
+        "00A9E9E0": "0x56bc80",
+        "00A9E9FE": "0x56d680",
+        "00A9EA08": "0x56d6d0",
+        "00A9EAAD": "0xbac6e0",
+        "00A9EAEF": "0xbac6e0",
+        "00A9EB51": "0xbac6e0",
+        "00A9EB95": "0xbac6e0",
+        "00A9EBB1": "0xba9e40",
+        "00A9EBD5": "0xbac6e0",
+        "00A9EBEF": "0xba9eb0"
+      }
+    },
+    {
+      "start": "00B1DD5C",
+      "end_exclusive": "00B1DEA9",
+      "meaning": "等待窗口结束、换场和命令 60",
+      "sha256": "4a6e8799f5939b123c6f9f61ac004df4842805ab0b2414000f96b41dc4d5d6fc",
+      "calls": {
+        "00B1DD79": "0xb1c2a0",
+        "00B1DE19": "0x43f720",
+        "00B1DE57": "0x43f720",
+        "00B1DE98": "0xb3ca20",
+        "00B1DE9D": "0xb3db10"
+      }
+    },
+    {
+      "start": "00954476",
+      "end_exclusive": "009546B1",
+      "meaning": "菜单查询频道",
+      "sha256": "cd61065d1ee0c5e553c65339369f885f6874f0595c1cfcf6dda07ed721842ee0",
+      "calls": {
+        "009544A8": "0x4401d0",
+        "009544F2": "0xb2eb90",
+        "009544FF": "0x951100",
+        "00954513": "0x951100",
+        "0095451F": "0xb2eb90",
+        "00954530": "0x951100",
+        "0095458D": "0x951100",
+        "009545BB": "0x43fde0",
+        "0095461E": "0x43fde0",
+        "0095466A": "0xb2eb90",
+        "00954691": "0x951100"
+      }
+    },
+    {
+      "start": "0056BC90",
+      "end_exclusive": "0056BCD0",
+      "meaning": "按非空席统计登记人数",
+      "sha256": "3be0f70e28ad9a3a2c2f2d7853b0e37701708d0ba9e33a3c34deb693ff0404d2",
+      "calls": {}
+    },
+    {
+      "start": "00A48E59",
+      "end_exclusive": "00A48F18",
+      "meaning": "复活等待倒计时",
+      "sha256": "f6e070140e5c0c13ccc17e33a79400d100ca4b8a4102135d846a90614fbc1170",
+      "calls": {
+        "00A48EAA": "0xbc3c70",
+        "00A48EB1": "0xa477a0",
+        "00A48ED6": "0x4498c0",
+        "00A48EF9": "0xbb1b10",
+        "00A48F00": "0xbac6e0",
+        "00A48F13": "0xbcbaf0"
+      }
+    },
+    {
+      "start": "00B1DC4A",
+      "end_exclusive": "00B1DD2E",
+      "meaning": "生存战个人和团队次数初始化",
+      "sha256": "be3fee32c95d05057680f8c67041b913dceee0c60f60c5060fe8bce89229295a",
+      "calls": {}
+    },
+    {
+      "start": "00B1A140",
+      "end_exclusive": "00B1A193",
+      "meaning": "复活出生区与随机种子",
+      "sha256": "fe627331111dca4a46b861c6801bca347cf73a5001c64c3d3812e1b63c67456b",
+      "calls": {
+        "00B1A15F": "0x56bf90"
+      }
+    },
+    {
+      "start": "0042F64D",
+      "end_exclusive": "0042F6D9",
+      "meaning": "通知 46 读死亡和击杀席位，更新观察视角",
+      "sha256": "2a5b92bf12a7da917357b45cfad7eb4ee66014b0c03c88e11deb54c73af89035",
+      "calls": {
+        "0042F662": "0xbc8210",
+        "0042F670": "0xbc8210",
+        "0042F6AB": "0xb1a2f0",
+        "0042F6CC": "0x4498c0"
+      }
+    },
+    {
+      "start": "00422E00",
+      "end_exclusive": "00422E12",
+      "meaning": "通知 132 复位观察开关",
+      "sha256": "8148d2ec68d0dba373b5d1fbc552a906820ecf4c3b9bdc90f10df39c7d769a66",
+      "calls": {
+        "00422E09": "0x4df210"
+      }
+    },
+    {
+      "start": "005497D0",
+      "end_exclusive": "005497E1",
+      "meaning": "镜头目标写入 +48 与血条高亮共用",
+      "sha256": "8c13a8d1c7e6fef5bb90b9ac47d6e30b31b246348a1ea98681bcc8f4107bb92c",
+      "calls": {}
+    },
+    {
+      "start": "00B1BB35",
+      "end_exclusive": "00B1BB67",
+      "meaning": "观察者缺少目标或目标为自己时自动跟随",
+      "sha256": "e5a534530acf89a84c8e497cd0dc1a8e2aa41b9bd06b86c44ee3d34189ef8022",
+      "calls": {
+        "00B1BB59": "0x4df790",
+        "00B1BB62": "0x5497d0"
+      }
+    },
+    {
+      "start": "004DF790",
+      "end_exclusive": "004DFB34",
+      "meaning": "观察视角顺序选择场上角色并跳过观察者",
+      "sha256": "2be0b838fd5b37ebb44e0f518013c4d2d2eeefcb9330d3961c9b06535e1e6737",
+      "calls": {
+        "004DF7EA": "0x56bc80",
+        "004DF920": "0x56bc80"
+      }
+    },
+    {
+      "start": "00434BC0",
+      "end_exclusive": "00434EF1",
+      "meaning": "复活通知、位置与 HP MP 重置",
+      "sha256": "9b36c4d3793b976f50a2713f99529a6176bb7bb13ad4e30d907b2824566ebb5a",
+      "calls": {
+        "00434BE1": "0xbc8210",
+        "00434BEF": "0xbc8210",
+        "00434C1B": "0xb1a110",
+        "00434C7B": "0x56bc80",
+        "00434CB6": "0x51daa0",
+        "00434CD8": "0x51daa0",
+        "00434D5D": "0x51f090",
+        "00434D8F": "0x51f090",
+        "00434D97": "0x422e00",
+        "00434E6C": "0x4a8e70"
+      }
+    },
+    {
+      "start": "00434EF1",
+      "end_exclusive": "00435037",
+      "meaning": "逐队出战席及候选",
+      "sha256": "3b5812eee0d8d2ade8da64809622a9889c81d2cb333baaf9eb5b9e5554207cd5",
+      "calls": {
+        "00434F06": "0xbc8210",
+        "00434F39": "0xbc8210",
+        "00434F4D": "0xb1acc0",
+        "00434F6F": "0xbc8210",
+        "00434F9A": "0xbc8210",
+        "00434FA6": "0xbc8250",
+        "00435013": "0xb1cf00",
+        "0043502A": "0x4498c0"
+      }
+    },
+    {
+      "start": "00435037",
+      "end_exclusive": "0043509C",
+      "meaning": "切换出战意愿",
+      "sha256": "df70aec76ddc6d27996cf121ee189013277659f78b238d623e2e8bf5dd9703e2",
+      "calls": {
+        "00435047": "0xbc8210",
+        "00435076": "0xb1a780",
+        "0043507B": "0x56c290"
+      }
+    },
+    {
+      "start": "00B1A780",
+      "end_exclusive": "00B1A7E4",
+      "meaning": "更新出战候选标志",
+      "sha256": "ab85780fa1ed9704979d53c454c786392c7d26e953dffb0d0f0c6a3b4eb71c1b",
+      "calls": {
+        "00B1A79D": "0x56c290",
+        "00B1A7A5": "0xb1a5e0",
+        "00B1A7C3": "0x4498c0",
+        "00B1A7D6": "0x4498c0"
+      }
+    },
+    {
+      "start": "00B1B170",
+      "end_exclusive": "00B1B246",
+      "meaning": "等待席位申请出战",
+      "sha256": "95a4e5b1ad7916e30d43abd695ea3e34a68c4ff8a31722501cffcd3e6faebc8f",
+      "calls": {
+        "00B1B226": "0xb3ca20",
+        "00B1B22B": "0xb3db10"
+      }
+    },
+    {
+      "start": "00B1DEDA",
+      "end_exclusive": "00B1DF2D",
+      "meaning": "心跳命令与重新计时",
+      "sha256": "f9313e5ddf6163a7e323dd33e001acd7cbe34ba2a9b6c79cefb1a17020532a12",
+      "calls": {
+        "00B1DF0E": "0xb3ca20",
+        "00B1DF13": "0xb3db10",
+        "00B1DF1A": "0xbc3c70"
+      }
+    },
+    {
+      "start": "00418364",
+      "end_exclusive": "004184B5",
+      "meaning": "频道应答与弹窗 79",
+      "sha256": "3ce400546993073bb5521ae51224cec158b81597c34595efe81a94c1bdb553c8",
+      "calls": {
+        "00418398": "0xbc82a0",
+        "004183AA": "0x404470",
+        "004183C0": "0x404470",
+        "004183D2": "0xbc8210",
+        "00418417": "0xbc82a0",
+        "00418423": "0xbc82a0",
+        "0041842F": "0xbc82a0"
+      }
+    },
+    {
+      "start": "004184EB",
+      "end_exclusive": "00418541",
+      "meaning": "入房应答的八个准备标记",
+      "sha256": "4e375206a5fdbee7ff201ceeb0ff28adad325f7f220e5ef45b39a65dff332142",
+      "calls": {
+        "0041850F": "0xbc8210",
+        "0041852E": "0x56bd50"
+      }
+    },
+    {
+      "start": "0056BD70",
+      "end_exclusive": "0056BDB0",
+      "meaning": "房间座位查找",
+      "sha256": "75747706f25a3554deb7ce63844f81fa8abb56a3e5c3752ceb15aa437f606a2c",
+      "calls": {}
+    },
+    {
+      "start": "0042E9CE",
+      "end_exclusive": "0042EA48",
+      "meaning": "通知 43 按席位、角色和队别更新已有角色",
+      "sha256": "43570cf4fd45d16da10da6557cac45c3afde5bdcd278137473133c79afb43fdf",
+      "calls": {
+        "0042EA12": "0x56bdb0",
+        "0042EA40": "0x56c470"
+      }
+    },
+    {
+      "start": "0056BDB0",
+      "end_exclusive": "0056BF6E",
+      "meaning": "更改席位组号，设置观察状态并刷新房间顺序",
+      "sha256": "6c9b4d8aaecbba18509760a06577496d582ef653985b7524e4dfc844abf40e49",
+      "calls": {
+        "0056BE0C": "0x56e250",
+        "0056BE34": "0x5497d0",
+        "0056BE6C": "0xa97b20",
+        "0056BE7A": "0x56e250",
+        "0056BE8E": "0xb1b9c0",
+        "0056BEAF": "0x4498c0",
+        "0056BED8": "0xa97b20",
+        "0056BEE6": "0xa97c80",
+        "0056BF54": "0x4df210",
+        "0056BF62": "0xa973b0"
+      }
+    },
+    {
+      "start": "004DB2B0",
+      "end_exclusive": "004DB2E2",
+      "meaning": "角色虚表 +1CC 记录 +47C 的组号",
+      "sha256": "918c9d03d543b18dd5231f4be684b4c66814517b89c0701fb6fc20a086ed6d31",
+      "calls": {}
+    },
+    {
+      "start": "0043E3F0",
+      "end_exclusive": "0043E3F7",
+      "meaning": "角色虚表 +1D0 读取 +47C 供名单排序、阵营光圈及文字绘制",
+      "sha256": "81d7b65b83d6c78a34a3afff14c509394b169eb2a06aa1080c7b10f868eb80b2",
+      "calls": {}
+    },
+    {
+      "start": "004DF210",
+      "end_exclusive": "004DF75A",
+      "meaning": "观察开关 +2E48，移出世界、恢复位置、显示通知",
+      "sha256": "dd8f71676e6dafc3e6c9e7b438b5b65836f19a81def87ed86e0e58cd46efad5e",
+      "calls": {
+        "004DF28F": "0xb30c10",
+        "004DF2D3": "0xb2eb90",
+        "004DF2DE": "0xa5bd20",
+        "004DF2FC": "0xb2eb90",
+        "004DF307": "0xa5bd20",
+        "004DF325": "0xb2eb90",
+        "004DF330": "0xa5bd20",
+        "004DF357": "0x51daa0",
+        "004DF390": "0x440150",
+        "004DF3A0": "0x51daa0",
+        "004DF3BA": "0x51daa0",
+        "004DF446": "0xb30c10",
+        "004DF45F": "0xb30c10",
+        "004DF486": "0x51daa0",
+        "004DF4A2": "0x51f090",
+        "004DF4AD": "0x43fbb0",
+        "004DF6A6": "0x5497d0",
+        "004DF733": "0xb30c10",
+        "004DF73E": "0xb2eb90",
+        "004DF754": "0xa5bd20"
+      }
+    },
+    {
+      "start": "0051DAA0",
+      "end_exclusive": "0051DD56",
+      "meaning": "从地图的对象集合移除",
+      "sha256": "2ef7519df6bffa223bbeff726239de6ed3151dc0fa8f861394ffded453ab0de3",
+      "calls": {
+        "0051DAD5": "0x51daa0",
+        "0051DAE5": "0x51daa0",
+        "0051DAF5": "0x51daa0"
+      }
+    },
+    {
+      "start": "004ED0AE",
+      "end_exclusive": "004ED210",
+      "meaning": "场景 4 的决斗阶段零选择 Rest，只在 Waiting 与 Rest 间切换",
+      "sha256": "f18e72e19014dd3c6baf8a54e75207b84e6e92990a7c046e756504e6a3f6223e",
+      "calls": {
+        "004ED0B0": "0x4a8e70",
+        "004ED1E6": "0xad9bc0"
+      }
+    },
+    {
+      "start": "004BB450",
+      "end_exclusive": "004BB46C",
+      "meaning": "虚表 +394 读取 Waiting",
+      "sha256": "bfca37e53fa7cb35d7c972c14b0269c0cd34d286233e407f68a67112dd4ab9f9",
+      "calls": {}
+    },
+    {
+      "start": "007A7D10",
+      "end_exclusive": "007A7D17",
+      "meaning": "虚表 +600 读取 Rest",
+      "sha256": "e53e3c51fc539ee881213bdd86a63e6ad0cccd2fbef8a6ff23b47d355dfd0964",
+      "calls": {}
+    },
+    {
+      "start": "007AA2B0",
+      "end_exclusive": "007AA2CC",
+      "meaning": "职业覆盖的 +600 在特殊状态取 +362C，默认仍取 +2490",
+      "sha256": "a3f5714ff8c47f0bb4e95d8779ecc712b5930c2cdbb15992f17e1f63baa9ab80",
+      "calls": {}
+    },
+    {
+      "start": "0056BF90",
+      "end_exclusive": "0056BFC6",
+      "meaning": "首个有效座位区分个人或组队，跳过开放和关闭的空位",
+      "sha256": "e923b199a64dc6830524eb717874606cb416eb6240d106b80aefc246510b6209",
+      "calls": {}
+    },
+    {
+      "start": "004404E8",
+      "end_exclusive": "004407E0",
+      "meaning": "公共图像预载表起始至第 2E 项 PVP_OnGameNet.img",
+      "sha256": "bfdf8e3d41431544f05a66fa75be54d1e50853ae6239575496fd98b3b102afee",
+      "calls": {}
+    },
+    {
+      "start": "0051C5E5",
+      "end_exclusive": "0051C631",
+      "meaning": "普通层先遍历 +1C 再遍历 +18",
+      "sha256": "b4123780d6a987019d3c5caec8e1a0e3993824cfe97e9380b8684086b286157e",
+      "calls": {}
+    },
+    {
+      "start": "004A747F",
+      "end_exclusive": "004A7519",
+      "meaning": "角色 +1C 以高度系数零投影，传给 +190 第一遍",
+      "sha256": "037aae82cd923cb4310f9d1eecb161af1c2cb6d7c9f52d6e0c64c9294c14ae95",
+      "calls": {
+        "004A74D2": "0x51be50"
+      }
+    },
+    {
+      "start": "0051BE50",
+      "end_exclusive": "0051BE99",
+      "meaning": "按高度系数投影角色的 Y 坐标",
+      "sha256": "4ee896d1c59fc1388547d6458150cd16f5f5f9f703f0ec72fa0e3759cebf96d4",
+      "calls": {
+        "0051BE5D": "0xc5c294"
+      }
+    },
+    {
+      "start": "006FEC80",
+      "end_exclusive": "006FECF3",
+      "meaning": "枪手 +190 调公共绘制",
+      "sha256": "615a680fbc402e204323fad07bcf34df89bb69c85c1423232593d558ab20c3d0",
+      "calls": {
+        "006FECB0": "0xadabe0",
+        "006FECE8": "0x4cdfd0"
+      }
+    },
+    {
+      "start": "0072CAF0",
+      "end_exclusive": "0072CB0F",
+      "meaning": "魔法师 +190 调公共绘制",
+      "sha256": "01321a0ce2600483ad83ceffd4af4dd8fd2c752b9accaf6286ddc76e7f013d01",
+      "calls": {
+        "0072CB0A": "0x4cdfd0"
+      }
+    },
+    {
+      "start": "0075A960",
+      "end_exclusive": "0075AA1A",
+      "meaning": "圣职者 +190 调公共绘制",
+      "sha256": "899f41607c332b360f7398b3fb23ecebba0813551e7cad15459426b1d73d660b",
+      "calls": {
+        "0075A994": "0xadabe0",
+        "0075A9E9": "0xadabe0",
+        "0075AA01": "0xad9230",
+        "0075AA15": "0x4cdfd0"
+      }
+    },
+    {
+      "start": "004CE0A2",
+      "end_exclusive": "004CE0B3",
+      "meaning": "角色公共绘制转交第一次投影和遍次",
+      "sha256": "ebcc11f79e736296d38d47cf4a3bb5cfdfb3b6c74ddf63cbd7a4437efa2babf3",
+      "calls": {
+        "004CE0AE": "0x4c9740"
+      }
+    },
+    {
+      "start": "00472AE0",
+      "end_exclusive": "00472B67",
+      "meaning": "伪装按动作通过 +520 设置或清除",
+      "sha256": "8c98ee36ed06b707abd5203345410d2fd0738c28ff1b5dfc325b1c9911f12d76",
+      "calls": {}
+    },
+    {
+      "start": "007A6F80",
+      "end_exclusive": "007A6F92",
+      "meaning": "角色 +51C 取 +2134 的伪装状态",
+      "sha256": "497229f904858d0affdca6c0fb543f744cac1a576923efeda9219da99d0b871d",
+      "calls": {}
+    },
+    {
+      "start": "004BAE30",
+      "end_exclusive": "004BAE73",
+      "meaning": "角色 +55C 排除本人及伪装的不同组角色",
+      "sha256": "aec714a485016e077666f10ff549669f0d5101366eb3fd9d565d8b14d77d0ec8",
+      "calls": {}
+    },
+    {
+      "start": "004C9740",
+      "end_exclusive": "004C987C",
+      "meaning": "组队战异组角色脚下加算绘制 PVP 图像，帧号为 39 加组号",
+      "sha256": "76ed38ff5bdfea92ca12319940981777bca89d33c8407cc33b97d97550cf3d8e",
+      "calls": {
+        "004C975B": "0x441a70",
+        "004C97B3": "0x56bf90",
+        "004C97D8": "0x404470",
+        "004C982A": "0xba9e40",
+        "004C9852": "0xbb1b10",
+        "004C9859": "0xbac6e0",
+        "004C986D": "0x54a6c0",
+        "004C9874": "0xba9eb0"
+      }
+    },
+    {
+      "start": "004E6D43",
+      "end_exclusive": "004E6D96",
+      "meaning": "角色取用户资料绘制等级与姓名",
+      "sha256": "339443e2e921e5d876b22aeae9f76a7e74e2740be31a9f6d6daf81c5276f8950",
+      "calls": {
+        "004E6D91": "0x4b4b70"
+      }
+    },
+    {
+      "start": "004B4BE2",
+      "end_exclusive": "004B4C23",
+      "meaning": "不同组的伪装玩家不显示昵称",
+      "sha256": "d5643fd7f54d2c195ff1ac33b11b3032cf736131c2c04e246c0e3cb12180d3d6",
+      "calls": {}
+    },
+    {
+      "start": "004B54B4",
+      "end_exclusive": "004B5552",
+      "meaning": "决斗场由目标组号覆盖姓名和等级的文字颜色",
+      "sha256": "24a3f026db721420911dabdda4f520276b2d40e601abf9229637319fb80d6e0e",
+      "calls": {
+        "004B54B4": "0x441a70",
+        "004B54DE": "0x56bf90"
+      }
+    },
+    {
+      "start": "004B5700",
+      "end_exclusive": "004B5883",
+      "meaning": "等级和姓名经字体 +54 共用颜色参数",
+      "sha256": "38abf095a39e8cff33746c103f085f44db9ce16944c2acfb12dd70b73d0470e4",
+      "calls": {
+        "004B5757": "0x440150",
+        "004B57EC": "0x440150"
+      }
+    },
+    {
+      "start": "00B97E93",
+      "end_exclusive": "00B97EB1",
+      "meaning": "字体 +54 传颜色给 +4",
+      "sha256": "f23381d0dfe9ef8b5e97635d09a9539b18cfc4c83170ce6883152536cff6fa81",
+      "calls": {}
+    },
+    {
+      "start": "00BA74C0",
+      "end_exclusive": "00BA7631",
+      "meaning": "字体颜色交换红蓝分量再交给绘制器",
+      "sha256": "fb7466dcbd9e93a1ac243f389467936a32d1b8573b89588fd11e508a15e7bdcb",
+      "calls": {
+        "00BA762C": "0xbcbdf0"
+      }
+    },
+    {
+      "start": "0056C020",
+      "end_exclusive": "0056C0B0",
+      "meaning": "设置比赛模式",
+      "sha256": "b8ae4efc7245e005091ed7952482e7a5660a13e10b1dd539a28fcafe0c7f3ebd",
+      "calls": {
+        "0056C03C": "0xa97b20",
+        "0056C04A": "0xa97c80"
+      }
+    },
+    {
+      "start": "0056C0B0",
+      "end_exclusive": "0056C1D0",
+      "meaning": "房主变化时本房按新席角色显示词条 1607，清准备并刷新房间控件",
+      "sha256": "b7a20b4f409a6bffc3ca914cb6b31bceb8b7121cbb9f375ddfddee40926c9909",
+      "calls": {
+        "0056C0F6": "0x56e250",
+        "0056C11F": "0x56e250",
+        "0056C130": "0xb30c10",
+        "0056C13B": "0xb2eb90",
+        "0056C173": "0xa5bd20",
+        "0056C187": "0xa97b20",
+        "0056C195": "0xa97b20",
+        "0056C1A3": "0xa97c80"
+      }
+    },
+    {
+      "start": "0056C1D0",
+      "end_exclusive": "0056C320",
+      "meaning": "座位请求",
+      "sha256": "6248acefffb0e0bd5ddb30db6fbd1256870699bc4def35e249a16714064092c0",
+      "calls": {
+        "0056C249": "0xb3ca20",
+        "0056C25D": "0xb3cb00",
+        "0056C274": "0xb3cb00",
+        "0056C279": "0xb3db10"
+      }
+    },
+    {
+      "start": "00A2E9DC",
+      "end_exclusive": "00A2EAC6",
+      "meaning": "创建房间命令写入",
+      "sha256": "d559f16a390a0632b01c058aef535cba6f0a25fc3796ec0dcc68bee26d33f56f",
+      "calls": {
+        "00A2E9DC": "0xb3ca20",
+        "00A2E9F3": "0xb3cb00",
+        "00A2EA14": "0xb3cb00",
+        "00A2EA3F": "0xb3cb00",
+        "00A2EA72": "0xb3cb00",
+        "00A2EA7E": "0x43f6b0",
+        "00A2EA95": "0xb3cb00",
+        "00A2EAAA": "0xb3cb00",
+        "00A2EAAF": "0xb3db10"
+      }
+    },
+    {
+      "start": "00A304AE",
+      "end_exclusive": "00A30539",
+      "meaning": "目录选中后打开参战人员窗口",
+      "sha256": "8d4e3d9ac20538278564bf8c265f626878d7a342df937a227c7ea0bbf52c7f78",
+      "calls": {
+        "00A3051A": "0x43a180",
+        "00A30534": "0x951100"
+      }
+    },
+    {
+      "start": "00A2F030",
+      "end_exclusive": "00A2F0CB",
+      "meaning": "窗口 4 记录房号和定位",
+      "sha256": "6fffb20e6d1455c0b51af8b0a39c57e30abbd60cc8ac62aa5e8a5c3d593f94b3",
+      "calls": {
+        "00A2F061": "0xbc9630",
+        "00A2F08B": "0x4401d0"
+      }
+    },
+    {
+      "start": "00A2F0D0",
+      "end_exclusive": "00A2F2C3",
+      "meaning": "按房间状态和空位控制入房及口令",
+      "sha256": "a6bc3cf78b2dd7878d6e0825ddcae6bfd45fcd767da4f9cf8a2d6e8211f30d84",
+      "calls": {
+        "00A2F0FC": "0x43a180",
+        "00A2F118": "0x56bd10",
+        "00A2F179": "0x951100",
+        "00A2F189": "0x4401d0",
+        "00A2F1A4": "0x404470",
+        "00A2F20C": "0xb3ca20",
+        "00A2F226": "0xb3cb00",
+        "00A2F24C": "0xb2eb90",
+        "00A2F257": "0xa5bd20",
+        "00A2F266": "0xb3ca20",
+        "00A2F27F": "0xb3cb00",
+        "00A2F294": "0xb3cb00",
+        "00A2F299": "0xb3db10",
+        "00A2F2BB": "0x4498c0"
+      }
+    },
+    {
+      "start": "00A2F2E0",
+      "end_exclusive": "00A2F709",
+      "meaning": "参战人员八席和职业信息",
+      "sha256": "255caaae517126014891d513f1241e70f0722f99e87705d2bba7839aa3b02068",
+      "calls": {
+        "00A2F2E4": "0x990880",
+        "00A2F2FE": "0x43a180",
+        "00A2F348": "0xbac6e0",
+        "00A2F356": "0xbcbaf0",
+        "00A2F37C": "0x4401d0",
+        "00A2F38D": "0xbac6e0",
+        "00A2F39B": "0xbcbaf0",
+        "00A2F3C1": "0x56bc80",
+        "00A2F407": "0xa2efd0",
+        "00A2F421": "0xba9e40",
+        "00A2F439": "0xbac6e0",
+        "00A2F447": "0xbcbaf0",
+        "00A2F461": "0x4401d0",
+        "00A2F48B": "0xbac6e0",
+        "00A2F49C": "0xbcbaf0",
+        "00A2F4A3": "0xba9eb0",
+        "00A2F4B1": "0x43fe10",
+        "00A2F4BE": "0xba9e40",
+        "00A2F4C8": "0x56d6d0",
+        "00A2F4D9": "0xbcbaf0",
+        "00A2F4E0": "0xba9eb0",
+        "00A2F4EA": "0x56d680",
+        "00A2F4FB": "0xbcbaf0",
+        "00A2F506": "0x440150",
+        "00A2F515": "0x4401d0",
+        "00A2F57A": "0xbcbaf0",
+        "00A2F5A8": "0x4401d0",
+        "00A2F5BC": "0xb30c10",
+        "00A2F5DD": "0xb30c10",
+        "00A2F655": "0x4401d0",
+        "00A2F676": "0x4e4be0",
+        "00A2F6AD": "0x4e4be0"
+      }
+    },
+    {
+      "start": "00A2F720",
+      "end_exclusive": "00A2F7C6",
+      "meaning": "窗口标题和参加决斗按钮",
+      "sha256": "f483c675108b9e509092fb12b84218cc1392cb0595d86534bf2e8480be3aac29",
+      "calls": {
+        "00A2F733": "0xbb1b10",
+        "00A2F765": "0xb2eb90",
+        "00A2F7A9": "0xb2eb90"
+      }
+    },
+    {
+      "start": "00A9B708",
+      "end_exclusive": "00A9B7DE",
+      "meaning": "房主按命中席号开关空位或传入目标编号打开窗口 57",
+      "sha256": "1dac703407faf31d34b9d3ea2a86e7b6e2426f2eebe9a72c8559cde63bebff8a",
+      "calls": {
+        "00A9B70A": "0xa976a0",
+        "00A9B717": "0x4401d0",
+        "00A9B729": "0x56c290",
+        "00A9B758": "0x56c1d0",
+        "00A9B776": "0x951100",
+        "00A9B782": "0x56c290",
+        "00A9B7A2": "0x56c1d0",
+        "00A9B7C3": "0x56c1d0",
+        "00A9B7D9": "0x951100"
+      }
+    },
+    {
+      "start": "00426C02",
+      "end_exclusive": "00426C5A",
+      "meaning": "通知 10 按席号、原因读取，按原因分派",
+      "sha256": "eba2b73a2b8da0ff6a7c42ac939262da08d9ab2ac5977f610aaad61c2d2ac254",
+      "calls": {
+        "00426C14": "0xbc8210",
+        "00426C1F": "0xbc8210"
+      }
+    },
+    {
+      "start": "00426D1E",
+      "end_exclusive": "00426E22",
+      "meaning": "从本房取原席成员，本人弹窗 43，其他成员写类别 23",
+      "sha256": "f7912750e9b13c66bfb3aedb0f86054f79f968680e55559515b1bdd7d56791c8",
+      "calls": {
+        "00426D34": "0x56bc80",
+        "00426D49": "0x404470",
+        "00426D5D": "0xb2eb90",
+        "00426D6F": "0x951100",
+        "00426D7E": "0xb2eb90",
+        "00426D90": "0x951100",
+        "00426DB5": "0xb30c10",
+        "00426DC0": "0xb2eb90",
+        "00426DD7": "0xb30c10",
+        "00426DE2": "0xb2eb90",
+        "00426E18": "0xa5bd20"
+      }
+    },
+    {
+      "start": "009B4386",
+      "end_exclusive": "009B43C7",
+      "meaning": "踢除确认按钮",
+      "sha256": "df2e87a21cc3a3d17af9e4d84f97b3516c92e85ab73fc3307c08a995a5114f87",
+      "calls": {
+        "009B439A": "0xb2eb90",
+        "009B43B7": "0xb2eb90"
+      }
+    },
+    {
+      "start": "009B43E0",
+      "end_exclusive": "009B44D0",
+      "meaning": "确认时按目标编号重新查席发送 FE",
+      "sha256": "1a2ccd1ef4616be07dec15d00fccf5d9c6f8d228f644bc109c1ce4a0cb4db916",
+      "calls": {
+        "009B4404": "0x56e250",
+        "009B4441": "0x4498c0",
+        "009B4473": "0x4498c0",
+        "009B44BE": "0x56c1d0"
+      }
+    },
+    {
+      "start": "009B44E0",
+      "end_exclusive": "009B45E4",
+      "meaning": "格式化目标名和弹窗几何",
+      "sha256": "059612280760fcb4f3a8454774c18056d62822698a6d40128287e5ee3d8ae355",
+      "calls": {
+        "009B4501": "0x56e250",
+        "009B4518": "0xb30c10",
+        "009B4523": "0xb2eb90",
+        "009B45A1": "0xbc9630",
+        "009B45BB": "0xbc9630",
+        "009B45D5": "0xbc9630"
+      }
+    },
+    {
+      "start": "0056BD10",
+      "end_exclusive": "0056BD4F",
+      "meaning": "查可用席位",
+      "sha256": "4a8e9f90def30b2b3cf0735b875a0c4ee01d31b3e0f91d683a082980d64562a2",
+      "calls": {}
+    },
+    {
+      "start": "00A30666",
+      "end_exclusive": "00A30760",
+      "meaning": "快速进入与练习请求",
+      "sha256": "6a50bf16349c2d1ea2fe5104ebb2002f8f06a2d2fae03975a70a880141283a1b",
+      "calls": {
+        "00A30666": "0xb3ca20",
+        "00A3067B": "0xb3cb00",
+        "00A30680": "0xb3db10",
+        "00A3069A": "0x4498c0",
+        "00A306CA": "0xb3ca20",
+        "00A306DF": "0xb3cb00",
+        "00A306EF": "0xb2eb90",
+        "00A30708": "0xb3cb00",
+        "00A3072F": "0xb3cb00",
+        "00A30744": "0xb3cb00",
+        "00A30759": "0xb3cb00"
+      }
+    },
+    {
+      "start": "00A997B0",
+      "end_exclusive": "00A99880",
+      "meaning": "练习 AI 表路径与读取",
+      "sha256": "24c8ef74290841191545689817321bfb7d796351eefd8293fd6fd9215b742161",
+      "calls": {}
+    },
+    {
+      "start": "00A9BBEE",
+      "end_exclusive": "00A9BC35",
+      "meaning": "练习对手、地图和场景状态",
+      "sha256": "89ae8ac2ab25d8113ef2589f2d83ec825e49ebe7e6d0a4f0b2b1b9ab4bcd6497",
+      "calls": {
+        "00A9BC30": "0xb1c2a0"
+      }
+    },
+    {
+      "start": "00B1D538",
+      "end_exclusive": "00B1D5F3",
+      "meaning": "练习场地图及一号席对手",
+      "sha256": "5bbd39b7ed01f61152a163ce12d5a503aff6bf71c955a246dcf39a97b6c1a715",
+      "calls": {
+        "00B1D583": "0xa97ef0",
+        "00B1D58B": "0xb03c90",
+        "00B1D5C6": "0x56bf90",
+        "00B1D5EE": "0xb1bcb0"
+      }
+    },
+    {
+      "start": "00A97500",
+      "end_exclusive": "00A97533",
+      "meaning": "更换练习对手",
+      "sha256": "876f5aa7550bba7d57f110309cd3ea2968c4811cd6ee76b0a9f101fc0c871a64",
+      "calls": {
+        "00A9752E": "0xb1bcb0"
+      }
+    },
+    {
+      "start": "00B1BCB0",
+      "end_exclusive": "00B1BEB1",
+      "meaning": "移除旧对手，使用 7A2940 创建 APC",
+      "sha256": "52b216c7861f1a663ccef3c10eb8d42b9bf25b41b7a4ca5e20b632d5f156c2d6",
+      "calls": {
+        "00B1BD4F": "0xb1a260",
+        "00B1BD58": "0x7a2940"
+      }
+    },
+    {
+      "start": "00A994D4",
+      "end_exclusive": "00A9950B",
+      "meaning": "地图选择项的索引",
+      "sha256": "3363eb50a5dc767dc3f5c00c4026495730eb8b1434faeb738cd59076110cc88e",
+      "calls": {}
+    },
+    {
+      "start": "00A992B5",
+      "end_exclusive": "00A992D9",
+      "meaning": "地图索引的两字节写入",
+      "sha256": "0650cfb6ff9ef7ffca3d38c6b325f302903d32e7f237c02494090f6a4bb4ffd2",
+      "calls": {
+        "00A992B5": "0xb3ca20",
+        "00A992CF": "0xb3cb00",
+        "00A992D4": "0xb3db10"
+      }
+    },
+    {
+      "start": "00A9B86E",
+      "end_exclusive": "00A9B919",
+      "meaning": "比赛模式请求",
+      "sha256": "1c7aad21c12aeb061691bc28635d97bc5fc8633624363226a3dc0952860c16cd",
+      "calls": {
+        "00A9B86E": "0xb3ca20",
+        "00A9B896": "0xb3ca20",
+        "00A9B8B5": "0xb3ca20",
+        "00A9B8DA": "0xb3ca20",
+        "00A9B8FF": "0xb3ca20",
+        "00A9B914": "0xb3cb00"
+      }
+    },
+    {
+      "start": "00A973B0",
+      "end_exclusive": "00A974FF",
+      "meaning": "先把本人映射到第零行，网络席号不变",
+      "sha256": "85339b47bd4f255d718250f17852bef23d3564273313f391ba1282d7d9823e16",
+      "calls": {
+        "00A97410": "0x56c290",
+        "00A97428": "0x56bc80"
+      }
+    },
+    {
+      "start": "00A976A0",
+      "end_exclusive": "00A9771A",
+      "meaning": "由显示行矩形反查实际席号",
+      "sha256": "0729aad3e09e6a1fd03996bc09bce95fea91ee454d253982df2f1f6ff91566ff",
+      "calls": {}
+    },
+    {
+      "start": "00A97720",
+      "end_exclusive": "00A97B18",
+      "meaning": "按频道、观察席、队伍和准备标记判断能否开局",
+      "sha256": "6834681073e10ad3cd0896bb0adc86a05d84c457821efce4bbe383c1b06288e7",
+      "calls": {
+        "00A9776E": "0x4401d0",
+        "00A978A5": "0x56e250",
+        "00A97917": "0x56bf90",
+        "00A97A9C": "0x440150",
+        "00A97AD4": "0xa2efd0"
+      }
+    },
+    {
+      "start": "00A97B20",
+      "end_exclusive": "00A97C77",
+      "meaning": "开局条件控制开始按钮及禁用状态",
+      "sha256": "157ee17a4824feca3738a618ef538e6cf83fa8d5a27a9857e7df1be4436e5892",
+      "calls": {
+        "00A97B51": "0x4401d0",
+        "00A97B86": "0xb90910",
+        "00A97B9F": "0xb90910",
+        "00A97BD7": "0xa97720",
+        "00A97BFD": "0xb90910",
+        "00A97C0D": "0x56c290",
+        "00A97C52": "0xb90910",
+        "00A97C6F": "0xb90910"
+      }
+    },
+    {
+      "start": "00A99B72",
+      "end_exclusive": "00A99BCB",
+      "meaning": "本机选队箭头和下拉框位置",
+      "sha256": "0222f44c6d4c1d38e0b21d79e672e367fd2938a3cc63a1fcc41a2e2c5dd6f674",
+      "calls": {
+        "00A99B72": "0xa97b20",
+        "00A99B79": "0xa97c80",
+        "00A99B7E": "0x56c290",
+        "00A99B90": "0xbc9630",
+        "00A99BA2": "0xbc9630",
+        "00A99BBD": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A9A453",
+      "end_exclusive": "00A9A63F",
+      "meaning": "两种下拉列表、条目帧表及布局",
+      "sha256": "bc1d7104d9ca7a4911bbcb4c312890e2be637abd457b38432a1dbfac019964da",
+      "calls": {
+        "00A9A458": "0x9852c0",
+        "00A9A4B8": "0x5847c0",
+        "00A9A4D5": "0xbc9630",
+        "00A9A533": "0x5847c0",
+        "00A9A5F2": "0x5847c0",
+        "00A9A60F": "0xbc9630"
+      }
+    },
+    {
+      "start": "00A9BC75",
+      "end_exclusive": "00A9BDA1",
+      "meaning": "本人选队后取真实席号发送命令 55",
+      "sha256": "0114979721a4f4e12c6c98f66480a0738883c04933f3cf23447360fb057dad58",
+      "calls": {
+        "00A9BC90": "0x56bf90",
+        "00A9BCC7": "0x56c290",
+        "00A9BCE4": "0xb90910",
+        "00A9BCF4": "0x4498c0",
+        "00A9BD02": "0x56bf90",
+        "00A9BD39": "0x56c290",
+        "00A9BD73": "0x56c290",
+        "00A9BD86": "0x56c1d0",
+        "00A9BD99": "0x4498c0"
+      }
+    },
+    {
+      "start": "00A9BE50",
+      "end_exclusive": "00A9C01E",
+      "meaning": "普通频道发 56，类型 9、10 房主另走 209",
+      "sha256": "a26ec324f214f91800fd99a578ee5481e92bc62896a6d653e9802746f8083473",
+      "calls": {
+        "00A9BE50": "0xb3ca20",
+        "00A9BE6F": "0xb3cb00",
+        "00A9BE74": "0xb3db10",
+        "00A9BEC0": "0x56c290",
+        "00A9BEF7": "0xa97720",
+        "00A9BF4F": "0x4401d0",
+        "00A9BFAA": "0xb3ca20",
+        "00A9BFB3": "0xb3ca20",
+        "00A9BFF5": "0xb3ca20",
+        "00A9C014": "0xb3cb00",
+        "00A9C019": "0xb3db10"
+      }
+    },
+    {
+      "start": "00440150",
+      "end_exclusive": "0044015F",
+      "meaning": "判断类型 7",
+      "sha256": "c0f0cca74956090ace46c84705064ee8fa495df9ea65e7bc1cc2dac5ebf5c526",
+      "calls": {}
+    },
+    {
+      "start": "004401D0",
+      "end_exclusive": "004401E6",
+      "meaning": "判断类型 9 和 10",
+      "sha256": "730dd978aebccff7ce5bb6e5a38ecad5c68a87830a9191c7970814a258f1f166",
+      "calls": {}
+    },
+    {
+      "start": "004186AC",
+      "end_exclusive": "0041871E",
+      "meaning": "命令 56 失败码 18、22 和 14 的不同消费者",
+      "sha256": "36d16cad0255321d9126e7c137f5b50b4bd99287ff623745a21c85dae9491e5b",
+      "calls": {
+        "004186C1": "0xbc8210"
+      }
+    },
+    {
+      "start": "0042E6C5",
+      "end_exclusive": "0042E7EB",
+      "meaning": "通知 42 核对本人房号，地图或模式变更才发送 56 撤销",
+      "sha256": "56375a864159a040dc4720ff9dcfd5c32e112653b7b15e140dedb7506e0e04a1",
+      "calls": {
+        "0042E6E7": "0xbc8250",
+        "0042E6F2": "0xbc8210",
+        "0042E700": "0xbc8210",
+        "0042E70C": "0xbc8250",
+        "0042E71A": "0xbc8210",
+        "0042E72C": "0xbc82a0",
+        "0042E772": "0x43a180",
+        "0042E7D5": "0xb3ca20",
+        "0042E7E1": "0x40f9d0",
+        "0042E7E6": "0xb3db10"
+      }
+    },
+    {
+      "start": "0042E899",
+      "end_exclusive": "0042E94B",
+      "meaning": "通知 43 核对本人房号与模式，模式变更发送 56 撤销",
+      "sha256": "a4a35e104771631587fe2be0fde79ec339a2bd055e925eb7a9baece438cacfee",
+      "calls": {
+        "0042E8AF": "0xbc8250",
+        "0042E8BD": "0xbc8210",
+        "0042E8C8": "0xbc8210",
+        "0042E8FE": "0x43a180",
+        "0042E935": "0xb3ca20",
+        "0042E941": "0x40f9d0",
+        "0042E946": "0xb3db10"
+      }
+    },
+    {
+      "start": "0042ECD4",
+      "end_exclusive": "0042ED38",
+      "meaning": "通知 44 读实际席号及准备字节",
+      "sha256": "5b85c0268523eddc07941afeff2796a84de14e90cba4e6af5f1d70d954f01a0d",
+      "calls": {
+        "0042ECE9": "0xbc8210",
+        "0042ECF7": "0xbc8210",
+        "0042ED2B": "0x56bd50"
+      }
+    },
+    {
+      "start": "0056BD50",
+      "end_exclusive": "0056BD6E",
+      "meaning": "更新 10DC0E0 的席位标志并跳转 A97B20 刷新按钮",
+      "sha256": "e812c08f0b8d947775669529a06dd4131fc2889ac4df506ca6dd1722de687a31",
+      "calls": {}
+    },
+    {
+      "start": "0042ED38",
+      "end_exclusive": "0042EDCF",
+      "meaning": "通知 45 读地图索引和模式，进入战斗阶段 1",
+      "sha256": "87f05d1b9f9b54f8fa43fa91bbe57188fbe18353842afcfac633379c459e32b5",
+      "calls": {
+        "0042ED60": "0xbc8210",
+        "0042ED6E": "0xbc8210",
+        "0042EDC0": "0xb1c2a0"
+      }
+    },
+    {
+      "start": "00A63A27",
+      "end_exclusive": "00A63AF4",
+      "meaning": "场景 4 和 9 依发言页选择 5 或 11",
+      "sha256": "972991060be219602e10fd2103b9d26ebf974c96fb561535642001d921a97aa2",
+      "calls": {
+        "00A63A71": "0x441a70"
+      }
+    },
+    {
+      "start": "00A643ED",
+      "end_exclusive": "00A64416",
+      "meaning": "向 A62E80 传入发言类型和文本",
+      "sha256": "8f15574b4ab7e4263854b5882e6b1b3b9824c94f0587d3b9bb3d463a52b0b4fa",
+      "calls": {
+        "00A64411": "0xa62e80"
+      }
+    },
+    {
+      "start": "00A632AE",
+      "end_exclusive": "00A632C9",
+      "meaning": "命令 17 写入发言类型",
+      "sha256": "224d089c5a76ce879bb8231f0081db717df5a6440b3ae0863d0a97c90b23095d",
+      "calls": {
+        "00A632B0": "0xb3ca20",
+        "00A632C4": "0xb3cb00"
+      }
+    },
+    {
+      "start": "00A63437",
+      "end_exclusive": "00A63478",
+      "meaning": "常规发言写入 UID、零字段和正文",
+      "sha256": "5a00d3bfe108ffbd7aade790a8179ecc6ea75f382356e2bc545450c7191a7fda",
+      "calls": {
+        "00A63449": "0xb3cb00",
+        "00A63461": "0xb3cb00",
+        "00A63473": "0x43f6b0"
+      }
+    },
+    {
+      "start": "00A97EF0",
+      "end_exclusive": "00A97F2C",
+      "meaning": "根据索引定位地图路径",
+      "sha256": "1f20be5ef23e711f23c80f62a86f7db641362c6bded333188b64457dbaeda445",
+      "calls": {}
+    },
+    {
+      "start": "00B1CE28",
+      "end_exclusive": "00B1CE6D",
+      "meaning": "加载比赛地图",
+      "sha256": "5869e0998921f8814cf338defe58c463eb1b02556eb298590d5114817ce92410",
+      "calls": {
+        "00B1CE32": "0xa97ef0",
+        "00B1CE3A": "0xb03c90"
+      }
+    },
+    {
+      "start": "0051E180",
+      "end_exclusive": "0051E208",
+      "meaning": "更新对象后执行普通碰撞，再分派 +2A4 待发送状态",
+      "sha256": "498133c962519d030d5fa02769193e80929bae0dafc8e58abeddb3af4f2bd000",
+      "calls": {
+        "0051E1CF": "0x51d8c0"
+      }
+    },
+    {
+      "start": "0051D8C0",
+      "end_exclusive": "0051D948",
+      "meaning": "外层攻击源 +B4，内层受击者 +DC，受击控制权检查与 +248",
+      "sha256": "c8fb14b3570571ca1808be5a33208d2da12446ff9f2ebb95d82c3257f4fda6ce",
+      "calls": {
+        "0051D914": "0x4a8e70"
+      }
+    },
+    {
+      "start": "004A8E70",
+      "end_exclusive": "004A8E90",
+      "meaning": "对象 +16C 和本机控制者 10DC134 的比较",
+      "sha256": "1e687c77e5995abc51c038508429fd279dadda37a29c74d7a8e54de17988beba",
+      "calls": {}
+    },
+    {
+      "start": "004FED50",
+      "end_exclusive": "004FEF2B",
+      "meaning": "攻击许可、阵营、命中历史、接触框、受击检查与命中",
+      "sha256": "441f85863996c44830b663841868625012984e70a01062bd616be3f0aa2a7b95",
+      "calls": {
+        "004FED79": "0x4a8e70",
+        "004FED84": "0x4a8e70",
+        "004FEF25": "0x4faf50"
+      }
+    },
+    {
+      "start": "004BDEA0",
+      "end_exclusive": "004BDF35",
+      "meaning": "主体与附加动画攻击框",
+      "sha256": "82c65ba8ea6396ef3005ae3869ceac8effc6e4fe675e5b3cb43165b430fa7f71",
+      "calls": {
+        "004BDEC6": "0x4fa010",
+        "004BDF09": "0x4fa010"
+      }
+    },
+    {
+      "start": "004FAF50",
+      "end_exclusive": "004FB38B",
+      "meaning": "指定接触框、STUCK、随机数与对等命中 13",
+      "sha256": "69a458a16ff33fe3f4f9b5a5549fa3d8e064f34816c49e720270bc8524a1dce5",
+      "calls": {
+        "004FAFFA": "0xb30c10",
+        "004FB115": "0x441a70",
+        "004FB124": "0x43fbb0",
+        "004FB14D": "0xbc7400",
+        "004FB172": "0xb30c10",
+        "004FB188": "0xb30c10",
+        "004FB1AF": "0x92b830",
+        "004FB2A2": "0xc5c294",
+        "004FB2C3": "0xc5c294",
+        "004FB2E4": "0xc5c294",
+        "004FB305": "0xc5c294",
+        "004FB326": "0xc5c294",
+        "004FB35C": "0x92b830"
+      }
+    },
+    {
+      "start": "00944608",
+      "end_exclusive": "00944860",
+      "meaning": "解码 13，双方身份查找和六次虚函数回调",
+      "sha256": "fde51edf545e10608b08991eb8a89061b5f6c1af51814c2e305c2d816dee901c",
+      "calls": {
+        "00944648": "0xc5c294",
+        "00944683": "0x51cc50",
+        "009446B5": "0x51cc50"
+      }
+    },
+    {
+      "start": "004FD040",
+      "end_exclusive": "004FD181",
+      "meaning": "待发送状态与本机回放",
+      "sha256": "f2a0fd0f494f8c223b31c85d7cad96623d5642fa24202a72a41e673c50f3ed0b",
+      "calls": {}
+    },
+    {
+      "start": "00785647",
+      "end_exclusive": "0078584E",
+      "meaning": "鬼剑士当前状态 1A 和 20，成功接触后申请抓取确认",
+      "sha256": "85b99258ed071fb4638352502417eeace61176c34ef87249fbb321cc2fe89060",
+      "calls": {
+        "00785678": "0x4a8e70",
+        "007856E2": "0x407070",
+        "007856EB": "0x407070",
+        "00785701": "0x407070",
+        "0078576A": "0x4a8e70",
+        "007857C8": "0x407070",
+        "007857DE": "0x407070",
+        "007857F8": "0x407070",
+        "0078580E": "0x407070",
+        "00785824": "0x407070"
+      }
+    },
+    {
+      "start": "004BC280",
+      "end_exclusive": "004BC362",
+      "meaning": "受击类别、防御响应、冰冻和石化的可抓取判断",
+      "sha256": "f1793512af13545607bdfa2abfbdd5e32a38207bec7938c5b8853ebaa4e4773e",
+      "calls": {}
+    },
+    {
+      "start": "0079624F",
+      "end_exclusive": "0079631F",
+      "meaning": "嗜魂之手确认目标",
+      "sha256": "0329df0460cb2fea06cece5ade0b6bd2fbbaceaa83b323f6ef8950b19107482d",
+      "calls": {
+        "0079626F": "0x51cce0"
+      }
+    },
+    {
+      "start": "007976E4",
+      "end_exclusive": "007978E5",
+      "meaning": "裂波斩确认目标、上挑与即时命中",
+      "sha256": "781e65b59a4c670e26a5fc67f0b876954024a67a1d3a7b31a7b9b419e7ad28b6",
+      "calls": {
+        "00797725": "0x51cce0",
+        "0079787B": "0x4a8e70",
+        "007978CD": "0x4faf50"
+      }
+    },
+    {
+      "start": "007892F6",
+      "end_exclusive": "007893BA",
+      "meaning": "裂波斩下劈由施放端派发另一次命中",
+      "sha256": "46f4b73088f218ef88230054553bfa359b3d9b5cdc30138737ac2f462b83d1f4",
+      "calls": {
+        "00789305": "0x4a8e70",
+        "007893B5": "0x4faf50"
+      }
+    },
+    {
+      "start": "0078AC16",
+      "end_exclusive": "0078ACBB",
+      "meaning": "嗜魂之手吸取由施放端派发命中",
+      "sha256": "adf21e2a67227365532826815cbf6ef29d341fe63ebb918c7f7cb1f893945980",
+      "calls": {
+        "0078AC21": "0x4a8e70",
+        "0078ACB6": "0x4faf50"
+      }
+    },
+    {
+      "start": "005C5110",
+      "end_exclusive": "005C5168",
+      "meaning": "由受击控制端申请并立即交付状态九",
+      "sha256": "fb4248f4c9cd0ad6893ddc1e673a37e7d7973679e79e05c2bcf4121425f9a450",
+      "calls": {
+        "005C513B": "0x4a8e70"
+      }
+    },
+    {
+      "start": "005C5170",
+      "end_exclusive": "005C53D0",
+      "meaning": "抓取目标位置随附加对象更新",
+      "sha256": "c3a423f04828d2ee12359b92e3c98aa3503d700b9ee2cf99e735a2cc7c6cbc5a",
+      "calls": {
+        "005C52E9": "0xbc7400",
+        "005C5347": "0xc5c294",
+        "005C53C1": "0xadabe0"
+      }
+    },
+    {
+      "start": "0078542E",
+      "end_exclusive": "00785550",
+      "meaning": "抓取释放时在目标控制端提交状态四",
+      "sha256": "e95cb0c26dadd96a1a8c1602a693da77a1af3c623eee813f1d2d517822070a34",
+      "calls": {
+        "0078543F": "0x4a8e70",
+        "007854DC": "0x407070",
+        "007854EB": "0x407070",
+        "007854FE": "0x407070",
+        "00785511": "0x407070",
+        "00785524": "0x407070"
+      }
+    },
+    {
+      "start": "0075DB6E",
+      "end_exclusive": "0075DD22",
+      "meaning": "虎袭由被抛者控制端发状态和直击",
+      "sha256": "ad33fd0bb919249474fe5e891924d870016b5d3343ce25e2a0167d007ab48a07",
+      "calls": {
+        "0075DB7C": "0x4a8e70",
+        "0075DC30": "0x407070",
+        "0075DC3F": "0x407070",
+        "0075DC52": "0x407070",
+        "0075DC6B": "0x407070",
+        "0075DC84": "0x407070",
+        "0075DD1C": "0x4faf50"
+      }
+    },
+    {
+      "start": "00524FE3",
+      "end_exclusive": "00524FF8",
+      "meaning": "出血槽创建循环 ANI",
+      "sha256": "9887c42bb98ebe763ca97cb328cfbdac805b2b9519cfebf09bdd1ae03fc0e324",
+      "calls": {
+        "00524FEE": "0xade260"
+      }
+    },
+    {
+      "start": "00524AAD",
+      "end_exclusive": "00524AC2",
+      "meaning": "保存槽 +8 的动画实例",
+      "sha256": "d2eb03fd48100eb9664c34856b34487c51ee3ea893524f435810a1d8279aa83c",
+      "calls": {}
+    },
+    {
+      "start": "00526460",
+      "end_exclusive": "005264B5",
+      "meaning": "按状态编号选择绘制分支",
+      "sha256": "458d20c399a2a9a7ea546006e63ad33e235cb62eaf105f068e9f899b766dd7d8",
+      "calls": {}
+    },
+    {
+      "start": "005266CB",
+      "end_exclusive": "0052682F",
+      "meaning": "出血叠色及槽 +8 的前层动画绘制",
+      "sha256": "c40c5d5dfab4f536b65caeb4f88b4651d38187a7028ccfbc9e17b3f60c397b67",
+      "calls": {
+        "00526758": "0xc5c294",
+        "005267E7": "0xadabe0",
+        "00526810": "0xc5c294",
+        "00526824": "0xad9230"
+      }
+    },
+    {
+      "start": "00528470",
+      "end_exclusive": "005284C5",
+      "meaning": "出血结算节拍",
+      "sha256": "dce9919a943f084dfc33aaee1724f01b77eb364656396a3fe8f4e988e766d2a6",
+      "calls": {}
+    },
+    {
+      "start": "00528A7E",
+      "end_exclusive": "00528AA7",
+      "meaning": "更新出血节拍并播放声音",
+      "sha256": "a721d51d49e764ece41556ac13577fba3c9d7bf142ccc34dd70fa2f16993121e",
+      "calls": {}
+    },
+    {
+      "start": "004CBE6E",
+      "end_exclusive": "004CBFEB",
+      "meaning": "死亡请求检查控制权、当前状态和待发状态，状态九不自行倒地",
+      "sha256": "347b402fbd1c93228ee76ecb9a85859d11381a49adc0d030ef92a4c8343b41f8",
+      "calls": {
+        "004CBE70": "0x4a8e70",
+        "004CBF6D": "0x407070",
+        "004CBF88": "0x407070",
+        "004CBF97": "0x407070",
+        "004CBFAA": "0x407070",
+        "004CBFB7": "0x407070",
+        "004CBFC4": "0x407070"
+      }
+    },
+    {
+      "start": "004CCB8A",
+      "end_exclusive": "004CCBE6",
+      "meaning": "倒地后申请状态五及参数一",
+      "sha256": "7dcf4ac85c35cd195dffd21a3924800edb9e105e492f300963b226d550dffb67",
+      "calls": {
+        "004CCBD2": "0x407070"
+      }
+    },
+    {
+      "start": "004ED097",
+      "end_exclusive": "004ED0AE",
+      "meaning": "角色公共动作分派",
+      "sha256": "0b2efe5cb7fc6e2d7f076a5befb3d7a723d17c1f51bcf9077371c9926c6187f0",
+      "calls": {}
+    },
+    {
+      "start": "004ED210",
+      "end_exclusive": "004ED28C",
+      "meaning": "状态五读动作时钟，满一秒调用虚表 +70C 并设置一次性标记",
+      "sha256": "0094d4e92fa333740fee706f015954f3d9c778ef536a14641cf48840b9544ec4",
+      "calls": {}
+    },
+    {
+      "start": "004DE950",
+      "end_exclusive": "004DEA1F",
+      "meaning": "本机角色在决斗场上报最后攻击者编号",
+      "sha256": "cc4441b8731f8f257a0b95ed3326a39914e3e34567ae403db26e4ee5e0fb4676",
+      "calls": {
+        "004DE9AF": "0xb3ca20",
+        "004DE9F2": "0xb3cb00",
+        "004DE9F7": "0xb3db10"
+      }
+    },
+    {
+      "start": "004BE060",
+      "end_exclusive": "004BE223",
+      "meaning": "控制端 HP 请求、发送与 +410 实际写入",
+      "sha256": "9359e0f4fd15d70701c1ce3410df050aaa5faf1254727e1c3025f57417af708e",
+      "calls": {
+        "004BE069": "0x4a8e70"
+      }
+    },
+    {
+      "start": "00943C40",
+      "end_exclusive": "00943C63",
+      "meaning": "收到 0C 后以 +410 写入远端角色",
+      "sha256": "eda4def06aef3988de3d3bf18304eaed83d1837080acc2cdcc46f9ddf438d4aa",
+      "calls": {}
+    },
+    {
+      "start": "0072C3D0",
+      "end_exclusive": "0072C3D9",
+      "meaning": "魔法师转交公共角色 HP 入口",
+      "sha256": "03499bf35986d65b6d8327cd3b5b0c6f843bc93c6960b63874549ed48e9091f7",
+      "calls": {}
+    },
+    {
+      "start": "004CF2A0",
+      "end_exclusive": "004CF2B9",
+      "meaning": "各职业写入 HP 时先调用 IRDCharacter 公共入口",
+      "sha256": "105e6dcd20b5dc30531a5ac41c42c8edb48e26f069017628bb44baea0131f80b",
+      "calls": {
+        "004CF2B4": "0x4ef530"
+      }
+    },
+    {
+      "start": "004EF6D2",
+      "end_exclusive": "004EF731",
+      "meaning": "实际写入 HP 后检查场景 4、死亡与 56BF90 分队",
+      "sha256": "07e81924b88ff4e75f9f2289c2d33ea1058d4f9906a2d553c96e45907fe4b870",
+      "calls": {
+        "004EF6DD": "0x4c3a30",
+        "004EF722": "0x56bf90"
+      }
+    },
+    {
+      "start": "004EF731",
+      "end_exclusive": "004EF7A1",
+      "meaning": "遍历八席 +288，排除 +6DC 和 +400，按 +1D0 比较存活同组角色",
+      "sha256": "ccd30c203fb48ca930b84ccea810c41367e4111fea75c74966fd54878e5e1b8e",
+      "calls": {}
+    },
+    {
+      "start": "004EF7A1",
+      "end_exclusive": "004EF88D",
+      "meaning": "54AAC0 慢动作，创建最后一击前景 ANI，按角色三轴与 +210 定位，关闭受击框",
+      "sha256": "d902a8100f7259509eef12e732b380404766b2c764cd4110d2064f32194a167e",
+      "calls": {
+        "004EF7C6": "0x54aac0",
+        "004EF7EE": "0xade260",
+        "004EF81B": "0x4ba680",
+        "004EF83D": "0x51f090"
+      }
+    },
+    {
+      "start": "004BA680",
+      "end_exclusive": "004BA6A4",
+      "meaning": "前景对象构造使用 4A1690 和 D248F4",
+      "sha256": "990c22d1c5ffde492fe4a3852020fc1fab19b7dd8e57894b23b5c2bf941b1fa6",
+      "calls": {
+        "004BA692": "0x4a1690"
+      }
+    },
+    {
+      "start": "004C3940",
+      "end_exclusive": "004C3A28",
+      "meaning": "对照领主最后一击的 ANI 和绘制层",
+      "sha256": "1a716fae0412ed35bf2003be724b27df0f3108bc1c4ebe87f2ccae947e2c76b6",
+      "calls": {
+        "004C3981": "0xade260",
+        "004C39B3": "0x4a1690",
+        "004C39DA": "0x51f090",
+        "004C39EC": "0xc5c294",
+        "004C39FA": "0xc5c294",
+        "004C3A07": "0xc5c294"
+      }
+    },
+    {
+      "start": "004C3F1A",
+      "end_exclusive": "004C3F8C",
+      "meaning": "对照领主慢动作和 R_STAGE_FINALE 分支",
+      "sha256": "d4c5f767f368e710668ae4da353983350bfca5a092210b26c1da11670aa89c92",
+      "calls": {
+        "004C3F45": "0x54aac0",
+        "004C3F55": "0x4498c0",
+        "004C3F66": "0x4c3940"
+      }
+    },
+    {
+      "start": "007A7E00",
+      "end_exclusive": "007A7E17",
+      "meaning": "读写 +2C7E 不在场标志",
+      "sha256": "f771ef9601c71234861864493a5a9d6e8852fba89ec17b33340d097962a90783",
+      "calls": {}
+    },
+    {
+      "start": "0043E430",
+      "end_exclusive": "0043E437",
+      "meaning": "角色 +210 读 +1F0",
+      "sha256": "57bb587e805183888e4b6b7e25e17536420c8696f1436df0ddd8f2492c05fc1d",
+      "calls": {}
+    },
+    {
+      "start": "007A7030",
+      "end_exclusive": "007A7040",
+      "meaning": "角色 +2F4 写入受击框开关",
+      "sha256": "2e81b195276ac7924b28d83e114eeebae3782de2f8783c445d16c43594bd706e",
+      "calls": {}
+    },
+    {
+      "start": "0054AAC0",
+      "end_exclusive": "0054AB4D",
+      "meaning": "以实际时刻启动慢动作并写入速度参数",
+      "sha256": "04eafea3b544d6c05ca973cc7251a971b5531a68375ab2e361906cc51bfe96cd",
+      "calls": {
+        "0054AB04": "0xc5c294",
+        "0054AB1D": "0xc5c294",
+        "0054AB36": "0xc5c294"
+      }
+    },
+    {
+      "start": "00550468",
+      "end_exclusive": "00550476",
+      "meaning": "世界每帧调用 549430",
+      "sha256": "50447393a70b28de236f7afa200577f6df70da9318201da31f0acf2460cea8e0",
+      "calls": {
+        "00550471": "0x549430"
+      }
+    },
+    {
+      "start": "00549430",
+      "end_exclusive": "005495A6",
+      "meaning": "按实际时差切换速度并恢复",
+      "sha256": "0203199b743a7788e81ae30e0d8d88489ac30aa047c621dfd0fccfdd278184f9",
+      "calls": {
+        "00549483": "0xc5c294",
+        "0054949C": "0xc5c294",
+        "005494D0": "0x43f720",
+        "005494F9": "0xc5c294",
+        "0054950F": "0xc5c294",
+        "00549525": "0xc5c294",
+        "00549561": "0xc5c294",
+        "0054957A": "0xc5c294",
+        "00549593": "0xc5c294"
+      }
+    },
+    {
+      "start": "004EF550",
+      "end_exclusive": "004EF5F9",
+      "meaning": "HP 减少量",
+      "sha256": "6d540875766413a8f868665f662f022ab3d64c6c614a42ca6ff22055c3f5dd3e",
+      "calls": {
+        "004EF59C": "0xb19f80",
+        "004EF5DB": "0xb19f80"
+      }
+    },
+    {
+      "start": "00B19F80",
+      "end_exclusive": "00B19F94",
+      "meaning": "按席位累计 HP 减少量",
+      "sha256": "3d7b585d8ca68a3435a2ca2defa87e37afc41833d4e489008c98588fef3e9ed0",
+      "calls": {}
+    },
+    {
+      "start": "00B1A2F0",
+      "end_exclusive": "00B1A620",
+      "meaning": "死亡与观察目标",
+      "sha256": "424f1e86067e15e65362fadb39d7292b95f0bf9252c939ae59995966e7df946c",
+      "calls": {
+        "00B1A304": "0x56bc80",
+        "00B1A339": "0x4df210",
+        "00B1A389": "0x56bc80",
+        "00B1A4D9": "0x5497d0",
+        "00B1A504": "0xbc3c70",
+        "00B1A549": "0x54a250",
+        "00B1A551": "0x5497d0"
+      }
+    },
+    {
+      "start": "00B1AC67",
+      "end_exclusive": "00B1ACB1",
+      "meaning": "房主发送八个累计值",
+      "sha256": "e50a9c49fd5b9dbb2ba426daf9e6349de04d991237b71ab47e5b00028d20b12e",
+      "calls": {
+        "00B1AC80": "0xb3ca20",
+        "00B1ACA1": "0xb3cb00",
+        "00B1ACAC": "0xb3db10"
+      }
+    },
+    {
+      "start": "0042F6D9",
+      "end_exclusive": "0042FC29",
+      "meaning": "胜负与个人结果",
+      "sha256": "f0c4c3cb7461bf730d85ba698b213aa369735242032858da84e45fde32390c2d",
+      "calls": {
+        "0042F74D": "0xbc8210",
+        "0042F759": "0xbc82a0",
+        "0042F764": "0xbc8210",
+        "0042F770": "0xbc82a0",
+        "0042F77B": "0xbc8210",
+        "0042F789": "0x404470",
+        "0042F7AC": "0x404470",
+        "0042F7D3": "0x404470",
+        "0042F7FB": "0x404470",
+        "0042F843": "0xa9eef0",
+        "0042F867": "0xbc8250",
+        "0042F873": "0xbc82a0",
+        "0042F881": "0xbc8210",
+        "0042F88D": "0xbc82a0",
+        "0042F899": "0xbc82a0",
+        "0042F8A5": "0xbc82a0",
+        "0042F8B1": "0xbc82a0",
+        "0042F8BD": "0xbc82a0",
+        "0042F996": "0x56e250",
+        "0042F9C1": "0x404470",
+        "0042FA3F": "0xbc8250",
+        "0042FA65": "0xb1c2a0",
+        "0042FAEE": "0xbc8250",
+        "0042FB20": "0x56e250",
+        "0042FB36": "0x56e250",
+        "0042FB50": "0x56e250",
+        "0042FB76": "0x92b830",
+        "0042FB9B": "0x4498c0",
+        "0042FBC8": "0xbc82a0",
+        "0042FC09": "0xbc8210"
+      }
+    },
+    {
+      "start": "0042FDE8",
+      "end_exclusive": "0042FFAF",
+      "meaning": "战绩与等级",
+      "sha256": "0668625c062ca7e8c54bb45bce2a81474a977103dfc8b6537350befdef67197e",
+      "calls": {
+        "0042FE19": "0xbc82a0",
+        "0042FE25": "0xbc82a0",
+        "0042FE31": "0xbc82a0",
+        "0042FE3D": "0xbc82a0",
+        "0042FE49": "0xbc82a0",
+        "0042FE57": "0xbc8210",
+        "0042FE65": "0xbc8210",
+        "0042FF72": "0x404470",
+        "0042FF96": "0x404470"
+      }
+    },
+    {
+      "start": "00430172",
+      "end_exclusive": "00430403",
+      "meaning": "排名统计报告",
+      "sha256": "f9f19e75eab889a8b9580e2001824f1fef2e320bf6f4db764fe7151f981168dd",
+      "calls": {
+        "00430174": "0xb3ca20",
+        "00430180": "0x40f480",
+        "0043018C": "0x40f480",
+        "0043019B": "0x40f480",
+        "004301AA": "0x40f480",
+        "004301B9": "0x40f480",
+        "004301CB": "0x40f480",
+        "004301DD": "0x40f480",
+        "004301EC": "0x40f480",
+        "004301FB": "0x40f480",
+        "0043020A": "0x40f480",
+        "00430219": "0x40f480",
+        "0043022B": "0x422b30",
+        "0043023D": "0x422b30",
+        "0043024F": "0x422b30",
+        "00430261": "0x422b30",
+        "00430273": "0x422b30",
+        "00430282": "0x422b30",
+        "00430291": "0x422b30",
+        "004302A3": "0x422b30",
+        "004302BE": "0xc5c294",
+        "004302CA": "0x422b30",
+        "004302D6": "0x422b30",
+        "004303D8": "0x40f480",
+        "004303E4": "0x40f480",
+        "004303FE": "0xb3db10"
+      }
+    }
+  ]
+}

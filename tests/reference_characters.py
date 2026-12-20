@@ -28,7 +28,7 @@ class Reference:
         self.pvf=Archive((ROOT/'dnf-client/Script.pvf').read_bytes())
         self.canvas=bytearray(640*480*3)
 
-    def sprite(self,path,index,position=(0,0),effect=0,alpha=255,clip=None):
+    def sprite(self,path,index,position=(0,0),effect=0,alpha=255,clip=None,*,mirror=False,anchor=0,mono=None):
         """独立解释三种来源像素格式，以整数 Alpha 或加法组合裁剪帧。"""
         path=path.lower()
         raw,image=self.images[path if path.startswith('sprite/') else 'sprite/'+path]
@@ -43,7 +43,7 @@ class Reference:
             if not 0<=yy<480:
                 continue
             for x in range(width):
-                xx=left+x
+                xx=2*anchor-left-x-1 if mirror else left+x
                 if not 0<=xx<640 or (clip and not(clip[0]<=xx<clip[2] and clip[1]<=yy<clip[3])):
                     continue
                 at=(y*width+x)*(4 if frame['color']==16 else 2)
@@ -56,6 +56,8 @@ class Reference:
                     else:
                         r,g,b=[(v<<3)|(v>>2) for v in [(value>>10)&31,(value>>5)&31,value&31]]
                         a=255 if value&32768 else 0
+                if mono is not None:
+                    r,g,b=mono
                 a=(a*alpha+127)//255
                 if a <= self.alpha_ref:
                     continue

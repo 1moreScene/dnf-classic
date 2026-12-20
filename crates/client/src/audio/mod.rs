@@ -16,11 +16,20 @@ use std::{collections::HashSet, io::Cursor, path::Path, sync::Arc};
 pub const RATE: u32 = 44100;
 const CHANNELS: usize = 32;
 
+/// 相邻迷宫格可能复用同一 MAP 文件。切换格子仍须清理上一房的音效组。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AudioMap {
+    pub path: String,
+    pub room: Option<[u8; 2]>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Group {
     Interface,
     Map(usize),
     Object(u32, i32),
+    /// 每名角色分别分配被动物件编号，同号物件仍须按施放者区分。
+    Passive(u32, u32, i32),
 }
 
 impl Group {
@@ -39,6 +48,7 @@ pub enum Command {
     },
     Stop(Group),
     StopObjects,
+    StopPassive(u32),
     Volume(Volume),
 }
 
@@ -284,21 +294,23 @@ impl AudioProcessor {
         self.pending.retain(|(_, r)| keep(r.group));
     }
 
-    /// 对应 584930 的有序 MAP 标签集合。更新听者不会重建音乐或重排环境声。
+    /// 同图更新听者和声音列表，标签不变时保留现有环境声。
     pub fn set_scene(&mut self, tags: &[String], listener: i32) -> Result<()> {
         if self.stage == tags {
             self.listener = listener;
             return Ok(());
         }
+        self.enter_scene(tags, listener, false)
+    }
+
+    /// 584930 按顺序重新分派地图组。MAP 没有 [sound] 时只回收旧组，退出到空界面才停音乐。
+    fn enter_scene(&mut self, tags: &[String], listener: i32, in_map: bool) -> Result<()> {
         for tag in tags {
             ensure!(self.tags.contains_key(tag), "unmounted scene audio {tag}");
         }
         self.listener = listener;
         self.retain_groups(Group::is_interface);
-        if !tags
-            .iter()
-            .any(|name| matches!(self.tags[name].kind, Kind::Music(_)))
-        {
+        if !in_map && tags.is_empty() {
             self.music = None;
         }
         for (i, tag) in tags.iter().enumerate() {
@@ -313,6 +325,9 @@ impl AudioProcessor {
         match command {
             Command::Play { tag, group, x } => self.play(&tag, group, x)?,
             Command::Stop(group) => self.stop(group),
+            Command::StopPassive(owner) => {
+                self.retain_groups(|g| !matches!(g, Group::Passive(id, _, _) if id == owner))
+            }
             Command::StopObjects => {
                 self.retain_groups(|g| g.is_interface() || matches!(g, Group::Map(_)))
             }
@@ -343,7 +358,7 @@ impl AudioProcessor {
             }
             anyhow::bail!("unmounted audio tag {name}");
         };
-        if self.volume.effects == 0 && !matches!(tag.kind, Kind::Music(_)) {
+        if self.volume.effects == 0 && matches!(tag.kind, Kind::Effect(_) | Kind::Ambient(..)) {
             return Ok(());
         }
         self.start(
@@ -370,6 +385,7 @@ impl AudioProcessor {
         ensure!(depth < self.tags.len(), "recursive audio tag");
         match &r.tag.kind {
             Kind::Music(data) => {
+                // BEBA60 重新分派 RANDOM 的子项，直到 BE9080 才用实际文件判断是否需要换流。
                 if !self.music.as_ref().is_some_and(
                     |m| matches!(&m.tag.kind, Kind::Music(bytes) if Arc::ptr_eq(bytes, data)),
                 ) {
@@ -421,6 +437,8 @@ impl AudioProcessor {
                 }
             }
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
+                // 组合标签也可指向 MUSIC，静音音效只在叶子节点生效。
+                if self.volume.effects == 0 { return Ok(()); }
                 let x = match (r.x, &r.tag.kind) {
                     (Some(x), _) => Some(x as f32),
                     (None, Kind::Ambient(_, base, range)) => {

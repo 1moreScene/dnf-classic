@@ -70,7 +70,7 @@ impl HopSmash {
         let [a, b] = self.range;
         let size = linear(v.level(ID, 6), v.level(ID, 7), power - a, b - a);
         data[14..].copy_from_slice(&(size as u16).to_le_bytes());
-        Some((v.level(ID, 1), data))
+        Some((v.damage(ID, 1), data))
     }
 }
 impl Techniques {
@@ -101,7 +101,7 @@ impl Techniques {
             _ => anyhow::bail!("invalid hop smash"),
         };
         hop.power = power;
-        let percent = v.level(ID, 0);
+        let percent = v.percent(ID, 0);
         let mut factor = 1.;
         let attack = if let Some(n) = power {
             hop.start = r.position()[0];
@@ -240,6 +240,7 @@ impl Techniques {
                         .find(|o| o.id == id)
                         .context("missing hop object")?;
                     obj.apply_creation_data(&data)?;
+                    obj.emit_independent(r.resources.now_ms, &mut world.effects)?;
                     if let Some(owner) = r.network_identity {
                         let p = StationaryObjectPacket {
                             owner: Some(owner),
@@ -269,7 +270,7 @@ impl Techniques {
                     skills: &r.skills,
                     modifier,
                 }
-                .level(ID, 0)
+                .percent(ID, 0)
                     - 100;
                 r.resources.weapon_attack(0, 2);
             } else {
@@ -316,12 +317,9 @@ impl Techniques {
             now,
             (p.identity[0], Some(p.identity[1])),
         )?;
-        world
-            .instances
-            .iter_mut()
-            .find(|o| o.id == id)
-            .context("missing hop replica")?
-            .apply_creation_data(&p.data)?;
+        let obj=world.instances.iter_mut().find(|o| o.id == id).context("missing hop replica")?;
+        obj.apply_creation_data(&p.data)?;
+        obj.emit_independent(now,&mut world.effects)?;
         self.hop.received = true;
         Ok(true)
     }

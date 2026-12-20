@@ -1,0 +1,3376 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "pvf_version": 50325,
+  "packet_source_sha256": "5bc16b1be506533df6fd1cdde6076b81bb5c2b205ca15a73d4e4b5a5b806a944",
+  "random": 50000,
+  "maps": {
+    "50025": {
+      "path": "map/bwanga/bwanga_pvp.map",
+      "rows": [
+        [
+          8165,
+          168,
+          -157,
+          0
+        ],
+        [
+          8165,
+          899,
+          -157,
+          0
+        ],
+        [
+          8806,
+          474,
+          114,
+          0
+        ],
+        [
+          8806,
+          808,
+          114,
+          0
+        ],
+        [
+          8803,
+          70,
+          145,
+          0
+        ],
+        [
+          8807,
+          473,
+          159,
+          0
+        ],
+        [
+          8807,
+          807,
+          159,
+          0
+        ],
+        [
+          8814,
+          188,
+          190,
+          0
+        ],
+        [
+          8814,
+          1133,
+          291,
+          0
+        ],
+        [
+          8803,
+          1277,
+          336,
+          0
+        ],
+        [
+          4600,
+          650,
+          250,
+          0
+        ]
+      ]
+    },
+    "50035": {
+      "path": "map/deadtower/tower_pvp.map",
+      "rows": [
+        [
+          4600,
+          640,
+          276,
+          0
+        ],
+        [
+          8167,
+          998,
+          -65,
+          0
+        ],
+        [
+          8167,
+          99,
+          -65,
+          0
+        ]
+      ]
+    },
+    "50036": {
+      "path": "map/hendonmyre/hendon_pub_pvp v2.map",
+      "rows": [
+        [
+          4600,
+          700,
+          213,
+          0
+        ],
+        [
+          8166,
+          612,
+          -120,
+          0
+        ],
+        [
+          8705,
+          554,
+          -86,
+          0
+        ],
+        [
+          5000,
+          1165,
+          256,
+          0
+        ],
+        [
+          5000,
+          259,
+          324,
+          0
+        ]
+      ]
+    },
+    "50018": {
+      "path": "map/astraythief/noschaser.map",
+      "rows": [
+        [
+          907,
+          209,
+          174,
+          0
+        ],
+        [
+          902,
+          886,
+          178,
+          0
+        ],
+        [
+          906,
+          958,
+          181,
+          0
+        ],
+        [
+          901,
+          1174,
+          184,
+          0
+        ],
+        [
+          906,
+          1141,
+          293,
+          0
+        ],
+        [
+          4651,
+          718,
+          324,
+          0
+        ],
+        [
+          904,
+          467,
+          366,
+          0
+        ],
+        [
+          904,
+          938,
+          485,
+          0
+        ],
+        [
+          906,
+          998,
+          497,
+          0
+        ]
+      ]
+    },
+    "50019": {
+      "path": "map/charnakridge/snowchaser.map",
+      "rows": [
+        [
+          739,
+          532,
+          287,
+          0
+        ],
+        [
+          738,
+          467,
+          287,
+          0
+        ],
+        [
+          4652,
+          1325,
+          298,
+          0
+        ],
+        [
+          739,
+          784,
+          463,
+          0
+        ],
+        [
+          743,
+          1944,
+          483,
+          0
+        ],
+        [
+          744,
+          777,
+          497,
+          0
+        ],
+        [
+          743,
+          1982,
+          499,
+          0
+        ],
+        [
+          744,
+          1889,
+          503,
+          0
+        ],
+        [
+          742,
+          1815,
+          507,
+          0
+        ],
+        [
+          739,
+          1919,
+          512,
+          0
+        ],
+        [
+          738,
+          1855,
+          516,
+          0
+        ],
+        [
+          742,
+          882,
+          520,
+          0
+        ],
+        [
+          4651,
+          1364,
+          659,
+          0
+        ],
+        [
+          51,
+          0,
+          0,
+          0
+        ],
+        [
+          4650,
+          95,
+          586,
+          0
+        ],
+        [
+          48047,
+          0,
+          0,
+          0
+        ],
+        [
+          740,
+          2141,
+          321,
+          0
+        ],
+        [
+          747,
+          211,
+          612,
+          0
+        ],
+        [
+          746,
+          2405,
+          626,
+          0
+        ],
+        [
+          4650,
+          2553,
+          647,
+          0
+        ],
+        [
+          746,
+          2419,
+          672,
+          0
+        ],
+        [
+          747,
+          198,
+          676,
+          0
+        ],
+        [
+          747,
+          150,
+          679,
+          0
+        ],
+        [
+          746,
+          2468,
+          709,
+          0
+        ],
+        [
+          745,
+          2006,
+          718,
+          0
+        ],
+        [
+          744,
+          1775,
+          730,
+          0
+        ],
+        [
+          740,
+          1694,
+          831,
+          0
+        ],
+        [
+          744,
+          1169,
+          839,
+          0
+        ],
+        [
+          743,
+          1649,
+          842,
+          0
+        ],
+        [
+          739,
+          1752,
+          847,
+          0
+        ],
+        [
+          743,
+          1211,
+          867,
+          0
+        ]
+      ]
+    },
+    "50037": {
+      "path": "map/sepa/pvpmap_skycastle.map",
+      "rows": [
+        [
+          1014,
+          886,
+          220,
+          0
+        ],
+        [
+          1014,
+          1026,
+          220,
+          0
+        ],
+        [
+          1014,
+          954,
+          221,
+          0
+        ],
+        [
+          1014,
+          848,
+          222,
+          0
+        ],
+        [
+          1014,
+          918,
+          222,
+          0
+        ],
+        [
+          1014,
+          966,
+          223,
+          0
+        ],
+        [
+          1014,
+          866,
+          223,
+          0
+        ],
+        [
+          1014,
+          898,
+          225,
+          0
+        ],
+        [
+          1014,
+          939,
+          225,
+          0
+        ],
+        [
+          1014,
+          1057,
+          225,
+          0
+        ],
+        [
+          1014,
+          1007,
+          226,
+          0
+        ],
+        [
+          1014,
+          995,
+          226,
+          0
+        ],
+        [
+          1014,
+          1031,
+          226,
+          0
+        ],
+        [
+          1014,
+          824,
+          226,
+          0
+        ],
+        [
+          1014,
+          791,
+          226,
+          0
+        ],
+        [
+          1014,
+          985,
+          226,
+          0
+        ],
+        [
+          1014,
+          925,
+          227,
+          0
+        ],
+        [
+          1014,
+          745,
+          228,
+          0
+        ],
+        [
+          1014,
+          803,
+          228,
+          0
+        ],
+        [
+          1014,
+          839,
+          229,
+          0
+        ],
+        [
+          1014,
+          813,
+          230,
+          0
+        ],
+        [
+          1014,
+          774,
+          231,
+          0
+        ],
+        [
+          1014,
+          1023,
+          231,
+          0
+        ],
+        [
+          1014,
+          827,
+          232,
+          0
+        ],
+        [
+          1014,
+          1070,
+          232,
+          0
+        ],
+        [
+          1014,
+          786,
+          233,
+          0
+        ],
+        [
+          1014,
+          757,
+          233,
+          0
+        ],
+        [
+          1014,
+          1045,
+          234,
+          0
+        ],
+        [
+          1014,
+          807,
+          237,
+          0
+        ],
+        [
+          1014,
+          764,
+          238,
+          0
+        ],
+        [
+          1014,
+          1032,
+          238,
+          0
+        ],
+        [
+          1014,
+          1000,
+          239,
+          0
+        ],
+        [
+          1014,
+          1060,
+          241,
+          0
+        ],
+        [
+          1014,
+          726,
+          242,
+          0
+        ],
+        [
+          1014,
+          1013,
+          243,
+          0
+        ],
+        [
+          1014,
+          744,
+          243,
+          0
+        ],
+        [
+          1014,
+          1043,
+          246,
+          0
+        ],
+        [
+          4613,
+          894,
+          246,
+          0
+        ],
+        [
+          1014,
+          789,
+          247,
+          0
+        ],
+        [
+          1014,
+          811,
+          247,
+          0
+        ],
+        [
+          1014,
+          1075,
+          248,
+          0
+        ],
+        [
+          1014,
+          1000,
+          251,
+          0
+        ],
+        [
+          1014,
+          1029,
+          252,
+          0
+        ],
+        [
+          1014,
+          736,
+          252,
+          0
+        ],
+        [
+          1014,
+          1006,
+          253,
+          0
+        ],
+        [
+          1014,
+          1057,
+          253,
+          0
+        ],
+        [
+          1014,
+          795,
+          257,
+          0
+        ],
+        [
+          1014,
+          1078,
+          257,
+          0
+        ],
+        [
+          1014,
+          1021,
+          258,
+          0
+        ],
+        [
+          1014,
+          726,
+          258,
+          0
+        ],
+        [
+          1014,
+          753,
+          259,
+          0
+        ],
+        [
+          1014,
+          772,
+          260,
+          0
+        ],
+        [
+          1014,
+          1045,
+          260,
+          0
+        ],
+        [
+          1014,
+          995,
+          261,
+          0
+        ],
+        [
+          1014,
+          794,
+          266,
+          0
+        ],
+        [
+          1014,
+          1063,
+          266,
+          0
+        ],
+        [
+          1014,
+          1029,
+          267,
+          0
+        ],
+        [
+          1014,
+          805,
+          269,
+          0
+        ],
+        [
+          1014,
+          740,
+          272,
+          0
+        ],
+        [
+          1014,
+          770,
+          273,
+          0
+        ],
+        [
+          1014,
+          724,
+          275,
+          0
+        ],
+        [
+          1014,
+          984,
+          278,
+          0
+        ],
+        [
+          1014,
+          1002,
+          278,
+          0
+        ],
+        [
+          1014,
+          1077,
+          278,
+          0
+        ],
+        [
+          1014,
+          872,
+          278,
+          0
+        ],
+        [
+          1014,
+          1045,
+          279,
+          0
+        ],
+        [
+          1014,
+          755,
+          280,
+          0
+        ],
+        [
+          1014,
+          1037,
+          280,
+          0
+        ],
+        [
+          1014,
+          959,
+          281,
+          0
+        ],
+        [
+          1014,
+          1013,
+          281,
+          0
+        ],
+        [
+          1014,
+          899,
+          281,
+          0
+        ],
+        [
+          1014,
+          846,
+          282,
+          0
+        ],
+        [
+          1014,
+          917,
+          284,
+          0
+        ],
+        [
+          1014,
+          781,
+          285,
+          0
+        ],
+        [
+          1014,
+          735,
+          286,
+          0
+        ],
+        [
+          1014,
+          825,
+          287,
+          0
+        ],
+        [
+          1014,
+          803,
+          288,
+          0
+        ],
+        [
+          1014,
+          758,
+          290,
+          0
+        ],
+        [
+          1014,
+          1062,
+          290,
+          0
+        ],
+        [
+          1014,
+          744,
+          291,
+          0
+        ],
+        [
+          1014,
+          894,
+          292,
+          0
+        ],
+        [
+          1014,
+          863,
+          292,
+          0
+        ],
+        [
+          1014,
+          1031,
+          293,
+          0
+        ],
+        [
+          1014,
+          978,
+          293,
+          0
+        ],
+        [
+          1014,
+          1010,
+          293,
+          0
+        ],
+        [
+          1014,
+          937,
+          294,
+          0
+        ],
+        [
+          1014,
+          779,
+          295,
+          0
+        ],
+        [
+          1014,
+          822,
+          298,
+          0
+        ]
+      ]
+    },
+    "50038": {
+      "path": "map/sunderland/pvpmap_swamp.map",
+      "rows": [
+        [
+          1008,
+          888,
+          192,
+          0
+        ],
+        [
+          1008,
+          445,
+          284,
+          0
+        ],
+        [
+          253,
+          402,
+          286,
+          0
+        ],
+        [
+          253,
+          526,
+          286,
+          0
+        ],
+        [
+          253,
+          827,
+          184,
+          0
+        ],
+        [
+          251,
+          390,
+          263,
+          0
+        ],
+        [
+          251,
+          336,
+          297,
+          0
+        ],
+        [
+          251,
+          319,
+          268,
+          0
+        ],
+        [
+          251,
+          577,
+          279,
+          0
+        ],
+        [
+          251,
+          542,
+          316,
+          0
+        ],
+        [
+          251,
+          823,
+          223,
+          0
+        ],
+        [
+          251,
+          793,
+          178,
+          0
+        ],
+        [
+          251,
+          885,
+          165,
+          0
+        ],
+        [
+          251,
+          1022,
+          185,
+          0
+        ],
+        [
+          251,
+          982,
+          223,
+          0
+        ],
+        [
+          256,
+          938,
+          194,
+          0
+        ],
+        [
+          256,
+          874,
+          215,
+          0
+        ],
+        [
+          256,
+          461,
+          269,
+          0
+        ],
+        [
+          255,
+          420,
+          271,
+          0
+        ],
+        [
+          255,
+          408,
+          276,
+          0
+        ],
+        [
+          255,
+          526,
+          270,
+          0
+        ],
+        [
+          255,
+          488,
+          278,
+          0
+        ],
+        [
+          255,
+          454,
+          312,
+          0
+        ],
+        [
+          255,
+          497,
+          271,
+          0
+        ],
+        [
+          255,
+          568,
+          299,
+          0
+        ],
+        [
+          255,
+          397,
+          311,
+          0
+        ],
+        [
+          255,
+          371,
+          275,
+          0
+        ],
+        [
+          257,
+          915,
+          176,
+          0
+        ],
+        [
+          248,
+          940,
+          288,
+          0
+        ],
+        [
+          248,
+          870,
+          284,
+          0
+        ],
+        [
+          248,
+          734,
+          226,
+          0
+        ],
+        [
+          248,
+          658,
+          283,
+          0
+        ],
+        [
+          248,
+          752,
+          282,
+          0
+        ],
+        [
+          248,
+          699,
+          241,
+          0
+        ],
+        [
+          248,
+          595,
+          211,
+          0
+        ],
+        [
+          248,
+          433,
+          200,
+          0
+        ],
+        [
+          248,
+          495,
+          192,
+          0
+        ],
+        [
+          248,
+          387,
+          184,
+          0
+        ],
+        [
+          248,
+          304,
+          195,
+          0
+        ],
+        [
+          248,
+          241,
+          175,
+          0
+        ],
+        [
+          248,
+          215,
+          228,
+          0
+        ],
+        [
+          248,
+          191,
+          274,
+          0
+        ],
+        [
+          248,
+          242,
+          304,
+          0
+        ],
+        [
+          248,
+          362,
+          228,
+          0
+        ],
+        [
+          248,
+          309,
+          227,
+          0
+        ],
+        [
+          248,
+          156,
+          248,
+          0
+        ],
+        [
+          248,
+          161,
+          179,
+          0
+        ],
+        [
+          247,
+          129,
+          320,
+          0
+        ],
+        [
+          247,
+          201,
+          332,
+          0
+        ],
+        [
+          247,
+          247,
+          242,
+          0
+        ],
+        [
+          247,
+          283,
+          197,
+          0
+        ],
+        [
+          247,
+          342,
+          170,
+          0
+        ],
+        [
+          247,
+          404,
+          187,
+          0
+        ],
+        [
+          247,
+          397,
+          224,
+          0
+        ],
+        [
+          247,
+          477,
+          227,
+          0
+        ],
+        [
+          247,
+          559,
+          184,
+          0
+        ],
+        [
+          247,
+          598,
+          224,
+          0
+        ],
+        [
+          247,
+          697,
+          167,
+          0
+        ],
+        [
+          247,
+          783,
+          250,
+          0
+        ],
+        [
+          247,
+          865,
+          309,
+          0
+        ],
+        [
+          247,
+          913,
+          300,
+          0
+        ],
+        [
+          247,
+          767,
+          313,
+          0
+        ],
+        [
+          247,
+          707,
+          319,
+          0
+        ],
+        [
+          247,
+          1043,
+          292,
+          0
+        ],
+        [
+          247,
+          1111,
+          220,
+          0
+        ],
+        [
+          247,
+          1174,
+          186,
+          0
+        ],
+        [
+          247,
+          1165,
+          256,
+          0
+        ],
+        [
+          247,
+          1104,
+          292,
+          0
+        ],
+        [
+          247,
+          971,
+          304,
+          0
+        ],
+        [
+          247,
+          1192,
+          312,
+          0
+        ],
+        [
+          248,
+          1137,
+          198,
+          0
+        ],
+        [
+          248,
+          1139,
+          248,
+          0
+        ],
+        [
+          248,
+          1060,
+          332,
+          0
+        ],
+        [
+          248,
+          1067,
+          224,
+          0
+        ],
+        [
+          248,
+          1180,
+          327,
+          0
+        ]
+      ]
+    },
+    "50039": {
+      "path": "map/sunderland/pvpmap_swamp2.map",
+      "rows": [
+        [
+          1013,
+          227,
+          251,
+          0
+        ],
+        [
+          1011,
+          1244,
+          259,
+          0
+        ],
+        [
+          1013,
+          1086,
+          317,
+          0
+        ],
+        [
+          1011,
+          1252,
+          321,
+          0
+        ],
+        [
+          1013,
+          1078,
+          263,
+          0
+        ],
+        [
+          1013,
+          247,
+          143,
+          0
+        ],
+        [
+          1011,
+          93,
+          157,
+          0
+        ],
+        [
+          1011,
+          1268,
+          163,
+          0
+        ],
+        [
+          1013,
+          281,
+          167,
+          0
+        ],
+        [
+          1011,
+          79,
+          277,
+          0
+        ],
+        [
+          1013,
+          241,
+          193,
+          0
+        ],
+        [
+          1011,
+          1222,
+          201,
+          0
+        ],
+        [
+          1013,
+          1072,
+          205,
+          0
+        ],
+        [
+          1011,
+          79,
+          215,
+          0
+        ],
+        [
+          1013,
+          1128,
+          339,
+          0
+        ],
+        [
+          1013,
+          265,
+          223,
+          0
+        ],
+        [
+          1013,
+          1106,
+          293,
+          0
+        ],
+        [
+          1011,
+          73,
+          337,
+          0
+        ],
+        [
+          1013,
+          1104,
+          237,
+          0
+        ],
+        [
+          3003,
+          37,
+          123,
+          0
+        ],
+        [
+          3003,
+          1206,
+          123,
+          0
+        ],
+        [
+          3003,
+          1246,
+          125,
+          0
+        ],
+        [
+          3003,
+          217,
+          125,
+          0
+        ],
+        [
+          3003,
+          119,
+          125,
+          0
+        ],
+        [
+          3003,
+          1286,
+          125,
+          0
+        ],
+        [
+          3003,
+          283,
+          129,
+          0
+        ],
+        [
+          3003,
+          1322,
+          129,
+          0
+        ],
+        [
+          3000,
+          79,
+          129,
+          0
+        ],
+        [
+          3003,
+          179,
+          131,
+          0
+        ],
+        [
+          3000,
+          151,
+          133,
+          0
+        ],
+        [
+          3000,
+          315,
+          137,
+          0
+        ],
+        [
+          3003,
+          1172,
+          137,
+          0
+        ],
+        [
+          3003,
+          327,
+          153,
+          0
+        ],
+        [
+          3000,
+          1144,
+          155,
+          0
+        ],
+        [
+          3000,
+          347,
+          165,
+          0
+        ],
+        [
+          3003,
+          1132,
+          173,
+          0
+        ],
+        [
+          3005,
+          1224,
+          175,
+          0
+        ],
+        [
+          3000,
+          345,
+          179,
+          0
+        ],
+        [
+          3003,
+          321,
+          187,
+          0
+        ],
+        [
+          3003,
+          1034,
+          189,
+          0
+        ],
+        [
+          3005,
+          83,
+          189,
+          0
+        ],
+        [
+          3005,
+          167,
+          189,
+          0
+        ],
+        [
+          3003,
+          1088,
+          190,
+          0
+        ],
+        [
+          3003,
+          311,
+          207,
+          0
+        ],
+        [
+          3006,
+          1176,
+          213,
+          0
+        ],
+        [
+          3005,
+          1260,
+          213,
+          0
+        ],
+        [
+          3000,
+          1010,
+          213,
+          0
+        ],
+        [
+          3005,
+          225,
+          219,
+          0
+        ],
+        [
+          3000,
+          337,
+          219,
+          0
+        ],
+        [
+          3003,
+          1028,
+          229,
+          0
+        ],
+        [
+          3000,
+          327,
+          239,
+          0
+        ],
+        [
+          3006,
+          145,
+          243,
+          0
+        ],
+        [
+          3000,
+          301,
+          245,
+          0
+        ],
+        [
+          3003,
+          1026,
+          251,
+          0
+        ],
+        [
+          3005,
+          1232,
+          261,
+          0
+        ],
+        [
+          3000,
+          1008,
+          265,
+          0
+        ],
+        [
+          3000,
+          287,
+          266,
+          0
+        ],
+        [
+          3000,
+          267,
+          268,
+          0
+        ],
+        [
+          3005,
+          1138,
+          273,
+          0
+        ],
+        [
+          3003,
+          225,
+          273,
+          0
+        ],
+        [
+          3000,
+          1010,
+          275,
+          0
+        ],
+        [
+          3003,
+          1034,
+          285,
+          0
+        ],
+        [
+          3000,
+          233,
+          285,
+          0
+        ],
+        [
+          3003,
+          1308,
+          292,
+          0
+        ],
+        [
+          3003,
+          1334,
+          292,
+          0
+        ],
+        [
+          3000,
+          213,
+          297,
+          0
+        ],
+        [
+          3005,
+          103,
+          301,
+          0
+        ],
+        [
+          3003,
+          1026,
+          301,
+          0
+        ],
+        [
+          3003,
+          185,
+          311,
+          0
+        ],
+        [
+          3000,
+          1024,
+          327,
+          0
+        ],
+        [
+          3000,
+          207,
+          329,
+          0
+        ],
+        [
+          3003,
+          1054,
+          337,
+          0
+        ],
+        [
+          3000,
+          221,
+          339,
+          0
+        ],
+        [
+          3000,
+          1068,
+          351,
+          0
+        ],
+        [
+          3003,
+          219,
+          355,
+          0
+        ],
+        [
+          3000,
+          1088,
+          357,
+          0
+        ]
+      ]
+    },
+    "50040": {
+      "path": "map/sepa/pvpmap_skycastle2.map",
+      "rows": [
+        [
+          269,
+          69,
+          194,
+          0
+        ],
+        [
+          312,
+          179,
+          200,
+          0
+        ],
+        [
+          235,
+          1164,
+          203,
+          0
+        ],
+        [
+          312,
+          179,
+          222,
+          0
+        ],
+        [
+          312,
+          1163,
+          238,
+          0
+        ],
+        [
+          312,
+          179,
+          244,
+          0
+        ],
+        [
+          312,
+          1163,
+          258,
+          0
+        ],
+        [
+          312,
+          181,
+          264,
+          0
+        ],
+        [
+          312,
+          1165,
+          280,
+          0
+        ],
+        [
+          312,
+          181,
+          288,
+          0
+        ],
+        [
+          1020,
+          1261,
+          292,
+          0
+        ],
+        [
+          312,
+          1169,
+          302,
+          0
+        ],
+        [
+          312,
+          183,
+          312,
+          0
+        ],
+        [
+          312,
+          1171,
+          324,
+          0
+        ],
+        [
+          312,
+          1175,
+          345,
+          0
+        ],
+        [
+          235,
+          181,
+          347,
+          0
+        ]
+      ]
+    }
+  },
+  "templates": {
+    "8165": {
+      "path": "passiveobject/mapobject/obstacle/2008shinhanbwanga.obj",
+      "constructor": "0x5edff0",
+      "sha256": "b97a7b448f3868adedfbfc4fe9aaf3e5feb124fd869bec714b9d1f7b60a842fa",
+      "integers": []
+    },
+    "8806": {
+      "path": "passiveobject/actionobject/obstacle/fire2b.obj",
+      "constructor": "0x5edff0",
+      "sha256": "7d297ee87ab59a7ba78a67ed2b33a0d159987f65819af96d3d9255d4bd87b290",
+      "integers": []
+    },
+    "8803": {
+      "path": "passiveobject/actionobject/obstacle/jip.obj",
+      "constructor": "0x5edff0",
+      "sha256": "eb02f8d21deebaa0acad557cc869c5f1c901d695ed459688ae8c0927ffbec2b4",
+      "integers": []
+    },
+    "8807": {
+      "path": "passiveobject/actionobject/obstacle/fire2f.obj",
+      "constructor": "0x5edff0",
+      "sha256": "18192d727976c7721be6444adb823aa83836bfbb6e66a69ed2cc2ca68aeabff8",
+      "integers": []
+    },
+    "8814": {
+      "path": "passiveobject/actionobject/breakableobject/pvp_totem.obj",
+      "constructor": "0x5edff0",
+      "sha256": "84ca2d41a00a010428419b28ee1c8dbd7af421784acc8f16cfa7ecd88b2c18b0",
+      "integers": []
+    },
+    "4600": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairyfactory.obj",
+      "constructor": "0x60eed0",
+      "sha256": "872c333a1bee54c8e51381be428eea79526810f7c37f0a7452b41e2f820b8c2a",
+      "integers": [
+        15000
+      ]
+    },
+    "8167": {
+      "path": "passiveobject/mapobject/obstacle/2008shinhantower.obj",
+      "constructor": "0x5edff0",
+      "sha256": "f4215909d25c113b4d618dbc9175a32cd4ca20145c35967413e63b30970914af",
+      "integers": []
+    },
+    "8166": {
+      "path": "passiveobject/mapobject/obstacle/2008shinhanpub.obj",
+      "constructor": "0x5edff0",
+      "sha256": "4af8a5b487661682cfd343c7c8b6940cfe4c42f4c0ba49cc7964e77cee56bda9",
+      "integers": []
+    },
+    "8705": {
+      "path": "passiveobject/mapobject/obstacle/superschool.obj",
+      "constructor": "0x5edff0",
+      "sha256": "021ed44243f712894a61cf9698d9498692a02056adf44fa882318ece5e505497",
+      "integers": []
+    },
+    "5000": {
+      "path": "passiveobject/mapobject/obstacle/barrels.obj",
+      "constructor": "0x5edff0",
+      "sha256": "1dc2abb8ad27109959ee861254bbff13b6b9cb838256e3e4d8025f502cc8eff3",
+      "integers": []
+    },
+    "907": {
+      "path": "passiveobject/mapobject/obstacle/act6_sacks2.obj",
+      "constructor": "0x5edff0",
+      "sha256": "8169cb98b9ee971e4c88238a10bf24e6de26cb8268aab6240e37f004bd757d75",
+      "integers": []
+    },
+    "902": {
+      "path": "passiveobject/mapobject/obstacle/act6_pillarmedium.obj",
+      "constructor": "0x5edff0",
+      "sha256": "d1e23004e9a849317cc4d4eb42076df499dc1490a5c3e65a078d4e55cbb04d74",
+      "integers": []
+    },
+    "906": {
+      "path": "passiveobject/mapobject/obstacle/act6_sacks1.obj",
+      "constructor": "0x5edff0",
+      "sha256": "22e4112cd4cabed783be93bfbbadca094ed90a5064f6edb8798c5ad7cc0eb862",
+      "integers": []
+    },
+    "901": {
+      "path": "passiveobject/mapobject/obstacle/act6_pillarlarge.obj",
+      "constructor": "0x5edff0",
+      "sha256": "23c91cc1d2f329ffcda5d36881b29d6bcd4ea73a142f8413d98d65973121f84b",
+      "integers": []
+    },
+    "4651": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_generator_2.obj",
+      "constructor": "0x60efb0",
+      "sha256": "90e9a6df181d5040aab8ac9e1623a68b5a3e697a19f2317527bea332ba21fbed",
+      "integers": [
+        20000,
+        2,
+        2957,
+        2950,
+        0
+      ]
+    },
+    "904": {
+      "path": "passiveobject/mapobject/obstacle/act6_boxes1.obj",
+      "constructor": "0x5edff0",
+      "sha256": "18f16601ffbaec10382b23223274c4ce7242df304bb0da75103da76b91802705",
+      "integers": []
+    },
+    "739": {
+      "path": "passiveobject/mapobject/obstacle/frozentree1.obj",
+      "constructor": "0x5edff0",
+      "sha256": "8fabf3aee938007606e7b2a67dede4fab5eee20a9c41943099b45ba0ac9d748a",
+      "integers": []
+    },
+    "738": {
+      "path": "passiveobject/mapobject/obstacle/frozentree0.obj",
+      "constructor": "0x5edff0",
+      "sha256": "b8e129fa713bceebcb009da0a1eb814cfe2131c428d42def77a8cd3df73aac53",
+      "integers": []
+    },
+    "4652": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_generator_3.obj",
+      "constructor": "0x60efb0",
+      "sha256": "81fc7ac47f92ff54e6f274a12515dba8dce89d790d1969dd9471cee010498e9a",
+      "integers": [
+        20000,
+        3,
+        2954,
+        2953,
+        2959,
+        0
+      ]
+    },
+    "743": {
+      "path": "passiveobject/mapobject/obstacle/frozentree5.obj",
+      "constructor": "0x5edff0",
+      "sha256": "cb9bfb0575038ce5d0d5481cad5dce9928d3e32e1ccb0efd404bb3b30810ec97",
+      "integers": []
+    },
+    "744": {
+      "path": "passiveobject/mapobject/obstacle/frozentombstone0.obj",
+      "constructor": "0x5edff0",
+      "sha256": "4b602a18d116c523d973ffba422ef47a1301cdb52703d52a13eb15f528503c59",
+      "integers": []
+    },
+    "742": {
+      "path": "passiveobject/mapobject/obstacle/frozentree4.obj",
+      "constructor": "0x5edff0",
+      "sha256": "b04ae6dfb4562a140ce339c4071b2e29bb440a19acd8b0d6496189e869def8c8",
+      "integers": []
+    },
+    "51": {
+      "path": "passiveobject/mapobject/particlefactory/blizzard.obj",
+      "constructor": "0x5ef130",
+      "sha256": "40755fa5f2b05c638d1f0d580d03c207cd0d145a15a4f6a482c5450b0d7b4f17",
+      "integers": [
+        0,
+        0,
+        1
+      ]
+    },
+    "4650": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_generator_1.obj",
+      "constructor": "0x60efb0",
+      "sha256": "333fbe0a8e4d8986e9c48bbc444f2deb173e02955388cff53946cb9038eeb74d",
+      "integers": [
+        5000,
+        5,
+        2951,
+        2952,
+        2955,
+        2956,
+        2958,
+        0
+      ]
+    },
+    "48047": {
+      "path": "passiveobject/mapobject/trap/snowfallmanager2.obj",
+      "constructor": "0x606ab0",
+      "sha256": "d74a1bf8ef4fed9754fe2f776333b5b68bb4bee97e6af6932bb64884592594ab",
+      "integers": [
+        1000,
+        300,
+        100,
+        4
+      ]
+    },
+    "740": {
+      "path": "passiveobject/mapobject/obstacle/frozentree2.obj",
+      "constructor": "0x5edff0",
+      "sha256": "a0343d43544b7ac9f7fe6d4455db59619fb787181293f5d49c2c4ee1fcfc937b",
+      "integers": []
+    },
+    "747": {
+      "path": "passiveobject/mapobject/obstacle/rabbittotem.obj",
+      "constructor": "0x5edff0",
+      "sha256": "9580e6ab009366dbbf212a4d4a0351268fbcc1251d88cf96332c31aad54b4bb2",
+      "integers": []
+    },
+    "746": {
+      "path": "passiveobject/mapobject/obstacle/bulltotem.obj",
+      "constructor": "0x5edff0",
+      "sha256": "6cfa4faf8e35352950060dc0e2eadc4c6780851e2eed2c8e729eef5e4c23fc1b",
+      "integers": []
+    },
+    "745": {
+      "path": "passiveobject/mapobject/obstacle/frozentombstone1.obj",
+      "constructor": "0x5edff0",
+      "sha256": "b353dc034d020eb07687be375c7a3228f945984b88751330860915a6b5a178d1",
+      "integers": []
+    },
+    "1014": {
+      "path": "passiveobject/mapobject/trap/floorniddle.obj",
+      "constructor": "0x60ae60",
+      "sha256": "2282dd1f1fe7e56f679242e1cf182735b69ef5b36543467265072863ade31e2b",
+      "integers": []
+    },
+    "4613": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/randomfairyfactory.obj",
+      "constructor": "0x60eed0",
+      "sha256": "db5d2bd30360c71b00e04154ee438d727020b2b198e023eb44bc1200d0194993",
+      "integers": [
+        45000
+      ]
+    },
+    "1008": {
+      "path": "passiveobject/mapobject/trap/swamp/swamplarge.obj",
+      "constructor": "0x60abd0",
+      "sha256": "c31ee54b9456b805e42d09562979b7618aae6b98026cd73da040fd044b14ebed",
+      "integers": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        -1,
+        0,
+        0
+      ]
+    },
+    "253": {
+      "path": "passiveobject/mapobject/trap/swamp/glass3.obj",
+      "constructor": "0x5edff0",
+      "sha256": "ccc5e69394ac5f4705e2d154a54d77445e886f71af900a76cb77b1403d4c0a0d",
+      "integers": []
+    },
+    "251": {
+      "path": "passiveobject/mapobject/trap/swamp/glass1.obj",
+      "constructor": "0x5edff0",
+      "sha256": "f83811ab7c5e58a0eff6b6bc08ac55ee6be03420a9127ac424880644d14d8557",
+      "integers": []
+    },
+    "256": {
+      "path": "passiveobject/mapobject/trap/swamp/glass6.obj",
+      "constructor": "0x5edff0",
+      "sha256": "a802cb5698dec8a50322baedba21199d211e81cc70438b546f9be4b02f34d2cc",
+      "integers": []
+    },
+    "255": {
+      "path": "passiveobject/mapobject/trap/swamp/glass5.obj",
+      "constructor": "0x5edff0",
+      "sha256": "414fe304bd8aa726bfea524489cb24cd720cd0f8a25d5228a25d5d7fcbdbc8a9",
+      "integers": []
+    },
+    "257": {
+      "path": "passiveobject/mapobject/trap/swamp/glass7.obj",
+      "constructor": "0x5edff0",
+      "sha256": "334e6382c53caae0bd1633427c07a71780f81c4f6b3f43e90b8b5070b7d0b87f",
+      "integers": []
+    },
+    "248": {
+      "path": "passiveobject/mapobject/breakableobject/smallgrasssunderland.obj",
+      "constructor": "0x5ee0c0",
+      "sha256": "cb5a121a850fd5b14759c16b5fc71f08a460d4e9d4224dd69ec41f88f983caa5",
+      "integers": [
+        32,
+        1
+      ]
+    },
+    "247": {
+      "path": "passiveobject/mapobject/breakableobject/largegrasssunderland.obj",
+      "constructor": "0x5ee0c0",
+      "sha256": "71dd717a7b56dd61aec7b21faf1fcc40db7c3763496567ccd19cf81b7967ee6c",
+      "integers": [
+        42,
+        1
+      ]
+    },
+    "1013": {
+      "path": "passiveobject/mapobject/trap/swamp/poisonswampsmall.obj",
+      "constructor": "0x60abd0",
+      "sha256": "6beab7c60b8988937fa02a70f1201cb707be20b2ccdf1e42cc5e7ead9097f8bb",
+      "integers": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        100
+      ]
+    },
+    "1011": {
+      "path": "passiveobject/mapobject/trap/swamp/poisonswamplarge.obj",
+      "constructor": "0x60abd0",
+      "sha256": "f7a94fc84a4e1659ccd4e66736a07c58bfcc8823a8db9a6f9348618c1bef8cff",
+      "integers": [
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1,
+        100
+      ]
+    },
+    "3003": {
+      "path": "passiveobject/mapobject/trap/swamp/poisonglass4.obj",
+      "constructor": "0x5edff0",
+      "sha256": "988aa3e809d353ef82cb64983412d8834e65b91a076d3ff69717653a3fe46737",
+      "integers": []
+    },
+    "3000": {
+      "path": "passiveobject/mapobject/trap/swamp/poisonglass1.obj",
+      "constructor": "0x5edff0",
+      "sha256": "5cdd2ee44c4090ea3d7fcd0ae60a95787e3e493685673058a64b536a2305a320",
+      "integers": []
+    },
+    "3005": {
+      "path": "passiveobject/mapobject/trap/swamp/poisonglass6.obj",
+      "constructor": "0x5edff0",
+      "sha256": "90978bd74d71cc08585e76412740388d72cf8b4fa5ebefb401763686d98f38d0",
+      "integers": []
+    },
+    "3006": {
+      "path": "passiveobject/mapobject/trap/swamp/poisonglass7.obj",
+      "constructor": "0x5edff0",
+      "sha256": "f731094f459cde1afb6d7f77224f3c51dda074b2c2aefe0bd81d19ff2dbc6bdf",
+      "integers": []
+    },
+    "269": {
+      "path": "passiveobject/mapobject/trap/motorfanright.obj",
+      "constructor": "0x60a5c0",
+      "sha256": "d318ea2f2f2d5ee5ba7d51c13eb0894577f8b276a08968f209e70ac8459e28c5",
+      "integers": [
+        500,
+        200,
+        0,
+        0
+      ]
+    },
+    "312": {
+      "path": "passiveobject/mapobject/obstacle/act2poll2.obj",
+      "constructor": "0x5edff0",
+      "sha256": "e230f1839078fa8b6538ee31b56e624e9313309b8e918474551572d6005a5f4c",
+      "integers": []
+    },
+    "235": {
+      "path": "passiveobject/mapobject/breakableobject/skycastle_squarebox.obj",
+      "constructor": "0x49c150",
+      "sha256": "5ebd5d784c3598f7fa407378bbd778e36641618d246377315c3b398a7a55459b",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "1020": {
+      "path": "passiveobject/mapobject/trap/motorfanleft.obj",
+      "constructor": "0x60a5c0",
+      "sha256": "4d05206fbe96218c4920463d2070914c8e86b3778ae5baa6e4baddc46d28beca",
+      "integers": [
+        500,
+        200,
+        0,
+        1
+      ]
+    }
+  },
+  "children": {
+    "2000": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpfairy.obj",
+      "constructor": "0x60e0f0",
+      "sha256": "91fd57ab39e30bd66087304bf2edbb692c34be7b7de615f479b8eb3bd0147760",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2001": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpfairy.obj",
+      "constructor": "0x60e0f0",
+      "sha256": "91fd57ab39e30bd66087304bf2edbb692c34be7b7de615f479b8eb3bd0147760",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2002": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpfairy.obj",
+      "constructor": "0x60e0f0",
+      "sha256": "91fd57ab39e30bd66087304bf2edbb692c34be7b7de615f479b8eb3bd0147760",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2010": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpfairy.obj",
+      "constructor": "0x60e0f0",
+      "sha256": "91fd57ab39e30bd66087304bf2edbb692c34be7b7de615f479b8eb3bd0147760",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2011": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpfairy.obj",
+      "constructor": "0x60e0f0",
+      "sha256": "91fd57ab39e30bd66087304bf2edbb692c34be7b7de615f479b8eb3bd0147760",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2012": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpfairy.obj",
+      "constructor": "0x60e0f0",
+      "sha256": "91fd57ab39e30bd66087304bf2edbb692c34be7b7de615f479b8eb3bd0147760",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2100": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/mpfairy.obj",
+      "constructor": "0x60e1a0",
+      "sha256": "405c1044d0dbf737f27b6fa655f8537b0d02311e93476a73d1872c2a7d0a6339",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2101": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/mpfairy.obj",
+      "constructor": "0x60e1a0",
+      "sha256": "405c1044d0dbf737f27b6fa655f8537b0d02311e93476a73d1872c2a7d0a6339",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2102": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/mpfairy.obj",
+      "constructor": "0x60e1a0",
+      "sha256": "405c1044d0dbf737f27b6fa655f8537b0d02311e93476a73d1872c2a7d0a6339",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2110": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/mpfairy.obj",
+      "constructor": "0x60e1a0",
+      "sha256": "405c1044d0dbf737f27b6fa655f8537b0d02311e93476a73d1872c2a7d0a6339",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2111": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/mpfairy.obj",
+      "constructor": "0x60e1a0",
+      "sha256": "405c1044d0dbf737f27b6fa655f8537b0d02311e93476a73d1872c2a7d0a6339",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2112": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/mpfairy.obj",
+      "constructor": "0x60e1a0",
+      "sha256": "405c1044d0dbf737f27b6fa655f8537b0d02311e93476a73d1872c2a7d0a6339",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2200": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpmpfairy.obj",
+      "constructor": "0x60e250",
+      "sha256": "4fbce1742b3f63f3a3b5449323a2b582bfe3399bdb8548e0843f83cf84aca010",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2201": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpmpfairy.obj",
+      "constructor": "0x60e250",
+      "sha256": "4fbce1742b3f63f3a3b5449323a2b582bfe3399bdb8548e0843f83cf84aca010",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2202": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpmpfairy.obj",
+      "constructor": "0x60e250",
+      "sha256": "4fbce1742b3f63f3a3b5449323a2b582bfe3399bdb8548e0843f83cf84aca010",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2210": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpmpfairy.obj",
+      "constructor": "0x60e250",
+      "sha256": "4fbce1742b3f63f3a3b5449323a2b582bfe3399bdb8548e0843f83cf84aca010",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2211": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpmpfairy.obj",
+      "constructor": "0x60e250",
+      "sha256": "4fbce1742b3f63f3a3b5449323a2b582bfe3399bdb8548e0843f83cf84aca010",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2212": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hpmpfairy.obj",
+      "constructor": "0x60e250",
+      "sha256": "4fbce1742b3f63f3a3b5449323a2b582bfe3399bdb8548e0843f83cf84aca010",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2300": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/superarmorfairy.obj",
+      "constructor": "0x60e300",
+      "sha256": "9d9a7e6e7fa79fb3a38b2c8dde8fbae61b791cd29e109b4f103546498a3eadc0",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2301": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/superarmorfairy.obj",
+      "constructor": "0x60e300",
+      "sha256": "9d9a7e6e7fa79fb3a38b2c8dde8fbae61b791cd29e109b4f103546498a3eadc0",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2302": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/superarmorfairy.obj",
+      "constructor": "0x60e300",
+      "sha256": "9d9a7e6e7fa79fb3a38b2c8dde8fbae61b791cd29e109b4f103546498a3eadc0",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2310": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/superarmorfairy.obj",
+      "constructor": "0x60e300",
+      "sha256": "9d9a7e6e7fa79fb3a38b2c8dde8fbae61b791cd29e109b4f103546498a3eadc0",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2311": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/superarmorfairy.obj",
+      "constructor": "0x60e300",
+      "sha256": "9d9a7e6e7fa79fb3a38b2c8dde8fbae61b791cd29e109b4f103546498a3eadc0",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2312": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/superarmorfairy.obj",
+      "constructor": "0x60e300",
+      "sha256": "9d9a7e6e7fa79fb3a38b2c8dde8fbae61b791cd29e109b4f103546498a3eadc0",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2400": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/invinsiblefairy.obj",
+      "constructor": "0x60e510",
+      "sha256": "7852f1df5b487e272c4304e6f0dcd2660b0ba632e2b460362e6f500cee890a18",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2401": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/invinsiblefairy.obj",
+      "constructor": "0x60e510",
+      "sha256": "7852f1df5b487e272c4304e6f0dcd2660b0ba632e2b460362e6f500cee890a18",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2402": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/invinsiblefairy.obj",
+      "constructor": "0x60e510",
+      "sha256": "7852f1df5b487e272c4304e6f0dcd2660b0ba632e2b460362e6f500cee890a18",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2410": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/invinsiblefairy.obj",
+      "constructor": "0x60e510",
+      "sha256": "7852f1df5b487e272c4304e6f0dcd2660b0ba632e2b460362e6f500cee890a18",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2411": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/invinsiblefairy.obj",
+      "constructor": "0x60e510",
+      "sha256": "7852f1df5b487e272c4304e6f0dcd2660b0ba632e2b460362e6f500cee890a18",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2412": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/invinsiblefairy.obj",
+      "constructor": "0x60e510",
+      "sha256": "7852f1df5b487e272c4304e6f0dcd2660b0ba632e2b460362e6f500cee890a18",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "2500": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/blessfairy.obj",
+      "constructor": "0x60e460",
+      "sha256": "d0cef6c60a57bbc67652aa53f4a69a2b5d4598527662e14223d04f4d69039749",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2501": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/blessfairy.obj",
+      "constructor": "0x60e460",
+      "sha256": "d0cef6c60a57bbc67652aa53f4a69a2b5d4598527662e14223d04f4d69039749",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2502": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/blessfairy.obj",
+      "constructor": "0x60e460",
+      "sha256": "d0cef6c60a57bbc67652aa53f4a69a2b5d4598527662e14223d04f4d69039749",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2510": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/blessfairy.obj",
+      "constructor": "0x60e460",
+      "sha256": "d0cef6c60a57bbc67652aa53f4a69a2b5d4598527662e14223d04f4d69039749",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2511": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/blessfairy.obj",
+      "constructor": "0x60e460",
+      "sha256": "d0cef6c60a57bbc67652aa53f4a69a2b5d4598527662e14223d04f4d69039749",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2512": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/blessfairy.obj",
+      "constructor": "0x60e460",
+      "sha256": "d0cef6c60a57bbc67652aa53f4a69a2b5d4598527662e14223d04f4d69039749",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2600": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairy.obj",
+      "constructor": "0x60e3b0",
+      "sha256": "247c090cb9999050a38e8e79aa37da3eb68fc239572bd25c864556c912155f5a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2601": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairy.obj",
+      "constructor": "0x60e3b0",
+      "sha256": "247c090cb9999050a38e8e79aa37da3eb68fc239572bd25c864556c912155f5a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2602": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairy.obj",
+      "constructor": "0x60e3b0",
+      "sha256": "247c090cb9999050a38e8e79aa37da3eb68fc239572bd25c864556c912155f5a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2610": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairy.obj",
+      "constructor": "0x60e3b0",
+      "sha256": "247c090cb9999050a38e8e79aa37da3eb68fc239572bd25c864556c912155f5a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2611": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairy.obj",
+      "constructor": "0x60e3b0",
+      "sha256": "247c090cb9999050a38e8e79aa37da3eb68fc239572bd25c864556c912155f5a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2612": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/hastefairy.obj",
+      "constructor": "0x60e3b0",
+      "sha256": "247c090cb9999050a38e8e79aa37da3eb68fc239572bd25c864556c912155f5a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        15,
+        25,
+        35
+      ]
+    },
+    "2950": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_healthkit.obj",
+      "constructor": "0x60e700",
+      "sha256": "4ea92edbaa58ccc16683b9133c5486854771bf73c2624252296b6e08ccf21b7a",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        165,
+        255,
+        114,
+        30
+      ]
+    },
+    "2951": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_blue_potion_1.obj",
+      "constructor": "0x60e7b0",
+      "sha256": "0553cad554448e4dc76784ed7e4d733291a0656f6f862b1ba628ea3a599415da",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        159,
+        252,
+        252,
+        30,
+        600000
+      ]
+    },
+    "2952": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_blue_potion_2.obj",
+      "constructor": "0x60e7b0",
+      "sha256": "85a2dd9dbc008abbd7a791cd0e4a4f858a41b69ef5ae73232c3acf9ef17c58fe",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        159,
+        252,
+        252,
+        90,
+        600000
+      ]
+    },
+    "2953": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_red_potion_1.obj",
+      "constructor": "0x60e8a0",
+      "sha256": "f2e1cf4d49ae559820c7c3b672b3db36a83be7fc6da9facdc87d366f2690188f",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        255,
+        127,
+        166,
+        15,
+        600000
+      ]
+    },
+    "2954": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_red_potion_2.obj",
+      "constructor": "0x60e8a0",
+      "sha256": "3d541b2e182b52f63ff4d0b62a502322bd2d3601f2275caf104759a6031b1aa6",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        255,
+        127,
+        166,
+        30,
+        600000
+      ]
+    },
+    "2955": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_scroll_1.obj",
+      "constructor": "0x60e9a0",
+      "sha256": "8b2cd450ce9381ddb8888686cc4be40ea669419e71f71a2b5a02e13c6d54a163",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        169,
+        199,
+        255,
+        30,
+        600000
+      ]
+    },
+    "2956": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_scroll_2.obj",
+      "constructor": "0x60e9a0",
+      "sha256": "450aa0c6fa3437f484a3c34b4b7dfc581acd584d400a11371b89fc484677abe1",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        169,
+        199,
+        255,
+        90,
+        600000
+      ]
+    },
+    "2957": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_blades.obj",
+      "constructor": "0x60ec90",
+      "sha256": "6f6a05d89d3e197ca0a0b06b86001bbebe83c0608475143b786220818a417a98",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        255,
+        111,
+        111,
+        40,
+        40,
+        100,
+        3,
+        600000
+      ]
+    },
+    "2958": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_shield.obj",
+      "constructor": "0x60ea90",
+      "sha256": "5bc116728bad7e5e3f9275dbe9a2bfcd46dc67aebf843905a7ef5a516f5257e1",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        73,
+        217,
+        255,
+        80,
+        600000
+      ]
+    },
+    "2959": {
+      "path": "passiveobject/mapobject/breakableobject/fairy/dm_wing.obj",
+      "constructor": "0x60eb90",
+      "sha256": "ca3852c0fb347bd28417d96c5e080760fc35cd83264619417fb7954555469e3c",
+      "integers": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        2000,
+        5,
+        254,
+        255,
+        146,
+        5,
+        600000
+      ]
+    },
+    "48012": {
+      "path": "passiveobject/common/magictargetwarning.obj",
+      "constructor": "0x5f0970",
+      "sha256": "9c8260bd24473d3d90a908bbdfbc1328dd49c7522dd7c2a23c86d8e5c59b3f83",
+      "integers": []
+    },
+    "48045": {
+      "path": "passiveobject/common/snowfall.obj",
+      "constructor": "0x6069d0",
+      "sha256": "5e1db8f25ad3b4c0e7e991216040596b4678d7298b917a05c0606aed3e1ea2a8",
+      "integers": [
+        1000
+      ]
+    }
+  },
+  "dispatch": {
+    "D1CB34": {
+      "+4": "942550",
+      "+44": "93FD00"
+    },
+    "DF1844": {
+      "+34": "4CF280",
+      "+16C": "4CDBE0",
+      "+1CC": "4DB2B0",
+      "+1D0": "43E3F0",
+      "+424": "4BA9B0"
+    },
+    "DF48A4": {
+      "+16C": "4BB110",
+      "+1D0": "43E3F0",
+      "+274": "7ACCE0",
+      "+424": "4BA9B0",
+      "+428": "4BF9E0"
+    },
+    "DA226C": {
+      "+3C8": "631490",
+      "+3CC": "6316C0"
+    },
+    "DA31CC": {
+      "+24C": "629270",
+      "+268": "629220"
+    },
+    "DAE76C": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "636E40",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DAEB44": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "636F30",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DAEF1C": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "637020",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DAF2F4": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "637110",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DAF6CC": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "637200",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DAFAA4": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "6372F0",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DAFE7C": {
+      "+248": "4FED50",
+      "+24C": "4FB7F0",
+      "+268": "6373E0",
+      "+2EC": "43E480",
+      "+3B8": "638590"
+    },
+    "DB0254": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB062C": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB0A04": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB0DDC": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB11B4": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB158C": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB1964": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    },
+    "DB1D3C": {
+      "+268": "635F20",
+      "+3B8": "638810",
+      "+3D0": "636010"
+    }
+  },
+  "relay_sha256": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13",
+  "ranges": {
+    "4A8E70..4A8EAA": "6d306b02a13bda15269954d05032136d9d4042ff50c81ec8d32b3a96461eabf2",
+    "4A9980..4A9A30": "c68d5dc4fa5d2f709bd4bc3aa21ceea059cc9a4ed9b70632fe040d6c8e2ff988",
+    "4FAF50..4FB010": "99bdd7b6d5426acabd129783de0d87eb12ea4ec5934f3f3aa07c4a478fa0b319",
+    "4FB7F0..4FB930": "470b2f168c47f72b0402d4571e54a87aebb1ad6ace6f428ee0005a661ceb670b",
+    "4FED50..4FEE30": "f869815a68f558e51b0cc30371810c6e62cf4e5aed1c4fc001cfa2945b0df703",
+    "579A50..579AB0": "5f0c510565935befb12d615096c8a6165e139665aec2f91521870dae05f95668",
+    "5B0160..5B04D0": "e226ef8045cb9fd143aad8c82f059fcb2c3a4a755e6e05f33e00a5bd438cf6c8",
+    "6069D0..606B30": "4d633c154fd71751f574eaac1437dffbd682213c001c2cd4122276677c2f3b76",
+    "61DF20..61E0D0": "9a761f1982362a8c63e2a04ecbc6a26e6e018fb86fa199acef471c343c6a0e11",
+    "4AB330..4AB460": "9e71d31fd66aad93990a1d1dce8cde0bae21be35cef51337c3f0c8fe54620b52",
+    "51D8C0..51DB10": "737752db5b9a66fe10ca2a54c68e1f7702fab199f0d3fea6a1ae6b9efce211c5",
+    "4F8700..4F87A0": "49b1cc5baa4c89cc3462049cb9bf3aec2e91c44f3bc710f41bd01b3d509f53cb",
+    "4FA3A0..4FAB70": "7cd8f84129d2dd312846a0024eff9dba745247afbbc1d0e75b6239c56698be61",
+    "51FC50..51FF80": "8daa4e3ae2d16d36398bc69658ca0daa3a7629d19bb02299c77e79638376e667",
+    "5BBDB0..5BBFC4": "f63dc727fec315aa7874f482a2822e5cddc47e7765bf8242e591f14fbf548bf6",
+    "60A5C0..60A640": "6a09ee3f2282055670f816ad8cd1113d8b69887dca780caab2c1593639a299b7",
+    "60ABD0..60AEC0": "d97ab736b5caa377c8f046a839ae67e651a4136edf3696b8d1a1700e46a3f40b",
+    "60E5C0..60F030": "6f5e4ea6b4a7f738df66a31a2e67e4402c4fe33e6d4dce5c5d39f98d0c33d27e",
+    "629050..6292D0": "9ea128a196733bf0245e53f9aedee35d810a1ff7636853fa6106a32803dfee05",
+    "631490..6324F0": "9daede2f106fa58180c492ee64fe9053dc6d44bf307d93093c52885e21223563",
+    "632E90..632F50": "f8a8aee4b45d4dd7a33143b5b75447216555567c06fbd62abc85b77f4329aa10",
+    "634DE0..635920": "1d8a92336f41262e6a35d65fd912dff6ab9e543121b3ca3f07616679164f0540",
+    "635F20..639250": "6338276816f49b1ab6afac41c4b3bb9081be2ebb3cf11e9cf62e613727486456",
+    "6BC8F0..6BCDC0": "e77f0c4e8d6c11aadcfad9a6063b8d30bbdf431dfd9a7cf16466a380f16f33a5",
+    "942C54..942CF0": "4e60614a8dec2314bdb2832ee16fb0bfbfd293b3ec0d3e623575b5e5523c89e2",
+    "944433..944500": "d5344471f6a8cb45106b59e9e1f49fe9c91152514a3ccbec21e4cf4b681c67b6",
+    "43E3E0..43E410": "f85dddbf6a723c1ef9e618561c3eb03f237e8736f5866c85526e643fb29ccca6",
+    "43E480..43E490": "390cfcb07300d56c0208ab5094a9a104ad4213e179c55b6d8b3d7e777203911f",
+    "4A5CA0..4A5CC0": "f4bc19537c39ab37a3ade7085ee404cf6ce07326bec3aa9b50479820440aaf07",
+    "4BA9B0..4BAA70": "b96231bc5897283fa112a33a07cf82819820130b16d6d9c63d034de01653d63e",
+    "4BB110..4BB120": "980ad282493d21bbd475f8bca3e8419b2fe13dbd1e80b45e952f4958819a1520",
+    "4BD1F0..4BD3C0": "e64624f14194c50c46825b65175c3d3b7d61bcae82369d272602165025869a3e",
+    "4BF9E0..4BFC40": "51836d98b06059484f3baf7ee61e2ee33c01fc5543603c4550b9bf29c7a4b417",
+    "4CDBE0..4CDC00": "8e9c960d1f9577eb88061883dc14a89889668ef3e1bf2e3815ce031992d2ebd9",
+    "4CF280..4CF2A0": "18270a5d1dbb6ddf00caf60dae0e532d350e4be7f163c636d21b1ba86324c3f5",
+    "4DB2B0..4DB310": "80f2f263438d0b6efabd29f190991debe726bdfc36f40e60cbb4b44943592154",
+    "4FB010..4FB388": "12e4978e313df252e25f35f40ba0ea2b0bc6516fd4386eeb59379d9a9a6a338a",
+    "4FB700..4FB7F0": "6bfb067c48f340105c754de41fee61b0f594af13a24a92bb307f98f9c5e7ea04",
+    "50FC30..50FFF6": "ee4f050e404295935acde41928d61bad8cfd95af2808cf2179a19ffd3435eb34",
+    "942E5A..942F00": "6c6b1e6e6da2689f0c6430d46c82a5d1b2c9ce8474d316b1de7c1f5f1d7a26b4",
+    "4FEE30..4FEF54": "e5972f6b9db394fab80915966db9041f3670bf5c84d4082b32cf3c83955dbab7",
+    "51CC50..51CD40": "cd4e7146345d85e8276af85436c56e476ff9c5181de0fcf03817451af408dbd2",
+    "56BDB0..56BF60": "16926ac5d92e4102ada975393f48d5ee302fd31bb11b8ff38eb4c2ee8a117846",
+    "56C470..56C600": "6e0924a153ad5b3b3a93b4d7adb956fc81d276ffea110248f509d693563aa44b",
+    "7ACCE0..7ACFF0": "453816d5d573b9baec8c762474969b8ca5bbf2394b91e309c3a9ef4e912feb0c",
+    "93FD00..93FF80": "b91439a0f2977b4bf4cf7730dd9b2de3cda81ff2f711d1a89178dae59fd0d010",
+    "944500..944790": "b804889c0be3bfd574db2341c6ffb04d82fd83645d8de45117b56b1587abdfcb",
+    "BDED10..BDED20": "15ad21682a94da47e09f9e43b5f7e4b81dfb64bd1014971bb5ca39d0c2d1de31",
+    "BDF010..BDF1B0": "93097fc01a56bac6a47e9198bc634e49316e442f40b781d7ec2f90a3c20f55fa",
+    "BDF380..BDF510": "4d1becfb978a0f1e4ad17007db1ffbfae99461d844f7f2b6ead010dbf7476e90",
+    "FECCEC..FECCF4": "c773d3d3ba85e00ef273f89590228ae6a6ea5860f65b4cb37cfbc56188b06dc7",
+    "94500B..945200": "60795cfc33424103afa2f6c737d7c25953b239493a8b18c2ca4df04be17f45a7",
+    "9459A1..945A00": "48a0a20d4aafa324f2ddb0ff73d300f1629dd3c67a96bd9ed655ca34e4daf9e0",
+    "FD65CC..FD65EC": "42433d3857fd9a537a5150b2972615ec523b1acf75c5e104f96e7e2598a8999b"
+  }
+}

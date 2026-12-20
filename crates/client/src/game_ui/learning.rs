@@ -85,7 +85,33 @@ fn preview(
     })
 }
 
+impl SkillShop {
+    /// 989FB8..989FC7 只在学习页变化时调用 989F50 回到首行。
+    fn select_page(&mut self, page: usize) {
+        if self.page != page {
+            self.page = page;
+            self.start = 0;
+        }
+    }
+}
+
 impl GameUi {
+    /// 94E060 分别设置两个常驻窗，重复点击右侧当前页也能让左侧跟随。
+    pub(super) fn select_skill_page(&mut self, page: usize) {
+        self.skill_page = page;
+        self.learning.select_page(page);
+    }
+
+    /// 98C2C0 只在快捷技能分类与右侧当前页不同时联动。
+    pub(crate) fn follow_skill_drag(&mut self, scene: &Scene) -> bool {
+        let Some(page) = scene.dragged_skill_page() else { return false };
+        if self.skill_page == page {
+            return false;
+        }
+        self.select_skill_page(page);
+        true
+    }
+
     /// 955AE4 的常驻项在管理器 +80h，技能列表只在当前窗口存活。
     pub(crate) fn learning_open(&self) -> bool {
         self.manager.find(WINDOW).is_some()
@@ -132,13 +158,12 @@ impl GameUi {
         for page in shop.rows.iter().filter_map(|r| r.2.skill_class) {
             counts[usize::from(page)] += 1;
         }
+        shop.start = shop.start.min(counts[shop.page].saturating_sub(5));
         if counts[shop.page] == 0
             && let Some(first) = counts.iter().position(|&n| n > 0)
         {
-            shop.page = first;
-            shop.start = 0;
+            self.select_skill_page(first);
         }
-        shop.start = shop.start.min(counts[shop.page].saturating_sub(5));
         Ok(())
     }
 
@@ -246,8 +271,7 @@ impl GameUi {
                         .and_then(|s| s.parse::<usize>().ok())
                         .filter(|&v| v < 5)
                     {
-                        self.learning.page = page;
-                        self.learning.start = 0;
+                        self.learning.select_page(page);
                         return Ok(None);
                     }
                     if self.command_mode.is_some() {

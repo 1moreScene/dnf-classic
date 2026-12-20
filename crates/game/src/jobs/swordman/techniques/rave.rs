@@ -1,0 +1,492 @@
+//! 78F246、798F84、785A38、783221。嗜魂封魔斩的吸附列表由实际命中维护。
+use super::*;
+use crate::combat::target_kind::TargetKind;
+use crate::{attack::AttackActiveStatus, numeric::truncate_i32, random::interpolate_range};
+
+/// 起手、循环、线条和终结斩按入口的原编号加载。
+pub(super) fn layers() -> Vec<String> {
+    let mut names = vec!["bloodyrave/typhoon".to_owned(), "bloodyrave/end".to_owned()];
+    for base in ["start", "loop", "line", "sword"] {
+        for i in 1..=if base == "sword" { 4 } else { 2 } {
+            names.push(format!("bloodyrave/{base}{i}"));
+        }
+    }
+    names
+}
+
+/// 77DD27～77DE09 从剑士 SD 装入的旋风绘制参数。
+#[derive(Default)]
+pub(super) struct Typhoon {
+    start: i32,
+    end: i32,
+    interval: i32,
+    speed: i32,
+    small: f32,
+    large: f32,
+}
+
+impl Typhoon {
+    /// 整数段控制采样位置，浮点段给出起止倍率。
+    pub(super) fn load(a: &Archive) -> Result<Self> {
+        let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/swordman.sd")?)?;
+        let value = Self {
+            start: sd.int("br typhoon start offset")?,
+            end: sd.int("br typhoon end offset")?,
+            interval: sd.int("br typhoon interval")?,
+            speed: sd.int("br typhoon move speed")?,
+            small: *sd
+                .floats
+                .get("br typhoon start size")
+                .context("missing typhoon start size")?,
+            large: *sd
+                .floats
+                .get("br typhoon end size")
+                .context("missing typhoon end size")?,
+        };
+        ensure!(
+            value.interval > 0 && value.end > value.start,
+            "invalid typhoon range"
+        );
+        Ok(value)
+    }
+
+    /// 77DE1C～77DF82 从同一时钟取帧，每隔一个采样点增加两帧，首尾一段各自渐变。
+    fn sample(
+        &self,
+        fx: &mut PlayerEffects,
+        slot: usize,
+        now: i32,
+        start: i32,
+        alpha: i32,
+    ) -> Result<()> {
+        let clock = &mut fx.animations[slot].animation;
+        clock.advance(now)?;
+        let count = clock.clip.frames.len();
+        let travel = now.wrapping_sub(start).max(0) * self.speed / 1000;
+        let skip = travel / self.interval;
+        let mut x = self.start + skip * self.interval - travel;
+        let mut index = clock.frame.unwrap_or_default() + 2 * skip as usize;
+        while x <= self.end {
+            if x >= self.start {
+                let scale = interpolate_range(
+                    self.small,
+                    self.large,
+                    x - self.start,
+                    self.end - self.start,
+                ) as f32;
+                let fade = (x - self.start).min(self.end - x).min(self.interval);
+                if fade > 0 && alpha > 0 {
+                    fx.repeated.push(crate::jobs::player::RepeatedFrame {
+                        slot,
+                        offset: [55 + x, -96],
+                        frame: index % count,
+                        scale,
+                        alpha: (alpha * fade / self.interval) as u8,
+                    });
+                }
+            }
+            index += 2;
+            x += self.interval;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct BloodyRave {
+    pub(super) minimum: i32,
+    pub(super) maximum: i32,
+    speed: [i32; 2],
+    interval: i32,
+    drain: f32,
+    last: i32,
+    fraction: f32,
+    targets: BTreeMap<[u16; 2], (TargetKind, i32, u32)>,
+    stage: usize,
+    wind_start: i32,
+    emitted: bool,
+}
+
+impl BloodyRave {
+    /// 783362 仅计算这次吸附成功的单位。普通、精英和首领分别读自己的权重。
+    fn bonus(&self, v: &mut Values<'_>) -> i32 {
+        let count = self
+            .targets
+            .values()
+            .map(|&(kind, _, _)| match kind {
+                TargetKind::Normal => 1,
+                TargetKind::Champion => v.fixed(79, 6),
+                TargetKind::Special => v.fixed(79, 7),
+                TargetKind::Boss => v.fixed(79, 8),
+                TargetKind::Hell => v.fixed(79, 9),
+                TargetKind::HumanArmor => v.fixed(79, 10),
+            })
+            .sum();
+        truncate_i32(interpolate_range(
+            v.percent(79, 0) as f32,
+            v.percent(79, 1) as f32,
+            count,
+            v.fixed(79, 4),
+        )) - 100
+    }
+}
+
+impl Techniques {
+    /// 798F84 进入吸附时用第 53 项攻击和技能等级列 2 至 5，斩击阶段由 20041 持有独立判定。
+    pub(super) fn enter_rave(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        modifier: &mut SkillModifierChain,
+        req: &StateRequest,
+    ) -> Result<()> {
+        let &[phase @ 0..=1] = req.arguments.as_slice() else {
+            anyhow::bail!("invalid rave phase")
+        };
+        let mut v = Values {
+            skills: &r.skills,
+            modifier,
+        };
+        ensure!(
+            self.loaded.contains(&79) && v.rank(79) > 0 && !r.hp.dead,
+            "missing rave"
+        );
+        let bleed = if phase == 0 {
+            ensure!(
+                r.common_skills.active(76) && (!r.controlling || r.hp.value > 1),
+                "inactive frenzy"
+            );
+            self.rave = BloodyRave {
+                minimum: v.fixed(79, 0),
+                maximum: v.fixed(79, 1),
+                speed: [v.fixed(79, 2), v.fixed(79, 3)],
+                interval: v.fixed(79, 5),
+                drain: v.level(79, 6) as f32 * 0.1,
+                ..Default::default()
+            };
+            Some(AttackActiveStatus {
+                status: 11,
+                probability: v.level(79, 2) as f32 * 0.1,
+                level: v.level(79, 3) + if v.rank(90) > 0 { v.level(90, 0) } else { 0 },
+                duration: v.level(79, 4),
+                parameters: vec![v.level(79, 5)],
+            })
+        } else {
+            ensure!(
+                r.action.state == req.state && self.phase == 0,
+                "missing inhale"
+            );
+            None
+        };
+        self.phase = phase;
+        basic::begin_extra(
+            r,
+            63 + phase as usize,
+            (phase == 0).then_some(self.attacks[&53]),
+        )?;
+        CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
+        basic::directions(r, [Direction::Stopped; 2])?;
+        r.movement
+            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+        r.action.current_attack_skill = 79;
+        if let Some(status) = bleed
+            && let Some(slot) = r
+                .resources
+                .motions
+                .attack
+                .active_status
+                .iter_mut()
+                .find(|a| a.status == 18)
+        {
+            *slot = status;
+        }
+        basic::finish_motion(
+            r,
+            ActionEntryRequest {
+                state: req.state,
+                arguments: req.arguments.clone(),
+                reset_state_timer: true,
+                reset_body_motion: true,
+            },
+        )?;
+        if phase == 0 {
+            r.resources.play("SM_BLOOD_RAVE_STORM");
+        } else {
+            // 7831C8 斩击第一帧前保留两组循环，淡出后再换 End。
+            if self.rave.stage == 3 {
+                for base in ["loop", "line"] {
+                    for n in 1..=2 {
+                        let e = &mut fx.animations[self.layers[&format!("bloodyrave/{base}{n}")]];
+                        e.attached = !e.animation.finished;
+                    }
+                }
+            }
+            for (i, layer) in [-2, -1, 1, 2].into_iter().enumerate() {
+                self.attach(
+                    &r.resources,
+                    fx,
+                    &format!("bloodyrave/sword{}", i + 1),
+                    layer,
+                    [0; 2],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 785BC7 单位首次进入吸附表时保存计时原点，后续命中更新间隔。
+    pub(crate) fn draw_contact(
+        &mut self,
+        r: &CharacterRuntime,
+        id: [u16; 2],
+        kind: TargetKind,
+        key: u32,
+    ) {
+        if r.action.state.job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
+            self.rave
+                .targets
+                .insert(id, (kind, r.resources.now_ms, key));
+        }
+    }
+
+    /// 785A98～785BBE 用接触框中心、目标脚底 Y 和施放者朝向登记吸入时的血花。
+    pub(crate) fn rave_contact_effect(
+        &self,
+        r: &mut CharacterRuntime,
+        world: &mut ObjectWorld,
+        bounds: crate::collision::CollisionBox,
+        y: i32,
+    ) -> Result<()> {
+        if self.phase != 0 || r.action.state.job::<State>() != Some(State::BloodyRave) {
+            return Ok(());
+        }
+        let Some(hit) = &self.rave_hit else {
+            return Ok(());
+        };
+        let mut random = || {
+            crate::random::next_time_random(
+                None,
+                &mut r.damage.random.borrow_mut(),
+                &mut r.damage.clock,
+            ) % 100
+        };
+        let angle = interpolate_range(-0.4, 0.4, random() as i32, 99) as f32;
+        let [x, _, z] = bounds.center();
+        let z = z + random() as i32 - 50;
+        let x = x + random() as i32 - 50;
+        let mut effect = hit.place(
+            r.resources.now_ms,
+            [x, y, z],
+            r.resources.facing == Direction::Right,
+        )?;
+        effect.independent = true;
+        effect.animation.rotation = angle;
+        world.effects.push(effect);
+        Ok(())
+    }
+
+    /// 785CD3 的 X 偏移 55 随朝向改变，Y 偏移为 -1。第二段起手解除位移。
+    pub(crate) fn suction(
+        &self,
+        r: &CharacterRuntime,
+        id: [u16; 2],
+    ) -> Option<crate::jobs::player::SuctionTarget> {
+        if r.hp.dead
+            || r.action.state.job::<State>() != Some(State::BloodyRave)
+            || self.rave.stage == 5
+            || !self.rave.targets.contains_key(&id)
+        {
+            return None;
+        }
+        let [x, y, _] = r.position();
+        // 7994AF → 782DA0 只撤销 38h，7834A0 斩击创建后才撤销 37h。
+        let right=r.resources.facing==Direction::Right;
+        Some(crate::jobs::player::SuctionTarget {
+            owner:r.network_identity?,
+            face_right:!right,
+            movement:(self.phase==0).then_some(([x+if right {55} else {-55},y-1],self.rave.speed)),
+        })
+    }
+
+    /// 77E8F0 从第九帧开始按动作时钟扣血。783235 只有斩击第三帧生成攻击对象。
+    pub(crate) fn advance_rave(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+        modifier: &mut SkillModifierChain,
+    ) -> Result<()> {
+        if r.action.state.job::<State>() != Some(State::BloodyRave) {
+            return Ok(());
+        }
+        let m = r.resources.current_motion().context("missing rave body")?.1;
+        let frame = m.frame.unwrap_or_default();
+        let age = truncate_i32(
+            f64::from(ChargeTime::elapsed(&r.resources)) * f64::from(m.speed_percent) / 100.,
+        );
+        let alpha = if self.phase == 0 {
+            (age - m.frame_time_ms(8)).clamp(0, 300) * 255 / 300
+        } else {
+            let duration = m.frame_time_ms(1).max(1);
+            255 - age.clamp(0, duration) * 255 / duration
+        };
+        fx.repeated.clear();
+        if self.rave.stage == 3 {
+            if self.phase == 1 && alpha == 0 {
+                for base in ["loop", "line"] {
+                    for n in 1..=2 {
+                        fx.animations[self.layers[&format!("bloodyrave/{base}{n}")]].attached =
+                            false;
+                    }
+                }
+                self.attach(&r.resources, fx, "bloodyrave/end", 1, [55, -96])?;
+                self.rave.stage = 4;
+            } else {
+                self.typhoon.sample(
+                    fx,
+                    self.layers["bloodyrave/typhoon"],
+                    r.resources.now_ms,
+                    self.rave.wind_start,
+                    alpha,
+                )?;
+            }
+        }
+        if self.phase == 0 {
+            let age = inhale_time(&r.resources);
+            for (i, (base, at, layer)) in [("start", 3, 1), ("loop", 6, 3), ("line", 8, 6)]
+                .into_iter()
+                .enumerate()
+            {
+                if self.rave.stage == i && frame >= at {
+                    for n in 1..=2 {
+                        self.attach(
+                            &r.resources,
+                            fx,
+                            &format!("bloodyrave/{base}{n}"),
+                            layer + n - 1,
+                            [55, -96],
+                        )?;
+                    }
+                    self.rave.stage += 1;
+                    if i == 2 {
+                        self.rave.wind_start = r.resources.now_ms;
+                        fx.animations[self.layers["bloodyrave/typhoon"]]
+                            .animation
+                            .restart(r.resources.now_ms)?;
+                        // 78311D..783126 绑定到角色的 25 组，退出时由 793996 停止。
+                        r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StatusLoop(
+                            "BLOODYR_BLACKHOLE_LOOP".into(), 0x19,
+                        ));
+                    }
+                }
+            }
+            // 785C54 → 579077 → 5B944C 的覆盖属于受控者。施法者沿用动作 63、64 的伤害类别。
+            if age > self.rave.last {
+                let amount =
+                    self.rave.fraction + (age - self.rave.last) as f32 * self.rave.drain * 0.001;
+                self.rave.fraction = amount.fract();
+                self.rave.last = age;
+                if r.controlling && amount >= 1. {
+                    r.request_hp((r.hp.value - amount as i32).max(1), true)?;
+                }
+                // 只释放达到间隔的目标，保留后进入吸附范围的单位本轮命中记录。
+                for &(_, at, key) in self.rave.targets.values() {
+                    if r.resources.now_ms.wrapping_sub(at) >= self.rave.interval {
+                        let history = &mut r.resources.motions.hit_history;
+                        history.objects.remove(&key);
+                        history.repeat_times.remove(&key);
+                    }
+                }
+            }
+        } else if frame >= 3 && self.rave.stage != 5 {
+            self.rave.stage = 5;
+            r.resources.play("DRAWING_SWORD");
+            r.resources.play("SM_BLOOD_RAVE_ATK");
+            if r.controlling {
+                let parameter = self.rave.bonus(&mut Values {
+                    skills: &r.skills,
+                    modifier,
+                });
+                let pos = r.position();
+                let id = w.create_at_level(
+                    self.objects[&20041].clone(),
+                    pos.map(|x| x as f32),
+                    r.resources.facing == Direction::Right,
+                    r.resources.now_ms,
+                    parameter,
+                )?;
+                let o = w
+                    .instances
+                    .iter_mut()
+                    .find(|o| o.id == id)
+                    .context("missing rave object")?;
+                if let Some(owner) = r.network_identity {
+                    let p = StationaryObjectPacket {
+                        owner: Some(owner),
+                        identity: o.local_identity(),
+                        index: 20041,
+                        parameter,
+                        position: pos.map(|x| x as i16),
+                        direction: ObjectDirection::from(o.motion.right),
+                        data: [],
+                    };
+                    o.stationary_creation = Some(Box::new(
+                        crate::passive_object::StationaryCreation::Empty(p, [u16::MAX, 0]),
+                    ));
+                }
+                self.rave.emitted = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// 783480 用本次吸附的目标复算参数，斩击仅允许一个无附加字节的横向对象。
+    pub(super) fn receive_rave(
+        &mut self,
+        r: &CharacterRuntime,
+        w: &mut ObjectWorld,
+        modifier: &mut SkillModifierChain,
+        body: &[u8],
+        seat: u8,
+        now: i32,
+    ) -> Result<bool> {
+        let p = StationaryObjectPacket::<0>::decode_with_secondary(body, [u16::MAX, 0])?;
+        if r.controlling
+            || self.rave.emitted
+            || self.phase != 1
+            || r.action.state.job::<State>() != Some(State::BloodyRave)
+            || p.owner != r.network_identity
+            || p.identity[0] != passive_network(seat)
+            || p.identity[1] == u16::MAX
+            || !p.direction.horizontal()
+            || w.instances.iter().any(|o| o.local_identity() == p.identity)
+            || p.position.map(i32::from) != r.position()
+            || p.parameter
+                != self.rave.bonus(&mut Values {
+                    skills: &r.skills,
+                    modifier,
+                })
+        {
+            return Ok(false);
+        }
+        w.create_stationary(
+            self.objects[&20041].clone(),
+            r.position(),
+            p.direction.initial_right(),
+            p.parameter,
+            now,
+            (p.identity[0], Some(p.identity[1])),
+        )?;
+        self.rave.emitted = true;
+        Ok(true)
+    }
+}
+
+/// 78F370 以第九帧为起点，状态计时器已扣除本轮命中停顿。
+pub(super) fn inhale_time(res: &CharacterResources) -> i32 {
+    let Some((_, m)) = res.current_motion() else {
+        return 0;
+    };
+    truncate_i32(f64::from(ChargeTime::elapsed(res)) * f64::from(m.speed_percent) / 100.)
+        - m.frame_time_ms(9)
+}

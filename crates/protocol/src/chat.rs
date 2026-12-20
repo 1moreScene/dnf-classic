@@ -6,6 +6,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+// 两个可执行程序可单独打包，Cargo 会合并协议库的 feature。执行权限分别由两端控制。
+#[cfg(debug_assertions)]
+pub mod gm;
+
+/// 管理命令在聊天分发前截获，禁用调试的构建同样不能把命令内容广播给玩家。
+pub fn is_command(text: &str) -> bool {
+    text.starts_with("//")
+        || matches!(text, "/gm" | "!gm")
+        || text.starts_with("/gm ")
+        || text.starts_with("!gm ")
+}
+
 pub const CHAT: u16 = 12;
 pub const CHAT_COMMAND: u16 = 17;
 
@@ -49,6 +61,9 @@ impl ChatRate {
 pub enum Channel {
     Party = 2,
     Nearby = 3,
+    // A63AE1 依据决斗场景的发言页选择房间或本队。
+    PvpRoom = 5,
+    PvpTeam = 11,
 }
 // B3E4A0 的长度必须小于传入的 256 字节缓冲大小。
 const MAX_TEXT_BYTES: usize = 255;
@@ -127,6 +142,8 @@ impl<'a> ChatCommand<'a> {
         let channel = match reader.u8()? {
             2 => Channel::Party,
             3 => Channel::Nearby,
+            5 => Channel::PvpRoom,
+            11 => Channel::PvpTeam,
             _ => anyhow::bail!("unsupported CHAT type"),
         };
         reader.u16()?;

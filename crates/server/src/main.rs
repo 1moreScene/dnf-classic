@@ -8,11 +8,14 @@ mod avatar;
 mod cargo;
 mod cash_shop;
 mod channel;
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+mod chat_gm;
 mod console;
 mod creature;
 mod dev_seed;
 mod dungeon;
 mod experience;
+mod fatigue_potion;
 mod enchant;
 #[cfg(feature = "gm-api")]
 mod gm;
@@ -29,6 +32,8 @@ mod mail;
 mod npc;
 mod production;
 mod repair;
+mod resources;
+use resources::Resources;
 mod learning;
 mod tutorial;
 mod guild;
@@ -69,6 +74,7 @@ struct Store {
     power_rules: dnf_pvf::power::PowerRules,
     cash_shop: dnf_pvf::cash_shop::CashShopRules,
     channels: channel::Channels,
+    pvp: dnf_pvf::pvp::Rules,
     dev_seed: Option<dev_seed::DevSeed>,
     progression: experience::Progression,
     character_documents: std::collections::BTreeMap<u8, dnf_pvf::character::Document>,
@@ -100,6 +106,7 @@ struct Session {
     next_expiry: i64,
     next_lock_sync: i64,
     next_status: i64,
+    stamina_transfer: Option<stamina::Transfer>,
     next_mood: i64,
     actor_id: u16,
     account: Option<i64>,
@@ -115,12 +122,15 @@ struct Session {
     selecting_dungeon: Option<i32>,
     dungeon: Option<dungeon::Instance>,
     loading_mask: Option<u32>,
+    pending_derived_status: Option<wire::inventory::IncreaseStatus>,
     loading_data: Option<wire::player::PlayerData>,
     address: Option<wire::peer_network::PeerAddress>,
     peer_lease: Option<peer_network::Lease>,
     ticket: wire::tls::Ticket,
 }
 struct Shared {
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    gm_listener: std::net::IpAddr,
     store: Mutex<Store>,
     peers: std::collections::BTreeMap<u8, peer_network::PeerServices>,
     limits: admission::Limits,
@@ -151,10 +161,10 @@ impl Store {
     }
     /// 打开目录时校验目录树，按需读取并校验正文。显式离线检查额外遍历所有条目。
     fn load_pvf(
-        pvf: &PathBuf,
+        resources: &Resources,
         verify_all: bool,
     ) -> Result<(dnf_pvf::Archive, dnf_pvf::equipment::Catalog, BTreeSet<u32>)> {
-        let archive = dnf_pvf::Archive::from_bytes(fs::read(pvf)?, &Default::default())?;
+        let archive = resources.archive()?;
         if verify_all {
             for entry in archive.entries() {
                 archive.read_entry(entry)?;
@@ -168,8 +178,9 @@ impl Store {
         Ok((archive, equipment, stackables))
     }
     /// 建立仅属于本项目的数据库，口令使用带随机盐的标准 PBKDF2 格式保存。
-    fn open(path: &PathBuf, pvf: &PathBuf) -> Result<Self> {
-        let (archive, equipment, stackables) = Self::load_pvf(pvf, false)?;
+    fn open(path: &PathBuf, resources: &Resources) -> Result<Self> {
+        let (archive, equipment, stackables) = Self::load_pvf(resources, false)?;
+        let pvp = dnf_pvf::pvp::Rules::load(&archive)?;
         let names = dnf_pvf::names::NameRules::parse(
             &archive.read("etc/invalidname.etc")?,
             &archive.read("etc/slangname.etc")?,
@@ -192,6 +203,7 @@ impl Store {
         // 旧库的 CHECK(job=0) 需要重建主表；保留子表引用和已删除角色占用过的自增序号。
         db.pragma_update(None, "foreign_keys", false)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS pvp_record(character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,wins INTEGER NOT NULL DEFAULT 0,losses INTEGER NOT NULL DEFAULT 0);")?;
         match tx.query_row("SELECT version FROM schema_version", [], |r| {
             r.get::<_, i64>(0)
         })? {
@@ -226,8 +238,18 @@ impl Store {
         tx.execute_batch("UPDATE characters SET tutorial_completed=1
                           WHERE (SELECT version FROM schema_version)=2;
                           UPDATE schema_version SET version=3 WHERE version=2;")?;
+        // 旧库只有决斗等级，首次升级沿用原先下发的等级下限。以后按实际累计经验读取。
+        if !tx.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='pvp_exp'")?.exists([])? {
+            tx.execute_batch("ALTER TABLE characters ADD COLUMN pvp_exp INTEGER NOT NULL DEFAULT 0
+                              CHECK(pvp_exp BETWEEN 0 AND 2147483647)")?;
+            for (grade, &lower) in pvp.experience.iter().enumerate().skip(1) {
+                tx.execute("UPDATE characters SET pvp_exp=?1 WHERE pvp_grade=?2", params![lower, grade])?;
+            }
+        }
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
+        #[cfg(all(debug_assertions, not(feature = "packaged")))]
+        db.execute_batch("CREATE TEMP TABLE gm_upgrade(character_id INTEGER,amplify INTEGER,success INTEGER,PRIMARY KEY(character_id,amplify))")?;
         player_store::schema(&db)?;
         guild::schema(&db)?;
         quest::schema(&db)?;
@@ -238,9 +260,7 @@ impl Store {
         tutorial::schema(&db)?;
         Ok(Self {
             creature_growth: dnf_pvf::equipment::CreatureGrowth::load(&archive)?,
-            quest_letters: dnf_pvf::channel::strings(&std::fs::read(
-                pvf.with_file_name("Strings").join("quest.txt"),
-            )?)?,
+            quest_letters: dnf_pvf::channel::strings(&resources.quest_text()?)?,
             quests: dnf_pvf::quest::Quest::catalog(&archive)?,
             tutorial_rewards: dnf_pvf::town::tutorial::tutorial_rewards(&archive)?,
             guild_invites:Default::default(),
@@ -249,7 +269,8 @@ impl Store {
             guild_rules: dnf_pvf::guild::GuildRules::load(&archive)?,
             power_rules: dnf_pvf::power::PowerRules::load(&archive)?,
             cash_shop: dnf_pvf::cash_shop::CashShopRules::load(&archive)?,
-            channels: channel::Channels::load(&archive, pvf)?,
+            channels: channel::Channels::load(&archive, &resources.channel_text()?)?,
+            pvp,
             dev_seed: None,
             progression: experience::Progression::load(&archive)?,
             character_documents: Default::default(),
@@ -400,10 +421,22 @@ impl Session {
                 )?,
             ));
         }
+        let before_area = frames.len();
         store
             .town
             .enter(self.channel, &state, identity, private, scope, frames, out)?;
         store.parties.enter(self, &state, private, scope)?;
+        if self.area.is_none() {
+            let played = store.parties.load_record(self.actor_id, &store.database, &store.pvp)?;
+            if store.channels.pvp(self.channel) {
+                store.parties.pvp_identities(self.actor_id, frames)?;
+                frames.push(store.parties.pvp_list(self.channel)?);
+                frames.push(store.parties.pvp_record(self.actor_id));
+            } else if played {
+                // 普通频道也要在首次区域确认前装入本人战绩，确保进城立即按 M 就能看到。
+                frames.insert(before_area, store.parties.pvp_record(self.actor_id));
+            }
+        }
         self.agit_origin = dnf_game::town::agit_origin(self.area.as_ref(), self.agit_origin, state.town);
         if !private{store.send_shops(self.channel,&state,frames)?;}
         self.area = Some(state);
@@ -452,7 +485,28 @@ impl Session {
         let mut before_reply = Vec::new();
         let mut selected_frames = Vec::new();
         let changes = store.database.total_changes();
+        // 城镇药剂的 47 只允许紧接的一次 32 领回结果，不能跨换格或切换角色。
+        if frame.opcode != wire::inventory::INCREASE_STATUS {
+            self.pending_derived_status = None;
+        }
         match frame.opcode {
+            op if wire::pvp::Command::handles(op) => {
+                let Store{parties,channels,pvp,database,town,..}=&mut *store;
+                reply=Some(match wire::pvp::Command::parse(&frame){
+                    Ok(wire::pvp::Command::Channels) if self.area.is_some() =>
+                        wire::pvp::PvpChannels::default().body()?,
+                    // 49 的配套统计尚未请求，不能让客户端主动提交的 61 改写胜负和段位。
+                    Ok(wire::pvp::Command::Rank(_)) => vec![0, 19],
+                    Ok(command) if channels.pvp(self.channel) && self.area.is_some()
+                        && self.dungeon.is_none() && self.selecting_dungeon.is_none() =>
+                        parties.pvp_command(self.actor_id, command, pvp, database,
+                            channels.script.channel(SERVER_GROUP, self.channel)?.kind, town)?,
+                    _=>vec![0,19],
+                });
+            }
+            wire::town::START_GAME if self.pending_entry.is_none() && store.channels.pvp(self.channel) => {
+                reply=Some(vec![0,19]);
+            }
             0 => {
                 // 正式客户端登录后复用空命令保活，认证前仍只允许一次握手。
                 ensure!(
@@ -499,9 +553,21 @@ impl Session {
             }
             wire::chat::CHAT_COMMAND => {
                 // 聊天没有命令应答，收件人（含本人）统一从通知 12 得到实际发言。
-                if self.selected.is_some() && self.outbox.is_some() {
-                    let Store { parties, town, .. } = &mut *store;
-                    parties.chat(self.actor_id, town, self.dungeon.is_some(), &frame.body);
+                if self.selected.is_some() && self.outbox.is_some()
+                    && let Ok(command) = wire::chat::ChatCommand::parse(&frame.body)
+                {
+                    if wire::chat::is_command(&command.text) {
+                        #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                        if chat_gm::permitted(shared.gm_listener, stream.sock.tcp.peer_addr()?.ip())
+                            && let Some(action) = wire::chat::gm::parse(&command.text)
+                            && let Err(error) = self.chat_gm(&mut store, action, &mut selected_frames)
+                        {
+                            eprintln!("GM 指令未执行：{error:#}");
+                        }
+                    } else {
+                        let Store { parties, town, .. } = &mut *store;
+                        parties.chat(self.actor_id, town, self.dungeon.is_some(), command);
+                    }
                 }
             }
             group::REQ_PEER
@@ -523,7 +589,7 @@ impl Session {
                         vec![1]
                     }
                 } else if matches!(frame.opcode, group::REQ_PEER | group::RES_PEER) {
-                    vec![0, code, 0]
+                    vec![0, code, frame.body.get(2).copied().unwrap_or_default()]
                 } else {
                     vec![0, code]
                 });
@@ -604,8 +670,10 @@ impl Session {
                     } else {
                         let town = store.character_town(row.id)?;
                         let entry = dnf_game::town::login_entry(&store.archive, town, self.actor_id)?;
+                        let phase=self.stamina_transfer.take().map_or(stamina::Phase::Login,|t|
+                            t.phase(row.id,store.channels.pvp(self.channel)));
                         let (mut notifications, cera, next_expiry, status) =
-                            store.player_frames(&mut row, self.actor_id)?;
+                            store.player_frames(&mut row, self.actor_id,phase)?;
                         let permissions = store
                             .database
                             .prepare_cached(
@@ -684,7 +752,10 @@ impl Session {
                 reply = Some(self.quest(&mut store,&frame,&mut selected_frames)?);
             }
             wire::inventory::INCREASE_STATUS => {
-                reply = Some(self.increase_status(&mut store, &frame.body, &mut selected_frames)?);
+                reply = Some(match self.fatigue_potion(&mut store, &frame, &mut selected_frames)? {
+                    Some(result) => result,
+                    None => self.increase_status(&mut store, &frame.body, &mut selected_frames)?,
+                });
             }
             wire::booster::USE_BOOSTER_ITEM => {
                 reply = Some(self.use_booster(&mut store, &frame.body, &mut selected_frames)?);
@@ -707,7 +778,13 @@ impl Session {
             wire::inventory::USE_STACKABLE if self.dungeon.is_some() || store.parties.run(self.actor_id).is_some() => {
                 reply = Some(self.use_stackable(&mut store, &frame.body, &mut selected_frames)?);
             }
-            wire::enchant::USE_STACKABLE | wire::enchant::TRY_ENCHANT => {
+            wire::inventory::USE_STACKABLE => {
+                reply = Some(match self.fatigue_potion(&mut store, &frame, &mut selected_frames)? {
+                    Some(result) => result,
+                    None => self.enchant(&mut store, &frame, &mut selected_frames)?,
+                });
+            }
+            wire::enchant::TRY_ENCHANT => {
                 reply = Some(self.enchant(&mut store, &frame, &mut selected_frames)?);
             }
             wire::inventory::DROP_ITEM => {
@@ -1104,12 +1181,14 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         next_expiry: 0,
         next_lock_sync: 0,
         next_status: 0,
+        stamina_transfer: None,
         next_mood: 0,
         town_identity: None,
         outbox: None,
         selecting_dungeon: None,
         dungeon: None,
         loading_mask: None,
+        pending_derived_status: None,
         loading_data: None,
         address: None,
         peer_lease: None,
@@ -1142,6 +1221,10 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                     }
                     if let Some(deadline)=outbox.due_settlement(){
                         session.tick_settlement(&shared,deadline).map_err(std::io::Error::other)?;
+                    }
+                    if let Some(at)=outbox.due_pvp(){
+                        let mut store=shared.store.lock().map_err(|_|std::io::Error::other("store poisoned"))?;
+                        store.parties.tick_pvp(session.actor_id,at);
                     }
                     if let Some(deadline) = outbox.due_boss_clear() {
                         session
@@ -1275,8 +1358,14 @@ fn run() -> Result<()> {
     let mut dev_seed_items = false;
     #[cfg(feature = "gm-api")]
     let mut gm_address = None;
-    let mut database = PathBuf::from("runtime/characters.sqlite");
-    let mut pvf = PathBuf::from("dnf-client/Script.pvf");
+    let mut database = if cfg!(feature = "packaged") {
+        env::current_exe()?
+            .with_file_name("runtime")
+            .join("characters.sqlite")
+    } else {
+        PathBuf::from("runtime/characters.sqlite")
+    };
+    let mut resources = Resources::default_source();
     let args: Vec<_> = env::args().skip(1).collect();
     let mut at = 0;
     while at < args.len() {
@@ -1305,7 +1394,7 @@ fn run() -> Result<()> {
                 } else if args[at] == "--database" {
                     database = value.into();
                 } else {
-                    pvf = value.into();
+                    resources = Resources::Files(value.into());
                 }
                 at += 1;
             }
@@ -1313,8 +1402,13 @@ fn run() -> Result<()> {
                 #[cfg(feature = "gm-api")]
                 println!("--gm-api-listen <回环地址:端口> 启用独立 HTTP 管理 API。");
                 println!(
-                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf dnf-client/Script.pvf] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
+                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
                     wire::DEFAULT_SERVER,
+                    if cfg!(feature = "packaged") {
+                        "默认读取内嵌资源，在程序所在目录的 runtime 下保存数据库。"
+                    } else {
+                        "默认读取 dnf-client/Script.pvf。"
+                    },
                     console::HELP
                 );
                 return Ok(());
@@ -1324,7 +1418,7 @@ fn run() -> Result<()> {
         at += 1;
     }
     if verify {
-        let (archive, equipment, _) = Store::load_pvf(&pvf, true)?;
+        let (archive, equipment, _) = Store::load_pvf(&resources, true)?;
         println!(
             r#"{{"entries":{},"equipment":{},"avatars":{}}}"#,
             archive.entries().len(),
@@ -1337,16 +1431,18 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    let mut store = Store::open(&database, &pvf)?;
+    let mut store = Store::open(&database, &resources)?;
     if dev_seed_items {
         store.dev_seed = Some(dev_seed::DevSeed::load(&store.equipment)?);
         eprintln!("仅供开发阶段：已启用 --dev-seed-items，新建角色将获得装扮和徽章。");
     }
-    let listener = TcpListener::bind(&address).with_context(|| {
+    let listener = TcpListener::bind(wire::channel_endpoint(&address).as_ref()).with_context(|| {
         format!("无法监听 {address}，请检查是否已有服务实例，或使用 --listen 指定独立地址")
     })?;
     let (channel_tls, relay_tls) = tls::configs(listener.local_addr()?.ip().is_loopback())?;
     let shared = Arc::new(Shared {
+        #[cfg(all(debug_assertions, not(feature = "packaged")))]
+        gm_listener: listener.local_addr()?.ip(),
         channel_tls,
         limits: Default::default(),
         store: Mutex::new(store),
@@ -1365,12 +1461,17 @@ fn run() -> Result<()> {
     });
     #[cfg(feature = "gm-api")]
     if let Some(address) = gm_address {
+        let pvf = match &resources {
+            Resources::Files(path) => path,
+            #[cfg(feature = "packaged")]
+            Resources::Embedded => bail!("管理 API 需要通过 --pvf 指定完整客户端资源目录中的 Script.pvf"),
+        };
         let root = pvf
             .parent()
             .context("missing resource directory")?
             .to_owned();
         ensure!(
-            fs::canonicalize(&pvf)? == fs::canonicalize(root.join("Script.pvf"))?,
+            fs::canonicalize(pvf)? == fs::canonicalize(root.join("Script.pvf"))?,
             "管理 API 必须与频道读取同一份 Script.pvf"
         );
         let url = dnf_gm_api::start(address, root, shared.clone())?;

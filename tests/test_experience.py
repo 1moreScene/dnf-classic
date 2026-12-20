@@ -18,6 +18,9 @@ from reference_pvf import Archive
 from test_chatting import ENTER, lines
 from test_characters import ROOT
 
+# 与建角用例 test_initial_win_points 一致，使用经验书和升级都应保留初始胜点。
+INITIAL_WIN_POINTS = 10_000
+
 
 class Experience(unittest.TestCase):
     """每项独占服务端控制台，使用实际 Citris PVF 和技能点配置。"""
@@ -54,7 +57,7 @@ class Experience(unittest.TestCase):
 
     def progress(self, peer, level, total, points, upgraded=False, recovered=False):
         """不跳过额外包。37 在前，升级才有本人身份和完整属性。"""
-        self.assertEqual(peer.receive(), (0, 37, struct.pack('<BIIIHII', level, total, 0, 0, points, 0, 0)))
+        self.assertEqual(peer.receive(), (0, 37, struct.pack('<BIIIHII', level, total, 0, 0, points, INITIAL_WIN_POINTS, 0)))
         if recovered:
             self.assertEqual(peer.receive(), (0, 4, bytes([100])))
         if upgraded:
@@ -117,7 +120,7 @@ class Experience(unittest.TestCase):
         peer.send(4, b'\0')
         self.assertEqual(peer.receive()[:2], (1, 4))
         sync = peer.read_player_sync()
-        self.assertEqual(sync[5][1], struct.pack('<BIIIHII', 60, 211790101, 0, 0, 3481, 0, 0))
+        self.assertEqual(sync[5][1], struct.pack('<BIIIHII', 60, 211790101, 0, 0, 3481, INITIAL_WIN_POINTS, 0))
         self.assertEqual(struct.unpack_from('<H', sync[7][1])[0], 3481)
 
     def test_reconcile_and_rollback(self):

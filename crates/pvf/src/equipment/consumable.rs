@@ -36,7 +36,6 @@ pub struct ExperiencePotion {
 
 #[derive(Debug, Serialize)]
 pub struct Consumable {
-    pub period_days: Option<i32>,
     pub summon: Option<ItemSummon>,
     pub npc: Option<u32>,
     pub experience: Option<ExperiencePotion>,
@@ -63,7 +62,6 @@ impl Consumable {
             return Ok(None);
         }
         let mut item = Self {
-            period_days: fields.number("[usable period]"),
             costs: Vec::new(),
             need_material: None,
             summon: None,

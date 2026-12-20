@@ -30,8 +30,8 @@ impl MissileAttack {
         let level = skill.level;
         Ok(Self {
             level,
-            percent: skill.level_data(0, level, Some(modifier)),
-            fixed: skill.level_data(4, level, Some(modifier)),
+            percent: skill.attack_percent(0, Some(modifier)),
+            fixed: skill.fixed_damage(4, Some(modifier)),
             piercing: skill.static_data(4, Some(modifier)).try_into()?,
         })
     }

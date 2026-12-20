@@ -103,6 +103,7 @@ impl TownScene {
             assets,
         )?;
         scene.fullscreen_cutscene = true;
+        scene.audio.map.path.clone_from(&self.map_path);
         scene.audio.stage.clone_from(&self.map.sounds);
         scene.audio.listener = self.player.position()[0];
         if let Some((path, frame)) = &cut.image {

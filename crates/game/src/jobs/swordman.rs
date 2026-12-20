@@ -30,7 +30,7 @@ use state::{
 pub struct SwordmanComboContext {
     pub attack_skill: SwordmanAttackState,
     pub weapon_kind: SwordmanWeapon,
-    /// 原 +3924 切换另一套连段表；未证实其完整来源，不归入某个技能。
+    /// 原 793EDE 在血之狂暴生效且普通攻击子状态为 -1 时置 +3924。
     pub alternate_combo: bool,
 }
 
@@ -159,7 +159,7 @@ impl CNSwordman {
         } else if context.attack_skill == SwordmanAttackState::UpperSlash {
             Ok(&[])
         } else if context.alternate_combo {
-            // 原 DEA120 的三帧表；不推断 +3924 的完整状态来源。
+            // 原 78198F 读取 DEA120 的三帧表。
             Ok(&[5, 3, 4])
         } else {
             Ok(&self.combo_accept_frames)

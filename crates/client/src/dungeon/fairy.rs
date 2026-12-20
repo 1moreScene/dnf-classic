@@ -112,49 +112,34 @@ impl DungeonScene {
         group: bool,
         effect: Effect,
     ) -> Result<()> {
-        use dnf_game::character::active_status::ActiveStatusSource;
         let now = local.player.runtime.resources.now_ms;
-        for a in std::iter::once(local).chain(self.others.iter_mut().map(|m| &mut m.active)) {
+        let recipient_team = self
+            .pvp
+            .as_ref()
+            .map(|pvp| pvp.team(p.target[1]))
+            .transpose()?;
+        for a in std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active)) {
             let r = &mut a.player.runtime;
+            if self.pvp.as_ref().is_some_and(|pvp| {
+                !pvp.live(a.actor_id) || pvp.team(a.actor_id).ok() != recipient_team
+            }) {
+                continue;
+            }
             if r.hp.dead || (!group && r.network_identity != Some(p.target)) {
                 continue;
             }
-            match effect {
-                Effect::Restore { hp, mp, divisor } => {
-                    let max_hp = r.attributes.integer("[hp max]")?;
-                    for (enabled, is_hp, current, max) in [
-                        (hp, true, r.hp.value, max_hp),
-                        (
-                            mp,
-                            false,
-                            a.player.usage.mp.value,
-                            a.player.skill_environment.maximum_mp,
-                        ),
-                    ] {
-                        if enabled && current < max {
-                            let amount = dnf_pvf::equipment::RecoveryAmount {
-                                value: dnf_pvf::equipment::RecoveryValue::Fixed(
-                                    (max - current).min(max / divisor),
-                                ),
-                                duration_ms: 1000,
-                            };
-                            a.effects.recover(&mut a.player, is_hp, amount, pvf, now)?;
-                        }
-                    }
-                }
-                Effect::Buff(key, duration) => {
-                    a.effects.buffs.apply(key, now.wrapping_add(duration));
-                    a.effects.buffs.sync(&mut a.player, pvf, now)?;
-                }
-                Effect::Status(kind, level) => {
-                    let slot =
-                        kind.parameters(&r.resources.statuses.table, level, r.queue.object_flags);
-                    let source = ActiveStatusSource {
-                        identity: Some(p.attacker),
-                        ..Default::default()
-                    };
-                    r.set_active_status(kind, slot.level, slot.duration, &slot.parameters, source)?;
-                }
+            effect.apply(
+                &mut a.player,
+                &mut a.effects,
+                p.attacker,
+                &a.rules,
+                pvf,
+                now,
+            )?;
+        }
+        if group && let Some(team) = recipient_team {
+            for a in &mut self.combat.battle.apcs {
+                a.receive_group_fairy(&effect, p.attacker, team, &local.rules, pvf, now)?;
             }
         }
         Ok(())

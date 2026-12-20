@@ -41,8 +41,8 @@ class OriginalGroundMotion(OriginalActionEntry):
     def run_ground(self,case):
         """在同一对象上多次切换，不重建对象或提前把等待标志按输入重算。"""
         self.running_ground=False;self.run_entry(case);self.running_ground=True;surface=case['environment']['surface']
-        self.write_i(0x1163498,int(surface['special_floor']));self.write_i(0x20bc114,0x20bc400);self.write_i(0x20bc494,0x20bc600);self.write_i(0x20bc440,0x20bc800)
-        self.write_i(0x20bc678,surface['terrain_kind']);self.write_i(0x20bc850,surface['area_kind']);output=[]
+        self.write_i(0x1163498,('Normal','Mirror','MoreDarker').index(surface['shadow_type']));self.write_i(0x20bc114,0x20bc400);self.write_i(0x20bc494,0x20bc600);self.write_i(0x20bc440,0x20bc800)
+        self.write_i(0x20bc678,surface['dungeon_index']);self.write_i(0x20bc850,surface['map_index']);output=[]
         for directions in case['ground_operations']:
             self.calls=[]
             for axis,direction in enumerate(directions):self.write_i(self.actor+0x1ebc+axis*4,DIRECTIONS.index(direction))

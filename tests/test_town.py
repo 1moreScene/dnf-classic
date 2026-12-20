@@ -1,6 +1,7 @@
 """以独立 PVF/IMG/ANI 读取器验证房间整帧、时间轴和真实 TCP 入场。"""
 from __future__ import annotations
 import hashlib
+import math
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ from contextlib import closing
 from test_characters import ROOT, CLIENT
 import test_characters as characters
 from reference_characters import Reference
-from reference_npk import filename_key, read_index, parse_img, resolve
+from reference_npk import filename_key, read_index, parse_img, resolve, decode_pixels
 from reference_font import BitmapFont, outline_cache
 from reference_ani import parse
 from reference_pvf import Archive, fixture
@@ -37,6 +38,8 @@ class TownReference(Reference):
                         stream.seek(entry['offset']);raw=stream.read(entry['bytes'])
                         self.images[entry['path'].lower()]=(raw,parse_img(raw))
         text=self.pvf.read('map/elvengard/gate.map').decode('cp949')
+        self.placements = re.findall(r'(\d+)\s+`\[(left|right)\]`\s+(\d+)\s+(\d+)\s+0',
+                                     text.split('[NPC]')[1].split('[/NPC]')[0])
         block=re.search(r'\[animation\](.*?)\[/animation\]',text,re.S)[1]
         self.rows=re.findall(r'`([^`]+)`\s+`(\[[^`]+\])`\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)',block)
         listing=self.pvf.read('passiveobject/passiveobject.lst').decode('utf-8-sig')
@@ -125,6 +128,7 @@ class TownReference(Reference):
                 self.sprite('interface/skillbuywindow.img',62,(x+24,441))
             self.sprite('interface/option/shortcut.img',key,(x,441))
         for index in range(5):self.sprite('interface/mainhud.img',5+index*3,(280+index*17,449))
+        self.sprite('interface/mainhud.img',30,(60,468))
         label=f'Lv.{level}'
         self.outlined_text(label,(20+(37-self.text_width(label))//2,467))
         # BC2247..BC2317 对整行绘制黑色八邻域，然后绘制通知正文。
@@ -136,10 +140,35 @@ class TownReference(Reference):
                         self.text(line, (21 + dx, y + dy), (0, 0, 0))
             self.text(line, (21, y), (230, 200, 155))
 
+    def floor(self, elapsed):
+        """4B2880 先叠加本人光圈，AD5F97 再按当前 Rest 主体遮罩独立反算投影采样点。"""
+        phase = min(elapsed % 800, 800 - elapsed % 800)
+        self.sprite('interface/base.img', 101, (370-63, 354-21), 2, 150+105*phase//400)
+        clip = parse(self.pvf.read('character/swordman/animation/rest.ani'))
+        times = self.rest_times()
+        index = next(i for i, end in enumerate(times[1:]) if elapsed % times[-1] < end)
+        frame = clip['frames'][index]
+        path = clip['image_paths'][frame['image_path_index']]['text'] % 0
+        raw, image = self.images['sprite/' + path.lower()]
+        _, img = resolve(image, frame['image_frame'])
+        _, pixels = decode_pixels(raw, image, frame['image_frame'])
+        assert img['color'] == 14
+        x0 = img['trim_x'] + frame['image_position'][0]
+        y0 = img['trim_y'] + frame['image_position'][1]
+        angle, scale = struct.unpack('<ff', bytes.fromhex('cdcccc3e9a99993e'))
+        c, s = math.cos(angle), math.sin(angle)
+        radius = math.ceil(max(math.hypot(x, y*scale)
+                               for x in (x0, x0+img['width']) for y in (y0, y0+img['height'])))
+        for y in range(-radius, radius):
+            for x in range(-radius, radius):
+                u = math.floor((x+0.5)*c - (y+0.5)*s) - x0
+                v = math.floor(((x+0.5)*s + (y+0.5)*c)/scale) - y0
+                if 0 <= u < img['width'] and 0 <= v < img['height'] and pixels[2*(v*img['width']+u)+1] & 128:
+                    at = ((354+y)*640+370+x)*3
+                    self.canvas[at:at+3] = bytes((v*155+127)//255 for v in self.canvas[at:at+3])
+
     def player(self,elapsed,actor):
-        """组合自身脚底原始 Base 101 光圈、九层角色和带真实等级姓名的头顶文字。"""
-        phase=elapsed%800;phase=min(phase,800-phase)
-        self.sprite('interface/base.img',101,(370-63,354-21),2,150+105*phase//400)
+        """按主体深度绘制九层角色和带真实等级姓名的头顶文字。"""
         self.swordman(elapsed,(370,354))
         clip=parse(self.pvf.read('character/swordman/animation/rest.ani'));frame=clip['frames'][0]
         path=clip['image_paths'][frame['image_path_index']]['text'];count=path.count('%');path=path%tuple([0]*count) if count else path
@@ -160,15 +189,75 @@ class TownReference(Reference):
         """固定 EXE 的 610710 case 0x2B2 对应 CNGuildAgitEntrance，其他对象不套用该数据语义。"""
         if number!=690:raise ValueError('uninvestigated object type')
 
+    def residents(self, elapsed, front):
+        """从入场 MAP 的 NPC 放置表补齐全屏参照，金库停在初始容量帧。"""
+        if 'sprite/map/gatestorage.img' not in self.images:
+            key = filename_key(ROOT/'raw-exe/DNF.exe')
+            for name in ('npc', 'npc-overhead', 'storage'):
+                for package in json.loads((ROOT/'dnf-client'/f'{name}-resources.json').read_bytes())['packages']:
+                    path = ROOT/'dnf-client'/package['output']
+                    with path.open('rb') as stream:
+                        for e in read_index(stream, path.stat().st_size, key):
+                            stream.seek(e['offset'])
+                            raw = stream.read(e['bytes'])
+                            self.images[e['path'].lower()] = raw, parse_img(raw)
+        labels = {2: ('npc_se','赛丽亚 '), 32: ('postbox','邮件箱'), 22: ('storage','破烂的铁质金库'),
+                  1005: ('lunar_2018_ophelia','代币商店 NPC')}
+        for number, direction, wx, wy in sorted(self.placements, key=lambda row:int(row[3])):
+            if (int(wy)>234) != front:
+                continue
+            x, y = int(wx)-104, int(wy)+120
+            path, text = labels[int(number)]
+            ani = parse(self.pvf.read(f'npc/animation/{path}.ani'))
+            frames = ani['frames']
+            times = [next(p['value']['value'] for p in f['parameters'] if p['code']==12) for f in frames]
+            time = elapsed % sum(times) if int(number)!=22 and len(frames)>1 else 0
+            index = 0
+            while time >= times[index] and index+1<len(frames):
+                time -= times[index]
+                index += 1
+            f = frames[index]
+            image = ani['image_paths'][f['image_path_index']]['text'].lower()
+            data = self.images['sprite/'+image][1]
+            _, first = resolve(data, frames[0]['image_frame'])
+            head = y + frames[0]['image_position'][1] + first['trim_y']
+            dx, dy = f['image_position']
+            negative = any(p['code']==7 and p['value']['value'][0]>>31 for p in f['parameters'])
+            self.sprite(image, f['image_frame'], (x+dx,y+dy), mirror=(direction=='left') != negative, anchor=x)
+            self.text(text, (x-self.text_width(text)//2,head-(15 if int(number)==22 else 16)), (230,200,155), True)
+            if int(number)==2:
+                self.quest_point = (x-30,head-70)
+
+    def town_controls(self, elapsed):
+        """入场页的领取按钮及赛丽亚任务标志，沿用各自的常态帧和亮度周期。"""
+        self.sprite('interface/windowcommon.img',12,(574,77))
+        label = '物品领取'
+        x = 575+(56-self.text_width(label))//2
+        y = 77+(23-max(f.height for f in self.fonts))//2
+        self.text(label,(x,y+1),(0,0,0))
+        self.text(label,(x,y),(221,197,141))
+        phase = min(elapsed%800,800-elapsed%800)
+        # 55731A 史诗任务入口前景和光晕共用同一明暗周期。
+        alpha = 255*(400-phase)//400
+        self.sprite('common/etc/npcquest.img',0,self.quest_point,2,alpha)
+        self.sprite('common/etc/npcquest.img',1,self.quest_point,0,alpha)
+
     def room(self,elapsed,actor=False,hud=False,sp=0):
         """核对 54ECF0 层次、48F8D0 首次跟随和 51BE50 的纵坐标偏移。"""
         self.canvas=bytearray(bytes.fromhex('27232b')*(640*480))
         hud_level=actor[1] if actor else None
         layers=['[distantback]','[middleback]','[closeback]','[bottom]','[normal]','[close]','[cover]']
         rows=sorted(enumerate(self.rows),key=lambda item:(layers.index(item[1][1]),int(item[1][3]) if item[1][1]=='[normal]' else 0,item[0]))
+        floor_pending = bool(actor)
         for _,(path,layer,x,y,z) in rows:
+            if floor_pending and layers.index(layer)>=layers.index('[normal]'):
+                self.floor(elapsed)
+                floor_pending=False
             if actor and (layers.index(layer)>layers.index('[normal]') or layer=='[normal]' and int(y)>234):
-                self.player(elapsed,actor);actor=False
+                self.residents(elapsed,False)
+                self.player(elapsed,actor)
+                self.residents(elapsed,True)
+                actor=False
             script_path=path.lower() if path.lower().startswith('passiveobject/') else 'map/elvengard/'+path.lower()
             clip=parse(self.pvf.read(script_path))
             frames=clip['frames']
@@ -190,7 +279,9 @@ class TownReference(Reference):
             offset=frame['image_position']
             self.sprite(image,frame['image_frame'],(int(x)-104+offset[0],int(y)-int(z)+120+offset[1]),effect,alpha)
         if actor:self.player(elapsed,actor)
-        if hud:self.hud(hud_level,sp)
+        if hud:
+            self.town_controls(elapsed)
+            self.hud(hud_level,sp)
         return bytes(self.canvas)
 
 
@@ -312,11 +403,16 @@ class TownNetwork(unittest.TestCase):
         welcome = reference.welcome_lines()
         channel_controls={'channel-panel','channel-orb','current-channel'}
         self.assertTrue(channel_controls.issubset(report['control_names']))
-        progress_controls={'hud:experience','hud:sp','hud:fatigue'}
+        progress_controls={'hud:experience','hud:sp','hud:fatigue','hud:level-toggle'}
         self.assertTrue(progress_controls.issubset(report['control_names']))
         item_keys={f'hud:item-key:{i}' for i in range(6)}
         self.assertTrue(item_keys.issubset(report['control_names']))
-        self.assertEqual(report['ui']['controls'], 42 + len(channel_controls) + len(welcome) + len(progress_controls) + len(item_keys))
+        town_controls = {f'town:npc:{i}{suffix}' for i in range(3) for suffix in ('',':name')}
+        npc_index=report['control_names'].index('town:npc:1')
+        town_controls.update(['town:storage:0','town:storage-name','claim:open',
+                              f'npc-mark:2:{npc_index}:light:0',f'npc-mark:2:{npc_index}:face:1'])
+        self.assertTrue(town_controls.issubset(report['control_names']))
+        self.assertEqual(report['ui']['controls'], 42 + len(town_controls) + len(channel_controls) + len(welcome) + len(progress_controls) + len(item_keys))
         states=dict(zip(report['control_names'],report['ui']['states']))
         self.assertEqual([states[f'chat:line:{i}']['text'] for i in range(len(welcome))], welcome)
         self.assertEqual(states['town-player-name']['text'],'房间测试')

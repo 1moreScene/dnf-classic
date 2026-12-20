@@ -4,8 +4,8 @@ use dnf_pvf::channel::{INFO, Script};
 use std::{collections::BTreeMap, net::SocketAddr};
 use wire::channel::Entry;
 
-/// 本次开通第一大区的洛兰和格兰之森 A，跳过交易与决斗场。
-pub(super) const OPEN: [u8; 2] = [1, 10];
+/// 普通入口沿用原两个频道。决斗场从第一大区 kind=4 的三行单独进入。
+pub(super) const OPEN: [u8; 5] = [1, 10, 51, 52, 53];
 
 pub(super) struct Channels {
     pub script: Script,
@@ -16,11 +16,10 @@ pub(super) struct Channels {
 
 impl Channels {
     /// 频道名使用同一份中文词条表，服务端不从登录请求取得频道类别或倍率。
-    pub fn load(archive: &dnf_pvf::Archive, pvf: &std::path::Path) -> Result<Self> {
+    pub fn load(archive: &dnf_pvf::Archive, text: &[u8]) -> Result<Self> {
         let raw = archive.read(INFO)?;
         let script = Script::parse(&raw, &archive.read(dnf_pvf::channel::RECOMMEND)?)?;
-        let text = fs::read(pvf.with_file_name("Strings").join("etc.txt"))?;
-        let table = dnf_pvf::channel::strings(&text)?;
+        let table = dnf_pvf::channel::strings(text)?;
         let mut names = BTreeMap::new();
         for number in OPEN {
             let row = script.channel(SERVER_GROUP, number)?;
@@ -33,6 +32,11 @@ impl Channels {
             names,
             connected: BTreeMap::new(),
         })
+    }
+
+    /// 频道类别来自服务端安装的 channel_info.etc。
+    pub fn pvp(&self, number:u8)->bool {
+        self.script.channel(SERVER_GROUP,number).is_ok_and(|row|row.kind==4)
     }
 
     /// 一次生成同一时刻的目录和人数。入口地址沿用客户端实际连接的网卡。
@@ -67,7 +71,7 @@ impl Session {
                 .map_err(|_| anyhow::anyhow!("store poisoned"))?;
             (
                 store.channels.raw.clone(),
-                store.channels.entries(stream.sock.tcp.local_addr()?)?,
+                store.channels.entries(stream.sock.tcp.local_addr()?)?.into_iter().filter(|e| !store.channels.pvp(e.number)).collect::<Vec<_>>(),
             )
         };
         wire::channel::serve(stream, &script, SERVER_GROUP, &entries)
@@ -146,7 +150,7 @@ impl Session {
             .channels
             .entries(address)?
             .into_iter()
-            .find(|e| !e.full())
+            .find(|e| !store.channels.pvp(e.number) && !e.full())
             .context("all channels full")?;
         self.channel = entry.number;
         Ok(shared.peers[&self.channel].channel_info(

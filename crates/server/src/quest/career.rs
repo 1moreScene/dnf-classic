@@ -18,6 +18,24 @@ impl Store {
         target: u8,
         expert: u8,
     ) -> Result<Option<(Vec<u8>, Vec<Frame>)>> {
+        if reward == RewardType::GrowType
+            && (row.character.grow_type() != 0 || !(1..=4).contains(&target))
+        {
+            return Ok(None);
+        }
+        self.apply_career(tx, row, actor, reward, target, expert)
+    }
+
+    /// 任务与本机 GM 共用 CHR 赠送、技能槽分配和整级 SP 重算。任务资格由调用方核定。
+    pub(crate) fn apply_career(
+        &self,
+        tx: &Transaction<'_>,
+        row: &mut Stored,
+        actor: u16,
+        reward: RewardType,
+        target: u8,
+        expert: u8,
+    ) -> Result<Option<(Vec<u8>, Vec<Frame>)>> {
         let id = row.id;
         let c = &row.character;
         let job = c.job;
@@ -25,18 +43,16 @@ impl Store {
         let reset = reward == RewardType::GrowType;
         let mut grants = BTreeMap::<u8, u8>::new();
         let growth = if reset {
-            if c.grow_type() != 0 || !(1..=4).contains(&target) {
+            let grow = doc.growtypes.get(&(target + 1));
+            if target != 0 && grow.is_none() {
                 return Ok(None);
             }
-            let Some(grow) = doc.growtypes.get(&(target + 1)) else {
-                return Ok(None);
-            };
             let base = doc
                 .initial
                 .as_ref()
                 .and_then(|s| s.skills.as_deref())
                 .unwrap_or_default();
-            for entry in base.iter().chain(grow.attributes.skills.iter().flatten()) {
+            for entry in base.iter().chain(grow.and_then(|g| g.attributes.skills.as_ref()).into_iter().flatten()) {
                 grants.insert(entry.skill.try_into()?, entry.level.try_into()?);
             }
             grants.retain(|_, n| *n > 0);

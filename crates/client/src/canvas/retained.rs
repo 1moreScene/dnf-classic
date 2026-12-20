@@ -1,9 +1,9 @@
 //! 按实际绘制指令比较区域，不降低动画、游戏逻辑或窗口提交频率。
 use super::{Canvas, Sprite, SpriteStyle};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 // 这是软件合成器的缓存块尺寸，不属于游戏数值，也不改变像素坐标。
-const TILE: usize = 32;
+pub(super) const TILE: usize = 32;
 type Rect = [i32; 4];
 
 #[derive(Clone)]
@@ -196,7 +196,7 @@ impl Operation {
             Self::Tile(sprite, _) => {
                 sprite.trim == [0; 2]
                     && sprite.canvas == [sprite.width as i32, sprite.height as i32]
-                    && sprite.raster().opaque
+                    && sprite.opaque()
             }
             Self::Sprite {
                 sprite,
@@ -215,8 +215,7 @@ impl Operation {
                 {
                     return false;
                 }
-                let raster = sprite.raster();
-                if raster.opaque {
+                if sprite.opaque() {
                     return true;
                 }
                 let mirror = style.scale[0] < 0.;
@@ -288,10 +287,10 @@ impl Operation {
     }
 }
 
-struct Command {
-    operation: Operation,
-    clip: Option<Rect>,
-    bounds: Rect,
+pub(super) struct Command {
+    pub(super) operation: Operation,
+    pub(super) clip: Option<Rect>,
+    pub(super) bounds: Rect,
 }
 
 impl PartialEq for Command {
@@ -301,26 +300,164 @@ impl PartialEq for Command {
     }
 }
 
+/// 连续的 LINEARDODGE 只做逐通道饱和加法。先在黑底按原取整顺序画一次，
+/// 重绘时即可用一次行加法覆盖变化区域。混入普通透明层时这个等式不成立。
+struct AdditiveLayers {
+    end: usize,
+    bounds: Rect,
+    pixels: Vec<u32>,
+}
+
+impl Command {
+    /// 限于相同锚点的无旋转附层。描边、特殊翻转和其他混合都中止合成。
+    fn additive_anchor(&self) -> Option<[i32; 2]> {
+        match &self.operation {
+            Operation::Sprite {
+                position,
+                style,
+                outline: false,
+                ..
+            } if style.effect == 2 && style.rotation == 0. && style.flip == 0 => Some(*position),
+            _ => None,
+        }
+    }
+}
+
+impl AdditiveLayers {
+    /// 只缓存被重复请求的可见区域。裁剪、位置、样式或源图变化由 Command 相等性检查淘汰。
+    fn build(commands: &[Command], start: usize, region: Rect, budget: usize) -> Option<Self> {
+        if budget < TILE * TILE {
+            return None;
+        }
+        let first = &commands[start];
+        let anchor = first.additive_anchor()?;
+        let mut end = start + 1;
+        let [mut x, mut y, w, h] = first.bounds;
+        let (mut right, mut bottom) = (x + w, y + h);
+        for c in &commands[end..] {
+            if c.clip != first.clip || c.additive_anchor() != Some(anchor) {
+                break;
+            }
+            let [l, t, w, h] = c.bounds;
+            x = x.min(l);
+            y = y.min(t);
+            right = right.max(l + w);
+            bottom = bottom.max(t + h);
+            end += 1;
+        }
+        if end == start + 1 {
+            return None;
+        }
+        let bounds = intersection([x, y, right - x, bottom - y], region);
+        let [x, y, w, h] = bounds;
+        let area = w as usize * h as usize;
+        if area > budget || area < TILE * TILE {
+            return None;
+        }
+        let pos = [anchor[0].checked_sub(x)?, anchor[1].checked_sub(y)?];
+        let mut image = Canvas::new(w as usize, h as usize).ok()?;
+        for c in &commands[start..end] {
+            if let Operation::Sprite {
+                sprite,
+                offset,
+                style,
+                ..
+            } = &c.operation
+            {
+                image.sprite_anchored(sprite, pos, *offset, *style);
+            }
+        }
+        Some(Self {
+            end,
+            bounds,
+            pixels: image.pixels,
+        })
+    }
+
+    /// 保留原始指令做脏块比较，仅当整个重绘区域都在缓存内时才替换连续指令。
+    fn draw(&self, canvas: &mut Canvas, region: Rect) {
+        let [x, y, w, h] = intersection(self.bounds, region);
+        for row in y..y + h {
+            let dst = row as usize * canvas.width + x as usize;
+            let src = ((row - self.bounds[1]) * self.bounds[2] + x - self.bounds[0]) as usize;
+            super::blend::add_packed_row(
+                &mut canvas.pixels[dst..dst + w as usize],
+                &self.pixels[src..src + w as usize],
+                false,
+            );
+        }
+    }
+}
+
+/// 画面锚点以外的全部取样参数。源地址的有效期由当前帧及上一帧的指令持有。
+#[derive(PartialEq, Eq, Hash)]
+struct SampleKey {
+    source: usize,
+    dimensions: [usize; 2],
+    trim: [i32; 2],
+    offset: [i32; 2],
+    rgba: [u8; 4],
+    effect: i16,
+    flip: i16,
+    rotation: u32,
+    scale: [u32; 2],
+}
+
+/// 只对需要的局部矩形采样，命中上一帧时直接分发已有图像。
+struct SampleJob<'a> {
+    ids: Vec<usize>,
+    saved: usize,
+    cost: usize,
+    key: SampleKey,
+    cached: Option<Arc<super::HitRaster>>,
+    sprite: &'a Sprite,
+    style: SpriteStyle,
+    window: Rect,
+}
+
 pub(super) struct Frame {
+    #[cfg(test)]
+    gpu: Option<Box<super::gpu::Renderer>>,
+    additive: HashMap<usize, AdditiveLayers>,
+    #[cfg(test)]
+    disable_additive: bool,
+    samples: HashMap<SampleKey, Arc<super::HitRaster>>,
     screen: Rect,
     columns: usize,
     rows: usize,
-    current: Vec<Command>,
+    pub(super) current: Vec<Command>,
     previous: Vec<Command>,
-    tiles: Vec<Vec<usize>>,
+    pub(super) tiles: Vec<Vec<usize>>,
     previous_tiles: Vec<Vec<usize>>,
-    dirty: Vec<bool>,
+    pub(super) dirty: Vec<bool>,
     pub(super) regions: Vec<Rect>,
     reference: Option<Box<Canvas>>,
     used: Vec<bool>,
 }
 
 impl Frame {
+    /// 后端丢失时完整重放当前画面，避免再次推进动画、音频和命中登记。
+    pub(super) fn replay(&self, canvas: &mut Canvas, committed: bool) {
+        let original = canvas.clip;
+        let commands = if committed { &self.previous } else { &self.current };
+        for command in commands {
+            canvas.clip(command.clip);
+            command.operation.draw(canvas);
+        }
+        canvas.clip(original);
+    }
+
     /// 缓存只保留前后两帧的指令和索引，不保存每个控件的整幅位图。
     pub(super) fn new(width: usize, height: usize) -> Self {
         let columns = width.div_ceil(TILE);
         let rows = height.div_ceil(TILE);
         Self {
+            #[cfg(test)]
+            gpu: None,
+            additive: HashMap::new(),
+            #[cfg(test)]
+            disable_additive: false,
+            samples: HashMap::new(),
             screen: [0, 0, width as i32, height as i32],
             columns,
             rows,
@@ -393,8 +530,162 @@ impl Frame {
         }
     }
 
+    /// 按局部坐标复用本帧及前一帧的取样，不合并有前后顺序的半透明图层。
+    fn repeated_sprites(&mut self) -> Vec<Option<Arc<super::HitRaster>>> {
+        use rayon::prelude::*;
+        let mut previous = std::mem::take(&mut self.samples);
+        let mut groups = HashMap::new();
+        let screen = self.screen[2] as usize * self.screen[3] as usize;
+        let mut work = 0usize;
+        for (i, cmd) in self.current.iter().enumerate() {
+            let Operation::Sprite {
+                sprite,
+                offset,
+                style,
+                outline: false,
+                ..
+            } = &cmd.operation
+            else {
+                continue;
+            };
+            if (style.flip != 0 && (style.rotation != 0. || !matches!(style.flip, 1..=3)))
+                || style.alpha_ref != 0
+                || !matches!(style.effect, 0 | 2)
+                || style.effect_rgb.is_some()
+                || style.scale.iter().any(|&s| s <= 0.)
+                || (style.flip == 0 && style.rotation == 0. && style.scale == [1., 1.])
+            {
+                continue;
+            }
+            let key = SampleKey {
+                source: Arc::as_ptr(&sprite.pixels) as usize,
+                dimensions: [sprite.width, sprite.height],
+                trim: sprite.trim,
+                offset: *offset,
+                rgba: style.rgba,
+                effect: style.effect,
+                flip: style.flip,
+                rotation: style.rotation.to_bits(),
+                scale: style.scale.map(f32::to_bits),
+            };
+            let entry = groups.entry(key).or_insert_with(|| (Vec::new(), 0usize));
+            entry.0.push(i);
+            entry.1 += cmd.bounds[2] as usize * cmd.bounds[3] as usize;
+            if entry.0.len() > 1 || style.flip != 0 {
+                work += cmd.bounds[2] as usize * cmd.bounds[3] as usize;
+            }
+        }
+        // 对称附层在爆炸起始帧已超过半屏取样量，此时同源粒子的重复量仍小。
+        if work < screen / 2 {
+            return Vec::new();
+        }
+        // 每个落点先减去自身坐标，再合并同源图的局部可见范围。对称展开的单图也可分轴并行取样。
+        let mut jobs = Vec::new();
+        for (key, (ids, area)) in groups {
+            let Operation::Sprite { sprite, style, .. } = &self.current[ids[0]].operation else {
+                continue;
+            };
+            if ids.len() == 1 && style.flip == 0 {
+                continue;
+            }
+            let (mut left, mut top, mut right, mut bottom) =
+                (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+            for &i in &ids {
+                let cmd = &self.current[i];
+                let Operation::Sprite { position, .. } = &cmd.operation else {
+                    unreachable!()
+                };
+                let [x, y, w, h] = cmd.bounds.map(i64::from);
+                let x = x - i64::from(position[0]);
+                let y = y - i64::from(position[1]);
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x + w);
+                bottom = bottom.max(y + h);
+            }
+            let [Ok(x), Ok(y), Ok(w), Ok(h)] =
+                [left, top, right - left, bottom - top].map(i32::try_from)
+            else {
+                continue;
+            };
+            if x.checked_add(w).is_none() || y.checked_add(h).is_none() {
+                continue;
+            }
+            let size = (w as usize).saturating_mul(h as usize);
+            if area > size || (area == size && style.flip != 0) {
+                let window = [x, y, w, h];
+                let cached = previous
+                    .remove(&key)
+                    .filter(|image| contains(image.bounds([0, 0], false), window));
+                let cost = cached.as_ref().map_or(size, |image| {
+                    let [_, _, w, h] = image.bounds([0, 0], false);
+                    w as usize * h as usize
+                });
+                jobs.push(SampleJob {
+                    ids,
+                    saved: area - size,
+                    cost,
+                    key,
+                    cached,
+                    sprite,
+                    style: *style,
+                    window,
+                });
+            }
+        }
+        drop(previous);
+        // 以节省的取样数为序。每帧保留至多八个画布的面积，未再使用的图像不跨帧保留。
+        jobs.sort_unstable_by_key(|j| (std::cmp::Reverse(j.saved), j.ids[0]));
+        let mut budget = screen * 8;
+        jobs.retain(|j| {
+            if j.cost > budget {
+                return false;
+            }
+            budget -= j.cost;
+            true
+        });
+        let ready: Vec<_> = jobs
+            .into_par_iter()
+            .map(|job| {
+                let image = job.cached.unwrap_or_else(|| {
+                    Arc::new(super::HitRaster::transformed(
+                        job.sprite,
+                        job.key.offset,
+                        job.style,
+                        job.window,
+                        TILE,
+                    ))
+                });
+                (job.ids, job.key, image)
+            })
+            .collect();
+        let mut images = vec![None; self.current.len()];
+        for (ids, key, image) in ready {
+            for i in ids {
+                images[i] = Some(image.clone());
+            }
+            self.samples.insert(key, image);
+        }
+        images
+    }
+
     /// 合并相邻变化块，按原始顺序、混合公式和裁剪重新绘制，最后交换前后帧。
     pub(super) fn finish(&mut self, canvas: &mut Canvas) {
+        self.damage(canvas);
+        self.rasterize(canvas);
+        #[cfg(test)]
+        if canvas.gpu_recording {
+            let mut gpu = self.gpu.take().unwrap_or_else(|| {
+                Box::new(super::gpu::Renderer::test_device(canvas).expect("初始化测试 GPU"))
+            });
+            gpu.compare(self, canvas).expect("GPU 与软件像素对照");
+            self.gpu = Some(gpu);
+        }
+        self.commit();
+    }
+
+    /// 两种后端共用遮挡剔除后的有序指令和变化范围。
+    pub(super) fn damage(&mut self, canvas: &mut Canvas) {
         for (i, tile) in self.tiles.iter().enumerate() {
             let previous = &self.previous_tiles[i];
             self.dirty[i] = self.previous.is_empty()
@@ -437,7 +728,6 @@ impl Frame {
                 }
             }
         }
-        let original_clip = canvas.clip;
         canvas.frame_damage = [
             self.current.len(),
             self.regions
@@ -446,7 +736,40 @@ impl Frame {
                 .sum(),
             self.regions.len(),
         ];
+    }
+
+    /// 在合成完成后交换缓存，保留本帧指令供下帧逐块比较。
+    pub(super) fn commit(&mut self) {
+        std::mem::swap(&mut self.current, &mut self.previous);
+        std::mem::swap(&mut self.tiles, &mut self.previous_tiles);
+    }
+
+    /// 软件后端只回放变化区域。
+    fn rasterize(&mut self, canvas: &mut Canvas) {
+        let original_clip = canvas.clip;
         self.used.resize(self.current.len(), false);
+        let repeated = if self.regions.is_empty() {
+            self.samples.clear();
+            Vec::new()
+        } else {
+            self.repeated_sprites()
+        };
+        // 最多缓存一个屏幕的加法图像。被插入、删除或换帧的指令不复用旧像素。
+        self.additive.retain(|&i, batch| {
+            self.current
+                .get(i..batch.end)
+                .is_some_and(|commands| commands == &self.previous[i..batch.end])
+        });
+        let mut budget = canvas.pixels.len()
+            - self
+                .additive
+                .values()
+                .map(|v| v.pixels.len())
+                .sum::<usize>();
+        #[cfg(test)]
+        if self.disable_additive {
+            budget = 0;
+        }
         let mut hits = Vec::new();
         for &region in &self.regions {
             self.used.fill(false);
@@ -467,7 +790,18 @@ impl Frame {
                 if bounds[2] == 0 || bounds[3] == 0 {
                     continue;
                 }
-                // 只并行合成相邻的命中层。遇到任意其他指令先完成此前所有落点，保持遮挡次序。
+                // 粒子和命中均按原次序合成。其他指令须等此前所有落点完成。
+                if let Some(Some(image)) = repeated.get(index)
+                    && let Operation::Sprite { position, .. } = &command.operation
+                {
+                    hits.push(super::hit_raster::HitBlit {
+                        image,
+                        pos: *position,
+                        mirror: false,
+                        bounds,
+                    });
+                    continue;
+                }
                 if let Operation::Hit(image, pos, mirror) = &command.operation {
                     hits.push(super::hit_raster::HitBlit {
                         image,
@@ -478,6 +812,34 @@ impl Frame {
                     continue;
                 }
                 super::hit_raster::draw_hits(canvas, &mut hits, TILE);
+                if let Some(anchor) = command.additive_anchor()
+                    && self
+                        .current
+                        .get(index + 1)
+                        .is_some_and(|c| c.additive_anchor() == Some(anchor))
+                {
+                    if !self.additive.contains_key(&index)
+                        && self
+                            .previous
+                            .get(index..index + 2)
+                            .is_some_and(|pair| self.current.get(index..index + 2) == Some(pair))
+                        && let Some(batch) =
+                            AdditiveLayers::build(&self.current, index, region, budget)
+                    {
+                        budget -= batch.pixels.len();
+                        self.additive.insert(index, batch);
+                    }
+                    if let Some(batch) = self.additive.get(&index)
+                        && self.current[index..batch.end].iter().all(|c| {
+                            let r = intersection(c.bounds, region);
+                            r[2] == 0 || r[3] == 0 || contains(batch.bounds, r)
+                        })
+                    {
+                        batch.draw(canvas, region);
+                        self.used[index + 1..batch.end].fill(false);
+                        continue;
+                    }
+                }
                 let outline = matches!(command.operation, Operation::Sprite { outline: true, .. });
                 let source_region = if outline {
                     [region[0] - 1, region[1] - 1, region[2] + 2, region[3] + 2]
@@ -524,14 +886,157 @@ impl Frame {
                 );
             }
         }
-        std::mem::swap(&mut self.current, &mut self.previous);
-        std::mem::swap(&mut self.tiles, &mut self.previous_tiles);
+    }
+}
+
+#[cfg(test)]
+impl Canvas {
+    /// 取真实场景中指定锚点的加法附层，变化底色后对比原绘制与缓存重绘。
+    pub(crate) fn check_additive_layers(&self, anchor: [i32; 2]) {
+        let Some(frame) = &self.retained else { return };
+        let commands = frame
+            .previous
+            .windows(2)
+            .find(|p| p.iter().all(|c| c.additive_anchor() == Some(anchor)))
+            .expect("missing adjacent additive layers");
+        let mut separate = Canvas::new(self.width, self.height).unwrap();
+        let mut cached = Canvas::new(self.width, self.height).unwrap();
+        let mut times = [std::time::Duration::ZERO; 2];
+        for n in 0..40 {
+            // 80 毫秒一帧，按每 16 毫秒重绘一次模拟重新取样及复用成本。
+            for (i, canvas) in [&mut separate, &mut cached].into_iter().enumerate() {
+                if n % 5 == 0 {
+                    let mut f = Frame::new(self.width, self.height);
+                    f.disable_additive = i == 0;
+                    f.reference = None;
+                    canvas.retained = Some(f);
+                }
+                let start = std::time::Instant::now();
+                canvas.begin_frame();
+                canvas.clip(None);
+                canvas.clear(0x325674 + n);
+                for c in commands {
+                    canvas.clip(c.clip);
+                    c.operation.draw(canvas);
+                }
+                canvas.finish_frame();
+                times[i] += start.elapsed();
+            }
+            assert!(separate.pixels == cached.pixels, "additive draw {n}");
+        }
+        assert!(separate.retained.unwrap().additive.is_empty());
+        assert_eq!(cached.retained.unwrap().additive.len(), 1);
+        eprintln!("additive {anchor:?} 40 draws separate / combined {times:?}");
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 镜像、裁剪、局部重绘、插入普通层和更换附层时逐帧比对整张画布。
+    #[test]
+    fn additive_layers_match_repaint() {
+        let sprite = Sprite {
+            width: 80,
+            height: 60,
+            canvas: [80, 60],
+            trim: [3, 4],
+            pixels: Arc::new(
+                (0..4800)
+                    .map(|i| [i as u8, 190, 35, (i * 13) as u8])
+                    .collect(),
+            ),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut direct = Canvas::new(128, 96).unwrap();
+        let mut cached = Canvas::new(128, 96).unwrap();
+        for n in 0..12 {
+            cached.begin_frame();
+            for canvas in [&mut direct, &mut cached] {
+                canvas.clip(None);
+                canvas.clear(0x425016 + (n / 3) as u32);
+                canvas.rect(10 + n * 3, 12, 54, 42, [25, 52, 180, 239]);
+                canvas.clip(Some([6, 7, 110, 83]));
+                for j in 0..3 {
+                    canvas.sprite_anchored(
+                        &sprite,
+                        [61, 37],
+                        [-45 + j, -33],
+                        SpriteStyle {
+                            scale: [if n < 6 { 1.25 } else { -1.25 }, 1.2],
+                            effect: if n == 9 && j == 1 { 0 } else { 2 },
+                            rgba: [240, 100, 230, if n == 10 { 150 } else { 202 }],
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+            cached.finish_frame();
+            assert!(direct.pixels == cached.pixels, "frame {n}");
+            if n == 2 || n == 7 {
+                assert!(
+                    cached
+                        .retained
+                        .as_ref()
+                        .is_none_or(|f| f.additive.contains_key(&2))
+                );
+            }
+        }
+    }
+
+    /// 同组粒子跨过画面两边和局部裁剪线，中途插入另一种混合及对称附层，逐帧核对遮挡顺序。
+    #[test]
+    fn particle_batches_match_direct_blending() {
+        let sprite = Sprite {
+            width: 19,
+            height: 13,
+            canvas: [25, 21],
+            trim: [-2, 3],
+            pixels: Arc::new(
+                (0..19 * 13)
+                    .map(|i| {
+                        [
+                            (i * 71) as u8,
+                            (i * 41) as u8,
+                            (i * 199) as u8,
+                            [0, 255, 128, 17][i % 4],
+                        ]
+                    })
+                    .collect(),
+            ),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut actual = Canvas::new(131, 99).unwrap();
+        let mut expected = Canvas::new(131, 99).unwrap();
+        for frame in 0..6 {
+            actual.begin_frame();
+            for canvas in [&mut actual, &mut expected] {
+                canvas.clip(None);
+                canvas.clear(0x153921);
+                for i in 0..24 {
+                    canvas.clip(Some([i % 3, 2, 125, 91]));
+                    canvas.sprite_anchored(
+                        &sprite,
+                        [i * 6 - 3 + frame, 21 + i % 6 * 10],
+                        [-9, -11],
+                        SpriteStyle {
+                            rgba: [137, 155, 71, 168],
+                            scale: [2.75, 3.25],
+                            rotation: if i % 2 == 0 { 0.235 } else { 0. },
+                            effect: if i % 2 == 0 { 0 } else { 2 },
+                            flip: if i == 11 { frame as i16 % 3 + 1 } else { 0 },
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+            actual.finish_frame();
+            assert!(actual.pixels == expected.pixels, "frame {frame}");
+        }
+    }
 
     /// 透明边缘及内部半透明孔仍显示底层，完整不透明块才可忽略底层变化，镜像偏移同样成立。
     #[test]

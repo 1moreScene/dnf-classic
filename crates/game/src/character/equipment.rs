@@ -259,7 +259,58 @@ impl EquipmentRules {
         Ok(result)
     }
 
-    /// 469016 用强化级别减一选择行。45FE55 的增幅常量使用未减一的级别。
+    /// 469016、8B376C 先取强化等级减一的表行，再以单精度应用等级和品级权重。
+    fn upgrade_values(&self, fields: &ItemFields, attribute: u8, group: usize) -> Result<(f32, f32)> {
+        let level = usize::from(attribute & 31);
+        if level == 0 {
+            return Ok((0., 0.));
+        }
+        let (grade, rarity) = grade_rarity(fields)?;
+        if !(0..100).contains(&grade) {
+            return Ok((0., 0.));
+        }
+        let row = self.upgrade.table.get(level - 1).context("upgrade level outside table")?;
+        let weight = self.upgrade.stat_weights[rarity];
+        let rate = (f64::from(grade) / f64::from(self.upgrade.level[group]) + 1.) as f32;
+        let column = (2 * group).saturating_sub(1);
+        let percent = if group == 0 { 0. } else { row[column + 1] * weight };
+        Ok((rate * row[column] * weight, percent))
+    }
+
+    /// 469073..4691BC 按武器允许的首个职业和子类型计算两种无视攻击，穿戴和说明共用。
+    pub fn weapon_upgrade_attack(
+        &self,
+        archive: &Archive,
+        catalog: &Catalog,
+        id: u32,
+        fields: &ItemFields,
+        attribute: u8,
+    ) -> Result<[i32; 2]> {
+        let (value, _) = self.upgrade_values(fields, attribute, 0)?;
+        if value == 0. {
+            return Ok([0; 2]);
+        }
+        let equ = catalog.get(id)?;
+        let kind = equ.parameters.as_ref().and_then(|p| p.sub_type)
+            .context("missing weapon sub type")?;
+        let owner = (0..JOBS.len())
+            .find(|&j| equ.check_job(j as u8).is_ok())
+            .context("weapon has no owner")?;
+        let (_, doc) = Document::for_job(archive, owner as u8)?;
+        let rates = doc.upgrade_weapon_attack_power_rate.context("missing CHR upgrade rates")?;
+        let pair = rates.get(usize::try_from(kind)?).context("invalid weapon kind")?;
+        let mut attack = [0; 2];
+        for (i, tag) in ["[equipment physical attack]", "[equipment magical attack]"]
+            .iter().enumerate()
+        {
+            if fields.number(tag).unwrap_or_default() != 0 {
+                attack[i] = truncate_i32(f64::from(value) * f64::from(pair[i] as f32));
+            }
+        }
+        Ok(attack)
+    }
+
+    /// 45FE55 的增幅常量使用未减一的级别，和无视攻击、减伤分别累加。
     fn upgrade_item(
         &self,
         archive: &Archive,
@@ -268,57 +319,23 @@ impl EquipmentRules {
         fields: &ItemFields,
         result: &mut EquipmentBonuses,
     ) -> Result<()> {
-        let level = usize::from(item.attribute & 31);
+        match item.slot {
+            9 => {
+                let attack = self.weapon_upgrade_attack(archive, catalog, item.id, fields, item.attribute)?;
+                for (total, amount) in result.ignore_attack.iter_mut().zip(attack) {
+                    *total += amount;
+                }
+            }
+            11..=18 => {
+                let i = usize::from(item.slot >= 16);
+                let (value, percent) = self.upgrade_values(fields, item.attribute, i + 1)?;
+                result.ignore_defense[i] += truncate_i32(f64::from(value));
+                result.flat_reduction[i] += percent;
+            }
+            _ => {}
+        }
         let option = item.enhance_type;
         let amplified = matches!(option, 1..=4);
-        if level == 0 && !amplified {
-            return Ok(());
-        }
-        let (grade, rarity) = grade_rarity(fields)?;
-        if level != 0 && (0..100).contains(&grade) {
-            let row = self
-                .upgrade
-                .table
-                .get(level - 1)
-                .context("upgrade level outside table")?;
-            let weight = self.upgrade.stat_weights[rarity];
-            // 8B376C..8B3857 先保存等级倍率，再依次乘表项和稀有度并写回单精度。
-            let value = |column: usize, group: usize| {
-                let rate = (f64::from(grade) / f64::from(self.upgrade.level[group]) + 1.) as f32;
-                rate * row[column] * weight
-            };
-            match item.slot {
-                9 => {
-                    // 469073 取装备允许的首个职业，同一把枪供男女神枪手使用。
-                    let equ = catalog.get(item.id)?;
-                    let owner = (0..JOBS.len())
-                        .find(|&j| equ.check_job(j as u8).is_ok())
-                        .context("weapon has no owner")?;
-                    let (_, doc) = Document::for_job(archive, owner as u8)?;
-                    let rates = doc
-                        .upgrade_weapon_attack_power_rate
-                        .context("missing CHR upgrade rates")?;
-                    let pair = rates
-                        .get(result.weapon_kind)
-                        .context("invalid weapon kind")?;
-                    for (i, tag) in ["[equipment physical attack]", "[equipment magical attack]"]
-                        .iter()
-                        .enumerate()
-                    {
-                        if fields.number(tag).unwrap_or_default() != 0 {
-                            result.ignore_attack[i] +=
-                                truncate_i32(f64::from(value(0, 0)) * f64::from(pair[i] as f32));
-                        }
-                    }
-                }
-                11..=18 => {
-                    let i = usize::from(item.slot >= 16);
-                    result.ignore_defense[i] += truncate_i32(f64::from(value(1 + i * 2, i + 1)));
-                    result.flat_reduction[i] += row[2 + i * 2] * weight;
-                }
-                _ => {}
-            }
-        }
         if amplified {
             let (tag, value) = self.amplification.bonus(
                 fields,

@@ -280,6 +280,8 @@ class ActiveStatusParty(unittest.TestCase):
             for field in ('source','duration','parameters','level'):
                 self.assertEqual(remote['statuses'][k][0][field],local['statuses'][k][0][field])
         self.assertNotIn('[freeze]',b['blood']['dungeon']['others'][0]['statuses'])
+        for actor in (a['blood']['dungeon'], b['blood']['dungeon']['others'][0]):
+            self.assertEqual(actor['status_layers'].count('common/activestatus/animation/bleeding.ani'), 1)
         self.assertLess(a['blood']['dungeon']['hp'],local['hp'])
         self.assertEqual(a['blood']['dungeon']['hp'],b['blood']['dungeon']['others'][0]['hp'])
         stone=b['stone']['dungeon']['others'][0]

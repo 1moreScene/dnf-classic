@@ -68,6 +68,32 @@ def entries(path, key):
 class MasteryActions(unittest.TestCase):
     """对比实际安装的动作、攻击列，另测完整输入、对象生命周期与收包。"""
 
+    def test_ashen_fork_sound(self):
+        """从 639DF3 取原字符串参数，隔离执行 4AAE9F 的首次更新和再次更新。"""
+        m = OriginalPhysics()
+        cpu = m.cpu
+        cpu.reg_write(UC_X86_REG_ESI, m.obj)
+        cpu.reg_write(UC_X86_REG_ESP, m.vector)
+        cpu.emu_start(0x639df3, 0x639e0c, count=100)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_ECX), m.obj + 0x7c8)
+        stack = cpu.reg_read(UC_X86_REG_ESP)
+        source, length = m.read_i(stack), m.read_i(stack + 4)
+        tag = cpu.mem_read(source, 2 * length).decode('utf-16-le')
+        self.assertEqual(tag, 'SAJAHU_SPREAD')
+        manifest = json.loads((ROOT / 'dnf-client/swordman-skill-audio.json').read_bytes())
+        self.assertIn(tag, manifest['tags'])
+        # 仅提供长字符串存储和播放虚函数，保留原版已播放标记及分支。
+        m.write_i(m.obj + 0x7cc, source)
+        m.write_i(m.obj + 0x7e0, length)
+        m.write_i(m.obj, m.table)
+        m.write_i(m.table + 0x118, m.stop)
+        cpu.emu_start(0x4aae9f, m.stop, count=30)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), m.stop)
+        self.assertEqual(m.read_i(cpu.reg_read(UC_X86_REG_ESP) + 4), source)
+        cpu.emu_start(0x4aaed1, 0x4aaed8, count=1)
+        cpu.emu_start(0x4aae9f, 0x4aaed8, count=30)
+        self.assertEqual(cpu.reg_read(UC_X86_REG_EIP), 0x4aaed8)
+
     def test_draw_weapon_gate(self):
         """隔离执行 78C7F8 到拔刀追击输入或退出。夹具仅供给外部技能、武器和动作字段。"""
         m = OriginalPhysics()
@@ -129,7 +155,8 @@ class MasteryActions(unittest.TestCase):
         actual = [json.loads(x) for x in re.findall(r'combo (\[.*?\])', result.stdout)]
         alternating = [json.loads(x) for x in re.findall(r'alternate (\[.*?\])', result.stdout)]
         for name in ('mastery_actions_alternate', 'mastery_actions_upper_input',
-                     'mastery_actions_upper_gate', 'mastery_actions_great_sword_draw'):
+                     'mastery_actions_upper_gate', 'mastery_actions_great_sword_draw',
+                     'mastery_actions_ashen'):
             self.assertIn(name + ' ...', result.stdout)
         for weapon in (0, 1, 2, 3, 5):
             for first in (0, 1):

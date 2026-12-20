@@ -41,6 +41,75 @@ def native_learning(machine, start, value, adjustment):
 class Swordman(unittest.TestCase):
     """仅普通地下城。原客户端和服务器不参与运行。"""
 
+    def test_ghost_layers(self):
+        """执行 CNGhost 和 CNEpidemicRasaCreater 原调用点，记录动作下标、层号和地面标记。"""
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_EIP
+        m = OriginalPhysics()
+        m.write_i(m.obj, m.table)
+        m.write_i(m.obj + 0xf4, m.owner)
+        for i in range(6):
+            m.write_i(m.owner + i * 4, i)
+        hook = m.code + 0x400
+        m.write_i(m.table + 0x104, hook)
+        m.cpu.mem_write(hook, bytes([0xc2, 40, 0]))
+        rows = []
+
+        def attach(cpu, address, size, data):
+            """只截取 +104 的十个栈参数，不替代调用方的选择逻辑。"""
+            stack = cpu.reg_read(UC_X86_REG_ESP)
+            rows.append(tuple(m.read_i(stack + i * 4) for i in (2, 1, 6)))
+
+        m.cpu.hook_add(UC_HOOK_CODE, attach, begin=hook, end=hook)
+        for start, end, expected in [
+            (0x6414b0, 0x641555, [(0, 2, 0), (1, 1, 0), (2, 1, 1), (3, 2, 1)]),
+            (0x640796, 0x6407bc, [(4, 2, 1)]),
+            (0x6407f1, 0x640817, [(5, 2, 1)]),
+            (0x63eb30, 0x63eb95, [(3, 2, 0), (4, 3, 0)]),
+            (0x63ed55, 0x63ed88, [(0, 1, 1)]),
+            (0x63f220, 0x63f248, [(1, 1, 1)]),
+            (0x63f28a, 0x63f2b2, [(2, 1, 1)]),
+        ]:
+            rows.clear()
+            m.cpu.reg_write(UC_X86_REG_ESI, m.obj)
+            m.cpu.reg_write(UC_X86_REG_ECX, m.obj)
+            m.cpu.reg_write(UC_X86_REG_ESP, m.vector)
+            m.cpu.emu_start(start, end, count=140)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), end)
+            self.assertEqual(rows, expected)
+
+    def test_ghost_alpha(self):
+        """执行两种对象的绘制前回调，保留 BC7400 插值、截断及 AD79D0 掩码写入。"""
+        from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_FPCW
+        m = OriginalPhysics()
+        m.write_i(m.obj + 0xf4, m.table)
+        for i in range(6):
+            m.write_i(m.table + 4*i, m.owner + 0x200*i)
+        # 替换外部更新、时钟读取和 ANI 取帧，保留两个循环各自选择的实际槽位。
+        m.cpu.mem_write(0x4abd50, b'\xc3')
+        m.cpu.mem_write(0xadabe0, b'\xc3')
+        m.cpu.mem_write(0xbc3b90, b'\x8b\x01\xc3')
+        m.cpu.reg_write(UC_X86_REG_FPCW, 0x27f)
+        for entry, phase_offset, begin, slots in [
+            (0x640580, 0x894, 0x888, (0, 1)), (0x63eba0, 0x88c, 0x87c, (3, 4))
+        ]:
+            for i, t in enumerate((1040, 19680, 20000)):
+                m.write_i(m.obj + begin + 4*i, t)
+            for phase, now, alpha in [(0, 0, 0), (0, 660, 114), (1, 8000, 180),
+                                      (2, 19800, 112), (2, 20000, 0)]:
+                m.write_i(m.obj + 0x50, now)
+                m.write_i(m.obj + phase_offset, phase)
+                colors = [m.owner + 0x200*i + 0x88 for i in range(6)]
+                for address in colors:
+                    m.write_i(address, 0xffabcdef)
+                m.write_i(m.vector, m.stop)
+                m.cpu.reg_write(UC_X86_REG_ESP, m.vector)
+                m.cpu.reg_write(UC_X86_REG_ECX, m.obj)
+                m.cpu.emu_start(entry, m.stop, count=400)
+                self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), m.stop)
+                self.assertEqual([m.read_i(a) & 0xffffffff for a in colors],
+                                 [((alpha if i in slots else 255) << 24) | 0xabcdef for i in range(6)])
+
     def test_hundred_sword_frame_audio(self):
         """按原 ANI 帧号核对暴风式主体、特效、被动对象三类声音均已挂载。"""
         from reference_ani import parse
@@ -121,7 +190,7 @@ class Swordman(unittest.TestCase):
         self.assertEqual(set(manifest['roots']), {'SM_OVERDRIVE', 'BUFF_OVERDRIVE', 'AUTO_GUARD',
                       'CHASERP_HIT', 'R_DRAWING_SWORD_HIT',
                       'SM_BLOOD_RAVE_ATK', 'W_MOVING_ATK_FIN', 'W_WEAPON_DRIVE',
-                      'SKYRADE_SWING', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
+                      'SKYRADE_SWING', 'SAJAHU_SPREAD', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
                       'SWD_GUARD', 'SM_GUARD', 'SWD_GUARDED', 'SM_UPPERSLASH_ADD',
                       'SM_BAL_READY', 'SM_BAL_SHOT', 'SM_CHARGE_CRASH', 'SM_CHARGE_CRASH_UP',
                       'SM_CHARGE_CRASH_DOWN', 'CCRASH_MOVING', 'CCRASH_GET', 'CCRASH_CRASH', 'JAKYEOL_SWING',
@@ -135,9 +204,16 @@ class Swordman(unittest.TestCase):
                          'SM_SURA_JINGONG', 'SM_JINGONG', 'AIR_SWORD', 'BLOODR_GET', 'BLOOD_SUCK',
                          'BLOODR_FIRE', 'FIRE_PILLAR_HIT', 'GHOSTSLASH_CHARGE_END',
                          'GHOST_KAJAN', 'SM_GHOST_KAZHAN', 'SM_YEOLPA_UP', 'SM_YEOLPA_DOWN',
-                         'UPPER_SLASH_02', 'YEOLPA_WIND', 'YEOLPA_WIND_HIT'})
+                         'UPPER_SLASH_02', 'YEOLPA_WIND', 'YEOLPA_WIND_HIT',
+                         'ASTORM_HIT_FIRE', 'BLOODYR_BLACKHOLE_LOOP', 'BLOOD_CIRCLE_CREATE',
+                         'BUFF_CONGESTION', 'B_FIRE_COLUMN_LOOP', 'B_FIRE_EXPLOSION',
+                         'B_FIRE_EXPLOSION_READY', 'B_START', 'DRAWING_SWORD', 'FIRE_PILLAR_UP',
+                         'FLENSE_FLASH', 'FLENSE_GET', 'FLENSE_SUCK', 'MINERALSWDC_HIT_01',
+                         'OUTRAGE_CRASH', 'OUTRAGE_READY', 'OUTRAGE_SWING', 'SACRIFICE_BEGIN',
+                         'SM_BLOOD_CAST', 'SM_BLOOD_RAVE_STORM', 'SM_CONGESTION', 'SM_FLENSE',
+                         'SM_MUSSANG_START', 'SM_SACRIFICE_CAST'})
         # 7893D5 的调用字面量和 audio.xml 中的 UPPER_SLASH_01 不同。
-        self.assertEqual(manifest['missing_roots'], ['UPPER_SLASH01'])
+        self.assertEqual(manifest['missing_roots'], ['FLENSE_CHARGE', 'SACRIFICE_CURED', 'UPPER_SLASH01'])
         for package in manifest['packages']:
             self.assertEqual(sha((ROOT/'dnf-client'/package['path']).read_bytes()), package['sha256'])
 
@@ -148,6 +224,7 @@ class Swordman(unittest.TestCase):
             cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, encoding='utf8').stdout
         self.assertIn('swordman_render ... ok', output)
         self.assertIn('swordman_render_ashen_fork ... ok', output)
+        self.assertIn('swordman_render_ghost_fields ... ok', output)
 
     def test_battle(self):
         """逐级读普通表。不同攻击列和暴击列经真实属性重算后对比，磨损直接对比原指令。"""
@@ -157,7 +234,7 @@ class Swordman(unittest.TestCase):
             text=True, encoding='utf8', env=dict(os.environ, DNF_SWORDMAN_COMPARE='1')).stdout
         for name in ('swordman_critical_defense', 'swordman_auto_guard', 'swordman_buff_lifetime',
                      'swordman_hit_back', 'swordman_overdrive', 'swordman_moonlight', 'swordman_khazan',
-                     'swordman_wave_hop', 'swordman_gore', 'swordman_vane_target',
+                     'swordman_wave_hop', 'swordman_gore', 'swordman_vane_target', 'swordman_field_layers',
                      'swordman_illusion', 'swordman_hundred', 'swordman_illusion_input', 'swordman_hundred_input',
                      'swordman_stolen_casts', 'swordman_grand_wave', 'swordman_blood_lust',
                      'swordman_steal_learning', 'swordman_grand_charge', 'swordman_draw_tail', 'swordman_thrust_input',

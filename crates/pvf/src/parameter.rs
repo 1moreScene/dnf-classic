@@ -109,7 +109,165 @@ impl ParameterDeclaration {
 pub struct EtcParameterDocument {
     pub declarations: Vec<ParameterDeclaration>,
 }
+
+/// 44C490…44C575 每行读十三个单精度数，B1AF30 按等级减一寻址。
+#[derive(Debug)]
+pub struct PvpEqualization {
+    rows: Vec<[f32; 13]>,
+    pub skill_damage_rate: f32,
+    pub reference_level: i32,
+}
+
+impl PvpEqualization {
+    /// B1AF30 的未登记对象取单位倍率，已登记等级限制在表内。
+    pub fn row(&self, level: i32) -> [f32; 13] {
+        if level == -1 {
+            return [1.; 13];
+        }
+        self.rows[level.clamp(1, self.rows.len() as i32) as usize - 1]
+    }
+}
+
+/// 44CAD2、44CC55 读入的八个整数，颜色按低字节起依次为 RGBA。
+#[derive(Debug)]
+pub struct UpgradeAura {
+    pub rgba: [u8; 4],
+    pub offset: i32,
+    pub front: bool,
+    pub high: i32,
+    pub low: i32,
+}
+
+/// 45E580 按等级选行。增幅行还有四个整数字段，当前光晕绘制不使用它们。
+#[derive(Debug)]
+pub struct UpgradeEffect {
+    pub half_period: u32,
+    pub auras: Vec<UpgradeAura>,
+    pub season2_parameters: Option<[i32; 4]>,
+}
+
+#[derive(Debug)]
+pub struct UpgradeEffects {
+    pub normal: Vec<UpgradeEffect>,
+    pub season2: Vec<UpgradeEffect>,
+    pub season2_order: Vec<i32>,
+}
+
+impl UpgradeEffects {
+    /// 45E593、45E609、45E787，零级关闭，越表复用末行，第二张表只在次序值为 1 时提交光晕。
+    pub fn get(&self, level: u8, amplified: bool) -> Option<&UpgradeEffect> {
+        let index = usize::from(level.checked_sub(1)?);
+        let rows = if amplified {
+            if !self.season2_order.contains(&1) {
+                return None;
+            }
+            &self.season2
+        } else {
+            &self.normal
+        };
+        rows.get(index).or_else(|| rows.last())
+    }
+}
+
+/// 44CA5C、44CBA3，行首的文本由 89A4B0 读取，数值项缺失不能吞掉下一声明。
+fn upgrade_rows(field: &ParameterDeclaration, season2: bool) -> Result<(Vec<i32>, Vec<UpgradeEffect>)> {
+    let mut values = field.values.iter();
+    /// 公共整数读取，保留原脚本整数转换规则。
+    fn number(values: &mut std::slice::Iter<'_, ParameterValue>) -> Result<i32> {
+        values.next().context("missing upgrade effect number")?.integer()
+    }
+    let mut order = Vec::new();
+    if season2 {
+        for _ in 0..number(&mut values)? {
+            order.push(number(&mut values)?);
+        }
+    }
+    let mut rows = Vec::new();
+    let count = number(&mut values)?;
+    for _ in 0..count {
+        // 本版 season2 声明 21 行，只有 20 行。44CC2E → 44CD42 在读不到下一行文本时结束。
+        let Some(label) = values.next() else { break };
+        let ParameterValue::Text(label) = label else { bail!("missing upgrade effect label") };
+        ensure!(label.literal()? == "[aura]", "unknown upgrade effect");
+        let layers = number(&mut values)?;
+        let half_period = u32::try_from(number(&mut values)?)?;
+        let mut auras = Vec::new();
+        for _ in 0..layers {
+            let mut rgba = [0; 4];
+            for component in &mut rgba {
+                *component = number(&mut values)? as u8;
+            }
+            auras.push(UpgradeAura {
+                rgba,
+                offset: number(&mut values)?,
+                front: number(&mut values)? != 0,
+                high: number(&mut values)?,
+                low: number(&mut values)?,
+            });
+        }
+        let season2_parameters = if season2 {
+            let mut fields = [0; 4];
+            for value in &mut fields {
+                *value = number(&mut values)?;
+            }
+            Some(fields)
+        } else {
+            None
+        };
+        rows.push(UpgradeEffect { half_period, auras, season2_parameters });
+    }
+    ensure!(values.len() == 0, "extra upgrade effect fields");
+    Ok((order, rows))
+}
+
 impl EtcParameterDocument {
+    /// 108DFA8 与 108DFB8 分别保存普通强化和带异次元选项的光晕。
+    pub fn upgrade_effects(&self) -> Result<UpgradeEffects> {
+        let field = |tag: &str| {
+            self.declarations.iter().rev().find(|d| d.tag == tag)
+                .with_context(|| format!("missing {tag}"))
+        };
+        let (_, normal) = upgrade_rows(field("[upgrade effect]")?, false)?;
+        let (season2_order, season2) = upgrade_rows(field("[season2 upgrade effect]")?, true)?;
+        Ok(UpgradeEffects { normal, season2, season2_order })
+    }
+
+    /// B19D60 的普通频道表和 44C813 的技能系数。第一列等于一的行登记到 B19E00。
+    pub fn pvp_equalization(&self) -> Result<PvpEqualization> {
+        let field = |name: &str| {
+            self.declarations
+                .iter()
+                .rev()
+                .find(|v| v.tag == name)
+                .with_context(|| format!("missing {name}"))
+        };
+        let values = &field("[PVP equalization]")?.values;
+        let (blocks, remainder) = values.as_chunks::<13>();
+        ensure!(
+            !blocks.is_empty() && remainder.is_empty(),
+            "invalid [PVP equalization] rows"
+        );
+        let mut rows = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let mut row = [0.; 13];
+            for (out, input) in row.iter_mut().zip(block) {
+                *out = input.float()?;
+            }
+            rows.push(row);
+        }
+        let reference_level = rows
+            .iter()
+            .rposition(|row| row[0] == 1.)
+            .context("missing PVP reference level")?
+            + 1;
+        let [skill_damage_rate] = field("[PVP skill damage equalization rate]")?.floats()?;
+        Ok(PvpEqualization {
+            rows,
+            reference_level: reference_level.try_into()?,
+            skill_damage_rate,
+        })
+    }
+
     /// 读取全部声明、原结束标签、语言表引用和升级效果反引号文本；不静默丢弃未知标签。
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(raw)?;

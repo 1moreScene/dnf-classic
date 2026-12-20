@@ -116,7 +116,7 @@ impl DungeonScene {
                 packet.identity,
                 packet.identity,
                 seat,
-                0,
+                self.pvp.as_ref().map(|p| p.team(source.actor_id)).transpose()?.unwrap_or(0).into(),
                 now,
             )?;
         }

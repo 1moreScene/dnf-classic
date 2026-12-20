@@ -85,8 +85,9 @@ impl Store {
         if let Some(jewel) = rules.jewels.get(&id) {
             return deadline(&jewel.numbers, start, end);
         }
-        if let Some(item) = rules.stackables.get(&id).filter(|s| s.material.is_some() || s.consumable.is_some() || s.booster.is_some()) {
-            return stack_expiry(item.consumable.as_ref().and_then(|s|s.period_days),start,absolute_deadline(item.expiration_date, end));
+        if let Some(item) = rules.stackables.get(&id).filter(|s| s.material.is_some() || s.consumable.is_some() || s.booster.is_some()
+            || dnf_game::inventory::fatigue_recovery(id, s).is_some()) {
+            return stack_expiry(item.period_days,start,absolute_deadline(item.expiration_date, end));
         }
         // 未指定脚本使用天数的物品也必须遵守实例本身的截止时间。
         Ok(end)
@@ -624,18 +625,6 @@ impl Session {
         self.loading_mask = mask;
         self.publish_avatar(store, updates)?;
         self.sync_item_locks(store, updates, false)?;
-        // 复用入场时同队已共享的 USERINFO1，不转发 NOTI 14 私人背包。
-        if !town
-            && matches!(cmd, Command::Equip { .. })
-            && let Some(party) = store.parties.find(self.actor_id)
-            && let Some(details) = updates
-                .iter()
-                .find(|f| f.opcode == wire::USERINFO && f.body.first() == Some(&1))
-        {
-            for peer in party.actors().filter(|&id| id != self.actor_id) {
-                store.parties.whisper(peer, details);
-            }
-        }
         Ok(body)
     }
 }

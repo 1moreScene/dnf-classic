@@ -31,7 +31,7 @@ const CHECKS: [(&str, usize); 11] = [
     ("war notice on", 9),
     ("name type on", 10),
     ("dungeon process on", 12),
-    ("skill cutscene on", 13),
+    ("skill cutscene on", GameSettings::SKILL_CUTSCENE),
     ("extended skill slot on", 14),
 ];
 
@@ -521,14 +521,15 @@ impl CNRDOptionWindow {
             (3602, 77, 123),
             (3603, 210, 123),
         ] {
-            let mut text = assets.strings.getStr(id)?.to_owned();
-            if id == 3601 {
-                // 原词条直接内嵌 E，未绑定时不提示无效快捷键。
+            let text = if id == 3601 {
+                // 昵称显示键未绑定时省略整条快捷键提示。
                 if assets.options.keys.0[40] == NOT_USE {
                     continue;
                 }
-                text = text.replace("〈E〉", &format!("〈{}〉", assets.key_name(40)?));
-            }
+                assets.strings.getStr(id)?.replacen("%s", assets.key_name(40)?, 1)
+            } else {
+                assets.strings.getStr(id)?.to_owned()
+            };
             for (row, line) in layout::lines(font, &text, width - dx - 19)?
                 .into_iter()
                 .enumerate()

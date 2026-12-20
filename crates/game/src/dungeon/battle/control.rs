@@ -19,7 +19,8 @@ pub(super) struct Master {
 pub(super) struct Roster {
     pub(super) local: u16,
     pub(super) host: u16,
-    pub(super) members: [Option<u16>; 4],
+    pub(super) members: [Option<u16>; 8],
+    pub(super) groups: Option<[u16; 8]>,
 }
 
 impl Roster {
@@ -28,9 +29,22 @@ impl Roster {
         Self {
             local,
             host: party.map_or(local, |p| p.host()),
-            members: party.map_or([Some(local), None, None, None], |p| p.members),
+            members: {
+                let mut seats = [None; 8];
+                seats[..4].copy_from_slice(&party.map_or([Some(local), None, None, None], |p| p.members));
+                seats
+            },
+            groups: None,
         }
     }
+
+    /// 56BF10、56C5AA 给参战角色分组。地下城本队仍使用 4954EE 的零组。
+    pub(super) fn group(&self, actor: u16) -> Option<u16> {
+        let seat = self.members.iter().position(|a| *a == Some(actor))?;
+        let group = self.groups.map_or(0, |groups| groups[seat]);
+        (group != 2).then_some(group)
+    }
+
 }
 
 impl Monster {
@@ -138,6 +152,26 @@ impl Battle {
         self.install_map_monsters(now);
     }
 
+    /// 4A998C 仍由房主控制 MAP。按原八席保留空位，观察者不能分配召唤物或接管 AI。
+    pub fn install_pvp_control(&mut self, info: &dnf_protocol::pvp::PvpRoomInfo) -> Result<()> {
+        let mut groups = [0; 8];
+        let mut members = [None; 8];
+        let mut host = None;
+        for &s in &info.seats.changes {
+            if s.actor == dnf_protocol::pvp::EMPTY { continue; }
+            let i = usize::from(s.seat);
+            ensure!(i < members.len(), "invalid PVP control seat");
+            if s.seat == info.state.host { host = Some(s.actor); }
+            // 观察席也要解码 04、05 及重放，但不能作为 06 的受让者。
+            groups[i] = s.group().context("invalid PVP control group")?.into();
+            members[i] = Some(s.actor);
+        }
+        self.roster.host = host.context("missing PVP map host")?;
+        self.roster.members = members;
+        self.roster.groups = Some(groups);
+        Ok(())
+    }
+
     /// 切换地图只携带有效成员和房主，不能把旧图的对象归属带到新 UID。
     pub fn enter_from(&mut self, previous: &Battle, now: i32) {
         self.roster = previous.roster;
@@ -186,7 +220,7 @@ impl Battle {
     pub fn receive_master(&mut self, sender: u16, object: [u16; 2], actor: u16) -> bool {
         if sender != self.roster.host
             || sender == self.roster.local
-            || !self.roster.members.contains(&Some(actor))
+            || self.roster.group(actor).is_none()
         {
             return false;
         }
@@ -231,6 +265,9 @@ impl Battle {
                 let p = std::iter::once(player)
                     .chain(others.iter().copied())
                     .find(|p| p.runtime.network_identity == Some([0x111, actor]))?;
+                if self.roster.groups.is_some() && (p.runtime.pvp_group.is_none() || self.roster.group(actor).is_none()) {
+                    return None;
+                }
                 // 4CDBE0 普通玩家本体的 +16C 指回本人。
                 Some(Candidate {
                     actor,

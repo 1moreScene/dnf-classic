@@ -10,6 +10,7 @@ use anyhow::Result;
 use dnf_pvf::equipment::ChangeStatus;
 
 pub(crate) const AUTO_GUARD: i32 = 3;
+pub(crate) const RECKLESS: i32 = 40;
 pub(super) const OVERDRIVE: i32 = 38;
 
 /// 783F90 极鬼剑术（斩铁式）。同类上限来自静态列零，防御变化按触发时的生效等级保存。
@@ -36,12 +37,14 @@ mod tests;
 
 /// 78C554 和 78DE3D 分开检查输入，接收端同样限定职业与已接入技能。
 pub(crate) fn accepts(id: i32) -> bool {
-    matches!(id, AUTO_GUARD | OVERDRIVE)
+    matches!(id, AUTO_GUARD | OVERDRIVE | RECKLESS)
 }
 
 /// 79F9FC 按当前施法技能选取语音。自动格挡在成功挂接时才播放效果音。
 pub(crate) fn start(id: i32, resources: &mut CharacterResources) {
-    if id == OVERDRIVE {
+    if id == RECKLESS {
+        resources.play("SM_CONGESTION");
+    } else if id == OVERDRIVE {
         resources.play("SM_OVERDRIVE");
     }
 }
@@ -59,6 +62,19 @@ pub(crate) fn finish(
             effect.duration = value(1);
             effect.icon = 48;
             resources.play("AUTO_GUARD");
+        }
+        // 792347、5C8AE0、5C8A10。装备防御按百分数减少，速度由公共投影按千分值处理。
+        RECKLESS => {
+            effect.duration = value(0);
+            effect.icon = 12;
+            for (kind, percent, amount) in [
+                (0, false, value(1)), (5, true, -value(2)), (32, true, -value(3)),
+                (1, false, -value(4)), (11, false, value(5)), (10, false, value(6)),
+            ] {
+                effect.changes.push(ChangeStatus { kind, percent, value: amount as f32 });
+            }
+            effect.changes.push(ChangeStatus { kind: 26, percent: false, value: value(7) as f32 });
+            resources.play("BUFF_CONGESTION");
         }
         OVERDRIVE => {
             effect.duration = value(0);

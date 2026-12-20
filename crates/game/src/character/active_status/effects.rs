@@ -71,7 +71,9 @@ impl Visuals {
                 "armorbreaklineardodge",
                 "badeffectparticle.ptl",
             ],
-            Bleeding | Element => &[],
+            // 524FE7 → 524AAE 每个状态槽只保存一份循环 ANI，叠加与扣血都不重建。
+            Bleeding => &["bleeding"],
+            Element => &[],
         };
         self.pending
             .extend(names.iter().map(|&name| (Some(k), now, name)));
@@ -82,10 +84,6 @@ impl Visuals {
             layer.animation.set_paused(paused, now)?;
         }
         Ok(())
-    }
-    /// 出血按结算节拍单次播放。
-    pub(super) fn bleed(&mut self, now: i32) {
-        self.pending.push((None, now, "bleeding"));
     }
     /// 移除同一状态的全部挂件，不回收已经脱离主体的碎片。
     pub(super) fn end(&mut self, k: ActiveStatus, now: i32, entry: Option<&super::StatusInstance>) {
@@ -181,6 +179,10 @@ impl ActiveStatuses {
                     animation.image_rate = v.freeze_rate;
                 }
                 let z = match owner {
+                    // 5267FB..526810 取角色高度乘 D156D4，再从屏幕纵坐标减去。
+                    Some(Bleeding) => {
+                        crate::numeric::truncate_i32(f64::from(height) * f64::from(0.8_f32))
+                    }
                     Some(Stun | Blind) => height + 5,
                     Some(Confuse) => height + 50,
                     Some(Hold) => height * hold.next().unwrap() / 100,

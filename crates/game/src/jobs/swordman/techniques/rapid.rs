@@ -60,7 +60,7 @@ impl Techniques {
                 modifier,
             };
             let attack = &mut r.resources.motions.attack;
-            attack.damage_bonus = v.level(72, n as i32) - 100;
+            attack.damage_bonus = v.percent(72, n as i32) - 100;
             self.rapid_hits = v.fixed(72, 1);
             if light && let Some(slot) = attack.active_status.iter_mut().find(|a| a.status == 18) {
                 *slot = crate::attack::AttackActiveStatus {

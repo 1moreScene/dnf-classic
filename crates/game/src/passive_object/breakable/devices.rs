@@ -16,7 +16,7 @@ pub(super) struct Device {
     pub active: bool,
     reset: i32,
     gate_check: Option<i32>,
-    targets: Vec<Identity>,
+    pub(super) targets: Vec<Identity>,
 }
 
 /// 629A60 复制本地 PTL 后才写角度和投掷距离。收包端用相同范围重建并核对完整运动块。
@@ -68,6 +68,9 @@ impl PassiveObject {
         args: &[i32],
         now: i32,
     ) -> Result<bool> {
+        if state == 2 && args.is_empty() && self.dm_notice(0) {
+            return Ok(true);
+        }
         if !matches!(state, 0 | 3) {
             return Ok(false);
         }
@@ -149,7 +152,7 @@ impl PassiveObject {
     }
 
     /// 2A0 由控制方发送，副本只走状态消费者，不自行重复抽取。
-    fn device_state(&mut self, state: u8, arguments: Vec<i32>, now: i32) -> Result<()> {
+    pub(super) fn device_state(&mut self, state: u8, arguments: Vec<i32>, now: i32) -> Result<()> {
         self.receive_device_state(state, &arguments, now)?;
         if let Some([network_id, object_id]) = self.peer_id {
             self.messages.push(
@@ -319,7 +322,7 @@ impl PassiveObject {
         }
         let frame = r.resources.motions.current_frame()?;
         crate::collision::intersect_animation_boxes(
-            &self.attack_boxes(),
+            self.attack_box_slice(),
             self.position(),
             self.motion.right,
             &frame.damage_boxes,
@@ -333,11 +336,12 @@ impl PassiveObject {
         self.attack_enabled
             && !self.dead
             && self.attack.is_some()
-            && (self.kind() == Some(Breakable::DragonHead)
+            && (self.definition.index == 1014
+                || self.kind() == Some(Breakable::DragonHead)
                 || matches!(self.master, Some(Key::Passive(None, _)))
                     && matches!(
                         self.definition.index,
-                        30095 | 30082 | 30083 | 48023 | 48025 | 1048 | 42001 | 40001 | 30021
+                        48045 | 30095 | 30082 | 30083 | 48023 | 48025 | 1048 | 42001 | 40001 | 30021
                     ))
     }
 }
@@ -381,6 +385,7 @@ impl ObjectWorld {
                     o.bunker(pvf, dnf_protocol::peer::passive_network(seat), actor, now)?
                 }
                 Some(Breakable::DragonHead) => o.dragon(now)?,
+                _ if field_object(o.definition.index) => o.update_field(actor, now)?,
                 _ => {}
             }
         }

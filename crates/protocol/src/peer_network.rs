@@ -270,6 +270,9 @@ struct Connection {
     route: Option<Route>,
     ready: bool,
     checked_ms: u32,
+    // 调试队列属于实际连接。换席、换地址或重新选角时随可靠序号一起释放。
+    #[cfg(debug_assertions)]
+    delayed: VecDeque<(u32, Vec<u8>)>,
 }
 /// 正式会话的套接字所有者，退出角色清理成员，退出频道释放 UDP 和中继。
 pub struct PeerNetwork {
@@ -288,6 +291,11 @@ pub struct PeerNetwork {
     members: [Option<u16>; 8],
     actor_id: Option<u16>,
     party_id: Option<u16>,
+    pvp_room: Option<u16>,
+    #[cfg(debug_assertions)]
+    pvp_started: bool,
+    #[cfg(debug_assertions)]
+    pvp_delay_ms: u32,
     nat_stage: u8,
     nat_host_index: usize,
     nat_sent_ms: Option<u32>,
@@ -325,6 +333,11 @@ impl PeerNetwork {
             members: [None; 8],
             actor_id: None,
             party_id: None,
+            pvp_room: None,
+            #[cfg(debug_assertions)]
+            pvp_started: false,
+            #[cfg(debug_assertions)]
+            pvp_delay_ms: 0,
             nat_stage: 0,
             nat_host_index: 0,
             nat_sent_ms: None,
@@ -343,6 +356,11 @@ impl PeerNetwork {
             self.relay_attempt_ms = None;
         }
         self.actor_id = actor_id;
+        #[cfg(debug_assertions)]
+        {
+            self.pvp_started = false;
+        }
+        self.pvp_room = None;
         self.party_id = None;
         self.members = [None; 8];
         self.addresses.clear();
@@ -352,8 +370,55 @@ impl PeerNetwork {
     /// 先到达 PARTY_IPINFO 时缓存地址；后到达的成员槽位才决定 NUDP sender 字节。
     pub fn notification(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
         match opcode {
+            #[cfg(debug_assertions)]
+            crate::pvp::START | crate::pvp::RESULT if self.pvp_room.is_some() => {
+                self.pvp_started = opcode == crate::pvp::START;
+                return Ok(());
+            }
+            #[cfg(debug_assertions)]
+            crate::pvp::PVP_ROOM_STATE if self.pvp_started => {
+                // 中断比赛可能没有 47，42 回到待机也必须立即停止排队。
+                let state = crate::pvp::PvpRoomState::parse(body)?;
+                if Some(state.room) == self.pvp_room && state.state == 1 {
+                    self.pvp_started = false;
+                }
+                return Ok(());
+            }
             PARTY_IPINFO => self.addresses = PeerAddress::parse(body)?,
-            crate::party::PARTY_INFO => {
+            crate::pvp::PVP_ROOMS if self.actor_id.is_some() => {
+                let rooms = crate::pvp::PvpRoomInfo::parse_list(body)?;
+                let local = self.actor_id.unwrap();
+                if let Some(room) = rooms.iter().find(|room|room.seat(local).is_some()) {
+                    let slots = std::array::from_fn(|i| {
+                        let actor = room.seats.changes[i].actor;
+                        (actor != crate::pvp::EMPTY).then_some(actor)
+                    });
+                    Self::validate_members(&slots)?;
+                    #[cfg(debug_assertions)]
+                    if self.pvp_room != Some(room.state.room) || room.state.state == 1 {
+                        self.pvp_started = false;
+                    }
+                    self.pvp_room=Some(room.state.room);
+                    self.members=slots;
+                } else if self.pvp_room.take().is_some() {
+                    self.members=[None;8];
+                    self.addresses.clear();
+                }
+            }
+            crate::pvp::PVP_SEATS if self.pvp_room.is_some() => {
+                let packet=crate::pvp::PvpSeats::parse(body)?;
+                if Some(packet.room)!=self.pvp_room {return Ok(());}
+                let mut slots=self.members;
+                for s in packet.changes { slots[usize::from(s.seat)]=(s.actor!=crate::pvp::EMPTY).then_some(s.actor); }
+                Self::validate_members(&slots)?;
+                if !slots.contains(&self.actor_id){
+                    self.pvp_room=None;
+                    self.addresses.clear();
+                    slots=[None;8];
+                }
+                self.members=slots;
+            }
+            crate::party::PARTY_INFO if self.pvp_room.is_none() => {
                 for row in crate::party::Update::parse(body)? {
                     if let Some((seats, _)) = row.seats
                         && self.actor_id.is_some()
@@ -370,6 +435,10 @@ impl PeerNetwork {
                 }
             }
             _ => return Ok(()),
+        }
+        #[cfg(debug_assertions)]
+        if self.pvp_room.is_none() {
+            self.pvp_started = false;
         }
         self.refresh_members()
     }
@@ -433,6 +502,8 @@ impl PeerNetwork {
                             route: None,
                             ready: false,
                             checked_ms: 0,
+                            #[cfg(debug_assertions)]
+                            delayed: VecDeque::new(),
                         },
                     );
                 }
@@ -451,6 +522,11 @@ impl PeerNetwork {
     /// 连通状态按整份名册比较，增员时不能沿用上一组座位的检查结果。
     pub fn party_members(&self) -> [Option<u16>; 8] {
         self.members
+    }
+
+    /// 当前拓扑由 41、43 的八席表提供。决斗场没有地下城击杀归属的频道登记。
+    pub fn in_pvp_room(&self) -> bool {
+        self.pvp_room.is_some()
     }
     /// 每个已占用的异地座位都必须已经通过原路由检查。
     pub fn party_ready(&self) -> bool {
@@ -660,6 +736,36 @@ impl PeerNetwork {
     pub fn registration(&mut self) -> Option<Vec<u8>> {
         self.registered.take()
     }
+    /// 开发回放只设置本进程的入站延迟，不改线路格式和 NUDP 的重传时间。
+    #[cfg(debug_assertions)]
+    pub fn set_pvp_delay(&mut self, ms: u32) {
+        self.pvp_delay_ms = ms;
+    }
+
+    /// 在来源校验之后、NUDP 收包之前延迟整份数据报。缩短延迟时旧包先出队，空轮询同样交付。
+    #[cfg(debug_assertions)]
+    fn delay_incoming(&mut self, now_ms: u32, incoming: &mut Vec<(u8, Vec<u8>)>) {
+        let ms = if self.pvp_started { self.pvp_delay_ms } else { 0 };
+        if ms == 0 && self.connections.values().all(|c| c.delayed.is_empty()) {
+            return;
+        }
+        for (slot, blocks) in incoming.drain(..) {
+            if let Some(peer) = self.connections.get_mut(&slot) {
+                peer.delayed.push_back((now_ms, blocks));
+            }
+        }
+        for (&slot, peer) in &mut self.connections {
+            while let Some((at, _)) = peer.delayed.front() {
+                if peer.ready && now_ms.wrapping_sub(*at) < ms {
+                    break;
+                }
+                if let Some((_, blocks)) = peer.delayed.pop_front() {
+                    incoming.push((slot, blocks));
+                }
+            }
+        }
+    }
+
     /// 实际套接字轮询与可靠重发；所有游戏消息在主线程活动对象中消费。
     pub fn poll(&mut self, now_ms: u32) -> Result<Vec<(u16, PeerMessage)>> {
         self.now_ms = now_ms;
@@ -759,6 +865,8 @@ impl PeerNetwork {
                 }
             }
         }
+        #[cfg(debug_assertions)]
+        self.delay_incoming(now_ms, &mut incoming);
         for (slot, blocks) in incoming {
             match self
                 .core
@@ -845,4 +953,68 @@ impl PeerNetwork {
         }
         Ok(result)
     }
+}
+
+/// 开战前及结算后直通，战斗内支持时钟回绕、空轮询、同局改值及更换角色。
+#[cfg(all(test, debug_assertions))]
+#[test]
+fn pvp_delay_lifecycle() -> Result<()> {
+    let ip = Ipv4Addr::LOCALHOST;
+    let endpoint = SocketAddr::from((ip, 0));
+    let config = PeerConfig {
+        access: None,
+        account: 1,
+        relay: endpoint,
+        nat: [endpoint; 2],
+        nat_hosts: Vec::new(),
+    };
+    let mut network = PeerNetwork::connect(config, ip)?;
+    network.select(Some(1));
+    network.pvp_room = Some(1);
+    network.addresses.push(PeerAddress {
+        actor_id: 2,
+        inner_ip: ip,
+        outer_ip: ip,
+        port: 0,
+        account: 2,
+        nat: 0,
+        mtu: crate::nudp::MAX_PACKET as u32,
+        stamina: 0,
+    });
+    let mut seats = [None; 8];
+    seats[..2].copy_from_slice(&[Some(1), Some(2)]);
+    network.set_members(seats)?;
+    network.connections.get_mut(&1).unwrap().ready = true;
+    network.set_pvp_delay(180);
+    let mut packets = vec![(1, vec![1])];
+    network.delay_incoming(u32::MAX - 100, &mut packets);
+    assert_eq!(packets, [(1, vec![1])]);
+
+    network.notification(crate::pvp::START, &[])?;
+    network.delay_incoming(u32::MAX - 99, &mut packets);
+    assert!(packets.is_empty());
+    network.delay_incoming(79, &mut packets);
+    assert!(packets.is_empty());
+    network.delay_incoming(80, &mut packets);
+    assert_eq!(packets, [(1, vec![1])]);
+    network.delay_incoming(81, &mut packets);
+    assert!(packets.is_empty());
+    network.set_pvp_delay(0);
+    packets.push((1, vec![2]));
+    network.delay_incoming(82, &mut packets);
+    assert_eq!(packets, [(1, vec![1]), (1, vec![2])]);
+
+    network.set_pvp_delay(180);
+    network.delay_incoming(83, &mut packets);
+    assert!(packets.is_empty());
+    network.notification(crate::pvp::RESULT, &[])?;
+    network.delay_incoming(84, &mut packets);
+    assert_eq!(packets, [(1, vec![1]), (1, vec![2])]);
+    network.notification(crate::pvp::START, &[])?;
+    network.delay_incoming(85, &mut packets);
+    assert!(packets.is_empty());
+    network.select(None);
+    network.delay_incoming(265, &mut packets);
+    assert!(packets.is_empty());
+    Ok(())
 }

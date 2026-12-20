@@ -10,6 +10,11 @@ pub use dnf_game::animation::triangle_phase;
 pub struct Frame {
     pub image: Option<(String, i32)>,
     pub position: [i32; 2],
+    /// 视觉层未独立持有时钟时，沿用本层之前最后一次显式的 SHADOW。
+    #[serde(skip)]
+    pub(crate) shadow: bool,
+    #[serde(skip)]
+    pub(crate) centered: bool,
     pub delay: u64,
     pub rgba: [u8; 4],
     pub scale: [f32; 2],
@@ -52,6 +57,7 @@ impl Frame {
 #[derive(Clone, Debug)]
 pub struct Clip {
     pub frames: Vec<Frame>,
+    pub(crate) global_shadow: bool,
     pub looping: bool,
 }
 #[derive(Clone, Debug, Serialize)]
@@ -72,6 +78,7 @@ pub struct Player {
     local_end: Option<usize>,
     pub(crate) started: bool,
     pub(crate) visual_scale: f32,
+    pub(crate) shadow_override: Option<bool>,
     rotation: f32,
     image_rate: Option<[f32; 2]>,
     flip_type: Option<i16>,
@@ -85,11 +92,19 @@ impl Clip {
         let source = Animation::parse_for_playback(raw)?;
         ensure!(!source.frames.is_empty(), "UI ANI has no frames");
         let mut looping = false;
+        // ADA701、ADA7F5 的初始值。ADB69A 只读 COORD 的低字节。
+        let mut shadow = true;
+        let mut centered = false;
         for p in &source.global_parameters {
-            if let (0, Value::Byte(v)) = (p.code, &p.value) {
-                looping = *v != 0;
+            match (p.code, &p.value) {
+                (0, Value::Byte(v)) => looping = *v != 0,
+                (1, Value::Byte(v)) => shadow = *v != 0,
+                (3, Value::Short(v)) => centered = *v as u8 == 1,
+                (3, Value::Byte(v)) => centered = *v == 1,
+                _ => {}
             }
         }
+        let global_shadow = shadow;
         let mut frames = Vec::new();
         let mut local_start = None;
         for frame in &source.frames {
@@ -104,8 +119,11 @@ impl Clip {
             } else {
                 None
             };
+            shadow = frame.shadow_override().unwrap_or(shadow);
             let mut visual = Frame {
                 image,
+                shadow,
+                centered,
                 position: frame.image_position,
                 delay: 0,
                 rgba: [255; 4],
@@ -152,7 +170,7 @@ impl Clip {
                         visual.loop_target = local_start.take();
                     }
                     (27, Value::Clip(v)) => visual.clip = Some(*v),
-                    _ => {} // 碰撞、影子和预载记录由各自消费者处理，不改变 UI 图像帧。
+                    _ => {} // 碰撞和预载记录由各自消费者处理，不改变 UI 图像帧。
                 }
             }
             ensure!(
@@ -161,7 +179,11 @@ impl Clip {
             );
             frames.push(visual);
         }
-        Ok(Self { frames, looping })
+        Ok(Self {
+            frames,
+            looping,
+            global_shadow,
+        })
     }
 }
 
@@ -187,10 +209,13 @@ impl Player {
             0
         };
         self.started = true;
+        self.shadow_override = Some(clock.shadow_override.unwrap_or(self.clip.global_shadow));
         self.image_rate = clock.image_rate;
         self.flip_type = clock.flip_type;
         self.rotation = clock.rotation;
         self.state.frame = frame;
+        // AD9452、AD9653 读取当前 ANI 的计时器，暂停、定位和切换动作均跟随外部时钟。
+        self.state.elapsed_ms = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()).max(0) as u64;
         self.state.finished = clock.finished;
         self.state.playing = false;
         self.within = within;
@@ -200,6 +225,7 @@ impl Player {
     pub fn new(clip: Arc<Clip>) -> Self {
         Self {
             visual_scale: 1.,
+            shadow_override: None,
             rotation: 0.,
             image_rate: None,
             flip_type: None,

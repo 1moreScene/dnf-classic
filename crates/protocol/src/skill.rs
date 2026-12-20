@@ -199,6 +199,16 @@ impl SkillInfo {
 }
 
 impl Client {
+    /// 56B080 仍用两条命令 30。逐条确认，失败时只同步已经成功的交换。
+    pub fn change_skill_slots(&mut self, moves: &[[u8; 2]]) -> Result<usize> {
+        for (index, &slots) in moves.iter().enumerate() {
+            if !self.change_skill_slot(slots)? {
+                return Ok(index);
+            }
+        }
+        Ok(moves.len())
+    }
+
     /// 56AF40 发源和目标，4159D9 成功分支读回目标和源。失败释放捕获，保留旧槽位。
     pub fn change_skill_slot(&mut self, slots: [u8; 2]) -> Result<bool> {
         ensure!(

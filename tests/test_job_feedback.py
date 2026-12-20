@@ -4,16 +4,17 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from test_job_actions import Replay, play, tap
+from test_job_actions import ROOT, Replay, play, tap
+from reference_pvf import Archive
 from test_ui_runtime import png
 
 
 def silhouette(path):
-    """从实际绘制的目标独立图层求非背景像素范围，不读取碰撞框。"""
+    """只量取有亮色的角色像素。地面的黑色投影只能压暗背景，不能计入浮空姿势高度。"""
     width, _, rows = png(path)
     bg = rows[0][:3]
     points = [(x, y) for y, row in enumerate(rows) if row != bg * width
-              for x in range(width) if row[x*3:x*3+3] != bg]
+              for x in range(width) if any(row[x*3+c] > bg[c] for c in range(3))]
     xs, ys = zip(*points)
     return max(xs)-min(xs)+1, max(ys)-min(ys)+1
 
@@ -23,6 +24,12 @@ class JobFeedback(unittest.TestCase):
 
     def test_launch(self):
         """检查六职业各自的受击姿势、暂停和两次落地，跟踪到恢复站立。"""
+        pvf = Archive.open(ROOT/'dnf-client/Script.pvf')
+        dust = {}
+        for phase, size in [(1,'large'),(2,'small')]:
+            ptl = pvf.read(f'common/commoneffect/particle/dustdown{size}.ptl')
+            dust[phase] = (int(ptl.split(b'[maximum create number]')[1].split()[0]),
+                           int(ptl.split(b'[life time]')[1].split()[0]))
         for job in range(6):
             with self.subTest(job=job), tempfile.TemporaryDirectory() as folder:
                 r = Replay()
@@ -69,10 +76,17 @@ class JobFeedback(unittest.TestCase):
                 self.assertEqual(targets[50]['frame'],2)
                 width,height = silhouette(path)
                 self.assertGreater(width,height)
-                for phase,count in [(1,8),(2,12)]:
-                    landing = next(t for t in down if t['damage_phase']==phase)
-                    self.assertEqual(landing['particles'],count)
-                self.assertEqual(targets[-1]['particles'],0)
+                # PTL 的创建区域有高度，落在地面以下的 [vanish] 粒子首帧就回收。
+                # 分别检查两批实际存活数量、首次出现时刻、重叠和到期，不能把上限当成存活数。
+                expected = [0] * len(targets)
+                for phase,(limit,life) in dust.items():
+                    start = next(i for i,t in enumerate(targets)
+                                 if t['state']==4 and t['damage_phase']==phase)
+                    count = targets[start]['particles'] - expected[start]
+                    self.assertTrue(0 < count <= limit, (phase,count,limit))
+                    for i in range(start, min(len(targets), start+(life+15)//16)):
+                        expected[i] += count
+                self.assertEqual([t['particles'] for t in targets],expected)
 
     def test_skill_timing(self):
         """隔开目标消除打击暂停，检查移动触发、反向移动、附加动画时间和大小。"""

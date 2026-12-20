@@ -115,6 +115,8 @@ impl CNRDMailWindow {
         )?;
         // 9FF09D 箭头与 9FFE8C 首行使用同一个窗口原点，9FCAC1 文字向内偏移四像素。
         scene.states[id.index()].combo_skin = Some(std::sync::Arc::new(crate::scene::ComboSkin {
+            edit_border: true,
+            clear_on_click: false,
             arrow: Button {
                 path: layout::COMMON.into(),
                 frames: [59, 60, 61, 62],
@@ -856,13 +858,13 @@ impl GameUi {
                 ("balance", 5489, 4, 216),
                 ("fee", 5490, 137, 216),
             ] {
-                let label = assets.strings.getStr(id)?.to_owned();
+                let label = assets.strings.label(id)?.to_owned();
                 layout::text(
                     scene,
                     assets,
                     font,
                     &format!("mail:label:{key}"),
-                    &label.replace(" :", ":"),
+                    &label,
                     [x + dx, y + dy, 56, 15],
                     LABEL,
                 )?;

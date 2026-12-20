@@ -195,6 +195,7 @@ fn actor_and_map_objects() -> Result<()> {
             |_| dnf_pvf::town::Layer::Normal,
             [(&test.appearance, &test.actor)],
             [],
+            [],
             |s, a, _| test.appearance.draw_in_map(s, a, world, &test.actor, true),
         )
     };

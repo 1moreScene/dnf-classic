@@ -25,6 +25,19 @@ LAUNCH = [sys.executable, '-X', 'utf8', str(ROOT/'tools/start_dnf.py'), '--resta
 
 class VscodeLaunchTests(unittest.TestCase):
     """通过命令和真实进程自动验证，不操作用户的 VS Code 窗口。"""
+    def test_pvp_delay_terminal(self):
+        """经 F5 的客户端启动器读写同一份标准输入，离屏检查连续调节和错误恢复。"""
+        command = [sys.executable, '-X', 'utf8', str(ROOT/'tools/start_dnf.py'), '--client-only',
+                   '--', '--characters', '--pvp-delay-ms', '180', '--inspect']
+        with tempfile.TemporaryDirectory() as config:
+            result = subprocess.run(command, cwd=ROOT, input='0\n-1\n601\n600\n180\n',
+                                    capture_output=True, text=True, encoding='utf8', timeout=60,
+                                    env=dict(os.environ, DNF_CONFIG_DIR=config))
+        self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+        changes = [s for s in result.stderr.splitlines() if '本机入站延迟' in s]
+        self.assertEqual(changes, [f'[决斗测试] 本机入站延迟 {ms} ms' for ms in (180, 0, 600, 180)])
+        self.assertEqual(result.stderr.count('请输入 0 到 600 的整数毫秒数'), 2)
+
     def test_profiles_use_registered_builtin_terminal_launcher(self):
         """不能再次把已安装但未启用的第三方调试器当作启动前提。"""
         profiles = json.loads((ROOT/'.vscode/launch.json').read_text('utf-8'))['configurations']
@@ -66,6 +79,8 @@ class VscodeLaunchTests(unittest.TestCase):
             self.assertEqual(item['preLaunchTask'], 'DNF：' + task)
             server_build = next(row for row in tasks if row['label'] == item['preLaunchTask'])
             self.assertTrue(any('gm-api' in argument for argument in server_build['args']))
+        self.assertNotIn('DNF：客户端（扯技验证）', commands)
+        self.assertFalse(any('--pvp-delay-ms' in item.get('command', '') for item in profiles))
         for name in ('客户端', '基础动作测试（本地）', '打击反馈测试（本地）'):
             item = commands['DNF：' + name]
             self.assertIn('tools/start_dnf.py', item['command'])

@@ -74,14 +74,14 @@ use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
 
 /// 74740C..747556 独立写回击退力，速度列使用千分比。
 pub(super) fn parameters(
-    v: &mut impl FnMut(i32) -> i32,
+    v: &mut super::basic::LaunchValues<'_>,
     info: &mut crate::attack::AttackInfo,
 ) -> (i32, i32, i32, f32) {
-    let percent = v(0);
-    let fixed = v(4);
-    let lift = v(2);
-    info.push_aside = v(3);
-    (percent, fixed, lift, 1. + v(1) as f32 * 0.001)
+    let percent = v.percent(0);
+    let fixed = v.damage(4);
+    let lift = v.level(2);
+    info.push_aside = v.level(3);
+    (percent, fixed, lift, 1. + v.level(1) as f32 * 0.001)
 }
 /// 74755E..7475D1 保存纵轴输入，横轴始终沿角色面向。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {

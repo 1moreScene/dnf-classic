@@ -26,7 +26,8 @@
     "0xca2f1e": "_FSOUND_PlaySoundEx@16",
     "0xca2f24": "_FSOUND_GetChannelsPlaying@0",
     "0xca2f2a": "_FSOUND_Close@0",
-    "0xca2f30": "_FSOUND_Update@0"
+    "0xca2f30": "_FSOUND_Update@0",
+    "0xca2f36": "_FSOUND_Sample_Free@4"
   },
   "dialog_rgba": {
     "0xa0e971": [
@@ -175,6 +176,13 @@
     "0x4e9028": "RUN_SOIL_LOOP",
     "0x4e9031": "RUN_GRASS_LOOP",
     "0x4e9044": "R_RUN_SNOW_LOOP",
+    "0x4b33a2": "WALK_STONE_LOOP",
+    "0x4b33c0": "WALK_STONE_LOOP",
+    "0x4b33e1": "R_WALK_SNOW_LOOP",
+    "0x4cc439": "G_WALK_FLOOR_LOOP",
+    "0x4cc48f": "WALK_STONE_LOOP",
+    "0x4cc49e": "R_WALK_SNOW_LOOP",
+    "0x4cc4b3": "WALK_SOIL_LOOP",
     "0xa11b2b": "WRITE_CHAR_LOOP",
     "0xa128eb": "LETTER_FADE_IN_01"
   },
@@ -290,6 +298,43 @@
         "0xbe8670",
         "0xbe879c",
         "ee3ed3a60cb1a2c631bcd8d79a838b0aa0d4666c1c9b7c58518895ed9883b2a9"
+      ]
+    ],
+    "dungeon_room_music": [
+      [
+        "0xb18c23",
+        "0xb18c49",
+        "b3670e9351e8b997e58a1cfb6ec0e5559fbfc22d2ad12b704c4ccef64ff67f38"
+      ],
+      [
+        "0x55058c",
+        "0x550596",
+        "8e36168bcbd2902dc7e7b481f08232929c482203a0985b65a42851670c2d8d36"
+      ],
+      [
+        "0xbe93e0",
+        "0xbe9499",
+        "7cdda97ddd3ae7f9793424aee9f34045da9fa2a179d3b30811821e716b396daa"
+      ],
+      [
+        "0xbeaf70",
+        "0xbeafd9",
+        "9b46f32894b2f81bd1141c6072ee3b9cc078f994a48c5f34046a2177a4fec800"
+      ],
+      [
+        "0x550254",
+        "0x55029d",
+        "e49912b3640edd6253e78186466d5838c3037fe14725d5bac7849c5e42ec292b"
+      ],
+      [
+        "0x544b80",
+        "0x544bae",
+        "393b7f5fdb00bea11d8e566f4a497e5c1317a6576530d706bd5c07be29c2df76"
+      ],
+      [
+        "0x403fd0",
+        "0x404044",
+        "2b2fb22ef5a0e1bf1976f24e8977c364052189664b80645dc33460c9b29390cc"
       ]
     ],
     "play": [
@@ -490,6 +535,85 @@
         "0x735b50",
         "0x735daa",
         "f2a2f446062b0ff6f40a691a7d427b8378c7850c32d484c30a29257feaf63aa5"
+      ]
+    ],
+    "CNRDVirtualCharacter": [
+      [
+        "0x4b6ff0",
+        "0x4b7124",
+        "da095d405811e820ceb99b3e0bf872c2e62eec6c4a3c5e0a4aa52f3fe30eb565"
+      ],
+      [
+        "0x4b2f34",
+        "0x4b30aa",
+        "2ef696ef20e2d6129e884abd3b1df28eb4868e3fbae6c81d2f669e0edef686a5"
+      ],
+      [
+        "0x4b3265",
+        "0x4b33f8",
+        "e46ded650771b56acad44e5d24c30d2a9af013bd5c418d6807a3c28a67fb8b63"
+      ],
+      [
+        "0xb213c0",
+        "0xb214a0",
+        "ec53c88d83e0e1bb9cc3fb87ea513302909e97bbc73556cfb6d3220c5f2890ac"
+      ]
+    ],
+    "movement_surface": [
+      [
+        "0x8ee374",
+        "0x8ee3cc",
+        "d0e76bf041b790f5183c36a0fc6d98e5644339f38180e68eb1e3011aa1b70084"
+      ],
+      [
+        "0x491379",
+        "0x49138c",
+        "6ad7a6fea6a7dbdc6c2a2dd06839eef275df11453c9acd099d39ba0ef0589a4f"
+      ],
+      [
+        "0x54a070",
+        "0x54a0d7",
+        "2bc22b63fe81ac2512d2d5c29212b86c5ff9efe94d7e0aa543e2327874aa7f11"
+      ],
+      [
+        "0x93f950",
+        "0x93f98d",
+        "bb1fa753ff4e64d335d0d41a63251b1643a792d10f1b6b60054a341974eaa253"
+      ],
+      [
+        "0x44462b",
+        "0x444657",
+        "b16672dbc7a99cdd1876b791f7bce7ea07565f43961d9f29ff7b47da7c3c4cec"
+      ],
+      [
+        "0xb1c070",
+        "0xb1c087",
+        "76d13c323d129840665992ef8365a92ba9060391ffadfdd42b7548f612a45663"
+      ],
+      [
+        "0xb1ce63",
+        "0xb1ce8d",
+        "d6abbf51578d3b6b833170a6ec7c908492c832ee881c9a48bc7d3662d9e41c9e"
+      ],
+      [
+        "0xb1d823",
+        "0xb1d84d",
+        "039c6b47f57adfabb8efd2d5556aae217f1873b903b848a60fa671b3e8d58edd"
+      ],
+      [
+        "0x4cc414",
+        "0x4cc4c2",
+        "f05436cff51b08ed340746325d0f3208e3778a3534822f5b9beab395b8df5556"
+      ],
+      [
+        "0x4cd0b4",
+        "0x4cd0e9",
+        "f237c6913ef2e829b6addb1e547daab5d799af78ae982c91678fb556c8908b17"
+      ],
+      [
+        "0x4a5fc0",
+        "0x4a6000",
+        "69f95003e4a86b4a9f635a4214c8b92b2564660ca572936cbfe62fb158c2c619"
       ]
     ],
     "random": [

@@ -73,3 +73,15 @@ class CharacterDamageRuleTests(unittest.TestCase):
         for body in ('[damage formula constant] 1','[Damage fomula constant] 1','[damage fomula constant] 1 2','[unknown] 3'):
             result=subprocess.run([str(PROBE)],input=json.dumps([dict(parameters=list(body.encode()),creature=[])]).encode(),capture_output=True,timeout=5)
             self.assertNotEqual(result.returncode,0,body)
+
+    def test_incomplete_equalization_is_rejected(self):
+        """普通公式可独立读取，出现平衡声明时必须有完整行、基准等级和技能倍率。"""
+        base='[damage fomula constant] '+'1 '*19
+        rate='[PVP skill damage equalization rate] 0.75'
+        for tail in (rate,'[PVP equalization] '+'1 '*13+'[/PVP equalization]',
+                     '[PVP equalization] 1 2 [/PVP equalization] '+rate,
+                     '[PVP equalization] '+'2 '*13+'[/PVP equalization] '+rate):
+            result=subprocess.run([str(PROBE)],input=json.dumps([
+                dict(parameters=list((base+tail).encode()),creature=[10])]).encode(),capture_output=True,timeout=5)
+            self.assertNotEqual(result.returncode,0,tail)
+            self.assertIn(b'PVP',result.stderr)

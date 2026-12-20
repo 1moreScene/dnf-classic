@@ -14,6 +14,29 @@ import test_dungeon_battle as battle
 import test_characters as characters
 
 
+class NativeRoomTransition(unittest.TestCase):
+    """隔离执行同版本换房分支，外部时钟用回放值代替。"""
+
+    def test_wait_for_loading(self):
+        """旧房淡出后状态二保持黑场，通知 30 写入状态三才反向插值。"""
+        m = party.DungeonMachine()
+        m.write_i(0x108c6f0, m.vector)
+        for age, alpha in [(0, 0), (125, 127), (250, 255)]:
+            m.fixed_clock(age)
+            m.run(0xb18cab, 0xb18cde)
+            self.assertEqual(m.read_i(m.vector + 0x195c), alpha)
+        m.write_i(m.owner + 0x18, 2)
+        m.fixed_clock(2000)
+        m.run(0xb18bda, 0xb18ec7)
+        self.assertEqual(m.read_i(m.vector + 0x195c), 255)
+        m.run(0xb18f2b, 0xb18f32)
+        self.assertEqual(m.read_i(m.owner + 0x18), 3)
+        for age, alpha in [(0, 255), (125, 127), (250, 0)]:
+            m.fixed_clock(age)
+            m.run(0xb18bda, 0xb18d22)
+            self.assertEqual(m.read_i(m.vector + 0x195c), alpha)
+
+
 class PartyCombat(unittest.TestCase):
     """所有账户使用随机端口与隔离数据库，各自拥有一条频道连接。"""
     setUp = party.PartyTests.setUp
@@ -86,21 +109,46 @@ class PartyCombat(unittest.TestCase):
                 dest, x, y = (0, 48, 233) if room[0] else (1, 1070, 216)
                 host.send(48, struct.pack('<BBII28x', dest, 0, x, y))
                 next_room = self.read(host, 29)
-                host.send(40, mask)
                 # 主动轮询网络但不推进插图，避免等待真实机器的渲染速度。
-                for _ in range(100):
-                    guest.stdin.write('{"ms":0}\n')
+                def tick(ms=0, **options):
+                    """只推进队员的真实客户端，队长暂不发送 40。"""
+                    guest.stdin.write(json.dumps(dict(ms=ms, **options)) + '\n')
                     guest.stdin.flush()
                     line = guest.stdout.readline()
                     if not line:
                         self.fail(guest.stderr.read()[-1000:])
-                    state = json.loads(line)
-                    if state['phase'] == 'Ready' and state['start']['position'] == list(next_room[:2]):
+                    return json.loads(line)
+
+                for _ in range(100):
+                    state = tick()
+                    if state['phase'] == 'AwaitingFinish':
                         break
                     time.sleep(.01)
                 else:
-                    self.fail('队员未完成第二次加载')
+                    self.fail('队员未提交第二次加载')
+                self.assertEqual(state['start']['position'], list(next_room[:2]))
+                image = self.root / 'room-wait.png'
+                held = tick(2000, keys={'ArrowRight': True, 'KeyX': True}, screenshot=str(image))
+                self.assertEqual(held['phase'], 'AwaitingFinish')
+                self.assertEqual(held['position'], state['position'])
+                self.assertEqual(held['screen_fade'], 255)
+                # 公共绘制器在 MonoLayer 之后画手形光标，位置来自点击 party-yes。
+                pixels = characters.png(image)[2]
+                for y, row in enumerate(pixels):
+                    if 280 <= y < 312:
+                        row = row[:289 * 3] + row[321 * 3:]
+                    self.assertFalse(any(row), y)
+                host.send(40, mask)
                 self.read(host, 30)
+                for _ in range(100):
+                    state = tick()
+                    if state['phase'] == 'Ready':
+                        break
+                    time.sleep(.01)
+                self.assertEqual(state['phase'], 'Ready')
+                self.assertEqual(state['screen_fade'], 255)
+                self.assertEqual(tick(125)['screen_fade'], 127)
+                self.assertEqual(tick(125)['screen_fade'], 0)
                 output, error = guest.communicate('null\n', timeout=10)
                 self.assertEqual(guest.returncode, 0, error)
                 self.assertEqual(json.loads(output)['flow']['page'], 'dungeon')
@@ -265,6 +313,10 @@ class PartyCombat(unittest.TestCase):
         """仅第二席穿戴装扮。遇到金币由第四席拾取，再以实际余额计算下一房加载值。"""
         self.four_rewards(avatar_seat=1)
 
+    def test_result_disconnect(self):
+        """评分和发牌各有一人掉线，剩下两人均应收到放行并按原席位自动领牌。"""
+        self.four_rewards(disconnect=True)
+
     def party_gold(self, users, masks, uid, amount):
         """核对四份公开分配、各自的私有余额和重复拾取拒绝。"""
         picker = users[-1]
@@ -286,7 +338,7 @@ class PartyCombat(unittest.TestCase):
             masks[seat] = machine.loading(currency, skills, mask=0x5566)
         self.command(picker, 46, request, b'\0\x15')
 
-    def four_rewards(self, avatar_seat=None):
+    def four_rewards(self, avatar_seat=None, disconnect=False):
         """用同一套原版通知顺序核对普通组队结算和带装扮的分项。"""
         users, masks = self.loading(4, avatar_seat=avatar_seat)
         self.ready(users, masks)
@@ -369,11 +421,33 @@ class PartyCombat(unittest.TestCase):
             rewards.append(reward)
             p.send(49, bytes(28))
         self.assertEqual(len(set(rewards)), 1)
-        for p in users:
-            p.send(72)
-            self.assertEqual(p.receive(), (1, 72, bytes([1])))
-            p.send(73)
-            self.assertEqual(p.receive(), (1, 73, struct.pack('<B4H', 1, 1, 1, 1, 1)))
+        for opcode, body in [(72, b'\1'), (73, struct.pack('<B4H', 1, 1, 1, 1, 1))]:
+            for p in users[:-1]:
+                p.send(opcode)
+                p.send(opcode)
+                p.send(73 if opcode == 72 else 74, b'' if opcode == 72 else bytes(2))
+                self.barrier(p)
+            if disconnect:
+                users[-1].close()
+                users = users[:-1]
+                self.update(users, 2, party.seats(0, *users))
+                if opcode == 73:
+                    body = struct.pack('<B4H', 1, 1, 1, 65535, 65535)
+            else:
+                users[-1].send(opcode)
+            for p in users:
+                self.assertEqual(self.read(p, opcode, 1), body)
+                if disconnect:
+                    # 离线角色的频道注销通知排在本局队伍更新和解除等待之后。
+                    self.read(p, 6)
+        if disconnect:
+            for seat, p in enumerate(users):
+                p.sock.settimeout(8)
+                frames = [p.receive() for _ in range(2 + cards[seat][0])]
+                tables = [body for kind, op, body in frames if (kind, op) == (1, 74)]
+                self.assertEqual(len(tables), 2)
+                self.assertEqual(tables[-1][1::3], bytes([0, 1, 255, 255]))
+            return
         for seat, p in enumerate(users):
             cmd = bytes([0, seat])
             p.send(74, cmd)
@@ -518,6 +592,69 @@ class PartyCombat(unittest.TestCase):
             self.assertTrue(all((seat, self.last_gauge['identity'][1], self.last_gauge['hp']) in seen
                                 for seat in range(4)), (self.last_gauge, seen))
 
+    def test_mixed_level_result(self):
+        """满级队长没有经验加成，队员保留个人经验。两人从发牌到 EPLP 同步。"""
+        accounts, host, guest = self.clients_at_gate()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute("UPDATE characters SET level=60 WHERE name='折返甲'")
+        with self.streams(accounts, host, guest) as clients:
+            transitions = [[], []]
+
+            class Reward(Exception):
+                """两人均已进入结算。"""
+
+            def step(event, guest_ms=None):
+                """相同帧长驱动两端，也可单独让队员延迟完成当前阶段。"""
+                events = [event, dict(ms=event['ms'] if guest_ms is None else guest_ms, keys={})]
+                for client, action in zip(clients, events):
+                    client.stdin.write(json.dumps(action) + '\n')
+                    client.stdin.flush()
+                rows = [json.loads(client.stdout.readline()) for client in clients]
+                time.sleep(.005)
+                return rows
+
+            def drive(event):
+                """沿正式路径过门，只让队长操作。"""
+                rows = step(event)
+                for trace, row in zip(transitions, rows):
+                    trace.append((tuple(row['start']['position']), row['screen_fade'], row['phase']))
+                if all(r['battle']['reward'] for r in rows):
+                    self.assertEqual(rows[0]['battle']['reward'][0], 0)
+                    self.assertGreater(rows[1]['battle']['channel_exp'], 0)
+                    raise Reward()
+                return rows[0]
+
+            def stages(ms, guest_ms=None):
+                """读取两个正式客户端当前实际绘制的阶段。"""
+                return [r['battle']['result_stage'] for r in step(dict(ms=ms), guest_ms)]
+
+            with self.assertRaises(Reward):
+                battle.DungeonBattle.fight(self, clients[0], 'mixed', drive)
+            for trace in transitions:
+                changes = [i for i in range(1, len(trace)) if trace[i][0] != trace[i-1][0]]
+                self.assertTrue(changes)
+                self.assertTrue(all(fade == 255 for _, fade, phase in trace if phase == 'AwaitingFinish'))
+                for i in changes:
+                    self.assertTrue(0 < trace[i-1][1] < 255)
+                    self.assertEqual(trace[i][1:], (255, 'AwaitingFinish'))
+            # 队长即使一次走完整个结算时长，也不能跳过队员的经验滚动或发牌动画。
+            self.assertEqual(stages(31000, 11000), ['experience'] * 2)
+            self.assertEqual(stages(0, 20000), ['experience'] * 2)
+            for expected in ('deal', 'cards', 'revealed'):
+                for _ in range(100):
+                    current = stages(0)
+                    if current == [expected] * 2:
+                        break
+                self.assertEqual(current, [expected] * 2)
+                if expected == 'deal':
+                    self.assertEqual(stages(10000, 0), ['deal'] * 2)
+                    self.assertEqual(stages(0, 10000), ['deal'] * 2)
+                elif expected == 'cards':
+                    self.assertEqual(stages(3999), ['cards'] * 2)
+                    stages(1)
+            self.assertEqual(stages(6499), ['revealed'] * 2)
+            self.assertEqual(stages(1), ['finished'] * 2)
+
     def test_four_clients_clear(self):
         """四个正式客户端持续连接，观察同房分控、领主确认、全员评分和独立免费牌。"""
         accounts, host, guest = self.clients_at_gate(size=4)
@@ -619,6 +756,9 @@ class PartyCombat(unittest.TestCase):
             seen_objects = set()
             ownership = []
             pieces_seen, rest_seen = set(), set()
+            deaths = [{}, {}]
+            room_start = [[], []]
+            scored = set()
             shared_by_member = False
             frames = 0
 
@@ -657,6 +797,18 @@ class PartyCombat(unittest.TestCase):
                 group = [r['battle'] for r in last]
                 # 同一段键盘回放由两台客户端分别安装粒子、本人及远端的清房站姿。
                 for seat, row in enumerate(last):
+                    _, score, starting = row['battle']['particle_frame']
+                    if score > 0 and not starting:
+                        scored.add(seat)
+                    if len(room_start[seat]) < 32:
+                        room_start[seat].append(starting)
+                    # 逐个对照地图怪物的死亡动作。相机位置和本机抽取的子图可以不同。
+                    for identity, action, position, image, at in row['battle']['death_effects']:
+                        if identity[0] != 0x211:
+                            continue
+                        key = row['map_index'], identity[1]
+                        event = action, image, position, at
+                        self.assertEqual(deaths[seat].setdefault(key, event), event)
                     if row['battle']['pieces']:
                         pieces_seen.add(seat)
                     if row['battle']['open'] and row['battle']['monsters']:
@@ -701,7 +853,10 @@ class PartyCombat(unittest.TestCase):
                         self.fail(str(([{k:v[k] for k in ('clear','claimed','reward','result','owners')} for v in group],self.progress())))
                 if group[0]['claimed'] and not all(v['claimed'] and v['owners']==[0,1,255,255] for v in group):
                     group[0]['claimed'] = False
-                time.sleep(.004)
+                # NUDP 用系统时钟按 60 毫秒聚合。淡出时按实际帧时长推进，避免将一整段
+                # 100 至 250 毫秒的死亡动画压缩到一次网络聚合以内。丢包用例仍跑加速回放。
+                fading = any(m['hp'] == 0 and m['alpha'] > 0 for v in group for m in v['monsters'])
+                time.sleep(step['ms'] / 1000 if fading and not loss else .004)
                 return last[int(guest_turn)]
 
             if leave:
@@ -743,6 +898,14 @@ class PartyCombat(unittest.TestCase):
 
             label = 'loss' if loss else 'ranged' if ranged else 'party'
             battle.DungeonBattle.fight(self, leader, label, both)
+            # 首房每帧 32 毫秒，第 32 帧已经越过 42B2FD 的一秒计时。
+            self.assertEqual(room_start, [[True] * 31 + [False]] * 2)
+            self.assertEqual(scored, {0, 1})
+            self.assertTrue(deaths[0])
+            self.assertEqual(deaths[0].keys(), deaths[1].keys())
+            if not loss:
+                for key, event in deaths[0].items():
+                    self.assertEqual(event[:2], deaths[1][key][:2], (key, event, deaths[1][key]))
             self.assertEqual(pieces_seen, {0, 1})
             self.assertTrue({(0, 1), (1, 0)} <= rest_seen, rest_seen)
             trace = characters.ROOT / 'artifacts/dungeon' / f'control-{label}.json'

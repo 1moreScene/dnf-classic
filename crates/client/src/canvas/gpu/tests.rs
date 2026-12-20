@@ -1,0 +1,196 @@
+use super::*;
+use crate::canvas::SpriteStyle;
+
+/// 生成带透明边缘和不同通道值的纹理，可识别通道顺序、裁剪和镜像错误。
+fn texture(w: usize, h: usize) -> Sprite {
+    Sprite {
+        width: w,
+        height: h,
+        canvas: [w as i32 + 2, h as i32 + 3],
+        trim: [1, 2],
+        pixels: Arc::new(
+            (0..w * h)
+                .map(|i| [i as u8, (i * 13) as u8, (i * 7) as u8, (i * 19) as u8])
+                .collect(),
+        ),
+        additive: Default::default(),
+        raster: Default::default(),
+    }
+}
+
+/// 同一组指令覆盖出现、移动、停留、消失，包含跨块及部分离屏的轮廓。
+fn scene(c: &mut Canvas, s: &Sprite, phase: i32) {
+    c.clear(0x253147);
+    c.tile(s, [-3, -9, 111, 72]);
+    c.rect(35, 0, 31, 78, [117, 19, 198, 133]);
+    c.blend(31, 32, [30, 240, 78, 230]);
+    for mode in 0..=5 {
+        for flip in 0..=3 {
+            let style = SpriteStyle {
+                scale: [if flip % 2 == 0 { 1.5 } else { -1.25 }, 1.5],
+                flip,
+                effect: mode,
+                rgba: [175, 210, 193, 221],
+                alpha_ref: 21,
+                rotation: if mode % 2 == 0 { 0. } else { 0.37 },
+                effect_rgb: if mode >= 3 { Some([217, 35, 89]) } else { None },
+            };
+            c.sprite_anchored(
+                s,
+                [9 + mode as i32 * 18, 14 + flip as i32 * 18],
+                [-8, -9],
+                style,
+            );
+        }
+    }
+    c.vignette([50, 37], [27, 70]);
+    if phase != 3 {
+        c.clip(Some([19, 26, 18, 19]));
+        let style = SpriteStyle {
+            effect: 2,
+            effect_rgb: Some([201, 61, 35]),
+            ..Default::default()
+        };
+        c.sprite_outline(s, [24 + phase, 32], [-4, -6], style);
+        c.clip(None);
+        c.sprite_anchored(s, [19 + phase, 31], [-1, 0], style);
+    }
+}
+
+/// 显式在硬件设备执行，逐像素核对 GPU 缓存、局部刷新、重建与软件回放。
+#[test]
+#[ignore = "由 Python 硬件测试显式选择设备"]
+fn gpu_pixels() -> Result<()> {
+    let mut gpu = Canvas::new(113, 79)?;
+    let mut reference = Canvas::new(113, 79)?;
+    let mut renderer = Renderer::test_device(&gpu)?;
+    let sprite = texture(13, 11);
+    for phase in [0, 1, 1, 3, 0] {
+        gpu.begin_frame();
+        gpu.gpu_recording = true;
+        scene(&mut gpu, &sprite, phase);
+        scene(&mut reference, &sprite, phase);
+        renderer.draw(&mut gpu)?;
+        renderer.readback(&mut gpu)?;
+        if let Some(i) = gpu
+            .pixels
+            .iter()
+            .zip(&reference.pixels)
+            .position(|(a, b)| a != b)
+        {
+            anyhow::bail!(
+                "phase={phase} x={} y={} gpu={:06x} cpu={:06x}",
+                i % gpu.width,
+                i / gpu.width,
+                gpu.pixels[i],
+                reference.pixels[i]
+            );
+        }
+        if phase == 1 && gpu.frame_damage[1] > 0 {
+            assert!(gpu.frame_damage[1] < gpu.pixels.len());
+            assert!(renderer.batch.uploads.is_empty());
+        }
+        if phase == 3 {
+            renderer.trim();
+        }
+    }
+    gpu.pixels.fill(0);
+    gpu.reset_backend(Some(true));
+    assert_eq!(gpu.pixels, reference.pixels);
+    // 模拟窗口暂时遮挡。上一帧的变更必须在新指令覆盖缓冲区前生效。
+    for phase in [3, 1] {
+        gpu.begin_frame();
+        scene(&mut gpu, &sprite, phase);
+        scene(&mut reference, &sprite, phase);
+        renderer.draw(&mut gpu)?;
+    }
+    renderer.readback(&mut gpu)?;
+    assert_eq!(gpu.pixels, reference.pixels);
+    atlas_growth(&mut renderer, &mut gpu, &mut reference)?;
+    Ok(())
+}
+
+/// 从单像素容量开始扩容，新旧原图交替出现时应只追加一次，并保留原偏移的颜色。
+fn atlas_growth(renderer: &mut Renderer, gpu: &mut Canvas, reference: &mut Canvas) -> Result<()> {
+    renderer.trim();
+    let mut first = texture(1, 1);
+    first.pixels = Arc::new(vec![[231, 54, 17, 255]]);
+    let next = texture(9, 7);
+    for (visible, uploaded) in [(false, 1), (true, 63), (false, 0), (true, 0)] {
+        gpu.begin_frame();
+        gpu.gpu_recording = true;
+        for c in [&mut *gpu, &mut *reference] {
+            c.clear(0x334455);
+            c.sprite_anchored(&first, [0, 0], [0, 0], SpriteStyle::default());
+            if visible {
+                c.sprite_anchored(&next, [3, 3], [0, 0], SpriteStyle::default());
+            }
+        }
+        renderer.draw(gpu)?;
+        assert_eq!(renderer.batch.uploads.len(), uploaded);
+        renderer.readback(gpu)?;
+        assert_eq!(gpu.pixels, reference.pixels);
+    }
+    Ok(())
+}
+
+impl Renderer {
+    /// Python 选择实际设备，沿用窗口的适配器和管线创建流程。
+    pub(in crate::canvas) fn test_device(canvas: &Canvas) -> Result<Self> {
+        let backend = match std::env::var("DNF_RENDERER").as_deref() {
+            Ok("vulkan") => wgpu::Backends::VULKAN,
+            Ok("metal") => wgpu::Backends::METAL,
+            _ => backends()[0],
+        };
+        let a = adapter(&instance(backend), None)?;
+        eprintln!("GPU {:?}", a.get_info());
+        Self::new(&a, canvas)
+    }
+
+    /// 将技能测试中同一组指令提交给显卡，避免两次运行的时钟、随机数出现差异。
+    pub(in crate::canvas) fn compare(
+        &mut self,
+        frame: &retained::Frame,
+        expected: &Canvas,
+    ) -> Result<()> {
+        self.dispatch(frame, expected.width, expected.height)?;
+        let mut actual = Canvas::new(expected.width, expected.height)?;
+        self.readback(&mut actual)?;
+        let mut differences = actual
+            .pixels
+            .iter()
+            .zip(&expected.pixels)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b);
+        if let Some((i, (a, b))) = differences.next() {
+            let (x, y) = ((i % expected.width) as i32, (i / expected.width) as i32);
+            for command in &frame.current {
+                let [l, t, w, h] = command.bounds;
+                if x >= l
+                    && x < l + w
+                    && y >= t
+                    && y < t + h
+                    && let retained::Operation::Sprite {
+                        sprite,
+                        position,
+                        offset,
+                        style,
+                        ..
+                    } = &command.operation
+                {
+                    eprintln!(
+                        "({x},{y}) {}x{} pos={position:?} offset={offset:?} trim={:?} {style:?}",
+                        sprite.width, sprite.height, sprite.trim
+                    );
+                }
+            }
+            anyhow::bail!(
+                "{} 个像素不一致，首处 ({}, {}) gpu={a:06x} cpu={b:06x}",
+                differences.count() + 1,
+                i % expected.width,
+                i / expected.width
+            );
+        }
+        Ok(())
+    }
+}

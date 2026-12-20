@@ -51,7 +51,20 @@ pub const DELETE: u16 = 6;
 pub const RETURN: u16 = 7;
 pub const MAX_CHARACTERS: usize = 16;
 /// 重写项目使用独立端口，避免占用本机 Citris 启动器的 17002。
+#[cfg(not(feature = "packaged"))]
 pub const DEFAULT_SERVER: &str = "127.0.0.1:18002";
+#[cfg(feature = "packaged")]
+pub const DEFAULT_SERVER: &str = "localhost:18002";
+
+/// 频道目录和中继使用 IPv4，localhost 在双栈系统也固定走本机 IPv4 回环，TLS 仍校验原主机名。
+pub fn channel_endpoint(address: &str) -> std::borrow::Cow<'_, str> {
+    if let Some((host, port)) = address.rsplit_once(':')
+        && host.eq_ignore_ascii_case("localhost")
+    {
+        return format!("{}:{port}", std::net::Ipv4Addr::LOCALHOST).into();
+    }
+    address.into()
+}
 
 #[derive(Debug)]
 pub struct Rejected {
@@ -495,7 +508,7 @@ impl Drop for Client {
 impl Client {
     /// 注册和登录共享连接、频道通知与初始命令序号。
     fn handshake(address: &str) -> Result<(Self, Frame, tls::RelayAccess)> {
-        let socket = address
+        let socket = channel_endpoint(address)
             .to_socket_addrs()?
             .next()
             .context("server address missing")?;
@@ -609,7 +622,10 @@ impl Client {
             self.player_data.receive(frame.opcode, &frame.body)?;
             self.notifications.push_back(frame.clone());
         } else if frame.kind == 1
-            && (matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
+            && (pvp::Command::handles(frame.opcode) || matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
+                || (cfg!(debug_assertions)
+                    && matches!(frame.opcode, quest::FINISH_QUEST | quest::SET_QUEST_TRIGGER)
+                    && frame.body.first() == Some(&1))
                 || matches!(frame.opcode, dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP)
                 || (frame.opcode == town::START_GAME
                     && matches!(frame.body.as_slice(), [0, 0x16, 0..=3])))

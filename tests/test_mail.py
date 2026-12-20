@@ -275,6 +275,8 @@ class Mailbox(unittest.TestCase):
             p=pts[point]
             return p['ui']['states'][p['control_names'].index(control)]
         self.assertEqual(state('initial','mail:text')['position'],origin)
+        for key, label in [('to','收件人:'),('gold','发送金额:'),('balance','余额:'),('fee','金额:')]:
+            self.assertEqual(state('initial','mail:label:'+key)['text'], label)
         self.assertEqual(state('initial','mail:length')['text'],'(91/255)')
         self.assertTrue(state('initial','mail:submit')['disabled'])
         self.assertEqual([item['text'] for item in state('list','mail:to')['items']], ['全体公会成员', '乙方'])

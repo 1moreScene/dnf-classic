@@ -42,6 +42,7 @@ impl CharacterRuntime {
 #[derive(Clone, Copy, Debug)]
 pub struct Casting {
     pub skill: i32,
+    pub(crate) target_range: Option<i32>,
     motion: usize,
     /// +2CF8 区分普通施法、投掷和放置，后两者的 +2CFC 是物品编号。
     pub item_style: i32,
@@ -100,14 +101,18 @@ impl Casting {
     /// 4E8BC4 各职业允许的出手速度类型由调用方指定，不能让其他职业借用卡赞的参数。
     pub(crate) fn enter_with_rate(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32, motion:i32)->Result<Self>{
         let mut cast = match request.arguments.as_slice() {
-            &[0, 0, skill, prepare, release, index, 4, rate] if index == motion && rate == release_rate && prepare >= 0 && release >= 0 => Self {
+            // 78CE1E 和 790FF0 两阶段都用攻速，其他入口沿用施放速度。
+            &[0, 0, skill, prepare, release, index, first @ (3 | 4), rate]
+                if index == motion && rate == release_rate && (first == 4 || rate == 3)
+                    && prepare >= 0 && release >= 0 => Self {
                 skill,
+                target_range: None,
                 item_style: 0,
                 motion: motion as usize,
                 fixed: [1000; 2],
                 phase: CastingPhase::Preparing,
                 times: [prepare, release],
-                rates: [4, rate],
+                rates: [first, rate],
                 gauge_ms: None,
             },
             // 58B66A…58B754 的十项状态向量。4E8BA4 和 4E8BC4 读取两段各自的速度。
@@ -116,6 +121,7 @@ impl Casting {
             {
                 Self {
                     skill: item,
+                    target_range: None,
                     motion: 0,
                     item_style: style,
                     phase: CastingPhase::Preparing,
@@ -125,10 +131,26 @@ impl Casting {
                     gauge_ms: None,
                 }
             }
-            [1] if r.action.state == CharacterState::Casting => {
+            // 4E8BFD 末项为目标距离，前两项速度倍率独立于两段动作。
+            &[0,0,skill,prepare,release,index,first,rate,a,b,radius]
+                if index==motion && rate==release_rate && prepare>=0 && release>=0 && radius>=0 && a>0 && b>0 =>
+                Self{skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,
+                    times:[prepare,release],rates:[first,rate],fixed:[a,b],target_range:Some(radius),gauge_ms:None},
+            [2] if r.action.state==CharacterState::Casting => {
+                let mut cast=r.casting.context("target selection without preparation")?;
+                ensure!(cast.phase==CastingPhase::Preparing && cast.target_range.is_some(),"invalid target selection");
+                r.begin_personal_cast();
+                cast.phase=CastingPhase::Recovery;
+                cast.gauge_ms=None;
+                r.resources.state_started_ms=r.resources.now_ms;
+                r.casting=Some(cast);
+                return Ok(cast);
+            }
+            [1]|[1,_] if r.action.state == CharacterState::Casting => {
                 let mut cast = r.casting.context("casting without preparation")?;
                 ensure!(
-                    cast.phase == CastingPhase::Preparing,
+                    (cast.phase == CastingPhase::Preparing || cast.phase==CastingPhase::Recovery)
+                    && (request.arguments.len()==1 || cast.target_range.is_some()),
                     "duplicate cast release"
                 );
                 cast.phase = CastingPhase::Casting;
@@ -224,9 +246,16 @@ impl Casting {
             .resources
             .now_ms
             .wrapping_sub(r.resources.state_started_ms);
+        if cast.phase==CastingPhase::Recovery {
+            // 4ED896 等待选择十秒，超时对自身释放。
+            if elapsed>=10000 {r.queue.request(CharacterState::Casting,vec![1],0,true,false);}
+            return;
+        }
         if elapsed >= cast.times[cast.phase.native_code() as usize] {
             let (state, args) = if cast.phase == CastingPhase::Preparing {
-                (CharacterState::Casting, vec![1])
+                let users=&r.common_skills.party_targets;
+                let args=if cast.target_range.is_some() && users.len()>1{vec![2]}else{vec![1]};
+                (CharacterState::Casting, args)
             } else {
                 (CharacterState::Standing, vec![])
             };

@@ -154,6 +154,7 @@ impl Monster {
         attack: &AttackInfo,
         direction: MovementDirection,
         rigidity: i32,
+        counter: bool,
         now: i32,
     ) -> Result<()> {
         if self.held.is_some() || !attack.reacts_to_hit(self.human_armor()) || self.statuses.as_ref().is_some_and(|s| s.frozen()) {
@@ -172,7 +173,7 @@ impl Monster {
         let (next, args) = if down && self.data.down.is_some() {
             (
                 State::Damage,
-                DamageRuntime::fall_arguments(attack, direction, previous),
+                DamageRuntime::fall_arguments(attack, direction, previous, counter),
             )
         } else {
             let index = match &self.data.damage {

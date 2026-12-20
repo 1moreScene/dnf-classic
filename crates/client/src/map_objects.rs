@@ -111,6 +111,9 @@ impl MapObject {
                 Self::create(assets, id, path, doc, row)
                     .with_context(|| format!("map object {id}"))?
             };
+            if scene.pvp.is_some() && dnf_game::passive_object::breakable::field_object(id) {
+                object.trap = true;
+            }
             object.map_row = Some(ordinal.try_into()?);
             objects.push(object);
         }
@@ -346,6 +349,7 @@ pub(crate) struct MapTraps {
     pub world: dnf_game::passive_object::ObjectWorld,
     pub particles: dnf_game::particle_scene::ParticleScene,
     static_collisions: Option<usize>,
+    pub field_movement: bool,
 }
 
 impl MapScene {
@@ -372,6 +376,7 @@ impl MapScene {
                         e.insert(std::sync::Arc::new(ObjectDefinition::load(pvf, o.id)?))
                     }
                 };
+                traps.field_movement |= matches!(o.id, 269 | 1020 | 1008..=1013);
                 let row = o.map_row.context("missing MAP object ordinal")?;
                 traps.world.create_stationary(
                     d.clone(),

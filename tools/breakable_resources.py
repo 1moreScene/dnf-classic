@@ -7,7 +7,7 @@ from town_area_resources import Archive, ROOT, load_sources, parse, sha
 from item_script_research import registry
 
 
-def collect(mechanisms=False, vehicles=False, tombstone=False):
+def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False):
     """按原工厂和 MAP 引用选择 OBJ，保留每层相对路径。"""
     root = ROOT / 'dnf-client'
     client = load_sources()['client']
@@ -49,7 +49,16 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
     actions = {i for i in factories['allocated_constructors']['0x5edff0']
                if i in objects and objects[i] in pvf.by_path and b'[hp destroy]' in pvf.read(objects[i])}
     group = 'mechanism' if mechanisms else 'breakable'
-    if tombstone:
+    if arena:
+        # 634E90、634F90、6375F0、638810 和 6BCC3A 使用额外动作和间接生成的模板。
+        group = "pvp-objects"
+        ids = {269, 1020, 1014, 48012, 48045, *range(2950, 2960)}
+        scripts.clear()
+        images.clear()
+        for name in ("dm_vanish", "dm_floor_vanish"):
+            visit(f"passiveobject/mapobject/breakableobject/fairy/animation/{name}.ani")
+        tags = set("SWAMP_BUBBLE_LOOP R_WALK_SWAMP_LOOP FAN_ROTATE_LOOP FAN_WIND_BLOW_LOOP CRYSTAL_BREAK THRON_HIT DMATCH_ITEM_GET 5SECOND R_SNOW_SLIDE".split())
+    elif tombstone:
         group = "tombstone"
         ids = {20014, 20015}
         scripts.clear()
@@ -96,7 +105,7 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
         # 让这些对象与特殊行一起经过 visit，补齐后续动作和销毁粒子。
         map_scripts = json.loads((root / 'dungeon-maps-resources.json').read_bytes())['scripts']
         ids.update(i for i in actions if objects[i] in map_scripts)
-    for path in (() if mechanisms or vehicles or tombstone else pvf.by_path):
+    for path in (() if mechanisms or vehicles or tombstone or arena else pvf.by_path):
         if path.endswith('.map'):
             for block in re.findall(rb'\[special passive object\](.*?)\[/special passive object\]',pvf.read(path),re.S):
                 ids.update(actions.intersection(map(int, re.findall(rb'(?m)^\s*(\d+)\s+-?\d+\s+-?\d+\s+-?\d+\s+\d+\s+`\[', block))))
@@ -118,6 +127,8 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
             data = json.loads(path.read_bytes())
             if isinstance(data,dict):
                 images.difference_update(data.get('image_candidates',{}))
+                if arena and path.name != group + '-audio.json':
+                    tags.difference_update(data.get('tags', {}))
     print(len(scripts),len(images),tags)
     if images or not vehicles:
         # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
@@ -128,4 +139,4 @@ def collect(mechanisms=False, vehicles=False, tombstone=False):
 
 if __name__ == '__main__':
     import sys
-    collect("--mechanisms" in sys.argv, "--vehicles" in sys.argv, "--tombstone" in sys.argv)
+    collect("--mechanisms" in sys.argv, "--vehicles" in sys.argv, "--tombstone" in sys.argv, "--arena" in sys.argv)

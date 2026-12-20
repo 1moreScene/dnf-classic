@@ -12,6 +12,26 @@ use crate::character::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
+/// 职业入口只决定列的用途，共用 562690 和 562760 对应的参数读取。
+pub(super) struct LaunchValues<'a> {
+    skill: &'a crate::skill::CNRDSkill,
+    modifier: &'a mut dyn crate::skill::SkillValueModifier,
+}
+impl LaunchValues<'_> {
+    /// 浮空、推力和速度不进入伤害换算。
+    pub(super) fn level(&mut self, column: i32) -> i32 {
+        self.skill.level_data(column, self.skill.level, Some(self.modifier))
+    }
+    /// 武器攻击比例列。
+    pub(super) fn percent(&mut self, column: i32) -> i32 {
+        self.skill.attack_percent(column, Some(self.modifier))
+    }
+    /// 固定攻击力列。
+    pub(super) fn damage(&mut self, column: i32) -> i32 {
+        self.skill.fixed_damage(column, Some(self.modifier))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BasicJob {
     Fighter,
@@ -322,7 +342,7 @@ impl BasicJob {
         );
         begin_motion(r, z.motion, attack)?;
         let skill = r.skills.skills.get(&z.skill).context("job skill missing")?;
-        let mut value = |column| skill.level_data(column, skill.level, Some(modifier));
+        let mut value = LaunchValues { skill, modifier };
         let res = &mut r.resources;
         let info = &mut res.motions.attack;
         let (percent, fixed, lift, rate) = match self {

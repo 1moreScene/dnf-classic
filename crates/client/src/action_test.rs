@@ -269,6 +269,7 @@ impl ActionTest {
             &ys,
             |_| dnf_pvf::town::Layer::Normal,
             actors,
+            [],
             groups,
             |scene, assets, index| {
                 let (actor, appearance) = if index == 0 {
@@ -351,6 +352,7 @@ impl Controller for ActionTest {
             }
             self.devices.primary.current_scan_codes.clear();
         } else if let Some(hit) = &mut self.hit {
+            hit.ui.follow_skill_drag(scene);
             for event in scene.drain_events() {
                 match event.kind {
                     EventKind::Selection(index) => hit.select_status(&event.name, index),
@@ -358,8 +360,12 @@ impl Controller for ActionTest {
                     EventKind::SkillCommandToggled { slot, skill } => {
                         scene.toggle_skill_command(&mut self.actor, slot, skill)?;
                     }
-                    EventKind::SkillSlotMoved(slots) if hit.ui.can_move_skill(&self.actor, slots) => {
-                        hit.ui.move_skill_slot(&mut self.actor, slots)?
+                    EventKind::SkillSlotMoved { from, to } => {
+                        if let Some(moves) = hit.ui.skill_moves(&self.actor, from, to) {
+                            for slots in moves {
+                                hit.ui.move_skill_slot(&mut self.actor, slots)?;
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -814,5 +820,91 @@ fn swordman_render() -> Result<()> {
         }
     }
     assert!(frames > 24);
+    Ok(())
+}
+
+/// 狱血魔神通过快捷键逐次使用技能，检查两种朝向的装备动作、附层和被动对象均可绘制。
+#[test]
+fn berserker_render_actions() -> Result<()> {
+    use dnf_game::{character::movement::MovementDirection, input::BindingInputContext};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    for facing in [MovementDirection::Right, MovementDirection::Left] {
+        let mut game = ActionTest::load(&mut assets, 0)?;
+        let mut c = game.appearance.character.clone();
+        c.level = 60;
+        c.growth = 0x13;
+        let pos = game.actor.runtime.position().map(|x| x as f32);
+        game.actor = PlayerCharacter::load_job(&assets.pvf, 0, pos, 0, 0, 60, c.grow_type())?;
+        game.actor.runtime.network_identity = Some([0x111, 23]);
+        game.actor.runtime.resources.facing = facing;
+        let skills = [
+            19, 23, 24, 31, 34, 40, 54, 56, 63, 66, 70, 76, 78, 79, 81, 85, 90,
+        ]
+        .map(|id| [id, 1]);
+        game.actor.install_skills(&assets.pvf, &skills)?;
+        game.actor.particles.quality = 2;
+        game.appearance = TestAppearance::prepare(&mut assets, &mut game.actor, c)?;
+        let mut now = 0;
+        let mut device = BindingInputContext::default();
+        for (skill, duration) in [
+            (34, 2000),
+            (23, 2000),
+            (40, 2000),
+            (76, 2000),
+            (24, 2600),
+            (79, 6800),
+            (81, 4200),
+            (85, 2500),
+            (85, 6200),
+        ] {
+            let actor = &mut game.actor;
+            actor.runtime.hp.value = if skill == 34 {
+                1
+            } else {
+                actor.runtime.attributes.integer("[hp max]")?
+            };
+            actor
+                .skill_environment
+                .inventory
+                .observe(&dnf_protocol::inventory::Item {
+                    slot: 169,
+                    id: 3037,
+                    additional: 5,
+                    ..Default::default()
+                });
+            let slots = &mut actor.runtime.skill_input.entries;
+            let slot = slots
+                .iter()
+                .position(|s| *s == Some(skill))
+                .context("skill missing")?;
+            slots.swap(0, slot);
+            for tick in (0..duration).step_by(20) {
+                let actor = &mut game.actor;
+                now += 20;
+                let binding = &mut actor.skill_environment.bindings;
+                device.primary.set_key(binding.shortcuts[0], tick == 0);
+                let held = binding.sample(&mut device, &mut actor.runtime, true);
+                actor.update(now, &held, None)?;
+                actor.apply_local_notifications()?;
+                actor.skill_environment.inventory.take_request();
+                actor.advance_particles(&assets.pvf)?;
+                if tick == 0 {
+                    assert_ne!(
+                        actor.runtime.action.state,
+                        dnf_game::character::state::CharacterState::Standing,
+                        "{skill}"
+                    );
+                }
+                if tick % 100 == 0 {
+                    game.scene(&mut assets, &mut font)?
+                        .render(&mut assets, &mut font, &mut canvas)
+                        .with_context(|| format!("{facing:?} skill {skill} tick {tick}"))?;
+                }
+            }
+        }
+    }
     Ok(())
 }

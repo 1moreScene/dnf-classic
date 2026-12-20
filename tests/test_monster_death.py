@@ -60,6 +60,16 @@ class NativeDeath(unittest.TestCase):
                              [count, area, area * 2, area, angle, angle])
             self.assertEqual(u.read(u.stack - 0x1c), scale)
 
+    def test_piece_bursts(self):
+        """对洛兰哥布林执行原倍率、自动档上限及截断分支，包含评分为零时的空批次。"""
+        from reference_particle import OriginalParticle
+        original = OriginalParticle()
+        count = SAMPLES['pieces'][0][4]
+        for grade, score, expected in SAMPLES['piece_bursts']:
+            bits, = struct.unpack('<I', struct.pack('<f', score))
+            actual = original.burst(grade, bits, 30, count, 500, False, medium=60, life=3000)
+            self.assertEqual(actual, expected, (grade, score))
+
     def test_rest(self):
         """执行 4ED0EA 的实际世界查询和双向切换，只替换最终的动作安装及复位接口。"""
         u = self.u

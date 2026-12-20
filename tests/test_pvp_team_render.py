@@ -1,0 +1,88 @@
+"""原版席位与绘制调用、PVP 图像、最后一击与 Rust 组队战离屏画面。"""
+from hashlib import sha256
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import unittest
+
+from reference_npk import decode_pixels, filename_key, parse_img, read_index, resolve
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from pvp_evidence import evidence
+
+
+class PvpTeamRender(unittest.TestCase):
+    """分别核对原版代码、图像数据及两队互换后的实际绘制。"""
+
+    def test_exe(self):
+        """从本地 EXE 重读组号、图像、投影和文字颜色分派。"""
+        expected = json.loads((ROOT / "docs/pvf-script/evidence/pvp-exe.json").read_bytes())
+        self.assertEqual(json.loads(json.dumps(evidence())), expected)
+
+    def image_entry(self, manifest_name, name):
+        """独立核对已挂载的包与 IMG 摘要，再按索引读取原始图像。"""
+        root = ROOT / "dnf-client"
+        manifest = json.loads((root / manifest_name).read_bytes())
+        package, = [p for p in manifest["packages"] if any(
+            e["path"].lower() == name for e in p["entries"])]
+        path = root / package["output"]
+        self.assertEqual(sha256(path.read_bytes()).hexdigest(), package["sha256"])
+        expected, = [e for e in package["entries"] if e["path"].lower() == name]
+        with path.open("rb") as stream:
+            entries = read_index(stream, path.stat().st_size, filename_key(ROOT / "raw-exe/DNF.exe"))
+            entry, = [e for e in entries if e["path"].lower() == name]
+            stream.seek(entry["offset"])
+            data = stream.read(entry["bytes"])
+        self.assertEqual(sha256(data).hexdigest(), expected["sha256"])
+        return data
+
+    def test_images(self):
+        """核对原图几何和可见像素的红蓝分量。"""
+        data = self.image_entry("pvp-ui-resources.json", "sprite/interface/pvp.img")
+        self.assertEqual(sha256(data).hexdigest(),
+                         "dd4e3a0c85d93c91e9c8f943f0ec98fcf164e8af0bb01ef49ccd30c487e9bd6b")
+        image = parse_img(data)
+        for index, count, maxima in [(39, 978, [31, 0, 0]), (40, 957, [0, 12, 24])]:
+            with self.subTest(index=index):
+                _, frame = resolve(image, index)
+                self.assertEqual((frame["width"], frame["height"], frame["color"]), (126, 42, 14))
+                _, pixels = decode_pixels(data, image, index)
+                values = [v for v, in struct.iter_unpack("<H", pixels) if v & 0x8000 and v & 0x7fff]
+                self.assertEqual(len(values), count)
+                self.assertEqual([max((v >> n) & 31 for v in values) for n in (10, 5, 0)], maxima)
+
+    def test_bar_images(self):
+        """核对观察席号、两队外框及其高亮、擂台出战和候选标记。"""
+        data = self.image_entry("pvp-bar-resources.json", "sprite/interface/pvp_ongamenet.img")
+        self.assertEqual(sha256(data).hexdigest(),
+                         "e647e93fc4ce74930cd09843cfce76841c31a161400b9162bc96ead924b450f6")
+        team = parse_img(data)
+        pvp = parse_img(self.image_entry("pvp-ui-resources.json", "sprite/interface/pvp.img"))
+        for image, frames, size in [(team, range(8), (38, 13)), (team, range(22, 26), (159, 34)),
+                                    (pvp, (116, 117), (123, 13)), (pvp, (122,), (11, 11))]:
+            for index in frames:
+                with self.subTest(index=index):
+                    _, frame = resolve(image, index)
+                    self.assertEqual((frame["width"], frame["height"]), size)
+
+    def test_frame(self):
+        """正式绘制路径下核对光圈、姓名、五种模式的血条、慢动作与最后一击。"""
+        prefix = "dungeon::pvp::team_render::"
+        result = subprocess.run(
+            ["cargo", "test", "--locked", "--offline", "-p", "dnf-client", "--lib", "--",
+             prefix, "dungeon::finale::", "--nocapture"],
+            cwd=ROOT, stdout=subprocess.PIPE, encoding="utf8",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for name in ("final_clock", "repeated_final_clock"):
+            self.assertIn(f"test dungeon::finale::tests::{name} ... ok", result.stdout)
+        for name in ("team_circles_and_names", "battle_bars_by_mode", "final_strike_by_mode",
+                     "protection_gauges"):
+            self.assertIn(f"test {prefix}{name} ... ok", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

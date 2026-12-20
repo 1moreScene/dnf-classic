@@ -126,6 +126,11 @@ impl AttackInfo {
         self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0
     }
 
+    /// 4F98F0 除三种伤害来源外也接受带受击反应的攻击，再由目标 +480 判断当前动作。
+    pub fn can_counter_attack(&self) -> bool {
+        self.can_combo() || self.damage_reaction != 0
+    }
+
     /// 4BE45B..4BE49D 在霸体和死亡分支之前排除无反应及人型护甲例外。
     pub fn reacts_to_hit(&self, human_armor: bool) -> bool {
         self.damage_reaction != 0 && !(self.damage_reaction == 3 && human_armor)

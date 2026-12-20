@@ -63,8 +63,8 @@ impl CharacterRuntime {
             self.queue
                 .request(Damage, vec![4, 2, 0, 0, 0], 3, self.controlling, false);
         }
+        // 529431、5294C6、527C00 分别请求恢复。+494 的剩余状态检查只控制挣脱输入。
         if matches!(kind, Freeze | Stone | Stun)
-            && !self.resources.statuses.immobilized()
             && (self.action.state == Down
                 || self.queue.pending.as_ref().is_some_and(|p| p.state == Down))
         {

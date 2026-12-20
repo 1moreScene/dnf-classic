@@ -17,6 +17,18 @@ pub enum DeathOutput {
     AttackEnabled(bool),
 }
 impl CharacterRuntime {
+    /// 4ED097 → 4ED210。状态五以 +1E28 计时，满一秒才经 +70C 上报本机角色。
+    pub fn death_report_due(&self) -> bool {
+        self.controlling
+            && self.hp.dead
+            && self.action.state == CharacterState::Dead
+            && self
+                .resources
+                .now_ms
+                .wrapping_sub(self.resources.state_started_ms)
+                >= 1000
+    }
+
     /// 原角色死后先完成倒地，缺少倒地主体才直接请求死亡；未控制对象等对等状态通知。
     pub(crate) fn update_death_request(&mut self) -> Result<()> {
         if !self.controlling
@@ -40,6 +52,23 @@ impl CharacterRuntime {
         {
             return Ok(());
         }
+        self.request_fatal_fall();
+        Ok(())
+    }
+
+    /// 抓取已在碰撞阶段解除后，处理没有附加对象继续维护的致死状态九（如眩晕）。
+    pub fn release_dead_hold(&mut self) {
+        if self.controlling
+            && self.hp.dead
+            && self.action.state == CharacterState::Down
+            && self.queue.pending.is_none()
+        {
+            self.request_fatal_fall();
+        }
+    }
+
+    /// 4CBF1E…4CBFD6。使用共有倒地动作，缺失倒地主体时才直接进入死亡。
+    fn request_fatal_fall(&mut self) {
         if self
             .resources
             .motion_handle(ActionMotion::DamageDown, 0)
@@ -57,7 +86,6 @@ impl CharacterRuntime {
                 false,
             );
         }
-        Ok(())
     }
     /// 原死亡状态入口保留主体和竖直物理，只清空两个水平轴并暂停当前主体。
     pub(crate) fn enter_death(&mut self, mut request: ActionEntryRequest) -> Result<bool> {

@@ -38,7 +38,8 @@ enum Stage {
     Sliding(super::slide::Slide),
     JumpDrawing,
     Firing(Shot),
-    Reload,
+    // 7169CF 换装填动画后仍属同一次普攻。保留本次发射参数到下一条角色状态。
+    Reload(Shot),
     JumpEnd,
 }
 pub struct Gunner {
@@ -373,7 +374,14 @@ impl Gunner {
                 "R_GN_FINAL_SHOT"
             });
         }
-        self.current = if jump { Stage::JumpEnd } else { Stage::Reload };
+        self.current = if jump {
+            Stage::JumpEnd
+        } else {
+            let Stage::Firing(shot) = std::mem::take(&mut self.current) else {
+                anyhow::bail!("reload without a firing action")
+            };
+            Stage::Reload(shot)
+        };
         Self::select(r, if jump { 8 } else { 4 })
     }
     /// 71BFF2..71C142 跳射后水平后移，并将垂直速度减半后加上默认武器的第二个轴参数。
@@ -590,8 +598,8 @@ impl Gunner {
                 attack.push_aside = skill.level_data(1, skill.level, None);
                 super::super::basic::set_skill_damage(
                     attack,
-                    skill.level_data(2, skill.level, Some(modifier)),
-                    skill.level_data(3, skill.level, Some(modifier)),
+                    skill.attack_percent(2, Some(modifier)),
+                    skill.fixed_damage(3, Some(modifier)),
                 )?;
             } else if !jump && last {
                 attack.damage_bonus = attack.damage_bonus.wrapping_add(200);
@@ -603,6 +611,7 @@ impl Gunner {
             object
                 .attached
                 .push(crate::passive_object::AttachedAnimation {
+                    ground: false,
                     path: self.lift_bullet.path.into(),
                     clock: self.lift_bullet.start(now)?,
                     layer: 1,
@@ -638,7 +647,8 @@ impl crate::passive_object::ObjectFactory for Gunner {
             !r.controlling && r.network_identity == Some(p.owner),
             "invalid PTL owner"
         );
-        let Stage::Firing(shot) = &self.current else {
+        // 远端动画时钟可先进入装填，15 的角度、模板和身份仍须按本次末发校验。
+        let (Stage::Firing(shot) | Stage::Reload(shot)) = &self.current else {
             anyhow::bail!("no active firing state")
         };
         let mode = shot.mode;

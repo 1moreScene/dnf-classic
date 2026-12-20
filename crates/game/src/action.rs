@@ -159,6 +159,8 @@ pub enum Command {
     FollowingParticle(String, [i32; 3]),
     GasParticle(String),
     StopSound,
+    /// +118 和 +11C 对同一个对象声组分别播放和停止，不能停掉末击所在的普通声道。
+    MotionSound(i32, Option<String>),
     Sound(String),
     Create(Create),
     Trigger(TriggerSlot, Option<bool>),

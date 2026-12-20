@@ -36,6 +36,11 @@ RANGES = [
     (0xA63830, 0xA644EC), (0xA66E00, 0xA66E4B), (0xA671A0, 0xA671F7),
     (0xA677C0, 0xA67DCD), (0xA68050, 0xA68297), (0xA6A1C0, 0xA6A3EF),
     (0xBA2730, 0xBA27B5), (0xBA7770, 0xBA7819), (0xBCA8F0, 0xBCAAB4),
+    # A63B6C 直接调用 A5D170。后两组调试指令单列，不能由字符串认定入口可达。
+    (0x401AD0, 0x401C70), (0x40E870, 0x40E88E), (0xA5C130, 0xA5C7A8),
+    # 两处地图出生点复位、CNRDItemObject 的类型检查和物品触发概率覆盖。
+    (0x4DE7C0, 0x4DE8DA), (0x4E3C90, 0x4E3E06), (0x4640DE, 0x464377),
+    (0xA5D170, 0xA5D34F), (0xA5D530, 0xA6284A), (0xA64500, 0xA65B50),
     (0xB2C5A0, 0xB2C610), (0xB2DAB0, 0xB2DB06), (0xB2DD30, 0xB2DDB6),
     (0xB3E4A0, 0xB3E533), (0xB3E570, 0xB3E5FF), (0xBC1FD0, 0xBC240A),
     (0xBC25E0, 0xBC26E0), (0xBC2930, 0xBC2A90), (0xBC2E60, 0xBC2EB6),
@@ -82,6 +87,7 @@ def main():
     folder = ROOT / "artifacts/chat"
     export(exe, RANGES, folder / "chatting-exe.json")
     tables = dict(img=path, img_sha256=hashes, section=string(0xECC86C),
+                  command_prefix=string(0xEBC438), command_separator=string(0xD180D0),
                   balloon_getter=hex(word(0xD0A8C4 + 0x50)),
                   balloon_popup=popup, balloon_popup_sha256=verify_image(popup, "sprite_interface1"),
                   balloon_special=string(0xD2EA6C),

@@ -64,7 +64,85 @@ pub fn add_rest(
 pub(crate) enum PlayerLabel {
     Apc(i32),
     Level(i32),
+    Team(i32, u8),
     Rank(i32),
+}
+
+/// 56BF90 和 +1D0 共用于酒馆与战斗。不从能否受击推断阵营，倒计时和复活保护时也有组号。
+#[derive(Clone, Copy)]
+pub(crate) struct PvpAppearance {
+    actor: u16,
+    group: u8,
+    same_group: bool,
+    team_battle: bool,
+}
+
+impl PvpAppearance {
+    /// 4C97D8 取本机用户当前的角色，换队后重新比较双方组号。
+    pub(crate) fn new(room: &dnf_protocol::pvp::PvpRoomInfo, viewer: u16, actor: u16) -> Result<Self> {
+        let group = room.group(actor).context("missing PVP actor group")?;
+        Ok(Self {
+            actor,
+            group,
+            same_group: group == room.group(viewer).context("missing PVP viewer group")?,
+            team_battle: room.team_battle(),
+        })
+    }
+
+    /// 4BAE30、4C97DD 排除本人、同组角色和伪装的敌人。4C984C 按目标组号选择预载 1C 的图像。
+    pub(crate) fn circle(self, player: &dnf_game::jobs::player::PlayerCharacter) -> Option<crate::town::GroundImage> {
+        if !self.team_battle || self.same_group || self.group >= 4 || player.effects.camouflaged {
+            return None;
+        }
+        let [x, y, _] = player.runtime.position();
+        Some(crate::town::GroundImage {
+            position: [x, y],
+            alpha: 255,
+            name: format!("pvp-team-circle-{}", self.actor),
+            path: "interface/pvp.img",
+            frame: 0x27 + i32::from(self.group),
+            offset: [-63, -21],
+        })
+    }
+
+    /// 4B4BE2 只隐藏异组伪装角色的姓名与等级。本机和同组玩家仍使用自己的阵营色。
+    pub(crate) fn label(self, player: &dnf_game::jobs::player::PlayerCharacter) -> Option<PlayerLabel> {
+        if !self.same_group && player.effects.camouflaged {
+            return None;
+        }
+        let level = i32::from(player.runtime.level);
+        Some(if self.team_battle {
+            PlayerLabel::Team(level, self.group)
+        } else {
+            PlayerLabel::Level(level)
+        })
+    }
+}
+
+/// 4DA140 使用 apcgage 的两组底图与填充。返回 4E6D63 给姓名和气泡预留空间后的锚点。
+pub(crate) fn draw_head_gauges(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    prefix: &str,
+    [x, head]: [i32; 2],
+    extent: impl Fn(usize, i32) -> i32,
+) -> Result<[i32; 2]> {
+    const IMAGE: &str = "interface/apcgage.img";
+    for (slot, (frame, top)) in [(0, head - 22), (2, head - 18)].into_iter().enumerate() {
+        let base = assets.sprite(IMAGE, frame)?;
+        let fill = assets.sprite(IMAGE, frame + 1)?;
+        let position = [x - base.width as i32 / 2, top];
+        for index in [frame, frame + 1] {
+            let id = crate::layout::image(
+                scene, assets, &format!("{prefix}-gauge-{index}"), IMAGE, index, position,
+            )?;
+            if index != frame {
+                let end = fill.trim[0] + extent(slot, fill.width as i32);
+                scene.set_image_clip(id, Some([0, 0, end, base.height as i32]))?;
+            }
+        }
+    }
+    Ok([x, head - 9])
 }
 
 /// 4B4B70 接收角色投影后的头顶位置，等级和姓名间隔 3 像素，整组水平居中。
@@ -81,7 +159,7 @@ pub(crate) fn draw_player_name(
     use crate::layout;
 
     let (level, rank) = match label {
-        PlayerLabel::Level(value) | PlayerLabel::Apc(value) => (format!("Lv.{value}"), None),
+        PlayerLabel::Level(value) | PlayerLabel::Team(value, _) | PlayerLabel::Apc(value) => (format!("Lv.{value}"), None),
         PlayerLabel::Rank(grade) => (
             String::new(),
             Some(assets.sprite("interface/pvp_ranksmall.img", grade)?),
@@ -102,13 +180,13 @@ pub(crate) fn draw_player_name(
         bold: false,
         outline: true,
         line_limit: 1,
-        // 4B5385 普通 APC 默认文字颜色，角色队伍标志与 APC 的同队判断独立。
-        rgba: if matches!(label, PlayerLabel::Apc(_)) {
-            [179, 179, 179, 255]
-        } else if in_party {
-            [255, 231, 0, 255]
-        } else {
-            [255; 4]
+        // 4B5534 覆盖普通队伍颜色。BA74C6..BA74EF 交换红蓝后交给图形设备，文字参数低字节为红。
+        rgba: match label {
+            PlayerLabel::Team(_, 0) => 0xff0014ff_u32.to_le_bytes(),
+            PlayerLabel::Team(_, 1) => 0xffffaf00_u32.to_le_bytes(),
+            PlayerLabel::Apc(_) => [179, 179, 179, 255],
+            _ if in_party => [255, 231, 0, 255],
+            _ => [255; 4],
         },
     };
     if let PlayerLabel::Rank(grade) = label {
@@ -170,6 +248,7 @@ pub struct AppearanceMotion {
     pub caption_height: i32,
     pub layers: Vec<String>,
     pub(crate) body_layer: usize,
+    weapon_attribute: u8,
     pub(crate) weapon_layers: Vec<usize>,
     pub(crate) weapon_priorities: Vec<i32>,
     pub(crate) spectra: Vec<SpectrumLayer>,
@@ -289,7 +368,7 @@ impl AppearanceMotion {
         let offset = OFFSETS
             .get(usize::from(character.job))
             .context("preview job outside native offset table")?;
-        let motion = Self::load(assets, character, "[waiting motion]")?;
+        let motion = assets.portrait_motion(character)?;
         motion.draw_preview_rect(scene, assets, character.slot, name, rect, *offset)
     }
 
@@ -359,6 +438,7 @@ impl AppearanceMotion {
         assets.mount("default-weapon-resources.json")?;
         let catalog = assets.equipment()?;
         let mut equipped = std::collections::BTreeMap::new();
+        let mut weapon_attribute = 0;
         for row in dnf_protocol::default_appearance(character.job)?
             .iter()
             .chain(&character.appearance)
@@ -378,6 +458,10 @@ impl AppearanceMotion {
                     equipped.insert(item.slot, catalog.visual(id, 0, character.job)?);
                 }
                 continue;
+            }
+            // 4B89C0 按实际装备部位保存属性。外观替换只改变图层，等级仍取穿戴行。
+            if item.slot == 9 {
+                weapon_attribute = row.attribute;
             }
             equipped.insert(item.slot, item);
         }
@@ -564,6 +648,7 @@ impl AppearanceMotion {
             career,
             caption_height: height,
             body_layer,
+            weapon_attribute,
             weapon_layers,
             weapon_priorities,
             title,
@@ -613,6 +698,12 @@ impl AppearanceMotion {
             )?;
             if game_clock {
                 scene.use_game_animation(id, assets, mirrored)?;
+            }
+        }
+        // 4B7F92、4C7EA0 逐个绑定武器 ANI，重排时只继承播放器时间，不继承旧装备的光晕。
+        if self.weapon_attribute >> 1 != 0 {
+            for &layer in &self.weapon_layers {
+                scene.states[first + layer].weapon_attribute = Some(self.weapon_attribute);
             }
         }
         if game_clock {
@@ -811,5 +902,69 @@ fn enchant_weapon_layers() -> Result<()> {
             .all(|(&a, b)| a & 0xffff == b & 0xffff)
     );
     assert!(original == render(None)?);
+    Ok(())
+}
+
+/// 对照战斗同步和公共游戏时钟，核验低档关闭、镜像、元素共存及局部重绘。
+#[cfg(test)]
+#[test]
+fn upgrade_weapon_layers() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for manifest in ["character", "appearance", "job"] {
+        assets.mount(&format!("{manifest}-resources.json"))?;
+    }
+    let mut font = Font::new(assets.font()?)?;
+    let actor = Character {
+        slot: 0, name: String::new(), job: 0, growth: 0, level: 60, pvp_grade: 0,
+        appearance: vec![dnf_protocol::Appearance {
+            slot: 9, item: 27000, look: 0, attribute: 25, enchant: 0,
+        }],
+    };
+    let motion = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
+    assert!(!motion.weapon_layers.is_empty());
+    let mut retained = Canvas::new(640, 480)?;
+    for left in [false, true] {
+        let mut scene = Scene::from_document(
+            "equipment",
+            dnf_pvf::ui::Document { encoding: "utf-8-bom", controls: vec![] },
+            &mut assets,
+        )?;
+        motion.add(&mut scene, &mut assets, &actor, [320, 240], true, left)?;
+        scene.advance(217);
+        let mut clock = dnf_game::animation::CNRDAnimation::new(
+            assets.game_animation(&motion.timing_path)?, 0,
+        )?;
+        clock.advance(217)?;
+        let mut draw = |scene: &mut Scene, grade| -> Result<_> {
+            assets.options.game.0[3] = grade;
+            retained.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut retained)?;
+            retained.finish_frame();
+            let mut direct = Canvas::new(640, 480)?;
+            scene.render_frame(&mut assets, &mut font, &mut direct)?;
+            assert!(direct.pixels == retained.pixels);
+            Ok(direct.pixels)
+        };
+        let plain = draw(&mut scene, 0)?;
+        let aura = draw(&mut scene, 1)?;
+        assert!(plain != aura);
+        for &layer in &motion.weapon_layers {
+            scene.sync_game_animation(scene.id(layer)?, &clock, left, 1.)?;
+            assert_eq!(scene.states[layer].animation.as_ref().unwrap().elapsed_ms, 217);
+        }
+        assert!(draw(&mut scene, 2)? == aura);
+        for &layer in &motion.weapon_layers {
+            scene.states[layer].animation_overlay = Some((2, [255, 0, 0, 220]));
+        }
+        let both = draw(&mut scene, 1)?;
+        assert!(both != aura && both != draw(&mut scene, 0)?);
+        for &layer in &motion.weapon_layers {
+            scene.states[layer].animation_overlay = None;
+            scene.states[layer].weapon_attribute = None;
+        }
+        assert!(draw(&mut scene, 2)? == plain);
+    }
     Ok(())
 }

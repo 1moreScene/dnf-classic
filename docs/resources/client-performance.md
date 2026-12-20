@@ -118,3 +118,27 @@ Windows 工作区全部目标构建、格式检查和 Clippy 均通过。Rust �
 Apple 两个目标的完整工作区离线检查在依赖获取处因缺少已锁定的 coreaudio-rs 0.11.3 缓存而退出；单独检查公共核心包又被缺少跨目标 C 编译器 cc 阻塞。这里没有将这些环境受阻检查表述为 Apple 平台编译通过。本次性能验收范围是上述 Windows 机器与正常可见的 640×480 窗口。
 
 [Apple 完整工作区检查](../../artifacts/performance-checks/after-aarch64-apple-darwin.log)、[公共核心包检查](../../artifacts/performance-checks/finish-aarch64-apple-darwin-core.log)。
+
+## 决斗场天空之城 50037
+
+开战后的双方状态栏和结算成绩表都经由 `PartyUi::face` 创建角色头像。原先每次重建控件都会重新解析等待动作所需的 CHR、EQU、LAY 和外观清单。`Assets::portrait_motion` 按职业、转职和完整外观复用解析结果，最多保留 `PEER_COUNT` 套。每个头像仍有独立的播放实例和裁剪区域。地图装入时解析静态动画路径，重排时按原顺序逐个继承可用的动画实例，绘制相同 IMG 帧时复用像素。
+
+下表来自独立的隐藏窗口测试，未启用音频输出。Python 控制房主，另一名玩家使用 640×480 客户端。每阶段单独建房，按游戏时钟回放到指定位置，随后按墙钟测量 1000 次实际提交。FPS 由首尾提交的时间差计算。四个时间点的 PNG 与修改前完全相同。另开 `DNF_VERIFY_DRAW_CACHE=1` 每阶段复查 80 帧，局部重绘与完整绘制一致。
+
+| 采样起点 | 修改前 FPS | 修改后 FPS | 修改前更新中位数（微秒） | 修改后更新中位数（微秒） |
+| --- | ---: | ---: | ---: | ---: |
+| 开战 6 秒 | 750.5 | 3254.0 | 1080.5 | 137.7 |
+| 开战 150 秒 | 750.7 | 3263.0 | 1068.5 | 137.1 |
+| 结算 5.3 秒，成绩表 | 771.2 | 3418.5 | 1040.0 | 126.8 |
+| 结算 10.3 秒，奖励页 | 2548.3 | 3993.0 | 195.4 | 108.0 |
+
+另用两份 60 级客户端在地刺区域交手，随后不再输入，各连续提交 18 万帧，约 55 秒。分别对比最初和最后 1.8 万帧，两端由 3194、3200 FPS 变为 3231、3241 FPS。另一次测试为双方设置 12 个技能快捷栏，回放 144 秒的按键操作后，再各测 6000 帧，得到 2994、3046 FPS。这两项测试未观察到持续下降，未覆盖玩家实际装备、可见双窗口和整局实时操作。
+
+在项目根目录设置 `DNF_TEST_CLIENT` 指向待测程序，可用以下命令复测。第二次运行前切换到修改后的程序，每次指定新的输出目录。跨越阶段时脚本会拒绝该次统计。
+
+```powershell
+python tools/verify_pvp_performance.py --frames 1000 --output artifacts/duel-perf/check-before
+python tools/verify_pvp_performance.py --frames 1000 --output artifacts/duel-perf/check-after --compare artifacts/duel-perf/check-before
+```
+
+[修改前采样](../../artifacts/duel-perf/check-before/summary.json) · [修改后采样](../../artifacts/duel-perf/check-after/summary.json) · [双客户端采样](../../artifacts/duel-perf/dual-summary.json)

@@ -13,6 +13,37 @@ pub struct Grab {
     pub origin: [i32; 3],
 }
 impl Grab {
+    /// 78565E、785750、75E805 在成功命中回调中要求施放者没有待发状态。
+    pub fn can_confirm(
+        owner: &CharacterRuntime,
+        target: &mut dyn crate::combat::character_hit::HitCharacter,
+        attacker: u32,
+    ) -> Result<bool> {
+        Ok(owner.controlling && owner.queue.pending.is_none() && Self::can_grab(target, attacker)?)
+    }
+
+    /// 5C5110、78ABA1、763AF0 持续检查已确认目标。仅首次记录原点，起身后仍可申请状态九。
+    pub fn maintain(
+        held: &mut Option<Self>,
+        target: &mut crate::jobs::player::PlayerCharacter,
+        id: u32,
+        out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
+    ) -> Result<()> {
+        let r = &mut target.runtime;
+        if r.hp.dead || r.action.state == CharacterState::Dead {
+            return Ok(());
+        }
+        let grab = held.get_or_insert_with(|| Self {
+            target: id,
+            origin: r.position(),
+        });
+        if grab.target == id && r.controlling && r.action.state != CharacterState::Down {
+            // +2A0 按公共优先级判定，+2A4 立即提交胜出的请求。已成立的关系不重新求交。
+            r.queue.request(CharacterState::Down, vec![], 3, true, false);
+            target.apply_state_notification(out)?;
+        }
+        Ok(())
+    }
     /// 4BC2DD 抓取接触回调重新查询防御响应，调用方传入命中通知的攻击者编号。
     pub fn can_grab(
         target: &mut dyn crate::combat::character_hit::HitCharacter,
@@ -23,7 +54,8 @@ impl Grab {
     }
     /// 4BC280 普通角色的受击类别、动作和状态门，眩晕与被抓取共用的姿态九本身不排除抓取。
     pub fn eligible(target: &CharacterRuntime) -> bool {
-        target.hit_enabled
+        target.queue.enabled
+            && target.hit_enabled
             && !target.hp.dead
             && matches!(target.hit_damage_type(), 0 | 1)
             && target.action.state != CharacterState::Dead
@@ -112,7 +144,8 @@ impl Grab {
             .resources
             .motions
             .set_damage_type_override(None, target.resources.now_ms)?;
-        if target.action.state == CharacterState::Down && !target.hp.dead {
+        // 78543F 只要求目标控制权。致死时同样要离开状态九，4CBEF6 不会替它请求倒地。
+        if target.controlling && target.action.state == CharacterState::Down {
             let position = map.release_position(
                 target.collision_footprint(),
                 target.floating_height,
@@ -126,7 +159,7 @@ impl Grab {
                 CharacterState::Damage,
                 vec![owner.resources.facing.opposite() as i32, 0, 1, push, lift],
                 3,
-                owner.controlling,
+                target.controlling,
                 false,
             );
         }

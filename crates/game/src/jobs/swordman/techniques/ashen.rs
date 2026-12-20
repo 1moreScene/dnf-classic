@@ -51,7 +51,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let percent = v.level(16, 0);
+        let percent = v.percent(16, 0);
         self.ashen = Ashen {
             height,
             percent,
@@ -123,7 +123,7 @@ impl Techniques {
         if self.ashen.remaining > 0 && now.wrapping_sub(self.ashen.next) >= 0 {
             self.ashen.next = self.ashen.next.wrapping_add(self.ashen.interval);
             self.ashen.remaining -= 1;
-            self.ashen.percent = v.level(14, 7);
+            self.ashen.percent = v.percent(14, 7);
             r.resources.motions.hit_history = Default::default();
         }
         let position = r.position();
@@ -138,7 +138,7 @@ impl Techniques {
         if r.vertical_motion == crate::physics::AxisMotionState::Blocked && r.controlling {
             if self.ashen.height >= v.fixed(16, 3) {
                 let data = (v.level(16, 2) as u16).to_le_bytes();
-                let parameter = v.level(16, 1);
+                let parameter = v.damage(16, 1);
                 let right = r.resources.facing == Direction::Right;
                 let def = self
                     .objects

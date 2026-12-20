@@ -102,7 +102,7 @@ impl<const N:usize> SkillEffectPacket<N> {
     }
 }
 
-/// 780FC0 使用的类别 0 的两种定长附加数据。
+/// 780FC0 类别零，保留延迟命中的两个标志和可选出血参数。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DualSwordHitPacket {
     pub identity: [u16; 2],
@@ -111,18 +111,26 @@ pub struct DualSwordHitPacket {
     pub delay: u16,
     pub direction: u8,
     pub follow_owner: bool,
+    /// 7812D4 的出血概率位模式、等级、持续时间和伤害。位模式供接收端逐项复核。
+    pub bleeding: Option<(u32,u16,i32,i32)>,
 }
 impl DualSwordHitPacket {
     /// 78131C 指定对象的完整标识。省略缺省的移动标志和异常参数。
     pub fn message(self) -> PeerMessage {
         let mut body = ids(&[self.identity]);
         body.push(0);
-        body.extend((if self.follow_owner { 15u32 } else { 13 }).to_le_bytes());
+        body.extend((if self.bleeding.is_some() { 30u32 } else if self.follow_owner { 15 } else { 13 }).to_le_bytes());
         body.extend(ids(&[self.target]));
         body.extend(self.center.into_iter().flat_map(u16::to_le_bytes));
         body.extend(self.delay.to_le_bytes());
         body.push(self.direction);
-        if self.follow_owner {
+        if let Some((chance,level,duration,damage)) = self.bleeding {
+            body.extend([0,0,11]);
+            body.extend(chance.to_le_bytes());
+            body.extend(level.to_le_bytes());
+            body.extend(duration.to_le_bytes());
+            body.extend(damage.to_le_bytes());
+        } else if self.follow_owner {
             body.extend([1, 1]);
         }
         PeerMessage { kind: 2, opcode: CHANGE_SKILL_EFFECT, body }
@@ -133,13 +141,18 @@ impl DualSwordHitPacket {
         let id = identity(&mut r)?;
         ensure!(r.u8()? == 0, "invalid dual sword hit type");
         let length = r.u32()?;
-        ensure!(matches!(length, 13 | 15), "invalid dual sword hit payload");
-        let packet = Self {
-            identity: id, target: identity(&mut r)?,
+        ensure!(matches!(length, 13 | 15 | 30), "invalid dual sword hit payload");
+        let mut packet = Self {
+            bleeding:None, identity: id, target: identity(&mut r)?,
             center: [r.u16()?, r.u16()?, r.u16()?],
             delay: r.u16()?, direction: r.u8()?, follow_owner: length == 15,
         };
-        if packet.follow_owner {
+        if length == 30 {
+            ensure!(r.take(3)? == [0,0,11] && packet.delay==70, "invalid frenzy hit");
+            let chance = r.u32()?;
+            ensure!(f32::from_bits(chance).is_finite(), "invalid bleed probability");
+            packet.bleeding=Some((chance,r.u16()?,r.u32()? as i32,r.u32()? as i32));
+        } else if packet.follow_owner {
             ensure!(r.take(2)? == [1, 1] && packet.delay > 0 && packet.delay % 200 == 0, "invalid rapid move hit");
         } else {
             ensure!(packet.delay == 50, "invalid dual hit delay");
@@ -527,7 +540,7 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,
-            4 if N == 0 || (index == 20059 && N == 4) => ObjectDirection::Neutral,
+            4 if N == 0 || (index == 20059 && N == 4) || (index == 20052 && N == 12) => ObjectDirection::Neutral,
             5 if N == 0 => ObjectDirection::Random,
             _ => anyhow::bail!("invalid stationary direction"),
         };

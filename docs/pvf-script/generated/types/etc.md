@@ -18,12 +18,12 @@
 
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
 | --- | ---: | ---: | --- | --- |
-| [/AI LIST] | 1 | 1 | etc/pvppracticeailist.etc:18 | 词法识别；语义待验证 |
+| [/AI LIST] | 1 | 1 | etc/pvppracticeailist.etc:18 | 结束 [AI LIST] |
 | [/EMOTICON TAG] | 1 | 1 | etc/emoticontypetags.etc:142 | 词法识别；语义待验证 |
-| [/MOVE DIR] | 46 | 1 | etc/ultimateskillcutscene.etc:33 | 词法识别；语义待验证 |
-| [/PVP CHANNEL INFO] | 1 | 1 | etc/pvpchannellist.etc:20 | 词法识别；语义待验证 |
+| [/MOVE DIR] | 46 | 1 | etc/ultimateskillcutscene.etc:33 | 结束本条技能插图的移动段。见[技能插图](../../../resources/skill-cutscene.md) |
+| [/PVP CHANNEL INFO] | 1 | 1 | etc/pvpchannellist.etc:20 | 结束 [PVP CHANNEL INFO] |
 | [/PVP equalization for tournament] | 2 | 2 | etc/etcparameter.etc:2653 | 词法识别；语义待验证 |
-| [/PVP equalization] | 2 | 2 | etc/etcparameter.etc:1364 | 词法识别；语义待验证 |
+| [/PVP equalization] | 2 | 2 | etc/etcparameter.etc:1364 | 结束普通决斗场等级平衡表。 |
 | [/SLANG] | 2 | 2 | etc/slangname.etc:151 | 词法识别；语义待验证 |
 | [/amplification const] | 1 | 1 | etc/amplifyupgrade.etc:3857 | 结束 [amplification const] 段。 |
 | [/anton] | 1 | 1 | etc/gmlist.etc:23 | 结束[anton] 名字段 |
@@ -147,11 +147,11 @@
 | [/priest] | 3 | 2 | etc/disjoint.etc:285 | 词法识别；语义待验证 |
 | [/prohibited name] | 2 | 2 | etc/etcparameter.etc:2751 | 词法识别；语义待验证 |
 | [/pvp defense bonus] | 2 | 2 | etc/etcparameter.etc:2788 | 词法识别；语义待验证 |
-| [/pvp experience] | 1 | 1 | etc/pvp_ref.etc:64 | 词法识别；语义待验证 |
+| [/pvp experience] | 1 | 1 | etc/pvp_ref.etc:64 | 结束 [pvp experience] |
 | [/pvp hit recovery by damage motion time] | 2 | 2 | etc/etcparameter.etc:4440 | 词法识别；语义待验证 |
-| [/pvp map basic data] | 10 | 1 | etc/pvpmapbasicdata.etc:20 | 词法识别；语义待验证 |
-| [/pvp map order] | 1 | 1 | etc/pvpmapbasicdata.etc:12 | 词法识别；语义待验证 |
-| [/pvp rank rate] | 1 | 1 | etc/pvp_ref.etc:76 | 词法识别；语义待验证 |
+| [/pvp map basic data] | 10 | 1 | etc/pvpmapbasicdata.etc:20 | 结束 [pvp map basic data] |
+| [/pvp map order] | 1 | 1 | etc/pvpmapbasicdata.etc:12 | 结束 [pvp map order] |
+| [/pvp rank rate] | 1 | 1 | etc/pvp_ref.etc:76 | 结束 [pvp rank rate] |
 | [/pvp serial lose prevetion] | 2 | 2 | etc/etcparameter.etc:2773 | 词法识别；语义待验证 |
 | [/pvp stuck bonus by damage motion time] | 2 | 2 | etc/etcparameter.etc:4432 | 词法识别；语义待验证 |
 | [/radio day] | 2 | 2 | etc/etcparameter.etc:3120 | 词法识别；语义待验证 |
@@ -170,7 +170,7 @@
 | [/reward_server] | 1 | 1 | etc/unlimitchallenge.etc:97 | 词法识别；语义待验证 |
 | [/roxy] | 1 | 1 | etc/gmlist.etc:25 | 结束[roxy] 名字段 |
 | [/ruke] | 1 | 1 | etc/gmlist.etc:18 | 结束[ruke] 名字段 |
-| [/season2 upgrade effect] | 2 | 2 | etc/etcparameter.etc:4862 | 词法识别；语义待验证 |
+| [/season2 upgrade effect] | 2 | 2 | etc/etcparameter.etc:4862 | 结束增幅光晕表。本版在声明的第 21 行之前结束。 |
 | [/seria] | 1 | 1 | etc/gmlist.etc:21 | 结束[seria] 名字段 |
 | [/server message event kind] | 1 | 1 | etc/serverparameter.etc:876 | 词法识别；语义待验证 |
 | [/server message index kind] | 1 | 1 | etc/serverparameter.etc:868 | 词法识别；语义待验证 |
@@ -199,32 +199,32 @@
 | [/two byte skip char] | 1 | 1 | etc/slangname.etc:188 | 词法识别；语义待验证 |
 | [/two byte] | 1 | 1 | etc/invalidname.etc:48 | 词法识别；语义待验证 |
 | [/type] | 2 | 2 | etc/amplifyupgrade.etc:2587 | 结束 [type] 段。 |
-| [/upgrade effect] | 2 | 2 | etc/etcparameter.etc:3091 | 词法识别；语义待验证 |
+| [/upgrade effect] | 2 | 2 | etc/etcparameter.etc:3091 | 结束普通强化光晕表。 |
 | [/upgrade failed bonus weight by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2818 | 结束 [upgrade failed bonus weight by rarity] 段。 |
 | [/upper rare rate] | 12 | 12 | etc/compoundavatar_swordman.etc:42 | 词法识别；语义待验证 |
 | [/white ip] | 1 | 1 | etc/whiteipportlist.etc:392 | 词法识别；语义待验证 |
 | [/white port] | 1 | 1 | etc/whiteipportlist.etc:396 | 词法识别；语义待验证 |
 | [/world drop] | 4 | 4 | etc/worlddropwararea.etc:695 | 词法识别；语义待验证 |
 | [196 channel server info] | 2 | 2 | etc/etcparameter.etc:21 | 词法识别；语义待验证 |
-| [AI LIST] | 1 | 1 | etc/pvppracticeailist.etc:1 | 词法识别；语义待验证 |
-| [ANI FILE] | 46 | 1 | etc/ultimateskillcutscene.etc:9 | 词法识别；语义待验证 |
+| [AI LIST] | 1 | 1 | etc/pvppracticeailist.etc:1 | 练习对手编号和 AI 角色编号成对登记 |
+| [ANI FILE] | 46 | 1 | etc/ultimateskillcutscene.etc:9 | 反引号内为相对 Script.pvf 根目录的 ANI 路径。见[技能插图](../../../resources/skill-cutscene.md) |
 | [COMMON TRAP EXPLOSION] | 1 | 1 | etc/difficultpenalty.etc:1 | 词法识别；语义待验证 |
 | [EMOTICON TAG] | 1 | 1 | etc/emoticontypetags.etc:1 | 词法识别；语义待验证 |
-| [FLIP TYPE] | 46 | 1 | etc/ultimateskillcutscene.etc:4 | 词法识别；语义待验证 |
+| [FLIP TYPE] | 46 | 1 | etc/ultimateskillcutscene.etc:4 | 0 保持原方向，1 在角色朝向值不等于 1 时镜像，2 在传入的屏幕横坐标小于 250 时镜像。见[技能插图](../../../resources/skill-cutscene.md) |
 | [HP MAX] | 1 | 1 | etc/cleanpadbuff.etc:14 | 词法识别；语义待验证 |
-| [MOVE DIR] | 46 | 1 | etc/ultimateskillcutscene.etc:11 | 词法识别；语义待验证 |
+| [MOVE DIR] | 46 | 1 | etc/ultimateskillcutscene.etc:11 | 依次读取目标 X、目标 Y 和整数。与前一点相同则第三项为等待毫秒，异点则为每 100 毫秒的移动距离。见[技能插图](../../../resources/skill-cutscene.md) |
 | [MP MAX] | 1 | 1 | etc/cleanpadbuff.etc:16 | 词法识别；语义待验证 |
-| [ONAIR ONLY] | 22 | 1 | etc/ultimateskillcutscene.etc:37 | 词法识别；语义待验证 |
-| [PVP CHANNEL INFO] | 1 | 1 | etc/pvpchannellist.etc:1 | 词法识别；语义待验证 |
+| [ONAIR ONLY] | 22 | 1 | etc/ultimateskillcutscene.etc:37 | 整数 1 限制为频道类型 7，省略时不限制。见[技能插图](../../../resources/skill-cutscene.md) |
+| [PVP CHANNEL INFO] | 1 | 1 | etc/pvpchannellist.etc:1 | 大区、条数，逐条为名称、下界、上界、类型 |
 | [PVP equalization for tournament] | 2 | 2 | etc/etcparameter.etc:1365 | 词法识别；语义待验证 |
-| [PVP equalization] | 2 | 2 | etc/etcparameter.etc:76 | 词法识别；语义待验证 |
+| [PVP equalization] | 2 | 2 | etc/etcparameter.etc:76 | 每级 13 个浮点倍率。首列为 1 的行登记为基准等级。列及使用时机见[等级平衡](../../pvp-balance.md)。 |
 | [PVP high skill initial cool time rate] | 2 | 2 | etc/etcparameter.etc:2660 | 词法识别；语义待验证 |
-| [PVP skill damage equalization rate] | 2 | 2 | etc/etcparameter.etc:2658 | 词法识别；语义待验证 |
+| [PVP skill damage equalization rate] | 2 | 2 | etc/etcparameter.etc:2658 | 562760 对符合条件的技能伤害列做等级换算后乘此倍率，再经 449F70 取整。 |
 | [PVP slave hp equalization for tournament] | 2 | 2 | etc/etcparameter.etc:2656 | 词法识别；语义待验证 |
 | [PVP slave hp equalization] | 2 | 2 | etc/etcparameter.etc:2654 | 词法识别；语义待验证 |
-| [SKILL INDEX] | 46 | 1 | etc/ultimateskillcutscene.etc:1 | 词法识别；语义待验证 |
+| [SKILL INDEX] | 46 | 1 | etc/ultimateskillcutscene.etc:1 | 按职业编号、技能编号开始一条技能插图记录。按文件顺序取首个两项均匹配的记录。见[技能插图](../../../resources/skill-cutscene.md) |
 | [SLANG] | 2 | 2 | etc/slangname.etc:1 | 词法识别；语义待验证 |
-| [START POSITION] | 46 | 1 | etc/ultimateskillcutscene.etc:6 | 词法识别；语义待验证 |
+| [START POSITION] | 46 | 1 | etc/ultimateskillcutscene.etc:6 | 插图起始屏幕坐标 X、Y，ANI 帧位移在绘制时叠加。见[技能插图](../../../resources/skill-cutscene.md) |
 | [abuse point penalty] | 1 | 1 | etc/serverparameter.etc:103 | 词法识别；语义待验证 |
 | [abuser ban time] | 1 | 1 | etc/power.etc:39 | power.etc 中违规禁入时间。已解析，战斗或结算用途待核。 |
 | [active status duration] | 2 | 2 | etc/activestatustable.etc:3 | 词法识别；语义待验证 |
@@ -536,21 +536,21 @@
 | [prohibited name] | 2 | 2 | etc/etcparameter.etc:2671 | 词法识别；语义待验证 |
 | [purify material] | 1 | 1 | etc/amplifyitem.etc:48 | 净化书编号与单次用量。 |
 | [pvp avatar cooltime] | 2 | 2 | etc/etcparameter.etc:4863 | 词法识别；语义待验证 |
-| [pvp deathmatch battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:85 | 词法识别；语义待验证 |
-| [pvp deathmatch battle time] | 1 | 1 | etc/pvp_ref.etc:79 | 词法识别；语义待验证 |
+| [pvp deathmatch battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:85 | 锦标赛生存战时限，毫秒 |
+| [pvp deathmatch battle time] | 1 | 1 | etc/pvp_ref.etc:79 | 生存战时限，毫秒 |
 | [pvp defense bonus] | 2 | 2 | etc/etcparameter.etc:2774 | 词法识别；语义待验证 |
-| [pvp experience loss] | 1 | 1 | etc/pvp_ref.etc:65 | 词法识别；语义待验证 |
-| [pvp experience max grade] | 1 | 1 | etc/pvp_ref.etc:1 | 词法识别；语义待验证 |
-| [pvp experience] | 1 | 1 | etc/pvp_ref.etc:3 | 词法识别；语义待验证 |
+| [pvp experience loss] | 1 | 1 | etc/pvp_ref.etc:65 | 起始等级编号与每日减少量。56E390、A55550 用于满条及提示，单场败北扣除另由 Settle 计算 |
+| [pvp experience max grade] | 1 | 1 | etc/pvp_ref.etc:1 | 决斗等级经验表的最高等级 |
+| [pvp experience] | 1 | 1 | etc/pvp_ref.etc:3 | 逐级的等级编号和累计经验界限 |
 | [pvp hit recovery bonus by damage motion time] | 2 | 2 | etc/etcparameter.etc:4433 | 词法识别；语义待验证 |
-| [pvp map basic data] | 10 | 1 | etc/pvpmapbasicdata.etc:13 | 词法识别；语义待验证 |
-| [pvp map order] | 1 | 1 | etc/pvpmapbasicdata.etc:1 | 词法识别；语义待验证 |
-| [pvp normal battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:83 | 词法识别；语义待验证 |
-| [pvp normal battle time] | 1 | 1 | etc/pvp_ref.etc:77 | 词法识别；语义待验证 |
-| [pvp rank rate grade] | 1 | 1 | etc/pvp_ref.etc:68 | 词法识别；语义待验证 |
-| [pvp rank rate] | 1 | 1 | etc/pvp_ref.etc:70 | 词法识别；语义待验证 |
-| [pvp relay battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:87 | 词法识别；语义待验证 |
-| [pvp relay battle time] | 1 | 1 | etc/pvp_ref.etc:81 | 词法识别；语义待验证 |
+| [pvp map basic data] | 10 | 1 | etc/pvpmapbasicdata.etc:13 | 地图编号、两种预览图帧号及三个标记，标记用途待核实 |
+| [pvp map order] | 1 | 1 | etc/pvpmapbasicdata.etc:1 | 地图登记编号序列，首项为随机 |
+| [pvp normal battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:83 | 锦标赛普通时限，毫秒 |
+| [pvp normal battle time] | 1 | 1 | etc/pvp_ref.etc:77 | 普通时限，毫秒 |
+| [pvp rank rate grade] | 1 | 1 | etc/pvp_ref.etc:68 | 排名比例表对应的等级参数 |
+| [pvp rank rate] | 1 | 1 | etc/pvp_ref.etc:70 | 排名比例参数，保留脚本顺序 |
+| [pvp relay battle time for tournament] | 1 | 1 | etc/pvp_ref.etc:87 | 锦标赛擂台赛时限，毫秒 |
+| [pvp relay battle time] | 1 | 1 | etc/pvp_ref.etc:81 | 擂台赛时限，毫秒 |
 | [pvp serial lose prevetion] | 2 | 2 | etc/etcparameter.etc:2752 | 词法识别；语义待验证 |
 | [pvp stuck bonus by damage motion time] | 2 | 2 | etc/etcparameter.etc:4425 | 词法识别；语义待验证 |
 | [pvp title cooltime] | 2 | 2 | etc/etcparameter.etc:4865 | 词法识别；语义待验证 |
@@ -586,7 +586,7 @@
 | [roxy] | 1 | 1 | etc/gmlist.etc:24 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [ruke] | 1 | 1 | etc/gmlist.etc:17 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [script version] | 2 | 2 | etc/etcparameter.etc:3 | 词法识别；语义待验证 |
-| [season2 upgrade effect] | 2 | 2 | etc/etcparameter.etc:4477 | 词法识别；语义待验证 |
+| [season2 upgrade effect] | 2 | 2 | etc/etcparameter.etc:4477 | 增幅的效果顺序及逐级光晕，每行另含四个整数。以实际读到的行数为准，见[武器光晕](../../upgrade.md#武器光晕)。 |
 | [second radio time] | 2 | 2 | etc/etcparameter.etc:3110 | 词法识别；语义待验证 |
 | [seria] | 1 | 1 | etc/gmlist.etc:19 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [server message event kind] | 1 | 1 | etc/serverparameter.etc:869 | 词法识别；语义待验证 |
@@ -605,7 +605,7 @@
 | [speciality class] | 1 | 1 | character/expertjob.etc:77 | 词法识别；语义待验证 |
 | [stamina recover dialog] | 1 | 1 | etc/tutorialinfo.etc:239 | 按顺序登记虚弱恢复窗口的对话字符串引用，通过 string.lst 解析。 |
 | [stamina recovery cost] | 1 | 1 | etc/serverparameter.etc:107 | 从等级 1 起逐级给出体力 10 恢复到 100 的金币基数。超出表尾取最后一项。实际费用为基数乘以缺少的体力再整除 90。见[虚弱恢复](../../../resources/stamina-recovery.md)。 |
-| [stand up invincible time] | 2 | 2 | etc/etcparameter.etc:73 | 词法识别；语义待验证 |
+| [stand up invincible time] | 2 | 2 | etc/etcparameter.etc:73 | 两个整数，普通与决斗场起身关闭受击框的毫秒数。44C457 依次安装，4CA30A 按模式 4 选择第二项。见[决斗场受击保护](../../pvp-protection.md) |
 | [stat random variation] | 2 | 2 | etc/etcparameter.etc:4445 | 词法识别；语义待验证 |
 | [stat weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2568 | 词法识别；语义待验证 |
 | [straight victories] | 1 | 1 | etc/power.etc:37 | power.etc 中连胜次数。已解析，战斗或结算用途待核。 |
@@ -635,7 +635,7 @@
 | [unit money active fatigue battery] | 1 | 1 | etc/serverparameter.etc:701 | 词法识别；语义待验证 |
 | [unlimit fatigue] | 1 | 1 | etc/premiumlist.etc:273 | 词法识别；语义待验证 |
 | [upgrade const for bonus item count] | 2 | 2 | etc/amplifyupgrade.etc:2819 | 计算等级差平方前扣除的等级。 |
-| [upgrade effect] | 2 | 2 | etc/etcparameter.etc:2789 | 词法识别；语义待验证 |
+| [upgrade effect] | 2 | 2 | etc/etcparameter.etc:2789 | 普通强化的等级行数和逐级光晕。每行含文本、层数、半周期及每层八个整数，见[武器光晕](../../upgrade.md#武器光晕)。 |
 | [upgrade failed bonus weight by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2809 | 额外奖励数量按稀有度取倍率。 |
 | [upgrade with compound] | 1 | 1 | etc/serverparameter.etc:92 | 词法识别；语义待验证 |
 | [upgrade with legacy] | 1 | 1 | etc/serverparameter.etc:208 | 词法识别；语义待验证 |

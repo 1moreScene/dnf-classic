@@ -9,17 +9,21 @@ pub struct HitRecoveryRule {
     pub recovery_max: i32,
     pub delay_max_ms: i32,
     pub delay_min_ms: i32,
+    /// 原 109223C 两个模式槽，独立的硬直计算探针不执行起身。
+    #[serde(default)]
+    pub stand_up_invincible_ms: i32,
 }
 impl HitRecoveryRule {
-    /// 原 44C358..44C43D 顺序安装两个模式槽；本地动作验证使用非 PvP 槽。
+    /// 原 44C358..44C48B 顺序安装两个模式槽；本地动作验证使用非 PvP 槽。
     pub fn load(archive: &Archive, pvp: bool) -> Result<Self> {
         let document = EtcParameterDocument::parse(&archive.read("etc/etcparameter.etc")?)?;
-        let mut slots = [None; 3];
+        let mut slots = [None; 4];
         for declaration in &document.declarations {
             let at = match declaration.tag.as_str() {
                 "[hit recovery max]" => 0,
                 "[hit delay time max]" => 1,
                 "[hit delay time min]" => 2,
+                "[stand up invincible time]" => 3,
                 _ => continue,
             };
             slots[at] = Some(
@@ -34,6 +38,7 @@ impl HitRecoveryRule {
             recovery_max: slots[0].context("missing [hit recovery max]")?,
             delay_max_ms: slots[1].context("missing [hit delay time max]")?,
             delay_min_ms: slots[2].context("missing [hit delay time min]")?,
+            stand_up_invincible_ms: slots[3].context("missing [stand up invincible time]")?,
         })
     }
 }

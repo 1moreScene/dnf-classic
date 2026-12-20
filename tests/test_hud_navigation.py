@@ -443,10 +443,13 @@ class Navigation(unittest.TestCase):
             self.assertNotIn('game-window:community:close', cp[name]['control_names'])
 
     def test_contents(self):
-        """切换拍卖行页签并关闭，各窗口不触发跨频道或拍卖协议。"""
+        """切换拍卖行页签并关闭，决斗场只查询频道，未选频道时不切换。"""
         events = ENTER.copy()
         for row in ('pvp', 'war', 'auction'):
-            events += [menu(2), click('contents:' + row), shot(row)]
+            events += [menu(2), click('contents:' + row)]
+            if row == 'pvp':
+                events += [dict(type='wait_status', control='game-window:pvp:channel:51')]
+            events += [shot(row)]
             if row == 'auction':
                 events += [click('game-window:auction:name'), dict(type='text', text='太刀'),
                            save('typed'), click('game-window:auction:reset'), save('reset'),

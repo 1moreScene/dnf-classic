@@ -333,17 +333,63 @@ class UpgradeSession(unittest.TestCase):
                 db.execute('UPDATE character_items SET item_id=3242 WHERE slot=73')
                 db.execute('INSERT INTO character_item_locks VALUES(1,0,73,0)')
         events = ENTER + enter_street() + route + click(*point)
-        events += [dict(type='click',control=command),dict(type='pointer',x=target,y=220),
-                   dict(type='checkpoint',name='selecting')] + click(target,220)
-        events += [dict(type='click',control='upgrade:start'),dict(type='checkpoint',name='modal'),
-                   dict(type='click',control='upgrade:accept'),dict(type='tick',milliseconds=1500),
-                   dict(type='checkpoint',name='rising'),dict(type='tick',milliseconds=4400),
+        from test_skill_quickslot import drag, pointer
+        from test_item_hover import checkpoint, click as press
+        source = (target, 220)
+        events += [press(command), pointer(*source), checkpoint('open')] + click(*source)
+        events += [checkpoint('ordinary'), press('upgrade:start'), pointer(*source), checkpoint('selecting')]
+        events += test_equipment.right_click(*source) + click(*source) + [checkpoint('cancelled')]
+        # 旧代码在普通按下时记住旧槽，换位后点击强化就会报 1657。
+        events += drag(source, (438, 220)) + [checkpoint('moved'), press('upgrade:start'), checkpoint('retry')]
+        events += test_equipment.right_click(300, 170) + drag((438, 220), source)
+        events += drag(source, (192, 296), [checkpoint('held')]) + [checkpoint('dragged'), press('upgrade:cancel')]
+        events += [checkpoint('discarded'), press('upgrade:start')] + click(*source)
+        events += [press('upgrade:cancel'), pointer(*source), checkpoint('restored')] + click(*source)
+        events += [checkpoint('modal'), press('upgrade:accept')]
+        if command == 'npc:upgrade':
+            elapsed = 0
+            for ms in (250, 750, 1125, 2062, 3031, 4050, 4100, 4400, 5150, 5900):
+                events += [dict(type='tick', milliseconds=ms-elapsed),
+                           dict(type='checkpoint', name=f'light{ms}', screenshot=str(self.root/f'{ms}.png'))]
+                elapsed = ms
+        else:
+            events += [dict(type='tick', milliseconds=1500), checkpoint('rising'),
+                       dict(type='tick', milliseconds=4400)]
+        events += [
                    dict(type='checkpoint',name='running'),dict(type='tick',milliseconds=1),dict(type='wait_server'),
                    dict(type='checkpoint',name='done'),dict(type='click',control='upgrade-result:confirm'),
-                   dict(type='checkpoint',name='closed')]
+                   dict(type='checkpoint',name='closed'), dict(type='pointer', x=target, y=220),
+                   dict(type='checkpoint',name='upgraded')]
         pts = self.ui(events,command.split(':')[1])[0]['checkpoints']
+        # 关闭结果窗后立即读取同一格，不重新登录，也不以数据库里的等级代替显示验证。
+        from reference_equipment_stats_exe import OriginalEquipment
+        from reference_pvf import Archive
+        from test_equipment_stats import ROOT, item
+        from test_skill_info import texts
+        instance = item(27106, 9, 1, int(command == 'npc:amplify'))
+        instance['enhance_value'] = 300 if instance['enhance_type'] else 0
+        native = OriginalEquipment(Archive.open(ROOT / 'dnf-client/Script.pvf'))
+        attack, _, addition = native.evaluate(instance)
+        lines = texts(pts['upgraded']['ui']['item_info'])
+        for label, value in zip(('物理攻击力', '魔法攻击力'), attack):
+            if value:
+                self.assertIn(f' 无视防御的{label} +{value}', lines)
+        if instance['enhance_type']:
+            self.assertIn(f'增幅 : 异次元体力 + {addition}', lines)
         first = 275 if command == 'npc:amplify' else 205
-        self.assertIn(pts['selecting']['ui']['cursor']['frame'], range(first, first + 4))
+        for name in ('open', 'ordinary', 'cancelled', 'moved', 'held', 'discarded'):
+            self.assertNotIn('upgrade:target', pts[name]['control_names'], name)
+            self.assertNotIn('upgrade:accept', pts[name]['control_names'], name)
+            self.assertNotIn(pts[name]['ui']['cursor']['frame'], range(first, first + 4), name)
+        for name in ('selecting', 'retry', 'restored'):
+            self.assertIn(pts[name]['ui']['cursor']['frame'], range(first, first + 4))
+        moved = pts['moved']['game_ui']['data']['inventory']['spaces']['0']
+        self.assertNotIn(str(9 + (target - 348) // 30), moved)
+        self.assertEqual(moved['12']['id'], 27106)
+        self.assertIn('upgrade:accept', pts['dragged']['control_names'])
+        self.assertNotIn('upgrade:target', pts['modal']['control_names'])
+        if command == 'npc:upgrade':
+            self.check_lights(pts)
         self.assertEqual(pts['modal']['ui']['cursor']['frame'], 62)
         self.assertNotIn('upgrade-result:confirm',pts['closed']['control_names'])
         self.assertIn('upgrade:accept',pts['modal']['control_names'])
@@ -357,6 +403,47 @@ class UpgradeSession(unittest.TestCase):
         self.assertIn('upgrade-result:confirm',pts['done']['control_names'])
         self.assertIn('upgrade-result:item:0',pts['done']['control_names'])
         return self.state()
+
+    def check_lights(self, points):
+        """核验两灯交替、加速、盖板闪光、淡出和离屏实际像素。"""
+        from test_ui_runtime import png
+        def alpha(ms):
+            """按控件名读取绘制时的四个 Alpha。"""
+            point = points[f'light{ms}']
+            return [point['ui']['states'][point['control_names'].index('upgrade:' + name)]['alpha']
+                    for name in ('flash', 'right-light', 'left-light', 'pair-light')]
+        from reference_physics_exe import OriginalPhysics
+        from unicorn.x86_const import (UC_X86_REG_EBP, UC_X86_REG_ESP, UC_X86_REG_ESI, UC_X86_REG_EDI,
+                                       UC_X86_REG_EIP, UC_X86_REG_FPCW)
+        machine = OriginalPhysics()
+        cpu = machine.cpu
+        # 四个分段常量各有自己的初始化入口，分别在返回指令前停止。
+        for address in range(0xcfbb80, 0xcfbbc0, 16):
+            cpu.emu_start(address, address + 10, count=1)
+        cpu.emu_start(0xcfbbc0, 0xcfbbdf, count=10)
+
+        def original(ms, swap):
+            """输入启动时间差和机器 +1B0 的随机位，执行原版正弦、分段及取整，停在提交绘制之前。"""
+            bp = machine.vector
+            machine.write_i(machine.obj + 0x1b0, swap)
+            cpu.reg_write(UC_X86_REG_ESI, machine.obj)
+            cpu.reg_write(UC_X86_REG_EDI, ms)
+            cpu.reg_write(UC_X86_REG_EBP, bp)
+            cpu.reg_write(UC_X86_REG_ESP, bp - 0x40)
+            cpu.reg_write(UC_X86_REG_FPCW, 0x27f)
+            cpu.emu_start(0x97d02e, 0x97d1d2, count=500)
+            assert cpu.reg_read(UC_X86_REG_EIP) == 0x97d1d2
+            flash, left, right = cpu.mem_read(bp - 3, 3)
+            return [flash, right, left, flash]
+
+        times = [250, 750, 1125, 2062, 3031, 4050, 4100, 4400, 5150, 5900]
+        # 随机位每次启动只取一次，整条时间线必须吻合同一个分支。
+        self.assertIn([alpha(ms) for ms in times],
+                      [[original(ms, swap) for ms in times] for swap in (0, 1)])
+        self.assertNotIn('upgrade:pair-light', points['done']['control_names'])
+        frames = [png(self.root/f'{ms}.png')[2] for ms in (250, 750)]
+        for x in (214, 234):
+            self.assertNotEqual(*[b''.join(row[x*3:(x+18)*3] for row in rows[283:301]) for rows in frames])
 
     def test_kiri(self):
         """赫顿玛尔凯丽的普通强化。"""
@@ -427,7 +514,7 @@ class UpgradeSession(unittest.TestCase):
         from collections import Counter
         from pathlib import Path
         from reference_pvf import Archive
-        archive=Archive.open(Path('dnf-client/Script.pvf'))
+        archive=Archive.open(Path(__file__).resolve().parents[1] / 'dnf-client/Script.pvf')
         index={int(k):v.decode('ascii') for k,v in re.findall(rb'(\d+)\s+`([^`]+)`',archive.read('stackable/stackable.lst')) if 5092<=int(k)<=5100}
         rows=[]
         costs=Counter()

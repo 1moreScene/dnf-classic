@@ -30,6 +30,68 @@ def apply(r, index):
 class ActiveStatus(unittest.TestCase):
     """逐槽核对状态、定时、属性、击中追伤与独立绘制。"""
 
+    def test_bleeding_lifetime(self):
+        """真实循环 ANI 归出血槽。叠加、跳血、部分到期、全部到期和主动移除都核对。"""
+        r = Replay()
+        r.tick(32)
+        apply(r, 11)
+        r.checkpoint('start')
+        r.tick(1600)
+        r.checkpoint('ticks')
+        # 第二条用一级，避免两次完整的五级出血杀死测试目标。
+        select(r, 0, 146)
+        click(r, 190, 17)
+        r.tick(600)
+        r.checkpoint('stack')
+        r.tick(8000)
+        r.checkpoint('partial')
+        r.tick(2000)
+        r.checkpoint('expired')
+        r.tick(1200)
+        r.checkpoint('later')
+        apply(r, 11)
+        r.tick(600)
+        r.checkpoint('again')
+        click(r, 252, 17)
+        r.checkpoint('removed')
+        results = {k: v['target'] for k, v in play(0, r, True, 1).items()}
+        for name, count in dict(start=1, ticks=1, stack=2, partial=1, expired=0,
+                                later=0, again=1, removed=0).items():
+            actor = results[name]
+            self.assertEqual(len(actor['statuses'].get('[bleeding]', [])), count, name)
+            self.assertEqual(actor['status_layers'], ['common/activestatus/animation/bleeding.ani']
+                             if count else [], name)
+        self.assertLess(results['ticks']['hp']['value'], results['start']['hp']['value'])
+        self.assertEqual(results['expired']['hp'], results['later']['hp'])
+
+    def test_bleeding_frames(self):
+        """用出血 ANI 的第二帧和空帧对照同一块背景，移除后跨过下一轮仍须没有血花。"""
+        with tempfile.TemporaryDirectory() as folder:
+            r = Replay()
+            r.tick(32)
+            apply(r, 11)
+            r.tick(120)
+            active = capture(r, folder, 'active')
+            # 原 ANI 六帧各 80 毫秒，最后一帧留空 400 毫秒。
+            r.tick(480)
+            gap = capture(r, folder, 'gap')
+            click(r, 252, 17)
+            r.tick(368)
+            removed = capture(r, folder, 'removed')
+            r.tick(880)
+            later = capture(r, folder, 'later')
+            states = play(0, r, True, 1)
+            self.assertIn('[bleeding]', states['gap']['target']['statuses'])
+            self.assertFalse(states['removed']['target']['status_layers'])
+
+            def above(path):
+                """取受击者头顶两侧，避开动作、血条与伤害数字。"""
+                return pixels(png(path)[2], 389, 212, 121, 27)
+
+            self.assertNotEqual(above(active), above(gap))
+            self.assertEqual(above(gap), above(removed))
+            self.assertEqual(above(gap), above(later))
+
     def test_list(self):
         """不经状态注入逐行验证全部十八个编号、移除和技能 HUD 共存。"""
         r = Replay()

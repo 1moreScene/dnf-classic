@@ -41,11 +41,16 @@ impl Combat {
 
     /// 只在付款成功后解除死亡，个人次数归付款者。
     pub(super) fn revive(&mut self, actor: u16, target: u16) {
-        self.dead.remove(&target);
-        self.revival_deadline = None;
+        self.restore_life(target);
         self.revivals = self.revivals.saturating_add(1);
         let n = self.coins_by_actor.entry(actor).or_default();
         *n = n.saturating_add(1);
+    }
+
+    /// 复活币和 GM 复活共用死亡记录与团灭倒计时清理。
+    pub(super) fn restore_life(&mut self, target: u16) {
+        self.dead.remove(&target);
+        self.revival_deadline = None;
     }
 }
 

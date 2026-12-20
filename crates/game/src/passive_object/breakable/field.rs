@@ -1,0 +1,618 @@
+//! 610710 登记的场地机关。生成者保留 MAP 行号，子物件使用控制席位的实例号。
+use super::*;
+use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, WarningData};
+
+/// 同版工厂分派，不按地图编号、脚本路径或显示名称猜测类型。
+pub fn field_object(index: u32) -> bool {
+    matches!(index, 269 | 1020 | 1008..=1014 | 48047 | 4650..=4652 | 4613)
+        || index
+            .checked_sub(2000)
+            .and_then(fairy::Fairy::from_index)
+            .is_some_and(|f| !f.deathmatch())
+}
+
+#[derive(Default)]
+pub(super) struct FieldState {
+    last: i32,
+    occupied: bool,
+    warned: bool,
+    notices: u8,
+    gems: [i32; 2],
+}
+
+/// 一名角色只安装一份 CNSlowAndLowJump。每台风扇单独拥有目标和计时器。
+#[derive(Default)]
+pub struct FieldContact {
+    swamp: Option<(Identity, i32, i32)>,
+    next_scan: Option<i32>,
+    still: Option<i32>,
+    winds: BTreeMap<Identity, i32>,
+    needle: Option<i32>,
+    walking: bool,
+}
+
+impl PassiveObject {
+    /// 4FB700 查机关自身队伍。4AC159 无父碰撞对象初始为 200，不取房主或控制角色的阵营。
+    pub fn attacks_field_target(&self, team: u16) -> bool {
+        self.device_attack()
+            && self.attack.as_ref().is_some_and(|a| {
+                if self.team.unwrap_or(200) == i32::from(team) {
+                    a.attack_friend
+                } else {
+                    a.attack_enemy
+                }
+            })
+    }
+
+    /// 634E90 先安装两颗宝石，风扇首次发现角色时才安装轴和叶片。
+    pub(super) fn start_field(&mut self, now: i32) -> Result<()> {
+        self.stage.field.last = now;
+        let data = &self.definition.document.int_data;
+        match self.definition.index {
+            269 | 1020 => {
+                ensure!(data.len() >= 4, "missing wind shaker settings");
+                self.stage.field.gems = [data[0]; 2];
+                self.motion.right = data[3] == 0;
+                self.team = Some(100);
+                self.attach_slots(now, &[(2, 4), (3, 3)])?;
+            }
+            1008..=1013 => {
+                ensure!(data.len() >= 9, "missing swamp status");
+                self.team = Some(100);
+                self.start_object_loop("SWAMP_BUBBLE_LOOP");
+            }
+            1014 => self.team = Some(100),
+            2950..=2959 => {
+                let slots = match self.definition.index {
+                    2950 => 13,
+                    2957 => 17,
+                    _ => 14,
+                };
+                ensure!(
+                    data.len() >= slots && data[7] > 0,
+                    "invalid deathmatch fairy"
+                );
+            }
+            48047 => ensure!(data.len() >= 4, "missing snowfall settings"),
+            4650..=4652 => {
+                ensure!(
+                    data.len() >= 3 && data[1] > 0 && data[1] as usize <= data.len() - 2,
+                    "invalid deathmatch generator"
+                );
+                self.random.seed = crate::character::damage::system_milliseconds();
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// 6352C0 以接触点和主体朝向判定宝石，两个耐久独立，不销毁风扇底座。
+    pub(in crate::passive_object) fn wind_damage(
+        &mut self,
+        amount: i32,
+        [x, y, z]: [i32; 3],
+        now: i32,
+    ) -> Result<bool> {
+        if self.kind() != Some(Breakable::WindShaker) {
+            return Ok(false);
+        }
+        let side = usize::from((x >= self.position()[0]) == self.motion.right);
+        let hp = &mut self.stage.field.gems[side];
+        if *hp <= 0 || amount <= 0 {
+            return Ok(true);
+        }
+        *hp = hp.saturating_sub(amount);
+        if *hp <= 0 {
+            let layer = 4 - side as i32;
+            self.attached.retain(|a| a.layer != layer);
+            self.attach_slots(now, &[(4 + side, layer)])?;
+            if let Some(p) = &self.definition.document.destroy_particle {
+                self.outputs.push((
+                    self.id,
+                    [x, y + 1, z + 50],
+                    self.motion.right,
+                    Command::Particle(relative(&self.definition.owner, p)?, [0; 3]),
+                ));
+            }
+            self.class_sound("CRYSTAL_BREAK");
+            if self.stage.field.gems.iter().all(|n| *n <= 0) {
+                self.damage_box_enabled = false;
+                self.set_wind(false, now)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// 634F90、635010 分别挂接和卸下运转中的动作、循环声。
+    fn set_wind(&mut self, on: bool, now: i32) -> Result<()> {
+        if self.stage.device.active == on {
+            return Ok(());
+        }
+        self.stage.device.active = on;
+        if on {
+            self.attach_slots(now, &[(0, 1), (1, 100)])?;
+            self.start_object_loop("FAN_ROTATE_LOOP");
+            self.start_object_loop("FAN_WIND_BLOW_LOOP");
+        } else {
+            self.attached.retain(|a| !matches!(a.layer, 1 | 100));
+            self.stop_object_loop();
+            self.stage.device.targets.clear();
+        }
+        Ok(())
+    }
+
+    /// 634DE0、635730 每次重建受风角色，两个方向均使用相同的纵深范围。
+    fn wind_scan(&mut self, now: i32) -> Result<()> {
+        if !self.damage_box_enabled || now.wrapping_sub(self.stage.field.last) <= 250 {
+            return Ok(());
+        }
+        self.stage.field.last = now;
+        let [x, y, _] = self.position();
+        let targets = &mut self.stage.device.targets;
+        targets.clear();
+        targets.extend(
+            self.scene
+                .iter()
+                .filter(|c| {
+                    c.alive
+                        && matches!(c.kind, Kind::Character(_) | Kind::Apc)
+                        && !matches!(c.key, Key::Summon(_))
+                        && (y - 30..=y + 70).contains(&c.position[1])
+                        && if self.motion.right {
+                            c.position[0] > x
+                        } else {
+                            c.position[0] < x
+                        }
+                })
+                .filter_map(|c| c.network),
+        );
+        let on = !targets.is_empty();
+        self.set_wind(on, now)
+    }
+
+    /// 638F00 预告由状态二分发，6390EF 生成通知用 OBJ 字符串第三槽。
+    pub(in crate::passive_object) fn dm_notice(&mut self, slot: usize) -> bool {
+        if !matches!(self.definition.index, 4650..=4652) {
+            return false;
+        }
+        let strings = &self.definition.document.string_data;
+        if strings.len() > slot {
+            self.stage.field.notices |= 1 << slot;
+            if slot == 0
+                && let Some(tag) = strings.get(1)
+            {
+                let tag = tag.clone();
+                self.class_sound(&tag);
+            }
+        }
+        true
+    }
+
+    /// 一帧可能同时经过预告和生成时刻。按脚本槽序交付一次。
+    pub fn take_field_notice(&mut self) -> Option<&str> {
+        let flags = &mut self.stage.field.notices;
+        if *flags == 0 {
+            return None;
+        }
+        let slot = flags.trailing_zeros() as usize;
+        *flags &= *flags - 1;
+        self.definition
+            .document
+            .string_data
+            .get(slot)
+            .map(String::as_str)
+    }
+
+    /// 638EB0、639140 统一按脚本恢复候选列表，收包和控制端使用同一份取值范围。
+    fn fairy_choices(&self) -> Result<Vec<u32>> {
+        let data = &self.definition.document.int_data;
+        let id = self.definition.index;
+        Ok(match id {
+            4613 => (20..=26)
+                .flat_map(|n| [0, 1, 2, 10, 11, 12].map(|s| n * 100 + s))
+                .collect(),
+            4650..=4652 => data[2..2 + data[1] as usize]
+                .iter()
+                .map(|&id| id as u32)
+                .collect(),
+            _ => vec![id.checked_sub(2000).context("invalid fairy factory")?],
+        })
+    }
+
+    /// 638D30 和 638E00 在子对象离场时重新计时。场上存活者阻止下一次创建。
+    pub(super) fn update_field(&mut self, actor: &ObjectWorld, now: i32) -> Result<()> {
+        if self.kind() == Some(Breakable::WindShaker) {
+            return self.wind_scan(now);
+        }
+        if self.remote || matches!(self.definition.index, 1008..=1014) {
+            return Ok(());
+        }
+        if self.definition.index == 48047 {
+            return self.snowfall(now);
+        }
+        if self.stage.field.occupied {
+            let parent = Some(self.candidate().key);
+            if !actor
+                .instances
+                .iter()
+                .any(|o| !o.dead && o.master == parent && o.fairy().is_some())
+            {
+                self.stage.field.occupied = false;
+                self.stage.field.last = now;
+            }
+            return Ok(());
+        }
+        let elapsed = now.wrapping_sub(self.stage.field.last);
+        let delay = *self
+            .definition
+            .document
+            .int_data
+            .first()
+            .context("missing fairy period")?;
+        let dm = matches!(self.definition.index, 4650..=4652);
+        let first = self.stage.hits == 0;
+        let immediate = dm
+            && first
+            && self
+                .definition
+                .document
+                .int_data
+                .get(2 + self.definition.document.int_data[1] as usize)
+                .is_some_and(|&n| n != 0);
+        if dm && !self.stage.field.warned && (0..=5000).contains(&(delay - elapsed)) {
+            self.device_state(2, vec![], now)?;
+            self.stage.field.warned = true;
+        }
+        if elapsed < delay && !immediate {
+            return Ok(());
+        }
+        let choices = self.fairy_choices()?;
+        let i = if self.definition.index == 4613 {
+            crate::character::damage::system_milliseconds() as usize % choices.len()
+        } else if dm && !first {
+            crate::random::next_15_bits(&mut self.random.seed) as usize % choices.len()
+        } else {
+            0
+        };
+        let mut pos = self.position();
+        if dm {
+            pos[2] += 53;
+            self.dm_notice(2);
+        }
+        self.map_child(choices[i], 0, pos, String::new(), self.motion.right.into());
+        self.stage.field.occupied = true;
+        self.stage.field.warned = false;
+        self.stage.hits += 1;
+        Ok(())
+    }
+
+    /// 6BCAC0 取 11 类型。未交付 16 或 2E 的阵与预备动作不是活动对象。
+    fn snow_targets(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.scene
+            .iter()
+            .filter(|c| {
+                c.alive
+                    && !matches!(c.key, Key::Summon(_))
+                    && matches!(c.kind, Kind::Character(_) | Kind::Monster(_) | Kind::Apc)
+            })
+            .map(|c| c.position)
+    }
+
+    /// 6BCCC0、6BCC20 只取在场活动对象，每轮无放回抽取，预警和落雪使用原两次创建。
+    fn snowfall(&mut self, now: i32) -> Result<()> {
+        let data = &self.definition.document.int_data;
+        if now.wrapping_sub(self.stage.field.last) <= data[0] {
+            return Ok(());
+        }
+        self.stage.field.last = now;
+        if self.stage.hits >= data[2]
+            || (crate::random::next_time_random(
+                None,
+                &mut self.random,
+                &mut crate::character::damage::system_milliseconds,
+            ) % 10000) as i32
+                >= data[1]
+        {
+            return Ok(());
+        }
+        let mut positions: Vec<_> = self.snow_targets().collect();
+        for i in 1..positions.len() {
+            let other = crate::random::next_15_bits(&mut self.random.seed) as usize % (i + 1);
+            positions.swap(i, other);
+        }
+        for [x, y, _] in positions.into_iter().take(data[3].max(0) as usize) {
+            self.drop_snow([x, y, 400]);
+            self.stage.hits += 1;
+        }
+        Ok(())
+    }
+
+    /// 6BCC1C 为选中的活动对象提交一次预警，子物件由同一条 15 创建。
+    pub(crate) fn drop_snow(&mut self, pos: [i32; 3]) {
+        let request = self.snow_request(pos);
+        self.outputs.push((
+            self.id,
+            self.position(),
+            self.motion.right,
+            Command::Create(request),
+        ));
+    }
+
+    /// 6BCC30 四项分别为标记偏移、速度、类型。48045 直接以 Z=400 下落。
+    fn snow_request(&self, pos: [i32; 3]) -> crate::action::Create {
+        let mut c = self.map_request(48045, 0, pos, String::new(), ObjectDirection::Neutral);
+        let params = [0, 0, 90, 2];
+        c.warning = Some(params);
+        c.warning_parameters = Some(params.map(crate::action::Number::Fixed));
+        c
+    }
+}
+
+impl ObjectWorld {
+    /// 638D30、638E00 在吸收当帧唤醒父对象，不把下一帧的间隔算进等待时间。
+    pub fn fairy_removed(&mut self, child: &PassiveObject, now: i32) {
+        if !child.dead || child.fairy().is_none() {
+            return;
+        }
+        if let Some(o) = self
+            .instances
+            .iter_mut()
+            .find(|o| o.stage.field.occupied && child.master == Some(o.candidate().key))
+        {
+            o.stage.field.occupied = false;
+            o.stage.field.last = now;
+        }
+    }
+
+    /// 15 的发送席、MAP 身份、模板、位置、方向和在场子实例均须匹配。
+    pub fn receive_factory_child(
+        &mut self,
+        pvf: &Archive,
+        p: &StationaryObjectPacket<0>,
+        actor: &mut Self,
+        now: i32,
+    ) -> Result<Option<bool>> {
+        let Some(o) = self.instances.iter_mut().find(|o| {
+            o.remote
+                && !o.dead
+                && o.peer_id == p.owner
+                && field_object(o.definition.index)
+                && (4000..=4652).contains(&o.definition.index)
+        }) else {
+            return Ok(None);
+        };
+        let dm = matches!(o.definition.index, 4650..=4652);
+        let mut pos = o.position();
+        if dm {
+            pos[2] += 53;
+        }
+        let choices = o.fairy_choices()?;
+        if !actor.remote
+            || p.position.map(i32::from) != pos
+            || p.direction != o.motion.right.into()
+            || p.parameter != 0
+            || !choices.contains(&u32::from(p.index))
+            || (dm && o.stage.hits == 0 && u32::from(p.index) != choices[0])
+            || actor
+                .instances
+                .iter()
+                .any(|c| !c.dead && c.master == Some(o.candidate().key) && c.fairy().is_some())
+        {
+            return Ok(Some(false));
+        }
+        let mut request = o.map_request(p.index.into(), 0, pos, String::new(), p.direction);
+        request.controller = Some(p.identity);
+        let n = actor.expected_children.len();
+        actor.expected_children.push((p.owner.unwrap(), request));
+        let result = actor.receive_child(pvf, p, now);
+        actor.expected_children.truncate(n);
+        let accepted = result?;
+        if accepted {
+            o.stage.hits += 1;
+            o.dm_notice(2);
+        }
+        Ok(Some(accepted))
+    }
+
+    /// 落雪由房主选点。接收方只放行有原 MAP 宿主和匹配三轴预警资料的对象。
+    pub fn receive_snow_warning(
+        &self,
+        pvf: &Archive,
+        p: &StationaryObjectPacket<24>,
+        actor: &mut Self,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(o) = self
+            .instances
+            .iter()
+            .find(|o| o.remote && !o.dead && o.peer_id == p.owner && o.definition.index == 48047)
+        else {
+            return Ok(false);
+        };
+        let data = WarningData::header(&p.data)?;
+        if data.position != [p.position[0], p.position[1], 400]
+            || data.index != 48045
+            || data.level != 0
+            || data.speed != 90
+            || data.direction != 4
+            || p.parameter != 2
+            || p.position[2] != 0
+            || p.index != 48012
+            || p.direction != o.motion.right.into()
+        {
+            return Ok(false);
+        }
+        let mut c = o.snow_request(data.position.map(i32::from));
+        c.controller = Some(p.identity);
+        let n = actor.expected_children.len();
+        actor.expected_children.push((p.owner.unwrap(), c));
+        let result = actor.receive_act_warning(pvf, p, now);
+        actor.expected_children.truncate(n);
+        result
+    }
+}
+
+impl FieldContact {
+    /// 6291A0 的表以受体而非地刺为键。严格超过两秒才重开，未相交不占用。
+    pub fn needle_contact(&mut self, now: i32) -> bool {
+        if self.needle.is_some_and(|t| now.wrapping_sub(t) <= 2000) {
+            return false;
+        }
+        self.needle = Some(now);
+        true
+    }
+
+    /// 632080 由首个沼泽扫描全场。同一受体跨过相邻池子时保留原挂接和静止计时。
+    pub(crate) fn scan_swamp(
+        &mut self,
+        world: &ObjectWorld,
+        foot: crate::world::CollisionFootprint,
+        active: bool,
+        now: i32,
+    ) {
+        if !active || self.next_scan.is_none_or(|t| now.wrapping_sub(t) >= 0) {
+            self.next_scan = Some(now.wrapping_add(50));
+            let pool = world.instances.iter().find(|o| {
+                active
+                    && foot.position[2] >= 0
+                    && !o.dead
+                    && matches!(o.definition.index, 1008..=1013)
+                    && o.footprint().overlaps(&foot)
+            });
+            if pool.is_none() {
+                self.swamp = None;
+                self.still = None;
+            } else if self.swamp.is_none()
+                && let Some(o) = pool
+            {
+                let d = &o.definition.document.int_data;
+                self.swamp = Some((o.local_identity(), d[7], d[8]));
+            }
+        }
+    }
+
+    /// 631850 先写移动与跳跃两项百分比，只有 211 类型再各乘 0.5。
+    pub(crate) fn swamp_changes(
+        &self,
+        monster: bool,
+    ) -> impl Iterator<Item = dnf_pvf::equipment::ChangeStatus> {
+        self.swamp.into_iter().flat_map(move |_| {
+            [11, 8].map(|kind| dnf_pvf::equipment::ChangeStatus {
+                kind,
+                percent: true,
+                value: if monster { -40. * 0.5 } else { -40. },
+            })
+        })
+    }
+
+    /// 631A50 按实例计静止时长。先检查上一段计时，再按本帧方向开始或撤销下一段。
+    pub(crate) fn swamp_request(
+        &mut self,
+        moving: bool,
+        controlling: bool,
+        z: i32,
+        now: i32,
+    ) -> Option<(Identity, i32, i32)> {
+        let (id, status, level) = self.swamp?;
+        if status < 0 || !controlling {
+            return None;
+        }
+        let due = self.still.is_some_and(|t| now.wrapping_sub(t) > 1000);
+        if moving {
+            self.still = None;
+        } else if due || self.still.is_none() {
+            self.still = Some(now);
+        }
+        (due && z == 0).then_some((id, status, level))
+    }
+
+    /// 632080 用一份角色记录检查所有池子的并集。离开时投影自动撤掉两项变化。
+    pub fn advance(
+        &mut self,
+        world: &ObjectWorld,
+        actor: &mut crate::character::runtime::CharacterRuntime,
+        map: &crate::world::CNRDMap,
+        changes: &mut Vec<dnf_pvf::equipment::ChangeStatus>,
+        eligible: bool,
+        now: i32,
+    ) -> Result<()> {
+        use crate::character::{
+            active_status::{ActiveStatus, ActiveStatusSource},
+            runtime_resources::ActionOutput,
+        };
+        let active = eligible && !actor.hp.dead;
+        self.scan_swamp(world, actor.collision_footprint(), active, now);
+        let walking =
+            self.swamp.is_some() && actor.movement.directions != [MovementDirection::Stopped; 2];
+        if walking != self.walking {
+            self.walking = walking;
+            actor.resources.outputs.push(if walking {
+                ActionOutput::StatusLoop("R_WALK_SWAMP_LOOP".into(), 0x5191)
+            } else {
+                ActionOutput::StopSoundGroup(0x5191)
+            });
+        }
+        changes.extend(self.swamp_changes(false));
+        if let Some((id, status, level)) =
+            self.swamp_request(walking, actor.controlling, actor.position()[2], now)
+        {
+            let kind = ActiveStatus::from_id(status)?;
+            if !actor.has_active_status(kind) {
+                let mut slot = kind.parameters(
+                    &actor.resources.statuses.table,
+                    level,
+                    actor.queue.object_flags,
+                );
+                slot.probability = 100.;
+                actor.try_active_status(
+                    &slot,
+                    ActiveStatusSource {
+                        identity: Some(id),
+                        ..Default::default()
+                    },
+                )?;
+            }
+        }
+        // 6358F0 每至少 30 毫秒按实际经过时间移动。5BBF00 用整点通行查询，保留高度和动作。
+        let Some(id) = actor.network_identity else {
+            return Ok(());
+        };
+        let fans = || {
+            world.instances.iter().filter(|o| {
+                active
+                    && !o.dead
+                    && o.kind() == Some(Breakable::WindShaker)
+                    && o.stage.device.targets.contains(&id)
+            })
+        };
+        self.winds
+            .retain(|source, _| fans().any(|o| o.local_identity() == *source));
+        if actor.controlling {
+            for fan in fans() {
+                let last = self.winds.entry(fan.local_identity()).or_insert(now);
+                let dt = now.wrapping_sub(*last);
+                if dt < 30 {
+                    continue;
+                }
+                *last = now;
+                let d = &fan.definition.document.int_data;
+                let mut foot = actor.collision_footprint();
+                let step = |n: i32| ((n / 100) as f32 * dt as f32 * (1. / 30.)) as i32;
+                foot.position[0] += if fan.motion.right {
+                    step(d[1])
+                } else {
+                    -step(d[1])
+                };
+                foot.position[1] += step(d[2]);
+                if map.can_place_character(&foot, actor.floating_height, &[]) {
+                    actor.physics.axes[0].position = foot.position[0] as f32;
+                    actor.physics.axes[1].position = foot.position[1] as f32;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

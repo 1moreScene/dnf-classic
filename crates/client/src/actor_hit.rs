@@ -33,7 +33,7 @@ pub(crate) fn attempt_player_hit(
     target: &mut PlayerCharacter,
     object: Option<&mut PassiveObject>,
     direct: Option<CollisionBox>,
-    same_team: bool,
+    teams: [i32; 2],
     HitTiming {
         last_hit,
         last_stuck,
@@ -45,12 +45,13 @@ pub(crate) fn attempt_player_hit(
         && o.excludes_target(id) {
         return Ok(None);
     }
-    if object.is_none() && !source.attack_enabled {
+    // 4FAF50 指定的直接接触不经过 51D8C0 的攻击框登记，抓取确认后本体已关闭普通碰撞。
+    if direct.is_none() && object.is_none() && !source.attack_enabled {
         return Ok(None);
     }
 
     let now = source.resources.now_ms;
-    let target_id = if same_team || target.skill_environment.modifier.ai.is_some() || attacker.skill_environment.modifier.ai.is_some() {
+    let target_id = if source.regeneration_scene.pvp_elapsed_ms.is_some() || teams[0] == teams[1] || target.skill_environment.modifier.ai.is_some() || attacker.skill_environment.modifier.ai.is_some() {
         dnf_game::combat::hit_history::HitHistory::party_target(
             target.runtime.network_identity.context("target missing")?,
         )
@@ -74,7 +75,7 @@ pub(crate) fn attempt_player_hit(
         object: object.as_deref(),
         source: Some(source),
         target,
-        same_team,
+        teams,
         contact: None,
         packet: None,
         history_count,
@@ -140,7 +141,7 @@ pub(crate) fn checked_object_hit(
         last_stuck,
         random: &mut random,
         clock: &mut clock,
-        same_team: false,
+        teams: [0, 1],
     };
     dispatch_hit(
         HitDispatchRequest {
@@ -155,7 +156,7 @@ pub(crate) fn checked_object_hit(
     Ok(env.packet)
 }
 struct Environment<'a> {
-    same_team: bool,
+    teams: [i32; 2],
     object: Option<&'a PassiveObject>,
     source: Option<&'a CharacterRuntime>,
     target: &'a mut PlayerCharacter,
@@ -205,12 +206,12 @@ impl HitEnvironment for Environment<'_> {
             attribute_source_is_target: false,
             attribute_source_confused: self.source().has_active_status(ActiveStatus::Confuse),
             target_flags: self.target.runtime.queue.object_flags,
-            mode: 0,
+            mode: if self.source().regeneration_scene.pvp_elapsed_ms.is_some(){4}else{0},
             attacker_character_present: true,
             target_character_present: true,
             mode6_relation_flag: false,
-            attacker_team: self.object.and_then(|o| o.candidate().team).unwrap_or(0),
-            target_team: i32::from(!self.same_team),
+            attacker_team: self.object.and_then(|o| o.candidate().team).unwrap_or(self.teams[0]),
+            target_team: self.teams[1],
         }
         .is_enemy(|_| {}))
     }
@@ -295,9 +296,11 @@ impl HitDispatchEnvironment for Environment<'_> {
         // 43E50C 对未命中目标返回 3B9ACA00，不能用 -1 进入小于 50 的分支。
         Ok(self.last_hit.map_or(0x3b9aca00, |last| self.now.wrapping_sub(last)))
     }
-    /// 本场景只有一个攻击者。
+    /// 4FAF50 区分上次碰撞的物件身份，同一角色的不同攻击物件不能合并。
     fn same_previous_attacker(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
-        Ok(self.last_hit.is_some())
+        Ok(self.target.runtime.damage.last_collision.is_none_or(|id| {
+            Some(id) == self.object.map(PassiveObject::local_identity).or(self.source().network_identity)
+        }))
     }
     /// 原共同背击判定，包括伤害存在门。
     fn is_back_attack(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
@@ -311,11 +314,15 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
     /// 4FB0EE 单独读 +338，不能重复应用已经进 ATK 的装备值。
     fn attacker_stuck_modifier(&mut self, _attacker: u32) -> Result<f32> {
+        // 场地机关和精灵没有角色攻击源，不能把受击者的装备当成机关的命中修正。
+        if self.source.is_none() && self.object.is_some_and(|o| o.device_attack() || o.fairy().is_some()) {
+            return Ok(0.);
+        }
         Ok(self.source().attributes.stuck_on_attack)
     }
-    /// 初始角色的 STUCK 点数仍查询当前属性，普通模式无受击保护及背击追加。
+    /// 受击动作累计只在决斗场生效，和抗性点数一起交给公共 STUCK 分派。
     fn target_stuck_modifier(&mut self, _target: u32, _attacker: u32) -> Result<f64> {
-        Ok(f64::from(
+        Ok(self.target.runtime.damage.stuck_bonus() + f64::from(
             (f64::from(
                 self.target
                     .runtime
@@ -324,9 +331,9 @@ impl HitDispatchEnvironment for Environment<'_> {
             ) * f64::from(0.1_f32)) as f32,
         ))
     }
-    /// 本地普通场景未开启 PvP STUCK 恢复缩放。
+    /// 4FB124 按实际战斗场景选择恢复插值。
     fn scale_stuck_modifiers(&mut self) -> bool {
-        false
+        self.target.runtime.regeneration_scene.pvp_elapsed_ms.is_some()
     }
     /// 保留实际发生 STUCK 的本体时钟。
     fn since_target_stuck_ms(&mut self, _target: u32) -> Result<i32> {
@@ -451,7 +458,7 @@ impl Impacts {
                 last_stuck: &mut last_stuck,
                 random: &mut random,
                 clock: &mut clock,
-                same_team: false,
+                teams: [0, 1],
             };
             let [x, y, z, w, d, h] = packet.contact.map(f32::from);
             env.dispatch_hit(

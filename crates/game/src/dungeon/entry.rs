@@ -78,8 +78,14 @@ fn review_boss_skill_snapshot() -> Result<()> {
 impl crate::jobs::player::PlayerCharacter {
     /// 跨房间的玩家和 APC 重新绑定物件世界、地图种子和动作时钟。
     pub fn place_in_room(&mut self, room: &Room, now: i32, point: [i32; 2]) -> Result<()> {
-        self.runtime.resources.statuses.room_seed = room.start.map_random_seed;
-        self.objects = Default::default();
+        self.runtime.resources.surface = room.movement_surface();
+        self.place_in_scene(room.start.map_random_seed, now, point)
+    }
+
+    /// 战场和待机酒馆共用角色落点、控制权和物件世界初始化。
+    pub fn place_in_scene(&mut self, seed: u32, now: i32, point: [i32; 2]) -> Result<()> {
+        self.runtime.resources.statuses.room_seed = seed;
+        self.objects.reset_for_room();
         self.refresh_object_source()?;
         self.objects.install_scene(
             self
@@ -126,6 +132,15 @@ impl super::PathGate {
 }
 
 impl Room {
+    /// 首次入场、过图和复活都读取这一房间的 DGN、MAP 与阴影状态。
+    pub fn movement_surface(&self) -> crate::character::character_entry::MovementSurface {
+        crate::character::character_entry::MovementSurface {
+            dungeon_index: i32::from(self.monster_difficulty.dungeon_index.unwrap_or_default()),
+            map_index: i32::from(self.map_index),
+            shadow_type: self.shadow_type,
+        }
+    }
+
     /// 550EED 使用角色 +44 的 UID 乘 MAP +50 的地图编号，48F550 在扣除足迹后依次抽取 X、Y。
     pub fn spawn(&self, actor_id: u16, footprint: [i32; 2]) -> Result<[i32; 2]> {
         self.spawn_at(
@@ -141,9 +156,18 @@ impl Room {
         footprint: [i32; 2],
         start_area: [i32; 4],
     ) -> Result<[i32; 2]> {
-        let mut random = SeededRandom {
-            seed: u32::from(actor_id) * u32::from(self.map_index),
-        };
+        self.spawn_seeded(u32::from(actor_id) * u32::from(self.map_index),footprint,start_area)
+    }
+    /// 48F550 的伪随机序列也接收 132 传入的出生种子。
+    pub fn spawn_seeded(&self, seed:u32, footprint:[i32;2],start_area:[i32;4])->Result<[i32;2]>{
+        self.collision.spawn_seeded(seed,footprint,start_area)
+    }
+}
+
+impl CNRDMap {
+    /// 48F550 在通道或战场矩形内按种子选点，再按角色足迹校正。待机地图没有地下城 Room。
+    pub fn spawn_seeded(&self, seed:u32, footprint:[i32;2],start_area:[i32;4])->Result<[i32;2]>{
+        let mut random = SeededRandom {seed};
         let mut position = [0; 2];
         for (i, size) in footprint.into_iter().enumerate() {
             ensure!(size >= 0, "negative character footprint");
@@ -161,7 +185,7 @@ impl Room {
                 .all(|&v| (i32::MIN + 200..=i32::MAX - 200).contains(&v)),
             "invalid start area"
         );
-        self.collision.character_spawn_position(
+        self.character_spawn_position(
             CollisionFootprint {
                 position: [position[0], position[1], 0],
                 width: footprint[0],

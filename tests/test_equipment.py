@@ -757,6 +757,48 @@ class EquipmentSession(unittest.TestCase):
                 self.assertAlmostEqual(worn["[attack speed]"]["multiplier"],0.98)
                 self.assertAlmostEqual(after["[attack speed]"]["multiplier"],0.97)
 
+    def test_weapon_aura(self):
+        """用原 EXE 的等级选行和绘制指令合成参考图，逐像素比较武器、相邻身体和背景。"""
+        from reference_upgrade_aura import WeaponReference
+        reference = WeaponReference()
+        self.seed([(3, 9, 27000, 0, 17, b'', 0)]).close()
+        rect = (56, 54, 129, 147)
+        for level, option in [(0, 0), (1, 0), (12, 0), (12, 4), (15, 0), (21, 4)]:
+            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+                db.execute('UPDATE characters SET level=60')
+                db.execute('UPDATE character_items SET attribute=?, enhance_type=?, enhance_value=?',
+                           (level, option, 17 if option else 0))
+            events = [dict(type='wait_server')]
+            times = [0, 100, 350, 500, 717] if level == 12 else [600]
+            previous = 0
+            for ms in times:
+                events += [dict(type='tick', milliseconds=ms-previous),
+                           dict(type='checkpoint', name=str(ms), screenshot=str(self.root/f'{level}-{option}-{ms}.png'))]
+                previous = ms
+            self.ui(events, f'aura-{level}-{option}')
+            for ms in times:
+                reference.sample(level, int(bool(option)), ms)
+                reference.selection(ms, actor=True, equipment=[39400,40600,41000,41800,27000])
+                actual = region(b''.join(png(self.root/f'{level}-{option}-{ms}.png')[2]), rect)
+                self.assertTrue(actual == region(reference.canvas, rect), (level, option, ms))
+
+    def test_weapon_aura_swap(self):
+        """城镇中原地换同编号的增幅、强化与普通武器，武器层随换装应答刷新。"""
+        from test_item_hover import OPEN, checkpoint
+        self.seed([(space, slot, 27000, 0, 17, b'', 0) for space, slot in [(0,9),(0,10),(3,9)]]).close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60')
+            db.execute('UPDATE character_items SET attribute=12,enhance_type=3,enhance_value=17 WHERE space=3')
+            db.execute('UPDATE character_items SET attribute=44 WHERE space=0 AND slot=9')
+        events = OPEN + [dict(type='tick', milliseconds=213), checkpoint('amp')]
+        events += right_click(348, 220) + [checkpoint('upgrade')]
+        events += right_click(378, 220) + [checkpoint('plain')]
+        events += right_click(348, 220) + [checkpoint('back')]
+        points = self.ui(events, 'aura-swap')[0]['checkpoints']
+        for name, expected in [('amp', [25,25]), ('upgrade', [24,24]), ('plain', []), ('back', [25,25])]:
+            states = points[name]['ui']['states']
+            self.assertEqual([s['weapon_attribute'] for s in states if 'weapon_attribute' in s], expected, name)
+
     def test_upgrade_appearance(self):
         """实例经 SQLite 和 USERINFO1 到面板，验证独立追加及智力未重复结算。"""
         self.seed([(3,9,27000,0,17,b'',0)]).close()

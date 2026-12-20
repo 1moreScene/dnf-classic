@@ -1,0 +1,416 @@
+{
+  "exe": {
+    "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+    "base": "0x400000",
+    "ranges": [
+      {
+        "start": "0091D200",
+        "end_exclusive": "0091D449",
+        "meaning": "技能区段选择",
+        "sha256": "28bcf7616981caaac5f9ed26deb91656d98569263c4fb6b583c47c63a45ec0b6"
+      },
+      {
+        "start": "0056450C",
+        "end_exclusive": "0056499F",
+        "meaning": "转职及二次转职可学等级上限",
+        "sha256": "8a2bb95483b07f99b34be70fd3e35f26e2b6a8b7173ae48395744274025ae0d5"
+      },
+      {
+        "start": "004D9B00",
+        "end_exclusive": "004D9B40",
+        "meaning": "角色等级参数转发",
+        "sha256": "4d6d7c591e1bcd3db5069e52cba555f10fdcfb46d8e748c860de34f4c2d38b65"
+      },
+      {
+        "start": "00562690",
+        "end_exclusive": "00562990",
+        "meaning": "等级列和伤害列两条入口",
+        "sha256": "f8bea085eb3843cae18fb5fc74cc8b97c1bd2571daaa4430d7d87c5465eb0ff1"
+      },
+      {
+        "start": "0044C490",
+        "end_exclusive": "0044C576",
+        "meaning": "普通频道每行十三个倍率和基准等级",
+        "sha256": "2579f72c07cab01e2eae339714956889a7f6f385e6871c5a4b41b8bb046e28e9"
+      },
+      {
+        "start": "0044C7C4",
+        "end_exclusive": "0044C855",
+        "meaning": "从属对象、技能伤害及冷却声明",
+        "sha256": "e8ac5bbe0c1fc5cee649c79c6ffe93c5ef7701dcf6e2d405bf3dbc0af69cdaa3"
+      },
+      {
+        "start": "00B19D60",
+        "end_exclusive": "00B19E18",
+        "meaning": "规则表及基准等级选择",
+        "sha256": "a656ddf416e06ab7f48ecb2f0f2b2b927fcef5281846af5d16764b1beeb3530c"
+      },
+      {
+        "start": "00B1AF30",
+        "end_exclusive": "00B1B13F",
+        "meaning": "登记等级和列寻址",
+        "sha256": "9e1b09687d1e873407ed3820e35f935d458d20cc5fc3f5113be695f12cc89de4"
+      },
+      {
+        "start": "0044A0D0",
+        "end_exclusive": "0044A17C",
+        "meaning": "按等级分派",
+        "sha256": "36be11fcaa3746969ce058934fddaffaa09950da709e4e84ba59536233a96a0e"
+      },
+      {
+        "start": "0044AB70",
+        "end_exclusive": "0044AC88",
+        "meaning": "按基准等级与对象分派",
+        "sha256": "a7f2c7d2e68c3bbac5de82c9be405eacc9ca1e6916ab245a0effefca52d1dde0"
+      },
+      {
+        "start": "00451B60",
+        "end_exclusive": "00451BB4",
+        "meaning": "房内对象查表",
+        "sha256": "6bd4c6ef7c999c62d4824f55a2840d2705f7ef64bbad4a083192c04860613fcb"
+      },
+      {
+        "start": "0056C54B",
+        "end_exclusive": "0056C602",
+        "meaning": "本人进房登记既有角色",
+        "sha256": "011fba2a375c5810810cfbc58a7257f2cf5c4bb69f444042171ba213cb8f6b9a"
+      },
+      {
+        "start": "0056BE73",
+        "end_exclusive": "0056BEB0",
+        "meaning": "新增角色登记",
+        "sha256": "9f9bb0262b19928f99d562fcf32355b57b2182100b499efc3f17c88d05f0799b"
+      },
+      {
+        "start": "00B1B390",
+        "end_exclusive": "00B1B5D0",
+        "meaning": "登记对象等级及从属对象分支",
+        "sha256": "836c8c8f7e86d95f3739883ea0a2e0a8a08a87823f845eda9dea2f8233889056"
+      },
+      {
+        "start": "00B1B9C0",
+        "end_exclusive": "00B1BB49",
+        "meaning": "读取角色等级后重算",
+        "sha256": "6d7767ed28bc78cdcdd9cd7c8b46c80207104d4d3df766d4b688831c8a134aa4"
+      },
+      {
+        "start": "004DB0E0",
+        "end_exclusive": "004DB0F0",
+        "meaning": "启动角色天平状态",
+        "sha256": "94b98e663acc9f06a682f0cd5f630f79c470e1a23637ceeff4174a52cdde80a7"
+      },
+      {
+        "start": "004EC9B0",
+        "end_exclusive": "004ECD50",
+        "meaning": "主动画、粒子、声音、停止与聊天",
+        "sha256": "b94ef4932137fd2146db83de58dcca485760f081f3d0604d0c1644b07fc44184"
+      },
+      {
+        "start": "004DE3C0",
+        "end_exclusive": "004DE766",
+        "meaning": "体力、基础 HP、属性与当前资源",
+        "sha256": "a8a71a9675af77063123cc2c9f5bfe403d3caa525f11e92c7fd93ddd457f6592"
+      },
+      {
+        "start": "004BDF40",
+        "end_exclusive": "004BE05D",
+        "meaning": "装备之前应用四维倍率",
+        "sha256": "8cdcb92ac19805b2be4a41ebcab9cd800090c6a0427170a39da9d857346996c1"
+      },
+      {
+        "start": "004DE204",
+        "end_exclusive": "004DE258",
+        "meaning": "入场记录的重量由十分位还原",
+        "sha256": "e5c28688911766aeb22dabfcc73e2c2779b7e7803f637ab0acd444580e17bdd2"
+      },
+      {
+        "start": "004BFD60",
+        "end_exclusive": "004BFFAE",
+        "meaning": "重算时按顺序复制各组属性",
+        "sha256": "a51136cea4fbd9057238fc44fa88da09b82360a009d778e82707039a7a7b40b5"
+      },
+      {
+        "start": "004C56E1",
+        "end_exclusive": "004C5777",
+        "meaning": "复制重量基值与倍率",
+        "sha256": "1501b0688bcb249ada9d376595544dc5b65479c4f9872c6b745ac75d92d8ff45"
+      },
+      {
+        "start": "007A6880",
+        "end_exclusive": "007A6897",
+        "meaning": "按组号选取角色属性",
+        "sha256": "68d046fd2bbc398fd7217b46f51d9319d78fe90256682b768c06576fbc63aa1d"
+      },
+      {
+        "start": "004CD380",
+        "end_exclusive": "004CD3B3",
+        "meaning": "受击者的有效重量",
+        "sha256": "567980e22db396268fb7f13681fd1e0f71fcfedc2ae0aaae95edca88e6856d54"
+      },
+      {
+        "start": "004C8BB0",
+        "end_exclusive": "004C8BE7",
+        "meaning": "浮空力、重量与速度换算",
+        "sha256": "2eb353e433193b44d248e916bbc3e69bf74c01c7033c8581064c2402c0c9f809"
+      },
+      {
+        "start": "004CA6DA",
+        "end_exclusive": "004CA89B",
+        "meaning": "受击时读取结算重量并按固定重力求距离",
+        "sha256": "2f333177b006584c41f1e3f9bb3ebd14baa72515ae37560e118c8eb12d24508b"
+      },
+      {
+        "start": "004C9260",
+        "end_exclusive": "004C94AC",
+        "meaning": "地图重力、浮空累计与重设加速度",
+        "sha256": "f25e3df8696aa1517750e6eba340f7d690d97708479b525ca86f484b3df22e16"
+      },
+      {
+        "start": "004CAB97",
+        "end_exclusive": "004CAC84",
+        "meaning": "浮空距离取样与写入竖直运动",
+        "sha256": "10aafe3c12fb1f35a0432739097577825b68db6208c4ea9e88428e993d0cc147"
+      },
+      {
+        "start": "0045B7C0",
+        "end_exclusive": "0045B864",
+        "meaning": "装备固定 HP",
+        "sha256": "5eb9cfd0a636dc1a9b62d6a43a9c48d6a0f125a26514dce7dc0b1671ad57006e"
+      },
+      {
+        "start": "0045E925",
+        "end_exclusive": "0045E9A6",
+        "meaning": "固定属性追加",
+        "sha256": "76e74a86e11432b649276a67ee8f33f2af1168835beb0bf385356d8f105d700e"
+      },
+      {
+        "start": "005B0E8E",
+        "end_exclusive": "005B0FE6",
+        "meaning": "附加状态 HP 和 MP",
+        "sha256": "c2c7cf88f51b6dcf38595a52987af415d503d58ed91bf0ba5696d095432cd6c0"
+      },
+      {
+        "start": "004BCCC0",
+        "end_exclusive": "004BCE2A",
+        "meaning": "角色攻击力",
+        "sha256": "e3a43c5e8505a70becf6cf5cde439a615e2e101ed51b164b38002936ec9e3bfc"
+      },
+      {
+        "start": "009366A0",
+        "end_exclusive": "009367A0",
+        "meaning": "伤害攻击端",
+        "sha256": "f75a3f33f1697b14f14d546de7a953bd360be70213b751761732c1c47d364bb7"
+      },
+      {
+        "start": "00936960",
+        "end_exclusive": "00936AC0",
+        "meaning": "伤害防御端",
+        "sha256": "38759b731bc440714165a4d4a97e532c25ea1963787d1f686db4d3a3544dda5c"
+      },
+      {
+        "start": "009373F0",
+        "end_exclusive": "00937816",
+        "meaning": "攻防合并及无视防御",
+        "sha256": "dc9ca9ebb2fd92ee97d4644a113f99becfb42cbbd31aaa9638895a3fc4754182"
+      },
+      {
+        "start": "00B1C7D8",
+        "end_exclusive": "00B1C910",
+        "meaning": "交战切换",
+        "sha256": "9e51bb17a479f33f4811f69feb43bd3fdb5628cf05c52c56e067f92cc3308fa1"
+      },
+      {
+        "start": "00434E80",
+        "end_exclusive": "00434EE0",
+        "meaning": "复活回调",
+        "sha256": "dcb5b823b6d80972f61f3f503c525d28db7fa27f064d8c9b0f5df281f3d2fb3a"
+      },
+      {
+        "start": "004E0950",
+        "end_exclusive": "004E0B60",
+        "meaning": "遍历生效技能启动开场冷却",
+        "sha256": "0f9fe4e52de42428b05e6037b57bdd5403ac75f2875a7ab58b745534470a62ea"
+      }
+    ],
+    "calls": {
+      "0056C590": "004DB0E0",
+      "0056BE9F": "004DB0E0",
+      "0056C585": "00B1B9C0",
+      "00B1BB24": "00B1B390",
+      "00B1C906": "004E0950",
+      "00434EB5": "004E0950",
+      "004DE456": "0044A0D0",
+      "0056291A": "0044A0D0",
+      "00562929": "0044A0D0",
+      "0045B7EE": "0044AB70",
+      "0045E94E": "0044AB70",
+      "005B0EBC": "0044AB70",
+      "005B0F97": "0044AB70",
+      "0078EA2A": "0044AB70",
+      "0079F568": "0044AB70",
+      "0079F5BF": "0044AB70",
+      "004BDF94": "0044ABC0",
+      "004BDFCB": "0044ABC0",
+      "004BE002": "0044ABC0",
+      "004BE039": "0044ABC0",
+      "004BCE02": "0044ABC0",
+      "00936772": "0044ABC0",
+      "00936A5D": "0044ABC0",
+      "00937724": "0044ABC0",
+      "009377AC": "0044ABC0",
+      "009377E6": "0044ABC0",
+      "005628E7": "00449F70",
+      "00562978": "00449F70",
+      "004CF6DA": "004BFF90",
+      "004BFF9B": "004BDF40",
+      "004BFFA3": "004BFD60",
+      "004BDF5E": "004C4AA0",
+      "004BFE06": "004C4AA0",
+      "004BFE68": "004C4AA0",
+      "004CA6E2": "004CD380",
+      "004CA841": "004C8BB0",
+      "004CA867": "004C8BB0",
+      "004CA87A": "004C9260",
+      "004C9395": "004C9260",
+      "004C93A5": "004C9260",
+      "004C94A1": "004C9380",
+      "004CAC4C": "004C9380",
+      "004C93B8": "00522C00",
+      "004CAC7F": "00522B60",
+      "00562786": "00562690",
+      "0056282D": "00562690",
+      "00562863": "00562690",
+      "0056287C": "00562690",
+      "0056289C": "00562690",
+      "005628B5": "00562690",
+      "0079D168": "00562760",
+      "0079D19B": "00562760",
+      "006F02FB": "004D9B00",
+      "006F0328": "004D9B00",
+      "0070D9A5": "004D9B00",
+      "0070D9D2": "004D9B00",
+      "0074741F": "00562760",
+      "00747452": "00562760",
+      "0076C8AC": "004D9B00",
+      "0076C8D9": "004D9B00",
+      "007945E6": "004D9B00",
+      "00794616": "004D9B00",
+      "006F271E": "004D9B00",
+      "006F274B": "004D9B00",
+      "00677826": "004D9B00",
+      "00677859": "004D9B00",
+      "0074E9D0": "00562760",
+      "0074E9EC": "00562760",
+      "0074EA35": "00562760",
+      "0074EA51": "00562760",
+      "0076DECD": "004D9B00",
+      "0076DEFF": "004D9B00",
+      "0076E1C7": "004D9B00",
+      "0076E1F9": "004D9B00",
+      "0075DD41": "00562760",
+      "0075DD62": "00562760",
+      "004E23F6": "00562760",
+      "005F21F3": "00562760",
+      "005F2255": "00562760",
+      "00794F0F": "004D9B00",
+      "00795150": "004D9B00",
+      "00795187": "004D9B00",
+      "0079576C": "004D9B00",
+      "00795805": "004D9B00",
+      "0079596D": "004D9B00",
+      "0079AAE8": "004D9B00",
+      "0079AB1A": "004D9B00",
+      "0079AF63": "004D9B00",
+      "0079CB53": "00562760",
+      "0079CC02": "004D9B00",
+      "00798171": "004D9B00",
+      "007986A7": "004D9B00",
+      "0079A85D": "004D9B00",
+      "0079A88F": "004D9B00",
+      "0079A935": "004D9B00",
+      "0079A967": "004D9B00",
+      "0079AA34": "004D9B00",
+      "0079AA66": "004D9B00",
+      "00797855": "004D9B00",
+      "007891B5": "004D9B00",
+      "00789211": "004D9B00",
+      "00789231": "004D9B00",
+      "0079643A": "004D9B00",
+      "0078ADF8": "004D9B00",
+      "0078AE2D": "004D9B00",
+      "00795FD5": "004D9B00",
+      "0078AB6A": "004D9B00",
+      "0078887D": "004D9B00",
+      "0079C9D4": "004D9B00",
+      "00790BBB": "00562760",
+      "00798F4F": "004D9B00",
+      "0078A05C": "004D9B00",
+      "0078A078": "004D9B00",
+      "0078944D": "004D9B00",
+      "007894FF": "004D9B00",
+      "0078951A": "004D9B00",
+      "00789DC0": "004D9B00",
+      "00789E60": "004D9B00",
+      "0079217A": "00562760",
+      "007925AD": "00562760",
+      "0078340D": "00562760",
+      "00783429": "00562760",
+      "00799F85": "004D9B00",
+      "007898F0": "004D9B00",
+      "00789913": "004D9B00",
+      "0078BF29": "004D9B00",
+      "0078BF42": "004D9B00",
+      "0078BF76": "004D9B00",
+      "0078BF8F": "004D9B00",
+      "0079B252": "004D9B00",
+      "0079B26B": "004D9B00",
+      "0078BAE5": "004D9B00",
+      "0078BB16": "004D9B00",
+      "0079BB19": "004D9B00",
+      "00787D4D": "004D9B00",
+      "0079E8FB": "004D9B00",
+      "0079E01A": "004D9B00",
+      "0079E0B3": "004D9B00",
+      "00785EBF": "004D9B00"
+    },
+    "libra": {
+      "004ECA91": "Common/Etc/Animation/LevelNormalizeLibra.ani",
+      "004ECB6A": "Common/Etc/Particle/LevelNormalize.ptl",
+      "004ECBD0": 300,
+      "004ECBFA": 1920,
+      "004ECC2D": 2340
+    }
+  },
+  "pvf": {
+    "sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+    "skill_files": 755,
+    "with_pvp": 422,
+    "sections": 423,
+    "repeated": [
+      "skill/fighter/crashlowkick.skl"
+    ],
+    "nonempty": 372,
+    "tags": {
+      "[cool time]": 162,
+      "[level info]": 354,
+      "[start cool time]": 125,
+      "[static data]": 100,
+      "[consume MP]": 37,
+      "[casting time]": 32
+    },
+    "pvp_ani": [
+      "common/etc/animation/pvplefttopnoise.ani",
+      "common/etc/animation/pvprighttopnoise.ani",
+      "common/etc/animation/pvpstartcount.ani",
+      "common/etc/animation/pvpsubnoise.ani",
+      "passiveobject/actionobject/breakableobject/animation/pvp_totem.ani"
+    ],
+    "libra_frames": 28,
+    "duration_ms": 2320,
+    "rows": 99,
+    "reference_levels": [
+      60
+    ],
+    "damage_rate": 0.75
+  }
+}

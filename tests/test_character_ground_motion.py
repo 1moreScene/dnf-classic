@@ -14,7 +14,7 @@ PROBE=Path(os.environ.get('GAME_ACTION_ENTRY_PROBE',ROOT/'target/town-review/deb
 
 def fixture():
     """各资源身份独立，移动资源不能偷用坐下或 Waiting，实际初始等待标志保持输入值。"""
-    case=source();case['environment']['motions']['Moving']=dict(body=0x20a4900,compound=None,attack=None);case['environment']['surface']=dict(terrain_kind=0,area_kind=0,special_floor=False)
+    case=source();case['environment']['motions']['Moving']=dict(body=0x20a4900,compound=None,attack=None);case['environment']['surface']=dict(dungeon_index=0,map_index=0,shadow_type='Normal')
     case['ground_operations']=[['Right','Stopped'],['Right','Stopped'],['Right','Down'],['Stopped','Stopped'],['Stopped','Stopped']]
     return case
 
@@ -50,8 +50,8 @@ class GroundMotionTests(unittest.TestCase):
         """地形范围和雪地区域优先级来自原分支；倍率应用后方向改变不能回头重选本帧分支。"""
         cases=[];rng=random.Random(0x4cc235)
         for terrain in range(-1,54):
-            for special,area in [(False,0),(True,0),(False,50019)]:
-                case=fixture();case['environment']['surface']=dict(terrain_kind=terrain,area_kind=area,special_floor=special)
+            for special,area in [(0,0),(1,0),(2,0),(0,50019),(1,50019)]:
+                case=fixture();case['environment']['surface']=dict(dungeon_index=terrain,map_index=area,shadow_type=('Normal','Mirror','MoreDarker')[special])
                 case['actor']['object_flags']=rng.choice([0,0x11,0x111]);case['environment']['rates']['1']=rng.choice([0,850,1000,1100]);case['rates']=case['environment']['rates']
                 case['environment']['input_directions']=rng.choice([['Right','Stopped'],['Stopped','Stopped'],['Left','Down']]);case['input_directions']=case['environment']['input_directions'];cases.append(case)
         self.compare(cases)

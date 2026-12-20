@@ -92,7 +92,9 @@ impl Client {
             }
         };
         self.send(op, &b)?;
-        let frame = self.wait(1, op)?;
+        // 本机 GM 也会主动下发其它任务的完成或触发应答。
+        let frame = self.wait_matching(1, op, |f| Ok(f.body.first()!=Some(&1)
+            || f.body.get(1..3)==Some(&request.id().to_le_bytes())))?;
         if let [0, e] = frame.body.as_slice() {
             return Ok(Reply::Error(*e));
         }

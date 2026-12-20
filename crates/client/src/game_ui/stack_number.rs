@@ -20,6 +20,7 @@ pub(super) enum StackAction {
     Discard(ItemAddress, DiscardKind),
     Mail(ItemAddress),
     Gift(ItemAddress),
+    Sell(ItemAddress, super::window::WindowHandle),
     Claim(u32),
 }
 
@@ -203,6 +204,10 @@ impl GameUi {
                 }
                 StackAction::Gift(source) if self.gift_active() => {
                     self.select_gift(source, request.pointer, amount)?;
+                    None
+                }
+                StackAction::Sell(source, shop) => {
+                    self.confirm_sale_amount(assets, source, shop, amount, request.pointer)?;
                     None
                 }
                 StackAction::Discard(source, kind) => {

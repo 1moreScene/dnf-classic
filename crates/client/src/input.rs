@@ -385,6 +385,14 @@ impl Scene {
             self.pressed = Some((i, hit.part));
             match hit.action {
                 Action::Edit => {
+                    if self.states[i].combo_skin.as_ref().is_some_and(|s| s.clear_on_click)
+                        && let Some(editor) = &mut self.states[i].editor
+                        && !editor.text.is_empty()
+                    {
+                        editor.replace("");
+                        self.states[i].selection = -1;
+                        self.emit(i, EventKind::TextChanged(String::new()));
+                    }
                     if let Some(p) = self.pointer {
                         self.caret_at(i, p[0], font, false)?;
                     }
@@ -460,11 +468,8 @@ impl Scene {
             return Ok(None);
         }
         if let Some((from, _)) = self.skill_source(pressed.0) {
-            if let Some(hit) = self.hit_record()
-                && let Some(target) = self.skill_slots.get(&hit.control)
-                && target.slot != from
-            {
-                self.emit(pressed.0, EventKind::SkillSlotMoved([from, target.slot]));
+            if let Some(event) = self.skill_drop(pressed.0, from) {
+                self.emit(pressed.0, event);
                 self.audio.play("ICON_DROP");
             }
             return Ok(None);

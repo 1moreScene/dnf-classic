@@ -117,6 +117,21 @@ pub struct Frame {
     pub parameters: Vec<Parameter>,
 }
 
+impl Frame {
+    /// AE0B6F 的 FF 表示当前帧不改写动画的阴影位。重复声明取最后一个。
+    pub fn shadow_override(&self) -> Option<bool> {
+        self.parameters
+            .iter()
+            .rev()
+            .find_map(|p| match (p.code, &p.value) {
+                (1, Value::Byte(value)) => Some(*value),
+                _ => None,
+            })
+            .filter(|v| *v != u8::MAX)
+            .map(|v| v != 0)
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Animation {
     /// 仅文本 ANI 有此字段，偏移均以解码后的 UTF-8 正文计。

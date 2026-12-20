@@ -45,7 +45,7 @@ impl Techniques {
             v.rank(SKILL) > 0 && self.loaded.contains(&SKILL),
             "unlearned illusion slash"
         );
-        let damage = v.level(SKILL, 0);
+        let damage = v.percent(SKILL, 0);
         let illusion = &mut self.illusion;
         illusion.received = false;
         illusion.notification = None;
@@ -116,7 +116,7 @@ impl Techniques {
                     skills: input.skills,
                     modifier: &mut input.environment.modifier,
                 };
-                res.motions.attack.damage_bonus = v.level(SKILL, 0) - 100;
+                res.motions.attack.damage_bonus = v.percent(SKILL, 0) - 100;
                 self.illusion.pending = c.controlling.then_some(20037);
                 res.play("SM_HOANYOUNG_FIN");
                 self.illusion.stage = 2;
@@ -160,7 +160,7 @@ impl Illusion {
         let value =
             |a: i32, b: i32| truncate_i32(interpolate_range(a as f32, b as f32, power, 100));
         (
-            value(v.level(SKILL, 1), v.level(SKILL, 2)) - 100,
+            value(v.percent(SKILL, 1), v.percent(SKILL, 2)) - 100,
             value(v.fixed(SKILL, 13), v.fixed(SKILL, 14)),
             value(v.fixed(SKILL, 16), v.fixed(SKILL, 17)) as u8,
         )
@@ -234,7 +234,7 @@ impl Illusion {
                 object.register_creation(owner, [u16::MAX, 0], motion, parameter, data)?;
             }
         } else {
-            let parameter = v.level(SKILL, 0) - 100;
+            let parameter = v.percent(SKILL, 0) - 100;
             pos[1] += 1;
             pos[2] += 1;
             let speed = r
@@ -348,7 +348,7 @@ impl Illusion {
             let p = StationaryObjectPacket::<4>::decode_with_secondary(body, owner)?;
             let speed = f32::from_le_bytes(p.data);
             if !p.direction.horizontal()
-                || h.parameter != v.level(SKILL, 0) - 100
+                || h.parameter != v.percent(SKILL, 0) - 100
                 || !speed.is_finite()
                 || speed <= 0.
                 || r.resources

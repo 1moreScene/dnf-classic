@@ -7,7 +7,7 @@ use dnf_protocol::{
 use dnf_pvf::equipment::{Catalog, Stackable};
 use rusqlite::{Connection, params};
 
-/// ConsumeTimedItem 的组编号与单件编号分开，冷却和增益各自按第三个维持位保存。
+/// ConsumeTimedItem 按组检查。疲劳药由 ConsumeSlotWithTimedState 保存全部非零冷却。
 pub(crate) fn activate(
     db: &Connection,
     character: i64,
@@ -30,7 +30,7 @@ pub(crate) fn activate(
     for (kind, duration) in [
         (
             0,
-            if cool.maintenance[2] {
+            if cool.maintenance[2] || dnf_game::inventory::fatigue_recovery(id, item).is_some() {
                 cool.duration_ms
             } else {
                 0

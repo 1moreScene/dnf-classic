@@ -1,0 +1,222 @@
+//! 固定战斗快照循环提交到实际隐藏窗口。生成对象、AI、网络和伤害结算不计入绘制耗时。
+use super::*;
+use crate::{canvas::Canvas, font::Font, window::Controller};
+use dnf_game::{
+    character::{StateRequest, movement::MovementDirection, state::CharacterState},
+    jobs::player::PlayerCharacter,
+};
+use std::collections::VecDeque;
+
+struct Frames(VecDeque<Scene>);
+
+impl Controller for Frames {
+    /// 固定画面不叠加随时间变化的帧率文字。
+    fn show_metrics(&self) -> bool {
+        false
+    }
+
+    /// 每次展示一个预生成的时间点，不按硬件速度跳过中间帧。
+    fn update(&mut self, scene: &mut Scene, _: &mut Assets, _: &mut Font) -> Result<bool> {
+        let mut next = self.0.pop_front().unwrap();
+        std::mem::swap(&mut next, scene);
+        self.0.push_back(next);
+        Ok(false)
+    }
+}
+
+/// 在洛兰放置四十个独立怪物并在其脚底坐标生成四属性命中，保留地图和人物。
+fn crowd(assets: &mut Assets, font: &mut Font) -> Result<VecDeque<Scene>> {
+    let (mut room, active) = meteor_test::setup(assets, 0)?;
+    let battle = &mut room.combat.battle;
+    let mut info = battle.monsters.remove(0).info;
+    info.is_box_monster = 1;
+    let mut hits = vec![];
+    for i in 0..40 {
+        let xy = [68 + 72 * (i % 8), 80 + 86 * (i / 8)];
+        let [x, y] = room.world.ground_position(xy);
+        info.monster_unique_id = 10000 + i as u16;
+        battle.release_box_monster(
+            &assets.pvf,
+            room.entry.room().unwrap(),
+            info.clone(),
+            [x, y, 0],
+            0,
+        )?;
+        hits.push(crate::hit_layers::tests::effect(
+            &room.world,
+            xy,
+            15,
+            i % 2 != 0,
+        ));
+    }
+    assert_eq!(battle.monsters.len(), 40);
+    let mut frames = VecDeque::new();
+    for t in (0..2000).step_by(10) {
+        room.combat.impacts.advance(hits.drain(..), assets, t)?;
+        if t == 0 {
+            assert_eq!(room.combat.impacts.len(), 480);
+        }
+        if room.combat.impacts.len() == 0 {
+            break;
+        }
+        for m in &mut room.combat.battle.monsters {
+            m.animation.advance(t)?;
+        }
+        let scene = room.scene(assets, font, &active)?;
+        let count = scene
+            .document()
+            .controls
+            .iter()
+            .filter(|c| c.name.starts_with("mob-"))
+            .count();
+        ensure!(count >= 40, "怪物主体数不足 {count}");
+        frames.push_back(scene);
+    }
+    Ok(frames)
+}
+
+/// 复用技能回归中的职业、输入和库存，截取持续吸附、爆发与魔狱血刹二段。
+fn skill(assets: &mut Assets, font: &mut Font, id: i32) -> Result<VecDeque<Scene>> {
+    let (mut room, mut active) = meteor_test::setup(assets, 0)?;
+    let [x, y] = room.world.ground_position([320, 340]);
+    room.world.follow_world([x, y]);
+    let mut frames = VecDeque::new();
+    if id == 85 {
+        let actor = &mut active.player;
+        actor.install_skills(&assets.pvf, &[[85, 1]])?;
+        room.view = ActorView::prepare(assets, actor, room.view.character.clone())?;
+        actor.runtime.resources.facing = MovementDirection::Right;
+        assert!(
+            actor
+                .runtime
+                .teleport(room.world.collision_map(), [x, y, 0])
+        );
+        for arguments in [vec![0, 0, 85, 600, 800, 1, 3, 3], vec![1]] {
+            actor.receive_state(&StateRequest {
+                state: CharacterState::Casting,
+                arguments,
+                priority: 1,
+                sent: true,
+            })?;
+        }
+        for now in (20..=3600).step_by(20) {
+            let actor = &mut active.player;
+            if now == 1900 {
+                actor.runtime.network_identity = Some([0x111, 23]);
+                actor.runtime.controlling = true;
+                actor.receive_state(&StateRequest {
+                    state: CharacterState::JobSpecific(46),
+                    arguments: vec![],
+                    priority: 1,
+                    sent: true,
+                })?;
+            }
+            actor.update(now, &Default::default(), None)?;
+            actor.apply_local_notifications()?;
+            actor.advance_particles(&assets.pvf)?;
+            if now >= 1900 {
+                frames.push_back(room.scene(assets, font, &active)?);
+            }
+        }
+    } else {
+        let mut actor =
+            PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 3)?;
+        actor.runtime.network_identity = Some([0x111, 23]);
+        actor.install_skills(
+            &assets.pvf,
+            &[[63, 1], [65, 1], [24, 1], [76, 1], [79, 1], [81, 1]],
+        )?;
+        actor.runtime.resources.facing = MovementDirection::Right;
+        room.view = ActorView::prepare(assets, &mut actor, room.view.character.clone())?;
+        active.player = actor;
+        let mut device = BindingInputContext::default();
+        let mut now = 0;
+        let mut seen = false;
+        for (skill, duration) in [(65, 1800), (76, 2000), (24, 2700), (79, 4800), (81, 5000)] {
+            let p = &mut active.player;
+            assert!(p.runtime.teleport(room.world.collision_map(), [x, y, 0]));
+            p.runtime.hp.value = p.runtime.attributes.integer("[hp max]")?;
+            p.skill_environment
+                .inventory
+                .observe(&dnf_protocol::inventory::Item {
+                    slot: 169,
+                    id: 3037,
+                    additional: 5,
+                    ..Default::default()
+                });
+            let entries = &mut p.runtime.skill_input.entries;
+            let slot = entries
+                .iter()
+                .position(|s| *s == Some(skill))
+                .context("missing shortcut")?;
+            entries.swap(0, slot);
+            for tick in (0..duration).step_by(20) {
+                now += 20;
+                let p = &mut active.player;
+                let bindings = &mut p.skill_environment.bindings;
+                device.primary.set_key(
+                    bindings.shortcuts[0],
+                    tick == 0 || skill == 79 && tick < 2200,
+                );
+                let held = bindings.sample(&mut device, &mut p.runtime, true);
+                p.update(now, &held, None)?;
+                p.apply_local_notifications()?;
+                p.skill_environment.inventory.take_request();
+                p.advance_particles(&assets.pvf)?;
+                if i32::from(skill) != id {
+                    continue;
+                }
+                let selected = if skill == 79 {
+                    seen |= tick >= 1700 && !p.effects.repeated.is_empty();
+                    (800..2600).contains(&tick)
+                } else {
+                    seen |= p
+                        .objects
+                        .effects
+                        .iter()
+                        .filter(|f| f.path.contains("bloodexp"))
+                        .count()
+                        >= 15;
+                    (400..2800).contains(&tick)
+                };
+                if selected {
+                    room.world.follow_world([p.runtime.position()[0], y]);
+                    frames.push_back(room.scene(assets, font, &active)?);
+                }
+            }
+            if i32::from(skill) == id {
+                break;
+            }
+        }
+        ensure!(seen, "未触发目标技能特效 {id}");
+    }
+    Ok(frames)
+}
+
+/// 每个进程只测一个场景和后端，计时与普通实时窗口共用 FrameProfile。
+#[test]
+#[ignore = "仅由 Python 性能脚本显式调用"]
+fn render_workload() -> Result<()> {
+    let case = std::env::var("DNF_RENDER_BENCHMARK")?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut frames = if case == "crowd" {
+        crowd(&mut assets, &mut font)?
+    } else {
+        skill(&mut assets, &mut font, case.parse()?)?
+    };
+    eprintln!("workload={case} snapshots={}", frames.len());
+    let first = frames.pop_back().context("缺少场景")?;
+    crate::window::open_controlled(
+        assets,
+        font,
+        first,
+        Canvas::new(640, 480)?,
+        true,
+        None,
+        Some(Box::new(Frames(frames))),
+    )?;
+    Ok(())
+}

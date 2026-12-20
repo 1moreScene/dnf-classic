@@ -308,7 +308,7 @@ impl RewardRules {
             (
                 dest,
                 end,
-                item.consumable.as_ref().and_then(|c| c.period_days),
+                item.period_days,
             ),
         );
         Ok(end == 0 || end > crate::avatar::now()?)

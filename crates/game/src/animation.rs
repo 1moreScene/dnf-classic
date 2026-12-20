@@ -26,6 +26,8 @@ pub struct AnimationFrame {
     pub loop_repetitions: i32,
     pub flag: Option<i16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
     #[serde(default)]
     pub damage_type: Option<i16>,
@@ -54,6 +56,7 @@ impl AnimationClip {
                 loop_target: None,
                 loop_repetitions: -1,
                 flag: None,
+                shadow: frame.shadow_override(),
                 sound: None,
                 damage_type: None,
                 attack_boxes: Vec::new(),
@@ -125,6 +128,8 @@ pub struct CNRDAnimation {
     pub image_rate: Option<[f32; 2]>,
     /// 4BA080 覆盖本实例所有帧的 FLIP TYPE，与角色朝向无关。
     pub flip_type: Option<i16>,
+    /// ADA3AF 只有实际进入过的帧能改写 +168 的阴影位。
+    pub shadow_override: Option<bool>,
     /// AD7AA0 的实例旋转增量，单位为弧度，独立于共享帧数据。
     pub rotation: f32,
     pub loop_remaining: i32,
@@ -132,6 +137,8 @@ pub struct CNRDAnimation {
     pub frame_end_ms: i32,
     start_ms: i32,
     last_ms: i32,
+    /// AD8290 只保留当前帧的已播放标记，每个实例独立。
+    sound_frame: Option<usize>,
     paused: bool,
     /// 受击的物理阶段帧上限。暂停恢复的时间定位也遵守当前上限。
     pub(crate) phase_end: Option<usize>,
@@ -140,6 +147,16 @@ impl CNRDAnimation {
     /// 4BA080 同时写入当前帧和各帧的 +54。共享剪辑只读，通过实例覆盖实现。
     pub fn set_flip_type(&mut self, flip: i16) {
         self.flip_type = Some(flip);
+    }
+    /// AD830D..AD8402 在同步附层时只消费当前帧的声音。跳过的帧不补播，离开后可再次触发。
+    pub(crate) fn take_frame_sound(&mut self) -> Option<&str> {
+        let frame = self.frame?;
+        if self.sound_frame == Some(frame) {
+            return None;
+        }
+        let tag = self.clip.frames[frame].sound.as_deref().filter(|s| !s.is_empty());
+        self.sound_frame = tag.map(|_| frame);
+        tag
     }
     /// 查询原实例的暂停状态，命中暂停结束后恢复进入暂停前的状态。
     pub fn is_paused(&self) -> bool {
@@ -161,12 +178,14 @@ impl CNRDAnimation {
             speed_percent: 100.0,
             image_rate: None,
             flip_type: None,
+            shadow_override: None,
             rotation: 0.,
             loop_remaining: -1,
             frame_start_ms: 0,
             frame_end_ms: 0,
             start_ms: now_ms,
             last_ms: now_ms,
+            sound_frame: None,
             paused: false,
             phase_end: None,
         })
@@ -240,7 +259,10 @@ impl CNRDAnimation {
     pub fn restart(&mut self, now_ms: i32) -> Result<()> {
         let speed = self.speed_percent;
         let flip_type = self.flip_type;
+        // AD9BF1..AD9C1B 重启不清除动画当前的阴影位。
+        let shadow = self.shadow_override;
         *self = Self::new(self.clip.clone(), now_ms)?;
+        self.shadow_override = shadow;
         self.flip_type = flip_type;
         self.speed_percent = speed;
         Ok(())
@@ -251,6 +273,9 @@ impl CNRDAnimation {
             return;
         }
         self.frame = Some(index);
+        if let Some(shadow) = self.clip.frames[index].shadow {
+            self.shadow_override = Some(shadow);
+        }
         self.frame_start_ms = self.frame_end_ms;
         // 原指令先除速度，再乘 -100，最后向零截断并从结束时间中减去。
         let negative_delay = truncate_i32(

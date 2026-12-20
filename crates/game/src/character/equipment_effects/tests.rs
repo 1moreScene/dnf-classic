@@ -124,6 +124,13 @@ fn equipment_modes() -> Result<()> {
             .trigger([0x111, 1], event, &ctx, 0, &mut BTreeMap::new())?
             .is_empty()
     );
+    // A5C6FE 开启时绕过脚本概率修正，关闭后恢复当前已装备物品的原值。
+    #[cfg(debug_assertions)]
+    for expected in [1, 0] {
+        toggle_item_effect_test();
+        let list = state.trigger([0x111, 1], event, &ctx, 0, &mut BTreeMap::new())?;
+        assert_eq!(list.len(), expected);
+    }
     Ok(())
 }
 

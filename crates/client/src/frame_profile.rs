@@ -8,8 +8,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// 窗口线程在各个图形 API 阶段经过的时间，包含驱动和等待，不代表 GPU 指令耗时。
+#[derive(Default, Serialize)]
+pub(crate) struct GpuSample {
+    pub acquire_ns: u64,
+    pub encode_ns: u64,
+    pub submit_ns: u64,
+    pub swap_ns: u64,
+    pub copy: bool,
+    pub vsync: bool,
+    pub overlap: bool,
+}
+
 #[derive(Serialize)]
 pub(crate) struct FrameSample {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<GpuSample>,
+    pub previous_wait_ns: u64,
     pub update_ns: u64,
     pub render_ns: u64,
     pub present_ns: u64,
@@ -88,6 +103,10 @@ impl FrameProfile {
     /// 仅在真实成功提交数达到请求数量时结束验证，不以时间推算或补造帧数。
     pub fn complete(&self) -> bool {
         self.samples.len() >= self.requested
+    }
+    /// 最后一帧使用同步提交，避免采样结束后额外推进一次控制器和动画时钟。
+    pub fn has_next(&self) -> bool {
+        self.samples.len() + 1 < self.requested
     }
     /// 写出全部样本与含事件循环等待的帧率；该指标不是显示器实际扫描输出的刷新率。
     pub fn finish(self) -> Result<()> {

@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+packaged = []
+
 [dependencies]
 rustls.workspace = true
 anyhow.workspace = true

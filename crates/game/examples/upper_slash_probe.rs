@@ -97,7 +97,7 @@ fn main() -> Result<()> {
         let mut environment = Environment::default();
         let mut attack = AttackInfo::default();
         let mut state =
-            UpperSlashState::begin_pve(&skill, &mut attack, case.weapon_kind.try_into().ok(), &mut environment)?;
+            UpperSlashState::begin(&skill, &mut attack, case.weapon_kind.try_into().ok(), &mut environment)?;
         let mut trace = vec![snapshot(&state, &attack, &mut environment)];
         for operation in case.operations {
             match operation {

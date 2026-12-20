@@ -218,6 +218,11 @@ pub struct CharacterDetails {
     pub extensions: [u8; 3],
 }
 impl CharacterDetails {
+    /// USERINFO 1 和 3 的宠物等级位于穿戴行之外，同模板不同等级仍会改变装备说明。
+    pub fn same_equipment(&self, other: &Self) -> bool {
+        self.equipment == other.equipment && self.creature_level == other.creature_level
+    }
+
     /// 在快照交给活动角色前验证技能索引唯一，避免同一技能的两种等级先写入缓存再被执行器拒绝。
     fn validate_skills(skills: &[[u8; 2]]) -> Result<()> {
         let mut known = [false; u8::MAX as usize + 1];
@@ -385,6 +390,9 @@ impl CharacterInspection {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerData {
+    /// 通知 48 只更新当前角色的决斗进度，和普通角色经验分别保存。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pvp_record: Option<crate::pvp::PvpRecord>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub acceptable_quests:Vec<u16>,
     /// 通知 21 自带角色等级，区分未收到、空表和升级前的旧列表。
@@ -435,6 +443,7 @@ impl PlayerData {
     /// 保留原生资料，返回本帧是否更新本机消费者，远端详情和无关通知不触发本机重装。
     pub fn receive(&mut self, opcode: u16, body: &[u8]) -> Result<bool> {
         match opcode {
+            crate::pvp::RECORD => self.pvp_record = Some(crate::pvp::PvpRecord::parse(body)?),
             crate::npc::NPC_FAVOR => {
                 let mut r=Reader::new(body);
                 let mut values=std::collections::BTreeMap::new();

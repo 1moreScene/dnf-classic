@@ -1,6 +1,10 @@
 //! 公共城镇场景加载和绘制；房间使用 TWN → MAP → TIL/ANI，不在页面中拼接专用背景。
+mod background;
 mod cutscene;
+#[cfg(test)]
+mod background_test;
 mod effects;
+mod waiting;
 pub(crate) mod presence;
 use crate::{actor_view::ActorView, assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result, bail, ensure};
@@ -37,7 +41,7 @@ pub(crate) struct TownBody {
     pub actor: u16,
     pub body: crate::scene::ControlId,
     pub first: usize,
-    end: usize,
+    pub end: usize,
 }
 
 /// 4A2D10 使用脚点投影，避免 ANI 的负缩放或透明帧改变可点范围。
@@ -118,6 +122,9 @@ pub struct TownScene {
     pub world: MapScene,
     #[serde(skip)]
     last_gate: Option<usize>,
+    pvp_seats: [Option<u16>; 8],
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    waiting: BTreeMap<u16, waiting::Fighter>,
     #[serde(skip)]
     storage: Option<dnf_pvf::town::StorageNpc>,
     #[serde(skip)]
@@ -169,6 +176,16 @@ impl std::ops::DerefMut for TownScene {
     }
 }
 
+/// 4A7513 的角色脚底图像。与地面附层一同排序，投影不扣角色高度。
+pub(crate) struct GroundImage {
+    pub position: [i32; 2],
+    pub alpha: u8,
+    pub name: String,
+    pub path: &'static str,
+    pub frame: i32,
+    pub offset: [i32; 2],
+}
+
 /// 城镇和地下城都按 MAP 资源原点装入，不在地下城创建城镇虚拟角色。
 #[derive(Serialize)]
 pub struct MapScene {
@@ -176,8 +193,16 @@ pub struct MapScene {
     pub(crate) traps: Option<crate::map_objects::MapTraps>,
     #[serde(skip)]
     pub object_scene: dnf_game::passive_object::visibility::ObjectScene,
+    #[serde(skip)]
+    pub(crate) shadow_type: dnf_game::character::character_entry::ShadowType,
     pub map_path: String,
+    /// 通知 29 的迷宫格，普通城镇和决斗场没有地下城房间坐标。
+    #[serde(skip)]
+    pub(crate) room_position: Option<[u8; 2]>,
     pub map: Map,
+    /// 保留 MAP 原始声明，场景装入时一次性解析绘制路径与滚动层锚点。
+    #[serde(skip)]
+    map_visuals: Vec<dnf_pvf::town::MapAnimation>,
     pub tiles: Vec<Tile>,
     pub extended_tiles: Vec<Tile>,
     #[serde(skip)]
@@ -220,6 +245,7 @@ impl MapScene {
         };
         let tiles = load_tiles(&map.tiles)?;
         let extended_tiles = load_tiles(&map.extended_tiles)?;
+        let map_visuals = background::resolve_animations(assets, &map_path, &map)?;
         let mut objects = crate::map_objects::MapObject::load_in_scene(
             assets,
             &map.passive_objects,
@@ -243,10 +269,8 @@ impl MapScene {
         objects.extend(extra);
         let mut world = dnf_game::passive_object::ObjectWorld::default();
         let mut particles = dnf_game::particle_scene::ParticleScene::default();
-        particles.configure(
-            assets.effect_monitor.frame(assets.options.game.0[3]),
-            &assets.particle_random,
-        );
+        let frame = assets.effect_monitor.frame(assets.options.game.0[3]);
+        particles.configure(frame, &assets.particle_random);
         for object in &objects {
             for path in &object.particles {
                 particles.emit_map(&assets.pvf, path, object.position)?;
@@ -259,8 +283,11 @@ impl MapScene {
                 .any(|o| o.dynamic())
                 .then(Default::default),
             object_scene,
+            shadow_type: dnf_game::character::character_entry::ShadowType::from_map(&map),
             map_path,
+            room_position: None,
             map,
+            map_visuals,
             tiles,
             extended_tiles,
             collision_map,
@@ -360,6 +387,8 @@ impl TownScene {
             sent_position: None,
             entry,
             last_gate,
+            pvp_seats: [None; 8],
+            waiting: BTreeMap::new(),
         };
         result.follow_world(position);
         Ok(result)
@@ -407,14 +436,18 @@ impl TownScene {
     }
     /// 平台提交物理方向键；原扫描码表、设备绑定、历史和相反方向选择由公共输入层消费。
     pub fn key_state(&mut self, key: &str, down: bool) -> bool {
+        if self.object_scene.observer {
+            return false;
+        }
         let Some(index) = dnf_game::input::keyboard_setting(key)
             .map(i32::from)
             .filter(|index| {
                 self.input_bindings
                     .keys
-                    .values()
-                    .take(4)
-                    .any(|binding| binding.key == *index)
+                    .iter()
+                    .any(|(&logical, binding)| binding.key == *index
+                        && (logical <= dnf_game::character::input::LogicalKey::Right as i32
+                            || (!self.waiting.is_empty() && logical == dnf_game::character::input::LogicalKey::Jump as i32)))
             })
         else {
             return false;
@@ -425,6 +458,9 @@ impl TownScene {
     /// 等待确认与打开选图时冻结位移，恢复时不补算暂停时间。
     pub fn pause(&mut self, now: u64) {
         self.last_tick_ms = now;
+        // 4B3037 依据方向而非速度切回静止动作，恢复输入时不能再取暂停前的方向。
+        self.player.directions = [MovementDirection::Stopped; 2];
+        self.motion = self.player.motion_state();
         self.player.cancel_move_to();
         for axis in &mut self.player.axes {
             axis.velocity = 0.;
@@ -577,7 +613,7 @@ impl MapScene {
             position[1] - position[2] + WORLD_Y_OFFSET - self.camera[1],
         ]
     }
-    /// 4910B0 用首帧画布宽乘缩放定义周期，48FC50 从当前层的滚动余数向两侧铺满视口。
+    /// 4910B0 用首帧画布宽乘缩放定义周期。每条声明只创建一个播放实例，绘制时再展开各列。
     fn backgrounds(
         &self,
         scene: &mut Scene,
@@ -595,24 +631,15 @@ impl MapScene {
             let (image, number) = frame.image.as_ref().context("background without image")?;
             let width = (assets.sprite(image, *number)?.canvas[0] as f32 * frame.scale[0]) as i32;
             ensure!(width > 0, "invalid background animation width");
-            let [mut x, y] = self.screen_position([0, 0, WORLD_Y_OFFSET], bg.layer);
-            x %= width;
-            while x + frame.position[0] > 0 {
-                x -= width;
-            }
-            let mut column = 0;
-            while x + frame.position[0] < VIEW_WIDTH {
-                scene.add_control(
-                    Control::new(
-                        format!("map-background-{index}-{column}"),
-                        [x, y],
-                        Parameters::Animation { path: path.clone() },
-                    )?,
-                    assets,
-                )?;
-                column += 1;
-                x += width;
-            }
+            let id = scene.add_control(
+                Control::new(
+                    format!("map-background-{index}"),
+                    self.screen_position([0, 0, WORLD_Y_OFFSET], bg.layer),
+                    Parameters::Animation { path },
+                )?,
+                assets,
+            )?;
+            scene.background_periods.insert(id.index(), width);
         }
         Ok(())
     }
@@ -721,7 +748,13 @@ impl TownScene {
                 .iter()
                 .map(|(i, _)| self.map.npcs[*i].position[1]),
         );
-        let mut scene = self.scene_with_objects(assets, &world_y, |scene, assets, index| {
+        let fighters = self.waiting.values().map(|f| (&f.view, &f.active.player));
+        let mut circles = Vec::new();
+        for user in &others {
+            self.ground_images(&mut circles, Some(user));
+        }
+        self.ground_images(&mut circles, None);
+        let mut scene = self.scene_with_layers(assets, &world_y, |_| Layer::Normal, fighters, circles, [], |scene, assets, index| {
             if index >= resident_start {
                 let (i, npc) = &self.residents[index - resident_start];
                 let placement = &self.map.npcs[*i];
@@ -818,6 +851,21 @@ impl TownScene {
             self.add_character(scene, assets, font, character, others.get(index).copied())
         })?;
         scene.audio.listener = self.player.position()[0];
+        if self.object_scene.room.is_none() {
+            let tag = dnf_game::town::walking_loop(self.entry.town, self.entry.area);
+            if self.motion.moving {
+                scene.audio.town_step(self.entry.actor_id, tag, scene.audio.listener);
+            }
+            for (&id, player) in &self.players {
+                if player.motion.moving {
+                    scene.audio.town_step(id, tag, player.player.position()[0]);
+                }
+            }
+        } else {
+            for &id in self.waiting.keys() {
+                scene.audio.fighter(id.into());
+            }
+        }
         Ok(scene)
     }
 }
@@ -855,7 +903,7 @@ impl MapScene {
         world_y: &[i32],
         draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        self.scene_with_layers(assets, world_y, |_| Layer::Normal, [], [], draw)
+        self.scene_with_layers(assets, world_y, |_| Layer::Normal, [], [], [], draw)
     }
 
     /// ANI 和 IMG 共用粒子图层、世界坐标及透明度，替换图像只作用于当前 ANI。
@@ -876,7 +924,7 @@ impl MapScene {
             Visual::Image(path, frame) => layout::image(scene, assets, &name, path, *frame, pos)?,
             Visual::Animation(path, clock) => {
                 let id = scene.add_control(
-                    Control::new(name, pos, Parameters::Animation { path: path.clone() })?,
+                    Control::new(name.clone(), pos, Parameters::Animation { path: path.clone() })?,
                     assets,
                 )?;
                 scene.sync_game_animation(id, clock, !p.motion.right, p.scale)?;
@@ -889,6 +937,13 @@ impl MapScene {
                 id
             }
         };
+        // 6428CC 的附层复用主粒子的坐标、透明度和随机帧，不复制运动或碰撞。
+        if let (Some((path,clock,image)),Some((_,frame)))=(p.overlay.as_deref(),p.image.as_ref()) {
+            let layer=scene.add_control(Control::new(format!("{name}-layer"),pos,Parameters::Animation{path:path.clone()})?,assets)?;
+            scene.sync_game_animation(layer,clock,!p.motion.right,p.scale)?;
+            scene.players[layer.0].as_mut().context("missing particle layer")?.image_override=Some((image.clone(),*frame));
+            scene.set_alpha(layer,p.motion.opacity())?;
+        }
         scene.set_alpha(id, p.motion.opacity())
     }
 
@@ -899,6 +954,7 @@ impl MapScene {
         world_y: &[i32],
         layer_for: impl Fn(usize) -> Layer,
         actors: impl IntoIterator<Item = (&'a ActorView, &'a PlayerCharacter)>,
+        circles: impl IntoIterator<Item = GroundImage>,
         groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
@@ -913,21 +969,45 @@ impl MapScene {
         for (index, &y) in world_y.iter().enumerate() {
             submit(index, layer_for(index), y);
         }
-        // 角色生成的 OBJ 有独立的地图层和脚底坐标，主体及附层作为一个实例提交。
+        // 角色生成的 OBJ 有独立的地图层和脚底坐标，地面附层与主体共用实例。
         let mut passive = Vec::new();
+        enum Ground<'a> {
+            Actor(GroundImage),
+            Object(&'a ActorView, &'a PlayerCharacter, &'a PassiveObject),
+        }
+        let mut ground: Vec<_> = circles.into_iter()
+            .map(|image| (image.position[1], Ground::Actor(image)))
+            .collect();
+        let mut independent = Vec::new();
         for (view, actor) in actors {
+            independent.extend(actor.objects.effects.iter().filter(|a| a.independent));
             for object in actor.objects.instances.iter().filter(|o| !o.dead) {
                 let layer = object_layer(object)?;
                 submit(world_y.len() + passive.len(), layer, object.position()[1]);
+                if layer == Layer::Normal && object.attached.iter().any(|a| a.ground) {
+                    ground.push((object.position()[1], Ground::Object(view, actor, object)));
+                }
                 passive.push((view, actor, object, layer));
             }
         }
+        // 51F090 的纯图形对象按各自的 Y 排序，独立于创建者和攻击物件。
+        let first = world_y.len() + passive.len();
+        for (i, effect) in independent.iter().enumerate() {
+            submit(first + i, Layer::Normal, effect.position[1]);
+        }
         let mut draw = |scene: &mut Scene, assets: &mut Assets, index: usize| {
+            if index >= first {
+                let fx = independent[index-first];
+                let id = scene.add_control(Control::new(format!("independent-{index}"),
+                    self.screen_position(fx.position, Layer::Normal),
+                    Parameters::Animation { path: fx.path.to_owned() })?, assets)?;
+                return scene.sync_game_animation(id, &fx.animation, !fx.right, fx.scale);
+            }
             if index < world_y.len() {
                 return draw(scene, assets, index);
             }
             let (view, actor, object, layer) = passive[index - world_y.len()];
-            view.draw_object(scene, assets, self, actor, object, layer)
+            view.draw_object(scene, assets, self, actor, object, layer, false)
         };
         objects.sort_by_key(|&(_, order, depth)| (order, depth));
         let mut next_object = 0;
@@ -939,21 +1019,26 @@ impl MapScene {
             },
             assets,
         )?;
+        scene.audio.map.path.clone_from(&self.map_path);
+        scene.audio.map.room = self.room_position;
         scene.audio.stage.clone_from(&self.map.sounds);
-        let mut visuals = self.map.animations.clone();
-        for animation in &mut visuals {
-            animation.path = resolve(&self.map_path, &animation.path)?;
-        }
-        visuals.extend(
-            self.objects
-                .iter()
-                .flat_map(|object| object.animations.iter().cloned()),
-        );
+        // 只收集本帧的层次、位置和借用的路径。动态物件换动作时仍读取当前实例。
+        let mut visuals: Vec<_> = self
+            .map_visuals
+            .iter()
+            .map(|a| (a.layer, a.position, a.path.as_str()))
+            .chain(
+                self.objects
+                    .iter()
+                    .flat_map(|object| &object.animations)
+                    .map(|a| (a.layer, a.position, a.path.as_str())),
+            )
+            .collect();
         let first_trap = visuals.len();
         let mut clocks = Vec::new();
         if let Some(traps) = &self.traps {
-            for (position, animation) in &traps.world.map_animations {
-                visuals.push(dnf_pvf::town::MapAnimation { layer:Layer::Normal, position:*position, path:animation.path.clone() });
+            for (position, animation, _) in &traps.world.map_animations {
+                visuals.push((Layer::Normal, *position, animation.path.as_str()));
                 clocks.push((&animation.clock,false,1.,None));
             }
             for object in traps.world.instances.iter().filter(|o|!o.dead) {
@@ -968,11 +1053,7 @@ impl MapScene {
                 }
                 layers.sort_by_key(|s| s.0);
                 for (order, path, clock) in layers {
-                    visuals.push(dnf_pvf::town::MapAnimation {
-                        layer,
-                        position: object.map_layer_position(order),
-                        path: path.to_owned(),
-                    });
+                    visuals.push((layer, object.map_layer_position(order), path));
                     let scale = if object.animation.as_ref().is_some_and(|a| std::ptr::eq(a,clock)) {
                         object.body_scale()
                     } else {
@@ -987,7 +1068,7 @@ impl MapScene {
         let mut animations: Vec<_> = visuals
             .iter()
             .enumerate()
-            .map(|(i, a)| (a.layer, a.position[1], i, None))
+            .map(|(i, &(layer, position, _))| (layer, position[1], i, None))
             .collect();
         for (prefix, group) in std::iter::once(("town-particle".to_owned(), &self.particles))
             .chain(
@@ -1055,6 +1136,26 @@ impl MapScene {
                     }
                 }
             }
+            // 51C5E5..51C629 对普通层先遍历 +1C，再按原顺序遍历 +18。
+            if order == Layer::Normal.draw_order() {
+                scene.shadows.begin(self.shadow_type, scene.states.len());
+                ground.sort_by_key(|(y, _)| *y);
+                for &(y, ref item) in &ground {
+                    match item {
+                        Ground::Actor(image) => {
+                            let [sx, sy] = self.screen_position([image.position[0], y, 0], Layer::Normal);
+                            let [dx, dy] = image.offset;
+                            let id = layout::additive_image(&mut scene, assets, &image.name, image.path,
+                                image.frame, [sx + dx, sy + dy])?;
+                            scene.set_alpha(id, image.alpha)?;
+                        }
+                        Ground::Object(view, actor, object) => {
+                            view.draw_object(&mut scene, assets, self, actor, object, Layer::Normal, true)?;
+                        }
+                    }
+                    scene.shadows.after_ground(y, scene.states.len());
+                }
+            }
             while let Some((layer, y, index, particle)) =
                 animations.next_if(|a| a.0.draw_order() == order)
             {
@@ -1070,13 +1171,12 @@ impl MapScene {
                     self.draw_particle(&mut scene, assets, name, p, layer)?;
                     continue;
                 }
-                let a = &visuals[index];
-                let path = a.path.clone();
+                let (layer, position, path) = visuals[index];
                 let id = scene.add_control(
                     Control::new(
                         format!("map-animation-{index}"),
-                        self.screen_position(a.position, a.layer),
-                        Parameters::Animation { path },
+                        self.screen_position(position, layer),
+                        Parameters::Animation { path: path.into() },
                     )?,
                     assets,
                 )?;
@@ -1105,6 +1205,39 @@ impl MapScene {
     }
 }
 impl TownScene {
+    /// 4B1160 → 4A7513 → 4B2880 先画队伍和本人光圈，再画阴影。关闭阴影不关闭光圈。
+    fn ground_images(&self, images: &mut Vec<GroundImage>, other: Option<&TownPlayer>) {
+        let actor = other.map_or(self.entry.actor_id, |user| user.character.slot);
+        if !self.character_in_scene(actor) {
+            return;
+        }
+        let position = other.map_or_else(|| self.player.position(), |user| user.player.position());
+        if let Some(fighter) = self.waiting.get(&actor) {
+            images.extend(fighter.side.circle(&fighter.active.player));
+        }
+        // 4B6E91、4B28CB 按当前队长选择 Base 99 或 100。
+        if let Some(party) = self.party.filter(|p| p.seat(actor).is_some()) {
+            images.push(GroundImage {
+                position,
+                alpha: 255,
+                name: if other.is_none() { "town-player-party".into() } else { format!("town-player-{actor}-party") },
+                path: "interface/base.img",
+                frame: if party.host() == actor { 99 } else { 100 },
+                offset: [-63, -21],
+            });
+        }
+        if other.is_none() {
+            images.push(GroundImage {
+                position,
+                alpha: 150,
+                name: "town-player-circle".into(),
+                path: "interface/base.img",
+                frame: 101,
+                offset: [-63, -21],
+            });
+        }
+    }
+
     /// 入场位置来自已经确认的 TWN/USER_AREA，不使用选角页的预览锚点。
     fn add_character(
         &self,
@@ -1134,31 +1267,26 @@ impl TownScene {
         let [x, y] = player.position();
         let position = self.screen_position([x, y, 0], Layer::Normal);
         let actor = other.map_or(self.entry.actor_id, |user| user.character.slot);
+        // B1C133 观察席不加入酒馆世界。未安装的角色也不能落回城镇外观、光圈和鼠标命中。
+        if !self.character_in_scene(actor) {
+            return Ok(());
+        }
         let effects = other.map_or(&self.effects, |user| &user.effects);
         effects.draw(scene, assets, &prefix, position, true)?;
         let party = self.party.filter(|p| p.seat(actor).is_some());
-        // 4B6E91 登记 Base 100、99。4B28CB 比较队长对象，队伍光圈先于本人光圈。
-        if let Some(p) = party {
-            layout::additive_image(
-                scene,
-                assets,
-                &format!("{prefix}-party"),
-                "interface/base.img",
-                if p.host() == actor { 99 } else { 100 },
-                [position[0] - 63, position[1] - 21],
-            )?;
-        }
-        // 4B2880 在自身角色的影子阶段，以加法状态绘制 Base.img 101，原点偏移 -63,-21。
-        if other.is_none() {
-            let circle = layout::additive_image(
-                scene,
-                assets,
-                "town-player-circle",
-                "interface/base.img",
-                101,
-                [position[0] - 63, position[1] - 21],
-            )?;
-            scene.set_alpha(circle, 150)?;
+        if let Some(fighter) = self.waiting.get(&actor) {
+            let runtime = &fighter.active.player.runtime;
+            let body = fighter.view.draw_in_map_body(scene, assets, &self.world, &fighter.active.player, other.is_none())?;
+            scene.town_bodies.push(body);
+            let [sx, sy] = self.screen_position(runtime.position(), Layer::Normal);
+            let head = [sx, sy - runtime.height];
+            fighter.draw_effects(scene, assets, &self.world, head)?;
+            if let Some(label) = fighter.side.label(&fighter.active.player) {
+                crate::appearance::draw_player_name(scene, assets, font, &prefix, head,
+                    &character.name, label, true)?;
+            }
+            let balloon = other.map_or(&self.balloon, |user| &user.balloon);
+            return balloon.draw(scene, assets, font, actor, head);
         }
         let career = other.map_or(&self.career, |user| &user.career);
         let left = motion.facing == MovementDirection::Left;
@@ -1174,6 +1302,7 @@ impl TownScene {
                 true,
                 motion.facing == MovementDirection::Left,
             )?;
+            scene.shadows.register(start..start + appearance.layers.len(), appearance.body_layer, position, [x, y, 0]);
             let body = scene.id(start + appearance.body_layer)?;
             if let Some(trail) = crate::actor_view::Spectrum::new(appearance, start, [x, y, 0], Some(actor)) {
                 scene.spectra.insert(start + appearance.layers.len() - 1, trail);
@@ -1190,7 +1319,11 @@ impl TownScene {
             }
             height
         } else {
-            crate::appearance::add_rest(scene, assets, character, position)?
+            let rest = crate::appearance::AppearanceMotion::load(assets, character, "[rest motion]")?;
+            let start = scene.states.len();
+            let height = rest.add(scene, assets, character, position, false, left)?;
+            scene.shadows.register(start..scene.states.len(), rest.body_layer, position, [x, y, 0]);
+            height
         };
         career.draw(scene, assets, &prefix, position, left, false)?;
         effects.draw(scene, assets, &prefix, position, false)?;
@@ -1219,8 +1352,16 @@ impl TownScene {
             [position[0], position[1] - caption - 14],
         )
     }
+    /// 酒馆按实际在场的职业角色绘制，成员名单还包含未加载完毕和正在观战的角色。
+    fn character_in_scene(&self, actor: u16) -> bool {
+        self.object_scene.room.is_none() || self.waiting.contains_key(&actor)
+    }
+
     /// 4B2931 → 4A2510：自身光圈 Alpha 在 150 与 255 之间每 400ms 往返。
     pub fn update_character(&self, scene: &mut Scene) -> Result<()> {
+        if !self.character_in_scene(self.entry.actor_id) {
+            return Ok(());
+        }
         let phase = crate::animation::triangle_phase(scene.elapsed_ms, 400)?;
         let alpha = 150 + 105 * phase / 400;
         scene.set_alpha(scene.find("town-player-circle")?, alpha as u8)

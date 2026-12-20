@@ -283,9 +283,9 @@ class EquipmentAttack(unittest.TestCase):
                         '--lib', 'equipment_title_spectrum'], cwd=ROOT, check=True)
 
     def test_enchant_weapon_layers(self):
-        """离屏绘制真实武器的普通帧及火属性叠加，检查停止着色后完整恢复。"""
+        """离屏核验普通武器、强化光晕、火属性叠加和取消后的还原。"""
         subprocess.run(['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client',
-                        '--lib', 'enchant_weapon_layers'], cwd=ROOT, check=True)
+                        '--lib', 'weapon_layers'], cwd=ROOT, check=True)
 
     def test_session_wear_damage_and_restore(self):
         """六职业四元素穿脱、损坏、原样详情及重复 ATK 安装从实际注册资料恢复，不累计。"""

@@ -1,4 +1,5 @@
 //! 存活角色的普通受击与浮空生命周期；入口和阶段转换分别对应 4CA481/4CA65E、4CC623..4CCC39。
+mod protection;
 use super::{
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion},
     movement::{MovementAxisParameters, MovementDirection},
@@ -15,6 +16,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
+use crate::combat::damage_motion::{DamageMotionBonusRules, DamageMotionBonusState, DamageMotionCategory, DamageMotionContext};
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, rc::Rc};
 
@@ -28,6 +30,10 @@ pub struct DamageFrames {
     pub recovery_start: i32,
 }
 pub struct DamageRuntime {
+    /// 4C9459 只在离开浮空跟踪的首帧清零。
+    gravity_was_active: bool,
+    pub last_collision: Option<[u16; 2]>,
+    protection: Option<(DamageMotionBonusRules, DamageMotionBonusState)>,
     pub labels: crate::combat::hit_effect::HitLabels,
     pub(crate) delayed: Vec<super::equipment_effects::Restore>,
     pub(crate) last_hit:crate::combat::damage_number::LastHit,
@@ -50,6 +56,34 @@ pub struct DamageRuntime {
     pub clock: fn() -> u32,
 }
 impl DamageRuntime {
+    /// 44C358 和 44D202 使用同一份 ETC 的决斗场硬直参数和两组受击动作权重。
+    pub(crate) fn enter_pvp(&mut self, archive: &Archive) -> Result<()> {
+        self.rule = HitRecoveryRule::load(archive, true)?;
+        self.protection = Some((DamageMotionBonusRules::load(archive)?, Default::default()));
+        self.last_collision = None;
+        Ok(())
+    }
+
+    /// 4E1A00 比较当前主体，按上一动作累计。不能用状态号替代被抓、倒地时的实际动作。
+    pub(crate) fn advance_protection(&mut self, body: Option<ActionMotion>, elapsed: i32) -> Result<()> {
+        if let Some((rules, state)) = &mut self.protection {
+            let category = body.map(|m| match m {
+                ActionMotion::Damage1 | ActionMotion::Damage2 => DamageMotionCategory::Damage,
+                ActionMotion::DamageDown => DamageMotionCategory::Down,
+                ActionMotion::Overturn => DamageMotionCategory::Overturn,
+                _ => DamageMotionCategory::Other,
+            });
+            state.update(category, DamageMotionContext::PVP, rules, || elapsed)?;
+        }
+        Ok(())
+    }
+
+    /// 4BD147 查询角色自己的闪避加成，普通场景不装入决斗场参数。
+    pub fn stuck_bonus(&self) -> f64 {
+        self.protection.as_ref().map_or(0., |(rules, state)| {
+            state.stuck_bonus(DamageMotionContext::PVP, &rules.stuck)
+        })
+    }
     /// 从当前 CHR 初始属性读取硬直；模式参数读取同一完整 PVF。
     pub fn load(archive: &Archive, path: &str, frames: DamageFrames) -> Result<Self> {
         let attributes = super::attributes::CharacterAttributes::load_initial(archive, path)?;
@@ -62,7 +96,10 @@ impl DamageRuntime {
     /// 公共受击记录。角色和 MOB 分别提供自身的阶段帧、模式及硬直恢复值。
     pub(crate) fn new(frames: DamageFrames, rule: HitRecoveryRule, recovery: i32) -> Self {
         Self {
+            gravity_was_active: false,
             frames,
+            last_collision: None,
+            protection: None,
             rule,
             recovery,
             kind: 0,
@@ -175,8 +212,10 @@ impl CharacterRuntime {
         attack: &AttackInfo,
         direction: MovementDirection,
         attacker_rigidity: i32,
+        counter: bool,
     ) -> Result<()> {
-        let airborne = self.position()[2] > 0 || self.action.state == CharacterState::Damage;
+        // 4BE683…4BE6E2 普通反应只强制保留状态四。贴地的状态九仍能转为站立硬直。
+        let airborne = self.airborne_for_hit() || self.action.state == CharacterState::Damage;
         let Some(down) = living_character_reaction(attack, airborne)? else {
             return Ok(());
         };
@@ -187,7 +226,7 @@ impl CharacterRuntime {
                 (self.action.state == CharacterState::Damage).then_some(self.action.damage_phase);
             (
                 CharacterState::Damage,
-                DamageRuntime::fall_arguments(attack, direction, old),
+                DamageRuntime::fall_arguments(attack, direction, old, counter),
             )
         } else {
             let index = if self.action.state == CharacterState::Knockback {
@@ -451,33 +490,49 @@ impl CharacterRuntime {
                 .set_velocity(0, self.damage.horizontal_speed as f32)?;
             self.damage.impact_start_x = None;
         }
-        if self.controlling && self.movement.pause_kind == PauseKind::None {
-            if self.request_dead_after_landing() {
+        if self.controlling {
+            let paused = self.movement.pause_kind != PauseKind::None;
+            if !paused && self.request_dead_after_landing() {
                 return Ok(());
             }
-            if phase != DamagePhase::Recovery
+            let protected = !self.hp.dead && self.down_recovery_due();
+            let landed = !paused
                 && self.physics.axes[2].velocity <= 0.
-                && self.vertical_motion == AxisMotionState::Blocked
-            {
+                && self.vertical_motion == AxisMotionState::Blocked;
+            if phase == DamagePhase::Recovery {
+                // 4CCC0E 的保护分支与动画结束位无关，不受前两段的落地暂停门限制。
+                if !protected && (paused || !frame.is_some_and(|motion| motion.finished)) {
+                    return Ok(());
+                }
+            } else if !landed {
+                return Ok(());
+            } else if !protected {
                 let arguments = self.damage.landing_arguments(phase);
                 self.queue
                     .request(CharacterState::Damage, arguments, 3, true, false);
-            } else if phase == DamagePhase::Recovery && frame.is_some_and(|motion| motion.finished)
-            {
-                // 4C9660 → 7A6B50 睡眠维持倒地，眩晕在落地动作结束后转入状态九。
-                if self.has_active_status(super::active_status::ActiveStatus::Sleep) {
-                    return Ok(());
-                }
-                if self.has_active_status(super::active_status::ActiveStatus::Stun) {
-                    self.queue
-                        .request(CharacterState::Down, Vec::new(), 3, true, false);
-                    return Ok(());
-                }
-                self.queue
-                    .request(CharacterState::SittingMotion, Vec::new(), 0, true, false);
+                return Ok(());
             }
+            self.request_damage_recovery();
         }
         Ok(())
+    }
+
+    /// 4C9660 → 7A6B50。正常恢复和保护提前恢复共用同一睡眠、眩晕与坐姿动作查询。
+    fn request_damage_recovery(&mut self) {
+        use super::active_status::ActiveStatus;
+        if self.has_active_status(ActiveStatus::Sleep) {
+            return;
+        }
+        let (state, priority) = if self.has_active_status(ActiveStatus::Stun) {
+            (CharacterState::Down, 3)
+        } else if self.resources.body_motion(ActionMotion::Sitting, 0).is_some()
+            || self.resources.compound_motion(ActionMotion::Sitting, 0).is_some()
+        {
+            (CharacterState::SittingMotion, 0)
+        } else {
+            (CharacterState::Standing, 0)
+        };
+        self.queue.request(state, Vec::new(), priority, self.controlling, false);
     }
 }
 
@@ -516,6 +571,7 @@ impl DamageRuntime {
         attack: &AttackInfo,
         direction: MovementDirection,
         previous: Option<DamagePhase>,
+        counter: bool,
     ) -> Vec<i32> {
         let mut kind = 1;
         let phase = if previous.is_some_and(|p| p.native_code() >= 1) && attack.bounce == 0 {
@@ -528,13 +584,14 @@ impl DamageRuntime {
         } else if attack.ignore_weight != 0 {
             kind = 0;
         }
-        vec![
-            direction as i32,
-            phase,
-            kind,
-            attack.push_aside,
-            attack.lift_up,
-        ]
+        // 4C1A40 保存受击前的破招结果。4C221C…4C2244 只给非零类型的第五项加 50。
+        // 类型零直接传距离。类型二和三把加成后的力留给落地反弹，接收端不再追加。
+        let lift = if counter && kind != 0 {
+            attack.lift_up.wrapping_add(50)
+        } else {
+            attack.lift_up
+        };
+        vec![direction as i32, phase, kind, attack.push_aside, lift]
     }
 
     /// 4CA481…4CA568 由收到的状态参数写入受击序号和独立硬直时长。
@@ -550,7 +607,9 @@ impl DamageRuntime {
             hit_scale: (f64::from(args[1]) * f64::from(0.01_f32)) as f32,
             recovery: self.recovery,
             recovery_multiplier: 1.,
-            damage_motion_bonus: 0,
+            damage_motion_bonus: self.protection.as_ref().map_or(0, |(rules, state)| {
+                state.hit_recovery_bonus(DamageMotionContext::PVP, &rules.hit_recovery)
+            }),
             attacker_recovery_reduction: args.get(4).copied().unwrap_or(0),
             push_enabled: true,
         }

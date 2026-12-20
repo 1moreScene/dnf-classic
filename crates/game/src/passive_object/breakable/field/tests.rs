@@ -1,0 +1,303 @@
+//! 同版 PVF 和两份实例表，验证 MAP 控制、派生物件及消息边界。
+use super::*;
+use dnf_protocol::peer::{
+    CREATE_PASSIVE_OBJECT, MAP_OBJECT_NETWORK, SET_STATE, SetStatePacket, WarningChild,
+};
+
+/// 所有测试都从运行时使用的原始 PVF 读取。
+fn archive() -> Result<Archive> {
+    Ok(Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?)
+}
+
+/// 一个独立 MAP 物件，以对应原行注册，按需安装远端控制。
+fn field(pvf: &Archive, index: u32, remote: bool) -> Result<ObjectWorld> {
+    let mut w = ObjectWorld::default();
+    w.install_map_control(Arc::from([]), remote);
+    w.create_stationary(
+        Arc::new(ObjectDefinition::load(pvf, index)?),
+        [300, 190, 0],
+        true,
+        0,
+        0,
+        (MAP_OBJECT_NETWORK, Some(8)),
+    )?;
+    Ok(w)
+}
+
+/// 检查每个出生器的延时、首次选择、重复包、占用期间禁生和吸收后重新计时。
+#[test]
+fn generators() -> Result<()> {
+    let a = archive()?;
+    for (idx, period, first) in [
+        (4600, 15000, 2600),
+        (4613, 45000, 0),
+        (4650, 5000, 2951),
+        (4651, 20000, 2957),
+        (4652, 20000, 2954),
+    ] {
+        let mut host = field(&a, idx, false)?;
+        let mut guest = field(&a, idx, true)?;
+        let mut local = ObjectWorld::default();
+        let mut remote = ObjectWorld::default();
+        local.install_scene([0x111, 11], false, Arc::from([]));
+        remote.install_scene([0x111, 11], true, Arc::from([]));
+        for now in [period - 5000, period - 1, period, period * 2] {
+            host.advance(now, [0; 3], true)?;
+            host.update_devices(&a, 0, &mut local, now)?;
+            host.route_map_children(0, &mut local);
+            crate::particle_scene::ParticleScene::default().advance(&a, &mut local, now)?;
+            let alerts = host
+                .take_messages()
+                .into_iter()
+                .filter(|m| m.opcode == SET_STATE)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                alerts.len(),
+                usize::from(idx >= 4650 && now == period - 5000)
+            );
+            for m in alerts {
+                guest.receive_object_state(&SetStatePacket::decode_body(&m.body)?, now)?;
+            }
+            let messages = local
+                .take_messages()
+                .into_iter()
+                .filter(|m| m.opcode == CREATE_PASSIVE_OBJECT)
+                .collect::<Vec<_>>();
+            assert_eq!(messages.len(), usize::from(now == period), "{idx} at {now}");
+            for msg in messages {
+                let mut p = StationaryObjectPacket::<0>::decode_body(&msg.body)?;
+                if first != 0 {
+                    assert_eq!(p.index, first);
+                } else {
+                    assert_eq!(host.instances[0].fairy_choices()?.len(), 42);
+                }
+                p.position[0] += 1;
+                assert_eq!(
+                    guest.receive_factory_child(&a, &p, &mut remote, now)?,
+                    Some(false)
+                );
+                p.position[0] -= 1;
+                assert_eq!(
+                    guest.receive_factory_child(&a, &p, &mut remote, now)?,
+                    Some(true)
+                );
+                assert_eq!(
+                    guest.receive_factory_child(&a, &p, &mut remote, now)?,
+                    Some(false)
+                );
+                assert_eq!(
+                    local.instances[0].position(),
+                    remote.instances[0].position()
+                );
+            }
+        }
+        let o = &mut local.instances[0];
+        assert!(o.absorb_fairy(period * 2)?.is_some());
+        assert!(o.absorb_fairy(period * 2)?.is_none());
+        for now in [period * 2, period * 3 - 1, period * 3] {
+            host.update_devices(&a, 0, &mut local, now)?;
+            host.route_map_children(0, &mut local);
+            assert_eq!(
+                local
+                    .outputs
+                    .iter()
+                    .any(|v| matches!(v.3, Command::Create(_))),
+                now == period * 3
+            );
+        }
+    }
+    Ok(())
+}
+
+/// 雪预警的 24 字节声明与第二个 15 必须指向同一坐标，子对象保留场地归属。
+#[test]
+fn snow_warning() -> Result<()> {
+    let a = archive()?;
+    let mut host = field(&a, 48047, false)?;
+    let guest = field(&a, 48047, true)?;
+    let mut actor = ObjectWorld::default();
+    let mut other = ObjectWorld::default();
+    actor.install_scene([0x111, 11], false, Arc::from([]));
+    other.install_scene([0x111, 11], true, Arc::from([]));
+    let o = &mut host.instances[0];
+    let mut mob = o.candidate();
+    mob.key = Key::Monster([0xf007, 1]);
+    mob.kind = Kind::Monster(1);
+    mob.alive = true;
+    mob.position = [300, 190, 0];
+    let mut apc = mob;
+    apc.kind = Kind::Apc;
+    apc.key = Key::Character([0x111, 29000]);
+    apc.position[0] = 450;
+    let mut dead = mob;
+    dead.alive = false;
+    let mut marker = apc;
+    marker.key = Key::Summon(2);
+    o.scene = Arc::from([mob, marker, apc, dead]);
+    assert_eq!(
+        o.snow_targets().collect::<Vec<_>>(),
+        [mob.position, apc.position]
+    );
+    o.drop_snow([300, 190, 400]);
+    host.route_map_children(0, &mut actor);
+    crate::particle_scene::ParticleScene::default().advance(&a, &mut actor, 1)?;
+    let msg = actor
+        .take_messages()
+        .into_iter()
+        .find(|m| m.opcode == CREATE_PASSIVE_OBJECT)
+        .context("missing marker")?;
+    let mut p = StationaryObjectPacket::<24>::decode_body(&msg.body)?;
+    p.parameter = 1;
+    assert!(!guest.receive_snow_warning(&a, &p, &mut other, 1)?);
+    p.parameter = 2;
+    assert!(guest.receive_snow_warning(&a, &p, &mut other, 1)?);
+    assert!(!guest.receive_snow_warning(&a, &p, &mut other, 1)?);
+    for now in (41..5000).step_by(40) {
+        actor.advance(now, [0; 3], true)?;
+        other.advance(now, [0; 3], true)?;
+        for m in actor
+            .take_messages()
+            .into_iter()
+            .filter(|m| m.opcode == CREATE_PASSIVE_OBJECT)
+        {
+            let child = WarningChild::decode(&m.body)?;
+            assert!(other.receive_warning_child(&child, now)?);
+            assert!(!other.receive_warning_child(&child, now)?);
+            for w in [&mut actor, &mut other] {
+                let o = w
+                    .instances
+                    .iter()
+                    .find(|o| o.definition.index == 48045)
+                    .context("missing snow")?;
+                assert_eq!(o.position(), [300, 190, 400]);
+                assert!(o.device_attack());
+                w.advance(now + 440, [0; 3], true)?;
+                // ADB2A0 对未暂停的动画先清帧，下一次 ADA970 才安装帧 1。
+                w.advance(now + 441, [0; 3], true)?;
+                let o = w
+                    .instances
+                    .iter()
+                    .find(|o| o.definition.index == 48045)
+                    .context("snow expired early")?;
+                assert_eq!(o.position()[2], 0);
+                assert_eq!(o.animation.as_ref().unwrap().frame, Some(1));
+                assert_eq!(o.attack_boxes(), vec![[-20, -17, 0, 64, 34, 68]]);
+            }
+            return Ok(());
+        }
+    }
+    anyhow::bail!("warning never produced child")
+}
+
+/// 风向决定宝石左右，原状态一在客端必须造成相同的局部破坏。地刺按受体共享间隔。
+#[test]
+fn wind_and_needle() -> Result<()> {
+    let a = archive()?;
+    for id in [269, 1020] {
+        let mut host = field(&a, id, false)?;
+        let mut guest = field(&a, id, true)?;
+        for w in [&mut host, &mut guest] {
+            let o = &mut w.instances[0];
+            let mut target = o.candidate();
+            target.kind = Kind::Character(0);
+            target.network = Some([0x111, 11]);
+            target.key = Key::Character([0x111, 11]);
+            target.position = [if id == 269 { 360 } else { 240 }, 195, 0];
+            let mut apc = target;
+            apc.kind = Kind::Apc;
+            apc.network = Some([0x111, 29000]);
+            apc.key = Key::Character(apc.network.unwrap());
+            let mut mob = target;
+            mob.kind = Kind::Monster(1);
+            mob.network = Some([0xf007, 1]);
+            mob.key = Key::Monster(mob.network.unwrap());
+            let mut marker = apc;
+            marker.key = Key::Summon(1);
+            marker.network = Some([0x111, 29001]);
+            o.scene = Arc::from([target, apc, mob, marker]);
+            o.wind_scan(250)?;
+            assert!(!o.stage.device.active);
+            o.wind_scan(251)?;
+            assert!(o.stage.device.active);
+            assert!(o.stage.device.targets.contains(&[0x111, 11]));
+            assert!(o.stage.device.targets.contains(&[0x111, 29000]));
+            assert_eq!(o.stage.device.targets.len(), 2);
+        }
+        for (n, x) in [270, 270, 330].into_iter().enumerate() {
+            host.instances[0].damage_contact_from(None, 500, [x, 190, 0], false, 300)?;
+            for m in host
+                .take_messages()
+                .into_iter()
+                .filter(|m| m.opcode == SET_STATE)
+            {
+                guest.receive_object_state(&SetStatePacket::decode_body(&m.body)?, 300)?;
+            }
+            for w in [&host, &guest] {
+                let o = &w.instances[0];
+                assert_eq!(o.stage.device.active, n != 2);
+                assert_eq!(o.damage_box_enabled, n != 2);
+                assert_eq!(
+                    o.stage.field.gems.iter().filter(|v| **v > 0).count(),
+                    usize::from(n != 2)
+                );
+                assert!(!o.dead);
+            }
+        }
+    }
+    let mut one = FieldContact::default();
+    assert!(one.needle_contact(100));
+    assert!(!one.needle_contact(2100));
+    assert!(FieldContact::default().needle_contact(2100));
+    assert!(one.needle_contact(2101));
+    Ok(())
+}
+
+/// 用原 OBJ 逐个验证死亡竞赛附加能力、上限和过期，不在测试中替换等级表。
+#[test]
+fn deathmatch_fairies() -> Result<()> {
+    let a = archive()?;
+    let rules = crate::combat::damage::DamageRules::load(&a)?;
+    for id in 2950..=2959 {
+        let def = ObjectDefinition::load(&a, id)?;
+        let f = fairy::Fairy::from_index(id).unwrap();
+        let fairy::Effect::Deathmatch(index, data) = f.effect(&def.document.int_data)? else {
+            panic!()
+        };
+        let mut effects = crate::character::equipment_effects::EquipmentEffects::default();
+        assert!(f.accepts(&effects, 0));
+        if id == 2950 {
+            assert_eq!(data[0], 30);
+            continue;
+        }
+        for _ in 0..25 {
+            effects.deathmatch_changes(index, &data, &rules, 0)?;
+        }
+        assert_eq!(
+            effects.fairy_changes.len(),
+            match id {
+                2953 | 2954 => 6,
+                2958 => 40,
+                2959 => 14,
+                2957 => 94,
+                _ => 20,
+            }
+        );
+        assert!(!f.accepts(&effects, 1));
+        // 635F20 上限检查位于占用位写入之前。满层者不能挡住下一名合法角色。
+        let mut instance = field(&a, id, false)?;
+        let o = &mut instance.instances[0];
+        assert!(o.claim_fairy(Kind::Character(0), &effects, 1)?.is_none());
+        let other = Default::default();
+        assert!(o.claim_fairy(Kind::Apc, &other, 1)?.is_none());
+        assert!(o.claim_fairy(Kind::Monster(1), &other, 1)?.is_none());
+        assert!(!o.dead && o.attack_enabled);
+        assert!(o.claim_fairy(Kind::Character(7), &other, 1)?.is_some());
+        assert!(o.dead && !o.attack_enabled);
+        assert!(o.claim_fairy(Kind::Character(1), &other, 1)?.is_none());
+        assert!(f.accepts(&effects, effects.fairy_changes[0].1));
+    }
+    Ok(())
+}

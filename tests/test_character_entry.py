@@ -15,7 +15,7 @@ PROBE=Path(os.environ.get('GAME_ACTION_ENTRY_PROBE',ROOT/'target/town-review/deb
 def source():
     """以已验证公共对象为基础，显式提供原职业构造确认的攻击位移参数。"""
     case=common_source();case['character']=dict(running_loop_enabled=False,attack_release_motion=[100,-300],attack_forward_motion=[200,-300],temporary_skill_levels=[])
-    case['environment'].update(local=True,surface=dict(terrain_kind=0,area_kind=0,special_floor=False),scene_kind=1,scene_waiting_body=0x20a9000,refresh_state=None,character_event_state=None,dash_deceleration_time=100)
+    case['environment'].update(local=True,surface=dict(dungeon_index=0,map_index=0,shadow_type='Normal'),scene_kind=1,scene_waiting_body=0x20a9000,refresh_state=None,character_event_state=None,dash_deceleration_time=100)
     case['environment']['motions']['DashAttack']=dict(body=0x20a9800,compound=None,attack=0x20a9900)
     return case
 
@@ -64,10 +64,10 @@ class CharacterEntryTests(unittest.TestCase):
     def test_original_running_sound_surfaces_weight_boundaries_and_local_identity(self):
         """雪地两个来源、特殊地板、重量边界和本地身份分别控制输出。"""
         cases=[]
-        for terrain,area,special in ((40,0,False),(0,50019,False),(0,0,False),(0,0,True)):
+        for terrain,area,special in ((40,0,0),(0,50019,0),(0,0,0),(0,0,1),(0,0,2),(41,0,0),(40,0,1),(0,50019,1)):
             for weight in (59999,60000,99999,100000):
                 for local in (False,True):
-                    case=source();case['character']['running_loop_enabled']=True;case['environment'].update(scene=True,local=local,weight=weight,surface=dict(terrain_kind=terrain,area_kind=area,special_floor=special));case['requests']=[request(11),request(0)];cases.append(case)
+                    case=source();case['character']['running_loop_enabled']=True;case['environment'].update(scene=True,local=local,weight=weight,surface=dict(dungeon_index=terrain,map_index=area,shadow_type=('Normal','Mirror','MoreDarker')[special]));case['requests']=[request(11),request(0)];cases.append(case)
         self.compare(cases)
 
     def test_original_random_callbacks_controls_cleanup_and_attack_movement(self):

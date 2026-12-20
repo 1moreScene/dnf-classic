@@ -117,8 +117,10 @@ impl PlayerStatus<'_> {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDBaseInterface {
     pub extended_skill_slots: bool,
-    /// 原 56AF40 在前一条换位未确认时不再提交。该等待不暂停副本时钟。
-    pub pending_skill_change: Option<[u8; 2]>,
+    /// CNRDBaseInterface +6F4 只属于当前场景的底栏。
+    pub(crate) duel_level: bool,
+    /// 56B080 的两次交换属于同一次拖动，等待确认时不接受下一次拖动。
+    pub pending_skill_change: Option<Vec<[u8; 2]>>,
     #[serde(skip)]
     sp_flash_start: Option<u64>,
     #[serde(skip)]
@@ -311,7 +313,21 @@ impl CNRDBaseInterface {
     }
 
     /// 4DF050 写入本级进度及跨度，A53B34 和 A53B4B 以同一组数值裁剪经验条。
-    pub(crate) fn experience(assets: &Assets, data: &PlayerData) -> Option<GaugeValue> {
+    pub(crate) fn experience(&self, assets: &Assets, data: &PlayerData) -> Option<GaugeValue> {
+        if self.duel_level {
+            // A53C03 读取累计值、上限和下限。未参赛的普通频道角色不随入场下发 48。
+            let (xp, lower, upper) = match data.pvp_record {
+                Some(r) => (r.experience, r.lower, r.upper),
+                None => {
+                    let (lower, upper) = assets.pvp_rules.bounds(0)?;
+                    (lower, lower, upper)
+                }
+            };
+            return Some(GaugeValue {
+                current: xp.saturating_sub(lower).try_into().ok()?,
+                maximum: upper.checked_sub(lower)?.try_into().ok()?,
+            });
+        }
         let progress = data.progress.as_ref()?;
         let (current, maximum) = assets
             .experience_levels
@@ -335,21 +351,48 @@ impl CNRDBaseInterface {
         status: Option<&PlayerStatus>,
     ) -> Result<()> {
         let background = layout::image(scene, assets, "hud:background", IMAGE, 0, [0, 392])?;
-        if let Some(value) = Self::experience(assets, data) {
-            let id = layout::image(scene, assets, "hud:experience", IMAGE, 4, [72, 474])?;
-            scene.set_image_clip(id, Some([0, 0, value.extent(497), 3]))?;
-            // A55328..A5548D 命中整条而非填充部分。先写回单精度分子，按两次格式化还原百分号。
-            let percent = f64::from(value.current as f32) / f64::from(value.maximum) * 100.;
-            let text = format_numbers(
-                assets.strings.getStr(0xbe)?,
-                &[f64::from(value.current), f64::from(value.maximum), percent],
-            )?;
-            scene.register_help_at(
-                id,
-                [0, -5, 498, 14],
-                HelpAnchor::AbovePointer([0, -20]),
-                format_numbers(&text, &[])?,
-            )?;
+        if let Some(value) = self.experience(assets, data) {
+            let grade = data.pvp_record.map_or(0, |r| i32::from(r.grade));
+            let [loss_grade, daily_loss] = assets.pvp_rules.loss;
+            let capped = self.duel_level && grade >= loss_grade;
+            let frame = if self.duel_level { 28 } else { 4 };
+            let id = layout::image(scene, assets, "hud:experience", IMAGE, frame, [72, 474])?;
+            let width = if capped { 497 } else { value.extent(497) };
+            scene.set_image_clip(id, Some([0, 0, width, 3]))?;
+            if capped {
+                layout::image(scene, assets, "hud:experience-max", IMAGE, 29, [72, 474])?;
+            }
+            // A5549C..A5563E 决斗提示固定于 (185,417)。56E390 比较的是经验损失起始级。
+            let text = if capped {
+                let template = assets.strings.getStr(6425)?
+                    .replacen("%s", assets.strings.getStr(1207 + grade)?, 1);
+                format_numbers(&template, &[f64::from(value.current), f64::from(daily_loss)])?
+            } else {
+                // A553E9、A554C8、A555F9 依次取普通经验、初始决斗等级和其余决斗等级。
+                let key = match (self.duel_level, grade) {
+                    (false, _) => 190,
+                    (true, 0) => 191,
+                    (true, _) => 192,
+                };
+                let template = assets.strings.getStr(key)?;
+                // 原始 191 是整句。删除对应覆盖行后仍可直接使用不带数值的原文。
+                if template.contains('%') {
+                    let percent = f64::from(value.current as f32) / f64::from(value.maximum) * 100.;
+                    let text = format_numbers(
+                        template,
+                        &[f64::from(value.current), f64::from(value.maximum), percent],
+                    )?;
+                    format_numbers(&text, &[])?
+                } else {
+                    template.to_owned()
+                }
+            };
+            let anchor = if self.duel_level {
+                HelpAnchor::Above([185 - 72, 417 - 474])
+            } else {
+                HelpAnchor::AbovePointer([0, -20])
+            };
+            scene.register_help_at(id, [0, -5, 498, 14], anchor, text)?;
         }
         super::stamina::draw_stamina(scene, assets, data)?;
         if let Some(fatigue) = &data.fatigue
@@ -402,17 +445,12 @@ impl CNRDBaseInterface {
                 )?,
                 assets,
             )?;
-            // 沿用 194 的原始格式和括号，按本项目升级结算规则调整获取条件。
-            let template =
-                assets
-                    .strings
-                    .getStr(0xc2)?
-                    .replacen("获得经验值时获得", "升级时获得", 1);
+            let template = assets.strings.getStr(194)?;
             scene.register_help_at(
                 id,
                 [-13, -2, 26, 16],
                 HelpAnchor::AbovePointer([-20, -20]),
-                format_numbers(&template, &[f64::from(sp)])?,
+                format_numbers(template, &[f64::from(sp)])?,
             )?;
         }
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
@@ -446,7 +484,28 @@ impl CNRDBaseInterface {
             )?;
         }
         scene.item_route(background, 0, None, assets.equipped_catalog()?);
-        if let Some(level) = status
+        // A4C7DE..A4C82B 建立 7×11 按钮，A42450 依模式重设普通、悬停和按下帧。
+        let first = if self.duel_level { 33 } else { 30 };
+        scene.add_control(
+            Control::new("hud:level-toggle", [60, 468],
+                Parameters::Button(dnf_pvf::ui::parameters::Button {
+                    path: IMAGE.into(),
+                    frames: [first, first + 1, first + 2, first],
+                }),
+            )?,
+            assets,
+        )?;
+        if self.duel_level {
+            // A54815..A548B8 对等级和光效各按本帧宽度居中。56D680、56D6D0 共用排名图号。
+            let grade = data.pvp_record.map_or(0, |r| r.sprite_index());
+            for (name, path) in [
+                ("hud:rank", "interface/pvp_ranksmall.img"),
+                ("hud:rank-glow", "interface/pvp_ranksmallglow.img"),
+            ] {
+                let width = assets.sprite(path, grade)?.width as i32;
+                layout::image(scene, assets, name, path, grade, [20 + (37 - width) / 2, 465])?;
+            }
+        } else if let Some(level) = status
             .map(|player| player.attributes.level as u8)
             .or_else(|| data.progress.as_ref().map(|progress| progress.level))
         {

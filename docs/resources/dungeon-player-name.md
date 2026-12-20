@@ -13,4 +13,6 @@
 
 客户端在房间玩家绘制回调内使用 ActorId 区分控件，姓名取 ActorView，等级取当前运行时。队友由已有 USERINFO0、USERINFO1 和队伍席位建立。换房随场景重建，无新增消息或战斗结算。
 
+决斗场场景 4 的组号、等级和姓名配色，以及伪装时的可见性，见[组队战脚下光圈与头顶姓名](../pvf-script/pvp.md#组队战脚下光圈与头顶姓名)。
+
 验证使用 `test_dungeon_session.DungeonSession.test_play`、`test_party.PartyTests.test_clients` 和 `test_town.TownNetwork.test_select_enter_return_and_reenter`。这些测试运行 Rust 客户端，未对原程序做逐帧比对。94F2F0 的定时切换在地下城内的完整触发条件、特殊角色及称号布局不在本次验证范围。

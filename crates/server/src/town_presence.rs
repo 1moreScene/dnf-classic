@@ -23,8 +23,11 @@ struct Queued {
 
 #[derive(Default)]
 struct Pending {
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    kicked: bool,
     pickup_expiry: Option<i64>,
     boss_clear: Option<Instant>,
+    pvp_deadline: Option<Instant>,
     settlement: Option<Instant>,
     experience: Option<crate::experience::Request>,
     frames: VecDeque<Queued>,
@@ -36,6 +39,12 @@ struct Pending {
 pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
+    /// 让目标连接在下一轮写队列时沿正常断线路径释放角色。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(super) fn kick(&self) {
+        if let Ok(mut p) = self.0.lock() { p.kicked = true; }
+    }
+
     /// 同一轮有多件限时物品时只需传递最早的绝对截止时间。
     pub(super) fn schedule_pickup_expiry(&self, end: i64) {
         if let Ok(mut pending) = self.0.lock() {
@@ -64,6 +73,16 @@ impl Outbox {
             .take_if(|at| Instant::now() >= *at)
     }
 
+    /// 战斗阶段登记本人复活，结算阶段由房间的所有成员登记同一回房期限。
+    pub(super) fn schedule_pvp(&self, deadline: Instant) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.pvp_deadline = Some(deadline);
+        }
+    }
+    /// 取出到期时刻，供实际房间核对本局仍在等待的记录。
+    pub(super) fn due_pvp(&self) -> Option<Instant> {
+        self.0.lock().ok()?.pvp_deadline.take_if(|at| Instant::now() >= *at)
+    }
     /// 每个在场连接都能唤醒同一房间的到期检查，报告者离线不会丢失清场。
     pub(super) fn schedule_boss_clear(&self, deadline: Instant) {
         if let Ok(mut pending) = self.0.lock() {
@@ -152,6 +171,8 @@ impl Outbox {
                     .0
                     .lock()
                     .map_err(|_| io::Error::other("town queue poisoned"))?;
+                #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                if pending.kicked { return Err(io::Error::other("GM kick")); }
                 if pending.overflow {
                     return Err(io::Error::other("town notification queue overflow"));
                 }
@@ -273,10 +294,17 @@ impl TownPresence {
 
     /// 同区广播包含发起者。
     pub(super) fn send_to_area(&self, actor: u16, frame: &Frame) {
+        self.send_to_area_if(actor, frame, |_| true);
+    }
+
+    /// 发送者仍收到回显，按当前场景排除只保留回城位置的接收者。
+    pub(super) fn send_to_area_if(&self, actor: u16, frame: &Frame, include: impl Fn(u16) -> bool) {
         if let Some(sender) = self.members.get(&actor) {
             sender.outbox.queue_area(frame);
             for peer in self.peers(sender.channel, &sender.state, sender.scope) {
-                peer.outbox.queue_area(frame);
+                if include(peer.state.actor_id) {
+                    peer.outbox.queue_area(frame);
+                }
             }
         }
     }

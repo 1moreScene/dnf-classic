@@ -41,8 +41,8 @@ pub struct UpperSlashState {
     pub armor: UpperSlashArmorState,
 }
 impl UpperSlashState {
-    /// 原 79D14A..79D2AE 的非 PvP 数据分支；调用前须已安装 etc attack info 十一和准备两份缓存 ANI。
-    pub fn begin_pve(
+    /// 原 79D14A..79D2AE，调用前须已安装 etc attack info 十一和准备两份缓存 ANI。
+    pub fn begin(
         skill: &CNRDSkill,
         attack: &mut AttackInfo,
         weapon_kind: Option<SwordmanWeapon>,
@@ -52,9 +52,8 @@ impl UpperSlashState {
             skill.index == 46,
             "UpperSlash requires its declared skill instance"
         );
-        // 562760 在普通环境直接返回 562690；PvP/equalization 的额外分支不由此接口推断。
-        let percent = skill.level_data(0, skill.level, Some(environment));
-        let fixed = skill.level_data(3, skill.level, Some(environment));
+        let percent = skill.attack_percent(0, Some(environment));
+        let fixed = skill.fixed_damage(3, Some(environment));
         super::super::basic::set_skill_damage(attack, percent, fixed)
             .context("native UpperSlash damage division fault")?;
         let scale = f32::from_bits(match weapon_kind {

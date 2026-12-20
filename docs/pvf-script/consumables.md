@@ -6,6 +6,8 @@
 
 背包开启的礼包另见[开包、负重与发放](../resources/booster.md)和[逐编号清单](items/boosters.tsv)。
 
+城镇使用的[疲劳值恢复药剂](fatigue-potions.md)属于 `[etc]` 和 `[expert town potion]`，不计入地下城 HP、MP 恢复物品。
+
 ## 清点口径
 
 从本机 Citris-60 与项目的 `stackable/stackable.lst` 逐行读取 5,690 个注册项，按 `[stackable type]` 分成 [24 类](items/types.md)。两份 PVF 均为版本 50325，注册项一致。本页统计 `[waste]` 365 个和 `[unlimited waste]` 12 个，逐项正文与中文名称表一致。投掷、设置、配方、礼包、城镇专业药剂等各有独立类型。其余类型均未见下面四种恢复标签。另有 10 份未注册的消耗品正文，其中 test1、test2、test3、test7 带恢复标签。生成的标签表按正文计数，未注册脚本只保留在证据文件的 `unregistered` 中。

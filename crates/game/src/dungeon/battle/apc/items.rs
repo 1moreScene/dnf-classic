@@ -387,7 +387,7 @@ impl QuickItems {
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
-        if self.slots.is_empty() {
+        if self.slots.is_empty() && p.runtime.pvp_group.is_none() {
             return Ok(());
         }
         let actor = AuraActor {
@@ -421,6 +421,17 @@ impl QuickItems {
 }
 
 impl Apc {
+    /// 636370 组队精灵与快捷栏道具共用角色恢复、状态和能力时钟。
+    pub fn receive_group_fairy(
+        &mut self, effect: &crate::passive_object::fairy::Effect,
+        source: [u16; 2], group: u16, rules: &crate::combat::damage::DamageRules, pvf: &Archive, now: i32,
+    ) -> Result<()> {
+        if self.team == group && !self.acknowledged && !self.unsummoning() && !self.player.runtime.hp.dead {
+            effect.apply(&mut self.player, &mut self.party.items.effects, source, rules, pvf, now)?;
+        }
+        Ok(())
+    }
+
     /// 没有快捷道具栏的 APC 同样参与 578320 的范围检查。
     pub(in crate::dungeon::battle) fn sync_equipment_auras(&mut self, changes: Vec<ChangeStatus>) -> Result<()> {
         let items = &mut self.party.items;

@@ -149,6 +149,14 @@
 4. `8815B4…881748` 的初速、倾角、张角依次为参数 1、2 的 `400/0/100`，参数 3、4 的 `700/±70/40` 和参数 5 的 `800/0/10`。`8817B7…88191F` 用第二个整数索引 `Monster/Common/m%04d.img`，每块取 0 至 3 的一帧覆盖 ANI 的空图像引用。`88199E…881E74` 在 100 毫秒后于 Z=30 发烟。复用 PTL 和 ANI 的发射、重力、落地、旋转、透明度及生存期，尸块由 MonsterDiePiece.ptl 在 3000 毫秒后清理。各端本地选择图帧。未对照每一块的随机轨迹。低、中、高档使用 PTL 的显示比例，自动档沿用现有场景粒子档位。缺少声明、禁用尸块或没有正图号时不补造尸块，其他显示模式未核实。`test_death_images` 独立检查 `monster.lst` 中 656 个 MOB，430 个启用尸块。普通候选地图引用的 227 个模板中，155 个启用尸块，50 个禁用该位，22 个未声明 `[die effect]`。
 5. `907CCA` 读取 CHR 的 `[rest motion]` 到 `+C10`，`4EADEA…4EAE65`、`4F1CB6` 关联角色 `+2490`，装备层见 `8DCB34`。`51C2F9…51C41F` 在没有敌对对象时清除世界 `+12C`，`51F2A0` 在敌人进入时恢复。`4ED0AE…4ED20E` 在站立且待机时比较 `+394` 的 Waiting 和 `+600` 的 Rest，仅当前动作匹配时通过 `+FC` 和 `AD9BC0(1)` 切换并复位一次。客户端按当前房间存活的敌对怪物判断，对自己和队友同时生效。友方召唤物不阻止休息，攻击、移动、受击及死亡不被打断。再次进入有敌人的房间恢复战斗待机。开门仍需频道确认。
 
+### 死亡碎片的发射量
+
+本地映像的 REA 记录 `ev_62d5b9b0a52f247e10293e9ca1b51d2d525f263d07d0f99cfde3c5f3e8e0239b` 覆盖 `881170`、`93B3A0`、`93BDA0`、`93DCE0`。另查同一映像的 `44EFF2…44F02B` 和 `456850`，图形发射器使用虚表 `D1CC0C`。`88174E` 经 `456910` 复位发射器与刷新定时器，`881761` 传入位置，`88176C` 通过虚表偏移 `5C` 进入 `93BDA0`。首批经过 `93BE0B` 的负载及距离倍率，再由 `93DCE0` 计算整数数量，详见 [PTL](../pvf-script/ptl.md)。
+
+洛兰重量 45000 的哥布林，原始数量为 12。`MonsterDiePiece.ptl` 的低、中、高档为 30、60、100，寿命 3000 毫秒。屏幕内且启动计时已结束时，自动档尚未选档、评分为零会得到零块。用同一批参数在原映像中执行和在 Rust 中加载实际 PTL 验证了[四组样本](evidence/monster-death.json)。没有给低帧率额外设置最少数量。
+
+`42B2FD` 和 `B26735` 启动 `114F8D8` 的 1000 毫秒计时。项目按当前地图时钟计算，首房交接后从零开始，后续房间从收到 30 的本地图时刻开始。离屏角色回放按每次显式推进的毫秒数采样同一套帧率评分，跨房间保留累计时间。等待频道和重复截图不增加帧数。原版客户端两端实际收包时差和每粒随机轨迹未做实机对照。
+
 ## 复查
 
 准备好城镇、角色、选项和动作素材后执行 `python tools/dungeon_resources.py`。已有地图时可单独执行 `python tools/monster_resources.py`。升级旧清单时追加 `--refresh-manifests`，只在打包内容相同时更新派生摘要。只从本机 Citris-60 选取 IMG，得到 `dnf-client/ImagePacks2/dungeon_monsters_v2.npk` 和 `dnf-client/dungeon-monsters-resources.json`，本次包含 244 个 IMG、2829 个脚本摘要。同一命令还会从 `monster.lst` 收集声明 `[summon skill status up rate]` 的 18 个 MOB，按动作、装备和投掷对象追踪引用，排除已打包的 IMG，生成 `dnf-client/ImagePacks2/dungeon_summons.npk` 和 `dnf-client/dungeon-summons-resources.json`。该增量包包含 12 个 IMG 和 145 个脚本摘要。死亡效果另从 `sprite_monster_common.NPK` 选取 MOB 引用的 29 份尸块图集及闪光、血迹和烟雾图集，生成 `dnf-client/ImagePacks2/dungeon_deaths.npk` 和 `dnf-client/dungeon-deaths-resources.json`，共 32 个 IMG、438 个脚本摘要。派生资源不进 Git。

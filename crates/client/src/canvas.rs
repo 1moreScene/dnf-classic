@@ -1,9 +1,12 @@
-//! 窗口和离屏导出共享的软件像素合成，逻辑坐标独立于系统 DPI。
+//! 窗口 GPU 与软件合成共享绘制指令，逻辑坐标独立于系统 DPI。
 mod blend;
+pub(crate) mod gpu;
 mod hit_raster;
 pub(crate) use hit_raster::HitRaster;
 mod profile;
 mod retained;
+#[cfg(test)]
+mod space_distort;
 use crate::assets::Sprite;
 use anyhow::{Result, ensure};
 use std::{fs::OpenOptions, io::BufWriter, path::Path};
@@ -20,6 +23,7 @@ pub struct Canvas {
     profile: Option<profile::Profile>,
     retained: Option<retained::Frame>,
     recording: bool,
+    pub(crate) gpu_recording: bool,
     outline_clip: Option<[i32; 4]>,
     pub(crate) frame_damage: [usize; 3],
 }
@@ -603,6 +607,17 @@ impl SpriteStyle {
 }
 
 impl Canvas {
+    /// 表面重建后旧的变化记录不再对应新设备的像素。运行中回退时先重绘本帧。
+    pub(crate) fn reset_backend(&mut self, replay: Option<bool>) {
+        self.gpu_recording = false;
+        self.recording = false;
+        if let Some(frame) = self.retained.take()
+            && let Some(committed) = replay
+        {
+            frame.replay(self, committed);
+        }
+    }
+
     /// 创建有界的 RGB 画布，窗口和自动化验证使用相同像素路径。
     pub fn new(width: usize, height: usize) -> Result<Self> {
         ensure!(
@@ -621,6 +636,7 @@ impl Canvas {
             profile: profile::Profile::from_environment(),
             retained: None,
             recording: false,
+            gpu_recording: false,
             outline_clip: None,
             frame_damage: [0; 3],
         })
@@ -629,6 +645,10 @@ impl Canvas {
     /// 实时窗口在完整帧边界收集绘制指令；游戏更新和命中登记不经过缓存。
     pub(crate) fn begin_frame(&mut self) {
         if std::env::var_os("DNF_DISABLE_DRAW_CACHE").is_none() {
+            #[cfg(test)]
+            {
+                self.gpu_recording = std::env::var_os("DNF_TEST_GPU").is_some();
+            }
             self.retained
                 .get_or_insert_with(|| retained::Frame::new(self.width, self.height))
                 .begin();
@@ -641,6 +661,7 @@ impl Canvas {
         self.recording = false;
         if let Some(mut retained) = self.retained.take() {
             retained.finish(self);
+            self.gpu_recording = false;
             self.retained = Some(retained);
         }
     }

@@ -173,6 +173,7 @@ impl Bonuses {
             let integer = value.integer();
             let tag = key.as_str();
             match tag {
+                "[hp max]" => a.add_flat_maximum(tag, f64::from(integer))?,
                 "[attack speed]" | "[cast speed]" | "[move speed]" => {
                     a.add_multiplier(tag, n, 0.001)?
                 }

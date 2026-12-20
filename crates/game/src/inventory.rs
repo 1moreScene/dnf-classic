@@ -7,6 +7,21 @@ use dnf_pvf::{
 };
 use std::collections::BTreeMap;
 
+/// 5956A0 将三种药剂交给同一派生类。面值不在 STK 类型参数中，7518 采用中文版说明。
+pub fn fatigue_recovery(id: u32, item: &Stackable) -> Option<u16> {
+    match (item.kind.as_str(), id) {
+        ("[etc]", 7456) => Some(12),
+        ("[etc]", 7518) => Some(10),
+        ("[expert town potion]", 2600026) => Some(30),
+        _ => None,
+    }
+}
+
+/// 596BC7 构造的已支持物品都要以背包第一堆发送 INCREASE_STATUS。
+pub fn permanent_item(id: u32, item: &Stackable) -> bool {
+    experience_book(id, item).is_some() || fatigue_recovery(id, item).is_some()
+}
+
 /// Citris60-Server PermanentItemRules 的 effect 1。STK 的第二个类型参数不是面值。
 pub fn experience_book(id: u32, item: &Stackable) -> Option<u32> {
     if item.kind != "[etc]" {

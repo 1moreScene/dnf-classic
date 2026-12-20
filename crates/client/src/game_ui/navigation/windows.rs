@@ -22,6 +22,7 @@ const ACTIVE_POSITION: [i32; 2] = [370, 139];
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Windows {
+    pub(crate) pvp_channels: Vec<(u8, String)>,
     pub(crate) shortcut: Option<(super::Menu, &'static str)>,
     pub(crate) map: Option<TownMap>,
     pub(super) regions: Vec<Arc<super::town_map::Region>>,
@@ -527,15 +528,20 @@ impl GameUi {
             Popup(79) => {
                 view.button("all", 25022, 5, 20, 86, false)?;
                 let path = "interface/pvp/pvp_channel_window.img";
-                view.image("header", path, 8, 4, 46)?;
-                for i in 0..7 {
-                    view.image(
-                        &format!("channel:{i}"),
-                        path,
-                        9 + i,
-                        5 + 190 * (i % 3),
-                        87 + 43 * (i / 3),
-                    )?;
+                view.image("header", path, 8, 4, 43)?;
+                for (i, (number, title)) in self.navigation.pvp_channels.iter().enumerate() {
+                    use dnf_pvf::ui::{Control, Parameters, parameters::Button};
+                    // A2B975 按频道分类表 EB8FD0 读按钮，A2BA0D 列距 188，行距 44。
+                    let kind=(25012..=25021).find(|id|view.assets.strings.get(id).is_some_and(|s|s==title)).context("unknown PVP channel type")?;
+                    let frame=[0,1,2,2,4,4,5,6,3,3][(kind-25012) as usize];
+                    let i = i as i32;
+                    view.scene.add_control(Control::new(
+                        format!("{}:channel:{number}", view.name),
+                        [view.x + 5 + 188 * (i % 3), view.y + 87 + 44 * (i / 3)],
+                        Parameters::Button(Button { path: path.into(), frames: [frame, frame, frame+9, frame+9] }),
+                    )?, view.assets)?;
+                    layout::text(view.scene, view.assets, view.font, &format!("{}:channel-title:{number}",view.name),
+                        title, [view.x+47+188*(i%3), view.y+95+44*(i/3), 142,16], [131,197,211,255])?;
                 }
             }
             Popup(86) => {

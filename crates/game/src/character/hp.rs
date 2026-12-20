@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub struct HpState {
     pub value: i32,
     pub dead: bool,
+    /// 4EF58C、4EF5CB → B19F80。仅决斗场按席位维护钳制前的累计 HP 减少量。
+    #[serde(skip)]
+    pub pvp_decrease: Option<u32>,
     /// 原 +1E78：-1 表示没有等待同步的修改。
     pub synchronization_started_ms: i32,
 }
@@ -49,6 +52,7 @@ impl HpState {
         Self {
             value: -1,
             dead: false,
+            pvp_decrease: None,
             synchronization_started_ms: -1,
         }
     }
@@ -74,6 +78,9 @@ impl HpState {
             self.synchronization_started_ms = -1;
         }
         if decrease > 0 {
+            if let Some(total) = &mut self.pvp_decrease {
+                *total = total.wrapping_add(decrease as u32);
+            }
             environment.hp_decreased(decrease);
         }
         if old != value {

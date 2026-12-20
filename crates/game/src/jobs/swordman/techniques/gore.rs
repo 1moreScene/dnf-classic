@@ -20,7 +20,7 @@ pub(super) struct GoreCross {
     received: bool,
 }
 impl GoreCross {
-    /// 只有学过 63 才消耗 HP，场景倍率来自公共 44ABC0 的类别 2。
+    /// 只有学过 63 才消耗 HP。78EA2A 在模式 4 取 44AB70 的类别 2，其他场景走 44ABC0。
     fn cost(v: &mut Values<'_>, scale: f64) -> i32 {
         if v.rank(63) > 0 {
             truncate_i32(f64::from(v.level(SKILL, 6)) * scale)
@@ -35,12 +35,12 @@ impl GoreCross {
         } else {
             100
         };
-        v.level(SKILL, col) * rate / 100 - 100
+        v.percent(SKILL, col) * rate / 100 - 100
     }
     /// 7895FE 的附加数据顺序是固定伤害、概率、等级、时间、每次伤害。
     fn values(v: &mut Values<'_>, active: bool) -> Result<(i32, Vec<u8>)> {
-        let damage = (v.level(SKILL, 7) * 100)
-            .checked_div(v.level(SKILL, 1))
+        let damage = (v.damage(SKILL, 7) * 100)
+            .checked_div(v.percent(SKILL, 1))
             .context("invalid gore cross damage")?;
         let bonus = Self::bonus(v, 1, active);
         let mut chance = v.level(SKILL, 2) as f32 * 0.1;

@@ -93,6 +93,10 @@ pub struct CharacterRuntime {
     pub regeneration_scene: super::runtime_regeneration::RegenerationScene,
     /// 对象标识由场景注册，尚未入场时不得发送伪造的 HP 通知。
     pub network_identity: Option<[u16; 2]>,
+    /// 56C5AA 场内角色的 +1D0。未上场、已离场和保护中的角色不参与召唤物索敌。
+    pub pvp_group: Option<u16>,
+    /// 4EF703…4EF87B 生命首次归零时保存角色坐标，场景按在场同组角色决定是否播放。
+    pub pvp_death_position: Option<[i32; 3]>,
     /// 4FC500 从角色模板 +AF8 复制到对象 +4CC，和装备的面板攻击分开。
     pub attack_damage_rate: f32,
     /// 原 +2124 由 4C0570 初始化为一，与 HP 死亡标记分开。
@@ -314,7 +318,7 @@ impl CharacterRuntime {
             position: self.position(),
             width: self.footprint[0],
             depth: self.footprint[1],
-            team: 0,
+            team: self.pvp_group.unwrap_or(0).into(),
             bounded_by_map: true,
         }
     }
@@ -364,6 +368,8 @@ impl CharacterRuntime {
             regeneration_clock: super::regeneration::RegenerationClock::new(now_ms),
             regeneration_scene: super::runtime_regeneration::RegenerationScene::without_scene(),
             network_identity: None,
+            pvp_group: None,
+            pvp_death_position: None,
             attack_damage_rate: 1.,
             overkill_protection_eligible: true,
             death_outputs: Vec::new(),
@@ -393,7 +399,7 @@ impl CharacterRuntime {
                 gravity_damage_total: 0,
                 damage_state_tracking: false,
                 damage_state_marked: false,
-                damage_state_elapsed_ms: 0,
+                down_damage_total: 0,
                 damage_state_started_ms: -1,
                 damage_phase: DamagePhase::Impact,
                 damage_recovery_effect_enabled: false,
@@ -467,10 +473,15 @@ impl CharacterRuntime {
                 outputs: &mut self.hp_outputs,
             },
         );
-        self.hp_equipment_changed(before);
+        self.after_hp_assignment(before);
     }
-    /// 4C3FAA 仅实际生命变化通知装备，0C 回放和本机请求均在钳制之后更新动作速度。
-    fn hp_equipment_changed(&mut self, before: i32) {
+    /// 4C3FAA 的装备通知和 4EF6E2 的决斗场死亡判定共用本机请求、0C 和伤害同步的实际赋值。
+    fn after_hp_assignment(&mut self, before: i32) {
+        if self.hp.pvp_decrease.is_some() && before > 0 && self.hp.value == 0 {
+            // 43E430 的 +1F0 与职业的身高字段不同，起跳的 Z 已由 +A0 计入。
+            let [x, y, z] = self.position();
+            self.pvp_death_position = Some([x, y, z + self.floating_height / 2]);
+        }
         if self.hp.value != before && self.attributes.update_hp_changes(self.hp.value) {
             self.refresh_speeds().expect("initialized speed attributes");
         }
@@ -493,7 +504,7 @@ impl CharacterRuntime {
         };
         let before = self.hp.value;
         let accepted = self.hp.request(value, immediate, &mut environment);
-        self.hp_equipment_changed(before);
+        self.after_hp_assignment(before);
         Ok(accepted)
     }
     /// 原 case 0x0C 消费实际赋值入口；接收不再请求扣血，也不产生回送包。
@@ -613,6 +624,10 @@ impl CharacterRuntime {
     }
     /// 所属职业/收包入口调用；此处不因发送了请求就提前改变状态。
     pub fn enter_common_action(&mut self, request: ActionEntryRequest) -> Result<bool> {
+        // 通知 32、132 先恢复生命才允许从死亡动作回到站立，拒绝提前抵达的移动。
+        if self.action.state == CharacterState::Dead && request.state == CharacterState::Standing && self.hp.dead {
+            return Ok(false);
+        }
         if request.state == CharacterState::Down {
             super::grab::Grab::enter(self, request)?;
             return Ok(true);
@@ -620,6 +635,7 @@ impl CharacterRuntime {
         if request.state == CharacterState::Dead {
             return self.enter_death(request);
         }
+        let first_output = self.resources.outputs.len();
         let result = if matches!(
             request.state,
             CharacterState::Knockback | CharacterState::Damage
@@ -634,6 +650,17 @@ impl CharacterRuntime {
                 &mut self.resources,
             )
         };
+        // 4CA2D8 仅旧状态 4 转为坐姿或站立时投递命令 0，沿用受身蹲伏的事件队列。
+        if result.as_ref().is_ok_and(|accepted| *accepted)
+            && self.resources.outputs[first_output..].iter().any(|output| {
+                matches!(output, super::runtime_resources::ActionOutput::DamageRecovered)
+            })
+        {
+            self.start_defense_event(
+                DefenseEvent::DisableDamageBox,
+                self.damage.rule.stand_up_invincible_ms,
+            )?;
+        }
         if std::mem::take(&mut self.resources.temporary_levels_cleared) {
             self.skills.clear_temporary_levels();
         }
@@ -828,6 +855,7 @@ impl CharacterRuntime {
         self.advance_hit_damage(mp, mp_environment)?;
         self.update_active_statuses()?;
         self.update_death_request()?;
+        self.advance_damage_gravity()?;
         self.update_regeneration(mp, mp_environment)?;
         if self.network_identity.is_some()
             && self.hp.synchronization_started_ms != -1
@@ -854,6 +882,10 @@ impl CharacterRuntime {
         );
         self.resources.now_ms = now_ms;
         self.resources.motions.advance(now_ms)?;
+        if self.regeneration_scene.pvp_elapsed_ms.is_some() {
+            let body = self.resources.motions.current().map(|(motion, _)| motion.action);
+            self.damage.advance_protection(body, self.elapsed_ms())?;
+        }
         self.update_status(now_ms, mp, mp_environment)?;
         self.update_damage()
     }

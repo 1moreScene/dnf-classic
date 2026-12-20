@@ -1,0 +1,344 @@
+//! 交换链只负责窗口缩放和提交，逻辑画布不随窗口尺寸改变。
+use super::{Canvas, Renderer, Usage, adapter, backends, bindings, buffer, instance};
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    sync::{Arc, mpsc},
+    time::{Duration, Instant},
+};
+use winit::window::Window;
+
+pub(crate) enum Presentation {
+    Skipped,
+    Complete,
+    Pending,
+}
+
+/// 窗口线程保留取帧、编码和提交。仅把 Vulkan 的呈现调用与下帧 CPU 工作重叠。
+struct Presenter {
+    frames: mpsc::SyncSender<wgpu::SurfaceTexture>,
+    done: mpsc::Receiver<(Instant, Duration)>,
+}
+
+impl Presenter {
+    /// 只允许一个未确认的交换链图像。发送端销毁时工作线程自动退出。
+    #[cfg(windows)]
+    fn start(queue: wgpu::Queue) -> std::io::Result<Self> {
+        let (frames, input) = mpsc::sync_channel(1);
+        let (output, done) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("vulkan-present".into())
+            .spawn(move || {
+                while let Ok(frame) = input.recv() {
+                    let start = Instant::now();
+                    queue.present(frame);
+                    let end = Instant::now();
+                    if output.send((end, end - start)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self { frames, done })
+    }
+}
+
+pub(crate) struct GpuWindow {
+    renderer: Renderer,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    pipeline: wgpu::RenderPipeline,
+    view: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    configured: bool,
+    presenter: Option<Presenter>,
+}
+
+impl GpuWindow {
+    /// Windows 自动模式沿用软件画布。显式选择 GPU 时将初始化错误返回调用方。
+    pub(crate) fn open(window: &Arc<Window>, canvas: &Canvas) -> Result<Option<Box<Self>>> {
+        let mode = std::env::var("DNF_RENDERER").unwrap_or_else(|_| "auto".into());
+        let choices = match mode.as_str() {
+            "software" => return Ok(None),
+            "auto" if cfg!(windows) => return Ok(None),
+            "auto"
+                if [
+                    "DNF_DISABLE_DRAW_CACHE",
+                    "DNF_VERIFY_DRAW_CACHE",
+                    "DNF_VERIFY_PRESENT_DAMAGE",
+                    "DNF_DRAW_PROFILE",
+                ]
+                .iter()
+                .any(|key| std::env::var_os(key).is_some()) =>
+            {
+                return Ok(None);
+            }
+            "auto" | "gpu" => backends(),
+            "dx12" => &[wgpu::Backends::DX12],
+            "vulkan" => &[wgpu::Backends::VULKAN],
+            "metal" => &[wgpu::Backends::METAL],
+            _ => bail!("未知 DNF_RENDERER={mode}"),
+        };
+        for &backend in choices {
+            if !backends().contains(&backend) {
+                continue;
+            }
+            match Self::create(window, canvas, backend) {
+                Ok(gpu) => return Ok(Some(Box::new(gpu))),
+                Err(error) => eprintln!("renderer={backend:?} 初始化失败 {error:#}"),
+            }
+        }
+        ensure!(mode == "auto", "没有可用的 {mode} 设备");
+        Ok(None)
+    }
+
+    /// 选择可直接显示八位颜色的交换链。只有 sRGB 表面时由末级着色器转换。
+    fn create(window: &Arc<Window>, canvas: &Canvas, backend: wgpu::Backends) -> Result<Self> {
+        let instance = instance(backend);
+        let surface = instance.create_surface(window.clone())?;
+        let adapter = adapter(&instance, Some(&surface))?;
+        let renderer = Renderer::new(&adapter, canvas)?;
+        let device = &renderer.device;
+        let mut config = surface
+            .get_default_config(&adapter, 1, 1)
+            .context("无可用窗口格式")?;
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(format) = caps.formats.iter().copied().find(|f| {
+            matches!(
+                f,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+            )
+        }) {
+            config.format = format;
+        }
+        // 小端 RGB 整数内存布局为 B、G、R、0。只有完全忽略透明度时才可原样复制。
+        if cfg!(all(windows, target_endian = "little"))
+            && backend == wgpu::Backends::VULKAN
+            && config.format == wgpu::TextureFormat::Bgra8Unorm
+            && caps.usages.contains(wgpu::TextureUsages::COPY_DST)
+            && caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque)
+            && (canvas.width * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize)
+        {
+            config.usage |= wgpu::TextureUsages::COPY_DST;
+            config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+        }
+        let module = device.create_shader_module(wgpu::include_wgsl!("present.wgsl"));
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Canvas::present"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vertex"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fragment"),
+                targets: &[Some(config.format.into())],
+                compilation_options: Default::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        renderer.check()?;
+        let view = buffer(device, 32, Usage::UNIFORM | Usage::COPY_DST);
+        let group = bindings(
+            device,
+            pipeline.get_bind_group_layout(0),
+            &[&renderer.pixels, &view],
+        );
+        renderer.check()?;
+        let info = adapter.get_info();
+        eprintln!(
+            "renderer={:?} adapter={} usage={:?}",
+            info.backend, info.name, config.usage
+        );
+        #[cfg(windows)]
+        let presenter = if backend == wgpu::Backends::VULKAN
+            && !std::env::var("DNF_VK_SYNC").is_ok_and(|s| s == "1")
+        {
+            Presenter::start(renderer.queue.clone())
+                .map_err(|e| eprintln!("Vulkan 呈现线程不可用，使用同步呈现 {e}"))
+                .ok()
+        } else {
+            None
+        };
+        #[cfg(not(windows))]
+        let presenter = None;
+        Ok(Self {
+            renderer,
+            surface,
+            config,
+            pipeline,
+            view,
+            group,
+            configured: false,
+            presenter,
+        })
+    }
+
+    /// 让命中动画与场景精灵共用 GPU 原图，跳过软件预采样。
+    pub(crate) fn begin(&self, canvas: &mut Canvas) {
+        canvas
+            .retained
+            .get_or_insert_with(|| super::retained::Frame::new(canvas.width, canvas.height))
+            .begin();
+        canvas.recording = true;
+        canvas.gpu_recording = true;
+    }
+
+    /// 保存指令顺序并编码本帧合成任务。
+    pub(crate) fn draw(&mut self, canvas: &mut Canvas) -> Result<()> {
+        self.renderer.draw(canvas)
+    }
+
+    /// 系统要求回收内存时允许下一帧按需重新上传。
+    pub(crate) fn trim(&mut self) {
+        self.renderer.trim();
+    }
+
+    /// 截图在帧计时结束后才回读。
+    pub(crate) fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
+        self.renderer.readback(canvas)
+    }
+
+    /// 还未返回时让出窗口消息循环，避免系统重配或关闭窗口时阻塞消息处理。
+    pub(crate) fn completion(&self) -> Result<Option<(Instant, Duration)>> {
+        let presenter = self.presenter.as_ref().context("缺少 Vulkan 呈现线程")?;
+        // 场景时钟按毫秒推进，单次等待最多一个时钟单位，超时后由 winit 继续分发消息。
+        match presenter.done.recv_timeout(Duration::from_millis(1)) {
+            Ok(done) => {
+                self.renderer.check()?;
+                Ok(Some(done))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => bail!("Vulkan 呈现线程退出"),
+        }
+    }
+
+    /// 调整窗口、切换垂直同步和交换链失效时才重配。暂时遮挡不计为已呈现帧。
+    pub(crate) fn present(
+        &mut self,
+        canvas: &Canvas,
+        [width, height]: [u32; 2],
+        vsync: bool,
+        overlap: bool,
+        sample: Option<&mut crate::frame_profile::GpuSample>,
+    ) -> Result<Presentation> {
+        use wgpu::CurrentSurfaceTexture as Surface;
+        let mode = if vsync {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        let r = &mut self.renderer;
+        if !self.configured
+            || self.config.width != width
+            || self.config.height != height
+            || self.config.present_mode != mode
+        {
+            self.config.width = width;
+            self.config.height = height;
+            self.config.present_mode = mode;
+            self.surface.configure(&r.device, &self.config);
+            r.check()?;
+            let rect = canvas
+                .viewport(width as usize, height as usize)
+                .unwrap_or_default()
+                .map(|n| n as u32);
+            let params = [
+                rect,
+                [
+                    canvas.width as u32,
+                    canvas.height as u32,
+                    self.config.format.is_srgb() as u32,
+                    0,
+                ],
+            ];
+            r.queue
+                .write_buffer(&self.view, 0, bytemuck::cast_slice(&params));
+            self.configured = true;
+        }
+        let start = sample.as_ref().map(|_| Instant::now());
+        let frame = match self.surface.get_current_texture() {
+            Surface::Success(f) => f,
+            Surface::Suboptimal(f) => {
+                self.configured = false;
+                f
+            }
+            Surface::Outdated => {
+                self.configured = false;
+                return Ok(Presentation::Skipped);
+            }
+            Surface::Timeout | Surface::Occluded => return Ok(Presentation::Skipped),
+            Surface::Lost | Surface::Validation => bail!("GPU 窗口表面失效"),
+        };
+        let acquired = start.map(|_| Instant::now());
+        let mut encoder = r.encoder();
+        let copy = self.config.usage.contains(wgpu::TextureUsages::COPY_DST)
+            && [width as usize, height as usize] == [canvas.width, canvas.height];
+        if copy {
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &r.pixels,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        bytes_per_row: Some(width * 4),
+                        ..Default::default()
+                    },
+                },
+                frame.texture.as_image_copy(),
+                frame.texture.size(),
+            );
+        } else {
+            let view = frame.texture.create_view(&Default::default());
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let commands = encoder.finish();
+        let encoded = start.map(|_| Instant::now());
+        r.queue.submit([commands]);
+        let submitted = start.map(|_| Instant::now());
+        let state = if overlap
+            && !vsync
+            && let Some(presenter) = &self.presenter
+        {
+            presenter
+                .frames
+                .try_send(frame)
+                .context("Vulkan 呈现未完成")?;
+            Presentation::Pending
+        } else {
+            r.queue.present(frame);
+            Presentation::Complete
+        };
+        if let (Some(s), Some(a), Some(b), Some(c), Some(d)) =
+            (sample, start, acquired, encoded, submitted)
+        {
+            use crate::frame_profile::nanos;
+            s.acquire_ns = nanos(b - a);
+            s.encode_ns = nanos(c - b);
+            s.submit_ns = nanos(d - c);
+            s.swap_ns = nanos(d.elapsed());
+            s.copy = copy;
+            s.vsync = vsync;
+            s.overlap = matches!(state, Presentation::Pending);
+        }
+        r.check()?;
+        Ok(state)
+    }
+}

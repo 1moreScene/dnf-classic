@@ -58,6 +58,9 @@ impl ObjectWorld {
                         p.identity = id;
                         p.message()
                     }
+                    StationaryCreation::OutRageFloor(mut p) => { p.identity=id; p.message() }
+                    StationaryCreation::OutRageBlood(mut p) => { p.identity=id; p.message() }
+                    StationaryCreation::Hellbenter(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::GuardWave(mut p) => {
                         p.identity = id;
                         p.message()
@@ -164,8 +167,41 @@ impl PlayerCharacter {
         &mut self,
         mut out: Option<&mut Vec<PeerMessage>>,
     ) -> Result<Option<i32>> {
+        let mp = self.apply_action_notifications(out.as_deref_mut())?;
+        self.apply_state_notification(out)?;
+        Ok(mp)
+    }
+
+    /// 4CC623…4CCC34、4EE2FD 和异常结束只排队。碰撞仍看旧的受击阶段，51E1F9 再提交。
+    pub fn apply_before_collisions(
+        &mut self,
+        out: Option<&mut Vec<PeerMessage>>,
+    ) -> Result<Option<i32>> {
+        let r = &self.runtime;
+        if r.regeneration_scene.pvp_elapsed_ms.is_some()
+            && matches!(
+                r.action.state,
+                CharacterState::Damage | CharacterState::Down | CharacterState::Knockback
+            )
+        {
+            return self.apply_action_notifications(out);
+        }
+        self.apply_notifications(out)
+    }
+
+    /// 技能、消耗与停顿照常提交，不提前执行 05h 的状态入口。
+    fn apply_action_notifications(
+        &mut self,
+        mut out: Option<&mut Vec<PeerMessage>>,
+    ) -> Result<Option<i32>> {
         let mut skill_mp = None;
         let identity = self.runtime.network_identity;
+        for p in self.take_frenzy_heals(){
+            if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
+        }
+        for p in self.take_absorptions() {
+            if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
+        }
         if let Some(p) = self.take_swordman_effect()
             && let Some(queue) = out.as_deref_mut()
         {
@@ -213,9 +249,14 @@ impl PlayerCharacter {
                 queue.push(packet.message()?);
             }
         }
+        Ok(skill_mp)
+    }
+
+    /// 4FD040 单独发送状态并本机回放。附加对象的即时抓取与释放不排空技能、MP 等其它通知。
+    pub fn apply_state_notification(&mut self, out: Option<&mut Vec<PeerMessage>>) -> Result<()> {
         if let Some(request) = self.runtime.pending_request().cloned() {
             if let Some(queue) = out {
-                let [network_id, object_id] = identity.context("missing state owner")?;
+                let [network_id, object_id] = self.runtime.network_identity.context("missing state owner")?;
                 queue.push(
                     ObjectMessage::State(SetStatePacket {
                         network_id,
@@ -229,7 +270,7 @@ impl PlayerCharacter {
             self.runtime.queue.mark_sent();
             self.receive_state(&request)?;
         }
-        Ok(skill_mp)
+        Ok(())
     }
 
     /// 按完整身份分派 0C、0D。只修改角色已有的 HP 和 MP，接收端不回发。

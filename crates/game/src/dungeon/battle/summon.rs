@@ -146,9 +146,16 @@ impl Battle {
                 Some(a.identity()) == s.network && !a.acknowledged),
         });
         for s in &mut summons.0 {
-            let Some(packet) = s.equipment_creation()? else { continue };
+            // AEBD44、AF1874 由角色直接召唤时也经同一工厂。地图和 OBJ 来源不能冒用控制席。
+            if !s.equipment && (self.roster.groups.is_none() || s.map_source || s.summoner() != s.owner) {
+                continue;
+            }
+            let Some(packet) = s.battle_creation()? else { continue };
             let [domain, sender] = packet.source;
-            if domain != 0x111 || !self.roster.members.contains(&Some(sender)) {
+            if domain != 0x111 || self.roster.group(sender) != Some(packet.team) {
+                if !s.equipment {
+                    continue;
+                }
                 s.dead = true;
                 continue;
             }
@@ -166,6 +173,12 @@ impl Battle {
                         continue;
                     }
                     let mut a = Apc::from_summon(pvf, catalog, rules, room, &s.document.path, packet, now)?;
+                    if self.roster.groups.is_some() {
+                        a.player.enter_pvp(pvf)?;
+                        a.player.runtime.pvp_group = Some(a.team);
+                        a.player.skill_environment.modifier.mode = 4;
+                        a.player.runtime.resources.statuses.mode = 4;
+                    }
                     // 945336..9453AB 在两端按新角色的 +B8 检查地面，失败才回到直接来源。
                     let r = &mut a.player.runtime;
                     let mut foot = r.collision_footprint();
@@ -189,6 +202,14 @@ impl Battle {
         }
         summons.0.retain(|s| !s.equipment || !s.dead);
         Ok(())
+    }
+
+    /// 最后一名 APC 的淡出先移除本体再发送 17。对象表已空时仍须交付本帧的创建和回收。
+    pub fn has_summon_work(&self) -> bool {
+        !self.monsters.is_empty()
+            || !self.apcs.is_empty()
+            || !self.summons.created.is_empty()
+            || !self.summons.removed.is_empty()
     }
 
     /// 单人房不收集战斗广播，仍要把角色域的退场交给频道注销。
@@ -327,7 +348,7 @@ impl Battle {
             return Ok(false);
         }
         if p.source == [0x111, sender] {
-            if p.team != 0 {
+            if self.roster.group(sender) != Some(p.team) {
                 return Ok(false);
             }
         } else if let Some(a)=self.apcs.iter().find(|a|a.identity()==p.source){
@@ -409,7 +430,7 @@ impl Battle {
                 cache[&key].clone(),
                 info,
                 row.position.map(i32::from),
-                p.team != 0,
+                p.team != self.roster.group(self.roster.local).unwrap_or(0),
                 now,
             )?;
             m.right = row.direction != 0;

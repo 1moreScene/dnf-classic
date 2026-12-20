@@ -3,9 +3,113 @@ use super::*;
 use crate::{canvas::Canvas, font::Font};
 use dnf_game::character::{StateRequest, movement::MovementDirection, state::CharacterState};
 
+/// 卡赞和普戾蒙的阵圈始终在角色脚下，鬼神两层随脚底 Y 改变遮挡顺序。
+#[test]
+fn swordman_render_ghost_fields() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    for (skill, cast, delay, facing) in [
+        (25, 300, 500, MovementDirection::Right),
+        (41, 400, 550, MovementDirection::Left),
+    ] {
+        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let actor = &mut active.player;
+        actor.install_skills(&assets.pvf, &[[skill, 1]])?;
+        actor.runtime.resources.facing = facing;
+        let [x, y] = room.world.ground_position([320, 340]);
+        assert!(
+            actor
+                .runtime
+                .teleport(room.world.collision_map(), [x, y, 0])
+        );
+        for arguments in [vec![0, 0, skill.into(), cast, delay, 0, 4, 0], vec![1]] {
+            actor.receive_state(&StateRequest {
+                state: CharacterState::Casting,
+                arguments,
+                priority: 1,
+                sent: true,
+            })?;
+        }
+        let field = actor
+            .objects
+            .instances
+            .first()
+            .context("missing ghost field")?;
+        let prefix = format!(
+            "action-test-object-{}-{}-",
+            room.view.character.slot, field.id
+        );
+        let [x, y, _] = field.position();
+        room.world.follow_world([x, y]);
+        let mut retained = Canvas::new(640, 480)?;
+        // 两份出现动画仅在第 8、9 帧同时有图。跨过帧边界，覆盖合成及失效。
+        for (now, dy, ground) in [
+            (400, -8, 2),
+            (660, 8, 2),
+            (680, -8, 2),
+            (700, 8, 2),
+            (740, 8, 2),
+            (1200, -8, 1),
+            (8000, 8, 1),
+            (19800, -8, 1),
+            (20000, 8, 0),
+        ] {
+            let actor = &mut active.player;
+            actor.runtime.physics.axes[0].position = x as f32;
+            actor.runtime.physics.axes[1].position = (y + dy) as f32;
+            actor.update(now, &Default::default(), None)?;
+            actor.apply_local_notifications()?;
+            let mut scene = room.scene(&mut assets, &mut font, &active)?;
+            let body = scene.local_body.context("missing character")?.0.index();
+            let mut counts = [0, 0];
+            for (i, c) in scene.document().controls.iter().enumerate() {
+                let Some(name) = c.name.strip_prefix(&prefix) else {
+                    continue;
+                };
+                if name.starts_with("ground-") {
+                    assert!(i < body);
+                    assert_eq!(scene.states[i].animation_alpha, None);
+                    counts[0] += 1;
+                } else {
+                    assert_eq!(i < body, dy > 0, "skill {skill} at {now}");
+                    let alpha = match now {
+                        0..1040 => 180 * now / 1040,
+                        19680.. => 180 * (20000 - now) / 320,
+                        _ => 180,
+                    };
+                    assert_eq!(scene.states[i].animation_alpha, Some(alpha as u8));
+                    counts[1] += 1;
+                }
+            }
+            assert_eq!(
+                counts,
+                [ground, if ground == 0 { 0 } else { 2 }],
+                "skill {skill} at {now}"
+            );
+            let mut full = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut full)?;
+            retained.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut retained)?;
+            retained.finish_frame();
+            assert!(full.pixels == retained.pixels, "skill {skill} at {now}");
+            if now == 660 {
+                retained
+                    .check_additive_layers(room.world.screen_position([x, y, 0], Layer::Normal));
+            }
+            if let Some(dir) = std::env::var_os("DNF_SWORDMAN_FRAMES") {
+                full.save(&std::path::PathBuf::from(dir).join(format!("ghost-{skill}-{now}.png")))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 模拟银光落刃着地，主体、尘土和闪光必须一起进入底层，且仍有可见像素。
 #[test]
 fn swordman_render_ashen_fork() -> Result<()> {
+    use crate::audio::{AudioProcessor, Command, SceneAudio};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     assets.mount_swordman()?;
@@ -51,6 +155,22 @@ fn swordman_render_ashen_fork() -> Result<()> {
             room.view.character.slot, wave.id
         );
         let [x, y, _] = wave.position();
+        // 空挥也应在冲击波创建帧经场景声道发声。单独混音，避免武器声音掩盖漏播。
+        actor.advance_particles(&assets.pvf)?;
+        let mut audio = SceneAudio::default();
+        audio.listener = x;
+        audio.actor(0, actor);
+        let mut mixer = AudioProcessor::open(&root)?;
+        mixer.set_scene(&[], x)?;
+        let mut waves = audio.drain().into_iter().filter(|command| {
+            matches!(command, Command::Play { tag, x: Some(at), .. }
+                if tag == "SAJAHU_SPREAD" && *at == x)
+        });
+        mixer.apply(waves.next().context("missing landing sound")?)?;
+        assert!(waves.next().is_none());
+        let mut samples = vec![[0.; 2]; crate::audio::RATE as usize];
+        mixer.mix(&mut samples)?;
+        assert!(samples.iter().flatten().any(|v| v.abs() > 0.001));
         room.world.follow_world([x, y]);
         let landed = actor.runtime.resources.now_ms;
         let mut retained = Canvas::new(640, 480)?;
@@ -103,5 +223,430 @@ fn swordman_render_ashen_fork() -> Result<()> {
             assert!(canvas.pixels != without_wave.pixels);
         }
     }
+    Ok(())
+}
+
+/// 用真实地图检查魔狱血刹起手、蓄血剑和终结时的双向绘制，比较局部刷新与整帧。
+#[test]
+fn berserker_render_hellbenter() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    for facing in [MovementDirection::Right, MovementDirection::Left] {
+        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let [x, y] = room.world.ground_position([320, 340]);
+        room.world.follow_world([x, y]);
+        let actor = &mut active.player;
+        actor.install_skills(&assets.pvf, &[[85, 1]])?;
+        // 测试房间先创建空技能角色，补学后按正式进图顺序重建已登记的装备动作。
+        room.view = ActorView::prepare(&mut assets, actor, room.view.character.clone())?;
+        actor.runtime.resources.facing = facing;
+        assert!(
+            actor
+                .runtime
+                .teleport(room.world.collision_map(), [x, y, 0])
+        );
+        for arguments in [vec![0, 0, 85, 600, 800, 1, 3, 3], vec![1]] {
+            actor.receive_state(&StateRequest {
+                state: CharacterState::Casting,
+                arguments,
+                priority: 1,
+                sent: true,
+            })?;
+        }
+        let mut retained = Canvas::new(640, 480)?;
+        let mut seen = [false; 3];
+        let mut ground_seen = false;
+        let mut audio = crate::audio::SceneAudio::default();
+        let mut starts = Vec::new();
+        for now in [
+            20, 99, 100, 120, 220, 400, 600, 1000, 1800, 1900, 2200, 2300, 2400, 2500, 2600, 2700,
+            2800, 2900, 3000, 3200, 6000,
+        ] {
+            let actor = &mut active.player;
+            if now == 1900 {
+                actor.runtime.network_identity = Some([0x111, 23]);
+                actor.runtime.controlling = true;
+                actor.receive_state(&StateRequest {
+                    state: CharacterState::JobSpecific(46),
+                    arguments: vec![],
+                    priority: 1,
+                    sent: true,
+                })?;
+            }
+            actor.update(now, &Default::default(), None)?;
+            actor.apply_local_notifications()?;
+            audio.actor(1, actor);
+            for cmd in audio.drain() {
+                if let crate::audio::Command::Play { tag, group, .. } = cmd
+                    && tag == "B_START"
+                {
+                    assert_eq!(group, crate::audio::Group::Object(1, -1));
+                    starts.push(now);
+                }
+            }
+            let mut scene = room.scene(&mut assets, &mut font, &active)?;
+            let mut canvas = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut canvas)?;
+            retained.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut retained)?;
+            retained.finish_frame();
+            assert!(retained.pixels == canvas.pixels, "{facing:?} {now}");
+            let layers: Vec<_> = scene
+                .document()
+                .controls
+                .iter()
+                .enumerate()
+                .filter_map(|(i, c)| c.name.starts_with("stationary-").then_some(i))
+                .collect();
+            let body = scene.local_body.context("missing character")?.0.index();
+            // 20052 地裂的三个附层必须在角色前提交，烟尘和血柱仍走物件主体的排序。
+            for o in active
+                .player
+                .objects
+                .instances
+                .iter()
+                .filter(|o| !o.dead && o.definition.index == 20052)
+            {
+                let prefix = format!("action-test-object-{}-{}-", room.view.character.slot, o.id);
+                let mut ground = 0;
+                let mut normal = 0;
+                for (i, control) in scene.document().controls.iter().enumerate() {
+                    if let Some(name) = control.name.strip_prefix(&prefix) {
+                        if name.starts_with("ground-") {
+                            assert!(i < body, "{facing:?} {now}");
+                            ground += 1;
+                        } else {
+                            normal += 1;
+                        }
+                    }
+                }
+                assert_eq!(ground, o.attached.iter().filter(|a| a.ground).count());
+                if ground == 3 {
+                    assert_eq!(normal, 2);
+                    ground_seen = true;
+                }
+            }
+            for (n, (effect, _)) in active.player.effects.flying.iter().enumerate() {
+                let id = n + active.player.effects.stationary.len();
+                let name = format!("stationary-{}-{id}", room.view.character.slot);
+                let index = *layers
+                    .iter()
+                    .find(|&&i| scene.document().controls[i].name == name)
+                    .context("missing attached effect")?;
+                let mirror = scene.mirrored_animations.contains(&index);
+                if effect.path.contains("hellbenter/buffmark") {
+                    assert!(index > body);
+                    assert!(!mirror, "buffmark {facing:?} {now}");
+                    assert_eq!(effect.position[0], x);
+                    seen[0] = true;
+                } else if effect.path.contains("hellbenter/cast") {
+                    assert_eq!(scene.players[index].as_ref().unwrap().visual().flip, 3);
+                    seen[1] = true;
+                } else if effect.path.contains("hellbenter/sword") {
+                    assert!(index < body);
+                    assert_eq!(mirror, facing == MovementDirection::Left);
+                    assert_eq!(effect.position[0] - x, if mirror { 60 } else { -60 });
+                    seen[2] = true;
+                }
+            }
+            if matches!(now, 120 | 220 | 400 | 1800 | 2500 | 2800 | 3200)
+                && let Some(dir) = std::env::var_os("DNF_HELL_FRAMES")
+            {
+                canvas.save(
+                    &std::path::PathBuf::from(dir).join(format!("cast-{now}-{facing:?}.png")),
+                )?;
+            }
+            if now >= 1900 {
+                assert!(layers.is_empty(), "{facing:?} {now}");
+            } else if matches!(now, 120 | 1800) {
+                assert!(!layers.is_empty(), "{facing:?} {now}");
+                for index in layers {
+                    scene.set_visible(scene.id(index)?, false)?;
+                }
+                let mut without = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut without)?;
+                assert!(canvas.pixels != without.pixels, "{facing:?} {now}");
+            }
+        }
+        assert_eq!(seen, [true; 3]);
+        assert_eq!(starts, [100], "{facing:?}");
+        assert!(ground_seen, "{facing:?}");
+    }
+    Ok(())
+}
+
+/// 用地下城正式图层比较旋风、后半圈、岩浆与持续着色的可见像素和局部刷新。
+#[test]
+fn berserker_render_blood() -> Result<()> {
+    use dnf_game::{input::BindingInputContext, jobs::player::PlayerCharacter};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    for facing in [MovementDirection::Right, MovementDirection::Left] {
+        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let [x, y] = room.world.ground_position([320, 340]);
+        room.world.follow_world([x, y]);
+        let mut actor =
+            PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 3)?;
+        actor.runtime.network_identity = Some([0x111, 23]);
+        actor.install_skills(
+            &assets.pvf,
+            &[[63, 1], [65, 1], [24, 1], [76, 1], [79, 1], [81, 1]],
+        )?;
+        actor.runtime.resources.facing = facing;
+        room.view = ActorView::prepare(&mut assets, &mut actor, room.view.character.clone())?;
+        active.player = actor;
+        let mut now = 0;
+        let mut device = BindingInputContext::default();
+        let mut retained = Canvas::new(640, 480)?;
+        for (skill, duration) in [(65, 1800), (76, 2000), (24, 2700), (79, 4800), (81, 5000)] {
+            let p = &mut active.player;
+            assert!(p.runtime.teleport(room.world.collision_map(), [x, y, 0]));
+            p.runtime.hp.value = p.runtime.attributes.integer("[hp max]")?;
+            p.skill_environment
+                .inventory
+                .observe(&dnf_protocol::inventory::Item {
+                    slot: 169,
+                    id: 3037,
+                    additional: 5,
+                    ..Default::default()
+                });
+            let entries = &mut p.runtime.skill_input.entries;
+            let slot = entries
+                .iter()
+                .position(|s| *s == Some(skill))
+                .context("missing shortcut")?;
+            entries.swap(0, slot);
+            let mut seen = false;
+            for tick in (0..duration).step_by(20) {
+                now += 20;
+                let p = &mut active.player;
+                let bindings = &mut p.skill_environment.bindings;
+                device.primary.set_key(
+                    bindings.shortcuts[0],
+                    tick == 0 || skill == 79 && tick < 2200,
+                );
+                let held = bindings.sample(&mut device, &mut p.runtime, true);
+                p.update(now, &held, None)?;
+                p.apply_local_notifications()?;
+                p.skill_environment.inventory.take_request();
+                p.advance_particles(&assets.pvf)?;
+                if tick % 100 != 0 {
+                    continue;
+                }
+                let x = p.runtime.position()[0];
+                room.world.follow_world([x, y]);
+                let capture = !seen
+                    && match skill {
+                        65 => p.objects.effects.iter().any(|f| {
+                            f.path.contains("hopsmashsubback")
+                                && f.animation.frame.is_some_and(|n| n >= 3)
+                        }),
+                        76 => tick >= 1500 && p.effects.body_overlay.is_some(),
+                        24 => tick == 900,
+                        79 => tick >= 1700 && !p.effects.repeated.is_empty(),
+                        81 => {
+                            p.objects
+                                .effects
+                                .iter()
+                                .filter(|f| f.path.contains("bloodexp"))
+                                .count()
+                                >= 15
+                        }
+                        _ => false,
+                    };
+                if capture && skill == 79 {
+                    assert!(p.effects.body.armor.is_none());
+                }
+                let mut scene = room.scene(&mut assets, &mut font, &active)?;
+                let mut full = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut full)?;
+                retained.begin_frame();
+                scene.render_frame(&mut assets, &mut font, &mut retained)?;
+                retained.finish_frame();
+                assert!(full.pixels == retained.pixels, "{skill} {facing:?} {tick}");
+                if !capture {
+                    continue;
+                }
+                if let Some(dir) = std::env::var_os("DNF_BLOOD_FRAMES") {
+                    full.save(
+                        &std::path::PathBuf::from(dir).join(format!("{skill}-{facing:?}.png")),
+                    )?;
+                }
+                let mut hidden = Canvas::new(640, 480)?;
+                if skill == 76 {
+                    for state in &mut scene.states {
+                        state.animation_overlay = None;
+                    }
+                } else {
+                    let prefix = match skill {
+                        79 => "actor-repeat-",
+                        24 => "action-test-object-",
+                        _ => "independent-",
+                    };
+                    let ids: Vec<_> = scene
+                        .document()
+                        .controls
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(n, c)| {
+                            (c.name.starts_with(prefix)
+                                && (skill != 24 || c.name.contains("-ground-")))
+                            .then_some(n)
+                        })
+                        .collect();
+                    if skill == 24 {
+                        let body = scene.local_body.context("missing character")?.0.index();
+                        assert!(ids.len() >= 3);
+                        assert!(ids.iter().all(|&n| n < body));
+                    }
+                    assert!(!ids.is_empty(), "{skill} {facing:?}");
+                    for n in ids {
+                        scene.set_visible(scene.id(n)?, false)?;
+                    }
+                }
+                scene.render(&mut assets, &mut font, &mut hidden)?;
+                assert!(
+                    full.pixels != hidden.pixels,
+                    "invisible {skill} {facing:?} {tick}"
+                );
+                if skill == 24 {
+                    // 分别关掉人物与血圈。脚底以下有剑身遮住弧线的像素，开关血圈不应改写剑身。
+                    let feet = room
+                        .world
+                        .screen_position(active.player.runtime.position(), Layer::Normal)[1];
+                    let mut ground = Vec::new();
+                    for n in 0..scene.document().controls.len() {
+                        let name = &scene.document().controls[n].name;
+                        if name.contains("-ground-") && name.starts_with("action-test-object-") {
+                            ground.push(n);
+                        } else if name.starts_with("appearance-") {
+                            scene.set_visible(scene.id(n)?, false)?;
+                        }
+                    }
+                    let mut empty = Canvas::new(640, 480)?;
+                    scene.render(&mut assets, &mut font, &mut empty)?;
+                    for n in ground {
+                        scene.set_visible(scene.id(n)?, true)?;
+                    }
+                    let mut ring = Canvas::new(640, 480)?;
+                    scene.render(&mut assets, &mut font, &mut ring)?;
+                    assert!(
+                        (0..full.pixels.len()).any(|i| {
+                            (i / 640) as i32 > feet
+                                && ring.pixels[i] != empty.pixels[i]
+                                && hidden.pixels[i] != empty.pixels[i]
+                                && full.pixels[i] == hidden.pixels[i]
+                                && full.pixels[i] != ring.pixels[i]
+                        }),
+                        "missing sword overlap {facing:?}"
+                    );
+                }
+                seen = true;
+            }
+            assert!(seen, "{skill} {facing:?}");
+        }
+    }
+    Ok(())
+}
+
+/// 按连续帧推进真实房间的血柱生成、循环、爆炸和粒子回收，同时消费角色音频。
+#[test]
+fn berserker_column_frames() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let [x, y] = room.world.ground_position([220, 340]);
+    room.world.follow_world([x + 260, y]);
+    let actor = &mut active.player;
+    actor.install_skills(&assets.pvf, &[[85, 1]])?;
+    room.view = ActorView::prepare(&mut assets, actor, room.view.character.clone())?;
+    actor.runtime.resources.facing = MovementDirection::Right;
+    actor.runtime.network_identity = Some([0x111, 23]);
+    actor.runtime.controlling = true;
+    actor.particles.quality = 2;
+    assert!(
+        actor
+            .runtime
+            .teleport(room.world.collision_map(), [x, y, 0])
+    );
+    for arguments in [vec![0, 0, 85, 600, 800, 1, 3, 3], vec![1]] {
+        actor.receive_state(&StateRequest {
+            state: CharacterState::Casting,
+            arguments,
+            priority: 1,
+            sent: true,
+        })?;
+    }
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut audio = crate::audio::SceneAudio::default();
+    let mut loop_group = None;
+    let mut stopped = false;
+    let mut peak = 0;
+    let trace = std::env::var_os("DNF_HELL_TIMINGS").is_some();
+    for now in (20..=8500).step_by(20) {
+        let actor = &mut active.player;
+        if now == 1000 {
+            actor.receive_state(&StateRequest {
+                state: CharacterState::JobSpecific(46),
+                arguments: vec![],
+                priority: 1,
+                sent: true,
+            })?;
+        }
+        let start = std::time::Instant::now();
+        actor.update(now, &Default::default(), None)?;
+        actor.apply_local_notifications()?;
+        actor.advance_particles(&assets.pvf)?;
+        let count = actor.particles.particles.len();
+        peak = peak.max(count);
+        audio.actor(1, actor);
+        for cmd in audio.drain() {
+            use crate::audio::{Command, Group};
+            match cmd {
+                Command::Play { tag, group, .. } if tag == "B_FIRE_COLUMN_LOOP" => {
+                    assert!(matches!(group, Group::Passive(1, _, 10000)));
+                    assert!(loop_group.replace(group).is_none());
+                }
+                Command::Stop(g) if Some(g) == loop_group => {
+                    assert!(!stopped);
+                    assert!(actor.effects.flashes.iter().any(|f| f.spans == [70, 0, 70]));
+                    stopped = true;
+                }
+                _ => {}
+            }
+        }
+        let tick = start.elapsed().as_micros();
+        let mut scene = room.scene(&mut assets, &mut font, &active)?;
+        let build = start.elapsed().as_micros() - tick;
+        canvas.begin_frame();
+        scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+        canvas.finish_frame();
+        let render = start.elapsed().as_micros() - build - tick;
+        if trace {
+            eprintln!("frame {now} {count} {tick} {build} {render}");
+        }
+        if !trace
+            && matches!(now, 6160 | 6360 | 6640 | 6900)
+            && let Some(dir) = std::env::var_os("DNF_HELL_FRAMES")
+        {
+            canvas.save(&std::path::PathBuf::from(dir).join(format!("column-{now}.png")))?;
+        }
+        if !trace && stopped && count == peak && count > 0 && now % 100 == 0 {
+            let mut direct = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut direct)?;
+            assert!(canvas.pixels == direct.pixels, "explosion pixels {now}");
+        }
+    }
+    if trace {
+        canvas.finish_profile()?;
+    }
+    assert!(peak > 0 && stopped);
+    assert!(active.player.particles.particles.is_empty());
     Ok(())
 }

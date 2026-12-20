@@ -772,6 +772,9 @@ impl ObjectWorld {
             && p.arguments.is_empty()
         {
             let o = self.received([p.network_id, p.object_id])?;
+            if o.receive_device_state(p.state, &p.arguments, now)? {
+                return Ok(());
+            }
             if o.stage.warning_until.is_some() || o.definition.breakable.is_some() {
                 return o.trap_warning(now);
             }

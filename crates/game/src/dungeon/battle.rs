@@ -13,6 +13,7 @@ mod control;
 mod condition;
 pub mod death;
 mod equipment;
+mod field;
 mod health;
 mod grab;
 mod hit;
@@ -67,6 +68,7 @@ pub enum State {
     Knockback(usize),
     Damage,
     Sitting,
+    Held,
     Down,
 }
 
@@ -245,12 +247,14 @@ pub struct Monster {
     /// 4C176D 拷贝最近一次命中的接触框。最后一击读取前三个坐标。
     contact: Option<[i32; 3]>,
     held: Option<grab::Held>,
+    suction: Option<grab::Suction>,
     reaction: reaction::Reaction,
     attack_motion: attack_motion::AttackMotion,
     pub objects: ObjectWorld,
     pub object_particles: Option<Box<crate::particle_scene::ParticleScene>>,
     position: [f32; 3],
     walking_velocity: [f32; 2],
+    field: crate::passive_object::breakable::FieldContact,
     awake: bool,
     sight: Option<i32>,
     consumed: bool,
@@ -260,6 +264,7 @@ pub struct Monster {
     act_movement: Option<Box<act::Movement>>,
     act_vertical: Option<f32>,
     act_color: Option<crate::action::ColorEffect>,
+    column_hit:Option<grab::ColumnHit>,
     next_attack: i32,
     outline: crate::character::action_effects::ArmorOutline,
     pub armor: Option<crate::character::action_effects::ArmorFrame>,
@@ -725,6 +730,7 @@ impl Template {
         match state {
             State::Moving => self.walk.as_ref(),
             State::Knockback(i) => self.damage[i].as_ref(),
+            State::Held => self.damage[0].as_ref(),
             State::Damage | State::Down => self.down.as_ref(),
             State::Sitting => self.sitting.as_ref(),
             State::Attack(i) => Some(&self.skills[i].motion),
@@ -775,6 +781,7 @@ impl Battle {
                     }
                     let mut actor=Apc::load(pvf,equipment,&rules,scripts[&m.monster_index].clone(),m.clone(),row,now)
                         .with_context(||format!("APC {}",m.monster_index))?;
+                    actor.player.runtime.resources.surface = room.movement_surface();
                     actor.player.runtime.resources.statuses.room_seed=room.start.map_random_seed;
                     apcs.push(actor);
                 }
@@ -820,9 +827,12 @@ impl Battle {
             roster: Default::default(),
             tables: catalog.monster_tables.clone(),
             reaction_rules: catalog.reaction_rules.clone(),
-            gauge_reference_hp: catalog
-                .monster_tables
-                .row(0, room.monster_difficulty.basis)?[5],
+            // 决斗场没有 DGN 基准等级，不能把空值传给怪物能力表。
+            gauge_reference_hp: if room.monster_difficulty.basis == 0 {
+                0
+            } else {
+                catalog.monster_tables.row(0, room.monster_difficulty.basis)?[5]
+            },
             target_hit: None,
             immediate_attacks: Default::default(),
             map_targets:Vec::new(),
@@ -945,7 +955,7 @@ impl Battle {
             player.check_landing(m.identity(), m.position(), m.landed_after_bounce(), now)?;
             if m.active() && !m.acknowledged && m.hp>0 {
                 for a in &mut self.apcs{
-                    if a.team==0 && !a.acknowledged && !a.unsummoning() && a.player.runtime.controlling
+                    if (a.team==0 || self.roster.groups.is_some()) && !a.acknowledged && !a.unsummoning() && a.player.runtime.controlling
                         && !a.player.runtime.hp.dead && m.enemy_of_character(&a.player, a.team) {
                         let hp = a.player.runtime.hp.value;
                         if m.attacked(&mut a.player,&self.rules,now,&mut self.effects,&mut party)? {
@@ -1072,6 +1082,7 @@ impl Monster {
             changes: Vec::new(),
             aura_changes: Vec::new(),
             held: None,
+            suction: None,
             attack_motion: Default::default(),
             reaction: reaction::Reaction::new(&data.reaction),
             sight: data.sight,
@@ -1090,6 +1101,7 @@ impl Monster {
             object_particles: None,
             position: position.map(|v| v as f32),
             walking_velocity: [0.; 2],
+            field: Default::default(),
             awake: false,
             consumed: false,
             grass_history: Default::default(),
@@ -1097,6 +1109,7 @@ impl Monster {
             act_movement: None,
             act_vertical: None,
             act_color: None,
+            column_hit:None,
             next_attack: now,
             outline: Default::default(),
             armor: None,
@@ -1187,11 +1200,16 @@ impl Monster {
     }
     /// 受击判定与描边读取同一个主体 ANI 帧。
     fn super_armor(&self) -> bool {
-        self.animation.current_frame().and_then(|f| f.damage_type) == Some(1)
+        // 5B944C 在受控期间覆盖受击类型，5B96FB 解除，防止普攻打断牵引。
+        self.state == State::Held && self.suction.is_some()
+            || self.animation.current_frame().and_then(|f| f.damage_type) == Some(1)
     }
     /// 控制端和同步端在推进动作后各采样一次，受击与倒地动作不显示持续描边。
     fn update_armor(&mut self, now: i32) {
-        if self.hp <= 0 || matches!(self.state, State::Knockback(_) | State::Damage | State::Down) {
+        // 4BAFD7..4BB039 比较主体动作，状态九沿用第一套受击动作，不画持续描边。
+        if self.hp <= 0 || matches!(self.state, State::Knockback(_) | State::Damage | State::Down)
+            || (self.state == State::Held && self.data.damage[0].is_some())
+        {
             self.outline = Default::default();
             self.armor = None;
             return;
@@ -1227,7 +1245,14 @@ impl Monster {
     }
     /// 5AB919 使用怪物自己的动作时钟读取主体颜色及缩放。
     pub fn action_color(&self) -> Option<([u8; 4], f32)> {
-        self.act_color.as_ref()?.sample(self.last.unwrap_or(self.created))
+        let now=self.last.unwrap_or(self.created);
+        let base=self.act_color.as_ref().and_then(|c|c.sample(now));
+        // 5C6610、5C6870 命中附加效果存活 600 毫秒，首尾分别渐入、淡出 100 毫秒。
+        if let Some(age)=self.column_hit.and_then(|hit|hit.age(now)){
+            let alpha=120*age.min(600-age).min(100)/100;
+            return Some(([255,255,255,alpha as u8],base.map_or(1.,|(_,scale)|scale)));
+        }
+        base
     }
     /// 50E979 驱动主体退出，不能等待倒地 ANI 的长停留帧。
     pub fn visible(&self) -> bool {
@@ -1275,7 +1300,7 @@ impl Monster {
             self.death = (state == State::Down && !self.summon.as_ref().is_some_and(|s| s.exiting))
                 .then(|| death::Death::new(self, now));
             self.action_trigger(crate::action::Event::Exit,now);
-            if matches!(state, State::Damage | State::Down) {
+            if matches!(state, State::Damage | State::Down | State::Held) {
                 self.act_vertical = None;
             } else if self.position[2] > 0. && self.attack_motion.axes.is_some() {
                 self.act_vertical = self.attack_motion.axes.map(|axes| axes[2].velocity);
@@ -1333,6 +1358,7 @@ impl Monster {
             State::Waiting => T::Stay,
             State::Moving => T::Move,
             State::Knockback(i) => T::Damage(i),
+            State::Held => T::Damage(0),
             State::Damage | State::Down => T::Down,
             State::Sitting => T::Sit,
         };
@@ -1611,7 +1637,7 @@ impl Monster {
                 if o.dead
                     || !o.attack_enabled
                     || o.excludes_target(self.identity())
-                    || !o.can_attack_relation(0, self.team().into(), r.has_active_status(crate::character::active_status::ActiveStatus::Confuse))
+                    || !o.can_attack_relation(r.pvp_group.unwrap_or(0).into(), self.team().into(), r.has_active_status(crate::character::active_status::ActiveStatus::Confuse))
                     || o.history.objects.contains(&key)
                 {
                     return None;
@@ -1815,10 +1841,12 @@ impl Monster {
         rigidity: i32,
         now: i32,
     ) -> Result<()> {
+        // 4C1A40 在受击触发器、扣血和换动作之前查询目标，延迟扣血也使用本击结果。
+        let counter = self.counter_attack(attack);
         if let Some(row) = crate::character::equipment_effects::Restore::from_hit(attack, damage, now) {
             self.sync.delayed.push((row, owner));
             self.awake = true;
-            return self.react(attack, direction, rigidity, now);
+            return self.react(attack, direction, rigidity, counter, now);
         }
         self.action_trigger(crate::action::Event::Damage,now);
         self.ai_events.window.add_damage(damage, now);
@@ -1836,7 +1864,7 @@ impl Monster {
                 d.hit(attack, direction);
             }
         } else {
-            self.react(attack, direction, rigidity, now)?;
+            self.react(attack, direction, rigidity, counter, now)?;
         }
         Ok(())
     }
@@ -1910,7 +1938,8 @@ impl Monster {
             back_attack,
             ..EventContext::from_attack(attack)
         };
-        r.damage.labels.hit(r.resources.now_ms, back_attack, context.counter);
+        let counter = context.counter;
+        r.damage.labels.hit(r.resources.now_ms, back_attack, counter);
         if response.kind != 2 {
             r.resources.play(attack.hit_sound(false));
             r.pause_for_hit(attack.hit_integer)?;
@@ -1941,7 +1970,7 @@ impl Monster {
                 seed,
                 response.damage_percent,
                 direction != r.resources.facing,
-                character_counter_attack(attack, r.action.state),
+                counter,
             );
             event.hp_damage_addition =
                 attack.weakness_damage(r.resources.statuses.room_seed, r.hp.value, None);
@@ -1972,7 +2001,7 @@ impl Monster {
             if let Some(id) = r.network_identity
                 && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0)
             {
-                r.damage.reports.push(crate::combat::damage_number::report(
+                r.record_damage_report(crate::combat::damage_number::report(
                     identity,
                     id,
                     hit.bounds,
@@ -1980,7 +2009,7 @@ impl Monster {
                     before,
                     r.hp.value,
                     response.kind as u8,
-                ));
+                ))?;
             }
         }
         r.on_status_hit(attack, false, true, hit.bounds, identity)?;
@@ -2003,7 +2032,7 @@ impl Monster {
             let response = if response.kind == 2 { response } else { player.defense_response(uid.into())? };
             player
                 .runtime
-                .receive_hit_reaction(attack, response, direction, 0)?;
+                .receive_hit_reaction(attack, response, direction, 0, counter)?;
         }
         let pause = player.after_defense(identity)?;
         player.finish_guard();
@@ -2032,8 +2061,13 @@ impl Monster {
         // 4A7960 部分暂停时已脱离主体的投射物仍推进，主体只消耗恢复后的时间。
         let (dt, paused) = self.object_elapsed(now, dt)?;
         self.ai_events.window.tick(now);
+        let pull=std::iter::once(&*player).chain(party.others.iter().copied()).chain(apcs.iter().map(|a|&a.player))
+            .find_map(|actor|actor.suction(self.identity()));
+        self.sync_suction(pull,map,if paused{0}else{dt});
         let held=self.sync_grab(std::iter::once(&*player).chain(party.others.iter().copied())
             .chain(apcs.iter().map(|a|&a.player)),map,now,party.controller)?;
+        self.sync_hold(now, party.controller)?;
+        let held = held || self.state == State::Held;
         let paused=paused || held;
         let mut entered=if held {Vec::new()} else {
             self.advance_reaction(map, now, dt, party.controller)?;
@@ -2102,6 +2136,8 @@ impl Monster {
             }
         }
         let team = self.team();
+        let hero_team = player.runtime.pvp_group.unwrap_or(0);
+        let participating = player.runtime.regeneration_scene.pvp_elapsed_ms.is_none() || player.runtime.pvp_group.is_some();
         let collides = |player: &PlayerCharacter, boxes: &[[i32; 6]], p, right| {
             let r = &player.runtime;
             if !r.hit_enabled || !r.damage_box_enabled || r.hp.dead {
@@ -2124,8 +2160,8 @@ impl Monster {
             if !o.dead
                 && o.attack_enabled
                 && let Some(attack) = &o.attack
-                && self.hostile
-                && o.can_attack_team(team.into(), 0)
+                && self.hostile && participating
+                && o.can_attack_team(team.into(), hero_team.into())
                 && let Some(bounds) =
                     collides(player, o.attack_box_slice(), o.position(), o.motion.right)
                 && o.history.objects.insert(
@@ -2210,7 +2246,7 @@ impl Monster {
         if self.summon.is_some() && self.hp > 0 {
             party.projectile_count = self.objects.instances.len();
         }
-        if self.active() && self.hp > 0 && !player.runtime.hp.dead && self.enemy_of_character(player, 0) {
+        if self.active() && self.hp > 0 && !player.runtime.hp.dead && participating && self.enemy_of_character(player, hero_team) {
             let previous = self.state;
             self.attacked(player, rules, now, effects, party)?;
             // 受击事件切到另一招时，旧动画进入的帧不能用作新动作的投掷或攻击帧。
@@ -2325,7 +2361,7 @@ impl Monster {
                     }
                     self.consumed = true;
                 }
-                if !self.hostile || player.runtime.hp.dead {
+                if !self.hostile || !participating || player.runtime.hp.dead {
                     continue;
                 }
                 let Some(bounds) = collides(
@@ -2426,7 +2462,9 @@ impl Monster {
         let focus = self.command_focus(now);
         let hero = std::iter::once(&*player)
             .chain(party.others.iter().copied())
-            .filter(|p| self.hostile && !p.runtime.hp.dead)
+            .filter(|p| !p.runtime.hp.dead && if p.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
+                p.runtime.pvp_group.is_some_and(|id| id != team)
+            } else { self.hostile })
             .chain(apcs.iter().filter(|a| a.team != team && !a.acknowledged
                 && !a.unsummoning() && !a.player.runtime.hp.dead).map(|a| &a.player))
             .filter(|p| !p.effects.camouflaged && self.sees(p.runtime.position()))
@@ -2532,7 +2570,8 @@ impl Monster {
                 targets.extend(
                     std::iter::once(&*player)
                         .chain(party.others.iter().copied())
-                        .filter_map(|p| T::actor(p, 0)),
+                        .filter(|p| p.runtime.regeneration_scene.pvp_elapsed_ms.is_none() || p.runtime.pvp_group.is_some())
+                        .filter_map(|p| T::actor(p, p.runtime.pvp_group.unwrap_or(0))),
                 );
                 targets.extend(
                     party

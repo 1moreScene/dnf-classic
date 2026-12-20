@@ -266,7 +266,7 @@ fn review_parent_and_music() -> Result<()> {
     samples(&mut mixer, 119)?;
     let pos = mixer.music.as_ref().unwrap().index;
     assert_ne!(pos, 0);
-    mixer.set_scene(&["alias".into()], 25)?;
+    mixer.enter_scene(&["alias".into()], 25, true)?;
     assert_eq!(mixer.music.as_ref().unwrap().index, pos);
     assert!(mixer.set_scene(&["unmounted".into()], 0).is_err());
     assert_eq!(mixer.listener, 25);
@@ -314,6 +314,267 @@ fn samples(audio: &mut AudioProcessor, n: usize) -> Result<Vec<[f32; 2]>> {
             .all(|x| x.is_finite() && x.abs() <= 1.)
     );
     Ok(data)
+}
+
+/// 每个脚步标签都用实装 NPK 输出立体声，再验证停组能清空随机重播和延迟子音轨。
+#[test]
+fn review_movement_audio() -> Result<()> {
+    use dnf_game::character::character_entry::ShadowType;
+    use dnf_pvf::town::Map;
+    let mut mixer = AudioProcessor::open(root())?;
+    let owner = Group::Object(3, 16);
+    for tag in [
+        "WALK_STONE_LOOP", "WALK_SOIL_LOOP", "R_WALK_SNOW_LOOP", "G_WALK_FLOOR_LOOP",
+        "RUN_STONE_LOOP", "RUN_SOIL_LOOP", "RUN_GRASS_LOOP", "R_RUN_SNOW_LOOP", "G_RUN_FLOOR_LOOP",
+    ] {
+        mixer.play(tag, owner, None)?;
+        for _ in 0..2 {
+            assert!(samples(&mut mixer, RATE as usize * 2)?.iter().flatten().any(|v| *v != 0.), "{tag}");
+        }
+        mixer.stop(owner);
+        assert!(mixer.voices.is_empty() && mixer.pending.is_empty(), "{tag}");
+    }
+    for town in 1..=8 {
+        for area in 0..=2 {
+            let tag = dnf_game::town::walking_loop(town, area);
+            assert_eq!(tag, if town == 5 && area != 1 { "R_WALK_SNOW_LOOP" } else { "WALK_STONE_LOOP" });
+        }
+    }
+    let archive = dnf_pvf::Archive::open(root().join("Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
+    let map = Map::parse(&archive.read("map/hendonmyre/hendon_pub_pvp v2.map")?)?;
+    assert_eq!(ShadowType::from_map(&map), ShadowType::Mirror);
+    for grade in 0..=3 {
+        let actual = ShadowType::from_map(&map).activate(grade);
+        assert_eq!(actual, if grade == 2 { ShadowType::Mirror } else { ShadowType::Normal });
+        assert_eq!(ShadowType::MoreDarker.activate(grade), ShadowType::MoreDarker);
+    }
+    Ok(())
+}
+
+/// 城镇两名玩家独立启停，移动过程中重绘不打断循环，候场离席只清理退出者的组。
+#[test]
+fn review_movement_owners() {
+    let mut old = SceneAudio::default();
+    let mut first = SceneAudio::default();
+    first.town_step(1, "WALK_STONE_LOOP", 0);
+    first.town_step(2, "WALK_STONE_LOOP", 200);
+    first.inherit(&mut old);
+    assert_eq!(first.drain().len(), 2);
+    let mut next = SceneAudio::default();
+    next.town_step(2, "WALK_STONE_LOOP", 175);
+    next.inherit(&mut first);
+    assert_eq!(next.drain(), [Command::Stop(Group::Object(1, 0))]);
+    let mut empty = SceneAudio::default();
+    empty.inherit(&mut next);
+    assert_eq!(empty.drain(), [Command::Stop(Group::Object(2, 0))]);
+    empty.fighter(3);
+    empty.fighter(4);
+    let mut kept = SceneAudio::default();
+    kept.fighter(4);
+    kept.inherit(&mut empty);
+    assert_eq!(kept.drain(), [Command::Stop(Group::Object(3, 1)), Command::Stop(Group::Object(3, 16))]);
+}
+
+/// 用场景入口逐个验证待机及战场音频，两个随机音乐分支均需实际解码出非静音样本。
+#[test]
+fn pvp_scene_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    for name in ["RM_PVP", "M_PVP_01", "M_PVP_02", "RM_EVILTOWER_PVP"] {
+        audio.set_scene(&[name.to_owned()], 0)?;
+        assert!(samples(&mut audio, RATE as usize * 3)?.iter().flatten().any(|s|s.abs()>0.001), "{name}");
+    }
+    audio.set_scene(&["RM_PVP".into(),"DRG_CRY_03".into(),"WIND_AMB_02".into()],0)?;
+    audio.set_scene(&["RM_EVILTOWER_PVP".into(),"EVILTOWER_AMB_DAWN".into()],0)?;
+    Ok(())
+}
+
+/// 从赫顿玛尔赛丽亚房间沿实际门过街、折返并进酒馆，逐样本对照不间断播放的音乐。
+#[test]
+fn hendonmyre_gate_music() -> Result<()> {
+    use dnf_game::town::{Destination, destination};
+
+    let mut assets = Assets::open(root())?;
+    for bundle in ["town", "town-object", "town-area"] {
+        assets.mount(&format!("{bundle}-resources.json"))?;
+    }
+    let mut town = crate::town::TownScene::load(&mut assets, 2, 1)?;
+    let mut mixer = AudioProcessor::open(root())?;
+    let mut reference = AudioProcessor::open(root())?;
+    let mut previous = town.scene(&mut assets)?.audio;
+    mixer.enter_scene(&previous.stage, previous.listener, !previous.map.path.is_empty())?;
+    reference.set_scene(&["M_HENDONMYRE".into()], 0)?;
+    for area in [2, 0, 1, 0, 4] {
+        let gate = *town
+            .map
+            .town_movable_area
+            .iter()
+            .find(|gate| gate[4..] == [2, area])
+            .context("missing HendonMyre gate")?;
+        let Destination::Area(entry) = destination(&assets.pvf, &town.entry, gate, |_| true)? else {
+            anyhow::bail!("missing HendonMyre destination");
+        };
+        town.change_area(&mut assets, entry)?;
+        let next = town.scene(&mut assets)?.audio;
+        assert_ne!(previous.map, next.map);
+        mixer.play("WALK_STONE_LOOP", Group::Object(1, 0), None)?;
+        mixer.play("G_WALK_FLOOR_LOOP", Group::Map(1), None)?;
+        assert!(!mixer.voices.is_empty() && !mixer.pending.is_empty());
+        mixer.enter_scene(&next.stage, next.listener, !next.map.path.is_empty())?;
+        assert!(mixer.voices.is_empty() && mixer.pending.is_empty());
+        if area == 4 {
+            reference.set_scene(&["M_TAVERN_01".into()], 0)?;
+        }
+        let actual = samples(&mut mixer, RATE as usize)?;
+        let expected = samples(&mut reference, actual.len())?;
+        assert!(expected.iter().flatten().any(|s| s.abs() > 0.001));
+        assert!(
+            actual == expected,
+            "music discontinuity entering {}",
+            next.map.path
+        );
+        previous = next;
+    }
+    Ok(())
+}
+
+/// 幽暗密林按实际迷宫从首房折返，再走到领主房。静音环境声后逐样本核对音乐进度。
+#[test]
+fn dungeon_room_music() -> Result<()> {
+    use crate::town::MapScene;
+    use dnf_game::dungeon::{DungeonEntry, MapCatalog};
+    use dnf_protocol::dungeon::{
+        DungeonInfo, MapCreateInfo, MapInfo, Notification, SelectDungeon, StartMap,
+    };
+    use dnf_pvf::town::WorldMap;
+
+    let mut assets = Assets::open(root())?;
+    for bundle in ["town", "town-object", "town-area", "dungeon"] {
+        assets.mount(&format!("{bundle}-resources.json"))?;
+    }
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let world = WorldMap::load(&assets.pvf, 2)?;
+    let request = SelectDungeon {
+        dungeon_index: 3,
+        dungeon_difficulty: 0,
+        mode: 0,
+    };
+    let mut entry = DungeonEntry::select(&assets.pvf, &world, 50, request)?;
+    let info = DungeonInfo {
+        dungeon_index: 3,
+        dungeon_difficulty: 0,
+        maze_index: 0,
+        boss_position: [0, 3],
+        seal_door_position: Default::default(),
+    };
+    let layout = maps.layout(entry.script(), info.clone())?;
+    entry.notify(&assets.pvf, &maps, &Notification::DungeonInfo(info).frame()?)?;
+    let mut mixer = AudioProcessor::open(root())?;
+    mixer.apply(Command::Volume(Volume {
+        effects: 0,
+        music: 100,
+    }))?;
+    let mut reference = AudioProcessor::open(root())?;
+    reference.set_scene(&["M_FOREST_01".into()], 0)?;
+    let mut previous = SceneAudio::default();
+    let route = [
+        [0, 0], [1, 0], [0, 0], [1, 0], [1, 1], [1, 2], [0, 2], [0, 3],
+    ];
+    for position in route {
+        let info = if entry.loaded_room(position).is_some() {
+            MapInfo::Reuse
+        } else {
+            let row = layout.rooms.iter().find(|r| r.position == position).unwrap();
+            let map_index = if previous.map.path.is_empty() {
+                layout.starts[0].1[0]
+            } else {
+                row.maps[0]
+            };
+            MapInfo::Create(MapCreateInfo {
+                map_index,
+                monsters: vec![],
+                items: vec![],
+                hell_enabled: 0,
+            })
+        };
+        let start = StartMap {
+            position,
+            map_random_seed: 1,
+            dungeon_flags: 0,
+            info,
+        };
+        entry.notify(&assets.pvf, &maps, &Notification::StartMap(start).frame()?)?;
+        let room = MapScene::load_dungeon(&mut assets, &maps, entry.loading_room()?)?;
+        let mut next = room.scene(&mut assets)?.audio;
+        entry.await_finish()?;
+        entry.notify(&assets.pvf, &maps, &Notification::FinishLoading.frame()?)?;
+        assert_ne!(previous.map, next.map);
+        assert_eq!(next.map.room, Some(position));
+        previous.map_object(1, 0, dnf_game::action::Command::Sound("WALK_STONE_LOOP".into()));
+        next.inherit(&mut previous);
+        assert!(next.drain().is_empty());
+        mixer.enter_scene(&next.stage, next.listener, !next.map.path.is_empty())?;
+        if position == layout.info.boss_position {
+            reference.set_scene(&["M_FOREST_02".into()], 0)?;
+        }
+        let actual = samples(&mut mixer, RATE as usize)?;
+        let expected = samples(&mut reference, actual.len())?;
+        assert!(
+            actual == expected,
+            "music discontinuity at {position:?} in {}",
+            next.map.path
+        );
+        previous = next;
+    }
+    Ok(())
+}
+
+/// 直接标签、随机标签及未声明 [sound] 的 MAP 均保留当前曲目，离开地图到空界面才停止。
+#[test]
+fn dungeon_music_without_new_file() -> Result<()> {
+    let assets = Assets::open(root())?;
+    let mut mixer = AudioProcessor::open(root())?;
+    let mut reference = AudioProcessor::open(root())?;
+    reference.set_scene(&["DARKELF_AMB".into()], 0)?;
+    mixer.apply(Command::Volume(Volume { effects: 0, music: 100 }))?;
+    for path in [
+        "map/darkelfcemetary/s5401.map",
+        "map/darkelfcemetary/e5401.map",
+        "map/mirkwoodfrost/h1407.map",
+    ] {
+        let map = dnf_pvf::town::Map::parse(&assets.pvf.read(path)?)?;
+        mixer.enter_scene(&map.sounds, 0, true)?;
+        let frames = RATE as usize;
+        assert!(samples(&mut mixer, frames)? == samples(&mut reference, frames)?, "{path}");
+    }
+    mixer.enter_scene(&[], 0, false)?;
+    assert!(mixer.music.is_none());
+    Ok(())
+}
+
+/// 酒馆和沼泽共用 RM_PVP。换图重新抽取，选中同文件续播，选中另一文件才从头播放。
+#[test]
+fn pvp_stage_transition() -> Result<()> {
+    let mut mixer = AudioProcessor::open(root())?;
+    let tags = ["RM_PVP".into()];
+    mixer.random = AudioRandom(0);
+    mixer.enter_scene(&tags, 0, true)?;
+    samples(&mut mixer, 119)?;
+    let offset = mixer.music.as_ref().unwrap().index;
+    assert_ne!(offset, 0);
+    mixer.set_scene(&tags, 42)?;
+    assert_eq!(mixer.music.as_ref().unwrap().index, offset);
+    mixer.apply(Command::Volume(Volume { effects: 0, music: 100 }))?;
+    mixer.random = AudioRandom(0);
+    mixer.enter_scene(&tags, 0, true)?;
+    assert_eq!(mixer.music.as_ref().unwrap().index, offset);
+    let other = (0..).find(|&seed| AudioRandom(seed).next() % 100 >= 50).unwrap();
+    mixer.random = AudioRandom(other);
+    mixer.enter_scene(&tags, 0, true)?;
+    assert_eq!(mixer.music.as_ref().unwrap().index, 0);
+    assert!(samples(&mut mixer, RATE as usize)?.iter().flatten().any(|x| x.abs() > 0.001));
+    mixer.enter_scene(&[], 0, false)?;
+    assert!(samples(&mut mixer, 512)?.iter().flatten().all(|x| *x == 0.));
+    Ok(())
 }
 
 /// 任务音和用例 101、102 末项的物品音必须能独立解码并混出非静音样本。
@@ -922,5 +1183,33 @@ fn monster_hit_audio() -> Result<()> {
         audio.play(&tag, owner, None)?;
         audio.stop(owner);
     }
+    Ok(())
+}
+
+/// 对两名施法者的同号血柱分别停止，离线混音中不再重启已停止声组。
+#[test]
+fn berserker_column_sound() -> Result<()> {
+    // Cast2 与 CompleteSword2 的标签必须分别成功解码，并在角色组混出非静音样本。
+    for tag in ["B_START", "W_SPIRITS_FLASH"] {
+        let mut mixer = AudioProcessor::open(root())?;
+        mixer.play(tag, Group::Object(1, -1), None)?;
+        assert!(samples(&mut mixer, RATE as usize)?.iter().flatten().any(|v| v.abs() > 0.001), "{tag}");
+    }
+    let mut mixer = AudioProcessor::open(root())?;
+    let a = Group::Passive(1, 1, 10000);
+    let b = Group::Passive(2, 1, 10000);
+    for group in [a, b] {
+        mixer.play("B_FIRE_COLUMN_LOOP", group, Some(0))?;
+    }
+    let active = |m: &AudioProcessor, group| {
+        m.voices.iter().any(|v| v.request.group == group)
+            || m.pending.iter().any(|(_, r)| r.group == group)
+    };
+    assert!(active(&mixer, a) && active(&mixer, b));
+    mixer.apply(Command::Stop(a))?;
+    assert!(!active(&mixer, a) && active(&mixer, b));
+    mixer.apply(Command::StopPassive(2))?;
+    assert!(!active(&mixer, b));
+    assert!(samples(&mut mixer, RATE as usize)?.iter().flatten().all(|&v| v == 0.));
     Ok(())
 }

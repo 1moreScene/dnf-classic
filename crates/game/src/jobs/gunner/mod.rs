@@ -61,8 +61,8 @@ use super::basic::{LaunchPhase, directions};
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
 
 /// 70D975..70DA75 两种性别共用等级列与动作倍率。
-pub(super) fn parameters(v: &mut impl FnMut(i32) -> i32) -> (i32, i32, i32, f32) {
-    (v(0), v(3), v(2), 1. + v(1) as f32 * 0.01)
+pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i32, f32) {
+    (v.percent(0), v.damage(3), v.level(2), 1. + v.level(1) as f32 * 0.01)
 }
 /// 70DB95..70DBD1 只在入口采样一次前方向。
 pub(super) fn start(r: &mut CharacterRuntime, female: bool) -> Result<LaunchPhase> {

@@ -13,6 +13,12 @@ from reference_ani import parse
 from reference_pvf import Archive
 
 
+def map_sounds(raw):
+    """读取地图所有 sound 段内的音乐与环境音标签。"""
+    return {name.decode('ascii') for block in re.findall(rb"\[sound\](.*?)\[/sound\]", raw, re.S)
+            for name in re.findall(rb"`([^`]+)`", block)}
+
+
 def dependencies(pvf, dungeon=None, *, catalog=None):
     """以来源 PVF 的相对路径解析资源，不生成地图脚本副本。"""
     archive = Archive.open(pvf)
@@ -140,8 +146,7 @@ def dependencies(pvf, dungeon=None, *, catalog=None):
             gate_ids = [n for n in map(int, gates.split()) if n != -1]
         for path in selected:
             visit(path)
-            for block in re.findall(rb"\[sound\](.*?)\[/sound\]", archive.read(path), re.S):
-                sounds.update(v.decode('ascii') for v in re.findall(rb"`([^`]+)`", block))
+            sounds.update(map_sounds(archive.read(path)))
         for index in gate_ids:
             path = objects[index]
             source = text(path)

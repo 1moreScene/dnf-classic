@@ -473,3 +473,11 @@ impl EquipmentMastery {
         Ok(())
     }
 }
+
+/// 鬼剑士重甲优先取狂战士专精，未学习时仍走原重甲分支。
+#[test]
+fn berserker_armor() {
+    assert_eq!(select_armor(0, 3, |id| id == 56 || id == 173), Some((56, true)));
+    assert_eq!(select_armor(0, 3, |id| id == 173), Some((173, true)));
+    assert_eq!(select_armor(0, 3, |_| false), Some((173, false)));
+}

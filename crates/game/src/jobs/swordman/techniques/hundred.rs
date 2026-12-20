@@ -177,6 +177,7 @@ impl HundredSword {
         animation.advance(now)?;
         animation.rotation = angle;
         fx.stationary.push(StationaryEffect {
+            behind_body: false,
             slot: None,
             clip_ground: false,
             path: source.path.clone(),
@@ -434,6 +435,7 @@ impl HundredSword {
                 animation.advance(now)?;
                 if !animation.finished {
                     fx.stationary.push(StationaryEffect {
+                        behind_body: false,
                         slot: Some(id),
                         clip_ground: matches!(*name, "swordland1" | "swordland2"),
                         variation: [weapon as u32, 0],
@@ -563,7 +565,7 @@ impl Techniques {
                 );
                 let dest = h.point(h.taken, now)?;
                 h.slash(r, fx, &self.layers, dest)?;
-                let damage = v.level(SKILL, 2);
+                let damage = v.damage(SKILL, 2);
                 basic::begin_motion(r, 86, self.attacks[&62])?;
                 r.resources.motions.attack.damage = damage as f32;
                 r.action
@@ -738,8 +740,8 @@ impl Techniques {
                             skills: &r.skills,
                             modifier,
                         };
-                        let parameter = v.level(SKILL, 0);
-                        h.pulse_damage = v.level(SKILL, 1);
+                        let parameter = v.damage(SKILL, 0);
+                        h.pulse_damage = v.damage(SKILL, 1);
                         let id = world.create_at_level(
                             self.objects[&FIELD].clone(),
                             h.center.map(|n| n as f32),
@@ -872,8 +874,8 @@ impl Techniques {
                     || !o.dead && o.definition.index == u32::from(FIELD)
             })
             || v.rank(SKILL) <= 0
-            || p.parameter != v.level(SKILL, 0)
-            || i32::from_le_bytes(p.data) != v.level(SKILL, 1)
+            || p.parameter != v.damage(SKILL, 0)
+            || i32::from_le_bytes(p.data) != v.damage(SKILL, 1)
         {
             return Ok(false);
         }

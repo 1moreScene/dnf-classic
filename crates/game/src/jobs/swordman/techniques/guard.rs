@@ -111,7 +111,7 @@ impl Techniques {
         data[..4].copy_from_slice(&(v.level(skill, col + 1) as f32 * 0.1).to_le_bytes());
         data[4..6].copy_from_slice(&(v.level(skill, col + 2) as u16).to_le_bytes());
         data[6..].copy_from_slice(&v.level(skill, col + 3).to_le_bytes());
-        Some((v.level(skill, col) - 100, data))
+        Some((v.percent(skill, col) - 100, data))
     }
 
     /// 784E37..784F65 只有控制者可以使用格挡，失败不提交技能通知。

@@ -74,6 +74,29 @@ impl super::GameUi {
         Ok(())
     }
 
+    /// 同房角色换装时沿用已打开的窗口和战绩，只替换同一 ActorId 的穿戴、外观和属性。
+    pub(crate) fn refresh_inspected_equipment(
+        &mut self,
+        assets: &mut Assets,
+        details: &dnf_protocol::player::CharacterDetails,
+    ) -> Result<bool> {
+        let Some(other) = &mut self.another else { return Ok(false) };
+        if Some(details.actor_id) != other.data.actor_id
+            || other.data.local_details().is_some_and(|old| old.same_equipment(details))
+        {
+            return Ok(false);
+        }
+        crate::characters::apply_equipment(&mut other.character, details)?;
+        let active = crate::active_character::ActiveCharacter::from_assets(
+            assets, &other.character, details, false, 0,
+        )?;
+        other.data.details = vec![details.clone()];
+        other.attributes = active.player.runtime.attributes;
+        other.hp = active.player.runtime.hp;
+        other.mp = active.player.usage.mp;
+        Ok(true)
+    }
+
     /// 9A1960 在目标失效时关闭他人信息，保留本人窗口。
     pub(crate) fn close_inspection(&mut self, actor: Option<u16>) -> Result<bool> {
         if self.another.as_ref().is_none_or(|w| actor.is_some() && w.data.actor_id != actor) {
@@ -206,25 +229,37 @@ impl CNRDNewMyInfoPopUpWindow {
             layout::text(scene, assets, font, &format!("{prefix}:{key}"), &value,
                 [x + left, y + top, 262 - left, 13], [255; 4])?;
         }
-        // 440756/440766 预载的 38、39 号图片在 A0AD79、A0AD9A 使用同一坐标。
+        // A0AD79、A0AD9A 共用锚点。两帧裁剪偏移可能不同，文字须让开实际最右边缘。
+        let grade = player.data.pvp_record.map_or(i32::from(player.character.pvp_grade), |r| r.sprite_index());
+        let mut rank_end = 45;
         for (key, path) in [
             ("rank", "interface/pvp_ranksmall.img"),
             ("rank-glow", "interface/pvp_ranksmallglow.img"),
         ] {
+            let sprite = assets.sprite(path, grade)?;
+            rank_end = rank_end.max(45 + sprite.trim[0] + sprite.width as i32);
             layout::image(scene, assets, &format!("{prefix}:{key}"), path,
-                player.character.pvp_grade.into(), [x + 45, y + 300])?;
+                grade, [x + 45, y + 300])?;
         }
-        let [wins, losses] = self.record;
+        // 本人直接消费通知 48。他人窗口只使用 USERINFO3 随目标下发的战绩。
+        let [wins, losses] = player.data.pvp_record.map_or(self.record, |r| [r.wins, r.losses]);
         let total = u64::from(wins) + u64::from(losses);
         if total != 0 {
-            let rate = format!("({:.2}%)", wins as f32 / total as f32 * 100.0);
+            // A0679B..A067D2 在乘完 100 后才写回单精度，不能先把商舍入到 f32。
+            let percent = (f64::from(wins) / total as f64 * 100.0) as f32;
+            // 401CD0 的旧 CRT 在半分位向上舍入，例如 3.125% 显示为 3.13%。
+            let rounded = (f64::from(percent) * 100.0).round() / 100.0;
+            let rate = format!("({rounded:.2}%)");
             let counts = assets.strings.getStr(499)?
                 .replacen("%d", &wins.to_string(), 1).replacen("%d", &losses.to_string(), 1);
-            let left = 78 - font.width(&rate)?;
-            layout::text(scene, assets, font, &format!("{prefix}:duel-rate"), &rate,
-                [x + 88, y + 303, 172, 13], [255; 4])?;
+            // 原 A06845 按百分比宽度回退会压住等级。中文排版依次给战绩、胜率留出间距。
+            let left = 78.max(rank_end + gap);
+            let rate_width = font.width(&rate)?;
+            let rate_x = (left + font.width(&counts)? + gap).max(88).min(262 - rate_width);
             layout::text(scene, assets, font, &format!("{prefix}:duel-counts"), &counts,
-                [x + left, y + 303, 172, 13], [255; 4])?;
+                [x + left, y + 303, rate_x - left - gap, 13], [255; 4])?;
+            layout::text(scene, assets, font, &format!("{prefix}:duel-rate"), &rate,
+                [x + rate_x, y + 303, rate_width, 13], [255; 4])?;
         }
         Ok(())
     }

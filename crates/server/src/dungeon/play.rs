@@ -7,6 +7,8 @@ use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+mod gm;
 mod revival;
 #[cfg(test)]
 mod tests;
@@ -54,28 +56,70 @@ pub(crate) struct Combat {
     /// 进入当前房间时的角色身份。最后一击和角色离线可能由不同连接交错抵达。
     pub(crate) room_members: Option<[Option<u16>; 4]>,
     cards: BTreeMap<u16, super::rewards::ClearCards>,
-    scrolled: std::collections::BTreeSet<u16>,
-    choosing: BTreeMap<u16,Instant>,
+    selection: CardSelection,
     return_at:BTreeMap<u16,Instant>,
     marks: u8,
     rules: Option<RewardRules>,
 }
 
+/// 72、73 各收齐一次。以角色号等待，空席及离场者不参与本次放行。
+enum CardSelection {
+    Score(std::collections::BTreeSet<u16>),
+    Deal(BTreeMap<u16, u16>),
+    Choosing(Instant),
+}
+
+impl Default for CardSelection {
+    /// 每次挑战独立等待评分结束。
+    fn default() -> Self {
+        Self::Score(Default::default())
+    }
+}
+
 impl Combat {
+    /// 419F8A 开始发牌，419FB4 启动四秒选择。最后一个应答和离队共用此检查。
+    pub(crate) fn release_selection(&mut self, seats: [Option<u16>; 4]) -> Option<Frame> {
+        let (opcode, body) = match &self.selection {
+            CardSelection::Score(done) if seats.iter().flatten().all(|a| done.contains(a)) => {
+                self.selection = CardSelection::Deal(Default::default());
+                (SCORE_SCROLL_STATE, vec![1])
+            }
+            CardSelection::Deal(rights) => {
+                let mut body = vec![1];
+                for seat in seats {
+                    let value = match seat {
+                        Some(actor) => *rights.get(&actor)?,
+                        None => u16::MAX,
+                    };
+                    body.extend(value.to_le_bytes());
+                }
+                self.selection = CardSelection::Choosing(Instant::now() + std::time::Duration::from_secs(4));
+                (CARD_SELECT_RIGHT_STATE, body)
+            }
+            _ => return None,
+        };
+        Some(Frame { kind: 1, opcode, body })
+    }
+
+    /// 全队共享同一次 73 应答产生的截止时间。
+    pub(crate) fn selection_deadline(&self) -> Option<Instant> {
+        match self.selection {
+            CardSelection::Choosing(at) => Some(at),
+            _ => None,
+        }
+    }
+
     /// 只有本次挑战已经生成通知 31 才是通关。
     pub(crate) fn cleared(&self) -> bool {
         self.clear.is_some()
     }
 
-    /// 结算领取已关闭或者双方均已选择后才允许 EPLP 切换；没有牌的会话不能跳过结算。
-    pub(crate) fn finished_cards(&self, actor: u16) -> bool {
+    /// AA3680 的提前结束条件覆盖全队两排，队长单独选完不能带走仍在选牌的队员。
+    pub(crate) fn finished_cards(&self, seats: [Option<u16>; 4]) -> bool {
         self.cleared()
-            && self.cards.contains_key(&actor)
-            && (self.return_at.contains_key(&actor)
-                || self
-                    .choosing
-                    .get(&actor)
-                    .is_some_and(|at| Instant::now() >= *at))
+            && self.selection_deadline().is_some_and(|at| {
+                Instant::now() >= at || seats.iter().flatten().all(|a| self.return_at.contains_key(a))
+            })
     }
 
     /// 505D99 只撤销已离开角色的控制权，保留其他席位的委派，包括已死但待 127 的领主。
@@ -551,6 +595,8 @@ fn roll_winner(
 enum PlayEvent<'a> {
     Command(&'a Frame),
     BossClear(u16),
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    GmBoss(u16),
 }
 
 impl Session {
@@ -601,7 +647,7 @@ impl Session {
             "SELECT acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",
             rusqlite::params![row.id,req.slot,id,item.additional],
             |r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()? else {return Ok(denied)};
-        let end=crate::avatar::stack_expiry(stk.consumable.as_ref().and_then(|c|c.period_days),acquired,expires)?;
+        let end=crate::avatar::stack_expiry(stk.period_days,acquired,expires)?;
         if end>0 && end<=unix {
             return Ok(denied);
         }
@@ -793,7 +839,7 @@ impl Session {
             }
             return Ok(());
         }
-        if state.choosing.get(&actor) != Some(&deadline) {
+        if state.selection_deadline() != Some(deadline) {
             return Ok(());
         }
         let next = deadline + std::time::Duration::from_secs(60);
@@ -881,6 +927,8 @@ impl Session {
         let (opcode, body) = match event {
             PlayEvent::Command(frame) => (frame.opcode, frame.body.as_slice()),
             PlayEvent::BossClear(_) => (DIE_MONSTER, &[][..]),
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
+            PlayEvent::GmBoss(_) => (BOSS_CHECK, &[][..]),
         };
         let actor = self.actor_id;
         let Some(row) = self.selected.as_mut() else {
@@ -1105,26 +1153,33 @@ impl Session {
                 death = Some((died, marks));
             }
             BOSS_CHECK => {
-                let sender = reader.u16()?;
-                let uid = reader.u16()?;
-                let skill = reader.u32()?;
-                reader.padding()?;
-                let Some(mask) = self.loading_mask else {
-                    return Ok(None);
+                let uid = match event {
+                    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                    PlayEvent::GmBoss(uid) => uid,
+                    _ => {
+                        let sender = reader.u16()?;
+                        let uid = reader.u16()?;
+                        let skill = reader.u32()?;
+                        reader.padding()?;
+                        let Some(mask) = self.loading_mask else {
+                            return Ok(None);
+                        };
+                        let expected = LoadingValues::skill_value(
+                            self.loading_data.as_ref().context("missing player data")?,
+                            mask as u16,
+                        )?;
+                        // 4BB2DF 控制者以自己的角色号和槽表提交，领主可以分配给队员。
+                        if !state.room_members.unwrap_or(seats).contains(&Some(actor))
+                            || !state.controls(uid, actor, host)
+                            || sender != actor
+                            || skill != expected
+                            || state.bosses.get(&uid) != Some(&false)
+                        {
+                            return Ok(None);
+                        }
+                        uid
+                    }
                 };
-                let expected = LoadingValues::skill_value(
-                    self.loading_data.as_ref().context("missing player data")?,
-                    mask as u16,
-                )?;
-                // 4BB2DF 控制者以自己的角色号和槽表提交，领主可以分配给队员。
-                if !state.room_members.unwrap_or(seats).contains(&Some(actor))
-                    || !state.controls(uid, actor, host)
-                    || sender != actor
-                    || skill != expected
-                    || state.bosses.get(&uid) != Some(&false)
-                {
-                    return Ok(None);
-                }
                 state.bosses.insert(uid, true);
                 let last = state.bosses.values().all(|v| *v);
                 let mut body = vec![1, u8::from(last)];
@@ -1235,35 +1290,30 @@ impl Session {
                     });
                 }
             }
-            SCORE_SCROLL_STATE if state.cards.contains_key(&actor) => {
+            SCORE_SCROLL_STATE | CARD_SELECT_RIGHT_STATE if state.cards.contains_key(&actor) => {
                 reader.padding()?;
-                state.scrolled.insert(actor);
-                reply = Some(vec![1]);
-            }
-            CARD_SELECT_RIGHT_STATE if state.scrolled.contains(&actor) => {
-                reader.padding()?;
-                let deadline = state
-                    .choosing
-                    .values()
-                    .copied()
-                    .min()
-                    .unwrap_or_else(|| Instant::now() + std::time::Duration::from_secs(4));
-                if state.choosing.insert(actor, deadline).is_none() {
-                    self.outbox
-                        .as_ref()
-                        .context("missing settlement outbox")?
-                        .schedule_settlement(deadline);
+                match (opcode, &mut state.selection) {
+                    (SCORE_SCROLL_STATE, CardSelection::Score(done)) => {
+                        done.insert(actor);
+                    }
+                    (CARD_SELECT_RIGHT_STATE, CardSelection::Deal(rights)) => {
+                        let right = store.database.query_row(
+                            "SELECT used_fatigue < max_fatigue FROM characters WHERE character_id=?1",
+                            [row.id], |r| r.get::<_, u16>(0),
+                        )?;
+                        rights.insert(actor, right);
+                    }
+                    _ => return Ok(None),
                 }
-                let mut rights = vec![1];
-                for seat in recipients {
-                    let right = if let Some((_, id)) = seat {
-                        store.database.query_row("SELECT used_fatigue < max_fatigue FROM characters WHERE character_id=?1",[id],|r|r.get::<_,u16>(0))?
-                    } else {
-                        u16::MAX
-                    };
-                    rights.extend(right.to_le_bytes());
+                if let Some(p) = party {
+                    store.parties.release_selection(p);
+                    return Ok(None);
                 }
-                reply = Some(rights);
+                let response = state.release_selection(seats);
+                if let Some(at) = state.selection_deadline() {
+                    self.outbox.as_ref().context("missing settlement outbox")?.schedule_settlement(at);
+                }
+                return Ok(response.map(|frame| frame.body));
             }
             SELECT_CARD => {
                 let kind = usize::from(reader.u8()?);
@@ -1272,7 +1322,7 @@ impl Session {
                 let Some(prize) = state.cards.get(&actor) else {
                     return Ok(None);
                 };
-                let Some(&deadline) = state.choosing.get(&actor) else {
+                let Some(deadline) = state.selection_deadline() else {
                     return Ok(None);
                 };
                 if kind > 1 || card >= 4 {

@@ -10,12 +10,16 @@ mod hit_labels;
 mod monster_name;
 pub(crate) mod minimap;
 mod score;
+mod skill_cutscene;
 #[cfg(test)]
 mod meteor_test;
 #[cfg(test)]
 mod skill_render_test;
+#[cfg(all(test, windows))]
+mod render_benchmark;
 mod objects;
 mod party;
+mod personal_cast;
 mod recovery;
 mod npc;
 #[cfg(test)]
@@ -23,7 +27,10 @@ mod recovery_test;
 #[cfg(test)]
 mod item_test;
 mod party_hit;
+pub(crate) mod pvp;
+mod pvp_hit;
 mod fairy;
+mod field_hit;
 mod device_hit;
 mod result;
 use crate::{
@@ -45,9 +52,24 @@ use dnf_pvf::{
 // 选图场景 0xB26556、0xB22971、0xB229B8、0xB22A1E 的毫秒参数。
 const FADE_MS: u64 = 300;
 const HOLD_MS: u64 = 1500;
+// B18CB3、B18CF9 的换房遮罩独立于首次入场插图。
+const ROOM_FADE_MS: u64 = 250;
+
+/// B18730 保存待装入的房间，B18C9F 等待通知 30，B18F2B 开始淡入。
+enum RoomTransition {
+    FadeOut { frame: Frame, until: u64 },
+    Waiting,
+    FadeIn(u64),
+}
 
 pub(crate) struct DungeonScene {
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    map_start: [i32; 2],
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    rescued: [bool; 2],
+    skill_cutscene: skill_cutscene::CNRDSkillCutScene,
     entry: DungeonEntry,
+    pvp: Option<pvp::Battle>,
     combat: combat::RoomCombat,
     saved_objects: std::collections::BTreeMap<[u8;2],crate::map_objects::MapTraps>,
     gate_kills: std::collections::BTreeMap<i32, usize>,
@@ -56,6 +78,7 @@ pub(crate) struct DungeonScene {
     pub world: MapScene,
     loaded_at: u64,
     confirmed_at: Option<u64>,
+    transition: Option<RoomTransition>,
     view: ActorView,
     impacts: crate::actor_hit::Impacts,
     shake: dnf_game::passive_object::CameraShake,
@@ -252,13 +275,15 @@ impl MapScene {
             }
         }
         objects.extend(gates);
-        let scene = Self::load(
+        let mut scene = Self::load(
             assets,
             registered.path.clone(),
             registered.map.clone(),
             objects,
             Some(room.collision.clone()),
         )?;
+        scene.room_position = Some(room.start.position);
+        room.shadow_type = scene.shadow_type;
         room.collision
             .passive_objects
             .clone_from(&scene.collision_map().passive_objects);
@@ -287,9 +312,15 @@ fn localized_dungeon_titles() {
 }
 
 impl DungeonScene {
+    /// 当前地下城的任务和评价共用同一份分数。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(crate) fn lock_score(&mut self, style: bool, value: u8) {
+        self.combat.battle.score.lock_score(style, value);
+    }
+
     /// 42A451..42A464 → 56D750。普通新房本地推进显示，回城通知 36 再覆盖快照。
     pub(crate) fn consume_room_fatigue(&self, data: &mut dnf_protocol::player::PlayerData) {
-        if !self.entry.is_tutorial() && self.entry.script().uses_fatigue()
+        if !self.entry.is_pvp() && !self.entry.is_tutorial() && self.entry.script().uses_fatigue()
             && let Some(fatigue) = &mut data.fatigue
         {
             fatigue.used = fatigue.used.saturating_add(1).min(fatigue.maximum);
@@ -298,6 +329,9 @@ impl DungeonScene {
 
     /// A4B5AF 从本次进入的 DGN 取得标题。换房后保留地下城名称。
     pub(crate) fn title(&self, assets: &Assets) -> Result<String> {
+        if self.entry.is_pvp(){
+            return Ok(assets.strings.getStr(42021)?.to_owned());
+        }
         let name = assets.script_text(
             self.entry
                 .script()
@@ -311,13 +345,18 @@ impl DungeonScene {
     /// 首次加载先完成地图、通道、通行、角色装备和动作的安装，再允许发送命令 40。
     pub fn load(
         assets: &mut Assets,
-        mut entry: DungeonEntry,
+        entry: DungeonEntry,
         catalog: &MapCatalog,
         active: &mut ActiveCharacter,
         character: Character,
         now: i32,
         loaded_at: u64,
     ) -> Result<Self> {
+        Self::load_battle(assets,entry,catalog,active,character,now,loaded_at,None)
+    }
+    /// 两类地图共用战斗对象和角色动作，只有地下城创建迷宫通道。
+    fn load_battle(assets:&mut Assets,mut entry:DungeonEntry,catalog:&MapCatalog,active:&mut ActiveCharacter,
+        character:Character,now:i32,loaded_at:u64,arena:Option<(pvp::Battle,MapScene)>)->Result<Self>{
         assets.mount("active-status-resources.json")?;
         assets.mount("appendage-resources.json")?;
         assets.mount("active-status-hud-resources.json")?;
@@ -330,13 +369,22 @@ impl DungeonScene {
         assets.mount("equipment-buff-resources.json")?;
         assets.mount("equipment-object-resources.json")?;
         assets.mount("character-action-resources.json")?;
-        let room = entry.loading_room()?;
-        let mut world = MapScene::load_dungeon(assets, catalog, room)?;
+        let skill_cutscene = skill_cutscene::CNRDSkillCutScene::load(assets)?;
+        let (pvp,mut world)=if let Some((battle,world))=arena{
+            (Some(battle),world)
+        }else{
+            (None,MapScene::load_dungeon(assets,catalog,entry.loading_room()?)?)
+        };
+        let room=entry.room().context("missing battle room")?;
         let mut combat = combat::RoomCombat::load(assets, catalog, room, false, now)?;
         combat.impacts.preload(assets)?;
         assets.mount("passive-special-resources.json")?;
         combat.battle.install_control(active.actor_id, None, now);
-        world.follow_world(party::spawn(room, active, now)?);
+        if let Some(p) = &pvp {
+            combat.battle.install_pvp_control(&p.info)?;
+        }
+        let map_start = party::spawn(room, active, now)?;
+        world.follow_world(map_start);
         let view = ActorView::prepare(assets, &mut active.player, character)?;
         // 教学场地的 [NPC] 使用地图原坐标，无需等待首领结算安排位置。
         let mut npcs = Vec::new();
@@ -349,7 +397,13 @@ impl DungeonScene {
             }
         }
         Ok(Self {
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
+            map_start,
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
+            rescued: [false; 2],
+            skill_cutscene,
             entry,
+            pvp,
             combat,
             commands: Vec::new(),
             ground: Default::default(),
@@ -357,6 +411,7 @@ impl DungeonScene {
             gate_kills: Default::default(),
             loaded_at,
             confirmed_at: None,
+            transition: None,
             world,
             view,
             impacts: Default::default(),
@@ -430,9 +485,55 @@ impl DungeonScene {
             .is_some_and(|at| now.saturating_sub(at) >= 3 * FADE_MS + HOLD_MS)
     }
 
+    /// 29 先遮住旧房间，仍在首房插图时没有旧战斗画面需要淡出。
+    pub(crate) fn begin_room_change(&mut self, frame: Frame, now: u64, intro: bool) -> Result<()> {
+        ensure!(self.ready(), "unexpected room transition");
+        let until = if intro { now } else { now.saturating_add(ROOM_FADE_MS) };
+        self.transition = Some(RoomTransition::FadeOut { frame, until });
+        Ok(())
+    }
+
+    /// B18BF2 在遮罩完全不透明后才装入下一张地图并提交 40。
+    pub(crate) fn take_next_room(&mut self, now: u64) -> Option<Frame> {
+        if let Some(RoomTransition::FadeOut { until, .. }) = self.transition
+            && now >= until
+            && let Some(RoomTransition::FadeOut { frame, .. }) =
+                self.transition.replace(RoomTransition::Waiting)
+        {
+            return Some(frame);
+        }
+        None
+    }
+
+    /// 94FCC7 绘制公共遮罩。状态二没有本地超时，必须收到 30 才能透出新地图。
+    pub(crate) fn update_room_fade(&mut self, scene: &mut Scene) {
+        if let Some(alpha) = self.pvp_fade() {
+            scene.screen_fade = alpha;
+            scene.screen_fade_before = None;
+            return;
+        }
+        let covered = match self.transition {
+            Some(RoomTransition::FadeOut { until, .. }) => {
+                ROOM_FADE_MS.saturating_sub(until.saturating_sub(scene.elapsed_ms))
+            }
+            Some(RoomTransition::Waiting) => ROOM_FADE_MS,
+            Some(RoomTransition::FadeIn(start)) => {
+                let left = ROOM_FADE_MS.saturating_sub(scene.elapsed_ms.saturating_sub(start));
+                if left == 0 {
+                    self.transition = None;
+                }
+                left
+            }
+            None => return,
+        };
+        scene.screen_fade = (covered * 255 / ROOM_FADE_MS) as u8;
+        scene.screen_fade_before = None;
+    }
+
     /// 通知 30 到达之前禁止积累移动和技能输入。
     pub fn ready(&self) -> bool {
         self.entry.phase() == EntryPhase::Ready
+            && matches!(self.transition, None | Some(RoomTransition::FadeIn(_)))
     }
 
     /// 945A54 在本房间取地图物件模板号、地下城编号及实际难度，控制端与接收端共用销毁入口。
@@ -490,12 +591,22 @@ impl DungeonScene {
     ) -> Result<()> {
         self.entry.notify(&assets.pvf, maps, frame)?;
         self.confirmed_at = Some(now);
-        self.world.particle_start = Some(now);
+        // 42B2FD、B26735 的一秒计时要和粒子使用同一地图时钟。首房收到 30 时
+        // 插图仍使用选图场景的时间，交接后地图从零开始。换房时已装入新地图。
+        self.world.particle_start = Some(if matches!(self.transition, Some(RoomTransition::Waiting)) {
+            self.transition = Some(RoomTransition::FadeIn(now));
+            now
+        } else {
+            0
+        });
         Ok(())
     }
 
     /// 952A10 查设置项 4，44F826 初始化四个队友键。只由通知 32 改变生死状态。
     pub(crate) fn coin_key(&mut self, active: &ActiveCharacter, key: &str) -> bool {
+        if self.pvp.is_some() {
+            return false;
+        }
         let Some(index) = dnf_game::input::keyboard_setting(key).map(i32::from) else {
             return false;
         };
@@ -598,10 +709,28 @@ impl DungeonScene {
         audio: &mut crate::audio::SceneAudio,
         ui: &mut crate::game_ui::GameUi,
     ) -> Result<()> {
+        // 战斗时钟只驱动场景对象，频道心跳、比赛期限、开场和结算仍按实际时间计算。
+        let wall = now;
+        let (now, delay) = self.combat.finale.update(wall);
+        let input=if let Some(p)=&mut self.pvp{
+            if p.finished {
+                if p.update_result(wall,self.local_seat) {
+                    self.commands.push(dnf_protocol::pvp::Command::End.body()?);
+                }
+            } else {
+                let age=p.update_clock(wall, &self.combat.finale, audio, &mut active.player)?;
+                for a in std::iter::once(&mut *active).chain(self.others.iter_mut().map(|m|&mut m.active)){
+                    a.player.runtime.regeneration_scene.pvp_elapsed_ms=Some(age);
+                    a.player.runtime.pvp_group = p.hittable(a.actor_id, now).then(|| p.team(a.actor_id)).transpose()?;
+                }
+            }
+            // 比赛结束仅锁定命中和比分。角色继续播放动作、落地、移动及同步。
+            input && !active.player.runtime.hp.dead && p.can_control(active.actor_id)
+        }else{input};
         let mut result_npcs = None;
         if let Some(w) = &mut self.combat.window {
             let previous = w.elapsed;
-            let automatic=w.update(now);
+            let automatic=w.update(wall);
             w.commands(previous,&mut self.commands);
             if let Some(cmd) = automatic {
                 self.commands.push(cmd);
@@ -612,7 +741,6 @@ impl DungeonScene {
                 result_npcs = Some(w.elapsed - w.fade_at());
             }
         }
-        let (now, delay) = self.combat.finale.update(now);
         let elapsed = elapsed.saturating_sub(delay);
         if let Some(age) = result_npcs {
             self.place_result_npcs(&assets.pvf, active, now.wrapping_sub(age))?;
@@ -625,8 +753,17 @@ impl DungeonScene {
             traps.particles.configure(frame, random);
         }
         self.combat.deaths.scene.configure(frame, random);
-        self.bind_map_contents(active)?;
+        if self.pvp.is_none(){self.bind_map_contents(active)?;}
         self.update_auras(active, &assets.pvf, now)?;
+        if let Some(traps) = &mut self.world.traps {
+            for o in &mut traps.world.instances {
+                while let Some(message) = o.take_field_notice() {
+                    let key = dnf_pvf::character::TextValue::reference(message)?;
+                    let text = assets.script_text(&key)?;
+                    ui.chatting.system_notice_color(0x1f, text, Some(0xff9bc8e6_u32.to_le_bytes()));
+                }
+            }
+        }
         let actor = &mut active.player;
         actor.runtime.damage.random = random.state.clone();
         actor.particles.configure(
@@ -643,6 +780,14 @@ impl DungeonScene {
                 .skill_environment
                 .bindings
                 .sample(&mut self.devices, &mut actor.runtime, input);
+        // 74E802 使用本帧可命中的敌对角色，不把观察席、擂台替补和保护中的角色传给索敌。
+        if let Some(p) = &self.pvp {
+            actor.set_aim_targets(self.others.iter().filter_map(|member| {
+                let id = member.active.actor_id;
+                (p.info.enemies(active.actor_id, id) && p.hittable(id, now))
+                    .then_some(&member.active.player.runtime)
+            }));
+        }
         actor.update(now, &held, Some(self.world.collision_map()))?;
         actor.runtime.pickup_target = None;
         self.materials.reserve_skill(&mut actor.skill_environment.inventory)?;
@@ -651,17 +796,24 @@ impl DungeonScene {
             use dnf_game::character::player_skill_environment::PlayerSkillOutput;
             if let PlayerSkillOutput::Channel(report) = *output {
                 self.commands.push((dnf_protocol::skill::USE_SKILL, report.body()));
+            } else if let PlayerSkillOutput::OutOfRange(id) = *output
+                && let Some(member) = self.others.iter()
+                    .find(|m| m.active.player.runtime.network_identity == Some(id))
+            {
+                // 4ED85B..4ED889 原编号词条、队员名、类别和颜色交给系统消息。
+                let text = assets.strings.getStr(0xe02)?.replacen("%s", &member.view.character.name, 1);
+                ui.chatting.system_notice_color(16, text, Some(0xff9bc8e6_u32.to_le_bytes()));
             }
         }
         self.equipment_skills(active, &assets.pvf, now)?;
         let remote = !self.others.is_empty();
         if let Some(value) = active
             .player
-            .apply_notifications(remote.then_some(&mut self.outgoing))?
+            .apply_before_collisions(remote.then_some(&mut self.outgoing))?
         {
             self.skill_mp = Some(value);
         }
-        // 公共指令先入队，只有 apply_notifications 成功安装拾取主体后才发 46。
+        // 公共指令先入队，只有成功安装拾取主体后才发 46。
         if let Some(uid) = pickup
             && active.player.runtime.action.state == dnf_game::character::state::CharacterState::PickUp
         {
@@ -698,6 +850,11 @@ impl DungeonScene {
         self.release_map_contents(assets,now)?;
         self.attack_members(active, &assets.pvf)?;
         self.status_attacks(active, &assets.pvf)?;
+        if self.pvp.is_some() {
+            // 51E1CF 碰撞后，51E1F9 在本帧发出受击状态。不要重复消费技能和 MP。
+            active.player.runtime.release_dead_hold();
+            active.player.apply_state_notification(remote.then_some(&mut self.outgoing))?;
+        }
         let local_id = active
             .player
             .runtime
@@ -721,7 +878,13 @@ impl DungeonScene {
         }
         let start = self.outgoing.len();
         // 教学窗口显示期间继续更新角色、技能和场景，关闭教学后再驱动敌人和双方命中。
-        if !(self.tutorial() && ui.npc_dialog.is_some()) {
+        if let Some(pvp) = &self.pvp {
+            // 复用同一战斗对象表与 04、05、06、0E、13、14、17。无召唤物时沿用角色更新。
+            if !pvp.finished && self.combat.battle.has_summon_work() {
+                self.advance_battle(active, now, &held, assets)?;
+            }
+            self.pvp_reports(active, wall)?;
+        }else if !(self.tutorial() && ui.npc_dialog.is_some()) {
             self.advance_battle(active, now, &held, assets)?;
         }
         let r = &mut active.player.runtime;
@@ -767,6 +930,9 @@ impl DungeonScene {
         }
         self.monster_status_hits(active, &assets.pvf)?;
         self.materials.notify_missing(ui, assets)?;
+        if self.pvp.is_some() {
+            self.advance_pvp_finale(active, wall);
+        }
         self.impacts.advance(assets, now)?;
         self.pickup_notices(assets, active.actor_id, ui)?;
         for tag in self.combat.loot.sounds.drain(..) {
@@ -775,7 +941,7 @@ impl DungeonScene {
         if std::mem::take(&mut self.combat.finale.sound) {
             audio.play("R_STAGE_FINALE");
         }
-        let clear = self.room_clear(active);
+        let clear = self.pvp.is_none() && self.room_clear(active);
         self.combat.room_clear = Some(clear);
         for actor in std::iter::once(&mut active.player)
             .chain(self.others.iter_mut().map(|m| &mut m.active.player))
@@ -813,7 +979,11 @@ impl DungeonScene {
         self.shake.advance(now);
         self.world.advance_particles(assets, elapsed)?;
         let [x, y, _] = actor.runtime.position();
-        self.world.follow_world([x, y]);
+        let camera = self.pvp_camera_target().map(|target| {
+            let [x, y, _] = target.player.runtime.position();
+            [x, y]
+        });
+        self.world.follow_world(camera.unwrap_or([x,y]));
         Ok(())
     }
 
@@ -863,6 +1033,19 @@ impl DungeonScene {
         ys.extend(self.npcs.iter().map(|n| n.position[1]));
         let ground = self.combat.add_depths(&mut ys);
         let ground_start = ys.len() - ground.len();
+        let mut sides = [None; 8];
+        if let Some(battle) = &self.pvp {
+            for seat in &battle.info.seats.changes {
+                if !battle.observes(seat.actor) {
+                    sides[usize::from(seat.seat)] = Some(crate::appearance::PvpAppearance::new(
+                        &battle.info, active.actor_id, seat.actor,
+                    )?);
+                }
+            }
+        }
+        let circles = self.others.iter().filter_map(|m| {
+            sides[usize::from(m.seat)].and_then(|side| side.circle(&m.active.player))
+        });
         let actors = self.others.iter().map(|m| (&m.view, &m.active.player))
             .chain(std::iter::once((&self.view, actor)))
             .chain(self.combat.apc_views.iter().zip(&self.combat.battle.apcs)
@@ -883,6 +1066,7 @@ impl DungeonScene {
                 "monster-death".to_owned(),
                 &self.combat.deaths.scene,
             )));
+        let mut overhead = Vec::new();
         let mut scene =
             self.world
                 .scene_with_layers(assets, &ys, |index| {
@@ -891,7 +1075,7 @@ impl DungeonScene {
                     } else {
                         Layer::Normal
                     }
-                }, actors, groups, |scene, assets, index| {
+                }, actors, circles, groups, |scene, assets, index| {
                     if index >= ground_start {
                         return ground[index - ground_start].draw(scene, assets, &self.world, self.combat.loot.selected);
                     }
@@ -916,12 +1100,18 @@ impl DungeonScene {
                     } else {
                         (&self.view, active, true)
                     };
-                    view.draw_in_map(scene, assets, &self.world, &owner.player, local)?;
+                    let observer = self.pvp.as_ref().is_some_and(|p| p.observes(owner.actor_id));
+                    if observer {
+                        view.draw_map_animations(scene, assets, &self.world, &owner.player)?;
+                    } else {
+                        view.draw_in_map(scene, assets, &self.world, &owner.player, local)?;
+                    }
                     for o in &owner.player.objects.instances {
                         if let Some(message) = o.fairy_hint() {
                             self.draw_fairy_hint(scene, assets, font, owner.actor_id, o, message)?;
                         }
                     }
+                    if observer { return Ok(()); }
                     // 4C057C 战斗角色类型为 0x11，按三轴投影跟随跳跃，没有虚拟角色姓名偏移。
                     let runtime = &owner.player.runtime;
                     let [x, y] = self
@@ -929,26 +1119,35 @@ impl DungeonScene {
                         .screen_position(runtime.position(), Layer::Normal);
                     let head = [x, y - runtime.height];
                     // 4E6D43..4E6D91：普通玩家按自身坐标和用户资料调用公共昵称绘制。
-                    crate::appearance::draw_player_name(
-                        scene,
-                        assets,
-                        font,
-                        &format!("actor-{}", owner.actor_id),
-                        head,
-                        &view.character.name,
-                        crate::appearance::PlayerLabel::Level(runtime.level.into()),
-                        self.local_seat.is_some(),
-                    )?;
-                    view.balloon.draw(scene, assets, font, owner.actor_id, head)?;
                     let seat = self.others.get(index).map(|m| m.seat)
                         .or(self.local_seat).unwrap_or_default();
+                    let label = match sides[usize::from(seat)] {
+                        Some(side) => side.label(&owner.player),
+                        None => Some(crate::appearance::PlayerLabel::Level(runtime.level.into())),
+                    };
+                    if let Some(label) = label {
+                        // 决斗场扩展。与昵称共用可见性和投影，按本机与远端各自消费的 14h 绘制。
+                        if self.pvp.is_some() && !runtime.hp.dead {
+                            overhead.push(pvp::Overhead { head, view, owner, label });
+                            return self.draw_pickups(scene, assets, owner, seat);
+                        }
+                        crate::appearance::draw_player_name(
+                            scene, assets, font, &format!("actor-{}", owner.actor_id), head,
+                            &view.character.name, label, self.local_seat.is_some(),
+                        )?;
+                    }
+                    view.balloon.draw(scene, assets, font, owner.actor_id, head)?;
                     self.draw_pickups(scene, assets, owner, seat)
                 })?;
+        for apc in self.combat.battle.apcs.iter().filter(|a| !a.acknowledged) {
+            scene.audio.fighter(crate::audio::SceneAudio::apc_owner(apc.identity()));
+        }
         self.draw_dice(&mut scene,assets,active)?;
         self.combat.impacts.draw(&mut scene, &self.world);
         self.impacts.draw(&mut scene, assets, &self.world)?;
         self.draw_hit_labels(&mut scene, assets, active)?;
         self.draw_drop_names(&mut scene, assets, font)?;
+        pvp::draw_protection(&mut scene, assets, font, &mut overhead)?;
         // 地图和角色共用屏幕偏移，HUD 与地图通行、角色坐标保持原值。
         let [dx, dy] = self.shake.offset;
         for batch in &mut scene.hit_draws {
@@ -962,6 +1161,7 @@ impl DungeonScene {
             .filter(|(_, end)| actor.runtime.resources.now_ms.wrapping_sub(*end) < 0)
             .map(|(change, _)| change);
         self.status_hud.draw(&mut scene, assets, &self.world, &actor.runtime, changes)?;
+        self.draw_personal_cast(&mut scene,assets,active)?;
         scene.audio.listener = x;
         Ok(scene)
     }
@@ -970,11 +1170,11 @@ impl DungeonScene {
     pub fn inspect(&self, active: &ActiveCharacter) -> serde_json::Value {
         let r = &active.player.runtime;
         let room = self.entry.room();
-        let mut snapshot = serde_json::json!({"skill_mp":self.skill_mp,"mp_pending":active.player.usage.mp.synchronization_started_ms!=-1,"play_result":self.report,"level":r.level,"max_hp":r.attributes.integer("[hp max]").ok(),"controller":self.combat.battle.is_host(),"others":self.member_states(),"battle":self.combat.inspect(),"hp":r.hp.value,"boss":self.entry.layout().map(|l|l.info.boss_position),"phase":self.entry.phase(),"map_path":self.world.map_path,"camera":self.world.camera,
+        let mut snapshot = serde_json::json!({"pvp":self.inspect_pvp(active),"skill_mp":self.skill_mp,"mp_pending":active.player.usage.mp.synchronization_started_ms!=-1,"play_result":self.report,"level":r.level,"max_hp":r.attributes.integer("[hp max]").ok(),"controller":self.combat.battle.is_host(),"others":self.member_states(),"battle":self.combat.inspect(),"hp":r.hp.value,"boss":self.entry.layout().map(|l|l.info.boss_position),"phase":self.entry.phase(),"map_path":self.world.map_path,"camera":self.world.camera,
           "map_index":room.map(|v|v.map_index),"start":room.map(|v|&v.start),"gates":room.map(|v|&v.gates),
           "device_states":self.world.traps.iter().flat_map(|t|&t.world.instances).filter(|o|!o.dead && matches!(o.definition.index,240|818|1026|1015|8496|1036..=1047)).map(|o|(o.local_identity(),o.definition.index,o.hp,o.animation_path(),o.damage_box_enabled,o.attached.len())).collect::<Vec<_>>(),
           "map_passives":self.world.traps.iter().flat_map(|t|&t.world.instances).filter(|o|!o.dead).map(|o|(o.local_identity(),o.definition.index)).collect::<Vec<_>>(),
-          "detached_animations":std::iter::once(active).chain(self.others.iter().map(|m|&m.active)).flat_map(|a|&a.player.objects.map_animations).map(|(_,a)|&a.path).collect::<Vec<_>>(),
+          "detached_animations":std::iter::once(active).chain(self.others.iter().map(|m|&m.active)).flat_map(|a|&a.player.objects.map_animations).map(|(_,a,_)|&a.path).collect::<Vec<_>>(),
           "gate_keepers":self.world.traps.iter().flat_map(|t|&t.world.instances)
               .filter(|o|!o.dead && dnf_game::passive_object::breakable::gate_keeper(o.definition.index))
               .map(|o|(o.local_identity(),o.definition.index,o.pass_type.is_none())).collect::<Vec<_>>(),
@@ -1003,8 +1203,10 @@ impl DungeonScene {
           "jump_mode":r.action.jump_mode.native_code(),
           "frame":r.resources.motions.motion_snapshot().map(|s|s.frame),"facing":r.resources.facing,
           "velocity":r.physics.axes.map(|a|a.velocity),"attack_boxes":r.resources.motions.current_attack_boxes()});
+        snapshot["status_layers"] = serde_json::json!(r.resources.statuses.layers().map(|layer|layer.path.as_str()).collect::<Vec<_>>());
         snapshot["field_npcs"] = serde_json::json!(self.npcs.iter().map(|npc| (npc.uid, npc.position, npc.end)).collect::<Vec<_>>());
         snapshot["experience_percent"] = serde_json::json!(self.status_hud.experience);
+        snapshot["worn"] = self.view.inspect_equipment(&active.player);
         snapshot["combo"] = serde_json::json!(self.combat.battle.score.combo_counts());
         snapshot["live_score"] = serde_json::json!(self.combat.battle.score.report(self.others.len() + 1));
         #[cfg(test)]

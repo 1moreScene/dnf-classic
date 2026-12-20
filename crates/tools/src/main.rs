@@ -829,6 +829,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                 "本表的释义限于[附魔师](../../enchant.md)，其他副职业未核对。"
             } else if ext == ".ui" {
                     "完整控件记录解析"
+                } else if ext == ".ani" && name == "[SHADOW]" {
+                    "全局默认开启。帧内的 0 或 1 从进入该帧开始切换阴影，未声明时沿用实例状态。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)。"
                 } else if ext == ".ani" {
                     "见文本 ANI 结构统计"
                 } else {

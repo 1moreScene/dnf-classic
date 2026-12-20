@@ -215,3 +215,12 @@ pub fn minimum_level(archive: &Archive, map: &WorldMap) -> Result<Option<i32>> {
         .map(|d| d.minimum_required_level)
         .min())
 }
+
+/// 4B338E 按当前城镇和区域选择虚拟角色移动音，斯顿雪域的区域 1 仍用石地。
+pub fn walking_loop(town: u8, area: u8) -> &'static str {
+    if town == 5 && area != 1 {
+        "R_WALK_SNOW_LOOP"
+    } else {
+        "WALK_STONE_LOOP"
+    }
+}

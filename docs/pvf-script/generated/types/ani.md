@@ -53,7 +53,7 @@
 | [IMAGE] | 90 | 22 | monster/newmonsters/goblin/action_sample/animation/title.ani:5 | 见文本 ANI 结构统计 |
 | [INTERPOLATION] | 28 | 10 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:7 | 见文本 ANI 结构统计 |
 | [LOOP] | 3 | 3 | monster/newmonsters/goblin/action_sample/animation/title.ani:1 | 见文本 ANI 结构统计 |
-| [SHADOW] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:1 | 见文本 ANI 结构统计 |
+| [SHADOW] | 1 | 1 | monster/newmonsters/goblin/action_sample/animation/coinptl.ani:1 | 全局默认开启。帧内的 0 或 1 从进入该帧开始切换阴影，未声明时沿用实例状态。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)。 |
 
 ## 文本 ANI
 

@@ -475,7 +475,7 @@ impl Actor {
             position: p.runtime.position(),
             width: p.runtime.footprint[0],
             right: p.runtime.resources.facing == MovementDirection::Right,
-            team: 0,
+            team: p.runtime.pvp_group.unwrap_or(0).into(),
             kind: 4,
             index: p.skill_environment.job,
             alive: !p.runtime.hp.dead,

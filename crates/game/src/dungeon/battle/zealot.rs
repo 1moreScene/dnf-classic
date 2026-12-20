@@ -164,6 +164,7 @@ impl Monster {
             clock.advance(now)?;
             self.attached.push((
                 crate::passive_object::AttachedAnimation {
+                    ground: false,
                     path: m.body.clone(),
                     clock,
                     layer,

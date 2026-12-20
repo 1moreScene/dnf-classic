@@ -21,7 +21,8 @@ type Block = [[f32; 2]; RATE as usize / 100];
 #[cfg(test)]
 pub(super) static SIGNAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 enum Update {
-    Scene(Vec<String>, i32),
+    Scene { tags: Vec<String>, listener: i32, in_map: bool },
+    Listener(i32),
     Command(Command),
 }
 
@@ -31,6 +32,7 @@ pub(crate) struct Output {
     worker: Option<thread::JoinHandle<()>>,
     failed: Arc<AtomicBool>,
     stage: Vec<String>,
+    map: super::AudioMap,
     listener: i32,
 }
 
@@ -60,7 +62,11 @@ impl Output {
             while slots.recv().is_ok() {
                 for message in commands.try_iter() {
                     let result = match message {
-                        Update::Scene(tags, listener) => processor.set_scene(&tags, listener),
+                        Update::Scene { tags, listener, in_map } => processor.enter_scene(&tags, listener, in_map),
+                        Update::Listener(x) => {
+                            processor.listener = x;
+                            continue;
+                        }
                         Update::Command(command) => processor.apply(command),
                     };
                     if let Err(err) = result {
@@ -83,6 +89,7 @@ impl Output {
             tx,
             worker: Some(worker),
             stage: vec![],
+            map: Default::default(),
             listener: 0,
         })
     }
@@ -95,12 +102,18 @@ impl Output {
             scene.audio.commands.clear();
             return;
         }
-        if self.stage != scene.audio.stage || self.listener != scene.audio.listener {
+        if self.map != scene.audio.map || self.stage != scene.audio.stage {
+            self.map.clone_from(&scene.audio.map);
             self.stage.clone_from(&scene.audio.stage);
             self.listener = scene.audio.listener;
-            let _ = self
-                .tx
-                .send(Update::Scene(self.stage.clone(), self.listener));
+            let _ = self.tx.send(Update::Scene {
+                tags: self.stage.clone(),
+                listener: self.listener,
+                in_map: !self.map.path.is_empty(),
+            });
+        } else if self.listener != scene.audio.listener {
+            self.listener = scene.audio.listener;
+            let _ = self.tx.send(Update::Listener(self.listener));
         }
         for command in scene.audio.commands.drain(..) {
             let _ = self.tx.send(Update::Command(command));

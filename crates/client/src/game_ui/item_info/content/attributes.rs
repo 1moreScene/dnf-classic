@@ -267,7 +267,7 @@ fn aura(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
-    Base(Option<u8>),
+    Base(Option<u8>, [i32; 2]),
     Extra,
     FullSet,
 }
@@ -284,7 +284,7 @@ pub(super) fn lines(
 ) -> Result<()> {
     // 9C3F20 为主窗预留间距。9C4940 将基础攻防、四维和抗魔与后续特殊属性分组。
     let start = page.rows;
-    let base = matches!(section, Section::Base(_));
+    let base = matches!(section, Section::Base(..));
     if base {
         page.rows += 1;
     }
@@ -292,7 +292,7 @@ pub(super) fn lines(
     let mut after_gap = page.rows;
     for &(tag, _, _) in STATS {
         // 9C4DE6：武器的基础攻速已在 9CB179 等处用档位表示，跳过百分比行。
-        if section == Section::Base(Some(9)) && tag == "[attack speed]" {
+        if matches!(section, Section::Base(Some(9), _)) && tag == "[attack speed]" {
             continue;
         }
         if let Some(n) = f.number(tag) {
@@ -306,6 +306,18 @@ pub(super) fn lines(
                 color
             };
             stat(a, page, tag, n as f32, tint)?;
+        }
+        // 9C3FA8、9C4098 紧跟对应基础攻击，零值不占行，附魔和套装段不重复。
+        if let Section::Base(Some(9), attack) = section {
+            let bonus = match tag {
+                "[equipment physical attack]" => Some((2041, attack[0])),
+                "[equipment magical attack]" => Some((2042, attack[1])),
+                _ => None,
+            };
+            if let Some((id, value)) = bonus && value != 0 {
+                let line = a.strings.getStr(id)?.replace("%d", &value.to_string());
+                page.line(&line, if value > 0 { color } else { NEGATIVE });
+            }
         }
         if tag == "[anti evil]" {
             grouped = true;

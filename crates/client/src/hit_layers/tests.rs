@@ -20,7 +20,7 @@ fn empty(assets: &mut Assets) -> Result<Scene> {
 }
 
 /// 由攻击资料和接触框生成一次命中，使用非整数中心检验截断。
-fn effect(world: &MapScene, xy: [i32; 2], mask: u8, mirror: bool) -> HitEffect {
+pub(crate) fn effect(world: &MapScene, xy: [i32; 2], mask: u8, mirror: bool) -> HitEffect {
     let [x, y] = world.ground_position(xy);
     let attack = AttackInfo {
         hit_attack_type: 1,

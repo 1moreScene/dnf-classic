@@ -1,0 +1,170 @@
+//! 51D8C0 的活动目标包含已创建的召唤物。挂接、地刺计时和命中记录各自随实例回收。
+use super::*;
+use crate::{
+    character::active_status::{ActiveStatus, ActiveStatusSource},
+    combat::hit_receive::hit_contact,
+    passive_object::PassiveObject,
+};
+use dnf_pvf::equipment::ChangeStatus;
+
+impl Battle {
+    /// 6316C0 排除 FECC90 的第 23 类。其余 MOB 与角色共用 50 毫秒并集扫描和停止计时。
+    pub fn advance_summon_fields(
+        &mut self,
+        world: &ObjectWorld,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
+        changes: &mut Vec<([u16; 2], ChangeStatus)>,
+        movement: bool,
+        active: bool,
+        now: i32,
+    ) -> Result<()> {
+        let mut rows = Vec::new();
+        for a in &mut self.apcs {
+            let live = active && !a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead;
+            let r = &mut a.player.runtime;
+            r.pvp_group = live.then_some(a.team);
+            r.regeneration_scene.pvp_elapsed_ms = player.runtime.regeneration_scene.pvp_elapsed_ms;
+            if movement {
+                a.field.advance(world, r, map, &mut rows, live, now)?;
+                let id = a.identity();
+                changes.extend(rows.drain(..).map(|v| (id, v)));
+            }
+        }
+        if !movement {
+            return Ok(());
+        }
+        for m in &mut self.monsters {
+            let live = active && m.field_target() && !m.display().categories.contains(&23);
+            let foot = m.footprint();
+            m.field.scan_swamp(world, foot, live, now);
+            let id = m.identity();
+            changes.extend(m.field.swamp_changes(true).map(|v| (id, v)));
+            let controller = m.master() == Some(self.roster.local);
+            if let Some((source, status, level)) = m.field.swamp_request(
+                m.walking_velocity != [0.; 2],
+                controller,
+                foot.position[2],
+                now,
+            ) {
+                let kind = ActiveStatus::from_id(status)?;
+                if !m.statuses.as_ref().is_some_and(|s| s.has(kind)) {
+                    let mut slot =
+                        kind.parameters(&player.runtime.resources.statuses.table, level, MONSTER);
+                    slot.probability = 100.;
+                    let origin = ActiveStatusSource {
+                        identity: Some(source),
+                        ..Default::default()
+                    };
+                    m.install_hit_statuses(
+                        &mut player.runtime,
+                        &[slot],
+                        source,
+                        Some(origin),
+                        now,
+                        None,
+                        false,
+                        false,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 51D914 只让当前控制者检测。场地对象没有角色攻击归属，随机源仍来自本机。
+    pub fn attack_summons(
+        &mut self,
+        o: &mut PassiveObject,
+        player: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        if !o.device_attack() {
+            return Ok(());
+        }
+        for target in &mut self.monsters {
+            if target.master() != Some(self.roster.local) || !target.field_target() {
+                continue;
+            }
+            let Some(bounds) = target.field_contact(o) else {
+                continue;
+            };
+            let key = target.hit_key();
+            if o.definition.index == 1014 {
+                if !target.field.needle_contact(now) {
+                    continue;
+                }
+            } else if !o.history.objects.insert(key) {
+                continue;
+            }
+            let attack = o.attack.as_ref().context("missing device attack")?;
+            let rate = target.stuck_chance(
+                attack,
+                o.direction(target.position()[0]),
+                o.history.objects.len().saturating_sub(1),
+                o.local_identity(),
+                false,
+                0.,
+                now,
+            );
+            let stuck = StuckAttackValues::roll(rate, || player.runtime.damage.random_value());
+            let p =
+                hit::contact_packet(player, o.local_identity(), target.identity(), bounds, stuck);
+            if target.receive_device(player, o, &p, true, now, &self.rules, &mut self.effects)? {
+                self.hits.push(p);
+            }
+        }
+        Ok(())
+    }
+
+    /// 944433 旁观端只回放 13 的命中特效，实际异常和生命由受击控制者的 0E、14 决定。
+    pub fn receive_summon_field_hit(
+        &mut self,
+        sender: u16,
+        o: &mut PassiveObject,
+        player: &mut PlayerCharacter,
+        p: &HitPacket,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(target) = self.monsters.iter_mut().find(|m| m.identity() == p.target) else {
+            return Ok(false);
+        };
+        let bounds = hit_contact(p);
+        if sender == self.roster.local
+            || target.master() != Some(sender)
+            || !target.field_target()
+            || !o.attacks_field_target(target.team())
+            || p.attacker != o.local_identity()
+            || !bounds.origin[0].is_finite()
+            || bounds.size.iter().any(|v| *v < 0.)
+            || (o.definition.index != 1014 && !o.history.objects.insert(target.hit_key()))
+        {
+            return Ok(false);
+        }
+        target.receive_device(player, o, p, false, now, &self.rules, &mut self.effects)
+    }
+}
+
+impl Monster {
+    /// 退场和死亡实例即使还在渲染，也不再作为本帧碰撞受体。
+    fn field_target(&self) -> bool {
+        self.summon.as_ref().is_some_and(|s| !s.exiting) && !self.acknowledged && self.hp > 0
+    }
+
+    /// 629270 在普通动画交集之后才记入本体计时。沿用怪物当前帧的受击类型。
+    fn field_contact(&self, o: &PassiveObject) -> Option<CollisionBox> {
+        let frame = self.animation.current_frame()?;
+        if !matches!(frame.damage_type, None | Some(0 | 1)) || !o.attacks_field_target(self.team())
+        {
+            return None;
+        }
+        intersect_animation_boxes(
+            o.attack_box_slice(),
+            o.position(),
+            o.motion.right,
+            &frame.damage_boxes,
+            self.position(),
+            self.right,
+        )
+    }
+}

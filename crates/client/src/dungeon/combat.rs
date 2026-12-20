@@ -7,14 +7,7 @@ use dnf_protocol::{Reader, dungeon::*};
 use dnf_pvf::ui::{Control, Parameters};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// 47D066 按金币实例的实际金额一并设置地面图与落地声，1199 仍由 STK 提供。
-fn gold_field(amount: u32) -> (i32, &'static str) {
-    match amount {
-        0..100 => (26, "GOLD_DROP1"),
-        100..500 => (27, "GOLD_DROP2"),
-        _ => (25, "GOLD_DROP2"),
-    }
-}
+use crate::assets::gold_field;
 
 /// 掉落使用已注册物品的落地图像。未声明时沿用图标，避免每次落地重新遍历两张 LST。
 fn item_image(assets: &Assets, item: GroundItem) -> Result<(String, i32)> {
@@ -397,6 +390,11 @@ impl RoomCombat {
                         }
                     }
                 }
+                if let Some(first) = first {
+                    let position = m.position();
+                    scene.shadows.register(first..first + m.layers().len(), m.body_layer(),
+                        world.screen_position(position, Layer::Normal), position);
+                }
                 if let (Some(first), Some(armor)) = (first, m.armor) {
                     scene.actor_effects.insert(
                         first,
@@ -491,6 +489,7 @@ impl RoomCombat {
     }
     /// 仅输出离屏测试数据，不向游戏画面添加文字。
     pub(super) fn inspect(&self) -> serde_json::Value {
+        let frame = self.deaths.scene.frame();
         // 物件行只在离屏快照中采集，单独构造以免扩展整份房间宏。
         let monsters=self.battle.monsters.iter().map(|m| {
             let objects=m.objects.instances.iter().filter(|o|!o.dead)
@@ -507,6 +506,9 @@ impl RoomCombat {
         serde_json::json!({"paid_gold":self.window.as_ref().and_then(|w|w.paid_gold()),"paid_owners":self.window.as_ref().map(|w|w.paid),"card_cost":self.window.as_ref().map(|w|w.reward.cost),"owners":self.owners,"peer_hits":self.battle.received_hits,"object_hits":self.battle.received_object_hits,"result_stage":self.window.as_ref().map(|w|w.stage()),"result_ms":self.window.as_ref().map(|w|w.elapsed),"party_exp":self.window.as_ref().map(|w|w.reward.party),"channel_exp":self.window.as_ref().map(|w|w.reward.channel),"impacts":self.impacts.len(),"open":self.battle.open(),"locked":self.locked,"moving":self.moving,"clear":self.cleared,"result":self.result,"reward":self.reward,"claimed":self.claimed,
         "gauge":self.gauge.as_ref().map(super::gauge::MonsterGauge::inspect),
         "finale_ms":self.finale.elapsed,"death_particles":self.deaths.scene.particles.len(),
+        "particle_frame":[frame.grade,frame.score,frame.room_start],
+        "death_effects":self.battle.death_effects.iter().map(|e|
+            (e.identity,e.action,e.position,e.image,e.at)).collect::<Vec<_>>(),
         "pieces":self.deaths.scene.particles.iter().filter_map(|p|p.image.as_ref().map(|(path,frame)| (path,frame,p.motion.position))).collect::<Vec<_>>(),
         "loot_choice":self.loot.choice.as_ref().map(|v|v.uid),
         "loot_dice":self.loot.dice.iter().map(|d|(&d.points,d.winner)).collect::<Vec<_>>(),
@@ -517,6 +519,35 @@ impl RoomCombat {
 }
 
 impl DungeonScene {
+    /// 4DE7C0、4E3C90 使用本图实际出生点。地面物品保留 UID、归属和拾取记录。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(crate) fn rescue(&mut self, active: &mut ActiveCharacter, items: bool) {
+        use dnf_game::character::state::CharacterState;
+        let used = &mut self.rescued[usize::from(items)];
+        if *used || self.pvp.is_some() || self.transition.is_some() || self.confirmed_at.is_none() {
+            return;
+        }
+        let [x, y] = self.map_start;
+        if items {
+            for drop in self.combat.ground.values_mut() {
+                drop.position = [x, y, 0];
+                drop.motion = None;
+                drop.rotation = 0.;
+                drop.check_at = None;
+                *used = true;
+            }
+        } else {
+            let player = &mut active.player.runtime;
+            if player.action.state == CharacterState::Standing && !player.hp.dead
+                && player.teleport(self.world.collision_map(), [x, y, 0])
+            {
+                self.world.follow_world([x, y]);
+                self.previous = None;
+                *used = true;
+            }
+        }
+    }
+
     /// 494893…494A03、495D17 只在建房时计算。换房后重访保留已经消耗的绑定。
     pub(super) fn bind_map_contents(&mut self, local: &ActiveCharacter) -> Result<()> {
         let Some(traps) = &mut self.world.traps else {
@@ -675,7 +706,10 @@ impl DungeonScene {
             party::place(room, a, now, point)?;
             Ok(point)
         };
-        world.follow_world(place(active)?);
+        let map_start = place(active)?;
+        #[cfg(all(debug_assertions, not(feature = "packaged")))]
+        { self.map_start = map_start; }
+        world.follow_world(map_start);
         for m in &mut self.others {
             place(&mut m.active)?;
             m.reset_room();
@@ -810,6 +844,7 @@ impl DungeonScene {
             .network_identity
             .context("missing damage viewer")?;
         let mut reports = Vec::new();
+        let mut damage_messages = Vec::new();
         for a in &mut c.battle.apcs {
             let r = &mut a.player.runtime;
             let position = r.position();
@@ -821,12 +856,22 @@ impl DungeonScene {
                 false,
                 now,
             );
-            reports.extend(r.damage.reports.drain(..).map(|p| (p, position)));
+            for p in r.damage.reports.drain(..) {
+                reports.push((p, position));
+                if !targets.is_empty() {
+                    damage_messages.push(p.message());
+                }
+            }
         }
         let mut statuses = Vec::new();
         for m in &mut c.battle.monsters {
             let position = m.position();
-            reports.extend(m.take_damage_reports().into_iter().map(|p| (p, position)));
+            for p in m.take_damage_reports() {
+                reports.push((p, position));
+                if !targets.is_empty() {
+                    m.publish_damage_report(p, &mut damage_messages);
+                }
+            }
             if m.statuses.is_none() {
                 continue;
             }
@@ -861,13 +906,15 @@ impl DungeonScene {
                 now,
             );
         }
-        c.advance_finale(now);
+        if self.pvp.is_none() {
+            c.advance_finale(now);
+            c.update_gauge(assets, now)?;
+        }
         for m in &c.battle.monsters {
             if m.needs_boss_check() && c.boss_checks.insert(m.info.monster_unique_id) {
                 Self::report_boss(&mut self.commands, id, m.info.monster_unique_id);
             }
         }
-        c.update_gauge(assets, now)?;
         for effect in &c.battle.death_effects {
             let height = monster_name::body_height(assets, &effect.body)?;
             c.deaths.emit(effect, height)?;
@@ -887,12 +934,16 @@ impl DungeonScene {
                 .map_or(first, |i| first + i + 1);
             self.outgoing.splice(
                 index..index,
-                statuses
-                    .into_iter()
-                    .chain(reports.into_iter().map(|(p, _)| p.message())),
+                statuses.into_iter().chain(damage_messages),
             );
             // 69B030 在命中回调中创建物件。先交付父物件的 13，再发子物件的 15。
             self.outgoing.extend(player.objects.take_messages());
+        }
+        // 频道的击杀、评分、死亡及通关均为地下城流程。决斗场 46、47 由对战逻辑提交。
+        if self.pvp.is_some() {
+            c.battle.score.pending.clear();
+            c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
+            return Ok(());
         }
         for delta in c.battle.score.pending.drain(..) {
             if !targets.is_empty() {
@@ -961,17 +1012,7 @@ impl DungeonScene {
                         self.revivals = self.revivals.saturating_add(1);
                     }
                     let divisor = if alive == 2 { 3 } else { 1 };
-                    runtime.hp.dead = false;
-                    runtime.assign_hp(runtime.attributes.integer("[hp max]")? / divisor, true);
-                    target.usage.mp.value = target.skill_environment.maximum_mp / divisor;
-                    runtime.enter_common_action(
-                        dnf_game::character::action_entry::ActionEntryRequest {
-                            state: dnf_game::character::state::CharacterState::Standing,
-                            arguments: vec![],
-                            reset_state_timer: true,
-                            reset_body_motion: true,
-                        },
-                    )?;
+                    target.revive(divisor)?;
                 }
             }
             USE_COIN if frame.kind == 1 => {
@@ -1081,6 +1122,12 @@ impl DungeonScene {
                     window.gold(seat).unwrap_or_default(),
                 ));
                 c.window = Some(window);
+            }
+            SCORE_SCROLL_STATE if frame.kind == 1 && r.u8()? == 1 => {
+                r.finish()?;
+                if let Some(w) = &mut c.window {
+                    w.score_scrolled();
+                }
             }
             CARD_SELECT_RIGHT_STATE if frame.kind==1 && r.u8()?==1 =>{
                 let rights=[r.u16()?,r.u16()?,r.u16()?,r.u16()?];

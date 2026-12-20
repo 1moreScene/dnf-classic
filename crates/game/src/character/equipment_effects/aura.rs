@@ -181,6 +181,8 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
             a.add_multiplier(name, c.value, 0.01)
         } else if matches!(c.kind, 10..=12) {
             a.add_multiplier(name, c.value, 0.001)
+        } else if matches!(c.kind, 13 | 48) {
+            a.add_flat_maximum(name, f64::from(c.value))
         } else {
             a.add_base(name, n)
         }
@@ -211,13 +213,14 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
             }
         }
         26 => {
-            for name in &ATTRIBUTE_TAGS[19..] {
+            // 5B0695 和 5C8AAB 共用 92ABC0，索引 12、13 返回 18 并跳过。
+            for name in ATTRIBUTE_TAGS[19..31].iter().chain(&ATTRIBUTE_TAGS[33..]) {
                 tag(a, name)?;
             }
         }
         27 => tag(a, "[stuck resistance]")?,
         29 => tag(a, "[mp regen speed]")?,
-        30 => tag(a, "[hit recovery]")?,
+        30 | 34 => tag(a, "[hit recovery]")?,
         31 => field(&mut a.weapon_attack[1]),
         32 => field(&mut a.equipment_defense[1]),
         // 5B0A53..5B0A73 同一份数值加到 +338，从显示的 +340 扣除。

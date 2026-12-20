@@ -1,4 +1,5 @@
 //! 角色页面与 UI 预览入口；离屏模式和窗口模式共用资源、输入和像素代码。
+#![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 use dnf_client::{assets, canvas, font, scene};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -15,6 +16,23 @@ use std::{
 /// 分派角色窗口、UI 预览、离屏截图、全 UI 检查及字体样式样本命令。
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    // 直接从资源管理器或其他目录启动安装版时，资源与可执行文件相邻。
+    #[cfg(feature = "packaged")]
+    if !args.iter().any(|arg| arg == "--assets") {
+        let root = env::current_exe()?.with_file_name("dnf-client");
+        let mut options = args;
+        if options.is_empty() {
+            options.push("--characters".into());
+        }
+        options.push("--assets".into());
+        options.push(root.to_str().context("invalid installation path")?.to_owned());
+        return dispatch(options);
+    }
+    dispatch(args)
+}
+
+/// 按原有命令行选项选择客户端运行模式。
+fn dispatch(args: Vec<String>) -> Result<()> {
     if args
         .iter()
         .any(|value| value == "--action-test" || value == "--hit-test")

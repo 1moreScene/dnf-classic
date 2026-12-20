@@ -166,7 +166,7 @@ fn receive_character_hit(
     if received && let Some(object) = pair.object.as_deref_mut() {
         if !packet.stuck {
             let t=pair.target.runtime();
-            object.contact_effect(crate::combat::hit_receive::hit_contact(packet),t.position()[1],t.resources.now_ms)?;
+            object.contact_effect(crate::combat::hit_receive::hit_contact(packet),t.position(),t.resources.now_ms)?;
             object.record_hit(packet.target);
             object.bind_vine(pair.target.runtime_mut())?;
         }
@@ -186,7 +186,7 @@ fn receive_character_hit(
         }
     }
     if let Some(report) = pair.report {
-        pair.target.runtime_mut().damage.reports.push(report);
+        pair.target.runtime_mut().record_damage_report(report)?;
     }
     Ok(CharacterHitResult {
         received,
@@ -382,8 +382,12 @@ impl Pair<'_, '_> {
         self.target.runtime_mut().damage.labels.hit(now, back_attack, counter_attack);
         self.back_attack = back_attack;
         self.counter_attack = counter_attack;
+        // 场地物件没有角色属性来源。绝不能用受击者自身的武器、强化和暴击再次放大伤害。
+        let field = self.object.as_deref().is_some_and(|o| o.device_attack())
+            && self.attacker.is_none() && self.target.runtime().regeneration_scene.pvp_elapsed_ms.is_some();
         if self.target.runtime().can_calculate_hit_damage() {
-            let mut owner = ActiveStatusSource::character(self.source())?;
+            let mut owner = if field { ActiveStatusSource::default() }
+                else { ActiveStatusSource::character(self.source())? };
             if let Some(object) = self.object.as_deref() {
                 owner.parent = owner.identity;
                 owner.identity = Some(object.local_identity());
@@ -407,14 +411,19 @@ impl Pair<'_, '_> {
                 let target = self.target.runtime();
                 let mut input = DamageCalculationInput {
                     attack: attack.clone(),
-                    attacker: AttackerDamageProperties::from_attack_source(source, self.object.as_deref())?,
-                    defender: DefenderDamageProperties::against_character(
+                    attacker: if field {
+                        let o = self.object.as_deref().unwrap();
+                        AttackerDamageProperties::base(o.object_flags(), o.source_level as i8, [0;2], [0.;2])
+                    } else { AttackerDamageProperties::from_attack_source(source, self.object.as_deref())? },
+                    defender: if field {
+                        DefenderDamageProperties::initial_character(&target.attributes, target.queue.object_flags, target.level)?
+                    } else { DefenderDamageProperties::against_character(
                         &source.attributes,
                         &target.attributes,
                         &attack,
                         target.queue.object_flags,
                         target.level,
-                    )?,
+                    )? },
                     event: DamageEvent::initial_character(
                         seed,
                         response.damage_percent,
@@ -440,17 +449,36 @@ impl Pair<'_, '_> {
                         crate::character::active_status::ActiveStatus::Lightning,
                     );
                 }
-                let source_id = self
-                    .source()
-                    .network_identity
-                    .unwrap_or(self.packet.attacker);
+                let source_id = if field { self.packet.attacker }
+                    else { source.network_identity.unwrap_or(self.packet.attacker) };
+                let source_row = if field { Some([1.; 13]) } else { source.attributes.pvp };
                 let r = self.target.runtime_mut();
                 input.event.additional_hit_bonus =
                     r.damage
                         .last_hit
                         .record(r.resources.now_ms, source_id, true);
-                let mut environment = InitialEnvironment;
-                input.calculate(&mut environment)?
+                if r.regeneration_scene.pvp_elapsed_ms.is_some() {
+                    use super::damage::{PvpActiveTarget, PvpCharacterTarget};
+                    input.event.mode = 4;
+                    input.calculate(&mut PvpEnvironment {
+                        // 451B60 未在房间平衡表登记的 APC 和场地对象使用一倍。
+                        source: source_row.unwrap_or([1.; 13]),
+                        target: r.attributes.pvp.unwrap_or([1.; 13]),
+                        live: PvpDamageTarget {
+                            object_flags: r.queue.object_flags,
+                            active: Some(PvpActiveTarget {
+                                state: r.action.state,
+                                height: r.position()[2],
+                            }),
+                            character: Some(PvpCharacterTarget {
+                                hp: r.hp.value,
+                                maximum_hp: r.attributes.integer("[hp max]")?,
+                            }),
+                        },
+                    })?
+                } else {
+                    input.calculate(&mut InitialEnvironment)?
+                }
             } else {
                 DamageCalculationResult {
                     damage: 0,
@@ -481,15 +509,13 @@ impl Pair<'_, '_> {
         }
         if attack.reacts_to_hit(true) {
             let response = self.target.defense_response(1)?;
-            let rigidity = self.source().attributes.hit_stun.integer();
+            let rigidity = if field { 0 } else { self.source().attributes.hit_stun.integer() };
             self.target
                 .runtime_mut()
-                .receive_hit_reaction(&attack, response, direction, rigidity)?;
+                .receive_hit_reaction(&attack, response, direction, rigidity, counter_attack)?;
         }
-        let owner = self
-            .source()
-            .network_identity
-            .unwrap_or(self.packet.attacker);
+        let owner = if field { self.packet.attacker }
+            else { self.source().network_identity.unwrap_or(self.packet.attacker) };
         self.target
             .runtime_mut()
             .on_status_hit(&attack, false, self.enemy, contact, owner)
@@ -596,5 +622,33 @@ impl DamageEnvironment for InitialEnvironment {
     /// 普通模式不会消费此查询；错误接入会立即暴露。
     fn pvp_target(&self) -> PvpDamageTarget {
         unreachable!("initial character context is not PvP")
+    }
+}
+
+pub(crate) struct PvpEnvironment {
+    pub(crate) source: [f32; 13],
+    pub(crate) target: [f32; 13],
+    pub(crate) live: PvpDamageTarget,
+}
+impl DamageEnvironment for PvpEnvironment {
+    /// 936772、937724、9377AC 从攻击来源取基础与无视防御攻击倍率。
+    fn source_scaling(&mut self, category: usize) -> f64 {
+        f64::from(self.source[category])
+    }
+    /// 936A5D、9377E6 按被击者的登记等级取防御倍率。
+    fn target_scaling(&mut self, category: usize) -> f64 {
+        f64::from(self.target[category])
+    }
+    /// 与普通玩家命中共用防御回调。
+    fn on_defense_applied(&mut self) {
+        InitialEnvironment.on_defense_applied()
+    }
+    /// 441A70 决斗场场景编号。
+    fn live_mode(&self) -> i32 {
+        4
+    }
+    /// 受击控制端在扣血之前读取浮空和当前生命。
+    fn pvp_target(&self) -> PvpDamageTarget {
+        self.live
     }
 }

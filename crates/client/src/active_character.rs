@@ -27,6 +27,79 @@ pub struct ActiveCharacter {
     pending_level_up: Option<u8>,
 }
 impl ActiveCharacter {
+    /// 56C585、B1BB24 登记角色后重建基础属性。待机、开战和远端角色共用同一入口。
+    pub(crate) fn install_pvp(
+        &mut self,
+        archive: &dnf_pvf::Archive,
+        character: &Character,
+        details: &CharacterDetails,
+        outdated: bool,
+    ) -> Result<()> {
+        if self.player.skill_environment.modifier.mode == 4 {
+            return Ok(());
+        }
+        let table = self
+            .rules
+            .pvp_equalization
+            .as_ref()
+            .context("missing PVP equalization")?;
+        self.player
+            .install_pvp_skills(archive, table, &self.bonuses.common.skills)?;
+        self.bonuses.refresh_mastery(&mut self.player)?;
+        self.bonuses
+            .install_attacks(&mut self.player.runtime.resources);
+        let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
+        let mut attributes = self.base_attributes(&doc, character, details, outdated)?;
+        self.bonuses.apply(&mut attributes)?;
+        self.projection.rebase(&mut attributes)?;
+        self.player.runtime.attributes = attributes;
+        self.player.on_attributes_changed(true, false)?;
+        self.player.runtime.hp = initial_hp(&self.player.runtime.attributes)?;
+        self.player.usage.mp = MpState::initialized(self.player.skill_environment.maximum_mp);
+        Ok(())
+    }
+
+    /// 装备、技能、体力和身份通知都重新读取原始成长记录，避免重复乘天平倍率。
+    fn base_attributes(
+        &self,
+        doc: &dnf_pvf::character::Document,
+        character: &Character,
+        details: &CharacterDetails,
+        outdated: bool,
+    ) -> Result<CharacterAttributes> {
+        if self.player.skill_environment.modifier.mode == 4 {
+            CharacterAttributes::from_pvp(
+                doc,
+                character.level.try_into()?,
+                character.grow_type(),
+                (!outdated).then_some(details.stats.raw.as_slice()),
+                self.rules
+                    .pvp_equalization
+                    .as_ref()
+                    .context("missing PVP equalization")?,
+            )
+        } else {
+            CharacterAttributes::from_session(doc, character, details, outdated)
+        }
+    }
+
+    /// 5228A0 对酒馆和对战中的角色使用同一三轴运动记录。
+    pub(crate) fn motion_packet(&self, room: [u8; 2]) -> Result<peer::MotionPacket> {
+        let r = &self.player.runtime;
+        let object = r.network_identity.context("missing player identity")?;
+        let axes = r.physics.axes;
+        Ok(peer::MotionPacket {
+            object,
+            owner: object,
+            room,
+            position: axes.map(|a| a.position),
+            velocity: axes.map(|a| a.velocity),
+            acceleration: axes.map(|a| a.acceleration),
+            remaining: axes.map(|a| a.acceleration_remaining_ms),
+            direction: r.resources.facing as u8,
+        })
+    }
+
     /// 首次进入副本使用当前穿戴清单，后续过门不再清空角色的效果表。
     pub(crate) fn enter_equipment(&mut self, seed: u32, now: i32) -> Result<()> {
         self.player
@@ -95,7 +168,7 @@ impl ActiveCharacter {
         if self.bonuses.refresh_mastery(&mut self.player)? {
             let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
             let details = data.local_details().context("missing mastery details")?;
-            let mut attributes = CharacterAttributes::from_session(&doc, character, details, data.stats_outdated)?;
+            let mut attributes = self.base_attributes(&doc, character, details, data.stats_outdated)?;
             self.bonuses.apply(&mut attributes)?;
             self.bonuses.install_attacks(&mut self.player.runtime.resources);
             self.projection.rebase(&mut attributes)?;
@@ -215,6 +288,10 @@ impl ActiveCharacter {
         character: &Character,
         data: &PlayerData,
     ) -> Result<()> {
+        if self.player.skill_environment.modifier.mode == 4 {
+            // 4DE3ED…4DE425 决斗场固定按满体力计算。通知仍由角色资料保存，退房后恢复。
+            return Ok(());
+        }
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         let details = data.local_details().context("missing stamina details")?;
         let mut attributes = CharacterAttributes::from_session(&doc, character, details, data.stats_outdated)?;
@@ -304,12 +381,7 @@ impl ActiveCharacter {
             "local details identity mismatch"
         );
         let (_, document) = dnf_pvf::character::Document::for_job(archive, character.job)?;
-        let mut attributes = CharacterAttributes::from_wire(
-            &document,
-            character.level.try_into()?,
-            character.grow_type(),
-            &details.stats.raw,
-        )?;
+        let mut attributes = self.base_attributes(&document, character, details, false)?;
         let mut bonuses = self.equipment_rules.collect(
             archive,
             &self.catalog,
@@ -332,7 +404,7 @@ impl ActiveCharacter {
         self.projection.rebase(&mut attributes)?;
         self.effects.install(&bonuses.effects);
         self.bonuses = bonuses;
-        self.player.runtime.level = attributes.level;
+        self.player.update_level(attributes.level);
         self.player.runtime.attributes = attributes;
         let level_up = self.pending_level_up == Some(character.level);
         self.player.on_attributes_changed(in_dungeon, level_up)?;
@@ -369,7 +441,6 @@ impl ActiveCharacter {
         if (current.level, current.grow_type) != (level, growth) {
             let mut attributes = self
                 .player
-                .runtime
                 .growth_attributes(archive, level, growth)?;
             self.bonuses.apply(&mut attributes)?;
             self.projection.rebase(&mut attributes)?;

@@ -244,7 +244,7 @@ impl ObjectWorld {
     /// 将存活的范围模块交给与装备共用的属性投影。
     pub fn object_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
         self.driver_auras().chain(self.instances.iter().filter(|o|!o.dead)
-            .filter_map(|o|Some(&o.khazan.as_ref()?.aura)))
+            .filter_map(|o|Some(&o.khazan.as_ref()?.effects.as_ref()?.aura)))
     }
     /// 武器祝福与需要按组比较属性的场地分别结算。
     pub(crate) fn driver_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {

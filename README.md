@@ -43,11 +43,25 @@ ANI 校验另对全部二进制 ANI 比较独立解析结构、参数计数与�
 
 实际平台验证结果见 [verification.md](docs/verification.md)。跨平台是实现目标，未执行的平台不视为已经通过验证。
 
+## Windows x64 发布包
+
+在配好项目资源、Rust MSVC 工具链、Python 3.11+ 和 Inno Setup 7 的 Windows 电脑上执行
+
+~~~powershell
+python -X utf8 tools/package_windows.py
+~~~
+
+也可以用 `--iscc` 指定 ISCC.exe 的路径。脚本按工作区版本号构建 Release，在临时目录静默安装并逐文件校验资源，验证注册、建角、入城和重启后读档。通过后将简体中文安装包、单文件服务端和 SHA256SUMS.txt 写入 `artifacts/release/<版本号>/windows-x64/`。使用 `--verify-only` 可对已有发布包和当前资源重新验证。安装包不含本机键位、DNF.cfg、角色库和私钥。
+
+在同一 Windows 用户下，将 `dnf-server.exe` 放在可写目录并启动，再运行安装好的客户端。两端默认使用 `localhost:18002`，仅监听本机。若端口已被开发服占用，先关闭开发服。验证脚本遇到占用会选用临时回环端口。首次进入请注册账号。服务端已内嵌 Script.pvf、Strings/etc.txt 和 Strings/quest.txt，数据库保存在 EXE 同级的 `runtime/characters.sqlite`，本机回环证书和私钥保存在 `%LOCALAPPDATA%\dnf-classic\runtime\tls`。升级时关闭服务端并备份 runtime，只替换 EXE。此构建不启用 GM API。
+
 ## 换电脑开发
 
 源码、固定 EXE、正式证据、参考文件和维护工具随 Git 仓库保存。每台电脑自行安装同版本原客户端，**额外只需备份和迁移整个 `dnf-client/`**；`artifacts/`、`target/`、`.venv/`、个人 Codex skill 目录和旧的本机配置均无需迁移。
 
-克隆仓库后，将 `dnf-client/` 放回项目根目录，安装 Rust/Cargo 和 Python，再执行：
+克隆仓库会带上 [中文编号词条覆盖表](dnf-client/native/ui-numbered-override.str)。这是 `dnf-client/` 中由 Git 跟踪的文件。迁移其余资源时请合并目录，保留仓库中的覆盖表。项目文案修改只编辑这份 UTF-8 文件，提交后随代码同步。两份原始 STR 仍按来源校验。[词条格式和验证方法](docs/resources/message-dialog.md#项目中文词条覆盖表)
+
+合并资源后，安装 Rust/Cargo 和 Python，再执行：
 
 ```text
 python -m venv .venv
@@ -130,6 +144,24 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 林纳斯等城镇引导窗口的标题与正文使用单独登记的 MSungPRC-Xbold。首次准备时将上面的路径换成本机已授权的文件位置。运行时只读取 `dnf-client/Fonts/MSungPRC-Xbold.otf` 和 `npc-dialog-font.json`。原版字号、行距和测量方式见[对话框字体](docs/resources/ui-fonts.md#npc-对话框)。
 
+## 窗口渲染
+
+Windows 实时窗口默认使用 CPU 软件绘制，显式指定 `gpu` 时依次尝试 DirectX 12 和 Vulkan。Apple 平台默认尝试 Metal，Android 和 Linux 默认尝试 Vulkan。移动端应用入口、系统集成及真机验收另计。启动日志的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。选择依据、性能对照及优化路线见 [Render.md](Render.md)。
+
+环境变量 `DNF_RENDERER` 默认是 `auto`。初始化失败或设备丢失时自动模式可回到软件画布。设为 `software` 可强制软件合成，设为 `gpu`、`dx12`、`vulkan` 或 `metal` 时硬件失败直接报错。软件绘制诊断 `DNF_DISABLE_DRAW_CACHE`、`DNF_VERIFY_DRAW_CACHE`、`DNF_VERIFY_PRESENT_DAMAGE` 和 `DNF_DRAW_PROFILE` 在自动模式下选择软件后端。离屏导出沿用软件画布。
+
+两种后端共用 Canvas 裁剪、图层顺序、遮挡判断和变化区域。CPU 负责指令整理和纹理解码，GPU 按变化块合成像素并呈现到窗口。可见纹理按需上传，扩容时在显存内复制旧纹理，可回收空间足够或达到设备上限时重新整理。系统内存告警释放可重建的缓存。帧计时中的提交耗时包含队列提交与等待，不能直接解释成显卡执行耗时。指定 `DNF_FRAME_PROFILE_PNG` 时在计时结束后读回逻辑画布。
+
+Windows 硬件验证在项目根目录用 PowerShell 执行。可将 `dx12` 改为 `vulkan` 重复测试。
+
+```powershell
+cargo build --locked -p dnf-client
+$env:DNF_TEST_GPU = "1"
+$env:DNF_RENDERER = "dx12"
+.venv/Scripts/python -X utf8 tests/test_gpu_renderer.py
+Remove-Item Env:DNF_TEST_GPU, Env:DNF_RENDERER
+```
+
 ## 音效与背景音乐
 
 准备好城镇、地下城和基础音频资源后，执行 `python tools/opening_resources.py` 生成[六职业开场漫画和教学副本资源](docs/resources/opening.md)。
@@ -149,6 +181,8 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 - `DNF：服务端` 单独启动服务端，日志显示在本次启动的集成终端。
 - `GM Tool`：只构建并启动独立管理工具，就绪后自动在默认浏览器打开页面并连接游戏服务；服务尚未启动时自动等待，服务重启后自动重连。支持调试工具栏重启，并自动打开本次新地址及连接；游戏服务继续运行。
 - `DNF：服务端 + GM Tool`：同时运行上述服务端与工具配置，一次 F5 完成启动、打开页面和连接。
+
+开发版双开时，两端都用普通客户端。在进攻方聊天框输入 `//ping 40`，仅在决斗对战期间给本机入站对等数据报增加 40 毫秒延迟。输入 `//ping 0` 关闭。详见[实机验证扯技](docs/pvf-script/pvp.md#实机验证扯技)及[原版与参考服命令清单](docs/resources/gm-commands.md)。
 
 **仅供开发阶段使用的建角物品种子**已在 F5「DNF：服务端」中启用。使用这项配置启动后，选择「DNF：客户端」连接。「DNF：客户端 + 服务端」会重启服务端，当前未传入 `--dev-seed-items`，因此不会发放种子。命令行启动默认关闭，构建后运行 `python -X utf8 tools/start_dnf.py --dev-seed-items` 可带种子联合启动。
 
@@ -180,6 +214,8 @@ F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--cons
 
 ## 聊天与服务端系统消息
 
+开发版本机频道进入城镇后，按 Enter 输入 `//level 60`、`//item 3037 5` 等命令。服务端要求监听地址和连接来源均为回环地址，所有已登录角色都可用。见[聊天框 GM 命令使用手册](docs/gm-commands-guide.md)。
+
 进入赛利亚房间后，服务端会为本次选角发送一次开发提示。在城镇或副本按 Enter 打开聊天输入框，再按 Enter 发送，Esc 取消。组队后可点击输入框左侧按钮或按 Tab 切换附近和队伍。也可在正文前输入 `/a ` 或 `/p `。未接入的聊天频道指令会保留在输入框中。两次尝试至少间隔 100 毫秒，重复上一条正文需等 1 秒。场景内发言者头顶显示 3 秒气泡。入队、退队等通知可按页签在“系统”下的“组队相关”中筛选。详见[聊天输入框](docs/resources/chatting.md#聊天输入框)。
 
 在单独的终端运行 `cargo run -p dnf-server -- --console`，看到 `listening` 后输入 `help` 查看命令。用 `player 角色名 正文` 单发，`party 队伍编号 正文` 或 `party-of 队员名 正文` 发给整队，`channel 正文` 发给默认频道所有已入场角色，`channel-id 10 正文` 发给第 10 频道。服务端从本地标准输入读取命令，客户端在左上角通知栏显示正文。收件范围、长度限制和验证方法见[系统消息](docs/resources/chatting.md#服务端系统消息)。
@@ -190,7 +226,9 @@ F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--cons
 
 ## 目录
 
-角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)。登录后可在[游戏频道](docs/resources/channels.md)中选择 ch01.洛兰 或 ch10.格兰之森 A，选角页和城镇系统菜单可换线。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、[`python tools/career_resources.py`](docs/resources/career.md)、`python tools/channel_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/option_resources.py`、`python tools/navigation_resources.py`、`python tools/avatar_resources.py --pack`、`python tools/item_info_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[物品悬停](docs/resources/item-hover.md)覆盖普通、装扮、徽章、宠物和快捷物品格，F6 与技能说明共用。[底栏五组菜单和窗口](docs/resources/hud-navigation.md)按当前场景与角色开放。按 Esc 或点击底栏最右侧的菜单按钮可打开[游戏设置和键盘设置](docs/resources/options.md)，按账号保存。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位，布局由服务端保存。右键点击有操作指令的技能可封印或解除指令，封印后仍能使用快捷键。封印按角色保存在本机 `dnf-client/DNF.cfg`。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。
+角色选择与创建入口已接入真实 Rust 角色服务，已开放[六个初始职业](docs/resources/jobs.md)。登录后可在[游戏频道](docs/resources/channels.md)中选择 ch01.洛兰 或 ch10.格兰之森 A，选角页和城镇系统菜单可换线。已准备 UI 素材后，依次执行 `python tools/character_resources.py`、[`python tools/career_resources.py`](docs/resources/career.md)、`python tools/channel_resources.py`、`python tools/town_resources.py`、`python tools/game_ui_resources.py`、`python tools/skill_quickslot_resources.py`、`python tools/option_resources.py`、[`python tools/skill_cutscene_resources.py`](docs/resources/skill-cutscene.md)、`python tools/navigation_resources.py`、`python tools/avatar_resources.py --pack`、`python tools/item_info_resources.py`、`python tools/audio_resources.py` 和 `python tools/town_area_resources.py`，再分别启动 `cargo run -p dnf-server` 与 `cargo run -p dnf-client`。首次使用请点“注册账号”，注册成功后输入密码登录。新库不预置账号，登录不会创建账号。在选角页按 Esc 可返回登录页。详见[账号注册和登录](docs/resources/account.md)。支持角色持久化、创建、删除确认、选择会话，以及服务端确认后进入赛利亚房间场景。角色页面见[角色页面与服务](docs/resources/character-pages.md)；房间素材、入场协议、固定 EXE 链路及场景范围见[赛利亚房间](docs/resources/seria-room.md)。城镇 HUD、I/M 窗口及真实角色数据已接入，具体完成范围和验证入口见[城镇 HUD、物品栏和个人信息入场接入](docs/resources/game-ui-session.md)。[物品悬停](docs/resources/item-hover.md)覆盖普通、装扮、徽章、宠物和快捷物品格，F6 与技能说明共用。[底栏五组菜单和窗口](docs/resources/hud-navigation.md)按当前场景与角色开放。按 Esc 或点击底栏最右侧的菜单按钮可打开[游戏设置和键盘设置](docs/resources/options.md)，按账号保存。[技能快捷栏](docs/resources/skill-quickslot.md)默认上排 QWERTY、下排 ASDFGH，角色可拖动换位，布局由服务端保存。右键点击有操作指令的技能可封印或解除指令，封印后仍能使用快捷键。封印按角色保存在本机 `dnf-client/DNF.cfg`。角色成长、动态属性和 HP/MP 传输见[正式角色会话](docs/resources/character-session-attributes.md)及[会话审阅记录](docs/resources/character-session-review.md)。向下走出房间可以在艾尔文防线移动，从右侧进入洛兰选图。城镇登记范围、过门限制、选图与预览方法见[城镇区域、门和地下城选择](docs/resources/town-areas.md)。城镇中将鼠标移到其他玩家身上，光标变化后左键点击角色发起组队。屏幕顶部显示成员头像和血蓝条，按 `]` 打开队伍信息。队长和队员在同一洛兰入口区域时，可由队长选图，全队进入普通难度首房。详见[城镇组队和多人首房](docs/resources/party.md)。
+
+[决斗场](docs/pvf-script/pvp.md)支持个人战、组队战、擂台和两种生存战。新环境先按下文准备普通地下城和地图资源，然后运行 `python tools/pvp_resources.py`。在城镇功能菜单中点“决斗场”，选择 51、52 或 53 频道。两名玩家可分别创建和加入房间，等其他参战者准备后由房主开始。当前记录胜负，段位经验、胜点及练习对手尚未接入。
 
 单人和组队已接入[普通难度的首房加载](docs/resources/dungeon-maps.md)。艾尔文防线可进洛兰，队伍最低等级达到 2 级时可进洛兰深处。其他地区仍受城镇通关条件限制。准备好以上地图与音频资源后，首次执行 `python tools/dungeon_resources.py`，已有旧版洛兰清单时增加 `--refresh-manifests`。已安装普通地图的环境需运行 `python tools/monster_resources.py` 补充地图怪物、召唤物、[怪物血条](docs/resources/monster-health.md)、命中音、死亡效果和结算图集。已有怪物图集时使用 `python tools/monster_resources.py --refresh-manifests` 补齐[受击和起身动作](docs/resources/dungeon-battle.md#怪物受击与动作速度)脚本摘要。通过 VS Code 的“DNF：客户端 + 服务端”启动。在艾尔文防线选中地下城，再次点击已选气泡、点击“前往地下城”或按空格，经过[格兰之森加载画面](docs/resources/dungeon-transition.md)进入首房。方向键移动，同向连按两次奔跑，X 普攻，C 跳跃，空中按 X 跳攻，Z 使用当前职业的初始指令技能，A、S、D 对应[初始快捷栏](docs/resources/initial-skills.md)的前三个技能槽。清房后站立的角色和队友进入休息动作，按对应方向键过门，靠近地面物品按 X 拾取。击杀最后一名领主后播放慢动作和最后一击，频道确认清场并发放通关经验。看完评分和经验明细后可点击一张免费牌，超时后自动选择空牌。按 Esc 打开系统菜单，再选择角色。单人已验证洛兰、洛兰深处，具体范围和限制见[普通地下城战斗](docs/resources/dungeon-battle.md)。
 
@@ -204,7 +242,7 @@ F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--cons
 
 - `crates/pvf`：容器原格式读写、编码识别、文本词法识别、二进制 ANI 和 UI 记录解析库。
 - `crates/npk`：NPK 目录与按需正文读取、IMG 帧解析和原始像素解压。
-- `crates/client`：跨平台 UI 窗口、软件画布、字体缓存、控件状态及离屏导出。
+- `crates/client` 提供跨平台 UI 窗口、GPU 和软件画布、字体缓存、控件状态及离屏导出。
 - `crates/protocol`、`crates/server`：角色线协议、认证、SQLite 角色数据及角色会话。
 - `crates/tools`：`pvf-tool`、`npk-tool` 命令行程序。
 - `tools/version_manifest.py`：创建或核对版本快照，`--check` 不更新基准。

@@ -135,7 +135,7 @@ class OriginalParticle(OriginalGameWindows):
                 chosen.append(cpu.reg_read(UC_X86_REG_EDX))
             yield self.read(timer),self.read(0x10285e8),batch,chosen
 
-    def burst(self, grade, score, low, count, x, local):
+    def burst(self, grade, score, low, count, x, local, *, medium=80, life=1000):
         """映射无卷动地图，直接执行 93B3A0 与 93DCE0 的单批数量分支。"""
         from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP, UC_X86_REG_EIP
         cpu,obj = self.cpu,self.manager
@@ -150,9 +150,9 @@ class OriginalParticle(OriginalGameWindows):
         self.write(obj,0xd1bd24)
         self.write(obj+0x128,0x2025000 if local else 0)
         self.write(obj+0x20,x)
-        self.write(obj+0x79,1000)
+        self.write(obj+0x79,life)
         self.write(obj+0x88,0xbf800000)
-        self.write(obj+0xc4,low,80,100,1)
+        self.write(obj+0xc4,low,medium,100,1)
         self.write(obj+0x110,0x3f800000,0x3f800000,0)
         cpu.mem_write(0xbc3bf0,b'\xc2\x08\x00')
         cpu.mem_write(0xbc3b90,b'\x31\xc0\xc3')

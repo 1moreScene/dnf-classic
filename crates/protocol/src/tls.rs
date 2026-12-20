@@ -23,9 +23,15 @@ pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 /// 开发证书只从本机受信任目录读取，客户端不从网络学习信任根。
 pub fn development_dir() -> PathBuf {
-    env::var_os("DNF_DEV_TLS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| "runtime/tls".into())
+    if let Some(path) = env::var_os("DNF_DEV_TLS_DIR") {
+        return path.into();
+    }
+    // 发布版两端可安装到不同位置，回环证书只在当前 Windows 用户下共享。
+    #[cfg(all(windows, feature = "packaged"))]
+    if let Some(base) = env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(base).join("dnf-classic/runtime/tls");
+    }
+    "runtime/tls".into()
 }
 
 #[derive(Clone)]

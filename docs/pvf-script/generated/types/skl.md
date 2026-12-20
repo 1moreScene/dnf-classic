@@ -60,7 +60,7 @@
 | [purchase cost] | 757 | 757 | skill/atgunner/statusup.skl:9 | 逐级购买 SP。短表重复末项，仅装载费用。 |
 | [purchase gold] | 12 | 12 | skill/atgunner/statusup.skl:15 | 逐级购买金币。非空短表重复末项，仅装载费用。 |
 | [purchase gsp] | 12 | 12 | skill/atgunner/statusup.skl:12 | 逐级购买 GSP。非空短表重复末项，仅装载费用。 |
-| [pvp] | 424 | 423 | skill/swordman/hardattack.skl:117 | 模式 4、9 的决斗场声明。 |
+| [pvp] | 424 | 423 | skill/swordman/hardattack.skl:117 | 模式 4、9 的决斗场声明。普通决斗场按声明顺序合并，另见[伤害列的换算](../../pvp-balance.md)。 |
 | [required level range] | 511 | 511 | skill/atgunner/statusup.skl:20 | 学习所需角色等级间隔。仅装载学习条件。 |
 | [required level] | 748 | 748 | skill/atgunner/statusup.skl:18 | 学习所需角色等级。仅装载学习条件。 |
 | [seal enable] | 10 | 10 | skill/gunner/chargingsupply.skl:34 | 非零表示允许技能封印。仅装载，独立于操作指令封印。 |
@@ -73,7 +73,7 @@
 | [skill fitness second growtype] | 47 | 47 | skill/priest/dryout.skl:37 | 可学习该技能的二次转职编号列表。仅装载学习条件。 |
 | [skill preloading image] | 293 | 293 | skill/fighter/dashafterdash.skl:339 | 按声明顺序追加预加载图像路径。尚未调度资源预加载。 |
 | [skill under cooltime effect] | 14 | 14 | skill/mage/chaserfire.skl:47 | 一起开始计时或写入持续时间 -1 的技能编号列表，按原顺序处理。 |
-| [start cool time] | 126 | 126 | skill/gunner/nielsniping.skl:204 | 开场冷却毫秒数的首尾端点。按级插值后供详情读取，开场事件待接入。 |
+| [start cool time] | 126 | 126 | skill/gunner/nielsniping.skl:204 | 开场冷却毫秒数的首尾端点。按级插值供详情读取，普通决斗场交战开始和本人复活时启动正值及关联冷却。 |
 | [static data] | 674 | 574 | skill/fighter/cancelbackstep.skl:36 | 按零起始索引读取的静态整数表，供职业技能和说明参数使用。防具精通按职业和防具子类型选列，重甲和板甲另有未掌握时的惩罚列。 |
 | [steel learning skill] | 17 | 17 | skill/fighter/dashpunch.skl:16 | 偷学技能的四个整数。第一项仅 1 启用，第二项保存于 +28C，第三项是 SP 百分比，第四项为额外所需等级。由导师类型、职业适合度、转职上限及 NPC 名单共同筛选。 |
 | [type] | 757 | 757 | skill/atgunner/statusup.skl:22 | 主动或被动技能。影响面板槽位、使用流程及详情显示。 |

@@ -226,6 +226,8 @@ pub fn path_gates(
 
 #[derive(Debug)]
 pub struct Room {
+    /// 场景切换时从当前 MAP 与本机画质装入，队伍和 APC 共用。
+    pub shadow_type: crate::character::character_entry::ShadowType,
     pub monster_difficulty: battle::MonsterDifficulty,
     /// 当前房间的创建记录。复用时只更新本次报文携带的随机种子与标志。
     pub start: StartMap,
@@ -248,8 +250,7 @@ pub enum EntryPhase {
 
 /// 普通单人和组队共用的选图、首次进图和相邻房间加载。
 pub struct DungeonEntry {
-    selection: SelectDungeon,
-    script: DungeonScript,
+    dungeon: Option<(SelectDungeon,DungeonScript)>,
     phase: EntryPhase,
     layout: Option<DungeonLayout>,
     room: Option<Room>,
@@ -257,6 +258,26 @@ pub struct DungeonEntry {
 }
 
 impl DungeonEntry {
+    /// 决斗场从通知 45 直接安装 MAP，跳过地下城的迷宫、通道、怪物表和加载应答。
+    pub fn pvp(
+        map_index: u16,
+        collision: CNRDMap,
+        start_area: [i32; 4],
+        room_id: u16,
+        shadow_type: crate::character::character_entry::ShadowType,
+    ) -> Self {
+        let room=Room{
+            shadow_type,
+            map_index, collision, start_area:Some(start_area), gates:Vec::new(),
+            monster_difficulty:battle::MonsterDifficulty::without_dungeon(),
+            start:StartMap{position:room_id.to_le_bytes(),map_random_seed:u32::from(map_index),
+                dungeon_flags:0,info:MapInfo::Reuse},
+        };
+        Self{dungeon:None,phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
+    }
+    /// 无 DGN 的房间不进入通关、疲劳和迷宫分支。
+    pub fn is_pvp(&self)->bool{self.dungeon.is_none()}
+
     /// 仅向本次迷宫开放已通过通知 28 验证的候选和领主坐标。
     pub fn layout(&self) -> Option<&DungeonLayout> {
         self.layout.as_ref()
@@ -300,7 +321,7 @@ impl DungeonEntry {
 
     /// 只有经核准的教学入口可跳过疲劳与虚弱。
     pub fn is_tutorial(&self) -> bool {
-        self.selection == dungeon::TUTORIAL
+        self.dungeon.as_ref().is_some_and(|(s,_)| *s == dungeon::TUTORIAL)
     }
 
     /// 所有入口共用 DGN 读取、等级和模式检查。
@@ -313,8 +334,7 @@ impl DungeonEntry {
         ensure!(script.meets_level(level), "level too low");
         ensure!(script.normal_entry(), "unsupported entry requirements");
         Ok(Self {
-            selection,
-            script,
+            dungeon: Some((selection,script)),
             phase: EntryPhase::Selecting,
             layout: None,
             room: None,
@@ -324,12 +344,12 @@ impl DungeonEntry {
 
     /// 服务端抽取候选和客户端核对通知共用本次选择的声明。
     pub fn script(&self) -> &DungeonScript {
-        &self.script
+        &self.dungeon.as_ref().expect("DGN entry required").1
     }
 
     /// 本次命令 16 选择的难度，进入房间前由通知 28 复核，后续换房保持不变。
     pub fn difficulty(&self) -> u8 {
-        self.selection.dungeon_difficulty
+        self.dungeon.as_ref().map_or(0,|(s,_)|s.dungeon_difficulty)
     }
 
     /// 已通过起始房间检查的地图资料，仅允许加载阶段安装额外通行表。
@@ -366,15 +386,16 @@ impl DungeonEntry {
 
     /// 28、29、30 的入场顺序。29 成功读完 TIL 和通道之前不允许提交加载完成。
     pub fn notify(&mut self, pvf: &Archive, catalog: &MapCatalog, frame: &Frame) -> Result<()> {
+        let (selection,script)=self.dungeon.as_ref().context("dungeon notification outside dungeon")?;
         match (self.phase, Notification::parse(frame)?) {
             // 参考端以通知 28 确认选图，允许不单独发成功应答。收到一次应答后不能再次应答。
             (EntryPhase::Selecting | EntryPhase::AwaitingInfo, Notification::DungeonInfo(info)) => {
                 ensure!(
-                    info.dungeon_index == self.selection.dungeon_index
-                        && info.dungeon_difficulty == self.selection.dungeon_difficulty,
+                    info.dungeon_index == selection.dungeon_index
+                        && info.dungeon_difficulty == selection.dungeon_difficulty,
                     "selection mismatch"
                 );
-                self.layout = Some(catalog.layout(&self.script, info)?);
+                self.layout = Some(catalog.layout(script, info)?);
                 self.phase = EntryPhase::AwaitingMap;
             }
             (EntryPhase::AwaitingMap | EntryPhase::Ready, Notification::StartMap(start)) => {
@@ -426,7 +447,7 @@ impl DungeonEntry {
                         "map outside entry candidates"
                     );
                 }
-                let room = layout.room(pvf, catalog, &self.script, start)?;
+                let room = layout.room(pvf, catalog, self.script(), start)?;
                 self.visited.remove(&pos);
                 room
             }
@@ -501,6 +522,7 @@ impl DungeonLayout {
         let mut monster_difficulty = battle::MonsterDifficulty::new(script, self.info.dungeon_difficulty)?;
         monster_difficulty.dungeon_index = Some(self.info.dungeon_index);
         Ok(Room {
+            shadow_type: Default::default(),
             monster_difficulty,
             start,
             map_index,

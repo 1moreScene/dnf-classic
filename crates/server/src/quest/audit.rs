@@ -30,12 +30,14 @@ fn session(row: crate::Stored, data: dnf_protocol::player::PlayerData) -> Sessio
         next_expiry: 0,
         next_lock_sync: 0,
         next_status: 0,
+        stamina_transfer: None,
         next_mood: 0,
         town_identity: None,
         outbox: None,
         selecting_dungeon: None,
         dungeon: None,
         loading_mask: None,
+        pending_derived_status: None,
         loading_data: Some(data),
         address: None,
         peer_lease: None,
@@ -255,7 +257,7 @@ fn exercise(
         }
     }
     tx.commit()?;
-    let (frames, _, _, _) = store.player_frames(&mut row, 1)?;
+    let (frames, _, _, _) = store.player_frames(&mut row, 1, crate::stamina::Phase::Login)?;
     let data = crate::dungeon::snapshot(1, &frames, store.equipment_types.clone())?;
     let mut s = session(row.clone(), data);
     if choice == 0 && !alternate {
@@ -440,7 +442,9 @@ fn quest_catalog_audit() -> Result<()> {
     let cases: Value = serde_json::from_slice(&std::fs::read(root.join("cases.json"))?)?;
     let mut store = Store::open(
         &":memory:".into(),
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf"),
+        &crate::Resources::Files(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf"),
+        ),
     )?;
     store
         .database

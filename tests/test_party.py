@@ -389,6 +389,8 @@ class PartyTests(unittest.TestCase):
                            "SELECT character_id,3,15,16902,25 FROM characters WHERE name='城镇队员'")
                 db.execute("INSERT INTO character_expert_jobs SELECT character_id,1,225 "
                            "FROM characters WHERE name='城镇队员'")
+                db.executemany("INSERT INTO pvp_record SELECT character_id,?,? FROM characters WHERE name=?",
+                               [(2, 1, '城镇队长'), (0, 3, '城镇队员')])
         folder = characters.ROOT/'artifacts/party'
         folder.mkdir(exist_ok=True)
 
@@ -472,6 +474,12 @@ class PartyTests(unittest.TestCase):
                 self.assertIn('225 / ', states['another:expert']['text'])
                 self.assertEqual(states['personal:expert']['text'], '无')
                 self.assertEqual(states['another:cof']['text'], '0.00%')
+                for panel, counts, rate in [('personal', '2胜 1败', '(66.67%)'), ('another', '0胜 3败', '(0.00%)')]:
+                    self.assertEqual(states[panel+':duel-counts']['text'], counts)
+                    self.assertEqual(states[panel+':duel-rate']['text'], rate)
+                    # 两个角色的决斗等级均为 10 级。图标与光效第 0 帧的右边缘为 5 + 30。
+                    self.assertGreater(states[panel+':duel-counts']['position'][0],
+                                       states[panel+':rank']['position'][0] + 35)
                 self.assertNotEqual(states['personal:attribute-value:7']['text'],
                                     states['another:attribute-value:7']['text'])
                 self.assertNotIn('personal:equipment:15', states)

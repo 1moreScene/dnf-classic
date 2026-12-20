@@ -89,6 +89,30 @@ pub(super) fn fatigue(db: &Connection, id: i64) -> Result<Fatigue> {
         Ok(Fatigue{used:r.get(0)?,maximum:r.get(1)?,cumulative:r.get(2)?,buff:r.get(3)?}))?)
 }
 
+/// RecoverFatigue 与扣药共用事务，仅回退已用值，累计消耗、上限和增益均不抵扣。
+pub(super) fn recover_fatigue(
+    tx: &rusqlite::Transaction<'_>,
+    account: i64,
+    id: i64,
+    amount: u16,
+    time: i64,
+) -> Result<(Fatigue, u16)> {
+    reconcile(tx, account, time)?;
+    let mut value = fatigue(tx, id)?;
+    let used = value.used.min(value.maximum);
+    let gained = used.min(amount);
+    ensure!(gained > 0, "fatigue already full");
+    value.used = used - gained;
+    ensure!(
+        tx.execute(
+            "UPDATE characters SET used_fatigue=?2 WHERE character_id=?1 AND account_id=?3",
+            params![id, value.used, account],
+        )? == 1,
+        "missing fatigue owner"
+    );
+    Ok((value, gained))
+}
+
 /// 首房全员都需有余额；新房允许最后一点用完后继续，累计量独立封顶。返回首个疲劳不足的席位。
 pub(super) fn charge(
     db: &Connection,
@@ -160,10 +184,31 @@ fn penalty(level: u8, black: bool, cleared: bool, exempt: bool) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Phase {
     Login,
+    Transfer(Transfer),
     Town,
     Dungeon,
     Logout,
     Finish { cleared: bool, exempt: bool },
+}
+
+/// 同一连接切换决斗频道时保留未满一分钟的在线恢复进度。其他登录仍按离线规则计算。
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Transfer {
+    id: i64,
+    pvp: bool,
+    value: u8,
+    stamp: i64,
+    online_since: i64,
+}
+impl Transfer {
+    /// 只允许原角色连续换入或换出决斗频道时沿用在线时钟。
+    pub(super) fn phase(self, id: i64, pvp: bool) -> Phase {
+        if self.id == id && (self.pvp || pvp) {
+            Phase::Transfer(self)
+        } else {
+            Phase::Login
+        }
+    }
 }
 
 pub(super) struct Status {
@@ -171,6 +216,7 @@ pub(super) struct Status {
     pub expires: i64,
     pub stamina: u8,
     changed: bool,
+    transfer: Option<Transfer>,
     applied: bool,
     pub next: i64,
 }
@@ -186,7 +232,10 @@ pub(super) fn update(db: &Connection, id: i64, phase: Phase, time: i64) -> Resul
     let applied =
         matches!(phase,Phase::Finish{cleared,exempt} if penalty(level,expires>0,cleared,exempt));
     let (stamina, stamp) = match phase {
-        Phase::Login => (recover(value, updated, clock, true).0, clock),
+        Phase::Transfer(t) if value == t.value && updated == t.stamp => {
+            recover(value, t.online_since, clock, false)
+        }
+        Phase::Login | Phase::Transfer(_) => (recover(value, updated, clock, true).0, clock),
         Phase::Town => recover(value, updated, clock, false),
         Phase::Dungeon => (value, updated),
         Phase::Logout => (recover(value, updated, clock, false).0, clock),
@@ -214,6 +263,13 @@ pub(super) fn update(db: &Connection, id: i64, phase: Phase, time: i64) -> Resul
         expires,
         stamina,
         changed: value != stamina,
+        transfer: (phase == Phase::Logout && stamina < 100).then(|| Transfer {
+            id,
+            pvp: false,
+            value: stamina,
+            stamp,
+            online_since: recover(value, updated, clock, false).1,
+        }),
         applied,
         next,
     })
@@ -236,7 +292,11 @@ impl Session {
     }
 
     /// 回城、退选角及连接析构共用同一结算，在释放队伍或单人挑战之前执行。
-    pub(super) fn finish_stamina(&mut self, store: &Store, returning: bool) -> Result<Option<Status>> {
+    pub(super) fn finish_stamina(
+        &mut self,
+        store: &Store,
+        returning: bool,
+    ) -> Result<Option<Status>> {
         let Some(row) = &self.selected else {
             return Ok(None);
         };
@@ -250,6 +310,10 @@ impl Session {
         let status = update(&tx, row.id, phase, now()?)?;
         tx.commit()?;
         self.next_status = status.next;
+        self.stamina_transfer = status.transfer.map(|mut t| {
+            t.pvp = store.channels.pvp(self.channel);
+            t
+        });
         Ok(Some(status))
     }
 
@@ -267,7 +331,10 @@ impl Session {
         {
             frames.push(notification(town::FATIGUE, status.fatigue.body()));
         }
-        if status.changed || (returning && (status.stamina < 100 || applied)) {
+        // 决斗场仍按城镇在线时钟恢复，实际虚弱值只保存在进度表，禁止通知覆盖频道属性。
+        if !store.channels.pvp(self.channel)
+            && (status.changed || (returning && (status.stamina < 100 || applied)))
+        {
             frames.push(notification(
                 if applied {
                     town::CITRIS_NOTIFICATION_33
@@ -305,7 +372,7 @@ impl Session {
         };
         if !matches!(phase, 1 | 2)
             || action > 2
-            || !combat.finished_cards(actor)
+            || !combat.finished_cards(party.map_or([Some(actor), None, None, None], |p| p.members))
             || party.is_some_and(|p| p.host() != actor)
         {
             return Ok(());
@@ -336,7 +403,9 @@ impl Session {
         }
         let actor = self.actor_id;
         let area = store.parties.return_area(actor)?;
-        let status = self.finish_stamina(store, true)?.context("missing player")?;
+        let status = self
+            .finish_stamina(store, true)?
+            .context("missing player")?;
         store.parties.leave_challenge(actor, &mut store.town)?;
         self.dungeon = None;
         self.selecting_dungeon = None;
@@ -365,6 +434,7 @@ impl Session {
             return Ok(denied);
         };
         if !body.is_empty()
+            || store.channels.pvp(self.channel)
             || !store.leases.contains(&id)
             || self.area.is_none()
             || self.dungeon.is_some()

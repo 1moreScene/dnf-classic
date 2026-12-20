@@ -382,6 +382,14 @@ class DungeonSession(unittest.TestCase):
         self.assertLess(report['up']['position'][1], report['entry']['position'][1])
         self.assertEqual(report['attack']['state'], 'NormalAttack')
         self.assertEqual(report['run']['state'], 'Running')
+        steps = states['run']['audio']['commands']
+        walking = {'Object': [actor_id, 1]}
+        running = {'Object': [actor_id, 16]}
+        self.assertIn('WALK_SOIL_LOOP', [c['Play']['tag'] for c in steps
+                                         if c.get('Play', {}).get('group') == walking])
+        self.assertEqual([c['Play']['tag'] for c in steps if c.get('Play', {}).get('group') == running],
+                         ['RUN_SOIL_LOOP'])
+        self.assertIn({'Stop': running}, states['jump']['audio']['commands'][len(steps):])
         self.assertLess(report['run']['velocity'][0], report['move']['velocity'][0])
         self.assertEqual(report['jump']['state'], 'Jump')
         self.assertEqual(report['jump_attack']['state'], 'JumpAttack')

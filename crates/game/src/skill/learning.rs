@@ -102,13 +102,8 @@ pub fn guild_price(data: &SkillDataTables, actor: &Character, old: u8) -> Option
     ))
 }
 
-/// 98AA15 的等级、前置技能、SP 三种提示保留到客户端。频道只返回协议错误码。
-pub fn prepare(
-    data: &SkillDataTables,
-    id: u8,
-    actor: &Character,
-    info: &SkillInfo,
-) -> Result<Learned, i32> {
+/// 学习和 GM 设级均按当前转职与觉醒阶段读取 SKL 上限。
+pub fn maximum(data: &SkillDataTables, id: u8, actor: &Character) -> Result<i32, i32> {
     let l = &data.learning;
     let grow = usize::from(actor.grow_type());
     let awakening = usize::from(actor.awakening_type());
@@ -121,6 +116,17 @@ pub fn prepare(
     {
         max = max.max(second[grow][awakening - 1]);
     }
+    Ok(max)
+}
+
+/// 98AA15 的等级、前置技能、SP 三种提示保留到客户端。频道只返回协议错误码。
+pub fn prepare(
+    data: &SkillDataTables,
+    id: u8,
+    actor: &Character,
+    info: &SkillInfo,
+) -> Result<Learned, i32> {
+    let max = maximum(data, id, actor)?;
     let old = info.skills.iter().find(|v| v[1] == id);
     let level = old.map_or(0, |v| v[2]);
     if max <= i32::from(level)

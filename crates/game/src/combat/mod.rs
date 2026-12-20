@@ -2,6 +2,7 @@
 pub mod attack_power;
 pub mod character_damage;
 pub mod character_hit;
+pub(crate) mod target_kind;
 pub mod critical;
 pub mod damage;
 pub mod damage_number;

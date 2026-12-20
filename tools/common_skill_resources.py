@@ -135,18 +135,19 @@ def swordman_audio(client, output):
     # techniques.rs 装载的主体动作，包括满月斩追加动作和暴风式准备至终结。
     motions = character_paths(pvf, character, 'etc motion',
                               (*range(12), 14, 15, 16, *range(23, 46), *range(47, 56),
-                               61, 62, 65, *range(75, 87)))
+                               *range(57,68), *range(74, 87)))
     for paths in animation_groups(pvf).values():
         motions.update(paths)
     sounds = animation_sound_tags(pvf, motions)
     # 对应 techniques.rs 中沿用 ATK 命中声的三段斩、拔刀斩、裂波斩、上挑追击、
     # 十字斩、破军升龙击、幻影剑舞和极鬼剑术终结斩。猛龙等用武器命中声的动作不在此列。
     attacks = character_paths(pvf, character, 'etc attack info',
-                              (*range(2, 9), 17, 18, 19, 24, 42, 43, 47, 48, 62))
+                              (*range(2, 9), 17, 18, 19, 24, 42, 43, 47, 48, 53, 57, 61, 62))
     sounds.update(hit_wav_tags(pvf, attacks))
     audio(client, output, False, refresh_manifest=True,
-          breakables=sounds | {'SM_OVERDRIVE', 'BUFF_OVERDRIVE', 'AUTO_GUARD', 'SM_HITBACK',
-                      'SKYRADE_SWING', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
+          breakables=sounds | {'SM_SACRIFICE_CAST', 'SACRIFICE_BEGIN', 'SACRIFICE_CURED', 'OUTRAGE_SWING',
+                      'CCRASH_CRASH','OUTRAGE_CRASH','SM_BLOOD_RAVE_STORM','FLENSE_SUCK','FLENSE_FLASH','B_FIRE_COLUMN_LOOP', 'BLOODYR_BLACKHOLE_LOOP','DRAWING_SWORD','SM_BLOOD_RAVE_ATK','OUTRAGE_READY','SM_BLOOD_CAST', 'BLOOD_CIRCLE_CREATE', 'FIRE_PILLAR_UP', 'SM_FLENSE', 'FLENSE_GET', 'FLENSE_CHARGE', 'SM_CONGESTION', 'BUFF_CONGESTION', 'SM_OVERDRIVE', 'BUFF_OVERDRIVE', 'AUTO_GUARD', 'SM_HITBACK',
+                      'SKYRADE_SWING', 'SAJAHU_SPREAD', 'SM_TRIPLE1', 'SM_TRIPLE2', 'SM_TRIPLE3',
                       'SWD_GUARD', 'SM_GUARD', 'SWD_GUARDED', 'SM_UPPERSLASH_ADD',
                       'SM_BAL_READY', 'SM_BAL_SHOT', 'SM_CHARGE_CRASH', 'SM_CHARGE_CRASH_UP',
                       'SM_CHARGE_CRASH_DOWN', 'CCRASH_MOVING', 'CCRASH_GET', 'CCRASH_CRASH', 'JAKYEOL_SWING',

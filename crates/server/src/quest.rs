@@ -7,6 +7,8 @@ use dnf_protocol::{
     quest::*,
 };
 mod career;
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+mod gm;
 mod letters;
 #[cfg(test)]
 mod audit;
@@ -338,6 +340,11 @@ impl Session {
         let Ok(request) = Request::parse(frame.opcode, &frame.body) else {
             return Ok(deny);
         };
+        self.quest_request(store,request,updates,deny,false)
+    }
+
+    /// 普通请求和本机 GM 使用同一事务结算职业、物品、经验及完成记录。
+    fn quest_request(&mut self, store:&mut Store, request:Request, updates:&mut Vec<Frame>, deny:Vec<u8>, gm:bool) -> Result<Vec<u8>> {
         let key = request.id();
         let Some(q) = store.quests.get(&key) else {
             return Ok(deny);
@@ -459,7 +466,8 @@ impl Session {
                 self.install_updates(store, &frames)?;
                 return Ok(body);
             }
-            let Some(progress) = progress else {
+            if gm && done.contains(&key) { return Ok(deny); }
+            let Some(progress) = (if gm {Some(0)} else {progress}) else {
                 return Ok(deny);
             };
             let creature = if q.definition.creature_kind.is_some() {
@@ -498,7 +506,7 @@ impl Session {
                 Objective::Seeking(_) => true,
                 _ => progress == 0,
             };
-            if let Objective::Seeking(items) = &q.objective {
+            if !gm && let Objective::Seeking(items) = &q.objective {
                 let Some(bag) = data.inventory.spaces.get(&0) else {
                     return Ok(deny);
                 };
@@ -574,7 +582,7 @@ impl Session {
                 tx.commit()?;
                 return Ok(body);
             }
-            if !ready || progress != 0 || (q.definition.job_change == Some(20) && actor.expert != 0)
+            if (!gm && (!ready || progress != 0)) || (q.definition.job_change == Some(20) && actor.expert != 0)
             {
                 return Ok(deny);
             }

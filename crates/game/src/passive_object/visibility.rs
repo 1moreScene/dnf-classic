@@ -55,7 +55,7 @@ impl ObjectScene {
         for seat in &packet.changes {
             if seat.actor == actor {
                 self.local_seat = Some(seat.seat);
-                self.observer = matches!(seat.team, 3 | 4);
+                self.observer = seat.observer();
             } else if self.local_seat == Some(seat.seat) {
                 self.local_seat = None;
                 self.observer = false;

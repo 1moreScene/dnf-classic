@@ -215,7 +215,7 @@ impl CharacterRuntime {
             ..
         } = states.advance_slots(now, moving, self.controlling, fire, poison, burn);
         if blood {
-            states.visuals.bleed(now);
+            // 528A9A 为本轮出血播放声音。循环 ANI 的寿命跟随槽，不跟随扣血次数。
             self.resources.play("BLOOD_DROP_LOOP");
         }
         for kind in removed {

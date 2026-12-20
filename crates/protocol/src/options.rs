@@ -25,6 +25,9 @@ impl Default for GameSettings {
 }
 
 impl GameSettings {
+    /// 账号配置 24 的 SKILL_CUTSCENE 对应游戏设置内偏移 34h。
+    pub const SKILL_CUTSCENE: usize = 13;
+
     // 账号配置 26（SHOW ALL QUEST）对应 84 字节游戏设置内偏移 44h。
     const SHOW_ALL_QUEST: usize = 17;
 

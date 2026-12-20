@@ -20,7 +20,14 @@ impl DamageRules {
         creature: &CreatureCommonDocument,
     ) -> Result<Self> {
         let values = parameters.damage_formula_constants()?;
+        // 独立伤害公式片段可不含决斗场声明。入房时要求两项齐全，残缺声明在加载时直接报错。
+        let has_pvp_table = parameters.declarations.iter().any(|d| {
+            matches!(d.tag.as_str(), "[PVP equalization]" | "[PVP skill damage equalization rate]")
+        });
         let mut output = Self {
+            pvp_equalization: has_pvp_table
+                .then(|| parameters.pvp_equalization().map(std::sync::Arc::new))
+                .transpose()?,
             physical_strength_divisor: values[0],
             strength_addition_divisor: values[1],
             physical_defense_level_coefficient: values[2],

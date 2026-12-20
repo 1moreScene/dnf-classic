@@ -27,6 +27,7 @@ pub(crate) struct SwordmanGrab {
     scales: [f32; 2],
     struck: bool,
     received: bool,
+    direct_received: bool,
     release: Option<i32>,
     previous: Option<[bool; 2]>,
 }
@@ -97,7 +98,7 @@ impl SwordmanGrab {
     }
     /// 78572B 的状态参数包含组合身份、上挑主体毫秒和接触中心的 X、Z。
     pub(crate) fn contact(&mut self, r: &mut CharacterRuntime, id: [u16; 2], bounds: CollisionBox) {
-        if !self.trying(r) {
+        if !self.trying(r) || r.queue.pending.is_some() {
             return;
         }
         let Some((_, a)) = r.resources.current_motion() else {
@@ -122,6 +123,25 @@ impl SwordmanGrab {
             self.selected = Some(key);
         }
     }
+    /// 79772B、79626F 以确认通知中的组合身份查找对象。接触时的动作可能已经被强制取消。
+    pub(crate) fn bind_peer(&mut self, r: &CharacterRuntime, key: u32) -> bool {
+        if r.controlling || self.previous.is_some() || self.struck {
+            return false;
+        }
+        self.selected = Some(key);
+        true
+    }
+
+    /// 试探结束后本体普通碰撞已关闭。每次直击只允许当前确认的目标消费一次。
+    pub(crate) fn receive_direct(&mut self, key: u32) -> bool {
+        if self.target() != Some(key) || self.direct_received {
+            return false;
+        }
+        // 远端动画可晚于可靠消息，不能等本机走过相同的帧才承认这一击。
+        self.direct_received = true;
+        self.pending = None;
+        true
+    }
     /// 786F8B 中断时撤回本次攻击与受击开关。已建立的抓取由目标更新解除。
     pub(super) fn leave(&mut self, r: &mut CharacterRuntime) {
         if let Some([attack, hit]) = self.previous.take() {
@@ -136,8 +156,8 @@ impl SwordmanGrab {
     }
     /// 649610 的七字节按原序保存，末两字节是下劈的 ANI 时长。
     fn data(r: &CharacterRuntime, v: &mut Values<'_>) -> Result<(i32, [u8; 7])> {
-        let rate = v.level(ID, 2);
-        let fixed = (v.level(ID, 3) * 100)
+        let rate = v.percent(ID, 2);
+        let fixed = (v.damage(ID, 3) * 100)
             .checked_div(rate)
             .context("invalid vane ratio")?;
         let mut data = [0; 7];
@@ -240,6 +260,7 @@ impl SwordmanGrab {
         target: &mut PlayerCharacter,
         id: u32,
         map: &CNRDMap,
+        mut out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<Option<CollisionBox>> {
         self.observe_status(
             id,
@@ -249,18 +270,10 @@ impl SwordmanGrab {
         );
         if self.selected == Some(id)
             && self.previous.is_some()
-            && self.held.is_none()
-            && Grab::eligible(&target.runtime)
+            && !r.hp.dead
+            && self.release.is_none_or(|ms| r.resources.now_ms.wrapping_sub(ms) < 0)
         {
-            self.held = Some(Grab {
-                target: id,
-                origin: target.runtime.position(),
-            });
-            target
-                .runtime
-                .queue
-                .request(Action::Down, vec![], 3, r.controlling, false);
-            target.apply_local_notifications()?;
+            Grab::maintain(&mut self.held, target, id, out.as_deref_mut())?;
         }
         let Some(grab) = self.held.filter(|g| g.target == id) else {
             return Ok(None);
@@ -275,14 +288,18 @@ impl SwordmanGrab {
             } else {
                 ox - x
             };
-            Grab::follow(r, t, [dx, y - oy, z - oz])?;
+            if t.action.state == Action::Down {
+                Grab::follow(r, t, [dx, y - oy, z - oz])?;
+            }
             return Ok(self.direct(r, id, y));
         }
         self.held = None;
-        self.selected = None;
+        // 6417A0 的喷发包可能晚于本地动画结束。保留确认身份供校验，不再重复绑定。
         let [push, lift] = self.release_speed();
         grab.release(map, r, t, push, lift)?;
-        target.apply_local_notifications()?;
+        if t.controlling {
+            target.apply_state_notification(out)?;
+        }
         Ok(None)
     }
 }
@@ -324,7 +341,7 @@ impl Techniques {
                 skills: &r.skills,
                 modifier,
             }
-            .level(ID, 0)
+            .percent(ID, 0)
                 - 100;
         }
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
@@ -414,6 +431,7 @@ impl Techniques {
             return Ok(());
         }
         self.grab.smash = true;
+        self.grab.direct_received = false;
         let now = r.resources.now_ms;
         let body = r
             .resources
@@ -430,7 +448,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        r.resources.motions.attack.damage_bonus = v.level(ID, 1) - 100;
+        r.resources.motions.attack.damage_bonus = v.percent(ID, 1) - 100;
         self.attach(&r.resources, fx, LAYERS[2], 1, [0; 2])?;
         fx.animations[self.layers[LAYERS[2]]].animation.image_rate = Some([self.grab.scales[0]; 2]);
         r.resources.play("SM_YEOLPA_DOWN");

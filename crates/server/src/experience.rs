@@ -32,7 +32,7 @@ impl Progression {
         self.points.award(1, level, 0)
     }
     /// 只把目标等级换算成原表经验，不直接覆盖角色等级或已发 SP 记录。
-    #[cfg(feature = "gm-api")]
+    #[cfg(any(feature = "gm-api", all(debug_assertions, not(feature="packaged"))))]
     pub(super) fn required_for_level(&self, level: u8, total: u32) -> Result<u32> {
         self.levels.required_for_level(level, total)
     }
@@ -217,7 +217,11 @@ impl Session {
         );
         let (award, mut frames) = store.stage_progress(&tx, &mut row, self.actor_id, amount, 0, true)?;
         frames.push(crate::quest::available(store, &tx, owner, row.character.level)?);
-        let result = IncreaseStatus { source, gained: award.gained };
+        let result = IncreaseStatus {
+            source,
+            effect: dnf_protocol::inventory::IncreaseEffect::Experience,
+            gained: award.gained,
+        };
         tx.commit()?;
         Ok((row, result, frames))
     }

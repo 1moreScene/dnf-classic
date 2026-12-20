@@ -1,6 +1,6 @@
 //! 4A8C30 的附加动画按命中顺序绘制。同一批的同路径 ANI 共用时钟、插值和解码后的帧。
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     animation::Player,
@@ -48,7 +48,7 @@ pub(crate) struct HitDraw {
 }
 struct LayerFrame {
     index: usize,
-    raster: Option<Arc<HitRaster>>,
+    raster: Option<std::sync::OnceLock<Option<Arc<HitRaster>>>>,
     sprite: Sprite,
     style: SpriteStyle,
     anchor: [i32; 2],
@@ -230,11 +230,8 @@ impl Track {
         } else {
             assets.sprite(&path, number)?
         };
-        let raster = if self.uses > 1 {
-            HitRaster::prepare(&sprite, f.position, style).map(Arc::new)
-        } else {
-            None
-        };
+        // 仅软件回放需要预采样。GPU 对每个落点直接引用同一份原纹理。
+        let raster = (self.uses > 1).then(std::sync::OnceLock::new);
         self.visual = Some(Arc::new(LayerFrame {
             index,
             sprite,
@@ -273,7 +270,12 @@ impl HitDraw {
                     h.into(),
                 ])
             });
-            if let Some(image) = &frame.raster {
+            if !canvas.gpu_recording
+                && let Some(cache) = &frame.raster
+                && let Some(image) = cache.get_or_init(|| {
+                    HitRaster::prepare(&frame.sprite, frame.anchor, frame.style).map(Arc::new)
+                })
+            {
                 canvas.hit_raster(image, [x, y], mirrored);
             } else {
                 canvas.sprite_anchored(&frame.sprite, [x, y], frame.anchor, style);

@@ -7,7 +7,55 @@ pub(super) struct Held {
     height: i32,
     speed: [i32; 2],
 }
+/// CNHellbenterFinishHit 的附加时间与 +70 标志。刷新颜色不一定改变抓取状态。
+#[derive(Clone, Copy)]
+pub(super) struct ColumnHit {
+    start: i32,
+    hold: bool,
+}
+
+impl ColumnHit {
+    /// 5C6610 指定存活 600 毫秒。
+    pub(super) fn age(self, now: i32) -> Option<i32> {
+        let age = now.wrapping_sub(self.start);
+        (0..600).contains(&age).then_some(age)
+    }
+}
+
 impl Monster {
+    /// 642C10 由已通过攻击、防御和受击框检查的命中回调调用。STUCK 只能刷新已有附加对象。
+    pub(super) fn touch_column(&mut self, now: i32, stuck: bool, inside: bool, push: bool, finish: bool) {
+        let current = self.column_hit.filter(|hit| hit.age(now).is_some());
+        if stuck && current.is_none() { return; }
+        let mut hold = current.is_some_and(|hit| hit.hold);
+        if !stuck && inside && !push && self.hp > 0 && !self.acknowledged
+            && self.animation.current_frame().is_some_and(|f| f.damage_type != Some(2)
+                && !f.damage_boxes.is_empty())
+        {
+            hold = !finish;
+        }
+        self.column_hit = Some(ColumnHit { start: now, hold });
+    }
+
+    /// 5B93B0、5C72F0 在控制端请求同一个状态九，两种效果都失效后才解除。
+    pub(super) fn sync_hold(&mut self, now: i32, controller: bool) -> Result<()> {
+        let hold = self.suction.is_some() || self.column_hit.is_some_and(|hit| hit.age(now).is_some() && hit.hold);
+        if controller && self.hp > 0 && !self.acknowledged && self.state != State::Down {
+            if hold && self.state != State::Held {
+                self.switch(State::Held, now)?;
+            } else if !hold && self.state == State::Held {
+                self.switch(State::Waiting, now)?;
+            }
+        }
+        self.column_hit = self.column_hit.filter(|hit| hit.age(now).is_some());
+        Ok(())
+    }
+
+    /// 783362、5C6703 共用原始 MOB 类别和出生时确定的怪物类型。
+    pub(super) fn target_kind(&self)->crate::combat::target_kind::TargetKind {
+        crate::combat::target_kind::TargetKind::monster(self.info.monster_index.into(), self.info.monster_type,
+            self.data.hell_monster, &self.data.display.categories)
+    }
     /// 与普通角色相同，必须有受击和倒地动作。冻结、死亡和已被抓取的目标不可重复绑定。
     pub(super) fn eligible_for_grab(&self) -> bool {
         self.held.is_none()
@@ -76,5 +124,40 @@ impl Monster {
             }
         }
         Ok(false)
+    }
+}
+
+/// 5AC180 每轴保留独立余数，目标或施放者离开后丢弃。
+pub(super) struct Suction {
+    owner:[u16;2],
+    fraction:[f32;2],
+}
+
+impl Monster {
+    /// 5ABE00 计算面向偏移，5AC180 逐像素通过地图碰撞；另一轴受阻时按 D156D4 调整速度。
+    pub(super) fn sync_suction(&mut self,pull:Option<crate::jobs::player::SuctionTarget>,map:&CNRDMap,dt:i32){
+        // 5AC180 的 470BD0(0x18) 保留命中权重，但 [fixture] 不接受牵引位移。
+        let Some(pull)=pull.filter(|_| self.hp>0 && !self.acknowledged && self.held.is_none()) else{self.suction=None;return};
+        let mut f=self.footprint();
+        let owner=pull.owner;
+        let remaining=self.suction.get_or_insert(Suction{owner,fraction:[0.;2]});
+        if remaining.owner!=owner { *remaining=Suction{owner,fraction:[0.;2]}; }
+        if self.data.display.categories.contains(&24) {return;}
+        self.right=pull.face_right;
+        let Some((target,speed))=pull.movement else{return};
+        let mut blocked=false;
+        for i in 0..2 {
+            let delta=target[i]-f.position[i];
+            if delta==0 {continue;}
+            let n=remaining.fraction[i]+speed[i] as f32 * dt as f32 * 0.001 * if blocked{0.8}else{1.};
+            remaining.fraction[i]=n.fract();
+            for _ in 0..(n as i32).min(delta.abs()){
+                let mut next=f;
+                next.position[i]+=delta.signum();
+                if !map.can_place_character(&next,next.position[2],&[]){blocked=true;break;}
+                f=next;
+                self.position[i]=f.position[i] as f32;
+            }
+        }
     }
 }

@@ -14,6 +14,9 @@ pub const REQUEST: u16 = 7;
 pub const ACCEPTED: u16 = 8;
 pub const PARTY_INFO: u16 = 9;
 pub const WALKOUT: u16 = 10;
+/// 426C4C 的原因表中，2、3 按决斗场八席查人，0、1 按城镇队伍查人。
+pub const WALKOUT_PVP_KICK: u8 = 2;
+pub const WALKOUT_PVP_NETWORK: u8 = 3;
 pub const HOST_INFO: u16 = 26;
 pub const INVITATION_DURATION: Duration = Duration::from_secs(30);
 
@@ -35,26 +38,24 @@ pub fn party_name_bytes(name: &str) -> Result<Vec<u8>> {
 pub enum Command {
     Invite(u16, u32),
     Accept(u16),
+    InvitePvp(u16),
+    AcceptPvp(u16),
     SetInfo(u8, Vec<u8>, u8),
     Leave,
     Kick(u8),
     ChangeHost(u8),
 }
 impl Command {
-    /// 5712CB、5714AE 的类型零为组队，接受时末尾四字节为零。
+    /// 5712CB、5714AE 的组队与 A2DC0C、A23434 的决斗邀请共用 10 和 11。
     pub fn frame(self) -> Frame {
         let mut body = Vec::new();
         let opcode = match self {
-            Self::Invite(id, _) | Self::Accept(id) => {
+            Self::Invite(id, _) | Self::Accept(id) | Self::InvitePvp(id) | Self::AcceptPvp(id) => {
                 body.extend(id.to_le_bytes());
-                body.push(0);
-                if let Self::Invite(_, coins) = self {
-                    body.extend(coins.to_le_bytes());
-                    REQ_PEER
-                } else {
-                    body.extend(0u32.to_le_bytes());
-                    RES_PEER
-                }
+                body.push(if matches!(self, Self::InvitePvp(_) | Self::AcceptPvp(_)) { 2 } else { 0 });
+                let argument = if let Self::Invite(_, coins) = self { coins } else { 0 };
+                body.extend(argument.to_le_bytes());
+                if matches!(self, Self::Invite(..) | Self::InvitePvp(_)) { REQ_PEER } else { RES_PEER }
             }
             Self::SetInfo(title, name, capacity) => {
                 body.push(title);
@@ -87,13 +88,12 @@ impl Command {
         let cmd = match frame.opcode {
             REQ_PEER | RES_PEER => {
                 let actor = r.u16()?;
-                ensure!(r.u8()? == 0, "not a party request");
-                let argument = r.u32()?;
-                if frame.opcode == REQ_PEER {
-                    Self::Invite(actor, argument)
-                } else {
-                    ensure!(argument == 0, "invalid party acceptance");
-                    Self::Accept(actor)
+                match (frame.opcode, r.u8()?, r.u32()?) {
+                    (REQ_PEER, 0, coins) => Self::Invite(actor, coins),
+                    (RES_PEER, 0, 0) => Self::Accept(actor),
+                    (REQ_PEER, 2, 0) => Self::InvitePvp(actor),
+                    (RES_PEER, 2, 0) => Self::AcceptPvp(actor),
+                    _ => anyhow::bail!("invalid peer request"),
                 }
             }
             SET_PARTY_INFO => {
@@ -121,22 +121,26 @@ impl Command {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Invitation {
+    pub pvp: bool,
     pub source: u16,
     pub coins: u32,
     pub fatigue: u16,
     pub stamina: u16,
 }
 impl Invitation {
-    /// 425A24 读取来源编号、请求类型、参数及两项角色资料。
+    /// 425A24 读取来源、类型和参数。425A99 只有组队请求追加疲劳和体力。
     pub fn parse(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
         let source = r.u16()?;
-        ensure!(r.u8()? == 0, "unexpected peer request type");
+        let kind = r.u8()?;
+        let coins = r.u32()?;
+        ensure!(kind == 0 || (kind == 2 && coins == 0), "unexpected peer request type");
         let result = Self {
             source,
-            coins: r.u32()?,
-            fatigue: r.u16()?,
-            stamina: r.u16()?,
+            pvp: kind == 2,
+            coins,
+            fatigue: if kind == 0 { r.u16()? } else { 0 },
+            stamina: if kind == 0 { r.u16()? } else { 0 },
         };
         r.finish()?;
         Ok(result)
@@ -144,10 +148,12 @@ impl Invitation {
     /// 参考 PartyRegistry.Invite 只向实际应答人投递通知 7。
     pub fn body(self) -> Vec<u8> {
         let mut body = self.source.to_le_bytes().to_vec();
-        body.push(0);
+        body.push(if self.pvp { 2 } else { 0 });
         body.extend(self.coins.to_le_bytes());
-        body.extend(self.fatigue.to_le_bytes());
-        body.extend(self.stamina.to_le_bytes());
+        if !self.pvp {
+            body.extend(self.fatigue.to_le_bytes());
+            body.extend(self.stamina.to_le_bytes());
+        }
         body
     }
 }

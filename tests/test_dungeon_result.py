@@ -112,10 +112,16 @@ class Result(unittest.TestCase):
             self.assertEqual(state['battle']['result_stage'], 'waiting')
         before = gold()
         stages = set()
-        for _ in range(240):
+        # 离屏帧可远快于频道轮询。等待 72、73 时让出 CPU，不消耗动画帧预算。
+        previous = None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             state = frame(dict(ms=160))
             b = state['battle']
             stage = b['result_stage']
+            if stage in ('experience', 'deal') and b['result_ms'] == previous:
+                time.sleep(.01)
+            previous = b['result_ms']
             if stage == 'experience' and b['result_ms'] >= 10600 and stage not in stages:
                 frame(dict(ms=0, screenshot=str(folder/'result-experience.png')))
                 stages.add(stage)
@@ -196,6 +202,18 @@ class Result(unittest.TestCase):
 
 class NativeResult(unittest.TestCase):
     """验证本地 EXE 的卡牌结束条件、EPLP 控件表和发送参数。"""
+
+    def test_selection_replies(self):
+        """在应答分支执行原阶段写入，替换评分窗口关闭和外部计时器。"""
+        m = session.DungeonMachine()
+        m.write_i(0x108c6f0, m.vector)
+        m.write_i(m.vector + 0x1908, m.owner)
+        m.cpu.mem_write(0xaa0f90, bytes.fromhex('c20400'))
+        for start, stage, elapsed in [(0x419f8a, 2, 15200), (0x419fb4, 6, 19500)]:
+            m.fixed_clock(elapsed)
+            m.run(start, 0xaa74f3)
+            self.assertEqual(m.read_i(m.owner + 4), stage)
+            self.assertEqual(m.read_i(m.owner + 0xa8 + 4 * stage), elapsed)
 
     def test_tables_and_completion(self):
         """直接执行 AA3680，四张牌中只计算实际占用数，两个席位都选完两排才提前结束。"""

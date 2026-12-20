@@ -9,4 +9,7 @@ __pycache__/
 /gm-tool/node_modules/
 /gm-tool/dist/
 /gm-tool/*.tsbuildinfo
-dnf-client/
+/dnf-client/*
+!/dnf-client/native/
+/dnf-client/native/*
+!/dnf-client/native/ui-numbered-override.str

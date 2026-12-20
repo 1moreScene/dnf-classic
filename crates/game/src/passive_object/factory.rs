@@ -4,6 +4,34 @@ use crate::character::active_status::ActiveStatus;
 use warning::Falling;
 
 impl PassiveObject {
+    /// 647370 按主体动作总长平分攻击间隔，创建时第一次攻击无需重置。
+    pub(crate) fn install_lava(&mut self,count:u8,now:i32)->Result<()> {
+        ensure!(count>0,"invalid lava count");
+        let interval=self.animation.as_ref().context("missing lava animation")?.clip.duration_ms()/i32::from(count);
+        self.hit_reset=Some((now.wrapping_add(interval),interval,count-1));
+        Ok(())
+    }
+
+    /// 63CE40、63D2D0 从两个帧起点间的持续时间平分命中窗口。
+    pub(crate) fn install_blood_blast(&mut self,skill:&crate::skill::CNRDSkill,modifier:&mut crate::skill::SkillModifierChain)->Result<()> {
+        let (first,last,column)=match self.definition.index {
+            20009=>{self.class_sound("BLOOD_CIRCLE_CREATE");(10,13,1)},
+            20010=>(1,4,2),
+            20031=>return Ok(()),
+            _=>anyhow::bail!("invalid blood blast object"),
+        };
+        self.attack.as_mut().context("missing blast attack")?.lift_up=skill.static_data(column,Some(modifier));
+        let count=skill.static_data(0,Some(modifier));
+        if count>1 {
+            let a=self.animation.as_ref().context("missing blast motion")?;
+            let start=a.frame_time_ms(first);
+            let interval=(a.frame_time_ms(last)-start)/count;
+            ensure!(interval>0,"invalid blast interval");
+            self.hit_reset=Some((self.motion.spawn.at.wrapping_add(start+interval),interval,(count-1).try_into()?));
+        }
+        Ok(())
+    }
+
     /// 643EF0 在原剑阵上重新开放攻击，保留对象身份和所属角色。
     pub(crate) fn hundred_hit(&mut self, damage:i32, now:i32) -> Result<()> {
         ensure!(matches!(self.definition.class,Class::HundredSword(_)) && !self.class_emitted,"inactive sword field");
@@ -115,7 +143,8 @@ impl PassiveObject {
 }
 pub(super) enum Class {
     WillDriver(Vec<AttachedClip>),
-    Khazan(Vec<AttachedClip>),
+    CNGhost(Box<khazan::FieldMotions>),
+    CNEpidemicRasaCreater(Box<khazan::FieldMotions>),
     Generic,
     Blast(Vec<AttachedClip>),
     ChargeCrashSub,
@@ -123,10 +152,15 @@ pub(super) enum Class {
     AshenForkSub,
     GuardWave,
     ReleaseWave,
+    Hellbenter(Vec<AttachedClip>,Box<AttackInfo>,Box<hellbenter::Sources>),
+    OutRageFloor(Vec<AttachedClip>, Box<EffectClip>),
+    BloodyRave,
+    OutRageBlood(Box<eruption::Eruption>),
+    BlastBlood(Vec<AttachedClip>, Option<Box<[EffectClip;2]>>),
     GrabBlastBlood(Vec<AttachedClip>),
     GrandWave(AttachedClip),
     HundredSword(Box<[AttachedClip; 3]>),
-    HopSmashSub,
+    HopSmashSub(Box<[EffectClip; 2]>),
     NormalWave,
     VaneSlash(Box<(AttachedClip,AttackInfo)>),
     GoreCross,
@@ -205,17 +239,44 @@ impl Class {
             20059 => Self::BluntMasterySub,
             20016 => Self::AshenForkSub,
             20039 => Self::GuardWave,
-            20050 => Self::HopSmashSub,
+            20050 => Self::HopSmashSub(Box::new([
+                EffectClip::load(pvf, "passiveobject/character/swordman/animation/hopsmashsubback1.ani")?,
+                EffectClip::load(pvf, "passiveobject/character/swordman/animation/hopsmashsubback2.ani")?,
+            ])),
             20017 | 20049 => Self::GrabBlastBlood(d.motions.iter().enumerate()
                 .map(|(i, name)| AttachedClip::load(pvf, owner, name, 0, i as i32 + 1))
                 .collect::<Result<_>>()?),
+            20009 | 20010 | 20031 => {
+                // 63D0B0、63D420 依次使用 OBJ 的附加动画数组。
+                let layers:&[i32]=match index {20009=>&[-1,1,0,1,2],20031=>&[1],_=>&[]};
+                ensure!(d.motions.len()==layers.len(),"invalid blast blood layers");
+                // D5E34C +268 → 63D4A0 只有中心物件在地面目标处创建两层受击动画。
+                let hit = if index == 20010 {
+                    Some(Box::new([
+                        EffectClip::load(pvf,"passiveobject/character/swordman/animation/blastbloodhit1.ani")?,
+                        EffectClip::load(pvf,"passiveobject/character/swordman/animation/blastbloodhit2.ani")?,
+                    ]))
+                } else { None };
+                Self::BlastBlood(d.motions.iter().zip(layers).map(|(name,&layer)|
+                    AttachedClip::load(pvf,owner,name,0,layer)).collect::<Result<_>>()?,hit)
+            }
             20018 => Self::ReleaseWave,
             20008 | 20019 => Self::GrandWave(AttachedClip::load(pvf, owner,
                 d.motions.first().context("missing grand wave layer")?, 0, 2)?),
-            20011 | 20013 => {
-                ensure!(d.motions.len()==6,"invalid khazan motions");
-                Self::Khazan(d.motions.iter().zip([2,1,1,2,2,2]).map(|(name,layer)|
-                    AttachedClip::load(pvf,owner,name,0,layer)).collect::<Result<_>>()?)
+            20011..=20013 => Self::CNGhost(khazan::FieldMotions::ghost(pvf, owner, &d.motions)?),
+            20040 => Self::CNEpidemicRasaCreater(khazan::FieldMotions::rasa(pvf, owner, &d.motions)?),
+            20043 => Self::OutRageFloor(d.motions.iter().enumerate().map(|(i,name)|
+                AttachedClip::load(pvf,owner,name,0,i as i32+1)).collect::<Result<_>>()?,
+                Box::new(EffectClip::load(pvf,"passiveobject/character/swordman/animation/outragebreak/floor_impact_ldodge.ani")?)),
+            20041 => Self::BloodyRave,
+            20044 => Self::OutRageBlood(Box::new(eruption::Eruption::load(pvf)?)),
+            20052 => {
+                ensure!(d.motions.len()==10,"invalid hellbenter motions");
+                let name = d.attacks.first().context("missing hellbenter final attack")?;
+                let attack = ResourceCheck::default().attack(pvf, &relative(owner, name)?)?
+                    .context("missing hellbenter final ATK")?;
+                Self::Hellbenter(d.motions.iter().zip([-1,0,1,-1,0,-1,0,1,1,0])
+                    .map(|(name,layer)|AttachedClip::load(pvf,owner,name,0,layer)).collect::<Result<_>>()?,Box::new(attack),Box::new(hellbenter::Sources::load(pvf)?))
             }
             20022 => {
                 let name = d.attacks.first().context("missing vane final attack")?;
@@ -571,7 +632,13 @@ impl PassiveObject {
         ));
     }
     /// 646610 非 STUCK 时在接触框的 X、Z 中点和目标 Y 上创建独立命中动画。
-    pub(crate) fn contact_effect(&mut self,contact:crate::collision::CollisionBox,y:i32,now:i32)->Result<()>{
+    pub(crate) fn contact_effect(&mut self,contact:crate::collision::CollisionBox,target:[i32;3],now:i32)->Result<()>{
+        let [_, y, z]=target;
+        if let Class::BlastBlood(_,Some(clips))=&self.definition.class && z == 0 {
+            for clip in clips.iter() {
+                self.contact_effects.push(clip.place(now,target,self.motion.right)?);
+            }
+        }
         if let Class::IllusionWave(_,clip)=&self.definition.class {
             let [x,_,z]=contact.center();
             let mut fx=clip.place(now,[x,y,z],self.motion.right)?;
@@ -674,18 +741,28 @@ impl PassiveObject {
                 self.class_sound("SHOUTING");
             }
             // 63D6B0、5ECCB0 只改实例的 ATK 副本。
-            Class::GrabBlastBlood(clips) => {
-                for clip in clips {
-                    self.attached.push(clip.start(self.motion.spawn.at, 0.)?);
+            Class::GrabBlastBlood(clips) | Class::OutRageFloor(clips,_) | Class::BlastBlood(clips,_) => {
+                for (index, clip) in clips.iter().enumerate() {
+                    let mut attached = clip.start(self.motion.spawn.at, 0.)?;
+                    // 63D106..63D170 的后三层及 63D470 的准备附层，+104 第六个参数为 1。
+                    attached.ground = matches!((self.definition.index, index), (20009, 2..) | (20031, 0));
+                    self.attached.push(attached);
                 }
                 self.attack.as_mut().context("missing blood blast attack")?.damage = self.level as f32;
             }
-            Class::ReleaseWave | Class::ChargeCrashSub | Class::BluntMasterySub | Class::HopSmashSub | Class::AshenForkSub => {
+            Class::BloodyRave => {
+                self.attack.as_mut().context("missing bloody rave attack")?.damage_bonus=self.level;
+            }
+            Class::OutRageBlood(_) | Class::ReleaseWave | Class::ChargeCrashSub | Class::BluntMasterySub | Class::HopSmashSub(_) | Class::AshenForkSub => {
                 // 602FF5 → 5EC9D0 也用创建参数写固定伤害。
                 self.attack
                     .as_mut()
                     .context("missing impact attack")?
                     .damage = self.level as f32;
+                // 639DF3 写入 +7C8，639CF3 调用的 4AAE9F 只在首次更新播放。
+                if matches!(self.definition.class, Class::AshenForkSub) {
+                    self.class_sound("SAJAHU_SPREAD");
+                }
             }
             Class::DashAttackMultiHitSub | Class::GuardWave | Class::GoreCross | Class::IllusionMelee | Class::IllusionWave(..) => {
                 self.attack
@@ -744,6 +821,7 @@ impl PassiveObject {
                         let mut clock = CNRDAnimation::new(clip.clip.clone(), now)?;
                         clock.advance(now)?;
                         self.attached.push(AttachedAnimation {
+                            ground: false,
                             path: clip.path.clone(),
                             clock,
                             layer: clip.layer,
@@ -980,7 +1058,9 @@ impl PassiveObject {
         let frame = self.animation.as_ref().and_then(|a| a.frame);
         let finished = self.animation.as_ref().is_some_and(|a| a.finished);
         let controls = !self.remote || self.peer_id.is_none();
+        self.emit_independent(now, effects)?;
         match &self.definition.class {
+            Class::Hellbenter(..) => self.advance_column(now,frame,finished)?,
             Class::VaneSlash(_) => self.advance_vane(now)?,
             // 6B52C0、6B59D3。第一层注销后由控制端广播销毁，副本等待原 17h。
             Class::Blast(_) if self.level == 2 && controls
@@ -1024,7 +1104,7 @@ impl PassiveObject {
                 self.history.reset_for_attack();
                 self.last_class_reset = now;
             }
-            Class::Khazan(_) => self.update_khazan(now)?,
+            Class::CNGhost(_) | Class::CNEpidemicRasaCreater(_) => self.update_field_motion(now)?,
             Class::HundredSword(_) => {
                 if self.class_emitted && finished {
                     self.destroy()?;
@@ -1048,13 +1128,28 @@ impl PassiveObject {
                         Command::Particle("common/commoneffect/particle/dustmove.ptl".into(), [0; 3])));
                 }
             }
-            Class::IllusionWave(..) => {
-                if let Some((next, interval, remaining)) = self.hit_reset.as_mut()
-                    && *remaining > 0 && now.wrapping_sub(*next)>=0 {
-                    self.history.reset_for_attack();
-                    *remaining-=1;
-                    *next=next.wrapping_add(*interval);
+            Class::OutRageFloor(..) if finished => {
+                // 647A85 第一批落滴从地裂动画完成时起播，粒子在母对象销毁后继续运动。
+                self.outputs.push((self.id,self.position(),self.motion.right,Command::Particle(
+                    "passiveobject/character/swordman/particle/outragebreak_drops.ptl".into(),[0;3])));
+                self.destroy()?;
+            }
+            Class::OutRageFloor(..) if self.floor_erupting() && !self.class_emitted => {
+                self.class_emitted=true;
+                self.class_sound("OUTRAGE_CRASH");
+                // 64799F 在创建子物件的同一帧提交发光粒子。
+                self.outputs.push((self.id,self.position(),self.motion.right,Command::Particle(
+                    "passiveobject/character/swordman/particle/outragebreak_light_part.ptl".into(),[0;3])));
+                self.outputs.push((self.id,self.position(),self.motion.right,Command::Shake([5,500])));
+            }
+            Class::OutRageBlood(_) => self.reset_timed_hits(now),
+            Class::BlastBlood(..) if finished => self.destroy()?,
+            Class::IllusionWave(..) | Class::BlastBlood(..) => {
+                if self.definition.index == 20009 && !self.class_emitted && frame.is_some_and(|n|n>=8) {
+                    self.class_emitted=true;
+                    self.class_sound("FIRE_PILLAR_UP");
                 }
+                self.reset_timed_hits(now);
             }
             Class::EarthQuake if !self.class_emitted && frame.is_some_and(|n| n >= 1) => {
                 let amplitude = crate::numeric::truncate_i32(f64::from(self.level) * 7.5);
@@ -1071,6 +1166,7 @@ impl PassiveObject {
             Class::LaunchJol { moving, fire, .. } if !self.class_emitted && self.particle.is_some() => {
                 // 69B9FD 已安装装备 PTL 时跳过 69B7EA 的技能投射物创建，直接换两层移动动画。
                 let attachment = AttachedAnimation {
+                    ground: false,
                     path: fire.path.clone(),
                     clock: CNRDAnimation::new(fire.clip.clone(), now)?,
                     layer: fire.layer,

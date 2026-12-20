@@ -227,6 +227,18 @@ pub(crate) struct ActorView {
     appearances: BTreeMap<BodyMotion, AppearanceMotion>,
 }
 impl ActorView {
+    /// 双端离屏回放对照实际绘制角色与战斗执行器，避免只检查收包缓存。
+    pub(crate) fn inspect_equipment(&self, actor: &PlayerCharacter) -> serde_json::Value {
+        let attributes = &actor.runtime.attributes;
+        serde_json::json!({
+            "appearance": self.character.appearance,
+            "weapon": actor.weapon_sub_type(),
+            "attack": attributes.weapon_attack.map(|v| v.integer()),
+            "defense": attributes.equipment_defense.map(|v| v.integer()),
+            "stats": attributes.primary_stats().ok(),
+        })
+    }
+
     /// 保留角色座位、气泡和历史残影，只替换装备变化后用于绘制与碰撞的动作层。
     pub(crate) fn refresh_appearance(
         &mut self,
@@ -430,7 +442,7 @@ impl ActorView {
         Ok(())
     }
 
-    /// 地图已选定实例所在层，附加动画只相对本对象的主动画排序。
+    /// 4A7300 先画地面附层，4A6E70 只画其余附层和主动画。
     pub(crate) fn draw_object(
         &self,
         scene: &mut Scene,
@@ -439,14 +451,16 @@ impl ActorView {
         actor: &PlayerCharacter,
         object: &dnf_game::passive_object::PassiveObject,
         layer: Layer,
+        ground: bool,
     ) -> Result<()> {
         let character = &self.character;
         let mut layers = object
             .attached
             .iter()
+            .filter(|s| s.ground == ground)
             .map(|s| (s.layer, s.path.as_str(), &s.clock, false))
             .collect::<Vec<_>>();
-        if let Some(clock) = &object.animation {
+        if !ground && let Some(clock) = &object.animation {
             layers.push((0, object.animation_path(), clock, true));
         }
         layers.sort_by_key(|(order, _, _, _)| *order);
@@ -455,7 +469,11 @@ impl ActorView {
         for (n, (order, path, clock, main)) in layers.into_iter().enumerate() {
             let id = scene.add_control(
                 Control::new(
-                    format!("action-test-object-{}-{}-{n}", character.slot, object.id),
+                    if ground {
+                        format!("action-test-object-{}-{}-ground-{n}", character.slot, object.id)
+                    } else {
+                        format!("action-test-object-{}-{}-{n}", character.slot, object.id)
+                    },
                     world.screen_position(object.position(), layer),
                     Parameters::Animation {
                         path: path.to_owned(),
@@ -464,6 +482,9 @@ impl ActorView {
                 assets,
             )?;
             let driver = object.driver_visual(path, actor.runtime.resources.now_ms);
+            if let Some(alpha) = object.ghost_alpha(clock, actor.runtime.resources.now_ms) {
+                scene.states[id.index()].animation_alpha = Some(alpha);
+            }
             if let Some(alpha) = object.grand_wave_alpha(actor.runtime.resources.now_ms) {
                 scene.states[id.index()].animation_alpha = Some(alpha);
             }
@@ -479,8 +500,10 @@ impl ActorView {
                     scale
                 } else if main {
                     object.body_scale()
+                } else if ground && let Some(scale) = object.field_scale() {
+                    scale
                 } else {
-                    object.field_scale(path).unwrap_or_else(|| object.layer_scale(order))
+                    object.layer_scale(order)
                 },
             )?;
             if object.particle.is_some() {
@@ -518,6 +541,22 @@ impl ActorView {
         Ok(())
     }
 
+    /// 精灵消失动作属于场地。房主处于擂台替补或观察席时也要完成动画。
+    pub(crate) fn draw_map_animations(
+        &self, scene: &mut Scene, assets: &mut Assets, world: &MapScene, actor: &PlayerCharacter,
+    ) -> Result<()> {
+        for (i, (position, animation, color)) in actor.objects.map_animations.iter().enumerate() {
+            let id = scene.add_control(Control::new(
+                format!("object-effect-{}-{i}", self.character.slot),
+                world.screen_position(*position, Layer::Normal),
+                Parameters::Animation { path: animation.path.clone() },
+            )?, assets)?;
+            scene.sync_game_animation(id, &animation.clock, false, 1.)?;
+            scene.states[id.index()].animation_color = *color;
+        }
+        Ok(())
+    }
+
     /// 地图场景按角色脚底插入主体和装备，粒子按各自的图层和位置单独排序。
     pub fn draw_in_map(
         &self,
@@ -527,6 +566,18 @@ impl ActorView {
         actor: &PlayerCharacter,
         local: bool,
     ) -> Result<()> {
+        self.draw_in_map_body(scene, assets, world, actor, local).map(|_| ())
+    }
+
+    /// 返回实际提交的主体与穿戴层范围，酒馆用它参与公共角色拾取和描边。
+    pub(crate) fn draw_in_map_body(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        world: &MapScene,
+        actor: &PlayerCharacter,
+        local: bool,
+    ) -> Result<crate::town::TownBody> {
         let character = &self.character;
         let appearances = &self.appearances;
         let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
@@ -629,7 +680,10 @@ impl ActorView {
                     )?,
                     assets,
                 )?;
-                scene.sync_game_animation(id, &layer.animation, false, 1.)?;
+                // 5266DB..5266E9 将 +CC 的左向传到 5267FA。出血循环随角色实时转向。
+                let flip = mirrored
+                    && layer.owner == Some(dnf_game::character::active_status::ActiveStatus::Bleeding);
+                scene.sync_game_animation(id, &layer.animation, flip, 1.)?;
             }
             Ok(())
         };
@@ -666,6 +720,28 @@ impl ActorView {
             }
             Ok(())
         };
+        // 4A6FCA、4A72BE 在主体前后各绘制一次对应的层，保留相同的对象索引和时钟。
+        let draw_stationary = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+            for (index,(effect,alpha)) in actor.effects.stationary.iter().map(|e|(e,None))
+                .chain(actor.effects.flying.iter().map(|(e,a)|(e,Some(*a)))).enumerate() {
+                if effect.behind_body != back { continue; }
+                let at=world.screen_position(effect.position,Layer::Normal);
+                let path = assets.varied_animation(&effect.path, effect.variation, &effect.path)?;
+                let id = scene.add_control(Control::new(
+                    format!("stationary-{}-{index}", character.slot),
+                    at,
+                    Parameters::Animation {path},
+                )?,assets)?;
+                scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
+                if let Some(alpha)=alpha {scene.states[id.index()].animation_alpha=Some(alpha);}
+                if effect.clip_ground {
+                    // 643C21..643C99 只画地面线以上的两个剑身图层。
+                    scene.set_clip(id,Some([-at[0],-at[1],640,at[1].max(0)]))?;
+                }
+            }
+            Ok(())
+        };
+        draw_stationary(scene, assets, true)?;
         draw_status(scene, assets, true)?;
         draw_attached(scene, assets, true)?;
         let prefix = format!("actor-{}", character.slot);
@@ -674,6 +750,7 @@ impl ActorView {
         // 4A71FF、4A7213 只修正主体各层的提交坐标，不改变地图、碰撞或技能对象位置。
         let body = [screen[0] + actor.skill_environment.failure_motion.x, screen[1]];
         appearance.add(scene, assets, character, body, false, false)?;
+        scene.shadows.register(first..scene.states.len(), appearance.body_layer, screen, actor.runtime.position());
         // 5B7F80、5B78C0 仅对当前武器附加层写入首个有效覆盖，不替换已有动作着色。
         let resources = &actor.runtime.resources;
         let weapon_color = resources
@@ -691,9 +768,10 @@ impl ActorView {
                 scene.set_visible(id, false)?;
             }
             scene.states[id.index()].animation_color = color.map(|v| v.0).or(actor.effects.motion_color);
-            if color.is_none() && appearance.weapon_layers.contains(&number) {
-                scene.states[id.index()].animation_overlay = weapon_color;
-            }
+            let weapon = if color.is_none() && appearance.weapon_layers.contains(&number) {
+                weapon_color
+            } else { None };
+            scene.states[id.index()].animation_overlay = weapon.or(actor.effects.body_overlay);
             if let Some(alpha) = actor.effects.equipment_alpha {
                 scene.set_alpha(id, alpha)?;
             }
@@ -760,6 +838,7 @@ impl ActorView {
             .objects
             .effects
             .iter()
+            .filter(|effect| !effect.independent)
             .chain(
                 actor
                     .objects
@@ -782,10 +861,7 @@ impl ActorView {
             )?;
             scene.sync_game_animation(id, &effect.animation, !effect.right, effect.scale)?;
         }
-        for (i,(position,animation)) in actor.objects.map_animations.iter().enumerate(){
-            let id=scene.add_control(Control::new(format!("object-effect-{}-{i}",character.slot),world.screen_position(*position,Layer::Normal),Parameters::Animation{path:animation.path.clone()})?,assets)?;
-            scene.sync_game_animation(id,&animation.clock,false,1.)?;
-        }
+        self.draw_map_animations(scene, assets, world, actor)?;
         for (index, tail) in actor.effects.tails.iter().enumerate() {
             for (n, (slot, alpha, position)) in tail.samples().enumerate() {
                 let at = world.screen_position(position, Layer::Normal);
@@ -801,20 +877,7 @@ impl ActorView {
                 scene.states[id.index()].animation_alpha = Some(alpha);
             }
         }
-        for (index,effect) in actor.effects.stationary.iter().enumerate() {
-            let at=world.screen_position(effect.position,Layer::Normal);
-            let path = assets.varied_animation(&effect.path, effect.variation, &effect.path)?;
-            let id = scene.add_control(Control::new(
-                format!("stationary-{}-{index}", character.slot),
-                at,
-                Parameters::Animation {path},
-            )?,assets)?;
-            scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
-            if effect.clip_ground {
-                // 643C21..643C99 只画地面线以上的两个剑身图层。
-                scene.set_clip(id,Some([-at[0],-at[1],640,at[1].max(0)]))?;
-            }
-        }
+        draw_stationary(scene, assets, false)?;
         for (index, effect) in actor.effects.following.iter()
             .chain(actor.effects.recovery.iter().map(|v| &v.effect)).enumerate() {
             let base = actor.runtime.position();
@@ -854,6 +917,17 @@ impl ActorView {
             }
         }
         draw_attached(scene, assets, false)?;
+        // 77DF34 同一 ANI 按每个采样点各自的帧和缩放提交，镜像只影响横向坐标。
+        for (n, sample) in actor.effects.repeated.iter().enumerate() {
+            let fx = &actor.effects.animations[sample.slot];
+            let [x,y] = sample.offset;
+            let id=scene.add_control(Control::new(format!("actor-repeat-{}-{n}", character.slot),
+                [screen[0]+if mirrored {-x} else {x},screen[1]+y],
+                Parameters::Animation { path:fx.path.clone() })?,assets)?;
+            scene.sync_game_animation(id,&fx.animation,mirrored,sample.scale)?;
+            scene.seek_animation(id,sample.frame)?;
+            scene.set_alpha(id,sample.alpha)?;
+        }
         appearance.draw_title(
             scene,
             assets,
@@ -865,7 +939,12 @@ impl ActorView {
         if let Some(width) = actor.runtime.casting_gauge_width() {
             self.draw_casting_gauge(scene, assets, screen, actor.runtime.height, width)?;
         }
-        Ok(())
+        Ok(crate::town::TownBody {
+            actor: character.slot,
+            body: scene.id(first + appearance.body_layer)?,
+            first,
+            end: first + appearance.layers.len(),
+        })
     }
 }
 

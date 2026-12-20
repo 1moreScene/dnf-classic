@@ -114,6 +114,7 @@ pub enum PlayerSkillOutput {
     CoolTimeFailure,
     ResourceFailure,
     MpGuide,
+    OutOfRange([u16; 2]),
     Channel(dnf_protocol::skill::UseSkill),
 }
 pub struct PlayerSkillEnvironment {

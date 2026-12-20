@@ -127,6 +127,118 @@ impl HitRaster {
         })
     }
 
+    /// 同帧的粒子在局部坐标下合并取样。只处理可见区域的并集外框，不展开屏幕外的大图。
+    pub(super) fn transformed(
+        sprite: &Sprite,
+        anchor: [i32; 2],
+        style: SpriteStyle,
+        [x, y, w, h]: [i32; 4],
+        band: usize,
+    ) -> Self {
+        use rayon::prelude::*;
+        let (width, height) = (w as usize, h as usize);
+        let count = width * height;
+        let [sx, sy] = style.scale.map(f64::from);
+        let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
+        let [ox, oy] = anchor.map(f64::from);
+        let [l, t] = sprite.trim.map(f64::from);
+        // 放大时直接调制较小的源图。RGBA 取整后才计算混色，和逐粒子路径保持一致。
+        let tinted = (count > sprite.pixels.len() && style.rgba != [255; 4]).then(|| {
+            sprite
+                .pixels
+                .iter()
+                .map(|&p| modulate(p, style.rgba))
+                .collect::<Vec<_>>()
+        });
+        let source = tinted.as_deref().unwrap_or(&sprite.pixels);
+        let adjust = tinted.is_none() && style.rgba != [255; 4];
+        let sample = |idx: usize| {
+            let p = source[idx];
+            if adjust { modulate(p, style.rgba) } else { p }
+        };
+        // 轴对齐时同列共用一次除法。旋转时保持与 draw_sprite 相同的浮点运算顺序。
+        // BBC68F..BBC744 从裁剪起点到锚点铺满源图，两半共用一条边。旋转展开仍走逐点路径。
+        let (flip_x, flip_y) = (matches!(style.flip, 1 | 3), matches!(style.flip, 2 | 3));
+        let (rx, ry) = ((ox + l).abs(), (oy + t).abs());
+        let ux = if flip_x { sprite.width as f64 / rx } else { 1. };
+        let uy = if flip_y {
+            sprite.height as f64 / ry
+        } else {
+            1.
+        };
+        let columns: Vec<_> = if sin == 0. && cos == 1. {
+            (x..x + w)
+                .map(|i| {
+                    let px = (f64::from(i) + 0.5) / sx;
+                    let u = if flip_x {
+                        (rx - px.abs()) * ux
+                    } else {
+                        px - ox - l
+                    };
+                    (u.floor() as i64) as usize
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut samples = vec![[0; 4]; count];
+        let mut rows = vec![(0, 0); height];
+        samples
+            .par_chunks_mut(band * width)
+            .zip(rows.par_chunks_mut(band))
+            .enumerate()
+            .for_each(|(index, (pixels, spans))| {
+                for (n, (line, range)) in pixels.chunks_exact_mut(width).zip(spans).enumerate() {
+                    let dy = f64::from(y) + (index * band + n) as f64 + 0.5;
+                    if columns.is_empty() {
+                        let a = dy * sin;
+                        let b = dy * cos;
+                        for (i, out) in line.iter_mut().enumerate() {
+                            let dx = f64::from(x) + i as f64 + 0.5;
+                            let u = ((dx * cos + a) / sx - ox - l).floor() as i64;
+                            let v = ((-dx * sin + b) / sy - oy - t).floor() as i64;
+                            if (u as usize) < sprite.width && (v as usize) < sprite.height {
+                                *out = sample(v as usize * sprite.width + u as usize);
+                            }
+                        }
+                    } else {
+                        let py = dy / sy;
+                        let v = if flip_y {
+                            (ry - py.abs()) * uy
+                        } else {
+                            py - oy - t
+                        };
+                        let v = (v.floor() as i64) as usize;
+                        if v >= sprite.height {
+                            continue;
+                        }
+                        for (&u, out) in columns.iter().zip(line.iter_mut()) {
+                            if u < sprite.width {
+                                *out = sample(v * sprite.width + u);
+                            }
+                        }
+                    }
+                    *range = span(line, |p| p[3] != 0);
+                }
+            });
+        let pixels = if style.effect == 2 {
+            let mut data = vec![0; count];
+            blend::add_alpha_row(&mut data, &samples, 255);
+            Pixels::Add(data)
+        } else {
+            Pixels::Alpha {
+                normal: samples,
+                reversed: Vec::new(),
+            }
+        };
+        Self {
+            offset: [x, y],
+            width,
+            rows,
+            pixels,
+        }
+    }
+
     /// 以原 ANI 锚点翻转，返回屏幕覆盖矩形。只裁掉确定无贡献的首尾透明像素。
     pub(super) fn bounds(&self, [x, y]: [i32; 2], mirror: bool) -> [i32; 4] {
         let width = self.width as i32;

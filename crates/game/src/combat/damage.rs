@@ -93,6 +93,9 @@ pub struct DamageEvent {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct DamageRules {
+    /// 同一份 ETC 的场景表由各技能共享，普通伤害探针直接传入场景倍率。
+    #[cfg_attr(feature = "probe", serde(skip))]
+    pub pvp_equalization: Option<std::sync::Arc<dnf_pvf::parameter::PvpEqualization>>,
     pub physical_strength_divisor: f32,
     pub magical_intelligence_divisor: f32,
     pub strength_addition_divisor: f32,

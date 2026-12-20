@@ -47,7 +47,8 @@ pub(super) struct ResultWindow {
     pub(super) reward: ClearReward,
     layout: dnf_pvf::sd::Document,
     seat: u8,
-    started: Option<i32>,
+    last_wall: Option<i32>,
+    dealing: bool,
     pub(super) elapsed: i32,
     pub(super) owners: [u8; 4],
     pending: Option<u8>,
@@ -74,7 +75,8 @@ impl ResultWindow {
             reward,
             layout,
             seat,
-            started: None,
+            last_wall: None,
+            dealing: false,
             elapsed: 0,
             owners: [u8::MAX; 4],
             pending: None,
@@ -174,7 +176,8 @@ impl ResultWindow {
 
     /// AA3730 使用类型 1，免费牌和黄金牌独立选择，超时仅自动选免费牌。
     fn choose_paid(&mut self, card: u8) -> Option<(u16, Vec<u8>)> {
-        if !(self.cards_at..self.cards_at + CARD_WAIT).contains(&self.elapsed)
+        if self.rights.is_none()
+            || !(self.cards_at..self.cards_at + CARD_WAIT).contains(&self.elapsed)
             || self.reward.cost == 0
             || self.paid_pending.is_some()
             || self.paid.contains(&self.seat)
@@ -195,12 +198,23 @@ impl ResultWindow {
             .map(|v| v.1)
     }
 
-    /// 73 的四个席位只要出现零就关闭前两个选项，空席为 FFFF。
-    pub(super) fn rights(&mut self, values: [u16; 4]) {
-        self.rights = Some(!values.contains(&0));
+    /// 419F8A…419FAA 收到 72 才切换到发牌阶段，丢弃等队友期间的时间。
+    pub(super) fn score_scrolled(&mut self) {
+        if !self.dealing && self.elapsed == self.cards_at - DEAL {
+            self.dealing = true;
+            self.last_wall = None;
+        }
     }
 
-    /// AA24FC 请求评分结束，AA3790 在发牌时读取全队疲劳状态。跨阶段大帧按顺序发送。
+    /// 419FB4 → AA7A20 收到 73 才进入阶段六。疲劳出现零则禁用前两项，空席为 FFFF。
+    pub(super) fn rights(&mut self, values: [u16; 4]) {
+        if self.dealing && self.elapsed == self.cards_at && self.rights.is_none() {
+            self.rights = Some(!values.contains(&0));
+            self.last_wall = None;
+        }
+    }
+
+    /// AA24FC 和 AA3790 各发送一次，计时停在对应门槛时不会重发。
     pub(super) fn commands(&self, previous: i32, out: &mut Vec<(u16, Vec<u8>)>) {
         use dnf_protocol::dungeon::*;
         for (at, op) in [
@@ -215,7 +229,7 @@ impl ResultWindow {
 
     /// AA5F71 已有免费牌、等待自己应答或该牌已被占用时不再提交。
     fn choose(&mut self, card: u8) -> Option<(u16, Vec<u8>)> {
-        if self.elapsed < self.cards_at
+        if self.rights.is_none()
             || self.pending.is_some()
             || self.owners.contains(&self.seat)
             || self.owners.get(usize::from(card)) != Some(&u8::MAX)
@@ -228,7 +242,13 @@ impl ResultWindow {
 
     /// AA8398 到 AA83C8 的四秒选择期结束后，沿用项目的免费牌领取策略，优先本人席位。
     pub(super) fn update(&mut self, wall: i32) -> Option<(u16, Vec<u8>)> {
-        self.elapsed = wall.wrapping_sub(*self.started.get_or_insert(wall)).max(0);
+        let delta = wall.wrapping_sub(self.last_wall.replace(wall).unwrap_or(wall)).max(0);
+        self.elapsed = self.elapsed.saturating_add(delta);
+        if self.rights.is_none() {
+            let limit = if self.dealing { self.cards_at } else { self.cards_at - DEAL };
+            self.elapsed = self.elapsed.min(limit);
+            return None;
+        }
         if self.elapsed < self.cards_at + CARD_WAIT || self.automatic_rejected {
             return None;
         }
@@ -274,8 +294,8 @@ impl ResultWindow {
             t if t < OPEN => "waiting",
             t if t < RANK => "score",
             t if t < EXPERIENCE => "rank",
-            t if t < self.cards_at - DEAL => "experience",
-            t if t < self.cards_at => "deal",
+            _ if !self.dealing => "experience",
+            _ if self.rights.is_none() => "deal",
             t if t >= self.fade_at() + EPLP_DELAY => "finished",
             _ if self.owners.contains(&self.seat) => "revealed",
             _ => "cards",
@@ -387,9 +407,9 @@ impl DungeonScene {
             assets,
             opacity: 255,
         };
-        if w.elapsed < w.cards_at - DEAL {
+        if !w.dealing {
             panel.score(w, &self.report, self.combat.battle.score.hit_count())?;
-        } else if w.elapsed < w.cards_at {
+        } else if w.rights.is_none() {
             panel.deal(w.elapsed - w.cards_at + DEAL)?;
         } else if w.elapsed < w.fade_at() + CARD_FADE {
             let mut players = [None; 4];
@@ -862,6 +882,29 @@ impl Panel<'_> {
 mod tests {
     use super::*;
 
+    /// 大帧不能跳过 72、73，应答到达才重启各阶段计时，等待时不能选牌。
+    fn open_cards(w: &mut ResultWindow, start: i32) -> i32 {
+        let mut commands = Vec::new();
+        let deal = start.wrapping_add(w.cards_at);
+        w.update(deal);
+        w.commands(0, &mut commands);
+        assert_eq!(w.stage(), "experience");
+        assert_eq!(w.choose(0), None);
+        w.score_scrolled();
+        w.update(deal);
+        let previous = w.elapsed;
+        let ready = deal.wrapping_add(DEAL);
+        w.update(ready);
+        w.commands(previous, &mut commands);
+        assert_eq!(w.stage(), "deal");
+        assert_eq!(w.choose(0), None);
+        assert_eq!(w.choose_paid(0), None);
+        assert_eq!(commands, [(72, vec![]), (73, vec![])]);
+        w.rights([1; 4]);
+        w.update(ready);
+        ready
+    }
+
     /// 无变化的私有应答释放选中状态，其他玩家抢到无关卡位的广播则继续等待。
     #[test]
     fn review_rejected_card() -> Result<()> {
@@ -869,7 +912,7 @@ mod tests {
         let assets = Assets::open(&root)?;
         let mut w = ResultWindow::new(&assets, ClearReward::default(), 0)?;
         w.update(0);
-        w.update(w.cards_at);
+        let ready = open_cards(&mut w, 0);
         assert!(w.choose(0).is_some());
         let owners = [255, 1, 255, 255];
         w.confirm(owners);
@@ -877,7 +920,7 @@ mod tests {
         w.confirm(owners);
         assert!(w.choose(2).is_some());
         w.confirm(owners);
-        let end = w.cards_at + CARD_WAIT;
+        let end = ready + CARD_WAIT;
         assert!(w.update(end).is_some());
         w.confirm(owners);
         assert!(w.update(end + 1).is_none());
@@ -903,7 +946,7 @@ mod tests {
         let start = i32::MAX - 10;
         assert_eq!(w.update(start), None);
         assert_eq!(w.choose(1), None);
-        let ready = start.wrapping_add(w.cards_at);
+        let ready = open_cards(&mut w, start);
         assert_eq!(w.update(ready), None);
         assert_eq!(w.choose(4), None);
         assert_eq!(w.choose(1), Some((SELECT_CARD, vec![0, 1])));

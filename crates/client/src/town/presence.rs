@@ -336,3 +336,138 @@ impl TownScene {
         Ok(changed)
     }
 }
+
+impl TownScene {
+    /// B1C082、54A070 对当前场景直接更换酒馆地图，首次进入还会经过 444651。
+    pub(crate) fn load_waiting_map(&mut self, assets: &mut Assets, entering: bool) -> Result<()> {
+        use dnf_pvf::town::Map;
+        const PUB: &str = "map/hendonmyre/hendon_pub_pvp.map";
+        if self.map_path != PUB {
+            assets.mount("dungeon-pvp-resources.json")?;
+            let map = Map::parse(&assets.pvf.read(PUB)?)?;
+            let world = super::MapScene::load_in_scene(
+                assets,
+                PUB.into(),
+                map,
+                Vec::new(),
+                None,
+                self.world.object_scene,
+            )?;
+            self.world = world;
+            if entering {
+                let grade = assets.effect_monitor.frame(assets.options.game.0[3]).grade;
+                self.world.shadow_type = self.world.shadow_type.activate(grade);
+            }
+            self.cutscene = None;
+            self.storage = None;
+            self.residents.clear();
+            self.private = true;
+            self.players.clear();
+            self.identities.clear();
+            self.destination_mark = None;
+            self.last_gate = None;
+            self.last_tick_ms = 0;
+            self.clear_input();
+        }
+        Ok(())
+    }
+
+    /// B1BFA8 单独装入待机酒馆，B1C070 在入房和结果阶段结束时重新绑定，保留服务器城镇回程位置。
+    pub(crate) fn prepare_pvp(
+        &mut self,
+        assets: &mut Assets,
+        room: &dnf_protocol::pvp::PvpRoomInfo,
+        local: &Character,
+        characters: &std::collections::BTreeMap<u16, Character>,
+    ) -> Result<()> {
+        self.load_waiting_map(assets, true)?;
+        let seat = room.seat(self.entry.actor_id).ok_or_else(||anyhow::anyhow!("missing local PVP seat"))?;
+        let previous = std::mem::take(&mut self.pvp_seats);
+        self.pvp_seats[seat] = Some(self.entry.actor_id);
+        if previous[seat] != Some(self.entry.actor_id) {
+            let position = self.pvp_position(assets, self.entry.actor_id, seat, local)?;
+            self.player = CNRDVirtualCharacter::entered(position, super::MovementDirection::Right)?;
+            self.motion = self.player.motion_state();
+            self.follow_world(position);
+        }
+        // 只按 41/43 确认的当前房间生成对象，身份可晚于名单到达。退席和换房必须立即回收。
+        self.players
+            .retain(|id, _| room.seat(*id).is_some());
+        for (slot, seat) in room.seats.changes.iter().enumerate() {
+            let id = seat.actor;
+            if id == dnf_protocol::pvp::EMPTY || id == self.entry.actor_id {
+                continue;
+            }
+            let Some(who) = characters.get(&id) else {
+                continue;
+            };
+            let mut character = who.clone();
+            character.slot = id;
+            town_appearance(&mut character)?;
+            self.pvp_seats[slot] = Some(id);
+            if previous[slot] == Some(id)
+                && self
+                    .players
+                    .get(&id)
+                    .is_some_and(|u| u.character == character)
+            {
+                continue;
+            }
+            let position = self.pvp_position(assets, id, slot, &character)?;
+            let mut player =
+                CNRDVirtualCharacter::entered(position, super::MovementDirection::Right)?;
+            let appearances = load_motions(assets, &character)?;
+            let career = crate::appearance::career::Effects::load(assets, appearances[0].career)?;
+            if let Some(user) = self.players.get_mut(&id) {
+                user.motion = player.motion_state();
+                user.player = player;
+                user.appearances = appearances;
+                user.career = career;
+                user.character = character;
+            } else {
+                self.players.insert(
+                    id,
+                    TownPlayer {
+                        character,
+                        motion: player.motion_state(),
+                        player,
+                        appearances,
+                        career,
+                        balloon: Default::default(),
+                        effects: Default::default(),
+                        activity: 0,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+    /// B1C183 → 48F720 使用第零个通道，坐标由 491601 → 92ACD0 从本图 pathgate pos 构造。
+    fn pvp_position(
+        &self,
+        assets: &Assets,
+        id: u16,
+        slot: usize,
+        who: &Character,
+    ) -> Result<[i32; 2]> {
+        use anyhow::Context;
+        use dnf_game::dungeon::{Direction, PathGate};
+        let gate = PathGate {
+            direction: Direction::Left,
+            position: self
+                .map
+                .dungeon
+                .pathgate_pos
+                .context("missing PVP waiting gate")?[0],
+            object: -1,
+            destination: None,
+        };
+        let (_, document) = dnf_pvf::character::Document::for_job(&assets.pvf, who.job)?;
+        // 56C585 → B1BB09 将从零开始的席位写入 +2BA4，B1C168 → 7A7E50 读取后乘以 UID。
+        self.collision_map.spawn_seeded(
+            u32::from(id) * u32::try_from(slot)?,
+            document.width,
+            gate.area(),
+        )
+    }
+}

@@ -21,6 +21,21 @@ const MACHINE: WindowKind = WindowKind::Resident(11);
 const CONFIRM: WindowKind = WindowKind::Popup(84);
 const RESULT: WindowKind = WindowKind::Popup(85);
 
+// CFBB80..CFBBDF 的四段时间同时控制发光和命令 83 的发送。
+const WIND_UP: u64 = 4000;
+const FLASH_IN: u64 = 100;
+const FLASH_HOLD: u64 = 300;
+const FLASH_OUT: u64 = 1500;
+const DURATION: u64 = WIND_UP + FLASH_IN + FLASH_HOLD + FLASH_OUT;
+
+// 97D208..97D2ED 按盖板、右灯、左灯、双灯的顺序加色绘制，原点已扣除 (31, 90)。
+const LIGHTS: [(&str, i32, i32, i32); 4] = [
+    ("upgrade:flash", 7, 69, 37),
+    ("upgrade:right-light", 55, 156, 64),
+    ("upgrade:left-light", 54, 136, 64),
+    ("upgrade:pair-light", 56, 136, 64),
+];
+
 #[derive(Clone, Debug)]
 struct UpgradeResult {
     result: u8,
@@ -35,7 +50,7 @@ pub(super) struct UpgradeWindow {
     selecting: bool,
     scroll: Option<ItemAddress>,
     selected: Option<(Item, Quote)>,
-    pending: Option<Request>,
+    swap_lights: bool,
     running: Option<(Request, u64)>,
     waiting: bool,
     result: Option<UpgradeResult>,
@@ -45,6 +60,41 @@ pub(super) struct UpgradeWindow {
 }
 
 impl UpgradeWindow {
+    /// 97D00A..97D1D2 按启动后的毫秒计时。前四秒逐段加速，随后两灯一起闪亮、保持、渐隐。
+    fn light_alpha(&self) -> [u8; 4] {
+        use std::f64::consts::TAU;
+        let Some((_, start)) = self.running else {
+            return [0; 4];
+        };
+        let t = self.clock.saturating_sub(start);
+        let pulse = |ms: u64, period: u64| (ms as f64 * TAU / period as f64).sin();
+        if t < WIND_UP {
+            let interval = WIND_UP / 4;
+            let band = t / interval;
+            let wave = ((pulse(t, interval >> band) + 1.) * 127.) as u8;
+            let other = (210 - 45 * band as u8).saturating_sub(wave);
+            return if band > 0 && self.swap_lights {
+                [0, other, wave, 0]
+            } else {
+                [0, wave, other, 0]
+            };
+        }
+        let fade = |ms, period| ((1. - pulse(ms, period * 4)) * 255.) as u8;
+        if t < WIND_UP + FLASH_IN {
+            let flash = fade(t - WIND_UP + FLASH_IN, FLASH_IN);
+            return [flash, 127, 127, flash];
+        }
+        let end = WIND_UP + FLASH_IN + FLASH_HOLD;
+        let flash = if t < end {
+            255
+        } else if t <= DURATION {
+            fade(t - end, FLASH_OUT)
+        } else {
+            0
+        };
+        [flash, 0, 0, flash]
+    }
+
     /// 97D3FB..97D9B3 的三层加法绘制。符文用全局时钟，能量层与结束段分别从启动、发包时计时。
     fn amplify_light(
         &self,
@@ -118,7 +168,7 @@ impl UpgradeWindow {
 }
 
 impl GameUi {
-    /// 常驻机器和从背包右键使用的净化书、赋予书、扭转书都独占下一次装备选择。
+    /// 常驻机器与右键使用的卷轴共用操作类型，实际是否选择装备另由指针状态决定。
     pub(crate) fn upgrade_active(&self) -> bool {
         self.upgrade.operation.is_some()
     }
@@ -147,7 +197,7 @@ impl GameUi {
     }
     /// 复用模态门，不能点穿确认窗。
     pub(super) fn upgrade_confirming(&self) -> bool {
-        self.upgrade.result.is_some() || self.upgrade.pending.is_some()
+        self.upgrade.result.is_some() || self.manager.find(CONFIRM).is_some()
     }
     /// 97D9D0 回收机器持有的槽位及其确认框。
     pub(super) fn close_upgrade(&mut self) -> Result<()> {
@@ -163,16 +213,28 @@ impl GameUi {
         self.manager.proc();
         Ok(())
     }
-    /// 取消确认后允许重选；从背包使用的卷轴不持有常驻窗口。
+    /// 9B3548 取消确认后恢复原操作。丢弃旧报价，卷轴没有常驻窗口。
     fn cancel_upgrade(&mut self) -> Result<()> {
         if self.manager.find(MACHINE).is_none() {
             return self.close_upgrade();
         }
-        self.upgrade.pending = None;
+        self.upgrade.selected = None;
         self.manager.close_popup_type(84)?;
         self.manager.proc();
         Ok(())
     }
+    /// 9B3AA6..9B3AC7 收到库存变化时撤销已失效的确认，不将同槽新装备当成原目标。
+    pub(crate) fn refresh_upgrade_target(&mut self) -> Result<bool> {
+        if self.manager.find(CONFIRM).is_some()
+            && let Some((item, _)) = &self.upgrade.selected
+            && self.data.inventory.item(0, item.slot) != Some(item)
+        {
+            self.cancel_upgrade()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Escape 依次取消确认和关店，避免后续处理切换系统菜单。
     pub(super) fn upgrade_key(&mut self, key: &str) -> Result<bool> {
         if !self.upgrade_active() {
@@ -211,7 +273,8 @@ impl GameUi {
         self.manager.open(WindowKind::Resident(0), [334, 40])?;
         self.inventory.select(0)?;
         self.upgrade.operation = Some(Operation::Upgrade(amp));
-        self.upgrade.selecting = true;
+        // 97F0F0 先用普通手形，97EEE8、97EF1D 在点击按钮后切换。
+        self.upgrade.selecting = false;
         Ok(())
     }
     /// 433110..4331BB 仅对已知角色显示原文，物品名与确认窗共用 EQU 解析。
@@ -324,39 +387,46 @@ impl GameUi {
             Ok(handled)
         };
         for e in events {
-            if let Some(req) = self.upgrade.pending {
-                if matches!(e.kind, EventKind::Clicked)
-                    && self
-                        .manager
-                        .find(CONFIRM)
-                        .is_some_and(|h| Some(h.generation) == e.window_generation)
+            if let Some(confirm) = self.manager.find(CONFIRM) {
+                if !matches!(e.kind, EventKind::Clicked)
+                    || Some(confirm.generation) != e.window_generation
                 {
-                    if e.name == "upgrade:accept" {
-                        let current = self.upgrade_request();
-                        self.cancel_upgrade()?;
-                        if current == Ok(req) {
-                            if self.manager.find(MACHINE).is_some()
-                                && let Operation::Upgrade(amp) = req.operation
-                            {
-                                scene.audio.play(if amp {
-                                    "EQUIP_STRENGTHEN2"
-                                } else {
-                                    "EQUIP_STRENGTHEN"
-                                });
-                                self.upgrade.finishing = None;
-                                self.upgrade.clock = scene.elapsed_ms;
-                                self.upgrade.running = Some((req, scene.elapsed_ms));
-                                return Ok(handled);
-                            }
-                            return Ok((true, Some(req)));
-                        }
-                        return notice(current.err().unwrap_or(1657));
-                    }
-                    if matches!(e.name.as_str(), "upgrade:close" | "upgrade:cancel") {
-                        self.cancel_upgrade()?;
-                    }
+                    continue;
                 }
-                continue;
+                if matches!(e.name.as_str(), "upgrade:close" | "upgrade:cancel") {
+                    self.cancel_upgrade()?;
+                    return Ok(handled);
+                }
+                if e.name != "upgrade:accept" {
+                    continue;
+                }
+                // 9B35A0..9B3658 确认时才把目标交给机器。重查实例、金币和材料。
+                let current = self.upgrade_request();
+                if self.upgrade.scroll.is_some() {
+                    self.close_upgrade()?;
+                    return match current {
+                        Ok(req) => Ok((true, Some(req))),
+                        Err(id) => notice(id),
+                    };
+                }
+                self.manager.close(confirm)?;
+                self.manager.proc();
+                let req = match current {
+                    Ok(req) => req,
+                    Err(id) => {
+                        self.upgrade.selected = None;
+                        return notice(id);
+                    }
+                };
+                let Operation::Upgrade(amp) = req.operation else {
+                    anyhow::bail!("invalid machine operation");
+                };
+                scene.audio.play(if amp { "EQUIP_STRENGTHEN2" } else { "EQUIP_STRENGTHEN" });
+                self.upgrade.finishing = None;
+                self.upgrade.clock = scene.elapsed_ms;
+                self.upgrade.swap_lights = rand::random();
+                self.upgrade.running = Some((req, scene.elapsed_ms));
+                return Ok(handled);
             }
             if let EventKind::ItemRightClicked(a) = e.kind
                 && a.space == 0
@@ -391,99 +461,90 @@ impl GameUi {
                 self.close_upgrade()?;
                 return Ok(handled);
             }
-            if let EventKind::ItemPicked(a) | EventKind::ItemRightClicked(a) = e.kind {
-                if a.space != 0 {
-                    return notice(match op {
-                        Operation::Upgrade(false) => 1651,
-                        Operation::Upgrade(true) => 21302,
-                        Operation::Purify => 21322,
-                        Operation::Invest(true) => 21323,
-                        Operation::Invest(false) => 21324,
-                    });
-                }
-                // A4680B..A46951 的快捷栏错误按当前操作区分。
-                if QUICK_ITEM_SLOTS.contains(&a.slot) {
-                    return notice(match op {
-                        Operation::Upgrade(false) => 8005,
-                        Operation::Upgrade(true) => 21303,
-                        Operation::Purify => 21325,
-                        Operation::Invest(true) => 21326,
-                        Operation::Invest(false) => 21327,
-                    });
-                }
-                // 952531..952891 先区分装备与非装备，称号有独立的提示。
-                let invalid = match op {
-                    Operation::Upgrade(false) => (1652, 1664),
-                    Operation::Upgrade(true) => (21331, 21335),
-                    Operation::Purify => (21332, 21336),
-                    Operation::Invest(true) => (21333, 21337),
-                    Operation::Invest(false) => (21334, 21338),
-                };
-                let Some(equ) = active
-                    .catalog
-                    .0
-                    .get(&a.id)
-                    .filter(|_| EQUIPMENT_SLOTS.contains(&a.slot))
-                else {
-                    return notice(invalid.0);
-                };
-                if equ.slot == 10 {
-                    return notice(invalid.1);
-                }
-                let Some(target) = self
-                    .data
-                    .inventory
-                    .item(a.space, a.slot)
-                    .filter(|i| i.id == a.id)
-                else {
-                    return notice(1657);
-                };
-                // 952586、9525B0、95272A、952758 分辨无选项和未净化状态。
-                match (op, target.enhance_type) {
-                    (Operation::Upgrade(false), ty) if ty != 0 => return notice(19139),
-                    (Operation::Upgrade(true), 0) => return notice(19138),
-                    (Operation::Invest(true), 0) => return notice(19122),
-                    (Operation::Upgrade(true), ty) if dnf_game::inventory::is_unpurified(ty) => {
-                        return notice(21304);
-                    }
-                    (Operation::Invest(true), ty) if dnf_game::inventory::is_unpurified(ty) => {
-                        return notice(19136);
-                    }
-                    _ => {}
-                }
-                let q = match rules.upgrade_quote(
-                    &assets.pvf,
-                    &active.catalog,
-                    target,
-                    op,
-                    self.upgrade.scroll.map_or(0, |m| m.id),
-                ) {
-                    Ok(q) => q,
-                    Err(code) => return notice(error(op, code)),
-                };
-                self.upgrade.selected = Some((target.clone(), q));
-                self.upgrade.selecting = false;
-                if self.upgrade.scroll.is_none() {
+            // 95293D、9525CC 记录选择来源，取消确认时只有按钮选择恢复操作指针。
+            let from_machine = self.manager.find(MACHINE)
+                .is_some_and(|h| Some(h.generation) == e.window_generation);
+            let a = match e.kind {
+                EventKind::Clicked if from_machine && e.name == "upgrade:start" => {
+                    self.upgrade.selecting = true;
                     return Ok(handled);
                 }
-            } else if !(matches!(e.kind, EventKind::Clicked)
-                && e.name == "upgrade:start"
-                && self
-                    .manager
-                    .find(MACHINE)
-                    .is_some_and(|h| Some(h.generation) == e.window_generation))
-            {
-                continue;
+                EventKind::ItemPicked(a) if self.upgrade_cursor() == Some(scene.cursor_action) => a,
+                EventKind::UpgradeDrop(a) if from_machine => a,
+                _ => continue,
+            };
+            if a.space != 0 {
+                return notice(match op {
+                    Operation::Upgrade(false) => 1651,
+                    Operation::Upgrade(true) => 21302,
+                    Operation::Purify => 21322,
+                    Operation::Invest(true) => 21323,
+                    Operation::Invest(false) => 21324,
+                });
             }
-            match self.upgrade_request() {
-                Err(id) => return notice(id),
-                Ok(req) => {
-                    self.manager
-                        .open(CONFIRM, scene.pointer.unwrap_or_default())?;
-                    self.upgrade.pending = Some(req);
-                    return Ok(handled);
+            // A4680B..A46951 的快捷栏错误按当前操作区分。
+            if QUICK_ITEM_SLOTS.contains(&a.slot) {
+                return notice(match op {
+                    Operation::Upgrade(false) => 8005,
+                    Operation::Upgrade(true) => 21303,
+                    Operation::Purify => 21325,
+                    Operation::Invest(true) => 21326,
+                    Operation::Invest(false) => 21327,
+                });
+            }
+            // 952531..952891 先区分装备与非装备，称号有独立的提示。
+            let invalid = match op {
+                Operation::Upgrade(false) => (1652, 1664),
+                Operation::Upgrade(true) => (21331, 21335),
+                Operation::Purify => (21332, 21336),
+                Operation::Invest(true) => (21333, 21337),
+                Operation::Invest(false) => (21334, 21338),
+            };
+            let Some(equ) = active
+                .catalog
+                .0
+                .get(&a.id)
+                .filter(|_| EQUIPMENT_SLOTS.contains(&a.slot))
+            else {
+                return notice(invalid.0);
+            };
+            if equ.slot == 10 {
+                return notice(invalid.1);
+            }
+            let Some(target) = self
+                .data
+                .inventory
+                .item(a.space, a.slot)
+                .filter(|i| i.id == a.id)
+            else {
+                return notice(1657);
+            };
+            // 952586、9525B0、95272A、952758 分辨无选项和未净化状态。
+            match (op, target.enhance_type) {
+                (Operation::Upgrade(false), ty) if ty != 0 => return notice(19139),
+                (Operation::Upgrade(true), 0) => return notice(19138),
+                (Operation::Invest(true), 0) => return notice(19122),
+                (Operation::Upgrade(true), ty) if dnf_game::inventory::is_unpurified(ty) => {
+                    return notice(21304);
                 }
+                (Operation::Invest(true), ty) if dnf_game::inventory::is_unpurified(ty) => {
+                    return notice(19136);
+                }
+                _ => {}
             }
+            let q = match rules.upgrade_quote(
+                &assets.pvf,
+                &active.catalog,
+                target,
+                op,
+                self.upgrade.scroll.map_or(0, |m| m.id),
+            ) {
+                Ok(q) => q,
+                Err(code) => return notice(error(op, code)),
+            };
+            self.manager.open(CONFIRM, scene.pointer.unwrap_or_default())?;
+            self.upgrade.selected = Some((target.clone(), q));
+            return Ok(handled);
         }
         Ok((self.upgrade_confirming(), None))
     }
@@ -512,7 +573,13 @@ impl GameUi {
             self.upgrade.frame = frame;
         }
         let (request, start) = self.upgrade.running?;
-        if !ready || now.saturating_sub(start) <= 4000 + 100 + 300 + 1500 {
+        // 在两次外壳换帧之间仅改四个控件的透明度，避免每毫秒重建整套窗口。
+        if !*dirty && let Some(lights) = scene.upgrade_lights {
+            for (id, alpha) in lights.into_iter().zip(self.upgrade.light_alpha()) {
+                scene.states[id.index()].alpha = alpha;
+            }
+        }
+        if !ready || now.saturating_sub(start) <= DURATION {
             return None;
         }
         self.upgrade.running = None;
@@ -814,7 +881,9 @@ impl GameUi {
                 )?;
             }
         }
-        if let Some((item, _)) = &self.upgrade.selected {
+        if (self.upgrade.running.is_some() || self.upgrade.waiting)
+            && let Some((item, _)) = &self.upgrade.selected
+        {
             let pos = if amp {
                 [x + 102, y + 61]
             } else {
@@ -836,6 +905,16 @@ impl GameUi {
                 [x + 82, y + 47],
             )?;
             layout::image(scene, assets, "upgrade:cover", path, 2, [x + 69, y + 37])?;
+            if self.upgrade.running.is_some() {
+                let mut lights = [frame.first; LIGHTS.len()];
+                for (i, (name, index, dx, dy)) in LIGHTS.into_iter().enumerate() {
+                    lights[i] = layout::additive_image(scene, assets, name, path, index, [x + dx, y + dy])?;
+                }
+                for (id, alpha) in lights.into_iter().zip(self.upgrade.light_alpha()) {
+                    scene.set_alpha(id, alpha)?;
+                }
+                scene.upgrade_lights = Some(lights);
+            }
         }
         let start = layout::numbered_button(
             scene,
@@ -848,9 +927,7 @@ impl GameUi {
         )?;
         scene.set_disabled(
             start,
-            self.upgrade.selected.is_none()
-                || self.upgrade.running.is_some()
-                || self.upgrade.waiting,
+            self.upgrade.running.is_some() || self.upgrade.waiting,
         )?;
         layout::numbered_button(
             scene,
@@ -861,6 +938,9 @@ impl GameUi {
             [x + 115, y + 122],
             12,
         )?;
+        if !self.upgrade_confirming() && self.upgrade.running.is_none() && !self.upgrade.waiting {
+            scene.items.upgrade_drop = Some(frame.first);
+        }
         frame.finish(scene, window.handle.generation, focused)
     }
 }

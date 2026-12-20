@@ -379,7 +379,7 @@ impl ActiveStatuses {
     }
 
     /// 换房只保留随行角色来源，APC 改号时一并迁移状态归属，不让地图行继承旧身份。
-    pub fn transfer_sources(&mut self, members: &[Option<u16>; 4], apcs: &std::collections::BTreeMap<u16, u16>) {
+    pub fn transfer_sources(&mut self, members: &[Option<u16>], apcs: &std::collections::BTreeMap<u16, u16>) {
         self.map_sources(|[net, uid]| {
             if net != dnf_protocol::peer::APC_NETWORK { return None; }
             if members.contains(&Some(uid)) { return Some([net, uid]); }
