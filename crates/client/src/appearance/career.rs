@@ -4,7 +4,7 @@ use anyhow::Result;
 use dnf_game::{
     character::movement::MovementDirection,
     particle::Emitter,
-    particle_scene::{GraphicSource, ParticleScene},
+    particle_scene::{GraphicSource, ParticleParent, ParticleScene},
 };
 use dnf_pvf::ui::{Control, Parameters};
 use std::sync::Arc;
@@ -108,11 +108,47 @@ fn career_actions() -> Result<()> {
     Ok(())
 }
 
+/// 待机后在同一时刻平移和转身。存活粒子随脚底移动，停发后仍按原年龄结束。
+#[cfg(test)]
+#[test]
+fn soulbringer_particles_follow_character() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let assets = Assets::open(&root)?;
+    for left in [false, true] {
+        let mut effect = Effects::load(&assets, Some((0, 2)))?;
+        let mut particles = ParticleScene::default();
+        let mut objects = dnf_game::passive_object::ObjectWorld::default();
+        for now in (0..=400).step_by(20) {
+            effect.advance(&mut particles, now, [80, 120, 0], left, true, MovementDirection::Stopped)?;
+            particles.advance(&assets.pvf, &mut objects, now)?;
+        }
+        let before: Vec<_> = particles.particles.iter().map(|p| p.motion.spawn.position).collect();
+        assert!(!before.is_empty());
+        let delta = [if left { -52 } else { 52 }, 7, 11];
+        effect.advance(&mut particles, 400, [80 + delta[0], 127, 11], !left, false,
+            if left { MovementDirection::Left } else { MovementDirection::Right })?;
+        particles.advance(&assets.pvf, &mut objects, 400)?;
+        assert_eq!(particles.particles.len(), before.len());
+        for (particle, old) in particles.particles.iter().zip(before) {
+            assert_eq!(particle.motion.spawn.position, std::array::from_fn(|i| old[i] + delta[i] as f32));
+        }
+        // random range 还会改变每枚粒子的寿命，按 PTL 的最大偏移等到全部过期。
+        let lifetime = particles.particles.iter().map(|p| {
+            let doc = &p.document;
+            doc.life.unwrap() * (1000 + doc.random_range * 10 / 2) / 1000
+        }).max().unwrap();
+        particles.advance(&assets.pvf, &mut objects, 400 + lifetime + 1)?;
+        assert!(particles.particles.is_empty());
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub(crate) struct Effects {
     career: Option<(u8, u8)>,
     source: Option<Arc<GraphicSource>>,
     clocks: Vec<([i32; 3], Option<Emitter>)>,
+    parent: ParticleParent,
     last: Option<i32>,
     alpha: i32,
     bob: i32,
@@ -155,7 +191,7 @@ impl Effects {
         Ok(effect)
     }
 
-    /// 4B7172、4ECE9F 离开静止状态停止连续发射，旧粒子仍在场景中自然消失。
+    /// 4EB969、456960 和 93C1E3 将宿主交给每个粒子。停发后仍须更新存活粒子的原点。
     pub(crate) fn advance(
         &mut self,
         particles: &mut ParticleScene,
@@ -167,6 +203,7 @@ impl Effects {
     ) -> Result<bool> {
         let previous = self.last.replace(now).unwrap_or(now);
         if let Some(source) = &self.source {
+            self.parent.set([x, y, z]);
             for ([dx, dy, dz], clock) in &mut self.clocks {
                 if !idle {
                     *clock = None;
@@ -174,7 +211,7 @@ impl Effects {
                 }
                 let emitter = clock.get_or_insert_with(|| particles.emitter(now));
                 let point = [x + if left { -*dx } else { *dx }, y + *dy, z + *dz];
-                particles.emit_following(source, emitter, point, now, None)?;
+                particles.emit_attached(source, emitter, point, now, &self.parent)?;
             }
         }
         let old = (self.alpha, self.bob, self.front);

@@ -15,6 +15,7 @@ pub(crate) struct Wear {
     gunner: bool,
     adjustment: [f32; 2],
     pub(crate) weapon_reduction: i32,
+    pub(crate) armor_reduction: i32,
 }
 
 impl Wear {
@@ -73,9 +74,14 @@ impl Wear {
             if let Some(percent) = multiplier {
                 rate = rate.wrapping_mul(percent) / 100;
             }
-            rate = rate.wrapping_mul(100i32.wrapping_sub(self.weapon_reduction)) / 100;
         }
-        rate
+        // 780F60 非武器沿用频道倍率截断后的基数，不受破极兵刃和武器节制影响。
+        let reduction = if slot == 9 {
+            self.weapon_reduction
+        } else {
+            self.armor_reduction
+        };
+        rate.wrapping_mul(100i32.wrapping_sub(reduction)) / 100
     }
 
     /// 79FDD0、79FE00、7A9AF0 区分普通武器、非武器和枪手武器。

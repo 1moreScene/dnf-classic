@@ -3,7 +3,110 @@ use super::*;
 use crate::{canvas::Canvas, font::Font};
 use dnf_game::character::{StateRequest, movement::MovementDirection, state::CharacterState};
 
-/// 卡赞和普戾蒙的阵圈始终在角色脚下，鬼神两层随脚底 Y 改变遮挡顺序。
+#[path = "stand_alone_wave_render_test.rs"]
+mod stand_alone_wave;
+#[path = "asura_runtime_render_test.rs"]
+mod asura_runtime;
+#[path = "wave_eye_render_test.rs"]
+mod wave_eye;
+
+#[path = "soulbringer_render_test.rs"]
+mod soulbringer;
+#[path = "ghost_action_render_test.rs"]
+mod ghost_actions;
+
+/// 逐阵与四阵同时存在时分别记录场景提交和增量绘制时间，并跨帧检查遮挡、裁剪和消失。
+#[test]
+fn ghost_field_performance() -> Result<()> {
+    use std::time::Instant;
+    use dnf_game::jobs::player::PlayerCharacter;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    assets.mount("common-skill-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let skills = [[25, 1], [36, 1], [41, 1], [75, 1]];
+    for mask in [0, 1, 2, 4, 8, 15] {
+        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let [x, y] = room.world.ground_position([300, 340]);
+        let mut p = PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 2)?;
+        p.runtime.network_identity = Some([0x111, active.actor_id]);
+        p.install_skills(&assets.pvf, &skills)?;
+        let mut ch = room.view.character.clone();
+        ch.growth = 18;
+        ch.level = 60;
+        room.view = ActorView::prepare(&mut assets, &mut p, ch)?;
+        for (i, [skill, _]) in skills.into_iter().enumerate() {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            let (cast, delay) = [(300, 500), (500, 600), (400, 550), (500, 600)][i];
+            for arguments in [vec![0, 0, skill.into(), cast, delay, 0, 4, 0], vec![1]] {
+                p.receive_state(&StateRequest {
+                    state: CharacterState::Casting,
+                    arguments,
+                    priority: 1,
+                    sent: true,
+                })?;
+            }
+        }
+        assert_eq!(p.objects.instances.len(), (mask as u32).count_ones() as usize);
+        active.player = p;
+        let mut retained = Canvas::new(640, 480)?;
+        let mut times = [Vec::new(), Vec::new(), Vec::new()];
+        let mut comparison = [Vec::new(), Vec::new()];
+        for frame in 0..200 {
+            let actor = &mut active.player;
+            let start = Instant::now();
+            actor.update(frame * 16, &Default::default(), None)?;
+            actor.apply_local_notifications()?;
+            let ready = Instant::now();
+            let mut scene = room.scene(&mut assets, &mut font, &active)?;
+            let built = Instant::now();
+            retained.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut retained)?;
+            let compare_start = Instant::now();
+            let costs = retained.check_tile_comparisons();
+            let compared = compare_start.elapsed();
+            retained.finish_frame();
+            if frame >= 20 {
+                for (values, ns) in comparison.iter_mut().zip(costs) {
+                    values.push(ns);
+                }
+                times[2].push((built.elapsed() - compared).as_micros());
+                times[1].push((built - ready).as_micros());
+                times[0].push((ready - start).as_micros());
+            }
+            if matches!(frame, 1 | 41 | 65 | 110 | 199) {
+                let mut full = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut full)?;
+                assert!(full.pixels == retained.pixels, "mask={mask} frame={frame}");
+            }
+        }
+        let us = times.map(|mut t| {
+            t.sort_unstable();
+            [t[t.len()/2], t[t.len()*95/100]]
+        });
+        let ns = comparison.map(|mut t| {
+            t.sort_unstable();
+            t[t.len()/2]
+        });
+        eprintln!("mask={mask} compare direct/reused ns {ns:?}");
+        eprintln!("mask={mask} update/scene/paint [median,p95] us {us:?}");
+    }
+    Ok(())
+}
+
+#[path = "ghost_step_render_test.rs"]
+mod ghost_step;
+#[path = "dark_moon_render_test.rs"]
+mod dark_moon;
+#[path = "epidemic_rasa_render_test.rs"]
+mod epidemic_rasa;
+#[path = "wave_area_render_test.rs"]
+mod wave_area;
+
+/// 卡赞、萨亚和普戾蒙的阵圈始终在角色脚下，鬼神两层随脚底 Y 改变遮挡顺序。
 #[test]
 fn swordman_render_ghost_fields() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
@@ -12,6 +115,8 @@ fn swordman_render_ghost_fields() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     for (skill, cast, delay, facing) in [
         (25, 300, 500, MovementDirection::Right),
+        (36, 500, 600, MovementDirection::Right),
+        (36, 500, 600, MovementDirection::Left),
         (41, 400, 550, MovementDirection::Left),
     ] {
         let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
@@ -42,6 +147,7 @@ fn swordman_render_ghost_fields() -> Result<()> {
             room.view.character.slot, field.id
         );
         let [x, y, _] = field.position();
+        let duration = actor.runtime.skills.skills[&i32::from(skill)].level_data(1, 1, None);
         room.world.follow_world([x, y]);
         let mut retained = Canvas::new(640, 480)?;
         // 两份出现动画仅在第 8、9 帧同时有图。跨过帧边界，覆盖合成及失效。
@@ -53,12 +159,16 @@ fn swordman_render_ghost_fields() -> Result<()> {
             (740, 8, 2),
             (1200, -8, 1),
             (8000, 8, 1),
-            (19800, -8, 1),
-            (20000, 8, 0),
+            (duration - 200, -8, 1),
+            (duration + 1, 8, 0),
         ] {
             let actor = &mut active.player;
             actor.runtime.physics.axes[0].position = x as f32;
             actor.runtime.physics.axes[1].position = (y + dy) as f32;
+            if skill == 36 && now > duration {
+                actor.update(duration, &Default::default(), None)?;
+                actor.apply_local_notifications()?;
+            }
             actor.update(now, &Default::default(), None)?;
             actor.apply_local_notifications()?;
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
@@ -76,7 +186,7 @@ fn swordman_render_ghost_fields() -> Result<()> {
                     assert_eq!(i < body, dy > 0, "skill {skill} at {now}");
                     let alpha = match now {
                         0..1040 => 180 * now / 1040,
-                        19680.. => 180 * (20000 - now) / 320,
+                        _ if now >= duration - 320 => 180 * (duration - now) / 320,
                         _ => 180,
                     };
                     assert_eq!(scene.states[i].animation_alpha, Some(alpha as u8));
@@ -101,6 +211,76 @@ fn swordman_render_ghost_fields() -> Result<()> {
             if let Some(dir) = std::env::var_os("DNF_SWORDMAN_FRAMES") {
                 full.save(&std::path::PathBuf::from(dir).join(format!("ghost-{skill}-{now}.png")))?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// 两侧边缘分别裁剪冰柱和爆炎，在主层、附层及粒子消失后比较局部重绘。
+#[test]
+fn swordman_render_asura_waves() -> Result<()> {
+    use dnf_game::jobs::player::PlayerCharacter;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    for skill in [21, 22] {
+        for facing in [MovementDirection::Left, MovementDirection::Right] {
+            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let [x, y] = room.world.ground_position([420, 340]);
+            active.player =
+                PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 4)?;
+            let actor = &mut active.player;
+            actor.install_skills(&assets.pvf, &[[skill, 1]])?;
+            room.view = ActorView::prepare(&mut assets, actor, room.view.character.clone())?;
+            actor.runtime.resources.facing = facing;
+            assert!(
+                actor
+                    .runtime
+                    .teleport(room.world.collision_map(), [x, y, 0])
+            );
+            actor.receive_state(&StateRequest {
+                state: CharacterState::JobSpecific(24),
+                arguments: vec![skill.into()],
+                priority: 1,
+                sent: true,
+            })?;
+            let mut canvas = Canvas::new(640, 480)?;
+            let mut seen = std::collections::BTreeSet::new();
+            for now in (10..=2200).step_by(10) {
+                let actor = &mut active.player;
+                actor.update(now, &Default::default(), None)?;
+                actor.apply_local_notifications()?;
+                actor.advance_particles(&assets.pvf)?;
+                if ![100, 260, 320, 430, 520, 620, 790, 920, 1040, 1230, 1500, 2200].contains(&now) {
+                    continue;
+                }
+                for o in &actor.objects.instances {
+                    assert_eq!(o.motion.right, facing == MovementDirection::Right);
+                    seen.insert(o.definition.index);
+                }
+                let sign = if facing == MovementDirection::Right {
+                    1
+                } else {
+                    -1
+                };
+                room.world
+                    .follow_world([x + if now >= 790 { sign * 200 } else { 0 }, y]);
+                let mut scene = room.scene(&mut assets, &mut font, &active)?;
+                let mut full = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut full)?;
+                canvas.begin_frame();
+                scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+                canvas.finish_frame();
+                assert!(full.pixels == canvas.pixels, "{skill} {facing:?} {now}");
+            }
+            let expected = if skill == 21 {
+                20002..=20006
+            } else {
+                20024..=20025
+            };
+            assert_eq!(seen, expected.collect());
+            assert!(active.player.objects.instances.is_empty());
         }
     }
     Ok(())

@@ -23,6 +23,9 @@ pub trait SkillValueModifier {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillModifierSlot {
+    /// 4E9D40 使用 +1DB0 的实际装备。破损后的攻防替身与外观编号不替换此项。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_index: Option<u32>,
     pub equipment: Vec<SkillModification>,
     pub appendage: Vec<SkillModification>,
 }
@@ -33,6 +36,21 @@ pub struct SkillModifierChain {
     /// 原 562450 固定按槽位 0..22 读取，槽内先 +FC 再 +138。
     pub slots: [SkillModifierSlot; 23],
     pub ai: Option<Vec<SkillModification>>,
+}
+
+/// 被动对象在首次更新、命中和状态通知时，按来源的当前有效等级与装备重新读技能。
+pub struct SkillSource<'a> {
+    pub skills: &'a SkillCollection,
+    pub modifier: &'a mut SkillModifierChain,
+}
+
+impl SkillSource<'_> {
+    /// 562690 普通等级列。未学习时仍由技能本身处理零级。
+    pub(crate) fn level(&mut self, skill: i32, column: i32) -> i32 {
+        self.skills.skills.get(&skill)
+            .map_or(0, |s| s.level_data(column, s.level, Some(self.modifier)))
+    }
+
 }
 impl SkillModifierChain {
     /// 原 562220/562330 的相同记录处理；每条百分比记录分别截断，保持声明顺序。
@@ -482,8 +500,27 @@ pub struct CoolTimeRequest {
 #[derive(Clone, Debug, Default)]
 pub struct SkillCollection {
     pub skills: BTreeMap<i32, CNRDSkill>,
+    // 只为首次创建时读取静态列的常驻附加对象分配，停用期间仍由同一角色保留。
+    initial_passives: BTreeMap<i32, Box<[i32]>>,
 }
 impl SkillCollection {
+    /// 791B85 非空时跳过初始化，重新挂接不再执行 562570。
+    pub(crate) fn initialize_passive(&mut self, id: i32, owner: &mut impl SkillValueModifier) {
+        if let Some(skill) = self.skills.get(&id).filter(|s| s.level > 0) {
+            self.initial_passives.entry(id).or_insert_with(|| {
+                (0..skill.data.static_data.len())
+                    .map(|i| skill.static_data(i as i32, Some(owner)))
+                    .collect()
+            });
+        }
+    }
+
+    /// 791C3B 有效等级归零时撤下附加能力，首次读取的数据跟随角色生命周期。
+    pub(crate) fn passive_values(&self, id: i32) -> Option<&[i32]> {
+        self.skills.get(&id).filter(|s| s.level > 0)?;
+        self.initial_passives.get(&id).map(Box::as_ref)
+    }
+
     /// 4F0E10 先恢复学习等级，依次消费穿戴来源，最后消费动作临时记录。
     pub fn recalculate_levels(
         &mut self,
@@ -491,6 +528,7 @@ impl SkillCollection {
         maximums: &BTreeMap<i32, i32>,
         equipment: &[SkillLevelAdjustment],
         temporary: &[SkillLevelAdjustment],
+        modifier: &mut SkillModifierChain,
     ) {
         for skill in self.skills.values_mut() {
             skill.level = skill.learned_level;
@@ -500,8 +538,9 @@ impl SkillCollection {
         if job == 0 {
             for source in [35, 27] {
                 if let Some(skill) = self.skills.get(&source).filter(|s| s.level > 0) {
-                    let targets = skill.data.static_data.clone();
-                    for target in targets {
+                    // 792767、792827 逐列传入施法者，允许同一装备或 AI 链修改目标编号。
+                    for column in 0..skill.data.static_data.len() {
+                        let target = self.skills[&source].static_data(column as i32, Some(modifier));
                         if let Some(s) = self.skills.get_mut(&target)
                             && s.level > 0 && s.level < s.data.maximum_level {
                             s.level += 1;

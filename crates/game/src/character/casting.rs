@@ -48,6 +48,8 @@ pub struct Casting {
     pub item_style: i32,
     fixed: [i32; 2],
     pub phase: CastingPhase,
+    /// 77E6F0 的职业回调可指定正常结束后的状态。中断时不执行。
+    pub(crate) completion: Option<CharacterState>,
     times: [i32; 2],
     rates: [i32; 2],
     gauge_ms: Option<i32>,
@@ -111,6 +113,7 @@ impl Casting {
                 motion: motion as usize,
                 fixed: [1000; 2],
                 phase: CastingPhase::Preparing,
+                completion: None,
                 times: [prepare, release],
                 rates: [first, rate],
                 gauge_ms: None,
@@ -125,6 +128,7 @@ impl Casting {
                     motion: 0,
                     item_style: style,
                     phase: CastingPhase::Preparing,
+                    completion: None,
                     times: [prepare, release],
                     rates: [0; 2],
                     fixed: [a, b],
@@ -134,7 +138,7 @@ impl Casting {
             // 4E8BFD 末项为目标距离，前两项速度倍率独立于两段动作。
             &[0,0,skill,prepare,release,index,first,rate,a,b,radius]
                 if index==motion && rate==release_rate && prepare>=0 && release>=0 && radius>=0 && a>0 && b>0 =>
-                Self{skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,
+                Self{skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
                     times:[prepare,release],rates:[first,rate],fixed:[a,b],target_range:Some(radius),gauge_ms:None},
             [2] if r.action.state==CharacterState::Casting => {
                 let mut cast=r.casting.context("target selection without preparation")?;
@@ -257,7 +261,7 @@ impl Casting {
                 let args=if cast.target_range.is_some() && users.len()>1{vec![2]}else{vec![1]};
                 (CharacterState::Casting, args)
             } else {
-                (CharacterState::Standing, vec![])
+                (cast.completion.unwrap_or(CharacterState::Standing), vec![])
             };
             r.queue.request(state, args, 0, true, false);
         }

@@ -471,7 +471,7 @@ impl Monster {
         }
         let mut foot = self.footprint();
         foot.position[0] += sign;
-        if !map.can_place_character(&foot, foot.position[2], &[]) {
+        if !map.can_place_instance(&foot, self.data.floating_height, &[], &self.passage) {
             self.set_extra(p.first + 2, now, entered)?;
             self.attack_motion.axes = None;
             let end = elapsed + 4000;
@@ -517,7 +517,7 @@ impl Monster {
                 dt,
                 Some(&mut |v| {
                     foot.position[i] = v;
-                    map.can_place_character(&foot, foot.position[2], &[])
+                    map.can_place_instance(&foot, self.data.floating_height, &[], &self.passage)
                 }),
             )? == AxisMotionState::Blocked
             {
@@ -705,7 +705,7 @@ impl Monster {
         let position = self.bite_position(player.runtime.position(), player.skill_environment.job);
         let mut foot = self.footprint();
         foot.position = position.map(crate::physics::round_coordinate);
-        if map.can_place_character(&foot, foot.position[2], &[]) {
+        if map.can_place_instance(&foot, self.data.floating_height, &[], &self.passage) {
             self.position = position;
         }
         self.start_bite(target, now)?;
@@ -874,7 +874,7 @@ impl Monster {
             custom: None,
         };
         Self::strike(
-            (&self.data, MONSTER),
+            (&self.data, MONSTER, self.attack_stuck_penalty()),
             &self.attack_values(),
             self.identity(),
             self.position(),

@@ -363,14 +363,37 @@ impl DungeonScene {
                 _ => {}
             }
         }
-        let held = local.player.runtime.network_identity.is_some_and(|id| {
+        // 5C5650 在两端推进附加对象。远端只跟随状态九的位置，收到状态四即交还 04 的实际受击速度。
+        for i in 0..self.others.len() {
+            let (before, rest) = self.others.split_at_mut(i);
+            let (target, after) = rest.split_first_mut().unwrap();
+            let actor = &mut target.active.player.runtime;
+            if actor.action.state == dnf_game::character::state::CharacterState::Down {
+                let position = actor.network_identity.and_then(|id| std::iter::once(&local.player)
+                    .chain(before.iter().chain(after.iter()).map(|m| &m.active.player))
+                    .chain(self.combat.battle.apcs.iter().map(|a| &a.player))
+                    .find_map(|a| a.body_hold(id).flatten()));
+                actor.follow_suspension(position);
+            } else {
+                actor.follow_suspension(None);
+            }
+        }
+        let wave=local.player.runtime.network_identity.and_then(|id|self.others.iter()
+            .map(|m|&m.active.player).chain(self.combat.battle.apcs.iter().map(|a|&a.player))
+            .find_map(|a|a.body_hold(id)));
+        if wave.flatten().is_some() {
+            forced = None;
+        }
+        let held = wave.is_some() || local.player.runtime.network_identity.is_some_and(|id| {
             std::iter::once(&*local)
                 .chain(self.others.iter().map(|m| &m.active))
                 .flat_map(|a| a.player.objects.instances.iter())
                 .any(|o| o.holds(Key::Character(id)))
                 || self.combat.battle.monsters.iter().any(|m| m.biting(id))
         });
-        if local.player.runtime.update_object_hold(held, stand, down) {
+        if local.player.runtime.update_body_hold(
+            wave.flatten(), self.world.collision_map(), held, stand, down,
+        ) {
             let remote = !self.others.is_empty();
             if let Some(value) = local
                 .player

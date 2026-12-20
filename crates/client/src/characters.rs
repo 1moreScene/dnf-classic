@@ -3915,6 +3915,7 @@ impl Controller for CharacterFlow {
                     self.save_channel(assets, info.number);
                 }
                 self.state.channel = Some(info.clone());
+                assets.apply_channel_age(&self.account, info.group);
                 self.saved_options = *options;
                 assets.options = *options;
                 scene.audio.set_volume(crate::audio::Volume {

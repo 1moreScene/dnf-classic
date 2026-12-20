@@ -292,6 +292,7 @@ fn hit_history(pvf: &Archive) -> Result<Value> {
                     bounded_by_map: true,
                 },
                 pass: None,
+                passage: Default::default(),
                 damage: vec![[0, 0, 0, 10, 10, 90]],
             }]
             .into(),

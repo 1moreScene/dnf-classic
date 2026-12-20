@@ -18,6 +18,92 @@ fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"))
 }
 
+/// 波动刻印与鬼印珠按真实快捷栏执行，经过角色、粒子、场景和混音器，验证同帧双声与第十四组退出。
+#[test]
+fn asura_skill_audio() -> Result<()> {
+    use dnf_game::{input::BindingInputContext, jobs::player::PlayerCharacter};
+    let pvf = dnf_pvf::Archive::open(root().join("Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
+    let mut p = PlayerCharacter::load_job(&pvf, 0, [180., 60., 0.], 0, 0, 60, 4)?;
+    p.runtime.network_identity = Some([0x111, 11]);
+    p.install_skills(&pvf, &[[47, 5], [2, 1]])?;
+    let slots = &mut p.runtime.skill_input.entries;
+    for (n, id) in [47, 2].into_iter().enumerate() {
+        let index = slots.iter().position(|v| *v == Some(id)).context("missing skill")?;
+        slots.swap(n, index);
+    }
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    scene.listener = 180;
+    let mut device = BindingInputContext::default();
+    let mut events = vec![];
+    let mut launches = 0;
+    for now in (10..=2900).step_by(10) {
+        let keys = &mut p.skill_environment.bindings;
+        for (i, at) in [10, 1600].into_iter().enumerate() {
+            device.primary.set_key(keys.shortcuts[i], now == at);
+        }
+        let held = keys.sample(&mut device, &mut p.runtime, true);
+        p.update(now, &held, None)?;
+        p.apply_local_notifications()?;
+        p.advance_particles(&pvf)?;
+        scene.actor(11, &mut p);
+        let mut fired = false;
+        for cmd in scene.drain() {
+            match &cmd {
+                Command::Play { tag, group: Group::Object(11, g), .. } if
+                    tag.contains("WAVE_CARVING") || tag == "GHOST_BALL" || tag == "SM_RETURN_DISK" => {
+                    events.push((tag.clone(), *g));
+                    fired |= tag == "SM_RETURN_DISK";
+                }
+                Command::Stop(Group::Object(11, 14)) => events.push((String::new(), 14)),
+                _ => {}
+            }
+            audio.apply(cmd)?;
+        }
+        if fired {
+            launches += 1;
+            assert!(audio.voices.iter().filter(|v|v.request.group == Group::Object(11, -1)).count() >= 2);
+        }
+        audio.mix(&mut [[0.; 2]; RATE as usize / 100])?;
+    }
+    assert_eq!(launches, 1);
+    assert_eq!(events, [
+        ("SM_WAVE_CARVING".to_owned(), -1), ("WAVE_CARVING_GET".to_owned(), -1),
+        ("WAVE_CARVING".to_owned(), -1), ("WAVE_CARVING_LOOP".to_owned(), 14),
+        (String::new(), 14), ("GHOST_BALL".to_owned(), -1), ("SM_RETURN_DISK".to_owned(), -1),
+    ]);
+    assert!(!audio.voices.iter().any(|v| v.request.group == Group::Object(11, 14)));
+    assert!(!audio.pending.iter().any(|(_, r)| r.group == Group::Object(11, 14)));
+    // 同号的 APC 在独立对象上播放。退席只回收离场者的循环声。
+    let apc = SceneAudio::apc_owner([0x111, 11]);
+    for id in [11, apc] {
+        p.runtime.resources.outputs.push(dnf_game::character::runtime_resources::ActionOutput::StatusLoop(
+            "WAVE_CARVING_LOOP".into(), 14,
+        ));
+        scene.actor(id, &mut p);
+    }
+    scene.stop_actor_loops(apc);
+    for cmd in scene.drain() {
+        audio.apply(cmd)?;
+    }
+    assert!(audio.voices.iter().any(|v| v.request.group == Group::Object(11, 14)));
+    assert!(!audio.voices.iter().any(|v| v.request.group == Group::Object(apc, 14)));
+    // 每个实际标签单独解码和混音。不能让同时存在的语音掩盖静音或缺失的效果文件。
+    let group = Group::Object(11, -1);
+    audio.apply(Command::StopObjects)?;
+    for name in ["SM_WAVE_CARVING", "WAVE_CARVING_GET", "WAVE_CARVING", "WAVE_CARVING_LOOP",
+        "WAVE_CARVING_END", "GHOST_BALL", "SM_RETURN_DISK", "BECK_HIT", "FIRE_EXPLOSION_CREATE",
+        "SM_KILL_WAVE", "KILL_WAVE_LOOP", "QUAKE_WAVE_LOOP", "HOOP_SHIELD", "SM_MUSSANG_START",
+        "SM_JAKYEOL_WAVE_01", "BUDD_LIGHTBALL", "SM_BOODONG_START", "BOODONG_CIRCLE_LOOP",
+        "BOODONG_BALL", "BOODONG_EXPLOSION", "A_DARK", "A_WING_CREATION", "DRAWING_SWORD",
+        "A_EYE_FLASH", "A_WHEEL_CREATION", "A_WHEEL", "A_GLASS_BREAK", "A_FINISH"] {
+        audio.play(name, group, None)?;
+        assert!(samples(&mut audio, RATE as usize * 2)?.iter().flatten().any(|s|s.abs()>0.001), "{name}");
+        audio.stop(group);
+    }
+    Ok(())
+}
+
 /// 地图环境音以采样点而非字节计长。原表第十项未声明，保留其概率且不重抽。
 #[test]
 fn dungeon_ambient() -> Result<()> {
@@ -372,7 +458,13 @@ fn review_movement_owners() {
     let mut kept = SceneAudio::default();
     kept.fighter(4);
     kept.inherit(&mut empty);
-    assert_eq!(kept.drain(), [Command::Stop(Group::Object(3, 1)), Command::Stop(Group::Object(3, 16))]);
+    let stopped = kept.drain();
+    for group in [1, 16, 7, 8, 14, 15, 24, 25] {
+        assert!(stopped.contains(&Command::Stop(Group::Object(3, group))));
+    }
+    assert!(stopped.iter().all(|cmd| matches!(cmd,
+        Command::Stop(Group::Object(3, _)) | Command::StopPassive(3)
+    )));
 }
 
 /// 用场景入口逐个验证待机及战场音频，两个随机音乐分支均需实际解码出非静音样本。

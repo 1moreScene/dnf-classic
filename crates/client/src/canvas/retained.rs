@@ -187,6 +187,31 @@ impl Operation {
         }
     }
 
+    /// 对齐软件和 GPU 的分轴最近邻采样。只有不会对输出产生任何贡献的加法区块才可省去。
+    fn covers_additive_tile(&self, tile: Rect) -> bool {
+        let Self::Sprite { sprite, position, offset, style, outline: false } = self else {
+            return true;
+        };
+        if style.effect != 2 || style.effect_rgb.is_some() || style.rotation != 0.
+            || style.flip != 0 || style.scale[0].abs() == 1. && style.scale[1] == 1.
+        {
+            return true;
+        }
+        let mut range = [0usize; 4];
+        for axis in 0..2 {
+            let size = [sprite.width, sprite.height][axis] as f64;
+            let sample = |pixel: i32| {
+                ((f64::from(pixel) + 0.5 - f64::from(position[axis])) / f64::from(style.scale[axis])
+                    - f64::from(offset[axis]) - f64::from(sprite.trim[axis])).floor()
+            };
+            let a = sample(tile[axis]);
+            let b = sample(tile[axis] + tile[axis + 2] - 1);
+            range[axis] = a.min(b).clamp(0., size) as usize;
+            range[axis + 2] = (a.max(b) + 1.).clamp(0., size) as usize;
+        }
+        sprite.additive_visible(range, style.rgba[3])
+    }
+
     /// 按实际源区段确认缓存块被完全遮挡；图像透明边角不妨碍其内部的不透明区域。
     fn opaque(&self, region: Rect) -> bool {
         match self {
@@ -429,6 +454,8 @@ pub(super) struct Frame {
     previous: Vec<Command>,
     pub(super) tiles: Vec<Vec<usize>>,
     previous_tiles: Vec<Vec<usize>>,
+    // 同一幅大图可能覆盖数百个脏块。每帧对相同的前后指令索引只比较一次。
+    compared: Vec<(usize, bool)>,
     pub(super) dirty: Vec<bool>,
     pub(super) regions: Vec<Rect>,
     reference: Option<Box<Canvas>>,
@@ -465,6 +492,7 @@ impl Frame {
             previous: Vec::new(),
             tiles: vec![Vec::new(); columns * rows],
             previous_tiles: vec![Vec::new(); columns * rows],
+            compared: Vec::new(),
             dirty: vec![true; columns * rows],
             regions: Vec::new(),
             reference: std::env::var_os("DNF_VERIFY_DRAW_CACHE")
@@ -521,6 +549,11 @@ impl Frame {
                     ],
                     self.screen,
                 );
+                if bounds[2] > TILE as i32 && bounds[3] > TILE as i32
+                    && !self.current[index].operation.covers_additive_tile(rect)
+                {
+                    continue;
+                }
                 let tile = &mut self.tiles[y * self.columns + x];
                 if contains(bounds, rect) && self.current[index].operation.opaque(rect) {
                     tile.clear();
@@ -684,8 +717,10 @@ impl Frame {
         self.commit();
     }
 
-    /// 两种后端共用遮挡剔除后的有序指令和变化范围。
-    pub(super) fn damage(&mut self, canvas: &mut Canvas) {
+    /// 同一对指令在覆盖到的所有块中共用一次比较，前帧索引改变时重新判断。
+    fn compare_tiles(&mut self) {
+        self.compared.clear();
+        self.compared.resize(self.current.len(), (usize::MAX, false));
         for (i, tile) in self.tiles.iter().enumerate() {
             let previous = &self.previous_tiles[i];
             self.dirty[i] = self.previous.is_empty()
@@ -693,8 +728,19 @@ impl Frame {
                 || tile
                     .iter()
                     .zip(previous)
-                    .any(|(&a, &b)| self.current[a] != self.previous[b]);
+                    .any(|(&a, &b)| {
+                        let pair = &mut self.compared[a];
+                        if pair.0 != b {
+                            *pair = (b, self.current[a] != self.previous[b]);
+                        }
+                        pair.1
+                    });
         }
+    }
+
+    /// 两种后端共用遮挡剔除后的有序指令和变化范围。
+    pub(super) fn damage(&mut self, canvas: &mut Canvas) {
+        self.compare_tiles();
         self.regions.clear();
         for y in 0..self.rows {
             let mut x = 0;
@@ -891,6 +937,24 @@ impl Frame {
 
 #[cfg(test)]
 impl Canvas {
+    /// 对同一批未提交的绘制指令分别执行逐块比较和指令复用，逐块检查结果。
+    pub(crate) fn check_tile_comparisons(&mut self) -> [u128; 2] {
+        let f = self.retained.as_mut().unwrap();
+        let start = std::time::Instant::now();
+        for (i, tile) in f.tiles.iter().enumerate() {
+            let previous = &f.previous_tiles[i];
+            f.dirty[i] = f.previous.is_empty() || tile.len() != previous.len()
+                || tile.iter().zip(previous).any(|(&a, &b)| f.current[a] != f.previous[b]);
+        }
+        let direct = start.elapsed();
+        let expected = f.dirty.clone();
+        let start = std::time::Instant::now();
+        f.compare_tiles();
+        let reused = start.elapsed();
+        assert_eq!(f.dirty, expected);
+        [direct.as_nanos(), reused.as_nanos()]
+    }
+
     /// 取真实场景中指定锚点的加法附层，变化底色后对比原绘制与缓存重绘。
     pub(crate) fn check_additive_layers(&self, anchor: [i32; 2]) {
         let Some(frame) = &self.retained else { return };
@@ -933,6 +997,50 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 黑底、透明像素和淡出末端不应刷新空区。两侧亮边移动、翻转或越界仍逐像素等于全绘。
+    #[test]
+    fn additive_empty_tiles_match_repaint() {
+        let sprite = Sprite {
+            width: 92,
+            height: 55,
+            canvas: [100, 62],
+            trim: [4, 2],
+            pixels: Arc::new((0..92 * 55).map(|i| match i % 92 {
+                0..=4 | 87.. => [128, 3, 255, 255],
+                5..=20 => [127, 37, 5, 255],
+                21..=54 => [255, 255, 255, 0],
+                _ => [0, 0, 0, 255],
+            }).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut full = Canvas::new(224, 128).unwrap();
+        let mut partial = Canvas::new(224, 128).unwrap();
+        for (x, scale, alpha) in [(110, 2., 255), (110, 2., 120), (117, -2., 1),
+            (60, 1.33, 2), (191, -1.25, 255), (101, 2.3, 0)] {
+            partial.begin_frame();
+            for canvas in [&mut full, &mut partial] {
+                canvas.clip(None);
+                canvas.clear(0x102030);
+                canvas.clip(Some([0, 4, 221, 121]));
+                canvas.sprite_anchored(&sprite, [x, 60], [-49, -29], SpriteStyle {
+                    effect: 2, scale: [scale, 2.1], rgba: [255, 255, 255, alpha],
+                    ..Default::default()
+                });
+            }
+            partial.finish_frame();
+            assert!(full.pixels == partial.pixels, "x={x} scale={scale} alpha={alpha}");
+            if alpha == 120 && partial.retained.is_some() {
+                // 中间两列映射到全透明或纯黑的源区，亮边横跨的缓存块不能一并删掉。
+                let clear = [96, 0, 64, partial.height as i32];
+                for &tile in partial.damage_regions().unwrap() {
+                    assert_eq!(intersection(tile, clear)[2], 0);
+                }
+                assert!(partial.frame_damage[1] > 0);
+            }
+        }
+    }
 
     /// 镜像、裁剪、局部重绘、插入普通层和更换附层时逐帧比对整张画布。
     #[test]

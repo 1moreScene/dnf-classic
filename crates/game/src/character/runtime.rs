@@ -75,6 +75,9 @@ impl CharacterRuntime {
 pub struct CharacterRuntime {
     defense_events: Vec<(i32, i32, DefenseEvent)>,
     pub common_skills: crate::jobs::common::CommonSkills,
+    /// 43FB80 写入本机分级。接收端按本机环境选资源，不从来源角色的网络数据读取。
+    pub age_type: crate::age_type::AgeType,
+    pub(crate) kalla_contacts: Vec<crate::passive_object::kalla::Contact>,
     pub skill_effects: skill_on::SkillEffects,
     pub level: i8,
     pub hit_enabled: bool,
@@ -82,6 +85,7 @@ pub struct CharacterRuntime {
     pub appendages: crate::action::appendage::Appendages,
     force_position: bool,
     held_by_object: bool,
+    suspension: Option<super::grab::Suspension>,
     pub attack_enabled: bool,
     character_path: String,
     clock_origin_ms: i32,
@@ -104,6 +108,8 @@ pub struct CharacterRuntime {
     pub death_outputs: Vec<super::death::DeathOutput>,
     pub casting: Option<super::casting::Casting>,
     pub height: i32,
+    /// +394 第零帧左右边距的较大值，与 +15C 高度分别读取。
+    pub idle_half_width: Option<i32>,
     pub damage: super::damage::DamageRuntime,
     pub defense: crate::combat::defense_response::CharacterDefense,
     pub hit_pause: Option<super::damage::HitPause>,
@@ -243,6 +249,54 @@ impl CharacterRuntime {
         Ok(())
     }
 
+    /// 5C57F1 对两端的状态九目标都写入坐标，5C580A 随后校正朝向。已收状态四的副本不再跟随。
+    pub fn follow_suspension(&mut self, hold: Option<super::grab::Suspension>) {
+        self.suspension = hold.filter(|_| {
+            !self.hp.dead && (self.controlling || self.action.state == CharacterState::Down)
+        });
+        if let Some(binding) = self.suspension {
+            self.resources.facing = binding.facing;
+            for (axis, value) in self.physics.axes.iter_mut().zip(binding.position) {
+                axis.position = value as f32;
+            }
+        }
+    }
+
+    /// 5B93B0、5C5850 由角色和 APC 的目标控制者提交状态。浮空的附加对象与 ACT 的 SET POS FORCE 各自解绑。
+    pub fn update_body_hold(
+        &mut self,
+        suspension: Option<super::grab::Suspension>,
+        map: &CNRDMap,
+        held: bool,
+        stand: bool,
+        down: Option<[i32; 5]>,
+    ) -> bool {
+        use CharacterState::{Damage, Down};
+        let previous = self.suspension;
+        self.follow_suspension(suspension);
+        if !self.controlling || self.hp.dead {
+            return self.update_object_hold(held, stand, down);
+        }
+        if suspension.is_some() {
+            self.held_by_object = true;
+            return self.action.state != Down
+                && self.queue.request(Down, vec![0, 0], 3, true, false);
+        }
+        if let Some(binding) = previous {
+            self.held_by_object = false;
+            let (position, args) =
+                binding.release(map, self.collision_footprint(), self.floating_height);
+            for (axis, value) in self.physics.axes.iter_mut().zip(position) {
+                axis.position = value as f32;
+            }
+            // 5B9711 已由其他命中带离状态九时，不能再覆盖状态四或再次施加初速度。
+            if !held && self.action.state == Down {
+                return self.queue.request(Damage, args.to_vec(), 3, true, false);
+            }
+        }
+        self.update_object_hold(held, stand, down)
+    }
+
     /// AED94E、AE4025 控制端维持状态九。显式 STAND 撤销登记，来源消失时 AE6956 请求状态四。
     pub fn update_object_hold(&mut self, held: bool, stand: bool, down: Option<[i32; 5]>) -> bool {
         use CharacterState::{Damage, Dead, Down, PickUp, Standing};
@@ -303,12 +357,15 @@ impl CharacterRuntime {
             self.resources.stop_sound_group(0);
         }
         self.appendages.change_room(now);
+        self.kalla_contacts.clear();
+        self.common_skills.delayed_hits=Default::default();
         self.common_skills.preparing_item=None;
         self.common_skills.released_item=None;
         self.common_skills.mastery_target=None;
         self.resources.advance_enchantments(now);
         self.damage_box_enabled = true;
         self.held_by_object = false;
+        self.suspension = None;
         self.release_forced_position()
     }
 
@@ -355,9 +412,12 @@ impl CharacterRuntime {
             damage_box_enabled: true,
             appendages: Default::default(),
             common_skills: Default::default(),
+            age_type: Default::default(),
+            kalla_contacts: Vec::new(),
             skill_effects: Default::default(),
             force_position: false,
             held_by_object: false,
+            suspension: None,
             attack_enabled: true,
             character_path: definition.character_path.to_owned(),
             clock_origin_ms: now_ms,
@@ -375,6 +435,7 @@ impl CharacterRuntime {
             death_outputs: Vec::new(),
             casting: None,
             height: 0,
+            idle_half_width: None,
             damage: super::damage::DamageRuntime::load(
                 archive,
                 definition.character_path,
@@ -587,6 +648,10 @@ impl CharacterRuntime {
     }
     /// 4F8320 从当前位置逐格前进，遇到墙体或阻挡物时保留上一个可通行坐标。
     pub(crate) fn move_horizontal_to(&mut self,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision]){
+        self.physics.axes[0].position = self.reachable_horizontal(target,map,objects) as f32;
+    }
+    /// 4F8320 只求可达位置。状态通知提交前保留原坐标，创建起点物件后再写入结果。
+    pub(crate) fn reachable_horizontal(&self,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision])->i32{
         let mut foot=self.collision_footprint();
         let mut x=foot.position[0];
         let step=target.cmp(&x) as i32;
@@ -595,7 +660,7 @@ impl CharacterRuntime {
             if map.is_some_and(|m|!m.can_place_character(&foot,self.floating_height,objects)){break;}
             x+=step;
         }
-        self.physics.axes[0].position=x as f32;
+        x
     }
     /// AEC3E1 先校验目标占地及高度，失败时以三像素间隔搜索半径二百的可通行位置。
     pub fn teleport(&mut self, map: &CNRDMap, [x, y, z]: [i32; 3]) -> bool {
@@ -810,6 +875,10 @@ impl CharacterRuntime {
         objects: &[PassiveObjectCollision],
     ) -> Result<()> {
         ensure!(elapsed_ms >= 0, "negative character runtime elapsed");
+        // 5C57F1 写入的坐标由附加对象维持。移除后从同一坐标交给状态四的重力和速度。
+        if self.suspension.is_some() && self.action.state == CharacterState::Down {
+            return Ok(());
+        }
         for axis in 0..3 {
             let mut footprint = self.collision_footprint();
             let mut passable = |coordinate: i32| {

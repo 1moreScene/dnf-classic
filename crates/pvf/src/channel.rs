@@ -10,6 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const INFO: &str = "etc/channel_info.etc";
 pub const RECOMMEND: &str = "etc/channelrecommendlevel.etc";
 
+/// 919FA7..91A009 [light server no] 的每个整数都是大区号。919440 查询该集合。
+pub fn light_servers(pvf: &Archive) -> Result<BTreeSet<i32>> {
+    crate::passive_object::section(pvf, "etc/serverparameter.etc", "light server no")?
+        .iter()
+        .map(|value| crate::script::integer_value(value))
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct Dungeon {
     pub name: String,

@@ -21,11 +21,15 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, equipment::ChangeStatus};
 use std::collections::BTreeSet;
+mod area;
+pub(crate) use area::{AreaChange, TimedIcon};
 
 // FCD974 的实际查询顺序，受身蹲伏由倒地状态另行查询。
 const BUFFS: [i32; 3] = [176, 175, 180];
 const QUICK: i32 = 190;
 const ICON_SPACING: i32 = 30;
+/// 5793D9 在三层开始动画入场之后播放，结束阶段不重播。
+pub(crate) const ICON_SOUND: &str = "BUFF_ICON_SET";
 
 pub struct Visual {
     pub path: &'static str,
@@ -56,6 +60,14 @@ struct Sustain {
     changes: Vec<ChangeStatus>,
 }
 
+/// 4EA190 将所有持续耗蓝的技能放在一个角色列表里，共用上次结算时间和小数余额。
+#[derive(Default)]
+struct MaintainMp {
+    active: Vec<(i32, i32)>,
+    last: i32,
+    fraction: f32,
+}
+
 /// 按命中积累的小数只留在控制端，双方通过技能效果消息推进整数值。
 pub(crate) struct SkillMeter {
     pub(crate) skill:i32,
@@ -67,9 +79,34 @@ pub(crate) struct SkillMeter {
     pub(crate) changes:Vec<ChangeStatus>,
 }
 
+/// 5C7D60、5C8010 的受击减伤和剩余承受次数，随所属效果结束。
+pub(crate) struct DamageBarrier {
+    pub skill:i32,
+    pub ratio:[f32;2],
+    pub remaining:i32,
+}
+
+/// 78709D、788AB9。多目标的初次判交记录与本体直击分离。键由网络号和对象号组成。
+#[derive(Default)]
+pub(crate) struct DelayedHits {
+    pub received:std::collections::BTreeSet<[u16;2]>,
+    pub collecting:bool,
+    pub started:bool,
+    pub striking:bool,
+    pub targets:std::collections::BTreeMap<[u16;2],([i32;3],i32,bool)>,
+}
+
 #[derive(Default)]
 pub struct CommonSkills {
-    clips: Vec<EffectClip>,
+    pub(crate) delayed_hits:DelayedHits,
+    pub(crate) barrier:Option<DamageBarrier>,
+    pub(crate) broken_barrier:Option<i32>,
+    /// 578EA0 清除有效位后，附加对象可以在当前动作内通过 +64 恢复有效位，不重置原始起点。
+    pub(crate) held_effect:Option<i32>,
+    pub(crate) phased:bool,
+    clips: std::sync::Arc<[EffectClip]>,
+    pub(crate) area_changes: Vec<AreaChange>,
+    pub(crate) area_packet: Option<dnf_protocol::peer::SkillTargetPacket>,
     active: Vec<TimedEffect>,
     /// 场景内自动生效的被动能力，刷新时和限时效果分别重建。
     pub(crate) passive: Vec<ChangeStatus>,
@@ -78,6 +115,8 @@ pub struct CommonSkills {
     pub(crate) cast_targets: [Option<[u16;2]>;4],
     pub(crate) party_effect:Option<PartyEffect>,
     sustain: Option<Sustain>,
+    maintain: MaintainMp,
+    pub(crate) waves: super::swordman::techniques::asura::WaveEffects,
     pub(crate) meter: Option<SkillMeter>,
     visuals: Vec<Visual>,
     attached: Option<Visual>,
@@ -397,13 +436,16 @@ pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
     ]
     .into_iter()
     .map(|path| EffectClip::load(a, path))
-    .collect::<Result<_>>()?;
+    .collect::<Result<Vec<_>>>()?.into();
     Ok(())
 }
 
 /// 5C393F 把关闭请求交还角色的公共冷却入口，保留武器和装备修正。
 pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironment, id:i32) -> Result<()> {
     if r.common_skills.stop_sustain(id) && r.skills.skills.get(&id).is_some_and(|s| s.level>0) {
+        if env.job == 0 {
+            super::swordman::techniques::asura::stop(r, id);
+        }
         r.skills.start_cool_time(id, crate::skill::CoolTimeRequest {
             level:-1, multiplier:1., duration_override_ms:None, now_ms:r.resources.now_ms,
         }, Some(&mut env.owner()))?;
@@ -412,6 +454,11 @@ pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironm
 }
 
 impl CommonSkills {
+    /// 5C4A08 → B48BA0 的保护消息和装备共用 4BE277，不修改角色装备的持续时间。
+    pub fn protection_alpha(&self) -> Option<u8> {
+        self.phased.then_some(crate::character::equipment_effects::buff::PROTECTION_ALPHA)
+    }
+
     /// 78AF1A、4770B0 直接附加一个限时能力变化，不经过施法准备和头顶图标。
     pub(crate) fn timed_change(&mut self, skill: i32, now: i32, duration: i32, change: ChangeStatus) {
         self.timed_changes(skill, now, duration, vec![change]);
@@ -420,10 +467,49 @@ impl CommonSkills {
     /// 同一附加对象的多个属性同时安装或替换。
     pub(crate) fn timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
         self.active.retain(|effect| effect.skill != skill);
+        self.append_timed_changes(skill, now, duration, changes);
+    }
+
+    /// 4770B0 来源不互斥时每次命中各有独立计时，已有实例不被延长或替换。
+    pub(crate) fn append_timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
         self.active.push(TimedEffect {
             skill, start: now, duration, changes,
             slot: None, icon: 0, ending: true, armor_percent: 0., weapon_wear_percent: None,
         });
+    }
+
+    /// 579160 将已经安装的状态交给公共图标时钟，过期前由 tick 播放消失动画。
+    pub(crate) fn show_timed_icon(&mut self, skill:i32, icon:i32, now:i32, height:i32)->Result<()> {
+        let i=self.active.iter().rposition(|e|e.skill==skill).context("missing timed effect")?;
+        self.active[i].icon=icon;
+        self.icon(i, now, height, false)
+    }
+
+    /// 撤销指定附加对象和它提供的能力，不影响同一角色的其他限时效果。
+    pub(crate) fn remove_effect(&mut self, skill:i32) {
+        self.active.retain(|effect| effect.skill != skill);
+        if self.barrier.as_ref().is_some_and(|b|b.skill==skill) { self.barrier=None; }
+    }
+
+    /// 579990 → 5C7D60 在格挡覆盖前修改防御百分比。多次查询同一击不扣次数。
+    pub(crate) fn barrier_percent(&self, attack:&crate::attack::AttackInfo, percent:i32)->i32 {
+        let Some(b)=&self.barrier else { return percent; };
+        let Some(&ratio)=b.ratio.get(attack.attack_type as usize) else {return percent;};
+        crate::numeric::truncate_i32(f64::from(percent) * (1.-f64::from(ratio)))
+    }
+
+    /// 5C8010 的 +24 回调只看 ATK 来源、STUCK 和当前受击类别，与扣除的 HP 无关。
+    pub(crate) fn barrier_hit(&mut self, attack:&crate::attack::AttackInfo, stuck:bool, damage_type:i16) {
+        let Some(b)=&mut self.barrier else { return; };
+        if stuck || damage_type==2 || !(attack.weapon_damage_apply || attack.damage>0. || attack.absolute_damage>0) {
+            return;
+        }
+        b.remaining-=1;
+        if b.remaining<=0 {
+            let id=b.skill;
+            self.broken_barrier=Some(id);
+            self.remove_effect(id);
+        }
     }
 
     /// 79FF10 保存施放时的消耗和能力值，跨房仍以原起点计时。
@@ -431,13 +517,31 @@ impl CommonSkills {
         self.sustain = Some(Sustain {skill, start:now, last:now, per_second, fraction:0., changes});
     }
 
+    /// 4EA190 首项启动时钟，重复登记不重置已有时间和余额。
+    pub(crate) fn maintain_mp(&mut self, skill: i32, now: i32) {
+        let mp = &mut self.maintain;
+        if mp.active.is_empty() {
+            mp.last = now;
+            mp.fraction = 0.;
+        }
+        if !mp.active.iter().any(|&(id, _)| id == skill) {
+            mp.active.push((skill, now));
+        }
+    }
+
     /// 791853 从效果实际生效时刻计算再次使用门槛。
     pub(crate) fn sustained_for(&self, skill:i32, now:i32) -> Option<i32> {
         self.sustain.as_ref().filter(|s| s.skill == skill).map(|s| now.wrapping_sub(s.start))
+            .or_else(|| self.maintain.active.iter().find(|&&(id, _)| id == skill)
+                .map(|&(_, start)| now.wrapping_sub(start)))
     }
 
     /// 5C3900 解除后再对实际技能启动冷却，重复解除不覆盖原冷却。
     pub(crate) fn stop_sustain(&mut self, skill:i32) -> bool {
+        if let Some(i) = self.maintain.active.iter().position(|&(id, _)| id == skill) {
+            self.maintain.active.remove(i);
+            return true;
+        }
         self.sustain.take_if(|s| s.skill == skill).is_some()
     }
 
@@ -453,12 +557,14 @@ impl CommonSkills {
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
         self.active.iter().flat_map(|v| &v.changes).chain(&self.passive).chain(self.meter.iter().flat_map(|m|&m.changes))
             .chain(self.sustain.iter().flat_map(|s| &s.changes))
+            .chain(self.waves.changes())
     }
 
     /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。
     pub(crate) fn active(&self, skill: i32) -> bool {
         self.active.iter().any(|effect| effect.skill == skill)
             || self.sustain.as_ref().is_some_and(|s| s.skill == skill)
+            || self.maintain.active.iter().any(|&(id, _)| id == skill)
     }
 
     /// 780F04 只在附加对象有效时应用普通武器磨损倍率。
@@ -501,16 +607,7 @@ impl CommonSkills {
         self.active[index].slot = Some(slot);
         self.active[index].ending = ending;
         let icon = self.active[index].icon;
-        let range = if ending { 5..7 } else { 2..5 };
-        for layer in range {
-            self.visuals.push(self.visual(
-                layer,
-                now,
-                z,
-                matches!(layer, 2 | 5).then_some(icon),
-            )?);
-        }
-        Ok(())
+        area::icon_layers(&self.clips, &mut self.visuals, now, z, icon, ending)
     }
 
     /// 578EA0 在剩余 1200 毫秒开始退出动画，能力仍保留到实际期限。
@@ -534,7 +631,8 @@ impl CommonSkills {
             }
         }
         self.active
-            .retain(|v| now.wrapping_sub(v.start) < v.duration);
+            .retain(|v| Some(v.skill) == self.held_effect || now.wrapping_sub(v.start) < v.duration);
+        if self.barrier.as_ref().is_some_and(|b|!self.active(b.skill)) {self.barrier=None;}
         Ok(())
     }
 }
@@ -671,7 +769,17 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
 }
 
 /// 4E8976 只有切回站立才结算，4E7290 重新取实际等级和各列修正。
-pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result<()> {
+pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Result<()> {
+    let next = request.state;
+    // 4EA190 往非空列表加新技能前，按旧列表补齐不足一次扫描的时间。
+    if player.skill_environment.job == 0
+        && (next == CharacterState::Standing
+            && player.runtime.common_skills.preparing == Some(super::swordman::buff::DOT_AREA)
+            || next == CharacterState::Casting && request.arguments == [1]
+                && player.runtime.casting.is_some_and(|c| c.skill == 47))
+    {
+        advance_maintain_mp(player, true)?;
+    }
     let r = &mut player.runtime;
     let env = &mut player.skill_environment;
     let now = r.resources.now_ms;
@@ -705,6 +813,9 @@ pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result
     let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
         return Ok(());
     };
+    if env.job == 0 && id == super::swordman::buff::DOT_AREA {
+        return super::swordman::techniques::asura::start_dot_area(r, env);
+    }
     let mut effect = TimedEffect {
         skill: id,
         duration: 0,
@@ -743,12 +854,46 @@ pub(super) fn exit(player: &mut PlayerCharacter, next: CharacterState) -> Result
     c.active.retain(|v| v.skill != id && !(id==super::swordman::buff::RECKLESS && v.skill==23));
     c.active.push(effect);
     c.icon(c.active.len() - 1, now, r.height, false)?;
-    r.resources.play("BUFF_ICON_SET");
+    r.resources.play(ICON_SOUND);
+    Ok(())
+}
+
+/// 4E2E40、4E2F26 重新取实际等级和装备修正，所有开关共用一次 MP 请求。
+pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> Result<()> {
+    let r = &mut player.runtime;
+    let env = &mut player.skill_environment;
+    let now = r.resources.now_ms;
+    let mp = &mut r.common_skills.maintain;
+    let elapsed = now.wrapping_sub(mp.last);
+    if mp.active.is_empty() || (!r.hp.dead && (elapsed <= 0 || !flush && elapsed < 100)) {
+        return Ok(());
+    }
+    let mut rate = 0.;
+    for &(id, _) in &mp.active {
+        if let Some(skill) = r.skills.skills.get(&id) {
+            rate += skill.maintain_mp(-1, Some(&mut env.owner()))?;
+        }
+    }
+    mp.last = now;
+    let total = f64::from(mp.fraction) + f64::from(rate) * f64::from(elapsed) * f64::from(0.001f32);
+    let cost = crate::numeric::truncate_i32(total);
+    mp.fraction = (total - f64::from(cost)) as f32;
+    let available = player.usage.mp.value;
+    // 77D450 两端均检查现有 MP，只有 +414 的实际 MP 请求需要控制权。
+    if r.hp.dead || cost > available {
+        while let Some(&(id, _)) = r.common_skills.maintain.active.last() {
+            stop_sustain(r, env, id)?;
+        }
+    }
+    if r.controlling && cost > 0 && !r.hp.dead {
+        player.usage.mp.request((available - cost).max(0), false, env)?;
+    }
     Ok(())
 }
 
 /// 4EDAB1 按主体结束位请求站立，4EE3C5 先检查最短时间，再检查按键与最长时间。
 pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Result<()> {
+    advance_maintain_mp(player, false)?;
     let r = &mut player.runtime;
     r.advance_defense_events(false)?;
     if let Some(s) = &mut r.common_skills.sustain {

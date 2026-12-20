@@ -27,6 +27,74 @@ pub(crate) struct HitTiming<'a> {
     pub clock: &'a mut fn() -> u32,
 }
 
+/// 模拟场地创建消息到达后由受击角色检查 4FB700、计时器和本轮历史。
+#[test]
+fn swordman_saya_player_hit() -> Result<()> {
+    use dnf_game::character::{StateRequest, state::CharacterState};
+    let pvf = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut caster = PlayerCharacter::load_job(&pvf, 0, [300., 100., 0.], 1, 0, 60, 2)?;
+    let mut target = PlayerCharacter::load_job(&pvf, 0, [300., 100., 0.], 1, 0, 60, 4)?;
+    caster.runtime.network_identity = Some([0x111, 11]);
+    target.runtime.network_identity = Some([0x111, 22]);
+    caster.install_skills(&pvf, &[[36, 1]])?;
+    for arguments in [vec![0, 0, 36, 500, 600, 0, 4, 0], vec![1]] {
+        caster.receive_state(&StateRequest {
+            state: CharacterState::Casting,
+            arguments,
+            priority: 1,
+            sent: true,
+        })?;
+    }
+    caster.runtime.controlling = false;
+    let mut last_stuck = -1;
+    let mut clock: fn() -> u32 = || 0;
+    for (now, local, teams, expected) in [
+        (37, false, [1, 2], false),
+        (37, true, [1, 1], false),
+        (37, true, [1, 2], true),
+        (37, true, [1, 2], false),
+        (1036, true, [1, 2], false),
+        (1037, true, [1, 2], true),
+        (4200, true, [1, 2], true),
+        (4201, true, [1, 2], true),
+        (4202, true, [1, 2], true),
+        (4203, true, [1, 2], false),
+    ] {
+        if caster.runtime.resources.now_ms != now {
+            caster.objects.advance(now, [0; 3], true)?;
+            caster.runtime.resources.now_ms = now;
+        }
+        target.runtime.controlling = local;
+        let mut instances = std::mem::take(&mut caster.objects.instances);
+        let packet = attempt_player_hit(
+            &mut caster,
+            &mut target,
+            instances.first_mut(),
+            None,
+            teams,
+            HitTiming {
+                last_hit: None,
+                last_stuck: &mut last_stuck,
+                clock: &mut clock,
+            },
+        )?;
+        assert_eq!(
+            packet.is_some(),
+            expected,
+            "time {now} teams {teams:?} local {local}"
+        );
+        if let Some(hit) = packet {
+            assert_eq!(hit.attacker, instances[0].local_identity());
+            assert_eq!(hit.target, [0x111, 22]);
+        }
+        caster.objects.instances = instances;
+    }
+    Ok(())
+}
+
 /// 同一碰撞源针对房间内不同目标分别记忆命中，对等身份只在封送时使用。
 pub(crate) fn attempt_player_hit(
     attacker: &mut PlayerCharacter,
@@ -85,7 +153,56 @@ pub(crate) fn attempt_player_hit(
         random: &mut random,
         clock,
     };
-    let hit = if let Some(contact) = direct {
+    let slash=if environment.object.is_none() {
+        let t=&environment.target.runtime;
+        t.network_identity.and_then(|id|source.ghost_slash_contact(id,t.position(),t.height))
+    } else {None};
+    let hit = if let Some(contact) = slash.or_else(||environment.object.and_then(|o| {
+        let t=&environment.target.runtime;
+        let id=t.network_identity?;
+        o.kalla_contact_point(id).or_else(||{
+            if o.definition.index==20042{return o.rasa_contact(id,t.position(),t.height);}
+            if o.definition.index!=20021{return None;}
+            // 647EF9 直接攻击的碰撞中心取目标 Z 加主体高度的一半。
+            o.shock_contact(id,t.position(),t.height)
+        })
+    })) {
+        // 646DC0 由攻击方控制端发起直击，复用 4FAF50 的 STUCK 和通知。
+        let controller=if environment.object.is_some_and(|o|o.definition.index==20021){target_id}else{1};
+        if !environment.is_controlled(controller)? || !environment.is_enemy(1, target_id)?
+            || !environment.target.runtime.hit_enabled || environment.target.runtime.hp.dead
+            || !histories.objects.get_mut(&1).unwrap().history.objects.insert(target_id)
+        {
+            return Ok(None);
+        }
+        // 788B08、788B50 鬼影闪由施法者发起，+308 仍检查，但不再次抽取 STUCK。
+        environment.dispatch_hit(1, target_id, contact, true, slash.is_none())?;
+        true
+    } else if let Some(area) = environment.object.filter(|o| o.target_controlled_area()) {
+        if !environment.is_enemy(1, target_id)? {
+            return Ok(None);
+        }
+        let target = &environment.target.runtime;
+        if !target.controlling
+            || !target.hit_enabled
+            || target.hp.dead
+            || histories.objects[&1].history.objects.contains(&target_id)
+        {
+            return Ok(None);
+        }
+        let Some(contact) = area.area_contact(target.position(), false) else {
+            return Ok(None);
+        };
+        histories
+            .objects
+            .get_mut(&1)
+            .unwrap()
+            .history
+            .objects
+            .insert(target_id);
+        environment.dispatch_hit(1, target_id, contact, true, true)?;
+        true
+    } else if let Some(contact) = direct {
         environment.dispatch_hit(1, target_id, contact, false, false)?;
         true
     } else {
@@ -275,9 +392,22 @@ impl HitDispatchEnvironment for Environment<'_> {
     fn collision_owner(&mut self, object: u32) -> Result<u32> {
         Ok(object)
     }
-    /// 原死亡动作关闭的受击门来自同一个活动对象。
-    fn can_receive_hit(&mut self, _target: u32, _attacker: u32) -> Result<bool> {
-        Ok(self.target.runtime.hit_enabled)
+    /// 4FAF94 → 4F91C0 的受击门含主体、受击框、当前帧类别和保护。
+    fn can_receive_hit(&mut self, _target: u32, attacker: u32) -> Result<bool> {
+        use dnf_game::combat::character_hit::HitCharacter;
+        // 4F91F7 → ADABE0 首次命中可能早于绘制，先选定当前帧再检查受击框。
+        let res = &mut self.target.runtime.resources;
+        if res.motions.current_frame().is_none() {
+            res.motions.advance(res.now_ms)?;
+        }
+        if !self.target.runtime.can_receive_checked_hit() {
+            return Ok(false);
+        }
+        let attack = self.object.and_then(|o|o.attack.as_ref())
+            .or_else(||self.source.map(|r|&r.resources.motions.attack));
+        let Some(attack) = attack else { return Ok(true); };
+        let response = self.target.defense_against(attacker, attack)?;
+        Ok(response.kind != 3 && response.damage_percent != 0)
     }
     /// 原角色类型位包含 0x11，执行实际 STUCK 计算。
     fn target_checks_stuck(&mut self, _target: u32) -> Result<bool> {
@@ -321,15 +451,9 @@ impl HitDispatchEnvironment for Environment<'_> {
         Ok(self.source().attributes.stuck_on_attack)
     }
     /// 受击动作累计只在决斗场生效，和抗性点数一起交给公共 STUCK 分派。
-    fn target_stuck_modifier(&mut self, _target: u32, _attacker: u32) -> Result<f64> {
-        Ok(self.target.runtime.damage.stuck_bonus() + f64::from(
-            (f64::from(
-                self.target
-                    .runtime
-                    .attributes
-                    .integer("[stuck resistance]")?,
-            ) * f64::from(0.1_f32)) as f32,
-        ))
+    fn target_stuck_modifier(&mut self, target: u32, attacker: u32) -> Result<f64> {
+        let back = self.is_back_attack(target, attacker)?;
+        self.target.runtime.stuck_defense(back)
     }
     /// 4FB124 按实际战斗场景选择恢复插值。
     fn scale_stuck_modifiers(&mut self) -> bool {

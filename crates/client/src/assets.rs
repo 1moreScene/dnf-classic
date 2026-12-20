@@ -31,6 +31,8 @@ pub struct Sprite {
 #[derive(Default)]
 pub(crate) struct SpriteCache {
     nonopaque: OnceLock<Vec<u64>>,
+    additive_coverage: OnceLock<Vec<u8>>,
+    pub(crate) tinted: OnceLock<crate::canvas::TintedFrame>,
     software: OnceLock<SpriteRaster>,
 }
 
@@ -55,6 +57,8 @@ impl Sprite {
         self.pixels.capacity() * 4
             + self.additive.get().map_or(0, |v| v.capacity() * 4)
             + self.raster.nonopaque.get().map_or(0, |v| v.capacity() * 8)
+            + self.raster.additive_coverage.get().map_or(0, Vec::capacity)
+            + self.raster.tinted.get().map_or(0, |frame| frame.cached_bytes())
             + self.raster.software.get().map_or(0, |r| {
                 r.rgb.capacity() * 4
                     + r.rows.capacity() * std::mem::size_of::<std::ops::Range<usize>>()
@@ -160,6 +164,41 @@ impl Sprite {
         }
         true
     }
+    /// 加法混合时黑色和全透明像素不改变背景。每个 4×4 源区只记有贡献的最大通道值，
+    /// 使放大、移动或淡出的环形图像无需反复重画中心的地图、角色和窗口。
+    pub(crate) fn additive_visible(&self, [x, y, right, bottom]: [usize; 4], opacity: u8) -> bool {
+        const BLOCK: usize = 4;
+        if x >= right || y >= bottom {
+            return false;
+        }
+        let pitch = self.width.div_ceil(BLOCK);
+        let coverage = self.raster.additive_coverage.get_or_init(|| {
+            let mut grid = vec![0u8; pitch * self.height.div_ceil(BLOCK)];
+            for (line, row) in self.pixels.chunks_exact(self.width).enumerate() {
+                for (i, part) in row.chunks(BLOCK).enumerate() {
+                    let cell = &mut grid[line / BLOCK * pitch + i];
+                    for &[r, g, b, a] in part {
+                        if a != 0 {
+                            *cell = (*cell).max(r.max(g).max(b));
+                        }
+                    }
+                }
+            }
+            grid
+        });
+        // 两次按 255 舍入，调制后 Alpha 至多为 opacity，最大通道乘它小于 128 时三个通道全为零。
+        let end = right.div_ceil(BLOCK);
+        for row in y / BLOCK..bottom.div_ceil(BLOCK) {
+            let start = row * pitch;
+            if coverage[start + x / BLOCK..start + end].iter()
+                .any(|&level| u16::from(level) * u16::from(opacity) >= 128)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// 未调色的 LINEARDODGE 重复使用同一张 IMG 时，仅首次合成计算源颜色乘 Alpha。
     pub(crate) fn additive_pixels(&self) -> &[u32] {
         self.additive.get_or_init(|| {
@@ -207,6 +246,9 @@ pub struct Assets {
     pub(crate) pvp_rules: Arc<dnf_pvf::pvp::Rules>,
     pub strings: crate::strings::CStringManager,
     pub options: dnf_protocol::options::GameOptions,
+    /// 423B41 选择频道后更新，整个客户端共用该资源分级。
+    pub age_type: dnf_game::age_type::AgeType,
+    light_servers: std::collections::BTreeSet<i32>,
     pub(crate) effect_monitor: dnf_game::particle_quality::EffectMonitor,
     pub(crate) particle_random: dnf_game::particle_scene::ParticleRandom,
     pub(crate) show_rank: bool,
@@ -424,6 +466,13 @@ pub(crate) fn gold_field(amount: u32) -> (i32, &'static str) {
 }
 
 impl Assets {
+    /// 423890、423B41 依据 CHANNELINFO 的大区号选择分级。换线重算，不沿用上个大区。
+    pub(crate) fn apply_channel_age(&mut self, account: &str, group: u8) {
+        use dnf_game::age_type::AgeType;
+        self.age_type =
+            AgeType::for_channel(AgeType::CITRIS_USER_AGE, account, group, &self.light_servers);
+    }
+
     /// 417153、A77C90 只播放回包末项的移动音。编号零同样由 gold.stk 决定。
     pub(crate) fn play_reward_item(&self, scene: &mut crate::scene::Scene, rows: &[[u32; 2]]) -> Result<()> {
         if let Some(&[id, _]) = rows.last()
@@ -551,7 +600,8 @@ impl Assets {
     /// 角色选择和离屏回放使用相同的职业动作资源清单。
     pub(crate) fn mount_swordman(&mut self)->Result<()> {
         for name in ["mastery", "masteryimpact", "masteryblunt", "masteryguard", "masteryrush", "moonlight", "illusion", "hundredsword", "gorecross", "wavehop", "vanekhazan", "steal",
-            "berserker", "frenzy", "bloodblast", "bloodskills", "giveblood", "bloodball", "personalcast", "bloodcolumn"] {
+            "standalonewave",
+            "wavearea", "waveeye", "berserker", "frenzy", "bloodblast", "bloodskills", "giveblood", "bloodball", "personalcast", "bloodcolumn", "saya", "wavemark", "reflectguard", "asurawave", "ghost"] {
             self.mount(&format!("{name}-resources.json"))?;
         }
         Ok(())
@@ -1062,6 +1112,8 @@ impl Assets {
             .into(),
             experience_levels: dnf_game::character::experience::ExperienceLevels::load(&pvf)?,
             pvp_rules: Arc::new(dnf_pvf::pvp::Rules::load(&pvf)?),
+            light_servers: dnf_pvf::channel::light_servers(&pvf)?,
+            age_type: Default::default(),
             pvf,
             strings,
             options: Default::default(),

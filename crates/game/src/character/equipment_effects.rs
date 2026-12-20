@@ -503,6 +503,24 @@ pub fn probability_draw(room_seed: u32, index: u32) -> i32 {
     room_random(room_seed, 0x14a6c9au32.wrapping_add(index), 10000) as i32
 }
 
+/// 5AEE75 持续型 HP 变化用每秒值乘累计时长，保存已交付整数避免帧率影响。
+pub(crate) struct ContinuousHp {
+    pub start: i32,
+    pub per_second: f32,
+    pub delivered: i32,
+}
+
+impl ContinuousHp {
+    /// 5AEF03 先记交付进度，再由目标已有的 HP 请求入口判断控制权。
+    pub fn advance(&mut self, now:i32) -> Option<Restore> {
+        let elapsed=now.wrapping_sub(self.start);
+        let value=crate::numeric::truncate_i32(f64::from(self.per_second)*f64::from(elapsed)*f64::from(0.001f32));
+        let delta=value.wrapping_sub(self.delivered);
+        self.delivered=value;
+        (delta!=0).then(||Restore::new(true,false,delta,0,0,now))
+    }
+}
+
 /// 5AEEC6、5AFBE0 按累计插值扣除已交付的整数，帧率不会改变总恢复量。
 #[derive(Debug)]
 pub(crate) struct Restore {

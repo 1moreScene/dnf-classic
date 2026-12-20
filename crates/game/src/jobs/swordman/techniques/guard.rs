@@ -17,6 +17,7 @@ pub(crate) fn hit_back_pauses(ids: [[u16; 2]; 2]) -> [ObjectPause; 2] {
 #[derive(Default)]
 pub(super) struct Guard {
     until: Option<i32>,
+    reflect_until: Option<i32>,
     last: Option<i32>,
     counter: bool,
     released: bool,
@@ -152,6 +153,55 @@ impl Techniques {
         )
     }
 
+    /// 784BB0..784D5D 正面拦截飞行物优先于 STUCK 和普通格挡，计时独立于武器精通。
+    pub(crate) fn reflect_guard(
+        &self,
+        r: &mut CharacterRuntime,
+        usage: &mut SkillUseState,
+        env: &mut PlayerSkillEnvironment,
+        objects: &mut ObjectWorld,
+        source: &mut crate::passive_object::PassiveObject,
+        contact: crate::collision::CollisionBox,
+    ) -> Result<bool> {
+        let now = r.resources.now_ms;
+        if r.action.state.job::<State>() != Some(State::Guard)
+            || self.guard.reflect_until.is_none_or(|end| now.wrapping_sub(end) > 0)
+            || !source.is_projectile()
+            || source.direction(r.position()[0]) != r.resources.facing
+            || r.hp.dead
+        {
+            return Ok(false);
+        }
+        if !r.controlling {
+            // 只有飞行物实际接触过的格挡者可以从另一席位发送 17。
+            source.allow_interception(r.network_identity);
+            return Ok(false);
+        }
+        env.now_ms = now;
+        env.controlling = true;
+        if !usage.try_use_skill(
+            2,
+            r.skills.skills.get(&2),
+            SkillUseOptions { show_alerts: false, consume_mp: true, consume_items: true },
+            env,
+        )? {
+            return Ok(false);
+        }
+        objects.intercept(source)?;
+        r.queue.request(
+            Action::for_job(State::Guard),
+            vec![1, Self::contact_height(contact), 1, r.resources.facing as i32],
+            0, true, false,
+        );
+        r.request_wear(9, -1);
+        Ok(true)
+    }
+
+    /// 784CB0 格挡火花和接收端共用接触框中点的截断高度。
+    fn contact_height(contact: crate::collision::CollisionBox) -> i32 {
+        crate::numeric::truncate_i32(f64::from(contact.origin[2]) + f64::from(contact.size[2]) * 0.5)
+    }
+
     /// 784D5D..785122 主动格挡先判正面，自动格挡可以转向。两者共用减伤及格挡动作。
     pub(crate) fn defend(
         &self,
@@ -200,9 +250,7 @@ impl Techniques {
                 .last
                 .is_none_or(|t| now.wrapping_sub(t) > v.fixed(1, 4));
         if r.controlling {
-            let height = crate::numeric::truncate_i32(
-                f64::from(contact.origin[2]) + f64::from(contact.size[2]) * 0.5,
-            );
+            let height = Self::contact_height(contact);
             r.queue.request(
                 Action::for_job(State::Guard),
                 vec![1, height, if counter { 2 } else { 0 }, direction as i32],
@@ -244,7 +292,8 @@ impl Techniques {
         ensure!(
             self.loaded.contains(&1)
                 && v.rank(1) > 0
-                && matches!((phase, mode), (0, 0) | (1, 0 | 2))
+                && matches!((phase, mode), (0, 0) | (1, 0..=2))
+                && (mode != 1 || v.rank(2) > 0)
                 && matches!(dir, 0 | 1),
             "invalid guard state"
         );
@@ -260,6 +309,8 @@ impl Techniques {
             r.resources.play("SM_GUARD");
             self.guard.counter = false;
             self.guard.released = false;
+            self.guard.reflect_until = (phase == 0 && v.rank(2) > 0)
+                .then(|| now.wrapping_add(v.fixed(2, 0)));
             self.guard.until =
                 if phase == 0 && v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
                     Some(now.wrapping_add(v.fixed(1, 1)))
@@ -268,14 +319,16 @@ impl Techniques {
                 };
         }
         self.phase = phase;
-        self.guard.duration = if phase == 1 {
+        self.guard.duration = if mode == 1 {
+            100
+        } else if phase == 1 {
             v.level(1, 1)
         } else if start {
             v.fixed(1, 0)
         } else {
             0
         };
-        let speed = if phase == 1 { v.level(1, 0) } else { 0 };
+        let speed = if phase == 1 && mode != 1 { v.level(1, 0) } else { 0 };
         if mode == 2 {
             self.guard.counter = true;
             self.guard.last = Some(now);
@@ -289,6 +342,10 @@ impl Techniques {
         if phase == 1 {
             Self::slide(r, facing.opposite(), speed, self.guard.duration)?;
             r.resources.play("SWD_GUARDED");
+            if mode == 1 {
+                // 794021 先播放格挡声，794057 再追加刻印。接收者不重复消耗技能。
+                super::asura::grant_mark(r, modifier, now)?;
+            }
         } else {
             basic::directions(r, [Direction::Stopped; 2])?;
         }

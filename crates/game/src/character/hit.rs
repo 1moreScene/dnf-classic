@@ -29,6 +29,20 @@ impl CharacterRuntime {
     pub fn hit_damage_type(&self) -> i16 {
         self.resources.motions.damage_type()
     }
+    /// 4BE267 → 4C4A50 的保护与 ANI 受击类别分别读取，撤销一个来源不覆盖另一来源。
+    pub fn protected(&self) -> bool {
+        self.defense.protected || self.common_skills.phased
+    }
+    /// 4F91C0 的 +308 先检查受击形体和帧类别。存在攻击源时 4F926E 再查 +32C 保护响应。
+    pub fn can_receive_checked_hit(&self) -> bool {
+        self.hit_enabled && self.damage_box_enabled && !self.hp.dead && !self.protected()
+            && self.hit_damage_type() != 2
+            && self.resources.motions.current_frame().is_some_and(|f| !f.damage_boxes.is_empty())
+    }
+    /// 788B15 只在已登记目标的收招期间才需要场景提供各主体本帧的高度。
+    pub fn has_delayed_hits(&self) -> bool {
+        !self.common_skills.delayed_hits.targets.is_empty()
+    }
     /// 原控制权、主体与帧类别门先于属性封送和系统随机抽取。
     pub fn can_calculate_hit_damage(&self) -> bool {
         self.controlling

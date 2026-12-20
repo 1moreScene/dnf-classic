@@ -611,6 +611,8 @@ impl Gunner {
             object
                 .attached
                 .push(crate::passive_object::AttachedAnimation {
+                    offset: [0; 2],
+                    scale: 1.,
                     ground: false,
                     path: self.lift_bullet.path.into(),
                     clock: self.lift_bullet.start(now)?,

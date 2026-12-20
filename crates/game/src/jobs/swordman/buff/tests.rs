@@ -13,6 +13,103 @@ use dnf_protocol::peer::ObjectMessage;
 use dnf_pvf::{Archive, KeyMaterial};
 use std::collections::BTreeSet;
 
+/// 转职被动走装备与技能的整套重算。验证卸下、重新安装、条件加成和未学技能。
+#[test]
+fn spirit_wave_passives() -> Result<()> {
+    use crate::character::equipment::EquipmentBonuses;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let mut p = PlayerCharacter::load_job(&a, 0, [0.; 3], 1, 0, 60, 2)?;
+    let base = p.runtime.attributes.clone();
+    let mut mastery = EquipmentBonuses::default();
+    for (id, levels) in [
+        (29, &[[29, 1], [35, 1], [5, 5], [25, 5], [36, 3]][..]),
+        (55, &[[55, 1], [92, 2]][..]),
+        (0, &[][..]),
+    ] {
+        p.install_skills(&a, levels)?;
+        assert!(mastery.refresh_mastery(&mut p)?);
+        assert!(!mastery.refresh_mastery(&mut p)?);
+        let r = &mut p.runtime;
+        r.attributes = base.clone();
+        mastery.apply(&mut r.attributes)?;
+        let delta = |tag| -> Result<i32> { Ok(r.attributes.integer(tag)? - base.integer(tag)?) };
+        assert_eq!(delta("[dark resistance]")?, if id == 29 { 20 } else { 0 });
+        assert_eq!(delta("[light resistance]")?, if id == 29 { -10 } else { 0 });
+        assert_eq!(delta("[blind resistance]")?, if id == 55 { 100 } else { 0 });
+        assert_eq!(
+            r.resources.statuses.wear.armor_reduction,
+            if id == 55 { 20 } else { 0 }
+        );
+        if id == 29 {
+            assert_eq!([5, 25, 36].map(|n| r.skills.skills[&n].level), [6, 6, 4]);
+            assert!(r.skills.skills.get(&41).is_none_or(|s| s.level == 0));
+        }
+        r.action.state = State::Standing;
+        let standing = r.stuck_defense(false)?;
+        for state in [State::Standing, State::Running, State::Damage, State::Jump, State::NormalAttack, State::Casting] {
+            r.action.state = state;
+            let counter = matches!(state, State::NormalAttack | State::Casting);
+            let bonus = if id == 55 && counter { 10. } else { 0. };
+            let back = if id == 55 { 3. } else { 0. };
+            assert!((r.stuck_defense(false)? - standing - bonus).abs() < 0.0001);
+            assert!((r.stuck_defense(true)? - standing - bonus - back).abs() < 0.0001);
+        }
+    }
+    Ok(())
+}
+
+/// 7A27C0 的扫描间隔、纵轴距离与类别 41h 比较。离场后不把旧范围带入新房间。
+#[test]
+fn spirit_wave_dark_aura() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let make = |level| -> Result<PlayerCharacter> {
+        let mut p = PlayerCharacter::load_job(&a, 0, [0.; 3], 1, 0, 60, 2)?;
+        p.install_skills(&a, &[[89, level]])?;
+        Ok(p)
+    };
+    let (mut first, mut second) = (make(1)?, make(2)?);
+    let owner = AuraActor {identity:[1,1], position:[0;3], team:2, excluded:false};
+    let enemy = AuraActor {identity:[2,1], position:[150,0,100], team:1, ..owner};
+    let mut actors = [owner, enemy, AuraActor {identity:[2,2], excluded:true, ..enemy},
+        AuraActor {identity:[2,3],position:[0,44,0],..enemy}];
+    let mut changes = AuraChanges::default();
+    for (now, x, count) in [(0,150,2), (249,151,2), (250,151,0), (251,0,0), (500,0,2)] {
+        actors[1].position[0] = x;
+        changes.begin(&actors);
+        second.advance_skill_auras(
+            now,
+            AuraActor {
+                identity: [1, 2],
+                ..owner
+            },
+            &actors,
+            &mut changes,
+        );
+        first.advance_skill_auras(now, owner, &actors, &mut changes);
+        let mut result = vec![];
+        changes.append_to(&mut result);
+        assert_eq!(result.len(), count);
+        if count != 0 {
+            assert!(result.iter().all(|(id, _)| *id == enemy.identity));
+            assert_eq!((result[0].1.kind, result[0].1.value), (22, -4.));
+            assert_eq!(
+                (result[1].1.kind, result[1].1.value, result[1].1.percent),
+                (10, -2., true)
+            );
+        }
+    }
+    first.leave_room_objects(501)?;
+    first.install_skills(&a, &[])?;
+    assert!(!first.has_auras());
+    Ok(())
+}
+
 /// 控制端和远端使用同一份已学技能，保留原快捷栏和冷却实例。
 fn actor(a: &Archive, rank: u8) -> Result<PlayerCharacter> {
     let mut p = PlayerCharacter::load_job(a, 0, [0.; 3], 5, 0, 60, 1)?;

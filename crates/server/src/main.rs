@@ -17,8 +17,6 @@ mod dungeon;
 mod experience;
 mod fatigue_potion;
 mod enchant;
-#[cfg(feature = "gm-api")]
-mod gm;
 mod item_attr;
 mod booster;
 mod item_grant;
@@ -1356,8 +1354,6 @@ fn run() -> Result<()> {
     let mut console = false;
     let mut verify = false;
     let mut dev_seed_items = false;
-    #[cfg(feature = "gm-api")]
-    let mut gm_address = None;
     let mut database = if cfg!(feature = "packaged") {
         env::current_exe()?
             .with_file_name("runtime")
@@ -1378,15 +1374,6 @@ fn run() -> Result<()> {
             "--console" => console = true,
             "--dev-seed-items" => dev_seed_items = true,
             "--verify-pvf" => verify = true,
-            #[cfg(feature = "gm-api")]
-            "--gm-api-listen" => {
-                gm_address = Some(
-                    args.get(at + 1)
-                        .context("missing GM listen address")?
-                        .parse::<std::net::SocketAddr>()?,
-                );
-                at += 1;
-            }
             "--listen" | "--database" | "--pvf" => {
                 let value = args.get(at + 1).context("missing option value")?;
                 if args[at] == "--listen" {
@@ -1399,8 +1386,6 @@ fn run() -> Result<()> {
                 at += 1;
             }
             "--help" => {
-                #[cfg(feature = "gm-api")]
-                println!("--gm-api-listen <回环地址:端口> 启用独立 HTTP 管理 API。");
                 println!(
                     "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
                     wire::DEFAULT_SERVER,
@@ -1459,24 +1444,6 @@ fn run() -> Result<()> {
             })
             .collect::<Result<_>>()?,
     });
-    #[cfg(feature = "gm-api")]
-    if let Some(address) = gm_address {
-        let pvf = match &resources {
-            Resources::Files(path) => path,
-            #[cfg(feature = "packaged")]
-            Resources::Embedded => bail!("管理 API 需要通过 --pvf 指定完整客户端资源目录中的 Script.pvf"),
-        };
-        let root = pvf
-            .parent()
-            .context("missing resource directory")?
-            .to_owned();
-        ensure!(
-            fs::canonicalize(pvf)? == fs::canonicalize(root.join("Script.pvf"))?,
-            "管理 API 必须与频道读取同一份 Script.pvf"
-        );
-        let url = dnf_gm_api::start(address, root, shared.clone())?;
-        println!("{{\"gm_api\":\"{url}\"}}");
-    }
     println!("{{\"listening\":\"{}\"}}", listener.local_addr()?);
     std::io::stdout().flush()?;
     if console {

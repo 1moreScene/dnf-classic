@@ -32,6 +32,11 @@ impl ObjectWorld {
                 o.peer_id = Some(id);
                 o.action_requests.get_or_insert_with(Vec::new);
                 out.push(match *creation {
+                    StationaryCreation::ShockWaveArea(mut p, target) => {
+                        p.identity=id;
+                        p.message_with_secondary(target)
+                    }
+                    StationaryCreation::WaveSpinArea(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::WillDriver(mut p) => {
                         // 一次更新跨过第 3、5 帧时，76281F 的创建仍须早于 767D3A 的退出。
                         if p.data[0]==0 && let Some(msg)=out.last()
@@ -46,7 +51,12 @@ impl ObjectWorld {
                         p.identity = id;
                         p.message_with_secondary(secondary)
                     }
+                    StationaryCreation::KallaFire(mut p) => { p.identity = id; p.message() }
                     StationaryCreation::Vane(mut p, owner) => {
+                        p.identity = id;
+                        p.message_with_secondary(owner)
+                    }
+                    StationaryCreation::GhostDrive(mut p, owner) => {
                         p.identity = id;
                         p.message_with_secondary(owner)
                     }
@@ -54,10 +64,12 @@ impl ObjectWorld {
                         p.identity=id;
                         p.message()
                     }
-                    StationaryCreation::AshenFork(mut p) => {
+                    StationaryCreation::Scaled(mut p) => {
                         p.identity = id;
                         p.message()
                     }
+                    StationaryCreation::BlacheSwamp(mut p) => { p.identity=id; p.message() }
+                    StationaryCreation::Blache(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::OutRageFloor(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::OutRageBlood(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::Hellbenter(mut p) => { p.identity=id; p.message() }
@@ -65,11 +77,13 @@ impl ObjectWorld {
                         p.identity = id;
                         p.message()
                     }
+                    StationaryCreation::WaveEyeClaw(mut p) => { p.identity=id; p.message() }
+                    StationaryCreation::WaveEyeSpear(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::Actor(mut p, owner) => {
                         p.identity = id;
                         p.message_with_secondary(owner)
                     }
-                    StationaryCreation::Target(mut p) => {
+                    StationaryCreation::Target(mut p) | StationaryCreation::Explosion(mut p) => {
                         p.identity = id;
                         p.message()
                     }
@@ -85,6 +99,20 @@ impl ObjectWorld {
             }
             if let Some(p)=&mut o.creation {p.identity[1]=uid;}
             if let Some(p) = o.take_creation(passive_network(seat)) {
+                // 78A9F8 直接发 15h，78F7DF、78F863、78F8F0 只排队请求状态。
+                // 一帧内同时发射并收招时，接收端仍需在原动作中安装该投射物。
+                if matches!(p.index, 20045 | 20046)
+                    && let Some(msg) = out[..first].last()
+                    && msg.opcode == SET_STATE
+                    && let Ok(s) = SetStatePacket::decode_body(&msg.body)
+                    && [s.network_id, s.object_id] == p.owner
+                    && matches!(
+                        (p.index, CharacterState::from_native(s.state.into()), s.arguments.as_slice()),
+                        (20045, CharacterState::Standing, []) | (20046, CharacterState::Jump, [1 | 2, 0, 0])
+                    )
+                {
+                    precedes_exit = true;
+                }
                 let id = p.identity;
                 let message = ObjectMessage::Create(p).message()?;
                 ensure!(self.published.insert(id), "duplicate live passive object");
@@ -135,7 +163,7 @@ impl ObjectWorld {
     }
 
     /// 9459A1 只注销命中的那个对象，已过期、错误席位和重复通知没有副作用。
-    fn receive_instance(&mut self, seat: u8, message: ObjectMessage, now: i32) -> Result<bool> {
+    fn receive_instance(&mut self, seat: u8, message: ObjectMessage, now: i32, source: Option<crate::skill::SkillSource<'_>>) -> Result<bool> {
         let id = message.identity();
         // 本机装备对象也可以没有动作队列，控制权以场景归属为准。
         if !self.remote
@@ -151,6 +179,10 @@ impl ObjectWorld {
             ObjectMessage::Destroy(_) => {
                 self.receive_destroy(id)?;
                 self.received_removals += 1;
+            }
+            ObjectMessage::State(p) if p.state==2 && matches!(p.arguments.as_slice(),[2|5|11]) &&
+                self.instances.iter().any(|o|o.peer_id==Some(id)&&o.rasa_binding().is_some())=>{
+                self.receive_state_with_source(&p,now,source)?;
             }
             ObjectMessage::State(p) if (p.arguments.is_empty() && p.state != 1) || (p.state == 1 && p.arguments.len() == 7) => {
                 self.receive_object_state(&p, now)?;
@@ -196,6 +228,9 @@ impl PlayerCharacter {
     ) -> Result<Option<i32>> {
         let mut skill_mp = None;
         let identity = self.runtime.network_identity;
+        for message in self.take_wave_spin_effects() {
+            if let Some(queue) = out.as_deref_mut() {queue.push(message);}
+        }
         for p in self.take_frenzy_heals(){
             if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         }
@@ -253,9 +288,9 @@ impl PlayerCharacter {
     }
 
     /// 4FD040 单独发送状态并本机回放。附加对象的即时抓取与释放不排空技能、MP 等其它通知。
-    pub fn apply_state_notification(&mut self, out: Option<&mut Vec<PeerMessage>>) -> Result<()> {
+    pub fn apply_state_notification(&mut self, mut out: Option<&mut Vec<PeerMessage>>) -> Result<()> {
         if let Some(request) = self.runtime.pending_request().cloned() {
-            if let Some(queue) = out {
+            if let Some(queue) = out.as_deref_mut() {
                 let [network_id, object_id] = self.runtime.network_identity.context("missing state owner")?;
                 queue.push(
                     ObjectMessage::State(SetStatePacket {
@@ -269,6 +304,11 @@ impl PlayerCharacter {
             }
             self.runtime.queue.mark_sent();
             self.receive_state(&request)?;
+        }
+        // 79EEF9 在施法出手段产生 1A，先发状态，再发按本次场景顺序组成的目标表。
+        if let Some(packet)=self.runtime.common_skills.area_packet.take()
+            && let Some(queue)=out {
+            queue.push(packet.message()?);
         }
         Ok(())
     }
@@ -311,7 +351,9 @@ impl PlayerCharacter {
         if packet.identity()[0] == passive_network(seat) {
             return self
                 .objects
-                .receive_instance(seat, packet, self.runtime.resources.now_ms);
+                .receive_instance(seat, packet, self.runtime.resources.now_ms, Some(crate::skill::SkillSource {
+                    skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier,
+                }));
         }
         let identity = self
             .runtime
@@ -349,12 +391,12 @@ impl PlayerCharacter {
                     MovementDirection::Right
                 };
             }
-            ObjectMessage::State(p) => self.receive_state(&StateRequest {
+            ObjectMessage::State(p) => self.receive_state_on_map(&StateRequest {
                 state: CharacterState::from_native(p.state.into()),
                 arguments: p.arguments,
                 priority: 0,
                 sent: true,
-            })?,
+            }, map)?,
             ObjectMessage::Create(p) => {
                 if p.identity[0] != passive_network(seat)
                     || !inside(p.motion.position)
@@ -409,7 +451,7 @@ mod tests {
             w.instances[0].peer_id = Some(id);
         }
         // 本机直接绑定网络号的装备对象没有动作队列，也不能从对端接收销毁。
-        assert!(!local.receive_instance(1, ObjectMessage::Destroy(id), 0)?);
+        assert!(!local.receive_instance(1, ObjectMessage::Destroy(id), 0, None)?);
         assert!(!local.instances[0].dead);
         local.instances[0].action_requests = Some(Vec::new());
         local.published.insert(id);
@@ -434,13 +476,13 @@ mod tests {
             ObjectMessage::decode(m, [0; 2], [0x111, 1], |_| None)?.context("missing object packet")
         };
         for m in &messages {
-            assert!(!remote.receive_instance(0, decode(m)?, 400)?);
-            assert!(!local.receive_instance(1, decode(m)?, 400)?);
-            assert!(remote.receive_instance(1, decode(m)?, 400)?);
+            assert!(!remote.receive_instance(0, decode(m)?, 400, None)?);
+            assert!(!local.receive_instance(1, decode(m)?, 400, None)?);
+            assert!(remote.receive_instance(1, decode(m)?, 400, None)?);
         }
         assert_eq!(remote.instances[0].received_state, Some(2));
         assert!(remote.instances[0].dead);
-        assert!(!remote.receive_instance(1, decode(&messages[1])?, 400)?);
+        assert!(!remote.receive_instance(1, decode(&messages[1])?, 400, None)?);
         assert_eq!(remote.received_removals, 1);
         messages.clear();
         remote.publish_creations(1, &mut messages)?;

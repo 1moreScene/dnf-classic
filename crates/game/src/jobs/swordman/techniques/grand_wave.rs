@@ -46,6 +46,9 @@ impl Techniques {
         );
         let ms = v.skills.skills[&50].casting_time(v.modifier);
         let full = v.rank(51) > 0 && charge >= v.fixed(51, 0);
+        if phase == 2 && full {
+            super::asura::grant_mark(r, modifier, r.resources.now_ms)?;
+        }
         basic::begin_extra(r, 1, None)?;
         r.action.current_attack_skill = 50;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
@@ -122,11 +125,7 @@ impl Techniques {
             }
             r.resources.play("GHOSTSLASH_CHARGE_END");
         }
-        if elapsed >= 200 {
-            let phase = crate::animation::triangle_phase((elapsed - 200) as u64, 100)? as i32;
-            let value = truncate_i32(interpolate_range(255., 220., phase, 100)) as u8;
-            fx.motion_color = Some([255, value, value, 255]);
-        }
+        fx.motion_color = ChargeTime::full_color(elapsed)?;
         Ok(())
     }
 

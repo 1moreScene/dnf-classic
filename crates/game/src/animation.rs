@@ -1,4 +1,5 @@
 //! 原动画时间、帧与碰撞数据消费者；窗口渲染和职业逻辑共同读取当前帧。
+pub mod bounds;
 use crate::numeric::truncate_i32;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::ani::{Animation, Value};
@@ -305,6 +306,15 @@ impl CNRDAnimation {
             .fold(0_i32, |total, frame| total.wrapping_add(frame.delay_ms));
         let scaled = truncate_i32(f64::from(total) * 100.0);
         truncate_i32(f64::from(scaled) / f64::from(self.speed_percent))
+    }
+    /// ADB2A0 只定位时钟。调用方本帧还要查询帧号或绘制时，紧接着执行 ADABE0。
+    /// 时钟本来就一致的连续帧无需反复从第一帧重放。
+    pub(crate) fn sample_elapsed(&mut self, elapsed_ms: i32, now_ms: i32) -> Result<()> {
+        if now_ms.wrapping_sub(self.start_ms) != elapsed_ms {
+            self.seek_elapsed(elapsed_ms, now_ms)?;
+        }
+        self.advance(now_ms)?;
+        Ok(())
     }
     /// 原 ADB2A0 的普通独立 ANI 时间定位；清理帧、结束标记和帧时间，但不清理局部重复数。
     pub fn seek_elapsed(&mut self, elapsed_ms: i32, now_ms: i32) -> Result<Vec<usize>> {

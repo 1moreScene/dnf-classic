@@ -1,6 +1,7 @@
 //! 原 CNSwordman 的职业机制组件；公共输入、物理、状态请求和命中消费者不放在此处。
 pub mod defense;
 pub(super) mod buff;
+pub(crate) use buff::passive_defense;
 pub(super) mod techniques;
 pub mod runtime;
 pub mod state;

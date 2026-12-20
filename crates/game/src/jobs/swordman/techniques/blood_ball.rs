@@ -10,6 +10,8 @@ use dnf_protocol::peer::SkillEffectPacket;
 
 #[derive(Default)]
 pub(crate) struct BloodBalls {
+    remaining_souls: i32,
+    pub(crate) coordinates: Vec<SkillEffectPacket<6>>,
     last_scan: Option<i32>,
     bleeding: BTreeSet<[u16; 2]>,
     moving: Vec<Ball>,
@@ -20,8 +22,17 @@ struct Ball {
     start: i32,
     origin: [i32; 3],
     pivot: Option<[i32; 2]>,
-    hp: Option<i32>,
+    reward: Reward,
+    tail: Option<crate::character::action_effects::CNDrawTail>,
+    launched: bool,
     effects: Vec<StationaryEffect>,
+}
+
+#[derive(PartialEq)]
+enum Reward {
+    Heal(i32),
+    Charge,
+    Soul,
 }
 
 /// 4FF050、4FF080、4FF0B0 传输有符号的短坐标。
@@ -30,6 +41,57 @@ pub(super) fn position(data: &[u8]) -> [i32; 3] {
 }
 
 impl BloodBalls {
+    /// 79C164 按本次沼泽的静态列 3 重置余量。跨房间随世界坐标物件一起清除。
+    pub(crate) fn begin_souls(&mut self, count: i32) {
+        self.remaining_souls = count.max(0);
+    }
+    /// 639FF0、63A0C0 由物件控制端写入目标死亡一刻的三个短坐标。
+    pub(crate) fn soul_kill(&mut self, r: &CharacterRuntime, [x, y, z]: [i32; 3], height: i32) {
+        if !r.controlling || r.hp.dead || self.remaining_souls <= 0 {
+            return;
+        }
+        let mut data = [0; 6];
+        for (dst, n) in data.chunks_exact_mut(2).zip([x, y + 1, z + height / 2]) {
+            dst.copy_from_slice(&(n as i16).to_le_bytes());
+        }
+        if let Some(identity) = r.network_identity {
+            self.coordinates.push(SkillEffectPacket {
+                identity,
+                skill: 87,
+                data,
+            });
+        }
+        self.soul(r.resources.now_ms, position(&data));
+    }
+
+    /// 786CF6..786DBD 的余量在创建时扣减，不等待回收。消息不得替别的施法者发球。
+    pub(crate) fn receive_soul(&mut self, r: &CharacterRuntime, p: SkillEffectPacket<6>) -> bool {
+        if r.controlling
+            || r.hp.dead
+            || self.remaining_souls <= 0
+            || p.skill != 87
+            || r.network_identity != Some(p.identity)
+        {
+            return false;
+        }
+        self.soul(r.resources.now_ms, position(&p.data));
+        true
+    }
+
+    /// 63C4E0 头部动画在死亡位置开始，轨迹和图像保留自己的时钟。
+    fn soul(&mut self, start: i32, origin: [i32; 3]) {
+        self.remaining_souls -= 1;
+        self.moving.push(Ball {
+            start,
+            origin,
+            reward: Reward::Soul,
+            tail: None,
+            launched: false,
+            pivot: None,
+            effects: vec![],
+        });
+    }
+
     /// 5C39A1 的定时器只控制扫描频率，已死亡对象在本次命中当场移除。
     pub(crate) fn observe(
         &mut self,
@@ -90,7 +152,9 @@ impl BloodBalls {
         self.moving.push(Ball {
             start: r.resources.now_ms,
             origin: pos,
-            hp: Some(value),
+            reward: Reward::Heal(value),
+            tail: None,
+            launched: false,
             pivot: None,
             effects: vec![],
         });
@@ -113,7 +177,9 @@ impl BloodBalls {
         self.moving.push(Ball {
             start: r.resources.now_ms,
             origin: position(&p.data),
-            hp: Some(hp),
+            reward: Reward::Heal(hp),
+            tail: None,
+            launched: false,
             pivot: None,
             effects: vec![],
         });
@@ -122,7 +188,10 @@ impl BloodBalls {
 
     /// 蓄血上限还要扣除本次已发送但未抵达的物件。
     pub(super) fn pending(&self) -> i32 {
-        self.moving.iter().filter(|b| b.hp.is_none()).count() as i32
+        self.moving
+            .iter()
+            .filter(|b| b.reward == Reward::Charge)
+            .count() as i32
     }
 
     /// 7A1BD0 建立独立飞行时钟。
@@ -130,7 +199,9 @@ impl BloodBalls {
         self.moving.push(Ball {
             start,
             origin,
-            hp: None,
+            reward: Reward::Charge,
+            tail: None,
+            launched: false,
             pivot: None,
             effects: vec![],
         });
@@ -153,25 +224,30 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
+        quality: usize,
     ) -> Result<()> {
         let now = r.resources.now_ms;
         let mut dest = r.position();
         dest[2] += r.height / 2;
         fx.flying.clear();
+        fx.flying_objects.clear();
         if r.hp.dead {
             self.balls.moving.clear();
+            self.balls.remaining_souls = 0;
             return Ok(());
         }
         let mut i = 0;
         while i < self.balls.moving.len() {
             let b = &mut self.balls.moving[i];
-            let t = now.wrapping_sub(b.start).max(0);
-            if b.hp.is_none() && (r.common_skills.meter.is_none() || self.hell.finish.is_some()) {
+            let mut t = now.wrapping_sub(b.start).max(0);
+            if b.reward == Reward::Charge
+                && (r.common_skills.meter.is_none() || self.hell.finish.is_some())
+            {
                 self.balls.moving.remove(i);
                 continue;
             }
             if b.pivot.is_none() {
-                let names: &[&str] = if b.hp.is_some() {
+                let names: &[&str] = if matches!(b.reward, Reward::Heal(_)) {
                     r.resources.play("FLENSE_SUCK");
                     b.pivot = Some([0; 2]);
                     &["frenzy/createball", "frenzy/ball", "frenzy/balllayer"]
@@ -193,8 +269,23 @@ impl Techniques {
                             b.origin[1].max(dest[1]) + dy
                         },
                     ]);
-                    r.resources.play("FLENSE_GET");
-                    &["hellbenter/ballhead"]
+                    if b.reward == Reward::Soul {
+                        let count = [3, 8, 15][quality.min(2)];
+                        let layers = (0..count)
+                            .map(|i| {
+                                let slot = linear(1, 5, i, count).min(4);
+                                let alpha = linear(255, 50, i, count - 1) as u8;
+                                (self.layers[&format!("blache/balltail{slot}")], alpha)
+                            })
+                            .collect();
+                        b.tail = Some(crate::character::action_effects::CNDrawTail::new(
+                            layers, 10, false,
+                        ));
+                        &["blache/ballhead"]
+                    } else {
+                        r.resources.play("FLENSE_GET");
+                        &["hellbenter/ballhead"]
+                    }
                 };
                 for &name in names {
                     let e = &fx.animations[self.layers[name]];
@@ -211,7 +302,21 @@ impl Techniques {
                 }
             }
             let [x, y, z] = b.origin;
-            let (pos, alpha) = if let Some(hp) = b.hp {
+            if b.reward == Reward::Soul {
+                // 63A1ED 以首段动画结束标志为准，跨帧时扣掉 AD8720 的原长。
+                let head = &mut b.effects[0].animation;
+                head.advance(now)?;
+                t = if head.finished {
+                    if !b.launched {
+                        b.launched = true;
+                        r.resources.play("FLENSE_GET");
+                    }
+                    t.saturating_sub(head.clip.duration_ms()).max(0)
+                } else {
+                    0
+                };
+            }
+            let (pos, alpha) = if let Reward::Heal(hp) = b.reward {
                 if t >= 1030 {
                     if r.controlling {
                         r.damage
@@ -244,7 +349,23 @@ impl Techniques {
                 }
             } else {
                 if t >= 600 {
-                    if let Some(m) = r.common_skills.meter.as_mut() {
+                    if b.reward == Reward::Soul {
+                        let mut v = Values {
+                            skills: &r.skills,
+                            modifier,
+                        };
+                        if v.rank(87) > 0 {
+                            let duration = v.fixed(87, 1);
+                            let change = dnf_pvf::equipment::ChangeStatus {
+                                kind: 1,
+                                percent: false,
+                                value: v.level(87, 2) as f32,
+                            };
+                            // 783D08 和 578F40 的图像参数为零，回收仅叠加能力和独立期限。
+                            r.common_skills
+                                .append_timed_changes(87, now, duration, vec![change]);
+                        }
+                    } else if let Some(m) = r.common_skills.meter.as_mut() {
                         let mut v = Values {
                             skills: &r.skills,
                             modifier,
@@ -275,9 +396,10 @@ impl Techniques {
                     255,
                 )
             };
+            let first = fx.flying.len();
             for (n, e) in b.effects.iter_mut().enumerate() {
                 e.animation.advance(now)?;
-                let creation = n == 0 && b.hp.is_some();
+                let creation = n == 0 && matches!(b.reward, Reward::Heal(_));
                 if creation && e.animation.finished {
                     continue;
                 }
@@ -297,6 +419,34 @@ impl Techniques {
                     },
                     if creation { 255 } else { alpha },
                 ));
+            }
+            // 63A370 先提交头部，再由 CNDrawTail 以 +9 的反序、+8 的旋转绘制尾层。
+            if b.launched
+                && let Some(tail) = &mut b.tail
+            {
+                tail.advance(pos);
+                for (slot, opacity, point, angle) in tail.rotated_samples() {
+                    let e = &fx.animations[slot];
+                    let mut animation = CNRDAnimation::new(e.animation.clip.clone(), b.start)?;
+                    animation.advance(now)?;
+                    animation.rotation = angle;
+                    fx.flying.push((
+                        StationaryEffect {
+                            behind_body: false,
+                            slot: None,
+                            clip_ground: false,
+                            variation: [0; 2],
+                            path: e.path.clone(),
+                            animation,
+                            mirrored: false,
+                            position: point,
+                        },
+                        opacity,
+                    ));
+                }
+            }
+            if b.reward == Reward::Soul {
+                fx.flying_objects.push(first..fx.flying.len());
             }
             i += 1;
         }

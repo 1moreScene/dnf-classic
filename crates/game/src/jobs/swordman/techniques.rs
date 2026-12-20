@@ -6,6 +6,7 @@ mod hellbenter;
 mod blood_ball;
 mod outrage;
 mod rave;
+mod stand_alone_wave;
 mod sacrifice;
 mod guard;
 mod illusion;
@@ -13,7 +14,12 @@ mod hundred;
 mod gore;
 mod vane;
 mod wave;
+mod wave_area;
+pub(crate) mod wave_eye;
 mod grand_wave;
+mod reflect_guard;
+pub(crate) mod asura;
+mod ghost;
 mod hop;
 pub(crate) use guard::hit_back_pauses;
 mod landing;
@@ -75,6 +81,10 @@ impl Values<'_> {
     fn rank(&self, id: i32) -> i32 {
         self.skills.skills.get(&id).map_or(0, |s| s.level)
     }
+    /// 6411C5 从 OBJ 创建参数读取等级，收包时施法者可能已经换装。
+    fn valid_rank(&self, id: i32, rank: i32) -> bool {
+        self.skills.skills.get(&id).is_some_and(|s| s.level > 0 && (1..=s.data.maximum_level).contains(&rank))
+    }
     /// 原 +6A0 取得技能后按实际等级查列。
     fn level(&mut self, id: i32, column: i32) -> i32 {
         let s = &self.skills.skills[&id];
@@ -91,6 +101,26 @@ impl Values<'_> {
     /// 原 562570 的职业参数从本人的 SKL 获取。
     fn fixed(&mut self, id: i32, column: i32) -> i32 {
         self.skills.skills[&id].static_data(column, Some(self.modifier))
+    }
+    /// 641360、64581A 均按连续三列覆盖 ATK 已声明的首个冰冻槽，概率单位为千分之一。
+    fn install_freeze(
+        &mut self,
+        attack: &mut crate::attack::AttackInfo,
+        id: i32,
+        rank: i32,
+        first: i32,
+    ) -> Result<()> {
+        let status = &mut attack.active_status[0];
+        ensure!(
+            status.status == crate::character::active_status::ActiveStatus::Freeze as i32,
+            "missing freeze status for skill {id}"
+        );
+        let skill = &self.skills.skills[&id];
+        let mut read = |column| skill.level_data(column, rank, Some(self.modifier));
+        status.probability = read(first) as f32 * 0.1;
+        status.level = read(first + 1);
+        status.duration = read(first + 2);
+        Ok(())
     }
     /// 78FE6E、794F77、78C825 的技能 27 前置和精通静态门槛。不同动作使用各自的列。
     fn unlocked(&mut self, kind: SwordmanWeapon, columns: &[(SwordmanWeapon, i32)]) -> bool {
@@ -131,6 +161,8 @@ impl WeaponCombo {
 
 #[derive(Default)]
 pub(crate) struct Techniques {
+    pub(crate) wave_area: wave_area::WaveArea,
+    pub(crate) dark_aura: super::buff::DarkAura,
     /// 793EDE 进入普通攻击时锁定，792F15 退出时撤销。
     pub(crate) frenzy_combo:bool,
     combo: WeaponCombo,
@@ -147,7 +179,11 @@ pub(crate) struct Techniques {
     pub(crate) grab: vane::SwordmanGrab,
     gore:gore::GoreCross,
     wave:wave::Wave,
+    pub(crate) eye: wave_eye::WaveEye,
     pub(crate) grand: grand_wave::GrandWave,
+    bead: reflect_guard::ReflectGuard,
+    pub(crate) asura: asura::WaveResources,
+    ghost: ghost::Ghosts,
     cast_received:bool,
     blast: berserker::BloodBlast,
     pub(crate) hell: hellbenter::Hellbenter,
@@ -156,6 +192,7 @@ pub(crate) struct Techniques {
     rave_hit: Option<crate::passive_object::EffectClip>,
     typhoon: rave::Typhoon,
     pub(crate) rave: rave::BloodyRave,
+    stand_alone: stand_alone_wave::StandAloneWave,
     hop:hop::HopSmash,
     pub(crate) illusion: illusion::Illusion,
     dual: dual::Dual,
@@ -195,6 +232,8 @@ impl Techniques {
         self.layers.insert(name, fx.animations.len());
         fx.animations.push(EffectAnimation {
             variation: None,
+            ground: false,
+            alpha: None,
             path,
             animation,
             attached: false,
@@ -219,6 +258,16 @@ impl Techniques {
         }
         for (id, motions, attacks) in [
             (1, 0..1, 0..0),
+            (6,17..18,20..21),
+            (18,0..0,0..0),
+            (30,0..0,0..0),
+            (44,0..0,0..0),
+            (60,18..20,21..22),
+            (75,0..0,0..0),
+            (82,68..74,58..61),
+            (84,0..0,0..0),
+            (87,87..89,0..0),
+            (88,89..97,63..67),
             (7, 2..3, 1..2),
             (8, 3..8, 2..8),
             (9, 8..9, 8..9),
@@ -227,17 +276,27 @@ impl Techniques {
             (17, 23..25, 0..0),
             (46, 16..17, 19..20),
             (20, 9..10, 0..0),
+            (21, 9..10, 0..0),
+            (22, 9..10, 0..0),
             (25,0..0,0..0),
             (31,10..11,12..14),
             (32,0..0,0..0),
             (23,0..0,0..0),
             (24,0..0,0..0),
             (34,0..0,0..0),
+            (36,0..0,0..0),
             (76,57..61,49..53),
             (41,0..0,0..0),
+            (2,46..47,0..0),
+            (47,0..0,0..0),
+            (52,0..0,0..0),
+            (53,0..0,0..0),
             (50,1..2,0..0),
+            (57,12..14,15..16),
+            (74,56..57,0..0),
             (65, 26..28, 25..27),
             (58, 14..16, 16..19),
+            (62, 20..23, 22..23),
             (64, 25..26, 24..25),
             (67, 28..43, 27..42),
             (68, 43..46, 42..45),
@@ -268,6 +327,8 @@ impl Techniques {
             }
             let mut names = vec![];
             match id {
+                88 => self.load_eye(a,&mut names)?,
+                6 | 18 | 30 | 44 | 60 | 75 | 82 | 84 | 87 => self.load_ghost(a,r,id,&mut names)?,
                 7 => {}
                 31 => {
                     for index in [20017, 20049] {
@@ -275,6 +336,8 @@ impl Techniques {
                     }
                     names.push("grabblastblood".to_owned());
                 }
+                2 => self.load_reflect_guard(a, &mut names)?,
+                47 | 52 | 53 => self.load_asura(a, r, id, &mut names)?,
                 50 => {
                     for path in [
                         "character/swordman/effect/animation/grandwavefullcharge2.ani",
@@ -312,27 +375,26 @@ impl Techniques {
                         ["frenzy/cast", "frenzy/blast"]
                     }.map(str::to_owned));
                 }
-                25 | 32 | 41 => {
+                25 | 32 | 36 | 41 => {
                     let index = match id {
                         32 => {
                             names.extend(["releasewave1".to_string(), "releasewave2".to_string()]);
                             20018
                         }
+                        36 => 20012,
                         41 => 20013,
                         _ => 20011,
                     };
                     crate::character::casting::Casting::load_pair(a, r, usize::from(id == 32))?;
                     self.objects.insert(index, ObjectDefinition::load(a, index.into())?.into());
                 }
-                20 => {
-                    Self::load_wave(a,r)?;
-                    self.objects.insert(20001,ObjectDefinition::load(a,20001)?.into());
-                    names.push("normalwaveslash".into());
-                }
+                20..=22 => self.load_wave(a, r, id, &mut names)?,
+                57 | 74 => self.load_wave_area(a,r,fx,id)?,
                 65 => {
                     self.objects.insert(20050,ObjectDefinition::load(a,20050)?.into());
                     names.extend(hop::LAYERS.map(String::from));
                 }
+                62 => self.load_stand_alone(a, r, fx)?,
                 58 => {
                     self.objects.insert(20022,ObjectDefinition::load(a,20022)?.into());
                     let sd=dnf_pvf::sd::Document::parse(&a.read("data/skill/swordman.sd")?)?;
@@ -484,6 +546,7 @@ impl Techniques {
                     fx.animations.push(fx.animations.last().unwrap().clone());
                 }
             }
+            self.cache_ghost_layers(id,fx);
             if id == 17 {
                 self.jump_layers = start..fx.animations.len();
             }
@@ -505,9 +568,12 @@ impl Techniques {
     fn parameter(index: u16, kind: SwordmanWeapon, v: &mut Values<'_>) -> Option<i32> {
         match index {
             20013 if v.rank(41)>0 => Some(v.rank(41)),
+            20012 if v.rank(36)>0 => Some(v.rank(36)),
             20018 if v.rank(32)>0 => Some(v.damage(32,0)),
             20011 if v.rank(25)>0 => Some(v.rank(25)),
             20001 if v.rank(20)>0 => Some(v.rank(20)),
+            20002 if v.rank(21)>0 => Some(v.rank(21)),
+            20024 | 20025 if v.rank(22)>0 => Some(v.rank(22)),
             20016 if v.rank(16) > 0 => Some(v.damage(16, 1)),
             20029
                 if v.rank(72) > 0 || v.rank(76)>0
@@ -529,11 +595,21 @@ impl Techniques {
     /// 4FA8F0 根据角色朝向偏移，创建后交由 ObjectWorld 管理碰撞、寿命和网络编号。
     pub(crate) fn emit(
         &mut self,
-        r: &CharacterRuntime,
+        r: &mut CharacterRuntime,
         objects: &mut ObjectWorld,
         modifier: &mut SkillModifierChain,
         kind: SwordmanWeapon,
     ) -> Result<()> {
+        self.emit_drive(r,objects)?;
+        self.emit_moon(r,objects)?;
+        for explosion in std::mem::take(&mut objects.bead_explosions) {
+            if r.controlling {
+                self.create_bead_explosion(r,objects,explosion,None,r.resources.now_ms)?;
+            }
+        }
+        if r.controlling && self.loaded.contains(&88) {
+            self.emit_eye(r, objects, modifier)?;
+        }
         if r.controlling && r.action.state.job::<State>()==Some(State::HellbenterFinish)
             && r.resources.motions.motion_snapshot().is_some_and(|m|m.frame>=3) && !self.hell.emitted {
             self.create_column(r,objects,None,r.resources.now_ms)?;
@@ -544,11 +620,19 @@ impl Techniques {
         if r.controlling && self.illusion.pending.is_some() {
             self.illusion.emit(r, objects, &self.objects, modifier)?;
         }
+        for spawn in std::mem::take(&mut objects.wave_children) {
+            if r.controlling {
+                self.create_owned_object(r, objects, modifier, spawn)?;
+            }
+        }
         let Some(index) = self.pending.take() else {
             return Ok(());
         };
         if !r.controlling {
             return Ok(());
+        }
+        if matches!(index,20014|20026|20040|20053|20045|20046) {
+            return self.emit_ghost(index,r,objects,modifier);
         }
         if index == 20019 {
             self.grand.spawn(r, objects, &self.objects, modifier, None, r.resources.now_ms)?;
@@ -564,21 +648,50 @@ impl Techniques {
         ) else {
             return Ok(());
         };
+        let right = r.resources.facing == Direction::Right;
+        let mut position = r.position();
+        if matches!(index, 20011..=20013) {
+            position[0]+=if right{122}else{-122};
+        } else if index == 20002 {
+            position[0] += if right { 100 } else { -100 };
+            position[1] -= 4;
+        } else if index == 20030 {
+            position[0] += if right { 120 } else { -120 };
+        } else if !matches!(index, 20001 | 20018 | 20024) {
+            position[1] += 1;
+            position[2] += 1;
+        }
+        self.create_owned_object(
+            r,
+            objects,
+            modifier,
+            crate::passive_object::OwnedSpawn {
+                index,
+                position,
+                parameter,
+                right,
+            },
+        )
+    }
+    /// 4FA8F0 和后继物件直接调用的 4FA3A0 在绝对坐标确定后共用创建、初始化及 15 消息。
+    fn create_owned_object(
+        &self,
+        r: &CharacterRuntime,
+        objects: &mut ObjectWorld,
+        modifier: &mut SkillModifierChain,
+        spawn: crate::passive_object::OwnedSpawn,
+    ) -> Result<()> {
+        let crate::passive_object::OwnedSpawn {
+            index,
+            position,
+            parameter,
+            right,
+        } = spawn;
         let definition = self
             .objects
             .get(&index)
             .context("missing swordman object")?
             .clone();
-        let right = r.resources.facing == Direction::Right;
-        let mut position = r.position();
-        if matches!(index, 20011 | 20013) {
-            position[0]+=if right{122}else{-122};
-        }else if index == 20030 {
-            position[0] += if right { 120 } else { -120 };
-        } else if !matches!(index, 20001 | 20018) {
-            position[1] += 1;
-            position[2] += 1;
-        }
         let id = objects.create_at_level(
             definition,
             position.map(|v| v as f32),
@@ -586,14 +699,26 @@ impl Techniques {
             r.resources.now_ms,
             parameter,
         )?;
-        if matches!(index, 20011 | 20013) {
-            let skill = if index == 20011 { 25 } else { 41 };
-            let mut v=Values{skills:&r.skills,modifier};
-            objects.instances.iter_mut().find(|o|o.id==id).context("missing khazan")?.install_khazan(
-                v.fixed(skill,1),v.level(skill,0),v.level(skill,2),v.level(skill,1))?;
+        if matches!(index, 20011..=20013) {
+            Self::install_ghost(
+                objects,
+                id,
+                &r.attributes,
+                &mut Values {
+                    skills: &r.skills,
+                    modifier,
+                },
+            )?;
         }
-        if index==20001 {
-            Self::install_wave(objects.instances.iter_mut().find(|o|o.id==id).context("missing wave")?,r,parameter)?;
+        if matches!(index, 20001..=20007 | 20024 | 20025) {
+            Self::install_wave(
+                objects,
+                id,
+                &mut Values {
+                    skills: &r.skills,
+                    modifier,
+                },
+            )?;
         }
         if let Some(owner) = r.network_identity {
             let o = objects
@@ -622,10 +747,38 @@ impl Techniques {
         }
         Ok(())
     }
+    /// 641160 三种鬼神按同一来源的等级和装备修正取值。萨亚的伤害和冰冻分别取列。
+    fn install_ghost(objects: &mut ObjectWorld, id: u32, attributes: &crate::character::attributes::CharacterAttributes, v: &mut Values<'_>) -> Result<()> {
+        let o = objects
+            .instances
+            .iter_mut()
+            .find(|o| o.id == id)
+            .context("missing CNGhost")?;
+        if o.definition.index == 20012 {
+            let atk = o.attack.as_mut().context("missing Saya attack")?;
+            v.install_freeze(atk, 36, o.level, 2)?;
+            o.install_saya(
+                v.fixed(36, 1),
+                v.fixed(36, 2),
+                v.fixed(36, 3),
+                v.skills.skills[&36].level_data(1, o.level, Some(v.modifier)),
+            )
+        } else {
+            let skill = if o.definition.index == 20011 { 25 } else { 41 };
+            o.install_khazan(
+                v.fixed(skill, 1),
+                v.skills.skills[&skill].level_data(0, o.level, Some(v.modifier)),
+                v.skills.skills[&skill].level_data(2, o.level, Some(v.modifier)),
+                v.skills.skills[&skill].level_data(1, o.level, Some(v.modifier)),
+                attributes,
+                v.modifier.mode,
+            )
+        }
+    }
     /// 944CEE 的无 PTL 分派仅安装一次对象，不在远端状态入口重复发射或结算。
     pub(crate) fn receive(
         &mut self,
-        r: &CharacterRuntime,
+        r: &mut CharacterRuntime,
         objects: &mut ObjectWorld,
         modifier: &mut SkillModifierChain,
         kind: SwordmanWeapon,
@@ -637,7 +790,22 @@ impl Techniques {
             return Ok(false);
         };
         let header = PassiveObjectHeader::decode(body)?;
+        if matches!(header.index,20021|20038) {
+            return self.receive_wave_area(r,objects,modifier,body,header,seat,now);
+        }
+        if matches!(header.index, 20055..=20058) {
+            return self.receive_eye(r, objects, modifier, header, body, seat, now);
+        }
+        if header.index==20023 {return self.receive_drive(r,objects,body,seat,now);}
+        if header.index==48012 {return self.receive_rasa(r,objects,header,body,seat,now);}
+        if header.index==20047 && self.objects.contains_key(&20047) {return objects.receive_kalla_fire(self.objects.get(&20047),r,body,seat,now,&ghost::objects::fire_data(&mut Values{skills:&r.skills,modifier}));}
+        if matches!(header.index,20014|20015|20026|20040|20053|20054|20045|20046) {
+            return self.receive_ghost(r,objects,modifier,header,body,seat,now);
+        }
         if header.index==20041 {return self.receive_rave(r,objects,modifier,body,seat,now);}
+        if header.index == 20027 {
+            return self.receive_stand_alone(r, objects, modifier, body, seat, now);
+        }
         if matches!(header.index,20043|20044) {
             return self.receive_outrage(r,objects,body,seat,now,header.index);
         }
@@ -647,10 +815,11 @@ impl Techniques {
         if matches!(header.index, 20009 | 20010 | 20031) {
             return self.receive_blast(r,objects,modifier,body,seat,now);
         }
-        if matches!(header.index, 20011 | 20013 | 20018) {
+        if matches!(header.index, 20011..=20013 | 20018) {
             use crate::character::state::CastingPhase::*;
             let expected = match header.index {
                 20011 => (25, Casting),
+                20012 => (36, Casting),
                 20013 => (41, Casting),
                 _ => (32, Preparing),
             };
@@ -659,6 +828,13 @@ impl Techniques {
             {
                 return Ok(false);
             }
+        }
+        if header.index==20048 {
+            return self.receive_bead_explosion(r,objects,body,seat,now);
+        }
+        if header.index==20032 {
+            let p=dnf_protocol::peer::PassiveObjectPacket::decode_body(body)?;
+            return self.bead.spawn(r,objects,&self.objects,modifier,Some((p,seat)),now);
         }
         if matches!(header.index, 20008 | 20019) {
             let p = dnf_protocol::peer::PassiveObjectPacket::decode_body(body)?;
@@ -688,7 +864,15 @@ impl Techniques {
             [u16::MAX, 0]
         };
         let mut v = Values {skills:&r.skills,modifier};
-        let valid_parameter = if header.index == 20059 {
+        let valid_parameter = if matches!(header.index, 20011..=20013) {
+            v.valid_rank([25,36,41][usize::from(header.index - 20011)], header.parameter)
+        } else if matches!(header.index, 20002..=20007) {
+            let step = header.parameter >> 16;
+            v.rank(21) > 0
+                && header.parameter & 0xffff == v.rank(21)
+                && (0..v.level(21, 1)).contains(&step)
+                && header.index == 20002 + (step % 6) as u16
+        } else if header.index == 20059 {
             [false,true].into_iter().any(|back_step| Self::blunt(kind,&mut v,back_step).is_some_and(|(power,_,_)|power==header.parameter))
         } else {
             Self::parameter(header.index,kind,&mut v)==Some(header.parameter)
@@ -752,16 +936,20 @@ impl Techniques {
             now,
             (header.identity[0], Some(header.identity[1])),
         )?;
-        if matches!(header.index, 20011 | 20013) {
-            let skill = if header.index == 20011 { 25 } else { 41 };
-            let mut v=Values{skills:&r.skills,modifier};
-            objects.instances.iter_mut().find(|o|o.id==id).context("missing khazan replica")?.install_khazan(
-                v.fixed(skill,1),v.level(skill,0),v.level(skill,2),v.level(skill,1))?;
+        if matches!(header.index, 20011..=20013) {
+            Self::install_ghost(objects, id, &r.attributes, &mut Values { skills: &r.skills, modifier })?;
             self.cast_received=true;
         }
         if header.index == 20018 { self.cast_received = true; }
-        if header.index==20001 {
-            Self::install_wave(objects.instances.iter_mut().find(|o|o.id==id).context("missing wave")?,r,header.parameter)?;
+        if matches!(header.index, 20001..=20007 | 20024 | 20025) {
+            Self::install_wave(
+                objects,
+                id,
+                &mut Values {
+                    skills: &r.skills,
+                    modifier,
+                },
+            )?;
         }
         if let Some(data) = target {
             objects
@@ -806,10 +994,16 @@ impl Techniques {
     }
     /// 解除旧地图的组合身份、绝对坐标和独立剑阵，保留角色自身的定时增益。
     pub(crate) fn forget_room(&mut self, fx: &mut PlayerEffects) {
+        self.wave_area.reset();
+        self.dark_aura = Default::default();
+        self.eye.leave_room();
+        self.ghost.clear_room();
+        fx.mono_layer = None;
         self.grab.reset();
         self.balls=Default::default();
         self.hell.marked.clear();
         fx.flying.clear();
+        fx.flying_objects.clear();
         self.hundred = Default::default();
         fx.tails.clear();
         fx.stationary.clear();
@@ -825,7 +1019,7 @@ impl Techniques {
     pub(crate) fn leave(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         if matches!(
             r.action.state.job::<State>(),
-            Some(State::Guard | State::AshenFork | State::GrandWave)
+            Some(State::Guard | State::AshenFork | State::GrandWave | State::HardAttack)
         ) || r.action.state.job::<State>() == Some(State::ChargeCrash) && self.phase == 2
         {
             r.resources.motions.set_paused(false, r.resources.now_ms)?;
@@ -833,9 +1027,15 @@ impl Techniques {
         if r.action.state.job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
             r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StopSoundGroup(0x19));
         }
+        if r.action.state.job::<State>() == Some(State::StandAloneWave) {
+            self.leave_stand_alone(r);
+        }
         if r.action.state.job::<State>()==Some(State::HellbenterFinish) {
             self.hell.finish=None;
             r.common_skills.meter=None;
+        }
+        if r.action.state.job::<State>()==Some(State::ReflectGuard) {
+            self.leave_bead(r)?;
         }
         fx.repeated.clear();
         fx.motion_color = None;
@@ -851,12 +1051,28 @@ impl Techniques {
         if r.action.state.job::<State>() == Some(State::UpperSlashAfter) {
             fx.animations[1].attached = false;
         }
-        for e in &mut fx.animations[fx.melee_end..] {
+        for (slot,e) in fx.animations.iter_mut().enumerate().skip(fx.melee_end) {
+            if self.eye.keeps_layer(slot) || fx.persistent_slots.contains(&slot) { continue; }
             e.attached = false;
         }
         self.attached = false;
         Ok(())
     }
+    /// 78873B..7887C7 只处理普通施法。波动爆发覆盖两段，死亡墓碑和不动明王阵只覆盖出手段。
+    /// 本地和接收端在进入动作与逐帧更新时共用，7932A4、793321 在离开时撤销技能覆盖。
+    pub(crate) fn advance_cast_armor(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+        use crate::character::state::CastingPhase;
+        if r.action.state == Action::Casting && !r.hp.dead
+            && let Some(cast) = r.casting
+            && cast.item_style == 0
+            && (cast.skill == 32 || (matches!(cast.skill, 44 | 74) && cast.phase == CastingPhase::Casting))
+        {
+            r.resources.motions.set_damage_type_override(Some(1), r.resources.now_ms)?;
+            self.armored = true;
+        }
+        Ok(())
+    }
+
     /// 78CE73、78DCFD 选择动作和速度，79E49E、79E78B 区分准备时立即创建与出手后布阵。
     pub(crate) fn enter_cast(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain, request: &StateRequest) -> Result<()> {
@@ -868,11 +1084,16 @@ impl Techniques {
             [0,0,skill,..] => *skill,
             _ => anyhow::bail!("invalid swordman cast"),
         };
+        if matches!(id,18|30|44|75|82|84) {
+            return self.enter_ghost_cast(r,fx,modifier,request,id);
+        }
+        if id == 47 { return self.enter_wave_mark(r, fx, modifier, request); }
+        if id==74 {return self.enter_wave_spin(r,fx,modifier,request);}
         if id==23 {return self.enter_sacrifice(r,fx,modifier,request);}
         if matches!(id, 24 | 34 | 76 | 85) {
             return self.enter_blood_cast(r,fx,modifier,request,id);
         }
-        ensure!(matches!(id, 25 | 32 | 41) && self.loaded.contains(&id) && v.rank(id) > 0,
+        ensure!(matches!(id, 25 | 32 | 36 | 41) && self.loaded.contains(&id) && v.rank(id) > 0,
             "unavailable swordman cast");
         let (motion, rate, prepare) = if id == 32 {
             (1, 4, 0)
@@ -894,16 +1115,16 @@ impl Techniques {
                 self.attach(&r.resources, fx, "releasewave1", 1, [0; 2])?;
                 self.attach(&r.resources, fx, "releasewave2", -1, [0; 2])?;
                 self.pending = Some(20018);
-                // 79E916 在创建对象之后启用霸体，出手不重复创建。
-                r.resources.motions.set_damage_type_override(Some(1), r.resources.now_ms)?;
-                self.armored = true;
             }
         } else if id != 32 {
             let (sound, object) = if id == 25 {
                 ("SM_GHOST_KAZHAN", 20011)
+            } else if id == 36 {
+                ("SM_GHOST_SAYA", 20012)
             } else {
                 ("SM_GHOST_BREMEN", 20013)
             };
+            self.remember_drive(id);
             r.resources.play(sound);
             self.pending = Some(object);
         }
@@ -921,6 +1142,15 @@ impl Techniques {
         let res = &mut r.resources;
         self.frenzy_combo = state == Action::NormalAttack && matches!(args, [_] | [_, -1])
             && r.common_skills.active(76) && self.loaded.contains(&76);
+        self.eye.combo = state == Action::NormalAttack && matches!(args, [_] | [_, -1])
+            && r.common_skills.active(88) && self.loaded.contains(&88);
+        if self.eye.combo {
+            let n = usize::try_from(args[0])?;
+            ensure!(n < 3, "invalid wave eye attack index");
+            self.eye.emitted = false;
+            self.frenzy_combo = false;
+            res.attack_motion = Some((ActionMotion::NormalAttack, 91+n, Some(self.attacks[&(63+n)])));
+        }
         if self.frenzy_combo {
             let n = usize::try_from(args[0])?;
             ensure!(n < 4, "invalid frenzy attack index");
@@ -1003,7 +1233,11 @@ impl Techniques {
                 e.scale = scale;
             }
         }
-        if r.action.state == Action::NormalAttack && self.frenzy_combo {
+        if r.action.state == Action::NormalAttack && self.eye.combo {
+            let n = r.action.attack_index;
+            self.attach(res, fx, &format!("waveeye/attack{}", n+1), 1, [0;2])?;
+            res.motions.attack.damage_bonus = v.percent(88, 2+n)-100;
+        } else if r.action.state == Action::NormalAttack && self.frenzy_combo {
             let n=r.action.attack_index+1;
             for (i,layer) in [-2,-1,1,2].into_iter().enumerate() {
                 self.attach(res,fx,&format!("frenzy/sword{n}-{}",i+1),layer,[0;2])?;
@@ -1072,13 +1306,17 @@ impl Techniques {
             Some(
                 State::Guard
                     | State::Wave
-                    | State::GrandWave
+                    | State::ShockWaveArea | State::WaveSpinAreaBomb
+                    | State::WaveEye | State::WaveEyeClaw | State::WaveEyeWing | State::WaveEyeSpear
+                    | State::GhostStepSlash | State::Kalla | State::Blache
+                    | State::GrandWave | State::ReflectGuard
                     | State::BloodLust
                     | State::HopSmash
                     | State::VaneSlash
                     | State::GoreCross
                     | State::HitBack
                     | State::BloodyRave
+                    | State::StandAloneWave
                     | State::OutRageBreak
                     | State::HellbenterFinish
                     | State::HundredSwordReady | State::HundredSwordMove | State::HundredSwordFinish
@@ -1108,7 +1346,16 @@ impl Techniques {
             .state
             .job::<State>()
             .context("missing swordman state")?;
+        if matches!(state,State::HardAttack|State::GhostStepSlash|State::Kalla|State::Blache) {
+            return self.enter_ghost_action(r,fx,modifier,request,state);
+        }
+        if matches!(state, State::ShockWaveArea | State::WaveSpinAreaBomb) {
+            return self.enter_wave_area(r,fx,modifier,request,state);
+        }
         if state==State::BloodyRave {return self.enter_rave(r,fx,modifier,request);}
+        if state == State::StandAloneWave {
+            return self.enter_stand_alone(r, fx, modifier, kind, request);
+        }
         if state==State::OutRageBreak {
             return self.enter_outrage(r,fx,modifier,request);
         }
@@ -1127,11 +1374,17 @@ impl Techniques {
         if state == State::BloodLust {
             return self.enter_blood(r, fx, modifier, request);
         }
+        if state == State::ReflectGuard {
+            return self.enter_bead(r,fx,modifier,request);
+        }
         if state == State::GrandWave {
             return self.enter_grand_wave(r, fx, modifier, request);
         }
+        if wave_eye::handles(state) {
+            return self.enter_eye(r, fx, modifier, request, state);
+        }
         if state==State::Wave {
-            return self.enter_wave(r,modifier,request);
+            return self.enter_wave(r,modifier,kind,request);
         }
         if state==State::HopSmash {
             return self.enter_hop(r,fx,modifier,kind,request);
@@ -1649,12 +1902,34 @@ impl Techniques {
         }
         let state = c.state;
         let finished = res.motions.motion_snapshot().is_some_and(|m| m.finished);
+        if state.job::<State>() == Some(State::ShockWaveArea) {
+            self.wave_area.shock_step(queue,res.now_ms,finished);
+            return Ok(true);
+        }
+        if state == Action::Casting && self.wave_area.spinning() {
+            self.wave_area.presses(input,res.now_ms,attack_pressed)?;
+            return Ok(true);
+        }
+        if state.job::<State>().is_some_and(wave_eye::handles) {
+            self.eye.step(state, finished, queue);
+            return Ok(true);
+        }
+        if self.kalla_attack(c,queue,common,attack_pressed) {return Ok(true);}
+        if self.ghost_step(c,input,queue,held,res,finished,common)? {return Ok(true);}
         if Self::handles(state) {
             match state.job::<State>().unwrap() {
                 state if hundred::handles(state) => {
                     if finished {
                         let next = self.hundred.next(state);
                         queue.request(next, vec![], 0, true, false);
+                    }
+                    return Ok(true);
+                }
+                State::StandAloneWave if self.phase == 0 => {
+                    if finished || ((Self::matched(input, 62, true)?.is_some() || attack_pressed)
+                        && ChargeTime::elapsed(res) >= self.stand_alone.minimum)
+                    {
+                        queue.request(state, vec![1, self.stand_alone.weight], 0, true, false);
                     }
                     return Ok(true);
                 }
@@ -1785,8 +2060,19 @@ impl Techniques {
                 input, queue, 11, Action::for_job(State::DashAttackMultiHit), &[],
             );
         }
+        if matches!(state, Action::Standing | Action::Running | Action::Knockback)
+            && self.loaded.contains(&62)
+            && stand_alone_wave::ready(common, input.skills, &mut input.environment.modifier)
+            && basic::request_skill(input, queue, 62, Action::for_job(State::StandAloneWave), &[0])?
+        {
+            return Ok(true);
+        }
         if !basic::ground_skill_allowed(c) {
             return Ok(false);
+        }
+        if self.loaded.contains(&2) && common.wave_mark_count()>0
+            && basic::request_skill(input,queue,2,Action::for_job(State::ReflectGuard),&[])? {
+            return Ok(true);
         }
         if self.loaded.contains(&1)
             && basic::request_skill(
@@ -1801,6 +2087,11 @@ impl Techniques {
         }
         // 78C554 仅站立和跑动查询自动格挡，早于三段斩。
         let can_buff = matches!(state, Action::Standing | Action::Running);
+        if can_buff && self.request_wave_area(input,queue,common,res)? {return Ok(true);}
+        if self.request_ghost(can_buff,input,queue,common)? {return Ok(true);}
+        if can_buff && self.request_wave_toggle(input, queue, common, res.now_ms)? {
+            return Ok(true);
+        }
         let auto = super::buff::AUTO_GUARD;
         if can_buff && basic::request_skill(input, queue, auto, Action::Buff, &[auto])? {
             return Ok(true);
@@ -1817,8 +2108,27 @@ impl Techniques {
         if self.loaded.contains(&24) && self.request_blood_cast(24,input,queue,common,res.now_ms,hp)? {
             return Ok(true);
         }
-        if self.loaded.contains(&20) && basic::request_skill(input,queue,20,Action::for_job(State::Wave),&[20])?{
+        if can_buff && self.loaded.contains(&88) && self.eye.request(input, queue, common)? {
             return Ok(true);
+        }
+        for skill in 20..=22 {
+            if common.active(88) {
+                if self.loaded.contains(&skill) && self.eye.request_wave(skill,input,queue)? {
+                    return Ok(true);
+                }
+                continue;
+            }
+            if self.loaded.contains(&skill)
+                && basic::request_skill(
+                    input,
+                    queue,
+                    skill,
+                    Action::for_job(State::Wave),
+                    &[skill],
+                )?
+            {
+                return Ok(true);
+            }
         }
         // 7900EB 还允许普通攻击取消，77D0D0 由被动 54 控制开放窗口。
         if self.loaded.contains(&31)
@@ -1841,7 +2151,7 @@ impl Techniques {
                     return Ok(true);
                 }
             }
-            for id in [32, 25, 41] {
+            for id in [32, 25, 36, 41] {
                 if self.loaded.contains(&id) && input.match_skill(id)?.is_some() {
                     let skill = &input.skills.skills[&id];
                     let (motion, rate, ms) = if id == 32 {

@@ -57,6 +57,16 @@ pub(crate) struct ChargeTime {
 }
 
 impl ChargeTime {
+    /// 788136、78AF7F 共用 4A2510 的往返插值。满蓄后再等 200 毫秒，只改变绿蓝通道。
+    pub fn full_color(after_full_ms: i32) -> Result<Option<[u8; 4]>> {
+        if after_full_ms < 200 {
+            return Ok(None);
+        }
+        let phase = crate::animation::triangle_phase((after_full_ms - 200) as u64, 100)? as i32;
+        let value = truncate_i32(interpolate_range(255., 220., phase, 100)) as u8;
+        Ok(Some([255, value, value, 255]))
+    }
+
     /// 79A38D、79A420..79A436 使用 4C4570 的攻击速度整除，阶段内不随换装重算。
     pub fn by_attack_speed(base_ms: i32, attack_speed: i32) -> Result<Self> {
         ensure!(base_ms > 0 && attack_speed > 0, "invalid charge parameters");

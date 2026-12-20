@@ -81,6 +81,7 @@ impl DestroyObjectPacket {
 /// 6CBE41、6CBE89 总是将 +890 作为最后一个参数交给 4FA610 或 4FA3A0。
 pub enum WarningChild {
     Stationary(super::StationaryObjectPacket<0>),
+    Rasa(super::StationaryObjectPacket<12>),
     Tracking(super::StationaryObjectPacket<28>),
     Moving(super::PassiveObjectPacket<super::ParticleMovement>),
 }
@@ -89,6 +90,7 @@ impl WarningChild {
     pub fn message(&self) -> Result<PeerMessage> {
         let mut msg = match self {
             Self::Stationary(p) => p.message(),
+            Self::Rasa(p) => p.message(),
             Self::Tracking(p) => p.message(),
             Self::Moving(p) => {
                 ensure!(p.data.is_empty(), "unexpected warning child data");
@@ -113,6 +115,11 @@ impl WarningChild {
             .to_vec();
         original.push(0);
         if super::StatusObjectPacket::stationary(&original) {
+            if let Ok(p) = super::StationaryObjectPacket::<12>::decode_body(&original)
+                && p.index == 20042
+            {
+                return Ok(Self::Rasa(p));
+            }
             if let Ok(p) = super::StationaryObjectPacket::<28>::decode_body(&original) {
                 return Ok(Self::Tracking(p));
             }
@@ -137,6 +144,14 @@ pub struct WarningData {
     pub speed: i16,
 }
 impl WarningData {
+    /// 63F0D3..63F164 在预警头后附加两个时长和两个对象的双标识。
+    pub fn with_rasa(self, data: [u8; 12]) -> [u8; 36] {
+        let mut buf = [0; 36];
+        buf[..24].copy_from_slice(&self.encode());
+        buf[16..20].copy_from_slice(&12i32.to_le_bytes());
+        buf[24..].copy_from_slice(&data);
+        buf
+    }
     /// 4FAAE4、4FAB05 将长度写入头部 +10h，紧跟头部复制七个双字。
     pub fn with_tracking(self, words: [i32; 7]) -> [u8; 52] {
         let mut buf = [0; 52];

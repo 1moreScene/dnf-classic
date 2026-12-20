@@ -107,6 +107,7 @@ pub struct Entry {
 
 pub struct Archive {
     bytes: FileBytes,
+    directory: Option<std::path::PathBuf>,
     pub header: Header,
     entries: Vec<Entry>,
     by_path: Vec<usize>,
@@ -266,7 +267,15 @@ fn path_bytes(path: &str) -> impl Iterator<Item = u8> + '_ {
 impl Archive {
     /// Windows 只读映射原归档并持有禁止写入及删除的句柄，其他平台沿用独立快照。
     pub fn open(path: impl AsRef<Path>, key: &KeyMaterial) -> Result<Self> {
-        Self::from_storage(FileBytes::open(path)?, key)
+        let path = std::path::absolute(path)?;
+        let mut archive = Self::from_storage(FileBytes::open(&path)?, key)?;
+        archive.directory = path.parent().map(Path::to_owned);
+        Ok(archive)
+    }
+
+    /// 同目录的配套资源随归档定位。内存或内嵌输入没有磁盘来源。
+    pub fn source_directory(&self) -> Option<&Path> {
+        self.directory.as_deref()
     }
 
     /// 解密并校验 PVF 头部、目录、路径和条目范围。
@@ -344,6 +353,7 @@ impl Archive {
         }
         Ok(Self {
             bytes,
+            directory: None,
             header,
             entries,
             by_path,

@@ -6,7 +6,50 @@ pub(crate) struct HitRaster {
     offset: [i32; 2],
     width: usize,
     rows: Vec<(usize, usize)>,
+    covered: usize,
     pixels: Pixels,
+}
+
+/// 同一 IMG 只保留一套等比或缩小的加法调色结果。动画时钟、裁剪、落点和绘制顺序仍归实例。
+pub(crate) struct TintedFrame {
+    anchor: [i32; 2],
+    trim: [i32; 2],
+    size: [usize; 2],
+    style: SpriteStyle,
+    image: Option<Arc<HitRaster>>,
+}
+
+impl TintedFrame {
+    /// 缓存随源图的预算一并淘汰，不保留回指源图的强引用。
+    pub(crate) fn cached_bytes(&self) -> usize {
+        self.image.as_ref().map_or(0, |i| {
+            let Pixels::Add(data) = &i.pixels else { return 0 };
+            data.capacity() * std::mem::size_of::<u32>()
+                + i.rows.capacity() * std::mem::size_of::<(usize, usize)>()
+        })
+    }
+}
+
+impl Sprite {
+    /// 缩小的带色加法粒子沿用命中图的取样与两次舍入，样式改变则按原路径绘制。
+    pub(super) fn tinted_frame(&self, anchor: [i32; 2], style: SpriteStyle) -> Option<&Arc<HitRaster>> {
+        if style.effect != 2 || style.rgba[..3] == [255; 3] || style.rgba[3] == 0
+            || style.alpha_ref != 0 || style.effect_rgb.is_some() || style.flip != 0
+            || style.rotation != 0. || style.scale.iter().any(|&v| !(v > 0. && v <= 1.))
+        {
+            return None;
+        }
+        let size = [self.width, self.height];
+        let cached = self.raster.tinted.get_or_init(|| TintedFrame {
+            anchor, trim: self.trim, size, style,
+            image: HitRaster::prepare(self, anchor, style).map(Arc::new),
+        });
+        if cached.style == style && cached.anchor == anchor && cached.size == size && cached.trim == self.trim {
+            cached.image.as_ref()
+        } else {
+            None
+        }
+    }
 }
 
 enum Pixels {
@@ -122,6 +165,7 @@ impl HitRaster {
         Some(Self {
             offset: [x, y],
             width,
+            covered: rows.iter().map(|(a, b)| b - a).sum(),
             rows,
             pixels,
         })
@@ -234,6 +278,7 @@ impl HitRaster {
         Self {
             offset: [x, y],
             width,
+            covered: rows.iter().map(|(a, b)| b - a).sum(),
             rows,
             pixels,
         }
@@ -356,7 +401,8 @@ pub(super) fn draw_hits(canvas: &mut Canvas, hits: &mut Vec<HitBlit<'_>>, rows: 
         let [_, y, w, h] = hit.bounds;
         first = first.min(y as usize);
         end = end.max((y + h) as usize);
-        work = work.saturating_add(w as usize * h as usize);
+        // 大量稀疏粒子叠在同一目标时，透明行不参与实际混色，不应按整张矩形反复分工。
+        work = work.saturating_add(hit.image.covered.min(w as usize * h as usize));
     }
     let draw = |start: usize, pixels: &mut [u32]| {
         let finish = (start + pixels.len() / stride) as i32;

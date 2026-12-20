@@ -7,6 +7,7 @@ use dnf_protocol::peer::{PassiveObjectPacket, StationaryObjectPacket, WarningChi
 pub(super) const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
 
 pub(super) struct Warning {
+    rasa: Option<Box<epidemic_rasa::Parameters>>,
     tracking: Option<[i32; 7]>,
     definition: Arc<ObjectDefinition>,
     position: [i32; 3],
@@ -76,6 +77,7 @@ impl ObjectWorld {
         self.install_warning(
             pvf,
             Warning {
+                rasa: None,
                 tracking: None,
                 definition: Arc::new(ObjectDefinition::load(pvf, data.index.into())?),
                 position: [x, y, z],
@@ -116,6 +118,7 @@ impl ObjectWorld {
         self.install_warning(
             pvf,
             Warning {
+                rasa: None,
                 tracking: w.tracking,
                 definition: Arc::new(ObjectDefinition::load(pvf, h.index.into())?),
                 position,
@@ -201,6 +204,7 @@ impl ObjectWorld {
         self.install_warning(
             pvf,
             Warning {
+                rasa: None,
                 tracking: None,
                 definition,
                 particle,
@@ -246,6 +250,7 @@ impl ObjectWorld {
         let id = self.install_warning(
             pvf,
             Warning {
+                rasa: None,
                 tracking: None,
                 definition,
                 particle,
@@ -281,6 +286,22 @@ impl ObjectWorld {
         &mut self,
         pvf: &Archive,
         child: Warning,
+        marker: WarningMarker,
+        now: i32,
+    ) -> Result<u32> {
+        self.install_warning_motion(
+            Arc::new(ObjectDefinition::load(pvf, MAGIC_TARGET_WARNING)?),
+            child,
+            marker,
+            now,
+            |o, motion| o.select_motion(pvf, motion, now),
+        )
+    }
+    /// 预读动作与按需读取动作复用预警的速度、朝向和创建者登记。
+    fn install_warning_motion(
+        &mut self,
+        marker: Arc<ObjectDefinition>,
+        child: Warning,
         WarningMarker {
             target,
             right,
@@ -288,6 +309,7 @@ impl ObjectWorld {
             speed,
         }: WarningMarker,
         now: i32,
+        select: impl FnOnce(&mut PassiveObject, usize) -> Result<()>,
     ) -> Result<u32> {
         let motion = match mode {
             0..=2 => mode as usize,
@@ -295,7 +317,6 @@ impl ObjectWorld {
             4 => 2,
             _ => anyhow::bail!("unsupported warning mode {mode}"),
         };
-        let marker = Arc::new(ObjectDefinition::load(pvf, MAGIC_TARGET_WARNING)?);
         let id = self.create_at_level(
             marker,
             [target[0] as f32, target[1] as f32, 0.],
@@ -305,12 +326,71 @@ impl ObjectWorld {
         )?;
         let obj = self.instances.last_mut().context("missing warning")?;
         obj.master = child.master;
-        obj.select_motion(pvf, motion, now)?;
+        select(obj, motion)?;
         if let (Some(clock), Some(speed)) = (&mut obj.animation, speed) {
             obj.pending_frames = clock.change_speed(f32::from(speed), now)?;
         }
         obj.warning = Some(child);
         Ok(id)
+    }
+
+    /// 63F176..63F1DA 子对象使用房间随机朝向，预警本身沿用创建者朝向。
+    pub(crate) fn rasa_warning(
+        &mut self,
+        definition: Arc<ObjectDefinition>,
+        field: u32,
+        position: [i32; 3],
+        params: Box<epidemic_rasa::Parameters>,
+        received: Option<Identity>,
+        now: i32,
+    ) -> Result<()> {
+        let factory::Class::CNEpidemicRasa(clips) = &definition.class else {
+            anyhow::bail!("missing Rasa motions")
+        };
+        let o = self
+            .instances
+            .iter()
+            .find(|o| o.id == field && !o.dead)
+            .context("missing Rasa field")?;
+        let (master, network, right) = (o.candidate().key, o.peer_id, o.motion.right);
+        let direction = u8::from(params.right());
+        let id = self.install_warning_motion(
+            clips.marker.clone(),
+            Warning {
+                right: params.right(),
+                rasa: Some(params),
+                tracking: None,
+                definition: definition.clone(),
+                position,
+                particle: None,
+                level: 0,
+                master: Some(master),
+                network: None,
+            },
+            WarningMarker {
+                target: [position[0], position[1]],
+                right,
+                mode: 1,
+                speed: Some(100),
+            },
+            now,
+            |o, _| {
+                o.install_motion(
+                    clips.warning.path.clone(),
+                    Some(clips.warning.clip.clone()),
+                    now,
+                )
+            },
+        )?;
+        if let Some(owner) = network {
+            if let Some(identity) = received {
+                self.bind_received_warning(id, identity, owner)?;
+            } else {
+                let message = self.bind_warning(id, owner, owner[0], 1, Some(direction), 100)?;
+                self.messages.push(message);
+            }
+        }
+        Ok(())
     }
 
     /// 46DD44 发出的 48012 先登记预警，再由控制端在动画结束时发出真实子对象。
@@ -353,9 +433,12 @@ impl ObjectWorld {
             .map(|doc| moving::movement(doc, doc.creation_pos, true))
             .transpose()?;
         let tracking = w.tracking;
+        let rasa = w.rasa.as_ref().map(|r| r.data);
         marker.peer_id = Some(identity);
         w.network = Some((owner, net));
-        Ok(if let Some(words) = tracking {
+        Ok(if let Some(bytes) = rasa {
+            warning_packet(marker, owner, identity, mode, data.with_rasa(bytes))
+        } else if let Some(words) = tracking {
             warning_packet(marker, owner, identity, mode, data.with_tracking(words))
         } else if let Some(template) = template {
             warning_packet(marker, owner, identity, mode, data.with_particle(&template))
@@ -429,6 +512,7 @@ impl ObjectWorld {
             let id = self.install_warning(
                 pvf,
                 Warning {
+                    rasa: None,
                     tracking: None,
                     definition: def.into(),
                     particle,
@@ -498,6 +582,7 @@ impl ObjectWorld {
         let id = self.install_warning(
             pvf,
             Warning {
+                rasa: None,
                 tracking: None,
                 definition: def,
                 particle,
@@ -536,6 +621,14 @@ impl ObjectWorld {
     /// 6CBE6D、6CBEB9 子对象必须对应同一创建者、标记、运动和单位比例。
     pub fn receive_warning_child(&mut self, p: &WarningChild, now: i32) -> Result<bool> {
         let (owner, identity, index, level, position, right) = match p {
+            WarningChild::Rasa(p) => (
+                p.owner,
+                p.identity,
+                p.index,
+                p.parameter,
+                p.position.map(i32::from),
+                p.direction.initial_right(),
+            ),
             WarningChild::Tracking(p) => (
                 p.owner,
                 p.identity,
@@ -585,6 +678,25 @@ impl ObjectWorld {
             }
             let binding = Some((identity[0], Some(identity[1])));
             match (p, &w.particle) {
+                (WarningChild::Rasa(packet), None) if packet.direction.horizontal() => {
+                    let Some(params) = w.rasa.as_ref().filter(|r| r.data == packet.data).cloned()
+                    else {
+                        continue;
+                    };
+                    let id = self.stationary(
+                        ObjectSpawn {
+                            definition: w.definition.clone(),
+                            level,
+                            master: w.master,
+                        },
+                        position,
+                        right,
+                        now,
+                        identity[0],
+                        Some(identity[1]),
+                    )?;
+                    self.start_rasa(id, params, now)?;
+                }
                 (WarningChild::Tracking(packet), None) if packet.direction.horizontal() => {
                     let Some(words) = w.tracking else { continue };
                     if tracking_bytes(words) != packet.data {
@@ -623,7 +735,9 @@ impl ObjectWorld {
                     )?;
                 }
                 (WarningChild::Stationary(packet), None)
-                    if packet.direction.horizontal() && w.tracking.is_none() =>
+                    if packet.direction.horizontal()
+                        && w.tracking.is_none()
+                        && w.rasa.is_none() =>
                 {
                     self.stationary(
                         ObjectSpawn {
@@ -702,7 +816,19 @@ impl ObjectWorld {
                     network,
                     None,
                 )?;
-                if let Some(words) = warning.tracking {
+                if let Some(params) = warning.rasa {
+                    let data = params.data;
+                    self.start_rasa(id, params, now)?;
+                    WarningChild::Rasa(StationaryObjectPacket {
+                        owner: Some(owner),
+                        identity: [network, id as u16],
+                        index,
+                        parameter: level,
+                        position: position.map(|v| v as i16),
+                        direction: right.into(),
+                        data,
+                    })
+                } else if let Some(words) = warning.tracking {
                     self.start_ice_wave(id, words, now)?;
                     WarningChild::Tracking(StationaryObjectPacket {
                         owner: Some(owner),
@@ -749,6 +875,9 @@ impl ObjectWorld {
         )?;
         if let Some(words) = warning.tracking {
             self.start_ice_wave(id, words, now)?;
+        }
+        if let Some(params) = warning.rasa {
+            self.start_rasa(id, params, now)?;
         }
         Ok(())
     }

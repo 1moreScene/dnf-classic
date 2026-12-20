@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 mod passive;
 mod reachable;
 pub use reachable::WalkableArea;
-pub use passive::{PassType, PassiveObjectCollision};
+pub use passive::{ObjectPassList, PassType, PassiveObjectCollision};
 
 /// 原碰撞对象虚函数所提供的整数坐标、地面足迹和通行属性。
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -209,6 +209,10 @@ impl CNRDMap {
     pub fn columns(&self) -> usize {
         self.tiles.len() * 14
     }
+    /// 490634..490686 以对象中心和普通 TIL 的总宽度比较，右端点不属于地图。
+    pub(crate) fn contains_x(&self, x: i32) -> bool {
+        x >= 0 && i64::from(x) < self.tiles.len() as i64 * 224
+    }
     /// 原 4903C0：缺失图块视为通行类型 2；拒绝读取脚本之外的行列内存。
     pub fn pass_type(&self, x: usize, y: usize) -> i32 {
         let column = x / 14;
@@ -237,8 +241,7 @@ impl CNRDMap {
     fn can_place_on_tiles(&self, object: &CollisionFootprint, floating_height: i32) -> bool {
         let [x, y, _] = object.position;
         if object.bounded_by_map
-            && (x < 0
-                || i64::from(x) >= self.tiles.len() as i64 * 224
+            && (!self.contains_x(x)
                 || y < 0
                 || i64::from(y) >= self.rows() as i64 * 12)
         {

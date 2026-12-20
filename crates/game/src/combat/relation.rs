@@ -41,6 +41,15 @@ pub struct EnemyRelationContext {
     pub target_team: i32,
 }
 impl EnemyRelationContext {
+    /// 4FB722 的施法者是角色或 APC。4DB170 读取角色 +2F18，普通副本未收到模式 6 的切换。
+    pub fn character(mode: i32, attacker_team: i32, target_team: i32, confused: bool, same: bool, character: bool) -> bool {
+        Self {
+            target_present: true, attribute_source_present: true, attribute_source_is_target: same,
+            attribute_source_confused: confused, target_flags: if character { 0x111 } else { 0 },
+            mode, attacker_character_present: true, target_character_present: character,
+            mode6_relation_flag: false, attacker_team, target_team,
+        }.is_enemy(|_| {})
+    }
     /// 4FB722..4FB756 普通地下城的活动对象关系。只有不同于来源的非角色目标受混乱影响。
     pub fn dungeon(attacker_team: i32, target_team: i32, confused: bool, same: bool, target_flags: u32) -> bool {
         Self {

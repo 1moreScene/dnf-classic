@@ -176,7 +176,7 @@ impl std::ops::DerefMut for TownScene {
     }
 }
 
-/// 4A7513 的角色脚底图像。与地面附层一同排序，投影不扣角色高度。
+/// 4A7513、4A771B 的地面图像。与地面附层一同排序，投影不扣对象高度。
 pub(crate) struct GroundImage {
     pub position: [i32; 2],
     pub alpha: u8,
@@ -184,6 +184,20 @@ pub(crate) struct GroundImage {
     pub path: &'static str,
     pub frame: i32,
     pub offset: [i32; 2],
+}
+
+impl GroundImage {
+    /// 4CE0E2、5014C7、63E85F 共用首帧和固定画布偏移，不继承主体朝向或比例。
+    fn flying_monster_mark(name: String, position: [i32; 2]) -> Self {
+        Self {
+            position,
+            name,
+            path: "Monster/FlyingMonsterMark.img",
+            frame: 0,
+            offset: [-252, -260],
+            alpha: 255,
+        }
+    }
 }
 
 /// 城镇和地下城都按 MAP 资源原点装入，不在地下城创建城镇虚拟角色。
@@ -257,15 +271,15 @@ impl MapScene {
             tiles: tiles.iter().map(|t| t.pass_type.clone()).collect(),
             extended_tiles: extended_tiles.iter().map(|t| t.pass_type.clone()).collect(),
             virtual_movable_area: map.virtual_movable_area.clone(),
-            passive_objects: objects.iter().filter_map(|o| o.collision).collect(),
+            passive_objects: objects.iter().filter_map(|o| o.collision.clone()).collect(),
         });
         // 预建的通行表使用普通活动条件，切换活动时以当前筛选后的 MAP 行重新登记。
         if refresh_events {
-            collision_map.passive_objects = objects.iter().filter_map(|o| o.collision).collect();
+            collision_map.passive_objects = objects.iter().filter_map(|o| o.collision.clone()).collect();
         }
         collision_map
             .passive_objects
-            .extend(extra.iter().filter_map(|o| o.collision));
+            .extend(extra.iter().filter_map(|o| o.collision.clone()));
         objects.extend(extra);
         let mut world = dnf_game::passive_object::ObjectWorld::default();
         let mut particles = dnf_game::particle_scene::ParticleScene::default();
@@ -972,20 +986,44 @@ impl MapScene {
         // 角色生成的 OBJ 有独立的地图层和脚底坐标，地面附层与主体共用实例。
         let mut passive = Vec::new();
         enum Ground<'a> {
-            Actor(GroundImage),
+            Image(GroundImage),
+            Attachment(&'a ActorView, &'a PlayerCharacter, usize),
             Object(&'a ActorView, &'a PlayerCharacter, &'a PassiveObject),
         }
         let mut ground: Vec<_> = circles.into_iter()
-            .map(|image| (image.position[1], Ground::Actor(image)))
+            .map(|image| (image.position[1], Ground::Image(image)))
             .collect();
         let mut independent = Vec::new();
+        let mut flying = Vec::new();
+        let mut viewer=None;
+        let mut screen_layers=Vec::new();
         for (view, actor) in actors {
+            if viewer.is_none() && actor.runtime.controlling {
+                viewer=Some(actor.runtime.network_identity.unwrap_or_default());
+            }
+            for layer in actor.skill_map_layers() {
+                screen_layers.push((layer,actor.runtime.resources.now_ms));
+            }
             independent.extend(actor.objects.effects.iter().filter(|a| a.independent));
+            for range in &actor.effects.flying_objects {
+                flying.push(&actor.effects.flying[range.clone()]);
+            }
+            for (slot, fx) in actor.effects.animations.iter().enumerate() {
+                if fx.attached && fx.ground {
+                    ground.push((actor.runtime.position()[1], Ground::Attachment(view, actor, slot)));
+                }
+            }
             for object in actor.objects.instances.iter().filter(|o| !o.dead) {
                 let layer = object_layer(object)?;
                 submit(world_y.len() + passive.len(), layer, object.position()[1]);
+                independent.extend(object.scene_effects.iter());
                 if layer == Layer::Normal && object.attached.iter().any(|a| a.ground) {
                     ground.push((object.position()[1], Ground::Object(view, actor, object)));
+                }
+                if layer == Layer::Normal && object.shows_flying_monster_mark() {
+                    let [x, y, _] = object.position();
+                    let name = format!("flying-monster-mark-{}-{}", view.character.slot, object.id);
+                    ground.push((y, Ground::Image(GroundImage::flying_monster_mark(name, [x, y]))));
                 }
                 passive.push((view, actor, object, layer));
             }
@@ -995,13 +1033,30 @@ impl MapScene {
         for (i, effect) in independent.iter().enumerate() {
             submit(first + i, Layer::Normal, effect.position[1]);
         }
+        // 786DA0、63A370 只登记头部，尾层保留组内绘制顺序和自己的坐标。
+        let first_flying = first + independent.len();
+        for (i, group) in flying.iter().enumerate() {
+            submit(first_flying + i, Layer::Normal, group[0].0.position[1]);
+        }
         let mut draw = |scene: &mut Scene, assets: &mut Assets, index: usize| {
+            if index >= first_flying {
+                for (layer, (fx, opacity)) in flying[index - first_flying].iter().enumerate() {
+                    let id = scene.add_control(Control::new(format!("flying-{index}-{layer}"),
+                        self.screen_position(fx.position, Layer::Normal),
+                        Parameters::Animation { path: fx.path.clone() })?, assets)?;
+                    scene.sync_game_animation(id, &fx.animation, fx.mirrored, 1.)?;
+                    scene.states[id.index()].animation_alpha = Some(*opacity);
+                }
+                return Ok(());
+            }
             if index >= first {
                 let fx = independent[index-first];
                 let id = scene.add_control(Control::new(format!("independent-{index}"),
                     self.screen_position(fx.position, Layer::Normal),
                     Parameters::Animation { path: fx.path.to_owned() })?, assets)?;
-                return scene.sync_game_animation(id, &fx.animation, !fx.right, fx.scale);
+                scene.sync_game_animation(id, &fx.animation, !fx.right, fx.scale)?;
+                scene.states[id.index()].animation_alpha = fx.alpha;
+                return Ok(());
             }
             if index < world_y.len() {
                 return draw(scene, assets, index);
@@ -1142,12 +1197,17 @@ impl MapScene {
                 ground.sort_by_key(|(y, _)| *y);
                 for &(y, ref item) in &ground {
                     match item {
-                        Ground::Actor(image) => {
+                        Ground::Image(image) => {
                             let [sx, sy] = self.screen_position([image.position[0], y, 0], Layer::Normal);
                             let [dx, dy] = image.offset;
                             let id = layout::additive_image(&mut scene, assets, &image.name, image.path,
                                 image.frame, [sx + dx, sy + dy])?;
                             scene.set_alpha(id, image.alpha)?;
+                        }
+                        Ground::Attachment(view, actor, slot) => {
+                            let [x, _, _] = actor.runtime.position();
+                            let at = self.screen_position([x, y, 0], Layer::Normal);
+                            view.draw_attachment(&mut scene, assets, actor, *slot, at)?;
                         }
                         Ground::Object(view, actor, object) => {
                             view.draw_object(&mut scene, assets, self, actor, object, Layer::Normal, true)?;
@@ -1195,6 +1255,18 @@ impl MapScene {
                 }
                 draw(&mut scene, assets, index)?;
                 next_object += 1;
+            }
+            // 5C9B30 复用同层实例，649BB8 使用屏幕原点。同层多个施法者只显示一层。
+            if let Some(viewer)=viewer
+                && let Some((layer,alpha))=screen_layers.iter()
+                    .filter(|(layer,_)|layer.layer.draw_order()==order)
+                    .map(|(layer,now)|(*layer,layer.alpha(viewer,*now)))
+                    .max_by_key(|(_,alpha)|*alpha)
+                && alpha!=0 {
+                let id=scene.add_control(Control::new(format!("map-skill-layer-{order}"),[0,0],
+                    Parameters::Animation{path:layer.path.to_owned()})?,assets)?;
+                scene.sync_game_animation(id,&layer.clock,false,1.)?;
+                scene.states[id.index()].animation_alpha=Some(alpha);
             }
             self.backgrounds(&mut scene, assets, order, false)?;
             scene.map_layer_end[usize::from(order)] = scene.states.len();

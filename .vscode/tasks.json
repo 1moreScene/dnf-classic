@@ -5,7 +5,7 @@
       "label": "DNF：构建客户端和服务端",
       "type": "process",
       "command": "cargo",
-      "args": ["build", "--locked", "--package", "dnf-client", "--package", "dnf-server", "--features", "dnf-server/gm-api", "--bins"],
+      "args": ["build", "--locked", "--package", "dnf-client", "--package", "dnf-server", "--bins"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": ["$rustc"],
       "group": { "kind": "build", "isDefault": true }
@@ -23,18 +23,9 @@
       "label": "DNF：构建服务端",
       "type": "process",
       "command": "cargo",
-      "args": ["build", "--locked", "--package", "dnf-server", "--features", "gm-api", "--bin", "dnf-server"],
+      "args": ["build", "--locked", "--package", "dnf-server", "--bin", "dnf-server"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": ["$rustc"],
-      "group": "build"
-    },
-    {
-      "label": "GM Tool：构建",
-      "type": "process",
-      "command": "node",
-      "args": ["${workspaceFolder}/gm-tool/scripts/build.mjs"],
-      "options": { "cwd": "${workspaceFolder}/gm-tool" },
-      "problemMatcher": [],
       "group": "build"
     }
   ]

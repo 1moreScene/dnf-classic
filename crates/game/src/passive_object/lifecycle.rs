@@ -585,7 +585,13 @@ impl ObjectWorld {
     ) -> Arc<crate::action::TriggerScene> {
         let mut table = crate::action::TriggerScene::default();
         for o in worlds.flat_map(|w| &w.instances).filter(|o| !o.dead) {
+            if let Some((id,slot))=o.rasa_binding(){
+                table.rasa.get_or_init(Default::default).lock().unwrap().entry(id).or_default()[slot]=true;
+            }
             let key = Key::Passive(o.owner, o.id);
+            if matches!(o.kalla.as_deref(), Some(kalla::State::Fire { .. })) {
+                table.kalla.push((key, o.motion.spawn.at));
+            }
             if !o.state.flags.custom.is_empty() {
                 table.custom.insert(key, o.state.flags.custom.clone());
             }
@@ -605,6 +611,12 @@ impl ObjectWorld {
             .clone()
             .unwrap_or_else(|| Self::room_triggers(std::iter::once(self)))
     }
+    /// 7863DA 从同一份活动对象表取双方实际队伍，未登记的对象不因同为未知而算作友方。
+    pub(crate) fn same_team(&self, actor: Identity, other: Identity) -> bool {
+        let team = |id| self.scene.iter().find(|c| c.network == Some(id)).and_then(|c| c.team);
+        actor == other || team(actor).is_some_and(|a| team(other) == Some(a))
+    }
+
     /// 房间快照不复制自己管理的被动对象，更新和创建时再读取它们。
     pub fn install_scene(&mut self, owner: Identity, remote: bool, scene: Arc<[Candidate]>) {
         self.install_candidates(Some(owner), remote, scene);
@@ -766,6 +778,10 @@ impl ObjectWorld {
     }
     /// 942C54 的被动对象状态不共用角色的状态编号。
     pub fn receive_object_state(&mut self, p: &SetStatePacket, now: i32) -> Result<()> {
+        self.receive_state_with_source(p, now, None)
+    }
+    /// 63F3A4 从当前状态的来源取技能，不把预警时刻的等级当成异常等级。
+    pub(crate) fn receive_state_with_source(&mut self, p: &SetStatePacket, now: i32, mut source: Option<crate::skill::SkillSource<'_>>) -> Result<()> {
         // 620520 的预警只属于地图中的可破坏物件。角色及 APC 创建的 OBJ 仍以 2 为首个自定义状态。
         if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
             && p.state == 2
@@ -791,8 +807,11 @@ impl ObjectWorld {
             let o = self.received([p.network_id, p.object_id])?;
             return o.receive_damage_state(&p.arguments, now);
         }
-        ensure!(p.arguments.is_empty(), "unsupported object state arguments");
         let o = self.received([p.network_id, p.object_id])?;
+        if o.rasa.is_some() && p.state==2 {
+            return o.rasa_state(&p.arguments,now,source.as_mut());
+        }
+        ensure!(p.arguments.is_empty(), "unsupported object state arguments");
         if o.will_driver.is_some() {
             ensure!(matches!(p.state, 3 | 4), "invalid WillDriver object state");
             return o.receive_action_state(p.state, now);
@@ -808,6 +827,27 @@ impl ObjectWorld {
         );
         o.receive_action_state(p.state, now)
     }
+    /// 4A5DD0(1) 可由受击者发出 17。本机控制的物件仍由自身正常的发布队列处理。
+    pub(crate) fn intercept(&mut self, o: &mut PassiveObject) -> Result<()> {
+        if !o.dead && o.remote && let Some(id) = o.peer_id {
+            self.messages.push(dnf_protocol::peer::DestroyObjectPacket(id).message());
+        }
+        o.destroy()
+    }
+
+    /// 强制销毁只接受经过 13、方向和拦截窗口校验的那位角色，不回送 17。
+    pub fn receive_interception(&mut self, id: Identity, target: Identity) -> Result<bool> {
+        let Some(o) = self.instances.iter_mut().find(|o| {
+            !o.dead && o.peer_id == Some(id) && o.interceptor == Some(target) && o.is_projectile()
+        }) else { return Ok(false) };
+        self.published.remove(&id);
+        o.destroy()?;
+        if let Some(child) = RemovalChild::from_removed(o) {
+            self.expected_removals.push(child);
+        }
+        Ok(true)
+    }
+
     /// 9459A1 对已经回收的实例不会再次创建销毁效果。
     pub fn receive_destroy(&mut self, id: Identity) -> Result<()> {
         ensure!(self.remote, "local object cannot receive peer command");

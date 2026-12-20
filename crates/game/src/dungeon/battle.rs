@@ -15,6 +15,7 @@ pub mod death;
 mod equipment;
 mod field;
 mod health;
+mod height;
 mod grab;
 mod hit;
 mod object_hit;
@@ -24,7 +25,6 @@ use dnf_pvf::monster::MonsterTables;
 pub use health::MonsterDifficulty;
 mod peer;
 mod reaction;
-pub(super) use reaction::Rules as ReactionRules;
 mod summon;
 use super::{MapCatalog, Room};
 use crate::character::equipment_effects::{EquipmentEvent, EventContext, object_distance};
@@ -59,6 +59,18 @@ use std::{collections::BTreeMap, sync::Arc};
 
 // 4FEC00 的怪物类别。
 const MONSTER: u32 = 0x211;
+/// 地图与召唤物共用同一份 ETC 和待机主体测量缓存。
+pub(super) struct MonsterResources {
+    reaction: reaction::Rules,
+    frames: crate::animation::bounds::BodyFrames,
+}
+
+impl MonsterResources {
+    /// 服务端读取地图目录时不加载 NPK，实际战斗创建模板时才解析首帧。
+    pub(super) fn load(pvf: &Archive) -> Result<Self> {
+        Ok(Self { reaction: reaction::Rules::load(pvf)?, frames: Default::default() })
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Waiting,
@@ -181,6 +193,7 @@ pub struct MonsterDisplay {
 }
 
 struct Template {
+    floating_height: i32,
     drop_offset: i32,
     durability: dnf_pvf::monster::additional::Durability,
     facing: dnf_pvf::monster::additional::Facing,
@@ -191,6 +204,7 @@ struct Template {
     hell_monster: bool,
     display: MonsterDisplay,
     idle: Motion,
+    body: height::Body,
     walk: Option<Motion>,
     damage: [Option<Motion>; 2],
     sitting: Option<Motion>,
@@ -221,11 +235,14 @@ struct Template {
     die_effect: Option<[i32; 3]>,
 }
 pub struct Monster {
+    passage: crate::world::ObjectPassList,
     order: Option<commands::Order>,
     commands: Option<Box<commands::Execution>>,
     trigger_overrides: crate::action::TriggerOverrides,
     facing: dnf_pvf::monster::additional::Facing,
     data: Arc<Template>,
+    body_height: i32,
+    guard_height: Option<Box<height::GuardState>>,
     pub statuses: Option<Box<crate::character::active_status::ActiveStatuses>>,
     changes: Vec<equipment::TimedChange>,
     aura_changes: Vec<dnf_pvf::equipment::ChangeStatus>,
@@ -247,6 +264,7 @@ pub struct Monster {
     /// 4C176D 拷贝最近一次命中的接触框。最后一击读取前三个坐标。
     contact: Option<[i32; 3]>,
     held: Option<grab::Held>,
+    wave_held: Option<Option<crate::character::grab::Suspension>>,
     suction: Option<grab::Suction>,
     reaction: reaction::Reaction,
     attack_motion: attack_motion::AttackMotion,
@@ -290,6 +308,9 @@ pub struct Monster {
     summon: Option<summon::Summon>,
 }
 pub struct Battle {
+    /// 同类附加保留原来源和生效时数值，直到离开范围或对象被移除。
+    aura_changes: crate::character::equipment_effects::AuraChanges,
+    summon_basis: i32,
     /// 548380 的脚本组选择与 502F70 的召唤成长分开，召唤物和地图行共用场景难度。
     ai_difficulty: u8,
     pub apcs:Vec<Apc>,
@@ -297,7 +318,7 @@ pub struct Battle {
     map_targets:Vec<events::AttackTarget>,
     roster: control::Roster,
     tables: Arc<MonsterTables>,
-    reaction_rules: Arc<ReactionRules>,
+    monster_resources: Arc<MonsterResources>,
     pub gauge_reference_hp: i32,
     /// 本地攻击者刚命中的目标与命中前生命。远端 0C 只更新已选目标的读数。
     pub target_hit: Option<([u16; 2], i32)>,
@@ -396,7 +417,7 @@ impl Template {
         paths: &BTreeMap<u32, String>,
         info: &MapMonster,
         tables: &MonsterTables,
-        rules: &ReactionRules,
+        resources: &MonsterResources,
         origin: Origin,
     ) -> Result<Self> {
         let (path, mob) = Doc::load(pvf, paths, info.monster_index)?;
@@ -463,6 +484,8 @@ impl Template {
                         return Ok(None);
                     };
                     row.tag.as_str()
+                } else if tag == "[waiting motion]" && mob.resource(&path, "[basic action]", 0)?.is_some() {
+                    "[basic action]"
                 } else {
                     &action
                 };
@@ -664,7 +687,8 @@ impl Template {
             }
         }
         let down = motion("[down motion]", 0)?;
-        let reaction = rules.parameters(&mob, info, rates.recovery)?;
+        let reaction = resources.reaction.parameters(&mob, info, rates.recovery)?;
+        let body = height::Body::load(pvf, resources, &mob, &path, &idle, id)?;
         let mut defender = DefenderDamageProperties::base(
             MONSTER,
             level as i8,
@@ -681,6 +705,7 @@ impl Template {
             physical_stuck_bonus: mob.physical_stuck_bonus(level.into())?,
             // 904CA7 → 5130FA 从 MOB +3D8 取布尔值，不用怪物类别代替。
             hell_monster: optional("[hell monster]")?.unwrap_or_default() != 0,
+            body,
             idle,
             attack_motion: attack_motion::Parameters::load(info, &mob, pvf, &path, motion)?,
             native,
@@ -696,6 +721,7 @@ impl Template {
             movement_rate: rates.movement,
             attack_speed: rates.attack,
             sight: optional("[sight]")?,
+            floating_height: optional("[floating height]")?.unwrap_or_default(),
             damage_window: optional("[set damage check]")?.unwrap_or_default(),
             attack_kinds: kinds,
             keep_distance: optional("[keep distance]")?.filter(|&v| v != -1),
@@ -802,7 +828,7 @@ impl Battle {
                             &paths,
                             m,
                             &catalog.monster_tables,
-                            &catalog.reaction_rules,
+                            &catalog.monster_resources,
                             Origin::Map(room.monster_difficulty, room.start.map_random_seed),
                         )
                         .with_context(|| format!("MOB {key:?}"))?,
@@ -824,9 +850,11 @@ impl Battle {
             apcs,
             monsters,
             ai_difficulty: room.monster_difficulty.difficulty,
+            summon_basis: room.monster_difficulty.basis,
+            aura_changes: Default::default(),
             roster: Default::default(),
             tables: catalog.monster_tables.clone(),
-            reaction_rules: catalog.reaction_rules.clone(),
+            monster_resources: catalog.monster_resources.clone(),
             // 决斗场没有 DGN 基准等级，不能把空值传给怪物能力表。
             gauge_reference_hp: if room.monster_difficulty.basis == 0 {
                 0
@@ -876,7 +904,7 @@ impl Battle {
             &Doc::paths(pvf)?,
             &m,
             &self.tables,
-            &self.reaction_rules,
+            &self.monster_resources,
             Origin::Map(room.monster_difficulty, room.start.map_random_seed),
         )?;
         let mut monster = Monster::spawn(Arc::new(template), m, point, true, now)?;
@@ -914,6 +942,7 @@ impl Battle {
             }
         }
         self.prepare_ai_events(player, others, now)?;
+        self.resolve_controlled_areas(player, now, !others.is_empty())?;
         self.advance_dual_hit(player, now, !others.is_empty())?;
         let player_object_count = player.objects.instances.len();
         let seat = self
@@ -1082,11 +1111,15 @@ impl Monster {
             changes: Vec::new(),
             aura_changes: Vec::new(),
             held: None,
+            wave_held: None,
             suction: None,
             attack_motion: Default::default(),
             reaction: reaction::Reaction::new(&data.reaction),
             sight: data.sight,
             attack_timers: data.skills.iter().map(AttackTimer::new).collect(),
+            body_height: data.body.initial_height(info.monster_index),
+            guard_height: data.body.guard_state(),
+            passage: Default::default(),
             info,
             summon: None,
             data: data.clone(),
@@ -1442,7 +1475,7 @@ impl Monster {
                 if previous == 0. || (previous > 0.) != positive {
                     let mut next = footprint;
                     next.position[axis] += if positive { 1 } else { -1 };
-                    if !map.can_place_character(&next, next.position[2], &[]) {
+                    if !map.can_place_instance(&next, self.data.floating_height, &[], &self.passage) {
                         continue;
                     }
                 }
@@ -1472,7 +1505,7 @@ impl Monster {
                 };
                 let result = motion.advance(1, Some(&mut |value| {
                     footprint.position[axis] = value;
-                    map.can_place_character(&footprint, footprint.position[2], &[])
+                    map.can_place_instance(&footprint, self.data.floating_height, &[], &self.passage)
                 }))?;
                 if result == AxisMotionState::Blocked {
                     *velocity = 0.;
@@ -1503,7 +1536,7 @@ impl Monster {
         let [x, y, z] = foot.position;
         let valid = |u, v| {
             let candidate = CollisionFootprint { position: [u, v, z], ..foot };
-            map.can_place_character(&candidate, z, &[])
+            map.can_place_instance(&candidate, self.data.floating_height, &[], &self.passage)
         };
         if !valid(x, y)
             && let Some([a, b]) = CNRDMap::find_position([x, y], 300, valid)
@@ -1598,13 +1631,19 @@ impl Monster {
             player.observe_grab_status(self.identity(), self.statuses.as_ref().is_some_and(|s|
                 s.has(crate::character::active_status::ActiveStatus::Bleeding)));
         }
+        let slash = object.is_none() && player.runtime.common_skills.delayed_hits.striking;
         let direct = if object.is_none() && self.held.is_some_and(|g|Some(g.owner)==player.runtime.network_identity) {
             player.direct_contact(self.identity(),self.position()[1])
+        } else if slash {
+            player.runtime.ghost_slash_contact(self.identity(),self.position(),self.hit_height())
         } else { None };
         let r = &mut player.runtime;
         let Some(target) = self.animation.current_frame() else {
             return Ok(false);
         };
+        if slash && direct.is_some() && target.damage_boxes.is_empty() {
+            return Ok(false);
+        }
         if !matches!(target.damage_type, None | Some(0 | 1)) {
             return Ok(false);
         }
@@ -1636,13 +1675,19 @@ impl Monster {
             object.and_then(|i| player.objects.instances.get(i)).and_then(|o| {
                 if o.dead
                     || !o.attack_enabled
+                    || o.target_controlled_area()
                     || o.excludes_target(self.identity())
                     || !o.can_attack_relation(r.pvp_group.unwrap_or(0).into(), self.team().into(), r.has_active_status(crate::character::active_status::ActiveStatus::Confuse))
                     || o.history.objects.contains(&key)
                 {
                     return None;
                 }
-                let bounds = if o.blast_target(self.identity()) {
+                let bounds = if let Some(bounds) = o.kalla_contact_point(self.identity())
+                    .or_else(||o.rasa_binding().and_then(|_|o.rasa_contact(self.identity(),self.position(),self.hit_height()))) {
+                    bounds
+                } else if let Some(bounds)=o.shock_contact(self.identity(),self.position(),self.hit_height()) {
+                    bounds
+                } else if o.blast_target(self.identity()) {
                     let [x,y,z] = o.position();
                     crate::collision::CollisionBox::from_bounds([x,y,z,0,0,0])
                 } else if o.will_driver.is_some() {
@@ -1659,10 +1704,15 @@ impl Monster {
         let Some((attacker, bounds, registered, attack, direction, count)) = source else {
             return Ok(false);
         };
-        let rate = self.stuck_chance(
-            attack, direction, count, body, attacker == body, r.attributes.stuck_on_attack, now,
-        );
-        let stuck = StuckAttackValues::roll(rate, || r.damage.random_value());
+        // 788B50 → 4FAF50 仍检查 +308，关闭第二次 STUCK 及其随机数消耗。
+        let stuck = if slash && direct.is_some() {
+            false
+        } else {
+            let rate = self.stuck_chance(
+                attack, direction, count, body, attacker == body, r.attributes.stuck_on_attack, now,
+            );
+            StuckAttackValues::roll(rate, || r.damage.random_value())
+        };
         let packet = hit::contact_packet(player, attacker, self.identity(), bounds, stuck);
         let before = self.hp;
         // APC 不触发本机玩家装备事件和个人评分。
@@ -1790,6 +1840,7 @@ impl Monster {
         let before = self.hp;
         if !display_only {
             self.sync.last_hit = history;
+            let was_down = self.state == State::Damage;
             self.apply_damage(
                 value.damage,
                 owner.or(self.control.attacker),
@@ -1798,6 +1849,7 @@ impl Monster {
                 r.attributes.hit_stun.integer(),
                 now,
             )?;
+            self.sleep_after_hit(was_down, now)?;
             if self.hp < before && let Some(id) = source {
                 self.record_damage(id, value.damage);
             }
@@ -1870,7 +1922,7 @@ impl Monster {
     }
     /// 怪物本体和投掷物共用角色的防御、伤害、HP 和受击动作请求。
     fn strike(
-        (source, attacker_flags): (&Template, u32),
+        (source, attacker_flags, stuck_on_attack): (&Template, u32, f32),
         attacker: &AttackerDamageProperties,
         identity: [u16; 2],
         position: [i32; 3],
@@ -1884,19 +1936,16 @@ impl Monster {
     ) -> Result<(bool, Option<i32>)> {
         let uid = identity[1];
         let r = &mut player.runtime;
-        if !r.can_calculate_hit_damage() || r.hp.dead {
+        if !r.can_calculate_hit_damage() || r.hp.dead || r.protected() {
             return Ok((false, None));
         }
         let back_attack = HitDirectionContext::back_attack(attack, hit.direction, r.resources.facing);
-        let resistance = r.attributes.get("[stuck resistance]")?;
         let rate = StuckAttackValues::from(attack).chance(
             hit_count as i32,
             r.damage.last_hit.recent_other(r.resources.now_ms, identity),
             back_attack,
-            0.,
-            f64::from(crate::combat::stuck_defense::base_modifier(
-                resistance.base, resistance.multiplier,
-            )),
+            stuck_on_attack,
+            r.stuck_defense(back_attack)?,
             None,
         );
         let stuck = StuckAttackValues::roll(rate, || r.damage.random_value());
@@ -1915,7 +1964,7 @@ impl Monster {
             seed,
             attacker_flags,
         })?;
-        let response = player.defense_response(uid.into())?;
+        let response = player.defense_against(uid.into(), attack)?;
         player.runtime.defense_wear(attack, response, stuck);
         let r = &mut player.runtime;
         if stuck {
@@ -1926,6 +1975,7 @@ impl Monster {
             r.on_status_hit(attack, true, true, hit.bounds, identity)?;
             let pause = player.after_defense(identity)?;
             player.finish_guard();
+            player.receive_hit_appendages(attack, true)?;
             return Ok((true, pause));
         }
         let before_hit = r.hp.value;
@@ -2029,13 +2079,14 @@ impl Monster {
             ));
         }
         if attack.reacts_to_hit(true) {
-            let response = if response.kind == 2 { response } else { player.defense_response(uid.into())? };
+            let response = if response.kind == 2 { response } else { player.defense_against(uid.into(), attack)? };
             player
                 .runtime
                 .receive_hit_reaction(attack, response, direction, 0, counter)?;
         }
         let pause = player.after_defense(identity)?;
         player.finish_guard();
+        player.receive_hit_appendages(attack, false)?;
         Ok((false, pause))
     }
     /// 视野内追击，攻击期间固定朝向。投掷帧即使被较长的一帧跨过也只生成一次。
@@ -2060,10 +2111,16 @@ impl Monster {
         }
         // 4A7960 部分暂停时已脱离主体的投射物仍推进，主体只消耗恢复后的时间。
         let (dt, paused) = self.object_elapsed(now, dt)?;
+        if !paused && self.guard_height.is_some() {
+            self.advance_guard_height(dt, party.controller);
+        }
         self.ai_events.window.tick(now);
         let pull=std::iter::once(&*player).chain(party.others.iter().copied()).chain(apcs.iter().map(|a|&a.player))
             .find_map(|actor|actor.suction(self.identity()));
         self.sync_suction(pull,map,if paused{0}else{dt});
+        let wave = std::iter::once(&*player).chain(party.others.iter().copied())
+            .chain(apcs.iter().map(|a|&a.player)).find_map(|p|p.body_hold(self.identity()));
+        self.sync_wave_hold(wave,map,now,party.controller)?;
         let held=self.sync_grab(std::iter::once(&*player).chain(party.others.iter().copied())
             .chain(apcs.iter().map(|a|&a.player)),map,now,party.controller)?;
         self.sync_hold(now, party.controller)?;
@@ -2119,6 +2176,7 @@ impl Monster {
             return Ok(());
         }
         let identity = self.identity();
+        let stuck_on_attack = self.attack_stuck_penalty();
         let stats = (self.statuses.is_some() || self.native.berserk
             || !self.aura_changes.is_empty() || !self.changes.is_empty()).then(|| self.attack_values());
         let actor = player
@@ -2140,7 +2198,7 @@ impl Monster {
         let participating = player.runtime.regeneration_scene.pvp_elapsed_ms.is_none() || player.runtime.pvp_group.is_some();
         let collides = |player: &PlayerCharacter, boxes: &[[i32; 6]], p, right| {
             let r = &player.runtime;
-            if !r.hit_enabled || !r.damage_box_enabled || r.hp.dead {
+            if !r.hit_enabled || !r.damage_box_enabled || r.hp.dead || r.protected() {
                 return None;
             }
             r.resources.motions.current_frame().and_then(|target| {
@@ -2159,7 +2217,7 @@ impl Monster {
         for o in &mut self.objects.instances {
             if !o.dead
                 && o.attack_enabled
-                && let Some(attack) = &o.attack
+                && o.attack.is_some()
                 && self.hostile && participating
                 && o.can_attack_team(team.into(), hero_team.into())
                 && let Some(bounds) =
@@ -2171,9 +2229,14 @@ impl Monster {
                         .map_or(0, |v| u32::from(v[0])),
                 )
             {
+                use crate::combat::character_hit::HitCharacter;
+                if player.runtime.can_calculate_hit_damage() && player.intercept_projectile(o, bounds)? {
+                    continue;
+                }
+                let Some(attack) = &o.attack else { continue };
                 let before = player.runtime.hp.value;
                 let (stuck, _) = Self::strike(
-                    (&self.data, o.object_flags()),
+                    (&self.data, o.object_flags(), stuck_on_attack),
                     &stats.as_ref().unwrap_or(&self.data.attacker).monster_projectile(o),
                     identity,
                     o.position(),
@@ -2190,7 +2253,7 @@ impl Monster {
                     },
                     effects,
                 )?;
-                if player.runtime.hp.value < before && attack.is_hit_number_increasing {
+                if player.runtime.hp.value < before && attack.is_hit_number_increasing && !player.charging_stand_alone() {
                     party.score.add(actor, 6, -1);
                 }
                 player_hits.push(stuck);
@@ -2207,15 +2270,20 @@ impl Monster {
                 if o.dead || !o.attack_enabled { break; }
                 if a.acknowledged || a.unsummoning() || !a.player.runtime.controlling
                     || a.team == team || !o.can_attack_team(team.into(), a.team.into()) { continue; }
-                let Some(attack) = &o.attack else { break };
+                if o.attack.is_none() { break; }
                 let Some(bounds) = collides(&a.player, o.attack_box_slice(), o.position(), o.motion.right)
                     else { continue };
                 let [domain, uid] = a.identity();
                 if !o.history.objects.insert((u32::from(domain) << 16) | u32::from(uid)) { continue; }
+                use crate::combat::character_hit::HitCharacter;
+                if a.player.runtime.can_calculate_hit_damage() && a.player.intercept_projectile(o, bounds)? {
+                    break;
+                }
+                let Some(attack) = &o.attack else { break };
                 let before = a.player.runtime.hp.value;
                 let direction = o.direction(a.player.runtime.position()[0]);
                 let (stuck, _) = Self::strike(
-                    (&self.data, o.object_flags()), &stats.as_ref().unwrap_or(&self.data.attacker).monster_projectile(o), identity, o.position(),
+                    (&self.data, o.object_flags(), stuck_on_attack), &stats.as_ref().unwrap_or(&self.data.attacker).monster_projectile(o), identity, o.position(),
                     &mut vec![], &mut a.player, rules, attack, o.history.objects.len(),
                     Contact { bounds, direction, facing: facing(o.motion.right), custom: o.hit_effect },
                     effects,
@@ -2259,8 +2327,12 @@ impl Monster {
         }
         if let Some(states) = &self.statuses {
             use crate::character::active_status::ActiveStatus;
-            if states.immobilized() || states.has(ActiveStatus::Sleep) {
+            let sleeping = states.has(ActiveStatus::Sleep);
+            if states.immobilized() || sleeping {
                 self.walking_velocity = [0.; 2];
+                if sleeping && party.controller && !states.immobilized() {
+                    self.advance_sleep(now)?;
+                }
                 return Ok(());
             }
         }
@@ -2347,7 +2419,7 @@ impl Monster {
                         attacker_facing: facing(self.right), attacker_horizontal_motion: 0,
                     }.direction();
                     let (stuck, pause) = Self::strike(
-                        (&self.data, MONSTER), stats.as_ref().unwrap_or(&self.data.attacker), identity,
+                        (&self.data, MONSTER, stuck_on_attack), stats.as_ref().unwrap_or(&self.data.attacker), identity,
                         self.position(), &mut vec![], &mut a.player, rules, attack, 1,
                         Contact { bounds, direction, facing: facing(self.right), custom: None }, effects,
                     )?;
@@ -2374,7 +2446,7 @@ impl Monster {
                 };
                 let before = player.runtime.hp.value;
                 let (stuck, pause) = Self::strike(
-                    (&self.data, MONSTER),
+                    (&self.data, MONSTER, stuck_on_attack),
                     stats.as_ref().unwrap_or(&self.data.attacker),
                     identity,
                     self.position(),
@@ -2400,7 +2472,7 @@ impl Monster {
                     effects,
                 )?;
                 if let Some(ms) = pause { self.pause_object(ms, now)?; }
-                if player.runtime.hp.value < before && attack.is_hit_number_increasing {
+                if player.runtime.hp.value < before && attack.is_hit_number_increasing && !player.charging_stand_alone() {
                     party.score.add(actor, 6, -1);
                 }
                 if party.controller {

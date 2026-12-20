@@ -133,9 +133,9 @@ impl Drop {
     }
 
     /// 落地当帧转交给普通地面拾取表，后续不再计算轨迹。
-    fn advance(&mut self, now: i32) -> Result<()> {
+    fn advance(&mut self, now: i32, map: Option<&dnf_game::world::CNRDMap>) -> Result<()> {
         if let Some(motion) = &mut self.motion {
-            (self.position, self.rotation) = motion.advance(now)?;
+            (self.position, self.rotation) = motion.advance_on_map(now, map)?;
             if self.position[2] == 0 {
                 self.motion = None;
                 self.check_at = Some(now);
@@ -219,7 +219,7 @@ impl RoomCombat {
             image,
             frame,
         };
-        drop.advance(now)?;
+        drop.advance(now, None)?;
         if drop.position[2] > 0 {
             self.loot.sounds.push("ITEM_DROP");
         }
@@ -245,6 +245,7 @@ impl RoomCombat {
         assets.mount("dungeon-loot.json")?;
         assets.mount("loot-feedback.json")?;
         assets.mount("dungeon-monsters-resources.json")?;
+        assets.mount("dungeon-monster-height-resources.json")?;
         assets.mount("dungeon-monster-attacks-resources.json")?;
         assets.mount("dungeon-monster-hud.json")?;
         assets.mount("dungeon-summons-resources.json")?;
@@ -401,9 +402,18 @@ impl RoomCombat {
                         crate::actor_view::BodyEffects::monster(armor, m.layers().len(), m.body_layer()),
                     );
                 }
+                for (n, visual) in m.buff_visuals().enumerate() {
+                    scene.add_common_visual(
+                        assets,
+                        world,
+                        format!("mob-buff-{}-{}-{n}", m.identity()[0], m.identity()[1]),
+                        m.position(),
+                        visual,
+                    )?;
+                }
                 // 505739 在怪物的前景层绘制之后调用 +574，随主体一起退出场景。
                 if let Some(name) = self.overhead_names.get(&m.identity()) {
-                    name.draw(scene, assets, font, world.screen_position(m.position(), Layer::Normal))?;
+                    name.draw(scene, assets, font, world.screen_position(m.position(), Layer::Normal), m.hit_height())?;
                 }
             }
             return Ok(());
@@ -611,7 +621,12 @@ impl DungeonScene {
                 continue;
             };
             let motions = dnf_game::dungeon::buildings::DropMotion::scatter(&contents, row, now);
-            for (item, motion) in contents.items.into_iter().zip(motions) {
+            let mut source = traps.world.instances.iter_mut().find(|o|
+                !contents.grass && !o.dead && o.local_identity() == [net, row]);
+            for (item, mut motion) in contents.items.into_iter().zip(motions) {
+                if let Some(o) = source.as_deref_mut() {
+                    motion.register_source(o);
+                }
                 self.combat.place_drop(assets, item.ground(), motion, now)?;
             }
             for m in contents.monsters {
@@ -663,7 +678,7 @@ impl DungeonScene {
         if reuse && let Some(saved)=self.saved_objects.remove(&combat.position) {
             world.objects.retain(|o|!o.dynamic());
             world.collision_map.passive_objects.clear();
-            world.collision_map.passive_objects.extend(world.objects.iter().filter_map(|o| o.collision));
+            world.collision_map.passive_objects.extend(world.objects.iter().filter_map(|o| o.collision.clone()));
             world.traps=Some(saved);
             world.refresh_map_collision();
             room.collision.passive_objects.clone_from(&world.collision_map().passive_objects);
@@ -805,6 +820,10 @@ impl DungeonScene {
         let id = active.actor_id;
         c.prepare_apc_views(assets)?;
         let player = &mut active.player;
+        for member in &mut self.others {
+            c.battle
+                .resolve_controlled_areas(&mut member.active.player, now, true)?;
+        }
         let targets = self
             .others
             .iter()
@@ -916,8 +935,7 @@ impl DungeonScene {
             }
         }
         for effect in &c.battle.death_effects {
-            let height = monster_name::body_height(assets, &effect.body)?;
-            c.deaths.emit(effect, height)?;
+            c.deaths.emit(effect)?;
         }
         c.deaths.advance(now, player.particles.quality)?;
         if !targets.is_empty() {

@@ -37,9 +37,9 @@
 
 ```text
 python tools/material_research.py
-cargo build --offline -p dnf-client -p dnf-server --features dnf-server/gm-api
+cargo build --offline -p dnf-client -p dnf-server
 cargo test --offline -p dnf-pvf --lib malformed_material_declarations
-python -m unittest -v test_material_items test_gm_tool.GmTool.test_material_expiration_and_split
+python -m unittest -v test_material_items test_chat_gm.ChatGM.test_material_expiration_and_split
 python -m unittest -v test_item_move.ItemMoveSession.test_all_inventory_categories test_dungeon_session.DungeonSession.test_equipment_consumption test_enchant.EnchantSession.test_personal test_item_hover.ItemHover.test_main
 ```
 

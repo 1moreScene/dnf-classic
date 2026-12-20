@@ -18,14 +18,14 @@
 - 44100 Hz 单声道 PCM8 音效保留原 8 位样本，混音时执行与原展开过程相同的转换；压缩音乐和字体使用只读映射，完整摘要验证通过同一锁定句柄读取，避免只因验证就将全部文件页驻留到映射工作集。
 - Windows 窗口线程关闭执行速度节流并采用普通范围的较高相对优先级；异构 CPU 的可用性能核由系统 CPU 集信息确定，不写死机型或核心编号。其它平台不调用 Windows API。开发入口同时优化公共游戏逻辑、解析器和实际帧路径依赖，保留调试信息。
 
-GM Tool 的每次离屏物品说明也独立推进同一字体、图像缓存的使用帧，并在失败时结束资源使用区间。切换物品后，旧说明文字不会永久驻留；`tests/test_preview_cache.py` 驱动真实预览入口，比较缓存键及全新字体绘制的像素。
+物品说明每次离屏绘制都独立推进同一字体、图像缓存的使用帧，并在失败时结束资源使用区间。切换物品后，旧说明文字不会永久驻留；`tests/test_preview_cache.py` 驱动真实预览入口，比较缓存键及全新字体绘制的像素。
 
 ## 复现
 
 先结束编译和其它性能验证任务，再运行：
 
 ```powershell
-cargo build --workspace --all-targets --features dnf-server/gm-api --locked --offline
+cargo build --workspace --all-targets --locked --offline
 .venv/Scripts/python.exe -X utf8 tools/verify_frame_performance.py --output artifacts/performance-review --scenario all --frames 12000 --repeat 3 --visible
 ```
 

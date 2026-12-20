@@ -27,6 +27,22 @@ pub(crate) fn base_modifier(points: i32, multiplier: f32) -> f32 {
     (f64::from(adjusted) * f64::from(0.1_f32)) as f32
 }
 
+impl crate::character::runtime::CharacterRuntime {
+    /// 7A0C70、4BD0E0。角色和怪物攻击共用目标的动作、受击保护和背击回避。
+    pub fn stuck_defense(&self, back: bool) -> Result<f64> {
+        let mut value = self.attributes.get("[stuck resistance]")?;
+        if super::character_damage::character_counter_state(self.action.state) {
+            value.add_base(self.attributes.counter_stuck);
+        }
+        let base = base_modifier(value.base, value.multiplier);
+        let mut rate = (f64::from(base) + self.damage.stuck_bonus()) as f32;
+        if back {
+            rate += self.attributes.back_stuck;
+        }
+        Ok(f64::from(rate))
+    }
+}
+
 /// 原完整计算顺序与精度：点数先转 f32，乘后截断，末尾怪物整数加成不再写回 f32。
 pub fn target_stuck_modifier(environment: &mut impl StuckDefenseEnvironment) -> Result<f64> {
     let (points, multiplier) = environment.base_stuck_attributes()?;

@@ -3,8 +3,34 @@ use super::*;
 
 #[path="berserker_tests.rs"]
 mod berserker_tests;
+#[path="asura_tests.rs"]
+mod asura_tests;
+#[path="asura_runtime_tests.rs"]
+mod asura_runtime_tests;
+#[path="tau_captain_tests.rs"]
+mod tau_captain_tests;
+#[path="wave_area_tests.rs"]
+mod wave_area_tests;
+#[path="stand_alone_wave_tests.rs"]
+mod stand_alone_wave_tests;
+#[path="wave_eye_tests.rs"]
+mod wave_eye_tests;
+#[path="ghost_tests.rs"]
+mod ghost_tests;
 use crate::jobs::player::PlayerCharacter;
 use dnf_pvf::KeyMaterial;
+
+/// 检查角色和被动对象最终交给场景的同名请求数，实例重复刷新时不能再次出声。
+fn check_sound(p: &PlayerCharacter, name: &str, expected: usize) {
+    use crate::character::runtime_resources::ActionOutput;
+    let body = p.runtime.resources.outputs.iter().filter(|e| matches!(e,
+        ActionOutput::SoundResource(tag) | ActionOutput::StatusLoop(tag, _) if tag == name
+    )).count();
+    let objects = p.objects.outputs.iter().filter(|(_,_,_,c)|
+        matches!(c, crate::action::Command::Sound(tag) if tag == name)
+    ).count();
+    assert_eq!(body + objects, expected, "{name} local={}", p.runtime.controlling);
+}
 
 /// 78DCFD 的施法序列、阵内成员的 100 毫秒扫描、同名场地择强和消失。
 #[test]
@@ -15,7 +41,7 @@ fn swordman_khazan() -> Result<()> {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
         &KeyMaterial::default(),
     )?;
-    let mut best = BTreeMap::new();
+    let mut fields = crate::character::equipment_effects::AuraChanges::default();
     for level in [2, 1] {
         let make = || -> Result<PlayerCharacter> {
             let mut p = PlayerCharacter::load_job(&a, 0, [0.; 3], 0, 0, 60, 0)?;
@@ -82,19 +108,20 @@ fn swordman_khazan() -> Result<()> {
             },
         ];
         let w = &mut peer.objects;
-        w.advance_object_auras(510, 0, &actors);
-        w.collect_khazan(&mut best);
-        assert_eq!(best.len(), 1);
+        fields.begin(&actors);
+        w.scan_object_auras(510, 0, &actors, &mut fields);
+        let mut best = vec![];
+        fields.append_to(&mut best);
+        assert_eq!(best.len(), 2);
         assert_eq!(
-            best[&([0x111, 22], false)]
-                .each_ref()
-                .map(|c| (c.kind, c.value)),
-            [(0, 30.), (1, 30.)]
+            best.iter().map(|(id, c)| (*id, c.kind, c.value)).collect::<Vec<_>>(),
+            [([0x111, 22], 0, 30.), ([0x111, 22], 1, 30.)]
         );
         actors[0].position[0] += 251;
-        w.advance_object_auras(609, 0, &actors);
+        let mut separate = crate::character::equipment_effects::AuraChanges::default();
+        w.scan_object_auras(609, 0, &actors, &mut separate);
         assert_eq!(w.object_auras().next().unwrap().members.len(), 1);
-        w.advance_object_auras(610, 0, &actors);
+        w.scan_object_auras(610, 0, &actors, &mut separate);
         assert!(w.object_auras().next().unwrap().members.is_empty());
         w.advance_on_map(20510, [0; 3], true, None)?;
         assert!(w.object_auras().next().is_none());
@@ -1825,15 +1852,14 @@ fn swordman_stolen_casts() -> Result<()> {
                 team: 1,
                 ..point
             };
-            peer.objects.advance_object_auras(0, 0, &[point, target]);
-            let mut best = BTreeMap::new();
-            peer.objects.collect_khazan(&mut best);
-            assert_eq!(best.len(), 1);
+            let mut fields = crate::character::equipment_effects::AuraChanges::default();
+            peer.objects.scan_object_auras(0, 0, &[point, target], &mut fields);
+            let mut best = vec![];
+            fields.append_to(&mut best);
+            assert_eq!(best.len(), 2);
             assert_eq!(
-                best[&(target.identity, true)]
-                    .each_ref()
-                    .map(|c| (c.kind, c.value)),
-                [(26, -3.), (32, -1290.)]
+                best.iter().map(|(id, c)| (*id, c.kind, c.value)).collect::<Vec<_>>(),
+                [(target.identity, 26, -3.), (target.identity, 32, -1290.)]
             );
         }
     }
@@ -2002,7 +2028,7 @@ fn swordman_grand_charge() -> Result<()> {
     )?;
     let action = Action::for_job(State::GrandWave);
     let mut p = PlayerCharacter::load_job(&a, 0, [0.; 3], 0, 0, 60, 4)?;
-    p.install_skills(&a, &[[50, 1], [51, 1]])?;
+    p.install_skills(&a, &[[50, 1], [51, 1], [47, 1]])?;
     let entries = &mut p.runtime.skill_input.entries;
     let slot = entries.iter().position(|e| *e == Some(50)).unwrap();
     entries.swap(0, slot);
@@ -2039,6 +2065,11 @@ fn swordman_grand_charge() -> Result<()> {
     p.apply_local_notifications()?;
     assert_eq!(p.effects.motion_color, None);
     assert!(p.runtime.skills.skills[&50].is_in_cool_time(start + 1010));
+    assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
+    check_sound(&p, "WAVE_CARVING", 1);
+    check_sound(&p, "WAVE_CARVING_LOOP", 1);
+    check_sound(&p, "SM_SURA_JINGONG", 1);
+    assert!(!p.runtime.common_skills.active(47));
     Ok(())
 }
 

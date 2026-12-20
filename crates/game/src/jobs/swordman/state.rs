@@ -14,11 +14,17 @@ pub enum SwordmanState {
     Wave = 24,
     BloodLust = 26,
     GrandWave = 27,
+    ReflectGuard = 38,
+    ShockWaveArea = 31,
+    WaveSpinAreaBomb = 41,
     AshenFork = 25,
     RapidMoveSlash = 39,
     NormalAttackSkill = 28,
     StandAloneWave = 34,
     VaneSlash = 32,
+    GhostStepSlash = 33,
+    Kalla = 44,
+    Blache = 50,
     GoreCross = 35,
     HopSmash = 36,
     ChargeCrash = 37,
@@ -30,6 +36,10 @@ pub enum SwordmanState {
     HundredSwordReady = 47,
     HundredSwordMove = 48,
     HundredSwordFinish = 49,
+    WaveEye = 51,
+    WaveEyeClaw = 52,
+    WaveEyeWing = 53,
+    WaveEyeSpear = 54,
 }
 impl JobState for SwordmanState {
     /// 原 792D20 状态入口与 782170 技能允许分派的对应关系，仅在职业边界解码。
@@ -45,11 +55,17 @@ impl JobState for SwordmanState {
             Self::Wave,
             Self::BloodLust,
             Self::GrandWave,
+            Self::ReflectGuard,
+            Self::ShockWaveArea,
+            Self::WaveSpinAreaBomb,
             Self::AshenFork,
             Self::RapidMoveSlash,
             Self::NormalAttackSkill,
             Self::StandAloneWave,
             Self::VaneSlash,
+            Self::GhostStepSlash,
+            Self::Kalla,
+            Self::Blache,
             Self::GoreCross,
             Self::HopSmash,
             Self::ChargeCrash,
@@ -61,6 +77,10 @@ impl JobState for SwordmanState {
             Self::HundredSwordReady,
             Self::HundredSwordMove,
             Self::HundredSwordFinish,
+            Self::WaveEye,
+            Self::WaveEyeClaw,
+            Self::WaveEyeWing,
+            Self::WaveEyeSpear,
         ]
         .into_iter()
         .find(|state| state.native_code() == value)
@@ -72,9 +92,9 @@ impl JobState for SwordmanState {
 }
 
 numeric_substate!(MomentarySlashPhase, InputWindow, { InputWindow = 0 });
-numeric_substate!(StandAloneWavePhase, InputWindow, { InputWindow = 0 });
+numeric_substate!(StandAloneWavePhase, InputWindow, { InputWindow = 0, Slash = 1 });
 numeric_substate!(IllusionSlashPhase, InputWindow, { InputWindow = 0 });
-numeric_substate!(MoonlightSlashPhase,FirstInputWindow,{FirstInputWindow=0,SecondInputWindow=1});
+numeric_substate!(MoonlightSlashPhase,FirstInputWindow,{FirstInputWindow=0,SecondInputWindow=1,FullMoon=2});
 
 // 原保护字段 +333C；与公共角色 +22B4 的当前攻击技能记录是两个独立字段。
 numeric_substate!(SwordmanAttackState,Normal,{Normal=-1,UpperSlash=46,WeaponCombo=67});

@@ -200,9 +200,11 @@ class Swordman(unittest.TestCase):
                          'HOANYOUNG_WAVE', 'HOANYOUNG_HIT', 'R_SQUARESWDC_HIT', 'R_W_MOVING_ATK', 'R_SLESSSWDA_HIT',
                          'W_GET_SPIRITS', 'W_SPIRITS_FLASH', 'W_WEAPON_MOVING', 'SM_GORECROSS', 'R_TSLASH', 'R_GORECROSS_HIT',
                          'HADOUKEN', 'FLAMES_HIT', 'SM_BOONGSAN',
+                         'GHOST_SAYA', 'SM_GHOST_SAYA', 'WAVE_HIT',
+                         'SM_ICEWAVE', 'SM_FIREWAVE', 'ICEWAVE_CREATE', 'G_ICEWAVE_MOVING', 'R_SLASH_HIT',
                          'GHOST_BREMEN', 'SM_GHOST_BREMEN', 'SM_GUE_CHARGE', 'AIR_SWORD_READY',
                          'SM_SURA_JINGONG', 'SM_JINGONG', 'AIR_SWORD', 'BLOODR_GET', 'BLOOD_SUCK',
-                         'BLOODR_FIRE', 'FIRE_PILLAR_HIT', 'GHOSTSLASH_CHARGE_END',
+                         'BLOODR_FIRE', 'FIRE_PILLAR_HIT', 'GHOSTSLASH_CHARGE_END', 'GHOSTSLASH_CRY',
                          'GHOST_KAJAN', 'SM_GHOST_KAZHAN', 'SM_YEOLPA_UP', 'SM_YEOLPA_DOWN',
                          'UPPER_SLASH_02', 'YEOLPA_WIND', 'YEOLPA_WIND_HIT',
                          'ASTORM_HIT_FIRE', 'BLOODYR_BLACKHOLE_LOOP', 'BLOOD_CIRCLE_CREATE',
@@ -211,7 +213,26 @@ class Swordman(unittest.TestCase):
                          'FLENSE_FLASH', 'FLENSE_GET', 'FLENSE_SUCK', 'MINERALSWDC_HIT_01',
                          'OUTRAGE_CRASH', 'OUTRAGE_READY', 'OUTRAGE_SWING', 'SACRIFICE_BEGIN',
                          'SM_BLOOD_CAST', 'SM_BLOOD_RAVE_STORM', 'SM_CONGESTION', 'SM_FLENSE',
-                         'SM_MUSSANG_START', 'SM_SACRIFICE_CAST'})
+                         'SM_MUSSANG_START', 'SM_SACRIFICE_CAST',
+                         'ASTORM_HIT_LIGHT', 'A_DARK', 'A_EYE_FLASH', 'A_FINISH',
+                         'A_FIREWAVE', 'A_GLASS_BREAK', 'A_ICEWAVE', 'A_WHEEL',
+                         'A_WHEEL_CREATION', 'A_WHEEL_HIT', 'A_WING_CREATION', 'BECK_HIT',
+                         'BL_SHELL_HIT', 'BOODONG_BALL', 'BOODONG_CIRCLE_LOOP', 'BOODONG_EXPLOSION',
+                         'BUDD_LIGHTBALL', 'BUFF_MOONCURTAIN', 'FIRE_EXPLOSION_CREATE', 'GHOST_BALL',
+                         'GHOST_DRIVE_BREMEN', 'GHOST_DRIVE_HIT', 'GHOST_DRIVE_KHAZAN', 'GHOST_DRIVE_SAYA',
+                         'HOOP_SHIELD', 'JAKYEOL_FLASH', 'JAKYEOL_HIT', 'JAKYEOL_LAND',
+                         'KALA_ATK_12', 'KALA_ATK_3', 'KALA_READY', 'KALA_SUMMON',
+                         'KALA_THROW', 'KEIGA_ATK', 'KEIGA_IN', 'KEIGA_OUT',
+                         'KEIGA_SHIELD_LOOP', 'KEIGA_SUMMON', 'KEIGA_SHIELD_SUMMON', 'KILL_WAVE_LOOP', 'MUSSANG_ATK_01',
+                         'MUSSANG_ATK_02', 'QUAKE_WAVE_LOOP', 'R_BOODONG_HIT', 'R_GHOSTRUN_HIT',
+                         'SM_BOODONG_EXLPOSION', 'SM_BOODONG_START', 'SM_GHOSTSTEP', 'SM_HOANYOUNG_02',
+                         'SM_JAKYEOL_WAVE_01', 'SM_JAKYEOL_WAVE_02', 'SM_KALRA_01', 'SM_KALRA_02',
+                         'SM_KALRA_ATK', 'SM_KALRA_FIN', 'SM_KEIGA', 'SM_KILL_WAVE',
+                         'SM_MOON_CURTAIN', 'SM_MUSSANG_STRONG', 'SM_MUSSANG_WEAK', 'SM_RASA',
+                         'SM_RETURN_DISK', 'SM_STONE_SHOWER', 'SM_WAVE_CARVING', 'S_BLASHU_ENTER',
+                         'S_BLASHU_OUT', 'S_BLASHU_SCREAM', 'S_LAND', 'S_SWAMP',
+                         'S_SWAMP_CREATION', 'WAVE_CARVING', 'WAVE_CARVING_END', 'WAVE_CARVING_GET',
+                         'WAVE_CARVING_LOOP'})
         # 7893D5 的调用字面量和 audio.xml 中的 UPPER_SLASH_01 不同。
         self.assertEqual(manifest['missing_roots'], ['FLENSE_CHARGE', 'SACRIFICE_CURED', 'UPPER_SLASH01'])
         for package in manifest['packages']:
@@ -225,6 +246,7 @@ class Swordman(unittest.TestCase):
         self.assertIn('swordman_render ... ok', output)
         self.assertIn('swordman_render_ashen_fork ... ok', output)
         self.assertIn('swordman_render_ghost_fields ... ok', output)
+        self.assertIn('swordman_render_asura_waves ... ok', output)
 
     def test_battle(self):
         """逐级读普通表。不同攻击列和暴击列经真实属性重算后对比，磨损直接对比原指令。"""

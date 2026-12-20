@@ -159,7 +159,7 @@ impl Techniques {
                     .context("missing wave instance")?;
                 o.apply_creation_data(&data)?;
                 if let Some(owner) = r.network_identity {
-                    o.stationary_creation = Some(Box::new(StationaryCreation::AshenFork(
+                    o.stationary_creation = Some(Box::new(StationaryCreation::Scaled(
                         StationaryObjectPacket {
                             owner: Some(owner),
                             identity: o.local_identity(),

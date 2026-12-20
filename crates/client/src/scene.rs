@@ -70,7 +70,7 @@ pub struct State {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_alpha: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) animation_rgb: Option<[u8;3]>,
+    pub(crate) animation_rgb: Option<[Option<u8>; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_color: Option<[u8; 4]>,
     /// 5BA2FA 直接调制纹理颜色并使用 LINEARDODGE，保留源像素的明暗。
@@ -253,6 +253,7 @@ pub struct Scene {
     /// 51F090 的地图层边界。屏幕特效和过图遮罩分别由各自的时钟驱动。
     pub(crate) map_layer_end: [usize; 7],
     pub(crate) flashes: Vec<(u8, i16, [u8; 4])>,
+    pub(crate) mono_layers: Vec<(u8, i32, u8)>,
     /// 54ECF0 普通层开始到覆盖层结束的控件区间，前后各有一次失明绘制。
     pub(crate) foreground: std::ops::Range<usize>,
     pub(crate) blind: Option<[crate::game_ui::BlindMask; 2]>,
@@ -510,6 +511,7 @@ impl Scene {
             screen_fade: 0,
             map_layer_end: [0; 7],
             flashes: Vec::new(),
+            mono_layers: Vec::new(),
             screen_fade_before: None,
             modal_tint: None,
             alpha_cycles: Vec::new(),

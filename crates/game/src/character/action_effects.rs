@@ -13,6 +13,8 @@ use crate::{
 use anyhow::Result;
 use dnf_pvf::Archive;
 use std::sync::Arc;
+mod map_layer;
+pub use map_layer::{MapLayerFade, MonoLayer};
 
 /// 601090 只改实例的前三个 DELAY 和中间两帧透明度。屏幕层不跟随镜头平移。
 #[derive(Clone, Copy)]
@@ -363,27 +365,62 @@ impl CNDrawTail {
         }
     }
 
-    /// 87E7C0 从头部向后寻找足够远的历史点，87E210 按构造时指定的方向绘制。
+    /// 87E7C0 以投影距离选取旧点，Z 单独截断，再用 449F70 舍入屏幕方向的偏移。
+    fn points(&self) -> Vec<[i32; 3]> {
+        use crate::physics::round_coordinate;
+        let mut points = Vec::with_capacity(self.layers.len() + 1);
+        let Some(mut head) = self.path.front().copied() else { return points };
+        let mut next = 1;
+        points.push(head);
+        for _ in &self.layers {
+            while next < self.path.len() && Self::distance(head, self.path[next]) < self.step {
+                next += 1;
+            }
+            let Some(&end) = self.path.get(next) else { break };
+            let distance = Self::distance(head, end);
+            let z = truncate_i32(interpolate_range(head[2] as f32, end[2] as f32, self.step, distance));
+            let dy = end[1] - end[2] - head[1] + head[2];
+            let theta = f64::from(dy).atan2(f64::from(end[0] - head[0])) as f32;
+            let (sin, cos) = theta.sin_cos();
+            head = [
+                head[0] + round_coordinate(cos * self.step as f32),
+                head[1] + round_coordinate(sin * self.step as f32) + z - head[2],
+                z,
+            ];
+            points.push(head);
+        }
+        points
+    }
+
+    /// 87E210 按构造时指定的正反次序绘制无旋转的层。
     pub fn samples(&self) -> impl Iterator<Item = (usize, u8, [i32; 3])> {
-        let mut points = Vec::with_capacity(self.layers.len());
-        if let Some(&start) = self.path.front() {
-            let mut head = start;
-            let mut next = 1;
-            for &(slot, alpha) in &self.layers {
-                points.push((slot, alpha, head));
-                while next < self.path.len() && Self::distance(head, self.path[next]) < self.step {
-                    next += 1;
-                }
-                let Some(&end) = self.path.get(next) else { break };
-                let distance = Self::distance(head, end);
-                head = std::array::from_fn(|i| {
-                    truncate_i32(interpolate_range(head[i] as f32, end[i] as f32, self.step, distance))
-                });
+        let mut values: Vec<_> = self.layers.iter().zip(self.points())
+            .map(|(&(slot, alpha), point)| (slot, alpha, point)).collect();
+        if !self.forward {
+            values.reverse();
+        }
+        values.into_iter()
+    }
+
+    /// 87F0A6..87F43A 朝向取相邻样本之间的投影方向，尾端无法继续取样时沿用前段角度。
+    pub fn rotated_samples(&self) -> impl Iterator<Item = (usize, u8, [i32; 3], f32)> {
+        let points = self.points();
+        let mut angle = None;
+        let mut values = Vec::with_capacity(self.layers.len());
+        for (i, (&(slot, alpha), &point)) in self.layers.iter().zip(&points).enumerate() {
+            if let Some(next) = points.get(i + 1) {
+                let dy = point[1] - point[2] - next[1] + next[2];
+                // D48D70 的单精度常量，保留原近似值。
+                let offset = f32::from_bits(0x4048_f5c3);
+                angle = Some((f64::from(dy).atan2(f64::from(next[0] - point[0])) + f64::from(offset)) as f32);
+            }
+            if let Some(rotation) = angle {
+                values.push((slot, alpha, point, rotation));
             }
         }
         if !self.forward {
-            points.reverse();
+            values.reverse();
         }
-        points.into_iter()
+        values.into_iter()
     }
 }

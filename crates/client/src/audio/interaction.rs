@@ -59,10 +59,8 @@ impl SceneAudio {
                 }
             }
             // 同图退席、转为观察者或 APC 消失时，不会再有下一帧动作切换来停组。
-            for owner in old.fighters.difference(&self.fighters) {
-                for group in [WALK_GROUP, RUN_GROUP] {
-                    self.commands.push(Command::Stop(Group::Object(*owner, group)));
-                }
+            for owner in old.fighters.difference(&self.fighters).copied().collect::<Vec<_>>() {
+                self.stop_actor_loops(owner);
             }
         }
         for (&owner, &(tag, x)) in &self.town_steps {
@@ -120,10 +118,10 @@ impl SceneAudio {
         self.commands.push(Command::StopObjects);
     }
 
-    /// 同一地图只移除一名队员时，停止该角色正在播放或等待中的两组脚步声。
+    /// 退席时停止移动、杀意范围、刻印、阵法和血气吸附的循环声，未到期的延迟播放也属于原对象。
     pub(crate) fn stop_actor_loops(&mut self, owner: u32) {
         self.commands.push(Command::StopPassive(owner));
-        for group in [WALK_GROUP, RUN_GROUP, 0x19].into_iter().chain(
+        for group in [WALK_GROUP, RUN_GROUP, 7, 8, 14, 15, 24, 0x19].into_iter().chain(
             dnf_game::character::active_status::ActiveStatus::ALL
                 .into_iter()
                 .filter_map(|s| s.sound_group().map(|(_, g)| g)),
@@ -171,18 +169,6 @@ impl SceneAudio {
     /// APC 使用角色域和对象号组成的身份，不能与同号玩家共用声音组。
     pub(crate) fn apc_owner([domain, id]: [u16; 2]) -> u32 {
         (u32::from(domain) << 16) | u32::from(id)
-    }
-
-    /// 地图角色和召唤 APC 复用玩家的移动声音，保留其它动作通知给各自的消费者。
-    pub(crate) fn apc_steps(&mut self, apc: &mut dnf_game::dungeon::battle::Apc) {
-        let owner = Self::apc_owner(apc.identity());
-        let actor = &mut apc.player.runtime;
-        let x = actor.position()[0];
-        let steps = actor.resources.outputs.extract_if(.., |output| matches!(output,
-            ActionOutput::WalkingLoop(_) | ActionOutput::RunningLoop(_)
-                | ActionOutput::StopSoundGroup(WALK_GROUP | RUN_GROUP)
-        ));
-        self.actor_outputs(owner, x, steps);
     }
 
     /// 消费角色通知的原顺序，确保同一帧内先停旧组再启新组。

@@ -18,6 +18,11 @@ use dnf_pvf::town::WorldMap;
 
 /// 使用真实登记的入口、普通怪物和确定性房间种子，避免以抽取次数作为通过条件。
 pub(super) fn setup(assets: &mut Assets, draw: u32) -> Result<(DungeonScene, ActiveCharacter)> {
+    setup_monsters(assets, draw, 1)
+}
+
+/// 在同一洛兰出生点安排不同网络编号的同种怪物，用于比较范围效果下的更新和绘制。
+pub(super) fn setup_monsters(assets: &mut Assets, draw: u32, count: u16) -> Result<(DungeonScene, ActiveCharacter)> {
     for manifest in [
         "character",
         "appearance",
@@ -86,7 +91,10 @@ pub(super) fn setup(assets: &mut Assets, draw: u32) -> Result<(DungeonScene, Act
         dungeon_flags: 0,
         info: MapInfo::Create(MapCreateInfo {
             map_index: index,
-            monsters: vec![monster],
+            monsters: (0..count).map(|i| MapMonster {
+                monster_unique_id: monster.monster_unique_id + i,
+                ..monster.clone()
+            }).collect(),
             items: vec![],
             hell_enabled: 0,
         }),
@@ -107,11 +115,22 @@ pub(super) fn setup(assets: &mut Assets, draw: u32) -> Result<(DungeonScene, Act
             enchant: 0,
         }],
     };
+    let details = swordman_details(assets, 9, 50)?;
+    let mut active =
+        ActiveCharacter::enter(assets.equipment()?, &assets.pvf, &character, &details, 0)?;
+    active.player.runtime.controlling = true;
+    active.player.runtime.damage.clock = || 0;
+    let scene = DungeonScene::load(assets, entry, &maps, &mut active, character, 0, 0)?;
+    Ok((scene, active))
+}
+
+/// 使用同一套太刀装备与角色属性构造副本内的本机和对端鬼剑士。
+pub(super) fn swordman_details(assets: &Assets, actor_id: u16, level: i8) -> Result<CharacterDetails> {
     let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, 0)?;
-    let details = CharacterDetails {
-        actor_id: 9,
+    Ok(CharacterDetails {
+        actor_id,
         experience: 0,
-        stats: CharacterStats::new(AttributeRecord::for_level(&doc, 50, 0)?.wire(100))?,
+        stats: CharacterStats::new(AttributeRecord::for_level(&doc, level, 0)?.wire(100))?,
         equipment: vec![EquippedItem {
             slot: 9,
             id: 27675,
@@ -127,13 +146,7 @@ pub(super) fn setup(assets: &mut Assets, draw: u32) -> Result<(DungeonScene, Act
         skills: vec![],
         creature_level: 0,
         extensions: [0; 3],
-    };
-    let mut active =
-        ActiveCharacter::enter(assets.equipment()?, &assets.pvf, &character, &details, 0)?;
-    active.player.runtime.controlling = true;
-    active.player.runtime.damage.clock = || 0;
-    let scene = DungeonScene::load(assets, entry, &maps, &mut active, character, 0, 0)?;
-    Ok((scene, active))
+    })
 }
 
 /// 同一帧保留地图和角色，移除这一件物体再绘制，检查该物体自身确实产生可见像素。

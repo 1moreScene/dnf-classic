@@ -2,7 +2,7 @@
 mod blend;
 pub(crate) mod gpu;
 mod hit_raster;
-pub(crate) use hit_raster::HitRaster;
+pub(crate) use hit_raster::{HitRaster, TintedFrame};
 mod profile;
 mod retained;
 #[cfg(test)]
@@ -825,6 +825,12 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) {
+        if self.recording && !self.gpu_recording
+            && let Some(image) = sprite.tinted_frame(offset, style)
+        {
+            self.hit_raster(image, position, false);
+            return;
+        }
         if self.recording
             && self.record(retained::Operation::Sprite {
                 sprite: sprite.clone(),

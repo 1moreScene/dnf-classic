@@ -78,7 +78,7 @@ impl RoomCombat {
         let mut reachable = None;
         for d in self.ground.values_mut() {
             let airborne = d.motion.is_some();
-            d.advance(now)?;
+            d.advance(now, Some(map))?;
             if d.motion.is_some() {
                 continue;
             }

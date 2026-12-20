@@ -40,7 +40,7 @@
 
 `4AB3D6` 的 +1B4 是 `4FC030`，读取已有的[命中历史](../../crates/game/src/combat/hit_history.rs)。`4F93AA → 4FEC00` 写入，重装攻击时重置。角色已被该实例命中过，移动碰撞仍可销毁来源，但不重复递交 13。显式 APPEND HIT 沿用自己的入口。
 
-`4FB560` 读取的是 +4AC 的通行名单。`4FC910` 的调用点在 `62075E`、`625E2F`、`629912`、`62F7F2`，`4FEB12 → 4FBC00` 移除引用。其中 `625E00` 的 CNDragonHeadFrontNentan 比较新被动对象号，`6298E0` 的 CNFreezingLuna 和 `62F7C0` 的 CNSpaceFishLair 比较怪物对象号。未接地图机关和原生怪物创建器，未对普通 OBJ 默认放行。
+`4FB560` 读取的是 +4AC 的通行名单。`4FC910` 的调用点在 `62075E`、`625E2F`、`629912`、`62F7F2`，`4FEB12 → 4FBC00` 移除引用。其中 `625E00` 的 CNDragonHeadFrontNentan 比较新被动对象号，`6298E0` 的 CNFreezingLuna 和 `62F7C0` 的 CNSpaceFishLair 比较怪物对象号。详见[机关通行名单与实例创建](object-pass-list.md)。
 
 ## 复核
 

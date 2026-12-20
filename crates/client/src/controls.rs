@@ -652,6 +652,11 @@ impl Scene {
         let mut next_hit = 0;
         let mut bars = 0;
         for index in 0..=self.states.len() {
+            for &(order, frame, alpha) in &self.mono_layers {
+                if self.map_layer_end[usize::from(order)] == index {
+                    Self::draw_mono_layer(assets, canvas, frame, alpha)?;
+                }
+            }
             // 6011F0 从屏幕原点提交 FlashScreen.ani，使用其实际贴图帧、位置和 IMAGE RATE。
             for &(order, effect, rgba) in &self.flashes {
                 if self.map_layer_end[usize::from(order)] != index {
@@ -973,8 +978,13 @@ impl Scene {
                         frame.effect_rgb = None;
                         frame.rgba = rgba;
                     }
-                    if let Some(rgb)=self.states[index].animation_rgb {
-                        frame.rgba[..3].copy_from_slice(&rgb);
+                    // AD79D0 只写掩码选中的颜色通道，保留原帧的其他颜色和透明度。
+                    if let Some(rgb) = self.states[index].animation_rgb {
+                        for (channel, value) in frame.rgba.iter_mut().zip(rgb) {
+                            if let Some(v) = value {
+                                *channel = v;
+                            }
+                        }
                     }
                     if let Some(alpha) = self.states[index].animation_alpha {
                         frame.rgba[3] = alpha;
@@ -1298,10 +1308,14 @@ impl Scene {
     }
     /// 49331B 和 94FCC7 将 MonoLayer 第零帧按整倍数铺满视口，绘制顺序由所在场景指定。
     fn draw_screen_fade(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
-        if self.screen_fade == 0 {
+        Self::draw_mono_layer(assets, canvas, 0, self.screen_fade)
+    }
+    /// 7A1379、49331B 都从屏幕原点按宽高整倍数展开原图，透明度归本次绘制所有。
+    fn draw_mono_layer(assets: &mut Assets, canvas: &mut Canvas, frame: i32, alpha: u8) -> Result<()> {
+        if alpha == 0 {
             return Ok(());
         }
-        let mono = assets.sprite("Common/Etc/MonoLayer.img", 0)?;
+        let mono = assets.sprite("Common/Etc/MonoLayer.img", frame)?;
         anyhow::ensure!(mono.width > 0 && mono.height > 0, "invalid MonoLayer size");
         let scale = [
             canvas.width / mono.width + 1,
@@ -1312,7 +1326,7 @@ impl Scene {
             [0, 0],
             SpriteStyle {
                 scale: scale.map(|s| s as f32),
-                rgba: [255, 255, 255, self.screen_fade],
+                rgba: [255, 255, 255, alpha],
                 ..Default::default()
             },
         );

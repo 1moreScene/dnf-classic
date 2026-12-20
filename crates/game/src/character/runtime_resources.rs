@@ -56,6 +56,8 @@ pub struct CharacterSounds {
 
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
+    /// A5BD20 的本机系统消息，按类别、编号词条和颜色交给聊天窗口。
+    pub local_notices: Vec<(u8, i32, u32)>,
     pub statuses: super::active_status::ActiveStatuses,
     pub(super) end_of_casting: Option<crate::passive_object::EffectClip>,
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
@@ -143,6 +145,7 @@ impl CharacterResources {
         let motions = CharacterMotionPlayer::load(archive, path, now_ms)?;
         let body_handles = motions.body_motions().map(|(key, _)| key).collect();
         let mut result = Self {
+            local_notices: Vec::new(),
             statuses: super::active_status::ActiveStatuses::load(archive)?,
             end_of_casting: None,
             character_hit_info: None,

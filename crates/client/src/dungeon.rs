@@ -239,6 +239,7 @@ impl MapScene {
         assets.mount("dungeon-maps-resources.json")?;
         assets.mount("dungeon-breakable-resources.json")?;
         assets.mount("dungeon-mechanism-resources.json")?;
+        assets.mount("dungeon-monster-sources-resources.json")?;
         assets.mount("dungeon-vehicle-resources.json")?;
         assets.mount("dungeon-tombstone-resources.json")?;
         assets.mount("dungeon-fairy-text.json")?;
@@ -949,13 +950,23 @@ impl DungeonScene {
             actor.runtime.refresh_room_motion(clear)?;
         }
         let actor = &mut active.player;
+        // 本帧状态与装备回调结束后再取提示，避免同一条消息因局部重绘重复提交。
+        for (kind, id, color) in actor.runtime.resources.local_notices.drain(..) {
+            let text = assets.strings.getStr(id)?.to_owned();
+            ui.chatting.system_notice_color(kind, text, Some(color.to_le_bytes()));
+        }
         actor.objects.publish_removals(&mut self.outgoing)?;
         self.view.advance_career(actor, now)?;
         actor.advance_particles(&assets.pvf)?;
-        self.shake.consume(&mut actor.objects.outputs, now);
+        let project = |p| self.world.screen_position(p, Layer::Normal);
+        self.shake.consume_world(&mut actor.objects, now, project);
         for member in &mut self.others {
-            self.shake
-                .consume(&mut member.active.player.objects.outputs, now);
+            self.shake.consume_world(&mut member.active.player.objects, now, project);
+        }
+        for a in &mut self.combat.battle.apcs {
+            if !a.acknowledged && !a.unsummoning() {
+                self.shake.consume_world(&mut a.player.objects, now, project);
+            }
         }
         if let Some(traps) = &mut self.world.traps {
             if !traps.world.outputs.is_empty() {

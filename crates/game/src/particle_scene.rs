@@ -4,6 +4,7 @@ use crate::{
     animation::{AnimationClip, CNRDAnimation},
     particle::{Emitter, ParticleMotion, Spawn},
     particle_quality::EffectFrame,
+    physics::RelativePosition,
     passive_object::{ObjectDefinition, ObjectEmitter, ObjectWorld},
     random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom, next_time_random},
 };
@@ -143,11 +144,11 @@ pub enum Visual {
     Animation(String, CNRDAnimation),
 }
 /// 456960 保存跟随对象。场景可共用，坐标只在同一宿主的粒子之间共享。
-pub(crate) type ParticleParent = Rc<Cell<[i32; 3]>>;
+pub type ParticleParent = Rc<Cell<[i32; 3]>>;
 
 struct Attachment {
     parent: ParticleParent,
-    offset: [i32; 3],
+    offset: RelativePosition,
 }
 
 pub struct Particle {
@@ -319,7 +320,7 @@ impl GraphicSource {
 }
 impl ParticleScene {
     /// 93C1E3 → 521B70 只给本批新粒子登记相对位置，保留创建区域的随机偏移。
-    pub(crate) fn emit_attached(
+    pub fn emit_attached(
         &mut self,
         g: &Arc<GraphicSource>,
         clock: &mut Emitter,
@@ -333,9 +334,7 @@ impl ParticleScene {
         for p in &mut self.particles[first..] {
             p.attachment = Some(Attachment {
                 parent: parent.clone(),
-                offset: std::array::from_fn(|i| {
-                    (p.motion.spawn.position[i] as i32).wrapping_sub(origin[i])
-                }),
+                offset: RelativePosition::bind(p.motion.spawn.position.map(|v| v as i32), origin),
             });
         }
         Ok(alive)
@@ -415,14 +414,19 @@ impl Default for ParticleScene {
     }
 }
 impl ParticleScene {
-    /// 51F090 将单个 ANI 放在世界坐标。无 PTL 时以 ANI 本身的时长回收。
+    /// 92B830 取场景当前的公共随机数，独立动画的朝向和角度不改变运动块的抽样。
+    pub(crate) fn random_value(&mut self) -> u32 {
+        self.random.next_value()
+    }
+
+    /// 51F090 将单个 ANI 放入场景，返回实例以设置朝向和缩放。无 PTL 时按 ANI 时长回收。
     pub(crate) fn animation(
         &mut self,
         path: &str,
         clip: &Arc<AnimationClip>,
         point: [i32; 3],
         at: i32,
-    ) -> Result<()> {
+    ) -> Result<&mut Particle> {
         let spawn = Spawn {
             object: 0,
             at,
@@ -439,7 +443,7 @@ impl ParticleScene {
             visual: Visual::Animation(path.to_owned(), CNRDAnimation::new(clip.clone(), at)?),
             document: Arc::default(),
         });
-        Ok(())
+        Ok(self.particles.last_mut().unwrap())
     }
 
     /// 6BC08B..6BC0E1 让发射器跟随怪物物件。各怪物的本地编号独立，已发射的粒子进入公共场景。
@@ -782,9 +786,7 @@ impl Particle {
         let p = self;
         // 522D96、523217 每帧重设运动块的原点，再按原年龄计算 PTL 位移。
         if let Some(binding) = &p.attachment {
-            let origin = binding.parent.get();
-            p.motion.spawn.position =
-                std::array::from_fn(|i| origin[i].wrapping_add(binding.offset[i]) as f32);
+            p.motion.spawn.position = binding.offset.resolve(binding.parent.get());
         }
         let alive = p.motion.advance(&p.document, now)?;
         if let Some(layer)=p.overlay.as_mut() {

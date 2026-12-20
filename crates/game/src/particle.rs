@@ -72,6 +72,14 @@ impl Emitter {
         }
     }
 
+    /// 456910 → 93D4E0、B2FA60 清除额度和已发射计数，保留构造时抽取的刷新周期。
+    pub(crate) fn restart(&mut self, now: i32) {
+        *self = Self {
+            refresh_ms: self.refresh_ms,
+            ..Self::new(now)
+        };
+    }
+
     /// 450D40 用绝对位置覆盖声明中心，抵消普通发射入口的局部创建偏移。
     pub(crate) fn origin(doc: &ParticleDocument, point: [i32; 3], right: bool) -> [f32; 3] {
         std::array::from_fn(|i| {
@@ -431,6 +439,7 @@ pub struct ParticleMotion {
     pub velocity: [f32; 3],
     pub alpha: f32,
     last_ms: i32,
+    paused_ms: i32,
     landed: bool,
 }
 /// 区分粒子寿命到期与落地消失，后者才会进入对象的地面碰撞回调。
@@ -450,6 +459,7 @@ impl ParticleMotion {
             velocity: [0.; 3],
             alpha: 1.,
             last_ms: spawn.at,
+            paused_ms: 0,
             landed: false,
         }
     }
@@ -463,9 +473,20 @@ impl ParticleMotion {
         Ok(self.step(d, now)? == ParticleStep::Moving)
     }
 
+    /// 521B20 → 93CD80 停止 +6C 时钟。保留发射时刻供独立的场景和攻击间隔计时器使用。
+    pub(crate) fn advance_frozen(&mut self, duration: i32) {
+        self.paused_ms = self.paused_ms.wrapping_add(duration);
+        self.last_ms = self.last_ms.wrapping_add(duration);
+    }
+
+    /// 93D27D 写入 +9C 的有效运动时间，同时决定 PTL 寿命、位移和消失动作切换。
+    pub(crate) fn elapsed_ms(&self, now: i32) -> i32 {
+        now.wrapping_sub(self.spawn.at).wrapping_sub(self.paused_ms)
+    }
+
     /// 93D260 按累计年龄重算三轴位置，地面判定在重力位移之后执行。
     pub(crate) fn step(&mut self, d: &ParticleDocument, now: i32) -> Result<ParticleStep> {
-        let age = now.wrapping_sub(self.spawn.at);
+        let age = self.elapsed_ms(now);
         let step = now.wrapping_sub(self.last_ms);
         ensure!(step >= 0 && age >= 0, "particle clock moved backwards");
         self.last_ms = now;

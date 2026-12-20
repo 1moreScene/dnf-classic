@@ -1,7 +1,7 @@
 //! 怪物实例姓名由头顶文字和目标血条共用，等级由血条另行拼接。
 use super::{Assets, Scene};
 use crate::{font::Font, layout::styled_text};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use dnf_game::dungeon::battle::Monster;
 use dnf_pvf::ui::TextStyle;
 
@@ -25,22 +25,10 @@ pub(super) fn display_name(assets: &Assets, m: &Monster) -> Result<String> {
     Ok(format!("{prefix}{attribute}{name}"))
 }
 
-/// 4CBE14 → AD61F0 用主体首帧的 ANI 偏移、IMG 裁剪与缩放求上沿。
-pub(super) fn body_height(assets: &mut Assets, body: &str) -> Result<i32> {
-    Ok(assets
-        .animation(body)?
-        .frames
-        .first()
-        .context("monster waiting frame missing")?
-        .bounds(assets, 1.)?
-        .top)
-}
-
-/// 随房间实例保存固定的显示资料，绘制时只更新投影坐标。
+/// 随房间实例保存名称，绘制时读取投影坐标和当前主体高度。
 pub(super) struct OverheadName {
     control: String,
     name: String,
-    height: i32,
 }
 
 impl OverheadName {
@@ -50,7 +38,6 @@ impl OverheadName {
         Ok(Self {
             control: format!("mob-{kind}-{uid}-name"),
             name: display_name(assets, m)?,
-            height: body_height(assets, m.idle_body())?,
         })
     }
 
@@ -61,6 +48,7 @@ impl OverheadName {
         assets: &mut Assets,
         font: &mut Font,
         [x, y]: [i32; 2],
+        height: i32,
     ) -> Result<()> {
         styled_text(
             scene,
@@ -68,7 +56,7 @@ impl OverheadName {
             font,
             &self.control,
             &self.name,
-            [x - 75, y - self.height - 30],
+            [x - 75, y - height - 30],
             TextStyle {
                 string_id: 0,
                 width: 180,

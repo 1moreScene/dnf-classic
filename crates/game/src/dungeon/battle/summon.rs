@@ -1,5 +1,7 @@
 //! 4FAB70 直接召唤分支。地图行、席位域对象、直接来源和 +4C8 控制角色分别登记。
 use super::*;
+use crate::passive_object::PassiveObject;
+use dnf_protocol::peer::MAP_OBJECT_NETWORK;
 use crate::{
     character::movement::MovementAxisParameters,
     physics::{BASE_GRAVITY, MotionAxis, control::PhysicsControlState},
@@ -161,7 +163,7 @@ impl Battle {
             }
             match packet.actor {
                 dnf_protocol::peer::SummonActor::Monster(_) => {
-                    if !self.create_summons(pvf, map, sender, packet.monster_packet()?, now)? {
+                    if !self.create_summons(pvf, map, sender, packet.monster_packet()?, now, None)? {
                         s.dead = true;
                         continue;
                     }
@@ -246,8 +248,45 @@ impl Battle {
         pvf: &Archive,
         map: &CNRDMap,
         player: &mut PlayerCharacter,
+        packet: SummonPacket,
+        now: i32,
+    ) -> Result<Vec<[u16; 2]>> {
+        self.summon_from(pvf, map, player, packet, now, None)
+    }
+
+    /// 6297A0、62F670 的 +94C 列表在对象移除后减员，死亡动作未完成时仍占名额。
+    fn source_count(&self, source: [u16; 2]) -> usize {
+        self.monsters.iter().filter(|m| !m.acknowledged && m.source() == Some(source)).count()
+    }
+
+    /// 机关与角色共用 51E7F0 的席位编号，16 的来源仍记录 MAP 实例。
+    pub fn update_map_summons(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
+        world: &mut ObjectWorld,
+        now: i32,
+    ) -> Result<bool> {
+        let mut created = false;
+        for o in &mut world.instances {
+            if let Some(packet) = o.next_map_summon(now, self.summon_basis, |id| self.source_count(id))? {
+                self.summon_from(pvf, map, player, packet, now, Some(o))?;
+                created = true;
+            }
+        }
+        Ok(created)
+    }
+
+    /// 普通召唤和 MAP 召唤只在直接来源不同，分配、生成和发送共用一次事务。
+    fn summon_from(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
         mut packet: SummonPacket,
         now: i32,
+        source: Option<&mut PassiveObject>,
     ) -> Result<Vec<[u16; 2]>> {
         let local = self.local_actor();
         ensure!(
@@ -296,7 +335,7 @@ impl Battle {
         let msg = packet.message()?;
         let ids: Vec<_> = packet.monsters.iter().map(|m| m.identity).collect();
         ensure!(
-            self.create_summons(pvf, map, local, packet, now)?,
+            self.create_summons(pvf, map, local, packet, now, source)?,
             "invalid summon request"
         );
         player.objects.summon_ids.extend(ids.iter().map(|id| id[1]));
@@ -329,7 +368,27 @@ impl Battle {
         {
             return Ok(false);
         }
-        self.create_summons(pvf, map, sender, packet, now)
+        self.create_summons(pvf, map, sender, packet, now, None)
+    }
+
+    /// 945597 的特殊来源还需查当房机关表，不能以房主身份冒充已退场的 MAP 行。
+    pub fn receive_map_summon(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &PlayerCharacter,
+        world: &mut ObjectWorld,
+        packet: SummonPacket,
+        now: i32,
+    ) -> Result<bool> {
+        let Some([0x111, sender]) = player.runtime.network_identity else { return Ok(false); };
+        if sender == self.local_actor() || packet.source[0] != MAP_OBJECT_NETWORK
+            || packet.monsters.iter().any(|m| player.objects.instances.iter().any(|o| o.peer_id == Some(m.identity)))
+        {
+            return Ok(false);
+        }
+        let source = world.instances.iter_mut().find(|o| o.peer_id == Some(packet.source));
+        self.create_summons(pvf, map, sender, packet, now, source)
     }
 
     /// 945796 → 7C22C0、501590、500AE0、51F090。普通召唤没有频道预留的 211 地图行。
@@ -340,6 +399,7 @@ impl Battle {
         sender: u16,
         p: SummonPacket,
         now: i32,
+        mut source: Option<&mut PassiveObject>,
     ) -> Result<bool> {
         let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender)) else {
             return Ok(false);
@@ -347,7 +407,14 @@ impl Battle {
         if p.channel || p.monsters.is_empty() {
             return Ok(false);
         }
-        if p.source == [0x111, sender] {
+        if p.source[0] == MAP_OBJECT_NETWORK {
+            let Some(o) = source.as_deref() else { return Ok(false); };
+            if sender != self.host_actor() || self.source_count(p.source) >= 2
+                || !o.accepts_map_summon(&p, self.summon_basis)?
+            {
+                return Ok(false);
+            }
+        } else if p.source == [0x111, sender] {
             if self.roster.group(sender) != Some(p.team) {
                 return Ok(false);
             }
@@ -414,7 +481,7 @@ impl Battle {
                     &paths,
                     &info,
                     &self.tables,
-                    &self.reaction_rules,
+                    &self.monster_resources,
                     Origin::Summon(Growth {
                         inherited: p.inherited,
                         rates,
@@ -434,6 +501,7 @@ impl Battle {
                 now,
             )?;
             m.right = row.direction != 0;
+            m.apply_summon_height();
             m.summon = Some(Summon {
                 launch: launch(&row)?,
                 exiting: false,
@@ -446,6 +514,9 @@ impl Battle {
             batch.push(m);
         }
         for mut m in batch {
+            if let Some(o) = source.as_deref_mut() {
+                o.register_map_summon(&mut m.passage);
+            }
             if let Some(actor) = self.summons.pending.remove(&m.identity())
                 && self.roster.members.contains(&Some(actor))
             {
@@ -804,7 +875,7 @@ impl Monster {
                 dt,
                 Some(&mut |v| {
                     footprint.position[i] = v;
-                    map.can_place_character(&footprint, footprint.position[2], &[])
+                    map.can_place_instance(&footprint, self.data.floating_height, &[], &self.passage)
                 }),
             )?;
             self.position[i] = a.position;

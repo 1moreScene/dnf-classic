@@ -5,6 +5,33 @@ use anyhow::Result;
 use dnf_pvf::{Archive, appearance::numbered_paths, passive_object::PassiveObjectDocument};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, btree_map::Entry};
+use std::sync::{Arc, Weak};
+
+/// 43E314 初始化的实例通行名单。原指针仅用于判等，房间快照共享名单，不在网络和存档传地址。
+/// 未参加登记的物件不分配标识或名单；旧弱引用不会在重用同一席位和物件号后命中新实例。
+#[derive(Clone, Debug, Default)]
+pub struct ObjectPassList {
+    instance: Option<Arc<()>>,
+    entries: Option<Arc<Vec<Weak<()>>>>,
+}
+
+impl ObjectPassList {
+    /// 4FC910 登记创建回调交来的实例。4FBC00 对应离场后失效的弱引用，下一次追加时回收空槽。
+    pub(crate) fn allow(&mut self, other: &mut Self) {
+        let target = other.instance.get_or_insert_with(|| Arc::new(()));
+        let entries = Arc::make_mut(self.entries.get_or_insert_with(Default::default));
+        entries.retain(|entry| entry.strong_count() != 0);
+        entries.push(Arc::downgrade(target));
+    }
+
+    /// 4FB560 只查对端指针。同编号、同主人、同模板不是同一实例。
+    fn contains(&self, other: &Self) -> bool {
+        let (Some(entries), Some(target)) = (&self.entries, &other.instance) else {
+            return false;
+        };
+        entries.iter().any(|entry| entry.as_ptr() == Arc::as_ptr(target))
+    }
+}
 
 /// 900794…900819 写入脚本 +18，4AC84F 将其装入对象 +524。
 #[repr(i32)]
@@ -30,10 +57,12 @@ impl PassType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PassiveObjectCollision {
     pub footprint: CollisionFootprint,
     pub pass_type: PassType,
+    #[serde(skip)]
+    pub(crate) passage: ObjectPassList,
 }
 
 impl PassiveObjectCollision {
@@ -58,6 +87,7 @@ impl PassiveObjectCollision {
                 bounded_by_map: false,
             },
             pass_type,
+            passage: Default::default(),
         })
     }
 
@@ -97,16 +127,28 @@ impl PassiveObjectCollision {
         if object.dead {
             return None;
         }
-        Self::new(
+        let mut body = Self::new(
             object.position(),
             object.width,
             object.pass_type.as_deref(),
             object.candidate().team,
-        )
+        )?;
+        body.passage = object.passage.clone();
+        Some(body)
     }
 
     /// 4FBA80 的角色对物件分支。+210 读取浮空类型高度，+1D0 比较实际队伍。
     pub fn blocks_character(&self, actor: &CollisionFootprint, floating_height: i32) -> bool {
+        self.blocks(actor, floating_height, &ObjectPassList::default())
+    }
+
+    /// 4FBB5F 和 4FBBCA 只有禁止通行分支查询这一侧名单，另一侧仍须独立判断。
+    pub(crate) fn blocks(
+        &self,
+        actor: &CollisionFootprint,
+        floating_height: i32,
+        other: &ObjectPassList,
+    ) -> bool {
         if actor.width == 0
             || actor.depth == 0
             || self.footprint.width == 0
@@ -118,7 +160,7 @@ impl PassiveObjectCollision {
         match self.pass_type {
             PassType::PassAll => false,
             PassType::PassOnlyFloatType => floating_height <= 0,
-            PassType::DoNotPass => true,
+            PassType::DoNotPass => !self.passage.contains(other),
             PassType::PassOnlyRedTeam | PassType::PassOnlyBlueTeam => {
                 actor.team != self.footprint.team
             }
@@ -134,11 +176,22 @@ impl CNRDMap {
         floating_height: i32,
         active: &[PassiveObjectCollision],
     ) -> bool {
+        self.can_place_instance(actor, floating_height, active, &ObjectPassList::default())
+    }
+
+    /// 4F81E0 对移动单位、物件和物品共用同一份 MAP 足迹，通行名单不能跳过地形检测。
+    pub(crate) fn can_place_instance(
+        &self,
+        actor: &CollisionFootprint,
+        floating_height: i32,
+        active: &[PassiveObjectCollision],
+        passage: &ObjectPassList,
+    ) -> bool {
         if self
             .passive_objects
             .iter()
             .chain(active)
-            .any(|object| object.blocks_character(actor, floating_height))
+            .any(|object| object.blocks(actor, floating_height, passage))
         {
             return false;
         }
@@ -153,6 +206,30 @@ mod tests {
     use crate::{jobs::player::PlayerCharacter, passive_object::ObjectDefinition};
     use dnf_pvf::KeyMaterial;
     use std::collections::BTreeSet;
+
+    /// 名单不随模板、物件号或队伍传播，双向均禁止时登记一侧不足以放行。
+    #[test]
+    fn object_pass_list_identity() {
+        let mut a = PassiveObjectCollision::new(
+            [100, 60, 0], Some([60, 30]), Some("[do not pass]"), Some(100),
+        ).unwrap();
+        let mut b = a.clone();
+        let mut other = b.clone();
+        a.passage.allow(&mut b.passage);
+        assert!(!a.blocks(&b.footprint, 0, &b.passage));
+        assert!(b.blocks(&a.footprint, 0, &a.passage));
+        assert!(a.blocks(&other.footprint, 0, &other.passage));
+        b.passage.allow(&mut a.passage);
+        assert!(!b.blocks(&a.footprint, 0, &a.passage));
+        a.pass_type = PassType::PassOnlyFloatType;
+        assert!(a.blocks(&b.footprint, 0, &b.passage));
+        a.pass_type = PassType::PassOnlyRedTeam;
+        b.footprint.team = 0;
+        assert!(a.blocks(&b.footprint, 1, &b.passage));
+        drop(b);
+        a.passage.allow(&mut other.passage);
+        assert_eq!(a.passage.entries.as_deref().unwrap().len(), 1);
+    }
 
     /// 同一真实 OBJ 经过动作实例创建、切换通行类型和销毁后，角色每帧使用最新的有效列表。
     #[test]

@@ -295,6 +295,19 @@ impl DungeonScene {
                 self.outgoing.extend(messages.into_iter().filter(|p| p.opcode == dnf_protocol::peer::CREATE_APC));
             }
         }
+        // 5AC180 的牵引先落到角色和怪物，再为同帧判交、场地与 ACT 建立坐标快照。
+        let collision = super::objects::blockers(members.iter().map(|m| &**m));
+        if members.iter().any(|m| m.player.charging_stand_alone())
+            || self.combat.battle.apcs.iter().any(|a| a.player.charging_stand_alone())
+        {
+            self.combat.battle.append_aura_actors(&mut actors);
+            self.combat.battle.advance_pull_fields(now, &actors,
+                members.iter_mut().map(|m| &mut m.player), self.world.collision_map(), &collision);
+            actors.truncate(members.len());
+            for (point, member) in actors.iter_mut().zip(&members) {
+                point.position = member.player.runtime.position();
+            }
+        }
         let mut scene = vec![];
         for ((m, point), &seat) in members.iter().zip(&actors).zip(&seats) {
             let r = &m.player.runtime;
@@ -372,7 +385,6 @@ impl DungeonScene {
                 .filter_map(|m| m.object_candidate()),
         );
         // 先在同一份位置快照上计算牵引与疾病，再投递感染，避免遍历顺序改变结果。
-        let collision = super::objects::blockers(members.iter().map(|m| &**m));
         let map = self.world.collision_map();
         let mut spread = vec![];
         for (member, point) in members.iter_mut().zip(&actors) {
@@ -466,6 +478,7 @@ impl DungeonScene {
                     key: Key::Character(point.identity),
                     foot: r.collision_footprint(),
                     pass: None,
+                    passage: Default::default(),
                     damage,
                 });
             }
@@ -483,6 +496,7 @@ impl DungeonScene {
                 key: Key::Summon(m.id),
                 foot: m.footprint(),
                 pass: None,
+                passage: Default::default(),
                 damage: m.damage_boxes().to_vec(),
             });
         }
@@ -493,6 +507,13 @@ impl DungeonScene {
                 .context("missing MAP controller")?;
             self.world.advance_traps(pvf, now, scene.clone(), host != 0,
                 Some((seats[host], &mut members[host].player.objects)))?;
+            if let Some(traps) = &mut self.world.traps
+                && self.combat.battle.update_map_summons(
+                    pvf, &self.world.collision_map, &mut members[host].player, &mut traps.world, now,
+                )?
+            {
+                self.world.refresh_map_collision();
+            }
             if let Some(traps) = &mut self.world.traps {
                 traps.world.update_gate_keepers(&self.gate_kills, now)?;
                 bodies.extend(
@@ -518,13 +539,27 @@ impl DungeonScene {
             }
         }
         let bodies: std::sync::Arc<[_]> = bodies.into();
+        // 4EA230、64B984 共享目标高度。只在房间有人修得范围拘束或觉醒时收集。
+        use dnf_game::passive_object::HoldTarget;
+        let characters=members.iter().map(|a|&a.player).chain(self.combat.battle.apcs.iter().map(|a|&a.player));
+        let hold_targets: std::sync::Arc<[_]> = if characters.clone().any(|p|
+            p.runtime.has_delayed_hits() ||
+            [57,74,88].iter().any(|k|p.runtime.skills.skills.get(k).is_some_and(|s|s.level>0))) {
+            characters.filter_map(|a|HoldTarget::character(&a.runtime))
+                .chain(self.combat.battle.monsters.iter().filter_map(|m|m.hold_target())).collect()
+        }else{std::sync::Arc::default()};
         for a in &mut self.combat.battle.apcs{
+            a.player.objects.hold_targets=hold_targets.clone();
             a.player.objects.install_scene(a.identity(),!a.player.runtime.controlling,scene.clone());
             a.player.objects.install_bodies(bodies.clone());
         }
+        if members.iter().any(|a|a.player.runtime.common_skills.has_area_changes())
+            || self.combat.battle.apcs.iter().any(|a|a.player.runtime.common_skills.has_area_changes()) {
+            self.combat.battle.deliver_area_changes(members.iter_mut().map(|a| &mut a.player))?;
+        }
         // 578320 只扫描活动对象。召唤槽、被动对象和场景触发器都不占玩家席位。
-        let fields = members.iter().any(|m| m.player.objects.object_auras().next().is_some())
-            || self.combat.battle.apcs.iter().any(|a| a.player.objects.object_auras().next().is_some());
+        let fields = members.iter().any(|m| m.player.has_auras())
+            || self.combat.battle.apcs.iter().any(|a| a.player.has_auras());
         if fields || members.iter().any(|m| !m.effects.auras.is_empty()) {
             self.combat.battle.append_aura_actors(&mut actors);
         }
@@ -534,6 +569,7 @@ impl DungeonScene {
                 .install_scene(point.identity, i != 0, scene.clone());
             a.player.objects.install_bodies(bodies.clone());
             a.effects.advance(now, point, &actors);
+            a.player.objects.hold_targets=hold_targets.clone();
             a.effects.advance_restores(&mut a.player, now)?;
         }
         let triggers = dnf_game::passive_object::ObjectWorld::room_triggers(
@@ -547,8 +583,11 @@ impl DungeonScene {
         }
         let mut field_changes = if fields {
             self.combat.battle.object_aura_changes(now, &actors,
-                members.iter_mut().map(|m| &mut m.player.objects))
+                members.iter_mut().map(|m| &mut m.player))
         } else {Vec::new()};
+        if fields {
+            self.combat.battle.advance_damage_auras(now, &actors, members.iter_mut().map(|m| &mut m.player))?;
+        }
         if let (Some(pvp), Some(traps)) = (&self.pvp, &self.world.traps) {
             self.combat.battle.advance_summon_fields(
                 &traps.world, self.world.collision_map(), &mut members[0].player,

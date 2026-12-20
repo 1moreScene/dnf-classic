@@ -99,7 +99,7 @@ fn monster_down_catalog() -> Result<()> {
                 &paths,
                 &info,
                 &maps.monster_tables,
-                &maps.reaction_rules,
+                &maps.monster_resources,
                 Origin::Map(difficulty, 0),
             )
             .with_context(|| format!("MAP {map} MOB {index}"))?;
@@ -198,7 +198,7 @@ fn monster_attack_catalog() -> Result<()> {
                 &paths,
                 &info,
                 &maps.monster_tables,
-                &maps.reaction_rules,
+                &maps.monster_resources,
                 Origin::Map(difficulty, 0),
             )?);
             let mut m = Monster::spawn(data.clone(), info, row.position, true, 0)?;

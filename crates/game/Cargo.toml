@@ -7,11 +7,12 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 dnf-pvf = { path = "../pvf" }
+dnf-npk = { path = "../npk" }
 dnf-protocol = { path = "../protocol" }
 serde.workspace = true
 
-[dev-dependencies]
 serde_json.workspace = true
+sha2.workspace = true
 
 [features]
 # Python 原机器码比较使用的探针数据适配；生产角色状态不启用序列化。

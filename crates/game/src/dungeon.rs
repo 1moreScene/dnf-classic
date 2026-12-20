@@ -41,7 +41,7 @@ pub struct MapCatalog {
     pub(crate) apc_paths:BTreeMap<u32,String>,
     apc_levels:BTreeMap<i32,u8>,
     monster_tables: std::sync::Arc<dnf_pvf::monster::MonsterTables>,
-    reaction_rules: std::sync::Arc<battle::ReactionRules>,
+    monster_resources: std::sync::Arc<battle::MonsterResources>,
 }
 
 impl MapCatalog {
@@ -87,7 +87,7 @@ impl MapCatalog {
         Ok(Self {
             maps,quest_maps,apc_paths,apc_levels,
             monster_tables: std::sync::Arc::new(dnf_pvf::monster::MonsterTables::load(pvf)?),
-            reaction_rules: std::sync::Arc::new(battle::ReactionRules::load(pvf)?),
+            monster_resources: std::sync::Arc::new(battle::MonsterResources::load(pvf)?),
         })
     }
 

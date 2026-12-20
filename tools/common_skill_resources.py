@@ -134,16 +134,22 @@ def swordman_audio(client, output):
     character = 'character/swordman/swordman.chr'
     # techniques.rs 装载的主体动作，包括满月斩追加动作和暴风式准备至终结。
     motions = character_paths(pvf, character, 'etc motion',
-                              (*range(12), 14, 15, 16, *range(23, 46), *range(47, 56),
-                               *range(57,68), *range(74, 87)))
+                              (*range(12), 14, 15, 16, *range(23, 56),
+                               *range(17, 23), *range(57, 89)))
+    motions.update(character_paths(pvf, character, 'etc motion', range(89, 97)))
     for paths in animation_groups(pvf).values():
         motions.update(paths)
     sounds = animation_sound_tags(pvf, motions)
     # 对应 techniques.rs 中沿用 ATK 命中声的三段斩、拔刀斩、裂波斩、上挑追击、
     # 十字斩、破军升龙击、幻影剑舞和极鬼剑术终结斩。猛龙等用武器命中声的动作不在此列。
     attacks = character_paths(pvf, character, 'etc attack info',
-                              (*range(2, 9), 17, 18, 19, 24, 42, 43, 47, 48, 53, 57, 61, 62))
+                              (*range(2, 9), 17, 18, 19, 22, 24, 42, 43, 47, 48, 53, 57, 61, 62))
+    attacks.update(character_paths(pvf, character, 'etc attack info', range(63, 67)))
+    attacks.update(p for p in pvf.by_path if p.startswith((
+        'passiveobject/character/swordman/attackinfo/waveeye',
+        'passiveobject/character/swordman/attackinfo/reflectguard')) and p.endswith('.atk'))
     sounds.update(hit_wav_tags(pvf, attacks))
+    sounds.update(('A_DARK', 'A_GLASS_BREAK', 'A_FIREWAVE', 'A_FINISH'))
     audio(client, output, False, refresh_manifest=True,
           breakables=sounds | {'SM_SACRIFICE_CAST', 'SACRIFICE_BEGIN', 'SACRIFICE_CURED', 'OUTRAGE_SWING',
                       'CCRASH_CRASH','OUTRAGE_CRASH','SM_BLOOD_RAVE_STORM','FLENSE_SUCK','FLENSE_FLASH','B_FIRE_COLUMN_LOOP', 'BLOODYR_BLACKHOLE_LOOP','DRAWING_SWORD','SM_BLOOD_RAVE_ATK','OUTRAGE_READY','SM_BLOOD_CAST', 'BLOOD_CIRCLE_CREATE', 'FIRE_PILLAR_UP', 'SM_FLENSE', 'FLENSE_GET', 'FLENSE_CHARGE', 'SM_CONGESTION', 'BUFF_CONGESTION', 'SM_OVERDRIVE', 'BUFF_OVERDRIVE', 'AUTO_GUARD', 'SM_HITBACK',
@@ -157,9 +163,23 @@ def swordman_audio(client, output):
                       'HOANYOUNG_WAVE', 'HOANYOUNG_HIT', 'R_W_MOVING_ATK',
                          'W_GET_SPIRITS', 'W_SPIRITS_FLASH', 'W_WEAPON_MOVING', 'SM_GORECROSS', 'R_TSLASH', 'R_GORECROSS_HIT',
                          'HADOUKEN', 'FLAMES_HIT', 'SM_BOONGSAN',
+                         'SM_MUSSANG_START', 'SM_MUSSANG_WEAK', 'MUSSANG_ATK_01', 'MUSSANG_ATK_02',
+                         'SM_JAKYEOL_WAVE_01', 'JAKYEOL_FLASH', 'SM_JAKYEOL_WAVE_02', 'JAKYEOL_LAND',
+                         'JAKYEOL_SWING', 'JAKYEOL_HIT', 'BUDD_LIGHTBALL', 'R_GHOSTRUN_HIT', 'BL_SHELL_HIT',
+                         'SM_BOODONG_START', 'BOODONG_CIRCLE_LOOP', 'SM_BOODONG_EXLPOSION', 'BOODONG_BALL',
+                         'BOODONG_EXPLOSION', 'R_BOODONG_HIT', 'FLAMES_HIT',
+                         'GHOST_SAYA', 'SM_GHOST_SAYA', 'WAVE_HIT',
+                         'FIRE_EXPLOSION_CREATE', 'SM_RETURN_DISK','GHOST_BALL','SM_WAVE_CARVING', 'WAVE_CARVING_GET', 'WAVE_CARVING', 'WAVE_CARVING_END',
+                         'WAVE_CARVING_LOOP', 'SM_KILL_WAVE', 'KILL_WAVE_LOOP', 'QUAKE_WAVE_LOOP', 'HOOP_SHIELD',
+                         'SM_KEIGA', 'SM_GHOSTSTEP', 'KEIGA_OUT', 'KEIGA_IN', 'KEIGA_ATK',
+                         'KEIGA_SUMMON', 'KEIGA_SHIELD_SUMMON', 'KEIGA_SHIELD_LOOP', 'SM_RASA', 'SM_STONE_SHOWER',
+                         'SM_MOON_CURTAIN', 'BUFF_MOONCURTAIN', 'KALA_THROW', 'GHOST_DRIVE_HIT', 'SM_KALRA_ATK', 'SM_KALRA_FIN', 'KALA_READY', 'KALA_ATK_12', 'KALA_ATK_3',
+                         'SM_KALRA_01', 'SM_KALRA_02', 'KALA_SUMMON', 'S_SWAMP_CREATION', 'S_SWAMP',
+                         'S_LAND', 'GHOST_DRIVE_KHAZAN', 'GHOST_DRIVE_SAYA', 'GHOST_DRIVE_BREMEN',
+                         'SM_ICEWAVE', 'SM_FIREWAVE', 'ICEWAVE_CREATE', 'G_ICEWAVE_MOVING', 'R_SLASH_HIT',
                          'GHOST_BREMEN', 'SM_GHOST_BREMEN', 'SM_GUE_CHARGE', 'AIR_SWORD_READY',
                          'SM_SURA_JINGONG', 'SM_JINGONG', 'AIR_SWORD', 'BLOODR_GET', 'BLOOD_SUCK',
-                         'BLOODR_FIRE', 'FIRE_PILLAR_HIT', 'GHOSTSLASH_CHARGE_END',
+                         'BLOODR_FIRE', 'FIRE_PILLAR_HIT', 'GHOSTSLASH_CHARGE_END', 'GHOSTSLASH_CRY',
                          'GHOST_KAJAN', 'SM_GHOST_KAZHAN', 'SM_YEOLPA_UP', 'SM_YEOLPA_DOWN',
                          'UPPER_SLASH01', 'UPPER_SLASH_02', 'YEOLPA_WIND', 'YEOLPA_WIND_HIT'},
           breakable_group='swordman-skill')

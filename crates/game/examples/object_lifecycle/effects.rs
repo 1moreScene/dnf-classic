@@ -401,6 +401,7 @@ fn collision(pvf: &Archive) -> Result<Value> {
                     bounded_by_map: true,
                 },
                 pass: None,
+                passage: Default::default(),
                 damage: vec![],
             }]
             .into(),

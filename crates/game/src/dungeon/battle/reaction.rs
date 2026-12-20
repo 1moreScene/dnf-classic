@@ -6,6 +6,7 @@ mod tests;
 use super::*;
 use crate::{
     character::{
+        active_status::{ActiveStatus, ActiveStatuses},
         damage::{DamageFrames, DamageRuntime},
         movement::MovementAxisParameters,
         state::DamagePhase,
@@ -107,6 +108,27 @@ impl Reaction {
 }
 
 impl Monster {
+    /// +1FD4 仅在状态 4 有效。先前落地留下的阶段不能用于站立中的唤醒。
+    pub(super) fn damage_phase(&self) -> Option<DamagePhase> {
+        (self.state == State::Damage).then_some(self.reaction.phase)
+    }
+
+    /// 528AD0 等待硬直和倒地的阶段切换。只有空闲的控制对象才直接进入睡眠姿态。
+    pub(super) fn advance_sleep(&mut self, now: i32) -> Result<()> {
+        if !self.finish_reaction(now)? && self.data.down.is_some() && self.held.is_none() {
+            self.enter_reaction(State::Damage, ActiveStatuses::sleep_arguments(), now)?;
+        }
+        Ok(())
+    }
+
+    /// 52936C 从睡眠退出时重放倒地恢复。死亡和抓取中的目标保留当前动作。
+    pub(super) fn end_sleep(&mut self, now: i32) -> Result<()> {
+        if self.state == State::Damage && self.hp > 0 && self.held.is_none() {
+            self.enter_reaction(State::Damage, ActiveStatuses::sleep_arguments(), now)?;
+        }
+        Ok(())
+    }
+
     /// 77D4A0 只接受弹起后落地且处于首段的受击对象。
     pub(super) fn landed_after_bounce(&self) -> bool {
         self.state == State::Damage && self.reaction.bounced
@@ -164,7 +186,7 @@ impl Monster {
         if armor && attack.ignore_super_armor == 0 {
             return Ok(());
         }
-        let previous = (self.state == State::Damage).then_some(self.reaction.phase);
+        let previous = self.damage_phase();
         let Some(down) =
             living_character_reaction(attack, previous.is_some() || self.position()[2] > 0)?
         else {
@@ -277,7 +299,7 @@ impl Monster {
             }
             State::Damage => {
                 ensure!(self.data.down.is_some(), "missing monster down motion");
-                let previous = (self.state == State::Damage).then_some(self.reaction.phase);
+                let previous = self.damage_phase();
                 let fall = self.reaction.runtime.fall(
                     &args,
                     previous,
@@ -358,7 +380,7 @@ impl Monster {
             elapsed,
             Some(&mut |v| {
                 footprint.position[0] = v;
-                map.can_place_character(&footprint, footprint.position[2], &[])
+                map.can_place_instance(&footprint, self.data.floating_height, &[], &self.passage)
             }),
         )? == AxisMotionState::Blocked;
         if decelerating && x.acceleration_remaining_ms == 0 {
@@ -445,7 +467,8 @@ impl Monster {
         }
         let phase = self.reaction.phase;
         if phase == DamagePhase::Recovery {
-            if self.animation.finished {
+            // 4CCC34 → 4C9660 → 7A6B50 只禁止起身。此前的落地、反弹仍须执行。
+            if self.animation.finished && !self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Sleep)) {
                 self.switch(
                     if self.data.sitting.is_some() {
                         State::Sitting

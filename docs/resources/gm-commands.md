@@ -140,6 +140,6 @@ A6283B 调用 A5D530。未确认这组和下组在当前发行版能从 A63B6C �
 
 [输入和权限、用法、例子及未接入项](../gm-commands-guide.md)单独维护。语法在 [chat/gm.rs](../../crates/protocol/src/chat/gm.rs)，入口在 [chat_gm.rs](../../crates/server/src/chat_gm.rs)。当前授权仅限开发版回环监听及回环连接，不使用参考服的账号标志。
 
-[GM Tool](../../crates/gm-api/src/model.rs) 的 Action 支持经验、SP、设置等级、物品。[服务端控制台](../../crates/server/src/console.rs) 的 `exp` 发经验，`enchanter`、`expert` 给离线角色设置副职业，`player`、`party`、`party-of`、`channel`、`channel-id` 按范围发送系统消息，`help` 列出用法。这些管理入口保持独立。
+[服务端控制台](../../crates/server/src/console.rs) 的 `exp` 发经验，`enchanter`、`expert` 给离线角色设置副职业，`player`、`party`、`party-of`、`channel`、`channel-id` 按范围发送系统消息，`help` 列出用法。
 
 开发版聊天框新增自定义 `//ping 毫秒数`。例如 `//ping 40` 只给当前进程的决斗对战入站数据报追加 40 毫秒，`//ping 0` 取消。范围 0～600，详见[实机验证扯技](../pvf-script/pvp.md#实机验证扯技)。该命令不请求服务端 GM 权限，不更改账号或角色。未支持的双斜线指令和错误参数保留在输入框中，按 Esc 取消，均不经聊天发送。

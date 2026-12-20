@@ -23,6 +23,7 @@ pub(crate) fn skill(pvf: &Archive) -> Result<CNRDSkill> {
 pub(crate) struct Rain {
     pub(crate) emitter: Arc<ObjectDefinition>,
     pub(crate) stone: Arc<ObjectDefinition>,
+    pub(crate) level: i32,
     radius: i32,
     duration: i32,
     interval: i32,
@@ -41,12 +42,22 @@ impl Rain {
         Ok(Self {
             emitter: ObjectDefinition::load(pvf, 20014)?.into(),
             stone: ObjectDefinition::load(pvf, 20015)?.into(),
+            level,
             radius: value(0),
             duration: value(1),
             interval: 1000 / rate,
         })
     }
 
+    /// 64904D..6490B6 雨区保存本次创建等级，后续每块墓碑沿用同一级。
+    pub(crate) fn configure(&mut self, level: i32, radius: i32, duration: i32, rate: i32) -> Result<()> {
+        ensure!(level > 0 && radius > 0 && duration > 0 && rate > 0, "invalid tombstone parameters");
+        self.level = level;
+        self.radius = radius;
+        self.duration = duration;
+        self.interval = 1000 / rate;
+        Ok(())
+    }
     /// 6490E0、649420 在三角数表中取首个不小于随机值的半径，Y 轴使用 102A120 的 29%。
     fn offset(&self, mut random: impl FnMut() -> u32) -> [i32; 2] {
         let sum = |i: i32| i * (i + 1) / 2;

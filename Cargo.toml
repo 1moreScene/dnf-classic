@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pvf", "crates/npk", "crates/tools", "crates/client", "crates/protocol", "crates/server", "crates/game", "crates/gm-api"]
+members = ["crates/pvf", "crates/npk", "crates/tools", "crates/client", "crates/protocol", "crates/server", "crates/game"]
 resolver = "3"
 
 # 实时窗口、音频、字体及序列化的依赖也位于实际帧路径；保留工作区调试信息，优化依赖库。

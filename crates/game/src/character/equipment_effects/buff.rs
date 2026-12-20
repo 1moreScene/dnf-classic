@@ -12,6 +12,8 @@ use dnf_pvf::{Archive, ani::Animation};
 
 pub const CAMOUFLAGE: &str = "common/commoneffect/animation/camouflage.ani";
 pub const DECAMOUFLAGE: &str = "common/commoneffect/animation/decamouflage.ani";
+/// 4BE267 的消息 1 同时用于装备和技能。4BE277 以 FF000000 覆盖颜色 64FFFFFF。
+pub(crate) const PROTECTION_ALPHA: u8 = 0x64;
 
 #[derive(Default, Debug)]
 pub struct EquipmentBuffs {
@@ -75,8 +77,7 @@ impl EquipmentBuffs {
                 truncate_i32(interpolate_range(255., 0., now.wrapping_sub(start), 1000)) as u8;
             Some(if ally { value.max(128) } else { value })
         } else if self.unbreakable.is_some() {
-            // 4BE277 的颜色值为 64FFFFFF。
-            Some(0x64)
+            Some(PROTECTION_ALPHA)
         } else {
             None
         }

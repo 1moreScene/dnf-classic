@@ -41,30 +41,9 @@ class VscodeLaunchTests(unittest.TestCase):
     def test_profiles_use_registered_builtin_terminal_launcher(self):
         """不能再次把已安装但未启用的第三方调试器当作启动前提。"""
         profiles = json.loads((ROOT/'.vscode/launch.json').read_text('utf-8'))['configurations']
-        self.assertEqual(len(profiles), 6)
+        self.assertEqual(len(profiles), 5)
         commands = {item['name']: item for item in profiles}
-        gm = commands['GM Tool']
-        self.assertEqual(gm['type'], 'node')
-        self.assertEqual(gm['program'], '${workspaceFolder}/gm-tool/server.mjs')
-        self.assertEqual(gm['cwd'], '${workspaceFolder}/gm-tool')
-        self.assertEqual(gm['console'], 'integratedTerminal')
-        self.assertEqual(gm['serverReadyAction']['action'], 'openExternally')
-        self.assertEqual(gm['serverReadyAction']['uriFormat'], '%s')
-        self.assertNotIn('command', gm)
-        self.assertEqual(gm['preLaunchTask'], 'GM Tool：构建')
         tasks = json.loads((ROOT/'.vscode/tasks.json').read_text('utf8'))['tasks']
-        build = next(item for item in tasks if item['label'] == gm['preLaunchTask'])
-        self.assertEqual(build['type'], 'process')
-        self.assertEqual(build['command'], 'node')
-        self.assertEqual(build['args'], ['${workspaceFolder}/gm-tool/scripts/build.mjs'])
-        independent = json.loads((ROOT/'gm-tool/.vscode/launch.json').read_text('utf8'))['configurations'][0]
-        self.assertEqual(independent['type'], 'node')
-        self.assertEqual(independent['program'], '${workspaceFolder}/server.mjs')
-        self.assertEqual(independent['cwd'], '${workspaceFolder}')
-        self.assertEqual(independent['serverReadyAction'], gm['serverReadyAction'])
-        compound = next(item for item in json.loads((ROOT/'.vscode/launch.json').read_text('utf8'))['compounds']
-                        if item['name'] == 'DNF：服务端 + GM Tool')
-        self.assertEqual(compound['configurations'], ['DNF：服务端', 'GM Tool'])
         for name, task in [('服务端', '构建服务端'), ('客户端 + 服务端', '构建客户端和服务端')]:
             item = commands['DNF：' + name]
             self.assertIn('tools/start_dnf.py', item['command'])
@@ -72,13 +51,14 @@ class VscodeLaunchTests(unittest.TestCase):
             self.assertNotIn('powershell', item['command'].lower())
             self.assertIn('--restart-server', item['command'])
             self.assertIn('--console', item['command'].split())
-            self.assertIn('--gm-api', item['command'].split())
             if name == '服务端':
                 self.assertIn('--dev-seed-items', item['command'].split())
             self.assertEqual('--server-only' in item['command'], name == '服务端')
             self.assertEqual(item['preLaunchTask'], 'DNF：' + task)
             server_build = next(row for row in tasks if row['label'] == item['preLaunchTask'])
-            self.assertTrue(any('gm-api' in argument for argument in server_build['args']))
+            self.assertEqual(server_build['command'], 'cargo')
+            self.assertIn('dnf-server', server_build['args'])
+            self.assertIn('--locked', server_build['args'])
         self.assertNotIn('DNF：客户端（扯技验证）', commands)
         self.assertFalse(any('--pvp-delay-ms' in item.get('command', '') for item in profiles))
         for name in ('客户端', '基础动作测试（本地）', '打击反馈测试（本地）'):
@@ -91,8 +71,6 @@ class VscodeLaunchTests(unittest.TestCase):
             self.assertEqual(item['preLaunchTask'], 'DNF：构建客户端')
         self.assertTrue(any('--hit-test' in profile['command'] for profile in profiles))
         for profile in profiles:
-            if profile is gm:
-                continue
             self.assertEqual(profile['type'], 'node-terminal')
             self.assertEqual(profile['request'], 'launch')
             self.assertEqual(profile['cwd'], '${workspaceFolder}')

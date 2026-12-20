@@ -26,6 +26,8 @@ impl PartyBuffs {
 
 #[derive(Default)]
 pub struct SkillEffects {
+    /// 77EA20 被技能保护时不能再成为抓取目标。
+    pub(crate) ungrabbable: bool,
     active: Vec<(i32, i32, Weak<()>)>,
     party: Vec<(u8, Weak<()>)>,
     /// 703D3A 读取 +3414，拔枪和发射阶段共用同一个技能号。
@@ -114,6 +116,9 @@ impl crate::jobs::player::PlayerCharacter {
         let job = self.skill_environment.job;
         if matches!((job, id), (2 | 5, 70)) {
             return self.owned_skill_objects(22229).next().is_some();
+        }
+        if job == 0 && matches!(id, 47 | 52) && self.runtime.common_skills.active(id) {
+            return true;
         }
         self.runtime.skill_effects.check(job, id)
     }

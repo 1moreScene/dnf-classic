@@ -6,6 +6,39 @@ use crate::{
 };
 use dnf_protocol::peer::InputShakePacket;
 
+impl super::ActiveStatuses {
+    /// 528AD0、52988C 只在所需动作内消耗时间。角色和怪物持有同一类异常槽。
+    pub(crate) fn wait_for_action(&mut self, kind: ActiveStatus, ready: bool, now: i32) {
+        let slot = &mut self.slots[kind as usize];
+        if !slot.is_active() || slot.is_paused() {
+            return;
+        }
+        if !ready {
+            slot.waiting_at.get_or_insert(now);
+        } else if let Some(at) = slot.waiting_at.take() {
+            for v in &mut slot.instances {
+                v.started = v.started.wrapping_add(now.wrapping_sub(at));
+            }
+        }
+    }
+
+    /// 4C01BC 在本次攻击的异常槽之前处理旧睡眠。526D53 的命中后检查独立进行。
+    pub(crate) fn wakes_on_attack(
+        &self,
+        phase: Option<crate::character::state::DamagePhase>,
+        reaction: i32,
+    ) -> bool {
+        phase == Some(crate::character::state::DamagePhase::Recovery)
+            && reaction != 0
+            && self.has(Sleep)
+    }
+
+    /// 528B9E 和 52936C 进入睡眠及结束睡眠使用相同的状态 4 恢复参数。
+    pub(crate) fn sleep_arguments() -> Vec<i32> {
+        vec![4, 2, 0, 0, 0]
+    }
+}
+
 impl CharacterRuntime {
     /// 4C40CC 与 4C4101 检查普通角色受击动作。状态九是被固定的受击姿态，实际倒地为四。
     pub(super) fn supports_status_action(&self, kind: ActiveStatus) -> bool {
@@ -29,17 +62,7 @@ impl CharacterRuntime {
         let states = &mut self.resources.statuses;
         // 进入相应动作后才启动计时，在被击飞或硬直期间不提前消耗眩晕。
         for (kind, needed) in [(Sleep, Damage), (Stun, Down)] {
-            let slot = &mut states.slots[kind as usize];
-            if !slot.is_active() || slot.is_paused() {
-                continue;
-            }
-            if state != needed {
-                slot.waiting_at.get_or_insert(now);
-            } else if let Some(at) = slot.waiting_at.take() {
-                for v in &mut slot.instances {
-                    v.started = v.started.wrapping_add(now.wrapping_sub(at));
-                }
-            }
+            states.wait_for_action(kind, state == needed, now);
         }
         let reacting = |s| matches!(s, Knockback | Damage | Dead);
         let free = !reacting(state) && !pending.is_some_and(reacting);
@@ -49,7 +72,7 @@ impl CharacterRuntime {
             }
         } else if states.has(Sleep) && free {
             self.queue
-                .request(Damage, vec![4, 2, 0, 0, 0], 3, self.controlling, false);
+                .request(Damage, super::ActiveStatuses::sleep_arguments(), 3, self.controlling, false);
         }
     }
 
@@ -61,7 +84,7 @@ impl CharacterRuntime {
         }
         if kind == Sleep && self.action.state == Damage {
             self.queue
-                .request(Damage, vec![4, 2, 0, 0, 0], 3, self.controlling, false);
+                .request(Damage, super::ActiveStatuses::sleep_arguments(), 3, self.controlling, false);
         }
         // 529431、5294C6、527C00 分别请求恢复。+494 的剩余状态检查只控制挣脱输入。
         if matches!(kind, Freeze | Stone | Stun)

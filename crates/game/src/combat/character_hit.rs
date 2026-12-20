@@ -31,8 +31,22 @@ pub trait HitCharacter {
     fn runtime(&self) -> &CharacterRuntime;
     /// 公共扣血和动作请求修改同一个对象，不创建接收端影子状态。
     fn runtime_mut(&mut self) -> &mut CharacterRuntime;
+    /// 63A0C0 在目标生命由正变为零时通知物件所有者，不对后续零伤害段重复交付。
+    fn object_defeated_target(&mut self, _index: u32, _point: [i32; 3], _height: i32) {}
+    /// 命中产生的附加对象使用攻击者此刻的技能与装备修正链。
+    fn skill_source(&mut self) -> crate::skill::SkillSource<'_>;
     /// 原 +32C 的职业覆盖，公共基础响应仍由同一个防御对象计算。
     fn defense_response(&mut self, attacker: u32) -> Result<DefenseResponse>;
+    /// 受击时传递碰撞源的实际攻击资料，没安装对应附加效果时沿用普通查询。
+    fn defense_against(&mut self, attacker: u32, _attack: &crate::attack::AttackInfo) -> Result<DefenseResponse> {
+        self.defense_response(attacker)
+    }
+    /// 9447B5 → 946CF0 在双方主回调和后置回调全部完成后通知目标附加对象。
+    fn receive_hit_appendages(&mut self, attack: &crate::attack::AttackInfo, stuck: bool) -> Result<()>;
+    /// 784BB0 只在实际攻击源是物件时查询拦截。没有职业覆盖就进入常规防御。
+    fn intercept_projectile(&mut self, _source: &mut crate::passive_object::PassiveObject, _contact: CollisionBox) -> Result<bool> {
+        Ok(false)
+    }
     /// 防御职业需要看到原攻击方向和接触高度，普通角色保留公共响应。
     fn before_defense(&mut self, _hit: DefenseHit<'_>) -> Result<()> {
         Ok(())
@@ -131,7 +145,7 @@ fn receive_character_hit(
         || identity != Some(packet.attacker)
         || object
             .as_ref()
-            .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none())
+            .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none() || o.excludes_target(packet.target))
         || target.runtime().network_identity != Some(packet.target)
     {
         return Ok(CharacterHitResult {
@@ -151,6 +165,7 @@ fn receive_character_hit(
         back_attack: false,
         counter_attack: false,
         stop_object: false,
+        intercepted: false,
         packet,
         report: None,
         enemy,
@@ -163,11 +178,29 @@ fn receive_character_hit(
         callbacks: Vec::new(),
     };
     let received = receive_hit(packet, &mut pair)?;
-    if received && let Some(object) = pair.object.as_deref_mut() {
+    if received && !pair.intercepted && !packet.stuck && let Some(a) = pair.attacker.as_deref_mut() {
+        a.runtime_mut().kalla_contact(
+            pair.object.as_deref(), packet.target, crate::combat::hit_receive::hit_contact(packet),
+            pair.target.runtime().position(),
+        );
+    }
+    if received && !pair.intercepted && let Some(object) = pair.object.as_deref_mut() {
         if !packet.stuck {
             let t=pair.target.runtime();
             object.contact_effect(crate::combat::hit_receive::hit_contact(packet),t.position(),t.resources.now_ms)?;
             object.record_hit(packet.target);
+            if object.definition.index==20026 && let Some(a)=pair.attacker.as_deref_mut() {
+                let height=t.resources.motions.current_frame().and_then(|f|
+                    f.damage_boxes.iter().map(|b|b[2]+b[5]).max()).unwrap_or_default();
+                a.runtime_mut().record_ghost_slash(packet.target,t.position(),height,crate::character::grab::Grab::eligible(t));
+            }
+            if object.definition.index==20042 {
+                let source=pair.attacker.as_deref().and_then(|a|a.runtime().attributes.pvp);
+                let scales=[source,t.attributes.pvp].map(|row|row.map_or(1.,|r|r[1]));
+                if let Some(caster) = pair.attacker.as_deref_mut() {
+                    object.bind_rasa(packet.target,crate::combat::target_kind::TargetKind::Normal,scales,t.height,t.resources.now_ms,&mut caster.skill_source())?;
+                }
+            }
             object.bind_vine(pair.target.runtime_mut())?;
         }
         object.complete_hit(packet.stuck, pair.stop_object)?;
@@ -187,6 +220,13 @@ fn receive_character_hit(
     }
     if let Some(report) = pair.report {
         pair.target.runtime_mut().record_damage_report(report)?;
+        if report.applied > 0 && report.hp == 0
+            && let Some(object) = &pair.object
+            && let Some(source) = &mut pair.attacker
+        {
+            let target = pair.target.runtime();
+            source.object_defeated_target(object.definition.index as u32, target.position(), target.height);
+        }
     }
     Ok(CharacterHitResult {
         received,
@@ -204,6 +244,7 @@ struct Pair<'a, 'b> {
     counter_attack: bool,
     object: Option<&'a mut crate::passive_object::PassiveObject>,
     stop_object: bool,
+    intercepted: bool,
     combo_airborne: Option<bool>,
     enemy: bool,
     packet: &'a HitPacket,
@@ -286,7 +327,7 @@ impl Pair<'_, '_> {
             || self.source().hit_direction_to(target),
             |o| o.direction(target.position()[0]),
         );
-        let mut attack = self.attack().clone();
+        let mut attack = self.object.as_deref().and_then(|o|o.shock_attack(self.packet.target)).unwrap_or_else(||self.attack().clone());
         if self.object.as_deref().is_some_and(|o| o.blast_target(self.packet.target)) {
             attack.damage_reaction = 0;
         }
@@ -302,7 +343,7 @@ impl Pair<'_, '_> {
             ),
         })?;
         // 原 4FB830 在 STUCK 门之前也查询防御；普通命中在此安装目标的命中暂停。
-        let feedback = self.target.defense_response(1)?;
+        let feedback = self.target.defense_against(1, &attack)?;
         self.target.runtime_mut().defense_wear(&attack, feedback, stuck);
         if attack.can_combo() && feedback.kind != 3
             && (feedback.kind != 2 || feedback.damage_percent > 0)
@@ -313,12 +354,11 @@ impl Pair<'_, '_> {
         }
         // 4FB855..4FBA32：接收方按实际碰撞源取 ATK，STUCK 与成功命中互斥。
         if feedback.kind != 2 {
-            let sound = self.attack().hit_sound(stuck).to_owned();
+            let sound = attack.hit_sound(stuck).to_owned();
             self.target.runtime_mut().resources.play(&sound);
         }
         if !stuck && feedback.kind != 2 && self.target.runtime().hit_damage_type() != 2 {
-            let duration = self.attack().hit_integer;
-            self.target.runtime_mut().pause_for_hit(duration)?;
+            self.target.runtime_mut().pause_for_hit(attack.hit_integer)?;
         }
         if stuck {
             if feedback.kind != 2 {
@@ -326,7 +366,6 @@ impl Pair<'_, '_> {
                     contact, self.target.runtime().position()[1], direction,
                 ));
             }
-            let attack = self.attack().clone();
             return self.target.runtime_mut().on_status_hit(
                 &attack,
                 true,
@@ -395,7 +434,7 @@ impl Pair<'_, '_> {
             self.target
                 .runtime_mut()
                 .apply_attack_statuses(&attack, owner)?;
-            let response = self.target.defense_response(1)?;
+            let response = self.target.defense_against(1, &attack)?;
             let has_damage =
                 attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0;
             let value = if response.damage_percent > 0 && has_damage {
@@ -508,7 +547,7 @@ impl Pair<'_, '_> {
             self.damage = Some(value);
         }
         if attack.reacts_to_hit(true) {
-            let response = self.target.defense_response(1)?;
+            let response = self.target.defense_against(1, &attack)?;
             let rigidity = if field { 0 } else { self.source().attributes.hit_stun.integer() };
             self.target
                 .runtime_mut()
@@ -581,6 +620,12 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
         match callback {
             HitCallback::Attacker => self.attacker_hit(stuck)?,
             HitCallback::Target => {
+                if let Some(source) = self.object.as_deref_mut()
+                    && self.target.intercept_projectile(source, *contact)?
+                {
+                    self.intercepted = true;
+                    return Ok(());
+                }
                 self.target_hit(stuck, *contact)?;
                 if let Some(ms) = self.target.after_defense(self.packet.attacker)?
                     && let Some(a) = self.attacker.as_deref_mut()
@@ -597,6 +642,18 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
     fn target_is_active(&mut self, target: u32) -> Result<bool> {
         ensure!(target == 2, "initial hit target mismatch");
         Ok(self.target.runtime().queue.object_flags & 0x11 == 0x11)
+    }
+    /// 946D37 只通知仍有效的附加对象，+1A8 始终读实际碰撞源的 ATK。
+    fn target_hit_effects(
+        &mut self, _target: u32, _attacker: u32, _contact: &mut CollisionBox, stuck: bool,
+    ) -> Result<()> {
+        if self.target.runtime().common_skills.barrier.is_some() {
+            let attack = self.object.as_deref().and_then(|o| o.attack.as_ref())
+                .or_else(|| self.attacker.as_deref().map(|a| &a.runtime().resources.motions.attack))
+                .context("missing appendage attack")?;
+            self.target.receive_hit_appendages(attack, stuck)?;
+        }
+        Ok(())
     }
     /// 普通攻击本体的角色归属为同一角色。
     fn attacker_character(&mut self, attacker: u32) -> Result<Option<u32>> {

@@ -113,7 +113,7 @@
 | [/kill count effect range] | 1 | 1 | etc/power.etc:68 | power.etc 中结束击杀数特效范围，每组两个整数。已解析，战斗或结算用途待核。 |
 | [/legacy info] | 7 | 2 | sample/disjointsample.etc:54 | 词法识别；语义待验证 |
 | [/level] | 3 | 3 | etc/unlimitchallenge.etc:11 | 词法识别；语义待验证 |
-| [/light server no] | 1 | 1 | etc/serverparameter.etc:432 | 词法识别；语义待验证 |
+| [/light server no] | 1 | 1 | etc/serverparameter.etc:432 | 结束大区号列表，不将后续公告计入集合。 |
 | [/light server notice] | 1 | 1 | etc/serverparameter.etc:461 | 词法识别；语义待验证 |
 | [/limit grownup buff cnt fatigue battery] | 1 | 1 | etc/serverparameter.etc:811 | 词法识别；语义待验证 |
 | [/luck point deduction rare] | 1 | 1 | etc/serverparameter.etc:652 | 词法识别；语义待验证 |
@@ -452,7 +452,7 @@
 | [light server monster move speed] | 2 | 2 | etc/etcparameter.etc:3092 | 词法识别；语义待验证 |
 | [light server monster physical attack] | 2 | 2 | etc/etcparameter.etc:3100 | 词法识别；语义待验证 |
 | [light server monster physical defence] | 2 | 2 | etc/etcparameter.etc:3102 | 词法识别；语义待验证 |
-| [light server no] | 1 | 1 | etc/serverparameter.etc:430 | 词法识别；语义待验证 |
+| [light server no] | 1 | 1 | etc/serverparameter.etc:430 | 919FA7 逐整数登记大区号。441320 以 CHANNELINFO 的大区号查找，命中时 423B1F 选择 TN 分级。见[年龄分级](../../../resources/age-type.md)。 |
 | [light server notice] | 1 | 1 | etc/serverparameter.etc:433 | 词法识别；语义待验证 |
 | [lightning time per number] | 1 | 1 | etc/activestatustable_ex.etc:245 | 词法识别；语义待验证 |
 | [limit fatigue battery charging amount] | 1 | 1 | etc/serverparameter.etc:693 | 词法识别；语义待验证 |

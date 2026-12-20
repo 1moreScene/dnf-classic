@@ -165,6 +165,30 @@ pub struct HitPause {
     pub until_ms: i32,
     pub resume_paused: bool,
 }
+
+impl HitPause {
+    /// 4F9350 调用 +13C 读取剩余时间。只有更长的停顿才重设起点，同帧多目标不相加。
+    pub(crate) fn extend(
+        previous: Option<Self>,
+        now: i32,
+        duration: i32,
+        paused: impl FnOnce() -> bool,
+    ) -> Option<Self> {
+        if duration <= 0 || previous.is_some_and(|p| p.until_ms.wrapping_sub(now) >= duration) {
+            return None;
+        }
+        Some(Self {
+            until_ms: now.wrapping_add(duration),
+            resume_paused: previous.map_or_else(paused, |p| p.resume_paused),
+        })
+    }
+
+    /// 4A8980 在运动更新前解除到期的停顿。跨结束边界只冻结已覆盖的时间。
+    pub(crate) fn frozen_ms(self, start: i32, elapsed: i32) -> i32 {
+        elapsed.min(self.until_ms.wrapping_sub(start).max(0))
+    }
+}
+
 impl CharacterRuntime {
     /// 原 942D75..942DBE 在调用职业状态入口之前暂时解除对象暂停，方向参数才能安装。
     pub fn suspend_hit_pause_for_state(&mut self) -> Result<Option<HitPause>> {
@@ -245,31 +269,15 @@ impl CharacterRuntime {
     }
     /// 原 4A7960 的部分暂停：主体、物理和状态计时器暂停，延长时不缩短已有剩余时间。
     pub fn pause_for_hit(&mut self, duration_ms: i32) -> Result<()> {
-        if duration_ms <= 0 {
-            return Ok(());
-        }
         let now = self.resources.now_ms;
-        if self
-            .hit_pause
-            .is_some_and(|pause| pause.until_ms.wrapping_sub(now) >= duration_ms)
-        {
+        let Some(pause) = HitPause::extend(self.hit_pause, now, duration_ms, || {
+            self.resources.motions.current().is_some_and(|(_, clock)| clock.is_paused())
+        }) else {
             return Ok(());
-        }
-        let paused = self.hit_pause.map_or_else(
-            || {
-                self.resources
-                    .motions
-                    .current()
-                    .is_some_and(|(_, clock)| clock.is_paused())
-            },
-            |pause| pause.resume_paused,
-        );
+        };
         self.resources.motions.set_paused(true, now)?;
         self.movement.pause_kind = PauseKind::Partial;
-        self.hit_pause = Some(HitPause {
-            until_ms: now.wrapping_add(duration_ms),
-            resume_paused: paused,
-        });
+        self.hit_pause = Some(pause);
         Ok(())
     }
     /// 推进物理前计算实际未暂停时间，跨结束边界只积分剩余部分，不在恢复帧补算暂停期间位移。
@@ -280,7 +288,7 @@ impl CharacterRuntime {
         let Some(pause) = self.hit_pause else {
             return Ok(elapsed);
         };
-        let frozen = elapsed.min(pause.until_ms.wrapping_sub(old).max(0));
+        let frozen = pause.frozen_ms(old, elapsed);
         self.resources.state_started_ms = self.resources.state_started_ms.wrapping_add(frozen);
         if now_ms.wrapping_sub(pause.until_ms) >= 0 {
             self.resources

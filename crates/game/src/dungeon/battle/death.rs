@@ -7,7 +7,7 @@ pub struct DeathEffect {
     pub identity: [u16; 2],
     pub at: i32,
     pub position: [i32; 3],
-    pub body: String,
+    pub height: i32,
     pub weight: i32,
     pub image: i32,
     pub flags: i32,
@@ -136,14 +136,15 @@ impl Monster {
         if let Some([_, image, disabled]) = self.data.die_effect
             && d.action != 0
         {
+            let (at, action) = (d.at.wrapping_add(d.duration), d.action);
             events.push(DeathEffect {
-                at: d.at.wrapping_add(d.duration),
+                at,
                 position: self.position.map(|x| x as i32),
-                body: self.data.idle.body.clone(),
+                height: self.hit_height(),
                 weight: self.data.weight,
                 image,
                 flags: !disabled,
-                action: d.action,
+                action,
                 identity: self.identity(),
             });
         }
@@ -190,10 +191,10 @@ impl DeathScene {
         })
     }
 
-    /// 50F77F 的高度来自 Waiting 主体首帧上沿。50F6EB 对禁用掩码取反，四个分支互相独立。
-    pub fn emit(&mut self, event: &DeathEffect, height: i32) -> Result<()> {
+    /// 50F77F 读取退出前保存的 +15C。50F6EB 对禁用掩码取反，四个分支互相独立。
+    pub fn emit(&mut self, event: &DeathEffect) -> Result<()> {
         let mut center = event.position;
-        center[2] += height / 2;
+        center[2] += event.height / 2;
         // 880E84…880F18 限制重量。BC7400 使用首末端点之间的线性插值。
         let weight = event.weight.clamp(30_000, 170_000) - 30_000;
         let value = |a, b| interpolate_range(a, b, weight, 140_000);
@@ -286,14 +287,14 @@ mod tests {
                 identity: [0; 2],
                 at: 0,
                 position: [500, 180, 0],
-                body: String::new(),
+                height: 60,
                 weight,
                 image: 1,
                 flags: 1,
                 action,
             };
             let mut effects = DeathScene::load(&pvf)?;
-            effects.emit(&event, 60)?;
+            effects.emit(&event)?;
             effects.advance(0, 2)?;
             assert_eq!(effects.scene.particles.len(), count as usize);
             for p in &effects.scene.particles {
@@ -326,7 +327,7 @@ mod tests {
                         ..Default::default()
                     };
                     effects.scene.configure(frame, &Default::default());
-                    effects.emit(&event, 60)?;
+                    effects.emit(&event)?;
                     effects.advance(0, grade)?;
                     assert_eq!(effects.scene.particles.iter().filter(|p| p.image.is_some()).count(), expected);
                 }

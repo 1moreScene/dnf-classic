@@ -68,6 +68,11 @@ pub struct CharacterAttributes {
     pub hit_rate: f32,
     /// +338 与 +340 分开，前者进入 STUCK 分派，后者是面板命中率。
     pub stuck_on_attack: f32,
+    /// 4BD0E0 背击时单独读取 +348，破招状态下的点数则先合入 +150。
+    #[serde(skip)]
+    pub(crate) back_stuck: f32,
+    #[serde(skip)]
+    pub(crate) counter_stuck: i32,
     /// 装备 [stuck] 的面板汇总；实际 ATK +108 由装备来源在安装时逐条追加。
     pub equipment_stuck: f32,
     pub elemental_damage: [AttributeValue; 4],
@@ -235,6 +240,8 @@ impl CharacterAttributes {
             critical_hit: [0.; 2],
             hit_rate: 0.,
             stuck_on_attack: 0.,
+            back_stuck: 0.,
+            counter_stuck: 0,
             equipment_stuck: 0.,
             elemental_damage: Default::default(),
             hit_stun: Default::default(),
@@ -408,6 +415,8 @@ impl CharacterAttributes {
         self.critical_hit = [0.; 2];
         self.hit_rate = 0.;
         self.stuck_on_attack = 0.;
+        self.back_stuck = 0.;
+        self.counter_stuck = 0;
         self.equipment_stuck = 0.;
         self.elemental_damage = Default::default();
         self.hit_stun = Default::default();

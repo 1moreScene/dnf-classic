@@ -169,7 +169,7 @@ impl PassiveObject {
     }
 
     /// 625B50、625CC0、626236 按侧面或正面分别判断朝向。破损动作下停止新的攻击。
-    fn dragon(&mut self, now: i32) -> Result<()> {
+    fn dragon(&mut self, pvf: &Archive, network: u16, actor: &mut ObjectWorld, now: i32) -> Result<()> {
         if self.stage.damaged {
             return Ok(());
         }
@@ -217,13 +217,25 @@ impl PassiveObject {
                 } else {
                     (30082, "Particle/DragonHeadEnergyBall.ptl")
                 };
-                self.map_child(
-                    index,
-                    0,
+                // 625D80 将 +2CC 创建返回的实例号保存到 +95C。横向的 625BD0 不作此登记。
+                let id = actor.create_moving(
+                    ObjectSpawn {
+                        definition: ObjectDefinition::load(pvf, index)?.into(),
+                        level: 0,
+                        master: Some(self.candidate().key),
+                    },
+                    load_motion(pvf, &relative(&self.definition.owner, path)?)?,
                     [x + sign * data[9], y, z + data[10]],
-                    relative(&self.definition.owner, path)?,
-                    (right || front).into(),
-                );
+                    right || front,
+                    now,
+                    self.peer_id.map(|source| (source, network)),
+                )?;
+                if front {
+                    // 625E00 检查 21h 和 +44。当前创建已绑定席位，不能按模板放行其它投射物。
+                    let child = actor.instances.iter_mut().find(|o| o.id == id)
+                        .context("missing dragon projectile")?;
+                    self.passage.allow(&mut child.passage);
+                }
             }
             _ => self.map_child(
                 data[13].try_into()?,
@@ -384,7 +396,9 @@ impl ObjectWorld {
                 Some(Breakable::Bunker) => {
                     o.bunker(pvf, dnf_protocol::peer::passive_network(seat), actor, now)?
                 }
-                Some(Breakable::DragonHead) => o.dragon(now)?,
+                Some(Breakable::DragonHead) => {
+                    o.dragon(pvf, dnf_protocol::peer::passive_network(seat), actor, now)?
+                }
                 _ if field_object(o.definition.index) => o.update_field(actor, now)?,
                 _ => {}
             }
@@ -637,6 +651,27 @@ fn breakable_device_creation() -> Result<()> {
                     remote.instances[0].position()
                 );
                 assert!(remote.instances[0].device_attack(), "inactive device {id}");
+                if id == 1046 {
+                    let body = MovementBody::passive(&host.instances[0]);
+                    let obstacle = crate::world::PassiveObjectCollision::from_instance(&host.instances[0]).unwrap();
+                    let map = crate::world::CNRDMap {
+                        tiles: vec![vec![[0; 14]; 20]; 4],
+                        extended_tiles: vec![],
+                        virtual_movable_area: vec![],
+                        passive_objects: vec![obstacle],
+                    };
+                    let position = host.instances[0].position();
+                    let check = |o: &PassiveObject| o.can_move_to(
+                        position, Some(&map), std::slice::from_ref(&body), &mut None,
+                    );
+                    assert!(check(&actor.instances[0]));
+                    assert!(!check(&remote.instances[0]));
+                    for index in [20032, 30083] {
+                        actor.create(ObjectDefinition::load(&pvf, index)?.into(),
+                            position.map(|n| n as f32), true, clock)?;
+                        assert!(!check(actor.instances.last().unwrap()), "unregistered {index}");
+                    }
+                }
                 created = true;
             }
             if created {

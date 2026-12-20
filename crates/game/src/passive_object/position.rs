@@ -40,6 +40,9 @@ impl PassiveObject {
         if !self.dead && self.has_move_collision() {
             self.event(Event::MoveCollision, now)?;
         }
+        if !self.dead && matches!(self.definition.class, factory::Class::KallaShadow(_)) {
+            self.kalla_explosion(now)?;
+        }
         Ok(())
     }
     /// AE3FC0 在整个动作期间维护状态九，不随强制坐标的帧结束而释放。

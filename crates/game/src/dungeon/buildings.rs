@@ -87,8 +87,18 @@ impl Contents {
 }
 
 /// 620570 按 MAP 身份分配方位，4A1D80 对每件物品只推进一次俯仰随机数。
-pub struct DropMotion(crate::particle::ParticleMotion, bool);
+pub struct DropMotion {
+    motion: crate::particle::ParticleMotion,
+    tossed: bool,
+    passage: crate::world::ObjectPassList,
+    blocked: [bool; 2],
+}
 impl DropMotion {
+    /// 62071C…62075E 仅将本次普通 MAP 物件释放的物品实例登记到来源，草和怪物没有这一步。
+    pub fn register_source(&mut self, source: &mut crate::passive_object::PassiveObject) {
+        source.passage.allow(&mut self.passage);
+    }
+
     /// 620645 在同一物件内使用整数角步长，空表不计算除数。
     pub fn scatter(contents: &Contents, row: u16, now: i32) -> impl Iterator<Item = Self> + use<> {
         let n = contents.items.len() as u32;
@@ -144,8 +154,8 @@ impl DropMotion {
         now: i32,
     ) -> Self {
         let pitch = 65 + rng.next_value() % 20;
-        Self(
-            crate::particle::ParticleMotion::new(
+        Self {
+            motion: crate::particle::ParticleMotion::new(
                 crate::particle::Spawn {
                     object: 0,
                     at: now,
@@ -155,14 +165,16 @@ impl DropMotion {
                 },
                 true,
             ),
-            true,
-        )
+            tossed: true,
+            passage: Default::default(),
+            blocked: [false; 2],
+        }
     }
 
     /// 42E045 的随机数指针为空，4A1EC6 跳过抛射。42E067 设置高度 60，42E08D 设置重力。
     pub fn discard([x, y]: [i32; 2], now: i32) -> Self {
-        Self(
-            crate::particle::ParticleMotion::new(
+        Self {
+            motion: crate::particle::ParticleMotion::new(
                 crate::particle::Spawn {
                     object: 0,
                     at: now,
@@ -172,12 +184,23 @@ impl DropMotion {
                 },
                 true,
             ),
-            false,
-        )
+            tossed: false,
+            passage: Default::default(),
+            blocked: [false; 2],
+        }
     }
 
     /// 4A1F60 在空中按年龄旋转，93D2D2 落地后冻结三轴。
     pub fn advance(&mut self, now: i32) -> Result<([i32; 3], f32)> {
+        self.advance_on_map(now, None)
+    }
+
+    /// 4A1F2D 为抛射设置 +80=1。52324E…52344E 在碰到障碍后只冻结受阻的轴，重力继续。
+    pub fn advance_on_map(
+        &mut self,
+        now: i32,
+        map: Option<&crate::world::CNRDMap>,
+    ) -> Result<([i32; 3], f32)> {
         use dnf_pvf::particle::{Axis, ParticleDocument};
         static PATH: std::sync::LazyLock<ParticleDocument> =
             std::sync::LazyLock::new(|| ParticleDocument {
@@ -200,13 +223,33 @@ impl DropMotion {
                 landing: "[stop]".into(),
                 ..Default::default()
             });
-        self.0.advance(if self.1 { &PATH } else { &FALL }, now)?;
-        let pos = self.0.position.map(|v| v as i32);
-        let angle = self.0.spawn.rotation[0];
-        let spin = if !self.1 || pos[2] == 0 {
+        let old = self.motion.position;
+        self.motion.advance(if self.tossed { &PATH } else { &FALL }, now)?;
+        if self.tossed && let Some(map) = map {
+            // 4A1D80 覆盖宽深为一，4AC159 初始化队伍，物品 Z 不改变 +210。
+            for axis in 0..2 {
+                let foot = crate::world::CollisionFootprint {
+                    position: self.motion.position.map(crate::physics::round_coordinate),
+                    width: 1,
+                    depth: 1,
+                    team: 200,
+                    bounded_by_map: true,
+                };
+                if self.blocked[axis] || (foot.position[axis] != crate::physics::round_coordinate(old[axis])
+                    && !map.can_place_instance(&foot, 0, &[], &self.passage))
+                {
+                    self.blocked[axis] = true;
+                    self.motion.position[axis] = old[axis];
+                    self.motion.velocity[axis] = 0.;
+                }
+            }
+        }
+        let pos = self.motion.position.map(|v| v as i32);
+        let angle = self.motion.spawn.rotation[0];
+        let spin = if !self.tossed || pos[2] == 0 {
             0.
         } else {
-            now.wrapping_sub(self.0.spawn.at) as f32
+            now.wrapping_sub(self.motion.spawn.at) as f32
                 * if (90. ..=270.).contains(&angle) {
                     0.01
                 } else {
@@ -239,7 +282,7 @@ fn breakable_scatter() -> Result<()> {
     }
     let mut drops: Vec<_> = DropMotion::scatter(&row, 9, 0).collect();
     for (i, drop) in drops.iter_mut().enumerate() {
-        assert_eq!(drop.0.spawn.rotation[0], i as f32 * 120.);
+        assert_eq!(drop.motion.spawn.rotation[0], i as f32 * 120.);
         assert_eq!(drop.advance(0)?.0, [400, 120, 70]);
         let (position, spin) = drop.advance(200)?;
         assert!(position[2] > 70);
@@ -253,7 +296,7 @@ fn breakable_scatter() -> Result<()> {
     }
     row.grass = true;
     for (i, mut drop) in DropMotion::scatter(&row, 9, 15).enumerate() {
-        assert_eq!(drop.0.spawn.rotation[0], 9. + i as f32 * 120.);
+        assert_eq!(drop.motion.spawn.rotation[0], 9. + i as f32 * 120.);
         assert_eq!(drop.advance(15)?.0, [400, 120, 60]);
     }
     let n = std::num::NonZeroU32::new(row.items.len().try_into()?).unwrap();
@@ -263,7 +306,7 @@ fn breakable_scatter() -> Result<()> {
         .zip([[407., 68.], [301., 77.], [474., 65.]])
     {
         let mut drop = DropMotion::monster(10001, n, &item.ground(), row.position, 42);
-        assert_eq!(&drop.0.spawn.rotation[..2], &angles);
+        assert_eq!(&drop.motion.spawn.rotation[..2], &angles);
         assert_eq!(drop.advance(42)?.0, [400, 120, 60]);
     }
     Ok(())

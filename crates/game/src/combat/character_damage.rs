@@ -265,8 +265,12 @@ impl DamageEvent {
 
 /// 原 4F98F0→4DD2D0→4C96E0，先检查攻击资料有伤害或动作反应，再查询目标是否处于反击状态。
 pub fn character_counter_attack(attack: &crate::attack::AttackInfo, state: CharacterState) -> bool {
-    attack.can_counter_attack()
-        && !matches!(
+    attack.can_counter_attack() && character_counter_state(state)
+}
+
+/// 4DD2D0 → 4C96E0。心眼直接调用目标 +480，无需先判攻击资料能否产生破招。
+pub(crate) fn character_counter_state(state: CharacterState) -> bool {
+    !matches!(
             state,
             CharacterState::Standing
                 | CharacterState::SittingMotion

@@ -7,6 +7,30 @@ use super::{
 };
 use anyhow::Result;
 
+/// 5C5940 记录原点，5C5650 逐帧给出坐标、朝向。释放参数由建立拘束的一方经 5B9200 提供。
+#[derive(Clone, Copy, Debug)]
+pub struct Suspension {
+    pub(crate) origin: [i32; 3],
+    pub(crate) position: [i32; 3],
+    pub(crate) facing: MovementDirection,
+    pub(crate) impulse: [i32; 2],
+}
+
+impl Suspension {
+    /// 5C5850 → 5B96A0 仅控制者执行。先以当前 Z 搜索通行点，再生成状态四的方向、阶段、类别和两项速度。
+    pub(crate) fn release(
+        self,
+        map: &crate::world::CNRDMap,
+        foot: crate::world::CollisionFootprint,
+        floating_height: i32,
+    ) -> ([i32; 3], [i32; 5]) {
+        let position = map.release_position(foot, floating_height, self.origin, 200);
+        let [push, lift] = self.impulse;
+        let phase = if position[2] <= 0 && lift <= 0 { 2 } else { 0 };
+        (position, [MovementDirection::Stopped as i32, phase, 1, push, lift])
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Grab {
     pub target: u32,
@@ -55,6 +79,7 @@ impl Grab {
     /// 4BC280 普通角色的受击类别、动作和状态门，眩晕与被抓取共用的姿态九本身不排除抓取。
     pub fn eligible(target: &CharacterRuntime) -> bool {
         target.queue.enabled
+            && !target.skill_effects.ungrabbable
             && target.hit_enabled
             && !target.hp.dead
             && matches!(target.hit_damage_type(), 0 | 1)

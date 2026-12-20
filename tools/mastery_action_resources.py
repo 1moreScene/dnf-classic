@@ -93,6 +93,34 @@ def animation_groups(pvf):
                             'character/swordman/effect/animation/',
                             'passiveobject/character/swordman/animation/')
                             for name in ('grandwave', 'releasewave', 'bremen', 'grabblastblood')))),
+        'waveeye': sorted(p for p in pvf.by_path if p.endswith('.ani') and p.startswith((
+            'character/swordman/effect/animation/waveeye/',
+            'passiveobject/character/swordman/animation/waveeye/'))),
+        'wavearea': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                           p.startswith(('character/swordman/effect/animation/', 'passiveobject/character/swordman/animation/'))
+                           and ('shockwavearea' in p or 'wavespinarea' in p)),
+        'saya': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                       p.startswith('passiveobject/character/swordman/animation/saya')),
+        'ghost': sorted(p for p in pvf.by_path if p.endswith('.ani') and
+                        p.startswith(tuple(root + skill for root in (
+                            'character/swordman/effect/animation/',
+                            'passiveobject/character/swordman/animation/')
+                            for skill in ('hardattack', 'wave-down.', 'wave-up.', 'tombstone',
+                                          'epidemicrasa/', 'ghoststep', 'keiga/', 'kalla/', 'blache/', 'mooncurtain_')))),
+        'reflectguard': sorted(p for p in pvf.by_path if p.endswith('.ani') and p.startswith((
+            'character/swordman/effect/animation/reflectguard/charge.',
+            'character/swordman/effect/animation/reflectguard/slash.',
+            'passiveobject/character/swordman/animation/reflectguardbead/'))) +
+            [f'passiveobject/common/animation/noneexplosionparticle{n}.ani' for n in range(1, 5)],
+        'wavemark': sorted(p for p in pvf.by_path if p.endswith('.ani') and p.startswith((
+            'character/swordman/effect/animation/wavemark/',
+            'character/swordman/effect/animation/mindflash',
+            'character/swordman/effect/animation/dotarea'))),
+        'asurawave': sorted(p for p in pvf.by_path if p.endswith('.ani') and p.startswith((
+            'character/swordman/effect/animation/icewave.',
+            'character/swordman/effect/animation/firewavebig-sword-effect.',
+            'passiveobject/character/swordman/animation/icewave',
+            'passiveobject/character/swordman/animation/firewavebig/'))),
         'vanekhazan': sorted(p for p in pvf.by_path if p.endswith('.ani') and
                               p.startswith(('character/swordman/effect/animation/vaneslash/',
                                             'passiveobject/character/swordman/animation/khazan',
@@ -115,6 +143,10 @@ def animation_groups(pvf):
                             or p=='passiveobject/character/swordman/animation/normalwavefire.ani'
                             or p.startswith('passiveobject/character/swordman/animation/hopsmash'))),
         'illusion': illusion_scripts(),
+        # 796EBA、796F0D、796F5F、796FCC 的七个实例以及 20027 的基本动作。
+        'standalonewave': sorted(p for p in pvf.by_path if p.endswith('.ani') and p.startswith((
+            'character/swordman/effect/animation/standalonewave/',
+            'passiveobject/character/swordman/animation/standalonewave.'))),
         'moonlight': (f'character/swordman/effect/animation/moonlightslash{s}.ani'
                       for s in ('1', '2', 'full')),
     }
@@ -129,6 +161,9 @@ def collect(prefix='mastery'):
     if prefix == 'personalcast':
         needed.update('sprite/character/common/personalcast/' + name + '.img'
                       for name in ('00','01','02','03','keyboard','back'))
+    if prefix == 'ghost':
+        # 63E820..63E895 从公共怪物目录读取未附身时的悬浮标记，无独立 ANI。
+        needed.add('sprite/monster/flyingmonstermark.img')
     if prefix == 'bloodcolumn':
         # 64285A、6428CC 在主 ANI 和附 ANI 的第零帧替换图集。
         needed.update('sprite/character/swordman/effect/hellbenter/particle-' + k + '.img' for k in ('n','d'))
@@ -159,8 +194,12 @@ def collect(prefix='mastery'):
 
 if __name__ == '__main__':
     prefix = {'--bloodcolumn':'bloodcolumn','--personalcast':'personalcast','--bloodball':'bloodball','--giveblood':'giveblood','--bloodskills':'bloodskills','--bloodblast':'bloodblast','--frenzy':'frenzy', '--berserker':'berserker', '--steal': 'steal', '--vanekhazan': 'vanekhazan', '--wavehop':'wavehop','--gorecross':'gorecross','--hundredsword': 'hundredsword', '--illusion': 'illusion', '--moonlight': 'moonlight', '--blunt': 'masteryblunt', '--impacts': 'masteryimpact',
-              '--rush': 'masteryrush', '--guard': 'masteryguard'}.get(sys.argv[1] if len(sys.argv) > 1 else '', 'mastery')
+              '--wavearea': 'wavearea', '--waveeye': 'waveeye',
+              '--rush': 'masteryrush', '--guard': 'masteryguard', '--saya': 'saya',
+              '--standalonewave': 'standalonewave',
+              '--reflectguard':'reflectguard','--wavemark':'wavemark', '--asurawave': 'asurawave', '--ghost': 'ghost'}.get(sys.argv[1] if len(sys.argv) > 1 else '', 'mastery')
     images, paths = collect(prefix)
     print(sorted(images))
     if images and '--build' in sys.argv:
-        build(load_sources()['client'], ROOT / 'dnf-client', images, prefix + '-resources.json', paths, prefix)
+        build(load_sources()['client'], ROOT / 'dnf-client', images, prefix + '-resources.json', paths, prefix,
+              refresh_manifest=prefix == 'ghost')

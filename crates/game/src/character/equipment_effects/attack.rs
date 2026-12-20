@@ -11,6 +11,7 @@ pub(crate) const SUMMON_SKILLS: [i32; 15] =
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Class {
+    TauCaptainHorn,
     ApophisSword,
     TrackingIceWave,
     ThunderBolt,
@@ -22,6 +23,8 @@ impl Class {
     /// 5997B6 跳转表、59D446 构造分支分别安装 D41F1C 和 D4291C 的 +D0。
     fn factory(index: u32) -> Option<Self> {
         match index {
+            // 59A30D → 59A32B → 5A9670，D4251C 的 +D8。
+            27111 => Some(Self::TauCaptainHorn),
             27564 => Some(Self::ApophisSword),
             22125 => Some(Self::TrackingIceWave),
             36266 => Some(Self::ThunderBolt),
@@ -54,6 +57,21 @@ impl Class {
                     },
                 ],
             }),
+            _ => None,
+        }
+    }
+}
+
+/// 4E9D52 的派生装备回调。后续 +1D0 的脚本条件走原有装备事件。
+pub(crate) enum SkillUseEffect {
+    WaveMark,
+}
+
+impl crate::skill::SkillModifierSlot {
+    /// 5A96A0 在 58E580 之后从第一个实参取技能编号，不读取技能等级和命中结果。
+    pub(crate) fn skill_use_effect(&self, skill: i32) -> Option<SkillUseEffect> {
+        match (Class::factory(self.item_index?)?, skill) {
+            (Class::TauCaptainHorn, 50 | 58) => Some(SkillUseEffect::WaveMark),
             _ => None,
         }
     }

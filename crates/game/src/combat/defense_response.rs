@@ -55,8 +55,12 @@ pub struct CharacterDefense {
 impl CharacterDefense {
     /// 资格、命中反馈与实际计算共用一个查询入口。
     pub fn query(&mut self, attacker: u32) -> Result<DefenseResponse> {
+        self.query_with_protection(attacker, false)
+    }
+    /// 4BCF50 先检查 +211C，保护中不调用附加对象的百分比回调。
+    pub(crate) fn query_with_protection(&mut self, attacker: u32, protected: bool) -> Result<DefenseResponse> {
         defense_response(
-            self.protected,
+            self.protected || protected,
             self.super_armor,
             attacker,
             &mut self.appendages,

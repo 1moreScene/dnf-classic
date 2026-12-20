@@ -103,7 +103,19 @@ pub struct FrameBounds {
     pub bottom: i32,
 }
 
+/// 5AF5C6..5AF650 粒子发射范围的两项独立来源。无待机主体时沿用 PTL 的宽度。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BodySize {
+    pub height: i32,
+    pub idle_half_width: Option<i32>,
+}
+
 impl FrameBounds {
+    /// 5AF5F8..5AF636 取锚点到左右边距的较大者，使居中的发射范围能覆盖两侧。
+    pub fn half_width(&self) -> i32 {
+        self.left.max(self.right)
+    }
+
     /// AD61F0 返回锚点至各裁剪边的有符号距离。翻转轴的两侧都取较大值。
     pub fn new(
         offset: [i32; 2],

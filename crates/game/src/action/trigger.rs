@@ -6,6 +6,10 @@ use std::{collections::HashMap, sync::Arc};
 pub(crate) type CustomActions = Arc<[Option<Vec<bool>>]>;
 #[derive(Default, Clone)]
 pub struct TriggerScene {
+    /// 同一帧不同来源的附身对象必须互斥占用目标上的位置，仅在实际存在罗刹时分配。
+    pub(crate) rasa:std::sync::OnceLock<Arc<std::sync::Mutex<HashMap<[u16;2],[bool;3]>>>>,
+    /// 646CEA 同一场景按创建时间统计冥炎；不按命中目标分组。
+    pub(crate) kalla: Vec<(Key, i32)>,
     pub(crate) custom: HashMap<Key, CustomActions>,
     pub(crate) saved: HashMap<Key, BTreeMap<i32, Key>>,
 }

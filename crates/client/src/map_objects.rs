@@ -410,7 +410,7 @@ impl MapScene {
             self.collision_map.passive_objects.clear();
             self.collision_map
                 .passive_objects
-                .extend(self.objects.iter().filter_map(|o| o.collision));
+                .extend(self.objects.iter().filter_map(|o| o.collision.clone()));
             traps.static_collisions = Some(self.collision_map.passive_objects.len());
         }
         traps

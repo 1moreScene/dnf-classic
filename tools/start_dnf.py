@@ -131,48 +131,6 @@ def read_server_lines(stream, lines: queue.Queue) -> None:
         lines.put(None)
 
 
-def default_gm_api_file() -> Path:
-    """按用户状态目录发布管理 API，独立工具通过同一公开文件约定自动发现。"""
-    state = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME")
-    return (Path(state) if state else Path.home()/".local/state")/"gm-tool/management-api.json"
-
-
-def report_server_line(line: str, api_file: Path | None, pid: int):
-    """从本次服务进程的输出原子发布地址，令牌不会写入工具源码或配置。"""
-    print(line, end="", flush=True)
-    try:
-        record = json.loads(line)
-    except ValueError:
-        return None
-    if api_file is not None and isinstance(record, dict) and isinstance(record.get("gm_api"), str):
-        api_file.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", prefix=".gm-api-", suffix=".tmp",
-                                             dir=api_file.parent, delete=False) as output:
-                temporary = Path(output.name)
-                json.dump(dict(gm_api=record["gm_api"], server_pid=pid), output)
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(temporary, api_file)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
-    return record
-
-
-def unpublish_gm_api(api_file: Path | None, pid: int) -> None:
-    """只移除仍由本次进程登记的地址，旧启动器退出不能清掉新服务的登记。"""
-    if api_file is None:
-        return
-    try:
-        record = json.loads(api_file.read_text("utf8"))
-        if isinstance(record, dict) and record.get("server_pid") == pid:
-            api_file.unlink(missing_ok=True)
-    except (OSError, ValueError):
-        pass
-
-
 def stop_owned_process(process: subprocess.Popen | None) -> None:
     """只清理本次创建的进程，并等待退出释放监听端口和数据库。"""
     if process is not None and process.poll() is None:
@@ -262,10 +220,6 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
                 raise RuntimeError("Unable to determine the default server address")
         stop_debug_listener(endpoint, server)
     command = [str(executable)]
-    api_file = None
-    if getattr(args, "gm_api", False) or getattr(args, "gm_api_file", None):
-        api_file = Path(args.gm_api_file).resolve() if args.gm_api_file else default_gm_api_file()
-        command.extend(["--gm-api-listen", "127.0.0.1:0"])
     if args.console:
         command.append("--console")
     if args.dev_seed_items:
@@ -278,24 +232,20 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
     registered = False
     try:
         options = {}
-        if not args.server_only or api_file is not None:
+        if not args.server_only:
             options.update(stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
             # 联合启动时保留集成终端的标准输入，供服务端读取本地管理命令。
-            if os.name == "nt" and not args.console and not args.server_only:
+            if os.name == "nt" and not args.console:
                 options["creationflags"] = subprocess.CREATE_NO_WINDOW
         server_process = subprocess.Popen(command, cwd=ROOT, **options)
         with registration.open("x", encoding="ascii") as record:
             registered = True
             record.write(str(server_process.pid))
-        if args.server_only and api_file is None:
+        if args.server_only:
             return server_process.wait()
         lines = queue.Queue()
         reader = threading.Thread(target=read_server_lines, args=(server_process.stdout, lines), daemon=True)
         reader.start()
-        if args.server_only:
-            while (line := lines.get()) is not None:
-                report_server_line(line, api_file, server_process.pid)
-            return server_process.wait()
         deadline = time.monotonic() + 30
         endpoint = None
         while endpoint is None:
@@ -307,7 +257,11 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
                 continue
             if line is None:
                 raise RuntimeError("Server exited before listening")
-            record = report_server_line(line, api_file, server_process.pid)
+            print(line, end="", flush=True)
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
             if isinstance(record, dict) and isinstance(record.get("listening"), str):
                 endpoint = record["listening"]
         if server_process.poll() is not None:
@@ -324,15 +278,13 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
             try:
                 line = lines.get(timeout=0.1)
                 if line is not None:
-                    report_server_line(line, api_file, server_process.pid)
+                    print(line, end="", flush=True)
             except queue.Empty:
                 pass
         return client_process.returncode
     finally:
         stop_owned_process(client_process)
         stop_owned_process(server_process)
-        if server_process is not None:
-            unpublish_gm_api(api_file, server_process.pid)
         if registered:
             registration.unlink(missing_ok=True)
         if reader is not None:
@@ -346,8 +298,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--listen", "-Listen")
     parser.add_argument("--database", "-Database")
-    parser.add_argument("--gm-api", action="store_true", help="启用管理 API 并自动发布给独立 GM Tool")
-    parser.add_argument("--gm-api-file", help="指定管理 API 自动发现文件；指定即启用管理 API")
     parser.add_argument("--restart-server", "-RestartServer", action="store_true")
     parser.add_argument("--console", action="store_true", help="从启动终端读取服务端本地管理命令")
     parser.add_argument("--dev-seed-items", action="store_true", help="仅供开发阶段，创建角色时发放装扮和徽章，默认关闭")
@@ -357,7 +307,7 @@ def main() -> int:
     parser.add_argument("--window-smoke", "-WindowSmoke", action="store_true")
     parser.add_argument("client_arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if args.client_only and (args.restart_server or args.listen or args.database or args.console or args.dev_seed_items or args.gm_api or args.gm_api_file):
+    if args.client_only and (args.restart_server or args.listen or args.database or args.console or args.dev_seed_items):
         parser.error("--client-only cannot manage a server; pass client options after --")
     if args.client_arguments and not args.client_only:
         parser.error("client arguments after -- require --client-only")

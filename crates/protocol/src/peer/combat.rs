@@ -102,6 +102,101 @@ impl<const N:usize> SkillEffectPacket<N> {
     }
 }
 
+/// 4EA40F 先写目标数，再逐个写网络号和对象号。
+fn write_skill_targets(body: &mut Vec<u8>, targets: &[[u16; 2]]) -> Result<()> {
+    body.extend(u16::try_from(targets.len())?.to_le_bytes());
+    body.extend(ids(targets));
+    Ok(())
+}
+
+/// 4EA520 按双标识查找活动对象，完整校验附加数据后才交给技能处理。
+fn read_skill_targets(bytes: &[u8]) -> Result<Vec<[u16; 2]>> {
+    let mut r = Reader::new(bytes);
+    let count = usize::from(r.u16()?);
+    ensure!(bytes.len() == 2 + count * 4, "invalid skill target count");
+    (0..count).map(|_| identity(&mut r)).collect()
+}
+
+/// 79EEF9 直接把 4EA230 生成的目标表作为 1A 的附加数据。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkillTargetPacket {
+    pub identity: [u16; 2],
+    pub skill: u8,
+    pub targets: Vec<[u16; 2]>,
+}
+
+impl SkillTargetPacket {
+    /// 5C37C0 只发送施法者、技能号和目标表，属性值由两端各自查表。
+    pub fn message(&self) -> Result<PeerMessage> {
+        let mut body = ids(&[self.identity]);
+        body.push(self.skill);
+        body.extend((2 + u32::from(u16::try_from(self.targets.len())?) * 4).to_le_bytes());
+        write_skill_targets(&mut body, &self.targets)?;
+        Ok(PeerMessage { kind: 2, opcode: CHANGE_SKILL_EFFECT, body })
+    }
+    /// 945CFC 先读 1A 的外层长度，内层数量和双标识以 4EA520 的顺序解码。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let identity = identity(&mut r)?;
+        let skill = r.u8()?;
+        ensure!(r.u32()? as usize == body.len()-9, "invalid target effect length");
+        Ok(Self {identity, skill, targets: read_skill_targets(&body[9..])?})
+    }
+}
+
+/// 78D28C、79F129 同属 1A 技能 74，模式零更新焰珠速度，模式一传递被拘束者。
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaveSpinEffect {
+    pub identity: [u16; 2],
+    pub effect: WaveSpinChange,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum WaveSpinChange {
+    Speed(f32),
+    Hold(Vec<[u16; 2]>),
+}
+
+impl WaveSpinEffect {
+    /// 4EA40F 先写入双字节数量，5DA0E0 复制整个列表至模式字节之后。
+    pub fn message(&self) -> Result<PeerMessage> {
+        let mut body = ids(&[self.identity]);
+        body.push(74);
+        match &self.effect {
+            WaveSpinChange::Speed(rate) => {
+                ensure!(rate.is_finite(), "invalid wave spin speed");
+                body.extend(5u32.to_le_bytes());
+                body.push(0);
+                body.extend(rate.to_le_bytes());
+            }
+            WaveSpinChange::Hold(targets) => {
+                let n = u16::try_from(targets.len())?;
+                body.extend((3 + 4 * u32::from(n)).to_le_bytes());
+                body.push(1);
+                write_skill_targets(&mut body, targets)?;
+            }
+        }
+        Ok(PeerMessage {kind: 2, opcode: CHANGE_SKILL_EFFECT, body})
+    }
+
+    /// 786915、4EA520 检查长度和对象数量，避免截断的列表产生部分拘束。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let owner = identity(&mut r)?;
+        ensure!(r.u8()? == 74 && r.u32()? as usize == body.len() - 9, "invalid wave spin length");
+        let effect = match r.u8()? {
+            0 if body.len() == 14 => {
+                let rate = f32::from_bits(r.u32()?);
+                ensure!(rate.is_finite(), "invalid wave spin speed");
+                WaveSpinChange::Speed(rate)
+            }
+            1 => WaveSpinChange::Hold(read_skill_targets(&body[10..])?),
+            _ => anyhow::bail!("invalid wave spin mode"),
+        };
+        Ok(Self {identity: owner, effect})
+    }
+}
+
 /// 780FC0 类别零，保留延迟命中的两个标志和可选出血参数。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DualSwordHitPacket {
@@ -219,15 +314,15 @@ impl PassiveObjectHeader {
         ensure!(r.u8()? == 0, "unexpected object source");
         let owner = optional(r)?;
         let secondary = identity(r)?;
-        ensure!(
-            (secondary == [u16::MAX, 0] || secondary == [u16::MAX; 2] || Some(secondary) == owner)
-                && r.u16()? == 1,
-            "invalid object owner or count"
-        );
+        ensure!(r.u16()? == 1, "invalid object count");
         let index = r.u16()?;
         let parameter = r.u32()? as i32;
         let id = identity(r)?;
         let motion = r.u8()?;
+        // 783C05 以受击者为第二归属，648350 还要核对 13 字节中的同一双标识。
+        ensure!(secondary == [u16::MAX, 0] || secondary == [u16::MAX; 2] || Some(secondary) == owner
+            || (index == 20021 && motion == 0 && owner.is_some() && secondary[0]!=u16::MAX),
+            "invalid object owner");
         ensure!(
             id[1] != u16::MAX && motion <= 1,
             "invalid object identity or motion"
@@ -540,7 +635,7 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,
-            4 if N == 0 || (index == 20059 && N == 4) || (index == 20052 && N == 12) => ObjectDirection::Neutral,
+            4 if N == 0 || matches!((index,N),(20059,4) | (20052,12) | (20038,14)) => ObjectDirection::Neutral,
             5 if N == 0 => ObjectDirection::Random,
             _ => anyhow::bail!("invalid stationary direction"),
         };

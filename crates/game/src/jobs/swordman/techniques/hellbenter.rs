@@ -15,7 +15,6 @@ pub(crate) struct Hellbenter {
     scan: Option<i32>,
     drawn: Option<(i32, i32)>,
     pub(super) finish: Option<(i32, [u8; 12])>,
-    pub(crate) messages: Vec<SkillEffectPacket<6>>,
 }
 
 /// 43F720 经 BC7400 做端点钳制，最后由 C5C294 截断。
@@ -59,7 +58,6 @@ impl Hellbenter {
         speeds(&mut m, v);
         c.meter = Some(m);
         self.finish = None;
-        self.messages.clear();
         self.marked.clear();
         self.drawn = None;
         self.scan = None;
@@ -113,7 +111,7 @@ impl Hellbenter {
         }
         for _ in 0..whole.min(m.limit - m.amount - balls.pending()) {
             if let Some(identity) = r.network_identity {
-                self.messages.push(SkillEffectPacket {
+                balls.coordinates.push(SkillEffectPacket {
                     identity,
                     skill: 85,
                     data,
@@ -387,7 +385,7 @@ impl Hellbenter {
                 dst.copy_from_slice(&(x as i16).to_le_bytes());
             }
             if let Some(identity) = r.network_identity {
-                self.messages.push(SkillEffectPacket {
+                balls.coordinates.push(SkillEffectPacket {
                     identity,
                     skill: 85,
                     data,

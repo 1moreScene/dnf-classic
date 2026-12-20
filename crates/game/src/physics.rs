@@ -88,6 +88,21 @@ impl GravityParameters {
     }
 }
 
+/// 521B70 在绑定时保存世界坐标差，运动粒子与定点对象共用。
+pub(crate) struct RelativePosition([i32; 3]);
+
+impl RelativePosition {
+    /// 绑定采用当前三轴坐标，不随宿主转向镜像。
+    pub(crate) fn bind(point: [i32; 3], origin: [i32; 3]) -> Self {
+        Self(std::array::from_fn(|i| point[i].wrapping_sub(origin[i])))
+    }
+
+    /// 522D96 每帧以宿主的新位置还原原点，保留自身的局部运动时钟。
+    pub(crate) fn resolve(&self, origin: [i32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| origin[i].wrapping_add(self.0[i]) as f32)
+    }
+}
+
 /// 原 0x449F70：正负数分别加减 0.5 后向零截断，半整数远离零。
 pub fn round_coordinate(value: f32) -> i32 {
     truncate_i32(f64::from(value) + if value < 0.0 { -0.5 } else { 0.5 })

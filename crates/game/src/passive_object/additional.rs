@@ -34,8 +34,8 @@ impl Parameters {
                     p.power = Some(r.u32()? as i32);
                 }
             }
-            // 639C50 主体和两个附层共用百分比。
-            Class::AshenForkSub => p.scale = Some(f32::from(r.u16()?) * 0.01),
+            // 639C50、5FC1B0 从首个 WORD 取缩放百分比，ADDAC0 同时更新图像和判定框。
+            Class::AshenForkSub | Class::StandAloneWave => p.scale = Some(f32::from(r.u16()?) * 0.01),
             // 5FD490 的眩晕参数按 float、WORD、DWORD 顺序写入第一个槽。
             // 5FC2ED、5FC3B3 首字段已在 789523 除过百分比，不能再走 Void 的换算。
             Class::GoreCross | Class::HopSmashSub(_) => {
@@ -133,6 +133,12 @@ impl Parameters {
         Ok(())
     }
 
+    /// B2FA40 使用延后首发的计时器，首次检查前不消耗间隔。
+    pub(super) fn start_interval(&mut self, interval: i32) {
+        self.interval = Some(interval);
+        self.previous = None;
+    }
+
     /// B2FAA0 首次检查记时。到期只增加一次间隔，长帧不会丢掉下一次应触发的重置。
     pub(super) fn reset_due(&mut self, now: i32) -> bool {
         let Some(interval) = self.interval else {
@@ -140,7 +146,7 @@ impl Parameters {
         };
         let previous = self.previous.get_or_insert(now);
         let next = previous.wrapping_add(interval);
-        if now < next {
+        if now.wrapping_sub(next) < 0 {
             return false;
         }
         *previous = next;
@@ -176,7 +182,9 @@ impl PassiveObject {
 
     /// 650F5B、6510A8 在每次清空历史后仍排除预先登记的受击者。
     pub fn excludes_target(&self, id: Identity) -> bool {
-        self.additional.excluded == Some(id)
+        self.additional.excluded == Some(id) || self.kalla_excludes(id)
+            || self.shock_excludes(id)
+            || self.rasa_binding().is_some_and(|(target,_)|id!=target)
     }
 
     /// 本机和副本共用安装顺序。失败时不允许保留已改写的攻击框。

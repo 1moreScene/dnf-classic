@@ -1,0 +1,15 @@
+[
+  {"index": 1, "body": "monster/goblin/animation_goblin2/stay.ani", "action": false, "top": 68, "width": 66},
+  {"index": 2, "body": "monster/goblin/animation_thrower/stay.ani", "action": false, "top": 68, "width": 64},
+  {"index": 263, "body": "monster/zealot/craxyani/stay.ani", "action": false, "top": 97, "width": 78},
+  {"index": 3002, "body": "monster/lotus/lotusani/stay.ani", "action": false, "top": 0, "width": 0},
+  {"index": 61700, "body": "monster/newmonsters/bantu/buffalowoman/animation/stay.ani", "action": true, "top": 111, "width": 82},
+  {"index": 711, "body": "monster/soldier/animationhammerking/stay.ani", "action": false, "top": 106, "width": 74},
+  {"index": 50064, "body": "monster/soldier/animationguardfire/stay.ani", "action": false, "top": 105, "width": 66},
+  {"index": 50065, "body": "monster/soldier/animationguardwind/stay.ani", "action": false, "top": 105, "width": 66},
+  {"index": 50066, "body": "monster/soldier/animationguardblock/stay.ani", "action": false, "top": 105, "width": 66},
+  {"index": 50067, "body": "monster/soldier/animationguardice/stay.ani", "action": false, "top": 105, "width": 66},
+  {"index": 50068, "body": "monster/soldier/animationguardlight/stay.ani", "action": false, "top": 105, "width": 66},
+  {"index": 60109, "body": "monster/soldier/animationguardblock/stay.ani", "action": false, "top": 105, "width": 66},
+  {"index": 60012, "body": "monster/fighter/animation/nenflower/seed.ani", "action": false, "top": 35, "width": 24}
+]

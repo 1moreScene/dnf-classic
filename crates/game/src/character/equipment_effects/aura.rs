@@ -1,11 +1,27 @@
 //! 组织 578430 的对象扫描、5E5090 的进入和 5E4C90 的离开通知。
 use super::*;
+use crate::character::runtime::CharacterRuntime;
+use crate::combat::relation::EnemyRelationContext;
 use crate::{
     character::attributes::{AttributeValue, CharacterAttributes},
     numeric::truncate_i32,
 };
 use dnf_pvf::character::ATTRIBUTE_TAGS;
 use std::collections::BTreeSet;
+
+type Id = [u16; 2];
+
+/// 578195 先查附加来源，再决定是否比较。同一个施法者召的两个阵也属于不同来源。
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub(crate) struct AuraSource {
+    pub(crate) actor: Id,
+    pub(crate) object: Option<(u32, i32)>,
+}
+
+struct InstalledPair {
+    source: AuraSource,
+    changes: [ChangeStatus; 2],
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct AuraActor {
@@ -22,6 +38,194 @@ pub struct CNRDAuraModule {
     pub expires: Option<i32>,
     pub members: BTreeSet<[u16; 2]>,
     last_scan: Option<i32>,
+}
+
+/// 57817C..5781EA 同类附加效果整组保留或移除，变化的第二项不能来自另一角色。
+#[derive(Default)]
+pub(crate) struct AuraChanges {
+    /// 同一帧所有场地共用目标的怪物类别和 12h 标签，普通角色无需重复登记。
+    pub(crate) targets:
+        std::collections::BTreeMap<[u16; 2], (crate::combat::target_kind::TargetKind, bool)>,
+    singles: std::collections::BTreeMap<([u16; 2], i32), ChangeStatus>,
+    groups: std::collections::BTreeMap<([u16; 2], i32), [ChangeStatus; 2]>,
+    installed: std::collections::BTreeMap<(Id, i32), InstalledPair>,
+    /// 首次扫描先于旧来源的更新时，暂存旧来源已销毁这一情形下的候选。
+    alternatives: std::collections::BTreeMap<(Id, i32), InstalledPair>,
+    live: Vec<(AuraSource, i32)>,
+    active: Option<std::collections::HashSet<Id>>,
+    characters: std::collections::BTreeMap<Id, Option<[f32; 13]>>,
+    mode: i32,
+    confused: bool,
+    pub(crate) owner: Option<Id>,
+}
+
+impl AuraChanges {
+    /// 每个房间保留上轮仍有效的附加。身份集合在同一帧的全部范围对象之间复用。
+    pub(crate) fn begin(&mut self, actors: &[AuraActor]) {
+        self.targets.clear();
+        self.characters.clear();
+        let active = self.active.get_or_insert_with(Default::default);
+        active.clear();
+        active.extend(actors.iter().map(|a| a.identity));
+        self.live.clear();
+        self.alternatives.clear();
+    }
+
+    /// 4FB742 以活动角色及 APC 的身份判断 111h 标志，未登记等级的对象仍保留角色类别。
+    pub(crate) fn character(&mut self, id: Id, r: &CharacterRuntime) {
+        self.characters.insert(id, r.attributes.pvp);
+    }
+
+    /// 4FB722 以施法者而非脚下的被动对象查询混乱及当前场景。
+    pub(crate) fn source(&mut self, r: &CharacterRuntime, mode: i32) {
+        self.owner = r.network_identity;
+        self.mode = mode;
+        self.confused = r.has_active_status(crate::character::active_status::ActiveStatus::Confuse);
+    }
+
+    /// 4FB700 的附加修改入口在卡赞、普戾蒙、恐惧光环的附加表上均为 5F0CD0 空实现。
+    pub(crate) fn enemy(&self, owner: AuraActor, target: AuraActor) -> bool {
+        let character = self.characters.contains_key(&target.identity);
+        let source = self.owner.unwrap_or(owner.identity);
+        !target.excluded
+            && EnemyRelationContext::character(
+                self.mode,
+                owner.team.into(),
+                target.team.into(),
+                self.confused,
+                source == target.identity,
+                character,
+            )
+    }
+
+    /// 44ABC0 查目标在进入范围时的场景登记值。
+    pub(crate) fn scaling(&self, target: Id, column: usize) -> f64 {
+        self.characters
+            .get(&target)
+            .and_then(Option::as_ref)
+            .map_or(1., |row| f64::from(row[column]))
+    }
+
+    /// 578030 仅扫描帧能争夺同类附加。未触发时保留原来源的整组数值。
+    pub(crate) fn maintain_pair(
+        &mut self,
+        source: AuraSource,
+        target: Id,
+        kind: i32,
+        scanned: bool,
+        keep: impl Fn(f32) -> bool,
+        make: impl FnOnce(&Self) -> [ChangeStatus; 2],
+    ) {
+        if !scanned {
+            return;
+        }
+        let key = (target, kind);
+        if let Some(old) = self.installed.get(&key) {
+            if old.source == source {
+                return;
+            }
+            if keep(old.changes[0].value) {
+                // 578030 比较只适用于仍存在的来源。它尚未轮到时也保留无旧来源的比较结果。
+                if !self.live.contains(&(old.source, kind))
+                    && self
+                        .alternatives
+                        .get(&key)
+                        .is_none_or(|a| !keep(a.changes[0].value))
+                {
+                    let changes = make(self);
+                    self.alternatives
+                        .insert(key, InstalledPair { source, changes });
+                }
+                return;
+            }
+        }
+        let changes = make(self);
+        self.installed
+            .insert(key, InstalledPair { source, changes });
+    }
+
+    /// 578260 离开范围时只撤销本来源。后续同帧扫描的其他来源可以立即接管。
+    pub(crate) fn leave(&mut self, source: AuraSource, target: Id, kind: i32) {
+        if self
+            .installed
+            .get(&(target, kind))
+            .is_some_and(|s| s.source == source)
+        {
+            self.installed.remove(&(target, kind));
+            self.alternatives.remove(&(target, kind));
+        }
+    }
+
+    /// 当前场景已无范围物件时撤销旧来源，避免随后复用相同席位。
+    pub(crate) fn clear_installed(&mut self) {
+        self.installed.clear();
+    }
+
+    /// 5C9070、5C9100 分开比较各自类别的单项变化，不同半径不能合并。
+    pub(crate) fn insert_single(
+        &mut self,
+        target: [u16; 2],
+        kind: i32,
+        change: ChangeStatus,
+        keep: impl FnOnce(f32, f32) -> bool,
+    ) {
+        let key = (target, kind);
+        if self
+            .singles
+            .get(&key)
+            .is_none_or(|old| !keep(old.value, change.value))
+        {
+            self.singles.insert(key, change);
+        }
+    }
+
+    /// +18 返回真时保留已有记录，比较方法由附加效果提供。
+    pub(crate) fn insert_pair(
+        &mut self,
+        target: [u16; 2],
+        kind: i32,
+        pair: [ChangeStatus; 2],
+        keep: impl FnOnce(f32, f32) -> bool,
+    ) {
+        let key = (target, kind);
+        if self
+            .groups
+            .get(&key)
+            .is_none_or(|old| !keep(old[0].value, pair[0].value))
+        {
+            self.groups.insert(key, pair);
+        }
+    }
+
+    /// 只向普通属性投影交付当前仍在范围内的最终变化。
+    pub(crate) fn append_to(&mut self, result: &mut Vec<([u16; 2], ChangeStatus)>) {
+        result.extend(
+            std::mem::take(&mut self.singles)
+                .into_iter()
+                .map(|((target, _), change)| (target, change)),
+        );
+        for ((id, _), pair) in std::mem::take(&mut self.groups) {
+            result.extend(pair.map(|change| (id, change)));
+        }
+        // 非扫描帧只在投影时检查一次身份，多个同类重叠阵无需逐阵遍历成员。
+        self.installed.retain(|&(id, kind), old| {
+            if self
+                .active
+                .as_ref()
+                .is_some_and(|active| !active.contains(&id))
+            {
+                return false;
+            }
+            if !self.live.contains(&(old.source, kind)) {
+                let Some(next) = self.alternatives.remove(&(id, kind)) else {
+                    return false;
+                };
+                *old = next;
+            }
+            result.extend(old.changes.clone().map(|change| (id, change)));
+            true
+        });
+    }
 }
 
 impl CNRDAuraModule {
@@ -52,8 +256,44 @@ impl CNRDAuraModule {
         if target.excluded || (target.team != owner.team) != enemy {
             return false;
         }
-        let distance = object_distance(owner.position, target.position);
-        distance >= 0 && distance <= self.aura.radius
+        object_in_range(owner.position, target.position, self.aura.radius)
+    }
+
+    /// 578320 的进入、退出与同类比较共用一次扫描。间隔内只按房间身份集合清除退场对象。
+    pub(crate) fn scan_field(
+        &mut self,
+        now: i32,
+        interval: i32,
+        point: AuraActor,
+        actors: &[AuraActor],
+        enemy: bool,
+        kind: i32,
+        source: AuraSource,
+        changes: &mut AuraChanges,
+    ) -> bool {
+        changes.live.push((source, kind));
+        if !scan_due(&mut self.last_scan, now, interval) {
+            return false;
+        }
+        let mut remaining = std::mem::take(&mut self.members);
+        for &target in actors {
+            if target.excluded
+                || !object_in_range(point.position, target.position, self.aura.radius)
+                || if enemy {
+                    !changes.enemy(point, target)
+                } else {
+                    target.team != point.team
+                }
+            {
+                continue;
+            }
+            self.members.insert(target.identity);
+            remaining.remove(&target.identity);
+        }
+        for id in remaining {
+            changes.leave(source, id, kind);
+        }
+        true
     }
 
     /// B2FAA0 第一次立即扫描，之后按本次检查的时间重新计时，销毁的对象不保留引用。
@@ -62,18 +302,30 @@ impl CNRDAuraModule {
     }
 
     /// 578430 的扫描间隔由各自的构造调用点传入，成员的销毁不等下一次距离检查。
-    pub(crate) fn scan(&mut self, now: i32, source: AuraActor, actors: &[AuraActor], interval: i32) {
+    pub(crate) fn scan(
+        &mut self,
+        now: i32,
+        source: AuraActor,
+        actors: &[AuraActor],
+        interval: i32,
+    ) {
         self.scan_relation(now, source, actors, interval, false);
     }
 
     /// 同一个扫描器保留场地指定的阵营关系。
-    pub(crate) fn scan_relation(&mut self, now: i32, source: AuraActor, actors: &[AuraActor], interval: i32, enemy: bool) {
-        if self.last_scan.is_some_and(|t| now.wrapping_sub(t) < interval) {
+    pub(crate) fn scan_relation(
+        &mut self,
+        now: i32,
+        source: AuraActor,
+        actors: &[AuraActor],
+        interval: i32,
+        enemy: bool,
+    ) {
+        if !scan_due(&mut self.last_scan, now, interval) {
             self.members
                 .retain(|id| actors.iter().any(|a| a.identity == *id));
             return;
         }
-        self.last_scan = Some(now);
         self.members = actors
             .iter()
             .filter(|a| self.contains_relation(source, **a, enemy))
@@ -82,12 +334,32 @@ impl CNRDAuraModule {
     }
 }
 
+/// 577F55、7971C8 均以两个真值初始化 B2FA40。B2FAA0 首帧立即触发，后续从本次实际触发时刻重新计时。
+pub(crate) fn scan_due(last: &mut Option<i32>, now: i32, interval: i32) -> bool {
+    if last.is_some_and(|t| now.wrapping_sub(t) < interval) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 /// 408580、4A6CE0 的对象距离。AFF6DE 与范围扫描都调用对象虚表 +8，第二参数为零。
 pub fn object_distance(from: [i32; 3], to: [i32; 3]) -> i32 {
+    truncate_i32(f64::from(distance_squared(from, to)).sqrt())
+}
+
+/// 原距离向零截断后才比较上限，等价于平方小于下一整数的平方。保留 32 位回绕。
+pub fn object_in_range(from: [i32; 3], to: [i32; 3], radius: i32) -> bool {
+    let square = distance_squared(from, to);
+    // 负平方的平方根是 NaN，经 C5C294 取低 32 位为 0。因此非负半径也包含该分支。
+    radius >= 0 && i64::from(square) < (i64::from(radius) + 1).pow(2)
+}
+
+/// 4A6CE0 先修正纵轴，Z 高度由各技能单独判断。
+fn distance_squared(from: [i32; 3], to: [i32; 3]) -> i32 {
     let x = to[0].wrapping_sub(from[0]);
     let y = truncate_i32(f64::from(to[1].wrapping_sub(from[1])) / (29. * f64::from(0.01f32)));
-    let squared = x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y));
-    truncate_i32(f64::from(squared).sqrt())
+    x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y))
 }
 
 impl EquipmentEffects {
@@ -219,6 +491,7 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
             }
         }
         27 => tag(a, "[stuck resistance]")?,
+        28 if !c.percent => a.back_stuck += c.value,
         29 => tag(a, "[mp regen speed]")?,
         30 | 34 => tag(a, "[hit recovery]")?,
         31 => field(&mut a.weapon_attack[1]),

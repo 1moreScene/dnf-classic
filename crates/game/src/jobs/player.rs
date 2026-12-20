@@ -45,6 +45,10 @@ use std::{
 #[derive(Clone)]
 pub struct EffectAnimation {
     pub variation: Option<[u32;2]>,
+    /// 4A8C30 的地面标志与层号独立，交给地图的地面遍历。
+    pub ground: bool,
+    /// AD79D0 仅覆盖该附层的帧透明度。
+    pub alpha: Option<u8>,
     pub layer: i32,
     pub path: String,
     pub animation: CNRDAnimation,
@@ -93,26 +97,46 @@ pub struct PlayerEffects {
     pub skill_cutscenes: Vec<(i32, crate::character::movement::MovementDirection)>,
     pub repeated: Vec<RepeatedFrame>,
     pub body_overlay: Option<(i16, [u8;4])>,
+    /// AD8760 在指定前景附层之前按纯色重绘完整外观，不改原图的着色与时钟。
+    pub body_pass: Option<(usize, [u8; 4])>,
     pub equipment_alpha: Option<u8>,
     /// 7A6F80 读取 +2134 的伪装开关，独立于同队显示的透明度下限。
     pub camouflaged: bool,
     pub motion_color: Option<[u8;4]>,
     pub action_color: Option<crate::action::ColorEffect>,
+    /// 5797D0 前后景附加动画使用独立时钟和屏幕偏移，换动作时保留。
+    pub status_layers: Vec<EffectAnimation>,
     pub following: Vec<FollowingEffect>,
     /// 独立世界坐标，角色转向和移动时不跟随。
     pub stationary: Vec<StationaryEffect>,
     pub flying: Vec<(StationaryEffect,u8)>,
+    /// 51F090 的独立对象在场景中按组首的当前 Y 排序，后面各层只参与这一组的绘制。
+    pub flying_objects: Vec<std::ops::Range<usize>>,
     pub afterimages: Vec<crate::character::action_effects::Afterimage>,
     pub tails: Vec<crate::character::action_effects::CNDrawTail>,
     pub flashes: Vec<crate::character::action_effects::FlashScreen>,
+    pub mono_layer: Option<crate::character::action_effects::MonoLayer>,
     pub(crate) bursts: Vec<(&'static str, [i32; 3], bool, i32)>,
     pub recovery: Vec<crate::character::recovery::RecoveryVisual>,
     pub animations: Vec<EffectAnimation>,
+    /// 由附加状态控制的层使用自己的时钟，不能在角色换动作时撤销。
+    pub(crate) persistent_slots: std::collections::BTreeSet<usize>,
     melee_start: usize,
     pub(super) melee_end: usize,
     pub body: crate::character::action_effects::ActionEffects,
 }
 impl PlayerEffects {
+    /// 将已独立登记的连续区段从角色层排除，避免角色与场景各画一次。
+    pub fn attached_flying(&self) -> impl Iterator<Item = (&StationaryEffect, Option<u8>)> {
+        let mut groups = self.flying_objects.iter().peekable();
+        self.flying.iter().enumerate().filter_map(move |(i, (e, a))| {
+            while groups.peek().is_some_and(|group| group.end <= i) {
+                groups.next();
+            }
+            (!groups.peek().is_some_and(|group| group.contains(&i))).then_some((e, Some(*a)))
+        })
+    }
+
     /// 原 4BBD80 继承角色播放速度，按主体已过去的时间选择首个可见帧。
     pub(super) fn attach(&mut self, r: &CharacterRuntime, scale: f32, elapsed: i32) -> Result<()> {
         Self::start(
@@ -150,8 +174,8 @@ impl PlayerEffects {
     }
     /// 离开状态时同时解除提前打断和仍在循环的图层。
     pub(crate) fn clear_phase(&mut self) {
-        for layer in &mut self.animations[self.melee_start..] {
-            layer.attached = false;
+        for (i, layer) in self.animations.iter_mut().enumerate().skip(self.melee_start) {
+            if !self.persistent_slots.contains(&i) { layer.attached = false; }
         }
     }
     /// 使用角色的动画速度和当前时钟重启所选图层。
@@ -283,12 +307,50 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     fn runtime_mut(&mut self) -> &mut CharacterRuntime {
         &mut self.runtime
     }
+    /// 控制端的角色和 APC 受击也使用物件命中前后的生命变化。
+    fn object_defeated_target(&mut self, index: u32, point: [i32; 3], height: i32) {
+        if index == 20054 && let Profession::Swordman(s) = &mut self.profession {
+            s.techniques.balls.soul_kill(&self.runtime, point, height);
+        }
+    }
+    /// 4FB722 所取施法者与命中计算共用当前装备修正。
+    fn skill_source(&mut self) -> crate::skill::SkillSource<'_> {
+        crate::skill::SkillSource { skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier }
+    }
     /// 复用职业自己的防御响应，和上挑的主体类别覆盖分开。
     fn defense_response(
         &mut self,
         attacker: u32,
     ) -> Result<crate::combat::defense_response::DefenseResponse> {
         PlayerCharacter::defense_response(self, attacker)
+    }
+    /// 579990 的第二参数为实际碰撞源，物件不能借用施放者换招后的 ATK。
+    fn defense_against(&mut self, attacker: u32, attack: &crate::attack::AttackInfo) -> Result<crate::combat::defense_response::DefenseResponse> {
+        self.query_defense(attacker, Some(attack))
+    }
+    /// 946D55 在控制端与接收端分别扣一次承受次数，耗尽时同帧解除附加对象。
+    fn receive_hit_appendages(&mut self, attack: &crate::attack::AttackInfo, stuck: bool) -> Result<()> {
+        if self.runtime.common_skills.barrier.is_some() {
+            let kind = self.runtime.hit_damage_type();
+            self.runtime.common_skills.barrier_hit(attack, stuck, kind);
+            if self.runtime.common_skills.broken_barrier.is_some()
+                && let Profession::Swordman(s) = &mut self.profession {
+                s.techniques.advance_keiga(&mut self.runtime, &mut self.effects, &mut self.objects)?;
+            }
+        }
+        Ok(())
+    }
+    /// 784BB0 角色和怪物投射物使用同一次技能检查、消耗和格挡状态请求。
+    fn intercept_projectile(
+        &mut self,
+        source: &mut crate::passive_object::PassiveObject,
+        contact: crate::collision::CollisionBox,
+    ) -> Result<bool> {
+        let Profession::Swordman(s) = &mut self.profession else { return Ok(false) };
+        s.techniques.reflect_guard(
+            &mut self.runtime, &mut self.usage, &mut self.skill_environment,
+            &mut self.objects, source, contact,
+        )
     }
     /// 784D5D 的前置受击查询，读取实际 ATK、接触框和本次命中的种子。
     fn before_defense(&mut self, hit: crate::combat::character_hit::DefenseHit<'_>) -> Result<()> {
@@ -299,6 +361,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
                 &mut self.skill_environment,
                 hit,
             )?;
+            s.techniques.asura.check_mind_flash(&self.runtime, hit, s.defense.guard_damage_percent.is_some());
             s.defense.super_armor[0] = s.defense.guard_damage_percent.is_none()
                 && s.techniques.hit_back(&self.runtime, &mut self.usage, &mut self.skill_environment, hit)?;
         }
@@ -306,6 +369,10 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     }
     /// 786080 调用公共受击处理后，角色控制端才把本次反击发布给攻击对象。
     fn after_defense(&mut self, attacker: [u16; 2]) -> Result<Option<i32>> {
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.techniques.asura.mind_flash(&mut self.runtime, &mut self.skill_environment.modifier,
+                &mut self.effects, &self.objects, attacker)?;
+        }
         if let Profession::Swordman(s) = &mut self.profession
             && s.defense.super_armor[0]
         {
@@ -369,6 +436,103 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     }
 }
 impl PlayerCharacter {
+    /// 5C5650 按当前拘束对象的时钟绘制附层。
+    pub fn wave_visuals(&self)->impl Iterator<Item=&crate::passive_object::WorldAnimation>{
+        let caster=if let Profession::Swordman(s)=&self.profession{Some(&s.techniques.wave_area)}else{None};
+        caster.into_iter().flat_map(|s|s.visuals())
+    }
+    /// 78D28C、79F129 由施放者统一发出 1A。
+    pub(crate) fn take_wave_spin_effects(&mut self)->Vec<dnf_protocol::nudp::PeerMessage>{
+        if let Profession::Swordman(s)=&mut self.profession {s.techniques.wave_area.drain()}else{Vec::new()}
+    }
+    /// 786915 由接收角色验证原技能和阶段。
+    pub fn receive_wave_spin_effect(&mut self,p:dnf_protocol::peer::WaveSpinEffect)->Result<bool>{
+        let Profession::Swordman(s)=&mut self.profession else{return Ok(false)};
+        Ok(s.techniques.wave_area.receive(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p))
+    }
+    /// 945CFC 经 78669E 按施法者及当前场景的完整双标识接收目标表。
+    pub fn receive_skill_targets(&mut self, packet: dnf_protocol::peer::SkillTargetPacket) -> Result<bool> {
+        let Profession::Swordman(s) = &mut self.profession else { return Ok(false) };
+        s.techniques.receive_moon(&mut self.runtime, &self.objects, &mut self.skill_environment.modifier, packet)
+    }
+    /// 6485A0、5C5650 共享拘束查询。邪光波动阵不改变坐标，不动明王阵将敌人浮到目标高度。
+    pub fn wave_hold(&self,id:[u16;2])->Option<Option<[i32;3]>>{
+        self.body_hold(id).map(|hold| hold.map(|h| h.position))
+    }
+    /// 5B93B0 可仅维持状态九，5C5650 还要传递浮空位置及移除时的冲击参数。
+    pub fn body_hold(&self,id:[u16;2])->Option<Option<crate::character::grab::Suspension>> {
+        let Profession::Swordman(s)=&self.profession else{return None};
+        if self.runtime.common_skills.delayed_hits.targets.get(&id).is_some_and(|t|t.2){return Some(None);}
+        if let Some(hold)=s.techniques.wave_area.suspension(&self.runtime,id){return Some(Some(hold));}
+        self.objects.instances.iter().any(|o|o.shock_hold(id)).then_some(None)
+    }
+    /// 77E8A0 无双波蓄势期间单独关闭被击计分，目标仍会扣血和触发受击技能。
+    pub fn charging_stand_alone(&self) -> bool {
+        matches!(&self.profession, Profession::Swordman(s) if s.techniques.charging_stand_alone(&self.runtime))
+    }
+
+    /// 5AC550 同帧多个施放者先共用目标快照，完成扫描后再交付位移。
+    pub(crate) fn collect_pulls(&mut self, now: i32, actors: &[crate::character::pull::PullActor],
+        output: &mut Vec<([u16; 2], [i32; 2])>) {
+        if let Profession::Swordman(s) = &mut self.profession
+            && s.techniques.charging_stand_alone(&self.runtime)
+            && let Some(a) = actors.iter().find(|a| Some(a.point.identity) == self.runtime.network_identity)
+        {
+            s.techniques.scan_stand_alone(&self.runtime, &mut self.skill_environment.modifier,
+                a.point, actors, now, output);
+        }
+    }
+
+    /// 64B580 地图在同一层只需要一次屏幕覆盖，调用端汇总所有施放者。
+    pub fn skill_map_layers(&self) -> &[crate::character::action_effects::MapLayerFade] {
+        match &self.profession {
+            Profession::Swordman(s) => &s.techniques.eye.screens,
+            _ => &[],
+        }
+    }
+
+    /// 5C9A10 读取攻击速度光环中目标的怪物类别和标签。
+    pub(crate) fn needs_aura_target_kinds(&self)->bool{
+        matches!(&self.profession, Profession::Swordman(s) if self.runtime.common_skills.active(88) || s.techniques.has_live_swamp())
+    }
+
+    /// 场地物件和角色自身的光环共用房间活动对象列表，无来源时不触发额外遍历。
+    pub fn has_auras(&self) -> bool {
+        self.needs_aura_target_kinds()
+            || self.runtime.common_skills.active(super::swordman::buff::DOT_AREA)
+            || self.objects.object_auras().next().is_some()
+            || self.objects.instances.iter().any(|o|!o.dead && o.rasa_binding().is_some())
+            || (matches!(self.profession, Profession::Swordman(_))
+                && self
+                    .runtime
+                    .skills
+                    .skills
+                    .get(&89)
+                    .is_some_and(|s| s.level > 0))
+    }
+
+    /// 以本帧的施法者身份和队伍为准。接收端只投影能力，不额外发送命中或扣血。
+    pub(crate) fn advance_skill_auras(
+        &mut self,
+        now: i32,
+        owner: crate::character::equipment_effects::AuraActor,
+        actors: &[crate::character::equipment_effects::AuraActor],
+        changes: &mut crate::character::equipment_effects::AuraChanges,
+    ) {
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.techniques.eye.scan(now, owner, actors, changes);
+            s.techniques.scan_swamp(now, owner, actors, changes);
+            super::swordman::techniques::asura::scan_dot_area(&mut self.runtime, now, owner, actors, changes);
+            s.techniques.dark_aura.advance(
+                self.runtime.skills.skills.get(&89),
+                &mut self.skill_environment,
+                now,
+                owner,
+                actors,
+                changes,
+            );
+        }
+    }
     /// 地下城 42B5E8、决斗场 434D24 共用存活状态、生命魔法恢复与站立动作。
     pub fn revive(&mut self, divisor:i32)->Result<()> {
         anyhow::ensure!(divisor>0,"invalid revival divisor");
@@ -430,6 +594,7 @@ impl PlayerCharacter {
             &self.skill_environment.skill_maximum_levels,
             equipment,
             &self.runtime.character.temporary_skill_levels,
+            &mut self.skill_environment.modifier,
         );
         if matches!(self.profession, Profession::Swordman(_)) {
             super::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
@@ -554,14 +719,27 @@ impl PlayerCharacter {
         false
     }
 
-    /// 同一击可能产生多颗血球，按创建顺序发送。
-    pub(crate) fn take_absorptions(&mut self)->Vec<dnf_protocol::peer::SkillEffectPacket<6>>{
-        if let Profession::Swordman(s)=&mut self.profession {std::mem::take(&mut s.techniques.hell.messages)}else{vec![]}
+    /// 63A0C0 只有本机控制的怖拉修本体击杀会触发，沼泽、同主其他物件和补充伤害不重复发球。
+    pub fn object_kill(&mut self, attacker: [u16; 2], position: [i32; 3], height: i32) {
+        use crate::combat::character_hit::HitCharacter;
+        if self.runtime.controlling && let Some(o) = self.objects.instances.iter()
+            .find(|o| o.local_identity() == attacker)
+        {
+            self.object_defeated_target(o.definition.index as u32, position, height);
+        }
     }
 
-    /// 786C26 接收技能 85 的三项短坐标。
+    /// 同一击可能产生多颗血球，按创建顺序发送。
+    pub(crate) fn take_absorptions(&mut self)->Vec<dnf_protocol::peer::SkillEffectPacket<6>>{
+        if let Profession::Swordman(s)=&mut self.profession {std::mem::take(&mut s.techniques.balls.coordinates)}else{vec![]}
+    }
+
+    /// 786C26、786CF6 由技能 85、87 共用三项短坐标。
     pub fn receive_absorption(&mut self,p:dnf_protocol::peer::SkillEffectPacket<6>)->bool{
         if let Profession::Swordman(s)=&mut self.profession {
+            if p.skill == 87 {
+                return s.techniques.balls.receive_soul(&self.runtime, p);
+            }
             return s.techniques.hell.receive(&mut self.runtime,&mut self.skill_environment.modifier,p,&mut s.techniques.balls);
         }
         false
@@ -646,6 +824,8 @@ impl PlayerCharacter {
             None
         };
         let t = &target.runtime;
+        let hit = hit.or_else(|| t.network_identity.and_then(|id|
+            self.runtime.ghost_slash_contact(id, t.position(), t.height)));
         for o in self
             .objects
             .instances
@@ -751,6 +931,7 @@ impl PlayerCharacter {
             &self.skill_environment.skill_maximum_levels,
             equipment,
             &self.runtime.character.temporary_skill_levels,
+            &mut self.skill_environment.modifier,
         );
         if let Profession::Swordman(s) = &mut self.profession {
             super::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
@@ -1151,6 +1332,8 @@ impl PlayerCharacter {
             let source = Animation::parse(&archive.read(path)?)?;
             effects.push(EffectAnimation {
                 variation: None,
+                ground: false,
+                alpha: None,
                 layer: 1,
                 path: path.to_owned(),
                 animation: CNRDAnimation::new(
@@ -1198,22 +1381,27 @@ impl PlayerCharacter {
             skill_environment,
             effects: PlayerEffects {
                 skill_cutscenes: Vec::new(),
+                status_layers: vec![],
                 following: vec![],
                 stationary: vec![],
                 flying: vec![],
+                flying_objects: vec![],
                 afterimages: vec![],
                 tails: vec![],
                 flashes: vec![],
+                mono_layer: None,
                 bursts: vec![],
                 recovery: vec![],
                 equipment_alpha: None,
                 camouflaged: false,
                 repeated: Vec::new(),
                 body_overlay: None,
+                body_pass: None,
                 motion_color: None,
                 action_color: None,
                 melee_end: effects.len(),
                 animations: effects,
+                persistent_slots: Default::default(),
                 melee_start: paths.len(),
                 body: Default::default(),
             },
@@ -1227,7 +1415,14 @@ impl PlayerCharacter {
         &mut self,
         attacker: u32,
     ) -> Result<crate::combat::defense_response::DefenseResponse> {
-        let base = self.runtime.defense.query(attacker)?;
+        self.query_defense(attacker, None)
+    }
+    /// 4BCF50 → 579990 → 77D060。资格查询只读种类，实际受击还需按 ATK 计算百分比。
+    fn query_defense(&mut self, attacker: u32, attack: Option<&crate::attack::AttackInfo>) -> Result<crate::combat::defense_response::DefenseResponse> {
+        let mut base = self.runtime.defense.query_with_protection(attacker, self.runtime.common_skills.phased)?;
+        if let Some(attack) = attack && base.kind != 3 {
+            base.damage_percent = self.runtime.common_skills.barrier_percent(attack, base.damage_percent);
+        }
         Ok(match &mut self.profession {
             Profession::Swordman(s) => s
                 .defense
@@ -1365,6 +1560,10 @@ impl PlayerCharacter {
     /// 4CAA67..4CAB10 → 4BAC8E，普通地面两次着地分别选 11/12 号公共粒子。
     pub fn advance_particles(&mut self, archive: &Archive) -> Result<()> {
         self.particles.bind_random(&self.runtime.damage);
+        if let Profession::Swordman(s)=&mut self.profession {
+            s.techniques.asura.particles(&self.runtime, &mut self.particles)?;
+            s.techniques.blache_particles(&mut self.objects, &mut self.particles, self.runtime.resources.now_ms)?;
+        }
         for (path, point, right, start) in self.effects.bursts.drain(..) {
             let source = crate::particle_scene::GraphicSource::load(archive, path)?;
             self.particles.emit_at(&source, point, right, start)?;
@@ -1473,7 +1672,9 @@ impl PlayerCharacter {
             &mut self.usage.mp,
             &mut self.skill_environment,
         )?;
-        if let Profession::Swordman(s) = &self.profession {
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.techniques.refresh_stand_alone(&mut self.runtime, &mut s.job.input_state,
+                &mut self.skill_environment.modifier)?;
             s.techniques.update_frame_commands(
                 &mut self.runtime,
                 combo,
@@ -1510,6 +1711,9 @@ impl PlayerCharacter {
         }
         self.effects.afterimages.retain(|a|a.color(now_ms).is_some());
         self.effects.flashes.retain(|flash| flash.sample(now_ms).is_some());
+        if self.effects.mono_layer.as_ref().is_some_and(|layer| layer.expired(now_ms)) {
+            self.effects.mono_layer = None;
+        }
         self.effects.following.retain(|e| !e.animation.finished);
         if let Some(gunner) = &mut self.gunner {
             gunner.update(
@@ -1530,10 +1734,15 @@ impl PlayerCharacter {
             let WeaponSubType::Priest(kind) = self.weapon else { anyhow::bail!("invalid WillDriver job") };
             s.update(&mut self.runtime, &mut self.objects, &mut self.skill_environment, kind, held)?;
         }
-        self.objects
-            .advance_on_map(now_ms, self.runtime.position(), !self.runtime.hp.dead, map)?;
+        self.objects.advance_with_source(now_ms, self.runtime.position(), !self.runtime.hp.dead, map,
+            Some(crate::skill::SkillSource { skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier }))?;
         // 6431E0 在对象换段时只提交一次，闪屏随后在角色已有的可视区和寿命检查中推进。
         self.effects.flashes.extend(self.objects.instances.iter_mut().filter_map(|o|o.pending_flash.take()));
+        if let Profession::Swordman(s)=&mut self.profession {
+            s.techniques.advance_asura(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier)?;
+            s.techniques.advance_ghosts(&mut self.runtime, &mut self.effects, &mut self.objects,
+                &mut self.skill_environment.modifier, &mut s.job.input_state, map)?;
+        }
         control.process_back_step(
             &mut PlayerSkillControl {
                 input: &mut self.runtime.skill_input,
@@ -1567,12 +1776,18 @@ impl PlayerCharacter {
                         &mut self.runtime.queue,
                     )?;
                 }
+                s.techniques.advance_eye(&mut self.runtime, &mut self.effects, self.particles.quality)?;
                 s.techniques.advance_frenzy_visual(&self.runtime, &mut self.effects)?;
-                s.techniques.advance_balls(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier)?;
+                s.techniques.advance_balls(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier, self.particles.quality as usize)?;
                 s.techniques.draw_hell(&mut self.runtime,&mut self.effects)?;
                 s.techniques.advance_rave(&mut self.runtime,&mut self.effects,&mut self.objects,&mut self.skill_environment.modifier)?;
+                s.techniques.advance_stand_alone(&mut self.runtime, &mut self.effects,
+                    &mut self.objects, &mut self.skill_environment.modifier)?;
                 s.techniques.advance_outrage(&mut self.runtime,&mut self.effects,&mut self.objects,map,&objects)?;
                 s.techniques.advance_hop(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,map,&objects)?;
+                s.techniques.advance_cast_armor(&mut self.runtime)?;
+                s.techniques.advance_wave_area(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
+                s.techniques.advance_bead(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
                 s.techniques.advance_charge(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
                 s.techniques.advance_blood(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects)?;
                 s.techniques.advance_vane(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier,&mut self.objects)?;
@@ -1581,7 +1796,7 @@ impl PlayerCharacter {
                 s.techniques.advance_ashen(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
                 s.techniques.advance_guard(&mut self.runtime, &mut self.effects,
                     &mut self.skill_environment.modifier, s.job.input_state.weapon_kind, &mut self.objects)?;
-                s.techniques.emit(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
+                s.techniques.emit(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
             }
             Profession::Basic(j) => {
                 let requested = match &mut self.will_driver {
@@ -1597,6 +1812,9 @@ impl PlayerCharacter {
         for effect in &mut self.effects.animations {
             if effect.attached {
                 effect.animation.advance(now_ms)?;
+                if let Some(tag) = effect.animation.take_frame_sound() {
+                    self.runtime.resources.play(tag);
+                }
                 if effect.animation.finished {
                     effect.attached = false;
                 }
@@ -1609,7 +1827,7 @@ impl PlayerCharacter {
             || self
                 .melee
                 .as_ref()
-                .is_some_and(|motion| motion.state() == state))
+                .is_some_and(|motion| motion.state() == state && !(matches!(&self.profession,Profession::Swordman(s) if s.techniques.charged_attack(state)))))
             && self
                 .runtime
                 .resources
@@ -1666,6 +1884,8 @@ impl PlayerCharacter {
             .context("received skill instance missing")?;
         // 77DAF5 再次使用开关技能的通知只结束效果，不重复扣除材料。
         if self.runtime.common_skills.sustained_for(index, self.runtime.resources.now_ms).is_some() {
+            // 4E4700 移除维持技能前，先结算到关闭时刻。
+            super::common::advance_maintain_mp(self, true)?;
             return super::common::stop_sustain(&mut self.runtime, &mut self.skill_environment, index);
         }
         let wear = skill.data.durability_decrease_rate.map(|rate| (rate, skill.data.weapon_effect_type));
@@ -1681,6 +1901,20 @@ impl PlayerCharacter {
             }
         }
         let auto_cooltime = skill.data.auto_cooltime_apply;
+        // 945C54 → 77DA70 → 4D1490 → 4E9CE0。仅控制者在耐久和冷却前遍历实际穿戴的 23 个部位。
+        if self.runtime.controlling {
+            use crate::character::equipment_effects::attack::SkillUseEffect;
+            let modifier = &mut self.skill_environment.modifier;
+            for i in 0..modifier.slots.len() {
+                match modifier.slots[i].skill_use_effect(index) {
+                    Some(SkillUseEffect::WaveMark) if matches!(self.profession, Profession::Swordman(_)) => {
+                        let now = self.runtime.resources.now_ms;
+                        super::swordman::techniques::asura::grant_mark(&mut self.runtime, modifier, now)?;
+                    }
+                    _ => {}
+                }
+            }
+        }
         if let Some((rate, effect)) = wear {
             self.runtime.skill_wear(rate, effect);
         }
@@ -1688,8 +1922,10 @@ impl PlayerCharacter {
         self.runtime.action.current_attack_skill = index;
         if auto_cooltime == 1 {
             let duration_override_ms = if matches!(self.profession, Profession::Swordman(_)) {
-                super::swordman::techniques::berserker::cool_time(&self.runtime,
-                    &mut self.skill_environment, index, i32::from(notification.level))?
+                if self.runtime.common_skills.active(88) && (20..=22).contains(&index) {
+                    super::swordman::techniques::wave_eye::cool_time(&self.runtime,&mut self.skill_environment,index)
+                } else { super::swordman::techniques::berserker::cool_time(&self.runtime,
+                    &mut self.skill_environment, index, i32::from(notification.level))? }
             } else {None};
             self.runtime.skills.start_cool_time(
                 index,
@@ -1730,12 +1966,16 @@ impl PlayerCharacter {
             if matches!(
                 self.runtime.action.state.job::<SwordmanState>(),
                 Some(
-                    SwordmanState::VaneSlash | SwordmanState::BloodLust | SwordmanState::GrandWave
+                    SwordmanState::VaneSlash | SwordmanState::BloodLust | SwordmanState::GrandWave | SwordmanState::ReflectGuard
                         | SwordmanState::HundredSwordReady
+                        | SwordmanState::StandAloneWave
                         | SwordmanState::HundredSwordMove
                         | SwordmanState::HundredSwordFinish
+                        | SwordmanState::GhostStepSlash
+                        | SwordmanState::ShockWaveArea
+                        | SwordmanState::WaveSpinAreaBomb
                 )
-            ) {
+            ) || self.runtime.casting.is_some_and(|c|c.skill==74 && c.item_style==0) {
                 self.runtime.queue.clear();
                 self.receive_state(&StateRequest {
                     state: CharacterState::Standing,
@@ -1745,10 +1985,20 @@ impl PlayerCharacter {
                 })?;
             }
             if let Profession::Swordman(s) = &mut self.profession {
+                self.runtime.common_skills.waves.leave_room();
                 s.techniques.forget_room(&mut self.effects);
             }
         }
         self.runtime.leave_room_objects(now)
+    }
+    /// 远端换段可能早于本地准备动作的末帧，按收包时的地形重查该方向的可达位置。
+    pub(crate) fn receive_state_on_map(&mut self, request: &StateRequest, map: &CNRDMap) -> Result<()> {
+        if request.state.job::<SwordmanState>() == Some(SwordmanState::GhostStepSlash)
+            && request.arguments == [1] && self.runtime.action.state == request.state
+            && let Profession::Swordman(s) = &mut self.profession {
+            s.techniques.prepare_slash_move(&self.runtime, &self.objects, Some(map), &mut self.skill_environment.modifier);
+        }
+        self.receive_state(request)
     }
     /// 公共收状态先保存命中停顿，再进入所属职业的状态分派。
     pub fn receive_state(&mut self, request: &StateRequest) -> Result<()> {
@@ -1774,6 +2024,14 @@ impl PlayerCharacter {
         }
         self.runtime
             .restore_hit_pause_after_state(pause, request.state)?;
+        // 4A8B20 → AD8290 对新挂接附层检查零时刻的当前帧。实例内的播放位保证同帧更新不重复。
+        if result.is_ok() {
+            for layer in self.effects.animations.iter_mut().filter(|e| e.attached) {
+                if let Some(tag) = layer.animation.take_frame_sound() {
+                    self.runtime.resources.play(tag);
+                }
+            }
+        }
         result
     }
     /// 78572B 对怪物和角色使用相同的组合身份和接触框。
@@ -1832,6 +2090,10 @@ impl PlayerCharacter {
 
     /// 4FAF50 的主动直击只绑定本次职业动作已经确认的目标。
     pub fn receive_direct(&mut self, id: [u16; 2]) -> bool {
+        let hits = &mut self.runtime.common_skills.delayed_hits;
+        if !self.runtime.controlling && hits.started && hits.targets.contains_key(&id) {
+            return hits.received.insert(id);
+        }
         let Profession::Swordman(s) = &mut self.profession else {return false};
         !self.runtime.controlling && s.techniques.grab.receive_direct(u32::from(id[0]) << 16 | u32::from(id[1]))
     }
@@ -1970,7 +2232,7 @@ impl PlayerCharacter {
             return Ok(false);
         };
         s.techniques.receive(
-            &self.runtime,
+            &mut self.runtime,
             &mut self.objects,
             &mut self.skill_environment.modifier,
             s.job.input_state.weapon_kind,
@@ -1983,6 +2245,9 @@ impl PlayerCharacter {
     /// 职业入口在公共收状态暂停处理之内执行，不能直接从发送请求处跳入。
     fn receive_state_entry(&mut self, request: &StateRequest) -> Result<()> {
         let state = request.state;
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.techniques.leave_wave_area(&mut self.runtime,&mut self.objects,state)?;
+        }
         if matches!(self.runtime.action.state, CharacterState::JobSpecific(_)) {
             self.runtime.common_skills.gauge_ms=None;
         }
@@ -1993,6 +2258,15 @@ impl PlayerCharacter {
             res.motions.set_damage_type_override(None, res.now_ms)?;
         }
         if self.runtime.casting.is_some() && state != CharacterState::Casting {
+            // 7931DC 准备刻印时若被打断，离开施法就开始冷却。正常释放则延后至关闭。
+            if matches!(self.profession, Profession::Swordman(_))
+                && self.runtime.casting.is_some_and(|c| c.skill == 47 && c.phase == crate::character::state::CastingPhase::Preparing)
+            {
+                self.runtime.skills.start_cool_time(47, CoolTimeRequest {
+                    level: -1, multiplier: 1., duration_override_ms: None,
+                    now_ms: self.runtime.resources.now_ms,
+                }, Some(&mut self.skill_environment.owner()))?;
+            }
             self.runtime.casting = None;
             self.effects.clear_phase();
         }
@@ -2034,9 +2308,10 @@ impl PlayerCharacter {
                 || (state.job::<SwordmanState>() != Some(SwordmanState::MoonlightSlash) && !release_wave)
             {
                 s.techniques.leave(&mut self.runtime, &mut self.effects)?;
+                s.techniques.exit_ghost(&mut self.runtime, &mut self.effects, state)?;
             }
         }
-        super::common::exit(self, state)?;
+        super::common::exit(self, request)?;
         if let Some(s) = &mut self.smasher {
             s.exit(&self.runtime, state, &mut self.effects);
         }
@@ -2054,9 +2329,7 @@ impl PlayerCharacter {
         if let Some(motion) = &self.melee
             && self.runtime.action.state == motion.state()
         {
-            for effect in &mut self.effects.animations[self.effects.melee_start..] {
-                effect.attached = false;
-            }
+            self.effects.clear_phase();
         }
         if matches!(state, CharacterState::Buff | CharacterState::QuickStanding) {
             super::common::enter(self, request)?;
@@ -2105,8 +2378,8 @@ impl PlayerCharacter {
                 let z = job.launch();
                 self.launch_phase = LaunchPhase::Complete;
                 if self.runtime.action.state == z.state {
-                    for e in &mut self.effects.animations {
-                        e.attached = false;
+                    for (i,e) in self.effects.animations.iter_mut().enumerate() {
+                        if !self.effects.persistent_slots.contains(&i) { e.attached = false; }
                     }
                 }
                 if *job == BasicJob::Mage && state == CharacterState::DashAttack {
@@ -2213,8 +2486,14 @@ impl PlayerCharacter {
             Profession::Swordman(s) => {
                 if state==CharacterState::Casting {
                     s.techniques.enter_cast(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier,request)?;
-                    s.techniques.emit(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
+                    s.techniques.emit(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
+                    s.techniques.advance_cast_armor(&mut self.runtime)?;
                     self.runtime.refresh_availability(&s.job)?;
+                    // 79E738 在公共状态刷新之后单独设置 +2330，只有落碑出手时允许跳跃中止。
+                    if self.runtime.controlling && self.runtime.casting.is_some_and(|c|
+                        c.skill==44 && c.phase==crate::character::state::CastingPhase::Casting) {
+                        self.runtime.checker.commands[self.runtime.bindings.jump].enabled=true;
+                    }
                     return self.finish_state(state);
                 }
                 let mut requested = state;
@@ -2222,7 +2501,9 @@ impl PlayerCharacter {
                 if state.job::<SwordmanState>() == Some(SwordmanState::NormalAttackSkill) {
                     requested = CharacterState::NormalAttack;
                 }
-                let technique = super::swordman::techniques::Techniques::handles(requested);
+                let technique = super::swordman::techniques::Techniques::handles(requested)
+                    || (requested.job::<SwordmanState>()==Some(SwordmanState::HardAttack)
+                         && request.arguments.first().is_some_and(|&n|n!=0));
                 ensure!(
                     technique || melee.is_some() || !matches!(requested, CharacterState::JobSpecific(_)),
                     "unsupported swordman state in basic actions"
@@ -2250,8 +2531,20 @@ impl PlayerCharacter {
                         &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier,
                         s.job.input_state.weapon_kind, request,
                     )?;
+                    // 79A614 把本次阶段写回 +3BB8，78271F 仅开放月光斩前两段的续招键。
+                    if state.job::<SwordmanState>() == Some(SwordmanState::MoonlightSlash) {
+                        s.job.input_state.moonlight_slash_phase =
+                            super::swordman::state::MoonlightSlashPhase::from_native(request.arguments[0]);
+                    }
+                    if state.job::<SwordmanState>() == Some(SwordmanState::StandAloneWave) {
+                        s.job.input_state.stand_alone_wave_phase =
+                            super::swordman::state::StandAloneWavePhase::from_native(request.arguments[0]);
+                    }
                     s.techniques.advance_hundred(self.particles.quality, &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                    s.techniques.emit(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
+                    s.techniques.emit(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
+                    if state.job::<SwordmanState>() == Some(SwordmanState::GhostStepSlash) {
+                        s.techniques.commit_slash_stage(&mut self.runtime, &mut self.effects, &mut self.objects)?;
+                    }
                     self.runtime.refresh_availability(&s.job)?;
                     return self.finish_state(state);
                 }
@@ -2441,5 +2734,21 @@ impl PlayerCharacter {
         self.skill_environment.limit_control_start = Some(now);
         self.usage.item_decrease_block_limit_ms = duration;
         Ok(())
+    }
+}
+
+impl PlayerCharacter {
+    /// 5C2BC0 只分派已挂接的持续伤害，不创建攻击框或重复派发受击。
+    pub(crate) fn damage_aura(&mut self,now:i32,divisor:f32,
+        actors:&[crate::character::equipment_effects::AuraActor],sizes:&BTreeMap<[u16;2],crate::passive_object::visibility::BodySize>,
+        changes:&mut Vec<([u16;2],crate::character::equipment_effects::Restore)>)->Result<()> {
+        if let Profession::Swordman(s)=&self.profession {
+            s.techniques.asura.damage_targets(&mut self.runtime,&mut self.particles,now,divisor,actors,sizes,changes)?;
+        }
+        Ok(())
+    }
+    /// 对应 77D74C，供房间在创建目标表以前检查是否存在有效范围。
+    pub(crate) fn has_damage_aura(&self)->bool {
+        !self.runtime.hp.dead && self.runtime.common_skills.active(super::swordman::buff::DOT_AREA)
     }
 }

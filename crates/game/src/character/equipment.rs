@@ -164,7 +164,9 @@ impl EquipmentRules {
                 .map(|p| &p.ability)
                 .or_else(|| equipment.avatar.as_ref().map(|a| &a.ability))
                 .context("missing equipment ability")?;
-            result.modifiers[usize::from(item.slot)].equipment = ability.skill_data_up.clone();
+            let slot = &mut result.modifiers[usize::from(item.slot)];
+            slot.item_index = Some(item.id);
+            slot.equipment = ability.skill_data_up.clone();
             axis_y[usize::from(item.slot)] = ability.y_move_dash_speed.unwrap_or_default();
         }
         // 4DC394 按部位升序逐次写回单精度。步行、起跳、奔跑都调用同一个 +450。

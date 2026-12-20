@@ -1,0 +1,263 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "version": 50325,
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "packages": {
+    "ImagePacks2/reflectguard_sprite_character_swordman_effect_reflectguard.npk": "1d2e0441baeb150c2bd1143f9e22130c12ab12d78d9c8647f4877a4587504615",
+    "ImagePacks2/wavemark_sprite_character_swordman_effect.npk": "83bd3ac7ad1fed94a316e03f408f2dbeac1a500cf30448f467cac7cf92daa188",
+    "ImagePacks2/wavemark_sprite_character_swordman_effect_wavemark.npk": "f14188d5b3c00c1ef994146637e532243a624b8c064de39bc3dba72b3ee882b6"
+  },
+  "scripts": {
+    "character/swordman/effect/animation/dotareadamage.ani": "83e5d3b56016b7be45920e358509a1414c27e2c9c76f8637c23f0e304108cc16",
+    "character/swordman/effect/animation/dotareadust1.ani": "7803c6b3cf9a6811b34c9050facc8e0ff688ef5d4f5d4b837aa48199dc1093da",
+    "character/swordman/effect/animation/dotareadust2.ani": "0b46f2b5d199418f11d5bb2bbf2cfe448fbcc3716d47e70440d0e7a2f7670b77",
+    "character/swordman/effect/animation/dotareadust3.ani": "6199f4518b061f0faf6bd7fbf90a0f2a8b0af76a1fc31fe76469849095188916",
+    "character/swordman/effect/animation/dotareadust4.ani": "b2f25faebbe53a3cd87f5e697a500b0bd7d71c1ea999037b3271968bbf17b9fc",
+    "character/swordman/effect/animation/dotareadust5.ani": "828602deeb951c4c9d590a97f4fef8cb952b827b9201dfd8c567123dc55e871d",
+    "character/swordman/effect/animation/dotareaquake.ani": "5caf380e20d23cf3104eb6aec7c9f94c1e4aacb7187738898ea6ba7554b720d6",
+    "character/swordman/effect/animation/dotarearock1.ani": "5ab992adc257598c8bc3df56f4a1671e12c67658887f44bb2bd750cb4349d929",
+    "character/swordman/effect/animation/dotarearock2.ani": "eca9f660d68e5597aa8576b2f813d05344a0f1ab19c84d98efdab2c0f336fdf8",
+    "character/swordman/effect/animation/mindflashhead.ani": "4968c96e4e8818a322cd55e6fd15b5cd8695c91531725bd9dcf75601259c3a57",
+    "character/swordman/effect/animation/mindflashover.ani": "b826c2b6c7e80089dca382c3ed2b8e9e9334e9d14014939cbd77024258e299e6",
+    "character/swordman/effect/animation/mindflashunder.ani": "6ed65a21afc060af7003e57d32e2ea237a46ad8549f3f678f9c057a5bf959baa",
+    "character/swordman/effect/animation/reflectguard/charge.ani": "d8bdf3a3e389bb00777b134bbfcbc7a173c02aa747524ad04f6e3f6e07169e91",
+    "character/swordman/effect/animation/reflectguard/slash.ani": "ba591d234c3f2e9057ca5ea58a430ac8a8edba82f3ed9638ff5526e312115a44",
+    "character/swordman/effect/animation/wavemark/add.ani": "892330a7c8754e6f84e834737ca9ba0bade369bd4d628ddbff9b598efb7d83a0",
+    "character/swordman/effect/animation/wavemark/addmark1.ani": "498ae39eb24bab4e7dca6b4164ad3e45b704c9359e619ceedc583ffa53bda2a3",
+    "character/swordman/effect/animation/wavemark/addmark2.ani": "762922d69107f5158e9fdece8e8f4fc3104cd9373404086aa742e79ebd75f4e6",
+    "character/swordman/effect/animation/wavemark/addmark3.ani": "e20aa9c8c662324061253ee8ec9686d1ede67ce6e9917ab482f428aef971bb2f",
+    "character/swordman/effect/animation/wavemark/addmark4.ani": "2471a6abe87c987c01cb658826f3b3d572f84ec84f30ed747998985d730b3c4c",
+    "character/swordman/effect/animation/wavemark/addmark5.ani": "a8b15193b69e86c0346885572163dad00e4a772b62e8c213b70a85abe22003ff",
+    "character/swordman/effect/animation/wavemark/cast.ani": "41a4bfd1790bb1880cb1407a231577287a27f674420ca81ff3cec3826e0b48ca",
+    "character/swordman/effect/animation/wavemark/remove.ani": "5d0de12cefef9b9ce7ccd5979517174a83c38bf88dd936a28df8cfef7ed8a2ba",
+    "character/swordman/effect/animation/wavemark/removemark1.ani": "288050c00ac86dc75e94f9c5ca9559c57edbb2344ac372e5b3f108e8d5fc7b99",
+    "character/swordman/effect/animation/wavemark/removemark2.ani": "ecafd474a6e06fb75dc0d8530c53751cb433f040ad1c5c9a1cb147760f6a8c6e",
+    "character/swordman/effect/animation/wavemark/removemark3.ani": "6d17cc69d325c4575153b568772aa44b7f18eb188af78387c372fada44a3302c",
+    "character/swordman/effect/animation/wavemark/removemark4.ani": "e9c28a52f9800446ea63c91fd047b9d670f41a2c44269d704df53c37ecf0086f",
+    "character/swordman/effect/animation/wavemark/removemark5.ani": "01adb376b510893165053908e2558b604de252e91cc4bee51e9efed8db3d0421",
+    "character/swordman/effect/particle/dotareadamage.ptl": "4338a5176819e067f6b3f6d672a7e88fb8d900bb92d05a3a39ab89cf03f3a3a0",
+    "character/swordman/effect/particle/dotareadust.ptl": "03514eaa0aced2f83e0edd9a97d8cde3e37f075203d7fdb640c6d17ddc6cd2b9",
+    "character/swordman/effect/particle/dotareaquake.ptl": "7c31bd20f36aa7c4c5c8479c93c017991f3f9af566fe5f72b5e736467cca34d1",
+    "character/swordman/effect/particle/dotarearock.ptl": "1d02ee2169d2ff5446c0c292f0ca20ad67a50ccaf073ec3d3a13dd6d16fffab2",
+    "character/swordman/particle/reflectguardbead.ptl": "f6c3b7c7d4c9721d8f71db0a1b737878078dff34ba5879d6054410d5a29c413b",
+    "passiveobject/character/swordman/animation/reflectguardbead/damage.ani": "c76ce4210c5a8b1362036086ab949e03c699a292df8ac64703b9a49ffe835090",
+    "passiveobject/character/swordman/animation/reflectguardbead/eg-ball-end.ani": "46fc92d50488c6f519d609e19a1e5f9610be1c3700e39506231f62bab72b4b00",
+    "passiveobject/character/swordman/animation/reflectguardbead/eg-ball.ani": "ee7b632114865965a785556039b9e0d280fb5dbeee89282945c47c85afa68d2d",
+    "passiveobject/common/animation/noneexplosionparticle1.ani": "f76f68e4a28d0e5d6e2d8f910ff5d675cb65b01834c5157badf188fb7a210ee8",
+    "passiveobject/common/animation/noneexplosionparticle2.ani": "3cf24becf5f89b68e1fa3200ba5cc7bf5a8b28554906f9f58f8054f423a42ec8",
+    "passiveobject/common/animation/noneexplosionparticle3.ani": "1dfa71ed60c5c56e79677b765349acef30eb57b4b689f822519d3cba07a3308e",
+    "passiveobject/common/animation/noneexplosionparticle4.ani": "4cdd032d48b183698b6e98cebdd6a2e77aebd9115bb9082494ab3a761e892cc3"
+  },
+  "ranges": {
+    "charge": [
+      "0x78af7f",
+      "0x78b202",
+      "b156ce6382fa455abc4f0e481aa58614f172a11758df36210b804d9c067deed0"
+    ],
+    "interpolate": [
+      "0x4a2510",
+      "0x4a2566",
+      "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce"
+    ],
+    "mask": [
+      "0x4a4b30",
+      "0x4a4b76",
+      "ec5e3e941a2f285a435c56ca68f76ad564219f8084f4de94ae39590448e2a5b4"
+    ],
+    "reset": [
+      "0x4a24b0",
+      "0x4a2506",
+      "d734c1b0562074e379407bbca717c2898b5447b4ad1ec8e729c0c3ab27bce6e3"
+    ],
+    "apply": [
+      "0x4a6e70",
+      "0x4a7150",
+      "da022af994cc590d168cefa68b464ba5007d2d1f92b7a3c48550c89f63750226"
+    ],
+    "animation": [
+      "0xad79d0",
+      "0xad7a40",
+      "38ad530052680ba32beb14b114ecb74359d87734f16329f279ce9f7035a22342"
+    ],
+    "input47": [
+      "0x78d2ff",
+      "0x78d4ea",
+      "85002ba950aa52e9f261942028102ff98d891bad278e3165b2c4de58470706f6"
+    ],
+    "cast47": [
+      "0x79e94a",
+      "0x79eaf7",
+      "4b5ca9ed30f8bc16db38ef0fb5c7b78b8d312eb7523faa81f84d1533215b871a"
+    ],
+    "cancel47": [
+      "0x7931dc",
+      "0x793233",
+      "27dfcd116bc9a9456733dab4562d994482627a1469735c1a81b8b2baa422cf02"
+    ],
+    "grant": [
+      "0x7829c0",
+      "0x782b00",
+      "048ab02ee18bc259d0fa5e43efd7c6ba5dfa4d549360932770ce3538567e653c"
+    ],
+    "grant58": [
+      "0x79772b",
+      "0x7978fd",
+      "faefa63130db05664986505287f450e8c8691fac854d7029ec4e212ce108f250"
+    ],
+    "grant50": [
+      "0x799bf9",
+      "0x799c19",
+      "8161d82bf9ff610ce923782f7da6a25129f8e9f59de7269e1eb94108340227d4"
+    ],
+    "mark": [
+      "0x5ca470",
+      "0x5cb620",
+      "3e8a0c5026c98fa1ba67260d7d30e55f2e3b955f39232c866ea88570a8fd5fad"
+    ],
+    "input52": [
+      "0x790dd8",
+      "0x790ea9",
+      "f75196b3c3781f44235edf8313c88c09331c48cea9291e43006b46e20663458e"
+    ],
+    "start52": [
+      "0x7924f6",
+      "0x7926df",
+      "56f87ef4d2b69b208c2dfe7916b44d9f2fcd2c54cf6322cebf606e17d831723d"
+    ],
+    "area": [
+      "0x5c2540",
+      "0x5c34c0",
+      "36e943c9e6fc02474733461d3e80c807a20315d20f74870d076682f5fb2b401e"
+    ],
+    "stack": [
+      "0x578030",
+      "0x5781f3",
+      "c6eea91b4768c2ba75449ecdf925486d0878e4f9ab40c31c4b4903d354ef9c06"
+    ],
+    "continuous": [
+      "0x5aee75",
+      "0x5aef40",
+      "c374c38c09eeca66ae2dc3a0178d2f3a5d529c8f43cd75290ae2459c414869bc"
+    ],
+    "maintain": [
+      "0x4e2e40",
+      "0x4e2f70",
+      "dee28c8ba1739218a6651439daf6042489adaf4eff6f9ae6d1e59b17a250ef26"
+    ],
+    "register": [
+      "0x4ea190",
+      "0x4ea230",
+      "ff6749a89f92e68899f9d534f0f718a5772ac26b195aa1b23fbe0386fef4ce62"
+    ],
+    "end": [
+      "0x77d450",
+      "0x77d499",
+      "900fe97f8c17066faf3f579aac6dfb8ae49e7a8262e98a8f89cca9f3da8f2ba8"
+    ],
+    "guard": [
+      "0x784d5d",
+      "0x785135",
+      "373d030ef3b889722ac1a483a2e76a25f07981271a3eed656687717166c4fb6d"
+    ],
+    "hit53": [
+      "0x786390",
+      "0x78666a",
+      "f16b8045b7d1fd29f45aa91f020c0b9b053258a09d4d5747e13f82aef698d2b5"
+    ],
+    "mind53": [
+      "0x7819b0",
+      "0x781d20",
+      "0f824f8a1faad2c8d82cae19e87b4b95eaa8688e098b18551cbee32fe729699e"
+    ],
+    "fade": [
+      "0x77dfdd",
+      "0x77e0a0",
+      "62c078ea82884b3366f24d68921dfb13b39d65adc7b9dc1de4bd4e80a2d9bd8f"
+    ],
+    "input2": [
+      "0x79031d",
+      "0x790440",
+      "228228408e2c21e2f4d9bb0ecb8c4bf85f0d6ec5e2035a7774a6c890d1a0caff"
+    ],
+    "cast2": [
+      "0x79afc1",
+      "0x79b180",
+      "8fbfa48425cc265c0a34c65376833d30e5d4763c06274b7f47673a81c8a62462"
+    ],
+    "launch": [
+      "0x78b6f4",
+      "0x78ba12",
+      "97fd7dfa272ec2a802890794dcc86701c06cb75262eb174b43332fe2090952ff"
+    ],
+    "bead": [
+      "0x5fcd60",
+      "0x5fd300",
+      "7d002ba21cbe700495a46538bfb76b1672912c64293fc2cec74df94f148e22c6"
+    ],
+    "table": [
+      "0xd7571c",
+      "0xd75aa0",
+      "53550a2fcd2dcd45a60a3901cc761849994ea864c276f921e1d84202045f6c39"
+    ],
+    "particle": [
+      "0x523177",
+      "0x52345e",
+      "3bfca59e6357f26589f7001b9dd165a7c271f8d8f57786037a3915bf34840979"
+    ],
+    "canMove": [
+      "0x4f81e0",
+      "0x4f8315",
+      "34b0617c066c58ea7318a946c60cc9ed4235fb50a9aaa8446367c66294488015"
+    ],
+    "room": [
+      "0x51c640",
+      "0x51c720",
+      "c5e5547967f7f62a154a313d0b3a41ec55f8064bc17f51d8eac494972e48dc18"
+    ],
+    "pass": [
+      "0x4fba80",
+      "0x4fbc00",
+      "c18916055a9cdad2b53b2a3c49ca7e9c26cb801f4bcfa624b38bc4674e41baa4"
+    ],
+    "floor": [
+      "0x4905e0",
+      "0x4908a0",
+      "af9d6eb58b176b24dc4aac37789d26d4490a1f5b51a22dbbbc8a23441073f2ef"
+    ],
+    "act": [
+      "0x4f9130",
+      "0x4f91c9",
+      "1073cffc49d43724a0722a2e914b3474bee358dce2026712ce8afd57566f8fe1"
+    ],
+    "control": [
+      "0x4a8e70",
+      "0x4a8e8f",
+      "f69d01b6e7ca2f782d7d3591ac1ef3c0e0a290be6662be8259e56ade42561433"
+    ],
+    "collision": [
+      "0x4ab330",
+      "0x4ab75a",
+      "ad079fd38f4e2a7db04138fee10fdc4db8cfb071ac02c11ad05ebf988f9609d3"
+    ],
+    "destroy": [
+      "0x4aba40",
+      "0x4abb20",
+      "633bde7f2437af7976297e0a4f764d4cf0455640c15eb59b0fd9efa27e7c9bc0"
+    ],
+    "send17": [
+      "0x4a5dd0",
+      "0x4a5e5b",
+      "8e6d24b47453a67f667766533014262a8af763078d58a610f6d8a3821cef8b16"
+    ],
+    "receive17": [
+      "0x9459a1",
+      "0x945a80",
+      "e6b6779ef6fbe17db38d3469e1659c9a7ee5c9cc548740388ee8807130ad521c"
+    ],
+    "receive15": [
+      "0x944cee",
+      "0x944e50",
+      "ff0026c6fcdec104fb0c1992b29949164693515b1a67e5c1d418f14c2236a596"
+    ]
+  }
+}

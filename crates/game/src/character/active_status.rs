@@ -278,6 +278,30 @@ impl ActiveStatuses {
         }
         Ok(changed)
     }
+    /// 4BF9E0 的控制端更新成功后才生成 0E。同一入口也用于解除，接收端只执行 set_monster。
+    pub(crate) fn request_monster_status(
+        &mut self,
+        target: [u16; 2],
+        kind: ActiveStatus,
+        slot: &AttackActiveStatus,
+        source: ActiveStatusSource,
+        now: i32,
+    ) -> Result<bool> {
+        if !self.set_monster(kind, slot, source, now)? {
+            return Ok(false);
+        }
+        self.outgoing.push(ActiveStatusPacket {
+            target,
+            status: kind as u8,
+            level: slot.level as u16,
+            duration: slot.duration as u16,
+            source: source.identity,
+            parent: source.parent,
+            parameters: slot.parameters.iter().map(|&v| v as i16).collect(),
+        });
+        Ok(true)
+    }
+
     /// 原 441A70 以 4 为起点查询 441AB0 的六个选择值。
     pub(crate) fn uses_human_rate(&self) -> bool {
         matches!(self.mode, 4 | 6 | 7 | 9)

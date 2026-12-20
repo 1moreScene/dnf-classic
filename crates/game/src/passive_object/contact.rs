@@ -10,6 +10,7 @@ pub struct MovementBody {
     pub key: Key,
     pub foot: CollisionFootprint,
     pub pass: Option<PassType>,
+    pub passage: crate::world::ObjectPassList,
     pub damage: Vec<[i32; 6]>,
 }
 
@@ -20,25 +21,27 @@ impl MovementBody {
             key: o.candidate().key,
             foot: o.footprint(),
             pass: Some(PassType::from_script(o.pass_type.as_deref())),
+            passage: o.passage.clone(),
             damage: o.damage_boxes().to_vec(),
         }
     }
     /// 4FBA80 双向检查。4F82A1 对障碍一侧的 PASS ALL 直接放行。
-    fn blocks(&self, moving: PassiveObjectCollision, floating: i32) -> bool {
+    fn blocks(&self, moving: &PassiveObjectCollision, floating: i32) -> bool {
         if self.pass == Some(PassType::PassAll) {
             return false;
         }
-        if let Some(pass_type) = self.pass
-            && (PassiveObjectCollision {
-                footprint: self.foot,
-                pass_type,
-            })
-            .blocks_character(&moving.footprint, floating)
-        {
+        // 4FBB28 对移动方的 PASS ONLY FLOAT TYPE 调用其自身的 +214。
+        if moving.blocks(&self.foot, floating, &self.passage) {
             return true;
         }
-        // 4FBB28 对移动方的 PASS ONLY FLOAT TYPE 调用其自身的 +214。
-        moving.blocks_character(&self.foot, floating)
+        self.pass.is_some_and(|pass_type| {
+            PassiveObjectCollision {
+                footprint: self.foot,
+                pass_type,
+                passage: self.passage.clone(),
+            }
+            .blocks(&moving.footprint, floating, &moving.passage)
+        })
     }
 }
 
@@ -93,21 +96,61 @@ impl PassiveObject {
         let moving = PassiveObjectCollision {
             footprint: foot,
             pass_type: PassType::from_script(self.pass_type.as_deref()),
+            passage: self.passage.clone(),
         };
         if foot.width != 0 && foot.depth != 0 {
             let key = Key::Passive(self.owner, self.id);
             if let Some(body) = bodies
                 .iter()
-                .find(|body| body.key != key && body.blocks(moving, floating))
+                .find(|body| body.key != key && body.blocks(&moving, floating))
             {
                 *other = Some(body);
                 return false;
             }
         }
-        map.is_none_or(|map| map.can_place_character(&foot, floating, &[]))
+        let Some(map) = map else {
+            return true;
+        };
+        // 出生偏移可能跨过整个门区，490833 此时的空格子范围会放行。
+        // 对有足迹且碰撞销毁的攻击 PTL 补横向中心检查。仍交给 +288 处理控制权和 17h，
+        // 不改变 +539，也不让普通 PTL 走专用投射物的本地墙面动画分支。
+        if !map.contains_x(position[0])
+            && self.particle.is_some()
+            && self.attack.is_some()
+            && foot.width != 0
+            && foot.depth != 0
+            && self.vanish_on_collision()
+        {
+            return false;
+        }
+        map.can_place_instance(&foot, floating, &[], &self.passage)
     }
 
-    /// 4AB360 先触发 ACT。角色接触和 APPEND HIT 共用 4FAF50，等接触递交完再调用销毁入口。
+    /// 4AB382..4AB73B 只有在销毁前可直接命中角色时才需要等到战斗结算。
+    /// 没有受击框、禁止受击、已有命中记录和地图阻挡都不取消销毁。
+    fn collision_hit(&self, body: Option<&MovementBody>) -> Option<(Identity, CollisionBox)> {
+        let b = body?;
+        let Key::Character(id) = b.key else {
+            return None;
+        };
+        if !self.attack_enabled
+            || self.attack.is_none()
+            || b.damage.is_empty()
+            || self.history.objects.contains(&HitHistory::party_target(id))
+        {
+            return None;
+        }
+        let contact = movement_contact(
+            &self.attack_boxes(),
+            self.position(),
+            self.motion.right,
+            &b.damage,
+            b.foot.position[2],
+        )?;
+        Some((id, contact))
+    }
+
+    /// 4AB330 先通知 ACT。+538 和 4A8E70 同时约束碰撞直达命中和销毁，接收端等 17h。
     pub(super) fn blocked(&mut self, other: Option<&MovementBody>, now: i32) -> Result<bool> {
         self.move_collision(now)?;
         if self.dead {
@@ -116,20 +159,8 @@ impl PassiveObject {
         if !self.vanish_on_collision() {
             return Ok(false);
         }
-        if let Some(b) = other
-            && let Key::Character(id) = b.key
-            // 4AB3D6 查询 +1B4。直接命中不经过普通碰撞的重击计时器。
-            && !self.history.objects.contains(&HitHistory::party_target(id))
-            && self.attack_enabled
-            && self.attack.is_some()
-            && let Some(contact) = movement_contact(
-                &self.attack_boxes(),
-                self.position(),
-                self.motion.right,
-                &b.damage,
-                b.foot.position[2],
-            )
-        {
+        // 接收端保留接触点供 13 核对，take_append_hits 不会把它送入本地结算。
+        if let Some((id, contact)) = self.collision_hit(other) {
             if !self.pending_contact {
                 self.append_hits.push((id, contact));
                 self.pending_contact = true;

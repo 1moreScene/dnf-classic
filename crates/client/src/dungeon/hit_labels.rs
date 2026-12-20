@@ -1,5 +1,5 @@
 //! 54EFE2 → 54B540。沿用 Combo.img，按受击目标分别投影，不依赖评分面板开关。
-use super::{ActiveCharacter, Assets, DungeonScene, Scene, gauge::COMBO, monster_name};
+use super::{ActiveCharacter, Assets, DungeonScene, Scene, gauge::COMBO};
 use crate::layout::image;
 use anyhow::Result;
 use dnf_game::{numeric::truncate_i32, random::interpolate_curve};
@@ -71,7 +71,7 @@ impl DungeonScene {
         for monster in &battle.monsters {
             let ages = monster.hit_labels().ages(now);
             if ages.iter().any(Option::is_some) {
-                let height = monster_name::body_height(assets, monster.idle_body())?;
+                let height = monster.hit_height();
                 draw(
                     scene,
                     assets,

@@ -8,16 +8,40 @@ use crate::character::{
 use dnf_protocol::peer::ActiveStatusPacket;
 use dnf_pvf::equipment::ChangeStatus;
 use crate::character::equipment_effects::{AuraActor, EquipmentEffects};
+use crate::jobs::common::{AreaChange, CommonSkills, ICON_SOUND, TimedIcon};
 
 /// 578F40 为附加效果各自保存结束时间与 +52 可解除标志。
 pub(super) struct TimedChange {
     change: ChangeStatus,
+    icon: Option<Box<TimedIcon>>,
     appendage_kind: Option<i32>,
     end: i32,
     dispellable: bool,
 }
 
 impl Battle {
+    /// 4EA520 解出完整身份后才交给对应活动对象。定时效果在目标身上保存，离开半径也不消失。
+    pub fn deliver_area_changes<'a>(&'a mut self, players:impl Iterator<Item=&'a mut PlayerCharacter>)->Result<()> {
+        let mut updates = Vec::new();
+        let apcs=self.apcs.iter_mut().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a|&mut a.player);
+        let mut characters=players.chain(apcs).collect::<Vec<_>>();
+        for caster in &mut characters {
+            let common=&mut caster.runtime.common_skills;
+            for change in std::mem::take(&mut common.area_changes) {
+                if let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==change.target && m.active() && !m.acknowledged) {
+                    m.apply_area_change(common, change)?;
+                } else {
+                    updates.push(change);
+                }
+            }
+        }
+        for change in updates {
+            if let Some(receiver)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(change.target)) {
+                change.apply(&mut receiver.runtime)?;
+            }
+        }
+        Ok(())
+    }
     /// 保留目标身份供出血死亡回调核对，避免同名或同坐标单位串用。
     pub fn bleeding_enemies(&self)->impl Iterator<Item=([u16;2],[i32;3])> + '_{
         self.monsters.iter().filter(|m|m.hostile && m.active() && !m.acknowledged && m.hp>0 &&
@@ -48,33 +72,100 @@ impl Battle {
         }));
     }
 
+    /// 5AC550 按房间活动角色集合安装牵引。保留怪物自主动作，不执行抓取用的受控状态和转向。
+    pub fn advance_pull_fields<'a>(&'a mut self, now: i32, actors: &[AuraActor],
+        players: impl Iterator<Item=&'a mut PlayerCharacter>, map: &CNRDMap,
+        objects: &[crate::world::PassiveObjectCollision]) {
+        use crate::character::pull::{PullActor, translate};
+        let mut participants: Vec<_> = players.chain(self.apcs.iter_mut()
+            .filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &mut a.player)).collect();
+        let indexes: BTreeMap<_, _> = self.monsters.iter().enumerate().map(|(i,m)|(m.identity(), i)).collect();
+        let targets: Vec<_> = actors.iter().map(|&point| {
+            let mob = indexes.get(&point.identity).map(|&i| &self.monsters[i]);
+            PullActor {
+                point,
+                kind: mob.map_or(crate::combat::target_kind::TargetKind::Normal, Monster::target_kind),
+                fixture: mob.is_some_and(|m| m.data.display.categories.contains(&24)),
+            }
+        }).collect();
+        let mut pulls = Vec::new();
+        for src in &mut participants { src.collect_pulls(now, &targets, &mut pulls); }
+        for (id, shift) in pulls {
+            if let Some(&i) = indexes.get(&id) {
+                let mob = &mut self.monsters[i];
+                let foot = mob.footprint();
+                let next = translate(map, foot, mob.data.floating_height, shift, objects, &mob.passage);
+                for (axis, &p) in next[..2].iter().enumerate() {
+                    if p != foot.position[axis] { mob.position[axis] = p as f32; }
+                }
+            } else if let Some(actor) = participants.iter_mut().find(|p| p.runtime.network_identity == Some(id)) {
+                let r = &mut actor.runtime;
+                let foot = r.collision_footprint();
+                let next = translate(map, foot, r.floating_height, shift, objects, &Default::default());
+                for (axis, &p) in next[..2].iter().enumerate() {
+                    if p != foot.position[axis] { r.physics.axes[axis].position = p as f32; }
+                }
+            }
+        }
+    }
+
     /// 先扫描角色和 APC 各自拥有的范围物件，再按实际在场成员收集变化。
     pub fn object_aura_changes<'a>(&mut self, now:i32, actors:&[AuraActor],
-        players:impl Iterator<Item=&'a mut crate::passive_object::ObjectWorld>) -> Vec<([u16;2], ChangeStatus)> {
+        players:impl Iterator<Item=&'a mut PlayerCharacter>) -> Vec<([u16;2], ChangeStatus)> {
         let mut result = Vec::new();
+        let skills = &mut self.aura_changes;
+        skills.begin(actors);
+        let mut collected_types=false;
         let apcs = self.apcs.iter_mut().filter(|a|!a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead)
-            .map(|a|(&mut a.player.objects, a.team));
-        let mut khazan=std::collections::BTreeMap::new();
-        for (world, team) in players.map(|p|(p,0)).chain(apcs) {
-            world.advance_object_auras(now, team, actors);
-            world.collect_khazan(&mut khazan);
+            .map(|a| (&mut a.player, a.team));
+        let participants = players.map(|p|(p,0)).chain(apcs).collect::<Vec<_>>();
+        for (player, _) in &participants {
+            if let Some(id) = player.runtime.network_identity {
+                skills.character(id, &player.runtime);
+            }
+        }
+        for (player, team) in participants {
+            if !collected_types && player.needs_aura_target_kinds() {
+                skills.targets.extend(self.monsters.iter().filter(|m|m.active() && !m.acknowledged)
+                    .map(|m|(m.identity(),(m.target_kind(),m.data.display.categories.contains(&18)))));
+                collected_types=true;
+            }
+            let owner = actors.iter().find(|a| Some(a.identity) == player.runtime.network_identity);
+            skills.source(&player.runtime, player.skill_environment.modifier.mode);
+            if let Some(&point) = owner {
+                player.advance_skill_auras(now, point, actors, skills);
+            }
+            let team = owner.map_or(team, |a| a.team);
+            let world = &mut player.objects;
+            world.scan_object_auras(now, team, actors, skills);
+            world.collect_rasa(&mut result);
             for field in world.driver_auras() {
                 result.extend(field.members.iter().map(|&id|(id,field.aura.change.clone())));
             }
         }
-        for ((id,_),pair) in khazan{result.extend(pair.map(|v|(id,v)));}
+        skills.append_to(&mut result);
         result
     }
 
     /// 5B1820 按来源去重。与定时效果分开撤销，卸下最后一件光环装备也要清除旧值。
     pub fn sync_equipment_auras<'a>(&mut self, sources: impl Iterator<Item = &'a EquipmentEffects> + Clone,
         fields:&[([u16;2], ChangeStatus)]) -> Result<()> {
+        if fields.is_empty() {
+            self.aura_changes.clear_installed();
+        }
+        // 房间只建一次目标到属性的索引，避免每个怪物重复扫描所有阵的结果。
+        let mut by_target = BTreeMap::<_, Vec<_>>::new();
+        for (id, value) in fields {
+            by_target.entry(*id).or_default().push(value);
+        }
         let changes = |id| {
             let mut values = Vec::new();
             for source in sources.clone() {
                 source.append_changes(id, &mut values);
             }
-            values.extend(fields.iter().filter(|(target,_)| *target==id).map(|(_,v)|v.clone()));
+            if let Some(entries) = by_target.get(&id) {
+                values.extend(entries.iter().copied().cloned());
+            }
             values
         };
         for m in &mut self.monsters {
@@ -164,6 +255,9 @@ impl Battle {
             parameters: p.parameters.iter().copied().map(i32::from).collect(),
             ..Default::default()
         };
+        if kind == ActiveStatus::Sleep && slot.level > 0 && m.data.down.is_none() {
+            return Ok(false);
+        }
         m.statuses_mut(pvf)?.set_monster(kind, &slot, source, now)
     }
 }
@@ -203,6 +297,9 @@ impl Monster {
         let target = self.identity();
         let level = i32::from(self.info.monster_level);
         let kind = ActiveStatus::from_id(slot.status)?;
+        if kind == ActiveStatus::Sleep && slot.level > 0 && self.data.down.is_none() {
+            return Ok(None);
+        }
         let states = self.statuses_mut(pvf)?;
         states.mode = mode;
         source.adjust_request(kind, &mut slot);
@@ -239,6 +336,24 @@ impl Monster {
         // 46D815 的第三个挂接参数为零，装备本身的减防不可驱散。
         self.attach_stat(change, duration, now, false);
     }
+    /// 578F40 对应 FD63D8 分类上限为一的附加状态。替换同类，保留其他技能和装备。
+    fn apply_area_change(&mut self,source:&CommonSkills,effect:AreaChange)->Result<()> {
+        if self.hp<=0 || effect.duration<=0 {return Ok(())}
+        self.changes.retain(|v|v.appendage_kind!=Some(effect.kind));
+        let slot=self.changes.iter().filter_map(|v|v.icon.as_ref()).filter(|i|!i.visuals.is_empty()).count() as i32;
+        let icon=TimedIcon::new(source,&effect,self.hit_height(),slot)?;
+        self.attach_stat(&effect.change,effect.duration,effect.start,true);
+        let state=self.changes.last_mut().context("missing area appendage")?;
+        state.icon=Some(Box::new(icon));
+        state.appendage_kind=Some(effect.kind);
+        self.native.sounds.push(ICON_SOUND);
+        self.native.sounds.push(effect.sound);
+        Ok(())
+    }
+    /// 怪物头顶只列出当前帧仍可见的图标和光效。
+    pub fn buff_visuals(&self)->impl Iterator<Item=&crate::jobs::common::Visual> {
+        self.changes.iter().filter_map(|c|c.icon.as_ref()).flat_map(|i|&i.visuals)
+    }
     /// 57909B 保留来源传入的标志，不从属性符号或正负推断。
     pub fn attach_stat(
         &mut self,
@@ -250,6 +365,7 @@ impl Monster {
         if self.hp > 0 && duration > 0 && change.kind != 50 {
             self.changes.push(TimedChange {
                 change: change.clone(),
+                icon: None,
                 appendage_kind: None,
                 end: now.wrapping_add(duration),
                 dispellable,
@@ -276,6 +392,7 @@ impl Monster {
         }
         self.changes.push(TimedChange {
             change: effect.change,
+            icon: None,
             appendage_kind: Some(effect.kind),
             end: now.wrapping_add(effect.duration),
             dispellable: effect.dispellable,
@@ -286,6 +403,12 @@ impl Monster {
     pub fn disenchant(&mut self) {
         self.changes.retain(|c| !c.dispellable);
     }
+    /// 5B0470 的 33 号固定变化使用浮点命中惩罚，保留小数直到攻击方判定。
+    pub(super) fn attack_stuck_penalty(&self) -> f32 {
+        self.changes.iter().map(|v| &v.change).chain(&self.aura_changes)
+            .filter(|c| c.kind == 33 && !c.percent).map(|c| c.value).sum()
+    }
+
     /// 5B0470 与角色共用的属性编号。先累加整数基值及倍率，在消费者处截断一次。
     pub(super) fn equipment_value(&self, kind: i32, base: i32) -> i32 {
         if self.aura_changes.is_empty() && self.changes.is_empty() {
@@ -293,7 +416,9 @@ impl Monster {
         }
         let mut value = AttributeValue { base, ..Default::default() };
         for c in self.changes.iter().map(|v| &v.change).chain(&self.aura_changes) {
-            if c.kind != kind && !(c.kind == 24 && (20..=23).contains(&kind)) {
+            // 与角色的 5B0470 分派一致，30 和 34 共用受击恢复属性。
+            if c.kind != kind && !(c.kind == 24 && (20..=23).contains(&kind))
+                && !(kind == 30 && c.kind == 34) {
                 continue;
             }
             if matches!(kind, 6 | 7) {
@@ -370,6 +495,16 @@ impl Monster {
     /// 逐实例更新持续时间，只有控制端可写生命和生成死亡归属。
     pub(super) fn advance_equipment(&mut self, now: i32, controller: bool) -> Result<()> {
         self.changes.retain(|row| row.end.wrapping_sub(now) > 0);
+        if self.changes.iter().any(|c|c.icon.is_some()) {
+            let height=self.hit_height();
+            let mut slot=0;
+            for state in &mut self.changes {
+                if let Some(icon)=&mut state.icon {
+                    icon.advance(now,state.end,height,slot)?;
+                    slot+=i32::from(!icon.visuals.is_empty());
+                }
+            }
+        }
         self.advance_resources(now, controller)?;
         if self.hp <= 0 {
             self.statuses = None;
@@ -383,6 +518,7 @@ impl Monster {
         let poison = self.resistance(ActiveStatus::Poison);
         let burn = self.resistance(ActiveStatus::Burn);
         let states = self.statuses.as_mut().unwrap();
+        states.wait_for_action(ActiveStatus::Sleep, self.state == State::Damage, now);
         let tick = states.advance_slots(
             now,
             self.walking_velocity != [0.; 2],
@@ -391,6 +527,9 @@ impl Monster {
             poison,
             burn,
         );
+        if controller && tick.removed.contains(&ActiveStatus::Sleep) {
+            self.end_sleep(now)?;
+        }
         if controller && tick.damage > 0 {
             self.hp = self.hp.saturating_sub(tick.damage).max(0);
             if self.hp == 0 {
@@ -400,6 +539,53 @@ impl Monster {
                     .map(|id| id[1])
                     .or(self.control.attacker);
                 self.switch(State::Down, now)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Battle {
+    /// 5AEE75 → 5AEF57 只投递累计差额。角色和怪物各自按控制权结算，沿用 HP 和死亡同步。
+    pub fn advance_damage_auras<'a>(&mut self,now:i32,actors:&[AuraActor],
+        players:impl Iterator<Item=&'a mut PlayerCharacter>)->Result<()> {
+        let mut players=players.collect::<Vec<_>>();
+        if !players.iter().any(|p|p.has_damage_aura()) && !self.apcs.iter().any(|a|a.player.has_damage_aura()) {
+            return Ok(());
+        }
+        players.extend(self.apcs.iter_mut().filter(|a|!a.acknowledged && !a.unsummoning()).map(|a|&mut a.player));
+        use crate::passive_object::visibility::BodySize;
+        let mut sizes = std::collections::BTreeMap::new();
+        for p in &players {
+            let r=&p.runtime;
+            if r.hit_enabled && r.damage_box_enabled && !r.hp.dead && let Some(id)=r.network_identity {
+                sizes.insert(id, BodySize {
+                    height: r.height,
+                    idle_half_width: r.idle_half_width,
+                });
+            }
+        }
+        for m in &self.monsters {
+            if m.active() && !m.acknowledged && m.hp>0 {
+                sizes.insert(m.identity(), BodySize {
+                    height: m.hit_height(),
+                    idle_half_width: m.idle_half_width(),
+                });
+            }
+        }
+        let mut changes=Vec::new();
+        for i in 0..players.len() {
+            let p=&mut players[i];
+            if !p.has_damage_aura() {continue;}
+            let Some(owner)=p.runtime.network_identity else{continue;};
+            p.damage_aura(now,self.rules.magical_intelligence_divisor,actors,&sizes,&mut changes)?;
+            for (target,row) in changes.drain(..) {
+                if let Some(p)=players.iter_mut().find(|p|p.runtime.network_identity==Some(target)) {
+                    p.runtime.damage.delayed.push(row);
+                } else if let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==target) {
+                    m.sync.delayed.push((row,Some(owner[1])));
+                    m.awake=true;
+                }
             }
         }
         Ok(())

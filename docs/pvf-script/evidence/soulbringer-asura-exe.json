@@ -1,0 +1,1284 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "version": 50325,
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "skills": {
+    "2": {
+      "6": {
+        "name": "噬灵鬼斩",
+        "path": "skill/swordman/hardattackcharge.skl",
+        "sha256": "32d2798afd3fa0061eb5a82eb663de6134706e5b205fad63d996b5179a129187",
+        "awakening": false,
+        "limit": 10,
+        "requires": [
+          5,
+          5,
+          25,
+          5
+        ]
+      },
+      "18": {
+        "name": "鬼影步",
+        "path": "skill/swordman/ghoststep.skl",
+        "sha256": "db88f1c14aa2eb36482aa442d06ed57968cc9f9d44a55929c93796dbed6fa09f",
+        "awakening": false,
+        "limit": 10,
+        "requires": [
+          25,
+          5,
+          77,
+          5
+        ]
+      },
+      "29": {
+        "name": "暗之亲和",
+        "path": "skill/swordman/darkfriendship.skl",
+        "sha256": "27ebd8b9ae48b6c400ca87ad68274fd606da26a11707a7d14e56cdb3eb07daab",
+        "awakening": false,
+        "limit": 1,
+        "requires": []
+      },
+      "30": {
+        "name": "暗月降临",
+        "path": "skill/swordman/darktoleranceup.skl",
+        "sha256": "1b83a718f15dec03208122560a47f4d3fed4c6a7eb47dc1427fc45be0ef8d5be",
+        "awakening": false,
+        "limit": 10,
+        "requires": []
+      },
+      "35": {
+        "name": "封印解除",
+        "path": "skill/swordman/ghostpowerup.skl",
+        "sha256": "f861b08ae483f9e91272b951f98d979f4bd334e5c3e153be1265882ffbbfdefe",
+        "awakening": false,
+        "limit": 1,
+        "requires": []
+      },
+      "36": {
+        "name": "冰霜之萨亚",
+        "path": "skill/swordman/saya.skl",
+        "sha256": "bc7127f7ceabc728788e3415c0b7e7534e0acb38242ff7400d0656f9a21f9181",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          25,
+          5
+        ]
+      },
+      "41": {
+        "name": "侵蚀之普戾蒙",
+        "path": "skill/swordman/bremen.skl",
+        "sha256": "251e4fe7dc89e00238857045ce79c54bd69d92780aeab05c92e36b841b4dc087",
+        "awakening": false,
+        "limit": 10,
+        "requires": [
+          25,
+          5
+        ]
+      },
+      "44": {
+        "name": "死亡墓碑",
+        "path": "skill/swordman/tombstonerain.skl",
+        "sha256": "8279892015111758d3fb25a4ecbe6b14cde18907e010254839d65c067aff0155",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          30,
+          5
+        ]
+      },
+      "60": {
+        "name": "鬼影闪",
+        "path": "skill/swordman/ghoststepslash.skl",
+        "sha256": "38ed4a750bd886bbcd1478775cab03ad43004c6540c05c245bb7d45731dabbcb",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          18,
+          4,
+          80,
+          1
+        ]
+      },
+      "75": {
+        "name": "瘟疫之罗刹",
+        "path": "skill/swordman/epidemicrasa.skl",
+        "sha256": "3a2bfd3a1617b64ea3d5ed14ee863019c06fe12a32d44754fa86a50be559b212",
+        "awakening": false,
+        "limit": 10,
+        "requires": [
+          41,
+          5,
+          36,
+          3
+        ]
+      },
+      "80": {
+        "name": "满月斩",
+        "path": "skill/swordman/moonlightslashfull.skl",
+        "sha256": "fefab763456022473dd0d47df91f3acc4db8b12de08d7fceba3145d89018b026",
+        "awakening": false,
+        "limit": 1,
+        "requires": [
+          77,
+          5
+        ]
+      },
+      "82": {
+        "name": "冥炎之卡洛",
+        "path": "skill/swordman/kalla.skl",
+        "sha256": "99024139046cfa6709a3bdef97d31002eafb74afc6e14ebee960e52b70aab307",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          6,
+          5,
+          30,
+          5
+        ]
+      },
+      "83": {
+        "name": "强制 - 月光斩",
+        "path": "skill/swordman/cancelmoonlightslash.skl",
+        "sha256": "93dc02fe78c96f0500b58a3520546918651798ce5a4c1e8548bb2ffdca389e04",
+        "awakening": false,
+        "limit": 1,
+        "requires": [
+          77,
+          5
+        ]
+      },
+      "84": {
+        "name": "残影之凯贾",
+        "path": "skill/swordman/keiga.skl",
+        "sha256": "172da4cf62c489c2082f92a4761890558269cdb9b311e781934d74f6d1c7daba",
+        "awakening": false,
+        "limit": 10,
+        "requires": []
+      },
+      "87": {
+        "name": "第7鬼神 : 邪神之怖拉修",
+        "path": "skill/swordman/blache.skl",
+        "sha256": "614d176294f911f7db1e261a31ef17a45275a7b6c7cbe5b5ecc94d850fe9d3e1",
+        "awakening": true,
+        "limit": 20,
+        "requires": [
+          75,
+          1,
+          82,
+          1
+        ]
+      },
+      "89": {
+        "name": "恐惧光环",
+        "path": "skill/swordman/darkaura.skl",
+        "sha256": "e4f4342a2518f3a9f857287a06bc64c947ef210edff1d56840f0d4ed76f2e664",
+        "awakening": true,
+        "limit": 10,
+        "requires": []
+      },
+      "93": {
+        "name": "鬼泣布甲专精",
+        "path": "skill/swordman/armormasteryclothsb.skl",
+        "sha256": "cec28fbc2c2ef888441f5b8e60245c6c5df74eb9d0a9c635aff4f9ebaa019a84",
+        "awakening": false,
+        "limit": 1,
+        "requires": []
+      }
+    },
+    "4": {
+      "2": {
+        "name": "鬼印珠",
+        "path": "skill/swordman/reflectguard.skl",
+        "sha256": "651afb8121f43c1032318f92ea13c4e88ecd2043774d58c3b7ef775e3f553e7e",
+        "awakening": false,
+        "limit": 10,
+        "requires": [
+          1,
+          1
+        ]
+      },
+      "10": {
+        "name": "强制 - 波动剑",
+        "path": "skill/swordman/cancelwave.skl",
+        "sha256": "6150f92b0688c871628836d87040906e176b2a058cf374ced44711a46c5d3f90",
+        "awakening": false,
+        "limit": 1,
+        "requires": [
+          20,
+          5
+        ]
+      },
+      "21": {
+        "name": "冰刃 · 波动剑",
+        "path": "skill/swordman/icewave.skl",
+        "sha256": "2700d48ee98d2f4b9118bef8eb10f99e618bc31558375e3cc749be9284882026",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          20,
+          5
+        ]
+      },
+      "22": {
+        "name": "爆炎 · 波动剑",
+        "path": "skill/swordman/firewave.skl",
+        "sha256": "b095f4b400fa636141ac75d1e2f54a7ac8a920f550a2204d857db4c20ec0aeb0",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          21,
+          5
+        ]
+      },
+      "32": {
+        "name": "波动爆发",
+        "path": "skill/swordman/releasewave.skl",
+        "sha256": "b05faf34cdbe3311ed9206d9d7a5a5aede0fa77cd968ce1ca3602daab872deb0",
+        "awakening": false,
+        "limit": 10,
+        "requires": []
+      },
+      "47": {
+        "name": "波动刻印",
+        "path": "skill/swordman/wavemark.skl",
+        "sha256": "45d7ca76045b8dc077d44cc346f0257f93b0db9768ace772e8ea66b8ae78716c",
+        "awakening": false,
+        "limit": 10,
+        "requires": []
+      },
+      "50": {
+        "name": "邪光斩",
+        "path": "skill/swordman/grandwave.skl",
+        "sha256": "7ee105c601f19fde450347a58428957b494a45f3d7c0105c08ba4103daf2b49e",
+        "awakening": false,
+        "limit": 20,
+        "requires": []
+      },
+      "51": {
+        "name": "修罗邪光斩",
+        "path": "skill/swordman/grandwavecharge.skl",
+        "sha256": "faa0607ec5e92e890ab4a7c0167c8fae8f033d884d9c30cbd60a38f6feca9623",
+        "awakening": false,
+        "limit": 1,
+        "requires": [
+          50,
+          3
+        ]
+      },
+      "52": {
+        "name": "杀意波动",
+        "path": "skill/swordman/dotarea.skl",
+        "sha256": "bf38b86930e2b735e035b7d294d8470a1785a3614887fa6acc122db20c304fb9",
+        "awakening": false,
+        "limit": 20,
+        "requires": []
+      },
+      "53": {
+        "name": "挫折意志",
+        "path": "skill/swordman/mindflash.skl",
+        "sha256": "6d2e55ab2bf2eb83528db06b84ff575da00b3c735fa6360d979476155ef8ded5",
+        "awakening": false,
+        "limit": 10,
+        "requires": []
+      },
+      "55": {
+        "name": "杀气感知",
+        "path": "skill/swordman/senseviolenttemper.skl",
+        "sha256": "8881604ea4d34b77f5a3568dacd06c41acc618be67f0c9906956d972e45a555c",
+        "awakening": false,
+        "limit": 1,
+        "requires": []
+      },
+      "57": {
+        "name": "邪光波动阵",
+        "path": "skill/swordman/shockwavearea.skl",
+        "sha256": "a0c9d39d954fc7ab2fcb2ab2cb802ed4b13bc25ef1ec0661c8e40ecef97bca86",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          52,
+          5
+        ]
+      },
+      "61": {
+        "name": "阿修罗板甲专精",
+        "path": "skill/swordman/armormasteryplatewave.skl",
+        "sha256": "6098c0001cd511be1a5414f0df06629d32cfbc9609e7823e82aaeffdc35cad4d",
+        "awakening": false,
+        "limit": 1,
+        "requires": []
+      },
+      "62": {
+        "name": "无双波",
+        "path": "skill/swordman/standalonewave.skl",
+        "sha256": "152679e39a4c406b2bb970c892c9c8b77f418c54a5203fa9a84e49c5ae5a1538",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          52,
+          3,
+          53,
+          5
+        ]
+      },
+      "71": {
+        "name": "强制 - 鬼印珠",
+        "path": "skill/swordman/cancelreflectguard.skl",
+        "sha256": "9299e4806ec1c5b5643bc4f28063f8baa12182aa01b7e9278b9a91827d006745",
+        "awakening": false,
+        "limit": 1,
+        "requires": [
+          2,
+          3
+        ]
+      },
+      "74": {
+        "name": "不动明王阵",
+        "path": "skill/swordman/wavespinarea.skl",
+        "sha256": "42a08806ce4be9d3ec7173bcb99f976a77bde485220fe96505282d84354c6196",
+        "awakening": false,
+        "limit": 20,
+        "requires": [
+          47,
+          5,
+          51,
+          1
+        ]
+      },
+      "88": {
+        "name": "暗天波动眼",
+        "path": "skill/swordman/waveeye.skl",
+        "sha256": "0ed17de4aa1e89d2b74e9fa0e38f1c96bd0df7ddb702b5d8121762e39da9f159",
+        "awakening": true,
+        "limit": 20,
+        "requires": [
+          52,
+          5,
+          22,
+          5
+        ]
+      },
+      "92": {
+        "name": "心眼",
+        "path": "skill/swordman/stuckuponcounter.skl",
+        "sha256": "cbb7fb2e80d9b708cc454ce827562fd3c73e69bb76fe238489ab0208f935bfbf",
+        "awakening": true,
+        "limit": 10,
+        "requires": []
+      }
+    }
+  },
+  "ranges": {
+    "career_particle": [
+      "0x4eb8f0",
+      "0x4ebbe1",
+      "39d9e8129ad0ab9bb80122ec86642c4d725af82e398b406f7f6b30af8b044895"
+    ],
+    "particle_parent": [
+      "0x456960",
+      "0x456990",
+      "db448839b7b3e2d605ac32908cb62e6ccf7c9154539807ac16b84c2168ed2b9c"
+    ],
+    "particle_emit": [
+      "0x93c1b0",
+      "0x93c213",
+      "e382774a6838497d4004ed4aaa2d1274d9cb82e5169c56f323e6f838a9a6f91b"
+    ],
+    "particle_bind": [
+      "0x521b70",
+      "0x521d00",
+      "659a554d39bd24074f733c784371ef5f6d1ad2952dc96ba26ea44b18856b9584"
+    ],
+    "particle_parent_update": [
+      "0x522d96",
+      "0x523240",
+      "6b8c4a947b7332a39c168fe6a4483d0028d6a56540b3d531781afdf6bdfe26a6"
+    ],
+    "hard_charge_input": [
+      "0x78c38d",
+      "0x78c554",
+      "fe4cbbda9e0a367e26abb6f191ae69a80cb0aba0e11ebe5d637137191b8b0498"
+    ],
+    "hard_charge": [
+      "0x787eae",
+      "0x78829e",
+      "8c1dd6f99cfc1033791ac734cf9d2ca857cda09041def43e86474d8cafdfe727"
+    ],
+    "hard_attack": [
+      "0x79447e",
+      "0x794e05",
+      "65ad56318aa56f5bfd34a96e909727e4105f6c5319739f83dc22688c359e8792"
+    ],
+    "ghost_drive": [
+      "0x640d80",
+      "0x64114c",
+      "fb1c62b41ff008df14194a5c327f9ddf0c35679018953ac4e2f6613b06f39192"
+    ],
+    "sleep_apply": [
+      "0x4c40b2",
+      "0x4c4146",
+      "b2e10ff66b8385b0f867bde4e9f61b83ade725588aef845cf2a6cac080212d23"
+    ],
+    "sleep_update": [
+      "0x528ad0",
+      "0x528c18",
+      "a8e13f5a564629a36a021f08c9fa91bdb185f6e7777bad55f7773d95818ca13b"
+    ],
+    "sleep_before_hit": [
+      "0x4c01bc",
+      "0x4c020d",
+      "136cfda6af4cca9ec0a5bf9e46e0be3379ba0a28832bc6d111976ce5b3ad1dd2"
+    ],
+    "sleep_after_hit": [
+      "0x526d3a",
+      "0x526d7f",
+      "c5e364c120293ae3e90ce1f313f83b862762c0d622b99f6ff82447b90251d973"
+    ],
+    "sleep_end": [
+      "0x52936c",
+      "0x529415",
+      "3d51ffdcd8db93031343fa68af3afd1d96f3db9402aa4e12baeddb294ccba014"
+    ],
+    "sleep_recovery": [
+      "0x7a6b50",
+      "0x7a6b8a",
+      "531e5eba3bd3cd95d311c292dd639ff0af7097153279b5d59021b3a5d7b85bfa"
+    ],
+    "damage_fall": [
+      "0x4ca65e",
+      "0x4cadce",
+      "ade5a39753ed1a28479d09700dd54cde060d1e7737fceda60e9e3d83a2be41c4"
+    ],
+    "damage_recovery": [
+      "0x4c9660",
+      "0x4c96df",
+      "7fdda93dd5e897759a01ba491ae0e046ff08dcc383b94d39d18e3e47574edbf5"
+    ],
+    "damage_landing": [
+      "0x4cc623",
+      "0x4ccc39",
+      "f979d4e5d63f665802ffbb22ad850f0f6b13eba8d35c71ad9d9f4354a508ba51"
+    ],
+    "ghost_step_fade": [
+      "0x5c44a0",
+      "0x5c4760",
+      "90526e17a145d788da1db2c30af0c7362a356de44b31c286d58c2839d10ffd82"
+    ],
+    "ghost_step_draw": [
+      "0x5c4b50",
+      "0x5c4d30",
+      "10d4b3b64887e2fcfdfed75b1ad711ab75baa4e9e39bf4a95652311e3660e78c"
+    ],
+    "ghost_step_protection": [
+      "0x4be267",
+      "0x4be310",
+      "e8cf2a02d5888e2870b3177c055fe20a994d635bf0b738746b56ba753d7dbd51"
+    ],
+    "ghost_step_body": [
+      "0x4a4b30",
+      "0x4a4ba0",
+      "b2bc27aa9cdff154b179a80dcc31f55e7fdd78e57961fe5b3ae27a05cd30a894"
+    ],
+    "rasa_mark": [
+      "0x63e820",
+      "0x63e895",
+      "eae5d4f3f7a09b58fc69558256d189d86eb2fc301272605f7136d1a9244bb9d5"
+    ],
+    "rasa_bind": [
+      "0x63fbdc",
+      "0x63fc5a",
+      "cb562550f12242a7f6ecd577c3e31ee4cdb0a46448693d0a693388635a427abd"
+    ],
+    "kalla_return": [
+      "0x78f6f0",
+      "0x78f8f0",
+      "620782e004abb2e4ce86d5875e6970f8954a125cc23666f19155f4007ed0ff5e"
+    ],
+    "kalla_air_limit": [
+      "0x78258c",
+      "0x782645",
+      "95e8281c8f5d6bf20ec44b5ddab40e71553bfbd3c14d5d3492628f520f4932d4"
+    ],
+    "blache_ball_receive": [
+      "0x786cf6",
+      "0x786dbe",
+      "5734dc02de20c2d990171992f2ed5263c08b5a586f0cb174c07e0987eb40c4ca"
+    ],
+    "blache_ball": [
+      "0x63c4cd",
+      "0x63c860",
+      "a9d1cda7538160e9419c9ca7cbd1ce5c78cfb7c1e7efcd611768bd0d524fbbf7"
+    ],
+    "blache_ball_flight": [
+      "0x63a1c0",
+      "0x63a3f0",
+      "7eaea6a46db479033d20d1dd8c807c2b5b18d58e6e410d0b6b44a0c17583a060"
+    ],
+    "blache_ball_reward": [
+      "0x783c70",
+      "0x783d40",
+      "0e43909aadf13cfa5462a7432f5e480f192059854d9044f130e27203973f5646"
+    ],
+    "blache_bonus_forward": [
+      "0x5b5fc0",
+      "0x5b6005",
+      "630addd262b13f92623487804076dd74207edbe5e89457af75da158e21eff7e1"
+    ],
+    "appendage_icon_gate": [
+      "0x57908a",
+      "0x5790c9",
+      "e11ea9097afe208cede2f63ea76f2ec9d1863e44305088fec421fd47d408eede"
+    ],
+    "swordman_cast_armor": [
+      "0x78873b",
+      "0x7887cd",
+      "ba70c8f07aa7d369bba64f00df12c377fdb5592878997fd5695a42894ab3f7d3"
+    ],
+    "tombstone_armor_exit": [
+      "0x7932a4",
+      "0x7932e4",
+      "3be88dfa7c463aa4493b3d2d1fdc7a1aca0124d65666263936c207a3ca5de1a1"
+    ],
+    "blache_aura_compare": [
+      "0x63ac50",
+      "0x63acea",
+      "b1aa012571f587f2218807cdb456af68f0e78a673515d8ea719a5f55a44bae42"
+    ],
+    "blache_aura_leave": [
+      "0x63ab30",
+      "0x63ac44",
+      "95d42fb0f004cb94bcad67febe941e404caf8451546cc6cef747ff003f57a4ca"
+    ],
+    "blache_aura_type": [
+      "0x639ed0",
+      "0x639f32",
+      "28265159aabf2b474f80be69066472f9b767a1aaacb6df03f7e17c4752bb6f3f"
+    ],
+    "blache_ball_tail": [
+      "0x63c860",
+      "0x63c965",
+      "74c87538ef80928d11da3b9d97d0bf97af317b3fbc73f8450b746dbd6275ee81"
+    ],
+    "draw_tail_project": [
+      "0x87e0a0",
+      "0x87e187",
+      "565b58b8fefd8a8c35ad6a779957bb0297d459a6440fe989c24d686f2faba298"
+    ],
+    "draw_tail_order": [
+      "0x87e210",
+      "0x87e3a4",
+      "636109ca8ee5a65dd12f3dddb10b0cfeac477f8c31c80b67881276c32181e638"
+    ],
+    "draw_tail_path": [
+      "0x87e660",
+      "0x87f4dc",
+      "018b7f7cfa3c2680745724b296cd3a8952edb19cbd7a8a85eb12a3727a2256c6"
+    ],
+    "draw_tail_angle": [
+      "0xd48d70",
+      "0xd48d74",
+      "092bd4485f9e14e48dc36efd1a1696bee67a76f8e7454f5db63bbd65912f00ab"
+    ],
+    "keiga_start_and_loop": [
+      "0x5c7b50",
+      "0x5c7c09",
+      "37076bd1fee51caf482ee2f5e57732c5c122d0d64b57e594968174868fbd5cfd"
+    ],
+    "keiga_break": [
+      "0x5c80b0",
+      "0x5c8370",
+      "c22dba873a32f155624e1026046595e892000b826883e15a4a5998ce42d3b6e4"
+    ],
+    "appendage_defense": [
+      "0x579990",
+      "0x5799e8",
+      "bb5f9e71e7c77ec02558aa7f2352c2d234e8e584e9d77a7967904bee442f9768"
+    ],
+    "keiga_hit": [
+      "0x946cf0",
+      "0x946d7c",
+      "9bcab9e166b9234a70b472bd4e2c9862989930b1e325c7b4df0d2829b86d05b9"
+    ],
+    "hit_notification": [
+      "0x944700",
+      "0x9447bd",
+      "f079a3f404a236ceb831784e3adaa63a8c9bd950bcfa82f99cb09b9fe22323b9"
+    ],
+    "checked_hit": [
+      "0x4f91c0",
+      "0x4f9280",
+      "b0869dad8943b0fe3cc6a67a47adf50dc2c6f042d323037d151303839b8d9d70"
+    ],
+    "ghost_slash_fade": [
+      "0x7a12ef",
+      "0x7a1417",
+      "2759dce65cc664e80240401fd76161a12484e3cb364cdd0d7ec1af42ebd96dde"
+    ],
+    "ghost_slash_remove": [
+      "0x786de0",
+      "0x786e60",
+      "65021d15361174678ac3f72e91ad37bc0342da2d0108424ad6377651ddecd4d2"
+    ],
+    "aura_field_range": [
+      "0x577e00",
+      "0x577e44",
+      "3c915e75499e51e0084fd606773cc40032be3a2008b8983903f9f5930dac7f2c"
+    ],
+    "aura_field_scan": [
+      "0x578320",
+      "0x578480",
+      "41d70f05572cbc7e668a44a558cf2a713fc76620605a135688faf00a4d1dfef3"
+    ],
+    "aura_field_clear": [
+      "0x577ff0",
+      "0x578030",
+      "1e0d3c5d1a2fc0af61e8e22bcfaf00e893af46c4f8b1172f8666daaae7c949ac"
+    ],
+    "aura_relation": [
+      "0x6403d0",
+      "0x640420",
+      "9c36b091f22167644fbbe4c007cbe3511bf81743574ea952842dd197c5ea7d2f"
+    ],
+    "aura_clock": [
+      "0xb2fa40",
+      "0xb2faa0",
+      "823890e17a34f87a30f6c3843f81b9f03498ebe487852c0f8b51a0cfa4de3042"
+    ],
+    "aura_dismiss": [
+      "0x6404d0",
+      "0x640506",
+      "03ca7f30c10b8df4707702680040e29158d462e0c34488fcd049a2da9915d140"
+    ],
+    "rasa_dismiss": [
+      "0x63e740",
+      "0x63e780",
+      "2b9805e8a41879bce18d31a1b7a9953760292caf76d097a0c9649ae1ef633e29"
+    ],
+    "rasa_attached": [
+      "0x63fce8",
+      "0x63fdba",
+      "2f141f6a0fabe0d1336e5e0adecf4f77b6e78479d5db48a1e60e51320e96fa16"
+    ],
+    "rasa_status": [
+      "0x63f3a4",
+      "0x63f752",
+      "04ab8a7290070f65731cc15e0941006fcf5209f9997c26950c892a810f7d4f0a"
+    ],
+    "tombstone_tick": [
+      "0x649280",
+      "0x6493a5",
+      "94ce89afb997dadac594a06b49e4aa99c444d506cc722b0d523523d78b4d9ef2"
+    ],
+    "tombstone_child": [
+      "0x648c70",
+      "0x648f43",
+      "0b3fe93c886a7ca7c611dac89725f057c07c781141c1a50f5dba7c63cd02482f"
+    ],
+    "dark_passive": [
+      "0x791b85",
+      "0x791c40",
+      "7d91cbcd44f12f8aa2c9b8fed3cc505e7863a4d05e6f0bdef1f0c4499e2e472a"
+    ],
+    "moon_input": [
+      "0x78271f",
+      "0x782778",
+      "6f3f8495b042292b80eff3d6f8cc790cdee22fe585d70a1a3bb22f513deb113d"
+    ],
+    "moon_stage": [
+      "0x79a614",
+      "0x79a63c",
+      "e9e07d8b5eb87227d86f2ae7ce78d2e43950dcbcabf90bc6d80e9e4f426eca3a"
+    ],
+    "blache_coordinate": [
+      "0x4f2e70",
+      "0x4f2ea7",
+      "a3773dcca6f8511739b3af724593f8f9acb4eaa907e36b3807547cdd80624a5e"
+    ],
+    "effect_message": [
+      "0x5c37c0",
+      "0x5c3880",
+      "f2bec4a1d14ae6beb03315fa430a68bcf53cc2d3e4bc771a4d6f910f8f442a7c"
+    ],
+    "attribute_stuck": [
+      "0x5b0a53",
+      "0x5b0a74",
+      "ed1c557f1ec2195714b48000be501b6883129a80588804e796255d3e0d09ab2b"
+    ],
+    "shake_timer": [
+      "0x548e20",
+      "0x548eee",
+      "6c16ac407fa12e0fa91ce7559465c6500aa7c4e1be4991251202d9f6e4666b67"
+    ],
+    "bremen_interval": [
+      "0x6411dc",
+      "0x64144b",
+      "fc7430b8ddd41d20978273ae776560753d23d786f91b09effc63248e85228bf0"
+    ],
+    "bremen_priority": [
+      "0x640ad0",
+      "0x640d0d",
+      "c314fba0198b13662a1276f7e884f489485f60313c78eee3e694d9642e4fbcc5"
+    ],
+    "field_disappear": [
+      "0x640821",
+      "0x64092d",
+      "cc4dd1b3ca2ebf0a83fa7fa683575d142ad9c0b551635629887e8a9a16a15237"
+    ],
+    "fear_priority": [
+      "0x5c2407",
+      "0x5c243e",
+      "86dc8393772ee09974a26627abc8fe7456182e4cd5b9b0c793fed4073c184d30"
+    ],
+    "tombstone_level": [
+      "0x64904d",
+      "0x64905a",
+      "2f798079fdfb0d551f336dc0322a3f3fb1afaddc675b53c34897149cea681873"
+    ],
+    "tombstone_drop": [
+      "0x649355",
+      "0x64936c",
+      "d4b7c41a3b1c9779cf5ccf077a3f99e44eaebfa87094fbd82fae379b22e366ef"
+    ],
+    "ghost_step_input": [
+      "0x78d50e",
+      "0x78d681",
+      "360ee724c327cb41cc266f55c75ead1f47817eee877b7dd3475eeebd04338db4"
+    ],
+    "ghost_step_stage_names": [
+      "0xfe2180",
+      "0xfe2194",
+      "41e85aa9be9fab5d6c510b2528eb4db4930e1ded859c9f8fb9d3246687e61245"
+    ],
+    "ghost_step_clips": [
+      "0x5c4340",
+      "0x5c449f",
+      "a8f50e41c278ae6596630c70232e11d2d11296d61a00ecaaaa479358db46c611"
+    ],
+    "ghost_step_stage": [
+      "0x5c4760",
+      "0x5c489c",
+      "2254f7fcbc40ed7347c0b94650de7207a8559b4eb9f317a5c78490a5b86c405f"
+    ],
+    "ghost_step_run": [
+      "0x5c4950",
+      "0x5c4b50",
+      "770515d02dc5c33933515b5db85b7881da256ab1040aa9862f13b1f4f89806ec"
+    ],
+    "ghost_slash_input": [
+      "0x78e3f9",
+      "0x78e614",
+      "91421198db7ecdde94fbb6718b40b41795f64ae352ccb34bf3163dce77ba30f3"
+    ],
+    "ghost_slash": [
+      "0x7968d0",
+      "0x796e05",
+      "01c913d8c64702d6e4b36e9a53c6d29f54b2526d8e16a0f1f755a06be11cbf0c"
+    ],
+    "ghost_slash_targets": [
+      "0x78707c",
+      "0x787275",
+      "b59503c01f0b63d96ac6db4f7ebcdd0e50adfb866d989092dcc434185c51a8ab"
+    ],
+    "ghost_slash_hit": [
+      "0x788ab3",
+      "0x788d9e",
+      "4dcb6e80df89b15ac2d636a20f21352051923209c1a6a60d9393f9a8e473e538"
+    ],
+    "ghost_slash_release": [
+      "0x782870",
+      "0x7829bb",
+      "5b91764054d6ca6d011dd6b7373fd3f9b5ab749a0cd3fc9617f7666114a6b590"
+    ],
+    "keiga_input": [
+      "0x78d7ea",
+      "0x78d90d",
+      "3797fb1f40415f1c08964bd4067ba014a2e22b517133e9a4d6ed8e273f944c8a"
+    ],
+    "keiga_damage": [
+      "0x5c7d60",
+      "0x5c80b0",
+      "a12e0984947d35235575731c83b2a7c23f3c66703b9cafdd3dc61a15c62dd3c5"
+    ],
+    "tombstone_input": [
+      "0x78db26",
+      "0x78dce2",
+      "32173760d754e5b6a829243f791b3e6601562c9c5bc9ee5f549c6a601ecbd63b"
+    ],
+    "rasa_tombstone_cast": [
+      "0x79e63c",
+      "0x79e78b",
+      "861e4a09642089f939327778bc964ef487d88aa7eaf8b00a087f328a714bcb05"
+    ],
+    "rasa_field": [
+      "0x63edbc",
+      "0x63f1da",
+      "8e7816e55689b912d6d92acc9b157ce66f0f83c9e6738cfaee2386e6c753e212"
+    ],
+    "kalla_input": [
+      "0x78f485",
+      "0x78f6f0",
+      "e6fc312969a3488482b6c7d6c28926e71630aa998a22df2804f0cdc0d92a98b7"
+    ],
+    "kalla_attack": [
+      "0x78a2f0",
+      "0x78aa05",
+      "b8226efbc975c2eb06ae33aa1d2de0c9ebaf0ff256efbe05ff609e3b7c87d50f"
+    ],
+    "kalla_state": [
+      "0x79959e",
+      "0x799a00",
+      "c9fca27c72ffe270760e2bbff4af5bcb9b3c4c8f0373391688fcad88f91fec16"
+    ],
+    "blache_spawn": [
+      "0x77eb30",
+      "0x77eda0",
+      "1095aa02d1d937b09d565ec5a6d832fd90dfbc20227e419ff6464d67235fed79"
+    ],
+    "blache_trigger": [
+      "0x63aa75",
+      "0x63ab02",
+      "6b06a06d345550befd38242a04cd11d0ee36530b45ffa482a716815a832ed78f"
+    ],
+    "blache_attack_change": [
+      "0x63b3b8",
+      "0x63b530",
+      "b729b0575be6d4c02cd5d195a0b05bf7f51b9d398264bc68fc4a54285eb887d2"
+    ],
+    "blache_layers": [
+      "0x63b99b",
+      "0x63bb90",
+      "ea6bf05b1493870ecb891b7a563182cadc8bc66518e56d88ffae40c32b2cd78b"
+    ],
+    "blache_floor_layout": [
+      "0xdba104",
+      "0xdba198",
+      "3b7c4ab4afc335c5e15579f7d59c7f079bb2841598ff94aba52bc78189578e21"
+    ],
+    "blache_floor": [
+      "0x63bc2a",
+      "0x63bd61",
+      "235b87b593814b9f605b7335aba48a0bdd41526832206504371996b829fc7778"
+    ],
+    "blache_recede": [
+      "0x63a9d0",
+      "0x63ab21",
+      "beb1ef1a5d904cd708901b3e53ded1b9f30876069fa71f23380bf4162d383b62"
+    ],
+    "blache_finished": [
+      "0x63b788",
+      "0x63b7d1",
+      "d7e37ce49c5caba04ffc8c156a52edd9d960e87a62fd4ada431ebdb38ec50ed0"
+    ],
+    "blache_floor_end": [
+      "0x63c2d2",
+      "0x63c4cd",
+      "2f04f5a10d595f13f62b739873c689855cf99ceb20225603d691768e08a455d2"
+    ],
+    "blache_floor_scale": [
+      "0xaddac0",
+      "0xaddc30",
+      "a4f4285bda963f1bb523dc4312386969b78922e9c7ad469c8d4100a778b9be25"
+    ],
+    "attached_offset": [
+      "0x4a7269",
+      "0x4a72a5",
+      "f1f71850441f21f581093ea502588c26c2672610a408c272c3e3689120df0c55"
+    ],
+    "blache_spread": [
+      "0x63bd70",
+      "0x63bf99",
+      "0383d3bee5a5adf7858b11615bbbf5e35ff78f22ee3f7b824614d6d0d32f56c8"
+    ],
+    "blache_particles": [
+      "0x63b2f8",
+      "0x63b788",
+      "afb935b81a1752b874e34b11790b357e50a3f8462af830c7f8b5135d41d8f29d"
+    ],
+    "blache_aura": [
+      "0x63b7e0",
+      "0x63b929",
+      "3d9966c977114877d09da1bee95a67ae83c80da3d7b890d8f041eb5c47d06e0b"
+    ],
+    "blache_visual_release": [
+      "0x639f40",
+      "0x639f99",
+      "93ae0d1a9afa26f2114bd50a2aa5c3f09b1c08d2ad1ed6903dcc01a09ebab5cc"
+    ],
+    "blache_particle_factory": [
+      "0x4b07e0",
+      "0x4b089c",
+      "610e6438776b727409242d7d813f44b5c8b71909de395f5817c85fb2ebe6519a"
+    ],
+    "particle_owner": [
+      "0x93b340",
+      "0x93b390",
+      "cbdc8de98fa2c4ecfcf446ed6b82d1212935931c41e9db2ba9697dce24802150"
+    ],
+    "particle_reset": [
+      "0x456910",
+      "0x45693e",
+      "c9bfaabc47f2f3ddbce5367344b855a168fd4bacad4aab69c30f790b876a1d22"
+    ],
+    "particle_credit": [
+      "0x93d4e0",
+      "0x93d53f",
+      "5e8aac061027f596f229cf4b93132c11d8e026073948c38cde5cd540594ed38f"
+    ],
+    "particle_batch": [
+      "0x93bda0",
+      "0x93c243",
+      "fb260aeeda2d6bbe10faecba4511f9097f264611ac5d31872870b76d56f7c661"
+    ],
+    "particle_scene": [
+      "0x520160",
+      "0x5201bf",
+      "dca69c968fdf9aaca7be127acbe9d48d71bc9ee814421907ab61a6a772bebc27"
+    ],
+    "particle_visual_angle": [
+      "0x4a5ec0",
+      "0x4a5f56",
+      "fb4faa82268123e090785bc9891f0c49a514621c979e93c676171026c66282f4"
+    ],
+    "particle_angle_draw": [
+      "0x4a73bb",
+      "0x4a73da",
+      "43147dc0fed6a94cc5b98fc601e6a5bf7a187e30e5bcb956848b81f59092dd61"
+    ],
+    "blache_bubbles": [
+      "0x63cbb0",
+      "0x63cd09",
+      "a944fb614dcc1f0f71d57b11fa92a49cf54ee0a5f08da5d3b4f8b37bce3f95a2"
+    ],
+    "blache_bubble_layout": [
+      "0xdba198",
+      "0xdba21c",
+      "e81369fd28f76b40a8b2456cf752e00fc3f66b6acc7c0dfb5b885d10d8c06a3b"
+    ],
+    "blache_read_data": [
+      "0x63a580",
+      "0x63a776",
+      "db48a64bbbf3cf5031a6ba705120864da3e6c3efea6b2b9d0ae4e4b88ecc5eec"
+    ],
+    "blache_field_clocks": [
+      "0x63bb80",
+      "0x63bc2a",
+      "badfad5ccdff80986af8ac197914c0c2eed6863c2896f156d6c7065b65d1d5d1"
+    ],
+    "blache_kill_before_after": [
+      "0x639ff0",
+      "0x63a1af",
+      "bee6af6df46518c0afd05e1fb301a2428199e7ea74006b9bac021ef07d10b248"
+    ],
+    "blache_bubble_clear": [
+      "0x63b140",
+      "0x63b1bf",
+      "91230f0518a68ca93e64b2a5f5ff8487a68c58209fd1042d4ace0ea8818eb79a"
+    ],
+    "blache_progress": [
+      "0x63bdb0",
+      "0x63c2d2",
+      "a99e4de85d0ffc0c6042beb9be1815673e161c39baa621093d01a44dbb79c4ad"
+    ],
+    "dark_friendship": [
+      "0x791b6c",
+      "0x791c61",
+      "f8fc3cd15f6b6434307b7258420ebbfe773417d727ea169802e7e759586ccc01"
+    ],
+    "sense_violent_temper": [
+      "0x791cc0",
+      "0x791e70",
+      "c8a1f1cdf96edeceded655f72cd41428b13e338958648c103c46a719158f069a"
+    ],
+    "armor_wear": [
+      "0x780f60",
+      "0x780fb2",
+      "608cbbc8d33c9f9edbac0f7e8b0257692fc214b5f5aa32a6f6c93a4727893e1b"
+    ],
+    "back_stuck": [
+      "0x5b0997",
+      "0x5b09f0",
+      "425e697c164d36357bab5438dd43c5ee360af0bcd4ac809fe5c0b3dd5054f5fc"
+    ],
+    "stuck_defense": [
+      "0x4bd0e0",
+      "0x4bd200",
+      "fa109c4ccfeb9f4b594973cc01105edd9e73c9a63abf96f6439b1be9dd43828f"
+    ],
+    "counter_passive": [
+      "0x791f76",
+      "0x792034",
+      "33c4a956de63d8e55569fe6c37330553e14888f4d60c1d117cee59f4499bd9c9"
+    ],
+    "counter_check": [
+      "0x4dd2d0",
+      "0x4dd325",
+      "b03f8666ed196a81fc99dcd5cd69ac99ab49e47f7d2c8489395d91f8700851c3"
+    ],
+    "counter_states": [
+      "0x4c96e0",
+      "0x4c9720",
+      "690a9e0c5ceb9abf1908cbe5a1304e89220feb710be9a4e29ebcd576ef1e24bc"
+    ],
+    "counter_apply": [
+      "0x7a0c70",
+      "0x7a0cb5",
+      "7b8c44d3c6d3bdc8e9819715f5a123ba08b2e1cc08763266f31aabf341f9e057"
+    ],
+    "ghost_power_up": [
+      "0x792700",
+      "0x7927ca",
+      "63fcb7b259af65e07cefc89e11aa66c6502968f1ce1de524f6403a8a2501a4bd"
+    ],
+    "dark_aura": [
+      "0x791e70",
+      "0x791f76",
+      "961c2699e36d897abcbcf495104554c151c1b56d5888d3776e62cbd38c122b46"
+    ],
+    "dark_aura_entry": [
+      "0x7a27c0",
+      "0x7a283d",
+      "3e9fb766acdba8632502b1b5d8404f68e9f599fa06f544d31ad99edde01f3b23"
+    ],
+    "aura_update": [
+      "0x5e41c0",
+      "0x5e4410",
+      "a611d2789e5fada034d60298fcb8cf5bf3e7ca00d37856d60bed413aed40e75a"
+    ],
+    "aura_compare": [
+      "0x578030",
+      "0x5781f3",
+      "c6eea91b4768c2ba75449ecdf925486d0878e4f9ab40c31c4b4903d354ef9c06"
+    ],
+    "dark_aura_effect": [
+      "0x5c20e0",
+      "0x5c24ff",
+      "38a7e782c42d2b67f7bff406b3d02c9c22d2b7b3450909d7dc8f58800c8e47b3"
+    ],
+    "ghost_input": [
+      "0x78dcdf",
+      "0x78de3d",
+      "8eedbb2499d3748bba6cbabf4c47ef1986a20be400349a8924655b7ce0ce2185"
+    ],
+    "ghost_skills": [
+      "0xfe8960",
+      "0xfe8970",
+      "b16614e5d0ed321b6c02d037e19188ed893eb0fd5eb808a0b233a4ba059dde2b"
+    ],
+    "ghost_cast": [
+      "0x79e51d",
+      "0x79e5a7",
+      "563e372cd09051f9ec62340528c339c045e2bbf94421a75d0da0470f2045e38d"
+    ],
+    "ghost_start": [
+      "0x641160",
+      "0x641582",
+      "86fdf3b997dcfdff6cffa9d161d66b9b73c5aa768eac5fbc30cf393e7d6a95be"
+    ],
+    "ghost_update": [
+      "0x640640",
+      "0x640979",
+      "e4d397a1d763e04ea4d118c32072276ee19fc1672588b7b0feef5f882367024f"
+    ],
+    "periodic": [
+      "0xb2faa0",
+      "0xb2fb10",
+      "f9c981a2fd6b389dd3f530ef8bf2aea6288c9d10e759e223f8fce9aff2b5a696"
+    ],
+    "authority": [
+      "0x4a8e70",
+      "0x4a8ead",
+      "5aa1f98ef373a81b67c27444974fb1e5c4a6acb868b9ac6f35b9aa5f6536d4db"
+    ],
+    "wave_skills": [
+      "0xfe8970",
+      "0xfe897c",
+      "e3da990128d0f3da0f2475e0e94956a248db99949deea3dc89ebaa8d6ada0d70"
+    ],
+    "wave_input": [
+      "0x78c9a0",
+      "0x78caa3",
+      "a5ae7ab4e42f4b088ef4c288ef3815e582a89170360bfa0327f827a478441b05"
+    ],
+    "wave_start": [
+      "0x795a65",
+      "0x795edb",
+      "b574d71e0e4d71b609d6464990a04a67dce60d2024950ff1582f5ec9904ed17d"
+    ],
+    "wave_update": [
+      "0x788610",
+      "0x78873b",
+      "f2deef9a0ffb20373c3e4e555b2f951040dc44db4e7af55fc2a68f148f36eeb3"
+    ],
+    "ice_wave": [
+      "0x6456f0",
+      "0x645e82",
+      "b93c200562e0f1d22d25ca3f66e766053185d47fac07b173f5af7f7faed5a3fd"
+    ],
+    "ice_wave_particles": [
+      "0x44ed96",
+      "0x44ee15",
+      "b76d788369a8060cdd9e6e5451e1200b62550e73b68003fe0823563db4ad20f3"
+    ],
+    "fire_wave": [
+      "0x63ffe0",
+      "0x640320",
+      "9f62a9d1201a52a3501ce5177c4a9845784ba91eec8e0efdf3a91e87ad668744"
+    ],
+    "weapon": [
+      "0x4dcbd0",
+      "0x4dcbf2",
+      "08de10e36ffb840ce2df49ffd1a8a23a35f7445eade2cd39ee53367cae99e03e"
+    ],
+    "create": [
+      "0x4fa3a0",
+      "0x4fa610",
+      "0c606333f8b6e3d263b5f1be55c53ab9290b34cbd55cbb34dd89139bd63306c0"
+    ],
+    "coordinates": [
+      "0x4fa8f0",
+      "0x4faa29",
+      "f41541810c424a8fcfa7508f5266684368c3e6dd475516b2b96de0b9c9ef594a"
+    ],
+    "receive_hit": [
+      "0x944433",
+      "0x944890",
+      "151bce714ac28a02dab7e83874a9c9d3e2a16c8ba6f5981f1cbdc024c51c9b77"
+    ],
+    "receive_damage": [
+      "0x944890",
+      "0x944cee",
+      "f940ac9571a81ec5a02fcf5b75f80e5e50eccb61d846308420619078b8c4c74f"
+    ],
+    "receive_create": [
+      "0x944cee",
+      "0x944e50",
+      "ff0026c6fcdec104fb0c1992b29949164693515b1a67e5c1d418f14c2236a596"
+    ],
+    "attachment": [
+      "0x4a8c30",
+      "0x4a8ce0",
+      "9f29402a716dab7eb70a2cc48ba75e531761e3f0264faea05c250d65c83f2992"
+    ],
+    "flip": [
+      "0x4ba080",
+      "0x4ba0d7",
+      "0963d9fac4c711d400497026723b90edc91a5bf31349769c201d5c05966279a9"
+    ],
+    "scale": [
+      "0xaddac0",
+      "0xaddc20",
+      "1baa8417b734006355e95cc7ccc9c4b00eff5a9de756f769f32552b4b3477105"
+    ],
+    "render": [
+      "0x54a6c0",
+      "0x54aab4",
+      "5785e948f7cac359a59a1fe2a04b14fafbaefa1cb1480383aed90eb07f3334a1"
+    ],
+    "geometry": [
+      "0xbbc420",
+      "0xbbca5b",
+      "db94ab20469bddb199e62bbe6bb7228d534bb0eb331a2ed573bc267852f455fc"
+    ],
+    "blache_input": [
+      "0x791222",
+      "0x791418",
+      "a013e7a8af1448e0710d2fa8d87d3f20c2abb47e63cf38eef1266464ce844971"
+    ],
+    "blache_cast": [
+      "0x79bf1b",
+      "0x79c1f5",
+      "dfb7de36492fde94f8a05947bd6696feba3d07f0f031b36b59b7fc551a057c5a"
+    ],
+    "blache_owned_ghosts": [
+      "0x63adb0",
+      "0x63afd0",
+      "4aefc6ba6d7c0384ca415c6b6020757fdf7073f07d4205934d09b17e27cfac5e"
+    ],
+    "blache_consume": [
+      "0x63afd0",
+      "0x63b134",
+      "c565b52750f0ac43e60cf64e9fe5fa894525d4e8a2e649013a9bf92eaf921b70"
+    ],
+    "blache_attached": [
+      "0x77d8c0",
+      "0x77d9be",
+      "1ce8ed259841e2a3b236d075fdc5eb37e58dc26832741db666b74e4c7582a83e"
+    ],
+    "blache_attack": [
+      "0x63b1c0",
+      "0x63b2b0",
+      "8c41be759de41e6983bf583c805f32085b4aef0b179d7534d8cd4a131b1e7d47"
+    ],
+    "swamp_update": [
+      "0x63bd70",
+      "0x63c066",
+      "cc4759ed037ab01af616eddd7b153faa3978b7766cd6857ce4d0216593fcab1c"
+    ],
+    "ghost_disappear": [
+      "0x6404d0",
+      "0x640506",
+      "03ca7f30c10b8df4707702680040e29158d462e0c34488fcd049a2da9915d140"
+    ],
+    "rasa_disappear": [
+      "0x63e740",
+      "0x63e776",
+      "b407aeea1694cebe5ec4675fd241332aa3df1b127c122ae17148ede5ae3d3529"
+    ],
+    "ghost_step": [
+      "0x79eaf7",
+      "0x79ec2b",
+      "0120b144c9bd4e7292582c0e0776348e973cb661b855d413681dd472b89ac579"
+    ],
+    "keiga": [
+      "0x79ef0e",
+      "0x79f056",
+      "29961a144bb8f96a6aded095822068b26212f132ea169f7636aca006f1f8c536"
+    ],
+    "kalla": [
+      "0x79f910",
+      "0x79f9fc",
+      "294be8508822a85be9874b5739a1b452d8e624871e9f8367f35b3d707f2fb011"
+    ],
+    "eye_input": [
+      "0x791459",
+      "0x791540",
+      "10904f3d19e49887a098988c9d7dc57bbbdf7372f9e8c54f9a88e51c10cdb122"
+    ],
+    "eye_cast": [
+      "0x79c1f5",
+      "0x79c4ce",
+      "7d08e849cf27346c8637e5ccb27810bc7b57e0b24cad174e9ce1f12456ba9350"
+    ],
+    "eye_check": [
+      "0x77d9c0",
+      "0x77d9de",
+      "0ef2ccc2f6d31b0c15dba4e3b4c375663dd85635a059114b3defec12dc4ffbb1"
+    ],
+    "eye_attack": [
+      "0x793eae",
+      "0x793ed9",
+      "56c7040fbabe6e46228e195b76325df7875a607ed569ee38a6048495fb8f47c9"
+    ],
+    "eye_spear": [
+      "0x781514",
+      "0x7816ac",
+      "999024b98148401935f3b7ca20ae0952e6375051c1b37ca78ae0c44986cc2099"
+    ],
+    "eye_claw": [
+      "0x78c119",
+      "0x78c221",
+      "840ceca35d0d726737591ab2d4138cca54b72fd0114ca34aa5ee3c1dbe3554de"
+    ],
+    "eye_wheel": [
+      "0x7879d5",
+      "0x787a50",
+      "4b65f727a908771fd385fda82abad607741d83268f6324c47eae7ef1845ea26e"
+    ],
+    "eye_finish": [
+      "0x5c8f30",
+      "0x5c8ffb",
+      "0645cc1dc03e0bd100e6364033651c9205ab718efc78cf4b992f77debc76f3be"
+    ]
+  }
+}

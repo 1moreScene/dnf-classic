@@ -408,6 +408,14 @@ impl WeaponMastery {
     }
 }
 
+/// 职业常驻抗性和条件回避分别投影到普通属性与命中判定，不能把背击加成计入常态面板。
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct PassiveDefense {
+    pub resistances: Vec<(&'static str, i32)>,
+    pub back_stuck: f32,
+    pub counter_stuck: i32,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct EquipmentMastery {
     pub weights: [ArmorWeight; 5],
@@ -415,6 +423,7 @@ pub(super) struct EquipmentMastery {
     armor: Vec<ArmorChange>,
     critical: [f32; 4],
     guild: [i32; 4],
+    defense: PassiveDefense,
     pub weapon: WeaponMastery,
 }
 
@@ -443,8 +452,13 @@ impl EquipmentMastery {
             .map_or(0, |s| s.level_data(column, s.level, Some(modifier)));
         let critical = [186,188,178,189].map(|id| level_data(id,0) as f32 * 0.1);
         let guild = [0,1,2,3].map(|column| level_data(200,column));
+        let defense = match job {
+            0 => crate::jobs::swordman::passive_defense(skills, modifier),
+            _ => PassiveDefense::default(),
+        };
         let changed = weapon != self.weapon || armor != self.armor
-            || self.critical != critical || self.guild != guild;
+            || self.critical != critical || self.guild != guild || self.defense != defense;
+        self.defense = defense;
         self.critical = critical;
         self.guild = guild;
         self.weapon = weapon;
@@ -470,6 +484,11 @@ impl EquipmentMastery {
         for change in &self.armor {
             change.apply(a)?;
         }
+        for &(tag, value) in &self.defense.resistances {
+            a.add_base(tag, value)?;
+        }
+        a.back_stuck += self.defense.back_stuck;
+        a.counter_stuck = a.counter_stuck.wrapping_add(self.defense.counter_stuck);
         Ok(())
     }
 }

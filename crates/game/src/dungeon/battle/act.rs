@@ -143,7 +143,7 @@ impl Monster {
                 dt,
                 Some(&mut |value| {
                     footprint.position[axis] = value;
-                    map.can_place_character(&footprint, footprint.position[2], &[])
+                    map.can_place_instance(&footprint, self.data.floating_height, &[], &self.passage)
                 }),
             )?;
             self.position[axis] = motion.position;

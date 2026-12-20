@@ -1,0 +1,142 @@
+//! 5AC4A0 的范围牵引和 5AC180 逐像素移动。牵引本身不会强制受控状态。
+use super::equipment_effects::{AuraActor, object_distance, scan_due};
+use crate::combat::target_kind::TargetKind;
+use crate::world::{CNRDMap, CollisionFootprint};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy)]
+pub(crate) struct PullActor {
+    pub point: AuraActor,
+    pub kind: TargetKind,
+    pub fixture: bool,
+}
+
+/// 5AC550 进入范围时给每个目标创建独立的位移计时器和两个轴余数。
+struct PullClock {
+    last: i32,
+    fraction: [f32; 2],
+}
+
+#[derive(Default)]
+pub(crate) struct PullField {
+    pub radius: i32,
+    pub speed: [i32; 2],
+    pub maximum_z: i32,
+    last_scan: Option<i32>,
+    members: BTreeMap<[u16; 2], PullClock>,
+}
+
+impl PullField {
+    /// 5AC4A0 固定施放时的范围、速度和高度上界，源位置随角色移动。
+    pub(crate) fn new(radius: i32, speed: [i32; 2], maximum_z: i32) -> Self {
+        Self {
+            radius,
+            speed,
+            maximum_z,
+            ..Default::default()
+        }
+    }
+
+    /// 692F60、5AC3D0、5AC0F0 只为高度和距离均符合的存活敌人安装牵引，排除固定物件。
+    pub(crate) fn advance(
+        &mut self,
+        now: i32,
+        owner: AuraActor,
+        actors: &[PullActor],
+        output: &mut Vec<([u16; 2], [i32; 2])>,
+    ) {
+        if scan_due(&mut self.last_scan, now, 250) {
+            let mut previous = std::mem::take(&mut self.members);
+            for actor in actors {
+                let target = actor.point;
+                if !actor.fixture
+                    && !target.excluded
+                    && target.team != owner.team
+                    && (self.maximum_z == -1 || target.position[2] <= self.maximum_z)
+                    && object_distance(owner.position, target.position) <= self.radius
+                {
+                    self.members.insert(
+                        target.identity,
+                        previous.remove(&target.identity).unwrap_or(PullClock {
+                            last: now,
+                            fraction: [0.; 2],
+                        }),
+                    );
+                }
+            }
+        }
+        for actor in actors {
+            let p = actor.point;
+            let Some(clock) = self.members.get_mut(&p.identity) else {
+                continue;
+            };
+            if p.excluded || actor.fixture || p.team == owner.team {
+                self.members.remove(&p.identity);
+                continue;
+            }
+            let dt = now.wrapping_sub(clock.last);
+            let interval = self.speed.into_iter().max().unwrap_or_default();
+            if interval <= 0 || dt < 1000 / interval || dt <= 0 {
+                continue;
+            }
+            clock.last = now;
+            let [x, y, _] = owner.position;
+            let shift = displacement(p.position, [x, y], self.speed, dt, &mut clock.fraction);
+            if shift != [0; 2] {
+                output.push((p.identity, shift));
+            }
+        }
+    }
+}
+
+/// 5AC21E..5AC2EC 在逐轴移动之前判断是否为斜向。两轴都要移动时才乘 D156D4。
+pub(crate) fn displacement(
+    position: [i32; 3],
+    target: [i32; 2],
+    speed: [i32; 2],
+    dt: i32,
+    fraction: &mut [f32; 2],
+) -> [i32; 2] {
+    let delta = [target[0] - position[0], target[1] - position[1]];
+    let diagonal = (0..2).all(|i| delta[i] != 0 && speed[i] != 0);
+    std::array::from_fn(|i| {
+        if delta[i] == 0 || dt <= 0 {
+            return 0;
+        }
+        let n = f64::from(fraction[i])
+            + f64::from(speed[i])
+                * f64::from(dt)
+                * f64::from(0.001f32)
+                * if diagonal { f64::from(0.8f32) } else { 1. };
+        fraction[i] = n.fract() as f32;
+        let pixels = n as i32;
+        if pixels > delta[i].abs() {
+            // 5AC31E 每个像素都重查方向，等于中心时走正向，超出的偶数步相互抵消。
+            delta[i] + (pixels - delta[i].abs()) % 2
+        } else {
+            pixels * delta[i].signum()
+        }
+    })
+}
+
+/// 5AC2F4..5AC3C8 以当前足迹逐像素检查通行。一轴受阻时仍然处理另一轴。
+pub(crate) fn translate(
+    map: &CNRDMap,
+    mut foot: CollisionFootprint,
+    height: i32,
+    shift: [i32; 2],
+    objects: &[crate::world::PassiveObjectCollision],
+    passage: &crate::world::ObjectPassList,
+) -> [i32; 3] {
+    for (axis, n) in shift.into_iter().enumerate() {
+        for _ in 0..n.unsigned_abs() {
+            let mut next = foot;
+            next.position[axis] += n.signum();
+            if !map.can_place_instance(&next, height, objects, passage) {
+                break;
+            }
+            foot = next;
+        }
+    }
+    foot.position
+}

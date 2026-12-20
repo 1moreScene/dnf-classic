@@ -1,6 +1,7 @@
 //! 610710 工厂、61C110 草地局部判交和 61EB00 地图物件分段耐久。
 use super::*;
 mod devices;
+mod monster_sources;
 mod field;
 pub use field::{FieldContact, field_object};
 pub use devices::gate_keeper;
@@ -48,6 +49,7 @@ pub fn breakable(index: u32) -> Option<Breakable> {
         | 802
         | 803
         | 806..=809
+        | 817
         | 826..=828
         | 835..=836
         | 844..=846
@@ -151,6 +153,7 @@ pub(super) struct Stage {
     returning: bool,
     damaged: bool,
     device: devices::Device,
+    summons: monster_sources::Source,
     ringing: bool,
     has_box_monsters: bool,
     initial_height: i32,
@@ -582,6 +585,7 @@ impl PassiveObject {
             self.team = Some(100);
         }
         self.stage.device.last = now;
+        self.init_monster_source(now);
         match self.kind() {
             Some(Breakable::Bunker) => {
                 ensure!(
@@ -624,6 +628,8 @@ impl PassiveObject {
         }
         let slots: &[(usize, i32)] = match self.definition.index {
             240 => &[(2, 100), (3, 200)],
+            // 629750 经 +108 移除旧的第零槽，再经 +104 挂到第 100 层。
+            817 => &[(0, 100)],
             818 => &[(0, 100)],
             1026 => &[(2, 0)],
             1035 => &[(1, 100)],

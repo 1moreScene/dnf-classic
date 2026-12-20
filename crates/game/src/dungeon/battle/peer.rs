@@ -163,6 +163,7 @@ impl Monster {
         // 先安装受击状态，再以 04 校正控制端实际抽出的速度和当前位置，交接时同样适用。
         let send_state = self.state_changed || last.is_none();
         let state_first = self.reaction.axes.is_some()
+            || self.state == State::Held
             || self.bite_packet().is_some()
             || self.attack_motion.axes.is_some();
         if send_state && state_first {
@@ -173,6 +174,11 @@ impl Monster {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         self.state_changed = false;
+        if self.guard_height.is_some() {
+            for packet in self.take_guard_states() {
+                out.push(ObjectMessage::State(packet).message()?);
+            }
+        }
         out.extend(self.sync.lethal_reports.drain(..).map(HpDamagePacket::message));
         if let Some(change) = self.hp_change() {
             out.push(change.message());
@@ -211,7 +217,7 @@ impl Monster {
                     (0.0..(map.columns() * 16) as f32).contains(&x)
                         && (0.0..(map.rows() * 12) as f32).contains(&y)
                         && (z == self.position[2]
-                            || ((dying || self.state == State::Damage
+                            || ((dying || matches!(self.state, State::Damage | State::Held)
                                 || self.act_vertical.is_some()
                                 || self.attack_can_fly()?
                                 || self.summon.as_ref().is_some_and(|s| s.launch.is_some()))
@@ -260,6 +266,9 @@ impl Monster {
                 }
             }
             ObjectMessage::State(p) => {
+                if p.arguments.is_empty() && self.apply_guard_state(p.state) {
+                    return Ok(true);
+                }
                 if matches!(p.state,17|18) && self.hp>0 && self.receive_bite(p.state,&p.arguments,now)? {
                     return Ok(true);
                 }
@@ -720,6 +729,16 @@ mod tests {
     use super::*;
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
     mod pvp_field;
+    mod epidemic_rasa;
+    mod dark_moon;
+    mod ghost_step;
+    mod blache;
+    mod ghost_drive;
+    mod stand_alone_wave_tests;
+    mod object_pass_list;
+    mod asura_runtime;
+    mod reflect_guard;
+    mod wave_area;
 
     /// 用真实登记、04 与 05 消费验证暗黑雷鸣废墟的飞扑、抓住、松口与被打断。
     #[test]
@@ -909,6 +928,83 @@ mod tests {
             leader: 0,
         };
         Ok((pvf, room, battle, group))
+    }
+
+    /// 20012 由第二席创建，第一席管理怪物。双方回放 15 和 13，只有怪物控制者能结算。
+    #[test]
+    fn spirit_wave_saya_battle() -> Result<()> {
+        use crate::character::{StateRequest, state::CharacterState};
+        let (pvf, room, mut host, party) = fixture()?;
+        let mut guest = Battle::load(&pvf, &MapCatalog::load(&pvf)?, &room, false, 0)?;
+        host.install_control(11, Some(party.clone()), 0);
+        guest.install_control(22, Some(party), 0);
+        let make = |local| -> Result<PlayerCharacter> {
+            let mut p = PlayerCharacter::load_job(&pvf, 0, [180., 60., 0.], 1, 0, 60, 2)?;
+            p.runtime.network_identity = Some([0x111, 22]);
+            p.runtime.controlling = local;
+            p.objects.remote = !local;
+            p.install_skills(&pvf, &[[36, 1], [35, 1]])?;
+            for arguments in [vec![0, 0, 36, 500, 600, 0, 4, 0], vec![1]] {
+                p.receive_state(&StateRequest {
+                    state: CharacterState::Casting,
+                    arguments,
+                    priority: 1,
+                    sent: true,
+                })?;
+            }
+            Ok(p)
+        };
+        let (mut owner, mut replica) = (make(true)?, make(false)?);
+        let mut messages = vec![];
+        owner.objects.publish_creations(1, &mut messages)?;
+        assert_eq!(messages.len(), 1);
+        let body = &messages[0].body;
+        assert!(!replica.receive_mastery_object(body, 0, 0)?);
+        assert!(replica.receive_mastery_object(body, 1, 0)?);
+        assert!(!replica.receive_mastery_object(body, 1, 0)?);
+        let [x, y, z] = owner.objects.instances[0].position();
+        for (battle, actor) in [(&mut host, &mut replica), (&mut guest, &mut owner)] {
+            let m = &mut battle.monsters[0];
+            m.position = [x as f32, y as f32, z as f32];
+            m.hp = 100000;
+            m.set_master(Some(11), 0);
+            actor.objects.advance_with_source(0, [0; 3], true, None, Some(crate::skill::SkillSource {
+                skills: &actor.runtime.skills, modifier: &mut actor.skill_environment.modifier,
+            }))?;
+            let o = &mut actor.objects.instances[0];
+            assert_eq!((o.definition.index, o.position()), (20012, [x, y, z]));
+            let hit = o.area_contact([x + 250, y, 70], false).unwrap();
+            assert_eq!(hit.origin[2], 70.);
+            assert!(o.area_contact([x + 251, y, 0], false).is_none());
+            assert!(o.area_contact([x, y, 71], false).is_none());
+            assert!(o.attack_boxes().is_empty());
+            let atk = o.attack.as_mut().unwrap();
+            assert_eq!(atk.damage_bonus, 5);
+            let freeze = &atk.active_status[0];
+            assert_eq!(
+                (freeze.level, freeze.duration, freeze.probability),
+                (33, 2053, 127. * 0.1)
+            );
+            atk.stuck = -100.;
+        }
+        guest.resolve_controlled_areas(&mut owner, 0, true)?;
+        assert!(guest.hits.is_empty());
+        host.resolve_controlled_areas(&mut replica, 0, true)?;
+        host.resolve_controlled_areas(&mut replica, 0, true)?;
+        assert_eq!(host.hits.len(), 1);
+        let packet = host.hits.pop().unwrap();
+        assert!(!packet.stuck);
+        assert!(host.monsters[0].hp < 100000);
+        assert!(!guest.receive_area_hit(33, &mut owner, &packet)?);
+        assert!(!guest.receive_hit(&mut owner, packet.clone())?);
+        assert!(guest.receive_area_hit(11, &mut owner, &packet)?);
+        assert!(!guest.receive_area_hit(11, &mut owner, &packet)?);
+        assert_eq!(guest.monsters[0].hp, 100000);
+        for (now, active) in [(999, false), (1007, true), (1999, false), (2000, true)] {
+            replica.objects.advance(now, [0; 3], true)?;
+            assert_eq!(replica.objects.instances[0].area_due(), active);
+        }
+        Ok(())
     }
 
     /// 真实右门 TIL 覆盖第二只战士脚底。只有控制端选点，普通合法点不变。
@@ -1636,7 +1732,7 @@ mod tests {
             &Doc::paths(&pvf)?,
             &info,
             &maps.monster_tables,
-            &maps.reaction_rules,
+            &maps.monster_resources,
             Origin::Map(room.monster_difficulty, room.start.map_random_seed),
         )?);
         let mut player = actor(&pvf, 11, [500, 180, 0])?;
@@ -2424,7 +2520,7 @@ mod tests {
             custom: None,
         };
         assert!(Monster::strike(
-            (&m.data, MONSTER), &m.data.attacker, m.identity(), m.position(), &mut vec![],
+            (&m.data, MONSTER, m.attack_stuck_penalty()), &m.data.attacker, m.identity(), m.position(), &mut vec![],
             &mut player, &battle.rules, &attack, 1, hit, &mut battle.effects,
         )?.0);
         assert_eq!(player.runtime.hp.value, player_hp);
@@ -2469,7 +2565,7 @@ mod tests {
             facing: player.runtime.resources.facing, custom: None,
         };
         let (stuck, _) = Monster::strike(
-            (&m.data, MONSTER), &m.data.attacker, m.identity(), m.position(), &mut vec![],
+            (&m.data, MONSTER, m.attack_stuck_penalty()), &m.data.attacker, m.identity(), m.position(), &mut vec![],
             &mut player, &battle.rules, &attack, 1, contact, &mut battle.effects,
         )?;
         assert!(!stuck);
@@ -2855,7 +2951,7 @@ mod tests {
                     direction: dir, facing: dir.opposite(), custom: None,
                 };
                 let (_, pause) = Monster::strike(
-                    (&m.data, flags), &m.data.attacker, m.identity(), m.position(), &mut vec![],
+                    (&m.data, flags, m.attack_stuck_penalty()), &m.data.attacker, m.identity(), m.position(), &mut vec![],
                     &mut p, &battle.rules, &atk, 1, contact, &mut battle.effects,
                 )?;
                 if let Some(ms) = pause {
@@ -2932,7 +3028,7 @@ mod tests {
             let mut args = vec![];
             for (p, local) in [(&mut source, true), (&mut peer, false)] {
                 p.runtime.controlling = local;
-                p.install_skills(&pvf, &[[58, 1]])?;
+                p.install_skills(&pvf, &[[58, 1], [47, 1]])?;
                 let id = p.runtime.network_identity.unwrap();
                 let state = CharacterState::JobSpecific(32);
                 p.receive_state(&StateRequest {
@@ -2941,6 +3037,7 @@ mod tests {
                     priority: 0,
                     sent: true,
                 })?;
+                assert_eq!(p.runtime.common_skills.wave_mark_count(), 0);
                 let packet = hit::contact_packet(
                     p,
                     id,
@@ -2985,7 +3082,14 @@ mod tests {
                     priority: 4,
                     sent: true,
                 };
+                assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
                 assert!(p.receive_state(&duplicate).is_err());
+                assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
+                let additions = p.runtime.resources.outputs.iter().filter(|event| matches!(
+                    event, crate::character::runtime_resources::ActionOutput::SoundResource(name)
+                        if name == "WAVE_CARVING"
+                )).count();
+                assert_eq!(additions, 1);
                 assert!(!p.runtime.hit_enabled && !p.runtime.attack_enabled);
             }
             let mut created = 0;
@@ -5469,8 +5573,20 @@ mod tests {
                                         .collect::<Vec<_>>(),
                                     "{id}"
                                 );
-                                m.advance_equipment(applied.duration, false)?;
+                                let duration = applied.duration;
+                                let sleep = kind == crate::character::active_status::ActiveStatus::Sleep;
+                                if sleep {
+                                    // 睡眠在状态四开始计时。补齐正常战斗的倒地动作，下一条装备独立从待机开始。
+                                    m.advance_equipment(0, true)?;
+                                    m.advance_sleep(0)?;
+                                    assert_eq!(m.state, State::Damage);
+                                    m.advance_equipment(0, false)?;
+                                }
+                                m.advance_equipment(duration, false)?;
                                 assert!(m.status_kinds().is_empty(), "{id} {kind:?}");
+                                if sleep {
+                                    m.switch(State::Waiting, duration)?;
+                                }
                             }
                             _ => {}
                         }
@@ -5772,7 +5888,7 @@ mod tests {
         for controlling in [false, true] {
             player.runtime.controlling = controlling;
             Monster::strike(
-                (&m.data, MONSTER),
+                (&m.data, MONSTER, m.attack_stuck_penalty()),
                 &m.attack_values(),
                 id,
                 m.position(),

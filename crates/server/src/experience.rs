@@ -32,7 +32,7 @@ impl Progression {
         self.points.award(1, level, 0)
     }
     /// 只把目标等级换算成原表经验，不直接覆盖角色等级或已发 SP 记录。
-    #[cfg(any(feature = "gm-api", all(debug_assertions, not(feature="packaged"))))]
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(super) fn required_for_level(&self, level: u8, total: u32) -> Result<u32> {
         self.levels.required_for_level(level, total)
     }
@@ -281,31 +281,11 @@ impl Session {
 pub(super) struct Request {
     amount: u32,
     reply: mpsc::Sender<Result<String>>,
-    #[cfg(feature = "gm-api")]
-    gm: Option<(i64, dnf_gm_api::model::Action)>,
 }
 
 impl Request {
-    /// GM 和控制台共用连接队列；角色主键必须在消费时再次核对。
-    #[cfg(feature = "gm-api")]
-    pub(super) fn gm(
-        id: i64,
-        action: dnf_gm_api::model::Action,
-        reply: mpsc::Sender<Result<String>>,
-    ) -> Self {
-        Self {
-            amount: 0,
-            reply,
-            gm: Some((id, action)),
-        }
-    }
     /// 玩家连接线程串行提交奖励，控制台错误不终止游戏会话。
     pub(super) fn complete(self, session: &mut Session, shared: &Shared) {
-        #[cfg(feature = "gm-api")]
-        if let Some((id, action)) = self.gm {
-            let _ = self.reply.send(session.gm_apply(shared, id, action));
-            return;
-        }
         let _ = self
             .reply
             .send(session.award_experience(shared, self.amount));
@@ -320,14 +300,6 @@ pub(super) fn request(shared: &Shared, name: &str, amount: u32) -> Result<String
         .lock()
         .map_err(|_| anyhow::anyhow!("频道状态不可用"))?
         .parties
-        .request_experience(
-            name,
-            Request {
-                amount,
-                reply,
-                #[cfg(feature = "gm-api")]
-                gm: None,
-            },
-        )?;
+        .request_experience(name, Request { amount, reply })?;
     result.recv().context("角色已离线，未收到结算结果")?
 }

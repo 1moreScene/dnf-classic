@@ -10,6 +10,16 @@ pub(crate) enum TargetKind {
 }
 
 impl TargetKind {
+    /// 63B805、5C9A4E 共用地狱怪物、+630、3/8、12h 标签的倍率优先级。
+    pub(crate) fn slow_rate(self, armor: bool, rates: [f32; 3]) -> f32 {
+        match self {
+            Self::Hell | Self::Boss => rates[1],
+            Self::Special => rates[0],
+            _ if armor => rates[2],
+            _ => 1.,
+        }
+    }
+
     /// 501350 为 CNMonster 虚表 +630，比较的是怪物脚本编号而非房间分配的唯一编号。
     pub(crate) fn monster(index: u32, kind: u8, hell: bool, categories: &[usize]) -> Self {
         if hell {

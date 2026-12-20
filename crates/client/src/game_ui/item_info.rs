@@ -493,7 +493,7 @@ impl ItemInfoReport {
     }
 }
 
-/// GM Tool 等离屏消费者复用 42、119 号说明窗的组行、字体和绘制，不另译一套物品属性。
+/// 离屏预览复用 42、119 号说明窗的组行、字体和绘制，不另译一套物品属性。
 pub fn render_item_info(
     assets: &mut Assets,
     font: &mut Font,

@@ -53,7 +53,7 @@ python -X utf8 tools/package_windows.py
 
 也可以用 `--iscc` 指定 ISCC.exe 的路径。脚本按工作区版本号构建 Release，在临时目录静默安装并逐文件校验资源，验证注册、建角、入城和重启后读档。通过后将简体中文安装包、单文件服务端和 SHA256SUMS.txt 写入 `artifacts/release/<版本号>/windows-x64/`。使用 `--verify-only` 可对已有发布包和当前资源重新验证。安装包不含本机键位、DNF.cfg、角色库和私钥。
 
-在同一 Windows 用户下，将 `dnf-server.exe` 放在可写目录并启动，再运行安装好的客户端。两端默认使用 `localhost:18002`，仅监听本机。若端口已被开发服占用，先关闭开发服。验证脚本遇到占用会选用临时回环端口。首次进入请注册账号。服务端已内嵌 Script.pvf、Strings/etc.txt 和 Strings/quest.txt，数据库保存在 EXE 同级的 `runtime/characters.sqlite`，本机回环证书和私钥保存在 `%LOCALAPPDATA%\dnf-classic\runtime\tls`。升级时关闭服务端并备份 runtime，只替换 EXE。此构建不启用 GM API。
+在同一 Windows 用户下，将 `dnf-server.exe` 放在可写目录并启动，再运行安装好的客户端。两端默认使用 `localhost:18002`，仅监听本机。若端口已被开发服占用，先关闭开发服。验证脚本遇到占用会选用临时回环端口。首次进入请注册账号。服务端已内嵌 Script.pvf、Strings/etc.txt 和 Strings/quest.txt，数据库保存在 EXE 同级的 `runtime/characters.sqlite`，本机回环证书和私钥保存在 `%LOCALAPPDATA%\dnf-classic\runtime\tls`。升级时关闭服务端并备份 runtime，只替换 EXE。
 
 ## 换电脑开发
 
@@ -87,14 +87,6 @@ Linux/macOS 将 Python 路径换为 `.venv/bin/python`。本机配置中的相�
 NPK / IMG 单独运行 `.venv\Scripts\python -X utf8 tools/verify_npk_img.py`，核对全部 NPK 正文、IMG 帧字段及派生偏移，并用独立 Python 解压逐包分类样本。工具区分原始安装与已有维护记录的版本；两种版本均须逐包匹配已记录哈希和对应诊断，未知改动仍失败。本机 `congcong.img` 已按用户确认从源包移除；按需重打包的原始异常素材仍用于精确重现其边界错误，运行时不添加兼容规则。接口、命令及验证范围见 [Rust NPK / IMG 读取器](docs/resources/npk-img-rust.md)，素材修改见[版本记录](docs/versions/npk-maintenance.md)。
 
 IMG 压缩编号 1 已依据[本地 EXE 专项证据](docs/resources/img-compression-1.md)实现短头、正文坐标和原始像素读取；当前素材无此编号样本，另用受限指令解释和构造数据验证，保留纹理输入路径的限制。
-
-## GM Tool
-
-`gm-tool/` 是可单独复制和建仓库的 React + TypeScript 项目，使用自己的 Node.js 服务运行，不属于 Cargo workspace。可在 VS Code 调试面板选择 `GM Tool`，或单独打开该目录后按 F5；启动、停止和重启工具均不改变游戏服务的生命周期。独立使用方式见 [GM Tool](gm-tool/README.md)。
-
-在 VS Code 选择 **DNF：服务端 + GM Tool** 后按 F5，两者同时启动，自动打开页面并连接，无需填写地址。原有 **DNF：服务端** 和 **DNF：客户端 + 服务端** 也会自动启用管理 API；单独启动 **GM Tool** 时自动连接，服务重启后自动重连。
-
-游戏侧的 HTTP 管理 API 位于 `crates/gm-api`，复用角色结算与客户端物品说明绘制。启动器将 API 就绪地址发布到当前用户状态目录的 `gm-tool/management-api.json`，独立工具按[公开契约](gm-tool/docs/management-api.md)发现服务。API 不读取或托管工具页面，游戏服务无需安装 Node.js 或存在 `gm-tool/` 目录。命令行可用 `python -X utf8 tools/start_dnf.py --server-only --gm-api` 启用和发布，需先以 `gm-api` feature 构建服务端。
 
 ## 使用 PVF 工具
 
@@ -179,8 +171,6 @@ Remove-Item Env:DNF_TEST_GPU, Env:DNF_RENDERER
 - `DNF：客户端 + 服务端`：点击绿色启动按钮或按 `F5`，先构建两端并启动服务端；收到实际监听成功的输出后，再打开客户端登录页。
 - `DNF：客户端`：连接已经运行的服务端，单独启动客户端窗口。
 - `DNF：服务端` 单独启动服务端，日志显示在本次启动的集成终端。
-- `GM Tool`：只构建并启动独立管理工具，就绪后自动在默认浏览器打开页面并连接游戏服务；服务尚未启动时自动等待，服务重启后自动重连。支持调试工具栏重启，并自动打开本次新地址及连接；游戏服务继续运行。
-- `DNF：服务端 + GM Tool`：同时运行上述服务端与工具配置，一次 F5 完成启动、打开页面和连接。
 
 开发版双开时，两端都用普通客户端。在进攻方聊天框输入 `//ping 40`，仅在决斗对战期间给本机入站对等数据报增加 40 毫秒延迟。输入 `//ping 0` 关闭。详见[实机验证扯技](docs/pvf-script/pvp.md#实机验证扯技)及[原版与参考服命令清单](docs/resources/gm-commands.md)。
 
@@ -190,7 +180,7 @@ Remove-Item Env:DNF_TEST_GPU, Env:DNF_RENDERER
 
 F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--console`。在 VS Code 底部选择「终端」，切到打印了 `listening` 的服务端终端。输入 `help` 查看命令。角色进入城镇后可输入 `exp 角色名 10000`。调试控制台不会将输入发送到服务端。
 
-五项游戏配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。独立 `GM Tool` 使用内置 Node.js 调试器，只运行 `gm-tool/server.mjs`；其构建任务只处理该工具目录的 npm 依赖与前端。
+五项游戏配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
 
 所有 F5 客户端入口在构建后，经 `tools/start_dnf.py` 将 EXE 和已有 PDB 复制到本次独占的 `artifacts/client-launch/` 子目录运行，退出后清理该副本。这样可同时打开多个客户端，已有窗口不会锁住 `target/debug/dnf-client.exe` 而阻止下次构建。独立客户端命令为 `python -X utf8 tools/start_dnf.py --client-only`；附加参数放在 `--` 后，例如 `--client-only -- --action-test --job 0`。直接执行 `cargo run` 仍会运行构建目录中的 EXE；已有此类窗口时，首次改用 F5 前需先关闭它们。
 

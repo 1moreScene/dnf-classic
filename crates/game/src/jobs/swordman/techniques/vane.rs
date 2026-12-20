@@ -393,6 +393,9 @@ impl Techniques {
         if !caught {
             res.play("SM_YEOLPA_UP");
             res.play("UPPER_SLASH_02");
+        } else {
+            // 7978E4 位于直击控制端分支之外。抓取确认时两端各追加一枚，试探和下劈不追加。
+            super::asura::grant_mark(r, modifier, r.resources.now_ms)?;
         }
         Ok(())
     }

@@ -222,10 +222,11 @@ impl ObjectWorld {
         }
     }
 
-    /// 原物件以自己的位置做 250 毫秒扫描，角色移动不拖动范围中心。
-    pub fn advance_object_auras(&mut self, now: i32, team: u16, actors: &[AuraActor]) {
+    /// 原物件以自己的位置做独立扫描，角色移动不拖动范围中心。
+    pub(crate) fn scan_object_auras(&mut self, now: i32, team: u16, actors: &[AuraActor],
+        changes: &mut crate::character::equipment_effects::AuraChanges) {
         for o in &mut self.instances {
-            if !o.dead && o.khazan.is_some(){o.scan_khazan(now,team,actors);}
+            if !o.dead && o.khazan.is_some(){o.scan_khazan(now,team,actors,changes);}
             if o.dead || o.received_state != Some(3) || o.will_driver.is_none() {
                 continue;
             }

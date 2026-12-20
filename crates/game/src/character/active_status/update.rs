@@ -109,11 +109,8 @@ impl CharacterRuntime {
         if self.has_active_status(Freeze) && attack.elemental_properties.contains(&fire) {
             self.remove_active_status(Freeze, true)?;
         }
-        if self.has_active_status(Sleep)
-            && self.action.state == CharacterState::Damage
-            && self.action.damage_phase == crate::character::state::DamagePhase::Recovery
-            && attack.damage_reaction != 0
-        {
+        let phase = (self.action.state == CharacterState::Damage).then_some(self.action.damage_phase);
+        if self.resources.statuses.wakes_on_attack(phase, attack.damage_reaction) {
             self.remove_active_status(Sleep, true)?;
         }
         // 与 DamageEvent::initial_character 一致，当前角色接收者属于 [human armor]。
@@ -241,7 +238,7 @@ pub(crate) struct StatusTick {
     pub owner: Option<[u16; 2]>,
     immediate: bool,
     blood: bool,
-    removed: Vec<ActiveStatus>,
+    pub(crate) removed: Vec<ActiveStatus>,
 }
 impl ActiveStatuses {
     /// 529810 的时间与分段伤害，非控制端也推进时间，绝不主动扣血。

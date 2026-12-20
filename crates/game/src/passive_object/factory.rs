@@ -91,7 +91,7 @@ impl PassiveObject {
     /// 641AF0 末尾二百毫秒同时修改主体和附层透明度。
     pub fn grand_wave_alpha(&self, now: i32) -> Option<u8> {
         if !matches!(self.definition.class, Class::GrandWave(_)) { return None; }
-        let remaining = self.particle.as_ref()?.life? - now.wrapping_sub(self.motion.spawn.at);
+        let remaining = self.particle.as_ref()?.life? - self.motion.elapsed_ms(now);
         Some(crate::numeric::truncate_i32(crate::random::interpolate_range(0., 255., remaining, 200)) as u8)
     }
 
@@ -143,8 +143,11 @@ impl PassiveObject {
 }
 pub(super) enum Class {
     WillDriver(Vec<AttachedClip>),
+    KallaShadow(Box<[EffectClip; 2]>),
+    KallaFire(Vec<AttachedClip>),
     CNGhost(Box<khazan::FieldMotions>),
     CNEpidemicRasaCreater(Box<khazan::FieldMotions>),
+    CNEpidemicRasa(Box<epidemic_rasa::Motions>),
     Generic,
     Blast(Vec<AttachedClip>),
     ChargeCrashSub,
@@ -155,6 +158,7 @@ pub(super) enum Class {
     Hellbenter(Vec<AttachedClip>,Box<AttackInfo>,Box<hellbenter::Sources>),
     OutRageFloor(Vec<AttachedClip>, Box<EffectClip>),
     BloodyRave,
+    StandAloneWave,
     OutRageBlood(Box<eruption::Eruption>),
     BlastBlood(Vec<AttachedClip>, Option<Box<[EffectClip;2]>>),
     GrabBlastBlood(Vec<AttachedClip>),
@@ -162,7 +166,14 @@ pub(super) enum Class {
     HundredSword(Box<[AttachedClip; 3]>),
     HopSmashSub(Box<[EffectClip; 2]>),
     NormalWave,
+    ShockWaveArea(Box<wave_area::Resources>),
+    WaveSpinArea(Box<wave_area::Resources>),
+    WaveEye(Box<wave_eye::Sources>),
+    ReflectGuardBead(Box<[EffectClip;2]>),
+    IceWave(Box<[Arc<crate::particle_scene::GraphicSource>; 3]>),
+    FireWaveBig(AttachedClip),
     VaneSlash(Box<(AttachedClip,AttackInfo)>),
+    CNGhostHardAttackCharge(Box<ghost_drive::Resources>),
     GoreCross,
     IllusionMelee,
     IllusionWave([AttachedClip;2],EffectClip),
@@ -234,6 +245,16 @@ impl Class {
             }
             // 5FBD90、5FCA90 的参数分别是百分比修正和固定伤害。
             20015 => Self::TombStone(Box::new(tombstone::skill(pvf)?)),
+            20045 | 20046 => Self::KallaShadow(Box::new([
+                EffectClip::load(pvf, "character/swordman/effect/animation/kalla/expeffect1.ani")?,
+                EffectClip::load(pvf, "character/swordman/effect/animation/kalla/expeffect2.ani")?,
+            ])),
+            20047 => {
+                ensure!(d.motions.len() >= 3, "missing Kalla fire layers");
+                Self::KallaFire(d.motions.iter().zip([1, 2, 3])
+                    .map(|(name, layer)| AttachedClip::load(pvf, owner, name, 0, layer))
+                    .collect::<Result<_>>()?)
+            }
             20020 => Self::DashAttackMultiHitSub,
             20030 => Self::ChargeCrashSub,
             20059 => Self::BluntMasterySub,
@@ -261,14 +282,17 @@ impl Class {
                     AttachedClip::load(pvf,owner,name,0,layer)).collect::<Result<_>>()?,hit)
             }
             20018 => Self::ReleaseWave,
+            20023 => Self::CNGhostHardAttackCharge(ghost_drive::Resources::load(pvf,owner,d)?),
             20008 | 20019 => Self::GrandWave(AttachedClip::load(pvf, owner,
                 d.motions.first().context("missing grand wave layer")?, 0, 2)?),
             20011..=20013 => Self::CNGhost(khazan::FieldMotions::ghost(pvf, owner, &d.motions)?),
             20040 => Self::CNEpidemicRasaCreater(khazan::FieldMotions::rasa(pvf, owner, &d.motions)?),
+            20042 => Self::CNEpidemicRasa(epidemic_rasa::Motions::load(pvf, owner, &d.motions)?),
             20043 => Self::OutRageFloor(d.motions.iter().enumerate().map(|(i,name)|
                 AttachedClip::load(pvf,owner,name,0,i as i32+1)).collect::<Result<_>>()?,
                 Box::new(EffectClip::load(pvf,"passiveobject/character/swordman/animation/outragebreak/floor_impact_ldodge.ani")?)),
             20041 => Self::BloodyRave,
+            20027 => Self::StandAloneWave,
             20044 => Self::OutRageBlood(Box::new(eruption::Eruption::load(pvf)?)),
             20052 => {
                 ensure!(d.motions.len()==10,"invalid hellbenter motions");
@@ -286,7 +310,28 @@ impl Class {
                 Self::VaneSlash(Box::new((clip,attack)))
             }
             20001 => Self::NormalWave,
+            20021 => Self::ShockWaveArea(wave_area::Resources::load(pvf,owner,d,false)?),
+            20038 => Self::WaveSpinArea(wave_area::Resources::load(pvf,owner,d,true)?),
+            // 44ED96..44EE10 注册的三个发射器，与追踪冰柱共用资源来源。
+            20002..=20007 => {
+                let particle = |suffix: &str| crate::particle_scene::GraphicSource::load(pvf,
+                    &relative(owner, &format!("Particle/IceWaveParticle{suffix}.ptl"))?.to_ascii_lowercase());
+                Self::IceWave(Box::new([particle("Smoke")?, particle("")?, particle("Star")?]))
+            }
+            // 6401D5、6402F5 把第零附层装在主体之前，两个对象各自使用 OBJ 的独立 ATK。
+            20024 | 20025 => Self::FireWaveBig(AttachedClip::load(
+                pvf,
+                owner,
+                d.motions.first().context("missing fire wave back layer")?,
+                0,
+                -1,
+            )?),
             20028 => Self::GoreCross,
+            20032 => Self::ReflectGuardBead(Box::new([
+                EffectClip::load(pvf,"passiveobject/character/swordman/animation/reflectguardbead/eg-ball-end.ani")?,
+                EffectClip::load(pvf,"passiveobject/character/swordman/animation/reflectguardbead/damage.ani")?,
+            ])),
+            20055..=20058 => Self::WaveEye(Box::new(wave_eye::Sources::load(pvf, index, owner, d)?)),
             20051 => Self::HundredSword(Box::new([
                 AttachedClip::load(pvf,owner,"Animation/HundredSwordHitLayer.ani",0,1)?,
                 AttachedClip::load(pvf,owner,"Animation/HundredSwordHitDisappear1.ani",0,1)?,
@@ -634,6 +679,12 @@ impl PassiveObject {
     /// 646610 非 STUCK 时在接触框的 X、Z 中点和目标 Y 上创建独立命中动画。
     pub(crate) fn contact_effect(&mut self,contact:crate::collision::CollisionBox,target:[i32;3],now:i32)->Result<()>{
         let [_, y, z]=target;
+        if self.bead.is_some() {
+            self.bead_contact(contact,now)?;
+        }
+        if matches!(self.definition.class, Class::KallaShadow(_)) {
+            self.kalla_explosion(now)?;
+        }
         if let Class::BlastBlood(_,Some(clips))=&self.definition.class && z == 0 {
             for clip in clips.iter() {
                 self.contact_effects.push(clip.place(now,target,self.motion.right)?);
@@ -651,6 +702,7 @@ impl PassiveObject {
     /// 650FD0 在公共 4AA6D0 之前播放独立的命中效果。
     pub(super) fn class_hit(&mut self) -> Result<()> {
         match &self.definition.class {
+            Class::WaveSpinArea(_) => self.wave_spin_hit()?,
             Class::MountSub(_) => self.class_sound("CV_HIT_FIN"),
             // 648C49 将成功命中音效写入 +7C8。
             Class::TombStone(_) => self.class_sound("TOMBSTONE_DROP"),
@@ -750,8 +802,8 @@ impl PassiveObject {
                 }
                 self.attack.as_mut().context("missing blood blast attack")?.damage = self.level as f32;
             }
-            Class::BloodyRave => {
-                self.attack.as_mut().context("missing bloody rave attack")?.damage_bonus=self.level;
+            Class::BloodyRave | Class::StandAloneWave => {
+                self.attack.as_mut().context("missing swordman attack")?.damage_bonus=self.level;
             }
             Class::OutRageBlood(_) | Class::ReleaseWave | Class::ChargeCrashSub | Class::BluntMasterySub | Class::HopSmashSub(_) | Class::AshenForkSub => {
                 // 602FF5 → 5EC9D0 也用创建参数写固定伤害。
@@ -788,6 +840,11 @@ impl PassiveObject {
                 self.last_class_reset = now.wrapping_add(start);
             }
             Class::KagelBomb(_) => self.class_sound("BOMB_EXPLOSION"),
+            Class::KallaShadow(_) => self.class_sound("KALA_THROW"),
+            Class::KallaFire(layers) => {
+                self.attack.as_mut().context("missing Kalla fire ATK")?.damage = self.level as f32;
+                self.attached.push(layers[0].start(self.motion.spawn.at, 0.)?);
+            }
             Class::EarthFire(_) => {
                 // 6167AA 的有时限构造。6B77E0 先插值，再以 2000 为模作随机偏移。
                 let data = &self.definition.document.int_data;
@@ -821,6 +878,8 @@ impl PassiveObject {
                         let mut clock = CNRDAnimation::new(clip.clip.clone(), now)?;
                         clock.advance(now)?;
                         self.attached.push(AttachedAnimation {
+                            offset: [0; 2],
+                            scale: 1.,
                             ground: false,
                             path: clip.path.clone(),
                             clock,
@@ -853,7 +912,10 @@ impl PassiveObject {
                     .damage_bonus = self.level;
                 self.class_sound("VOID");
             }
-            Class::IceWaveUp => self.class_sound("G_ICEWAVE_MOVING"),
+            Class::IceWaveUp | Class::IceWave(_) => self.class_sound("G_ICEWAVE_MOVING"),
+            Class::FireWaveBig(back) => {
+                self.attached.push(back.start(self.motion.spawn.at, 0.)?);
+            }
             Class::IceNiddleGroup => {
                 let values = &self.definition.document.int_data;
                 self.attack.get_or_insert_with(AttackInfo::default).damage =
@@ -1062,6 +1124,7 @@ impl PassiveObject {
         match &self.definition.class {
             Class::Hellbenter(..) => self.advance_column(now,frame,finished)?,
             Class::VaneSlash(_) => self.advance_vane(now)?,
+            Class::KallaFire(_) => self.advance_kalla(now)?,
             // 6B52C0、6B59D3。第一层注销后由控制端广播销毁，副本等待原 17h。
             Class::Blast(_) if self.level == 2 && controls
                 && !self.attached.iter().any(|layer| layer.layer == -1) =>
@@ -1096,6 +1159,8 @@ impl PassiveObject {
                     self.destroy()?;
                 }
             }
+            // 64054C 核对控制权，640566 在主体结束后由控制端销毁。
+            Class::CNGhostHardAttackCharge(_) if finished && controls => self.destroy()?,
             Class::ReleaseWave | Class::NormalWave | Class::ChargeCrashSub | Class::Laser(_) | Class::KagelBomb(_) if finished => {
                 self.destroy()?
             }
@@ -1166,6 +1231,8 @@ impl PassiveObject {
             Class::LaunchJol { moving, fire, .. } if !self.class_emitted && self.particle.is_some() => {
                 // 69B9FD 已安装装备 PTL 时跳过 69B7EA 的技能投射物创建，直接换两层移动动画。
                 let attachment = AttachedAnimation {
+                    offset: [0; 2],
+                    scale: 1.,
                     ground: false,
                     path: fire.path.clone(),
                     clock: CNRDAnimation::new(fire.clip.clone(), now)?,

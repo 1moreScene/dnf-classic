@@ -1607,6 +1607,15 @@ impl Battle {
                 now,
             )?;
             a.advance(target, map, now, !others.is_empty())?;
+            // 两端跟随当前坐标。只有控制席维护状态九，释放和地图通行复用普通角色的对象拘束。
+            if a.player.runtime.controlling || a.player.runtime.action.state == crate::character::state::CharacterState::Down {
+                let wave=std::iter::once(player).chain(others.iter().copied())
+                    .chain(before.iter().chain(after.iter()).map(|a|&a.player))
+                    .find_map(|source|source.body_hold(a.identity()));
+                if a.player.runtime.update_body_hold(wave.flatten(),map,wave.is_some(),false,None) {
+                    a.player.apply_state_notification((!others.is_empty()).then_some(&mut a.outgoing))?;
+                }
+            }
             if a.hostile()
                 && a.player.runtime.controlling
                 && !a.reported

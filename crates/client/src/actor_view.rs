@@ -26,17 +26,46 @@ use dnf_pvf::{
 };
 use std::collections::BTreeMap;
 
+impl Scene {
+    /// 579160、579400 的头顶图标跟随持有者。仅主图逐帧替换，光晕与附层保留原 ANI。
+    pub(crate) fn add_common_visual(
+        &mut self,
+        assets: &mut Assets,
+        world: &MapScene,
+        name: String,
+        base: [i32; 3],
+        visual: &dnf_game::jobs::common::Visual,
+    ) -> Result<()> {
+        let pos = std::array::from_fn(|i| base[i] + visual.offset[i]);
+        let id = self.add_control(
+            Control::new(
+                name,
+                world.screen_position(pos, Layer::Normal),
+                Parameters::Animation { path: visual.path.into() },
+            )?,
+            assets,
+        )?;
+        self.sync_game_animation(id, &visual.animation, false, 1.)?;
+        if let Some(frame) = visual.icon {
+            self.players[id.index()].as_mut().context("missing buff animation")?
+                .image_override = Some(("Common/CommonEffect/BuffIcon.img".into(), frame));
+        }
+        Ok(())
+    }
+}
+
 /// 绘制顺序为霸体、取消帧、当前外观。每个对象只记录一次层范围，不复制角色控件。
 pub(crate) struct BodyEffects {
     armor: Option<ArmorFrame>,
     cancel: Option<(Frame, CancelFrame)>,
+    redraw: Option<(usize, [u8; 4])>,
     layers: usize,
     body: usize,
 }
 impl BodyEffects {
     /// 怪物的主体和装备沿用与角色相同的八向剪影绘制。
     pub(crate) fn monster(armor: ArmorFrame, layers: usize, body: usize) -> Self {
-        Self { armor: Some(armor), cancel: None, layers, body }
+        Self { armor: Some(armor), cancel: None, redraw: None, layers, body }
     }
 
     /// 原 AD8760 从负层遍历到主体、非负层。开启过滤时负层首帧为 LINEARDODGE
@@ -48,6 +77,9 @@ impl BodyEffects {
         assets: &mut Assets,
         canvas: &mut Canvas,
     ) -> Result<()> {
+        if let Some((start, rgba)) = self.redraw {
+            return draw_body_pass(scene, start..start + self.layers, assets, canvas, rgba, [0; 2]);
+        }
         let mirrored = scene.mirrored_animations.contains(&first);
         let position = scene.states[first].position;
         if let Some(armor) = self.armor {
@@ -126,31 +158,44 @@ pub(crate) fn draw_body_outline(
             if dx == 0 && dy == 0 {
                 continue;
             }
-            for i in layers.clone() {
-                let state = &scene.states[i];
-                if !state.alive || !state.visible {
-                    continue;
-                }
-                let player = scene.players[i].as_ref().context("missing outline layer")?;
-                let raw = &player.clip.frames[player.state.frame];
-                let visual;
-                let frame = if raw.interpolate {
-                    visual = player.visual();
-                    &visual
-                } else {
-                    raw
-                };
-                let [x, y] = state.position;
-                draw_silhouette(
-                    frame,
-                    assets,
-                    canvas,
-                    [x.saturating_add(dx), y.saturating_add(dy)],
-                    scene.mirrored_animations.contains(&i),
-                    Silhouette::Monochrome(rgba),
-                )?;
-            }
+            draw_body_pass(scene, layers.clone(), assets, canvas, rgba, [dx, dy])?;
         }
+    }
+    Ok(())
+}
+
+/// AD8760 末参数为零时递归绘制全部穿戴层，颜色不继承主体当前的透明度掩码。
+fn draw_body_pass(
+    scene: &Scene,
+    layers: std::ops::Range<usize>,
+    assets: &mut Assets,
+    canvas: &mut Canvas,
+    rgba: [u8; 4],
+    [dx, dy]: [i32; 2],
+) -> Result<()> {
+    for i in layers {
+        let state = &scene.states[i];
+        if !state.alive || !state.visible {
+            continue;
+        }
+        let player = scene.players[i].as_ref().context("missing body layer")?;
+        let raw = &player.clip.frames[player.state.frame];
+        let visual;
+        let frame = if raw.interpolate {
+            visual = player.visual();
+            &visual
+        } else {
+            raw
+        };
+        let [x, y] = state.position;
+        draw_silhouette(
+            frame,
+            assets,
+            canvas,
+            [x.saturating_add(dx), y.saturating_add(dy)],
+            scene.mirrored_animations.contains(&i),
+            Silhouette::Monochrome(rgba),
+        )?;
     }
     Ok(())
 }
@@ -314,6 +359,7 @@ impl ActorView {
         actor: &mut PlayerCharacter,
         character: Character,
     ) -> Result<Self> {
+        actor.runtime.age_type = assets.age_type;
         let mut appearances = BTreeMap::new();
         for (key, _) in actor.runtime.resources.motions.body_motions() {
             let tag = match key.action {
@@ -387,12 +433,13 @@ impl ActorView {
             action: ActionMotion::Waiting,
             index: 0,
         }];
-        let height = assets
+        let bounds = assets
             .animation(&waiting.layers[waiting.body_layer])?
             .frames[0]
-            .bounds(assets, 1.)?
-            .top;
+            .bounds(assets, 1.)?;
+        let height = bounds.top;
         actor.runtime.height = height;
+        actor.runtime.idle_half_width = Some(bounds.half_width());
         actor
             .effects
             .body
@@ -442,6 +489,36 @@ impl ActorView {
         Ok(())
     }
 
+    /// 4A7300 和 4A6E70 的角色附层共用实例颜色、朝向和缩放，区分地面和身体锚点。
+    pub(crate) fn draw_attachment(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        actor: &PlayerCharacter,
+        index: usize,
+        screen: [i32; 2],
+    ) -> Result<()> {
+        let effect = &actor.effects.animations[index];
+        let mirrored = actor.runtime.resources.facing == MovementDirection::Left;
+        let [dx, dy] = effect.offset;
+        let path = if let Some(variation) = effect.variation {
+            assets.varied_animation(&effect.path, variation, &effect.path)?
+        } else {
+            effect.path.clone()
+        };
+        let id = scene.add_control(
+            Control::new(
+                format!("action-test-effect-{}-{index}", self.character.slot),
+                [screen[0] + if mirrored { -dx } else { dx }, screen[1] + dy],
+                Parameters::Animation { path },
+            )?,
+            assets,
+        )?;
+        scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
+        scene.states[id.index()].animation_alpha = effect.alpha;
+        Ok(())
+    }
+
     /// 4A7300 先画地面附层，4A6E70 只画其余附层和主动画。
     pub(crate) fn draw_object(
         &self,
@@ -454,19 +531,35 @@ impl ActorView {
         ground: bool,
     ) -> Result<()> {
         let character = &self.character;
+        // 64B220 的天眼位置已经是屏幕坐标，不随施法角色或镜头平移。
+        if !ground {
+            for (n, eye) in object.wave_eye_layers().enumerate() {
+                let id = scene.add_control(
+                    Control::new(
+                        format!("wave-eye-{}-{}-{n}", character.slot, object.id),
+                        eye.position,
+                        Parameters::Animation { path: eye.path.clone() },
+                    )?,
+                    assets,
+                )?;
+                scene.sync_game_animation(id, &eye.animation, false, eye.scale)?;
+                scene.set_alpha(id, eye.alpha)?;
+            }
+        }
         let mut layers = object
             .attached
             .iter()
             .filter(|s| s.ground == ground)
-            .map(|s| (s.layer, s.path.as_str(), &s.clock, false))
+            .map(|s| (s.layer, s.path.as_str(), &s.clock, false, s.offset, s.scale))
             .collect::<Vec<_>>();
         if !ground && let Some(clock) = &object.animation {
-            layers.push((0, object.animation_path(), clock, true));
+            layers.push((0, object.animation_path(), clock, true, [0; 2], 1.));
         }
-        layers.sort_by_key(|(order, _, _, _)| *order);
+        layers.sort_by_key(|(order, ..)| *order);
         let start = scene.document().controls.len();
         let mut primary = None;
-        for (n, (order, path, clock, main)) in layers.into_iter().enumerate() {
+        let [x, y] = world.screen_position(object.position(), layer);
+        for (n, (order, path, clock, main, [dx, dy], scale)) in layers.into_iter().enumerate() {
             let id = scene.add_control(
                 Control::new(
                     if ground {
@@ -474,7 +567,7 @@ impl ActorView {
                     } else {
                         format!("action-test-object-{}-{}-{n}", character.slot, object.id)
                     },
-                    world.screen_position(object.position(), layer),
+                    [x + if object.motion.right { dx } else { -dx }, y + dy],
                     Parameters::Animation {
                         path: path.to_owned(),
                     },
@@ -488,8 +581,11 @@ impl ActorView {
             if let Some(alpha) = object.grand_wave_alpha(actor.runtime.resources.now_ms) {
                 scene.states[id.index()].animation_alpha = Some(alpha);
             }
+            if let Some(alpha)=object.spin_alpha(order,actor.runtime.resources.now_ms) {
+                scene.states[id.index()].animation_alpha=Some(alpha);
+            }
             if let Some((_, rgb, alpha)) = driver {
-                scene.states[id.index()].animation_rgb = rgb;
+                scene.states[id.index()].animation_rgb = rgb.map(|value| value.map(Some));
                 scene.states[id.index()].animation_alpha = alpha;
             }
             scene.sync_game_animation(
@@ -503,7 +599,7 @@ impl ActorView {
                 } else if ground && let Some(scale) = object.field_scale() {
                     scale
                 } else {
-                    object.layer_scale(order)
+                    scale * object.layer_scale(order)
                 },
             )?;
             if object.particle.is_some() {
@@ -581,6 +677,12 @@ impl ActorView {
         let character = &self.character;
         let appearances = &self.appearances;
         let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
+        if let Some(layer) = &actor.effects.mono_layer {
+            let alpha = layer.alpha(world.screen_position(layer.origin, Layer::Normal), actor.runtime.resources.now_ms);
+            if alpha != 0 {
+                scene.mono_layers.push((layer.layer.draw_order(), layer.frame, alpha));
+            }
+        }
         for flash in &actor.effects.flashes {
             let [x, y] = world.screen_position(flash.origin, Layer::Normal);
             if (0..640).contains(&x) && (0..480).contains(&y)
@@ -689,41 +791,46 @@ impl ActorView {
         };
         // +104 的负层在角色背后，同层保持原挂接顺序。
         let mut attached = actor.effects.animations.iter().enumerate()
-            .filter(|(_, effect)| effect.attached).collect::<Vec<_>>();
+            .filter(|(_, effect)| effect.attached && !effect.ground).collect::<Vec<_>>();
         attached.sort_by_key(|(_, effect)| effect.layer);
-        let draw_attached = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+        let draw_attached = |scene: &mut Scene, assets: &mut Assets, body_start: Option<usize>| -> Result<()> {
+            let back = body_start.is_none();
+            // 77E039、5CA830 偏移取自投影坐标，方向反转时文字不镜像。
+            for (index, effect) in actor.effects.status_layers.iter().enumerate() {
+                if !effect.attached || (effect.layer < 0) != back { continue; }
+                let id = scene.add_control(Control::new(
+                    format!("actor-status-layer-{}-{index}", character.slot),
+                    [screen[0] + effect.offset[0], screen[1] + effect.offset[1]],
+                    Parameters::Animation { path: effect.path.clone() },
+                )?, assets)?;
+                scene.sync_game_animation(id, &effect.animation, false, effect.scale)?;
+                scene.states[id.index()].animation_alpha = effect.alpha;
+            }
             for &(index, effect) in &attached {
                 if (effect.layer < 0) != back {
                     continue;
                 }
-                let id = scene.add_control(
-                    Control::new(
-                        format!("action-test-effect-{}-{index}", character.slot),
-                        [
-                            screen[0]
-                                + if mirrored {
-                                    -effect.offset[0]
-                                } else {
-                                    effect.offset[0]
-                                },
-                            screen[1] + effect.offset[1],
-                        ],
-                        Parameters::Animation {
-                            path: if let Some(variation) = effect.variation {
-                                assets.varied_animation(&effect.path, variation, &effect.path)?
-                            } else { effect.path.clone() },
-                        },
-                    )?,
-                    assets,
-                )?;
-                scene.sync_game_animation(id, &effect.animation, mirrored, effect.scale)?;
+                // 5C456B 的整套外观重绘先于对应的前景 ANI，不能覆盖原武器着色。
+                if let Some(start) = body_start
+                    && let Some((slot, rgba)) = actor.effects.body_pass
+                    && slot == index
+                {
+                    scene.actor_effects.insert(scene.states.len(), BodyEffects {
+                        armor: None,
+                        cancel: None,
+                        redraw: Some((start, rgba)),
+                        layers: appearance.layers.len(),
+                        body: appearance.body_layer,
+                    });
+                }
+                self.draw_attachment(scene, assets, actor, index, screen)?;
             }
             Ok(())
         };
         // 4A6FCA、4A72BE 在主体前后各绘制一次对应的层，保留相同的对象索引和时钟。
         let draw_stationary = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
             for (index,(effect,alpha)) in actor.effects.stationary.iter().map(|e|(e,None))
-                .chain(actor.effects.flying.iter().map(|(e,a)|(e,Some(*a)))).enumerate() {
+                .chain(actor.effects.attached_flying()).enumerate() {
                 if effect.behind_body != back { continue; }
                 let at=world.screen_position(effect.position,Layer::Normal);
                 let path = assets.varied_animation(&effect.path, effect.variation, &effect.path)?;
@@ -743,7 +850,7 @@ impl ActorView {
         };
         draw_stationary(scene, assets, true)?;
         draw_status(scene, assets, true)?;
-        draw_attached(scene, assets, true)?;
+        draw_attached(scene, assets, None)?;
         let prefix = format!("actor-{}", character.slot);
         self.career.draw(scene, assets, &prefix, screen, mirrored, true)?;
         let first = scene.document().controls.len();
@@ -767,13 +874,22 @@ impl ActorView {
             if actor.runtime.skill_effects.priest_13 && appearance.weapon_layers.contains(&number) {
                 scene.set_visible(id, false)?;
             }
-            scene.states[id.index()].animation_color = color.map(|v| v.0).or(actor.effects.motion_color);
+            // 4A4B30 → AD79D0 只修改 ARGB 的指定通道，保留贴图及原图形效果。
+            scene.states[id.index()].animation_color = color.map(|v| v.0);
+            if color.is_none() {
+                scene.states[id.index()].animation_rgb = actor.effects.motion_color
+                    .filter(|[_, g, b, _]| (*g, *b) != (255, 255))
+                    .map(|[_, g, b, _]| [None, Some(g), Some(b)]);
+            }
             let weapon = if color.is_none() && appearance.weapon_layers.contains(&number) {
                 weapon_color
             } else { None };
             scene.states[id.index()].animation_overlay = weapon.or(actor.effects.body_overlay);
             if let Some(alpha) = actor.effects.equipment_alpha {
                 scene.set_alpha(id, alpha)?;
+            } else if let Some(alpha) = actor.runtime.common_skills.protection_alpha() {
+                // 4BE277 → 4A4B30 → AD79D0 递归覆盖主体和穿戴层，保留原颜色及图形效果。
+                scene.states[id.index()].animation_alpha = Some(alpha);
             }
             if local && number == appearance.body_layer {
                 scene.local_body = Some((id, actor.runtime.position()));
@@ -813,6 +929,7 @@ impl ActorView {
                 BodyEffects {
                     armor: effects.armor,
                     cancel,
+                    redraw: None,
                     layers: appearance.layers.len(),
                     body: appearance.body_layer,
                 },
@@ -839,6 +956,7 @@ impl ActorView {
             .effects
             .iter()
             .filter(|effect| !effect.independent)
+            .chain(actor.wave_visuals())
             .chain(
                 actor
                     .objects
@@ -860,6 +978,7 @@ impl ActorView {
                 assets,
             )?;
             scene.sync_game_animation(id, &effect.animation, !effect.right, effect.scale)?;
+            scene.states[id.index()].animation_alpha=effect.alpha;
         }
         self.draw_map_animations(scene, assets, world, actor)?;
         for (index, tail) in actor.effects.tails.iter().enumerate() {
@@ -898,25 +1017,16 @@ impl ActorView {
             )?;
             scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
         }
-        // 579249 只替换图标本身，光晕和结束光效保留各自 ANI 的原图。
         for (index, effect) in actor.runtime.common_skills.visuals().enumerate() {
-            let base = actor.runtime.position();
-            let pos = std::array::from_fn(|i| base[i] + effect.offset[i]);
-            let id = scene.add_control(
-                Control::new(
-                    format!("common-skill-{}-{index}", character.slot),
-                    world.screen_position(pos, Layer::Normal),
-                    Parameters::Animation { path: effect.path.into() },
-                )?,
+            scene.add_common_visual(
                 assets,
+                world,
+                format!("common-skill-{}-{index}", character.slot),
+                actor.runtime.position(),
+                effect,
             )?;
-            scene.sync_game_animation(id, &effect.animation, false, 1.)?;
-            if let Some(frame) = effect.icon {
-                scene.players[id.0].as_mut().context("missing buff animation")?
-                    .image_override = Some(("Common/CommonEffect/BuffIcon.img".into(), frame));
-            }
         }
-        draw_attached(scene, assets, false)?;
+        draw_attached(scene, assets, Some(first))?;
         // 77DF34 同一 ANI 按每个采样点各自的帧和缩放提交，镜像只影响横向坐标。
         for (n, sample) in actor.effects.repeated.iter().enumerate() {
             let fx = &actor.effects.animations[sample.slot];

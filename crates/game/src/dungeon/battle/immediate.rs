@@ -4,7 +4,7 @@ use crate::character::{
     active_status::{ActiveStatus, ActiveStatusSource, StatusAttack},
     runtime::CharacterRuntime,
 };
-use dnf_protocol::peer::{ActiveStatusPacket, StatusObjectPacket, passive_network};
+use dnf_protocol::peer::{StatusObjectPacket, passive_network};
 
 impl Monster {
     /// 0E 的怪物来源也使用当前实例的等级和智力。
@@ -38,7 +38,7 @@ impl Monster {
         let wake = self
             .statuses
             .as_ref()
-            .is_some_and(|s| s.get(ActiveStatus::Sleep).elapsed(None) > 200);
+            .is_some_and(|s| s.wakes_on_attack(self.damage_phase(), attack.damage_reaction));
         if !thaw
             && !wake
             && !attack
@@ -50,6 +50,23 @@ impl Monster {
         }
         self.install_hit_statuses(r, &attack.active_status, attacker, monster_source, now,
             Some(attack.human_active_status_rate), wake, thaw)
+    }
+
+    /// 4C2328 → 526D53 在攻击槽和受击请求之后检查旧睡眠。新装的槽还没有计时。
+    pub(super) fn sleep_after_hit(&mut self, was_down: bool, now: i32) -> Result<()> {
+        let target = self.identity();
+        let Some(states) = &mut self.statuses else { return Ok(()) };
+        let slot = states.get(ActiveStatus::Sleep);
+        if slot.elapsed(None) <= 200 {
+            return Ok(());
+        }
+        let Some(source) = slot.instances.first().map(|v| v.source) else { return Ok(()) };
+        if states.request_monster_status(target, ActiveStatus::Sleep, &Default::default(), source, now)?
+            && was_down
+        {
+            self.end_sleep(now)?;
+        }
+        Ok(())
     }
 
     /// 4C0150 的 ATK 槽和 ACT 明确发给命中对象的请求共用抗性、等级校正和 0E。
@@ -86,30 +103,23 @@ impl Monster {
                 }
             }
         }
+        let can_sleep = self.data.down.is_some();
         let states = self
             .statuses
             .get_or_insert_with(|| Box::new(r.resources.statuses.empty_like()));
         let mut install =
             |kind: ActiveStatus, slot: &crate::attack::AttackActiveStatus| -> Result<()> {
-                if states.set_monster(kind, slot, source, now)? {
-                    states.outgoing.push(ActiveStatusPacket {
-                        target,
-                        status: kind as u8,
-                        level: slot.level as u16,
-                        duration: slot.duration as u16,
-                        source: source.identity,
-                        parent: source.parent,
-                        parameters: slot.parameters.iter().map(|&v| v as i16).collect(),
-                    });
+                if kind != ActiveStatus::Sleep || can_sleep || slot.level <= 0 {
+                    states.request_monster_status(target, kind, slot, source, now)?;
                 }
                 Ok(())
             };
         let table = &r.resources.statuses.table;
-        if wake {
-            install(ActiveStatus::Sleep, &Default::default())?;
-        }
         if thaw {
             install(ActiveStatus::Freeze, &Default::default())?;
+        }
+        if wake {
+            install(ActiveStatus::Sleep, &Default::default())?;
         }
         for slot in slots {
             if slot.status == 18 || slot.level <= 0 {
@@ -144,13 +154,6 @@ impl Monster {
             install(kind, &adjusted)?;
         }
         Ok(())
-    }
-    /// 原 46D432 用当前高度的一半构造接触点，投影与异常状态共用主体高度。
-    pub fn hit_height(&self) -> i32 {
-        self.animation
-            .current_frame()
-            .and_then(|frame| frame.damage_boxes.iter().map(|b| b[2] + b[5]).max())
-            .unwrap_or_default()
     }
     /// 远端扩散必须匹配当前控制对象仍在生效的灼伤参数与范围。
     pub fn permits_burn(&self, p: &StatusObjectPacket) -> bool {

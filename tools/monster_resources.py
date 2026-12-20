@@ -50,6 +50,47 @@ def build_attack_objects(refresh_manifest=False):
     collect_maps(load_sources()["client"], root, images, scripts, "monster-attacks", refresh_manifest)
 
 
+def build_height_resources(refresh_manifest=False):
+    """4CBDCB、80D140 等的特殊身高模板只需要待机主体的第一帧，编号证据见战斗高度模块。"""
+    root = ROOT / "dnf-client"
+    archive = Archive.open(root / "Script.pvf")
+    images, scripts = set(), {}
+
+    def read(path):
+        """保留从对象登记到具体帧的脚本摘要。"""
+        raw = archive.read(path)
+        scripts[path] = sha(raw)
+        return raw
+
+    registry = read("monster/monster.lst").decode("cp949", "replace")
+    names = {int(i): "monster/" + p.lower().replace("\\", "/")
+             for i, p in re.findall(r"(?m)^(\d+)\s+`([^`]+)`", registry)}
+    # AIC 召唤物 61342 的主体由等待 ACT 指定。264 已随载具资源挂载。
+    for index in (60012, 711, 50064, 50065, 50066, 50067, 50068, 60109, 61342):
+        owner = names[index]
+        mob = read(owner).decode("cp949", "replace")
+        motion = re.search(r"\[waiting motion\]\s+`([^`]+)`", mob, re.I)
+        if not motion:
+            action = re.search(r"\[waiting action\]\s+`([^`]+)`", mob, re.I)
+            if not action:
+                raise ValueError(f"{owner} missing waiting action")
+            owner = posixpath.normpath(posixpath.join(posixpath.dirname(owner), action[1].replace("\\", "/"))).lower()
+            motion = re.search(r"\[base ani\]\s+`([^`]+)`", read(owner).decode("cp949", "replace"), re.I)
+        if not motion:
+            raise ValueError(f"{owner} missing waiting motion")
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(owner), motion[1].replace("\\", "/"))).lower()
+        ani = parse(read(path))
+        first = ani["frames"][0]["image_path_index"]
+        if not 0 <= first < len(ani["image_paths"]):
+            raise ValueError(f"{path} missing first frame image")
+        key = ani["image_paths"][first]["text"].lower().replace("\\", "/")
+        images.add(key if key.startswith("sprite/") else "sprite/" + key)
+    # 装备召唤物与地下城主体共用同一个 IMG 时复用已重封的包。
+    existing = json.loads((root / "equipment-effect-resources.json").read_bytes())
+    images.difference_update(entry["path"] for pack in existing["packages"] for entry in pack["entries"])
+    collect_maps(load_sources()["client"], root, images, scripts, "monster-height", refresh_manifest)
+
+
 def build_monsters(catalog, refresh_manifest=False):
     """按 monster.lst 和 passiveobject.lst 追踪相对引用，单独组合跨原包的动画图集。"""
     build_monster_hud(refresh_manifest)
@@ -175,5 +216,8 @@ def build_monsters(catalog, refresh_manifest=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--refresh-manifests', action='store_true', help='仅刷新派生清单，不覆盖不同的素材正文')
+    parser.add_argument('--height-only', action='store_true', help='只收集特殊高度模板的待机主体首帧')
     args = parser.parse_args()
-    build_monsters(resource_catalog(ROOT / "dnf-client/Script.pvf"), args.refresh_manifests)
+    if not args.height_only:
+        build_monsters(resource_catalog(ROOT / "dnf-client/Script.pvf"), args.refresh_manifests)
+    build_height_resources(args.refresh_manifests)
