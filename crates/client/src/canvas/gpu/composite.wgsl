@@ -97,6 +97,9 @@ fn vignette(c:Command,p:vec2i,dst:vec3u)->vec3u {
     return (dst*light+vec3u(128))>>vec3u(8);
 }
 
+// 不含描边的批次无需在每个像素上保留八邻域取样的临时值。
+override outlines: bool = true;
+
 // Z 维索引对应一个变化块，XY 维覆盖块内的像素。未变化区域保留在显存。
 @compute @workgroup_size(8,8,1)
 fn composite(@builtin(global_invocation_id) id:vec3u){
@@ -120,9 +123,10 @@ fn composite(@builtin(global_invocation_id) id:vec3u){
         switch c.image.x {
             case 0u: {rgb=blend(rgb,unpack(c.style.x),0u);}
             case 1u: {rgb=vignette(c,p,rgb);}
-            case 4u,6u: {rgb=outline(c,p,rgb);}
+            case 4u,6u: {if outlines {rgb=outline(c,p,rgb);}}
             default: {rgb=blend(rgb,sample_sprite(c,p),c.style.z);}
         }
     }
-    output_pixels[address]=(rgb.r<<16u)|(rgb.g<<8u)|rgb.b;
+    // 最终画布不透明，BGRA8 颜色附件可按行直接复制，底图仍只保留 RGB。
+    output_pixels[address]=0xff000000u|(rgb.r<<16u)|(rgb.g<<8u)|rgb.b;
 }

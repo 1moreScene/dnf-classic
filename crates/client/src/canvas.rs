@@ -521,6 +521,7 @@ mod tests {
         for (width, height, expected) in [
             (7, 5, [0, 0, 7, 5]),
             (9, 6, [1, 0, 7, 5]),
+            (14, 10, [0, 0, 14, 10]),
             (17, 11, [1, 0, 14, 10]),
             (21, 15, [0, 0, 21, 15]),
             (6, 4, [0, 0, 5, 4]),
@@ -673,7 +674,7 @@ impl Canvas {
     }
 
     /// Windows 提交器与像素合成共用同一组变化矩形，未启用缓存时必须提交完整画布。
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub(crate) fn damage_regions(&self) -> Option<&[[i32; 4]]> {
         self.retained.as_ref().map(|frame| frame.regions.as_slice())
     }
@@ -1475,6 +1476,21 @@ impl Canvas {
     pub fn present(&self, target: &mut [u32], width: usize, height: usize) {
         if width == self.width && height == self.height && target.len() == self.pixels.len() {
             target.copy_from_slice(&self.pixels);
+            return;
+        }
+        // Retina 的完整两倍客户区每行只展开一次。相邻两行相同，无需逐像素除法和预填留边。
+        if width == self.width * 2 && height == self.height * 2 && target.len() == width * height {
+            for (src, rows) in self
+                .pixels
+                .chunks_exact(self.width)
+                .zip(target.chunks_exact_mut(width * 2))
+            {
+                let (first, second) = rows.split_at_mut(width);
+                for (&pixel, pair) in src.iter().zip(first.chunks_exact_mut(2)) {
+                    pair.copy_from_slice(&[pixel, pixel]);
+                }
+                second.copy_from_slice(first);
+            }
             return;
         }
         target.fill(0x101010);

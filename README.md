@@ -118,7 +118,6 @@ cargo run -p dnf-tools --bin pvf-tool -- inventory PATH_TO_SCRIPT_PVF docs/pvf-s
 ```text
 python tools/ui_resources.py
 python tools/configure_ui_font.py
-python tools/configure_ui_font.py --npc-dialog "C:\Users\11156\Downloads\MSungPRC-Xbold.otf"
 cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 ```
 
@@ -128,13 +127,33 @@ cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 
 当前十五种 PVF 工厂记录都有具名参数、绘制和输入接口，来源 14 个 UI、120 个控件全部解析并绘制。单选组、下拉框、列表、编辑和 UI 动画经过 Python 回放验证；原生 Tab / TabGroup 另有代码创建封装。**十五种工厂不是全部原生控件**，CNFrame、CNMenu、CNTextBox、CNWindow、CNMultiLineEdit、CNButtonList 等仍待独立完整封装。接口和验收边界见 [UI 控件用法](docs/resources/ui-controls.md)、[原生控件清单](docs/resources/ui-native-controls.md)、[UI 格式](docs/pvf-script/ui.md) 和 [字体证据](docs/resources/ui-fonts.md)。
 
-预览窗口默认客户区与画布的物理像素一致，640×480 画布在系统 125%、150% 等缩放设置下仍以 640×480 显示。调整窗口时，放大只使用 1、2、3 等整数倍并居中留边，避免小字和素材的像素被不均匀拉伸；鼠标命中和输入法位置使用同一视口。跨屏 DPI 通知保留客户区物理尺寸。此处是预览窗口的呈现规则，不代表已经验证原客户端的所有窗口模式和字体像素。
+Windows 和 Linux 的预览窗口默认客户区与画布的物理像素一致，跨屏时保留物理尺寸。macOS 按点设置窗口尺寸。所有平台放大时只使用整数倍并居中留边，鼠标命中和输入法位置使用同一视口。
 
 Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p test_ui_presentation.py -v` 核对实际客户区全部像素、整数放大和模拟 DPI 通知。测试短暂创建独立项目窗口，不修改屏幕设置，不操作鼠标和键盘。
 
 代码创建的编辑框可复用 [CNEdit 三段背景](docs/resources/ui-edit-skin.md)，普通 PVF 编辑框仍保留单张背景图和透明背景的原参数语义。编辑输入中当前字体无法绘制的字符按用户指定规则静默忽略，覆盖键入、粘贴和输入法预编辑，不使用系统字体回退。
 
-林纳斯等城镇引导窗口的标题与正文使用单独登记的 MSungPRC-Xbold。首次准备时将上面的路径换成本机已授权的文件位置。运行时只读取 `dnf-client/Fonts/MSungPRC-Xbold.otf` 和 `npc-dialog-font.json`。原版字号、行距和测量方式见[对话框字体](docs/resources/ui-fonts.md#npc-对话框)。
+Windows 上的 NPC 对话使用 MSungPRC-Xbold。首次准备时执行 `python tools/configure_ui_font.py --npc-dialog "C:\Fonts\MSungPRC-Xbold.otf"`，路径换成本机已授权的文件位置。其他平台使用系统默认界面字体及中文回退字体，无需此 OTF 和 `npc-dialog-font.json`。普通界面仍需按上文配置宋体。字号与行距见[对话框字体](docs/resources/ui-fonts.md#npc-对话框)。
+
+## macOS
+
+本次在 Apple M3 上使用 Rust 1.100.1 验证。在项目根目录执行 `rustup update stable` 和 `cargo build --locked -p dnf-client -p dnf-server --bins`。在 VS Code 选择「DNF：客户端 + 服务端」按 F5，或在终端执行 `python3 -X utf8 tools/start_dnf.py --console`。已有服务端时使用「DNF：客户端」。macOS 启动配置保留已运行的进程，端口占用时联合启动会停止并报告错误。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 切换全屏，保留游戏内显示设置 | ⌃⌘F |
+| 最小化、关闭窗口 | ⌘M、⌘W |
+| 输入框全选、复制、剪切、粘贴 | ⌘A、⌘C、⌘X、⌘V |
+| 跳到文本首尾、按单词移动 | ⌘← / →、⌥← / →，按住 ⇧ 可扩展选区 |
+| 使用功能键 | 顶排默认控制亮度和音量时按住 Fn 再按对应键，例如 Fn + F2 |
+
+游戏按原物理键位操作，Option 对应 Alt。Command 组合键先交给窗口和编辑框处理。触控板按点累计滚动距离。640×480 的画布在 2 倍 Retina 屏上默认显示为 1280×960 物理像素。前台客户端从登录、注册、选频道、选角、建角到城镇和副本统一使用当前的垂直同步设置。首次登录前使用默认值，连接后载入账号设置。关闭垂直同步时，Metal 在支持的设备上直接绘制到 IOSurface 共享纹理，由 Core Animation 呈现，日志显示 `present=IOSurface`。开启垂直同步、单独预览 UI 或窗口失焦时使用常规 Metal 交换链。
+
+构建后可用以下命令验证离屏渲染、隐藏窗口及自动选用 Metal 的行为。隐藏窗口只加载指定 UI。由于 wgpu 跳过被遮挡的 macOS 窗口，测试用独立的 `CAMetalLayer` 按隐藏窗口实际像素尺寸逐帧提交，比较读回的逻辑画布。入口页面、教学副本和 40 怪四属性实时战斗的独立测试及性能记录见 [macOS 的 Metal 验证](Render.md#macos-的-metal-验证)。
+
+```sh
+DNF_TEST_GPU=1 DNF_RENDERER=metal PYTHONPATH=tests .venv/bin/python -m unittest -v test_gpu_renderer.GpuRenderer.test_shader_and_effects test_gpu_renderer.GpuRenderer.test_window
+```
 
 ## 窗口渲染
 
@@ -174,7 +193,7 @@ Remove-Item Env:DNF_TEST_GPU, Env:DNF_RENDERER
 
 开发版双开时，两端都用普通客户端。在进攻方聊天框输入 `//ping 40`，仅在决斗对战期间给本机入站对等数据报增加 40 毫秒延迟。输入 `//ping 0` 关闭。详见[实机验证扯技](docs/pvf-script/pvp.md#实机验证扯技)及[原版与参考服命令清单](docs/resources/gm-commands.md)。
 
-**仅供开发阶段使用的建角物品种子**已在 F5「DNF：服务端」中启用。使用这项配置启动后，选择「DNF：客户端」连接。「DNF：客户端 + 服务端」会重启服务端，当前未传入 `--dev-seed-items`，因此不会发放种子。命令行启动默认关闭，构建后运行 `python -X utf8 tools/start_dnf.py --dev-seed-items` 可带种子联合启动。
+**仅供开发阶段使用的建角物品种子**已在 F5「DNF：服务端」中启用。使用这项配置启动后，选择「DNF：客户端」连接。「DNF：客户端 + 服务端」在 Windows 上会重启服务端，当前未传入 `--dev-seed-items`，因此不会发放种子。命令行启动默认关闭，构建后运行 `python -X utf8 tools/start_dnf.py --dev-seed-items` 可带种子联合启动。
 
 开启后仅给新角色发放本职业的 29 或 30 件装扮（含一级可穿的初始技能加成上衣）和 8 种匹配徽章。移除参数并重启即可停止发放，已经入库的物品仍保留。详见[开发阶段建角种子](docs/pvf-script/equipment.md#开发阶段建角种子)。
 
@@ -182,9 +201,9 @@ F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--cons
 
 五项游戏配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
 
-所有 F5 客户端入口在构建后，经 `tools/start_dnf.py` 将 EXE 和已有 PDB 复制到本次独占的 `artifacts/client-launch/` 子目录运行，退出后清理该副本。这样可同时打开多个客户端，已有窗口不会锁住 `target/debug/dnf-client.exe` 而阻止下次构建。独立客户端命令为 `python -X utf8 tools/start_dnf.py --client-only`；附加参数放在 `--` 后，例如 `--client-only -- --action-test --job 0`。直接执行 `cargo run` 仍会运行构建目录中的 EXE；已有此类窗口时，首次改用 F5 前需先关闭它们。
+Windows 的 F5 客户端入口在构建后，经 `tools/start_dnf.py` 将 EXE 和已有 PDB 复制到本次独占的 `artifacts/client-launch/` 子目录运行，退出后清理该副本。这样可同时打开多个客户端，已有窗口不会锁住 `target/debug/dnf-client.exe` 而阻止下次构建。独立客户端命令为 `python -X utf8 tools/start_dnf.py --client-only`；附加参数放在 `--` 后，例如 `--client-only -- --action-test --job 0`。直接执行 `cargo run` 仍会运行构建目录中的 EXE；已有此类窗口时，首次改用 F5 前需先关闭它们。
 
-“DNF：服务端”和“DNF：客户端 + 服务端”在构建成功后通过 `python -X utf8 tools/start_dnf.py --restart-server` 重启本工作区的调试服务。入口仅使用 Python 标准库，兼容 PowerShell 组策略要求脚本签名的 Windows 环境，无需更改执行策略。单独启动服务端时增加 `--server-only`。两种入口都从 `artifacts/server-launch/` 下的独占目录运行服务端副本，登记进程号并在退出时清理，避免下次 F5 构建时锁住服务端程序。
+Windows 上的“DNF：服务端”和“DNF：客户端 + 服务端”在构建成功后通过 `python -X utf8 tools/start_dnf.py --restart-server` 重启本工作区的调试服务。入口仅使用 Python 标准库，兼容 PowerShell 组策略要求脚本签名的 Windows 环境，无需更改执行策略。单独启动服务端时增加 `--server-only`。两种入口都从 `artifacts/server-launch/` 下的独占目录运行服务端副本，登记进程号并在退出时清理，避免下次 F5 构建时锁住服务端程序。
 
 脚本从 `dnf-server --print-default-listen` 读取默认地址，当前为 `127.0.0.1:18002`。Windows 下重启前会核对回环地址、端口和监听进程。仅当程序路径为本工作区的 `target/debug/dnf-server.exe`，或属于本工作区的服务端运行副本且进程号与登记一致时，脚本才会结束旧进程，已有连接随之断开。其他程序或其他目录的同名服务占用端口时启动失败，原进程保留。仅启动客户端不会重启服务端。若旧版本还在直接运行构建目录里的服务端，首次重新构建前需先退出该实例。
 

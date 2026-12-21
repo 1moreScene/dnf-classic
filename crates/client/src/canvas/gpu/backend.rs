@@ -243,6 +243,13 @@ impl GpuWindow {
         }
     }
 
+    /// 只有同尺寸的 Metal 共享图层允许同时写入另一张独立纹理。
+    #[cfg(target_os = "macos")]
+    pub(crate) fn can_pipeline(&self, size: [u32; 2]) -> bool {
+        let Self::Wgpu(g) = self;
+        g.can_pipeline(size)
+    }
+
     /// 让命中动画与场景精灵共用 GPU 原图，跳过软件预采样。
     pub(crate) fn begin(&self, canvas: &mut Canvas) {
         canvas
@@ -281,7 +288,7 @@ impl GpuWindow {
     }
 
     /// 仅并行呈现使用完成通知。
-    pub(crate) fn completion(&self) -> Result<Option<(Instant, Duration)>> {
+    pub(crate) fn completion(&mut self) -> Result<Option<(Instant, Duration)>> {
         match self {
             Self::Wgpu(g) => g.completion(),
             #[cfg(windows)]

@@ -7,13 +7,41 @@ Windows 未设置 `DNF_RENDERER` 或设为 `auto` 时，先用 CPU 软件画布�
 | 平台 | 自动模式 | 显式指定 `gpu` | 已有验证 |
 |---|---|---|---|
 | Windows | CPU 起步，按负载切换 | 依次尝试 DX12、原生 DX11、Vulkan | 本轮 CPU、DX11、Vulkan，DX12 仅有历史数据 |
-| macOS、iOS | Metal | Metal | 待真机验证 |
+| macOS | Metal | Metal | Apple M3 可见教学首房、共享颜色附件回读、隐藏 UI 和离屏像素 |
+| iOS | Metal | Metal | 待真机验证 |
 | Android | Vulkan | Vulkan | 待真机验证 |
 | Linux | Vulkan | Vulkan | 未测 |
 
 显式指定 `software`、`vulkan`、`dx12`、`dx11` 或 `metal` 可固定后端。指定硬件失败或 `gpu` 耗尽初始化候选时返回错误，防止把软件回退误计为硬件结果。自动模式在硬件初始化失败、设备丢失或启用软件绘制诊断时可使用软件画布。离屏导出仍使用软件画布。表中移动端仅说明渲染入口的选择，应用入口和系统集成需要单独验收。
 
 平台与设备选择见 [backend.rs](crates/client/src/canvas/gpu/backend.rs)。技能、角色和地图共用 [Canvas 指令与变化区域](crates/client/src/canvas/retained.rs)，保持原始裁剪、图层顺序、透明度及逐层取整。
+
+## macOS 的 Metal 验证
+
+在 Apple M3 上，640×480 点的客户区对应 1280×960 物理像素。前台客户端从登录页起按当前游戏设置选择垂直同步，连接后加载账号设置。文字输入和战斗按键使用各自的输入方式，切换页面不再强制启用垂直同步。独立 UI 预览、失焦窗口和开启垂直同步的游戏窗口沿用 Metal 交换链。系统跳过被遮挡的交换链后，事件循环会按显示器刷新率等待。
+
+在关闭垂直同步的教学首房，初版双缓冲平均 217.1 FPS，取下一张可绘制纹理平均耗时 3.447 ms。系统采样显示主线程在 `CAMetalLayer nextDrawable` 等待。单独增加缓冲数和缩小绘制纹理都没能稳定消除等待。
+
+[共享纹理呈现](crates/client/src/canvas/gpu/metal.rs)让同一 Metal 设备把最终颜色直接写到 IOSurface，主线程在 GPU 完成后将其交给 Core Animation。若窗口恰好是画布的整数倍，图层按最近邻放大原始像素。其余尺寸继续按实际物理分辨率绘制留边和视口。共享纹理创建不受支持时使用常规交换链。软件回退时，2 倍客户区按行展开再复制相邻行。
+
+纹理池从两张按需扩展，640×480 最多八张。当前图层和系统仍引用的纹理不能重写。若暂时没有可写纹理，下次事件循环重试。前台窗口保持相同尺寸且关闭垂直同步时，Metal 队列最多同时处理三张独立的颜色附件，按提交序号依次等待并交付。切换表面、退出和计时尾帧先排空队列。只有 GPU 绘制完成并交付图层后才计入提交帧率。跳过的帧不计数，重叠的 CPU 和 GPU 用时不能直接相加。提交吞吐量与面板刷新率分别计算。
+
+[隐藏 UI 测试](tests/test_gpu_renderer.py)使用 `ui/simpleid/simpleidmylimitpopup.ui`。wgpu 30 跳过被遮挡的 NSWindow，隐藏测试在独立的 CAMetalLayer 上验证垂直同步交换链，软件、强制 Metal 和自动模式各提交 5 帧并比较最后一帧的逻辑画布。
+
+[入口页面测试](tools/benchmark_macos_entry.py)在临时服创建独立账号，分别验证登录、注册、选频道、选角和建角页面，最后在该账号开启垂直同步并复测选角页。默认隐藏，测量前台提交帧率时加 `--visible`。使用以下命令前先构建客户端和服务端，输出目录需为新目录。
+
+```sh
+.venv/bin/python tools/benchmark_macos_entry.py artifacts/entry --visible
+```
+
+Apple M3 开发版自动选择 Metal，五个前台页面各采样 10,000 帧，包含首次重绘。登录、注册、选频道、选角、建角的最低连续一秒提交帧数依次为 7,894、8,042、8,257、7,347、7,877。选角页旧版 100 帧全部开启垂直同步，平均 62.5 FPS。改动后，默认设置平均 7,728.4 FPS，在临时账号显式开启垂直同步后 100 帧平均 61.5 FPS。
+
+[教学首房脚本](tools/benchmark_macos_tutorial.py)自动创建独立本机服务、临时账号、数据库和配置目录。使用正式选角流程进入 `map/tutorial/tutorial.map`。默认隐藏，`--visible` 打开短时可见窗口，`--attack` 跳过对话并保持普通攻击输入。各次输出目录必须不同。指定帧计时截图时，测试在计时结束后读取交给系统的 BGRA 颜色附件，与逻辑画布按相同视口生成的像素逐一比较。该检查不包含显示器扫描输出。窗口失焦导致垂直同步时，报告中的 `vsync` 会标明受影响的帧数。
+
+```sh
+.venv/bin/python tools/benchmark_macos_tutorial.py artifacts/tutorial-dialog --visible --frames 5000 --warmup 250
+.venv/bin/python tools/benchmark_macos_tutorial.py artifacts/tutorial-attack --visible --attack --frames 5000 --warmup 250
+```
 
 ## Windows 负载判断和硬件合成
 

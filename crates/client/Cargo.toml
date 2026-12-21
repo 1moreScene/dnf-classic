@@ -33,6 +33,13 @@ quick-xml = "=0.41.0"
 [target.'cfg(not(windows))'.dependencies]
 fontique = "=0.12.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-surface = { version = "=0.3.2", default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "objc2-core-foundation", "objc2"] }
+objc2-metal = { version = "=0.3.2", default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLResource", "objc2-io-surface"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CATransaction"] }
+
 [features]
 packaged = ["dnf-protocol/packaged"]
 # 无窗口 Python 原 EXE 对照探针使用公共资料的序列化，不改变正式会话数值。

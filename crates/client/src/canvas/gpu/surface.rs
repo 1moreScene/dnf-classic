@@ -7,6 +7,8 @@ use std::{
 };
 
 pub(crate) enum Presentation {
+    #[cfg(target_os = "macos")]
+    Busy,
     Skipped,
     Complete,
     Pending,
@@ -40,6 +42,13 @@ impl Presenter {
     }
 }
 
+/// 一次提交只有一个写入目标，交换链和共享纹理使用相同的最终呈现着色器。
+enum Target {
+    Window(wgpu::SurfaceTexture),
+    #[cfg(target_os = "macos")]
+    Shared(usize, wgpu::Texture),
+}
+
 pub(crate) struct WgpuWindow {
     renderer: Renderer,
     surface: Option<wgpu::Surface<'static>>,
@@ -52,6 +61,8 @@ pub(crate) struct WgpuWindow {
     pub(super) description: String,
     configured: bool,
     presenter: Option<Presenter>,
+    #[cfg(target_os = "macos")]
+    shared: Option<super::metal::SharedLayer>,
 }
 
 impl WgpuWindow {
@@ -77,7 +88,7 @@ impl WgpuWindow {
         }) {
             config.format = format;
         }
-        // 小端 RGB 整数内存布局为 B、G、R、0。只有完全忽略透明度时才可原样复制。
+        // 小端 RGB 整数内存布局为 B、G、R、255。仅向支持复制的不透明窗口交付。
         if cfg!(all(windows, target_endian = "little"))
             && backend == wgpu::Backends::VULKAN
             && config.format == wgpu::TextureFormat::Bgra8Unorm
@@ -146,6 +157,8 @@ impl WgpuWindow {
             group,
             description,
             configured: false,
+            #[cfg(target_os = "macos")]
+            shared: None,
             presenter,
         })
     }
@@ -179,11 +192,28 @@ impl WgpuWindow {
 
     /// 截图在帧计时结束后才回读。
     pub(crate) fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
-        self.renderer.readback(canvas)
+        self.renderer.readback(canvas)?;
+        #[cfg(target_os = "macos")]
+        if let Some(layer) = &self.shared {
+            layer.verify(&self.renderer, canvas)?;
+        }
+        Ok(())
     }
 
-    /// 还未返回时让出窗口消息循环，避免系统重配或关闭窗口时阻塞消息处理。
-    pub(crate) fn completion(&self) -> Result<Option<(Instant, Duration)>> {
+    /// 重新配置窗口前要先交付旧图层的最后一帧。
+    #[cfg(target_os = "macos")]
+    pub(super) fn can_pipeline(&self, size: [u32; 2]) -> bool {
+        self.configured && self.shared.is_some() && [self.config.width, self.config.height] == size
+    }
+
+    /// Metal 在主线程交付上一帧共享纹理，Vulkan 查询后台呈现结果。
+    pub(crate) fn completion(&mut self) -> Result<Option<(Instant, Duration)>> {
+        #[cfg(target_os = "macos")]
+        if let Some(layer) = &mut self.shared {
+            let complete = layer.complete(&self.renderer.device)?;
+            self.renderer.check()?;
+            return Ok(Some(complete));
+        }
         let presenter = self.presenter.as_ref().context("缺少 Vulkan 呈现线程")?;
         // 场景时钟按毫秒推进，单次等待最多一个时钟单位，超时后由 winit 继续分发消息。
         match presenter.done.recv_timeout(Duration::from_millis(1)) {
@@ -223,6 +253,23 @@ impl WgpuWindow {
             self.config.present_mode = mode;
             surface.configure(&r.device, &self.config);
             r.check()?;
+            #[cfg(target_os = "macos")]
+            let [width, height] = {
+                self.shared = None;
+                if !vsync && self.config.format == wgpu::TextureFormat::Bgra8Unorm {
+                    let size = super::metal::texture_size(canvas, [width, height]);
+                    match super::metal::SharedLayer::new(surface, &r.device, size[0], size[1]) {
+                        Ok(layer) => {
+                            self.shared = Some(layer);
+                            eprintln!("present=IOSurface texture={}x{}", size[0], size[1]);
+                        }
+                        Err(error) => eprintln!("共享纹理不可用，保留 Metal 交换链 {error:#}"),
+                    }
+                }
+                self.shared
+                    .as_ref()
+                    .map_or([width, height], |layer| layer.size())
+            };
             let rect = canvas
                 .viewport(width as usize, height as usize)
                 .unwrap_or_default()
@@ -241,37 +288,61 @@ impl WgpuWindow {
             self.configured = true;
         }
         let start = sample.as_ref().map(|_| Instant::now());
-        let frame = match surface.get_current_texture() {
-            Surface::Success(f) => f,
-            Surface::Suboptimal(f) => {
-                self.configured = false;
-                f
+        let mut acquire = || -> Result<Option<Target>> {
+            #[cfg(target_os = "macos")]
+            if let Some(layer) = &mut self.shared {
+                return Ok(layer.acquire(&r.device)?.map(|(i, t)| Target::Shared(i, t)));
             }
-            Surface::Outdated => {
-                self.configured = false;
-                return Ok(Presentation::Skipped);
+            Ok(match surface.get_current_texture() {
+                Surface::Success(f) => Some(Target::Window(f)),
+                Surface::Suboptimal(f) => {
+                    self.configured = false;
+                    Some(Target::Window(f))
+                }
+                Surface::Outdated => {
+                    self.configured = false;
+                    None
+                }
+                Surface::Timeout | Surface::Occluded => None,
+                Surface::Lost | Surface::Validation => bail!("GPU 窗口表面失效"),
+            })
+        };
+        let Some(target) = acquire()? else {
+            // 共享纹理暂时全被系统引用时，下次事件循环即可重试，不能按遮挡窗口等待整个刷新周期。
+            #[cfg(target_os = "macos")]
+            if self.shared.is_some() {
+                return Ok(Presentation::Busy);
             }
-            Surface::Timeout | Surface::Occluded => return Ok(Presentation::Skipped),
-            Surface::Lost | Surface::Validation => bail!("GPU 窗口表面失效"),
+            return Ok(Presentation::Skipped);
+        };
+        let texture = match &target {
+            Target::Window(frame) => &frame.texture,
+            #[cfg(target_os = "macos")]
+            Target::Shared(_, texture) => texture,
         };
         let acquired = start.map(|_| Instant::now());
         let mut encoder = r.encoder();
-        let copy = self.config.usage.contains(wgpu::TextureUsages::COPY_DST)
-            && [width as usize, height as usize] == [canvas.width, canvas.height];
+        // 整数倍 Retina 已由图层放大，640×480 不必再运行全屏片元着色器。
+        let copy = texture.usage().contains(wgpu::TextureUsages::COPY_DST)
+            && texture.format() == wgpu::TextureFormat::Bgra8Unorm
+            && cfg!(target_endian = "little")
+            && (texture.width() * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            && [texture.width() as usize, texture.height() as usize]
+                == [canvas.width, canvas.height];
         if copy {
             encoder.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
                     buffer: &r.pixels,
                     layout: wgpu::TexelCopyBufferLayout {
-                        bytes_per_row: Some(width * 4),
+                        bytes_per_row: Some(texture.width() * 4),
                         ..Default::default()
                     },
                 },
-                frame.texture.as_image_copy(),
-                frame.texture.size(),
+                texture.as_image_copy(),
+                texture.size(),
             );
         } else {
-            let view = frame.texture.create_view(&Default::default());
+            let view = texture.create_view(&Default::default());
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -290,20 +361,35 @@ impl WgpuWindow {
         }
         let commands = encoder.finish();
         let encoded = start.map(|_| Instant::now());
-        r.queue.submit([commands]);
+        let _submission = r.queue.submit([commands]);
         let submitted = start.map(|_| Instant::now());
-        let state = if overlap
-            && !vsync
-            && let Some(presenter) = &self.presenter
-        {
-            presenter
-                .frames
-                .try_send(frame)
-                .context("Vulkan 呈现未完成")?;
-            Presentation::Pending
-        } else {
-            r.queue.present(frame);
-            Presentation::Complete
+        let state = match target {
+            #[cfg(target_os = "macos")]
+            Target::Shared(index, _) => {
+                let layer = self.shared.as_mut().context("缺少共享纹理")?;
+                if overlap {
+                    layer.defer(index, _submission);
+                    Presentation::Pending
+                } else {
+                    layer.present(&r.device, index, _submission)?;
+                    Presentation::Complete
+                }
+            }
+            Target::Window(frame) => {
+                if overlap
+                    && !vsync
+                    && let Some(presenter) = &self.presenter
+                {
+                    presenter
+                        .frames
+                        .try_send(frame)
+                        .context("Vulkan 呈现未完成")?;
+                    Presentation::Pending
+                } else {
+                    r.queue.present(frame);
+                    Presentation::Complete
+                }
+            }
         };
         if let (Some(s), Some(a), Some(b), Some(c), Some(d)) =
             (sample, start, acquired, encoded, submitted)

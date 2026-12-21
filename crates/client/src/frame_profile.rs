@@ -105,8 +105,8 @@ impl FrameProfile {
         self.samples.len() >= self.requested
     }
     /// 最后一帧使用同步提交，避免采样结束后额外推进一次控制器和动画时钟。
-    pub fn has_next(&self) -> bool {
-        self.samples.len() + 1 < self.requested
+    pub fn has_next(&self, pending: usize) -> bool {
+        self.samples.len() + pending + 1 < self.requested
     }
     /// 写出全部样本与含事件循环等待的帧率；该指标不是显示器实际扫描输出的刷新率。
     pub fn finish(self) -> Result<()> {

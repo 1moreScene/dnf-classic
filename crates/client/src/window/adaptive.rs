@@ -220,7 +220,7 @@ pub(super) struct Adaptive {
 impl App {
     /// 每次只允许一个后台任务持有设备。返回软件、预热、采样都不在窗口线程等显卡。
     pub(super) fn adjust_backend(&mut self) -> Result<()> {
-        if !self.selection.adaptive || self.prepared.is_some() || self.submitted.is_some() {
+        if !self.selection.adaptive || self.prepared.is_some() || !self.submitted.is_empty() {
             return Ok(());
         }
         if self.adaptive.load.restore {

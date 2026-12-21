@@ -141,7 +141,12 @@ class AccountTests(unittest.TestCase):
             mark('registered'), text('incorrect'), ENTER, WAIT,
             mark('rejected'), ENTER, text(SECRET), click('login'), WAIT, mark('channels'), ENTER, WAIT, mark('first'),
             click('create-character'), click('confirm-job'), text('账号测试'), ENTER, WAIT,
-            ENTER, WAIT, mark('town'), dict(type='key', key='Escape'), dict(type='click', control='system:character'), WAIT,
+            # 空库新角色先进入教学首房。按开场测试的时序跳过漫画，并从正式菜单回城后再换角色。
+            ENTER, WAIT, dict(type='tick', milliseconds=1050), WAIT, dict(type='tick', milliseconds=2450),
+            dict(type='key', key='Escape'), ENTER, dict(type='tick', milliseconds=600),
+            click('npc-dialog:skip'), click('tutorial:accept'), dict(type='tick', milliseconds=200),
+            dict(type='key', key='Escape'), click('system:town'), WAIT,
+            mark('town'), dict(type='key', key='Escape'), click('system:character'), WAIT,
             mark('roster'), dict(type='key', key='Escape'), mark('out'),
             text('second'), TAB, text(SECRET), ENTER, WAIT, ENTER, WAIT])
         points = result['checkpoints']

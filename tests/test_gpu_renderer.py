@@ -2,6 +2,7 @@
 import json
 from itertools import groupby
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -48,8 +49,20 @@ class GpuRenderer(unittest.TestCase):
         self.backend = os.environ.get("DNF_RENDERER", default)
         self.assertIn(self.backend, ("dx12", "dx11", "metal", "vulkan"))
         self.env = dict(os.environ, DNF_RENDERER=self.backend)
-        self.env.pop("DNF_DISABLE_DRAW_CACHE", None)
-        self.env.pop("DNF_VK_SYNC", None)
+        for key in ("DNF_DISABLE_DRAW_CACHE", "DNF_VERIFY_DRAW_CACHE",
+                    "DNF_VERIFY_PRESENT_DAMAGE", "DNF_DRAW_PROFILE", "DNF_VK_SYNC"):
+            self.env.pop(key, None)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS 入口页面使用 Metal")
+    def test_entry_sync(self):
+        """默认设置下五个入口页面都走共享纹理，账号启用垂直同步时选角页恢复交换链。"""
+        from benchmark_macos_entry import run
+        with tempfile.TemporaryDirectory() as folder:
+            report = run(CLIENT, Path(folder) / "entry", frames=1, visible=False)
+            for page in ("login", "register", "channel", "select", "create"):
+                self.assertEqual(report[page]["vsync"], 0, page)
+            self.assertEqual(report["select-vsync"]["vsync"], 1)
+            self.assertEqual(report["select-background"]["vsync"], 1)
 
     def test_shader_and_effects(self):
         """同帧核对混色、局部刷新、左右朝向、技能生命周期、过场和多目标打击。"""
@@ -139,6 +152,8 @@ class GpuRenderer(unittest.TestCase):
             images = []
             parallel = sys.platform == "win32" and self.backend == "vulkan"
             modes = [("software", False), (self.backend, False)]
+            if sys.platform == "darwin":
+                modes.append(("auto", False))
             if parallel:
                 modes.append((self.backend, True))
             for mode, sync in modes:
@@ -153,13 +168,24 @@ class GpuRenderer(unittest.TestCase):
                                         cwd=ROOT, env=env, capture_output=True, timeout=60)
                 log = result.stderr.decode("utf-8", errors="replace")
                 self.assertEqual(result.returncode, 0, log)
-                self.assertIn("renderer=" + mode, log.lower())
+                expected = "metal" if mode == "auto" else mode
+                self.assertIn("renderer=" + expected, log.lower(), log)
+                if sys.platform == "darwin":
+                    geometry = re.search(r"macOS canvas=(\d+)x(\d+) surface=(\d+)x(\d+) scale=([\d.]+)", log)
+                    self.assertIsNotNone(geometry, log)
+                    w, h, width, height, scale = map(float, geometry.groups())
+                    self.assertEqual((width, height), (round(w * scale), round(h * scale)), log)
                 report = json.loads(profile.read_bytes())
                 self.assertEqual(report["presented_frames"], 5)
                 self.assertTrue(report["completed"])
                 self.assertEqual(report["frames"][-1]["draw_cache"][1], 0)
                 frames = report["frames"]
                 self.assertEqual(len(frames), 5)
+                if sys.platform == "darwin":
+                    self.assertTrue(all(f["surface"] == [width, height] for f in frames), log)
+                    if expected == "metal":
+                        self.assertIn("macOS smoke surface=CAMetalLayer", log)
+                        self.assertTrue(all(f["gpu"]["vsync"] for f in frames), log)
                 self.assertEqual(report["elapsed_wall_ns"], frames[-1]["elapsed_wall_ns"])
                 self.assertTrue(all(a["elapsed_wall_ns"] < b["elapsed_wall_ns"]
                                     for a, b in zip(frames, frames[1:])))

@@ -35,10 +35,13 @@ pub(super) fn add_packed_row(output: &mut [u32], input: &[u32], mirror: bool) {
         }
         return;
     }
-    let mut remaining = input.len();
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::arch::x86_64::*;
+    let remaining = input.len();
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon")
+    ))]
+    let remaining = {
+        let mut remaining = remaining;
         for dst in output.chunks_exact_mut(4) {
             let start = if mirror {
                 remaining - 4
@@ -46,8 +49,27 @@ pub(super) fn add_packed_row(output: &mut [u32], input: &[u32], mirror: bool) {
                 input.len() - remaining
             };
             let src = &input[start..start + 4];
-            // SAFETY: x86-64 提供 SSE2，两个切片均为完整四像素，非对齐读写不越界。
+            // SAFETY: 已由目标特性保证 NEON，两个切片均为完整四像素，镜像只交换像素顺序。
+            #[cfg(target_arch = "aarch64")]
             unsafe {
+                use std::arch::aarch64::*;
+                let rgb = vld1q_u32(src.as_ptr());
+                let rgb = if mirror {
+                    let pairs = vrev64q_u32(rgb);
+                    vextq_u32::<2>(pairs, pairs)
+                } else {
+                    rgb
+                };
+                let old = vld1q_u8(dst.as_ptr().cast());
+                vst1q_u8(
+                    dst.as_mut_ptr().cast(),
+                    vqaddq_u8(old, vreinterpretq_u8_u32(rgb)),
+                );
+            }
+            // SAFETY: x86-64 提供 SSE2，两个切片均为完整四像素，非对齐读写不越界。
+            #[cfg(target_arch = "x86_64")]
+            unsafe {
+                use std::arch::x86_64::*;
                 let rgb = _mm_loadu_si128(src.as_ptr().cast());
                 let rgb = if mirror {
                     _mm_shuffle_epi32::<0x1b>(rgb)
@@ -59,7 +81,8 @@ pub(super) fn add_packed_row(output: &mut [u32], input: &[u32], mirror: bool) {
             }
             remaining -= 4;
         }
-    }
+        remaining
+    };
     let start = input.len() - remaining;
     for (i, dst) in output[start..].iter_mut().enumerate() {
         let [b, g, r, _] = input[if mirror { remaining - 1 - i } else { start + i }].to_le_bytes();
