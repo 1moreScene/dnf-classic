@@ -9,6 +9,7 @@ pub const GIVEUP_GAME: u16 = 45;
 pub const SELECT_DUNGEON: u16 = 16;
 pub const DUNGEON_INFO: u16 = 28;
 pub const START_MAP: u16 = 29;
+pub const HELL_PARTY_VALUE: u16 = 221;
 pub const FINISH_LOADING: u16 = 40;
 pub const MOVE_MAP: u16 = 48;
 pub const FINISH_LOADING_NOTIFICATION: u16 = 30;

@@ -77,7 +77,7 @@
 | [map name] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:250 | 词法识别；语义待验证 |
 | [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | [middleback] 中景横向滚动百分比，缺省 100。 |
 | [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 词法识别；语义待验证 |
-| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 词法识别；语义待验证 |
+| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 战场通知 91 的位置序号索引此表，按 XYZ 三列取生成点。 |
 | [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 词法识别；语义待验证 |
 | [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
 | [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 词法识别；语义待验证 |
@@ -96,7 +96,7 @@
 | [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 个人战、红队、蓝队出生区域，按此顺序读取三个四整数矩形，结合角色足迹选择落点。 |
 | [shadow type] | 6 | 5 | map/hendonmyre/hendon_pub_pvp v2.map:26 | 地图阴影类型，未指定为普通黑影。[mirror] 在高档绘制倒影，[more darker] 使用全黑投影。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)及[脚步选音](../../../resources/audio.md#城镇地下城和决斗场的脚步声)。 |
 | [sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:44 | 词法识别；语义待验证 |
-| [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项 |
+| [special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:463 | 依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项。封印门的 hell party 内容按组号、权重、波次三列读取。 |
 | [tile] | 1908 | 1908 | map/hendonmyre/hendon_auction.map:19 | 词法识别；语义待验证 |
 | [town movable area] | 53 | 53 | map/hendonmyre/hendon_auction.map:47 | 词法识别；语义待验证 |
 | [type] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:17 | 词法识别；语义待验证 |

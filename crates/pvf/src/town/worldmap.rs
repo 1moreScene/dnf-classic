@@ -95,6 +95,8 @@ pub struct Dungeon {
     /// 与建房端共用完整声明的检查，不按选图图集或编号开放特殊模式。
     #[serde(skip)]
     pub normal_entry: bool,
+    #[serde(skip)]
+    pub hell_entry: bool,
     pub name: TextValue,
     pub worldmap_info: [[i32; 2]; 2],
     pub image: String,
@@ -145,10 +147,12 @@ impl Dungeon {
     pub fn parse(id: i32, raw: &[u8]) -> Result<Self> {
         let script = super::dungeon::DungeonScript::parse(raw)?;
         let normal_entry = script.normal_entry();
+        let hell_entry = normal_entry && script.seal().is_some();
         let (worldmap_info, image) = script.worldmap_info.context("missing DGN worldmap info")?;
         Ok(Self {
             id,
             normal_entry,
+            hell_entry,
             name: script.name.context("missing DGN name")?,
             explain: script.explain.context("missing DGN explain")?,
             required_item: script.required_item,

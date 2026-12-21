@@ -92,6 +92,8 @@ pub(super) struct PartyRegistry {
     rooms: BTreeMap<u16,pvp::Room>,
     online: BTreeMap<u16, Member>,
     parties: BTreeMap<u16, Party>,
+    /// PartyEntrySnapshot.Identity.Hell 跟随队伍，结束本轮副本时保留。
+    pub(crate) hell_progress: BTreeMap<u16, f64>,
     // 保留原命令字节。CitrisCompat 在通知 9 中移除了自定名，不把私有文本串到容量字段。
     names: BTreeMap<u16, Vec<u8>>,
     invitations: BTreeMap<(u16, u16), Pending>,
@@ -706,6 +708,7 @@ impl PartyRegistry {
             self.commit(p, 2)
         } else {
             self.parties.remove(&p.id);
+            self.hell_progress.remove(&p.id);
             self.names.remove(&p.id);
             self.runs.remove(&p.id);
             self.broadcast_channel(

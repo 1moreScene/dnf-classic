@@ -177,6 +177,7 @@ impl PassiveObject {
             });
         }
         self.hp = Some(hp);
+        self.stage.mechanism.amount = amount;
         if self.definition.breakable.is_some() {
             return self.map_damage_state(hp, max, now);
         }

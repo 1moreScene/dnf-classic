@@ -195,6 +195,8 @@ impl Session {
         let reject = |code| SelectDungeonReply::Rejected { code, detail: None };
         let party = store.parties.find(self.actor_id);
         let tutorial = request == dnf_protocol::dungeon::TUTORIAL;
+        let mut hell_world = None;
+        let mut random_candidate = false;
         let mut entry = if tutorial {
             let (Some(area), Some(row)) = (self.pending_entry.as_ref(), self.selected.as_ref()) else {
                 return Ok(reject(0x13));
@@ -246,13 +248,20 @@ impl Session {
                  WHERE account_id=?1 AND dungeon_id=?2",rusqlite::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
                 return Ok(reject(8));
             }
-            if request.mode != 0 {
+            if request.mode > 1 {
                 return Ok(reject(0x13));
             }
             let Ok(entry) = DungeonEntry::select(&store.archive, &world, row.character.level, request.clone())
             else {
-                return Ok(reject(0x15));
+                // WDM 可以允许深渊，但单个 DGN 未必有封印格。不可用模式保留命令 16 的拒绝码。
+                return Ok(reject(if request.mode == 1 { 0x13 } else { 0x15 }));
             };
+            random_candidate = request.mode == 0
+                && world.hell_dungeon == Some(1)
+                && entry.script().seal().is_some();
+            if request.mode == 1 {
+                hell_world = Some(world);
+            }
             // 4124D2..412513 在等级不足时读取一个席位。抽图和扣费前保留全队选图状态。
             if let Some(seat) = party.and_then(|p| store.parties.underlevel_seat(p, &entry)) {
                 return Ok(SelectDungeonReply::Rejected {
@@ -276,7 +285,37 @@ impl Session {
         // 本地服务在脚本允许的候选中等概率选择。未取得原始服务端的随机分布。
         let mut random = rand::rng();
         let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
-        let eligible = maze::candidates(store, &entry, seats)?;
+        let mut random_hell = false;
+        let mut progress = None;
+        if let Some(p) = party
+            && !tutorial
+            && entry.script().uses_fatigue()
+        {
+            let rules = dnf_pvf::town::hellparty::HellParty::load(&store.archive)?;
+            let value = store
+                .parties
+                .hell_progress
+                .get(&p.id)
+                .copied()
+                .unwrap_or_else(|| rules.initial());
+            if random_candidate {
+                let levels = p
+                    .actors()
+                    .map(|a| Ok(store.parties.participant(a)?.0.character.level))
+                    .collect::<Result<Vec<_>>>()?;
+                random_hell = rules.selected(
+                    value,
+                    &levels,
+                    entry.script().basis_level.context("missing basis")?,
+                    random.random_range(0..100),
+                );
+            }
+            if random_hell || hell_world.is_some() {
+                let reduced = rules.reduced(value);
+                progress = Some((reduced, rules.percent(reduced)));
+            }
+        }
+        let eligible = maze::candidates(store, &entry, seats, hell_world.is_some(), random_hell)?;
         let Some(&index) = eligible.indices.choose(&mut random) else {
             return Ok(reject(0x15));
         };
@@ -293,19 +332,46 @@ impl Session {
             boss_position: if tutorial && boss == [-1,-1] { Default::default() }
                 else { [boss[0].try_into()?, boss[1].try_into()?] },
             // 9F6872 先检查地狱状态，普通模式该坐标无消费者。
-            seal_door_position: Default::default(),
+            seal_door_position: entry
+                .script()
+                .seal()
+                .filter(|_| hell_world.is_some() || random_hell)
+                .map_or([0; 2], |s| s.0),
         };
         let map_index = *maps
             .initial_maps(&info, maze, start)?
             .choose(&mut random)
             .context("missing initial MAP")?;
         let mut combat = Combat::default();
+        if let Some(world) = &hell_world {
+            for actor in seats.into_iter().flatten() {
+                let id = store.parties.participant(actor)?.0.id;
+                for &quest in &world.hell_quest {
+                    if !store.database.query_row("SELECT EXISTS(SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2)",rusqlite::params![id,quest],|r|r.get::<_,bool>(0))?{
+                        return Ok(reject(0x15));
+                    }
+                }
+            }
+        }
+        if (hell_world.is_some() || random_hell)
+            && combat
+                .plan_hell(
+                    &store.archive,
+                    &entry,
+                    maps,
+                    hell_world.is_some(),
+                    random.random_range(1..=100),
+                )
+                .is_err()
+        {
+            return Ok(reject(0x15));
+        }
         let members = party.map_or(1, |p| p.actors().count());
         let position = [start[0].try_into()?, start[1].try_into()?];
         let room = StartMap {
             position,
             map_random_seed: random.random(),
-            dungeon_flags: 0,
+            dungeon_flags: combat.grade(),
             info: MapInfo::Create(combat.prepare_room(&store.archive,&entry,maps,map_index,members,position)?),
         };
         let notifications = [
@@ -332,20 +398,37 @@ impl Session {
             }
             let tx = store.database.unchecked_transaction()?;
             let mut tickets = Vec::new();
-            if let Some([item, count, consume]) = entry.script().required_item {
+            let requirements = entry
+                .script()
+                .required_item
+                .into_iter()
+                .chain(
+                    hell_world
+                        .iter()
+                        .flat_map(|w| w.item_condition.iter().map(|&[id, count]| [id, count, 1])),
+                )
+                .collect::<Vec<_>>();
+            if !requirements.is_empty() {
                 use dnf_protocol::inventory::Material;
-                let key = u32::try_from(item)?;
-                ensure!(
-                    key > 0 && count > 0 && matches!(consume, 0 | 1),
-                    "invalid entry requirement"
-                );
+                let mut needed = std::collections::BTreeMap::new();
+                for [item, count, consume] in requirements {
+                    ensure!(
+                        item > 0 && count > 0 && matches!(consume, 0 | 1),
+                        "invalid ticket"
+                    );
+                    let n = needed.entry(item as u32).or_insert([0u32; 2]);
+                    n[consume as usize] = n[consume as usize]
+                        .checked_add(count as u32)
+                        .context("ticket count overflow")?;
+                }
                 for (seat, recipient) in recipients.iter().enumerate() {
                     let Some((actor, id)) = *recipient else {
                         continue;
                     };
                     let (member, data) = store.parties.participant(actor)?;
-                    let mut need = count as u32;
                     let mut costs = Vec::new();
+                    for (&key,&[keep,mut need]) in &needed {
+                    let mut reserve=keep;
                     for stack in data
                         .inventory
                         .spaces
@@ -355,23 +438,28 @@ impl Session {
                         .filter(|v| v.id == key)
                     {
                         let amount = need.min(stack.additional);
-                        costs.push(Material {
+                        reserve=reserve.saturating_sub(stack.additional-amount);
+                        if amount>0 {costs.push(Material {
                             slot: stack.slot,
                             id: key,
                             amount,
-                        });
+                        });}
                         need -= amount;
-                        if need == 0 {
+                        if need == 0 && reserve==0 {
                             break;
                         }
                     }
-                    if need != 0 || (consume == 1 && !consume_stacks(&tx, id, data, &costs)?) {
+                    if need != 0 || reserve!=0 {
+                        return Ok(SelectDungeonReply::Rejected {code:0x11,detail:Some(seat.try_into()?)});
+                    }
+                    }
+                    if !costs.is_empty() && !consume_stacks(&tx, id, data, &costs)? {
                         return Ok(SelectDungeonReply::Rejected {
                             code: 0x11,
                             detail: Some(seat.try_into()?),
                         });
                     }
-                    if consume == 1 {
+                    if !costs.is_empty() {
                         let list = Material::remaining(&costs, &data.inventory)?;
                         let frame = crate::avatar::changed(0, list.items)?;
                         let mut updated = data.clone();
@@ -414,6 +502,16 @@ impl Session {
         if let Some(party) = party {
             let seats=party.members;
             store.parties.load(party, entry, combat, &notifications)?;
+            if let Some((value, percent)) = progress {
+                store.parties.hell_progress.insert(party.id, value);
+                store.parties.broadcast(
+                    party,
+                    &crate::town_presence::notification(
+                        dnf_protocol::dungeon::HELL_PARTY_VALUE,
+                        percent.to_le_bytes().to_vec(),
+                    ),
+                );
+            }
             for actor in seats.into_iter().flatten(){store.close_shop(actor);}
             return Ok(SelectDungeonReply::Accepted);
         }

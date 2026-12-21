@@ -314,7 +314,21 @@ impl RewardRules {
         Ok(end == 0 || end > crate::avatar::now()?)
     }
     /// 普通表、MOB 独立表、指定表、类型和世界掉落共用地面 UID 与实例登记。
+    #[cfg(test)]
     pub fn drops(
+        &mut self,
+        pvf: &Archive,
+        m: &MapMonster,
+        entry: &DungeonEntry,
+        counts: [i32; 2],
+        members: usize,
+        next: &mut u16,
+    ) -> Result<Vec<GroundItem>> {
+        self.room_drops(pvf, m, entry, counts, members, next, 0)
+    }
+
+    /// 深渊组尾只替换专属掉落次数，普通掉落和世界掉落仍执行一次。
+    pub fn room_drops(
         &mut self,
         pvf: &Archive,
         m: &MapMonster,
@@ -322,6 +336,7 @@ impl RewardRules {
         [random, specific]: [i32; 2],
         members: usize,
         next: &mut u16,
+        grade: u8,
     ) -> Result<Vec<GroundItem>> {
         let dungeon_level = entry
             .script()
@@ -354,6 +369,23 @@ impl RewardRules {
         } else {
             Doc::load(pvf, &self.mobs, m.monster_index)?
         };
+        if m.prefix != 0 {
+            if specific > 0
+                && !doc
+                    .get("[hell monster]")
+                    .is_some_and(|v| v.integer(0).is_ok_and(|n| n != 0))
+            {
+                self.hell_drops(
+                    pvf,
+                    dungeon_level,
+                    difficulty,
+                    grade,
+                    specific,
+                    &mut rng,
+                    &mut out,
+                )?;
+            }
+        }else{
         monster_drops(
             &doc.drops().with_context(|| path)?,
             difficulty,
@@ -366,6 +398,7 @@ impl RewardRules {
                 Ok(())
             },
         )?;
+        }
         if let Some(id) = self.world_drop(pvf, m.monster_level, &mut rng)? {
             out.push((id, 1));
         }

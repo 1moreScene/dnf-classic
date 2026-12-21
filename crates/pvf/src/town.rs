@@ -9,6 +9,7 @@ use serde::Serialize;
 
 pub mod dungeon;
 pub mod dungeon_map;
+pub mod hellparty;
 pub mod tutorial;
 pub mod minimap;
 mod storage;

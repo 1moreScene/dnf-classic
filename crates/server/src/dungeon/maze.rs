@@ -13,6 +13,8 @@ pub(super) fn candidates(
     store: &Store,
     entry: &DungeonEntry,
     seats: [Option<u16>; 4],
+    ticket: bool,
+    random: bool,
 ) -> Result<Candidates> {
     let mut active = Vec::new();
     let mut done = BTreeSet::new();
@@ -38,6 +40,10 @@ pub(super) fn candidates(
             groups[2].push(i);
             continue;
         };
+        // DungeonLoader 1651 只过滤任务连接，普通候选保留。
+        if ticket || random && m.escape_hell.is_some_and(|v| v != 0) {
+            continue;
+        }
         let key = u16::try_from(key)?;
         if members > 1
             && store

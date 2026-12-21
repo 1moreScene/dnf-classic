@@ -6,6 +6,24 @@ from breakable_evidence import OUTPUT as BASE, digest, load_pe, ROOT
 
 OUTPUT = BASE.with_name("mechanism-exe.json")
 RANGES = [
+    (0x60B400, 0x60B464, "CNStarfishEgg 构造与虚表"),
+    (0xDA4794, 0xDA4B24, "蛋的移除、更新、受击和扣血入口"),
+    (0x630F50, 0x631482, "蛋的音效、耐久、倒计时、生成怪物和黏液"),
+    (0x4FAB70, 0x4FAF42, "16h 怪物创建字段和参数块"),
+    (0x945597, 0x9459A1, "16h 接收与跳跃动作筛选"),
+    (0xE1F1F4, 0xE1F1FC, "CNStarFish 虚表的浮空类型入口"),
+    (0x43E430, 0x43E437, "读取浮空类型"),
+    (0x4A5D00, 0x4A5D3C, "出生坐标写入三轴"),
+    (0xBC3DC0, 0xBC3E81, "暂停计时和恢复计时"),
+    (0x500BB0, 0x500D19, "生成怪物的动作参数保存与三轴运动"),
+    (0x60ABD0, 0x60AD50, "沼泽与 CNStarFishEggRequid 构造"),
+    (0xDA2644, 0xDA2A14, "黏液更新与排除类型的虚表入口"),
+    (0x631490, 0x6315FF, "足迹、队伍、异常槽与 CNStarFish 类型排除"),
+    (0x7C2FC6, 0x7C2FE3, "怪物工厂 201 至 272 的两级分派"),
+    (0x7C8AF4, 0x7C8B98, "怪物构造分派表"),
+    (0x7C31C3, 0x7C32B3, "250 至 253 的构造入口"),
+    (0x7B94C0, 0x7B9740, "CNStarFish 基类和三个派生类"),
+    (0x632080, 0x632829, "沼泽足迹、挂接移除和消失动作"),
     (0x835830, 0x835A78, "暗之传教士槽 3、施法与创建"),
     (0x4FA8F0, 0x4FAA32, "发射者坐标、方向与静止创建"),
     (0x43EE00, 0x43EE2A, "沿父对象取得根创建者"),
@@ -170,6 +188,7 @@ def collect():
     assert digest((ROOT / "dnf-client/Script.pvf").read_bytes()) == base["pvf_sha256"]
     table = json.loads((BASE.parent/"passive-lifecycle-exe.json").read_bytes())["allocated_constructors"]
     ids = {20014, 20015, 30014, 30015, 30034, 30035, 30036, 30037, 30041, 30042, 30046, 48029, 30073, 30074, 240, 818, 1015, 8496, 1026, *range(1036,1048), *range(2000,2700,100)}
+    ids.update((1024, 1031))
     return dict(exe_sha256=base["exe_sha256"], pvf_sha256=base["pvf_sha256"],
                 pvf_version=base["pvf_version"],
                 zealot_tables=zealot_tables(raw, offset), vehicle_tables=vehicle_tables(raw, offset),

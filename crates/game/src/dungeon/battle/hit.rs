@@ -857,7 +857,10 @@ impl Battle {
                 return Ok(false);
             };
             (
-                source.data.skills[i].attack_at(source.animation.frame.unwrap_or_default()),
+                source.data.skills[i].attack_at(
+                    source.attack_body(),
+                    source.animation.frame.unwrap_or_default(),
+                ),
                 source.right,
                 source.position()[0],
                 None,
@@ -1046,6 +1049,18 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
         {
             self.stop = source.objects.instances[index]
                 .stops_on_hit(self.resistance, || self.player.runtime.damage.random_value());
+        }
+        if callback == HitCallback::Attacker
+            && !stuck
+            && let Some(exec) = &mut source.act_movement
+        {
+            let hit = Some(crate::action::Key::Monster(self.target.identity()));
+            if self.controls_ai {
+                exec.hit = hit;
+            } else {
+                // 远端重放 13h 也要更新实例的动作表，不在这里运行控制端 AI。
+                exec.successes.push(hit);
+            }
         }
         let (actor, other, event) = match callback {
             HitCallback::Attacker if self.controls_ai => (

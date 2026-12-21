@@ -7,6 +7,7 @@ use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
+mod hell;
 #[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod gm;
 mod revival;
@@ -16,6 +17,7 @@ mod tests;
 mod loot_tests;
 #[derive(Default)]
 pub(crate) struct Combat {
+    hell: Option<hell::Plan>,
     /// DungeonWorldState.questRoom 在本次挑战建房时确定，所有席位共用，折返复用已加载房间。
     pub(super) quest_room: Option<dnf_game::dungeon::QuestRoomOverride>,
     next_uid: Option<u16>,
@@ -312,6 +314,7 @@ impl Combat {
                 self.alive.insert(m.monster_unique_id, m.clone());
             }
         }
+        self.append_waves(&mut data, pos, entry)?;
         Ok(data)
     }
 
@@ -403,7 +406,7 @@ impl Combat {
         let frame = Notification::StartMap(StartMap {
             position: pos,
             map_random_seed: rng.random(),
-            dungeon_flags: 0,
+            dungeon_flags: self.grade(),
             info,
         })
         .frame()?;
@@ -1088,20 +1091,25 @@ impl Session {
                 let Some(monster) = state.alive.get(&uid) else {
                     return Ok(None);
                 };
-                let placement = if monster.is_box_monster!=0 {[1,1]}else{maps.maps[&room.map_index]
+                let hell=state.hell.as_ref().filter(|_|monster.prefix!=0);
+                let placement = if let Some(plan)=hell {
+                    let last=state.alive.values().all(|m|m.monster_unique_id==uid||m.prefix!=monster.prefix);
+                    [1,if last{i32::from(plan.drops)}else{0}]
+                }else if monster.is_box_monster!=0 {[1,1]}else{maps.maps[&room.map_index]
                     .map
                     .dungeon
                     .drop_counts(monster.list_index,monster.is_apc())
                     .context("missing drop placement")?};
                 let kind = usize::from(monster.role());
                 let rules = state.rules.as_mut().unwrap();
-                let drops = rules.drops(
+                let drops = rules.room_drops(
                     pvf,
                     monster,
                     entry,
                     placement,
                     members,
                     &mut state.next_drop,
+                    room.start.dungeon_flags,
                 )?;
                 let grow = state.creature_exp
                     && state
@@ -1121,7 +1129,7 @@ impl Session {
                         members,
                         monster.monster_level,
                         Some(monster),
-                        1,
+                        hell.map_or(1, |p| u32::from(p.experience)),
                     )?;
                     if grow || exp > 0 || crate::quest::has_active(&store.database, character_id)? {
                         grants.push(Grant {
@@ -1408,6 +1416,11 @@ impl Session {
                     .alive
                     .remove(&died.uid)
                     .context("missing live monster")?;
+                if monster.prefix != 0
+                    && let Some(plan) = &mut state.hell
+                {
+                    plan.cleared = state.alive.values().all(|m| m.prefix == 0);
+                }
                 if !state.has_required_monsters() {
                     state.creature_exp = false;
                 }
@@ -1424,6 +1437,20 @@ impl Session {
                 state.quest_score = quest_score;
             }
             state.cards.append(&mut cards);
+        }
+        // 两种领主通知顺序和超时补杀都经过 finish。只对本次新产生的通关通知累计一次。
+        if let Some(p)=party && members>=2 && frames.iter().any(|f|f.opcode==DUNGEON_CLEAR)
+            && let Some((entry,state))=store.parties.battle(p)
+            && state.hell.is_none() && entry.script().uses_fatigue() {
+            let rules=dnf_pvf::town::hellparty::HellParty::load(&store.archive)?;
+            let highest=levels.into_iter().flatten().max().context("missing party levels")?;
+            let difference=entry.script().basis_level.context("missing basis")?.abs_diff(i32::from(highest));
+            let ancient=entry.script().parameters.iter().any(|(tag,param)|tag=="[ancient dungeon]"
+                && matches!(param,dnf_pvf::town::dungeon::Parameter::Integer(flag) if *flag!=0));
+            let difficulty=entry.difficulty();
+            let value=store.parties.hell_progress.entry(p.id).or_insert_with(||rules.initial());
+            *value=rules.grown(*value,members,difficulty,difference,ancient);
+            frames.push(notification(HELL_PARTY_VALUE,rules.percent(*value).to_le_bytes().to_vec()));
         }
         if let Some(p) = party {
             for f in &frames {

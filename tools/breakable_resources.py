@@ -7,7 +7,7 @@ from town_area_resources import Archive, ROOT, load_sources, parse, sha
 from item_script_research import registry
 
 
-def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, monster_sources=False):
+def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, monster_sources=False, eggs=False, devices=False, sealed=False, rooms=False):
     """按原工厂和 MAP 引用选择 OBJ，保留每层相对路径。"""
     root = ROOT / 'dnf-client'
     client = load_sources()['client']
@@ -49,7 +49,65 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
     actions = {i for i in factories['allocated_constructors']['0x5edff0']
                if i in objects and objects[i] in pvf.by_path and b'[hp destroy]' in pvf.read(objects[i])}
     group = 'mechanism' if mechanisms else 'breakable'
-    if monster_sources:
+    if rooms:
+        # 只展开封印格和战场明示的 MAP，以及各自实际引用的怪物模板。
+        from town_area_resources import dependencies
+        group = 'special-rooms'
+        ids = set()
+        maps, mobs = set(), set()
+        tags.clear()
+        for entry in registry(pvf, "dungeon/dungeon.lst"):
+            raw = pvf.read(entry["path"])
+            maps.update(int(x) for x in re.findall(rb'\[(?:seal door map index|warroom map index)\]\s*(\d+)', raw))
+            for block in re.findall(rb'\[spawn [^\]]+ index\](.*?)\[/spawn ', raw, re.S):
+                mobs.update(map(int, re.findall(rb'\d+', block)))
+        images, scripts, _ = dependencies(root / 'Script.pvf', catalog={'maps':sorted(maps), 'gates':[]})
+        for entry in registry(pvf, 'map/map.lst'):
+            if entry['id'] in maps:
+                for block in re.findall(rb'\[monster\](.*?)\[/monster\]', pvf.read(entry['path']), re.S):
+                    mobs.update(map(int, re.findall(rb'(\d+)\s+(?:-?\d+\s+){7}`', block)))
+        for entry in registry(pvf, 'monster/monster.lst'):
+            if entry['id'] in mobs:
+                visit(entry['path'])
+    elif sealed:
+        # 6C24A0 的守护者、封印组内 MOB 与独立机关创建的子对象。
+        group = 'sealed'
+        ids = {40006, 48024}
+        scripts.clear()
+        images.clear()
+        tags.clear()
+        mobs = {1006}
+        for block in re.findall(rb'\[group\]\s*`[A-E]`(.*?)\[/group\]', pvf.read("etc/hellparty.etc"), re.S):
+            mobs.update(int(i) for i, apc in re.findall(rb'(\d+)\s+([01])\b', block) if apc == b'0')
+        for entry in registry(pvf, "monster/monster.lst"):
+            if entry['id'] in mobs:
+                visit(entry['path'])
+    elif devices:
+        # 按 610710 的登记清单、62FD4E 和 625911 等运行时选择补全资源。
+        group = "devices"
+        ids = {258, 261, 262, 263, 264, 268, 270, 340, 799, 804, 805, 819, 829, 832,
+               833, 837, 838, 840, 843, 858, 879, 880, 889, 890, 1006, 1007, 1016,
+               1017, 1018, 1023, 1051, 1054, 1055, 1061, 1064, 8550, 8566, 8567, 8573,
+               1071, 30507, 30518, 30519, 30528, 40002, 40003, 40008}
+        scripts.clear()
+        images.clear()
+        tags = set("TRANSMISSION_OBJECT TRANSMISSION_SUMMON IRON_HIT SPINNER_BREAK TRAP_STONE_ROLLING_LOOP CROSS_CRASH BISHOP_EYE".split())
+        tags.update("SPINNER_ON SPINNER_LOOP BURN_VINE SIZZLE_LOOP CHANDELIER_CUT".split())
+        for entry in registry(pvf, "monster/monster.lst"):
+            if entry["id"] in (430, 1075, 16, 5006):
+                visit(entry["path"])
+        for name in ("EyeShineEffect", "DarkCircleEffect"):
+            visit(f"passiveobject/mapobject/trap/eyeofobserver/animation/underfoot_{name}.ani")
+        for name in ("VictimADie", "VictimFire"):
+            visit(f"passiveobject/mapobject/trap/animation/{name}.ani")
+    elif eggs:
+        # 6312B0 的两段循环、破裂音及 63146E 创建的沼泽。
+        group = "starfish"
+        ids = {1024, 1031}
+        scripts.clear()
+        images.clear()
+        tags = {"WRIGGLE_SLOW_LOOP", "WRIGGLE_FAST_LOOP", "HATCH_EGG"}
+    elif monster_sources:
         # 629670、62F570 的四项选择表。地图表不包含由 16 运行时生成的怪物。
         group = "monster-sources"
         ids = {817, 1000}
@@ -115,7 +173,7 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         # 让这些对象与特殊行一起经过 visit，补齐后续动作和销毁粒子。
         map_scripts = json.loads((root / 'dungeon-maps-resources.json').read_bytes())['scripts']
         ids.update(i for i in actions if objects[i] in map_scripts)
-    for path in (() if mechanisms or vehicles or tombstone or arena or monster_sources else pvf.by_path):
+    for path in (() if mechanisms or vehicles or tombstone or arena or monster_sources or eggs or devices or sealed or rooms else pvf.by_path):
         if path.endswith('.map'):
             for block in re.findall(rb'\[special passive object\](.*?)\[/special passive object\]',pvf.read(path),re.S):
                 ids.update(actions.intersection(map(int, re.findall(rb'(?m)^\s*(\d+)\s+-?\d+\s+-?\d+\s+-?\d+\s+\d+\s+`\[', block))))
@@ -144,11 +202,12 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
         collect_maps(client, root, images, scripts, group, refresh_manifest=group == 'breakable',
                      package_name='dungeon_breakable_v3' if group == 'breakable' else None)
-    if not monster_sources:
-        audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group == 'breakable')
+    if not monster_sources and not rooms and (tags or not sealed):
+        audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group in ('breakable', 'devices'))
 
 
 if __name__ == '__main__':
     import sys
     collect("--mechanisms" in sys.argv, "--vehicles" in sys.argv, "--tombstone" in sys.argv,
-            "--arena" in sys.argv, "--monster-sources" in sys.argv)
+            "--arena" in sys.argv, "--monster-sources" in sys.argv, "--eggs" in sys.argv,
+            "--devices" in sys.argv, "--sealed" in sys.argv, "--rooms" in sys.argv)

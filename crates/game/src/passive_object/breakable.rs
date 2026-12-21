@@ -2,12 +2,43 @@
 use super::*;
 mod devices;
 mod monster_sources;
+mod dungeon_devices;
+mod seal;
+mod contact_devices;
 mod field;
 pub use field::{FieldContact, field_object};
 pub use devices::gate_keeper;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Breakable {
+    SealedGateOfHellDungeon,
+    MineTrap,
+    MinePressure,
+    EntangleVineTrigger,
+    Chandelier,
+    ChandelierWithSwitch,
+    ChandelierWithAction,
+    ChandelierSwitch,
+    HallucinationFlower,
+    VehemosWen,
+    SpiderSpawn,
+    RollingStone,
+    Spiner,
+    TreeCross,
+    DogPost,
+    ActiveObserver,
+    Victim,
+    EventBarrier,
+    MobGenerator,
+    GarbageCan,
+    LightStick,
+    TwistFootHold,
+    TwoStoryBox,
+    GrenselosBunker,
+    SeaGrass,
+    DarkFlower,
+    BookcaseTrap,
+    FreezingLuna,
     CutableGrass,
     Fairy,
     MapObject,
@@ -17,6 +48,8 @@ pub enum Breakable {
     CrystalPillar,
     Fountain,
     SkeletonPile,
+    StarfishEgg,
+    StarFishEggRequid,
     Bell,
     Bunker,
     DragonHead,
@@ -27,6 +60,34 @@ pub enum Breakable {
 pub fn breakable(index: u32) -> Option<Breakable> {
     use Breakable::*;
     Some(match index {
+        30507 | 30518 | 30519 | 30528 => SealedGateOfHellDungeon,
+        261 => MineTrap,
+        340 => MinePressure,
+        1023 => EntangleVineTrigger,
+        268 => Chandelier,
+        890 => ChandelierWithSwitch,
+        8566 | 8567 | 8573 => ChandelierWithAction,
+        889 => ChandelierSwitch,
+        1006 | 1007 => HallucinationFlower,
+        1071 => VehemosWen,
+        819 => SpiderSpawn,
+        262..=264 | 1017 | 1018 => RollingStone,
+        270 => Spiner,
+        804 | 805 | 840 | 843 => TreeCross,
+        858 => DogPost,
+        1051 => ActiveObserver,
+        1064 | 1065 => Victim,
+        832 | 833 => EventBarrier,
+        837 | 838 => MobGenerator,
+        1061 => GarbageCan,
+        879 | 880 => LightStick,
+        1016 => TwistFootHold,
+        1054 => TwoStoryBox,
+        1055 => GrenselosBunker,
+        258 => SeaGrass,
+        799 => DarkFlower,
+        8550 => BookcaseTrap,
+        817 => FreezingLuna,
         243..=250 => CutableGrass,
         222 | 815 | 830 | 849 => TreasureBox,
         816 | 831 => BlueBallBox,
@@ -35,6 +96,8 @@ pub fn breakable(index: u32) -> Option<Breakable> {
         240 => Fountain,
         269 | 1020 => WindShaker,
         818 => SkeletonPile,
+        1024 => StarfishEgg,
+        1031 => StarFishEggRequid,
         1026 => Bell,
         1015 | 8496 => Bunker,
         1036..=1047 => DragonHead,
@@ -49,7 +112,7 @@ pub fn breakable(index: u32) -> Option<Breakable> {
         | 802
         | 803
         | 806..=809
-        | 817
+        | 829
         | 826..=828
         | 835..=836
         | 844..=846
@@ -91,7 +154,19 @@ impl Definition {
             }
             Ok(Some(AttachedClip::load(a, path, s, 0, 0)?))
         };
-        let motions = d.motions.iter().map(clip).collect::<Result<_>>()?;
+        let mut motions = d.motions.iter().map(clip).collect::<Result<Vec<_>>>()?;
+        if kind == Breakable::ActiveObserver {
+            // 628887 和 628CF1 的场景动画不在 OBJ 声明中，按原顺序附在攻击动作之后。
+            for name in ["DarkCircleEffect", "EyeShineEffect"] {
+                motions.push(Some(AttachedClip::load(
+                    a,
+                    path,
+                    &format!("Animation/UNDERFOOT_{name}.ani"),
+                    0,
+                    0,
+                )?));
+            }
+        }
         let mut particles = [None, None, None];
         for (i, name) in d
             .string_data
@@ -103,7 +178,7 @@ impl Definition {
             })
             .enumerate()
         {
-            if !name.is_empty() {
+            if name.to_ascii_lowercase().ends_with(".ptl") {
                 let p = relative(path, name)?;
                 if a.find(&p).is_ok() {
                     particles[i] = Some(p)
@@ -124,7 +199,10 @@ impl Definition {
         };
         Ok(Some(Self {
             kind,
-            transition: if matches!(kind, Breakable::Bunker | Breakable::Bell) {
+            transition: if matches!(
+                kind,
+                Breakable::Bunker | Breakable::Bell | Breakable::GrenselosBunker
+            ) {
                 d.string_data
                     .get(6)
                     .filter(|s| !s.is_empty())
@@ -149,6 +227,7 @@ impl Definition {
 
 #[derive(Default)]
 pub(super) struct Stage {
+    pub(super) mechanism: dungeon_devices::Mechanism,
     pub(super) hits: i32,
     returning: bool,
     damaged: bool,
@@ -159,7 +238,7 @@ pub(super) struct Stage {
     initial_height: i32,
     pub(super) bell: bool,
     bending: Option<(Key, bool)>,
-    trap: Option<(u32, i32, Option<AttachedClip>)>,
+    pub(super) trap: Option<(u32, i32, Option<AttachedClip>)>,
     pub(super) warning_until: Option<i32>,
     pub(super) warning: Option<([i32; 3], AttachedAnimation)>,
     pub(super) expected: Option<crate::action::Create>,
@@ -174,25 +253,21 @@ pub(super) struct Stage {
 impl ObjectDefinition {
     /// 61F816 同时写入当前值和上限，保持脚本原始 [hp max] 独立可查。
     pub fn durability(&self) -> Option<i32> {
-        if self.breakable.as_ref().is_some_and(|d| d.kind == Breakable::WindShaker) {
-            return Some(999_999_999);
-        }
-        if self
-            .breakable
-            .as_ref()
-            .is_some_and(|d| matches!(d.kind, Breakable::DragonHead | Breakable::Bunker))
-        {
-            return self.document.int_data.get(7).copied();
-        }
-        if self
-            .breakable
-            .as_ref()
-            .is_some_and(|d| !matches!(d.kind, Breakable::CutableGrass | Breakable::Fairy))
-        {
-            self.document.int_data.get(6).copied()
-        } else {
-            self.document.hp_max
-        }
+        use Breakable::*;
+        let Some(def) = &self.breakable else { return self.document.hp_max };
+        let slot = match def.kind {
+            ChandelierSwitch => return self.document.int_data.get(2)?.checked_mul(2),
+            MineTrap | MinePressure | EntangleVineTrigger | Chandelier | ChandelierWithSwitch
+            | ChandelierWithAction | HallucinationFlower | VehemosWen => return None,
+            StarfishEgg | Spiner | TreeCross | DogPost | ActiveObserver | TwistFootHold => 0,
+            Victim => 1,
+            RollingStone => 5,
+            DragonHead | Bunker | TwoStoryBox | GrenselosBunker => 7,
+            WindShaker => return Some(999_999_999),
+            CutableGrass | Fairy | SeaGrass | DarkFlower | BookcaseTrap => return self.document.hp_max,
+            _ => 6,
+        };
+        self.document.int_data.get(slot).copied()
     }
 }
 
@@ -334,6 +409,9 @@ impl PassiveObject {
                 self.switch_map_motion(None, now)?;
             }
         }
+        if !self.dead {
+            self.advance_contact_device(now)?;
+        }
         if !self.dead
             && !self.remote
             && self
@@ -410,7 +488,11 @@ impl PassiveObject {
         let Some(d) = self.definition.breakable.as_ref() else {
             return Ok(false);
         };
-        match d.kind {
+        let kind = d.kind;
+        if self.mechanism_contact(kind, stuck, positive, source_x, now)? {
+            return Ok(true);
+        }
+        match kind {
             Breakable::Fountain => {
                 self.stage.hits += 1;
                 let data = &self.definition.document.int_data;
@@ -477,7 +559,9 @@ impl PassiveObject {
     pub(crate) fn map_target(&self) -> bool {
         self.damage_box_enabled
             && (self.hp.is_some_and(|v| v > 0)
-                || matches!(self.kind(), Some(Breakable::SkeletonPile | Breakable::Bell)))
+                || self.kind() == Some(Breakable::SealedGateOfHellDungeon)
+                    && self.stage.mechanism.cycle == 1
+                || self.contact_only())
     }
 
     /// 派生回调只使用同一工厂安装的类型。
@@ -487,7 +571,20 @@ impl PassiveObject {
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
-        if self.kind() == Some(Breakable::Bunker) {
+        if self.kind() == Some(Breakable::SealedGateOfHellDungeon) {
+            return self
+                .stage
+                .mechanism
+                .seal_hp
+                .or_else(|| self.definition.durability());
+        }
+        if self.kind() == Some(Breakable::RollingStone) {
+            return Some(crate::numeric::truncate_i32(self.stone_parameter(5)));
+        }
+        if matches!(
+            self.kind(),
+            Some(Breakable::Bunker | Breakable::GrenselosBunker)
+        ) {
             let data = &self.definition.document.int_data;
             return Some(crate::numeric::truncate_i32(
                 crate::random::interpolate_range(data[7] as f32, data[8] as f32, self.level, 99),
@@ -578,6 +675,7 @@ impl PassiveObject {
                 Breakable::Bunker
                     | Breakable::Bell
                     | Breakable::SkeletonPile
+                    | Breakable::StarfishEgg
                     | Breakable::DragonHead
                     | Breakable::Fairy
             )
@@ -586,7 +684,10 @@ impl PassiveObject {
         }
         self.stage.device.last = now;
         self.init_monster_source(now);
+        self.start_mechanism(now)?;
+        self.start_contact_device(now)?;
         match self.kind() {
+            Some(Breakable::StarfishEgg) => self.start_object_loop("WRIGGLE_SLOW_LOOP"),
             Some(Breakable::Bunker) => {
                 ensure!(
                     self.definition.document.int_data.len() >= 11,
@@ -826,7 +927,16 @@ impl PassiveObject {
 
     /// 61EB00 每耗尽一段恢复 HP。掉落、动作切换和最终移除使用三个独立参数。
     pub(super) fn map_damage_state(&mut self, hp: i32, max: i32, now: i32) -> Result<()> {
+        if self.mechanism_damage(hp, max, now)? {
+            return Ok(());
+        }
         match self.kind() {
+            Some(Breakable::StarfishEgg) => {
+                if hp <= 0 {
+                    self.burst_egg(now)?;
+                }
+                return Ok(());
+            }
             Some(Breakable::DragonHead) => {
                 if !self.stage.damaged && hp <= self.definition.document.int_data[8] {
                     self.stage.damaged = true;

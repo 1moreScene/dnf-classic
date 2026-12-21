@@ -29,6 +29,7 @@ mod peer_mtu;
 pub mod peer_network;
 pub mod player;
 pub mod pvp;
+pub mod warroom;
 pub mod guild;
 pub mod disjoint;
 pub mod quest;

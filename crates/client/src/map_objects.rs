@@ -345,11 +345,16 @@ impl MapScene {
 pub(crate) struct MapTraps {
     pub bound:bool,
     pub minimum_required_level: Option<i32>,
+    pub basis_level: Option<i32>,
+    pub reference_hp: i32,
     pub contents: std::collections::BTreeMap<u16,dnf_game::dungeon::buildings::Contents>,
     pub world: dnf_game::passive_object::ObjectWorld,
     pub particles: dnf_game::particle_scene::ParticleScene,
     static_collisions: Option<usize>,
     pub field_movement: bool,
+    pub egg_fields:
+        std::collections::BTreeMap<u16, dnf_game::passive_object::breakable::FieldContact>,
+    pub has_eggs: bool,
 }
 
 impl MapScene {
@@ -377,15 +382,20 @@ impl MapScene {
                     }
                 };
                 traps.field_movement |= matches!(o.id, 269 | 1020 | 1008..=1013);
+                traps.has_eggs |= dnf_game::passive_object::breakable::breakable(o.id)
+                    == Some(dnf_game::passive_object::breakable::Breakable::StarfishEgg);
                 let row = o.map_row.context("missing MAP object ordinal")?;
                 traps.world.create_stationary(
                     d.clone(),
                     o.position,
                     true,
-                    if dnf_game::passive_object::breakable::breakable(o.id)
-                        == Some(dnf_game::passive_object::breakable::Breakable::Bunker)
-                    {
-                        traps.minimum_required_level.context("missing dungeon minimum level for bunker")?
+                    if d.uses_dungeon_level() {
+                        (if d.uses_basis_level() {
+                            traps.basis_level
+                        } else {
+                            traps.minimum_required_level
+                        })
+                        .context("missing dungeon level for MAP object")?
                     } else {
                         0
                     },
@@ -398,6 +408,7 @@ impl MapScene {
                     .last_mut()
                     .context("missing MAP instance")?;
                 instance.bind_map_geometry(o.initial_height, traps.contents.get(&row));
+                instance.bind_seal(traps.reference_hp)?;
                 if let Some(binding) = traps.contents.get_mut(&row) {
                     binding.height = o.initial_height;
                     if let Some((index, level)) = binding.trap {

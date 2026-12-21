@@ -1,6 +1,7 @@
 //! 普通地下城的 MAP 登记、迷宫房间与单人进图顺序。地图和生成记录以服务端通知为准。
 pub mod battle;
 pub mod buildings;
+pub mod warroom;
 mod entry;
 mod layout;
 pub mod score;
@@ -311,6 +312,12 @@ impl DungeonEntry {
             world.dungeons.iter().any(|row| row[0] == id),
             "dungeon unavailable at this gate"
         );
+        if selection.mode == 1 {
+            ensure!(
+                world.hell_dungeon == Some(1) && !world.item_condition.is_empty(),
+                "hell gate unavailable"
+            );
+        }
         Self::from_selection(pvf, level, selection)
     }
 
@@ -327,12 +334,16 @@ impl DungeonEntry {
     /// 所有入口共用 DGN 读取、等级和模式检查。
     fn from_selection(pvf: &Archive, level: u8, selection: SelectDungeon) -> Result<Self> {
         ensure!(
-            selection.dungeon_difficulty <= 3 && selection.mode == 0,
+            selection.dungeon_difficulty <= 3 && selection.mode <= 1,
             "unsupported difficulty or mode"
         );
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;
         ensure!(script.meets_level(level), "level too low");
         ensure!(script.normal_entry(), "unsupported entry requirements");
+        ensure!(
+            selection.mode == 0 || script.seal().is_some(),
+            "missing hell room"
+        );
         Ok(Self {
             dungeon: Some((selection,script)),
             phase: EntryPhase::Selecting,
@@ -395,10 +406,24 @@ impl DungeonEntry {
                         && info.dungeon_difficulty == selection.dungeon_difficulty,
                     "selection mismatch"
                 );
-                self.layout = Some(catalog.layout(script, info)?);
+                let mut layout = catalog.layout(script, info)?;
+                if selection.mode == 1 {
+                    layout.install_seal(script, catalog)?;
+                }
+                self.layout = Some(layout);
                 self.phase = EntryPhase::AwaitingMap;
             }
             (EntryPhase::AwaitingMap | EntryPhase::Ready, Notification::StartMap(start)) => {
+                // RandomHell 的队长仍以普通模式提交。直到 29 才能区分封印位于原点和未开启。
+                if self.phase == EntryPhase::AwaitingMap
+                    && selection.mode == 0
+                    && matches!(&start.info,MapInfo::Create(data) if data.hell_enabled!=0)
+                {
+                    self.layout
+                        .as_mut()
+                        .context("missing dungeon info")?
+                        .install_seal(script, catalog)?;
+                }
                 self.start_room(pvf, catalog, start)?;
                 self.phase = EntryPhase::Loading;
             }

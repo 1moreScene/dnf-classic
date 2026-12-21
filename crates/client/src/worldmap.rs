@@ -158,6 +158,10 @@ pub struct Selection {
     pub submitted: bool,
     pub difficulty: u8,
     #[serde(skip)]
+    pub(crate) hell: bool,
+    #[serde(skip)]
+    hell_unlocked: bool,
+    #[serde(skip)]
     pub permissions: std::collections::BTreeMap<i32, u8>,
     #[serde(skip)]
     space_down: bool,
@@ -202,9 +206,12 @@ impl Selection {
         id: i32,
         level: u8,
         opened_ms: u64,
-        quest: impl FnMut(i32) -> bool,
+        mut quest: impl FnMut(i32) -> bool,
     ) -> Result<Self> {
         let map = WorldMap::load(&assets.pvf, id)?;
+        let hell_unlocked = map.hell_dungeon == Some(1)
+            && !map.item_condition.is_empty()
+            && map.hell_quest.iter().copied().all(&mut quest);
         let dungeons = map.visible_dungeons(&assets.pvf, quest)?;
         let selected = dungeons
             .iter()
@@ -218,6 +225,8 @@ impl Selection {
             opened_ms,
             submitted: false,
             difficulty: 0,
+            hell: false,
+            hell_unlocked,
             permissions: Default::default(),
             space_down: false,
             space_pressed: false,
@@ -267,6 +276,7 @@ impl Selection {
                 .is_some_and(|d| d.minimum_required_level <= i32::from(self.level))
         {
             self.difficulty = 0;
+            self.hell = false;
             self.selected = Some(index);
             return true;
         }
@@ -292,15 +302,25 @@ impl Selection {
         old != self.difficulty
     }
 
+    /// WDM 任务门槛先控制按钮状态，各席材料由频道按存档再次核对。
+    pub(crate) fn can_hell(&self) -> bool {
+        !self.submitted
+            && self.hell_unlocked
+            && self
+                .selected
+                .and_then(|i| self.dungeons.get(i))
+                .is_some_and(|d| d.hell_entry)
+    }
+
     /// 开放登记表内已准备好首房资源的普通地下城，保留等级和材料限制。
     pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         let dungeon = self.dungeons.get(self.selected?)?;
         let id = u16::try_from(dungeon.id).ok()?;
-        (dungeon.normal_entry && dungeon.minimum_required_level <= i32::from(self.level)).then_some(
+        (dungeon.normal_entry && (!self.hell||dungeon.hell_entry) && dungeon.minimum_required_level <= i32::from(self.level)).then_some(
             dnf_protocol::dungeon::SelectDungeon {
                 dungeon_index: id,
                 dungeon_difficulty: self.difficulty,
-                mode: 0,
+                mode: self.hell.into(),
             },
         )
     }
@@ -336,8 +356,12 @@ impl Selection {
                 assets,
                 "worldmap-hell",
                 [474, 335],
-                [25, 26, 26, 29],
-                true,
+                if self.hell {
+                    [29, 29, 29, 29]
+                } else {
+                    [25, 26, 26, 29]
+                },
+                !self.can_hell(),
             )?;
         }
         for (i, d) in self.dungeons.iter().enumerate() {

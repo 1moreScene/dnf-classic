@@ -244,6 +244,10 @@ impl MapScene {
         assets.mount("dungeon-breakable-resources.json")?;
         assets.mount("dungeon-mechanism-resources.json")?;
         assets.mount("dungeon-monster-sources-resources.json")?;
+        assets.mount("dungeon-starfish-resources.json")?;
+        assets.mount("dungeon-devices-resources.json")?;
+        assets.mount("dungeon-sealed-resources.json")?;
+        assets.mount("dungeon-special-rooms-resources.json")?;
         assets.mount("dungeon-vehicle-resources.json")?;
         assets.mount("dungeon-tombstone-resources.json")?;
         assets.mount("dungeon-fairy-text.json")?;

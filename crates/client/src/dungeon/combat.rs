@@ -599,6 +599,8 @@ impl DungeonScene {
         }
         // 629930 的 +114 → +94 → +A4 来自 495F6B，+B8 才是基准等级。
         traps.minimum_required_level = self.entry.script().minimum_required_level;
+        traps.basis_level = self.entry.script().basis_level;
+        traps.reference_hp = self.combat.battle.gauge_reference_hp;
         traps.bound = true;
         Ok(())
     }

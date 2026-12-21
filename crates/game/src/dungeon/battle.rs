@@ -131,9 +131,8 @@ struct Skill {
 }
 impl Skill {
     /// AEC562 更新当前攻击资料，下一次动作从 MOB 的原槽位重新开始。
-    fn attack_at(&self, frame: usize) -> Option<&AttackInfo> {
-        if self
-            .motion
+    fn attack_at<'a>(&'a self, motion: &'a Motion, frame: usize) -> Option<&'a AttackInfo> {
+        if motion
             .attack_enabled
             .range(..=frame)
             .next_back()
@@ -141,7 +140,7 @@ impl Skill {
         {
             return None;
         }
-        self.motion
+        motion
             .frame_attacks
             .range(..=frame)
             .next_back()
@@ -193,6 +192,7 @@ pub struct MonsterDisplay {
 }
 
 struct Template {
+    action_files: BTreeMap<(crate::action::TriggerAction, String), Arc<Motion>>,
     floating_height: i32,
     drop_offset: i32,
     durability: dnf_pvf::monster::additional::Durability,
@@ -235,6 +235,8 @@ struct Template {
     die_effect: Option<[i32; 3]>,
 }
 pub struct Monster {
+    action_files: BTreeMap<crate::action::TriggerAction, Arc<Motion>>,
+    changed_motion: Option<Arc<Motion>>,
     passage: crate::world::ObjectPassList,
     order: Option<commands::Order>,
     commands: Option<Box<commands::Execution>>,
@@ -308,6 +310,7 @@ pub struct Monster {
     summon: Option<summon::Summon>,
 }
 pub struct Battle {
+    hell_waves: BTreeMap<u16, (Vec<Monster>, Vec<Apc>)>,
     /// 同类附加保留原来源和生效时数值，直到离开范围或对象被移除。
     aura_changes: crate::character::equipment_effects::AuraChanges,
     summon_basis: i32,
@@ -466,7 +469,8 @@ impl Template {
             .find(|d| matches!(d.tag.as_str(), "[attack action]" | "[action list]"));
         let action = ai::Action::load(pvf, &mob, &path, ai_difficulty, &tables.operating)?;
         let scripted_summon = difficulty.is_none() && action.is_some();
-        let motion = |tag: &str, index: usize| -> Result<Option<Motion>> {
+        let pending=std::cell::RefCell::new(std::collections::BTreeSet::new());
+        let load_motion = |tag: &str, index: usize, replacement:Option<&str>| -> Result<Option<Motion>> {
             let mut attached = Vec::new();
             let mut sounds = None;
             let mut messages = None;
@@ -475,7 +479,7 @@ impl Template {
             let mut changes = crate::action::FrameAttacks::default();
             let mut creations = Vec::new();
             let mut movement = None;
-            let source = if let Some(source) = mob.resource(&path, tag, index)? {
+            let source = if replacement.is_none() && let Some(source) = mob.resource(&path, tag, index)? {
                 source
             } else {
                 let action = tag.replace("motion", "action");
@@ -489,7 +493,7 @@ impl Template {
                 } else {
                     &action
                 };
-                let Some(owner) = mob.resource(&path, action, index)? else {
+                let Some(owner) = (if let Some(p)=replacement{Some(p.to_owned())}else{mob.resource(&path, action, index)?}) else {
                     return Ok(None);
                 };
                 let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&pvf.read(&owner)?)?;
@@ -508,9 +512,14 @@ impl Template {
                 messages = crate::action::Program::monster_messages(&doc);
                 triggers =
                     crate::action::FrameTriggers::read(&doc).with_context(|| owner.clone())?;
-                if tag == "[attack motion]" {
+                if tag=="[attack motion]" || doc.behaviors.iter().flatten().any(|d|d.tag=="[CHANGE ACTION FILE]"){
                     movement = act::movement(&doc, scripted_summon, difficulty.is_some())
                         .with_context(|| owner.clone())?;
+                    if let Some(program)=&mut movement{
+                        program.resolve_action_files(&owner,|slot,file|{pending.borrow_mut().insert((slot,file.to_owned()));})?;
+                    }
+                }
+                if tag == "[attack motion]" {
                     changes = if scripted_summon {
                         crate::action::Program::attack_frames(&doc, true)
                     } else {
@@ -563,6 +572,7 @@ impl Template {
                 clip: Arc::new(AnimationClip::from_animation(&ani)?),
             }))
         };
+        let motion=|tag:&str,index:usize|load_motion(tag,index,None);
         let mut skills = vec![];
         let mut continuations = vec![];
         let throws = mob.throws()?;
@@ -696,7 +706,37 @@ impl Template {
             [params[8], params[10]],
         );
         defender.elemental_resistance = mob.elemental_resistances(level.into())?;
+        let walk = motion("[move motion]", 0)?;
+        let damage = [
+            motion("[damage motion 1]", 0)?,
+            motion("[damage motion 2]", 0)?,
+        ];
+        let sitting = motion("[sit motion]", 0)?;
+        let attack_motion = attack_motion::Parameters::load(info, &mob, pvf, &path, motion)?;
+        let mut action_files = BTreeMap::new();
+        // 以动作槽和完整路径去重，动作可回指原文件，预载时不能递归展开环。
+        loop {
+            use crate::action::TriggerAction as T;
+            let Some((slot,file))=pending.borrow_mut().pop_first() else{break};
+            if action_files.contains_key(&(slot,file.clone())) {continue;}
+            let (tag,index)=match slot{
+                T::Attack(i)=>("[attack motion]",i),
+                T::Custom(i)=>("[etc motion]",i),
+                T::Move=>("[move motion]",0),
+                T::Damage(i)=>(if i==0{"[damage motion 1]"}else{"[damage motion 2]"},0),
+                T::Sit=>("[sit motion]",0),
+                T::Down=>("[down motion]",0),
+                T::Stay=>("[waiting motion]",0),
+                T::Jump=>("[jump motion]",0),
+                T::JumpAttack=>("[jump attack motion]",0),
+                T::Overturn=>("[overturn motion]",0),
+                T::Current=>unreachable!(),
+            };
+            let value=load_motion(tag,index,Some(&file))?.with_context(||format!("missing motion {file}"))?;
+            action_files.insert((slot,file),Arc::new(value));
+        }
         Ok(Self {
+            action_files,
             drop_offset: Self::drop_offset(&mob, id)?,
             action,
             durability: mob.durability()?,
@@ -707,14 +747,11 @@ impl Template {
             hell_monster: optional("[hell monster]")?.unwrap_or_default() != 0,
             body,
             idle,
-            attack_motion: attack_motion::Parameters::load(info, &mob, pvf, &path, motion)?,
+            attack_motion,
             native,
-            walk: motion("[move motion]", 0)?,
-            damage: [
-                motion("[damage motion 1]", 0)?,
-                motion("[damage motion 2]", 0)?,
-            ],
-            sitting: motion("[sit motion]", 0)?,
+            walk,
+            damage,
+            sitting,
             reaction,
             down,
             width,
@@ -783,9 +820,13 @@ impl Battle {
     pub fn load_with_equipment(pvf:&Archive,catalog:&MapCatalog,room:&Room,reuse:bool,now:i32,
         equipment:Option<&dnf_pvf::equipment::Catalog>)->Result<Self>{
         let mut monsters = vec![];
-        let mut apcs=vec![];
+        let mut apcs = vec![];
+        let mut hell_waves = BTreeMap::<u16, (Vec<Monster>, Vec<Apc>)>::new();
         if !reuse && let MapInfo::Create(data) | MapInfo::Recreate(data) = &room.start.info {
             let rows = &catalog.maps[&room.map_index].map.dungeon;
+            let seal=rows.special_passive_objects.iter().find(|o|o.contents.iter().any(|c|
+                matches!(c,dnf_pvf::town::dungeon_map::SpecialObjectContent::HellParty(_))))
+                .filter(|_|data.hell_enabled==1 && room.start.dungeon_flags!=0);
             let paths = Doc::paths(pvf)?;
             let mut cache = BTreeMap::new();
             let mut seen = std::collections::BTreeSet::new();
@@ -799,27 +840,59 @@ impl Battle {
                 let rules=crate::character::equipment::EquipmentRules::load(pvf)?;
                 let mut scripts=BTreeMap::new();
                 for m in data.monsters.iter().filter(|m|m.is_apc()){
-                    let row=rows.ai_characters.get(usize::from(m.list_index)).context("unknown APC placement")?;
-                    ensure!(m.list_index<64 && row.index==i32::from(m.monster_index) && seen.insert(m.monster_unique_id),"invalid APC spawn");
+                    ensure!(seen.insert(m.monster_unique_id),"duplicate APC");
                     if let std::collections::btree_map::Entry::Vacant(slot)=scripts.entry(m.monster_index){
                         let path=relative("aicharacter/aicharacter.lst",catalog.apc_paths.get(&u32::from(m.monster_index)).context("unknown APC")?)?;
                         slot.insert(Arc::new(crate::ai_character::Scripts::load(pvf,&values,&path,room.monster_difficulty.difficulty)?));
                     }
-                    let mut actor=Apc::load(pvf,equipment,&rules,scripts[&m.monster_index].clone(),m.clone(),row,now)
+                    let script = scripts[&m.monster_index].clone();
+                    let mut actor = if m.prefix != 0 {
+                        Apc::from_scripts(
+                            pvf,
+                            equipment,
+                            &rules,
+                            script,
+                            m.clone(),
+                            seal.context("APC without seal")?.position,
+                            100,
+                            now,
+                        )
+                    } else {
+                        let row = rows
+                            .ai_characters
+                            .get(usize::from(m.list_index))
+                            .context("unknown APC placement")?;
+                        ensure!(
+                            m.list_index < 64 && row.index == i32::from(m.monster_index),
+                            "invalid APC spawn"
+                        );
+                        Apc::load(pvf, equipment, &rules, script, m.clone(), row, now)
+                    }
                         .with_context(||format!("APC {}",m.monster_index))?;
                     actor.player.runtime.resources.surface = room.movement_surface();
-                    actor.player.runtime.resources.statuses.room_seed=room.start.map_random_seed;
-                    apcs.push(actor);
+                    actor.player.runtime.resources.statuses.room_seed = room.start.map_random_seed;
+                    if m.prefix == 0 {
+                        apcs.push(actor);
+                    } else {
+                        hell_waves.entry(m.prefix).or_default().1.push(actor);
+                    }
                 }
             }
-            for m in data.monsters.iter().filter(|m|!m.is_apc() && m.is_box_monster==0) {
-                let row = rows
-                    .placement(m.list_index)
-                    .context("unknown map placement")?;
-                ensure!(
-                    row.index == i32::from(m.monster_index) && seen.insert(m.monster_unique_id),
-                    "invalid spawn"
-                );
+            for m in data
+                .monsters
+                .iter()
+                .filter(|m| !m.is_apc() && m.is_box_monster == 0)
+            {
+                ensure!(seen.insert(m.monster_unique_id), "duplicate monster");
+                let position = if m.prefix == 0 {
+                    let row = rows
+                        .placement(m.list_index)
+                        .context("unknown map placement")?;
+                    ensure!(row.index == i32::from(m.monster_index), "invalid spawn");
+                    row.position
+                } else {
+                    seal.context("monster without seal")?.position
+                };
                 let key = (m.monster_index, m.monster_level, m.monster_type);
                 if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(key) {
                     slot.insert(Arc::new(
@@ -835,18 +908,24 @@ impl Battle {
                     ));
                 }
                 let data = cache[&key].clone();
-                monsters.push(Monster::spawn(
+                let monster = Monster::spawn(
                     data,
                     m.clone(),
-                    row.position,
-                    rows.hostile(m.list_index),
+                    position,
+                    m.prefix != 0 || rows.hostile(m.list_index),
                     now,
-                )?);
+                )?;
+                if m.prefix == 0 {
+                    monsters.push(monster);
+                } else {
+                    hell_waves.entry(m.prefix).or_default().0.push(monster);
+                }
             }
         }
         let mut score = super::score::Score::default();
         score.spawn(monsters.len()+apcs.iter().filter(|a|a.hostile()).count());
         Ok(Self {
+            hell_waves,
             apcs,
             monsters,
             ai_difficulty: room.monster_difficulty.difficulty,
@@ -878,9 +957,12 @@ impl Battle {
     }
     /// 只有服务端确认全部死亡才允许触发门，不能从本地 HP 推断。
     pub fn open(&self) -> bool {
-        self.monsters
-            .iter()
-            .all(|m| !m.is_map_monster() || !m.hostile || m.acknowledged) && self.apcs.iter().all(|a|!a.hostile()||a.acknowledged)
+        self.hell_waves.is_empty()
+            && self
+                .monsters
+                .iter()
+                .all(|m| !m.is_map_monster() || !m.hostile || m.acknowledged)
+            && self.apcs.iter().all(|a| !a.hostile() || a.acknowledged)
     }
     /// 493D30 绑定的实例在物件释放时才安装 AI、动画时钟和房主控制权。
     pub fn release_box_monster(
@@ -995,8 +1077,14 @@ impl Battle {
                 }
             }
             for (state, frame) in m.sound_frames.drain(..) {
-                if let Some(sounds) = &m.data.motion(state).sounds
-                    && let Some(tag) = sounds.choose(frame as i32, &mut player.runtime.damage.random.borrow_mut())
+                if let Some(sounds) = &m
+                    .changed_motion
+                    .as_deref()
+                    .filter(|_| m.state == state)
+                    .unwrap_or_else(|| m.data.motion(state))
+                    .sounds
+                    && let Some(tag) =
+                        sounds.choose(frame as i32, &mut player.runtime.damage.random.borrow_mut())
                 {
                     player.runtime.resources.play(tag);
                 }
@@ -1101,6 +1189,8 @@ impl Monster {
             order: None,
             commands: None,
             trigger_overrides: Default::default(),
+            action_files: Default::default(),
+            changed_motion: None,
             facing: data.facing,
             hp: data.durability.initial(data.hp),
             mp: crate::combat::mp::MpState::initialized(data.mp.maximum),
@@ -1339,6 +1429,7 @@ impl Monster {
                 self.act_vertical = self.attack_motion.axes.map(|axes| axes[2].velocity);
             }
             self.start_attack_motion(now);
+            self.changed_motion = self.action_files.get(&self.action_slot(state)).cloned();
             let mut clip = self.initial_attack_body(state).clip.clone();
             if state == State::Down && clip.looping {
                 Arc::make_mut(&mut clip).looping = false;
@@ -1362,11 +1453,17 @@ impl Monster {
             self.consumed = false;
             self.grass_history.reset_for_attack();
             self.thrown.clear();
-            self.act_movement = self.data.motion(state).movement.as_deref()
+            self.act_movement = self
+                .attack_body()
+                .movement
+                .as_deref()
                 .map(|program| Box::new(act::Movement::new(program, now)));
             if let State::Attack(i) = state {
                 let skill = &self.data.skills[i];
-                self.thrown.resize(skill.throws.len() + skill.motion.creations.len(), false);
+                self.thrown.resize(
+                    skill.throws.len() + self.attack_body().creations.len(),
+                    false,
+                );
                 self.attack_timers[i].start(self.data.skills[i].cooltime, now);
             }
             let frames = if let Some(first) = seek {
@@ -1382,10 +1479,10 @@ impl Monster {
         }
         Ok(())
     }
-    /// AE3670 的开关、时钟与当前动作分离，受击和攻击成功同样可写其他动作。
-    fn action_trigger(&mut self, event: crate::action::Event, now: i32) {
-        use crate::action::{Event, TriggerAction as T};
-        let action = match self.state {
+    /// 状态包保留 MOB 原始动作下标，换文件和触发器指向同一个槽。
+    fn action_slot(&self, state: State) -> crate::action::TriggerAction {
+        use crate::action::TriggerAction as T;
+        match state {
             State::Ritual(r) => T::Custom(r.motion()),
             State::Attack(i) => T::Attack(self.data.skills[i].index),
             State::Waiting => T::Stay,
@@ -1394,9 +1491,16 @@ impl Monster {
             State::Held => T::Damage(0),
             State::Damage | State::Down => T::Down,
             State::Sitting => T::Sit,
-        };
-        if event == Event::AttackSuccess && let Some(exec) = &mut self.act_movement {
-            exec.success = true;
+        }
+    }
+    /// AE3670 的开关、时钟与当前动作分离，受击和攻击成功同样可写其他动作。
+    fn action_trigger(&mut self, event: crate::action::Event, now: i32) {
+        use crate::action::Event;
+        let action = self.action_slot(self.state);
+        if event == Event::AttackSuccess
+            && let Some(exec) = &mut self.act_movement
+        {
+            exec.successes.push(exec.hit.take());
         }
         let frame = match event {
             Event::Frame(n) => n as i32,
@@ -1408,7 +1512,7 @@ impl Monster {
             .or(self.attack_motion.axes)
             .or_else(|| self.summon.as_ref().and_then(|s| s.launch))
             .map_or(self.act_vertical.unwrap_or_default(), |a| a[2].velocity);
-        if let Some(ms) = self.attack_motion.body(&self.data, self.state).triggers.dispatch(
+        if let Some(ms) = self.changed_motion.as_deref().unwrap_or_else(||self.attack_motion.body(&self.data, self.state)).triggers.dispatch(
             &mut self.trigger_overrides,
             &mut self.facing,
             action,
@@ -1427,8 +1531,13 @@ impl Monster {
         use crate::action::Event;
         if installing {self.action_trigger(Event::Enter,now);}
         self.command_frames(frames);
-        for &frame in frames {self.action_trigger(Event::Frame(frame),now);}
-        let motion = self.attack_motion.body(&self.data, self.state);
+        for &frame in frames {
+            self.action_trigger(Event::Frame(frame), now);
+        }
+        let motion = self
+            .changed_motion
+            .as_deref()
+            .unwrap_or_else(|| self.attack_motion.body(&self.data, self.state));
         let before = self.attached.len();
         for &frame in frames {
             if let Some(change) = motion.colors.get(&frame) {
@@ -1588,9 +1697,15 @@ impl Monster {
         {
             return true;
         }
-        skill.motion.clip.frames.iter().any(|f| {
-            intersect_animation_boxes(&f.attack_boxes, m, self.right, boxes, p, right).is_some()
-        })
+        self.action_files
+            .get(&crate::action::TriggerAction::Attack(skill.index))
+            .map_or(&skill.motion, Arc::as_ref)
+            .clip
+            .frames
+            .iter()
+            .any(|f| {
+                intersect_animation_boxes(&f.attack_boxes, m, self.right, boxes, p, right).is_some()
+            })
     }
     /// 角色本体与独立攻击对象分别查询各自命中历史。
     fn attacked(
@@ -2353,15 +2468,16 @@ impl Monster {
             return Ok(());
         }
         if let State::Attack(i) = self.state
-            && party.controller && !self.data.skills[i].motion.creations.is_empty()
+            && party.controller
+            && !self.attack_body().creations.is_empty()
             && let Some(frame) = self.animation.frame.or_else(|| entered.last().copied())
         {
             self.act_creations(player, party, i, now, frame)?;
         }
         // AECEB4..AECF16 对 211 调用 +67C。50BDE6 只由控制者注销无频道行的召唤物。
         if party.controller && self.summon.is_some()
-            && let State::Attack(i) = self.state
-            && let Some(end) = self.data.skills[i].motion.destroy
+            && let State::Attack(_) = self.state
+            && let Some(end) = self.attack_body().destroy
             && self.animation.frame.or_else(|| entered.last().copied()).is_some_and(|f| f >= end)
         {
             if !party.others.is_empty() {
@@ -2381,6 +2497,8 @@ impl Monster {
         if let State::Attack(i) = self.state {
             let data = self.data.clone();
             let skill = &data.skills[i];
+            let replacement = self.changed_motion.clone();
+            let motion = replacement.as_deref().unwrap_or(&skill.motion);
             // AED23E → 43E6F0 清除命中记录。停在同一帧时仍可相交，但不能再次重置。
             let active = self.animation.frame.filter(|f| entered.last() != Some(f));
             for (f, entering) in entered
@@ -2388,14 +2506,14 @@ impl Monster {
                 .map(|f| (f, true))
                 .chain(active.map(|f| (f, false)))
             {
-                if entering && skill.motion.resets.contains(&f) {
+                if entering && motion.resets.contains(&f) {
                     self.consumed = false;
                     self.grass_history.reset_for_attack();
                 }
                 if self.consumed {
                     continue;
                 }
-                let Some(attack) = skill.attack_at(f).filter(|a| a.attack_enemy) else {
+                let Some(attack) = skill.attack_at(motion, f).filter(|a| a.attack_enemy) else {
                     continue;
                 };
                 if party.controller

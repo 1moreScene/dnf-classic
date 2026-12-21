@@ -15,6 +15,9 @@ const MANIFESTS: &[&str] = &[
     "equipment-effect-resources.json",
     "dungeon-monster-height-resources.json",
     "dungeon-monster-sources-resources.json",
+    "dungeon-devices-resources.json",
+    "dungeon-sealed-resources.json",
+    "dungeon-special-rooms-resources.json",
     "dungeon-vehicle-resources.json",
 ];
 

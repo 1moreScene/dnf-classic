@@ -24,7 +24,7 @@ pub(super) fn movement(
     if !doc.behaviors.iter().flatten().any(|d| {
         matches!(
             d.tag.as_str(),
-            "[SET SPEED]" | "[SET ACTION]" | "[SET FRAME]"
+            "[SET SPEED]" | "[SET ACTION]" | "[SET FRAME]" | "[CHANGE ACTION FILE]"
         )
     }) {
         return Ok(None);
@@ -62,7 +62,8 @@ pub(super) struct Movement {
     pub(super) initial: Vec<usize>,
     pub(super) velocity: [f32; 3],
     entering: bool,
-    pub(super) success: bool,
+    pub(super) successes: Vec<Option<crate::action::Key>>,
+    pub(super) hit: Option<crate::action::Key>,
     next: Option<State>,
     /// 远端已经越过触发点但还在等待 05 时，接管后只提交一次。
     pending: Option<State>,
@@ -78,7 +79,8 @@ impl Movement {
             initial: Vec::new(),
             velocity: [0.; 3],
             entering: true,
-            success: false,
+            successes: Vec::new(),
+            hit: None,
             next: None,
             pending: None,
         }
@@ -124,7 +126,13 @@ impl Monster {
         let Some(exec) = &mut self.act_movement else {
             return Ok(false);
         };
-        let Some(program) = self.data.motion(self.state).movement.as_deref() else {
+        let Some(program) = self
+            .changed_motion
+            .as_deref()
+            .unwrap_or_else(|| self.data.motion(self.state))
+            .movement
+            .as_deref()
+        else {
             return Ok(false);
         };
         // 先走完上一帧的速度，再处理本次刚进入的帧，不把新速度追溯到前一段时间。
@@ -165,21 +173,27 @@ impl Monster {
         me.position[2] = self.position[2] as i32;
         me.velocity = Some(exec.velocity);
         let mut seek = None;
+        // 同帧的每一次成功判交都保留当时的目标，不能让最后一个覆盖较早的同类命中。
         let frames = std::mem::take(&mut exec.entering)
             .then_some((Event::Enter, start))
             .into_iter()
             .chain(exec.initial.drain(..).map(|f| (Event::Frame(f), start)))
-            .chain(std::mem::take(&mut exec.success).then_some((Event::AttackSuccess, now)))
-            .chain(entered.iter().map(|&f| (Event::Frame(f), now)))
-            .chain([(Event::Tick, now)]);
-        for (event, time) in frames {
+            .map(|(event, time)| (event, time, None))
+            .chain(
+                exec.successes
+                    .drain(..)
+                    .map(|hit| (Event::AttackSuccess, now, hit)),
+            )
+            .chain(entered.iter().map(|&f| (Event::Frame(f), now, None)))
+            .chain([(Event::Tick, now, None)]);
+        for (event, time, hit) in frames {
             if next.is_some() {
                 break;
             }
             let subject = Subject {
                 me,
                 master: me.master,
-                hit: None,
+                hit,
                 attacker: None,
                 removed: None,
                 objects: scene,
@@ -193,6 +207,18 @@ impl Monster {
                     .dispatch(program, event, time, &mut exec.vars, random, &subject)
             {
                 match command {
+                    Command::ChangeActionFile(slot, path) => {
+                        if path.is_empty() {
+                            self.action_files.remove(&slot);
+                        } else {
+                            let replacement = self
+                                .data
+                                .action_files
+                                .get(&(slot, path))
+                                .context("unloaded action file")?;
+                            self.action_files.insert(slot, replacement.clone());
+                        }
+                    }
                     Command::Speed(values, _) if controller => {
                         for (axis, n) in values.iter().enumerate() {
                             if let Some(n) = n {
@@ -258,8 +284,10 @@ impl Monster {
             && let Some(from) = self.animation.frame
         {
             let skill = &self.data.skills[i];
-            for (item, used) in skill
-                .motion
+            for (item, used) in self
+                .changed_motion
+                .as_deref()
+                .unwrap_or(&skill.motion)
                 .creations
                 .iter()
                 .zip(&mut self.thrown[skill.throws.len()..])
@@ -395,8 +423,8 @@ impl Monster {
         frame: usize,
     ) -> Result<()> {
         let skill = &self.data.skills[i];
-        if !skill
-            .motion
+        let motion = self.changed_motion.as_deref().unwrap_or(&skill.motion);
+        if !motion
             .creations
             .iter()
             .zip(&self.thrown[skill.throws.len()..])
@@ -409,7 +437,7 @@ impl Monster {
         };
         let attack = self.attack_values();
         let used = &mut self.thrown[skill.throws.len()..];
-        for (c, done) in skill.motion.creations.iter().zip(used) {
+        for (c, done) in motion.creations.iter().zip(used) {
             if *done || frame < c.frame {
                 continue;
             }
@@ -494,7 +522,14 @@ impl Battle {
         let attack = m.attack_values();
         let skill = &m.data.skills[i];
         let used = &mut m.thrown[skill.throws.len()..];
-        for (c, done) in skill.motion.creations.iter().zip(used) {
+        for (c, done) in m
+            .changed_motion
+            .as_deref()
+            .unwrap_or(&skill.motion)
+            .creations
+            .iter()
+            .zip(used)
+        {
             if !*done
                 && c.install(&mut m.objects, me, &attack, id, now, Some(packet))?
                     .is_some()

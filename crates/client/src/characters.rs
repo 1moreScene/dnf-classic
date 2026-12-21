@@ -2728,6 +2728,9 @@ impl CharacterFlow {
                 }
                 if event.name == "worldmap-start" {
                     self.confirm_selection(scene)?;
+                } else if event.name == "worldmap-hell" && selection.can_hell() {
+                    selection.hell = !selection.hell;
+                    self.dirty = true;
                 } else if matches!(event.name.as_str(), "worldmap-prev" | "worldmap-next") {
                     self.dirty |= selection.change_difficulty(event.name == "worldmap-next");
                 } else if event.name == "worldmap-back" {

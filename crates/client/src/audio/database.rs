@@ -168,6 +168,8 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "passive-hit-audio.json",
         "breakable-audio.json",
         "mechanism-audio.json",
+        "starfish-audio.json",
+        "devices-audio.json",
         "vehicle-audio.json",
         "tombstone-audio.json",
         "default-weapon-audio.json",

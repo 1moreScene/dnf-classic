@@ -41,7 +41,7 @@
 | [ai character appear rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:20 | 词法识别；语义待验证 |
 | [ancient dungeon] | 8 | 8 | dungeon/chaos/mazeofmillenium20-30.dgn:20 | 整数。Citris60-Server 对非零值豁免离图虚弱，本项不免疲劳。 |
 | [basis level] | 78 | 78 | dungeon/act1/lorien.dgn:16 | 8AB8C0 读取地下城基准等级，495F98 写入 +B8。 |
-| [battle spawn time] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:152 | 词法识别；语义待验证 |
+| [battle spawn time] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:152 | 8ACB3E 写入战场生成时间参数，具体调度待核。 |
 | [boss exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:150 | 词法识别；语义待验证 |
 | [boss item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:145 | 词法识别；语义待验证 |
 | [boss item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:129 | 词法识别；语义待验证 |
@@ -65,7 +65,7 @@
 | [dummy appear count] | 1 | 1 | dungeon/act6/villageoftemptation.dgn:89 | 词法识别；语义待验证 |
 | [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 字符串。Citris60-Server 中 tower of death 免疲劳和离图虚弱，power dungeon 未据此豁免。 |
 | [entering title] | 72 | 72 | dungeon/act1/lorien.dgn:1 | 词法识别；语义待验证 |
-| [escape hell] | 37 | 14 | dungeon/act4/magmacave.dgn:220 | 词法识别；语义待验证 |
+| [escape hell] | 37 | 14 | dungeon/act4/magmacave.dgn:220 | 随机深渊筛选时非零排除此任务迷宫。 |
 | [event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:75 | 词法识别；语义待验证 |
 | [event monster] | 54 | 54 | dungeon/act1/lorien.dgn:66 | 词法识别；语义待验证 |
 | [evil rate] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:48 | 词法识别；语义待验证 |
@@ -77,10 +77,10 @@
 | [gold card use] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:121 | 词法识别；语义待验证 |
 | [gold drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:121 | 词法识别；语义待验证 |
 | [greed] | 117 | 75 | dungeon/act1/lorien.dgn:38 | 词法识别；语义待验证 |
-| [hell dungeon] | 47 | 47 | dungeon/act6/astraythief.dgn:122 | 词法识别；语义待验证 |
+| [hell dungeon] | 47 | 47 | dungeon/act6/astraythief.dgn:122 | 值 1 时允许核对封印房与世界地图的深渊条件。 |
 | [hit count] | 47 | 46 | dungeon/act6/astraythief.dgn:111 | 词法识别；语义待验证 |
 | [item] | 1 | 1 | sample/dungeonsample.dgn:25 | 词法识别；语义待验证 |
-| [join cost gold] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:119 | 词法识别；语义待验证 |
+| [join cost gold] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:119 | 8AC816 写入战场入场金币数。 |
 | [kill count const] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:117 | 词法识别；语义待验证 |
 | [map specification] | 698 | 62 | dungeon/act6/astraythief.dgn:45 | 词法识别；语义待验证 |
 | [max monster] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:115 | 词法识别；语义待验证 |
@@ -103,15 +103,15 @@
 | [required item] | 11 | 11 | dungeon/chaos/mazeofmillenium20-30.dgn:16 | 物品编号、数量、是否消耗。远古地下城入场按队员核对。 |
 | [revision table] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:119 | 词法识别；语义待验证 |
 | [seal door appear rate] | 47 | 46 | dungeon/act6/astraythief.dgn:116 | 词法识别；语义待验证 |
-| [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 词法识别；语义待验证 |
-| [seal door pos] | 83 | 46 | dungeon/act6/astraythief.dgn:108 | 词法识别；语义待验证 |
+| [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 深渊模式替换封印格的地图编号，重复声明须一致。 |
+| [seal door pos] | 83 | 46 | dungeon/act6/astraythief.dgn:108 | 封印格横纵坐标，对应通知 28。 |
 | [size] | 117 | 75 | dungeon/act1/lorien.dgn:35 | 词法识别；语义待验证 |
-| [spawn boss index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:86 | 词法识别；语义待验证 |
-| [spawn common champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:73 | 词法识别；语义待验证 |
-| [spawn common monster index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:67 | 词法识别；语义待验证 |
+| [spawn boss index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:86 | 战场生成类型 3 的模板顺序表，通知 91 的序号从零开始。 |
+| [spawn common champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:73 | 战场生成类型 1 的模板顺序表，通知 91 的序号从零开始。 |
+| [spawn common monster index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:67 | 战场生成类型 0 的模板顺序表，通知 91 的序号从零开始。 |
 | [spawn step max] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:91 | 词法识别；语义待验证 |
 | [spawn step resource pool] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:93 | 词法识别；语义待验证 |
-| [spawn super champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:80 | 词法识别；语义待验证 |
+| [spawn super champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:80 | 战场生成类型 2 的模板顺序表，通知 91 的序号从零开始。 |
 | [special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:54 | 每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数 |
 | [start map] | 117 | 75 | dungeon/act1/lorien.dgn:42 | 词法识别；语义待验证 |
 | [super champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:148 | 词法识别；语义待验证 |
@@ -128,5 +128,5 @@
 | [tower max clear item num] | 3 | 3 | dungeon/towers/towerofillusion.dgn:26 | 词法识别；语义待验证 |
 | [tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2881 | 词法识别；语义待验证 |
 | [tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:91 | 塔内恢复区间。8AD351 起读取两个楼层整数及浮点数，独立于 STK 恢复，具体结算时机待核。 |
-| [warroom map index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:55 | 词法识别；语义待验证 |
+| [warroom map index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:55 | 8AC40F 写入战场地图编号，和通知 87 的地图字段对应。 |
 | [worldmap info] | 78 | 78 | dungeon/act1/lorien.dgn:8 | 词法识别；语义待验证 |

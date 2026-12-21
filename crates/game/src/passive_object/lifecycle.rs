@@ -441,6 +441,7 @@ impl ObjectWorld {
     fn expected_child(&self, p: &StationaryObjectPacket<0>) -> Option<usize> {
         self.expected_children.iter().position(|(id, c)| {
             Some(*id) == p.owner
+                && (!c.map_position || c.position == p.position.map(i32::from))
                 && c.warning.is_none()
                 && c.particle.is_empty()
                 && c.controller.is_some_and(|who| who[0] == p.identity[0])
@@ -791,12 +792,12 @@ impl ObjectWorld {
             if o.receive_device_state(p.state, &p.arguments, now)? {
                 return Ok(());
             }
-            if o.stage.warning_until.is_some() || o.definition.breakable.is_some() {
+            if o.stage.warning_until.is_some() || o.stage.trap.is_some() {
                 return o.trap_warning(now);
             }
         }
         if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
-            && matches!(p.state, 0 | 3)
+            && p.state != 1
             && self
                 .received([p.network_id, p.object_id])?
                 .receive_device_state(p.state, &p.arguments, now)?
@@ -856,6 +857,7 @@ impl ObjectWorld {
             .iter_mut()
             .find(|o| o.peer_id == Some(id) && !o.dead)
         {
+            o.egg_pool();
             o.destroy()?;
             if let Some(child) = RemovalChild::from_removed(o) {
                 self.expected_removals.push(child);

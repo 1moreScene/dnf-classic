@@ -1297,6 +1297,9 @@ impl PassiveObject {
     /// 完成当前对象时刻的成功事件，再落实控制端已经抽样的销毁决定。
     pub(crate) fn complete_hit(&mut self, stuck: bool, stop: bool) -> Result<()> {
         self.pause_for_hit();
+        if !stuck && self.pressure_hit(self.last)? {
+            return Ok(());
+        }
         if !stuck {
             self.hit(self.last)?;
         }
@@ -1738,6 +1741,7 @@ impl PassiveObject {
                 Command::ZAcceleration(n) => self.z_acceleration = Some(n.draw(&mut self.random)),
                 // AEDA4F 不允许被动对象切到活动对象的攻击状态。AF22AD 等对受体另作类型检查。
                 Command::ColorChange(_)
+                | Command::ChangeActionFile(..)
                 | Command::AttackAction(..)
                 | Command::Message(_)
                 | Command::LimitControl(_)
@@ -2672,6 +2676,9 @@ impl ObjectWorld {
                 object.initialize_field(source.as_mut())?;
             }
             object.update_on_map(now, pos, live, map, &self.bodies, &mut self.effects)?;
+            if !object.dead && object.animation.as_ref().is_some_and(|a| a.finished) {
+                object.finish_pool_motion(now)?;
+            }
             if object.bead.is_some() {
                 object.advance_bead(now, &mut self.bead_explosions)?;
             }
