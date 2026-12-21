@@ -133,7 +133,8 @@ impl Renderer {
             compilation_options: Default::default(),
             cache: None,
         });
-        let size = (canvas.pixels.len() * 4) as u64;
+        // 前半段为逻辑画布，后半段为逐块缓存的底图。
+        let size = (canvas.pixels.len() * 8) as u64;
         ensure!(
             size <= device.limits().max_storage_buffer_binding_size,
             "逻辑画布超出显存绑定范围"
@@ -255,7 +256,7 @@ impl Renderer {
 
     /// 仅在帧外诊断时等待队列，读取逻辑 RGB，避免把窗口缩放引入对照。
     fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
-        let size = self.pixels.size();
+        let size = self.pixels.size() / 2;
         let dst = buffer(&self.device, size, Usage::COPY_DST | Usage::MAP_READ);
         let mut encoder = self.encoder();
         encoder.copy_buffer_to_buffer(&self.pixels, 0, &dst, 0, size);

@@ -189,11 +189,21 @@ impl Operation {
 
     /// 对齐软件和 GPU 的分轴最近邻采样。只有不会对输出产生任何贡献的加法区块才可省去。
     fn covers_additive_tile(&self, tile: Rect) -> bool {
-        let Self::Sprite { sprite, position, offset, style, outline: false } = self else {
+        let Self::Sprite {
+            sprite,
+            position,
+            offset,
+            style,
+            outline: false,
+        } = self
+        else {
             return true;
         };
-        if style.effect != 2 || style.effect_rgb.is_some() || style.rotation != 0.
-            || style.flip != 0 || style.scale[0].abs() == 1. && style.scale[1] == 1.
+        if style.effect != 2
+            || style.effect_rgb.is_some()
+            || style.rotation != 0.
+            || style.flip != 0
+            || style.scale[0].abs() == 1. && style.scale[1] == 1.
         {
             return true;
         }
@@ -201,8 +211,11 @@ impl Operation {
         for axis in 0..2 {
             let size = [sprite.width, sprite.height][axis] as f64;
             let sample = |pixel: i32| {
-                ((f64::from(pixel) + 0.5 - f64::from(position[axis])) / f64::from(style.scale[axis])
-                    - f64::from(offset[axis]) - f64::from(sprite.trim[axis])).floor()
+                ((f64::from(pixel) + 0.5 - f64::from(position[axis]))
+                    / f64::from(style.scale[axis])
+                    - f64::from(offset[axis])
+                    - f64::from(sprite.trim[axis]))
+                .floor()
             };
             let a = sample(tile[axis]);
             let b = sample(tile[axis] + tile[axis + 2] - 1);
@@ -440,6 +453,30 @@ struct SampleJob<'a> {
     window: Rect,
 }
 
+/// 软件合成时保留一张完整底图。end 是已经按原顺序绘制的指令数，零表示不可复用。
+#[derive(Default)]
+struct Backdrop {
+    pixels: Vec<u32>,
+    end: usize,
+}
+
+impl Backdrop {
+    /// 只有前后帧的全部底层指令一致时，才能直接恢复变化区内的底色。
+    fn restore(&self, canvas: &mut Canvas, [x, y, w, h]: Rect) {
+        let start = y as usize * canvas.width;
+        let end = start + h as usize * canvas.width;
+        if w as usize == canvas.width {
+            canvas.pixels[start..end].copy_from_slice(&self.pixels[start..end]);
+        } else {
+            for row in (start..end).step_by(canvas.width) {
+                let left = row + x as usize;
+                let range = left..left + w as usize;
+                canvas.pixels[range.clone()].copy_from_slice(&self.pixels[range]);
+            }
+        }
+    }
+}
+
 pub(super) struct Frame {
     #[cfg(test)]
     gpu: Option<Box<super::gpu::Renderer>>,
@@ -447,6 +484,7 @@ pub(super) struct Frame {
     #[cfg(test)]
     disable_additive: bool,
     samples: HashMap<SampleKey, Arc<super::HitRaster>>,
+    backdrop: Backdrop,
     screen: Rect,
     columns: usize,
     rows: usize,
@@ -466,7 +504,11 @@ impl Frame {
     /// 后端丢失时完整重放当前画面，避免再次推进动画、音频和命中登记。
     pub(super) fn replay(&self, canvas: &mut Canvas, committed: bool) {
         let original = canvas.clip;
-        let commands = if committed { &self.previous } else { &self.current };
+        let commands = if committed {
+            &self.previous
+        } else {
+            &self.current
+        };
         for command in commands {
             canvas.clip(command.clip);
             command.operation.draw(canvas);
@@ -474,7 +516,7 @@ impl Frame {
         canvas.clip(original);
     }
 
-    /// 缓存只保留前后两帧的指令和索引，不保存每个控件的整幅位图。
+    /// 前后两帧保存指令和索引，软件底图只在大面积反复重绘时按需分配。
     pub(super) fn new(width: usize, height: usize) -> Self {
         let columns = width.div_ceil(TILE);
         let rows = height.div_ceil(TILE);
@@ -485,6 +527,7 @@ impl Frame {
             #[cfg(test)]
             disable_additive: false,
             samples: HashMap::new(),
+            backdrop: Backdrop::default(),
             screen: [0, 0, width as i32, height as i32],
             columns,
             rows,
@@ -538,6 +581,18 @@ impl Frame {
         });
         let x_end = (bounds[0] + bounds[2]) as usize;
         let y_end = (bounds[1] + bounds[3]) as usize;
+        // 已取样的命中层不参与不透明遮挡剔除，覆盖范围也已裁剪。按行登记即可。
+        if matches!(self.current[index].operation, Operation::Hit(..)) {
+            let left = bounds[0] as usize / TILE;
+            let right = x_end.div_ceil(TILE);
+            for y in bounds[1] as usize / TILE..y_end.div_ceil(TILE) {
+                let row = y * self.columns;
+                for tile in &mut self.tiles[row + left..row + right] {
+                    tile.push(index);
+                }
+            }
+            return;
+        }
         for y in bounds[1] as usize / TILE..y_end.div_ceil(TILE) {
             for x in bounds[0] as usize / TILE..x_end.div_ceil(TILE) {
                 let rect = intersection(
@@ -549,7 +604,8 @@ impl Frame {
                     ],
                     self.screen,
                 );
-                if bounds[2] > TILE as i32 && bounds[3] > TILE as i32
+                if bounds[2] > TILE as i32
+                    && bounds[3] > TILE as i32
                     && !self.current[index].operation.covers_additive_tile(rect)
                 {
                     continue;
@@ -564,13 +620,13 @@ impl Frame {
     }
 
     /// 按局部坐标复用本帧及前一帧的取样，不合并有前后顺序的半透明图层。
-    fn repeated_sprites(&mut self) -> Vec<Option<Arc<super::HitRaster>>> {
+    fn repeated_sprites(&mut self, start: usize) -> Vec<Option<Arc<super::HitRaster>>> {
         use rayon::prelude::*;
         let mut previous = std::mem::take(&mut self.samples);
         let mut groups = HashMap::new();
         let screen = self.screen[2] as usize * self.screen[3] as usize;
         let mut work = 0usize;
-        for (i, cmd) in self.current.iter().enumerate() {
+        for (i, cmd) in self.current.iter().enumerate().skip(start) {
             let Operation::Sprite {
                 sprite,
                 offset,
@@ -585,8 +641,9 @@ impl Frame {
                 || style.alpha_ref != 0
                 || !matches!(style.effect, 0 | 2)
                 || style.effect_rgb.is_some()
-                || style.scale.iter().any(|&s| s <= 0.)
-                || (style.flip == 0 && style.rotation == 0. && style.scale == [1., 1.])
+                // 负比例也由相同的逆变换取样，方向已包含在键中。原尺寸正反向均有整数行路径。
+                || (style.flip == 0 && style.rotation == 0.
+                    && style.scale[0].abs() == 1. && style.scale[1] == 1.)
             {
                 continue;
             }
@@ -609,17 +666,28 @@ impl Frame {
             }
         }
         // 对称附层在爆炸起始帧已超过半屏取样量，此时同源粒子的重复量仍小。
-        if work < screen / 2 {
-            return Vec::new();
-        }
+        // 旋转图像需要逐点逆变换，即使总面积不到半屏，重复投影也值得共用取样。
+        let large = work >= screen / 2;
         // 每个落点先减去自身坐标，再合并同源图的局部可见范围。对称展开的单图也可分轴并行取样。
         let mut jobs = Vec::new();
         for (key, (ids, area)) in groups {
             let Operation::Sprite { sprite, style, .. } = &self.current[ids[0]].operation else {
                 continue;
             };
-            if ids.len() == 1 && style.flip == 0 {
+            if !large && style.rotation == 0. {
                 continue;
+            }
+            // 同屏只有一份旋转图时，上一帧也出现且本帧需要完整重画才开始缓存。
+            // 已有取样可随落点平移。小块刷新不为单张大图重新生成整幅取样。
+            let single = ids.len() == 1 && style.flip == 0;
+            if single {
+                let cmd = &self.current[ids[0]];
+                let reuse = previous.contains_key(&key)
+                    || (self.previous.get(ids[0]) == Some(cmd)
+                        && self.regions.iter().any(|&r| contains(r, cmd.bounds)));
+                if style.rotation == 0. || !reuse {
+                    continue;
+                }
             }
             let (mut left, mut top, mut right, mut bottom) =
                 (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
@@ -645,7 +713,7 @@ impl Frame {
                 continue;
             }
             let size = (w as usize).saturating_mul(h as usize);
-            if area > size || (area == size && style.flip != 0) {
+            if area > size || (area == size && (style.flip != 0 || single)) {
                 let window = [x, y, w, h];
                 let cached = previous
                     .remove(&key)
@@ -677,27 +745,30 @@ impl Frame {
             budget -= j.cost;
             true
         });
-        let ready: Vec<_> = jobs
-            .into_par_iter()
-            .map(|job| {
-                let image = job.cached.unwrap_or_else(|| {
-                    Arc::new(super::HitRaster::transformed(
+        if jobs.is_empty() {
+            return Vec::new();
+        }
+        // 已有取样直接分发，不为全命中帧启动并行任务。
+        if jobs.iter().any(|job| job.cached.is_none()) {
+            jobs.par_iter_mut().for_each(|job| {
+                if job.cached.is_none() {
+                    job.cached = Some(Arc::new(super::HitRaster::transformed(
                         job.sprite,
                         job.key.offset,
                         job.style,
                         job.window,
                         TILE,
-                    ))
-                });
-                (job.ids, job.key, image)
-            })
-            .collect();
+                    )));
+                }
+            });
+        }
         let mut images = vec![None; self.current.len()];
-        for (ids, key, image) in ready {
-            for i in ids {
+        for job in jobs {
+            let image = job.cached.unwrap();
+            for i in job.ids {
                 images[i] = Some(image.clone());
             }
-            self.samples.insert(key, image);
+            self.samples.insert(job.key, image);
         }
         images
     }
@@ -720,21 +791,19 @@ impl Frame {
     /// 同一对指令在覆盖到的所有块中共用一次比较，前帧索引改变时重新判断。
     fn compare_tiles(&mut self) {
         self.compared.clear();
-        self.compared.resize(self.current.len(), (usize::MAX, false));
+        self.compared
+            .resize(self.current.len(), (usize::MAX, false));
         for (i, tile) in self.tiles.iter().enumerate() {
             let previous = &self.previous_tiles[i];
             self.dirty[i] = self.previous.is_empty()
                 || tile.len() != previous.len()
-                || tile
-                    .iter()
-                    .zip(previous)
-                    .any(|(&a, &b)| {
-                        let pair = &mut self.compared[a];
-                        if pair.0 != b {
-                            *pair = (b, self.current[a] != self.previous[b]);
-                        }
-                        pair.1
-                    });
+                || tile.iter().zip(previous).any(|(&a, &b)| {
+                    let pair = &mut self.compared[a];
+                    if pair.0 != b {
+                        *pair = (b, self.current[a] != self.previous[b]);
+                    }
+                    pair.1
+                });
         }
     }
 
@@ -784,21 +853,94 @@ impl Frame {
         ];
     }
 
+    /// 显存底图只保存从不透明底色开始的连续指令。复用脏块比较中已经核对的结果。
+    pub(super) fn stable_prefix(&self, tile: usize, limit: usize) -> usize {
+        // 全屏清除之后，每块起点只能是清除本身或完全遮住该块的不透明指令。
+        if !matches!(
+            self.current.first(),
+            Some(Command {
+                operation: Operation::Clear(_),
+                clip: None,
+                ..
+            })
+        ) {
+            return 0;
+        }
+        self.tiles[tile]
+            .iter()
+            .zip(&self.previous_tiles[tile])
+            .take(limit)
+            .take_while(|&(&a, &b)| {
+                let (old, changed) = self.compared[a];
+                if old == b {
+                    !changed
+                } else {
+                    self.current[a] == self.previous[b]
+                }
+            })
+            .count()
+    }
+
     /// 在合成完成后交换缓存，保留本帧指令供下帧逐块比较。
     pub(super) fn commit(&mut self) {
         std::mem::swap(&mut self.current, &mut self.previous);
         std::mem::swap(&mut self.tiles, &mut self.previous_tiles);
     }
 
+    /// 仅在整屏重绘时顺手保存连续两帧相同的底层。只要有一块被后续不透明层剔除了底色，
+    /// 就不能从这次回放取底图，否则遮挡物移走后会露出旧像素。无变化帧也要检查被遮住的指令。
+    fn backdrop_boundary(&mut self) -> Option<usize> {
+        let end = self.backdrop.end;
+        if end != 0 && self.current.get(..end) != Some(&self.previous[..end]) {
+            self.backdrop.end = 0;
+        }
+        if self.backdrop.end != 0
+            || self.regions.as_slice() != [self.screen]
+            || !matches!(
+                self.current.first(),
+                Some(Command {
+                    operation: Operation::Clear(_),
+                    clip: None,
+                    ..
+                })
+            )
+        {
+            return None;
+        }
+        let end = self
+            .current
+            .iter()
+            .zip(&self.previous)
+            .take_while(|(a, b)| !matches!(a.operation, Operation::Hit(..)) && a == b)
+            .count();
+        // 复制底图也需要一屏读写。少量指令仍交给普通回放。
+        if end <= 1
+            || end == self.current.len()
+            || self
+                .tiles
+                .iter()
+                .any(|tile| tile.first().is_none_or(|&i| i >= end))
+        {
+            return None;
+        }
+        let area: usize = self.current[1..end]
+            .iter()
+            .map(|c| c.bounds[2] as usize * c.bounds[3] as usize)
+            .sum();
+        (area > self.screen[2] as usize * self.screen[3] as usize).then_some(end)
+    }
+
     /// 软件后端只回放变化区域。
     fn rasterize(&mut self, canvas: &mut Canvas) {
         let original_clip = canvas.clip;
+        let capture = self.backdrop_boundary();
+        let start = self.backdrop.end;
         self.used.resize(self.current.len(), false);
         let repeated = if self.regions.is_empty() {
             self.samples.clear();
             Vec::new()
         } else {
-            self.repeated_sprites()
+            self.repeated_sprites(start)
         };
         // 最多缓存一个屏幕的加法图像。被插入、删除或换帧的指令不复用旧像素。
         self.additive.retain(|&i, batch| {
@@ -818,6 +960,9 @@ impl Frame {
         }
         let mut hits = Vec::new();
         for &region in &self.regions {
+            if start != 0 {
+                self.backdrop.restore(canvas, region);
+            }
             self.used.fill(false);
             for y in region[1] as usize / TILE..((region[1] + region[3]) as usize).div_ceil(TILE) {
                 for x in
@@ -828,7 +973,12 @@ impl Frame {
                     }
                 }
             }
-            for (index, command) in self.current.iter().enumerate() {
+            for (index, command) in self.current.iter().enumerate().skip(start) {
+                if capture == Some(index) {
+                    super::hit_raster::draw_hits(canvas, &mut hits, TILE);
+                    self.backdrop.pixels.clone_from(&canvas.pixels);
+                    self.backdrop.end = index;
+                }
                 if !self.used[index] {
                     continue;
                 }
@@ -876,6 +1026,7 @@ impl Frame {
                         self.additive.insert(index, batch);
                     }
                     if let Some(batch) = self.additive.get(&index)
+                        && capture.is_none_or(|cut| index >= cut || batch.end <= cut)
                         && self.current[index..batch.end].iter().all(|c| {
                             let r = intersection(c.bounds, region);
                             r[2] == 0 || r[3] == 0 || contains(batch.bounds, r)
@@ -943,8 +1094,12 @@ impl Canvas {
         let start = std::time::Instant::now();
         for (i, tile) in f.tiles.iter().enumerate() {
             let previous = &f.previous_tiles[i];
-            f.dirty[i] = f.previous.is_empty() || tile.len() != previous.len()
-                || tile.iter().zip(previous).any(|(&a, &b)| f.current[a] != f.previous[b]);
+            f.dirty[i] = f.previous.is_empty()
+                || tile.len() != previous.len()
+                || tile
+                    .iter()
+                    .zip(previous)
+                    .any(|(&a, &b)| f.current[a] != f.previous[b]);
         }
         let direct = start.elapsed();
         let expected = f.dirty.clone();
@@ -998,6 +1153,94 @@ impl Canvas {
 mod tests {
     use super::*;
 
+    /// 两个朝向各重复两次，面积不到半屏。移动和裁剪不改变取样，换色后不得复用旧像素。
+    #[test]
+    fn rotated_projections_share_samples() {
+        let sprite = Sprite {
+            width: 19,
+            height: 13,
+            canvas: [23, 18],
+            trim: [1, -2],
+            pixels: Arc::new(
+                (0..19 * 13)
+                    .map(|i| [31, 87, 141, (i * 37) as u8])
+                    .collect(),
+            ),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(128, 96).unwrap();
+        let mut full = Canvas::new(128, 96).unwrap();
+        let mut previous = None;
+        for step in 0..3 {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut full] {
+                canvas.clip(None);
+                canvas.clear(0xb8a675 + step);
+                for facing in [-1., 1.] {
+                    let style = SpriteStyle {
+                        rgba: [0, 0, 0, if step == 2 { 50 } else { 100 }],
+                        scale: [facing, 0.3],
+                        rotation: facing * 0.4,
+                        ..Default::default()
+                    };
+                    canvas.clip(None);
+                    canvas.sprite_anchored(&sprite, [58 + step as i32, 36], [-9, -7], style);
+                    canvas.clip(Some([2, 0, 70, 64]));
+                    canvas.sprite_anchored(&sprite, [4, 37], [-9, -7], style);
+                }
+            }
+            cached.finish_frame();
+            assert_eq!(cached.pixels, full.pixels);
+            if let Some(frame) = &cached.retained {
+                assert_eq!(frame.samples.len(), 2);
+                let image = frame
+                    .samples
+                    .iter()
+                    .find(|(k, _)| f32::from_bits(k.scale[0]) < 0.)
+                    .unwrap()
+                    .1
+                    .clone();
+                if let Some(old) = previous {
+                    assert_eq!(Arc::ptr_eq(&old, &image), step == 1);
+                }
+                previous = Some(image);
+            }
+        }
+    }
+
+    /// 先整屏变色，再局部重画。遮挡期间替换底层指令，移走遮挡后不得恢复旧底图。
+    #[test]
+    fn backdrop_matches_full_repaint() {
+        let mut cached = Canvas::new(99, 75).unwrap();
+        let mut full = Canvas::new(99, 75).unwrap();
+        for step in 0..8 {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut full] {
+                canvas.clear(0x122333);
+                canvas.rect(0, 0, 99, 75, [21, 48, 17, 172]);
+                canvas.rect(36, 4, 8, 10, [97, if step < 5 { 0 } else { 255 }, 3, 168]);
+                canvas.rect(0, 0, 99, 75, [71, 23, step.min(2), 93]);
+                if step == 3 {
+                    canvas.rect(69, 49, 3, 5, [98, 32, 45, 128]);
+                }
+                if (4..6).contains(&step) {
+                    canvas.rect(32, 0, 32, 32, [54, 9, 16, 255]);
+                }
+            }
+            cached.finish_frame();
+            assert_eq!(cached.pixels, full.pixels, "step {step}");
+            if let Some(frame) = &cached.retained {
+                if step == 2 || step == 3 {
+                    assert_eq!(frame.backdrop.end, 3);
+                } else if step == 5 {
+                    assert!(frame.regions.is_empty());
+                    assert_eq!(frame.backdrop.end, 0);
+                }
+            }
+        }
+    }
+
     /// 黑底、透明像素和淡出末端不应刷新空区。两侧亮边移动、翻转或越界仍逐像素等于全绘。
     #[test]
     fn additive_empty_tiles_match_repaint() {
@@ -1006,31 +1249,51 @@ mod tests {
             height: 55,
             canvas: [100, 62],
             trim: [4, 2],
-            pixels: Arc::new((0..92 * 55).map(|i| match i % 92 {
-                0..=4 | 87.. => [128, 3, 255, 255],
-                5..=20 => [127, 37, 5, 255],
-                21..=54 => [255, 255, 255, 0],
-                _ => [0, 0, 0, 255],
-            }).collect()),
+            pixels: Arc::new(
+                (0..92 * 55)
+                    .map(|i| match i % 92 {
+                        0..=4 | 87.. => [128, 3, 255, 255],
+                        5..=20 => [127, 37, 5, 255],
+                        21..=54 => [255, 255, 255, 0],
+                        _ => [0, 0, 0, 255],
+                    })
+                    .collect(),
+            ),
             additive: Default::default(),
             raster: Default::default(),
         };
         let mut full = Canvas::new(224, 128).unwrap();
         let mut partial = Canvas::new(224, 128).unwrap();
-        for (x, scale, alpha) in [(110, 2., 255), (110, 2., 120), (117, -2., 1),
-            (60, 1.33, 2), (191, -1.25, 255), (101, 2.3, 0)] {
+        for (x, scale, alpha) in [
+            (110, 2., 255),
+            (110, 2., 120),
+            (117, -2., 1),
+            (60, 1.33, 2),
+            (191, -1.25, 255),
+            (101, 2.3, 0),
+        ] {
             partial.begin_frame();
             for canvas in [&mut full, &mut partial] {
                 canvas.clip(None);
                 canvas.clear(0x102030);
                 canvas.clip(Some([0, 4, 221, 121]));
-                canvas.sprite_anchored(&sprite, [x, 60], [-49, -29], SpriteStyle {
-                    effect: 2, scale: [scale, 2.1], rgba: [255, 255, 255, alpha],
-                    ..Default::default()
-                });
+                canvas.sprite_anchored(
+                    &sprite,
+                    [x, 60],
+                    [-49, -29],
+                    SpriteStyle {
+                        effect: 2,
+                        scale: [scale, 2.1],
+                        rgba: [255, 255, 255, alpha],
+                        ..Default::default()
+                    },
+                );
             }
             partial.finish_frame();
-            assert!(full.pixels == partial.pixels, "x={x} scale={scale} alpha={alpha}");
+            assert!(
+                full.pixels == partial.pixels,
+                "x={x} scale={scale} alpha={alpha}"
+            );
             if alpha == 120 && partial.retained.is_some() {
                 // 中间两列映射到全透明或纯黑的源区，亮边横跨的缓存块不能一并删掉。
                 let clear = [96, 0, 64, partial.height as i32];

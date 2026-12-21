@@ -12,6 +12,27 @@ use std::{
 // 与合成着色器的 Command 一一对应，每项为一个 16 字节向量。
 type Encoded = [[u32; 4]; 6];
 
+/// 逆变换由比例、锚点偏移和展开长度决定。非展开轴的取样值与源图尺寸无关。
+#[derive(Eq, PartialEq, Hash)]
+struct Axis {
+    scale: u32,
+    offset: i32,
+    expanded_size: Option<u32>,
+}
+
+struct Samples {
+    first: i64,
+    end: i64,
+    index: u32,
+}
+
+/// 每个变化块独立保存底层指令数。压紧原图时重编指令，不重复推进缓存状态。
+#[derive(Clone, Copy, Default)]
+struct Backdrop {
+    count: usize,
+    restore: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Batch {
     // 弱引用阻止分配地址重用，源图被淘汰后不保留其像素。
@@ -21,6 +42,8 @@ pub(super) struct Batch {
     pub commands: Vec<Encoded>,
     pub indices: Vec<u32>,
     remap: Vec<u32>,
+    axes: HashMap<Axis, Samples>,
+    backdrops: Vec<Backdrop>,
     pub count: u32,
 }
 
@@ -33,6 +56,7 @@ impl Batch {
     /// 无旋转时两轴独立。只需每列、每行各一次 f64 除法，避免 GPU 的 f32
     /// 在整数边界把相邻纹素选反。纹理读取、颜色调制与混合仍全部在 GPU。
     fn axes(&mut self) {
+        self.axes.clear();
         for c in &mut self.commands {
             if c[1][0] < 3 || f32::from_bits(c[3][2]) != 0. {
                 continue;
@@ -49,7 +73,32 @@ impl Batch {
                 let size = f64::from(c[1][axis + 2]);
                 let start = c[0][axis] as i32 - 1;
                 let end = c[0][axis + 2] as i32 + 1;
+                // 同一变换平移到不同落点时，裁剪后的小段可以直接引用已有列号或行号。
+                // 用 i64 相减，保留窗口外极端锚点的精确像素中心。
+                let origin = i64::from(c[2][axis] as i32);
+                let first = i64::from(start) - origin;
+                let last = i64::from(end) - origin;
+                let key = Axis {
+                    scale: c[3][axis],
+                    offset: c[2][axis + 2] as i32,
+                    expanded_size: (flip & (1 << axis) != 0).then_some(c[1][axis + 2]),
+                };
+                if let Some(previous) = self.axes.get(&key)
+                    && first >= previous.first
+                    && last <= previous.end
+                {
+                    c[3][axis] = previous.index + (first - previous.first) as u32;
+                    continue;
+                }
                 c[3][axis] = self.indices.len() as u32;
+                self.axes.insert(
+                    key,
+                    Samples {
+                        first,
+                        end: last,
+                        index: c[3][axis],
+                    },
+                );
                 for pixel in start..end {
                     let x = (f64::from(pixel) + 0.5 - position) / scale;
                     let value = if flip & (1 << axis) == 0 {
@@ -190,6 +239,25 @@ impl Batch {
         self.base += self.uploads.len();
         self.uploads.clear();
         self.count = frame.dirty.iter().filter(|&&d| d).count() as u32;
+        self.backdrops
+            .resize(frame.tiles.len(), Backdrop::default());
+        for (i, state) in self.backdrops.iter_mut().enumerate() {
+            if frame.dirty[i] {
+                let limit = if state.count == 0 {
+                    usize::MAX
+                } else {
+                    state.count
+                };
+                let same = frame.stable_prefix(i, limit);
+                state.restore = state.count > 0 && same == state.count;
+                // 仅有清屏指令无需缓存。新底图在第一条变化指令之前写入显存。
+                state.count = if state.restore || (same > 1 && same < frame.tiles[i].len()) {
+                    same
+                } else {
+                    0
+                };
+            }
+        }
         for compact in [false, true] {
             if compact {
                 self.reset();
@@ -198,7 +266,7 @@ impl Batch {
             self.remap.clear();
             self.remap.resize(frame.current.len(), u32::MAX);
             self.indices.clear();
-            self.indices.resize(4 + self.count as usize * 4, 0);
+            self.indices.resize(4 + self.count as usize * 5, 0);
             self.indices[..2].copy_from_slice(&[width as u32, height as u32]);
             let columns = width.div_ceil(TILE);
             let mut head = 4;
@@ -207,7 +275,9 @@ impl Batch {
                     continue;
                 }
                 let start = self.indices.len() as u32;
-                for &idx in tile {
+                let state = self.backdrops[i];
+                let skip = if state.restore { state.count } else { 0 };
+                for &idx in &tile[skip..] {
                     if self.remap[idx] == u32::MAX {
                         self.remap[idx] = self.commands.len() as u32;
                         let encoded = self.encode(&frame.current[idx])?;
@@ -216,13 +286,20 @@ impl Batch {
                     self.indices.push(self.remap[idx]);
                 }
                 let end = self.indices.len() as u32;
-                self.indices[head..head + 4].copy_from_slice(&[
+                self.indices[head..head + 5].copy_from_slice(&[
                     start,
                     end,
                     ((i % columns) * TILE) as u32,
                     ((i / columns) * TILE) as u32,
+                    if state.restore {
+                        1
+                    } else if state.count > 0 {
+                        start + state.count as u32
+                    } else {
+                        0
+                    },
                 ]);
-                head += 4;
+                head += 5;
             }
             if !self.needs_compaction(capacity, limit) {
                 break;
@@ -252,4 +329,48 @@ fn atlas_compaction() {
     drop(old);
     assert!(batch.needs_compaction(4, 8));
     assert!(!batch.needs_compaction(8, 8));
+}
+
+/// 等长指令表在同一位置换图时，前帧的底色不得包含第一条已经改变的指令。
+#[test]
+fn changing_backdrop() -> Result<()> {
+    let mut frame = Frame::new(TILE, TILE);
+    let mut canvas = crate::canvas::Canvas::new(TILE, TILE)?;
+    let mut batch = Batch::default();
+    for (bottom, top, expected) in [(1, 1, 0), (1, 2, 2), (1, 3, 2), (2, 3, 0)] {
+        frame.begin();
+        frame.push(Operation::Clear(0), None);
+        for value in [bottom, top] {
+            frame.push(Operation::Rect([0, 0, 8, 8], [value, 0, 0, 120]), None);
+        }
+        frame.damage(&mut canvas);
+        batch.prepare(&frame, TILE, TILE, 0, 1024)?;
+        assert_eq!(batch.backdrops[0].count, expected);
+        assert_eq!(batch.backdrops[0].restore, top == 3 && bottom == 1);
+        frame.commit();
+    }
+    Ok(())
+}
+
+/// 同比例镜像平移后可共用局部列号，展开轴的源图尺寸不同则必须重新取样。
+#[test]
+fn clipped_sampling_tables() {
+    let mut batch = Batch::default();
+    let mut command = [[0; 4]; 6];
+    command[0] = [0, 0, 20, 20];
+    command[1] = [3, 0, 16, 16];
+    command[2] = [10, 10, (-8i32) as u32, (-8i32) as u32];
+    command[3] = [-1.5f32, 1.25, 0., 1.].map(f32::to_bits);
+    command[4][3] = 2 << 8;
+    batch.commands.push(command);
+    command[0] = [20, 0, 35, 20];
+    command[2][0] = 25;
+    batch.commands.push(command);
+    command[1][3] = 24;
+    batch.commands.push(command);
+    batch.axes();
+    assert_eq!(batch.commands[1][3][0], batch.commands[0][3][0] + 5);
+    assert_eq!(batch.commands[1][3][1], batch.commands[0][3][1]);
+    assert_ne!(batch.commands[2][3][1], batch.commands[0][3][1]);
+    assert_eq!(batch.indices.len(), 3 * 22);
 }
