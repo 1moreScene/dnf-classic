@@ -276,13 +276,8 @@ impl Quest {
         }))
     }
 
-    /// QuestAvailable 与样例的分组逻辑。职业限制按旧元组和目标表取并集，组内全部完成。
-    pub fn available(
-        &self,
-        c: QuestCharacter,
-        done: &BTreeSet<u16>,
-        active: impl Fn(u16) -> bool,
-    ) -> bool {
+    /// 旧职业元组与目标表取并集。已转职角色回查本分支前置时使用转职前的身份。
+    pub fn matches_character(&self, c: QuestCharacter) -> bool {
         let q = &self.definition;
         let matches = |job: Option<u8>, grow: i32, awakening: i32| {
             job.is_none_or(|job| job == c.job)
@@ -291,21 +286,30 @@ impl Quest {
         };
         let legacy = (q.targets.is_empty() || q.job.is_some() || q.grow.is_some_and(|g| g != -1))
             && matches(q.job, q.grow.unwrap_or(-1), q.awakening.unwrap_or(-1));
+        legacy || q.targets.iter().any(|t| matches(t.job, t.grow, t.awakening))
+    }
+    /// 前置组内全部满足，组间任选。普通接取只传入已完成记录的查询。
+    pub fn prerequisites_met(&self, satisfied: impl Fn(u16) -> bool) -> bool {
+        let groups = &self.definition.prerequisites;
+        groups.is_empty() || groups.iter().any(|group| group.iter().copied().all(&satisfied))
+    }
+    /// QuestAvailable 与样例的分组逻辑，职业、进度、前置和互斥同时生效。
+    pub fn available(
+        &self,
+        c: QuestCharacter,
+        done: &BTreeSet<u16>,
+        active: impl Fn(u16) -> bool,
+    ) -> bool {
+        let q = &self.definition;
         (self.levels[0]..=self.levels[1]).contains(&c.level)
             && self.creature_matches(c.creature)
             && (q.job_change != Some(20) || c.expert == 0)
             && (q.job_change != Some(1) || c.growth & 15 == 0)
             && (q.job_change != Some(2) || (c.growth & 15 != 0 && c.growth >> 4 == 0))
-            && (legacy
-                || q.targets
-                    .iter()
-                    .any(|t| matches(t.job, t.grow, t.awakening)))
+            && self.matches_character(c)
             && q.pvp_rank.is_none_or(|p| i32::from(c.pvp_grade) >= p)
             && (q.grade == Some(Grade::NormalyRepeat) || !done.contains(&self.id))
-            && (q.prerequisites.is_empty()
-                || q.prerequisites
-                    .iter()
-                    .any(|group| group.iter().all(|k| done.contains(k))))
+            && self.prerequisites_met(|k| done.contains(&k))
             && !q.collision.iter().any(|k| done.contains(k) || active(*k))
     }
     /// 5522E0 → 5524A0 的分类优先级与 Quest_tag 图集下标。

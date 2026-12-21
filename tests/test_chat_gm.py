@@ -202,6 +202,160 @@ class ChatGM(unittest.TestCase):
         self.assertEqual(self.query('SELECT count(*) FROM character_completed_quests WHERE quest_id=101'),(1,))
         self.assertEqual([op for k,op,_ in frames if k==1],[35,33,36])
 
+    def test_quest_all(self):
+        """逐项核对原表开放范围、选择奖励、深渊资格、全难度通知及重复发奖。"""
+        from tools.quest_audit import Archive, ROOT, catalog, fields, scripts
+        archive = Archive.open(ROOT/'dnf-client/Script.pvf')
+        quests = {i: q for i, q in catalog(archive).items()
+                  if [0, 0] in q.get('profiles', []) and not q['change']}
+        repeat = {i for i, q in quests.items() if q['grade'] == 'normaly repeat'}
+        maps = set()
+        hell = set()
+        for _, source in scripts(archive, 'worldmap'):
+            world = dict(fields(source))
+            maps.update(map(int, world['dungeon'][::2]))
+            hell.update(map(int, world.get('hell quest', [])))
+        self.assertEqual((len(quests), len(repeat), len(maps)), (982, 59, 57))
+        peer = self.player('全任务甲')
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            with db:
+                db.execute('INSERT INTO character_completed_quests SELECT character_id,102 FROM characters')
+                db.executemany('INSERT INTO character_quests SELECT character_id,?,1 FROM characters',
+                               [(103,), (407,), (3700,)])
+                db.execute('INSERT INTO dungeon_permissions SELECT character_id,1,1 FROM characters')
+            self.sync(peer, '//quest all 0')
+            self.assertEqual(db.execute('SELECT level FROM characters').fetchone(), (1,))
+            frames = self.sync(peer, '//quest all')
+            delivered = {i for i, in db.execute('SELECT quest_id FROM character_completed_quests')}
+            self.assertEqual(delivered, quests.keys() - repeat)
+            self.assertEqual({i for i, in db.execute('SELECT quest_id FROM gm_repeat_rewards')}, repeat)
+            self.assertTrue(hell <= delivered)
+            self.assertFalse(db.execute('SELECT * FROM character_quests').fetchall())
+            self.assertEqual(dict(db.execute('SELECT dungeon_id,difficulty FROM dungeon_permissions')),
+                             dict.fromkeys(maps, 3))
+            packet, = [b for k, op, b in frames if (k, op) == (0, 5)]
+            self.assertEqual(dict(struct.iter_unpack('<HB', packet[2:])), dict.fromkeys(maps, 3))
+            self.assertEqual(db.execute('SELECT level,grow_type FROM characters').fetchone(), (60, 0))
+            self.assertFalse(db.execute('SELECT * FROM character_expert_jobs').fetchall())
+            self.assertEqual(db.execute('SELECT experience,skill_points,sp_awarded_level FROM character_progress')
+                             .fetchone(), (211790101, 3481, 60))
+            self.assertGreater(db.execute('SELECT gold FROM character_progress').fetchone()[0], 0)
+            self.assertTrue(db.execute('SELECT 1 FROM quest_letters WHERE quest_id=3917').fetchone())
+            # 102 已领取，103 选第一项，宠物装备走独立空间。满栏后的物品仍能逐封领取。
+            items = [k for k, in db.execute('SELECT item_id FROM character_items UNION ALL SELECT item_id FROM character_mail')]
+            self.assertNotIn(16400, items)
+            self.assertIn(27001, items)
+            self.assertNotIn(29901, items)
+            self.assertIn(7038, items)
+            self.assertEqual(db.execute('SELECT space FROM character_items WHERE item_id=63519').fetchone(), (7,))
+
+            def snapshot():
+                """完整比对物品数量、品质、邮件、成长和任务记录。"""
+                tables = ('character_progress','character_items','character_mail','character_completed_quests',
+                          'gm_repeat_rewards','dungeon_permissions','character_skills')
+                return [db.execute('SELECT * FROM '+table+' ORDER BY rowid').fetchall() for table in tables]
+
+            initial = snapshot()
+            self.sync(peer, '/gm questclear all')
+            self.assertEqual(snapshot(), initial)
+            # 通过真实选图直接进入洛兰王者级。
+            self.gate(peer)
+            self.command(peer, 15)
+            self.read(peer, 27)
+            self.command(peer, 16, struct.pack('<HBB', 1, 3, 0))
+            self.assertEqual(self.read(peer, 28)[:3], bytes([1, 0, 3]))
+
+    def test_quest_all_career_rollback(self):
+        """最后写入副本权限失败时整批回滚。重试只补所选分支并实际觉醒，保留已有技能。"""
+        peer = self.player('全任务乙')
+        self.sync(peer, '//career 2 0')
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            skills = dict(db.execute('SELECT skill_id,slot_index FROM character_skill_slots'))
+            with db:
+                db.execute('INSERT INTO character_quests SELECT character_id,802,1 FROM characters')
+                db.execute("""CREATE TRIGGER block_permissions BEFORE INSERT ON dungeon_permissions
+                              BEGIN SELECT RAISE(ABORT,'rollback'); END""")
+            before = db.execute('SELECT * FROM character_progress').fetchone()
+            frames = self.sync(peer, '//quest all')
+            self.assertFalse(any((k, op) in ((0, 5), (1, 4), (0, 14), (0, 37)) for k, op, _ in frames))
+            self.assertEqual(db.execute('SELECT * FROM character_progress').fetchone(), before)
+            self.assertEqual(db.execute('SELECT level,grow_type FROM characters').fetchone(), (1, 2))
+            self.assertEqual(db.execute('SELECT quest_id FROM character_quests').fetchall(), [(802,)])
+            for table in ('character_mail','character_completed_quests','gm_repeat_rewards','character_items'):
+                self.assertFalse(db.execute('SELECT * FROM '+table).fetchall())
+            with db:
+                db.execute('DROP TRIGGER block_permissions')
+            self.sync(peer, '!gm quest all')
+            self.assertEqual(db.execute('SELECT level,grow_type FROM characters').fetchone(), (60, 18))
+            delivered = {i for i, in db.execute('SELECT quest_id FROM character_completed_quests')}
+            self.assertTrue({801,802,803,984,5210} <= delivered)
+            self.assertFalse({804,806,977,5206,2701,2702} & delivered)
+            updated = dict(db.execute('SELECT skill_id,slot_index FROM character_skill_slots'))
+            self.assertGreaterEqual(updated.pop(89), 6)
+            self.assertEqual(updated, skills)
+
+    def test_quest_all_existing_character(self):
+        """已觉醒角色保留转职、副职业和技能，出战宠物实际进化，已互斥的旧任务不补发。"""
+        peer = self.player('全任务丙')
+        self.sync(peer, '//level 60', '//career 1 1', '//quest 2702', '//expert exp 12', '//quest 50')
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            with db:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
+                           'SELECT character_id,3,19,63003 FROM characters')
+            self.sync(peer, '//creature evo')
+            before = db.execute('SELECT * FROM character_skills ORDER BY skill_id').fetchall()
+            self.sync(peer, '//quest all')
+            self.assertEqual(db.execute('SELECT grow_type FROM characters').fetchone(), (17,))
+            self.assertEqual(db.execute('SELECT job,experience FROM character_expert_jobs').fetchone(), (1, 12))
+            self.assertEqual(db.execute('SELECT * FROM character_skills ORDER BY skill_id').fetchall(), before)
+            self.assertEqual(db.execute('SELECT item_key FROM character_creatures').fetchone(), (63004,))
+            done = {i for i, in db.execute('SELECT quest_id FROM character_completed_quests')}
+            self.assertTrue({50,804,805,864,806,977,2701,2702} <= done)
+            self.assertFalse({25,26,801,802,803,2707,2708} & done)
+            # 日常刷新只重发日常，已领取的普通、重复任务保持原记录。
+            with db:
+                db.execute('UPDATE character_daily_refresh SET quest_day=quest_day-1')
+            self.sync(peer, '//quest all')
+            self.assertEqual({i for i, in db.execute('SELECT quest_id FROM character_completed_quests')}, done)
+            self.assertEqual(db.execute('SELECT skill_points FROM character_progress').fetchone(), (3481,))
+
+    def test_quest_all_client(self):
+        """实际输入后即刻刷新选角任务位、难度和等级，重登核对同一份记录。"""
+        self.create()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('INSERT INTO character_quests SELECT character_id,103,9 FROM characters')
+        events = ENTER + [key(), text('//quest all'), key(), key(), text('全部完成'), key(), wait_echo('全部完成')]
+        live, _ = self.ui(events, 'gm-quest-all')
+        login, _ = self.ui(ENTER, 'gm-quest-login')
+        for report in (live, login):
+            self.assertEqual(report['flow']['characters'][0]['level'], 60)
+            self.assertEqual(len(report['game_ui']['data']['permissions']), 57)
+            self.assertEqual(bytes(report['flow']['character_session'][22:82]), (b'\xff'*4 + bytes(2))*10)
+        self.assertEqual(live['flow']['character_session'][82:], login['flow']['character_session'][82:])
+        # 临时库腾出一个装备槽，重新选角后从实际邮件中取回装备，品质和耐久都不能丢。
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            mail_id, item, seed, durability = db.execute(
+                'SELECT id,item_id,additional,durability FROM character_mail WHERE durability>0 AND body="" LIMIT 1'
+            ).fetchone()
+            self.assertEqual(db.execute('DELETE FROM character_items WHERE space=0 AND slot=9').rowcount, 1)
+        peer = self.peer()
+        peer.roster()
+        peer.send(4, bytes(1))
+        self.assertEqual(peer.receive()[:2], (1, 4))
+        peer.read_player_sync()
+        self.assertEqual(peer.receive()[:2], (0, 5))
+        peer.send(37, chat.town.position(474, 234, speed=0))
+        while peer.receive()[:2] != (0, 24):
+            pass
+        attachment = struct.pack('<I', mail_id)
+        peer.send(98, attachment)
+        self.assertEqual(peer.receive()[:2], (0, 14))
+        self.assertEqual(peer.receive(), (1, 98, b'\1'+attachment))
+        self.assertEqual(self.query('SELECT item_id,additional,durability FROM character_items WHERE space=0 AND slot=9'),
+                         (item, seed, durability))
+        peer.send(98, attachment)
+        self.assertEqual(peer.receive(), (1, 98, bytes([0, 17])))
+
     def test_dungeon(self):
         """组队加载完成后比较双方实际收到的怪物死亡通知，重复清场不得重复结算。"""
         (a,b),bodies = self.loading(2)

@@ -36,6 +36,11 @@ impl Progression {
     pub(super) fn required_for_level(&self, level: u8, total: u32) -> Result<u32> {
         self.levels.required_for_level(level, total)
     }
+    /// 批量交付时按每次已获得的经验预览下一项奖励的等级衰减，最后一次性结算。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(super) fn preview(&self, level: u8, total: u32, delta: u32) -> (u8, u32) {
+        self.levels.add_experience(level, total, delta)
+    }
     /// 与 GameServices 一致，优先读取 PVF 的 SP 表。当前 Citris 使用外部配置。
     pub fn load(archive: &dnf_pvf::Archive) -> Result<Self> {
         let points = match archive.find("etc/sptable.etc") {
@@ -92,6 +97,14 @@ impl Progression {
     }
 }
 
+/// 通关和本机 GM 共用最高难度写入逻辑，低难度不能覆盖已有记录。
+pub(super) fn unlock_difficulty(tx: &Transaction<'_>, id: i64, index: u16, difficulty: u8) -> Result<bool> {
+    Ok(difficulty > 0 && tx.prepare_cached(
+        "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,?3)
+         ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=?3 WHERE difficulty<?3"
+    )?.execute(params![id, index, difficulty])? != 0)
+}
+
 impl Store {
     /// 在线结算只向本人发送 37，升级时再按 sendUpdatedStats 补齐身份和详情。
     pub(super) fn award_experience(
@@ -116,11 +129,7 @@ impl Store {
         clear: Option<(u16, u8)>,
     ) -> Result<(Award, Vec<Frame>)> {
         let (award, mut frames) = self.stage_progress(tx, row, actor, delta, party_bonus, false)?;
-        if let Some((index,difficulty)) = clear && difficulty>0 && tx.execute(
-            "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,?3)
-             ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=?3 WHERE difficulty<?3",
-            params![row.id,index,difficulty],
-        )? != 0 {
+        if let Some((index,difficulty)) = clear && unlock_difficulty(tx, row.id, index, difficulty)? {
             frames.push(notification(
                 dnf_protocol::dungeon::DUNGEON_PERMISSIONS,
                 dnf_protocol::dungeon::permissions_body(&[(index,difficulty)])?,

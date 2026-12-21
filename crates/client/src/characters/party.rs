@@ -1529,6 +1529,31 @@ impl CharacterFlow {
         for frame in frames {
             if self.pvp_frame(assets, scene, &frame)? { continue; }
             #[cfg(all(debug_assertions, not(feature = "packaged")))]
+            if frame.kind == 1 && frame.opcode == dnf_protocol::SELECT {
+                // 批量 GM 只同步本角色的任务，不重进城镇或逐条打开 55 号窗口。
+                let old = dnf_protocol::town::Selection::parse(
+                    self.state.character_session.as_deref().context("missing character session")?,
+                )?;
+                let updated = dnf_protocol::town::Selection::parse(&frame.body)?;
+                ensure!(old.actor_id == updated.actor_id && old.character_id == updated.character_id,
+                    "unexpected quest snapshot");
+                for id in self.game_ui.quest.order.clone() {
+                    if !updated.active_quests.contains_key(&id) {
+                        self.game_ui.quest_result(dnf_protocol::quest::Request::Finish(id, 0, 1), true);
+                        self.game_ui.close_resolved_detail(id)?;
+                    }
+                }
+                self.game_ui.quest.active = updated.active_quests;
+                self.game_ui.quest.order = updated.quest_order;
+                self.game_ui.completed_quests = dnf_game::town::travel::read_completed(
+                    &assets.pvf, &updated.quest_bits,
+                )?;
+                self.game_ui.quest.progress_dirty = true;
+                self.state.character_session = Some(frame.body);
+                self.dirty = true;
+                continue;
+            }
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             if frame.kind==1 && matches!(frame.opcode,dnf_protocol::quest::FINISH_QUEST|dnf_protocol::quest::SET_QUEST_TRIGGER) {
                 use dnf_protocol::quest::{Reply,Request,FINISH_QUEST};
                 let mut r=dnf_protocol::Reader::new(&frame.body);

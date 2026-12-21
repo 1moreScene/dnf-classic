@@ -68,6 +68,7 @@ impl Session {
                 );
             }
             Quest(key, choice) => return self.gm_quest(store, key, choice, out),
+            CompleteQuests => return self.gm_complete_quests(store, out),
             PrepareQuests => return self.gm_prepare_quests(store, out),
             _ => {}
         }

@@ -625,7 +625,8 @@ impl Client {
         } else if frame.kind == 1
             && (pvp::Command::handles(frame.opcode) || matches!(frame.opcode,guild::CALL_GUILD_MEMBERS|guild::CALL_GUILD_MEMBERS_NEXT|guild::CALL_GUILD_ALL_MEMBERS|guild::CALL_GUILD_ALL_MEMBERS_NEXT) && frame.body.first()==Some(&1)
                 || (cfg!(debug_assertions)
-                    && matches!(frame.opcode, quest::FINISH_QUEST | quest::SET_QUEST_TRIGGER)
+                    && (matches!(frame.opcode, quest::FINISH_QUEST | quest::SET_QUEST_TRIGGER)
+                        || (frame.opcode == SELECT && self.player_data.actor_id.is_some()))
                     && frame.body.first() == Some(&1))
                 || matches!(frame.opcode, dungeon::SCORE_SCROLL_STATE | dungeon::CARD_SELECT_RIGHT_STATE | dungeon::SELECT_CARD | dungeon::EPLP_COMMAND | dungeon::MOVE_MAP)
                 || (frame.opcode == town::START_GAME

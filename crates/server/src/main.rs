@@ -374,6 +374,41 @@ impl Store {
 }
 
 impl Session {
+    /// 选角和本机批量交付共用完整选角应答，保留十个在途槽与原表完成位。
+    fn selection_body(
+        &self,
+        store: &Store,
+        id: i64,
+        town: u8,
+        cera: u32,
+        fatigue: &wire::town::Fatigue,
+        expires: i64,
+    ) -> Result<(Vec<u8>, bool, bool)> {
+        let mut body = vec![1];
+        body.extend((id as u32).to_le_bytes());
+        body.extend(cera.to_le_bytes());
+        body.extend(self.actor_id.to_le_bytes());
+        body.extend(fatigue.used.to_le_bytes());
+        body.extend(fatigue.maximum.to_le_bytes());
+        body.extend(fatigue.buff.to_le_bytes());
+        let seconds = (expires - avatar::now()?).clamp(0, i64::from(i32::MAX)) as u32;
+        body.push(u8::from(seconds > 0));
+        if seconds > 0 {
+            body.push(43);
+            body.extend(seconds.to_le_bytes());
+        }
+        body.extend([0; 4]);
+        quest::selection(&store.database, id, &mut body)?;
+        let completed = store.database.prepare_cached(
+            "SELECT quest_id FROM character_completed_quests WHERE character_id=?1 ORDER BY quest_id"
+        )?.query_map([id], |r| r.get::<_, u16>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mapped = dnf_game::town::travel::write_completed(&mut body, &store.archive, &completed)?;
+        body.extend([town, 0]);
+        let tutorial = tutorial::selection(&store.database, id, &mut body)?;
+        body.extend([0; 4]);
+        Ok((body, mapped, tutorial))
+    }
+
     /// 选角入场和已核准的过门共用持久化与视野切换，拒绝的请求不会改变任何成员。
     fn enter_area(
         &mut self,
@@ -702,41 +737,23 @@ impl Session {
                         timed_items::restore(&store.database, row.id, &mut notifications)?;
                         selected_frames = notifications;
                         store.leases.insert(row.id);
-                        let mut body = vec![1];
-                        body.extend_from_slice(&(row.id as u32).to_le_bytes());
-                        body.extend_from_slice(&cera.to_le_bytes());
-                        body.extend_from_slice(&self.actor_id.to_le_bytes());
-                        body.extend(status.fatigue.used.to_le_bytes());
-                        body.extend(status.fatigue.maximum.to_le_bytes());
-                        body.extend(status.fatigue.buff.to_le_bytes());
-                        let seconds =
-                            (status.expires - avatar::now()?).clamp(0, i64::from(i32::MAX)) as u32;
-                        body.push(u8::from(seconds > 0));
-                        if seconds > 0 {
-                            body.push(43);
-                            body.extend(seconds.to_le_bytes());
-                        }
-                        body.extend_from_slice(&0u32.to_le_bytes());
                         {
                             let tx=store.database.unchecked_transaction()?;
                             quest::refresh_daily(&store,&tx,row.id)?;
-                            quest::selection(&tx, row.id, &mut body)?;
                             tx.commit()?;
                         }
-                        let completed = store.database.prepare_cached(
-                            "SELECT quest_id FROM character_completed_quests WHERE character_id=?1 ORDER BY quest_id"
-                        )?.query_map([row.id], |r| r.get::<_, u16>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                        let (body, mapped, tutorial) = self.selection_body(
+                            &store, row.id, town, cera, &status.fatigue, status.expires,
+                        )?;
                         // 未登记的完成位不能自行分配，补发与交付时相同的可接列表。
-                        if !dnf_game::town::travel::write_completed(&mut body, &store.archive, &completed)? {
+                        if !mapped {
                             selected_frames.push(quest::available(&store, &store.database, row.id, row.character.level)?);
                         }
-                        body.extend_from_slice(&[town, 0]);
-                        if tutorial::selection(&store.database, row.id, &mut body)? {
+                        if tutorial {
                             selected_frames.push(town_presence::notification(
                                 wire::dungeon::TUTORIAL_NOTIFICATION, b"0000000".to_vec(),
                             ));
                         }
-                        body.extend_from_slice(&[0; 4]);
                         self.pending_entry = Some(entry);
                         self.loaded_mail.clear();
                         self.selected = Some(row);

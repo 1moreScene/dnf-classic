@@ -23,6 +23,7 @@ pub enum Command<'a> {
     Quest(u16, u16),
     AdminTitle,
     PrepareQuests,
+    CompleteQuests,
     Upgrade(Effect),
     Kill,
     Revive,
@@ -102,6 +103,7 @@ pub fn parse(text: &str) -> Option<Command<'_>> {
         ["guild", "level", "up"] => Guild(true),
         ["guild", "level", "down"] => Guild(false),
         ["move", town, area] | ["move", "area", town, area] => Move(number(town)?, number(area)?),
+        ["quest" | "questclear", "all"] => CompleteQuests,
         ["quest" | "questclear", id, rest @ ..] if rest.len() <= 1 => Quest(
             number(id).filter(|n| (1..u16::MAX).contains(n))?,
             number(rest.first().copied().unwrap_or("0"))?,

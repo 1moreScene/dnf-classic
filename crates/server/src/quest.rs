@@ -115,6 +115,11 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS character_daily_refresh(
     character_id INTEGER PRIMARY KEY REFERENCES characters ON DELETE CASCADE,quest_day INTEGER NOT NULL);",
     )?;
+    // 重复任务不写选角完成位，仅为本机批量命令保留一次发奖记录。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    db.execute_batch("CREATE TABLE IF NOT EXISTS gm_repeat_rewards(
+        character_id INTEGER NOT NULL REFERENCES characters ON DELETE CASCADE,
+        quest_id INTEGER NOT NULL,PRIMARY KEY(character_id,quest_id));")?;
     Ok(())
 }
 
@@ -159,6 +164,27 @@ pub(super) fn selection(db: &Connection, id: i64, out: &mut Vec<u8>) -> Result<(
     }
     for _ in rows.len()..10 {
         out.extend([255, 255, 255, 255, 0, 0]);
+    }
+    Ok(())
+}
+
+/// 先按已完成记录选择替代组，再追加玩家指定的一件可选奖励。
+fn reward_items(q: &dnf_pvf::quest::Quest, done: &BTreeSet<u16>, choice: usize) -> Option<Vec<[u32; 2]>> {
+    let mut items = q.items(done);
+    if !q.definition.choices.is_empty() {
+        items.push(*q.definition.choices.get(choice)?);
+    }
+    Some(items)
+}
+
+/// 完成邮件、在途任务及其宠物绑定、完成记录与奖励共同提交。
+fn record_completion(store: &Store, db: &Connection, id: i64, q: &dnf_pvf::quest::Quest) -> Result<()> {
+    store.post_quest_mail(db, id, &q.definition)?;
+    db.prepare_cached("DELETE FROM character_quests WHERE character_id=?1 AND quest_id=?2")?
+        .execute(params![id, q.id])?;
+    if q.definition.grade != Some(Grade::NormalyRepeat) {
+        db.prepare_cached("INSERT INTO character_completed_quests VALUES(?1,?2)")?
+            .execute(params![id, q.id])?;
     }
     Ok(())
 }
@@ -586,13 +612,9 @@ impl Session {
             {
                 return Ok(deny);
             }
-            let mut rewards = q.items(&done);
-            if !q.definition.choices.is_empty() {
-                let Some(&item) = q.definition.choices.get(choice) else {
-                    return Ok(deny);
-                };
-                rewards.push(item);
-            }
+            let Some(mut rewards) = reward_items(q, &done, choice) else {
+                return Ok(deny);
+            };
             let (experience, gold) = q.basic_reward(actor.level, &rewards)?;
             let Some(gold) = gold.checked_mul(times) else {
                 return Ok(deny);
@@ -767,17 +789,7 @@ impl Session {
                     body.extend(item.enhance_value.to_le_bytes());
                 }
             }
-            store.post_quest_mail(&tx, id, &q.definition)?;
-            tx.execute(
-                "DELETE FROM character_quests WHERE character_id=?1 AND quest_id=?2",
-                params![id, key],
-            )?;
-            if q.definition.grade != Some(Grade::NormalyRepeat) {
-                tx.execute(
-                    "INSERT INTO character_completed_quests VALUES(?1,?2)",
-                    params![id, key],
-                )?;
-            }
+            record_completion(store, &tx, id, q)?;
             if !changed.is_empty() {
                 frames.push(crate::avatar::changed(0, changed)?);
             }

@@ -1,5 +1,6 @@
 //! QuestsHandler.gmComplete 与 HandlePlayerShortcut 的任务准备。
 use super::*;
+mod complete;
 use crate::{Stored, town_presence::notification};
 use std::collections::BTreeMap;
 
