@@ -1,5 +1,6 @@
 //! CNRDConfigFile 的账号段与角色段。按原键读写定长配置，保留同文件内其它配置。
 use anyhow::{Context, Result, ensure};
+use crate::game_ui::options::RepeatSettings;
 use dnf_game::character::runtime::CharacterRuntime;
 use dnf_protocol::{Character, nudp::crc32};
 use std::{
@@ -16,6 +17,9 @@ const QUEST_GUIDE: [&str; crate::game_ui::quest::TRACK_LIMIT] = [
     "ESCALADE QUEST GUIDE 3",
 ];
 const KEY: &str = "SKILL COMMAND SEAL";
+// 项目角色段扩展，首字节为总开关，其后按 BCE900 内部编号保存选择。
+const REPEAT: &str = "LOCAL KEY REPEAT";
+const REPEAT_SIZE: usize = 1 + dnf_game::input::KEYBOARD_SCAN_CODES.len();
 // B2DDC0 遍历技能编号，数量与快捷栏槽数无关。
 const COUNT: usize = 0xde;
 
@@ -319,6 +323,29 @@ impl CNRDConfigFile {
             )
         });
         self.save_struct(KEY, &seals)
+    }
+
+    /// 缺少角色记录默认关闭。物理键的选择独立于账号键位表。
+    pub(super) fn load_repeat(&self) -> Result<RepeatSettings> {
+        let Some(flags) = self.load_flags::<REPEAT_SIZE>(REPEAT)? else {
+            return Ok(RepeatSettings::default());
+        };
+        Ok(RepeatSettings {
+            enabled: flags[0] != 0,
+            keys: RepeatSettings::selectable()
+                .filter(|&key| flags[1 + usize::from(key)] != 0)
+                .collect(),
+        })
+    }
+
+    /// 总开关与所有页签一次写入，关闭时保留勾选。
+    pub(super) fn save_repeat(&self, settings: &RepeatSettings) -> Result<()> {
+        let mut flags = [0; REPEAT_SIZE];
+        flags[0] = u8::from(settings.enabled);
+        for &key in &settings.keys {
+            flags[1 + usize::from(key)] = 1;
+        }
+        self.save_struct(REPEAT, &flags)
     }
 
     /// 定长结构共用原有校验、文件锁和原子写回流程。

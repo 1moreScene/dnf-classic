@@ -1,4 +1,7 @@
 //! CNRDOptionWindow 的两种入口以及 CNKeyMapper 编辑副本。
+mod repeat;
+pub(crate) use repeat::RepeatSettings;
+use repeat::RepeatEditor;
 use super::{GameUi, WindowKind, window};
 use crate::{
     assets::Assets,
@@ -43,6 +46,8 @@ pub(crate) enum Page {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDOptionWindow {
+    pub(crate) repeat: RepeatSettings,
+    pub(crate) repeat_editor: Option<RepeatEditor>,
     pub current: GameOptions,
     pub draft: GameOptions,
     pub(crate) menu: Option<super::navigation::Menu>,
@@ -77,7 +82,7 @@ impl CNRDOptionWindow {
     }
     /// 60 号普通窗口只占用自身命中区域。系统菜单和二次确认框单独捕获输入。
     pub fn modal(&self) -> bool {
-        self.menu.is_some() || self.prompt.is_some()
+        self.menu.is_some() || self.prompt.is_some() || self.repeat_editor.is_some()
     }
     /// 键位行等待新按键时暂停角色输入，鼠标仍可交给其他窗口。
     pub fn captures_keys(&self) -> bool {
@@ -157,6 +162,7 @@ impl GameUi {
         }
         self.options.menu = None;
         self.options.page = None;
+        self.options.repeat_editor = None;
         self.options.next_page = None;
         self.options.cooldown = None;
         self.options.prompt = None;
@@ -197,6 +203,12 @@ impl GameUi {
     }
     /// 页面快捷键、关闭键和改键捕获在同一层仲裁。
     pub(crate) fn option_key(&mut self, key: &str) -> Result<bool> {
+        if self.options.repeat_editor.is_some() {
+            if key == "Escape" {
+                self.options.repeat_editor = None;
+            }
+            return Ok(true);
+        }
         if self.options.prompt.is_some() {
             if matches!(key, "Enter" | "Escape") {
                 self.answer_option(key == "Enter")?;
@@ -304,6 +316,17 @@ impl GameUi {
         }
         for e in events {
             let click = matches!(e.kind, EventKind::Clicked);
+            if let Some(editor) = &mut self.options.repeat_editor {
+                if !self.manager.find(WINDOW).is_some_and(|w| e.window_generation == Some(w.generation)) {
+                    continue;
+                }
+                if click && matches!(e.name.as_str(), "repeat:close" | "repeat:cancel") {
+                    self.options.repeat_editor = None;
+                    return Ok(true);
+                }
+                changed |= editor.event(e)?;
+                continue;
+            }
             if self.options.prompt.is_some() {
                 if self.options.prompt == Some(21226)
                     && e.name == "option:name-type"
@@ -372,6 +395,13 @@ impl GameUi {
                     self.options.group = value.try_into()?;
                 }
                 EventKind::Clicked => match e.name.as_str() {
+                    "option:repeat" if self.options.page == Some(Page::Keyboard) => {
+                        self.options.capture = None;
+                        self.options.repeat_editor = Some(RepeatEditor::new(&self.options.repeat));
+                        self.manager.focus(handle)?;
+                        self.manager.raise(handle)?;
+                        return Ok(true);
+                    }
                     "game-window:option:close" => self.change_options(None)?,
                     "option:cancel" => self.close_options()?,
                     "option:reset" => {
@@ -430,6 +460,9 @@ impl CNRDOptionWindow {
         focused: bool,
     ) -> Result<()> {
         let Some(page) = self.page else { return Ok(()) };
+        if let Some(editor) = &self.repeat_editor {
+            return editor.build(scene, assets, font, win.handle.generation);
+        }
         let (size, accessory, label, action) = match page {
             Page::Game => ("set window size", 16, 21145, 12),
             Page::Keyboard => ("key window size", 7, 21146, 60),
@@ -896,6 +929,7 @@ impl CNRDOptionWindow {
         scene.set_scroll_thumb_hover(scroll, 21, assets)?;
         scene.set_value(scroll, self.group as i32)?;
         scene.register_scroll_region(scroll, [-254, -2, 264, 253])?;
+        layout::button(scene, assets, font, "option:repeat", "按键连发", [x + 57, y + 276], 12)?;
         for (name, id, dx) in [
             ("reset", 270, 0),
             ("save", 0x527c, 151),

@@ -1476,7 +1476,10 @@ impl Scene {
         let (index, part) = id;
         let image = assets.sprite(&button.path, button.frames[0])?;
         // 部分单选项的整幅图在逻辑画布左侧，按可见字形命中，避免点到相邻选项。
-        let rect = if radio.is_some() && image.trim[0] < 0 {
+        let rect = if radio.is_none() && let Some([w, h]) = self.states[index].size {
+            // 带文字的复选框可把键名纳入同一命中区，保持贴图原始大小。
+            [position[0], position[1], w, h]
+        } else if radio.is_some() && image.trim[0] < 0 {
             [
                 position[0] + image.trim[0],
                 position[1],

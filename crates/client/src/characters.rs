@@ -3,6 +3,7 @@ mod account;
 mod opening;
 mod channel;
 mod config;
+mod key_repeat;
 mod deletion;
 mod party;
 mod pvp;
@@ -252,6 +253,7 @@ pub struct CharacterFlow {
     town: Option<crate::town::TownScene>,
     party: party::PartyUi,
     pvp: pvp::Lobby,
+    repeat_keys: key_repeat::HeldKeys,
     pvp_channel: Option<u8>,
     pvp_origin: Option<u8>,
     town_assets_mounted: bool,
@@ -822,6 +824,21 @@ impl CharacterFlow {
     /// 游戏设置在编辑期间预览，键位只在确认之后替换。两条保存命令不等待应答。
     fn sync_options(&mut self, assets: &mut Assets, scene: &mut Scene) -> Result<()> {
         use dnf_protocol::options::{SAVE_GAME_OPTION_1, SAVE_GAME_OPTION_2};
+        if let Some(editor) = &mut self.game_ui.options.repeat_editor
+            && std::mem::take(&mut editor.saving)
+        {
+            let character = self.state.selected.and_then(|i| self.state.characters.get(i))
+                .context("selected character missing")?;
+            let config = CNRDConfigFile::for_character(&assets.root, &self.account, character);
+            match config.save_repeat(&editor.draft) {
+                Ok(()) => {
+                    self.game_ui.options.repeat = std::mem::take(&mut editor.draft);
+                    self.game_ui.options.repeat_editor = None;
+                }
+                Err(error) => eprintln!("DNF.cfg: {error:#}"),
+            }
+            self.dirty = true;
+        }
         let current = self.game_ui.options.current;
         if self.saved_options != current {
             let tx = &self.network.as_ref().context("missing channel")?.requests;
@@ -869,6 +886,7 @@ impl CharacterFlow {
             });
         }
         if prev.keys != next.keys || prev.game.0[14] != next.game.0[14] {
+            self.repeat_keys.clear();
             self.dirty = true;
             self.game_ui.clear_item_keys();
             self.game_ui.update_extension();
@@ -976,6 +994,7 @@ impl CharacterFlow {
             town: None,
             party: Default::default(),
             pvp: Default::default(),
+            repeat_keys: Default::default(),
             pvp_channel: None,
             pvp_origin: None,
             town_assets_mounted: false,
@@ -1858,6 +1877,7 @@ impl CharacterFlow {
         scene: &Scene,
         entry: dnf_protocol::town::AreaState,
     ) -> Result<()> {
+        self.repeat_keys.clear();
         // 444058 切回城镇场景时复位等级按钮，普通区域移动不重置手动切换。
         self.game_ui.hud.duel_level = false;
         // 24 确认区域后释放房间、战斗效果及死亡状态。保留本次选角和角色资料。
@@ -2110,6 +2130,7 @@ impl CharacterFlow {
 
     /// 结束首房插图并交出城镇时钟。队伍已切到下一间时也只执行一次。
     fn enter_dungeon(&mut self, now: u64) -> Result<()> {
+        self.repeat_keys.clear();
         // 首房预载时仍在城镇，直到交出场景时钟才让战斗角色开始累计恢复。
         self.dungeon
             .as_mut()
@@ -3470,11 +3491,13 @@ impl Controller for CharacterFlow {
     }
     /// 按物理键位分派移动与动作，避免 NumLock 和布局变化改变扫描码。
     fn physical_key_state(&mut self, key: &str, down: bool) -> Option<bool> {
+        self.track_repeat_key(key, down);
         matches!(self.state.page, Page::Town | Page::Dungeon).then(|| self.key_state(key, down))
     }
     /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
     fn window_focus(&mut self, focused: bool) {
         if !focused {
+            self.repeat_keys.clear();
             self.game_ui.inventory.shift = [false; 2];
             self.game_ui.clear_item_keys();
             self.dirty |= self.game_ui.options.capture.take().is_some();
@@ -3839,6 +3862,7 @@ impl Controller for CharacterFlow {
     }
     /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
+        self.advance_repeat_keys(scene, font)?;
         if let Some((group, name)) = self.game_ui.navigation.shortcut.take()
             && matches!(self.state.page, Page::Town | Page::Dungeon)
             && group.enabled(name, &self.game_ui, self.state.page == Page::Dungeon)
@@ -4379,6 +4403,7 @@ impl Controller for CharacterFlow {
                     self.town = None;
                     self.party = Default::default();
                     self.pvp = Default::default();
+                    self.repeat_keys.clear();
                     self.worldmap = None;
                     self.dungeon = None;
                     self.comic = None;
@@ -4434,6 +4459,13 @@ impl Controller for CharacterFlow {
                         .and_then(|index| self.state.characters.get(index))
                         .context("selected character missing")?;
                     self.game_ui.quest.pvp_grade=character.pvp_grade;
+                    self.repeat_keys.clear();
+                    self.game_ui.options.repeat =
+                        CNRDConfigFile::for_character(&assets.root, &self.account, character)
+                            .load_repeat().unwrap_or_else(|error| {
+                                eprintln!("DNF.cfg: {error:#}");
+                                Default::default()
+                            });
                     town.prepare_player(assets, character)?;
                     town.apply_keys(&self.saved_options.keys);
                     let entry = town.entry.clone();

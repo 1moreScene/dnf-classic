@@ -21,6 +21,11 @@ pub(super) struct Selection {
     last_click: Option<(u8, u64)>,
 }
 impl Selection {
+    /// 决斗场频道选择与输入限制使用同一份 channel_info 类型，含房间列表到达前的时间。
+    pub(super) fn duel(&self, info: Option<&ChannelInfo>) -> bool {
+        info.is_some_and(|c| self.script.channel(c.group, c.number).is_ok_and(|row| row.kind == 4))
+    }
+
     /// 440150 比较已连接频道的类型，频道编号和大区编号均不能代替它。
     pub(super) fn on_air(&self, info: Option<&ChannelInfo>) -> bool {
         info.is_some_and(|c| self.script.channel(c.group, c.number).is_ok_and(|row| row.kind == 7))
