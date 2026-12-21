@@ -276,6 +276,8 @@ impl HitDraw {
                     HitRaster::prepare(&frame.sprite, frame.anchor, frame.style).map(Arc::new)
                 })
             {
+                #[cfg(windows)]
+                canvas.probe_sprite(&frame.sprite, [x, y], frame.anchor, style);
                 canvas.hit_raster(image, [x, y], mirrored);
             } else {
                 canvas.sprite_anchored(&frame.sprite, [x, y], frame.anchor, style);

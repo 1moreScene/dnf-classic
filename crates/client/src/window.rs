@@ -1,4 +1,6 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
+#[cfg(windows)]
+mod adaptive;
 mod damage;
 pub(crate) mod metrics;
 #[cfg(windows)]
@@ -60,7 +62,9 @@ pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
 /// 页面控制器在同一窗口事件循环消费业务通知，不复制平台输入和绘制实现。
 pub trait Controller {
     /// 全屏页面可在保留采样的同时隐藏顶层性能文字。
-    fn show_metrics(&self) -> bool { true }
+    fn show_metrics(&self) -> bool {
+        true
+    }
 
     /// 仅正式客户端提供本机窗口配置，预览和测试控制器不读写。
     fn load_window_position(&self, _assets: &Assets) -> Result<Option<[i32; 2]>> {
@@ -109,6 +113,12 @@ struct Prepared {
 /// 异步呈现返回前只保存本帧计时和统计，不持有可变的游戏场景。
 struct Submitted {
     now: Instant,
+    #[cfg(windows)]
+    ready: Instant,
+    #[cfg(windows)]
+    draw_time: Duration,
+    #[cfg(windows)]
+    surface: [u32; 2],
     render_end: Option<Instant>,
     sample: Option<crate::frame_profile::FrameSample>,
 }
@@ -123,6 +133,9 @@ struct App {
     canvas: Canvas,
     window: Option<Arc<Window>>,
     gpu: Option<Box<crate::canvas::gpu::GpuWindow>>,
+    selection: crate::canvas::gpu::Selection,
+    #[cfg(windows)]
+    adaptive: adaptive::Adaptive,
     surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
     error: Option<anyhow::Error>,
     smoke: bool,
@@ -272,7 +285,9 @@ impl App {
             decorate(&self.scene, &mut self.font, &mut self.canvas)?;
         }
         // 场景、弹窗、转场遮罩和光标均已绘完。顶层文字不参与控件命中。
-        if let Some(metrics) = &mut self.metrics && self.controller.as_ref().is_none_or(|c| c.show_metrics()) {
+        if let Some(metrics) = &mut self.metrics
+            && self.controller.as_ref().is_none_or(|c| c.show_metrics())
+        {
             let ping = self
                 .controller
                 .as_ref()
@@ -294,6 +309,8 @@ impl App {
 
     /// 计时与 FPS 都以图形 API 实际返回的时间为准，不能把任务入队当作呈现。
     fn presented(&mut self, submitted: Submitted, end: Instant, swap: Option<Duration>) {
+        #[cfg(windows)]
+        self.observe_load(end, submitted.ready, submitted.draw_time, submitted.surface);
         self.frames += 1;
         if let (Some(profile), Some(mut frame)) = (&mut self.profile, submitted.sample) {
             use crate::frame_profile::nanos;
@@ -316,10 +333,17 @@ impl App {
         let Some(previous) = self.submitted.take() else {
             return Ok(true);
         };
-        let Some((end, elapsed)) = self.gpu.as_ref().context("缺少 GPU 窗口")?.completion()?
-        else {
-            self.submitted = Some(previous);
-            return Ok(false);
+        let (end, elapsed) = match self.gpu.as_ref().context("缺少 GPU 窗口")?.completion() {
+            Ok(Some(done)) => done,
+            Ok(None) => {
+                self.submitted = Some(previous);
+                return Ok(false);
+            }
+            Err(err) => {
+                // 失败的呈现不计帧。若已录制下一帧，则直接在软件画布重放它。
+                self.fallback(err, self.close_requested)?;
+                return Ok(true);
+            }
         };
         self.presented(previous, end, Some(elapsed));
         Ok(true)
@@ -332,6 +356,8 @@ impl App {
             self.complete_previous()?;
             return Ok(());
         }
+        #[cfg(windows)]
+        self.adjust_backend()?;
         let prepared = match self.prepared.take() {
             Some(frame) => frame,
             None => self.prepare()?,
@@ -359,6 +385,16 @@ impl App {
         } else {
             self.canvas.finish_frame();
         }
+        #[cfg(windows)]
+        let draw_time = if self.selection.adaptive && self.gpu.is_none() {
+            ready.elapsed().saturating_sub(wait)
+        } else {
+            Duration::ZERO
+        };
+        #[cfg(windows)]
+        let switching = self.switching();
+        #[cfg(not(windows))]
+        let switching = false;
         self.assets.finish_frame();
         let render_end = self.profile.as_ref().map(|_| Instant::now());
         if self.frames == 0 {
@@ -415,7 +451,8 @@ impl App {
                     .profile
                     .as_ref()
                     .map(|_| gpu_sample.insert(Default::default()));
-                let overlap = !self.close_requested
+                let overlap = !switching
+                    && !self.close_requested
                     && self.frames > 0
                     && self.profile.as_ref().map_or(!self.smoke, |p| p.has_next());
                 match gpu.present(
@@ -468,6 +505,12 @@ impl App {
             });
             let submitted = Submitted {
                 now,
+                #[cfg(windows)]
+                ready,
+                #[cfg(windows)]
+                draw_time,
+                #[cfg(windows)]
+                surface: [size.width, size.height],
                 render_end,
                 sample,
             };
@@ -497,11 +540,13 @@ impl App {
 
     /// 自动模式下设备丢失后使用同一组指令恢复本帧，显式诊断不隐藏错误。
     fn fallback(&mut self, error: anyhow::Error, committed: bool) -> Result<()> {
-        if std::env::var("DNF_RENDERER").is_ok_and(|s| s != "auto") {
+        if !self.selection.automatic {
             return Err(error);
         }
         eprintln!("GPU 绘制失败，切换软件合成 {error:#}");
         self.gpu = None;
+        #[cfg(windows)]
+        self.retire_failed_device();
         self.canvas.reset_backend(Some(committed));
         let window = self.window.clone().context("window missing")?;
         self.create_software(&window)
@@ -589,8 +634,17 @@ impl App {
         if let Some(point) = position {
             window.set_outer_position(point);
         }
-        self.gpu = crate::canvas::gpu::GpuWindow::open(&window, &self.canvas)?;
-        if self.gpu.is_none() {
+        self.gpu = if self.selection.adaptive {
+            None
+        } else {
+            self.selection
+                .open(&window, &self.canvas, |instance, window| {
+                    Ok(instance.create_surface(window.clone())?)
+                })?
+        };
+        if let Some(gpu) = &self.gpu {
+            gpu.log();
+        } else {
             self.create_software(&window)?;
         }
         self.window = Some(window);
@@ -606,6 +660,10 @@ impl ApplicationHandler for App {
     fn memory_warning(&mut self, _: &ActiveEventLoop) {
         if let Some(gpu) = &mut self.gpu {
             gpu.trim();
+        }
+        #[cfg(windows)]
+        if self.gpu.is_none() {
+            self.adaptive = adaptive::Adaptive::default();
         }
     }
 
@@ -648,7 +706,9 @@ impl ApplicationHandler for App {
         }
         let result: Result<()> = (|| {
             match event {
-                WindowEvent::CloseRequested if self.submitted.is_some() => self.close_requested = true,
+                WindowEvent::CloseRequested if self.submitted.is_some() => {
+                    self.close_requested = true
+                }
                 WindowEvent::CloseRequested => event_loop.exit(),
                 WindowEvent::Moved(_) => self.remember_position(),
                 WindowEvent::ModifiersChanged(value) => self.modifiers = value.state(),
@@ -920,7 +980,8 @@ impl ApplicationHandler for App {
             }
             event_loop.set_control_flow(if minimized {
                 ControlFlow::Wait
-            } else if self.gpu.is_none() && self.assets.options.game.vertical_sync_enabled()
+            } else if self.gpu.is_none()
+                && self.assets.options.game.vertical_sync_enabled()
                 && self.controller.as_ref().is_some_and(|c| c.game_keyboard())
                 && let Some(hz) = self
                     .window
@@ -959,6 +1020,12 @@ impl ApplicationHandler for App {
             *metrics = Default::default();
         }
         self.gpu = None;
+        self.prepared = None;
+        self.submitted = None;
+        #[cfg(windows)]
+        {
+            self.adaptive = adaptive::Adaptive::default();
+        }
         self.canvas.reset_backend(None);
         self.surface = None;
         self.window = None;
@@ -1059,6 +1126,9 @@ fn run_window(
         canvas,
         window: None,
         gpu: None,
+        selection: crate::canvas::gpu::Selection::new()?,
+        #[cfg(windows)]
+        adaptive: adaptive::Adaptive::default(),
         surface: None,
         error: None,
         smoke,

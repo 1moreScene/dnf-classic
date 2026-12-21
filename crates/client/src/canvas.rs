@@ -24,6 +24,8 @@ pub struct Canvas {
     retained: Option<retained::Frame>,
     recording: bool,
     pub(crate) gpu_recording: bool,
+    #[cfg(windows)]
+    pub(crate) probe: Option<gpu::Snapshot>,
     outline_clip: Option<[i32; 4]>,
     pub(crate) frame_damage: [usize; 3],
 }
@@ -609,6 +611,8 @@ impl SpriteStyle {
 impl Canvas {
     /// 表面重建后旧的变化记录不再对应新设备的像素。运行中回退时先重绘本帧。
     pub(crate) fn reset_backend(&mut self, replay: Option<bool>) {
+        #[cfg(windows)]
+        { self.probe = None; }
         self.gpu_recording = false;
         self.recording = false;
         if let Some(frame) = self.retained.take()
@@ -637,6 +641,8 @@ impl Canvas {
             retained: None,
             recording: false,
             gpu_recording: false,
+            #[cfg(windows)]
+            probe: None,
             outline_clip: None,
             frame_damage: [0; 3],
         })
@@ -677,8 +683,24 @@ impl Canvas {
         if !self.recording {
             return false;
         }
+        #[cfg(windows)]
+        if let Some(probe) = &mut self.probe
+            && !matches!(operation, retained::Operation::Hit(..))
+        {
+            probe.push(operation.clone(), self.clip);
+        }
         self.retained.as_mut().unwrap().push(operation, self.clip);
         true
+    }
+
+    /// 仅在后台采样需要的两帧中，额外保留软件命中缓存所对应的 GPU 原图和变换。
+    #[cfg(windows)]
+    pub(crate) fn probe_sprite(&mut self, sprite: &Sprite, position: [i32; 2], offset: [i32; 2], style: SpriteStyle) {
+        if let Some(probe) = &mut self.probe {
+            probe.push(retained::Operation::Sprite {
+                sprite: sprite.clone(), position, offset, style, outline: false,
+            }, self.clip);
+        }
     }
 
     /// 只在显式诊断时取得计时起点，普通绘制不逐控件读取时钟。
@@ -828,6 +850,8 @@ impl Canvas {
         if self.recording && !self.gpu_recording
             && let Some(image) = sprite.tinted_frame(offset, style)
         {
+            #[cfg(windows)]
+            self.probe_sprite(sprite, position, offset, style);
             self.hit_raster(image, position, false);
             return;
         }

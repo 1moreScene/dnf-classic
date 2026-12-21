@@ -1,11 +1,10 @@
 //! 交换链只负责窗口缩放和提交，逻辑画布不随窗口尺寸改变。
-use super::{Canvas, Renderer, Usage, adapter, backends, bindings, buffer, instance};
-use anyhow::{Context, Result, bail, ensure};
+use super::{Canvas, Renderer, Usage, adapter, bindings, buffer};
+use anyhow::{Context, Result, bail};
 use std::{
-    sync::{Arc, mpsc},
+    sync::mpsc,
     time::{Duration, Instant},
 };
-use winit::window::Window;
 
 pub(crate) enum Presentation {
     Skipped,
@@ -41,60 +40,29 @@ impl Presenter {
     }
 }
 
-pub(crate) struct GpuWindow {
+pub(crate) struct WgpuWindow {
     renderer: Renderer,
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
+    #[cfg(windows)]
+    instance: wgpu::Instance,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     view: wgpu::Buffer,
     group: wgpu::BindGroup,
+    pub(super) description: String,
     configured: bool,
     presenter: Option<Presenter>,
 }
 
-impl GpuWindow {
-    /// Windows 自动模式沿用软件画布。显式选择 GPU 时将初始化错误返回调用方。
-    pub(crate) fn open(window: &Arc<Window>, canvas: &Canvas) -> Result<Option<Box<Self>>> {
-        let mode = std::env::var("DNF_RENDERER").unwrap_or_else(|_| "auto".into());
-        let choices = match mode.as_str() {
-            "software" => return Ok(None),
-            "auto" if cfg!(windows) => return Ok(None),
-            "auto"
-                if [
-                    "DNF_DISABLE_DRAW_CACHE",
-                    "DNF_VERIFY_DRAW_CACHE",
-                    "DNF_VERIFY_PRESENT_DAMAGE",
-                    "DNF_DRAW_PROFILE",
-                ]
-                .iter()
-                .any(|key| std::env::var_os(key).is_some()) =>
-            {
-                return Ok(None);
-            }
-            "auto" | "gpu" => backends(),
-            "dx12" => &[wgpu::Backends::DX12],
-            "vulkan" => &[wgpu::Backends::VULKAN],
-            "metal" => &[wgpu::Backends::METAL],
-            _ => bail!("未知 DNF_RENDERER={mode}"),
-        };
-        for &backend in choices {
-            if !backends().contains(&backend) {
-                continue;
-            }
-            match Self::create(window, canvas, backend) {
-                Ok(gpu) => return Ok(Some(Box::new(gpu))),
-                Err(error) => eprintln!("renderer={backend:?} 初始化失败 {error:#}"),
-            }
-        }
-        ensure!(mode == "auto", "没有可用的 {mode} 设备");
-        Ok(None)
-    }
-
+impl WgpuWindow {
     /// 选择可直接显示八位颜色的交换链。只有 sRGB 表面时由末级着色器转换。
-    fn create(window: &Arc<Window>, canvas: &Canvas, backend: wgpu::Backends) -> Result<Self> {
-        let instance = instance(backend);
-        let surface = instance.create_surface(window.clone())?;
-        let adapter = adapter(&instance, Some(&surface))?;
+    pub(super) fn create(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        canvas: &Canvas,
+        backend: wgpu::Backends,
+    ) -> Result<Self> {
+        let adapter = adapter(instance, Some(&surface))?;
         let renderer = Renderer::new(&adapter, canvas)?;
         let device = &renderer.device;
         let mut config = surface
@@ -151,7 +119,7 @@ impl GpuWindow {
         );
         renderer.check()?;
         let info = adapter.get_info();
-        eprintln!(
+        let description = format!(
             "renderer={:?} adapter={} usage={:?}",
             info.backend, info.name, config.usage
         );
@@ -169,24 +137,34 @@ impl GpuWindow {
         let presenter = None;
         Ok(Self {
             renderer,
-            surface,
+            surface: Some(surface),
+            #[cfg(windows)]
+            instance: instance.clone(),
             config,
             pipeline,
             view,
             group,
+            description,
             configured: false,
             presenter,
         })
     }
 
-    /// 让命中动画与场景精灵共用 GPU 原图，跳过软件预采样。
-    pub(crate) fn begin(&self, canvas: &mut Canvas) {
-        canvas
-            .retained
-            .get_or_insert_with(|| super::retained::Frame::new(canvas.width, canvas.height))
-            .begin();
-        canvas.recording = true;
-        canvas.gpu_recording = true;
+    /// 软件绘制期间释放与窗口关联的交换链，保留设备、队列、缓冲区和管线。
+    #[cfg(windows)]
+    pub(super) fn park(&mut self) {
+        self.surface = None;
+        self.configured = false;
+    }
+
+    /// 在 HWND 所属线程重新绑定同一窗口，下一次呈现重新读取尺寸。
+    #[cfg(windows)]
+    pub(super) fn attach(&mut self, window: &std::sync::Arc<winit::window::Window>) -> Result<()> {
+        self.renderer.check()?;
+        if self.surface.is_none() {
+            self.surface = Some(self.instance.create_surface(window.clone())?);
+        }
+        Ok(())
     }
 
     /// 保存指令顺序并编码本帧合成任务。
@@ -234,6 +212,7 @@ impl GpuWindow {
             wgpu::PresentMode::AutoNoVsync
         };
         let r = &mut self.renderer;
+        let surface = self.surface.as_ref().context("GPU 未绑定窗口")?;
         if !self.configured
             || self.config.width != width
             || self.config.height != height
@@ -242,7 +221,7 @@ impl GpuWindow {
             self.config.width = width;
             self.config.height = height;
             self.config.present_mode = mode;
-            self.surface.configure(&r.device, &self.config);
+            surface.configure(&r.device, &self.config);
             r.check()?;
             let rect = canvas
                 .viewport(width as usize, height as usize)
@@ -262,7 +241,7 @@ impl GpuWindow {
             self.configured = true;
         }
         let start = sample.as_ref().map(|_| Instant::now());
-        let frame = match self.surface.get_current_texture() {
+        let frame = match surface.get_current_texture() {
             Surface::Success(f) => f,
             Surface::Suboptimal(f) => {
                 self.configured = false;

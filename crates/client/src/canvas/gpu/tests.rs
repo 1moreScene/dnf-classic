@@ -63,7 +63,7 @@ fn scene(c: &mut Canvas, s: &Sprite, phase: i32) {
 fn gpu_pixels() -> Result<()> {
     let mut gpu = Canvas::new(113, 79)?;
     let mut reference = Canvas::new(113, 79)?;
-    let mut renderer = Renderer::test_device(&gpu)?;
+    let mut renderer = TestDevice::new(&gpu)?;
     let sprite = texture(13, 11);
     for phase in [0, 1, 1, 3, 0] {
         gpu.begin_frame();
@@ -88,7 +88,7 @@ fn gpu_pixels() -> Result<()> {
         }
         if phase == 1 && gpu.frame_damage[1] > 0 {
             assert!(gpu.frame_damage[1] < gpu.pixels.len());
-            assert!(renderer.batch.uploads.is_empty());
+            assert!(renderer.batch().uploads.is_empty());
         }
         if phase == 3 {
             renderer.trim();
@@ -111,7 +111,7 @@ fn gpu_pixels() -> Result<()> {
 }
 
 /// 从单像素容量开始扩容，新旧原图交替出现时应只追加一次，并保留原偏移的颜色。
-fn atlas_growth(renderer: &mut Renderer, gpu: &mut Canvas, reference: &mut Canvas) -> Result<()> {
+fn atlas_growth(renderer: &mut TestDevice, gpu: &mut Canvas, reference: &mut Canvas) -> Result<()> {
     renderer.trim();
     let mut first = texture(1, 1);
     first.pixels = Arc::new(vec![[231, 54, 17, 255]]);
@@ -127,24 +127,77 @@ fn atlas_growth(renderer: &mut Renderer, gpu: &mut Canvas, reference: &mut Canva
             }
         }
         renderer.draw(gpu)?;
-        assert_eq!(renderer.batch.uploads.len(), uploaded);
+        assert_eq!(renderer.batch().uploads.len(), uploaded);
         renderer.readback(gpu)?;
         assert_eq!(gpu.pixels, reference.pixels);
     }
     Ok(())
 }
 
-impl Renderer {
+pub(in crate::canvas) enum TestDevice {
+    Wgpu(Renderer),
+    #[cfg(windows)]
+    Dx11(dx11::Dx11),
+}
+
+impl TestDevice {
     /// Python 选择实际设备，沿用窗口的适配器和管线创建流程。
-    pub(in crate::canvas) fn test_device(canvas: &Canvas) -> Result<Self> {
+    pub(in crate::canvas) fn new(canvas: &Canvas) -> Result<Self> {
         let backend = match std::env::var("DNF_RENDERER").as_deref() {
+            #[cfg(windows)]
+            Ok("dx11") => {
+                let device = dx11::Dx11::new(None, canvas)?;
+                eprintln!("GPU backend: Dx11 adapter={}", device.adapter);
+                return Ok(Self::Dx11(device));
+            }
             Ok("vulkan") => wgpu::Backends::VULKAN,
             Ok("metal") => wgpu::Backends::METAL,
             _ => backends()[0],
         };
         let a = adapter(&instance(backend), None)?;
         eprintln!("GPU {:?}", a.get_info());
-        Self::new(&a, canvas)
+        Ok(Self::Wgpu(Renderer::new(&a, canvas)?))
+    }
+
+    /// 检查真实设备的上传批次，不在测试中另行编码。
+    fn batch(&self) -> &batch::Batch {
+        match self {
+            Self::Wgpu(g) => &g.batch,
+            #[cfg(windows)]
+            Self::Dx11(g) => &g.batch,
+        }
+    }
+
+    /// 用被测后端重新分配缓存。
+    fn trim(&mut self) {
+        match self {
+            Self::Wgpu(g) => g.trim(),
+            #[cfg(windows)]
+            Self::Dx11(g) => g.trim(),
+        }
+    }
+
+    /// 合成变化块，保留跨帧图集。
+    fn dispatch(&mut self, frame: &retained::Frame, w: usize, h: usize) -> Result<()> {
+        match self {
+            Self::Wgpu(g) => g.dispatch(frame, w, h),
+            #[cfg(windows)]
+            Self::Dx11(g) => g.dispatch(frame, w, h),
+        }
+    }
+
+    /// 像窗口一样提交并交换前后帧。
+    fn draw(&mut self, canvas: &mut Canvas) -> Result<()> {
+        draw_frame(canvas, |frame, w, h| self.dispatch(frame, w, h))
+    }
+
+    /// 读回被测后端的逻辑画布。
+    fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
+        match self {
+            Self::Wgpu(g) => g.readback(canvas),
+            #[cfg(windows)]
+            Self::Dx11(g) => g.readback(canvas),
+        }
     }
 
     /// 将技能测试中同一组指令提交给显卡，避免两次运行的时钟、随机数出现差异。

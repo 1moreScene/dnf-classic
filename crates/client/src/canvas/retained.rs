@@ -479,7 +479,7 @@ impl Backdrop {
 
 pub(super) struct Frame {
     #[cfg(test)]
-    gpu: Option<Box<super::gpu::Renderer>>,
+    gpu: Option<Box<super::gpu::TestDevice>>,
     additive: HashMap<usize, AdditiveLayers>,
     #[cfg(test)]
     disable_additive: bool,
@@ -780,7 +780,7 @@ impl Frame {
         #[cfg(test)]
         if canvas.gpu_recording {
             let mut gpu = self.gpu.take().unwrap_or_else(|| {
-                Box::new(super::gpu::Renderer::test_device(canvas).expect("初始化测试 GPU"))
+                Box::new(super::gpu::TestDevice::new(canvas).expect("初始化测试 GPU"))
             });
             gpu.compare(self, canvas).expect("GPU 与软件像素对照");
             self.gpu = Some(gpu);

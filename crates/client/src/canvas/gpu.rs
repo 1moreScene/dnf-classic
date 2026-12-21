@@ -1,12 +1,20 @@
-//! 共享指令的 GPU 合成器。逻辑画布常驻显存，只有显式截图和测试回读像素。
+//! 共享指令的 GPU 合成器。逻辑画布常驻显存，仅设备自检、显式截图和测试读回像素。
+mod backend;
 mod batch;
+#[cfg(windows)]
+mod dx11;
 mod surface;
 #[cfg(test)]
 mod tests;
 use super::{Canvas, Sprite, retained};
 use anyhow::{Result, ensure};
+#[cfg(windows)]
+pub(crate) use backend::Snapshot;
+pub(crate) use backend::{GpuWindow, Selection};
 use std::sync::{Arc, OnceLock};
-pub(crate) use surface::{GpuWindow, Presentation};
+pub(crate) use surface::Presentation;
+#[cfg(test)]
+pub(super) use tests::TestDevice;
 use wgpu::{Buffer, BufferUsages as Usage, Device, Queue};
 
 /// 平台差异只在设备入口处理，全部后端运行同一套着色器。
@@ -167,16 +175,7 @@ impl Renderer {
     /// 沿用软件路径的帧边界和指令队列。未变化帧不提交计算任务。
     fn draw(&mut self, canvas: &mut Canvas) -> Result<()> {
         self.check()?;
-        canvas.recording = false;
-        canvas.gpu_recording = false;
-        let mut frame = canvas.retained.take().expect("已开始记录绘制指令");
-        frame.damage(canvas);
-        let result = self.dispatch(&frame, canvas.width, canvas.height);
-        if result.is_ok() {
-            frame.commit();
-        }
-        canvas.retained = Some(frame);
-        result
+        draw_frame(canvas, |frame, w, h| self.dispatch(frame, w, h))
     }
 
     /// 每帧一次计算调度，各变化块独立合成。纹理仅在首次引用或缓存压紧时上传。
@@ -271,4 +270,21 @@ impl Renderer {
         dst.unmap();
         self.check()
     }
+}
+
+/// 两种硬件实现共用帧边界。合成失败时保留本帧指令供软件恢复。
+fn draw_frame(
+    canvas: &mut Canvas,
+    dispatch: impl FnOnce(&retained::Frame, usize, usize) -> Result<()>,
+) -> Result<()> {
+    canvas.recording = false;
+    canvas.gpu_recording = false;
+    let mut frame = canvas.retained.take().expect("已开始记录绘制指令");
+    frame.damage(canvas);
+    let result = dispatch(&frame, canvas.width, canvas.height);
+    if result.is_ok() {
+        frame.commit();
+    }
+    canvas.retained = Some(frame);
+    result
 }
