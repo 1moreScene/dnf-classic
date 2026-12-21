@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 mod combat;
 pub use combat::*;
 pub const GIVEUP_GAME: u16 = 45;
+/// Citris 选图从普通级到王者级使用零起算的难度。
+pub const MAX_DIFFICULTY: u8 = 3;
 pub const SELECT_DUNGEON: u16 = 16;
 pub const DUNGEON_INFO: u16 = 28;
 pub const START_MAP: u16 = 29;

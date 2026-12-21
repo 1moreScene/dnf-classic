@@ -134,15 +134,23 @@ pub struct CNRDBaseInterface {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Notice {
     Quest = 0,
+    Stamina = 6,
     Mail = 7,
 }
 
 impl CNRDBaseInterface {
-    /// A50B26、A50D77 按出现先后入列，移除后由 A4F520 每五个图标向上换行。
-    pub(super) fn draw_notices(&self, scene: &mut Scene, assets: &mut Assets, mail: bool, quest: bool) -> Result<()> {
+    /// A50B26、A50BA6、A50D77 依次检查邮件、虚弱和任务。A4F520 按入列顺序每五格向上换行。
+    pub(super) fn draw_notices(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        mail: bool,
+        stamina: Option<u8>,
+        quest: bool,
+    ) -> Result<()> {
         use Notice::*;
         let mut notices = self.notices.borrow_mut();
-        for (kind, show) in [(Mail, mail), (Quest, quest)] {
+        for (kind, show) in [(Mail, mail), (Stamina, stamina.is_some()), (Quest, quest)] {
             if !show {
                 notices.retain(|&entry| entry != kind);
             } else if !notices.contains(&kind) {
@@ -155,6 +163,7 @@ impl CNRDBaseInterface {
             let frame = 37 + 2 * index;
             let name = match kind {
                 Quest => "hud:quest-complete",
+                Stamina => "hud:stamina",
                 Mail => "hud:mail",
             };
             let i = i as i32;
@@ -169,10 +178,16 @@ impl CNRDBaseInterface {
                 )?,
                 assets,
             )?;
-            scene.register_help_at(
-                icon, [0, 0, 20, 20], HelpAnchor::AboveLeft([-20, -10]),
-                assets.strings.getStr(21120 + index)?.to_owned(),
-            )?;
+            let template = assets.strings.getStr(21120 + index)?;
+            // A536D0 将当前体力代入 21126，体力变化时无需重新入列。
+            let text = if let (Stamina, Some(value)) = (kind, stamina) {
+                format_numbers(&format_numbers(template, &[f64::from(value)])?, &[])?
+            } else {
+                template.to_owned()
+            };
+            // 三种图标均占完整画布，裁掉透明边缘后的像素宽度不代表按钮宽度。
+            let [width, height] = assets.sprite(IMAGE, frame)?.canvas;
+            scene.register_help_at(icon, [0, 0, width, height], HelpAnchor::AboveLeft([-20, -10]), text)?;
         }
         Ok(())
     }
@@ -394,7 +409,6 @@ impl CNRDBaseInterface {
             };
             scene.register_help_at(id, [0, -5, 498, 14], anchor, text)?;
         }
-        super::stamina::draw_stamina(scene, assets, data)?;
         if let Some(fatigue) = &data.fatigue
             && fatigue.maximum > 0
         {

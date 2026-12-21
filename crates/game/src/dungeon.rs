@@ -334,7 +334,7 @@ impl DungeonEntry {
     /// 所有入口共用 DGN 读取、等级和模式检查。
     fn from_selection(pvf: &Archive, level: u8, selection: SelectDungeon) -> Result<Self> {
         ensure!(
-            selection.dungeon_difficulty <= 3 && selection.mode <= 1,
+            selection.dungeon_difficulty <= dungeon::MAX_DIFFICULTY && selection.mode <= 1,
             "unsupported difficulty or mode"
         );
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;

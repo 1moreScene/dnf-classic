@@ -292,7 +292,7 @@ impl Selection {
             .get(&d.id)
             .copied()
             .unwrap_or_default()
-            .min(3);
+            .min(dnf_protocol::dungeon::MAX_DIFFICULTY);
         let old = self.difficulty;
         self.difficulty = if next {
             old.saturating_add(1).min(max)
@@ -415,14 +415,19 @@ impl Selection {
                 [0, 0],
             )?;
             layout::image(scene, assets, "worldmap-selected", &d.image, 0, [0, 0])?;
-            layout::image(
-                scene,
-                assets,
-                "worldmap-heading",
-                WARNING,
-                i32::from(self.difficulty),
-                [x, y - 12],
-            )?;
+            // B25396..B253DA：普通难度无遮罩，其余难度从当前地下城图集取帧。
+            if self.difficulty != 0 {
+                layout::image(
+                    scene,
+                    assets,
+                    "worldmap-difficulty",
+                    &d.image,
+                    4 + i32::from(self.difficulty),
+                    [x, y],
+                )?;
+            }
+            // B25479..B25495：常规标题固定用第 0 帧，提示图中的数字不表示难度。
+            layout::image(scene, assets, "worldmap-heading", WARNING, 0, [x, y - 12])?;
             // B07940 排除塔。B23060 只启用未到边界的按钮。
             if !(11000..=11999).contains(&d.id) {
                 button(
@@ -445,7 +450,7 @@ impl Selection {
                             .get(&d.id)
                             .copied()
                             .unwrap_or_default()
-                            .min(3),
+                            .min(dnf_protocol::dungeon::MAX_DIFFICULTY),
                 )?;
             }
         }

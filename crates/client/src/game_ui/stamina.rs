@@ -5,16 +5,13 @@ use crate::{
     characters::Modal,
     dialog,
     font::Font,
-    help::{HelpAnchor, format_numbers},
+    help::format_numbers,
     layout,
     scene::{ControlId, EventKind, Scene, UiEvent},
 };
 use anyhow::{Context, Result};
 use dnf_protocol::player::PlayerData;
-use dnf_pvf::{
-    stamina::{StaminaRecoveryCost, recover_dialog},
-    ui::{Control, Parameters, parameters::Button},
-};
+use dnf_pvf::stamina::{StaminaRecoveryCost, recover_dialog};
 
 const RECOVERY: WindowKind = WindowKind::Popup(63);
 const WAIT_MS: u64 = 3000;
@@ -34,43 +31,6 @@ pub(super) fn current(data: &PlayerData) -> Option<u8> {
         .get(82)
         .copied()
         .filter(|&s| s < 100)
-}
-
-/// A4D076 的第六项取 MainHUD 第 49、50 帧。A4F520 按实际登记顺序排列状态。
-pub(super) fn draw_stamina(
-    scene: &mut Scene,
-    assets: &mut Assets,
-    data: &PlayerData,
-) -> Result<()> {
-    let Some(value) = current(data) else {
-        return Ok(());
-    };
-    let path = "interface/mainhud.img";
-    let icon = assets.sprite(path, 49)?;
-    let rect = [
-        0,
-        0,
-        i32::try_from(icon.width)?,
-        i32::try_from(icon.height)?,
-    ];
-    let id = scene.add_control(
-        Control::new(
-            "hud:stamina",
-            [271, 411],
-            Parameters::Button(Button {
-                path: path.into(),
-                frames: [49, 49, 50, 49],
-            }),
-        )?,
-        assets,
-    )?;
-    let text = format_numbers(assets.strings.getStr(21126)?, &[f64::from(value)])?;
-    scene.register_help_at(
-        id,
-        rect,
-        HelpAnchor::AboveLeft([-20, -10]),
-        format_numbers(&text, &[])?,
-    )
 }
 
 impl GameUi {

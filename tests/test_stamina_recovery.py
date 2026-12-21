@@ -4,6 +4,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import unittest
+from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
 from reference_game_windows_exe import OriginalGameWindows
 from reference_pvf import Archive
@@ -17,6 +18,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RecoveryRules(unittest.TestCase):
+    def test_original_notice_positions(self):
+        """执行 A4F520 和 BC9630，读取原控件坐标，在刷新可见性前停止。"""
+        native = OriginalGameWindows()
+        start = native.manager + 0x2000
+        buttons = [start + (i + 1) * 0x100 for i in range(6)]
+        native.write(start, *buttons)
+        native.write(native.manager + 0x135C, start, start + 4 * len(buttons))
+        native.cpu.reg_write(UC_X86_REG_ECX, native.manager)
+        native.cpu.reg_write(UC_X86_REG_ESP, native.stack)
+        native.cpu.emu_start(0xA4F520, 0xA4F58E, count=1000)
+        self.assertEqual(native.cpu.reg_read(UC_X86_REG_EIP), 0xA4F58E)
+        self.assertEqual([(native.read(b + 0x14), native.read(b + 0x18)) for b in buttons],
+                         [(271, 411), (291, 411), (311, 411), (331, 411), (351, 411), (271, 391)])
+
     def test_native_prices(self):
         """对原表逐级调用 9B2D60，覆盖表外等级、满值、临界值和整数除法。"""
         native = OriginalGameWindows()
@@ -57,6 +72,32 @@ class RecoverySession(unittest.TestCase):
         """读取数据库提交后的金币、体力。"""
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute('SELECT gold,stamina FROM character_progress').fetchone()
+
+    def test_notice_layout(self):
+        """三项并存时点击虚弱，恢复后其余按钮保持相对顺序并补位。"""
+        self.prepare(20000).close()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO character_completed_quests SELECT character_id,101 FROM characters")
+            db.execute("INSERT INTO character_quests SELECT character_id,102,0 FROM characters")
+            db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,"
+                       "attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) "
+                       "SELECT character_id,'甲','信件',0,0,0,0,0,0,0,0,0,X'' FROM characters")
+        events = ENTER + [checkpoint('before'), click('hud:stamina'), click('stamina:yes'),
+                          dict(type='tick', milliseconds=3001), dict(type='wait_server'),
+                          dict(type='wait_status', stamina=100), checkpoint('after')]
+        pts = self.ui(events, 'notice-layout')[0]['checkpoints']
+        notices = ('hud:stamina', 'hud:mail', 'hud:quest-complete')
+        order = []
+        for name in ('before', 'after'):
+            point = pts[name]
+            icons = [(key, state['position']) for key, state in
+                     zip(point['control_names'], point['ui']['states']) if key in notices]
+            if name == 'before':
+                order = [key for key, _ in icons]
+                self.assertCountEqual(order, notices)
+            else:
+                self.assertEqual([key for key, _ in icons], [key for key in order if key != 'hud:stamina'])
+            self.assertEqual([pos for _, pos in icons], [[271, 411], [291, 411], [311, 411]][:len(icons)])
 
     def test_purchase(self):
         """实际鼠标命中、取消、重新确认、三秒边界和本人属性、余额变化。"""

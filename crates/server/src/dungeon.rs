@@ -243,7 +243,7 @@ impl Session {
             if !visible {
                 return Ok(reject(0x15));
             }
-            if request.dungeon_difficulty > 3 || request.dungeon_difficulty > store.database.query_row(
+            if request.dungeon_difficulty > dnf_protocol::dungeon::MAX_DIFFICULTY || request.dungeon_difficulty > store.database.query_row(
                 "SELECT coalesce(max(difficulty),0) FROM dungeon_permissions JOIN characters USING(character_id)
                  WHERE account_id=?1 AND dungeon_id=?2",rusqlite::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
                 return Ok(reject(8));

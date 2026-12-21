@@ -201,6 +201,45 @@ class DungeonSession(unittest.TestCase):
         """由窗口共用的物理空格按下沿确认，开场长按不会触发。"""
         self.alternate_entry(dict(type='physical_key_state', key='Space', down=True))
 
+    def test_difficulty_mask(self):
+        """通过左右按钮切换洛兰难度，用原图独立合成选中图、难度遮罩和公共标题。"""
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('INSERT INTO dungeon_permissions SELECT character_id,1,3 FROM characters')
+        events = gate_events()
+        levels = [0, 1, 2, 3, 2, 1, 0]
+        for step, level in enumerate(levels):
+            if step:
+                button = 'worldmap-next' if level > levels[step - 1] else 'worldmap-prev'
+                events.append(dict(type='click', control=button))
+            events.extend([dict(type='pointer_leave'), dict(type='checkpoint', name=str(step),
+                           screenshot=str(self.root / f'mask-{step}.png'))])
+        data, _ = self.ui(events)
+        dungeon = data['checkpoints']['gate']['worldmap']['dungeons'][0]
+        x, y = dungeon['worldmap_info'][1]
+        image = 'sprite/' + dungeon['image'].lower()
+        heading = 'sprite/interface/selectdungeonwarning.img'
+        root = characters.ROOT / 'dnf-client'
+        reference = characters.Reference()
+        for package in json.loads((root / 'town-area-resources.json').read_bytes())['packages']:
+            for entry in package['entries']:
+                if entry['path'] in (image, heading):
+                    with (root / package['output']).open('rb') as stream:
+                        stream.seek(entry['offset'])
+                        raw = stream.read(entry['bytes'])
+                    reference.images[entry['path']] = (raw, parse_img(raw))
+        # 避开半透明圆角和下方按钮，保留原先出现数字的右上角及难度标识。
+        rect = (x + 5, y + 4, 158, 58)
+        for step, level in enumerate(levels):
+            self.assertEqual(data['checkpoints'][str(step)]['worldmap']['difficulty'], level)
+            reference.canvas = bytearray(640 * 480 * 3)
+            reference.sprite(image, 0)
+            if level:
+                reference.sprite(image, 4 + level, (x, y))
+            reference.sprite(heading, 0, (x, y - 12))
+            actual = b''.join(png(self.root / f'mask-{step}.png')[2])
+            self.assertEqual(characters.region(actual, rect), characters.region(reference.canvas, rect), step)
+
     def test_countdown(self):
         """最后十秒按秒播放一次，超时退回城镇，未进入建房流程。"""
         self.create()

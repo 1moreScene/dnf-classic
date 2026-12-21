@@ -272,13 +272,18 @@ impl GameUi {
         if result || self.options.menu.is_none() {
             navigation::Menu::buttons(scene, assets, !result)?;
         }
+        // 553B10 检查在途任务，地下城也保留达成提示。成绩表沿用原有的虚弱显示条件。
+        self.hud.draw_notices(
+            scene,
+            assets,
+            dungeon.is_none() && self.mail_notice(),
+            stamina::current(&self.data),
+            !result && self.quest.active.values().any(|&remaining| remaining == 0),
+        )?;
         if result {
             self.clear_info_input();
             return Ok(());
         }
-        // 553B10 逐个检查在途槽的剩余量，地下城也保留任务达成提示。
-        self.hud.draw_notices(scene, assets, dungeon.is_none() && self.mail_notice(),
-            self.quest.active.values().any(|&remaining| remaining == 0))?;
         // 常驻场景面板在快捷栏上方，聊天、可移动窗口和模态对话框继续按原次序接收输入。
         resident(scene, assets, font)?;
         if let Some(battle) = dungeon {
