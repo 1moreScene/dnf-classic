@@ -242,7 +242,7 @@ impl Scene {
                     assets.equipped_catalog()?,
                     item.id,
                     viewer.job,
-                    viewer.level,
+                    viewer.equip_level(assets,item.id)?,
                     self.items.pause,
                     viewer.equipped.iter().any(|w| w.slot == 19),
                     |id| viewer.skill_level(id),

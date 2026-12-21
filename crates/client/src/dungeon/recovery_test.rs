@@ -40,6 +40,24 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
         for part in fields[8].split('[').skip(1) {
             let (tag, args) = part.split_once(']').unwrap();
             let args: Vec<_> = args.split_whitespace().collect();
+            if tag == "my status" {
+                let rule = item.my_status.unwrap();
+                assert_eq!(
+                    dnf_pvf::active_status::NAMES[rule.status].trim_matches(['[', ']']),
+                    args[0]
+                );
+                assert_eq!(rule.chance, args[1].parse::<u32>()?);
+                assert_eq!(rule.duration_ms, args[2].parse::<i32>()?);
+                assert_eq!(rule.level, args[3].parse::<i32>()?);
+                assert_eq!(
+                    rule.parameter,
+                    args.get(4)
+                        .map(|v| v.parse::<i32>())
+                        .transpose()?
+                        .or_else(|| (args[0] == "confuse").then_some(0))
+                );
+                continue;
+            }
             if tag == "active status recovery" {
                 let rule = item.cure.unwrap();
                 assert_eq!(rule.party, args[2] == "party", "{id}");
@@ -76,6 +94,7 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
             assert!(!actor.player.runtime.has_active_status(kind), "{id}");
         }
         actor.effects.advance_restores(&mut actor.player, end)?;
+        actor.player.runtime.clear_active_statuses(false)?;
         assert_eq!(
             [actor.player.runtime.hp.value, actor.player.usage.mp.value],
             expected,
@@ -83,6 +102,91 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// 固定系统毫秒并反查 92B830 的种子，让每个边界经过实际随机入口。
+fn force_roll(actor: &mut ActiveCharacter, roll: u32) {
+    use dnf_game::random::SeededRandom;
+    let damage = &mut actor.player.runtime.damage;
+    damage.clock = || 0;
+    damage.random.borrow_mut().seed = (0..)
+        .find(|&seed| SeededRandom { seed }.next_value() % 100 == roll)
+        .unwrap();
+}
+
+/// 逐件核对百分数两侧的控制端结果。解除冰冻不要求当前存在冰冻，均走原返回分支。
+fn check_food(assets: &mut Assets) -> Result<dnf_protocol::peer::ActiveStatusPacket> {
+    use ActiveStatus::*;
+    let (mut room, mut a) = meteor_test::setup(assets, 0)?;
+    let mut sleep = None;
+    for (id, kind, chance, parameter) in [
+        (1013, Poison, 10, Some(90)),
+        (1079, Poison, 10, Some(275)),
+        (1061, Sleep, 100, None),
+        (1080, Confuse, 10, Some(1)),
+        (1081, Sleep, 10, None),
+        (1090, Stun, 10, None),
+        (7194, Stun, 5, None),
+        (7422, Stun, 5, None),
+    ] {
+        let stk = &a.catalog.1.stackables[&id];
+        let rule = stk.recovery.as_deref().unwrap().my_status.unwrap();
+        if stk.minimum_level > 0 {
+            assert!(!stk.usable_in_dungeon(id, stk.minimum_level - 1, 0));
+        }
+        assert!(stk.usable_in_dungeon(id, stk.minimum_level, 0));
+        // 先在与异常同级的使用者身上检查概率，等级差导致时长归零另测。
+        a.player.runtime.level = rule.level.try_into()?;
+        for roll in [chance - 1, chance].into_iter().filter(|&r| r < 100) {
+            a.player.runtime.clear_active_statuses(false)?;
+            a.player.runtime.resources.statuses.outgoing.clear();
+            force_roll(&mut a, roll);
+            room.used_stackable(&mut a, &assets.pvf, id, 100, &mut Default::default())?;
+            let r = &a.player.runtime;
+            assert_eq!(r.has_active_status(kind), roll < chance, "{id} {roll}");
+            let messages = &r.resources.statuses.outgoing;
+            assert_eq!(messages.len(), usize::from(roll < chance), "{id}");
+            if let Some(message) = messages.first() {
+                assert_eq!(message.source, r.network_identity);
+                assert_eq!(Some(message.target), r.network_identity);
+                assert_eq!(message.level as i32, rule.level);
+                assert_eq!(message.status, kind as u8);
+                if id == 1061 {
+                    sleep = Some(message.clone());
+                }
+                assert_eq!(
+                    message.parameters,
+                    parameter.into_iter().collect::<Vec<i16>>()
+                );
+                assert_eq!(
+                    dnf_protocol::peer::ActiveStatusPacket::decode_body(&message.message()?.body)?,
+                    *message
+                );
+            }
+        }
+    }
+    // 25 级睡眠在等级差 -19 时仍有效，-20 时持续时间已归零，不能发送新增状态。
+    for level in [44, 45, 50] {
+        a.player.runtime.level = level;
+        a.player.runtime.clear_active_statuses(false)?;
+        a.player.runtime.resources.statuses.outgoing.clear();
+        room.used_stackable(&mut a, &assets.pvf, 1061, 100, &mut Default::default())?;
+        assert_eq!(a.player.runtime.has_active_status(Sleep), level == 44);
+        assert_eq!(
+            a.player.runtime.resources.statuses.outgoing.len(),
+            usize::from(level == 44)
+        );
+    }
+    for frozen in [true, false] {
+        if frozen {
+            inflict(&mut a, Freeze, 1)?;
+        }
+        force_roll(&mut a, 0);
+        room.used_stackable(&mut a, &assets.pvf, 1137, 100, &mut Default::default())?;
+        assert!(!a.player.runtime.has_active_status(Freeze));
+        assert!(!a.player.runtime.has_active_status(Confuse));
+    }
+    Ok(sleep.expect("缺少睡眠贝肉的控制端状态请求"))
 }
 
 /// 物品工厂直接乘 0.3 与乘 30 再乘 0.01 的取整不同，按原始指令的上限 1000 样本检查。
@@ -103,6 +207,26 @@ fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
             let expected = |total| 1 + total * now.min(duration) / duration;
             assert_eq!(a.player.runtime.hp.value, expected(health), "{id} HP {now}");
             assert_eq!(a.player.usage.mp.value, expected(mana), "{id} MP {now}");
+        }
+    }
+    for (id, roll, health, mana) in [
+        (7102, 0, 500, 300),
+        (7185, 50, 0, 400),
+        (7185, 51, (hp as f32 * 0.4) as i32, 0),
+    ] {
+        force_roll(&mut a, roll);
+        a.player.runtime.assign_hp(1, true);
+        a.player.usage.mp.value = 1;
+        let before = a.player.effects.recovery.len();
+        room.used_stackable(&mut a, &assets.pvf, id, 100, &mut times)?;
+        assert_eq!(
+            a.player.effects.recovery.len() - before,
+            if id == 7102 { 2 } else { 1 }
+        );
+        for now in [500, 1000] {
+            a.effects.advance_restores(&mut a.player, now)?;
+            assert_eq!(a.player.runtime.hp.value, (1 + health * now / 1000).min(hp));
+            assert_eq!(a.player.usage.mp.value, 1 + mana * now / 1000);
         }
     }
     let group = a.catalog.1.stackables[&1032].cool_time;
@@ -161,6 +285,7 @@ fn consumable_recovery() -> Result<()> {
     assert_eq!(actual, expected);
     check_all_items(&mut assets, &tsv)?;
     check_factory_recovery(&mut assets)?;
+    let mut sleep = check_food(&mut assets)?;
     let mut times = StackableCoolTimes::default();
     let pvf = &assets.pvf;
     a.player.runtime.assign_hp(1, true);
@@ -299,6 +424,29 @@ fn consumable_recovery() -> Result<()> {
         (remote.player.runtime.hp.value, remote.player.usage.mp.value),
         (1, 1)
     );
+    // 18h 即使必定触发睡眠，也要等控制端 0E 才安装一次。
+    let food = UseItemPacket {
+        identity,
+        item: 1061,
+        time: 50102,
+    };
+    assert!(room.receive(11, food.message(), &mut a, pvf)?);
+    assert!(!room.receive(11, food.message(), &mut a, pvf)?);
+    assert!(
+        !room.others[0]
+            .active
+            .player
+            .runtime
+            .has_active_status(Sleep)
+    );
+    // 复用同级使用者实际产生的请求，报文内已完成等级换算，接收端不得再算一次。
+    sleep.target = identity;
+    sleep.source = Some(identity);
+    assert!(room.receive(11, sleep.message()?, &mut a, pvf)?);
+    let r = &room.others[0].active.player.runtime;
+    assert!(r.has_active_status(Sleep));
+    assert!(r.resources.statuses.outgoing.is_empty());
+    assert!(!a.player.runtime.has_active_status(Sleep));
     // 39h 必须紧随同一席位已登记的物品，重复的创建不能生成第二名商人。
     let npc = dnf_protocol::peer::SummonNpcPacket {
         index: 1000,

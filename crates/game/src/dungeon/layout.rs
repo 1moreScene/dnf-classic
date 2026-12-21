@@ -34,7 +34,7 @@ impl DungeonLayout {
         script: &DungeonScript,
         catalog: &MapCatalog,
     ) -> Result<()> {
-        let (position, map) = script.seal().context("missing seal declaration")?;
+        let (position, map) = script.seal(usize::from(self.info.maze_index)).context("missing seal declaration")?;
         ensure!(
             self.info.seal_door_position == position
                 && self.info.boss_position != position

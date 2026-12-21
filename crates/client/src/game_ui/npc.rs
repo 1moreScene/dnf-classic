@@ -330,7 +330,7 @@ impl Menu {
             .collect::<Vec<_>>();
         let product = npc.role("[product item]");
         let convert = npc.role("[convert avatar]").is_some();
-        let disjoint = npc.role("[disjoint item]").is_some() && shop.is_some();
+        let disjoint = npc.role("[disjoint item]").is_some();
         let recover = npc.role("[recover stamina]").is_some();
         let upgrade = npc.role("[upgrade item]").is_some();
         let amplify = npc.role("[amplify item]").is_some();
@@ -655,7 +655,9 @@ impl GameUi {
             self.open_upgrade(choice == "npc:amplify")?;
         } else if choice == "npc:stamina" {
             self.open_recovery(assets)?;
-        } else if matches!(choice, "npc:shop" | "npc:disjoint" | "npc:production")
+        } else if choice == "npc:disjoint" {
+            self.open_disjoint(assets, menu.index)?;
+        } else if matches!(choice, "npc:shop" | "npc:production")
             && let Some(id) = if choice == "npc:production" {
                 menu.product
             } else {
@@ -674,7 +676,6 @@ impl GameUi {
                 owner: menu.index,
                 mode: match choice {
                     "npc:production" => CursorAction::Produce,
-                    "npc:disjoint" => CursorAction::Disjoint,
                     _ => CursorAction::Normal,
                 },
                 title: menu.title,
@@ -982,9 +983,6 @@ impl GameUi {
             )
         };
         let text = |n| assets.strings.getStr(n);
-        if matches!(req, Production::Disjoint { .. }) {
-            return Ok(format!("{}\n{}", name(target.id)?, text(960)?));
-        }
         let fields = catalog.item_info(&assets.pvf, target.id)?;
         let recipe = if matches!(req, Production::Expert { .. } | Production::Learn { .. }) {
             CompoundRecipe::expert(&fields)?
@@ -1014,7 +1012,7 @@ impl GameUi {
         Ok(lines.join("\n"))
     }
 
-    /// 97AE5F 的分解选择与 9BB819 两种合成来源。只在确认后发送槽位或 NPC 配方。
+    /// 9BB819 的两种合成来源。只在确认后发送槽位或 NPC 配方。
     pub(crate) fn production_events(
         &mut self,
         assets: &Assets,
@@ -1066,9 +1064,8 @@ impl GameUi {
                         Production::Compound { .. } => {
                             self.data.inventory.item(0, item.slot) == Some(item)
                         }
-                        Production::Disjoint { space, .. } => {
-                            self.data.inventory.item(*space, item.slot) == Some(item)
-                        }
+                        // 分解机只经 38 号确认窗启动，生产窗不能提交装备。
+                        Production::Disjoint { .. } => false,
                     };
                     let order = (valid && e.name == "production:accept").then_some(*req);
                     if let Some(Production::Expert{recipe,count})=order {
@@ -1112,21 +1109,6 @@ impl GameUi {
                             slot,
                             ..Default::default()
                         },
-                    )
-                }
-                EventKind::ItemPicked(a) if self.shop_cursor() == CursorAction::Disjoint => {
-                    let Some(m) = self.data.inventory.item(a.space, a.slot) else {
-                        return Ok(handled);
-                    };
-                    if !catalog.0.contains_key(&m.id) || !matches!(a.space, 0 | 7) {
-                        return Ok(handled);
-                    }
-                    (
-                        Production::Disjoint {
-                            space: a.space,
-                            slot: a.slot,
-                        },
-                        m.clone(),
                     )
                 }
                 EventKind::ItemRightClicked(a)

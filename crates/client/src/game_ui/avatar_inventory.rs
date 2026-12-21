@@ -314,6 +314,9 @@ impl GameUi {
                 }
             }
             scene.item_slot(frame.first, position, context, space, slot, item);
+            if pet {
+                scene.draw_disjoint_selection(assets, space, slot, item, position)?;
+            }
         }
         if !pet {
             // 968480 按整块穿戴区判定，格子之间的空隙也能穿戴。
@@ -437,7 +440,13 @@ impl GameUi {
                     if u16::from(item.slot) != from.slot
                         || self.data.current.as_ref().is_some_and(|c| {
                             item.check_job(c.job).is_err()
-                                || item.minimum_level.is_some_and(|l| u32::from(c.level) < l)
+                                || item.minimum_level.is_some_and(|l| {
+                                    u32::from(catalog.1.premium.equip_level(
+                                        item.slot,
+                                        c.level,
+                                        self.data.premium_seconds(dnf_pvf::equipment::MONARCH) > 0,
+                                    )) < l
+                                })
                         })
                     {
                         return Ok(self.unequip(from, 28));

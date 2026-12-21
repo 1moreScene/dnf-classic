@@ -307,22 +307,22 @@ impl Dx11 {
         b.prepare(frame, w, h, capacity, limit / 4)?;
         let data: [&[u8]; 3] = [
             bytemuck::cast_slice(&b.uploads),
-            bytemuck::cast_slice(&b.commands),
+            b.command_bytes(),
             bytemuck::cast_slice(&b.indices),
         ];
         let ctx = &self.context;
         // SAFETY: 更新范围及复制长度均以字节计，不超过已分配容量。上下文仅由当前窗口线程调用。
         unsafe {
             for (i, bytes) in data.into_iter().enumerate() {
-                let offset = if i == 0 { b.base * 4 } else { 0 };
+                let offset = b.byte_offset(i);
                 let end = offset + bytes.len();
                 ensure!(end <= limit, "超过 DX11 缓冲区上限");
                 let slot = &mut self.inputs[i];
                 if slot.as_ref().is_none_or(|s| s.size < end) {
                     let next = Storage::new(&self.device, end.max(4).next_power_of_two(), false)?;
                     if offset != 0 {
-                        let old = slot.as_ref().context("缺少 DX11 旧图集")?;
-                        ensure!(offset <= old.size, "DX11 旧图集范围错误");
+                        let old = slot.as_ref().context("缺少 DX11 旧输入缓冲区")?;
+                        ensure!(offset <= old.size, "DX11 旧输入缓冲区范围错误");
                         let prefix = D3D11_BOX {
                             right: offset as u32,
                             bottom: 1,

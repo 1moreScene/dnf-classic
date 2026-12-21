@@ -42,6 +42,7 @@ pub(super) const PACKAGE_ITEM: u8 = 24;
 
 #[derive(Debug, Default, PartialEq, Eq, Clone)]
 struct Viewer {
+    monarch: bool,
     job: u8,
     level: u8,
     creature_level: Option<u8>,
@@ -51,6 +52,17 @@ struct Viewer {
 }
 
 impl Viewer {
+    /// 两处等级着色和实际穿戴按同一部位表判断，不更改物品显示的原始等级。
+    fn equip_level(&self, assets: &Assets, item: u32) -> Result<u8> {
+        if !self.monarch {
+            return Ok(self.level);
+        }
+        let catalog = assets.equipped_catalog()?;
+        Ok(catalog.0.get(&item).map_or(self.level, |e| {
+            catalog.1.premium.equip_level(e.slot, self.level, true)
+        }))
+    }
+
     /// 技能表按编号排序。说明比较正等级，+45C 比较非零等级。
     fn skill_level(&self, id: i32) -> Option<i32> {
         let levels = self.skill_levels.as_ref()?;
@@ -79,6 +91,7 @@ pub(crate) struct ItemLayer {
     pub(super) reserved: Option<(ItemAddress, u32)>,
     capture: Option<drag::Capture>,
     pub(super) upgrade_drop: Option<ControlId>,
+    pub(super) disjoint_selection: Vec<ItemAddress>,
 }
 
 #[derive(Debug)]
@@ -222,6 +235,7 @@ impl ItemLayer {
         status: Option<&PlayerStatus>,
     ) {
         self.locks.clone_from(&ui.data.item_locks);
+        ui.disjoint_selection(&mut self.disjoint_selection);
         self.viewer = Some(Self::viewer(character, &ui.data, status));
     }
 
@@ -239,6 +253,7 @@ impl ItemLayer {
     /// 按窗口所属角色建立说明窗需要的资格和装备列表。
     fn viewer(character: &Character, data: &PlayerData, status: Option<&PlayerStatus>) -> Viewer {
         Viewer {
+            monarch: data.premium_seconds(dnf_pvf::equipment::MONARCH) > 0,
             job: character.job,
             skill_levels: None,
             level: status
@@ -522,6 +537,7 @@ fn render_item_info_frame(
     let viewer = viewer.map_or_else(Viewer::default, |(character, equipped)| Viewer {
         job: character.job,
         level: character.level,
+        monarch: false,
         skill_levels: None,
         creature_level: None,
         equipped: equipped

@@ -94,7 +94,8 @@ impl GameUi {
         if let Some(InventoryCommand::Use(cell)) = &command {
             let catalog = assets.equipped_catalog()?;
             if let Some(stk) = catalog.1.stackables.get(&cell.id)
-                && inventory::permanent_item(cell.id, stk)
+                && (inventory::permanent_item(cell.id, stk)
+                    || (dungeon.is_none() && stk.cera_voucher.is_some()))
             {
                 if player.runtime.hp.dead {
                     return Ok(None);
@@ -210,7 +211,17 @@ impl GameUi {
         ) else {
             return Ok(false);
         };
-        if inventory::check_worn(equipment, equipped.slot, character.job, character.level).is_err()
+        if inventory::check_worn(
+            equipment,
+            equipped.slot,
+            character.job,
+            catalog.1.premium.equip_level(
+                equipment.slot,
+                character.level,
+                self.data.premium_seconds(dnf_pvf::equipment::MONARCH) > 0,
+            ),
+        )
+        .is_err()
             || !inventory::meets_required_skill(equipment, |index| {
                 Ok(skills.skills.get(&index).map(|skill| skill.levels().level))
             })?
@@ -658,7 +669,7 @@ impl GameUi {
                 self.chatting
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
-            } else if (stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
+            } else if (stk.cera_voucher.is_some() || stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
                 || inventory::permanent_item(cell.id, stk)
                 || cell.id == dnf_protocol::avatar::AVATAR_DRILL
                 || inventory::is_kaleido(assets.equipped_catalog()?, cell.id))

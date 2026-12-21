@@ -18,6 +18,14 @@ pub enum Production {
     Compound { source: u32, npc: bool, count: u16 },
     Disjoint { space: u8, slot: u16 },
 }
+/// 28 的每行是目标槽、物品编号和交付后的数量，不能与副职业成功、失败次数混用。
+#[derive(Debug)]
+pub enum ProductionReply {
+    Done,
+    Expert([u32; 2]),
+    Disjoint(Vec<(u16, u32, u32)>),
+}
+
 impl Production {
     /// 设计图来源为槽位，NPC 生产来源为配方物品编号。
     pub fn parse(op: u16, body: &[u8]) -> Result<Self> {
@@ -91,7 +99,7 @@ impl Client {
     }
 
     /// 4148B7、414A18、414CCD 核对消耗和结果段，再接收相应背包通知。
-    pub fn produce(&mut self, request: Production) -> Result<Result<Option<[u32; 2]>, u8>> {
+    pub fn produce(&mut self, request: Production) -> Result<Result<ProductionReply, u8>> {
         let mut b = vec![];
         let op = match request {
             // 489A16 和 9F81B1 均先写配方编号，第二项分别是槽号和次数。
@@ -130,7 +138,7 @@ impl Client {
             r.finish()?;
             self.wait(0, crate::enchant::EXPERT_JOB_INFO)?;
             self.wait(0, UPDATE_ITEM_LIST)?;
-            return Ok(Ok(None));
+            return Ok(Ok(ProductionReply::Done));
         }
         if let Production::Expert { count, .. } = request {
             for _ in 0..r.u8()? {
@@ -162,7 +170,7 @@ impl Client {
             r.finish()?;
             self.wait(0, UPDATE_ITEM_LIST)?;
             self.wait(0, crate::enchant::EXPERT_JOB_INFO)?;
-            return Ok(Ok(Some(totals)));
+            return Ok(Ok(ProductionReply::Expert(totals)));
         }
         if let Production::Disjoint { space, slot } = request {
             ensure!(
@@ -175,10 +183,13 @@ impl Client {
             }
         }
         let mut product = None;
+        let mut rewards = Vec::new();
         for _ in 0..r.u8()? {
-            product = Some((r.u16()?, r.u32()?));
-            let _amount = r.u32()?;
-            if op == COMPOUND {
+            let (slot, id, amount) = (r.u16()?, r.u32()?, r.u32()?);
+            product = Some((slot, id));
+            if op == DISJOINT_ITEM {
+                rewards.push((slot, id, amount));
+            } else {
                 let _options = (r.u8()?, r.u16()?, r.u8()?, r.u16()?);
             }
         }
@@ -191,6 +202,10 @@ impl Client {
                     .iter()
                     .any(|i| Some((i.slot, i.id)) == product))
         })?;
-        Ok(Ok(None))
+        Ok(Ok(if op == DISJOINT_ITEM {
+            ProductionReply::Disjoint(rewards)
+        } else {
+            ProductionReply::Done
+        }))
     }
 }

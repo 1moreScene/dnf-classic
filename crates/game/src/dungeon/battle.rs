@@ -4,6 +4,9 @@ mod events;
 mod act;
 mod attack_motion;
 mod zealot;
+mod city_hall;
+mod last_action;
+mod revival_actors;
 mod vehicle;
 pub use zealot::Ritual;
 mod apc;
@@ -30,6 +33,8 @@ pub use health::MonsterDifficulty;
 mod peer;
 mod reaction;
 mod summon;
+mod hellparty;
+pub use hellparty::HellWaves;
 use super::{MapCatalog, Room};
 use crate::character::equipment_effects::{EquipmentEvent, EventContext, object_distance};
 use crate::combat::hit_dispatch::{StuckAttackValues, quantize_hit_contact};
@@ -102,6 +107,7 @@ impl State {
 }
 
 struct Motion {
+    queries_passive: bool,
     creations: Vec<act::Creation>,
     movement: Option<Box<crate::action::Program>>,
     colors: BTreeMap<usize, crate::action::ColorChange>,
@@ -228,6 +234,7 @@ pub struct MonsterDisplay {
 }
 
 struct Template {
+    last_action: Option<Arc<crate::passive_object::ObjectDefinition>>,
     come_in: Option<Box<come_in::Entry>>,
     action_files: BTreeMap<(crate::action::TriggerAction, String), Arc<Motion>>,
     floating_height: i32,
@@ -348,7 +355,7 @@ pub struct Monster {
     summon: Option<summon::Summon>,
 }
 pub struct Battle {
-    hell_waves: BTreeMap<u16, (Vec<Monster>, Vec<Apc>)>,
+    pub hell_waves: HellWaves,
     /// 同类附加保留原来源和生效时数值，直到离开范围或对象被移除。
     aura_changes: crate::character::equipment_effects::AuraChanges,
     summon_basis: i32,
@@ -521,6 +528,7 @@ impl Template {
             let mut changes = crate::action::FrameAttacks::default();
             let mut creations = Vec::new();
             let mut movement = None;
+            let mut queries_passive = false;
             let source = if replacement.is_none() && let Some(source) = mob.resource(&path, tag, index)? {
                 source
             } else {
@@ -555,6 +563,7 @@ impl Template {
                 triggers =
                     crate::action::FrameTriggers::read(&doc).with_context(|| owner.clone())?;
                 if tag=="[attack motion]" || doc.behaviors.iter().flatten().any(|d|d.tag=="[CHANGE ACTION FILE]"){
+                    queries_passive = revival_actors::queries_passive(&doc);
                     movement = act::movement(&doc, scripted_summon, difficulty.is_some())
                         .with_context(|| owner.clone())?;
                     if let Some(program)=&mut movement{
@@ -605,6 +614,7 @@ impl Template {
             layers.sort_by_key(|v| v.0);
             let (layers, variations) = layers.into_iter().map(|(_, path, v)| (path, v)).unzip();
             Ok(Some(Motion {
+                queries_passive,
                 creations,
                 movement,
                 colors: changes.colors,
@@ -636,12 +646,15 @@ impl Template {
         let mut kinds = mob.attack_kinds()?;
         let cooltimes = mob.cooltimes()?;
         let id = info.monster_index;
-        let native = if zealot::believer(id) || vehicle::vehicle(id) {
+        let hall = city_hall::Parameters::load(pvf, &mob, id)?;
+        let native = if zealot::believer(id) || vehicle::vehicle(id) || hall.is_some() {
             let mut extra = BTreeMap::new();
             if let Some(row) = mob.last("[etc motion]") {
                 for i in 0..row.values.len() {
                     // 仅预载本派生类实际引用的附加槽。Dawn 的空闲维修槽引用本档未提供的文件。
-                    let used = if vehicle::vehicle(id) {
+                    let used = if hall.is_some() {
+                        i <= 3
+                    } else if vehicle::vehicle(id) {
                         i <= 1
                     } else {
                         match i {
@@ -664,6 +677,7 @@ impl Template {
                 }
             }
             Some(Box::new(zealot::Native {
+                hall,
                 extra,
                 parameter: mob.last("[int data]").map(|r| r.integer(0)).transpose()?,
                 keep_distance: mob
@@ -696,7 +710,8 @@ impl Template {
                 if let Some(data) = &native {
                     vehicle::projectiles(pvf, id, i, data.parameter, &mut throws)?;
                 }
-                let primary = attack.is_some()
+                let primary = (i == 0 && native.as_ref().is_some_and(|n| n.hall.is_some()))
+                    || attack.is_some()
                     || !motion.frame_attacks.is_empty()
                     || !motion.creations.is_empty()
                     || action.is_some() && motion.movement.as_ref().is_some_and(|p|
@@ -792,7 +807,16 @@ impl Template {
             let value=load_motion(tag,index,Some(&file))?.with_context(||format!("missing motion {file}"))?;
             action_files.insert((slot,file),Arc::new(value));
         }
+        let last_action = mob.last("[last action]")
+            .and_then(|row| row.values.first())
+            .filter(|path| !path.is_empty())
+            .map(|last| crate::passive_object::ObjectDefinition::monster_last(
+                pvf, id, info.monster_type, &path, last,
+            ))
+            .transpose()?
+            .flatten();
         Ok(Self {
+            last_action,
             come_in,
             action_files,
             drop_offset: Self::drop_offset(&mob, id)?,
@@ -880,12 +904,18 @@ impl Battle {
         equipment:Option<&dnf_pvf::equipment::Catalog>)->Result<Self>{
         let mut monsters = vec![];
         let mut apcs = vec![];
-        let mut hell_waves = BTreeMap::<u16, (Vec<Monster>, Vec<Apc>)>::new();
+        let mut hell_waves = HellWaves::default();
         if !reuse && let MapInfo::Create(data) | MapInfo::Recreate(data) = &room.start.info {
             let rows = &catalog.maps[&room.map_index].map.dungeon;
-            let seal=rows.special_passive_objects.iter().find(|o|o.contents.iter().any(|c|
-                matches!(c,dnf_pvf::town::dungeon_map::SpecialObjectContent::HellParty(_))))
-                .filter(|_|data.hell_enabled==1 && room.start.dungeon_flags!=0);
+            let seal = |m: &MapMonster| -> Result<[i32; 3]> {
+                let row = rows.special_passive_objects.get(usize::from(m.box_index))
+                    .filter(|o| o.contents.iter().any(|c|
+                        matches!(c, dnf_pvf::town::dungeon_map::SpecialObjectContent::HellParty(_))))
+                    .context("missing hell party object")?;
+                ensure!(data.hell_enabled == 1 && room.start.dungeon_flags != 0
+                    && m.is_box_monster == 1, "unbound hell party member");
+                Ok(row.position)
+            };
             let paths = Doc::paths(pvf)?;
             let mut cache = BTreeMap::new();
             let mut seen = std::collections::BTreeSet::new();
@@ -912,7 +942,7 @@ impl Battle {
                             &rules,
                             script,
                             m.clone(),
-                            seal.context("APC without seal")?.position,
+                            seal(m)?,
                             100,
                             now,
                         )
@@ -933,14 +963,14 @@ impl Battle {
                     if m.prefix == 0 {
                         apcs.push(actor);
                     } else {
-                        hell_waves.entry(m.prefix).or_default().1.push(actor);
+                        hell_waves.waiting.entry(m.prefix).or_default().1.push(actor);
                     }
                 }
             }
             for m in data
                 .monsters
                 .iter()
-                .filter(|m| !m.is_apc() && m.is_box_monster == 0)
+                .filter(|m| !m.is_apc() && (m.is_box_monster == 0 || m.prefix != 0))
             {
                 ensure!(seen.insert(m.monster_unique_id), "duplicate monster");
                 let position = if m.prefix == 0 {
@@ -950,7 +980,7 @@ impl Battle {
                     ensure!(row.index == i32::from(m.monster_index), "invalid spawn");
                     row.position
                 } else {
-                    seal.context("monster without seal")?.position
+                    seal(m)?
                 };
                 let (position, entrance) = come_in::placement(m, position);
                 let key = (m.monster_index, m.monster_level, m.monster_type, entrance);
@@ -972,17 +1002,10 @@ impl Battle {
                     ));
                 }
                 let data = cache[&key].clone();
-                let monster = Monster::spawn(
-                    data,
-                    m.clone(),
-                    position,
-                    m.prefix != 0 || rows.hostile(m.list_index),
-                    now,
-                )?;
                 if m.prefix == 0 {
-                    monsters.push(monster);
+                    monsters.push(Monster::spawn(data, m.clone(), position, rows.hostile(m.list_index), now)?);
                 } else {
-                    hell_waves.entry(m.prefix).or_default().0.push(monster);
+                    hell_waves.waiting.entry(m.prefix).or_default().0.push((m.clone(), data));
                 }
             }
         }
@@ -1019,13 +1042,17 @@ impl Battle {
             condition_clock: now,
         })
     }
-    /// 只有服务端确认全部死亡才允许触发门，不能从本地 HP 推断。
+    /// 地图行等待频道确认。51C2F0 还检查场上仍存活的敌对召唤，倒计时物件自身不挡门。
     pub fn open(&self) -> bool {
-        self.hell_waves.is_empty()
+        !self.hell_waves.blocks_gate()
             && self
                 .monsters
                 .iter()
-                .all(|m| !m.is_map_monster() || !m.hostile || m.acknowledged)
+                .all(|m| {
+                    !m.hostile || m.acknowledged
+                        || (!m.is_map_monster() && m.hp <= 0
+                            && (m.source().is_none() || m.source() != self.hell_waves.source))
+                })
             && self.apcs.iter().all(|a| !a.hostile() || a.acknowledged)
     }
     /// 493D30 绑定的实例在物件释放时才安装 AI、动画时钟和房主控制权。
@@ -1127,6 +1154,9 @@ impl Battle {
             }
             m.advance_equipment(now, controller)?;
             m.advance(player, map, &self.rules, now, &mut self.effects, &mut party, &mut self.apcs)?;
+            if m.native.hall.is_some() {
+                m.finish_city_hall_frame(now);
+            }
             player.check_landing(m.identity(), m.position(), m.landed_after_bounce(), now)?;
             if m.active() && !m.acknowledged && m.hp>0 {
                 for a in &mut self.apcs{
@@ -1324,6 +1354,10 @@ impl Monster {
         if state == State::ComeIn {
             monster.prepare_entrance(now)?;
         }
+        if monster.hall().is_some() {
+            monster.right = true;
+            monster.native.hall = Some(Box::new(city_hall::Instance::new(now)));
+        }
         monster.start_commands(now);
         monster.action_trigger(crate::action::Event::Enter,now);
         Ok(monster)
@@ -1351,12 +1385,14 @@ impl Monster {
 
     /// 4AB050 与 4AB130 读取活动对象和怪物表，按战斗身份保留地图怪物与已登记召唤物。
     pub fn object_candidate(&self) -> Option<crate::action::Candidate> {
+        (self.active() && !self.acknowledged && self.hp > 0).then(|| self.instance_candidate())
+    }
+
+    /// 保留身份和队伍供独立动作定位。存活对象查询仍须经过 object_candidate。
+    fn instance_candidate(&self) -> crate::action::Candidate {
         use crate::action::{Candidate, Key, Kind};
-        if !self.active() || self.acknowledged || self.hp <= 0 {
-            return None;
-        }
         let id = self.identity();
-        Some(Candidate {
+        Candidate {
             key: Key::Monster(id),
             network: Some(id),
             kind: Kind::Monster(self.info.monster_index.into()),
@@ -1367,7 +1403,7 @@ impl Monster {
             hp: Some(self.hp),
             max: Some(self.max_hp()),
             mp: Some(self.mp.value),
-            alive: true,
+            alive: self.hp > 0 && !self.acknowledged,
             confused: self.confused(),
             master: self.source().map(|id| if id[0] == 0x111 {
                 Key::Character(id)
@@ -1377,7 +1413,7 @@ impl Monster {
             ai_target: self.control.target,
             velocity: None,
             attack: None,
-        })
+        }
     }
     /// 地面坐标与 520B50 的通行检查、角色和绘制共用 449F70，浮空高度保留受击判定的截断。
     pub fn position(&self) -> [i32; 3] {
@@ -2288,6 +2324,9 @@ impl Monster {
         let dt = now
             .wrapping_sub(self.last.replace(now).unwrap_or(now))
             .max(0);
+        if self.death.is_some() && self.data.last_action.is_some() {
+            self.advance_last_action(party.controller, party.before.iter().chain(party.after))?;
+        }
         // 17 注销怪物后，已发射的独立物件继续走自己的 PTL、攻击框和 17。
         if self.acknowledged && !self.is_map_monster() && self.death_ready() {
             self.objects.advance_on_map(now, self.position(), false, Some(map))?;
@@ -2535,7 +2574,7 @@ impl Monster {
             }
         }
         if self.act_movement.is_some() && self.advance_act_movement(
-            map, now, dt, &mut entered, party.controller, player.objects.action_scene(), &mut player.runtime.damage.random.borrow_mut(),
+            map, now, dt, &mut entered, party.controller, &party.passive_scene(player.objects.action_scene(), self), &mut player.runtime.damage.random.borrow_mut(),
         )? {
             return Ok(());
         }
@@ -2715,7 +2754,7 @@ impl Monster {
             return self.move_to(map, destination, dt, now);
         }
         // 50B716…50B776 在选取候选前推进检查时钟，目标尚未进入视野也一样。
-        let periodic = self.is_map_monster() && self.data.delay.is_some();
+        let periodic = self.hall().is_none() && self.is_map_monster() && self.data.delay.is_some();
         let check = periodic
             && self.data.action.is_none()
             && self.attack_check(now, || player.runtime.damage.random_value());
@@ -2771,9 +2810,15 @@ impl Monster {
         } else {
             self.refresh_target_regeneration();
             self.native.movement = None;
+            if self.hall().is_some() {
+                return self.advance_city_hall(player, now);
+            }
             return self.switch(State::Waiting, now);
         };
         self.refresh_target_regeneration();
+        if self.hall().is_some() {
+            return self.advance_city_hall(player, now);
+        }
         self.awake |= self
             .sight
             .is_none_or(|v| ((x - target[0]) as f32).hypot((y - target[1]) as f32) <= v as f32);

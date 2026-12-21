@@ -1,5 +1,6 @@
 //! 单人和队伍首次进图。只在当前连接持有选图资格时建立会话，不接受客户端指定的房间和落点。
 mod maze;
+mod tickets;
 mod play;
 mod rewards;
 use crate::{Session, Store};
@@ -43,6 +44,74 @@ pub(super) fn snapshot(
 /// 参考服 MonsterLevelRules.IsNamedMonster，经验与精英选取共用。
 fn named_monster(id: u16) -> bool {
     matches!(id,50000..=51000|56000..=60000)
+}
+
+impl Store {
+    /// BuildHellSelection 与 ReadHellEntry 共享完成记录，接取中的前置任务不能开门。
+    fn hell_eligible(&self, world: &WorldMap, seats: [Option<u16>; 4]) -> Result<bool> {
+        if world.hell_dungeon != Some(1) {
+            return Ok(false);
+        }
+        let mut completed = self.database.prepare_cached(
+            "SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2",
+        )?;
+        for actor in seats.into_iter().flatten() {
+            let id = self.parties.participant(actor)?.0.id;
+            for &quest in &world.hell_quest {
+                if quest <= 0 || !completed.exists(rusqlite::params![id, u16::try_from(quest)?])? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// 通知 27 与 221 使用相同百分比。真正单人选图时清零，剩一席的队伍重置累计。
+    pub(super) fn world_selection(&self, actor: u16, world: &WorldMap) -> Result<Vec<Frame>> {
+        use crate::town_presence::notification;
+        use dnf_protocol::{
+            chat::{CHAT, Chat},
+            town::{WORLD_MAP_NOTIFICATION, WorldMapSelection},
+        };
+        let party = self.parties.find(actor);
+        let seats = party.map_or([Some(actor), None, None, None], |p| p.members);
+        let hell_percent = if let Some(p) = party.filter(|p| p.actors().count() > 1) {
+            let rules = dnf_pvf::town::hellparty::HellParty::load(&self.archive)?;
+            let value = self
+                .parties
+                .hell_progress
+                .get(&p.id)
+                .copied()
+                .unwrap_or_else(|| rules.initial());
+            rules.percent(value)
+        } else {
+            0
+        };
+        let selection = WorldMapSelection {
+            hell_percent,
+            hell_enabled: self.hell_eligible(world, seats)?,
+            missing_seats: Vec::new(),
+        }
+        .body()?;
+        let mut frames = vec![notification(WORLD_MAP_NOTIFICATION, selection)];
+        // DungeonSelectionHandler 216..225 依据区域开关判断，成员完成任务与否不影响等级差提示。
+        if let Some(p) = party.filter(|_| world.hell_dungeon == Some(1)) {
+            let (mut low, mut high) = (u8::MAX, u8::MIN);
+            for member in p.actors() {
+                let level = self.parties.participant(member)?.0.character.level;
+                low = low.min(level);
+                high = high.max(level);
+            }
+            if high.saturating_sub(low) > 8 {
+                let text = format!(
+                    "队伍最高{high}级、最低{low}级，等级差{}级，超过8级，无法开启深渊派对。",
+                    high - low
+                );
+                frames.push(notification(CHAT, Chat::system_body(&text)?));
+            }
+        }
+        Ok(frames)
+    }
 }
 
 impl Session {
@@ -258,7 +327,7 @@ impl Session {
             };
             random_candidate = request.mode == 0
                 && world.hell_dungeon == Some(1)
-                && entry.script().seal().is_some();
+                && entry.script().has_seal();
             if request.mode == 1 {
                 hell_world = Some(world);
             }
@@ -334,7 +403,7 @@ impl Session {
             // 9F6872 先检查地狱状态，普通模式该坐标无消费者。
             seal_door_position: entry
                 .script()
-                .seal()
+                .seal(index)
                 .filter(|_| hell_world.is_some() || random_hell)
                 .map_or([0; 2], |s| s.0),
         };
@@ -343,15 +412,8 @@ impl Session {
             .choose(&mut random)
             .context("missing initial MAP")?;
         let mut combat = Combat::default();
-        if let Some(world) = &hell_world {
-            for actor in seats.into_iter().flatten() {
-                let id = store.parties.participant(actor)?.0.id;
-                for &quest in &world.hell_quest {
-                    if !store.database.query_row("SELECT EXISTS(SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2)",rusqlite::params![id,quest],|r|r.get::<_,bool>(0))?{
-                        return Ok(reject(0x15));
-                    }
-                }
-            }
+        if let Some(world) = &hell_world && !store.hell_eligible(world, seats)? {
+            return Ok(reject(0x15));
         }
         if (hell_world.is_some() || random_hell)
             && combat
@@ -359,6 +421,7 @@ impl Session {
                     &store.archive,
                     &entry,
                     maps,
+                    index,
                     hell_world.is_some(),
                     random.random_range(1..=100),
                 )
@@ -398,69 +461,28 @@ impl Session {
             }
             let tx = store.database.unchecked_transaction()?;
             let mut tickets = Vec::new();
-            let requirements = entry
-                .script()
-                .required_item
-                .into_iter()
-                .chain(
-                    hell_world
-                        .iter()
-                        .flat_map(|w| w.item_condition.iter().map(|&[id, count]| [id, count, 1])),
-                )
-                .collect::<Vec<_>>();
-            if !requirements.is_empty() {
+            let costs = match store.check_tickets(
+                &tx, seats, entry.script().required_item, hell_world.as_ref(), frames,
+            )? {
+                Ok(costs) => costs,
+                Err(refusal) => return Ok(refusal),
+            };
+            {
                 use dnf_protocol::inventory::Material;
-                let mut needed = std::collections::BTreeMap::new();
-                for [item, count, consume] in requirements {
-                    ensure!(
-                        item > 0 && count > 0 && matches!(consume, 0 | 1),
-                        "invalid ticket"
-                    );
-                    let n = needed.entry(item as u32).or_insert([0u32; 2]);
-                    n[consume as usize] = n[consume as usize]
-                        .checked_add(count as u32)
-                        .context("ticket count overflow")?;
-                }
                 for (seat, recipient) in recipients.iter().enumerate() {
                     let Some((actor, id)) = *recipient else {
                         continue;
                     };
                     let (member, data) = store.parties.participant(actor)?;
-                    let mut costs = Vec::new();
-                    for (&key,&[keep,mut need]) in &needed {
-                    let mut reserve=keep;
-                    for stack in data
-                        .inventory
-                        .spaces
-                        .get(&0)
-                        .into_iter()
-                        .flat_map(|bag| bag.values())
-                        .filter(|v| v.id == key)
-                    {
-                        let amount = need.min(stack.additional);
-                        reserve=reserve.saturating_sub(stack.additional-amount);
-                        if amount>0 {costs.push(Material {
-                            slot: stack.slot,
-                            id: key,
-                            amount,
-                        });}
-                        need -= amount;
-                        if need == 0 && reserve==0 {
-                            break;
-                        }
-                    }
-                    if need != 0 || reserve!=0 {
-                        return Ok(SelectDungeonReply::Rejected {code:0x11,detail:Some(seat.try_into()?)});
-                    }
-                    }
-                    if !costs.is_empty() && !consume_stacks(&tx, id, data, &costs)? {
+                    let costs = &costs[seat];
+                    if !costs.is_empty() && !consume_stacks(&tx, id, data, costs)? {
                         return Ok(SelectDungeonReply::Rejected {
                             code: 0x11,
                             detail: Some(seat.try_into()?),
                         });
                     }
                     if !costs.is_empty() {
-                        let list = Material::remaining(&costs, &data.inventory)?;
+                        let list = Material::remaining(costs, &data.inventory)?;
                         let frame = crate::avatar::changed(0, list.items)?;
                         let mut updated = data.clone();
                         updated.receive(frame.opcode, &frame.body)?;

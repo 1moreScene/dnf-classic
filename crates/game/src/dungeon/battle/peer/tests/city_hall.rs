@@ -1,0 +1,225 @@
+//! 堕落的盗贼 6206 的第三行。用真实的出生资料和两套独立的队伍对象回放。
+use super::*;
+
+/// 淡出后才报告击杀，38 确认时只向本体回调一次，单独检查普通攻击退出和移除。
+#[test]
+fn city_hall_removal() -> Result<()> {
+    let (pvf, room, mut host, group) = placement_fixture(6206, 2, 51)?;
+    let (_, _, mut peer, _) = placement_fixture(6206, 2, 51)?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    let mut scene = death::DeathScene::load(&pvf)?;
+    let map = &room.collision;
+    let mut local = actor(&pvf, 11, [337, 242, 0])?;
+    let mut remote = death::DeathScene::load(&pvf)?;
+    let mut other = actor(&pvf, 22, [363, 324, 0])?;
+    let m = &mut host.monsters[0];
+    assert_eq!(m.info.monster_index, 1093);
+    assert_eq!(m.position(), [875, 151, 0]);
+    assert_eq!(m.team(), 101);
+    let source = m.identity();
+    m.apply_damage(
+        m.hp,
+        Some(11),
+        &AttackInfo::default(),
+        MovementDirection::Left,
+        0,
+        20,
+    )?;
+    assert!(host.update(&mut local, map, 20, &[&other])?.is_empty());
+    let report = host.update(&mut local, map, 300, &[&other])?;
+    assert_eq!(report.len(), 1);
+    assert_eq!(report[0].0.monster_index, 1093);
+    host.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 300)?;
+    assert_eq!(host.monsters.len(), 1);
+    assert!(!host.open());
+    for battle in [&mut host, &mut peer] {
+        battle.monsters[0].confirm_death()?;
+        battle.monsters[0].confirm_death()?;
+    }
+    peer.update(&mut other, map, 400, &[&local])?;
+    host.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 400)?;
+    peer.resolve_monster_summons(&pvf, map, &mut other, &mut remote.scene, 400)?;
+    assert_eq!(host.monsters.len(), 15);
+    assert_eq!(peer.monsters.len(), 1);
+    assert!(peer.summons.created.is_empty());
+    let mut out = vec![];
+    host.collect_peer([0x111, 11], [2, 1], 400, &mut out)?;
+    let messages = transfer(0, out)?;
+    let mut ids = std::collections::BTreeSet::new();
+    assert!(
+        host.monsters[1..]
+            .iter()
+            .all(|m| Arc::ptr_eq(&m.data, &host.monsters[1].data))
+    );
+    for msg in messages.iter().filter(|p| p.opcode == SUMMON_MONSTER) {
+        let packet = SummonPacket::decode_body(&msg.body)?;
+        assert!(!packet.channel);
+        assert_eq!(packet.source, source);
+        assert_eq!(packet.team, 101);
+        let [row] = packet.monsters.as_slice() else {
+            panic!("16h")
+        };
+        assert_eq!(
+            (row.index, row.level, row.action, row.direction),
+            (1069, 51, 1, 1)
+        );
+        assert_eq!(row.position, [886, 176, 0]);
+        assert_eq!(row.data.len(), 8);
+        assert!(ids.insert(row.identity));
+        let mut bad = packet.clone();
+        bad.monsters[0].index = 1070;
+        assert!(!peer.receive_summon(&pvf, map, &local, bad, 400)?);
+        assert!(!peer.receive_summon(&pvf, map, &other, packet.clone(), 400)?);
+        assert!(peer.receive_summon(&pvf, map, &local, packet.clone(), 400)?);
+        assert!(!peer.receive_summon(&pvf, map, &local, packet, 400)?);
+    }
+    assert_eq!(ids.len(), 14);
+    for (battle, player, effects) in [
+        (&mut host, &mut local, &mut scene),
+        (&mut peer, &mut other, &mut remote),
+    ] {
+        battle.resolve_monster_summons(&pvf, map, player, &mut effects.scene, 401)?;
+        assert!(!battle.open());
+        assert_eq!(battle.monsters.len(), 15);
+        assert!(battle.monsters[1..].iter().all(|v| v.hp > 0
+            && v.hostile
+            && v.source() == Some(source)
+            && !v.is_map_monster()
+            && v.summon.as_ref().unwrap().launch.is_some()));
+        effects.advance(401, player.particles.quality)?;
+        assert!(effects.scene.particles.iter().any(|p|matches!(&p.visual,crate::particle_scene::Visual::Animation(path,_) if path.ends_with("cityhallgate_destroyed.ani"))));
+    }
+    host.update(&mut local, map, 416, &[&other])?;
+    host.update(&mut local, map, 432, &[&other])?;
+    assert!(
+        host.monsters[1..]
+            .iter()
+            .all(|m| m.source().is_none() && m.master().is_some())
+    );
+    assert!(host.monsters[1..].iter().any(|m| m.position()[2] > 0));
+    Ok(())
+}
+
+/// 先播状态八附层，再由中断出怪。退场数取移除时钟，重复推进不能重新领取。
+#[test]
+fn city_hall_attack() -> Result<()> {
+    let (pvf, room, mut battle, _) = placement_fixture(6206, 2, 51)?;
+    battle.install_control(11, None, 0);
+    let mut scene = death::DeathScene::load(&pvf)?;
+    let map = &room.collision;
+    let mut local = actor(&pvf, 11, [337, 242, 0])?;
+    for now in [0, 2000, 2001] {
+        battle.update(&mut local, map, now, &[])?;
+        assert_eq!(
+            battle.monsters[0].state,
+            if now > 2000 {
+                State::Attack(0)
+            } else {
+                State::Waiting
+            }
+        );
+    }
+    use crate::character::runtime_resources::ActionOutput;
+    assert_eq!(
+        local
+            .runtime
+            .resources
+            .outputs
+            .iter()
+            .filter(|e| matches!(e,ActionOutput::SoundResource(tag) if tag=="R_DOOR_VOICE"))
+            .count(),
+        1
+    );
+    let m = &mut battle.monsters[0];
+    assert!(
+        m.attached
+            .iter()
+            .any(|(a, _)| a.layer == 100 && a.path.ends_with("cityhallgatethief.ani"))
+    );
+    m.apply_damage(
+        m.hp,
+        Some(11),
+        &AttackInfo::default(),
+        MovementDirection::Left,
+        0,
+        2100,
+    )?;
+    battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 2100)?;
+    assert_eq!(battle.monsters.len(), 2);
+    battle.update(&mut local, map, 2400, &[])?;
+    battle.monsters[0].confirm_death()?;
+    for now in [8000, 11000, 20000] {
+        battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, now)?;
+        assert_eq!(battle.monsters.len(), 14);
+        assert!(battle.summons.created.is_empty());
+    }
+    Ok(())
+}
+
+/// 逐帧推进自然退出，检查快速十次用完后恢复普通分支，普通次数用完仍可退场召唤。
+#[test]
+fn city_hall_intervals() -> Result<()> {
+    let (pvf, room, mut battle, _) = placement_fixture(6206, 2, 51)?;
+    let mut scene = death::DeathScene::load(&pvf)?;
+    battle.install_control(11, None, 0);
+    let map = &room.collision;
+    let mut player = actor(&pvf, 11, [337, 242, 0])?;
+    let m = &mut battle.monsters[0];
+    let p = m.hall().unwrap();
+    for (end, count) in [(8000, 14), (11000, 12), (14000, 10), (17000, 8), (20000, 6)] {
+        assert_eq!(p.removal_count(end - 1), count);
+        assert_eq!(p.removal_count(end), count - 2);
+    }
+    m.hp = m.max_hp() * 20 / 100 - 1;
+    let mut now = 0;
+    for count in 0..22 {
+        let wait = if count < 10 { 101 } else { 2001 };
+        // 874A39 在 100 毫秒后清快速标志，当帧不再回到 874940 的普通分支。
+        let times = [
+            Some(now),
+            Some(now + 100),
+            (count == 10).then_some(now + 101),
+            Some(now + wait),
+        ];
+        for time in times.into_iter().flatten() {
+            battle.update(&mut player, map, time, &[])?;
+            let expected = if time == now + wait {
+                State::Attack(0)
+            } else {
+                State::Waiting
+            };
+            assert_eq!(battle.monsters[0].state, expected, "{count} at {time}");
+        }
+        now += wait + 2000;
+        battle.update(&mut player, map, now, &[])?;
+        assert_eq!(battle.monsters[0].state, State::Waiting);
+        battle.resolve_monster_summons(&pvf, map, &mut player, &mut scene.scene, now)?;
+        assert_eq!(battle.monsters.len(), count + 2);
+    }
+    battle.update(&mut player, map, now + 3000, &[])?;
+    assert_eq!(battle.monsters[0].state, State::Waiting);
+    battle.monsters[0].confirm_death()?;
+    battle.update(&mut player, map, now + 3400, &[])?;
+    battle.resolve_monster_summons(&pvf, map, &mut player, &mut scene.scene, now + 3400)?;
+    assert_eq!(battle.monsters.len(), 27);
+    Ok(())
+}
+
+/// 87480C 的受击附层在 200 毫秒处卸下，不改变主体颜色，也不触发召唤。
+#[test]
+fn city_hall_damage() -> Result<()> {
+    let (_, _, mut battle, _) = placement_fixture(6206, 2, 51)?;
+    let m = &mut battle.monsters[0];
+    m.switch(State::Knockback(0), 20)?;
+    m.finish_city_hall_frame(219);
+    assert_eq!(m.attached.len(), 2);
+    assert_eq!(m.attached_color(&m.animation), None);
+    for (layer, offset) in &m.attached {
+        assert_eq!(*offset, [97, 21]);
+        assert_eq!(m.attached_color(&layer.clock), Some([80, 0, 80, 255]));
+    }
+    m.finish_city_hall_frame(220);
+    assert!(m.attached.is_empty());
+    Ok(())
+}

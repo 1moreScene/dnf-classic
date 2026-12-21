@@ -1519,6 +1519,13 @@ impl CharacterFlow {
             .is_some_and(|a| !self.party.can_select(a.actor_id))
     }
 
+    /// 429977、4298E3 共用 108C9B8，单人时清零，小地图和展开地图都取这次更新。
+    fn set_hell_progress(&mut self, value: u32) {
+        let grouped = self.party.own.is_some_and(|p| p.actors().count() > 1);
+        self.party.hell_percent = if grouped { value } else { 0 };
+        self.game_ui.minimap_value = self.party.hell_percent;
+    }
+
     /// 主动应答和被动广播走同一个选图入口。28 和 29 可以分帧、分批抵达。
     pub(super) fn channel_frames(
         &mut self,
@@ -1597,6 +1604,10 @@ impl CharacterFlow {
                     result.consume(&mut data.inventory)?;
                     self.game_ui.quest.progress_dirty = true;
                     self.dirty = true;
+                    if result.effect == dnf_protocol::inventory::IncreaseEffect::CeraVoucher {
+                        // 购物券成功时增量为零，账号点券由随后的通知 53 更新。
+                        continue;
+                    }
                     if result.effect == dnf_protocol::inventory::IncreaseEffect::Fatigue {
                         // 4162D9 的成功音。0xBDA 是公会分数，疲劳条只由通知 36 校准。
                         scene.audio.play("GET_ITEM");
@@ -1651,9 +1662,11 @@ impl CharacterFlow {
                         }
                     }
                 }
+                // 组队选图前的 23 将区域置为 FF，仅表示离场。保留 27 读取 WDM 所需的真实门点。
                 #[cfg(all(debug_assertions, not(feature = "packaged")))]
                 town::USER_AREA if frame.kind==0 && self.town.is_some()
                     && let entry=town::AreaState::parse(&frame.body)?
+                    && entry.area != u8::MAX
                     && Some(entry.actor_id)==self.game_ui.data.actor_id
                     && self.town.as_ref().is_some_and(|t| t.entry!=entry) => {
                     self.clear_inspection()?;
@@ -1664,8 +1677,8 @@ impl CharacterFlow {
                     self.dirty=true;
                 }
                 town::WORLD_MAP_NOTIFICATION => {
-                    // 429965 将通知 27 的首个整数写入 108C9B8，单人时绘制入口会清零。
-                    self.game_ui.minimap_value = dnf_protocol::Reader::new(&frame.body).u32()?;
+                    let notice = town::WorldMapSelection::parse(&frame.body)?;
+                    self.set_hell_progress(notice.hell_percent);
                     let town = self.town.as_mut().context("selection outside town")?;
                     let current = dnf_pvf::town::Town::load(&assets.pvf, town.entry.town)?;
                     let area = current.area(town.entry.area)?;
@@ -1712,11 +1725,31 @@ impl CharacterFlow {
                     )?);
                     if let Some(map) = &mut self.worldmap {
                         map.permissions.clone_from(&self.game_ui.data.permissions);
+                        let levels = self.party.own.iter().flat_map(|p| p.actors())
+                            .filter_map(|id| self.party.characters.get(&id).map(|c| c.level));
+                        map.apply_hell_selection(&notice, levels);
+                        // 4299EB、429A6E 直接向系统聊天写入原编号词条和调用处的颜色。
+                        let color = Some([155, 200, 230, 255]);
+                        if map.map.hell_dungeon == Some(1) && !notice.hell_enabled {
+                            self.game_ui.chatting.system_notice_color(
+                                31, assets.strings.getStr(0x1537)?.to_owned(), color,
+                            );
+                        }
+                        for seat in notice.missing_seats.into_iter().filter(|&s| s != u16::MAX) {
+                            if let Some(who) = self.party.actor_at(seat.try_into()?)
+                                .and_then(|id| self.party.characters.get(&id))
+                            {
+                                let text = assets.strings.getStr(0x1536)?.replacen("%s", &who.name, 1);
+                                self.game_ui.chatting.system_notice_color(31, text, color);
+                            }
+                        }
                     }
                     scene.audio.play("MAP_APPEAR");
                     if let Some(request)=self.retry.take() && let Some(map)=&mut self.worldmap
                         && let Some(index)=map.dungeons.iter().position(|d|d.id==i32::from(request.dungeon_index))
                         && (map.selected==Some(index)||map.select(index)) && map.request().is_some(){
+                        // 普通重试仍沿用通关难度，必须与通知 28 和本地复核的请求一致。
+                        map.difficulty = request.dungeon_difficulty;
                         map.submitted=true;
                         self.send(Request::SelectDungeon(request))?;
                     }
@@ -1732,7 +1765,8 @@ impl CharacterFlow {
                 dungeon::HELL_PARTY_VALUE => {
                     let percent=u32::from_le_bytes(frame.body.as_slice().try_into()?);
                     ensure!(percent<=100,"invalid hell progress");
-                    self.party.hell_percent=percent;
+                    self.set_hell_progress(percent);
+                    self.dirty = true;
                 }
                 dungeon::START_MAP if self.dungeon.is_some() => {
                     // 通知 30 已放行全队时，队友可能在本机首房插图结束前过门。

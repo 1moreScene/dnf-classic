@@ -1184,3 +1184,26 @@ fn breakable_mechanisms() -> Result<()> {
     }
     Ok(())
 }
+
+/// 图腾的单空格 PTL 在原档未命中，保留创建和审计记录。下一层真实运动文件仍应生效。
+#[test]
+fn breakable_totem_particle_lookup() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    for (id, child) in [(8440, 8441), (8442, 8443)] {
+        let parent = ObjectDefinition::load(&pvf, id)?;
+        assert!(parent.resource_issues.iter().any(|s| s.ends_with("/action/ ")));
+        assert!(parent.commands().any(|c| {
+            matches!(c, Command::Create(v) if v.index == child && v.particle.is_empty())
+        }));
+        let (path, doc) = PassiveObjectDocument::load(&pvf, id)?;
+        assert!(ObjectDefinition::audit_document(&pvf, id, path, doc).is_err());
+    }
+    let aura = ObjectDefinition::load(&pvf, 8443)?;
+    assert!(aura.commands().any(|c| {
+        matches!(c, Command::Create(v) if v.index == 8444 && v.particle.ends_with("totem_time.ptl"))
+    }));
+    Ok(())
+}

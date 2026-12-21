@@ -38,6 +38,8 @@ impl UseSkill {
 }
 
 pub const BUY_SKILL: u16 = 31;
+pub const LETHE_RESET_SKILL: u16 = 223;
+pub const LETHE_NOTICE: u16 = 194;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Learned {
@@ -91,6 +93,16 @@ impl Learned {
     }
 }
 impl Client {
+    /// 9A2920 发送当前单技能树，确认前先接收技能表与人物资料。
+    pub fn reset_by_lethe(&mut self) -> Result<Result<(), u8>> {
+        self.send(LETHE_RESET_SKILL, &[1])?;
+        match self.wait(1, LETHE_RESET_SKILL)?.body.as_slice() {
+            [1] => Ok(Ok(())),
+            [0, e] => Ok(Err(*e)),
+            _ => anyhow::bail!("invalid lethe response"),
+        }
+    }
+
     /// 5621EC 只发技能编号，Citris 单技能树不传树号。
     pub fn buy_skill(&mut self, id: u8) -> Result<Result<Learned, u8>> {
         self.send(BUY_SKILL, &[id])?;

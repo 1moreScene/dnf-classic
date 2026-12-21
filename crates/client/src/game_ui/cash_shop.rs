@@ -72,6 +72,7 @@ pub(super) struct Shop {
     preview: preview::FittingRoom,
     page: usize,
     basket: Vec<CashSelection>,
+    confirm_lethe: bool,
     order: Option<Purchase>,
     from_basket: bool,
     current: usize,
@@ -332,7 +333,14 @@ impl Shop {
 
     /// 尚无专用发放链的商品仅展示，所有入口均在构造订单前复核。
     fn supported(&self, assets: &Assets, g: &CashGoods) -> Result<bool> {
-        Ok(g.category != Category::Premium
+        Ok((g.category != Category::Premium
+            || assets
+                .equipped_catalog()?
+                .1
+                .premium
+                .contract(g.item)
+                .is_some()
+            || g.item == dnf_pvf::equipment::LETHE_CONFIRM)
             && (g.category != Category::Creature
                 || inventory::destination(assets.equipped_catalog()?, &assets.pvf, g.item).is_ok()))
     }
@@ -341,6 +349,7 @@ impl Shop {
         if selections.is_empty() {
             return;
         }
+        self.confirm_lethe = false;
         self.current = 0;
         self.choice_page = None;
         self.choices.clear();
@@ -438,6 +447,7 @@ impl GameUi {
             choice_page: None,
             page: 0,
             basket: vec![],
+            confirm_lethe: false,
             order: None,
             from_basket: false,
             current: 0,
@@ -479,7 +489,12 @@ impl GameUi {
     }
 
     /// 98C663..98C6AB 从技能栏定位优惠页上的契约。
-    pub(super) fn open_skill_contract(&mut self, assets: &Assets, job: u8) -> Result<()> {
+    pub(super) fn open_skill_contract(
+        &mut self,
+        assets: &Assets,
+        job: u8,
+        item: u32,
+    ) -> Result<()> {
         self.open_cash_shop(assets, job)?;
         let shop = self.npc.cash.as_mut().context("missing cash shop")?;
         shop.sub = 2;
@@ -487,7 +502,7 @@ impl GameUi {
         if let Some(i) = shop
             .goods
             .iter()
-            .position(|id| shop.rules.goods[id].item == 194)
+            .position(|id| shop.rules.goods[id].item == item)
         {
             shop.page = i / PAGE;
         } else {
@@ -498,6 +513,12 @@ impl GameUi {
 
     /// 结算发出前可取消，不允许丢弃飞行中的请求。
     pub(super) fn escape_cash(&mut self) {
+        if let Some(w) = &mut self.npc.cash
+            && w.confirm_lethe
+        {
+            w.confirm_lethe = false;
+            return;
+        }
         if let Some(w) = &mut self.npc.cash
             && !w.busy
             && w.order.take().is_none()
@@ -517,6 +538,26 @@ impl GameUi {
             return Ok(None);
         };
         if w.busy {
+            return Ok(None);
+        }
+        if w.confirm_lethe {
+            for event in events
+                .iter()
+                .filter(|e| matches!(e.kind, EventKind::Clicked))
+            {
+                match event.name.as_str() {
+                    "dialog-ok" => {
+                        w.confirm_lethe = false;
+                        w.busy = true;
+                        return Ok(w.order.clone());
+                    }
+                    "dialog-cancel" | "dialog-close" => {
+                        w.confirm_lethe = false;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
             return Ok(None);
         }
         if w.order.is_some() {

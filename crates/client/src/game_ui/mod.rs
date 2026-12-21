@@ -346,6 +346,7 @@ impl GameUi {
                     self.skill_inventory(scene, assets, font, window, character, dungeon.is_none())?
                 }
                 WindowKind::Resident(11) => self.upgrade_window(scene, assets, font, window)?,
+                WindowKind::Popup(38 | 39) => self.disjoint_popup(scene, assets, font, window)?,
                 WindowKind::Popup(85) => self.upgrade_result_window(scene,assets,font,window)?,
                 WindowKind::Popup(84) => {
                     self.inventory_confirmation(scene, assets, font, window)?
@@ -394,6 +395,9 @@ impl GameUi {
                 }
                 _ => ensure!(false, "window has no business renderer: {:?}", window.kind),
             }
+        }
+        if self.disjoint_working() {
+            scene.begin_modal();
         }
         self.npc_menu(scene, assets, font)?;
         self.draw_repeat(scene, assets, font)?;
@@ -592,6 +596,8 @@ impl GameUi {
                     Some(WindowKind::Resident(9))
                 } else if event.name.starts_with("game-window:expert:") || event.name.starts_with("expert:") {
                     Some(WindowKind::Resident(if self.manager.find(WindowKind::Resident(23)).is_some() { 23 } else { 20 }))
+                } else if event.name.starts_with("game-window:disjoint:") {
+                    Some(WindowKind::Resident(11))
                 } else if event.name.starts_with("game-window:shop:") || event.name.starts_with("shop:") {
                     Some(WindowKind::Resident(7))
                 } else if event.name.starts_with("game-window:skills:") || event.name.starts_with("skills:") {
@@ -786,9 +792,17 @@ impl GameUi {
                 ensure!(page < 5, "invalid skill page");
                 self.select_skill_page(page);
                 changed = true;
-            } else if event.name == "skills:contract" {
+            } else if matches!(event.name.as_str(), "skills:contract" | "skills:confirm") {
                 self.command_mode = None;
-                self.open_skill_contract(assets, scene.npc_job)?;
+                self.open_skill_contract(
+                    assets,
+                    scene.npc_job,
+                    if event.name == "skills:confirm" {
+                        dnf_pvf::equipment::LETHE_CONFIRM
+                    } else {
+                        194
+                    },
+                )?;
                 return Ok(true);
             } else if matches!(event.name.as_str(), "skills:seal" | "skills:unseal") {
                 self.learning.learn_mode = false;

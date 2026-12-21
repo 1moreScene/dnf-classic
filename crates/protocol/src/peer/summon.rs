@@ -39,6 +39,57 @@ impl SummonNpcPacket {
 }
 /// 4F8420 的直接创建分支，含七字节参数和有符号继承值，不含 NUDP 包头。
 pub const EQUIPMENT_APC_BODY: usize = 32;
+/// 4F84FC 的频道预留 APC 没有装备召唤的七字节参数。
+pub const MAP_APC_BODY: usize = 25;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MapApcPacket {
+    pub index: u16,
+    pub team: u16,
+    pub level: u8,
+    pub uid: u16,
+    pub position: [i16; 3],
+    pub right: bool,
+    pub source: [u16; 2],
+    pub inherited: i16,
+}
+
+impl MapApcPacket {
+    /// 6C47AD → 4F8420 使用 29 预留 UID、直接出场、空动作数据和空附加参数。
+    pub fn message(self) -> PeerMessage {
+        let mut body = Vec::with_capacity(MAP_APC_BODY);
+        body.extend(self.index.to_le_bytes());
+        body.extend(self.team.to_le_bytes());
+        body.push(self.level);
+        body.extend(self.uid.to_le_bytes());
+        body.extend(self.position.into_iter().flat_map(i16::to_le_bytes));
+        body.extend([self.right.into(), 1]);
+        body.extend(self.source.into_iter().flat_map(u16::to_le_bytes));
+        body.extend([0; 3]);
+        body.extend(self.inherited.to_le_bytes());
+        body.push(0);
+        PeerMessage { kind: 2, opcode: CREATE_APC, body }
+    }
+
+    /// 9450DC 先读取来源和动作模式，预留行不得夹带持续时间和召唤选项。
+    pub fn decode(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let index = r.u16()?;
+        let team = r.u16()?;
+        let level = r.u8()?;
+        let uid = r.u16()?;
+        let position = [r.u16()? as i16, r.u16()? as i16, r.u16()? as i16];
+        let dir = r.u8()?;
+        ensure!(dir <= 1 && r.u8()? == 1 && uid != u16::MAX, "invalid map APC binding");
+        let source = [r.u16()?, r.u16()?];
+        ensure!(r.u8()? == 0 && r.u16()? == 0, "unsupported map APC action");
+        let inherited = r.u16()? as i16;
+        ensure!(r.u8()? == 0, "unexpected map APC options");
+        r.finish()?;
+        Ok(Self { index, team, level, uid, position, right: dir == 1, source, inherited })
+    }
+}
+
 pub const SUMMON_CIRCLE: u16 = 48024;
 pub const APC_NETWORK: u16 = 0x111;
 pub const SEND_MESSAGE: u16 = 0x34;

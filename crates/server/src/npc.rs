@@ -247,7 +247,7 @@ impl Session {
 
 impl Session {
     /// VendingHandlers 同事务扣除硬币并发放奖品。耗尽的来源格不用于本次奖励。
-    pub(super) fn vending(&mut self, store: &mut Store, frame: &Frame) -> Result<Vec<u8>> {
+    pub(super) fn vending(&mut self, store: &mut Store, frame: &Frame,after:&mut Vec<Frame>) -> Result<Vec<u8>> {
         use dnf_protocol::{inventory::Item, npc::Vending};
         use dnf_pvf::npc::vending::VendingGroup;
         let denied = vec![0, 17];
@@ -286,7 +286,11 @@ impl Session {
         else {
             return Ok(denied);
         };
-        let mut rewards = if key <= 1 {
+        let mut premium = None;
+        let mut rewards = if let Some(contract) = store.equipment.1.premium.contract(key) {
+            premium = Some(store.extend_contract(&tx, id, contract, count)?.0);
+            Vec::new()
+        } else if key <= 1 {
             let Some(currency) = bag.get(&(key as u16)) else {
                 return Ok(denied);
             };
@@ -328,6 +332,10 @@ impl Session {
         preview.receive(update.opcode, &update.body)?;
         tx.commit()?;
         self.install_updates(store, &[update])?;
+        if let Some(frame) = premium {
+            self.install_grant(store, id, std::slice::from_ref(&frame))?;
+            after.push(frame);
+        }
         Ok(body)
     }
 }

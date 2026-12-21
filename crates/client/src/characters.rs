@@ -27,6 +27,7 @@ pub(crate) use config::CNRDConfigFile;
 use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
     Character, Client, Frame,
+    production::{Production, ProductionReply},
     dungeon::{self, SelectDungeon, SelectDungeonReply},
 };
 use dnf_pvf::ui::{
@@ -83,6 +84,7 @@ pub enum Page {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Modal {
+    Lethe,
     Name,
     Delete {
         index: usize,
@@ -102,6 +104,7 @@ enum Request {
     MoveTown(dnf_protocol::town::PositionUpdate),
     Chat(Vec<u8>),
     Wear(u8),
+    Lethe,
     BuySkill(u8),
     ChangeTutorialFlag(dnf_protocol::town::ChangeTutorialFlag),
     Vending(dnf_protocol::npc::Vending),
@@ -179,6 +182,7 @@ enum Response {
     Claimed(dnf_protocol::inventory::ClaimResult, Vec<Frame>),
     Booster(Vec<dnf_protocol::booster::PackageReward>, Vec<Frame>),
     Worn(u8, bool, Vec<Frame>),
+    Lethe(Result<(),u8>,Vec<Frame>),
     SkillBought(Result<dnf_protocol::skill::Learned,u8>,Vec<Frame>),
     VendingResult(Result<[u32;2],u8>,Vec<Frame>),
     Converted(Result<dnf_protocol::avatar::Converted,u8>,Vec<Frame>),
@@ -187,7 +191,7 @@ enum Response {
     Disjoint(dnf_protocol::disjoint::Command,Result<Option<(u8,u32,u32)>,u8>,Vec<Frame>),
     Guild(dnf_protocol::guild::Command, Option<u8>, Vec<Frame>),
     Quest(dnf_protocol::quest::Request, dnf_protocol::quest::Reply, Vec<Frame>),
-    Produced(Result<Option<[u32;2]>,u8>, Vec<Frame>),
+    Produced(Production, Result<ProductionReply, u8>, Vec<Frame>),
     Traded(dnf_protocol::commerce::Trade, Option<u8>, Vec<Frame>),
     Purchased(Vec<dnf_protocol::cash_shop::PurchaseReply>, Vec<Frame>),
     Upgraded(
@@ -478,6 +482,11 @@ impl Network {
                             Response::Consumed(ok, frames)
                         })
                     }
+                    Request::Lethe=>client.reset_by_lethe().map(|result| {
+                        let frames=client.take_notifications();
+                        Self::update_peers(&mut peers,&frames);
+                        Response::Lethe(result,frames)
+                    }),
                     Request::BuySkill(id)=>client.buy_skill(id).map(|result| {
                         let frames=client.take_notifications();
                         Self::update_peers(&mut peers,&frames);
@@ -527,7 +536,7 @@ impl Network {
                     Request::Produce(request) => client.produce(request).map(|result| {
                         let frames = client.take_notifications();
                         Self::update_peers(&mut peers, &frames);
-                        Response::Produced(result, frames)
+                        Response::Produced(request, result, frames)
                     }),
                     Request::Trade(request) => client.trade(request).map(|result| {
                         let frames = client.take_notifications();
@@ -1436,6 +1445,10 @@ impl CharacterFlow {
             scene.set_disabled(cancel, self.state.pending)?;
             return Ok(());
         }
+        if matches!(modal, Modal::Lethe) {
+            let text = assets.strings.getStr(42101)?.to_owned();
+            return crate::dialog::lethe_question(scene, assets, font, &text);
+        }
         if let Modal::Notice { message } = modal {
             return crate::dialog::message(scene, assets, font, message);
         }
@@ -1705,6 +1718,10 @@ impl CharacterFlow {
     fn submit(&mut self, scene: &Scene) -> Result<()> {
         if self.state.pending || scene.is_composing() {
             return Ok(());
+        }
+        if matches!(self.state.modal, Some(Modal::Lethe)) {
+            self.state.modal = None;
+            return self.send(Request::Lethe);
         }
         if let Some(Modal::Delete { index, name, .. }) = &self.state.modal {
             let confirmation = &scene
@@ -2037,10 +2054,7 @@ impl CharacterFlow {
         // 队友断线可能先送达取消选图通知，随后才读到本次命令的拒绝应答。
         if self.worldmap.is_none()
             && let Some(frame) = reply.as_ref()
-            && matches!(
-                SelectDungeonReply::parse(&frame.body)?,
-                SelectDungeonReply::Rejected { .. }
-            )
+            && SelectDungeonReply::parse(&frame.body)?.is_rejected()
         {
             return Ok(());
         }
@@ -2052,11 +2066,17 @@ impl CharacterFlow {
             DungeonEntry::select(&assets.pvf, &selection.map, self.selected_level()?, request.clone())?
         };
         if let Some(frame) = reply
-            && let SelectDungeonReply::Rejected { code, detail } = entry.reply(&frame)?
+            && let refusal = entry.reply(&frame)?
+            && refusal.is_rejected()
         {
             if let Some(selection) = &mut self.worldmap {
                 selection.submitted = false;
             }
+            self.dirty = true;
+            // 深渊缺票明细由频道在命令应答前发送，41270B 解锁选图，不再重复提示。
+            let SelectDungeonReply::Rejected { code, detail } = refusal else {
+                return Ok(());
+            };
             // 疲劳不足由随后的 START_GAME 携带席位并输出原消息。
             if code == 0x16 {
                 return Ok(());
@@ -2533,6 +2553,18 @@ impl CharacterFlow {
                     return Ok(());
                 }
             }
+            if self.state.page == Page::Town
+                && self.state.modal.is_none()
+                && !self.state.pending
+                && self.game_ui.data.premium_seconds(dnf_pvf::equipment::LETHE) > 0
+                && events
+                    .iter()
+                    .any(|e| matches!(e.kind, EventKind::Clicked) && e.name == "skills:reset")
+            {
+                self.state.modal = Some(Modal::Lethe);
+                self.dirty = true;
+                return Ok(());
+            }
             let storage_before = self.game_ui.storage_open();
             self.dirty |= self.game_ui.events(&events, scene, assets)?;
             if self.show_quest_notice(assets)? {
@@ -2749,9 +2781,8 @@ impl CharacterFlow {
                 }
                 if event.name == "worldmap-start" {
                     self.confirm_selection(scene)?;
-                } else if event.name == "worldmap-hell" && selection.can_hell() {
-                    selection.hell = !selection.hell;
-                    self.dirty = true;
+                } else if event.name == "worldmap-hell" {
+                    self.dirty |= selection.toggle_hell();
                 } else if matches!(event.name.as_str(), "worldmap-prev" | "worldmap-next") {
                     self.dirty |= selection.change_difficulty(event.name == "worldmap-next");
                 } else if event.name == "worldmap-back" {
@@ -3137,6 +3168,18 @@ impl CharacterFlow {
         } else {
             None
         };
+        if frame.kind == 0 && frame.opcode == dnf_protocol::skill::LETHE_NOTICE {
+            let key = match frame.body.as_slice() {
+                [1] => 42100,
+                [2] => 42130,
+                _ => return Ok(()),
+            };
+            self.state.modal = Some(Modal::Notice {
+                message: assets.strings.getStr(key)?.to_owned(),
+            });
+            self.dirty = true;
+            return Ok(());
+        }
         let previous_job=self.game_ui.data.current.as_ref().map_or(0,|c|c.expert_job);
         let local = self.game_ui.data.receive(frame.opcode, &frame.body)?;
         if matches!(frame.opcode, dnf_protocol::item_attr::ITEM_LOCK_LIST |
@@ -4103,6 +4146,25 @@ impl Controller for CharacterFlow {
                         dungeon.material_result(active, &assets.pvf, ok)?;
                     }
                 }
+                Response::Lethe(result, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    let message = match result {
+                        Ok(()) => {
+                            let seconds =
+                                self.game_ui.data.premium_seconds(dnf_pvf::equipment::LETHE);
+                            assets
+                                .strings
+                                .getStr(42102)?
+                                .replace("%s", &premium_duration(assets, seconds)?)
+                        }
+                        Err(code) => assets
+                            .strings
+                            .getStr(if code == 3 { 42105 } else { 42132 })?
+                            .to_owned(),
+                    };
+                    self.state.modal = Some(Modal::Notice { message });
+                    self.dirty = true;
+                }
                 Response::SkillBought(result,frames)=>{
                     self.channel_frames(assets,scene,frames)?;
                     match result{
@@ -4208,12 +4270,16 @@ impl Controller for CharacterFlow {
                     }
                     self.dirty=true;
                 }
-                Response::Produced(result, frames) => {
+                Response::Produced(request, result, frames) => {
+                    // 28 返回的是各堆交付后的数量。在应用 14 的库存变化前计算本次实际取得量。
+                    if let Production::Disjoint { .. } = request {
+                        self.game_ui.disjoint_result(assets, scene, &result, &mut self.state.modal)?;
+                    }
                     self.channel_frames(assets, scene, frames)?;
-                    if let Ok(Some([ok,bad]))=result{
+                    if let Ok(ProductionReply::Expert([ok,bad])) = result {
                         self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(44096)?.replacen("%d",&ok.to_string(),1).replace("%d",&bad.to_string())});
                     }
-                    if let Err(code) = result {
+                    if let Err(code) = result && !matches!(request, Production::Disjoint { .. }) {
                         let text = match code {
                             10 => 751,
                             23 => 1657,
@@ -4244,7 +4310,9 @@ impl Controller for CharacterFlow {
                 }
                 Response::Purchased(result,frames) => {
                     self.channel_frames(assets,scene,frames)?;
+                    let notice=self.state.modal.take();
                     self.game_ui.cash_result(assets,&result,&mut self.state.modal)?;
+                    if notice.is_some(){self.state.modal=notice;}
                     self.dirty=true;
                 }
                 Response::Upgraded(operation, reply, frames) => {
@@ -4536,6 +4604,10 @@ impl Controller for CharacterFlow {
                     self.install_town_player(assets, false)?;
                     // 首次区域确认前的名册与请求不属于 PlayerData，单独交给队伍窗口。
                     for frame in frames {
+                        if frame.opcode == dnf_protocol::skill::LETHE_NOTICE {
+                            self.receive_frame(assets, scene, &frame)?;
+                            continue;
+                        }
                         if self.pvp_frame(assets, scene, &frame)? { continue; }
                         self.game_ui.restore_item_cool_times(assets, &frame, 0)?;
                         self.party.receive(
@@ -5022,6 +5094,12 @@ impl Controller for CharacterFlow {
         }
         if self.state.page == Page::Town {
             self.dirty |= self.game_ui.tick_store(scene.elapsed_ms);
+            if let Some(order) = self.game_ui.tick_disjoint(
+                assets, scene, !self.state.pending && self.state.modal.is_none() && self.worldmap.is_none(),
+                &mut self.state.modal, &mut self.dirty,
+            )? {
+                self.send(Request::Produce(order))?;
+            }
             if let Some(cmd) = self.game_ui.submit_store(assets, scene.elapsed_ms, &mut self.state.modal, &mut self.dirty)? {
                 self.send(Request::Disjoint(cmd))?;
             }
@@ -5547,4 +5625,21 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         Some(Box::new(flow)),
     )?;
     Ok(())
+}
+
+/// 47D6F0 按整分钟显示剩余期，满一天后舍去不足一小时的部分。
+fn premium_duration(assets: &Assets, seconds: u32) -> Result<String> {
+    let m = seconds / 60;
+    let (key, first, second) = match m {
+        0..60 => (42038, m, 0),
+        60..1440 if m % 60 == 0 => (42040, m / 60, 0),
+        60..1440 => (42037, m / 60, m % 60),
+        _ if m / 60 % 24 == 0 => (42041, m / 1440, 0),
+        _ => (42039, m / 1440, m / 60 % 24),
+    };
+    Ok(assets
+        .strings
+        .getStr(key)?
+        .replacen("%d", &first.to_string(), 1)
+        .replace("%d", &second.to_string()))
 }

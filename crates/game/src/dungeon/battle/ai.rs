@@ -437,8 +437,10 @@ impl Actor {
         apcs: &[Apc],
     ) -> Arc<[(Option<[u16; 2]>, Self)]> {
         let mut out = Vec::new();
-        let mut include = |id, actor: Self, w: &ObjectWorld| {
-            out.push((id, actor));
+        let mut include = |id, actor: Self, w: &ObjectWorld, present: bool| {
+            if present {
+                out.push((id, actor));
+            }
             for o in &w.instances {
                 out.push((
                     Some(o.local_identity()),
@@ -455,10 +457,11 @@ impl Actor {
             }
         };
         for p in std::iter::once(player).chain(others.iter().copied()) {
-            include(p.runtime.network_identity, Self::player(p), &p.objects);
+            include(p.runtime.network_identity, Self::player(p), &p.objects, true);
         }
-        for m in monsters.iter().filter(|m| m.active() && !m.acknowledged) {
-            include(Some(m.identity()), Self::monster(m), &m.objects);
+        // 53BB92 按房间实例枚举。死亡结算只移除怪物本体，不移除仍在等待行为的 OBJ。
+        for m in monsters.iter().filter(|m| m.active() && (!m.acknowledged || !m.objects.instances.is_empty())) {
+            include(Some(m.identity()), Self::monster(m), &m.objects, !m.acknowledged);
         }
         for a in apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()) {
             include(
@@ -470,6 +473,7 @@ impl Actor {
                     ..Self::player(&a.player)
                 },
                 &a.player.objects,
+                true,
             );
         }
         out.into()

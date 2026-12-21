@@ -1131,6 +1131,10 @@ impl MonsterCollision<'_> {
         let target = &mut self.target;
         let direction = self.direction;
         target.record_hit_labels(attack, direction, self.now);
+        // 874210 的 +274 命中入口独立于受击动作能否打断当前状态。
+        if target.hall().is_some() {
+            self.player.runtime.resources.play("DOOR_HIT");
+        }
         self.player.runtime.resources.play(&attack.hit_wav);
         if attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0 {
             let hit = Contact {

@@ -22,11 +22,10 @@ pub(crate) struct Stores {
     setup: bool,
     placing: bool,
     fee_focus: bool,
-    phase: i32,
+    animation: DisjointAnimation,
     // 97DEF0 的状态 1 持有尚未提交的装备，状态 2 只保留计时直至回执。
     work: Option<(u64, Option<Command>)>,
     opened: Option<u64>,
-    glow: (i32, u8),
     selection: Option<crate::game_ui::item_info::ItemAddress>,
     title: String,
     fee: String,
@@ -389,11 +388,11 @@ impl GameUi {
                 EventKind::Clicked => key,
                 _ => continue,
             };
+            // 玩家摊位只消费自己持有的窗口，未打开时把取消、关闭交给 NPC 的 38 号窗。
             let cmd = if matches!(
                 key,
                 "disjoint:cancel" | "disjoint:close" | "disjoint:visitor:close"
-            ) {
-                s.escape();
+            ) && s.escape() {
                 return Ok((true, None));
             } else if key == "disjoint:ok" && s.setup {
                 let fee = s.fee.parse::<u32>().ok();
@@ -639,8 +638,8 @@ impl GameUi {
                 scene.begin_modal();
             }
             let working = s.work.is_some();
-            let phase = if working { s.phase } else { 0 };
-            let shake = if working { s.glow.0 - 15 } else { 0 };
+            let phase = if working { s.animation.phase } else { 0 };
+            let shake = if working { s.animation.glow.0 - 15 } else { 0 };
             const STORE: &str = "interface/expertjob/privatedisjointshop.img";
             const TOOL: &str = "interface/disjointshopwindow.img";
             for (name, path, index, dx, dy) in [
@@ -657,7 +656,7 @@ impl GameUi {
                     27 - shake,
                     52,
                 ),
-                ("gear", TOOL, 34 + s.phase, 56, 60),
+                ("gear", TOOL, 34 + s.animation.phase, 56, 60),
             ] {
                 layout::image(
                     scene,
@@ -668,27 +667,7 @@ impl GameUi {
                     [x + dx, y + dy],
                 )?;
             }
-            if working {
-                layout::additive_image(
-                    scene,
-                    assets,
-                    "disjoint:work",
-                    TOOL,
-                    31 + phase,
-                    [x + 52, y + 37],
-                )?;
-            }
-            if s.glow.1 != 0 {
-                let glow = layout::additive_image(
-                    scene,
-                    assets,
-                    "disjoint:glow",
-                    TOOL,
-                    s.glow.0,
-                    [x + 41, y + 37],
-                )?;
-                scene.set_alpha(glow, s.glow.1)?;
-            }
+            s.animation.draw_light(scene, assets, [x, y], working)?;
             if !working && let Some(item) = &s.item {
                 super::item_inventory::item_icon(
                     scene,
@@ -831,18 +810,52 @@ impl GameUi {
             return false;
         }
         let t = ms.saturating_sub(*s.opened.get_or_insert(ms));
-        let step = (ms as u32) / if s.work.is_some() { 100 } else { 300 };
-        let phase = (step % 3) as i32;
-        let glow = (
-            15 + (step % 2) as i32,
-            t.min(2255u64.saturating_sub(t)).min(255) as u8,
-        );
-        if s.phase == phase && s.glow == glow {
+        s.animation.update(ms, s.work.is_some(), t)
+    }
+}
+
+/// 97C730 和 97C960 共用的齿轮相位、工作层和光效。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct DisjointAnimation {
+    pub(super) phase: i32,
+    glow: (i32, u8),
+}
+
+impl DisjointAnimation {
+    /// 97E9E7 的帧序号来自全局时钟，灯光包络来自单独的启动计时器。
+    pub(super) fn update(&mut self, ms: u64, working: bool, elapsed: u64) -> bool {
+        let step = (ms as u32) / if working { 100 } else { 300 };
+        let next = Self {
+            phase: (step % 3) as i32,
+            glow: (
+                15 + (step % 2) as i32,
+                elapsed.min(2255u64.saturating_sub(elapsed)).min(255) as u8,
+            ),
+        };
+        if *self == next {
             return false;
         }
-        s.phase = phase;
-        s.glow = glow;
+        *self = next;
         true
+    }
+
+    /// 97C8A6..97C94D、97CD9F..97CE35 在机器中央按相同位置叠加两层光。
+    pub(super) fn draw_light(
+        &self, scene: &mut Scene, assets: &mut Assets, [x, y]: [i32; 2], working: bool,
+    ) -> Result<()> {
+        const TOOL: &str = "interface/disjointshopwindow.img";
+        if working {
+            layout::additive_image(
+                scene, assets, "disjoint:work", TOOL, 31 + self.phase, [x + 52, y + 37],
+            )?;
+        }
+        if self.glow.1 != 0 {
+            let glow = layout::additive_image(
+                scene, assets, "disjoint:glow", TOOL, self.glow.0, [x + 41, y + 37],
+            )?;
+            scene.set_alpha(glow, self.glow.1)?;
+        }
+        Ok(())
     }
 }
 
@@ -962,7 +975,7 @@ fn common_skill_disjoint_booth() -> Result<()> {
         assert!(ui.disjoint.modal() && ui.disjoint.work.is_some());
         for dt in [0, 100, 200] {
             ui.tick_store(now + dt);
-            assert_eq!(ui.disjoint.phase, (dt / 100) as i32);
+            assert_eq!(ui.disjoint.animation.phase, (dt / 100) as i32);
             if i == 0 {
                 let mut work = Scene::from_document(
                     "visitor",

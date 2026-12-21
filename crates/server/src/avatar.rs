@@ -183,7 +183,13 @@ impl Store {
             let mut candidate = item.clone();
             candidate.slot = equipped.slot;
             if self
-                .check_item(&row.character, 3, &candidate, look)
+                .check_item(
+                    &row.character,
+                    3,
+                    &candidate,
+                    look,
+                    crate::premium::active(db, row.id, dnf_pvf::equipment::MONARCH)?,
+                )
                 .is_err()
             {
                 return Ok(false);
@@ -364,6 +370,7 @@ impl Session {
     /// 在空闲读循环及命令前检查到期时间，避免对半包重复解码。
     pub(super) fn check_expiry(&mut self, shared: &Shared) -> Result<()> {
         self.tick_item_locks(shared)?;
+        self.sync_premiums(shared)?;
         if let Some(end) = self.outbox.as_ref().and_then(|out| out.take_pickup_expiry())
             && (self.next_expiry == 0 || end < self.next_expiry)
         {

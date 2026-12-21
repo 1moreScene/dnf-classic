@@ -71,6 +71,19 @@ impl RewardRules {
         category: loot::Category,
         rng: &mut impl Rng,
     ) -> Result<Option<u32>> {
+        self.generated_with(pvf, level, rarity, range, category, |total| rng.random_range(0..=total))
+    }
+
+    /// SelectGeneratedDrop 与 SelectDrop 共用候选和权重。调用者将各自原抽样区间换算为一基序号。
+    pub(super) fn generated_with(
+        &mut self,
+        pvf: &Archive,
+        level: i32,
+        rarity: i32,
+        range: [i32; 2],
+        category: loot::Category,
+        draw: impl FnOnce(u64) -> u64,
+    ) -> Result<Option<u32>> {
         if self.buildings.pool.is_none() {
             // 使用 PVF 树标识隔离版本，掉落实例、UID 与随机数仍归各次挑战所有。
             static POOLS: std::sync::LazyLock<std::sync::Mutex<BTreeMap<PoolKey, EquipmentPool>>> =
@@ -125,7 +138,7 @@ impl RewardRules {
         if total == 0 {
             return Ok(None);
         }
-        let mut roll = rng.random_range(0..=total);
+        let mut roll = draw(total);
         for row in choices {
             if roll <= row.weight {
                 return Ok(Some(row.id));

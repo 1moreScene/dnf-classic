@@ -1,8 +1,11 @@
 //! 47F700 分派恢复结果。HP、MP 经公共恢复时钟，指定异常经控制端请求，全部异常直接结束。
 use super::{
-    active_status::ActiveStatus, equipment_effects::EquipmentEffects, runtime::CharacterRuntime,
+    active_status::{ActiveStatus, ActiveStatusSource},
+    equipment_effects::EquipmentEffects,
+    runtime::CharacterRuntime,
 };
 use crate::{
+    attack::AttackActiveStatus,
     jobs::player::{FollowingEffect, PlayerCharacter},
     particle_scene::{GraphicSource, ParticleScene},
     passive_object::EffectClip,
@@ -10,7 +13,7 @@ use crate::{
 use anyhow::Result;
 use dnf_pvf::{
     Archive,
-    equipment::{RecoveryAmount, RecoveryItem, RecoveryValue, StatusRecovery},
+    equipment::{ItemActiveStatus, RecoveryAmount, RecoveryItem, RecoveryValue, StatusRecovery},
 };
 
 /// 5AE965、5AF8F0 的动画时钟与恢复总时长独立，跳帧越过第四帧也只播放一次。
@@ -75,7 +78,53 @@ impl RecoveryVisual {
     }
 }
 
+/// 47F51B 在控制角色请求自身异常前按物品的概率判定一次。
+fn item_status(r: &mut CharacterRuntime, rule: ItemActiveStatus) -> Result<()> {
+    // 47F55F 在 +428 的控制权检查前抽一次。远端的请求不会安装或重发状态。
+    if r.damage.random_value() % 100 < rule.chance {
+        let source = ActiveStatusSource::character(r)?;
+        r.request_active_status(
+            &AttackActiveStatus {
+                status: rule.status as i32,
+                probability: rule.chance as f32,
+                level: rule.level,
+                duration: rule.duration_ms,
+                parameters: rule.parameter.into_iter().collect(),
+            },
+            source,
+        )?;
+    }
+    Ok(())
+}
+
 /// 47EDBD、47F4D5 取活动槽的最高等级，指定状态的 -1 跳过等级比较。
+fn remove_specific(r: &mut CharacterRuntime, index: usize, level: i32) -> Result<bool> {
+    let kind = ActiveStatus::from_id(index as i32)?;
+    if !r.controlling
+        || r.hp.dead
+        || (level != -1 && r.resources.statuses.get(kind).level(None) > level)
+    {
+        return Ok(false);
+    }
+    if r.has_active_status(kind) {
+        r.remove_active_status(kind, true)?;
+    }
+    Ok(true)
+}
+
+/// APC 没有玩家的背包表现层，仍沿用同一指定解除与自身异常分派。
+pub(crate) fn apc_item_status(r: &mut CharacterRuntime, item: RecoveryItem) -> Result<()> {
+    if let Some(cure) = item.cure
+        && let Some(index) = cure.status
+    {
+        remove_specific(r, index, cure.level)?;
+    } else if let Some(rule) = item.my_status {
+        item_status(r, rule)?;
+    }
+    Ok(())
+}
+
+/// 5BADAE 仅在状态仍存在时发出等级零请求，粒子本身不依赖状态存在。
 pub fn cure(
     player: &mut PlayerCharacter,
     rule: StatusRecovery,
@@ -84,16 +133,8 @@ pub fn cure(
 ) -> Result<()> {
     let r = &mut player.runtime;
     if let Some(index) = rule.status {
-        let kind = ActiveStatus::from_id(index as i32)?;
-        if !r.controlling
-            || r.hp.dead
-            || (rule.level != -1 && r.resources.statuses.get(kind).level(None) > rule.level)
-        {
+        if !remove_specific(r, index, rule.level)? {
             return Ok(());
-        }
-        // 5BADAE 仅在状态仍存在时发出等级零请求，粒子本身不依赖状态存在。
-        if r.has_active_status(kind) {
-            r.remove_active_status(kind, true)?;
         }
         let [x, y, z] = r.position();
         let source =
@@ -178,15 +219,25 @@ impl EquipmentEffects {
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
-        for (hp, amount) in item.amounts() {
+        for (hp, amount) in item
+            .select(|| player.runtime.damage.random_value())
+            .amounts()
+        {
             self.recover(player, hp, amount, pvf, now)?;
         }
         if let Some(rule) = item.cure {
             cure(player, rule, pvf, now)?;
+            // 47F415..47F499 自身指定解除分支直接返回，跳过后续自身异常。
+            if rule.status.is_some() && !rule.party {
+                return Ok(());
+            }
             // 47EF23..47EF46 只清理使用者本人的控制限制。
             if rule.status.is_none() && player.runtime.controlling {
                 player.end_limit_control();
             }
+        }
+        if let Some(rule) = item.my_status {
+            item_status(&mut player.runtime, rule)?;
         }
         Ok(())
     }

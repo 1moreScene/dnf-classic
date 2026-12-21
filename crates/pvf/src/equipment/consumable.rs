@@ -146,6 +146,29 @@ impl Consumable {
     }
 }
 
+/// InventoryHandlers.TryGetCeraVoucherAmount：先按编号判定，再从整数资料首列取有效面额。
+pub(super) fn cera_voucher(id: u32, fields: &ItemFields) -> Option<u32> {
+    if fields.value("[stackable type]") != "[waste]" {
+        return None;
+    }
+    let amount = match id {
+        133 => 5000,
+        134 => 10000,
+        135 => 30000,
+        136 => 50000,
+        190..=192 | 740 => 2000,
+        _ => return None,
+    };
+    Some(
+        fields
+            .value("[int data]")
+            .parse::<u32>()
+            .ok()
+            .filter(|v| (100..=1_000_000_000).contains(v))
+            .unwrap_or(amount),
+    )
+}
+
 impl Stackable {
     /// 客户端和频道使用同一套等级、禁用和塔内资格。实例的到期时间由库存查询负责。
     pub fn usable_in_dungeon(&self, id: u32, level: i32, unix_seconds: i64) -> bool {
@@ -158,7 +181,7 @@ impl Stackable {
         if !self.meets_level_and_enabled(level) {
             return false;
         }
-        if self.consumable.is_some() || self.projectile.is_some() {
+        if self.consumable.is_some() || self.projectile.is_some() || self.cera_voucher.is_some() {
             return !is_tower_temporary_item(id);
         }
         self.recovery

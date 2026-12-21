@@ -36,8 +36,10 @@ impl Session {
                 return Ok(denied);
             }
         }
+        let tx = store.database.transaction()?;
+        let allowance=if crate::premium::active(&tx,id,dnf_pvf::equipment::EXPERT)?{store.equipment.1.premium.skill_allowance}else{0};
         let learned =
-            match dnf_game::skill::learning::prepare(&table, skill, &stored.character, info) {
+            match dnf_game::skill::learning::prepare_with_allowance(&table, skill, &stored.character, info,allowance) {
                 Ok(value) => value,
                 Err(code) => return Ok(vec![0, if code == 770 { 0x16 } else { 0x12 }]),
             };
@@ -46,7 +48,6 @@ impl Session {
         } = learned;
         let mut next = data.clone();
         learned.install(&mut next)?;
-        let tx = store.database.transaction()?;
         if tx.execute(
             "UPDATE character_progress SET skill_points=?1
              WHERE character_id=?2 AND skill_points=?3 AND EXISTS(
@@ -79,6 +80,15 @@ impl Session {
             params![level, id, skill, level - 1, slot],
         )? != 1 {
             return Ok(denied);
+        }
+        if let Some(required) =
+            dnf_game::skill::learning::student_level(&table, stored.character.growth, level - 1)
+            && required > i64::from(stored.character.level)
+        {
+            tx.execute(
+                "INSERT INTO character_premium_skills VALUES(?1,?2,?3,?4,?5)",
+                params![id, skill, level, required, info.sp - sp],
+            )?;
         }
         tx.commit()?;
         store.parties.slots_changed(self.actor_id, &next);

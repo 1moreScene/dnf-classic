@@ -187,44 +187,6 @@ impl Operation {
         }
     }
 
-    /// 对齐软件和 GPU 的分轴最近邻采样。只有不会对输出产生任何贡献的加法区块才可省去。
-    fn covers_additive_tile(&self, tile: Rect) -> bool {
-        let Self::Sprite {
-            sprite,
-            position,
-            offset,
-            style,
-            outline: false,
-        } = self
-        else {
-            return true;
-        };
-        if style.effect != 2
-            || style.effect_rgb.is_some()
-            || style.rotation != 0.
-            || style.flip != 0
-            || style.scale[0].abs() == 1. && style.scale[1] == 1.
-        {
-            return true;
-        }
-        let mut range = [0usize; 4];
-        for axis in 0..2 {
-            let size = [sprite.width, sprite.height][axis] as f64;
-            let sample = |pixel: i32| {
-                ((f64::from(pixel) + 0.5 - f64::from(position[axis]))
-                    / f64::from(style.scale[axis])
-                    - f64::from(offset[axis])
-                    - f64::from(sprite.trim[axis]))
-                .floor()
-            };
-            let a = sample(tile[axis]);
-            let b = sample(tile[axis] + tile[axis + 2] - 1);
-            range[axis] = a.min(b).clamp(0., size) as usize;
-            range[axis + 2] = (a.max(b) + 1.).clamp(0., size) as usize;
-        }
-        sprite.additive_visible(range, style.rgba[3])
-    }
-
     /// 按实际源区段确认缓存块被完全遮挡；图像透明边角不妨碍其内部的不透明区域。
     fn opaque(&self, region: Rect) -> bool {
         match self {
@@ -487,7 +449,11 @@ pub(super) struct Frame {
     backdrop: Backdrop,
     screen: Rect,
     columns: usize,
+    // 缩放加法层每列共用同一段源图横坐标。
+    source_columns: Vec<[usize; 2]>,
     rows: usize,
+    pub(super) world_images: Vec<usize>,
+    pub(super) camera: [i32; 2],
     pub(super) current: Vec<Command>,
     previous: Vec<Command>,
     pub(super) tiles: Vec<Vec<usize>>,
@@ -530,7 +496,10 @@ impl Frame {
             backdrop: Backdrop::default(),
             screen: [0, 0, width as i32, height as i32],
             columns,
+            source_columns: vec![[0; 2]; columns],
             rows,
+            world_images: Vec::new(),
+            camera: [0; 2],
             current: Vec::new(),
             previous: Vec::new(),
             tiles: vec![Vec::new(); columns * rows],
@@ -546,9 +515,20 @@ impl Frame {
 
     /// 清空复用的容器，保留上一帧用于精确比较。
     pub(super) fn begin(&mut self) {
+        self.world_images.clear();
         self.current.clear();
         for tile in &mut self.tiles {
             tile.clear();
+        }
+    }
+
+    /// 记录同一镜头下未被屏幕裁掉的图块。其它镜头仍使用已有屏幕坐标。
+    pub(super) fn push_world(&mut self, operation: Operation, camera: [i32; 2]) {
+        let index = self.current.len();
+        self.push(operation, None);
+        if self.current.len() != index && (self.world_images.is_empty() || self.camera == camera) {
+            self.camera = camera;
+            self.world_images.push(index);
         }
     }
 
@@ -581,35 +561,76 @@ impl Frame {
         });
         let x_end = (bounds[0] + bounds[2]) as usize;
         let y_end = (bounds[1] + bounds[3]) as usize;
-        // 已取样的命中层不参与不透明遮挡剔除，覆盖范围也已裁剪。按行登记即可。
-        if matches!(self.current[index].operation, Operation::Hit(..)) {
-            let left = bounds[0] as usize / TILE;
-            let right = x_end.div_ceil(TILE);
-            for y in bounds[1] as usize / TILE..y_end.div_ceil(TILE) {
+        let cols = bounds[0] as usize / TILE..x_end.div_ceil(TILE);
+        let rows = bounds[1] as usize / TILE..y_end.div_ceil(TILE);
+        let op = &self.current[index].operation;
+        // 加法不会遮挡底层。只对放缩且跨行跨列的贴图检查透明空块，按轴复用源区间。
+        if let Operation::Sprite {
+            sprite,
+            position,
+            offset,
+            style,
+            outline: false,
+        } = op
+            && style.effect == 2
+            && style.effect_rgb.is_none()
+            && style.rotation == 0.
+            && style.flip == 0
+            && (style.scale[0].abs() != 1. || style.scale[1] != 1.)
+            && bounds[2] > TILE as i32
+            && bounds[3] > TILE as i32
+        {
+            let range = |axis: usize, tile: usize| {
+                let size = [sprite.width, sprite.height][axis] as f64;
+                let sample = |pixel: i32| {
+                    ((f64::from(pixel) + 0.5 - f64::from(position[axis]))
+                        / f64::from(style.scale[axis])
+                        - f64::from(offset[axis])
+                        - f64::from(sprite.trim[axis]))
+                    .floor()
+                };
+                let a = sample((tile * TILE) as i32);
+                let b = sample(((tile + 1) * TILE).min(self.screen[axis + 2] as usize) as i32 - 1);
+                [
+                    a.min(b).clamp(0., size) as usize,
+                    (a.max(b) + 1.).clamp(0., size) as usize,
+                ]
+            };
+            for x in cols.clone() {
+                self.source_columns[x] = range(0, x);
+            }
+            for y in rows {
+                let [top, bottom] = range(1, y);
+                for x in cols.clone() {
+                    let [left, right] = self.source_columns[x];
+                    if sprite.additive_visible([left, top, right, bottom], style.rgba[3]) {
+                        self.tiles[y * self.columns + x].push(index);
+                    }
+                }
+            }
+            return;
+        }
+        if matches!(op, Operation::Hit(..))
+            || matches!(op, Operation::Sprite { style, .. } if style.effect == 2)
+        {
+            for y in rows {
                 let row = y * self.columns;
-                for tile in &mut self.tiles[row + left..row + right] {
+                for tile in &mut self.tiles[row + cols.start..row + cols.end] {
                     tile.push(index);
                 }
             }
             return;
         }
-        for y in bounds[1] as usize / TILE..y_end.div_ceil(TILE) {
-            for x in bounds[0] as usize / TILE..x_end.div_ceil(TILE) {
-                let rect = intersection(
-                    [
-                        (x * TILE) as i32,
-                        (y * TILE) as i32,
-                        TILE as i32,
-                        TILE as i32,
-                    ],
-                    self.screen,
-                );
-                if bounds[2] > TILE as i32
-                    && bounds[3] > TILE as i32
-                    && !self.current[index].operation.covers_additive_tile(rect)
-                {
-                    continue;
-                }
+        for y in rows {
+            for x in cols.clone() {
+                let left = (x * TILE) as i32;
+                let top = (y * TILE) as i32;
+                let rect = [
+                    left,
+                    top,
+                    (self.screen[2] - left).min(TILE as i32),
+                    (self.screen[3] - top).min(TILE as i32),
+                ];
                 let tile = &mut self.tiles[y * self.columns + x];
                 if contains(bounds, rect) && self.current[index].operation.opaque(rect) {
                     tile.clear();
@@ -682,9 +703,14 @@ impl Frame {
             let single = ids.len() == 1 && style.flip == 0;
             if single {
                 let cmd = &self.current[ids[0]];
+                // 镜头改变投影的落点，原图、局部偏移和样式相同时仍可共用局部坐标取样。
+                let moved = self.previous.get(ids[0]).is_some_and(|old| {
+                    matches!(&old.operation, Operation::Sprite {
+                        sprite: source, offset, style: old_style, outline: false, ..
+                    } if same_sprite(sprite, source) && *offset == key.offset && old_style == style)
+                });
                 let reuse = previous.contains_key(&key)
-                    || (self.previous.get(ids[0]) == Some(cmd)
-                        && self.regions.iter().any(|&r| contains(r, cmd.bounds)));
+                    || (moved && self.regions.iter().any(|&r| contains(r, cmd.bounds)));
                 if style.rotation == 0. || !reuse {
                     continue;
                 }
@@ -930,6 +956,36 @@ impl Frame {
         (area > self.screen[2] as usize * self.screen[3] as usize).then_some(end)
     }
 
+    /// 全屏移动时，只清除仍需底色的连续块。其它块已被不透明图层完全覆盖。
+    fn clear_visible(&self, canvas: &mut Canvas, color: u32) {
+        let fill = color & 0x00ff_ffff;
+        for (row, tiles) in self.tiles.chunks_exact(self.columns).enumerate() {
+            let top = row * TILE;
+            let bottom = (top + TILE).min(canvas.height);
+            let mut x = 0;
+            while x < self.columns {
+                if tiles[x].first() != Some(&0) {
+                    x += 1;
+                    continue;
+                }
+                let left = x * TILE;
+                x += 1;
+                while x < self.columns && tiles[x].first() == Some(&0) {
+                    x += 1;
+                }
+                let right = (x * TILE).min(canvas.width);
+                if left == 0 && right == canvas.width {
+                    canvas.pixels[top * canvas.width..bottom * canvas.width].fill(fill);
+                } else {
+                    for y in top..bottom {
+                        let line = y * canvas.width;
+                        canvas.pixels[line + left..line + right].fill(fill);
+                    }
+                }
+            }
+        }
+    }
+
     /// 软件后端只回放变化区域。
     fn rasterize(&mut self, canvas: &mut Canvas) {
         let original_clip = canvas.clip;
@@ -980,6 +1036,14 @@ impl Frame {
                     self.backdrop.end = index;
                 }
                 if !self.used[index] {
+                    continue;
+                }
+                if index == 0
+                    && command.clip.is_none()
+                    && region == self.screen
+                    && let Operation::Clear(color) = command.operation
+                {
+                    self.clear_visible(canvas, color);
                     continue;
                 }
                 let bounds = intersection(command.bounds, region);
@@ -1205,6 +1269,55 @@ mod tests {
                     assert_eq!(Arc::ptr_eq(&old, &image), step == 1);
                 }
                 previous = Some(image);
+            }
+        }
+    }
+
+    /// 单个旋转投影跟随镜头平移，落点变化时仍应在下一帧建立并复用局部取样。
+    #[test]
+    fn moving_projection_reuses_local_pixels() {
+        let sprite = Sprite {
+            width: 23,
+            height: 41,
+            canvas: [24, 42],
+            trim: [1, 0],
+            pixels: Arc::new((0..23 * 41).map(|i| [15, 90, 212, i as u8]).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(127, 95).unwrap();
+        let mut direct = Canvas::new(127, 95).unwrap();
+        let mut old = None;
+        for step in 0..4 {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut direct] {
+                canvas.clear(0x334455 + step);
+                canvas.rect(0, 0, 64, 95, [14, 21, 35, 255]);
+                canvas.sprite_anchored(
+                    &sprite,
+                    [98 - step as i32 * 3, 30],
+                    [-10, -20],
+                    SpriteStyle {
+                        rotation: 0.4,
+                        scale: [1., 0.3],
+                        ..Default::default()
+                    },
+                );
+            }
+            cached.finish_frame();
+            assert_eq!(cached.pixels, direct.pixels);
+            if step > 0
+                && let Some(frame) = &cached.retained
+            {
+                let image = frame
+                    .samples
+                    .values()
+                    .next()
+                    .expect("镜头移动时没有缓存投影");
+                if let Some(last) = &old {
+                    assert!(Arc::ptr_eq(last, image));
+                }
+                old = Some(image.clone());
             }
         }
     }

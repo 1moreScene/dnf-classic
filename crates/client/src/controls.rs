@@ -728,7 +728,6 @@ impl Scene {
                 continue;
             }
             let profile_start = canvas.profile_start();
-            let spec = self.specs[index].clone();
             let outer_clip = self.visual_clips.get(&index).map(|rect| {
                 canvas.intersect_clip([
                     x.saturating_add(rect[0]),
@@ -737,8 +736,13 @@ impl Scene {
                     rect[3],
                 ])
             });
-            match spec {
+            // 技能槽登记命中时要可变借用场景，其余图片与动画只借用声明。
+            if matches!(self.specs[index], Parameters::Image(_)) && self.skill_slots.contains_key(&index) {
+                self.draw_skill_slot(index, assets, canvas)?;
+            }
+            match &self.specs[index] {
                 Parameters::Text(style) => {
+                    let style = *style;
                     if let Some(&rect) = self.activation_rects.get(&index) {
                         self.add_hit(index, 0, rect, Action::Activate);
                         if let Some(image) = self.activation_hover.get(&index)
@@ -799,9 +803,6 @@ impl Scene {
                     } else {
                         [x, y]
                     };
-                    if self.skill_slots.contains_key(&index) {
-                        self.draw_skill_slot(index, assets, canvas)?;
-                    }
                     let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);
                     let sprite = assets.sprite(&image_ref.path, image_ref.frame)?;
                     if let Some(&color) = self.sprite_outlines.get(&index) {
@@ -821,6 +822,13 @@ impl Scene {
                     } else if self.tiled_images.contains(&index) {
                         let [w, h] = self.states[index].size.expect("tile size");
                         canvas.tile(&sprite, [x, y, w, h]);
+                    } else if self.tile_controls.contains(&index)
+                        && self.states[index].image_transform.is_none()
+                        && self.states[index].image_rgb == [255; 3]
+                        && self.states[index].alpha == 255 && self.states[index].alpha_ref == 0
+                        && image.effect == 0
+                    {
+                        canvas.map_tile(&sprite, [x, y], self.tile_camera);
                     } else {
                         let ([ax,ay],scale)=self.states[index].image_transform.unwrap_or(([0;2],[1.;2]));
                         canvas.sprite_anchored(
@@ -841,6 +849,7 @@ impl Scene {
                     }
                 }
                 Parameters::Button(button) => {
+                    let button = button.clone();
                     self.draw_button(
                         assets,
                         canvas,
@@ -851,6 +860,8 @@ impl Scene {
                     )?;
                 }
                 Parameters::TextButton { button, string_id } => {
+                    let button = button.clone();
+                    let string_id = *string_id;
                     let rect = self.draw_button(
                         assets,
                         canvas,
@@ -888,6 +899,7 @@ impl Scene {
                     font.button_label(canvas, &text, rect, self.button_state(index, 0, rect))?;
                 }
                 Parameters::CheckBox { button, .. } => {
+                    let button = button.clone();
                     self.draw_check(assets, canvas, (index, 0), &button, [x, y], None)?
                 }
                 Parameters::BasicCheckBox { .. } => self.draw_check(
@@ -902,6 +914,7 @@ impl Scene {
                     None,
                 )?,
                 Parameters::RadioButton { path, options, .. } => {
+                    let (path, options) = (path.clone(), options.clone());
                     for (part, option) in options.iter().enumerate() {
                         self.draw_check(
                             assets,
@@ -1074,7 +1087,7 @@ impl Scene {
                         .filter(|(owner, _)| self.window_focused
                             && self.hit().is_some_and(|(i, _)| i == owner.index())
                             && self.pointer.is_some_and(|p| self.window_allows_hover(owner.index(), p)))
-                        .map_or(&spec, |(_, hover)| hover);
+                        .map_or(spec, |(_, hover)| hover);
                     Self::draw_numbers(
                         assets,
                         canvas,
@@ -1108,7 +1121,7 @@ impl Scene {
                     }
                 }
                 Parameters::EditBox(spec) => {
-                    if let Some(bg) = spec.background {
+                    if let Some(bg) = &spec.background {
                         canvas.sprite(&assets.sprite(&bg.path, bg.frame)?, x, y);
                     }
                     let [w, h] = self.states[index].size.unwrap_or(spec.size);
@@ -1146,12 +1159,13 @@ impl Scene {
                         up.canvas[0],
                         up.canvas[1] + down.canvas[1] + thumb.canvas[1],
                     ]);
-                    self.draw_scroll(assets, canvas, index, &spec, [x, y, w, h], false)?;
+                    self.draw_scroll(assets, canvas, index, &spec.clone(), [x, y, w, h], false)?;
                 }
                 Parameters::BasicListBox(config) => {
-                    self.draw_list(assets, font, canvas, index, &config, [x, y])?
+                    self.draw_list(assets, font, canvas, index, &config.clone(), [x, y])?
                 }
                 Parameters::BasicComboBox(config) => {
+                    let config = config.clone();
                     let width = self.states[index]
                         .size
                         .map_or(config.list.width, |s| s[0])

@@ -14,19 +14,8 @@ use std::collections::BTreeMap;
 
 /// NPC 与玩家分解商店在扣除装备前共用禁用内容和绑定类型检查。
 pub(super) fn can_disjoint(store:&Store,m:&Item,space:u8)->Result<bool>{
-                let f = store.equipment.item_info(&store.archive, m.id)?;
-                if !matches!(
-                    f.value("[attach type]"),
-                    "" | "[free]" | "[trade]" | "[sealing]" | "[sealing trade]"
-                ) || f.value("[equipment type]").is_empty()
-                    || f.args("[impossible contents]")
-                        .iter()
-                        .any(|x| matches!(&**x, "disjoint" | "[disjoint]"))
-                {
-                    return Ok(false);
-                }
-
-    Ok(space!=7||matches!(f.value("[equipment type]"),"[artifact red]"|"[artifact blue]"|"[artifact green]"))
+    let fields = store.equipment.item_info(&store.archive, m.id)?;
+    Ok(dnf_game::inventory::can_disjoint(&fields, space))
 }
 impl Session {
     /// ExpertManagementHandlers。机器与学习列表互斥，放弃次数独立于可删除的职业记录。

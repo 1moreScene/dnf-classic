@@ -267,6 +267,9 @@ pub struct Scene {
     pub(crate) fullscreen_cutscene: bool,
     // 当前画面本地玩家的主体控件及世界坐标，不能使用最后绘制的角色代替。
     pub(crate) local_body: Option<(ControlId, [i32; 3])>,
+    // 静态 TIL 声明位于同一段控件中，共用本帧镜头。
+    pub(crate) tile_controls: std::ops::Range<usize>,
+    pub(crate) tile_camera: [i32; 2],
     // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
     pub(crate) map_animations: Vec<Option<ControlId>>,
     /// 4911EC 每条地图背景动画只登记一份时钟和一个固定的横向平铺周期。
@@ -520,6 +523,8 @@ impl Scene {
             local_body: None,
             foreground: 0..0,
             blind: None,
+            tile_controls: 0..0,
+            tile_camera: [0; 2],
             map_animations: vec![],
             actor_objects: Default::default(),
             dialog_colors: Default::default(),
@@ -554,6 +559,13 @@ impl Scene {
     /// 创建单个控件并返回稳定句柄，失败时不留下半初始化对象。
     pub fn add_control(&mut self, control: Control, assets: &mut Assets) -> Result<ControlId> {
         let spec = control.parameters()?;
+        self.add_prepared(control, spec, assets)
+    }
+
+    /// 静态图块可复用已解析参数，控件状态与普通入口完全相同。
+    pub(crate) fn add_prepared(
+        &mut self, control: Control, spec: Parameters, assets: &mut Assets,
+    ) -> Result<ControlId> {
         let mut state = State {
             alive: true,
             checked: false,

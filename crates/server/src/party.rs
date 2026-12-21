@@ -793,6 +793,7 @@ impl PartyRegistry {
         minimum: i32,
         leases: &std::collections::BTreeSet<i64>,
         town: &mut TownPresence,
+        selection: Vec<Frame>,
     ) -> Result<u8> {
         if party.host() != actor {
             return Ok(8);
@@ -837,11 +838,13 @@ impl PartyRegistry {
             self.broadcast(party, &notification(wire::USERINFO, body));
         }
         self.broadcast(party, &notification(HOST_INFO, vec![party.leader]));
-        // 42991B 的普通模式未启用地狱资格检查，没有不符合条件的成员。
-        self.broadcast(
-            party,
-            &notification(town::WORLD_MAP_NOTIFICATION, vec![0; 6]),
-        );
+        // ResetSoloHell 只在成功打开单人选图时重置，离队本身不改变累计。
+        if party.actors().count() == 1 {
+            self.hell_progress.remove(&party.id);
+        }
+        for frame in selection {
+            self.broadcast(party, &frame);
+        }
         Ok(0)
     }
     /// 选图返回恢复原位置和活动状态。重发 23 时先恢复身份，避免移动使已移除对象复活。

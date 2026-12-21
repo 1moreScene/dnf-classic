@@ -53,6 +53,7 @@ impl Pair<'_> {
         if self.attack().is_none()
             || self.target.dead
             || self.target.local_grass()
+            || (self.target.is_bound_seal() && !self.target.map_target())
             || !self.target.damage_box_enabled
             || !bounds.origin[0].is_finite()
             || bounds.size.iter().any(|v| *v < 0.)

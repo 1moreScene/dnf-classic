@@ -29,6 +29,7 @@ pub struct EquipmentPartSet {
 
 #[derive(Debug, Default)]
 pub struct AvatarRules {
+    pub premium: PremiumRules,
     pub enchanter: Enchanter,
     expert_jobs: BTreeMap<u32, ExpertJob>,
     pub stackables: BTreeMap<u32, Stackable>,
@@ -200,6 +201,7 @@ impl AvatarRules {
     /// 所有部位套装保留说明，只有装扮部位另读参与属性合并的 Ability。
     pub(super) fn load(archive: &Archive) -> Result<Self> {
         let mut rules = Self::default();
+        rules.premium = PremiumRules::load(archive)?;
         let mut r = Reader::new(&archive.read("etc/equipmentpartset.etc")?)?;
         while r.more() {
             expect(&mut r, "[equipment part set]")?;
@@ -274,6 +276,7 @@ impl AvatarRules {
             let fields = super::info::catalog_fields(&path, &raw).with_context(|| format!("STK {id}: {path}"))?;
             let mut stackable = Stackable::read(path.clone(), &fields)
                 .with_context(|| format!("stackable {id}: {path}"))?;
+            stackable.cera_voucher = super::consumable::cera_voucher(id, &fields);
             // 客户端、频道与 APC 共用物品工厂的恢复参数，保留原始 STK 标签。
             if let Some(rule) = RecoveryItem::from_factory(id, &fields)? {
                 stackable.recovery = Some(Box::new(rule));

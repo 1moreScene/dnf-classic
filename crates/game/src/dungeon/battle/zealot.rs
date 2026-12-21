@@ -60,6 +60,7 @@ pub(super) fn believer(id: u16) -> bool {
 /// 83594F 传入的等级取自施法结束前的状态 0Ah。
 pub(super) const TOMBSTONE_LEVEL: i32 = 10;
 pub(super) struct Native {
+    pub hall: Option<city_hall::Parameters>,
     pub rain: Option<crate::passive_object::tombstone::Rain>,
     pub extra: BTreeMap<usize, Motion>,
     pub parameter: Option<i32>,
@@ -69,6 +70,7 @@ pub(super) struct Native {
 }
 #[derive(Default)]
 pub(super) struct Instance {
+    pub hall: Option<Box<city_hall::Instance>>,
     pub shower: Option<crate::passive_object::tombstone::Shower>,
     received_rain: bool,
     pub barrier: u8,
@@ -185,6 +187,9 @@ impl Monster {
             self.native.received_rain = false;
         }
         self.native.received_warning = false;
+        if self.hall().is_some() {
+            return self.city_hall_state(previous, now);
+        }
         if vehicle::vehicle(self.info.monster_index) {
             return self.vehicle_state(previous, now);
         }

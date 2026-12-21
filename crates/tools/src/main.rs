@@ -647,6 +647,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
         serde_json::from_str(include_str!("../../../docs/pvf-script/mm-meanings.json"))?;
     let map_meanings: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/map-meanings.json"))?;
+    let wdm_meanings: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/wdm-meanings.json"))?;
     let dgn_meanings: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/dgn-meanings.json"))?;
     let etc_meanings: BTreeMap<String, String> =
@@ -703,6 +705,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             group.files_with_lexical_errors,
             if ext == ".als" {
                 "七份 ALS 均由 AnimationLayerScript 读取。首帧图层播放与其他命令的执行范围见[开场漫画与教学副本](../../../resources/opening.md)。"
+            } else if ext == ".wdm" {
+                "选图入口的实际读取范围见 [WDM 与地下城选择](../../wdm.md)。下表包含归档中未登记的文件。"
             } else if ext == ".mm" {
                 "四份 MM 由 MiniMap 读取。区域投影和名称查询的使用范围见[底栏菜单和窗口](../../../resources/hud-navigation.md)。"
             } else if ext == ".mob" {
@@ -793,6 +797,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     etc_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".map" {
                     map_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
+                } else if ext == ".wdm" {
+                    wdm_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".dgn" {
                     dgn_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".atk" {

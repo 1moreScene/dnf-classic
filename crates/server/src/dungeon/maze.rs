@@ -36,6 +36,10 @@ pub(super) fn candidates(
     }
     let mut groups: [Vec<usize>; 3] = Default::default();
     for (i, m) in entry.script().mazes.iter().enumerate() {
+        // SealMap 与 SealX/Y 只属于该布局，不能从另一份任务迷宫借用。
+        if (ticket || random) && entry.script().seal(i).is_none() {
+            continue;
+        }
         let Some((kind, key, minimum)) = m.quest_connection.filter(|v| v.0 != -1) else {
             groups[2].push(i);
             continue;
@@ -45,7 +49,7 @@ pub(super) fn candidates(
             continue;
         }
         let key = u16::try_from(key)?;
-        if members > 1
+        if (members > 1 || random)
             && store
                 .quests
                 .get(&key)

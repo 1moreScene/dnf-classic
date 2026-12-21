@@ -85,7 +85,7 @@ impl Store {
             return Ok(None);
         };
         for item in &plan {
-            self.check_item(&row.character, space, item, 0)?;
+            self.check_item(&row.character, space, item, 0, false)?;
             tx.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,avatar_sockets,acquired_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional", params![row.id, space, item.slot, item.id, item.additional, item.durability, item.sealed, item.avatar_sockets, acquired, expires])?;
         }
         let items = self
@@ -120,6 +120,12 @@ impl Session {
         frames: &[Frame],
     ) -> Result<()> {
         self.install_updates(store, frames)?;
+        if frames
+            .iter()
+            .any(|f| f.opcode == dnf_protocol::inventory::PREMIUM && f.body.starts_with(&[2, 0]))
+        {
+            self.premium_deadlines = crate::premium::deadlines(&store.database, id)?;
+        }
         store.parties.slots_changed(
             self.actor_id,
             self.loading_data.as_ref().context("missing player data")?,
@@ -134,7 +140,7 @@ impl Session {
     }
 
     /// 只向已进入城镇的本会话角色发放，按脚本分栏验证数量，整笔入库。
-    fn claim_transaction(&self, store: &Store, reader: Reader<'_>) -> Result<Option<(i64, Frame)>> {
+    fn claim_transaction(&self, store: &Store, reader: Reader<'_>) -> Result<Option<(i64, Vec<Frame>)>> {
         let dnf_protocol::inventory::ClaimItem { id, selection, amount } =
             dnf_protocol::inventory::ClaimItem::read(reader)?;
         let row = self.selected.as_ref().context("未选中角色")?;
@@ -165,7 +171,8 @@ impl Session {
             !Store::read_growth(&tx, &mut row.clone())?,
             "角色资料正在变更"
         );
-        let Some(frame) = store.store_item(&tx, row, id, amount, 0, selection.unwrap_or_default())?
+        let Some(frame) =
+            store.grant_requested_item(&tx, row, id, amount, selection.unwrap_or_default())?
         else {
             return Ok(None);
         };
@@ -173,17 +180,20 @@ impl Session {
         Ok(Some((row.id, frame)))
     }
 
-    /// 成功后先同步服务端快照，再由频道按顺序回送应答和 NOTI14。
+    /// 应答后的终帧为原物品更新或最后一条契约通知，其他同事务通知优先发送。
     pub(super) fn claim_item(
         &mut self,
         store: &mut Store,
         reader: Reader<'_>,
+        before: &mut Vec<Frame>,
         frames: &mut Vec<Frame>,
     ) -> Result<ClaimResult> {
         match self.claim_transaction(store, reader) {
-            Ok(Some((id, frame))) => {
-                self.install_grant(store, id, std::slice::from_ref(&frame))?;
-                frames.push(frame);
+            Ok(Some((id, mut changes))) => {
+                self.install_grant(store, id, &changes)?;
+                let last=changes.iter().rposition(|f|f.opcode==dnf_protocol::inventory::PREMIUM).unwrap_or(0);
+                frames.push(changes.remove(last));
+                before.extend(changes);
                 Ok(ClaimResult::Granted)
             }
             Ok(None) => Ok(ClaimResult::Full),

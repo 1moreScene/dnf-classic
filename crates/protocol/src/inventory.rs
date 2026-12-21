@@ -81,7 +81,7 @@ impl ClaimItem {
 }
 
 impl crate::Client {
-    /// 成功时等待本次领取的 NOTI14，库存仍由公共通知入口更新。
+    /// 领取等到当前物品的 NOTI14 或整包最后的契约通知，统一由通知入口更新。
     pub fn claim_item(&mut self, request: ClaimItem) -> Result<ClaimResult> {
         let id = request.id;
         self.send(CLAIM_ITEM, &request.body()?)?;
@@ -89,8 +89,14 @@ impl crate::Client {
             [0] => Ok(ClaimResult::Rejected),
             [2] => Ok(ClaimResult::Full),
             [1] => {
-                self.wait_matching(0, UPDATE_ITEM_LIST, |frame| {
-                    if !matches!(frame.body.first(), Some(0 | 1)) {
+                self.wait_until(|frame| {
+                    if frame.kind != 0 {
+                        return Ok(false);
+                    }
+                    if frame.opcode == PREMIUM && frame.body.starts_with(&[2, 0]) {
+                        return Ok(true);
+                    }
+                    if frame.opcode != UPDATE_ITEM_LIST || !matches!(frame.body.first(), Some(0 | 1)) {
                         return Ok(false);
                     }
                     Ok(ItemList::parse(&frame.body, false)?

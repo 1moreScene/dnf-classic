@@ -131,6 +131,7 @@ impl CNRDItemInventoryWindow {
                 )?;
             }
             scene.item_slot(frame.first, position, 1, 0, slot, item);
+            scene.draw_disjoint_selection(assets, 0, slot, item, position)?;
         }
         for slot in 0..10 {
             let number = slot as u8 + 9;
@@ -283,6 +284,19 @@ pub fn item_icon(
     }
     let icon = catalog.icon(item)?;
     layout::image(scene, assets, name, &icon.path, icon.frame, position)?;
+    Ok(())
+}
+
+/// 986914..986971 的任务选中光和打勾前景。A0FE8D 的对白只在图标原点画前景。
+pub(super) fn selection_mark(
+    scene: &mut Scene, assets: &mut Assets, prefix: &str, [x, y]: [i32; 2], dialog: bool,
+) -> Result<()> {
+    let path = "interface/itemselect.img";
+    let pos = if dialog { [x, y] } else { [x - 3, y - 3] };
+    if !dialog {
+        layout::additive_image(scene, assets, &format!("{prefix}:selected-light"), path, 0, pos)?;
+    }
+    layout::image(scene, assets, &format!("{prefix}:selected"), path, 1, pos)?;
     Ok(())
 }
 

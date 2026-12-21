@@ -39,6 +39,15 @@ impl Resources {
         })
     }
 
+    /// BuildHellEntryMessages 的 STK 名称沿用与客户端同一份 stackable.txt。
+    pub fn stackable_text(&self) -> Result<Cow<'static, [u8]>> {
+        Ok(match self {
+            Self::Files(path) => fs::read(path.with_file_name("Strings").join("stackable.txt"))?.into(),
+            #[cfg(feature = "packaged")]
+            Self::Embedded => Cow::Borrowed(include_bytes!("../../../dnf-client/Strings/stackable.txt")),
+        })
+    }
+
     /// 读取任务信件所在的 quest.txt。
     pub fn quest_text(&self) -> Result<Cow<'static, [u8]>> {
         Ok(match self {

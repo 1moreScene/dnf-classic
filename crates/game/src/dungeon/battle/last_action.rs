@@ -1,0 +1,405 @@
+//! 7AD2D2 和 4ADA00 都登记独立末动作。子物件的行为经原有 15、33、16、17 流程执行。
+use super::*;
+use crate::action::{Candidate, Command, Identity, SpawnSummon};
+use crate::passive_object::ObjectDefinition;
+use dnf_protocol::peer::{
+    MAP_OBJECT_NETWORK, StationaryObjectPacket, SummonActor, SummonActorPacket, SummonOptions,
+    SummonPacket, passive_network,
+};
+
+/// 16 到达时短动画可能已结束。仅保留创建时按 ACT 解析的召唤资料，用完即撤销。
+pub(super) struct Source {
+    controller: u16,
+    packet: SummonPacket,
+    waiting_for_behavior: bool,
+}
+
+/// AEBD44…AEC1B1 的无召唤阵分支。被动对象直接读声明等级，使用七字节 ACT 参数。
+fn packet(source: Identity, s: &SpawnSummon) -> Result<SummonPacket> {
+    SummonActorPacket {
+        source,
+        identity: [u16::MAX; 2],
+        team: s.team.try_into()?,
+        index: s.index.try_into()?,
+        level: s.level.try_into()?,
+        right: s.right,
+        position: [
+            s.position[0].try_into()?,
+            s.position[1].try_into()?,
+            s.position[2].try_into()?,
+        ],
+        stat: 0,
+        actor: SummonActor::Monster(s.jump.map(|j| j.encode())),
+        options: SummonOptions::action(s.duration, false),
+    }
+    .monster_packet()
+}
+
+impl Source {
+    /// 只登记当前实例实际声明的固定召唤。登记本身不触发行为，也不推进战斗随机序列。
+    pub(super) fn load(
+        controller: u16,
+        me: Candidate,
+        def: &ObjectDefinition,
+    ) -> Result<Option<Self>> {
+        let Some(id) = me.network else {
+            return Ok(None);
+        };
+        for cmd in def.commands() {
+            if let Command::Summon(s) = cmd
+                && let Some(spec) = s.fixed_monster(me)?
+            {
+                return Ok(Some(Self {
+                    controller,
+                    packet: packet(id, &spec)?,
+                    waiting_for_behavior: def.external_only(),
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// FFFF 可靠行为送达，或本机触发器已经实际完成了召唤指令。
+    pub(super) fn triggered(&mut self, spec: &SpawnSummon) -> Result<()> {
+        ensure!(
+            packet(self.packet.source, spec)? == self.packet,
+            "ACT summon declaration mismatch"
+        );
+        self.waiting_for_behavior = false;
+        Ok(())
+    }
+
+    /// 网络实例号由控制者分配，其余字段必须与源物件及原 ACT 一致。
+    pub(super) fn accepts(&self, sender: u16, p: &SummonPacket) -> bool {
+        if self.waiting_for_behavior || self.controller != sender || p.monsters.len() != 1 {
+            return false;
+        }
+        let mut expected = self.packet.clone();
+        expected.monsters[0].identity = p.monsters[0].identity;
+        *p == expected
+    }
+}
+
+impl Monster {
+    /// 7AD2D2…7AD41D 进入状态 5 后创建一次独立 ACT。其后的动作帧仍按当前房间存活对象检查。
+    pub(super) fn advance_last_action<'a>(
+        &mut self,
+        controller: bool,
+        others: impl Iterator<Item = &'a Monster>,
+    ) -> Result<()> {
+        let Some(definition) = self.data.last_action.clone() else {
+            return Ok(());
+        };
+        let id = self.identity();
+        let Some(death) = &mut self.death else {
+            return Ok(());
+        };
+        let start = !death.last_started;
+        if !start
+            && !self
+                .objects
+                .instances
+                .iter()
+                .any(|o| o.definition.is_pooled())
+        {
+            return Ok(());
+        }
+        let scene = others.filter_map(Monster::object_candidate).collect();
+        self.objects.install_last_scene(id, scene);
+        if start {
+            let remote = std::mem::replace(&mut self.objects.remote, !controller);
+            let result = self.objects.stationary_with_binding(
+                crate::passive_object::ObjectSpawn {
+                    definition,
+                    level: 0,
+                    master: Some(crate::action::Key::Monster(id)),
+                },
+                death.origin,
+                death.right,
+                death.at,
+                Some((MAP_OBJECT_NETWORK, Some(id[1]))),
+            );
+            self.objects.remote = remote;
+            result?;
+            death.last_started = true;
+        }
+        Ok(())
+    }
+
+    /// 末动作在 21h 域复用父对象的 UID。校验静止子对象的声明、方向、等级和出生坐标。
+    fn matches_last_child(&self, p: &StationaryObjectPacket<0>) -> bool {
+        let (Some(def), Some(death)) = (&self.data.last_action, &self.death) else {
+            return false;
+        };
+        let mut me = Candidate {
+            position: death.origin,
+            right: death.right,
+            level: 0,
+            ..self.instance_candidate()
+        };
+        for cmd in def.commands() {
+            match cmd {
+                Command::Direction(dir) => me.right = dir.unwrap_or(!me.right),
+                Command::Create(c) if c.particle.is_empty() && c.index == u32::from(p.index) => {
+                    let mut creation = c.clone();
+                    creation.place(me, me, me);
+                    if creation.level == p.parameter
+                        && creation.direction == Some(p.direction)
+                        && creation.position == p.position.map(i32::from)
+                    {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+}
+
+impl Battle {
+    /// 944CEE 的独立静止物件直接入来源的物件场景。攻击控制权与父怪物的死亡确认分开。
+    fn install_last_child(
+        &mut self,
+        pvf: &Archive,
+        i: usize,
+        controller: u16,
+        p: &StationaryObjectPacket<0>,
+        now: i32,
+    ) -> Result<()> {
+        let def = Arc::new(ObjectDefinition::load(pvf, p.index.into())?);
+        let remote = controller != self.local_actor();
+        let world = &mut self.monsters[i].objects;
+        let old = std::mem::replace(&mut world.remote, remote);
+        let created = world.stationary_with_binding(
+            crate::passive_object::ObjectSpawn {
+                definition: def.clone(),
+                level: p.parameter,
+                master: None,
+            },
+            p.position.map(i32::from),
+            p.direction.initial_right(),
+            now,
+            Some((p.identity[0], Some(p.identity[1]))),
+        );
+        world.remote = old;
+        created?;
+        let actor = world
+            .instances
+            .last()
+            .context("missing last action child")?;
+        if let Some(source) = Source::load(controller, actor.candidate(), &def)? {
+            self.summons.last_sources.insert(p.identity, source);
+        }
+        if !remote {
+            world.published.insert(p.identity);
+            self.summons.shots.insert(p.identity);
+            if self.roster.members.iter().flatten().count() > 1 {
+                self.summons.last_creations.push(p.message());
+            }
+        }
+        world.resolve_directed(now)?;
+        Ok(())
+    }
+
+    /// 15 以登记的末动作为来源，旧房、重放、非控制者和不符的 ACT 参数均不能创建。
+    pub fn receive_last_child(
+        &mut self,
+        pvf: &Archive,
+        sender: u16,
+        p: &StationaryObjectPacket<0>,
+        now: i32,
+    ) -> Result<Option<bool>> {
+        let Some([MAP_OBJECT_NETWORK, uid]) = p.owner else {
+            return Ok(None);
+        };
+        let Some(i) = self.monsters.iter().position(|m| {
+            m.identity()[1] == uid && m.data.last_action.is_some() && m.matches_last_child(p)
+        }) else {
+            return Ok(None);
+        };
+        let m = &self.monsters[i];
+        if sender == self.local_actor()
+            || m.master() != Some(sender)
+            || self
+                .roster
+                .members
+                .iter()
+                .position(|s| *s == Some(sender))
+                .map(|seat| passive_network(seat as u8))
+                != Some(p.identity[0])
+            || p.identity[1] == u16::MAX
+            || self.has_object(p.identity)
+            || self.summons.retired.contains(&p.identity)
+            || self
+                .summons
+                .last_children
+                .contains(&(m.identity(), p.index))
+        {
+            return Ok(Some(false));
+        }
+        self.summons.last_children.insert((m.identity(), p.index));
+        self.install_last_child(pvf, i, sender, p, now)?;
+        Ok(Some(true))
+    }
+
+    /// 仅动作真正发出的 CREATE 才能创建物件。新物件首帧也可以立即发出召唤。
+    pub(super) fn resolve_last_actions(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        let local = self.local_actor();
+        let seat = self
+            .roster
+            .members
+            .iter()
+            .position(|s| *s == Some(local))
+            .context("missing last action controller")?;
+        let mut requests = vec![];
+        for i in 0..self.monsters.len() {
+            let (before, rest) = self.monsters.split_at_mut(i);
+            let (m, after) = rest.split_first_mut().unwrap();
+            if m.data.last_action.is_none() || m.death.is_none() {
+                continue;
+            }
+            // 命中可能发生在该怪物的物件更新之后。只补本次入场与第零帧，不重复推进物理。
+            if m.death.as_ref().is_some_and(|d| !d.last_started) {
+                m.advance_last_action(
+                    m.master() == Some(local),
+                    before.iter().chain(after.iter()),
+                )?;
+                m.objects.resolve_directed(now)?;
+            }
+            let parent = [MAP_OBJECT_NETWORK, m.identity()[1]];
+            let creations: Vec<_> = m.objects.outputs.extract_if(.., |(_, _, _, cmd)| {
+                matches!(cmd, Command::Create(c) if c.parent == Some(parent) && c.particle.is_empty())
+            }).collect();
+            for (_, _, _, cmd) in creations {
+                let Command::Create(c) = cmd else { continue };
+                let network = passive_network(seat as u8);
+                let used = self
+                    .summons
+                    .retired
+                    .iter()
+                    .filter(|id| id[0] == network)
+                    .map(|id| id[1])
+                    .collect();
+                let uid = summon::allocate(player, &used)?;
+                let p = StationaryObjectPacket {
+                    owner: Some(parent),
+                    identity: [network, uid],
+                    index: c.index.try_into()?,
+                    parameter: c.level,
+                    direction: c.direction.context("missing ACT direction")?,
+                    position: [
+                        c.position[0].try_into()?,
+                        c.position[1].try_into()?,
+                        c.position[2].try_into()?,
+                    ],
+                    data: [],
+                };
+                self.install_last_child(pvf, i, local, &p, now)?;
+                player.objects.summon_ids.insert(uid);
+            }
+            self.summons
+                .take_last_requests(&mut self.monsters[i].objects, local, &mut requests)?;
+        }
+        for p in requests {
+            self.summon(pvf, map, player, p, now)?;
+        }
+        Ok(())
+    }
+
+    /// 普通 33 可晚于可靠 17、16。独立动作复用地图行号，交付过的行为不能再进入角色召唤队列。
+    pub fn receive_map_behavior(
+        &self,
+        world: &mut ObjectWorld,
+        p: &dnf_protocol::peer::BehaviorPacket,
+        now: i32,
+    ) -> Result<bool> {
+        if self.summons.delivered_map_actions.contains(&p.source)
+            || !world
+                .instances
+                .iter()
+                .any(|o| !o.dead && o.peer_id == Some(p.source))
+        {
+            return Ok(false);
+        }
+        world.receive_behavior(p, now)?;
+        Ok(true)
+    }
+
+    /// 4ADB1E 的 MAP 末动作由房主管理。房主只负责发包，不把角色能力传给投石车的指挥官。
+    pub fn resolve_map_last_actions(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        world: &mut ObjectWorld,
+        player: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        self.register_map_actions(world)?;
+        let mut requests = vec![];
+        self.summons
+            .take_last_requests(world, self.local_actor(), &mut requests)?;
+        for p in requests {
+            self.summon(pvf, map, player, p, now)?;
+        }
+        Ok(())
+    }
+
+    /// 远端可能先收到 16，保留原地图物件的末动作声明直至该次交付。
+    pub(super) fn register_map_actions(&mut self, world: &mut ObjectWorld) -> Result<()> {
+        for (me, def) in world.last_sources.drain(..) {
+            if let Some(source) = Source::load(self.host_actor(), me, &def)?
+                && !self
+                    .summons
+                    .delivered_map_actions
+                    .contains(&source.packet.source)
+            {
+                self.summons
+                    .last_sources
+                    .insert(source.packet.source, source);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl summon::Registry {
+    /// 普通 ACT 召唤继续交给角色系统，末动作生成的物件按实际身份消费一次。
+    fn take_last_requests(
+        &mut self,
+        world: &mut ObjectWorld,
+        local: u16,
+        out: &mut Vec<SummonPacket>,
+    ) -> Result<()> {
+        let selected: Vec<_> = world
+            .directed
+            .extract_if(.., |(_, target, cmd)| {
+                matches!(cmd, Command::SpawnSummon(_))
+                    && target
+                        .network
+                        .is_some_and(|id| self.last_sources.contains_key(&id))
+            })
+            .collect();
+        for (_, target, cmd) in selected {
+            let Command::SpawnSummon(spec) = cmd else {
+                continue;
+            };
+            let id = target.network.context("missing ACT summon source")?;
+            let source = self
+                .last_sources
+                .get_mut(&id)
+                .context("unregistered ACT source")?;
+            if source.controller == local {
+                source.triggered(&spec)?;
+                out.push(source.packet.clone());
+            }
+        }
+        Ok(())
+    }
+}

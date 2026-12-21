@@ -325,6 +325,18 @@ impl Destination {
     }
 }
 
+/// NPC 分解机与玩家分解商店共用 EQU 绑定、禁用内容及宠物装备限制。
+pub fn can_disjoint(fields: &dnf_pvf::equipment::ItemFields, space: u8) -> bool {
+    let kind = fields.value("[equipment type]");
+    matches!(
+        fields.value("[attach type]"),
+        "" | "[free]" | "[trade]" | "[sealing]" | "[sealing trade]"
+    ) && !kind.is_empty()
+        && !fields.args("[impossible contents]").iter()
+            .any(|s| matches!(s.as_str(), "disjoint" | "[disjoint]"))
+        && (space != 7 || matches!(kind, "[artifact red]" | "[artifact blue]" | "[artifact green]"))
+}
+
 /// 483B40 先查 EQU，再查 STK，装扮、普通物品与宠物保持原空间编号。
 pub fn template(
     catalog: &Catalog,

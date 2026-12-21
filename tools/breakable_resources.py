@@ -7,6 +7,16 @@ from town_area_resources import Archive, ROOT, load_sources, parse, sha
 from item_script_research import registry
 
 
+# 只复用角色与地下城确实挂载的图包，不能因本地存在其他场景清单漏掉 IMG。
+SEALED_SHARED = {
+    f'{group}-resources.json' for group in (
+        'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-equipment',
+        'dungeon-vehicle', 'equipment-warning', 'job', 'town-level-up', 'bloodskills',
+        'wavehop', 'vanekhazan',
+    )
+} | {'dungeon-monster-hud.json'}
+
+
 def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, monster_sources=False, eggs=False, devices=False, sealed=False, rooms=False):
     """按原工厂和 MAP 引用选择 OBJ，保留每层相对路径。"""
     root = ROOT / 'dnf-client'
@@ -17,8 +27,9 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
     objects = {r['id']:r['path'] for r in registry(pvf, 'passiveobject/passiveobject.lst')}
     items = {r['id']:r['path'] for r in registry(pvf, 'stackable/stackable.lst')}
     images, tags, scripts = set(), {'WASTE_BOX_HIT'}, {}
+    non_img_references = set()
 
-    def visit(path):
+    def visit(path, room=False):
         """解析 OBJ、PTL 和 ANI 的直接依赖，跳过 PVF 本身缺失的引用。"""
         path = posixpath.normpath(path.lower().replace('\\','/'))
         if path in scripts or path not in pvf.by_path:
@@ -28,27 +39,51 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         if path.endswith('.ani'):
             for img in parse(raw)['image_paths']:
                 if img['text']:
-                    images.add('sprite/'+img['text'].lower().replace('\\','/'))
+                    name = img['text'].lower().replace('\\','/')
+                    name = name if name.startswith('sprite/') else 'sprite/' + name
+                    if sealed and not name.endswith('.img'):
+                        non_img_references.add(name)
+                        continue
+                    images.add(name)
             return
         text = raw.decode('cp949','replace')
         # 空字符串也占一对反引号，不能从右引号开始匹配后一个资源名。
         for name in re.findall(r'`([^`]*)`', text):
+            # --rooms 已收集常驻怪物的直接动画和粒子。这里只扩展其 ACT、投掷、EQU 和命中声。
+            if room and name.lower().endswith(('.ani', '.ptl', '.img')):
+                continue
             if name.lower().endswith(('.ani','.ptl','.act')):
+                visit(posixpath.join(posixpath.dirname(path),name), room)
+            elif sealed and name.lower().endswith('.atk'):
                 visit(posixpath.join(posixpath.dirname(path),name))
             elif name.lower().endswith('.img'):
                 images.add('sprite/'+name.lower().replace('\\','/'))
+        if sealed:
+            # 905F12 从 equipment 根目录读 MOB 装备。投掷、ACT 创建则按编号查 passiveobject.lst。
+            for block in re.findall(r'\[equipment\](.*?)\[/equipment\]', text, re.S):
+                for name in re.findall(r'`([^`]+\.equ)`', block, re.I):
+                    visit('equipment/' + name)
+            for block in re.findall(r'\[throw attack\](.*?)\[/throw attack\]', text, re.S):
+                for index in re.findall(r'`\[passive object index\]`\s+(\d+)', block):
+                    visit(objects[int(index)])
+            for block in re.findall(r'(?ms)^\[(?:SOUND(?: PROBABILITY)?|hit wav)\](.*?)(?=^\[|\Z)', text):
+                tags.update(re.findall(r'`([^`]+)`', block))
+        if sealed or group == 'breakable':
+            # 破坏动作也会按编号创建子对象，递归收集其全部动作，已记录的脚本不再展开。
+            for index in re.findall(r'\[CREATE PASSIVEOBJECT\]\s*\[INDEX\]\s*(\d+)', text, re.I):
+                visit(objects[int(index)])
         if path.endswith('.obj'):
             for block in re.findall(r'\[sound category\](.*?)\[/sound category\]',text,re.S):
                 tags.update(re.findall(r'`([A-Z_0-9]+)`',block))
             for block in re.findall(r'\[string data\](.*?)\[/string data\]',text,re.S):
                 tags.update(re.findall(r'`([A-Z_0-9]+)`',block))
 
+    group = 'mechanism' if mechanisms else 'breakable'
     visit('common/commoneffect/animation/trapexclamation.ani')
     # 普通行和特殊行共用同一组可破坏 ACT 对象。
     factories = json.loads((ROOT/'docs/pvf-script/evidence/passive-lifecycle-exe.json').read_bytes())
     actions = {i for i in factories['allocated_constructors']['0x5edff0']
                if i in objects and objects[i] in pvf.by_path and b'[hp destroy]' in pvf.read(objects[i])}
-    group = 'mechanism' if mechanisms else 'breakable'
     if rooms:
         # 只展开封印格和战场明示的 MAP，以及各自实际引用的怪物模板。
         from town_area_resources import dependencies
@@ -75,13 +110,34 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         ids = {40006, 48024}
         scripts.clear()
         images.clear()
-        tags.clear()
+        # 0xDCB934、0xDCBAE8 为 EXE 中的声音名，未写入封印门 OBJ。
+        tags = {'HELLGATE_OPEN_01', 'HELLGATE_OPEN'}
         mobs = {1006}
+        for source in ('etc/hellparty.etc', 'monster/monster.lst', 'passiveobject/passiveobject.lst'):
+            scripts[source] = sha(pvf.read(source))
         for block in re.findall(rb'\[group\]\s*`[A-E]`(.*?)\[/group\]', pvf.read("etc/hellparty.etc"), re.S):
             mobs.update(int(i) for i, apc in re.findall(rb'(\d+)\s+([01])\b', block) if apc == b'0')
-        for entry in registry(pvf, "monster/monster.lst"):
+        monsters = registry(pvf, "monster/monster.lst")
+        for entry in monsters:
             if entry['id'] in mobs:
                 visit(entry['path'])
+        # 封印房间还保留原 MAP 的普通怪物，其 ACT 也可以创建独立的攻击对象。
+        maps, residents = set(), set()
+        for entry in registry(pvf, 'dungeon/dungeon.lst'):
+            raw = pvf.read(entry['path'])
+            indices = re.findall(rb'\[seal door map index\]\s*(\d+)', raw)
+            if indices:
+                maps.update(map(int, indices))
+                scripts[entry['path']] = sha(raw)
+        for entry in registry(pvf, 'map/map.lst'):
+            if entry['id'] in maps:
+                raw = pvf.read(entry['path'])
+                scripts[entry['path']] = sha(raw)
+                for block in re.findall(rb'\[monster(?: condition)?\](.*?)\[/monster', raw, re.S):
+                    residents.update(map(int, re.findall(rb'(\d+)\s+(?:-?\d+\s+){7}`', block)))
+        for entry in monsters:
+            if entry['id'] in residents:
+                visit(entry['path'], room=True)
     elif devices:
         # 按 610710 的登记清单、62FD4E 和 625911 等运行时选择补全资源。
         group = "devices"
@@ -191,19 +247,25 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
     for i in sorted(ids & objects.keys()):
         visit(objects[i])
     for path in root.glob('*.json'):
+        # 入口增量包最后生成，基础清单不能反向依赖它。
+        if path.name == 'dungeon-entry-resources.json':
+            continue
+        if sealed and path.name not in SEALED_SHARED and 'audio' not in path.name:
+            continue
         if path.name != f'dungeon-{group}-resources.json':
             data = json.loads(path.read_bytes())
             if isinstance(data,dict):
                 images.difference_update(data.get('image_candidates',{}))
-                if arena and path.name != group + '-audio.json':
+                if (arena or sealed) and path.name != group + '-audio.json':
                     tags.difference_update(data.get('tags', {}))
     print(len(scripts),len(images),tags)
     if images or not vehicles:
         # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
-        collect_maps(client, root, images, scripts, group, refresh_manifest=group == 'breakable',
-                     package_name='dungeon_breakable_v3' if group == 'breakable' else None)
+        package = {'breakable': 'dungeon_breakable_v4', 'sealed': 'dungeon_sealed_v3'}
+        collect_maps(client, root, images, scripts, group, refresh_manifest=group in package,
+                     package_name=package.get(group), non_img_references=non_img_references)
     if not monster_sources and not rooms and (tags or not sealed):
-        audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group in ('breakable', 'devices'))
+        audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group in ('breakable', 'devices', 'sealed'))
 
 
 if __name__ == '__main__':

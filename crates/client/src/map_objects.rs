@@ -343,6 +343,8 @@ impl MapScene {
 /// 51FF4C 从 MAP 行识别机关。实例和颗粒随房间一起释放，不带入下一张图。
 #[derive(Default)]
 pub(crate) struct MapTraps {
+    /// 回访只发 29 的公共头，未挑战的特殊物件仍保留之前的预留行。
+    pub hell_waves: dnf_game::dungeon::battle::HellWaves,
     pub bound:bool,
     pub minimum_required_level: Option<i32>,
     pub basis_level: Option<i32>,

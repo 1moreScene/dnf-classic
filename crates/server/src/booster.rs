@@ -51,7 +51,8 @@ impl Session {
         let id = source.id;
         let c = &row.character;
         let catalog = &store.equipment;
-        let info = inventory::booster_info(catalog, &store.archive, id, avatar::now()?)?;
+        let now = avatar::now()?;
+        let info = inventory::booster_info(catalog, &store.archive, id, now)?;
         let stk = &catalog.1.stackables[&id];
         ensure!(
             inventory::stackable_destination(stk)?.accepts(0, slot)
@@ -94,6 +95,7 @@ impl Session {
             changes.entry(0).or_default().insert(i.slot, i);
         }
         let mut grants = 0;
+        let mut contracts = Vec::new();
         for group in &info.groups {
             for _ in 0..group.draws {
                 let choice = group
@@ -101,6 +103,10 @@ impl Session {
                     .context("invalid weights")?;
                 let (item, count) = (choice.item, choice.count);
                 rewards.push(PackageReward { item, count });
+                if let Some(contract) = catalog.1.premium.contract(item) {
+                    contracts.push(store.extend_contract(&tx, owner, contract, count)?.0);
+                    continue;
+                }
                 if let Some(capacity) = inventory::cargo_reward_capacity(item) {
                     cargo_target = cargo_target.max(capacity);
                     continue;
@@ -113,15 +119,27 @@ impl Session {
                 let rows = if stack { 1 } else { count };
                 ensure!(rows <= 100 - grants, "too many reward grants");
                 grants += rows;
+                let avatar = catalog
+                    .0
+                    .get(&item)
+                    .is_some_and(|e| e.avatar.is_some())
+                    .then(|| inventory::booster_avatar(catalog, &store.archive, &group.tag, choice))
+                    .transpose()?;
                 for _ in 0..rows {
-                    let (amount, seed) = if stack {
-                        (count, 0)
-                    } else if choice.avatar.is_some() {
-                        (1, 0)
+                    let stored = if let Some((template, days)) = &avatar {
+                        let until = if *days == 0 {
+                            0
+                        } else {
+                            now + i64::from(*days) * 86400
+                        };
+                        store.store_template_until(&tx, row, template.clone(), 1, until)?
+                    } else if stack {
+                        store.store_item(&tx, row, item, count, 0, 0)?
                     } else {
-                        (1, crate::item_attr::new_equipment_quality_seed(&mut rng))
+                        let seed = crate::item_attr::new_equipment_quality_seed(&mut rng);
+                        store.store_item(&tx, row, item, 1, seed, 0)?
                     };
-                    let Some(frame) = store.store_item(&tx, row, item, amount, seed, 0)? else {
+                    let Some(frame) = stored else {
                         return Ok(None);
                     };
                     let list = ItemList::parse(&frame.body, false)?;
@@ -148,7 +166,7 @@ impl Session {
         }
         // 主背包通知最后发送，网络线程收到来源槽时所有其他空间已同步。
         let mut preview = data.inventory.clone();
-        let mut updates = Vec::new();
+        let mut updates = contracts;
         if cargo_target != 0 {
             updates.push(Store::upgrade_cargo(&tx, owner, cargo_target)?);
         }

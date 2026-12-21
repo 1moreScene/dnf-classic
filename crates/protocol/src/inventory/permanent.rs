@@ -17,6 +17,7 @@ pub fn main_slot(body: &[u8]) -> Result<u16> {
 pub enum IncreaseEffect {
     Experience = 1,
     Fatigue = 11,
+    CeraVoucher = 255,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -37,7 +38,7 @@ impl IncreaseStatus {
         body
     }
 
-    /// 从回显槽恢复物品编号，保留效果以区分后续的经验和疲劳通知。
+    /// 从回显槽恢复物品编号，保留效果以区分后续的经验、疲劳和账号余额通知。
     pub fn parse(body: &[u8], inventory: &CNRDInventory) -> Result<Self> {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "not an increase status success");
@@ -45,6 +46,7 @@ impl IncreaseStatus {
         let effect = match r.u8()? {
             1 => IncreaseEffect::Experience,
             11 => IncreaseEffect::Fatigue,
+            255 => IncreaseEffect::CeraVoucher,
             _ => anyhow::bail!("unexpected effect"),
         };
         let gained = r.u32()?;
@@ -113,14 +115,17 @@ impl crate::Client {
                 self.wait(0, PROGRESS)?;
                 self.wait(0, crate::quest::ACCEPTABLE_QUEST_LIST)?;
             }
-            IncreaseEffect::Fatigue if town_potion_mask.is_some() => {
+            IncreaseEffect::Fatigue if town_potion_mask.is_none() => {
+                self.wait(0, crate::town::FATIGUE)?;
+            }
+            IncreaseEffect::CeraVoucher | IncreaseEffect::Fatigue => {
                 self.wait_matching(0, UPDATE_ITEM_LIST, |f| {
                     let list = ItemList::parse(&f.body, false)?;
                     Ok(list.space == 0 && list.items.iter().any(|v| v.slot == source.slot))
                 })?;
-            }
-            IncreaseEffect::Fatigue => {
-                self.wait(0, crate::town::FATIGUE)?;
+                if result.effect == IncreaseEffect::CeraVoucher {
+                    self.wait(0, crate::cash_shop::CERA)?;
+                }
             }
         }
         Ok(())

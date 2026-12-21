@@ -39,7 +39,7 @@ pub fn message(
     font: &mut Font,
     message: &str,
 ) -> Result<()> {
-    build(scene, assets, font, message, None)
+    build(scene, assets, font, message, None,false)
 }
 
 /// A23580 使用 539B、539C 两个按钮，正文和裁剪与公共消息框共用。
@@ -50,7 +50,17 @@ pub fn question(
     message: &str,
     generation: u64,
 ) -> Result<()> {
-    build(scene, assets, font, message, Some(generation))
+    build(scene, assets, font, message, Some(generation), false)
+}
+
+/// 遗忘之契约的初始化和固定确认沿用通用问答窗，不进入组队邀请的应答流程。
+pub fn lethe_question(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    message: &str,
+) -> Result<()> {
+    build(scene, assets, font, message, Some(174), true)
 }
 
 /// 同一套标题、九宫格和换行算法按问题类型安装按钮。
@@ -60,6 +70,7 @@ fn build(
     font: &mut Font,
     message: &str,
     question: Option<u64>,
+    lethe: bool,
 ) -> Result<()> {
     let title = assets
         .strings
@@ -96,7 +107,7 @@ fn build(
             scene,
             assets,
             font,
-            "party-yes",
+            if lethe { "dialog-ok" } else { "party-yes" },
             0x539b,
             [x + 25, y + height - 23],
             12,
@@ -105,7 +116,7 @@ fn build(
             scene,
             assets,
             font,
-            "party-no",
+            if lethe { "dialog-cancel" } else { "party-no" },
             0x539c,
             [x + 86, y + height - 23],
             12,

@@ -91,7 +91,7 @@ fn bindings(
 /// 首个原图可能只有一个像素，初始缓冲区也必须允许下一帧从中复制。
 fn input_buffer(device: &Device, index: usize, size: u64) -> Buffer {
     let mut usage = Usage::STORAGE | Usage::COPY_DST;
-    if index == 0 {
+    if index <= 1 {
         usage |= Usage::COPY_SRC;
     }
     buffer(device, size, usage)
@@ -102,9 +102,10 @@ pub(super) struct Renderer {
     queue: Queue,
     pipeline: wgpu::ComputePipeline,
     plain: Option<wgpu::ComputePipeline>,
+    sprites: wgpu::ComputePipeline,
     pixels: Buffer,
     inputs: [Buffer; 3],
-    group: [Option<wgpu::BindGroup>; 2],
+    group: [Option<wgpu::BindGroup>; 3],
     pending: Option<wgpu::CommandEncoder>,
     batch: batch::Batch,
     error: Arc<OnceLock<String>>,
@@ -113,7 +114,7 @@ pub(super) struct Renderer {
 impl Renderer {
     /// 内存告警时释放纹理及命令缓存，逻辑画布仍保留上次已合成区域。
     fn trim(&mut self) {
-        self.group = [None, None];
+        self.group = [None, None, None];
         self.inputs = std::array::from_fn(|i| input_buffer(&self.device, i, 4));
         self.batch = batch::Batch::default();
     }
@@ -140,21 +141,22 @@ impl Renderer {
             let _ = errors.set(e.to_string());
         }));
         let module = device.create_shader_module(wgpu::include_wgsl!("gpu/composite.wgsl"));
-        let create = |outlines: f64| {
+        let create = |outlines: f64, sprites: f64| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("Canvas"),
                 layout: None,
                 module: &module,
                 entry_point: Some("composite"),
                 compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("outlines", outlines)],
+                    constants: &[("outlines", outlines), ("sprites_only", sprites)],
                     ..Default::default()
                 },
                 cache: None,
             })
         };
-        let pipeline = create(1.);
-        let plain = cfg!(target_os = "macos").then(|| create(0.));
+        let pipeline = create(1., 0.);
+        let plain = cfg!(target_os = "macos").then(|| create(0., 0.));
+        let sprites = create(0., 1.);
         // 前半段为逻辑画布，后半段为逐块缓存的底图。
         let size = (canvas.pixels.len() * 8) as u64;
         ensure!(
@@ -168,9 +170,10 @@ impl Renderer {
             queue,
             pipeline,
             plain,
+            sprites,
             pixels,
             inputs,
-            group: [None, None],
+            group: [None, None, None],
             pending: None,
             batch: Default::default(),
             error,
@@ -218,33 +221,37 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let data: [&[u8]; 3] = [
             bytemuck::cast_slice(&b.uploads),
-            bytemuck::cast_slice(&b.commands),
+            b.command_bytes(),
             bytemuck::cast_slice(&b.indices),
         ];
         for (i, (input, bytes)) in self.inputs.iter_mut().zip(data).enumerate() {
-            let offset = if i == 0 { b.base as u64 * 4 } else { 0 };
+            let offset = b.byte_offset(i) as u64;
             let size = (offset + bytes.len() as u64).max(if i == 1 { 96 } else { 4 });
             ensure!(size <= limit, "绘制指令超过 GPU 存储缓冲区上限");
             if size > input.size() {
                 let next = input_buffer(&self.device, i, size.next_power_of_two().min(limit));
-                // 旧纹理在显存内搬迁，偏移不变。队列写入仅覆盖新增尾部，先于合成生效。
+                // 旧纹理和世界坐标指令在显存内搬迁，偏移不变。队列写入仅覆盖新增尾部，先于合成生效。
                 if offset != 0 {
                     encoder.copy_buffer_to_buffer(input, 0, &next, 0, offset);
                 }
                 *input = next;
-                self.group = [None, None];
+                self.group = [None, None, None];
             }
             if !bytes.is_empty() {
                 self.queue.write_buffer(input, offset, bytes);
             }
         }
-        // 布局由各管线独立生成，重新分配缓冲区时两组绑定同时失效。
-        let simple = self
-            .plain
-            .as_ref()
-            .filter(|_| !b.commands.iter().any(|c| matches!(c[1][0], 4 | 6)));
-        let pipeline = simple.unwrap_or(&self.pipeline);
-        let group = self.group[usize::from(simple.is_some())].get_or_insert_with(|| {
+        // 底图恢复后常只剩普通贴图和加法层。按本次实际提交的全部指令选择管线。
+        let (slot, pipeline) = if b.sprites_only() {
+            (2, &self.sprites)
+        } else if let Some(plain) = &self.plain
+            && !b.commands.iter().any(|c| matches!(c[1][0], 4 | 6))
+        {
+            (1, plain)
+        } else {
+            (0, &self.pipeline)
+        };
+        let group = self.group[slot].get_or_insert_with(|| {
             bindings(
                 &self.device,
                 pipeline.get_bind_group_layout(0),
@@ -312,4 +319,50 @@ fn draw_frame(
     }
     canvas.retained = Some(frame);
     result
+}
+
+/// 离屏基准直接统计本帧实际写入的原图、指令和索引字节，未调度时不计上一帧。
+#[cfg(test)]
+pub(crate) struct ProfileDevice(TestDevice);
+
+#[cfg(test)]
+impl ProfileDevice {
+    /// 与像素回归使用同一硬件设备。
+    pub(crate) fn new(canvas: &Canvas) -> Result<Self> {
+        Ok(Self(TestDevice::new(canvas)?))
+    }
+
+    /// 保留跨帧缓存和真实调度顺序。
+    pub(crate) fn draw(&mut self, canvas: &mut Canvas) -> Result<[usize; 3]> {
+        self.0.draw(canvas)?;
+        if canvas.frame_damage[1] == 0 {
+            return Ok([0; 3]);
+        }
+        let b = self.0.batch();
+        Ok([
+            std::mem::size_of_val(b.uploads.as_slice()),
+            b.command_bytes().len(),
+            std::mem::size_of_val(b.indices.as_slice()),
+        ])
+    }
+
+    /// 在采样边界等待硬件完成并读取整张逻辑画布。
+    pub(crate) fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
+        self.0.readback(canvas)
+    }
+
+    /// 只等待队列完成，不把截图复制计入显卡的同步耗时。
+    pub(crate) fn complete(&mut self) -> Result<()> {
+        match &mut self.0 {
+            TestDevice::Wgpu(g) => {
+                if let Some(encoder) = g.pending.take() {
+                    g.queue.submit([encoder.finish()]);
+                }
+                g.device.poll(wgpu::PollType::wait_indefinitely())?;
+                g.check()
+            }
+            #[cfg(windows)]
+            TestDevice::Dx11(_) => anyhow::bail!("同步计时仅支持 wgpu 后端"),
+        }
+    }
 }

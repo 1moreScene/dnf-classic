@@ -157,8 +157,9 @@ pub struct Selection {
     pub opened_ms: u64,
     pub submitted: bool,
     pub difficulty: u8,
-    #[serde(skip)]
     pub(crate) hell: bool,
+    #[serde(skip)]
+    ordinary: Vec<Dungeon>,
     #[serde(skip)]
     hell_unlocked: bool,
     #[serde(skip)]
@@ -183,7 +184,7 @@ fn button(
     position: [i32; 2],
     frames: [i32; 4],
     disabled: bool,
-) -> Result<()> {
+) -> Result<ControlId> {
     let id = scene.add_control(
         Control::new(
             name,
@@ -197,7 +198,8 @@ fn button(
     )?;
     // B2637D 的返回调用 B22660，声音在选图关闭时由 B2261C 统一触发。
     scene.set_button_audio(id, "", None)?;
-    scene.set_disabled(id, disabled)
+    scene.set_disabled(id, disabled)?;
+    Ok(id)
 }
 impl Selection {
     /// B23F40 先按任务条件建立列表，再选中第一个满足等级的项目。
@@ -206,12 +208,9 @@ impl Selection {
         id: i32,
         level: u8,
         opened_ms: u64,
-        mut quest: impl FnMut(i32) -> bool,
+        quest: impl FnMut(i32) -> bool,
     ) -> Result<Self> {
         let map = WorldMap::load(&assets.pvf, id)?;
-        let hell_unlocked = map.hell_dungeon == Some(1)
-            && !map.item_condition.is_empty()
-            && map.hell_quest.iter().copied().all(&mut quest);
         let dungeons = map.visible_dungeons(&assets.pvf, quest)?;
         let selected = dungeons
             .iter()
@@ -226,7 +225,8 @@ impl Selection {
             submitted: false,
             difficulty: 0,
             hell: false,
-            hell_unlocked,
+            hell_unlocked: false,
+            ordinary: Vec::new(),
             permissions: Default::default(),
             space_down: false,
             space_pressed: false,
@@ -276,7 +276,6 @@ impl Selection {
                 .is_some_and(|d| d.minimum_required_level <= i32::from(self.level))
         {
             self.difficulty = 0;
-            self.hell = false;
             self.selected = Some(index);
             return true;
         }
@@ -302,27 +301,65 @@ impl Selection {
         old != self.difficulty
     }
 
-    /// WDM 任务门槛先控制按钮状态，各席材料由频道按存档再次核对。
-    pub(crate) fn can_hell(&self) -> bool {
-        !self.submitted
-            && self.hell_unlocked
-            && self
-                .selected
-                .and_then(|i| self.dungeons.get(i))
-                .is_some_and(|d| d.hell_entry)
+    /// 429965..429B7A 由通知 27 判定全队资格，等级差超过八级时不能按下按钮。
+    pub(crate) fn apply_hell_selection(
+        &mut self,
+        notice: &dnf_protocol::town::WorldMapSelection,
+        levels: impl Iterator<Item = u8>,
+    ) {
+        let (lo, hi) = levels.fold((self.level, self.level), |(lo, hi), level| {
+            (lo.min(level), hi.max(level))
+        });
+        self.hell_unlocked = self.map.hell_dungeon == Some(1)
+            && !self.map.item_condition.is_empty()
+            && notice.hell_enabled
+            && notice.missing_seats.is_empty()
+            && hi - lo <= 8;
+    }
+
+    /// B24400 切换整个选图模式，当前普通地下城没有封印门也可以进入有封印门的列表。
+    pub(crate) fn toggle_hell(&mut self) -> bool {
+        if self.submitted || !self.hell_unlocked {
+            return false;
+        }
+        let old = self.selected.map(|i| self.dungeons[i].id);
+        self.hell = !self.hell;
+        if self.hell {
+            self.ordinary = std::mem::take(&mut self.dungeons);
+            self.dungeons = self
+                .ordinary
+                .iter()
+                .filter(|d| d.hell_entry)
+                .cloned()
+                .collect();
+        } else {
+            self.dungeons = std::mem::take(&mut self.ordinary);
+        }
+        // B2401F..B241EA 按地下城编号重定位，索引因筛选变化，不能直接沿用。
+        self.selected = self.dungeons.iter().position(|d| Some(d.id) == old);
+        if self.selected.is_none() {
+            self.difficulty = 0;
+            self.selected = self
+                .dungeons
+                .iter()
+                .position(|d| d.minimum_required_level <= i32::from(self.level));
+        }
+        self.last_hover = None;
+        true
     }
 
     /// 开放登记表内已准备好首房资源的普通地下城，保留等级和材料限制。
     pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         let dungeon = self.dungeons.get(self.selected?)?;
         let id = u16::try_from(dungeon.id).ok()?;
-        (dungeon.normal_entry && (!self.hell||dungeon.hell_entry) && dungeon.minimum_required_level <= i32::from(self.level)).then_some(
-            dnf_protocol::dungeon::SelectDungeon {
-                dungeon_index: id,
-                dungeon_difficulty: self.difficulty,
-                mode: self.hell.into(),
-            },
-        )
+        (dungeon.normal_entry
+            && (!self.hell || dungeon.hell_entry)
+            && dungeon.minimum_required_level <= i32::from(self.level))
+        .then_some(dnf_protocol::dungeon::SelectDungeon {
+            dungeon_index: id,
+            dungeon_difficulty: self.difficulty,
+            mode: self.hell.into(),
+        })
     }
 
     /// B24750 按普通、悬停、不可选和选中分别取地下城图集的帧。
@@ -330,6 +367,32 @@ impl Selection {
         scene.begin_modal();
         let (path, frame) = &self.map.map_image;
         let background = layout::image(scene, assets, "worldmap-background", path, *frame, [0, 0])?;
+        if self.hell {
+            // 440656、B24821..B248A9 的底图与五个独立的 Hellfire 实例。
+            assets.mount("worldmap-hell-resources.json")?;
+            layout::image(
+                scene,
+                assets,
+                "worldmap-hell-background",
+                "Interface/SelectDungeonHell.img",
+                0,
+                [0, 0],
+            )?;
+            for i in 0..5 {
+                let id = scene.add_control(
+                    Control::new(
+                        format!("worldmap-hell-fire-{i}"),
+                        [-29 + 127 * i, 413],
+                        Parameters::Animation {
+                            path: "worldmap/animation/hellfire.ani".into(),
+                        },
+                    )?,
+                    assets,
+                )?;
+                // B23399..B233AD 先累加前 i 帧延迟，再定位到相应帧。
+                scene.seek_animation(id, i as usize)?;
+            }
+        }
         let opening = layout::image(scene, assets, "worldmap-opening", SELECT, 16, [0, 0])?;
         let start = scene.document().controls.len();
         let mut hover = Vec::new();
@@ -351,18 +414,20 @@ impl Selection {
             self.submitted,
         )?;
         if self.map.hell_dungeon == Some(1) {
-            button(
+            let toggle = button(
                 scene,
                 assets,
                 "worldmap-hell",
                 [474, 335],
                 if self.hell {
-                    [29, 29, 29, 29]
+                    [27, 28, 28, 27]
                 } else {
                     [25, 26, 26, 29]
                 },
-                !self.can_hell(),
+                self.submitted || !self.hell_unlocked,
             )?;
+            // B2332C..B23348 的点击区域独立于按钮帧的裁剪范围。
+            scene.set_size(toggle, [139, 35])?;
         }
         for (i, d) in self.dungeons.iter().enumerate() {
             if self.selected == Some(i) {
@@ -428,6 +493,17 @@ impl Selection {
             }
             // B25479..B25495：常规标题固定用第 0 帧，提示图中的数字不表示难度。
             layout::image(scene, assets, "worldmap-heading", WARNING, 0, [x, y - 12])?;
+            // B254AE..B254E9 在常规标题上方叠加深渊标志。
+            if self.hell {
+                layout::image(
+                    scene,
+                    assets,
+                    "worldmap-hell-heading",
+                    WARNING,
+                    12,
+                    [x, y - 22],
+                )?;
+            }
             // B07940 排除塔。B23060 只启用未到边界的按钮。
             if !(11000..=11999).contains(&d.id) {
                 button(
@@ -575,4 +651,48 @@ impl Selection {
         }
         Ok(())
     }
+}
+
+/// 通知 27 逐席判定，切换模式时按编号保留同一个地下城和难度。
+#[test]
+fn hellparty_selection_limits() -> Result<()> {
+    use dnf_protocol::town::WorldMapSelection;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let assets = Assets::open(&root)?;
+    let mut map = Selection::load(&assets, 1, 60, 0, |_| true)?;
+    for seat in [0u16, 3, u16::MAX] {
+        let [lo, hi] = seat.to_le_bytes();
+        let body = [19, 0, 0, 0, 1, 1, lo, hi];
+        let notice = WorldMapSelection::parse(&body)?;
+        assert_eq!(notice.body()?, body);
+        map.apply_hell_selection(&notice, [60, 52].into_iter());
+        assert!(!map.toggle_hell());
+    }
+    let notice = WorldMapSelection::parse(&[19, 0, 0, 0, 1, 0])?;
+    map.apply_hell_selection(&notice, [58, 51].into_iter());
+    assert!(!map.toggle_hell());
+    map.apply_hell_selection(&notice, [58, 52].into_iter());
+    assert!(map.toggle_hell());
+    assert_eq!(map.request().unwrap().mode, 1);
+    map.difficulty = 2;
+    map.submitted = true;
+    assert!(!map.toggle_hell());
+    map.submitted = false;
+    assert!(map.toggle_hell());
+    let request = map.request().unwrap();
+    assert_eq!(
+        (
+            request.dungeon_index,
+            request.dungeon_difficulty,
+            request.mode
+        ),
+        (1500, 2, 0)
+    );
+    let mut locked = Selection::load(&assets, 1, 60, 0, |_| false)?;
+    locked.apply_hell_selection(&notice, std::iter::empty());
+    assert!(locked.toggle_hell());
+    assert!(locked.request().is_none());
+    assert!(locked.toggle_hell());
+    assert!(locked.request().is_some());
+    Ok(())
 }

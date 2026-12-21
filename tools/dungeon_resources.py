@@ -14,15 +14,21 @@ from ui_resources import ROOT, EXE_HASH, write_exact
 from version_manifest import load_sources
 
 
-def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=False, *, package_name=None):
+def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=False, *, package_name=None,
+                 non_img_references=()):
     """按实际引用合并跨来源 IMG，避免将只含通道或单个场景图集的整个原包带入目录。"""
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
+    unresolved = set(non_img_references)
+    if any(name.endswith('.img') for name in unresolved):
+        raise ValueError('IMG references must be packaged')
     candidates = defaultdict(list)
     groups = defaultdict(list)
     for pack in sorted(p for p in (client / 'ImagePacks2').iterdir() if p.suffix.lower() == '.npk'):
         with pack.open('rb') as fp:
             for entry in read_index(fp, pack.stat().st_size, key):
                 path = npk.normalize(entry['path'])
+                if path in unresolved:
+                    raise ValueError(f'non-IMG animation reference exists in {pack}: {path}')
                 if path not in images:
                     continue
                 fp.seek(entry['offset'])
@@ -44,6 +50,9 @@ def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=F
     report = dict(schema_version=1, exe_sha256=EXE_HASH, files=[], scripts=scripts,
                   image_candidates=candidates, packages=[dict(output=target, sha256=npk.digest(packed),
                                                                entries=entries)])
+    # 完整核对本版来源目录后只登记没有正文的非 IMG 引用，不能掩盖正常图集漏包。
+    if unresolved:
+        report['missing_ani_images'] = sorted(unresolved)
     write_exact(root / target, packed)
     manifest = root / f'dungeon-{group}-resources.json'
     raw = (json.dumps(report, indent=2, sort_keys=True) + '\n').encode()
@@ -93,6 +102,8 @@ def main():
     collect_maps(client, root, images, scripts, refresh_manifest=refresh, package_name='dungeon_maps_v3')
     from monster_resources import build_monsters
     build_monsters(catalog, refresh)
+    from dungeon_entry_resources import collect as collect_entries
+    collect_entries()
     sound = audio(client, root, False, dungeon_maps=sounds, refresh_manifest=refresh)
     print(dict(dungeons=len(catalog['dungeons']), maps=len(catalog['maps']), images=len(images),
                scripts=len(scripts), tags=len(sound['tags'])))

@@ -21,6 +21,12 @@ fn breakable_seal_guardians() -> Result<()> {
     )?;
     let o = &mut world.instances[0];
     o.bind_seal(battle.gauge_reference_hp)?;
+    // 6C507A 在初次更新关闭伤害框，6C39D7 在普通敌人退出后打开。
+    assert!(!battle.update_map_summons(&pvf, &room.collision, &mut player, &mut world, 0)?);
+    assert!(!world.instances[0].map_target());
+    battle.monsters[0].acknowledged = true;
+    assert!(!battle.update_map_summons(&pvf, &room.collision, &mut player, &mut world, 1)?);
+    let o = &mut world.instances[0];
     assert!(!o.damage_boxes().is_empty());
     o.damage(o.hp.unwrap(), true, 1)?;
     assert!(!o.map_target());
@@ -38,7 +44,49 @@ fn breakable_seal_guardians() -> Result<()> {
     assert!(!o.map_target());
     assert!(!o.seal_update(0, 4)?);
     assert!(o.map_target());
-    o.damage(1, true, 5)?;
+    assert_eq!(o.hp, Some(0));
+    // 第二击走真实普攻、ANI 判交、13 回调与状态一，避免直接写耐久绕过攻击入口。
+    use crate::character::{
+        action_entry::{ActionEntryEnvironment, ActionMotion},
+        motion_player::AttackSelection,
+        weapon::SwordmanWeapon,
+    };
+    let (_, doc) = dnf_pvf::character::Document::for_job(&pvf, 0)?;
+    player.change_weapon(&pvf, &doc, SwordmanWeapon::Katana.index())?;
+    let [x, y, _] = o.position();
+    let r = &mut player.runtime;
+    r.controlling = true;
+    r.attack_enabled = true;
+    r.resources.facing = MovementDirection::Right;
+    let handle = r.resources.load_attack(&pvf, AttackSelection::Normal(0))?;
+    r.resources.install_attack_info(handle)?;
+    let motions = &mut r.resources.motions;
+    let body = motions.body_motion(ActionMotion::NormalAttack, 0).context("normal motion")?;
+    motions.select_body(Some(body))?;
+    // 4DBD90 由武器 C 层提供攻击框，帧时长来自主体。
+    let blade = dnf_pvf::ani::Animation::parse_for_playback(&pvf.read(
+        "equipment/character/swordman/weapon/katana/katanac/attack1.ani",
+    )?)?;
+    let mut clip = crate::animation::AnimationClip::from_animation(&blade)?;
+    for (frame, timing) in clip.frames.iter_mut().zip(&motions.current().unwrap().1.clip.frames) {
+        frame.delay_ms = timing.delay_ms;
+    }
+    motions.install_additional_bodies(body, vec![clip.into()])?;
+    for i in 0..motions.current().unwrap().1.clip.frames.len() {
+        motions.seek_frame(i.try_into()?, 0)?;
+        motions.advance(0)?;
+        if let Some([dx, dy, _, w, d, _]) = motions.current_attack_boxes().first().copied() {
+            r.physics.axes[0].position = (x - dx - w / 2) as f32;
+            r.physics.axes[1].position = (y - dy - d / 2) as f32;
+            break;
+        }
+    }
+    r.resources.now_ms = 5;
+    let mut hits = vec![];
+    battle.attack_map_objects(&mut player, &mut world, &mut hits)?;
+    let o = &mut world.instances[0];
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].target, o.local_identity());
     assert!(o.seal_update(0, 6)?);
     assert!(!o.map_target());
     Ok(())

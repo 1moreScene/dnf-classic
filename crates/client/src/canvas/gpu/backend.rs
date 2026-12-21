@@ -157,7 +157,7 @@ pub(crate) enum GpuWindow {
 /// 只持有两次真实软件帧中的不可变指令及贴图引用，无须复制游戏状态或重新执行场景。
 #[cfg(windows)]
 pub(crate) struct Snapshot {
-    commands: Vec<(retained::Operation, Option<[i32; 4]>)>,
+    commands: Vec<(retained::Operation, Option<[i32; 4]>, Option<[i32; 2]>)>,
     #[cfg(test)]
     pub(crate) expected: Option<Vec<u32>>,
 }
@@ -178,8 +178,9 @@ impl Snapshot {
         &mut self,
         operation: retained::Operation,
         clip: Option<[i32; 4]>,
+        camera: Option<[i32; 2]>,
     ) {
-        self.commands.push((operation, clip));
+        self.commands.push((operation, clip, camera));
     }
 }
 
@@ -210,8 +211,12 @@ impl GpuWindow {
             for snapshot in frames {
                 self.begin(&mut canvas);
                 let frame = canvas.retained.as_mut().unwrap();
-                for (op, clip) in &snapshot.commands {
-                    frame.push(op.clone(), *clip);
+                for (op, clip, camera) in &snapshot.commands {
+                    if let Some(camera) = camera {
+                        frame.push_world(op.clone(), *camera);
+                    } else {
+                        frame.push(op.clone(), *clip);
+                    }
                 }
                 let start = Instant::now();
                 self.draw(&mut canvas)?;

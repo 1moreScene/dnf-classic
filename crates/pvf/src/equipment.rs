@@ -19,6 +19,8 @@ pub use consumable::*;
 mod recovery;
 pub use recovery::*;
 mod parameters;
+mod premium;
+pub use premium::*;
 mod rules;
 mod sets;
 mod storage;

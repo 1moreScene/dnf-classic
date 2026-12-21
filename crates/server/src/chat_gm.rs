@@ -194,9 +194,9 @@ impl Session {
                 row.character.pvp_grade = grade;
                 refresh = true;
             }
-            Item(key, n) => frames.push(
+            Item(key, n) => frames.extend(
                 store
-                    .store_item(&tx, &row, key, n, 0, 0)?
+                    .grant_requested_item(&tx, &row, key, n, 0)?
                     .context("inventory full")?,
             ),
             AdminTitle => {

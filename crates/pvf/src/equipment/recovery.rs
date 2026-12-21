@@ -23,12 +23,63 @@ pub struct StatusRecovery {
     pub party: bool,
 }
 
+/// 8D946A 读取使用者自身异常。概率以百分数保存，和 ATK 的概率判定分开。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ItemActiveStatus {
+    pub status: usize,
+    pub chance: u32,
+    pub duration_ms: i32,
+    pub level: i32,
+    pub parameter: Option<i32>,
+}
+
+/// 8D1040 按活动异常名称表查找，STK 使用不带方括号的名称。
+fn status_index(name: &str) -> Result<usize> {
+    crate::active_status::NAMES
+        .iter()
+        .position(|n| n.trim_matches(['[', ']']) == name)
+        .context("未知异常名称")
+}
+
+impl ItemActiveStatus {
+    /// 8D94C0..8D9663 按状态读取后续列。仅开放注册恢复品使用的四种状态。
+    fn read(values: &[String]) -> Result<Self> {
+        let [name, chance, duration, level, rest @ ..] = values else {
+            bail!("自身异常参数数量错误")
+        };
+        let parameter = match (name.as_str(), rest) {
+            ("stun" | "sleep", []) => None,
+            ("poison" | "confuse", [v]) => Some(crate::script::float_value(v)? as i32),
+            // 8D9656 → 899610 遇到非数值时返回单精度零。
+            ("confuse", []) => Some(0),
+            _ => bail!("未支持的自身异常或参数数量错误：{name}"),
+        };
+        let chance = crate::script::integer_value(chance)?;
+        let duration_ms = crate::script::integer_value(duration)?;
+        let level = crate::script::integer_value(level)?;
+        ensure!(
+            (0..=100).contains(&chance) && duration_ms > 0 && level > 0,
+            "自身异常参数越界"
+        );
+        Ok(Self {
+            status: status_index(name)?,
+            chance: chance as u32,
+            duration_ms,
+            level,
+            parameter,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct RecoveryItem {
     pub minimum_level: Option<i32>,
     pub hp: Option<RecoveryAmount>,
     pub mp: Option<RecoveryAmount>,
     pub cure: Option<StatusRecovery>,
+    pub my_status: Option<ItemActiveStatus>,
+    /// 5947FF 余数超过此值才选 HP，否则选 MP。未设置时两者独立生效。
+    pub hp_above: Option<u32>,
 }
 
 impl RecoveryAmount {
@@ -54,6 +105,18 @@ impl RecoveryAmount {
 }
 
 impl RecoveryItem {
+    /// 5947ED 在每次成功使用时抽一次，普通双恢复不消耗随机数。
+    pub fn select(mut self, random: impl FnOnce() -> u32) -> Self {
+        if let Some(limit) = self.hp_above.take() {
+            if random() % 100 > limit {
+                self.mp = None;
+            } else {
+                self.hp = None;
+            }
+        }
+        self
+    }
+
     /// 47F8CE 按 HP、MP 的顺序登记，每个已声明的恢复量只提交一次。
     pub fn amounts(self) -> impl Iterator<Item = (bool, RecoveryAmount)> {
         [(true, self.hp), (false, self.mp)]
@@ -63,14 +126,14 @@ impl RecoveryItem {
 
     /// 5956A0 按注册编号构造派生类。仍校验 STK，防止遗漏未支持的复合效果。
     pub(super) fn from_factory(id: u32, fields: &ItemFields) -> Result<Option<Self>> {
-        let (hp, mp) = match id {
+        let (hp, mp, hp_above) = match id {
             // 595754 → 592BF0，D366E4+C0 → 592C10，D20138 为单精度 0.3。
             8 => {
                 let amount = RecoveryAmount {
                     value: RecoveryValue::Ratio(0.3),
                     duration_ms: 1000,
                 };
-                (Some(amount), Some(amount))
+                (Some(amount), Some(amount), None)
             }
             // 595A58、595C8F、595CE7 → 592DD0。塔内资格由使用环境单独判断。
             1085 | 6500 | 6501 => {
@@ -81,7 +144,26 @@ impl RecoveryItem {
                 (
                     (id == 6500).then_some(amount),
                     (id != 6500).then_some(amount),
+                    None,
                 )
+            }
+            // 596643..5966F3 → 592350，按顺序挂接两个定量恢复实例。
+            7102 => {
+                let fixed = |value| {
+                    Some(RecoveryAmount {
+                        value: RecoveryValue::Fixed(value),
+                        duration_ms: 1000,
+                    })
+                };
+                (fixed(500), fixed(300), None)
+            }
+            // 59695E → 5947C0，先二选一，再乘 D372E8 的单精度比例。
+            7185 => {
+                let amount = RecoveryAmount {
+                    value: RecoveryValue::Ratio(0.4),
+                    duration_ms: 1000,
+                };
+                (Some(amount), Some(amount), Some(50))
             }
             _ => return Ok(None),
         };
@@ -94,6 +176,7 @@ impl RecoveryItem {
         );
         rule.hp = hp;
         rule.mp = mp;
+        rule.hp_above = hp_above;
         Ok(Some(rule))
     }
 
@@ -133,6 +216,7 @@ impl RecoveryItem {
                             | "[hp recovery]"
                             | "[mp recovery]"
                             | "[active status recovery]"
+                            | "[my status]"
                     )
             })
         {
@@ -151,12 +235,7 @@ impl RecoveryItem {
             let status = if name == "all" {
                 None
             } else {
-                Some(
-                    crate::active_status::NAMES
-                        .iter()
-                        .position(|n| n.trim_matches(['[', ']']) == name)
-                        .context("未知异常名称")?,
-                )
+                Some(status_index(name)?)
             };
             ensure!(
                 matches!(target.as_str(), "myself" | "party"),
@@ -178,6 +257,11 @@ impl RecoveryItem {
             hp: amount("[hp recovery]")?,
             mp: amount("[mp recovery]")?,
             cure,
+            my_status: fields
+                .field("[my status]")
+                .map(|f| ItemActiveStatus::read(&f.values))
+                .transpose()?,
+            hp_above: None,
         }))
     }
     /// 483BE0 和 IsTowerTemporaryItem 的塔内物品只保留脚本，普通地下城不能使用。

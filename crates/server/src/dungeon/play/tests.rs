@@ -18,32 +18,55 @@ fn archive() -> Result<Archive> {
 
 /// 全量检查封印门难度、怪物组权重两端和通知 29 的延迟成员。
 #[test]
-fn breakable_sealed_maps()->Result<()> {
-    use dnf_pvf::town::{hellparty::HellParty,dungeon_map::SpecialObjectContent};
-    let pvf=archive()?;
-    let maps=MapCatalog::load(&pvf)?;
-    let rules=HellParty::load(&pvf)?;
-    assert_eq!(rules.groups.len(),87);
-    let base=rules.initial();
-    assert!(rules.selected(base,&[47,55],50,1));
-    assert!(!rules.selected(base,&[46,55],50,1));
-    assert!(!rules.selected(base,&[55,56],50,1));
-    assert!(!rules.selected(base,&[55],50,0));
-    assert!(!rules.selected(base,&[54,55],50,2));
-    assert_eq!(rules.grown(base,2,0,10,false),6.);
-    assert_eq!(rules.grown(base,2,0,11,false),3.5);
-    assert_eq!(rules.grown(base,2,0,20,false),2.);
-    assert_eq!(rules.grown(base,4,3,0,true),11.);
-    assert_eq!(rules.percent(rules.grown(69.,4,3,0,true)),100);
-    assert_eq!((rules.reduced(70.),rules.reduced(2.)),(21.,1.));
-    assert_eq!((rules.choose(true,40)?,rules.choose(true,41)?,rules.choose(false,31)?),(1,2,3));
-    let mut total=0;
-    let mut missing=vec![];
-    for (&id,map) in &maps.maps {
+fn breakable_sealed_maps() -> Result<()> {
+    use dnf_pvf::town::{dungeon_map::SpecialObjectContent, hellparty::HellParty};
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let rules = HellParty::load(&pvf)?;
+    assert_eq!(rules.groups.len(), 87);
+    let base = rules.initial();
+    assert!(rules.selected(base, &[47, 55], 50, 1));
+    assert!(!rules.selected(base, &[46, 55], 50, 1));
+    assert!(!rules.selected(base, &[55, 56], 50, 1));
+    assert!(!rules.selected(base, &[55], 50, 0));
+    assert!(!rules.selected(base, &[54, 55], 50, 2));
+    assert_eq!(rules.grown(base, 2, 0, 10, false), 6.);
+    assert_eq!(rules.grown(base, 2, 0, 11, false), 3.5);
+    assert_eq!(rules.grown(base, 2, 0, 20, false), 2.);
+    assert_eq!(rules.grown(base, 4, 3, 0, true), 11.);
+    assert_eq!(rules.percent(rules.grown(69., 4, 3, 0, true)), 100);
+    assert_eq!((rules.reduced(70.), rules.reduced(2.)), (21., 1.));
+    assert_eq!(
+        (
+            rules.choose(true, 40)?,
+            rules.choose(true, 41)?,
+            rules.choose(false, 31)?
+        ),
+        (1, 2, 3)
+    );
+    let mobs = numbered_paths(&pvf.read("monster/monster.lst")?)?;
+    let apcs = numbered_paths(&pvf.read("aicharacter/aicharacter.lst")?)?;
+    let mut total = 0;
+    let mut missing = vec![];
+    for (&id, map) in &maps.maps {
         for row in &map.map.dungeon.special_passive_objects {
             for c in &row.contents {
-                let SpecialObjectContent::HellParty(v)=c else{continue};
-                total+=1;
+                let SpecialObjectContent::HellParty(v) = c else {
+                    continue;
+                };
+                total += 1;
+                for &[group, weight, _] in v {
+                    if weight <= 0 {
+                        continue;
+                    }
+                    for &(member, apc) in &rules.groups[&(group as u16)].members {
+                        let templates = if apc { &apcs } else { &mobs };
+                        assert!(
+                            templates.contains_key(&u32::from(member)),
+                            "missing member {member} MAP {id} group {group}"
+                        );
+                    }
+                }
                 for grade in 1..=3 {
                     if !v
                         .iter()
@@ -68,36 +91,102 @@ fn breakable_sealed_maps()->Result<()> {
     assert_eq!((total, missing.as_slice()), (43, &[(60004, 1)][..]));
     let equipment = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
     let mut checked = BTreeSet::new();
+    let mut seals = BTreeSet::new();
     for key in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
-        let world=WorldMap::load(&pvf,key.try_into()?)?;
-        if world.hell_dungeon!=Some(1){continue;}
-        for [id,_] in &world.dungeons {
-            let request=SelectDungeon{dungeon_index:(*id).try_into()?,dungeon_difficulty:0,mode:1};
-            let Ok(mut entry)=DungeonEntry::select(&pvf,&world,60,request.clone()) else{continue};
-            let (position,map)=entry.script().seal().unwrap();
-            if !checked.insert(map){continue;}
-            let boss=entry.script().mazes[0].boss_map[0];
-            let info=DungeonInfo{dungeon_index:request.dungeon_index,dungeon_difficulty:0,maze_index:0,
-                boss_position:boss.map(|x|x as u8),seal_door_position:position};
-            entry.notify(&pvf,&maps,&Notification::DungeonInfo(info).frame()?).with_context(||format!("seal layout {id}"))?;
-            for (roll,paid) in [(100,true),(1,true),(100,false)]{
-            if missing.contains(&(map,rules.choose(paid,roll)?)){continue;}
-            let mut run=Combat::default();
-            run.plan_hell(&pvf,&entry,&maps,paid,roll).with_context(||format!("waves {map}"))?;
-            let data=run.prepare_room(&pvf,&entry,&maps,map,2,position)?;
-            let count=data.monsters.iter().filter(|m|m.prefix>0).count();
-            assert!(count>0 && data.hell_enabled==1);
-            let start=StartMap{position,map_random_seed:0,dungeon_flags:run.grade(),info:MapInfo::Create(data)};
-            let room=entry.layout().unwrap().room(&pvf,&maps,entry.script(),start)?;
-            let battle=dnf_game::dungeon::battle::Battle::load_with_equipment(&pvf,&maps,&room,false,0,Some(&equipment))
-                .with_context(||format!("battle {map} grade {}",run.grade()))?;
-            assert!(!battle.open());
-            assert!(battle.monsters.iter().all(|m|m.info.prefix==0) && battle.apcs.iter().all(|a|a.info.prefix==0));
+        let world = WorldMap::load(&pvf, key.try_into()?)?;
+        if world.hell_dungeon != Some(1) {
+            continue;
+        }
+        for [id, _] in &world.dungeons {
+            let request = SelectDungeon {
+                dungeon_index: (*id).try_into()?,
+                dungeon_difficulty: 0,
+                mode: 1,
+            };
+            let Ok(catalog) = DungeonEntry::select(&pvf, &world, 60, request.clone()) else {
+                continue;
+            };
+            for (index, maze) in catalog.script().mazes.iter().enumerate() {
+                if maze.quest_connection.is_some_and(|v| v.0 != -1) || !checked.insert((*id, index))
+                {
+                    continue;
+                }
+                let (position, map) = catalog
+                    .script()
+                    .seal(index)
+                    .with_context(|| format!("missing seal {id}/{index}"))?;
+                seals.insert(map);
+                let mut entry = DungeonEntry::select(&pvf, &world, 60, request.clone())?;
+                let info = DungeonInfo {
+                    dungeon_index: request.dungeon_index,
+                    dungeon_difficulty: 0,
+                    maze_index: index.try_into()?,
+                    boss_position: maze.boss_map[0].map(|x| x as u8),
+                    seal_door_position: position,
+                };
+                entry
+                    .notify(&pvf, &maps, &Notification::DungeonInfo(info).frame()?)
+                    .with_context(|| format!("seal layout {id}/{index}"))?;
+                for (roll, paid) in [(100, true), (1, true), (100, false)] {
+                    let mut run = Combat::default();
+                    let plan = run.plan_hell(&pvf, &entry, &maps, index, paid, roll);
+                    if missing.contains(&(map, rules.choose(paid, roll)?)) {
+                        assert!(plan.is_err() && run.hell.is_none());
+                        continue;
+                    }
+                    plan.with_context(|| format!("waves {map}"))?;
+                    let data = run.prepare_room(&pvf, &entry, &maps, map, 2, position)?;
+                    let waves = data
+                        .monsters
+                        .iter()
+                        .filter(|m| m.prefix > 0)
+                        .collect::<Vec<_>>();
+                    assert!(!waves.is_empty() && data.hell_enabled == 1);
+                    assert!(
+                        waves
+                            .iter()
+                            .all(|m| m.is_box_monster == 1 && m.box_index == 0)
+                    );
+                    let start = StartMap {
+                        position,
+                        map_random_seed: 0,
+                        dungeon_flags: run.grade(),
+                        info: MapInfo::Create(data),
+                    };
+                    let room = entry
+                        .layout()
+                        .unwrap()
+                        .room(&pvf, &maps, entry.script(), start)?;
+                    let battle = dnf_game::dungeon::battle::Battle::load_with_equipment(
+                        &pvf,
+                        &maps,
+                        &room,
+                        false,
+                        0,
+                        Some(&equipment),
+                    )
+                    .with_context(|| format!("battle {map} grade {}", run.grade()))?;
+                    assert!(
+                        battle.monsters.iter().all(|m| m.info.prefix == 0)
+                            && battle.apcs.iter().all(|a| a.info.prefix == 0)
+                    );
+                    assert_eq!(battle.open(), !run.has_required_monsters());
+                    run.alive.retain(|_, m| m.prefix > 0);
+                    assert!(!run.has_required_monsters());
+                    let ids = run.alive.keys().copied().collect::<Vec<_>>();
+                    let other = maze.start_map[0].map(|n| n as u8);
+                    run.switch_cleared_room(position, other);
+                    assert!(run.alive.is_empty());
+                    run.switch_cleared_room(other, position);
+                    assert_eq!(run.alive.keys().copied().collect::<Vec<_>>(), ids);
+                    run.hell.as_mut().unwrap().started = true;
+                    assert!(run.has_required_monsters());
+                }
             }
         }
     }
-    eprintln!("paid seals {checked:?}");
-    assert_eq!(checked.len(), 33);
+    eprintln!("paid seals {seals:?}, layouts {checked:?}");
+    assert_eq!(seals.len(), 43);
     Ok(())
 }
 
@@ -827,5 +916,56 @@ fn material_items() -> Result<()> {
         tx.rollback()?;
     }
     assert_eq!(totals, [913, 28, 1, 97, 30]);
+    Ok(())
+}
+
+/// 用石巨人塔的不同地下城难度和派对档位分别验证经验列、掉落试验和可领取的装备实例。
+#[test]
+fn hell_party_rewards() -> Result<()> {
+    let pvf = archive()?;
+    let world = WorldMap::load(&pvf, 3)?;
+    let mut rewards = RewardRules::load(&pvf)?;
+    let hell = dnf_pvf::town::hellparty::HellParty::load(&pvf)?;
+    let mut next = 0;
+    let mut expected = Vec::new();
+    for (difficulty, multiplier) in [1_f32, 1.4, 1.8, 2.2].into_iter().enumerate() {
+        let entry = DungeonEntry::select(
+            &pvf,
+            &world,
+            23,
+            SelectDungeon {
+                dungeon_index: 13,
+                dungeon_difficulty: difficulty as u8,
+                mode: 1,
+            },
+        )?;
+        for (&grade, d) in &hell.difficulty {
+            let m = MapMonster {
+                prefix: 1,
+                list_index: 0,
+                monster_unique_id: 10000,
+                monster_index: 20608,
+                monster_level: 23,
+                monster_type: 5,
+                is_box_monster: 1,
+                box_index: 0,
+            };
+            // CharacterStore.Experience 的第 23 级为 310，DGN 13 的倍率为 1.1。
+            let scaled =
+                310.0 * f64::from(d.experience) / 2.0 * f64::from(multiplier) * f64::from(1.1_f32);
+            assert_eq!(
+                rewards.experience(&entry, 23, 1, 23, Some(&m), d.experience.into())?,
+                scaled as u32
+            );
+            assert_eq!(
+                rewards.experience(&entry, 60, 1, 23, Some(&m), d.experience.into())?,
+                0
+            );
+            let rows =
+                rewards.room_drops(&pvf, &m, &entry, [1, d.drops.into()], 1, &mut next, grade)?;
+            expected.extend(rows.into_iter().map(|r| r.uid));
+        }
+    }
+    assert_eq!(expected, (1..=next).collect::<Vec<_>>());
     Ok(())
 }

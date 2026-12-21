@@ -153,6 +153,12 @@ impl Shop {
                     {
                         return Ok(None);
                     }
+                    if order.selections.iter().any(|s| {
+                        self.rules.goods[&s.goods].item == dnf_pvf::equipment::LETHE_CONFIRM
+                    }) {
+                        self.confirm_lethe = true;
+                        return Ok(None);
+                    }
                     self.busy = true;
                     return Ok(Some(order.clone()));
                 }
@@ -400,6 +406,10 @@ impl Shop {
     ) -> Result<()> {
         scene.begin_modal();
         scene.modal_tint = Some((ControlId(scene.modal_start), [255, 255, 255, 102]));
+        if self.confirm_lethe {
+            let text = assets.strings.getStr(42103)?.to_owned();
+            return crate::dialog::lethe_question(scene, assets, font, &text);
+        }
         let parts = self.choice_page.is_some();
         let (pos, cells, title) = if parts {
             ([158, 28], [24, 30], 23090)

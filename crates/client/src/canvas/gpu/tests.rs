@@ -107,6 +107,97 @@ fn gpu_pixels() -> Result<()> {
     renderer.readback(&mut gpu)?;
     assert_eq!(gpu.pixels, reference.pixels);
     atlas_growth(&mut renderer, &mut gpu, &mut reference)?;
+    camera_pixels(&mut renderer, &mut gpu, &mut reference)?;
+    sprite_pipeline_pixels(&mut renderer, &mut gpu, &mut reference)?;
+    Ok(())
+}
+
+/// 底图建立后交替提交纯贴图、旋转、阈值和单色批次，每次都与直接绘制比较。
+fn sprite_pipeline_pixels(
+    renderer: &mut TestDevice,
+    gpu: &mut Canvas,
+    reference: &mut Canvas,
+) -> Result<()> {
+    renderer.trim();
+    let sprite = texture(67, 53);
+    for phase in 0..8 {
+        gpu.begin_frame();
+        gpu.gpu_recording = true;
+        for canvas in [&mut *gpu, &mut *reference] {
+            canvas.clear(0x352211);
+            canvas.rect(0, 0, 113, 79, [65, 76, 99, 120]);
+            canvas.clip(Some([6, 2, 102, 73]));
+            for effect in [0, 2] {
+                let style = SpriteStyle {
+                    effect,
+                    scale: if effect == 0 { [-1., 1.] } else { [1.5, -1.25] },
+                    rgba: [180, 218, 117, 201],
+                    rotation: if phase == 3 { 0.37 } else { 0. },
+                    alpha_ref: if phase == 5 { 96 } else { 0 },
+                    effect_rgb: (phase == 7).then_some([7, 100, 210]),
+                    ..Default::default()
+                };
+                canvas.sprite_anchored(&sprite, [48 + phase, 40], [-33, -26], style);
+            }
+            canvas.clip(None);
+        }
+        renderer.draw(gpu)?;
+        assert_eq!(
+            renderer.batch().sprites_only(),
+            matches!(phase, 2 | 4 | 6),
+            "{phase}"
+        );
+        renderer.readback(gpu)?;
+        assert_eq!(gpu.pixels, reference.pixels, "{phase}");
+    }
+    Ok(())
+}
+
+/// 纵横滚动跨越边缘和负裁剪偏移，交错透明前景、指令扩容、离屏再进入和后端重放。
+fn camera_pixels(
+    renderer: &mut TestDevice,
+    gpu: &mut Canvas,
+    reference: &mut Canvas,
+) -> Result<()> {
+    renderer.trim();
+    let mut tile = texture(69, 61);
+    tile.trim = [-7, 2];
+    for (i, [x, y]) in [[0, 0], [5, 9], [15, 31], [120, 42], [1, 1]]
+        .into_iter()
+        .enumerate()
+    {
+        gpu.begin_frame();
+        gpu.gpu_recording = true;
+        for c in [&mut *gpu, &mut *reference] {
+            c.clear(0x234567);
+            for left in [0, 60] {
+                if c.gpu_recording {
+                    c.map_tile(&tile, [left - x, 3 - y], [x, y]);
+                } else {
+                    c.sprite(&tile, left - x, 3 - y);
+                }
+                c.rect(left, 0, 41, 44, [24, 55, 130, 52]);
+            }
+            c.clip(Some([2, 1, 11, 9]));
+            c.map_tile(&tile, [4, -1], [x, y]);
+            c.clip(None);
+            if i == 1 {
+                for j in 0..80 {
+                    c.rect(j, j / 3, 3, 4, [120, 40, 50, 114]);
+                }
+            }
+        }
+        renderer.draw(gpu)?;
+        if i == 1 || i == 2 {
+            assert_eq!(renderer.batch().command_skip, 2);
+            assert!(renderer.batch().uploads.is_empty());
+        }
+        renderer.readback(gpu)?;
+        assert_eq!(gpu.pixels, reference.pixels, "camera {x},{y}");
+    }
+    gpu.pixels.fill(0);
+    gpu.reset_backend(Some(true));
+    assert_eq!(gpu.pixels, reference.pixels);
     Ok(())
 }
 
@@ -160,7 +251,7 @@ impl TestDevice {
     }
 
     /// 检查真实设备的上传批次，不在测试中另行编码。
-    fn batch(&self) -> &batch::Batch {
+    pub(super) fn batch(&self) -> &batch::Batch {
         match self {
             Self::Wgpu(g) => &g.batch,
             #[cfg(windows)]
@@ -187,12 +278,12 @@ impl TestDevice {
     }
 
     /// 像窗口一样提交并交换前后帧。
-    fn draw(&mut self, canvas: &mut Canvas) -> Result<()> {
+    pub(super) fn draw(&mut self, canvas: &mut Canvas) -> Result<()> {
         draw_frame(canvas, |frame, w, h| self.dispatch(frame, w, h))
     }
 
     /// 读回被测后端的逻辑画布。
-    fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
+    pub(super) fn readback(&mut self, canvas: &mut Canvas) -> Result<()> {
         match self {
             Self::Wgpu(g) => g.readback(canvas),
             #[cfg(windows)]

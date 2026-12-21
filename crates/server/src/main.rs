@@ -42,6 +42,7 @@ mod commerce;
 mod upgrade;
 mod timed_items;
 mod stamina;
+mod premium;
 mod tls;
 mod town_presence;
 use std::{
@@ -64,6 +65,7 @@ struct Store {
     disjoint_shops:std::collections::BTreeMap<u16,disjoint::Shop>,
     creature_growth: dnf_pvf::equipment::CreatureGrowth,
     quest_letters: std::collections::BTreeMap<String, String>,
+    stackable_text: std::collections::BTreeMap<String, String>,
     quests: std::collections::BTreeMap<u16, dnf_pvf::quest::Quest>,
     tutorial_rewards: std::collections::BTreeMap<u8, Vec<[u32; 2]>>,
     guild_invites: std::collections::BTreeMap<i64,guild::Invitation>,
@@ -101,6 +103,8 @@ struct Session {
     loaded_mail: std::collections::BTreeSet<u32>,
     guild_registration: [Option<(i64,String)>;2],
     channel: u8,
+    next_premium_sync: i64,
+    premium_deadlines: std::collections::BTreeMap<u8, i64>,
     next_expiry: i64,
     next_lock_sync: i64,
     next_status: i64,
@@ -253,12 +257,14 @@ impl Store {
         quest::schema(&db)?;
         creature::schema(&db)?;
         stamina::schema(&db)?;
+        premium::schema(&db)?;
         mail::schema(&db)?;
         npc::schema(&db)?;
         tutorial::schema(&db)?;
         Ok(Self {
             creature_growth: dnf_pvf::equipment::CreatureGrowth::load(&archive)?,
             quest_letters: dnf_pvf::channel::strings(&resources.quest_text()?)?,
+            stackable_text: dnf_pvf::channel::strings(&resources.stackable_text()?)?,
             quests: dnf_pvf::quest::Quest::catalog(&archive)?,
             tutorial_rewards: dnf_pvf::town::tutorial::tutorial_rewards(&archive)?,
             guild_invites:Default::default(),
@@ -392,7 +398,12 @@ impl Session {
         body.extend(fatigue.maximum.to_le_bytes());
         body.extend(fatigue.buff.to_le_bytes());
         let seconds = (expires - avatar::now()?).clamp(0, i64::from(i32::MAX)) as u32;
-        body.push(u8::from(seconds > 0));
+        body.push(u8::from(seconds > 0) + self.premium_deadlines.len() as u8);
+        let now = avatar::now()?;
+        for (&kind, &end) in &self.premium_deadlines {
+            body.push(kind);
+            body.extend(((end - now).clamp(0, i64::from(i32::MAX)) as u32).to_le_bytes());
+        }
         if seconds > 0 {
             body.push(43);
             body.extend(seconds.to_le_bytes());
@@ -582,7 +593,7 @@ impl Session {
                 reply = Some(vec![1]);
             }
             wire::inventory::CLAIM_ITEM => {
-                reply = Some(vec![self.claim_item(&mut store, reader, &mut selected_frames)? as u8]);
+                reply = Some(vec![self.claim_item(&mut store, reader, &mut before_reply, &mut selected_frames)? as u8]);
             }
             wire::chat::CHAT_COMMAND => {
                 // 聊天没有命令应答，收件人（含本人）统一从通知 12 得到实际发言。
@@ -733,6 +744,12 @@ impl Session {
                         )?;
                         self.next_status = status.next;
                         data.fatigue = Some(status.fatigue.clone());
+                        self.premium_deadlines = premium::deadlines(&store.database, row.id)?;
+                        let now = avatar::now()?;
+                        for (&kind, &end) in &self.premium_deadlines {
+                            data.premiums
+                                .insert(kind, (end - now).clamp(0, i64::from(i32::MAX)) as u32);
+                        }
                         self.loading_data = Some(data);
                         timed_items::restore(&store.database, row.id, &mut notifications)?;
                         selected_frames = notifications;
@@ -819,7 +836,7 @@ impl Session {
                 reply = Some(self.mail(&mut store, &frame, &mut before_reply)?);
             }
             wire::npc::USE_VENDING_MACHINE => {
-                reply = Some(self.vending(&mut store,&frame)?);
+                reply = Some(self.vending(&mut store,&frame,&mut selected_frames)?);
             }
             wire::npc::GIVE_GIFT_TO_NPC => {
                 reply = Some(self.give_gift(&mut store, &frame, &mut selected_frames)?);
@@ -876,6 +893,9 @@ impl Session {
             wire::town::CHANGE_TUTORIAL_FLAG => {
                 reply = self.change_tutorial_flag(&mut store, &frame.body)?;
             }
+            wire::skill::LETHE_RESET_SKILL => {
+                reply = Some(self.reset_by_lethe(&mut store, &frame.body, &mut before_reply)?);
+            }
             wire::skill::BUY_SKILL if matches!(frame.body.first(),Some(200..=211)) => {
                 reply=self.guild_command(&mut store,&frame,&mut selected_frames)?;
             }
@@ -895,9 +915,25 @@ impl Session {
             wire::dungeon::SELECT_DUNGEON => {
                 let request = wire::dungeon::SelectDungeon::parse(&frame.body)?;
                 let result = self.select_dungeon(&mut store, request, &mut selected_frames)?;
+                if matches!(result, wire::dungeon::SelectDungeonReply::MissingHellTickets { .. }) {
+                    // 先向每个席位显示全部缺票消息，只有发起命令的连接等待拒绝应答。
+                    if let Some(p) = store.parties.find(self.actor_id) {
+                        for actor in p.actors().filter(|a| *a != self.actor_id) {
+                            for message in &selected_frames {
+                                store.parties.whisper(actor, message);
+                            }
+                        }
+                    }
+                    before_reply.append(&mut selected_frames);
+                }
                 if !matches!(result, wire::dungeon::SelectDungeonReply::Accepted) || !self.in_tutorial() {
                     reply = Some(result.body()?);
                 }
+            }
+            wire::dungeon::HELLPARTY_START => {
+                // 6C5427 单向报告。错误房间、重复报告均不能创建波次或发放奖励。
+                reader.padding()?;
+                self.hellparty_start(&mut store);
             }
             wire::dungeon::SCORE_SCROLL_STATE
             | wire::dungeon::CARD_SELECT_RIGHT_STATE
@@ -1022,12 +1058,11 @@ impl Session {
                     if self.selecting_dungeon.is_none()
                         && store.parties.run(self.actor_id).is_none()
                         && let Some(Destination::WorldMap(id)) = target
-                        && let Some(min) = minimum_level(
-                            &store.archive,
-                            &dnf_pvf::town::WorldMap::load(&store.archive, id)?,
-                        )?
+                        && let world = dnf_pvf::town::WorldMap::load(&store.archive, id)?
+                        && let Some(min) = minimum_level(&store.archive, &world)?
                         && min <= i32::from(row.character.level)
                     {
+                        let selection = store.world_selection(self.actor_id, &world)?;
                         if let Some(p) = store.parties.find(self.actor_id) {
                             let Store {
                                 parties,
@@ -1035,18 +1070,13 @@ impl Session {
                                 town,
                                 ..
                             } = &mut *store;
-                            let code = parties.begin(self.actor_id, p, id, min, leases, town)?;
+                            let code = parties.begin(self.actor_id, p, id, min, leases, town, selection)?;
                             reply = Some(if code == 0 { vec![1] } else { vec![0, code] });
                         } else {
                             store.parties.solo(self.actor_id, true);
                             self.selecting_dungeon = Some(id);
                             reply = Some(vec![1]);
-                            // 42991B 单人无组队资料、未启用地狱模式、零成员记录。
-                            selected_frames.push(Frame {
-                                kind: 0,
-                                opcode: wire::town::WORLD_MAP_NOTIFICATION,
-                                body: vec![0; 6],
-                            });
+                            selected_frames.extend(selection);
                         }
                     } else {
                         reply = Some(vec![0, 1]);
@@ -1193,6 +1223,8 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         pending_entry: None,
         area: None,
         agit_origin: None,
+        next_premium_sync: 0,
+        premium_deadlines: Default::default(),
         next_expiry: 0,
         next_lock_sync: 0,
         next_status: 0,

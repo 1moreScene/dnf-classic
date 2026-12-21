@@ -320,7 +320,7 @@ fn requirements(
     if let Some(level) = f.number("[minimum level]").filter(|&n| n > 1) {
         page.line(
             &number(s.getStr(0xbb8)?, level as f32)?,
-            if i32::from(viewer.level) < level {
+            if i32::from(viewer.equip_level(a,item.id)?) < level {
                 RED
             } else {
                 WHITE

@@ -341,7 +341,7 @@ impl DungeonEntry {
         ensure!(script.meets_level(level), "level too low");
         ensure!(script.normal_entry(), "unsupported entry requirements");
         ensure!(
-            selection.mode == 0 || script.seal().is_some(),
+            selection.mode == 0 || script.has_seal(),
             "missing hell room"
         );
         Ok(Self {
@@ -390,7 +390,7 @@ impl DungeonEntry {
         let reply = SelectDungeonReply::parse(&frame.body)?;
         self.phase = match reply {
             SelectDungeonReply::Accepted => EntryPhase::AwaitingInfo,
-            SelectDungeonReply::Rejected { .. } => EntryPhase::Rejected,
+            _ => EntryPhase::Rejected,
         };
         Ok(reply)
     }
@@ -557,3 +557,6 @@ impl DungeonLayout {
         })
     }
 }
+
+#[cfg(feature = "probe")]
+mod entry_probe;

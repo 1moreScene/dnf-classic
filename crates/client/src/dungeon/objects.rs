@@ -27,6 +27,7 @@ impl DungeonScene {
     ) -> Result<()> {
         let mut commands = vec![];
         if let Some(traps) = &mut self.world.traps {
+            self.combat.battle.resolve_map_last_actions(pvf,&self.world.collision_map,&mut traps.world,&mut local.player,now)?;
             commands.append(&mut traps.world.directed);
         }
         let mut vines = vec![];

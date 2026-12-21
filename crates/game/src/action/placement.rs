@@ -175,6 +175,15 @@ pub struct Summon {
 }
 
 impl Summon {
+    /// 只在无随机参数的普通召唤上重建对等端校验资料，不改变真实动作的随机序列。
+    pub(crate) fn fixed_monster(&self,me:Candidate)->Result<Option<SpawnSummon>> {
+        if self.kind!=SummonKind::Monster || self.circle || self.jump.is_some()
+            || !matches!(self.index,Number::Fixed(_)) || !self.pos.offsets.iter().all(|v| matches!(v,Number::Fixed(_))) {
+            return Ok(None);
+        }
+        self.clone().resolve(me,me,&mut SeededRandom{seed:crate::random::INITIAL_GLOBAL_RANDOM_SEED}).map(Some)
+    }
+
     /// AF5435、AF925E 分别读取 MOB 和 AIC 参数。创建模式以后写入的值为准。
     pub(super) fn parse(
         tag: &str,

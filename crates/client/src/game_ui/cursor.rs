@@ -59,9 +59,9 @@ impl GameUi {
             Lock | Unlock => self.command_mode = None,
             Learn => self.learning.learn_mode = false,
             Deposit | Withdraw => self.inventory.storage_action = None,
-            Buy | Produce | Sell | Repair | Disjoint => self.clear_shop_action(),
+            Buy | Produce | Sell | Repair => self.clear_shop_action(),
             AvatarConvert | Drill => self.close_convert(true)?,
-            Upgrade | Amplify | Purify | Twist | Invest => self.cancel_upgrade_cursor()?,
+            Disjoint | Upgrade | Amplify | Purify | Twist | Invest => self.cancel_upgrade_cursor()?,
             Gift => self.cancel_gift()?,
             PlaceStore => self.disjoint.cancel(),
         }

@@ -23,6 +23,29 @@ pub(crate) fn currency(slot: u16, value: u32) -> Result<Frame> {
     )
 }
 
+/// 通知 53 的子类型 1 保存账号点券总额，购物券与商城支付使用同一格式。
+fn balance_notice(balance: u32) -> Frame {
+    let mut body = vec![1];
+    body.extend(balance.to_le_bytes());
+    notification(CERA, body)
+}
+
+/// CharacterStore.Trade.cs:526 与扣券共用事务。只允许给当前角色所属账号入账。
+pub(crate) fn credit_voucher(
+    tx: &Transaction<'_>,
+    account: i64,
+    owner: i64,
+    amount: u32,
+) -> Result<Option<Frame>> {
+    let value = tx.query_row(
+        "UPDATE account_currency SET cera=MIN(2000000000,cera+?3)
+         WHERE account_id=?1 AND EXISTS(SELECT 1 FROM characters WHERE character_id=?2 AND account_id=?1)
+         RETURNING cera",
+        params![account, owner, amount], |r| r.get::<_,u32>(0),
+    ).optional()?;
+    Ok(value.map(balance_notice))
+}
+
 impl Store {
     /// 商城直接发放和邮件领取共用同一入库路径，邮件转交时不重置期限。
     pub(super) fn receive_gift(
@@ -34,6 +57,12 @@ impl Store {
     ) -> Result<Option<Frame>> {
         if end != 0 && end <= avatar::now()? {
             return Ok(None);
+        }
+        if let Some(contract) = self.equipment.1.premium.contract(item.id) {
+            return Ok(Some(
+                self.extend_contract(tx, row.id, contract, item.additional)?
+                    .0,
+            ));
         }
         if item.id == 1 {
             let coins=tx.query_row("UPDATE character_progress SET revival_coins=revival_coins+?2 WHERE character_id=?1 AND revival_coins+?2<=4294967295 RETURNING revival_coins",params![row.id,item.additional],|r|r.get::<_,u32>(0)).optional()?;
@@ -71,7 +100,9 @@ impl Store {
         };
         if !price.accepts(g, s)
             || s.payment != 0
-            || g.category == Category::Premium
+            || (g.category == Category::Premium
+                && self.equipment.1.premium.contract(g.item).is_none()
+                && g.item != dnf_pvf::equipment::LETHE_CONFIRM)
             || g.item == 821
         {
             return Ok(vec![]);
@@ -146,6 +177,90 @@ impl Store {
             let Some(amount)=tx.query_row("UPDATE character_progress SET gold=gold-?2 WHERE character_id=?1 AND gold>=?2 RETURNING gold",params![row.id,price.gold],|r|r.get::<_,u32>(0)).optional()? else{reply.error=Some(10);return Ok(vec![])};
             updates.push(currency(0, amount)?);
         }
+        let sockets = (g.category == Category::Avatar).then_some(price.sockets);
+        match self.deliver_grants(
+            &tx,
+            row,
+            target,
+            g.category,
+            sockets,
+            grants,
+            extras,
+            &mut reply.rewards,
+        )? {
+            Ok(frames) => updates.extend(frames),
+            Err(code) => {
+                reply.error = Some(code);
+                return Ok(vec![]);
+            }
+        }
+        tx.commit()?;
+        reply.error = None;
+        updates.push(balance_notice(balance));
+        Ok(updates)
+    }
+
+    /// 项目自助领取和本机 GM 按同一份契约表及商城礼包明细发放，不虚构未上架的商城货号。
+    pub(super) fn grant_requested_item(
+        &self,
+        tx: &Transaction<'_>,
+        row: &Stored,
+        id: u32,
+        count: u32,
+        selection: u16,
+    ) -> Result<Option<Vec<Frame>>> {
+        let rules = &self.equipment.1;
+        let mut extras = CashSelection::normal(id);
+        let base = Grant { id, count, days: 0 };
+        let mut grants = Vec::new();
+        let package = rules
+            .stackables
+            .get(&id)
+            .is_some_and(|v| v.kind == "[cera package]");
+        if package {
+            expand_package(
+                &self.archive,
+                &self.equipment,
+                base,
+                &mut vec![],
+                &mut extras,
+                &mut grants,
+            )?;
+        } else {
+            grants.push(base);
+        }
+        if !grants.iter().any(|g| {
+            rules.premium.contract(g.id).is_some() || g.id == dnf_pvf::equipment::LETHE_CONFIRM
+        }) {
+            return Ok(self
+                .store_item(tx, row, id, count, 0, selection)?
+                .map(|f| vec![f]));
+        }
+        let category = if package {
+            Category::Package
+        } else {
+            Category::Premium
+        };
+        match self.deliver_grants(tx, row, None, category, None, grants, extras, &mut vec![])? {
+            Ok(frames) => Ok(Some(frames)),
+            Err(4) => Ok(None),
+            Err(_) => anyhow::bail!("invalid contract grant"),
+        }
+    }
+
+    /// 单次领取或购买的所有契约、货币与物品共用调用者的事务，失败不发布任何部分结果。
+    fn deliver_grants(
+        &self,
+        tx: &Transaction<'_>,
+        row: &Stored,
+        target: Option<i64>,
+        category: Category,
+        sockets: Option<[u16; 5]>,
+        grants: Vec<Grant>,
+        mut extras: CashSelection,
+        rewards: &mut Vec<(u32, u32)>,
+    ) -> Result<Result<Vec<Frame>, u8>> {
+        let mut updates = vec![];
         let now = avatar::now()?;
         let mut attachments = 0;
         for grant in grants {
@@ -155,25 +270,43 @@ impl Store {
             } else {
                 now + i64::from(grant.days) * 86400
             };
-            let special = id == 1 || inventory::cargo_reward_capacity(id).is_some();
+            if id == dnf_pvf::equipment::LETHE_CONFIRM {
+                if target.is_some() || grant.count != 1 {
+                    return Ok(Err(1));
+                }
+                let Some(frame) = crate::premium::confirm(tx, row.id)? else {
+                    return Ok(Err(1));
+                };
+                updates.push(frame);
+                continue;
+            }
+            let contract = self.equipment.1.premium.contract(id);
+            if category == Category::Package && target.is_some() && contract.is_some() {
+                return Ok(Err(1));
+            }
+            if matches!(id, 137 | 193) {
+                return Ok(Err(1));
+            }
+            let special =
+                contract.is_some() || id == 1 || inventory::cargo_reward_capacity(id).is_some();
             let end = if special {
                 end
             } else {
                 self.grant_deadline(id, now, end)?
             };
             if end != 0 && end <= now {
-                return Ok(vec![]);
+                return Ok(Err(1));
             }
             let equ = self.equipment.0.get(&id);
             let repeats = if equ.is_some() { grant.count } else { 1 };
             attachments += repeats;
             if repeats > 100 || target.is_some() && attachments > 36 {
-                return Ok(vec![]);
+                return Ok(Err(1));
             }
             let av = equ.and_then(|it| it.avatar.as_ref());
             let abilities = av.map_or(0, |a| a.select_ability.len());
-            let option = if g.category == Category::Avatar {
-                s.option
+            let option = if category == Category::Avatar {
+                extras.option
             } else if av.is_some()
                 && let Some(pos) = extras.item_options.iter().position(|&(n, _)| n == id)
             {
@@ -182,7 +315,7 @@ impl Store {
                 u8::MAX
             };
             if option != u8::MAX && usize::from(option) >= abilities {
-                return Ok(vec![]);
+                return Ok(Err(1));
             }
             if !special {
                 inventory::destination(&self.equipment, &self.archive, id)?;
@@ -201,21 +334,27 @@ impl Store {
                         ..Default::default()
                     }
                 } else {
-                    let sockets = if g.category == Category::Avatar {
-                        Some(price.sockets)
+                    let sockets = if category == Category::Avatar {
+                        sockets
                     } else {
                         (end != 0).then_some([0; 5])
                     };
                     inventory::template_with_sockets(
-                        &self.equipment, &self.archive, id, 0, selection, sockets,
-                    )?.1
+                        &self.equipment,
+                        &self.archive,
+                        id,
+                        0,
+                        selection,
+                        sockets,
+                    )?
+                    .1
                 };
                 if equ.is_none() {
                     item.additional = grant.count
                 }
                 if let Some(to) = target {
                     mail::post(
-                        &tx,
+                        tx,
                         to,
                         &row.character.name,
                         &format!("{}赠送的商城礼物。", row.character.name),
@@ -226,26 +365,26 @@ impl Store {
                         "INSERT INTO cash_gifts VALUES(last_insert_rowid(),?1)",
                         [end],
                     )?;
-                } else if let Some(frame) = self.receive_gift(&tx, row, &item, end)? {
+                } else if let Some(contract) = contract {
+                    let (frame, saved) = self.extend_contract(tx, row.id, contract, grant.count)?;
+                    updates.push(frame);
+                    if saved {
+                        updates.push(crate::premium::lethe_notice(2));
+                    }
+                } else if let Some(frame) = self.receive_gift(tx, row, &item, end)? {
                     updates.push(frame)
                 } else {
-                    reply.error = Some(4);
-                    return Ok(vec![]);
+                    return Ok(Err(4));
                 }
             }
-            if g.category == Category::Package {
-                reply.rewards.push((id, grant.count))
+            if category == Category::Package {
+                rewards.push((id, grant.count))
             }
         }
         if !extras.item_options.is_empty() {
-            return Ok(vec![]);
+            return Ok(Err(1));
         }
-        tx.commit()?;
-        reply.error = None;
-        let mut b = vec![1];
-        b.extend(balance.to_le_bytes());
-        updates.push(notification(CERA, b));
-        Ok(updates)
+        Ok(Ok(updates))
     }
 }
 

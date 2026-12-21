@@ -704,6 +704,12 @@ fn swordman_skill_audio() -> Result<()> {
     check_manifest_audio("swordman-skill-audio.json")
 }
 
+/// 确认封印门、深渊派对成员和房内攻击物件的声音能从实际挂载目录混出非静音样本。
+#[test]
+fn hellparty_audio() -> Result<()> {
+    check_manifest_audio("sealed-audio.json")
+}
+
 /// 破军冲撞、拔刀斩和觉醒终结斩的命中声。固定随机种子分别命中原表的两个半区。
 #[test]
 fn swordman_hit_audio() -> Result<()> {

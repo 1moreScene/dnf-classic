@@ -2,7 +2,7 @@
 use super::*;
 use crate::character::attributes::CharacterAttributes;
 use dnf_protocol::player::PlayerData;
-use dnf_pvf::equipment::BoosterInfo;
+use dnf_pvf::equipment::{BoosterChoice, BoosterInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InventoryWeight {
@@ -80,21 +80,14 @@ pub fn booster_info<'a>(
             match id {
                 1 => continue, // 复活币写进度余额，不进入普通槽
                 _ if cargo_reward_capacity(id).is_some() => continue,
-                30..=35 | 43..=47 | 137 | 193 | 194 | 196..=198 | 720 | 741..=744 => {
+                _ if catalog.1.premium.contract(id).is_some() => continue,
+                137 | 193 => {
                     bail!("账号权益 {id}")
                 }
                 _ => {}
             }
             if choice.avatar.is_some() || catalog.0.get(&id).is_some_and(|v| v.avatar.is_some()) {
-                // 仅处理原表两个附加字段均为零、无需选择属性的固定装扮。
-                let avatar = catalog.0.get(&id).and_then(|v| v.avatar.as_deref());
-                ensure!(
-                    group.tag == "[avatar]"
-                        && choice.avatar == Some((0, 0))
-                        && avatar.is_some_and(|a| a.select_ability.is_empty()),
-                    "装扮发放 {id}"
-                );
-                template(catalog, archive, id, 0, 0)?;
+                booster_avatar(catalog, archive, &group.tag, choice)?;
                 continue;
             }
             ensure!(
@@ -119,4 +112,34 @@ pub fn booster_info<'a>(
 fn expired(stk: &Stackable, now: i64) -> bool {
     stk.expiration_date
         .is_some_and(|t| t > 0 && i64::from(t) <= now)
+}
+
+/// 8D90DB、8D90E8 的装扮附加列与 EQU 共同限定期限和选项。预检和发放共用模板。
+pub fn booster_avatar(
+    catalog: &Catalog,
+    archive: &Archive,
+    tag: &str,
+    choice: &BoosterChoice,
+) -> Result<(Item, u16)> {
+    let id = choice.item;
+    let avatar = catalog
+        .0
+        .get(&id)
+        .and_then(|e| e.avatar.as_deref())
+        .with_context(|| format!("缺少装扮 {id}"))?;
+    // [etc] 中的装扮只接受唯一可选属性。不能从多项能力中替玩家选择。
+    let days = match (tag, choice.avatar) {
+        ("[avatar]", Some((days, 0))) if avatar.select_ability.is_empty() => days,
+        ("[etc]", None) if avatar.select_ability.len() == 1 => 0,
+        _ => bail!("装扮发放 {id}"),
+    };
+    if days > 0
+        && let Some(&period) = avatar.integers.get("[usable period]")
+    {
+        ensure!(i32::from(days) == period, "装扮期限不一致 {id}");
+    }
+    // 指定天数的装扮无永久孔位。未指定时继续使用 EQU 的期限和永久孔位规则。
+    let sockets = (days > 0).then_some([0; 5]);
+    let (_, item) = template_with_sockets(catalog, archive, id, 0, 0, sockets)?;
+    Ok((item, days))
 }

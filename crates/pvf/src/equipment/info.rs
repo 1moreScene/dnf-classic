@@ -25,6 +25,9 @@ pub struct Stackable {
     pub expiration_date: Option<i32>,
     /// [usable period] 相对获得时间的天数，独立于物品的使用效果。
     pub period_days: Option<i32>,
+    /// Citris60-Server 的 TryGetCeraVoucherAmount 只认可指定编号的购物券。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cera_voucher: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<Box<MaterialItem>>,
     pub cool_time: StackableCoolTime,
@@ -176,6 +179,7 @@ impl Stackable {
             use_wav,
             expiration_date,
             period_days: fields.number("[usable period]"),
+            cera_voucher: None,
             material,
             cool_time,
             consumable: Consumable::read(fields)?,

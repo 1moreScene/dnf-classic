@@ -129,13 +129,8 @@ def build_action_resources(archive, refresh_manifest=False):
     print(dict(sub_animations=len(dependencies["animations"]), images=len(images), tags=len(audio["tags"])))
 
 
-def build_monsters(catalog, refresh_manifest=False):
-    """按 monster.lst 和 passiveobject.lst 追踪相对引用，单独组合跨原包的动画图集。"""
-    build_monster_hud(refresh_manifest)
-    build_attack_objects(refresh_manifest)
-    build_finale(refresh_manifest)
-    root = ROOT / "dnf-client"
-    archive = Archive.open(root / "Script.pvf")
+def monster_dependencies(archive):
+    """入口补包与完整怪物包共用 MOB、EQU、投掷对象和动作解析。"""
     images, scripts, visited = set(), {}, set()
 
     def read(path):
@@ -188,6 +183,19 @@ def build_monsters(catalog, refresh_manifest=False):
                     if key:
                         images.add(key if key.startswith("sprite/") else "sprite/" + key)
 
+    return images, scripts, visited, drops, read, collect
+
+
+def build_monsters(catalog, refresh_manifest=False):
+    """按 monster.lst 和 passiveobject.lst 追踪相对引用，单独组合跨原包的动画图集。"""
+    from city_hall_resources import collect as collect_city_hall
+    collect_city_hall()
+    build_monster_hud(refresh_manifest)
+    build_attack_objects(refresh_manifest)
+    build_finale(refresh_manifest)
+    root = ROOT / "dnf-client"
+    archive = Archive.open(root / "Script.pvf")
+    images, scripts, visited, drops, read, collect = monster_dependencies(archive)
     for path in sorted(set(catalog["monsters"]["sources"].values())):
         collect(path)
     stackables = {int(i): "stackable/" + p for i, p in re.findall(
@@ -250,6 +258,9 @@ def build_monsters(catalog, refresh_manifest=False):
         images.difference_update(json.loads((root / (group + "-resources.json")).read_bytes())["image_candidates"])
     collect_maps(load_sources()["client"], root, images, scripts, "deaths", refresh_manifest)
     print(dict(death_scripts=len(scripts), death_images=len(images)))
+    # 末动作的复活路径还要读取地图控制对象，放在共享战斗图集之后去重。
+    from death_action_resources import collect as collect_death_actions
+    collect_death_actions(refresh_manifest)
 
 
 if __name__ == "__main__":

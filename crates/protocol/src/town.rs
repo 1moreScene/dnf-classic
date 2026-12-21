@@ -120,6 +120,45 @@ pub const SET_USER_AREA: u16 = 38;
 /// 42368A 通知表第 27 项，42991B 进入选图，参考端没有为它命名。
 pub const WORLD_MAP_NOTIFICATION: u16 = 27;
 
+/// 429965..429B7A 读取的通知 27。资格由服务端按全队完成记录判定。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldMapSelection {
+    pub hell_percent: u32,
+    pub hell_enabled: bool,
+    pub missing_seats: Vec<u16>,
+}
+
+impl WorldMapSelection {
+    /// BuildHellSelection 的当前发送端不列出未完成席位，保留 EXE 支持的变长字段。
+    pub fn body(&self) -> Result<Vec<u8>> {
+        ensure!(self.hell_percent <= 100 && self.missing_seats.len() <= 4, "invalid selection");
+        let mut body = self.hell_percent.to_le_bytes().to_vec();
+        body.extend([self.hell_enabled.into(), self.missing_seats.len() as u8]);
+        for &seat in &self.missing_seats {
+            ensure!(seat < 4 || seat == u16::MAX, "invalid hell seat");
+            body.extend(seat.to_le_bytes());
+        }
+        Ok(body)
+    }
+
+    /// 429A50 仅跳过 FFFF 的提示，429AC9 仍按原计数禁用按钮。
+    pub fn parse(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let hell_percent = r.u32()?;
+        let enabled = r.u8()?;
+        let count = r.u8()?;
+        ensure!(hell_percent <= 100 && enabled <= 1 && count <= 4, "invalid selection");
+        let mut missing_seats = Vec::new();
+        for _ in 0..count {
+            let seat = r.u16()?;
+            ensure!(seat < 4 || seat == u16::MAX, "invalid hell seat");
+            missing_seats.push(seat);
+        }
+        r.finish()?;
+        Ok(Self { hell_percent, hell_enabled: enabled != 0, missing_seats })
+    }
+}
+
 pub const SET_USER_POSITION: u16 = 37;
 pub const USER_STATE: u16 = 3;
 /// 4257B1 恢复体力，42BA89 接收放弃地下城后的体力。
@@ -225,6 +264,7 @@ pub struct Selection {
     pub fatigue: Fatigue,
     pub character_id: u32,
     pub cera: u32,
+    pub premiums: std::collections::BTreeMap<u8, u32>,
     pub actor_id: u16,
     pub town: u8,
 }
@@ -242,9 +282,9 @@ impl Selection {
             buff: r.u16()?,
             cumulative: 0,
         };
-        let premiums = r.u8()?;
-        for _ in 0..premiums {
-            r.take(5)?;
+        let mut premiums = std::collections::BTreeMap::new();
+        for _ in 0..r.u8()? {
+            premiums.insert(r.u8()?, r.u32()?);
         }
         r.u32()?;
         let mut active_quests=std::collections::BTreeMap::new();
@@ -286,6 +326,7 @@ impl Selection {
             fatigue,
             character_id,
             cera,
+            premiums,
             actor_id,
             town,
         })

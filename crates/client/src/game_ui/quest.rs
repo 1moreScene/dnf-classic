@@ -381,14 +381,8 @@ fn choices(
         scene.set_position(hit, [at + delta, top + delta])?;
     }
     if let Some(i) = selected.filter(|&i| usize::from(i) < items.len()) {
-        // 986914..986971 详情选中先加色后正常绘制。A0FE8D 对白只在图标原点画前景。
-        let path = "interface/itemselect.img";
         let at = left + step * i32::from(i);
-        let pos = if dialog { [at, top] } else { [at - 3, top - 3] };
-        if !dialog {
-            layout::additive_image(scene, assets, &format!("{prefix}:selected-light"), path, 0, pos)?;
-        }
-        layout::image(scene, assets, &format!("{prefix}:selected"), path, 1, pos)?;
+        super::item_inventory::selection_mark(scene, assets, prefix, [at, top], dialog)?;
     }
     Ok(())
 }

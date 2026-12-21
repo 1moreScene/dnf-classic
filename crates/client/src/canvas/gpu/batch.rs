@@ -40,6 +40,9 @@ pub(super) struct Batch {
     pub base: usize,
     pub uploads: Vec<[u8; 4]>,
     pub commands: Vec<Encoded>,
+    // 指令缓冲区开头保存可见地图原图的世界坐标，图集变动后仍逐字校验偏移。
+    world: Vec<Encoded>,
+    pub command_skip: usize,
     pub indices: Vec<u32>,
     remap: Vec<u32>,
     axes: HashMap<Axis, Samples>,
@@ -53,12 +56,24 @@ fn edges([x, y, w, h]: [i32; 4]) -> [u32; 4] {
 }
 
 impl Batch {
+    /// 分轴查表已包含缩放与展开。其余贴图只允许原尺寸平移或镜像，调色仍按四通道取整。
+    pub(super) fn sprites_only(&self) -> bool {
+        self.commands.iter().all(|c| {
+            c[1][0] == 7
+                || (matches!(c[1][0], 3 | 5)
+                    && c[3][2] & 0x7fff_ffff == 0
+                    && c[4][1] == 0
+                    && matches!(c[4][2], 0 | 2)
+                    && c[4][3] & 255 == 0)
+        })
+    }
+
     /// 无旋转时两轴独立。只需每列、每行各一次 f64 除法，避免 GPU 的 f32
     /// 在整数边界把相邻纹素选反。纹理读取、颜色调制与混合仍全部在 GPU。
     fn axes(&mut self) {
         self.axes.clear();
         for c in &mut self.commands {
-            if c[1][0] < 3 || f32::from_bits(c[3][2]) != 0. {
+            if c[1][0] == 7 || c[1][0] < 3 || f32::from_bits(c[3][2]) != 0. {
                 continue;
             }
             let flip = c[4][3] >> 8;
@@ -227,6 +242,61 @@ impl Batch {
         self.uploads.clear();
     }
 
+    /// 各块的索引仍按原次序排列。图块采样使用世界坐标，边界由原图尺寸裁剪。
+    fn world_commands(&mut self, frame: &Frame, width: usize, height: usize) {
+        if frame.world_images.is_empty() {
+            return;
+        }
+        self.indices[2..4].copy_from_slice(&frame.camera.map(|v| v as u32));
+        for &index in &frame.world_images {
+            let Operation::Sprite {
+                sprite, position, ..
+            } = &frame.current[index].operation
+            else {
+                continue;
+            };
+            // 缓存命中时维持稳定的指令位置。新图或压紧重建时不上传已被遮住的图块。
+            let key = Arc::as_ptr(&sprite.pixels) as usize;
+            let offset = if let Some((_, offset)) = self.offsets.get(&key) {
+                *offset
+            } else {
+                let visible = frame.tiles.iter().enumerate().any(|(i, tile)| {
+                    let state = self.backdrops[i];
+                    let skip = if state.restore { state.count } else { 0 };
+                    frame.dirty[i] && tile[skip..].binary_search(&index).is_ok()
+                });
+                if !visible {
+                    continue;
+                }
+                self.image(sprite)
+            };
+            let mut data = [[0; 4]; 6];
+            data[0] = [0, 0, width as u32, height as u32];
+            data[1] = [7, offset, sprite.width as u32, sprite.height as u32];
+            for axis in 0..2 {
+                data[2][axis] = position[axis]
+                    .wrapping_add(frame.camera[axis])
+                    .wrapping_add(sprite.trim[axis]) as u32;
+            }
+            self.remap[index] = self.commands.len() as u32;
+            self.commands.push(data);
+        }
+    }
+
+    /// 只有和显卡上一批逐字相同的前缀可以跳过上传，扩容时由后端复制这段数据。
+    pub(super) fn command_bytes(&self) -> &[u8] {
+        bytemuck::cast_slice(&self.commands[self.command_skip..])
+    }
+
+    /// 图集和世界坐标指令分别保留自己的前缀，分块索引始终从零开始。
+    pub(super) fn byte_offset(&self, input: usize) -> usize {
+        match input {
+            0 => self.base * 4,
+            1 => self.command_skip * std::mem::size_of::<Encoded>(),
+            _ => 0,
+        }
+    }
+
     /// 每个变化块登记起止索引和屏幕原点。同一指令跨块时仅编码一次。
     pub fn prepare(
         &mut self,
@@ -258,6 +328,7 @@ impl Batch {
                 };
             }
         }
+        let mut world_count = 0;
         for compact in [false, true] {
             if compact {
                 self.reset();
@@ -268,6 +339,8 @@ impl Batch {
             self.indices.clear();
             self.indices.resize(4 + self.count as usize * 5, 0);
             self.indices[..2].copy_from_slice(&[width as u32, height as u32]);
+            self.world_commands(frame, width, height);
+            world_count = self.commands.len();
             let columns = width.div_ceil(TILE);
             let mut head = 4;
             for (i, tile) in frame.tiles.iter().enumerate() {
@@ -305,6 +378,14 @@ impl Batch {
                 break;
             }
         }
+        self.command_skip = self
+            .world
+            .iter()
+            .zip(&self.commands[..world_count])
+            .take_while(|(old, new)| old == new)
+            .count();
+        self.world.clear();
+        self.world.extend_from_slice(&self.commands[..world_count]);
         self.axes();
         ensure!(
             self.base + self.uploads.len() <= limit,

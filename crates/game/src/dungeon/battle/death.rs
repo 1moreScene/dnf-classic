@@ -15,10 +15,14 @@ pub struct DeathEffect {
 }
 
 pub(super) struct Death {
-    at: i32,
+    pub(super) at: i32,
+    pub(super) origin: [i32; 3],
+    pub(super) right: bool,
     duration: i32,
     pub(super) action: i32,
     pub(super) finished: bool,
+    removed: bool,
+    pub(super) last_started: bool,
 }
 
 /// 取网络实例号而非模板索引，同一只怪物的每个副本使用相同淡出时长。
@@ -35,10 +39,14 @@ impl Death {
         let duration = duration(m.max_hp(), m.identity()[1]);
         Self {
             at: now,
+            origin: m.position(),
+            right: m.right,
             duration,
             // 4CCBCB 倒地恢复传 1，4CBF49 无倒地动作的怪物传 2。
             action: if m.data.down.is_some() { 1 } else { 2 },
             finished: false,
+            removed: false,
+            last_started: false,
         }
     }
 
@@ -148,6 +156,15 @@ impl Monster {
                 identity: self.identity(),
             });
         }
+    }
+
+    /// 42D406 请求移除后，51DB25 先向本体派发 +168。地图行保留用于频道查询，回调只能领取一次。
+    pub(super) fn take_removal(&mut self) -> bool {
+        if !self.acknowledged || self.hp > 0 {
+            return false;
+        }
+        let Some(death) = &mut self.death else { return false };
+        death.finished && !std::mem::replace(&mut death.removed, true)
     }
 
     /// 50F61D 参数零跳过效果。状态 13 的主动注销独立于普通击杀。
@@ -269,9 +286,13 @@ mod tests {
             assert_eq!(duration(hp, uid as u16), expected);
             let death = Death {
                 at: 0,
+                origin: [0; 3],
+                right: false,
                 duration: expected,
                 action: 1,
                 finished: false,
+                removed: false,
+                last_started: false,
             };
             assert_eq!(death.alpha(expected - 50), 127);
             assert_eq!(death.alpha(expected), 0);

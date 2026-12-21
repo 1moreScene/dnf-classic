@@ -15,13 +15,13 @@ use dnf_pvf::particle::ParticleDocument;
 
 use crate::action::{ActionTarget, Command, Event, Program, Subject};
 
-/// 只为存在运动或换招指令的 ACT 建立第二份执行状态。保留原槽位和条件，不能把不支持的抓取检查当成通过。
+/// 对位移、换招或跨对象直接行为建立执行状态。保留原槽位和条件，不能把不支持的抓取检查当成通过。
 pub(super) fn movement(
     doc: &dnf_pvf::action::ActionDocument,
     summon: bool,
     map: bool,
 ) -> Result<Option<Box<Program>>> {
-    if !doc.behaviors.iter().flatten().any(|d| {
+    if !revival_actors::sends_directly(doc) && !doc.behaviors.iter().flatten().any(|d| {
         matches!(
             d.tag.as_str(),
             "[SET SPEED]" | "[SET ACTION]" | "[SET FRAME]" | "[CHANGE ACTION FILE]"
@@ -38,10 +38,12 @@ pub(super) fn movement(
             .iter()
             .flatten()
             .any(|d| d.tag == "[IS GRABABLE]")
+        // 地图怪物的位移解释器无法独立执行吸血和移除类别。不能去掉这些指令后只执行跳帧和传送。
         || doc.behaviors.iter().any(|group| {
-            group
-                .windows(2)
-                .any(|p| p[0].tag == "[SET ACTION]" && p[1].tag == "[DAMAGE]")
+            group.iter().any(|d| matches!(d.tag.as_str(), "[HP APPENDAGE]" | "[REMOVE CATEGORY]"))
+                || group.windows(2).any(|p| {
+                    p[0].tag == "[SET ACTION]" && p[1].tag == "[DAMAGE]"
+                })
         })
     {
         return Ok(None);
@@ -49,10 +51,36 @@ pub(super) fn movement(
     // 风力作用于选中的其他对象，不能影响施放者的计时和下一攻击下标。留空行为，不改变编号。
     let mut controls = doc.clone();
     for group in &mut controls.behaviors {
-        group.retain(|d| d.tag != "[WIND APPENDAGE]");
+        // AF8831、AF8894 的朝向开关由 FrameTriggers 按原触发条件写入实例。
+        // 同一行为内的 SET ACTION 仍由 Movement 执行，朝向不能重复派发。
+        group.retain(|d| !matches!(d.tag.as_str(),
+            "[WIND APPENDAGE]" | "[CHANGE DIRECTION BY TARGET]" | "[IS DIRECTION TO MOVE]"
+        ));
     }
     controls.motion.clear();
     Ok(Some(Box::new(Program::monster_movement(&controls)?)))
+}
+
+/// 鹰犬首房喷火兵同一行为关掉目标转向并切换攻击，两套执行状态都必须保留。
+#[test]
+fn fireman_shoot_facing_and_attack() -> Result<()> {
+    use crate::action::{FrameTriggers, TriggerAction, TriggerOverrides};
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let doc = dnf_pvf::action::ActionDocument::parse_for_playback(
+        &pvf.read("monster/newmonsters/ranjerus/fireman/action/shoot.act")?,
+    )?;
+    let triggers = FrameTriggers::read(&doc)?;
+    let mut facing = Doc::parse(b"[is direction to move] 0")?.facing()?;
+    let mut state = TriggerOverrides::default();
+    triggers.enter(&mut state, &mut facing, TriggerAction::Attack(0), 0);
+    assert!(facing.by_target);
+    triggers.enter(&mut state, &mut facing, TriggerAction::Attack(0), 1);
+    assert!(!facing.by_target);
+    assert!(movement(&doc, false, true)?.unwrap().attack_successor(1));
+    Ok(())
 }
 
 pub(super) struct Movement {
@@ -137,6 +165,7 @@ impl Monster {
         };
         // 先走完上一帧的速度，再处理本次刚进入的帧，不把新速度追溯到前一段时间。
         exec.velocity[2] = self.act_vertical.unwrap_or_default();
+        let mut blocked = [false; 2];
         for (axis, v) in exec.velocity[..2].iter_mut().enumerate() {
             if *v == 0. || dt == 0 {
                 continue;
@@ -157,6 +186,8 @@ impl Monster {
             self.position[axis] = motion.position;
             footprint.position[axis] = crate::physics::round_coordinate(motion.position);
             if result == AxisMotionState::Blocked {
+                // 520F08 → 4C8A70 → 4F9130，保留实际受阻轴，每轴只回调一次。
+                blocked[axis] = controller;
                 *v = 0.;
             }
         }
@@ -184,6 +215,9 @@ impl Monster {
                     .drain(..)
                     .map(|hit| (Event::AttackSuccess, now, hit)),
             )
+            .chain(blocked.into_iter().enumerate().filter_map(|(axis, hit)| {
+                hit.then_some((Event::MoveCollision(Some(axis)), now, None))
+            }))
             .chain(entered.iter().map(|&f| (Event::Frame(f), now, None)))
             .chain([(Event::Tick, now, None)]);
         for (event, time, hit) in frames {
@@ -207,6 +241,12 @@ impl Monster {
                     .dispatch(program, event, time, &mut exec.vars, random, &subject)
             {
                 match command {
+                    // AED095 取接收者当前 ACT。发送者与接收者可以属于不同控制席。
+                    Command::Directed(target, command)
+                        if matches!(*command, Command::SendBehavior(_)) && target.network.is_some() =>
+                    {
+                        self.objects.directed.push((me, target, *command));
+                    }
                     Command::ChangeActionFile(slot, path) => {
                         if path.is_empty() {
                             self.action_files.remove(&slot);
@@ -315,7 +355,10 @@ pub(super) struct Creation {
 
 impl Creation {
     /// 只从原 ACT 的目录解析 PTL。运动脚本与 OBJ 定义随怪物模板缓存。
-    pub(super) fn load(pvf: &Archive, owner: &str, frame: usize, data: Create) -> Result<Self> {
+    pub(super) fn load(pvf: &Archive, owner: &str, frame: usize, mut data: Create) -> Result<Self> {
+        if let Err(error) = data.check_particle(pvf, owner) {
+            eprintln!("{owner}: {error:#}");
+        }
         let particle = (!data.particle.is_empty())
             .then(|| moving::load_motion(pvf, &relative(owner, &data.particle)?))
             .transpose()?;
@@ -483,6 +526,16 @@ impl Battle {
         let result = m.objects.receive_behavior(p, now);
         m.objects.remote = previous;
         result?;
+        // 接收端 33 只核对本次声明。16 单独登记怪物，不能把回放命令留到下一帧再执行。
+        if let Some(source) = self.summons.last_sources.get_mut(&p.source) {
+            for (_, _, cmd) in m.objects.directed.extract_if(.., |(_, target, cmd)| {
+                target.network == Some(p.source) && matches!(cmd, Command::SpawnSummon(_))
+            }) {
+                if let Command::SpawnSummon(spec) = cmd {
+                    source.triggered(&spec)?;
+                }
+            }
+        }
         Ok(true)
     }
 

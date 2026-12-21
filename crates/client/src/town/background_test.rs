@@ -329,3 +329,47 @@ fn extended_background_pixels() -> Result<()> {
     }
     Ok(())
 }
+
+/// 对照原逐列遍历，在列边界、首尾和扩展行检查控件顺序及原图位置。
+#[test]
+fn visible_tile_columns() -> Result<()> {
+    let mut assets = map_assets()?;
+    let path = "map/charnakridge/5610.map";
+    let map = Map::parse(&assets.pvf.read(path)?)?;
+    let mut world = MapScene::load(&mut assets, path.into(), map, vec![], None)?;
+    let width = world.tiles.len() as i32 * TILE_WIDTH;
+    assert!(world.collision_map.extension_rows() > 0);
+    for x in [-1, 0, 32, 33, 223, 224, 225, width - VIEW_WIDTH, width] {
+        world.camera = [x, 73];
+        let scene = world.scene(&mut assets)?;
+        let mut expected = Vec::new();
+        for (column, tile) in world.tiles.iter().enumerate() {
+            let left = column as i32 * TILE_WIDTH - x;
+            if left + TILE_WIDTH <= 0 || left >= VIEW_WIDTH {
+                continue;
+            }
+            let mut append = |tile: &Tile, top: i32, name: String| {
+                for (i, (path, frame)) in tile.images.iter().enumerate() {
+                    if !path.is_empty() {
+                        expected.push((format!("{name}-{i}"), [left, top - 73], path.clone(), *frame));
+                    }
+                }
+            };
+            append(tile, 0, format!("map-tile-{column}"));
+            for row in 0..world.collision_map.extension_rows() {
+                append(
+                    &world.extended_tiles[row * world.tiles.len() + column],
+                    WORLD_Y_OFFSET + world.collision_map.base_rows() as i32 * 12 + row as i32 * 120,
+                    format!("map-extended-{row}-{column}"),
+                );
+            }
+        }
+        let actual = scene.tile_controls.clone().map(|i| {
+            let Parameters::Image(image) = &scene.specs[i] else { unreachable!() };
+            (scene.document().controls[i].name.clone(), scene.states[i].position,
+                image.sprite.path.clone(), image.sprite.frame)
+        }).collect::<Vec<_>>();
+        assert_eq!(expected, actual, "camera={x}");
+    }
+    Ok(())
+}

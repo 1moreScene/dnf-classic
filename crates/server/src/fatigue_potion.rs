@@ -1,4 +1,4 @@
-//! Citris60-Server InventoryHandlers 的疲劳药剂。命令 47 已提交的消耗不会在 32 重做。
+//! Citris60-Server InventoryHandlers 的疲劳药剂和购物券。命令 47 已提交的消耗不会在 32 重做。
 use crate::{Session, Store, avatar, dungeon, item_attr, stamina, timed_items, town_presence};
 use anyhow::{Context, Result, ensure};
 use dnf_game::inventory::{fatigue_recovery, permanent_item_source};
@@ -12,7 +12,7 @@ use dnf_protocol::{
 use rusqlite::params;
 
 impl Session {
-    /// 按实际库存分派。没有匹配的疲劳药时仍由经验书或附魔卷轴处理。
+    /// 城镇命令 32 和 47 按实际库存分派疲劳药、购物券，其余交给经验书或附魔卷轴。
     pub(super) fn fatigue_potion(
         &mut self,
         store: &mut Store,
@@ -58,9 +58,10 @@ impl Session {
         let Some(stk) = store.equipment.1.stackables.get(&id) else {
             return Ok(None);
         };
-        let Some(amount) = fatigue_recovery(id, stk) else {
+        let fatigue = fatigue_recovery(id, stk);
+        if fatigue.is_none() && stk.cera_voucher.is_none() {
             return Ok(None);
-        };
+        }
         let denied = Some(if request.is_some() {
             vec![0, 19, 0]
         } else {
@@ -69,7 +70,7 @@ impl Session {
         let Some(owner) = self.item_owner(store) else {
             return Ok(denied);
         };
-        if request.is_some() != (stk.kind == "[expert town potion]")
+        if (fatigue.is_some() && request.is_some() != (stk.kind == "[expert town potion]"))
             || store.parties.pvp_room(self.actor_id).is_some()
         {
             return Ok(denied);
@@ -109,19 +110,46 @@ impl Session {
                 amount: 1,
             };
             ensure!(
-                dungeon::consume_stacks(&tx, owner, data, &[cost])?,
+                dungeon::consume_stacks(&tx, owner, data, std::slice::from_ref(&cost))?,
                 "stale potion"
             );
+            if let Some(amount) = stk.cera_voucher {
+                // InventoryHandlers:744、884。两种命令均先回槽余量，再通知账号余额。
+                let list = Material::remaining(&[cost], &data.inventory)?;
+                let frames = vec![
+                    avatar::changed(0, list.items)?,
+                    crate::cash_shop::credit_voucher(&tx, account, owner, amount)?
+                        .context("missing account balance")?,
+                ];
+                tx.commit()?;
+                return Ok((None, frames));
+            }
+            let amount = fatigue.context("missing fatigue amount")?;
             let (value, gained) = stamina::recover_fatigue(&tx, account, owner, amount, now)?;
             let mut frames = vec![town_presence::notification(FATIGUE, value.body())];
             if stk.cool_time.duration_ms > 0 {
                 timed_items::restore(&tx, owner, &mut frames)?;
             }
             tx.commit()?;
-            Ok((value, gained, frames))
+            Ok((Some((value, gained)), frames))
         })();
-        let Ok((value, gained, frames)) = committed else {
+        let Ok((fatigue, frames)) = committed else {
             return Ok(denied);
+        };
+        let Some((value, gained)) = fatigue else {
+            self.install_updates(store, &frames)?;
+            self.loading_mask = mask;
+            updates.extend(frames);
+            return Ok(Some(if let Some(req) = request {
+                req.success()
+            } else {
+                IncreaseStatus {
+                    source,
+                    effect: IncreaseEffect::CeraVoucher,
+                    gained: 0,
+                }
+                .body()
+            }));
         };
         let result = IncreaseStatus {
             source,

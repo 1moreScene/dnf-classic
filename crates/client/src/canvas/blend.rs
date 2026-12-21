@@ -35,11 +35,35 @@ pub(super) fn add_packed_row(output: &mut [u32], input: &[u32], mirror: bool) {
         }
         return;
     }
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    if input.len() >= 4 {
+        // 与 AVX2 一样先算末块再覆盖写回，短行的尾部无需逐像素拆分。
+        let last = input.len() - 4;
+        // SAFETY: 读写起点均不超过 last，完整四像素位于等长、互不重叠的切片中。
+        unsafe {
+            use std::arch::aarch64::*;
+            let dst = output.as_mut_ptr();
+            let block = |i| {
+                let src = input.as_ptr().add(if mirror { last - i } else { i });
+                let rgb = vld1q_u32(src);
+                let rgb = if mirror {
+                    let pairs = vrev64q_u32(rgb);
+                    vextq_u32::<2>(pairs, pairs)
+                } else {
+                    rgb
+                };
+                vqaddq_u8(vld1q_u8(dst.add(i).cast()), vreinterpretq_u8_u32(rgb))
+            };
+            let tail = block(last);
+            for i in (0..last).step_by(4) {
+                vst1q_u8(dst.add(i).cast(), block(i));
+            }
+            vst1q_u8(dst.add(last).cast(), tail);
+        }
+        return;
+    }
     let remaining = input.len();
-    #[cfg(any(
-        target_arch = "x86_64",
-        all(target_arch = "aarch64", target_feature = "neon")
-    ))]
+    #[cfg(target_arch = "x86_64")]
     let remaining = {
         let mut remaining = remaining;
         for dst in output.chunks_exact_mut(4) {
@@ -49,25 +73,7 @@ pub(super) fn add_packed_row(output: &mut [u32], input: &[u32], mirror: bool) {
                 input.len() - remaining
             };
             let src = &input[start..start + 4];
-            // SAFETY: 已由目标特性保证 NEON，两个切片均为完整四像素，镜像只交换像素顺序。
-            #[cfg(target_arch = "aarch64")]
-            unsafe {
-                use std::arch::aarch64::*;
-                let rgb = vld1q_u32(src.as_ptr());
-                let rgb = if mirror {
-                    let pairs = vrev64q_u32(rgb);
-                    vextq_u32::<2>(pairs, pairs)
-                } else {
-                    rgb
-                };
-                let old = vld1q_u8(dst.as_ptr().cast());
-                vst1q_u8(
-                    dst.as_mut_ptr().cast(),
-                    vqaddq_u8(old, vreinterpretq_u8_u32(rgb)),
-                );
-            }
             // SAFETY: x86-64 提供 SSE2，两个切片均为完整四像素，非对齐读写不越界。
-            #[cfg(target_arch = "x86_64")]
             unsafe {
                 use std::arch::x86_64::*;
                 let rgb = _mm_loadu_si128(src.as_ptr().cast());
@@ -159,6 +165,54 @@ fn compose_row<const ADD: bool>(output: &mut [u32], input: &[[u8; 4]], opacity: 
         }
         processed
     };
+    #[cfg(all(
+        target_arch = "aarch64",
+        target_feature = "neon",
+        target_endian = "little"
+    ))]
+    if output.len() >= 8 && input.len() == output.len() {
+        use std::arch::aarch64::*;
+        let last = output.len() - 8;
+        // SAFETY: 两个切片等长，起点均不超过 last，读写各 32 字节。小端画布按 BGR0 读取。
+        unsafe {
+            let round = |v| {
+                // 最大值为 255²，加偏置和高字节后仍在 u16 内。
+                let biased = vaddq_u16(v, vdupq_n_u16(128));
+                vshrn_n_u16::<8>(vsraq_n_u16::<8>(biased, biased))
+            };
+            let dst = output.as_mut_ptr();
+            let block = |i| {
+                let rgba = vld4_u8(input.as_ptr().add(i).cast());
+                let old = vld4_u8(dst.add(i).cast());
+                let alpha = if opacity == 255 {
+                    rgba.3
+                } else {
+                    round(vmull_u8(rgba.3, vdup_n_u8(opacity)))
+                };
+                let compose = |color, target| {
+                    let source = vmull_u8(color, alpha);
+                    if ADD {
+                        vqadd_u8(target, round(source))
+                    } else {
+                        round(vmlal_u8(source, target, vmvn_u8(alpha)))
+                    }
+                };
+                uint8x8x4_t(
+                    compose(rgba.2, old.0),
+                    compose(rgba.1, old.1),
+                    compose(rgba.0, old.2),
+                    vdup_n_u8(0),
+                )
+            };
+            // 保留末八个像素的原始目标值，避免重叠部分混合两次。
+            let tail = block(last);
+            for i in (0..last).step_by(8) {
+                vst4_u8(dst.add(i).cast(), block(i));
+            }
+            vst4_u8(dst.add(last).cast(), tail);
+        }
+        return;
+    }
     #[cfg(not(target_arch = "x86_64"))]
     let processed = 0;
     scalar::<ADD>(&mut output[processed..], &input[processed..], opacity);
@@ -261,6 +315,23 @@ mod tests {
                 }
                 super::add_packed_row(&mut actual, &input, mirror);
                 assert_eq!(actual, expected, "{n} {mirror}");
+            }
+        }
+    }
+
+    /// 普通透明混合与逐点结果逐通道相等，覆盖未对齐起点和所有行尾长度。
+    #[test]
+    fn alpha_rows_match_scalar() {
+        let source: Vec<_> = (0..=255u8)
+            .map(|a| [a.wrapping_mul(37), 255 - a, a / 2, a])
+            .collect();
+        for opacity in 0..=255 {
+            for start in 0..16 {
+                let mut expected = vec![0x71be4a; source.len()];
+                let mut actual = expected.clone();
+                super::scalar::<false>(&mut expected[start..], &source[start..], opacity);
+                super::alpha_row(&mut actual[start..], &source[start..], opacity);
+                assert_eq!(actual, expected, "{opacity} {start}");
             }
         }
     }

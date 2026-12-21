@@ -12,6 +12,8 @@ pub const SELECT_DUNGEON: u16 = 16;
 pub const DUNGEON_INFO: u16 = 28;
 pub const START_MAP: u16 = 29;
 pub const HELL_PARTY_VALUE: u16 = 221;
+/// 6C5427 的无正文命令，CitrisCompat 将原编号 245 映射到 HELLPARTY_START。
+pub const HELLPARTY_START: u16 = 245;
 pub const FINISH_LOADING: u16 = 40;
 pub const MOVE_MAP: u16 = 48;
 pub const FINISH_LOADING_NOTIFICATION: u16 = 30;
@@ -70,10 +72,7 @@ impl crate::Client {
                 (1, SELECT_DUNGEON) => {
                     ensure!(reply.is_none() && !received_info, "repeated SELECT_DUNGEON");
                     reply = Some(frame.clone());
-                    if matches!(
-                        SelectDungeonReply::parse(&frame.body)?,
-                        SelectDungeonReply::Rejected { .. }
-                    ) {
+                    if SelectDungeonReply::parse(&frame.body)?.is_rejected() {
                         return Ok(true);
                     }
                 }
@@ -134,9 +133,22 @@ impl SelectDungeon {
 pub enum SelectDungeonReply {
     Accepted,
     Rejected { code: u8, detail: Option<u8> },
+    MissingHellTickets { seats: Vec<u16> },
 }
 
 impl SelectDungeonReply {
+    /// 两种拒绝正文都会结束选图请求，不能继续等待通知 28。
+    pub fn is_rejected(&self) -> bool {
+        !matches!(self, Self::Accepted)
+    }
+
+    /// DungeonEntryHandler 的缺票名单按物理席位升序写出，每名成员只出现一次。
+    fn check_missing(seats: &[u16]) -> Result<()> {
+        ensure!((1..=4).contains(&seats.len()) && seats.iter().all(|s| *s < 4)
+            && seats.windows(2).all(|w| w[0] < w[1]), "invalid hell ticket seats");
+        Ok(())
+    }
+
     /// 412344 至 412681 的五条拒绝分支额外读取一个字节。
     fn needs_detail(code: u8) -> bool {
         matches!(code, 0x11 | 0xab | 0xac | 0xbb | 0xb2)
@@ -148,8 +160,15 @@ impl SelectDungeonReply {
             1 => Self::Accepted,
             0 => {
                 let code = r.u8()?;
-                let detail = Self::needs_detail(code).then(|| r.u8()).transpose()?;
-                Self::Rejected { code, detail }
+                if code == 27 {
+                    let count = r.u8()?;
+                    let seats = (0..count).map(|_| r.u16()).collect::<Result<Vec<_>>>()?;
+                    Self::check_missing(&seats)?;
+                    Self::MissingHellTickets { seats }
+                } else {
+                    let detail = Self::needs_detail(code).then(|| r.u8()).transpose()?;
+                    Self::Rejected { code, detail }
+                }
             }
             status => bail!("invalid SELECT_DUNGEON status {status}"),
         };
@@ -160,9 +179,17 @@ impl SelectDungeonReply {
     pub fn body(&self) -> Result<Vec<u8>> {
         match self {
             Self::Accepted => Ok(vec![1]),
+            Self::MissingHellTickets { seats } => {
+                Self::check_missing(seats)?;
+                let mut body = vec![0, 27, seats.len() as u8];
+                for seat in seats {
+                    body.extend(seat.to_le_bytes());
+                }
+                Ok(body)
+            }
             Self::Rejected { code, detail } => {
                 ensure!(
-                    Self::needs_detail(*code) == detail.is_some(),
+                    *code != 27 && Self::needs_detail(*code) == detail.is_some(),
                     "invalid SELECT_DUNGEON detail"
                 );
                 let mut body = vec![0, *code];

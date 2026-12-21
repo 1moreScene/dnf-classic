@@ -87,25 +87,57 @@ impl Candidate {
 }
 impl RewardRules {
     /// HellDropTable.Roll 先取千分概率，再按难度档的六个累计阈值确定稀有度。
-    pub(super) fn hell_drops(&mut self,pvf:&Archive,level:i32,difficulty:u8,grade:u8,trials:i32,rng:&mut impl Rng,out:&mut Vec<(u32,u32)>)->Result<()> {
-        let t=Doc::parse(&pvf.read("etc/itemdropinfo_monster_hell.etc")?)?;
-        let p=t.field("[dungeon difficulty drop prob]")?;
-        ensure!(p.values.len()==usize::try_from(t.field("[drop prob count]")?.integer(0)?)?*6 && difficulty<4,"invalid hell probabilities");
-        let Some(i)=(0..p.values.len()).step_by(6).find(|&i|p.integer(i).is_ok_and(|a|a<=level)&&p.integer(i+1).is_ok_and(|b|level<=b)) else{return Ok(())};
-        let chance=p.integer(i+2+usize::from(difficulty))?;
-        let b=t.field("[item drop ref table]")?;
-        let Some(j)=(0..b.values.len()).step_by(3).find(|&i|b.integer(i).ok()==Some(level)) else{return Ok(())};
-        let range=[b.integer(j+1)?,b.integer(j+2)?];
-        let q=t.field("[basis of rarity dicision]")?;
-        ensure!(grade>0 && i32::from(grade)<=q.integer(0)?,"bad hell grade");
-        for _ in 0..trials{
-            if rng.random_range(1..=1000)>chance{continue;}
-            let roll=rng.random_range(1..=10000);
+    pub(super) fn hell_drops(
+        &mut self,
+        pvf: &Archive,
+        level: i32,
+        difficulty: u8,
+        grade: u8,
+        trials: i32,
+        rng: &mut impl Rng,
+        out: &mut Vec<(u32, u32)>,
+    ) -> Result<()> {
+        let t = Doc::parse(&pvf.read("etc/itemdropinfo_monster_hell.etc")?)?;
+        let p = t.field("[dungeon difficulty drop prob]")?;
+        ensure!(
+            p.values.len() == usize::try_from(t.field("[drop prob count]")?.integer(0)?)? * 6
+                && difficulty < 4,
+            "invalid hell probabilities"
+        );
+        let Some(i) = (0..p.values.len()).step_by(6).find(|&i| {
+            p.integer(i).is_ok_and(|a| a <= level) && p.integer(i + 1).is_ok_and(|b| level <= b)
+        }) else {
+            return Ok(());
+        };
+        let chance = p.integer(i + 2 + usize::from(difficulty))?;
+        let b = t.field("[item drop ref table]")?;
+        let Some(j) = (0..b.values.len())
+            .step_by(3)
+            .find(|&i| b.integer(i).ok() == Some(level))
+        else {
+            return Ok(());
+        };
+        let range = [b.integer(j + 1)?, b.integer(j + 2)?];
+        let q = t.field("[basis of rarity dicision]")?;
+        ensure!(
+            grade > 0 && i32::from(grade) <= q.integer(0)?,
+            "bad hell grade"
+        );
+        for _ in 0..trials {
+            if rng.random_range(1..=1000) > chance {
+                continue;
+            }
+            let roll = rng.random_range(1..=10000);
             for k in 0..6 {
                 if roll <= q.integer(1 + usize::from(grade - 1) * 6 + k)? {
-                    if let Some(id) =
-                        self.generated(pvf, level, k as i32, range, Category::Equipment, rng)?
-                    {
+                    if let Some(id) = self.generated_with(
+                        pvf,
+                        level,
+                        k as i32,
+                        range,
+                        Category::Equipment,
+                        |total| rng.random_range(1..=total),
+                    )? {
                         out.push((id, 1));
                     }
                     break;
@@ -412,5 +444,37 @@ fn dungeon_loot_tables() -> Result<()> {
         }
     }
     assert_eq!(found, [true; 4]);
+    Ok(())
+}
+
+/// 深渊专属表按地城等级和难度抽取，不能把派对 A/B/C 当作普通至王者的列号。
+#[test]
+fn hell_party_equipment() -> Result<()> {
+    use rand::{SeedableRng, rngs::StdRng};
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let mut rules = RewardRules::load(&pvf)?;
+    let mut rng = StdRng::seed_from_u64(38);
+    let mut items = Vec::new();
+    rules.hell_drops(&pvf, 18, 3, 1, 80, &mut rng, &mut items)?;
+    assert!(items.is_empty());
+    for grade in 1..=3 {
+        let before = items.len();
+        rules.hell_drops(&pvf, 23, 3, grade, 80, &mut rng, &mut items)?;
+        assert!(items.len() > before);
+    }
+    let mut next = 0;
+    let rows = rules.instantiate(&pvf, 23, items, &mut next, &mut rng)?;
+    assert!(!rows.is_empty());
+    for row in rows {
+        let name = &rules.buildings.equipment[&row.index];
+        let path = relative("equipment/equipment.lst", name)?;
+        let fields = ItemFields::parse(&pvf.read(&path)?)?;
+        assert!((17..26).contains(&fields.number("[grade]").unwrap()));
+        assert!(fields.number("[creation rate]").is_some_and(|n| n > 0));
+        assert_eq!(rules.buildings.selected[&row.index].0, row.durability);
+    }
     Ok(())
 }

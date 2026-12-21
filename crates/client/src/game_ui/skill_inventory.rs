@@ -128,7 +128,7 @@ impl GameUi {
             assets.strings.getStr(42096)?.to_owned(),
         )?;
         // 98CC9C..98CE5B 两个按钮始终创建。98C5BE..98C65F 读取遗忘之契约状态。
-        // 当前频道没有发放该契约，使用无契约的禁用状态和 98BE80..98BF60 的悬停提示。
+        let lethe = self.data.premium_seconds(dnf_pvf::equipment::LETHE) > 0;
         let [bw, bh] = assets.sprite(layout::COMMON, 90)?.canvas;
         let [left, top] = scene.state(frame.first)?.position;
         for (name, label, dx, anchor) in [
@@ -137,7 +137,10 @@ impl GameUi {
         ] {
             let at = [x + dx, y + 263];
             let button = layout::numbered_button(scene, assets, font, name, label, at, 90)?;
-            scene.set_disabled(button, true)?;
+            scene.set_disabled(button, !town || !lethe)?;
+            if lethe {
+                continue;
+            }
             // 原版直接检查禁用控件的矩形，提示挂到窗口上，不给按钮开放点击。
             let [rx, ry] = [at[0] - left, at[1] - top];
             scene.register_help_text(

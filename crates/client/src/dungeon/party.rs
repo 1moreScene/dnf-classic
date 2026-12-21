@@ -458,7 +458,9 @@ impl DungeonScene {
                             (p.trigger == u16::MAX) == (message.kind == 2),
                             "invalid MAP ACT delivery"
                         );
-                        traps.world.receive_behavior(&p, now)?;
+                        if !self.combat.battle.receive_map_behavior(&mut traps.world, &p, now)? {
+                            return Ok(false);
+                        }
                         traps.world.route_map_children(host.seat, &mut host.active.player.objects);
                         self.apply_object_actions(local, pvf, now)?;
                         return Ok(true);
@@ -467,7 +469,7 @@ impl DungeonScene {
                 (2, SET_STATE) => {
                     let p = SetStatePacket::decode_body(&message.body)?;
                     if p.network_id == MAP_OBJECT_NETWORK {
-                        traps.world.receive_object_state(&p, now)?;
+                        self.combat.battle.receive_map_state(&mut traps.world, &p, now)?;
                         traps.world.route_map_children(host.seat, &mut host.active.player.objects);
                         return Ok(true);
                     }
@@ -723,6 +725,16 @@ impl DungeonScene {
                     return Ok(self.combat.battle.receive_ai_command(sender, p, now));
                 }
                 return self.summons.receive_command(pvf, owner, p, now);
+            }
+            if message.opcode == CREATE_APC && message.body.len() == MAP_APC_BODY {
+                let p = MapApcPacket::decode(&message.body)?;
+                if self.combat.cleared || self.summons.occupied([APC_NETWORK, p.uid]) {
+                    return Ok(false);
+                }
+                let Some(traps) = &self.world.traps else {return Ok(false)};
+                return self.combat.battle.receive_map_apc(
+                    sender, &traps.world, &self.world.collision_map, p, now,
+                );
             }
             if message.opcode == SUMMON_MONSTER {
                 let batch = SummonPacket::decode_body(&message.body)?;
@@ -994,6 +1006,12 @@ impl DungeonScene {
                 if self.combat.battle.receive_monster_behavior(sender, &p, local.player.runtime.resources.now_ms)? {
                     return Ok(true);
                 }
+                // 普通 33 不保证早于 17 交付，已回收的席位物件不能再执行行为。
+                if message.kind == 1 && !player.objects.instances.iter()
+                    .any(|o| !o.dead && o.local_identity() == p.source)
+                {
+                    return Ok(false);
+                }
                 player
                     .objects
                     .receive_behavior(&p, local.player.runtime.resources.now_ms)?;
@@ -1208,6 +1226,7 @@ impl DungeonScene {
                     if self.combat.battle.monsters.iter().any(|m|Some(m.identity())==p.owner && m.info.monster_index==273){
                         return self.combat.battle.receive_laser(sender,&p,self.world.collision_map(),now);
                     }
+                    if let Some(result)=self.combat.battle.receive_last_child(pvf,sender,&p,now)?{return Ok(result);}
                     if let Some(result)=self.combat.battle.receive_impact(sender,&p,now)?{return Ok(result);}
                     if let Some(owner) = p.owner
                         && self.combat.battle.monsters.iter().any(|m| m.identity() == owner && !m.is_map_monster())

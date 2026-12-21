@@ -1,0 +1,290 @@
+//! 复用地下城加载和离屏绘制入口，检查原图动态物件与末动作附层。
+use super::*;
+use crate::dungeon::meteor_test::{ASTRAY_THIEF, setup_monsters};
+use crate::{canvas::Canvas, font::Font};
+
+/// 按指定地图的实际摆放替换测试房间记录，保留副本相机和战斗消息入口。
+fn room_fixture(
+    assets: &mut Assets,
+    index: u16,
+    level: u8,
+) -> Result<(DungeonScene, ActiveCharacter)> {
+    let (mut dungeon, active) = setup_monsters(assets, 0, 1, ASTRAY_THIEF)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let room = dungeon.entry.loading_room()?;
+    room.map_index = index;
+    room.gates.clear();
+    let entry = &maps.maps[&index];
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &entry.path, &entry.map)?;
+    let MapInfo::Create(data) = &mut room.start.info else {
+        unreachable!()
+    };
+    data.map_index = index;
+    let template = data.monsters[0].clone();
+    data.monsters.clear();
+    for (i, placement) in entry.map.dungeon.monsters.iter().enumerate() {
+        let mut row = template.clone();
+        row.list_index = i.try_into()?;
+        row.monster_unique_id += u16::try_from(i)?;
+        row.monster_index = placement.index.try_into()?;
+        row.monster_level = level;
+        data.monsters.push(row);
+    }
+    dungeon.world = MapScene::load_dungeon(assets, &maps, room)?;
+    dungeon.combat.battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
+    dungeon
+        .combat
+        .battle
+        .install_control(active.actor_id, None, 0);
+    Ok((dungeon, active))
+}
+
+/// 从两张实际 MAP 破坏全部投石车，核对普通地图行和末动作召唤各自的数量与位置。
+#[test]
+fn last_actions_catapults() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for (index, count) in [(9001, 2), (9005, 4)] {
+        let (mut dungeon, mut active) = room_fixture(&mut assets, index, 41)?;
+        let initial = dungeon.combat.battle.monsters.len();
+        assert_eq!(
+            dungeon
+                .combat
+                .battle
+                .monsters
+                .iter()
+                .filter(|m| m.info.monster_index == 56705)
+                .count(),
+            usize::from(index == 9005)
+        );
+        let mut origins = vec![];
+        for now in [0, 10, 109, 110, 500] {
+            dungeon.world.advance_traps(
+                &assets.pvf,
+                now,
+                std::sync::Arc::from([]),
+                false,
+                Some((0, &mut active.player.objects)),
+            )?;
+            dungeon.apply_object_actions(&mut active, &assets.pvf, now)?;
+            if now == 0 {
+                for o in &mut dungeon.world.traps.as_mut().unwrap().world.instances {
+                    if o.definition.index == 8104 {
+                        let [x, y, _] = o.position();
+                        origins.push([x - 20, y, 60]);
+                        o.damage(4000, true, 10)?;
+                    }
+                }
+                assert_eq!(origins.len(), count);
+            }
+            let battle = &dungeon.combat.battle;
+            assert_eq!(
+                battle.monsters.len(),
+                initial + if now >= 110 { count } else { 0 }
+            );
+            for m in &battle.monsters[initial..] {
+                assert!(origins.contains(&m.position()));
+                assert_eq!(m.info.monster_index, 56705);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 隐去 Count.ani 后比较同一帧像素，死亡本体不可见以后仍需绘制独立倒计时。
+#[test]
+fn last_actions_pixels() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    for index in [16205, 7104, 7106] {
+        let (mut dungeon, mut active) = room_fixture(&mut assets, index, 60)?;
+        let m = &mut dungeon.combat.battle.monsters[0];
+        let [x, y, _] = m.position();
+        dungeon.world.follow_world([x, y]);
+        m.confirm_death()?;
+        if index == 16205 {
+            assert_eq!(dungeon.combat.battle.monsters.len(), 3);
+            for m in &mut dungeon.combat.battle.monsters[1..] {
+                m.confirm_death()?;
+            }
+        }
+        for now in [0, 400, 1500, 9999, 10000] {
+            dungeon.world.advance_traps(
+                &assets.pvf,
+                now,
+                std::sync::Arc::from([]),
+                false,
+                Some((0, &mut active.player.objects)),
+            )?;
+            let battle = &mut dungeon.combat.battle;
+            let map = dungeon.world.collision_map();
+            battle.update(&mut active.player, map, now, &[])?;
+            battle.resolve_monster_summons(
+                &assets.pvf,
+                map,
+                &mut active.player,
+                &mut dungeon.combat.deaths.scene,
+                now,
+            )?;
+            if index == 16205 {
+                assert_eq!(battle.open(), now < 10000);
+                assert_eq!(
+                    battle.monsters.iter().filter(|m| m.hp > 0).count(),
+                    if now < 10000 { 0 } else { 3 }
+                );
+            }
+            if index == 7106 && now == 1500 {
+                assert_eq!(battle.monsters[2].info.monster_index, 61423);
+            }
+            let m = &battle.monsters[0];
+            let [domain, id] = m.identity();
+            let mut names = vec![];
+            if index == 16205 && now > 0 && now < 10000 {
+                let o = m
+                    .objects
+                    .instances
+                    .iter()
+                    .find(|o| o.definition.index == 8076)
+                    .context("missing countdown")?;
+                assert!(
+                    o.object_layers()
+                        .iter()
+                        .any(|s| s.path.to_lowercase().ends_with("count.ani"))
+                );
+                names.push(format!("mob-{domain}-{id}-object-{}-layer-0", o.id));
+            } else if index != 16205 && now == 400 {
+                let o = m
+                    .objects
+                    .instances
+                    .first()
+                    .context("missing last animation")?;
+                names.push(format!("mob-{domain}-{id}-object-{}", o.id));
+            }
+            let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+            let mut with = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut with)?;
+            for name in names {
+                let node = scene.find(&name)?;
+                scene.set_alpha(node, 0)?;
+                let mut without = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut without)?;
+                assert!(with.pixels != without.pixels, "{index} {now} {name}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 接收端不在旧物件 17 和末动作 16 之间推进场景。迟到的普通行为不能匹配已经移走的物件。
+#[test]
+fn last_actions_map_delivery() -> Result<()> {
+    use crate::dungeon::equipment::tests::{party_room, transfer};
+    use dnf_protocol::peer::{DESTROY_OBJECT, DO_BEHAVIOR, SUMMON_MONSTER};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut host, mut local) = party_room(&mut assets, 9, 0)?;
+    let (mut peer, mut other) = party_room(&mut assets, 10, 0)?;
+    for (scene, remote) in [(&mut host, false), (&mut peer, true)] {
+        let (mut actual, _) = room_fixture(&mut assets, 9001, 41)?;
+        actual.combat.battle.enter_from(&scene.combat.battle, 0);
+        scene.combat.battle = actual.combat.battle;
+        scene.world = actual.world;
+        scene
+            .world
+            .advance_traps(&assets.pvf, 0, std::sync::Arc::from([]), remote, None)?;
+        scene.outgoing.clear();
+    }
+    let before = host.combat.battle.monsters.len();
+    host.collect_objects(&mut local)?;
+    for msg in transfer(0, std::mem::take(&mut host.outgoing))? {
+        peer.receive(9, msg, &mut other, &assets.pvf)?;
+    }
+    let object = host
+        .world
+        .traps
+        .as_mut()
+        .unwrap()
+        .world
+        .instances
+        .iter_mut()
+        .find(|o| o.definition.index == 8104)
+        .unwrap();
+    object.damage(4000, true, 10)?;
+    let mut delayed = vec![];
+    for now in [10, 110] {
+        host.world
+            .advance_traps(&assets.pvf, now, std::sync::Arc::from([]), false, None)?;
+        host.collect_objects(&mut local)?;
+        host.apply_object_actions(&mut local, &assets.pvf, now)?;
+        host.combat
+            .battle
+            .collect_peer([0x111, 9], [0; 2], now, &mut host.outgoing)?;
+        for msg in transfer(0, std::mem::take(&mut host.outgoing))? {
+            match msg.opcode {
+                DO_BEHAVIOR => delayed.push(msg),
+                DESTROY_OBJECT | SUMMON_MONSTER => {
+                    assert!(peer.receive(9, msg, &mut other, &assets.pvf)?)
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(!delayed.is_empty());
+    for msg in &delayed {
+        assert!(!peer.receive(9, msg.clone(), &mut other, &assets.pvf)?);
+    }
+    for now in [110, 210, 500] {
+        peer.world
+            .advance_traps(&assets.pvf, now, std::sync::Arc::from([]), true, None)?;
+        for msg in &delayed {
+            assert!(!peer.receive(9, msg.clone(), &mut other, &assets.pvf)?);
+        }
+        peer.apply_object_actions(&mut other, &assets.pvf, now)?;
+        assert_eq!(peer.combat.battle.monsters.len(), before + 1);
+        assert_eq!(
+            peer.combat.battle.monsters[before].identity(),
+            host.combat.battle.monsters[before].identity()
+        );
+        assert!(peer.summons.0.is_empty());
+    }
+    Ok(())
+}
+
+/// 不指定攻击动作或施法时机，验证原图六只伪装者退场后，祭司能自己找到尸体并使其复活。
+#[test]
+fn last_actions_priest_ai() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut dungeon, mut active) = room_fixture(&mut assets, 7104, 58)?;
+    let battle = &mut dungeon.combat.battle;
+    let map = dungeon.world.collision_map();
+    let mut origins = vec![];
+    for m in &mut battle.monsters {
+        if m.info.monster_index == 61000 {
+            origins.push(m.position());
+            m.confirm_death()?;
+        }
+    }
+    assert_eq!(origins.len(), 6);
+    for now in (0..=15000).step_by(20) {
+        active.player.runtime.resources.now_ms = now;
+        battle.update(&mut active.player, map, now, &[])?;
+        battle.resolve_monster_summons(
+            &assets.pvf,
+            map,
+            &mut active.player,
+            &mut dungeon.combat.deaths.scene,
+            now,
+        )?;
+        let revived = &battle.monsters[7..];
+        if !revived.is_empty() {
+            assert!(revived.iter().all(|m| m.info.monster_index == 61000
+                && m.info.monster_level == 58
+                && m.hp > 0
+                && origins.contains(&m.position())));
+            return Ok(());
+        }
+    }
+    anyhow::bail!("7104 祭司未复活任何伪装者")
+}

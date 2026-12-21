@@ -1,0 +1,320 @@
+//! 用原图摆放和脚本逐帧驱动末动作及下一代召唤物。
+use super::*;
+use crate::passive_object::ObjectDefinition;
+
+/// 三名骑士各用自己的物件与主体时钟，重生后的下一次死亡仍会创建新的倒计时。
+#[test]
+fn last_actions_avengers() -> Result<()> {
+    for (row, index, child) in [(0, 61348, 8076), (1, 61349, 8077), (2, 61347, 8075)] {
+        let (pvf, room, mut battle, _) = placement_fixture(16205, row, 60)?;
+        let map = &room.collision;
+        battle.install_control(11, None, 0);
+        let mut local = actor(&pvf, 11, [410, 284, 0])?;
+        let mut scene = death::DeathScene::load(&pvf)?;
+        let pos = battle.monsters[0].position();
+        assert_eq!(battle.monsters[0].info.monster_index, index);
+        battle.monsters[0].confirm_death()?;
+        for now in [0, 300, 9999, 10000, 10001] {
+            battle.update(&mut local, map, now, &[])?;
+            battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, now)?;
+            assert_eq!(battle.open(), now < 10000);
+            assert_eq!(battle.monsters.len(), if now < 10000 { 1 } else { 2 });
+            assert_eq!(
+                battle.monsters[0]
+                    .objects
+                    .instances
+                    .iter()
+                    .filter(|o| o.definition.index == child && !o.dead)
+                    .count(),
+                usize::from(now < 10000),
+                "{index} {now}"
+            );
+        }
+        let m = &mut battle.monsters[1];
+        assert_eq!(
+            (m.info.monster_index, m.info.monster_level, m.team()),
+            (index, 60, 100)
+        );
+        assert_eq!(m.position(), pos);
+        assert!(!m.is_map_monster());
+        m.confirm_death()?;
+        for now in [10001, 10300, 10301, 20000, 20001, 20002] {
+            battle.update(&mut local, map, now, &[])?;
+            battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, now)?;
+            assert_eq!(
+                battle.monsters.iter().filter(|m| m.hp > 0).count(),
+                usize::from(now >= 20001),
+                "{index} {now}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// 第十四帧再查裂缝，不能在死亡时提前决定，且首帧召唤不会等到下一次更新。
+#[test]
+fn last_actions_rift() -> Result<()> {
+    for alive in [false, true] {
+        let (pvf, room, mut battle, _) = placement_fixture(7106, 0, 58)?;
+        let (_, _, mut portal, _) = placement_fixture(7106, 1, 58)?;
+        let mut gate = portal.monsters.remove(0);
+        gate.info.monster_unique_id += 1;
+        battle.monsters.push(gate);
+        let map = &room.collision;
+        battle.install_control(11, None, 0);
+        let mut local = actor(&pvf, 11, [410, 284, 0])?;
+        let mut scene = death::DeathScene::load(&pvf)?;
+        battle.monsters[0].confirm_death()?;
+        for now in [0, 300, 1169, 1170, 1450] {
+            if now == 1170 && !alive {
+                battle.monsters[1].confirm_death()?;
+            }
+            battle.update(&mut local, map, now, &[])?;
+            battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, now)?;
+            assert_eq!(
+                battle.monsters.len(),
+                2 + usize::from(alive && now >= 1170),
+                "{now} {alive}"
+            );
+            if battle.monsters.len() == 3 {
+                let m = &battle.monsters[2];
+                assert_eq!(
+                    (m.info.monster_index, m.info.monster_level, m.team()),
+                    (61423, 60, 100)
+                );
+                if now == 1170 {
+                    assert_eq!(m.position()[2], 3);
+                }
+                assert!(m.data.last_action.is_none());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 投石车移除后原 21h 编号仍能标记末动作来源，基础动作强制朝左覆盖初始方向。
+#[test]
+fn last_actions_catapult() -> Result<()> {
+    for right in [false, true] {
+        let (pvf, room, mut battle, _) = placement_fixture(9001, 0, 41)?;
+        battle.install_control(11, None, 0);
+        let mut local = actor(&pvf, 11, [410, 284, 0])?;
+        let mut world = ObjectWorld::default();
+        world.create_stationary(
+            Arc::new(ObjectDefinition::load(&pvf, 8104)?),
+            [1478, 462, 0],
+            right,
+            0,
+            0,
+            (MAP_OBJECT_NETWORK, Some(10)),
+        )?;
+        world.instances[0].damage_from(
+            crate::action::Key::Character([0x111, 11]),
+            4000,
+            true,
+            0,
+        )?;
+        for now in [0, 99, 100, 300] {
+            world.advance(now, [0; 3], false)?;
+            battle.resolve_map_last_actions(&pvf, &room.collision, &mut world, &mut local, now)?;
+            assert_eq!(battle.monsters.len(), 1 + usize::from(now >= 100), "{now}");
+        }
+        let m = &battle.monsters[1];
+        assert_eq!(
+            (m.info.monster_index, m.info.monster_level, m.team()),
+            (56705, 41, 100)
+        );
+        assert_eq!(m.source(), Some([MAP_OBJECT_NETWORK, 10]));
+        assert_eq!(m.position(), [1458, 462, 60]);
+    }
+    Ok(())
+}
+
+/// 同一批送达致死 05、0C 和 15，接收端不依赖更晚的频道确认。十秒后再核对 16 与 17。
+#[test]
+fn last_actions_peer_death() -> Result<()> {
+    let (pvf, room, mut host, group) = placement_fixture(16205, 1, 60)?;
+    let (_, _, mut peer, _) = placement_fixture(16205, 1, 60)?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    let mut local = actor(&pvf, 11, [410, 284, 0])?;
+    let mut other = actor(&pvf, 22, [430, 290, 0])?;
+    let map = &room.collision;
+    let mut scene = death::DeathScene::load(&pvf)?;
+    let mut events = vec![];
+    for now in [0, 300, 9999, 10000, 10001] {
+        host.update(&mut local, map, now, &[&other])?;
+        if now == 0 {
+            let m = &mut host.monsters[0];
+            m.apply_damage(
+                m.hp,
+                Some(11),
+                &AttackInfo::default(),
+                MovementDirection::Left,
+                0,
+                now,
+            )?;
+        }
+        host.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, now)?;
+        let mut out = vec![];
+        host.collect_peer([0x111, 11], [0; 2], now, &mut out)?;
+        for msg in transfer(0, out)? {
+            match msg.opcode {
+                CREATE_PASSIVE_OBJECT => {
+                    let p = StationaryObjectPacket::<0>::decode_body(&msg.body)?;
+                    assert_eq!((now, p.index), (0, 8077));
+                    assert!(peer.monsters[0].death.is_some());
+                    assert_eq!(peer.receive_last_child(&pvf, 11, &p, now)?, Some(true));
+                    assert_eq!(peer.receive_last_child(&pvf, 11, &p, now)?, Some(false));
+                }
+                DO_BEHAVIOR => {
+                    let p = BehaviorPacket::decode_body(&msg.body)?;
+                    assert!(peer.receive_monster_behavior(11, &p, now)?);
+                }
+                SUMMON_MONSTER => {
+                    let p = SummonPacket::decode_body(&msg.body)?;
+                    let mut wrong = p.clone();
+                    wrong.monsters[0].level += 1;
+                    assert!(!peer.receive_summon(&pvf, map, &local, wrong, now)?);
+                    assert!(peer.receive_summon(&pvf, map, &local, p.clone(), now)?);
+                    assert!(!peer.receive_summon(&pvf, map, &local, p, now)?);
+                }
+                _ => {
+                    if let Some(obj) =
+                        ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |id| peer.motion(id))?
+                    {
+                        assert!(peer.receive_object(11, obj, map)?);
+                    }
+                    if msg.opcode != DESTROY_OBJECT {
+                        continue;
+                    }
+                }
+            }
+            events.push(msg.opcode);
+        }
+        peer.update(&mut other, map, now, &[&local])?;
+        peer.resolve_monster_summons(&pvf, map, &mut other, &mut scene.scene, now)?;
+        if now == 300 {
+            peer.monsters[0].confirm_death()?;
+            host.monsters[0].confirm_death()?;
+        }
+    }
+    assert_eq!(
+        events,
+        [
+            CREATE_PASSIVE_OBJECT,
+            DO_BEHAVIOR,
+            SUMMON_MONSTER,
+            DESTROY_OBJECT
+        ]
+    );
+    assert_eq!(peer.monsters.len(), 2);
+    assert_eq!(peer.monsters[1].identity(), host.monsters[1].identity());
+    assert!(peer.monsters[0].objects.directed.is_empty());
+    Ok(())
+}
+
+/// 间隔较大的对等端可能在两帧之间连续收到 17、16。短动画补播不能再次允许相同的召唤。
+#[test]
+fn last_actions_catapult_peer() -> Result<()> {
+    let (pvf, room, mut host, group) = placement_fixture(9001, 0, 41)?;
+    let (_, _, mut peer, _) = placement_fixture(9001, 0, 41)?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    let mut local = actor(&pvf, 11, [410, 284, 0])?;
+    let map = &room.collision;
+    let mut world = ObjectWorld::default();
+    let mut replica = ObjectWorld::default();
+    let source = [MAP_OBJECT_NETWORK, 10];
+    for (objects, remote) in [(&mut world, false), (&mut replica, true)] {
+        objects.install_map_control(Arc::from([]), remote);
+        objects.create_stationary(
+            Arc::new(ObjectDefinition::load(&pvf, 8104)?),
+            [1478, 462, 0],
+            true,
+            0,
+            0,
+            (source[0], Some(source[1])),
+        )?;
+        objects.advance(0, [0; 3], true)?;
+    }
+    for msg in world
+        .take_messages()
+        .iter()
+        .filter(|p| p.opcode == DO_BEHAVIOR)
+    {
+        replica.receive_behavior(&BehaviorPacket::decode_body(&msg.body)?, 0)?;
+    }
+    world.instances[0].damage(4000, true, 10)?;
+    replica.receive_destroy(source)?;
+    for now in [10, 110] {
+        world.advance(now, [0; 3], true)?;
+        host.resolve_map_last_actions(&pvf, map, &mut world, &mut local, now)?;
+    }
+    let mut out = vec![];
+    host.collect_peer([0x111, 11], [0; 2], 110, &mut out)?;
+    let msg = out
+        .iter()
+        .find(|p| p.opcode == SUMMON_MONSTER)
+        .context("missing catapult 16")?;
+    let mut p = SummonPacket::decode_body(&msg.body)?;
+    assert!(peer.receive_map_summon(&pvf, map, &local, &mut replica, p.clone(), 110)?);
+    replica.advance(110, [0; 3], true)?;
+    p.monsters[0].identity[1] ^= 1;
+    assert!(!peer.receive_map_summon(&pvf, map, &local, &mut replica, p, 111)?);
+    assert_eq!(peer.monsters.len(), 2);
+    Ok(())
+}
+
+/// 逐个装载原登记表中有末动作的 MOB。核对原档唯一缺失主体，避免列举召唤模板作为白名单。
+#[test]
+fn last_actions_catalog() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let paths = Doc::paths(&pvf)?;
+    let mut missing = vec![];
+    let mut count = 0;
+    for &key in paths.keys() {
+        let id = u16::try_from(key)?;
+        let (path, doc) = Doc::load(&pvf, &paths, id)?;
+        let Some(last) = doc
+            .last("[last action]")
+            .and_then(|r| r.values.first())
+            .filter(|v| !v.is_empty())
+        else {
+            continue;
+        };
+        count += 1;
+        if ObjectDefinition::monster_last(&pvf, id, 0, &path, last)?.is_none() {
+            missing.push(id);
+        }
+    }
+    assert_eq!(count, 44);
+    assert_eq!(missing, [56106]);
+    Ok(())
+}
+
+/// 以同一份非循环 ACT 比较 4ABD02 的构造标志。该实验只改变类型，不改变原图摆放。
+#[test]
+fn last_actions_auto_removal() -> Result<()> {
+    let (pvf, _, _, _) = placement_fixture(7106, 0, 58)?;
+    let (path, mob) = Doc::load(&pvf, &Doc::paths(&pvf)?, 56408)?;
+    let last = &mob.field("[last action]")?.values[0];
+    for kind in [0, 1, 2, 3, 8] {
+        let mut world = ObjectWorld::default();
+        let def = ObjectDefinition::monster_last(&pvf, 56408, kind, &path, last)?.unwrap();
+        world.create_stationary(
+            def,
+            [681, 228, 0],
+            true,
+            0,
+            0,
+            (MAP_OBJECT_NETWORK, Some(10000)),
+        )?;
+        world.advance(1500, [0; 3], false)?;
+        assert_eq!(world.instances.len(), usize::from(matches!(kind, 3 | 8)));
+    }
+    Ok(())
+}

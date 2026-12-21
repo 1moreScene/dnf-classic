@@ -1,5 +1,6 @@
 //! 公共城镇场景加载和绘制；房间使用 TWN → MAP → TIL/ANI，不在页面中拼接专用背景。
 mod background;
+mod tile_layer;
 mod cutscene;
 #[cfg(test)]
 mod background_test;
@@ -217,6 +218,8 @@ pub struct MapScene {
     /// 保留 MAP 原始声明，场景装入时一次性解析绘制路径与滚动层锚点。
     #[serde(skip)]
     map_visuals: Vec<dnf_pvf::town::MapAnimation>,
+    #[serde(skip)]
+    tile_columns: Vec<tile_layer::TileColumn>,
     pub tiles: Vec<Tile>,
     pub extended_tiles: Vec<Tile>,
     #[serde(skip)]
@@ -302,6 +305,7 @@ impl MapScene {
             room_position: None,
             map,
             map_visuals,
+            tile_columns: tile_layer::TileColumn::prepare(&tiles, &extended_tiles, &collision_map)?,
             tiles,
             extended_tiles,
             collision_map,
@@ -1157,39 +1161,7 @@ impl MapScene {
             self.backgrounds(&mut scene, assets, order, true)?;
             // 491680 在 closeback 的物件之前绘制普通图块；图块没有物件的 +120 偏移。
             if order == Layer::Closeback.draw_order() {
-                for (column, tile) in self.tiles.iter().enumerate() {
-                    let x = column as i32 * TILE_WIDTH - self.camera[0];
-                    if x + TILE_WIDTH <= 0 || x >= VIEW_WIDTH {
-                        continue;
-                    }
-                    let mut draw_tile = |tile: &Tile, y: i32, name: String| -> Result<()> {
-                        for (image, (path, frame)) in tile.images.iter().enumerate() {
-                            if !path.is_empty() {
-                                layout::image(
-                                    &mut scene,
-                                    assets,
-                                    &format!("{name}-{image}"),
-                                    path,
-                                    *frame,
-                                    [x, y - self.camera[1]],
-                                )?;
-                            }
-                        }
-                        Ok(())
-                    };
-                    draw_tile(tile, 0, format!("map-tile-{column}"))?;
-                    // 491680 → 43A220：首块通行行数乘 12，加纵向原点 120；之后每行相隔 120。
-                    for row in 0..self.collision_map.extension_rows() {
-                        let y = WORLD_Y_OFFSET
-                            + self.collision_map.base_rows() as i32 * 12
-                            + row as i32 * 120;
-                        draw_tile(
-                            &self.extended_tiles[row * self.tiles.len() + column],
-                            y,
-                            format!("map-extended-{row}-{column}"),
-                        )?;
-                    }
-                }
+                self.install_tiles(&mut scene, assets)?;
             }
             // 51C5E5..51C629 对普通层先遍历 +1C，再按原顺序遍历 +18。
             if order == Layer::Normal.draw_order() {

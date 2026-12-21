@@ -68,9 +68,10 @@ def collect():
           {path:sha(archive.read(path)) for path in ['etc/vendingmachine.lst','etc/pcroom.vm','npc/common.dat']},
           prefix='npc_service')
     build_audio(client, output, False,
-                breakables={'EQUIP_STRENGTHEN','EQUIP_STRENGTHEN2','EQUIP_STRENGTHEN2_FIN',
+                breakables={'DISSOLVE_WORK','DISSOLVE_ITEM',
+                            'EQUIP_STRENGTHEN','EQUIP_STRENGTHEN2','EQUIP_STRENGTHEN2_FIN',
                             'STRENGTHEN_FAIL','STRENGTHEN_ZERO','STRENGTHEN_SUCCESS'},
-                breakable_group='upgrade')
+                breakable_group='upgrade', refresh_manifest=True)
     build(client, output, {'sprite/interface/mailwindow2.img', 'sprite/interface/newwindowui/mailwindow.img'}, 'mail-resources.json',
           {path:sha(archive.read(path)) for path in ['npc/npc.lst','etc/gmlist.etc']}, prefix='mail', refresh_manifest=True)
     build_audio(client, output, False, breakables=sounds, breakable_group='npc')

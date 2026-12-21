@@ -60,6 +60,7 @@ impl Battle {
             self.apcs
                 .iter()
                 .map(|a| a.identity()[1])
+                .chain(self.hell_waves.apc_ids())
                 .chain(companions.iter().copied()),
             &owners,
         )?;
@@ -121,7 +122,7 @@ impl Battle {
 
 impl Apc {
     /// 旧房目标、输入、被动对象和运动差分失效，保留当前 AIC 及独立计时器。
-    fn enter_room(&mut self, uid: u16, now: i32) -> Result<()> {
+    pub(in crate::dungeon::battle) fn enter_room(&mut self, uid: u16, now: i32) -> Result<()> {
         self.info.monster_unique_id = uid;
         let id = self.identity();
         if let Some((packet, _)) = &mut self.summoned {

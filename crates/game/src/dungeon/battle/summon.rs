@@ -17,6 +17,11 @@ pub(super) const EXIT_STATE: u8 = 0x0d;
 
 #[derive(Default)]
 pub(super) struct Registry {
+    pub(super) last_sources: BTreeMap<[u16; 2], last_action::Source>,
+    pub(super) delivered_map_actions: BTreeSet<[u16; 2]>,
+    pub(super) last_children: BTreeSet<([u16; 2], u16)>,
+    pub(super) last_creations: Vec<PeerMessage>,
+    pub(super) last_messages: Vec<PeerMessage>,
     pub(super) created: Vec<PeerMessage>,
     pub(super) removed: Vec<PeerMessage>,
     pub(super) retired: BTreeSet<[u16; 2]>,
@@ -65,7 +70,7 @@ impl Monster {
             (u32::from(domain) << 16) | u32::from(uid)
         }
     }
-    /// 只有地图生成记录能匹配频道 38、开门、掉落和领主检查。
+    /// 只有地图生成记录能匹配频道 38、掉落和领主检查。客户端过门另查存活的异队对象。
     pub fn is_map_monster(&self) -> bool {
         self.summon.is_none()
     }
@@ -75,7 +80,10 @@ impl Monster {
     }
     /// 4954EE → +1CC → 43E3E0 写普通敌方队伍 100。席位域召唤物继续使用通知中的队伍。
     pub fn team(&self) -> u16 {
-        self.summon.as_ref().map_or(if self.hostile { 100 } else { 0 }, |s| s.team)
+        self.summon.as_ref().map_or_else(|| {
+            // 8742C0 在首次行动阶段写回 101，874488 从对象读取当前队伍。
+            if self.hall().is_some() { 101 } else if self.hostile { 100 } else { 0 }
+        }, |s| s.team)
     }
     /// +37C 返回直接来源，不能从控制席位反推。
     pub fn source(&self) -> Option<[u16; 2]> {
@@ -259,6 +267,17 @@ impl Battle {
         self.monsters.iter().filter(|m| !m.acknowledged && m.source() == Some(source)).count()
     }
 
+    /// 同一轮收包可能先移除末名守护者、再交付房主的第二击，中间没有场景更新。
+    pub fn receive_map_state(
+        &self, world: &mut ObjectWorld, p: &dnf_protocol::peer::SetStatePacket, now: i32,
+    ) -> Result<()> {
+        if p.state == 1 && let Some(o) = world.instances.iter_mut()
+            .find(|o| o.peer_id == Some([p.network_id,p.object_id]) && o.is_bound_seal()) {
+            o.seal_update(self.source_count(o.local_identity()), now)?;
+        }
+        world.receive_object_state(p,now)
+    }
+
     /// 机关与角色共用 51E7F0 的席位编号，16 的来源仍记录 MAP 实例。
     pub fn update_map_summons(
         &mut self,
@@ -270,29 +289,27 @@ impl Battle {
     ) -> Result<bool> {
         let mut created = false;
         for o in &mut world.instances {
-            if o.is_bound_seal()
-                && o.seal_update(self.source_count(o.local_identity()), now)?
-                && !self.hell_waves.is_empty()
-                && self.monsters.iter().all(|m| !m.hostile || m.acknowledged)
-                && self.apcs.iter().all(|a| !a.hostile() || a.acknowledged)
-                && let Some((_, (mut monsters, mut apcs))) = self.hell_waves.pop_first()
-            {
-                for m in &mut monsters {
-                    m.set_master(Some(self.roster.host), now);
-                }
-                for a in &mut apcs {
-                    a.control(self.roster.host, self.roster.local);
-                }
-                self.score.spawn(monsters.len() + apcs.len());
-                self.monsters.extend(monsters);
-                self.apcs.extend(apcs);
-                created = true;
+            let seal = o.is_bound_seal();
+            let mut opened = false;
+            if seal {
+                let active = self.source_count(o.local_identity());
+                let clear = self.monsters.iter().all(|m| !m.hostile || m.acknowledged)
+                    && self.apcs.iter().all(|a| !a.hostile() || a.acknowledged);
+                o.enable_seal(clear);
+                opened = o.seal_update(active, now)?;
+                self.hell_waves.source = Some(o.local_identity());
+                self.hell_waves.engaged |= active != 0 || opened;
             }
             while let Some(packet) =
                 o.next_map_summon(map, now, self.summon_basis, |id| self.source_count(id))?
             {
                 self.summon_from(pvf, map, player, packet, now, Some(o))?;
+                self.hell_waves.engaged |= seal;
                 created = true;
+            }
+            // 6C53FF 先发第二批守护者，6C5411 再发本轮预留成员。
+            if opened && !self.hell_waves.waiting.is_empty() {
+                created |= self.release_hell_wave(o, map, now)?;
             }
         }
         Ok(created)
@@ -352,6 +369,7 @@ impl Battle {
                 "duplicate summon identity"
             );
         }
+        let action = self.summons.last_sources.contains_key(&packet.source);
         let msg = packet.message()?;
         let ids: Vec<_> = packet.monsters.iter().map(|m| m.identity).collect();
         ensure!(
@@ -360,7 +378,11 @@ impl Battle {
         );
         player.objects.summon_ids.extend(ids.iter().map(|id| id[1]));
         if self.roster.members.iter().flatten().count() > 1 {
-            self.summons.created.push(msg);
+            if action {
+                self.summons.last_messages.push(msg);
+            } else {
+                self.summons.created.push(msg);
+            }
         }
         Ok(ids)
     }
@@ -407,8 +429,27 @@ impl Battle {
         {
             return Ok(false);
         }
+        self.register_map_actions(world)?;
+        if self.summons.delivered_map_actions.contains(&packet.source) {
+            return Ok(false);
+        }
+        if let Some((me, def)) = world.removed_action(packet.source)
+            && let Some(source) = last_action::Source::load(self.host_actor(), me, def)?
+        {
+            self.summons.last_sources.insert(packet.source, source);
+        }
+        if self.summons.last_sources.contains_key(&packet.source) {
+            return self.create_summons(pvf,map,sender,packet,now,None);
+        }
         let source = world.instances.iter_mut().find(|o| o.peer_id == Some(packet.source));
-        self.create_summons(pvf, map, sender, packet, now, source)
+        if packet.channel {
+            let Some(o) = source.filter(|_|sender == self.host_actor()) else { return Ok(false) };
+            return self.install_hell_monster(o, map, &packet, now);
+        }
+        let seal = source.as_ref().is_some_and(|o| o.is_bound_seal());
+        let installed = self.create_summons(pvf, map, sender, packet, now, source)?;
+        self.hell_waves.engaged |= installed && seal;
+        Ok(installed)
     }
 
     /// 945796 → 7C22C0、501590、500AE0、51F090。普通召唤没有频道预留的 211 地图行。
@@ -427,7 +468,12 @@ impl Battle {
         if p.channel || p.monsters.is_empty() {
             return Ok(false);
         }
-        if p.source[0] == MAP_OBJECT_NETWORK {
+        let action_source = self.summons.last_sources.get(&p.source);
+        if let Some(last) = action_source {
+            if !last.accepts(sender, &p) {
+                return Ok(false);
+            }
+        } else if p.source[0] == MAP_OBJECT_NETWORK {
             let Some(o) = source.as_deref() else {
                 return Ok(false);
             };
@@ -446,9 +492,9 @@ impl Battle {
         } else if !self.monsters.iter().any(|m| {
             m.identity() == p.source
                 && m.master() == Some(sender)
-                && m.hp > 0
                 && m.team() == p.team
                 && m.active()
+                && m.permits_monster_summon(&p)
         }) {
             return Ok(false);
         }
@@ -472,8 +518,21 @@ impl Battle {
             let profile = &a.ai.scripts.character.profile;
             profile.summon_rates.first().map_or(a.player.runtime.attack_damage_rate, |row| row[1])
         });
-        let paths = Doc::paths(pvf)?;
-        let rates = if p.inherited != 0 {
+        // 4FAB70 逐只发包。连续同源的普通召唤在同一房间复用不可变模板，不共用动作和控制状态。
+        let mut cache = BTreeMap::new();
+        if owner_rate.is_none()
+            && let [row] = p.monsters.as_slice()
+            && row.parameters.is_none()
+            && let Some(last) = self.monsters.last()
+            && let Some(s) = &last.summon
+            && s.source == Some(p.source)
+            && s.row.parameters.is_none()
+            && (s.row.index, s.row.level, s.inherited) == (row.index, row.level, p.inherited)
+        {
+            cache.insert((row.index, row.level.max(1), 0), last.data.clone());
+        }
+        let paths = cache.is_empty().then(|| Doc::paths(pvf)).transpose()?;
+        let rates = if cache.is_empty() && p.inherited != 0 {
             Some(
                 dnf_pvf::parameter::EtcParameterDocument::parse(
                     &pvf.read("etc/etcparameter.etc")?,
@@ -483,7 +542,6 @@ impl Battle {
         } else {
             None
         };
-        let mut cache = BTreeMap::new();
         let mut batch = Vec::new();
         for row in p.monsters {
             let info = MapMonster {
@@ -501,7 +559,7 @@ impl Battle {
             if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(key) {
                 let mut template = Template::load(
                     pvf,
-                    &paths,
+                    paths.as_ref().context("missing summon catalog")?,
                     &info,
                     &self.tables,
                     &self.monster_resources,
@@ -535,6 +593,15 @@ impl Battle {
                 born: now,
             });
             batch.push(m);
+        }
+        if action_source.is_some() {
+            self.summons.last_sources.remove(&p.source);
+            if p.source[0] == MAP_OBJECT_NETWORK {
+                self.summons.delivered_map_actions.insert(p.source);
+            }
+        }
+        if let Some(source) = self.monsters.iter_mut().find(|m| m.identity() == p.source) {
+            source.register_monster_summon();
         }
         for mut m in batch {
             if let Some(o) = source.as_deref_mut() {
@@ -643,7 +710,11 @@ impl Battle {
                 continue;
             };
             self.detach(id, self.monsters[i].source());
-            if !self.monsters[i].is_map_monster() && !self.monsters[i].objects.instances.iter().any(|o| !o.dead) {
+            if !self.monsters[i].is_map_monster()
+                && !self.monsters[i].objects.instances.iter().any(|o| !o.dead)
+                && !(self.monsters[i].data.last_action.is_some()
+                    && self.monsters[i].death.as_ref().is_some_and(|d| !d.last_started))
+            {
                 self.monsters.remove(i);
                 // 与接收端的注销记录同步保留本机号，换房后才允许 15 复用，避免迟到的 17 误删。
                 self.summons.retired.insert(id);
@@ -942,6 +1013,81 @@ impl Growth {
             for (i, rate) in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].into_iter().zip(rates) {
                 scale(i, i32::from(self.level) - 1, rate);
             }
+        }
+        Ok(())
+    }
+}
+
+impl Monster {
+    /// 普通怪物只能在存活时召唤。派生类同时约束生前及移除回调，不能凭零血身份任意发包。
+    fn permits_monster_summon(&self, packet: &SummonPacket) -> bool {
+        if self.hall().is_some() {
+            self.permits_city_hall(packet)
+        } else {
+            self.hp > 0 && !self.acknowledged
+        }
+    }
+
+    /// 51DB25 向被移除的怪物本体派发一次 +168。每端都生成房间效果，只有控制端发出召唤。
+    fn on_removed(
+        &self,
+        scene: &mut crate::particle_scene::ParticleScene,
+        player: &mut PlayerCharacter,
+        local: u16,
+        now: i32,
+        requests: &mut Vec<SummonPacket>,
+    ) -> Result<()> {
+        if self.hall().is_some() {
+            let count = self.city_hall_removed(scene, now)?;
+            if self.master() == Some(local) {
+                for _ in 0..count {
+                    requests.push(self.city_hall_packet(player)?);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 退出攻击早于本体移除。若同帧发生，仍保留两次回调各自的随机数顺序。
+    fn take_attack_summon(
+        &mut self,
+        player: &mut PlayerCharacter,
+        local: u16,
+        requests: &mut Vec<SummonPacket>,
+    ) -> Result<()> {
+        if let Some(hall) = &mut self.native.hall
+            && std::mem::take(&mut hall.leaving_attack)
+            && self.master() == Some(local)
+        {
+            requests.push(self.city_hall_packet(player)?);
+            self.reset_city_hall_interval(player);
+        }
+        Ok(())
+    }
+}
+
+impl Battle {
+    /// 在当前怪物表派发动作和退场回调，解除借用后再通过公共 4FAB70 创建和发送。
+    pub fn resolve_monster_summons(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
+        scene: &mut crate::particle_scene::ParticleScene,
+        now: i32,
+    ) -> Result<()> {
+        self.advance_revival_actors(now)?;
+        self.resolve_last_actions(pvf, map, player, now)?;
+        let local = self.local_actor();
+        let mut requests = Vec::new();
+        for m in &mut self.monsters {
+            m.take_attack_summon(player, local, &mut requests)?;
+            if m.take_removal() {
+                m.on_removed(scene, player, local, now, &mut requests)?;
+            }
+        }
+        for packet in requests {
+            self.summon(pvf, map, player, packet, now)?;
         }
         Ok(())
     }

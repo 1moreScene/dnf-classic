@@ -36,6 +36,38 @@ impl Store {
         target: u8,
         expert: u8,
     ) -> Result<Option<(Vec<u8>, Vec<Frame>)>> {
+        self.apply_tree(tx, row, actor, reward, target, expert, false)
+    }
+
+    /// 遗忘之契约仍保留当前转职及已完成的觉醒。
+    pub(crate) fn reset_lethe_tree(
+        &self,
+        tx: &Transaction<'_>,
+        row: &mut Stored,
+        actor: u16,
+    ) -> Result<Option<(Vec<u8>, Vec<Frame>)>> {
+        self.apply_tree(
+            tx,
+            row,
+            actor,
+            RewardType::GrowType,
+            row.character.grow_type(),
+            crate::enchant::expert(tx, row.id)?.0,
+            true,
+        )
+    }
+
+    /// 统一完成技能树、初始赠送、技能槽和整级 SP 结算。
+    fn apply_tree(
+        &self,
+        tx: &Transaction<'_>,
+        row: &mut Stored,
+        actor: u16,
+        reward: RewardType,
+        target: u8,
+        expert: u8,
+        lethe: bool,
+    ) -> Result<Option<(Vec<u8>, Vec<Frame>)>> {
         let id = row.id;
         let c = &row.character;
         let job = c.job;
@@ -55,8 +87,22 @@ impl Store {
             for entry in base.iter().chain(grow.and_then(|g| g.attributes.skills.as_ref()).into_iter().flatten()) {
                 grants.insert(entry.skill.try_into()?, entry.level.try_into()?);
             }
+            if lethe {
+                for stage in 1..=c.awakening_type() {
+                    if let Some(skills) = grow
+                        .and_then(|g| g.awakenings.get(&stage))
+                        .and_then(|a| a.awakening_skills.as_deref())
+                    {
+                        for entry in skills {
+                            grants.insert(entry.skill.try_into()?, entry.level.try_into()?);
+                        }
+                    }
+                }
+            } else {
+                tx.execute("DELETE FROM character_lethe WHERE character_id=?1", [id])?;
+            }
             grants.retain(|_, n| *n > 0);
-            target
+            if lethe { c.growth } else { target }
         } else {
             if c.grow_type() == 0 || target != c.awakening_type() + 1 || target > 2 {
                 return Ok(None);
@@ -83,14 +129,12 @@ impl Store {
         if reset {
             // ResetSkillSet 保留原有副职业技能的实际等级。
             if expert != 0 {
-                for &(key, _) in &self
-                    .equipment
-                    .1
-                    .expert_job(expert)
-                    .context("missing EXJ")?
-                    .skills
-                {
-                    if let Some(n) = tx.query_row("SELECT level FROM character_skills WHERE character_id=?1 AND skill_id=?2",params![id,key],|r|r.get::<_,u8>(0)).optional()? {
+                let table = self.equipment.1.expert_job(expert).context("missing EXJ")?;
+                let rank = table.rank(crate::enchant::expert(tx, id)?.1);
+                for &(key, _) in &table.skills {
+                    if lethe {
+                        grants.insert(key.try_into()?,rank.try_into()?);
+                    } else if let Some(n) = tx.query_row("SELECT level FROM character_skills WHERE character_id=?1 AND skill_id=?2",params![id,key],|r|r.get::<_,u8>(0)).optional()? {
                         grants.insert(key.try_into()?,n);
                     }
                 }

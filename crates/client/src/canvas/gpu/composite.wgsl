@@ -35,12 +35,12 @@ fn blend(dst:vec3u, rgba:vec4u, mode:u32)->vec3u {
 // 从像素中心逆变换到源纹理。按 ANI 锚点展开时对两侧共用同一张图。
 fn sample_sprite(c:Command,p:vec2i)->vec4u {
     var uv:vec2i;
-    if c.image.x==2u {
+    if !sprites_only && c.image.x==2u {
         uv=vec2i(vec2u(p-c.origin.xy)%c.transform.xy)-c.origin.zw;
     } else if c.image.x>=5u {
         let index=c.transform.xy+vec2u(p-c.bounds.xy+vec2i(1));
         uv=vec2i(i32(tiles[index.x]),i32(tiles[index.y]));
-    } else if (c.transform.z & 0x7fffffffu)==0u {
+    } else if sprites_only || (c.transform.z & 0x7fffffffu)==0u {
         // Batch::axes 已将缩放和展开改为查表。原尺寸镜像只需围绕像素中心作整数反向。
         let d=p-c.origin.xy;
         uv=select(d,-d-vec2i(1),bitcast<vec2f>(c.transform.xy)<vec2f(0.0))-c.origin.zw;
@@ -65,6 +65,7 @@ fn sample_sprite(c:Command,p:vec2i)->vec4u {
     }
     if any(vec2u(uv)>=c.image.zw) {return vec4u(0);}
     let pixel=unpack(atlas[c.image.y+u32(uv.y)*c.image.z+u32(uv.x)]);
+    if sprites_only {return (pixel*unpack(c.style.x)+vec4u(127))/255u;}
     if c.style.x==0xffffffffu && c.style.y==0u && (c.style.w & 255u)==0u {return pixel;}
     let color=(pixel*unpack(c.style.x)+vec4u(127))/255u;
     if color.a<=(c.style.w & 255u) {return vec4u(0);}
@@ -99,6 +100,8 @@ fn vignette(c:Command,p:vec2i,dst:vec3u)->vec3u {
 
 // 不含描边的批次无需在每个像素上保留八邻域取样的临时值。
 override outlines: bool = true;
+// Batch::sprites_only 在提交前确认全部指令均可省去旋转、描边、换色和特殊混色。
+override sprites_only: bool = false;
 
 // Z 维索引对应一个变化块，XY 维覆盖块内的像素。未变化区域保留在显存。
 @compute @workgroup_size(8,8,1)
@@ -120,11 +123,25 @@ fn composite(@builtin(global_invocation_id) id:vec3u){
         let bounds=commands[index].bounds;
         if any(p<bounds.xy) || any(p>=bounds.zw){continue;}
         let c=commands[index];
-        switch c.image.x {
-            case 0u: {rgb=blend(rgb,unpack(c.style.x),0u);}
-            case 1u: {rgb=vignette(c,p,rgb);}
-            case 4u,6u: {if outlines {rgb=outline(c,p,rgb);}}
-            default: {rgb=blend(rgb,sample_sprite(c,p),c.style.z);}
+        // 普通 TIL 图块只随同一台镜头平移，裁剪边缘允许负坐标。
+        if c.image.x==7u {
+            let uv=pos+vec2u(tiles[2],tiles[3])-vec2u(c.origin.xy);
+            if all(uv<c.image.zw) {
+                let pixel=unpack(atlas[c.image.y+uv.y*c.image.z+uv.x]);
+                rgb=blend(rgb,pixel,0u);
+            }
+        } else if sprites_only {
+            let src=sample_sprite(c,p);
+            // 加法保留全部目标色。目标色为整数，乘 255 后可与源颜色共用一次除法。
+            let keep=select(255u-src.a,255u,c.style.z==2u);
+            rgb=min((src.rgb*src.a+rgb*keep+vec3u(127))/255u,vec3u(255));
+        } else {
+            switch c.image.x {
+                case 0u: {rgb=blend(rgb,unpack(c.style.x),0u);}
+                case 1u: {rgb=vignette(c,p,rgb);}
+                case 4u,6u: {if outlines {rgb=outline(c,p,rgb);}}
+                default: {rgb=blend(rgb,sample_sprite(c,p),c.style.z);}
+            }
         }
     }
     // 最终画布不透明，BGRA8 颜色附件可按行直接复制，底图仍只保留 RGB。

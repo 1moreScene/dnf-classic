@@ -12,7 +12,7 @@ use dnf_protocol::booster::PackageReward;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CNRDItemTradeResultWindow {
-    rows: Vec<PackageReward>,
+    pub(super) rows: Vec<PackageReward>,
     pub(super) scroll: usize,
 }
 
@@ -43,7 +43,23 @@ impl GameUi {
         font: &mut Font,
         window: &IRDWindow,
     ) -> Result<()> {
-        let result = &self.inventory.trade_result;
+        self.item_result_window(scene, assets, font, window, &self.inventory.trade_result)
+    }
+
+    /// 9D1450 和 9BE790 的物品格、三行滚动及按钮共用布局，结果标题由窗口类型决定。
+    pub(super) fn item_result_window(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        window: &IRDWindow,
+        result: &CNRDItemTradeResultWindow,
+    ) -> Result<()> {
+        let (prefix, title, left) = match window.kind {
+            WindowKind::Popup(39) => ("disjoint-result", 963, 44),
+            WindowKind::Popup(48) => ("trade-result", 0x5209, 14),
+            _ => anyhow::bail!("invalid item result window"),
+        };
         let focused = self.manager.focused(window.handle);
         let first = ControlId(scene.document().controls.len());
         let [x, y, width, height] = dialog::popup_frame(
@@ -53,18 +69,18 @@ impl GameUi {
             "",
             [19, 15],
             window.position,
-            "trade-result:close",
-            "trade-result:window",
+            &format!("{prefix}:close"),
+            &format!("{prefix}:window"),
             focused,
         )?;
-        let title = assets.strings.getStr(0x5209)?.to_owned();
+        let title = assets.strings.getStr(title)?.to_owned();
         layout::text(
             scene,
             assets,
             font,
-            "trade-result:heading",
+            &format!("{prefix}:heading"),
             &title,
-            [x + 14, y + 20, 198, 13],
+            [x + left, y + 20, width - left - 16, 13],
             [255; 4],
         )?;
         let max = result.rows.len().saturating_sub(3);
@@ -74,7 +90,7 @@ impl GameUi {
             let bg = layout::image(
                 scene,
                 assets,
-                &format!("trade-result:slot:{i}"),
+                &format!("{prefix}:slot:{i}"),
                 "interface/popup.img",
                 90,
                 [x + 11, top],
@@ -83,7 +99,7 @@ impl GameUi {
             item_icon(
                 scene,
                 assets,
-                &format!("trade-result:icon:{i}"),
+                &format!("{prefix}:icon:{i}"),
                 row.item,
                 [x + 12, top + 1],
             )?;
@@ -99,7 +115,7 @@ impl GameUi {
                 scene,
                 assets,
                 font,
-                &format!("trade-result:name:{i}"),
+                &format!("{prefix}:name:{i}"),
                 &name,
                 [x + 45, top + 10, 173, 13],
                 color,
@@ -108,7 +124,7 @@ impl GameUi {
         layout::vertical_scroll(
             scene,
             assets,
-            "trade-result:scroll",
+            &format!("{prefix}:scroll"),
             [x + 11, y + 49, 216, 118],
             max.try_into()?,
             start,
@@ -117,7 +133,7 @@ impl GameUi {
             scene,
             assets,
             font,
-            "trade-result:accept",
+            &format!("{prefix}:accept"),
             0x5398,
             [x + (width - 57 + 1) / 2, y + height - 23],
             12,

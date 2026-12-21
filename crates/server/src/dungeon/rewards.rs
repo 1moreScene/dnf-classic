@@ -246,7 +246,7 @@ impl RewardRules {
                 "[party user number exp bonusrate]",
                 members - 1,
             )?
-            * rate(&self.server, "[dungeon difficulty exp bonusrate]", 0)?
+            * rate(&self.server, "[dungeon difficulty exp bonusrate]", usize::from(entry.difficulty()))?
             * f64::from(entry.script().experience_increasing_point.unwrap_or(1.));
         if let Some(m) = monster {
             exp *= rate(&self.server, "[monster exp bonusrate]", 0)?
@@ -369,35 +369,35 @@ impl RewardRules {
         } else {
             Doc::load(pvf, &self.mobs, m.monster_index)?
         };
-        if m.prefix != 0 {
-            if specific > 0
-                && !doc
-                    .get("[hell monster]")
-                    .is_some_and(|v| v.integer(0).is_ok_and(|n| n != 0))
-            {
-                self.hell_drops(
-                    pvf,
-                    dungeon_level,
-                    difficulty,
-                    grade,
-                    specific,
-                    &mut rng,
-                    &mut out,
-                )?;
-            }
-        }else{
+        // GameServices.GenerateMonsterDrops 总是先抽独立表。深渊与普通 APC 不抽 MOB 指定表。
+        let ordinary = m.prefix == 0 && !m.is_apc();
         monster_drops(
             &doc.drops().with_context(|| path)?,
             difficulty,
             members,
-            specific,
-            m.role(),
+            if ordinary { specific } else { 0 },
+            if ordinary { m.role() } else { 0 },
             &mut rng,
             |id, amount| {
                 out.push((id, amount));
                 Ok(())
             },
         )?;
+        if m.prefix != 0
+            && specific > 0
+            && !doc
+                .get("[hell monster]")
+                .is_some_and(|v| v.integer(0).is_ok_and(|n| n != 0))
+        {
+            self.hell_drops(
+                pvf,
+                dungeon_level,
+                difficulty,
+                grade,
+                specific,
+                &mut rng,
+                &mut out,
+            )?;
         }
         if let Some(id) = self.world_drop(pvf, m.monster_level, &mut rng)? {
             out.push((id, 1));

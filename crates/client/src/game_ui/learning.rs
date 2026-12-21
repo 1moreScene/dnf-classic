@@ -10,7 +10,10 @@ use crate::{
 use anyhow::{Context, Result};
 use dnf_game::skill::{
     SkillDataTables,
-    learning::{guild_price, has_prereqs, load, prepare, price, student_level, steal_limit, teacher_limit},
+    learning::{
+        guild_price, has_prereqs, load, prepare_with_allowance, price, steal_limit, student_level,
+        teacher_limit,
+    },
 };
 use dnf_protocol::{Character, skill::Learned};
 use dnf_pvf::ui::{
@@ -59,9 +62,10 @@ fn preview(
     info: &dnf_protocol::skill::SkillInfo,
     guild: Option<&dnf_protocol::guild::GuildInfo>,
     gold: u32,
+    allowance: u8,
 ) -> Result<Learned, (i32, u32)> {
     if !(200..=211).contains(&id) {
-        return prepare(table, id, actor, info).map_err(|code| (code, 0));
+        return prepare_with_allowance(table, id, actor, info, allowance).map_err(|code| (code, 0));
     }
     let g = guild.ok_or((1250, 0))?;
     let old = info
@@ -96,6 +100,17 @@ impl SkillShop {
 }
 
 impl GameUi {
+    /// 56208C 只为普通学习窗口读取达人之契约的等级修正。
+    fn skill_allowance(&self, assets: &Assets) -> Result<u8> {
+        Ok(
+            if self.data.premium_seconds(dnf_pvf::equipment::EXPERT) > 0 {
+                assets.equipped_catalog()?.1.premium.skill_allowance
+            } else {
+                0
+            },
+        )
+    }
+
     /// 94E060 分别设置两个常驻窗，重复点击右侧当前页也能让左侧跟随。
     pub(super) fn select_skill_page(&mut self, page: usize) {
         self.skill_page = page;
@@ -209,6 +224,7 @@ impl GameUi {
         actor: &Character,
         modal: &mut Option<Modal>,
     ) -> Result<Option<u8>> {
+        let allowance = self.skill_allowance(assets)?;
         let info = self
             .data
             .skill_info
@@ -235,6 +251,7 @@ impl GameUi {
                                     info,
                                     self.data.guild.as_ref(),
                                     self.data.inventory.currency(0).unwrap_or_default(),
+                                    allowance,
                                 ) == Ok(old)
                         })
                     {
@@ -295,6 +312,7 @@ impl GameUi {
                         info,
                         self.data.guild.as_ref(),
                         self.data.inventory.currency(0).unwrap_or_default(),
+                        allowance,
                     ) {
                         Ok(plan) => {
                             self.manager
@@ -433,7 +451,7 @@ impl GameUi {
                     .as_ref()
                     .map_or(0, |g| i64::from(g.level) + 1)
             } else {
-                i64::from(actor.level)
+                i64::from(actor.level.saturating_add(self.skill_allowance(assets)?))
             };
             let missing_level = student_level(table, actor.growth, level).filter(|&need| need > owner_level);
             let underlevel = missing_level.is_some();

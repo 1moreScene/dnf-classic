@@ -211,6 +211,16 @@ def party_faces(client, output):
     return build(client, output, {"sprite/character/defaultfaces.img"}, "party-resources.json", prefix="party")
 
 
+def hell_selection(client, output):
+    """440656 登记选图底图，B23384 通过同一份循环 ANI 创建五个独立实例。"""
+    path = "worldmap/animation/hellfire.ani"
+    raw = Archive.open(output / "Script.pvf").read(path)
+    images = {"sprite/interface/selectdungeonhell.img"}
+    images.update("sprite/" + entry["text"].lower() for entry in parse(raw)["image_paths"])
+    return build(client, output, images, "worldmap-hell-resources.json", {path: sha(raw)},
+                 prefix="worldmap_hell")
+
+
 def main():
     """已有清单内的 IMG 复用原包，其余调用维护技能按条目重建。"""
     client = load_sources()["client"]
@@ -225,9 +235,10 @@ def main():
     guide = tutorial_dialog(output / "Script.pvf", client, output)
     arrow = tutorial_arrow(output / "Script.pvf", client, output)
     party = party_faces(client, output)
-    print(json.dumps(dict(packages=sum(len(m["packages"]) for m in (result, guide, arrow, party)),
-                          images=sum(len(m["image_candidates"]) for m in (result, guide, arrow, party)),
-                          scripts=sum(len(m["scripts"]) for m in (result, guide, arrow)))))
+    hell = hell_selection(client, output)
+    print(json.dumps(dict(packages=sum(len(m["packages"]) for m in (result, guide, arrow, party, hell)),
+                          images=sum(len(m["image_candidates"]) for m in (result, guide, arrow, party, hell)),
+                          scripts=sum(len(m["scripts"]) for m in (result, guide, arrow, hell)))))
 
 
 if __name__ == "__main__":

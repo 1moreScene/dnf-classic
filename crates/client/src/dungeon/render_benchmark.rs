@@ -1,6 +1,8 @@
 //! 固定战斗快照循环提交到实际隐藏窗口。生成对象、AI、网络和伤害结算不计入绘制耗时。
 use super::*;
 use crate::{canvas::Canvas, font::Font, window::Controller};
+#[path="map_profile.rs"]
+mod map_profile;
 use dnf_game::{
     character::{StateRequest, movement::MovementDirection, state::CharacterState},
     jobs::player::PlayerCharacter,

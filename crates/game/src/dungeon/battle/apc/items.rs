@@ -6,7 +6,7 @@ use crate::character::{
 };
 use dnf_protocol::{inventory::QUICK_ITEM_SLOTS, peer::UseItemPacket};
 use dnf_pvf::{
-    equipment::{ChangeStatus, EquipmentEffect, RecoveryAmount, StackableCoolTime},
+    equipment::{ChangeStatus, EquipmentEffect, RecoveryAmount, RecoveryItem, StackableCoolTime},
     monster::MonsterDocument,
 };
 
@@ -29,6 +29,7 @@ struct Stack {
     minimum: i32,
     unlimited: bool,
     usable: bool,
+    recovery: Option<RecoveryItem>,
     restore: Vec<(bool, RecoveryAmount)>,
     changes: Vec<(EquipmentEffect, i32)>,
     enchantment: Option<(i32, i32)>,
@@ -90,9 +91,8 @@ impl QuickItems {
             let doc = MonsterDocument::parse(&pvf.read(&stk.path)?)?;
             let kind = doc.field("[stackable type]")?.values[0].as_str();
             let mut restore = Vec::new();
-            if let Some(rule) = &stk.recovery {
-                restore.extend(rule.amounts());
-            } else {
+            let recovery = stk.recovery.as_deref().copied();
+            if recovery.is_none() {
                 // APC 另有带属性变化等效果的复合物品，仍按各自的声明安装。
                 for (hp, tag) in [(true, "[hp recovery]"), (false, "[mp recovery]")] {
                     if let Some(row) = doc.get(tag) {
@@ -175,6 +175,7 @@ impl QuickItems {
                     .unwrap_or_default(),
                 unlimited: kind == "[unlimited waste]",
                 usable: matches!(kind, "[waste]" | "[unlimited waste]" | "[throw]" | "[set]"),
+                recovery,
                 restore,
                 changes,
                 clear,
@@ -344,6 +345,12 @@ impl QuickItems {
                 && item.projectile.as_ref().is_some_and(|o| o.style != 0))
         {
             return Ok(None);
+        }
+        if let Some(rule) = item.recovery {
+            for (hp, amount) in rule.select(|| p.runtime.damage.random_value()).amounts() {
+                self.effects.restore_item(hp, amount, now, p)?;
+            }
+            crate::character::recovery::apc_item_status(&mut p.runtime, rule)?;
         }
         for &(hp, amount) in &item.restore {
             self.effects.restore_item(hp, amount, now, p)?;
@@ -649,7 +656,7 @@ mod tests {
         assert_eq!(items.edge(2), Some(1));
     }
 
-    /// 用同一最大 MP 对照两条不同的浮点路径。换主时只接管未交付部分。
+    /// 对照比例、定量和附带睡眠的恢复。换主时只接管未交付部分。
     #[test]
     fn ai_stackable_recovery() -> Result<()> {
         let pvf = Archive::open(
@@ -658,18 +665,26 @@ mod tests {
         )?;
         let catalog = Catalog::load_runtime(&pvf)?;
         let mut p = PlayerCharacter::load_initial(&pvf, [300., 200., 0.], 0, 0)?;
-        p.runtime.level = 60;
         p.runtime.network_identity = Some([0x111, 10000]);
         p.skill_environment.network_identity = p.runtime.network_identity;
         p.skill_environment.maximum_mp = 1000;
-        for (id, duration, total) in [(8, 1000, 300), (1085, 100, 299)] {
+        for (id, duration, total) in [
+            (8, 1000, 300), (1085, 100, 299), (7102, 1000, 300), (1061, 1000, 150),
+        ] {
+            // 睡眠贝肉为 25 级睡眠，60 级使用者的持续时间经等级差换算后为零。
+            p.runtime.level = if id == 1061 { 25 } else { 60 };
             for mirror in [false, true] {
                 let mut items = QuickItems::load(&pvf, &catalog, &[[id, 1]])?;
                 p.runtime.controlling = !mirror;
                 p.skill_environment.controlling = !mirror;
                 p.usage.mp.value = 0;
                 p.runtime.assign_hp(1, false);
+                p.runtime.clear_active_statuses(false)?;
                 assert_eq!(items.commit(0, &mut p, 0)?, Some(id as u32));
+                assert_eq!(
+                    p.runtime.has_active_status(crate::character::active_status::ActiveStatus::Sleep),
+                    id == 1061 && !mirror
+                );
                 assert!(items.commit(0, &mut p, 0)?.is_none());
                 items.advance(&mut p, 0, &pvf, duration / 2)?;
                 if mirror {
@@ -683,7 +698,7 @@ mod tests {
                     p.usage.mp.value,
                     if mirror { total - total / 2 } else { total }
                 );
-                assert_eq!(p.runtime.hp.value > 1, id == 8);
+                assert_eq!(p.runtime.hp.value > 1, id != 1085);
                 items.advance(&mut p, 0, &pvf, duration + 1)?;
                 assert_eq!(
                     p.usage.mp.value,
@@ -691,6 +706,7 @@ mod tests {
                 );
             }
         }
+        p.runtime.level = 60;
         let mut items = QuickItems::load(&pvf, &catalog, &[[6502, 1]])?;
         let speeds = |p: &PlayerCharacter| -> Result<_> {
             Ok([

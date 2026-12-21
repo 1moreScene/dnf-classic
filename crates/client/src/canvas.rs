@@ -688,7 +688,7 @@ impl Canvas {
         if let Some(probe) = &mut self.probe
             && !matches!(operation, retained::Operation::Hit(..))
         {
-            probe.push(operation.clone(), self.clip);
+            probe.push(operation.clone(), self.clip, None);
         }
         self.retained.as_mut().unwrap().push(operation, self.clip);
         true
@@ -700,7 +700,7 @@ impl Canvas {
         if let Some(probe) = &mut self.probe {
             probe.push(retained::Operation::Sprite {
                 sprite: sprite.clone(), position, offset, style, outline: false,
-            }, self.clip);
+            }, self.clip, None);
         }
     }
 
@@ -1094,6 +1094,18 @@ impl Canvas {
             } else {
                 (left, right)
             };
+            // 不透明图块按已裁剪行直接复制，不必在每行重新枚举透明区段。
+            if raster.opaque && !mirror && style.rgba[3] == 255 {
+                let width = last - first;
+                let mut src = (bounds[1] - y) as usize * sprite.width + first;
+                let mut dst = bounds[1] as usize * self.width + bounds[0] as usize;
+                for _ in bounds[1]..bounds[3] {
+                    self.pixels[dst..dst + width].copy_from_slice(&raster.rgb[src..src + width]);
+                    src += sprite.width;
+                    dst += self.width;
+                }
+                return;
+            }
             for yy in bounds[1]..bounds[3] {
                 let sy = (yy - y) as usize;
                 let source = sy * sprite.width;
@@ -1448,6 +1460,31 @@ impl Canvas {
             let start = yy as usize * self.width + bounds[0] as usize;
             let output = &mut self.pixels[start..start + width];
             blend::solid_row(output, color);
+        }
+    }
+
+    /// 保留屏幕坐标供遮挡、变化区域和软件回放使用。未裁剪的地图原图可共用显卡镜头。
+    pub(crate) fn map_tile(&mut self, sprite: &Sprite, position: [i32; 2], camera: [i32; 2]) {
+        if !self.recording || self.clip.is_some() {
+            self.sprite_styled(sprite, position, SpriteStyle::default());
+            return;
+        }
+        let operation = retained::Operation::Sprite {
+            sprite: sprite.clone(),
+            position,
+            offset: [0; 2],
+            style: SpriteStyle::default(),
+            outline: false,
+        };
+        #[cfg(windows)]
+        if let Some(probe) = &mut self.probe {
+            probe.push(operation.clone(), None, Some(camera));
+        }
+        let frame = self.retained.as_mut().unwrap();
+        if self.gpu_recording {
+            frame.push_world(operation, camera);
+        } else {
+            frame.push(operation, None);
         }
     }
 

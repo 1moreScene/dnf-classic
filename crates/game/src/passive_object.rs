@@ -245,7 +245,15 @@ impl ObjectAction {
                 .map(|s| relative(&act_path, s))
                 .transpose()?
                 .unwrap_or_default();
-            let program = Program::compile_for_playback(&doc).with_context(|| act_path.clone())?;
+            let mut program = Program::compile_for_playback(&doc).with_context(|| act_path.clone())?;
+            for create in program.creations_mut() {
+                if let Err(error) = create.check_particle(archive, &act_path) {
+                    if check.strict {
+                        return Err(error).with_context(|| act_path.clone());
+                    }
+                    check.issues.push(format!("{act_path}: {error:#}"));
+                }
+            }
             (act_path, path, Some(program))
         } else {
             (
@@ -303,11 +311,70 @@ pub struct ObjectDefinition {
     basic: ObjectAction,
     actions: Vec<Option<ObjectAction>>,
     last_action: Option<Arc<ObjectDefinition>>,
-    pooled_add_action: bool,
+    /// 4ABD02 的 +159。普通 OBJ 不使用独立动作的动画结束标志。
+    pooled_auto_remove: Option<bool>,
     thunder_variants: Option<Box<[AttachedClip; 2]>>,
     pub attack: Option<AttackInfo>,
 }
 impl ObjectDefinition {
+    /// 4ADA59 与 7AD30C 共用 4B0D20 → 4B0C20，独立 ACT 不复制来源的碰撞和销毁声明。
+    fn pooled(
+        archive: &Archive,
+        index: u32,
+        owner: &str,
+        last: &str,
+        auto_remove: bool,
+        check: &mut ResourceCheck,
+    ) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            index,
+            owner: owner.into(),
+            document: PassiveObjectDocument::default(),
+            missing_effects: Vec::new(),
+            basic: ObjectAction::load(archive, owner, last, true, check)?,
+            resource_issues: Vec::new(),
+            strict: check.strict,
+            actions: Vec::new(),
+            last_action: None,
+            class: factory::Class::Generic,
+            breakable: None,
+            pooled_auto_remove: Some(auto_remove),
+            thunder_variants: None,
+            attack: None,
+        }))
+    }
+
+    /// 5125BB 保存相对路径，7AD2E3 在状态五装入。缺失主体时仍由原死亡时钟回收怪物。
+    pub(crate) fn monster_last(
+        archive: &Archive,
+        index: u16,
+        monster_type: u8,
+        owner: &str,
+        last: &str,
+    ) -> Result<Option<Arc<Self>>> {
+        // 7AD37D..7AD3B9 对 3、8 传零，4AA250 不因 ANI 结束直接撤销该对象。
+        let def = Self::pooled(
+            archive, index.into(), owner, last, !matches!(monster_type, 3 | 8),
+            &mut ResourceCheck::default(),
+        )?;
+        Ok(def.basic.clip.is_some().then_some(def))
+    }
+
+    /// 读取已编译的动作，供创建回放逐项匹配，不能把行为的声明直接当成执行。
+    pub(crate) fn commands(&self) -> impl Iterator<Item = &Command> {
+        self.basic.program.iter().flat_map(|p| p.declarations())
+    }
+
+    /// 只有行为、没有触发器的 ACT 需要收到外部行为请求。
+    pub(crate) fn external_only(&self) -> bool {
+        self.basic.program.as_ref().is_some_and(Program::external_only)
+    }
+
+    /// 只识别由 4B0C20 创建的独立动作，避免把普通 MAP 机关当作死亡来源。
+    pub(crate) fn is_pooled(&self) -> bool {
+        self.pooled_auto_remove.is_some()
+    }
+
     /// 编号经 LST 查找，基础动画、攻击资料分别相对 OBJ 解释。
     pub fn load(archive: &Archive, index: u32) -> Result<Self> {
         let (owner, document) = PassiveObjectDocument::load(archive, index)?;
@@ -357,26 +424,7 @@ impl ObjectDefinition {
             .last_action
             .as_deref()
             .filter(|s| !s.is_empty())
-            .map(|last| -> Result<_> {
-                // 4ADA59..4ADB1E 用末动作另建 CNRDPooledObjectAddAction。
-                // 只共享已解析的 ACT 资源，不复制源 OBJ 的命中、销毁和粒子声明。
-                Ok(Arc::new(Self {
-                    index,
-                    owner: owner.clone(),
-                    document: PassiveObjectDocument::default(),
-                    missing_effects: Vec::new(),
-                    basic: ObjectAction::load(archive, &owner, last, true, &mut check)?,
-                    resource_issues: Vec::new(),
-                    strict,
-                    actions: Vec::new(),
-                    last_action: None,
-                    class: factory::Class::Generic,
-                    breakable: None,
-                    pooled_add_action: true,
-                    thunder_variants: None,
-                    attack: None,
-                }))
-            })
+            .map(|last| Self::pooled(archive, index, &owner, last, true, &mut check))
             .transpose()?;
         // 4AD4EC 构造的附层与主体相互独立。只处理目录未命中，已存在条目的读取与解析错误仍上报。
         let mut missing_effects = Vec::new();
@@ -423,7 +471,7 @@ impl ObjectDefinition {
             basic,
             actions,
             last_action,
-            pooled_add_action: false,
+            pooled_auto_remove: None,
             attack,
         })
     }
@@ -2014,7 +2062,7 @@ impl PassiveObject {
         }
         self.advance_force(map, bodies);
         if self.failed_animation || self.animation.as_ref().is_some_and(|a| a.finished) {
-            if self.definition.pooled_add_action {
+            if self.definition.pooled_auto_remove == Some(true) {
                 return self.destroy();
             }
             if self.animation.as_ref().is_none_or(|a| !a.clip.looping)
@@ -2164,6 +2212,8 @@ pub struct ObjectWorld {
     pub(crate) remote: bool,
     messages: Vec<PeerMessage>,
     pub directed: Vec<(Candidate, Candidate, Command)>,
+    /// 4ADB1E 的短末动作可能在 16 到达前结束，保留该房已移除来源的原声明与坐标。
+    pub(crate) last_sources: Vec<(Candidate, Arc<ObjectDefinition>)>,
     expected_children: Vec<(Identity, crate::action::Create)>,
     expected_removals: Vec<lifecycle::RemovalChild>,
     contact_children: Vec<contact_creation::ContactChild>,
@@ -2198,6 +2248,17 @@ impl ObjectWorld {
         }));
     }
 
+    /// 可靠 17 和随后 16 可在同一轮收包。若原行尚未清出，按移除时坐标读取末动作。
+    pub(crate) fn removed_action(&self, id: Identity) -> Option<(Candidate, &ObjectDefinition)> {
+        let o = self.instances.iter().find(|o| o.dead && o.peer_id == Some(id))?;
+        Some((o.candidate(), o.definition.last_action.as_deref()?))
+    }
+
+    /// 末动作只持有房间当前的候选快照，已死的父对象不再参与 WHICH 检查。
+    pub(crate) fn install_last_scene(&mut self, owner:Identity, scene:Arc<[Candidate]>) {
+        self.owner = Some(owner);
+        self.scene = scene;
+    }
     /// 怪物 ACT 的目标检查与物件触发器读取同一帧的场景，避免重新收集所有对象。
     pub(crate) fn action_scene(&self) -> &[crate::action::Candidate] {
         &self.scene
@@ -2800,7 +2861,9 @@ impl ObjectWorld {
             if object.dead
                 && let Some(last) = &object.definition.last_action
             {
-                last_actions.push((last.clone(), object.position(), object.motion.right));
+                let source = object.peer_id.filter(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK
+                    && last.commands().any(|c| matches!(c, Command::Summon(_))));
+                last_actions.push((last.clone(), object.position(), object.motion.right, source));
             }
         }
         // 6CBEB9 的子对象创建先于标记销毁请求。
@@ -2809,7 +2872,9 @@ impl ObjectWorld {
         }
         self.collect_outputs();
         for o in self.instances.iter_mut().filter(|o| o.dead) {
-            if o.destroying && o.peer_id.is_some_and(|id|id[0]==dnf_protocol::peer::MAP_OBJECT_NETWORK) {
+            if o.destroying && !o.definition.is_pooled()
+                && o.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
+            {
                 self.destroyed_map_objects.push(o.definition.index);
             }
             self.released_vines
@@ -2823,8 +2888,14 @@ impl ObjectWorld {
         let existing = self.instances.len();
 
         // 4ADA00..4ADB66 在移出场景时另建对象，沿用移除时的整数坐标和朝向。
-        for (last, position, right) in last_actions {
-            self.create(last, position.map(|n| n as f32), right, now)?;
+        for (last, position, right, source) in last_actions {
+            if let Some([network, uid]) = source {
+                self.create_stationary(last.clone(), position, right, 0, now, (network, Some(uid)))?;
+                let actor = self.instances.last().context("missing MAP last action")?;
+                self.last_sources.push((actor.candidate(), last));
+            } else {
+                self.create(last, position.map(|n| n as f32), right, now)?;
+            }
         }
         for actor in &mut self.instances[existing..] {
             self.outputs.append(&mut actor.outputs);

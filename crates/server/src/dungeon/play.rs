@@ -320,7 +320,7 @@ impl Combat {
 
     /// 参考服 conditionalMonsters 不把未触发的隐藏怪计入必杀列表。
     pub(crate) fn has_required_monsters(&self) -> bool {
-        self.alive.values().any(|m| m.is_box_monster == 0)
+        self.alive.values().any(|m| self.required(m))
     }
 
     /// 门校验通过后只剩条件怪物。交换两个房间的存活表，已经击杀的 UID 不再恢复。
@@ -662,6 +662,19 @@ impl Session {
         let mut inventory = data.inventory.clone();
         if !costs.is_empty() { inventory.apply(&update.body, false)?; }
         let tx = store.database.transaction()?;
+        let balance = if let Some(amount) = stk.cera_voucher {
+            let Some(account) = self.account else { return Ok(denied) };
+            if crate::item_attr::locked(&tx, row.id, 0, req.slot)?
+                || !stk.usable_jobs.get(row.character.job as usize).copied().unwrap_or(false) {
+                return Ok(denied);
+            }
+            let Some(frame) = crate::cash_shop::credit_voucher(&tx, account, row.id, amount)? else {
+                return Ok(denied);
+            };
+            Some(frame)
+        } else {
+            None
+        };
         if !crate::timed_items::activate(&tx,row.id,id,stk,unix)?
             || !super::consume_stacks(&tx, row.id, data, &costs)? {
             return Ok(denied);
@@ -674,6 +687,10 @@ impl Session {
         }
         store.parties.slots_changed(actor, data);
         if !costs.is_empty() { updates.push(update); }
+        if let Some(frame) = balance {
+            data.receive(frame.opcode, &frame.body)?;
+            updates.push(frame);
+        }
         Ok(req.success())
     }
 
@@ -1091,6 +1108,12 @@ impl Session {
                 let Some(monster) = state.alive.get(&uid) else {
                     return Ok(None);
                 };
+                // UID 在 29 中已经公开，未开门或尚有前一波存活时不允许提前结算。
+                if monster.prefix != 0 && (!state.required(monster)
+                    || state.alive.values().any(|m| m.prefix != 0 && m.prefix < monster.prefix))
+                {
+                    return Ok(None);
+                }
                 let hell=state.hell.as_ref().filter(|_|monster.prefix!=0);
                 let placement = if let Some(plan)=hell {
                     let last=state.alive.values().all(|m|m.monster_unique_id==uid||m.prefix!=monster.prefix);
@@ -1101,6 +1124,8 @@ impl Session {
                     .drop_counts(monster.list_index,monster.is_apc())
                     .context("missing drop placement")?};
                 let kind = usize::from(monster.role());
+                let grow = state.creature_exp
+                    && state.alive.values().all(|m| m.monster_unique_id == uid || !state.required(m));
                 let rules = state.rules.as_mut().unwrap();
                 let drops = rules.room_drops(
                     pvf,
@@ -1111,11 +1136,6 @@ impl Session {
                     &mut state.next_drop,
                     room.start.dungeon_flags,
                 )?;
-                let grow = state.creature_exp
-                    && state
-                        .alive
-                        .values()
-                        .all(|m| m.monster_unique_id == uid || m.is_box_monster != 0);
                 for (member, level) in recipients.into_iter().zip(levels) {
                     let (Some((id,character_id)), Some(level)) = (member, level) else {
                         continue;

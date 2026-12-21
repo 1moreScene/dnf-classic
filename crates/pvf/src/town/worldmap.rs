@@ -147,7 +147,7 @@ impl Dungeon {
     pub fn parse(id: i32, raw: &[u8]) -> Result<Self> {
         let script = super::dungeon::DungeonScript::parse(raw)?;
         let normal_entry = script.normal_entry();
-        let hell_entry = normal_entry && script.seal().is_some();
+        let hell_entry = normal_entry && script.has_seal();
         let (worldmap_info, image) = script.worldmap_info.context("missing DGN worldmap info")?;
         Ok(Self {
             id,

@@ -10,15 +10,24 @@ from item_script_research import ROOT, Archive, REGISTRIES, decode, digest, lex,
 
 DOC = ROOT / "docs/pvf-script"
 RECOVERY = ("[hp recovery]", "[mp recovery]", "[active status recovery]", "[except status recovery]")
-OTHER = ("[stat change]", "[my status]", "[monster summons]", "[consume item]", "[use item emoticon index]", RECOVERY[-1])
+OTHER = ("[stat change]", "[monster summons]", "[consume item]", "[use item emoticon index]", RECOVERY[-1])
 DESCRIPTIVE = set(re.findall(r'\[.*?\]', '[name][name2][grade][rarity][weight][attach type][usable job][/usable job][icon][icon mark][field image][price][value][medal][flavor text][explain][item group name][stack limit][move wav][minimum level][cool time][cooltime group][stackable type]'))
 RANGES = {
+    "premium_groups": (0x8B6401,0x8B6430), "premium_skills": (0x8B6C61,0x8B6C7D),
+    "premium_parts": (0x8B6D14,0x8B6D86), "monarch": (0x4841F0,0x484286),
+    "expert": (0x56208C,0x562108), "lethe_buttons": (0x98C5BE,0x98C721),
+    "lethe_reset": (0x9A2920,0x9A2953), "lethe_result": (0x41F27E,0x41F370),
+    "premium_notify": (0x430A1A,0x430CCD), "premium_time": (0x441890,0x4419B0),
+    "premium_format": (0x47D6F0,0x47D79D),
     "factory": (0x5956A0, 0x595A39), "factory_jump": (0x596D2C, 0x596D5C),
     "factory_recovery": (0x595A39, 0x596CF0), "factory_tables": (0x596CF0, 0x596F14),
     "remy": (0x592BF0, 0x592D81), "potion": (0x592DD0, 0x593120),
     "tower_cure": (0x5AAEF0, 0x5AB03E), "event_restore": (0x594350, 0x5948C9),
     "event_attach": (0x589B10, 0x589C93), "event_zero": (0x5AA900, 0x5AAB5F),
     "compound_parse": (0x8D946A, 0x8D995E), "compound_install": (0x480AC0, 0x481618),
+    "my_status_number": (0x899610, 0x8996A9), "status_request": (0x4BF9E0, 0x4BFD45),
+    "random": (0x92B830, 0x92B89C), "event_factory": (0x592350, 0x5923D5),
+    "event_pairs": (0x589F30, 0x589FD6), "cera": (0x430611, 0x430666),
     "my_status": (0x47F51B, 0x47F700), "emoticon": (0x8D9DB1, 0x8D9DD7),
     "change_status": (0x47DDF0, 0x47E1A0),
     "change_apply": (0x47E92D, 0x47EBB0), "tower_rules": (0x8AD2E2, 0x8AD41E),
@@ -143,6 +152,50 @@ def tower_records(archive):
     return dict(dungeons=towers, drops=drops)
 
 
+def account_items(server, original, project, entries, chinese):
+    """从参考服两张映射和 premiumlist.etc 提取点券、期限及效果，不按物品名称推断权益。"""
+    handlers = (server/'Handlers/Items/InventoryHandlers.cs').read_text(encoding='utf-8-sig')
+    amounts = handlers.split('ceraAmount = itemKey switch', 1)[1].split('};', 1)[0]
+    vouchers = {int(i): int(n) for ids, n in re.findall(r'(\d+(?: or \d+)*) => (\d+)u', amounts)
+                for i in ids.split('or')}
+    rules = (server/'Rules/Items/CreaturePremiumAndMiscRules.cs').read_text(encoding='utf-8-sig')
+    bindings = rules.split('PremiumBinding[] Bindings', 1)[1].split('];', 1)[0]
+    premiums = {int(i): (int(term), int(effect)) for i, term, effect in
+                re.findall(r'new\((\d+), (\d+), (\d+)\)', bindings)}
+    raw = original.read('etc/premiumlist.etc')
+    assert raw == project.read('etc/premiumlist.etc')
+    terms = {}
+    for group in decode(raw)[1].split('[type]')[1:]:
+        day = re.search(r'\[term\]\s+(\d+)', group)
+        terms[int(group.split()[0])] = int(day[1]) if day else None
+    blocked = {29: '拍卖行上架和手续费'}
+    assert len(vouchers) == 8 and len(premiums) == 22
+    # 200 不在参考服表中。核对原版五天说明、同名期限 40 及与霸王五天配套的 793。
+    paths = {e['id']: e['path'] for e in entries}
+    assert '达人之契约5天' in chinese['explain_200'] and '高Lv5' in chinese['explain_200']
+    assert declarations(original.read(paths[793]))['[package data]'] == ['32','1','200','1']
+    groups = {int(g.split()[0]): g for g in decode(raw)[1].split('[type]')[1:]}
+    assert terms[40] == 5 and groups[40].split('`')[1] == groups[27].split('`')[1]
+    premiums[200] = (40, 27)
+    with (DOC/'items/account-consumables.tsv').open('w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream, delimiter='\t', lineterminator='\n')
+        writer.writerow(['编号', '中文名', '状态', '点券', '期限编号', '天数', '权益编号', '待实现', '路径', 'SHA256'])
+        for i in sorted(vouchers.keys() | premiums.keys()):
+            path = paths[i]
+            body = original.read(path)
+            assert body == project.read(path)
+            fields = declarations(body)
+            key = fields['[name]'][0].removeprefix('<13::').removesuffix('>')
+            term, effect = premiums.get(i, (None, None))
+            if effect:
+                assert effect in terms and terms[term] and fields['[stackable type]'][0] == '[etc]'
+            else:
+                assert not fields.get('[int data]') and fields['[stackable type]'][0] == '[waste]'
+            writer.writerow([i, chinese[key], '待支持' if effect in blocked else '账号生效' if effect else '开放', vouchers.get(i), term,
+                             terms.get(term), effect, blocked.get(effect), path, digest(body)])
+    return vouchers, digest(raw)
+
+
 def research(server_root=None):
     """对照注册路径及每份消耗品正文，分开输出编号、原名、类型、参数和未开放原因。"""
     sources = load_sources()
@@ -164,7 +217,8 @@ def research(server_root=None):
     names = dict(re.findall(r'(?m)^(name_\d+)>([^\r\n]*)', decode(original.read('stackable/stackable.kor.str'))[1]))
     local = (root / 'Strings/stackable.txt').read_bytes()
     assert local == (ROOT / 'dnf-client/Strings/stackable.txt').read_bytes()
-    chinese = dict(re.findall(r'(?m)^(name_\d+)>([^\r\n]*)', local.decode('gbk')))
+    chinese = dict(re.findall(r'(?m)^((?:name|explain)_\d+)>([^\r\n]*)', local.decode('gbk')))
+    vouchers, premium_hash = account_items(server, original, project, entries, chinese)
     counts, tags = collections.Counter(), collections.Counter()
     rows, missing = [], []
     for entry in entries:
@@ -180,9 +234,12 @@ def research(server_root=None):
         tags.update(d.keys())
         blocked = [t for t in OTHER if t in d]
         scope = '其他消耗品'
-        if i in (8, 1085, 6500, 6501):
+        if i in (8, 1085, 6500, 6501, 7102, 7185):
             assert not set(RECOVERY).intersection(d)
-            scope = '派生恢复' if i in (8, 1085) else '派生恢复 死亡之塔'
+            scope = '派生恢复' if i in (8, 1085, 7102, 7185) else '派生恢复 死亡之塔'
+        if i in vouchers:
+            assert not set(RECOVERY).intersection(d) and not d.get('[int data]')
+            scope = '账号点券'
         if set(RECOVERY).intersection(d):
             if 6500 <= i < 7000:
                 blocked.append('死亡之塔')
@@ -223,15 +280,20 @@ def research(server_root=None):
             assert body == project.read(path)
             unregistered[path] = dict(sha256=digest(body), type=fields['[stackable type]'],
                                       recovery={k: fields[k] for k in RECOVERY if k in fields})
-    files = ['Data/Inventory/CharacterStore.ItemLocksAndTimed.cs','Session/Town/ServerSession.CofTimedAndPremium.cs',
+    files = ['Data/Inventory/CharacterStore.Trade.cs', 'Data/Inventory/CharacterStore.ItemLocksAndTimed.cs','Session/Town/ServerSession.CofTimedAndPremium.cs',
              'Rules/World/ExperienceAndFatigueRules.cs','Handlers/Dungeon/SettlementHandler.cs',
              'Rules/Dungeon/DropAndLootRules.cs', 'Rules/Dungeon/DungeonAdmissionAndMonsters.cs',
              'Handlers/Items/InventoryHandlers.cs', 'Handlers/Dungeon/TowerHandler.cs', 'Handlers/Dungeon/CombatHandler.cs',
              'Handlers/Dungeon/TowerSettlementHandler.cs', 'Data/Inventory/CharacterStore.Inventory.cs',
              'Handlers/Dungeon/DungeonEntryHandler.cs', 'Handlers/Core/CharacterHandlers.cs',
              'Handlers/Core/TownAndTutorialHandlers.cs', 'Handlers/Items/CargoHandlers.cs',
-             'Pvf/PvfScriptHelpers.cs', 'Services/GameServices.cs', 'Rules/World/QuestRules.cs']
+             'Pvf/PvfScriptHelpers.cs', 'Services/GameServices.cs', 'Rules/World/QuestRules.cs',
+             'Rules/Items/CreaturePremiumAndMiscRules.cs', 'Data/Inventory/CharacterStore.Premium.cs',
+             'Data/Social/CharacterStore.Auction.cs', 'Handlers/Items/SkillHandlers.cs',
+             'Session/Town/ServerSession.CofTimedAndPremium.cs', 'Handlers/Items/CashShopHandlers.cs',
+             'Handlers/Items/BoosterHandlers.cs', 'Handlers/Items/VendingHandlers.cs']
     evidence = dict(server={f:digest((server/f).read_bytes()) for f in files},
+                    premiumlist=premium_hash,
                     described_costs=described_costs(original,entries,missing,local),exe=digest(raw), base=hex(base), original=digest(original.data), project=digest(project.data),
                     strings=digest(local), version=[original.version, project.version], types=counts, tags=tags,
                     constants=references(raw, offset), unregistered=unregistered, tower=tower_records(original),

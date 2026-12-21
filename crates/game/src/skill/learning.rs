@@ -126,12 +126,27 @@ pub fn prepare(
     actor: &Character,
     info: &SkillInfo,
 ) -> Result<Learned, i32> {
+    prepare_with_allowance(data, id, actor, info, 0)
+}
+
+/// 56208C 的达人之契约只放宽普通技能的学习等级，价格、职业与前置仍按原角色计算。
+pub fn prepare_with_allowance(
+    data: &SkillDataTables,
+    id: u8,
+    actor: &Character,
+    info: &SkillInfo,
+    allowance: u8,
+) -> Result<Learned, i32> {
     let max = maximum(data, id, actor)?;
     let old = info.skills.iter().find(|v| v[1] == id);
     let level = old.map_or(0, |v| v[2]);
     if max <= i32::from(level)
         || max > 255
-        || i64::from(actor.level) < student_level(data, actor.growth, level).ok_or(1250)?
+        || i64::from(
+            actor
+                .level
+                .saturating_add(if id < 200 { allowance } else { 0 }),
+        ) < student_level(data, actor.growth, level).ok_or(1250)?
     {
         return Err(1250);
     }

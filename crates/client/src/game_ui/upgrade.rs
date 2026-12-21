@@ -1,4 +1,5 @@
 //! 97DA18 的常驻机器和 9B0D59 的卷轴共用背包选取，确认前复查原实例。
+mod disjoint;
 use super::{
     GameUi, IRDWindow, WindowKind, item_info::ItemAddress, item_inventory::item_icon, window,
 };
@@ -46,6 +47,7 @@ struct UpgradeResult {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct UpgradeWindow {
+    disjoint: Option<disjoint::Machine>,
     operation: Option<Operation>,
     selecting: bool,
     scroll: Option<ItemAddress>,
@@ -170,13 +172,16 @@ impl UpgradeWindow {
 impl GameUi {
     /// 常驻机器与右键使用的卷轴共用操作类型，实际是否选择装备另由指针状态决定。
     pub(crate) fn upgrade_active(&self) -> bool {
-        self.upgrade.operation.is_some()
+        self.upgrade.operation.is_some() || self.upgrade.disjoint.is_some()
     }
     /// 97EEE8、97EF1D 和 58BB3C..58BCED，只有挑选目标阶段使用操作指针。
     pub(super) fn upgrade_cursor(&self) -> Option<crate::cursor::CursorAction> {
         use crate::cursor::CursorAction;
         if !self.upgrade.selecting || self.upgrade_confirming() || self.upgrade.running.is_some() || self.upgrade.waiting {
             return None;
+        }
+        if self.upgrade.disjoint.is_some() {
+            return Some(CursorAction::Disjoint);
         }
         Some(match self.upgrade.operation? {
             Operation::Upgrade(false) => CursorAction::Upgrade,
@@ -191,6 +196,9 @@ impl GameUi {
         if self.upgrade.scroll.is_some() {
             self.close_upgrade()?;
         } else {
+            if let Some(machine) = &mut self.upgrade.disjoint {
+                machine.cancel_batch();
+            }
             self.upgrade.selecting = false;
         }
         Ok(())
@@ -198,10 +206,13 @@ impl GameUi {
     /// 复用模态门，不能点穿确认窗。
     pub(super) fn upgrade_confirming(&self) -> bool {
         self.upgrade.result.is_some() || self.manager.find(CONFIRM).is_some()
+            || self.upgrade.disjoint.as_ref().is_some_and(|machine| machine.modal())
     }
     /// 97D9D0 回收机器持有的槽位及其确认框。
     pub(super) fn close_upgrade(&mut self) -> Result<()> {
         self.upgrade = Default::default();
+        self.manager.close_popup_type(38)?;
+        self.manager.close_popup_type(39)?;
         self.manager.close_popup_type(85)?;
         self.manager.close_popup_type(84)?;
         if let Some(h) = self.manager.find(MACHINE) {
@@ -225,6 +236,9 @@ impl GameUi {
     }
     /// 9B3AA6..9B3AC7 收到库存变化时撤销已失效的确认，不将同槽新装备当成原目标。
     pub(crate) fn refresh_upgrade_target(&mut self) -> Result<bool> {
+        if self.upgrade.disjoint.is_some() {
+            return self.refresh_disjoint_target();
+        }
         if self.manager.find(CONFIRM).is_some()
             && let Some((item, _)) = &self.upgrade.selected
             && self.data.inventory.item(0, item.slot) != Some(item)
@@ -239,6 +253,9 @@ impl GameUi {
     pub(super) fn upgrade_key(&mut self, key: &str) -> Result<bool> {
         if !self.upgrade_active() {
             return Ok(false);
+        }
+        if self.upgrade.disjoint.is_some() && self.upgrade_confirming() {
+            return self.disjoint_key(key);
         }
         if self.upgrade.running.is_some() || self.upgrade.waiting {
             return Ok(true);
@@ -264,14 +281,19 @@ impl GameUi {
         }
         Ok(false)
     }
-    /// 两个模式复用同一窗口。97DA18、97EC81 设位置和格数，右侧开启普通装备页。
-    pub(super) fn open_upgrade(&mut self, amp: bool) -> Result<()> {
+    /// 97DA18、97F0F0，强化、增幅和分解共用常驻窗口 11，右侧开启装备页。
+    fn open_item_tool(&mut self) -> Result<()> {
         self.close_storage()?;
         self.close_emblem()?;
         self.close_npc()?;
         self.manager.open(MACHINE, [78, 219])?;
         self.manager.open(WindowKind::Resident(0), [334, 40])?;
         self.inventory.select(0)?;
+        Ok(())
+    }
+    /// A6E880、A6E8B8 分别进入强化和增幅模式。
+    pub(super) fn open_upgrade(&mut self, amp: bool) -> Result<()> {
+        self.open_item_tool()?;
         self.upgrade.operation = Some(Operation::Upgrade(amp));
         // 97F0F0 先用普通手形，97EEE8、97EF1D 在点击按钮后切换。
         self.upgrade.selecting = false;
@@ -359,6 +381,9 @@ impl GameUi {
         active: &ActiveCharacter,
         modal: &mut Option<Modal>,
     ) -> Result<(bool, Option<Request>)> {
+        if self.upgrade.disjoint.is_some() {
+            return Ok((self.disjoint_events(assets, scene, events, active, modal)?, None));
+        }
         let handled = (true, None);
         if self.upgrade.result.is_some() {
             if events.iter().any(|e| {
@@ -555,6 +580,7 @@ impl GameUi {
         ready: bool,
         dirty: &mut bool,
     ) -> Option<Request> {
+        self.upgrade.operation?;
         self.manager.find(MACHINE)?;
         let now = scene.elapsed_ms;
         self.upgrade.clock = now;
@@ -814,6 +840,9 @@ impl GameUi {
         font: &mut Font,
         window: &IRDWindow,
     ) -> Result<()> {
+        if let Some(machine) = &self.upgrade.disjoint {
+            return machine.draw(scene, assets, font, window, self.manager.focused(window.handle));
+        }
         let amp = self.upgrade.operation == Some(Operation::Upgrade(true));
         let [x, y] = window.position;
         let focused = self.manager.focused(window.handle);

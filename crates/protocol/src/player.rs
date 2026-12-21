@@ -424,6 +424,10 @@ pub struct PlayerData {
     pub skill_info: Option<crate::skill::SkillInfo>,
     #[serde(default)]
     pub cera: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub premiums: std::collections::BTreeMap<u8, u32>,
+    #[serde(skip)]
+    pub premium_started: std::collections::BTreeMap<u8, std::time::Instant>,
     #[serde(default)]
     pub actor_id: Option<u16>,
     pub inventory: CNRDInventory,
@@ -436,6 +440,27 @@ pub struct PlayerData {
     pub details: Vec<CharacterDetails>,
 }
 impl PlayerData {
+    /// 441910 按各权益独立起算，续期不会重置其他契约的倒计时。
+    pub fn premium_seconds(&self, kind: u8) -> u32 {
+        let seconds = self.premiums.get(&kind).copied().unwrap_or(0);
+        let elapsed = self
+            .premium_started
+            .get(&kind)
+            .map_or(0, |t| t.elapsed().as_secs());
+        seconds.saturating_sub(elapsed.min(u64::from(u32::MAX)) as u32)
+    }
+
+    /// 选角列表与 66 的期限共用同一计时入口。
+    pub fn set_premium(&mut self, kind: u8, seconds: u32) {
+        if seconds == 0 {
+            self.premiums.remove(&kind);
+            self.premium_started.remove(&kind);
+        } else {
+            self.premiums.insert(kind, seconds);
+            self.premium_started.insert(kind, std::time::Instant::now());
+        }
+    }
+
     /// 普通通关解锁下一难度，城镇传送门只查询是否已有通关记录。
     pub fn cleared(&self, index: i32) -> bool {
         self.permissions.get(&index).is_some_and(|&v| v > 0)
@@ -580,7 +605,15 @@ impl PlayerData {
             }
             crate::inventory::PREMIUM => {
                 let mut reader = Reader::new(body);
-                if reader.u16()? != 7 {
+                let subtype = reader.u16()?;
+                if subtype == 2 {
+                    let kind = reader.u8()?;
+                    let seconds = reader.u32()?;
+                    reader.finish()?;
+                    self.set_premium(kind, seconds);
+                    return Ok(true);
+                }
+                if subtype != 7 {
                     return Ok(false);
                 }
                 let capacity = reader.u16()?;

@@ -135,6 +135,45 @@ fn breakable_starfish_room() -> Result<()> {
     Ok(())
 }
 
+/// 斯卡萨巢穴的龙蛋破裂后按编号创建液体，只有切换到消失动作才使用另一张图集。
+#[test]
+fn breakable_scasa_egg_fluid() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let room = scene.entry.loading_room()?;
+    room.map_index = 9302;
+    let m = &maps.maps[&room.map_index];
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &m.path, &m.map)?;
+    scene.world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    scene.world.advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+    let egg = scene.world.traps.as_mut().unwrap().world.instances.iter_mut()
+        .find(|o| o.definition.index == 8143).context("missing ScasaEgg")?;
+    let [x, y, _] = egg.position();
+    egg.damage(egg.hp.unwrap(), true, 0)?;
+    scene.world.follow_world([x, y]);
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for now in (0..=13000).step_by(50) {
+        let player = &mut active.player;
+        scene.world.advance_traps(&assets.pvf, now, [].into(), false, Some((0, &mut player.objects)))?;
+        player.objects.advance_on_map(now, player.runtime.position(), true, Some(scene.world.collision_map()))?;
+        player.particles.advance(&assets.pvf, &mut player.objects, now)?;
+        let Some(fluid) = player.objects.instances.iter().find(|o| o.definition.index == 8146 && !o.dead) else {
+            continue;
+        };
+        if seen.insert(fluid.animation_path().to_ascii_lowercase()) {
+            scene.scene(&mut assets, &mut font, &active)?.render(&mut assets, &mut font, &mut canvas)?;
+        }
+    }
+    for name in ["scasaegg_fluid.ani", "scasaegg_fluiddisappear.ani"] {
+        assert!(seen.iter().any(|path| path.ends_with(name)), "{name}: {seen:?}");
+    }
+    Ok(())
+}
+
 /// 冰宫入口的冰柱来自普通行，打碎后沿 OBJ、PTL、ANI 实际绘制碎片。
 #[test]
 fn breakable_ice_column() -> Result<()> {
@@ -1272,5 +1311,259 @@ fn breakable_rolling_stone_animation() -> Result<()> {
             .can_place_character(&foot, 0, &[])
     );
     eprintln!("MAP 1011: {start:?} -> {end:?}");
+    Ok(())
+}
+
+/// 从实际 MAP 的候选组逐组建立封印门。隔离常驻怪物，用同一客户端检查守护者和正式成员的首帧。
+#[test]
+fn hellparty_room_views() -> Result<()> {
+    use dnf_game::dungeon::battle::MonsterDifficulty;
+    use dnf_protocol::dungeon::MapCreateInfo;
+    use dnf_pvf::town::{
+        dungeon::DungeonScript, dungeon_map::SpecialObjectContent, hellparty::HellParty,
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let rules = HellParty::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for (&id, map) in &maps.maps {
+        let Some(gate) = map.map.dungeon.special_passive_objects.first() else {
+            continue;
+        };
+        let Some(rows) = gate.contents.iter().find_map(|c| match c {
+            SpecialObjectContent::HellParty(rows) => Some(rows),
+            _ => None,
+        }) else {
+            continue;
+        };
+        for &[key, _, wave] in rows {
+            if !seen.insert(key) {
+                continue;
+            }
+            let group = &rules.groups[&u16::try_from(key)?];
+            let room = scene.entry.loading_room()?;
+            room.map_index = id;
+            room.gates.clear();
+            room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &map.path, &map.map)?;
+            room.monster_difficulty = MonsterDifficulty::new(
+                &DungeonScript {
+                    basis_level: Some(50),
+                    ..Default::default()
+                },
+                0,
+            )?;
+            room.start.dungeon_flags = group.grade;
+            let mut monsters = Vec::new();
+            for &(index, apc) in &group.members {
+                monsters.push(MapMonster {
+                    prefix: wave.try_into()?,
+                    list_index: monsters.len().try_into()?,
+                    monster_unique_id: 10000 + monsters.len() as u16,
+                    monster_index: index,
+                    monster_type: if apc { 5 } else { 0 },
+                    monster_level: 50,
+                    is_box_monster: 1,
+                    box_index: 0,
+                });
+            }
+            room.start.info = MapInfo::Create(MapCreateInfo {
+                map_index: id,
+                monsters,
+                items: vec![],
+                hell_enabled: 1,
+            });
+            let label = || format!("MAP {id} group {key}");
+            scene.world = MapScene::load_dungeon(&mut assets, &maps, room).with_context(label)?;
+            if seen.len() == 1 {
+                // 独立建房不经过选角和升级，仍须能解码共享的职业与升级图像。
+                for path in [
+                    "passiveobject/actionobject/monster/bwanga/animation/crash.ani",
+                    "passiveobject/actionobject/breakableobject/animation/totem_areaappear1.ani",
+                ] {
+                    let clip = assets.animation(path)?;
+                    for (image, index) in clip.frames.iter().filter_map(|f| f.image.as_ref()) {
+                        assets.sprite(image, *index)?;
+                    }
+                }
+            }
+            scene.combat =
+                combat::RoomCombat::load(&mut assets, &maps, room, false, 0).with_context(label)?;
+            scene
+                .combat
+                .battle
+                .install_control(active.actor_id, None, 0);
+            scene.bind_map_contents(&active)?;
+            scene
+                .world
+                .advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+            let [x, y, _] = gate.position;
+            scene.world.follow_world([x, y]);
+            for now in [0, 1, 2, 3] {
+                let traps = &mut scene.world.traps.as_mut().context("missing traps")?.world;
+                let door = traps
+                    .instances
+                    .iter_mut()
+                    .find(|o| o.definition.index as i32 == gate.index)
+                    .context("missing door")?;
+                let battle = &mut scene.combat.battle;
+                if now == 1 || now == 3 {
+                    assert!(!door.damage_boxes().is_empty());
+                    door.damage(if now == 1 { door.hp.unwrap() } else { 1 }, true, now)?;
+                }
+                if now == 2 {
+                    assert_eq!(battle.monsters.len(), 4);
+                    for m in &mut battle.monsters {
+                        m.acknowledged = true;
+                    }
+                }
+                battle
+                    .update_map_summons(
+                        &assets.pvf,
+                        &scene.world.collision_map,
+                        &mut active.player,
+                        traps,
+                        now,
+                    )
+                    .with_context(label)?;
+                assert_eq!(battle.hell_waves.take_start(), now == 3);
+                if now == 3 {
+                    assert_eq!(
+                        battle
+                            .monsters
+                            .iter()
+                            .filter(|m| m.info.prefix != 0)
+                            .count()
+                            + battle.apcs.len(),
+                        group.members.len()
+                    );
+                    scene
+                        .combat
+                        .prepare_apc_views(&mut assets)
+                        .with_context(label)?;
+                }
+                if now != 2 {
+                    scene
+                        .scene(&mut assets, &mut font, &active)
+                        .with_context(label)?
+                        .render(&mut assets, &mut font, &mut canvas)
+                        .with_context(label)?;
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 71);
+    Ok(())
+}
+
+/// 以守护者投掷物的真实 OBJ 为入口。双向分别隐藏主体和附层，核对怪物绘制器的像素。
+#[test]
+fn hellparty_magic_stick_pixels() -> Result<()> {
+    use dnf_game::passive_object::ObjectDefinition;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, active) = setup(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let definition = std::sync::Arc::new(ObjectDefinition::load(&assets.pvf, 30504)?);
+    let mut reference = Canvas::new(640, 480)?;
+    let mut absent = Canvas::new(640, 480)?;
+    for right in [false, true] {
+        let mob = &mut scene.combat.battle.monsters[0];
+        let [owner, uid] = mob.identity();
+        let [x, y, _] = mob.position();
+        scene.world.follow_world([x, y]);
+        mob.objects.instances.clear();
+        let id = mob
+            .objects
+            .create(definition.clone(), [x as f32, y as f32, 60.], right, 0)?;
+        let body = format!("mob-{owner}-{uid}-object-{id}");
+        let layer = format!("{body}-layer-0");
+        let mut visible = [false; 2];
+        for time in (0..=1000).step_by(16) {
+            let objects = &mut scene.combat.battle.monsters[0].objects;
+            objects.advance_on_map(time, [0; 3], true, Some(&scene.world.collision_map))?;
+            let mut frame = scene.scene(&mut assets, &mut font, &active)?;
+            frame.render(&mut assets, &mut font, &mut reference)?;
+            for (i, name) in [&body, &layer].into_iter().enumerate() {
+                if visible[i] {
+                    continue;
+                }
+                let Ok(control) = frame.find(name) else {
+                    continue;
+                };
+                frame.set_alpha(control, 0)?;
+                frame.render(&mut assets, &mut font, &mut absent)?;
+                visible[i] = reference.pixels != absent.pixels;
+                frame.set_alpha(control, 255)?;
+            }
+            if visible == [true; 2] {
+                break;
+            }
+        }
+        assert_eq!(visible, [true; 2], "right={right}");
+    }
+    Ok(())
+}
+
+/// 炼狱的封印格是原点，普通请求在收到通知 29 前无法区分普通模式和随机深渊。
+#[test]
+fn hellparty_random_origin() -> Result<()> {
+    use dnf_protocol::dungeon::{
+        DungeonInfo, MapCreateInfo, Notification, SelectDungeon, StartMap,
+    };
+    use dnf_pvf::town::WorldMap;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let assets = Assets::open(&root)?;
+    let pvf = &assets.pvf;
+    let maps = MapCatalog::load(pvf)?;
+    let world = WorldMap::load(pvf, 4)?;
+    for enabled in [false, true] {
+        let mut entry = DungeonEntry::select(
+            pvf,
+            &world,
+            60,
+            SelectDungeon {
+                dungeon_index: 23,
+                dungeon_difficulty: 0,
+                mode: 0,
+            },
+        )?;
+        let (pos, seal) = entry.script().seal(0).context("missing seal")?;
+        assert_eq!(pos, [0, 0]);
+        let info = DungeonInfo {
+            dungeon_index: 23,
+            dungeon_difficulty: 0,
+            maze_index: 0,
+            boss_position: entry.script().mazes[0].boss_map[0].map(|n| n as u8),
+            seal_door_position: pos,
+        };
+        entry.notify(pvf, &maps, &Notification::DungeonInfo(info).frame()?)?;
+        let sealed = |instance: &DungeonEntry| {
+            instance
+                .layout()
+                .unwrap()
+                .rooms
+                .iter()
+                .any(|room| room.position == pos && room.maps.contains(&seal))
+        };
+        assert!(!sealed(&entry));
+        let (position, ids) = &entry.layout().unwrap().starts[0];
+        let start = StartMap {
+            position: *position,
+            map_random_seed: 0,
+            dungeon_flags: if enabled { 3 } else { 0 },
+            info: MapInfo::Create(MapCreateInfo {
+                map_index: ids[0],
+                monsters: vec![],
+                items: vec![],
+                hell_enabled: enabled.into(),
+            }),
+        };
+        entry.notify(pvf, &maps, &Notification::StartMap(start).frame()?)?;
+        assert_eq!(sealed(&entry), enabled);
+    }
     Ok(())
 }

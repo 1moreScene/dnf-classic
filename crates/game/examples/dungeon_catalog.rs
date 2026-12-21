@@ -52,6 +52,9 @@ fn main() -> Result<()> {
     let path = std::env::args().nth(1).context("PVF path required")?;
     let pvf = Archive::open(path, &KeyMaterial::default())?;
     let maps = MapCatalog::load(&pvf)?;
+    if std::env::args().any(|arg| arg == "--entries") {
+        return entries(&pvf, &maps);
+    }
     let check = std::env::args().any(|v| v == "--battle");
     // 增量素材还要覆盖 WDM 任务开图及已实现的任务房间，不能只按新建角色的视野收集。
     let quests = std::env::args().skip(2).filter(|arg| arg != "--battle")
@@ -196,5 +199,48 @@ fn main() -> Result<()> {
         &json!({"worlds":worlds, "dungeons": entries,
         "starts":starts, "maps":rooms, "gates":gates, "monsters":monsters}),
     )?;
+    Ok(())
+}
+
+/// 独立于 WDM 任务进度枚举所有登记副本的可能起点，塔和战场使用各自的声明。
+fn entries(pvf: &Archive, maps: &MapCatalog) -> Result<()> {
+    let mut starts = BTreeSet::new();
+    let mut gates = BTreeSet::new();
+    let mut by_dungeon = BTreeMap::new();
+    for id in numbered_paths(&pvf.read("dungeon/dungeon.lst")?)?.into_keys() {
+        let script = dnf_pvf::town::dungeon::DungeonScript::load(pvf, id)?;
+        let mut rooms = BTreeSet::new();
+        if let Some(&[_, n]) = script.tower_maps.first() {
+            rooms.insert(u16::try_from(n)?);
+        } else if let Some(map) = maps.war_map(id.try_into()?, &script)? {
+            rooms.insert(map);
+        } else {
+            gates.extend(script.pathgate_object.into_iter().flatten().filter(|i| *i >= 0));
+            for (i, maze) in script.mazes.iter().enumerate() {
+                if maze.quest_connection.is_some() {
+                    continue;
+                }
+                for boss in &maze.boss_map {
+                    let info = DungeonInfo {
+                        dungeon_index: id.try_into()?,
+                        dungeon_difficulty: 0,
+                        maze_index: i.try_into()?,
+                        boss_position: boss.map(|n| n.max(0) as u8),
+                        seal_door_position: [0; 2],
+                    };
+                    for &pos in &maze.start_map {
+                        rooms.extend(maps.initial_maps(&info, maze, pos)?);
+                    }
+                }
+            }
+        }
+        anyhow::ensure!(!rooms.is_empty(), "missing start for DGN {id}");
+        starts.extend(rooms.iter().copied());
+        by_dungeon.insert(id, rooms);
+    }
+    let monsters = monster_sources(pvf, maps, &starts)?;
+    serde_json::to_writer(std::io::stdout(), &json!({
+        "dungeons": by_dungeon, "maps": starts, "gates": gates, "monsters": monsters
+    }))?;
     Ok(())
 }

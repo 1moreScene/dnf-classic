@@ -415,6 +415,8 @@ impl Battle {
         now: i32,
         out: &mut Vec<PeerMessage>,
     ) -> Result<()> {
+        // 6C4810 的 2E、16 必须先于新对象的首帧状态和运动基准。
+        out.append(&mut self.summons.created);
         for a in &mut self.apcs {
             if a.master!=Some(owner[1]) || a.acknowledged{continue;}
             out.append(&mut a.outgoing);
@@ -423,11 +425,24 @@ impl Battle {
                 acceleration:axes.map(|a|a.acceleration),remaining:axes.map(|a|a.acceleration_remaining_ms),
                 direction:a.player.runtime.resources.facing as u8}.collect(&mut a.sent,now,out);
         }
-        out.append(&mut self.summons.created);
-        // 15 先于首帧的 33。17 由 publish_removals 在本帧命中之后统一发送。
-        for m in self.monsters.iter_mut().filter(|m| m.summon.is_some() && m.data.action.is_some()) {
-            out.extend(m.objects.take_messages().into_iter().filter(|p| p.opcode == DO_BEHAVIOR));
+        // 末动作首帧即可创建。05、0C 必须先于 15，使接收端能按该次死亡的来源核对位置。
+        for m in &mut self.monsters {
+            if m.data.last_action.is_some() && m.death.is_some()
+                && m.master() == Some(owner[1]) && m.active() && !m.acknowledged {
+                m.collect(owner, room, now, out)?;
+            }
         }
+        out.append(&mut self.summons.last_creations);
+        // 15 先于首帧的 33。17 由 publish_removals 在本帧命中之后统一发送。
+        for m in self.monsters.iter_mut().filter(|m| (m.summon.is_some() && m.data.action.is_some()) || m.data.last_action.is_some()) {
+            for p in m.objects.take_messages().into_iter().filter(|p| p.opcode == DO_BEHAVIOR) {
+                // 末动作在各端依 05 独立建立。已分配席位号的子物件才需要回放 33。
+                if BehaviorPacket::decode_body(&p.body)?.source[0] != MAP_OBJECT_NETWORK {
+                    out.push(p);
+                }
+            }
+        }
+        out.append(&mut self.summons.last_messages);
         self.publish_masters(out)?;
         self.publish_conditions(out);
         for hit in self.hits.drain(..) {
@@ -441,7 +456,8 @@ impl Battle {
         }
         out.append(&mut self.summons.removed);
         for m in &mut self.monsters {
-            if m.master() == Some(owner[1]) && m.active() && !m.acknowledged {
+            if m.master() == Some(owner[1]) && m.active() && !m.acknowledged
+                && !(m.data.last_action.is_some() && m.death.is_some()) {
                 m.collect(owner, room, now, out)?;
             }
         }
@@ -614,6 +630,7 @@ impl Battle {
                 .find(|o| !o.dead && o.peer_id == Some(id))
         {
             o.destroy()?;
+            self.summons.last_sources.remove(&id);
             return Ok(true);
         }
         if let ObjectMessage::SetMaster { object, actor } = message {
@@ -740,6 +757,10 @@ mod tests {
     mod ghost_drive;
     mod stand_alone_wave_tests;
     mod object_pass_list;
+    mod hell_party;
+    mod city_hall;
+    mod last_actions;
+    mod revival_actors;
     mod asura_runtime;
     mod reflect_guard;
     mod wave_area;
@@ -4830,7 +4851,7 @@ mod tests {
         assert_eq!(battle.monsters[2].team(), 0x65);
         assert!(battle.update(&mut local, map, 20, &[])?.is_empty());
         assert_eq!(battle.monsters[1].hp, 0);
-        assert!(battle.monsters[2].hp > 0 && battle.open());
+        assert!(battle.monsters[2].hp > 0 && !battle.open());
         Ok(())
     }
 

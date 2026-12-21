@@ -153,6 +153,11 @@ impl Store {
     }
     /// 参考 WorldAndPvpPackets 的角色列表，只发真实穿戴行。空列表保留原适配层默认外观。
     pub(super) fn roster_equipment(&self, stored: &mut Stored) -> Result<()> {
+        if !self.leases.contains(&stored.id) {
+            let tx=self.database.unchecked_transaction()?;
+            self.return_equipment(&tx,stored.id,stored.character.level)?;
+            tx.commit()?;
+        }
         let equipped = self.inventory(&self.database, stored, false)?;
         if !equipped.is_empty() {
             stored.character.appearance = equipped
@@ -175,6 +180,7 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let now = crate::avatar::now()?;
+        let monarch = crate::premium::active(db, stored.id, dnf_pvf::equipment::MONARCH)?;
         let mut active = Vec::new();
         for (space, mut item, look, acquired, expires) in inventory {
             if let Some(a) = self
@@ -197,7 +203,7 @@ impl Store {
             if end != 0 && end <= now {
                 continue;
             }
-            self.check_item(&stored.character, space, &item, look)
+            self.check_item(&stored.character, space, &item, look, monarch)
                 .with_context(|| {
                     format!(
                         "character {} space {space} slot {} item {}",
@@ -216,6 +222,7 @@ impl Store {
         space: u8,
         item: &Item,
         look: u32,
+        monarch: bool,
     ) -> Result<()> {
         ensure!(
             matches!(space, 0 | 1 | 2 | 3 | 7),
@@ -261,7 +268,15 @@ impl Store {
                 "invalid avatar inventory"
             ),
             3 => {
-                dnf_game::inventory::check_worn(equ, item.slot, character.job, character.level)?;
+                dnf_game::inventory::check_worn(
+                    equ,
+                    item.slot,
+                    character.job,
+                    self.equipment
+                        .1
+                        .premium
+                        .equip_level(equ.slot, character.level, monarch),
+                )?;
             }
             7 => ensure!(equ.slot >= 19, "invalid creature inventory"),
             _ => {}
@@ -297,6 +312,8 @@ impl Store {
         Self::initialize_progress(&transaction, stored, document)?;
         Self::read_growth(&transaction, stored)?;
         self.progression.add_experience(&transaction, stored, 0)?;
+        self.return_equipment(&transaction,stored.id,stored.character.level)?;
+        let (_,restored)=self.reconcile_skills(&transaction,stored.id,stored.character.level)?;
         let status = crate::stamina::update(
             &transaction,
             stored.id,
@@ -315,6 +332,7 @@ impl Store {
             opcode: wire::skill::SKILL_INFO,
             body: info.body()?,
         });
+        if restored {frames.push(crate::premium::lethe_notice(1));}
         if let Some(guild)=crate::guild::notice(&transaction,stored.id)? {
             frames.push(crate::guild::grade_notice(&transaction,stored.id)?);
             frames.push(guild);

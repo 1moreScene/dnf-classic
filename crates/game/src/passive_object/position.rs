@@ -38,7 +38,7 @@ impl PassiveObject {
     /// 4AB360 先通知动作，再由调用方处理原对象的碰撞销毁。
     pub fn move_collision(&mut self, now: i32) -> Result<()> {
         if !self.dead && self.has_move_collision() {
-            self.event(Event::MoveCollision, now)?;
+            self.event(Event::MoveCollision(None), now)?;
         }
         if !self.dead && matches!(self.definition.class, factory::Class::KallaShadow(_)) {
             self.kalla_explosion(now)?;

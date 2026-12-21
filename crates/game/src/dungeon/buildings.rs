@@ -76,6 +76,16 @@ impl Contents {
             }
             let i = usize::from(monster.box_index);
             let row = rows.get(i).context("invalid box index")?;
+            // 493D13、493E38 的非零波次分别交给 +3A4、+3AC，不能再随箱子破坏释放一次。
+            if monster.prefix != 0 {
+                ensure!(
+                    monster.is_box_monster == 1 && data.hell_enabled == 1
+                        && start.dungeon_flags != 0
+                        && row.contents.iter().any(|c| matches!(c, SpecialObjectContent::HellParty(_))),
+                    "invalid hell party binding"
+                );
+                continue;
+            }
             ensure!(monster.is_box_monster==1 && row.contents.iter().any(|action|
                 matches!(action,SpecialObjectContent::Entry{kind,parameters} if kind=="[monster]"
                     && parameters[0]==i32::from(monster.monster_index) && parameters[1]==i32::from(monster.monster_level))),

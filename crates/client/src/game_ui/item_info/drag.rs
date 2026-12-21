@@ -311,7 +311,7 @@ impl Scene {
         };
         // 97DCA7..97DDE0 只接收机器本体的释放。标题、按钮和遮挡窗口沿用顶层命中。
         if self.pressed == Some((capture.owner, 0))
-            && capture.source.space == 0
+            && matches!(capture.source.space, 0 | 7)
             && let Some(body) = self.items.upgrade_drop
             && self.hit() == Some((body.index(), usize::MAX))
         {

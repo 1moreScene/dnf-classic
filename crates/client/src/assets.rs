@@ -223,6 +223,7 @@ pub struct Assets {
     packages: BTreeMap<PathBuf, PackageArchive>,
     sprites: BTreeMap<(String, usize), CachedSprite>,
     sprite_frame: u64,
+    sprite_lookup: String,
     portraits: Vec<Portrait>,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
     checked_titles: std::collections::BTreeSet<String>,
@@ -233,6 +234,8 @@ pub struct Assets {
     upgrade_effects: std::cell::OnceCell<dnf_pvf::parameter::UpgradeEffects>,
     equipment_rules: Option<Arc<EquipmentRules>>,
     equipment_index: Option<Arc<dnf_pvf::equipment::Catalog>>,
+    /// 来源全目录核验为缺失的 ANI 引用，不能将项目漏打包当成空帧。
+    missing_ani_images: std::collections::BTreeSet<String>,
     pub(crate) missing_item_icons: std::collections::BTreeSet<u32>,
     pub(crate) item_icon_decorations: BTreeMap<u32, crate::game_ui::item_info::IconDecoration>,
     avatar_missing: std::collections::BTreeSet<String>,
@@ -529,19 +532,21 @@ impl Assets {
         }
         const BUDGET: usize = 16 * 1024 * 1024;
         let mut bytes: usize = self.sprites.values().map(|v| v.sprite.cached_bytes()).sum();
-        let mut old: Vec<_> = self
-            .sprites
-            .iter()
-            .filter(|(_, v)| v.used_frame != self.sprite_frame)
-            .map(|(k, v)| (v.used_frame, k.clone()))
-            .collect();
-        old.sort_unstable();
-        for (_, key) in old {
-            if bytes <= BUDGET {
-                break;
-            }
-            if let Some(entry) = self.sprites.remove(&key) {
-                bytes = bytes.saturating_sub(entry.sprite.cached_bytes());
+        if bytes > BUDGET {
+            let mut old: Vec<_> = self
+                .sprites
+                .iter()
+                .filter(|(_, v)| v.used_frame != self.sprite_frame)
+                .map(|(k, v)| (v.used_frame, k.clone()))
+                .collect();
+            old.sort_unstable();
+            for (_, key) in old {
+                if bytes <= BUDGET {
+                    break;
+                }
+                if let Some(entry) = self.sprites.remove(&key) {
+                    bytes = bytes.saturating_sub(entry.sprite.cached_bytes());
+                }
             }
         }
         // 压缩正文与解码帧采用独立预算；条目位置和摘要始终保留，可安全再次读取。
@@ -878,6 +883,15 @@ impl Assets {
             for frame in &mut clip.frames {
                 if let Some((image, _)) = &mut frame.image {
                     *image = crate::appearance::image_path(image, variation)?;
+                    // ADBD76..ADBD9E、AD5C82：装备帧没有图像时仍然推进时钟。
+                    if !self.missing_ani_images.is_empty() {
+                        let key = Self::sprite_path(image);
+                        if self.missing_ani_images.contains(&key)
+                            && !self.image_sources.contains_key(&key)
+                        {
+                            frame.image = None;
+                        }
+                    }
                 }
             }
             self.animations.insert(key.clone(), Arc::new(clip));
@@ -988,6 +1002,10 @@ impl Assets {
         for file in manifest["files"].as_array().context("files missing")? {
             checked(&self.root, file, "path")?;
         }
+        if let Some(missing) = manifest.get("missing_ani_images") {
+            let paths = serde_json::from_value::<Vec<String>>(missing.clone())?;
+            self.missing_ani_images.extend(paths);
+        }
         if let Some(missing) = manifest["scripts"]["missing_icons"].as_object() {
             for ids in missing.values() {
                 self.missing_item_icons
@@ -1089,6 +1107,7 @@ impl Assets {
             packages,
             sprites: BTreeMap::new(),
             sprite_frame: 0,
+            sprite_lookup: String::new(),
             portraits: Default::default(),
             animations: BTreeMap::new(),
             checked_titles: Default::default(),
@@ -1100,6 +1119,7 @@ impl Assets {
             upgrade_effects: Default::default(),
             equipment_rules: None,
             missing_item_icons: Default::default(),
+            missing_ani_images: Default::default(),
             item_icon_decorations: Default::default(),
             avatar_missing: Default::default(),
             avatar_images: None,
@@ -1185,12 +1205,27 @@ impl Assets {
 
     /// 统一 ANI 相对路径与 Sprite 完整路径，缓存与索引检查使用同一键。
     fn sprite_path(path: &str) -> String {
-        let path = normalize(path);
-        if path.starts_with("sprite/") {
-            path
+        let mut key = String::new();
+        Self::sprite_key(&mut key, path);
+        key
+    }
+
+    /// 复用查询缓冲区，折叠斜杠和 ASCII 大小写。UTF-8 的其它字节保持原样。
+    fn sprite_key(key: &mut String, path: &str) {
+        key.clear();
+        let body = if path.as_bytes().get(..6).is_some_and(|s| s.eq_ignore_ascii_case(b"sprite"))
+            && matches!(path.as_bytes().get(6), Some(b'/' | b'\\'))
+        {
+            &path[7..]
         } else {
-            format!("sprite/{path}")
+            path
+        };
+        key.push_str("sprite/");
+        for (i, part) in body.split('\\').enumerate() {
+            if i != 0 { key.push('/'); }
+            key.push_str(part);
         }
+        key[7..].make_ascii_lowercase();
     }
 
     /// 原包部分称号的末帧越过 IMG 索引。只清空对应帧的图像，保留时间轴和事件。
@@ -1262,13 +1297,15 @@ impl Assets {
     /// 将 IMG 原始颜色转换为 RGBA 并缓存，保留裁剪位置和逻辑画布尺寸。
     pub fn sprite(&mut self, path: &str, index: i32) -> Result<Sprite> {
         ensure!(index >= 0, "negative IMG frame index");
-        let path = Self::sprite_path(path);
+        Self::sprite_key(&mut self.sprite_lookup, path);
+        let path = std::mem::take(&mut self.sprite_lookup);
         if let Some(image) = self.images.get_mut(&path) {
             image.used_frame = self.sprite_frame;
         }
         let key = (path, index as usize);
         if let Some(entry) = self.sprites.get_mut(&key) {
             entry.used_frame = self.sprite_frame;
+            self.sprite_lookup = key.0;
             return Ok(entry.sprite.clone());
         }
         let path = &key.0;
@@ -1329,6 +1366,22 @@ impl Assets {
 
 #[cfg(test)]
 mod cache_tests {
+    /// 连续使用同一查询缓冲区，已有前缀、混合分隔符及非 ASCII 路径须保持旧键语义。
+    #[test]
+    fn sprite_keys_match_normalization() {
+        let mut key = String::new();
+        for raw in [r"SpRite\MaP/中文.IMG", "sprite/a", "abc", "A\\B", "长路径/图块", ""] {
+            let normalized = super::normalize(raw);
+            let expected = if normalized.starts_with("sprite/") {
+                normalized
+            } else {
+                format!("sprite/{normalized}")
+            };
+            super::Assets::sprite_key(&mut key, raw);
+            assert_eq!(key, expected);
+        }
+    }
+
     use super::*;
 
     /// 头像复用只取决于外观。更换职业、转职或穿戴必须重新组合，轮换名册不能无限保留旧角色。
@@ -1379,6 +1432,33 @@ mod cache_tests {
         }
         assert_eq!(assets.portraits.len(), dnf_protocol::nudp::PEER_COUNT);
         assert_eq!(Arc::strong_count(&base), 1);
+        Ok(())
+    }
+
+    /// 1050、1052 的倒地装备第 4 帧缺少来源，缺图前后的帧仍使用各自的图集。
+    #[test]
+    fn hellparty_equipment_frames() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        assets.mount("dungeon-sealed-resources.json")?;
+        for variant in ["braze", "overgrowth"] {
+            let body = format!("monster/cosmofiend/animation_{variant}/down.ani");
+            let path = format!("equipment/{body}");
+            let varied = assets.varied_animation(&path, [0, 0], &body)?;
+            let clip = assets.animation(&varied)?;
+            let timing = assets.animation(&body)?;
+            assert_eq!(clip.frames.len(), 8);
+            for (i, frame) in clip.frames.iter().enumerate() {
+                assert_eq!(frame.delay, timing.frames[i].delay);
+                assert_eq!(frame.image.is_none(), i == 3);
+                if let Some((name, index)) = &frame.image {
+                    assets.sprite(name, *index)?;
+                }
+            }
+            assert!(assets.animation(&path)?.frames[3].image.is_some());
+        }
+        // 正常 IMG 没有挂载时继续报错，不能将遗漏的资源都当作空图。
+        assert!(assets.sprite("interface/selectdungeonhell.img", 0).is_err());
         Ok(())
     }
 

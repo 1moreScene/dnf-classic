@@ -73,6 +73,7 @@ pub(super) struct RoomCombat {
     pub(super) cleared: bool,
     /// 本房世界 +12C 的逐帧判断，首帧尚未更新动作时由小地图按需读取。
     pub(super) room_clear: Option<bool>,
+    gates_open: bool,
     result: Option<[u8; 7]>,
     pub(super) reward: Option<(u32, u32, u32)>,
     owners: Option<[u8; 4]>,
@@ -254,6 +255,7 @@ impl RoomCombat {
         assets.mount("equipment-apc-resources.json")?;
         assets.mount("apc-gauge-resources.json")?;
         assets.mount("dungeon-deaths-resources.json")?;
+        assets.mount("dungeon-cityhall-resources.json")?;
         assets.mount("dungeon-finale-resources.json")?;
         let catalog_items = assets.equipment()?;
         let equipment=if !reuse && matches!(&room.start.info,MapInfo::Create(data)|MapInfo::Recreate(data) if data.monsters.iter().any(MapMonster::is_apc)){
@@ -284,6 +286,7 @@ impl RoomCombat {
             window: None,
             cleared: false,
             room_clear: None,
+            gates_open: false,
             result: None,
             reward: None,
             owners: None,
@@ -342,9 +345,13 @@ impl RoomCombat {
                 assets,
             )?;
             scene.set_alpha(id, alpha)?;
-            let monster = self.battle.monsters.get(index)
-                .filter(|m| std::ptr::eq(clock, &m.animation));
-            let color = monster.and_then(|m| m.action_color());
+            let color = self.battle.monsters.get(index).and_then(|m| {
+                if std::ptr::eq(clock, &m.animation) {
+                    m.action_color()
+                } else {
+                    m.attached_color(clock).map(|rgba| (rgba, 1.))
+                }
+            });
             scene.states[id.index()].animation_color = color.map(|v| v.0);
             // 帧数不同的部件按动作时间定位，避免把主体的帧号直接用在较短的 ANI 上。
             let mut layer;
@@ -688,10 +695,14 @@ impl DungeonScene {
         self.world.refresh_map_collision();
         Ok(())
     }
-    /// 收到 38 后只切换可通行方向的开门附件，地图、角色和非通道物件的时钟保留。
-    fn open_gates(&mut self, assets: &mut Assets) -> Result<()> {
+    /// 只在通行条件变化时替换通道附件。深渊开战可重新关门，最后一只守护者退出时也可能重新开门。
+    fn sync_gates(&mut self, assets: &mut Assets) -> Result<()> {
+        let open = self.combat.battle.open();
+        if self.combat.gates_open == open {
+            return Ok(());
+        }
         let room = self.entry.current_mut().context("missing room")?;
-        let gates = pathgates(assets, room, true)?;
+        let gates = pathgates(assets, room, open)?;
         let start = self
             .world
             .objects
@@ -702,6 +713,7 @@ impl DungeonScene {
             ensure!(old.id == new.id, "pathgate order changed");
             old.animations = new.animations;
         }
+        self.combat.gates_open = open;
         Ok(())
     }
     /// 通知 29 切图，按返回方向选门和朝向，不重新创建角色或恢复生命。
@@ -721,7 +733,8 @@ impl DungeonScene {
         let mut world = MapScene::load_dungeon(assets, maps, room)?;
         let mut combat = RoomCombat::load(assets, maps, room, reuse, now)?;
         combat.battle.enter_from(&self.combat.battle, now);
-        if reuse && let Some(saved)=self.saved_objects.remove(&combat.position) {
+        if reuse && let Some(mut saved)=self.saved_objects.remove(&combat.position) {
+            combat.battle.hell_waves = std::mem::take(&mut saved.hell_waves);
             world.objects.retain(|o|!o.dynamic());
             world.collision_map.passive_objects.clear();
             world.collision_map.passive_objects.extend(world.objects.iter().filter_map(|o| o.collision.clone()));
@@ -791,16 +804,17 @@ impl DungeonScene {
         }
         combat.battle.score = std::mem::take(&mut self.combat.battle.score);
         combat.battle.score.spawn(combat.battle.monsters.len()+combat.battle.apcs.iter().filter(|a|a.hostile()).count());
-        self.combat = combat;
-        if let Some(previous)=self.world.traps.take(){
+        if let Some(mut previous)=self.world.traps.take(){
+            previous.hell_waves = std::mem::take(&mut self.combat.battle.hell_waves);
             self.saved_objects.insert(old,previous);
         }
+        self.combat = combat;
         self.previous = None;
         self.world = world;
         self.confirmed_at = None;
         self.loaded_at = 0;
         if self.combat.battle.open() {
-            self.open_gates(assets)?;
+            self.sync_gates(assets)?;
         }
         if !reuse {
             self.consume_room_fatigue(data);
@@ -861,9 +875,15 @@ impl DungeonScene {
         held: &BTreeSet<i32>,
         assets: &mut Assets,
     ) -> Result<()> {
+        if self.combat.battle.hell_waves.engaged() {
+            self.sync_gates(assets)?;
+        }
         self.attack_apcs(active,now)?;
         let c = &mut self.combat;
         let id = active.actor_id;
+        if c.battle.hell_waves.take_start() {
+            self.commands.push((dnf_protocol::dungeon::HELLPARTY_START, Vec::new()));
+        }
         c.prepare_apc_views(assets)?;
         let player = &mut active.player;
         for member in &mut self.others {
@@ -879,6 +899,9 @@ impl DungeonScene {
         let deaths = c
             .battle
             .update(player, self.world.collision_map(), now, &targets)?;
+        c.battle.resolve_monster_summons(
+            &assets.pvf, self.world.collision_map(), player, &mut c.deaths.scene, now,
+        )?;
         c.battle.resolve_zealots(&assets.pvf, self.world.collision_map(), player, now)?;
         c.battle.create_apc_objects(&assets.pvf,self.world.collision_map(),player,&targets,now)?;
         for (a,view) in c.battle.apcs.iter_mut().zip(&mut c.apc_views) {
@@ -1125,7 +1148,7 @@ impl DungeonScene {
                     }
                 }
                 if c.battle.open() {
-                    self.open_gates(assets)?;
+                    self.sync_gates(assets)?;
                 }
             }
             DROP_ITEM => {
@@ -1353,3 +1376,88 @@ fn monster_equipment_pixels() -> Result<()> {
 #[cfg(test)]
 #[path = "gbl_test.rs"]
 mod gbl_test;
+
+/// 在原 6206 的第三条 MAP 出生点绘制市政厅，单独隐藏出怪附层和召唤物，检查可见像素。
+#[cfg(test)]
+#[test]
+fn city_hall_pixels() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font};
+    use super::meteor_test::{ASTRAY_THIEF, setup_monsters};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut dungeon, mut active) = setup_monsters(&mut assets, 0, 1, ASTRAY_THIEF)?;
+    let mut font = Font::new(assets.font()?)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let room = dungeon.entry.loading_room()?;
+    room.map_index = 6206;
+    room.start.position = [2, 1];
+    room.gates.clear();
+    let entry = &maps.maps[&room.map_index];
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &entry.path, &entry.map)?;
+    let MapInfo::Create(data) = &mut room.start.info else { unreachable!() };
+    data.map_index = room.map_index;
+    let row = &mut data.monsters[0];
+    row.list_index = 2;
+    row.monster_index = entry.map.dungeon.placement(2).context("missing 6206 gate")?.index.try_into()?;
+    row.monster_level = 51;
+    dungeon.world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    dungeon.combat.battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
+    dungeon.combat.battle.install_control(active.actor_id, None, 0);
+    dungeon.world.follow_world([875, 151]);
+    for now in [0, 2001, 2301, 2701] {
+        active.player.runtime.resources.now_ms = now;
+        let battle = &mut dungeon.combat.battle;
+        if now == 2701 {
+            battle.monsters[0].confirm_death()?;
+        }
+        let map = dungeon.world.collision_map();
+        battle.update(&mut active.player, map, now, &[])?;
+        battle.resolve_monster_summons(
+            &assets.pvf, map, &mut active.player, &mut dungeon.combat.deaths.scene, now,
+        )?;
+        dungeon.combat.deaths.advance(now, active.player.particles.quality)?;
+        if now < 2301 { continue; }
+        if now == 2701 {
+            assert_eq!(battle.monsters.len(), 16);
+            assert!(!dungeon.room_clear(&active));
+        }
+        for right in [true, false] {
+            let mut names = vec![];
+            for m in &mut dungeon.combat.battle.monsters {
+                m.right = right;
+                let [owner, uid] = m.identity();
+                if now == 2301 {
+                    names.push(format!("mob-sub-{owner}-{uid}-0"));
+                } else if !m.is_map_monster() {
+                    names.extend((0..m.layers().len()).map(|i| format!("mob-{owner}-{uid}-{i}")));
+                }
+            }
+            let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+            let mut with = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut with)?;
+            for name in names {
+                let id = scene.find(&name)?;
+                scene.set_alpha(id, 0)?;
+            }
+            let mut without = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut without)?;
+            assert!(with.pixels != without.pixels, "now={now} right={right}");
+            if now == 2701 {
+                use dnf_game::particle_scene::Visual;
+                let parts = &dungeon.combat.deaths.scene.particles;
+                let index = parts.iter().position(|p| {
+                    matches!(&p.visual, Visual::Animation(path, _) if path.ends_with("cityhallgate_destroyed.ani"))
+                }).context("missing city hall remains")?;
+                let id = scene.find(&format!("monster-death-{index}"))?;
+                scene.set_alpha(id, 0)?;
+                let mut bare = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut bare)?;
+                assert!(without.pixels != bare.pixels, "remains right={right}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod last_actions;

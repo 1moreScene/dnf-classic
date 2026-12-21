@@ -256,26 +256,27 @@ pub struct DungeonScript {
 }
 
 impl DungeonScript {
-    /// ReadHellEntry 对重复声明要求逐项相同，坐标零也是合法封印格。
-    pub fn seal(&self) -> Option<([u8; 2], u16)> {
-        if !self
-            .parameters
-            .iter()
-            .any(|(tag, v)| tag == "[hell dungeon]" && matches!(v, Parameter::Integer(1)))
-        {
+    /// 选图时尚未下发迷宫编号，只检查普通候选中是否声明了完整的封印格。
+    pub fn has_seal(&self) -> bool {
+        self.mazes.iter().enumerate().any(|(i, maze)| {
+            maze.quest_connection.is_none_or(|v| v.0 == -1) && self.seal(i).is_some()
+        })
+    }
+
+    /// SelectDungeonMaze 先选择布局，ReadHellEntry 只读取该布局内成对的地图和坐标。
+    pub fn seal(&self, maze_index: usize) -> Option<([u8; 2], u16)> {
+        if !self.parameters.iter().any(|(tag, v)| {
+            tag == "[hell dungeon]" && matches!(v, Parameter::Integer(1))
+        }) {
             return None;
         }
-        let mut maps = self.mazes.iter().filter_map(|m| m.seal_door_map_index);
-        let mut coords = self.mazes.iter().filter_map(|m| m.seal_door_pos);
-        let map = maps.next()?;
-        let [x, y] = coords.next()?;
-        if map <= 0 || maps.any(|id| id != map) || coords.any(|p| p != [x, y]) {
+        let maze = self.mazes.get(maze_index)?;
+        let map = maze.seal_door_map_index?;
+        let [x, y] = maze.seal_door_pos?;
+        if map <= 0 {
             return None;
         }
-        Some((
-            [x.try_into().ok()?, y.try_into().ok()?],
-            map.try_into().ok()?,
-        ))
+        Some(([x.try_into().ok()?, y.try_into().ok()?], map.try_into().ok()?))
     }
 
     /// 单人选图和队伍各席位均按 DGN 的最低入场等级判断。

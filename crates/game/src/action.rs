@@ -30,7 +30,7 @@ pub enum Event {
     Tick,
     AttackSuccess,
     Damage,
-    MoveCollision,
+    MoveCollision(Option<usize>),
     End,
 }
 #[derive(Clone, Debug)]
@@ -57,6 +57,19 @@ pub struct Create {
     pub direction: Option<dnf_protocol::peer::ObjectDirection>,
 }
 impl Create {
+    /// AE3840 → BD7B40 查询失败返回空指针，AEB9B3 在放置和发包前选择无运动分支。
+    /// 只处理归档目录未命中，存在的 PTL 仍由后续消费者读取和校验。
+    pub(crate) fn check_particle(&mut self, pvf: &dnf_pvf::Archive, owner: &str) -> Result<()> {
+        if !self.particle.is_empty()
+            && let Ok(path) = dnf_pvf::passive_object::relative(owner, &self.particle)
+            && let Err(error) = pvf.find(&path)
+        {
+            self.particle.clear();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// AEB9B3、AEBB18 解析当前接收者的坐标和方向。怪物与被动对象共用同一套基准点。
     pub(crate) fn place(&mut self, me: Candidate, target: Candidate, creator: Candidate) {
         if self.level == -1 {
@@ -309,7 +322,15 @@ impl Trigger {
                 "[IS END MAP]" => {}
                 "[ON SET ACTION]" => t.event = Some(Event::Enter),
                 "[ON ATTACKSUCCESS]" => t.event = Some(Event::AttackSuccess),
-                "[ON MOVE COLLISION]" => t.event = Some(Event::MoveCollision),
+                "[ON MOVE COLLISION]" => t.event = Some(Event::MoveCollision(None)),
+                // AFBE53 的 2Fh 只有一个整数，AE74E6 选择被阻挡的轴。
+                "[AXIS INDEX]" => {
+                    ensure!(matches!(t.event, Some(Event::MoveCollision(_))), "AXIS INDEX outside ON MOVE COLLISION");
+                    let [axis] = d.numbers()?;
+                    if (0..=2).contains(&axis) {
+                        t.event = Some(Event::MoveCollision(Some(axis as usize)));
+                    }
+                }
                 "[ON DAMAGE]" => t.event = Some(Event::Damage),
                 "[ON END OF ANIMATION]" => t.event = Some(Event::End),
                 "[DO BEHAVIOR]" | "[DIRECT DO BEHAVIOR]" | "[DO PROC BEHAVIOR]" => {
@@ -386,6 +407,8 @@ impl Trigger {
             return false;
         }
         match self.event {
+            // AE73FD 默认允许 X 和 Y。普通 OBJ 未细分平面阻挡轴时保留原平面事件。
+            Some(Event::MoveCollision(None)) => matches!(event, Event::MoveCollision(None | Some(0 | 1))),
             Some(expected) => expected == event,
             None if self.frames.is_some() => matches!(event, Event::Frame(_)),
             None => event == Event::Tick,
@@ -1068,7 +1091,7 @@ impl Program {
     pub(crate) fn checks_movement(&self) -> bool {
         self.triggers
             .iter()
-            .any(|t| t.event == Some(Event::MoveCollision))
+            .any(|t| matches!(t.event, Some(Event::MoveCollision(_))))
     }
     /// AE5C78 只把不带自身限制的销毁事件分发给旁观者。
     pub(crate) fn observes_removal(&self) -> bool {
@@ -1102,6 +1125,24 @@ impl Program {
         }
         out
     }
+    /// 无触发器的行为表只能由外部对象请求，不能从动画帧自行推导一次触发。
+    pub(crate) fn external_only(&self) -> bool {
+        self.triggers.is_empty()
+    }
+
+    /// 装载 ACT 时一次核对创建指令，控制端和接收端共享同一个运动选择。
+    pub(crate) fn creations_mut(&mut self) -> impl Iterator<Item = &mut Create> {
+        self.behaviors.iter_mut().flatten().filter_map(|cmd| match cmd {
+            Command::Create(create) => Some(create),
+            _ => None,
+        })
+    }
+
+    /// 末动作装载阶段只索引可能创建的对象。真正的执行仍由触发器和实例行为决定。
+    pub(crate) fn declarations(&self) -> impl Iterator<Item=&Command> {
+        self.behaviors.iter().flatten()
+    }
+
     /// 由资源所有者预装行为中声明的 ATK；运行中的实例不重复解包。
     pub fn attack_paths(&self) -> impl Iterator<Item = &str> {
         self.behaviors.iter().flatten().filter_map(|c| {

@@ -29,6 +29,8 @@ fn session(row: crate::Stored, data: dnf_protocol::player::PlayerData) -> Sessio
         agit_origin: None,
         next_expiry: 0,
         next_lock_sync: 0,
+        next_premium_sync: 0,
+        premium_deadlines: Default::default(),
         next_status: 0,
         stamina_transfer: None,
         next_mood: 0,

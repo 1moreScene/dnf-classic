@@ -19,7 +19,7 @@ mod skill_cutscene;
 mod meteor_test;
 #[cfg(test)]
 mod skill_render_test;
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod render_benchmark;
 mod objects;
 mod party;
@@ -241,7 +241,9 @@ impl MapScene {
         assets.mount("minimap-resources.json")?;
         assets.mount("dungeon-minimap-resources.json")?;
         assets.mount("dungeon-maps-resources.json")?;
+        assets.mount("dungeon-entry-resources.json")?;
         assets.mount("dungeon-breakable-resources.json")?;
+        assets.mount("dungeon-death-actions-resources.json")?;
         assets.mount("dungeon-mechanism-resources.json")?;
         assets.mount("dungeon-monster-sources-resources.json")?;
         assets.mount("dungeon-starfish-resources.json")?;
@@ -261,6 +263,14 @@ impl MapScene {
         let first = map.passive_objects.len() + gates.len();
         let mut objects = Vec::new();
         let rows = &map.dungeon.special_passive_objects;
+        // 封印房的 OBJ 复用职业及升级动画的图像，离屏加载和未升级的角色也要能直接进入。
+        if rows.iter().any(|row| row.contents.iter().any(|c| {
+            matches!(c, dnf_pvf::town::dungeon_map::SpecialObjectContent::HellParty(_))
+        })) {
+            for name in ["bloodskills", "wavehop", "vanekhazan", "town-level-up"] {
+                assets.mount(&format!("{name}-resources.json"))?;
+            }
+        }
         if !rows.is_empty() {
             let paths = dnf_pvf::appearance::numbered_paths(
                 &assets.pvf.read("passiveobject/passiveobject.lst")?,
