@@ -256,6 +256,28 @@ pub struct DungeonScript {
 }
 
 impl DungeonScript {
+    /// ReadHellEntry 对重复声明要求逐项相同，坐标零也是合法封印格。
+    pub fn seal(&self) -> Option<([u8; 2], u16)> {
+        if !self
+            .parameters
+            .iter()
+            .any(|(tag, v)| tag == "[hell dungeon]" && matches!(v, Parameter::Integer(1)))
+        {
+            return None;
+        }
+        let mut maps = self.mazes.iter().filter_map(|m| m.seal_door_map_index);
+        let mut coords = self.mazes.iter().filter_map(|m| m.seal_door_pos);
+        let map = maps.next()?;
+        let [x, y] = coords.next()?;
+        if map <= 0 || maps.any(|id| id != map) || coords.any(|p| p != [x, y]) {
+            return None;
+        }
+        Some((
+            [x.try_into().ok()?, y.try_into().ok()?],
+            map.try_into().ok()?,
+        ))
+    }
+
     /// 单人选图和队伍各席位均按 DGN 的最低入场等级判断。
     pub fn meets_level(&self, level: u8) -> bool {
         self.minimum_required_level

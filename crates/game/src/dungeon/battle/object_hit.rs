@@ -195,6 +195,16 @@ impl HitReceiveEnvironment for Pair<'_> {
                 let source_x = self
                     .source()
                     .map_or_else(|| self.player.runtime.position()[0], |o| o.position()[0]);
+                let element = attack.elemental_properties.contains(&0);
+                let cut = attack.hit_attack_type == 1;
+                if self.target.trigger_contact(
+                    positive,
+                    element,
+                    cut,
+                    self.player.runtime.resources.now_ms,
+                )? {
+                    return Ok(());
+                }
                 if self.target.map_contact(
                     stuck,
                     positive,
@@ -376,7 +386,12 @@ impl Battle {
             if m.hp > 0
                 && let State::Attack(i) = m.state
                 && let Some(frame) = m.animation.frame
-                && let Some(attack) = m.data.skills[i].attack_at(frame)
+                && let Some(attack) = m.data.skills[i].attack_at(
+                    m.changed_motion
+                        .as_deref()
+                        .unwrap_or(&m.data.skills[i].motion),
+                    frame,
+                )
             {
                 let position = m.position();
                 cut_grass(

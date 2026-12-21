@@ -476,6 +476,7 @@ impl DungeonScene {
                     let id = DestroyObjectPacket::decode_body(&message.body)?.0;
                     if id[0] == MAP_OBJECT_NETWORK {
                         traps.world.receive_destroy(id)?;
+                        traps.world.route_map_children(host.seat, &mut host.active.player.objects);
                         return Ok(true);
                     }
                 }

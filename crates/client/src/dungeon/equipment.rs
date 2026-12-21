@@ -515,6 +515,9 @@ impl DungeonScene {
                 self.world.refresh_map_collision();
             }
             if let Some(traps) = &mut self.world.traps {
+                traps
+                    .world
+                    .apply_observer_status(&mut members[0].player.runtime)?;
                 traps.world.update_gate_keepers(&self.gate_kills, now)?;
                 bodies.extend(
                     traps
@@ -594,6 +597,17 @@ impl DungeonScene {
                 &mut field_changes, traps.field_movement, !pvp.finished, now,
             )?;
         }
+        // 15 的子物件在房主被动对象表中，地图来源移除后仍须继续处理脚底接触。
+        let egg_host = self.world.traps.as_ref().filter(|t| t.has_eggs)
+            .and_then(|_| members.iter().position(|a| a.actor_id == self.combat.battle.host_actor()));
+        if let Some(i) = egg_host {
+            self.combat.battle.advance_egg_fields(
+                &members[i].player.objects,
+                self.world.collision_map(),
+                &mut field_changes,
+                now,
+            )?;
+        }
         self.combat.battle.sync_equipment_auras(members.iter().map(|m| &m.effects), &field_changes)?;
         // 4E7CC0 依据席位排列，接收端和控制端使用同一套在场成员，排除召唤物和 APC。
         let mut party=members.iter().zip(&seats).zip(&actors).filter_map(|((m,seat),actor)| {
@@ -646,6 +660,30 @@ impl DungeonScene {
                 let eligible = p.hittable(actor.actor_id, now);
                 p.field[usize::from(*seat)].advance(&traps.world, &mut actor.player.runtime,
                     self.world.collision_map(), out, eligible, now)?;
+            }
+        }
+        if let (Some(i), Some(traps)) = (egg_host, &mut self.world.traps) {
+            let (before, rest) = members.split_at_mut(i);
+            let (host, after) = rest.split_first_mut().unwrap();
+            let objects = &host.player.objects;
+            let actors = before
+                .iter_mut()
+                .map(|m| (m.actor_id, &mut m.player.runtime))
+                .chain(std::iter::once((host.actor_id, &mut host.player.runtime)))
+                .chain(
+                    after
+                        .iter_mut()
+                        .map(|m| (m.actor_id, &mut m.player.runtime)),
+                );
+            for ((id, runtime), out) in actors.zip(&mut changes) {
+                traps.egg_fields.entry(id).or_default().advance(
+                    objects,
+                    runtime,
+                    &self.world.collision_map,
+                    out,
+                    true,
+                    now,
+                )?;
             }
         }
         for (m, changes) in members.into_iter().zip(changes) {

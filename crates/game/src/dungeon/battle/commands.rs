@@ -30,9 +30,7 @@ pub(super) struct Execution {
 impl Monster {
     /// 切换动作时重置次数和执行时间，仅为带消息的动作分配执行状态。
     pub(super) fn start_commands(&mut self, now: i32) {
-        self.commands = self
-            .data
-            .motion(self.state)
+        self.commands = self.attack_body()
             .messages
             .as_ref()
             .map(|program| {
@@ -67,7 +65,12 @@ impl Monster {
         let Some(me) = self.object_candidate() else {
             return;
         };
-        let Some(program) = &self.data.motion(self.state).messages else {
+        let Some(program) = &self
+            .changed_motion
+            .as_deref()
+            .unwrap_or_else(|| self.data.motion(self.state))
+            .messages
+        else {
             return;
         };
         let master = self.source().map(|id| {
@@ -223,8 +226,7 @@ impl Battle {
                 m.master() == Some(sender)
                     && m.active()
                     && !m.acknowledged
-                    && m.data
-                        .motion(m.state)
+                    && m.attack_body()
                         .messages
                         .as_ref()
                         .is_some_and(|program| {

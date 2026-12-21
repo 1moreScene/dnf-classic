@@ -434,7 +434,8 @@ impl GameUi {
     }
     /// 角色输入与界面命中共同检查的业务弹窗。
     fn npc_modal_without_map(&self) -> bool {
-        self.quest.confirm_giveup.is_some()
+        self.repeating()
+            || self.quest.confirm_giveup.is_some()
             || self.convert_modal()
             || self.manager.find(WindowKind::Popup(55)).is_some()
             || self.manager.find(WindowKind::Popup(58)).is_some()

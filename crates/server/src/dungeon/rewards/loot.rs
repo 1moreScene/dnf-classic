@@ -86,6 +86,34 @@ impl Candidate {
     }
 }
 impl RewardRules {
+    /// HellDropTable.Roll 先取千分概率，再按难度档的六个累计阈值确定稀有度。
+    pub(super) fn hell_drops(&mut self,pvf:&Archive,level:i32,difficulty:u8,grade:u8,trials:i32,rng:&mut impl Rng,out:&mut Vec<(u32,u32)>)->Result<()> {
+        let t=Doc::parse(&pvf.read("etc/itemdropinfo_monster_hell.etc")?)?;
+        let p=t.field("[dungeon difficulty drop prob]")?;
+        ensure!(p.values.len()==usize::try_from(t.field("[drop prob count]")?.integer(0)?)?*6 && difficulty<4,"invalid hell probabilities");
+        let Some(i)=(0..p.values.len()).step_by(6).find(|&i|p.integer(i).is_ok_and(|a|a<=level)&&p.integer(i+1).is_ok_and(|b|level<=b)) else{return Ok(())};
+        let chance=p.integer(i+2+usize::from(difficulty))?;
+        let b=t.field("[item drop ref table]")?;
+        let Some(j)=(0..b.values.len()).step_by(3).find(|&i|b.integer(i).ok()==Some(level)) else{return Ok(())};
+        let range=[b.integer(j+1)?,b.integer(j+2)?];
+        let q=t.field("[basis of rarity dicision]")?;
+        ensure!(grade>0 && i32::from(grade)<=q.integer(0)?,"bad hell grade");
+        for _ in 0..trials{
+            if rng.random_range(1..=1000)>chance{continue;}
+            let roll=rng.random_range(1..=10000);
+            for k in 0..6 {
+                if roll <= q.integer(1 + usize::from(grade - 1) * 6 + k)? {
+                    if let Some(id) =
+                        self.generated(pvf, level, k as i32, range, Category::Equipment, rng)?
+                    {
+                        out.push((id, 1));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
     /// 概率用地下城等级，金额和装备等级区间用死亡对象等级。每个类别独立抽取。
     pub(super) fn random_drops(
         &mut self,

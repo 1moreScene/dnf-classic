@@ -1,5 +1,6 @@
 {
   "[/special passive object]": "结束 special passive object 表",
   "[shadow type]": "地图阴影类型，未指定为普通黑影。[mirror] 在高档绘制倒影，[more darker] 使用全黑投影。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)及[脚步选音](../../../resources/audio.md#城镇地下城和决斗场的脚步声)。",
-  "[special passive object]": "依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项"
+  "[special passive object]": "依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项。封印门的 hell party 内容按组号、权重、波次三列读取。",
+  "[monster spawn pos]": "战场通知 91 的位置序号索引此表，按 XYZ 三列取生成点。"
 }

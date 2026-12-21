@@ -175,6 +175,7 @@ pub enum Command {
     RandomDirection,
     Flash([i32; 7]),
     ChangeAttack(String),
+    ChangeActionFile(TriggerAction, String),
     FaceMovement(bool),
     Assign(String, Expression),
     RandomCustom([i32; 2]),
@@ -624,6 +625,32 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
             "[SET WIDTH]" => Command::Width(d.numbers()?),
             "[SET PASSTYPE]" => Command::PassType(d.first()?.to_owned()),
             "[CHANGE ATTACKINFO]" => Command::ChangeAttack(d.first()?.to_owned()),
+            "[CHANGE ACTION FILE]" => {
+                // AF991A…AF9B38 的行为 31h，仅受击、攻击和自定义动作读取下标。
+                let a = next(fields, &mut i)?;
+                let slot = match a.tag.as_str() {
+                    "[STAY]" => TriggerAction::Stay,
+                    "[MOVE]" => TriggerAction::Move,
+                    "[SIT]" => TriggerAction::Sit,
+                    "[DAMAGE]" => TriggerAction::Damage(a.integer(0)?.try_into()?),
+                    "[DOWN]" => TriggerAction::Down,
+                    "[OVERTURN]" => TriggerAction::Overturn,
+                    "[JUMP]" => TriggerAction::Jump,
+                    "[JUMPATTACK]" => TriggerAction::JumpAttack,
+                    "[ATTACK]" => TriggerAction::Attack(a.integer(0)?.try_into()?),
+                    "[CUSTOM]" => TriggerAction::Custom(a.integer(0)?.try_into()?),
+                    tag => bail!("invalid action slot {tag}"),
+                };
+                let indexed = matches!(
+                    slot,
+                    TriggerAction::Damage(_) | TriggerAction::Attack(_) | TriggerAction::Custom(_)
+                );
+                ensure!(
+                    a.values.len() == 1 + usize::from(indexed),
+                    "invalid action file arguments"
+                );
+                Command::ChangeActionFile(slot, a.values[usize::from(indexed)].clone())
+            }
             "[FLASH SCREEN]" => Command::Flash(d.numbers()?),
             "[SET HP]" => {
                 let [value] = vector(d, fields, &mut i)?;
@@ -1097,6 +1124,23 @@ impl Program {
             }
         }
         Ok(program)
+    }
+
+    /// AF1DB3…AF1E63 相对当前 ACT 解析新文件，空字符串用于清除原槽。
+    pub(crate) fn resolve_action_files(
+        &mut self,
+        owner: &str,
+        mut visit: impl FnMut(TriggerAction, &str),
+    ) -> Result<()> {
+        for cmd in self.behaviors.iter_mut().flatten() {
+            if let Command::ChangeActionFile(slot, path) = cmd
+                && !path.is_empty()
+            {
+                *path = dnf_pvf::passive_object::relative(owner, path)?;
+                visit(*slot, path);
+            }
+        }
+        Ok(())
     }
 
     /// AEB490 允许以无 ATK 的动作收招。只保留本体能切到的攻击下标，忽略命令其他对象的切招。

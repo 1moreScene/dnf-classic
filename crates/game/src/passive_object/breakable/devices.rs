@@ -14,7 +14,7 @@ pub fn gate_keeper(index: u32) -> bool {
 pub(super) struct Device {
     pub last: i32,
     pub active: bool,
-    reset: i32,
+    pub(super) reset: i32,
     gate_check: Option<i32>,
     pub(super) targets: Vec<Identity>,
 }
@@ -49,7 +49,11 @@ fn aimed(
 
 impl PassiveObject {
     /// 4FC970 先筛活动对象、敌我及非战斗队伍，再沿场景的 X、Y 轴检查矩形。
-    fn device_targets(&self, width: i32, depth: i32) -> impl Iterator<Item = &Candidate> {
+    pub(super) fn device_targets(
+        &self,
+        width: i32,
+        depth: i32,
+    ) -> impl Iterator<Item = &Candidate> {
         let [x, y, _] = self.position();
         self.scene.iter().filter(move |c| {
             c.alive
@@ -68,6 +72,9 @@ impl PassiveObject {
         args: &[i32],
         now: i32,
     ) -> Result<bool> {
+        if self.mechanism_state(state, args, now)? {
+            return Ok(true);
+        }
         if state == 2 && args.is_empty() && self.dm_notice(0) {
             return Ok(true);
         }
@@ -349,11 +356,36 @@ impl PassiveObject {
             && !self.dead
             && self.attack.is_some()
             && (self.definition.index == 1014
-                || self.kind() == Some(Breakable::DragonHead)
+                || matches!(
+                    self.kind(),
+                    Some(
+                        Breakable::DragonHead
+                            | Breakable::RollingStone
+                            | Breakable::Spiner
+                            | Breakable::TwistFootHold
+                            | Breakable::Chandelier
+                            | Breakable::ChandelierWithSwitch
+                            | Breakable::ChandelierWithAction
+                            | Breakable::MinePressure
+                    )
+                )
                 || matches!(self.master, Some(Key::Passive(None, _)))
                     && matches!(
                         self.definition.index,
-                        48045 | 30095 | 30082 | 30083 | 48023 | 48025 | 1048 | 42001 | 40001 | 30021
+                        48045
+                            | 30095
+                            | 30082
+                            | 30083
+                            | 48023
+                            | 48025
+                            | 1048
+                            | 42001
+                            | 40001
+                            | 30021
+                            | 40002
+                            | 40003
+                            | 40006
+                            | 40008
                     ))
     }
 }
@@ -391,8 +423,11 @@ impl ObjectWorld {
         actor: &mut ObjectWorld,
         now: i32,
     ) -> Result<()> {
+        self.switch_chandeliers();
         for o in self.instances.iter_mut().filter(|o| !o.dead) {
+            o.advance_mechanism(now)?;
             match o.kind() {
+                Some(Breakable::StarfishEgg) => o.advance_egg(now)?,
                 Some(Breakable::Bunker) => {
                     o.bunker(pvf, dnf_protocol::peer::passive_network(seat), actor, now)?
                 }
@@ -406,7 +441,7 @@ impl ObjectWorld {
         Ok(())
     }
 
-    /// 龙头的气体创建没有预告状态。核对已登记宿主、模板、参数和位置后才允许共用 15。
+    /// 龙头气体和黏液没有预告状态。黏液的 15 先于 17 到达时仍以在场的蛋为来源。
     pub fn expect_device_child(
         &mut self,
         p: &StationaryObjectPacket<0>,
@@ -417,8 +452,61 @@ impl ObjectWorld {
             !o.dead
                 && o.remote
                 && o.peer_id == p.owner
-                && matches!(o.definition.index, 1039 | 1043 | 1047)
+                && (matches!(o.definition.index, 1039 | 1043 | 1047)
+                    || matches!(
+                        o.kind(),
+                        Some(
+                            Breakable::StarfishEgg
+                                | Breakable::EventBarrier
+                                | Breakable::MinePressure
+                        )
+                    ))
         }) {
+            if o.kind() == Some(Breakable::MinePressure) {
+                let d = &o.definition.document.int_data;
+                if o.stage.device.active
+                    && !o.stage.mechanism.started
+                    && i32::from(p.index) == d[0]
+                    && p.parameter == d[1]
+                    && p.position.map(i32::from) == o.position()
+                    && p.direction == ObjectDirection::Neutral
+                {
+                    o.pressure_child();
+                    self.route_map_children(seat, actor);
+                }
+                return Ok(());
+            }
+            if o.kind() == Some(Breakable::EventBarrier) {
+                let [x, y, z] = o.position();
+                if !o.stage.mechanism.started
+                    && p.index == 40008
+                    && p.parameter == o.definition.document.int_data[9]
+                    && p.position.map(i32::from) == [x, y, z - 10]
+                    && p.direction == o.motion.right.into()
+                {
+                    o.stage.mechanism.started = true;
+                    o.map_child(
+                        40008,
+                        p.parameter,
+                        [x, y, z - 10],
+                        String::new(),
+                        p.direction,
+                    );
+                    self.route_map_children(seat, actor);
+                }
+                return Ok(());
+            }
+            if o.kind() == Some(Breakable::StarfishEgg) {
+                if p.index == 1031
+                    && p.parameter == 0
+                    && p.position.map(i32::from) == o.position()
+                    && p.direction == o.motion.right.into()
+                {
+                    o.egg_pool();
+                    self.route_map_children(seat, actor);
+                }
+                return Ok(());
+            }
             let [x, y, z] = o.position();
             let d = &o.definition.document.int_data;
             let pos = [

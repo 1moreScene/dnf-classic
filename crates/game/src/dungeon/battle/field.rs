@@ -8,6 +8,35 @@ use crate::{
 use dnf_pvf::equipment::ChangeStatus;
 
 impl Battle {
+    /// 632710 沿用沼泽扫描。6315C0 排除 CNStarFish 及其派生类，普通地图怪物也参与。
+    pub fn advance_egg_fields(
+        &mut self,
+        world: &ObjectWorld,
+        map: &CNRDMap,
+        changes: &mut Vec<([u16; 2], ChangeStatus)>,
+        now: i32,
+    ) -> Result<()> {
+        let mut rows = Vec::new();
+        for a in &mut self.apcs {
+            let live = !a.acknowledged && !a.unsummoning();
+            a.field
+                .advance(world, &mut a.player.runtime, map, &mut rows, live, now)?;
+            let id = a.identity();
+            changes.extend(rows.drain(..).map(|v| (id, v)));
+        }
+        for m in &mut self.monsters {
+            let live = !m.acknowledged
+                && m.hp > 0
+                && m.summon.as_ref().is_none_or(|s| !s.exiting)
+                && m.data.floating_height <= 0
+                && !matches!(m.info.monster_index, 250..=253);
+            m.field.scan_swamp(world, m.footprint(), live, now);
+            let id = m.identity();
+            changes.extend(m.field.swamp_changes(true).map(|v| (id, v)));
+        }
+        Ok(())
+    }
+
     /// 6316C0 排除 FECC90 的第 23 类。其余 MOB 与角色共用 50 毫秒并集扫描和停止计时。
     pub fn advance_summon_fields(
         &mut self,

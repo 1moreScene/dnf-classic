@@ -813,7 +813,7 @@ impl Apc {
     }
 
     /// 494FAF、94524C 共用 7A2940，坐标和队伍分别来自地图行或 2E。
-    fn from_scripts(
+    pub(super) fn from_scripts(
         pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, scripts: Arc<Scripts>,
         info: MapMonster, position: [i32; 3], team: u16, now: i32,
     ) -> Result<Self> {

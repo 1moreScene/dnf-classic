@@ -30,5 +30,6 @@
   "[SUB ANI WITH XY]": "每组在路径、帧和层次后增加 X、Y 偏移。翻面仅改变 X 偏移方向。",
   "[SUB ANI]": "每组依次为 ANI 路径、主体触发帧和层次。负层位于主体后方。",
   "[TRIGGER]": "外层按出现顺序登记触发器。在行为中按原动作与触发器下标控制开关。",
-  "[SET DAMAGE CHECK]": "启用时按第二个参数设置累计伤害时长，禁用时停止统计。两者均重置累计值和计时。"
+  "[SET DAMAGE CHECK]": "启用时按第二个参数设置累计伤害时长，禁用时停止统计。两者均重置累计值和计时。",
+  "[CHANGE ACTION FILE]": "AF991A、AF1DB3 行为 31h。后接目标动作和相对 ACT 路径，DAMAGE、ATTACK、CUSTOM 在路径前读槽号。更换实例的后续动作文件，见[地下城 OBJ 排查](../../dungeon-object-audit.md)。"
 }

@@ -99,9 +99,15 @@
       30034,
       30037
     ],
+    "0x60ace0": [
+      1031
+    ],
     "0x60af00": [
       1015,
       8496
+    ],
+    "0x60b400": [
+      1024
     ],
     "0x60b610": [
       1026
@@ -197,6 +203,114 @@
     ]
   },
   "ranges": [
+    {
+      "start": "0x60b400",
+      "end_exclusive": "0x60b464",
+      "consumer": "CNStarfishEgg 构造与虚表",
+      "sha256": "c4fe0e1bddf20d1159147988bfa2e438ac3dbd50b45de61c60c1d53a53480011"
+    },
+    {
+      "start": "0xda4794",
+      "end_exclusive": "0xda4b24",
+      "consumer": "蛋的移除、更新、受击和扣血入口",
+      "sha256": "b0166cc058ece985337069ed8df1d366301b7fee689f9e6db355a70bc45e3310"
+    },
+    {
+      "start": "0x630f50",
+      "end_exclusive": "0x631482",
+      "consumer": "蛋的音效、耐久、倒计时、生成怪物和黏液",
+      "sha256": "3e001a0cdb81c4f6baab334deb99cf3333a47f5a27f9c415d8951a5653c281a2"
+    },
+    {
+      "start": "0x4fab70",
+      "end_exclusive": "0x4faf42",
+      "consumer": "16h 怪物创建字段和参数块",
+      "sha256": "ff21b657386a339f9db3b4bf2dd84843e1977ae6d4736a8c84ec543959578081"
+    },
+    {
+      "start": "0x945597",
+      "end_exclusive": "0x9459a1",
+      "consumer": "16h 接收与跳跃动作筛选",
+      "sha256": "c53161050e95dd0e62415826f04b2509ea568cdad10cd7f50d7e38952a529623"
+    },
+    {
+      "start": "0xe1f1f4",
+      "end_exclusive": "0xe1f1fc",
+      "consumer": "CNStarFish 虚表的浮空类型入口",
+      "sha256": "33b4ab4e160f55861af089633de21ac076797d3e0fb58394006d2aedee87859e"
+    },
+    {
+      "start": "0x43e430",
+      "end_exclusive": "0x43e437",
+      "consumer": "读取浮空类型",
+      "sha256": "57bb587e805183888e4b6b7e25e17536420c8696f1436df0ddd8f2492c05fc1d"
+    },
+    {
+      "start": "0x4a5d00",
+      "end_exclusive": "0x4a5d3c",
+      "consumer": "出生坐标写入三轴",
+      "sha256": "f9948a4ad6b9ed65f26983241446ca0bd6dff6c9bf6d61bdbd06fb154bc232e8"
+    },
+    {
+      "start": "0xbc3dc0",
+      "end_exclusive": "0xbc3e81",
+      "consumer": "暂停计时和恢复计时",
+      "sha256": "8599d2494a92092be176c51ea779acb2a848fee410230d02478d0c70fc3ad47d"
+    },
+    {
+      "start": "0x500bb0",
+      "end_exclusive": "0x500d19",
+      "consumer": "生成怪物的动作参数保存与三轴运动",
+      "sha256": "64d2a1274dea08d2c1039ff97f940d0e28f8b5a5aff9a44bfcb292b0bbefd75d"
+    },
+    {
+      "start": "0x60abd0",
+      "end_exclusive": "0x60ad50",
+      "consumer": "沼泽与 CNStarFishEggRequid 构造",
+      "sha256": "4142983f7f5f07edc3cff905b1e707edbaf98442f9e3dd5189899c5176b4b854"
+    },
+    {
+      "start": "0xda2644",
+      "end_exclusive": "0xda2a14",
+      "consumer": "黏液更新与排除类型的虚表入口",
+      "sha256": "42ce53101e1e237726ba580399eff687e35c0942bf2b0d887a866a20f09585a4"
+    },
+    {
+      "start": "0x631490",
+      "end_exclusive": "0x6315ff",
+      "consumer": "足迹、队伍、异常槽与 CNStarFish 类型排除",
+      "sha256": "6c28a50a2b2306acd72a15958acdb830e3fc4f36b853a790fa5bae1ab8902b89"
+    },
+    {
+      "start": "0x7c2fc6",
+      "end_exclusive": "0x7c2fe3",
+      "consumer": "怪物工厂 201 至 272 的两级分派",
+      "sha256": "5a50da2387ea95911a22f7110a5cbbd1ce941978ebd8cf79608d3309d5af5567"
+    },
+    {
+      "start": "0x7c8af4",
+      "end_exclusive": "0x7c8b98",
+      "consumer": "怪物构造分派表",
+      "sha256": "cd03f642480264b4e126b75431a28e61b4ae116973f9d29faa6a963081323541"
+    },
+    {
+      "start": "0x7c31c3",
+      "end_exclusive": "0x7c32b3",
+      "consumer": "250 至 253 的构造入口",
+      "sha256": "84a9915db12be46a332d0885bc6c67e5aac0b501195a0264718d2c1637ec91bb"
+    },
+    {
+      "start": "0x7b94c0",
+      "end_exclusive": "0x7b9740",
+      "consumer": "CNStarFish 基类和三个派生类",
+      "sha256": "53ffc1d205e22e1665eb4721dd2fc600e081882983bd6e853c27c9f2ec3c3a47"
+    },
+    {
+      "start": "0x632080",
+      "end_exclusive": "0x632829",
+      "consumer": "沼泽足迹、挂接移除和消失动作",
+      "sha256": "bc2a9033feb5cb82f930cd9a8e47857416894bad36d589ab453b28bab8288dae"
+    },
     {
       "start": "0x835830",
       "end_exclusive": "0x835a78",

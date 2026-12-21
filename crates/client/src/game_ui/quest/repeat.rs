@@ -46,6 +46,10 @@ impl GameUi {
             .min()
             .unwrap_or_default()
             .min(u16::MAX.into()) as u16;
+        // 只有多份材料才需要选次数，单份沿用 finish_order 的奖励选择和次数。
+        if maximum == 1 {
+            return false;
+        }
         self.quest.repeat = Some(Repeat {
             quest: id,
             choice,

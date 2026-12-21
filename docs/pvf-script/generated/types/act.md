@@ -90,7 +90,7 @@
 | [CASTING EX] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/yellow_autotile_bomb05.act:58 | 词法识别；语义待验证 |
 | [CASTING] | 36 | 36 | monster/act8/botticelli/action/tongbae.act:39 | 词法识别；语义待验证 |
 | [CENTER MSG] | 11 | 1 | passiveobject/actionobject/spc/despair_tower/action/control_drop.act:337 | 词法识别；语义待验证 |
-| [CHANGE ACTION FILE] | 284 | 79 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:52 | 词法识别；语义待验证 |
+| [CHANGE ACTION FILE] | 284 | 79 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:52 | AF991A、AF1DB3 行为 31h。后接目标动作和相对 ACT 路径，DAMAGE、ATTACK、CUSTOM 在路径前读槽号。更换实例的后续动作文件，见[地下城 OBJ 排查](../../dungeon-object-audit.md)。 |
 | [CHANGE ATTACK INFO] | 1 | 1 | monster/goblin/action_goblin/changeattackinfo.act:15 | 词法识别；语义待验证 |
 | [CHANGE ATTACKINFO] | 31 | 24 | passiveobject/actionobject/monster/shonan/action/kaizen_thunder.act:84 | 按相对路径切换攻击资料。怪物已接入无条件自身帧变更。 |
 | [CHANGE DIRECTION BY TARGET] | 26 | 26 | monster/newmonsters/ranjerus/fireman/action/return_damage1.act:22 | 非零开启按目标转向，零关闭。 |

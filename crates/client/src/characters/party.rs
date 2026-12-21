@@ -23,6 +23,7 @@ enum Dropdown {
 
 #[derive(Default, Serialize)]
 pub(super) struct PartyUi {
+    pub hell_percent: u32,
     pub list: BTreeMap<u16, Party>,
     pub connected: bool,
     pub(super) keep: bool,
@@ -1703,6 +1704,11 @@ impl CharacterFlow {
                     );
                     self.party.info = Some(frame);
                 }
+                dungeon::HELL_PARTY_VALUE => {
+                    let percent=u32::from_le_bytes(frame.body.as_slice().try_into()?);
+                    ensure!(percent<=100,"invalid hell progress");
+                    self.party.hell_percent=percent;
+                }
                 dungeon::START_MAP if self.dungeon.is_some() => {
                     // 通知 30 已放行全队时，队友可能在本机首房插图结束前过门。
                     // 此后的 29 仍交给已有入口校验阶段和相邻格，不再消费一次通知 28。
@@ -1786,6 +1792,9 @@ impl CharacterFlow {
                         .context("unknown dungeon")?;
                     selection.select(index);
                     selection.difficulty = info.dungeon_difficulty;
+                    // 封印坐标可为零，队员按通知 29 的建房标记确认深渊状态。
+                    selection.hell=matches!(dungeon::Notification::parse(&frame)?,
+                        dungeon::Notification::StartMap(dungeon::StartMap{info:dungeon::MapInfo::Create(ref data),..}) if data.hell_enabled!=0);
                     let request = selection.request().context("unavailable dungeon")?;
                     selection.submitted = true;
                     self.load_room(assets, scene, request, None, vec![first, frame])?;

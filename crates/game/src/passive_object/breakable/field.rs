@@ -32,6 +32,20 @@ pub struct FieldContact {
 }
 
 impl PassiveObject {
+    /// 632710 在主体结束时撤掉足迹并切槽 2，消失动作结束后由控制端发移除。
+    pub(in crate::passive_object) fn finish_pool_motion(&mut self, now: i32) -> Result<()> {
+        if self.kind() == Some(Breakable::StarFishEggRequid) {
+            if !self.stage.damaged {
+                self.stage.damaged = true;
+                self.width = Some([0, 0]);
+                self.stop_object_loop();
+                self.switch_map_motion(Some(2), now)?;
+            } else if !self.remote {
+                self.destroy()?;
+            }
+        }
+        Ok(())
+    }
     /// 4FB700 查机关自身队伍。4AC159 无父碰撞对象初始为 200，不取房主或控制角色的阵营。
     pub fn attacks_field_target(&self, team: u16) -> bool {
         self.device_attack()
@@ -56,7 +70,7 @@ impl PassiveObject {
                 self.team = Some(100);
                 self.attach_slots(now, &[(2, 4), (3, 3)])?;
             }
-            1008..=1013 => {
+            1008..=1013 | 1031 => {
                 ensure!(data.len() >= 9, "missing swamp status");
                 self.team = Some(100);
                 self.start_object_loop("SWAMP_BUBBLE_LOOP");
@@ -476,7 +490,8 @@ impl FieldContact {
                 active
                     && foot.position[2] >= 0
                     && !o.dead
-                    && matches!(o.definition.index, 1008..=1013)
+                    && (matches!(o.definition.index, 1008..=1013)
+                        || (o.kind() == Some(Breakable::StarFishEggRequid) && !o.stage.damaged))
                     && o.footprint().overlaps(&foot)
             });
             if pool.is_none() {

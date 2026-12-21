@@ -97,12 +97,12 @@
 | [/gold limit from level] | 1 | 1 | etc/goldlimitbylevel.etc:202 | 词法识别；语义待验证 |
 | [/good] | 11 | 1 | etc/npcrelationevent.etc:11 | 词法识别；语义待验证 |
 | [/grade] | 1 | 1 | etc/reseal.etc:7 | 词法识别；语义待验证 |
-| [/group] | 87 | 1 | etc/hellparty.etc:31 | 词法识别；语义待验证 |
+| [/group] | 87 | 1 | etc/hellparty.etc:31 | 结束 group 段。 |
 | [/gunner] | 3 | 2 | etc/disjoint.etc:234 | 词法识别；语义待验证 |
 | [/hair avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:412 | 词法识别；语义待验证 |
 | [/hat avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:227 | 词法识别；语义待验证 |
-| [/hellparty basic values] | 1 | 1 | etc/hellparty.etc:13 | 词法识别；语义待验证 |
-| [/hellparty monster group] | 1 | 1 | etc/hellparty.etc:1124 | 词法识别；语义待验证 |
+| [/hellparty basic values] | 1 | 1 | etc/hellparty.etc:13 | 结束 hellparty basic values 段。 |
+| [/hellparty monster group] | 1 | 1 | etc/hellparty.etc:1124 | 结束 hellparty monster group 段。 |
 | [/hilder] | 1 | 1 | etc/gmlist.etc:16 | 结束[hilder] 名字段 |
 | [/improve items] | 1 | 1 | etc/chaosfpshop.etc:114 | 词法识别；语义待验证 |
 | [/integer] | 5 | 1 | etc/gunnerdefaultguninfo.etc:14 | 词法识别；语义待验证 |
@@ -241,7 +241,7 @@
 | [amplification const] | 1 | 1 | etc/amplifyupgrade.etc:2836 | 每行对应增幅等级，四列对应四种异次元属性。 |
 | [amplification weight by level] | 1 | 1 | etc/amplifyitem.etc:30 | 增幅附加值的品级修正系数。倍率为 1 加上（品级减稀有度对应修正值再减装备等级常量）乘本项。 |
 | [ancient bind cube] | 6 | 6 | etc/ancient_compound_avatar/40001000_mage.etc:183 | 词法识别；语义待验证 |
-| [ancient dungeon add rate] | 1 | 1 | etc/hellparty.etc:12 | 词法识别；语义待验证 |
+| [ancient dungeon add rate] | 1 | 1 | etc/hellparty.etc:12 | 远古地下城额外增长万分率。 |
 | [anton] | 1 | 1 | etc/gmlist.etc:22 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [apc exp weight] | 1 | 1 | etc/deathtower.etc:209 | 词法识别；语义待验证 |
 | [apc image index pair] | 1 | 1 | etc/dialogwindowimageindex.etc:106 | APC对白图集路径及编号与帧号的整数对。索引值 −2 保留发言者名称并改用 NPC 图集第 48 帧。 |
@@ -267,12 +267,12 @@
 | [bakal] | 1 | 1 | etc/gmlist.etc:26 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [bal kun penalty] | 1 | 1 | quest/questparameter.etc:29 | 词法识别；语义待验证 |
 | [ban interval] | 1 | 1 | etc/wararea.etc:41 | 词法识别；语义待验证 |
-| [base rising value] | 1 | 1 | etc/hellparty.etc:5 | 词法识别；语义待验证 |
-| [base value] | 1 | 1 | etc/hellparty.etc:4 | 词法识别；语义待验证 |
+| [base rising value] | 1 | 1 | etc/hellparty.etc:5 | 组队通关基础增长量。 |
+| [base value] | 1 | 1 | etc/hellparty.etc:4 | 队伍累计初值。 |
 | [basic powerwar point] | 1 | 1 | etc/power.etc:69 | power.etc 中基础势力战点数。已解析，战斗或结算用途待核。 |
 | [basis of equipment rarity dicision] | 1 | 1 | etc/serverparameter.etc:82 | 词法识别；语义待验证 |
 | [basis of item dicision] | 1 | 1 | etc/serverparameter.etc:80 | 词法识别；语义待验证 |
-| [basis of rarity dicision] | 4 | 4 | etc/itemdropinfo_clearreward.etc:96 | 普通怪物表按四种非金币类别各读取六个累计阈值，首个不小于随机值的列为稀有度。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
+| [basis of rarity dicision] | 4 | 4 | etc/itemdropinfo_clearreward.etc:96 | 普通怪物表按四种非金币类别各读取六个累计阈值，首个不小于随机值的列为稀有度。 见[副本掉落](../../../resources/dungeon-loot.md)。深渊装备表先读档数，每档六项累计稀有度阈值。 |
 | [basis of stackable rarity dicision] | 1 | 1 | etc/serverparameter.etc:87 | 词法识别；语义待验证 |
 | [belt avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1137 | 词法识别；语义待验证 |
 | [bonus item info] | 1 | 1 | etc/newcashshop.etc:163270 | newcashshop.etc 中价格区间、奖励项数和物品、数量、权重三元组，每组权重合计 1000。 |
@@ -334,8 +334,8 @@
 | [devzone channel server info] | 2 | 2 | etc/etcparameter.etc:24 | 词法识别；语义待验证 |
 | [dialog on map complete] | 45 | 1 | etc/deathtowerdialog.etc:5 | 词法识别；语义待验证 |
 | [dialog on map start] | 45 | 1 | etc/deathtowerdialog.etc:1 | 词法识别；语义待验证 |
-| [difficulty rates] | 1 | 1 | etc/hellparty.etc:10 | 词法识别；语义待验证 |
-| [difficulty] | 2 | 2 | quest/questparameter.etc:1 | 词法识别；语义待验证 |
+| [difficulty rates] | 1 | 1 | etc/hellparty.etc:10 | 四档副本难度对累计增长的加成万分率。 |
+| [difficulty] | 2 | 2 | quest/questparameter.etc:1 | hellparty.etc 中先读档数，每档依次为字母、掉落次数、经验倍率、随机权重和付票权重。 |
 | [diregie] | 1 | 1 | etc/gmlist.etc:7 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [disjoint bonus item] | 2 | 2 | etc/amplifyupgrade.etc:2805 | 破碎后按条件发放的额外材料编号。 |
 | [disjoint] | 2 | 2 | etc/amplifyupgrade.etc:2804 | 词法识别；语义待验证 |
@@ -344,11 +344,11 @@
 | [drop bonusrate of monster kind] | 1 | 1 | etc/serverparameter.etc:53 | 词法识别；语义待验证 |
 | [drop item type prob] | 1 | 1 | etc/itemdropinfo_clearreward.etc:86 | 词法识别；语义待验证 |
 | [drop kind prob] | 1 | 1 | etc/itemdropinfo_clearreward.etc:83 | 词法识别；语义待验证 |
-| [drop prob count] | 4 | 4 | etc/itemdropinfo_clearreward.etc:1 | 词法识别；语义待验证 |
+| [drop prob count] | 4 | 4 | etc/itemdropinfo_clearreward.etc:1 | 深渊装备表中的等级区间行数。 |
 | [drop prob number] | 1 | 1 | etc/serverparameter.etc:28 | 词法识别；语义待验证 |
 | [drop prob] | 4 | 4 | etc/itemdropinfo_clearreward.etc:3 | 普通怪物及物件表每行是起止等级、金币、堆叠、装备、配方、宠物装备五项概率。通关表另读。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [dungeon difficulty drop bonusrate] | 4 | 4 | etc/itemdropinfo_clearreward.etc:91 | 普通怪物表按五个掉落类别分别读取四档难度倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
-| [dungeon difficulty drop prob] | 1 | 1 | etc/itemdropinfo_monster_hell.etc:3 | 词法识别；语义待验证 |
+| [dungeon difficulty drop prob] | 1 | 1 | etc/itemdropinfo_monster_hell.etc:3 | 等级上下限和四档难度的装备掉落千分率。 |
 | [dungeon difficulty exp bonusrate] | 1 | 1 | etc/serverparameter.etc:17 | 词法识别；语义待验证 |
 | [dungeon difficulty gold drop bonusrate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:108 | 词法识别；语义待验证 |
 | [dungeon difficulty reward bonusrate] | 1 | 1 | etc/serverparameter.etc:70 | 词法识别；语义待验证 |
@@ -399,8 +399,8 @@
 | [grade] | 15 | 14 | etc/compoundavatar_swordman.etc:3 | 词法识别；语义待验证 |
 | [green level penalty] | 1 | 1 | quest/questparameter.etc:25 | 词法识别；语义待验证 |
 | [grey level penalty] | 1 | 1 | quest/questparameter.etc:27 | 词法识别；语义待验证 |
-| [group index] | 87 | 1 | etc/hellparty.etc:24 | 词法识别；语义待验证 |
-| [group] | 87 | 1 | etc/hellparty.etc:25 | 词法识别；语义待验证 |
+| [group index] | 87 | 1 | etc/hellparty.etc:24 | 深渊怪物组编号，对应封印门的候选组。 |
+| [group] | 87 | 1 | etc/hellparty.etc:25 | 深渊难度字母后重复模板编号与 APC 标志，1 为 APC。 |
 | [grow video download url] | 2 | 2 | etc/etcparameter.etc:3123 | 词法识别；语义待验证 |
 | [grownup buff per fatigue battery active] | 1 | 1 | etc/serverparameter.etc:709 | 词法识别；语义待验证 |
 | [guild create cost] | 1 | 1 | etc/guild.etc:1 | 建会消耗的金币。 |
@@ -418,9 +418,9 @@
 | [gunner] | 3 | 2 | etc/disjoint.etc:218 | 词法识别；语义待验证 |
 | [hair avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:228 | 词法识别；语义待验证 |
 | [hat avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:43 | 词法识别；语义待验证 |
-| [hellparty basic values] | 1 | 1 | etc/hellparty.etc:1 | 词法识别；语义待验证 |
-| [hellparty monster group] | 1 | 1 | etc/hellparty.etc:23 | 词法识别；语义待验证 |
-| [hellparty script end] | 1 | 1 | etc/hellparty.etc:1125 | 词法识别；语义待验证 |
+| [hellparty basic values] | 1 | 1 | etc/hellparty.etc:1 | 随机深渊队伍累计量与增长参数。 |
+| [hellparty monster group] | 1 | 1 | etc/hellparty.etc:23 | 按编号定义带难度档的深渊怪物组。 |
+| [hellparty script end] | 1 | 1 | etc/hellparty.etc:1125 | 深渊派对脚本终止。 |
 | [hilder] | 1 | 1 | etc/gmlist.etc:15 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [hit delay time max] | 2 | 2 | etc/etcparameter.etc:67 | 词法识别；语义待验证 |
 | [hit delay time min] | 2 | 2 | etc/etcparameter.etc:70 | 词法识别；语义待验证 |
@@ -433,7 +433,7 @@
 | [integer] | 5 | 1 | etc/gunnerdefaultguninfo.etc:3 | 词法识别；语义待验证 |
 | [inventory limit] | 3 | 1 | etc/premiumlist.etc:163 | 词法识别；语义待验证 |
 | [invest option] | 1 | 1 | etc/amplifyitem.etc:51 | 赋予选项、材料编号与数量。 |
-| [item drop ref table] | 4 | 4 | etc/itemdropinfo_clearreward.etc:367 | 普通怪物表按实际等级查下减、上加值，生成等级区间左闭右开。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
+| [item drop ref table] | 4 | 4 | etc/itemdropinfo_clearreward.etc:367 | 普通怪物表按实际等级查下减、上加值，生成等级区间左闭右开。 见[副本掉落](../../../resources/dungeon-loot.md)。深渊装备表按等级查物品等级下限、上限。 |
 | [item initial cooltime] | 1 | 1 | etc/power.etc:41 | power.etc 中道具初始冷却时间。已解析，战斗或结算用途待核。 |
 | [item] | 19 | 4 | etc/ori_newcashshop.etc:16220 | newcashshop.etc 中普通商品的货号、物品编号、数量、金币、奖章、点券、名称、标记和限制组。 |
 | [items] | 7 | 1 | etc/premiumlist.etc:36 | 词法识别；语义待验证 |
@@ -441,7 +441,7 @@
 | [kill count effect range] | 1 | 1 | etc/power.etc:47 | power.etc 中击杀数特效范围，每组两个整数。已解析，战斗或结算用途待核。 |
 | [kill point to end power war] | 1 | 1 | etc/power.etc:7 | power.etc 中势力战结束的击杀点数。已解析，战斗或结算用途待核。 |
 | [legacy info] | 7 | 2 | sample/disjointsample.etc:43 | 词法识别；语义待验证 |
-| [level difference rates] | 1 | 1 | etc/hellparty.etc:8 | 词法识别；语义待验证 |
+| [level difference rates] | 1 | 1 | etc/hellparty.etc:8 | 最高成员等级与基准等级差的绝对值按 0 至 10、11 至 19、20 以上取万分率。 |
 | [level] | 31 | 6 | etc/tutorialdungeontip.etc:3 | 词法识别；语义待验证 |
 | [light resistance] | 1 | 1 | etc/cleanpadbuff.etc:36 | 词法识别；语义待验证 |
 | [light server monster attack speed] | 2 | 2 | etc/etcparameter.etc:3094 | 词法识别；语义待验证 |
@@ -467,11 +467,11 @@
 | [magical attack] | 1 | 1 | etc/cleanpadbuff.etc:7 | 词法识别；语义待验证 |
 | [magical defense] | 1 | 1 | etc/cleanpadbuff.etc:9 | 词法识别；语义待验证 |
 | [material] | 13 | 13 | etc/compoundavatar_swordman.etc:1507 | 词法识别；语义待验证 |
-| [max base value] | 1 | 1 | etc/hellparty.etc:2 | 词法识别；语义待验证 |
+| [max base value] | 1 | 1 | etc/hellparty.etc:2 | 随机深渊累计上限和显示百分比的分母。 |
 | [max gift count] | 1 | 1 | etc/newcashshop.etc:163480 | newcashshop.etc 中赠送数量上限。 |
 | [max upgrade level by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2798 | 按稀有度指定等级上限，未列项保留缺省。 |
 | [message] | 1 | 1 | etc/unlimitchallenge.etc:256 | 词法识别；语义待验证 |
-| [min base value] | 1 | 1 | etc/hellparty.etc:3 | 词法识别；语义待验证 |
+| [min base value] | 1 | 1 | etc/hellparty.etc:3 | 衰减后下限。 |
 | [min fatigue battery per buff active] | 1 | 1 | etc/serverparameter.etc:705 | 词法识别；语义待验证 |
 | [min fatigue battery per money active] | 1 | 1 | etc/serverparameter.etc:703 | 词法识别；语义待验证 |
 | [monster card rarity] | 1 | 1 | character/expertjob.etc:103 | 词法识别；语义待验证 |
@@ -504,7 +504,7 @@
 | [package] | 1 | 1 | etc/newcashshop.etc:162813 | newcashshop.etc 中礼包货号、物品编号、三种价格、名称、标记、限制组和两个有符号附加值。 |
 | [pants avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:952 | 词法识别；语义待验证 |
 | [party member drop bonusrate] | 2 | 2 | etc/itemdropinfo_clearreward.etc:103 | 普通怪物表按五个类别分别读取一至四人倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
-| [party rates] | 1 | 1 | etc/hellparty.etc:11 | 词法识别；语义待验证 |
+| [party rates] | 1 | 1 | etc/hellparty.etc:11 | 按队伍人数顺序的增长加成万分率。 |
 | [party user number drop bonusrate] | 1 | 1 | etc/serverparameter.etc:48 | 词法识别；语义待验证 |
 | [party user number exp bonusrate] | 1 | 1 | etc/serverparameter.etc:12 | 词法识别；语义待验证 |
 | [party user number reward bonusrate] | 1 | 1 | etc/serverparameter.etc:75 | 词法识别；语义待验证 |
@@ -610,7 +610,7 @@
 | [stat weights by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2568 | 词法识别；语义待验证 |
 | [straight victories] | 1 | 1 | etc/power.etc:37 | power.etc 中连胜次数。已解析，战斗或结算用途待核。 |
 | [string] | 5 | 1 | etc/gunnerdefaultguninfo.etc:15 | 词法识别；语义待验证 |
-| [sub base rates] | 2 | 1 | etc/hellparty.etc:6 | 词法识别；语义待验证 |
+| [sub base rates] | 2 | 1 | etc/hellparty.etc:6 | 衰减万分率，参考服按最后一项赋值。 |
 | [sub type] | 5 | 1 | etc/gunnerdefaultguninfo.etc:1 | 词法识别；语义待验证 |
 | [summoned monster status up rate] | 2 | 2 | etc/etcparameter.etc:50 | 词法识别；语义待验证 |
 | [swordman] | 3 | 2 | etc/disjoint.etc:235 | 词法识别；语义待验证 |

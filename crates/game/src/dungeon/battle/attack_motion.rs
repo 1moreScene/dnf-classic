@@ -407,6 +407,9 @@ impl Monster {
 
     /// 50FA84 和 7AF490 在安装状态八时直接用附加动作替换冲刺的占位主体。
     pub(super) fn initial_attack_body(&mut self, state: State) -> &Motion {
+        if let Some(changed) = &self.changed_motion {
+            return changed;
+        }
         if let State::Attack(i) = state
             && let Some(p) = self
                 .data
@@ -482,7 +485,9 @@ impl Monster {
 
     /// 主体、附层和实际攻击框必须同时切到当前阶段的 ANI。
     pub(super) fn attack_body(&self) -> &Motion {
-        self.attack_motion.body(&self.data, self.state)
+        self.changed_motion
+            .as_deref()
+            .unwrap_or_else(|| self.attack_motion.body(&self.data, self.state))
     }
 
     /// +3B0 取得附加动作，+FC 换主体。原招的命中记录、冷却和原序号保持不变。

@@ -1758,6 +1758,43 @@ fn common_skill_town_panels() -> Result<()> {
         Some(Request::Finish(407, 0, 2))
     ));
     ui.data.inventory.spaces.remove(&0);
+    // 神秘的晶体 1 从手册交付，没有 NPC 窗口。固定奖励十个、可选七个均不决定交付次数。
+    ui.quest.owner = None;
+    ui.quest.pending = false;
+    ui.quest.active.insert(1228, 0);
+    ui.quest.choice = Some(1);
+    ui.data.inventory.spaces.entry(0).or_default().insert(
+        73,
+        dnf_protocol::inventory::Item {
+            id: 3015,
+            slot: 73,
+            additional: 10,
+            ..Default::default()
+        },
+    );
+    assert!(ui.manual_action(1228, "finish"));
+    assert!(!ui.repeating());
+    assert!(matches!(ui.quest.manual_request.take(), Some(Request::Finish(1228, 1, 1))));
+    ui.quest.pending = false;
+    ui.data.inventory.spaces.get_mut(&0).unwrap().get_mut(&73).unwrap().additional = 20;
+    assert!(ui.manual_action(1228, "finish"));
+    assert!(ui.repeating() && ui.npc_modal() && ui.npc_dialog.is_none());
+    assert!(ui.quest_dialog_events(&[event("quest-repeat:cancel", EventKind::Clicked)])?.1.is_none());
+    assert!(!ui.repeating() && ui.quest.choice == Some(1));
+    assert!(ui.manual_action(1228, "finish"));
+    let mut count = empty(&mut assets)?;
+    ui.draw_repeat(&mut count, &mut assets, &mut font)?;
+    super::window::snapshot(&mut count, &mut assets, &mut font, "quest-repeat-manual")?;
+    let ok = count.find("quest-repeat:ok")?;
+    let [x, y] = count.state(ok)?.position;
+    count.pointer_move(Some([x + 5, y + 5]), &mut font)?;
+    assert_eq!(count.hit(), Some((ok.index(), 0)));
+    count.mouse(true, &mut font)?;
+    count.mouse(false, &mut font)?;
+    let clicks = count.drain_events();
+    assert!(matches!(ui.quest_dialog_events(&clicks)?, (true, Some(Request::Finish(1228, 1, 2)))));
+    assert!(ui.quest.pending && !ui.repeating() && ui.quest_dialog_events(&clicks)?.1.is_none());
+    ui.data.inventory.spaces.remove(&0);
     ui.quest = QuestWindow::default();
     ui.completed_quests.clear();
     // 副职业专项快照只加载待测的八条，避免其他可接任务改变行号。

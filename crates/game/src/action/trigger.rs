@@ -24,6 +24,9 @@ pub enum TriggerAction {
     Stay,
     Sit,
     Down,
+    Overturn,
+    Jump,
+    JumpAttack,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct TriggerSlot {

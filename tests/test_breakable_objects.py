@@ -78,11 +78,49 @@ class BreakableTests(unittest.TestCase):
                 machine.run(0x7AB9E0, 0x511230)
                 self.assertEqual(machine.log[-1], (setter, machine.obj, [100 + x, 180 + x, 30]))
 
+    def test_starfish_egg(self):
+        """执行原蛋的耐久初始化与破裂帧分派，隔离声音、控制权、创建和移除。"""
+        for controlling in (0, 1):
+            for hp in (0, 300):
+                m = PassiveActionMachine()
+                m.write(m.obj, 0xDA4794)
+                m.write(m.obj + 0x208, m.slots)
+                m.write(m.slots, 300, m.action)
+                m.write(m.obj + 0xF4, m.slots)
+                m.cpu.reg_write(UC_X86_REG_ECX, m.obj)
+                m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+                m.run(0x6311C0, 0x6311E0)
+                self.assertEqual((m.read(m.obj + 0x51C), m.read(m.obj + 0x520)), (300, 300))
+                m.write(m.obj + 0x51C, hp)
+                m.write(m.obj + 0x8AC, 0)
+                m.write(m.obj + 0x1BC, 0)
+                m.stub(0x4A6B90, 0, result=m.action)
+                m.stub(0x4A5F60, 4, 4)
+                m.stub(0x4A8E70, 0, result=controlling)
+                m.stub(0x630F90, 0)
+                m.stub(0x4FA8F0, 13, 13)
+                m.stub(0x4ABA40, 1, 1)
+                for frame in (5, 6, 6, 8, 9):
+                    m.write(m.action + 0xF8, frame)
+                    m.cpu.reg_write(UC_X86_REG_ESI, m.obj)
+                    m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+                    m.run(0x6313A4, 0x631480)
+                    calls = [addr for addr, _, _ in m.log]
+                    self.assertEqual(calls.count(0x4A5F60), int(frame >= 6))
+                    self.assertEqual(calls.count(0x630F90), int(frame >= 6 and controlling and hp > 0))
+                    self.assertEqual(calls.count(0x4ABA40), int(frame >= 9 and controlling))
+                    children = [args for addr, _, args in m.log if addr == 0x4FA8F0]
+                    self.assertEqual(children, [[1031] + [0]*6 + [4] + [0]*5] if frame >= 9 and controlling else [])
+                self.assertEqual(m.read(m.obj + 0x51C), 0 if controlling else hp)
+
     def test_mechanism_resources(self):
         """验证副本运行时挂载的资源包、IMG 切片和国服字符串文件。"""
         root = ROOT / "dnf-client"
         for name in ("dungeon-tombstone-resources", "tombstone-audio", "dungeon-vehicle-resources", "vehicle-audio", "dungeon-fairy-text",
-                     "dungeon-mechanism-resources", "mechanism-audio"):
+                     "dungeon-mechanism-resources", "mechanism-audio",
+                     "dungeon-devices-resources", "devices-audio", "dungeon-sealed-resources",
+                     "dungeon-special-rooms-resources",
+                     "dungeon-starfish-resources", "starfish-audio"):
             manifest = json.loads((root / (name + ".json")).read_bytes())
             for asset in manifest["packages"] + manifest.get("files", []):
                 path = root / (asset.get("output") or asset["path"])

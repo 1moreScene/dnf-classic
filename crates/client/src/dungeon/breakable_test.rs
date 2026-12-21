@@ -90,6 +90,51 @@ fn breakable_grass() -> Result<()> {
     Ok(())
 }
 
+/// 第二脊椎普通行使用真实普攻判交，离屏绘制受击前和破裂中两帧，最后检查通行。
+#[test]
+fn breakable_starfish_room() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let m = &maps.maps[&4001];
+    let room = scene.entry.loading_room()?;
+    room.map_index = 4001;
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &m.path, &m.map)?;
+    let mut world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    world.advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+    let before = world.collision_map().passive_objects.len();
+    let traps = world.traps.as_ref().unwrap();
+    assert!(traps.has_eggs);
+    let i = traps.world.instances.iter().position(|o| o.definition.index == 1024).unwrap();
+    let [x, y, _] = traps.world.instances[i].position();
+    world.follow_world([x, y]);
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    world.scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
+        .render(&mut assets, &mut font, &mut canvas)?;
+    let traps = world.traps.as_mut().unwrap();
+    super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
+    let mut hits = vec![];
+    scene.combat.battle.attack_map_objects(&mut active.player, &mut traps.world, &mut hits)?;
+    let egg = &mut traps.world.instances[i];
+    assert!(hits.iter().any(|p| p.target == egg.local_identity()));
+    let hp = egg.hp.unwrap();
+    assert!(hp < 300);
+    let now = active.player.runtime.resources.now_ms;
+    if hp > 0 {
+        egg.damage(hp, true, now)?;
+    }
+    for elapsed in [600, 900] {
+        world.advance_traps(&assets.pvf, now + elapsed, [].into(), false,
+            Some((0, &mut active.player.objects)))?;
+        world.scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
+            .render(&mut assets, &mut font, &mut canvas)?;
+        assert_eq!(world.collision_map().passive_objects.len(), before - usize::from(elapsed == 900));
+    }
+    Ok(())
+}
+
 /// 冰宫入口的冰柱来自普通行，打碎后沿 OBJ、PTL、ANI 实际绘制碎片。
 #[test]
 fn breakable_ice_column() -> Result<()> {

@@ -177,6 +177,11 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let r = &p.runtime;
+        if matches!(event, Event::Attack(false))
+            && let Some(exec) = &mut self.act_movement
+        {
+            exec.hit = r.network_identity.map(crate::action::Key::Character);
+        }
         let mut clock = r.damage.clock;
         self.hit_event(
             r.position(),

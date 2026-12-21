@@ -27,6 +27,38 @@ pub struct RoomChoice {
     pub exits: Vec<[u8; 2]>,
 }
 
+impl DungeonLayout {
+    /// 只在启用深渊时替换封印格，保持原有迷宫连通关系，排除同格任务替换。
+    pub(super) fn install_seal(
+        &mut self,
+        script: &DungeonScript,
+        catalog: &MapCatalog,
+    ) -> Result<()> {
+        let (position, map) = script.seal().context("missing seal declaration")?;
+        ensure!(
+            self.info.seal_door_position == position
+                && self.info.boss_position != position
+                && !self.starts.iter().any(|(p, _)| *p == position),
+            "invalid seal position"
+        );
+        let data = &catalog
+            .maps
+            .get(&map)
+            .context("missing seal MAP")?
+            .map
+            .dungeon;
+        ensure!(data.pathgate_pos.is_some(), "missing seal gates");
+        let cell = self
+            .rooms
+            .iter_mut()
+            .find(|r| r.position == position)
+            .context("unreachable seal")?;
+        cell.maps = vec![map];
+        self.quest_rooms.retain(|r| r.position != position);
+        Ok(())
+    }
+}
+
 /// 通知 28、29 的每一维均为无符号单字节。脚本哨兵不能转换为有效坐标。
 fn coordinate([x, y]: [i32; 2]) -> Result<[u8; 2]> {
     Ok([x.try_into()?, y.try_into()?])

@@ -27,6 +27,67 @@ fn field(pvf: &Archive, index: u32, remote: bool) -> Result<ObjectWorld> {
     Ok(w)
 }
 
+/// 第二脊椎的蛋先受击再破裂。重放状态、移除和创建，核对足迹消失与慢速撤销。
+#[test]
+fn breakable_starfish_egg() -> Result<()> {
+    let a = archive()?;
+    let mut host = field(&a, 1024, false)?;
+    let mut guest = field(&a, 1024, true)?;
+    let mut local = ObjectWorld::default();
+    let mut remote = ObjectWorld::default();
+    local.install_scene([0x111, 11], false, Arc::from([]));
+    remote.install_scene([0x111, 11], true, Arc::from([]));
+    let pos = [300, 190, 0];
+    let foot = host.instances[0].footprint();
+    assert!(host.instances[0].map_target() && !host.instances[0].damage_boxes().is_empty());
+    assert_eq!(host.instances[0].hp, Some(300));
+    for (now, damage, hp) in [(1, 299, 1), (2, 1, 0)] {
+        host.instances[0].damage_contact(None, damage, true, pos, false, now)?;
+        host.collect_outputs();
+        for m in host.take_messages().into_iter().filter(|m| m.opcode == SET_STATE) {
+            guest.receive_object_state(&SetStatePacket::decode_body(&m.body)?, now)?;
+        }
+        for world in [&host, &guest] {
+            assert_eq!(world.instances[0].hp, Some(hp));
+            assert_eq!(world.instances[0].map_target(), hp > 0);
+        }
+    }
+    for now in [602, 901, 902] {
+        host.advance(now, [0; 3], true)?;
+        host.update_devices(&a, 0, &mut local, now)?;
+        host.route_map_children(0, &mut local);
+        assert_eq!(host.instances[0].dead, now == 902);
+        if now == 902 {
+            assert!(host.take_messages().iter().any(|p| p.opcode == dnf_protocol::peer::DESTROY_OBJECT));
+            guest.receive_destroy([MAP_OBJECT_NETWORK, 8])?;
+            guest.route_map_children(0, &mut remote);
+        }
+    }
+    crate::particle_scene::ParticleScene::default().advance(&a, &mut local, 902)?;
+    let messages = local.take_messages();
+    let msg = messages.iter().find(|m| m.opcode == CREATE_PASSIVE_OBJECT).context("missing pool")?;
+    let mut p = StationaryObjectPacket::<0>::decode_body(&msg.body)?;
+    assert_eq!(p.index, 1031);
+    p.position[0] += 1;
+    assert!(!remote.awaits_child(&p));
+    p.position[0] -= 1;
+    assert!(remote.receive_child(&a, &p, 902)?);
+    assert!(!remote.receive_child(&a, &p, 902)?);
+    for w in [&mut local, &mut remote] {
+        let mut contact = FieldContact::default();
+        for now in [902, 10901, 10902, 10951] {
+            w.advance(now, [0; 3], true)?;
+            contact.scan_swamp(w, foot, true, now);
+            assert_eq!(contact.swamp_changes(false).count(), if now < 10951 {2} else {0});
+            assert!(contact.swamp_request(false, true, 0, now).is_none());
+        }
+        assert_eq!(w.instances[0].width, Some([0, 0]));
+    }
+    local.advance(13000, [0; 3], true)?;
+    assert!(!local.instances.iter().any(|o| !o.dead));
+    Ok(())
+}
+
 /// 检查每个出生器的延时、首次选择、重复包、占用期间禁生和吸收后重新计时。
 #[test]
 fn generators() -> Result<()> {

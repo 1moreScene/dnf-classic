@@ -359,7 +359,7 @@ class QuestSession(unittest.TestCase):
 
     def test_supplies_choices_and_repeats(self):
         """重接补差、可选物品越界回滚、多次提交扣料和进度校验。"""
-        self.seed([(0,73,3183,20,0,b'',0)]).close()
+        self.seed([(0,73,3183,20,0,b'',0),(0,74,3015,30,0,b'',0)]).close()
         path=self.root/'characters.sqlite'
         with closing(sqlite3.connect(path)) as db,db:
             db.execute('UPDATE characters SET level=60')
@@ -397,6 +397,14 @@ class QuestSession(unittest.TestCase):
         send(35,407,b'\x00')
         send(36,407,struct.pack('<HH',0,3),False)
         send(36,407,struct.pack('<HH',0,2))
+        # 神秘的晶体 1，先选第二项交两份，剩余十根手骨直接交一份。
+        for choice,count in [(1,2),(0,1)]:
+            send(33,1228)
+            send(35,1228,b'\x00')
+            send(36,1228,struct.pack('<HH',choice,count))
+            with closing(sqlite3.connect(path)) as db:
+                items=dict(db.execute('SELECT item_id,SUM(additional) FROM character_items WHERE item_id IN(3015,3037,3035,3034) GROUP BY item_id'))
+                self.assertEqual(items,{3015:10,3037:20,3034:14} if count==2 else {3037:30,3034:14,3035:7})
         self.assertEqual(send(33,103)[3:7],struct.pack('<I',12))
         send(35,103,b'\x00',False)
         send(35,103,b'\x01',False)

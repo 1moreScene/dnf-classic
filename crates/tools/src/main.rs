@@ -649,6 +649,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
         serde_json::from_str(include_str!("../../../docs/pvf-script/map-meanings.json"))?;
     let dgn_meanings: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/dgn-meanings.json"))?;
+    let etc_meanings: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../../docs/pvf-script/etc-meanings.json"))?;
     let mob: BTreeMap<String, String> =
         serde_json::from_str(include_str!("../../../docs/pvf-script/mob-meanings.json"))?;
     let ai: BTreeMap<String, String> =
@@ -787,10 +789,8 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     }
                 } else if ext == ".mm" {
                     mm_meanings.get(name).map(String::as_str).unwrap_or("未核对的新标签")
-                } else if ext == ".etc" && name == "[title]" {
-                    "etc/tutorialbook.etc 中每项的标题文本，按文件顺序排列。此处仅指教程目录。"
-                } else if ext == ".etc" && name == "[explain]" {
-                    "etc/tutorialbook.etc 中紧随标题的说明文本，由教程说明窗口显示。"
+                } else if ext == ".etc" {
+                    etc_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".map" {
                     map_meanings.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".dgn" {
@@ -811,10 +811,6 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     stk.get(&name.to_ascii_lowercase()).map(String::as_str).unwrap_or("词法识别；语义待验证")
                 } else if ext == ".exj" {
                     exj.get(name).map(String::as_str).unwrap_or("词法识别；语义待验证")
-                } else if ext == ".etc" && name == "[durability decrease rate]" {
-                    "普通武器、非武器装备、神枪手武器的耐久消耗基础千分率，依次为三个整数。"
-                } else if ext == ".etc" && name == "[skill durability decrease rate]" {
-                    "技能耐久消耗的浮点系数，乘 SKL 的耐久度减少率。"
                 } else if ext == ".chr" && name == "[weapon hit info]" {
                     "按武器位置保存命中资料。三个数值中的第二、第三项分别修正物理、魔法类型技能的耐久消耗率。"
                 } else if ext == ".chr" && name == "[/weapon hit info]" {

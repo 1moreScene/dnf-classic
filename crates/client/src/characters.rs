@@ -2321,7 +2321,8 @@ impl CharacterFlow {
                 self.dirty |= !events.is_empty();
                 return Ok(());
             }
-            if dialog && !modal {
+            // 手册详情也能单独打开 105，须在底层任务列表处理事件之前分派。
+            if (dialog || self.game_ui.repeating()) && !modal {
                 let (handled,command)=self.game_ui.quest_dialog_events(&events)?;
                 if handled {
                     self.dirty=true;
@@ -2727,6 +2728,9 @@ impl CharacterFlow {
                 }
                 if event.name == "worldmap-start" {
                     self.confirm_selection(scene)?;
+                } else if event.name == "worldmap-hell" && selection.can_hell() {
+                    selection.hell = !selection.hell;
+                    self.dirty = true;
                 } else if matches!(event.name.as_str(), "worldmap-prev" | "worldmap-next") {
                     self.dirty |= selection.change_difficulty(event.name == "worldmap-next");
                 } else if event.name == "worldmap-back" {

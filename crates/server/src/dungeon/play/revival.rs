@@ -33,6 +33,8 @@ impl Combat {
                 .is_none_or(|n| n < 0 || used < n as u32)
         };
         below("[coin limit]", self.revivals)
+            && (self.hell.as_ref().is_none_or(|p| p.cleared)
+                || below("[hell coin limit]", self.revivals))
             && below(
                 "[character coin limit]",
                 self.coins_by_actor.get(&actor).copied().unwrap_or_default(),

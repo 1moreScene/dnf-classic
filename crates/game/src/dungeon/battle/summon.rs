@@ -270,7 +270,27 @@ impl Battle {
     ) -> Result<bool> {
         let mut created = false;
         for o in &mut world.instances {
-            if let Some(packet) = o.next_map_summon(now, self.summon_basis, |id| self.source_count(id))? {
+            if o.is_bound_seal()
+                && o.seal_update(self.source_count(o.local_identity()), now)?
+                && !self.hell_waves.is_empty()
+                && self.monsters.iter().all(|m| !m.hostile || m.acknowledged)
+                && self.apcs.iter().all(|a| !a.hostile() || a.acknowledged)
+                && let Some((_, (mut monsters, mut apcs))) = self.hell_waves.pop_first()
+            {
+                for m in &mut monsters {
+                    m.set_master(Some(self.roster.host), now);
+                }
+                for a in &mut apcs {
+                    a.control(self.roster.host, self.roster.local);
+                }
+                self.score.spawn(monsters.len() + apcs.len());
+                self.monsters.extend(monsters);
+                self.apcs.extend(apcs);
+                created = true;
+            }
+            while let Some(packet) =
+                o.next_map_summon(map, now, self.summon_basis, |id| self.source_count(id))?
+            {
                 self.summon_from(pvf, map, player, packet, now, Some(o))?;
                 created = true;
             }
@@ -408,8 +428,11 @@ impl Battle {
             return Ok(false);
         }
         if p.source[0] == MAP_OBJECT_NETWORK {
-            let Some(o) = source.as_deref() else { return Ok(false); };
-            if sender != self.host_actor() || self.source_count(p.source) >= 2
+            let Some(o) = source.as_deref() else {
+                return Ok(false);
+            };
+            if sender != self.host_actor()
+                || self.source_count(p.source) >= o.map_summon_limit()
                 || !o.accepts_map_summon(&p, self.summon_basis)?
             {
                 return Ok(false);
@@ -503,7 +526,7 @@ impl Battle {
             m.right = row.direction != 0;
             m.apply_summon_height();
             m.summon = Some(Summon {
-                launch: launch(&row)?,
+                launch: launch(&row, m.data.floating_height)?,
                 exiting: false,
                 row,
                 source: Some(p.source),
@@ -515,7 +538,11 @@ impl Battle {
         }
         for mut m in batch {
             if let Some(o) = source.as_deref_mut() {
-                o.register_map_summon(&mut m.passage);
+                o.register_map_summon(
+                    &mut m.passage,
+                    &m.summon.as_ref().context("missing summon row")?.row,
+                    now,
+                )?;
             }
             if let Some(actor) = self.summons.pending.remove(&m.identity())
                 && self.roster.members.contains(&Some(actor))
@@ -812,10 +839,10 @@ impl Monster {
 }
 
 /// 9458F0、500BB0 和 500C50。缓存的三轴只有首个控制者推进，换主使用收到的运动基准。
-fn launch(row: &SummonMonster) -> Result<Option<[MotionAxis; 3]>> {
-    let airborne = row.position[2] > 0;
-    let requested = !airborne && row.action == 1 && row.data.len() == 8;
-    if !airborne && !requested {
+fn launch(row: &SummonMonster, floating_height: i32) -> Result<Option<[MotionAxis; 3]>> {
+    // 9458E8 查 +210 的浮空类型。地面怪物即使出生 Z 非零，也应消费跳跃参数。
+    let requested = floating_height <= 0 && row.action == 1 && row.data.len() == 8;
+    if floating_height > 0 || (row.position[2] <= 0 && !requested) {
         return Ok(None);
     }
     let mut physics = PhysicsControlState {

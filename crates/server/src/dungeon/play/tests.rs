@@ -16,6 +16,91 @@ fn archive() -> Result<Archive> {
     )
 }
 
+/// 全量检查封印门难度、怪物组权重两端和通知 29 的延迟成员。
+#[test]
+fn breakable_sealed_maps()->Result<()> {
+    use dnf_pvf::town::{hellparty::HellParty,dungeon_map::SpecialObjectContent};
+    let pvf=archive()?;
+    let maps=MapCatalog::load(&pvf)?;
+    let rules=HellParty::load(&pvf)?;
+    assert_eq!(rules.groups.len(),87);
+    let base=rules.initial();
+    assert!(rules.selected(base,&[47,55],50,1));
+    assert!(!rules.selected(base,&[46,55],50,1));
+    assert!(!rules.selected(base,&[55,56],50,1));
+    assert!(!rules.selected(base,&[55],50,0));
+    assert!(!rules.selected(base,&[54,55],50,2));
+    assert_eq!(rules.grown(base,2,0,10,false),6.);
+    assert_eq!(rules.grown(base,2,0,11,false),3.5);
+    assert_eq!(rules.grown(base,2,0,20,false),2.);
+    assert_eq!(rules.grown(base,4,3,0,true),11.);
+    assert_eq!(rules.percent(rules.grown(69.,4,3,0,true)),100);
+    assert_eq!((rules.reduced(70.),rules.reduced(2.)),(21.,1.));
+    assert_eq!((rules.choose(true,40)?,rules.choose(true,41)?,rules.choose(false,31)?),(1,2,3));
+    let mut total=0;
+    let mut missing=vec![];
+    for (&id,map) in &maps.maps {
+        for row in &map.map.dungeon.special_passive_objects {
+            for c in &row.contents {
+                let SpecialObjectContent::HellParty(v)=c else{continue};
+                total+=1;
+                for grade in 1..=3 {
+                    if !v
+                        .iter()
+                        .any(|r| rules.groups[&(r[0] as u16)].grade == grade)
+                    {
+                        missing.push((id, grade));
+                        continue;
+                    }
+                    let a = rules.waves(grade, v, |_| 1)?;
+                    let b = rules.waves(grade, v, |n| n)?;
+                    assert_eq!(a.len(), b.len());
+                    assert!(
+                        a.iter().chain(&b).all(|(wave, g)| *wave > 0
+                            && g.grade == grade
+                            && !g.members.is_empty())
+                    );
+                }
+            }
+        }
+    }
+    eprintln!("sealed maps {total}, missing {missing:?}");
+    assert_eq!((total, missing.as_slice()), (43, &[(60004, 1)][..]));
+    let equipment = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
+    let mut checked = BTreeSet::new();
+    for key in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
+        let world=WorldMap::load(&pvf,key.try_into()?)?;
+        if world.hell_dungeon!=Some(1){continue;}
+        for [id,_] in &world.dungeons {
+            let request=SelectDungeon{dungeon_index:(*id).try_into()?,dungeon_difficulty:0,mode:1};
+            let Ok(mut entry)=DungeonEntry::select(&pvf,&world,60,request.clone()) else{continue};
+            let (position,map)=entry.script().seal().unwrap();
+            if !checked.insert(map){continue;}
+            let boss=entry.script().mazes[0].boss_map[0];
+            let info=DungeonInfo{dungeon_index:request.dungeon_index,dungeon_difficulty:0,maze_index:0,
+                boss_position:boss.map(|x|x as u8),seal_door_position:position};
+            entry.notify(&pvf,&maps,&Notification::DungeonInfo(info).frame()?).with_context(||format!("seal layout {id}"))?;
+            for (roll,paid) in [(100,true),(1,true),(100,false)]{
+            if missing.contains(&(map,rules.choose(paid,roll)?)){continue;}
+            let mut run=Combat::default();
+            run.plan_hell(&pvf,&entry,&maps,paid,roll).with_context(||format!("waves {map}"))?;
+            let data=run.prepare_room(&pvf,&entry,&maps,map,2,position)?;
+            let count=data.monsters.iter().filter(|m|m.prefix>0).count();
+            assert!(count>0 && data.hell_enabled==1);
+            let start=StartMap{position,map_random_seed:0,dungeon_flags:run.grade(),info:MapInfo::Create(data)};
+            let room=entry.layout().unwrap().room(&pvf,&maps,entry.script(),start)?;
+            let battle=dnf_game::dungeon::battle::Battle::load_with_equipment(&pvf,&maps,&room,false,0,Some(&equipment))
+                .with_context(||format!("battle {map} grade {}",run.grade()))?;
+            assert!(!battle.open());
+            assert!(battle.monsters.iter().all(|m|m.info.prefix==0) && battle.apcs.iter().all(|a|a.info.prefix==0));
+            }
+        }
+    }
+    eprintln!("paid seals {checked:?}");
+    assert_eq!(checked.len(), 33);
+    Ok(())
+}
+
 /// 在普通布局中检查每个候选的服务端分配，不把 AI 角色充作已经可击杀的 MOB 领主。
 #[test]
 fn ordinary_rooms() -> Result<()> {
