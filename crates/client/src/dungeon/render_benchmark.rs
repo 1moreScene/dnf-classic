@@ -7,7 +7,12 @@ use dnf_game::{
 };
 use std::collections::VecDeque;
 
-struct Frames(VecDeque<Scene>);
+struct Frames {
+    snapshots: VecDeque<Scene>,
+    rest: Option<Scene>,
+    start: Option<std::time::Instant>,
+    idle: bool,
+}
 
 impl Controller for Frames {
     /// 固定画面不叠加随时间变化的帧率文字。
@@ -17,16 +22,48 @@ impl Controller for Frames {
 
     /// 每次展示一个预生成的时间点，不按硬件速度跳过中间帧。
     fn update(&mut self, scene: &mut Scene, _: &mut Assets, _: &mut Font) -> Result<bool> {
-        let mut next = self.0.pop_front().unwrap();
+        if self.rest.is_some() || self.start.is_some() {
+            let elapsed = self
+                .start
+                .get_or_insert_with(std::time::Instant::now)
+                .elapsed();
+            // 同一进程两段相同重载，各自跟随两秒静止帧。交换时保留循环队列中的快照。
+            let idle = elapsed.as_secs() % 4 >= 2 || elapsed.as_secs() >= 8;
+            if self.idle != idle {
+                std::mem::swap(self.rest.as_mut().unwrap(), scene);
+                self.idle = idle;
+            }
+            if idle {
+                return Ok(elapsed.as_secs() >= 8);
+            }
+        }
+        let mut next = self.snapshots.pop_front().unwrap();
         std::mem::swap(&mut next, scene);
-        self.0.push_back(next);
+        self.snapshots.push_back(next);
         Ok(false)
     }
 }
 
-/// 在洛兰放置四十个独立怪物并在其脚底坐标生成四属性命中，保留地图和人物。
-fn crowd(assets: &mut Assets, font: &mut Font) -> Result<VecDeque<Scene>> {
-    let (mut room, active) = meteor_test::setup(assets, 0)?;
+/// 额外的算术密集场景，使用公共暗角绘制器改变光照位置。静止阶段仍采用原始首帧。
+fn vignette(scene: &Scene, _: &mut Font, canvas: &mut Canvas) -> Result<()> {
+    if scene.elapsed_ms != 0 {
+        let x = (scene.elapsed_ms % 320) as i32 + 160;
+        for _ in 0..8 {
+            canvas.vignette([x, 240], [16, 480]);
+        }
+    }
+    Ok(())
+}
+
+/// 在起始地图放置四十个独立怪物并在其脚底坐标生成四属性命中，保留地图和人物。
+fn crowd(
+    assets: &mut Assets,
+    font: &mut Font,
+    dungeon: (i32, u16),
+    stress: bool,
+) -> Result<VecDeque<Scene>> {
+    let (mut room, active) = meteor_test::setup_monsters(assets, 0, 1, dungeon)?;
+    eprintln!("map={}", room.world.map_path);
     let battle = &mut room.combat.battle;
     let mut info = battle.monsters.remove(0).info;
     info.is_box_monster = 1;
@@ -62,7 +99,16 @@ fn crowd(assets: &mut Assets, font: &mut Font) -> Result<VecDeque<Scene>> {
         for m in &mut room.combat.battle.monsters {
             m.animation.advance(t)?;
         }
-        let scene = room.scene(assets, font, &active)?;
+        let mut scene = room.scene(assets, font, &active)?;
+        // 仅在切换测试中追加重复绘制，放大首段密集命中开销。保留原首帧作为轻载及像素对照。
+        if stress && t > 0 {
+            if t > 120 {
+                break;
+            }
+            for _ in 1..24 {
+                room.combat.impacts.draw(&mut scene, &room.world);
+            }
+        }
         let count = scene
             .document()
             .controls
@@ -201,13 +247,33 @@ fn render_workload() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     assets.mount_swordman()?;
+    if let Ok(shadows) = std::env::var("DNF_BENCH_SHADOWS") {
+        assets.options.game.0[0] = shadows.parse()?;
+    }
+    eprintln!("shadows={}", assets.options.game.0[0]);
     let mut font = Font::new(assets.font()?)?;
-    let mut frames = if case == "crowd" {
-        crowd(&mut assets, &mut font)?
-    } else {
-        skill(&mut assets, &mut font, case.parse()?)?
+    let mask = case == "adaptive_vignette";
+    let mut frames = match case.as_str() {
+        "crowd" => crowd(&mut assets, &mut font, meteor_test::LORIEN, false)?,
+        "thief" | "adaptive" | "adaptive_vignette" => crowd(
+            &mut assets,
+            &mut font,
+            meteor_test::ASTRAY_THIEF,
+            case == "adaptive",
+        )?,
+        _ => skill(&mut assets, &mut font, case.parse()?)?,
     };
     eprintln!("workload={case} snapshots={}", frames.len());
+    if mask {
+        for (i, scene) in frames.iter_mut().enumerate() {
+            scene.elapsed_ms = i as u64 * 10;
+        }
+    }
+    let rest = if case == "adaptive" || mask {
+        frames.pop_front()
+    } else {
+        None
+    };
     let first = frames.pop_back().context("缺少场景")?;
     crate::window::open_controlled(
         assets,
@@ -215,8 +281,13 @@ fn render_workload() -> Result<()> {
         first,
         Canvas::new(640, 480)?,
         true,
-        None,
-        Some(Box::new(Frames(frames))),
+        mask.then_some(vignette as crate::window::Decoration),
+        Some(Box::new(Frames {
+            snapshots: frames,
+            rest,
+            start: None,
+            idle: false,
+        })),
     )?;
     Ok(())
 }

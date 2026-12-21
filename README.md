@@ -138,13 +138,13 @@ Windows 可用 `.venv/Scripts/python -X utf8 -m unittest discover -s tests -p te
 
 ## 窗口渲染
 
-Windows 实时窗口默认使用 CPU 软件绘制，显式指定 `gpu` 时依次尝试 DirectX 12 和 Vulkan。Apple 平台默认尝试 Metal，Android 和 Linux 默认尝试 Vulkan。移动端应用入口、系统集成及真机验收另计。启动日志的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。选择依据、性能对照及优化路线见 [Render.md](Render.md)。
+Windows 实时窗口默认先用 CPU。软件合成持续超出帧预算时，后台依次尝试 DirectX 12、原生 DirectX 11、Vulkan。首次遇到一类重载时，后台用实际绘制指令比较合成耗时，显卡有优势才接管窗口。负载持续下降或硬件提交持续更慢时切回 CPU。同一窗口会保留已初始化的设备和计时结果，后续遇到相近负载时直接复用。Apple 平台默认尝试 Metal，Android 和 Linux 默认尝试 Vulkan。移动端应用入口、系统集成及真机验收另计。日志中的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。选择依据和性能对照见 [Render.md](Render.md)。
 
-环境变量 `DNF_RENDERER` 默认是 `auto`。初始化失败或设备丢失时自动模式可回到软件画布。设为 `software` 可强制软件合成，设为 `gpu`、`dx12`、`vulkan` 或 `metal` 时硬件失败直接报错。软件绘制诊断 `DNF_DISABLE_DRAW_CACHE`、`DNF_VERIFY_DRAW_CACHE`、`DNF_VERIFY_PRESENT_DAMAGE` 和 `DNF_DRAW_PROFILE` 在自动模式下选择软件后端。离屏导出沿用软件画布。
+环境变量 `DNF_RENDERER` 默认是 `auto`，初始化失败或设备丢失时可回到软件画布。`software` 固定软件绘制，`gpu` 从启动时按平台顺序选择硬件，全部不可用时报错。`dx12`、`dx11`、`vulkan` 或 `metal` 只尝试指定接口，失败即报错。软件绘制诊断 `DNF_DISABLE_DRAW_CACHE`、`DNF_VERIFY_DRAW_CACHE`、`DNF_VERIFY_PRESENT_DAMAGE` 和 `DNF_DRAW_PROFILE` 在自动模式下选择软件后端。离屏导出沿用软件画布。
 
 两种后端共用 Canvas 裁剪、图层顺序、遮挡判断和变化区域。CPU 负责指令整理和纹理解码，GPU 按变化块合成像素并呈现到窗口。可见纹理按需上传，扩容时在显存内复制旧纹理，可回收空间足够或达到设备上限时重新整理。系统内存告警释放可重建的缓存。帧计时中的提交耗时包含队列提交与等待，不能直接解释成显卡执行耗时。指定 `DNF_FRAME_PROFILE_PNG` 时在计时结束后读回逻辑画布。
 
-Windows 硬件验证在项目根目录用 PowerShell 执行。可将 `dx12` 改为 `vulkan` 重复测试。
+Windows 硬件验证在项目根目录用 PowerShell 执行。可将 `dx12` 改为 `dx11` 或 `vulkan` 重复测试。
 
 ```powershell
 cargo build --locked -p dnf-client

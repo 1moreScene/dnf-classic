@@ -153,7 +153,7 @@ fn swordman_render_asura_runtime() -> Result<()> {
     Ok(())
 }
 
-/// 同一洛兰房间切换杀意波动，记录稳定期每帧更新、场景构造与像素绘制耗时和活粒子数。
+/// 洛兰切换杀意波动，性能采样时再验证堕落的盗贼首房内八个目标的实际扣血和绘制。
 #[test]
 fn asura_runtime_aura_cost() -> Result<()> {
     use std::time::Instant;
@@ -167,8 +167,12 @@ fn asura_runtime_aura_cost() -> Result<()> {
     for tick in (0..=21_000).step_by(8) {
         assets.effect_monitor.update(2, || tick, || tick);
     }
-    for (enabled, targets) in [(false, 1), (true, 1), (false, 8), (true, 8)] {
-        let (mut room, mut active) = meteor_test::setup_monsters(&mut assets, 0, targets)?;
+    let cases = [(false, 1), (true, 1), (false, 8), (true, 8)];
+    for (enabled, targets, dungeon) in cases.into_iter()
+        .map(|(on, n)| (on, n, meteor_test::LORIEN))
+        .chain(measure.then_some((true, 8, meteor_test::ASTRAY_THIEF)))
+    {
+        let (mut room, mut active) = meteor_test::setup_monsters(&mut assets, 0, targets, dungeon)?;
         let [x, y, _] = room.combat.battle.monsters[0].position();
         let x = x - 55;
         let initial_hp = room.combat.battle.monsters.iter().map(|m| m.hp).collect::<Vec<_>>();
@@ -197,7 +201,7 @@ fn asura_runtime_aura_cost() -> Result<()> {
                     sent: true,
                 })?;
             }
-            // 仅隔离哥布林对测试者的攻击，不让测试者在取样期间退出战斗。
+            // 仅隔离怪物对测试者的攻击，不让测试者在取样期间退出战斗。
             p.runtime.damage_box_enabled = false;
             room.update(&mut assets, &mut active, now, now as u64, false, &mut audio, &mut ui)?;
             audio.actor(u32::from(active.actor_id), &mut active.player);
@@ -227,7 +231,7 @@ fn asura_runtime_aura_cost() -> Result<()> {
             samples.sort_unstable_by_key(|v| v[i]);
             *value = samples[samples.len() / 2][i];
         }
-        eprintln!("aura={enabled} targets={targets} update/prepare/draw(us)/particles/dirty={median:?}");
+        eprintln!("map={} aura={enabled} targets={targets} update/prepare/draw(us)/particles/dirty={median:?}", room.world.map_path);
         samples.sort_unstable_by_key(|v| v[0]+v[1]+v[2]);
         eprintln!("p95={:?} max={:?}", samples[samples.len()*95/100], samples.last());
         if enabled {

@@ -16,13 +16,22 @@ use dnf_protocol::{
 };
 use dnf_pvf::town::WorldMap;
 
+// WDM 选图门与 DGN 编号的对应关系见 docs/resources/return-town.md。
+pub(super) const LORIEN: (i32, u16) = (1, 1);
+pub(super) const ASTRAY_THIEF: (i32, u16) = (7, 50);
+
 /// 使用真实登记的入口、普通怪物和确定性房间种子，避免以抽取次数作为通过条件。
 pub(super) fn setup(assets: &mut Assets, draw: u32) -> Result<(DungeonScene, ActiveCharacter)> {
-    setup_monsters(assets, draw, 1)
+    setup_monsters(assets, draw, 1, LORIEN)
 }
 
-/// 在同一洛兰出生点安排不同网络编号的同种怪物，用于比较范围效果下的更新和绘制。
-pub(super) fn setup_monsters(assets: &mut Assets, draw: u32, count: u16) -> Result<(DungeonScene, ActiveCharacter)> {
+/// 按 WDM、DGN 和起始 MAP 取得场景与怪物资料，在同一出生点安排不同网络编号的同种怪物。
+pub(super) fn setup_monsters(
+    assets: &mut Assets,
+    draw: u32,
+    count: u16,
+    (gate, dungeon_index): (i32, u16),
+) -> Result<(DungeonScene, ActiveCharacter)> {
     for manifest in [
         "character",
         "appearance",
@@ -39,20 +48,20 @@ pub(super) fn setup_monsters(assets: &mut Assets, draw: u32, count: u16) -> Resu
         assets.mount(&format!("{manifest}-resources.json"))?;
     }
     let maps = MapCatalog::load(&assets.pvf)?;
-    let world = WorldMap::load(&assets.pvf, 1)?;
+    let world = WorldMap::load(&assets.pvf, gate)?;
     let mut entry = DungeonEntry::select(
         &assets.pvf,
         &world,
         50,
         SelectDungeon {
-            dungeon_index: 1,
+            dungeon_index,
             dungeon_difficulty: 0,
             mode: 0,
         },
     )?;
     let [x, y] = entry.script().mazes[0].boss_map[0];
     let info = DungeonInfo {
-        dungeon_index: 1,
+        dungeon_index,
         dungeon_difficulty: 0,
         maze_index: 0,
         boss_position: [x as u8, y as u8],
