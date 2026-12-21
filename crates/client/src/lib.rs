@@ -16,6 +16,8 @@ mod controls;
 pub mod cursor;
 pub mod dialog;
 mod dungeon;
+#[cfg(feature="probe")]
+pub use dungeon::live_benchmark::run_battle_benchmark;
 pub mod edit;
 pub mod font;
 mod frame_profile;

@@ -55,3 +55,7 @@ windows = { version = "=0.62.2", default-features = false, features = [
     "Win32_Graphics_Dxgi_Common", "Win32_System_LibraryLoader",
 ] }
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
+
+[[example]]
+name = "battle_benchmark"
+required-features = ["probe"]

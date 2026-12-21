@@ -1,5 +1,9 @@
 //! 首房与队友。地图使用公共 MAP 场景，角色继续使用选角时安装的职业执行器。
 mod apc;
+#[cfg(any(test,feature="probe"))]
+mod benchmark_room;
+#[cfg(feature="probe")]
+pub mod live_benchmark;
 #[cfg(test)]
 mod breakable_test;
 mod combat;

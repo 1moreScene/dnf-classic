@@ -7,7 +7,7 @@ Windows 未设置 `DNF_RENDERER` 或设为 `auto` 时，先用 CPU 软件画布�
 | 平台 | 自动模式 | 显式指定 `gpu` | 已有验证 |
 |---|---|---|---|
 | Windows | CPU 起步，按负载切换 | 依次尝试 DX12、原生 DX11、Vulkan | 本轮 CPU、DX11、Vulkan，DX12 仅有历史数据 |
-| macOS | Metal | Metal | Apple M3 可见教学首房、共享颜色附件回读、隐藏 UI 和离屏像素 |
+| macOS | Metal | Metal | Apple M3 可见教学首房、堕落的盗贼、共享颜色附件回读、隐藏 UI 和离屏像素 |
 | iOS | Metal | Metal | 待真机验证 |
 | Android | Vulkan | Vulkan | 待真机验证 |
 | Linux | Vulkan | Vulkan | 未测 |
@@ -42,6 +42,34 @@ Apple M3 开发版自动选择 Metal，五个前台页面各采样 10,000 帧，
 .venv/bin/python tools/benchmark_macos_tutorial.py artifacts/tutorial-dialog --visible --frames 5000 --warmup 250
 .venv/bin/python tools/benchmark_macos_tutorial.py artifacts/tutorial-attack --visible --attack --frames 5000 --warmup 250
 ```
+
+### macOS 实时战斗测试
+
+[实时战斗探针](crates/client/src/dungeon/live_benchmark.rs)在主线程创建独立窗口，使用堕落的盗贼首房 `map/astraythief/s6201.map`。按首房怪物模板创建 40 个独立编号，初始位置沿用 Windows 的 8×5 布置。每帧按实际时间更新 AI、角色和场景，并绘制怪物血条、伤害、评分与游戏快捷栏。没有预生成画面。
+
+每波从 0x13 命中接收入口处理 40 个目标，逐一核对扣血、四属性标记和整波至少 480 层动画。前一波动画结束后再触发。测试使用构造的接触框和命中包，补回怪物已扣除的 HP，给测试角色增加血量并在受击后恢复。测试覆盖客户端接收、伤害、受击和渲染，不包含玩家施法判交、频道网络和服务端负载。正式客户端不编入此测试入口。
+
+[计时脚本](tools/benchmark_macos_battle.py)默认从首次重绘开始，包含第一帧用时和开窗后的停顿。逐个提交时刻统计随后完整一秒内的完成次数，取最低值。另报预热 250 帧的对照。检查每一帧时，以相邻完成时刻是否相隔超过 500 微秒为准。脚本仅在有效前台采样且每帧都满足限制时返回 0。结果目录包含逐帧数据、摘要、日志和计时结束后的截图。
+
+```sh
+cargo build --locked --release -p dnf-client --features probe --example battle_benchmark
+.venv/bin/python tools/benchmark_macos_battle.py --visible --output artifacts/battle-release
+cargo build --locked -p dnf-client --features probe --example battle_benchmark
+.venv/bin/python tools/benchmark_macos_battle.py --visible --dev --output artifacts/battle-dev
+```
+
+在整数倍视口中，GPU 直接复制不透明 BGRA 到共享纹理，省去全屏缩放。非整数倍视口继续由片元着色器处理。没有描边的批次使用相同合成程序的无描边编译版本，有描边时保留八方向采样。
+
+Apple M3、Rust 1.100.1、Metal、前台关闭垂直同步、1280×960 客户区。四轮各 16,500 帧，包含首次重绘。每轮持续约 6 秒，角色全程存活。逐帧数据以 GPU 完成并交给图层的时刻为准。
+
+| 构建 | 命中次数 | 平均 FPS | 最低连续一秒帧数 | 超过 0.5 ms 的间隔数 | 预热 250 帧后最长间隔 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 开发版，第 1 轮 | 360 | 2768.9 | 2247 | 2192 | 2.65 ms |
+| 开发版，第 2 轮 | 360 | 2772.7 | 2181 | 2170 | 3.58 ms |
+| Release，第 1 轮 | 400 | 2794.7 | 2368 | 2677 | 2.89 ms |
+| Release，第 2 轮 | 360 | 2903.4 | 2374 | 2466 | 4.05 ms |
+
+四轮最低连续一秒帧数都达到 2,000。逐帧上限 0.5 ms 未通过，开窗第 2 或第 3 帧的间隔达到 55 至 70 ms。正式开发版自动选择 Metal，经本机临时服进入教学首房并持续普攻，9,000 帧平均 4,724.2 FPS，最低连续一秒 4,496 帧。测试只覆盖本机短时窗口，不代表长期负载下的保证。
 
 ## Windows 负载判断和硬件合成
 
